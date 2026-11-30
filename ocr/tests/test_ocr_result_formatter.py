@@ -199,6 +199,9 @@ def test_correct_spelling_of_respule_is_external_inhaler():
         ("->발열시 6시간 간격, 1일 최대 4회", 4, True, None, 4),
         ("->발열·통증시 복용, 1일 최대 3회", 3, True, None, 3),
         ("발열시 복용", 4, True, None, None),  # 최대 횟수가 없어도 열이 날 때만 먹는 약
+        ("열날시 복용", 4, True, None, None),  # '열 날 때'와 같은 뜻
+        ("열 날 시 복용", 4, True, None, None),
+        ("통증시 복용", 4, True, None, None),
         ("->숨찰 때 2회 흡입, 1일 최대 4회", 4, True, None, 4),
         # 하루 4회 정해 쓰고 숨찰 때 더 쓰는 흡입기 (기존 rx_10). '숨찰 때'는 최대 횟수가 함께 있을 때만 필요시다.
         ("흡입, 숨찰 때 추가 가능", 4, False, 4, None),
