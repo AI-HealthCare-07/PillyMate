@@ -72,7 +72,7 @@ export function UploadScreen({ go, back, onTab }) {
           <SectionLabel>누구의 약인가요?</SectionLabel>
           {childInfo ? (
             <Panel className="flex items-center gap-3.5 py-3 pl-4 pr-2">
-              <Avatar name={childInfo.name} size={40} />
+              <Avatar name={childInfo.name} gender={childInfo.gender} size={40} />
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p className="text-16 font-semibold">{childInfo.name}의 약</p>
                 <p className="text-13 text-muted">{[childInfo.age, childInfo.weight].filter(Boolean).join(', ')}</p>

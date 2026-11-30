@@ -47,10 +47,12 @@ const kgOf = (text) => {
  * 생년월일을 그대로 두면 보내지 않아서, 등록 뒤 만 18세가 된 아이도 체중·알레르기는 고칠 수 있어요.
  * 비운 체중·알레르기·특이사항은 null로 보내 서버에서도 비워요.
  */
-export function toChildUpdateRequest({ name, birth, weight, allergies, note }, current) {
+export function toChildUpdateRequest({ name, gender, birth, weight, allergies, note }, current) {
   const body = {};
   const nextName = String(name ?? '').trim();
   if (nextName !== current.name) body.name = nextName;
+  // 성별: 바꿨을 때만 보내요. 선택을 해제했으면 null을 보내 서버에서도 미선택으로 바꿔요.
+  if (gender !== undefined && (gender ?? null) !== (current.gender ?? null)) body.gender = gender ?? null;
   const nextBirth = String(birth ?? '').trim();
   if (nextBirth !== current.birth.replaceAll('.', '-')) body.birth_date = nextBirth;
   const nextWeight = kgOf(weight);
@@ -70,6 +72,8 @@ function fromServerChild(c) {
   return {
     id: String(c.child_id),
     name: c.name,
+    // 'MALE' | 'FEMALE' | null(미선택·성별 컬럼 추가 전 등록한 아이)
+    gender: c.gender === 'MALE' || c.gender === 'FEMALE' ? c.gender : null,
     birth: `${b.getFullYear()}.${pad(b.getMonth() + 1)}.${pad(b.getDate())}`,
     age: ageOf(b),
     weight: c.weight_kg === null || c.weight_kg === undefined ? '' : `${c.weight_kg}kg`,

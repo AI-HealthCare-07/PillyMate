@@ -107,7 +107,7 @@ export function NotificationMenu({ onNavigate }) {
             {byChild.map(({ child, items }) => (
               <section key={child.id} aria-label={`${child.name} 알림`} className="flex flex-col gap-1 pb-2">
                 <h3 className="flex items-center gap-2 px-2 pb-1 pt-2 text-14 font-semibold">
-                  <Avatar name={child.name} size={24} />
+                  <Avatar name={child.name} gender={child.gender} size={24} />
                   {child.name}
                   <span className="text-13 font-medium text-danger">{items.length}개</span>
                 </h3>

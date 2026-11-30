@@ -3,6 +3,7 @@ import { Avatar, Logo } from './misc.jsx';
 import { Popover } from './Popover.jsx';
 import { NotificationMenu } from './Notifications.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
+import { GenderMark } from '../child/gender.jsx';
 
 /** 주요 메뉴 — 모바일은 하단 탭 바, 데스크톱(lg)은 상단 바 가운데에 놓여요. */
 export const TABS = [
@@ -51,8 +52,9 @@ export function ChildMenu({ active, onNavigate }) {
           className={`inline-flex h-11 items-center gap-1.5 rounded-pill border py-1.5 pl-1.5 pr-3 transition-colors ${open || active === 'children' ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-paper'}`}
           {...props}
         >
-          {child ? <Avatar name={name} size={28} /> : <span className="size-7 rounded-full bg-sunk" aria-hidden />}
+          {child ? <Avatar name={name} gender={child.gender} size={28} /> : <span className="size-7 rounded-full bg-sunk" aria-hidden />}
           <span className="text-15 font-semibold">{name}</span>
+          <GenderMark gender={child?.gender} size={13} />
           <ChevronDown size={16} className={`text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
         </button>
       )}
@@ -80,9 +82,12 @@ export function ChildMenu({ active, onNavigate }) {
                       }}
                       className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${on ? 'bg-brand-soft' : 'hover:bg-paper'}`}
                     >
-                      <Avatar name={c.name} size={34} />
+                      <Avatar name={c.name} gender={c.gender} size={34} />
                       <span className="flex flex-1 flex-col">
-                        <span className={`text-15 font-semibold ${on ? 'text-brand' : ''}`}>{c.name}</span>
+                        <span className="flex items-center gap-1">
+                          <span className={`text-15 font-semibold ${on ? 'text-brand' : ''}`}>{c.name}</span>
+                          <GenderMark gender={c.gender} size={13} />
+                        </span>
                         <span className="text-13 text-muted">{c.age}, {c.weight}</span>
                       </span>
                       {on && <Check size={18} strokeWidth={2.5} className="text-brand" aria-hidden />}

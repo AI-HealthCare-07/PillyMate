@@ -26,6 +26,9 @@ export default {
         ok: '#52654C',        // 상태: 복약 완료
         warn: '#98651E',      // 상태: 확인 필요 (surface/paper 위)
         danger: { DEFAULT: '#A3332C', hover: '#862821', soft: '#F8E5E0' }, // 상태: 의료 경고
+        // 자녀 프로필 성별 — 남아: 세이지 그린 / 딥 그린, 여아: 웜 베이지 / 테라코타. 기호(♂·♀)와 함께만 써요.
+        boy: { soft: '#DEE5D3', ink: '#526548' },
+        girl: { soft: '#F2E3D6', ink: '#A07155' },
       },
       fontFamily: {
         sans: ['"IBM Plex Sans KR"', 'system-ui', '-apple-system', 'sans-serif'],
@@ -56,6 +59,30 @@ export default {
       spacing: { 13: '52px', 17: '68px' },
       maxWidth: { content: '1120px', screen: '390px', form: '560px', reading: '720px' },
       // card: 화면의 핵심 카드(오늘 먹을 약) / raised: 떠 있는 메뉴 / paper: 처방전 그림
+      // 움직임 — 화면 전환 은은한 페이드, 모달 바탕 페이드, 모바일 바텀시트 올라오기, 가운데 모달 살짝 커지기.
+      // 크게 움직이지 않게 거리는 12px 이하, 시간은 140~200ms로 맞췄어요.
+      keyframes: {
+        'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
+        'fade-out': { from: { opacity: '1' }, to: { opacity: '0' } },
+        'sheet-in': { from: { opacity: '0.6', transform: 'translateY(24px)' }, to: { opacity: '1', transform: 'translateY(0)' } },
+        'sheet-out': { from: { opacity: '1', transform: 'translateY(0)' }, to: { opacity: '0', transform: 'translateY(24px)' } },
+        'pop-in': { from: { opacity: '0', transform: 'scale(0.97) translateY(6px)' }, to: { opacity: '1', transform: 'scale(1) translateY(0)' } },
+        'pop-out': { from: { opacity: '1', transform: 'scale(1)' }, to: { opacity: '0', transform: 'scale(0.97)' } },
+      },
+      animation: {
+        page: 'fade-in 180ms ease-out backwards',
+        'fade-in': 'fade-in 200ms ease-out',
+        'fade-out': 'fade-out 180ms ease-in forwards',
+        'sheet-in': 'sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        'sheet-out': 'sheet-out 180ms ease-in forwards',
+        'pop-in': 'pop-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        'pop-out': 'pop-out 180ms ease-in forwards',
+      },
+      // 버튼 누름 피드백(scale)도 색과 함께 부드럽게 바뀌도록 transition-colors·transition에 scale을 더해요.
+      transitionProperty: {
+        colors: 'color, background-color, border-color, text-decoration-color, fill, stroke, scale',
+        DEFAULT: 'color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, scale',
+      },
       boxShadow: {
         paper: '0 4px 14px rgba(48, 41, 35, 0.10)',
         card: '0 1px 2px rgba(48, 41, 35, 0.05)',

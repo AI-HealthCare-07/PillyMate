@@ -6,6 +6,7 @@ import { useSelectedChild } from '../state/selectedChild.jsx';
 import { draftFromVisit } from './fe2Draft.js';
 import { efficacyOf } from '../data/efficacy.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
+import { GenderMark, avatarTone } from '../components/child/gender.jsx';
 
 /**
  * 약 이름 아래 약효 분류 배지 (해열진통제, 항생제 등).
@@ -122,7 +123,10 @@ export function HomeScreen({ go, onTab }) {
         <section className="relative overflow-hidden rounded-2xl bg-mark-soft px-5 pb-5 pt-5 xl:col-span-2 xl:flex xl:items-end xl:justify-between xl:rounded-none xl:bg-transparent xl:p-0">
           <div className="flex flex-col gap-1 pr-[104px] xl:pr-0">
             <p className="text-14 font-semibold text-terra-ink">{todayLabel}</p>
-            <h1 className="text-[26px] font-bold leading-[1.3] tracking-[-0.02em] xl:text-32">{child.name}의 하루</h1>
+            <h1 className="flex items-center gap-1.5 text-[26px] font-bold leading-[1.3] tracking-[-0.02em] xl:text-32">
+              {child.name}의 하루
+              <GenderMark gender={child.gender} size={20} />
+            </h1>
           </div>
           <div className="mt-3.5 flex flex-wrap items-center gap-1.5 xl:hidden">
             <span className="rounded-pill bg-surface px-3 py-1.5 text-13 font-semibold">{[child.age, child.weight].filter(Boolean).join(' · ')}</span>
@@ -325,9 +329,9 @@ export function HomeScreen({ go, onTab }) {
         <aside className="hidden flex-col gap-4 xl:flex">
           <section aria-label="아이 정보" className="flex flex-col gap-4 overflow-hidden rounded-2xl border border-line bg-surface">
             <div className="flex items-center gap-3.5 bg-mark-soft px-5 pb-4 pt-5">
-              <span className="flex size-12 items-center justify-center rounded-pill bg-surface text-20 font-bold text-terra-ink" aria-hidden>{child.name[0]}</span>
+              <span className={`flex size-12 items-center justify-center rounded-pill text-20 font-bold ${child.gender ? avatarTone(child.gender) : 'bg-surface text-terra-ink'}`} aria-hidden>{child.name[0]}</span>
               <span className="flex flex-1 flex-col">
-                <span className="text-17 font-bold">{child.name}</span>
+                <span className="flex items-center gap-1 text-17 font-bold">{child.name}<GenderMark gender={child.gender} size={15} /></span>
                 <span className="text-14 text-muted">{[child.age, child.weight].filter(Boolean).join(' · ')}</span>
               </span>
               <Illustration className="w-[72px]" />

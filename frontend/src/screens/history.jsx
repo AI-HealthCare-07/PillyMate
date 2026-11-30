@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check, ChevronLeft, ChevronRight, Minus, Pill, Plus, ScanLine, Trash2 } from 'lucide-react';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
+import { useLastOpen } from '../components/ui/usePresence.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { Panel, Segmented, Tag } from '../components/ui/misc.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { GenderMark } from '../components/child/gender.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { draftFromVisit } from './fe2Draft.js';
 import { dateParts, fromKey, groupBySlot, shiftDays, todayKey, useRecords } from '../state/records.jsx';
@@ -27,7 +29,20 @@ export function HistoryScreen({ go, onTab }) {
   const setTab = (next) => setParams(next === 'meds' ? {} : { tab: next }, { replace: true });
 
   return (
-    <AppShell tab="history" onTab={onTab} width="wide" header={<Header title={child ? `${child.name}의 기록` : '기록'} />}>
+    <AppShell tab="history" onTab={onTab} width="wide" header={
+        <Header
+          title={
+            child ? (
+              <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
+                <span className="truncate">{child.name}의 기록</span>
+                <GenderMark gender={child.gender} size={18} />
+              </span>
+            ) : (
+              '기록'
+            )
+          }
+        />
+      }>
       <Body className="gap-5 pt-1 lg:gap-8">
         <div className="lg:max-w-[360px]">
           <Segmented label="기록 종류" value={tab} onChange={setTab} options={TABS} />
@@ -357,10 +372,13 @@ function VisitActions({ visit: v, onConfirm, onRemove }) {
 }
 
 /** 서버 처방 기록 지우기 확인 — 지우면 약·복약 일정·가이드도 함께 사라지고 되돌릴 수 없어요. */
-function DeletePrescriptionDialog({ visit, onClose }) {
+function DeletePrescriptionDialog({ visit: current, onClose }) {
   const { deletePrescription } = useRecords();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 닫힐 때도 다른 다이얼로그처럼 사라지는 움직임을 보이도록, 닫히는 동안 마지막 처방 내용을 그대로 그려요.
+  const open = Boolean(current);
+  const visit = useLastOpen(open, current);
   if (!visit) return null;
 
   const { month, day } = dateParts(visit.date);
@@ -383,7 +401,7 @@ function DeletePrescriptionDialog({ visit, onClose }) {
 
   return (
     <AlertDialog
-      open
+      open={open}
       title="이 처방 기록을 지울까요?"
       description={`${month}월 ${day}일 ${visit.hospital} 처방이에요. 약 목록, 복약 일정, 복약 가이드도 함께 지워지고 되돌릴 수 없어요.`}
     >

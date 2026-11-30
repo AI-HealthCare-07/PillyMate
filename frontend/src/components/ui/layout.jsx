@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { ChevronLeft } from 'lucide-react';
+import { useOverscrollBounce } from './useOverscrollBounce.js';
 import { IconButton } from './Button.jsx';
 import { NavBar, TABS } from './NavBar.jsx';
 import { Logo } from './misc.jsx';
@@ -48,7 +50,7 @@ export function TabBar({ active, onChange }) {
 /** 데스크톱(lg) 왼쪽 사이드 메뉴 — 기존 주요 메뉴(TABS)를 그대로 세로로 놓아요. */
 function SideNav({ active, onChange }) {
   return (
-    <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col gap-9 border-r border-line bg-surface px-4 py-6 lg:flex">
+    <aside className="hidden h-full w-[232px] shrink-0 overflow-y-auto flex-col gap-9 border-r border-line bg-surface px-4 py-6 lg:flex">
       <button type="button" onClick={() => onChange?.('home')} aria-label="PillyMate 홈으로" className="self-start rounded-md px-2 py-1">
         <Logo size={26} />
       </button>
@@ -88,15 +90,27 @@ const WIDTHS = {
  * 데스크톱(lg): 왼쪽 사이드 메뉴 + 오른쪽 위 알림·아이 칩 + 본문(화면 성격에 맞는 최대 폭, 왼쪽 정렬)
  * width: 'form'(560) · 'reading'(720) · 'wide'(1120)
  * actionsBar: false면 모바일 아래 버튼 영역의 흰 바탕과 윗줄을 빼고 버튼만 띄워요.
+ *
+ * 높이·스크롤: 틀 전체를 실제 화면 높이(.app-viewport, 100dvh)에 고정하고, 가운데 본문 영역만 스크롤해요.
+ * 모바일 아래 영역(주요 버튼·탭 바)은 스크롤 영역 밖의 마지막 줄이라 늘 화면 맨 아래에 있고 본문을 가리지 않아요.
+ * 스크롤 범위는 본문 높이를 그대로 따라가서, 카드를 펼치고 접거나 항목이 늘고 줄면 함께 바뀌어요.
+ * 위 NavBar는 지금처럼 본문과 함께 스크롤 영역 안에서 sticky로 붙어 있어요(화면별 lg:sticky 위치가 그대로 맞아요).
  */
 export function AppShell({ tab, onTab, header, actions, actionsBar = true, showTabs = true, showTopBar = true, width = 'form', children }) {
   const inner = WIDTHS[width] ?? WIDTHS.form;
+  // 스크롤 끝 탄성 — 기본 효과가 없는 터치 브라우저에서만 본문을 살짝 밀었다 돌려놔요(useOverscrollBounce.js).
+  const scrollRef = useRef(null);
+  const contentRef = useRef(null);
+  useOverscrollBounce(scrollRef, contentRef);
   return (
-    <div className="flex min-h-dvh bg-paper">
+    <div className="app-viewport flex overflow-hidden bg-paper">
       {showTopBar && <SideNav active={tab} onChange={onTab} />}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* 본문 스크롤 영역 — relative라서 안쪽 absolute 요소(sr-only 등)도 이 영역 기준으로 잘려요. */}
+        <div ref={scrollRef} data-app-scroll className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain">
         {showTopBar && <NavBar active={tab} onNavigate={onTab} />}
-        <div className="flex w-full flex-1 flex-col lg:px-10 xl:px-14">
+        {/* 화면에 들어올 때 본문만 은은하게 나타나요(180ms, 움직임 없음). 기다릴 필요 없이 바로 누를 수 있어요. */}
+        <div ref={contentRef} className="flex w-full flex-1 animate-page flex-col lg:px-10 xl:px-14">
           <div className={`mx-auto flex w-full max-w-[560px] flex-1 flex-col ${showTopBar ? 'lg:mx-0' : ''} ${inner}`}>
             {header}
             <main className="flex flex-1 flex-col">{children}</main>
@@ -105,8 +119,9 @@ export function AppShell({ tab, onTab, header, actions, actionsBar = true, showT
             )}
           </div>
         </div>
+        </div>
         {(actions || showTabs) && (
-          <div className="sticky bottom-0 z-10 lg:hidden">
+          <div className="z-10 shrink-0 lg:hidden">
             {actions && (
               <div className={`px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 ${actionsBar ? 'border-t border-line bg-surface' : ''} ${showTabs ? 'pb-3' : ''}`}>
                 <div className="mx-auto flex max-w-[520px] flex-col gap-2">{actions.mobile}</div>

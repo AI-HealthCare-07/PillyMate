@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, ChevronDown, Info } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
+import { Collapse } from '../ui/Collapse.jsx';
 
 /**
  * 아이 등록 전 보호자 동의.
@@ -86,13 +87,15 @@ export function fullAge(birthDate, today = new Date()) {
  * - 동의 시각은 서버가 저장해요(child.consent_agreed_at). 화면의 시각·버전·항목별 동의는 보내지 않아요.
  * 이 값을 그대로 POST /api/v1/children 본문으로 보내요 (state/selectedChild.jsx의 addChild).
  */
-export function toChildCreateRequest({ name, birth, weight, allergies, note }, consent) {
+export function toChildCreateRequest({ name, gender, birth, weight, allergies, note }, consent) {
   const weightKg = Number(String(weight ?? '').replace(/[^\d.]/g, ''));
   const allergyList = (allergies ?? []).filter((a) => a !== '없음');
   return {
     name: String(name ?? '').trim(),
     birth_date: String(birth ?? '').trim(),
     consent_agreed: hasAllConsents(consent),
+    // 성별은 선택 항목 — 고르지 않으면 보내지 않아요(서버에 null로 저장).
+    ...(gender === 'MALE' || gender === 'FEMALE' ? { gender } : {}),
     ...(weightKg > 0 ? { weight_kg: weightKg } : {}),
     ...(allergyList.length ? { allergies: allergyList.join(', ') } : {}),
     ...(String(note ?? '').trim() ? { notes: String(note).trim() } : {}),
@@ -167,11 +170,11 @@ function ConsentModal({ open, onClose, onAgree }) {
                     className="flex min-h-11 shrink-0 items-center gap-0.5 rounded-md px-2 text-13 font-semibold text-terra-ink hover:bg-paper"
                   >
                     자세히 보기
-                    <ChevronDown size={15} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden />
+                    <ChevronDown size={15} className={`transition-transform duration-[240ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] ${isOpen ? 'rotate-180' : ''}`} aria-hidden />
                   </button>
                 </div>
-                {isOpen && (
-                  <div id={detailId} className="mb-3 ml-3.5 rounded-lg bg-paper px-3.5 py-3">
+                <Collapse open={isOpen} id={detailId}>
+                  <div className="mb-3 ml-3.5 rounded-lg bg-paper px-3.5 py-3">
                     <p className="mb-1.5 text-12 font-semibold text-faint">초안 · 법적 검토 전</p>
                     <ul className="flex list-disc flex-col gap-1.5 pl-4 text-13 text-muted">
                       {item.detail.map((line) => (
@@ -188,7 +191,7 @@ function ConsentModal({ open, onClose, onAgree }) {
                       ))}
                     </ul>
                   </div>
-                )}
+                </Collapse>
               </li>
             );
           })}
