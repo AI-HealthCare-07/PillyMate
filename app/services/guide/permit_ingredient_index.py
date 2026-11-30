@@ -184,7 +184,18 @@ def _agreed(items: list[PermitItem]) -> IngredientSet | None:
 
 
 # parse_name이 모르는 제형 낱말. '이용액'(귀에 넣는 약)을 '액'(먹는 약)으로 읽지 않게 먼저 찾는다.
-EXTRA_FORM_WORDS = ("이용액", "점이액", "점안액", "나잘스프레이", "흡입액", "에보할러", "네뷸", "레스풀", "터부헬러")
+EXTRA_FORM_WORDS = (
+    "이용액",
+    "점이액",
+    "점안액",
+    "나잘스프레이",
+    "흡입액",
+    "에보할러",
+    "네뷸",
+    "레스퓰",
+    "레스풀",
+    "터부헬러",
+)
 
 
 def form_word(name: str | None) -> str | None:

@@ -75,7 +75,7 @@ EXTERNAL_FORM_WORDS = (
     "패취",
     "패치",
 )
-INHALED_FORM_WORDS = ("흡입", "할러", "네뷸", "에어로", "레스풀", "헬러")
+INHALED_FORM_WORDS = ("흡입", "할러", "네뷸", "에어로", "레스퓰", "레스풀", "헬러")
 
 
 def route_of_form(form: str | None) -> str | None:
