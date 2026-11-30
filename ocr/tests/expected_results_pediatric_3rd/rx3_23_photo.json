@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-10-13",
+  "hospital_name": "튼튼안과의원",
+  "diagnosis_extracted": "H000",
+  "medications": [
+    {
+      "name": "토브렉스0.3%점안액",
+      "insurance_code": "653603021",
+      "item_seq": "199704517",
+      "dose_per_time": 1.0,
+      "unit": "방울",
+      "daily_count": 4,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "아픈 눈에 1방울씩 점안",
+      "route": "EXTERNAL",
+      "dosage_form": "EYE_DROP"
+    },
+    {
+      "name": "오큐메토론점안액0.02%",
+      "insurance_code": "643901041",
+      "item_seq": "198800489",
+      "dose_per_time": 1.0,
+      "unit": "방울",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "흔들어서 아픈 눈에 점안",
+      "route": "EXTERNAL",
+      "dosage_form": "EYE_DROP"
+    }
+  ]
+}

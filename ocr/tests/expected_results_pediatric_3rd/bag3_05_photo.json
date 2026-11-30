@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-11-24",
+  "hospital_name": "바른소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "씨투스건조시럽",
+      "insurance_code": null,
+      "item_seq": "201004767",
+      "dose_per_time": 0.6,
+      "unit": "g",
+      "daily_count": 2,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "벤토린네뷸2.5mg",
+      "insurance_code": null,
+      "item_seq": "199907319",
+      "dose_per_time": 1.0,
+      "unit": "앰플",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "EXTERNAL",
+      "dosage_form": "ETC"
+    },
+    {
+      "name": "풀미코트레스퓰0.5mg",
+      "insurance_code": null,
+      "item_seq": "199403233",
+      "dose_per_time": 1.0,
+      "unit": "앰플",
+      "daily_count": 2,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "EXTERNAL",
+      "dosage_form": "ETC"
+    }
+  ]
+}

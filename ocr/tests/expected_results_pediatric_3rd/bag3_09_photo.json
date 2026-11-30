@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-11-23",
+  "hospital_name": "한결소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "타미플루캡슐30mg",
+      "insurance_code": null,
+      "item_seq": "200801559",
+      "dose_per_time": 2.0,
+      "unit": "캡슐",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "CAPSULE"
+    },
+    {
+      "name": "어린이부루펜시럽",
+      "insurance_code": null,
+      "item_seq": "198601920",
+      "dose_per_time": 10.0,
+      "unit": "mL",
+      "daily_count": 4,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "뮤코브이시럽",
+      "insurance_code": null,
+      "item_seq": "200100163",
+      "dose_per_time": 6.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

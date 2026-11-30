@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-10-26",
+  "hospital_name": "아이숲소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "비오플250산",
+      "insurance_code": null,
+      "item_seq": "201006974",
+      "dose_per_time": 1.0,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "POWDER"
+    },
+    {
+      "name": "어린이부루펜시럽",
+      "insurance_code": null,
+      "item_seq": "198601920",
+      "dose_per_time": 6.0,
+      "unit": "mL",
+      "daily_count": 4,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

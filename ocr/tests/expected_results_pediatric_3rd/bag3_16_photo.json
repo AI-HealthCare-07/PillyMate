@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-11-25",
+  "hospital_name": "봄빛소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "소론도정5mg",
+      "insurance_code": null,
+      "item_seq": "199602982",
+      "dose_per_time": 2.0,
+      "unit": "정",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "TABLET"
+    },
+    {
+      "name": "벤토린에보할러",
+      "insurance_code": null,
+      "item_seq": "199906869",
+      "dose_per_time": 2.0,
+      "unit": "회",
+      "daily_count": 4,
+      "total_days": 7,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "EXTERNAL",
+      "dosage_form": "ETC"
+    },
+    {
+      "name": "풀미코트터부헬러200㎍",
+      "insurance_code": null,
+      "item_seq": "199304434",
+      "dose_per_time": 1.0,
+      "unit": "회",
+      "daily_count": 2,
+      "total_days": 30,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "EXTERNAL",
+      "dosage_form": "ETC"
+    }
+  ]
+}

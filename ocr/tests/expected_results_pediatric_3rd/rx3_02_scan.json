@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-10-12",
+  "hospital_name": "가온소아청소년과의원",
+  "diagnosis_extracted": "J00,R509",
+  "medications": [
+    {
+      "name": "뮤코브이시럽",
+      "insurance_code": "658600371",
+      "item_seq": "200100163",
+      "dose_per_time": 2.5,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "유시락스시럽",
+      "insurance_code": "654100091",
+      "item_seq": "200605269",
+      "dose_per_time": 2.0,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "아침·저녁 식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "어린이부루펜시럽",
+      "insurance_code": "643900911",
+      "item_seq": "198601920",
+      "dose_per_time": 4.0,
+      "unit": "mL",
+      "daily_count": 4,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": "발열시 6시간 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}
