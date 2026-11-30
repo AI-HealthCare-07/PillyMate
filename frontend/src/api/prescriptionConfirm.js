@@ -144,6 +144,8 @@ export function toConfirmItem(card) {
     usage: topical ? topicalUsage(card) : String(card.timing?.value ?? '').trim() || null,
     route: card.route ?? inferred.route,
     dosage_form: card.dosageForm ?? inferred.dosageForm,
+    // S-04에서 고른 제품. 안 골랐으면 null — 서버는 이름만 저장하고, 가이드는 예전처럼 이름으로 약 정보를 찾아요
+    item_seq: card.itemSeq ?? null,
   };
 }
 

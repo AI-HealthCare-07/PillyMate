@@ -1,6 +1,13 @@
 """처방전 OCR + 약봉투 OCR 합치기와 교차 확인 (S-04 확인 단계에서 사용).
 
-AI-2 guide_module.py v0.3의 0번 섹션을 옮긴 파일. 가이드 생성 전에 BE가 먼저 부른다.
+AI-2 guide_module.py v0.3의 0번 섹션을 옮긴 파일.
+
+지금 서비스 흐름(2026-11-30)에서 merge_documents()는 쓰이지 않는다.
+처방 1건에 문서 1장(처방전 또는 약봉투)만 올리므로 두 문서를 비교할 일이 없고, 그 대신
+- 약봉투 약국 안내 → pharmacy_bag.py (ocr_value_snapshot의 pharmacy_info)
+- 생성 근거(record) → service.record_of()
+가 맡는다. 처방전과 약봉투를 함께 올리는 기능이 생기면 merge_documents()를 다시 연결한다.
+ingredient_of()·interval_hours()·_clean_bag_text()는 지금도 여러 곳에서 쓴다.
 """
 
 from __future__ import annotations

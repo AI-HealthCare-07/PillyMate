@@ -147,7 +147,7 @@ def target_item(med: dict[str, Any], permit: PermitIngredientIndex) -> tuple[Per
     med_route, item_route = med.get("route"), route_of_form(form_word(item.item_name))
     if med_route in ("내복", "외용") and item_route and med_route != item_route:
         return None, False  # 귀약에 먹는 약 문서를 붙이지 않기
-    return item, how in ("code", "name") and item in items
+    return item, how in ("seq", "code", "name") and item in items
 
 
 # ------------------------------------------------------------------ 식약처 API (캐시)

@@ -33,6 +33,10 @@ class MedicationConfirmItem(BaseModel):
     usage: Annotated[str | None, Field(None, max_length=100)]
     route: Route | None = None
     dosage_form: DosageForm | None = None
+    item_seq: Annotated[
+        str | None,
+        Field(None, max_length=20, description="S-04 약 검색(GET /drugs/search)에서 고른 제품의 item_seq. 안 골랐으면 null"),
+    ]
 
 
 class PrescriptionConfirmRequest(BaseModel):
@@ -66,6 +70,8 @@ class MedicationResponse(BaseSerializerModel):
     dosage_form: DosageForm | None
     confidence: float | None
     is_user_edited: bool
+    item_seq: str | None = None
+    ingredient: str | None = None
     efficacy: EfficacyResponse | None = None
 
 

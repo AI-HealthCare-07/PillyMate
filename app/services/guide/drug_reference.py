@@ -67,11 +67,15 @@ EXTERNAL_FORM_WORDS = (
     "패치",
 )
 INHALED_FORM_WORDS = ("흡입", "할러", "네뷸", "에어로", "레스풀", "헬러")
+# 제형 낱말만으로는 먹는 약(내용액)인지 바르거나 헹구는 약(가글액·외용액)인지 알 수 없는 것
+AMBIGUOUS_FORM_WORDS = ("액", "용액")
 
 
 def route_of_form(form: str | None) -> str | None:
     """'점안액' → '외용', '건조시럽' → '내복', '흡입액' → None"""
     if not form or any(w in form for w in INHALED_FORM_WORDS):
+        return None
+    if form in AMBIGUOUS_FORM_WORDS:  # '헥사메딘액'(가글)이 먹는 약으로 잘못 걸러지던 문제
         return None
     return "외용" if any(w in form for w in EXTERNAL_FORM_WORDS) else "내복"
 
@@ -152,7 +156,9 @@ class DrugRefIndex:
             d = self._pick_by_form(same, med)
             return d, Match(mid, name, "permit_ingredient", d["key"])
 
-        ingr = normalize_name(med.get("ingredient") or bracket_text(name))
+        ingr = normalize_name(
+            med.get("ingredient") or bracket_text(name) or bracket_text(med.get("name_on_prescription") or "")
+        )
         if ingr and ingr in self.by_ingredient:
             d = self.by_ingredient[ingr]
             if not self._conflicts(d, med_ingredients) and self._route_ok(d, med):

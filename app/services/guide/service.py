@@ -4,8 +4,10 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 이 파일이 그 값을 가이드 모듈(generator.generate)이 쓰는 모양으로 바꾼다.
 
 - route·dosage_form: DB 코드값(ORAL, SYRUP …) → 가이드 스키마의 한글 값(내복, 시럽 …)
-- ingredient(성분): DB에 칸이 없으므로 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None)
+- ingredient(성분): DB에 칸이 없으므로 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None).
+  처방전 원래 이름(name_on_prescription, 괄호 속 성분 포함)이 있으면 함께 본다.
 - disease_group(질환군): 보호자가 입력한 병명(diagnosis_user_input)을 템플릿의 match_user_input과 비교해 정한다
+- record(생성 근거): 처방의 문서 종류·날짜·기관·질병분류기호로 만든다 (record_of). LLM에는 보내지 않는다.
 """
 
 from __future__ import annotations
@@ -53,6 +55,7 @@ FORM_FROM_NAME = {
     "로션": "로션",
 }
 GROUP_ORDER = ["cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis"]
+SOURCE_KO = {"PRESCRIPTION": "처방전", "PILL_BAG": "약봉투"}
 
 
 def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
@@ -65,8 +68,30 @@ def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
     if out["dosage_form"] in (None, "기타"):  # '에펙신이용액' → 점이액
         out["dosage_form"] = FORM_FROM_NAME.get(form_word(m.get("name")) or "", out["dosage_form"])
     if not out.get("ingredient"):
-        out["ingredient"] = ingredient_of(m.get("name"))
+        # 보호자가 고른 제품의 성분(picked_ingredient)을 가장 먼저 본다. 그다음 처방전 원래 이름, 화면용 이름 순서
+        out["ingredient"] = ingredient_of(m.get("picked_ingredient"), m.get("name_on_prescription"), m.get("name"))
     return out
+
+
+def record_of(prescription: dict[str, Any]) -> dict[str, Any]:
+    """가이드 하단 '이번 가이드 생성 근거'의 진료 문서 정보 (generator.assemble의 record).
+
+    지금은 처방 1건에 문서(처방전 또는 약봉투) 1장만 올리므로 처방전·약봉투 교차 확인(merge_documents)은 하지 않는다.
+    질병분류기호는 OCR이 읽은 참고 값 그대로 보여 주기만 하고, LLM에는 보내지 않는다.
+    """
+    kind = SOURCE_KO.get(str(prescription.get("source_type") or ""), "처방전")
+    codes = [c.strip() for c in (prescription.get("diagnosis_extracted") or "").split(",") if c.strip()]
+    return {
+        "documents": [
+            {"type": kind, "date": prescription.get("prescription_date"), "place": prescription.get("hospital_name")}
+        ],
+        "diagnosis_codes": codes,
+        "cross_check": {
+            "done": False,
+            "mismatch_count": 0,
+            "summary": f"{kind}만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)",
+        },
+    }
 
 
 def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
@@ -90,14 +115,17 @@ def generate_guide(
     medications: list[dict[str, Any]],
     references: dict[int, str] | None = None,
     call_llm: CallLLM | None = None,
+    record: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """확정된 처방 1건으로 가이드를 만든다. API 명세 G1(POST /prescriptions/{id}/guide)에서 BE-2가 부른다.
 
     child        : CHILD 행 (birth_date, weight_kg, allergies 문자열 그대로 OK)
-    prescription : PRESCRIPTION 행 (prescription_id, prescription_date, diagnosis_user_input, symptom_notes)
+    prescription : PRESCRIPTION 행 (prescription_id, prescription_date, diagnosis_user_input, symptom_notes,
+                   source_type·hospital_name·diagnosis_extracted는 생성 근거용, 없어도 됨)
     medications  : 그 처방의 MEDICATION 행 목록 (route·dosage_form 코드값 그대로 OK)
     references   : {medication_id: 참조 정보 요약}. 비우면 references_for()로 찾는다 (못 찾은 약은 약사 확인이 켜짐)
     call_llm     : 테스트용. 비우면 Claude Haiku를 부른다.
+    record       : 생성 근거. 비우면 record_of(prescription)로 만든다.
     """
     groups = disease_groups_of(prescription.get("diagnosis_user_input"))
     llm_label = "LLM"
@@ -115,6 +143,7 @@ def generate_guide(
         medications=meds,
         references=references,
         disease_group=groups[0] if groups else "other",  # 1차: 처음 나온 질환군 1개. 여러 개 함께 보여 주기는 다음 단계
+        record=record if record is not None else record_of(prescription),
         llm_label=llm_label,
     )
     guide = fix_external_wording(drop_unsupported_form_tips(guide, meds, references))

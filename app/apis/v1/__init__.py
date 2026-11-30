@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.apis.v1.auth_routers import auth_router
 from app.apis.v1.chat_routers import chat_router
 from app.apis.v1.child_routers import child_router
+from app.apis.v1.drug_routers import drug_router
 from app.apis.v1.me_routers import me_router
 from app.apis.v1.medication_alarm_routers import medication_alarm_router
 from app.apis.v1.medication_dose_routers import medication_dose_router
@@ -24,3 +25,4 @@ v1_routers.include_router(chat_router)
 v1_routers.include_router(medication_alarm_router)
 v1_routers.include_router(medication_dose_router)
 v1_routers.include_router(push_router)
+v1_routers.include_router(drug_router)

@@ -51,7 +51,7 @@
       "total_days": null,
       "max_daily_count": null,
       "as_needed": true,
-      "usage": "필요시",
+      "usage": "필요시 4시간 간격",
       "route": "ORAL",
       "dosage_form": "SYRUP"
     }

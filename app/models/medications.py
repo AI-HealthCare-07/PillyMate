@@ -51,6 +51,12 @@ class Medication(models.Model):
     )
     name = fields.CharField(max_length=100)
     insurance_code = fields.CharField(max_length=20, null=True, description="처방전 9자리. 약봉투는 항상 NULL")
+    item_seq = fields.CharField(
+        max_length=20, null=True, description="보호자가 S-04에서 고른 제품의 품목기준코드 (drug_permit.csv ITEM_SEQ). 안 고르면 NULL"
+    )
+    ingredient = fields.CharField(
+        max_length=200, null=True, description="고른 제품의 주성분 (대괄호 코드와 중복을 뗀 이름, 예: 아목시실린수화물)"
+    )
     dose_per_time = fields.DecimalField(max_digits=8, decimal_places=4, null=True)
     unit = fields.CharEnumField(MedicationUnit, max_length=10, null=True)
     daily_count = TinyIntField(null=True, description="as_needed=1이면 NULL")

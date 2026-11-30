@@ -141,6 +141,9 @@ class PermitIngredientIndex:
 
     def lookup(self, med: Mapping[str, Any]) -> tuple[IngredientSet | None, list[PermitItem], str]:
         """처방 약 1개 → (성분 집합 또는 None, 허가 품목 후보, 'code' | 'name' | 'bracket' | 'contains' | 'stem' | 'none')"""
+        seq = str(med.get("item_seq") or "").strip()
+        if seq and (picked := self.by_seq.get(seq)):
+            return picked.ingredients, [picked], "seq"
         name = med.get("name") or ""
         items, how = [], "none"
         code = re.sub(r"\D", "", str(med.get("insurance_code") or ""))
@@ -152,7 +155,8 @@ class PermitIngredientIndex:
         if items and (agreed := _agreed(items)):
             return agreed, items, how
 
-        bracket = _split_ingredients(bracket_text(name))
+        # 화면용 name은 괄호 속 성분을 떼므로('스멕타현탁액'), 처방전 원래 이름('스멕타현탁액(디옥타헤드랄스멕타이트)')도 본다
+        bracket = _split_ingredients(bracket_text(name) or bracket_text(med.get("name_on_prescription") or ""))
         if bracket and bracket <= self.known_ingredients:
             return bracket, self.by_ingredients.get(bracket, []), "bracket"
 

@@ -30,6 +30,7 @@ from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.drug_lookup import efficacy_for, get_drug_index
+from app.services.drug_search import find_by_item_seq
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
 from app.services.guide.service import generate_guide
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
@@ -57,6 +58,7 @@ MSG_LOCKED = "가이드를 만든 처방은 수정할 수 없어요."
 MSG_NO_MED = "약을 1개 이상 입력해 주세요."
 MSG_AS_NEEDED = "필요할 때 먹는 약은 하루 복용 횟수를 비워 주세요."
 MSG_UNKNOWN_MED = "이 처방에 없는 약이 포함돼 있어요."
+MSG_UNKNOWN_DRUG = "목록에 없는 약이 있어요. 약을 다시 골라 주세요."
 MSG_NOT_CONFIRMED = "처방을 먼저 확정해 주세요."
 MSG_GUIDE_FAILED = "가이드를 만들지 못했어요. 다시 시도해 주세요."
 MSG_NO_GUIDE = "아직 만든 가이드가 없어요."
@@ -99,6 +101,10 @@ def missing_fields(request: PrescriptionConfirmRequest) -> list[str]:
 def medication_values(m: MedicationConfirmItem) -> dict[str, Any]:
     data = m.model_dump(exclude={"medication_id"})
     data["name"] = (m.name or "").strip()
+    # 고른 제품의 성분은 보호자가 보낸 값이 아니라 허가정보에서 서버가 찾는다 (item_seq는 confirm()에서 이미 확인함)
+    found = find_by_item_seq(m.item_seq) if m.item_seq else None
+    data["item_seq"] = found.item_seq if found else None
+    data["ingredient"] = found.ingredient if found else None
     return data
 
 
@@ -146,11 +152,25 @@ def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool
                 dosage_form=m.dosage_form,
                 confidence=float(m.confidence) if m.confidence is not None else None,
                 is_user_edited=m.is_user_edited,
+                item_seq=m.item_seq,
+                ingredient=m.ingredient,
                 efficacy=efficacy_of(m),
             )
             for m in meds
         ],
     )
+
+
+def name_on_prescription_of(m: Medication) -> str | None:
+    """OCR이 읽은 처방전 원래 이름(괄호 속 성분 포함). 성분 찾기·알레르기 확인에만 쓴다.
+
+    보호자가 확정 단계에서 약 이름을 바꿨으면 다른 약일 수 있으니 쓰지 않는다 (예전 약의 성분이 붙지 않게).
+    보호자가 새로 넣은 약·약봉투 약·이 칸이 생기기 전에 등록한 약은 None.
+    """
+    snapshot = getattr(m, "ocr_value_snapshot", None)
+    if not isinstance(snapshot, dict) or snapshot.get("name") != m.name:
+        return None
+    return snapshot.get("name_on_prescription")
 
 
 def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple[dict, dict, list[dict]]:
@@ -166,12 +186,22 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         "hospital_name": p.hospital_name,
         "diagnosis_user_input": p.diagnosis_user_input,
         "symptom_notes": p.symptom_notes,
+        # 아래 둘은 가이드 하단 '생성 근거'에만 쓴다 (guide.service.record_of). LLM에는 보내지 않는다.
+        # 없어도 가이드는 만들어지므로 getattr로 읽는다 (칸이 없는 가짜 행을 쓰는 테스트도 그대로 돈다).
+        "source_type": getattr(source_type, "value", source_type)
+        if (source_type := getattr(p, "source_type", None))
+        else None,
+        "diagnosis_extracted": getattr(p, "diagnosis_extracted", None),
     }
     meds_d = [
         {
             "medication_id": m.id,
             "name": m.name,
+            "name_on_prescription": name_on_prescription_of(m),
             "insurance_code": m.insurance_code,  # 약 정보(reference)를 허가정보 성분 코드로 찾을 때 쓴다
+            # S-04에서 보호자가 고른 제품. 있으면 가이드가 이름으로 짐작하지 않고 이 제품으로 약 정보를 찾는다
+            "item_seq": getattr(m, "item_seq", None),
+            "picked_ingredient": getattr(m, "ingredient", None),
             "dose_per_time": float(m.dose_per_time) if m.dose_per_time is not None else None,
             "unit": m.unit,
             "daily_count": m.daily_count,
@@ -240,6 +270,8 @@ class PrescriptionService:
         sent_ids = [m.medication_id for m in request.medications if m.medication_id is not None]
         if any(i not in existing for i in sent_ids) or len(sent_ids) != len(set(sent_ids)):
             raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_MED)
+        if any(m.item_seq and find_by_item_seq(m.item_seq) is None for m in request.medications):
+            raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_DRUG)
 
         async with in_transaction():
             await self.repo.update_prescription(

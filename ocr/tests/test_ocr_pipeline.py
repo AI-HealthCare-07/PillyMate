@@ -65,7 +65,7 @@ def test_prescription_result_matches_api_spec(fake_clova):
 
     result = run_ocr(PNG_BYTES, "PRESCRIPTION", credentials=CREDENTIALS, timeout_seconds=9)
 
-    assert_matches_api_spec(result)
+    assert_matches_api_spec(result, extra_medication_keys={"name_on_prescription"})
     assert calls == [{"image_format": "png", "credentials": CREDENTIALS, "timeout": 9}]
     assert result["prescription_date"] == "2026-11-12"
     assert result["hospital_name"] == "해솔소아청소년과의원"
@@ -73,6 +73,7 @@ def test_prescription_result_matches_api_spec(fake_clova):
     first, second = result["medications"]
     assert first == {
         "name": "세파클러건조시럽",
+        "name_on_prescription": "세파클러건조시럽(내복)/60(1)mL/병",
         "insurance_code": "643901230",
         "dose_per_time": 4.2,
         "unit": "mL",

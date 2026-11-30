@@ -153,3 +153,11 @@ def test_guide_inputs_pass_insurance_code():
     )
     _, _, meds = guide_inputs(child, rx, [med])
     assert meds[0]["insurance_code"] == "649806731"
+
+
+def test_picked_ingredient_decides_ingredient_key():
+    """이름으로는 모르는 약이어도, 고른 제품의 성분으로 약 계열(해열제 팁·알레르기 규칙)을 정한다."""
+    med = normalize_medication(
+        {"medication_id": 1, "name": "우리아이해열시럽", "picked_ingredient": "아세트아미노펜", "route": "ORAL", "dosage_form": "SYRUP"}
+    )
+    assert med["ingredient"] == "acetaminophen"
