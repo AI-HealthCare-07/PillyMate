@@ -3,9 +3,11 @@
 반환 형식:
 {
   "prescription_date", "hospital_name", "diagnosis_extracted",
-  "medications": [{ "name", "insurance_code", "dose_per_time", "unit", "daily_count", "total_days",
-                    "max_daily_count", "as_needed", "usage", "route", "dosage_form", "confidence" }]
+  "medications": [{ "name", "name_before_correction", "insurance_code", "dose_per_time", "unit", "daily_count",
+                    "total_days", "max_daily_count", "as_needed", "usage", "route", "dosage_form", "confidence" }]
 }
+약 이름은 허가정보 사전으로 OCR 오타를 고친다(drug_name_spelling_correction). 고쳤으면 원래 읽은 이름을
+name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이하로 낮춘다. 고치지 않았으면 None.
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
 모르는 값은 None이다. 환자 성명·주민등록번호 같은 식별정보는 이 형식에 들어가지 않는다.
@@ -19,6 +21,10 @@ OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절:
 """
 
 import re
+
+from ocr.bag_category_spelling_correction import correct_bag_category
+from ocr.drug_name_spelling_correction import correct_drug_name
+from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
 UNIT_ALIASES = {"ml": "mL", "mℓ": "mL", "cc": "mL", "캅셀": "캡슐"}
@@ -38,20 +44,41 @@ DOSAGE_FORM_PATTERNS = (
     # '건조사립'은 OCR이 '건조시럽'을 잘못 읽은 글자다.
     ("DRY_SYRUP", re.compile(r"건조\s*[시사][럽럼립]|드라이\s*시[럽럼]")),
     ("CAPSULE", re.compile(r"캡슐")),
-    ("SYRUP", re.compile(r"시[럽럼]|현탁|내용액")),
+    # '내복액'은 먹는 물약. '~액'으로만 끝나는 이름(세노바액·씨잘액)은 짐작하지 않고 None으로 둔다.
+    ("SYRUP", re.compile(r"시[럽럼]|현탁|내용액|내복액")),
     ("POWDER", re.compile(r"\d산$|산$|세립|과립|가루|산제")),
     ("TABLET", re.compile(r"정(?:제|\d|$)")),
 )
 # 위 제형에 없지만 몸에 바르거나 뿌리거나 들이마시는 약 → dosage_form ETC, route EXTERNAL.
+# '레스퓰'이 맞는 이름(풀미코트레스퓰)이고 '레스풀'·'레스플'은 OCR이 자주 잘못 읽는 글자다.
 EXTERNAL_ETC_PATTERN = re.compile(
-    r"스프레이|분무|흡입|흠입|네뷸|할러|레스[풀플]|점이|이용액|귀약|외용|패치|로션|겔|가글"
+    r"스프레이|분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|점비|점이|이용액|귀약|외용|패치|로션|겔|가글"
 )
 
-AS_NEEDED_PATTERN = re.compile(r"필요\s*시|열\s*이?\s*날\s*때|아플\s*때|prn", re.IGNORECASE)
+# 흡입·분무 약. 약 이름에 이 낱말이 있으면 '현탁'·'캡슐' 같은 제형 낱말보다 먼저 ETC로 본다.
+# '풀미코트레스퓰분무용현탁액'은 먹는 시럽이 아니고, '스피리바흡입용캡슐'은 삼키는 캡슐이 아니다.
+# EXTERNAL_ETC_PATTERN 전체를 먼저 보지 않는 까닭: '알마겔현탁액'·'겔포스현탁액'처럼 '겔'이 든 먹는 약이 있다.
+INHALED_OR_SPRAYED_PATTERN = re.compile(r"분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|스프레이")
+
+# '발열시'·'발열·통증시'·'열날시'·'통증시'는 열·통증이 있을 때만 먹는다는 뜻이라 그것만으로 필요시다.
+# '~시'를 넓게 잡지 않는다: '취침 시'는 정해진 때에 먹는 약이다.
+AS_NEEDED_PATTERN = re.compile(
+    r"필요\s*시|열\s*이?\s*날\s*(?:때|시)|아플\s*때|prn|발열\s*시|발열\s*·\s*통증\s*시|통증\s*시", re.IGNORECASE
+)
+# '숨찰 때'는 같은 용법에 '1일 최대 N회'가 있을 때만 필요시다.
+# '흡입, 숨찰 때 추가 가능'(기존 rx_10)은 하루 정해 쓰고 숨찰 때 더 쓰는 약이라 필요시가 아니다.
+SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*찰\s*때")
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
 # 처방전 약 이름의 포장 단위 표기: '/1포', '/1정', '/100(1)mL/병', '0.5mg/2mL(…)/1관'.
 # 마지막 표기가 1회 투약량의 단위다. 관·회·병처럼 허용 목록에 없는 단위가 마지막이면 None이 된다.
-PACKAGE_UNIT_PATTERN = re.compile(r"/\s*\d+(?:\.\d+)?\s*(?:\(\s*\d+\s*\))?\s*(mL|ml|포|정|캡슐|g|개|관|회|병|방울)")
+# '/1앰플'도 포장 단위다(앞의 '/2ml'를 1회 단위로 쓰지 않게). 숫자 없는 '/g'·'/mL'도 읽는다('씨투스건조시럽/g').
+# 숫자 없는 '/병'·'/개'는 용기 표기('/100(1)mL/병', '/20g/개')라 읽지 않는다.
+PACKAGE_UNIT_PATTERN = re.compile(
+    r"/\s*(?:\d+(?:\.\d+)?\s*(?:\(\s*\d+\s*\))?\s*(mL|ml|포|정|캡슐|g|개|관|회|병|방울|앰플)"
+    r"|(g|mL|ml)(?![가-힣A-Za-z]))"
+)
+# 크림·연고·뿌리는 약(ETC)의 '/1개'는 포장 수(1통·1병)라 1회 단위가 아니다. 좌약의 '/1개'는 1회 1개라 그대로 쓴다.
+PACKAGE_COUNT_IS_NOT_DOSE_FORMS = ("ETC", "CREAM", "OINTMENT")
 EAR_DROP_PATTERN = re.compile(r"점이|이용액|귀약")
 # 가루약은 한 번 먹을 양을 1포씩 나눠 싸 주고, 좌약은 한 번에 1개를 넣는다.
 DEFAULT_UNIT_BY_FORM = {
@@ -94,6 +121,8 @@ def infer_dosage_form(name, *hints):
     """
     main_name = main_drug_name(name)
     if main_name:
+        if INHALED_OR_SPRAYED_PATTERN.search(main_name):
+            return "ETC"
         form = match_dosage_form(main_name)
         if form:
             return form
@@ -138,8 +167,10 @@ def infer_prescription_unit(name, dosage_form):
     """
     if dosage_form == "EYE_DROP" or EAR_DROP_PATTERN.search(name or ""):
         return "방울"
-    found = PACKAGE_UNIT_PATTERN.findall(name or "")
+    found = [with_number or without_number for with_number, without_number in PACKAGE_UNIT_PATTERN.findall(name or "")]
     if found:
+        if found[-1] == "개" and dosage_form in PACKAGE_COUNT_IS_NOT_DOSE_FORMS:
+            return None
         return normalize_unit(found[-1])
     if re.search(r"ml", name or "", re.IGNORECASE):
         return "mL"
@@ -175,6 +206,14 @@ def to_int(value):
     return int(value) if float(value).is_integer() else None
 
 
+def is_as_needed(usage):
+    """처방전 용법이 필요할 때만 먹는 약인지."""
+    text = usage or ""
+    if AS_NEEDED_PATTERN.search(text):
+        return True
+    return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text))
+
+
 def find_max_daily_count(*texts):
     for text in texts:
         found = MAX_DAILY_COUNT_PATTERN.search(text or "")
@@ -198,8 +237,13 @@ def build_medication(
     confidence,
     max_daily_count,
 ):
+    shown_name = display_drug_name(name)
+    correction = correct_drug_name(shown_name, insurance_code)
+    if correction.corrected:
+        confidence = CORRECTED_NAME_CONFIDENCE if confidence is None else min(confidence, CORRECTED_NAME_CONFIDENCE)
     return {
-        "name": display_drug_name(name),
+        "name": correction.name,
+        "name_before_correction": shown_name if correction.corrected else None,
         "insurance_code": insurance_code,
         "dose_per_time": to_float(dose_per_time),
         "unit": unit,
@@ -226,7 +270,7 @@ def format_prescription_medication(drug):
         unit=infer_prescription_unit(name, dosage_form),
         daily_count=drug.get("1일투여횟수"),
         total_days=drug.get("총투약일수"),
-        as_needed=bool(AS_NEEDED_PATTERN.search(usage or "")),
+        as_needed=is_as_needed(usage),
         usage=usage,
         dosage_form=dosage_form,
         route=infer_route(dosage_form, name, usage),
@@ -289,6 +333,7 @@ def pharmacy_info(drug):
 
     예: {"category": "외용스테로이드", "efficacy": "피부 염증과 가려움을 줄여 주는 약입니다. 얼굴에는 바르지 마세요.",
          "looks": "흰색 로션", "caution": "외용", "storage": "실온보관"}
+    분류 오타를 고쳤으면 원래 읽은 값이 "category_before_correction"에 더 붙는다 (bag_category_spelling_correction).
     """
     info = {
         "category": drug.get("분류"),
@@ -298,6 +343,11 @@ def pharmacy_info(drug):
         "storage": drug.get("보관"),
     }
     info = {k: v.strip() for k, v in info.items() if isinstance(v, str) and v.strip()}
+    if info.get("category"):
+        category, corrected = correct_bag_category(info["category"])
+        if corrected:  # 약 이름처럼 원래 읽은 값을 남긴다 ('흠입용 스테로이드' → '흡입용 스테로이드')
+            info["category_before_correction"] = info["category"]
+            info["category"] = category
     return info or None
 
 

@@ -13,6 +13,10 @@ API 서버 이미지에는 app/ 폴더만 들어가므로 코드와 데이터를
   6) 없음 → 결과에 넣지 않음 → 가이드에서 '약사 확인'이 켜짐
 
 3)·5)는 허가 CSV로 약과 문서의 성분을 둘 다 알 때 서로 다르면 쓰지 않는다 (성분이 다른 약에 연결 금지).
+3)·4)·5)로 찾은 문서는 처방된 제품과 다를 수 있다. 문서의 품목기준코드가 약의 허가 품목(보험코드·이름으로 찾은 것)에
+없으면 '다른 제품'으로 보고, 요약에 표시하고 제품별 정보(보관법·product_cautions)를 넣지 않는다.
+  예: '세파클러건조시럽' → fuzzy로 '경보세파클러건조시럽' (다른 회사 제품) → 그 제품의 '실온 보관'을 넘기지 않는다.
+  예: '소론도정5밀리그램' → permit_ingredient로 '소론도정' (같은 품목) → 같은 제품이라 보관법까지 넣는다.
 4)·5)는 약의 투여 경로(내복·외용)와 문서 제형의 경로가 다르면 쓰지 않는다 (점안액 문서를 먹는 약에 붙이지 않기).
 복합제는 성분 집합이 정확히 같을 때만 연결한다. 부분 일치는 쓰지 않는다 (짐작 금지).
 """
@@ -45,9 +49,14 @@ class Match:
     method: str  # insurance | exact | fuzzy | permit_ingredient | ingredient | none
     key: str | None = None
     score: float = 1.0
+    same_product: bool = False  # 문서 품목이 약의 허가 품목과 같은지 (fuzzy·같은 성분 연결일 때 판단)
 
 
 BY_INGREDIENT_METHODS = ("permit_ingredient", "ingredient")
+# 문서가 처방된 제품과 다를 수 있는 연결. same_product가 아니면 '다른 제품'으로 요약한다
+MAYBE_OTHER_PRODUCT_METHODS = ("fuzzy", *BY_INGREDIENT_METHODS)
+# 허가 품목을 이 방법으로 찾았을 때만 '같은 제품'을 판단한다 (상표·포함 관계로 찾은 후보는 여러 회사 제품이 섞인다)
+SAME_PRODUCT_LOOKUPS = ("code", "name")
 
 # 제형 낱말 → 투여 경로. 흡입제처럼 내복·외용으로 나누기 애매한 것은 None (경로 확인을 하지 않음).
 EXTERNAL_FORM_WORDS = (
@@ -66,7 +75,7 @@ EXTERNAL_FORM_WORDS = (
     "패취",
     "패치",
 )
-INHALED_FORM_WORDS = ("흡입", "할러", "네뷸", "에어로", "레스풀", "헬러")
+INHALED_FORM_WORDS = ("흡입", "할러", "네뷸", "에어로", "레스퓰", "레스풀", "헬러")
 
 
 def route_of_form(form: str | None) -> str | None:
@@ -123,10 +132,22 @@ class DrugRefIndex:
         form = med.get("dosage_form")
         return next((d for d in docs if form and form in d.get("dosage_forms", [])), docs[0])
 
+    def _permit_lookup(self, med: dict) -> tuple[IngredientSet | None, set[str]]:
+        """(약의 성분 집합, 같은 제품으로 볼 허가 품목기준코드들). 상표·포함 관계로 찾은 후보는 같은 제품 판단에 쓰지 않는다."""
+        if not self.permit:
+            return None, set()
+        ingredients, items, how = self.permit.lookup(med)
+        return ingredients, ({it.item_seq for it in items} if how in SAME_PRODUCT_LOOKUPS else set())
+
+    @staticmethod
+    def _is_listed_item(d: dict, item_seqs: set[str]) -> bool:
+        """문서의 품목기준코드가 약의 허가 품목에 있으면 같은 제품."""
+        return str(d.get("item_seq") or "") in item_seqs
+
     def find(self, med: dict) -> tuple[dict | None, Match]:
         mid, name = med["medication_id"], med.get("name") or ""
 
-        med_ingredients = self.permit.ingredients_for(med) if self.permit else None
+        med_ingredients, med_item_seqs = self._permit_lookup(med)
 
         code = str(med.get("insurance_code") or "")
         if code and code in self.by_insurance:
@@ -145,24 +166,31 @@ class DrugRefIndex:
                 if s > best_score:
                     best, best_score = d, s
             if best and best_score >= FUZZY_CUTOFF and not self._conflicts(best, med_ingredients):
-                return best, Match(mid, name, "fuzzy", best["key"], round(best_score, 2))
+                return best, Match(
+                    mid, name, "fuzzy", best["key"], round(best_score, 2), self._is_listed_item(best, med_item_seqs)
+                )
 
         same = [d for d in self.by_ingredient_set.get(med_ingredients or frozenset(), []) if self._route_ok(d, med)]
         if same:
             d = self._pick_by_form(same, med)
-            return d, Match(mid, name, "permit_ingredient", d["key"])
+            return d, Match(
+                mid, name, "permit_ingredient", d["key"], same_product=self._is_listed_item(d, med_item_seqs)
+            )
 
         ingr = normalize_name(med.get("ingredient") or bracket_text(name))
         if ingr and ingr in self.by_ingredient:
             d = self.by_ingredient[ingr]
             if not self._conflicts(d, med_ingredients) and self._route_ok(d, med):
-                return d, Match(mid, name, "ingredient", d["key"])
+                return d, Match(mid, name, "ingredient", d["key"], same_product=self._is_listed_item(d, med_item_seqs))
 
         return None, Match(mid, name, "none", score=0.0)
 
 
 def summarize(d: dict, by_ingredient: bool = False) -> str:
-    """LLM에 넣을 요약. 용법·용량은 넣지 않는다 (NFR-SAFE-002)."""
+    """LLM에 넣을 요약. 용법·용량은 넣지 않는다 (NFR-SAFE-002).
+
+    by_ingredient: 다른 제품 문서로 찾은 경우. 표시를 붙이고 제품마다 다른 보관법·제품별 주의(product_cautions)는 뺀다.
+    """
     src = d.get("source", {})
     head = f"[출처: {src.get('name', '')}"
     if d.get("item_seq"):
@@ -170,14 +198,16 @@ def summarize(d: dict, by_ingredient: bool = False) -> str:
     head += "]"
     if by_ingredient:
         head += " (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인)"
+    product_cautions = [] if by_ingredient else [c["text"] for c in d.get("product_cautions", []) if c.get("text")]
+    cautions = " ".join(c for c in (d.get("cautions"), *product_cautions) if c)
     parts = [
         head,
         f"성분: {d['ingredient']}" if d.get("ingredient") else "",
         f"효능: {d['efficacy']}" if d.get("efficacy") else "",
-        f"주의: {d['cautions']}" if d.get("cautions") else "",
+        f"주의: {cautions}" if cautions else "",
         f"연령 금기(DUR): {d['dur_age_taboo']}" if d.get("dur_age_taboo") else "",
         f"흔한 부작용: {d['side_effects']}" if d.get("side_effects") else "",
-        f"보관: {d['storage']}" if d.get("storage") else "",
+        f"보관: {d['storage']}" if d.get("storage") and not by_ingredient else "",
     ]
     text = " ".join(p for p in parts if p)
     return text if len(text) <= MAX_CHARS else text[: MAX_CHARS - 1] + "…"
@@ -203,5 +233,6 @@ def build_references_with_report(
         d, m = index.find(med)
         report.append(m)
         if d:
-            refs[med["medication_id"]] = summarize(d, by_ingredient=m.method in BY_INGREDIENT_METHODS)
+            other_product = m.method in MAYBE_OTHER_PRODUCT_METHODS and not m.same_product
+            refs[med["medication_id"]] = summarize(d, by_ingredient=other_product)
     return refs, report

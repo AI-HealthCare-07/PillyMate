@@ -3,6 +3,8 @@
 예시는 bag_23_photo(한예린, 고운피부과·교대프라자약국) 약봉투에서 읽은 값.
 """
 
+from types import SimpleNamespace
+
 from app.services.guide import service
 from app.services.guide.pharmacy_bag import (
     PHARMACY_PREFIX,
@@ -13,6 +15,7 @@ from app.services.guide.pharmacy_bag import (
     with_pharmacy_references,
 )
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+from app.services.prescriptions import efficacy_of
 
 LOTION = {
     "category": "외용스테로이드",
@@ -94,3 +97,33 @@ def test_dissolve_tip_dropped_for_mixed_dry_syrup_but_kept_for_powder():
     out = service.drop_unsupported_form_tips(guide, meds, {})
     assert out["medications"][0]["how_to_give"] == ["식후 30분에 먹여 주세요."]  # 이미 물에 탄 현탁 시럽
     assert tip in out["medications"][1]["how_to_give"]  # 가루약은 기본 요령
+
+
+# ------------------------------------------------------------------ 약효 분류에 약봉투 분류 넘기기 (A3)
+
+
+def bag_medication(name, snapshot_name=None, info=CEFACLOR):
+    return SimpleNamespace(
+        name=name,
+        insurance_code=None,
+        unit="mL",
+        ocr_value_snapshot={"name": snapshot_name or name, "pharmacy_info": info},
+    )
+
+
+def test_efficacy_uses_printed_bag_category():
+    found = efficacy_of(bag_medication("세파클러건조시럽"))
+    assert (found.label, found.source, found.match) == ("항생제", "pharmacy_bag", "printed")
+
+
+def test_efficacy_ignores_bag_category_after_guardian_renamed_medication():
+    found = efficacy_of(bag_medication("코푸시럽", snapshot_name="세파클러건조시럽"))
+    assert found is None or found.source != "pharmacy_bag"
+
+
+def test_prescription_medication_efficacy_does_not_use_bag_category():
+    med = SimpleNamespace(
+        name="세파클러건조시럽", insurance_code=None, unit="mL", ocr_value_snapshot={"name": "세파클러건조시럽"}
+    )
+    found = efficacy_of(med)
+    assert found is None or found.source != "pharmacy_bag"

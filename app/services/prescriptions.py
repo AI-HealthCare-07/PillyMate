@@ -103,13 +103,20 @@ def medication_values(m: MedicationConfirmItem) -> dict[str, Any]:
 
 
 def efficacy_of(m: Medication) -> EfficacyResponse | None:
-    """약 1개의 약효 분류. 확실하지 않으면 None (화면은 '약효 정보 확인 중')."""
+    """약 1개의 약효 분류. 확실하지 않으면 None (화면은 '약효 정보 확인 중').
+
+    약봉투 약은 약국이 인쇄한 분류·성상·효능(ocr_value_snapshot의 pharmacy_info)을 함께 넘긴다.
+    보호자가 약 이름을 바꿨으면 pharmacy_info_from_snapshot이 None이라 넘기지 않는다.
+    """
+    bag = pharmacy_info_from_snapshot(getattr(m, "ocr_value_snapshot", None), m.name) or {}
     found = efficacy_for(
         {
             "name": m.name,
             "insurance_code": m.insurance_code,
             "unit": str(m.unit) if m.unit else None,
-            # TODO: 약봉투 OCR의 분류·성상·효능을 저장하게 되면 printed_class·chart·efficacy_text로 넘긴다
+            "printed_class": bag.get("category"),
+            "chart": bag.get("looks"),
+            "efficacy_text": bag.get("efficacy"),
         },
         get_drug_index(),
     )

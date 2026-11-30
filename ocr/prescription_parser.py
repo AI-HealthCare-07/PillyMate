@@ -78,8 +78,13 @@ def all_boxes(rows):
     return [box for row in rows for box in row]
 
 
+# 라벨 앞뒤에 붙은 문장부호. CLOVA가 머리글을 "'투약일수", "구분기호,"처럼 읽을 때가 있다 (3차 rx3_19).
+LABEL_EDGE_PUNCTUATION = re.compile(r"^[^\w가-힣]+|[^\w가-힣]+$")
+
+
 def first_box(rows, text):
-    return next((b for b in all_boxes(rows) if compact(b.text) == text), None)
+    """글자가 text와 같은 첫 상자. 공백과 앞뒤 문장부호는 무시하고 비교한다."""
+    return next((b for b in all_boxes(rows) if LABEL_EDGE_PUNCTUATION.sub("", compact(b.text)) == text), None)
 
 
 def insurance(rows):

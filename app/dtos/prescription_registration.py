@@ -19,11 +19,12 @@ class MedicationEfficacy(BaseModel):
     """약효 분류 (홈 '오늘 먹을 약' 배지). 식약처 허가정보의 ATC 코드로 찾는다 (services/drug_efficacy.py).
 
     source: mfds_atc(ATC 코드로 찾음) | mfds_ingredient(ATC가 없어 주성분으로 찾음)
+            | pharmacy_bag(약봉투에 약국이 인쇄한 분류. atc_code는 null)
     """
 
     label: str
     atc_code: str | None
-    source: Literal["mfds_atc", "mfds_ingredient"]
+    source: Literal["mfds_atc", "mfds_ingredient", "pharmacy_bag"]
 
 
 class RegisteredMedication(BaseModel):

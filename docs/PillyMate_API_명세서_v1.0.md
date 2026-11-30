@@ -233,12 +233,18 @@ FastAPI는 필수값 누락도 기본으로 422를 보내므로, BE-1이 `Reques
       "route": "ORAL",
       "dosage_form": "SYRUP",
       "confidence": 0.93,
-      "is_user_edited": false
+      "is_user_edited": false,
+      "efficacy": { "label": "해열진통제", "atc_code": "N02BE01", "source": "mfds_atc" }
     }
   ]
 }
 ```
 
+- `efficacy`는 홈 '오늘 먹을 약' 배지에 쓰는 약효 분류입니다. 확실하지 않으면 `null`이고, FE는 `label`만 보여 줍니다.
+  - `source`: `mfds_atc`(식약처 허가정보 ATC 코드로 찾음) · `mfds_ingredient`(ATC가 없어 주성분으로 찾음) ·
+    `pharmacy_bag`(약봉투에 약국이 인쇄한 분류, `atc_code`는 `null`. 2026-11-30 추가)
+  - 약봉투 약은 인쇄된 분류가 있으면 식약처 조회 없이 그 분류를 씁니다. 보호자가 확정 화면에서 약 이름을 바꾼 약은 쓰지 않습니다.
+  - 약국마다 분류 낱말이 달라, 같은 약도 처방전(`mfds_atc`)과 약봉투(`pharmacy_bag`)의 `label`이 다를 수 있습니다 (예: 맥시부펜시럽 `해열진통소염제` / `해열진통제`).
 - `diagnosis_extracted`는 처방전의 질병분류기호이며 **참고용**입니다. 병명으로 쓰지 않습니다 (요구사항 v1.4).
 - `image_url`은 S-04에서 원본과 대조할 때만 씁니다. 다음 경우에는 presigned URL을 만들지 않고 `null`로 응답합니다.
   - 가이드 생성 후 원본을 지워 `image_storage_key`가 `NULL`인 경우

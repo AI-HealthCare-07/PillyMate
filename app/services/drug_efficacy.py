@@ -33,7 +33,8 @@ FOUND_TTL = 7 * 24 * 3600
 MISS_TTL = 3600
 MAX_CONCURRENT = 5
 
-Source = Literal["mfds_atc", "mfds_ingredient"]
+# pharmacy_bag: 약봉투에 약국이 인쇄한 분류 (식약처 조회 없이 prescription_query가 채운다)
+Source = Literal["mfds_atc", "mfds_ingredient", "pharmacy_bag"]
 
 
 @dataclass(frozen=True)

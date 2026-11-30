@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-10-12",
+  "hospital_name": "가온소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "뮤코브이시럽",
+      "insurance_code": null,
+      "item_seq": "200100163",
+      "dose_per_time": 2.5,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "유시락스시럽",
+      "insurance_code": null,
+      "item_seq": "200605269",
+      "dose_per_time": 2.0,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "어린이부루펜시럽",
+      "insurance_code": null,
+      "item_seq": "198601920",
+      "dose_per_time": 4.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-11-19",
+  "hospital_name": "도담소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "경보세파클러건조시럽",
+      "insurance_code": null,
+      "item_seq": "200403720",
+      "dose_per_time": 5.5,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "건일레보드로프로피진시럽",
+      "insurance_code": null,
+      "item_seq": "201900300",
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "뮤코브이시럽",
+      "insurance_code": null,
+      "item_seq": "200100163",
+      "dose_per_time": 4.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

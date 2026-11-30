@@ -16,6 +16,8 @@ from app.models.guides import Guide
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
 from app.services.drug_efficacy import Efficacy, efficacy_for_medications
+from app.services.drug_lookup import clean_printed_class
+from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
 from app.services.prescription_registration import image_url_of, low_confidence_of
 
 # 명세 6번: 원본 사진은 S3 Lifecycle Rule로 7일 뒤 지워진다. 서버는 키가 아니라 생성일로 판단한다.
@@ -52,10 +54,19 @@ async def retained_image_url_of(prescription: Prescription) -> str | None:
     return await run_in_threadpool(image_url_of, prescription)
 
 
+def printed_bag_efficacy(medication: Medication) -> Efficacy | None:
+    """약봉투에 약국이 인쇄한 분류('[항생제]' → '항생제'). 약봉투 약이 아니거나 보호자가 약 이름을 바꿨으면 None."""
+    bag = pharmacy_info_from_snapshot(medication.ocr_value_snapshot, medication.name) or {}
+    label = clean_printed_class(bag.get("category"))
+    return Efficacy(label=label, atc_code=None, source="pharmacy_bag") if label else None
+
+
 async def get_prescription_detail(prescription: Prescription) -> PrescriptionDetailResponse:
     medications = await Medication.filter(prescription_id=prescription.id).order_by("id")
-    # 약효 분류: 식약처 허가정보(ATC)로 찾는다. 실패하거나 키가 없으면 빈 dict라 응답은 그대로 나간다.
-    efficacies = await efficacy_for_medications(medications)
+    # 약효 분류: 약봉투에 인쇄된 분류가 있으면 그것을 쓰고(이 약을 조제한 약국의 분류),
+    # 나머지 약만 식약처 허가정보(ATC)로 찾는다. 실패하거나 키가 없으면 빈 dict라 응답은 그대로 나간다.
+    printed = {m.id: e for m in medications if (e := printed_bag_efficacy(m))}
+    efficacies = {**await efficacy_for_medications([m for m in medications if m.id not in printed]), **printed}
     return PrescriptionDetailResponse(
         prescription_id=prescription.id,
         child_id=prescription.child_id,  # type: ignore[attr-defined]

@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-11-04",
+  "hospital_name": "봄빛안과의원",
+  "diagnosis_extracted": "H103",
+  "medications": [
+    {
+      "name": "크라비트점안액",
+      "insurance_code": "665600031",
+      "item_seq": "200109567",
+      "dose_per_time": 1.0,
+      "unit": "방울",
+      "daily_count": 4,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "양쪽 눈에 1방울씩 점안",
+      "route": "EXTERNAL",
+      "dosage_form": "EYE_DROP"
+    },
+    {
+      "name": "오큐메토론점안액0.02%",
+      "insurance_code": "643901041",
+      "item_seq": "198800489",
+      "dose_per_time": 1.0,
+      "unit": "방울",
+      "daily_count": 4,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "흔들어서 양쪽 눈에 점안",
+      "route": "EXTERNAL",
+      "dosage_form": "EYE_DROP"
+    }
+  ]
+}

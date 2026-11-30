@@ -74,6 +74,20 @@ def _guide() -> dict[str, Any]:
     return generate_guide(CHILD, PRESCRIPTION, MEDS, call_llm=_fake_llm)
 
 
+def test_corrected_respule_name_is_inhaler() -> None:
+    """OCR이 '풀미코트레스풀'을 '풀미코트레스퓰'(맞는 이름)로 고쳐도 흡입제로 알아본다. 오타 철자 '레스풀'도 그대로 알아본다."""
+    from app.services.guide.drug_reference import route_of_form
+    from app.services.guide.merge import _form_of
+    from app.services.guide.permit_ingredient_index import form_word
+
+    for name in ("풀미코트레스퓰0.5mg", "풀미코트레스풀0.5mg"):
+        m = normalize_medication({"medication_id": 1, "name": name, "route": "EXTERNAL", "dosage_form": "ETC"})
+        assert m["dosage_form"] == "흡입제"
+        assert _form_of(name)[0] == "흡입제"
+    assert form_word("풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드)") == "레스퓰"
+    assert route_of_form("레스퓰") is None  # 흡입제는 내복·외용 확인을 하지 않는다
+
+
 def test_codes_become_schema_values() -> None:
     m = normalize_medication(MEDS[0])
     assert (m["route"], m["dosage_form"], m["ingredient"]) == ("내복", "건조시럽", "cefaclor")
