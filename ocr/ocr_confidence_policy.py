@@ -19,6 +19,9 @@ RETAKE = "RETAKE"
 
 RETAKE_BELOW = 0.6
 REVIEW_BELOW = 0.8
+# 약 이름 오타를 사전으로 고친 약의 신뢰도 상한. REVIEW로 보내 S-04에서 보호자가 고친 이름을 확인하게 하되,
+# 다시 찍기(RETAKE)까지는 보내지 않는다. 원래 신뢰도가 더 낮으면 그 값을 그대로 쓴다.
+CORRECTED_NAME_CONFIDENCE = 0.79
 
 
 def is_low_confidence(confidence):
