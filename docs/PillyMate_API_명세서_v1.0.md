@@ -366,7 +366,9 @@ LLM이 실패해 기본 가이드를 반환할 때도 같은 5개 키를 모두 
   "hospital_name": "행복소아과의원",
   "diagnosis_extracted": "J06",
   "medications": [
-    { "name": "타이레놀현탁액", "insurance_code": "648500030", "dose_per_time": 5.0, "unit": "mL",
+    { "name": "타이레놀현탁액", "name_before_correction": null,
+      "name_on_prescription": "타이레놀현탁액(아세트아미노펜)/100(1)mL/병",
+      "insurance_code": "648500030", "dose_per_time": 5.0, "unit": "mL",
       "daily_count": 3, "total_days": 3, "max_daily_count": null, "as_needed": false,
       "usage": "식후 30분", "route": "ORAL", "dosage_form": "SYRUP", "confidence": 0.93 }
   ]
@@ -374,6 +376,9 @@ LLM이 실패해 기본 가이드를 반환할 때도 같은 5개 키를 모두 
 ```
 
 - 모르는 값은 `null`입니다. 약봉투는 병원명·처방일·질병분류기호가 없을 수 있습니다.
+- `name_before_correction`: 약 이름 철자를 고쳤을 때 OCR이 읽은 원래 이름. 고치지 않았으면 `null`입니다.
+- `name_on_prescription`: 처방전 약에만 붙습니다. 괄호 속 성분과 포장 단위까지 든 처방전의 원래 이름입니다. 약 정보 찾기에서 `name`(화면용, 괄호를 뗌)으로 성분을 모를 때 괄호 속 성분을 읽는 데 씁니다. 약봉투 결과에는 이 칸이 없습니다.
+- 필요시 약의 `usage`에는 약봉투 복용법·주의사항에 인쇄된 복용 간격 문구를 그대로 붙입니다 (예: `"필요시 간격 4시간"`, `"필요시 4~6시간 간격"`). 범위를 줄이거나 숫자를 바꿔 쓰지 않고, 효능 칸과 다른 약과의 간격 문장(`"철분제와는 2시간 간격"`)은 넣지 않습니다.
 - OCR 원문은 함수 안에서 파서에만 쓰고 밖으로 내보내지 않습니다. 결과에는 식별정보가 들어갈 자리가 없습니다 (NFR-SEC-007).
 - 신뢰도 판정은 같은 모듈의 `judge_ocr_confidence(result)`로 합니다 (5번).
 - 실패하면 예외를 던집니다. BE-2는 30초 타임아웃 안에서 호출합니다.

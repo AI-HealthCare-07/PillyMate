@@ -72,8 +72,13 @@ AS_NEEDED_PATTERN = re.compile(
 SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*찰\s*때")
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
 # 필요시 약의 복용 간격: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격' → 적힌 가장 짧은 간격.
-# app/services/guide/merge.py의 interval_hours()와 같은 규칙 (ocr 모듈은 app을 불러오지 않아서 따로 둔다).
-INTERVAL_PATTERN = re.compile(r"간격\s*(\d+)\s*시간|(\d+)\s*(?:~\s*\d+\s*)?시간\s*(?:이상\s*)?간격")
+# 필요시 약의 복용 간격 문구: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격'.
+# 숫자만 뽑아 다시 쓰지 않고 인쇄된 글자를 그대로 쓴다 ('4~6시간'을 '4시간'으로 줄이면 더 자주 먹어도 되는 것처럼 읽힌다).
+# 가이드는 이 글자를 app/services/guide/merge.py의 interval_hours()로 읽는다 (ocr 모듈은 app을 불러오지 않아서 따로 둔다).
+INTERVAL_PATTERN = re.compile(r"간격\s*\d+\s*시간|\d+\s*(?:~\s*\d+\s*)?시간\s*(?:이상\s*)?간격")
+# 같은 문장에서 간격 문구 앞에 이런 말이 있으면 다른 약과 사이의 간격이다 ('철분제와는 2시간 간격', '다른 약과 2시간 간격').
+OTHER_DRUG_BEFORE_INTERVAL = re.compile(r"다른\s*\S*약|(?:와|과)는?(?:\s|$)|번갈아")
+SENTENCE_END = re.compile(r"[.。!?\n]")
 # 처방전 약 이름의 포장 단위 표기: '/1포', '/1정', '/100(1)mL/병', '0.5mg/2mL(…)/1관'.
 # 마지막 표기가 1회 투약량의 단위다. 관·회·병처럼 허용 목록에 없는 단위가 마지막이면 None이 된다.
 # '/1앰플'도 포장 단위다(앞의 '/2ml'를 1회 단위로 쓰지 않게). 숫자 없는 '/g'·'/mL'도 읽는다('씨투스건조시럽/g').
@@ -227,12 +232,16 @@ def find_max_daily_count(*texts):
     return None
 
 
-def find_interval_hours(*texts):
-    """약봉투 복용법·주의사항 등에 적힌 복용 간격(시간). 없으면 None (짐작하지 않는다)."""
+def find_interval_text(*texts):
+    """약봉투 복용법·주의사항에 적힌 이 약의 복용 간격 문구 (인쇄된 글자 그대로). 없으면 None (짐작하지 않는다).
+
+    효능 칸은 보지 않는다. 다른 약과 사이의 간격 문장('철분제와는 2시간 간격을 두세요')은 이 약의 복용 간격이 아니다.
+    """
     for text in texts:
-        found = INTERVAL_PATTERN.search(text or "")
-        if found:
-            return int(found.group(1) or found.group(2))
+        for sentence in SENTENCE_END.split(text or ""):
+            for found in INTERVAL_PATTERN.finditer(sentence):
+                if not OTHER_DRUG_BEFORE_INTERVAL.search(sentence[: found.start()]):
+                    return found.group(0).strip()
     return None
 
 
@@ -327,10 +336,11 @@ def format_bag_guide_medication(drug, taking_time):
         usage_parts.append("적당량")
     if as_needed:
         usage_parts.append("필요시")
-        # 가이드는 용법 글자에서 복용 간격을 읽는다(merge.interval_hours). 약봉투에 적힌 간격을 용법에 남겨 둔다.
-        hours = find_interval_hours(drug.get("복용법"), drug.get("주의사항"), drug.get("효능"))
-        if hours:
-            usage_parts.append(f"{hours}시간 간격")
+        # 가이드는 용법 글자에서 복용 간격을 읽는다(merge.interval_hours). 약봉투에 인쇄된 간격 문구를 그대로 용법에 남겨 둔다.
+        # 샘플 약봉투는 '간격 4시간'이 주의사항 칸에 있어서 복용법과 주의사항을 본다. 효능 칸은 보지 않는다.
+        interval = find_interval_text(drug.get("복용법"), drug.get("주의사항"))
+        if interval:
+            usage_parts.append(interval)
     elif route == ORAL and taking_time:
         # 약봉투 아래 '□식전 30분 □식후 30분' 체크 표시는 봉투 안의 먹는 약 전체에 해당한다.
         usage_parts.append(taking_time)
