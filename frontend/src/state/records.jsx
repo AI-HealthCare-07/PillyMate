@@ -29,9 +29,17 @@ export const dateParts = (key) => {
   return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), weekday: WEEKDAYS[d.getDay()] };
 };
 
-const doseKey = (childId, date, slot, name) => `${childId}|${date}|${slot}|${name}`;
-/** 같은 아이가 같은 날 같은 병원에서 받은 처방은 하나로 봐요(다시 올리면 덮어써요). */
-const visitKey = (v) => `${v.childId}|${v.date}|${v.hospital}`;
+/**
+ * 복약 체크 하나의 키 — 아이|날짜|먹는 때|약 이름|건강기록 id.
+ * 같은 약이 여러 처방에 들어 있어도(처방전·약봉투를 따로 올린 경우 등) 처방마다 따로 체크돼요.
+ * 서버 처방의 건강기록 id는 rx{처방 번호}라서, 서버 체크 기록(prescription_id)과 이번 방문 기록이 같은 키가 돼요.
+ */
+const doseKey = (childId, date, slot, name, visitId) => `${childId}|${date}|${slot}|${name}|${visitId}`;
+/**
+ * 예시 기록과 같은 날·같은 병원인지 보는 키 — 예시 기록을 새 기록으로 바꿔 보여 줄 때만 써요.
+ * 실제 처방은 처방 id(건강기록 id rx{번호})로만 구분해요. 같은 날 같은 병원의 다른 처방(처방전·약봉투, 다른 병)도 각각 보여요.
+ */
+const sampleVisitKey = (v) => `${v.childId}|${v.date}|${v.hospital}`;
 
 /** 먹는 때별 기본 복약 알림 시각. 보호자가 바꾼 시각은 서버(MEDICATION_ALARM)에 저장돼요. */
 export const SLOT_TIME = { 아침: [8, 0], 점심: [12, 30], 저녁: [18, 30], '자기 전': [21, 0] };
@@ -265,11 +273,11 @@ function useServerPrescriptionRecords() {
           courses: built.map((r) => r.course).filter(Boolean),
           guides: built.map((r) => r.guide).filter(Boolean),
           alarms: alarms ? Object.fromEntries(alarms.flat().map((a) => [`rx${a.prescription_id}`, fromServerAlarm(a)])) : prev.alarms,
-          // 체크 기록 → { '아이|날짜|때|약 이름': 먹였는지 }. 키가 없으면 '기록 없음'이에요.
+          // 체크 기록 → { '아이|날짜|때|약 이름|rx처방 번호': 먹였는지 }. 키가 없으면 '기록 없음'이에요.
           doses: doseLogs
             ? Object.fromEntries(
                 childIds.split(',').flatMap((childId, i) =>
-                  doseLogs[i].map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name), d.is_taken]),
+                  doseLogs[i].map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name, `rx${d.prescription_id}`), d.is_taken]),
                 ),
               )
             : prev.doses,
@@ -294,7 +302,7 @@ function scheduledOn(courseList, childId, date) {
       c.schedule.flatMap(({ slot, items }) =>
         items
           .filter(([, , days]) => !days || date < shiftDays(c.start, days))
-          .map(([name, dose, , medicationId, efficacy]) => ({ key: doseKey(childId, date, slot, name), date, slot, name, dose, medicationId, efficacy, course: c })),
+          .map(([name, dose, , medicationId, efficacy]) => ({ key: doseKey(childId, date, slot, name, c.visitId), date, slot, name, dose, medicationId, efficacy, course: c })),
       ),
     );
 }
@@ -303,7 +311,7 @@ function scheduledOn(courseList, childId, date) {
  * 새로 올린 처방은 보호자가 체크하기 전까지 모두 안 먹인 것으로 시작해요. */
 const sampleCourseIds = new Set(sampleCourses.map((c) => c.id));
 const seeded = (key, course) =>
-  sampleCourseIds.has(course.id) && key.split('|')[1] < todayKey() && !sampleMissed.includes(key);
+  sampleCourseIds.has(course.id) && key.split('|')[1] < todayKey() && !sampleMissed.some((missed) => key.startsWith(`${missed}|`));
 
 const RecordsContext = createContext(null);
 
@@ -320,18 +328,17 @@ export function RecordsProvider({ children }) {
   const server = useServerPrescriptionRecords();
 
   const value = useMemo(() => {
-    // 이번 방문에서 확인한 기록 > 서버 기록 > 예시 기록. 같은 처방(id)이거나 같은 날·같은 병원이면 앞의 것만 보여요.
+    // 이번 방문에서 확인한 기록 > 서버 기록 > 예시 기록. 같은 처방(같은 id)이면 앞의 것만 보여요.
     const localIds = new Set(state.visits.map((v) => v.id));
-    const localKeys = new Set(state.visits.map(visitKey));
     // 지운 처방은 서버 기록을 다시 불러오기 전에도 바로 숨겨요.
     const deleted = new Set(state.deletedPrescriptionIds);
     const serverVisits = server.visits.filter(
-      (v) => !deleted.has(v.prescriptionId) && !localIds.has(v.id) && !localKeys.has(visitKey(v)),
+      (v) => !deleted.has(v.prescriptionId) && !localIds.has(v.id),
     );
     const shownServerIds = new Set(serverVisits.map((v) => v.id));
-    const addedKeys = new Set([...state.visits, ...serverVisits].map(visitKey));
+    const addedKeys = new Set([...state.visits, ...serverVisits].map(sampleVisitKey));
     // 다시 올린 처방이 예시 기록과 같은 날·같은 병원이면 예시 기록 대신 새 기록을 보여요.
-    const hiddenSampleIds = new Set(sampleVisits.filter((v) => addedKeys.has(visitKey(v))).map((v) => v.id));
+    const hiddenSampleIds = new Set(sampleVisits.filter((v) => addedKeys.has(sampleVisitKey(v))).map((v) => v.id));
     const removed = new Set(state.removedChildIds);
     const allVisits = [...state.visits, ...serverVisits, ...sampleVisits.filter((v) => !hiddenSampleIds.has(v.id))].filter((v) => !removed.has(v.childId));
     const allCourses = [
@@ -478,7 +485,7 @@ export function RecordsProvider({ children }) {
       visitsOf: (childId) =>
         allVisits.filter((v) => v.childId === childId).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
       /**
-       * 처방전 확인이 끝났을 때 — 병원기록과 복약 일정을 자동으로 남겨요. 같은 처방을 다시 올리면 덮어써요.
+       * 처방전 확인이 끝났을 때 — 병원기록과 복약 일정을 자동으로 남겨요. 같은 처방(같은 id)을 다시 확인하면 덮어써요.
        * 서버에 올린 처방(prescriptionId)은 가이드를 서버가 만들어요. 그래서 여기서는 가이드를 짐작해 만들지 않고
        * 가이드가 오면 saveServerGuide로 넣어요. 예시 처방(서버 없음)만 약 목록으로 가이드를 만들어요.
        */
@@ -488,7 +495,7 @@ export function RecordsProvider({ children }) {
         const guide = prescriptionId ? null : record.guide;
         const { id } = visit;
         setState((prev) => {
-          const replaced = prev.visits.filter((v) => v.id === id || visitKey(v) === visitKey(visit)).map((v) => v.id);
+          const replaced = prev.visits.filter((v) => v.id === id).map((v) => v.id);
           return {
             ...prev,
             visits: [visit, ...prev.visits.filter((v) => !replaced.includes(v.id))],
