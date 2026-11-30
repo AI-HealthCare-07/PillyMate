@@ -44,14 +44,15 @@ DOSAGE_FORM_PATTERNS = (
     # '건조사립'은 OCR이 '건조시럽'을 잘못 읽은 글자다.
     ("DRY_SYRUP", re.compile(r"건조\s*[시사][럽럼립]|드라이\s*시[럽럼]")),
     ("CAPSULE", re.compile(r"캡슐")),
-    ("SYRUP", re.compile(r"시[럽럼]|현탁|내용액")),
+    # '내복액'은 먹는 물약. '~액'으로만 끝나는 이름(세노바액·씨잘액)은 짐작하지 않고 None으로 둔다.
+    ("SYRUP", re.compile(r"시[럽럼]|현탁|내용액|내복액")),
     ("POWDER", re.compile(r"\d산$|산$|세립|과립|가루|산제")),
     ("TABLET", re.compile(r"정(?:제|\d|$)")),
 )
 # 위 제형에 없지만 몸에 바르거나 뿌리거나 들이마시는 약 → dosage_form ETC, route EXTERNAL.
 # '레스퓰'이 맞는 이름(풀미코트레스퓰)이고 '레스풀'·'레스플'은 OCR이 자주 잘못 읽는 글자다.
 EXTERNAL_ETC_PATTERN = re.compile(
-    r"스프레이|분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|점이|이용액|귀약|외용|패치|로션|겔|가글"
+    r"스프레이|분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|점비|점이|이용액|귀약|외용|패치|로션|겔|가글"
 )
 
 # 흡입·분무 약. 약 이름에 이 낱말이 있으면 '현탁'·'캡슐' 같은 제형 낱말보다 먼저 ETC로 본다.
@@ -70,7 +71,14 @@ SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*찰\s*때")
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
 # 처방전 약 이름의 포장 단위 표기: '/1포', '/1정', '/100(1)mL/병', '0.5mg/2mL(…)/1관'.
 # 마지막 표기가 1회 투약량의 단위다. 관·회·병처럼 허용 목록에 없는 단위가 마지막이면 None이 된다.
-PACKAGE_UNIT_PATTERN = re.compile(r"/\s*\d+(?:\.\d+)?\s*(?:\(\s*\d+\s*\))?\s*(mL|ml|포|정|캡슐|g|개|관|회|병|방울)")
+# '/1앰플'도 포장 단위다(앞의 '/2ml'를 1회 단위로 쓰지 않게). 숫자 없는 '/g'·'/mL'도 읽는다('씨투스건조시럽/g').
+# 숫자 없는 '/병'·'/개'는 용기 표기('/100(1)mL/병', '/20g/개')라 읽지 않는다.
+PACKAGE_UNIT_PATTERN = re.compile(
+    r"/\s*(?:\d+(?:\.\d+)?\s*(?:\(\s*\d+\s*\))?\s*(mL|ml|포|정|캡슐|g|개|관|회|병|방울|앰플)"
+    r"|(g|mL|ml)(?![가-힣A-Za-z]))"
+)
+# 크림·연고·뿌리는 약(ETC)의 '/1개'는 포장 수(1통·1병)라 1회 단위가 아니다. 좌약의 '/1개'는 1회 1개라 그대로 쓴다.
+PACKAGE_COUNT_IS_NOT_DOSE_FORMS = ("ETC", "CREAM", "OINTMENT")
 EAR_DROP_PATTERN = re.compile(r"점이|이용액|귀약")
 # 가루약은 한 번 먹을 양을 1포씩 나눠 싸 주고, 좌약은 한 번에 1개를 넣는다.
 DEFAULT_UNIT_BY_FORM = {
@@ -159,8 +167,10 @@ def infer_prescription_unit(name, dosage_form):
     """
     if dosage_form == "EYE_DROP" or EAR_DROP_PATTERN.search(name or ""):
         return "방울"
-    found = PACKAGE_UNIT_PATTERN.findall(name or "")
+    found = [with_number or without_number for with_number, without_number in PACKAGE_UNIT_PATTERN.findall(name or "")]
     if found:
+        if found[-1] == "개" and dosage_form in PACKAGE_COUNT_IS_NOT_DOSE_FORMS:
+            return None
         return normalize_unit(found[-1])
     if re.search(r"ml", name or "", re.IGNORECASE):
         return "mL"

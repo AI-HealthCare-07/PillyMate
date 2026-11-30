@@ -38,6 +38,9 @@ from ocr.ocr_result_formatter import (
         ("알마겔현탁액", (), "SYRUP", "ORAL"),
         ("겔포스현탁액", (), "SYRUP", "ORAL"),
         ("모르는약", (), None, None),
+        ("판콜에이내복액", (), "SYRUP", "ORAL"),
+        ("나리타점비액", (), "ETC", "EXTERNAL"),
+        ("세노바액", (), None, None),  # '~액'으로만 끝나면 먹는 약인지 짐작하지 않는다
     ],
 )
 def test_infer_dosage_form_and_route(name, hints, dosage_form, route):
@@ -55,6 +58,16 @@ def test_infer_dosage_form_and_route(name, hints, dosage_form, route):
         ("풀미코트레스플0.5mg/2mL(부데소니드)/1관", None),  # 마지막 단위 '관'은 허용 목록에 없다
         ("크라비트점안액0.5%(러보플록사신)/5mL/병", "방울"),
         ("타리비드이용액0.3%(오플록사신)/5mL/병", "방울"),
+        # 크림·연고·뿌리는 약의 '/1개'는 포장 수라 1회 단위가 아니다 (좌약의 '/1개'는 1회 1개라 그대로 '개')
+        ("데소덤크림0.05%(데소나이드)/1개", None),
+        ("벤토린에보할러(살부타몰황산염)/1개", None),
+        # '/1앰플'도 포장 단위다. 앞의 '/2ml'를 1회 단위로 쓰지 않는다 ('앰플'은 허용 목록에 없어 None)
+        ("풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드)/1앰플", None),
+        # 숫자 없는 '/g'
+        ("씨투스건조시럽(프란루카스트수화물)/g", "g"),
+        ("애니세프세립(세프디니르)/g", "g"),
+        # 숫자 없는 용기 표기('/개'·'/병')는 단위로 읽지 않는다
+        ("로코이드크림0.1%(히드로코르티손부티레이트)/20g/개", "g"),
     ],
 )
 def test_infer_prescription_unit_uses_last_package_unit(name, unit):
