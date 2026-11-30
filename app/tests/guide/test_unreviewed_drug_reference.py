@@ -162,7 +162,7 @@ def test_require_pharmacist_check_keeps_llm_reason():
 
 def test_generate_guide_turns_on_check_for_unreviewed_reference():
     """LLM이 약사 확인을 끄더라도 검수 전 정보로 설명한 약은 켜진다."""
-    med = {"medication_id": 3, "name": "포리부틴드라이시럽", "dosage_form": "DRY_SYRUP", "route": "ORAL",
+    med = {"medication_id": 3, "name": "스멕타현탁액", "dosage_form": "SYRUP", "route": "ORAL",
            "dose_per_time": 3, "unit": "mL", "daily_count": 3, "total_days": 3, "as_needed": False,
            "max_daily_count": None, "usage": "식후 30분"}  # fmt: skip
     rx = {"prescription_id": 1, "prescription_date": "2026-11-20", "diagnosis_user_input": "장염"}

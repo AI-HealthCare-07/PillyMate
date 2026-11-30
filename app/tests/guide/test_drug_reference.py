@@ -44,7 +44,8 @@ def test_same_ingredient_product_is_marked():
 
 
 def test_unknown_drug_is_left_out():
-    refs = references_for([normalize_medication({"medication_id": 3, "name": "포리부틴드라이시럽"})])
+    # 약 정보 파일에도, 허가 CSV 성분 색인에도 없는 약 (트리메부틴은 검수 문서가 생겨 '같은 성분'으로 찾아진다)
+    refs = references_for([normalize_medication({"medication_id": 3, "name": "스멕타현탁액"})])
     assert refs == {}
 
 
