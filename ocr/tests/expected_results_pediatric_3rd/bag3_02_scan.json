@@ -37,7 +37,7 @@
       "item_seq": "198601920",
       "dose_per_time": 4.0,
       "unit": "mL",
-      "daily_count": 4,
+      "daily_count": null,
       "total_days": 3,
       "max_daily_count": 4,
       "as_needed": true,

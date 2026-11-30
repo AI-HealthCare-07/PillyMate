@@ -59,7 +59,14 @@ EXTERNAL_ETC_PATTERN = re.compile(
 # EXTERNAL_ETC_PATTERN 전체를 먼저 보지 않는 까닭: '알마겔현탁액'·'겔포스현탁액'처럼 '겔'이 든 먹는 약이 있다.
 INHALED_OR_SPRAYED_PATTERN = re.compile(r"분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|스프레이")
 
-AS_NEEDED_PATTERN = re.compile(r"필요\s*시|열\s*이?\s*날\s*때|아플\s*때|prn", re.IGNORECASE)
+# '발열시'·'발열·통증시'는 열·통증이 있을 때만 먹는다는 뜻이라 그것만으로 필요시다 (3차 세트 처방전).
+# '~시'를 넓게 잡지 않는다: '취침 시'는 정해진 때에 먹는 약이다.
+AS_NEEDED_PATTERN = re.compile(
+    r"필요\s*시|열\s*이?\s*날\s*때|아플\s*때|prn|발열\s*시|발열\s*·\s*통증\s*시", re.IGNORECASE
+)
+# '숨찰 때'는 같은 용법에 '1일 최대 N회'가 있을 때만 필요시다.
+# '흡입, 숨찰 때 추가 가능'(기존 rx_10)은 하루 정해 쓰고 숨찰 때 더 쓰는 약이라 필요시가 아니다.
+SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*찰\s*때")
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
 # 처방전 약 이름의 포장 단위 표기: '/1포', '/1정', '/100(1)mL/병', '0.5mg/2mL(…)/1관'.
 # 마지막 표기가 1회 투약량의 단위다. 관·회·병처럼 허용 목록에 없는 단위가 마지막이면 None이 된다.
@@ -189,6 +196,14 @@ def to_int(value):
     return int(value) if float(value).is_integer() else None
 
 
+def is_as_needed(usage):
+    """처방전 용법이 필요할 때만 먹는 약인지."""
+    text = usage or ""
+    if AS_NEEDED_PATTERN.search(text):
+        return True
+    return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text))
+
+
 def find_max_daily_count(*texts):
     for text in texts:
         found = MAX_DAILY_COUNT_PATTERN.search(text or "")
@@ -245,7 +260,7 @@ def format_prescription_medication(drug):
         unit=infer_prescription_unit(name, dosage_form),
         daily_count=drug.get("1일투여횟수"),
         total_days=drug.get("총투약일수"),
-        as_needed=bool(AS_NEEDED_PATTERN.search(usage or "")),
+        as_needed=is_as_needed(usage),
         usage=usage,
         dosage_form=dosage_form,
         route=infer_route(dosage_form, name, usage),

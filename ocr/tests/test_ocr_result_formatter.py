@@ -188,3 +188,32 @@ def test_bag_receipt_drug_name_typo_is_corrected():
 
 def test_correct_spelling_of_respule_is_external_inhaler():
     assert infer_dosage_form("풀미코트레스퓰0.5mg") == "ETC"
+
+
+# ------------------------------------------------------------------ 처방전 필요시 낱말 (3차 세트)
+
+
+@pytest.mark.parametrize(
+    ("usage", "times", "as_needed", "daily_count", "max_daily_count"),
+    [
+        ("->발열시 6시간 간격, 1일 최대 4회", 4, True, None, 4),
+        ("->발열·통증시 복용, 1일 최대 3회", 3, True, None, 3),
+        ("발열시 복용", 4, True, None, None),  # 최대 횟수가 없어도 열이 날 때만 먹는 약
+        ("->숨찰 때 2회 흡입, 1일 최대 4회", 4, True, None, 4),
+        # 하루 4회 정해 쓰고 숨찰 때 더 쓰는 흡입기 (기존 rx_10). '숨찰 때'는 최대 횟수가 함께 있을 때만 필요시다.
+        ("흡입, 숨찰 때 추가 가능", 4, False, 4, None),
+        ("취침 시", 1, False, 1, None),
+        ("취침 전", 1, False, 1, None),
+    ],
+)
+def test_prescription_as_needed_words(usage, times, as_needed, daily_count, max_daily_count):
+    drug = {"코드": "643500801", "명칭": "맥시부펜시럽(덱시부프로펜)/100(1)mL/병", "1회투약량": 4,
+            "1일투여횟수": times, "총투약일수": 3, "용법": usage}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert (medication["as_needed"], medication["daily_count"], medication["max_daily_count"]) == (
+        as_needed,
+        daily_count,
+        max_daily_count,
+    )

@@ -15,6 +15,11 @@ NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 # '6.25mL씩1회7일분', '적당량씩3회7일분'(연고·로션), '5mL씩필요시'
 # 외용제는 '적당량' 뒤에도 '씩'이 붙어서, 빠뜨리면 하루 횟수·일수를 못 읽는다.
 DOSE = re.compile(r"(?:([\d.]+)\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
+# '필요시 2.5mL씩'처럼 필요시가 양 앞에 오는 약봉투 (3차 세트). 일수는 다음 줄의 'N일분'에서 읽는다.
+AS_NEEDED_FIRST_DOSE = re.compile(r"필요시\s*(?:([\d.]+)\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)")
+DOSE_DAYS = re.compile(r"(\d+)\s*일분")
+# 복약안내 칸 둘째 줄 이후 중 복용법이 이어지는 줄 ('1일최대4회 3일분'). 보관 칸에 넣지 않는다.
+DOSE_CONTINUATION = re.compile(r"1\s*일\s*최대\s*\d+\s*회|\d+\s*일분")
 AGE = re.compile(r"만\s*(\d+)\s*세")
 
 
@@ -186,7 +191,7 @@ def first_cell(rows, label):
 def parse_dose(text):
     found = DOSE.search(text or "")
     if not found:
-        return {"1회용량": None, "단위": None, "1일횟수": None, "일수": None, "필요시": False}
+        return parse_as_needed_first_dose(text)
     amount, unit, times, days, as_needed = found.groups()
     return {
         "1회용량": to_number(amount) if amount else "적당량",
@@ -194,6 +199,22 @@ def parse_dose(text):
         "1일횟수": int(times) if times else None,
         "일수": int(days) if days else None,
         "필요시": bool(as_needed),
+    }
+
+
+def parse_as_needed_first_dose(text):
+    """'필요시 2.5mL씩 1일최대4회 3일분' → 1회 2.5mL, 일수 3, 필요시. 이 모양도 아니면 모두 None."""
+    found = AS_NEEDED_FIRST_DOSE.search(text or "")
+    if not found:
+        return {"1회용량": None, "단위": None, "1일횟수": None, "일수": None, "필요시": False}
+    amount, unit = found.groups()
+    days = DOSE_DAYS.search(text[found.end() :])
+    return {
+        "1회용량": to_number(amount) if amount else "적당량",
+        "단위": unit,
+        "1일횟수": None,
+        "일수": int(days.group(1)) if days else None,
+        "필요시": True,
     }
 
 
@@ -232,7 +253,8 @@ def read_guide_card(rows, start, end, warning_x):
     dose_boxes = [b for b in first if b.x0 > category_end and b.cx < warning_x]
     dose_x = dose_boxes[0].x0 - 10 if dose_boxes else warning_x
 
-    name, looks, effect, storage, warning = [], [], [], [], []
+    name, looks, effect, warning = [], [], [], []
+    lower_dose_rows = {}  # 복약안내 칸 둘째 줄부터: 행 번호 → 글자들 (복용법이 이어지는 줄 또는 보관)
     for r in range(start, end):
         for b in rows[r]:
             if b.cx >= warning_x:
@@ -240,20 +262,27 @@ def read_guide_card(rows, start, end, warning_x):
                     warning.append(b.text)
             elif b.x0 >= dose_x:
                 if r > start:
-                    storage.append(b.text)
+                    lower_dose_rows.setdefault(r, []).append(b.text)
             elif b.x0 >= category.x0 - 10:
                 if b not in category_parts:
                     effect.append(b.text)
             else:
                 (name if r == start else looks).append(b.text)
 
+    dose_lines = [" ".join(b.text for b in dose_boxes)]
+    storage = []
+    for texts in lower_dose_rows.values():
+        line = " ".join(texts)
+        (dose_lines if DOSE_CONTINUATION.search(line) else storage).append(line)
+    dose_text = " ".join(t for t in dose_lines if t)
+
     return {
         "명칭": " ".join(name) or None,
         "성상": " ".join(looks) or None,
         "분류": " ".join(b.text for b in category_parts).strip("[]"),
         "효능": " ".join(effect) or None,
-        "복용법": " ".join(b.text for b in dose_boxes) or None,
-        **parse_dose(" ".join(b.text for b in dose_boxes)),
+        "복용법": dose_text or None,
+        **parse_dose(dose_text),
         "보관": " ".join(storage) or None,
         "주의사항": " ".join(warning) or None,
         "신뢰도": average_confidence([b for r in range(start, end) for b in rows[r]]),

@@ -37,7 +37,7 @@
       "item_seq": "199906869",
       "dose_per_time": 2.0,
       "unit": "회",
-      "daily_count": 4,
+      "daily_count": null,
       "total_days": 28,
       "max_daily_count": 4,
       "as_needed": true,

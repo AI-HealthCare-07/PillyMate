@@ -37,7 +37,7 @@
       "item_seq": "199501735",
       "dose_per_time": 1.0,
       "unit": "정",
-      "daily_count": 3,
+      "daily_count": null,
       "total_days": 3,
       "max_daily_count": 3,
       "as_needed": true,

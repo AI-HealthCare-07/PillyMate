@@ -3,7 +3,7 @@ import math
 import pytest
 
 from ocr import medicine_bag_parser
-from ocr.tests.fake_clova_fields import fake_medicine_bag_fields, rotate_fields
+from ocr.tests.fake_clova_fields import fake_field, fake_medicine_bag_fields, rotate_fields
 
 
 @pytest.mark.parametrize("angle_degrees", [0, 2, -2])
@@ -55,7 +55,43 @@ def test_bag_without_category_labels_has_no_guide_drugs():
         ("1정씩 3회 14일분", {"1회용량": 1, "단위": "정", "1일횟수": 3, "일수": 14, "필요시": False}),
         ("5mL씩 필요시", {"1회용량": 5, "단위": "mL", "1일횟수": None, "일수": None, "필요시": True}),
         ("적당량 2회 7일분", {"1회용량": "적당량", "단위": None, "1일횟수": 2, "일수": 7, "필요시": False}),
+        # 3차 세트 약봉투: '필요시'가 양 앞에 오고, 최대 횟수·일수는 다음 줄에 있다
+        ("필요시 2.5mL씩 1일최대4회 3일분", {"1회용량": 2.5, "단위": "mL", "1일횟수": None, "일수": 3, "필요시": True}),
     ],
 )
 def test_parse_dose_text(dose_text, expected):
     assert medicine_bag_parser.parse_dose(dose_text) == expected
+
+
+def test_as_needed_card_keeps_dose_lines_out_of_storage():
+    """'필요시 5mL씩' / '1일최대4회 3일분' / '실온보관' 세 줄 카드 (3차 bag3_01 등).
+
+    둘째 줄은 복용법이다. 보관 칸에 들어가면 필요시·최대 횟수·일수를 잃고, 가이드 보관 줄에 복용 횟수가 나간다.
+    """
+    old_card = {
+        ("5mL씩", 1040, 330),
+        ("필요시", 1110, 330),
+        ("1일", 1250, 330),
+        ("최대", 1285, 330),
+        ("4회", 1325, 330),
+    }
+    fields = [
+        f
+        for f in fake_medicine_bag_fields()
+        if (f["inferText"], f["boundingPoly"]["vertices"][0]["x"], f["boundingPoly"]["vertices"][0]["y"])
+        not in old_card
+    ]
+    fields += [
+        fake_field("필요시", 1040, 330),
+        fake_field("5mL씩", 1110, 330),
+        fake_field("1일최대4회", 1040, 360),
+        fake_field("3일분", 1150, 360),
+        fake_field("실온보관", 1040, 385),
+    ]
+
+    drug = medicine_bag_parser.parse(fields)["약품"][1]
+
+    assert drug["명칭"] == "세토펜현탁액"
+    assert (drug["필요시"], drug["1회용량"], drug["단위"], drug["일수"]) == (True, 5, "mL", 3)
+    assert drug["복용법"] == "필요시 5mL씩 1일최대4회 3일분"
+    assert drug["보관"] == "실온보관"
