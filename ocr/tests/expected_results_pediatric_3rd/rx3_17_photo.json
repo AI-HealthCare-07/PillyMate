@@ -8,7 +8,7 @@
       "insurance_code": "653005004",
       "item_seq": "201201043",
       "dose_per_time": 1.0,
-      "unit": "회",
+      "unit": null,
       "daily_count": 2,
       "total_days": 14,
       "max_daily_count": null,

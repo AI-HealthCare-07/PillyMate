@@ -22,7 +22,7 @@
       "insurance_code": "073100051",
       "item_seq": "199806568",
       "dose_per_time": 1.0,
-      "unit": "회",
+      "unit": null,
       "daily_count": 1,
       "total_days": 14,
       "max_daily_count": null,
