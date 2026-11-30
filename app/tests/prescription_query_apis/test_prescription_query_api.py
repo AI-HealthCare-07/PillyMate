@@ -1,6 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from httpx import ASGITransport, AsyncClient, Response
 from starlette import status
@@ -76,6 +76,29 @@ class TestPrescriptionQueryAPI(TestCase):
         assert [m["name"] for m in body["medications"]] == ["세토펜현탁액", "코대원시럽"]
         assert [m["low_confidence"] for m in body["medications"]] == [False, True]
         assert body["medications"][0]["dose_per_time"] == 4.2
+
+    async def test_detail_uses_printed_bag_category_without_mfds_lookup(self) -> None:
+        """약봉투에 약국이 인쇄한 분류가 있으면 그 분류를 배지로 쓰고, 그 약은 식약처 조회를 하지 않는다."""
+        headers = await login("bag@example.com")
+        prescription = await Prescription.create(
+            child=await make_child("bag@example.com"),
+            source_type=SourceType.PILL_BAG,
+            status=PrescriptionStatus.OCR_DONE,
+            prescription_date="2026-11-12",
+            image_storage_key="prescriptions/1/bag.png",
+        )
+        for name, snapshot in (
+            ("세파클러건조시럽", {"name": "세파클러건조시럽", "pharmacy_info": {"category": "[항생제]"}}),
+            ("코푸시럽", {"name": "코푸시럽"}),
+        ):
+            await Medication.create(prescription=prescription, name=name, ocr_value_snapshot=snapshot)
+
+        with patch("app.services.prescription_query.efficacy_for_medications", AsyncMock(return_value={})) as lookup:
+            body = (await get(f"/prescriptions/{prescription.id}", headers)).json()
+
+        assert body["medications"][0]["efficacy"] == {"label": "항생제", "atc_code": None, "source": "pharmacy_bag"}
+        assert body["medications"][1]["efficacy"] is None
+        assert [m.name for m in lookup.call_args.args[0]] == ["코푸시럽"]
 
     async def test_detail_hides_image_after_retention_and_reports_guide(self) -> None:
         headers = await login("old@example.com")

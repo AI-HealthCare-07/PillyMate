@@ -24,6 +24,9 @@ SPEC_MEDICATION_KEYS = {
     "name", "insurance_code", "dose_per_time", "unit", "daily_count", "total_days",
     "max_daily_count", "as_needed", "usage", "route", "dosage_form", "confidence",
 }  # fmt: skip
+# 명세 7절에 없지만 AI-1이 모든 약에 더하는 칸. BE-2는 이 칸을 DB 컬럼에 넣지 않고 ocr_value_snapshot에만 남긴다.
+# name_before_correction: 약 이름 오타를 사전으로 고쳤을 때 원래 읽은 이름 (고치지 않았으면 None)
+OCR_EXTRA_MEDICATION_KEYS = {"name_before_correction"}
 ALLOWED_UNITS = {"mL", "포", "정", "캡슐", "g", "방울", "개", None}
 ALLOWED_ROUTES = {"ORAL", "EXTERNAL", None}
 ALLOWED_FORMS = {
@@ -51,7 +54,7 @@ def assert_matches_api_spec(result, extra_medication_keys=frozenset()):
     """extra_medication_keys: 문서 종류에 따라 더 붙는 칸 (약봉투: 약국 안내 pharmacy_info)."""
     assert set(result) == SPEC_DOCUMENT_KEYS
     for medication in result["medications"]:
-        assert set(medication) == SPEC_MEDICATION_KEYS | extra_medication_keys
+        assert set(medication) == SPEC_MEDICATION_KEYS | OCR_EXTRA_MEDICATION_KEYS | extra_medication_keys
         assert medication["unit"] in ALLOWED_UNITS
         assert medication["route"] in ALLOWED_ROUTES
         assert medication["dosage_form"] in ALLOWED_FORMS
@@ -74,6 +77,7 @@ def test_prescription_result_matches_api_spec(fake_clova):
     assert first == {
         "name": "세파클러건조시럽",
         "name_on_prescription": "세파클러건조시럽(내복)/60(1)mL/병",
+        "name_before_correction": None,
         "insurance_code": "643901230",
         "dose_per_time": 4.2,
         "unit": "mL",

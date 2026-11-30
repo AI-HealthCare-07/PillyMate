@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-11-09",
+  "hospital_name": "새봄이비인후과의원",
+  "diagnosis_extracted": "H659,J352",
+  "medications": [
+    {
+      "name": "오구멘틴듀오시럽228mg",
+      "insurance_code": "655401462",
+      "item_seq": "200001684",
+      "dose_per_time": 6.0,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 10,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 즉시, 냉장보관",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "씨투스건조시럽",
+      "insurance_code": "645702221",
+      "item_seq": "201004767",
+      "dose_per_time": 0.8,
+      "unit": "g",
+      "daily_count": 2,
+      "total_days": 10,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "코대원에스시럽",
+      "insurance_code": "671807171",
+      "item_seq": "202005079",
+      "dose_per_time": 5.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

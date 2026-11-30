@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-10-19",
+  "hospital_name": "밝은내과의원",
+  "diagnosis_extracted": "J101",
+  "medications": [
+    {
+      "name": "타미플루캡슐75밀리그램",
+      "insurance_code": "645000460",
+      "item_seq": "200008798",
+      "dose_per_time": 1.0,
+      "unit": "캡슐",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "아침·저녁 식후",
+      "route": "ORAL",
+      "dosage_form": "CAPSULE"
+    },
+    {
+      "name": "넬슨이부프로펜정200밀리그램",
+      "insurance_code": "656700420",
+      "item_seq": "199501735",
+      "dose_per_time": 1.0,
+      "unit": "정",
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "TABLET"
+    },
+    {
+      "name": "팜젠암브록솔염산염정30mg",
+      "insurance_code": "670103550",
+      "item_seq": "201401232",
+      "dose_per_time": 1.0,
+      "unit": "정",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "TABLET"
+    }
+  ]
+}

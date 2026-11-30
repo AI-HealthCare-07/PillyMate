@@ -67,7 +67,27 @@ result = await run_in_threadpool(run_ocr, image_bytes, source_type)
 | 0.6 미만, 또는 약을 하나도 못 읽음 | `RETAKE` | 저장하지 않고 사진 삭제, `422 {"code": "OCR_LOW_CONFIDENCE"}` → 다시 찍기 모달 |
 
 기준값은 회의록대로 "실제 테스트 후 확정"이라 `RETAKE_BELOW`, `REVIEW_BELOW` 상수로 두었습니다.
-샘플 30장 기준으로 `REVIEW`는 1장(rx_10, 최저 0.78), `RETAKE`는 0장입니다.
+샘플 30장 기준으로 `REVIEW`는 3장(rx_10 최저 0.78, 약 이름을 고친 bag_10·rx_13 0.79), `RETAKE`는 0장입니다.
+
+### 약 이름·분류 오타 교정 (2026-11-30)
+
+CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가정보 사전으로 고칩니다. 처방전·약봉투 둘 다 적용합니다.
+
+| 무엇을 | 예 | 원래 값 | 신뢰도 |
+| --- | --- | --- | --- |
+| 약 이름 (`drug_name_spelling_correction.py`) | `풀미코트레스풀0.5mg` → `풀미코트레스퓰0.5mg` | 약마다 `name_before_correction` (안 고쳤으면 `null`) | 고친 약은 `CORRECTED_NAME_CONFIDENCE`(0.79) 이하 → `REVIEW`, S-04 노란 표시 |
+| 약봉투 분류 (`bag_category_spelling_correction.py`) | `흠입용 스테로이드` → `흡입용 스테로이드` | 고쳤을 때만 `pharmacy_info.category_before_correction` | 바꾸지 않음 |
+
+- 확실할 때만 고칩니다: 사전에 그대로 있으면 그대로, 자음·모음 1개 차이 후보가 **정확히 하나**일 때만, 4글자 미만은 그대로,
+  OCR에 함량이 있으면 사전 함량과 같아야 하고 제형이 다르면 그대로. 처방전은 보험코드가 사전에 있으면 그 품목과 먼저 비교합니다.
+- `name_before_correction`은 명세 7절에 없는 칸입니다. BE-2 코드는 이 칸을 DB 컬럼에 넣지 않고 `ocr_value_snapshot`에만 남깁니다(수정 필요 없음).
+- 사전 파일: `ocr/data/permit_drug_names.csv`(허가정보에서 이름·함량·보험코드만 뽑음), `ocr/data/bag_category_names.txt`.
+  허가정보(`app/data/drug_permit.csv`)나 샘플 응답이 바뀌면 다시 만듭니다.
+
+```bash
+uv run python -m ocr.tools.build_permit_drug_name_dictionary
+uv run python -m ocr.tools.build_bag_category_list
+```
 
 ### 예외 (`ocr/ocr_exceptions.py`)
 
@@ -144,7 +164,7 @@ uv run python -m ocr.tools.check_parser_accuracy --details
 > 나머지 값은 전부 대조하지는 않았으니, 틀린 값을 발견하면 정답 파일을 직접 고쳐 주세요.
 
 2026-11-24 샘플 30장 기준 결과: 약 이름을 뺀 모든 항목 100%,
-약 이름은 처방전 45/52(86.5%)·약봉투 51/52(98.1%). 틀린 이름은 모두 CLOVA가 글자 한두 개를 잘못 읽은 경우입니다
+약 이름은 처방전 45/52(86.5%)·약봉투 51/52(98.1%). 2026-11-30 오타 교정 후 처방전 48/52(92.3%)·약봉투 52/52(100%). 틀린 이름은 모두 CLOVA가 글자 한두 개를 잘못 읽은 경우입니다
 (`밀리그램 → 밀리그림`, `사카로마이세스 → 사카로아이세스`, `돔페리돈 → 동페리돈`, `건조시럽 → 건조사립` 등).
 `uv run pytest ocr`는 이런 이름 오타(유사도 85% 이상)는 통과시키고 나머지 항목은 정확히 비교합니다.
 

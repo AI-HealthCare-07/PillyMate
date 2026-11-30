@@ -161,3 +161,86 @@ def test_picked_ingredient_decides_ingredient_key():
         {"medication_id": 1, "name": "우리아이해열시럽", "picked_ingredient": "아세트아미노펜", "route": "ORAL", "dosage_form": "SYRUP"}
     )
     assert med["ingredient"] == "acetaminophen"
+
+
+# ------------------------------------------------------------------ 다른 제품 문서에서 제품별 정보 빼기 (A1)
+
+AMBROXOL_ADDITIVE = "아스파탐이 들어 있어 페닐케톤뇨증이면 먹이지 않아요."
+
+
+@pytest.fixture
+def product_index(tmp_path):
+    docs = [
+        _doc("경보세파클러건조시럽", "61", ["건조시럽"], storage="빛을 피해 실온 보관해요."),
+        _doc("소론도정", "71", ["정"], storage="잘 닫힌 용기에 넣어 보관해요."),
+        _doc(
+            "팜젠암브록솔염산염정",
+            "81",
+            ["정제"],
+            storage="실온 보관해요.",
+            product_cautions=[{"kind": "additive", "text": AMBROXOL_ADDITIVE}],
+        ),
+    ]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    cefaclor, prednisolone, ambroxol = (
+        ingredient_set("[M1]세파클러수화물"),
+        ingredient_set("[M2]프레드니솔론"),
+        ingredient_set("[M3]암브록솔염산염"),
+    )
+    permit = PermitIngredientIndex(
+        [
+            PermitItem("61", "경보세파클러건조시럽25mg/mL(세파클러수화물)", cefaclor, ()),
+            PermitItem("62", "유한세파클러건조시럽(세파클러수화물)", cefaclor, ()),
+            PermitItem("71", "소론도정(프레드니솔론)", prednisolone, ()),
+            PermitItem("72", "다른프레드니솔론정(프레드니솔론)", prednisolone, ()),
+            PermitItem("81", "팜젠암브록솔염산염정(암브록솔염산염)", ambroxol, ()),
+            PermitItem("82", "뮤코펙트정(암브록솔염산염)", ambroxol, ()),
+        ]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+def test_similar_name_of_other_company_product_drops_storage(product_index):
+    """'세파클러건조시럽'이 이름 유사(fuzzy)로 다른 회사 제품 문서에 붙으면 그 제품의 보관법을 넘기지 않는다."""
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "세파클러건조시럽"}], product_index)
+    assert report[0].method == "fuzzy"
+    assert "같은 성분의 다른 제품 정보" in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_same_product_found_by_ingredient_keeps_storage(product_index):
+    """'소론도정5밀리그램'은 이름 정리 때문에 '같은 성분'으로 찾아지지만 허가 품목이 문서와 같아 같은 제품이다."""
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "소론도정5밀리그램"}], product_index)
+    assert report[0].method == "permit_ingredient"
+    assert report[0].same_product
+    assert "같은 성분의 다른 제품" not in refs[1]
+    assert "보관: 잘 닫힌 용기에 넣어 보관해요." in refs[1]
+
+
+def test_other_product_drops_product_cautions(product_index):
+    refs, report = build_references_with_report(
+        [{"medication_id": 1, "name": "뮤코펙트정", "dosage_form": "정제"}], product_index
+    )
+    assert (report[0].method, report[0].key) == ("permit_ingredient", "팜젠암브록솔염산염정")
+    assert AMBROXOL_ADDITIVE not in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_same_product_includes_product_cautions(product_index):
+    refs, _ = build_references_with_report([{"medication_id": 1, "name": "팜젠암브록솔염산염정"}], product_index)
+    assert f"주의: 팜젠암브록솔염산염정 주의 {AMBROXOL_ADDITIVE}" in refs[1]
+    assert "보관: 실온 보관해요." in refs[1]
+
+
+def test_real_cefaclor_prescription_gets_no_other_product_storage():
+    refs = references_for([normalize_medication({"medication_id": 1, "name": "세파클러건조시럽(내복)/60(1)mL/병"})])
+    assert "같은 성분의 다른 제품 정보" in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_product_cautions_are_not_repeated_in_cautions():
+    """제품별 주의는 cautions에서 옮긴 문장이다. 같은 문장이 두 칸에 함께 있으면 같은 제품 요약에 두 번 들어간다."""
+    moved = [(d, c["text"]) for d in DrugRefIndex().drugs for c in d.get("product_cautions", [])]
+    assert moved
+    assert all(text not in d["cautions"] for d, text in moved)
