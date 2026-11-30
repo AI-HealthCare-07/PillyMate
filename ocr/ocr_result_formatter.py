@@ -6,6 +6,8 @@
   "medications": [{ "name", "insurance_code", "dose_per_time", "unit", "daily_count", "total_days",
                     "max_daily_count", "as_needed", "usage", "route", "dosage_form", "confidence" }]
 }
+약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
+(분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
 모르는 값은 None이다. 환자 성명·주민등록번호 같은 식별정보는 이 형식에 들어가지 않는다.
 OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절: 필요한 데이터만 구조화해 저장).
 
@@ -263,7 +265,7 @@ def format_bag_guide_medication(drug, taking_time):
         # 약봉투 아래 '□식전 30분 □식후 30분' 체크 표시는 봉투 안의 먹는 약 전체에 해당한다.
         usage_parts.append(taking_time)
 
-    return build_medication(
+    medication = build_medication(
         name=name,
         insurance_code=None,
         dose_per_time=amount,
@@ -278,6 +280,25 @@ def format_bag_guide_medication(drug, taking_time):
         confidence=drug.get("신뢰도"),
         max_daily_count=find_max_daily_count(drug.get("복용법"), drug.get("주의사항")),
     )
+    medication["pharmacy_info"] = pharmacy_info(drug)
+    return medication
+
+
+def pharmacy_info(drug):
+    """약봉투 복약안내 카드에 약국이 인쇄한 정보. 읽은 칸만 담고, 하나도 없으면 None.
+
+    예: {"category": "외용스테로이드", "efficacy": "피부 염증과 가려움을 줄여 주는 약입니다. 얼굴에는 바르지 마세요.",
+         "looks": "흰색 로션", "caution": "외용", "storage": "실온보관"}
+    """
+    info = {
+        "category": drug.get("분류"),
+        "efficacy": drug.get("효능"),
+        "looks": drug.get("성상"),
+        "caution": drug.get("주의사항"),
+        "storage": drug.get("보관"),
+    }
+    info = {k: v.strip() for k, v in info.items() if isinstance(v, str) and v.strip()}
+    return info or None
 
 
 def format_bag_receipt_medication(drug):

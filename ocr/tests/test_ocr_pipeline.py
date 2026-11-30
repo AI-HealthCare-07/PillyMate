@@ -47,10 +47,11 @@ def fake_clova(monkeypatch):
     return use
 
 
-def assert_matches_api_spec(result):
+def assert_matches_api_spec(result, extra_medication_keys=frozenset()):
+    """extra_medication_keys: 문서 종류에 따라 더 붙는 칸 (약봉투: 약국 안내 pharmacy_info)."""
     assert set(result) == SPEC_DOCUMENT_KEYS
     for medication in result["medications"]:
-        assert set(medication) == SPEC_MEDICATION_KEYS
+        assert set(medication) == SPEC_MEDICATION_KEYS | extra_medication_keys
         assert medication["unit"] in ALLOWED_UNITS
         assert medication["route"] in ALLOWED_ROUTES
         assert medication["dosage_form"] in ALLOWED_FORMS
@@ -92,7 +93,9 @@ def test_pill_bag_result_matches_api_spec(fake_clova):
 
     result = run_ocr(JPG_BYTES, "PILL_BAG", credentials=CREDENTIALS)
 
-    assert_matches_api_spec(result)
+    assert_matches_api_spec(result, {"pharmacy_info"})
+    # 약국 안내는 읽은 칸만 담은 dict이거나, 하나도 못 읽었으면 None
+    assert all(m["pharmacy_info"] is None or isinstance(m["pharmacy_info"], dict) for m in result["medications"])
     assert result["prescription_date"] == "2026-11-12"  # 약봉투는 조제일자(약 받은 날)
     assert result["diagnosis_extracted"] is None
     assert result["hospital_name"] == "해솔소아청소년과의원"

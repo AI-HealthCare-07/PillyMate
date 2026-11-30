@@ -30,6 +30,7 @@ from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.drug_lookup import efficacy_for, get_drug_index
+from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
 from app.services.guide.service import generate_guide
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 
@@ -180,6 +181,7 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
             "usage": m.usage,
             "route": m.route.value if m.route else None,
             "dosage_form": m.dosage_form.value if m.dosage_form else None,
+            **pharmacy_fields(pharmacy_info_from_snapshot(getattr(m, "ocr_value_snapshot", None), m.name)),
         }
         for m in meds
     ]

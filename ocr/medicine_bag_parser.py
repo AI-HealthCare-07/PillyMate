@@ -12,7 +12,9 @@ from ocr.text_layout_utils import average_confidence, build_rows, compact, to_bo
 MONEY = re.compile(r"([\d,]+)\s*원")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
-DOSE = re.compile(r"(?:([\d.]+)\s*([^\d\s씩]+)씩|적당량)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
+# '6.25mL씩1회7일분', '적당량씩3회7일분'(연고·로션), '5mL씩필요시'
+# 외용제는 '적당량' 뒤에도 '씩'이 붙어서, 빠뜨리면 하루 횟수·일수를 못 읽는다.
+DOSE = re.compile(r"(?:([\d.]+)\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
 AGE = re.compile(r"만\s*(\d+)\s*세")
 
 

@@ -18,7 +18,8 @@ from app.services.guide.drug_reference import build_references
 from app.services.guide.generator import TEMPLATE_DIR, CallLLM, generate, load, prepare_child
 from app.services.guide.merge import ingredient_of
 from app.services.guide.permit_ingredient_index import form_word
-from app.services.guide.unreviewed_drug_reference import UNREVIEWED_REASON, is_unreviewed, unreviewed_references
+from app.services.guide.pharmacy_bag import with_pharmacy_references
+from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
 # 확정 API·ERD의 코드값 → 가이드 스키마(guide_content.schema.json)의 값
 ROUTE_KO = {"ORAL": "내복", "EXTERNAL": "외용"}
@@ -119,7 +120,8 @@ def generate_guide(
     guide = fix_external_wording(drop_unsupported_form_tips(guide, meds, references))
     age_months = prepare_child(child, prescription.get("prescription_date"))["age_months"]
     guide = drop_inapplicable_age_conditions(guide, age_months)
-    guide = require_pharmacist_check(guide, {mid for mid, ref in references.items() if is_unreviewed(ref)})
+    # 약봉투 안내가 앞에 붙어도 뒤에 검수 전 정보가 섞여 있으면 약사 확인을 켠다 (startswith가 아니라 포함 여부)
+    guide = require_pharmacist_check(guide, {mid for mid, ref in references.items() if UNREVIEWED_HEADER in ref})
     return apply_dur_age_alerts(guide, dur_age_alerts(references, age_months))
 
 
@@ -129,6 +131,8 @@ def generate_guide(
 # (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다, 근거 없이도 되는 제형 — 프롬프트의 기본 요령 예시)
 FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]] = [
     (("녹여", "녹인", "녹이", "섞어", "섞은", "타서"), ("녹여", "녹인", "녹이", "용해", "물에 타", "섞"), frozenset()),
+    # 이미 물에 탄 건조시럽(mL로 먹는 현탁 시럽)에 '가루를 물에 개어'가 붙던 문제. 가루약(산제)은 기본 요령이라 둔다
+    (("개어", "개서"), ("개어", "개서"), frozenset({"산제"})),
     (("계량",), ("계량",), frozenset()),  # 계량컵·계량스푼·계량 도구
     (("흔들어", "흔든"), ("흔들", "흔든"), frozenset()),
     (("닿지 않",), ("닿지",), frozenset({"점안액"})),  # 안약의 '용기 끝이 눈에 닿지 않게'만 기본 요령
@@ -373,12 +377,13 @@ def apply_dur_age_alerts(guide: dict[str, Any], alerts: dict[int, DurAgeAlert]) 
 def references_for(medications: list[dict[str, Any]]) -> dict[int, str]:
     """약마다 효능·주의·부작용·보관 요약을 찾는다.
 
+    0) 약봉투에 약국이 인쇄한 안내(pharmacy_info) — 있으면 맨 앞. 이 약을 조제한 약국의 정보라 가장 정확하다
     1) 검수된 약 정보 파일(drug_refs.json) — 같은 성분이면 다른 제품 문서도 쓴다
     2) 1)에 없는 약은 식약처 API로 '검수 전' 요약 (unreviewed_drug_reference, MFDS_API_KEY가 있을 때만)
-    둘 다 없는 약은 빠진다 → 가이드에서 '참조 정보 없음'·약사 확인.
+    1)·2)는 0) 뒤에 '추가 참고'로 붙는다. 셋 다 없는 약은 빠진다 → 가이드에서 '참조 정보 없음'·약사 확인.
     """
     refs = build_references(medications)
     missing = [m for m in medications if m["medication_id"] not in refs]
     if missing:
         refs.update(unreviewed_references(missing))
-    return refs
+    return with_pharmacy_references(refs, medications)

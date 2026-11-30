@@ -426,6 +426,7 @@ def assemble(  # noqa: C901
         x = by_id.get(m["medication_id"])
         need = (x.pharmacist_check_needed if x else True) or m["medication_id"] in rule_flags
         # 코드 규칙 이유(처방전·약봉투 불일치 등)를 앞에, LLM 이유(알레르기·성분 중복 등)를 뒤에 둔다. 같은 말은 한 번만.
+        llm_reason: str | None
         if x is None:
             llm_reason = "자동 설명을 만들지 못했어요"
         else:
