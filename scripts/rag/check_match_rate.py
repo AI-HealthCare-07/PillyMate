@@ -43,7 +43,7 @@ def main() -> None:
     by_method = Counter(m.method for m in report)
     found = len(report) - by_method["none"]
     print(f"참조 정보 적중률: {found}/{len(report)} = {found / len(report):.0%}")
-    for method in ["insurance", "exact", "fuzzy", "permit_ingredient", "ingredient", "none"]:
+    for method in ["item_seq", "insurance", "exact", "fuzzy", "permit_ingredient", "ingredient", "none"]:
         print(f"  {method:<17} {by_method[method]}")
 
     fuzzy = [m for m in report if m.method == "fuzzy"]
