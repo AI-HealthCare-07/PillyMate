@@ -213,8 +213,9 @@ class TestConfirmApi(PrescriptionApiBase):
         """제품을 고르지 않은 약(지금 화면)은 두 칸이 비어 있고, 확정은 그대로 된다."""
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers, p, meds = await self.prepare(client)
-            res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=confirm_body_example(meds),
-                                   headers=headers)
+            res = await client.put(
+                f"/api/v1/prescriptions/{p.id}/confirm", json=confirm_body_example(meds), headers=headers
+            )
 
         assert res.status_code == status.HTTP_200_OK, res.text
         assert all(m["item_seq"] is None and m["ingredient"] is None for m in res.json()["medications"])
@@ -229,6 +230,7 @@ class TestConfirmApi(PrescriptionApiBase):
 
         assert (res.status_code, res.json()["detail"]) == (422, "목록에 없는 약이 있어요. 약을 다시 골라 주세요.")
         assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.OCR_DONE
+
 
 @patch("app.services.prescriptions.generate_guide", offline_generate_guide)
 class TestGuideApi(PrescriptionApiBase):

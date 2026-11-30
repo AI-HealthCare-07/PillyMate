@@ -35,7 +35,11 @@ class MedicationConfirmItem(BaseModel):
     dosage_form: DosageForm | None = None
     item_seq: Annotated[
         str | None,
-        Field(None, max_length=20, description="S-04 약 검색(GET /drugs/search)에서 고른 제품의 item_seq. 안 골랐으면 null"),
+        Field(
+            None,
+            max_length=20,
+            description="S-04 약 검색(GET /drugs/search)에서 고른 제품의 item_seq. 안 골랐으면 null",
+        ),
     ]
 
 
