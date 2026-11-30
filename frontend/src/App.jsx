@@ -41,6 +41,8 @@ export default function App() {
     (key, state, { replace = false } = {}) => {
       navigate(ROUTES[key]?.path ?? '/', { state, replace });
       window.scrollTo(0, 0);
+      // 화면 본문은 앱 틀의 스크롤 영역에서 움직여요. 같은 틀을 쓰는 화면으로 가도 맨 위에서 시작해요.
+      document.querySelector('[data-app-scroll]')?.scrollTo(0, 0);
     },
     [navigate],
   );

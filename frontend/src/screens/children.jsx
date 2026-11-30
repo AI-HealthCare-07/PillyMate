@@ -3,8 +3,10 @@ import { AlertTriangle, Check, Pencil, Trash2 } from 'lucide-react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
+import { DateField } from '../components/ui/DateField.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
 import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.jsx';
+import { GenderBadge, GenderSelect } from '../components/child/gender.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { parseBirth, useSelectedChild } from '../state/selectedChild.jsx';
 import { todayKey, useRecords } from '../state/records.jsx';
@@ -58,10 +60,11 @@ export function ChildListScreen({ go, onTab }) {
                   onClick={() => selectChild(c.id)}
                   className="flex min-w-0 flex-1 items-center gap-3.5 self-stretch py-4 pl-4 pr-2 text-left lg:py-5 lg:pl-5"
                 >
-                  <Avatar name={c.name} size={44} />
+                  <Avatar name={c.name} gender={c.gender} size={44} />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className={`text-17 font-semibold ${on ? 'text-brand' : ''}`}>{c.name}</span>
+                      <GenderBadge gender={c.gender} />
                       {on && (
                         <span className="flex items-center gap-0.5 text-13 font-semibold text-brand">
                           <Check size={16} strokeWidth={2.5} aria-hidden />선택됨
@@ -104,9 +107,9 @@ function validate({ name, birth, weight }) {
   const errors = {};
   if (!name.trim()) errors.name = '이름이나 별명을 입력해 주세요.';
   const b = parseBirth(birth);
-  if (!birth.trim()) errors.birth = '생년월일을 골라 주세요.';
-  else if (!b) errors.birth = '날짜를 다시 골라 주세요.';
-  else if (b > new Date()) errors.birth = '오늘 이후 날짜는 쓸 수 없어요.';
+  if (!birth.trim()) errors.birth = '생년월일을 입력하거나 달력에서 골라 주세요.';
+  else if (!b) errors.birth = '없는 날짜예요. 연도·월·일을 다시 확인해 주세요.';
+  else if (b > new Date()) errors.birth = '오늘 이후 날짜는 입력할 수 없어요.';
   const w = Number(String(weight).replace(/[^\d.]/g, ''));
   if (!String(weight).trim()) errors.weight = '체중을 입력해 주세요.';
   else if (!(w > 0) || w > 150) errors.weight = '16.2처럼 숫자로 입력해 주세요.';
@@ -119,6 +122,8 @@ function validate({ name, birth, weight }) {
  */
 function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidate }) {
   const [name, setName] = useState(initial.name);
+  // 성별은 선택 항목 — 추가는 미선택(null), 편집은 서버에 저장된 값으로 시작해요.
+  const [gender, setGender] = useState(initial.gender ?? null);
   // 날짜 칸(type=date)은 2022-03-14 형식만 받아서, 저장된 2022.03.14를 바꿔 넣어요.
   const [birth, setBirth] = useState(String(initial.birth).replaceAll('.', '-'));
   const [weight, setWeight] = useState(String(initial.weight).replace(/\s*kg$/i, ''));
@@ -147,7 +152,7 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
   // onSave는 서버 저장(아이 추가)처럼 비동기일 수 있어요. 실패하면 서버 문구를 폼 아래에 보여 줘요.
   const submit = async () => {
     if (saving) return;
-    const values = { name, birth, weight, allergies: allergy, note };
+    const values = { name, gender, birth, weight, allergies: allergy, note };
     const found = validate(values);
     if (!found.birth && extraValidate) Object.assign(found, extraValidate(values));
     setErrors(found);
@@ -171,25 +176,11 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
       <Body className="gap-7 lg:gap-8">
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
         <Field label="이름 또는 별명" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 지우" maxLength={20} error={errors.name} />
-        <div className="grid grid-cols-2 items-start gap-3">
-          <Field
-            label="생년월일"
-            type="date"
-            value={birth}
-            onChange={(e) => setBirth(e.target.value)}
-            // 칸 어디를 눌러도 달력이 열리게 해요(기본은 오른쪽 달력 아이콘만 눌러야 열려요).
-            onClick={(e) => {
-              try {
-                e.currentTarget.showPicker?.();
-              } catch {
-                // 지원하지 않는 브라우저는 기본 동작(아이콘 눌러 열기)을 그대로 써요.
-              }
-            }}
-            min="2000-01-01"
-            max={todayKey()}
-            inputClassName={`cursor-pointer ${birth ? '' : 'text-faint'}`}
-            error={errors.birth}
-          />
+        <GenderSelect value={gender} onChange={setGender} />
+        {/* 날짜 칸(YYYY / MM / DD + 달력)이 들어가도록 생년월일 쪽을 조금 넓게. 360px보다 좁은 화면은 한 줄에 하나씩 */}
+        <div className="grid grid-cols-1 items-start gap-3 min-[360px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          {/* 연·월·일을 직접 입력하거나 오른쪽 달력 아이콘으로 골라요. 값은 기존처럼 'YYYY-MM-DD'예요. */}
+          <DateField label="생년월일" value={birth} onChange={setBirth} min="2000-01-01" max={todayKey()} error={errors.birth} />
           <div className="relative">
             <Field label="체중" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="16.2" inputMode="decimal" inputClassName="pr-11" error={errors.weight} />
             <span className="pointer-events-none absolute right-4 top-[46px] text-15 text-muted" aria-hidden>kg</span>
@@ -278,7 +269,7 @@ export function ChildAddScreen(props) {
       {...props}
       back={cancel}
       title="아이 추가"
-      initial={{ name: '', birth: '', weight: '', allergies: [], note: '' }}
+      initial={{ name: '', gender: null, birth: '', weight: '', allergies: [], note: '' }}
       onSave={save}
       extraValidate={validateNewChildAge}
     />

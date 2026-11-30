@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { AlertTriangle, Bell, BellOff, Check, Clock, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
 import { Avatar, Switch } from '../ui/misc.jsx';
+import { GenderMark } from '../child/gender.jsx';
 import { NO_ALARM_SLOTS, dateParts, fromKey, hhmm, todayKey } from '../../state/records.jsx';
 
 const H2 = ({ children }) => <h2 className="text-18 font-bold lg:text-20">{children}</h2>;
@@ -28,7 +29,7 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
   const medCount = g.howTo.length;
   return (
     <>
-      <Avatar name={child.name} size={40} />
+      <Avatar name={child.name} gender={child.gender} size={40} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Title className="text-17 font-bold lg:text-18">{g.title}</Title>
@@ -39,7 +40,8 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
           )}
         </span>
         <span className="text-13 text-muted lg:text-14">
-          {child.name} · {p.month}월 {p.day}일 · {g.hospital}{medCount ? ` · 약 ${medCount}개` : ''}
+          {child.name}
+          <GenderMark gender={child.gender} size={12} className="mx-0.5 inline-block align-[-1px]" /> · {p.month}월 {p.day}일 · {g.hospital}{medCount ? ` · 약 ${medCount}개` : ''}
         </span>
       </span>
     </>

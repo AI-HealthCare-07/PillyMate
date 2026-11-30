@@ -71,6 +71,7 @@ async def create_child(guardian: Guardian, data: ChildCreateRequest) -> Child:
         guardian=guardian,
         name=data.name.strip(),
         birth_date=data.birth_date,
+        gender=data.gender,
         weight_kg=_to_weight(data.weight_kg),
         allergies=_blank_to_none(data.allergies),
         notes=_blank_to_none(data.notes),
@@ -96,6 +97,8 @@ async def update_child(child: Child, data: ChildUpdateRequest) -> Child:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MISSING_BIRTH_DATE_MESSAGE)
         _validate_birth_date(data.birth_date)
         child.birth_date = data.birth_date
+    if "gender" in sent:
+        child.gender = data.gender  # type: ignore[assignment]  # null 허용 컬럼 (null = 미선택)
     if "weight_kg" in sent:
         _validate_weight(data.weight_kg)
         child.weight_kg = _to_weight(data.weight_kg)  # type: ignore[assignment]  # null 허용 컬럼
@@ -131,6 +134,7 @@ def to_child_response(child: Child) -> ChildResponse:
         child_id=child.id,
         name=child.name,
         birth_date=child.birth_date,
+        gender=child.gender,
         weight_kg=None if child.weight_kg is None else float(child.weight_kg),
         allergies=child.allergies,
         notes=child.notes,

@@ -6,8 +6,26 @@
   html { -webkit-text-size-adjust: 100%; }
   body { @apply bg-paper font-sans text-15 text-ink antialiased break-keep; }
   :focus-visible { @apply outline outline-2 outline-offset-2 outline-brand; }
+  /* 버튼·선택 요소 — 색·테두리 상태가 부드럽게 바뀌고, 누르면 아주 살짝 작아졌다가 돌아와요.
+     transition-colors 같은 유틸리티를 단 버튼은 그 설정이 이 기본값보다 우선해요(설정에 scale을 더해 둠). */
+  button, [role='button'], label:has(> input[type='checkbox']) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration: 160ms;
+    transition-timing-function: ease-out;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled):active, [role='button']:active {
+    scale: 0.98;
+  }
+}
+
+/* 앱 틀 높이 — 브라우저의 실제 보이는 높이. dvh를 모르는 브라우저는 100vh를 써요. */
+.app-viewport {
+  height: 100vh;
+  height: 100dvh;
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  button:active, [role='button']:active { scale: none !important; }
 }

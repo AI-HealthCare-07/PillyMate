@@ -5,6 +5,7 @@ import { chat as sample } from '../data/sample.js';
 import { askChat } from '../api/prescriptionFlow.js';
 import { useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { GenderMark } from '../components/child/gender.jsx';
 
 /** 건강기록 id('rx305') → 서버 처방 id(305). 예시 기록이면 null */
 const prescriptionIdOf = (visitId) => (/^rx\d+$/.test(visitId ?? '') ? Number(visitId.slice(2)) : null);
@@ -151,7 +152,8 @@ export function ChatScreen({ onTab }) {
     <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="챗봇" />} actions={{ mobile: composer }}>
       <Body className="gap-5 pt-1 lg:gap-6">
         <p className="border-b border-line pb-4 text-13 text-muted">
-          {childName}의 {context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.
+          {childName}
+          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />의 {context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.
         </p>
 
         <ol className="flex flex-col gap-4" aria-label="대화" aria-live="polite">

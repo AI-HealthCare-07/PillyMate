@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BookOpen, ChevronDown } from 'lucide-react';
 import { FilterChip } from '../components/ui/misc.jsx';
+import { Collapse } from '../components/ui/Collapse.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import { AlarmBar, DangerSignals, Disclaimer, GuideSummary, HowTo, LifeTips, Schedule } from '../components/rx/guide.jsx';
@@ -114,7 +115,7 @@ function GuideCard({ guide: g, child, active, ended, open, onToggle, alarmOn, on
           <GuideSummary guide={g} child={child} active={active} ended={ended} />
           <ChevronDown
             size={22}
-            className={`shrink-0 text-muted transition-transform duration-200 ${open ? 'rotate-180 text-brand' : ''}`}
+            className={`shrink-0 text-muted transition-[transform,color] duration-[240ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] ${open ? 'rotate-180 text-brand' : ''}`}
             aria-hidden
           />
         </button>
@@ -125,23 +126,15 @@ function GuideCard({ guide: g, child, active, ended, open, onToggle, alarmOn, on
         <AlarmBar on={alarmOn} onChange={onAlarmChange} times={alarmTimes} onEditTimes={onEditTimes} label={`${child.name} ${g.title}`} />
       )}
 
-      {/* grid-rows 0fr ↔ 1fr로 높이를 부드럽게 펼쳐요 */}
-      <div
-        id={`${id}-body`}
-        role="region"
-        aria-label={`${g.title} 가이드`}
-        inert={open ? undefined : ''}
-        className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
-      >
-        <div className="min-h-0 overflow-hidden">
+      {/* 높이를 부드럽게 펼치고 접어요(공통 Collapse, 약 240ms) */}
+      <Collapse open={open} id={`${id}-body`} role="region" aria-label={`${g.title} 가이드`}>
           <div className="flex flex-col gap-8 border-t border-line px-4 pb-6 pt-5 lg:px-6 lg:pb-8 lg:pt-6">
             {g.schedule.length > 0 && <Schedule schedule={g.schedule} asNeeded={g.asNeeded} timeOf={timeOf} />}
             {g.danger.length > 0 && <DangerSignals items={g.danger} />}
             {g.howTo.length > 0 && <HowTo items={g.howTo} schedule={g.schedule} asNeeded={g.asNeeded} visitMeds={visitMeds} />}
             {g.life.length > 0 && <LifeTips items={g.life} />}
           </div>
-        </div>
-      </div>
+      </Collapse>
     </article>
   );
 }

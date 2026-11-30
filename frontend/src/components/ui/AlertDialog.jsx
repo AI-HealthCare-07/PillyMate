@@ -1,5 +1,6 @@
 import { useId, useRef } from 'react';
 import { useDialog } from './useDialog.js';
+import { useLastOpen, usePresence } from './usePresence.js';
 
 const ignore = () => {};
 
@@ -13,24 +14,26 @@ export function AlertDialog({ open, title, description, children }) {
   const panelRef = useRef(null);
   const id = useId();
   useDialog(open, ignore, panelRef);
-  if (!open) return null;
+  const [mounted, closing] = usePresence(open);
+  const shown = useLastOpen(open, { title, description, children });
+  if (!mounted) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-ink/50" aria-hidden />
+    <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${closing ? 'pointer-events-none' : ''}`} inert={closing ? '' : undefined}>
+      <div className={`absolute inset-0 bg-ink/50 ${closing ? 'animate-fade-out' : 'animate-fade-in'}`} aria-hidden />
       <div
         ref={panelRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-desc`}
-        className="relative flex max-h-full w-full max-w-[480px] flex-col gap-5 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-raised"
+        className={`relative flex max-h-full w-full max-w-[480px] flex-col gap-5 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-6 shadow-raised ${closing ? 'animate-pop-out' : 'animate-pop-in'}`}
       >
         <div className="flex flex-col gap-1.5">
-          <h2 id={`${id}-title`} className="text-20 font-bold">{title}</h2>
-          <p id={`${id}-desc`} className="text-15 text-muted">{description}</p>
+          <h2 id={`${id}-title`} className="text-20 font-bold">{shown.title}</h2>
+          <p id={`${id}-desc`} className="text-15 text-muted">{shown.description}</p>
         </div>
-        {children}
+        {shown.children}
       </div>
     </div>
   );

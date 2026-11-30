@@ -16,6 +16,7 @@ class Child(models.Model):
     )
     name = fields.CharField(max_length=50)
     birth_date = fields.DateField(description="만 18세 미만만 허용 (서버 검증)")
+    gender = fields.CharField(max_length=10, null=True, default=None, description="MALE | FEMALE (선택, 미선택은 NULL)")
     weight_kg = fields.DecimalField(max_digits=5, decimal_places=2, null=True, description="0.5 ~ 150.0")
     allergies = fields.TextField(null=True)
     notes = fields.TextField(null=True)

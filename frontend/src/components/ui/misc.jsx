@@ -1,9 +1,11 @@
 import { Check, Plus, ChevronDown } from 'lucide-react';
+import { avatarTone } from '../child/gender.jsx';
 
-export function Avatar({ name, size = 28 }) {
+/** 아이 프로필 원 — 이름 첫 글자. gender('MALE'|'FEMALE')가 있으면 성별 색, 없으면 기존 중립 색이에요. */
+export function Avatar({ name, gender = null, size = 28 }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-full bg-mark-soft font-bold text-terra-ink"
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold ${avatarTone(gender)}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}
       aria-hidden
     >
@@ -13,10 +15,10 @@ export function Avatar({ name, size = 28 }) {
 }
 
 /** 헤더 오른쪽 아이 전환 버튼 — 높이 44, 모서리 22 */
-export function ChildSwitcher({ name, onClick }) {
+export function ChildSwitcher({ name, gender = null, onClick }) {
   return (
     <button type="button" onClick={onClick} className="inline-flex h-11 items-center gap-1.5 rounded-pill border border-line bg-surface py-2 pl-2 pr-3 hover:bg-paper" aria-label={`아이 바꾸기, 지금은 ${name}`}>
-      <Avatar name={name} size={26} />
+      <Avatar name={name} gender={gender} size={26} />
       <span className="text-15 font-semibold">{name}</span>
       <ChevronDown size={16} className="text-muted" aria-hidden />
     </button>

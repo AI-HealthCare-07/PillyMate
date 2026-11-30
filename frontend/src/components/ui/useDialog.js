@@ -21,6 +21,9 @@ export function useDialog(open, onClose, panelRef) {
     (panel?.querySelector('[data-autofocus]') ?? panel?.querySelector(FOCUSABLE))?.focus();
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // 앱 틀(AppShell)은 본문 영역만 스크롤해요. 모달이 열려 있는 동안 그 영역도 함께 잠가 뒤 화면이 같이 스크롤되지 않게 해요.
+    const scrollers = [...document.querySelectorAll('[data-app-scroll]')].map((el) => [el, el.style.overflowY]);
+    for (const [el] of scrollers) el.style.overflowY = 'hidden';
 
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -44,6 +47,7 @@ export function useDialog(open, onClose, panelRef) {
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
+      for (const [el, prev] of scrollers) el.style.overflowY = prev;
       if (opener instanceof HTMLElement && document.contains(opener)) opener.focus();
     };
   }, [open, panelRef]);
