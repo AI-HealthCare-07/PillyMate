@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 
 from app.dtos.chat import ChatRequest, ChatResponse
 from app.repositories.prescription_repository import PrescriptionRepository
-from app.services.chat.bot import answer_chat
+from app.services.chat.bot import answer_chat, current_child_info
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +32,17 @@ class ChatService:
 
         content: dict = guide.guide_content  # type: ignore[assignment]
         prescription = {"prescription_date": p.prescription_date.isoformat() if p.prescription_date else None}
+        # 가이드를 만든 뒤 아이 정보(체중·알레르기)를 고쳤을 수 있어서, 챗봇은 지금 DB 값을 쓴다
+        child = p.child
+        current_child = current_child_info(
+            {"birth_date": child.birth_date.isoformat(), "weight_kg": child.weight_kg, "allergies": child.allergies}
+        )
         try:
             with anyio.fail_after(CHAT_TIMEOUT_SECONDS):
                 result = await anyio.to_thread.run_sync(
-                    lambda: answer_chat(content, prescription, request.message, request.history),
+                    lambda: answer_chat(
+                        content, prescription, request.message, request.history, current_child=current_child
+                    ),
                     abandon_on_cancel=True,
                 )
         except (ValueError, TimeoutError) as e:  # LLMCallError·형식 오류·시간 초과

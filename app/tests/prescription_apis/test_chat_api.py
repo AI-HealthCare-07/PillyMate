@@ -79,3 +79,29 @@ class TestChatApi(PrescriptionApiBase):
         assert res_anon.status_code == status.HTTP_401_UNAUTHORIZED
         assert res_fail.status_code == status.HTTP_502_BAD_GATEWAY
         assert res_fail.json()["detail"] == "답변을 만들지 못했어요. 잠시 후 다시 물어봐 주세요."
+
+    async def test_chat_uses_current_child_info(self):
+        """가이드를 만든 뒤 아이 체중·알레르기를 고치면 챗봇은 고친 값을 쓴다 (챗봇 문제 목록 7번)."""
+        seen: list[str] = []
+
+        def recording_llm(system: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+            seen.append(messages[0]["content"])
+            return {"answer": "약사에게 확인해 주세요.", "category": "side_effect"}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, base = await self.make_guide(client)
+            p_res = await client.get(base, headers=headers)
+            child_id = p_res.json()["child_id"]
+            res_patch = await client.patch(
+                f"/api/v1/children/{child_id}",
+                json={"weight_kg": 21.5, "allergies": "땅콩, 새우"},
+                headers=headers,
+            )
+            with patch("app.services.chat.bot.default_call_llm", recording_llm):
+                res = await client.post(f"{base}/chat", json={"message": "땅콩 알레르기가 있어요"}, headers=headers)
+
+        assert res_patch.status_code == status.HTTP_200_OK, res_patch.text
+        assert res.status_code == status.HTTP_200_OK, res.text
+        context = seen[0].split("<지난_대화>")[0]
+        assert "21.5" in context and "땅콩" in context and "새우" in context
+        assert "changed_since_guide" in context
