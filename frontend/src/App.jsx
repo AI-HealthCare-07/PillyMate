@@ -1,5 +1,5 @@
 import { ChatProvider } from './state/chat.jsx';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { LoginScreen } from './screens/auth.jsx';
 import { ChildAddScreen, ChildEditScreen, ChildListScreen } from './screens/children.jsx';
@@ -37,6 +37,14 @@ export const ROUTES = {
 };
 
 export default function App() {
+  useEffect(() => {
+    const handlePageShow = (event) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const chatSession = pathname === '/login'
@@ -65,7 +73,15 @@ export default function App() {
       <ChatProvider key={chatSession}>
       <Routes>
         {Object.entries(ROUTES).map(([key, { path, Screen }]) => (
-          <Route key={key} path={path} element={<Screen go={go} back={back} onTab={go} />} />
+          <Route
+            key={key}
+            path={path}
+            element={
+              key === 'login' || sessionStorage.getItem('access_token')
+                ? <Screen go={go} back={back} onTab={go} />
+                : <Navigate to={ROUTES.login.path} replace />
+            }
+          />
         ))}
         <Route path="*" element={<Navigate to={ROUTES.login.path} replace />} />
       </Routes>

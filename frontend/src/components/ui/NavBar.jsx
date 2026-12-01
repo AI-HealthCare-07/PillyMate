@@ -98,7 +98,11 @@ export function ChildMenu({ active, onNavigate }) {
             </ul>
             <div className="my-2 border-t border-line" />
             <MenuItem icon={Settings2} onClick={() => go('children')}>아이 정보 관리</MenuItem>
-            <MenuItem icon={LogOut} onClick={() => go('login')} muted>로그아웃</MenuItem>
+            <MenuItem icon={LogOut} onClick={() => {
+              sessionStorage.removeItem('access_token');
+              localStorage.removeItem('pillymate.selectedChildId');
+              window.location.replace('/login');
+            }} muted>로그아웃</MenuItem>
           </>
         );
       }}
