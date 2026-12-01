@@ -8,6 +8,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+# 화면이 보내고 서버가 LLM에 넣는 최근 대화 최대 개수. FE(prescriptionFlow.js MAX_HISTORY)와 맞춘다.
+CHAT_HISTORY_MAX = 10
+
 # LLM이 질문 종류를 함께 고른다. 코드가 이 값을 보고 안전 문구를 붙인다 (REQ-CHAT-002).
 ChatCategory = Literal[
     "medication_use",  # 먹이는 법·시간·보관·빠뜨렸을 때
@@ -29,7 +32,11 @@ class ChatRequest(BaseModel):
     message: Annotated[str, Field(min_length=1, max_length=500, description="보호자 질문")]
     history: Annotated[
         list[ChatTurn],
-        Field(default_factory=list, max_length=10, description="최근 대화(오래된 것부터). 최대 10개"),
+        Field(
+            default_factory=list,
+            max_length=CHAT_HISTORY_MAX,
+            description=f"최근 대화(오래된 것부터). 최대 {CHAT_HISTORY_MAX}개",
+        ),
     ]
 
 
