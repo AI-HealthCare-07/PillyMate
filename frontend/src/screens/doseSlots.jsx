@@ -117,11 +117,15 @@ export function SlotDoses({ group: g, onToggle, renderDoses, defaultOpen = true,
   const hovering = useRef(false);
   const pendingClose = useRef(false);
   const wasDone = useRef(g.done);
+  const doneNow = useRef(g.done);
+  doneNow.current = g.done;
 
   // 이 때를 모두 먹이면 잠시 뒤 접어요. 보고 있는 중(마우스가 올라가 있음)이면 바로 닫지 않고, 마우스를 떼면 접어요.
   useEffect(() => {
     const becameDone = g.done && !wasDone.current;
     wasDone.current = g.done;
+    // 완료를 취소했거나 일부만 먹인 상태가 되면, 마우스를 뗄 때 접기로 한 예약도 지워요(접히지 않게).
+    if (!g.done) pendingClose.current = false;
     if (!becameDone || future) return undefined;
     const t = setTimeout(() => {
       if (hovering.current) pendingClose.current = true;
@@ -144,7 +148,10 @@ export function SlotDoses({ group: g, onToggle, renderDoses, defaultOpen = true,
         hovering.current = false;
         if (pendingClose.current) {
           pendingClose.current = false;
-          setTimeout(() => setOpen(false), 400);
+          // 그 사이 완료를 취소했으면 접지 않아요.
+          setTimeout(() => {
+            if (doneNow.current) setOpen(false);
+          }, 400);
         }
       }}
     >

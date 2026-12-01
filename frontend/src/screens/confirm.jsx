@@ -14,7 +14,7 @@ import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, prepareOcrM
 import { confirmPrescription, toConfirmItem } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { suggestDiseaseName } from '../data/diseaseCodes.js';
-import { clearUploadDraft, getPrescriptionDraft, getUploadDraft, saveUploadDraft, setPrescriptionDraft } from './fe2Draft.js';
+import { clearPrescriptionDraft, clearUploadDraft, getPrescriptionDraft, getUploadDraft, saveUploadDraft, setPrescriptionDraft } from './fe2Draft.js';
 
 /**
  * 확인 화면에서 보호자가 고친 약·병명·날짜 — 처방 번호별로 이 화면에서만 써요(메모리, 새로고침하면 사라져요).
@@ -250,6 +250,15 @@ function pairMeds(newMeds, oldMeds) {
   return pairs;
 }
 
+/** 병원 이름을 못 읽었을 때 화면이 넣는 자리 표시 문구 — 실제 병원 이름이 아니라서 비교에서 빼요. */
+const NO_HOSPITAL = new Set(['병원 이름 없음', '병원 이름을 읽지 못했어요']);
+const hospitalOf = (name) => {
+  const text = String(name ?? '').trim();
+  return NO_HOSPITAL.has(text) ? '' : text;
+};
+/** 두 처방이 같은 병원인지 — 둘 다 실제 병원 이름이 있고 같을 때만. 둘 다 비어 있으면 같은 병원으로 보지 않아요. */
+const sameHospital = (a, b) => Boolean(hospitalOf(a) && hospitalOf(b) && hospitalOf(a) === hospitalOf(b));
+
 const DAY_MS = 86400000;
 /** 처방전 발행일과 약봉투 조제일은 하루 이틀 다를 수 있어요(처방전 유효기간 안에 조제). 그래서 3일 안이면 같은 진료일 수 있다고 봐요. */
 const NEAR_DAYS = 3;
@@ -278,7 +287,7 @@ function findOverlaps(visits, { prescriptionId, date, hospital, meds }) {
       const theirs = v.meds.filter((m) => medKey(m.name));
       if (!theirs.length) return false;
       const ratio = pairMeds(mine, theirs).length / Math.max(mine.length, theirs.length);
-      return ratio === 1 || (ratio >= 0.5 && v.hospital === hospital);
+      return ratio === 1 || (ratio >= 0.5 && sameHospital(v.hospital, hospital));
     });
 }
 
@@ -319,7 +328,9 @@ function OverlapCompare({ visit, current }) {
       cancelled = true;
     };
   }, [visit.prescriptionId]);
-  const oldMeds = detail ? detail.medications.map(toConfirmMed) : null;
+  // 이번 처방 약(current.meds)은 확인 화면에 올릴 때 prepareOcrMed로 1회 양 단위를 채우고('1' → '1정') 용법 입력 방식을 정해요.
+  // 기존 처방 약도 같은 기준으로 맞춰야 표기만 다른 같은 약을 '바뀐 약'으로 잘못 보지 않아요. 실제 양·단위가 다르면 그대로 달라요.
+  const oldMeds = detail ? detail.medications.map((m) => prepareOcrMed(toConfirmMed(m), detail.source_type)) : null;
   const diff = oldMeds ? compareMeds(oldMeds, current.meds) : null;
   const sameAll = diff && !diff.changed.length && !diff.added.length && !diff.removed.length;
   const fmt = (d) => {
@@ -410,9 +421,13 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
   const [disease, setDisease] = useState(() => edits?.disease ?? (typedDisease || suggestion.name));
   const restored = Boolean(edits);
   // 고친 값은 처방 번호별로 바로 남겨요(확정 전 다른 화면에 다녀와도 그대로).
+  // 처음 값(OCR 결과 또는 이어서 보여 준 값)과 달라졌을 때만 저장해요. 화면을 열기만 해도 '고친 내용'으로 남지 않게요.
+  const initialEdits = useRef(null);
   useEffect(() => {
-    saveConfirmEdits(prescriptionId, { meds, disease, pickedDate });
-  }, [prescriptionId, meds, disease, pickedDate]);
+    const snapshot = JSON.stringify({ meds, disease, pickedDate });
+    if (initialEdits.current === null) initialEdits.current = snapshot;
+    if (snapshot !== initialEdits.current || restored) saveConfirmEdits(prescriptionId, { meds, disease, pickedDate });
+  }, [prescriptionId, meds, disease, pickedDate, restored]);
   const [diseaseError, setDiseaseError] = useState('');
   const diseaseHelper = diseaseHelperText({ typed: Boolean(typedDisease), suggestion, current: disease });
   const [saving, setSaving] = useState(false);
@@ -556,6 +571,8 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
       return;
     }
     clearConfirmEdits(prescriptionId);
+    // 진행 중 처방 데이터가 지운 처방 것이면 비워요(가이드 화면 등이 지운 처방 번호를 다시 쓰지 않게). 다른 처방 것이면 그대로 둬요.
+    if (getPrescriptionDraft()?.prescriptionId === prescriptionId) clearPrescriptionDraft();
     // 지운 처방의 사진은 처방 올리기에서도 빼요(같은 사진을 다시 고를 수 있어요).
     const upload = getUploadDraft(draft.childId);
     const type = Object.keys(upload.photos).find((t) => upload.photos[t]?.registeredPrescriptionId === prescriptionId);
@@ -571,7 +588,7 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
     mobile: (
       <>
         {errorNote && <div className="lg:hidden">{errorNote}</div>}
-        <Button className="w-full" onClick={() => make()} disabled={saving}>{saving ? '저장하는 중…' : '확인했어요, 가이드 만들기'}</Button>
+        <Button className="w-full" onClick={() => make()} disabled={saving}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
         <Button variant="secondary" className="w-full" onClick={retake} disabled={saving}>다시 찍기</Button>
       </>
     ),
@@ -669,7 +686,7 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
             {errorNote && <div className="hidden lg:block">{errorNote}</div>}
             <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
               <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
-              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving}>{saving ? '저장하는 중…' : '확인했어요, 가이드 만들기'}</Button>
+              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
             </div>
           </div>
         </div>

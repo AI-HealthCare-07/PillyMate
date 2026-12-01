@@ -7,7 +7,10 @@ import { NO_ALARM_SLOTS, hhmm, medKey, useRecords, useToday } from '../../state/
 import { isTopical } from '../../api/prescriptionConfirm.js';
 
 /** 알림 문구 — 바르는 약(연고·로션 등)만 있으면 '바를', 섞여 있으면 '챙길', 먹는 약만 있으면 '먹일'로 말해요. */
-export function careWords(doses) {
+export function careWords(allDoses) {
+  // 아직 먹이지(바르지) 않은 약 기준으로 정해요. 모두 끝났으면 전체 기준.
+  const pending = allDoses.filter((d) => !d.given);
+  const doses = pending.length ? pending : allDoses;
   const topical = doses.filter((d) => isTopical(d)).length;
   if (topical === doses.length) return { title: '바를 시간이에요', done: '발랐어요' };
   if (topical > 0) return { title: '챙길 시간이에요', done: '챙겼어요' };

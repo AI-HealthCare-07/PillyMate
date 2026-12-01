@@ -109,7 +109,7 @@ const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로
 /** 저장 전 입력 확인 — 문제가 있는 칸만 메시지를 돌려줘요. */
 function validate({ name, birth, weight }) {
   const errors = {};
-  if (!name.trim()) errors.name = '이름이나 별명을 입력해 주세요.';
+  if (!name.trim()) errors.name = '아이 이름을 입력해 주세요.';
   const b = parseBirth(birth);
   if (!birth.trim()) errors.birth = '생년월일을 입력하거나 달력에서 골라 주세요.';
   else if (!b) errors.birth = '없는 날짜예요. 연도·월·일을 다시 확인해 주세요.';
@@ -200,7 +200,7 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
     <AppShell tab="children" onTab={onTab} showTabs={false} header={<Header title={title} onBack={goBack} />} actions={{ mobile: save }} width="reading">
       <Body className="gap-7 lg:gap-8">
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
-        <Field label="이름 또는 별명" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 지우" maxLength={20} error={errors.name} />
+        <Field label="아이 이름 (성 포함)" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 김지우" helper="처방전이나 약봉투에 적힌 이름과 동일하게 입력해 주세요." maxLength={20} error={errors.name} />
         <GenderSelect value={gender} onChange={setGender} />
         {/* 날짜 칸(YYYY / MM / DD + 달력)이 들어가도록 생년월일 쪽을 조금 넓게. 360px보다 좁은 화면은 한 줄에 하나씩 */}
         <div className="grid grid-cols-1 items-start gap-3 min-[360px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">

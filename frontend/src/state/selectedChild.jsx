@@ -165,18 +165,12 @@ export function SelectedChildProvider({ children: content }) {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refreshChildren]);
 
-  // 불러오기에 실패한 상태면 네트워크가 돌아왔을 때와 탭으로 돌아왔을 때 다시 받아요.
+  // 불러오기에 실패한 상태면 네트워크가 돌아왔을 때 다시 받아요(탭 복귀 때는 위 리스너가 이미 다시 받아서 겹치지 않게 해요).
   useEffect(() => {
     if (status !== 'error') return undefined;
-    const retry = () => {
-      if (document.visibilityState === 'visible') refreshChildren();
-    };
+    const retry = () => refreshChildren();
     window.addEventListener('online', retry);
-    document.addEventListener('visibilitychange', retry);
-    return () => {
-      window.removeEventListener('online', retry);
-      document.removeEventListener('visibilitychange', retry);
-    };
+    return () => window.removeEventListener('online', retry);
   }, [status, refreshChildren]);
 
   /** 서버가 '없는 아이'(404)라고 하면 이미 지워졌거나 내 아이가 아니에요. 목록을 다시 받아 화면을 맞춰요. */
