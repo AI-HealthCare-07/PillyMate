@@ -76,8 +76,13 @@ MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)
 # 숫자만 뽑아 다시 쓰지 않고 인쇄된 글자를 그대로 쓴다 ('4~6시간'을 '4시간'으로 줄이면 더 자주 먹어도 되는 것처럼 읽힌다).
 # 가이드는 이 글자를 app/services/guide/merge.py의 interval_hours()로 읽는다 (ocr 모듈은 app을 불러오지 않아서 따로 둔다).
 INTERVAL_PATTERN = re.compile(r"간격\s*\d+\s*시간|\d+\s*(?:~\s*\d+\s*)?시간\s*(?:이상\s*)?간격")
-# 같은 문장에서 간격 문구 앞에 이런 말이 있으면 다른 약과 사이의 간격이다 ('철분제와는 2시간 간격', '다른 약과 2시간 간격').
-OTHER_DRUG_BEFORE_INTERVAL = re.compile(r"다른\s*\S*약|(?:와|과)는?(?:\s|$)|번갈아")
+# 같은 문장에서 간격 문구 앞에 이런 말이 있으면 다른 약과 사이의 간격이다
+# ('철분제와는 2시간 간격', '다른 약과 2시간 간격', '다른 해열제는 2시간 간격').
+OTHER_DRUG_BEFORE_INTERVAL = re.compile(r"다른\s*\S*(?:약|제)|(?:와|과)는?(?:\s|$)")
+# 이 말이 있는 문장의 간격은 앞뒤 어디에 있든 다른 약과 번갈아 먹는 간격이다
+# ('해열제 교차 복용 시 2시간 간격', '2시간 간격으로 교차 복용'). 그 문장은 통째로 보지 않는다.
+# 이 약의 간격이 같은 문장에 함께 있으면 그것도 빠진다 — 간격을 비우는 쪽이 2시간을 이 약 간격으로 쓰는 것보다 안전하다.
+ALTERNATING_DRUG_WORDS = re.compile(r"번갈아|교차|교대")
 SENTENCE_END = re.compile(r"[.。!?\n]")
 # 처방전 약 이름의 포장 단위 표기: '/1포', '/1정', '/100(1)mL/병', '0.5mg/2mL(…)/1관'.
 # 마지막 표기가 1회 투약량의 단위다. 관·회·병처럼 허용 목록에 없는 단위가 마지막이면 None이 된다.
@@ -239,6 +244,8 @@ def find_interval_text(*texts):
     """
     for text in texts:
         for sentence in SENTENCE_END.split(text or ""):
+            if ALTERNATING_DRUG_WORDS.search(sentence):
+                continue
             for found in INTERVAL_PATTERN.finditer(sentence):
                 if not OTHER_DRUG_BEFORE_INTERVAL.search(sentence[: found.start()]):
                     return found.group(0).strip()
