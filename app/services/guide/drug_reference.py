@@ -5,6 +5,9 @@ generate_guide() 안에서 부른다. BE-2는 references를 넘길 필요가 없
 API 서버 이미지에는 app/ 폴더만 들어가므로 코드와 데이터를 모두 app/ 안에 둔다.
 
 매칭 순서
+  0) 보호자가 S-04에서 고른 제품(item_seq) → 문서 품목기준코드가 같은 문서 (같은 제품)
+     고른 제품이 있으면 OCR 보험코드보다 먼저 본다. 성분(permit_ingredient_index.lookup의 'seq')과 같은 제품을 믿기 위해서.
+     고른 제품의 문서가 없으면 1)의 보험코드는 고른 제품의 보험코드일 때만 쓴다 (다른 제품 문서가 섞이지 않게).
   1) 보험코드 → 그 문서의 제품 (insurance_codes, 또는 허가 CSV에서 문서 품목기준코드의 보험코드)
   2) 이름 정확히 일치 (정규화 후, 별칭 names 포함)
   3) 비슷한 이름 (difflib 유사도 0.88 이상)
@@ -46,7 +49,7 @@ MAX_CHARS = 600  # 약 하나당 LLM에 넣는 최대 글자 수
 class Match:
     medication_id: int
     name: str
-    method: str  # insurance | exact | fuzzy | permit_ingredient | ingredient | none
+    method: str  # item_seq | insurance | exact | fuzzy | permit_ingredient | ingredient | none
     key: str | None = None
     score: float = 1.0
     same_product: bool = False  # 문서 품목이 약의 허가 품목과 같은지 (fuzzy·같은 성분 연결일 때 판단)
@@ -56,7 +59,8 @@ BY_INGREDIENT_METHODS = ("permit_ingredient", "ingredient")
 # 문서가 처방된 제품과 다를 수 있는 연결. same_product가 아니면 '다른 제품'으로 요약한다
 MAYBE_OTHER_PRODUCT_METHODS = ("fuzzy", *BY_INGREDIENT_METHODS)
 # 허가 품목을 이 방법으로 찾았을 때만 '같은 제품'을 판단한다 (상표·포함 관계로 찾은 후보는 여러 회사 제품이 섞인다)
-SAME_PRODUCT_LOOKUPS = ("code", "name")
+# seq: 보호자가 고른 제품. 그 제품 하나만 후보라 같은 제품 판단에 쓴다
+SAME_PRODUCT_LOOKUPS = ("seq", "code", "name")
 
 # 제형 낱말 → 투여 경로. 흡입제처럼 내복·외용으로 나누기 애매한 것은 None (경로 확인을 하지 않음).
 EXTERNAL_FORM_WORDS = (
@@ -76,11 +80,15 @@ EXTERNAL_FORM_WORDS = (
     "패치",
 )
 INHALED_FORM_WORDS = ("흡입", "할러", "네뷸", "에어로", "레스퓰", "레스풀", "헬러")
+# 제형 낱말만으로는 먹는 약(내용액)인지 바르거나 헹구는 약(가글액·외용액)인지 알 수 없는 것
+AMBIGUOUS_FORM_WORDS = ("액", "용액")
 
 
 def route_of_form(form: str | None) -> str | None:
     """'점안액' → '외용', '건조시럽' → '내복', '흡입액' → None"""
     if not form or any(w in form for w in INHALED_FORM_WORDS):
+        return None
+    if form in AMBIGUOUS_FORM_WORDS:  # '헥사메딘액'(가글)이 먹는 약으로 잘못 걸러지던 문제
         return None
     return "외용" if any(w in form for w in EXTERNAL_FORM_WORDS) else "내복"
 
@@ -98,6 +106,7 @@ class DrugRefIndex:
         self.by_name: dict[str, dict] = {}
         self.by_ingredient: dict[str, dict] = {}
         self.by_insurance: dict[str, dict] = {}
+        self.by_item_seq: dict[str, dict] = {}  # 문서 품목기준코드 → 문서 (보호자가 고른 제품으로 찾기)
         self.by_ingredient_set: dict[IngredientSet, list[dict]] = {}
         self.permit = permit
         self.doc_ingredients: dict[str, IngredientSet] = {}  # 문서 key → 성분 집합 (허가 CSV에서)
@@ -108,6 +117,8 @@ class DrugRefIndex:
                 self.by_ingredient.setdefault(normalize_name(d["ingredient"]), d)
             for code in d.get("insurance_codes", []):
                 self.by_insurance[str(code)] = d
+            if d.get("item_seq"):
+                self.by_item_seq.setdefault(str(d["item_seq"]), d)
             item = permit.by_seq.get(str(d.get("item_seq") or "")) if permit else None
             if item:
                 self.doc_ingredients[d["key"]] = item.ingredients
@@ -144,21 +155,42 @@ class DrugRefIndex:
         """문서의 품목기준코드가 약의 허가 품목에 있으면 같은 제품."""
         return str(d.get("item_seq") or "") in item_seqs
 
+    def _picked_codes(self, picked_seq: str) -> set[str]:
+        """보호자가 고른 제품의 보험코드들 (허가 CSV). 모르면 빈 집합."""
+        item = self.permit.by_seq.get(picked_seq) if self.permit else None
+        return set(item.edi_codes) if item else set()
+
+    def _find_same_product(self, med: dict) -> tuple[dict, Match] | None:
+        """0)~2) 같은 제품으로 바로 정해지는 문서: 고른 제품 → 보험코드 → 이름 정확히 일치. 없으면 None."""
+        mid, name = med["medication_id"], med.get("name") or ""
+
+        # 0) 보호자가 고른 제품. OCR 보험코드보다 먼저 본다 (성분도 고른 제품 기준이라 둘을 맞춘다)
+        picked_seq = str(med.get("item_seq") or "").strip()
+        if picked_seq and picked_seq in self.by_item_seq:
+            d = self.by_item_seq[picked_seq]
+            return d, Match(mid, name, "item_seq", d["key"], same_product=True)
+
+        # 1) 보험코드. 제품을 골랐으면 그 제품의 보험코드일 때만 쓴다 (OCR 보험코드가 다른 제품이면 건너뜀)
+        code = str(med.get("insurance_code") or "")
+        if code and code in self.by_insurance and (not picked_seq or code in self._picked_codes(picked_seq)):
+            d = self.by_insurance[code]
+            return d, Match(mid, name, "insurance", d["key"])
+
+        # 2) 이름 정확히 일치. 고른 제품과 품목이 다른 문서면 같은 제품으로 보지 않는다 (find의 fuzzy에서 '다른 제품'으로 처리)
+        d = self.by_name.get(normalize_name(name))
+        if d and not (picked_seq and d.get("item_seq") and str(d["item_seq"]) != picked_seq):
+            return d, Match(mid, name, "exact", d["key"])
+        return None
+
     def find(self, med: dict) -> tuple[dict | None, Match]:
         mid, name = med["medication_id"], med.get("name") or ""
 
         med_ingredients, med_item_seqs = self._permit_lookup(med)
 
-        code = str(med.get("insurance_code") or "")
-        if code and code in self.by_insurance:
-            d = self.by_insurance[code]
-            return d, Match(mid, name, "insurance", d["key"])
+        if found := self._find_same_product(med):
+            return found
 
         key = normalize_name(name)
-        if key in self.by_name:
-            d = self.by_name[key]
-            return d, Match(mid, name, "exact", d["key"])
-
         if key:
             best, best_score = None, 0.0
             for cand, d in self.by_name.items():
@@ -177,7 +209,9 @@ class DrugRefIndex:
                 mid, name, "permit_ingredient", d["key"], same_product=self._is_listed_item(d, med_item_seqs)
             )
 
-        ingr = normalize_name(med.get("ingredient") or bracket_text(name))
+        ingr = normalize_name(
+            med.get("ingredient") or bracket_text(name) or bracket_text(med.get("name_on_prescription") or "")
+        )
         if ingr and ingr in self.by_ingredient:
             d = self.by_ingredient[ingr]
             if not self._conflicts(d, med_ingredients) and self._route_ok(d, med):

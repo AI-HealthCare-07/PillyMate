@@ -10,6 +10,8 @@
 name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이하로 낮춘다. 고치지 않았으면 None.
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
+처방전 약에는 "name_on_prescription"이 더 붙는다: 괄호 속 성분까지 든 처방전 원래 이름.
+name은 화면용으로 성분을 떼므로, 가이드가 성분 찾기·알레르기 확인에 이 이름을 쓴다 (ocr_value_snapshot에 남는다).
 모르는 값은 None이다. 환자 성명·주민등록번호 같은 식별정보는 이 형식에 들어가지 않는다.
 OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절: 필요한 데이터만 구조화해 저장).
 
@@ -69,6 +71,14 @@ AS_NEEDED_PATTERN = re.compile(
 # '흡입, 숨찰 때 추가 가능'(기존 rx_10)은 하루 정해 쓰고 숨찰 때 더 쓰는 약이라 필요시가 아니다.
 SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*찰\s*때")
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
+# 필요시 약의 복용 간격: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격' → 적힌 가장 짧은 간격.
+# 필요시 약의 복용 간격 문구: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격'.
+# 숫자만 뽑아 다시 쓰지 않고 인쇄된 글자를 그대로 쓴다 ('4~6시간'을 '4시간'으로 줄이면 더 자주 먹어도 되는 것처럼 읽힌다).
+# 가이드는 이 글자를 app/services/guide/merge.py의 interval_hours()로 읽는다 (ocr 모듈은 app을 불러오지 않아서 따로 둔다).
+INTERVAL_PATTERN = re.compile(r"간격\s*\d+\s*시간|\d+\s*(?:~\s*\d+\s*)?시간\s*(?:이상\s*)?간격")
+# 같은 문장에서 간격 문구 앞에 이런 말이 있으면 다른 약과 사이의 간격이다 ('철분제와는 2시간 간격', '다른 약과 2시간 간격').
+OTHER_DRUG_BEFORE_INTERVAL = re.compile(r"다른\s*\S*약|(?:와|과)는?(?:\s|$)|번갈아")
+SENTENCE_END = re.compile(r"[.。!?\n]")
 # 처방전 약 이름의 포장 단위 표기: '/1포', '/1정', '/100(1)mL/병', '0.5mg/2mL(…)/1관'.
 # 마지막 표기가 1회 투약량의 단위다. 관·회·병처럼 허용 목록에 없는 단위가 마지막이면 None이 된다.
 # '/1앰플'도 포장 단위다(앞의 '/2ml'를 1회 단위로 쓰지 않게). 숫자 없는 '/g'·'/mL'도 읽는다('씨투스건조시럽/g').
@@ -222,6 +232,19 @@ def find_max_daily_count(*texts):
     return None
 
 
+def find_interval_text(*texts):
+    """약봉투 복용법·주의사항에 적힌 이 약의 복용 간격 문구 (인쇄된 글자 그대로). 없으면 None (짐작하지 않는다).
+
+    효능 칸은 보지 않는다. 다른 약과 사이의 간격 문장('철분제와는 2시간 간격을 두세요')은 이 약의 복용 간격이 아니다.
+    """
+    for text in texts:
+        for sentence in SENTENCE_END.split(text or ""):
+            for found in INTERVAL_PATTERN.finditer(sentence):
+                if not OTHER_DRUG_BEFORE_INTERVAL.search(sentence[: found.start()]):
+                    return found.group(0).strip()
+    return None
+
+
 def build_medication(
     *,
     name,
@@ -263,7 +286,12 @@ def format_prescription_medication(drug):
     name = drug.get("명칭") or None
     usage = clean_usage(drug.get("용법"))
     dosage_form = infer_dosage_form(name)
-    return build_medication(
+    # 이름으로 못 정했는데 용법에 '가글·흡입·바르기' 같은 말이 있으면 바르거나 뿌리는 약(ETC)으로 본다.
+    # 예: '헥사메딘액0.12%' + '양치 후 30초 가글 후 뱉음' → ETC, 경로는 아래 infer_route가 용법을 보고 EXTERNAL.
+    # 용법 전체로 제형을 찾으면 '1정' 같은 글자가 정제로 잘못 잡히므로 외용 표현만 본다.
+    if dosage_form is None and usage and EXTERNAL_ETC_PATTERN.search(usage):
+        dosage_form = "ETC"
+    medication = build_medication(
         name=name,
         insurance_code=drug.get("코드"),
         dose_per_time=drug.get("1회투약량"),
@@ -277,6 +305,9 @@ def format_prescription_medication(drug):
         confidence=drug.get("신뢰도"),
         max_daily_count=find_max_daily_count(usage),
     )
+    # 화면용 name은 '(아세트아미노펜)' 같은 성분을 떼므로 원래 이름을 따로 남긴다 (가이드의 성분 찾기·알레르기 확인용).
+    medication["name_on_prescription"] = name
+    return medication
 
 
 def format_prescription_result(parsed):
@@ -305,6 +336,11 @@ def format_bag_guide_medication(drug, taking_time):
         usage_parts.append("적당량")
     if as_needed:
         usage_parts.append("필요시")
+        # 가이드는 용법 글자에서 복용 간격을 읽는다(merge.interval_hours). 약봉투에 인쇄된 간격 문구를 그대로 용법에 남겨 둔다.
+        # 샘플 약봉투는 '간격 4시간'이 주의사항 칸에 있어서 복용법과 주의사항을 본다. 효능 칸은 보지 않는다.
+        interval = find_interval_text(drug.get("복용법"), drug.get("주의사항"))
+        if interval:
+            usage_parts.append(interval)
     elif route == ORAL and taking_time:
         # 약봉투 아래 '□식전 30분 □식후 30분' 체크 표시는 봉투 안의 먹는 약 전체에 해당한다.
         usage_parts.append(taking_time)

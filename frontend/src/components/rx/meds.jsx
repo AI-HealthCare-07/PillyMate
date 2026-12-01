@@ -7,6 +7,7 @@ import { medFields } from '../../data/sample.js';
 import { USAGE_MAX_LENGTH, USAGE_OPTIONS, initialUsage, usageMode } from '../../data/usageOptions.js';
 import { isAsNeeded } from '../../state/records.jsx';
 import { TOPICAL_DOSE_DEFAULT, cardDoseUnit, isTopical, withDoseUnit } from '../../api/prescriptionConfirm.js';
+import { MIN_QUERY_LENGTH, searchDrugs } from '../../api/drugs.js';
 
 /** 새로 추가하는 약의 빈 값 */
 export const emptyMed = () => ({
@@ -135,12 +136,88 @@ function ChoiceField({ label, name, value, mode, options, onChange, helper, maxL
   );
 }
 
+const SEARCH_DELAY_MS = 300; // 글자를 칠 때마다가 아니라, 손을 멈춘 뒤 한 번만 검색해요
+
+/**
+ * 약 이름 칸 + 제품 고르기 (S-04).
+ * 적은 이름으로 허가 품목을 찾아 보여 주고, 보호자가 고르면 그 제품(item_seq)으로 정해요.
+ * 고르지 않아도 저장할 수 있어요 — 그때는 이름만 저장되고 가이드는 이름으로 약 정보를 찾아요.
+ */
+function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
+  const [found, setFound] = useState({ query: '', items: [] }); // 어떤 검색어로 찾은 결과인지 함께 기억해요
+  const query = value.trim();
+
+  useEffect(() => {
+    if (picked || query.length < MIN_QUERY_LENGTH) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchDrugs(query, { signal: controller.signal })
+        .then((items) => setFound({ query, items }))
+        .catch(() => {}); // 더 새로운 검색이 시작돼 취소된 것 — 무시해요
+    }, SEARCH_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, picked]);
+
+  // 지금 칸에 적힌 글자로 찾은 결과만 보여 줘요 (예전 검색어의 결과가 남아 보이지 않게)
+  const searched = !picked && query.length >= MIN_QUERY_LENGTH && found.query === query;
+  const candidates = searched ? found.items : [];
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Field
+        label="약 이름"
+        value={value}
+        onChange={(e) => onType(e.target.value)}
+        error={error}
+        placeholder="예: 아목시실린 건조시럽"
+        autoComplete="off"
+        helper={picked ? undefined : '아래 목록에서 맞는 약을 고르면 가이드가 더 정확해져요'}
+      />
+      {picked ? (
+        <div className="flex items-start justify-between gap-3 rounded-md bg-brand-soft px-3.5 py-3">
+          <p className="text-14">
+            <span className="font-semibold">✓ {picked.officialName}</span>
+            <span className="block text-13 text-muted">성분: {picked.ingredient}</span>
+          </p>
+          <button type="button" onClick={onUnpick} className="shrink-0 text-13 font-medium text-muted underline">
+            다시 고르기
+          </button>
+        </div>
+      ) : candidates.length > 0 ? (
+        <ul aria-label="약 후보" className="flex max-h-60 flex-col divide-y divide-line overflow-y-auto rounded-md border border-line">
+          {candidates.map((d) => (
+            <li key={d.item_seq}>
+              <button
+                type="button"
+                onClick={() => onPick(d)}
+                className="flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left hover:bg-sunk"
+              >
+                <span className="text-15">{d.name}</span>
+                <span className="shrink-0 text-13 text-muted">{d.ingredient}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : searched ? (
+        <p className="text-13 text-muted">목록에서 찾지 못했어요. 적은 이름 그대로 저장돼요.</p>
+      ) : null}
+    </div>
+  );
+}
+
 /** 고치기 상태 — 같은 카드 안에서 입력칸으로 바뀌어요. 저장하면 '확인 필요' 표시가 사라져요 */
 function MedEdit({ med, onSave, onCancel, onDelete }) {
   const [draft, setDraft] = useState(() => ({
     name: med.name,
     ...Object.fromEntries(medFields.map(([k]) => [k, med[k].value])),
   }));
+  // S-04에서 고른 제품 — 이미 골라 둔 약을 다시 고칠 때는 그 값으로 시작해요
+  const [picked, setPicked] = useState(() =>
+    med.itemSeq ? { itemSeq: med.itemSeq, officialName: med.officialName ?? med.name, ingredient: med.ingredient ?? '' } : null,
+  );
   const [usage, setUsage] = useState(() => ({ value: med.timing.value, mode: usageMode(med.timing) }));
   // 바르는 양 — 지금은 먹는 약이어도 이름을 '○○연고'로 고치면 바로 쓸 수 있게 기본값을 들고 있어요.
   const [amount, setAmount] = useState(() =>
@@ -159,6 +236,16 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
     formRef.current?.querySelector('input')?.focus();
   }, []);
 
+  const typeName = (value) => {
+    setDraft((d) => ({ ...d, name: value }));
+    setPicked(null); // 이름을 고치면 고른 제품과 달라질 수 있어서, 다시 고르게 해요
+    setError('');
+  };
+  const pickDrug = (d) => {
+    setDraft((s) => ({ ...s, name: d.name })); // 칸에는 짧은 이름을 넣어요
+    setPicked({ itemSeq: d.item_seq, officialName: d.official_name, ingredient: d.ingredient });
+    setError('');
+  };
   const set = (k) => (e) => {
     const value = e.target.value;
     setDraft((d) => ({ ...d, [k]: value }));
@@ -179,12 +266,23 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
       ...Object.fromEntries(medFields.map(([k]) => [k, { value: draft[k].trim() }])),
       timing: { value: usage.value.trim(), mode: usage.mode },
       ...(topical ? { dose: { value: amount.value.trim(), mode: amount.mode } } : {}),
+      itemSeq: picked?.itemSeq ?? null,
+      officialName: picked?.officialName ?? null,
+      ingredient: picked?.ingredient ?? null,
     });
   };
 
   return (
     <form ref={formRef} onSubmit={submit} className="flex flex-col gap-4 py-1 pr-2" aria-label={med.isNew ? '새 약 추가' : `${med.name} 고치기`}>
-      <Field label="약 이름" value={draft.name} onChange={set('name')} error={error} placeholder="예: 아목시실린 건조시럽" />
+      <DrugNameField
+        value={draft.name}
+        picked={picked}
+        onType={typeName}
+        onPick={pickDrug}
+        onUnpick={() => setPicked(null)}
+        error={error}
+      />
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {medFields.map(([k, label]) => (k === 'timing' ? (
           <ChoiceField

@@ -155,6 +155,20 @@ def test_guide_inputs_pass_insurance_code():
     assert meds[0]["insurance_code"] == "649806731"
 
 
+def test_picked_ingredient_decides_ingredient_key():
+    """이름으로는 모르는 약이어도, 고른 제품의 성분으로 약 계열(해열제 팁·알레르기 규칙)을 정한다."""
+    med = normalize_medication(
+        {
+            "medication_id": 1,
+            "name": "우리아이해열시럽",
+            "picked_ingredient": "아세트아미노펜",
+            "route": "ORAL",
+            "dosage_form": "SYRUP",
+        }
+    )
+    assert med["ingredient"] == "acetaminophen"
+
+
 # ------------------------------------------------------------------ 다른 제품 문서에서 제품별 정보 빼기 (A1)
 
 AMBROXOL_ADDITIVE = "아스파탐이 들어 있어 페닐케톤뇨증이면 먹이지 않아요."
@@ -236,3 +250,68 @@ def test_product_cautions_are_not_repeated_in_cautions():
     moved = [(d, c["text"]) for d in DrugRefIndex().drugs for c in d.get("product_cautions", [])]
     assert moved
     assert all(text not in d["cautions"] for d, text in moved)
+
+
+# ------------------------------------------------------------------ S-04에서 고른 제품(item_seq)을 보험코드보다 먼저 본다
+
+
+@pytest.fixture
+def picked_index(tmp_path):
+    """보험코드 111111111은 챔프시럽(11). 보호자는 다른 제품을 고를 수 있다."""
+    docs = [
+        _doc("챔프시럽", "11", ["시럽"], storage="실온 보관"),
+        _doc("챔프정", "12", ["정제"], storage="냉장 보관"),
+    ]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    acetaminophen = ingredient_set("[M040353]아세트아미노펜")
+    permit = PermitIngredientIndex(
+        [
+            PermitItem("11", "챔프시럽(아세트아미노펜)", acetaminophen, ("111111111",)),
+            PermitItem("12", "챔프정(아세트아미노펜)", acetaminophen, ("222222222",)),
+            PermitItem("13", "세토펜현탁액(아세트아미노펜)", acetaminophen, ("333333333",)),
+        ]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+def test_picked_product_wins_over_ocr_insurance_code(picked_index):
+    """OCR 보험코드는 챔프시럽인데 보호자가 챔프정을 고르면 문서도 챔프정 (성분과 같은 제품 기준)."""
+    med = {"medication_id": 1, "name": "챔프시럽", "insurance_code": "111111111", "item_seq": "12"}
+    refs, report = build_references_with_report([med], picked_index)
+    assert (report[0].method, report[0].key, report[0].same_product) == ("item_seq", "챔프정", True)
+    assert "보관: 냉장 보관" in refs[1]  # 같은 제품이라 보관법이 들어간다
+    assert "실온 보관" not in refs[1]
+
+
+def test_ocr_insurance_code_of_other_product_is_skipped_when_picked(picked_index):
+    """고른 제품(세토펜) 문서가 없으면 OCR 보험코드의 다른 제품(챔프시럽) 문서를 '같은 제품'으로 쓰지 않는다."""
+    med = {"medication_id": 1, "name": "세토펜현탁액", "insurance_code": "111111111", "item_seq": "13"}
+    refs, report = build_references_with_report([med], picked_index)
+    assert report[0].method != "insurance"
+    assert not report[0].same_product
+    assert "같은 성분의 다른 제품 정보" in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_insurance_code_of_picked_product_is_still_used(picked_index):
+    """고른 제품과 같은 제품의 보험코드면 그대로 쓴다 (문서가 고른 제품과 같을 때)."""
+    med = {"medication_id": 1, "name": "모르는 이름", "insurance_code": "111111111", "item_seq": "11"}
+    _, report = build_references_with_report([med], picked_index)
+    assert (report[0].method, report[0].key) == ("item_seq", "챔프시럽")
+
+
+def test_same_name_but_other_product_than_picked_is_marked(picked_index):
+    """이름은 챔프시럽 문서와 같지만 보호자가 세토펜(13)을 골랐으면 '다른 제품'으로 요약한다."""
+    med = {"medication_id": 1, "name": "챔프시럽", "item_seq": "13"}
+    refs, report = build_references_with_report([med], picked_index)
+    assert report[0].method != "exact"
+    assert not report[0].same_product
+    assert "보관:" not in refs[1]
+
+
+def test_without_picked_product_insurance_code_works_as_before(picked_index):
+    med = {"medication_id": 1, "name": "모르는 이름", "insurance_code": "111111111"}
+    refs, report = build_references_with_report([med], picked_index)
+    assert (report[0].method, report[0].key) == ("insurance", "챔프시럽")
+    assert "보관: 실온 보관" in refs[1]

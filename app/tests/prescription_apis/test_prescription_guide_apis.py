@@ -1,9 +1,10 @@
 """처방 확정·가이드 생성·조회 API 테스트 (테스트용 MySQL DB 'test'에서 돈다).
 
-- 처방 업로드·OCR API는 아직 없어서, 시드 스크립트의 create_demo_prescription으로 OCR_DONE 처방을 바로 만든다.
-- LLM은 부르지 않는다: generate_guide에 '항상 실패하는 가짜 LLM'을 넣어 fallback 가이드로 만든다. (API 비용 0)
+- 처방 업로드· 실패하는 가짜 LLM'을 넣어 fallback 가이드로 만든다. (API 비용 0)
 """
 
+from datetime import date
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -13,10 +14,11 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.models.guardians import Guardian
-from app.models.medications import Medication
-from app.models.prescriptions import Prescription, PrescriptionStatus
+from app.models.medications import DosageForm, Medication, Route
+from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
 from app.scripts.seed_prescription import confirm_body_example, create_demo_prescription
 from app.services.guide import service as guide_service
+from app.services.prescriptions import guide_inputs
 from app.tests.auth_apis.helpers import signup_payload
 
 PASSWORD = "pilly1234!"
@@ -193,6 +195,42 @@ class TestConfirmApi(PrescriptionApiBase):
         assert res_anon.status_code == status.HTTP_401_UNAUTHORIZED
         assert res_anon.json()["detail"] == "로그인이 필요해요."
 
+    async def test_confirm_with_item_seq_saves_ingredient(self):
+        """S-04에서 제품을 고르면(item_seq) 서버가 허가정보에서 성분을 찾아 저장한다."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            body = confirm_body_example(meds)
+            body["medications"][3]["item_seq"] = "199800888"  # 세토펜현탁액(아세트아미노펜)
+            res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
+
+        assert res.status_code == status.HTTP_200_OK, res.text
+        picked = res.json()["medications"][3]
+        assert (picked["item_seq"], picked["ingredient"]) == ("199800888", "아세트아미노펜")
+        saved = await Medication.get(id=picked["medication_id"])
+        assert (saved.item_seq, saved.ingredient) == ("199800888", "아세트아미노펜")
+
+    async def test_confirm_without_item_seq_keeps_null(self):
+        """제품을 고르지 않은 약(지금 화면)은 두 칸이 비어 있고, 확정은 그대로 된다."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            res = await client.put(
+                f"/api/v1/prescriptions/{p.id}/confirm", json=confirm_body_example(meds), headers=headers
+            )
+
+        assert res.status_code == status.HTTP_200_OK, res.text
+        assert all(m["item_seq"] is None and m["ingredient"] is None for m in res.json()["medications"])
+
+    async def test_confirm_unknown_item_seq_422(self):
+        """허가정보에 없는 번호는 막고, 처방은 확정되지 않은 채로 둔다."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            body = confirm_body_example(meds)
+            body["medications"][0]["item_seq"] = "000000000"
+            res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
+
+        assert (res.status_code, res.json()["detail"]) == (422, "목록에 없는 약이 있어요. 약을 다시 골라 주세요.")
+        assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.OCR_DONE
+
 
 @patch("app.services.prescriptions.generate_guide", offline_generate_guide)
 class TestGuideApi(PrescriptionApiBase):
@@ -271,3 +309,85 @@ class TestGuideApi(PrescriptionApiBase):
         assert res.status_code == status.HTTP_502_BAD_GATEWAY
         assert res.json()["detail"] == "가이드를 만들지 못했어요. 다시 시도해 주세요."
         assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.CONFIRMED
+
+    async def test_guide_basis_shows_document_and_disease_codes(self):
+        """생성 근거(basis)에 문서 종류와 OCR 질병분류기호가 들어간다. 시드 처방: 처방전, J00,J209."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            base = f"/api/v1/prescriptions/{p.id}"
+            await client.put(f"{base}/confirm", json=confirm_body_example(meds), headers=headers)
+            created = await client.post(f"{base}/guide", headers=headers)
+
+        assert created.status_code == status.HTTP_201_CREATED, created.text
+        basis = created.json()["guide_content"]["detail"]["basis"]
+        assert basis["documents"][0]["type"] == "처방전"
+        assert basis["diagnosis_codes"] == ["J00", "J209"]
+        assert basis["cross_check"]["done"] is False
+
+
+# ---------------------------------------------------------------------- DB 없이 도는 단위 테스트
+def _fake_rows(med_name: str, snapshot: dict | None) -> tuple[Any, Any, list[Any]]:
+    child = SimpleNamespace(birth_date=date(2023, 4, 2), weight_kg=None, allergies=None)
+    p = SimpleNamespace(
+        id=1,
+        prescription_date=date(2026, 11, 12),
+        hospital_name="해솔소아청소년과의원",
+        diagnosis_user_input="감기",
+        symptom_notes=None,
+        source_type=SourceType("PRESCRIPTION"),
+        diagnosis_extracted="J00",
+    )
+    med = SimpleNamespace(
+        id=10,
+        name=med_name,
+        insurance_code=None,
+        dose_per_time=None,
+        unit=None,
+        daily_count=None,
+        total_days=None,
+        as_needed=False,
+        max_daily_count=None,
+        usage=None,
+        route=Route("ORAL"),
+        dosage_form=DosageForm("SYRUP"),
+        ocr_value_snapshot=snapshot,
+    )
+    return child, p, [med]
+
+
+def test_guide_inputs_passes_name_on_prescription_when_name_unchanged():
+    snapshot = {"name": "가나시럽", "name_on_prescription": "가나시럽(아세트아미노펜)/100(1)mL/병"}
+    _, p_d, meds_d = guide_inputs(*_fake_rows("가나시럽", snapshot))
+    assert meds_d[0]["name_on_prescription"] == "가나시럽(아세트아미노펜)/100(1)mL/병"
+    assert (p_d["source_type"], p_d["diagnosis_extracted"]) == ("PRESCRIPTION", "J00")
+
+
+def test_guide_inputs_drops_name_on_prescription_when_guardian_renamed():
+    """보호자가 다른 약으로 바꿨으면 예전 약의 성분이 붙지 않게 원래 이름을 넘기지 않는다."""
+    snapshot = {"name": "가나시럽", "name_on_prescription": "가나시럽(아세트아미노펜)/100(1)mL/병"}
+    _, _, meds_d = guide_inputs(*_fake_rows("다라시럽", snapshot))
+    assert meds_d[0]["name_on_prescription"] is None
+
+
+def test_ingredient_found_from_name_on_prescription():
+    med = {"medication_id": 1, "name": "가나시럽", "name_on_prescription": "가나시럽(아세트아미노펜)"}
+    assert guide_service.normalize_medication(med | {"route": "ORAL", "dosage_form": "SYRUP"})["ingredient"] == (
+        "acetaminophen"
+    )
+
+
+def test_record_of_pill_bag():
+    record = guide_service.record_of(
+        {"source_type": "PILL_BAG", "prescription_date": "2026-11-12", "hospital_name": None}
+    )
+    assert record["documents"][0]["type"] == "약봉투"
+    assert record["diagnosis_codes"] == []
+    assert "약봉투만 사용" in record["cross_check"]["summary"]
+
+
+def test_guide_inputs_pass_picked_product():
+    """확정 때 저장한 item_seq·성분이 가이드로 넘어간다."""
+    child, p, meds = _fake_rows("가나시럽", None)
+    meds[0].item_seq, meds[0].ingredient = "199800888", "아세트아미노펜"
+    _, _, meds_d = guide_inputs(child, p, meds)
+    assert (meds_d[0]["item_seq"], meds_d[0]["picked_ingredient"]) == ("199800888", "아세트아미노펜")

@@ -68,6 +68,19 @@ def test_finds_by_insurance_code_first(index):
     assert (ingredients, how) == (frozenset({"아세트아미노펜"}), "code")
 
 
+def test_picked_product_comes_first(index):
+    """S-04에서 보호자가 고른 제품(item_seq)이 있으면 이름·보험코드보다 먼저 쓴다."""
+    med = {"name": "우리아이해열시럽", "insurance_code": "649806731", "item_seq": "3"}
+    ingredients, items, how = index.lookup(med)
+    assert (ingredients, [it.item_seq for it in items], how) == (frozenset({"돔페리돈"}), ["3"], "seq")
+
+
+def test_unknown_item_seq_falls_back_to_name(index):
+    """색인에 없는 번호면 예전처럼 이름으로 찾는다."""
+    ingredients, _, how = index.lookup({"name": "소론도정", "item_seq": "999"})
+    assert (ingredients, how) == (frozenset({"프레드니솔론"}), "name")
+
+
 def test_finds_by_exact_name_with_unit_words(index):
     ingredients, _, how = index.lookup({"name": "소론도정5밀리그램(프레드니솔론)/1정"})
     assert (ingredients, how) == (frozenset({"프레드니솔론"}), "name")
