@@ -126,3 +126,39 @@ def test_matches_schema() -> None:
     schema_path = RESOURCE_DIR / "schema" / "guide_content.schema.json"
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.validate(_guide(), json.loads(schema_path.read_text(encoding="utf-8")))
+
+
+# ------------------------------------------------------------------ 카드 보관: 근거(참고자료 '보관:'·약봉투 보관)가 없으면 비우기
+
+
+def _llm_writes_storage(system: str, user: str) -> dict[str, Any]:
+    """LLM이 근거와 상관없이 모든 약에 보관법을 쓴 경우."""
+    answer = _fake_llm(system, user)
+    for card in answer["medications"]:
+        card["storage"] = "실온에 보관해요."
+    return answer
+
+
+def _storage_of(references: dict[int, str], meds: list[dict[str, Any]] = MEDS) -> dict[int, Any]:
+    guide = generate_guide(CHILD, PRESCRIPTION, meds, references=references, call_llm=_llm_writes_storage)
+    return {c["medication_id"]: c["storage"] for c in guide["medications"]}
+
+
+def test_llm_storage_without_reference_storage_is_dropped() -> None:
+    """다른 제품 문서라 '보관:'이 빠진 참고자료(A1)·참고자료가 없는 약 → LLM이 쓴 보관법을 내보내지 않는다."""
+    storage = _storage_of(
+        {41: "[출처: 경보세파클러건조시럽] (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인) 효능: 세균 감염"}
+    )
+    assert storage == {41: None, 42: None}
+
+
+def test_llm_storage_with_reference_storage_is_kept() -> None:
+    storage = _storage_of({41: "[출처: 세파클러] 효능: 세균 감염 보관: 냉장 보관해요.", 42: "효능: 해열"})
+    assert storage == {41: "실온에 보관해요.", 42: None}
+
+
+def test_pharmacy_bag_storage_is_kept() -> None:
+    from app.services.guide.pharmacy_bag import pharmacy_fields
+
+    meds = [{**MEDS[0], **pharmacy_fields({"storage": "냉장보관"})}, MEDS[1]]
+    assert _storage_of({}, meds)[41] == "냉장보관"
