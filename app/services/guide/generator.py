@@ -219,9 +219,16 @@ def schedule_of(m: dict) -> dict:
     }
 
 
+# 피부에 바르는 제형. 처방전의 '/1개' 포장 표기로 단위를 못 정한 1회량('1')은 보이지 않는다.
+# 흡입제·비강분무제는 바르는 약이 아니므로 넣지 않는다 (단위가 없어도 처방 숫자 그대로).
+SKIN_FORMS = ("크림", "연고", "로션")
+
+
 def dose_text(m: dict) -> str:
     if m.get("dose_per_time") is None:
         return "환부에 얇게" if m.get("route") == "외용" else "처방전 확인"
+    if m.get("route") == "외용" and m.get("dosage_form") in SKIN_FORMS and not m.get("unit"):
+        return "환부에 얇게"  # 약봉투의 '적당량' 크림과 같게
     return f"1회 {_fmt(m['dose_per_time'])}{m.get('unit') or ''}"
 
 
