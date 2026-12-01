@@ -5,7 +5,15 @@ from typing import Any
 import pytest
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatRequest, ChatTurn
-from app.services.chat.bot import EMERGENCY_REPLY, MAX_HISTORY, build_user_message, SAFETY_NOTES, answer_chat, chat_context, is_emergency
+from app.services.chat.bot import (
+    EMERGENCY_REPLY,
+    MAX_HISTORY,
+    SAFETY_NOTES,
+    answer_chat,
+    build_user_message,
+    chat_context,
+    is_emergency,
+)
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
 
