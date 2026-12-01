@@ -351,9 +351,9 @@ def require_pharmacist_check(guide: dict[str, Any], medication_ids: set[int]) ->
 # reference 안의 'DUR 연령 금기' 칸. 다음 칸 이름(예: ' 투여 금기:') 앞까지가 그 칸이다.
 _DUR_FIELD = re.compile(r"연령 금기\(DUR\): (.*?)(?= (?:투여 금기|소아|경고|주의\(e약은요\)|보관|흔한 부작용): |$)")
 _UNDER_AGE = re.compile(r"(\d+)\s*(세|개월)\s*미만")
-DUR_AGE_REASON = "식약처 DUR에 {limit} 미만 연령 금기가 있어요. 먹이기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
+DUR_AGE_REASON = "식약처 DUR에 {limit} 미만 연령 금기가 있어요. 사용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
 DUR_AGE_REASON_SHORT = "식약처 DUR {limit} 미만 연령 금기예요"  # 다른 이유(알레르기 등)와 함께 80자 안에 넣을 때
-DUR_AGE_CAUTION = "식약처 연령 금기(DUR): {text} 먹이기 전에 처방한 곳이나 약사에게 꼭 확인해 주세요."
+DUR_AGE_CAUTION = "식약처 연령 금기(DUR): {text} 사용하기 전에 처방한 곳이나 약사에게 꼭 확인해 주세요."
 DUR_CAUTION_TEXT_MAX = 90  # 주의 칸에 옮길 DUR 원문 길이 (문장 단위로 자른다)
 MAX_CAUTIONS = 4  # LLMMedication.cautions와 같게
 
