@@ -206,7 +206,7 @@ const fromServerAlarm = (a) => ({
 /** 서버에 올린 처방의 건강기록이면 처방 번호, 아니면(직접 남긴 기록 등) null */
 const prescriptionIdOf = (visitId) => Number(String(visitId).match(/^rx(\d+)$/)?.[1]) || null;
 /** 서버 기록을 다시 불러오는 화면 — 들어올 때마다 새 처방이 있는지 봐요. */
-const RECORD_PATHS = ['/home', '/history', '/guides'];
+const RECORD_PATHS = ['/home', '/history', '/guides', '/chat'];
 
 /**
  * 로그인한 보호자의 모든 아이 처방을 서버에서 불러와요(목록 → 상세 → 가이드가 있으면 가이드).
