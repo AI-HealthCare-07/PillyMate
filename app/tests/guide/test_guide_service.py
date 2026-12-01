@@ -128,7 +128,9 @@ def test_matches_schema() -> None:
     jsonschema.validate(_guide(), json.loads(schema_path.read_text(encoding="utf-8")))
 
 
-# ------------------------------------------------------------------ 카드 보관: 근거(참고자료 '보관:'·약봉투 보관)가 없으면 비우기
+# ------------------------------------------------------------------ 카드 보관: 근거(참고자료 '보관:'·약봉투 보관)가 없거나 비면 안내 문구
+
+GENERIC_STORAGE = "약 포장이나 설명서에 적힌 방법대로 보관해 주세요."
 
 
 def _llm_writes_storage(system: str, user: str) -> dict[str, Any]:
@@ -139,22 +141,33 @@ def _llm_writes_storage(system: str, user: str) -> dict[str, Any]:
     return answer
 
 
-def _storage_of(references: dict[int, str], meds: list[dict[str, Any]] = MEDS) -> dict[int, Any]:
-    guide = generate_guide(CHILD, PRESCRIPTION, meds, references=references, call_llm=_llm_writes_storage)
+def _llm_fails(system: str, user: str) -> dict[str, Any]:
+    raise ValueError("offline")
+
+
+def _storage_of(references: dict[int, str], meds: list[dict[str, Any]] = MEDS, call_llm=_llm_writes_storage) -> dict:
+    guide = generate_guide(CHILD, PRESCRIPTION, meds, references=references, call_llm=call_llm)
     return {c["medication_id"]: c["storage"] for c in guide["medications"]}
 
 
-def test_llm_storage_without_reference_storage_is_dropped() -> None:
-    """다른 제품 문서라 '보관:'이 빠진 참고자료(A1)·참고자료가 없는 약 → LLM이 쓴 보관법을 내보내지 않는다."""
+def test_llm_storage_without_reference_storage_gets_generic_text() -> None:
+    """다른 제품 문서라 '보관:'이 빠진 참고자료(A1)·참고자료가 없는 약 → LLM이 쓴 보관법 대신 안내 문구."""
     storage = _storage_of(
         {41: "[출처: 경보세파클러건조시럽] (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인) 효능: 세균 감염"}
     )
-    assert storage == {41: None, 42: None}
+    assert storage == {41: GENERIC_STORAGE, 42: GENERIC_STORAGE}
 
 
 def test_llm_storage_with_reference_storage_is_kept() -> None:
     storage = _storage_of({41: "[출처: 세파클러] 효능: 세균 감염 보관: 냉장 보관해요.", 42: "효능: 해열"})
-    assert storage == {41: "실온에 보관해요.", 42: None}
+    assert storage == {41: "실온에 보관해요.", 42: GENERIC_STORAGE}
+
+
+@pytest.mark.parametrize("call_llm", [_fake_llm, _llm_fails], ids=["llm_left_storage_empty", "llm_failed"])
+def test_empty_storage_gets_generic_text_even_with_reference_storage(call_llm) -> None:
+    """참고자료에 '보관:'이 있어도 LLM이 비웠거나 실패하면 안내 문구 (참고자료 글자를 옮겨 쓰지 않는다)."""
+    storage = _storage_of({41: "[출처: 세파클러] 효능: 세균 감염 보관: 냉장 보관해요."}, call_llm=call_llm)
+    assert storage == {41: GENERIC_STORAGE, 42: GENERIC_STORAGE}
 
 
 def test_pharmacy_bag_storage_is_kept() -> None:
@@ -162,3 +175,4 @@ def test_pharmacy_bag_storage_is_kept() -> None:
 
     meds = [{**MEDS[0], **pharmacy_fields({"storage": "냉장보관"})}, MEDS[1]]
     assert _storage_of({}, meds)[41] == "냉장보관"
+    assert _storage_of({}, meds, call_llm=_llm_fails)[41] == "냉장보관"
