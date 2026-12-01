@@ -40,7 +40,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
-from app.services.guide.merge import interval_hours
+from app.services.guide.merge import interval_hours, interval_range_text
 from app.services.guide.prompts import SYSTEM_PROMPT
 
 # 이 파일 위치(app/services/guide/) 기준으로 찾는다. 실행 위치가 달라도 깨지지 않는다.
@@ -382,7 +382,11 @@ def build_checklist(meds_out: list[dict], focus: list[dict]) -> list[dict]:
     for m in meds_out[:5]:
         s, name = m["schedule"], _short(m["name"])
         if s["type"] == "as_needed":
-            gap = f" ({s['min_interval_hours']}시간 이상 간격)" if s.get("min_interval_hours") else ""
+            interval_range = interval_range_text(s.get("usage_original"))  # '4~6시간'을 '4시간'으로 줄이지 않는다
+            if s.get("min_interval_hours") and interval_range:
+                gap = f" ({interval_range}시간 간격)"
+            else:
+                gap = f" ({s['min_interval_hours']}시간 이상 간격)" if s.get("min_interval_hours") else ""
             text = f"{name}: 먹였다면 시각 적어 두기{gap}"
         else:
             verb = VERB_BY_FORM.get(m["dosage_form"], "먹였나요")
