@@ -138,16 +138,16 @@ def _turns(n: int) -> list[ChatTurn]:
 
 def test_server_uses_all_history_the_screen_sends() -> None:
     # 화면이 보낼 수 있는 최대 개수를 서버가 모두 LLM에 넣어야 앞 대화를 잊지 않는다.
-    assert MAX_HISTORY == CHAT_HISTORY_MAX == 10
-    msg = build_user_message({}, _turns(10), "아까 말한 그 약은요?")
-    for i in range(10):
+    assert MAX_HISTORY == CHAT_HISTORY_MAX == 20
+    msg = build_user_message({}, _turns(CHAT_HISTORY_MAX), "아까 말한 그 약은요?")
+    for i in range(CHAT_HISTORY_MAX):
         assert f"대화{i}" in msg
 
 
 def test_only_most_recent_history_is_used() -> None:
-    msg = build_user_message({}, _turns(12), "질문")
+    msg = build_user_message({}, _turns(CHAT_HISTORY_MAX + 2), "질문")
     assert "대화0\n" not in msg and "대화1\n" not in msg
-    assert "대화2" in msg and "대화11" in msg
+    assert "대화2\n" in msg and f"대화{CHAT_HISTORY_MAX + 1}" in msg
 
 
 def test_request_rejects_more_history_than_limit() -> None:

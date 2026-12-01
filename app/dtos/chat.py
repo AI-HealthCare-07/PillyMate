@@ -8,8 +8,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-# 화면이 보내고 서버가 LLM에 넣는 최근 대화 최대 개수. FE(prescriptionFlow.js MAX_HISTORY)와 맞춘다.
-CHAT_HISTORY_MAX = 10
+# 화면이 보내고 서버가 LLM에 넣는 최근 대화(메시지) 최대 개수 = 질문·답 10번.
+# FE(prescriptionFlow.js MAX_HISTORY)와 맞춘다.
+CHAT_HISTORY_MAX = 20
 
 # LLM이 질문 종류를 함께 고른다. 코드가 이 값을 보고 안전 문구를 붙인다 (REQ-CHAT-002).
 ChatCategory = Literal[
