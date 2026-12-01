@@ -1,3 +1,4 @@
+import { useChatHistory } from '../state/chat.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
@@ -138,8 +139,9 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, su
     prescriptionId
       ? [{ id: 'hello', from: 'bot', text: `${childName}의 ${context} 처방에 대해 궁금한 걸 물어보세요. 먹이는 법, 보관, 부작용 같은 걸 알려 드릴게요.` }]
       : [{ id: 'hello', from: 'bot', text: '아직 등록된 복약 가이드가 없어요. 처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.' }];
-  const [messages, setMessages] = useState(greeting);
-  const [waiting, setWaiting] = useState(false);
+  const conversationKey = JSON.stringify([child?.id ?? null, prescriptionId]);
+  const { messages, setMessages, waiting, setWaiting } =
+    useChatHistory(conversationKey, greeting);
   const endRef = useRef(null);
 
   useEffect(() => {

@@ -1,5 +1,6 @@
+import { ChatProvider } from './state/chat.jsx';
 import { useCallback } from 'react';
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { LoginScreen } from './screens/auth.jsx';
 import { ChildAddScreen, ChildEditScreen, ChildListScreen } from './screens/children.jsx';
 import { ReadingScreen, UploadScreen } from './screens/upload.jsx';
@@ -37,6 +38,10 @@ export const ROUTES = {
 
 export default function App() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const chatSession = pathname === '/login'
+    ? 'logged-out'
+    : sessionStorage.getItem('access_token') || 'anonymous';
   const go = useCallback(
     (key, state, { replace = false } = {}) => {
       navigate(ROUTES[key]?.path ?? '/', { state, replace });
@@ -57,12 +62,14 @@ export default function App() {
   return (
     <SelectedChildProvider>
       <RecordsProvider>
+      <ChatProvider key={chatSession}>
       <Routes>
         {Object.entries(ROUTES).map(([key, { path, Screen }]) => (
           <Route key={key} path={path} element={<Screen go={go} back={back} onTab={go} />} />
         ))}
         <Route path="*" element={<Navigate to={ROUTES.login.path} replace />} />
       </Routes>
+      </ChatProvider>
       </RecordsProvider>
     </SelectedChildProvider>
   );
