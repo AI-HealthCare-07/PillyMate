@@ -398,7 +398,7 @@ def format_bag_receipt_medication(drug):
     """복약안내 표를 못 읽었을 때 쓰는 왼쪽 영수증의 '약품명 투약량 횟수 일수' 표의 약 한 줄.
 
     영수증 표에는 필요시·용법·약국 안내가 없어서, 글자를 잘 읽었어도 신뢰도를 RECEIPT_TABLE_CONFIDENCE 이하로 낮춰
-    S-04에서 보호자가 확인하게 한다(REVIEW). 결과 형식은 바꾸지 않는다.
+    다시 찍기(RETAKE)로 막는다. 결과 형식은 바꾸지 않는다.
     """
     name = drug.get("명칭")
     dosage_form = infer_dosage_form(name)

@@ -1,6 +1,6 @@
 import pytest
 
-from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE, REVIEW, judge_ocr_confidence
+from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE, RETAKE, judge_ocr_confidence
 from ocr.ocr_result_formatter import (
     display_drug_name,
     format_bag_guide_medication,
@@ -205,7 +205,7 @@ def test_bag_receipt_drug_name_typo_is_corrected():
 @pytest.mark.parametrize(
     ("read_confidence", "confidence"),
     [
-        # 영수증 표는 필요시·용법·약국 안내가 없어 글자를 잘 읽어도 REVIEW로 보낸다
+        # 영수증 표는 필요시·용법·약국 안내가 없어 글자를 잘 읽어도 다시 찍기(RETAKE)로 막는다 (팀 결정)
         (0.95, RECEIPT_TABLE_CONFIDENCE),
         # 원래 더 낮으면 그 값 그대로 (0.6 미만이면 다시 찍기)
         (0.5, 0.5),
@@ -222,12 +222,13 @@ def test_bag_receipt_medication_confidence_is_capped(read_confidence, confidence
     assert format_medicine_bag_result(parsed)["medications"][0]["confidence"] == confidence
 
 
-def test_bag_read_from_receipt_table_is_review_not_ok():
+def test_bag_read_from_receipt_table_is_retake():
+    """글자를 잘 읽어도(0.99) 영수증 표로 읽었으면 저장하지 않고 다시 찍기 모달로 보낸다."""
     parsed = {
         "영수증": {"약품내역": [{"명칭": "세파클러건조시럽", "투약량": 4.2, "횟수": 3, "일수": 5, "신뢰도": 0.99}]}
     }
 
-    assert judge_ocr_confidence(format_medicine_bag_result(parsed))["level"] == REVIEW
+    assert judge_ocr_confidence(format_medicine_bag_result(parsed))["level"] == RETAKE
 
 
 def test_bag_guide_table_confidence_is_kept():
