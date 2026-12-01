@@ -1,0 +1,317 @@
+"""가이드 약 정보(reference) 찾기 — app/services/guide/drug_reference.py
+
+API 서버 이미지(app/Dockerfile)에는 app/ 폴더만 들어간다. 예전에는 코드·데이터가 ai_worker/에 있어서
+서버에서는 import가 실패하고 모든 약이 '참조 정보 없음'이 됐다. 그 일이 다시 생기지 않게 확인한다.
+"""
+
+import json
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from app.services.guide import drug_reference
+from app.services.guide.drug_reference import DrugRefIndex, build_references_with_report, summarize
+from app.services.guide.permit_ingredient_index import PermitIngredientIndex, PermitItem, ingredient_set
+from app.services.guide.service import normalize_medication, references_for
+from app.services.prescriptions import guide_inputs
+
+APP_DIR = Path(drug_reference.__file__).resolve().parents[2]  # app/
+
+
+def test_data_file_is_inside_app_folder():
+    """서버 이미지에 함께 들어가려면 데이터가 app/ 안에 있어야 한다."""
+    assert drug_reference.DEFAULT_PATH.is_relative_to(APP_DIR)
+    assert drug_reference.DEFAULT_PATH.exists()
+    assert len(DrugRefIndex().drugs) >= 21
+
+
+def test_reviewed_drug_gets_reference_by_name():
+    refs = references_for([normalize_medication({"medication_id": 1, "name": "비오플250산"})])
+    assert refs[1].startswith("[출처: 식약처")
+    assert "효능:" in refs[1]
+    assert "같은 성분의 다른 제품" not in refs[1]
+
+
+def test_same_ingredient_product_is_marked():
+    """세토펜현탁액은 검수 문서가 없지만 같은 성분(아세트아미노펜) 문서를 쓰고, 그렇다고 표시한다."""
+    meds = [normalize_medication({"medication_id": 7, "name": "세토펜현탁액(아세트아미노펜)/100(1)mL/병"})]
+    refs, report = build_references_with_report(meds)
+    assert report[0].method == "permit_ingredient"  # 허가 CSV로 성분이 같다고 확인함
+    assert "같은 성분의 다른 제품 정보" in refs[7]
+
+
+def test_unknown_drug_is_left_out():
+    # 약 정보 파일에도, 허가 CSV 성분 색인에도 없는 약 (트리메부틴은 검수 문서가 생겨 '같은 성분'으로 찾아진다)
+    refs = references_for([normalize_medication({"medication_id": 3, "name": "스멕타현탁액"})])
+    assert refs == {}
+
+
+def test_missing_data_file_warns_and_finds_nothing(tmp_path):
+    with patch.object(drug_reference.logger, "warning") as warn:
+        index = DrugRefIndex(tmp_path / "없음.json")
+    assert index.drugs == []
+    warn.assert_called_once()
+
+
+# ------------------------------------------------------------------ 허가 CSV 성분으로 연결하기
+
+
+def _doc(key, item_seq, forms, status="done", **extra):
+    return {
+        "key": key,
+        "names": [key],
+        "ingredient": extra.pop("ingredient", ""),
+        "dosage_forms": forms,
+        "item_seq": item_seq,
+        "efficacy": f"{key} 효능",
+        "cautions": f"{key} 주의",
+        "source": {"name": "시험"},
+        "status": status,
+        **extra,
+    }
+
+
+@pytest.fixture
+def ref_index(tmp_path):
+    docs = [
+        _doc("챔프시럽", "11", ["시럽"]),
+        _doc("챔프정", "12", ["정제"]),
+        _doc("락티케어로션", "21", ["로션"], ingredient="hydrocortisone"),
+        _doc("토브렉스점안액", "31", ["점안액"]),
+        _doc("검수전시럽", "41", ["시럽"], status="review"),
+        _doc("코대원에스시럽", "51", ["시럽"], dur_age_taboo="12세 미만 소아 금기"),
+    ]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    permit = PermitIngredientIndex(
+        [
+            PermitItem("11", "챔프시럽(아세트아미노펜)", ingredient_set("[M040353]아세트아미노펜"), ("111111111",)),
+            PermitItem("12", "챔프정(아세트아미노펜)", ingredient_set("[M040353]아세트아미노펜"), ()),
+            PermitItem("13", "세토펜현탁액(아세트아미노펜)", ingredient_set("[M040353]아세트아미노펜"), ()),
+            PermitItem("21", "락티케어로션(히드로코르티손)", ingredient_set("[M040818]히드로코르티손"), ()),
+            PermitItem(
+                "22", "로코이드크림(히드로코르티손부티레이트)", ingredient_set("[M1]히드로코르티손부티레이트"), ()
+            ),
+            PermitItem("31", "토브렉스점안액(토브라마이신)", ingredient_set("[M020144]토브라마이신"), ()),
+            PermitItem("32", "토브라마이신주사(토브라마이신)", ingredient_set("[M020144]토브라마이신"), ()),
+            PermitItem("41", "검수전시럽(돔페리돈)", ingredient_set("[M2]돔페리돈"), ()),
+            PermitItem("42", "대원돔페리돈현탁액", ingredient_set("[M2]돔페리돈"), ()),
+        ]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+def test_same_ingredient_by_permit_data(ref_index):
+    doc, m = ref_index.find({"medication_id": 1, "name": "세토펜현탁액", "dosage_form": "시럽"})
+    assert (m.method, doc["key"]) == ("permit_ingredient", "챔프시럽")
+
+
+def test_same_ingredient_prefers_same_dosage_form(ref_index):
+    doc, _ = ref_index.find({"medication_id": 1, "name": "세토펜현탁액", "dosage_form": "정제"})
+    assert doc["key"] == "챔프정"
+
+
+def test_insurance_code_of_reviewed_product(ref_index):
+    doc, m = ref_index.find({"medication_id": 1, "name": "모르는 이름", "insurance_code": "111111111"})
+    assert (m.method, doc["key"]) == ("insurance", "챔프시럽")
+
+
+def test_different_ingredient_is_not_linked_even_if_ingredient_table_says_so(ref_index):
+    """성분 표가 예전처럼 'hydrocortisone'이라고 해도 허가 데이터상 성분이 다르면 연결하지 않는다."""
+    med = {"medication_id": 1, "name": "로코이드크림(히드로코르티손부티레이트)", "ingredient": "hydrocortisone"}
+    doc, m = ref_index.find(med)
+    assert doc is None and m.method == "none"
+
+
+def test_eye_drop_document_is_not_used_for_other_route(ref_index):
+    med = {"medication_id": 1, "name": "토브라마이신주사(토브라마이신)", "route": "내복"}
+    assert ref_index.find(med)[0] is None
+    med["route"] = "외용"
+    assert ref_index.find(med)[0]["key"] == "토브렉스점안액"
+
+
+def test_review_status_document_is_not_used(ref_index):
+    assert ref_index.find({"medication_id": 1, "name": "대원돔페리돈현탁액"})[0] is None
+
+
+def test_summary_includes_dur_age_taboo(ref_index):
+    doc, _ = ref_index.find({"medication_id": 1, "name": "코대원에스시럽"})
+    assert "연령 금기(DUR): 12세 미만 소아 금기" in summarize(doc)
+
+
+def test_guide_inputs_pass_insurance_code():
+    med = SimpleNamespace(
+        id=1, name="세토펜현탁액", insurance_code="649806731", dose_per_time=5, unit="mL", daily_count=3,
+        total_days=3, as_needed=False, max_daily_count=None, usage="식후", route=None, dosage_form=None,
+    )  # fmt: skip
+    child = SimpleNamespace(birth_date=date(2024, 1, 1), weight_kg=None, allergies=None)
+    rx = SimpleNamespace(
+        id=1, prescription_date=None, hospital_name=None, diagnosis_user_input=None, symptom_notes=None
+    )
+    _, _, meds = guide_inputs(child, rx, [med])
+    assert meds[0]["insurance_code"] == "649806731"
+
+
+def test_picked_ingredient_decides_ingredient_key():
+    """이름으로는 모르는 약이어도, 고른 제품의 성분으로 약 계열(해열제 팁·알레르기 규칙)을 정한다."""
+    med = normalize_medication(
+        {
+            "medication_id": 1,
+            "name": "우리아이해열시럽",
+            "picked_ingredient": "아세트아미노펜",
+            "route": "ORAL",
+            "dosage_form": "SYRUP",
+        }
+    )
+    assert med["ingredient"] == "acetaminophen"
+
+
+# ------------------------------------------------------------------ 다른 제품 문서에서 제품별 정보 빼기 (A1)
+
+AMBROXOL_ADDITIVE = "아스파탐이 들어 있어 페닐케톤뇨증이면 먹이지 않아요."
+
+
+@pytest.fixture
+def product_index(tmp_path):
+    docs = [
+        _doc("경보세파클러건조시럽", "61", ["건조시럽"], storage="빛을 피해 실온 보관해요."),
+        _doc("소론도정", "71", ["정"], storage="잘 닫힌 용기에 넣어 보관해요."),
+        _doc(
+            "팜젠암브록솔염산염정",
+            "81",
+            ["정제"],
+            storage="실온 보관해요.",
+            product_cautions=[{"kind": "additive", "text": AMBROXOL_ADDITIVE}],
+        ),
+    ]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    cefaclor, prednisolone, ambroxol = (
+        ingredient_set("[M1]세파클러수화물"),
+        ingredient_set("[M2]프레드니솔론"),
+        ingredient_set("[M3]암브록솔염산염"),
+    )
+    permit = PermitIngredientIndex(
+        [
+            PermitItem("61", "경보세파클러건조시럽25mg/mL(세파클러수화물)", cefaclor, ()),
+            PermitItem("62", "유한세파클러건조시럽(세파클러수화물)", cefaclor, ()),
+            PermitItem("71", "소론도정(프레드니솔론)", prednisolone, ()),
+            PermitItem("72", "다른프레드니솔론정(프레드니솔론)", prednisolone, ()),
+            PermitItem("81", "팜젠암브록솔염산염정(암브록솔염산염)", ambroxol, ()),
+            PermitItem("82", "뮤코펙트정(암브록솔염산염)", ambroxol, ()),
+        ]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+def test_similar_name_of_other_company_product_drops_storage(product_index):
+    """'세파클러건조시럽'이 이름 유사(fuzzy)로 다른 회사 제품 문서에 붙으면 그 제품의 보관법을 넘기지 않는다."""
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "세파클러건조시럽"}], product_index)
+    assert report[0].method == "fuzzy"
+    assert "같은 성분의 다른 제품 정보" in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_same_product_found_by_ingredient_keeps_storage(product_index):
+    """'소론도정5밀리그램'은 이름 정리 때문에 '같은 성분'으로 찾아지지만 허가 품목이 문서와 같아 같은 제품이다."""
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "소론도정5밀리그램"}], product_index)
+    assert report[0].method == "permit_ingredient"
+    assert report[0].same_product
+    assert "같은 성분의 다른 제품" not in refs[1]
+    assert "보관: 잘 닫힌 용기에 넣어 보관해요." in refs[1]
+
+
+def test_other_product_drops_product_cautions(product_index):
+    refs, report = build_references_with_report(
+        [{"medication_id": 1, "name": "뮤코펙트정", "dosage_form": "정제"}], product_index
+    )
+    assert (report[0].method, report[0].key) == ("permit_ingredient", "팜젠암브록솔염산염정")
+    assert AMBROXOL_ADDITIVE not in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_same_product_includes_product_cautions(product_index):
+    refs, _ = build_references_with_report([{"medication_id": 1, "name": "팜젠암브록솔염산염정"}], product_index)
+    assert f"주의: 팜젠암브록솔염산염정 주의 {AMBROXOL_ADDITIVE}" in refs[1]
+    assert "보관: 실온 보관해요." in refs[1]
+
+
+def test_real_cefaclor_prescription_gets_no_other_product_storage():
+    refs = references_for([normalize_medication({"medication_id": 1, "name": "세파클러건조시럽(내복)/60(1)mL/병"})])
+    assert "같은 성분의 다른 제품 정보" in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_product_cautions_are_not_repeated_in_cautions():
+    """제품별 주의는 cautions에서 옮긴 문장이다. 같은 문장이 두 칸에 함께 있으면 같은 제품 요약에 두 번 들어간다."""
+    moved = [(d, c["text"]) for d in DrugRefIndex().drugs for c in d.get("product_cautions", [])]
+    assert moved
+    assert all(text not in d["cautions"] for d, text in moved)
+
+
+# ------------------------------------------------------------------ S-04에서 고른 제품(item_seq)을 보험코드보다 먼저 본다
+
+
+@pytest.fixture
+def picked_index(tmp_path):
+    """보험코드 111111111은 챔프시럽(11). 보호자는 다른 제품을 고를 수 있다."""
+    docs = [
+        _doc("챔프시럽", "11", ["시럽"], storage="실온 보관"),
+        _doc("챔프정", "12", ["정제"], storage="냉장 보관"),
+    ]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    acetaminophen = ingredient_set("[M040353]아세트아미노펜")
+    permit = PermitIngredientIndex(
+        [
+            PermitItem("11", "챔프시럽(아세트아미노펜)", acetaminophen, ("111111111",)),
+            PermitItem("12", "챔프정(아세트아미노펜)", acetaminophen, ("222222222",)),
+            PermitItem("13", "세토펜현탁액(아세트아미노펜)", acetaminophen, ("333333333",)),
+        ]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+def test_picked_product_wins_over_ocr_insurance_code(picked_index):
+    """OCR 보험코드는 챔프시럽인데 보호자가 챔프정을 고르면 문서도 챔프정 (성분과 같은 제품 기준)."""
+    med = {"medication_id": 1, "name": "챔프시럽", "insurance_code": "111111111", "item_seq": "12"}
+    refs, report = build_references_with_report([med], picked_index)
+    assert (report[0].method, report[0].key, report[0].same_product) == ("item_seq", "챔프정", True)
+    assert "보관: 냉장 보관" in refs[1]  # 같은 제품이라 보관법이 들어간다
+    assert "실온 보관" not in refs[1]
+
+
+def test_ocr_insurance_code_of_other_product_is_skipped_when_picked(picked_index):
+    """고른 제품(세토펜) 문서가 없으면 OCR 보험코드의 다른 제품(챔프시럽) 문서를 '같은 제품'으로 쓰지 않는다."""
+    med = {"medication_id": 1, "name": "세토펜현탁액", "insurance_code": "111111111", "item_seq": "13"}
+    refs, report = build_references_with_report([med], picked_index)
+    assert report[0].method != "insurance"
+    assert not report[0].same_product
+    assert "같은 성분의 다른 제품 정보" in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_insurance_code_of_picked_product_is_still_used(picked_index):
+    """고른 제품과 같은 제품의 보험코드면 그대로 쓴다 (문서가 고른 제품과 같을 때)."""
+    med = {"medication_id": 1, "name": "모르는 이름", "insurance_code": "111111111", "item_seq": "11"}
+    _, report = build_references_with_report([med], picked_index)
+    assert (report[0].method, report[0].key) == ("item_seq", "챔프시럽")
+
+
+def test_same_name_but_other_product_than_picked_is_marked(picked_index):
+    """이름은 챔프시럽 문서와 같지만 보호자가 세토펜(13)을 골랐으면 '다른 제품'으로 요약한다."""
+    med = {"medication_id": 1, "name": "챔프시럽", "item_seq": "13"}
+    refs, report = build_references_with_report([med], picked_index)
+    assert report[0].method != "exact"
+    assert not report[0].same_product
+    assert "보관:" not in refs[1]
+
+
+def test_without_picked_product_insurance_code_works_as_before(picked_index):
+    med = {"medication_id": 1, "name": "모르는 이름", "insurance_code": "111111111"}
+    refs, report = build_references_with_report([med], picked_index)
+    assert (report[0].method, report[0].key) == ("insurance", "챔프시럽")
+    assert "보관: 실온 보관" in refs[1]

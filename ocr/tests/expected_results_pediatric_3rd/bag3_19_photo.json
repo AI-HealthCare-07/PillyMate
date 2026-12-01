@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-10-06",
+  "hospital_name": "온누리소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "맥시부펜시럽",
+      "insurance_code": null,
+      "item_seq": "200608160",
+      "dose_per_time": 4.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "유시락스시럽",
+      "insurance_code": null,
+      "item_seq": "200605269",
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "비오플250산",
+      "insurance_code": null,
+      "item_seq": "201006974",
+      "dose_per_time": 1.0,
+      "unit": "포",
+      "daily_count": 2,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "POWDER"
+    }
+  ]
+}

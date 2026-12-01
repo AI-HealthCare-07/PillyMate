@@ -1,0 +1,263 @@
+import pytest
+
+from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE
+from ocr.ocr_result_formatter import (
+    display_drug_name,
+    format_bag_guide_medication,
+    format_medicine_bag_result,
+    format_prescription_medication,
+    infer_dosage_form,
+    infer_prescription_unit,
+    infer_route,
+    normalize_unit,
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "hints", "dosage_form", "route"),
+    [
+        ("세파클러건조시럽(내복)/60(1)mL/병", (), "DRY_SYRUP", "ORAL"),
+        ("클래리시드건조사립125mg/5mL/50(1)mL/병", (), "DRY_SYRUP", "ORAL"),  # OCR 오타 '사립'
+        ("세토펜현탁액(아세트아미노펜)/100(1)mL/병", (), "SYRUP", "ORAL"),
+        ("비오플250산(사카로마이세스보울라디)/1포", (), "POWDER", "ORAL"),
+        ("옴니세프세립", (), "POWDER", "ORAL"),
+        ("레보세티리진정5mg", (), "TABLET", "ORAL"),
+        ("타미플루캡슐30mg", (), "CAPSULE", "ORAL"),
+        ("후시딘연고", (), "OINTMENT", "EXTERNAL"),
+        ("로코이드크림0.1%", (), "CREAM", "EXTERNAL"),
+        ("크라비트점안액0.5%", (), "EYE_DROP", "EXTERNAL"),
+        ("써스펜좌약125mg", (), "SUPPOSITORY", "EXTERNAL"),
+        ("벤토린에보할러", (), "ETC", "EXTERNAL"),
+        ("타리비드이용액0.3%", (), "ETC", "EXTERNAL"),
+        # 성상에 '현탁액'이 있어도 뿌리는 약은 먹는 시럽으로 보면 안 된다.
+        ("나조넥스나잘스프레이", ("비강용 스테로이드", "흰색 비강 분무 현탁액"), "ETC", "EXTERNAL"),
+        # 이름에 '현탁'이 있어도 흡입·분무 약은 먹는 시럽이 아니다 (3차 rx3_05). 터부헬러도 흡입기 (rx3_16).
+        ("풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드)/1앰플", (), "ETC", "EXTERNAL"),
+        ("풀미코트터부헬러200㎍/dose(부데소니드)/1개", (), "ETC", "EXTERNAL"),
+        # '겔'이 든 먹는 제산제는 바르는 약으로 바뀌면 안 된다.
+        ("알마겔현탁액", (), "SYRUP", "ORAL"),
+        ("겔포스현탁액", (), "SYRUP", "ORAL"),
+        ("모르는약", (), None, None),
+        ("판콜에이내복액", (), "SYRUP", "ORAL"),
+        ("나리타점비액", (), "ETC", "EXTERNAL"),
+        ("세노바액", (), None, None),  # '~액'으로만 끝나면 먹는 약인지 짐작하지 않는다
+    ],
+)
+def test_infer_dosage_form_and_route(name, hints, dosage_form, route):
+    assert infer_dosage_form(name, *hints) == dosage_form
+    assert infer_route(dosage_form, name, *hints) == route
+
+
+@pytest.mark.parametrize(
+    ("name", "unit"),
+    [
+        ("세파클러건조시럽(내복)/60(1)mL/병", "mL"),
+        ("비오플250산(사카로마이세스보울라디)/1포", "포"),
+        ("부루펜정200밀리그램(이부프로펜)/1정", "정"),
+        ("써스펜좌약125mg(아세트아미노펜)/1개", "개"),
+        ("풀미코트레스플0.5mg/2mL(부데소니드)/1관", None),  # 마지막 단위 '관'은 허용 목록에 없다
+        ("크라비트점안액0.5%(러보플록사신)/5mL/병", "방울"),
+        ("타리비드이용액0.3%(오플록사신)/5mL/병", "방울"),
+        # 크림·연고·뿌리는 약의 '/1개'는 포장 수라 1회 단위가 아니다 (좌약의 '/1개'는 1회 1개라 그대로 '개')
+        ("데소덤크림0.05%(데소나이드)/1개", None),
+        ("벤토린에보할러(살부타몰황산염)/1개", None),
+        # '/1앰플'도 포장 단위다. 앞의 '/2ml'를 1회 단위로 쓰지 않는다 ('앰플'은 허용 목록에 없어 None)
+        ("풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드)/1앰플", None),
+        # 숫자 없는 '/g'
+        ("씨투스건조시럽(프란루카스트수화물)/g", "g"),
+        ("애니세프세립(세프디니르)/g", "g"),
+        # 숫자 없는 용기 표기('/개'·'/병')는 단위로 읽지 않는다
+        ("로코이드크림0.1%(히드로코르티손부티레이트)/20g/개", "g"),
+    ],
+)
+def test_infer_prescription_unit_uses_last_package_unit(name, unit):
+    assert infer_prescription_unit(name, infer_dosage_form(name)) == unit
+
+
+@pytest.mark.parametrize(("raw", "unit"), [("ml", "mL"), ("cc", "mL"), ("포", "포"), ("분무", None), (None, None)])
+def test_normalize_unit_keeps_only_allowed_units(raw, unit):
+    assert normalize_unit(raw) == unit
+
+
+def test_as_needed_prescription_drug_has_no_daily_count_but_max_daily_count():
+    drug = {"코드": "652600871", "명칭": "세토펜현탁액/100(1)mL/병", "1회투약량": 5, "1일투여횟수": 4,
+            "총투약일수": 3, "용법": "필요시 1일 최대 4회", "신뢰도": 0.9}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["as_needed"] is True
+    assert medication["daily_count"] is None
+    assert medication["max_daily_count"] == 4
+    assert medication["dose_per_time"] == 5.0
+    assert medication["confidence"] == 0.9
+
+
+def test_usage_arrow_is_removed():
+    drug = {"코드": "643901230", "명칭": "세파클러건조시럽(내복)/60(1)mL/병", "1회투약량": 4.2,
+            "1일투여횟수": 3, "총투약일수": 5, "용법": "->식후 30분"}  # fmt: skip
+
+    assert format_prescription_medication(drug)["usage"] == "식후 30분"
+
+
+def test_bag_taking_time_applies_only_to_oral_regular_drugs():
+    oral = {"명칭": "부루펜시럽", "분류": "해열진통제", "1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 3}
+    ointment = {"명칭": "후시딘연고", "분류": "외용 항생제", "1회용량": "적당량", "1일횟수": 2, "일수": 7}
+
+    assert format_bag_guide_medication(oral, "식후 30분")["usage"] == "식후 30분"
+    external = format_bag_guide_medication(ointment, "식후 30분")
+    assert external["usage"] == "적당량"
+    assert external["dose_per_time"] is None
+    assert external["route"] == "EXTERNAL"
+
+
+@pytest.mark.parametrize(
+    ("guide_date", "receipt_date", "expected"),
+    [
+        ("2026-11-12", "2026-11-12", "2026-11-12"),
+        ("2026-11-12", None, "2026-11-12"),
+        (None, "2026-11-03", "2026-11-03"),  # 복약안내 쪽을 못 읽으면 영수증 쪽 조제일자
+        (None, None, None),
+    ],
+)
+def test_bag_prescription_date_is_dispensing_date(guide_date, receipt_date, expected):
+    """약봉투에는 처방일이 없다. 약 받은 날(조제일자)을 prescription_date로 돌려준다."""
+    parsed = {"복약안내": {"조제일자": guide_date}, "영수증": {"조제일자": receipt_date}}
+
+    assert format_medicine_bag_result(parsed)["prescription_date"] == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        ("맥시부펜시럽(덱시부프로펜)/100(1)mL/병", "맥시부펜시럽"),
+        ("돔페리돈현탁액1mg/mL/100(1)mL/병", "돔페리돈현탁액1mg"),
+        ("세파클러건조시럽 (내복)", "세파클러건조시럽"),
+        ("오논드라이시럽（프란루카스트수화물）", "오논드라이시럽"),  # 전각 괄호
+        ("옴니세프세립", "옴니세프세립"),
+        ("(급여)타이레놀", "(급여)타이레놀"),  # 앞에 남는 글자가 없으면 원래 이름
+    ],
+)
+def test_display_drug_name_keeps_text_before_parenthesis_or_slash(raw, shown):
+    assert display_drug_name(raw) == shown
+
+
+def test_name_is_shortened_but_unit_still_comes_from_package_notation():
+    med = format_prescription_medication({"명칭": "맥시부펜시럽(덱시부프로펜)/100(1)mL/병", "1회투약량": 4})
+    assert med["name"] == "맥시부펜시럽"
+    assert med["unit"] == "mL"
+    assert med["dosage_form"] == "SYRUP"
+
+
+# ------------------------------------------------------------------ 약 이름 오타 교정 (O1)
+
+
+def test_bag_drug_name_typo_is_corrected_and_original_is_kept():
+    drug = {"명칭": "풀미코트레스풀0.5mg", "분류": "흡입용 스테로이드", "1회용량": 1, "1일횟수": 2, "일수": 7,
+            "신뢰도": 0.97}  # fmt: skip
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert medication["name"] == "풀미코트레스퓰0.5mg"
+    assert medication["name_before_correction"] == "풀미코트레스풀0.5mg"
+    assert medication["confidence"] == CORRECTED_NAME_CONFIDENCE  # S-04에서 노란 표시로 확인하게
+    assert medication["dosage_form"] == "ETC"
+    assert medication["route"] == "EXTERNAL"
+
+
+def test_corrected_name_keeps_lower_original_confidence():
+    drug = {"명칭": "멕시부펜시럽", "1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 3, "신뢰도": 0.65}
+
+    assert format_bag_guide_medication(drug, None)["confidence"] == 0.65
+
+
+def test_name_in_dictionary_is_not_corrected():
+    drug = {"명칭": "맥시부펜시럽", "1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 3, "신뢰도": 0.95}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert medication["name"] == "맥시부펜시럽"
+    assert medication["name_before_correction"] is None
+    assert medication["confidence"] == 0.95
+
+
+def test_prescription_name_typo_is_corrected_with_insurance_code():
+    drug = {"코드": "643500802", "명칭": "멕시부펜시럽(덱시부프로펜)/100(1)mL/병", "1회투약량": 4, "신뢰도": 0.9}
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["name"] == "맥시부펜시럽"
+    assert medication["name_before_correction"] == "멕시부펜시럽"
+    assert medication["insurance_code"] == "643500802"
+
+
+def test_bag_receipt_drug_name_typo_is_corrected():
+    parsed = {"영수증": {"약품내역": [{"명칭": "멕시부펜시럽", "투약량": 5, "횟수": 3, "일수": 3, "신뢰도": 0.9}]}}
+
+    medication = format_medicine_bag_result(parsed)["medications"][0]
+
+    assert medication["name"] == "맥시부펜시럽"
+    assert medication["name_before_correction"] == "멕시부펜시럽"
+
+
+def test_correct_spelling_of_respule_is_external_inhaler():
+    assert infer_dosage_form("풀미코트레스퓰0.5mg") == "ETC"
+
+
+# ------------------------------------------------------------------ 처방전 필요시 낱말 (3차 세트)
+
+
+@pytest.mark.parametrize(
+    ("usage", "times", "as_needed", "daily_count", "max_daily_count"),
+    [
+        ("->발열시 6시간 간격, 1일 최대 4회", 4, True, None, 4),
+        ("->발열·통증시 복용, 1일 최대 3회", 3, True, None, 3),
+        ("발열시 복용", 4, True, None, None),  # 최대 횟수가 없어도 열이 날 때만 먹는 약
+        ("열날시 복용", 4, True, None, None),  # '열 날 때'와 같은 뜻
+        ("열 날 시 복용", 4, True, None, None),
+        ("통증시 복용", 4, True, None, None),
+        ("->숨찰 때 2회 흡입, 1일 최대 4회", 4, True, None, 4),
+        # 하루 4회 정해 쓰고 숨찰 때 더 쓰는 흡입기 (기존 rx_10). '숨찰 때'는 최대 횟수가 함께 있을 때만 필요시다.
+        ("흡입, 숨찰 때 추가 가능", 4, False, 4, None),
+        ("취침 시", 1, False, 1, None),
+        ("취침 전", 1, False, 1, None),
+    ],
+)
+def test_prescription_as_needed_words(usage, times, as_needed, daily_count, max_daily_count):
+    drug = {"코드": "643500801", "명칭": "맥시부펜시럽(덱시부프로펜)/100(1)mL/병", "1회투약량": 4,
+            "1일투여횟수": times, "총투약일수": 3, "용법": usage}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert (medication["as_needed"], medication["daily_count"], medication["max_daily_count"]) == (
+        as_needed,
+        daily_count,
+        max_daily_count,
+    )
+
+
+# ------------------------------------------------------------------ 약봉투 필요시 약의 복용 간격 (인쇄된 글자 그대로)
+
+
+def _as_needed_syrup(**columns):
+    return {"명칭": "세토펜현탁액", "분류": "해열진통제", "1회용량": 5, "단위": "mL", "필요시": True, **columns}
+
+
+@pytest.mark.parametrize(
+    ("columns", "usage"),
+    [
+        ({"복용법": "5mL씩 필요시", "주의사항": "간격 4시간"}, "필요시 간격 4시간"),
+        # 범위를 줄이지 않는다 ('4시간 간격'으로 바꾸면 더 자주 먹어도 되는 것처럼 읽힌다)
+        ({"복용법": "5mL씩 필요시 4~6시간 간격"}, "필요시 4~6시간 간격"),
+        ({"주의사항": "6시간 이상 간격"}, "필요시 6시간 이상 간격"),
+        # 효능 칸은 보지 않는다
+        ({"효능": "열을 내리는 약입니다. 4시간 간격으로 드세요."}, "필요시"),
+        # 다른 약과 사이의 간격은 이 약의 복용 간격이 아니다 (bag_09 '철분제와는 2시간 간격을 두세요')
+        ({"주의사항": "철분제와는 2시간 간격을 두세요."}, "필요시"),
+        ({"주의사항": "다른 약과 2시간 간격"}, "필요시"),
+        ({"주의사항": "다른 해열제와 번갈아 쓸 때 2시간 간격"}, "필요시"),
+        # 다른 약 문장 뒤에 이 약의 간격 문장이 있으면 그 문장을 쓴다
+        ({"주의사항": "철분제와는 2시간 간격. 간격 4시간"}, "필요시 간격 4시간"),
+    ],
+)
+def test_bag_as_needed_interval_is_printed_text(columns, usage):
+    assert format_bag_guide_medication(_as_needed_syrup(**columns), None)["usage"] == usage

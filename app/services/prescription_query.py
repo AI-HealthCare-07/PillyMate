@@ -1,0 +1,106 @@
+"""6번 처방전 상세, 10번 자녀별 처방전 목록 조회.
+
+소유권 확인은 라우터의 MyChild·MyPrescription 의존성이 한다 (남의 데이터는 404).
+"""
+
+from datetime import timedelta
+
+from starlette.concurrency import run_in_threadpool
+from tortoise.functions import Count
+from tortoise.timezone import now
+
+from app.dtos.prescription_query import PrescriptionDetailResponse, PrescriptionSummaryResponse
+from app.dtos.prescription_registration import MedicationEfficacy, RegisteredMedication
+from app.models.children import Child
+from app.models.guides import Guide
+from app.models.medications import Medication
+from app.models.prescriptions import Prescription
+from app.services.drug_efficacy import Efficacy, efficacy_for_medications
+from app.services.drug_lookup import clean_printed_class
+from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
+from app.services.prescription_registration import image_url_of, low_confidence_of
+
+# 명세 6번: 원본 사진은 S3 Lifecycle Rule로 7일 뒤 지워진다. 서버는 키가 아니라 생성일로 판단한다.
+IMAGE_RETENTION = timedelta(days=7)
+
+
+def to_registered_medication(medication: Medication, efficacy: Efficacy | None = None) -> RegisteredMedication:
+    return RegisteredMedication(
+        medication_id=medication.id,
+        name=medication.name,
+        insurance_code=medication.insurance_code,
+        dose_per_time=None if medication.dose_per_time is None else float(medication.dose_per_time),
+        unit=medication.unit,
+        daily_count=medication.daily_count,
+        total_days=medication.total_days,
+        as_needed=medication.as_needed,
+        max_daily_count=medication.max_daily_count,
+        usage=medication.usage,
+        route=medication.route,
+        dosage_form=medication.dosage_form,
+        confidence=None if medication.confidence is None else float(medication.confidence),
+        low_confidence=low_confidence_of(medication),
+        is_user_edited=medication.is_user_edited,
+        efficacy=None
+        if efficacy is None
+        else MedicationEfficacy(label=efficacy.label, atc_code=efficacy.atc_code, source=efficacy.source),
+    )
+
+
+async def retained_image_url_of(prescription: Prescription) -> str | None:
+    """보관 기간(7일)이 지났거나 가이드 생성 후 키를 지웠으면 None."""
+    if now() - prescription.created_at >= IMAGE_RETENTION:
+        return None
+    return await run_in_threadpool(image_url_of, prescription)
+
+
+def printed_bag_efficacy(medication: Medication) -> Efficacy | None:
+    """약봉투에 약국이 인쇄한 분류('[항생제]' → '항생제'). 약봉투 약이 아니거나 보호자가 약 이름을 바꿨으면 None."""
+    bag = pharmacy_info_from_snapshot(medication.ocr_value_snapshot, medication.name) or {}
+    label = clean_printed_class(bag.get("category"))
+    return Efficacy(label=label, atc_code=None, source="pharmacy_bag") if label else None
+
+
+async def get_prescription_detail(prescription: Prescription) -> PrescriptionDetailResponse:
+    medications = await Medication.filter(prescription_id=prescription.id).order_by("id")
+    # 약효 분류: 약봉투에 인쇄된 분류가 있으면 그것을 쓰고(이 약을 조제한 약국의 분류),
+    # 나머지 약만 식약처 허가정보(ATC)로 찾는다. 실패하거나 키가 없으면 빈 dict라 응답은 그대로 나간다.
+    printed = {m.id: e for m in medications if (e := printed_bag_efficacy(m))}
+    efficacies = {**await efficacy_for_medications([m for m in medications if m.id not in printed]), **printed}
+    return PrescriptionDetailResponse(
+        prescription_id=prescription.id,
+        child_id=prescription.child_id,  # type: ignore[attr-defined]
+        source_type=prescription.source_type,
+        status=prescription.status,
+        prescription_date=prescription.prescription_date,
+        hospital_name=prescription.hospital_name,
+        diagnosis_extracted=prescription.diagnosis_extracted,
+        diagnosis_user_input=prescription.diagnosis_user_input,
+        symptom_notes=prescription.symptom_notes,
+        image_url=await retained_image_url_of(prescription),
+        has_guide=await Guide.exists(prescription_id=prescription.id),
+        created_at=prescription.created_at,
+        medications=[to_registered_medication(m, efficacies.get(m.id)) for m in medications],
+    )
+
+
+async def list_child_prescriptions(child: Child) -> list[PrescriptionSummaryResponse]:
+    """최신 등록순. 없으면 []."""
+    prescriptions = (
+        await Prescription.filter(child_id=child.id)
+        .annotate(medication_count=Count("medications"))
+        .order_by("-created_at", "-id")
+    )
+    return [
+        PrescriptionSummaryResponse(
+            prescription_id=prescription.id,
+            source_type=prescription.source_type,
+            status=prescription.status,
+            prescription_date=prescription.prescription_date,
+            diagnosis_user_input=prescription.diagnosis_user_input,
+            hospital_name=prescription.hospital_name,
+            medication_count=prescription.medication_count,  # type: ignore[attr-defined]
+            created_at=prescription.created_at,
+        )
+        for prescription in prescriptions
+    ]
