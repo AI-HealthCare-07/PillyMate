@@ -1,5 +1,6 @@
-import { useCallback } from 'react';
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { hasValidToken, readToken } from './api/authSession.js';
 import { LoginScreen } from './screens/auth.jsx';
 import { ChildAddScreen, ChildEditScreen, ChildListScreen } from './screens/children.jsx';
 import { ReadingScreen, UploadScreen } from './screens/upload.jsx';
@@ -35,7 +36,39 @@ export const ROUTES = {
   chat: { path: '/chat', Screen: ChatScreen },
 };
 
+/**
+ * 로그인해야 볼 수 있는 화면의 문 — 토큰이 없거나 만료됐으면 로그인 화면으로 바꿔치기해요(뒤로가기로 돌아오지 않게).
+ * 만료된 토큰은 로그인 화면이 지워요. 새 탭·새로고침에서도 '아이를 등록해 주세요'로 잘못 보이지 않아요.
+ */
+function RequireAuth({ children }) {
+  const location = useLocation();
+  if (hasValidToken()) return children;
+  // 만료된 토큰은 로그인 화면에서 지워요(렌더 중에 지우면 StrictMode 두 번째 렌더에서 '만료' 이유를 잃어요).
+  const expired = Boolean(readToken());
+  return <Navigate to={expired ? '/login?reason=expired' : '/login'} replace state={{ from: location.pathname }} />;
+}
+
+/** 로그인한 상태로 로그인 화면에 오면(뒤로가기·주소 입력) 홈으로 보내요. */
+function GuestOnly({ children }) {
+  return hasValidToken() ? <Navigate to={ROUTES.home.path} replace /> : children;
+}
+
+/**
+ * 로그아웃한 뒤 브라우저 뒤로가기로 '페이지 통째 캐시(bfcache)'가 되살아나면 이전 화면 메모리가 보일 수 있어요.
+ * 그렇게 되살아났는데 로그인 정보가 없으면 새로 불러와 로그인 화면으로 가요.
+ */
+function useReloadRestoredPageWhenSignedOut() {
+  useEffect(() => {
+    const onShow = (e) => {
+      if (e.persisted && !hasValidToken()) window.location.replace('/login');
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
+}
+
 export default function App() {
+  useReloadRestoredPageWhenSignedOut();
   const navigate = useNavigate();
   const go = useCallback(
     (key, state, { replace = false } = {}) => {
@@ -59,7 +92,17 @@ export default function App() {
       <RecordsProvider>
       <Routes>
         {Object.entries(ROUTES).map(([key, { path, Screen }]) => (
-          <Route key={key} path={path} element={<Screen go={go} back={back} onTab={go} />} />
+          <Route
+            key={key}
+            path={path}
+            element={
+              key === 'login' ? (
+                <GuestOnly><Screen go={go} back={back} onTab={go} /></GuestOnly>
+              ) : (
+                <RequireAuth><Screen go={go} back={back} onTab={go} /></RequireAuth>
+              )
+            }
+          />
         ))}
         <Route path="*" element={<Navigate to={ROUTES.login.path} replace />} />
       </Routes>
