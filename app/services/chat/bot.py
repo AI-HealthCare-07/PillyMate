@@ -34,11 +34,11 @@ EMERGENCY_PATTERNS = [
     r"숨\s*쉬기\s*(가)?\s*(힘들|힘듦|힘드|어려)",
     r"호흡\s*(을|이)?\s*(곤란|힘들|힘듦|힘드|어려|가쁘|이상|안\s*(해|하|함|쉬|쉼)|없|멈|멎)",
     r"숨\s*(을|이)?\s*(멈|멎|없)",
-    r"쌕쌕|쌔액|그르렁",
+    r"쌕쌕|쌔액",
     r"(갈비뼈|가슴)\s*(이|가)?\s*(쑥쑥\s*)?(들어가|꺼져|쑥쑥)",
     # 경련·발작 (지금 하고 있거나 방금 한 경우만. "했었", "하면", "예방"은 아래 애매한 단어로)
     r"(경련|발작)\s*(을|를|이|가)?\s*(지금\s*)?"
-    r"(해요|해서|해$|함|하고|하는데|하는\s*(것\s*)?같|했(?!었)|일으키|일으켜|일으켰|시작|중|멈추지|안\s*멈|계속)",
+    r"(해요|해서|해$|함|하고|하는데|하는\s*(것\s*)?같|했(?!었)|일으키|일으켜|일으켰|시작|중|멈추지\s*않|안\s*멈|계속)",
     r"지금\s*(경련|발작)",
     r"경기\s*(를)?\s*(일으키|일으켜|일으켰)",
     r"(눈|눈동자)\s*(이|가)?\s*(돌아가|돌아갔|돌아감|뒤집)",
@@ -60,6 +60,7 @@ EMERGENCY_PATTERNS = [
 # 응급과 관련된 단어지만 문장만으로는 확실하지 않은 경우 → LLM이 판단하고 119 안내 한 줄을 붙인다
 MAYBE_EMERGENCY_PATTERNS = [
     r"경련|발작|의식|정신을|호흡|쌕쌕|처져|청색",
+    r"그르렁",  # 감기·가래로도 흔히 쓰는 말이라 LLM이 판단한다
     r"경기\s*(를|가)?\s*(했|해|하|일으)",
     r"숨\s*(을|이|소리|쉬|쉴|쉰)",
     r"늘어\s*(져|졌|진|지)",
@@ -68,11 +69,13 @@ MAYBE_EMERGENCY_PATTERNS = [
     r"(39|4[0-3])(\.\d)?\s*(도|℃)|고열",
 ]
 
-# 확실한 표현 바로 뒤에 부정이 오면("숨쉬기 힘들진 않아요", "경련을 하진 않았어요") 확실하지 않은 것으로 본다
-_NEGATION_AFTER = re.compile(r"^.{0,4}?(지|진|는|은)?\s*(않|없|아니|아녜)")
-# 그 표현이 묻는 말 자체이거나("경련해요?") 조건 뒤에 오면("먹으면 경련해요?") 지금 일어난 일이 아니다
+# 확실한 표현 바로 뒤에 부정 어미·조사와 함께 부정이 오면("숨쉬기 힘들진 않아요", "호흡 곤란은 없어요") 확실하지 않다.
+# "축 처져 기운 없어요", "입술이 파랗고 힘없어요"처럼 다른 낱말의 '없'은 부정으로 보지 않는다.
+_NEGATION_AFTER = re.compile(r"^\s*(\S{0,2}(지|진)(는|도)?|는|은|도)\s*(않|없|아니|아녜)")
+# 그 표현이 묻는 말 자체이거나("경련해요?") 조건 뒤에 오면("먹으면 경련해요?") 지금 일어난 일이 아니다.
+# "~할 때"는 "숨 쉴 때 쌕쌕거려요"처럼 지금 상태를 말할 때가 많아 조건으로 보지 않는다 (안전 쪽).
 _QUESTION_AFTER = re.compile(r"^\s*(요|나요|까요|는지|는\s*건가요?)?\s*\?")
-_CONDITION_BEFORE = re.compile(r"(면|다면|으면|을\s*때|ㄹ\s*때)\s*(아이가|애가)?\s*$")
+_CONDITION_BEFORE = re.compile(r"면\s*(아이가|애가)?\s*$")
 
 EMERGENCY_REPLY = (
     "바로 확인이 필요한 상황일 수 있어요. "
@@ -105,22 +108,27 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
 답은 반드시 submit_answer 도구로 제출하고, category에 질문 종류를 하나 골라."""
 
 
-def _certain_match(text: str) -> bool:
+def _certain_match(text: str) -> Literal["certain", "filtered", "none"]:
+    """확실한 표현이 있으면 certain, 있었지만 부정·질문·조건이라 걸러졌으면 filtered."""
+    found = False
     for p in EMERGENCY_PATTERNS:
         for m in re.finditer(p, text):
+            found = True
             after, before = text[m.end() :], text[: m.start()]
             if _NEGATION_AFTER.search(after) or _QUESTION_AFTER.search(after) or _CONDITION_BEFORE.search(before):
                 continue
-            return True
-    return False
+            return "certain"
+    return "filtered" if found else "none"
 
 
 def emergency_level(text: str) -> Literal["certain", "maybe", "none"]:
     """certain: 바로 응급 안내 / maybe: LLM이 판단하고 119 안내 한 줄 추가 / none: 보통 질문."""
     t = text.strip()
-    if _certain_match(t):
+    certain = _certain_match(t)
+    if certain == "certain":
         return "certain"
-    if any(re.search(p, t) for p in MAYBE_EMERGENCY_PATTERNS):
+    # 걸러진 확실한 표현("기침하면 피를 토해요")은 애매 단어 목록에 없어도 최소 애매로 본다
+    if certain == "filtered" or any(re.search(p, t) for p in MAYBE_EMERGENCY_PATTERNS):
         return "maybe"
     return "none"
 
