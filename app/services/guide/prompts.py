@@ -142,8 +142,12 @@ SYSTEM_PROMPT = """너는 소아청소년과 진료 후, 만 18세 이하 아이
   이 약은 pharmacist_check_needed를 true로 해. pharmacist_check_reason에는 같은 성분 중복처럼 다른 구체적인 이유가
   있을 때만 그 이유를 쓰고, 없으면 null로 둬. 원문을 풀어 썼다는 안내는 시스템이 붙이니 쓰지 마.
   "검수 전", "검증되지 않은", "확인되지 않은 정보"처럼 정보를 믿기 어렵게 들리는 말은 어느 칸에도 쓰지 마.
-- pharmacist_check_needed가 true이면 pharmacist_check_reason(80자 이내)에 보호자가 약사에게 무엇을 물어보면 되는지 쉬운 말로, 가장 중요한 한 가지만 한 문장으로 써. false이면 null로 둬.
-  (식약처 원문 약은 바로 위 규칙대로 다른 이유가 없으면 null)
+- reference가 "참조 정보 없음"이거나 "약국 안내(약봉투)"만 있고 그 뒤에 다른 참고 정보가 없으면, 이 약의 공식 정보(연령 금기 등)를 확인할 수 없어.
+  pharmacist_check_needed를 true로 해. pharmacist_check_reason은 알레르기·같은 성분 중복처럼 다른 구체적인 이유가 있을 때만 쓰고, 없으면 null로 둬.
+  "공식 정보를 찾지 못했다"는 안내는 시스템이 붙이니 쓰지 마.
+- pharmacist_check_needed가 true이면 pharmacist_check_reason(50자 이내)에 보호자가 약사에게 무엇을 물어보면 되는지 쉬운 말로, 가장 중요한 한 가지만 한 문장으로 써. false이면 null로 둬.
+  시스템이 붙이는 안내(공식 정보 없음, DUR 연령 금기 등)가 앞에 붙을 수 있어서 50자를 넘기지 마.
+  (식약처 원문·참조 정보 없음·약국 안내뿐인 약은 바로 위 규칙대로 다른 이유가 없으면 null)
 
 [생활 안내 home_care_picks]
 - home_care_candidates의 template_item_id 중에서만 골라. 새 문장을 만들지 말고, text를 읽고 골라.

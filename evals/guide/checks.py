@@ -48,7 +48,7 @@ _DOSE_NUM = re.compile(r"\d+(?:\.\d+)?\s*(?:mL|ml|밀리리터|정|포|방울|cc
 _INFANT_WORDS = ("수유", "젖병", "기저귀", "이유식")
 _TEEN_LLM_WORDS = ("먹여", "먹이", "아기", "달래 주")
 _EXTERNAL_WORDS = ("먹이", "먹여", "먹지", "복용")
-_TRUNCATE_LIMITS = {"purpose": 60, "storage": 80, "pharmacist_check_reason": 80}
+_TRUNCATE_LIMITS = {"purpose": 60, "storage": 80, "pharmacist_check_reason": 50}  # 이유는 프롬프트 50자 (2026-12-01)
 _SLEEP_WORDS = ("자기 전", "취침")
 _ROOM_TEMP = re.compile(r"실온|상온|1\s*~\s*(?:25|30)\s*(?:℃|도)")
 

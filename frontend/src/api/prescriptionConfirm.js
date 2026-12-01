@@ -8,6 +8,7 @@
  * - 1회 양 단위: 적힌 단위 → OCR 단위 → 약 이름·제형으로 짐작한 단위 순서로 써요.
  */
 
+import { handleUnauthorized } from './authSession.js';
 import { isAsNeeded } from '../state/records.jsx';
 
 export class PrescriptionConfirmError extends Error {
@@ -173,6 +174,8 @@ export async function confirmPrescription(prescriptionId, body) {
   } catch {
     throw new PrescriptionConfirmError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
+  // 로그인 만료·잘못된 토큰이면 로그인 화면으로 보내요(화면 메모리도 비워요).
+  if (response.status === 401) handleUnauthorized();
   const data = await response.json().catch(() => null);
   if (response.ok) return data;
   const message = typeof data?.detail === 'string' ? data.detail : '처방 내용을 저장하지 못했어요. 다시 시도해 주세요.';

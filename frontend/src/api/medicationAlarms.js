@@ -3,6 +3,7 @@
  * GET /children/{id}/alarms: 아이의 확정된 처방마다 { prescription_id, enabled, times: { 아침: '08:00' }, start_date, end_date }
  * PATCH /prescriptions/{id}/alarms: { enabled?, times? } — 보낸 항목만 바꿔요.
  */
+import { handleUnauthorized } from './authSession.js';
 
 export class AlarmApiError extends Error {
   constructor(message, status = 0) {
@@ -24,6 +25,8 @@ export async function request(path, { method = 'GET', body, fallback = '알림 �
   } catch {
     throw new AlarmApiError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
+  // 로그인 만료·잘못된 토큰이면 로그인 화면으로 보내요(화면 메모리도 비워요).
+  if (response.status === 401) handleUnauthorized();
   const data = await response.json().catch(() => null);
   if (response.ok) return data;
   const message = typeof data?.detail === 'string' ? data.detail : fallback;

@@ -2,6 +2,7 @@
  * 처방 기록 API — 명세 10번 GET /children/{id}/prescriptions 목록, 6번 GET /prescriptions/{id} 상세,
  * 9절 DELETE /prescriptions/{id} 삭제.
  */
+import { handleUnauthorized } from './authSession.js';
 
 export class PrescriptionRecordsError extends Error {
   constructor(message, status = 0) {
@@ -19,6 +20,8 @@ async function request(path, { method = 'GET', fallback = '처방 기록을 불�
   } catch {
     throw new PrescriptionRecordsError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
+  // 로그인 만료·잘못된 토큰이면 로그인 화면으로 보내요(화면 메모리도 비워요).
+  if (response.status === 401) handleUnauthorized();
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
   if (response.ok) return data;
