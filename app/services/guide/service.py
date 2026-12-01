@@ -148,12 +148,13 @@ def generate_guide(
         llm_label=llm_label,
     )
     guide = drop_unsupported_storage(drop_unsupported_form_tips(guide, meds, references), meds, references)
-    guide = fix_external_wording(guide)
     age_months = prepare_child(child, prescription.get("prescription_date"))["age_months"]
     guide = drop_inapplicable_age_conditions(guide, age_months)
     # 약봉투 안내가 앞에 붙어도 뒤에 검수 전 정보가 섞여 있으면 약사 확인을 켠다 (startswith가 아니라 포함 여부)
     guide = require_pharmacist_check(guide, {mid for mid, ref in references.items() if UNREVIEWED_HEADER in ref})
-    return apply_dur_age_alerts(guide, dur_age_alerts(references, age_months))
+    guide = apply_dur_age_alerts(guide, dur_age_alerts(references, age_months))
+    # 맨 마지막: 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
+    return fix_external_wording(guide)
 
 
 # how_to_give에서 근거를 확인할 제형 요령: (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다)
@@ -230,6 +231,7 @@ EXTERNAL_VERB_FIXES = [
     ("먹이거나 바르지", "쓰지"),
     ("먹이거나 넣지", "쓰지"),
     ("먹이기 전에", "쓰기 전에"),
+    ("복용하기 전에", "사용하기 전에"),  # 코드가 붙이는 약사 확인·DUR 문구 (UNREVIEWED_REASON, DUR_AGE_*)
     ("먹이지 말고", "쓰지 말고"),
     ("먹이지 않아요", "쓰지 않아요"),
     ("먹이지 마세요", "쓰지 마세요"),
@@ -248,7 +250,7 @@ def _replace_all(text: str, fixes: list[tuple[str, str]]) -> str:
 
 
 def fix_external_wording(guide: dict[str, Any]) -> dict[str, Any]:
-    """외용 약 카드의 '먹이다'를 '쓰다'로, 귀약 카드의 '점안약'을 '귀약'으로 바꾼다. 귀약이 있으면 요약도."""
+    """외용 약 카드(약사 확인 이유 포함)의 '먹이다'를 '쓰다'로, 귀약 카드의 '점안약'을 '귀약'으로 바꾼다. 귀약이 있으면 요약도."""
     has_ear = False
     for card in guide.get("medications", []):
         fixes: list[tuple[str, str]] = []
@@ -265,6 +267,9 @@ def fix_external_wording(guide: dict[str, Any]) -> dict[str, Any]:
                 card[key] = _replace_all(value, fixes)
             elif isinstance(value, list):
                 card[key] = [_replace_all(v, fixes) if isinstance(v, str) else v for v in value]
+        check = card.get("pharmacist_check")
+        if isinstance(check, dict) and isinstance(check.get("reason"), str):
+            check["reason"] = _replace_all(check["reason"], fixes)
     if has_ear and isinstance(guide.get("summary"), str):
         guide["summary"] = _replace_all(guide["summary"], EAR_WORD_FIXES[:3])
     return guide
@@ -351,9 +356,9 @@ def require_pharmacist_check(guide: dict[str, Any], medication_ids: set[int]) ->
 # reference 안의 'DUR 연령 금기' 칸. 다음 칸 이름(예: ' 투여 금기:') 앞까지가 그 칸이다.
 _DUR_FIELD = re.compile(r"연령 금기\(DUR\): (.*?)(?= (?:투여 금기|소아|경고|주의\(e약은요\)|보관|흔한 부작용): |$)")
 _UNDER_AGE = re.compile(r"(\d+)\s*(세|개월)\s*미만")
-DUR_AGE_REASON = "식약처 DUR에 {limit} 미만 연령 금기가 있어요. 먹이기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
+DUR_AGE_REASON = "식약처 DUR에 {limit} 미만 연령 금기가 있어요. 복용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내. 외용약은 '사용하기 전에'로 바뀜
 DUR_AGE_REASON_SHORT = "식약처 DUR {limit} 미만 연령 금기예요"  # 다른 이유(알레르기 등)와 함께 80자 안에 넣을 때
-DUR_AGE_CAUTION = "식약처 연령 금기(DUR): {text} 먹이기 전에 처방한 곳이나 약사에게 꼭 확인해 주세요."
+DUR_AGE_CAUTION = "식약처 연령 금기(DUR): {text} 복용하기 전에 처방한 곳이나 약사에게 꼭 확인해 주세요."
 DUR_CAUTION_TEXT_MAX = 90  # 주의 칸에 옮길 DUR 원문 길이 (문장 단위로 자른다)
 MAX_CAUTIONS = 4  # LLMMedication.cautions와 같게
 
