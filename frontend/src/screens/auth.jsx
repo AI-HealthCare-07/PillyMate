@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { TOKEN_KEY, clearToken, hasValidToken } from '../api/authSession.js';
+import { clearPrescriptionDraft } from './fe2Draft.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { Logo } from '../components/ui/misc.jsx';
-import { AppShell } from '../components/ui/layout.jsx';
+import { AppShell, Header } from '../components/ui/layout.jsx';
 
 const API_URL = '/api/v1/auth';
 
@@ -13,7 +15,12 @@ export function LoginScreen({ go }) {
   const [isSignup, setIsSignup] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  // 로그인이 만료돼 이 화면으로 온 경우(?reason=expired) 이유를 알려 줘요.
+  const [message, setMessage] = useState(() => {
+    // 이 화면에 왔는데 남아 있는 토큰이 만료된 것이면 지워요(다시 지워도 같은 결과라 두 번 실행돼도 괜찮아요).
+    if (!hasValidToken()) clearToken();
+    return new URLSearchParams(window.location.search).get('reason') === 'expired' ? '로그인이 만료됐어요. 다시 로그인해 주세요.' : '';
+  });
 
   // 2. 입력값 관리
   const [email, setEmail] = useState('');
@@ -221,12 +228,12 @@ export function LoginScreen({ go }) {
           throw new Error('로그인 토큰을 받지 못했습니다.');
         }
 
-        sessionStorage.setItem(
-          'access_token',
-          data.access_token
-        );
+        sessionStorage.setItem(TOKEN_KEY, data.access_token);
 
-        go('children');
+        // 이전 계정(또는 만료 전)의 화면 메모리 — 처방 올리기 사진·병명, 아이 목록, 기록 캐시 — 가
+        // 새 계정에 보이지 않도록, 임시 데이터를 지우고 앱을 새로 불러와 아이 화면으로 가요.
+        clearPrescriptionDraft();
+        window.location.replace('/children');
       }
 
     } catch (err) {
@@ -281,8 +288,21 @@ export function LoginScreen({ go }) {
   // 회원가입 전 필수 약관 동의 화면
   if (showConsent) {
     return (
-      <AppShell showTabs={false} showTopBar={false}>
-        <div className="flex flex-1 flex-col gap-6 px-5 py-10 lg:px-0 lg:py-14">
+      <AppShell
+        showTabs={false}
+        showTopBar={false}
+        header={
+          <Header
+            title=""
+            onBack={() => {
+              setShowConsent(false);
+              setTermsAgreed(false);
+              setPrivacyAgreed(false);
+            }}
+          />
+        }
+      >
+        <div className="flex flex-1 flex-col gap-6 px-5 pb-10 pt-2 lg:px-0 lg:pb-14 lg:pt-4">
           <Logo size={28} />
 
           <div className="flex flex-col gap-2">
@@ -402,6 +422,7 @@ export function LoginScreen({ go }) {
       showTopBar={false}
       actions={actions}
       width="wide"
+      header={isSignup ? <Header title="" onBack={changeMode} /> : undefined}
     >
       <div className="flex flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:items-start lg:gap-16 lg:py-12 xl:gap-24">
         <section className="flex flex-col gap-8 px-5 pt-10 lg:sticky lg:top-12 lg:min-h-[min(640px,calc(100dvh-96px))] lg:justify-between lg:rounded-2xl lg:bg-brand-soft lg:p-12">

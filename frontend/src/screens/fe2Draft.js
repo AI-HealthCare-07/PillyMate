@@ -1,45 +1,76 @@
-/** FE-2 화면 간 임시 데이터. 새로고침하면 초기화됩니다.
- * TODO(API): 백엔드의 처방 업로드 응답(처방 ID, OCR 필드, 이미지 URL)을
- * 확정한 뒤 서버 상태/요청 캐시로 교체하세요. 실제 의료정보를 localStorage에 저장하지 마세요.
+/**
+ * 처방 등록 흐름(처방 올리기 → 읽는 중 → 확인 → 가이드 만들기)에서 화면끼리 넘기는 임시 데이터. 모두 메모리에만 있어요.
+ * 새로고침·로그아웃(앱을 새로 불러와요) 때 사라지고, 의료 정보·사진을 브라우저 저장소에 남기지 않아요.
+ * 서버에 저장된 처방 정보는 이 파일이 아니라 서버(처방 상세 API·records)에서 받아요.
+ *
+ * 1. draft — 지금 진행 중인 처방 한 건: 처방 번호, 아이, 문서 종류, 사진 미리보기, 서버가 읽은 내용(ocr·ocrMeds), 가이드 id.
+ *    upload(읽는 중)·confirm·guide(가이드 만드는 중·가이드 화면, 가이드 담당 파일)가 함께 써요.
+ * 2. uploadDrafts — 처방 올리기에서 작성 중인 값. **아이별**, 사진은 **문서 종류별**로 따로 둬요.
+ *    upload가 쓰고, 확정을 마치거나(confirm) 아이를 지우면(selectedChild) 정리해요.
+ * 두 데이터가 같은 사진 미리보기 주소(object URL)를 함께 쓰므로, 어느 쪽에서도 쓰지 않을 때만 해제하려고 한 파일에 둬요.
  */
 let draft = null;
-export function setPrescriptionDraft(next) {
-  if (draft?.previewUrl && draft.previewUrl !== next?.previewUrl) URL.revokeObjectURL(draft.previewUrl);
-  draft = next;
+const uploadDrafts = new Map();
+
+/** 미리보기 주소(object URL)를 아직 어딘가에서 쓰는지 — 쓰는 곳이 없을 때만 해제해요. */
+function previewInUse(url) {
+  if (!url) return false;
+  if (draft?.previewUrl === url) return true;
+  for (const d of uploadDrafts.values()) {
+    if (Object.values(d.photos).some((p) => p?.previewUrl === url)) return true;
+  }
+  return false;
 }
-export function getPrescriptionDraft() { return draft; }
-export function clearPrescriptionDraft() {
-  if (draft?.previewUrl) URL.revokeObjectURL(draft.previewUrl);
-  draft = null;
+function releasePreview(url) {
+  if (url && url.startsWith('blob:') && !previewInUse(url)) URL.revokeObjectURL(url);
 }
 
+export function setPrescriptionDraft(next) {
+  const old = draft?.previewUrl;
+  draft = next;
+  if (old && old !== next?.previewUrl) releasePreview(old);
+}
+export function getPrescriptionDraft() { return draft; }
+
 /**
- * 건강기록의 '확인 전' 처방을 확인하러 갈 때 — 그 기록의 병원·날짜·병명·읽어 둔 약을 임시 데이터로 채워요.
- * 확인을 마치면 같은 아이·날짜·병원의 기록으로 저장돼서 '확인 전' 기록을 대신해요.
+ * 확정했지만 가이드가 없는 처방의 가이드를 만들러 가요(홈·건강기록). 실제 처방 번호로 기존 가이드 흐름
+ * (가이드 만드는 중 → 가이드 화면 / 실패 화면, guide.jsx)을 그대로 써요. 가이드 id는 g{건강기록 id} = grx{처방 번호}.
  */
-export function draftFromVisit(visit) {
-  const ocrMeds =
-    visit.ocrMeds ??
-    visit.meds.map((m, i) => ({
-      id: `${visit.id}m${i}`, name: m.name, dose: { value: '' }, perDay: { value: '' }, days: { value: m.days ?? '' }, timing: { value: '' },
-    }));
-  // 서버에서 불러온 '확인 전' 처방은 병명이 비어 있을 수 있어요(visit.disease). 그땐 제목(처방전 기록)을 병명으로 쓰지 않아요.
-  const disease = visit.disease ?? visit.title;
-  setPrescriptionDraft({
-    childId: visit.childId,
-    disease,
-    note: visit.note ?? '',
-    status: 'pending-visit',
-    visitId: visit.id,
-    prescriptionId: visit.prescriptionId ?? null,
-    sourceType: visit.sourceType,
-    ocr: {
-      hospital: visit.hospital,
-      date: visit.prescriptionDate === undefined ? visit.date : visit.prescriptionDate,
-      disease,
-      diagnosisCodes: visit.diagnosisCodes ?? '',
-    },
-    ocrMeds: ocrMeds.map((m) => ({ ...m })),
-    guideReady: false,
-  });
+export function startGuideFor({ prescriptionId, childId }, go) {
+  setPrescriptionDraft({ prescriptionId, childId: String(childId), guideId: `grx${prescriptionId}` });
+  go('guide-loading');
+}
+export function clearPrescriptionDraft() {
+  const old = draft?.previewUrl;
+  draft = null;
+  releasePreview(old);
+}
+
+/* ── 처방 올리기 작성 중 값 (아이별) ── */
+const emptyUpload = () => ({ sourceType: 'PRESCRIPTION', disease: '', note: '', photos: {} });
+
+/** 그 아이의 작성 중 값. 없으면 빈 값. photos: { PRESCRIPTION: { file, previewUrl }, PILL_BAG: … } */
+export function getUploadDraft(childId) {
+  return (childId && uploadDrafts.get(String(childId))) || emptyUpload();
+}
+
+/** 그 아이의 작성 중 값을 바꿔요. patch에 없는 값은 그대로 둬요. */
+export function saveUploadDraft(childId, patch) {
+  if (!childId) return;
+  const key = String(childId);
+  const before = uploadDrafts.get(key) ?? emptyUpload();
+  const next = { ...before, ...patch, photos: { ...before.photos, ...(patch.photos ?? {}) } };
+  uploadDrafts.set(key, next);
+  for (const [type, photo] of Object.entries(before.photos)) {
+    if (photo?.previewUrl && next.photos[type]?.previewUrl !== photo.previewUrl) releasePreview(photo.previewUrl);
+  }
+}
+
+/** 그 아이의 작성 중 값을 지워요(처방 확정을 마쳤거나 아이를 삭제했을 때). */
+export function clearUploadDraft(childId) {
+  if (!childId) return;
+  const key = String(childId);
+  const before = uploadDrafts.get(key);
+  uploadDrafts.delete(key);
+  for (const photo of Object.values(before?.photos ?? {})) releasePreview(photo?.previewUrl);
 }

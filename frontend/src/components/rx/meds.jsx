@@ -3,11 +3,18 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, IconButton } from '../ui/Button.jsx';
 import { Field, SelectField } from '../ui/Field.jsx';
 import { Highlight, LowValue } from './Highlight.jsx';
-import { medFields } from '../../data/sample.js';
 import { USAGE_MAX_LENGTH, USAGE_OPTIONS, initialUsage, usageMode } from '../../data/usageOptions.js';
 import { isAsNeeded } from '../../state/records.jsx';
 import { TOPICAL_DOSE_DEFAULT, cardDoseUnit, isTopical, withDoseUnit } from '../../api/prescriptionConfirm.js';
 import { MIN_QUERY_LENGTH, searchDrugs } from '../../api/drugs.js';
+
+/** 약 카드 칸 — 1회 양·하루·기간·용법(확인 화면과 약 카드가 같이 써요). */
+export const medFields = [
+  ['dose', '1회 양'],
+  ['perDay', '하루'],
+  ['days', '기간'],
+  ['timing', '용법'],
+];
 
 /** 새로 추가하는 약의 빈 값 */
 export const emptyMed = () => ({

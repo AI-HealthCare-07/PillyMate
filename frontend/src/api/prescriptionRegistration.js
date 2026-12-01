@@ -7,6 +7,7 @@
  * - 모두 0.8 이상 → 201
  * OCR 실패·시간 초과(502)도 저장되지 않으므로 다시 찍기로 안내해요.
  */
+import { handleUnauthorized } from './authSession.js';
 
 const ENDPOINT = '/api/v1/prescriptions';
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -31,7 +32,7 @@ export class PrescriptionRegistrationError extends Error {
   }
 }
 
-export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, disease, note }) {
+export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, disease, note, signal }) {
   const form = new FormData();
   form.append('child_id', String(childId));
   form.append('source_type', sourceType);
@@ -46,11 +47,14 @@ export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: form,
+      signal,
     });
   } catch {
     throw new PrescriptionRegistrationError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
 
+  // 로그인 만료·잘못된 토큰이면 로그인 화면으로 보내요(화면 메모리도 비워요).
+  if (response.status === 401) handleUnauthorized();
   const data = await response.json().catch(() => ({}));
   if (response.ok) return data;
 
@@ -90,13 +94,11 @@ export function toConfirmMed(med) {
   };
 }
 
-/** 등록 응답 → 처방 임시 데이터(fe2Draft)에 넣을 값 */
+/** 등록 응답·처방 상세 → 처방 임시 데이터(fe2Draft draft)에 넣을 값 */
 export function draftFieldsFromRegistration(data) {
   return {
-    status: 'ocr-done',
     prescriptionId: data.prescription_id,
     sourceType: data.source_type,
-    ocrConfidence: data.ocr_confidence,
     ocr: {
       hospital: data.hospital_name ?? '병원 이름을 읽지 못했어요',
       // 약봉투는 처방일 대신 조제일자(약 받은 날)가 와요. 못 읽었으면 null이라 확인 화면에서 직접 고르게 해요.
