@@ -50,9 +50,9 @@ logger = logging.getLogger(__name__)
 
 UNREVIEWED_HEADER = "[식약처 원문"  # prompts.py·service.py가 이 글자로 알아본다. 화면 신뢰를 위해 "검수 전"이라는 말은 LLM에게도 안 보인다
 UNREVIEWED_REASON = (
-    # 80자 이내, 화면에 그대로 나온다. 외용약·청소년에게도 맞게 '먹이기' 대신 '사용하기'
-    # (fix_external_wording보다 뒤에 붙어서 외용약 동사 바꾸기가 적용되지 않는다)
-    "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 사용하기 전에 약사에게 확인해 주세요."
+    # 80자 이내, 화면에 그대로 나온다. 보호자·청소년 모두 읽기 좋게 '먹이기' 대신 '복용하기'.
+    # 외용약 카드에서는 service.fix_external_wording이 '사용하기 전에'로 바꾼다.
+    "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 복용하기 전에 약사에게 확인해 주세요."
 )
 # 검수 전 요약은 원문 발췌라 검수 문서(drug_reference.MAX_CHARS 600자)보다 덜 빽빽해서 조금 더 준다. 약 5개면 4,000자 정도
 UNREVIEWED_MAX_CHARS = 800

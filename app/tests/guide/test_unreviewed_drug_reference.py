@@ -420,6 +420,39 @@ def test_external_wording_is_fixed():
     assert out["summary"] == "항생제와 귀약을 끝까지 쓰는 게 중요해요."
 
 
+def test_generate_guide_says_take_for_oral_and_use_for_external():
+    """코드가 붙이는 약사 확인 문구: 먹는 약은 '복용하기 전에', 외용약은 '사용하기 전에'."""
+    oral = {"medication_id": 1, "name": "시험기침시럽", "dosage_form": "시럽", "route": "내복", "dose_per_time": 3,
+            "unit": "mL", "daily_count": 3, "total_days": 3, "as_needed": False, "max_daily_count": None,
+            "usage": "식후 30분"}  # fmt: skip
+    ointment = {**oral, "medication_id": 2, "name": "시험피부연고", "dosage_form": "연고", "route": "외용",
+                "dose_per_time": None, "unit": None, "usage": "하루 2번 바르기"}  # fmt: skip
+    # 검수된 약 정보(drug_refs.json)에 없는 이름이어야 식약처 원문(unreviewed) 경로를 탄다
+    rx = {"prescription_id": 1, "prescription_date": "2026-11-20", "diagnosis_user_input": "기침감기"}
+    child = {"birth_date": "2023-04-05", "weight_kg": 16.0, "allergies": []}
+
+    def llm(system, user):
+        card = {"how_to_give": ["안내예요."], "cautions": [], "common_side_effects": [], "storage": None,
+                "pharmacist_check_needed": False}  # fmt: skip
+        return {
+            "summary": "요약이에요. 오늘은 물을 자주 먹여 주세요.",
+            "medications": [{"medication_id": 1, "purpose": "기침약이에요.", **card},
+                            {"medication_id": 2, "purpose": "피부약이에요.", **card}],
+            "home_care_picks": [],
+        }  # fmt: skip
+
+    refs = {
+        1: f"{UNREVIEWED_HEADER} 발췌, 품목 X] 효능: 기침 연령 금기(DUR): 12세 미만 소아는 호흡억제 위험. 투여 금기: 과민증",
+        2: f"{UNREVIEWED_HEADER} 발췌, 품목 Y] 효능: 피부 감염",
+    }
+    with patch.object(service, "unreviewed_references", lambda meds: refs):
+        guide = service.generate_guide(child, rx, [oral, ointment], call_llm=llm)
+    cards = {c["medication_id"]: c for c in guide["medications"]}
+    assert "복용하기 전에" in cards[1]["pharmacist_check"]["reason"]  # DUR 이유
+    assert "복용하기 전에" in cards[1]["cautions"][0]  # DUR 주의
+    assert cards[2]["pharmacist_check"]["reason"] == UNREVIEWED_REASON.replace("복용하기 전에", "사용하기 전에")
+
+
 def test_ear_drop_tips_need_evidence_but_eye_drop_example_is_kept():
     guide = {
         "medications": [
