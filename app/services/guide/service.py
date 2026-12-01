@@ -13,11 +13,20 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from app.services.guide.drug_reference import build_references
-from app.services.guide.generator import TEMPLATE_DIR, CallLLM, generate, load, prepare_child
+from app.services.guide.generator import (
+    TEMPLATE_DIR,
+    CallLLM,
+    allergy_flags,
+    allergy_list,
+    generate,
+    load,
+    prepare_child,
+)
 from app.services.guide.merge import ingredient_of
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.pharmacy_bag import with_pharmacy_references
@@ -148,6 +157,10 @@ def generate_guide(
         llm_label=llm_label,
     )
     guide = drop_unsupported_storage(drop_unsupported_form_tips(guide, meds, references), meds, references)
+    guide = apply_prescribed_fridge_storage(guide, meds)
+    allergies = allergy_list(child.get("allergies"))
+    guide = drop_unsupported_allergy_reasons(guide, allergies, references, set(allergy_flags(allergies, meds)))
+    guide = drop_prescribed_conditions(guide)
     age_months = prepare_child(child, prescription.get("prescription_date"))["age_months"]
     guide = drop_inapplicable_age_conditions(guide, age_months)
     # 약봉투 안내가 앞에 붙어도 뒤에 검수 전 정보가 섞여 있으면 약사 확인을 켠다 (startswith가 아니라 포함 여부)
@@ -280,7 +293,6 @@ _AGE_UNDER = re.compile(r"(?:생후\s*|만\s*)?(\d+)\s*(개월|세|살)\s*미만
 _AGE_OVER = re.compile(r"(?:생후\s*|만\s*)?(\d+)\s*(개월|세|살)\s*이상")
 _AGE_COMPARE = re.compile(r"이 아이는[^.]*(?:이상|미만|넘)")  # '이 아이는 만 2세 이상이에요' 같은 비교 문장
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-AGE_FALLBACK_REASON = "복용 방법을 약사에게 한 번 확인해 주세요."
 
 
 def _age_limit_months(num: str, unit: str) -> int:
@@ -327,16 +339,98 @@ def drop_inapplicable_age_conditions(guide: dict[str, Any], age_months: int) -> 
     프롬프트로 막아도 LLM이 reference의 나이 조건을 그대로 옮겨서 코드로 거른다. 해당하는 조건은 그대로 둔다.
     주의는 항목을 통째로 뺀다 — 한 문장만 빼면 '아이 나이가 이 기준에 해당하는지…'처럼 뒷문장이 혼자 남는다.
     약사 확인 이유도 같은 이유로, 이유(REASON_SEP로 나눈 하나) 안에 맞지 않는 문장이 있으면 그 이유를 통째로 뺀다.
-    다른 이유(알레르기 규칙 등)는 남기고, 남는 이유가 없으면 기본 문장으로 바꾼다.
+    다른 이유(알레르기 규칙 등)는 남기고, 남는 이유가 없으면 약사 확인을 끈다
+    (전에는 '복용 방법을 약사에게 한 번 확인해 주세요'를 대신 넣어 이유 없는 확인이 남았다).
     """
     for card in guide.get("medications", []):
         card["cautions"] = [c for c in card.get("cautions") or [] if _all_applicable(c, age_months)]
-        check = card.get("pharmacist_check") or {}
-        if check.get("needed") and check.get("reason"):
-            parts = _reason_parts(check["reason"])
-            kept = [p for p in parts if _all_applicable(p, age_months)]
-            if len(kept) != len(parts):
-                check["reason"] = _join_reasons(kept) if kept else AGE_FALLBACK_REASON
+        _filter_reasons(card, lambda p: _all_applicable(p, age_months))
+    return guide
+
+
+def _filter_reasons(card: dict[str, Any], keep: Callable[[str], bool]) -> None:
+    """약사 확인 이유 중 keep에 맞는 것만 남긴다. 하나라도 빠졌고 남는 게 없으면 약사 확인을 끈다."""
+    check = card.get("pharmacist_check") or {}
+    if not (check.get("needed") and check.get("reason")):
+        return
+    parts = _reason_parts(check["reason"])
+    kept = [p for p in parts if keep(p)]
+    if len(kept) == len(parts):
+        return
+    card["pharmacist_check"] = (
+        {"needed": True, "reason": _join_reasons(kept)} if kept else {"needed": False, "reason": None}
+    )
+
+
+# 일반의약품 허가 문구의 '의사 지시 없이는 먹이지 않는다', '의사·약사와 상의'. 처방받은 약은 이미 의사 지시가 있어 충족된다.
+_PRESCRIBED_OK = re.compile(r"의사(?:의)?\s*지시\s*없이|의사\s*[·,]?\s*약사(?:와|에게)?\s*상의|의사와\s*상의")
+
+
+def _otc_age_condition(text: str) -> bool:
+    """나이 조건과 '의사 지시 없이/의사·약사와 상의'가 한 문장에 함께 있으면 True (일반 판매용 조건)."""
+    return any(
+        _PRESCRIBED_OK.search(s) and (_AGE_UNDER.search(s) or _AGE_OVER.search(s))
+        for s in _SENTENCE_END.split(text.strip())
+        if s
+    )
+
+
+def drop_prescribed_conditions(guide: dict[str, Any]) -> dict[str, Any]:
+    """처방 약 카드에서 '만 2세 미만은 의사 지시 없이는 먹이지 않아요' 같은 일반 판매용 나이 조건을 뺀다.
+
+    이 앱의 약은 모두 처방받은 약이라 그 조건은 이미 충족됐다. 경고·약사 확인으로 두면 처방을 의심하게 만든다.
+    나이 조건이 없는 '다른 약을 먹고 있으면 의사·약사와 상의' 같은 문장은 남긴다. DUR 연령 금기는 이 뒤에 따로 붙는다.
+    """
+    for card in guide.get("medications", []):
+        card["cautions"] = [c for c in card.get("cautions") or [] if not _otc_age_condition(c)]
+        _filter_reasons(card, lambda p: not _otc_age_condition(p))
+    return guide
+
+
+def drop_unsupported_allergy_reasons(
+    guide: dict[str, Any], allergies: list[str], references: dict[int, str], rule_medication_ids: set[int]
+) -> dict[str, Any]:
+    """LLM이 근거 없이 붙인 알레르기 약사 확인 이유를 뺀다 (페니실린 알레르기인데 지사제·정장제에도 붙던 문제).
+
+    알레르기 이야기가 든 이유는 ① 코드 알레르기 규칙(ALLERGY_RULES)에 걸린 약이거나
+    ② 그 약의 참고자료에 아이 알레르기 낱말이 직접 있을 때만 남긴다. 남는 이유가 없으면 약사 확인을 끈다.
+    """
+    words = [a for a in allergies if a]
+    if not words:
+        return guide
+    for card in guide.get("medications", []):
+        mid = card.get("medication_id")
+        if mid in rule_medication_ids:
+            continue
+        ref = references.get(mid, "")
+
+        def supported(part: str, ref: str = ref) -> bool:
+            named = [a for a in words if a in part]
+            if not named and "알레르기" not in part:
+                return True  # 알레르기 이유가 아님
+            return any(a in ref for a in (named or words))
+
+        _filter_reasons(card, supported)
+    return guide
+
+
+_FRIDGE_USAGE = re.compile(r"냉장\s*보관")
+FRIDGE_STORAGE_TEXT = "처방전에 적힌 대로 냉장 보관해요."
+
+
+def apply_prescribed_fridge_storage(guide: dict[str, Any], medications: list[dict[str, Any]]) -> dict[str, Any]:
+    """처방전 용법에 '냉장 보관'이 있으면 보관 칸을 냉장으로 둔다 (약봉투 보관과 같은 우선순위).
+
+    참고자료의 보관(예: 오구멘틴 가루 상태 '1~25℃')을 LLM이 옮겨 냉장 약이 실온 안내로 나가던 문제.
+    주의 칸에 LLM이 옮긴 보관 문장도 뺀다 (보관은 보관 칸에서만).
+    """
+    by_id = {m["medication_id"]: m for m in medications}
+    for card in guide.get("medications", []):
+        m = by_id.get(card.get("medication_id")) or {}
+        if m.get("storage") or not _FRIDGE_USAGE.search(m.get("usage") or ""):
+            continue
+        card["storage"] = FRIDGE_STORAGE_TEXT
+        card["cautions"] = [c for c in card.get("cautions") or [] if "보관" not in c]
     return guide
 
 
@@ -420,7 +514,7 @@ def apply_dur_age_alerts(guide: dict[str, Any], alerts: dict[int, DurAgeAlert]) 
     LLM이 같은 나이 조건('12세 미만')으로 쓴 주의·이유는 겹치니 뺀다 (약하게 옮긴 문장이 남지 않게).
     다른 이유(알레르기 규칙·같은 성분 등)는 DUR 짧은 문장 뒤에 남긴다. 기본 문장(검수 전·나이 대체)은 DUR 문장이 대신한다.
     """
-    generic = {UNREVIEWED_REASON, AGE_FALLBACK_REASON}
+    generic = {UNREVIEWED_REASON}
     for card in guide.get("medications", []):
         alert = alerts.get(card.get("medication_id"))
         if not alert:

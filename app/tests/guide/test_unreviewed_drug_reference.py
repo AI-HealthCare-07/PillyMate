@@ -504,8 +504,8 @@ def test_inapplicable_age_conditions_are_dropped():
     }
     out = service.drop_inapplicable_age_conditions(guide, age_months=26)["medications"]
     assert out[0]["cautions"] == ["6세 미만에게는 정제 대신 액제를 먹여요.", "열이 3일 넘게 계속되면 진료를 받아요."]
-    assert out[0]["pharmacist_check"]["reason"] == service.AGE_FALLBACK_REASON  # 남은 문장만 두면 어색해서 통째로
-    assert out[1]["pharmacist_check"] == {"needed": True, "reason": service.AGE_FALLBACK_REASON}
+    assert out[0]["pharmacist_check"] == {"needed": False, "reason": None}  # 이유가 다 빠지면 확인을 끈다
+    assert out[1]["pharmacist_check"] == {"needed": False, "reason": None}
 
 
 def test_caution_item_is_dropped_whole_and_over_age_is_understood():
