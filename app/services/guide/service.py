@@ -147,7 +147,8 @@ def generate_guide(
         record=record if record is not None else record_of(prescription),
         llm_label=llm_label,
     )
-    guide = fix_external_wording(drop_unsupported_form_tips(guide, meds, references))
+    guide = drop_unsupported_storage(drop_unsupported_form_tips(guide, meds, references), meds, references)
+    guide = fix_external_wording(guide)
     age_months = prepare_child(child, prescription.get("prescription_date"))["age_months"]
     guide = drop_inapplicable_age_conditions(guide, age_months)
     # 약봉투 안내가 앞에 붙어도 뒤에 검수 전 정보가 섞여 있으면 약사 확인을 켠다 (startswith가 아니라 포함 여부)
@@ -193,6 +194,32 @@ def drop_unsupported_form_tips(
         ]
         if kept:
             card["how_to_give"] = kept
+    return guide
+
+
+# 참고자료(약봉투 약국 안내·검수 문서·검수 전 요약)가 보관법을 적는 표기. 다른 제품 문서는 이 칸을 빼고 만든다 (A1)
+REFERENCE_STORAGE_LABEL = "보관:"
+# 이 약의 보관법을 알 수 없을 때 카드에 넣는 안내. 어떤 보관법도 짐작하지 않는다 (참고자료 글자를 옮겨 쓰지 않는다).
+NO_STORAGE_INFO_TEXT = "약 포장이나 설명서에 적힌 방법대로 보관해 주세요."
+
+
+def drop_unsupported_storage(
+    guide: dict[str, Any], medications: list[dict[str, Any]], references: dict[int, str]
+) -> dict[str, Any]:
+    """카드 보관법을 근거가 있는 것만 남기고, 없거나 비면 NO_STORAGE_INFO_TEXT로 채운다.
+
+    - 약봉투 보관이 있으면 카드는 그 값이다 (generator가 넣는다).
+    - 약봉투 보관도, 참고자료의 '보관:'도 없으면 LLM이 쓴 보관법을 버린다 (다른 제품 보관법이 나가지 않게).
+      프롬프트도 '없으면 null'이라고 하지만 LLM이 지어낼 수 있어 코드로 한 번 더 막는다.
+    - 그 결과 비어 있으면(근거 없음, LLM이 비웠거나 실패) 안내 문구를 넣는다. 화면은 storage가 없으면 '보관' 줄을 숨긴다.
+    """
+    bag_storage = {m["medication_id"]: m.get("storage") for m in medications}
+    for card in guide.get("medications", []):
+        mid = card.get("medication_id")
+        if not bag_storage.get(mid) and REFERENCE_STORAGE_LABEL not in references.get(mid, ""):
+            card["storage"] = None
+        if not card.get("storage"):
+            card["storage"] = NO_STORAGE_INFO_TEXT
     return guide
 
 

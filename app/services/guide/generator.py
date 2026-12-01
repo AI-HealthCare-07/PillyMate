@@ -40,7 +40,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
-from app.services.guide.merge import interval_hours
+from app.services.guide.merge import interval_hours, interval_range_text
 from app.services.guide.prompts import SYSTEM_PROMPT
 
 # 이 파일 위치(app/services/guide/) 기준으로 찾는다. 실행 위치가 달라도 깨지지 않는다.
@@ -225,11 +225,17 @@ SKIN_FORMS = ("크림", "연고", "로션")
 
 
 def dose_text(m: dict) -> str:
+    external, form, unit = m.get("route") == "외용", m.get("dosage_form"), m.get("unit")
     if m.get("dose_per_time") is None:
-        return "환부에 얇게" if m.get("route") == "외용" else "처방전 확인"
-    if m.get("route") == "외용" and m.get("dosage_form") in SKIN_FORMS and not m.get("unit"):
+        # 1회량을 모르면 바르는 약만 '환부에 얇게'. 흡입제·안약·귀약·코약·좌약에 붙이지 않는다
+        return "환부에 얇게" if external and form in SKIN_FORMS else "처방전 확인"
+    if external and form in SKIN_FORMS and not unit:
         return "환부에 얇게"  # 약봉투의 '적당량' 크림과 같게
-    return f"1회 {_fmt(m['dose_per_time'])}{m.get('unit') or ''}"
+    if external and form in (None, "기타") and not unit:
+        # 제형을 모르는 외용약(겔·외용액은 가이드 제형 목록에 없어 '기타')의 단위 없는 숫자는 보이지 않는다.
+        # 바르는 약인지 짐작하지 않고 1회량을 모를 때와 같게 쓴다
+        return "처방전 확인"
+    return f"1회 {_fmt(m['dose_per_time'])}{unit or ''}"
 
 
 FORM_IS_LIQUID = {"시럽", "건조시럽", "현탁액", "액제"}
@@ -382,7 +388,11 @@ def build_checklist(meds_out: list[dict], focus: list[dict]) -> list[dict]:
     for m in meds_out[:5]:
         s, name = m["schedule"], _short(m["name"])
         if s["type"] == "as_needed":
-            gap = f" ({s['min_interval_hours']}시간 이상 간격)" if s.get("min_interval_hours") else ""
+            interval_range = interval_range_text(s.get("usage_original"))  # '4~6시간'을 '4시간'으로 줄이지 않는다
+            if s.get("min_interval_hours") and interval_range:
+                gap = f" ({interval_range}시간 간격)"
+            else:
+                gap = f" ({s['min_interval_hours']}시간 이상 간격)" if s.get("min_interval_hours") else ""
             text = f"{name}: 먹였다면 시각 적어 두기{gap}"
         else:
             verb = VERB_BY_FORM.get(m["dosage_form"], "먹였나요")

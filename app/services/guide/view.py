@@ -22,6 +22,7 @@ import re
 from typing import Any
 
 from app.services.guide.generator import SLOT_ORDER
+from app.services.guide.merge import interval_range_text
 
 # 화면 형식을 바꾸면 올린다. 저장된 가이드가 예전 버전이면 조회할 때 detail로 다시 만든다(prescriptions.guide_response).
 VIEW_SCHEMA_VERSION = "fe-3"  # fe-3: life에서 약 팁을 빼고 medTips로 나눔, allergyNotice 추가
@@ -68,7 +69,10 @@ def build_as_needed(medications: list[dict]) -> str:
         if s["type"] != "as_needed":
             continue
         text = f"{short_name(m['name'])}: 필요할 때만 {m['dose_text']}."
-        if s.get("min_interval_hours"):
+        interval_range = interval_range_text(s.get("usage_original"))
+        if s.get("min_interval_hours") and interval_range:  # 인쇄된 범위를 줄이지 않는다
+            text += f" 다음 번까지 {interval_range}시간 띄워 주세요."
+        elif s.get("min_interval_hours"):
             text += f" 다음 번까지 {s['min_interval_hours']}시간 넘게 띄워 주세요."
         if s.get("max_daily_count"):
             text += f" 하루 {s['max_daily_count']}번을 넘기지 마세요."
