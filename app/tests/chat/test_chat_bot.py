@@ -1,5 +1,6 @@
 """챗봇 답변 로직 테스트 (REQ-CHAT-001·002). LLM 대신 가짜 함수를 넣어 비용 없이 돈다."""
 
+import datetime as dt
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from app.services.chat.bot import (
     answer_chat,
     build_user_message,
     chat_context,
+    current_child_info,
     emergency_level,
     is_emergency,
 )
@@ -248,3 +250,71 @@ def test_only_most_recent_history_is_used() -> None:
 def test_request_rejects_more_history_than_limit() -> None:
     with pytest.raises(ValueError):
         ChatRequest(message="질문", history=_turns(CHAT_HISTORY_MAX + 1))
+
+
+# ------------------------------------------------------------------ 지금 아이 정보 (챗봇 문제 목록 7번)
+def test_current_child_info_recomputes_age_and_splits_allergies():
+    info = current_child_info(
+        {"birth_date": "2023-04-02", "weight_kg": 18.5, "allergies": "계란, 땅콩"}, on=dt.date(2026, 12, 1)
+    )
+    assert info == {"age_text": "3세 7개월", "weight_kg": 18.5, "allergies": ["계란", "땅콩"]}
+
+
+def test_current_child_info_has_no_name_or_birth_date():
+    info = current_child_info(
+        {"name": "지우", "birth_date": "2023-04-02", "weight_kg": None, "allergies": None}, on=dt.date(2026, 12, 1)
+    )
+    assert set(info) == {"age_text", "weight_kg", "allergies"}
+    assert info["weight_kg"] is None and info["allergies"] == []
+    assert "지우" not in str(info) and "2023" not in str(info)
+
+
+def test_context_uses_current_child_and_marks_changes():
+    # 가이드는 16.9kg·계란 알레르기로 만들었는데, 그 뒤 보호자가 체중과 알레르기를 고친 경우
+    now = current_child_info({"birth_date": "2023-04-02", "weight_kg": 18.5, "allergies": "계란, 땅콩"})
+    child = chat_context(GUIDE, RX, now)["child"]
+    assert child["weight_kg"] == 18.5
+    assert child["allergies"] == ["계란", "땅콩"]
+    assert child["changed_since_guide"] == ["weight_kg", "allergies"]
+
+
+def test_context_has_no_change_mark_when_same_as_guide():
+    now = current_child_info(
+        {"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란"}, on=RX["prescription_date"]
+    )
+    child = chat_context(GUIDE, RX, now)["child"]
+    assert "changed_since_guide" not in child
+    assert child == {"age_text": "3세 7개월", "weight_kg": 16.9, "allergies": ["계란"]}
+
+
+def test_age_uses_prescription_date_like_the_guide():
+    # 처방일(2026-11-12) 기준 나이 = 가이드의 나이. 생년월일을 고치면 고친 값으로 다시 계산한다
+    same = current_child_info({"birth_date": "2023-04-02"}, on=RX["prescription_date"])
+    fixed = current_child_info({"birth_date": "2023-01-02"}, on=RX["prescription_date"])
+    assert same["age_text"] == GUIDE["detail"]["child"]["age_text"] == "3세 7개월"
+    assert fixed["age_text"] == "3세 10개월"
+
+
+def test_no_change_mark_when_guide_has_no_child_info():
+    # 예전 형식·대체 가이드처럼 가이드에 아이 정보가 없으면 비교할 수 없어서 '바뀜'으로 표시하지 않는다
+    old_guide = {"title": "감기", "howTo": [{"name": "세토펜"}], "detail": {}}
+    now = current_child_info(
+        {"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란"}, on=RX["prescription_date"]
+    )
+    child = chat_context(old_guide, RX, now)["child"]
+    assert "changed_since_guide" not in child
+    assert child["allergies"] == ["계란"]
+
+
+def test_context_without_current_child_keeps_guide_snapshot():
+    child = chat_context(GUIDE, RX)["child"]
+    assert child == {"age_text": "3세 7개월", "weight_kg": 16.9, "allergies": ["계란"]}
+
+
+def test_llm_gets_current_child_info():
+    llm = FakeLLM("약사에게 확인해 주세요.", "side_effect")
+    now = current_child_info({"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란, 땅콩"})
+    answer_chat(GUIDE, RX, "땅콩 알레르기가 있는데 먹여도 돼요?", call_llm=llm, current_child=now)
+    _, messages = llm.calls[0]
+    context = messages[0]["content"].split("<지난_대화>")[0]
+    assert "땅콩" in context and "changed_since_guide" in context
