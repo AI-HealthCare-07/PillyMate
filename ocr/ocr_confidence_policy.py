@@ -22,6 +22,10 @@ REVIEW_BELOW = 0.8
 # 약 이름 오타를 사전으로 고친 약의 신뢰도 상한. REVIEW로 보내 S-04에서 보호자가 고친 이름을 확인하게 하되,
 # 다시 찍기(RETAKE)까지는 보내지 않는다. 원래 신뢰도가 더 낮으면 그 값을 그대로 쓴다.
 CORRECTED_NAME_CONFIDENCE = 0.79
+# 약봉투 복약안내 표를 못 읽고 왼쪽 영수증 표로 대신 읽은 약의 신뢰도 상한 (O4 C안).
+# 영수증 표에는 필요시·용법·약국 안내가 없어 글자를 잘 읽어도 정보가 빠진다. REVIEW로 보내 S-04에서 확인하게 하되,
+# 다시 찍기(RETAKE)까지는 보내지 않는다. 원래 신뢰도가 더 낮으면 그 값을 그대로 쓴다.
+RECEIPT_TABLE_CONFIDENCE = 0.79
 
 
 def is_low_confidence(confidence):

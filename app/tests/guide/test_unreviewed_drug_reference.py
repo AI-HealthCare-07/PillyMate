@@ -74,8 +74,16 @@ def test_summary_prefers_easy_drug_sentences_and_marks_other_product():
     easy = EasyDrugInfo("1", "x", {"효능": "배가 아플 때 쓰는 약입니다.", "보관": "실온에서 보관하십시오."})
     text = summarize_unreviewed(UnreviewedSources(_doc(), "", easy), same_product=False)
     assert "효능: 배가 아플 때 쓰는 약입니다." in text
-    assert "보관: 실온에서 보관하십시오." in text
+    # 다른 제품의 보관법은 처방된 약과 다를 수 있어 넣지 않는다 (검수 문서 drug_reference.summarize와 같게)
+    assert "보관:" not in text
     assert "+ e약은요" in text and "같은 성분의 다른 제품" in text
+
+
+def test_summary_of_other_product_drops_permit_storage_method():
+    """e약은요가 없으면 허가 문서의 저장방법을 쓰는데, 다른 제품이면 이것도 뺀다."""
+    text = summarize_unreviewed(UnreviewedSources(_doc(), "12세 미만 금기"), same_product=False)
+    assert "보관:" not in text and "기밀용기" not in text
+    assert "효능: 위 십이지장염" in text and "연령 금기(DUR): 12세 미만 금기" in text
 
 
 def test_summary_is_cut_to_max_chars():

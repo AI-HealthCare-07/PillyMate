@@ -98,7 +98,10 @@ def _cut(text: str, limit: int) -> str:
 
 
 def summarize_unreviewed(src: UnreviewedSources, same_product: bool) -> str:
-    """원문 묶음 → reference 요약. e약은요(쉬운 말)가 있으면 그 문장을 먼저 쓴다."""
+    """원문 묶음 → reference 요약. e약은요(쉬운 말)가 있으면 그 문장을 먼저 쓴다.
+
+    same_product가 아니면(같은 성분의 다른 제품) 제품마다 다른 보관법은 넣지 않는다 (drug_reference.summarize와 같게).
+    """
     doc, easy = src.doc, (src.easy.sections if src.easy else {})
     sections = doc.sections
     fields = {
@@ -108,7 +111,7 @@ def summarize_unreviewed(src: UnreviewedSources, same_product: bool) -> str:
         "소아": sections.get("child", ""),
         "경고": sections.get("warning", "") or easy.get("경고", ""),
         "주의(e약은요)": easy.get("주의", ""),
-        "보관": easy.get("보관") or doc.storage_method or sections.get("storage", ""),
+        "보관": (easy.get("보관") or doc.storage_method or sections.get("storage", "")) if same_product else "",
         "흔한 부작용": easy.get("부작용") or sections.get("side_effects", ""),
     }
     head = f"{UNREVIEWED_HEADER} — 식약처 허가정보 원문 발췌{' + e약은요' if src.easy else ''}, 품목 {doc.item_name}]"
