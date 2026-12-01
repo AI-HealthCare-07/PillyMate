@@ -74,3 +74,25 @@ def test_apply_label_taboo_keeps_llm_wording_when_already_there():
     assert first["cautions"] == ["6세 미만에게는 먹이지 않는 정제예요."]
     assert first["pharmacist_check"]["reason"] == "6세 미만 정제라 4세가 먹어도 되는지 물어봐 주세요."
     assert second["pharmacist_check"]["reason"] == "허가사항상 6세 미만 금기예요; 알레르기 확인"
+
+
+def test_storage_sentences_are_dropped_from_cautions():
+    card = _card(cautions=[
+        "냉장 보관 표시가 있지만 보관 온도는 1~25℃예요. 냉장고에 두지 않아도 돼요.",
+        "보관 이야기는 storage에 있어요.",
+        "어린이 손이 닿지 않는 곳에 보관해요.",
+        "설사가 심하면 멈추고 진료받아요.",
+    ])  # fmt: skip
+    meds = [{"medication_id": 1, "storage": "냉장 보관", "storage_from_usage": True}]
+    out = service.drop_storage_from_cautions({"medications": [card]}, meds)
+    assert out["medications"][0]["cautions"] == [
+        "어린이 손이 닿지 않는 곳에 보관해요.",
+        "설사가 심하면 멈추고 진료받아요.",
+    ]
+
+
+def test_pharmacy_bag_card_keeps_temperature_sentence_but_not_leaked_field_name():
+    card = _card(cautions=["1~25℃에 보관해요.", "보관 이야기는 storage에 있어요."])
+    meds = [{"medication_id": 1, "storage": "냉장보관", "storage_from_usage": False}]  # 약봉투 약국 보관
+    out = service.drop_storage_from_cautions({"medications": [card]}, meds)
+    assert out["medications"][0]["cautions"] == ["1~25℃에 보관해요."]

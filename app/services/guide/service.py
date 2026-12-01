@@ -164,6 +164,7 @@ def generate_guide(
     guide = drop_unsupported_storage(drop_unsupported_form_tips(guide, meds, references), meds, references)
     # 처방전 용법에 인쇄된 보관(냉장보관 등)과 다른 보관 온도 문장은 뺀다 (보관 칸 자체는 normalize_medication이 채운다)
     guide = drop_storage_sentences_unlike_usage(guide, meds)
+    guide = drop_storage_from_cautions(guide, meds)
     allergies = allergy_list(child.get("allergies"))
     guide = drop_unsupported_allergy_reasons(guide, allergies, references, set(allergy_flags(allergies, meds)))
     guide = drop_prescribed_conditions(guide)
@@ -455,6 +456,31 @@ def drop_prescribed_conditions(guide: dict[str, Any]) -> dict[str, Any]:
     for card in guide.get("medications", []):
         card["cautions"] = [c for c in card.get("cautions") or [] if not _otc_age_condition(c)]
         _filter_reasons(card, lambda p: not _otc_age_condition(p))
+    return guide
+
+
+# 주의 칸의 보관 온도 문장과, 프롬프트 칸 이름이 새어 나온 문장 ('보관 이야기는 storage에 있어요')
+# '어린이 손이 닿지 않는 곳에 보관해요' 같은 온도와 상관없는 안전 문장은 남긴다
+_CAUTION_STORAGE_TEMPERATURE = re.compile(r"℃|냉\s*장|냉\s*동|실\s*온|상\s*온|서\s*늘")
+_LEAKED_FIELD_NAME = re.compile(r"storage|cautions|reference|how_to_give", re.IGNORECASE)
+
+
+def drop_storage_from_cautions(guide: dict[str, Any], medications: list[dict[str, Any]]) -> dict[str, Any]:
+    """주의 칸에서 보관 온도 문장을 뺀다 (보관은 보관 칸에서만). 보관 칸과 엇갈리면 위험해서다.
+
+    drop_storage_sentences_unlike_usage는 '냉장'이라는 낱말만 있으면 남겨, 냉장 약에
+    '냉장 보관 표시가 있지만 1~25℃예요. 냉장고에 두지 않아도 돼요'가 나간 적이 있다(평가 v1 edge01).
+    약봉투 약국 보관을 쓴 카드는 #59 설계대로 건드리지 않는다. 칸 이름이 새어 나온 문장은 어느 카드든 뺀다.
+    """
+    bag_cards = {m["medication_id"] for m in medications if m.get("storage") and not m.get("storage_from_usage")}
+    for card in guide.get("medications", []):
+        skip_temperature = card.get("medication_id") in bag_cards
+        card["cautions"] = [
+            c
+            for c in card.get("cautions") or []
+            if not _LEAKED_FIELD_NAME.search(c)
+            and (skip_temperature or not ("보관" in c or "두지" in c) or not _CAUTION_STORAGE_TEMPERATURE.search(c))
+        ]
     return guide
 
 
