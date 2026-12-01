@@ -115,6 +115,7 @@ def test_emergency_skips_llm(text):
         "자는 애 안 깨우고 먹여도 돼요?",
         "약을 숨겨서 먹여도 돼요?",
         "몸무게가 늘어서 양을 바꿔야 해요?",
+        "열이 38도예요",
     ],
 )
 def test_normal_questions_are_not_emergency(text):
@@ -139,6 +140,9 @@ def test_normal_questions_are_not_emergency(text):
         "경련해요?",
         "아목시실린 먹으면 경련해요?",
         "열이 높으면 경련 일으켜요?",
+        "열이 40도 이상 나면 어떻게 해요?",
+        "39.5도인데 해열제 또 먹여도 돼요?",
+        "고열이 안 떨어져요",
     ],
 )
 def test_maybe_emergency_asks_llm_and_adds_119_note(text):
@@ -149,6 +153,12 @@ def test_maybe_emergency_asks_llm_and_adds_119_note(text):
     assert out["category"] == "home_care"
     assert out["reply"].startswith("열이 날 때")
     assert out["reply"].endswith(MAYBE_EMERGENCY_NOTE)
+
+
+def test_maybe_emergency_note_not_repeated_when_llm_already_mentions_119():
+    answer = "해열제는 4시간 넘게 띄워 주세요. 축 늘어지면 바로 119나 응급실에 가 주세요."
+    out = answer_chat(GUIDE, RX, "경련은 없어요. 열만 나요", call_llm=FakeLLM(answer, "home_care"))
+    assert out["reply"] == answer
 
 
 def test_maybe_emergency_becomes_emergency_when_llm_says_so():

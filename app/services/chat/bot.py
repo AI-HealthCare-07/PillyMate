@@ -64,6 +64,8 @@ MAYBE_EMERGENCY_PATTERNS = [
     r"숨\s*(을|이|소리|쉬|쉴|쉰)",
     r"늘어\s*(져|졌|진|지)",
     r"입술\s*(색|빛)|창백|핏기",
+    # 높은 열 (39도 이상, 고열). 열만으로 응급은 아니지만 응급 신호를 함께 안내한다
+    r"(39|4[0-3])(\.\d)?\s*(도|℃)|고열",
 ]
 
 # 확실한 표현 바로 뒤에 부정이 오면("숨쉬기 힘들진 않아요", "경련을 하진 않았어요") 확실하지 않은 것으로 본다
@@ -208,6 +210,7 @@ def answer_chat(
         note = SAFETY_NOTES.get(out.category)
         if note and note not in reply:
             reply = f"{reply}\n\n{note}"
-        if level == "maybe" and MAYBE_EMERGENCY_NOTE not in reply:
+        # LLM 답에 이미 119 안내가 있으면 같은 말을 두 번 붙이지 않는다
+        if level == "maybe" and "119" not in reply:
             reply = f"{reply}\n\n{MAYBE_EMERGENCY_NOTE}"
     return {"reply": reply, "category": out.category, "needs_professional": out.category in NEEDS_PROFESSIONAL}
