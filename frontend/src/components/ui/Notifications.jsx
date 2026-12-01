@@ -3,7 +3,32 @@ import { Bell, BellOff, Check, Clock, Pill } from 'lucide-react';
 import { Avatar } from './misc.jsx';
 import { Popover } from './Popover.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
-import { NO_ALARM_SLOTS, hhmm, todayKey, useRecords } from '../../state/records.jsx';
+import { NO_ALARM_SLOTS, hhmm, medKey, useRecords, useToday } from '../../state/records.jsx';
+import { isTopical } from '../../api/prescriptionConfirm.js';
+
+/** 알림 문구 — 바르는 약(연고·로션 등)만 있으면 '바를', 섞여 있으면 '챙길', 먹는 약만 있으면 '먹일'로 말해요. */
+export function careWords(doses) {
+  const topical = doses.filter((d) => isTopical(d)).length;
+  if (topical === doses.length) return { title: '바를 시간이에요', done: '발랐어요' };
+  if (topical > 0) return { title: '챙길 시간이에요', done: '챙겼어요' };
+  return { title: '먹을 시간이에요', done: '먹였어요' };
+}
+
+/**
+ * 알림 약 목록 글 — 같은 약이 여러 처방에 있으면 한 번만 쓰고 '처방 n건'을 붙여요(몇 번 먹여야 하는지 헷갈리지 않게).
+ * 용량이 비어 있으면 이름만 써요(빈 쉼표가 남지 않게).
+ */
+export function doseSummary(doses) {
+  const byKey = new Map();
+  for (const d of doses) {
+    const key = medKey(d.name);
+    if (!byKey.has(key)) byKey.set(key, { name: d.name, dose: d.dose, visits: new Set() });
+    byKey.get(key).visits.add(d.course.visitId);
+  }
+  return [...byKey.values()]
+    .map((m) => [m.name, String(m.dose ?? '').trim()].filter(Boolean).join(' ') + (m.visits.size > 1 ? ` (처방 ${m.visits.size}건에 있음)` : ''))
+    .join(', ');
+}
 
 /** 1분마다 다시 그려서, 시간이 되면 알림이 저절로 생겨요. */
 function useNow() {
@@ -24,7 +49,8 @@ function useDoseReminders() {
   const now = useNow();
   const { childList, childId } = useSelectedChild();
   const { dosesOn, isAlarmOn, alarmSince, alarmTimeOf } = useRecords();
-  const today = todayKey();
+  // 자정이 지나면 오늘 날짜도 바뀌어요(1분마다 다시 그리는 now와 같은 기준).
+  const today = useToday();
   const minutes = now.getHours() * 60 + now.getMinutes();
 
   const groups = childList.flatMap((child) => {
@@ -120,20 +146,20 @@ export function NotificationMenu({ onNavigate }) {
                       <div className="flex min-w-0 flex-1 flex-col gap-2">
                         <button type="button" onClick={() => open(g, close)} className="flex flex-col gap-0.5 text-left">
                           <span className="flex items-center justify-between gap-2">
-                            <span className="text-15 font-bold">{g.slot} 약 먹을 시간이에요</span>
+                            <span className="text-15 font-bold">{g.slot} 약 {careWords(g.doses).title}</span>
                             <span className="shrink-0 text-12 text-muted">{hhmm(g.time)}</span>
                           </span>
                           <span className="text-13 text-muted">
-                            {g.doses.filter((d) => !d.given).map((d) => `${d.name} ${d.dose}`).join(', ')}
+                            {doseSummary(g.doses.filter((d) => !d.given))}
                           </span>
                         </button>
                         <button
                           type="button"
                           onClick={() => markGiven(g)}
-                          aria-label={`${child.name} ${g.slot} 약 먹였어요`}
-                          className="inline-flex min-h-9 items-center gap-1 self-start rounded-md bg-brand px-3 py-1.5 text-13 font-semibold text-on-brand hover:bg-brand-hover"
+                          aria-label={`${child.name} ${g.slot} 약 ${careWords(g.doses).done}`}
+                          className="inline-flex min-h-11 items-center gap-1 self-start rounded-md bg-brand px-3.5 py-2 text-14 font-semibold text-on-brand hover:bg-brand-hover"
                         >
-                          <Check size={15} strokeWidth={2.5} aria-hidden />먹였어요
+                          <Check size={15} strokeWidth={2.5} aria-hidden />{careWords(g.doses).done}
                         </button>
                       </div>
                     </li>

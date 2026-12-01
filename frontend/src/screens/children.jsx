@@ -5,6 +5,7 @@ import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DateField } from '../components/ui/DateField.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
+import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.jsx';
 import { GenderBadge, GenderSelect } from '../components/child/gender.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
@@ -13,17 +14,20 @@ import { todayKey, useRecords } from '../state/records.jsx';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest, useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 
 /** S-02 아이 목록 — 줄을 누르면 그 아이가 선택되고, 편집 버튼으로 아이 정보를 고쳐요. */
-export function ChildListScreen({ go, onTab }) {
+export function ChildListScreen({ go, back, onTab }) {
   const { childList, childId: selected, selectChild, status, loadError, refreshChildren } = useSelectedChild();
   const addFlow = useAddChildConsent(go);
+  // 아이를 삭제하고 돌아오면 무엇이 바뀌었는지 알려 줘요.
+  const notice = useLocation().state?.notice ?? '';
   // 로그인하면 이 화면으로 와요. 그때 로그인한 보호자의 자녀 목록을 서버에서 다시 받아요.
   useEffect(() => {
     refreshChildren();
   }, [refreshChildren]);
   return (
-    <AppShell tab="children" onTab={onTab} header={<Header title="아이" />} width="wide">
+    <AppShell tab="children" onTab={onTab} header={<Header title="아이" onBack={() => back('home')} />} width="wide">
       <Body className="gap-5">
         <p className="text-15 text-muted lg:max-w-reading">고른 아이의 기록만 보여 드리고, 처방을 올릴 때도 그 아이 정보로 가이드를 만들어요. 체중과 알레르기는 최신으로 유지해 주세요.</p>
+        {notice && <p role="status" className="rounded-lg bg-brand-soft px-4 py-3 text-15 font-medium text-brand lg:max-w-reading">{notice}</p>}
         {status === 'loading' && !childList.length && (
           <Panel className="px-5 py-8 text-center text-15 text-muted lg:max-w-reading">아이 목록을 불러오고 있어요.</Panel>
         )}
@@ -166,13 +170,34 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
       setSaving(false);
     }
   };
+  // 저장하지 않은 입력이 있는지 — 처음 값과 비교해요. 있으면 뒤로가기 전에 물어보고, 새로고침·창 닫기는 브라우저가 물어봐요.
+  const initialAllergy = initial.allergies.length ? initial.allergies : ['없음'];
+  const dirty =
+    !saving &&
+    (name !== initial.name ||
+      (gender ?? null) !== (initial.gender ?? null) ||
+      birth !== String(initial.birth).replaceAll('.', '-') ||
+      weight !== String(initial.weight).replace(/\s*kg$/i, '') ||
+      note !== initial.note ||
+      [...allergy].sort().join(',') !== [...initialAllergy].sort().join(','));
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  const goBack = () => (dirty ? setLeaveAsk(true) : back('children'));
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const save = (
     <Button className="w-full lg:w-auto lg:min-w-[160px]" onClick={submit} disabled={saving}>
       {saving ? '저장하는 중' : '저장하기'}
     </Button>
   );
   return (
-    <AppShell tab="children" onTab={onTab} showTabs={false} header={<Header title={title} onBack={() => back('children')} />} actions={{ mobile: save }} width="reading">
+    <AppShell tab="children" onTab={onTab} showTabs={false} header={<Header title={title} onBack={goBack} />} actions={{ mobile: save }} width="reading">
       <Body className="gap-7 lg:gap-8">
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
         <Field label="이름 또는 별명" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 지우" maxLength={20} error={errors.name} />
@@ -234,6 +259,16 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
           </div>
         )}
       </Body>
+      <AlertDialog
+        open={leaveAsk}
+        title="저장하지 않은 내용이 있어요"
+        description="지금 나가면 고친 아이 정보가 저장되지 않아요."
+      >
+        <div className="flex flex-col gap-2">
+          <Button className="w-full" onClick={() => setLeaveAsk(false)}>계속 작성하기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => { setLeaveAsk(false); back('children'); }}>저장하지 않고 나가기</Button>
+        </div>
+      </AlertDialog>
     </AppShell>
   );
 }
@@ -295,9 +330,15 @@ export function ChildEditScreen(props) {
   if (!child) return <Navigate to="/children" replace />;
   const remove = async () => {
     // 서버에서 지운 뒤에만 이번 방문의 복약 체크·기록·알림 설정을 지우고 목록에서 빼요. 실패하면 팝업에 문구가 남아요.
+    const rest = childList.filter((c) => c.id !== child.id);
+    const nextChild = childId === child.id ? rest[0] ?? null : null;
     await removeChild(child.id);
     forgetChild(child.id);
-    props.go('children', undefined, { replace: true });
+    // 보고 있던 아이를 지웠으면 지금 누구를 보고 있는지 알려 줘요(조용히 바뀌지 않게).
+    const notice = childId === child.id
+      ? nextChild ? `${child.name}의 정보를 삭제했어요. 지금은 ${nextChild.name}의 기록을 보고 있어요.` : `${child.name}의 정보를 삭제했어요. 등록된 아이가 없어요.`
+      : `${child.name}의 정보를 삭제했어요.`;
+    props.go('children', { notice }, { replace: true });
   };
   // 등록 뒤 시간이 지나 만 18세가 된 아이도 다른 항목은 고칠 수 있게, 생년월일을 바꿨을 때만 나이를 확인해요.
   const validateEditedAge = (values) =>

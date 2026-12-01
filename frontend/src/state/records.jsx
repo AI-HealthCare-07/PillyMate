@@ -6,7 +6,6 @@ import { fetchChildDoses, saveDoses } from '../api/medicationDoses.js';
 import { fetchGuide } from '../api/prescriptionGuide.js';
 import { deletePrescription, fetchChildPrescriptions, fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import { toConfirmMed } from '../api/prescriptionRegistration.js';
-import { courses as sampleCourses, guides as sampleGuides, sampleMissed, visits as sampleVisits } from '../data/sample.js';
 import { useSelectedChild } from './selectedChild.jsx';
 
 /* ── 날짜 도우미: 'YYYY-MM-DD' 문자열을 기준으로 다뤄요(시간대 영향 없음) ── */
@@ -17,6 +16,25 @@ export const fromKey = (key) => {
   return new Date(y, m - 1, d);
 };
 export const todayKey = () => toKey(new Date());
+/**
+ * 오늘 날짜를 상태로 들고 있어요 — 앱을 켜 둔 채 자정이 지나거나, 다른 탭에 있다가 돌아오면 새 날짜로 다시 그려요.
+ * 날짜가 같으면 다시 그리지 않아요.
+ */
+export function useToday() {
+  const [today, setToday] = useState(todayKey);
+  useEffect(() => {
+    const check = () => setToday(todayKey());
+    const timer = setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
+  return today;
+}
 export const shiftDays = (key, n) => {
   const d = fromKey(key);
   d.setDate(d.getDate() + n);
@@ -35,11 +53,6 @@ export const dateParts = (key) => {
  * 서버 처방의 건강기록 id는 rx{처방 번호}라서, 서버 체크 기록(prescription_id)과 이번 방문 기록이 같은 키가 돼요.
  */
 const doseKey = (childId, date, slot, name, visitId) => `${childId}|${date}|${slot}|${name}|${visitId}`;
-/**
- * 예시 기록과 같은 날·같은 병원인지 보는 키 — 예시 기록을 새 기록으로 바꿔 보여 줄 때만 써요.
- * 실제 처방은 처방 id(건강기록 id rx{번호})로만 구분해요. 같은 날 같은 병원의 다른 처방(처방전·약봉투, 다른 병)도 각각 보여요.
- */
-const sampleVisitKey = (v) => `${v.childId}|${v.date}|${v.hospital}`;
 
 /** 먹는 때별 기본 복약 알림 시각. 보호자가 바꾼 시각은 서버(MEDICATION_ALARM)에 저장돼요. */
 export const SLOT_TIME = { 아침: [8, 0], 점심: [12, 30], 저녁: [18, 30], '자기 전': [21, 0] };
@@ -73,6 +86,9 @@ export function groupBySlot(doses) {
 const SLOTS_BY_COUNT = { 1: ['아침'], 2: ['아침', '저녁'], 3: ['아침', '점심', '저녁'], 4: ['아침', '점심', '저녁', '자기 전'] };
 const SLOT_ORDER = ['아침', '점심', '저녁', '자기 전'];
 const firstNumber = (text) => Number(String(text ?? '').match(/\d+/)?.[0] ?? 0);
+/** 약 이름 비교용 키 — 괄호·슬래시 뒤 포장 표기와 띄어쓰기를 빼요(처방전 '세파클러건조시럽(내복)/60mL/병' = 약봉투 '세파클러건조시럽'). */
+export const medKey = (name) => String(name ?? '').split(/[(/]/)[0].replace(/\s/g, '');
+
 /** 열날 때·필요할 때 먹는 약인지 — 정해진 때와 기간이 없어요. 용법을 '필요시'로 고른 약도 여기에 들어요. */
 export const isAsNeeded = (m) => /열|필요|아플|통증/.test(`${m.perDay?.value ?? ''} ${m.days?.value ?? ''} ${m.timing?.value ?? ''}`);
 
@@ -98,43 +114,20 @@ export function scheduleFromMeds(meds) {
 }
 
 /**
- * 확인한 약 목록으로 가이드를 만들어요. 처방전에 적힌 값(양·횟수·때·기간)만 옮겨 적고,
- * 위험 신호·생활 습관처럼 처방전에 없는 내용은 지어내지 않고 비워 둬요.
- * TODO(API): 가이드 생성 API 응답(복용법·위험 신호·생활 습관)을 그대로 저장해요.
- */
-function guideFromMeds({ meds, ...base }) {
-  const v = (f) => String(f?.value ?? '').trim();
-  const asNeeded = meds.filter(isAsNeeded).map((m) => [m.name, v(m.dose), v(m.perDay), v(m.timing)].filter(Boolean).join(' · '));
-  return {
-    ...base,
-    asNeeded: asNeeded.length ? `필요할 때 먹는 약: ${asNeeded.join(' / ')}` : null,
-    howTo: meds.map((m) => ({
-      name: m.name,
-      how: [v(m.dose) && `한 번에 ${v(m.dose)}`, v(m.perDay) && (/^\d/.test(v(m.perDay)) ? `하루 ${v(m.perDay)}` : v(m.perDay)), v(m.timing)].filter(Boolean).join(', ') + ' 먹여요.',
-      note: v(m.days) ? `복용 기간: ${v(m.days)}` : '',
-      // 약별 복용법 표에 쓰는 처방전 값 그대로(1회 양·하루 횟수·기간·용법). 빈 값은 화면에서 '—'로 보여요.
-      dose: v(m.dose), perDay: v(m.perDay), days: v(m.days), timing: v(m.timing), asNeeded: isAsNeeded(m),
-    })),
-    life: [],
-    danger: [],
-  };
-}
-
-/**
- * 처방 확인이 끝났을 때 남기는 건강기록·복약 일정·가이드. 확정한 약 목록(S-04 약 카드 형식)으로 만들어요.
- * prescriptionId가 있으면 서버 처방과 같은 id(rx{번호})를 써서, 서버에서 다시 불러와도 한 기록으로 보여요.
+ * 확정한 처방의 건강기록·복약 일정. 확정한 약 목록(S-04 약 카드 형식)으로 만들어요.
+ * 서버 처방과 같은 id(rx{번호})를 써서, 서버에서 다시 불러와도 한 기록으로 보여요.
+ * 가이드는 서버가 만든 것만 써요(여기서 지어내지 않아요).
  */
 function buildPrescriptionRecord({ prescriptionId, childId, date, hospital, title, meds }) {
-  const id = prescriptionId ? `rx${prescriptionId}` : `p${Date.now()}`;
+  const id = `rx${prescriptionId}`;
   const visit = {
-    id, prescriptionId: prescriptionId ?? null, childId, date, hospital, title, note: '', source: 'ocr',
+    id, prescriptionId, childId, date, hospital, title, note: '', source: 'ocr',
     meds: meds.map((m) => ({ name: m.name, days: m.days?.value ?? '' })),
   };
   const schedule = scheduleFromMeds(meds);
   const days = Math.max(0, ...schedule.flatMap((s) => s.items.map(([, , d]) => d)));
   const course = schedule.length ? { id: `k${id}`, childId, visitId: id, title, hospital, start: date, days, schedule } : null;
-  const guide = guideFromMeds({ id: `g${id}`, childId, visitId: id, title, hospital, date, schedule, meds });
-  return { visit, course, guide };
+  return { visit, course };
 }
 
 /**
@@ -178,11 +171,15 @@ function recordFromServerPrescription(detail, guideResponse) {
     date: detail.prescription_date ?? detail.created_at.slice(0, 10),
     hospital: detail.hospital_name ?? '병원 이름 없음',
     title: detail.diagnosis_user_input || `${SOURCE_LABEL[detail.source_type] ?? '처방'} 기록`,
+    // 올린 시각 — 같은 날·같은 병원 처방이 여러 건일 때 서로 구분하는 데 써요.
+    uploadedAt: detail.created_at ?? null,
   };
   if (CONFIRMED_STATUSES.includes(detail.status)) {
     const record = buildPrescriptionRecord({ ...base, meds: ocrMeds });
-    const visit = { ...record.visit, sourceType: detail.source_type };
-    return { visit, course: record.course, guide: guideResponse ? guideFromServer(visit, guideResponse) : null };
+    const visit = { ...record.visit, sourceType: detail.source_type, uploadedAt: base.uploadedAt };
+    // 처방전·약봉투를 복약 화면의 처방 이름표에서도 구분할 수 있게 문서 종류를 같이 들고 가요.
+    const course = record.course ? { ...record.course, sourceType: detail.source_type } : null;
+    return { visit, course, guide: guideResponse ? guideFromServer(visit, guideResponse) : null };
   }
   return {
     visit: {
@@ -197,14 +194,16 @@ function recordFromServerPrescription(detail, guideResponse) {
   };
 }
 
-const EMPTY_SERVER_RECORDS = { visits: [], courses: [], guides: [], alarms: {}, doses: {} };
+// loaded: 서버 기록을 한 번이라도 받았는지(받기 전에는 '약이 없어요' 대신 불러오는 중으로 보여요)
+// error: 마지막으로 받기에 실패했는지(직전 기록을 보여 주면서 '다시 불러오기'를 안내해요)
+const EMPTY_SERVER_RECORDS = { visits: [], courses: [], guides: [], alarms: {}, doses: {}, loaded: false, error: false };
 
 /** 서버 알림 설정 하나 → { enabled, times: { 아침: [8, 0] } }. 건강기록 id(rx{번호})로 찾아요. */
 const fromServerAlarm = (a) => ({
   enabled: a.enabled,
   times: Object.fromEntries(Object.entries(a.times ?? {}).map(([slot, text]) => [slot, text.split(':').map(Number)])),
 });
-/** 서버에 올린 처방의 건강기록이면 처방 번호, 아니면(예시·이번 방문 기록) null */
+/** 서버에 올린 처방의 건강기록이면 처방 번호, 아니면(직접 남긴 기록 등) null */
 const prescriptionIdOf = (visitId) => Number(String(visitId).match(/^rx(\d+)$/)?.[1]) || null;
 /** 서버 기록을 다시 불러오는 화면 — 들어올 때마다 새 처방이 있는지 봐요. */
 const RECORD_PATHS = ['/home', '/history', '/guides', '/chat'];
@@ -218,6 +217,7 @@ function useServerPrescriptionRecords() {
   const { childList } = useSelectedChild();
   const { pathname } = useLocation();
   const [records, setRecords] = useState(EMPTY_SERVER_RECORDS);
+  const [reloadKey, setReloadKey] = useState(0);
   const detailCache = useRef(new Map());
   const guideCache = useRef(new Map());
   const childIds = childList.map((c) => c.id).join(',');
@@ -235,9 +235,10 @@ function useServerPrescriptionRecords() {
     (async () => {
       try {
         // 알림 설정은 따로 받아요. 실패해도 처방 기록은 보여 주고, 알림은 직전 값(처음이면 기본값)을 써요.
-        const alarmLists = Promise.all(childIds.split(',').map(fetchChildAlarms)).catch(() => null);
-        // 복약 체크 기록도 따로 받아요. 실패하면 직전 기록을 그대로 둬요.
-        const doseLists = Promise.all(childIds.split(',').map(fetchChildDoses)).catch(() => null);
+        // 아이마다 따로 받아서, 한 아이가 실패해도 다른 아이의 알림·체크 기록은 새 값으로 보여요(실패한 아이만 직전 값).
+        const alarmLists = Promise.all(childIds.split(',').map((id) => fetchChildAlarms(id).catch(() => null)));
+        // 복약 체크 기록도 따로 받아요. 실패하면 그 아이만 직전 기록을 그대로 둬요.
+        const doseLists = Promise.all(childIds.split(',').map((id) => fetchChildDoses(id).catch(() => null)));
         const lists = await Promise.all(childIds.split(',').map(fetchChildPrescriptions));
         const details = await Promise.all(
           lists.flat().map(async (summary) => {
@@ -268,30 +269,51 @@ function useServerPrescriptionRecords() {
         const doseLogs = await doseLists;
         if (cancelled) return;
         const built = details.map((detail, i) => recordFromServerPrescription(detail, guides[i]));
+        const ids = childIds.split(',');
+        const visitsOfChild = (childId) => built.filter((r) => r.visit.childId === childId).map((r) => r.visit.id);
         setRecords((prev) => ({
           visits: built.map((r) => r.visit),
           courses: built.map((r) => r.course).filter(Boolean),
           guides: built.map((r) => r.guide).filter(Boolean),
-          alarms: alarms ? Object.fromEntries(alarms.flat().map((a) => [`rx${a.prescription_id}`, fromServerAlarm(a)])) : prev.alarms,
+          alarms: Object.fromEntries(
+            ids.flatMap((childId, i) =>
+              alarms[i]
+                ? alarms[i].map((a) => [`rx${a.prescription_id}`, fromServerAlarm(a)])
+                : visitsOfChild(childId).filter((id) => prev.alarms[id]).map((id) => [id, prev.alarms[id]]),
+            ),
+          ),
           // 체크 기록 → { '아이|날짜|때|약 이름|rx처방 번호': 먹였는지 }. 키가 없으면 '기록 없음'이에요.
-          doses: doseLogs
-            ? Object.fromEntries(
-                childIds.split(',').flatMap((childId, i) =>
-                  doseLogs[i].map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name, `rx${d.prescription_id}`), d.is_taken]),
-                ),
-              )
-            : prev.doses,
+          doses: Object.fromEntries(
+            ids.flatMap((childId, i) =>
+              doseLogs[i]
+                ? doseLogs[i].map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name, `rx${d.prescription_id}`), d.is_taken])
+                : Object.entries(prev.doses).filter(([key]) => key.startsWith(`${childId}|`)),
+            ),
+          ),
+          loaded: true,
+          error: alarms.some((a) => !a) || doseLogs.some((d) => !d),
         }));
       } catch {
-        // 서버에 닿지 않으면 직전 기록을 그대로 보여요. 다음에 화면을 옮길 때 다시 불러요.
+        // 서버에 닿지 않으면 직전 기록을 그대로 보여 주고, '다시 불러오기'를 안내해요.
+        if (!cancelled) setRecords((prev) => ({ ...prev, error: true }));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [childIds, watching, pathname]);
+  }, [childIds, watching, pathname, reloadKey]);
 
-  return records;
+  const reload = useCallback(() => setReloadKey((n) => n + 1), []);
+  // 기록 화면을 보다가 다른 탭에 다녀오면(다른 탭에서 체크·삭제했을 수 있어요) 다시 받아요.
+  useEffect(() => {
+    if (!watching) return undefined;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') reload();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [watching, reload]);
+  return useMemo(() => ({ ...records, reload }), [records, reload]);
 }
 
 /** 그날 먹여야 하는 약(체크 여부 빼고). 약마다 기간이 다르면 그 약의 기간만큼만 넣어요. */
@@ -307,28 +329,48 @@ function scheduledOn(courseList, childId, date) {
     );
 }
 
-/** 예시 체크 상태 — 예시 처방의 지난 일정은 먹인 것으로, sampleMissed만 빼먹은 것으로 봐요.
- * 새로 올린 처방은 보호자가 체크하기 전까지 모두 안 먹인 것으로 시작해요. */
-const sampleCourseIds = new Set(sampleCourses.map((c) => c.id));
-const seeded = (key, course) =>
-  sampleCourseIds.has(course.id) && key.split('|')[1] < todayKey() && !sampleMissed.some((missed) => key.startsWith(`${missed}|`));
-
 const RecordsContext = createContext(null);
+
+const ALARM_SINCE_KEY = 'pillymate.alarmSince';
+function readAlarmSince() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(ALARM_SINCE_KEY) ?? '{}');
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
 
 /**
  * 복약 체크, 건강기록, 복약 일정.
  * 처방 올리기에서 처방 내용을 확인하면 recordPrescription으로 병원기록과 복약 일정이 자동으로 생겨요.
  * 서버에 올린 처방(명세 6·10번)도 불러와서 함께 보여요. 이번 방문에서 확인한 기록이 같은 처방이면 그쪽을 보여요.
- * 의료 정보라서 브라우저 저장소에는 남기지 않아요(fe2Draft.js와 같은 원칙). 새로고침하면 서버 기록과 예시 데이터로 돌아가요.
+ * 의료 정보라서 브라우저 저장소에는 남기지 않아요(fe2Draft.js와 같은 원칙). 새로고침하면 서버 기록으로 다시 채워요.
  * 서버 처방의 알림 켜기/끄기·시각은 서버에 저장해서 새로고침·재로그인 뒤에도 그대로예요(alarmEnabled·alarmTimes는 저장 직후 값).
  * 서버 처방의 복약 체크(먹였어요·취소)도 서버(MEDICATION_DOSE_LOG)에 저장해요. 체크 기록이 없는 지난 때는 '기록 없음'이에요.
  */
 export function RecordsProvider({ children }) {
-  const [state, setState] = useState({ doses: {}, visits: [], courses: [], guides: [], alarmEnabled: {}, alarmSince: {}, alarmTimes: {}, removedChildIds: [], deletedPrescriptionIds: [] });
+  const [state, setState] = useState(() => ({ doses: {}, visits: [], courses: [], guides: [], alarmEnabled: {}, alarmSince: readAlarmSince(), alarmTimes: {}, removedChildIds: [], deletedPrescriptionIds: [] }));
+  // 알림을 켠 시각(처방 번호별 숫자만, 의료 정보 아님)은 이 탭에 남겨서, 새로고침해도 이미 지난 때의 알림이 다시 뜨지 않게 해요.
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(ALARM_SINCE_KEY, JSON.stringify(state.alarmSince));
+    } catch {
+      // 저장이 막힌 브라우저 — 이번 화면 동안만 유지돼요.
+    }
+  }, [state.alarmSince]);
   const server = useServerPrescriptionRecords();
+  // 저장 실패 안내(복약 체크·알림). 화면 아래에 잠깐 띄워요.
+  const [notice, setNotice] = useState(null);
+  const showNotice = useCallback((message) => setNotice({ message, at: Date.now() }), []);
+  useEffect(() => {
+    if (!notice) return undefined;
+    const t = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const value = useMemo(() => {
-    // 이번 방문에서 확인한 기록 > 서버 기록 > 예시 기록. 같은 처방(같은 id)이면 앞의 것만 보여요.
+    // 이번 방문에서 확인한 기록 > 서버 기록. 같은 처방(같은 id)이면 앞의 것만 보여요.
     const localIds = new Set(state.visits.map((v) => v.id));
     // 지운 처방은 서버 기록을 다시 불러오기 전에도 바로 숨겨요.
     const deleted = new Set(state.deletedPrescriptionIds);
@@ -336,28 +378,20 @@ export function RecordsProvider({ children }) {
       (v) => !deleted.has(v.prescriptionId) && !localIds.has(v.id),
     );
     const shownServerIds = new Set(serverVisits.map((v) => v.id));
-    const addedKeys = new Set([...state.visits, ...serverVisits].map(sampleVisitKey));
-    // 다시 올린 처방이 예시 기록과 같은 날·같은 병원이면 예시 기록 대신 새 기록을 보여요.
-    const hiddenSampleIds = new Set(sampleVisits.filter((v) => addedKeys.has(sampleVisitKey(v))).map((v) => v.id));
     const removed = new Set(state.removedChildIds);
-    const allVisits = [...state.visits, ...serverVisits, ...sampleVisits.filter((v) => !hiddenSampleIds.has(v.id))].filter((v) => !removed.has(v.childId));
-    const allCourses = [
-      ...state.courses,
-      ...server.courses.filter((c) => shownServerIds.has(c.visitId)),
-      ...sampleCourses.filter((c) => !hiddenSampleIds.has(c.visitId)),
-    ].filter((c) => !removed.has(c.childId));
-    // 저장된 가이드 — 이번에 올린 처방으로 만든 가이드 + 서버 확정 처방의 가이드 + 예시 가이드
+    const allVisits = [...state.visits, ...serverVisits].filter((v) => !removed.has(v.childId));
+    const allCourses = [...state.courses, ...server.courses.filter((c) => shownServerIds.has(c.visitId))].filter((c) => !removed.has(c.childId));
+    // 가이드 — 이번 방문에서 받은 서버 가이드 + 서버 확정 처방의 가이드
     const visibleIds = new Set(allVisits.map((v) => v.id));
     // 이번 방문에서 받은 가이드와 같은 처방(같은 id)의 서버 가이드는 겹쳐 보이지 않아요.
     const localGuideIds = new Set(state.guides.map((g) => g.id));
-    const allGuides = [...state.guides, ...server.guides.filter((g) => !localGuideIds.has(g.id)), ...sampleGuides]
+    const allGuides = [...state.guides, ...server.guides.filter((g) => !localGuideIds.has(g.id))]
       .filter((g) => visibleIds.has(g.visitId))
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-    const isGiven = (key, course) =>
-      key in state.doses ? state.doses[key] : key in server.doses ? server.doses[key] : seeded(key, course);
-    // 체크했거나 취소한 기록이 있는지. 예시 처방의 지난 일정은 기록이 있는 것으로 봐요.
-    const isRecorded = (key, course) =>
-      key in state.doses || key in server.doses || (sampleCourseIds.has(course.id) && key.split('|')[1] < todayKey());
+    // 먹였는지 — 이번 방문의 체크 > 서버 체크 기록. 기록이 없으면 안 먹인 것으로 시작해요.
+    const isGiven = (key) => (key in state.doses ? state.doses[key] : key in server.doses ? server.doses[key] : false);
+    // 체크했거나 취소한 기록이 있는지(없으면 '기록 없음')
+    const isRecorded = (key) => key in state.doses || key in server.doses;
     /** 서버 약 번호 — 일정에 없으면(이번 방문에 확정하며 새로 넣은 약) 서버 일정, 그다음 처방 상세에서 이름으로 찾아요. */
     const medicationIdOf = async (prescriptionId, dose) => {
       if (dose.medicationId) return dose.medicationId;
@@ -371,7 +405,7 @@ export function RecordsProvider({ children }) {
     };
     /**
      * 복약 체크·취소 — 화면에 먼저 반영하고, 서버 처방이면 처방·날짜별로 묶어 저장해요.
-     * 저장에 실패하면 그 체크만 이전 상태로 되돌려요(예시 처방·이번 방문 기록은 화면에만 남아요).
+     * 저장에 실패하면 그 체크만 이전 상태로 되돌려요(직접 남긴 기록은 화면에만 남아요).
      */
     const setGiven = (doses, given) => {
       const before = Object.fromEntries(doses.map((d) => [d.key, state.doses[d.key]]));
@@ -400,6 +434,9 @@ export function RecordsProvider({ children }) {
             }
             return { ...prev, doses: next };
           });
+          // 되돌렸다고 알려 주고, 서버에 실제로 남은 값으로 다시 맞춰요(응답만 실패하고 저장은 됐을 수도 있어서).
+          showNotice('복약 체크를 저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');
+          server.reload();
         });
       }
     };
@@ -438,15 +475,24 @@ export function RecordsProvider({ children }) {
 
     return {
       /** 저장된 가이드, 최근 처방부터. childId를 주면 그 아이 것만 */
+      /** 서버 기록을 한 번이라도 받았는지 — 받기 전에는 빈 화면 문구 대신 불러오는 중으로 보여요. */
+      serverLoaded: server.loaded,
+      /** 마지막으로 서버 기록 받기에 실패했는지(보이는 값은 직전 값일 수 있어요) */
+      serverError: server.error,
+      /** 서버 기록을 다시 받아요(다시 불러오기 버튼). */
+      reloadServer: server.reload,
       guidesOf: (childId) => (childId ? allGuides.filter((g) => g.childId === childId) : allGuides),
       /** 처방(건강기록 id)별 복약 알림을 켰는지. 처음엔 모두 켜져 있어요. 서버 처방은 저장된 값이에요. */
       isAlarmOn,
-      /** 알림을 켠 시각(ms). 이 시각 전에 지난 먹는 때는 알리지 않아요. 예시 처방처럼 기록이 없으면 null(제한 없음). */
+      /** 알림을 켠 시각(ms). 이 시각 전에 지난 먹는 때는 알리지 않아요. 켠 기록이 없으면 null(제한 없음). */
       alarmSince: (visitId) => state.alarmSince[visitId] ?? null,
       /** 알림 켜기/끄기. 서버 처방은 저장하고, 저장에 실패하면 스위치를 되돌려요. */
       setAlarm: (visitId, on) => {
         if (on) setState((prev) => ({ ...prev, alarmSince: { ...prev.alarmSince, [visitId]: Date.now() } }));
-        saveAlarm(visitId, { enabled: on }, { enabled: on }).catch(() => {});
+        saveAlarm(visitId, { enabled: on }, { enabled: on }).catch(() => {
+          showNotice('복약 알림 설정을 저장하지 못했어요. 다시 시도해 주세요.');
+          server.reload();
+        });
       },
       /** 그 처방의 먹는 때 알림 시각 [시, 분]. 보호자가 바꾼 값이 없으면 기본 시각이에요. */
       alarmTimeOf,
@@ -461,9 +507,11 @@ export function RecordsProvider({ children }) {
       },
       /** 가이드 하나 */
       guideById: (id) => allGuides.find((g) => g.id === id) ?? null,
+      /** 처방(건강기록 id) 하나의 복약 일정(없으면 null) — 가이드가 없어도 알림 설정에 써요. */
+      courseOf: courseOfVisit,
       /** 그날 먹일 약 + 먹였는지(given) + 체크 기록이 있는지(recorded — 없으면 '기록 없음') */
       dosesOn: (childId, date) =>
-        scheduledOn(allCourses, childId, date).map((d) => ({ ...d, given: isGiven(d.key, d.course), recorded: isRecorded(d.key, d.course) })),
+        scheduledOn(allCourses, childId, date).map((d) => ({ ...d, given: isGiven(d.key), recorded: isRecorded(d.key) })),
       /** dose는 dosesOn이 돌려준 항목 */
       toggleDose: (dose) => setGiven([dose], !dose.given),
       /** group은 groupBySlot 결과 하나 — 다 먹였으면 모두 되돌리고, 아니면 모두 먹인 것으로 */
@@ -487,12 +535,14 @@ export function RecordsProvider({ children }) {
       /**
        * 처방전 확인이 끝났을 때 — 병원기록과 복약 일정을 자동으로 남겨요. 같은 처방(같은 id)을 다시 확인하면 덮어써요.
        * 서버에 올린 처방(prescriptionId)은 가이드를 서버가 만들어요. 그래서 여기서는 가이드를 짐작해 만들지 않고
-       * 가이드가 오면 saveServerGuide로 넣어요. 예시 처방(서버 없음)만 약 목록으로 가이드를 만들어요.
+       * 가이드가 오면 saveServerGuide로 넣어요. prescriptionId는 꼭 있어야 해요(서버에 올린 처방만 확정해요).
        */
-      recordPrescription: ({ prescriptionId, childId, date, hospital, title, meds }) => {
+      recordPrescription: ({ prescriptionId, childId, date, hospital, title, meds, sourceType }) => {
         const record = buildPrescriptionRecord({ prescriptionId, childId, date, hospital, title, meds });
-        const { visit, course } = record;
-        const guide = prescriptionId ? null : record.guide;
+        // 문서 종류·올린 시각은 서버 기록에서 이어받아요(같은 날·병원 처방을 구분하는 표시용).
+        const serverVisit = server.visits.find((v) => v.id === record.visit.id);
+        const visit = { ...record.visit, sourceType: sourceType ?? serverVisit?.sourceType, uploadedAt: serverVisit?.uploadedAt ?? null };
+        const course = record.course ? { ...record.course, sourceType: visit.sourceType } : null;
         const { id } = visit;
         setState((prev) => {
           const replaced = prev.visits.filter((v) => v.id === id).map((v) => v.id);
@@ -500,12 +550,14 @@ export function RecordsProvider({ children }) {
             ...prev,
             visits: [visit, ...prev.visits.filter((v) => !replaced.includes(v.id))],
             courses: [...(course ? [course] : []), ...prev.courses.filter((c) => !replaced.includes(c.visitId))],
-            guides: [...(guide ? [guide] : []), ...prev.guides.filter((g) => !replaced.includes(g.visitId) && g.visitId !== id)],
+            // 가이드는 서버가 만들면 saveServerGuide로 붙여요. 다시 확정하면 이전 가이드 화면 값은 비워요.
+            guides: prev.guides.filter((g) => !replaced.includes(g.visitId) && g.visitId !== id),
             // 새 처방의 알림은 가이드를 만든 지금부터 시작해요.
             alarmSince: { ...prev.alarmSince, [id]: Date.now() },
           };
         });
-        return { visit, guide };
+        // guide는 예전 예시 처방용 값이라 이제 항상 null이에요(호출하는 쪽 모양을 유지하려고 남겨 둬요).
+        return { visit, guide: null };
       },
       /**
        * 서버가 만든 가이드(명세 8번 응답)를 그 처방의 건강기록에 붙여요. 돌려주는 값은 가이드 id(g rx{번호})예요.
@@ -513,8 +565,10 @@ export function RecordsProvider({ children }) {
        */
       saveServerGuide: (prescriptionId, guideResponse) => {
         const visitId = `rx${prescriptionId}`;
+        // 이번 방문에 확정한 처방뿐 아니라, 서버에서 불러온 확정 처방(홈·건강기록에서 '가이드 만들기')에도 붙여요.
+        const serverVisit = server.visits.find((v) => v.id === visitId);
         setState((prev) => {
-          const visit = prev.visits.find((v) => v.id === visitId);
+          const visit = prev.visits.find((v) => v.id === visitId) ?? serverVisit;
           if (!visit) return prev;
           const guide = guideFromServer(visit, guideResponse);
           return { ...prev, guides: [guide, ...prev.guides.filter((g) => g.id !== guide.id)] };
@@ -556,9 +610,24 @@ export function RecordsProvider({ children }) {
           removedChildIds: [...prev.removedChildIds, childId],
         })),
     };
-  }, [state, server]);
+  }, [state, server, showNotice]);
 
-  return <RecordsContext.Provider value={value}>{children}</RecordsContext.Provider>;
+  return (
+    <RecordsContext.Provider value={value}>
+      {children}
+      {notice && (
+        <div
+          role="alert"
+          className="fixed inset-x-4 bottom-[calc(88px+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-[480px] items-start gap-3 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger shadow-raised lg:bottom-8"
+        >
+          <span className="flex-1">{notice.message}</span>
+          <button type="button" onClick={() => setNotice(null)} className="-my-1 inline-flex min-h-9 shrink-0 items-center rounded-md px-2 text-13 font-semibold text-ink hover:bg-surface">
+            닫기
+          </button>
+        </div>
+      )}
+    </RecordsContext.Provider>
+  );
 }
 
 export function useRecords() {

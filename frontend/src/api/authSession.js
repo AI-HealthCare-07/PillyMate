@@ -1,0 +1,76 @@
+/**
+ * 로그인 정보(토큰) 한곳 관리 — 토큰 읽기, 만료 확인, 보호자 번호, 로그아웃·401 처리.
+ * 토큰은 지금처럼 탭 단위(sessionStorage)로 둬요. 로그인 유지 방식(기기 단위 등)은 팀 결정 사항이라 바꾸지 않았어요.
+ *
+ * 로그아웃·인증 실패 때는 화면 메모리(아이 목록, 기록, 처방 올리기 임시 데이터, 챗봇 대화 등)가 다음 사람에게
+ * 남지 않도록 페이지를 새로 불러와요(location.replace). 브라우저 저장소에는 의료 정보를 두지 않아서,
+ * 새로 불러오면 이전 계정의 화면 값이 모두 사라져요.
+ */
+
+export const TOKEN_KEY = 'access_token';
+const LOGIN_PATH = '/login';
+
+export function readToken() {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** JWT 본문. 형식이 아니면 null — 서명 검증은 서버가 해요. 여기서는 만료 시각과 보호자 번호만 봐요. */
+function payloadOf(token) {
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(part.padEnd(part.length + ((4 - (part.length % 4)) % 4), '=')));
+  } catch {
+    return null;
+  }
+}
+
+/** 토큰이 있고 만료되지 않았는지. 만료 시각(exp)이 없는 토큰은 서버 판단에 맡겨요. */
+export function hasValidToken() {
+  const token = readToken();
+  if (!token) return false;
+  const exp = payloadOf(token)?.exp;
+  return !(typeof exp === 'number' && exp * 1000 <= Date.now());
+}
+
+/** 로그인한 보호자 번호(토큰의 guardian_id). 계정마다 '마지막으로 고른 아이'를 따로 기억할 때 써요. */
+export function guardianIdOf(token = readToken()) {
+  const id = token ? payloadOf(token)?.guardian_id : null;
+  return id === undefined || id === null ? null : String(id);
+}
+
+export function clearToken() {
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+    // 이 탭에 남긴 화면 보조 값(알림을 켠 시각)도 계정이 바뀌면 의미가 없어서 함께 지워요.
+    sessionStorage.removeItem('pillymate.alarmSince');
+  } catch {
+    // 저장소가 막힌 브라우저 — 지울 것이 없어요.
+  }
+}
+
+/** 로그인 화면으로 새로 불러가요. 방문 기록을 바꿔치기해서 뒤로가기로 이전 화면 메모리를 다시 보지 않게 해요. */
+function reloadToLogin(reason) {
+  window.location.replace(reason ? `${LOGIN_PATH}?reason=${reason}` : LOGIN_PATH);
+}
+
+/** 로그아웃 — 토큰을 지우고 앱을 새로 불러와 이 탭의 모든 화면 값을 비워요. */
+export function signOut() {
+  clearToken();
+  reloadToLogin();
+}
+
+/**
+ * 서버가 401(로그인 만료·잘못된 토큰)을 돌려줬을 때 API 모듈이 불러요.
+ * 같은 순간 여러 요청이 401이어도 한 번만 이동해요.
+ */
+let redirecting = false;
+export function handleUnauthorized() {
+  if (redirecting) return;
+  redirecting = true;
+  clearToken();
+  reloadToLogin('expired');
+}

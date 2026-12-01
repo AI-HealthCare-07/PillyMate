@@ -71,6 +71,11 @@ def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
     if not out.get("ingredient"):
         # 보호자가 고른 제품의 성분(picked_ingredient)을 가장 먼저 본다. 그다음 처방전 원래 이름, 화면용 이름 순서
         out["ingredient"] = ingredient_of(m.get("picked_ingredient"), m.get("name_on_prescription"), m.get("name"))
+    # 카드 보관 우선순위: 약봉투 약국 보관(storage) → 용법에 인쇄된 보관 → LLM(문서) 값. generator.assemble이 storage를 먼저 쓴다.
+    printed = storage_printed_in_usage(m.get("usage"))
+    out["storage_from_usage"] = bool(printed and not out.get("storage"))
+    if out["storage_from_usage"]:
+        out["storage"] = printed
     return out
 
 
@@ -148,6 +153,8 @@ def generate_guide(
         llm_label=llm_label,
     )
     guide = drop_unsupported_storage(drop_unsupported_form_tips(guide, meds, references), meds, references)
+    guide = drop_storage_sentences_unlike_usage(guide, meds)
+    guide = fix_external_wording(guide)
     age_months = prepare_child(child, prescription.get("prescription_date"))["age_months"]
     guide = drop_inapplicable_age_conditions(guide, age_months)
     # 약봉투 안내가 앞에 붙어도 뒤에 검수 전 정보가 섞여 있으면 약사 확인을 켠다 (startswith가 아니라 포함 여부)
@@ -209,8 +216,8 @@ def drop_unsupported_storage(
 ) -> dict[str, Any]:
     """카드 보관법을 근거가 있는 것만 남기고, 없거나 비면 NO_STORAGE_INFO_TEXT로 채운다.
 
-    - 약봉투 보관이 있으면 카드는 그 값이다 (generator가 넣는다).
-    - 약봉투 보관도, 참고자료의 '보관:'도 없으면 LLM이 쓴 보관법을 버린다 (다른 제품 보관법이 나가지 않게).
+    - 인쇄된 보관(약봉투 약국 보관, 없으면 용법에 인쇄된 보관)이 있으면 카드는 그 값이다 (generator가 넣는다).
+    - 인쇄된 보관도, 참고자료의 '보관:'도 없으면 LLM이 쓴 보관법을 버린다 (다른 제품 보관법이 나가지 않게).
       프롬프트도 '없으면 null'이라고 하지만 LLM이 지어낼 수 있어 코드로 한 번 더 막는다.
     - 그 결과 비어 있으면(근거 없음, LLM이 비웠거나 실패) 안내 문구를 넣는다. 화면은 storage가 없으면 '보관' 줄을 숨긴다.
     """
@@ -221,6 +228,63 @@ def drop_unsupported_storage(
             card["storage"] = None
         if not card.get("storage"):
             card["storage"] = NO_STORAGE_INFO_TEXT
+    return guide
+
+
+def _spaced(word: str) -> str:
+    """'냉장보관' → '냉\\s*장\\s*보\\s*관' (인쇄된 띄어쓰기가 달라도 찾는다)."""
+    return r"\s*".join(map(re.escape, word.replace(" ", "")))
+
+
+# 처방전 용법에서 꺼내는 보관 문구. 이 목록 밖의 말('서늘한 곳' 등)은 꺼내지 않는다. 긴 것부터 (부정이 먼저 잡히게).
+USAGE_STORAGE_WORDS = ("냉장보관 금지", "냉장 금지", "냉장보관", "실온보관", "냉동보관", "차광보관", "차광")
+_USAGE_STORAGE = re.compile("|".join(_spaced(w) for w in USAGE_STORAGE_WORDS))
+# 보관 문장 속 낱말: 냉장·냉장 금지·실온·냉동·차광. 비슷한 말(상온·빛을 피해·서늘한 곳)은 같은 낱말로 보지 않는다.
+_NO_FRIDGE = re.compile(_spaced("냉장") + r"\s*(?:보\s*관\s*)?(?:금\s*지|하\s*지\s*(?:말|않))")
+_STORAGE_WORD = {w: re.compile(_spaced(w)) for w in ("냉장", "실온", "냉동", "차광")}
+# 보관 온도를 말하는 글자 ('1~25℃에 보관해요'처럼 낱말 없이 온도만 쓴 문장도 잡는다)
+_STORAGE_TEMPERATURE = re.compile(r"냉\s*장|실\s*온|상\s*온|냉\s*동|서\s*늘|℃")
+
+
+def storage_printed_in_usage(usage: str | None) -> str | None:
+    """용법에 인쇄된 보관 문구 (USAGE_STORAGE_WORDS만, 인쇄된 글자 그대로). '식후 즉시, 냉장보관' → '냉장보관'."""
+    found = _USAGE_STORAGE.findall(usage or "")
+    return ", ".join(found) if found else None
+
+
+def storage_words(text: str | None) -> set[str]:
+    """보관 문장 속 낱말. '냉장 보관하지 말고'는 '냉장'이 아니라 '냉장 금지'로 본다."""
+    text = text or ""
+    words = {"냉장 금지"} if _NO_FRIDGE.search(text) else set()
+    rest = _NO_FRIDGE.sub(" ", text)
+    return words | {w for w, pattern in _STORAGE_WORD.items() if pattern.search(rest)}
+
+
+def _storage_sentence_unlike(sentence: str, printed_words: set[str]) -> bool:
+    """보관 온도를 말하는 보관 문장인데 인쇄된 보관과 같은 낱말이 하나도 없으면 True."""
+    return (
+        "보관" in sentence
+        and bool(_STORAGE_TEMPERATURE.search(sentence))
+        and not (storage_words(sentence) & printed_words)
+    )
+
+
+def drop_storage_sentences_unlike_usage(guide: dict[str, Any], medications: list[dict[str, Any]]) -> dict[str, Any]:
+    """카드 보관이 용법에 인쇄된 보관에서 온 약(normalize_medication의 storage_from_usage)만:
+    먹이는 법·주의에서 인쇄된 보관과 같은 낱말이 없는 보관 온도 문장(LLM이 문서의 '1~25℃에 보관해요'를 옮긴 것 등)을 뺀다.
+
+    카드 보관은 '냉장보관'인데 주의는 '1~25℃'처럼 한 카드 안에서 말이 달라지지 않게 한다. 어느 쪽이 맞는지는 판단하지 않는다.
+    먹이는 법이 하나도 안 남으면 그대로 둔다. 약봉투 약국 보관을 쓴 카드는 건드리지 않는다.
+    """
+    printed = {m["medication_id"]: storage_words(m["storage"]) for m in medications if m.get("storage_from_usage")}
+    for card in guide.get("medications", []):
+        words = printed.get(card.get("medication_id"))
+        if words is None:
+            continue
+        keep = [s for s in card.get("how_to_give") or [] if not _storage_sentence_unlike(s, words)]
+        if keep:
+            card["how_to_give"] = keep
+        card["cautions"] = [c for c in card.get("cautions") or [] if not _storage_sentence_unlike(c, words)]
     return guide
 
 
