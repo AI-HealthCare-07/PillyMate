@@ -26,7 +26,7 @@ import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
 from ocr.drug_name_spelling_correction import correct_drug_name
-from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE
+from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
 UNIT_ALIASES = {"ml": "mL", "mℓ": "mL", "cc": "mL", "캅셀": "캡슐"}
@@ -395,9 +395,15 @@ def pharmacy_info(drug):
 
 
 def format_bag_receipt_medication(drug):
-    """복약안내 표를 못 읽었을 때 쓰는 왼쪽 영수증의 '약품명 투약량 횟수 일수' 표의 약 한 줄."""
+    """복약안내 표를 못 읽었을 때 쓰는 왼쪽 영수증의 '약품명 투약량 횟수 일수' 표의 약 한 줄.
+
+    영수증 표에는 필요시·용법·약국 안내가 없어서, 글자를 잘 읽었어도 신뢰도를 RECEIPT_TABLE_CONFIDENCE 이하로 낮춰
+    S-04에서 보호자가 확인하게 한다(REVIEW). 결과 형식은 바꾸지 않는다.
+    """
     name = drug.get("명칭")
     dosage_form = infer_dosage_form(name)
+    confidence = drug.get("신뢰도")
+    confidence = RECEIPT_TABLE_CONFIDENCE if confidence is None else min(confidence, RECEIPT_TABLE_CONFIDENCE)
     return build_medication(
         name=name,
         insurance_code=None,
@@ -409,7 +415,7 @@ def format_bag_receipt_medication(drug):
         usage=None,
         dosage_form=dosage_form,
         route=infer_route(dosage_form, name),
-        confidence=drug.get("신뢰도"),
+        confidence=confidence,
         max_daily_count=None,
     )
 
