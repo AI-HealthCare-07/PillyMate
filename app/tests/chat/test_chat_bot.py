@@ -4,8 +4,16 @@ from typing import Any
 
 import pytest
 
-from app.dtos.chat import ChatTurn
-from app.services.chat.bot import EMERGENCY_REPLY, SAFETY_NOTES, answer_chat, chat_context, is_emergency
+from app.dtos.chat import CHAT_HISTORY_MAX, ChatRequest, ChatTurn
+from app.services.chat.bot import (
+    EMERGENCY_REPLY,
+    MAX_HISTORY,
+    SAFETY_NOTES,
+    answer_chat,
+    build_user_message,
+    chat_context,
+    is_emergency,
+)
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
 
@@ -122,3 +130,26 @@ def test_context_has_no_child_name_or_birth_date():
     assert set(ctx["child"]) == {"age_text", "weight_kg", "allergies"}
     assert "birth_date" not in str(ctx)
     assert [m["name"] for m in ctx["medications"]] == [m["name"] for m in MEDS]
+
+
+def _turns(n: int) -> list[ChatTurn]:
+    return [ChatTurn(role="user" if i % 2 == 0 else "assistant", text=f"대화{i}") for i in range(n)]
+
+
+def test_server_uses_all_history_the_screen_sends() -> None:
+    # 화면이 보낼 수 있는 최대 개수를 서버가 모두 LLM에 넣어야 앞 대화를 잊지 않는다.
+    assert MAX_HISTORY == CHAT_HISTORY_MAX == 20
+    msg = build_user_message({}, _turns(CHAT_HISTORY_MAX), "아까 말한 그 약은요?")
+    for i in range(CHAT_HISTORY_MAX):
+        assert f"대화{i}" in msg
+
+
+def test_only_most_recent_history_is_used() -> None:
+    msg = build_user_message({}, _turns(CHAT_HISTORY_MAX + 2), "질문")
+    assert "대화0\n" not in msg and "대화1\n" not in msg
+    assert "대화2\n" in msg and f"대화{CHAT_HISTORY_MAX + 1}" in msg
+
+
+def test_request_rejects_more_history_than_limit() -> None:
+    with pytest.raises(ValueError):
+        ChatRequest(message="질문", history=_turns(CHAT_HISTORY_MAX + 1))

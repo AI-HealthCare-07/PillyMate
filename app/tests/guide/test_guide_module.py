@@ -198,6 +198,17 @@ def test_other_format_errors_are_still_rejected():
         # 흡입기·코 스프레이는 바르는 약이 아니다 → 단위가 없어도 처방 숫자 그대로
         ("흡입제", 2.0, None, "1회 2"),
         ("비강분무제", 1.0, None, "1회 1"),
+        # 1회량을 모르는 바르지 않는 외용약에 '환부에 얇게'를 붙이지 않는다 (먹는 약처럼 '처방전 확인')
+        ("흡입제", None, None, "처방전 확인"),
+        ("비강분무제", None, None, "처방전 확인"),
+        ("점안액", None, None, "처방전 확인"),
+        ("점이액", None, None, "처방전 확인"),
+        ("좌제", None, None, "처방전 확인"),
+        ("기타", None, None, "처방전 확인"),
+        # 제형을 모르는 외용약(겔·외용액은 가이드 제형 목록에 없어 '기타')의 단위 없는 1회량은 보이지 않는다
+        ("기타", 1.0, None, "처방전 확인"),
+        # 단위가 있으면 처방 그대로
+        ("기타", 1.0, "g", "1회 1g"),
     ],
 )
 def test_dose_text_of_external_medication(dosage_form, dose_per_time, unit, expected) -> None:

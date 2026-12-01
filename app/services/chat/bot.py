@@ -16,13 +16,13 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from app.dtos.chat import ChatTurn, LLMChatOutput
+from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
 
 CallChatLLM = Callable[[str, list[dict[str, Any]]], dict[str, Any]]
 
 TOOL_NAME = "submit_answer"
 MAX_TOKENS = 800
-MAX_HISTORY = 6
+MAX_HISTORY = CHAT_HISTORY_MAX  # 화면이 보낸 대화를 모두 쓴다 (전에는 6개만 써서 앞 대화를 잊었다)
 
 EMERGENCY_PATTERNS = [
     r"숨\s*(을|이)?\s*(잘\s*)?(못|안\s*쉬|차|가쁘|헐떡)",
