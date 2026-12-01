@@ -279,13 +279,31 @@ def test_context_uses_current_child_and_marks_changes():
 
 
 def test_context_has_no_change_mark_when_same_as_guide():
-    # 나이는 시간이 지나 달라져도 바뀐 항목으로 보지 않는다
     now = current_child_info(
-        {"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란"}, on=dt.date(2027, 6, 1)
+        {"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란"}, on=RX["prescription_date"]
     )
     child = chat_context(GUIDE, RX, now)["child"]
     assert "changed_since_guide" not in child
-    assert child["age_text"] == "4세 1개월"
+    assert child == {"age_text": "3세 7개월", "weight_kg": 16.9, "allergies": ["계란"]}
+
+
+def test_age_uses_prescription_date_like_the_guide():
+    # 처방일(2026-11-12) 기준 나이 = 가이드의 나이. 생년월일을 고치면 고친 값으로 다시 계산한다
+    same = current_child_info({"birth_date": "2023-04-02"}, on=RX["prescription_date"])
+    fixed = current_child_info({"birth_date": "2023-01-02"}, on=RX["prescription_date"])
+    assert same["age_text"] == GUIDE["detail"]["child"]["age_text"] == "3세 7개월"
+    assert fixed["age_text"] == "3세 10개월"
+
+
+def test_no_change_mark_when_guide_has_no_child_info():
+    # 예전 형식·대체 가이드처럼 가이드에 아이 정보가 없으면 비교할 수 없어서 '바뀜'으로 표시하지 않는다
+    old_guide = {"title": "감기", "howTo": [{"name": "세토펜"}], "detail": {}}
+    now = current_child_info(
+        {"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란"}, on=RX["prescription_date"]
+    )
+    child = chat_context(old_guide, RX, now)["child"]
+    assert "changed_since_guide" not in child
+    assert child["allergies"] == ["계란"]
 
 
 def test_context_without_current_child_keeps_guide_snapshot():

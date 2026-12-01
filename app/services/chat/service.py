@@ -32,10 +32,12 @@ class ChatService:
 
         content: dict = guide.guide_content  # type: ignore[assignment]
         prescription = {"prescription_date": p.prescription_date.isoformat() if p.prescription_date else None}
-        # 가이드를 만든 뒤 아이 정보(체중·알레르기)를 고쳤을 수 있어서, 챗봇은 지금 DB 값을 쓴다
+        # 가이드를 만든 뒤 아이 정보(체중·알레르기·생년월일)를 고쳤을 수 있어서, 챗봇은 지금 DB 값을 쓴다.
+        # 나이는 가이드와 같은 처방일 기준 (처방일이 없으면 오늘)
         child = p.child
         current_child = current_child_info(
-            {"birth_date": child.birth_date.isoformat(), "weight_kg": child.weight_kg, "allergies": child.allergies}
+            {"birth_date": child.birth_date.isoformat(), "weight_kg": child.weight_kg, "allergies": child.allergies},
+            on=p.prescription_date,
         )
         try:
             with anyio.fail_after(CHAT_TIMEOUT_SECONDS):
