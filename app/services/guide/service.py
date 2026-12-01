@@ -169,12 +169,17 @@ def generate_guide(
     guide = drop_prescribed_conditions(guide)
     age_months = prepare_child(child, prescription.get("prescription_date"))["age_months"]
     guide = drop_inapplicable_age_conditions(guide, age_months)
+    # 프롬프트로는 일정하게 지켜지지 않아(M3 10번 중 3번, 평가 v1 edge03 3번 중 1번) 코드로 켜는 안전 규칙 두 가지
+    guide = require_check_for_as_needed_without_limits(guide)
+    dur_alerts = dur_age_alerts(references, age_months)
+    label_taboos = {mid: t for mid, t in reference_age_taboos(references, age_months).items() if mid not in dur_alerts}
+    guide = apply_reference_age_taboos(guide, label_taboos)
     # 약봉투 안내가 앞에 붙어도 뒤에 검수 전 정보가 섞여 있으면 약사 확인을 켠다 (startswith가 아니라 포함 여부)
     guide = require_pharmacist_check(guide, {mid for mid, ref in references.items() if UNREVIEWED_HEADER in ref})
     # 공식 정보(검수 문서·검수 전 요약)가 없는 약: 연령 금기 같은 공식 정보를 확인할 수 없으니 LLM에 기대지 않고 켠다
     no_official = {m["medication_id"] for m in meds if not has_official_reference(references.get(m["medication_id"]))}
     guide = require_check_without_official_reference(guide, no_official)
-    guide = apply_dur_age_alerts(guide, dur_age_alerts(references, age_months))
+    guide = apply_dur_age_alerts(guide, dur_alerts)
     # 맨 마지막: 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     return fix_external_wording(guide)
 
@@ -450,6 +455,81 @@ def drop_prescribed_conditions(guide: dict[str, Any]) -> dict[str, Any]:
     for card in guide.get("medications", []):
         card["cautions"] = [c for c in card.get("cautions") or [] if not _otc_age_condition(c)]
         _filter_reasons(card, lambda p: not _otc_age_condition(p))
+    return guide
+
+
+AS_NEEDED_LIMIT_REASON = "필요할 때 먹이는 간격과 하루 최대 횟수를 약사에게 확인해 주세요."  # 80자 이내
+
+
+def require_check_for_as_needed_without_limits(guide: dict[str, Any]) -> dict[str, Any]:
+    """필요할 때 먹는 약인데 처방에 간격이나 하루 최대 횟수가 없으면 약사 확인을 켠다 (해열제를 너무 자주 먹이지 않게).
+
+    프롬프트도 같은 지시를 하지만 LLM이 켜지 않거나, 이유에 나이 조건을 섞어 코드가 그 이유를 지우면 확인이 꺼졌다.
+    LLM이 쓴 다른 이유가 있으면 그대로 두고, 없을 때만 기본 이유를 넣는다.
+    """
+    for card in guide.get("medications", []):
+        s = card.get("schedule") or {}
+        if s.get("type") != "as_needed" or (s.get("min_interval_hours") and s.get("max_daily_count")):
+            continue
+        check = card.get("pharmacist_check") or {}
+        card["pharmacist_check"] = {"needed": True, "reason": check.get("reason") or AS_NEEDED_LIMIT_REASON}
+    return guide
+
+
+# 참고자료 주의 문장의 나이 금기: '6세 미만에게는 먹이지 않아요(정제).' ('의사 지시 없이는' 일반의약품 조건은 뺀다)
+_LABEL_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*미만[^.]*?(?:먹이지 않|먹지 않|쓰지 않)")
+_LABEL_PREFIX = re.compile(r"^.*?(?:주의|경고)[^:]{0,10}:\s*")
+LABEL_AGE_REASON = (
+    "허가사항상 {limit} 미만에게는 먹이지 않는 약이에요. 복용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
+)
+LABEL_AGE_REASON_SHORT = "허가사항상 {limit} 미만 금기예요"
+
+
+@dataclass(frozen=True)
+class LabelAgeTaboo:
+    limit: str  # '6세'
+    sentence: str  # 참고자료의 그 문장 ('6세 미만에게는 먹이지 않아요(정제).')
+
+
+def reference_age_taboos(references: dict[int, str], age_months: int) -> dict[int, LabelAgeTaboo]:
+    """참고자료(검수 문서) 주의 문장의 'N세 미만에게는 먹이지 않아요'에 아이 나이가 걸리는 약.
+
+    DUR 칸('연령 금기(DUR)')이 없는 약도 있어서(예: 알세진정 '6세 미만에게는 먹이지 않아요(정제)') LLM에만 맡기면
+    금기 문장과 약사 확인이 함께 빠질 때가 있었다(평가 v1 edge02 3번 중 2번).
+    """
+    out: dict[int, LabelAgeTaboo] = {}
+    for mid, ref in references.items():
+        for sentence in _SENTENCE_END.split(ref or ""):
+            if _otc_age_condition(sentence):
+                continue
+            m = _LABEL_AGE_TABOO.search(sentence)
+            if m and age_months < _age_limit_months(m.group(1), m.group(2)):
+                out[mid] = LabelAgeTaboo(f"{m.group(1)}{m.group(2)}", _LABEL_PREFIX.sub("", sentence).strip())
+                break
+    return out
+
+
+def apply_reference_age_taboos(guide: dict[str, Any], taboos: dict[int, LabelAgeTaboo]) -> dict[str, Any]:
+    """나이 금기에 걸리는 약: 주의에 그 문장이 없으면 맨 앞에 넣고, 약사 확인 이유에 금기를 둔다 (DUR 처리와 같은 방식)."""
+    for card in guide.get("medications", []):
+        t = taboos.get(card.get("medication_id"))
+        if not t:
+            continue
+        limit_key = re.sub(r"\s+", "", f"{t.limit}미만")
+        cautions = card.get("cautions") or []
+        if not any(limit_key in re.sub(r"\s+", "", c) for c in cautions):
+            card["cautions"] = [t.sentence, *cautions][:MAX_CAUTIONS]
+        check = card.get("pharmacist_check") or {}
+        reasons = _reason_parts(check.get("reason")) if check.get("needed") else []
+        if any(limit_key in re.sub(r"\s+", "", r) for r in reasons):
+            card["pharmacist_check"] = {"needed": True, "reason": check["reason"]}
+            continue
+        reason = (
+            _join_reasons([LABEL_AGE_REASON_SHORT.format(limit=t.limit), *reasons])
+            if reasons
+            else LABEL_AGE_REASON.format(limit=t.limit)
+        )
+        card["pharmacist_check"] = {"needed": True, "reason": reason}
     return guide
 
 

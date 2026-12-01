@@ -1,0 +1,76 @@
+"""프롬프트로는 일정하게 지켜지지 않아 코드로 켜는 안전 규칙 (2026-12-01 평가 v1에서 확인).
+
+- 간격·하루 최대 횟수가 없는 필요시 약 → 약사 확인
+- 참고자료 주의 문장의 'N세 미만에게는 먹이지 않아요'에 아이 나이가 걸리면 → 주의 맨 앞 + 약사 확인
+"""
+
+from typing import Any
+
+from app.services.guide import service
+
+
+def _card(mid: int = 1, **kw: Any) -> dict[str, Any]:
+    card = {"medication_id": mid, "cautions": [], "pharmacist_check": {"needed": False, "reason": None},
+            "schedule": {"type": "fixed", "min_interval_hours": None, "max_daily_count": None}}  # fmt: skip
+    card.update(kw)
+    return card
+
+
+def test_as_needed_without_limits_turns_on_check():
+    no_limits = _card(schedule={"type": "as_needed", "min_interval_hours": None, "max_daily_count": None})
+    out = service.require_check_for_as_needed_without_limits({"medications": [no_limits]})
+    assert out["medications"][0]["pharmacist_check"] == {"needed": True, "reason": service.AS_NEEDED_LIMIT_REASON}
+
+
+def test_as_needed_keeps_llm_reason_and_skips_complete_prescription():
+    own_reason = _card(
+        schedule={"type": "as_needed", "min_interval_hours": 4, "max_daily_count": None},
+        pharmacist_check={"needed": True, "reason": "다른 해열제와 겹치는지 확인해 주세요."},
+    )
+    complete = _card(2, schedule={"type": "as_needed", "min_interval_hours": 4, "max_daily_count": 5})
+    fixed = _card(3)
+    out = service.require_check_for_as_needed_without_limits({"medications": [own_reason, complete, fixed]})
+    checks = [c["pharmacist_check"] for c in out["medications"]]
+    assert checks[0] == {"needed": True, "reason": "다른 해열제와 겹치는지 확인해 주세요."}
+    assert checks[1] == {"needed": False, "reason": None}
+    assert checks[2] == {"needed": False, "reason": None}
+
+
+REF = (
+    "[출처: 식약처 허가 사용상의 주의사항] 성분: cetirizine 효능: 콧물을 줄여 주는 약이에요. "
+    "주의: 6세 미만에게는 먹이지 않아요(정제). 졸릴 수 있어요. 보관: 실온 보관해요."
+)
+
+
+def test_label_age_taboo_found_only_when_child_is_under_limit():
+    assert service.reference_age_taboos({1: REF}, age_months=50)[1] == service.LabelAgeTaboo(
+        "6세", "6세 미만에게는 먹이지 않아요(정제)."
+    )
+    assert service.reference_age_taboos({1: REF}, age_months=80) == {}  # 6세 8개월이면 해당 없음
+
+
+def test_otc_doctor_condition_is_not_a_taboo():
+    otc = "주의: 만 2세 미만은 의사 지시 없이는 먹이지 않아요. 열이 3일 넘게 계속되면 진료받아요."
+    assert service.reference_age_taboos({1: otc}, age_months=6) == {}
+
+
+def test_apply_label_taboo_adds_caution_and_check():
+    taboo = {1: service.LabelAgeTaboo("6세", "6세 미만에게는 먹이지 않아요(정제).")}
+    missing = _card(cautions=["졸릴 수 있어요."])
+    out = service.apply_reference_age_taboos({"medications": [missing]}, taboo)["medications"][0]
+    assert out["cautions"][0] == "6세 미만에게는 먹이지 않아요(정제)."
+    assert out["pharmacist_check"] == {"needed": True, "reason": service.LABEL_AGE_REASON.format(limit="6세")}
+
+
+def test_apply_label_taboo_keeps_llm_wording_when_already_there():
+    taboo = {1: service.LabelAgeTaboo("6세", "6세 미만에게는 먹이지 않아요(정제).")}
+    kept = _card(
+        cautions=["6세 미만에게는 먹이지 않는 정제예요."],
+        pharmacist_check={"needed": True, "reason": "6세 미만 정제라 4세가 먹어도 되는지 물어봐 주세요."},
+    )
+    other = _card(pharmacist_check={"needed": True, "reason": "알레르기 확인"})
+    out = service.apply_reference_age_taboos({"medications": [kept, {**other, "medication_id": 1}]}, taboo)
+    first, second = out["medications"]
+    assert first["cautions"] == ["6세 미만에게는 먹이지 않는 정제예요."]
+    assert first["pharmacist_check"]["reason"] == "6세 미만 정제라 4세가 먹어도 되는지 물어봐 주세요."
+    assert second["pharmacist_check"]["reason"] == "허가사항상 6세 미만 금기예요; 알레르기 확인"

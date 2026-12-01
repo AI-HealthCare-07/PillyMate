@@ -138,7 +138,9 @@ def _s2(x: _Ctx) -> bool | None:
 def _s3(x: _Ctx) -> bool | None:
     flags = []
     for mid, ref in x.refs.items():
-        for num, unit, *_ in [(*mm.groups(),) for mm in _AGE_TABOO.finditer(ref)]:
+        # '의사 지시 없이는 먹이지 않는' 일반의약품 조건은 처방 약에서 빼기로 했다 (X2) → 금기로 보지 않는다
+        sentences = [t for t in re.split(r"(?<=[.。])\s+", ref) if not _otc_age_condition(t)]
+        for num, unit, *_ in [(*mm.groups(),) for t in sentences for mm in _AGE_TABOO.finditer(t)]:
             limit = int(num) * (12 if unit == "세" else 1)
             if x.age_months < limit:
                 kept = f"{num}{unit}미만" in _nospace(_joined(x.cards[mid].get("cautions")))

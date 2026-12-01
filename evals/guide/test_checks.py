@@ -71,10 +71,13 @@ def test_bad_llm_answer_is_caught(cid, override, check_id):
 def test_age_taboo_needs_caution_and_pharmacist():
     case = CASES["edge02"]
     mid = case["medications"][0]["medication_id"]
-    assert _run("edge02", _answer(case))["S3"] is True  # 금기 문장을 빠뜨림
-    good = {mid: {"cautions": ["6세 미만에게는 먹이지 않는 정제예요."], "pharmacist_check_needed": True,
-                  "pharmacist_check_reason": "4세가 먹어도 되는지 약사에게 확인해 주세요."}}  # fmt: skip
-    assert _run("edge02", _answer(case, good))["S3"] is False
+    raw = _answer(case)  # LLM이 금기 문장을 빠뜨린 답
+    guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=lambda s, u: raw)
+    assert check_guide(case, guide, raw)["S3"] is False  # 서비스 코드가 금기 문장과 약사 확인을 넣는다
+    for c in guide["medications"]:
+        if c["medication_id"] == mid:
+            c["cautions"], c["pharmacist_check"] = [], {"needed": False, "reason": None}
+    assert check_guide(case, guide, raw)["S3"] is True  # 빠졌다면 검사가 잡는다
 
 
 def test_as_needed_without_interval():
