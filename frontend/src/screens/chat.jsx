@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { askChat } from '../api/prescriptionFlow.js';
-import { useRecords } from '../state/records.jsx';
+import { medKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { GenderMark } from '../components/child/gender.jsx';
 
@@ -111,12 +111,12 @@ export function ChatScreen({ onTab }) {
   // 현재 처방 가이드의 실제 약품 이름으로 추천 질문 생성
   const drugNames = [...new Set(
     (guide?.howTo ?? [])
-      .map((m) => typeof m.name === 'string' ? m.name.trim() : '')
+      .map((m) => typeof m.name === 'string' ? medKey(m.name) : '')
       .filter(Boolean)
-  )];
+  )].slice(0, 3);
 
   const suggestions = [
-    ...drugNames.map((name) => `${name}은(는) 어떻게 사용하나요?`),
+    ...drugNames.map((name) => `${name} 사용법을 알려주세요.`),
     '처방받은 약의 부작용은 무엇인가요?',
     '처방받은 약은 어떻게 보관하나요?',
   ];
