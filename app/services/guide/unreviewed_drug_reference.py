@@ -48,8 +48,10 @@ from app.services.guide.permit_ingredient_index import (
 
 logger = logging.getLogger(__name__)
 
-UNREVIEWED_HEADER = "[검수 전 정보"  # prompts.py·service.py가 이 글자로 알아본다
-UNREVIEWED_REASON = "검수 전 정보예요. 약사에게 확인해 주세요."  # 80자 이내. prompts.py의 문장과 같게
+UNREVIEWED_HEADER = "[식약처 원문"  # prompts.py·service.py가 이 글자로 알아본다. 화면 신뢰를 위해 "검수 전"이라는 말은 LLM에게도 안 보인다
+UNREVIEWED_REASON = (
+    "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 먹이기 전에 약사에게 확인해 주세요."  # 80자 이내, 화면에 그대로 나온다
+)
 # 검수 전 요약은 원문 발췌라 검수 문서(drug_reference.MAX_CHARS 600자)보다 덜 빽빽해서 조금 더 준다. 약 5개면 4,000자 정도
 UNREVIEWED_MAX_CHARS = 800
 MIN_FIELD_CHARS = 30  # 남은 자리가 이보다 작으면 그 칸부터는 넣지 않는다 (빈 '흔한 부작용: …' 방지)
@@ -114,7 +116,7 @@ def summarize_unreviewed(src: UnreviewedSources, same_product: bool) -> str:
         "보관": (easy.get("보관") or doc.storage_method or sections.get("storage", "")) if same_product else "",
         "흔한 부작용": easy.get("부작용") or sections.get("side_effects", ""),
     }
-    head = f"{UNREVIEWED_HEADER} — 식약처 허가정보 원문 발췌{' + e약은요' if src.easy else ''}, 품목 {doc.item_name}]"
+    head = f"{UNREVIEWED_HEADER} 발췌{' + e약은요' if src.easy else ''}, 품목 {doc.item_name}]"
     if not same_product:
         head += " (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인)"
     out = head
