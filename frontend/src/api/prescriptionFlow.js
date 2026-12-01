@@ -19,7 +19,7 @@ const BASE = '/api/v1';
 const GUIDE_TIMEOUT_MS = 90_000; // 서버 가이드 제한 60초 + 여유 (명세서: FE 90초 이상)
 const CHAT_TIMEOUT_MS = 40_000; // 서버 챗봇 제한 30초 + 여유
 const DEFAULT_TIMEOUT_MS = 20_000;
-const MAX_HISTORY = 10; // 서버가 받는 최근 대화 최대 개수
+const MAX_HISTORY = 20; // 서버가 받는 최근 대화 최대 개수 (질문·답 10번, 서버 CHAT_HISTORY_MAX와 맞춤)
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -115,7 +115,7 @@ export function getGuide(prescriptionId) {
 
 /**
  * 챗봇 질문.
- * messages: 화면의 대화 목록 [{ from: 'me' | 'bot', text }]. 최근 10개만 history로 보내요.
+ * messages: 화면의 대화 목록 [{ from: 'me' | 'bot', text }]. 최근 MAX_HISTORY(20)개만 history로 보내요.
  * 반환: { reply, category, needs_professional }
  */
 export function askChat(prescriptionId, question, messages = []) {

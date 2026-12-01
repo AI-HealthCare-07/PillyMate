@@ -179,3 +179,40 @@ def test_other_format_errors_are_still_rejected():
 
     with pytest.raises(ValidationError):
         parse_llm_output(_llm_answer("짧아요.", how_to_give=[]))  # how_to_give는 1개 이상
+
+
+# ------------------------------------------------------------------ 1회 복용량 표시 (dose_text)
+
+
+@pytest.mark.parametrize(
+    ("dosage_form", "dose_per_time", "unit", "expected"),
+    [
+        # 처방전 크림·로션(rx3_07·17)은 '/1개' 포장 표기라 단위가 없다 → 단위 없는 '1'을 보이지 않고 약봉투처럼 쓴다
+        ("크림", 1.0, None, "환부에 얇게"),
+        ("로션", 1.0, None, "환부에 얇게"),
+        ("연고", 1.0, None, "환부에 얇게"),
+        # 단위가 있으면 처방 그대로 (rx_05·rx_15 '1회 1g')
+        ("크림", 1.0, "g", "1회 1g"),
+        # 1회량이 없으면 지금처럼
+        ("크림", None, None, "환부에 얇게"),
+        # 흡입기·코 스프레이는 바르는 약이 아니다 → 단위가 없어도 처방 숫자 그대로
+        ("흡입제", 2.0, None, "1회 2"),
+        ("비강분무제", 1.0, None, "1회 1"),
+        # 1회량을 모르는 바르지 않는 외용약에 '환부에 얇게'를 붙이지 않는다 (먹는 약처럼 '처방전 확인')
+        ("흡입제", None, None, "처방전 확인"),
+        ("비강분무제", None, None, "처방전 확인"),
+        ("점안액", None, None, "처방전 확인"),
+        ("점이액", None, None, "처방전 확인"),
+        ("좌제", None, None, "처방전 확인"),
+        ("기타", None, None, "처방전 확인"),
+        # 제형을 모르는 외용약(겔·외용액은 가이드 제형 목록에 없어 '기타')의 단위 없는 1회량은 보이지 않는다
+        ("기타", 1.0, None, "처방전 확인"),
+        # 단위가 있으면 처방 그대로
+        ("기타", 1.0, "g", "1회 1g"),
+    ],
+)
+def test_dose_text_of_external_medication(dosage_form, dose_per_time, unit, expected) -> None:
+    from app.services.guide.generator import dose_text
+
+    med = {"route": "외용", "dosage_form": dosage_form, "dose_per_time": dose_per_time, "unit": unit}
+    assert dose_text(med) == expected

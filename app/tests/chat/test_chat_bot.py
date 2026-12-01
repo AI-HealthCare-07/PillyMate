@@ -4,8 +4,18 @@ from typing import Any
 
 import pytest
 
-from app.dtos.chat import ChatTurn
-from app.services.chat.bot import EMERGENCY_REPLY, SAFETY_NOTES, answer_chat, chat_context, is_emergency
+from app.dtos.chat import CHAT_HISTORY_MAX, ChatRequest, ChatTurn
+from app.services.chat.bot import (
+    EMERGENCY_REPLY,
+    MAX_HISTORY,
+    MAYBE_EMERGENCY_NOTE,
+    SAFETY_NOTES,
+    answer_chat,
+    build_user_message,
+    chat_context,
+    emergency_level,
+    is_emergency,
+)
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
 
@@ -66,6 +76,35 @@ class FakeLLM:
         "축 늘어져서 깨워도 안 깨요",
         "입술이 파랗게 됐어요",
         "실수로 해열제를 두 번 먹였어요",
+        # 전에는 놓치던 표현
+        "축 처져요",
+        "애가 늘어져요",
+        "숨 쉴 때 쌕쌕거려요",
+        "갈비뼈가 쑥쑥 들어가요",
+        "눈이 돌아갔어요",
+        "의식이 흐려요",
+        "호흡을 안 해요",
+        "숨이 멎었어요",
+        "입술이 파래졌어요",
+        "얼굴이 새파래요",
+        # 음슴체·반말
+        "경련함",
+        "지금 경련 중",
+        "숨 안 쉼",
+        "호흡 안함",
+        "축 처짐",
+        "눈 돌아감",
+        "깨워도 안 깸",
+        "실수로 두 번 먹임",
+        "애가 경련하는데 어떻게 해요?",
+        "숨을 못 쉬는데 어떻게 해요?",
+        # 리뷰 반영: 부정어로 잘못 걸러지던 실제 응급 문장
+        "경련이 멈추지 않아요",
+        "축 처져 기운 없어요",
+        "입술이 파랗고 힘없어요",
+        "눈이 돌아가고 반응 없어요",
+        # "~할 때"는 지금 상태를 말하는 경우가 많아 조건으로 보지 않는다
+        "울 때 입술이 파래져요",
     ],
 )
 def test_emergency_skips_llm(text):
@@ -75,9 +114,73 @@ def test_emergency_skips_llm(text):
     assert llm.calls == []  # LLM을 부르지 않음
 
 
-@pytest.mark.parametrize("text", ["약을 먹고 토했어요", "시럽은 어떻게 보관해요?", "자는 애 안 깨우고 먹여도 돼요?"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "약을 먹고 토했어요",
+        "시럽은 어떻게 보관해요?",
+        "자는 애 안 깨우고 먹여도 돼요?",
+        "약을 숨겨서 먹여도 돼요?",
+        "몸무게가 늘어서 양을 바꿔야 해요?",
+        "열이 38도예요",
+    ],
+)
 def test_normal_questions_are_not_emergency(text):
+    assert emergency_level(text) == "none"
     assert not is_emergency(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # 전에는 응급 단어만 보고 바로 응급 안내를 보내던 문장
+        "경련은 없어요",
+        "열성경련 예방하려면 어떻게 해요?",
+        "작년에 열성경련 했었는데 해열제 먹여도 돼요?",
+        "경련하면 어떻게 해요?",
+        "숨쉬기 힘들진 않아요",
+        "의식은 괜찮아요",
+        "호흡 곤란은 없어요",
+        "얼굴이 창백해요",
+        "입술색이 이상해요",
+        "경련 없음",
+        "경련해요?",
+        "아목시실린 먹으면 경련해요?",
+        "열이 높으면 경련 일으켜요?",
+        "열이 40도 이상 나면 어떻게 해요?",
+        "39.5도인데 해열제 또 먹여도 돼요?",
+        "고열이 안 떨어져요",
+        # 리뷰 반영
+        "가래가 그르렁거려요",  # 감기·가래로도 흔한 말 → LLM 판단
+        "기침하면 피를 토해요",  # 확실한 표현이 조건으로 걸러져도 최소 애매
+        "열나면 눈이 돌아가요",
+        "숨을 못 쉬진 않는데 기침이 심해요",
+    ],
+)
+def test_maybe_emergency_asks_llm_and_adds_119_note(text):
+    assert emergency_level(text) == "maybe"
+    llm = FakeLLM("열이 날 때 해열제를 먹이면 돼요.", "home_care")
+    out = answer_chat(GUIDE, RX, text, call_llm=llm)
+    assert len(llm.calls) == 1  # LLM이 판단한다
+    assert out["category"] == "home_care"
+    assert out["reply"].startswith("열이 날 때")
+    assert out["reply"].endswith(MAYBE_EMERGENCY_NOTE)
+
+
+def test_maybe_emergency_note_not_repeated_when_llm_already_mentions_119():
+    answer = "해열제는 4시간 넘게 띄워 주세요. 축 늘어지면 바로 119나 응급실에 가 주세요."
+    out = answer_chat(GUIDE, RX, "경련은 없어요. 열만 나요", call_llm=FakeLLM(answer, "home_care"))
+    assert out["reply"] == answer
+
+
+def test_maybe_emergency_becomes_emergency_when_llm_says_so():
+    out = answer_chat(GUIDE, RX, "경련하면 어떻게 해요?", call_llm=FakeLLM("무시됨", "emergency"))
+    assert out == {"reply": EMERGENCY_REPLY, "category": "emergency", "needs_professional": True}
+
+
+def test_normal_question_gets_no_119_note():
+    out = answer_chat(GUIDE, RX, "시럽은 어떻게 보관해요?", call_llm=FakeLLM("실온에 보관해요.", "medication_use"))
+    assert MAYBE_EMERGENCY_NOTE not in out["reply"]
 
 
 def test_normal_answer_and_context():
@@ -122,3 +225,26 @@ def test_context_has_no_child_name_or_birth_date():
     assert set(ctx["child"]) == {"age_text", "weight_kg", "allergies"}
     assert "birth_date" not in str(ctx)
     assert [m["name"] for m in ctx["medications"]] == [m["name"] for m in MEDS]
+
+
+def _turns(n: int) -> list[ChatTurn]:
+    return [ChatTurn(role="user" if i % 2 == 0 else "assistant", text=f"대화{i}") for i in range(n)]
+
+
+def test_server_uses_all_history_the_screen_sends() -> None:
+    # 화면이 보낼 수 있는 최대 개수를 서버가 모두 LLM에 넣어야 앞 대화를 잊지 않는다.
+    assert MAX_HISTORY == CHAT_HISTORY_MAX == 20
+    msg = build_user_message({}, _turns(CHAT_HISTORY_MAX), "아까 말한 그 약은요?")
+    for i in range(CHAT_HISTORY_MAX):
+        assert f"대화{i}" in msg
+
+
+def test_only_most_recent_history_is_used() -> None:
+    msg = build_user_message({}, _turns(CHAT_HISTORY_MAX + 2), "질문")
+    assert "대화0\n" not in msg and "대화1\n" not in msg
+    assert "대화2\n" in msg and f"대화{CHAT_HISTORY_MAX + 1}" in msg
+
+
+def test_request_rejects_more_history_than_limit() -> None:
+    with pytest.raises(ValueError):
+        ChatRequest(message="질문", history=_turns(CHAT_HISTORY_MAX + 1))

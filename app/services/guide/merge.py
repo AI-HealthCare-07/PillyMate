@@ -107,6 +107,19 @@ def interval_hours(*texts: str | None) -> int | None:
     return None
 
 
+def interval_range_text(*texts: str | None) -> str | None:
+    """'4~6시간 간격'처럼 범위로 적힌 복용 간격 → '4~6'. 범위가 아니면 None.
+
+    interval_hours()는 숫자 칸(최소 간격)이라 4를 돌려준다. 보호자에게 보이는 문장은 '4시간'으로 줄이지 않고
+    인쇄된 범위를 그대로 쓰도록 이 글자를 따로 준다 (줄이면 더 자주 먹여도 되는 것처럼 읽힌다).
+    """
+    for t in texts:
+        m = re.search(r"(\d+)\s*~\s*(\d+)\s*시간\s*(?:이상\s*)?간격", t or "")
+        if m:
+            return f"{m.group(1)}~{m.group(2)}"
+    return None
+
+
 # 약 이름에 왼쪽 단어가 들어 있으면 오른쪽 성분으로 본다. 위에서부터 처음 맞는 줄을 쓴다.
 # 이름이 겹치는 것은 더 구체적인 쪽을 위에 둔다. (예: 덱시부프로펜 > 이부프로펜, 레보세티리진 > 세티리진)
 # 주석 형식: [성분명] 또는 [상품명] + 한글 성분 · 약 종류

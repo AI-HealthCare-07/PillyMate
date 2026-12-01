@@ -66,6 +66,8 @@ result = await run_in_threadpool(run_ocr, image_bytes, source_type)
 | 0.6 이상 ~ 0.8 미만 | `REVIEW` | 저장, 0.8 미만 약은 `low_confidence: true` → S-04에서 노란 표시로 직접 수정 |
 | 0.6 미만, 또는 약을 하나도 못 읽음 | `RETAKE` | 저장하지 않고 사진 삭제, `422 {"code": "OCR_LOW_CONFIDENCE"}` → 다시 찍기 모달 |
 
+약봉투 복약안내 표를 못 읽고 왼쪽 영수증 표로 대신 읽은 약은 필요시·용법·약국 안내가 없어, 신뢰도를 `RECEIPT_TABLE_CONFIDENCE`(0.59) 이하로 낮춰 `RETAKE`로 막습니다 (2026-12-01 팀 결정).
+
 기준값은 회의록대로 "실제 테스트 후 확정"이라 `RETAKE_BELOW`, `REVIEW_BELOW` 상수로 두었습니다.
 샘플 30장 기준으로 `REVIEW`는 3장(rx_10 최저 0.78, 약 이름을 고친 bag_10·rx_13 0.79), `RETAKE`는 0장입니다.
 

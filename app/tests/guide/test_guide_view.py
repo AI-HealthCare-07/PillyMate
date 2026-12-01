@@ -193,3 +193,47 @@ def test_danger_signs_keep_both_levels_for_every_age():
         danger = danger_for(birth)
         assert any(d.startswith("바로 응급실:") for d in danger), birth
         assert any(d.startswith("진료 필요:") for d in danger), birth
+
+
+# ------------------------------------------------------------------ 필요시 약의 복용 간격: 인쇄된 범위를 줄이지 않기
+
+
+def test_interval_range_text_keeps_printed_range():
+    from app.services.guide.merge import interval_hours, interval_range_text
+
+    assert interval_range_text("필요시 4~6시간 간격") == "4~6"
+    assert interval_range_text("발열시 4 ~ 6시간 간격, 1일 최대 4회") == "4~6"
+    # 범위가 아니면 None (기존 문장을 그대로 쓴다)
+    assert interval_range_text("필요시 간격 4시간") is None
+    assert interval_range_text("6시간 이상 간격") is None
+    assert interval_range_text(None) is None
+    # 숫자 칸(min_interval_hours)은 그대로 인쇄된 최소 간격
+    assert interval_hours("필요시 4~6시간 간격") == 4
+
+
+def _guide_with_fever_usage(usage: str) -> dict:
+    meds = [{**MEDS[2], "usage": usage}]
+    return generate_guide(CHILD, PRESCRIPTION, meds, call_llm=no_llm)
+
+
+def test_as_needed_line_shows_printed_interval_range():
+    """'4~6시간'을 '4시간 넘게'로 줄이면 더 자주 먹여도 되는 것처럼 읽힌다."""
+    line = to_view(_guide_with_fever_usage("필요시 4~6시간 간격"))["asNeeded"]
+    assert "다음 번까지 4~6시간 띄워 주세요." in line
+    assert "4시간 넘게" not in line
+
+
+def test_as_needed_line_without_range_is_unchanged():
+    line = to_view(_guide_with_fever_usage("열날 때 4시간 이상 간격"))["asNeeded"]
+    assert "다음 번까지 4시간 넘게 띄워 주세요." in line
+
+
+def test_checklist_shows_printed_interval_range():
+    texts = [c["text"] for c in _guide_with_fever_usage("필요시 4~6시간 간격")["today_checklist"]]
+    assert any("(4~6시간 간격)" in t for t in texts)
+    assert not any("4시간 이상 간격" in t for t in texts)
+
+
+def test_checklist_without_range_is_unchanged():
+    texts = [c["text"] for c in _guide_with_fever_usage("필요시 간격 4시간")["today_checklist"]]
+    assert any("(4시간 이상 간격)" in t for t in texts)

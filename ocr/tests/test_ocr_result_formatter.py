@@ -1,6 +1,6 @@
 import pytest
 
-from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE
+from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE, RETAKE, judge_ocr_confidence
 from ocr.ocr_result_formatter import (
     display_drug_name,
     format_bag_guide_medication,
@@ -199,6 +199,46 @@ def test_bag_receipt_drug_name_typo_is_corrected():
     assert medication["name_before_correction"] == "멕시부펜시럽"
 
 
+# ------------------------------------------------------------------ 약봉투 영수증 대체 경로의 신뢰도 (O4 C안)
+
+
+@pytest.mark.parametrize(
+    ("read_confidence", "confidence"),
+    [
+        # 영수증 표는 필요시·용법·약국 안내가 없어 글자를 잘 읽어도 다시 찍기(RETAKE)로 막는다 (팀 결정)
+        (0.95, RECEIPT_TABLE_CONFIDENCE),
+        # 원래 더 낮으면 그 값 그대로 (0.6 미만이면 다시 찍기)
+        (0.5, 0.5),
+        (None, RECEIPT_TABLE_CONFIDENCE),
+    ],
+)
+def test_bag_receipt_medication_confidence_is_capped(read_confidence, confidence):
+    parsed = {
+        "영수증": {
+            "약품내역": [{"명칭": "세파클러건조시럽", "투약량": 4.2, "횟수": 3, "일수": 5, "신뢰도": read_confidence}]
+        }
+    }
+
+    assert format_medicine_bag_result(parsed)["medications"][0]["confidence"] == confidence
+
+
+def test_bag_read_from_receipt_table_is_retake():
+    """글자를 잘 읽어도(0.99) 영수증 표로 읽었으면 저장하지 않고 다시 찍기 모달로 보낸다."""
+    parsed = {
+        "영수증": {"약품내역": [{"명칭": "세파클러건조시럽", "투약량": 4.2, "횟수": 3, "일수": 5, "신뢰도": 0.99}]}
+    }
+
+    assert judge_ocr_confidence(format_medicine_bag_result(parsed))["level"] == RETAKE
+
+
+def test_bag_guide_table_confidence_is_kept():
+    parsed = {
+        "약품": [{"명칭": "세파클러건조시럽", "1회용량": 4.2, "단위": "mL", "1일횟수": 3, "일수": 5, "신뢰도": 0.95}]
+    }
+
+    assert format_medicine_bag_result(parsed)["medications"][0]["confidence"] == 0.95
+
+
 def test_correct_spelling_of_respule_is_external_inhaler():
     assert infer_dosage_form("풀미코트레스퓰0.5mg") == "ETC"
 
@@ -257,6 +297,15 @@ def _as_needed_syrup(**columns):
         ({"주의사항": "다른 해열제와 번갈아 쓸 때 2시간 간격"}, "필요시"),
         # 다른 약 문장 뒤에 이 약의 간격 문장이 있으면 그 문장을 쓴다
         ({"주의사항": "철분제와는 2시간 간격. 간격 4시간"}, "필요시 간격 4시간"),
+        # 해열제 교차·교대 복용 간격은 이 약의 복용 간격이 아니다 (2시간마다 먹여도 되는 것처럼 읽힌다)
+        ({"주의사항": "해열제 교차 복용 시 2시간 간격"}, "필요시"),
+        ({"주의사항": "다른 해열제는 2시간 간격"}, "필요시"),
+        ({"주의사항": "해열제 교대로 먹일 때 2시간 간격"}, "필요시"),
+        # 교차·교대·번갈아는 간격 문구 뒤에 와도 같은 문장이면 거른다
+        ({"주의사항": "해열제는 2시간 간격으로 교차 복용할 수 있어요"}, "필요시"),
+        ({"주의사항": "2시간 간격으로 번갈아 먹여요"}, "필요시"),
+        # 교차 문장 뒤의 다른 문장에 있는 이 약의 간격은 그대로 쓴다
+        ({"주의사항": "해열제 교차 복용 시 2시간 간격. 4~6시간 간격"}, "필요시 4~6시간 간격"),
     ],
 )
 def test_bag_as_needed_interval_is_printed_text(columns, usage):
