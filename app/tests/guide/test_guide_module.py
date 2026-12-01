@@ -171,6 +171,18 @@ def test_too_long_text_is_shortened_not_rejected():
     assert out.medications[0].purpose.endswith("요.")  # 문장 끝에서 잘랐다
 
 
+def test_too_many_list_items_keep_first_ones_not_fallback():
+    """부작용 7개처럼 목록 개수만 넘으면 가이드 전체를 버리지 않고 앞에서부터 최대 개수만 받는다 (2026-12-01)."""
+    from app.services.guide.generator import parse_llm_output
+
+    answer = _llm_answer("기침을 줄여 주는 약이에요.")
+    answer["medications"][0]["common_side_effects"] = ["구역", "소화불량", "설사", "피로감", "졸림", "두통", "어지러움"]
+    answer["medications"][0]["cautions"] = [f"주의 {i}" for i in range(6)]
+    out = parse_llm_output(answer)
+    assert out.medications[0].common_side_effects == ["구역", "소화불량", "설사"]
+    assert out.medications[0].cautions == ["주의 0", "주의 1", "주의 2", "주의 3"]
+
+
 def test_other_format_errors_are_still_rejected():
     import pytest
     from pydantic import ValidationError

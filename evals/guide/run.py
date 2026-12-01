@@ -25,8 +25,10 @@ from pathlib import Path
 from typing import Any
 
 import anthropic
+from pydantic import ValidationError
 
 from app.services.guide import llm_client
+from app.services.guide.generator import parse_llm_output
 from app.services.guide.prompts import SYSTEM_PROMPT
 from app.services.guide.service import generate_guide
 from evals.guide.checks import CHECKS, check_guide, grade
@@ -120,6 +122,17 @@ def _usage(calls: list[Any]) -> dict[str, int]:
     return {k: sum(getattr(c.usage, k) or 0 for c in calls) for k in keys}
 
 
+def _why_invalid(raw: dict[str, Any]) -> list[str]:
+    """fallback이 난 LLM 답의 형식 오류 (칸 위치·종류). 다시 부르지 않고 원인을 보려고 남긴다."""
+    try:
+        parse_llm_output(raw)
+    except ValidationError as e:
+        return [f"{'.'.join(map(str, err['loc']))}: {err['type']}" for err in e.errors()]
+    except ValueError as e:
+        return [repr(e)]
+    return ["형식은 맞음 (약 목록이 처방과 다름 등)"]
+
+
 def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float) -> str:
     _local.calls, _local.retries, raws = [], 0, []
 
@@ -141,7 +154,8 @@ def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float) -> st
     if guide.get("status") != "ok" or not raws:
         _append(out / "errors.jsonl", {"prompt_id": case["id"], "rep": rep, "class": "llm_fallback",
                                        "retries": _local.retries, "usage": _usage(calls),
-                                       "model": calls[-1].model if calls else None})  # fmt: skip
+                                       "model": calls[-1].model if calls else None,
+                                       "why": [_why_invalid(r) for r in raws]})  # fmt: skip
         return f"{case['id']} rep{rep}: 기본 가이드(fallback)"
     if latency > timeout_s:
         _append(out / "errors.jsonl", {"prompt_id": case["id"], "rep": rep, "class": "timeout", "latency_s": latency})

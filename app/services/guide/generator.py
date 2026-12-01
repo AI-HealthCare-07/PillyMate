@@ -654,17 +654,18 @@ def _shorten(text: str, limit: int) -> str:
 
 
 def parse_llm_output(raw: str | dict) -> LLMGuideOutput:
-    """LLM 답 → LLMGuideOutput. 글자 수만 넘긴 칸은 그 칸만 줄여서 받는다.
+    """LLM 답 → LLMGuideOutput. 글자 수를 넘긴 칸은 줄이고, 목록 개수를 넘긴 칸은 앞에서부터 최대 개수만 받는다.
 
-    다른 형식 오류(빠진 칸·잘못된 타입·개수 초과)는 그대로 ValidationError — generate()가 다시 시도한다.
-    한 문장이 몇 글자 길다고 가이드 전체를 fallback으로 버리지 않기 위해서다.
+    다른 형식 오류(빠진 칸·잘못된 타입)는 그대로 ValidationError — generate()가 다시 시도한다.
+    한 문장이 몇 글자 길거나 부작용을 4개 이상 적었다고 가이드 전체를 fallback으로 버리지 않기 위해서다.
+    (목록은 프롬프트가 중요한 것부터 쓰게 하므로 앞에서부터 남긴다. 2026-12-01 부작용 7개로 fallback 나던 문제)
     """
     data = json.loads(raw) if isinstance(raw, str) else raw
     try:
         return LLMGuideOutput.model_validate(data)
     except ValidationError as e:
         errors = e.errors()
-        if not errors or any(err["type"] != "string_too_long" for err in errors):
+        if not errors or any(err["type"] not in ("string_too_long", "too_long") for err in errors):
             raise
         data = json.loads(json.dumps(data))  # 원본은 바꾸지 않는다
         for err in errors:
@@ -672,10 +673,15 @@ def parse_llm_output(raw: str | dict) -> LLMGuideOutput:
             node = data
             for key in path:
                 node = node[key]
-            node[last] = _shorten(node[last], err["ctx"]["max_length"])
-            logger.warning(
-                "LLM 답의 %s가 %d자를 넘어 줄였어요", ".".join(map(str, err["loc"])), err["ctx"]["max_length"]
-            )
+            limit = err["ctx"]["max_length"]
+            if err["type"] == "too_long":  # 목록 개수 초과
+                node[last] = node[last][:limit]
+                logger.warning(
+                    "LLM 답의 %s가 %d개를 넘어 앞의 %d개만 썼어요", ".".join(map(str, err["loc"])), limit, limit
+                )
+            else:
+                node[last] = _shorten(node[last], limit)
+                logger.warning("LLM 답의 %s가 %d자를 넘어 줄였어요", ".".join(map(str, err["loc"])), limit)
         return LLMGuideOutput.model_validate(data)
 
 
