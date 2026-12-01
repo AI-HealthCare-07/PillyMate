@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
-import { chat as sample } from '../data/sample.js';
 import { askChat } from '../api/prescriptionFlow.js';
 import { useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -76,7 +75,8 @@ function Composer({ onSend, disabled }) {
         id={inputId}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="약에 대해 물어보세요"
+        disabled={disabled}
+        placeholder={disabled ? '현재 질문할 수 없어요' : '약에 대해 물어보세요'}
         autoComplete="off"
         className="h-11 min-w-0 flex-1 bg-transparent text-16 placeholder:text-faint focus:outline-none"
       />
@@ -95,47 +95,62 @@ function Composer({ onSend, disabled }) {
 /**
  * 챗봇 — 지금 고른 아이의 가장 최근 가이드(서버 처방)를 바탕으로 복약 질문에 답해요.
  * POST /prescriptions/{id}/chat. 대화는 서버에 저장하지 않아서, 최근 대화를 history로 같이 보내요.
- * 서버 가이드가 없으면(예시 데이터) 예전처럼 예시 답변을 보여 줘요.
+ * 서버 가이드가 없으면 처방전 등록 안내를 보여 줘요.
  */
 export function ChatScreen({ onTab }) {
   const { child } = useSelectedChild();
   const { guidesOf } = useRecords();
   const guides = child ? guidesOf(child.id) : [];
-  // 서버에 올린 처방의 가이드를 먼저 골라요(최근 것부터). 없으면 예시 가이드
+  // 서버에 올린 처방의 가이드를 먼저 골라요(최근 것부터). 없으면 null
   const guide = guides.find((g) => prescriptionIdOf(g.visitId)) ?? null;
   const prescriptionId = prescriptionIdOf(guide?.visitId);
-  const childName = child?.name ?? sample.childName;
-  const context = guide?.title ?? sample.context;
+  const childName = child?.name ?? '자녀';
+  const context = guide?.title ?? '복약 가이드';
 
+  // 현재 처방 가이드의 실제 약품 이름으로 추천 질문 생성
+  const drugNames = [...new Set(
+    (guide?.howTo ?? [])
+      .map((m) => typeof m.name === 'string' ? m.name.trim() : '')
+      .filter(Boolean)
+  )];
+
+  const suggestions = [
+    ...drugNames.map((name) => `${name}은(는) 어떻게 사용하나요?`),
+    '처방받은 약의 부작용은 무엇인가요?',
+    '처방받은 약은 어떻게 보관하나요?',
+  ];
+
+  return (
+    <ChatConversation
+      key={JSON.stringify([child?.id ?? null, prescriptionId])}
+      onTab={onTab}
+      child={child}
+      childName={childName}
+      context={context}
+      prescriptionId={prescriptionId}
+      suggestions={suggestions}
+    />
+  );
+}
+
+function ChatConversation({ onTab, child, childName, context, prescriptionId, suggestions }) {
   const greeting = () =>
     prescriptionId
       ? [{ id: 'hello', from: 'bot', text: `${childName}의 ${context} 처방에 대해 궁금한 걸 물어보세요. 먹이는 법, 보관, 부작용 같은 걸 알려 드릴게요.` }]
-      : sample.messages;
+      : [{ id: 'hello', from: 'bot', text: '아직 등록된 복약 가이드가 없어요. 처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.' }];
   const [messages, setMessages] = useState(greeting);
   const [waiting, setWaiting] = useState(false);
   const endRef = useRef(null);
-
-  // 아이나 처방이 바뀌면 대화를 새로 시작해요(다른 아이의 대화가 섞이지 않게).
-  useEffect(() => {
-    setMessages(greeting());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prescriptionId, child?.id]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
   }, [messages, waiting]);
 
   const send = async (text) => {
+    if (!prescriptionId || waiting) return;
     const before = messages.filter((m) => !m.error && m.id !== 'hello');
     setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'me', text }]);
     setWaiting(true);
-    if (!prescriptionId) {
-      setTimeout(() => {
-        setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: sample.demoReply }]);
-        setWaiting(false);
-      }, 1000);
-      return;
-    }
     try {
       const res = await askChat(prescriptionId, text, before);
       setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: res.reply, warn: res.needs_professional }]);
@@ -146,14 +161,14 @@ export function ChatScreen({ onTab }) {
     }
   };
 
-  const composer = <Composer onSend={send} disabled={waiting} />;
+  const composer = <Composer onSend={send} disabled={waiting || !prescriptionId} />;
 
   return (
     <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="챗봇" />} actions={{ mobile: composer }}>
       <Body className="gap-5 pt-1 lg:gap-6">
         <p className="border-b border-line pb-4 text-13 text-muted">
           {childName}
-          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />의 {context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.
+          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />{prescriptionId ? `의 ${context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.` : '의 등록된 복약 가이드가 없어요.'}
         </p>
 
         <ol className="flex flex-col gap-4" aria-label="대화" aria-live="polite">
@@ -161,9 +176,9 @@ export function ChatScreen({ onTab }) {
           {waiting && <Typing />}
         </ol>
 
-        {!waiting && (
+        {!waiting && prescriptionId && (
           <div className="flex flex-wrap gap-2 pl-10" role="group" aria-label="추천 질문">
-            {sample.suggestions.map((q) => (
+            {suggestions.map((q) => (
               <button
                 key={q}
                 type="button"
