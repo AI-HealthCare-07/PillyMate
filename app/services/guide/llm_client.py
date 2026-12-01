@@ -13,7 +13,7 @@ import logging
 from typing import Any, cast
 
 import anthropic
-from anthropic.types import MessageParam, ToolChoiceToolParam, ToolParam
+from anthropic.types import MessageParam, TextBlockParam, ToolChoiceToolParam, ToolParam
 
 from app.dtos.guide import LLMGuideOutput
 
@@ -52,11 +52,15 @@ def call_tool(
     """Haiku를 1번 불러 tool 입력(dict)을 받는다. 가이드·챗봇이 함께 쓴다. 실패하면 LLMCallError."""
     tool: ToolParam = {"name": tool_name, "description": description, "input_schema": input_schema}
     tool_choice: ToolChoiceToolParam = {"type": "tool", "name": tool_name}
+    # 프롬프트 캐싱: 도구 정의 + 시스템 프롬프트(요청마다 같은 앞부분)를 5분 동안 캐시한다.
+    # 캐시는 앞에서부터 글자가 똑같아야 맞으므로, system에는 날짜·아이 이름처럼 바뀌는 값을 넣지 않는다(user 메시지에 넣기).
+    # Haiku 5.5는 512토큰 이상이어야 캐시된다. 맞았는지는 아래 로그의 cache_write·cache_read로 확인.
+    system_blocks: list[TextBlockParam] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
     try:
         res = _get_client().messages.create(
             model=MODEL,
             max_tokens=max_tokens,
-            system=system,
+            system=system_blocks,
             messages=cast(list[MessageParam], messages),
             tools=[tool],
             tool_choice=tool_choice,
