@@ -20,7 +20,7 @@ from app.services.guide.drug_reference import build_references
 from app.services.guide.generator import TEMPLATE_DIR, CallLLM, generate, load, prepare_child
 from app.services.guide.merge import ingredient_of
 from app.services.guide.permit_ingredient_index import form_word
-from app.services.guide.pharmacy_bag import with_pharmacy_references
+from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
 # 확정 API·ERD의 코드값 → 가이드 스키마(guide_content.schema.json)의 값
@@ -159,6 +159,9 @@ def generate_guide(
     guide = drop_inapplicable_age_conditions(guide, age_months)
     # 약봉투 안내가 앞에 붙어도 뒤에 검수 전 정보가 섞여 있으면 약사 확인을 켠다 (startswith가 아니라 포함 여부)
     guide = require_pharmacist_check(guide, {mid for mid, ref in references.items() if UNREVIEWED_HEADER in ref})
+    # 공식 정보(검수 문서·검수 전 요약)가 없는 약: 연령 금기 같은 공식 정보를 확인할 수 없으니 LLM에 기대지 않고 켠다
+    no_official = {m["medication_id"] for m in meds if not has_official_reference(references.get(m["medication_id"]))}
+    guide = require_check_without_official_reference(guide, no_official)
     guide = apply_dur_age_alerts(guide, dur_age_alerts(references, age_months))
     # 맨 마지막: 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     return fix_external_wording(guide)
@@ -414,6 +417,43 @@ def require_pharmacist_check(guide: dict[str, Any], medication_ids: set[int]) ->
         check = card.get("pharmacist_check") or {}
         if card.get("medication_id") in medication_ids and not (check.get("needed") and check.get("reason")):
             card["pharmacist_check"] = {"needed": True, "reason": check.get("reason") or UNREVIEWED_REASON}
+    return guide
+
+
+# 80자 이내, 화면에 그대로 나온다. 외용약 카드에서는 fix_external_wording이 '사용하기 전에'로 바꾼다.
+NO_OFFICIAL_REFERENCE_REASON = (
+    "이 약의 공식 정보(연령 금기 등)를 찾지 못했어요. 복용하기 전에 약사에게 꼭 확인해 주세요."
+)
+# 다른 이유(알레르기 등)와 함께 80자 안에 넣을 때 (DUR_AGE_REASON_SHORT와 같은 방식). 긴 문구 뒤에는 25자밖에 안 남는다
+NO_OFFICIAL_REFERENCE_REASON_SHORT = "공식 정보(연령 금기 등)를 못 찾았어요"
+
+
+def has_official_reference(reference: str | None) -> bool:
+    """참고자료에 공식 정보(검수 문서·검수 전 요약)가 있으면 True.
+
+    비어 있거나 약봉투 약국 안내뿐이면(뒤에 '추가 참고'가 없으면) False.
+    약국 안내에는 DUR 연령 금기 같은 공식 정보가 없다 (M3: 약봉투 '휴니즈레보세티리진정'의 6세 미만 DUR 누락).
+    """
+    if not reference or not reference.strip():
+        return False
+    return not reference.startswith(PHARMACY_PREFIX) or SEPARATOR in reference
+
+
+def require_check_without_official_reference(guide: dict[str, Any], medication_ids: set[int]) -> dict[str, Any]:
+    """공식 정보가 없는 약은 약사 확인을 반드시 켠다.
+
+    다른 이유가 없으면 긴 문구. 다른 이유(LLM·알레르기 규칙 등)가 있으면 짧은 문구를 맨 앞에 두고 80자 안에서 뒤에 잇는다.
+    짧은 문구 뒤에도 들어가는 다른 이유가 없으면 긴 문구로 둔다.
+    """
+    own = {NO_OFFICIAL_REFERENCE_REASON, NO_OFFICIAL_REFERENCE_REASON_SHORT}
+    for card in guide.get("medications", []):
+        if card.get("medication_id") not in medication_ids:
+            continue
+        check = card.get("pharmacist_check") or {}
+        others = [r for r in _reason_parts(check.get("reason")) if r not in own] if check.get("needed") else []
+        joined = _join_reasons([NO_OFFICIAL_REFERENCE_REASON_SHORT, *others])
+        reason = joined if joined != NO_OFFICIAL_REFERENCE_REASON_SHORT else NO_OFFICIAL_REFERENCE_REASON
+        card["pharmacist_check"] = {"needed": True, "reason": reason}
     return guide
 
 
