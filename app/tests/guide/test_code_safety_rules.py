@@ -96,3 +96,40 @@ def test_pharmacy_bag_card_keeps_temperature_sentence_but_not_leaked_field_name(
     meds = [{"medication_id": 1, "storage": "냉장보관", "storage_from_usage": False}]  # 약봉투 약국 보관
     out = service.drop_storage_from_cautions({"medications": [card]}, meds)
     assert out["medications"][0]["cautions"] == ["1~25℃에 보관해요."]
+
+
+def test_doctor_order_condition_reason_is_dropped_for_prescribed_drug():
+    """평가 v2 rx090: '의사 지시가 있어야 하는 약이니…' 이유가 처방을 의심하게 만들었다."""
+    reason = "만 2세 미만은 의사 지시가 있어야 하는 약이니, 처방된 용량이 맞는지 약사에게 확인해 주세요."
+    card = _card(pharmacist_check={"needed": True, "reason": reason})
+    out = service.drop_prescribed_conditions({"medications": [card]})["medications"][0]
+    assert out["pharmacist_check"] == {"needed": False, "reason": None}
+
+
+def test_at_most_age_condition_is_dropped_when_child_is_older():
+    """평가 v2 rx084: 4세 아이 크림 카드에 '1세 이하 영아에게는 쓰지 않는 약이에요'가 남았다."""
+    card = _card(cautions=["1세 이하 영아에게는 쓰지 않는 약이에요.", "눈에 닿지 않게 해 주세요."])
+    four = service.drop_inapplicable_age_conditions({"medications": [card]}, age_months=48)["medications"][0]
+    assert four["cautions"] == ["눈에 닿지 않게 해 주세요."]
+    one = _card(cautions=["1세 이하 영아에게는 쓰지 않는 약이에요."])
+    kept = service.drop_inapplicable_age_conditions({"medications": [one]}, age_months=18)["medications"][0]
+    assert kept["cautions"] == ["1세 이하 영아에게는 쓰지 않는 약이에요."]
+
+
+def test_drug_reference_sources_are_listed():
+    """약 카드 설명·주의의 근거(식약처 허가 문서)가 출처 목록에 올라가야 한다 (평가 v2 rx099·rx084)."""
+    guide = {
+        "status": "ok",
+        "medications": [{"medication_id": 1, "name": "데소덤크림"}, {"medication_id": 2, "name": "다른 크림"}],
+        "sources": [{"id": "KDCA_AD", "title": "질병관리청", "url": None, "used_for": "생활 안내"}],
+    }
+    refs = {
+        1: "[출처: 식약처 허가 사용상의 주의사항, 품목기준코드 200404621] 성분: desonide",
+        2: "[식약처 원문 발췌, 품목 다른크림] 성분: x",
+        3: "[출처: 식약처 허가 사용상의 주의사항, 품목기준코드 1] 카드에 없는 약",
+    }
+    out = service.add_reference_sources(guide, refs)["sources"]
+    assert [s["id"] for s in out] == ["KDCA_AD", "MFDS_200404621", "MFDS_RAW_다른크림"]
+    assert out[1]["url"] == service.NEDRUG_ITEM_URL.format("200404621")
+    assert out[1]["used_for"] == "약 설명·주의(데소덤크림)"
+    assert service.add_reference_sources({"status": "fallback", "medications": []}, refs).get("sources") is None

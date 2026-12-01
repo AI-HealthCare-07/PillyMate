@@ -181,6 +181,7 @@ def generate_guide(
     no_official = {m["medication_id"] for m in meds if not has_official_reference(references.get(m["medication_id"]))}
     guide = require_check_without_official_reference(guide, no_official)
     guide = apply_dur_age_alerts(guide, dur_alerts)
+    guide = add_reference_sources(guide, references)
     # 맨 마지막: 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     return fix_external_wording(guide)
 
@@ -363,6 +364,7 @@ def fix_external_wording(guide: dict[str, Any]) -> dict[str, Any]:
 # '만 2세 미만', '생후 3개월 미만', '1세 미만' 같은 나이 조건. 아이가 이미 그 나이를 넘었으면 그 문장은 이 아이와 상관없다.
 _AGE_UNDER = re.compile(r"(?:생후\s*|만\s*)?(\d+)\s*(개월|세|살)\s*미만")
 _AGE_OVER = re.compile(r"(?:생후\s*|만\s*)?(\d+)\s*(개월|세|살)\s*이상")
+_AGE_AT_MOST = re.compile(r"(?:생후\s*|만\s*)?(\d+)\s*(개월|세|살)\s*이하")  # '1세 이하 영아' = 만 1세까지
 _AGE_COMPARE = re.compile(r"이 아이는[^.]*(?:이상|미만|넘)")  # '이 아이는 만 2세 이상이에요' 같은 비교 문장
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -380,7 +382,10 @@ def _applies(sentence: str, age_months: int) -> bool:
         return False
     under = [age_months < _age_limit_months(n, u) for n, u in _AGE_UNDER.findall(sentence)]
     over = [age_months >= _age_limit_months(n, u) for n, u in _AGE_OVER.findall(sentence)]
-    return all(under + over)
+    at_most = [
+        age_months < _age_limit_months(n, u) + (1 if u == "개월" else 12) for n, u in _AGE_AT_MOST.findall(sentence)
+    ]
+    return all(under + over + at_most)
 
 
 def _all_applicable(text: str, age_months: int) -> bool:
@@ -435,7 +440,10 @@ def _filter_reasons(card: dict[str, Any], keep: Callable[[str], bool]) -> None:
 
 
 # 일반의약품 허가 문구의 '의사 지시 없이는 먹이지 않는다', '의사·약사와 상의'. 처방받은 약은 이미 의사 지시가 있어 충족된다.
-_PRESCRIBED_OK = re.compile(r"의사(?:의)?\s*지시\s*없이|의사\s*[·,]?\s*약사(?:와|에게)?\s*상의|의사와\s*상의")
+# '의사 지시가 있어야 하는 약'도 같은 조건이다 (평가 v2 rx090 약사 확인 이유에 남음)
+_PRESCRIBED_OK = re.compile(
+    r"의사(?:의)?\s*지시\s*(?:없이|가\s*있어야|가\s*필요)|의사\s*[·,]?\s*약사(?:와|에게)?\s*상의|의사와\s*상의"
+)
 
 
 def _otc_age_condition(text: str) -> bool:
@@ -605,6 +613,45 @@ NO_OFFICIAL_REFERENCE_REASON = (
 )
 # 다른 이유(알레르기 등)와 함께 80자 안에 넣을 때 (DUR_AGE_REASON_SHORT와 같은 방식). 긴 문구 뒤에는 25자밖에 안 남는다
 NO_OFFICIAL_REFERENCE_REASON_SHORT = "공식 정보(연령 금기 등)를 못 찾았어요"
+
+
+# 참고자료 머리말: '[출처: 식약처 허가 사용상의 주의사항 (...), 품목기준코드 200404621]' (drug_reference.summarize)
+_REFERENCE_SOURCE = re.compile(r"\[출처:\s*([^\]]+?)(?:,\s*품목기준코드\s*(\d+))?\]")
+# 검수 전 요약 머리말: '[식약처 원문 발췌, 품목 ○○시럽]' (unreviewed_drug_reference)
+_UNREVIEWED_SOURCE = re.compile(re.escape(UNREVIEWED_HEADER) + r"[^\]]*?품목\s*([^\]]+)\]")
+NEDRUG_ITEM_URL = "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq={}"
+
+
+def add_reference_sources(guide: dict[str, Any], references: dict[int, str]) -> dict[str, Any]:
+    """약 카드의 설명·주의가 기댄 식약처 허가 문서를 출처 목록(sources)에 넣는다.
+
+    전에는 생활 안내 템플릿·약봉투만 출처에 올라, '가래가 아주 많으면 먹이지 말고'(레보드로프로피진) 같은
+    주의 문장이 어디서 왔는지 보이지 않았다 (평가 v2 사람 채점 rx099·rx084). 기본 가이드(fallback)는
+    참고자료를 쓰지 않으므로 넣지 않는다.
+    """
+    if guide.get("status") != "ok":
+        return guide
+    names = {c.get("medication_id"): c.get("name") or "" for c in guide.get("medications", [])}
+    sources = guide.setdefault("sources", [])
+    by_id = {s["id"]: s for s in sources}
+    for mid, ref in references.items():
+        if mid not in names or not ref:
+            continue
+        found = [
+            (f"MFDS_{seq or title}", title, NEDRUG_ITEM_URL.format(seq) if seq else None)
+            for title, seq in ((m.group(1).strip(), m.group(2)) for m in _REFERENCE_SOURCE.finditer(ref))
+        ] + [
+            (f"MFDS_RAW_{item.strip()}", f"식약처 의약품 허가정보 원문 발췌 (검수 전, 품목 {item.strip()})", None)
+            for item in _UNREVIEWED_SOURCE.findall(ref)
+        ]
+        for sid, title, url in found:
+            used = f"약 설명·주의({names[mid]})"
+            if sid in by_id:
+                by_id[sid]["used_for"] = ", ".join(dict.fromkeys([*by_id[sid]["used_for"].split(", "), used]))
+                continue
+            by_id[sid] = {"id": sid, "title": title, "url": url, "used_for": used}
+            sources.append(by_id[sid])
+    return guide
 
 
 def has_official_reference(reference: str | None) -> bool:
