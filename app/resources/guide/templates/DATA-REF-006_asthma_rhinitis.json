@@ -1,0 +1,167 @@
+{
+  "template_id": "DATA-REF-006/asthma_rhinitis@0.1",
+  "disease_group": "asthma_rhinitis",
+  "match_user_input": [
+    "천식",
+    "알레르기 비염",
+    "알레르기비염",
+    "비염"
+  ],
+  "review_status": "초안 - 의료진 검수 전",
+  "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
+  "extra_warning_signs": {
+    "see_doctor": []
+  },
+  "sources": {
+    "KDCA_ALLERGY": {
+      "title": "질병관리청 국가건강정보포털 이달의 건강정보 「알레르기 예방관리수칙(천식, 알레르기비염, 아토피피부염)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/ntcnInfo/healthSourc/thtimtCntnts/thtimtCntntsView.do?thtimt_cntnts_sn=25"
+    },
+    "PILLYMATE_RULE": {
+      "title": "PillyMate 안전 원칙 (모르는 건 약사 확인)",
+      "url": null
+    },
+    "TODO_SOURCE": {
+      "title": "출처 확보 필요 - 출처를 찾기 전에는 가이드에 넣지 않음",
+      "url": null
+    }
+  },
+  "notes": "천식과 알레르기비염은 템플릿 하나를 같이 쓴다. 한쪽 수칙에만 있는 문장은 only_for(asthma·rhinitis)를 단다. 병명·질병분류기호(J45·J46 천식, J30 알레르기비염)로 어느 병인지 모르면 모든 문장을 쓴다. 근거는 KDCA 수칙 원문 하나(천식 7개, 알레르기비염 5개). 보건용 마스크는 원문에 있지만 어린 아이에게 맞는지 나이 기준을 원문에서 찾지 못해 넣지 않음. 위험 신호(진료·응급실)는 원문에 기준이 없어 공통 위험 신호만 씀.",
+  "sections": [
+    {
+      "key": "recovery_course",
+      "title": "보통 이렇게 관리해요",
+      "items": [
+        {
+          "id": "ar.course.chronic",
+          "text": "알레르기 질환은 오래 관리해야 하는 병이에요. 증상이 나아져도 진료받은 곳의 안내대로 꾸준히 치료해 주세요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "asthma.course.plan",
+          "text": "숨이 차거나 쌕쌕거릴 때 어떻게 할지 진료받은 곳에서 미리 들어 두세요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified",
+          "only_for": "asthma"
+        },
+        {
+          "id": "asthma.course.night",
+          "text": "천식은 밤이나 새벽, 운동하거나 찬바람을 쐰 뒤에 심해질 수 있어요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified",
+          "only_for": "asthma"
+        }
+      ]
+    },
+    {
+      "key": "home_environment",
+      "title": "집 안 환경",
+      "items": [
+        {
+          "id": "ar.clean",
+          "text": "집 안을 깨끗하게 하고, 환기를 자주 해 주세요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "ar.trigger",
+          "text": "집먼지진드기·꽃가루·곰팡이·반려동물 털처럼 원인으로 확인된 것은 되도록 피해요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "ar.smoke",
+          "text": "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "asthma.cooking_smoke",
+          "text": "연기가 많이 나는 요리를 할 때는 환기를 충분히 해 주세요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified",
+          "only_for": "asthma"
+        },
+        {
+          "id": "rhinitis.temperature",
+          "text": "냉난방기를 쓸 때 실내 온도가 갑자기 바뀌지 않게 해 주세요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified",
+          "only_for": "rhinitis"
+        }
+      ]
+    },
+    {
+      "key": "hygiene",
+      "title": "손 씻기·예방접종",
+      "items": [
+        {
+          "id": "ar.handwash",
+          "text": "외출 뒤와 밥 먹기 전에 비누로 30초 넘게 손을 씻어요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "rhinitis.face_touch",
+          "text": "씻지 않은 손으로 눈·코·입을 만지지 않게 해 주세요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified",
+          "only_for": "rhinitis"
+        },
+        {
+          "id": "asthma.flu_vaccine",
+          "text": "인플루엔자(독감) 예방접종을 챙겨 주세요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified",
+          "only_for": "asthma"
+        }
+      ]
+    },
+    {
+      "key": "daycare_outing",
+      "title": "바깥 활동·운동",
+      "items": [
+        {
+          "id": "ar.air",
+          "text": "미세먼지나 황사가 심한 날은 바깥 활동을 줄여요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "rhinitis.pollen",
+          "text": "꽃가루가 많이 날리는 날은 바깥 활동을 줄여요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified",
+          "only_for": "rhinitis"
+        },
+        {
+          "id": "asthma.exercise",
+          "text": "규칙적으로 운동하고 알맞은 체중을 지키면 천식 증상 조절에 도움이 돼요.",
+          "source": "KDCA_ALLERGY",
+          "needs_review": false,
+          "source_check": "verified",
+          "only_for": "asthma"
+        }
+      ]
+    }
+  ],
+  "source_review": {
+    "date": "2026-12-02",
+    "rule": "공식 원문(질병관리청·식약처 등)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check에 표시. removed는 출처를 찾을 때까지 가이드에 나오지 않음.",
+    "checked": "KDCA_ALLERGY 원문(2022-04-29 게시)의 천식 예방관리수칙 ①~⑦, 알레르기비염 예방관리수칙 ①~⑤와 문장마다 대조"
+  }
+}

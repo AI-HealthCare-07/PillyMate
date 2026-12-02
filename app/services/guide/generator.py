@@ -96,15 +96,25 @@ def usable(item: dict, age_m: int) -> bool:
     )
 
 
-# 중이염·부비동염은 템플릿 하나를 같이 쓴다. 문장에 only_for가 있으면 그 병일 때만 쓴다
+# 중이염·부비동염, 천식·알레르기비염은 각각 템플릿 하나를 같이 쓴다. 문장에 only_for가 있으면 그 병일 때만 쓴다
 # (앱 테스트 12-02: 만성 부비동염 아이에게 '귀 안에 물이 남을 수 있어요'가 나오던 문제).
 # 보호자 입력 병명과 처방전 질병분류기호(OCR 참고 값)를 함께 본다. 어느 병인지 모르거나 둘 다면 모든 문장을 쓴다.
-CONDITION_WORDS = {"otitis": ("중이염", "귀"), "sinusitis": ("부비동", "축농")}
-CONDITION_CODES = {"otitis": ("H65", "H66"), "sinusitis": ("J01", "J32")}
+CONDITION_WORDS = {
+    "otitis": ("중이염", "귀"),
+    "sinusitis": ("부비동", "축농"),
+    "asthma": ("천식",),
+    "rhinitis": ("비염",),  # '부비동염'에는 '비염'이 들어 있지 않다
+}
+CONDITION_CODES = {
+    "otitis": ("H65", "H66"),
+    "sinusitis": ("J01", "J32"),
+    "asthma": ("J45", "J46"),
+    "rhinitis": ("J30",),
+}
 
 
 def conditions_of(prescription: dict) -> set[str]:
-    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis). 모르면 빈 집합."""
+    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis). 모르면 빈 집합."""
     text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
@@ -347,13 +357,14 @@ def allergy_hit_words(allergies: list[str], medications: list[dict]) -> list[str
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.
 INTERVAL_TIP_CLASS = {"apap.interval": "antipyretic_apap", "ibu.interval": "antipyretic_ibu"}
-DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis"}
+DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis", "asthma_rhinitis"}
 GROUP_KO = {
     "cold_bronchitis": "감기·기관지염",
     "otitis_sinusitis": "중이염·부비동염",
     "enteritis": "장염",
     "dermatitis": "아토피·피부염",
     "conjunctivitis": "결막염",
+    "asthma_rhinitis": "천식·알레르기비염",
     "other": "기타",
 }
 VERB_BY_FORM = {
