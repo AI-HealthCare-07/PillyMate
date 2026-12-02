@@ -56,6 +56,11 @@ SPELLING_VARIANTS = {
 }
 CONTAINS_MIN_LEN = 4  # 4)에서 이보다 짧은 이름은 쓰지 않는다 ('시럽'처럼 너무 흔한 말)
 STEM_MIN_LEN = 2  # 5)에서 이보다 짧은 상표는 쓰지 않는다
+# 안쪽에 괄호가 없는 괄호 하나. 안쪽부터 반복해서 지워 중첩 괄호도 모두 지운다
+# ('크라맥스정625밀리그램(아목시실린-클라불란산칼륨(4:1))'에서 바깥 닫는 괄호가 남던 문제)
+_INNER_BRACKETS = re.compile(r"[\(\[（【][^\(\)\[\]（）【】]*[\)\]）】]")
+# 닫는 괄호가 빠진 허가 품목명('아목크라네오시럽(아목시실린-클라불란산칼륨(14:1)')은 남은 여는 괄호부터 괄호 안 내용으로 본다
+_OPEN_BRACKET = re.compile(r"[\(\[（【]")
 
 
 def brand_stem(name: str | None) -> str:
@@ -100,6 +105,9 @@ def name_key(name: str | None) -> str:
     '소론도정5밀리그램(프레드니솔론)/1정' → '소론도정'
     """
     s = (name or "").split("/")[0]
+    while (stripped := _INNER_BRACKETS.sub("", s)) != s:
+        s = stripped
+    s = _OPEN_BRACKET.split(s, maxsplit=1)[0]
     for word, unit in UNIT_WORDS:
         s = s.replace(word, unit)
     return normalize_name(s)
