@@ -52,9 +52,16 @@ export function DateField({ label, value, onChange, min, max, error, helper, cla
 
   const onInput = (key) => (e) => {
     const typed = e.target.value;
-    // 구분 기호(/ . -)를 치면 다음 칸으로 넘어가요.
     const now = latest.current;
-    if (/[./-]$/.test(typed) && NEXT[key] && now[key]) {
+    // 칸 전체가 선택된 상태(자동으로 넘어온 칸)에서 구분 기호만 치면 무시해요 — 앞 칸을 끝내려고 친 기호라서,
+    // 이 칸의 원래 값을 건너뛰지 않고 그대로 두고 이 칸에서 계속 입력하게 해요.
+    if (/^[^\d]+$/.test(typed)) {
+      const el = e.target;
+      requestAnimationFrame(() => el.select());
+      return;
+    }
+    // 구분 기호(/ . - 띄어쓰기)를 치면 다음 칸으로 넘어가요.
+    if (/[./\-\s]$/.test(typed) && NEXT[key] && now[key]) {
       focus(NEXT[key]);
       return;
     }
@@ -64,7 +71,17 @@ export function DateField({ label, value, onChange, min, max, error, helper, cla
     let rest = typed.replace(/\D/g, '');
     const next = { ...now };
     let last = key;
-    if (inserting && rest.length > MAX[key]) {
+    if (inserting && /\d[^\d]+\d/.test(typed)) {
+      // 구분 기호가 든 날짜를 한 번에 넣으면(붙여넣기 '2020.1.15', '2020. 7. 4.' 등) 기호를 기준으로 나눠 칸마다 채워요.
+      // 숫자만 이어 붙이면 '2020115'처럼 월·일 경계가 사라져 다른 날짜(2020/11/5)가 되기 때문이에요.
+      const groups = typed.split(/\D+/).filter(Boolean);
+      for (let k = key, i = 0; k && i < groups.length; k = NEXT[k], i += 1) {
+        next[k] = groups[i].slice(0, MAX[k]);
+        last = k;
+      }
+      // 마지막 칸 앞의 월·일 한 자리는 바로 두 자리로 맞춰요(마지막 칸은 칸을 떠날 때 맞춰요).
+      for (const k of ['m', 'd']) if (k !== last && /^[1-9]$/.test(next[k])) next[k] = `0${next[k]}`;
+    } else if (inserting && rest.length > MAX[key]) {
       // 한 번에 여러 숫자가 들어오면(붙여넣기 '20200230' 등) 넘치는 숫자를 다음 칸에 이어서 채워요.
       for (let k = key; k && rest; k = NEXT[k]) {
         next[k] = rest.slice(0, MAX[k]);

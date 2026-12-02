@@ -3,10 +3,18 @@ import { TOKEN_KEY, clearToken, hasValidToken } from '../api/authSession.js';
 import { clearPrescriptionDraft } from './fe2Draft.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
+import { DateField } from '../components/ui/DateField.jsx';
 import { Logo } from '../components/ui/misc.jsx';
+import { parseBirth } from '../state/selectedChild.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 
 const API_URL = '/api/v1/auth';
+
+/** 오늘 날짜 'YYYY-MM-DD'(기기 시간 기준) — 생년월일 달력의 마지막 날 */
+function todayText() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 /** S-01 로그인 및 회원가입 */
 export function LoginScreen({ go }) {
@@ -34,14 +42,14 @@ export function LoginScreen({ go }) {
   const [privacyAgreed, setPrivacyAgreed] = useState(false);
   const allAgreed = termsAgreed && privacyAgreed;
 
-  // 생년월일 기준 만 나이 계산
+  // 생년월일 기준 만 나이 계산 — 없는 날짜(2월 30일 등)·입력 중인 값·오늘 이후 날짜는 null
   function calculateAge(value) {
     if (!value) return null;
 
     const today = new Date();
-    const birthday = new Date(value + 'T00:00:00');
+    const birthday = parseBirth(value);
 
-    if (Number.isNaN(birthday.getTime()) || birthday > today) {
+    if (!birthday || birthday > today) {
       return null;
     }
 
@@ -108,8 +116,16 @@ export function LoginScreen({ go }) {
 
 
 
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
+        return '생년월일의 연도 4자리, 월, 일을 모두 입력해 주세요.';
+      }
+
+      if (!parseBirth(birthDate)) {
+        return '없는 날짜예요. 생년월일의 연도·월·일을 다시 확인해 주세요.';
+      }
+
       if (age === null) {
-        return '올바른 생년월일을 입력해 주세요.';
+        return '오늘 이후 날짜는 생년월일로 입력할 수 없어요.';
       }
 
       if (age < 14) {
@@ -552,13 +568,16 @@ export function LoginScreen({ go }) {
                 </fieldset>
 
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:items-start sm:gap-3">
-                  <Field
-                    label="생년월일"
-                    type="date"
-                    value={birthDate}
-                    disabled={loading}
-                    onChange={e => setBirthDate(e.target.value)}
-                  />
+                  {/* 아이 추가 화면과 같은 날짜 칸(YYYY / MM / DD 직접 입력 + 달력). 보호자라 아이 나이 제한(2000년 이후·만 18세 미만)은 쓰지 않아요. */}
+                  <fieldset disabled={loading} className="min-w-0">
+                    <DateField
+                      label="생년월일"
+                      value={birthDate}
+                      onChange={setBirthDate}
+                      min="1900-01-01"
+                      max={todayText()}
+                    />
+                  </fieldset>
 
                   <Field
                     label="휴대폰 번호"
