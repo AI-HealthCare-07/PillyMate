@@ -8,6 +8,7 @@
  * OCR 실패·시간 초과(502)도 저장되지 않으므로 다시 찍기로 안내해요.
  */
 import { handleUnauthorized } from './authSession.js';
+import { countDoseText } from './doseCount.js';
 
 const ENDPOINT = '/api/v1/prescriptions';
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -72,7 +73,13 @@ export function toConfirmMed(med) {
     ? med.max_daily_count ? `필요할 때, 최대 ${med.max_daily_count}번` : '필요할 때'
     : med.daily_count ? `${med.daily_count}번` : '';
   const values = {
-    dose: med.dose_per_time === null ? '' : `${number(med.dose_per_time)}${med.unit ?? ''}`,
+    // 단위가 없는 흡입기·코 스프레이는 횟수로 보여요('2' → '2번 흡입'). 홈·기록의 1회 양도 이 글자를 써요.
+    dose:
+      med.dose_per_time === null
+        ? ''
+        : med.unit
+          ? `${number(med.dose_per_time)}${med.unit}`
+          : countDoseText(med.name, number(med.dose_per_time), med.usage),
     perDay,
     days: med.total_days ? `${med.total_days}일` : '',
     timing: med.usage ?? '',

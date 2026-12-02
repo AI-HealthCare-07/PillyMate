@@ -96,25 +96,46 @@ def usable(item: dict, age_m: int) -> bool:
     )
 
 
-# 중이염·부비동염은 템플릿 하나를 같이 쓴다. 문장에 only_for가 있으면 그 병일 때만 쓴다
+# 중이염·부비동염, 천식·알레르기비염은 각각 템플릿 하나를 같이 쓴다. 문장에 only_for가 있으면 그 병일 때만 쓴다
 # (앱 테스트 12-02: 만성 부비동염 아이에게 '귀 안에 물이 남을 수 있어요'가 나오던 문제).
-# 보호자 입력 병명과 처방전 질병분류기호(OCR 참고 값)를 함께 본다. 어느 병인지 모르거나 둘 다면 모든 문장을 쓴다.
-CONDITION_WORDS = {"otitis": ("중이염", "귀"), "sinusitis": ("부비동", "축농")}
-CONDITION_CODES = {"otitis": ("H65", "H66"), "sinusitis": ("J01", "J32")}
+# only_for는 병 하나('asthma') 또는 여럿(['asthma', 'rhinitis']: 둘 중 하나라도 있으면)이다.
+# 보호자 입력 병명과 처방전 질병분류기호(OCR 참고 값)를 함께 본다. 어느 병인지 모르면 모든 문장을 쓴다.
+CONDITION_WORDS = {
+    "otitis": ("중이염", "귀"),
+    "sinusitis": ("부비동", "축농"),
+    "asthma": ("천식",),
+    "rhinitis": ("알레르기비염", "알레르기성비염"),  # 알레르기비염만. '비염'만 있으면 OTHER_RHINITIS
+}
+CONDITION_CODES = {
+    "otitis": ("H65", "H66"),
+    "sinusitis": ("J01", "J32"),
+    "asthma": ("J45", "J46"),
+    "rhinitis": ("J30",),
+}
+# 알레르기인지 모르는 비염('비염'·'만성 비염'만 입력, '급성 비염'). 알레르기 전용 문장(only_for rhinitis·asthma)은 쓰지 않고
+# 공통 문장만 쓴다. 급성 비염은 감기인 경우가 많다 (PR #72 리뷰). '부비동염'에는 '비염'이 들어 있지 않다.
+OTHER_RHINITIS = "rhinitis_other"
 
 
 def conditions_of(prescription: dict) -> set[str]:
-    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis). 모르면 빈 집합."""
+    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other). 모르면 빈 집합."""
     text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
-    return by_word | by_code
+    out = by_word | by_code
+    if "급성비염" in text and "rhinitis" not in by_word:
+        out.discard("rhinitis")  # 보호자가 '급성 비염'이라고 적었으면 OCR 기호(J30)보다 그 말을 따른다
+    if "비염" in text and "rhinitis" not in out:
+        out.add(OTHER_RHINITIS)
+    return out
 
 
 def for_conditions(item: dict, conditions: set[str]) -> bool:
     only = item.get("only_for")
-    return not only or not conditions or only in conditions
+    if not only or not conditions:
+        return True
+    return bool(conditions & ({only} if isinstance(only, str) else set(only)))
 
 
 def narrow_template(tpl: dict, conditions: set[str]) -> dict:
@@ -269,8 +290,35 @@ def dose_text(m: dict) -> str:
         return "처방전 확인"
     if form == "비강분무제" and not unit:
         # 처방전 1회량 '2'에 단위가 없으면 '1회 2'만 보이던 문제 (앱 테스트 12-02). 코 스프레이 숫자는 뿌리는 횟수다
+        # 용법이 '양쪽 콧구멍에 각 1회'면 콧구멍마다 횟수다. '1번 뿌리기'만 쓰면 한쪽만 뿌릴 수 있다 (처방 40)
+        # 용법이 콧구멍마다 횟수를 적었으면 그 숫자를 쓴다. 용법이 처방 숫자보다 자세하다
+        # ('1일 1회 각 콧구멍에 2회 분무' → 콧구멍마다 2번, PR #72 리뷰)
+        each = each_nostril_count(m.get("usage"))
+        if each:
+            return f"1회 콧구멍마다 {each}번 뿌리기"
         return f"1회 {_fmt(m['dose_per_time'])}번 뿌리기"
+    if form == "흡입제" and not unit and any(w in (m.get("name") or "") for w in INHALER_DEVICE_WORDS):
+        # 흡입기(에보할러·터부헬러 등)의 1회량은 들이마시는 횟수다 (처방 40 벤토린에보할러 '1회 2'만 보이던 문제).
+        # 네뷸라이저용 흡입액·레스퓰은 숫자가 앰플·mL일 수 있어 그대로 둔다
+        return f"1회 {_fmt(m['dose_per_time'])}번 흡입"
     return f"1회 {_fmt(m['dose_per_time'])}{unit or ''}"
+
+
+# 용법의 콧구멍마다 횟수. '콧구멍'(또는 '코')과 '각'이 붙어 있을 때만 본다 (PR #72 리뷰).
+#   '양쪽 콧구멍에 각 1회 분무' · '1일 1회 각 콧구멍에 2회 분무' → 콧구멍마다
+#   '아침·저녁 각 1회 분무' → 아님 (하루 두 번이라는 뜻)
+# 프론트 frontend/src/api/doseCount.js의 EACH_NOSTRIL과 같은 규칙이다.
+_EACH_NOSTRIL = re.compile(r"(?:콧구멍|코)에?\s*각\s*(\d+)\s*(?:회|번)|각\s*(?:콧구멍|코)에?\s*(\d+)\s*(?:회|번)")
+
+
+def each_nostril_count(usage: str | None) -> str | None:
+    """용법의 콧구멍마다 뿌리는 횟수. 없으면 None. '양쪽 콧구멍에 각 1회 분무' → '1'"""
+    found = _EACH_NOSTRIL.search(usage or "")
+    return (found.group(1) or found.group(2)) if found else None
+
+
+# 횟수로 들이마시는 흡입기 이름 낱말 (정량흡입기·건조분말흡입기). 네뷸라이저용 '흡입액'·'레스퓰'은 넣지 않는다
+INHALER_DEVICE_WORDS = ("할러", "헬러", "디스커스", "엘립타", "흡입기")
 
 
 FORM_IS_LIQUID = {"시럽", "건조시럽", "현탁액", "액제"}
@@ -347,13 +395,14 @@ def allergy_hit_words(allergies: list[str], medications: list[dict]) -> list[str
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.
 INTERVAL_TIP_CLASS = {"apap.interval": "antipyretic_apap", "ibu.interval": "antipyretic_ibu"}
-DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis"}
+DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis", "asthma_rhinitis"}
 GROUP_KO = {
     "cold_bronchitis": "감기·기관지염",
     "otitis_sinusitis": "중이염·부비동염",
     "enteritis": "장염",
     "dermatitis": "아토피·피부염",
     "conjunctivitis": "결막염",
+    "asthma_rhinitis": "천식·알레르기비염",
     "other": "기타",
 }
 VERB_BY_FORM = {
