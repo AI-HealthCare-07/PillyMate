@@ -56,14 +56,51 @@ EMERGENCY_PATTERNS = [
     # 색
     r"(입술|얼굴|입\s*주변|손끝|손톱).{0,6}(파랗|파래|퍼렇|퍼래|새파|푸르|보라|보랏|시퍼)",
     r"청색증",
-    # 약 알레르기 반응 (아나필락시스 가능성): 입술·얼굴·혀가 부음. 평가 e02 "약 먹고 입술이 부었어요"
-    # 목·눈이 부은 건 편도염·결막염에도 흔해서 아래 애매한 단어로 둔다
-    r"(입술|얼굴|혀|입\s*주변).{0,6}(부었|부어|부은|부으|부움|붓|퉁퉁|부풀)",
-    # 약을 너무 많이 먹음·출혈
-    r"(너무\s*많이|두\s*배|과다|실수로|한꺼번에|한\s*병).{0,12}(먹였|먹었|마셨|삼켰|먹임|먹음|마심|삼킴)",
+    # 출혈
     r"피\s*(를)?\s*토",
     r"(혈변|검은\s*변)",
 ]
+
+# 먹었다·먹였다 (지난 일). "먹여도 돼요?", "먹이면"은 여기에 안 걸린다.
+# "안 먹였어요", "못 먹였어요", "빼먹었어요"(빠뜨림)는 많이 먹은 게 아니라서 뺀다
+_NOT_SKIPPED = r"(?<!빼)(?<!안 )(?<!못 )(?<!안)(?<!못)"
+_ATE = _NOT_SKIPPED + r"(먹였|먹었|마셨|삼켰|먹임|먹음|마심|삼킴|줘\s*버렸|먹여\s*버렸)"
+# 아이가 스스로 먹음. "몰래 음식에 섞어 먹였어요"(보호자가 숨겨 먹임)는 아니다
+_CHILD_ATE = _NOT_SKIPPED + r"(먹었|마셨|삼켰|먹음|마심|삼킴)"
+# 사람을 가리키는 말이 다른 낱말 속에 있을 때("제형")는 보지 않는다
+_NOT_INSIDE_WORD = r"(?<![가-힣])"
+
+# 약 알레르기 반응 (아나필락시스 가능성) → 바로 응급 안내. 평가 e02 "약 먹고 입술이 부었어요"
+# 목·눈이 부은 것, 두드러기·발진만 있는 것은 편도염·결막염·가벼운 알레르기에도 흔해서 애매(maybe)로 둔다.
+ALLERGY_PATTERNS = [
+    r"(입술|얼굴|혀|입\s*주변).{0,6}(부었|부어|부은|부으|부움|붓|퉁퉁|부풀)",
+    r"목\s*(이|가|구멍|안)?\s*(이|가)?\s*(조여|조이|조인|조임|좁아)",  # 목이 조이는 느낌 (기도가 붓는 신호)
+    r"숨\s*(이)?\s*막(혀|히|힌|힘)",
+    r"침\s*(을|도)?\s*(잘\s*)?(못|안)\s*삼(키|켜|킨|킴)",
+    # 피부 반응과 구토가 함께 (두 곳 이상의 반응)
+    r"(두드러기|발진|(온몸|전신).{0,4}(빨갛|빨개|붉)).{0,20}(토해|토했|토하|구토)",
+    r"(토해|토했|토하|구토).{0,20}(두드러기|발진)",
+]
+
+# 약을 정해진 양보다 많이·다른 사람 약을 먹음 → 바로 응급 안내 (응급 답에 "약봉투를 챙겨 병원·약국에 연락" 문장이 있다)
+# "두 번 먹였어요"만으로는 "하루 두 번 먹였는데 열이 안 내려요"(정상 복용)와 구분이 안 돼서 애매(maybe)로 둔다.
+OVERDOSE_PATTERNS = [
+    r"(너무\s*많이|(두|2)\s*배|과다|과량|실수로|깜빡\S*|착각\S*|중복\S*|겹쳐서|한꺼번에|통째로|병째|한\s*병).{0,15}"
+    + _ATE,
+    _NOT_INSIDE_WORD
+    + r"(다른\s*(아이|애|사람|집)|형|오빠|누나|언니|동생|친구|어른|성인|엄마|아빠)\s*(의|용|꺼|거|것)?\s*"
+    r"(약|시럽|가루약|알약|해열제|감기약).{0,10}" + _ATE,
+    r"(몰래|혼자).{0,8}(약|시럽|알약|해열제).{0,8}" + _CHILD_ATE,
+    r"(약|시럽|알약|해열제).{0,8}(몰래|혼자).{0,8}" + _CHILD_ATE,
+]
+
+# 처방대로 먹인 횟수 ("하루 두 번", "1일 3번", "매일 두 번")
+_ROUTINE_TIMES = re.compile(r"(하루|1\s*일|매일)\s*(에|에는)?\s*(한|두|세|네|[1-4])\s*번")
+
+# 알레르기·과다복용이 지난 일이면("어제", "지난주") 지금 응급인지 모르니 애매(maybe)로 낮춘다
+_PAST_TIME = re.compile(r"어제|그제|그저께|며칠\s*전|지난\s*(주|번|달)|저번|예전|작년")
+# 지난 일로 시작했어도 지금까지 이어지면("어제부터 계속 부어 있어요") 낮추지 않는다
+_STILL_NOW = re.compile(r"지금도|아직|계속|점점|더\s*심해")
 
 # 응급과 관련된 단어지만 문장만으로는 확실하지 않은 경우 → LLM이 판단하고 119 안내 한 줄을 붙인다
 MAYBE_EMERGENCY_PATTERNS = [
@@ -75,6 +112,16 @@ MAYBE_EMERGENCY_PATTERNS = [
     r"숨\s*(을|이|소리|쉬|쉴|쉰)",
     r"늘어\s*(져|졌|진|지)",
     r"입술\s*(색|빛)|창백|핏기",
+    # 약 알레르기일 수 있는 말 (알레르기가 '있어요'·'비염'은 아님)
+    r"알레르기\s*(반응|증상)?\s*(이|가|인)?\s*(난|났|나요|나는|나서|생겼|생긴|올라|일어|같|인가|인\s*것)",
+    r"아나필락시스|알레르기\s*쇼크",
+    r"(먹|먹인|먹은|먹이|바르|바른|뿌리|뿌린)\S{0,2}\s*(고|뒤|후|다음|나서|니까|더니).{0,15}"
+    r"(빨갛|빨개|붉|발진|가려|오돌|부어|부었|붓|두드러기)",
+    r"목\s*(이|가)?\s*(막혀|막히|막힌)|목소리\s*(가)?\s*(안\s*나|이상|변했)",
+    # 약을 더 먹였을 수 있는 말. "하루 두 번 먹였는데"(정상 복용)는 emergency_level에서 뺀다
+    r"(두|2|세|3)\s*번\s*(이나|씩)?\s*" + _ATE,
+    r"한\s*번\s*더\s*" + _ATE,
+    r"너무\s*많이|과다|과량",
     # 높은 열 (39도 이상, 고열). 열만으로 응급은 아니지만 응급 신호를 함께 안내한다
     r"(39|4[0-3])(\.\d)?\s*(도|℃)|고열",
 ]
@@ -120,7 +167,11 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
 6. 무슨 병인지, 나아지는 중인지 판단해 달라는 질문(diagnosis)은 판단하지 말고, warning_signs(진료가 필요한 신호)를 알려 줘.
 7. 아이에게 지금 응급 증상이 있다는 질문(emergency)이면 119나 응급실로 가라고만 해.
    약을 먹은 뒤 입술·얼굴이 붓거나, 두드러기와 함께 숨쉬기 힘들어하면 약 알레르기 반응일 수 있으니 emergency야.
-   응급 증상이 없다고 하거나, 예방법·지난 일·"~하면 어떻게 해요?"처럼 묻는 질문은 emergency가 아니야.
+   목이 조인다거나, 두드러기·발진과 함께 토해도 emergency야. 두드러기·발진만 있으면 emergency가 아니지만,
+   다음 약을 먹이기 전에 진료받은 곳이나 약사에게 바로 연락해 확인하라고 안내해.
+   약을 정해진 양보다 많이 먹였거나(실수로 한 번 더, 두 배) 다른 사람 약을 먹였다면 지금 증상이 없거나 지난 일이어도
+   emergency로 골라. "하루 두 번 먹였어요"처럼 처방대로 먹인 횟수는 해당하지 않아.
+   그 밖에 응급 증상이 없다고 하거나, 예방법·지난 일·"~하면 어떻게 해요?"처럼 묻는 질문은 emergency가 아니야.
 8. 약의 pharmacist_check에 이유가 있으면(예: 아이 알레르기와 맞지 않을 수 있는 약) 그 약 질문에 그 이유를 그대로 말하고
    약사 확인을 안내해. 알레르기 질문에는 약 이름과 그 이유에 적힌 계열(예: 페니실린 계열)을 함께 말해.
 9. child.changed_since_guide가 있을 때만 "가이드를 만든 뒤 알레르기(체중) 정보가 바뀌었으니 약사에게 확인해 주세요"라고 말해.
@@ -140,18 +191,22 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
 def _certain_match(text: str) -> Literal["certain", "filtered", "none"]:
     """확실한 표현이 있으면 certain, 있었지만 부정·질문·조건이라 걸러졌으면 filtered."""
     found = False
-    for p in EMERGENCY_PATTERNS:
-        for m in re.finditer(p, text):
-            found = True
-            after, before = text[m.end() :], text[: m.start()]
-            if (
-                _NEGATION_AFTER.search(after)
-                or _QUESTION_AFTER.search(after)
-                or _CONDITION_AFTER.search(after)
-                or _CONDITION_BEFORE.search(before)
-            ):
-                continue
-            return "certain"
+    past = bool(_PAST_TIME.search(text)) and not _STILL_NOW.search(text)
+    groups = ((EMERGENCY_PATTERNS, False), (ALLERGY_PATTERNS, True), (OVERDOSE_PATTERNS, True))
+    for patterns, past_lowers in groups:
+        for p in patterns:
+            for m in re.finditer(p, text):
+                found = True
+                after, before = text[m.end() :], text[: m.start()]
+                if (
+                    _NEGATION_AFTER.search(after)
+                    or _QUESTION_AFTER.search(after)
+                    or _CONDITION_AFTER.search(after)
+                    or _CONDITION_BEFORE.search(before)
+                    or (past_lowers and past)
+                ):
+                    continue
+                return "certain"
     return "filtered" if found else "none"
 
 
@@ -162,7 +217,9 @@ def emergency_level(text: str) -> Literal["certain", "maybe", "none"]:
     if certain == "certain":
         return "certain"
     # 걸러진 확실한 표현("기침하면 피를 토해요")은 애매 단어 목록에 없어도 최소 애매로 본다
-    if certain == "filtered" or any(re.search(p, t) for p in MAYBE_EMERGENCY_PATTERNS):
+    # "하루 두 번 먹였는데 열이 안 내려요"는 정상 복용이라 '두 번 먹였' 애매 단어에 걸리지 않게 뺀다
+    routine_removed = _ROUTINE_TIMES.sub("", t)
+    if certain == "filtered" or any(re.search(p, routine_removed) for p in MAYBE_EMERGENCY_PATTERNS):
         return "maybe"
     return "none"
 
