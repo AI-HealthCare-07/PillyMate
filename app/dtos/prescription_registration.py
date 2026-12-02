@@ -45,6 +45,21 @@ class RegisteredMedication(BaseModel):
     is_user_edited: bool
     # 6번 상세에서만 채운다. 찾지 못했거나 조회하지 않았으면 null
     efficacy: MedicationEfficacy | None = None
+    # OCR이 약 이름을 자동 보정한 약만 채운다(ocr_value_snapshot). 보정하지 않았으면 둘 다 null.
+    # name은 지금 적용된 이름(보호자가 고르거나 고친 이름)이라 이 두 값과 다를 수 있다.
+    ocr_corrected_name: str | None = None  # 자동 보정된 이름
+    name_before_correction: str | None = None  # 처음 인식한 이름
+    # 약 이름 확인 단계 (서버에 저장된 OCR 값으로 정함, services/ocr_snapshot.name_review).
+    # none: 확인 없음 / notice: 보정 안내만 / required: 보호자가 확인해야 확정 가능(7번 name_checked)
+    name_review: Literal["none", "notice", "required"] = "none"
+    # code_confirmed(보험코드 품목과 같은 제품) | product_confirmed(코드 없이 상표·함량 그대로, 허가정보의 공식 제품 하나)
+    # | name_only(글자 비교로만 고침) | code_conflict(보험코드와 이름이 다른 제품). 확인할 것이 없으면 null
+    name_review_reason: str | None = None
+    # 항목별 신뢰도가 0.8 미만인(또는 값은 읽었는데 신뢰도가 없는) 칸 이름: name·dose_per_time·unit·daily_count·
+    # max_daily_count·total_days·usage. OCR이 항목별 신뢰도를 남기지 않은 예전 데이터는 null(화면은 low_confidence로 경고).
+    low_fields: list[str] | None = None
+    # 단위를 처방전·약봉투에서 읽지 않고 이름·제형으로 짐작했으면 true. 모르면 null
+    unit_inferred: bool | None = None
 
 
 class PrescriptionRegistrationResponse(BaseModel):

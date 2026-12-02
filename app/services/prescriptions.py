@@ -34,6 +34,7 @@ from app.services.drug_search import find_by_item_seq
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
 from app.services.guide.service import generate_guide
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
+from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,7 @@ MSG_NO_MED = "약을 1개 이상 입력해 주세요."
 MSG_AS_NEEDED = "필요할 때 먹는 약은 하루 복용 횟수를 비워 주세요."
 MSG_UNKNOWN_MED = "이 처방에 없는 약이 포함돼 있어요."
 MSG_UNKNOWN_DRUG = "목록에 없는 약이 있어요. 약을 다시 골라 주세요."
+MSG_NAME_UNCHECKED = "약 이름을 확인해 주세요"
 MSG_NOT_CONFIRMED = "처방을 먼저 확정해 주세요."
 MSG_GUIDE_FAILED = "가이드를 만들지 못했어요. 다시 시도해 주세요."
 MSG_NO_GUIDE = "아직 만든 가이드가 없어요."
@@ -98,8 +100,28 @@ def missing_fields(request: PrescriptionConfirmRequest) -> list[str]:
     return missing
 
 
+def unchecked_corrected_names(
+    p: Prescription, existing: dict[int, Medication], request: PrescriptionConfirmRequest
+) -> list[str]:
+    """이름 확인이 꼭 필요한데(name_review == required) 보호자가 확인하지 않은(name_checked=false) 약의 이름.
+
+    확인이 필요한지는 서버에 저장된 OCR 값(스냅샷·보험코드)으로 정한다(ocr_snapshot.name_review). 화면이 보낸 값은
+    '확인했는지'(name_checked)만 쓴다. 이미 확정한 처방을 다시 확정할 때와 새로 넣은 약은 보지 않는다.
+    """
+    if p.status == PrescriptionStatus.CONFIRMED:
+        return []
+    names = []
+    for m in request.medications:
+        if m.medication_id is None or m.name_checked:
+            continue
+        stored = existing[m.medication_id]
+        if name_review(stored)[0] == "required":
+            names.append((stored.ocr_value_snapshot or {}).get("name") or stored.name)
+    return names
+
+
 def medication_values(m: MedicationConfirmItem) -> dict[str, Any]:
-    data = m.model_dump(exclude={"medication_id"})
+    data = m.model_dump(exclude={"medication_id", "name_checked"})
     data["name"] = (m.name or "").strip()
     # 고른 제품의 성분은 보호자가 보낸 값이 아니라 허가정보에서 서버가 찾는다 (item_seq는 confirm()에서 이미 확인함)
     found = find_by_item_seq(m.item_seq) if m.item_seq else None
@@ -118,7 +140,8 @@ def efficacy_of(m: Medication) -> EfficacyResponse | None:
     found = efficacy_for(
         {
             "name": m.name,
-            "insurance_code": m.insurance_code,
+            # 보호자가 OCR이 읽은 줄과 다른 이름으로 바꿨으면 이전 약의 보험코드로 찾지 않는다 (ocr_snapshot)
+            "insurance_code": insurance_code_for_lookup(m),
             "unit": str(m.unit) if m.unit else None,
             "printed_class": bag.get("category"),
             "chart": bag.get("looks"),
@@ -205,7 +228,9 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
             "medication_id": m.id,
             "name": m.name,
             "name_on_prescription": name_on_prescription_of(m),
-            "insurance_code": m.insurance_code,  # 약 정보(reference)를 허가정보 성분 코드로 찾을 때 쓴다
+            # 약 정보(reference)를 허가정보 성분 코드로 찾을 때 쓴다.
+            # 보호자가 OCR이 읽은 줄과 다른 이름으로 바꿨으면 None (이전 약을 가리키지 않게, ocr_snapshot)
+            "insurance_code": insurance_code_for_lookup(m),
             # S-04에서 보호자가 고른 제품. 있으면 가이드가 이름으로 짐작하지 않고 이 제품으로 약 정보를 찾는다
             "item_seq": getattr(m, "item_seq", None),
             "picked_ingredient": getattr(m, "ingredient", None),
@@ -279,6 +304,9 @@ class PrescriptionService:
             raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_MED)
         if any(m.item_seq and find_by_item_seq(m.item_seq) is None for m in request.medications):
             raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_DRUG)
+        unchecked = unchecked_corrected_names(p, existing, request)
+        if unchecked:
+            raise HTTPException(status_code=HTTP_422, detail=f"{MSG_NAME_UNCHECKED}: {', '.join(unchecked)}")
 
         async with in_transaction():
             await self.repo.update_prescription(
