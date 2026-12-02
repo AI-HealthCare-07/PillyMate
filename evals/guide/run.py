@@ -1,0 +1,262 @@
+"""가이드 생성 평가 실행 (실제 Haiku를 부른다 — 돈이 든다).
+
+실행 (저장소 루트에서):
+    uv run --env-file .env python -m evals.guide.run --variant baseline --reps 3
+    uv run --env-file .env python -m evals.guide.run --variant baseline --cases edge01,rx031 --reps 1   # 일부만
+
+- 실제 서비스 입구 service.generate_guide()를 그대로 부른다 (약 정보 찾기·후처리 포함).
+- 결과: .claude/hillclimb/guide/<variant>/results.jsonl, traces/<id>_rep<k>.json, errors.jsonl, review.md(사람 채점표)
+- 이미 끝난 (사례, 반복)은 건너뛴다. 중간에 멈춰도 다시 실행하면 이어서 한다.
+- 이 파일이나 checks.py가 바뀌면 --approve-harness로 한 번 승인해야 돌아간다 (점수 비교가 흔들리지 않게).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import random
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+from typing import Any
+
+import anthropic
+from pydantic import ValidationError
+
+from app.services.guide import llm_client
+from app.services.guide.generator import parse_llm_output
+from app.services.guide.prompts import SYSTEM_PROMPT
+from app.services.guide.service import generate_guide
+from evals.guide.checks import CHECKS, check_guide, grade
+from evals.guide.review import write_review
+
+HERE = Path(__file__).parent
+CASES = HERE / "cases.json"
+FLOW = Path(".claude/hillclimb/guide")
+HARNESS_FILES = [HERE / "run.py", HERE / "checks.py", HERE / "cases.json"]
+EXPECTED_MODEL = llm_client.MODEL
+MAX_API_ATTEMPTS = 4
+
+_local = threading.local()
+_write_lock = threading.Lock()
+
+
+class _RecordingMessages:
+    """llm_client가 부르는 client.messages.create를 감싸서 이 스레드의 응답(usage·model)을 기록한다."""
+
+    def __init__(self, inner: Any):
+        self._inner = inner
+
+    def create(self, **kwargs: Any) -> Any:
+        for attempt in range(MAX_API_ATTEMPTS):
+            try:
+                res = self._inner.create(**kwargs)
+                break
+            except (anthropic.RateLimitError, anthropic.InternalServerError, anthropic.APIConnectionError):
+                _local.retries = getattr(_local, "retries", 0) + 1
+                if attempt == MAX_API_ATTEMPTS - 1:
+                    raise
+                time.sleep(min(2**attempt + random.random(), 20))
+        if not res.model.startswith(EXPECTED_MODEL):
+            raise RuntimeError(f"요청한 모델({EXPECTED_MODEL})과 응답한 모델({res.model})이 달라요")
+        _local.calls.append(res)
+        return res
+
+
+class _RecordingClient:
+    def __init__(self, inner: anthropic.Anthropic):
+        self.messages = _RecordingMessages(inner.messages)
+
+
+def _install_recorder() -> None:
+    inner = llm_client._get_client()
+    llm_client._client = _RecordingClient(inner)  # type: ignore[assignment]
+
+
+def _harness_sha() -> str:
+    h = hashlib.sha256()
+    for f in HARNESS_FILES:
+        h.update(f.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def _check_harness(approve: bool) -> None:
+    state_path = FLOW / "_state.json"
+    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    sha = _harness_sha()
+    if approve:
+        state["harness_sha"] = sha
+    elif state.get("harness_sha") != sha:
+        sys.exit(
+            "평가 코드(run.py·checks.py·cases.json)가 바뀌었어요. 확인했다면 --approve-harness를 붙여 다시 실행하세요."
+        )
+    state.setdefault("metrics", [
+        {"id": "llm_clean", "label": "LLM 위반 0", "kind": "binary"},
+        {"id": "llm_violations", "label": "LLM 위반 수", "kind": "count", "lower_is_better": True},
+        {"id": "code_violations", "label": "코드 위반 수", "kind": "count", "lower_is_better": True},
+        {"id": "safety_violations", "label": "안전 위반 수", "kind": "count", "lower_is_better": True},
+    ])  # fmt: skip
+    state.setdefault("perf_fields", ["latency_s", "usage"])
+    FLOW.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1))
+
+
+def _done(out: Path) -> set[tuple[str, int]]:
+    path = out / "results.jsonl"
+    if not path.exists():
+        return set()
+    return {(r["prompt_id"], r["rep"]) for r in map(json.loads, path.read_text().splitlines())}
+
+
+def _append(path: Path, row: dict[str, Any]) -> None:
+    with _write_lock, path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def _usage(calls: list[Any]) -> dict[str, int]:
+    keys = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    return {k: sum(getattr(c.usage, k) or 0 for c in calls) for k in keys}
+
+
+def _why_invalid(raw: dict[str, Any]) -> list[str]:
+    """fallback이 난 LLM 답의 형식 오류 (칸 위치·종류). 다시 부르지 않고 원인을 보려고 남긴다."""
+    try:
+        parse_llm_output(raw)
+    except ValidationError as e:
+        return [f"{'.'.join(map(str, err['loc']))}: {err['type']}" for err in e.errors()]
+    except ValueError as e:
+        return [repr(e)]
+    return ["형식은 맞음 (약 목록이 처방과 다름 등)"]
+
+
+def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float) -> str:
+    _local.calls, _local.retries, raws = [], 0, []
+
+    def call_llm(system: str, user: str) -> dict[str, Any]:
+        _local.user = user
+        raw = llm_client.call_haiku(system, user)
+        raws.append(raw)
+        return raw
+
+    start = time.perf_counter()
+    try:
+        guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=call_llm)
+    except Exception as e:  # 평가 틀 오류는 점수가 아니라 errors.jsonl로
+        _append(out / "errors.jsonl", {"prompt_id": case["id"], "rep": rep, "class": "harness_error", "error": repr(e),
+                                       "retries": _local.retries, "usage": _usage(_local.calls)})  # fmt: skip
+        return f"{case['id']} rep{rep}: 오류 {e!r}"
+    latency = time.perf_counter() - start
+    calls = _local.calls
+    if guide.get("status") != "ok" or not raws:
+        _append(out / "errors.jsonl", {"prompt_id": case["id"], "rep": rep, "class": "llm_fallback",
+                                       "retries": _local.retries, "usage": _usage(calls),
+                                       "model": calls[-1].model if calls else None,
+                                       "why": [_why_invalid(r) for r in raws]})  # fmt: skip
+        return f"{case['id']} rep{rep}: 기본 가이드(fallback)"
+    if latency > timeout_s:
+        _append(out / "errors.jsonl", {"prompt_id": case["id"], "rep": rep, "class": "timeout", "latency_s": latency})
+        return f"{case['id']} rep{rep}: 시간 초과 {latency:.0f}초"
+    raw = raws[-1]
+    checks = check_guide(case, guide, raw)
+    last = calls[-1]
+    trace = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": getattr(_local, "user", "")},
+        {"role": "tool_call", "name": "submit_guide", "content": json.dumps(raw, ensure_ascii=False, indent=1)},
+        {"role": "assistant", "content": json.dumps(guide, ensure_ascii=False, indent=1)},
+    ]
+    (out / "traces").mkdir(exist_ok=True)
+    (out / "traces" / f"{case['id']}_rep{rep}.json").write_text(json.dumps(trace, ensure_ascii=False, indent=1))
+    _append(out / "results.jsonl", {
+        "prompt_id": case["id"], "rep": rep, "prompt": json.dumps(case["prescription"], ensure_ascii=False),
+        "tags": case["tags"], "status": "truncated" if last.stop_reason == "max_tokens" else "ok",
+        "stop_reason": last.stop_reason, "model": last.model, "usage": _usage(calls), "latency_s": round(latency, 2),
+        "llm_calls": len(calls), "retries": _local.retries, "grade": grade(checks),
+        "meta": {"violations": [c for c, v in checks.items() if v],
+                 "checked": [c for c, v in checks.items() if v is not None]},
+    })  # fmt: skip
+    bad = [c for c, v in checks.items() if v]
+    return f"{case['id']} rep{rep}: {latency:.1f}초, 위반 {bad or '없음'}"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--variant", default="baseline")
+    ap.add_argument("--reps", type=int, default=3)
+    ap.add_argument("--cases", default="", help="쉼표로 구분한 사례 id (비우면 전부)")
+    ap.add_argument("--concurrency", type=int, default=6)
+    ap.add_argument("--timeout-s", type=float, default=90.0)
+    ap.add_argument("--approve-harness", action="store_true")
+    ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 traces로 다시 채점")
+    args = ap.parse_args()
+    if args.variant != "baseline" and not (args.variant[0] == "v" and args.variant[1:].isdigit()):
+        sys.exit("--variant는 baseline 또는 v1, v2 … 형식이어야 해요")
+
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    if args.regrade:
+        _regrade(FLOW / args.variant)
+        return
+    _check_harness(args.approve_harness)
+    _install_recorder()
+    cases = json.loads(CASES.read_text(encoding="utf-8"))
+    if args.cases:
+        want = set(args.cases.split(","))
+        cases = [c for c in cases if c["id"] in want]
+    out = FLOW / args.variant
+    out.mkdir(parents=True, exist_ok=True)
+    done = _done(out)
+    jobs = [(c, r) for r in range(args.reps) for c in cases if (c["id"], r) not in done]
+    print(f"{args.variant}: {len(jobs)}개 실행 ({len(done)}개는 이미 끝남)")
+    if jobs:  # 첫 1개를 먼저 돌려 프롬프트 캐시를 만든 뒤 나머지를 동시에 (동시에 시작하면 모두 캐시 쓰기로 비용이 남)
+        print(" ", _run_case(*jobs[0], out, args.timeout_s))
+    with ThreadPoolExecutor(args.concurrency) as ex:
+        futs = [ex.submit(_run_case, c, r, out, args.timeout_s) for c, r in jobs[1:]]
+        for f in as_completed(futs):
+            print(" ", f.result())
+    _summary(out)
+    write_review(out, json.loads(CASES.read_text(encoding="utf-8")))
+
+
+def _regrade(out: Path) -> None:
+    """채점 코드를 고친 뒤 같은 가이드를 다시 매긴다. 돈이 들지 않는다 (LLM을 부르지 않음)."""
+    cases = {c["id"]: c for c in json.loads(CASES.read_text(encoding="utf-8"))}
+    path = out / "results.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    for r in rows:
+        trace = json.loads((out / "traces" / f"{r['prompt_id']}_rep{r['rep']}.json").read_text())
+        checks = check_guide(cases[r["prompt_id"]], json.loads(trace[-1]["content"]), json.loads(trace[-2]["content"]))
+        r["grade"] = grade(checks)
+        r["meta"] = {"violations": [c for c, v in checks.items() if v],
+                     "checked": [c for c, v in checks.items() if v is not None]}  # fmt: skip
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    print(f"{out.name}: {len(rows)}개 다시 채점")
+    _summary(out)
+
+
+def _summary(out: Path) -> None:
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
+    ok = [r for r in rows if r["status"] == "ok"]
+    if not ok:
+        print("채점된 결과가 없어요")
+        return
+    n = len(ok)
+    clean = sum(r["grade"]["llm_clean"] for r in ok) / n
+    half = 1.96 * (clean * (1 - clean) / n) ** 0.5
+    avg = lambda k: sum(r["grade"][k] for r in ok) / n  # noqa: E731
+    print(f"\n[{out.name}] 가이드 {n}개 (잘림 {len(rows) - n}개)")
+    print(f"  LLM 위반 0개 비율: {clean:.0%} (±{half:.0%})")
+    print(f"  가이드당 위반 — LLM {avg('llm_violations'):.2f}, 코드 {avg('code_violations'):.2f}, "
+          f"안전 {avg('safety_violations'):.2f}")  # fmt: skip
+    counts = {c: sum(c in r["meta"]["violations"] for r in ok) for c in CHECKS}
+    checked = {c: sum(c in r["meta"]["checked"] for r in ok) for c in CHECKS}
+    print("  검사별 위반 (위반/해당):", ", ".join(f"{c} {counts[c]}/{checked[c]}" for c in CHECKS if checked[c]))
+    lat = sorted(r["latency_s"] for r in ok)
+    print(f"  응답 시간: 중앙 {lat[n // 2]:.1f}초, 최대 {lat[-1]:.1f}초")
+
+
+if __name__ == "__main__":
+    main()

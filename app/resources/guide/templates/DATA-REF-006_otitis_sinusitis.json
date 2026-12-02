@@ -27,6 +27,13 @@
           "source": "KDCA_ABX_FAQ",
           "needs_review": false,
           "source_check": "verified"
+        },
+        {
+          "id": "om.course.recheck",
+          "text": "항생제를 먹이기 시작하고 2~3일이 지나도 열이나 귀 통증이 계속되면 다시 진료를 받으세요.",
+          "source": "KSO_OM_2014",
+          "needs_review": false,
+          "source_check": "verified"
         }
       ]
     },
@@ -131,6 +138,10 @@
     "TODO_SOURCE": {
       "title": "출처 확보 필요 - 출처를 찾기 전에는 가이드에 넣지 않음",
       "url": null
+    },
+    "KSO_OM_2014": {
+      "title": "대한의사협회지 2015;58(7) 「유소아 중이염의 진단 및 치료」 (대한이과학회 2014 소아 중이염 진료지침)",
+      "url": "https://jkma.org/journal/view.php?viewtype=pubreader&number=511"
     }
   },
   "notes": "부비동염(J01)은 코 관리 문장이 필요하지만 소아 대상 공신력 있는 출처를 아직 못 찾음. 식염수 코 세척은 국가건강정보포털 감기 항목에서 '효과가 없거나 근거 불명확'으로 안내되어 넣지 않음.",
