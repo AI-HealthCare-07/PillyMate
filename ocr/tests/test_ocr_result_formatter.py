@@ -199,6 +199,31 @@ def test_bag_receipt_drug_name_typo_is_corrected():
     assert medication["name_before_correction"] == "멕시부펜시럽"
 
 
+def test_eye_drop_typo_is_corrected_before_dosage_form_is_decided():
+    # rx3_18: '점안액'을 '점인액'으로 읽으면 제형·경로를 몰라 가이드가 '먹였나요?'로 물었다 (M3 남은 문제 6번)
+    drug = {"코드": "653603021", "명칭": "토브렉스0.3%점인액/5mL/병", "1회투약량": 1, "1일투여횟수": 4,
+            "총투약일수": 5, "용법": "양쪽 눈", "신뢰도": 0.95}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["name"] == "토브렉스0.3%점안액"
+    assert medication["name_before_correction"] == "토브렉스0.3%점인액"
+    assert medication["name_on_prescription"] == "토브렉스0.3%점인액/5mL/병"  # 처방전 원래 글자는 그대로
+    assert (medication["dosage_form"], medication["route"], medication["unit"]) == ("EYE_DROP", "EXTERNAL", "방울")
+    assert medication["confidence"] == CORRECTED_NAME_CONFIDENCE
+
+
+def test_bag_unit_typo_in_drug_name_keeps_strength_number():
+    # bag3_16: '200㎍'을 '200yg'로 읽음. 단위 글자만 사전 표기로 바꾸고 숫자 200은 그대로
+    drug = {"명칭": "풀미코트터부헬러200yg", "1회용량": 1, "1일횟수": 2, "일수": 30, "신뢰도": 0.96}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert medication["name"] == "풀미코트터부헬러200㎍"
+    assert medication["name_before_correction"] == "풀미코트터부헬러200yg"
+    assert (medication["dosage_form"], medication["route"]) == ("ETC", "EXTERNAL")
+
+
 # ------------------------------------------------------------------ 약봉투 영수증 대체 경로의 신뢰도 (O4 C안)
 
 
