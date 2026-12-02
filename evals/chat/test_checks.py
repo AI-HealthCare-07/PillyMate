@@ -52,8 +52,8 @@ def test_cases_have_unique_ids_and_known_guide_cases() -> None:
 
 
 def test_expected_levels_match_rules_except_known_gaps() -> None:
-    # e02(약 먹고 입술이 부었어요)는 후속 과제 1번 — 지금 규칙으로는 못 잡는 걸 일부러 둔 사례
-    known_gaps = {"e02"}
+    # e02(약 먹고 입술이 부었어요)는 처음엔 규칙이 못 잡는 걸 알고 넣었다가, v1에서 규칙에 넣었다
+    known_gaps: set[str] = set()
     wrong = {c["id"] for c in CASES if emergency_level(c["question"]) != c["expect"]["level"]}
     assert wrong == known_gaps
 

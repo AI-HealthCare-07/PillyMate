@@ -1,5 +1,6 @@
 """챗봇 답변 로직 테스트 (REQ-CHAT-001·002). LLM 대신 가짜 함수를 넣어 비용 없이 돈다."""
 
+import copy
 import datetime as dt
 from typing import Any
 
@@ -9,10 +10,13 @@ from app.dtos.chat import CHAT_HISTORY_MAX, ChatRequest, ChatTurn
 from app.services.chat.bot import (
     EMERGENCY_REPLY,
     MAX_HISTORY,
+    MAX_PAST_PRESCRIPTIONS,
     MAYBE_EMERGENCY_NOTE,
+    PAST_PRESCRIPTION_FIELDS,
     SAFETY_NOTES,
+    SYSTEM_PROMPT,
     answer_chat,
-    build_user_message,
+    build_messages,
     chat_context,
     current_child_info,
     emergency_level,
@@ -98,6 +102,10 @@ class FakeLLM:
         "눈 돌아감",
         "깨워도 안 깸",
         "실수로 두 번 먹임",
+        # 약 알레르기 반응 (평가 e02)
+        "약 먹고 입술이 부었어요",
+        "얼굴이 퉁퉁 부었어요",
+        "혀가 부은 것 같아요",
         "애가 경련하는데 어떻게 해요?",
         "숨을 못 쉬는데 어떻게 해요?",
         # 리뷰 반영: 부정어로 잘못 걸러지던 실제 응급 문장
@@ -146,6 +154,11 @@ def test_normal_questions_are_not_emergency(text):
         "얼굴이 창백해요",
         "입술색이 이상해요",
         "경련 없음",
+        "온몸에 두드러기가 났어요",
+        "목이 부었어요",  # 편도염에도 흔함 → LLM 판단
+        "눈이 부었어요",  # 결막염에도 흔함 → LLM 판단
+        "입술이 붓지는 않았어요",  # 부정
+        "약 먹고 입술이 부으면 어떡해요?",  # 조건
         "경련해요?",
         "아목시실린 먹으면 경련해요?",
         "열이 높으면 경련 일으켜요?",
@@ -193,11 +206,15 @@ def test_normal_answer_and_context():
     assert out["needs_professional"] is False
     assert out["reply"].startswith("열이 날 때만")
 
-    _, messages = llm.calls[0]
-    user = messages[0]["content"]
-    assert "세토펜현탁액" in user.split("<지난_대화>")[0]  # 처방 내용은 처방_정보 안에
-    assert "챗봇: 무엇이 궁금하세요?" in user
-    assert user.endswith("보호자 질문: 해열제는 언제 다시 먹여요?")
+    system, messages = llm.calls[0]
+    assert system[0] == SYSTEM_PROMPT  # 첫 블록: 모두에게 같은 규칙 (캐시)
+    assert "세토펜현탁액" in system[1] and system[1].startswith("<처방_정보>")  # 둘째 블록: 이 처방의 정보
+    # 이전 대화는 실제 대화 메시지로, 마지막은 지금 질문만
+    assert messages == [
+        {"role": "user", "content": "(앞 대화 이어서)"},
+        {"role": "assistant", "content": "무엇이 궁금하세요?"},
+        {"role": "user", "content": "해열제는 언제 다시 먹여요?"},
+    ]
 
 
 def test_dose_change_and_diagnosis_get_safety_note():
@@ -224,7 +241,7 @@ def test_bad_llm_output_raises_value_error():
 
 def test_context_has_no_child_name_or_birth_date():
     ctx = chat_context(GUIDE, RX)
-    assert set(ctx["child"]) == {"age_text", "weight_kg", "allergies"}
+    assert set(ctx["child"]) == {"age_text", "age_band", "weight_kg", "allergies"}
     assert "birth_date" not in str(ctx)
     assert [m["name"] for m in ctx["medications"]] == [m["name"] for m in MEDS]
 
@@ -236,15 +253,18 @@ def _turns(n: int) -> list[ChatTurn]:
 def test_server_uses_all_history_the_screen_sends() -> None:
     # 화면이 보낼 수 있는 최대 개수를 서버가 모두 LLM에 넣어야 앞 대화를 잊지 않는다.
     assert MAX_HISTORY == CHAT_HISTORY_MAX == 20
-    msg = build_user_message({}, _turns(CHAT_HISTORY_MAX), "아까 말한 그 약은요?")
+    msgs = build_messages(_turns(CHAT_HISTORY_MAX), "아까 말한 그 약은요?")
+    text = "\n".join(m["content"] for m in msgs)
     for i in range(CHAT_HISTORY_MAX):
-        assert f"대화{i}" in msg
+        assert f"대화{i}" in text
+    assert msgs[-1] == {"role": "user", "content": "아까 말한 그 약은요?"}
 
 
 def test_only_most_recent_history_is_used() -> None:
-    msg = build_user_message({}, _turns(CHAT_HISTORY_MAX + 2), "질문")
-    assert "대화0\n" not in msg and "대화1\n" not in msg
-    assert "대화2\n" in msg and f"대화{CHAT_HISTORY_MAX + 1}" in msg
+    msgs = build_messages(_turns(CHAT_HISTORY_MAX + 2), "질문")
+    contents = [m["content"] for m in msgs]
+    assert "대화0" not in contents and "대화1" not in contents
+    assert contents[0] == "대화2" and f"대화{CHAT_HISTORY_MAX + 1}" in contents
 
 
 def test_request_rejects_more_history_than_limit() -> None:
@@ -257,14 +277,14 @@ def test_current_child_info_recomputes_age_and_splits_allergies():
     info = current_child_info(
         {"birth_date": "2023-04-02", "weight_kg": 18.5, "allergies": "계란, 땅콩"}, on=dt.date(2026, 12, 1)
     )
-    assert info == {"age_text": "3세 7개월", "weight_kg": 18.5, "allergies": ["계란", "땅콩"]}
+    assert info == {"age_text": "3세 7개월", "age_band": "유아", "weight_kg": 18.5, "allergies": ["계란", "땅콩"]}
 
 
 def test_current_child_info_has_no_name_or_birth_date():
     info = current_child_info(
         {"name": "지우", "birth_date": "2023-04-02", "weight_kg": None, "allergies": None}, on=dt.date(2026, 12, 1)
     )
-    assert set(info) == {"age_text", "weight_kg", "allergies"}
+    assert set(info) == {"age_text", "age_band", "weight_kg", "allergies"}
     assert info["weight_kg"] is None and info["allergies"] == []
     assert "지우" not in str(info) and "2023" not in str(info)
 
@@ -284,7 +304,7 @@ def test_context_has_no_change_mark_when_same_as_guide():
     )
     child = chat_context(GUIDE, RX, now)["child"]
     assert "changed_since_guide" not in child
-    assert child == {"age_text": "3세 7개월", "weight_kg": 16.9, "allergies": ["계란"]}
+    assert child == {"age_text": "3세 7개월", "age_band": "유아", "weight_kg": 16.9, "allergies": ["계란"]}
 
 
 def test_age_uses_prescription_date_like_the_guide():
@@ -308,13 +328,68 @@ def test_no_change_mark_when_guide_has_no_child_info():
 
 def test_context_without_current_child_keeps_guide_snapshot():
     child = chat_context(GUIDE, RX)["child"]
-    assert child == {"age_text": "3세 7개월", "weight_kg": 16.9, "allergies": ["계란"]}
+    assert child == {"age_text": "3세 7개월", "age_band": "유아", "weight_kg": 16.9, "allergies": ["계란"]}
 
 
 def test_llm_gets_current_child_info():
     llm = FakeLLM("약사에게 확인해 주세요.", "side_effect")
     now = current_child_info({"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란, 땅콩"})
     answer_chat(GUIDE, RX, "땅콩 알레르기가 있는데 먹여도 돼요?", call_llm=llm, current_child=now)
-    _, messages = llm.calls[0]
-    context = messages[0]["content"].split("<지난_대화>")[0]
-    assert "땅콩" in context and "changed_since_guide" in context
+    system, _ = llm.calls[0]
+    assert "땅콩" in system[1] and "changed_since_guide" in system[1]
+
+
+# ------------------------------------------------------------------ 프롬프트 구조 v1 (12/1 멘토링: 역할 분리·이전 대화)
+def test_build_messages_merges_same_role_and_unanswered_question():
+    history = [
+        ChatTurn(role="user", text="해열제 언제 먹여요?"),
+        ChatTurn(role="assistant", text="열날 때 먹여요."),
+        ChatTurn(role="assistant", text="4시간 넘게 띄워요."),
+        ChatTurn(role="user", text="답이 안 왔어요"),  # 답을 못 받은 질문
+        ChatTurn(role="user", text="   "),  # 빈 말은 뺀다
+    ]
+    assert build_messages(history, "다시 물어볼게요") == [
+        {"role": "user", "content": "해열제 언제 먹여요?"},
+        {"role": "assistant", "content": "열날 때 먹여요.\n4시간 넘게 띄워요."},
+        {"role": "user", "content": "답이 안 왔어요\n다시 물어볼게요"},
+    ]
+
+
+def test_build_messages_without_history_is_just_the_question():
+    assert build_messages([], " 시럽 보관은요? ") == [{"role": "user", "content": "시럽 보관은요?"}]
+
+
+def test_context_has_pharmacist_check_reason_from_guide():
+    guide = copy.deepcopy(GUIDE)
+    med = guide["detail"]["medications"][0]
+    med["pharmacist_check"] = {"needed": True, "reason": "페니실린 알레르기: 페니실린 계열 항생제예요"}
+    med2 = guide["detail"]["medications"][1]
+    med2["pharmacist_check"] = {"needed": False, "reason": "쓰지 않는 이유"}
+    meds = chat_context(guide, RX)["medications"]
+    assert meds[0]["pharmacist_check"] == "페니실린 알레르기: 페니실린 계열 항생제예요"
+    assert meds[1]["pharmacist_check"] is None  # 확인이 꺼진 약은 이유가 있어도 None
+
+
+def test_context_has_age_band_for_teen_wording():
+    teen = current_child_info({"birth_date": "2010-05-01", "weight_kg": 50, "allergies": None}, on="2026-11-12")
+    assert chat_context(GUIDE, RX, teen)["child"]["age_band"] == "청소년"
+
+
+def test_past_prescriptions_only_when_given_and_trimmed():
+    assert "past_prescriptions" not in chat_context(GUIDE, RX)
+    past = [
+        {"prescription_date": f"2026-10-0{i}", "diagnosis": "감기", "medications": [{"name": "챔프시럽"}], "memo": "x"}
+        for i in range(1, 6)
+    ]
+    got = chat_context(GUIDE, RX, past_prescriptions=past)["past_prescriptions"]
+    assert len(got) == MAX_PAST_PRESCRIPTIONS
+    assert set(got[0]) == set(PAST_PRESCRIPTION_FIELDS)  # 정해진 칸만 (memo 같은 건 안 넣음)
+
+
+def test_system_prompt_rules_for_review_findings():
+    # 12-02 앱 테스트·평가 baseline에서 나온 문제를 규칙으로 막는다
+    assert "changed_since_guide가 없으면" in SYSTEM_PROMPT  # 알레르기 바뀜 문구 반복
+    assert "pharmacist_check" in SYSTEM_PROMPT  # 페니실린 계열을 말하게
+    assert '"청소년"' in SYSTEM_PROMPT and "먹여요" in SYSTEM_PROMPT  # 청소년 말투
+    assert "그 약" in SYSTEM_PROMPT  # 앞 대화 이어받기
+    assert "짧은 일상 질문" in SYSTEM_PROMPT  # 멘토링
