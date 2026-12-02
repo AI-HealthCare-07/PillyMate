@@ -148,7 +148,29 @@ def build_life(guide: dict) -> list[str]:
             texts.append(f"{i['text']} ({note})" if note else i["text"])
     for f in guide.get("focus_points") or []:
         texts.extend(f.get("actions") or [])
-    return _unique(texts)[:MAX_LIFE]
+    kept: list[str] = []
+    for t in texts:
+        if t and not any(_similar(t, k) for k in kept):
+            kept.append(t)
+    return kept[:MAX_LIFE]
+
+
+SIMILAR_PAIR_RATIO = 0.8
+
+
+def _similar(a: str, b: str) -> bool:
+    """같은 안내인지: 짧은 문장의 두 글자 묶음 80% 이상이 긴 문장에 있으면 같은 말로 본다.
+
+    생활 안내 문장('…다시 오라고 한 날짜에는 꼭 진료를 받으세요.')과 관리 포인트 행동('다시 오라고 한 날짜에 꼭 진료를
+    받으세요.')이 글자만 조금 달라 둘 다 보이던 문제 (앱 테스트 12-02).
+    """
+    a, b = (re.sub(r"[^0-9A-Za-z가-힣]", "", t) for t in (a, b))
+    short, long_ = sorted((a, b), key=len)
+    if not short or short in long_:
+        return True
+    pairs = {short[i : i + 2] for i in range(len(short) - 1)}
+    other = {long_[i : i + 2] for i in range(len(long_) - 1)}
+    return bool(pairs) and len(pairs & other) / len(pairs) >= SIMILAR_PAIR_RATIO
 
 
 def build_med_tips(guide: dict) -> list[str]:

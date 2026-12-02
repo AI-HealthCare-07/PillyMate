@@ -21,6 +21,7 @@ from app.services.guide.drug_reference import build_references
 from app.services.guide.generator import (
     TEMPLATE_DIR,
     CallLLM,
+    allergy_cautions,
     allergy_flags,
     allergy_list,
     generate,
@@ -182,6 +183,7 @@ def generate_guide(
     guide = require_check_without_official_reference(guide, no_official)
     guide = apply_dur_age_alerts(guide, dur_alerts)
     guide = add_reference_sources(guide, references)
+    guide = apply_allergy_cautions(guide, allergy_cautions(allergies, meds), allergies)
     # 맨 마지막: 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     return fix_external_wording(guide)
 
@@ -599,6 +601,28 @@ def drop_unsupported_allergy_reasons(
             return any(w in ref for w in _DRUG_ALLERGY_WORDS)
 
         _filter_reasons(card, supported)
+    return guide
+
+
+def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], allergies: list[str]) -> dict[str, Any]:
+    """알레르기 규칙(ALLERGY_RULES)에 걸린 약은 코드 문장을 주의 맨 앞에 넣는다 (앱 테스트 12-02, 페니실린 알레르기).
+
+    LLM은 '페니실린 알레르기가 있으니 두드러기가 생기면 멈추고 진료받아요'처럼 먹어도 된다는 전제로 써서,
+    그 카드에서 아이 알레르기나 '알레르기'를 말하는 LLM 주의 문장은 뺀다.
+    생활 안내 메모(personal_note)에 아이 알레르기가 들어간 것도 뺀다 ('페니실린 알레르기가 있어 14일 동안 챙겨 주세요').
+    DUR 연령 금기 문장보다 앞에 오도록 apply_dur_age_alerts 뒤에 부른다.
+    """
+    words = [a for a in allergies if a]
+    for card in guide.get("medications", []):
+        fixed = cautions.get(card.get("medication_id"))
+        if not fixed:
+            continue
+        others = [c for c in card.get("cautions") or [] if "알레르기" not in c and not any(a in c for a in words)]
+        card["cautions"] = [fixed, *others][:MAX_CAUTIONS]
+    for sec in (guide.get("home_care") or {}).get("sections") or []:
+        for item in sec.get("items") or []:
+            if any(a in (item.get("personal_note") or "") for a in words):
+                item["personal_note"] = None
     return guide
 
 
