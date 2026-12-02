@@ -487,6 +487,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       // 브라우저 뒤로가기로 가드 기록이 빠졌어요 — 아직 이 화면이에요. 나갈지 물어봐요.
       if (g.pushed) {
         g.pushed = false;
+        setRetakeAsk(false);
         setLeaveAsk(() => () => back('upload'));
       }
     };
@@ -617,10 +618,11 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     setRetakeError('');
     setRetakeAsk(true);
   };
+  // 다시 찍기는 자기 확인 창 하나로 물어봐요(편집 중이면 그 창에서 안내해요). 실제로 화면을 떠날 때만 뒤로가기 가드를 빼요.
   const retakeKeep = () => {
     setRetakeAsk(false);
     clearConfirmEdits(prescriptionId);
-    go('upload');
+    dropGuardThen(() => go('upload'));
   };
   const retakeDelete = async () => {
     setRetakeBusy(true);
@@ -636,7 +638,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     forgetPrescriptionDrafts(prescriptionId, { keepInputs: true });
     setRetakeBusy(false);
     setRetakeAsk(false);
-    go('upload', undefined, { replace: true });
+    dropGuardThen(() => go('upload', undefined, { replace: true }));
   };
   const errorNote = formError && (
     <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-3 text-14 text-danger">{formError}</p>
@@ -646,7 +648,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       <>
         {errorNote && <div className="lg:hidden">{errorNote}</div>}
         <Button className="w-full" onClick={() => make()} disabled={saving}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
-        <Button variant="secondary" className="w-full" onClick={leaveWith(retake)} disabled={saving}>다시 찍기</Button>
+        <Button variant="secondary" className="w-full" onClick={retake} disabled={saving}>다시 찍기</Button>
       </>
     ),
     desktop: null,
@@ -742,7 +744,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
 
             {errorNote && <div className="hidden lg:block">{errorNote}</div>}
             <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
-              <Button variant="secondary" className="min-w-[140px]" onClick={leaveWith(retake)} disabled={saving}>다시 찍기</Button>
+              <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
               <Button className="min-w-[260px]" onClick={() => make()} disabled={saving}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
             </div>
           </div>
@@ -799,6 +801,9 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           ? '이 처방은 이미 확정돼 복약 일정이 있어요. 지우면 복약 기록과 알림도 함께 지워져요.'
           : '지금 읽은 결과는 확인 전 기록으로 남아 있어요. 지우지 않으면 다시 찍은 처방과 함께 두 건이 돼요.'}
       >
+        {editing && (
+          <p role="note" className="rounded-lg bg-mark-soft px-3.5 py-3 text-14 text-ink">고치던 약 카드의 내용은 아직 저장되지 않았어요. 다시 찍으면 그 카드에서 고친 내용이 사라져요.</p>
+        )}
         {retakeError && <p role="alert" className="text-14 font-medium text-danger">{retakeError}</p>}
         <div className="flex flex-col gap-2">
           <Button className="w-full" onClick={retakeDelete} disabled={retakeBusy}>{retakeBusy ? '지우는 중…' : '읽은 결과 지우고 다시 찍기'}</Button>
