@@ -214,13 +214,19 @@ def test_dose_unit_for_inhaler_and_each_nostril():
     assert generator.dose_text({**nasonex, "usage": "1일 1회 분무"}) == "1회 1번 뿌리기"
 
 
-def test_each_nostril_only_when_usage_matches_dose():
-    """용법 '각 1회'인데 처방 1회량이 2면 처방 숫자를 바꾸지 않는다 (프론트 doseCount.js와 같은 규칙)."""
-    m = {
-        "route": "외용",
-        "dosage_form": "비강분무제",
-        "unit": None,
-        "dose_per_time": 2,
-        "usage": "양쪽 콧구멍에 각 1회",
+def test_each_nostril_needs_nostril_word_in_usage():
+    """PR #72 리뷰: '각 N회'만 보면 '아침·저녁 각 1회'(하루 두 번)를 콧구멍마다로 잘못 읽고, '각 콧구멍에 2회'는 놓쳤다."""
+    m = {"route": "외용", "dosage_form": "비강분무제", "unit": None, "dose_per_time": 1}
+    cases = {
+        "아침·저녁 각 1회 분무": "1회 1번 뿌리기",
+        "1일 1회 각 콧구멍에 2회 분무": "1회 콧구멍마다 2번 뿌리기",
+        "양쪽 콧구멍에 각 1회 분무": "1회 콧구멍마다 1번 뿌리기",
+        "양쪽 코에 각 2번 뿌림": "1회 콧구멍마다 2번 뿌리기",
+        "1일 1회 분무": "1회 1번 뿌리기",
     }
-    assert generator.dose_text(m) == "1회 2번 뿌리기"
+    for usage, want in cases.items():
+        assert generator.dose_text({**m, "usage": usage}) == want, usage
+    # 처방 1회량 2가 양쪽 합이어도 용법의 콧구멍마다 횟수를 쓴다
+    assert (
+        generator.dose_text({**m, "dose_per_time": 2, "usage": "양쪽 콧구멍에 각 1회"}) == "1회 콧구멍마다 1번 뿌리기"
+    )

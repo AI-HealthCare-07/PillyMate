@@ -26,6 +26,7 @@ def test_diagnosis_words_pick_asthma_rhinitis_group():
 def test_conditions_of_asthma_and_rhinitis():
     assert generator.conditions_of({"diagnosis_user_input": "천식"}) == {"asthma"}
     assert generator.conditions_of({"diagnosis_user_input": "알레르기 비염"}) == {"rhinitis"}
+    assert generator.conditions_of({"diagnosis_user_input": "알레르기성 비염"}) == {"rhinitis"}
     assert generator.conditions_of({"diagnosis_user_input": "비염", "diagnosis_extracted": "J303,J459"}) == {
         "asthma",
         "rhinitis",
@@ -84,3 +85,33 @@ def test_rx40_guide_gets_asthma_rhinitis_life_tips():
     life = build_life(guide)
     assert len(life) >= 4
     assert not any("끙끙" in t for t in life)
+
+
+def test_rhinitis_without_allergy_evidence_uses_common_sentences_only():
+    """PR #72 리뷰: '급성 비염'·'비염'만 입력하면 알레르기 전용 문장(오래 관리, 원인 물질 피하기)이 나오던 문제."""
+    tpl = generator.load(TEMPLATE)
+    for diagnosis, codes in (("급성 비염", ""), ("비염", ""), ("만성 비염", ""), ("급성 비염", "J303")):
+        rx = {"diagnosis_user_input": diagnosis, "diagnosis_extracted": codes}
+        conditions = generator.conditions_of(rx)
+        assert conditions == {generator.OTHER_RHINITIS}, diagnosis
+        ids = _ids(generator.narrow_template(tpl, conditions))
+        assert ids == {"ar.clean", "ar.smoke", "ar.handwash", "ar.air"}, diagnosis
+    # '비염'이어도 질병분류기호 J30이면 알레르기비염
+    assert generator.conditions_of({"diagnosis_user_input": "비염", "diagnosis_extracted": "J303"}) == {"rhinitis"}
+    # '비염, 천식'은 천식 문장과 알레르기 공통 문장은 쓰고, 알레르기비염 전용 문장은 뺀다
+    both = _ids(generator.narrow_template(tpl, generator.conditions_of({"diagnosis_user_input": "비염, 천식"})))
+    assert {"ar.course.chronic", "ar.trigger", "asthma.course.plan"} <= both
+    assert not any(i.startswith("rhinitis.") for i in both)
+
+
+def test_acute_rhinitis_focus_points_have_no_allergy_only_item():
+    def fail(_s: str, _u: str) -> str:
+        raise ValueError("LLM 없이 기본 가이드")
+
+    child, rx, meds = _rx40()
+    rx = {**rx, "diagnosis_user_input": "급성 비염", "diagnosis_extracted": ""}
+    guide = service.generate_guide(child, rx, meds[3:], references={}, call_llm=fail)
+    focus_ids = {f["id"] for f in guide["focus_points"]}
+    assert "ar.focus.trigger" not in focus_ids and "asthma.focus.plan" not in focus_ids
+    life = " ".join(build_life(guide))
+    assert "알레르기 질환" not in life and "원인으로 확인된" not in life

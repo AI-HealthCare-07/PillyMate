@@ -26,7 +26,7 @@
       "url": null
     }
   },
-  "notes": "천식과 알레르기비염은 템플릿 하나를 같이 쓴다. 한쪽 수칙에만 있는 문장은 only_for(asthma·rhinitis)를 단다. 병명·질병분류기호(J45·J46 천식, J30 알레르기비염)로 어느 병인지 모르면 모든 문장을 쓴다. 근거는 KDCA 수칙 원문 하나(천식 7개, 알레르기비염 5개). 보건용 마스크는 원문에 있지만 어린 아이에게 맞는지 나이 기준을 원문에서 찾지 못해 넣지 않음. 위험 신호(진료·응급실)는 원문에 기준이 없어 공통 위험 신호만 씀.",
+  "notes": "천식과 알레르기비염은 템플릿 하나를 같이 쓴다. 한쪽 수칙에만 있는 문장은 only_for(asthma·rhinitis)를 달고, 알레르기 질환에만 맞는 문장(오래 관리, 원인 물질 피하기)은 only_for [asthma, rhinitis]를 단다. 알레르기비염은 병명에 '알레르기'가 있거나 질병분류기호 J30일 때만이다. '비염'·'만성 비염'만 입력했거나 '급성 비염'이면 알레르기인지 모르므로(rhinitis_other) 공통 문장(청결·환기, 담배 연기, 손 씻기, 미세먼지)만 쓴다 (PR #72 리뷰). 천식은 J45·J46. 근거는 KDCA 수칙 원문 하나(천식 7개, 알레르기비염 5개). 보건용 마스크는 원문에 있지만 어린 아이에게 맞는지 나이 기준을 원문에서 찾지 못해 넣지 않음. 위험 신호(진료·응급실)는 원문에 기준이 없어 공통 위험 신호만 씀.",
   "sections": [
     {
       "key": "recovery_course",
@@ -37,7 +37,11 @@
           "text": "알레르기 질환은 오래 관리해야 하는 병이에요. 증상이 나아져도 진료받은 곳의 안내대로 꾸준히 치료해 주세요.",
           "source": "KDCA_ALLERGY",
           "needs_review": false,
-          "source_check": "verified"
+          "source_check": "verified",
+          "only_for": [
+            "asthma",
+            "rhinitis"
+          ]
         },
         {
           "id": "asthma.course.plan",
@@ -73,7 +77,11 @@
           "text": "집먼지진드기·꽃가루·곰팡이·반려동물 털처럼 원인으로 확인된 것은 되도록 피해요.",
           "source": "KDCA_ALLERGY",
           "needs_review": false,
-          "source_check": "verified"
+          "source_check": "verified",
+          "only_for": [
+            "asthma",
+            "rhinitis"
+          ]
         },
         {
           "id": "ar.smoke",

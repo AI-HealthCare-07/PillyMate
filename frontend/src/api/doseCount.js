@@ -7,6 +7,17 @@
  */
 const INHALER_NAME = /할러|헬러|디스커스|엘립타|흡입기/;
 const NASAL_SPRAY_NAME = /나잘|스프레이|비강|점비/;
+/*
+ * 용법의 콧구멍마다 횟수. '콧구멍'(또는 '코')과 '각'이 붙어 있을 때만 봐요(app/services/guide/generator._EACH_NOSTRIL과 같아요).
+ * '양쪽 콧구멍에 각 1회 분무'·'1일 1회 각 콧구멍에 2회 분무' → 콧구멍마다, '아침·저녁 각 1회 분무' → 아님(하루 두 번)
+ */
+const EACH_NOSTRIL = /(?:콧구멍|코)에?\s*각\s*(\d+)\s*(?:회|번)|각\s*(?:콧구멍|코)에?\s*(\d+)\s*(?:회|번)/;
+
+/** 용법의 콧구멍마다 뿌리는 횟수('1'). 없으면 null */
+export function eachNostrilCount(usage) {
+  const found = String(usage ?? '').match(EACH_NOSTRIL);
+  return found ? found[1] ?? found[2] : null;
+}
 
 /** 숫자만 적힌 흡입기·코 스프레이 1회 양 → 횟수 글자. '2' → '2번 흡입', 용법 '양쪽 콧구멍에 각 1회' + '1' → '콧구멍마다 1번 뿌리기' */
 export function countDoseText(name, doseText, usage = '') {
@@ -15,7 +26,8 @@ export function countDoseText(name, doseText, usage = '') {
   const text = name ?? '';
   if (INHALER_NAME.test(text)) return `${value}번 흡입`;
   if (!NASAL_SPRAY_NAME.test(text)) return value;
-  // 용법의 콧구멍마다 횟수가 처방 숫자와 같을 때만 '콧구멍마다'를 붙여요(다르면 처방 숫자를 바꾸지 않게 그대로 둬요).
-  const each = String(usage ?? '').match(/각\s*(\d+)\s*(?:회|번)/)?.[1];
+  // 용법의 콧구멍마다 횟수가 처방 숫자와 같을 때만 '콧구멍마다'를 붙여요. 확인 화면은 이 글자의 앞 숫자를 저장하므로,
+  // 다르면 처방 숫자를 바꾸지 않게 그대로 두고 용법 칸에서 콧구멍마다 횟수를 보여요(가이드는 용법 숫자를 써요).
+  const each = eachNostrilCount(usage);
   return each === value ? `콧구멍마다 ${value}번 뿌리기` : `${value}번 뿌리기`;
 }
