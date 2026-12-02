@@ -82,7 +82,8 @@
           "귀",
           "통증"
         ],
-        "source_check": "verified"
+        "source_check": "verified",
+        "only_for": "otitis"
       },
       {
         "id": "om.focus.bottle",
@@ -97,7 +98,8 @@
         "max_months": 35,
         "boost_classes": [],
         "symptom_keywords": [],
-        "source_check": "revised"
+        "source_check": "revised",
+        "only_for": "otitis"
       },
       {
         "id": "om.focus.smoke",
@@ -110,7 +112,8 @@
         "needs_review": false,
         "boost_classes": [],
         "symptom_keywords": [],
-        "source_check": "verified"
+        "source_check": "verified",
+        "only_for": "otitis"
       },
       {
         "id": "om.focus.hand",
@@ -126,6 +129,21 @@
           "콧물",
           "기침"
         ],
+        "source_check": "verified",
+        "only_for": "otitis"
+      },
+      {
+        "id": "sinus.focus.smoke",
+        "title": "담배 연기 피하기",
+        "why": "간접흡연은 어린이 부비동염의 위험 요인으로 안내돼요.",
+        "actions": [
+          "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요."
+        ],
+        "source": "KDCA_SINUS",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [],
+        "only_for": "sinusitis",
         "source_check": "verified"
       }
     ],
@@ -319,6 +337,10 @@
     "KDCA_STOOL": {
       "title": "질병관리청 국가건강정보포털 「대변 이상」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5722"
+    },
+    "KDCA_SINUS": {
+      "title": "질병관리청 국가건강정보포털 「비부비동염」 (어린이 비부비동염 포함)",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=1101"
     }
   },
   "source_review": {
