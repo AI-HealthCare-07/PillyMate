@@ -43,3 +43,14 @@ def initialize(request: FixtureRequest) -> Generator[None, None]:
 @pytest_asyncio.fixture(autouse=True, scope="session")  # type: ignore[type-var]
 def event_loop() -> None:
     pass
+
+
+@pytest.fixture(autouse=True)
+def no_prefetched_mfds_sources(monkeypatch: pytest.MonkeyPatch) -> None:
+    """app/data의 미리 받은 식약처 원문 파일이 있어도 테스트 결과가 그 파일에 따라 바뀌지 않게, 기본은 빈 파일로 본다.
+
+    미리 받은 파일을 시험하는 테스트는 unreviewed_references(prefetched=...)·load_prefetched(path)로 직접 넣는다.
+    """
+    from app.services.guide import unreviewed_drug_reference
+
+    monkeypatch.setattr(unreviewed_drug_reference, "default_prefetched", unreviewed_drug_reference.PrefetchedSources)

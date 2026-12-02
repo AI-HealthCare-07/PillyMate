@@ -12,17 +12,25 @@
 - 가이드 전체 제한 시간(60초) 안에 LLM(최대 50초)이 돌아야 해서, 조회는 약끼리 동시에 하고 LOOKUP_BUDGET_SECONDS 안에
   끝난 것만 쓴다. 늦거나 실패한 약은 예전처럼 '참조 정보 없음'(약사 확인)이 된다.
 - 결과는 품목기준코드별로 메모리에 캐시한다 (찾음 7일, 못 찾음·오류 1시간). drug_efficacy.py와 같은 방식.
-- MFDS_API_KEY가 없으면 아무것도 하지 않는다 (테스트·키 없는 서버).
+- 소아 다빈도 약은 원문을 미리 받아 둔 파일(PREFETCHED_PATH, scripts/rag/prefetch_mfds_sources.py)을 먼저 본다.
+  파일에 있는 품목은 API를 부르지 않는다. 파일은 프로세스(워커)마다 처음 쓸 때 한 번만 읽는다.
+  파일이 없거나 깨졌으면 빈 것으로 보고 예전처럼 API로 간다 (가이드를 막지 않는다).
+  미리 받은 원문도 검수 전 정보라 요약 머리글·약사 확인 규칙은 같다.
+- MFDS_API_KEY가 없으면 API는 부르지 않는다 (테스트·키 없는 서버). 미리 받은 파일에 있는 약은 키가 없어도 쓴다.
 """
 
 from __future__ import annotations
 
+import gzip
+import json
 import logging
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -97,6 +105,101 @@ class UnreviewedSources:
 FetchSources = Callable[[str], "UnreviewedSources | None"]  # 품목기준코드 → 원문 (없으면 None)
 
 
+# ------------------------------------------------------------------ 미리 받은 원문 파일
+
+PREFETCHED_PATH = Path(__file__).resolve().parents[2] / "data" / "mfds_sources_prefetched.json.gz"
+PREFETCHED_FORMAT_VERSION = 1  # 파일 모양이 바뀌면 올린다. 다르면 파일을 쓰지 않는다
+
+
+@dataclass
+class PrefetchedSources:
+    """미리 받은 원문. items: 품목기준코드 → 원문, missing: 받아 봤지만 허가 문서가 없던 품목 (API도 같은 결과라 다시 부르지 않는다)."""
+
+    items: dict[str, UnreviewedSources] = field(default_factory=dict)
+    missing: frozenset[str] = frozenset()
+
+    def __len__(self) -> int:
+        return len(self.items) + len(self.missing)
+
+    def lookup(self, item_seq: str) -> tuple[bool, UnreviewedSources | None]:
+        """(파일에 이 품목이 있는지, 원문). 파일에 없으면 (False, None) → API로 간다."""
+        if item_seq in self.items:
+            return True, self.items[item_seq]
+        return item_seq in self.missing, None
+
+
+def sources_to_dict(src: UnreviewedSources) -> dict[str, Any]:
+    """원문 → 파일에 쓸 dict. summarize_unreviewed가 쓰는 칸만 남는다 (PermitDocument·EasyDrugInfo 그대로)."""
+    doc = src.doc
+    easy = src.easy
+    return {
+        "doc": {
+            "item_seq": doc.item_seq,
+            "item_name": doc.item_name,
+            "efficacy": doc.efficacy,
+            "sections": dict(doc.sections),
+            "storage_method": doc.storage_method,
+        },
+        "age_taboo": src.age_taboo,
+        "easy": {"item_seq": easy.item_seq, "item_name": easy.item_name, "sections": dict(easy.sections)}
+        if easy
+        else None,
+    }
+
+
+def sources_from_dict(data: dict[str, Any]) -> UnreviewedSources:
+    """파일의 dict → 원문. 칸이 모자라거나 모양이 다르면 KeyError·TypeError·AttributeError."""
+    d = data["doc"]
+    doc = PermitDocument(
+        item_seq=str(d["item_seq"]),
+        item_name=str(d["item_name"]),
+        efficacy=str(d.get("efficacy") or ""),
+        sections={str(k): str(v) for k, v in (d.get("sections") or {}).items()},
+        storage_method=str(d.get("storage_method") or ""),
+    )
+    e = data.get("easy")
+    easy = (
+        EasyDrugInfo(str(e["item_seq"]), str(e["item_name"]), {str(k): str(v) for k, v in e["sections"].items()})
+        if e
+        else None
+    )
+    return UnreviewedSources(doc, str(data.get("age_taboo") or ""), easy if easy and not easy.is_empty() else None)
+
+
+def load_prefetched(path: Path) -> PrefetchedSources:
+    """미리 받은 파일(.json.gz) 읽기. 없거나 깨졌거나 버전이 다르면 빈 것 (가이드는 API로 간다)."""
+    if not path.exists():
+        logger.info("미리 받은 식약처 원문 파일이 없어 API로 찾아요: %s", path)
+        return PrefetchedSources()
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            data = json.load(f)
+        if data.get("format_version") != PREFETCHED_FORMAT_VERSION:
+            logger.warning("미리 받은 식약처 원문 파일 버전이 달라 쓰지 않아요: %s", data.get("format_version"))
+            return PrefetchedSources()
+        items: dict[str, UnreviewedSources] = {}
+        for seq, entry in (data.get("items") or {}).items():
+            try:
+                src = sources_from_dict(entry)
+            except (KeyError, TypeError, AttributeError, ValueError):
+                logger.warning("미리 받은 원문 중 읽을 수 없는 품목은 빼요: %s", seq)
+                continue
+            if not src.doc.is_empty():
+                items[str(seq)] = src
+        missing = frozenset(str(m) for m in (data.get("missing") or []))
+    except (OSError, EOFError, ValueError, AttributeError, TypeError) as e:  # gzip·JSON이 깨짐, 모양이 다름
+        logger.warning("미리 받은 식약처 원문 파일을 읽지 못해 API로 찾아요: %s (%s)", path, e)
+        return PrefetchedSources()
+    logger.info("미리 받은 식약처 원문 %d품목 (허가 문서 없음 %d)", len(items), len(missing))
+    return PrefetchedSources(items, missing)
+
+
+@lru_cache(maxsize=1)
+def default_prefetched() -> PrefetchedSources:
+    """PREFETCHED_PATH를 프로세스마다 한 번만 읽는다."""
+    return load_prefetched(PREFETCHED_PATH)
+
+
 def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
@@ -164,7 +267,10 @@ _cache_lock = threading.Lock()
 
 
 def fetch_sources(item_seq: str) -> UnreviewedSources | None:
-    """품목 1개의 허가 문서·DUR·e약은요. 캐시가 있으면 그것을 쓴다. 허가 문서가 없으면 None."""
+    """품목 1개의 허가 문서·DUR·e약은요. 미리 받은 파일 → 캐시 → API 순서. 허가 문서가 없으면 None."""
+    known, prefetched = default_prefetched().lookup(item_seq)
+    if known:
+        return prefetched
     now = time.monotonic()
     with _cache_lock:
         hit = _cache.get(item_seq)
@@ -193,31 +299,51 @@ def lookup_enabled() -> bool:
     return bool(config.MFDS_API_KEY)
 
 
+Target = tuple[dict[str, Any], PermitItem, bool]  # (처방 약, 근거 품목, 처방된 그 제품인지)
+
+
+def _use_prefetched(targets: list[Target], prefetched: PrefetchedSources) -> tuple[dict[int, str], list[Target]]:
+    """미리 받은 파일에 있는 품목은 바로 요약하고, 파일에 없는 것만 API로 찾을 목록에 남긴다."""
+    refs: dict[int, str] = {}
+    to_fetch: list[Target] = []
+    for m, item, same in targets:
+        known, src = prefetched.lookup(item.item_seq)
+        if not known:
+            to_fetch.append((m, item, same))
+        elif src:
+            refs[m["medication_id"]] = summarize_unreviewed(src, same)
+    return refs, to_fetch
+
+
 def unreviewed_references(
     medications: list[dict[str, Any]],
     permit: PermitIngredientIndex | None = None,
     fetch: FetchSources | None = None,
     budget_seconds: float = LOOKUP_BUDGET_SECONDS,
+    prefetched: PrefetchedSources | None = None,
 ) -> dict[int, str]:
-    """{medication_id: 검수 전 요약}. 찾은 약만 들어간다. fetch는 테스트용(기본은 식약처 API)."""
-    if fetch is None:
-        if not lookup_enabled():
-            return {}
+    """{medication_id: 검수 전 요약}. 찾은 약만 들어간다. fetch·prefetched는 테스트용(기본은 식약처 API·PREFETCHED_PATH).
+
+    미리 받은 파일에 있는 품목은 fetch를 부르지 않고 바로 요약한다. 나머지만 예산 안에서 fetch로 찾는다.
+    """
+    prefetched = default_prefetched() if prefetched is None else prefetched
+    if fetch is None and lookup_enabled():
         fetch = fetch_sources
+    if fetch is None and not len(prefetched):
+        return {}
     permit = permit or default_permit_index()
     targets = [(m, *target_item(m, permit)) for m in medications]
-    targets = [(m, item, same) for m, item, same in targets if item]
-    if not targets:
-        return {}
+    refs, to_fetch = _use_prefetched([(m, item, same) for m, item, same in targets if item], prefetched)
+    if not to_fetch or fetch is None:
+        return refs
 
     pool = ThreadPoolExecutor(max_workers=MAX_WORKERS)
-    futures = {pool.submit(fetch, item.item_seq): (m, same) for m, item, same in targets}
+    futures = {pool.submit(fetch, item.item_seq): (m, same) for m, item, same in to_fetch}
     done, not_done = wait(futures, timeout=budget_seconds)
     pool.shutdown(wait=False, cancel_futures=True)  # 늦은 조회는 기다리지 않는다 (끝나면 캐시에 남는다)
     if not_done:
         logger.warning("식약처 약 정보 조회가 %.0f초 안에 끝나지 않은 약 %d개는 빼요", budget_seconds, len(not_done))
 
-    refs: dict[int, str] = {}
     for fut in done:
         m, same = futures[fut]
         try:
