@@ -10,7 +10,7 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { RxPaper } from '../components/rx/RxPaper.jsx';
 import { Highlight, LowConfidenceBanner } from '../components/rx/Highlight.jsx';
-import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, prepareOcrMed } from '../components/rx/meds.jsx';
+import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
 import { confirmPrescription, toConfirmItem } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { suggestDiseaseName } from '../data/diseaseCodes.js';
@@ -22,7 +22,7 @@ import { dateParts, fromKey, medKey, todayKey, useRecords } from '../state/recor
 import { useSelectedChild } from '../state/selectedChild.jsx';
 
 const MARKS = [[140, 186, 30], [190, 226, 22]];
-const countLow = (list) => list.reduce((n, m) => n + medFields.filter(([k]) => Boolean(m[k]?.low)).length, 0);
+const countLow = (list) => list.reduce((n, m) => n + medFields.filter(([k]) => needsFieldCheck(m[k])).length, 0);
 /** 빈 칸이 있는 약 수 — 알려만 주고, 가이드 만들기를 막지는 않아요. */
 const countWithBlank = (list) => list.filter((m) => !m.isNew && medFields.some(([k]) => isMissing(m, k))).length;
 
@@ -402,7 +402,13 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     shortDate: when ? `${when.month}월 ${when.day}일` : '날짜 미입력',
   };
   // 서버가 읽은 약 목록(OCR 결과)으로 시작해요. 숫자만 읽힌 1회 양에는 단위를 붙이고, 용법은 처방전이면 읽은 글 그대로(직접 입력), 약봉투면 드롭다운 값으로 둬요.
-  const [meds, setMeds] = useState(() => edits?.meds ?? rx.ocrMeds.map((m) => prepareOcrMed(m, sourceType)));
+  // 자동 보정된 약 이름은 보호자가 고르기 전까지 확정할 수 없어요. 이미 확정한 처방(다시 고치는 경우)은 그때 정한 이름을 확인한 것으로 봐요.
+  const [meds, setMeds] = useState(() => edits?.meds ?? rx.ocrMeds.map((m) => {
+    const med = prepareOcrMed(m, sourceType);
+    return serverStatus === 'CONFIRMED' && med.nameCheck
+      ? { ...med, nameCheck: { ...med.nameCheck, choice: med.nameCheck.conflict ? 'confirmed' : nameChoiceOf(med.nameCheck, med.name) } }
+      : med;
+  }));
   // 병명 — 보호자가 처방 올리기에서 적은 값이 먼저예요. 없으면 처방전 질병분류기호로 병명을 제안해요(보호자가 확인·수정).
   const suggestion = suggestDiseaseName(ocr.diagnosisCodes);
   // 처방 올리기에서 적은 병명은 등록 때 서버에 저장돼 상세의 병명(ocr.disease)으로 와요.
@@ -524,6 +530,13 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const addMed = () => setMeds((list) => [...list, emptyMed()]);
   const lowCount = countLow(meds);
   const blankCount = countWithBlank(meds);
+  // 자동 보정된 이름을 아직 고르지 않은 약 — 하나라도 있으면 확정 버튼을 막고 이유를 보여 줘요.
+  const pendingNames = meds.filter(needsNameCheck).length;
+  const showPendingName = () => {
+    const card = document.querySelector('[data-name-pending="true"]');
+    card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card?.querySelector('[role="radio"]')?.focus({ preventScroll: true });
+  };
   const saved = meds.filter((m) => !m.isNew);
 
   // 가이드를 못 만드는 이유는 알림창 대신 버튼 바로 위에 보여요. 앱 안 브라우저처럼 알림창이 안 뜨는 곳에서도 보이게요.
@@ -531,6 +544,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const make = async ({ skipOverlapCheck = false } = {}) => {
     if (saving || savingRef.current) return;
     setFormError('');
+    if (pendingNames > 0) {
+      fail(`아직 약 이름을 확인하지 않은 약이 ${pendingNames}개 있어요.`);
+      return;
+    }
     if (editingIds.size > 0) {
       fail('수정 중인 약 정보가 있습니다. 저장하거나 취소한 후 가이드를 만들어 주세요.');
       return;
@@ -640,6 +657,12 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     setRetakeAsk(false);
     dropGuardThen(() => go('upload', undefined, { replace: true }));
   };
+  const nameNote = pendingNames > 0 && (
+    <p role="status" className="flex items-center justify-between gap-3 rounded-lg border border-mark bg-mark-soft py-1 pl-3.5 pr-1 text-14 text-mark-ink">
+      <span className="min-w-0 py-1.5">아직 약 이름을 확인하지 않은 약이 {pendingNames}개 있어요.</span>
+      <button type="button" onClick={showPendingName} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold underline hover:bg-mark">확인하기</button>
+    </p>
+  );
   const errorNote = formError && (
     <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-3 text-14 text-danger">{formError}</p>
   );
@@ -647,7 +670,8 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     mobile: (
       <>
         {errorNote && <div className="lg:hidden">{errorNote}</div>}
-        <Button className="w-full" onClick={() => make()} disabled={saving}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+        {nameNote && <div className="lg:hidden">{nameNote}</div>}
+        <Button className="w-full" onClick={() => make()} disabled={saving || pendingNames > 0}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
         <Button variant="secondary" className="w-full" onClick={retake} disabled={saving}>다시 찍기</Button>
       </>
     ),
@@ -740,12 +764,19 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
             </Panel>
 
             <h3 className="mt-1 text-18 font-bold lg:mt-0 lg:text-20">약 {saved.length}개</h3>
-            <MedList meds={meds} onChange={updateMed} onAdd={addMed} onRemove={removeMed} onEditingChange={onEditingChange} />
+            {/* 단위를 처방전·약봉투에서 읽지 않고 약 정보로 자동 입력한 약이 있으면 목록 위에 한 번만 알려요(신뢰도 경고와 따로). */}
+            {meds.some((m) => m.unitGuessed) && (
+              <p role="note" className="-mt-2 rounded-lg bg-sunk px-3.5 py-3 text-14">
+                일부 복용 단위는 약품 정보를 바탕으로 자동 입력되었어요. 처방 내용과 비교해 주세요.
+              </p>
+            )}
+            <MedList meds={meds} onChange={updateMed} onAdd={addMed} onRemove={removeMed} onEditingChange={onEditingChange} docWithAnd={words.withAnd} docName={words.name} />
 
             {errorNote && <div className="hidden lg:block">{errorNote}</div>}
+            {nameNote && <div className="hidden lg:block">{nameNote}</div>}
             <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
               <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
-              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || pendingNames > 0}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
             </div>
           </div>
         </div>

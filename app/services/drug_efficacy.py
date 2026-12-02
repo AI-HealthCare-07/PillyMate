@@ -24,6 +24,8 @@ from typing import Any, Literal
 import httpx
 
 from app.core import config
+from app.services.guide.mfds_drug_info_api import permit_key
+from app.services.ocr_snapshot import insurance_code_for_lookup
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +203,8 @@ def _items_of(data: Any) -> list[dict[str, Any]]:
 
 
 async def _fetch_items(client: httpx.AsyncClient, query: str, limit: asyncio.Semaphore) -> list[dict[str, Any]]:
-    params = {"serviceKey": config.MFDS_API_KEY, "type": "json", "pageNo": 1, "numOfRows": 20, "item_name": query}
+    # .env에 Encoding 키('%2B…')를 넣어도 httpx가 다시 인코딩해 403이 나지 않게, 가이드 쪽과 같은 permit_key()로 푼 키를 쓴다
+    params = {"serviceKey": permit_key(), "type": "json", "pageNo": 1, "numOfRows": 20, "item_name": query}
     async with limit:
         res = await client.get(f"{config.MFDS_PERMIT_URL}/{DETAIL_OPERATION}", params=params)
     res.raise_for_status()
@@ -225,9 +228,17 @@ async def find_efficacy(
             result = efficacy_of_item(item) if item else None
             ttl = FOUND_TTL if result else MISS_TTL
         except (httpx.HTTPError, ValueError) as e:
-            logger.warning("약효 조회 실패 (%s): %s", query, e)
+            # 예외 문장(str(e))에는 요청 주소와 serviceKey가 들어 있어서 남기지 않고, 상태 코드·예외 종류만 남긴다
+            logger.warning("약효 조회 실패 (%s): %s", query, _safe_reason(e))
     _cache[key] = (time.monotonic() + ttl, result)
     return result
+
+
+def _safe_reason(error: Exception) -> str:
+    """로그용 실패 이유 — 인증키가 든 요청 주소 없이."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"HTTP {error.response.status_code}"
+    return type(error).__name__
 
 
 def enabled() -> bool:
@@ -240,5 +251,7 @@ async def efficacy_for_medications(medications: list[Any]) -> dict[int, Efficacy
         return {}
     limit = asyncio.Semaphore(MAX_CONCURRENT)
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-        results = await asyncio.gather(*(find_efficacy(client, limit, m.name, m.insurance_code) for m in medications))
+        results = await asyncio.gather(
+            *(find_efficacy(client, limit, m.name, insurance_code_for_lookup(m)) for m in medications)
+        )
     return {m.id: r for m, r in zip(medications, results, strict=True) if r}

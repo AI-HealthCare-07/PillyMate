@@ -49,6 +49,93 @@ const daysOf = (text) => {
   const n = value.match(/(\d+)\s*일/)?.[1] ?? value.match(/\d+/)?.[0];
   return n ? Number(n) : null;
 };
+/**
+ * 확정 API(7번)가 받는 범위 — app/dtos/prescriptions.py MedicationConfirmItem과 같아요(백엔드 검증은 그대로 둬요).
+ * - 1회 양 dose_per_time: 0보다 큰 숫자, 전체 7자리·소수 둘째 자리까지 → 최대 99999.99
+ * - 단위 unit: mL·포·정·캡슐·g·방울·개 (화면에서는 매·장도 개로 받아요)
+ * - 하루 횟수 daily_count·필요시 최대 횟수 max_daily_count: 정수 1~24
+ * - 기간 total_days: 정수 1~365
+ * 모두 비워도 돼요(확정 때 null).
+ */
+export const CONFIRM_LIMITS = {
+  dose: { max: 99999.99, integerDigits: 5, decimals: 2 },
+  count: { min: 1, max: 24 },
+  days: { min: 1, max: 365 },
+};
+
+// 단위를 치는 중인 글자 — 한글은 조합 중(ㅍ→포, ㅂ→바→방→방ㅇ→방우→방울 등)인 글자도 받아요. 저장할 때 단위를 다시 확인해요.
+const UNIT_TYPING = /^[mMlLgG포정캡슐방울개매장ㅍㅈㅋㅅㅂㅇㄱㅁ저캐스슈바우가마자]{0,3}$/;
+// 분수(1/2)를 소수보다 먼저 봐요. 분모 0은 받지 않아요.
+const DOSE_TYPING = /^(\d{1,3}\/(?:[1-9]\d{0,2})?|\d{1,5}(?:\.\d{0,2})?)?(\s?)(.*)$/;
+const DOSE_FINAL = new RegExp(`^(\\d{1,3}\\/[1-9]\\d{0,2}|\\d{1,5}(?:\\.\\d{1,2})?)\\s?${UNIT_PATTERN}?$`);
+// 흡입기·코 스프레이의 횟수 글자(doseCount.countDoseText: '2번 흡입', '콧구멍마다 1번 뿌리기'). 확정 때 parseDose가 앞 숫자만 읽어요.
+// 숫자 칸만 고쳐 쓰는 중('번 흡입' → '3번 흡입')에도 받도록 숫자는 비어 있어도 돼요.
+const COUNT_DOSE_TYPING = /^(?:콧구멍마다\s?)?(\d{0,5})번\s?(?:흡입|뿌리기)$/;
+const COUNT_DOSE_FINAL = /^(?:콧구멍마다\s?)?([1-9]\d{0,4})번\s?(?:흡입|뿌리기)$/;
+
+/** 숫자 글자가 범위 안인지 — 0으로 시작하는 수(0, 05)는 받지 않아요. 빈 글자는 입력 중이라 받아요. */
+const withinRange = (digits, { min, max }) => digits === '' || (!/^0/.test(digits) && Number(digits) >= min && Number(digits) <= max);
+
+/**
+ * 입력 중 글자를 받을지 — 1회 양(바르는 약 제외). 음수 기호·허용하지 않는 글자, 정수 6자리·소수 셋째 자리는 막아요.
+ * '5', '0.5', '1/2', '5mL', '2 포', '1/2정' 모양만. 붙여넣기도 같은 기준이에요.
+ */
+export function acceptDoseInput(text) {
+  if (COUNT_DOSE_TYPING.test(String(text ?? ''))) return true;
+  const match = String(text ?? '').match(DOSE_TYPING);
+  if (!match) return false;
+  const [, number = '', , unit] = match;
+  if (unit && !number) return false; // 단위만 먼저 쓰지 않아요
+  return UNIT_TYPING.test(unit);
+}
+
+/** 저장할 때 1회 양이 확정 API 범위 안인지. 비어 있으면 통과(선택 칸). */
+export function doseInputError(text, fallbackUnit) {
+  const value = String(text ?? '').trim();
+  if (!value) return '';
+  if (COUNT_DOSE_FINAL.test(value)) return '';
+  const { dose } = parseDose(value, fallbackUnit);
+  if (!DOSE_FINAL.test(value) || dose === null || dose > CONFIRM_LIMITS.dose.max) {
+    return '0보다 큰 양으로 적어 주세요. 예: 5mL, 1/2정';
+  }
+  return '';
+}
+
+/** 입력 중 글자를 받을지 — 하루 횟수. 필요시 약이 아니면 '3', '3번', '3회'만, 1~24. */
+export function acceptCountInput(text, asNeeded) {
+  const value = String(text ?? '');
+  if (asNeeded) {
+    // '필요할 때, 최대 4번' — 글자는 받되 음수 기호는 막고, 숫자는 1~24만
+    return !/-/.test(value) && /^[\d가-힣ㄱ-ㅎㅏ-ㅣ ,]*$/.test(value) && (value.match(/\d+/g) ?? []).every((n) => withinRange(n, CONFIRM_LIMITS.count));
+  }
+  const match = value.match(/^(\d{0,2})(\s?)(번|회|ㅂ|버|ㅎ|호)?$/);
+  return Boolean(match) && !(match[3] && !match[1]) && withinRange(match[1], CONFIRM_LIMITS.count);
+}
+
+/** 저장할 때 하루 횟수가 범위 안인지 */
+export function countInputError(text, asNeeded) {
+  const value = String(text ?? '').trim();
+  if (!value) return '';
+  if (asNeeded) return (value.match(/\d+/g) ?? []).every((n) => withinRange(n, CONFIRM_LIMITS.count)) ? '' : '최대 횟수는 1~24번 사이로 적어 주세요.';
+  return /^\d{1,2}\s?(번|회)?$/.test(value) && withinRange(value.match(/\d+/)[0], CONFIRM_LIMITS.count) ? '' : '하루 횟수는 1~24번 사이로 적어 주세요.';
+}
+
+/** 입력 중 글자를 받을지 — 기간. '5', '5일', '5일분', 1~365 */
+export function acceptDaysInput(text) {
+  const match = String(text ?? '').match(/^(\d{0,3})(\s?)(ㅇ|이|일|일ㅂ|일부|일분)?$/);
+  return Boolean(match) && !(match[3] && !match[1]) && withinRange(match[1], CONFIRM_LIMITS.days);
+}
+
+/** 저장할 때 기간이 범위 안인지 */
+export function daysInputError(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return '';
+  return /^\d{1,3}\s?(일|일분)?$/.test(value) && withinRange(value.match(/\d+/)[0], CONFIRM_LIMITS.days) ? '' : '기간은 1~365일 사이로 적어 주세요.';
+}
+
+/** 1회 양 글자에서 단위 부분('5mL' → 'mL', '1/2 정' → '정') — 자동 입력한 단위를 보호자가 바꿨는지 볼 때 써요. */
+export const doseUnitText = (text) => String(text ?? '').replace(/^[\d./\s]+/, '').trim();
+
 /** '필요할 때, 최대 4번' → 4 */
 const maxCountOf = (text) => {
   const n = String(text ?? '').match(/최대\s*(\d+)/)?.[1];
@@ -147,6 +234,8 @@ export function toConfirmItem(card) {
     dosage_form: card.dosageForm ?? inferred.dosageForm,
     // S-04에서 고른 제품. 안 골랐으면 null — 서버는 이름만 저장하고, 가이드는 예전처럼 이름으로 약 정보를 찾아요
     item_seq: card.itemSeq ?? null,
+    // 자동 보정된 약 이름을 보호자가 확인했는지(두 이름 중 고르거나 직접 고침). 서버도 확인하지 않은 보정 약은 확정하지 않아요.
+    name_checked: Boolean(card.nameCheck?.choice),
   };
 }
 
