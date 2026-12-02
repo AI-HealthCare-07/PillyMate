@@ -189,6 +189,9 @@ function medFacts(m, schedule, asNeededText, visitMeds) {
   };
 }
 
+// 바르는 약 제형 (가이드 dosage_form). 이 약은 1회 양 대신 '바르는 양'이라고 불러요.
+const SKIN_FORMS = new Set(['크림', '연고', '로션']);
+
 /** 약별 복용법 — 약 이름, 1회 양·하루·기간을 같은 칸에 맞추고, 용법·필요할 때는 따로 표시. 아래에 가이드 설명과 주의사항 */
 export function HowTo({ items, schedule = [], asNeeded, visitMeds }) {
   return (
@@ -197,7 +200,8 @@ export function HowTo({ items, schedule = [], asNeeded, visitMeds }) {
       <ul className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
         {items.map((m) => {
           const f = medFacts(m, schedule, asNeeded, visitMeds);
-          const cells = [['1회 복용량', f.dose], ['하루', f.perDay], ['기간', f.days]];
+          // 칸 이름은 확인 화면(meds.jsx)과 같게: '1회 양', 바르는 약은 '바르는 양'
+          const cells = [[SKIN_FORMS.has(m.form) ? '바르는 양' : '1회 양', f.dose], ['하루', f.perDay], ['기간', f.days]];
           return (
             <li key={m.name}>
               <article className="flex flex-col gap-3 px-4 py-4 lg:px-5">

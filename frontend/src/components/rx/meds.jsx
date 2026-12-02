@@ -6,6 +6,7 @@ import { Highlight, LowValue } from './Highlight.jsx';
 import { USAGE_MAX_LENGTH, USAGE_OPTIONS, initialUsage, usageMode } from '../../data/usageOptions.js';
 import { isAsNeeded } from '../../state/records.jsx';
 import { TOPICAL_DOSE_DEFAULT, cardDoseUnit, isTopical, withDoseUnit } from '../../api/prescriptionConfirm.js';
+import { countDoseText } from '../../api/doseCount.js';
 import { MIN_QUERY_LENGTH, searchDrugs } from '../../api/drugs.js';
 
 /** 약 카드 칸 — 1회 양·하루·기간·용법(확인 화면과 약 카드가 같이 써요). */
@@ -34,6 +35,7 @@ const fieldLabel = (med, k, label) => (k === 'dose' && isTopical(med) ? '바르�
 /**
  * 처음 불러올 때와 보호자가 저장할 때 1회 양을 다듬어요.
  * - 먹는 약: 숫자뿐이면('5') OCR 단위나 약 이름·제형으로 짐작한 단위를 붙여요('5mL').
+ * - 흡입기·코 스프레이: 단위를 짐작할 수 없으면 횟수로 보여요('2' → '2번 흡입').
  * - 바르는 약: 비어 있으면 '적당량(얇게)'으로 채워요. 숫자 양은 안내하지 않아요.
  */
 export function fillGuessedFields(med) {
@@ -41,7 +43,9 @@ export function fillGuessedFields(med) {
   if (isTopical(med)) {
     return doseText.trim() ? med : { ...med, dose: { ...med.dose, value: TOPICAL_DOSE_DEFAULT, mode: 'select' } };
   }
-  const dose = withDoseUnit(doseText, cardDoseUnit(med));
+  const unit = cardDoseUnit(med);
+  // 단위를 짐작할 수 없는 흡입기·코 스프레이는 횟수로 보여요('2' → '2번 흡입')
+  const dose = unit ? withDoseUnit(doseText, unit) : countDoseText(med.name, doseText, med.timing?.value);
   return dose === doseText ? med : { ...med, dose: { ...med.dose, value: dose } };
 }
 

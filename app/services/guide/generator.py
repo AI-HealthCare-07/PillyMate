@@ -280,8 +280,9 @@ def dose_text(m: dict) -> str:
     if form == "비강분무제" and not unit:
         # 처방전 1회량 '2'에 단위가 없으면 '1회 2'만 보이던 문제 (앱 테스트 12-02). 코 스프레이 숫자는 뿌리는 횟수다
         # 용법이 '양쪽 콧구멍에 각 1회'면 콧구멍마다 횟수다. '1번 뿌리기'만 쓰면 한쪽만 뿌릴 수 있다 (처방 40)
+        # 용법의 횟수가 처방 1회량과 같을 때만 붙인다 (다르면 처방 숫자를 그대로. 프론트 doseCount.js와 같은 규칙)
         each = _EACH_NOSTRIL.search(m.get("usage") or "")
-        if each:
+        if each and each.group(1) == str(_fmt(m["dose_per_time"])):
             return f"1회 콧구멍마다 {each.group(1)}번 뿌리기"
         return f"1회 {_fmt(m['dose_per_time'])}번 뿌리기"
     if form == "흡입제" and not unit and any(w in (m.get("name") or "") for w in INHALER_DEVICE_WORDS):

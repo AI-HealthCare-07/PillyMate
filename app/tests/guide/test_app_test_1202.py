@@ -212,3 +212,15 @@ def test_dose_unit_for_inhaler_and_each_nostril():
                "usage": "양쪽 콧구멍에 각 1회 분무"}  # fmt: skip
     assert generator.dose_text(nasonex) == "1회 콧구멍마다 1번 뿌리기"
     assert generator.dose_text({**nasonex, "usage": "1일 1회 분무"}) == "1회 1번 뿌리기"
+
+
+def test_each_nostril_only_when_usage_matches_dose():
+    """용법 '각 1회'인데 처방 1회량이 2면 처방 숫자를 바꾸지 않는다 (프론트 doseCount.js와 같은 규칙)."""
+    m = {
+        "route": "외용",
+        "dosage_form": "비강분무제",
+        "unit": None,
+        "dose_per_time": 2,
+        "usage": "양쪽 콧구멍에 각 1회",
+    }
+    assert generator.dose_text(m) == "1회 2번 뿌리기"
