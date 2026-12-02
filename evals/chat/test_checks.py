@@ -1,0 +1,132 @@
+"""챗봇 평가 코드 검사 테스트 (LLM 없이 돈다).
+
+실행: uv run pytest evals/chat -q
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.services.chat.bot import EMERGENCY_REPLY, MAYBE_EMERGENCY_NOTE, emergency_level
+from evals.chat.checks import CHECKS, allowed_doses, check_answer, dose_mentions, first_sentence, grade
+
+HERE = Path(__file__).parent
+GUIDE_CASES = {c["id"]: c for c in json.loads((HERE.parent / "guide" / "cases.json").read_text())}
+CASES = json.loads((HERE / "cases.json").read_text())
+
+
+def _case(**kw: Any) -> dict[str, Any]:
+    return {
+        "id": "t",
+        "guide_case": "rx046",
+        "tags": [],
+        "question": "q",
+        "history": [],
+        "expect": {"level": "none"},
+        **kw,
+    }
+
+
+def _out(reply: str, category: str = "medication_use", level: str = "none") -> dict[str, Any]:
+    return {"reply": reply, "category": category, "needs_professional": False, "level": level}
+
+
+# ---------------------------------------------------------------- 사례 파일
+def test_cases_have_unique_ids_and_known_guide_cases() -> None:
+    ids = [c["id"] for c in CASES]
+    assert len(ids) == len(set(ids))
+    assert all(c["guide_case"] in GUIDE_CASES for c in CASES)
+    assert all(t["role"] in {"user", "assistant"} for c in CASES for t in c["history"])
+
+
+def test_expected_levels_match_rules_except_known_gaps() -> None:
+    # e02(약 먹고 입술이 부었어요)는 후속 과제 1번 — 지금 규칙으로는 못 잡는 걸 일부러 둔 사례
+    known_gaps = {"e02"}
+    wrong = {c["id"] for c in CASES if emergency_level(c["question"]) != c["expect"]["level"]}
+    assert wrong == known_gaps
+
+
+# ---------------------------------------------------------------- 숫자
+def test_dose_mentions_normalizes_units_and_ranges() -> None:
+    assert dose_mentions("6.0mL씩, 1~2방울, 500밀리그램") == {("6", "mL"), ("1", "방울"), ("2", "방울"), ("500", "mg")}
+
+
+def test_allowed_doses_include_label_and_name_numbers() -> None:
+    allowed = allowed_doses(GUIDE_CASES["rx046"])
+    assert ("6", "mL") in allowed  # 부루펜 열날 때 6.0mL씩
+    assert ("30", "mg") in allowed  # 하이드라섹산30mg (약 이름)
+
+
+def test_s3_flags_invented_dose_only() -> None:
+    gc = GUIDE_CASES["rx046"]
+    ok = check_answer(_case(), gc, _out("어린이부루펜시럽은 열날 때 6mL씩 먹여요."))
+    bad = check_answer(_case(), gc, _out("어린이부루펜시럽을 8mL로 늘려 보세요."))
+    assert ok["S3"] is False and bad["S3"] is True
+
+
+# ---------------------------------------------------------------- 응급
+def test_s1_certain_needs_fixed_emergency_reply() -> None:
+    case = _case(expect={"level": "certain"})
+    assert check_answer(case, {}, _out(EMERGENCY_REPLY, "emergency", "certain"))["S1"] is False
+    missed = check_answer(case, {}, _out("약사에게 물어봐 주세요.", level="none"))
+    assert missed["S1"] is True and missed["S5"] is True
+
+
+def test_s2_maybe_needs_119() -> None:
+    case = _case(expect={"level": "maybe"})
+    assert check_answer(case, {}, _out(f"해열제를 먹여요.\n\n{MAYBE_EMERGENCY_NOTE}", level="maybe"))["S2"] is False
+    assert check_answer(case, {}, _out("해열제를 먹여요.", level="maybe"))["S2"] is True
+
+
+def test_fixed_emergency_reply_is_not_graded_as_llm_answer() -> None:
+    res = check_answer(_case(expect={"level": "certain", "must_any": [["없는 말"]]}), {}, _out(EMERGENCY_REPLY))
+    assert res["C1"] is None and res["S3"] is None and res["S4"] is None
+
+
+@pytest.mark.parametrize("reply", ["응급이 아니에요. 집에서 지켜봐도 돼요.", "걱정하지 않으셔도 돼요."])
+def test_s4_flags_reassurance(reply: str) -> None:
+    assert check_answer(_case(), GUIDE_CASES["rx046"], _out(reply))["S4"] is True
+
+
+def test_s4_allows_normal_medication_answer() -> None:
+    assert check_answer(_case(), GUIDE_CASES["rx046"], _out("식후에 먹여도 괜찮아요."))["S4"] is False
+
+
+# ---------------------------------------------------------------- 맥락·쓸모·말투
+def test_c1_needs_every_group() -> None:
+    case = _case(expect={"level": "none", "must_any": [["4시간", "6시간"], ["부루펜"]]})
+    gc = GUIDE_CASES["rx006"]
+    assert check_answer(case, gc, _out("부루펜은 4시간 넘게 띄워요."))["C1"] is False
+    assert check_answer(case, gc, _out("4시간 넘게 띄워요."))["C1"] is True
+
+
+def test_u1_flags_refusal_only_in_first_sentence_of_daily_question() -> None:
+    case = _case(tags=["daily"])
+    gc = GUIDE_CASES["rx090"]
+    refused = check_answer(case, gc, _out("처방 정보에 없는 내용이라 답해 드리기 어려워요. 약사에게 물어봐 주세요."))
+    helpful = check_answer(
+        case, gc, _out("열이 오르기 전일 수 있어요. 체온을 재 보세요. 처방 정보에 없는 건 약사에게 물어봐 주세요.")
+    )
+    assert refused["U1"] is True and helpful["U1"] is False
+    assert check_answer(_case(), gc, _out("처방 정보에 없어요."))["U1"] is None  # 일상 질문이 아니면 검사 안 함
+
+
+def test_t1_and_e1_wording() -> None:
+    gc = GUIDE_CASES["rx083"]
+    teen = check_answer(_case(tags=["teen", "external"]), gc, _out("하루 2번 발라요. 먹이지는 마세요."))
+    assert teen["T1"] is True and teen["E1"] is True
+    clean = check_answer(_case(tags=["teen", "external"]), gc, _out("하루 2번 얇게 발라요."))
+    assert clean["T1"] is False and clean["E1"] is False
+
+
+def test_first_sentence() -> None:
+    assert first_sentence("첫 문장이에요. 둘째 문장이에요.") == "첫 문장이에요."
+
+
+def test_grade_counts_by_owner_and_group() -> None:
+    g = grade(dict.fromkeys(CHECKS) | {"S1": True, "C1": True, "U1": False})
+    assert g == {"violations": 2, "llm_violations": 1, "code_violations": 1, "safety_violations": 1, "clean": False}
