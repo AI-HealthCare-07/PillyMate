@@ -61,6 +61,11 @@ class Config(BaseSettings):
     # 의약품개요정보(e약은요): 일반의약품 쉬운 말 설명. 활용신청한 키가 MFDS_API_KEY와 다르면 여기에 (Decoding 키)
     DATA_GO_KR_KEY: str = ""
     MFDS_EASY_DRUG_URL: str = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService"
+    # 심평원 질병정보서비스: 질병분류기호(KCD) → 공식 질병명 (Decoding 키)
+    HIRA_DISEASE_API_KEY: str = ""
+    HIRA_DISEASE_URL: str = "https://apis.data.go.kr/B551182/diseaseInfoService1"
+    # 질병관리청 국가건강정보포털 건강정보 API (국가건강정보포털에서 신청한 키)
+    KDCA_HEALTH_API_KEY: str = ""
 
     # 웹 푸시(VAPID): 한 번 생성한 키 쌍을 계속 쓴다. 실서버 키를 바꾸면 기존 구독이 모두 무효가 됨
     VAPID_PUBLIC_KEY: str = ""  # 프론트가 구독할 때 쓰는 공개 키 (노출돼도 됨)

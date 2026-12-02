@@ -40,6 +40,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
+from app.services.guide.kdca_home_care import kdca_home_care_template
 from app.services.guide.merge import interval_hours, interval_range_text
 from app.services.guide.prompts import SYSTEM_PROMPT
 
@@ -184,6 +185,7 @@ def build_context(
         )
     items = [
         {"template_item_id": i["id"], "section": s["key"], "text": i["text"]}
+        | ({"quote": True} if i.get("quote") else {})
         for s in home_care_template.get("sections", [])
         for i in s["items"]
         if usable(i, child["age_months"])
@@ -683,7 +685,9 @@ def assemble(  # noqa: C901
             add_tip(i, "약 관련 안내")
             continue
         sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": s_["title"], "items": []})
-        sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": p.personal_note})
+        # 질병관리청 원문 인용(quote) 문장은 고치지 않고 덧붙이지도 않는다 (공공누리 제4유형 변경금지)
+        note = None if i.get("quote") else p.personal_note
+        sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": note})
         use(i["source"], "생활 안내", i.get("needs_review", False))
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
@@ -761,7 +765,9 @@ def assemble(  # noqa: C901
         "needs_review_count": review_count,
         "checks": [
             "약 이름·용량·횟수·일수는 처방 그대로 넣었어요 (AI가 바꿀 수 없음)",
-            "생활 안내는 출처가 있는 템플릿 문장에서만 골랐어요 (템플릿 밖 문장은 버림)",
+            "생활 안내는 질병관리청 국가건강정보포털 원문 문장을 고치지 않고 골랐어요 (원문 밖 문장은 버림)"
+            if str(home_care_template.get("template_id", "")).startswith("KDCA-")
+            else "생활 안내는 출처가 있는 템플릿 문장에서만 골랐어요 (템플릿 밖 문장은 버림)",
             "위험 신호와 나이별 주의는 AI를 거치지 않고 템플릿에서 그대로 넣었어요",
             basis["cross_check"]["summary"],
         ],
@@ -905,12 +911,12 @@ def generate(
     """
     child = prepare_child(child, prescription.get("prescription_date"))
     if disease_group not in DISEASE_GROUPS or not (TEMPLATE_DIR / f"DATA-REF-006_{disease_group}.json").exists():
-        disease_group = "other"  # 천식·변비·외상 등 템플릿이 없는 질환 → 공통 위험 신호·나이별 주의만 쓴다
-    tpl = (
-        {"template_id": "none", "sections": []}
-        if disease_group == "other"
-        else narrow_template(load(f"DATA-REF-006_{disease_group}.json"), conditions_of(prescription))
-    )
+        disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
+    if disease_group == "other":
+        # 템플릿이 없으면 처방 질병분류기호로 질병관리청 원문 생활 안내 후보를 만든다. 문서가 없으면 공통 안내만 쓴다.
+        tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
+    else:
+        tpl = narrow_template(load(f"DATA-REF-006_{disease_group}.json"), conditions_of(prescription))
     user = build_context(child, prescription, medications, references, tpl)
     ids = {m["medication_id"] for m in medications}
     out: LLMGuideOutput | None = None

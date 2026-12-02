@@ -1,0 +1,157 @@
+"""질환 템플릿이 없는 병의 생활 안내 후보: 질병관리청 국가건강정보포털 원문 문장을 그대로 쓴다.
+
+흐름: 처방 질병분류기호 → 연결표(kdca_doc_map) → 미리 받은 원문(app/data/kdca_docs_prefetched.json)
+     → 생활 안내 절의 문장 → 코드 규칙으로 거르기 → home_care 템플릿과 같은 모양 → LLM이 id로 고른다.
+
+원문은 공공누리 제4유형(변경금지)이라 문장 글자를 고치지 않는다. 문장 앞의 글머리표(•)만 뗀다.
+LLM은 고르기만 하고, personal_note는 붙이지 않는다(generator.assemble이 quote 문장의 메모를 버린다).
+템플릿이 있는 병(감기·중이염 등)은 지금처럼 템플릿을 쓴다. 이 모듈은 disease_group == "other"일 때만 쓰인다.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from functools import cache
+from pathlib import Path
+
+from app.services.guide.kdca_doc_map import KdcaDoc, docs_for
+
+logger = logging.getLogger(__name__)
+
+PREFETCHED_PATH = Path(__file__).resolve().parents[2] / "data" / "kdca_docs_prefetched.json"
+KDCA_VIEW_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn={sn}"
+
+# 생활 안내에 쓰는 절 → (화면 분류 key, 분류 이름). 순서대로 후보를 만든다.
+USE_SECTIONS: dict[str, tuple[str, str]] = {
+    "요약문": ("summary", "꼭 기억할 것"),
+    "개요-경과 및 예후": ("course", "회복 과정"),
+    "치료": ("home", "집에서 돌보기"),
+    "치료-비약물 치료": ("home", "집에서 돌보기"),
+    "자가 관리": ("home", "집에서 돌보기"),
+    "생활습관 관리": ("home", "집에서 돌보기"),
+    "위험요인 및 예방": ("prevention", "예방"),
+    "예방": ("prevention", "예방"),
+    "예방 및 예방접종": ("prevention", "예방"),
+    "병원을 방문해야 하는 경우": ("see_doctor", "병원에 가야 할 때"),
+}
+
+# 이 말이 든 문장은 후보에서 뺀다.
+# - 아이가 아닌 사람 이야기, 다른 병 이야기
+# - 약·시술 이야기 (생활 안내가 아니라 처방·진료의 몫. 약 안내는 약 카드가 한다)
+# - 통계·연구처럼 보호자가 할 일이 아닌 문장
+DROP_WORDS = (
+    "성인", "임신", "임산부", "산모", "노인", "고령", "당뇨", "암종", "악성", "폐경",
+    "항생제", "스테로이드", "약물", "약제", "연고", "안약", "복용", "투여", "처방", "주사", "백신", "예방접종",
+    "아스피린", "아세트아미노펜", "이부프로펜", "해열제", "진통제", "항히스타민", "항바이러스", "인공눈물",
+    "벤조카인", "멘톨", "수액", "금연", "흡연", "음주", "알코올", "근무", "직장",
+    "수술", "절개", "시술", "마취", "조직검사", "검사",
+    "통계", "연구", "%", "보고되",
+    # 보호자가 읽기 어려운 전문 용어 (원문을 고칠 수 없으니 문장째 뺀다)
+    "마이봄샘", "육아종", "배농", "화농", "안검염", "탈민감", "기후요법", "기저 질환",
+)  # fmt: skip
+INFANT_WORDS = ("신생아", "영아", "수유", "모유", "분유", "기저귀", "젖병")  # 만 2세가 넘으면 뺀다
+TEEN_WORDS = ("콘택트렌즈", "렌즈")  # 만 13세 아래면 뺀다
+# 병을 설명하는 정의 문장 ('…은 …염증입니다', '…을 말합니다'): 집에서 할 일이 아니다
+DEFINITION = re.compile(r"(질환|염증|상태|증상|질병)(이며|입니다|이고|으로)|말합니다\.$|나뉩니다\.$")
+# 앞 문장에 기대는 문장 ('또한 …', '과거에는 …'): 혼자 떼어 놓으면 뜻이 달라진다
+LEAN_ON_PREV = re.compile(r"(또한|그러나|하지만|따라서|그래서|이는|이때|이 때|이 경우|이런 경우|과거에는)[ ,]")
+# 보호자가 할 일에 가까운 분류부터 둔다 (LLM 없이 만든 가이드는 이 순서대로 앞에서부터 쓴다)
+SECTION_ORDER = ("home", "prevention", "see_doctor", "course", "summary")
+MIN_LEN, MAX_LEN = 12, 150
+MAX_PER_DOC = 14
+MAX_TOTAL = 18
+
+
+@cache
+def load_prefetched(path: Path = PREFETCHED_PATH) -> dict[str, dict]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["docs"]
+    except (OSError, ValueError, KeyError) as e:
+        logger.warning("질병관리청 원문 파일을 읽지 못했어요: %s", type(e).__name__)
+        return {}
+
+
+def sentences(text: str) -> list[str]:
+    """절 글 → 문장. 문단(줄) 안에서 '다.'·'요.' 뒤에서 나눈다. 글자는 바꾸지 않고 글머리표만 뗀다."""
+    out = []
+    for line in text.split("\n"):
+        line = re.sub(r"^\s*(?:[•·\-*]|\d+[.)])\s*", "", line).strip()
+        out += [s.strip() for s in re.split(r"(?<=[다요]\.)\s+", line) if s.strip()]
+    return out
+
+
+def keep(sentence: str, age_months: int, doc: KdcaDoc) -> bool:
+    if not (MIN_LEN <= len(sentence) <= MAX_LEN) or not sentence.endswith("."):
+        return False
+    if re.search(r"[A-Za-z]{3,}", sentence) or any(w in sentence for w in DROP_WORDS):
+        return False  # 영어 의학 용어가 섞인 문장은 보호자에게 어렵다
+    if re.search(r"다음(과| 증상| 중|의)|아래(와|의)", sentence):
+        return False  # 원문의 목록·표를 가리키는 문장은 혼자 떼어 놓으면 뜻이 끊긴다
+    if DEFINITION.search(sentence) or LEAN_ON_PREV.match(sentence):
+        return False
+    if age_months >= 24 and any(w in sentence for w in INFANT_WORDS):
+        return False
+    if age_months < 156 and any(w in sentence for w in TEEN_WORDS):
+        return False
+    if doc.include and not any(w in sentence for w in doc.include):
+        return False
+    return not any(w in sentence for w in doc.exclude)
+
+
+def doc_items(doc: KdcaDoc, raw: dict, age_months: int) -> list[tuple[str, str, dict]]:
+    """[(분류 key, 분류 이름, item)]. 같은 문장은 한 번만 (요약문과 본문이 같은 말을 할 때가 많다).
+
+    SECTION_ORDER 순서로 MAX_PER_DOC개까지 (요약문이 앞 절이라도 '집에서 돌보기'가 먼저 자리를 잡는다).
+    """
+    out, seen = [], set()
+    for sec in raw.get("sections", []):
+        if sec["name"] not in USE_SECTIONS and sec["name"] not in doc.extra_sections:
+            continue
+        key, title = USE_SECTIONS.get(sec["name"], ("home", "집에서 돌보기"))
+        for s in sentences(sec["text"]):
+            norm = re.sub(r"\s+", "", s)
+            if norm in seen or not keep(s, age_months, doc):
+                continue
+            seen.add(norm)
+            item = {"id": f"kdca.{doc.sn}.{len(seen)}", "text": s, "source": f"KDCA-{doc.sn}", "quote": True}
+            out.append((key, title, item))
+    return sorted(out, key=lambda x: SECTION_ORDER.index(x[0]))[:MAX_PER_DOC]
+
+
+def kdca_home_care_template(
+    prescription: dict, age_months: int, prefetched: dict[str, dict] | None = None
+) -> dict | None:
+    """처방 질병분류기호로 원문 생활 안내 후보를 만든다. 쓸 문서·문장이 없으면 None."""
+    codes = [c.strip() for c in str(prescription.get("diagnosis_extracted") or "").split(",") if c.strip()]
+    if not codes:
+        return None
+    allergy_hint = "알레르기" in (prescription.get("diagnosis_user_input") or "")
+    prefetched = load_prefetched() if prefetched is None else prefetched
+    sections: dict[str, dict] = {}
+    sources: dict[str, dict] = {}
+    total = 0
+    for doc in docs_for(codes, age_months // 12, allergy_hint):
+        raw = prefetched.get(str(doc.sn))
+        if not raw:
+            continue
+        items = doc_items(doc, raw, age_months)[: MAX_TOTAL - total]
+        for key, title, item in items:
+            sections.setdefault(key, {"key": key, "title": title, "items": []})["items"].append(item)
+        if items:
+            total += len(items)
+            sources[f"KDCA-{doc.sn}"] = {
+                "title": f"질병관리청 국가건강정보포털 「{raw.get('title') or doc.sn}」 (공공누리 제4유형, 원문 인용)",
+                "url": KDCA_VIEW_URL.format(sn=doc.sn),
+            }
+        if total >= MAX_TOTAL:
+            break
+    if not sections:
+        return None
+    return {
+        "template_id": "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources),
+        "review_status": "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)",
+        "sections": sorted(sections.values(), key=lambda s: SECTION_ORDER.index(s["key"])),
+        "sources": sources,
+    }
