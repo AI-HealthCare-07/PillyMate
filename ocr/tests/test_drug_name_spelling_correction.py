@@ -263,6 +263,22 @@ def test_two_jamo_brand_typo_needs_insurance_code():
     assert correct_drug_name("광동클래리트로미아이신건조시럽125mg").corrected is False
 
 
+@pytest.mark.parametrize("read", ["토브렉스점안액", "토브렉스0.3%점안액", "토브렉스점안액0.3%"])
+def test_misread_code_does_not_turn_listed_drug_into_other_drug(read):
+    # 토브렉스 653603021의 숫자 하나를 잘못 읽은 653603001 = 토브라덱스점안액(스테로이드 복합). 이름이 이미 있는 약이면 그대로
+    assert correct_drug_name(read, insurance_code="653603001").name == read
+
+
+def test_listed_drug_name_is_not_changed_by_other_items_code():
+    dictionary = PermitDrugNameDictionary(
+        PermitDrugName(name=n, strength=(5.0, "mg"), edi_codes=(code,), class_name=None)
+        for n, code in [("가나다라정5mg", "111"), ("가나다리정5mg", "222")]
+    )
+
+    assert dictionary.correct("가나다라정5mg", insurance_code="222").corrected is False
+    assert dictionary.correct("가나다루정5mg", insurance_code="222").name == "가나다리정5mg"
+
+
 def test_unit_misreading_needs_single_dictionary_unit():
     dictionary = small_dictionary("가나다라정5mg", "가나다라정5mcg")
 

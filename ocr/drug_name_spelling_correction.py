@@ -185,6 +185,7 @@ class PermitDrugNameDictionary:
                 self.by_edi[code].append(entry)
         self._prefix_index = {}
         self._strength_index = None
+        self._product_words = None
 
     def prefixes(self, length):
         """사전 이름 앞 length글자 → 그 품목들. 길이마다 한 번만 만든다."""
@@ -208,6 +209,12 @@ class PermitDrugNameDictionary:
             self._strength_index = index
         return self._strength_index
 
+    def is_listed_product(self, name):
+        """함량 숫자·단위를 뺀 이름 낱말이 사전 품목과 같은지. '토브렉스점안액' ↔ '토브렉스0.3%점안액'"""
+        if self._product_words is None:
+            self._product_words = {product_words(e.name) for e in self.entries}
+        return product_words(name) in self._product_words
+
     def correct(self, name, insurance_code=None):
         """상표(R1·R4)를 먼저 고치고, 고친(또는 원래) 상표로 함량 뒤 단위(R2)·낱말(R3)을 고친다."""
         brand, rest = split_brand_and_rest(name or "")
@@ -226,6 +233,10 @@ class PermitDrugNameDictionary:
         """R1·R4. 고친 상표와 맞는 사전 품목, 고치지 않으면 (None, ())."""
         brand_key = compare_key(brand)
         if len(brand_key) < MIN_BRAND_LENGTH:
+            return None, ()
+        # 읽은 이름이 이미 있는 약이면 상표를 바꾸지 않는다. 보험코드를 잘못 읽어 다른 약을 가리켜도
+        # '토브렉스점안액'이 '토브라덱스점안액'(스테로이드 복합)으로 바뀌지 않게.
+        if self.is_listed_product(name):
             return None, ()
 
         if code_items:
@@ -335,6 +346,12 @@ def correct_tail(tail, same_unit):
     if len(close) != 1:
         return None
     return close[0]
+
+
+def product_words(name):
+    """함량 숫자·단위를 뺀 이름 낱말. '토브렉스0.3%점안액' → '토브렉스점안액'"""
+    brand, rest = split_brand_and_rest(compare_key(name))
+    return brand + split_strength_part(rest)[2]
 
 
 def close_enough(read, listed):
