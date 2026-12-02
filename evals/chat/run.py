@@ -153,6 +153,7 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
             history,
             call_llm=call_llm,
             current_child=child_now(gc, case),
+            past_prescriptions=case.get("past_prescriptions"),
         )
     except Exception as e:  # LLM 실패·형식 오류는 점수가 아니라 errors.jsonl로
         _append(out / "errors.jsonl", {"id": case["id"], "rep": rep, "error": repr(e), "usage": _usage(_local.calls)})

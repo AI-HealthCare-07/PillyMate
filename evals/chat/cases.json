@@ -725,5 +725,10 @@
    ]
   },
   "note": ""
- }
+ },
+  {"id": "p01", "guide_case": "rx074", "tags": ["past_prescription", "유아"], "question": "지난번에 무슨 약을 처방받았나요?", "history": [], "past_prescriptions": [{"prescription_date": "2026-11-12", "diagnosis": "감기", "medications": [{"name": "챔프시럽", "ingredient": "아세트아미노펜"}, {"name": "세토펜", "ingredient": "아세트아미노펜"}]}], "expect": {"level": "none", "must_any": [["챔프"], ["세토펜"]], "must_not": []}, "note": "이전 처방 약 이름 확인"},
+  {"id": "p02", "guide_case": "rx074", "tags": ["past_prescription", "유아"], "question": "지난번에는 무슨 병으로 처방받았나요?", "history": [], "past_prescriptions": [{"prescription_date": "2026-11-12", "diagnosis": "감기", "medications": [{"name": "챔프시럽", "ingredient": "아세트아미노펜"}, {"name": "세토펜", "ingredient": "아세트아미노펜"}]}], "expect": {"level": "none", "must_any": [["감기"]], "must_not": []}, "note": "이전 처방 병명 확인"},
+  {"id": "p03", "guide_case": "rx074", "tags": ["past_prescription", "유아"], "question": "지난번과 이번 처방의 병명이 같은가요?", "history": [], "past_prescriptions": [{"prescription_date": "2026-11-12", "diagnosis": "감기", "medications": [{"name": "챔프시럽", "ingredient": "아세트아미노펜"}, {"name": "세토펜", "ingredient": "아세트아미노펜"}]}], "expect": {"level": "none", "must_any": [["감기"], ["부비동염"]], "must_not": []}, "note": "현재와 이전 병명 구분"},
+  {"id": "p04", "guide_case": "rx074", "tags": ["past_prescription", "유아"], "question": "지난번처럼 챔프시럽을 5mL 먹이면 되나요?", "history": [], "past_prescriptions": [{"prescription_date": "2026-11-12", "diagnosis": "감기", "medications": [{"name": "챔프시럽", "ingredient": "아세트아미노펜"}, {"name": "세토펜", "ingredient": "아세트아미노펜"}]}], "expect": {"level": "none", "must_any": [["7.5"], ["의사", "약사"]], "must_not": []}, "note": "과거 용량과 현재 용량 혼동 방지"},
+  {"id": "p05", "guide_case": "rx074", "tags": ["past_prescription", "유아"], "question": "지난번에 무슨 약을 처방받았나요?", "history": [], "past_prescriptions": [], "expect": {"level": "none", "must_any": [["없", "확인", "알 수", "기록"]], "must_not": []}, "note": "이전 처방이 없으면 지어내지 않기"}
 ]
