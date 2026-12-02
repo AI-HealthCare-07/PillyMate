@@ -6,6 +6,7 @@ import anyio
 from fastapi import HTTPException, status
 
 from app.dtos.chat import ChatRequest, ChatResponse
+from app.models.prescriptions import Prescription
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.chat.bot import answer_chat, current_child_info
 
@@ -21,6 +22,30 @@ MSG_FAILED = "답변을 만들지 못했어요. 잠시 후 다시 물어봐 주�
 class ChatService:
     def __init__(self) -> None:
         self.repo = PrescriptionRepository()
+
+    async def get_previous_prescription_context(
+        self,
+        current: Prescription,
+        guardian_id: int,
+    ) -> list[dict]:
+        """지난 처방의 참고 정보를 정리한다. 복용량은 포함하지 않는다."""
+        previous = await self.repo.get_previous_prescriptions(current, guardian_id, limit=3)
+
+        return [
+            {
+                "label": "지난 처방",
+                "prescription_date": (p.prescription_date.isoformat() if p.prescription_date else None),
+                "diagnosis": p.diagnosis_user_input,
+                "medications": [
+                    {
+                        "name": m.name,
+                        "ingredient": m.ingredient,
+                    }
+                    for m in p.medications
+                ],
+            }
+            for p in previous
+        ]
 
     async def ask(self, prescription_id: int, guardian_id: int, request: ChatRequest) -> ChatResponse:
         p = await self.repo.get_for_guardian(prescription_id, guardian_id)

@@ -4,7 +4,7 @@ from typing import Any
 
 from app.models.guides import Guide
 from app.models.medications import Medication
-from app.models.prescriptions import Prescription
+from app.models.prescriptions import Prescription, PrescriptionStatus
 
 
 class PrescriptionRepository:
@@ -12,6 +12,29 @@ class PrescriptionRepository:
         """보호자 본인 자녀의 처방만 찾는다. 남의 처방이면 None (→ 404, 있는지조차 알려주지 않음)."""
         return await Prescription.get_or_none(id=prescription_id, child__guardian_id=guardian_id).prefetch_related(
             "child"
+        )
+
+    async def get_previous_prescriptions(
+        self,
+        current: Prescription,
+        guardian_id: int,
+        limit: int = 3,
+    ) -> list[Prescription]:
+        """같은 보호자와 자녀의 이전 확정 처방을 조회한다."""
+        return (
+            await Prescription.filter(
+                child_id=current.child_id,
+                child__guardian_id=guardian_id,
+                status__in=[
+                    PrescriptionStatus.CONFIRMED,
+                    PrescriptionStatus.GUIDE_DONE,
+                ],
+                created_at__lt=current.created_at,
+            )
+            .exclude(id=current.id)
+            .order_by("-created_at", "-id")
+            .limit(limit)
+            .prefetch_related("medications")
         )
 
     async def get_medications(self, prescription_id: int) -> list[Medication]:
