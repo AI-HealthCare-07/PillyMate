@@ -113,7 +113,7 @@ def _usage(calls: list[Any]) -> dict[str, int]:
     return {k: sum(getattr(c.usage, k, 0) or 0 for c in calls) for k in keys}
 
 
-def _fake_llm(system: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+def _fake_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
     """--fake: 돈 안 드는 시험 실행용. 평가 틀이 끝까지 도는지만 본다."""
     return {"answer": "처방전과 약봉투를 확인하거나 약사에게 물어봐 주세요.", "category": "medication_use"}
 
@@ -138,7 +138,7 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
     view = guides[case["guide_case"]]["view"]
     real = _fake_llm if fake else bot.default_call_llm
 
-    def call_llm(system: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+    def call_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
         seen["system"], seen["messages"] = system, messages
         seen["raw"] = real(system, messages)
         return seen["raw"]
