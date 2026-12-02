@@ -167,34 +167,18 @@ CLASS_LABEL_BY_PREFIX: dict[str, str] = {
     "61": "항생제",  # 61x 항생물질제제
 }
 
+
 # ATC 코드 → 화면 낱말은 조회 경로와 같은 표(drug_efficacy.ATC_LABELS, label_from_atc)를 쓴다.
 # 그래야 같은 약이 확정 응답과 조회 응답(홈 배지)에서 같은 낱말로 나온다. 표에 없는 코드는 짐작하지 않는다(None).
-
-# 조회 표에 아직 없는 계열만 담은 보충 표. label_from_atc가 None일 때만 본다.
-# 조회 표(drug_efficacy.ATC_LABELS)에 들어가면 여기서 지울 것 (test_drug_lookup_atc_labels가 실패해서 알려 준다).
-ATC_LABELS_MISSING_FROM_QUERY_TABLE: dict[str, str] = {
-    "A01AB": "구강소독제",  # 클로르헥시딘 가글 등 — 삼키는 약이 아니다
-    "R02AA": "인후소독제",  # 헥사메딘액(클로르헥시딘) 등 목 가글 — 삼키는 약이 아니다
-}
-
-
-def _label_of_one_atc(code: str) -> str | None:
-    label = label_from_atc(code)
-    if label:
-        return label
-    prefix = max((p for p in ATC_LABELS_MISSING_FROM_QUERY_TABLE if code.startswith(p)), key=len, default=None)
-    return ATC_LABELS_MISSING_FROM_QUERY_TABLE[prefix] if prefix else None
-
-
 def atc_label(atc_code: str | None) -> str | None:
     codes = re.findall(r"[A-Z]\d{2}[A-Z0-9]*", _nfkc(atc_code or "").upper())
     # 한 칸에 코드가 여러 개면 모두 같은 분류일 때만 쓴다. 표에 없는 코드(None)가 섞여도 쓰지 않는다.
-    labels = {_label_of_one_atc(code) for code in codes}
+    labels = {label_from_atc(code) for code in codes}
     return labels.pop() if len(labels) == 1 else None
 
 
 # 화면 낱말 → 약봉투 효능 문장에 하나는 들어 있어야 하는 말. 문장이 있는데 하나도 없으면 분류를 버린다.
-# 키는 label_from_atc·보충 표·class_label이 돌려주는 낱말과 글자가 같아야 한다. 표에 없는 낱말은 거르지 않는다.
+# 키는 label_from_atc·class_label이 돌려주는 낱말과 글자가 같아야 한다. 표에 없는 낱말은 거르지 않는다.
 EFFICACY_WORDS: dict[str, list[str]] = {
     "항생제": ["세균", "감염", "항생", "폐렴", "균"],
     "해열진통제": ["열", "통증", "아픔", "진통"],
@@ -202,9 +186,8 @@ EFFICACY_WORDS: dict[str, list[str]] = {
     "가래약(거담제)": ["가래"],
     "항히스타민제": ["알레르기", "가려", "콧물", "두드러기"],
     "해열진통소염제": ["열", "통증", "염증", "아픔"],
-    # M01A 중 AE가 아닌 약. 예전에 '해열진통소염제'로 묶였을 때의 낱말을 그대로 옮겼다.
-    # TODO(검수): 이 약들에 '열'이 맞는 확인 낱말인지 표 담당 확인 필요.
-    "소염진통제": ["열", "통증", "염증", "아픔"],
+    # M01A 중 AE가 아닌 약. 해열 목적 약이 아니라서 '열'은 확인 낱말에서 뺐다.
+    "소염진통제": ["통증", "염증", "아픔"],
     "기침약(진해제)": ["기침"],
     "정장제": ["장", "설사", "변"],
     "구강소독제": ["입", "구강", "목", "가글", "헹", "소독"],

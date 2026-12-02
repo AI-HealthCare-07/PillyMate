@@ -5,9 +5,8 @@ ATC 코드는 3차 세트 처방전 약의 허가정보 값이다. 품목 데이
 
 import pytest
 
-from app.services import drug_efficacy
+from app.services import drug_efficacy, drug_lookup
 from app.services.drug_lookup import (
-    ATC_LABELS_MISSING_FROM_QUERY_TABLE,
     CLASS_LABEL_BY_NO,
     CLASS_LABEL_BY_PREFIX,
     EFFICACY_WORDS,
@@ -47,15 +46,23 @@ def test_atc_label_uses_query_table_name(atc, label):
     assert atc_label(atc) == label
 
 
-def test_atc_not_in_any_table_is_none():
-    assert atc_label("N05BB01") is None  # 유시락스 (히드록시진): 조회 표에도 보충 표에도 없다
+def test_hydroxyzine_code_alone_is_antihistamine():
+    """유시락스(히드록시진 N05BB01)는 조회 표에 코드 하나로 들어 있다. 두 경로가 같은 이름을 낸다."""
+    assert atc_label("N05BB01") == "항히스타민제"
+    assert drug_efficacy.label_from_atc("N05BB01") == "항히스타민제"
+
+
+@pytest.mark.parametrize("atc", ["N05BB51", "N05BA01"])  # 히드록시진 복합제, 다른 항불안제(디아제팜)
+def test_other_n05b_codes_stay_none(atc):
+    assert atc_label(atc) is None
+    assert drug_efficacy.label_from_atc(atc) is None
 
 
 @pytest.mark.parametrize(
     "atc",
     [
         "R03AC02, N02BE01",  # 계열이 다른 두 코드
-        "R03AC02, N05BB01",  # 한 코드는 표에 없음 — 조회 경로와 달리 None을 버리지 않는다
+        "R03AC02, N05BA01",  # 한 코드는 표에 없음 — 조회 경로와 달리 None을 버리지 않는다
     ],
 )
 def test_multiple_codes_must_all_agree(atc):
@@ -83,10 +90,7 @@ def test_insurance_code_gives_query_table_name():
 def test_efficacy_words_keys_are_labels_the_tables_give():
     """키가 표의 낱말과 글자가 다르면 거르기가 조용히 꺼진다."""
     labels = (
-        set(drug_efficacy.ATC_LABELS.values())
-        | set(ATC_LABELS_MISSING_FROM_QUERY_TABLE.values())
-        | set(CLASS_LABEL_BY_NO.values())
-        | set(CLASS_LABEL_BY_PREFIX.values())
+        set(drug_efficacy.ATC_LABELS.values()) | set(CLASS_LABEL_BY_NO.values()) | set(CLASS_LABEL_BY_PREFIX.values())
     )
     assert set(EFFICACY_WORDS) <= labels
 
@@ -96,7 +100,10 @@ def test_efficacy_words_keys_are_labels_the_tables_give():
     [
         ("R05CB06", "가래를 묽게 해요", "열을 내려요"),
         ("R05DB27", "기침을 줄여요", "가래를 묽게 해요"),
-        ("M01AB05", "통증과 염증을 줄여요", "기침을 줄여요"),  # 소염진통제: 해열진통소염제 낱말을 그대로 옮김
+        ("M01AB05", "통증과 염증을 줄여요", "기침을 줄여요"),
+        ("M01AB05", "통증을 줄여요", "열을 내려요"),  # 소염진통제: '열'은 확인 낱말이 아니다
+        ("M01AE01", "열을 내려요", "기침을 줄여요"),  # 해열진통소염제: '열'은 그대로 확인 낱말
+        ("N05BB01", "가려움을 줄여요", "불안을 줄여요"),  # 유시락스: 기존 항히스타민제 낱말
     ],
 )
 def test_name_lookup_checks_efficacy_text_with_new_name(atc, matching_text, other_text):
@@ -109,21 +116,20 @@ def test_name_lookup_checks_efficacy_text_with_new_name(atc, matching_text, othe
     assert r.efficacy is None and label in r.reason
 
 
-# ------------------------------------------------------------------ 보충 표 (조회 표에 없는 계열, Task 3 결정: 유지)
+# ------------------------------------------------------------------ 가글 계열 (예전 확정 표에만 있던 계열 → 조회 표로 옮김)
 
 
 @pytest.mark.parametrize(("atc", "label"), [("A01AB03", "구강소독제"), ("R02AA05", "인후소독제")])
-def test_families_missing_from_query_table_keep_old_name(atc, label):
+def test_gargle_families_come_from_query_table(atc, label):
+    assert drug_efficacy.label_from_atc(atc) == label  # 조회 경로(홈 배지)에도 나온다
     assert atc_label(atc) == label
     assert label in EFFICACY_WORDS  # 가글 거르기 낱말도 그대로
 
 
-@pytest.mark.parametrize("prefix", sorted(ATC_LABELS_MISSING_FROM_QUERY_TABLE))
-def test_supplement_table_is_removed_once_query_table_has_it(prefix):
-    """조회 표가 이 계열에 이름을 주기 시작하면 실패한다 → 보충 표에서 지우고 이 테스트도 정리한다."""
-    real_codes = {"A01AB": "A01AB03", "R02AA": "R02AA05"}
-    assert drug_efficacy.label_from_atc(prefix) is None
-    assert drug_efficacy.label_from_atc(real_codes.get(prefix, prefix)) is None
+def test_drug_lookup_has_no_own_atc_table():
+    """확정 경로가 자체 ATC 표를 다시 갖지 않는다 — 표는 drug_efficacy.ATC_LABELS 하나."""
+    assert not hasattr(drug_lookup, "ATC_LABELS")
+    assert not hasattr(drug_lookup, "ATC_LABELS_MISSING_FROM_QUERY_TABLE")
 
 
 # ------------------------------------------------------------------ 확정 이름 = 조회 이름
@@ -138,11 +144,10 @@ QUERY_TABLE_CODES = sorted(drug_efficacy.ATC_LABELS) + [
     "R03AC02", "R03DC03", "R03BA02", "R01AD09", "R01BA02", "J05AH02", "S01BA07", "S02AA16", "H02AB06",
     "A06AD11", "A03AA05", "D11AH02", "R05FA02", "R05CB06", "R05DB27", "M01AE01", "M01AB05", "J01CR02",
     "S01AA12", "S01AE05", "D07AB08", "R06AE09", "A07FA02", "N02BE01", "N05BB01",
+    "N05BB51", "N05BA01", "A01AB03", "R02AA05",
 ]  # fmt: skip
 
 
 @pytest.mark.parametrize("atc", QUERY_TABLE_CODES)
 def test_confirmed_name_equals_query_name(atc):
-    # 보충 표 계열(A01AB·R02AA)은 조회 표에 없어서 여기서 비교하지 않는다. 목록에 넣지 않는다.
-    assert not any(atc.startswith(p) for p in ATC_LABELS_MISSING_FROM_QUERY_TABLE)
     assert atc_label(atc) == _query_label(atc)
