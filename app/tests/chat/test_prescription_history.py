@@ -1,23 +1,26 @@
-import asyncio
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from app.services.chat.service import ChatService
 
 
-def test_empty_previous_prescriptions():
+@pytest.mark.asyncio
+async def test_empty_previous_prescriptions():
     service = ChatService()
     service.repo.get_previous_prescriptions = AsyncMock(return_value=[])
 
     current = SimpleNamespace(id=10)
 
-    result = asyncio.run(service.get_previous_prescription_context(current, 1))
+    result = await service.get_previous_prescription_context(current, 1)
 
     assert result == []
 
 
-def test_previous_prescription_summary():
+@pytest.mark.asyncio
+async def test_previous_prescription_summary():
     service = ChatService()
 
     previous = SimpleNamespace(
@@ -38,7 +41,7 @@ def test_previous_prescription_summary():
 
     current = SimpleNamespace(id=10)
 
-    result = asyncio.run(service.get_previous_prescription_context(current, 1))
+    result = await service.get_previous_prescription_context(current, 1)
 
     assert result == [
         {
