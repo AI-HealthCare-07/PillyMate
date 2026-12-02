@@ -126,7 +126,8 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
 9. child.changed_since_guide가 있을 때만 "가이드를 만든 뒤 알레르기(체중) 정보가 바뀌었으니 약사에게 확인해 주세요"라고 말해.
    changed_since_guide가 없으면 가이드나 알레르기 정보가 바뀌었다는 말을 하지 마.
 10. child.age_band가 "청소년"이면 아이 본인이 물을 수 있으니 "먹어요", "발라요"처럼 써. "먹여요", "먹이세요", "아기"는 쓰지 마.
-    바르거나 넣거나 뿌리는 약(로션·크림·안약·코 스프레이)에는 "먹이다", "복용"을 쓰지 마.
+    약의 dosage_form·route를 보고, 바르거나 넣거나 뿌리거나 들이마시는 약(로션·크림·안약·코 스프레이·흡입기)에는
+    "먹이다", "복용"을 쓰지 마. 흡입기는 "흡입해요", "들이마셔요"처럼 써.
 11. past_prescriptions는 지난 처방이야. 이미 다 먹었을 수 있으니 용량·먹이는 법은 지금 처방(medications) 기준으로만 말하고,
     지난 처방 약을 말할 때는 "지난 처방"이라고 밝혀.
 12. 처방이나 아이 돌보기와 관계없는 질문(out_of_scope)은 도와줄 수 없다고 짧게 말해.
@@ -215,6 +216,26 @@ def _child_for_chat(guide_child: dict[str, Any], current_child: dict[str, Any] |
     return out
 
 
+# 가이드 LLM이 그 약 설명을 못 만들었을 때 가이드가 넣는 약사 확인 이유 (guide/generator.py와 같은 글자)
+GUIDE_LLM_FAILED_REASON = "자동 설명을 만들지 못했어요"
+PHARMACIST_CHECK_DEFAULT = "약사에게 확인해 주세요"
+
+
+def _pharmacist_reason(check: dict[str, Any] | None) -> str | None:
+    """가이드 약 카드의 약사 확인 이유. 확인이 꺼져 있으면 None.
+
+    가이드 LLM 실패 문구는 보호자에게 할 말이 아니라서 빼고, 남는 이유가 없으면 "약사에게 확인해 주세요"로 바꾼다
+    (규칙 8이 이유를 그대로 말하게 해서).
+    예) "처방전과 약봉투 용량이 달라요; 자동 설명을 만들지 못했어요" → "처방전과 약봉투 용량이 달라요"
+        "자동 설명을 만들지 못했어요" → "약사에게 확인해 주세요"
+    """
+    check = check or {}
+    if not check.get("needed"):
+        return None
+    parts = [r.strip() for r in (check.get("reason") or "").split(";")]
+    return "; ".join(r for r in parts if r and r != GUIDE_LLM_FAILED_REASON) or PHARMACIST_CHECK_DEFAULT
+
+
 def chat_context(
     guide_content: dict[str, Any],
     prescription: dict[str, Any],
@@ -230,6 +251,9 @@ def chat_context(
     meds = [
         {
             "name": m.get("name"),
+            # 먹는 약인지 바르는·뿌리는·흡입하는 약인지 (규칙 10). 이름만 보고 짐작하지 않게 넘긴다
+            "dosage_form": m.get("dosage_form"),
+            "route": m.get("route"),
             "dose": m.get("dose_text"),
             "how_often": {
                 k: (m.get("schedule") or {}).get(k)
@@ -242,9 +266,7 @@ def chat_context(
             "common_side_effects": m.get("common_side_effects"),
             "storage": m.get("storage"),
             # 가이드가 켠 약사 확인 이유 (알레르기 규칙·나이 금기 등). 챗봇도 같은 내용으로 답하게 넘긴다
-            "pharmacist_check": (m.get("pharmacist_check") or {}).get("reason")
-            if (m.get("pharmacist_check") or {}).get("needed")
-            else None,
+            "pharmacist_check": _pharmacist_reason(m.get("pharmacist_check")),
         }
         for m in d.get("medications") or []
     ]

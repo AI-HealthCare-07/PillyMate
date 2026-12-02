@@ -370,6 +370,39 @@ def test_context_has_pharmacist_check_reason_from_guide():
     assert meds[1]["pharmacist_check"] is None  # 확인이 꺼진 약은 이유가 있어도 None
 
 
+def test_context_hides_guide_llm_failure_reason():
+    """가이드 LLM 실패 문구는 보호자에게 나가지 않게 빼고, 남는 이유가 없으면 '약사에게 확인해 주세요'."""
+    guide = copy.deepcopy(GUIDE)
+    meds = guide["detail"]["medications"]
+    meds[0]["pharmacist_check"] = {"needed": True, "reason": "자동 설명을 만들지 못했어요"}
+    meds[1]["pharmacist_check"] = {
+        "needed": True,
+        "reason": "처방전과 약봉투 용량이 달라요; 자동 설명을 만들지 못했어요",
+    }
+    out = chat_context(guide, RX)["medications"]
+    assert out[0]["pharmacist_check"] == "약사에게 확인해 주세요"
+    assert out[1]["pharmacist_check"] == "처방전과 약봉투 용량이 달라요"
+
+
+def test_guide_llm_failed_reason_matches_guide_generator():
+    """가이드 쪽 실패 문구가 바뀌면 챗봇 필터도 같이 바꾸게 알려 준다."""
+    import inspect
+
+    from app.services.chat.bot import GUIDE_LLM_FAILED_REASON
+    from app.services.guide import generator
+
+    assert f'"{GUIDE_LLM_FAILED_REASON}"' in inspect.getsource(generator)
+
+
+def test_context_has_dosage_form_and_route():
+    """규칙 10(바르는·뿌리는·흡입하는 약에 '먹이다' 금지)을 LLM이 약 이름으로 짐작하지 않게 제형·경로를 넘긴다."""
+    guide = copy.deepcopy(GUIDE)
+    guide["detail"]["medications"][0].update({"dosage_form": "흡입제", "route": "흡입"})
+    med = chat_context(guide, RX)["medications"][0]
+    assert (med["dosage_form"], med["route"]) == ("흡입제", "흡입")
+    assert "흡입기" in SYSTEM_PROMPT
+
+
 def test_context_has_age_band_for_teen_wording():
     teen = current_child_info({"birth_date": "2010-05-01", "weight_kg": 50, "allergies": None}, on="2026-11-12")
     assert chat_context(GUIDE, RX, teen)["child"]["age_band"] == "청소년"
