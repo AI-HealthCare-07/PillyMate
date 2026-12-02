@@ -64,3 +64,43 @@ class TestPrescriptionHistory(PrescriptionApiBase):
 
             other_guardian = await Guardian.get(email="history-other@example.com")
             assert await repo.get_previous_prescriptions(current, other_guardian.id) == []
+
+    async def test_prescription_date_priority(self):
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            _, current, _ = await self.prepare(client, email="history-date@example.com")
+            guardian = await Guardian.get(email="history-date@example.com")
+
+            current.prescription_date = date(2026, 11, 18)
+            await current.save(update_fields=["prescription_date"])
+
+            async def make_rx(rx_date, offset, source):
+                rx = await Prescription.create(
+                    child_id=current.child_id,
+                    source_type=source,
+                    status=PrescriptionStatus.CONFIRMED,
+                    prescription_date=rx_date,
+                )
+                await Prescription.filter(id=rx.id).update(created_at=current.created_at + timedelta(days=offset))
+                return rx
+
+            older = await make_rx(date(2026, 11, 12), 2, SourceType.PRESCRIPTION)
+            recent = await make_rx(date(2026, 11, 17), 1, SourceType.PRESCRIPTION)
+            future = await make_rx(date(2026, 11, 20), -2, SourceType.PRESCRIPTION)
+            same_day = await make_rx(date(2026, 11, 18), -3, SourceType.PRESCRIPTION)
+            bag = await make_rx(
+                None,
+                (date(2026, 11, 15) - current.created_at.date()).days,
+                SourceType.PILL_BAG,
+            )
+
+            repo = PrescriptionRepository()
+            result = await repo.get_previous_prescriptions(current, guardian.id)
+
+            ids = [rx.id for rx in result]
+
+            assert ids == [recent.id, bag.id, older.id]
+            assert future.id not in ids
+            assert same_day.id not in ids

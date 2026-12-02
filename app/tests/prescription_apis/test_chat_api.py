@@ -137,7 +137,7 @@ class TestChatApi(PrescriptionApiBase):
                     child_id=current.child_id,
                     source_type=SourceType.PRESCRIPTION,
                     status=PrescriptionStatus.CONFIRMED,
-                    prescription_date=current.created_at.date() - timedelta(days=days),
+                    prescription_date=current.prescription_date - timedelta(days=days),
                     diagnosis_user_input="이전감기",
                 )
                 await Prescription.filter(id=previous.id).update(created_at=current.created_at - timedelta(days=days))
