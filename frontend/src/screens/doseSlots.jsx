@@ -183,10 +183,11 @@ export function SlotDoses({ group: g, onToggle, renderDoses, defaultOpen = true,
 
       <Collapse open={open} id={bodyId}>
         <div className="pt-2">
+          {/* 처방이 여러 건이면 모바일은 1열, 넓은 화면(lg)은 2열로 놓고 3건부터는 다음 줄로 넘어가요. 각 줄 위에 얇은 선으로 나눠요. */}
           {multi ? (
-            <ul className="flex flex-col">
+            <ul className="grid grid-cols-1 gap-y-2 lg:grid-cols-2 lg:gap-x-6 lg:gap-y-3">
               {courses.map((c, i) => (
-                <li key={c.course.id} className={`flex flex-col gap-1.5 ${i ? 'mt-2 border-t border-line pt-2' : ''}`}>
+                <li key={c.course.id} className={`flex min-w-0 flex-col gap-1.5 ${i ? 'border-t border-line pt-2' : ''} ${i === 1 ? 'lg:border-t-0 lg:pt-0' : ''}`}>
                   <div className="flex items-center gap-2">
                     <span className={`min-w-0 flex-1 text-12 leading-snug ${c.done && !future ? 'text-faint' : 'text-muted'}`}>
                       <span className="font-semibold">{shortDate(c.course.start)} · {DOC_NAME[c.course.sourceType] ?? '처방'}</span>
