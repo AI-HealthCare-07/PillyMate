@@ -13,14 +13,14 @@ from app.services.guide.llm_client import LLMCallError
 from app.tests.prescription_apis.test_prescription_guide_apis import PrescriptionApiBase, offline_generate_guide
 
 
-def fake_llm(system: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
-    question = messages[0]["content"].rsplit("보호자 질문: ", 1)[1]
+def fake_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
+    question = messages[-1]["content"]
     if "늘려" in question:
         return {"answer": "처방은 1회 5mL예요.", "category": "dose_change"}
     return {"answer": "세토펜은 열이 날 때만 먹여요.", "category": "medication_use"}
 
 
-def failing_llm(system: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+def failing_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
     raise LLMCallError("LLM 호출 실패: APITimeoutError")
 
 
@@ -84,8 +84,8 @@ class TestChatApi(PrescriptionApiBase):
         """가이드를 만든 뒤 아이 체중·알레르기를 고치면 챗봇은 고친 값을 쓴다 (챗봇 문제 목록 7번)."""
         seen: list[str] = []
 
-        def recording_llm(system: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
-            seen.append(messages[0]["content"])
+        def recording_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
+            seen.append(system[1])
             return {"answer": "약사에게 확인해 주세요.", "category": "side_effect"}
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -102,6 +102,6 @@ class TestChatApi(PrescriptionApiBase):
 
         assert res_patch.status_code == status.HTTP_200_OK, res_patch.text
         assert res.status_code == status.HTTP_200_OK, res.text
-        context = seen[0].split("<지난_대화>")[0]
+        context = seen[0]
         assert "21.5" in context and "땅콩" in context and "새우" in context
         assert "changed_since_guide" in context

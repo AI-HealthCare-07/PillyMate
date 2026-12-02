@@ -2,8 +2,13 @@
 
 import re
 
-# 함량 표기: 125mg, 6mg/mL, 0.1%, 250mg/5mL 등
-_STRENGTH = re.compile(r"\d+(\.\d+)?\s*(mg|g|ml|mcg|μg|iu|%)(\s*/\s*\d*(\.\d+)?\s*(ml|g))?", re.I)
+# 함량 표기: 125mg, 6mg/mL, 0.1%, 250mg/5mL, 200㎍ 등
+# ㎍·㎎·㎖는 한 글자 단위 기호. 허가 품목명 '풀미코트터부헬러200㎍/dose'와 OCR 교정 이름 '풀미코트터부헬러200㎍'이
+# 함량을 떼지 못해 문서를 못 찾고 같은 성분의 다른 제품(레스퓰)에 붙던 문제 (M3 13-4절 bag3_16)
+_STRENGTH = re.compile(
+    r"\d+(\.\d+)?\s*(mg|g|ml|mcg|μg|µg|㎍|㎎|㎖|iu|%)(\s*/\s*\d*(\.\d+)?\s*(ml|㎖|g))?",
+    re.I,
+)
 # 괄호 안 내용: (아세트아미노펜), [수출명] 등
 _BRACKETS = re.compile(r"[\(\[（【].*?[\)\]）】]")
 _SPACES = re.compile(r"[\s_\-·.,/]+")

@@ -105,6 +105,7 @@
         "enteritis",
         "dermatitis",
         "conjunctivitis",
+        "asthma_rhinitis",
         "other"
       ],
       "description": "병명을 템플릿 질환군에 연결한 값. other면 home_care는 공통 템플릿만 쓴다",

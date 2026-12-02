@@ -17,6 +17,7 @@
         {
           "id": "om.course.followup",
           "text": "열과 귀 통증이 나아져도 귀 안에 물이 한동안 남을 수 있어요. 다시 오라고 한 날짜에는 꼭 진료를 받으세요.",
+          "only_for": "otitis",
           "source": "KDCA_OM",
           "needs_review": false,
           "source_check": "verified"
@@ -31,7 +32,32 @@
         {
           "id": "om.course.recheck",
           "text": "항생제를 먹이기 시작하고 2~3일이 지나도 열이나 귀 통증이 계속되면 다시 진료를 받으세요.",
+          "only_for": "otitis",
           "source": "KSO_OM_2014",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "sinus.course.chronic",
+          "text": "부비동염은 코막힘·콧물 같은 증상이 12주 넘게 이어지면 만성으로 봐요. 만성은 약으로 조절하면서 정기적으로 진료를 받아 확인해요.",
+          "only_for": "sinusitis",
+          "source": "KDCA_SINUS",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "sinus.course.recheck",
+          "text": "감기 뒤 코 증상이 5일이 지나 더 심해지거나 10일 넘게 이어지면 진료를 받으세요.",
+          "only_for": "sinusitis",
+          "source": "KDCA_SINUS",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "sinus.saline",
+          "text": "생리식염수 코 세척은 만성 부비동염 치료에 권장돼요. 방법은 진료받은 곳에서 안내받고, 세척 뒤에 코를 세게 풀지 않게 해 주세요.",
+          "only_for": "sinusitis",
+          "source": "KDCA_SINUS",
           "needs_review": false,
           "source_check": "verified"
         }
@@ -44,6 +70,7 @@
         {
           "id": "om.bottle.position",
           "text": "젖병으로 먹일 때는 아기 머리를 배보다 높게 하고, 눕혀서 먹이지 마세요.",
+          "only_for": "otitis",
           "source": "KDCA_OM",
           "needs_review": false,
           "max_months": 35,
@@ -58,6 +85,7 @@
         {
           "id": "om.bottle.sleep",
           "text": "젖병을 문 채로 잠들지 않게 해 주세요.",
+          "only_for": "otitis",
           "source": "TODO_SOURCE",
           "needs_review": false,
           "max_months": 35,
@@ -73,7 +101,16 @@
         {
           "id": "om.smoke",
           "text": "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요.",
+          "only_for": "otitis",
           "source": "KDCA_OM",
+          "needs_review": false,
+          "source_check": "verified"
+        },
+        {
+          "id": "sinus.smoke",
+          "text": "간접흡연은 어린이 부비동염의 위험 요인이에요. 집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요.",
+          "only_for": "sinusitis",
+          "source": "KDCA_SINUS",
           "needs_review": false,
           "source_check": "verified"
         }
@@ -86,6 +123,7 @@
         {
           "id": "om.handwash",
           "text": "중이염은 감기 뒤에 잘 생겨요. 외출 뒤 손 씻기로 감기를 줄이는 것이 도움이 돼요.",
+          "only_for": "otitis",
           "source": "KDCA_OM",
           "needs_review": false,
           "source_check": "verified"
@@ -93,6 +131,7 @@
         {
           "id": "om.vaccine",
           "text": "폐렴구균 예방접종이 중이염을 줄이는 데 도움이 될 수 있어요. 접종 일정을 확인해 보세요.",
+          "only_for": "otitis",
           "source": "KDCA_OM",
           "needs_review": false,
           "source_check": "verified"
@@ -106,6 +145,7 @@
         {
           "id": "om.daycare",
           "text": "(등원 기준 문장 - 출처 확보 후 작성)",
+          "only_for": "otitis",
           "source": "TODO_SOURCE",
           "needs_review": true,
           "disabled": true,
@@ -119,10 +159,20 @@
       {
         "id": "om.ear_discharge",
         "text": "귀에서 고름이나 분비물이 흘러나올 때",
+        "only_for": "otitis",
         "source": "KDCA_OM",
         "needs_review": false,
         "disabled": false,
         "source_check": "revised"
+      },
+      {
+        "id": "sinus.face_pain",
+        "text": "색이 변한 콧물이 나오면서 얼굴 한 곳이 심하게 아프거나 38도 이상 열이 날 때",
+        "only_for": "sinusitis",
+        "source": "KDCA_SINUS",
+        "needs_review": false,
+        "source_check": "verified",
+        "disabled": false
       }
     ]
   },
@@ -142,11 +192,15 @@
     "KSO_OM_2014": {
       "title": "대한의사협회지 2015;58(7) 「유소아 중이염의 진단 및 치료」 (대한이과학회 2014 소아 중이염 진료지침)",
       "url": "https://jkma.org/journal/view.php?viewtype=pubreader&number=511"
+    },
+    "KDCA_SINUS": {
+      "title": "질병관리청 국가건강정보포털 「비부비동염」 (어린이 비부비동염 포함)",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=1101"
     }
   },
-  "notes": "부비동염(J01)은 코 관리 문장이 필요하지만 소아 대상 공신력 있는 출처를 아직 못 찾음. 식염수 코 세척은 국가건강정보포털 감기 항목에서 '효과가 없거나 근거 불명확'으로 안내되어 넣지 않음.",
+  "notes": "중이염·부비동염이 템플릿 하나를 같이 써서, 한쪽 병에만 맞는 문장은 only_for(otitis·sinusitis)로 표시한다. 진단(보호자 입력 병명·질병분류기호)이 한쪽이면 다른 쪽 문장은 빠진다 (generator.narrow_template). 부비동염 문장은 국가건강정보포털 「비부비동염」에서 확인한 것만 넣었다 (과학적으로 검증된 예방법은 없다고 안내되어 예방 문장은 넣지 않음). 식염수 코 세척은 감기 항목에서는 '근거 불명확'이라 감기 템플릿에는 넣지 않고, 「비부비동염」의 만성 부비동염 권장만 부비동염 문장으로 넣었다.",
   "source_review": {
-    "date": "2026-11-24",
+    "date": "2026-12-02",
     "rule": "공식 원문(질병관리청·식약처 등)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check에 표시. removed는 출처를 찾을 때까지 가이드에 나오지 않음."
   }
 }

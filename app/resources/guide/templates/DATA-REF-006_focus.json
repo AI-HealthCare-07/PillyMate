@@ -82,7 +82,8 @@
           "귀",
           "통증"
         ],
-        "source_check": "verified"
+        "source_check": "verified",
+        "only_for": "otitis"
       },
       {
         "id": "om.focus.bottle",
@@ -97,7 +98,8 @@
         "max_months": 35,
         "boost_classes": [],
         "symptom_keywords": [],
-        "source_check": "revised"
+        "source_check": "revised",
+        "only_for": "otitis"
       },
       {
         "id": "om.focus.smoke",
@@ -110,7 +112,8 @@
         "needs_review": false,
         "boost_classes": [],
         "symptom_keywords": [],
-        "source_check": "verified"
+        "source_check": "verified",
+        "only_for": "otitis"
       },
       {
         "id": "om.focus.hand",
@@ -126,6 +129,21 @@
           "콧물",
           "기침"
         ],
+        "source_check": "verified",
+        "only_for": "otitis"
+      },
+      {
+        "id": "sinus.focus.smoke",
+        "title": "담배 연기 피하기",
+        "why": "간접흡연은 어린이 부비동염의 위험 요인으로 안내돼요.",
+        "actions": [
+          "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요."
+        ],
+        "source": "KDCA_SINUS",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [],
+        "only_for": "sinusitis",
         "source_check": "verified"
       }
     ],
@@ -268,6 +286,81 @@
         "source_check": "revised"
       }
     ],
+    "asthma_rhinitis": [
+      {
+        "id": "ar.focus.trigger",
+        "title": "원인 물질 피하기",
+        "why": "원인과 악화 요인을 확인하고 피하는 것이 천식·알레르기비염 예방관리수칙에 들어 있어요.",
+        "actions": [
+          "집 안을 깨끗하게 하고, 환기를 자주 해 주세요.",
+          "집먼지진드기·꽃가루·곰팡이·반려동물 털처럼 원인으로 확인된 것은 되도록 피해요."
+        ],
+        "source": "KDCA_ALLERGY",
+        "needs_review": false,
+        "boost_classes": [
+          "antihistamine"
+        ],
+        "symptom_keywords": [
+          "콧물",
+          "재채기",
+          "코막힘"
+        ],
+        "source_check": "verified",
+        "only_for": [
+          "asthma",
+          "rhinitis"
+        ]
+      },
+      {
+        "id": "ar.focus.smoke",
+        "title": "담배 연기 피하기",
+        "why": "질병관리청 알레르기 예방관리수칙에서 간접흡연을 최대한 피하라고 안내해요.",
+        "actions": [
+          "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요."
+        ],
+        "source": "KDCA_ALLERGY",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [],
+        "source_check": "verified"
+      },
+      {
+        "id": "asthma.focus.plan",
+        "title": "숨찰 때 할 일 알아 두기",
+        "why": "천식이 심해질 때 대처 방법을 잘 알고 있어야 한다고 수칙에서 안내해요.",
+        "actions": [
+          "숨이 차거나 쌕쌕거릴 때 어떻게 할지 진료받은 곳에서 미리 들어 두세요."
+        ],
+        "source": "KDCA_ALLERGY",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "숨",
+          "쌕쌕",
+          "기침"
+        ],
+        "check": "숨이 차거나 쌕쌕거릴 때 할 일을 알고 있나요?",
+        "source_check": "verified",
+        "only_for": "asthma"
+      },
+      {
+        "id": "ar.focus.air",
+        "title": "공기 나쁜 날 조심하기",
+        "why": "질병관리청 알레르기 예방관리수칙에서 대기오염이 심한 날은 외출을 줄이라고 안내해요.",
+        "actions": [
+          "미세먼지나 황사가 심한 날은 바깥 활동을 줄여요."
+        ],
+        "source": "KDCA_ALLERGY",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "기침",
+          "콧물"
+        ],
+        "check": "미세먼지나 황사가 심한 날 바깥 활동을 줄였나요?",
+        "source_check": "verified"
+      }
+    ],
     "common": [
       {
         "id": "common.focus.observe",
@@ -319,6 +412,14 @@
     "KDCA_STOOL": {
       "title": "질병관리청 국가건강정보포털 「대변 이상」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5722"
+    },
+    "KDCA_SINUS": {
+      "title": "질병관리청 국가건강정보포털 「비부비동염」 (어린이 비부비동염 포함)",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=1101"
+    },
+    "KDCA_ALLERGY": {
+      "title": "질병관리청 국가건강정보포털 이달의 건강정보 「알레르기 예방관리수칙(천식, 알레르기비염, 아토피피부염)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/ntcnInfo/healthSourc/thtimtCntnts/thtimtCntntsView.do?thtimt_cntnts_sn=25"
     }
   },
   "source_review": {

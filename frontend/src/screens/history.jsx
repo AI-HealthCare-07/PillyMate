@@ -11,7 +11,7 @@ import { GenderMark } from '../components/child/gender.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { alarmSlots, dateParts, fromKey, groupBySlot, hhmm, shiftDays, todayKey, useRecords, useToday } from '../state/records.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
-import { startGuideFor } from './fe2Draft.js';
+import { forgetPrescriptionDrafts, startGuideFor } from './fe2Draft.js';
 import { DayDoseNotices, SlotDoses, defaultOpenSlots } from './doseSlots.jsx';
 
 /** 그 날짜가 들어 있는 주의 일요일 */
@@ -49,7 +49,8 @@ export function HistoryScreen({ go, onTab }) {
         <div className="lg:max-w-[360px]">
           <Segmented label="기록 종류" value={tab} onChange={setTab} options={TABS} />
         </div>
-        {child && (tab === 'meds' ? <MedCalendar childId={child.id} /> : <HealthLog childId={child.id} go={go} />)}
+        {/* 아이를 바꾸면 건강기록을 새로 그려요 — 직접 입력하던 병원 기록 폼의 값이 다른 아이에게 넘어가지 않게요. */}
+        {child && (tab === 'meds' ? <MedCalendar childId={child.id} /> : <HealthLog key={child.id} childId={child.id} go={go} />)}
       </Body>
     </AppShell>
   );
@@ -465,6 +466,9 @@ function DeletePrescriptionDialog({ visit: current, onClose }) {
     setError('');
     try {
       await deletePrescription(visit);
+      // 서버에서 지운 뒤에만 그 처방의 임시 데이터(확정 전 고친 값, 처방 올리기의 사진 연결·작성 값, 가이드 연결 번호)를 지워요.
+      // 실패하면 위에서 오류가 나서 여기까지 오지 않아요(임시 데이터도 그대로).
+      forgetPrescriptionDrafts(visit.prescriptionId);
       close();
     } catch (e) {
       setError(e.message || '처방 기록을 지우지 못했어요. 잠시 후 다시 시도해 주세요.');
