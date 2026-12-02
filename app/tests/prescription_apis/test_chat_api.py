@@ -105,3 +105,69 @@ class TestChatApi(PrescriptionApiBase):
         context = seen[0]
         assert "21.5" in context and "땅콩" in context and "새우" in context
         assert "changed_since_guide" in context
+
+    async def test_chat_uses_previous_prescriptions(self):
+        from datetime import timedelta
+
+        from app.models.medications import Medication
+        from app.models.prescriptions import (
+            Prescription,
+            PrescriptionStatus,
+            SourceType,
+        )
+
+        seen = []
+
+        def recording_llm(system, messages):
+            seen.append(system[1])
+            return {
+                "answer": "지난 처방 정보를 확인했어요.",
+                "category": "medication_use",
+            }
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            headers, base = await self.make_guide(client)
+            current = await Prescription.get(id=int(base.rsplit("/", 1)[1]))
+
+            for days in range(1, 5):
+                previous = await Prescription.create(
+                    child_id=current.child_id,
+                    source_type=SourceType.PRESCRIPTION,
+                    status=PrescriptionStatus.CONFIRMED,
+                    prescription_date=current.created_at.date() - timedelta(days=days),
+                    diagnosis_user_input="이전감기",
+                )
+                await Prescription.filter(id=previous.id).update(created_at=current.created_at - timedelta(days=days))
+                await Medication.create(
+                    prescription_id=previous.id,
+                    name=f"이전테스트약{days}",
+                    ingredient="테스트성분",
+                    dose_per_time=99,
+                    usage="과거용량테스트",
+                )
+
+            with patch(
+                "app.services.chat.bot.default_call_llm",
+                recording_llm,
+            ):
+                res = await client.post(
+                    f"{base}/chat",
+                    json={"message": "지난번에 무슨 약을 먹었나요?"},
+                    headers=headers,
+                )
+
+        assert res.status_code == status.HTTP_200_OK, res.text
+        assert len(seen) == 1
+
+        context = seen[0]
+        assert "past_prescriptions" in context
+        assert "이전감기" in context
+
+        for days in range(1, 4):
+            assert f"이전테스트약{days}" in context
+
+        assert "이전테스트약4" not in context
+        assert "과거용량테스트" not in context

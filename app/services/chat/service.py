@@ -33,7 +33,6 @@ class ChatService:
 
         return [
             {
-                "label": "지난 처방",
                 "prescription_date": (p.prescription_date.isoformat() if p.prescription_date else None),
                 "diagnosis": p.diagnosis_user_input,
                 "medications": [
@@ -64,11 +63,17 @@ class ChatService:
             {"birth_date": child.birth_date.isoformat(), "weight_kg": child.weight_kg, "allergies": child.allergies},
             on=p.prescription_date,
         )
+        past_prescriptions = await self.get_previous_prescription_context(p, guardian_id)
         try:
             with anyio.fail_after(CHAT_TIMEOUT_SECONDS):
                 result = await anyio.to_thread.run_sync(
                     lambda: answer_chat(
-                        content, prescription, request.message, request.history, current_child=current_child
+                        content,
+                        prescription,
+                        request.message,
+                        request.history,
+                        current_child=current_child,
+                        past_prescriptions=past_prescriptions,
                     ),
                     abandon_on_cancel=True,
                 )

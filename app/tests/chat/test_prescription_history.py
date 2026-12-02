@@ -42,7 +42,6 @@ def test_previous_prescription_summary():
 
     assert result == [
         {
-            "label": "지난 처방",
             "prescription_date": "2026-11-20",
             "diagnosis": "감기",
             "medications": [
