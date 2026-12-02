@@ -33,7 +33,7 @@ import datetime as dt
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -310,7 +310,10 @@ CLASS_KO = {
 
 def _short(name: str, n: int = 18) -> str:
     """화면용 짧은 약 이름: 괄호 속 성분을 빼고 길면 자른다."""
-    name = re.sub(r"\([^)]*\)", "", name).strip() or name
+    short = name
+    while re.search(r"\([^()]*\)", short):  # '정625밀리그램(아목시실린·클라불란산(4:1))'처럼 괄호 안 괄호도 뺀다
+        short = re.sub(r"\([^()]*\)", "", short)
+    name = short.strip() or name
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
@@ -322,6 +325,7 @@ _ASK = [
     ("씻으세요.", "씻었나요?"),
     ("하세요.", "했나요?"),
     ("마세요.", "않았나요?"),
+    ("먹이세요.", "먹였나요?"),
 ]
 
 
@@ -377,13 +381,44 @@ def pick_focus_points(
             "reason_for_child": why_child,
             "source": it["source"],
             "_needs_review": it.get("needs_review", False),
+            "_check": it.get("check"),  # 체크리스트용 문장. 없으면 첫 행동 문장을 as_check로 바꾼다
         }
         for _, it, why_child in scored[:3]
     ]
 
 
-def build_checklist(meds_out: list[dict], focus: list[dict]) -> list[dict]:
-    """오늘 체크리스트: 막연한 문장 대신 '무엇을 몇 번' 했는지 확인하는 행동 목표. 숫자는 처방 그대로."""
+OBSERVE_CHECK = "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?"
+OBSERVE_FOCUS_ID = "common.focus.observe"  # 같은 관찰 문장이라 체크리스트에는 OBSERVE_CHECK 하나만 둔다
+# 청소년은 본인이 읽는다 (평가 A3, v2 사람 채점 rx060). 위에서부터 차례로 바꾼다
+TEEN_CHECK_WORDS = [
+    ("먹여서", "먹어서"),
+    ("먹여 줬나요", "먹었나요"),
+    ("먹였", "먹었"),
+    ("씻게 해 줬나요", "씻었나요"),
+    ("쓰게 해 줬나요", "썼나요"),
+    ("씻겨 줬나요", "씻었나요"),
+    ("입혀 줬나요", "입었나요"),
+    ("발라 줬나요", "발랐나요"),
+    ("챙겨 줬나요", "챙겼나요"),
+    ("채워 줬나요", "채웠나요"),
+    ("충분히 줬나요", "충분히 가졌나요"),
+    ("해 줬나요", "했나요"),
+]
+TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보호자에게 알리기"
+
+
+def for_teen(text: str) -> str:
+    """보호자가 하는 체크 문장('먹였나요', '챙겨 줬나요')을 청소년 본인 말투로."""
+    for a, b in TEEN_CHECK_WORDS:
+        text = text.replace(a, b)
+    return text
+
+
+def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> list[dict]:
+    """오늘 체크리스트: 막연한 문장 대신 '무엇을 몇 번' 했는지 확인하는 행동 목표. 숫자는 처방 그대로.
+
+    청소년(band)은 본인이 읽으므로 본인 말투로 바꾸고, 관찰 문장은 '보호자에게 알리기'로 둔다.
+    """
     items = []
     for m in meds_out[:5]:
         s, name = m["schedule"], _short(m["name"])
@@ -400,9 +435,13 @@ def build_checklist(meds_out: list[dict], focus: list[dict]) -> list[dict]:
             count = f"{s['daily_count']}번 " if s.get("daily_count") else ""
             text = f"{name}: {slots + ' ' if slots else ''}{count}{verb}?"
         items.append({"text": text[:60], "category": "복약"})
-    for f in focus[:2]:
-        items.append({"text": as_check(f["actions"][0])[:60], "category": "생활"})
-    items.append({"text": "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?", "category": "관찰"})
+    for f in [f for f in focus if f["id"] != OBSERVE_FOCUS_ID][:2]:
+        items.append({"text": (f.get("_check") or as_check(f["actions"][0]))[:60], "category": "생활"})
+    if band == "청소년":
+        items = [{**it, "text": for_teen(it["text"])} for it in items]
+        items.append({"text": TEEN_OBSERVE_CHECK, "category": "관찰"})
+    else:
+        items.append({"text": OBSERVE_CHECK, "category": "관찰"})
     return items
 
 
@@ -534,7 +573,9 @@ def assemble(  # noqa: C901
     for a in age_items:
         use(a["source"], "나이별 주의", a.get("needs_review", False))
 
-    checklist = build_checklist(meds_out, focus)
+    checklist = build_checklist(meds_out, focus, age_band(age_m))
+    for f in focus:
+        f.pop("_check", None)
 
     # ---------- 생성 근거: 아이 정보가 가이드에 어떻게 쓰였는지 (모두 코드가 사실대로 적음)
     weight = child.get("weight_kg")
@@ -653,30 +694,58 @@ def _shorten(text: str, limit: int) -> str:
     return cut[: end + 2].strip() if end >= limit // 2 else text[: limit - 1] + "…"
 
 
-def parse_llm_output(raw: str | dict) -> LLMGuideOutput:
-    """LLM 답 → LLMGuideOutput. 글자 수만 넘긴 칸은 그 칸만 줄여서 받는다.
+PARSE_FIX_ROUNDS = 3  # 목록 자르기 → 글자 수 줄이기. 한 번 더는 여유
 
-    다른 형식 오류(빠진 칸·잘못된 타입·개수 초과)는 그대로 ValidationError — generate()가 다시 시도한다.
-    한 문장이 몇 글자 길다고 가이드 전체를 fallback으로 버리지 않기 위해서다.
+
+def parse_llm_output(raw: str | dict) -> LLMGuideOutput:
+    """LLM 답 → LLMGuideOutput. 글자 수를 넘긴 칸은 줄이고, 목록 개수를 넘긴 칸은 앞에서부터 최대 개수만 받는다.
+
+    다른 형식 오류(빠진 칸·잘못된 타입)는 그대로 ValidationError — generate()가 다시 시도한다.
+    한 문장이 몇 글자 길거나 부작용을 4개 이상 적었다고 가이드 전체를 fallback으로 버리지 않기 위해서다.
+    (목록은 프롬프트가 중요한 것부터 쓰게 하므로 앞에서부터 남긴다. 2026-12-01 부작용 7개로 fallback 나던 문제)
     """
     data = json.loads(raw) if isinstance(raw, str) else raw
-    try:
-        return LLMGuideOutput.model_validate(data)
-    except ValidationError as e:
-        errors = e.errors()
-        if not errors or any(err["type"] != "string_too_long" for err in errors):
-            raise
-        data = json.loads(json.dumps(data))  # 원본은 바꾸지 않는다
-        for err in errors:
-            *path, last = err["loc"]
-            node = data
-            for key in path:
-                node = node[key]
-            node[last] = _shorten(node[last], err["ctx"]["max_length"])
-            logger.warning(
-                "LLM 답의 %s가 %d자를 넘어 줄였어요", ".".join(map(str, err["loc"])), err["ctx"]["max_length"]
-            )
-        return LLMGuideOutput.model_validate(data)
+    # 목록 개수를 넘기면 Pydantic이 목록 안 항목을 검사하지 않고 멈춘다. 그래서 목록을 자른 뒤 다시 검사하면
+    # 남은 항목의 글자 수 초과가 그제야 나온다 → 검사·고치기를 몇 번 되풀이한다 (PR #65 리뷰)
+    for attempt in range(PARSE_FIX_ROUNDS + 1):
+        try:
+            return LLMGuideOutput.model_validate(data)
+        except ValidationError as e:
+            errors = e.errors()
+            fixable = errors and all(err["type"] in ("string_too_long", "too_long") for err in errors)
+            if not fixable or attempt == PARSE_FIX_ROUNDS:
+                raise
+            if attempt == 0:
+                data = json.loads(json.dumps(data))  # 원본은 바꾸지 않는다
+            for err in errors:
+                _fix_length(data, err)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _fix_length(data: dict, err: Mapping[str, Any]) -> None:
+    """오류 하나를 고친다. 앞에서 잘려 나간 위치면 건너뛴다 (IndexError 방지)."""
+    *path, last = err["loc"]
+    node: Any = data
+    for key in path:
+        if not _has(node, key):
+            return
+        node = node[key]
+    if not _has(node, last):
+        return
+    limit = err["ctx"]["max_length"]
+    where = ".".join(map(str, err["loc"]))
+    if err["type"] == "too_long":  # 목록 개수 초과
+        node[last] = node[last][:limit]
+        logger.warning("LLM 답의 %s가 %d개를 넘어 앞의 %d개만 썼어요", where, limit, limit)
+    else:
+        node[last] = _shorten(node[last], limit)
+        logger.warning("LLM 답의 %s가 %d자를 넘어 줄였어요", where, limit)
+
+
+def _has(node: Any, key: Any) -> bool:
+    if isinstance(node, list):
+        return isinstance(key, int) and 0 <= key < len(node)
+    return isinstance(node, dict) and key in node
 
 
 def generate(

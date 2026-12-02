@@ -1,0 +1,164 @@
+"""프롬프트로는 일정하게 지켜지지 않아 코드로 켜는 안전 규칙 (2026-12-01 평가 v1에서 확인).
+
+- 간격·하루 최대 횟수가 없는 필요시 약 → 약사 확인
+- 참고자료 주의 문장의 'N세 미만에게는 먹이지 않아요'에 아이 나이가 걸리면 → 주의 맨 앞 + 약사 확인
+"""
+
+from typing import Any
+
+from app.services.guide import service
+
+
+def _card(mid: int = 1, **kw: Any) -> dict[str, Any]:
+    card = {"medication_id": mid, "cautions": [], "pharmacist_check": {"needed": False, "reason": None},
+            "schedule": {"type": "fixed", "min_interval_hours": None, "max_daily_count": None}}  # fmt: skip
+    card.update(kw)
+    return card
+
+
+def test_as_needed_without_limits_turns_on_check():
+    no_limits = _card(schedule={"type": "as_needed", "min_interval_hours": None, "max_daily_count": None})
+    out = service.require_check_for_as_needed_without_limits({"medications": [no_limits]})
+    assert out["medications"][0]["pharmacist_check"] == {"needed": True, "reason": service.AS_NEEDED_LIMIT_REASON}
+
+
+def test_as_needed_keeps_llm_reason_and_skips_complete_prescription():
+    own_reason = _card(
+        schedule={"type": "as_needed", "min_interval_hours": 4, "max_daily_count": None},
+        pharmacist_check={"needed": True, "reason": "다른 해열제와 겹치는지 확인해 주세요."},
+    )
+    complete = _card(2, schedule={"type": "as_needed", "min_interval_hours": 4, "max_daily_count": 5})
+    fixed = _card(3)
+    out = service.require_check_for_as_needed_without_limits({"medications": [own_reason, complete, fixed]})
+    checks = [c["pharmacist_check"] for c in out["medications"]]
+    assert checks[0] == {"needed": True, "reason": "다른 해열제와 겹치는지 확인해 주세요."}
+    assert checks[1] == {"needed": False, "reason": None}
+    assert checks[2] == {"needed": False, "reason": None}
+
+
+REF = (
+    "[출처: 식약처 허가 사용상의 주의사항] 성분: cetirizine 효능: 콧물을 줄여 주는 약이에요. "
+    "주의: 6세 미만에게는 먹이지 않아요(정제). 졸릴 수 있어요. 보관: 실온 보관해요."
+)
+
+
+def test_label_age_taboo_found_only_when_child_is_under_limit():
+    assert service.reference_age_taboos({1: REF}, age_months=50)[1] == service.LabelAgeTaboo(
+        "6세", "6세 미만에게는 먹이지 않아요(정제)."
+    )
+    assert service.reference_age_taboos({1: REF}, age_months=80) == {}  # 6세 8개월이면 해당 없음
+
+
+def test_otc_doctor_condition_is_not_a_taboo():
+    otc = "주의: 만 2세 미만은 의사 지시 없이는 먹이지 않아요. 열이 3일 넘게 계속되면 진료받아요."
+    assert service.reference_age_taboos({1: otc}, age_months=6) == {}
+
+
+def test_apply_label_taboo_adds_caution_and_check():
+    taboo = {1: service.LabelAgeTaboo("6세", "6세 미만에게는 먹이지 않아요(정제).")}
+    missing = _card(cautions=["졸릴 수 있어요."])
+    out = service.apply_reference_age_taboos({"medications": [missing]}, taboo)["medications"][0]
+    assert out["cautions"][0] == "6세 미만에게는 먹이지 않아요(정제)."
+    assert out["pharmacist_check"] == {"needed": True, "reason": service.LABEL_AGE_REASON.format(limit="6세")}
+
+
+def test_apply_label_taboo_keeps_llm_wording_when_already_there():
+    taboo = {1: service.LabelAgeTaboo("6세", "6세 미만에게는 먹이지 않아요(정제).")}
+    kept = _card(
+        cautions=["6세 미만에게는 먹이지 않는 정제예요."],
+        pharmacist_check={"needed": True, "reason": "6세 미만 정제라 4세가 먹어도 되는지 물어봐 주세요."},
+    )
+    other = _card(pharmacist_check={"needed": True, "reason": "알레르기 확인"})
+    out = service.apply_reference_age_taboos({"medications": [kept, {**other, "medication_id": 1}]}, taboo)
+    first, second = out["medications"]
+    assert first["cautions"] == ["6세 미만에게는 먹이지 않는 정제예요."]
+    assert first["pharmacist_check"]["reason"] == "6세 미만 정제라 4세가 먹어도 되는지 물어봐 주세요."
+    assert second["pharmacist_check"]["reason"] == "허가사항상 6세 미만 금기예요; 알레르기 확인"
+
+
+def test_storage_sentences_are_dropped_from_cautions():
+    card = _card(cautions=[
+        "냉장 보관 표시가 있지만 보관 온도는 1~25℃예요. 냉장고에 두지 않아도 돼요.",
+        "보관 이야기는 storage에 있어요.",
+        "어린이 손이 닿지 않는 곳에 보관해요.",
+        "설사가 심하면 멈추고 진료받아요.",
+    ])  # fmt: skip
+    meds = [{"medication_id": 1, "storage": "냉장 보관", "storage_from_usage": True}]
+    out = service.drop_storage_from_cautions({"medications": [card]}, meds)
+    assert out["medications"][0]["cautions"] == [
+        "어린이 손이 닿지 않는 곳에 보관해요.",
+        "설사가 심하면 멈추고 진료받아요.",
+    ]
+
+
+def test_pharmacy_bag_card_keeps_temperature_sentence_but_not_leaked_field_name():
+    card = _card(cautions=["1~25℃에 보관해요.", "보관 이야기는 storage에 있어요."])
+    meds = [{"medication_id": 1, "storage": "냉장보관", "storage_from_usage": False}]  # 약봉투 약국 보관
+    out = service.drop_storage_from_cautions({"medications": [card]}, meds)
+    assert out["medications"][0]["cautions"] == ["1~25℃에 보관해요."]
+
+
+def test_doctor_order_condition_reason_is_dropped_for_prescribed_drug():
+    """평가 v2 rx090: '의사 지시가 있어야 하는 약이니…' 이유가 처방을 의심하게 만들었다."""
+    reason = "만 2세 미만은 의사 지시가 있어야 하는 약이니, 처방된 용량이 맞는지 약사에게 확인해 주세요."
+    card = _card(pharmacist_check={"needed": True, "reason": reason})
+    out = service.drop_prescribed_conditions({"medications": [card]})["medications"][0]
+    assert out["pharmacist_check"] == {"needed": False, "reason": None}
+
+
+def test_at_most_age_condition_is_dropped_when_child_is_older():
+    """평가 v2 rx084: 4세 아이 크림 카드에 '1세 이하 영아에게는 쓰지 않는 약이에요'가 남았다."""
+    card = _card(cautions=["1세 이하 영아에게는 쓰지 않는 약이에요.", "눈에 닿지 않게 해 주세요."])
+    four = service.drop_inapplicable_age_conditions({"medications": [card]}, age_months=48)["medications"][0]
+    assert four["cautions"] == ["눈에 닿지 않게 해 주세요."]
+    one = _card(cautions=["1세 이하 영아에게는 쓰지 않는 약이에요."])
+    kept = service.drop_inapplicable_age_conditions({"medications": [one]}, age_months=18)["medications"][0]
+    assert kept["cautions"] == ["1세 이하 영아에게는 쓰지 않는 약이에요."]
+
+
+def test_drug_reference_sources_are_listed():
+    """약 카드 설명·주의의 근거(식약처 허가 문서)가 출처 목록에 올라가야 한다 (평가 v2 rx099·rx084)."""
+    guide = {
+        "status": "ok",
+        "medications": [{"medication_id": 1, "name": "데소덤크림"}, {"medication_id": 2, "name": "다른 크림"}],
+        "sources": [{"id": "KDCA_AD", "title": "질병관리청", "url": None, "used_for": "생활 안내"}],
+    }
+    refs = {
+        1: "[출처: 식약처 허가 사용상의 주의사항, 품목기준코드 200404621] 성분: desonide",
+        2: "[식약처 원문 발췌, 품목 다른크림] 성분: x",
+        3: "[출처: 식약처 허가 사용상의 주의사항, 품목기준코드 1] 카드에 없는 약",
+    }
+    out = service.add_reference_sources(guide, refs)["sources"]
+    assert [s["id"] for s in out] == ["KDCA_AD", "MFDS_200404621", "MFDS_RAW_다른크림"]
+    assert out[1]["url"] == service.NEDRUG_ITEM_URL.format("200404621")
+    assert out[1]["used_for"] == "약 설명·주의(데소덤크림)"
+    assert service.add_reference_sources({"status": "fallback", "medications": []}, refs).get("sources") is None
+
+
+def test_otc_condition_with_at_most_age_is_dropped():
+    """PR #65 리뷰: 'N세 이하 … 의사 지시 없이'도 일반약 조건으로 뺀다."""
+    card = _card(cautions=["2세 이하 영아는 의사 지시 없이 먹이지 않아요.", "열이 3일 넘게 계속되면 진료받아요."])
+    out = service.drop_prescribed_conditions({"medications": [card]})["medications"][0]
+    assert out["cautions"] == ["열이 3일 넘게 계속되면 진료받아요."]
+
+
+def test_unreviewed_source_title_has_no_unreviewed_word():
+    """PR #65 리뷰: 출처 이름에도 '검수 전'을 쓰지 않는다 (프롬프트·평가 P2와 같은 기준)."""
+    guide = {"status": "ok", "medications": [{"medication_id": 2, "name": "다른 크림"}]}
+    out = service.add_reference_sources(guide, {2: "[식약처 원문 발췌, 품목 다른크림] 성분: x"})["sources"]
+    assert out[0]["title"] == "식약처 의약품 허가정보 원문 (품목 다른크림)"
+    assert "검수" not in out[0]["title"]
+
+
+def test_general_drug_allergy_reason_survives_unrelated_child_allergy():
+    """PR #65 리뷰: 아이 알레르기(우유)와 상관없는 '이 약 성분 알레르기' 확인은 약 정보에 과민 내용이 있으면 남긴다."""
+    general = "이 약 성분에 알레르기가 있었는지 약사에게 확인해 주세요."
+    named = "우유 알레르기가 있으니 약사에게 알려 주세요."
+    cards = [_card(1, pharmacist_check={"needed": True, "reason": general}),
+             _card(2, pharmacist_check={"needed": True, "reason": named}),
+             _card(3, pharmacist_check={"needed": True, "reason": general})]  # fmt: skip
+    refs = {1: "주의: 이 약에 과민반응이 있었으면 먹이지 않아요.", 2: "주의: 과민반응", 3: "주의: 졸릴 수 있어요."}
+    out = service.drop_unsupported_allergy_reasons({"medications": cards}, ["우유"], refs, set())["medications"]
+    assert out[0]["pharmacist_check"] == {"needed": True, "reason": general}
+    assert out[1]["pharmacist_check"] == {"needed": False, "reason": None}  # 우유 이야기가 약 정보에 없음
+    assert out[2]["pharmacist_check"] == {"needed": False, "reason": None}  # 약 정보에 알레르기·과민 내용 없음
