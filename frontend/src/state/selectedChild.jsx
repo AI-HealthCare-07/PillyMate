@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { guardianIdOf } from '../api/authSession.js';
-import { clearUploadDraft } from '../screens/fe2Draft.js';
+import { forgetChildDrafts } from '../screens/fe2Draft.js';
 import { createChild, deleteChild, fetchChildren, hasLoginToken, updateChild as patchChild } from '../api/children.js';
 
 const LEGACY_STORAGE_KEY = 'pillymate.selectedChildId';
@@ -189,8 +189,9 @@ export function SelectedChildProvider({ children: content }) {
   const removeChild = useCallback(
     async (id) => {
       await deleteChild(id).catch(syncIfMissing);
-      // 지운 아이의 처방 올리기 작성 값(사진·병명)도 함께 지워요.
-      clearUploadDraft(id);
+      // 서버에서 지운 뒤에만 그 아이의 임시 데이터(처방 올리기 작성 값·사진, 확정 전 고친 값, 가이드 연결 번호)를 지워요.
+      // 삭제 요청이 실패하면 위에서 오류가 나서 여기까지 오지 않아요(임시 데이터도 그대로).
+      forgetChildDrafts(id);
       const rest = childList.filter((c) => c.id !== id);
       setChildList(rest);
       if (childId === id) selectChild(rest[0]?.id ?? null);

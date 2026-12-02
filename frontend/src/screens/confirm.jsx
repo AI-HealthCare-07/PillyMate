@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import { AlertTriangle, Camera, ChevronLeft, Eye } from 'lucide-react';
@@ -14,20 +14,10 @@ import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, prepareOcrM
 import { confirmPrescription, toConfirmItem } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { suggestDiseaseName } from '../data/diseaseCodes.js';
-import { clearPrescriptionDraft, clearUploadDraft, getPrescriptionDraft, getUploadDraft, saveUploadDraft, setPrescriptionDraft } from './fe2Draft.js';
-
-/**
- * 확인 화면에서 보호자가 고친 약·병명·날짜 — 처방 번호별로 이 화면에서만 써요(메모리, 새로고침하면 사라져요).
- * 확정 전에 다른 화면에 다녀와도 고친 값이 남아 있게 해요. 확정하거나 다시 찍기를 고르면 지워요.
- */
-const confirmEdits = new Map();
-const getConfirmEdits = (prescriptionId) => (prescriptionId ? confirmEdits.get(String(prescriptionId)) ?? null : null);
-const saveConfirmEdits = (prescriptionId, edits) => {
-  if (prescriptionId) confirmEdits.set(String(prescriptionId), edits);
-};
-const clearConfirmEdits = (prescriptionId) => {
-  if (prescriptionId) confirmEdits.delete(String(prescriptionId));
-};
+// 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
+import {
+  clearConfirmEdits, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, setPrescriptionDraft,
+} from './fe2Draft.js';
 import { dateParts, fromKey, medKey, todayKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 
@@ -110,20 +100,9 @@ export function ConfirmScreen(props) {
         if (detail.status === 'GUIDE_DONE') {
           setAccess({ id: prescriptionId, state: 'blocked' });
         } else if (['OCR_DONE', 'CONFIRMED'].includes(detail.status)) {
-          // 새로고침 등으로 임시 데이터가 없거나, 다른 처방 것이거나, 읽은 내용이 없으면(홈·건강기록에서 가이드 만들기로 들어온 경우)
-          // 서버의 처방으로 다시 채워요.
-          const current = getPrescriptionDraft();
-          if (current?.prescriptionId !== prescriptionId || !current?.ocrMeds) {
-            setPrescriptionDraft({
-              childId: String(detail.child_id),
-              disease: detail.diagnosis_user_input ?? '',
-              note: detail.symptom_notes ?? '',
-              // 브라우저가 열 수 있는 주소(http·https)만 써요. 개발 서버의 로컬 저장 경로(file://)는 깨진 그림 대신 기본 그림을 보여 줘요.
-              previewUrl: /^https?:\/\//.test(detail.image_url ?? '') ? detail.image_url : '',
-              ...draftFieldsFromRegistration(detail),
-            });
-          }
-          setAccess({ id: prescriptionId, state: 'allowed', serverStatus: detail.status });
+          // 처방 내용(병원·날짜·병명·약)은 항상 서버 상세로 보여 줘요. 프론트에는 가이드 연결용 번호만 남겨요.
+          setPrescriptionDraft({ prescriptionId, childId: detail.child_id });
+          setAccess({ id: prescriptionId, state: 'allowed', serverStatus: detail.status, detail });
         } else {
           setAccess({ id: prescriptionId, state: 'error' });
         }
@@ -200,7 +179,7 @@ export function ConfirmScreen(props) {
     );
   }
 
-  return <ConfirmForm key={prescriptionId} serverStatus={access.serverStatus} {...props} />;
+  return <ConfirmForm key={prescriptionId} serverStatus={access.serverStatus} detail={access.detail} {...props} />;
 }
 
 
@@ -388,20 +367,29 @@ function OverlapCompare({ visit, current }) {
 
 const SOURCE_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
 
-function ConfirmForm({ go, back, onTab, serverStatus }) {
-  const draft = getPrescriptionDraft();
-  const prescriptionId = draft?.prescriptionId ?? null;
+function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
+  // 서버 처방 상세 → 화면 값(병원·날짜·병명·약). 등록 응답과 같은 모양이라 같은 변환을 써요.
+  const rx = useMemo(() => draftFieldsFromRegistration(detail), [detail]);
+  const prescriptionId = rx.prescriptionId;
+  const childId = String(detail.child_id);
+  const sourceType = rx.sourceType;
+  // 원본 사진 — 이 처방을 만든 사진이 처방 올리기 작성 값에 있으면 그 사진(업로드 직후), 없으면 서버 사진 주소.
+  // 브라우저가 열 수 있는 주소(http·https)만 써요. 개발 서버의 로컬 저장 경로(file://)는 깨진 그림 대신 기본 그림을 보여 줘요.
+  const [previewUrl] = useState(
+    () => findUploadByPrescription(prescriptionId)?.entry.previewUrl || (/^https?:\/\//.test(detail.image_url ?? '') ? detail.image_url : ''),
+  );
   // 이 처방에서 보호자가 이미 고친 값(화면을 옮겼다 왔을 때)이 있으면 그 값으로 시작해요.
-  const edits = getConfirmEdits(prescriptionId);
+  // 화면을 열 때 한 번만 읽어요. 렌더마다 읽으면 확정 뒤 지운 값이 '이어서 보여 준 값'으로 바뀌며 다시 저장돼요.
+  const [edits] = useState(() => getConfirmEdits(prescriptionId));
   const { recordPrescription, visitsOf, deletePrescription } = useRecords();
   const navigate = useNavigate();
   const { child: selectedChild, childList } = useSelectedChild();
   // 처방의 주인 아이 — 위 칩에서 다른 아이를 골라도 이 처방은 원래 아이 것이에요.
-  const child = childList.find((c) => c.id === draft?.childId) ?? selectedChild;
+  const child = childList.find((c) => c.id === childId) ?? selectedChild;
   const otherChildSelected = Boolean(selectedChild && child && selectedChild.id !== child.id);
   // 처방전 머리 정보 — 서버 처방(등록 응답이나 처방 상세)에서 온 값이에요. 이 화면은 처방 번호가 있을 때만 열려요.
-  const ocr = draft?.ocr ?? {};
-  const words = DOC_WORDS[draft?.sourceType] ?? DOC_WORDS.PRESCRIPTION;
+  const ocr = rx.ocr;
+  const words = DOC_WORDS[sourceType] ?? DOC_WORDS.PRESCRIPTION;
   // 약봉투는 조제일자를 약 받은 날로 써요. OCR이 날짜를 못 읽었으면(서버가 null) 보호자가 골라야 복약 일정을 시작할 수 있어요.
   const needsDate = !ocr.date;
   const [pickedDate, setPickedDate] = useState(() => edits?.pickedDate ?? '');
@@ -414,10 +402,11 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
     shortDate: when ? `${when.month}월 ${when.day}일` : '날짜 미입력',
   };
   // 서버가 읽은 약 목록(OCR 결과)으로 시작해요. 숫자만 읽힌 1회 양에는 단위를 붙이고, 용법은 처방전이면 읽은 글 그대로(직접 입력), 약봉투면 드롭다운 값으로 둬요.
-  const [meds, setMeds] = useState(() => edits?.meds ?? (draft?.ocrMeds ?? []).map((m) => prepareOcrMed(m, draft?.sourceType)));
+  const [meds, setMeds] = useState(() => edits?.meds ?? rx.ocrMeds.map((m) => prepareOcrMed(m, sourceType)));
   // 병명 — 보호자가 처방 올리기에서 적은 값이 먼저예요. 없으면 처방전 질병분류기호로 병명을 제안해요(보호자가 확인·수정).
   const suggestion = suggestDiseaseName(ocr.diagnosisCodes);
-  const typedDisease = (draft?.disease || ocr.disease || '').trim();
+  // 처방 올리기에서 적은 병명은 등록 때 서버에 저장돼 상세의 병명(ocr.disease)으로 와요.
+  const typedDisease = (ocr.disease || '').trim();
   const [disease, setDisease] = useState(() => edits?.disease ?? (typedDisease || suggestion.name));
   const restored = Boolean(edits);
   // 고친 값은 처방 번호별로 바로 남겨요(확정 전 다른 화면에 다녀와도 그대로).
@@ -426,13 +415,21 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
   useEffect(() => {
     const snapshot = JSON.stringify({ meds, disease, pickedDate });
     if (initialEdits.current === null) initialEdits.current = snapshot;
-    if (snapshot !== initialEdits.current || restored) saveConfirmEdits(prescriptionId, { meds, disease, pickedDate });
-  }, [prescriptionId, meds, disease, pickedDate, restored]);
+    if (snapshot !== initialEdits.current || restored) saveConfirmEdits(prescriptionId, childId, { meds, disease, pickedDate });
+  }, [prescriptionId, childId, meds, disease, pickedDate, restored]);
   const [diseaseError, setDiseaseError] = useState('');
   const diseaseHelper = diseaseHelperText({ typed: Boolean(typedDisease), suggestion, current: disease });
   const [saving, setSaving] = useState(false);
   // 같은 순간 여러 번 눌러도 확정 요청은 한 번만 — state는 다음 렌더 전까지 바뀌지 않아서 ref로 잠가요.
   const savingRef = useRef(false);
+  // 화면이 열려 있는지 — 확정 응답이 화면을 떠난 뒤 오면(그 사이 처방을 지웠을 수도 있어요) 가이드 연결·기록 추가를 하지 않아요.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [overlaps, setOverlaps] = useState(null);
   const [retakeAsk, setRetakeAsk] = useState(false);
   const [retakeBusy, setRetakeBusy] = useState(false);
@@ -451,6 +448,74 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
       return next;
     });
   }, []);
+  // ── 저장하지 않은 약 카드 편집값이 있을 때 화면 이탈 안내 ──
+  // 앱 안 이동(뒤로, 탭·메뉴, 다시 찍기)은 이 화면이 먼저 물어보고, 새로고침·창 닫기는 브라우저가 물어봐요.
+  // 브라우저 뒤로가기는 편집을 시작할 때 같은 주소의 기록을 하나 더 넣어 두고(가드), 뒤로가기로 그 기록이 빠지면 물어봐요.
+  const editing = editingIds.size > 0;
+  const [leaveAsk, setLeaveAsk] = useState(null); // 나가기로 하면 할 일
+  const leaveGuard = useRef({ pushed: false, ignorePop: false, afterPop: null });
+  const pushGuard = () => {
+    window.history.pushState(window.history.state, '', window.location.href);
+    leaveGuard.current.pushed = true;
+  };
+  /** 가드 기록을 빼고(뒤로 한 칸) 나서 next를 해요. 가드가 없으면 바로 해요. */
+  const dropGuardThen = (next) => {
+    const g = leaveGuard.current;
+    if (!g.pushed) {
+      next?.();
+      return;
+    }
+    g.pushed = false;
+    g.ignorePop = true;
+    g.afterPop = next ?? null;
+    window.history.back();
+  };
+  useEffect(() => {
+    if (editing && !leaveGuard.current.pushed) pushGuard();
+    if (!editing && leaveGuard.current.pushed) dropGuardThen(null);
+  }, [editing]);
+  useEffect(() => {
+    const onPop = () => {
+      const g = leaveGuard.current;
+      if (g.ignorePop) {
+        g.ignorePop = false;
+        const next = g.afterPop;
+        g.afterPop = null;
+        next?.();
+        return;
+      }
+      // 브라우저 뒤로가기로 가드 기록이 빠졌어요 — 아직 이 화면이에요. 나갈지 물어봐요.
+      if (g.pushed) {
+        g.pushed = false;
+        setRetakeAsk(false);
+        setLeaveAsk(() => () => back('upload'));
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [back]);
+  useEffect(() => {
+    if (!editing) return undefined;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [editing]);
+  /** 앱 안에서 이 화면을 떠나는 동작 — 편집 중인 카드가 있으면 먼저 물어봐요. */
+  const leaveWith = (next) => () => (editing ? setLeaveAsk(() => next) : next());
+  const stayEditing = () => {
+    setLeaveAsk(null);
+    if (editing && !leaveGuard.current.pushed) pushGuard();
+  };
+  const leaveAnyway = () => {
+    const next = leaveAsk;
+    setLeaveAsk(null);
+    dropGuardThen(next);
+  };
+  const guardedTab = (key, ...rest) => leaveWith(() => onTab(key, ...rest))();
+
   const openOriginal = () => setShowOriginal(true);
   const closeOriginal = useCallback(() => setShowOriginal(false), []);
 
@@ -501,17 +566,18 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
     }
 
     // 서버에 올린 처방이면 확정 API(7번)로 보호자가 고친 약 목록과 병명을 저장해요. 저장에 성공해야 가이드를 만들어요.
-    if (draft?.prescriptionId) {
+    if (prescriptionId) {
       const items = meds.map(toConfirmItem);
       savingRef.current = true;
       setSaving(true);
       try {
-        await confirmPrescription(draft.prescriptionId, {
+        await confirmPrescription(prescriptionId, {
           // 처방일은 약봉투처럼 서버에 없을 때만 보내요. 병원 이름은 이 화면에서 고치지 않으니 서버 값을 그대로 둬요.
           prescription_date: needsDate ? pickedDate : null,
           hospital_name: null,
           diagnosis_user_input: diseaseName,
-          symptom_notes: draft.note || null,
+          // 특이사항은 이 화면에서 고치지 않아요. null이면 서버가 등록 때 저장한 값을 그대로 둬요.
+          symptom_notes: null,
           medications: items,
         });
       } catch (error) {
@@ -522,30 +588,27 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
       }
       savingRef.current = false;
       setSaving(false);
-      // 확정을 마쳤으니 고친 값 임시 보관과, 이 처방을 만든 처방 올리기 작성 값(사진·병명)을 정리해요.
-      clearConfirmEdits(prescriptionId);
-      const upload = getUploadDraft(draft.childId);
-      if (Object.values(upload.photos).some((p) => p?.registeredPrescriptionId === prescriptionId)) clearUploadDraft(draft.childId);
+      // 확정을 마쳤으니 고친 값 임시 보관과, 이 처방을 만든 종류의 처방 올리기 작성 값(사진·병명·특이사항)을 정리해요.
+      // 다른 종류(처방전↔약봉투)의 작성 값은 그대로 남아요.
+      forgetPrescriptionDrafts(prescriptionId);
+      // 응답이 오기 전에 화면을 떠났으면 여기서 멈춰요. 그 사이 처방을 지웠다면 지운 처방이 기록·가이드 연결로 다시 생기지 않게요.
+      // 지우지 않았다면 홈·건강기록에 들어갈 때 서버에서 다시 불러와 확정된 처방이 보여요.
+      if (!mountedRef.current) return;
     }
 
-    setPrescriptionDraft({
-      ...getPrescriptionDraft(),
-      disease: diseaseName,
-      ocrMeds: meds,
-    });
+    // 가이드 만드는 중 화면(가이드 담당)이 이 처방 번호로 가이드를 만들어요.
+    setPrescriptionDraft({ prescriptionId, childId: child?.id ?? childId });
     // 확인한 병원·날짜·병명·약으로 건강기록과 복약 일정을 자동으로 남겨요.
-    // 가이드는 만드는 중 화면(가이드 담당)이 서버에서 받아 와요. 가이드 id는 g{건강기록 id}(grx{처방 번호})예요.
     if (child) {
-      const { visit } = recordPrescription({
-        prescriptionId: draft?.prescriptionId,
+      recordPrescription({
+        prescriptionId,
         childId: child.id,
         date,
         hospital: ocr.hospital,
         title: diseaseName,
         meds,
-        sourceType: draft?.sourceType,
+        sourceType,
       });
-      setPrescriptionDraft({ ...getPrescriptionDraft(), childId: child.id, guideId: `g${visit.id}` });
     }
     // 확정이 끝나면 복약 관리가 시작돼요(홈·건강기록·복약 일정·알림). 가이드는 지금 만들지 나중에 만들지 고르게 해요.
     setRegistered(true);
@@ -555,10 +618,11 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
     setRetakeError('');
     setRetakeAsk(true);
   };
+  // 다시 찍기는 자기 확인 창 하나로 물어봐요(편집 중이면 그 창에서 안내해요). 실제로 화면을 떠날 때만 뒤로가기 가드를 빼요.
   const retakeKeep = () => {
     setRetakeAsk(false);
     clearConfirmEdits(prescriptionId);
-    go('upload');
+    dropGuardThen(() => go('upload'));
   };
   const retakeDelete = async () => {
     setRetakeBusy(true);
@@ -570,16 +634,11 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
       setRetakeError(error.message || '읽은 결과를 지우지 못했어요. 다시 시도해 주세요.');
       return;
     }
-    clearConfirmEdits(prescriptionId);
-    // 진행 중 처방 데이터가 지운 처방 것이면 비워요(가이드 화면 등이 지운 처방 번호를 다시 쓰지 않게). 다른 처방 것이면 그대로 둬요.
-    if (getPrescriptionDraft()?.prescriptionId === prescriptionId) clearPrescriptionDraft();
-    // 지운 처방의 사진은 처방 올리기에서도 빼요(같은 사진을 다시 고를 수 있어요).
-    const upload = getUploadDraft(draft.childId);
-    const type = Object.keys(upload.photos).find((t) => upload.photos[t]?.registeredPrescriptionId === prescriptionId);
-    if (type) saveUploadDraft(draft.childId, { photos: { [type]: null } });
+    // 지운 처방의 고친 값·가이드 연결 번호를 지우고, 처방 올리기에서는 그 사진만 빼요(같은 종류의 병명·특이사항은 남겨요).
+    forgetPrescriptionDrafts(prescriptionId, { keepInputs: true });
     setRetakeBusy(false);
     setRetakeAsk(false);
-    go('upload', undefined, { replace: true });
+    dropGuardThen(() => go('upload', undefined, { replace: true }));
   };
   const errorNote = formError && (
     <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-3 text-14 text-danger">{formError}</p>
@@ -595,8 +654,8 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
     desktop: null,
   };
   return (
-    <AppShell tab="upload" onTab={onTab} showTabs={false} width="wide" actions={actions}
-      header={<Header title="처방 내용 확인" onBack={() => back('upload')} />}>
+    <AppShell tab="upload" onTab={guardedTab} showTabs={false} width="wide" actions={actions}
+      header={<Header title="처방 내용 확인" onBack={leaveWith(() => back('upload'))} />}>
       <div className="flex flex-col gap-6 px-5 pb-8 pt-1 lg:gap-8 lg:px-0 lg:pb-16 lg:pt-6">
         <div className="flex flex-col gap-3 lg:max-w-reading">
           <h2 className="text-22 font-bold lg:text-28">
@@ -623,7 +682,7 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
           {/* 데스크톱 원본 */}
           <div className="hidden flex-col overflow-hidden rounded-xl border border-line bg-surface lg:sticky lg:top-[88px] lg:flex">
             <div className="flex justify-center bg-paper p-5">
-              {draft?.previewUrl ? <img src={draft.previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[520px] w-full rounded-md object-contain" /> : <RxPaper width={420} marks={MARKS} className="h-auto w-full max-w-[340px]" />}
+              {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[520px] w-full rounded-md object-contain" /> : <RxPaper width={420} marks={MARKS} className="h-auto w-full max-w-[340px]" />}
             </div>
             {/* 데스크톱 메타 */}
             <dl className="flex flex-col divide-y divide-line border-t border-line px-5">
@@ -654,7 +713,7 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
                 value={pickedDate}
                 onChange={(e) => { setPickedDate(e.target.value); setDateError(''); }}
                 max={todayKey()}
-                helper={draft?.sourceType === 'PILL_BAG'
+                helper={sourceType === 'PILL_BAG'
                   ? '약봉투의 조제일자를 읽지 못했어요. 약봉투에 적힌 조제일자(약 받은 날)를 골라 주세요. 복약 일정이 이 날부터 시작돼요.'
                   : `${words.name}에서 ${words.dateLabel}을 읽지 못했어요. 날짜를 골라 주세요. 복약 일정이 이 날부터 시작돼요.`}
                 error={dateError}
@@ -672,7 +731,7 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
 
             {/* 모바일 원본 요약 */}
             <Panel className="flex items-center gap-3 py-3 pl-3 pr-3 lg:hidden">
-              {draft?.previewUrl ? <img src={draft.previewUrl} alt={`${words.name} 미리보기`} className="h-[76px] w-[54px] shrink-0 rounded-sm border border-line object-cover" /> : <RxPaper width={54} marks={MARKS} />}
+              {previewUrl ? <img src={previewUrl} alt={`${words.name} 미리보기`} className="h-[76px] w-[54px] shrink-0 rounded-sm border border-line object-cover" /> : <RxPaper width={54} marks={MARKS} />}
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p className="text-15 font-semibold">{head.hospital}</p>
                 <p className="text-13 text-muted">{when ? `${head.shortDate} ${words.dateSuffix}` : head.shortDate}, 사진 1장</p>
@@ -691,7 +750,7 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
           </div>
         </div>
       </div>
-      <OriginalModal open={showOriginal} onClose={closeOriginal} previewUrl={draft?.previewUrl} head={head} words={words} />
+      <OriginalModal open={showOriginal} onClose={closeOriginal} previewUrl={previewUrl} head={head} words={words} />
       <AlertDialog
         open={Boolean(overlaps)}
         title="비슷한 처방이 이미 있어요"
@@ -702,7 +761,7 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
             <OverlapCompare
               key={visit.id}
               visit={visit}
-              current={{ childName: child?.name ?? '아이', date, hospital: ocr.hospital, disease: disease.trim(), sourceType: draft?.sourceType, meds }}
+              current={{ childName: child?.name ?? '아이', date, hospital: ocr.hospital, disease: disease.trim(), sourceType, meds }}
             />
           ))}
         </div>
@@ -726,12 +785,25 @@ function ConfirmForm({ go, back, onTab, serverStatus }) {
         </div>
       </AlertDialog>
       <AlertDialog
+        open={Boolean(leaveAsk)}
+        title="저장하지 않은 약 정보가 있어요"
+        description="고치던 약 카드의 내용은 아직 저장되지 않았어요. 지금 나가면 그 카드에서 고친 내용이 사라져요."
+      >
+        <div className="flex flex-col gap-2">
+          <Button className="w-full" onClick={stayEditing}>계속 고치기</Button>
+          <Button variant="secondary" className="w-full" onClick={leaveAnyway}>저장하지 않고 나가기</Button>
+        </div>
+      </AlertDialog>
+      <AlertDialog
         open={retakeAsk}
         title="다시 찍을까요?"
         description={serverStatus === 'CONFIRMED'
           ? '이 처방은 이미 확정돼 복약 일정이 있어요. 지우면 복약 기록과 알림도 함께 지워져요.'
           : '지금 읽은 결과는 확인 전 기록으로 남아 있어요. 지우지 않으면 다시 찍은 처방과 함께 두 건이 돼요.'}
       >
+        {editing && (
+          <p role="note" className="rounded-lg bg-mark-soft px-3.5 py-3 text-14 text-ink">고치던 약 카드의 내용은 아직 저장되지 않았어요. 다시 찍으면 그 카드에서 고친 내용이 사라져요.</p>
+        )}
         {retakeError && <p role="alert" className="text-14 font-medium text-danger">{retakeError}</p>}
         <div className="flex flex-col gap-2">
           <Button className="w-full" onClick={retakeDelete} disabled={retakeBusy}>{retakeBusy ? '지우는 중…' : '읽은 결과 지우고 다시 찍기'}</Button>

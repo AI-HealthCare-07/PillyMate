@@ -247,11 +247,12 @@ export function HomeScreen({ go, onTab }) {
               </div>
 
               <DayDoseNotices doses={doses} className="border-b border-line px-5 py-3" />
-              <ul aria-label="오늘 먹을 약 목록" className="divide-y divide-line xl:grid xl:grid-cols-2 xl:divide-y-0">
+              {/* 시간대(아침·점심·저녁·자기 전)는 화면 폭과 상관없이 세로로 놓아요. 시간대 안의 처방만 넓은 화면에서 2열이에요. */}
+              <ul aria-label="오늘 먹을 약 목록" className="divide-y divide-line">
                 {slots.map((g) => {
                   const next = g.slot === nextSlot;
                   return (
-                    <li key={`${childId}|${today}|${g.slot}`} className="xl:border-b xl:border-line xl:odd:border-r xl:last:odd:col-span-2 xl:last:odd:border-r-0">
+                    <li key={`${childId}|${today}|${g.slot}`}>
                       <SlotDoses
                         group={g}
                         defaultOpen={openSlots.has(g.slot)}
