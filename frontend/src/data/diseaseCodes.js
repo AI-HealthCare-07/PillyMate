@@ -5,7 +5,6 @@
  *
  * 앞의 쉬운 이름은 가이드 서버가 질환별 생활 수칙을 고를 때 쓰는 낱말(감기·중이염·장염·피부염·결막염 등,
  * app/resources/guide/templates/DATA-REF-006_*.json의 match_user_input)과 맞췄어요.
- * TODO: 건강보험심사평가원 질병정보서비스 API 활용신청이 승인되면, 표에 없는 코드는 그 API로 찾아요.
  */
 const KCD_NAMES = {
   // 호흡기
