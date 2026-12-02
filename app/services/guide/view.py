@@ -163,11 +163,15 @@ def _similar(a: str, b: str) -> bool:
 
     생활 안내 문장('…다시 오라고 한 날짜에는 꼭 진료를 받으세요.')과 관리 포인트 행동('다시 오라고 한 날짜에 꼭 진료를
     받으세요.')이 글자만 조금 달라 둘 다 보이던 문제 (앱 테스트 12-02).
+    두 문장 모두 숫자가 있는데 숫자가 다르면 다른 안내로 본다 ('3일 뒤 진료받아요' ≠ '5일 뒤 진료받아요', PR #69 리뷰).
     """
     a, b = (re.sub(r"[^0-9A-Za-z가-힣]", "", t) for t in (a, b))
     short, long_ = sorted((a, b), key=len)
     if not short or short in long_:
         return True
+    numbers_a, numbers_b = re.findall(r"\d+", a), re.findall(r"\d+", b)
+    if numbers_a and numbers_b and numbers_a != numbers_b:
+        return False
     pairs = {short[i : i + 2] for i in range(len(short) - 1)}
     other = {long_[i : i + 2] for i in range(len(long_) - 1)}
     return bool(pairs) and len(pairs & other) / len(pairs) >= SIMILAR_PAIR_RATIO

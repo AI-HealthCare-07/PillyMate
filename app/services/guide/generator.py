@@ -304,7 +304,7 @@ ALLERGY_RULES: list[AllergyRule] = [
         ("아목시실린", "오구멘틴"),
         "페니실린 계열 항생제예요",
         "페니실린 계열 항생제예요. {allergy} 알레르기가 있으면 먹으면 안 되는 약이라, "
-        "먹기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
+        "먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
     ),
 ]
 
@@ -337,6 +337,12 @@ def allergy_cautions(allergies: list[str], medications: list[dict]) -> dict[int,
         mid: rule.caution.format(allergy=", ".join(hit))
         for mid, (hit, rule) in _allergy_hits(allergies, medications).items()
     }
+
+
+def allergy_hit_words(allergies: list[str], medications: list[dict]) -> list[str]:
+    """이번 처방 약과 규칙에 걸린 알레르기 입력만. ['페니실린', '우유']에 페니실린 약만 있으면 ['페니실린']."""
+    hits = [a for hit, _ in _allergy_hits(allergies, medications).values() for a in hit]
+    return list(dict.fromkeys(hits))
 
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.

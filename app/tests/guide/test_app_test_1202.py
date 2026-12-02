@@ -48,6 +48,49 @@ def test_allergy_caution_goes_first_and_drops_llm_allergy_sentences():
     assert notes == [None, "16세라 스스로 챙겨요."]
 
 
+def test_allergy_notes_kept_when_no_drug_conflicts():
+    """PR #69 리뷰: 규칙에 걸린 약이 없으면 알레르기 메모를 지우지 않는다."""
+    meds = [{"medication_id": 148, "name": "슈다페드정"}]
+    allergies = ["우유", "집먼지진드기"]
+    guide = {
+        "medications": [{"medication_id": 148, "cautions": ["두근거림이 있으면 진료받아요."]}],
+        "home_care": {"sections": [{"items": [{"text": "먼지를 닦아요.", "personal_note": "집먼지진드기 알레르기"}]}]},
+    }
+    out = service.apply_allergy_cautions(
+        guide, generator.allergy_cautions(allergies, meds), generator.allergy_hit_words(allergies, meds)
+    )
+    assert out["home_care"]["sections"][0]["items"][0]["personal_note"] == "집먼지진드기 알레르기"
+    assert out["medications"][0]["cautions"] == ["두근거림이 있으면 진료받아요."]
+
+
+def test_only_conflicting_allergy_notes_are_dropped():
+    """PR #69 리뷰: 페니실린만 약과 걸리면 '우유' 메모는 그대로 둔다."""
+    meds = [_crammax()]
+    allergies = ["페니실린", "우유"]
+    assert generator.allergy_hit_words(allergies, meds) == ["페니실린"]
+    guide = {
+        "medications": [{"medication_id": 146, "cautions": []}],
+        "home_care": {
+            "sections": [
+                {
+                    "items": [
+                        {
+                            "text": "항생제는 끝까지 먹여야 해요.",
+                            "personal_note": "페니실린 알레르기가 있어 챙겨 주세요.",
+                        },
+                        {"text": "골고루 먹여요.", "personal_note": "우유 알레르기라 두유로 바꿔요."},
+                    ]
+                }
+            ]
+        },
+    }
+    out = service.apply_allergy_cautions(
+        guide, generator.allergy_cautions(allergies, meds), generator.allergy_hit_words(allergies, meds)
+    )
+    notes = [i["personal_note"] for i in out["home_care"]["sections"][0]["items"]]
+    assert notes == [None, "우유 알레르기라 두유로 바꿔요."]
+
+
 def test_allergy_caution_is_limited_to_max_cautions():
     many = [f"주의 {i}" for i in range(4)]
     guide = {"medications": [{"medication_id": 1, "cautions": many}]}
@@ -150,3 +193,9 @@ def test_life_drops_similar_sentences():
     life = build_life(guide)
     assert len(life) == 3
     assert life[-1] == "외출 뒤 손을 씻게 해 주세요."
+
+
+def test_life_keeps_sentences_with_different_numbers():
+    """PR #69 리뷰: 짧은 문장이 숫자만 다르면 다른 안내다."""
+    guide = {"focus_points": [{"actions": ["3일 뒤 진료받아요.", "5일 뒤 진료받아요.", "3일 뒤 진료받아요"]}]}
+    assert build_life(guide) == ["3일 뒤 진료받아요.", "5일 뒤 진료받아요."]
