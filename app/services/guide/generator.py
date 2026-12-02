@@ -33,7 +33,7 @@ import datetime as dt
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -694,6 +694,9 @@ def _shorten(text: str, limit: int) -> str:
     return cut[: end + 2].strip() if end >= limit // 2 else text[: limit - 1] + "…"
 
 
+PARSE_FIX_ROUNDS = 3  # 목록 자르기 → 글자 수 줄이기. 한 번 더는 여유
+
+
 def parse_llm_output(raw: str | dict) -> LLMGuideOutput:
     """LLM 답 → LLMGuideOutput. 글자 수를 넘긴 칸은 줄이고, 목록 개수를 넘긴 칸은 앞에서부터 최대 개수만 받는다.
 
@@ -702,28 +705,47 @@ def parse_llm_output(raw: str | dict) -> LLMGuideOutput:
     (목록은 프롬프트가 중요한 것부터 쓰게 하므로 앞에서부터 남긴다. 2026-12-01 부작용 7개로 fallback 나던 문제)
     """
     data = json.loads(raw) if isinstance(raw, str) else raw
-    try:
-        return LLMGuideOutput.model_validate(data)
-    except ValidationError as e:
-        errors = e.errors()
-        if not errors or any(err["type"] not in ("string_too_long", "too_long") for err in errors):
-            raise
-        data = json.loads(json.dumps(data))  # 원본은 바꾸지 않는다
-        for err in errors:
-            *path, last = err["loc"]
-            node = data
-            for key in path:
-                node = node[key]
-            limit = err["ctx"]["max_length"]
-            if err["type"] == "too_long":  # 목록 개수 초과
-                node[last] = node[last][:limit]
-                logger.warning(
-                    "LLM 답의 %s가 %d개를 넘어 앞의 %d개만 썼어요", ".".join(map(str, err["loc"])), limit, limit
-                )
-            else:
-                node[last] = _shorten(node[last], limit)
-                logger.warning("LLM 답의 %s가 %d자를 넘어 줄였어요", ".".join(map(str, err["loc"])), limit)
-        return LLMGuideOutput.model_validate(data)
+    # 목록 개수를 넘기면 Pydantic이 목록 안 항목을 검사하지 않고 멈춘다. 그래서 목록을 자른 뒤 다시 검사하면
+    # 남은 항목의 글자 수 초과가 그제야 나온다 → 검사·고치기를 몇 번 되풀이한다 (PR #65 리뷰)
+    for attempt in range(PARSE_FIX_ROUNDS + 1):
+        try:
+            return LLMGuideOutput.model_validate(data)
+        except ValidationError as e:
+            errors = e.errors()
+            fixable = errors and all(err["type"] in ("string_too_long", "too_long") for err in errors)
+            if not fixable or attempt == PARSE_FIX_ROUNDS:
+                raise
+            if attempt == 0:
+                data = json.loads(json.dumps(data))  # 원본은 바꾸지 않는다
+            for err in errors:
+                _fix_length(data, err)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _fix_length(data: dict, err: Mapping[str, Any]) -> None:
+    """오류 하나를 고친다. 앞에서 잘려 나간 위치면 건너뛴다 (IndexError 방지)."""
+    *path, last = err["loc"]
+    node: Any = data
+    for key in path:
+        if not _has(node, key):
+            return
+        node = node[key]
+    if not _has(node, last):
+        return
+    limit = err["ctx"]["max_length"]
+    where = ".".join(map(str, err["loc"]))
+    if err["type"] == "too_long":  # 목록 개수 초과
+        node[last] = node[last][:limit]
+        logger.warning("LLM 답의 %s가 %d개를 넘어 앞의 %d개만 썼어요", where, limit, limit)
+    else:
+        node[last] = _shorten(node[last], limit)
+        logger.warning("LLM 답의 %s가 %d자를 넘어 줄였어요", where, limit)
+
+
+def _has(node: Any, key: Any) -> bool:
+    if isinstance(node, list):
+        return isinstance(key, int) and 0 <= key < len(node)
+    return isinstance(node, dict) and key in node
 
 
 def generate(

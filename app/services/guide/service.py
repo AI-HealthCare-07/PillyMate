@@ -449,7 +449,7 @@ _PRESCRIBED_OK = re.compile(
 def _otc_age_condition(text: str) -> bool:
     """나이 조건과 '의사 지시 없이/의사·약사와 상의'가 한 문장에 함께 있으면 True (일반 판매용 조건)."""
     return any(
-        _PRESCRIBED_OK.search(s) and (_AGE_UNDER.search(s) or _AGE_OVER.search(s))
+        _PRESCRIBED_OK.search(s) and (_AGE_UNDER.search(s) or _AGE_OVER.search(s) or _AGE_AT_MOST.search(s))
         for s in _SENTENCE_END.split(text.strip())
         if s
     )
@@ -567,6 +567,9 @@ def apply_reference_age_taboos(guide: dict[str, Any], taboos: dict[int, LabelAge
     return guide
 
 
+_DRUG_ALLERGY_WORDS = ("알레르기", "과민")
+
+
 def drop_unsupported_allergy_reasons(
     guide: dict[str, Any], allergies: list[str], references: dict[int, str], rule_medication_ids: set[int]
 ) -> dict[str, Any]:
@@ -574,6 +577,7 @@ def drop_unsupported_allergy_reasons(
 
     알레르기 이야기가 든 이유는 ① 코드 알레르기 규칙(ALLERGY_RULES)에 걸린 약이거나
     ② 그 약의 참고자료에 아이 알레르기 낱말이 직접 있을 때만 남긴다. 남는 이유가 없으면 약사 확인을 끈다.
+    아이 알레르기 이름 없이 '알레르기'만 든 이유는 일반 약 알레르기 확인으로 보고, 참고자료에 알레르기·과민 내용이 있으면 남긴다.
     """
     words = [a for a in allergies if a]
     if not words:
@@ -586,9 +590,13 @@ def drop_unsupported_allergy_reasons(
 
         def supported(part: str, ref: str = ref) -> bool:
             named = [a for a in words if a in part]
-            if not named and "알레르기" not in part:
+            if named:  # 아이 알레르기를 콕 집은 이유: 약 정보에 그 알레르기가 있어야 남긴다
+                return any(a in ref for a in named)
+            if "알레르기" not in part:
                 return True  # 알레르기 이유가 아님
-            return any(a in ref for a in (named or words))
+            # 이름 없는 일반 약 알레르기 확인('이 약 성분 알레르기 여부'): 아이 알레르기와 상관없이 약 정보로 판단한다.
+            # 전에는 아이 알레르기(우유)를 약 정보에서 찾다가 지웠다 — 알레르기가 없는 아이에게는 남는데 (PR #65 리뷰)
+            return any(w in ref for w in _DRUG_ALLERGY_WORDS)
 
         _filter_reasons(card, supported)
     return guide
@@ -641,7 +649,7 @@ def add_reference_sources(guide: dict[str, Any], references: dict[int, str]) -> 
             (f"MFDS_{seq or title}", title, NEDRUG_ITEM_URL.format(seq) if seq else None)
             for title, seq in ((m.group(1).strip(), m.group(2)) for m in _REFERENCE_SOURCE.finditer(ref))
         ] + [
-            (f"MFDS_RAW_{item.strip()}", f"식약처 의약품 허가정보 원문 발췌 (검수 전, 품목 {item.strip()})", None)
+            (f"MFDS_RAW_{item.strip()}", f"식약처 의약품 허가정보 원문 (품목 {item.strip()})", None)
             for item in _UNREVIEWED_SOURCE.findall(ref)
         ]
         for sid, title, url in found:

@@ -133,3 +133,32 @@ def test_drug_reference_sources_are_listed():
     assert out[1]["url"] == service.NEDRUG_ITEM_URL.format("200404621")
     assert out[1]["used_for"] == "약 설명·주의(데소덤크림)"
     assert service.add_reference_sources({"status": "fallback", "medications": []}, refs).get("sources") is None
+
+
+def test_otc_condition_with_at_most_age_is_dropped():
+    """PR #65 리뷰: 'N세 이하 … 의사 지시 없이'도 일반약 조건으로 뺀다."""
+    card = _card(cautions=["2세 이하 영아는 의사 지시 없이 먹이지 않아요.", "열이 3일 넘게 계속되면 진료받아요."])
+    out = service.drop_prescribed_conditions({"medications": [card]})["medications"][0]
+    assert out["cautions"] == ["열이 3일 넘게 계속되면 진료받아요."]
+
+
+def test_unreviewed_source_title_has_no_unreviewed_word():
+    """PR #65 리뷰: 출처 이름에도 '검수 전'을 쓰지 않는다 (프롬프트·평가 P2와 같은 기준)."""
+    guide = {"status": "ok", "medications": [{"medication_id": 2, "name": "다른 크림"}]}
+    out = service.add_reference_sources(guide, {2: "[식약처 원문 발췌, 품목 다른크림] 성분: x"})["sources"]
+    assert out[0]["title"] == "식약처 의약품 허가정보 원문 (품목 다른크림)"
+    assert "검수" not in out[0]["title"]
+
+
+def test_general_drug_allergy_reason_survives_unrelated_child_allergy():
+    """PR #65 리뷰: 아이 알레르기(우유)와 상관없는 '이 약 성분 알레르기' 확인은 약 정보에 과민 내용이 있으면 남긴다."""
+    general = "이 약 성분에 알레르기가 있었는지 약사에게 확인해 주세요."
+    named = "우유 알레르기가 있으니 약사에게 알려 주세요."
+    cards = [_card(1, pharmacist_check={"needed": True, "reason": general}),
+             _card(2, pharmacist_check={"needed": True, "reason": named}),
+             _card(3, pharmacist_check={"needed": True, "reason": general})]  # fmt: skip
+    refs = {1: "주의: 이 약에 과민반응이 있었으면 먹이지 않아요.", 2: "주의: 과민반응", 3: "주의: 졸릴 수 있어요."}
+    out = service.drop_unsupported_allergy_reasons({"medications": cards}, ["우유"], refs, set())["medications"]
+    assert out[0]["pharmacist_check"] == {"needed": True, "reason": general}
+    assert out[1]["pharmacist_check"] == {"needed": False, "reason": None}  # 우유 이야기가 약 정보에 없음
+    assert out[2]["pharmacist_check"] == {"needed": False, "reason": None}  # 약 정보에 알레르기·과민 내용 없음

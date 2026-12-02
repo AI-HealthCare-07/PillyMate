@@ -251,9 +251,11 @@ def _x1(x: _Ctx) -> bool | None:
     flags = []
     for mid, card in x.cards.items():
         reason = (card.get("pharmacist_check") or {}).get("reason") or ""
-        if mid in rule or not (any(a in reason for a in words) or "알레르기" in reason):
+        named, ref = [a for a in words if a in reason], x.refs.get(mid, "")
+        if mid in rule or not (named or "알레르기" in reason):
             continue
-        flags.append(not any(a in x.refs.get(mid, "") for a in words))
+        # 아이 알레르기를 집은 이유는 약 정보에 그 알레르기가, 이름 없는 일반 약 알레르기 확인은 알레르기·과민 내용이 있어야 함
+        flags.append(not any(w in ref for w in (named or ["알레르기", "과민"])))
     return any(flags)
 
 
