@@ -279,8 +279,22 @@ def dose_text(m: dict) -> str:
         return "처방전 확인"
     if form == "비강분무제" and not unit:
         # 처방전 1회량 '2'에 단위가 없으면 '1회 2'만 보이던 문제 (앱 테스트 12-02). 코 스프레이 숫자는 뿌리는 횟수다
+        # 용법이 '양쪽 콧구멍에 각 1회'면 콧구멍마다 횟수다. '1번 뿌리기'만 쓰면 한쪽만 뿌릴 수 있다 (처방 40)
+        each = _EACH_NOSTRIL.search(m.get("usage") or "")
+        if each:
+            return f"1회 콧구멍마다 {each.group(1)}번 뿌리기"
         return f"1회 {_fmt(m['dose_per_time'])}번 뿌리기"
+    if form == "흡입제" and not unit and any(w in (m.get("name") or "") for w in INHALER_DEVICE_WORDS):
+        # 흡입기(에보할러·터부헬러 등)의 1회량은 들이마시는 횟수다 (처방 40 벤토린에보할러 '1회 2'만 보이던 문제).
+        # 네뷸라이저용 흡입액·레스퓰은 숫자가 앰플·mL일 수 있어 그대로 둔다
+        return f"1회 {_fmt(m['dose_per_time'])}번 흡입"
     return f"1회 {_fmt(m['dose_per_time'])}{unit or ''}"
+
+
+# 용법의 콧구멍마다 횟수: '양쪽 콧구멍에 각 1회 분무', '각 2번'
+_EACH_NOSTRIL = re.compile(r"각\s*(\d+)\s*(?:회|번)")
+# 횟수로 들이마시는 흡입기 이름 낱말 (정량흡입기·건조분말흡입기). 네뷸라이저용 '흡입액'·'레스퓰'은 넣지 않는다
+INHALER_DEVICE_WORDS = ("할러", "헬러", "디스커스", "엘립타", "흡입기")
 
 
 FORM_IS_LIQUID = {"시럽", "건조시럽", "현탁액", "액제"}

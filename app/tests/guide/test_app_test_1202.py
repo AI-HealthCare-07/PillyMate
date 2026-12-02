@@ -158,7 +158,7 @@ def test_sinusitis_guide_uses_sinus_focus_and_life_items():
     assert not any("귀" in w for w in guide["warning_signs"]["see_doctor"])
     cards = {c["medication_id"]: c for c in guide["medications"]}
     assert cards[146]["cautions"][0].startswith("페니실린 계열 항생제예요.")
-    assert cards[147]["dose_text"] == "1회 2번 뿌리기"
+    assert cards[147]["dose_text"] == "1회 콧구멍마다 2번 뿌리기"  # 용법 '양쪽 콧구멍에 각 2회 분무'
 
 
 def test_nasal_spray_dose_without_unit():
@@ -199,3 +199,16 @@ def test_life_keeps_sentences_with_different_numbers():
     """PR #69 리뷰: 짧은 문장이 숫자만 다르면 다른 안내다."""
     guide = {"focus_points": [{"actions": ["3일 뒤 진료받아요.", "5일 뒤 진료받아요.", "3일 뒤 진료받아요"]}]}
     assert build_life(guide) == ["3일 뒤 진료받아요.", "5일 뒤 진료받아요."]
+
+
+def test_dose_unit_for_inhaler_and_each_nostril():
+    """처방 40: 벤토린에보할러 '1회 2', 나조넥스 '1번 뿌리기'(실제로는 콧구멍마다 1번)."""
+    ventolin = {"name": "벤토린에보할러", "route": "외용", "dosage_form": "흡입제", "unit": None, "dose_per_time": 2}
+    assert generator.dose_text(ventolin) == "1회 2번 흡입"
+    assert generator.dose_text({**ventolin, "name": "풀미코트터부헬러200㎍"}) == "1회 2번 흡입"
+    # 네뷸라이저용 흡입액·레스퓰은 숫자가 앰플일 수 있어 그대로
+    assert generator.dose_text({**ventolin, "name": "풀미코트레스퓰", "dose_per_time": 1}) == "1회 1"
+    nasonex = {"route": "외용", "dosage_form": "비강분무제", "unit": None, "dose_per_time": 1,
+               "usage": "양쪽 콧구멍에 각 1회 분무"}  # fmt: skip
+    assert generator.dose_text(nasonex) == "1회 콧구멍마다 1번 뿌리기"
+    assert generator.dose_text({**nasonex, "usage": "1일 1회 분무"}) == "1회 1번 뿌리기"
