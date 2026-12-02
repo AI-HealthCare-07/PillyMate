@@ -1,23 +1,31 @@
 """약 이름 오타 교정 (OCR이 자음·모음 하나를 잘못 읽은 이름을 허가정보 사전 이름으로 고친다).
 
-    '풀미코트레스풀0.5mg' → '풀미코트레스퓰0.5mg'   (ㅜ → ㅠ)
-    '멕시부펜시럽'        → '맥시부펜시럽'          (ㅔ → ㅐ)
+    '풀미코트레스풀0.5mg'   → '풀미코트레스퓰0.5mg'   (상표, ㅜ → ㅠ)
+    '멕시부펜시럽'          → '맥시부펜시럽'          (상표, ㅔ → ㅐ)
+    '풀미코트터부헬러200yg' → '풀미코트터부헬러200㎍' (함량 단위 글자, 2026-12-01)
+    '토브렉스0.3%점인액'    → '토브렉스0.3%점안액'    (함량 뒤 제형 낱말, 2026-12-01)
 
 사전은 식약처 허가정보에서 만든 ocr/data/permit_drug_names.csv다 (ocr/tools/build_permit_drug_name_dictionary.py).
+ocr 패키지는 app을 불러오지 않으므로 app/data/drug_permit.csv를 직접 읽지 않는다.
 
-비교 방법
-- 이름을 함량 숫자 앞(상표+제형 낱말)과 나머지로 나눈다: '풀미코트레스풀' + '0.5mg'
-- 앞부분을 사전 이름의 앞부분(같은 글자 수)과 자음·모음 거리로 비교한다.
+이름을 [상표+제형 낱말][함량 숫자][단위][나머지]로 나눠 본다: '토브렉스' '0.3' '%' '점인액'.
+
+1) 상표 (함량 숫자 앞)
+- R1: 사전 이름의 앞부분(같은 글자 수)과 자음·모음 거리로 비교한다. 거리 1인 앞부분이 정확히 하나일 때만 고친다.
   사전 이름이 '풀미코트레스퓰분무용현탁액0.5mg/2ml'처럼 길어도 앞 7글자 '풀미코트레스퓰'과 비교한다.
-- 함량은 따로 맞춰 본다.
+- R4: 처방전 보험코드가 사전 품목 하나(상표 하나)를 가리키면 그 상표와 거리 2까지 고친다. 글자 수가 달라도 된다
+  ('광동클래리트로미아이신' → '광동클래리트로마이신'). 함량 숫자가 그 품목과 같아야 한다.
+  코드 없이 이름만으로는 거리 2를 고치지 않는다: 정상 이름 '토브렉스점안액'이 다른 약 '토브라덱스점안액'과 거리 2다.
+2) 함량 숫자 뒤 (상표가 사전 상표와 똑같고, 같은 함량 숫자의 사전 품목이 있을 때만)
+- R2 단위: OCR 단위가 단위가 아닌 글자이고(yg·nng 등) 그 상표·숫자의 사전 품목 단위가 하나뿐일 때,
+  알려진 오독(UNIT_MISREADINGS)이거나 보험코드가 그 품목이면 사전 단위 글자로 바꾼다. mg·μg처럼 맞는 단위는 건드리지 않는다.
+- R3 나머지 낱말: 같은 상표·숫자·단위의 사전 품목 중 거리 1인 낱말이 정확히 하나일 때만 고친다 ('점인액' → '점안액').
 
 안전장치 (의료 정보라 확실할 때만 고친다)
-- 사전 이름 앞부분에 그대로 있으면 고치지 않는다.
-- 거리가 1인 사전 이름 앞부분이 정확히 하나일 때만 고친다. 둘 이상이면 그대로 둔다.
-- 앞부분이 4글자 미만이면 고치지 않는다.
-- OCR 이름에 함량이 있으면 사전 품목의 함량과 맞아야 한다. 제형이 다르면 고치지 않는다.
-- 처방전처럼 보험코드가 있으면 그 코드의 사전 품목과 먼저 비교한다.
-  코드 품목을 찾았는데 이름이 맞지 않으면(거리 2 이상) 코드나 이름 중 무엇이 틀렸는지 모르니 고치지 않는다.
+- 함량 숫자는 절대 바꾸지 않는다. 숫자가 다른 품목으로는 고치지 않고, 나머지 낱말 속 숫자도 바뀌면 고치지 않는다.
+- 사전 이름 앞부분에 그대로 있으면 상표는 고치지 않는다. 후보가 둘 이상이면 그대로 둔다. 상표가 4글자 미만이면 고치지 않는다.
+- OCR 이름에 함량이 있으면 사전 품목의 함량과 맞아야 한다. 상표를 고칠 때 제형이 다르면 고치지 않는다.
+- 처방전 보험코드 품목을 찾았는데 상표가 거리 3 이상이면 코드나 이름 중 무엇이 틀렸는지 모르니 고치지 않는다.
   코드가 사전에 없을 때만 이름으로 찾는다.
 고친 약은 ocr_result_formatter가 신뢰도를 낮춰 확인 화면(S-04)에 노란 표시가 되게 하고, 원래 읽은 이름을 남긴다.
 """
@@ -37,6 +45,21 @@ from ocr.hangul_jamo_distance import jamo_distance
 DICTIONARY_PATH = Path(__file__).resolve().parent / "data" / "permit_drug_names.csv"
 MIN_BRAND_LENGTH = 4
 MAX_TYPO_DISTANCE = 1
+# 보험코드로 품목이 확인될 때 상표에 허용하는 자음·모음 거리 (R4)
+MAX_CODE_CONFIRMED_DISTANCE = 2
+
+NUMBER_PATTERN = re.compile(r"\d+(?:\.\d+)?")
+# 함량 숫자 바로 뒤의 단위 글자. 한글 단위는 오독('밀리그림')까지 한 덩어리로 잡는다.
+UNIT_TOKEN_PATTERN = re.compile(r"마이크로그램|밀리그[램람림]?|밀리리터|그램|[A-Za-zμµ㎍㎎㎖ℓ]+|%")
+# OCR이 단위를 잘못 읽은 글자 → 원래 단위 (STRENGTH_UNITS의 표준 이름). 3차 세트에서 본 것과 그 ASCII 표기.
+UNIT_MISREADINGS = {
+    "yg": "mcg",  # ㎍ (bag3_16)
+    "ys": "mcg",  # ㎍ (rx3_16)
+    "ug": "mcg",  # μ를 u로 적은 것
+    "nng": "mg",  # rx3_05
+    "rng": "mg",
+    "밀리그림": "mg",  # 1차 rx 몬테루카스트·뮤코펙트
+}
 
 STRENGTH_PATTERN = re.compile(
     r"(\d+(?:\.\d+)?)\s*(밀리그램|밀리그람|mg|마이크로그램|mcg|μg|µg|밀리리터|ml|그램|g|%|iu)?", re.IGNORECASE
@@ -97,6 +120,31 @@ def strengths_agree(read, listed):
     return read[0] == listed[0] and (read[1] is None or listed[1] is None or read[1] == listed[1])
 
 
+def standard_unit(unit):
+    """단위 글자 → STRENGTH_UNITS의 표준 이름. 단위가 아닌 글자('yg')는 None. '㎍' → 'mcg'"""
+    return STRENGTH_UNITS.get(unicodedata.normalize("NFKC", unit or "").lower())
+
+
+def unit_key(unit):
+    """단위 비교용: 아는 단위는 표준 이름('㎍'·'μg' → 'mcg'), 모르는 글자는 그대로."""
+    return standard_unit(unit) or compare_key(unit).lower()
+
+
+def split_strength_part(rest):
+    """함량 숫자부터 시작하는 글자 → (숫자, 단위, 나머지). '0.3%점인액' → ('0.3', '%', '점인액')"""
+    number = NUMBER_PATTERN.match(rest or "")
+    if not number:
+        return None, "", rest or ""
+    after = rest[number.end() :]
+    unit = UNIT_TOKEN_PATTERN.match(after)
+    unit_text = unit.group(0) if unit else ""
+    return number.group(0), unit_text, after[len(unit_text) :]
+
+
+def digits_of(text):
+    return re.findall(r"\d", text or "")
+
+
 def spelling_check_form(name):
     """제형 비교용. 뿌리기·흡입 낱말을 먼저 본다 ('분무용현탁액'은 시럽이 아니라 흡입·분무 약)."""
     from ocr.ocr_result_formatter import EXTERNAL_ETC_PATTERN, main_drug_name, match_dosage_form  # 순환 import 피하기
@@ -136,6 +184,8 @@ class PermitDrugNameDictionary:
             for code in entry.edi_codes:
                 self.by_edi[code].append(entry)
         self._prefix_index = {}
+        self._strength_index = None
+        self._product_words = None
 
     def prefixes(self, length):
         """사전 이름 앞 length글자 → 그 품목들. 길이마다 한 번만 만든다."""
@@ -147,17 +197,51 @@ class PermitDrugNameDictionary:
             self._prefix_index[length] = index
         return self._prefix_index[length]
 
+    def strength_parts(self):
+        """(사전 상표, 함량 숫자) → [(품목, 단위 글자, 나머지)]. '토브렉스0.3%점안액' → ('토브렉스', '0.3'): '%', '점안액'"""
+        if self._strength_index is None:
+            index = defaultdict(list)
+            for entry in self.entries:
+                brand, rest = split_brand_and_rest(re.sub(r"\s", "", entry.name))
+                number, unit, tail = split_strength_part(rest)
+                if number:
+                    index[(compare_key(brand), number)].append((entry, unit, tail))
+            self._strength_index = index
+        return self._strength_index
+
+    def is_listed_product(self, name):
+        """함량 숫자·단위를 뺀 이름 낱말이 사전 품목과 같은지. '토브렉스점안액' ↔ '토브렉스0.3%점안액'"""
+        if self._product_words is None:
+            self._product_words = {product_words(e.name) for e in self.entries}
+        return product_words(name) in self._product_words
+
     def correct(self, name, insurance_code=None):
-        unchanged = NameCorrection(name, False)
+        """상표(R1·R4)를 먼저 고치고, 고친(또는 원래) 상표로 함량 뒤 단위(R2)·낱말(R3)을 고친다."""
         brand, rest = split_brand_and_rest(name or "")
+        code = re.sub(r"\D", "", str(insurance_code or ""))
+        code_items = self.by_edi.get(code, []) if code else []
+
+        new_brand, brand_items = self.correct_brand(name or "", brand, rest, code_items)
+        new_rest, rest_items = self.correct_strength_part(new_brand or compare_key(brand), rest, code_items)
+        if new_brand is None and new_rest is None:
+            return NameCorrection(name, False)
+        return NameCorrection(
+            (new_brand or brand) + (rest if new_rest is None else new_rest), True, rest_items or brand_items
+        )
+
+    def correct_brand(self, name, brand, rest, code_items):
+        """R1·R4. 고친 상표와 맞는 사전 품목, 고치지 않으면 (None, ())."""
         brand_key = compare_key(brand)
         if len(brand_key) < MIN_BRAND_LENGTH:
-            return unchanged
+            return None, ()
+        # 읽은 이름이 이미 있는 약이면 상표를 바꾸지 않는다. 보험코드를 잘못 읽어 다른 약을 가리켜도
+        # '토브렉스점안액'이 '토브라덱스점안액'(스테로이드 복합)으로 바뀌지 않게.
+        if self.is_listed_product(name):
+            return None, ()
 
-        code = re.sub(r"\D", "", str(insurance_code or ""))
-        if code and self.by_edi.get(code):
+        if code_items:
             pool = defaultdict(list)
-            for entry in self.by_edi[code]:
+            for entry in code_items:
                 key = compare_key(entry.name)
                 if len(key) >= len(brand_key):
                     pool[key[: len(brand_key)]].append(entry)
@@ -165,19 +249,109 @@ class PermitDrugNameDictionary:
             pool = self.prefixes(len(brand_key))
 
         if brand_key in pool:
-            return unchanged
+            return None, ()
         candidates = [p for p in pool if close_enough(brand_key, p)]
-        if len(candidates) != 1:
-            return unchanged
+        if len(candidates) == 1:
+            prefix = candidates[0]
+            read_strength = parse_strength(rest)
+            fitting = tuple(
+                e for e in pool[prefix] if strengths_agree(read_strength, e.strength) and forms_agree(name, e.name)
+            )
+            if fitting:
+                return prefix, fitting
+            return None, ()
+        if code_items:
+            return self.correct_brand_by_code(name, brand_key, rest, code_items)
+        return None, ()
 
-        prefix = candidates[0]
-        read_strength = parse_strength(rest)
+    def correct_brand_by_code(self, name, brand_key, rest, code_items):
+        """R4: 보험코드 품목의 상표가 하나이고 자음·모음 거리 2 이하, 함량 숫자가 같을 때만 그 상표로 고친다."""
+        brands = {compare_key(split_brand_and_rest(e.name)[0]) for e in code_items}
+        if len(brands) != 1:
+            return None, ()
+        listed = next(iter(brands))
+        if listed == brand_key or len(listed) < MIN_BRAND_LENGTH:
+            return None, ()
+        if jamo_distance(brand_key, listed, limit=MAX_CODE_CONFIRMED_DISTANCE) > MAX_CODE_CONFIRMED_DISTANCE:
+            return None, ()
+        read_number = split_strength_part(rest)[0]
         fitting = tuple(
-            e for e in pool[prefix] if strengths_agree(read_strength, e.strength) and forms_agree(name, e.name)
+            e
+            for e in code_items
+            if (
+                read_number is None
+                or split_strength_part(split_brand_and_rest(compare_key(e.name))[1])[0] == read_number
+            )
+            and forms_agree(name, e.name)
         )
         if not fitting:
-            return unchanged
-        return NameCorrection(prefix + rest, True, fitting)
+            return None, ()
+        return listed, fitting
+
+    def correct_strength_part(self, brand_key, rest, code_items):
+        """R2·R3. 함량 숫자는 그대로 두고 단위 글자·나머지 낱말만 사전 글자로 고친다. 고치지 않으면 (None, ())."""
+        number, unit, tail = split_strength_part(rest)
+        if number is None or len(brand_key) < MIN_BRAND_LENGTH:
+            return None, ()
+        listed = self.strength_parts().get((brand_key, number), [])
+        if not listed:
+            return None, ()
+
+        new_unit = self.correct_unit(unit, listed, code_items)
+        unit_used = unit if new_unit is None else new_unit
+        same_unit = [item for item in listed if unit_key(item[1]) == unit_key(unit_used)]
+        new_tail = correct_tail(tail, same_unit)
+        if new_unit is None and new_tail is None:
+            return None, ()
+
+        tail_used = tail if new_tail is None else new_tail
+        fitting = tuple(
+            entry
+            for entry, listed_unit, listed_tail in same_unit
+            if compare_key(listed_tail).startswith(compare_key(tail_used))
+        )
+        return number + unit_used + tail_used, fitting
+
+    @staticmethod
+    def correct_unit(unit, listed, code_items):
+        """R2: 단위가 아닌 글자 → 사전 단위 글자. 사전 단위가 하나뿐이고, 알려진 오독이거나 보험코드가 그 품목일 때만."""
+        if not unit or standard_unit(unit) is not None:
+            return None
+        listed_units = {standard_unit(listed_unit) for _, listed_unit, _ in listed}
+        if len(listed_units) != 1 or None in listed_units:
+            return None
+        target = next(iter(listed_units))
+        code_confirmed = any(entry in code_items for entry, _, _ in listed)
+        if UNIT_MISREADINGS.get(unicodedata.normalize("NFKC", unit).lower()) != target and not code_confirmed:
+            return None
+        # 사전에 적힌 단위 글자를 그대로 쓴다 ('㎍'). 같은 단위를 여러 모양으로 적었으면 가장 흔한 것.
+        spellings = [listed_unit for _, listed_unit, _ in listed]
+        return max(sorted(set(spellings)), key=spellings.count)
+
+
+def correct_tail(tail, same_unit):
+    """R3: 함량·단위 뒤 낱말. 사전 품목의 같은 길이 앞부분 중 자음·모음 거리 1이 정확히 하나일 때만 고친다.
+    낱말 속 숫자가 바뀌면 고치지 않는다 ('/5mL' → '/2mL' 금지)."""
+    tail_key = compare_key(tail)
+    if not tail_key:
+        return None
+    listed = {compare_key(listed_tail)[: len(tail_key)] for _, _, listed_tail in same_unit}
+    if tail_key in listed:
+        return None
+    close = [
+        t
+        for t in listed
+        if len(t) == len(tail_key) and digits_of(t) == digits_of(tail_key) and close_enough(tail_key, t)
+    ]
+    if len(close) != 1:
+        return None
+    return close[0]
+
+
+def product_words(name):
+    """함량 숫자·단위를 뺀 이름 낱말. '토브렉스0.3%점안액' → '토브렉스점안액'"""
+    brand, rest = split_brand_and_rest(compare_key(name))
+    return brand + split_strength_part(rest)[2]
 
 
 def close_enough(read, listed):

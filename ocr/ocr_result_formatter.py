@@ -8,6 +8,7 @@
 }
 약 이름은 허가정보 사전으로 OCR 오타를 고친다(drug_name_spelling_correction). 고쳤으면 원래 읽은 이름을
 name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이하로 낮춘다. 고치지 않았으면 None.
+제형·경로·단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
 처방전 약에는 "name_on_prescription"이 더 붙는다: 괄호 속 성분까지 든 처방전 원래 이름.
@@ -119,6 +120,19 @@ def display_drug_name(name):
     '(급여)타이레놀'처럼 괄호로 시작해 남는 글자가 없으면 원래 이름을 그대로 둔다.
     """
     return main_drug_name(name) or name
+
+
+def name_with_corrected_spelling(name, insurance_code=None):
+    """제형·단위·경로를 짐작할 이름. 화면 이름(괄호·'/' 앞)의 OCR 오타만 고치고 뒤의 성분·포장 표기는 그대로 둔다.
+
+    '토브렉스0.3%점인액/5mL' → '토브렉스0.3%점안액/5mL'. 고칠 것이 없으면 원래 이름.
+    """
+    shown = display_drug_name(name)
+    correction = correct_drug_name(shown, insurance_code)
+    if not correction.corrected:
+        return name
+    position = name.find(shown)
+    return correction.name + (name[position + len(shown) :] if position >= 0 else "")
 
 
 def match_dosage_form(text):
@@ -292,7 +306,9 @@ def build_medication(
 def format_prescription_medication(drug):
     name = drug.get("명칭") or None
     usage = clean_usage(drug.get("용법"))
-    dosage_form = infer_dosage_form(name)
+    insurance_code = drug.get("코드")
+    form_name = name_with_corrected_spelling(name, insurance_code)
+    dosage_form = infer_dosage_form(form_name)
     # 이름으로 못 정했는데 용법에 '가글·흡입·바르기' 같은 말이 있으면 바르거나 뿌리는 약(ETC)으로 본다.
     # 예: '헥사메딘액0.12%' + '양치 후 30초 가글 후 뱉음' → ETC, 경로는 아래 infer_route가 용법을 보고 EXTERNAL.
     # 용법 전체로 제형을 찾으면 '1정' 같은 글자가 정제로 잘못 잡히므로 외용 표현만 본다.
@@ -300,15 +316,15 @@ def format_prescription_medication(drug):
         dosage_form = "ETC"
     medication = build_medication(
         name=name,
-        insurance_code=drug.get("코드"),
+        insurance_code=insurance_code,
         dose_per_time=drug.get("1회투약량"),
-        unit=infer_prescription_unit(name, dosage_form),
+        unit=infer_prescription_unit(form_name, dosage_form),
         daily_count=drug.get("1일투여횟수"),
         total_days=drug.get("총투약일수"),
         as_needed=is_as_needed(usage),
         usage=usage,
         dosage_form=dosage_form,
-        route=infer_route(dosage_form, name, usage),
+        route=infer_route(dosage_form, form_name, usage),
         confidence=drug.get("신뢰도"),
         max_daily_count=find_max_daily_count(usage),
     )
@@ -333,8 +349,9 @@ def format_bag_guide_medication(drug, taking_time):
     """약봉투 오른쪽 '복약안내' 표의 약 한 줄."""
     name = drug.get("명칭")
     category, looks = drug.get("분류"), drug.get("성상")
-    dosage_form = infer_dosage_form(name, category, looks)
-    route = infer_route(dosage_form, name, category, looks)
+    form_name = name_with_corrected_spelling(name)
+    dosage_form = infer_dosage_form(form_name, category, looks)
+    route = infer_route(dosage_form, form_name, category, looks)
     amount = drug.get("1회용량")
     as_needed = bool(drug.get("필요시"))
 
@@ -357,7 +374,7 @@ def format_bag_guide_medication(drug, taking_time):
         insurance_code=None,
         dose_per_time=amount,
         # 약봉투 표에 단위가 없거나 흐릿하면 처방전처럼 약 이름·제형으로 짐작한다.
-        unit=bag_unit(drug.get("단위"), name, dosage_form),
+        unit=bag_unit(drug.get("단위"), form_name, dosage_form),
         daily_count=drug.get("1일횟수"),
         total_days=drug.get("일수"),
         as_needed=as_needed,
@@ -401,7 +418,8 @@ def format_bag_receipt_medication(drug):
     다시 찍기(RETAKE)로 막는다. 결과 형식은 바꾸지 않는다.
     """
     name = drug.get("명칭")
-    dosage_form = infer_dosage_form(name)
+    form_name = name_with_corrected_spelling(name)
+    dosage_form = infer_dosage_form(form_name)
     confidence = drug.get("신뢰도")
     confidence = RECEIPT_TABLE_CONFIDENCE if confidence is None else min(confidence, RECEIPT_TABLE_CONFIDENCE)
     return build_medication(
@@ -414,7 +432,7 @@ def format_bag_receipt_medication(drug):
         as_needed=False,
         usage=None,
         dosage_form=dosage_form,
-        route=infer_route(dosage_form, name),
+        route=infer_route(dosage_form, form_name),
         confidence=confidence,
         max_daily_count=None,
     )
