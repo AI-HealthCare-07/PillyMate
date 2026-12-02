@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from app.services.guide import drug_reference
+from app.services.guide.drug_name_normalize import normalize_name
 from app.services.guide.drug_reference import DrugRefIndex, build_references_with_report, summarize
 from app.services.guide.permit_ingredient_index import PermitIngredientIndex, PermitItem, ingredient_set
 from app.services.guide.service import normalize_medication, references_for
@@ -315,3 +316,51 @@ def test_without_picked_product_insurance_code_works_as_before(picked_index):
     refs, report = build_references_with_report([med], picked_index)
     assert (report[0].method, report[0].key) == ("insurance", "챔프시럽")
     assert "보관: 실온 보관" in refs[1]
+
+
+# --- 같은 성분 문서가 여럿일 때 같은 제품 먼저 (M3 13-4절 bag3_16 풀미코트터부헬러) ---
+
+
+def test_unit_symbols_are_removed_from_name():
+    """'㎍'·'㎎'·'㎖' 한 글자 단위도 함량으로 보고 뗀다."""
+    assert normalize_name("풀미코트터부헬러200㎍") == "풀미코트터부헬러"
+    assert normalize_name("풀미코트터부헬러200㎍/dose") == "풀미코트터부헬러dose"
+    assert normalize_name("어떤시럽5㎎/㎖") == "어떤시럽"
+    assert normalize_name("풀미코트터부헬러200mcg") == normalize_name("풀미코트터부헬러200㎍")
+
+
+def test_corrected_bag_name_of_turbuhaler_gets_turbuhaler_document():
+    """OCR 교정 뒤 약봉투 이름 '풀미코트터부헬러200㎍'(제형 흡입제)이 레스퓰 문서가 아니라 터부헬러 문서에 붙는다."""
+    med = normalize_medication(
+        {"medication_id": 1, "name": "풀미코트터부헬러200㎍", "dosage_form": "ETC", "route": "EXTERNAL"}
+    )
+    doc, m = DrugRefIndex(permit=drug_reference.default_permit_index()).find(med)
+    assert doc["key"] == "풀미코트터부헬러200㎍/dose"
+    assert m.method == "exact"
+
+
+@pytest.fixture
+def inhaler_index(tmp_path):
+    docs = [_doc("흡입액문서", "61", ["흡입제"]), _doc("분말흡입기문서", "62", ["터부헬러"])]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    permit = PermitIngredientIndex(
+        [
+            PermitItem("61", "부데흡입액(부데소니드)", ingredient_set("[M3]부데소니드"), ()),
+            PermitItem("62", "부데분말(부데소니드)", ingredient_set("[M3]부데소니드"), ()),
+        ]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+def test_same_ingredient_prefers_same_product_over_dosage_form(inhaler_index):
+    """제형 '흡입제'가 흡입액 문서와 같아도, 허가 품목이 같은 분말 흡입기 문서를 먼저 쓴다."""
+    doc, m = inhaler_index.find({"medication_id": 1, "name": "부데분말", "dosage_form": "흡입제"})
+    assert (m.method, doc["key"], m.same_product) == ("permit_ingredient", "분말흡입기문서", True)
+
+
+def test_same_ingredient_without_known_product_still_uses_dosage_form(inhaler_index):
+    """같은 제품을 모르면 예전처럼 제형이 같은 문서."""
+    doc, m = inhaler_index.find({"medication_id": 1, "name": "모르는흡입약(부데소니드)", "dosage_form": "흡입제"})
+    assert doc["key"] == "흡입액문서"
+    assert not m.same_product

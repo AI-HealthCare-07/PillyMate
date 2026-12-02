@@ -138,8 +138,14 @@ class DrugRefIndex:
         doc_routes = {r for f in d.get("dosage_forms", []) if (r := route_of_form(f))}
         return not (med_route in ("내복", "외용") and doc_routes and med_route not in doc_routes)
 
-    def _pick_by_form(self, docs: list[dict], med: dict) -> dict:
-        """같은 성분 문서가 여럿이면 제형이 같은 문서를 먼저 쓴다 (시럽 약 → 시럽 문서)."""
+    def _pick_by_form(self, docs: list[dict], med: dict, item_seqs: set[str]) -> dict:
+        """같은 성분 문서가 여럿이면 같은 제품(허가 품목) 문서 → 제형이 같은 문서(시럽 약 → 시럽 문서) 순서로 쓴다.
+
+        같은 제품을 먼저 본다: 터부헬러(분말 흡입기)가 제형 '흡입제'만 보고 레스퓰(분무용) 문서에 붙던 문제 (M3 13-4절).
+        """
+        same_product = next((d for d in docs if self._is_listed_item(d, item_seqs)), None)
+        if same_product:
+            return same_product
         form = med.get("dosage_form")
         return next((d for d in docs if form and form in d.get("dosage_forms", [])), docs[0])
 
@@ -204,7 +210,7 @@ class DrugRefIndex:
 
         same = [d for d in self.by_ingredient_set.get(med_ingredients or frozenset(), []) if self._route_ok(d, med)]
         if same:
-            d = self._pick_by_form(same, med)
+            d = self._pick_by_form(same, med, med_item_seqs)
             return d, Match(
                 mid, name, "permit_ingredient", d["key"], same_product=self._is_listed_item(d, med_item_seqs)
             )
