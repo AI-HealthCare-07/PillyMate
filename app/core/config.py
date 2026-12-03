@@ -46,6 +46,11 @@ class Config(BaseSettings):
     AWS_REGION: str = "ap-northeast-2"
     S3_BUCKET: str = ""
     S3_PRESIGNED_URL_EXPIRE_SECONDS: int = 600  # 명세 6번: presigned URL 10분 유효
+    # 처방 원본 사진 자동 정리 간격(초) (services/prescription_image): 확정 뒤 삭제 실패 재시도 + 확정하지 않은 사진 7일 뒤 삭제.
+    # 기존 사진도 같은 기준으로 지운다. 0이면 자동 정리를 끈다(확정 직후 삭제·가이드 생성 때 재시도는 그대로).
+    PRESCRIPTION_IMAGE_CLEANUP_INTERVAL_SECONDS: int = 600
+    # 여러 서버 프로세스(uvicorn workers)가 한 번에 하나만 정리하도록 잠글 때 쓰는 Redis(docker-compose의 redis)
+    REDIS_URL: str = "redis://redis:6379/0"
 
     # 외부 API 키: 코드에 넣지 않고 환경변수 또는 Secrets Manager로만 주입
     CLOVA_OCR_URL: str = ""
