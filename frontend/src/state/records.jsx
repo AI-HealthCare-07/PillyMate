@@ -135,17 +135,74 @@ function buildPrescriptionRecord({ prescriptionId, childId, date, hospital, titl
  * 서버가 이미 화면 형식(schedule·asNeeded·howTo·life·danger)으로 저장해 둬서 이름만 맞춰요.
  * visit은 그 처방의 건강기록이에요. 가이드 id는 g{건강기록 id}라서 처방마다 하나예요.
  */
+/**
+ * 생활 안내를 서버가 쓴 칸(집에서 돌보기 등)별로 묶어요. 문장과 순서는 서버 life 그대로예요.
+ * 칸 이름은 원래 결과(detail.home_care.sections)에서 같은 문장을 찾아 붙이고, 못 찾은 문장(관리 포인트 행동)은 '관리 포인트'로 둬요.
+ * 질병관리청 원문 인용 문장은 서버가 글자를 바꾸지 않고 보내요. 여기서도 글자를 자르거나 고치지 않아요.
+ */
+function lifeSectionsOf(life, detail) {
+  const titleOf = new Map();
+  for (const sec of detail?.home_care?.sections ?? []) {
+    for (const item of sec.items ?? []) {
+      const note = String(item.personal_note ?? '').trim();
+      titleOf.set(item.text, sec.title);
+      if (note) titleOf.set(`${item.text} (${note})`, sec.title);
+    }
+  }
+  const sections = [];
+  for (const text of life) {
+    const title = titleOf.get(text) ?? '관리 포인트';
+    let sec = sections.find((s) => s.title === title);
+    if (!sec) sections.push((sec = { title, items: [] }));
+    sec.items.push(text);
+  }
+  return sections;
+}
+
+/** '세토펜현탁액(아세트아미노펜)/100mL' → '세토펜현탁액' (서버 short_name과 같은 규칙, 자르지는 않아요) */
+const baseName = (name) => String(name ?? '').split(/[(/]/)[0].trim() || String(name ?? '');
+
+/**
+ * 필요할 때 먹는 약 — 처방에 적힌 1회 양·간격·하루 최대 횟수만 들고 와요(앱이 계산하지 않아요).
+ * 간격은 처방에 '4~6시간'처럼 범위로 적혀 있으면 범위 그대로 써요(서버 interval_range_text와 같은 규칙).
+ */
+function asNeededMedsOf(detail) {
+  return (detail?.medications ?? [])
+    .filter((m) => m.schedule?.type === 'as_needed')
+    .map((m) => {
+      const s = m.schedule;
+      const range = String(s.usage_original ?? '').match(/(\d+)\s*~\s*(\d+)\s*시간\s*(?:이상\s*)?간격/);
+      // '간격' 칸에 들어가요 — 처방 표기('6시간 간격', '4~6시간 간격')와 같게 읽히도록 숫자만 써요.
+      const interval = range ? `${range[1]}~${range[2]}시간` : s.min_interval_hours ? `${s.min_interval_hours}시간` : '';
+      return {
+        name: baseName(m.name),
+        dose: String(m.dose_text ?? '').replace(/^1회\s*/, ''),
+        interval,
+        maxPerDay: s.max_daily_count ? `${s.max_daily_count}번` : '',
+      };
+    });
+}
+
 function guideFromServer(visit, guideResponse) {
   const content = guideResponse.guide_content ?? {};
+  const life = content.life ?? [];
   return {
     id: `g${visit.id}`, childId: visit.childId, visitId: visit.id, title: visit.title, hospital: visit.hospital, date: visit.date,
     summary: content.summary ?? '',
     schedule: content.schedule ?? [],
     asNeeded: content.asNeeded || null,
     howTo: content.howTo ?? [],
-    life: content.life ?? [],
+    life,
+    lifeSections: lifeSectionsOf(life, content.detail),
+    medTips: content.medTips ?? [],
+    allergyNotice: content.allergyNotice ?? '',
+    asNeededMeds: asNeededMedsOf(content.detail),
+    // 오늘의 관리 포인트 제목(템플릿의 짧은 이름, 예: '탈수 막기') — 한눈에 보기 칸에 써요.
+    focus: (content.detail?.focus_points ?? []).map((f) => f.title).filter(Boolean),
     danger: content.danger ?? [],
     checklist: content.checklist ?? [],
+    // 참고한 자료 — [{ id, title, url, used_for }]. 질병관리청 원문은 title에 공공누리 제4유형 표시가 들어 있어요.
+    sources: content.sources ?? [],
     disclaimer: content.disclaimer ?? '',
     serverStatus: content.status ?? null, // 'ok'(AI가 씀) | 'fallback'(AI 없이 템플릿만)
     fromServer: true,
