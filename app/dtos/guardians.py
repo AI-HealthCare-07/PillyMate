@@ -1,8 +1,14 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, field_serializer
+from pydantic import BaseModel, Field, field_serializer
 
 from app.core import config
+
+
+class WithdrawRequest(BaseModel):
+    """회원 탈퇴 본인 확인: 지금 비밀번호."""
+
+    password: str = Field(min_length=1, max_length=128)
 
 
 class MeResponse(BaseModel):

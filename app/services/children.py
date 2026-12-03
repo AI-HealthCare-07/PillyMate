@@ -124,11 +124,19 @@ async def delete_child(child: Child) -> None:
     )  # type: ignore[assignment]
     child_id = child.id
     await child.delete()
+    await delete_images_quietly(image_keys, f"child_id={child_id}")
+
+
+async def delete_images_quietly(image_keys: list[str], owner: str) -> None:
+    """DB 행을 지운 뒤 남은 원본 사진을 지운다. 실패한 사진은 고아 사진 정리(services/prescription_image)가 다시 지운다.
+
+    자녀 삭제와 회원 탈퇴(services/guardians)가 함께 쓴다. owner는 로그에 남길 대상 (예: 'child_id=3').
+    """
     for key in image_keys:
         try:
             await run_in_threadpool(delete_image, key)
         except Exception as error:  # noqa: BLE001 — 사진 하나 실패로 응답을 실패시키지 않는다
-            logger.warning("자녀 삭제 후 원본 사진 삭제 실패 (child_id=%s): %s", child_id, type(error).__name__)
+            logger.warning("삭제 후 원본 사진 삭제 실패 (%s): %s", owner, type(error).__name__)
 
 
 def to_child_response(child: Child) -> ChildResponse:
