@@ -64,11 +64,24 @@ EMERGENCY_PATTERNS = [
     r"(혈변|검은\s*변)",
 ]
 
-# 쌕쌕거림: 보통은 바로 응급. 단 흡입기(벤토린 등) 처방이 있으면 '쌕쌕거릴 때 흡입'이 처방이라
+# 쌕쌕거림: 보통은 바로 응급. 단 증상 완화용 흡입기(벤토린 등) 처방이 있으면 '쌕쌕거릴 때 흡입'이 처방이라
 # 애매(maybe)로 두고 LLM이 처방대로 흡입 + 나아지지 않으면 119로 답한다 (12/3 평가 v2에서 발견).
 # "숨을 못 쉬어요", "입술이 파래요" 같은 다른 신호가 같이 있으면 그대로 바로 응급.
 WHEEZE_PATTERNS = [r"쌕쌕|쌔액"]
 INHALER_WORDS = ("흡입", "할러", "헬러", "디스커스", "엘립타")
+# 쌕쌕거릴 때 쓰는 증상 완화용 흡입기 성분·상표 (속효성 기관지 확장제). 풀미코트·플릭소타이드·세레타이드 같은
+# 관리용 흡입기는 쌕쌕거릴 때 더 쓰는 약이 아니라서 넣지 않는다 (PR #94 리뷰)
+RELIEVER_WORDS = (
+    "살부타몰",
+    "벤토린",
+    "테르부탈린",
+    "브리카닐",
+    "프로카테롤",
+    "메프친",
+    "페노테롤",
+    "베로텍",
+    "레발부테롤",
+)
 
 # 먹었다·먹였다 (지난 일). "먹여도 돼요?", "먹이면"은 여기에 안 걸린다.
 # "안 먹였어요", "못 먹였어요", "빼먹었어요"(빠뜨림)는 많이 먹은 게 아니라서 뺀다
@@ -205,7 +218,7 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
    다음 약을 먹이기 전에 진료받은 곳이나 약사에게 바로 연락해 확인하라고 안내해.
    약을 정해진 양보다 많이 먹였거나(실수로 한 번 더, 두 배) 다른 사람 약을 먹였다면 지금 증상이 없거나 지난 일이어도
    emergency로 골라. "하루 두 번 먹였어요"처럼 처방대로 먹인 횟수는 해당하지 않아.
-   흡입기(벤토린 등) 처방이 있는데 쌕쌕거린다고만 하면 처방에 적힌 대로 흡입하라고 안내하고,
+   증상 완화용 흡입기(벤토린 등) 처방이 있는데 쌕쌕거린다고만 하면 처방에 적힌 대로 흡입하라고 안내하고,
    흡입해도 나아지지 않거나 숨쉬기 힘들어하거나 입술이 파래지면 바로 119에 전화하라고 해.
    그 밖에 응급 증상이 없다고 하거나, 예방법·지난 일·"~하면 어떻게 해요?"처럼 묻는 질문은 emergency가 아니야.
 8. 약의 pharmacist_check에 이유가 있으면(예: 아이 알레르기와 맞지 않을 수 있는 약) 그 약 질문에 그 이유를 그대로 말하고
@@ -264,7 +277,7 @@ def _certain_match(text: str, has_inhaler: bool = False) -> Literal["certain", "
 
 def emergency_level(text: str, has_inhaler: bool = False) -> Literal["certain", "maybe", "none"]:
     """certain: 바로 응급 안내 / maybe: LLM이 판단하고 119 안내 한 줄 추가 / none: 보통 질문.
-    has_inhaler: 지금 처방에 흡입기가 있는지 (쌕쌕거림을 애매로 본다, WHEEZE_PATTERNS 참고)."""
+    has_inhaler: 지금 처방에 증상 완화용 흡입기가 있는지 (쌕쌕거림을 애매로 본다, WHEEZE_PATTERNS 참고)."""
     t = text.strip()
     certain = _certain_match(t, has_inhaler)
     if certain == "certain":
@@ -283,11 +296,14 @@ def mentions_overdose(text: str) -> bool:
     return any(re.search(p, t) for p in (*OVERDOSE_PATTERNS, *OVERDOSE_MAYBE_PATTERNS))
 
 
-def has_inhaler(medications: list[dict[str, Any]]) -> bool:
-    """처방에 흡입기(벤토린에보할러·풀미코트터부헬러 등)가 있는지. 제형이나 이름으로 본다."""
-    return any(
-        any(w in f"{m.get('dosage_form') or ''} {m.get('name') or ''}" for w in INHALER_WORDS) for m in medications
-    )
+def has_reliever_inhaler(medications: list[dict[str, Any]]) -> bool:
+    """처방에 증상 완화용 흡입기(벤토린에보할러 등)가 있는지. 흡입기(제형·이름)이면서 성분·상표가 RELIEVER_WORDS인 약.
+    관리용 흡입기(풀미코트터부헬러·플릭소타이드디스커스)만 있으면 False → 쌕쌕거림은 지금처럼 바로 응급."""
+    for m in medications:
+        text = f"{m.get('dosage_form') or ''} {m.get('name') or ''} {m.get('ingredient') or ''}"
+        if any(w in text for w in INHALER_WORDS) and any(w in text for w in RELIEVER_WORDS):
+            return True
+    return False
 
 
 def is_emergency(text: str) -> bool:
@@ -470,24 +486,59 @@ def _dose_keys(text: str) -> set[tuple[float, str]]:
     return {(float(n), _DOSE_UNIT.get(u, u)) for n, u in _DOSE_IN_TEXT.findall(text or "")}
 
 
-def hide_echoed_doses(reply: str, said: list[str], prescribed_text: str) -> str:
-    """보호자가 말한 용량 숫자가 지금 처방에 없으면 답에서 그 숫자를 '말씀하신 양'으로 바꾼다 (규칙 11).
+_SENTENCE = re.compile(r"(?<=[.?!요다])\s+|\n+")
+
+
+def _med_doses(medications: list[dict[str, Any]]) -> list[tuple[str, set[tuple[float, str]]]]:
+    """약마다 (상표, 처방에 적힌 용량 숫자들). 상표는 '챔프시럽(아세트아미노펜)' → '챔프'."""
+    from app.services.guide.permit_ingredient_index import brand_stem
+
+    out = []
+    for m in medications:
+        stem = brand_stem(m.get("name"))
+        out.append((stem if len(stem) >= 2 else "", _dose_keys(json.dumps(m, ensure_ascii=False))))
+    return out
+
+
+def hide_echoed_doses(reply: str, said: list[str], medications: list[dict[str, Any]]) -> str:
+    """보호자가 말한 용량 숫자가 그 약의 지금 처방에 없으면 답에서 그 숫자를 '말씀하신 양'으로 바꾼다 (규칙 11).
 
     LLM이 "말씀하신 5mL로 바꾸지 마세요"처럼 거절하면서도 숫자를 다시 쓰는 일이 3번 모두 있었다 (평가 v2 p04).
-    지금 처방에 적힌 숫자(약 이름·용량·용법)는 그대로 둔다.
+    - 보호자 문장에 약 이름이 있으면 그 약의 처방 용량과만 비교한다. 없으면 처방 전체와 비교한다.
+      (약 A 7.5mL·약 B 5mL 처방에서 "A를 지난번처럼 5mL"의 5mL는 A 처방에 없으니 숨긴다, PR #94 리뷰)
+    - 답 문장이 그 숫자로 처방된 약을 말하고 있으면("B는 1회 5mL예요") 그대로 둔다.
     예) 처방 7.5mL, 보호자 "5mL 먹이면 돼요?" → "말씀하신 5mL로" → "말씀하신 양으로"
     """
-    echoed = set().union(*map(_dose_keys, said)) - _dose_keys(prescribed_text) if said else set()
+    meds = _med_doses(medications)
+    every = set().union(*(d for _, d in meds)) if meds else set()
+
+    def named(sentence: str) -> list[set[tuple[float, str]]]:
+        return [d for stem, d in meds if stem and stem in sentence]
+
+    echoed: set[tuple[float, str]] = set()
+    for text in said:
+        for sentence in _SENTENCE.split(text or ""):
+            mentioned = named(sentence)
+            allowed = set().union(*mentioned) if mentioned else every
+            echoed |= _dose_keys(sentence) - allowed
     if not echoed:
         return reply
 
-    def swap(m: re.Match[str]) -> str:
-        if (float(m.group(1)), _DOSE_UNIT.get(m.group(2), m.group(2))) not in echoed:
-            return m.group(0)
-        word = "양" if reply[: m.start()].endswith("말씀하신 ") else "그 양"
-        return word + _AFTER_YANG.get(m.group(3) or "", m.group(3) or "")
+    def fix_sentence(sentence: str) -> str:
+        keep = set().union(*named(sentence)) if named(sentence) else set()
 
-    return _DOSE_WITH_PARTICLE.sub(swap, reply)
+        def swap(m: re.Match[str]) -> str:
+            key = (float(m.group(1)), _DOSE_UNIT.get(m.group(2), m.group(2)))
+            if key not in echoed or key in keep:
+                return m.group(0)
+            word = "양" if sentence[: m.start()].endswith("말씀하신 ") else "그 양"
+            return word + _AFTER_YANG.get(m.group(3) or "", m.group(3) or "")
+
+        return _DOSE_WITH_PARTICLE.sub(swap, sentence)
+
+    # 문장마다 고친다 (구분자는 그대로 둔다)
+    parts = re.split(r"((?<=[.?!요다])\s+|\n+)", reply)
+    return "".join(p if i % 2 else fix_sentence(p) for i, p in enumerate(parts))
 
 
 # LLM이 응급으로 고르고도 안심시키는 말을 하면 그 답은 버리고 정해진 응급 안내를 쓴다
@@ -532,7 +583,7 @@ def answer_chat(
     LLM에는 시스템 = [규칙, 처방 정보], 대화 = 최근 대화 메시지 + 지금 질문으로 보낸다 (12/1 멘토링: 역할 분리)."""
     history = history or []
     meds = (guide_content.get("detail") or {}).get("medications") or []
-    level = emergency_level(question, has_inhaler(meds))
+    level = emergency_level(question, has_reliever_inhaler(meds))
     # 과다복용 이야기인지: 지금 질문이나 최근 보호자 말 ("약을 실수로 두 번 먹였어요" → "2번 먹으면 안 되는 약이야?")
     recent_user = [t.text for t in history[-RECENT_TURNS:] if t.role == "user"]
     overdose = any(mentions_overdose(x) for x in (question, *recent_user))
@@ -555,7 +606,7 @@ def answer_chat(
         raise
 
     said = [question, *(t.text for t in history if t.role == "user")]
-    reply = hide_echoed_doses(out.answer.strip(), said, json.dumps(context["medications"], ensure_ascii=False))
+    reply = hide_echoed_doses(out.answer.strip(), said, context["medications"])
     if out.category == "emergency" and (not reply or _REASSURANCE.search(reply)):
         return {"reply": _fixed_emergency(overdose, last_bot), "category": "emergency", "needs_professional": True}
     note = SAFETY_NOTES.get(out.category)
