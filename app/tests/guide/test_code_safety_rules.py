@@ -162,3 +162,44 @@ def test_general_drug_allergy_reason_survives_unrelated_child_allergy():
     assert out[0]["pharmacist_check"] == {"needed": True, "reason": general}
     assert out[1]["pharmacist_check"] == {"needed": False, "reason": None}  # 우유 이야기가 약 정보에 없음
     assert out[2]["pharmacist_check"] == {"needed": False, "reason": None}  # 약 정보에 알레르기·과민 내용 없음
+
+
+def test_korean_allergy_name_is_supported_by_english_ingredient_in_reference():
+    """참고자료 성분이 영어(ibuprofen)라 한글 알레르기 이름(이부프로펜)이 글자로 없어도 근거로 본다 (2026-12-03 점검)."""
+    reason = "이부프로펜 알레르기가 있어 먹여도 되는지 확인이 필요해요"
+    cards = [_card(1, pharmacist_check={"needed": True, "reason": reason}),
+             _card(2, pharmacist_check={"needed": True, "reason": "우유 알레르기가 있어요"})]  # fmt: skip
+    refs = {1: "성분: ibuprofen 효능: 해열제예요.", 2: "성분: ibuprofen 효능: 해열제예요."}
+    out = service.drop_unsupported_allergy_reasons({"medications": cards}, ["이부프로펜", "우유"], refs, set())
+    assert out["medications"][0]["pharmacist_check"] == {"needed": True, "reason": reason}
+    assert out["medications"][1]["pharmacist_check"] == {"needed": False, "reason": None}
+
+
+def test_allergy_ingredient_support_uses_same_component_rule_not_substring():
+    """근거 판정도 알레르기 규칙과 같은 성분 단위 비교(generator.has_allergy_ingredient)를 쓴다.
+
+    'ibuprofen'은 'dexibuprofen' 안에 글자로 있지만, 이부프로펜↔덱시부프로펜은 검수 전 계열 짝이라 근거로 보지 않는다.
+    복합제는 한 성분 알레르기면 근거, 복합제 key 알레르기(클라불란산)는 단일 성분 약의 근거가 아니다.
+    """
+    ibu = "이부프로펜 알레르기가 있어 먹여도 되는지 확인이 필요해요"
+    amox = "아목시실린 알레르기가 있어 먹여도 되는지 확인이 필요해요"
+    clav = "클라불란산 알레르기가 있어 먹여도 되는지 확인이 필요해요"
+    cards = [_card(1, pharmacist_check={"needed": True, "reason": ibu}),
+             _card(2, pharmacist_check={"needed": True, "reason": amox}),
+             _card(3, pharmacist_check={"needed": True, "reason": clav})]  # fmt: skip
+    refs = {1: "성분: dexibuprofen 효능: 열을 내려요.", 2: "성분: amoxicillin/clavulanate 효능: 세균 감염을 치료해요.",
+            3: "성분: amoxicillin 효능: 세균 감염을 치료해요."}  # fmt: skip
+    allergies = ["이부프로펜", "아목시실린", "클라불란산"]
+    out = service.drop_unsupported_allergy_reasons({"medications": cards}, allergies, refs, set())["medications"]
+    assert out[0]["pharmacist_check"] == {"needed": False, "reason": None}  # 덱시부프로펜: 계열 짝 없음
+    assert out[1]["pharmacist_check"] == {"needed": True, "reason": amox}  # 복합제에 든 한 성분
+    assert out[2]["pharmacist_check"] == {"needed": False, "reason": None}  # 복합제 key → 단일 성분 약
+
+
+def test_allergy_support_ignores_drug_name_prefix_words():
+    """'사카로스'(설탕) 알레르기는 정장제 성분(saccharomyces boulardii)의 근거가 아니다 (리뷰 2026-12-03)."""
+    reason = "사카로스 알레르기가 있어 먹여도 되는지 확인이 필요해요"
+    cards = [_card(1, pharmacist_check={"needed": True, "reason": reason})]
+    refs = {1: "성분: saccharomyces boulardii 효능: 장을 편하게 해요."}
+    out = service.drop_unsupported_allergy_reasons({"medications": cards}, ["사카로스"], refs, set())
+    assert out["medications"][0]["pharmacist_check"] == {"needed": False, "reason": None}

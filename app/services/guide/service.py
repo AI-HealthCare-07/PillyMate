@@ -17,11 +17,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from app.services.guide.drug_reference import build_references
+from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.generator import (
     TEMPLATE_DIR,
     CallLLM,
     allergy_cautions,
+    allergy_entry_hits_ingredient,
     allergy_flags,
     allergy_hit_words,
     allergy_list,
@@ -29,7 +30,7 @@ from app.services.guide.generator import (
     load,
     prepare_child,
 )
-from app.services.guide.merge import ingredient_of
+from app.services.guide.merge import INGREDIENT_RULES, ingredient_of
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
@@ -87,6 +88,60 @@ def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
     out["storage_from_usage"] = bool(printed and not out.get("storage"))
     if out["storage_from_usage"]:
         out["storage"] = printed
+    return out
+
+
+KNOWN_INGREDIENTS = frozenset(key for _, key in INGREDIENT_RULES)
+# drug_reference.summarize가 쓰는 '성분: {ingredient}' 다음 칸 머리말 (또는 글 끝)
+_REFERENCE_INGREDIENT = re.compile(r"성분: (.+?)(?= (?:효능|주의|연령 금기(?:\(DUR\))?|흔한 부작용|보관):|$)")
+
+
+# 약 정보 파일 성분 이름 끝의 염·수화물 낱말. 떼어도 같은 성분이다 (levocetirizine hydrochloride = levocetirizine).
+# butyrate·furoate처럼 에스터가 되어 다른 성분이 되는 낱말은 넣지 않는다 (hydrocortisone butyrate ≠ hydrocortisone).
+SALT_WORDS = frozenset({"hydrochloride", "hydrate", "monohydrate", "trihydrate", "sodium", "potassium", "maleate",
+                        "phosphate", "sulfate"})  # fmt: skip
+
+
+def _ingredient_key(value: str) -> str | None:
+    """약 정보의 성분 값 → 성분 표 key. 그대로 있거나, 복합제 성분마다 염·수화물 낱말을 떼면 있을 때만."""
+    value = value.strip()
+    if value in KNOWN_INGREDIENTS:
+        return value
+    parts = []
+    for part in value.split("/"):
+        words = part.split()
+        while len(words) > 1 and words[-1] in SALT_WORDS:
+            words.pop()
+        parts.append(" ".join(words))
+    key = "/".join(parts)
+    return key if key in KNOWN_INGREDIENTS else None
+
+
+def ingredient_from_reference(ref: str | None) -> str | None:
+    """찾은 약 정보 요약의 '성분:' 값을 성분 표(INGREDIENT_RULES) key로. 표에 없는 값이면 None.
+
+    식약처 원문 요약('[식약처 원문'·검수 전)처럼 모르는 값은 쓰지 않는다. 염·수화물 이름은 맞춘다 (_ingredient_key).
+    """
+    for found in _REFERENCE_INGREDIENT.finditer(ref or ""):
+        if key := _ingredient_key(found.group(1)):
+            return key
+    return None
+
+
+def fill_missing_ingredients(
+    medications: list[dict[str, Any]], references: dict[int, str], guessed_ids: set[int] | frozenset[int] = frozenset()
+) -> list[dict[str, Any]]:
+    """성분이 빈 약(성분 표에 없는 상품명, 예: 아모크라듀오)만 찾은 약 정보의 성분으로 채운다. 있는 값은 바꾸지 않는다.
+
+    알레르기 같은 성분 규칙(generator.ALLERGY_RULES·SAME_INGREDIENT_RULE)과 약 계열 팁이 이 성분을 본다 (2026-12-03 점검).
+    guessed_ids: 이름이 비슷해서 붙었을 뿐 같은 제품인지 모르는 문서의 약 (references_and_guessed_ids). 다른 약 문서일 수
+    있어서 그 성분으로 코드 규칙을 켜지 않는다 (LLM 참고자료로는 그대로 쓴다).
+    """
+    out = []
+    for m in medications:
+        mid = m["medication_id"]
+        found = None if m.get("ingredient") or mid in guessed_ids else ingredient_from_reference(references.get(mid))
+        out.append({**m, "ingredient": found} if found else m)
     return out
 
 
@@ -151,8 +206,10 @@ def generate_guide(
 
         call_llm, llm_label = call_haiku, LLM_LABEL
     meds = [normalize_medication(m) for m in medications]
+    guessed_ids: set[int] = set()  # 넘겨받은 references는 어떻게 찾았는지 모르므로 부른 쪽을 믿는다
     if references is None:  # 넘겨받은 게 없으면 약 정보 파일에서 찾는다 (RAG, GUIDE-004)
-        references = references_for(meds)
+        references, guessed_ids = references_and_guessed_ids(meds)
+    meds = fill_missing_ingredients(meds, references, guessed_ids)
     guide = generate(
         call_llm=call_llm,
         child=child,
@@ -579,7 +636,8 @@ def drop_unsupported_allergy_reasons(
     """LLM이 근거 없이 붙인 알레르기 약사 확인 이유를 뺀다 (페니실린 알레르기인데 지사제·정장제에도 붙던 문제).
 
     알레르기 이야기가 든 이유는 ① 코드 알레르기 규칙(ALLERGY_RULES)에 걸린 약이거나
-    ② 그 약의 참고자료에 아이 알레르기 낱말이 직접 있을 때만 남긴다. 남는 이유가 없으면 약사 확인을 끈다.
+    ② 그 약의 참고자료에 아이 알레르기 낱말이 직접 있거나, 참고자료 성분(영어 key)에 그 알레르기 성분이 들어 있을 때만
+    남긴다 (성분 비교는 알레르기 규칙과 같은 generator.allergy_entry_hits_ingredient). 남는 이유가 없으면 약사 확인을 끈다.
     아이 알레르기 이름 없이 '알레르기'만 든 이유는 일반 약 알레르기 확인으로 보고, 참고자료에 알레르기·과민 내용이 있으면 남긴다.
     """
     words = [a for a in allergies if a]
@@ -590,11 +648,13 @@ def drop_unsupported_allergy_reasons(
         if mid in rule_medication_ids:
             continue
         ref = references.get(mid, "")
+        ref_ingredient = ingredient_from_reference(ref)
 
-        def supported(part: str, ref: str = ref) -> bool:
+        def supported(part: str, ref: str = ref, ref_ingredient: str | None = ref_ingredient) -> bool:
             named = [a for a in words if a in part]
-            if named:  # 아이 알레르기를 콕 집은 이유: 약 정보에 그 알레르기가 있어야 남긴다
-                return any(a in ref for a in named)
+            if named:  # 아이 알레르기를 콕 집은 이유: 약 정보에 그 알레르기(글자 또는 같은 성분)가 있어야 남긴다
+                # 참고자료 성분은 영어(ibuprofen)라 한글 알레르기(이부프로펜)는 성분 key로도 본다 (2026-12-03 점검)
+                return any(a in ref or allergy_entry_hits_ingredient(a, ref_ingredient) for a in named)
             if "알레르기" not in part:
                 return True  # 알레르기 이유가 아님
             # 이름 없는 일반 약 알레르기 확인('이 약 성분 알레르기 여부'): 아이 알레르기와 상관없이 약 정보로 판단한다.
@@ -810,8 +870,17 @@ def references_for(medications: list[dict[str, Any]]) -> dict[int, str]:
     2) 1)에 없는 약은 식약처 API로 '검수 전' 요약 (unreviewed_drug_reference, MFDS_API_KEY가 있을 때만)
     1)·2)는 0) 뒤에 '추가 참고'로 붙는다. 셋 다 없는 약은 빠진다 → 가이드에서 '참조 정보 없음'·약사 확인.
     """
-    refs = build_references(medications)
+    return references_and_guessed_ids(medications)[0]
+
+
+def references_and_guessed_ids(medications: list[dict[str, Any]]) -> tuple[dict[int, str], set[int]]:
+    """references_for와 같은 요약 + 이름이 비슷해서(퍼지) 붙었고 같은 제품인지 확인되지 않은 문서의 약 id.
+
+    퍼지 문서는 다른 약일 수 있어서, 그 문서의 성분으로 약 성분을 채우지 않는다 (fill_missing_ingredients, 리뷰 2026-12-03).
+    """
+    refs, matches = build_references_with_report(medications)
+    guessed = {m.medication_id for m in matches if m.method == "fuzzy" and not m.same_product}
     missing = [m for m in medications if m["medication_id"] not in refs]
     if missing:
         refs.update(unreviewed_references(missing))
-    return with_pharmacy_references(refs, medications)
+    return with_pharmacy_references(refs, medications), guessed
