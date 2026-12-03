@@ -192,3 +192,21 @@ def test_view_danger_prefixes_stay():
     danger = view.build_danger(guide)
     assert all(d.startswith(("바로 응급실: ", "진료 필요: ")) for d in danger)
     assert f"바로 응급실: {_text('croup', 'croup.stridor_rest')}" in danger
+
+
+def test_sources_found_on_second_search():
+    # 2차 출처 찾기(12-03)로 살린 문장: 뇌수막염 신호(중이염), 창자겹침증 신호(장염), 6시간 소변(만 3세 이상)
+    otitis = _guide("급성 중이염", "H660")
+    assert _text("otitis", "om.neck_stiff") in otitis["warning_signs"]["go_to_er"]
+    assert "KDCA_MENINGITIS" in {s["id"] for s in otitis["sources"]}
+
+    young = _guide("장염", "A099")  # 만 3세
+    older = _guide("장염", "A099", birth="2016-06-01")  # 만 10세: 창자겹침증 나이(5개월~6세)가 아님
+    belly = _text("enteritis", "ent.belly_pain")
+    assert belly in young["warning_signs"]["go_to_er"]
+    assert belly not in older["warning_signs"]["go_to_er"]
+    assert _text("enteritis", "ent.vomit_no_fluids") in young["warning_signs"]["see_doctor"]
+
+    pneumonia = _guide("폐렴", "J189")  # 만 3세: 기저귀 문장(만 3세 미만) 대신 6시간 소변 문장
+    assert _text("pneumonia", "no_urine_6h") in pneumonia["warning_signs"]["see_doctor"]
+    assert "기저귀가 6시간 넘게 젖지 않을 때" not in pneumonia["warning_signs"]["see_doctor"]
