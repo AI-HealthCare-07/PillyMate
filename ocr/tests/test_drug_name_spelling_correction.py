@@ -254,6 +254,38 @@ def test_corrects_brand_only_to_the_item_with_same_strength():
     assert [item.name for item in result.items] == ["타미플루캡슐75밀리그램"]  # 30·45mg 품목이 아니다
 
 
+@pytest.mark.parametrize(
+    ("read", "insurance_code", "rules", "code_checked", "code_confirmed"),
+    [
+        ("풀미코트레스풀0.5mg", None, ("R1",), False, False),  # 이름만으로 상표 자모 1개
+        ("풀미코트레스풀0.5mg", "999999999", ("R1",), False, False),  # 사전에 없는 코드는 확인 근거가 아니다
+        ("멕시부펜시럽", "643500802", ("R1",), True, True),  # 코드 품목 안에서 자모 1개 — 확인은 code_confirmed로
+        ("풀미코트터부헬러200yg", None, ("R2",), False, False),  # 단위 오독
+        ("풀미코트터부헬러200ys", "650700611", ("R2",), True, True),
+        ("토브렉스0.3%점인액", None, ("R3",), False, False),  # 함량 뒤 낱말
+        ("토브렉스0.3%점인액", "653603021", ("R3",), True, True),
+        ("광동클래리트로미아이신건조시럽125mg", "641805291", ("R4",), True, True),  # 코드로 확인한 상표 자모 2개
+        ("풀미코트레스풀분무용현탁액0.5nng", "650700571", ("R1", "R2"), True, True),  # 상표·단위 둘 다
+        # 코드(643500802 = 맥시부펜시럽)가 사전 품목을 가리켰지만 고친 품목의 코드가 아니다 — 알려진 단위 오독이라 고친다
+        ("풀미코트터부헬러200yg", "643500802", ("R2",), True, False),
+    ],
+)
+def test_records_rules_and_code_check_used_for_correction(read, insurance_code, rules, code_checked, code_confirmed):
+    result = correct_drug_name(read, insurance_code=insurance_code)
+
+    assert result.corrected
+    assert result.rules == rules
+    assert (result.code_checked, result.code_confirmed) == (code_checked, code_confirmed)
+
+
+def test_uncorrected_name_has_no_rules():
+    result = correct_drug_name("맥시부펜시럽", insurance_code="643500802")
+
+    assert not result.corrected
+    assert result.rules == ()
+    assert not result.code_confirmed
+
+
 def test_code_confirmed_brand_needs_same_strength_number():
     # 641805291 = 광동클래리트로마이신건조시럽125mg/5mL. 250이면 코드와 이름 중 무엇이 틀렸는지 모른다
     assert correct_drug_name("광동클래리트로미아이신건조시럽250mg", insurance_code="641805291").corrected is False

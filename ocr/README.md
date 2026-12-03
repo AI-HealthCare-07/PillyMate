@@ -96,6 +96,32 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 - 제형·경로·단위는 **고친 이름으로** 정합니다(토브렉스 `점인액` → 고친 뒤 `EYE_DROP`). `name_on_prescription`은 처방전 원래 글자 그대로입니다.
 - 3차 세트 50장 결과: 5개 고침(모두 정답과 같음), 잘못 고침 0개. 자세한 표는 `docs/처방전_약봉투_가이드_차이_2026-11-30/` M3 13절.
 - `name_before_correction`은 명세 7절에 없는 칸입니다. BE-2 코드는 이 칸을 DB 컬럼에 넣지 않고 `ocr_value_snapshot`에만 남깁니다(수정 필요 없음).
+
+### S-04 확인 근거 칸 (2026-12-03)
+
+확인 화면이 "왜 확인이 필요한지"를 보여 줄 수 있게 약마다 세 칸을 더 붙입니다. 모두 `ocr_value_snapshot`에만 남고 DB 컬럼은 없습니다.
+키 구조는 `docs/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md` 1절을 따릅니다.
+
+| 칸 | 값 | 백엔드에서 |
+| --- | --- | --- |
+| `confidence_before_correction` | 이름 보정으로 0.79로 낮추기 **전** 신뢰도. 안 고쳤으면 `confidence`와 같음. 영수증 표 상한(0.59)은 건 뒤의 값 | `low_confidence_of()` — 이름만 고친 약의 칸 경고를 원래 신뢰도로 판단 |
+| `unit_source` | `read`(약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작) · `null`(단위 없음). **처방전은 단위 칸이 없어 항상 `inferred`** | API `unit_inferred` |
+| `name_correction` | 고쳤을 때만 `{rules, code_checked, code_confirmed, matched_items}`. 안 고쳤으면 `null` | 아직 읽지 않음(보정 당시 근거로 확인 단계를 고정하는 데 쓸 예정) |
+
+`name_correction` 예 (`토브렉스0.3%점인액` + 보험코드 `653603021`):
+
+```json
+{
+  "rules": ["R3"],
+  "code_checked": true,
+  "code_confirmed": true,
+  "matched_items": [{"name": "토브렉스0.3%점안액", "edi_codes": ["653603021"], "strength": "0.3%"}]
+}
+```
+
+- `rules`: 위 표의 R1~R4. 상표와 단위를 함께 고치면 `["R1", "R2"]`. 보험코드 품목 안에서 1개 차이로 고친 상표도 `R1`이고, 코드로 확인했는지는 `code_confirmed`로 봅니다.
+- `code_checked`: 보험코드가 사전 품목을 가리켰는지. `code_confirmed`: 고친 이름의 사전 품목 EDI 코드에 그 보험코드가 있는지.
+- 사전 버전·품목기준코드(ITEM_SEQ)는 넣지 않았습니다(OCR 사전에 ITEM_SEQ가 없음).
 - 사전 파일: `ocr/data/permit_drug_names.csv`(허가정보에서 이름·함량·보험코드만 뽑음), `ocr/data/bag_category_names.txt`.
   허가정보(`app/data/drug_permit.csv`)나 샘플 응답이 바뀌면 다시 만듭니다.
 
