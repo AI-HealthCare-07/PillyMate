@@ -213,6 +213,96 @@ def test_eye_drop_typo_is_corrected_before_dosage_form_is_decided():
     assert medication["confidence"] == CORRECTED_NAME_CONFIDENCE
 
 
+# ------------------------------------------------------------------ S-04 확인 근거 (2026-12-03)
+
+
+def test_corrected_name_keeps_confidence_before_correction():
+    drug = {"명칭": "풀미코트레스풀0.5mg", "1회용량": 1, "1일횟수": 2, "일수": 7, "신뢰도": 0.97}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert medication["confidence"] == CORRECTED_NAME_CONFIDENCE  # 판정용 값은 그대로 낮춘다
+    assert medication["confidence_before_correction"] == 0.97
+
+
+@pytest.mark.parametrize("read_confidence", [0.95, 0.65, None])
+def test_uncorrected_name_confidence_before_correction_is_same(read_confidence):
+    drug = {"명칭": "맥시부펜시럽", "1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 3, "신뢰도": read_confidence}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert medication["confidence_before_correction"] == medication["confidence"] == read_confidence
+
+
+def test_receipt_table_cap_is_not_undone_by_confidence_before_correction():
+    # 영수증 표 상한은 이름 보정이 아니다. 보정 전 값으로 다시 찍기(RETAKE)를 피하지 않게 상한을 건 값을 남긴다
+    parsed = {"영수증": {"약품내역": [{"명칭": "멕시부펜시럽", "투약량": 5, "횟수": 3, "일수": 3, "신뢰도": 0.95}]}}
+
+    medication = format_medicine_bag_result(parsed)["medications"][0]
+
+    assert medication["confidence_before_correction"] == RECEIPT_TABLE_CONFIDENCE
+
+
+@pytest.mark.parametrize(
+    ("raw_unit", "name", "unit", "unit_source"),
+    [
+        ("mL", "세파클러건조시럽", "mL", "read"),  # 약봉투 단위 칸에서 읽음
+        (None, "세파클러건조시럽", "mL", "inferred"),  # 단위 칸이 비어 제형으로 짐작
+        ("앰플", "풀미코트레스퓰0.5mg/2mL", None, None),  # 읽었지만 허용 단위가 아니라 비움
+        (None, "벤토린에보할러", None, None),  # 짐작도 못 함
+    ],
+)
+def test_bag_unit_source(raw_unit, name, unit, unit_source):
+    drug = {"명칭": name, "1회용량": 1, "단위": raw_unit, "1일횟수": 2, "일수": 5, "신뢰도": 0.95}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert (medication["unit"], medication["unit_source"]) == (unit, unit_source)
+
+
+@pytest.mark.parametrize(
+    ("name", "unit", "unit_source"),
+    [
+        ("세파클러건조시럽(내복)/60(1)mL/병", "mL", "inferred"),  # 처방전에는 단위 칸이 없다
+        ("벤토린에보할러/1개", None, None),
+    ],
+)
+def test_prescription_unit_is_always_inferred(name, unit, unit_source):
+    medication = format_prescription_medication({"코드": "123456789", "명칭": name, "1회투약량": 1, "신뢰도": 0.95})
+
+    assert (medication["unit"], medication["unit_source"]) == (unit, unit_source)
+
+
+def test_bag_receipt_unit_is_inferred():
+    parsed = {
+        "영수증": {"약품내역": [{"명칭": "세파클러건조시럽", "투약량": 4.2, "횟수": 3, "일수": 5, "신뢰도": 0.9}]}
+    }
+
+    medication = format_medicine_bag_result(parsed)["medications"][0]
+
+    assert (medication["unit"], medication["unit_source"]) == ("mL", "inferred")
+
+
+def test_name_correction_evidence_is_kept():
+    drug = {"코드": "653603021", "명칭": "토브렉스0.3%점인액/5mL/병", "1회투약량": 1, "1일투여횟수": 4,
+            "총투약일수": 5, "용법": "양쪽 눈", "신뢰도": 0.95}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["name_correction"] == {
+        "rules": ["R3"],
+        "code_checked": True,
+        "code_confirmed": True,
+        "matched_items": [{"name": "토브렉스0.3%점안액", "edi_codes": ["653603021"], "strength": "0.3%"}],
+    }
+
+
+def test_uncorrected_name_has_no_correction_evidence():
+    drug = {"명칭": "맥시부펜시럽", "1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 3, "신뢰도": 0.95}
+
+    assert format_bag_guide_medication(drug, None)["name_correction"] is None
+
+
 def test_bag_unit_typo_in_drug_name_keeps_strength_number():
     # bag3_16: '200㎍'을 '200yg'로 읽음. 단위 글자만 사전 표기로 바꾸고 숫자 200은 그대로
     drug = {"명칭": "풀미코트터부헬러200yg", "1회용량": 1, "1일횟수": 2, "일수": 30, "신뢰도": 0.96}

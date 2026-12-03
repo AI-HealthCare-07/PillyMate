@@ -4,10 +4,18 @@
 {
   "prescription_date", "hospital_name", "diagnosis_extracted",
   "medications": [{ "name", "name_before_correction", "insurance_code", "dose_per_time", "unit", "daily_count",
-                    "total_days", "max_daily_count", "as_needed", "usage", "route", "dosage_form", "confidence" }]
+                    "total_days", "max_daily_count", "as_needed", "usage", "route", "dosage_form", "confidence",
+                    "confidence_before_correction", "unit_source", "name_correction" }]
 }
 약 이름은 허가정보 사전으로 OCR 오타를 고친다(drug_name_spelling_correction). 고쳤으면 원래 읽은 이름을
 name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이하로 낮춘다. 고치지 않았으면 None.
+확인 화면 근거 칸 (2026-12-03, docs/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md 1절):
+- confidence_before_correction: 이름 보정으로 낮추기 전 신뢰도. 보정하지 않았으면 confidence와 같다.
+  영수증 표 상한(RECEIPT_TABLE_CONFIDENCE)은 이름 보정이 아니라서 건 뒤의 값이다.
+- unit_source: "read"(약봉투 단위 칸에서 읽음) · "inferred"(약 이름·제형으로 짐작) · None(단위 없음).
+  처방전에는 단위 칸이 없어서 단위가 있으면 항상 "inferred"다.
+- name_correction: 이름을 고쳤을 때만 {"rules", "code_checked", "code_confirmed", "matched_items"}. 안 고쳤으면 None.
+  matched_items는 고친 이름에 맞은 OCR 사전 품목 [{"name", "edi_codes", "strength"}]이다.
 제형·경로·단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
@@ -26,7 +34,7 @@ OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절:
 import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
-from ocr.drug_name_spelling_correction import correct_drug_name
+from ocr.drug_name_spelling_correction import correct_drug_name, format_strength
 from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
@@ -206,15 +214,30 @@ def infer_prescription_unit(name, dosage_form):
     return DEFAULT_UNIT_BY_FORM.get(dosage_form)
 
 
+READ = "read"
+INFERRED = "inferred"
+
+
 def bag_unit(raw_unit, name, dosage_form):
     """약봉투의 단위. 읽은 단위가 허용 목록에 없으면(앰플·흡입 등) 짐작하지 않고 None.
 
     짐작(약 이름의 포장 표기·제형)은 약봉투에 단위가 아예 없을 때만 한다.
     예: '1앰플씩'을 이름의 '/2mL'로 바꾸면 1앰플(2mL)이 1mL로 보여 양이 달라진다.
     """
+    return bag_unit_and_source(raw_unit, name, dosage_form)[0]
+
+
+def bag_unit_and_source(raw_unit, name, dosage_form):
+    """(약봉투 단위, unit_source). 단위가 None이면 출처도 None."""
     if raw_unit and str(raw_unit).strip():
-        return normalize_unit(raw_unit)
-    return infer_prescription_unit(name, dosage_form)
+        unit = normalize_unit(raw_unit)
+        return unit, READ if unit else None
+    return inferred_unit_and_source(infer_prescription_unit(name, dosage_form))
+
+
+def inferred_unit_and_source(unit):
+    """짐작한 단위와 그 출처. 짐작하지 못했으면 (None, None)."""
+    return unit, INFERRED if unit else None
 
 
 def clean_usage(text):
@@ -271,7 +294,7 @@ def build_medication(
     name,
     insurance_code,
     dose_per_time,
-    unit,
+    unit_and_source,
     daily_count,
     total_days,
     as_needed,
@@ -283,14 +306,18 @@ def build_medication(
 ):
     shown_name = display_drug_name(name)
     correction = correct_drug_name(shown_name, insurance_code)
+    confidence_before_correction = confidence
     if correction.corrected:
         confidence = CORRECTED_NAME_CONFIDENCE if confidence is None else min(confidence, CORRECTED_NAME_CONFIDENCE)
+    unit, unit_source = unit_and_source
     return {
         "name": correction.name,
         "name_before_correction": shown_name if correction.corrected else None,
+        "name_correction": name_correction_evidence(correction),
         "insurance_code": insurance_code,
         "dose_per_time": to_float(dose_per_time),
         "unit": unit,
+        "unit_source": unit_source,
         # 명세 규칙: 필요시 복용약은 하루 횟수 대신 max_daily_count로 안내한다.
         "daily_count": None if as_needed else to_int(daily_count),
         "total_days": to_int(total_days),
@@ -300,6 +327,22 @@ def build_medication(
         "route": route,
         "dosage_form": dosage_form,
         "confidence": confidence,
+        "confidence_before_correction": confidence_before_correction,
+    }
+
+
+def name_correction_evidence(correction):
+    """약 이름을 고친 근거. 고치지 않았으면 None."""
+    if not correction.corrected:
+        return None
+    return {
+        "rules": list(correction.rules),
+        "code_checked": correction.code_checked,
+        "code_confirmed": correction.code_confirmed,
+        "matched_items": [
+            {"name": item.name, "edi_codes": list(item.edi_codes), "strength": format_strength(item.strength) or None}
+            for item in correction.items
+        ],
     }
 
 
@@ -318,7 +361,8 @@ def format_prescription_medication(drug):
         name=name,
         insurance_code=insurance_code,
         dose_per_time=drug.get("1회투약량"),
-        unit=infer_prescription_unit(form_name, dosage_form),
+        # 처방전에는 단위 칸이 없어서 약 이름의 포장 표기·제형으로 짐작한다
+        unit_and_source=inferred_unit_and_source(infer_prescription_unit(form_name, dosage_form)),
         daily_count=drug.get("1일투여횟수"),
         total_days=drug.get("총투약일수"),
         as_needed=is_as_needed(usage),
@@ -374,7 +418,7 @@ def format_bag_guide_medication(drug, taking_time):
         insurance_code=None,
         dose_per_time=amount,
         # 약봉투 표에 단위가 없거나 흐릿하면 처방전처럼 약 이름·제형으로 짐작한다.
-        unit=bag_unit(drug.get("단위"), form_name, dosage_form),
+        unit_and_source=bag_unit_and_source(drug.get("단위"), form_name, dosage_form),
         daily_count=drug.get("1일횟수"),
         total_days=drug.get("일수"),
         as_needed=as_needed,
@@ -426,7 +470,7 @@ def format_bag_receipt_medication(drug):
         name=name,
         insurance_code=None,
         dose_per_time=drug.get("투약량"),
-        unit=DEFAULT_UNIT_BY_FORM.get(dosage_form),
+        unit_and_source=inferred_unit_and_source(DEFAULT_UNIT_BY_FORM.get(dosage_form)),
         daily_count=drug.get("횟수"),
         total_days=drug.get("일수"),
         as_needed=False,

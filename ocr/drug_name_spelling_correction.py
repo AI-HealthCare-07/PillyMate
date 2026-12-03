@@ -28,6 +28,12 @@ ocr 패키지는 app을 불러오지 않으므로 app/data/drug_permit.csv를 �
 - 처방전 보험코드 품목을 찾았는데 상표가 거리 3 이상이면 코드나 이름 중 무엇이 틀렸는지 모르니 고치지 않는다.
   코드가 사전에 없을 때만 이름으로 찾는다.
 고친 약은 ocr_result_formatter가 신뢰도를 낮춰 확인 화면(S-04)에 노란 표시가 되게 하고, 원래 읽은 이름을 남긴다.
+
+보정 근거 (NameCorrection, 2026-12-03 — 백엔드가 나중에 사전이 바뀌어도 그때의 근거로 확인 단계를 정하게)
+- rules: 어느 비교로 고쳤는지. 상표와 단위를 함께 고치면 ('R1', 'R2')처럼 여러 개.
+  보험코드 품목 안에서 거리 1로 고친 상표도 R1이다. 코드로 확인했는지는 rules가 아니라 code_confirmed로 본다.
+- code_checked: 보험코드가 사전 품목을 가리켰는지 (코드로 후보를 좁혔는지).
+- code_confirmed: 고친 이름에 맞는 사전 품목의 EDI 코드에 그 보험코드가 들어 있는지.
 """
 
 from __future__ import annotations
@@ -173,6 +179,9 @@ class NameCorrection:
     name: str
     corrected: bool
     items: tuple[PermitDrugName, ...] = field(default=())  # 고친 이름에 맞는 사전 품목
+    rules: tuple[str, ...] = ()  # 고칠 때 쓴 규칙 ('R1'~'R4'). 고치지 않았으면 ()
+    code_checked: bool = False  # 보험코드가 사전 품목을 가리켰는지
+    code_confirmed: bool = False  # 고친 이름의 사전 품목 EDI 코드에 보험코드가 있는지
 
 
 class PermitDrugNameDictionary:
@@ -221,23 +230,29 @@ class PermitDrugNameDictionary:
         code = re.sub(r"\D", "", str(insurance_code or ""))
         code_items = self.by_edi.get(code, []) if code else []
 
-        new_brand, brand_items = self.correct_brand(name or "", brand, rest, code_items)
-        new_rest, rest_items = self.correct_strength_part(new_brand or compare_key(brand), rest, code_items)
+        new_brand, brand_items, brand_rule = self.correct_brand(name or "", brand, rest, code_items)
+        new_rest, rest_items, rest_rules = self.correct_strength_part(new_brand or compare_key(brand), rest, code_items)
         if new_brand is None and new_rest is None:
-            return NameCorrection(name, False)
+            return NameCorrection(name, False, code_checked=bool(code_items))
+        items = rest_items or brand_items
         return NameCorrection(
-            (new_brand or brand) + (rest if new_rest is None else new_rest), True, rest_items or brand_items
+            (new_brand or brand) + (rest if new_rest is None else new_rest),
+            True,
+            items,
+            rules=((brand_rule,) if brand_rule else ()) + rest_rules,
+            code_checked=bool(code_items),
+            code_confirmed=bool(code) and any(code in item.edi_codes for item in items),
         )
 
     def correct_brand(self, name, brand, rest, code_items):
-        """R1·R4. 고친 상표와 맞는 사전 품목, 고치지 않으면 (None, ())."""
+        """R1·R4. (고친 상표, 그 상표와 맞는 사전 품목, 규칙). 고치지 않으면 (None, (), None)."""
         brand_key = compare_key(brand)
         if len(brand_key) < MIN_BRAND_LENGTH:
-            return None, ()
+            return None, (), None
         # 읽은 이름이 이미 있는 약이면 상표를 바꾸지 않는다. 보험코드를 잘못 읽어 다른 약을 가리켜도
         # '토브렉스점안액'이 '토브라덱스점안액'(스테로이드 복합)으로 바뀌지 않게.
         if self.is_listed_product(name):
-            return None, ()
+            return None, (), None
 
         if code_items:
             pool = defaultdict(list)
@@ -249,7 +264,7 @@ class PermitDrugNameDictionary:
             pool = self.prefixes(len(brand_key))
 
         if brand_key in pool:
-            return None, ()
+            return None, (), None
         candidates = [p for p in pool if close_enough(brand_key, p)]
         if len(candidates) == 1:
             prefix = candidates[0]
@@ -258,22 +273,22 @@ class PermitDrugNameDictionary:
                 e for e in pool[prefix] if strengths_agree(read_strength, e.strength) and forms_agree(name, e.name)
             )
             if fitting:
-                return prefix, fitting
-            return None, ()
+                return prefix, fitting, "R1"
+            return None, (), None
         if code_items:
             return self.correct_brand_by_code(name, brand_key, rest, code_items)
-        return None, ()
+        return None, (), None
 
     def correct_brand_by_code(self, name, brand_key, rest, code_items):
         """R4: 보험코드 품목의 상표가 하나이고 자음·모음 거리 2 이하, 함량 숫자가 같을 때만 그 상표로 고친다."""
         brands = {compare_key(split_brand_and_rest(e.name)[0]) for e in code_items}
         if len(brands) != 1:
-            return None, ()
+            return None, (), None
         listed = next(iter(brands))
         if listed == brand_key or len(listed) < MIN_BRAND_LENGTH:
-            return None, ()
+            return None, (), None
         if jamo_distance(brand_key, listed, limit=MAX_CODE_CONFIRMED_DISTANCE) > MAX_CODE_CONFIRMED_DISTANCE:
-            return None, ()
+            return None, (), None
         read_number = split_strength_part(rest)[0]
         fitting = tuple(
             e
@@ -285,24 +300,28 @@ class PermitDrugNameDictionary:
             and forms_agree(name, e.name)
         )
         if not fitting:
-            return None, ()
-        return listed, fitting
+            return None, (), None
+        return listed, fitting, "R4"
 
     def correct_strength_part(self, brand_key, rest, code_items):
-        """R2·R3. 함량 숫자는 그대로 두고 단위 글자·나머지 낱말만 사전 글자로 고친다. 고치지 않으면 (None, ())."""
+        """R2·R3. 함량 숫자는 그대로 두고 단위 글자·나머지 낱말만 사전 글자로 고친다.
+
+        (고친 함량 뒤 글자, 맞는 사전 품목, 규칙들). 고치지 않으면 (None, (), ()).
+        """
         number, unit, tail = split_strength_part(rest)
         if number is None or len(brand_key) < MIN_BRAND_LENGTH:
-            return None, ()
+            return None, (), ()
         listed = self.strength_parts().get((brand_key, number), [])
         if not listed:
-            return None, ()
+            return None, (), ()
 
         new_unit = self.correct_unit(unit, listed, code_items)
         unit_used = unit if new_unit is None else new_unit
         same_unit = [item for item in listed if unit_key(item[1]) == unit_key(unit_used)]
         new_tail = correct_tail(tail, same_unit)
         if new_unit is None and new_tail is None:
-            return None, ()
+            return None, (), ()
+        rules = (("R2",) if new_unit is not None else ()) + (("R3",) if new_tail is not None else ())
 
         tail_used = tail if new_tail is None else new_tail
         fitting = tuple(
@@ -310,7 +329,7 @@ class PermitDrugNameDictionary:
             for entry, listed_unit, listed_tail in same_unit
             if compare_key(listed_tail).startswith(compare_key(tail_used))
         )
-        return number + unit_used + tail_used, fitting
+        return number + unit_used + tail_used, fitting, rules
 
     @staticmethod
     def correct_unit(unit, listed, code_items):
