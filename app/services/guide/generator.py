@@ -28,6 +28,9 @@ v0.3 보완 (2026-11-27)
 v0.3 보완 (2026-12-03)
 - 알레르기 같은 성분: 알레르기 입력을 성분으로 바꿔 처방 약 성분과 같으면 코드가 켠다 (SAME_INGREDIENT_RULE).
   성분 비교는 allergy_entry_hits_ingredient 하나로 한다. 계열 짝(이부프로펜↔덱시부프로펜 등)은 검수 후 따로 넣는다
+- 음식·첨가제 알레르기와 불내성: 식약처 허가정보의 첨가제 칸·주의사항 문장으로 코드가 켠다 (allergy_label_rules).
+  계란 → 리소짐 규칙도 여기로 옮겼다 (약 이름뿐 아니라 허가 주성분·'난백 알레르기 환자' 문장도 본다).
+  확인하지 못한 약(같은 제품 허가정보 없음)·입력(우유 등)은 조용히 넘기지 않고 약사에게 알리도록 안내한다
 """
 
 from __future__ import annotations
@@ -43,8 +46,17 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
+from app.services.guide.allergy_label_rules import (
+    LabelHit,
+    PermitFacts,
+    categories_of,
+    check_medication,
+    facts_fully_known,
+)
+from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
 from app.services.guide.kdca_home_care import kdca_home_care_template
 from app.services.guide.merge import allergy_ingredients, interval_hours, interval_range_text
+from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
 
 # 이 파일 위치(app/services/guide/) 기준으로 찾는다. 실행 위치가 달라도 깨지지 않는다.
@@ -336,20 +348,15 @@ class AllergyRule(NamedTuple):
     ingredients: frozenset[str]  # 성분 key (merge.ingredient_of 결과)
     name_words: tuple[str, ...]  # 약 이름에 든 단어
     why: str  # 약사 확인 이유 (화면 80자)
-    caution: str
+    caution: str  # 비면 주의 문장을 넣지 않는다 (확인 못 함 안내)
+    heading: str = "{allergy} 알레르기"  # 이유 앞머리. 페닐케톤뇨증·불내성은 알레르기가 아니라 "{allergy}"
+    notice_only: bool = False  # True: 걸린 것이 아니라 '확인 못 함' 안내 (LLM 알레르기 주의를 지우지 않는다)
 
 
-# 알레르기 → 약 확인 규칙. LLM이 판단하지 않고, 여기 적힌 짝에 맞을 때만 코드가 약사 확인을 켜고 주의 문장을 넣는다.
+# 약 성분 알레르기 → 약 확인 규칙. LLM이 판단하지 않고, 여기 적힌 짝에 맞을 때만 코드가 약사 확인을 켜고 주의 문장을 넣는다.
+# 음식·첨가제 알레르기와 불내성(계란·페닐케톤뇨증·과당불내성 등)은 식약처 허가정보로 확인한다 (allergy_label_rules).
 # 의료진·약사 검수 전 초안. 짝을 늘릴 때는 출처를 함께 적는다.
 ALLERGY_RULES: list[AllergyRule] = [
-    AllergyRule(
-        ("계란", "달걀", "난백"),
-        frozenset(),
-        ("리소짐",),
-        "달걀 흰자에서 얻은 성분(리소짐)이 들어 있을 수 있어요",
-        "달걀 흰자에서 얻은 성분(리소짐)이 들어 있을 수 있어요. "
-        "{allergy} 알레르기가 있으니 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
-    ),
     # 식약처 허가(아목시실린·클라불란산 제제): 베타락탐계(페니실린계, 세펨계)에 과민반응 병력이 있으면 투여하지 말 것
     AllergyRule(
         ("페니실린", "아목시실린"),
@@ -370,6 +377,27 @@ SAME_INGREDIENT_RULE = AllergyRule(
     "같은 성분이 들어 있는 약이에요",
     "{allergy} 알레르기가 있다고 입력한 성분이 들어 있는 약이에요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
 )
+
+# 허가정보로 확인해야 하는 알레르기인데 이 약의 허가정보(같은 제품)를 못 찾았거나 첨가제 칸이 없을 때 (약국 조제 가루약 등)
+UNCHECKED_RULE = AllergyRule(
+    (),
+    frozenset(),
+    (),
+    "앱이 이 약의 첨가제를 확인하지 못했어요. 약사에게 꼭 알려 주세요.",
+    "",
+    heading="{allergy}",
+    notice_only=True,
+)
+# 화면 안내(view.allergyNotice)와 생성 근거에 쓰는 문장: 앱 규칙 어디에도 맞지 않는 알레르기 입력
+UNCHECKED_ALLERGY_NOTICE = "앱이 확인하지 못한 알레르기예요({allergy}). 약사에게 꼭 알려 주세요."
+# 약사 확인 이유는 30자 안팎으로 짧게 쓴다: 다른 코드 이유(DUR·공식 정보 없음)와 80자 안에서 이어 붙여도 남도록.
+# '먹이기 전에 약사에게 확인' 행동 문장과 허가 문장 인용은 주의 칸(아래 *_CAUTION)에 있다 (PR #88 리뷰)
+LABEL_WHY = "식약처 허가정보에 금기·주의로 적혀 있어요"
+SUBSTANCE_WHY = "{where}에 {substance}{i_ga} 있어요"
+NAME_WHY = "{substance}{i_ga} 들어 있는 약이에요"
+LABEL_CAUTION = "식약처 허가정보: “{quote}”"
+SUBSTANCE_CAUTION = "이 약의 식약처 허가정보 {where}에 {substance}{i_ga} 들어 있어요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+NAME_CAUTION = "약 이름에 {substance}{i_ga} 들어 있어요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 
 
 def has_allergy_ingredient(drug_ingredient: str | None, allergy_ingredient: str | None) -> bool:
@@ -393,11 +421,59 @@ def allergy_entry_hits_ingredient(allergy: str, drug_ingredient: str | None) -> 
     return any(has_allergy_ingredient(drug_ingredient, key) for key in allergy_ingredients(allergy))
 
 
-def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
-    """알레르기 규칙에 맞는 약 → {medication_id: (걸린 알레르기 입력, 규칙)}. 먼저 맞은 규칙 하나만.
+def _brace_safe(text: str) -> str:
+    return text.replace("{", "{{").replace("}", "}}")
 
-    ALLERGY_RULES(검수한 짝)를 먼저 보고, 그다음 같은 성분(SAME_INGREDIENT_RULE)을 본다.
+
+def _label_rule(hit: LabelHit) -> AllergyRule:
+    """허가정보 확인 결과 1개 → 그 약에 붙일 규칙 (이유·주의 문장). 허가 문장이 있으면 문장을, 없으면 물질을 보여 준다."""
+    cat = hit.category
+    heading = "{allergy} 알레르기" if cat.is_allergy else "{allergy}"
+    sub = hit.substance or ""
+    if hit.quote:
+        why, caution = LABEL_WHY, LABEL_CAUTION.format(quote=_brace_safe(hit.quote))
+    elif hit.where == "약 이름":
+        why = NAME_WHY.format(substance=sub, i_ga=_i_ga(sub))
+        caution = NAME_CAUTION.format(substance=_brace_safe(sub), i_ga=_i_ga(sub))
+    else:
+        why = SUBSTANCE_WHY.format(where=hit.where, substance=sub, i_ga=_i_ga(sub))
+        caution = SUBSTANCE_CAUTION.format(where=hit.where, substance=_brace_safe(sub), i_ga=_i_ga(sub))
+    return AllergyRule((), frozenset(), (), _brace_safe(why), caution, heading=heading)
+
+
+def _med_names(m: dict) -> list[str]:
+    return [n for n in (m.get("name"), m.get("name_on_prescription"), m.get("picked_ingredient")) if n]
+
+
+def _label_hits(allergies: list[str], m: dict) -> tuple[tuple[list[str], AllergyRule] | None, list[str]]:
+    """허가정보로 확인하는 알레르기 × 약 1개 → (처음 걸린 (입력, 규칙) 또는 None, 확인하지 못한 입력).
+
+    확인하지 못한 입력: 약에 허가정보 조회를 했는데(allergy_facts 칸이 있음) 같은 제품 허가정보가 없거나 첨가제 칸이 없을 때.
+    조회를 하지 않은 약(칸 없음, 단위 테스트 등)은 약 이름만 본다.
     """
+    looked_up = ALLERGY_FACTS_KEY in m
+    facts: PermitFacts | None = m.get(ALLERGY_FACTS_KEY)
+    oral = m.get("route") in (None, "내복")
+    drug_form = form_word(facts.item_name if facts else m.get("name"))
+    names = _med_names(m)
+    hit_rule: tuple[list[str], AllergyRule] | None = None
+    unchecked: list[str] = []
+    for a in allergies:
+        for cat in categories_of(a):
+            hit = check_medication(cat, facts, names, oral, drug_form)
+            if hit:
+                if hit_rule is None:
+                    hit_rule = ([a], _label_rule(hit))
+                elif hit_rule[1].caution == _label_rule(hit).caution and a not in hit_rule[0]:
+                    hit_rule[0].append(a)
+                break
+            if looked_up and not facts_fully_known(facts) and (oral or not cat.oral_only) and a not in unchecked:
+                unchecked.append(a)
+    return hit_rule, unchecked
+
+
+def _ingredient_rule_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
+    """ALLERGY_RULES(약 성분 짝, 페니실린 등)에 맞는 약."""
     out: dict[int, tuple[list[str], AllergyRule]] = {}
     for rule in ALLERGY_RULES:
         hit = [a for a in allergies if any(w in a for w in rule.words)]
@@ -407,33 +483,89 @@ def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tu
             names = f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}"
             if m.get("ingredient") in rule.ingredients or any(w in names for w in rule.name_words):
                 out.setdefault(m["medication_id"], (hit, rule))
+    return out
+
+
+def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
+    """알레르기 규칙에 맞는 약 → {medication_id: (걸린 알레르기 입력, 규칙)}. 먼저 맞은 규칙 하나만.
+
+    순서: ALLERGY_RULES(약 성분 짝) → 같은 성분(SAME_INGREDIENT_RULE)
+          → 식약처 허가정보(첨가제·허가 문장, allergy_label_rules) → 허가정보로 확인하지 못한 약('약사에게 알려 주세요', UNCHECKED_RULE)
+    약 성분 자체에 대한 알레르기를 첨가제·불내성보다 먼저 본다: ['이부프로펜', '과당불내성'] + 어린이부루펜시럽에서
+    '첨가제에 D-소르비톨액' 경고가 '같은 성분' 경고를 가리던 문제 (PR #88 리뷰)
+    """
+    out = _ingredient_rule_hits(allergies, medications)
     for m in medications:
         hit = [a for a in allergies if allergy_entry_hits_ingredient(a, m.get("ingredient"))]
         if hit:
             out.setdefault(m["medication_id"], (hit, SAME_INGREDIENT_RULE))
+    unchecked_by_med: dict[int, list[str]] = {}
+    for m in medications:
+        label_hit, unchecked = _label_hits(allergies, m)
+        if label_hit:
+            out.setdefault(m["medication_id"], label_hit)
+        if unchecked:
+            unchecked_by_med[m["medication_id"]] = unchecked
+    for mid, unchecked in unchecked_by_med.items():
+        out.setdefault(mid, (unchecked, UNCHECKED_RULE))
     return out
 
 
 def allergy_flags(allergies: list[str], medications: list[dict]) -> dict[int, str]:
-    """ALLERGY_RULES에 맞는 약 → {medication_id: 약사 확인 이유}. 규칙에 없는 조합은 추측하지 않는다."""
+    """알레르기 규칙에 맞는 약 → {medication_id: 약사 확인 이유}. 규칙에 없는 조합은 추측하지 않는다."""
     return {
-        mid: f"{', '.join(hit)} 알레르기: {rule.why}"
+        mid: f"{rule.heading.format(allergy=', '.join(hit))}: {rule.why.format()}"
         for mid, (hit, rule) in _allergy_hits(allergies, medications).items()
     }
 
 
+def allergy_rule_medication_ids(allergies: list[str], medications: list[dict]) -> set[int]:
+    """알레르기 규칙에 걸린 약. '확인 못 함' 안내(notice_only)만 붙은 약은 걸린 것이 아니라 뺀다.
+
+    service.drop_unsupported_allergy_reasons가 이 약들의 LLM 알레르기 이유는 근거 확인 없이 남긴다.
+    '확인 못 함' 약까지 넣으면 근거 없는 LLM 이유('계란 알레르기 아이는 이 약을 피하세요')가 남는다 (PR #88 리뷰).
+    """
+    return {mid for mid, (_, rule) in _allergy_hits(allergies, medications).items() if not rule.notice_only}
+
+
 def allergy_cautions(allergies: list[str], medications: list[dict]) -> dict[int, str]:
-    """ALLERGY_RULES에 맞는 약 → {medication_id: 주의 맨 앞에 넣을 고정 문장}."""
+    """알레르기 규칙에 맞는 약 → {medication_id: 주의 맨 앞에 넣을 고정 문장}. '확인 못 함' 안내는 주의 문장이 없다."""
     return {
         mid: rule.caution.format(allergy=", ".join(hit))
         for mid, (hit, rule) in _allergy_hits(allergies, medications).items()
+        if rule.caution
     }
 
 
 def allergy_hit_words(allergies: list[str], medications: list[dict]) -> list[str]:
     """이번 처방 약과 규칙에 걸린 알레르기 입력만. ['페니실린', '우유']에 페니실린 약만 있으면 ['페니실린']."""
-    hits = [a for hit, _ in _allergy_hits(allergies, medications).values() for a in hit]
+    hits = [a for hit, rule in _allergy_hits(allergies, medications).values() if not rule.notice_only for a in hit]
     return list(dict.fromkeys(hits))
+
+
+def is_checked_allergy(allergy: str) -> bool:
+    """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등)."""
+    return bool(
+        any(w in allergy for rule in ALLERGY_RULES for w in rule.words)
+        or allergy_ingredients(allergy)
+        or categories_of(allergy)
+    )
+
+
+ALLERGY_APPLIED = "약 성분 규칙과 식약처 허가정보(첨가제·금기 문장)에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요."
+
+
+def allergy_applied_text(allergies: list[str]) -> str:
+    """생성 근거의 알레르기 칸 설명. 앱이 확인하지 못한 입력이 있으면 그 사실을 함께 적는다."""
+    unchecked = unchecked_allergies(allergies)
+    if not unchecked:
+        return ALLERGY_APPLIED
+    return f"{ALLERGY_APPLIED} {UNCHECKED_ALLERGY_NOTICE.format(allergy=', '.join(unchecked))}"
+
+
+def unchecked_allergies(allergies: list[str]) -> list[str]:
+    """앱 규칙 어디에도 맞지 않는 알레르기 입력 ('우유', '새우', '집먼지진드기'). 조용히 넘기지 않고 약사에게 알리도록 안내한다."""
+    return [a for a in allergies if a and not is_checked_allergy(a)]
 
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.
@@ -786,7 +918,7 @@ def assemble(  # noqa: C901
         {
             "factor": "알레르기",
             "value": ", ".join(allergies) if allergies else "없음",
-            "applied": "검수한 성분-알레르기 규칙에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요.",
+            "applied": allergy_applied_text(allergies),
         },
         {
             "factor": "보호자 입력 증상",

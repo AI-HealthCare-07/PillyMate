@@ -230,15 +230,22 @@ def _rx_med(usage: str, **extra: Any) -> dict[str, Any]:
     return {**MEDS[0], "usage": usage, **extra}
 
 
-def _card(meds: list[dict[str, Any]], references: dict[int, str], call_llm=_llm_writes_storage, **rx: Any) -> dict:
+def _card(
+    meds: list[dict[str, Any]],
+    references: dict[int, str],
+    call_llm=_llm_writes_storage,
+    child: dict[str, Any] = CHILD,
+    **rx: Any,
+) -> dict:
     """첫 약(41) 카드. 가짜 LLM이 MEDS 두 약 모두에 답하므로 42(해열제)도 함께 넘긴다."""
-    guide = generate_guide(CHILD, {**PRESCRIPTION, **rx}, [*meds, MEDS[1]], references=references, call_llm=call_llm)
+    guide = generate_guide(child, {**PRESCRIPTION, **rx}, [*meds, MEDS[1]], references=references, call_llm=call_llm)
     return guide["medications"][0]
 
 
 @pytest.mark.parametrize("reference", [AUGMENTIN_REF, CEFACLOR_REF], ids=["temperature_range", "room_temperature"])
 def test_printed_refrigeration_wins_over_reference_without_pharmacist_check(reference: str) -> None:
-    card = _card([_rx_med("식후 즉시, 냉장보관")], {41: reference})
+    # 알레르기 없는 아이: CHILD의 계란은 허가정보로 확인하는 알레르기라, 테스트(식약처 API 끔)에서는 '확인 못 함' 약사 확인이 켜진다
+    card = _card([_rx_med("식후 즉시, 냉장보관")], {41: reference}, child={**CHILD, "allergies": None})
     assert card["storage"] == "냉장보관"  # LLM이 옮긴 문서 보관('실온에 보관해요.') 대신 인쇄된 글자
     assert card["pharmacist_check"] == {"needed": False, "reason": None}  # 낱말 비교로 약사 확인을 켜지 않는다
 
