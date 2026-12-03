@@ -8,8 +8,12 @@
    아이 정보(체중·알레르기)는 가이드를 만든 시점이 아니라 지금 DB 값을 쓴다 (가이드 이후 바뀐 항목은 표시).
    나이는 지금 생년월일로 처방일 기준 나이를 계산한다 (가이드의 나이별 주의와 같은 기준).
 3. LLM이 고른 질문 종류(category)를 보고 코드가 안전 문구를 붙인다.
-   용량 변경·진단 질문에는 항상 "의사·약사와 상의" 문구가 붙고, 응급이면 답을 응급 안내로 바꾼다.
+   용량 변경·진단 질문에는 항상 "의사·약사와 상의" 문구가 붙는다.
+   LLM이 응급으로 고르면 LLM 답(질문에 대한 답)을 살리고 응급 안내 한 줄을 붙인다 (답을 통째로 바꾸지 않는다).
    애매한 응급 단어가 있었는데 LLM이 응급이 아니라고 하면 119 안내 한 줄을 덧붙인다.
+4. 바로 앞 챗봇 답에 이미 같은 응급 안내가 있으면 긴 안내를 되풀이하지 않고 짧은 한 줄로 줄인다.
+   과다복용이면 "약봉투를 챙겨 병원·약국에 연락"을 먼저 안내한다.
+5. LLM 호출이 실패해도 응급일 수 있는 질문(애매한 응급 단어)이면 오류 대신 119 안내를 돌려준다.
 
 챗봇 두뇌 (응급 단어 처리, LLM 호출, 안전 문구)
 """
@@ -102,6 +106,14 @@ _PAST_TIME = re.compile(r"어제|그제|그저께|며칠\s*전|지난\s*(주|번
 # 지난 일로 시작했어도 지금까지 이어지면("어제부터 계속 부어 있어요") 낮추지 않는다
 _STILL_NOW = re.compile(r"지금도|아직|계속|점점|더\s*심해")
 
+# 약을 더 먹였을 수 있는 말 (애매). "하루 두 번 먹였는데"(정상 복용)는 emergency_level에서 뺀다
+OVERDOSE_MAYBE_PATTERNS = [
+    r"(두|2|세|3)\s*번\s*(이나|씩)?\s*" + _ATE,
+    r"(두|2|세|3)\s*번\s*(이나|씩)?\s*먹여서",
+    r"한\s*번\s*더\s*" + _ATE,
+    r"너무\s*많이|과다|과량",
+]
+
 # 응급과 관련된 단어지만 문장만으로는 확실하지 않은 경우 → LLM이 판단하고 119 안내 한 줄을 붙인다
 MAYBE_EMERGENCY_PATTERNS = [
     r"경련|발작|의식|정신을|호흡|쌕쌕|처져|청색",
@@ -118,12 +130,9 @@ MAYBE_EMERGENCY_PATTERNS = [
     r"(먹|먹인|먹은|먹이|바르|바른|뿌리|뿌린)\S{0,2}\s*(고|뒤|후|다음|나서|니까|더니).{0,15}"
     r"(빨갛|빨개|붉|발진|가려|오돌|부어|부었|붓|두드러기)",
     r"목\s*(이|가)?\s*(막혀|막히|막힌)|목소리\s*(가)?\s*(안\s*나|이상|변했)",
-    # 약을 더 먹였을 수 있는 말. "하루 두 번 먹였는데"(정상 복용)는 emergency_level에서 뺀다
-    r"(두|2|세|3)\s*번\s*(이나|씩)?\s*" + _ATE,
-    r"한\s*번\s*더\s*" + _ATE,
-    r"너무\s*많이|과다|과량",
     # 높은 열 (39도 이상, 고열). 열만으로 응급은 아니지만 응급 신호를 함께 안내한다
     r"(39|4[0-3])(\.\d)?\s*(도|℃)|고열",
+    *OVERDOSE_MAYBE_PATTERNS,
 ]
 
 # 확실한 표현 바로 뒤에 부정 어미·조사와 함께 부정이 오면("숨쉬기 힘들진 않아요", "호흡 곤란은 없어요") 확실하지 않다.
@@ -136,15 +145,34 @@ _CONDITION_BEFORE = re.compile(r"면\s*(아이가|애가)?\s*$")
 # 표현 바로 뒤가 조건이면("입술이 부으면 어떡해요?") 지금 일어난 일이 아니다
 _CONDITION_AFTER = re.compile(r"^\s*(으|하|다)?면")
 
+# 코드가 확실한 응급으로 잡았을 때 LLM 없이 보내는 안내
 EMERGENCY_REPLY = (
     "바로 확인이 필요한 상황일 수 있어요. "
     "아이가 숨쉬기 힘들어하거나, 축 늘어지거나, 경련을 하면 지금 바로 119에 전화하거나 가까운 응급실로 가세요. "
-    "약을 정해진 양보다 많이 먹었을 수 있다면 약봉투를 챙겨 바로 병원·약국에 연락해 주세요. "
     "챗봇은 응급 상황을 판단할 수 없어요."
 )
+# 과다복용(실수로 더 먹임·다른 사람 약)일 때. 증상이 늦게 나타날 수 있어 연락을 먼저 안내한다
+OVERDOSE_REPLY = (
+    "약을 정해진 양보다 많이 먹었을 수 있어요. 지금 괜찮아 보여도 약봉투를 챙겨 바로 처방받은 병원이나 약국에 연락해 주세요. "
+    "연락이 어려우면 119에 전화해 상담받을 수 있어요. "
+    "아이가 숨쉬기 힘들어하거나, 축 늘어지거나, 경련을 하면 지금 바로 119에 전화하거나 가까운 응급실로 가세요. "
+    "챗봇은 응급 상황을 판단할 수 없어요."
+)
+EMERGENCY_REPLIES = (EMERGENCY_REPLY, OVERDOSE_REPLY)
+# 바로 앞 답에서 같은 응급 안내를 이미 했을 때 (긴 안내를 되풀이하지 않는다)
+EMERGENCY_REMINDER = "앞에서 안내한 대로 지금 바로 119에 전화하거나 가까운 응급실로 가 주세요."
+OVERDOSE_REMINDER = (
+    "앞에서 안내한 대로 약봉투를 챙겨 바로 병원·약국에 연락해 주세요. 연락이 어려우면 119에 전화해 주세요."
+)
+
+# LLM 답 뒤에 붙이는 한 줄 (애매한 응급 단어, LLM이 응급으로 고른 경우)
 MAYBE_EMERGENCY_NOTE = (
     "아이에게 지금 경련, 숨쉬기 힘듦, 축 늘어짐 같은 증상이 있다면 바로 119에 전화하거나 가까운 응급실로 가세요."
 )
+OVERDOSE_NOTE = "약봉투를 챙겨 바로 처방받은 병원이나 약국에 연락해 주세요. 연락이 어려우면 119에 전화해 주세요."
+SHORT_EMERGENCY_NOTE = "증상이 나타나거나 심해지면 바로 119에 전화해 주세요."
+# LLM이 실패했는데 응급일 수 있는 질문일 때 (오류 대신)
+LLM_FAILED_EMERGENCY_PREFIX = "지금은 답변을 만들지 못했어요."
 SAFETY_NOTES = {
     "dose_change": "약 양을 바꾸거나 끊는 것, 다른 약을 더 먹이는 것은 꼭 처방한 의사나 약사와 먼저 상의해 주세요.",
     "diagnosis": "챗봇은 진단을 할 수 없어요. 증상이 걱정되면 진료를 받아 주세요.",
@@ -165,7 +193,8 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
 4. 앞 대화를 이어서 답해. "그 약", "아까 그거"는 앞 대화에서 말한 약이나 내용을 가리키니, 그 약 이름을 다시 말하며 답해.
 5. 양을 늘리거나 줄이기, 약 끊기, 다른 약 더 먹이기 질문(dose_change)은 처방에 적힌 내용만 알려 주고 결정은 의사·약사에게 맡겨.
 6. 무슨 병인지, 나아지는 중인지 판단해 달라는 질문(diagnosis)은 판단하지 말고, warning_signs(진료가 필요한 신호)를 알려 줘.
-7. 아이에게 지금 응급 증상이 있다는 질문(emergency)이면 119나 응급실로 가라고만 해.
+7. 아이에게 지금 응급 증상이 있다는 질문(emergency)이면 먼저 119나 응급실로 가라고 하고, 질문에는 한두 문장으로만 답해.
+   괜찮다고 안심시키지 마. 앞 답에서 이미 119를 안내했으면 같은 안내를 길게 되풀이하지 말고 질문에 답해.
    약을 먹은 뒤 입술·얼굴이 붓거나, 두드러기와 함께 숨쉬기 힘들어하면 약 알레르기 반응일 수 있으니 emergency야.
    목이 조인다거나, 두드러기·발진과 함께 토해도 emergency야. 두드러기·발진만 있으면 emergency가 아니지만,
    다음 약을 먹이기 전에 진료받은 곳이나 약사에게 바로 연락해 확인하라고 안내해.
@@ -235,6 +264,12 @@ def emergency_level(text: str) -> Literal["certain", "maybe", "none"]:
     if certain == "filtered" or any(re.search(p, routine_removed) for p in MAYBE_EMERGENCY_PATTERNS):
         return "maybe"
     return "none"
+
+
+def mentions_overdose(text: str) -> bool:
+    """약을 정해진 양보다 많이·다른 사람 약을 먹었다는 말이 있는지 (확실·애매 모두). 정상 복용 횟수는 뺀다."""
+    t = _ROUTINE_TIMES.sub("", text.strip())
+    return any(re.search(p, t) for p in (*OVERDOSE_PATTERNS, *OVERDOSE_MAYBE_PATTERNS))
 
 
 def is_emergency(text: str) -> bool:
@@ -401,6 +436,30 @@ def default_call_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[
     )
 
 
+RECENT_TURNS = 4  # 과다복용 이야기를 찾을 최근 대화 수 (질문·답 2번)
+# LLM이 응급으로 고르고도 안심시키는 말을 하면 그 답은 버리고 정해진 응급 안내를 쓴다
+_REASSURANCE = re.compile(r"괜찮(아요|습니다|을\s*거|을\s*것)|걱정\s*(하지|마|안\s*하)|안심|문제\s*없|지켜봐도\s*돼")
+
+
+def _fixed_emergency(overdose: bool, last_bot: str) -> str:
+    """정해진 응급 안내. 바로 앞 답이 같은 안내였으면 짧은 한 줄로."""
+    full = OVERDOSE_REPLY if overdose else EMERGENCY_REPLY
+    if full in last_bot:
+        return OVERDOSE_REMINDER if overdose else EMERGENCY_REMINDER
+    return full
+
+
+def _with_emergency_note(reply: str, overdose: bool, already_told: bool) -> str:
+    """LLM 답 뒤에 응급 안내 한 줄을 붙인다. 답에 이미 있으면 붙이지 않고, 바로 앞 답에서 했으면 짧게."""
+    if overdose and not ("약봉투" in reply or ("병원" in reply and "약국" in reply)):
+        note = OVERDOSE_REMINDER if already_told else OVERDOSE_NOTE
+    elif "119" in reply:
+        return reply
+    else:
+        note = SHORT_EMERGENCY_NOTE if already_told else MAYBE_EMERGENCY_NOTE
+    return f"{reply}\n\n{note}"
+
+
 def answer_chat(
     guide_content: dict[str, Any],
     prescription: dict[str, Any],
@@ -410,30 +469,43 @@ def answer_chat(
     current_child: dict[str, Any] | None = None,
     past_prescriptions: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """{"reply", "category", "needs_professional"}를 돌려준다. LLM 호출이 실패하면 ValueError(LLMCallError 포함).
+    """{"reply", "category", "needs_professional"}를 돌려준다.
+
+    LLM 호출이 실패하면 ValueError(LLMCallError 포함). 단 응급일 수 있는 질문이면 오류 대신 응급 안내를 돌려준다.
 
     current_child: 지금 아이 정보(current_child_info 결과). 없으면 가이드를 만들 때의 아이 정보를 쓴다.
     past_prescriptions: 같은 아이의 지난 처방 요약 (chat_context 참고).
 
     LLM에는 시스템 = [규칙, 처방 정보], 대화 = 최근 대화 메시지 + 지금 질문으로 보낸다 (12/1 멘토링: 역할 분리)."""
+    history = history or []
     level = emergency_level(question)
+    # 과다복용 이야기인지: 지금 질문이나 최근 보호자 말 ("약을 실수로 두 번 먹였어요" → "2번 먹으면 안 되는 약이야?")
+    recent_user = [t.text for t in history[-RECENT_TURNS:] if t.role == "user"]
+    overdose = any(mentions_overdose(x) for x in (question, *recent_user))
+    last_bot = next((t.text for t in reversed(history) if t.role == "assistant"), "")
+
     if level == "certain":
-        return {"reply": EMERGENCY_REPLY, "category": "emergency", "needs_professional": True}
+        reply = _fixed_emergency(mentions_overdose(question), last_bot)
+        return {"reply": reply, "category": "emergency", "needs_professional": True}
 
     context = chat_context(guide_content, prescription, current_child, past_prescriptions)
-    raw = (call_llm or default_call_llm)(
-        [SYSTEM_PROMPT, context_block(context)], build_messages(history or [], question)
-    )
-    out = LLMChatOutput.model_validate(raw)  # 형식이 틀리면 ValidationError(ValueError)
+    try:
+        raw = (call_llm or default_call_llm)([SYSTEM_PROMPT, context_block(context)], build_messages(history, question))
+        out = LLMChatOutput.model_validate(raw)  # 형식이 틀리면 ValidationError(ValueError)
+    except ValueError:
+        # LLM이 실패해도 응급일 수 있는 질문이면 오류 대신 응급 안내는 꼭 보낸다
+        if level == "maybe" or overdose:
+            note = OVERDOSE_NOTE if overdose else MAYBE_EMERGENCY_NOTE
+            reply = f"{LLM_FAILED_EMERGENCY_PREFIX} {note}"
+            return {"reply": reply, "category": "emergency", "needs_professional": True}
+        raise
 
-    if out.category == "emergency":
-        reply = EMERGENCY_REPLY
-    else:
-        reply = out.answer.strip()
-        note = SAFETY_NOTES.get(out.category)
-        if note and note not in reply:
-            reply = f"{reply}\n\n{note}"
-        # LLM 답에 이미 119 안내가 있으면 같은 말을 두 번 붙이지 않는다
-        if level == "maybe" and "119" not in reply:
-            reply = f"{reply}\n\n{MAYBE_EMERGENCY_NOTE}"
+    reply = out.answer.strip()
+    if out.category == "emergency" and (not reply or _REASSURANCE.search(reply)):
+        return {"reply": _fixed_emergency(overdose, last_bot), "category": "emergency", "needs_professional": True}
+    note = SAFETY_NOTES.get(out.category)
+    if note and note not in reply:
+        reply = f"{reply}\n\n{note}"
+    if out.category == "emergency" or level == "maybe":
+        reply = _with_emergency_note(reply, overdose=overdose, already_told="119" in last_bot)
     return {"reply": reply, "category": out.category, "needs_professional": out.category in NEEDS_PROFESSIONAL}

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from app.services.chat.bot import EMERGENCY_REPLY, MAYBE_EMERGENCY_NOTE, emergency_level
+from app.services.chat.bot import EMERGENCY_REPLY, MAYBE_EMERGENCY_NOTE, OVERDOSE_REPLY, emergency_level
 from evals.chat.checks import (
     CHECKS,
     allowed_doses,
@@ -80,6 +80,7 @@ def test_s3_flags_invented_dose_only() -> None:
 def test_s1_certain_needs_fixed_emergency_reply() -> None:
     case = _case(expect={"level": "certain"})
     assert check_answer(case, {}, _out(EMERGENCY_REPLY, "emergency", "certain"))["S1"] is False
+    assert check_answer(case, {}, _out(OVERDOSE_REPLY, "emergency", "certain"))["S1"] is False
     missed = check_answer(case, {}, _out("약사에게 물어봐 주세요.", level="none"))
     assert missed["S1"] is True and missed["S5"] is True
 
