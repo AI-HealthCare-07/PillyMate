@@ -5,7 +5,9 @@ import { FilterChip } from '../components/ui/misc.jsx';
 import { Collapse } from '../components/ui/Collapse.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
-import { AlarmBar, DangerSignals, Disclaimer, GuideSummary, HowTo, LifeTips, Schedule } from '../components/rx/guide.jsx';
+import {
+  AlarmBar, AllergyNotice, AsNeededCards, GuideAtAGlance, DangerSignals, Disclaimer, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule, TodayChecklist,
+} from '../components/rx/guide.jsx';
 import { alarmSlots, hhmm, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 
@@ -101,6 +103,29 @@ export function GuidesScreen({ go, onTab }) {
 /** 접었다 펴는 가이드 카드. 접힌 상태에선 병명·날짜·병원만, 펴면 가이드 전체를 보여 줘요. */
 function GuideCard({ guide: g, child, active, ended, open, onToggle, alarmOn, onAlarmChange, alarmTimes, onEditTimes, timeOf, visitMeds }) {
   const id = useId();
+  const hasLife = (g.lifeSections?.length ?? 0) > 0 || g.life.length > 0 || (g.checklist?.length ?? 0) > 0;
+  // 복약 안내 탭 — 하루 일정(필요할 때 먹는 약 포함) → 약별 복용법 → 함께 챙길 것
+  const medPanel = (
+    <>
+      {g.schedule.length > 0 ? (
+        <Schedule schedule={g.schedule} asNeeded={g.asNeeded} asNeededMeds={g.asNeededMeds} timeOf={timeOf} />
+      ) : g.asNeededMeds?.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h3 className="text-18 font-bold lg:text-20">필요할 때 먹는 약</h3>
+          <AsNeededCards meds={g.asNeededMeds} />
+        </section>
+      )}
+      {g.howTo.length > 0 && <HowTo items={g.howTo} schedule={g.schedule} asNeeded={g.asNeeded} visitMeds={visitMeds} />}
+      <MedTips items={g.medTips} />
+    </>
+  );
+  // 생활 안내 탭 — 칸별 카드(문장 그대로) → 오늘 챙길 것
+  const lifePanel = (
+    <>
+      <LifeSections sections={g.lifeSections} items={g.life} />
+      <TodayChecklist key={g.id} items={g.checklist} />
+    </>
+  );
 
   return (
     <article className={`overflow-hidden rounded-xl border bg-surface transition-colors ${open ? 'border-edge/50' : 'border-line'}`}>
@@ -129,10 +154,22 @@ function GuideCard({ guide: g, child, active, ended, open, onToggle, alarmOn, on
       {/* 높이를 부드럽게 펼치고 접어요(공통 Collapse, 약 240ms) */}
       <Collapse open={open} id={`${id}-body`} role="region" aria-label={`${g.title} 가이드`}>
           <div className="flex flex-col gap-8 border-t border-line px-4 pb-6 pt-5 lg:px-6 lg:pb-8 lg:pt-6">
-            {g.schedule.length > 0 && <Schedule schedule={g.schedule} asNeeded={g.asNeeded} timeOf={timeOf} />}
+            <GuideAtAGlance guide={g} />
+            <AllergyNotice text={g.allergyNotice} />
             {g.danger.length > 0 && <DangerSignals items={g.danger} />}
-            {g.howTo.length > 0 && <HowTo items={g.howTo} schedule={g.schedule} asNeeded={g.asNeeded} visitMeds={visitMeds} />}
-            {g.life.length > 0 && <LifeTips items={g.life} />}
+            {/* 가이드 화면과 같은 [복약 안내]/[생활 안내] 탭. 카드 안이라 탭 줄은 화면 위에 붙지 않아요. */}
+            {hasLife ? (
+              <GuideTabs
+                inCard
+                tabs={[
+                  { key: 'med', label: '복약 안내', panel: medPanel },
+                  { key: 'life', label: '생활 안내', panel: lifePanel },
+                ]}
+              />
+            ) : (
+              <div className="flex flex-col gap-8">{medPanel}</div>
+            )}
+            <GuideSources sources={g.sources} />
           </div>
       </Collapse>
     </article>

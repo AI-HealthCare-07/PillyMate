@@ -1,7 +1,8 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, BookOpen, ChevronRight, Clock, MessageCircle, ScanLine, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, Check, ChevronRight, Clock, MessageCircle, ScanLine, UserPlus } from 'lucide-react';
 import { AppShell } from '../components/ui/layout.jsx';
-import { dateParts, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
+import { SLOT_TIME, dateParts, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { DayDoseNotices, SlotDoses, defaultOpenSlots, slotFill } from './doseSlots.jsx';
 import { startGuideFor } from './fe2Draft.js';
@@ -9,6 +10,7 @@ import { isTopical } from '../api/prescriptionConfirm.js';
 import { efficacyOf } from '../data/efficacy.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { GenderMark, avatarTone } from '../components/child/gender.jsx';
+import { AsNeededCards } from '../components/rx/guide.jsx';
 
 const DOC_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
 
@@ -59,12 +61,13 @@ function DoseList({ doses, on }) {
  */
 export function HomeScreen({ go, onTab }) {
   const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
-  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer } = useRecords();
+  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = useRecords();
   const navigate = useNavigate();
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
   const today = useToday();
+  const now = useNow();
   const care = childId ? activeCourse(childId, today) : null;
   const rows = childId
     ? visitsOf(childId).map((v) => {
@@ -123,9 +126,12 @@ export function HomeScreen({ go, onTab }) {
   const slots = groupBySlot(doses);
   // 오늘 먹을 약이 두 처방 이상에서 왔는지 — 그럴 때만 처방별로 칸을 나눠요.
   const slotsDone = slots.filter((g) => g.done).length;
-  const nextSlot = slots.find((g) => !g.done)?.slot;
+  // 다음 복용 — 배너와 같은 기준(지난 때를 놓쳤으면 다가오는 때)이에요.
+  const dosePlan = doseTarget(slots, alarmTimeOf, now);
+  const nextSlot = dosePlan?.target.group.slot;
   // 처음 펼칠 시간대 — 다음 복용 때와 일부만 먹인 때만 펼치고, 나머지(다 먹인 때 포함)는 접어요.
   const openSlots = defaultOpenSlots(slots);
+  if (nextSlot) openSlots.add(nextSlot);
   const allDone = slots.length > 0 && slotsDone === slots.length;
 
   // 처방 올리기는 약이 없을 때 빈 카드에 이미 버튼이 있어서 그땐 빼요.
@@ -187,6 +193,9 @@ export function HomeScreen({ go, onTab }) {
               확인하지 않은 처방 {pending.length - 1}개 더 보기<ChevronRight size={16} aria-hidden />
             </button>
           )}
+
+          {/* 다음 복약 — 아직 먹이지 않은 첫 때와 남은 시간(알림 시각 기준). 모두 먹였으면 아래 카드가 알려 줘요. */}
+          {care && <NextDoseBanner plan={dosePlan} onGive={(g) => toggleSlot(g)} />}
 
           {/* 오늘 먹을 약 — 화면의 핵심. 세이지 계열 */}
           {care ? (
@@ -265,7 +274,12 @@ export function HomeScreen({ go, onTab }) {
                   );
                 })}
               </ul>
-              {careGuide?.asNeeded && (
+              {careGuide?.asNeededMeds?.length > 0 ? (
+                <div className="flex flex-col gap-2.5 border-t border-line bg-paper/50 px-5 py-4">
+                  <h3 className="text-15 font-bold">필요할 때 먹는 약</h3>
+                  <AsNeededCards meds={careGuide.asNeededMeds} compact />
+                </div>
+              ) : careGuide?.asNeeded && (
                 <p className="flex items-start gap-2.5 border-t border-line bg-paper/50 px-5 py-3.5 text-14">
                   <Clock size={18} strokeWidth={1.75} className="mt-0.5 shrink-0 text-muted" aria-hidden />
                   {careGuide.asNeeded}
@@ -391,6 +405,81 @@ export function HomeScreen({ go, onTab }) {
 }
 
 /** 알레르기 — 의료 안전 정보라 팔레트와 별도의 위험 색 + 아이콘으로 구분해요. */
+/** 1분마다 지금 시각을 새로 받아요(남은 시간 표시용). */
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+/** [18, 30] → '오후 6:30' */
+const clockText = ([h, m]) => `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(m).padStart(2, '0')}`;
+/** 80 → '1시간 20분' */
+const durationText = (min) => [Math.floor(min / 60) && `${Math.floor(min / 60)}시간`, min % 60 && `${min % 60}분`].filter(Boolean).join(' ') || '1분';
+
+/**
+ * 다음 복약 배너 — 오늘 아직 체크하지 않은 때 가운데 지금 볼 때 하나, 남은 시간, 바로 체크하는 버튼.
+ * 시각은 그 처방의 알림 시각(alarmTimeOf)이고, 처방이 여럿이면 가장 이른 시각이에요.
+ * - 정해진 시각부터 1시간 안: '먹일 시간이에요'
+ * - 그 밖에는 다음에 올 때까지 남은 시간
+ * - 지난 때를 체크하지 않았으면 '아직 체크하지 않았어요'라고만 알려요. 놓친 약을 지금 먹이라고 하지 않아요
+ *   (놓쳤을 때 어떻게 할지는 약마다 달라서 가이드·약사 안내를 따라요).
+ * 오늘 약을 모두 체크했으면 보이지 않아요(아래 '오늘 먹을 약' 카드가 알려 줘요).
+ */
+const DUE_WINDOW_MIN = 60;
+/** 오늘 체크하지 않은 때 가운데 지금 볼 때(target)와 놓친 때(missed). 배너와 목록의 '다음 복용' 표시가 같이 써요. */
+function doseTarget(slots, timeOf, now) {
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const pending = slots
+    .filter((g) => !g.done)
+    .map((g) => {
+      const times = [...new Set(g.doses.map((d) => d.course.visitId))].map((visitId) => timeOf(visitId, g.slot) ?? SLOT_TIME[g.slot] ?? [0, 0]);
+      const [h, m] = times.sort((a, b) => a[0] * 60 + a[1] - (b[0] * 60 + b[1]))[0];
+      return { group: g, hm: [h, m], at: h * 60 + m };
+    });
+  if (!pending.length) return null;
+  const due = pending.filter((p) => p.at <= nowMin && nowMin - p.at < DUE_WINDOW_MIN).at(-1);
+  const upcoming = pending.find((p) => p.at > nowMin);
+  const target = due ?? upcoming ?? pending.at(-1);
+  const missed = pending.filter((p) => p.at <= nowMin && p !== target).map((p) => p.group.slot);
+  return { nowMin, due, upcoming, target, missed };
+}
+
+function NextDoseBanner({ plan, onGive }) {
+  if (!plan) return null;
+  const { nowMin, due, upcoming, target, missed } = plan;
+  const names = [...new Set(target.group.doses.filter((d) => !d.given).map((d) => d.name.split(/[(/]/)[0].trim()))];
+  const medText = names.length > 2 ? `${names.slice(0, 2).join(', ')} 외 ${names.length - 2}개` : names.join(', ');
+  const slot = target.group.slot;
+  const [label, big] = target === due
+    ? [`${slot} 약`, '먹일 시간이에요']
+    : target === upcoming
+      ? [`다음 복약 · ${slot}`, `${durationText(target.at - nowMin)} 뒤`]
+      : ['아직 체크하지 않았어요', `${[...missed, slot].join('·')} 약`];
+  return (
+    <section aria-label="다음 복약" className="flex flex-col gap-1 rounded-2xl bg-brand px-5 pb-5 pt-5 text-on-brand xl:px-6">
+      <p className="text-14 font-semibold text-brand-soft">{label}</p>
+      <p className="text-[32px] font-bold leading-[1.25] tracking-[-0.02em]">{big}</p>
+      <p className="text-14 text-brand-soft">
+        <span className="tabular-nums">{clockText(target.hm)}</span>{medText && ` · ${medText}`}
+      </p>
+      {(target === due || target === upcoming) && missed.length > 0 && (
+        <p className="mt-2 text-14 text-brand-soft">{missed.join('·')} 약은 아직 체크 전이에요</p>
+      )}
+      <button
+        type="button"
+        onClick={() => onGive(target.group)}
+        className="mt-3 inline-flex h-12 items-center justify-center gap-1.5 rounded-lg bg-surface px-5 text-16 font-bold text-brand transition-colors hover:bg-white active:scale-[0.98] xl:self-start"
+      >
+        <Check size={19} strokeWidth={2.5} aria-hidden />{slot} 약 먹였어요
+      </button>
+    </section>
+  );
+}
+
 function AllergyBadge({ allergy, block }) {
   if (!allergy) {
     return <span className={`w-fit rounded-pill bg-sunk px-3 py-1.5 text-13 font-semibold text-muted ${block ? 'block' : ''}`}>알레르기 없음</span>;
