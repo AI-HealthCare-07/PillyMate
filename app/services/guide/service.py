@@ -651,21 +651,31 @@ def drop_storage_from_cautions(guide: dict[str, Any], medications: list[dict[str
 # 졸음·운전 (평가 P5·P1). 프롬프트로 막아도 RAG 약 문서의 '졸릴 수 있어요'를 LLM이 먹이는 법 칸에 옮기고
 # '운전은 하지 않아요'를 덧붙였다 (RAG 전후 평가 2026-12-03: P5 2→24, P1 2→10 / 135개)
 DRIVING_WORD = "운전"
-DROWSY_WORD = "졸"
-DROWSY_SENTENCE = "졸릴 수 있어요."  # '운전' 문장이 졸음 안내였을 때 대신 남기는 문장 (나이와 상관없는 말투)
-CAUTION_MAX_ITEMS = 4  # guide_content.schema.json medications[].cautions maxItems
+# 졸음 낱말: '졸리·졸릴·졸려·졸린·졸음·졸림'. '졸' 한 글자로 보면 '졸도'(경련이나 졸도하면 병원)까지 옮겨졌다 (PR #91 리뷰)
+DROWSY = re.compile(r"졸(?:리|릴|려|린|음|림)")
+DIZZY = re.compile(r"어지러|어지럼")
+# '운전' 문장이 졸음·어지러움 안내였을 때 대신 남기는 문장 (나이와 상관없는 말투)
+DROWSY_SENTENCE = "졸릴 수 있어요."
+DIZZY_SENTENCE = "어지러울 수 있어요."
 
 
 def _without_driving(text: str | None) -> str | None:
-    """'운전'이 든 문장을 뺀다. 그 문장이 졸음 안내였으면 '졸릴 수 있어요.'로 바꿔 남긴다. 남는 문장이 없으면 None."""
+    """'운전'이 든 문장을 뺀다. 졸음·어지러움 안내였으면 '졸릴 수 있어요.'·'어지러울 수 있어요.'로 바꿔 남긴다.
+
+    남는 문장이 없으면 None.
+    """
     if not text or DRIVING_WORD not in text:
         return text
     kept: list[str] = []
     for sentence in _SENTENCE_END.split(text):
         if DRIVING_WORD not in sentence:
             kept.append(sentence)
-        elif DROWSY_WORD in sentence:
+            continue
+        # '어지러울 수 있으니 운전이나 기계 조작은 피하세요'도 어지러움 안내는 남긴다 (PR #91 리뷰)
+        if DROWSY.search(sentence):
             kept.append(DROWSY_SENTENCE)
+        if DIZZY.search(sentence):
+            kept.append(DIZZY_SENTENCE)
     return " ".join(dict.fromkeys(k for k in kept if k.strip())).strip() or None
 
 
@@ -684,16 +694,16 @@ def _card_without_driving(card: dict[str, Any]) -> None:
 
 def _move_drowsy_to_cautions(card: dict[str, Any]) -> None:
     how = card.get("how_to_give") or []
-    drowsy = [t for t in how if DROWSY_WORD in t]
-    rest = [t for t in how if DROWSY_WORD not in t]
+    drowsy = [t for t in how if DROWSY.search(t)]
+    rest = [t for t in how if not DROWSY.search(t)]
     if not drowsy or not rest:  # 먹이는 법이 졸음 문장뿐이면 칸이 비지 않게 둔다
         return
     card["how_to_give"] = rest
     cautions = list(card.get("cautions") or [])
-    if not any(DROWSY_WORD in c for c in cautions):
+    if not any(DROWSY.search(c) for c in cautions):
         cautions = (
-            [*cautions[: CAUTION_MAX_ITEMS - 1], drowsy[0]]
-            if len(cautions) >= CAUTION_MAX_ITEMS
+            [*cautions[: MAX_CAUTIONS - 1], drowsy[0]]
+            if len(cautions) >= MAX_CAUTIONS
             else [
                 *cautions,
                 drowsy[0],

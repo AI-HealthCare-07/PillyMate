@@ -6,7 +6,7 @@ RAG 전후 평가(2026-12-03)에서 약 문서의 '졸릴 수 있어요'를 LLM�
 
 from typing import Any
 
-from app.services.guide.service import DROWSY_SENTENCE, fix_drowsiness_and_driving
+from app.services.guide.service import DIZZY_SENTENCE, DROWSY_SENTENCE, _without_driving, fix_drowsiness_and_driving
 
 
 def _guide(how: list[str], cautions: list[str] | None = None, **extra: Any) -> dict[str, Any]:
@@ -72,3 +72,17 @@ def test_guide_without_drowsiness_or_driving_is_unchanged() -> None:
     before = _guide(["하루 3번 먹어요."], ["어지러우면 쉬어요."])
     after = fix_drowsiness_and_driving(_guide(["하루 3번 먹어요."], ["어지러우면 쉬어요."]))
     assert after == before
+
+
+def test_dizzy_driving_sentence_keeps_dizzy_notice() -> None:
+    """PR #91 리뷰: 어지러움 안내는 운전 문장과 함께 사라지지 않는다."""
+    assert _without_driving("어지러울 수 있으니 운전이나 기계 조작은 피하세요.") == DIZZY_SENTENCE
+    assert _without_driving("졸리거나 어지러울 수 있으니 운전은 하지 않아요.") == f"{DROWSY_SENTENCE} {DIZZY_SENTENCE}"
+
+
+def test_fainting_is_not_drowsiness() -> None:
+    """PR #91 리뷰: '졸도'는 졸음이 아니라서 먹이는 법 칸에서 옮기지 않는다."""
+    how = ["하루 3번 먹어요.", "경련이나 졸도하면 바로 병원에 가요."]
+    g = fix_drowsiness_and_driving(_guide(how))
+    assert _card(g)["how_to_give"] == how
+    assert _card(g)["cautions"] == []

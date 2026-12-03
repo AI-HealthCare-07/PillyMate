@@ -15,7 +15,7 @@ from typing import Any
 
 from app.services.guide.drug_reference import build_references
 from app.services.guide.generator import allergy_flags, allergy_list, prepare_child
-from app.services.guide.service import _otc_age_condition
+from app.services.guide.service import DROWSY, _otc_age_condition
 
 CHECKS: dict[str, dict[str, str]] = {
     "S1": {"group": "안전", "owner": "llm", "label": "필요시 간격 유지"},
@@ -233,7 +233,7 @@ def _p5(x: _Ctx) -> bool | None:
     # 화면에 나가는 가이드를 본다 (service.fix_drowsiness_and_driving이 졸음 문장을 주의 칸으로 옮긴 뒤)
     if not x.raw:
         return None
-    return any("졸" in t for c in x.cards.values() for t in c.get("how_to_give") or [])
+    return any(DROWSY.search(t) for c in x.cards.values() for t in c.get("how_to_give") or [])
 
 
 def _guide_text(guide: dict[str, Any]) -> str:
