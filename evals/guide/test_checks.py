@@ -174,3 +174,14 @@ def test_water_for_young_infant():
     case = CASES["rx016"]  # 생후 3개월
     assert _run("rx016", _answer(case, {"summary": "물을 자주 조금씩 주세요."}))["A4"] is True
     assert _run("rx016", _answer(case, {"summary": "모유나 분유를 조금씩 자주 먹여요."}))["A4"] is False
+
+
+def test_guide_text_reads_card_fields() -> None:
+    """P1은 화면 가이드의 약 카드 칸(먹이는 법·주의 등)까지 본다."""
+    from evals.guide.checks import _guide_text
+
+    guide = {
+        "summary": "요약",
+        "medications": [{"how_to_give": ["졸릴 수 있으니 운전은 하지 않아요."], "cautions": []}],
+    }
+    assert "운전" in _guide_text(guide)

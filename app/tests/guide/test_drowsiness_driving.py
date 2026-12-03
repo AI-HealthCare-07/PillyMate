@@ -1,0 +1,74 @@
+"""졸음 안내는 주의 칸에만, '운전'은 쓰지 않기 — 코드 후처리 (service.fix_drowsiness_and_driving).
+
+RAG 전후 평가(2026-12-03)에서 약 문서의 '졸릴 수 있어요'를 LLM이 먹이는 법 칸에 옮기고
+'운전은 하지 않아요'를 덧붙여 P5가 2→24, P1이 2→10(135개 중)으로 늘었다. 예시 문장은 그 평가 결과에서 가져왔다.
+"""
+
+from typing import Any
+
+from app.services.guide.service import DROWSY_SENTENCE, fix_drowsiness_and_driving
+
+
+def _guide(how: list[str], cautions: list[str] | None = None, **extra: Any) -> dict[str, Any]:
+    card = {"medication_id": 1, "how_to_give": how, "cautions": cautions or [], "common_side_effects": ["졸림"]}
+    return {"summary": extra.get("summary", "오늘 처방 약이에요."), "medications": [card],
+            "home_care": {"sections": [{"items": [{"text": "잘 쉬어요.", "personal_note": extra.get("note")}]}]}}  # fmt: skip
+
+
+def _card(guide: dict[str, Any]) -> dict[str, Any]:
+    return guide["medications"][0]
+
+
+def test_drowsy_driving_sentence_becomes_drowsy_caution() -> None:
+    """rx089 알세진정: '졸릴 수 있으니 약을 먹은 뒤 운전은 하지 않아요.' → 운전은 빼고 졸음 안내는 주의 칸으로."""
+    g = fix_drowsiness_and_driving(
+        _guide(["매일 자기 전에 1정을 먹어요.", "졸릴 수 있으니 약을 먹은 뒤 운전은 하지 않아요."])
+    )
+    assert _card(g)["how_to_give"] == ["매일 자기 전에 1정을 먹어요."]
+    assert _card(g)["cautions"] == [DROWSY_SENTENCE]
+
+
+def test_drowsy_sentence_moves_to_cautions_as_is() -> None:
+    """rx001 레브로콜정: 운전이 없는 졸음 문장은 글 그대로 주의 칸으로 옮긴다."""
+    how = ["하루 3번, 6시간 이상 간격으로 1정씩 먹어요.", "졸릴 수 있으니 졸음이 생기면 무리하지 않도록 해요."]
+    g = fix_drowsiness_and_driving(_guide(how, ["어지러우면 쉬어요."]))
+    assert _card(g)["how_to_give"] == how[:1]
+    assert _card(g)["cautions"] == ["어지러우면 쉬어요.", how[1]]
+
+
+def test_existing_drowsy_caution_is_not_duplicated() -> None:
+    g = fix_drowsiness_and_driving(_guide(["자기 전에 먹어요.", "졸려 하는지 지켜봐 주세요."], ["졸릴 수 있어요."]))
+    assert _card(g)["how_to_give"] == ["자기 전에 먹어요."]
+    assert _card(g)["cautions"] == ["졸릴 수 있어요."]
+
+
+def test_full_cautions_keep_four_items() -> None:
+    cautions = ["주의 1이에요.", "주의 2예요.", "주의 3이에요.", "주의 4예요."]
+    g = fix_drowsiness_and_driving(_guide(["자기 전에 먹어요.", "졸릴 수 있어요."], cautions))
+    assert _card(g)["cautions"] == [*cautions[:3], "졸릴 수 있어요."]
+
+
+def test_how_to_give_never_becomes_empty() -> None:
+    g = fix_drowsiness_and_driving(_guide(["졸릴 수 있으니 자기 전에 먹어요."]))
+    assert _card(g)["how_to_give"] == ["졸릴 수 있으니 자기 전에 먹어요."]
+
+
+def test_driving_removed_from_other_fields() -> None:
+    """운전 문장은 주의·요약·생활 안내 메모에서도 뺀다. 다른 문장은 그대로 둔다."""
+    g = fix_drowsiness_and_driving(
+        _guide(
+            ["자기 전에 먹어요."],
+            ["자전거나 운전은 피해요.", "어지러우면 쉬어요."],
+            summary="오늘 약은 3종이에요. 졸릴 수 있으니 운전하지 마세요.",
+            note="운전은 하지 않아요.",
+        )
+    )
+    assert _card(g)["cautions"] == ["어지러우면 쉬어요."]
+    assert g["summary"] == f"오늘 약은 3종이에요. {DROWSY_SENTENCE}"
+    assert g["home_care"]["sections"][0]["items"][0]["personal_note"] is None
+
+
+def test_guide_without_drowsiness_or_driving_is_unchanged() -> None:
+    before = _guide(["하루 3번 먹어요."], ["어지러우면 쉬어요."])
+    after = fix_drowsiness_and_driving(_guide(["하루 3번 먹어요."], ["어지러우면 쉬어요."]))
+    assert after == before
