@@ -85,12 +85,29 @@ ALLERGY_CATEGORIES: tuple[AllergyCategory, ...] = (
             "락토스",
         ),
         substances=("유당", "락토오스", "젖당"),
-        label_pattern=r"갈락토오?스\s*불\s*내|유당\s*분해\s*효소\s*결핍|갈락토오?스\s*흡수\s*장애|유당\s*불\s*내",
+        # '포도당-갈락토오스 흡수장애'는 다른 질환이라 따로 본다 (백당 문장에도 나온다: 200605269)
+        label_pattern=r"갈락토오?스\s*불\s*내|유당\s*분해\s*효소\s*결핍|유당\s*불\s*내",
         oral_only=True,
         sources=(
             "201006974 비오플250산 투여하지 말 것: '이 약은 유당을 함유하고 있으므로, 갈락토오스 불내성(galactose "
             "intolerance), Lapp 유당분해효소 결핍증(Lapp lactase deficiency) 또는 포도당-갈락토오스 흡수장애"
             "(glucose-galactose malabsorption) 등의 유전적인 문제가 있는 환자에게는 투여하면 안 된다.'",
+        ),
+    ),
+    AllergyCategory(
+        key="glucose_galactose",
+        label="포도당-갈락토오스 흡수장애",
+        is_allergy=False,
+        synonyms=("포도당-갈락토오스", "포도당갈락토오스", "포도당-갈락토스", "포도당갈락토스", "갈락토오스흡수장애"),
+        substances=("유당", "락토오스", "젖당"),
+        label_pattern=r"갈락토오?스\s*흡수\s*장애",
+        oral_only=True,
+        sources=(
+            "201006974 비오플250산 투여하지 말 것: '이 약은 유당을 함유하고 있으므로, … 포도당-갈락토오스 흡수장애"
+            "(glucose-galactose malabsorption) 등의 유전적인 문제가 있는 환자에게는 투여하면 안 된다.'",
+            "200605269 유시락스시럽 투여하지 말 것: '이 약은 백당(sucrose)을 함유하고 있으므로, 과당불내성 (fructose "
+            "intolerance), 포도당-갈락토오스 흡수장애 (glucose -galactose mal-absorption) 또는 수크라제-이소말타아제 "
+            "결핍증(sucrase-isomaltase insufficiency ) 등의 유전적인 문제가 있는 환자에게는 투여하면 안 된다.'",
         ),
     ),
     AllergyCategory(
@@ -266,6 +283,10 @@ _SCOPE_FORMS = {
 }
 
 
+# '이 약은 유당(젖당)을 함유하고 있으므로', '경구용 현탁액은 소르비톨을 함유하고' → 물질 이름
+_STATED_SUBSTANCE = re.compile(r"([가-힣A-Za-z][가-힣A-Za-z0-9-]*)\s*(?:\([^()]*\))?\s*[을를]\s*함유")
+
+
 def _scope_forms(scope: str) -> list[str]:
     words = [w.removesuffix("제") for w in re.split(r"[\s,·/]+|또는|및", scope) if w]
     return [_SCOPE_FORMS[w] for w in words if w in _SCOPE_FORMS]
@@ -280,6 +301,7 @@ def scope_applies(item: str, facts: PermitFacts, drug_form: str | None) -> bool:
     """항목 끝의 '(○○ 함유제제에 한함)'·'(서방정에 한함)'이 이 약에 맞나. 모르면 맞는 것으로 본다 (약사 확인 쪽으로).
 
     - '함유'가 있으면: 그 앞 물질 중 하나가 이 약 첨가제·주성분에 있어야 맞다 (첨가제를 모르면 맞는 것으로)
+    - '해당제제'면: 문장에 '○○을 함유'로 적힌 물질이 이 약 첨가제·주성분에 있어야 맞다
     - 제형 낱말이면: 이 약 제형에 그 낱말이 들어 있어야 맞다 ('시럽제' → 건조시럽도 맞음, '서방정' → 건조시럽은 아님)
     여러 개면 모두 맞아야 한다 ('(말티톨 함유 제제에 한함)(시럽제에 한함)').
     """
@@ -291,6 +313,11 @@ def scope_applies(item: str, facts: PermitFacts, drug_form: str | None) -> bool:
             if names and not any(_has_substance(facts, n) for n in names):
                 return False
             continue
+        # '(해당제제에 한함)': 문장의 '이 약은 유당을 함유하고 있으므로'에 적힌 물질이 든 제제에만 (어린이부루펜시럽 198601920)
+        if "해당" in scope and facts.excipients is not None:
+            stated = _STATED_SUBSTANCE.search(item)
+            if stated and not _has_substance(facts, stated.group(1)):
+                return False
         forms = _scope_forms(scope)
         if forms and drug_form and not any(f in drug_form for f in forms):
             return False

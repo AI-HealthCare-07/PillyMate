@@ -35,8 +35,20 @@ RAW: dict[str, dict] = json.loads(
 )["items"]
 ANYCEF, CLARI, MUCOV, BIOFLOR = "200704063", "201206325", "200100163", "201006974"
 LYSOZYME, CLANZA, ACTIFED = "198100261", "200201436", "197600174"
+KIDS_BRUFEN, UCERAX, NELSON = "198601920", "200605269", "199501735"  # 가상 처방 데이터 점검에서 찾은 오탐 사례
 FOUR = (ANYCEF, CLARI, MUCOV, BIOFLOR)
-MID = {ANYCEF: 1, CLARI: 2, MUCOV: 3, BIOFLOR: 4, LYSOZYME: 5, CLANZA: 6, ACTIFED: 7}
+MID = {
+    ANYCEF: 1,
+    CLARI: 2,
+    MUCOV: 3,
+    BIOFLOR: 4,
+    LYSOZYME: 5,
+    CLANZA: 6,
+    ACTIFED: 7,
+    KIDS_BRUFEN: 10,
+    UCERAX: 11,
+    NELSON: 12,
+}
 
 
 def facts(seq: str) -> PermitFacts:
@@ -75,6 +87,7 @@ def flagged(allergies: list[str], seqs: tuple[str, ...] = FOUR) -> set[str]:
         ("유전성 과당불내증", ["fructose"]),
         ("갈락토오스 불내성", ["galactose"]),
         ("유당불내증", ["galactose"]),
+        ("포도당-갈락토오스 흡수장애", ["glucose_galactose"]),  # 갈락토오스 불내성과 다른 질환
         ("땅콩", ["peanut"]),  # '콩'(대두)에 또 걸리지 않는다
         ("땅콩, 콩", ["peanut", "soy"]),
         ("황색 4호", ["tartrazine"]),
@@ -175,6 +188,24 @@ def test_quote_is_trimmed_with_ellipsis() -> None:
     assert quote.startswith("이 약은 유당을 함유하고 있으므로, 갈락토오스 불내성")
     assert quote.endswith("환자에게는 투여하면 안 된다.")
     assert "galactose" not in quote and " … " in quote and len(quote) <= 66
+
+
+def test_same_formulation_scope_needs_stated_substance() -> None:
+    """'이 약은 유당을 함유하고 있으므로 … (해당제제에 한함)': 유당이 든 제제에만 건다.
+
+    가상 처방 데이터 점검(2026-12-03)에서 유당이 없는 어린이부루펜시럽이 갈락토오스 불내성에 걸리던 오탐.
+    """
+    assert "(해당제제에 한함)" in next(it for it in facts(KIDS_BRUFEN).label_items if "갈락토오스 불내성" in it)
+    assert not any("유당" in e for e in facts(KIDS_BRUFEN).excipients or ())
+    assert flagged(["갈락토오스 불내성"], (KIDS_BRUFEN, NELSON)) == {NELSON}  # 넬슨정은 첨가제에 유당수화물
+
+
+def test_sucrose_sentence_is_not_galactose_intolerance() -> None:
+    """백당 문장의 '포도당-갈락토오스 흡수장애'는 갈락토오스 불내성(유당)이 아니다 (유시락스시럽 오탐)."""
+    assert flagged(["갈락토오스 불내성"], (UCERAX,)) == set()
+    assert flagged(["유당불내증"], (UCERAX,)) == set()
+    assert flagged(["포도당-갈락토오스 흡수장애"], (UCERAX, BIOFLOR)) == {UCERAX, BIOFLOR}
+    assert flagged(["과당불내성"], (UCERAX,)) == {UCERAX}  # 같은 문장의 과당불내성은 그대로 건다
 
 
 # ------------------------------------------------------------------ 계란(리소짐)·대두·땅콩·황색4호·파라벤 문장
