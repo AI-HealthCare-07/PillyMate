@@ -4,8 +4,8 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 이 파일이 그 값을 가이드 모듈(generator.generate)이 쓰는 모양으로 바꾼다.
 
 - route·dosage_form: DB 코드값(ORAL, SYRUP …) → 가이드 스키마의 한글 값(내복, 시럽 …)
-- ingredient(성분): DB에 칸이 없으므로 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None).
-  처방전 원래 이름(name_on_prescription, 괄호 속 성분 포함)이 있으면 함께 본다.
+- ingredient(성분 key): 같은 제품으로 찾은 허가 품목의 성분이 2개 이상이면 복합 key (permit_combination_ingredient).
+  아니면 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None). 처방전 원래 이름(name_on_prescription)도 함께 본다.
 - disease_group(질환군): 보호자가 입력한 병명(diagnosis_user_input)을 템플릿의 match_user_input과 비교해 정한다
 - record(생성 근거): 처방의 문서 종류·날짜·기관·질병분류기호로 만든다 (record_of). LLM에는 보내지 않는다.
 """
@@ -13,7 +13,7 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,8 +32,13 @@ from app.services.guide.generator import (
     load,
     prepare_child,
 )
-from app.services.guide.merge import INGREDIENT_RULES, ingredient_of
-from app.services.guide.permit_ingredient_index import form_word
+from app.services.guide.merge import INGREDIENT_RULES, NAME_PREFIX_ONLY_WORDS, ingredient_of
+from app.services.guide.permit_ingredient_index import (
+    default_permit_index,
+    form_word,
+    ingredient_key,
+    is_same_product_lookup,
+)
 from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
@@ -83,8 +88,11 @@ def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
     if out["dosage_form"] in (None, "기타"):  # '에펙신이용액' → 점이액
         out["dosage_form"] = FORM_FROM_NAME.get(form_word(m.get("name")) or "", out["dosage_form"])
     if not out.get("ingredient"):
-        # 보호자가 고른 제품의 성분(picked_ingredient)을 가장 먼저 본다. 그다음 처방전 원래 이름, 화면용 이름 순서
-        out["ingredient"] = ingredient_of(m.get("picked_ingredient"), m.get("name_on_prescription"), m.get("name"))
+        # 복합제는 허가 성분으로 (이름 낱말로 고르면 '챔프코프액'이 아세트아미노펜이 된다).
+        # 아니면 보호자가 고른 제품의 성분(picked_ingredient)을 가장 먼저 보고, 처방전 원래 이름, 화면용 이름 순서
+        out["ingredient"] = permit_combination_ingredient(m) or ingredient_of(
+            m.get("picked_ingredient"), m.get("name_on_prescription"), m.get("name")
+        )
     # 카드 보관 우선순위: 약봉투 약국 보관(storage) → 용법에 인쇄된 보관 → LLM(문서) 값. generator.assemble이 storage를 먼저 쓴다.
     printed = storage_printed_in_usage(m.get("usage"))
     out["storage_from_usage"] = bool(printed and not out.get("storage"))
@@ -94,6 +102,57 @@ def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
 
 
 KNOWN_INGREDIENTS = frozenset(key for _, key in INGREDIENT_RULES)
+# 성분 표 key를 성분 집합으로: {'amoxicillin', 'clavulanate'} → 'amoxicillin/clavulanate' (복합 key를 기존 key 문자열로 맞출 때)
+KNOWN_INGREDIENT_BY_PARTS = {frozenset(key.split("/")): key for key in KNOWN_INGREDIENTS}
+# 허가 성분 이름이 성분 표 낱말과 달라 영어 key로 바뀌지 않는 것 (허가 데이터에서 품목을 보고 확인, 2026-12-03)
+# 성분 하나는 성분 하나로만 바꾼다: '클라불란산'의 성분 표 key는 'amoxicillin/clavulanate'라 그대로 쓰면
+# 테오클주(티카실린·클라불란산)에 아목시실린이 끼어든다. 아목시실린과 함께면 KNOWN_INGREDIENT_BY_PARTS가 기존 key로 맞춘다.
+PERMIT_INGREDIENT_EXTRA_KEYS = {
+    "클라불란산": "clavulanate",
+    "희석클라불란산": "clavulanate",  # 크라목스듀오시럽·크라목스정 ('묽은클라불란산'과 같은 원료)
+    "사카로마이세스보울라르디균": "saccharomyces boulardii",  # 성분 표 낱말은 앞부분 '사카로'뿐
+    "낙산히드로코르티손": "hydrocortisone butyrate",  # 성분 표 낱말은 '히드로코르티손부티레이트'
+}
+# 허가 성분 이름(permit_ingredient_index.ingredient_key) → 성분 표 영어 key. 성분 표 낱말과 이름이 똑같을 때만.
+# 약 이름 앞부분용 낱말('사카로')은 성분 이름이 아니라 뺀다.
+ENGLISH_KEY_BY_PERMIT_INGREDIENT = {
+    **{
+        permit_name: key
+        for word, key in reversed(INGREDIENT_RULES)  # 위에 있는 줄이 이기게 거꾸로 넣는다
+        if word not in NAME_PREFIX_ONLY_WORDS and (permit_name := ingredient_key(word))
+    },
+    **PERMIT_INGREDIENT_EXTRA_KEYS,
+}
+
+
+def combination_ingredient_key(permit_ingredients: Iterable[str]) -> str:
+    """허가 성분 이름들 → 복합 성분 key. 성분 표에 있는 성분은 영어 key로, 없는 성분은 허가 데이터의 정리된 이름 그대로.
+
+    '/'로 나눈 성분을 한 번씩만 넣고 글자 순서로 늘어놓는다 (같은 약이면 늘 같은 문자열).
+    성분 집합이 성분 표 key와 같으면 그 key 문자열을 쓴다 ('amoxicillin/clavulanate' — 페니실린 규칙이 이 key를 본다).
+    예: 챔프콜드시럽 → 'acetaminophen/dl-메틸에페드린/구아이페네신/리보플라빈포스페이트/클로르페니라민/티페피딘시트르산염'
+    """
+    parts = frozenset(
+        part for name in permit_ingredients for part in ENGLISH_KEY_BY_PERMIT_INGREDIENT.get(name, name).split("/")
+    )
+    return KNOWN_INGREDIENT_BY_PARTS.get(parts) or "/".join(sorted(parts))
+
+
+def permit_combination_ingredient(m: dict[str, Any]) -> str | None:
+    """같은 제품으로 찾은 허가 품목의 성분이 2개 이상이면 복합 성분 key, 아니면 None (이름 낱말로 찾는다).
+
+    같은 제품 판단은 permit_ingredient_index.is_same_product_lookup (검수 전 정보·첨가제 허가정보와 같은 기준):
+    고른 제품·보험코드·이름 정확히 일치로 찾았을 때만. 상표·회사명으로 찾은 품목은 다른 제품이 섞일 수 있어 쓰지 않는다.
+    보호자가 제품을 골랐는데(item_seq) 그 제품으로 찾지 못하면(허가 색인에 없는 품목) 쓰지 않는다.
+    보험코드·이름으로 찾은 품목이 고른 제품과 다를 수 있다 (drug_reference도 고른 제품의 보험코드만 쓴다).
+    성분이 1개인 약은 바꾸지 않는다 (허가 데이터의 성분 이름이 '덱시부프로펜디.씨.'처럼 덜 정리된 품목이 있다).
+    """
+    ingredients, _, how = default_permit_index().lookup(m)
+    if not is_same_product_lookup(m, how) or not ingredients or len(ingredients) < 2:
+        return None
+    return combination_ingredient_key(ingredients)
+
+
 # drug_reference.summarize가 쓰는 '성분: {ingredient}' 다음 칸 머리말 (또는 글 끝)
 _REFERENCE_INGREDIENT = re.compile(r"성분: (.+?)(?= (?:효능|주의|연령 금기(?:\(DUR\))?|흔한 부작용|보관):|$)")
 
@@ -471,12 +530,38 @@ def _reason_parts(reason: str | None) -> list[str]:
     return [p.strip() for p in (reason or "").split(REASON_SEP) if p.strip()]
 
 
+# 코드 규칙 이유의 머리말: '이부프로펜 알레르기: …' (generator.allergy_flags가 '{머리말}: {이유}'로 만든다)
+_REASON_HEAD = re.compile(r"([^:;]{1,30}):\s+(.+)")
+
+
+def _shorter_forms(reason: str) -> list[str]:
+    """이유 하나 → 자리가 모자랄 때 차례로 넣어 볼 모양. 머리말이 있는 이유('○○ 알레르기: 문장. 문장.')는
+    머리말 + 첫 문장 → 머리말만으로 줄인다. 머리말이 없는 이유는 줄이지 않는다.
+
+    DUR·공식 정보 없음 짧은 문구(약 22자) 뒤에 긴 알레르기 이유가 통째로 빠지던 문제 (PR #88과 합쳐 본 2026-12-03 점검):
+    '식약처 DUR 12세 미만 연령 금기예요; 과당불내성: 식약처 허가정보 첨가제에 D-소르비톨액이 있어요.'처럼 줄여서 남긴다.
+    """
+    m = _REASON_HEAD.fullmatch(reason)
+    if not m:
+        return [reason]
+    head, body = m.group(1).strip(), m.group(2).strip()
+    first = _SENTENCE_END.split(body, maxsplit=1)[0]
+    return list(dict.fromkeys([reason, f"{head}: {first}", head]))
+
+
 def _join_reasons(parts: list[str]) -> str:
-    """이유들을 앞에서부터 80자 안에 들어가는 만큼 잇는다. 같은 이유는 한 번만. 첫 이유는 길어도 둔다."""
+    """이유들을 앞에서부터 80자 안에 들어가는 만큼 잇는다. 같은 이유는 한 번만. 첫 이유는 길어도 둔다.
+
+    뒤 이유가 그대로 들어가지 않으면 _shorter_forms로 줄여서 넣어 본다 (알레르기 같은 코드 규칙 이유가 빠지지 않게).
+    """
     out: list[str] = []
     for p in dict.fromkeys(parts):
-        if not out or len(REASON_SEP.join([*out, p])) <= REASON_MAX:
+        if not out:
             out.append(p)
+            continue
+        fit = next((f for f in _shorter_forms(p) if len(REASON_SEP.join([*out, f])) <= REASON_MAX), None)
+        if fit and fit not in out:
+            out.append(fit)
     return REASON_SEP.join(out)
 
 

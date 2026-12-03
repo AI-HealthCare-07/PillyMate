@@ -51,6 +51,7 @@ from app.services.guide.permit_ingredient_index import (
     PermitItem,
     default_permit_index,
     form_word,
+    is_same_product_lookup,
     representative_item,
 )
 
@@ -246,7 +247,11 @@ def is_unreviewed(reference: str | None) -> bool:
 
 
 def target_item(med: dict[str, Any], permit: PermitIngredientIndex) -> tuple[PermitItem | None, bool]:
-    """(근거로 쓸 허가 품목, 처방된 그 제품인지). 못 찾거나 투여 경로가 다르면 (None, False)."""
+    """(근거로 쓸 허가 품목, 처방된 그 제품인지). 못 찾거나 투여 경로가 다르면 (None, False).
+
+    같은 제품 판단은 is_same_product_lookup: 보호자가 고른 제품을 허가 색인에서 못 찾고 보험코드·이름으로 찾은 품목은
+    같은 제품이 아니다 (고른 제품과 다를 수 있다). 그 품목의 문서는 '같은 성분의 다른 제품 정보'로 붙는다.
+    """
     ingredients, items, how = permit.lookup(med)
     if not ingredients:
         return None, False
@@ -257,7 +262,7 @@ def target_item(med: dict[str, Any], permit: PermitIngredientIndex) -> tuple[Per
     med_route, item_route = med.get("route"), route_of_form(form_word(item.item_name))
     if med_route in ("내복", "외용") and item_route and med_route != item_route:
         return None, False  # 귀약에 먹는 약 문서를 붙이지 않기
-    return item, how in ("seq", "code", "name") and item in items
+    return item, is_same_product_lookup(med, how) and item in items
 
 
 # ------------------------------------------------------------------ 식약처 API (캐시)

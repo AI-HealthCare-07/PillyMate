@@ -31,6 +31,8 @@ v0.3 보완 (2026-12-03)
 - 음식·첨가제 알레르기와 불내성: 식약처 허가정보의 첨가제 칸·주의사항 문장으로 코드가 켠다 (allergy_label_rules).
   계란 → 리소짐 규칙도 여기로 옮겼다 (약 이름뿐 아니라 허가 주성분·'난백 알레르기 환자' 문장도 본다).
   확인하지 못한 약(같은 제품 허가정보 없음)·입력(우유 등)은 조용히 넘기지 않고 약사에게 알리도록 안내한다
+- 복합제 성분 key('acetaminophen/클로르페니라민/…', service.permit_combination_ingredient):
+  ALLERGY_RULES와 약 계열 팁(ingredient_classes)도 '/'로 나눈 성분 하나씩 본다
 """
 
 from __future__ import annotations
@@ -345,7 +347,7 @@ class AllergyRule(NamedTuple):
     """알레르기 → 약 확인 규칙 1개. caution은 그 약 카드 주의 맨 앞에 코드가 넣는 문장 ({allergy}에 입력한 알레르기)."""
 
     words: tuple[str, ...]  # 알레르기 입력에 든 단어
-    ingredients: frozenset[str]  # 성분 key (merge.ingredient_of 결과)
+    ingredients: frozenset[str]  # 성분 key. 약 성분 key를 '/'로 나눈 성분 하나와 같아도 맞는다 (has_allergy_ingredient)
     name_words: tuple[str, ...]  # 약 이름에 든 단어
     why: str  # 약사 확인 이유 (화면 80자)
     caution: str  # 비면 주의 문장을 넣지 않는다 (확인 못 함 안내)
@@ -401,16 +403,19 @@ NAME_CAUTION = "약 이름에 {substance}{i_ga} 들어 있어요. 먹이기 전�
 
 
 def has_allergy_ingredient(drug_ingredient: str | None, allergy_ingredient: str | None) -> bool:
-    """약 성분 key에 알레르기 성분 key가 들어 있나. 둘 다 merge.ingredient_of 결과 (예: 'amoxicillin/clavulanate').
+    """약 성분 key에 알레르기 성분 key가 들어 있나.
 
-    걸리는 경우는 둘뿐이다: 두 key가 같거나, 알레르기 key가 약 key를 '/'로 나눈 성분 하나와 같을 때.
+    약 key: 성분 표 key(merge.ingredient_of) 또는 허가 데이터 복합 key(service.permit_combination_ingredient,
+    'acetaminophen/클로르페니라민/…'). 알레르기 key: 성분 표 key (merge.allergy_ingredients).
+    두 key를 '/'로 나눈 성분 집합으로 보고, 알레르기 key의 성분이 모두 약 key에 있으면 걸린다.
     - '아목시실린'(amoxicillin) 알레르기 → 아모크라듀오(amoxicillin/clavulanate): 걸림
+    - '오구멘틴'(amoxicillin/clavulanate) 알레르기 → 아모크라주(amoxicillin/clavulanate/아목시실린-클라불란산): 걸림
     - '클라불란산'(amoxicillin/clavulanate) 알레르기 → 아목시실린 단독(amoxicillin): 안 걸림
     글자 포함으로 보지 않는다. 'ibuprofen'은 'dexibuprofen' 안에 글자로 있지만 다른 성분이다 (계열 짝은 검수 후 따로).
     """
     if not drug_ingredient or not allergy_ingredient:
         return False
-    return allergy_ingredient == drug_ingredient or allergy_ingredient in drug_ingredient.split("/")
+    return set(allergy_ingredient.split("/")) <= set(drug_ingredient.split("/"))
 
 
 def allergy_entry_hits_ingredient(allergy: str, drug_ingredient: str | None) -> bool:
@@ -481,7 +486,9 @@ def _ingredient_rule_hits(allergies: list[str], medications: list[dict]) -> dict
             continue
         for m in medications:
             names = f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}"
-            if m.get("ingredient") in rule.ingredients or any(w in names for w in rule.name_words):
+            # 복합 key('amoxicillin/설박탐피복실')도 성분 하나씩 본다 (service.permit_combination_ingredient)
+            in_rule = any(has_allergy_ingredient(m.get("ingredient"), key) for key in rule.ingredients)
+            if in_rule or any(w in names for w in rule.name_words):
                 out.setdefault(m["medication_id"], (hit, rule))
     return out
 
@@ -566,6 +573,19 @@ def allergy_applied_text(allergies: list[str]) -> str:
 def unchecked_allergies(allergies: list[str]) -> list[str]:
     """앱 규칙 어디에도 맞지 않는 알레르기 입력 ('우유', '새우', '집먼지진드기'). 조용히 넘기지 않고 약사에게 알리도록 안내한다."""
     return [a for a in allergies if a and not is_checked_allergy(a)]
+
+
+def ingredient_classes(ingredient: str | None, ingredient_to_class: Mapping[str, str]) -> list[str]:
+    """성분 key → 약 계열 목록 (DATA-REF-007 ingredient_to_class). 중복 없이 성분 순서대로.
+
+    key 전체가 표에 있으면 그것만 ('amoxicillin/clavulanate' → 항생제). 없으면 '/'로 나눈 성분마다 찾는다:
+    챔프콜드시럽('acetaminophen/…') → 해열제 계열 (성분 중복 주의 팁이 그대로 붙게).
+    """
+    if not ingredient:
+        return []
+    if ingredient in ingredient_to_class:
+        return [ingredient_to_class[ingredient]]
+    return list(dict.fromkeys(c for part in ingredient.split("/") if (c := ingredient_to_class.get(part))))
 
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.
@@ -825,10 +845,9 @@ def assemble(  # noqa: C901
                 "pharmacist_check": {"needed": bool(need), "reason": ((reason or "")[:80] or None) if need else None},
             }
         )
-        cls = tips["ingredient_to_class"].get(m.get("ingredient") or "")
-        if cls:
+        has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))
+        for cls in ingredient_classes(m.get("ingredient"), tips["ingredient_to_class"]):
             med_classes.setdefault(cls, []).append(_short(m["name"], 12))
-            has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))
             rx_interval[cls] = rx_interval.get(cls, True) and has_gap
         if m.get("has_pharmacy_info"):
             use("PHARMACY_BAG", "약 설명")
