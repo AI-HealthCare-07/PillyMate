@@ -1,14 +1,19 @@
 """챗봇 API의 규칙: 내 처방인지, 가이드가 있는지 확인하고 bot.answer_chat을 부른다."""
 
+import datetime as dt
 import logging
 
 import anyio
 from fastapi import HTTPException, status
 
+from app.core import config
 from app.dtos.chat import ChatRequest, ChatResponse
 from app.models.prescriptions import Prescription
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.chat.bot import answer_chat, current_child_info
+from app.services.chat.rag import Passage, collect_passages
+from app.services.guide.generator import age_months_on
+from app.services.ocr_snapshot import insurance_code_for_lookup
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +51,21 @@ class ChatService:
             for p in previous
         ]
 
+    async def get_reference_passages(self, current: Prescription) -> list[Passage]:
+        """RAG에 쓸 지금 처방 관련 공공 원문 문단 (질병분류기호·진단명·약). 파일 읽기는 스레드에서."""
+        await current.fetch_related("medications")
+        codes = [c.strip() for c in (current.diagnosis_extracted or "").split(",") if c.strip()]
+        on = current.prescription_date or dt.date.today()
+        age_years = age_months_on(current.child.birth_date, on) // 12 if current.child.birth_date else None
+        meds = [
+            # 보험코드는 이름과 다른 제품을 가리킬 수 있어 insurance_code_for_lookup으로 (가이드·약효 조회와 같음)
+            {"name": m.name, "insurance_code": insurance_code_for_lookup(m), "item_seq": m.item_seq, "route": m.route}
+            for m in current.medications
+        ]
+        return await anyio.to_thread.run_sync(
+            lambda: collect_passages(codes, age_years, current.diagnosis_user_input, meds)
+        )
+
     async def ask(self, prescription_id: int, guardian_id: int, request: ChatRequest) -> ChatResponse:
         p = await self.repo.get_for_guardian(prescription_id, guardian_id)
         if p is None:
@@ -64,6 +84,7 @@ class ChatService:
             on=p.prescription_date,
         )
         past_prescriptions = await self.get_previous_prescription_context(p, guardian_id)
+        passages = await self.get_reference_passages(p) if config.CHAT_RAG_ENABLED else []
         try:
             with anyio.fail_after(CHAT_TIMEOUT_SECONDS):
                 result = await anyio.to_thread.run_sync(
@@ -74,6 +95,7 @@ class ChatService:
                         request.history,
                         current_child=current_child,
                         past_prescriptions=past_prescriptions,
+                        passages=passages,
                     ),
                     abandon_on_cancel=True,
                 )

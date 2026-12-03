@@ -47,6 +47,7 @@ class TestChatApi(PrescriptionApiBase):
             "reply": "세토펜은 열이 날 때만 먹여요.",
             "category": "medication_use",
             "needs_professional": False,
+            "sources": [],  # RAG 원문 인용이 없으면 빈 목록
         }
 
     async def test_chat_safety(self):
@@ -171,3 +172,37 @@ class TestChatApi(PrescriptionApiBase):
 
         assert "이전테스트약4" not in context
         assert "과거용량테스트" not in context
+
+    async def test_chat_rag_adds_public_references(self):
+        """RAG: 질병분류기호(J01 비부비동염)에 맞는 질병관리청 원문 문단이 질문 앞에 붙고, LLM이 고른 문단은 원문 그대로 인용된다."""
+        from app.core import config
+        from app.models.prescriptions import Prescription
+
+        seen: list[str] = []
+
+        def recording_llm(system, messages):
+            seen.append(messages[-1]["content"])
+            first_id = (
+                messages[-1]["content"].split("[", 2)[1].split("]", 1)[0]
+                if "<참고_자료>" in messages[-1]["content"]
+                else ""
+            )
+            return {"answer": "아래 안내를 참고해 주세요.", "category": "home_care", "quote_ids": [first_id]}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, base = await self.make_guide(client)
+            await Prescription.filter(id=int(base.rsplit("/", 1)[1])).update(
+                diagnosis_extracted="J01", diagnosis_user_input="부비동염"
+            )
+            with patch("app.services.chat.bot.default_call_llm", recording_llm):
+                res = await client.post(f"{base}/chat", json={"message": "코 세척은 어떻게 해요?"}, headers=headers)
+                with patch.object(config, "CHAT_RAG_ENABLED", False):
+                    off = await client.post(f"{base}/chat", json={"message": "코 세척은 어떻게 해요?"}, headers=headers)
+
+        assert res.status_code == status.HTTP_200_OK, res.text
+        assert seen[0].startswith("<참고_자료>") and seen[0].endswith("코 세척은 어떻게 해요?")
+        body = res.json()
+        assert "출처: 질병관리청 국가건강정보포털 「비부비동염」" in body["reply"]
+        assert body["sources"] and body["sources"][0]["title"] == "비부비동염"
+        # RAG를 끄면 질문만 간다
+        assert off.status_code == status.HTTP_200_OK and seen[1] == "코 세척은 어떻게 해요?"

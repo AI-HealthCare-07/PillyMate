@@ -56,6 +56,8 @@ class Config(BaseSettings):
     CLOVA_OCR_URL: str = ""
     CLOVA_OCR_SECRET: str = ""
     ANTHROPIC_API_KEY: str = ""
+    # 챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문에서 문단을 찾아 LLM에 함께 준다. 끄려면 .env에 false
+    CHAT_RAG_ENABLED: bool = True
 
     # 식약처 공공데이터 API (공공데이터포털 일반 인증키 하나로 함께 씀. API마다 활용신청은 따로)
     MFDS_API_KEY: str = ""  # 비밀값: .env 에만 넣는다 (Decoding 키)
