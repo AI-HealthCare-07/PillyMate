@@ -48,8 +48,6 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
-from app.services.guide.disease_warnings import disease_warning_signs
-from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.allergy_label_rules import (
     LabelHit,
     PermitFacts,
@@ -58,6 +56,8 @@ from app.services.guide.allergy_label_rules import (
     facts_fully_known,
 )
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
+from app.services.guide.disease_warnings import disease_warning_signs
+from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.kdca_home_care import kdca_home_care_template
 from app.services.guide.merge import allergy_ingredients, interval_hours, interval_range_text
 from app.services.guide.permit_ingredient_index import form_word
