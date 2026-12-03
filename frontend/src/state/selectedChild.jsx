@@ -46,6 +46,27 @@ export function parseBirth(text) {
   return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d ? date : null;
 }
 
+// 같은 아이인지 볼 때 쓰는 값 — 이름은 공백을 모두 빼고 영문 대소문자를 구분하지 않아요(서버 children.child_name_key와 같게).
+const nameKey = (name) => String(name ?? '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const birthKey = (text) => {
+  const b = parseBirth(text);
+  return b ? `${b.getFullYear()}-${b.getMonth() + 1}-${b.getDate()}` : null;
+};
+
+/** 이름·생년월일이 같은지 (체중·성별·알레르기는 보지 않아요). birth는 2022.03.14·2022-03-14 모두 받아요. */
+export function sameIdentity(a, b) {
+  return nameKey(a.name) === nameKey(b.name) && birthKey(a.birth) === birthKey(b.birth);
+}
+
+/**
+ * 같은 보호자의 아이 목록에서 이름·생년월일이 같은 아이들. excludeId(편집 중인 아이 자신)는 빼요. 없으면 [].
+ * 이 기능 전에 등록된 중복이 있으면 여러 명일 수 있어요.
+ */
+export function findSameChildren(list, values, excludeId = null) {
+  if (!nameKey(values.name) || !birthKey(values.birth)) return [];
+  return list.filter((c) => c.id !== excludeId && sameIdentity(c, values));
+}
+
 /** 만 나이 — 돌 전이면 개월 수로 */
 function ageOf(birth, today = new Date()) {
   let months = (today.getFullYear() - birth.getFullYear()) * 12 + today.getMonth() - birth.getMonth();

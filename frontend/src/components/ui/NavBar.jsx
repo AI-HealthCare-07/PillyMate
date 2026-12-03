@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronDown, FileText, House, LogOut, MessageCircle, ScanLine, Settings2 } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, FileText, House, LogOut, MessageCircle, ScanLine, Settings2, UserX } from 'lucide-react';
 import { Avatar, Logo } from './misc.jsx';
 import { Popover } from './Popover.jsx';
 import { NotificationMenu } from './Notifications.jsx';
@@ -102,6 +102,7 @@ export function ChildMenu({ active, onNavigate }) {
             <MenuItem icon={Settings2} onClick={() => go('children')}>아이 정보 관리</MenuItem>
             {/* 로그아웃: 토큰을 지우고 앱을 새로 불러와 아이·기록·처방 올리기 임시 데이터를 모두 비워요. */}
             <MenuItem icon={LogOut} onClick={() => { close(); signOut(); }} muted>로그아웃</MenuItem>
+            <MenuItem icon={UserX} onClick={() => go('withdraw')} muted>회원 탈퇴</MenuItem>
           </>
         );
       }}

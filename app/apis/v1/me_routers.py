@@ -1,7 +1,8 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 
 from app.dependencies.security import CurrentGuardian
-from app.dtos.guardians import MeResponse
+from app.dtos.guardians import MeResponse, WithdrawRequest
+from app.services.guardians import withdraw_guardian
 
 me_router = APIRouter(prefix="/me", tags=["me"])
 
@@ -18,3 +19,10 @@ async def get_me(guardian: CurrentGuardian) -> MeResponse:
         phone_number=guardian.phone_number,
         created_at=guardian.created_at,
     )
+
+
+@me_router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+async def withdraw(guardian: CurrentGuardian, data: WithdrawRequest) -> Response:
+    """회원 탈퇴. 비밀번호가 틀리면 400(아무것도 지우지 않음), 데모 계정은 403. 기존 토큰은 이후 401."""
+    await withdraw_guardian(guardian, data.password)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

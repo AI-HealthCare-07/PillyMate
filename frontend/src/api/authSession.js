@@ -64,6 +64,22 @@ export function signOut() {
 }
 
 /**
+ * 회원 탈퇴 뒤 — 이 브라우저에 남긴 이 계정의 값(마지막으로 고른 아이)과 토큰을 지우고,
+ * 앱을 새로 불러와 로그인 화면에서 탈퇴 완료를 알려요. 서버의 기록은 이미 모두 지워졌어요.
+ */
+export function finishWithdrawal() {
+  const guardianId = guardianIdOf();
+  try {
+    if (guardianId) localStorage.removeItem(`pillymate.selectedChildId.${guardianId}`);
+    localStorage.removeItem('pillymate.selectedChildId');
+  } catch {
+    // 저장소가 막힌 브라우저 — 지울 것이 없어요.
+  }
+  clearToken();
+  reloadToLogin('withdrawn');
+}
+
+/**
  * 서버가 401(로그인 만료·잘못된 토큰)을 돌려줬을 때 API 모듈이 불러요.
  * 같은 순간 여러 요청이 401이어도 한 번만 이동해요.
  */
