@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.services.guide.generator import SLOT_ORDER
+from app.services.guide.generator import SLOT_ORDER, UNCHECKED_ALLERGY_NOTICE, unchecked_allergies
 from app.services.guide.merge import interval_range_text
 
 # 화면 형식을 바꾸면 올린다. 저장된 가이드가 예전 버전이면 조회할 때 detail로 다시 만든다(prescriptions.guide_response).
@@ -183,11 +183,16 @@ def build_med_tips(guide: dict) -> list[str]:
 
 
 def build_allergy_notice(guide: dict) -> str:
-    """알레르기가 입력된 아이면 약 카드 위에 한 번만 보이는 안내. 규칙에 없는 조합은 보호자가 약사에게 직접 확인한다."""
+    """알레르기가 입력된 아이면 약 카드 위에 한 번만 보이는 안내. 규칙에 없는 조합은 보호자가 약사에게 직접 확인한다.
+
+    앱이 확인하지 못한 입력(우유·새우 등 규칙에 없는 것)이 있으면 '앱이 확인하지 못한 알레르기예요' 문장을 덧붙인다.
+    """
     allergies = (guide.get("child") or {}).get("allergies") or []
     if not allergies:
         return ""
-    return f"약을 받을 때 약사에게 {', '.join(allergies)} 알레르기가 있다고 알려 주세요."
+    notice = f"약을 받을 때 약사에게 {', '.join(allergies)} 알레르기가 있다고 알려 주세요."
+    unchecked = unchecked_allergies(allergies)  # 앱 규칙 어디에도 맞지 않는 입력은 '확인하지 못했다'고 따로 말한다
+    return f"{notice} {UNCHECKED_ALLERGY_NOTICE.format(allergy=', '.join(unchecked))}" if unchecked else notice
 
 
 def build_danger(guide: dict) -> list[str]:
