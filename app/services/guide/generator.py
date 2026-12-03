@@ -390,9 +390,11 @@ UNCHECKED_RULE = AllergyRule(
 )
 # 화면 안내(view.allergyNotice)와 생성 근거에 쓰는 문장: 앱 규칙 어디에도 맞지 않는 알레르기 입력
 UNCHECKED_ALLERGY_NOTICE = "앱이 확인하지 못한 알레르기예요({allergy}). 약사에게 꼭 알려 주세요."
-LABEL_WHY = "식약처 허가정보에 금기·주의로 적혀 있어요. 먹이기 전에 약사에게 꼭 확인해 주세요."
-SUBSTANCE_WHY = "식약처 허가정보 {where}에 {substance}{i_ga} 있어요. 먹이기 전에 약사에게 꼭 확인해 주세요."
-NAME_WHY = "{substance}{i_ga} 들어 있는 약이에요. 먹이기 전에 약사에게 꼭 확인해 주세요."
+# 약사 확인 이유는 30자 안팎으로 짧게 쓴다: 다른 코드 이유(DUR·공식 정보 없음)와 80자 안에서 이어 붙여도 남도록.
+# '먹이기 전에 약사에게 확인' 행동 문장과 허가 문장 인용은 주의 칸(아래 *_CAUTION)에 있다 (PR #88 리뷰)
+LABEL_WHY = "식약처 허가정보에 금기·주의로 적혀 있어요"
+SUBSTANCE_WHY = "{where}에 {substance}{i_ga} 있어요"
+NAME_WHY = "{substance}{i_ga} 들어 있는 약이에요"
 LABEL_CAUTION = "식약처 허가정보: “{quote}”"
 SUBSTANCE_CAUTION = "이 약의 식약처 허가정보 {where}에 {substance}{i_ga} 들어 있어요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 NAME_CAUTION = "약 이름에 {substance}{i_ga} 들어 있어요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
@@ -487,10 +489,16 @@ def _ingredient_rule_hits(allergies: list[str], medications: list[dict]) -> dict
 def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
     """알레르기 규칙에 맞는 약 → {medication_id: (걸린 알레르기 입력, 규칙)}. 먼저 맞은 규칙 하나만.
 
-    순서: ALLERGY_RULES(약 성분 짝) → 식약처 허가정보(첨가제·허가 문장, allergy_label_rules)
-          → 같은 성분(SAME_INGREDIENT_RULE) → 허가정보로 확인하지 못한 약('약사에게 알려 주세요', UNCHECKED_RULE)
+    순서: ALLERGY_RULES(약 성분 짝) → 같은 성분(SAME_INGREDIENT_RULE)
+          → 식약처 허가정보(첨가제·허가 문장, allergy_label_rules) → 허가정보로 확인하지 못한 약('약사에게 알려 주세요', UNCHECKED_RULE)
+    약 성분 자체에 대한 알레르기를 첨가제·불내성보다 먼저 본다: ['이부프로펜', '과당불내성'] + 어린이부루펜시럽에서
+    '첨가제에 D-소르비톨액' 경고가 '같은 성분' 경고를 가리던 문제 (PR #88 리뷰)
     """
     out = _ingredient_rule_hits(allergies, medications)
+    for m in medications:
+        hit = [a for a in allergies if allergy_entry_hits_ingredient(a, m.get("ingredient"))]
+        if hit:
+            out.setdefault(m["medication_id"], (hit, SAME_INGREDIENT_RULE))
     unchecked_by_med: dict[int, list[str]] = {}
     for m in medications:
         label_hit, unchecked = _label_hits(allergies, m)
@@ -498,10 +506,6 @@ def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tu
             out.setdefault(m["medication_id"], label_hit)
         if unchecked:
             unchecked_by_med[m["medication_id"]] = unchecked
-    for m in medications:
-        hit = [a for a in allergies if allergy_entry_hits_ingredient(a, m.get("ingredient"))]
-        if hit:
-            out.setdefault(m["medication_id"], (hit, SAME_INGREDIENT_RULE))
     for mid, unchecked in unchecked_by_med.items():
         out.setdefault(mid, (unchecked, UNCHECKED_RULE))
     return out
@@ -513,6 +517,15 @@ def allergy_flags(allergies: list[str], medications: list[dict]) -> dict[int, st
         mid: f"{rule.heading.format(allergy=', '.join(hit))}: {rule.why.format()}"
         for mid, (hit, rule) in _allergy_hits(allergies, medications).items()
     }
+
+
+def allergy_rule_medication_ids(allergies: list[str], medications: list[dict]) -> set[int]:
+    """알레르기 규칙에 걸린 약. '확인 못 함' 안내(notice_only)만 붙은 약은 걸린 것이 아니라 뺀다.
+
+    service.drop_unsupported_allergy_reasons가 이 약들의 LLM 알레르기 이유는 근거 확인 없이 남긴다.
+    '확인 못 함' 약까지 넣으면 근거 없는 LLM 이유('계란 알레르기 아이는 이 약을 피하세요')가 남는다 (PR #88 리뷰).
+    """
+    return {mid for mid, (_, rule) in _allergy_hits(allergies, medications).items() if not rule.notice_only}
 
 
 def allergy_cautions(allergies: list[str], medications: list[dict]) -> dict[int, str]:

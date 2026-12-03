@@ -137,10 +137,7 @@ def test_label_sentence_becomes_caution_and_reason() -> None:
     flags = generator.allergy_flags(["과당불내성"], meds)
     cautions = generator.allergy_cautions(["과당불내성"], meds)
     # 페닐케톤뇨증·불내성은 알레르기가 아니라 '과당불내성 알레르기'라고 쓰지 않는다
-    assert (
-        flags[MID[BIOFLOR]]
-        == "과당불내성: 식약처 허가정보에 금기·주의로 적혀 있어요. 먹이기 전에 약사에게 꼭 확인해 주세요."
-    )
+    assert flags[MID[BIOFLOR]] == "과당불내성: 식약처 허가정보에 금기·주의로 적혀 있어요"
     assert cautions[MID[BIOFLOR]] == (
         "식약처 허가정보: “이 약은 과당을 함유하고 있으므로, 과당불내성 등의 유전적인 문제가 있는 환자에게는 투여하면 안 된다.”"
     )
@@ -158,9 +155,7 @@ def test_pku_caution_quotes_warning_section() -> None:
 def test_excipient_only_hit_names_the_excipient() -> None:
     """허가 문장이 없고 첨가제만 걸리면 첨가제 이름을 보여 준다 (뮤코브이: 파라벤 문장 없음)."""
     meds = [med(MUCOV)]
-    assert generator.allergy_flags(["파라벤"], meds)[MID[MUCOV]] == (
-        "파라벤 알레르기: 식약처 허가정보 첨가제에 프로필파라벤이 있어요. 먹이기 전에 약사에게 꼭 확인해 주세요."
-    )
+    assert generator.allergy_flags(["파라벤"], meds)[MID[MUCOV]] == ("파라벤 알레르기: 첨가제에 프로필파라벤이 있어요")
     assert generator.allergy_cautions(["파라벤"], meds)[MID[MUCOV]].startswith(
         "이 약의 식약처 허가정보 첨가제에 프로필파라벤이 들어 있어요."
     )
@@ -222,9 +217,7 @@ def test_egg_rule_uses_ingredient_and_label_sentence() -> None:
 def test_egg_rule_by_drug_name_without_permit_info() -> None:
     """허가정보를 조회하지 않은 약(칸 없음)도 이름에 리소짐이 보이면 건다 (예전 규칙과 같게). 허가정보라고 쓰지 않는다."""
     lysozyme_syrup = {"medication_id": 9, "name": "리소짐시럽", "ingredient": None}
-    assert generator.allergy_flags(["계란"], [lysozyme_syrup]) == {
-        9: "계란 알레르기: 리소짐이 들어 있는 약이에요. 먹이기 전에 약사에게 꼭 확인해 주세요."
-    }
+    assert generator.allergy_flags(["계란"], [lysozyme_syrup]) == {9: "계란 알레르기: 리소짐이 들어 있는 약이에요"}
     assert "허가정보" not in generator.allergy_cautions(["계란"], [lysozyme_syrup])[9]
 
 
@@ -380,8 +373,79 @@ def test_generate_guide_turns_on_pharmacist_check_from_permit_info(monkeypatch: 
     cards = {c["medication_id"]: c for c in guide["medications"]}
     mucov, anycef = cards[MID[MUCOV]], cards[MID[ANYCEF]]
     assert mucov["pharmacist_check"]["needed"] is True
-    assert mucov["pharmacist_check"]["reason"].startswith("과당불내성: 식약처 허가정보에 금기·주의로 적혀 있어요.")
+    assert mucov["pharmacist_check"]["reason"].startswith("과당불내성: 식약처 허가정보에 금기·주의로 적혀 있어요")
     assert mucov["cautions"] == ["식약처 허가정보: “과당 불내성의 유전적 소인을 가진 환자(소르비톨 함유제제에 한함)”"]
     assert anycef["pharmacist_check"] == {"needed": False, "reason": None}
     applied = next(p for p in guide["basis"]["personalization"] if p["factor"] == "알레르기")["applied"]
     assert "식약처 허가정보" in applied and "확인하지 못한" not in applied
+
+
+# ------------------------------------------------------------------ PR #88 리뷰 회귀
+
+
+def test_same_ingredient_allergy_is_not_hidden_by_excipient_rule() -> None:
+    """리뷰 1번: ['이부프로펜', '과당불내성'] + 어린이부루펜시럽 → 약 성분 알레르기 경고가 첨가제 불내성 경고에 가려지면 안 된다.
+
+    어린이부루펜시럽 198601920: 주성분 이부프로펜, 첨가제 D-소르비톨액. 먼저 맞은 규칙 하나만 보이므로
+    같은 성분(SAME_INGREDIENT_RULE)을 허가정보(첨가제) 규칙보다 먼저 본다.
+    """
+    meds = [med(KIDS_BRUFEN, ingredient="ibuprofen")]
+    same_ingredient = "이부프로펜 알레르기: 같은 성분이 들어 있는 약이에요"
+    for allergies in (["이부프로펜", "과당불내성"], ["과당불내성", "이부프로펜"], ["이부프로펜"]):
+        assert generator.allergy_flags(allergies, meds) == {MID[KIDS_BRUFEN]: same_ingredient}
+        assert generator.allergy_cautions(allergies, meds)[MID[KIDS_BRUFEN]].startswith(
+            "이부프로펜 알레르기가 있다고 입력한 성분이 들어 있는 약이에요."
+        )
+        assert generator.allergy_hit_words(allergies, meds) == ["이부프로펜"]
+    # 과당불내성만 있으면 첨가제 규칙이 그대로 걸린다 (이유는 30자 안팎)
+    assert generator.allergy_flags(["과당불내성"], meds) == {
+        MID[KIDS_BRUFEN]: "과당불내성: 첨가제에 D-소르비톨액이 있어요"
+    }
+
+
+def _egg_llm(system: str, user: str) -> dict[str, Any]:
+    return {
+        "summary": "오늘 처방은 약 1가지예요.",
+        "medications": [
+            {
+                "medication_id": 8,
+                "purpose": "처방받은 약",
+                "how_to_give": ["정해진 양을 먹이세요."],
+                "cautions": [],
+                "common_side_effects": [],
+                "storage": None,
+                "pharmacist_check_needed": True,
+                "pharmacist_check_reason": "계란 알레르기 아이는 이 약을 피하세요",  # 참고자료에 계란이 없다
+            }
+        ],
+        "home_care_picks": [],
+    }
+
+
+def test_unchecked_drug_still_drops_unsupported_llm_allergy_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    """리뷰 3번: 계란 + 허가정보 없는 약 → LLM이 근거 없이 쓴 계란 이유는 지우고, 코드의 '확인 못 함' 이유는 남긴다.
+
+    '확인 못 함'(UNCHECKED_RULE)은 걸린 것이 아니라서 drop_unsupported_allergy_reasons를 건너뛰지 않는다 (#88 전과 같게).
+    """
+    monkeypatch.setattr(allergy_permit_facts, "fetch_facts", facts)
+    compounded = {"medication_id": 8, "name": "조제산제", "dose_per_time": 1, "unit": "포", "daily_count": 3,
+                  "total_days": 3, "as_needed": False, "max_daily_count": None, "usage": "식후 30분",
+                  "route": "ORAL", "dosage_form": "POWDER"}  # fmt: skip
+    guide = generate_guide(
+        {"birth_date": "2022-01-01", "allergies": "계란"},
+        {"prescription_id": 1, "prescription_date": "2026-12-03", "diagnosis_user_input": "기침감기"},
+        [compounded],
+        references={8: "[출처: 식약처 허가 사용상의 주의사항, 품목기준코드 000000000] 효능: 기침"},
+        call_llm=_egg_llm,
+    )
+    check = guide["medications"][0]["pharmacist_check"]
+    assert check["needed"] is True
+    assert check["reason"] == "계란: 앱이 이 약의 첨가제를 확인하지 못했어요. 약사에게 꼭 알려 주세요."
+
+
+def test_rule_medication_ids_skip_notice_only() -> None:
+    """drop_unsupported_allergy_reasons가 건너뛰는 약: 규칙에 걸린 약만. '확인 못 함' 안내만 붙은 약은 넣지 않는다."""
+    compounded = {"medication_id": 8, "name": "조제산제", "route": "내복", "ingredient": None, ALLERGY_FACTS_KEY: None}
+    meds = [compounded, med(LYSOZYME)]
+    assert set(generator.allergy_flags(["계란"], meds)) == {8, MID[LYSOZYME]}
+    assert generator.allergy_rule_medication_ids(["계란"], meds) == {MID[LYSOZYME]}

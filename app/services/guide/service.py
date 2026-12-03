@@ -27,6 +27,7 @@ from app.services.guide.generator import (
     allergy_flags,
     allergy_hit_words,
     allergy_list,
+    allergy_rule_medication_ids,
     generate,
     load,
     prepare_child,
@@ -228,7 +229,13 @@ def generate_guide(
     # 처방전 용법에 인쇄된 보관(냉장보관 등)과 다른 보관 온도 문장은 뺀다 (보관 칸 자체는 normalize_medication이 채운다)
     guide = drop_storage_sentences_unlike_usage(guide, meds)
     guide = drop_storage_from_cautions(guide, meds)
-    guide = drop_unsupported_allergy_reasons(guide, allergies, references, set(allergy_flags(allergies, meds)))
+    guide = drop_unsupported_allergy_reasons(
+        guide,
+        allergies,
+        references,
+        allergy_rule_medication_ids(allergies, meds),
+        code_reasons=allergy_flags(allergies, meds),
+    )
     guide = drop_prescribed_conditions(guide)
     age_months = prepare_child(child, prescription.get("prescription_date"))["age_months"]
     guide = drop_inapplicable_age_conditions(guide, age_months)
@@ -634,7 +641,11 @@ _DRUG_ALLERGY_WORDS = ("알레르기", "과민")
 
 
 def drop_unsupported_allergy_reasons(
-    guide: dict[str, Any], allergies: list[str], references: dict[int, str], rule_medication_ids: set[int]
+    guide: dict[str, Any],
+    allergies: list[str],
+    references: dict[int, str],
+    rule_medication_ids: set[int],
+    code_reasons: dict[int, str] | None = None,
 ) -> dict[str, Any]:
     """LLM이 근거 없이 붙인 알레르기 약사 확인 이유를 뺀다 (페니실린 알레르기인데 지사제·정장제에도 붙던 문제).
 
@@ -642,18 +653,29 @@ def drop_unsupported_allergy_reasons(
     ② 그 약의 참고자료에 아이 알레르기 낱말이 직접 있거나, 참고자료 성분(영어 key)에 그 알레르기 성분이 들어 있을 때만
     남긴다 (성분 비교는 알레르기 규칙과 같은 generator.allergy_entry_hits_ingredient). 남는 이유가 없으면 약사 확인을 끈다.
     아이 알레르기 이름 없이 '알레르기'만 든 이유는 일반 약 알레르기 확인으로 보고, 참고자료에 알레르기·과민 내용이 있으면 남긴다.
+    rule_medication_ids: 규칙에 걸린 약 (generator.allergy_rule_medication_ids — '확인 못 함' 안내만 붙은 약은 빠짐).
+    code_reasons: 코드가 붙인 알레르기 이유 (generator.allergy_flags). '계란: 앱이 이 약의 첨가제를 확인하지 못했어요'처럼
+    알레르기 이름이 든 코드 이유는 참고자료에 그 낱말이 없어도 남긴다 (LLM 이유만 거른다).
     """
     words = [a for a in allergies if a]
     if not words:
         return guide
+    code_reasons = code_reasons or {}
     for card in guide.get("medications", []):
         mid = card.get("medication_id")
         if mid in rule_medication_ids:
             continue
         ref = references.get(mid, "")
         ref_ingredient = ingredient_from_reference(ref)
+        code = code_reasons.get(mid)
+        # assemble()이 80자로 자른 첫 이유도 코드 이유로 본다
+        own = {code, code[:REASON_MAX].strip()} if code else set()
 
-        def supported(part: str, ref: str = ref, ref_ingredient: str | None = ref_ingredient) -> bool:
+        def supported(
+            part: str, ref: str = ref, ref_ingredient: str | None = ref_ingredient, own: set[str] = own
+        ) -> bool:
+            if part in own:
+                return True  # 코드가 붙인 이유 ('확인 못 함' 안내)
             named = [a for a in words if a in part]
             if named:  # 아이 알레르기를 콕 집은 이유: 약 정보에 그 알레르기(글자 또는 같은 성분)가 있어야 남긴다
                 # 참고자료 성분은 영어(ibuprofen)라 한글 알레르기(이부프로펜)는 성분 key로도 본다 (2026-12-03 점검)
