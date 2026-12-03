@@ -123,3 +123,46 @@ def test_stye_guide_life_uses_kdca_quotes_without_notes():
     life = build_life(guide)
     assert sum(1 for t in life if t in {i["text"] for i in items}) == 4
     assert any("질병관리청" in c for c in guide["verification"]["checks"])
+    # 열 자료의 공통 관찰 문장이 다래끼 생활 습관에 끼지 않는다 (앱 테스트 12-02)
+    assert guide["focus_points"] == []
+    assert not any("축 늘어" in t or "끙끙" in t for t in life)
+
+
+def _stye_rx() -> tuple[dict, dict]:
+    child = {"birth_date": "2017-11-01", "allergies": ""}
+    rx = {
+        "prescription_id": 99,
+        "prescription_date": "2026-12-02",
+        "diagnosis_user_input": "다래끼",
+        "diagnosis_extracted": "H001",
+    }
+    return child, rx
+
+
+def _no_llm(_s: str, _u: str) -> str:
+    raise ValueError("LLM 없이 기본 가이드")
+
+
+def test_stye_with_fever_medicine_keeps_observe_point():
+    """해열제가 같이 처방되면 관찰 문장은 이 아이에게 맞는 안내라 남긴다."""
+    child, rx = _stye_rx()
+    meds = [
+        {"medication_id": 1, "name": "타이레놀현탁액", "ingredient": "acetaminophen", "dose_per_time": 5, "unit": "mL",
+         "daily_count": 3, "total_days": 3, "route": "ORAL", "dosage_form": "SYRUP", "usage": "열날 때"},
+    ]  # fmt: skip
+    guide = service.generate_guide(child, rx, meds, references={}, call_llm=_no_llm)
+    assert guide["home_care"]["template_id"] == "KDCA-5265"
+    assert [f["id"] for f in guide["focus_points"]] == ["common.focus.observe"]
+
+
+def test_other_disease_without_kdca_document_still_uses_common_point():
+    """원문이 없는 병(연결표 none)은 지금처럼 공통 관찰 문장이라도 보여 준다."""
+    child, rx = _stye_rx()
+    rx["diagnosis_extracted"] = "R10"
+    meds = [
+        {"medication_id": 1, "name": "어떤약정", "dose_per_time": 1, "unit": "정", "daily_count": 2,
+         "total_days": 3, "route": "ORAL", "dosage_form": "TABLET", "usage": "아침·저녁"},
+    ]  # fmt: skip
+    guide = service.generate_guide(child, rx, meds, references={}, call_llm=_no_llm)
+    assert guide["home_care"]["template_id"] == "none"
+    assert [f["id"] for f in guide["focus_points"]] == ["common.focus.observe"]

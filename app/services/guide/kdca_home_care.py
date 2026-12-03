@@ -27,8 +27,10 @@ KDCA_VIEW_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo
 USE_SECTIONS: dict[str, tuple[str, str]] = {
     "요약문": ("summary", "꼭 기억할 것"),
     "개요-경과 및 예후": ("course", "회복 과정"),
+    "경과 및 예후": ("course", "회복 과정"),  # 건강정보 API는 하위 절 이름만 준다 (웹은 '개요-경과 및 예후')
     "치료": ("home", "집에서 돌보기"),
     "치료-비약물 치료": ("home", "집에서 돌보기"),
+    "비약물 치료": ("home", "집에서 돌보기"),
     "자가 관리": ("home", "집에서 돌보기"),
     "생활습관 관리": ("home", "집에서 돌보기"),
     "위험요인 및 예방": ("prevention", "예방"),

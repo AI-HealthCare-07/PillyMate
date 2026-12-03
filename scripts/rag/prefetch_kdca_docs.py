@@ -6,8 +6,10 @@
 
 - 가이드는 이 파일만 본다 (생성할 때 질병관리청에 묻지 않는다). 원문을 고치지 않고 인용하기 때문에 절 글을 그대로 둔다.
 - 받는 곳: KDCA_HEALTH_API_KEY가 있으면 건강정보 API(활용 가이드 KDCA17-HEALTH-API01), 없으면 공개 웹 페이지.
-  두 곳 모두 같은 문서를 절 이름(요약문·치료·위험요인 및 예방 …) + 절 글로 준다. 웹 페이지는 키 승인 전 개발용이다.
-  API 쪽은 활용 가이드의 응답 예시(CNTNTS_CL_NM·CNTNTS_CL_CN)대로 짰고, 키가 나오면 실제 응답으로 확인해야 한다.
+  두 곳 모두 같은 문서를 절 이름(요약문·치료·위험요인 및 예방 …) + 절 글로 준다.
+  API는 하위 절 이름만 준다('경과 및 예후'). 웹은 '개요-경과 및 예후'. 둘 다 USE_SECTIONS에 있다.
+- 토큰: 승인 화면에는 콘텐츠마다 토큰이 보이지만, 그중 하나로 모든 문서가 받아진다 (12-03 확인: 5265 토큰으로 5266·5423·6951).
+  서버는 이 키가 필요 없다 (가이드는 미리 받은 파일만 본다).
 - 생활 안내에 쓰는 절만 저장한다 (app/services/guide/kdca_home_care.py의 USE_SECTIONS + 연결표 focus.sections).
 - 라이선스: 공공누리 제4유형(출처표시·상업적 이용금지·변경금지). 저장한 글은 고치지 않는다.
 
@@ -21,9 +23,11 @@ import datetime as dt
 import html
 import json
 import re
+import ssl
 import sys
 import time
 import xml.etree.ElementTree as ET
+from functools import cache
 from pathlib import Path
 
 import httpx
@@ -35,7 +39,7 @@ from app.services.guide.kdca_doc_map import MAP_PATH  # noqa: E402
 from app.services.guide.kdca_home_care import KDCA_VIEW_URL, PREFETCHED_PATH, USE_SECTIONS  # noqa: E402
 from app.services.guide.mfds_drug_info_api import decoded  # noqa: E402
 
-API_URL = "http://api.kdca.go.kr/api/provide/healthInfo"
+API_URL = "https://api.kdca.go.kr/api/provide/healthInfo"  # 가이드의 http 주소는 https로 301
 
 
 def _clean(fragment: str) -> str:
@@ -78,13 +82,24 @@ def sections_from_api(xml_text: str) -> tuple[str, list[dict]]:
     return title, sections
 
 
+@cache
+def api_client() -> httpx.Client:
+    """건강정보 API 전용 연결. 서버가 옛 TLS 재협상을 써서 OpenSSL 3 기본값으로는
+    'UNSAFE_LEGACY_RENEGOTIATION_DISABLED'로 끊긴다 (12-03 확인). 인증서 검증은 그대로 두고 이 주소에만 허용한다."""
+    ctx = ssl.create_default_context()
+    ctx.options |= ssl.OP_LEGACY_SERVER_CONNECT
+    return httpx.Client(timeout=30, verify=ctx)
+
+
 def fetch(client: httpx.Client, sn: int) -> tuple[str, list[dict], str]:
     key = decoded(config.KDCA_HEALTH_API_KEY)
     if key:
-        res = client.get(API_URL, params={"TOKEN": key, "cntntsSn": sn})
+        res = api_client().get(API_URL, params={"TOKEN": key, "cntntsSn": sn})
         res.raise_for_status()
         title, sections = sections_from_api(res.text)
-        return title, sections, "api"
+        if sections:
+            return title, sections, "api"
+        # S001인데 본문 절이 비어 오는 문서가 있다 (12-03: 6784 천식). 그때는 공개 웹 페이지로 받는다
     res = client.get(KDCA_VIEW_URL.format(sn=sn))
     res.raise_for_status()
     title, sections = sections_from_web(res.text)
@@ -106,10 +121,24 @@ def wanted_docs() -> dict[int, set[str]]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--only", type=int, help="이 문서 하나만 받아서 절 이름만 보여 준다 (파일은 쓰지 않음)")
     args = ap.parse_args()
     wanted = wanted_docs()
     if args.dry_run:
-        print(f"받을 문서 {len(wanted)}개: {list(wanted)}")
+        origin = "API" if config.KDCA_HEALTH_API_KEY else "웹 페이지"
+        print(f"받을 문서 {len(wanted)}개 ({origin}): {list(wanted)}")
+        return
+    if args.only:
+        try:
+            with httpx.Client(timeout=30) as client:
+                title, sections, origin = fetch(client, args.only)
+        except httpx.HTTPStatusError as e:  # 오류 문장에 TOKEN이 든 주소가 있어 그대로 찍지 않는다
+            sys.exit(f"{args.only}: HTTP {e.response.status_code}")
+        except RuntimeError as e:  # API 오류 코드·메시지 (토큰은 들어 있지 않다)
+            sys.exit(f"{args.only}: {e}")
+        except (httpx.HTTPError, ET.ParseError) as e:
+            sys.exit(f"{args.only}: 실패 ({type(e).__name__})")
+        print(f"{args.only} {title} ({origin}): 절 {[s['name'] for s in sections]}")
         return
     docs, failed = {}, []
     with httpx.Client(timeout=30) as client:
