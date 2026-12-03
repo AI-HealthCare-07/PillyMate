@@ -31,7 +31,7 @@ from typing import Any
 
 from app.dtos.chat import ChatTurn
 from app.services.chat import bot
-from app.services.chat.bot import answer_chat, current_child_info, emergency_level
+from app.services.chat.bot import answer_chat, current_child_info, emergency_level, has_inhaler
 from app.services.guide import llm_client
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
@@ -169,7 +169,7 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
         _append(out / "errors.jsonl", {"id": case["id"], "rep": rep, "error": repr(e), "usage": _usage(_local.calls)})
         return f"{case['id']} rep{rep}: 오류 {e!r}"
     latency = time.perf_counter() - start
-    res["level"] = emergency_level(case["question"])
+    res["level"] = emergency_level(case["question"], has_inhaler(gc["medications"]))
     checks = check_answer(case, gc, res)
     (out / "traces").mkdir(exist_ok=True)
     (out / "traces" / f"{case['id']}_rep{rep}.json").write_text(

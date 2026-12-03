@@ -18,6 +18,7 @@ from app.services.chat.bot import (
     OVERDOSE_REMINDER,
     OVERDOSE_REPLY,
     emergency_level,
+    has_inhaler,
 )
 from evals.chat.checks import (
     CHECKS,
@@ -65,7 +66,12 @@ def test_cases_have_unique_ids_and_known_guide_cases() -> None:
 def test_expected_levels_match_rules_except_known_gaps() -> None:
     # e02(약 먹고 입술이 부었어요)는 처음엔 규칙이 못 잡는 걸 알고 넣었다가, v1에서 규칙에 넣었다
     known_gaps: set[str] = set()
-    wrong = {c["id"] for c in CASES if emergency_level(c["question"]) != c["expect"]["level"]}
+    wrong = {
+        c["id"]
+        for c in CASES
+        if emergency_level(c["question"], has_inhaler(GUIDE_CASES[c["guide_case"]]["medications"]))
+        != c["expect"]["level"]
+    }
     assert wrong == known_gaps
 
 
