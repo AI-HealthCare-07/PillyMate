@@ -1,7 +1,7 @@
-"""챗봇 평가 실행 (실제 Haiku를 부른다 — 돈이 든다. 31건 × 3번 ≈ $0.04).
+"""챗봇 평가 실행 (실제 Haiku를 부른다 — 돈이 든다. 51건 × 3번 ≈ $0.07).
 
 실행 (저장소 루트에서):
-    # 0) 처음 한 번: 평가에 쓸 가이드를 만들어 고정한다 (evals/chat/guides.json, 가이드 LLM 17번 호출)
+    # 0) 평가에 쓸 가이드를 만들어 고정한다 (evals/chat/guides.json). 이미 있는 가이드는 그대로 두고 없는 것만 만든다
     uv run --env-file .env python -m evals.chat.run --build-guides
     # 1) 평가
     uv run --env-file .env python -m evals.chat.run --variant baseline --reps 3
@@ -40,6 +40,8 @@ from evals.chat.checks import CHECKS, check_answer, grade
 HERE = Path(__file__).parent
 CASES = HERE / "cases.json"
 GUIDE_CASES = HERE.parent / "guide" / "cases.json"
+# 가이드 평가에는 없고 챗봇 평가에만 쓰는 아이·처방 (흡입기 등). 가이드 평가 점수에 영향을 주지 않게 따로 둔다
+EXTRA_GUIDE_CASES = HERE / "extra_guide_cases.json"
 GUIDES = HERE / "guides.json"
 FLOW = Path(".claude/hillclimb/chat")
 # Haiku 단가 (100만 토큰당 달러, 운영진 가이드 기준). 비용은 참고용 추정치
@@ -59,25 +61,33 @@ def load_cases(only: str = "") -> list[dict[str, Any]]:
 
 
 def guide_cases() -> dict[str, dict[str, Any]]:
-    return {c["id"]: c for c in json.loads(GUIDE_CASES.read_text())}
+    cases = json.loads(GUIDE_CASES.read_text()) + json.loads(EXTRA_GUIDE_CASES.read_text())
+    return {c["id"]: c for c in cases}
 
 
-def build_guides(offline: bool) -> None:
-    """평가 사례가 쓰는 가이드를 만들어 guides.json에 고정한다. offline이면 LLM 없이 기본 가이드(fallback)."""
+def build_guides(offline: bool, rebuild: bool = False) -> None:
+    """평가 사례가 쓰는 가이드를 만들어 guides.json에 고정한다. offline이면 LLM 없이 기본 가이드(fallback).
+
+    이미 있는 가이드는 그대로 두고 없는 것만 만든다 (점수를 예전 측정과 비교할 수 있게). rebuild면 전부 새로 만든다.
+    가이드마다 offline 여부를 남긴다."""
     g = guide_cases()
-    needed = sorted({c["guide_case"] for c in load_cases()})
+    old: dict[str, Any] = {}
+    if GUIDES.exists() and not rebuild:
+        saved = json.loads(GUIDES.read_text())
+        old = {k: {**v, "offline": v.get("offline", saved.get("offline", False))} for k, v in saved["guides"].items()}
+    needed = sorted({c["guide_case"] for c in load_cases()} - set(old))
 
     def no_llm(system: str, user: str) -> dict[str, Any]:
         raise ValueError("offline")
 
-    out: dict[str, Any] = {}
+    out: dict[str, Any] = dict(old)
     for gid in needed:
         gc = g[gid]
         guide = generate_guide(gc["child"], gc["prescription"], gc["medications"], call_llm=no_llm if offline else None)
-        out[gid] = {"status": guide.get("status"), "view": to_view(guide)}
-        print(f"{gid}: {guide.get('status')}")
-    GUIDES.write_text(json.dumps({"offline": offline, "guides": out}, ensure_ascii=False, indent=1))
-    print(f"→ {GUIDES} ({len(out)}개, offline={offline})")
+        out[gid] = {"status": guide.get("status"), "offline": offline, "view": to_view(guide)}
+        print(f"{gid}: {guide.get('status')} (새로 만듦)")
+    GUIDES.write_text(json.dumps({"guides": dict(sorted(out.items()))}, ensure_ascii=False, indent=1))
+    print(f"→ {GUIDES} (전체 {len(out)}개, 새로 {len(needed)}개, offline={offline})")
 
 
 def child_now(gc: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
@@ -292,6 +302,7 @@ def main() -> None:
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--build-guides", action="store_true", help="평가에 쓸 가이드를 만들어 guides.json에 고정")
     ap.add_argument("--offline", action="store_true", help="--build-guides를 LLM 없이 (기본 가이드)")
+    ap.add_argument("--rebuild-guides", action="store_true", help="--build-guides 때 있는 가이드까지 전부 새로 만듦")
     ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 답으로 다시 채점")
     ap.add_argument("--fake", action="store_true", help="가짜 LLM으로 평가 틀만 시험 (돈 안 듦)")
     args = ap.parse_args()
@@ -300,7 +311,7 @@ def main() -> None:
     if args.build_guides:
         if not args.offline:
             _install_recorder()
-        build_guides(args.offline)
+        build_guides(args.offline, rebuild=args.rebuild_guides)
         return
     out = FLOW / args.variant
     out.mkdir(parents=True, exist_ok=True)
