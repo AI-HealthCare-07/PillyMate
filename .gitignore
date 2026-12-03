@@ -20,3 +20,6 @@ node_modules/
 
 # 로컬 이미지 저장소 (STORAGE_BACKEND=local)
 .local_storage/
+
+# 개인 소장 문서 (공개하지 않음)
+docs/private/
