@@ -394,7 +394,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   // 이 처방에서 보호자가 이미 고친 값(화면을 옮겼다 왔을 때)이 있으면 그 값으로 시작해요.
   // 화면을 열 때 한 번만 읽어요. 렌더마다 읽으면 확정 뒤 지운 값이 '이어서 보여 준 값'으로 바뀌며 다시 저장돼요.
   const [edits] = useState(() => getConfirmEdits(prescriptionId));
-  const { recordPrescription, visitsOf, deletePrescription } = useRecords();
+  const { recordPrescription, visitsOf, deletePrescription, serverLoaded, reloadServer } = useRecords();
   const navigate = useNavigate();
   const { child: selectedChild, childList } = useSelectedChild();
   // 처방의 주인 아이 — 위 칩에서 다른 아이를 골라도 이 처방은 원래 아이 것이에요.
@@ -587,7 +587,13 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     }
 
     // 같은 아이에게 이미 확정된 처방 중 겹쳐 보이는 것이 있으면 먼저 물어봐요(같은 처방이 두 번 확정돼 복약 일정·알림이 두 배가 되지 않게).
-    if (!skipOverlapCheck && child) {
+    if (!skipOverlapCheck) {
+      // 이전 처방을 아직 못 받았으면(새로고침 직후, 불러오기 실패) '겹치는 처방 없음'으로 보지 않고 다시 받아요.
+      if (!child || !serverLoaded) {
+        if (!serverLoaded) reloadServer();
+        fail('이전 처방 기록을 불러오는 중이에요. 잠시 후 다시 눌러 주세요.');
+        return;
+      }
       const found = findOverlaps(visitsOf(child.id), { prescriptionId, date, hospital: ocr.hospital, meds });
       if (found.length) {
         setOverlaps(found);
