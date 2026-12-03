@@ -152,6 +152,27 @@ def test_otitis_and_enteritis_moved_sentences_still_show():
     assert _text("enteritis", "ent.blood_black") in enteritis["warning_signs"]["go_to_er"]
 
 
+# 템플릿(DATA-REF-006)에서 표(DATA-REF-008)로 옮긴 문장이 있는 질환군: 템플릿 → 표의 병.
+# 템플릿 match_user_input으로 질환군이 정해지는 입력이면 옮긴 문장도 그대로 나와야 한다 (PR #91 리뷰: '설사'·'토해요').
+MOVED_FROM_TEMPLATE = {"DATA-REF-006_enteritis.json": "enteritis", "DATA-REF-006_otitis_sinusitis.json": "otitis"}
+# 부비동염·축농증: 옮긴 문장(om.ear_discharge, 귀 고름)이 중이염 신호라 중이염 표 전체를 붙이지 않는다
+NOT_THE_SAME_DISEASE = {"부비동염", "축농증"}
+
+
+@pytest.mark.parametrize(("template", "disease"), MOVED_FROM_TEMPLATE.items())
+def test_template_words_all_find_the_moved_disease(template: str, disease: str):
+    words = generator.load(template)["match_user_input"]
+    table_words = TABLE["diseases"][disease]["words"]
+    missing = [w for w in words if w not in NOT_THE_SAME_DISEASE and w.replace(" ", "") not in table_words]
+    assert missing == []
+
+
+@pytest.mark.parametrize("name", ["설사", "토해요"])
+def test_symptom_words_still_get_dehydration_sentence(name: str):
+    guide = _guide(name)
+    assert _text("enteritis", "ent.severe_dehyd") in guide["warning_signs"]["see_doctor"]
+
+
 def test_second_disease_also_gets_its_signs():
     # 생활 안내는 첫 질환군(중이염) 하나지만, 위험 신호는 장염 것도 붙는다
     guide = _guide("중이염, 장염")
