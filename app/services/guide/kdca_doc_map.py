@@ -1,7 +1,7 @@
 """질병분류기호(KCD) → 질병관리청 국가건강정보포털 문서 번호(cntntsSn).
 
 연결표: app/data/kcd_kdca_map.json (코드가 읽는 값만)
-왜 그렇게 정했는지: docs/질병관리청 문서 연결표 검수_12-02.md
+왜 그렇게 정했는지: docs/references/질병관리청 문서 연결표 검수_12-02.md
 
 match 값
 - exact: 같은 병을 다루는 문서
