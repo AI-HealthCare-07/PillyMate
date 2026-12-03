@@ -472,10 +472,19 @@ def as_check(action: str) -> str:
 
 
 def pick_focus_points(
-    group: str, age_m: int, med_classes: dict[str, list[str]], symptoms: str, focus_tpl: dict
+    group: str,
+    age_m: int,
+    med_classes: dict[str, list[str]],
+    symptoms: str,
+    focus_tpl: dict,
+    common_only_if_relevant: bool = False,
 ) -> list[dict]:
     """오늘의 관리 포인트 최대 3개 (생활 관리만). 점수 = 기본 순서 + 처방 약 계열(+2) + 보호자 입력 증상(+3).
-    각 포인트에 '왜 이 아이에게 이것을 골랐는지'(reason_for_child)를 코드가 적는다."""
+    각 포인트에 '왜 이 아이에게 이것을 골랐는지'(reason_for_child)를 코드가 적는다.
+
+    common_only_if_relevant: 공통 항목은 처방 약 계열·입력 증상이 맞을 때만 쓴다.
+    질병관리청 원문 생활 안내가 있는 병(다래끼 등)에 열 자료의 관찰 문장('축 늘어지는지')이 끼던 문제 (앱 테스트 12-02).
+    """
     groups = focus_tpl.get("groups", {})
     own = [(it, False) for it in groups.get(group, [])]
     common = [(it, True) for it in groups.get("common", [])]
@@ -494,6 +503,8 @@ def pick_focus_points(
             joined = "·".join(hit_med)
             reasons.append(f"오늘 처방에 {joined}{_i_ga(joined)} 있어 함께 챙기면 좋아요")
         if not reasons:
+            if is_common and common_only_if_relevant:
+                continue
             reasons.append(
                 "모든 아이에게 공통으로 안내하는 항목이에요"
                 if is_common
@@ -691,7 +702,8 @@ def assemble(  # noqa: C901
         use(i["source"], "생활 안내", i.get("needs_review", False))
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
-    focus = pick_focus_points(disease_group, age_m, med_classes, symptoms, focus_tpl)
+    kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
+    focus = pick_focus_points(disease_group, age_m, med_classes, symptoms, focus_tpl, kdca_quotes)
     for f in focus:
         use(f["source"], "관리 포인트", f.pop("_needs_review"))
 
