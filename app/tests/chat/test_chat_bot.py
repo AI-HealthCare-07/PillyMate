@@ -12,6 +12,7 @@ from app.services.chat.bot import (
     MAX_HISTORY,
     MAX_PAST_PRESCRIPTIONS,
     MAYBE_EMERGENCY_NOTE,
+    OVERDOSE_REPLY,
     PAST_PRESCRIPTION_FIELDS,
     SAFETY_NOTES,
     SYSTEM_PROMPT,
@@ -21,6 +22,7 @@ from app.services.chat.bot import (
     current_child_info,
     emergency_level,
     is_emergency,
+    mentions_overdose,
 )
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
@@ -120,7 +122,8 @@ class FakeLLM:
 def test_emergency_skips_llm(text):
     llm = FakeLLM("무시됨", "general")
     out = answer_chat(GUIDE, RX, text, call_llm=llm)
-    assert out == {"reply": EMERGENCY_REPLY, "category": "emergency", "needs_professional": True}
+    want = OVERDOSE_REPLY if mentions_overdose(text) else EMERGENCY_REPLY  # 과다복용은 전용 안내
+    assert out == {"reply": want, "category": "emergency", "needs_professional": True}
     assert llm.calls == []  # LLM을 부르지 않음
 
 
@@ -189,8 +192,11 @@ def test_maybe_emergency_note_not_repeated_when_llm_already_mentions_119():
 
 
 def test_maybe_emergency_becomes_emergency_when_llm_says_so():
-    out = answer_chat(GUIDE, RX, "경련하면 어떻게 해요?", call_llm=FakeLLM("무시됨", "emergency"))
-    assert out == {"reply": EMERGENCY_REPLY, "category": "emergency", "needs_professional": True}
+    """LLM이 응급으로 고르면 LLM 답(질문에 대한 답)을 살리고 119 안내를 붙인다 (전에는 답을 버렸다)."""
+    answer = "열이 날 때 경련이 오면 아이를 옆으로 눕혀 주세요."
+    out = answer_chat(GUIDE, RX, "경련하면 어떻게 해요?", call_llm=FakeLLM(answer, "emergency"))
+    assert out["category"] == "emergency" and out["needs_professional"] is True
+    assert out["reply"] == f"{answer}\n\n{MAYBE_EMERGENCY_NOTE}"
 
 
 def test_normal_question_gets_no_119_note():
@@ -226,7 +232,8 @@ def test_dose_change_and_diagnosis_get_safety_note():
     assert diag["reply"].endswith(SAFETY_NOTES["diagnosis"])
 
 
-def test_llm_emergency_category_replaced():
+def test_llm_emergency_with_reassurance_uses_fixed_reply():
+    """응급으로 고르고도 '괜찮아요'처럼 안심시키면 그 답은 버리고 정해진 응급 안내를 쓴다."""
     out = answer_chat(GUIDE, RX, "애가 이상해요", call_llm=FakeLLM("괜찮아요", "emergency"))
     assert out["reply"] == EMERGENCY_REPLY
 
