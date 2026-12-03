@@ -3,7 +3,7 @@
 이름 낱말('챔프'·'맥시부펜' 등)로 성분 하나를 고르면 감기약 복합제가 엉뚱한 성분으로 잡혔다.
   - 챔프코프액: 아세트아미노펜이 없는데 acetaminophen → 아세트아미노펜 알레르기 경고·해열제 팁이 잘못 붙음
   - 맥시부펜콜드연질캡슐: 이부프로펜이 들었는데 dexibuprofen → 이부프로펜 알레르기를 놓침
-같은 제품으로 찾은 허가 품목(drug_reference.SAME_PRODUCT_LOOKUPS)의 성분이 2개 이상이면 복합 key를 쓴다
+같은 제품으로 찾은 허가 품목(permit_ingredient_index.is_same_product_lookup)의 성분이 2개 이상이면 복합 key를 쓴다
 (service.permit_combination_ingredient).
 """
 

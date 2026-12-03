@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from app.services.guide.drug_reference import SAME_PRODUCT_LOOKUPS, build_references_with_report
+from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.generator import (
     TEMPLATE_DIR,
     CallLLM,
@@ -31,7 +31,12 @@ from app.services.guide.generator import (
     prepare_child,
 )
 from app.services.guide.merge import INGREDIENT_RULES, NAME_PREFIX_ONLY_WORDS, ingredient_of
-from app.services.guide.permit_ingredient_index import default_permit_index, form_word, ingredient_key
+from app.services.guide.permit_ingredient_index import (
+    default_permit_index,
+    form_word,
+    ingredient_key,
+    is_same_product_lookup,
+)
 from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
@@ -134,15 +139,14 @@ def combination_ingredient_key(permit_ingredients: Iterable[str]) -> str:
 def permit_combination_ingredient(m: dict[str, Any]) -> str | None:
     """같은 제품으로 찾은 허가 품목의 성분이 2개 이상이면 복합 성분 key, 아니면 None (이름 낱말로 찾는다).
 
-    같은 제품으로 보는 것은 고른 제품·보험코드·이름 정확히 일치로 찾았을 때만 (drug_reference.SAME_PRODUCT_LOOKUPS).
-    상표·회사명으로 찾은 품목은 다른 제품이 섞일 수 있어 쓰지 않는다.
+    같은 제품 판단은 permit_ingredient_index.is_same_product_lookup (검수 전 정보·첨가제 허가정보와 같은 기준):
+    고른 제품·보험코드·이름 정확히 일치로 찾았을 때만. 상표·회사명으로 찾은 품목은 다른 제품이 섞일 수 있어 쓰지 않는다.
     보호자가 제품을 골랐는데(item_seq) 그 제품으로 찾지 못하면(허가 색인에 없는 품목) 쓰지 않는다.
     보험코드·이름으로 찾은 품목이 고른 제품과 다를 수 있다 (drug_reference도 고른 제품의 보험코드만 쓴다).
     성분이 1개인 약은 바꾸지 않는다 (허가 데이터의 성분 이름이 '덱시부프로펜디.씨.'처럼 덜 정리된 품목이 있다).
     """
     ingredients, _, how = default_permit_index().lookup(m)
-    picked_other_product = bool(str(m.get("item_seq") or "").strip()) and how != "seq"
-    if picked_other_product or how not in SAME_PRODUCT_LOOKUPS or not ingredients or len(ingredients) < 2:
+    if not is_same_product_lookup(m, how) or not ingredients or len(ingredients) < 2:
         return None
     return combination_ingredient_key(ingredients)
 
@@ -516,12 +520,38 @@ def _reason_parts(reason: str | None) -> list[str]:
     return [p.strip() for p in (reason or "").split(REASON_SEP) if p.strip()]
 
 
+# 코드 규칙 이유의 머리말: '이부프로펜 알레르기: …' (generator.allergy_flags가 '{머리말}: {이유}'로 만든다)
+_REASON_HEAD = re.compile(r"([^:;]{1,30}):\s+(.+)")
+
+
+def _shorter_forms(reason: str) -> list[str]:
+    """이유 하나 → 자리가 모자랄 때 차례로 넣어 볼 모양. 머리말이 있는 이유('○○ 알레르기: 문장. 문장.')는
+    머리말 + 첫 문장 → 머리말만으로 줄인다. 머리말이 없는 이유는 줄이지 않는다.
+
+    DUR·공식 정보 없음 짧은 문구(약 22자) 뒤에 긴 알레르기 이유가 통째로 빠지던 문제 (PR #88과 합쳐 본 2026-12-03 점검):
+    '식약처 DUR 12세 미만 연령 금기예요; 과당불내성: 식약처 허가정보 첨가제에 D-소르비톨액이 있어요.'처럼 줄여서 남긴다.
+    """
+    m = _REASON_HEAD.fullmatch(reason)
+    if not m:
+        return [reason]
+    head, body = m.group(1).strip(), m.group(2).strip()
+    first = _SENTENCE_END.split(body, maxsplit=1)[0]
+    return list(dict.fromkeys([reason, f"{head}: {first}", head]))
+
+
 def _join_reasons(parts: list[str]) -> str:
-    """이유들을 앞에서부터 80자 안에 들어가는 만큼 잇는다. 같은 이유는 한 번만. 첫 이유는 길어도 둔다."""
+    """이유들을 앞에서부터 80자 안에 들어가는 만큼 잇는다. 같은 이유는 한 번만. 첫 이유는 길어도 둔다.
+
+    뒤 이유가 그대로 들어가지 않으면 _shorter_forms로 줄여서 넣어 본다 (알레르기 같은 코드 규칙 이유가 빠지지 않게).
+    """
     out: list[str] = []
     for p in dict.fromkeys(parts):
-        if not out or len(REASON_SEP.join([*out, p])) <= REASON_MAX:
+        if not out:
             out.append(p)
+            continue
+        fit = next((f for f in _shorter_forms(p) if len(REASON_SEP.join([*out, f])) <= REASON_MAX), None)
+        if fit and fit not in out:
+            out.append(fit)
     return REASON_SEP.join(out)
 
 
