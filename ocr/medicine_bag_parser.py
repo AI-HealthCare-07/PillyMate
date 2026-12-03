@@ -7,7 +7,15 @@
 
 import re
 
-from ocr.text_layout_utils import average_confidence, build_rows, compact, to_boxes, to_number
+from ocr.text_layout_utils import (
+    average_confidence,
+    build_rows,
+    compact,
+    pieces_of,
+    span_confidence,
+    to_boxes,
+    to_number,
+)
 
 MONEY = re.compile(r"([\d,]+)\s*원")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -137,6 +145,9 @@ def read_receipt_table(lines, headers):
             "명칭": " ".join(b.text for b in parts),
             **{key: None for key, _ in columns},
             "신뢰도": average_confidence(parts),
+            # 칸별 신뢰도: 숫자는 그 칸에 붙인 상자 하나의 값 (아래에서 채운다)
+            "칸신뢰도": {key: None for key, _ in columns},
+            "글자상자": {"명칭": pieces_of(parts)},
         }
         for parts in names
     ]
@@ -150,6 +161,7 @@ def read_receipt_table(lines, headers):
         nearest = min(range(len(names)), key=distances.__getitem__)
         if distances[nearest] < 0.6 * gap and items[nearest][column] is None:
             items[nearest][column] = to_number(box.text)
+            items[nearest]["칸신뢰도"][column] = box.confidence
     return [item for item in items if item["투약량"] is not None]
 
 
@@ -218,6 +230,28 @@ def parse_as_needed_first_dose(text):
     }
 
 
+def dose_confidences(pieces):
+    """parse_dose와 같은 정규식으로 복용법 글자의 양·단위·횟수·일수 위치를 찾아, 그 글자를 만든 상자들의 최솟값.
+
+    pieces: 복용법 칸 상자 조각 (parse_dose에 넘긴 글자 = 조각 글자를 ' '로 이은 것).
+    """
+    text = " ".join(t for t, _ in pieces)
+    keys = ("1회용량", "단위", "1일횟수", "일수")
+    found = DOSE.search(text)
+    if found:
+        return {key: span_confidence(pieces, *found.span(group)) for group, key in enumerate(keys, start=1)}
+    found = AS_NEEDED_FIRST_DOSE.search(text)
+    if not found:
+        return dict.fromkeys(keys)
+    days = DOSE_DAYS.search(text, found.end())
+    return {
+        "1회용량": span_confidence(pieces, *found.span(1)),
+        "단위": span_confidence(pieces, *found.span(2)),
+        "1일횟수": None,
+        "일수": span_confidence(pieces, *days.span(1)) if days else None,
+    }
+
+
 def category_boxes(row):
     """'[항생제]' 또는 '[항생' '점안제]'처럼 나뉜 분류 글자 상자들."""
     for i, box in enumerate(row):
@@ -244,6 +278,18 @@ def guide_drugs(rows):
     return [read_guide_card(rows, start, end, warning_x) for start, end in zip(starts, ends, strict=True)]
 
 
+def split_lower_dose_rows(lower_rows):
+    """복약안내 칸 둘째 줄부터의 줄들 → (복용법이 이어지는 줄의 상자들, 보관 글자 줄들)."""
+    continued, storage = [], []
+    for boxes in lower_rows:
+        line = " ".join(b.text for b in boxes)
+        if DOSE_CONTINUATION.search(line):
+            continued += boxes
+        else:
+            storage.append(line)
+    return continued, storage
+
+
 def read_guide_card(rows, start, end, warning_x):
     """복약안내 표에서 약 하나의 카드(start 행부터 end 행 전까지)를 읽는다."""
     first = rows[start]
@@ -254,38 +300,39 @@ def read_guide_card(rows, start, end, warning_x):
     dose_x = dose_boxes[0].x0 - 10 if dose_boxes else warning_x
 
     name, looks, effect, warning = [], [], [], []
-    lower_dose_rows = {}  # 복약안내 칸 둘째 줄부터: 행 번호 → 글자들 (복용법이 이어지는 줄 또는 보관)
+    lower_dose_rows = {}  # 복약안내 칸 둘째 줄부터: 행 번호 → 상자들 (복용법이 이어지는 줄 또는 보관)
     for r in range(start, end):
         for b in rows[r]:
             if b.cx >= warning_x:
                 if len(b.text) > 1:  # 아이콘이 'p' 같은 글자로 읽힌 것은 버린다.
-                    warning.append(b.text)
+                    warning.append(b)
             elif b.x0 >= dose_x:
                 if r > start:
-                    lower_dose_rows.setdefault(r, []).append(b.text)
+                    lower_dose_rows.setdefault(r, []).append(b)
             elif b.x0 >= category.x0 - 10:
                 if b not in category_parts:
                     effect.append(b.text)
             else:
-                (name if r == start else looks).append(b.text)
+                (name if r == start else looks).append(b)
 
-    dose_lines = [" ".join(b.text for b in dose_boxes)]
-    storage = []
-    for texts in lower_dose_rows.values():
-        line = " ".join(texts)
-        (dose_lines if DOSE_CONTINUATION.search(line) else storage).append(line)
-    dose_text = " ".join(t for t in dose_lines if t)
+    continued_boxes, storage = split_lower_dose_rows(lower_dose_rows.values())
+    # 복용법 = 첫 줄 복약안내 상자 + 복용법이 이어지는 아래 줄 상자. 글자는 상자 글자를 ' '로 이은 것이다.
+    dose_pieces = pieces_of(dose_boxes + continued_boxes)
+    dose_text = " ".join(t for t, _ in dose_pieces)
 
     return {
-        "명칭": " ".join(name) or None,
-        "성상": " ".join(looks) or None,
+        "명칭": " ".join(b.text for b in name) or None,
+        "성상": " ".join(b.text for b in looks) or None,
         "분류": " ".join(b.text for b in category_parts).strip("[]"),
         "효능": " ".join(effect) or None,
         "복용법": dose_text or None,
         **parse_dose(dose_text),
         "보관": " ".join(storage) or None,
-        "주의사항": " ".join(warning) or None,
+        "주의사항": " ".join(b.text for b in warning) or None,
         "신뢰도": average_confidence([b for r in range(start, end) for b in rows[r]]),
+        # 칸별 신뢰도 (formatter의 field_confidence). 양·단위·횟수·일수는 복용법 글자에서 그 값이 나온 상자만 본다.
+        "칸신뢰도": dose_confidences(dose_pieces),
+        "글자상자": {"명칭": pieces_of(name), "복용법": dose_pieces, "주의사항": pieces_of(warning)},
     }
 
 
