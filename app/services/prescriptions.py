@@ -35,6 +35,7 @@ from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_
 from app.services.guide.service import generate_guide
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
+from app.services.prescription_image import discard_prescription_image
 
 logger = logging.getLogger(__name__)
 
@@ -331,6 +332,9 @@ class PrescriptionService:
             # 확정 목록에서 빠진 약은 보호자가 지운 것
             await self.repo.delete_medications([i for i in existing if i not in sent_ids])
 
+        # 확정이 저장된 뒤에만 원본 사진을 지운다(확인 단계까지만 보관). 삭제가 실패해도 확정은 그대로 성공이고,
+        # 키가 남아 다시 확정하거나 가이드를 만들 때 다시 지운다.
+        await discard_prescription_image(p)
         return prescription_detail(p, await self.repo.get_medications(p.id), has_guide=False)
 
     # ------------------------------------------------------------------ 8. 가이드 생성
@@ -342,6 +346,8 @@ class PrescriptionService:
             return guide_response(guide), False
         if p.status != PrescriptionStatus.CONFIRMED:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_NOT_CONFIRMED)
+        # 확정 때 사진 삭제가 실패해 키가 남아 있으면 다시 지운다. 가이드는 사진을 쓰지 않으므로 실패해도 그대로 만든다.
+        await discard_prescription_image(p)
 
         meds = await self.repo.get_medications(p.id)
         child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)

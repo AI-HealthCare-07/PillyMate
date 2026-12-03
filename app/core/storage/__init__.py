@@ -6,7 +6,7 @@ BE-2는 아래 세 함수만 가져다 쓰면 된다.
 
     key = upload_image(child_id=3, data=image_bytes, content_type="image/jpeg")  # 5번 처방전 등록
     url = get_presigned_url(key)                                               # 6번 상세 조회 (10분 유효)
-    delete_image(key)                                                          # 5번 OCR 실패, 8번 가이드 생성 후
+    delete_image(key)                                                          # 5번 OCR 실패, 7번 처방 확정 후
 
 - 키 규칙: prescriptions/{child_id}/{무작위값}.jpg (png는 .png)
 - STORAGE_BACKEND=local(기본)이면 S3 없이 LOCAL_STORAGE_DIR에 저장하므로 AWS 준비 전에도 개발할 수 있다.

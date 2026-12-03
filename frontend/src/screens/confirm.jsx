@@ -8,8 +8,7 @@ import { Panel } from '../components/ui/misc.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
-import { RxPaper } from '../components/rx/RxPaper.jsx';
-import { Highlight, LowConfidenceBanner } from '../components/rx/Highlight.jsx';
+import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
 import { confirmPrescription, toConfirmItem } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
@@ -21,7 +20,6 @@ import {
 import { dateParts, fromKey, medKey, todayKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 
-const MARKS = [[140, 186, 30], [190, 226, 22]];
 const countLow = (list) => list.reduce((n, m) => n + medFields.filter(([k]) => needsFieldCheck(m[k])).length, 0);
 /** 빈 칸이 있는 약 수 — 알려만 주고, 가이드 만들기를 막지는 않아요. */
 const countWithBlank = (list) => list.filter((m) => !m.isNew && medFields.some(([k]) => isMissing(m, k))).length;
@@ -59,16 +57,24 @@ function diseaseHelperText({ typed, suggestion, current }) {
  * 모바일: 한 단 (원본 요약 → 약 목록) + 아래 고정 버튼
  * 데스크톱: 왼쪽 420px 원본 사진, 오른쪽 약 표 + 버튼
  */
-/** 원본 사진 모달 — 실제 서비스에서는 RxPaper 대신 업로드한 사진(<img>)을 넣어요 */
-function OriginalModal({ open, onClose, previewUrl, head, words }) {
+/**
+ * 원본 사진이 없을 때 — 예시 그림을 실제 원본처럼 보여 주지 않고 사진이 없다고 알려요.
+ * 원본 사진은 처방 확인(확정)까지만 보관하고, 확정하면 서버에서 지워요.
+ */
+function NoOriginalPhoto({ text }) {
+  return (
+    <p className="flex min-h-[180px] w-full items-center justify-center rounded-md border border-dashed border-line px-4 text-center text-14 text-muted">
+      {text}
+    </p>
+  );
+}
+
+/** 원본 사진 모달 — 업로드한 사진이 있을 때만 열어요 */
+function OriginalModal({ open, onClose, previewUrl, head, words, noPhotoText }) {
   return (
     <Modal open={open} onClose={onClose} title={`${words.name} 원본`} description={`${head.hospital}, ${head.date}`}>
       <div className="flex flex-col gap-3 bg-paper p-4">
-        {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[70vh] w-full rounded-md object-contain" /> : <RxPaper fluid marks={MARKS} />}
-        {!previewUrl && <p className="flex items-center gap-2 text-13 text-muted">
-          <Highlight className="text-13">노란 표시</Highlight>
-          흐릿하게 읽힌 곳이에요.
-        </p>}
+        {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[70vh] w-full rounded-md object-contain" /> : <NoOriginalPhoto text={noPhotoText} />}
       </div>
     </Modal>
   );
@@ -375,9 +381,16 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const sourceType = rx.sourceType;
   // 원본 사진 — 이 처방을 만든 사진이 처방 올리기 작성 값에 있으면 그 사진(업로드 직후), 없으면 서버 사진 주소.
   // 브라우저가 열 수 있는 주소(http·https)만 써요. 개발 서버의 로컬 저장 경로(file://)는 깨진 그림 대신 기본 그림을 보여 줘요.
-  const [previewUrl] = useState(
+  // 확정에 성공하면 서버가 원본 사진을 지우므로 화면에서도 비워요.
+  const [previewUrl, setPreviewUrl] = useState(
     () => findUploadByPrescription(prescriptionId)?.entry.previewUrl || (/^https?:\/\//.test(detail.image_url ?? '') ? detail.image_url : ''),
   );
+  const [photoDiscarded, setPhotoDiscarded] = useState(false);
+  // 사진이 없을 때 이유 — 확정한 처방은 원본 사진을 보여 주지 않고, 확인 전이면 사진을 불러오지 못한 것이에요.
+  // 서버의 사진 삭제가 실패해 다시 지우는 중일 수 있어서 '지웠어요(삭제 완료)'라고 단정하지 않아요.
+  const noPhotoText = photoDiscarded || serverStatus !== 'OCR_DONE'
+    ? '확인한 처방은 원본 사진을 보여 주지 않아요. 원본 사진은 처방을 확인하면 서버에서 지워요.'
+    : '원본 사진을 불러올 수 없어요.';
   // 이 처방에서 보호자가 이미 고친 값(화면을 옮겼다 왔을 때)이 있으면 그 값으로 시작해요.
   // 화면을 열 때 한 번만 읽어요. 렌더마다 읽으면 확정 뒤 지운 값이 '이어서 보여 준 값'으로 바뀌며 다시 저장돼요.
   const [edits] = useState(() => getConfirmEdits(prescriptionId));
@@ -608,6 +621,9 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       // 확정을 마쳤으니 고친 값 임시 보관과, 이 처방을 만든 종류의 처방 올리기 작성 값(사진·병명·특이사항)을 정리해요.
       // 다른 종류(처방전↔약봉투)의 작성 값은 그대로 남아요.
       forgetPrescriptionDrafts(prescriptionId);
+      // 서버는 확정을 저장한 뒤 원본 사진을 지워요. 화면의 사진(미리보기)도 더 보여 주지 않아요.
+      setPreviewUrl('');
+      setPhotoDiscarded(true);
       // 응답이 오기 전에 화면을 떠났으면 여기서 멈춰요. 그 사이 처방을 지웠다면 지운 처방이 기록·가이드 연결로 다시 생기지 않게요.
       // 지우지 않았다면 홈·건강기록에 들어갈 때 서버에서 다시 불러와 확정된 처방이 보여요.
       if (!mountedRef.current) return;
@@ -706,7 +722,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           {/* 데스크톱 원본 */}
           <div className="hidden flex-col overflow-hidden rounded-xl border border-line bg-surface lg:sticky lg:top-[88px] lg:flex">
             <div className="flex justify-center bg-paper p-5">
-              {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[520px] w-full rounded-md object-contain" /> : <RxPaper width={420} marks={MARKS} className="h-auto w-full max-w-[340px]" />}
+              {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[520px] w-full rounded-md object-contain" /> : <NoOriginalPhoto text={noPhotoText} />}
             </div>
             {/* 데스크톱 메타 */}
             <dl className="flex flex-col divide-y divide-line border-t border-line px-5">
@@ -717,9 +733,11 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
                 </div>
               ))}
             </dl>
-            <div className="flex border-t border-line px-5 py-3">
-              <SmallButton icon={Eye} onClick={openOriginal}>크게 보기</SmallButton>
-            </div>
+            {previewUrl && (
+              <div className="flex border-t border-line px-5 py-3">
+                <SmallButton icon={Eye} onClick={openOriginal}>크게 보기</SmallButton>
+              </div>
+            )}
           </div>
 
           <div className="flex min-w-0 flex-col gap-5">
@@ -755,12 +773,12 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
 
             {/* 모바일 원본 요약 */}
             <Panel className="flex items-center gap-3 py-3 pl-3 pr-3 lg:hidden">
-              {previewUrl ? <img src={previewUrl} alt={`${words.name} 미리보기`} className="h-[76px] w-[54px] shrink-0 rounded-sm border border-line object-cover" /> : <RxPaper width={54} marks={MARKS} />}
+              {previewUrl && <img src={previewUrl} alt={`${words.name} 미리보기`} className="h-[76px] w-[54px] shrink-0 rounded-sm border border-line object-cover" />}
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p className="text-15 font-semibold">{head.hospital}</p>
-                <p className="text-13 text-muted">{when ? `${head.shortDate} ${words.dateSuffix}` : head.shortDate}, 사진 1장</p>
+                <p className="text-13 text-muted">{when ? `${head.shortDate} ${words.dateSuffix}` : head.shortDate}, {previewUrl ? '사진 1장' : '원본 사진 없음'}</p>
               </div>
-              <SmallButton icon={Eye} onClick={openOriginal} className="shrink-0">원본</SmallButton>
+              {previewUrl && <SmallButton icon={Eye} onClick={openOriginal} className="shrink-0">원본</SmallButton>}
             </Panel>
 
             <h3 className="mt-1 text-18 font-bold lg:mt-0 lg:text-20">약 {saved.length}개</h3>
@@ -781,7 +799,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           </div>
         </div>
       </div>
-      <OriginalModal open={showOriginal} onClose={closeOriginal} previewUrl={previewUrl} head={head} words={words} />
+      <OriginalModal open={showOriginal} onClose={closeOriginal} previewUrl={previewUrl} head={head} words={words} noPhotoText={noPhotoText} />
       <AlertDialog
         open={Boolean(overlaps)}
         title="비슷한 처방이 이미 있어요"

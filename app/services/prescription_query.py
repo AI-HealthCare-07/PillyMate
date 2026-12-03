@@ -14,14 +14,15 @@ from app.dtos.prescription_registration import MedicationEfficacy, RegisteredMed
 from app.models.children import Child
 from app.models.guides import Guide
 from app.models.medications import Medication
-from app.models.prescriptions import Prescription
+from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.services.drug_efficacy import Efficacy, efficacy_for_medications
 from app.services.drug_lookup import clean_printed_class
 from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
 from app.services.ocr_snapshot import corrected_names, field_checks, name_review
 from app.services.prescription_registration import image_url_of, low_confidence_of
 
-# 명세 6번: 원본 사진은 S3 Lifecycle Rule로 7일 뒤 지워진다. 서버는 키가 아니라 생성일로 판단한다.
+# 확정하지 않은 처방의 원본 사진 보관 기간. 실제 삭제는 서버의 사진 자동 정리(services/prescription_image)가
+# 최대 정리 간격만큼 늦게 하므로, 조회는 키가 아니라 생성일로 판단해 7일이 지나면 바로 주소를 주지 않는다.
 IMAGE_RETENTION = timedelta(days=7)
 
 
@@ -58,7 +59,10 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
 
 
 async def retained_image_url_of(prescription: Prescription) -> str | None:
-    """보관 기간(7일)이 지났거나 가이드 생성 후 키를 지웠으면 None."""
+    """확인 전(OCR_DONE) 처방의 원본 사진 주소. 확정했거나(사진은 확인 단계까지만 보관), 보관 기간(7일)이 지났거나,
+    키를 지웠으면 None. 확정 뒤 사진 삭제가 실패해 키가 남아 있어도 주소를 주지 않는다."""
+    if prescription.status != PrescriptionStatus.OCR_DONE:
+        return None
     if now() - prescription.created_at >= IMAGE_RETENTION:
         return None
     return await run_in_threadpool(image_url_of, prescription)

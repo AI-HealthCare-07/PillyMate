@@ -115,7 +115,9 @@ async def delete_child(child: Child) -> None:
 
     처방전·약품·가이드·복약 알림은 DB의 ON DELETE CASCADE로 함께 지워진다.
     저장소(S3·로컬)의 원본 사진은 CASCADE로 지워지지 않으므로, 행을 지운 뒤 남아 있던 키를 직접 지운다.
-    사진 삭제가 실패해도 자녀 삭제는 되돌리지 않는다. 남은 사진은 S3 Lifecycle(7일)이 지운다.
+    사진 삭제가 실패해도 자녀 삭제는 되돌리지 않는다.
+    이때 처방 행은 이미 없으므로, 남은 사진은 고아 사진 정리(services/prescription_image, 24시간마다)가
+    저장소와 DB를 비교해 지운다. 지금은 로컬 저장소만 정리하고, S3는 배포 준비 때 정한다.
     """
     image_keys: list[str] = await Prescription.filter(child_id=child.id, image_storage_key__isnull=False).values_list(
         "image_storage_key", flat=True
