@@ -1,6 +1,471 @@
 {
- "offline": false,
  "guides": {
+  "edge01": {
+   "status": "ok",
+   "offline": false,
+   "view": {
+    "schema_version": "fe-3",
+    "status": "ok",
+    "title": "중이염",
+    "summary": "5세 5개월 아이가 오늘 시럽 약 1가지를 처방받았어요. 귀가 아프다고 해서 귀 통증을 살피고, 식사 시작할 때 정해진 대로 먹이는 것을 챙겨 주세요.",
+    "schedule": [
+     {
+      "slot": "아침",
+      "items": [
+       [
+        "오구멘틴듀오시럽228mg",
+        "6mL",
+        "7일"
+       ]
+      ]
+     },
+     {
+      "slot": "저녁",
+      "items": [
+       [
+        "오구멘틴듀오시럽228mg",
+        "6mL",
+        "7일"
+       ]
+      ]
+     }
+    ],
+    "asNeeded": "",
+    "howTo": [
+     {
+      "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+      "how": "세균 감염을 치료하는 페니실린계 항생제예요. 중이염 같은 세균 감염에 쓰여요. 1일 2회 식사 시작할 때 먹여요. 냉장 보관한 약은 먹이기 전에 실온에 잠깐 두었다가 먹여 주세요. 먹이고 나서 바로 뱉지 않았는지 지켜봐 주세요.",
+      "note": "페니실린 계열 항생제예요. 페니실린 알레르기가 있으면 먹으면 안 되는 약이라, 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요. 설사가 심하거나 배가 아프면 먹이기를 멈추고 상담해 주세요. 좋아져도 처방 기간 동안 끝까지 먹여요. 전염단핵구증이 있으면 이 약을 먹이지 않아요. 약사 확인 필요: 페니실린 알레르기: 페니실린 계열 항생제예요; 페니실린 알레르기가 있어요. 이 약을 먹여도 되는지 약사에게 확인해 주세요.",
+      "dose": "6mL",
+      "perDay": "2번",
+      "days": "7일",
+      "timing": "아침·저녁",
+      "asNeeded": false,
+      "purpose": "세균 감염을 치료하는 페니실린계 항생제예요. 중이염 같은 세균 감염에 쓰여요.",
+      "steps": [
+       "1일 2회 식사 시작할 때 먹여요.",
+       "냉장 보관한 약은 먹이기 전에 실온에 잠깐 두었다가 먹여 주세요.",
+       "먹이고 나서 바로 뱉지 않았는지 지켜봐 주세요."
+      ],
+      "cautions": [
+       "페니실린 계열 항생제예요. 페니실린 알레르기가 있으면 먹으면 안 되는 약이라, 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
+       "설사가 심하거나 배가 아프면 먹이기를 멈추고 상담해 주세요.",
+       "좋아져도 처방 기간 동안 끝까지 먹여요.",
+       "전염단핵구증이 있으면 이 약을 먹이지 않아요."
+      ],
+      "sideEffects": [
+       "설사",
+       "메스꺼움",
+       "구토"
+      ],
+      "storage": "냉장 보관",
+      "pharmacistCheck": "페니실린 알레르기: 페니실린 계열 항생제예요; 페니실린 알레르기가 있어요. 이 약을 먹여도 되는지 약사에게 확인해 주세요.",
+      "form": "시럽",
+      "route": "내복"
+     }
+    ],
+    "life": [
+     "항생제는 증상이 나아 보여도 처방받은 기간 동안 끝까지 먹여야 해요.",
+     "항생제를 먹이기 시작하고 2~3일이 지나도 열이나 귀 통증이 계속되면 다시 진료를 받으세요. (귀가 계속 아프면 2~3일 뒤라도 진료를 받아 주세요.)",
+     "열과 귀 통증이 나아져도 귀 안에 물이 한동안 남을 수 있어요. 다시 오라고 한 날짜에는 꼭 진료를 받으세요.",
+     "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요.",
+     "중이염은 감기 뒤에 잘 생겨요. 외출 뒤 손 씻기로 감기를 줄이는 것이 도움이 돼요.",
+     "외출 뒤 손을 씻게 해 주세요."
+    ],
+    "medTips": [
+     "증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹이세요.",
+     "남은 항생제를 두었다가 나중에 임의로 먹이지 마세요.",
+     "물에 타서 만든 항생제 시럽은 냉장 보관하는 경우가 많아요. 약봉투의 보관법을 확인하세요.",
+     "밥숟가락 대신 약물용 계량컵이나 계량스푼으로 재세요. 쓴 뒤에는 물로 씻어 충분히 말려 두세요.",
+     "시럽이 두 가지 이상이면 따로따로 재서 먹이세요.",
+     "뚜껑을 열었거나 나눠 담은 시럽은 한 달 넘게 두고 먹이지 마세요.",
+     "먹이는 걸 잊었는데 다음 먹일 시간이 이미 됐다면 그때 한 번 양만 먹이세요.",
+     "아이 손이 닿지 않는 곳에 두세요."
+    ],
+    "allergyNotice": "약을 받을 때 약사에게 페니실린 알레르기가 있다고 알려 주세요.",
+    "danger": [
+     "바로 응급실: 잘 깨지 않거나 축 늘어질 때",
+     "바로 응급실: 숨 쉴 때 끙끙거리거나 숨이 매우 빠를 때",
+     "바로 응급실: 입술이나 손톱이 푸르스름할 때",
+     "바로 응급실: 눌러도 사라지지 않는 점 모양 발진이 보일 때",
+     "바로 응급실: 경련이 5분 넘게 이어질 때",
+     "진료 필요: 열이 5일 넘게 이어질 때",
+     "진료 필요: 귀에서 고름이나 분비물이 흘러나올 때"
+    ],
+    "checklist": [
+     "오구멘틴듀오시럽228mg/5ml: 아침·저녁 2번 먹였나요?",
+     "다시 오라고 한 날짜에 꼭 진료를 받았나요?",
+     "집 안과 차 안에서 담배 연기에 노출되지 않게 해 줬나요?",
+     "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?"
+    ],
+    "disclaimer": "이 안내는 의료진의 진단과 처방을 대신하지 않습니다. 약의 용량이나 복용법은 처방전과 약사 안내를 따르고, 아이 상태가 걱정되면 바로 진료를 받으세요.",
+    "sources": [
+     {
+      "id": "KDCA_ABX_FAQ",
+      "title": "질병관리청 「항생제에 흔히 묻는 질문」",
+      "url": "https://kdca.go.kr/gallery.es?act=view&bid=0002&list_no=144960&mid=a20108070000",
+      "used_for": "생활 안내, 약 계열 팁"
+     },
+     {
+      "id": "KDCA_ABX",
+      "title": "질병관리청 국가건강정보포털 「항생제」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6475",
+      "used_for": "약 계열 팁"
+     },
+     {
+      "id": "MFDS_MANUAL_25",
+      "title": "식약처 의약품 안전사용 매뉴얼 ㉕ 「환절기, 어린이 감기약 올바르게 먹이세요!」",
+      "url": "https://nedrug.mfds.go.kr/eBook/catImage/182/25.pdf",
+      "used_for": "약 계열 팁"
+     },
+     {
+      "id": "MFDS_SYRUP_BRIEF",
+      "title": "식약청 「어린이 감기약, 꼭 확인하고 먹이세요」 (정책브리핑 부처 브리핑)",
+      "url": "https://www.korea.kr/briefing/policyBriefingView.do?newsId=148709458",
+      "used_for": "약 계열 팁"
+     },
+     {
+      "id": "KSO_OM_2014",
+      "title": "대한의사협회지 2015;58(7) 「유소아 중이염의 진단 및 치료」 (대한이과학회 2014 소아 중이염 진료지침)",
+      "url": "https://jkma.org/journal/view.php?viewtype=pubreader&number=511",
+      "used_for": "생활 안내"
+     },
+     {
+      "id": "KDCA_OM",
+      "title": "질병관리청 국가건강정보포털 「중이염」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=3568",
+      "used_for": "관리 포인트, 생활 안내, 위험 신호"
+     },
+     {
+      "id": "KDCA_FEVER",
+      "title": "질병관리청 국가건강정보포털 「소아 발열 대처법」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951",
+      "used_for": "나이별 주의, 위험 신호"
+     },
+     {
+      "id": "MFDS_200001684",
+      "title": "식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF)",
+      "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200001684",
+      "used_for": "약 설명·주의(오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨))"
+     }
+    ],
+    "detail": {
+     "schema_version": "0.3",
+     "prescription_id": 901,
+     "generated_at": "2026-12-03T14:30:00+09:00",
+     "status": "ok",
+     "child": {
+      "age_text": "5세 5개월",
+      "age_months": 65,
+      "age_band": "유아",
+      "weight_kg": 19.0,
+      "allergies": [
+       "페니실린"
+      ]
+     },
+     "diagnosis_label": "중이염",
+     "disease_group": "otitis_sinusitis",
+     "symptom_notes": "귀가 아프다고 함",
+     "summary": "5세 5개월 아이가 오늘 시럽 약 1가지를 처방받았어요. 귀가 아프다고 해서 귀 통증을 살피고, 식사 시작할 때 정해진 대로 먹이는 것을 챙겨 주세요.",
+     "focus_points": [
+      {
+       "id": "om.focus.followup",
+       "title": "다시 오라는 날 진료 받기",
+       "why": "열과 귀 통증이 나아져도 귀 안에 물이 한동안 남을 수 있어요.",
+       "actions": [
+        "다시 오라고 한 날짜에 꼭 진료를 받으세요."
+       ],
+       "reason_for_child": "보호자가 입력한 증상(귀)과 관련 있어요",
+       "source": "KDCA_OM"
+      },
+      {
+       "id": "om.focus.smoke",
+       "title": "담배 연기 피하기",
+       "why": "담배 연기는 중이염 예방 수칙에서 피하라고 안내돼요.",
+       "actions": [
+        "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요."
+       ],
+       "reason_for_child": "중이염·부비동염 관리 수칙에 있는 항목이에요",
+       "source": "KDCA_OM"
+      },
+      {
+       "id": "om.focus.hand",
+       "title": "손 씻기",
+       "why": "중이염은 감기 뒤에 잘 생겨요.",
+       "actions": [
+        "외출 뒤 손을 씻게 해 주세요."
+       ],
+       "reason_for_child": "중이염·부비동염 관리 수칙에 있는 항목이에요",
+       "source": "KDCA_OM"
+      }
+     ],
+     "medications": [
+      {
+       "medication_id": 90101,
+       "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+       "dosage_form": "시럽",
+       "route": "내복",
+       "dose_text": "1회 6mL",
+       "schedule": {
+        "type": "fixed",
+        "daily_count": 2,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "timing": null,
+        "total_days": 7,
+        "slots": [
+         "아침",
+         "저녁"
+        ],
+        "usage_original": "1일 2회 식사 시작할 때, 냉장 보관"
+       },
+       "purpose": "세균 감염을 치료하는 페니실린계 항생제예요. 중이염 같은 세균 감염에 쓰여요.",
+       "how_to_give": [
+        "1일 2회 식사 시작할 때 먹여요.",
+        "냉장 보관한 약은 먹이기 전에 실온에 잠깐 두었다가 먹여 주세요.",
+        "먹이고 나서 바로 뱉지 않았는지 지켜봐 주세요."
+       ],
+       "cautions": [
+        "페니실린 계열 항생제예요. 페니실린 알레르기가 있으면 먹으면 안 되는 약이라, 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
+        "설사가 심하거나 배가 아프면 먹이기를 멈추고 상담해 주세요.",
+        "좋아져도 처방 기간 동안 끝까지 먹여요.",
+        "전염단핵구증이 있으면 이 약을 먹이지 않아요."
+       ],
+       "common_side_effects": [
+        "설사",
+        "메스꺼움",
+        "구토"
+       ],
+       "storage": "냉장 보관",
+       "pharmacist_check": {
+        "needed": true,
+        "reason": "페니실린 알레르기: 페니실린 계열 항생제예요; 페니실린 알레르기가 있어요. 이 약을 먹여도 되는지 약사에게 확인해 주세요."
+       }
+      }
+     ],
+     "with_this_medicine": [
+      {
+       "template_item_id": "abx.finish",
+       "text": "증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹이세요."
+      },
+      {
+       "template_item_id": "abx.no_share",
+       "text": "남은 항생제를 두었다가 나중에 임의로 먹이지 마세요."
+      },
+      {
+       "template_item_id": "abx.fridge",
+       "text": "물에 타서 만든 항생제 시럽은 냉장 보관하는 경우가 많아요. 약봉투의 보관법을 확인하세요."
+      },
+      {
+       "template_item_id": "form.liquid.measure",
+       "text": "밥숟가락 대신 약물용 계량컵이나 계량스푼으로 재세요. 쓴 뒤에는 물로 씻어 충분히 말려 두세요."
+      },
+      {
+       "template_item_id": "form.liquid.separate",
+       "text": "시럽이 두 가지 이상이면 따로따로 재서 먹이세요."
+      },
+      {
+       "template_item_id": "form.liquid.month",
+       "text": "뚜껑을 열었거나 나눠 담은 시럽은 한 달 넘게 두고 먹이지 마세요."
+      },
+      {
+       "template_item_id": "common.missed",
+       "text": "먹이는 걸 잊었는데 다음 먹일 시간이 이미 됐다면 그때 한 번 양만 먹이세요."
+      },
+      {
+       "template_item_id": "common.storage",
+       "text": "아이 손이 닿지 않는 곳에 두세요."
+      }
+     ],
+     "home_care": {
+      "template_id": "DATA-REF-006/otitis_sinusitis@0.1",
+      "sections": [
+       {
+        "key": "recovery_course",
+        "title": "보통 이렇게 나아요",
+        "items": [
+         {
+          "template_item_id": "om.course.abx",
+          "text": "항생제는 증상이 나아 보여도 처방받은 기간 동안 끝까지 먹여야 해요.",
+          "personal_note": null
+         },
+         {
+          "template_item_id": "om.course.recheck",
+          "text": "항생제를 먹이기 시작하고 2~3일이 지나도 열이나 귀 통증이 계속되면 다시 진료를 받으세요.",
+          "personal_note": "귀가 계속 아프면 2~3일 뒤라도 진료를 받아 주세요."
+         },
+         {
+          "template_item_id": "om.course.followup",
+          "text": "열과 귀 통증이 나아져도 귀 안에 물이 한동안 남을 수 있어요. 다시 오라고 한 날짜에는 꼭 진료를 받으세요.",
+          "personal_note": null
+         }
+        ]
+       },
+       {
+        "key": "home_environment",
+        "title": "집 안 환경",
+        "items": [
+         {
+          "template_item_id": "om.smoke",
+          "text": "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요.",
+          "personal_note": null
+         }
+        ]
+       },
+       {
+        "key": "hygiene",
+        "title": "위생·전파 막기",
+        "items": [
+         {
+          "template_item_id": "om.handwash",
+          "text": "중이염은 감기 뒤에 잘 생겨요. 외출 뒤 손 씻기로 감기를 줄이는 것이 도움이 돼요.",
+          "personal_note": null
+         }
+        ]
+       }
+      ]
+     },
+     "warning_signs": {
+      "go_to_er": [
+       "잘 깨지 않거나 축 늘어질 때",
+       "숨 쉴 때 끙끙거리거나 숨이 매우 빠를 때",
+       "입술이나 손톱이 푸르스름할 때",
+       "눌러도 사라지지 않는 점 모양 발진이 보일 때",
+       "경련이 5분 넘게 이어질 때"
+      ],
+      "see_doctor": [
+       "열이 5일 넘게 이어질 때",
+       "귀에서 고름이나 분비물이 흘러나올 때"
+      ]
+     },
+     "age_notes": [
+      "해열제 양은 나이보다 몸무게를 기준으로 정해요. 몸무게가 바뀌면 약사에게 다시 확인하세요."
+     ],
+     "today_checklist": [
+      {
+       "text": "오구멘틴듀오시럽228mg/5ml: 아침·저녁 2번 먹였나요?",
+       "category": "복약"
+      },
+      {
+       "text": "다시 오라고 한 날짜에 꼭 진료를 받았나요?",
+       "category": "생활"
+      },
+      {
+       "text": "집 안과 차 안에서 담배 연기에 노출되지 않게 해 줬나요?",
+       "category": "생활"
+      },
+      {
+       "text": "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?",
+       "category": "관찰"
+      }
+     ],
+     "basis": {
+      "documents": [
+       {
+        "type": "처방전",
+        "date": "2026-11-20",
+        "place": null
+       }
+      ],
+      "diagnosis_codes": [],
+      "cross_check": {
+       "done": false,
+       "mismatch_count": 0,
+       "summary": "처방전만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)"
+      },
+      "personalization": [
+       {
+        "factor": "나이",
+        "value": "5세 5개월 (유아)",
+        "applied": "나이에 맞는 생활 안내만 골랐어요 (나이 조건으로 1개 제외). 나이별 주의 1개를 붙였어요."
+       },
+       {
+        "factor": "체중",
+        "value": "19.0kg",
+        "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 체중 기준이라, 체중이 바뀌면 약사에게 확인하세요."
+       },
+       {
+        "factor": "알레르기",
+        "value": "페니실린",
+        "applied": "검수한 성분-알레르기 규칙에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요."
+       },
+       {
+        "factor": "보호자 입력 증상",
+        "value": "귀가 아프다고 함",
+        "applied": "증상과 관련된 관리 포인트를 먼저 보여 줘요."
+       },
+       {
+        "factor": "처방 약",
+        "value": "1종",
+        "applied": "약 계열에 맞는 팁을 붙이고, 관리 포인트 순서에 반영했어요."
+       }
+      ]
+     },
+     "verification": {
+      "generated_by": "Claude Haiku (claude-haiku-5-5)",
+      "template_review": "초안 - 의료진 검수 전",
+      "needs_review_count": 4,
+      "checks": [
+       "약 이름·용량·횟수·일수는 처방 그대로 넣었어요 (AI가 바꿀 수 없음)",
+       "생활 안내는 출처가 있는 템플릿 문장에서만 골랐어요 (템플릿 밖 문장은 버림)",
+       "위험 신호와 나이별 주의는 AI를 거치지 않고 템플릿에서 그대로 넣었어요",
+       "처방전만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)"
+      ]
+     },
+     "disclaimer": "이 안내는 의료진의 진단과 처방을 대신하지 않습니다. 약의 용량이나 복용법은 처방전과 약사 안내를 따르고, 아이 상태가 걱정되면 바로 진료를 받으세요.",
+     "sources": [
+      {
+       "id": "KDCA_ABX_FAQ",
+       "title": "질병관리청 「항생제에 흔히 묻는 질문」",
+       "url": "https://kdca.go.kr/gallery.es?act=view&bid=0002&list_no=144960&mid=a20108070000",
+       "used_for": "생활 안내, 약 계열 팁"
+      },
+      {
+       "id": "KDCA_ABX",
+       "title": "질병관리청 국가건강정보포털 「항생제」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6475",
+       "used_for": "약 계열 팁"
+      },
+      {
+       "id": "MFDS_MANUAL_25",
+       "title": "식약처 의약품 안전사용 매뉴얼 ㉕ 「환절기, 어린이 감기약 올바르게 먹이세요!」",
+       "url": "https://nedrug.mfds.go.kr/eBook/catImage/182/25.pdf",
+       "used_for": "약 계열 팁"
+      },
+      {
+       "id": "MFDS_SYRUP_BRIEF",
+       "title": "식약청 「어린이 감기약, 꼭 확인하고 먹이세요」 (정책브리핑 부처 브리핑)",
+       "url": "https://www.korea.kr/briefing/policyBriefingView.do?newsId=148709458",
+       "used_for": "약 계열 팁"
+      },
+      {
+       "id": "KSO_OM_2014",
+       "title": "대한의사협회지 2015;58(7) 「유소아 중이염의 진단 및 치료」 (대한이과학회 2014 소아 중이염 진료지침)",
+       "url": "https://jkma.org/journal/view.php?viewtype=pubreader&number=511",
+       "used_for": "생활 안내"
+      },
+      {
+       "id": "KDCA_OM",
+       "title": "질병관리청 국가건강정보포털 「중이염」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=3568",
+       "used_for": "관리 포인트, 생활 안내, 위험 신호"
+      },
+      {
+       "id": "KDCA_FEVER",
+       "title": "질병관리청 국가건강정보포털 「소아 발열 대처법」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951",
+       "used_for": "나이별 주의, 위험 신호"
+      },
+      {
+       "id": "MFDS_200001684",
+       "title": "식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF)",
+       "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200001684",
+       "used_for": "약 설명·주의(오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨))"
+      }
+     ]
+    }
+   }
+  },
   "edge03": {
    "status": "ok",
    "view": {
@@ -429,6 +894,491 @@
       }
      ]
     }
+   },
+   "offline": false
+  },
+  "inh01": {
+   "status": "ok",
+   "offline": false,
+   "view": {
+    "schema_version": "fe-3",
+    "status": "ok",
+    "title": "천식",
+    "summary": "7세 8개월 아이에게 오늘 처방 약 2가지가 있고, 그중 벤토린에보할러는 숨이 차거나 쌕쌕거릴 때만 쓰는 약이에요. 밤에 기침하고 쌕쌕거리는 증상이 있어, 밤에 증상이 심해지지 않도록 잠자리 환경과 자기 전 약 먹는 습관을 함께 챙겨 주세요.",
+    "schedule": [
+     {
+      "slot": "자기 전",
+      "items": [
+       [
+        "싱귤레어츄정5밀리그램",
+        "1정",
+        "14일"
+       ]
+      ]
+     }
+    ],
+    "asNeeded": "벤토린에보할러: 필요할 때만 1회 2번 흡입. 하루 4번을 넘기지 마세요.",
+    "howTo": [
+     {
+      "name": "벤토린에보할러(살부타몰황산염)",
+      "how": "기관지가 좁아져 숨이 차거나 쌕쌕거릴 때 기도를 넓혀 호흡을 편하게 해 주는 약이에요. 숨이 차거나 쌕쌕거릴 때 1회 2번 흡입해요. 아이가 흡입 방법을 정확히 익힌 뒤, 어른이 옆에서 지켜보며 흡입하게 해요. 정해진 시간마다 먹는 약이 아니라 증상이 있을 때만 쓰는 약이니, 하루 최대 4번을 넘지 않게 해요. 흡입 후 어떤 상태였는지 보호자가 기억해 두거나 적어 두세요.",
+      "note": "흡입 직후 쌕쌕거림이 심해지면 흡입을 멈추고 바로 진료받아요. 평소 효과가 있던 양을 흡입했는데 3시간 안에 나아지지 않으면 바로 의사와 상의해요. 비후성 심근병증이 있거나 이 약 성분에 과민했던 적이 있으면 쓰지 않아요. 떨림, 빠른 맥박, 두통 같은 과민반응이나 활동 항진이 보이는지 지켜봐 주세요. 약사 확인 필요: 필요할 때 먹이는 간격과 하루 최대 횟수를 약사에게 확인해 주세요.",
+      "dose": "2번 흡입",
+      "perDay": "최대 4번",
+      "days": "14일",
+      "timing": "",
+      "asNeeded": true,
+      "purpose": "기관지가 좁아져 숨이 차거나 쌕쌕거릴 때 기도를 넓혀 호흡을 편하게 해 주는 약이에요.",
+      "steps": [
+       "숨이 차거나 쌕쌕거릴 때 1회 2번 흡입해요.",
+       "아이가 흡입 방법을 정확히 익힌 뒤, 어른이 옆에서 지켜보며 흡입하게 해요.",
+       "정해진 시간마다 먹는 약이 아니라 증상이 있을 때만 쓰는 약이니, 하루 최대 4번을 넘지 않게 해요.",
+       "흡입 후 어떤 상태였는지 보호자가 기억해 두거나 적어 두세요."
+      ],
+      "cautions": [
+       "흡입 직후 쌕쌕거림이 심해지면 흡입을 멈추고 바로 진료받아요.",
+       "평소 효과가 있던 양을 흡입했는데 3시간 안에 나아지지 않으면 바로 의사와 상의해요.",
+       "비후성 심근병증이 있거나 이 약 성분에 과민했던 적이 있으면 쓰지 않아요.",
+       "떨림, 빠른 맥박, 두통 같은 과민반응이나 활동 항진이 보이는지 지켜봐 주세요."
+      ],
+      "sideEffects": [
+       "두통",
+       "떨림",
+       "빠른 맥박"
+      ],
+      "storage": "어린이 손이 닿지 않는 곳에, 30℃ 이하에서 빛을 피해 두고 얼리지 않아요.",
+      "pharmacistCheck": "필요할 때 먹이는 간격과 하루 최대 횟수를 약사에게 확인해 주세요.",
+      "form": "흡입제",
+      "route": "외용"
+     },
+     {
+      "name": "싱귤레어츄정5밀리그램(몬테루카스트나트륨)",
+      "how": "천식을 예방하고 꾸준히 치료하는 약이에요. 1일 1회 자기 전 씹어서 먹어요. 아이가 스스로 씹어 먹게 하고, 다 먹었는지 보호자가 확인해 주세요. 증상이 좋아져도 진료받은 곳의 안내대로 계속 먹어요.",
+      "note": "먹은 뒤 공격적 행동, 불안, 우울, 수면장애 같은 행동 변화가 생기면 진료받아요. 유당이 든 제품이고 갈락토오스 불내성이 있으면 먹이지 않아요. 아스파탐이 든 제품은 페닐케톤뇨증이 있으면 먹이는 것을 제한해요. 정해진 기간 동안 빠짐없이 먹어요.",
+      "dose": "1정",
+      "perDay": "1번",
+      "days": "14일",
+      "timing": "자기 전",
+      "asNeeded": false,
+      "purpose": "천식을 예방하고 꾸준히 치료하는 약이에요.",
+      "steps": [
+       "1일 1회 자기 전 씹어서 먹어요.",
+       "아이가 스스로 씹어 먹게 하고, 다 먹었는지 보호자가 확인해 주세요.",
+       "증상이 좋아져도 진료받은 곳의 안내대로 계속 먹어요."
+      ],
+      "cautions": [
+       "먹은 뒤 공격적 행동, 불안, 우울, 수면장애 같은 행동 변화가 생기면 진료받아요.",
+       "유당이 든 제품이고 갈락토오스 불내성이 있으면 먹이지 않아요.",
+       "아스파탐이 든 제품은 페닐케톤뇨증이 있으면 먹이는 것을 제한해요.",
+       "정해진 기간 동안 빠짐없이 먹어요."
+      ],
+      "sideEffects": [
+       "발열",
+       "두통",
+       "구역"
+      ],
+      "storage": "약 포장이나 설명서에 적힌 방법대로 보관해 주세요.",
+      "pharmacistCheck": null,
+      "form": "정제",
+      "route": "내복"
+     }
+    ],
+    "life": [
+     "천식은 밤이나 새벽, 운동하거나 찬바람을 쐰 뒤에 심해질 수 있어요.",
+     "숨이 차거나 쌕쌕거릴 때 어떻게 할지 진료받은 곳에서 미리 들어 두세요.",
+     "알레르기 질환은 오래 관리해야 하는 병이에요. 증상이 나아져도 진료받은 곳의 안내대로 꾸준히 치료해 주세요.",
+     "집먼지진드기·꽃가루·곰팡이·반려동물 털처럼 원인으로 확인된 것은 되도록 피해요.",
+     "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요.",
+     "규칙적으로 운동하고 알맞은 체중을 지키면 천식 증상 조절에 도움이 돼요.",
+     "미세먼지나 황사가 심한 날은 바깥 활동을 줄여요.",
+     "집 안을 깨끗하게 하고, 환기를 자주 해 주세요."
+    ],
+    "medTips": [
+     "먹이는 걸 잊었는데 다음 먹일 시간이 이미 됐다면 그때 한 번 양만 먹이세요.",
+     "아이 손이 닿지 않는 곳에 두세요."
+    ],
+    "allergyNotice": "",
+    "danger": [
+     "바로 응급실: 잘 깨지 않거나 축 늘어질 때",
+     "바로 응급실: 숨 쉴 때 끙끙거리거나 숨이 매우 빠를 때",
+     "바로 응급실: 입술이나 손톱이 푸르스름할 때",
+     "바로 응급실: 눌러도 사라지지 않는 점 모양 발진이 보일 때",
+     "바로 응급실: 경련이 5분 넘게 이어질 때",
+     "진료 필요: 열이 5일 넘게 이어질 때"
+    ],
+    "checklist": [
+     "벤토린에보할러: 먹였다면 시각 적어 두기",
+     "싱귤레어츄정5밀리그램: 자기 전 1번 먹였나요?",
+     "숨이 차거나 쌕쌕거릴 때 할 일을 알고 있나요?",
+     "미세먼지나 황사가 심한 날 바깥 활동을 줄였나요?",
+     "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?"
+    ],
+    "disclaimer": "이 안내는 의료진의 진단과 처방을 대신하지 않습니다. 약의 용량이나 복용법은 처방전과 약사 안내를 따르고, 아이 상태가 걱정되면 바로 진료를 받으세요.",
+    "sources": [
+     {
+      "id": "MFDS_SYRUP_BRIEF",
+      "title": "식약청 「어린이 감기약, 꼭 확인하고 먹이세요」 (정책브리핑 부처 브리핑)",
+      "url": "https://www.korea.kr/briefing/policyBriefingView.do?newsId=148709458",
+      "used_for": "약 계열 팁"
+     },
+     {
+      "id": "MFDS_MANUAL_25",
+      "title": "식약처 의약품 안전사용 매뉴얼 ㉕ 「환절기, 어린이 감기약 올바르게 먹이세요!」",
+      "url": "https://nedrug.mfds.go.kr/eBook/catImage/182/25.pdf",
+      "used_for": "약 계열 팁"
+     },
+     {
+      "id": "KDCA_ALLERGY",
+      "title": "질병관리청 국가건강정보포털 이달의 건강정보 「알레르기 예방관리수칙(천식, 알레르기비염, 아토피피부염)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/ntcnInfo/healthSourc/thtimtCntnts/thtimtCntntsView.do?thtimt_cntnts_sn=25",
+      "used_for": "관리 포인트, 생활 안내"
+     },
+     {
+      "id": "KDCA_FEVER",
+      "title": "질병관리청 국가건강정보포털 「소아 발열 대처법」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951",
+      "used_for": "나이별 주의, 위험 신호"
+     },
+     {
+      "id": "MFDS_199906869",
+      "title": "식약처 의약품 제품 허가정보 상세(효능효과·사용상의 주의사항) + DUR 특정연령대금기 (API)",
+      "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199906869",
+      "used_for": "약 설명·주의(벤토린에보할러(살부타몰황산염))"
+     },
+     {
+      "id": "MFDS_201307746",
+      "title": "식약처 의약품 제품 허가정보 상세(효능효과·사용상의 주의사항) + DUR 특정연령대금기 (API)",
+      "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201307746",
+      "used_for": "약 설명·주의(싱귤레어츄정5밀리그램(몬테루카스트나트륨))"
+     }
+    ],
+    "detail": {
+     "schema_version": "0.3",
+     "prescription_id": 902,
+     "generated_at": "2026-12-03T14:30:05+09:00",
+     "status": "ok",
+     "child": {
+      "age_text": "7세 8개월",
+      "age_months": 92,
+      "age_band": "학령기",
+      "weight_kg": 24.0,
+      "allergies": []
+     },
+     "diagnosis_label": "천식",
+     "disease_group": "asthma_rhinitis",
+     "symptom_notes": "밤에 기침하고 쌕쌕거림",
+     "summary": "7세 8개월 아이에게 오늘 처방 약 2가지가 있고, 그중 벤토린에보할러는 숨이 차거나 쌕쌕거릴 때만 쓰는 약이에요. 밤에 기침하고 쌕쌕거리는 증상이 있어, 밤에 증상이 심해지지 않도록 잠자리 환경과 자기 전 약 먹는 습관을 함께 챙겨 주세요.",
+     "focus_points": [
+      {
+       "id": "asthma.focus.plan",
+       "title": "숨찰 때 할 일 알아 두기",
+       "why": "천식이 심해질 때 대처 방법을 잘 알고 있어야 한다고 수칙에서 안내해요.",
+       "actions": [
+        "숨이 차거나 쌕쌕거릴 때 어떻게 할지 진료받은 곳에서 미리 들어 두세요."
+       ],
+       "reason_for_child": "보호자가 입력한 증상(쌕쌕, 기침)과 관련 있어요",
+       "source": "KDCA_ALLERGY"
+      },
+      {
+       "id": "ar.focus.air",
+       "title": "공기 나쁜 날 조심하기",
+       "why": "질병관리청 알레르기 예방관리수칙에서 대기오염이 심한 날은 외출을 줄이라고 안내해요.",
+       "actions": [
+        "미세먼지나 황사가 심한 날은 바깥 활동을 줄여요."
+       ],
+       "reason_for_child": "보호자가 입력한 증상(기침)과 관련 있어요",
+       "source": "KDCA_ALLERGY"
+      },
+      {
+       "id": "ar.focus.trigger",
+       "title": "원인 물질 피하기",
+       "why": "원인과 악화 요인을 확인하고 피하는 것이 천식·알레르기비염 예방관리수칙에 들어 있어요.",
+       "actions": [
+        "집 안을 깨끗하게 하고, 환기를 자주 해 주세요.",
+        "집먼지진드기·꽃가루·곰팡이·반려동물 털처럼 원인으로 확인된 것은 되도록 피해요."
+       ],
+       "reason_for_child": "천식·알레르기비염 관리 수칙에 있는 항목이에요",
+       "source": "KDCA_ALLERGY"
+      }
+     ],
+     "medications": [
+      {
+       "medication_id": 90201,
+       "name": "벤토린에보할러(살부타몰황산염)",
+       "dosage_form": "흡입제",
+       "route": "외용",
+       "dose_text": "1회 2번 흡입",
+       "schedule": {
+        "type": "as_needed",
+        "daily_count": null,
+        "max_daily_count": 4,
+        "min_interval_hours": null,
+        "timing": null,
+        "total_days": 14,
+        "slots": [
+         "필요할 때"
+        ],
+        "usage_original": "숨이 차거나 쌕쌕거릴 때 1회 2번 흡입"
+       },
+       "purpose": "기관지가 좁아져 숨이 차거나 쌕쌕거릴 때 기도를 넓혀 호흡을 편하게 해 주는 약이에요.",
+       "how_to_give": [
+        "숨이 차거나 쌕쌕거릴 때 1회 2번 흡입해요.",
+        "아이가 흡입 방법을 정확히 익힌 뒤, 어른이 옆에서 지켜보며 흡입하게 해요.",
+        "정해진 시간마다 먹는 약이 아니라 증상이 있을 때만 쓰는 약이니, 하루 최대 4번을 넘지 않게 해요.",
+        "흡입 후 어떤 상태였는지 보호자가 기억해 두거나 적어 두세요."
+       ],
+       "cautions": [
+        "흡입 직후 쌕쌕거림이 심해지면 흡입을 멈추고 바로 진료받아요.",
+        "평소 효과가 있던 양을 흡입했는데 3시간 안에 나아지지 않으면 바로 의사와 상의해요.",
+        "비후성 심근병증이 있거나 이 약 성분에 과민했던 적이 있으면 쓰지 않아요.",
+        "떨림, 빠른 맥박, 두통 같은 과민반응이나 활동 항진이 보이는지 지켜봐 주세요."
+       ],
+       "common_side_effects": [
+        "두통",
+        "떨림",
+        "빠른 맥박"
+       ],
+       "storage": "어린이 손이 닿지 않는 곳에, 30℃ 이하에서 빛을 피해 두고 얼리지 않아요.",
+       "pharmacist_check": {
+        "needed": true,
+        "reason": "필요할 때 먹이는 간격과 하루 최대 횟수를 약사에게 확인해 주세요."
+       }
+      },
+      {
+       "medication_id": 90202,
+       "name": "싱귤레어츄정5밀리그램(몬테루카스트나트륨)",
+       "dosage_form": "정제",
+       "route": "내복",
+       "dose_text": "1회 1정",
+       "schedule": {
+        "type": "fixed",
+        "daily_count": 1,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "timing": null,
+        "total_days": 14,
+        "slots": [
+         "자기 전"
+        ],
+        "usage_original": "1일 1회 자기 전 씹어서"
+       },
+       "purpose": "천식을 예방하고 꾸준히 치료하는 약이에요.",
+       "how_to_give": [
+        "1일 1회 자기 전 씹어서 먹어요.",
+        "아이가 스스로 씹어 먹게 하고, 다 먹었는지 보호자가 확인해 주세요.",
+        "증상이 좋아져도 진료받은 곳의 안내대로 계속 먹어요."
+       ],
+       "cautions": [
+        "먹은 뒤 공격적 행동, 불안, 우울, 수면장애 같은 행동 변화가 생기면 진료받아요.",
+        "유당이 든 제품이고 갈락토오스 불내성이 있으면 먹이지 않아요.",
+        "아스파탐이 든 제품은 페닐케톤뇨증이 있으면 먹이는 것을 제한해요.",
+        "정해진 기간 동안 빠짐없이 먹어요."
+       ],
+       "common_side_effects": [
+        "발열",
+        "두통",
+        "구역"
+       ],
+       "storage": "약 포장이나 설명서에 적힌 방법대로 보관해 주세요.",
+       "pharmacist_check": {
+        "needed": false,
+        "reason": null
+       }
+      }
+     ],
+     "with_this_medicine": [
+      {
+       "template_item_id": "common.missed",
+       "text": "먹이는 걸 잊었는데 다음 먹일 시간이 이미 됐다면 그때 한 번 양만 먹이세요."
+      },
+      {
+       "template_item_id": "common.storage",
+       "text": "아이 손이 닿지 않는 곳에 두세요."
+      }
+     ],
+     "home_care": {
+      "template_id": "DATA-REF-006/asthma_rhinitis@0.1",
+      "sections": [
+       {
+        "key": "recovery_course",
+        "title": "보통 이렇게 관리해요",
+        "items": [
+         {
+          "template_item_id": "asthma.course.night",
+          "text": "천식은 밤이나 새벽, 운동하거나 찬바람을 쐰 뒤에 심해질 수 있어요.",
+          "personal_note": null
+         },
+         {
+          "template_item_id": "asthma.course.plan",
+          "text": "숨이 차거나 쌕쌕거릴 때 어떻게 할지 진료받은 곳에서 미리 들어 두세요.",
+          "personal_note": null
+         },
+         {
+          "template_item_id": "ar.course.chronic",
+          "text": "알레르기 질환은 오래 관리해야 하는 병이에요. 증상이 나아져도 진료받은 곳의 안내대로 꾸준히 치료해 주세요.",
+          "personal_note": null
+         }
+        ]
+       },
+       {
+        "key": "home_environment",
+        "title": "집 안 환경",
+        "items": [
+         {
+          "template_item_id": "ar.trigger",
+          "text": "집먼지진드기·꽃가루·곰팡이·반려동물 털처럼 원인으로 확인된 것은 되도록 피해요.",
+          "personal_note": null
+         },
+         {
+          "template_item_id": "ar.smoke",
+          "text": "집 안과 차 안에서 담배 연기에 노출되지 않게 해 주세요.",
+          "personal_note": null
+         }
+        ]
+       },
+       {
+        "key": "daycare_outing",
+        "title": "바깥 활동·운동",
+        "items": [
+         {
+          "template_item_id": "asthma.exercise",
+          "text": "규칙적으로 운동하고 알맞은 체중을 지키면 천식 증상 조절에 도움이 돼요.",
+          "personal_note": null
+         }
+        ]
+       }
+      ]
+     },
+     "warning_signs": {
+      "go_to_er": [
+       "잘 깨지 않거나 축 늘어질 때",
+       "숨 쉴 때 끙끙거리거나 숨이 매우 빠를 때",
+       "입술이나 손톱이 푸르스름할 때",
+       "눌러도 사라지지 않는 점 모양 발진이 보일 때",
+       "경련이 5분 넘게 이어질 때"
+      ],
+      "see_doctor": [
+       "열이 5일 넘게 이어질 때"
+      ]
+     },
+     "age_notes": [
+      "해열제 양은 나이보다 몸무게를 기준으로 정해요. 몸무게가 바뀌면 약사에게 다시 확인하세요."
+     ],
+     "today_checklist": [
+      {
+       "text": "벤토린에보할러: 먹였다면 시각 적어 두기",
+       "category": "복약"
+      },
+      {
+       "text": "싱귤레어츄정5밀리그램: 자기 전 1번 먹였나요?",
+       "category": "복약"
+      },
+      {
+       "text": "숨이 차거나 쌕쌕거릴 때 할 일을 알고 있나요?",
+       "category": "생활"
+      },
+      {
+       "text": "미세먼지나 황사가 심한 날 바깥 활동을 줄였나요?",
+       "category": "생활"
+      },
+      {
+       "text": "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?",
+       "category": "관찰"
+      }
+     ],
+     "basis": {
+      "documents": [
+       {
+        "type": "처방전",
+        "date": "2026-11-25",
+        "place": null
+       }
+      ],
+      "diagnosis_codes": [],
+      "cross_check": {
+       "done": false,
+       "mismatch_count": 0,
+       "summary": "처방전만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)"
+      },
+      "personalization": [
+       {
+        "factor": "나이",
+        "value": "7세 8개월 (학령기)",
+        "applied": "나이에 맞는 생활 안내만 골랐어요 (나이 조건으로 0개 제외). 나이별 주의 1개를 붙였어요."
+       },
+       {
+        "factor": "체중",
+        "value": "24.0kg",
+        "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 체중 기준이라, 체중이 바뀌면 약사에게 확인하세요."
+       },
+       {
+        "factor": "알레르기",
+        "value": "없음",
+        "applied": "검수한 성분-알레르기 규칙에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요."
+       },
+       {
+        "factor": "보호자 입력 증상",
+        "value": "밤에 기침하고 쌕쌕거림",
+        "applied": "증상과 관련된 관리 포인트를 먼저 보여 줘요."
+       },
+       {
+        "factor": "처방 약",
+        "value": "2종 (필요할 때 먹는 약 1종)",
+        "applied": "약 계열에 맞는 팁을 붙이고, 관리 포인트 순서에 반영했어요."
+       }
+      ]
+     },
+     "verification": {
+      "generated_by": "Claude Haiku (claude-haiku-5-5)",
+      "template_review": "초안 - 의료진 검수 전",
+      "needs_review_count": 2,
+      "checks": [
+       "약 이름·용량·횟수·일수는 처방 그대로 넣었어요 (AI가 바꿀 수 없음)",
+       "생활 안내는 출처가 있는 템플릿 문장에서만 골랐어요 (템플릿 밖 문장은 버림)",
+       "위험 신호와 나이별 주의는 AI를 거치지 않고 템플릿에서 그대로 넣었어요",
+       "처방전만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)"
+      ]
+     },
+     "disclaimer": "이 안내는 의료진의 진단과 처방을 대신하지 않습니다. 약의 용량이나 복용법은 처방전과 약사 안내를 따르고, 아이 상태가 걱정되면 바로 진료를 받으세요.",
+     "sources": [
+      {
+       "id": "MFDS_SYRUP_BRIEF",
+       "title": "식약청 「어린이 감기약, 꼭 확인하고 먹이세요」 (정책브리핑 부처 브리핑)",
+       "url": "https://www.korea.kr/briefing/policyBriefingView.do?newsId=148709458",
+       "used_for": "약 계열 팁"
+      },
+      {
+       "id": "MFDS_MANUAL_25",
+       "title": "식약처 의약품 안전사용 매뉴얼 ㉕ 「환절기, 어린이 감기약 올바르게 먹이세요!」",
+       "url": "https://nedrug.mfds.go.kr/eBook/catImage/182/25.pdf",
+       "used_for": "약 계열 팁"
+      },
+      {
+       "id": "KDCA_ALLERGY",
+       "title": "질병관리청 국가건강정보포털 이달의 건강정보 「알레르기 예방관리수칙(천식, 알레르기비염, 아토피피부염)」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/ntcnInfo/healthSourc/thtimtCntnts/thtimtCntntsView.do?thtimt_cntnts_sn=25",
+       "used_for": "관리 포인트, 생활 안내"
+      },
+      {
+       "id": "KDCA_FEVER",
+       "title": "질병관리청 국가건강정보포털 「소아 발열 대처법」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951",
+       "used_for": "나이별 주의, 위험 신호"
+      },
+      {
+       "id": "MFDS_199906869",
+       "title": "식약처 의약품 제품 허가정보 상세(효능효과·사용상의 주의사항) + DUR 특정연령대금기 (API)",
+       "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199906869",
+       "used_for": "약 설명·주의(벤토린에보할러(살부타몰황산염))"
+      },
+      {
+       "id": "MFDS_201307746",
+       "title": "식약처 의약품 제품 허가정보 상세(효능효과·사용상의 주의사항) + DUR 특정연령대금기 (API)",
+       "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201307746",
+       "used_for": "약 설명·주의(싱귤레어츄정5밀리그램(몬테루카스트나트륨))"
+      }
+     ]
+    }
    }
   },
   "rx002": {
@@ -818,7 +1768,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx006": {
    "status": "ok",
@@ -1464,7 +2415,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx007": {
    "status": "ok",
@@ -2135,7 +3087,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx016": {
    "status": "ok",
@@ -2706,7 +3659,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx017": {
    "status": "ok",
@@ -3146,7 +4100,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx028": {
    "status": "ok",
@@ -3593,7 +4548,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx031": {
    "status": "ok",
@@ -4347,7 +5303,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx046": {
    "status": "ok",
@@ -4904,7 +5861,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx060": {
    "status": "ok",
@@ -5534,7 +6492,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx073": {
    "status": "ok",
@@ -6087,7 +7046,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx074": {
    "status": "ok",
@@ -6764,7 +7724,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx083": {
    "status": "ok",
@@ -7303,7 +8264,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx089": {
    "status": "ok",
@@ -7977,7 +8939,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx090": {
    "status": "ok",
@@ -8398,7 +9361,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx097": {
    "status": "ok",
@@ -8792,7 +9756,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   },
   "rx099": {
    "status": "ok",
@@ -9429,7 +10394,8 @@
       }
      ]
     }
-   }
+   },
+   "offline": false
   }
  }
 }
