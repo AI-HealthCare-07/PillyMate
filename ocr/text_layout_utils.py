@@ -88,3 +88,65 @@ def average_confidence(boxes):
     """상자들의 CLOVA 인식 신뢰도 평균(0~1). 신뢰도가 없으면 None."""
     values = [b.confidence for b in boxes if isinstance(b.confidence, int | float)]
     return round(mean(values), 2) if values else None
+
+
+# ------------------------------------------------------------------ 칸별 신뢰도 (field_confidence, 2026-12-03)
+# 칸 하나를 만든 상자들의 가장 낮은 신뢰도를 그 칸의 신뢰도로 본다. 평균이면 낮은 숫자 상자가 긴 글자에 묻힌다.
+# 파서는 글자 칸의 상자를 (글자, 신뢰도) 조각 목록으로 남기고, 칸에서 정규식으로 뽑은 값은 그 글자 위치에 겹치는
+# 조각만 본다 ('6.25mL씩1회7일분'의 '7'). 최솟값은 반올림하지 않는다 (0.795가 0.8로 올라가 경고가 빠지지 않게).
+
+# 글자·숫자가 하나도 없는 상자 ('->', '·', ':'). 용법 칸에서는 이런 상자의 신뢰도를 보지 않는다.
+SYMBOL_ONLY = re.compile(r"[^\w]*")
+
+
+def pieces_of(boxes):
+    """상자 목록 → (글자, 신뢰도) 조각 목록. 파서 결과에 남겨 formatter가 칸별 신뢰도를 계산한다."""
+    return [(b.text, b.confidence) for b in boxes]
+
+
+def is_symbol_only(text):
+    return SYMBOL_ONLY.fullmatch(text or "") is not None
+
+
+def min_confidence(pieces, *, skip_symbols=False):
+    """조각들의 가장 낮은 신뢰도. 조각이 없거나 신뢰도를 모르면 None."""
+    values = [
+        confidence
+        for text, confidence in pieces
+        if isinstance(confidence, int | float)
+        and not isinstance(confidence, bool)
+        and not (skip_symbols and is_symbol_only(text))
+    ]
+    return min(values) if values else None
+
+
+def pieces_in_span(pieces, start, end, sep=" ", to_text=None):
+    """조각을 sep로 이은 글자에서 [start, end) 위치에 걸친 조각들. to_text: 이을 때 조각 글자를 바꾸는 함수."""
+    found, position = [], 0
+    for index, piece in enumerate(pieces):
+        if index:
+            position += len(sep)
+        length = len(to_text(piece[0]) if to_text else piece[0])
+        if length and position < end and start < position + length:
+            found.append(piece)
+        position += length
+    return found
+
+
+def span_confidence(pieces, start, end, sep=" ", *, to_text=None, skip_symbols=False):
+    """이은 글자의 [start, end) 위치를 만든 조각들의 최솟값. 위치가 없으면 None."""
+    if start is None or start < 0 or end <= start:
+        return None
+    return min_confidence(pieces_in_span(pieces, start, end, sep, to_text), skip_symbols=skip_symbols)
+
+
+def text_confidence(pieces, text, *, sep=" ", to_text=None, skip_symbols=True):
+    """조각들을 이은 글자에서 text가 처음 나오는 곳을 만든 조각들의 최솟값. text가 없으면 None."""
+    if not text:
+        return None
+    joined = sep.join(to_text(t) if to_text else t for t, _ in pieces)
+    at = joined.find(text)
+    if at < 0:
+        return None
+    found = pieces_in_span(pieces, at, at + len(text), sep, to_text)
+    return min_confidence(found, skip_symbols=skip_symbols)

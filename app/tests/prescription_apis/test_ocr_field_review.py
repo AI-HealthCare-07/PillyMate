@@ -97,10 +97,19 @@ def test_corrected_name_is_checked_by_name_review_not_by_field_confidence():
 
 
 def test_read_value_without_confidence_is_not_treated_as_normal():
-    extra = {"field_confidence": {**ALL_GOOD, "usage": None}, "unit_source": "read"}
-    assert field_checks(medication(extra))[0] == ["usage"]
+    extra = {"field_confidence": {**ALL_GOOD, "dose_per_time": None}, "unit_source": "read"}
+    assert field_checks(medication(extra))[0] == ["dose_per_time"]
     extra = {"field_confidence": {k: v for k, v in ALL_GOOD.items() if k != "total_days"}, "unit_source": "read"}
     assert field_checks(medication(extra))[0] == ["total_days"]
+
+
+def test_usage_without_confidence_is_not_asked():
+    """약봉투 체크 칸 글자('식후 30분')로만 만든 용법은 OCR이 신뢰도를 주지 않는다 — 경고하지 않는다."""
+    extra = {"field_confidence": {**ALL_GOOD, "usage": None}, "unit_source": "read"}
+    assert field_checks(medication(extra))[0] == []
+    # 다른 칸은 지금처럼: 값이 있는데 신뢰도가 없으면 확인 필요
+    extra = {"field_confidence": {**ALL_GOOD, "usage": None, "dose_per_time": None}, "unit_source": "read"}
+    assert field_checks(medication(extra))[0] == ["dose_per_time"]
 
 
 def test_unread_value_is_left_to_missing_warning():

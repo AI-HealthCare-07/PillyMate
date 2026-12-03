@@ -99,14 +99,15 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 
 ### S-04 확인 근거 칸 (2026-12-03)
 
-확인 화면이 "왜 확인이 필요한지"를 보여 줄 수 있게 약마다 세 칸을 더 붙입니다. 모두 `ocr_value_snapshot`에만 남고 DB 컬럼은 없습니다.
-키 구조는 `docs/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md` 1절을 따릅니다.
+확인 화면이 "왜 확인이 필요한지"를 보여 줄 수 있게 약마다 네 칸을 더 붙입니다. 모두 `ocr_value_snapshot`에만 남고 DB 컬럼은 없습니다.
+키 구조와 계산법은 `docs/discussions/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md` 1절·3절을 따릅니다.
 
 | 칸 | 값 | 백엔드에서 |
 | --- | --- | --- |
 | `confidence_before_correction` | 이름 보정으로 0.79로 낮추기 **전** 신뢰도. 안 고쳤으면 `confidence`와 같음. 영수증 표 상한(0.59)은 건 뒤의 값 | `low_confidence_of()` — 이름만 고친 약의 칸 경고를 원래 신뢰도로 판단 |
 | `unit_source` | `read`(약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작) · `null`(단위 없음). **처방전은 단위 칸이 없어 항상 `inferred`** | API `unit_inferred` |
 | `name_correction` | 고쳤을 때만 `{rules, code_checked, code_confirmed, matched_items}`. 안 고쳤으면 `null` | 아직 읽지 않음(보정 당시 근거로 확인 단계를 고정하는 데 쓸 예정) |
+| `field_confidence` | 칸별 신뢰도 8개 키(아래). 0~1 또는 `null` | `field_checks()` → API `low_fields`(0.8 미만 칸만 확인 필요), `code_is_reliable()` |
 
 `name_correction` 예 (`토브렉스0.3%점인액` + 보험코드 `653603021`):
 
@@ -122,6 +123,29 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 - `rules`: 위 표의 R1~R4. 상표와 단위를 함께 고치면 `["R1", "R2"]`. 보험코드 품목 안에서 1개 차이로 고친 상표도 `R1`이고, 코드로 확인했는지는 `code_confirmed`로 봅니다.
 - `code_checked`: 보험코드가 사전 품목을 가리켰는지. `code_confirmed`: 고친 이름의 사전 품목 EDI 코드에 그 보험코드가 있는지.
 - 사전 버전·품목기준코드(ITEM_SEQ)는 넣지 않았습니다(OCR 사전에 ITEM_SEQ가 없음).
+
+`field_confidence` 예 (처방전 약 한 줄):
+
+```json
+{"name": 0.97, "insurance_code": 0.99, "dose_per_time": 0.92, "unit": null,
+ "daily_count": 0.95, "max_daily_count": null, "total_days": 0.93, "usage": 0.88}
+```
+
+- **8개 키가 항상 있습니다.** 특히 `insurance_code`가 빠지면 백엔드 `code_is_reliable()`이 처방전 보험코드를 모두 믿지 않습니다. 약봉투는 코드가 없어 `null`.
+- 값은 그 칸을 만든 CLOVA 상자들의 **최솟값**입니다(평균이면 낮은 숫자 상자가 긴 글자에 묻힘). 반올림하지 않습니다(0.795가 0.8로 올라가 경고가 빠지지 않게).
+
+| 칸 | 어느 상자를 보는지 |
+| --- | --- |
+| `insurance_code`·`dose_per_time`·`daily_count`·`total_days` | 처방전·영수증 표: 그 열에서 고른 숫자 상자. 약봉투 복약안내: `4.2mL씩 3회 5일분`에서 그 숫자가 나온 상자 |
+| `name` | 화면에 보이는 이름(괄호·`/` 앞)을 만든 상자만. 괄호 속 성분·포장 표기 상자는 빼고 봅니다 |
+| `unit` | 약봉투 단위 칸을 직접 읽었을 때(`unit_source: "read"`)만 그 상자. 짐작한 단위는 `null` |
+| `usage` | 기호만 있는 상자(`->`, `·`, `:`)는 빼고. 약봉투 용법은 그 약 카드에서 읽은 글자(`적당량`·`필요시`·간격 문구)를 만든 상자들의 최솟값. 맨 아래 `☑식후 30분` 체크 칸은 넣지 않아서(체크 상자 신뢰도가 낮게 나와 봉투의 약 전부가 경고됨), **체크 칸 글자만으로 만든 용법은 `null`** |
+| `max_daily_count` | `1일 최대 N회` 글자를 만든 상자들(처방전 용법, 약봉투 복용법·주의사항) |
+
+- 코드와 이름이 한 상자에 붙어 읽히면(`643901230 세파클러건조시럽…`) `insurance_code`와 `name`이 그 상자 값을 같이 씁니다.
+- 값이 없는 칸은 `null`입니다(필요시 약의 `daily_count` 등). 백엔드는 값이 없는 칸을 '비어 있음' 경고로 따로 다룹니다.
+- 약봉투는 `6.25mL씩1회7일분`이 상자 하나로 읽히는 경우가 많아서, 이때는 양·단위·횟수·일수가 같은 값입니다(CLOVA 신뢰도가 상자 단위라 더 나눌 수 없음).
+- 약 한 줄 `confidence`(평균)와 OK/REVIEW/RETAKE 판정은 바뀌지 않습니다.
 - 사전 파일: `ocr/data/permit_drug_names.csv`(허가정보에서 이름·함량·보험코드만 뽑음), `ocr/data/bag_category_names.txt`.
   허가정보(`app/data/drug_permit.csv`)나 샘플 응답이 바뀌면 다시 만듭니다.
 

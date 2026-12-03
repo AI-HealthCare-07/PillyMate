@@ -5,17 +5,21 @@
   "prescription_date", "hospital_name", "diagnosis_extracted",
   "medications": [{ "name", "name_before_correction", "insurance_code", "dose_per_time", "unit", "daily_count",
                     "total_days", "max_daily_count", "as_needed", "usage", "route", "dosage_form", "confidence",
-                    "confidence_before_correction", "unit_source", "name_correction" }]
+                    "confidence_before_correction", "unit_source", "name_correction", "field_confidence" }]
 }
 약 이름은 허가정보 사전으로 OCR 오타를 고친다(drug_name_spelling_correction). 고쳤으면 원래 읽은 이름을
 name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이하로 낮춘다. 고치지 않았으면 None.
-확인 화면 근거 칸 (2026-12-03, docs/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md 1절):
+확인 화면 근거 칸 (2026-12-03, docs/discussions/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md 1절·3절):
 - confidence_before_correction: 이름 보정으로 낮추기 전 신뢰도. 보정하지 않았으면 confidence와 같다.
   영수증 표 상한(RECEIPT_TABLE_CONFIDENCE)은 이름 보정이 아니라서 건 뒤의 값이다.
 - unit_source: "read"(약봉투 단위 칸에서 읽음) · "inferred"(약 이름·제형으로 짐작) · None(단위 없음).
   처방전에는 단위 칸이 없어서 단위가 있으면 항상 "inferred"다.
 - name_correction: 이름을 고쳤을 때만 {"rules", "code_checked", "code_confirmed", "matched_items"}. 안 고쳤으면 None.
   matched_items는 고친 이름에 맞은 OCR 사전 품목 [{"name", "edi_codes", "strength"}]이다.
+- field_confidence: 칸별 신뢰도 {name, insurance_code, dose_per_time, unit, daily_count, max_daily_count,
+  total_days, usage} → 0~1 또는 None. 8개 키가 항상 있다. 그 칸을 만든 CLOVA 상자들의 최솟값이고(반올림 안 함),
+  이름은 화면 이름(괄호·'/' 앞) 상자만, 용법은 기호만 있는 상자를 빼고 본다. 값이 없는 칸과 짐작한 단위는 None.
+  약 한 줄 confidence(평균)와 판정은 그대로다.
 제형·경로·단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
@@ -36,6 +40,7 @@ import re
 from ocr.bag_category_spelling_correction import correct_bag_category
 from ocr.drug_name_spelling_correction import correct_drug_name, format_strength
 from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE
+from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
 UNIT_ALIASES = {"ml": "mL", "mℓ": "mL", "cc": "mL", "캅셀": "캡슐"}
@@ -289,6 +294,43 @@ def find_interval_text(*texts):
     return None
 
 
+# ------------------------------------------------------------------ 칸별 신뢰도 (field_confidence, 2026-12-03)
+# docs/discussions/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md 1절·3절. 백엔드 ocr_snapshot.field_checks()·code_is_reliable()이 읽는다.
+# 8개 키는 항상 넣는다. insurance_code가 빠지면 백엔드가 처방전 보험코드를 모두 믿지 않는다.
+FIELD_CONFIDENCE_KEYS = (
+    "name", "insurance_code", "dose_per_time", "unit", "daily_count", "max_daily_count", "total_days", "usage",
+)  # fmt: skip
+
+
+def name_confidence(pieces, shown_name):
+    """화면에 보이는 이름(괄호·'/' 앞)을 만든 상자들의 최솟값. 괄호 속 성분·포장 표기 상자는 보지 않는다."""
+    if not pieces or not shown_name:
+        return None
+    found = text_confidence(pieces, shown_name, skip_symbols=False)
+    return found if found is not None else min_confidence(pieces)
+
+
+def max_daily_count_confidence(*cells):
+    """find_max_daily_count와 같은 순서로 '1일 최대 N회'를 찾아, 그 글자를 만든 상자들의 최솟값."""
+    for pieces in cells:
+        text = " ".join(t for t, _ in pieces or [])
+        found = MAX_DAILY_COUNT_PATTERN.search(text)
+        if found:
+            return span_confidence(pieces, *found.span(), skip_symbols=True)
+    return None
+
+
+def field_confidence_of(medication, read):
+    """칸별로 읽은 신뢰도 → field_confidence. 값이 없는 칸, 짐작한 단위는 None."""
+    result = {}
+    for key in FIELD_CONFIDENCE_KEYS:
+        value = medication[key]
+        empty = value is None or value == ""
+        guessed_unit = key == "unit" and medication["unit_source"] != READ
+        result[key] = None if empty or guessed_unit else read.get(key)
+    return result
+
+
 def build_medication(
     *,
     name,
@@ -303,14 +345,16 @@ def build_medication(
     route,
     confidence,
     max_daily_count,
+    read_confidence=None,
 ):
+    """read_confidence: 칸별로 읽은 신뢰도 {FIELD_CONFIDENCE_KEYS 중 일부: 0~1}. 없는 칸은 None."""
     shown_name = display_drug_name(name)
     correction = correct_drug_name(shown_name, insurance_code)
     confidence_before_correction = confidence
     if correction.corrected:
         confidence = CORRECTED_NAME_CONFIDENCE if confidence is None else min(confidence, CORRECTED_NAME_CONFIDENCE)
     unit, unit_source = unit_and_source
-    return {
+    medication = {
         "name": correction.name,
         "name_before_correction": shown_name if correction.corrected else None,
         "name_correction": name_correction_evidence(correction),
@@ -329,6 +373,8 @@ def build_medication(
         "confidence": confidence,
         "confidence_before_correction": confidence_before_correction,
     }
+    medication["field_confidence"] = field_confidence_of(medication, read_confidence or {})
+    return medication
 
 
 def name_correction_evidence(correction):
@@ -357,6 +403,16 @@ def format_prescription_medication(drug):
     # 용법 전체로 제형을 찾으면 '1정' 같은 글자가 정제로 잘못 잡히므로 외용 표현만 본다.
     if dosage_form is None and usage and EXTERNAL_ETC_PATTERN.search(usage):
         dosage_form = "ETC"
+    pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
+    read_confidence = {
+        "name": name_confidence(pieces.get("명칭"), display_drug_name(name)),
+        "insurance_code": cells.get("코드"),
+        "dose_per_time": cells.get("1회투약량"),
+        "daily_count": cells.get("1일투여횟수"),
+        "total_days": cells.get("총투약일수"),
+        "usage": min_confidence(pieces.get("용법") or [], skip_symbols=True),
+        "max_daily_count": max_daily_count_confidence(pieces.get("용법")),
+    }
     medication = build_medication(
         name=name,
         insurance_code=insurance_code,
@@ -371,6 +427,7 @@ def format_prescription_medication(drug):
         route=infer_route(dosage_form, form_name, usage),
         confidence=drug.get("신뢰도"),
         max_daily_count=find_max_daily_count(usage),
+        read_confidence=read_confidence,
     )
     # 화면용 name은 '(아세트아미노펜)' 같은 성분을 떼므로 원래 이름을 따로 남긴다 (가이드의 성분 찾기·알레르기 확인용).
     medication["name_on_prescription"] = name
@@ -398,21 +455,40 @@ def format_bag_guide_medication(drug, taking_time):
     route = infer_route(dosage_form, form_name, category, looks)
     amount = drug.get("1회용량")
     as_needed = bool(drug.get("필요시"))
+    pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
+    dose_pieces, warning_pieces = pieces.get("복용법") or [], pieces.get("주의사항") or []
 
-    usage_parts = []
+    # 약봉투 용법은 여러 칸의 글자를 이어 만든다. 칸별 신뢰도는 이 약 카드에서 읽은 글자(적당량·필요시·간격 문구)를
+    # 만든 상자들의 최솟값이다. 맨 아래 '☑식후 30분' 체크 칸은 넣지 않는다(2026-12-03 결정: 체크 상자 신뢰도가
+    # 0.5~0.7로 낮게 나와 봉투의 먹는 약 전부가 '용법 확인'이 됐다). 체크 칸 글자만으로 만든 용법은 신뢰도가 None이다.
+    usage_parts, usage_confidences = [], []
     if amount == "적당량":
         usage_parts.append("적당량")
+        usage_confidences.append(text_confidence(dose_pieces, "적당량"))
     if as_needed:
         usage_parts.append("필요시")
+        usage_confidences.append(text_confidence(dose_pieces, "필요시"))
         # 가이드는 용법 글자에서 복용 간격을 읽는다(merge.interval_hours). 약봉투에 인쇄된 간격 문구를 그대로 용법에 남겨 둔다.
         # 샘플 약봉투는 '간격 4시간'이 주의사항 칸에 있어서 복용법과 주의사항을 본다. 효능 칸은 보지 않는다.
         interval = find_interval_text(drug.get("복용법"), drug.get("주의사항"))
         if interval:
             usage_parts.append(interval)
+            found = text_confidence(dose_pieces, interval)
+            usage_confidences.append(found if found is not None else text_confidence(warning_pieces, interval))
     elif route == ORAL and taking_time:
         # 약봉투 아래 '□식전 30분 □식후 30분' 체크 표시는 봉투 안의 먹는 약 전체에 해당한다.
         usage_parts.append(taking_time)
+    known_usage_confidences = [c for c in usage_confidences if c is not None]
 
+    read_confidence = {
+        "name": name_confidence(pieces.get("명칭"), display_drug_name(name)),
+        "dose_per_time": cells.get("1회용량"),
+        "unit": cells.get("단위"),
+        "daily_count": cells.get("1일횟수"),
+        "total_days": cells.get("일수"),
+        "usage": min(known_usage_confidences) if known_usage_confidences else None,
+        "max_daily_count": max_daily_count_confidence(dose_pieces, warning_pieces),
+    }
     medication = build_medication(
         name=name,
         insurance_code=None,
@@ -427,6 +503,7 @@ def format_bag_guide_medication(drug, taking_time):
         route=route,
         confidence=drug.get("신뢰도"),
         max_daily_count=find_max_daily_count(drug.get("복용법"), drug.get("주의사항")),
+        read_confidence=read_confidence,
     )
     medication["pharmacy_info"] = pharmacy_info(drug)
     return medication
@@ -466,6 +543,13 @@ def format_bag_receipt_medication(drug):
     dosage_form = infer_dosage_form(form_name)
     confidence = drug.get("신뢰도")
     confidence = RECEIPT_TABLE_CONFIDENCE if confidence is None else min(confidence, RECEIPT_TABLE_CONFIDENCE)
+    pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
+    read_confidence = {
+        "name": name_confidence(pieces.get("명칭"), display_drug_name(name)),
+        "dose_per_time": cells.get("투약량"),
+        "daily_count": cells.get("횟수"),
+        "total_days": cells.get("일수"),
+    }
     return build_medication(
         name=name,
         insurance_code=None,
@@ -479,6 +563,7 @@ def format_bag_receipt_medication(drug):
         route=infer_route(dosage_form, form_name),
         confidence=confidence,
         max_daily_count=None,
+        read_confidence=read_confidence,
     )
 
 

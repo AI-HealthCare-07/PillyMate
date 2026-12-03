@@ -9,7 +9,7 @@ import math
 import re
 from statistics import median
 
-from ocr.text_layout_utils import average_confidence, build_rows, compact, to_boxes, to_number
+from ocr.text_layout_utils import average_confidence, build_rows, compact, pieces_of, to_boxes, to_number
 
 PHONE = re.compile(r"\d{2,4}-\d{3,4}-\d{4}")
 RESIDENT_NO = re.compile(r"\d{6}-[\d*]{7}")
@@ -208,17 +208,26 @@ def drugs(rows):
             if not match:
                 continue
             rest = row[i + 1 :]
-            name = " ".join([match.group(2)] + [b.text for b in rest if b.x1 <= name_until])
+            name_boxes = [b for b in rest if b.x1 <= name_until]
+            name = " ".join([match.group(2)] + [b.text for b in name_boxes])
             name = re.sub(r"^[^\w가-힣]+", "", name.strip())  # 앞에 붙은 ':' 같은 잡글자 제거
             item = {"코드": match.group(1), "명칭": name}
+            # 칸별 신뢰도 (formatter의 field_confidence). 코드와 이름이 한 상자에 붙어 읽혔으면 두 칸이 그 상자 값을 같이 쓴다.
+            field_confidence = {"코드": box.confidence}
             for key, header in numeric.items():
                 value = next(
-                    (b.text for b in rest if NUMBER.match(b.text) and abs(b.cx - header.cx) < half_width),
+                    (b for b in rest if NUMBER.match(b.text) and abs(b.cx - header.cx) < half_width),
                     None,
                 )
-                item[key] = to_number(value) if value else None
-            item["용법"] = " ".join(b.text for b in rest if b.x0 >= usage_from) or None
+                item[key] = to_number(value.text) if value else None
+                field_confidence[key] = value.confidence if value else None
+            usage_boxes = [b for b in rest if b.x0 >= usage_from]
+            item["용법"] = " ".join(b.text for b in usage_boxes) or None
             item["신뢰도"] = average_confidence([box, *rest])
+            item["칸신뢰도"] = field_confidence
+            # 글자 칸의 상자들. 이름은 화면에 보이는 부분(괄호·'/' 앞)만, 용법은 기호 상자를 빼고 formatter가 계산한다.
+            code_box_name = [(match.group(2), box.confidence)] if match.group(2).strip() else []
+            item["글자상자"] = {"명칭": code_box_name + pieces_of(name_boxes), "용법": pieces_of(usage_boxes)}
             items.append(item)
             break
     return items

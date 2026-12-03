@@ -31,6 +31,8 @@
    snapshot["unit_source"] = "read"(단위를 읽음) | "inferred"(이름·제형으로 짐작) | None(단위 없음)
    - 0.8 미만인 칸만 확인 필요. 정확히 0.8은 정상. 약 전체 평균 신뢰도(confidence)는 쓰지 않는다.
    - 값을 읽었는데 그 칸 신뢰도가 없으면 정상으로 치지 않고 확인 필요로 둔다.
+     예외: usage는 신뢰도가 없으면 묻지 않는다. 약봉투 맨 아래 '☑식후 30분' 체크 칸 글자로만 만든 용법은
+     OCR이 신뢰도를 주지 않는다(체크 상자 신뢰도가 낮게 나와 봉투의 약 전부가 경고됐다, 2026-12-03 결정).
    - OCR이 읽지 못한 칸(값 없음)은 화면의 '비어 있음' 경고가 따로 맡는다.
    - 보호자가 고친 칸은 더 묻지 않는다(지금 값이 OCR 값과 다르면 뺀다).
    - 짐작한 단위는 신뢰도로 보지 않고 unit_inferred로 따로 알린다.
@@ -227,6 +229,8 @@ def field_checks(medication: Any) -> tuple[list[str] | None, bool | None]:
         if _plain(getattr(medication, key, None)) != _plain(read):
             continue  # 보호자가 고친 칸
         value = confidence.get(key)
+        if key == "usage" and value is None:
+            continue  # 약봉투 체크 칸 글자로만 만든 용법 — 읽은 상자가 없어 신뢰도가 없다
         if not isinstance(value, int | float) or is_low_confidence(float(value)):
             low.append(key)
     return low, unit_inferred
