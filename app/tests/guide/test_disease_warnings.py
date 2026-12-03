@@ -1,0 +1,194 @@
+"""병별 위험 신호(DATA-REF-008): 폐렴·세기관지염·크룹·중이염·장염 아이에게 그 병의 위험 신호가 붙는지.
+
+- 문장은 표에서 그대로 복사하고, 출처 없는 팀 제안(TODO_SOURCE)은 가이드에 나오지 않는다.
+- 병은 보호자 입력 병명과 처방전 질병분류기호로만 찾는다 (약 이름으로 추측하지 않음).
+- 가이드 모양(warning_signs.go_to_er·see_doctor 글자 목록)과 화면 '바로 응급실: '·'진료 필요: ' 머리말은 그대로다.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from app.dtos.guide import LLMGuideOutput
+from app.services.guide import disease_warnings, generator, service, view
+
+TABLE = disease_warnings.load_table()
+COMMON = generator.load("DATA-REF-006_common.json")
+
+
+def _fail(_s: str, _u: str) -> str:
+    raise ValueError("LLM 없이 기본 가이드")
+
+
+MEDS = [
+    {"medication_id": 1, "name": "타이레놀현탁액", "dose_per_time": 5, "unit": "mL", "daily_count": 3,
+     "total_days": 3, "route": "ORAL", "dosage_form": "SYRUP", "usage": "식후 30분"},
+]  # fmt: skip
+
+
+def _guide(name: str | None, codes: str | None = None, birth: str = "2023-06-01") -> dict[str, Any]:
+    rx = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-03",
+        "diagnosis_user_input": name,
+        "diagnosis_extracted": codes,
+    }
+    return service.generate_guide({"birth_date": birth}, rx, MEDS, references={}, call_llm=_fail)
+
+
+def _text(disease: str, item_id: str) -> str:
+    for kind in disease_warnings.KINDS:
+        for item in TABLE["diseases"][disease]["warning_signs"].get(kind, []):
+            if item["id"] == item_id:
+                return item["text"]
+    raise KeyError(item_id)
+
+
+def _live(item: dict) -> bool:
+    return not item.get("disabled") and item.get("source") != "TODO_SOURCE"
+
+
+def _common_texts(kind: str, age_months: int) -> list[str]:
+    return [w["text"] for w in COMMON["warning_signs"][kind] if generator.usable(w, age_months)]
+
+
+# ------------------------------------------------------------------ 표 자체
+def test_every_live_sentence_has_a_known_korean_source():
+    for disease in TABLE["diseases"].values():
+        for kind in disease_warnings.KINDS:
+            for item in disease["warning_signs"].get(kind, []):
+                assert item["source"] in TABLE["sources"], item["id"]
+                if _live(item):
+                    title = TABLE["sources"][item["source"]]["title"]
+                    assert title.startswith(("질병관리청", "대한")), item["id"]  # 국내 공식 자료만
+                    assert item.get("basis"), f"{item['id']}: 원문 근거(basis)를 적어 둔다"
+
+
+def test_same_id_is_the_same_sentence_everywhere():
+    seen: dict[str, dict] = {}
+    for disease in TABLE["diseases"].values():
+        for kind in disease_warnings.KINDS:
+            for item in disease["warning_signs"].get(kind, []):
+                if item["id"] in seen:
+                    assert item["text"] == seen[item["id"]]["text"]
+                    assert item["source"] == seen[item["id"]]["source"]
+                seen[item["id"]] = item
+
+
+def test_llm_output_has_no_warning_field():
+    # 위험 신호는 LLM이 쓰지 않는다: LLM 답 스키마에 자리가 없다
+    assert not any("warning" in f for f in LLMGuideOutput.model_fields)
+
+
+# ------------------------------------------------------------------ 병 찾기
+@pytest.mark.parametrize(
+    ("name", "codes", "age_months", "expected"),
+    [
+        ("폐렴", None, 40, ["pneumonia"]),
+        ("기관지염", "J189", 40, ["pneumonia"]),  # 이름은 기관지염이어도 기호가 폐렴이면 폐렴 위험 신호도
+        ("급성 모세기관지염", None, 8, ["bronchiolitis"]),
+        ("크룹(급성 폐쇄성 후두염)", None, 40, ["croup"]),
+        ("목감기", "J050", 40, ["croup"]),
+        ("목감기", "J04.0", 40, ["croup"]),  # 만 6세까지 J04는 크룹으로 본다 (질병관리청 문서 연결표와 같은 기준)
+        ("목감기", "J040", 100, []),  # 만 8세 J04는 크룹으로 보지 않는다
+        ("급성 후두염", None, 40, ["croup"]),
+        ("급성 후두염", None, 100, []),
+        ("급성 중이염", None, 40, ["otitis"]),
+        ("만성 부비동염", "J329", 160, []),  # 부비동염에는 중이염 위험 신호를 붙이지 않는다
+        ("중이염, 장염", None, 40, ["otitis", "enteritis"]),
+        ("노로바이러스", None, 40, ["enteritis"]),
+        ("감기", "J069", 40, []),
+        (None, None, 40, []),
+    ],
+)
+def test_diseases_of(name: str | None, codes: str | None, age_months: int, expected: list[str]):
+    rx = {"diagnosis_user_input": name, "diagnosis_extracted": codes}
+    assert disease_warnings.diseases_of(rx, age_months) == expected
+
+
+def test_no_disease_from_drug_names():
+    # 항생제·기침약 처방만으로는 폐렴을 추측하지 않는다 (NFR-SAFE-002)
+    guide = _guide("", None)
+    assert guide["warning_signs"]["go_to_er"] == _common_texts("go_to_er", 42)
+    assert guide["warning_signs"]["see_doctor"] == _common_texts("see_doctor", 42)
+
+
+# ------------------------------------------------------------------ 가이드에 붙는 문장
+def test_pneumonia_without_template_gets_its_own_signs():
+    guide = _guide("폐렴", "J189")
+    assert guide["disease_group"] == "other"  # 생활 안내 템플릿은 없어도
+    doc = guide["warning_signs"]["see_doctor"]
+    assert _text("pneumonia", "pn.abx_3d") in doc
+    assert _text("pneumonia", "dehyd.signs") in doc
+    assert "KDCA_PNEUMONIA" in {s["id"] for s in guide["sources"]}
+
+
+def test_croup_er_card_has_stridor_and_retraction():
+    guide = _guide("크룹(급성 폐쇄성 후두염)", "J050")
+    er = guide["warning_signs"]["go_to_er"]
+    assert er[: len(_common_texts("go_to_er", 42))] == _common_texts("go_to_er", 42)  # 공통 문장이 먼저
+    assert _text("croup", "croup.stridor_rest") in er
+    assert _text("croup", "croup.retraction") in er
+    assert "KDCA_CROUP" in {s["id"] for s in guide["sources"]}
+
+
+def test_bronchiolitis_apnea_only_for_young_infants():
+    young = _guide("급성 모세기관지염", "J219", birth="2026-10-20")  # 생후 1개월
+    older = _guide("급성 모세기관지염", "J219", birth="2026-04-01")  # 생후 8개월
+    apnea = _text("bronchiolitis", "bro.apnea")
+    assert apnea in young["warning_signs"]["go_to_er"]
+    assert apnea not in older["warning_signs"]["go_to_er"]
+    assert _text("bronchiolitis", "bro.retraction") in older["warning_signs"]["go_to_er"]
+
+
+def test_otitis_and_enteritis_moved_sentences_still_show():
+    otitis = _guide("급성 중이염", "H660")
+    assert _text("otitis", "om.ear_discharge") in otitis["warning_signs"]["see_doctor"]
+    assert _text("otitis", "om.mastoid") in otitis["warning_signs"]["go_to_er"]
+    enteritis = _guide("장염", "A099")
+    assert _text("enteritis", "ent.severe_dehyd") in enteritis["warning_signs"]["see_doctor"]
+    assert _text("enteritis", "ent.blood_black") in enteritis["warning_signs"]["go_to_er"]
+
+
+def test_second_disease_also_gets_its_signs():
+    # 생활 안내는 첫 질환군(중이염) 하나지만, 위험 신호는 장염 것도 붙는다
+    guide = _guide("중이염, 장염")
+    assert guide["disease_group"] == "otitis_sinusitis"
+    assert _text("enteritis", "ent.blood_black") in guide["warning_signs"]["go_to_er"]
+
+
+def test_todo_source_sentences_never_show():
+    todo = {
+        item["text"]
+        for d in TABLE["diseases"].values()
+        for kind in disease_warnings.KINDS
+        for item in d["warning_signs"].get(kind, [])
+        if not _live(item)
+    }
+    assert todo  # 팀 제안 중 출처 없는 문장은 표에 남겨 두되
+    for name, codes in [
+        ("폐렴", "J189"),
+        ("크룹", "J050"),
+        ("중이염", "H660"),
+        ("장염", "A099"),
+        ("모세기관지염", "J219"),
+    ]:
+        guide = _guide(name, codes)
+        shown = set(guide["warning_signs"]["go_to_er"]) | set(guide["warning_signs"]["see_doctor"])
+        assert not shown & todo, name
+
+
+def test_cold_is_unchanged_and_shape_is_the_same():
+    guide = _guide("감기", "J069")
+    assert set(guide["warning_signs"]) == {"go_to_er", "see_doctor"}
+    assert guide["warning_signs"]["go_to_er"] == _common_texts("go_to_er", 42)
+    assert guide["warning_signs"]["see_doctor"] == _common_texts("see_doctor", 42)
+
+
+def test_view_danger_prefixes_stay():
+    guide = _guide("크룹", "J050")
+    danger = view.build_danger(guide)
+    assert all(d.startswith(("바로 응급실: ", "진료 필요: ")) for d in danger)
+    assert f"바로 응급실: {_text('croup', 'croup.stridor_rest')}" in danger
