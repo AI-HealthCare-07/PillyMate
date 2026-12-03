@@ -25,6 +25,9 @@ v0.3 보완 (2026-11-27)
 - 해열제 간격 팁(숫자 고정 문장)은 처방 용법에 간격이 있으면 붙이지 않는다 (처방 숫자와 달라 헷갈리지 않게)
 - 알레르기 약사 확인: 검수한 성분-알레르기 짝(ALLERGY_RULES)에 맞을 때 코드가 켠다
 - 공통 위험 신호에도 나이 필터(usable)를 건다 (10세 아이에게 '생후 3개월 미만'·'기저귀' 문장이 나오던 문제)
+v0.3 보완 (2026-12-03)
+- 알레르기 같은 성분: 알레르기 입력을 성분으로 바꿔 처방 약 성분과 같으면 코드가 켠다 (SAME_INGREDIENT_RULE).
+  성분 비교는 allergy_entry_hits_ingredient 하나로 한다. 계열 짝(이부프로펜↔덱시부프로펜 등)은 검수 후 따로 넣는다
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
 from app.services.guide.kdca_home_care import kdca_home_care_template
-from app.services.guide.merge import interval_hours, interval_range_text
+from app.services.guide.merge import allergy_ingredients, interval_hours, interval_range_text
 from app.services.guide.prompts import SYSTEM_PROMPT
 
 # 이 파일 위치(app/services/guide/) 기준으로 찾는다. 실행 위치가 달라도 깨지지 않는다.
@@ -358,9 +361,43 @@ ALLERGY_RULES: list[AllergyRule] = [
     ),
 ]
 
+# 알레르기 입력을 성분으로 바꿔(merge.allergy_ingredients) 처방 약 성분과 같을 때. 계열 짝은 넣지 않는다(출처·검수 필요).
+# ALLERGY_RULES 뒤에 보므로, 페니실린 규칙처럼 이미 맞은 약은 그 규칙 문장이 그대로 남는다.
+SAME_INGREDIENT_RULE = AllergyRule(
+    (),
+    frozenset(),
+    (),
+    "같은 성분이 들어 있는 약이에요",
+    "{allergy} 알레르기가 있다고 입력한 성분이 들어 있는 약이에요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
+)
+
+
+def has_allergy_ingredient(drug_ingredient: str | None, allergy_ingredient: str | None) -> bool:
+    """약 성분 key에 알레르기 성분 key가 들어 있나. 둘 다 merge.ingredient_of 결과 (예: 'amoxicillin/clavulanate').
+
+    걸리는 경우는 둘뿐이다: 두 key가 같거나, 알레르기 key가 약 key를 '/'로 나눈 성분 하나와 같을 때.
+    - '아목시실린'(amoxicillin) 알레르기 → 아모크라듀오(amoxicillin/clavulanate): 걸림
+    - '클라불란산'(amoxicillin/clavulanate) 알레르기 → 아목시실린 단독(amoxicillin): 안 걸림
+    글자 포함으로 보지 않는다. 'ibuprofen'은 'dexibuprofen' 안에 글자로 있지만 다른 성분이다 (계열 짝은 검수 후 따로).
+    """
+    if not drug_ingredient or not allergy_ingredient:
+        return False
+    return allergy_ingredient == drug_ingredient or allergy_ingredient in drug_ingredient.split("/")
+
+
+def allergy_entry_hits_ingredient(allergy: str, drug_ingredient: str | None) -> bool:
+    """알레르기 입력 하나('타이레놀 부루펜'처럼 여러 성분도)의 성분 중 하나라도 약 성분에 들어 있나.
+
+    알레르기 규칙(_allergy_hits)과 LLM 이유 후처리(service.drop_unsupported_allergy_reasons)가 함께 쓴다.
+    """
+    return any(has_allergy_ingredient(drug_ingredient, key) for key in allergy_ingredients(allergy))
+
 
 def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
-    """ALLERGY_RULES에 맞는 약 → {medication_id: (걸린 알레르기 입력, 규칙)}. 먼저 맞은 규칙 하나만."""
+    """알레르기 규칙에 맞는 약 → {medication_id: (걸린 알레르기 입력, 규칙)}. 먼저 맞은 규칙 하나만.
+
+    ALLERGY_RULES(검수한 짝)를 먼저 보고, 그다음 같은 성분(SAME_INGREDIENT_RULE)을 본다.
+    """
     out: dict[int, tuple[list[str], AllergyRule]] = {}
     for rule in ALLERGY_RULES:
         hit = [a for a in allergies if any(w in a for w in rule.words)]
@@ -370,6 +407,10 @@ def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tu
             names = f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}"
             if m.get("ingredient") in rule.ingredients or any(w in names for w in rule.name_words):
                 out.setdefault(m["medication_id"], (hit, rule))
+    for m in medications:
+        hit = [a for a in allergies if allergy_entry_hits_ingredient(a, m.get("ingredient"))]
+        if hit:
+            out.setdefault(m["medication_id"], (hit, SAME_INGREDIENT_RULE))
     return out
 
 
