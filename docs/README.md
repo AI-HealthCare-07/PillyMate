@@ -38,6 +38,7 @@
 - [PillyMate_API_명세서_v1.0.md](specifications/PillyMate_API_명세서_v1.0.md) — 1차 MVP API 명세서 v1.0 (제출본)
 - [PillyMate_ERD_v1.1.md](specifications/PillyMate_ERD_v1.1.md) — 1차 MVP ERD 설계서 v1.1
 - [API_명세서_반영_예정사항_2026-12-02.md](specifications/API_명세서_반영_예정사항_2026-12-02.md) — 개발 완료 후 API 명세서에 일괄 반영할 내용
+- [PillyMate_요구사항_정의서_1차_MVP_구현기준_2026-12-04.md](specifications/PillyMate_요구사항_정의서_1차_MVP_구현기준_2026-12-04.md) — 요구사항 정의서 v1.4를 1차 MVP 실제 구현 기준으로 다시 쓴 정의서
 
 ## guides/ — 개발 안내
 
@@ -56,6 +57,7 @@
 - [보험코드_불일치_처리_협의사항_2026-12-02.md](discussions/보험코드_불일치_처리_협의사항_2026-12-02.md) — 보험코드 불일치 처리 팀 협의사항
 - [OCR_항목별_신뢰도_연동_협의안_2026-12-02.md](discussions/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md) — OCR 항목별 신뢰도·보정 근거 연동 협의안
 - [상의할 내용 정리_12-02.md](<discussions/상의할 내용 정리_12-02.md>) — 가이드 사람 채점(v2): 고친 것과 팀이 정할 것
+- [1차_MVP_개선사항_2026-12-04.md](discussions/1차_MVP_개선사항_2026-12-04.md) — 1차 MVP 미구현·개선 항목, 2차 후보, 팀이 정할 것(질환군 분류·템플릿 개방·나이 기준일)
 
 ## references/ — 참고 자료
 
