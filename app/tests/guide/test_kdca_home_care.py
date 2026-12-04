@@ -143,6 +143,23 @@ def _no_llm(_s: str, _u: str) -> str:
     raise ValueError("LLM 없이 기본 가이드")
 
 
+def _llm_picks_nothing(_s: str, user: str) -> str:
+    """형식에 맞는 LLM 답 (생활 안내는 고르지 않음). fallback이면 원문 후보를 쓰지 않으므로 원문 가이드를 보려면 이걸 쓴다."""
+    meds = json.loads(user)["medications"]
+    return json.dumps(
+        {
+            "summary": "오늘 처방 약을 안내해요. 처방대로 챙겨 주세요.",
+            "medications": [
+                {"medication_id": m["medication_id"], "purpose": "처방받은 약이에요.", "how_to_give": ["처방대로 먹여요."],
+                 "cautions": [], "common_side_effects": [], "pharmacist_check_needed": False}
+                for m in meds
+            ],
+            "home_care_picks": [],
+        },
+        ensure_ascii=False,
+    )  # fmt: skip
+
+
 def test_stye_with_fever_medicine_keeps_observe_point():
     """해열제가 같이 처방되면 관찰 문장은 이 아이에게 맞는 안내라 남긴다."""
     child, rx = _stye_rx()
@@ -150,7 +167,7 @@ def test_stye_with_fever_medicine_keeps_observe_point():
         {"medication_id": 1, "name": "타이레놀현탁액", "ingredient": "acetaminophen", "dose_per_time": 5, "unit": "mL",
          "daily_count": 3, "total_days": 3, "route": "ORAL", "dosage_form": "SYRUP", "usage": "열날 때"},
     ]  # fmt: skip
-    guide = service.generate_guide(child, rx, meds, references={}, call_llm=_no_llm)
+    guide = service.generate_guide(child, rx, meds, references={}, call_llm=_llm_picks_nothing)
     assert guide["home_care"]["template_id"] == "KDCA-5265"
     assert [f["id"] for f in guide["focus_points"]] == ["common.focus.observe"]
 
@@ -166,3 +183,40 @@ def test_other_disease_without_kdca_document_still_uses_common_point():
     guide = service.generate_guide(child, rx, meds, references={}, call_llm=_no_llm)
     assert guide["home_care"]["template_id"] == "none"
     assert [f["id"] for f in guide["focus_points"]] == ["common.focus.observe"]
+
+
+def _fallback_guide(diagnosis: str, code: str) -> dict:
+    """LLM 답이 형식에 맞지 않아 fallback 가이드가 나가는 경우."""
+    rx = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-03",
+        "diagnosis_user_input": diagnosis,
+        "diagnosis_extracted": code,
+    }
+    meds = [
+        {"medication_id": 1, "name": "가글액", "dose_per_time": 5, "unit": "mL", "daily_count": 3,
+         "total_days": 5, "route": "EXTERNAL", "dosage_form": "ETC", "usage": "1일 3회"},
+    ]  # fmt: skip
+    return service.generate_guide(
+        {"birth_date": "2021-10-01", "allergies": ""}, rx, meds, references={}, call_llm=lambda *_: "not json"
+    )
+
+
+def test_fallback_guide_does_not_quote_kdca_sentences():
+    """PR #78 리뷰: 원문 후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있다.
+
+    LLM이 고르지 않으면(fallback) 후보를 앞에서부터 그대로 써서 구내염에 니스타틴, 독감에 코데인 문장이 나왔다.
+    fallback에서는 원문을 쓰지 않고 #78 이전처럼 공통 안내만 쓴다.
+    """
+    for diagnosis, code, words in (
+        ("구내염", "K12", ("니스타틴", "클로트리마졸", "질락틴")),
+        ("인플루엔자", "J10", ("코데인", "접종")),
+        ("폐렴", "J18", ("산소", "인공호흡기", "에크모")),
+    ):
+        guide = _fallback_guide(diagnosis, code)
+        assert guide["status"] == "fallback"
+        assert guide["home_care"]["template_id"] == "none"
+        life = build_life(guide)
+        assert life, diagnosis  # 공통 관찰 문장은 남는다 (생활 습관이 비지 않음)
+        assert not any(w in t for t in life for w in words), (diagnosis, life)
+        assert not any(s["id"].startswith("KDCA-") for s in guide.get("sources") or [])

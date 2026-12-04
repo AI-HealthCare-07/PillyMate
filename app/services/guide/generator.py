@@ -1145,4 +1145,8 @@ def generate(
             logger.warning("가이드 LLM 시도 %d/%d 실패: %s", attempt + 1, retries + 1, e)
     if out is None:
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
+        if str(tpl.get("template_id") or "").startswith("KDCA-"):
+            # 질병관리청 원문 후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있다 (구내염 니스타틴, 독감 코데인).
+            # LLM이 고르지 않으면 후보를 앞에서부터 그대로 쓰게 되므로, fallback에서는 원문을 빼고 공통 안내만 쓴다 (PR #78 리뷰).
+            tpl = {"template_id": "none", "sections": []}
     return assemble(child, prescription, medications, out, disease_group, tpl, rule_flags, record, llm_label)
