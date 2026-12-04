@@ -38,7 +38,7 @@ erDiagram
         bigint child_id PK "AUTO_INCREMENT"
         bigint guardian_id FK "IDX, NOT NULL"
         varchar(50) name "NOT NULL"
-        date birth_date "만 19세 미만, NOT NULL"
+        date birth_date "만 18세 미만, NOT NULL"
         varchar(10) gender "MALE 또는 FEMALE, NULL(미선택)"
         decimal(5,2) weight_kg "CHECK(0.5~150.0), NULL"
         text allergies "NULL"
@@ -147,7 +147,7 @@ erDiagram
 | `child_id` | `BIGINT` | `PK`, `AUTO_INCREMENT` | N | 자녀 고유 ID |
 | `guardian_id` | `BIGINT` | `FK (GUARDIAN)`, `INDEX` | N | 보호자 ID (`ON DELETE CASCADE`) |
 | `name` | `VARCHAR(50)` | - | N | 자녀 이름 |
-| `birth_date` | `DATE` | - | N | 생년월일 (만 19세 미만 미성년자만 허용) |
+| `birth_date` | `DATE` | - | N | 생년월일 (만 18세 미만 미성년자만 허용) |
 | `gender` | `VARCHAR(10)` | - | Y | 성별 `MALE` / `FEMALE` (선택, 미선택은 `NULL`. v1.2 추가, 마이그레이션 7) |
 | `weight_kg` | `DECIMAL(5,2)` | `CHECK (0.5 ~ 150.0)` | Y | 체중(kg), 가이드 참고용 |
 | `allergies` | `TEXT` | - | Y | 알레르기 정보 |
@@ -324,7 +324,6 @@ ALTER TABLE medication_alarm
 | `PRESCRIPTION.image_storage_key` 설명·4절 | 가이드 생성 시 사진 삭제, S3 Lifecycle 7일 | 확정 직후 삭제, 서버 자동 정리(미확정 7일·고아 24시간) | 사진 보관 기간 단축 (컬럼 변경 없음) |
 | `MEDICATION_ALARM` | 초안 | 구현 메모 추가 (2.7절) | 알림 API(`/alarms`) 구현 (컬럼 변경 없음) |
 | `MEDICATION.ocr_value_snapshot` 설명 | 12개 키 | OCR 추가 값도 이 JSON 안에 둠 | 컬럼 추가 없이 OCR 보정·신뢰도 값 보관 (12/2 반영 예정 사항) |
-| `CHILD.birth_date` 설명 | 만 18세 미만 | 만 19세 미만 | 미성년자 기준을 만 19세 미만으로 맞춤 (PR #100 리뷰, 컬럼 변경 없음). API 명세서·코드는 아직 만 18세 미만 (6절) |
 
 
 ### v1.1 (2026-11-24) — OCR 모듈 `run_ocr()` 반영
@@ -343,5 +342,4 @@ ALTER TABLE medication_alarm
 ## 6. 팀과 정할 것
 
 - ~~**약봉투 조제일자**~~ (v1.2에서 해결): 별도 컬럼 없이 OCR이 약봉투 조제일자를 `prescription_date`에 넣는 것으로 정리됨 (2.3절).
-- **자녀 등록 나이 (만 19세 미만):** ERD는 v1.2에서 만 19세 미만으로 바꿨습니다. API 명세서(v1.0 3번·8절, v2.0 3번·에러 표)와 코드(`app/services/children.py`의 `CHILD_AGE_LIMIT = 18`, 에러 문구 "만 18세 미만 자녀만 등록할 수 있어요.")도 같이 바꿔야 합니다.
 - **단위 허용 목록:** `관`, `분무`, `흡입`을 `unit` CHECK 목록에 추가할지 결정이 필요합니다. 추가하면 OCR 쪽 허용 목록도 같이 바꿔야 합니다 (BE-2·FE-2·AI-1).
