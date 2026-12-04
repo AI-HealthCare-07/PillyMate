@@ -3,10 +3,16 @@
 실행 (저장소 루트에서):
     uv run --env-file .env python -m evals.guide.run --variant baseline --reps 3
     uv run --env-file .env python -m evals.guide.run --variant baseline --cases edge01,rx031 --reps 1   # 일부만
+    uv run --env-file .env python -m evals.guide.run --variant v3 --no-rag --reps 5   # RAG 끄고 (전후 비교)
+    uv run python -m evals.guide.compare v3 v4   # 두 버전 정확도·일관성 비교 (LLM 안 부름)
 
 - 실제 서비스 입구 service.generate_guide()를 그대로 부른다 (약 정보 찾기·후처리 포함).
 - 결과: .claude/hillclimb/guide/<variant>/results.jsonl, traces/<id>_rep<k>.json, errors.jsonl, review.md(사람 채점표)
 - 이미 끝난 (사례, 반복)은 건너뛴다. 중간에 멈춰도 다시 실행하면 이어서 한다.
+- --no-rag: 검색해서 붙이는 약 정보(검수 문서·식약처 검수 전 정보)를 빼고 만든다. 약봉투 설명은 처방 입력이라 그대로 둔다.
+  채점은 RAG와 상관없이 같은 약 정보를 정답으로 쓴다 (checks.py가 build_references를 따로 부름).
+  RAG를 끄면 '공식 정보 없음 → 약사 확인' 같은 코드 규칙도 함께 켜지니 LLM 위반과 코드 위반을 나눠 본다.
+  한 버전 폴더에는 한 방식만 쓴다 (variant.json에 적어 두고 섞이면 멈춘다).
 - 이 파일이나 checks.py가 바뀌면 --approve-harness로 한 번 승인해야 돌아간다 (점수 비교가 흔들리지 않게).
 """
 
@@ -29,6 +35,7 @@ from pydantic import ValidationError
 
 from app.services.guide import llm_client
 from app.services.guide.generator import parse_llm_output
+from app.services.guide.pharmacy_bag import with_pharmacy_references
 from app.services.guide.prompts import SYSTEM_PROMPT
 from app.services.guide.service import generate_guide
 from evals.guide.checks import CHECKS, check_guide, grade
@@ -133,7 +140,24 @@ def _why_invalid(raw: dict[str, Any]) -> list[str]:
     return ["형식은 맞음 (약 목록이 처방과 다름 등)"]
 
 
-def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float) -> str:
+def references_for(case: dict[str, Any], rag: bool) -> dict[int, str] | None:
+    """generate_guide에 넘길 약 정보. RAG를 켜면 None (서비스가 직접 찾는다), 끄면 약봉투 설명만."""
+    return None if rag else with_pharmacy_references({}, case["medications"])
+
+
+def _check_variant_mode(out: Path, rag: bool) -> None:
+    """한 버전 폴더에 RAG 켬·끔 결과가 섞이지 않게 한다."""
+    path = out / "variant.json"
+    saved = json.loads(path.read_text()) if path.exists() else None
+    if saved is None and (out / "results.jsonl").exists():
+        saved = {"rag": True}  # --no-rag 전에 만든 폴더는 모두 RAG 켬
+    if saved is not None and saved.get("rag") != rag:
+        want = "RAG 켬" if saved.get("rag") else "RAG 끔(--no-rag)"
+        sys.exit(f"{out.name} 폴더는 {want}으로 돌린 결과예요. 다른 버전 이름(v숫자)을 쓰세요.")
+    path.write_text(json.dumps({"rag": rag}, ensure_ascii=False))
+
+
+def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float, rag: bool = True) -> str:
     _local.calls, _local.retries, raws = [], 0, []
 
     def call_llm(system: str, user: str) -> dict[str, Any]:
@@ -144,7 +168,10 @@ def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float) -> st
 
     start = time.perf_counter()
     try:
-        guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=call_llm)
+        guide = generate_guide(
+            case["child"], case["prescription"], case["medications"],
+            call_llm=call_llm, references=references_for(case, rag),
+        )  # fmt: skip
     except Exception as e:  # 평가 틀 오류는 점수가 아니라 errors.jsonl로
         _append(out / "errors.jsonl", {"prompt_id": case["id"], "rep": rep, "class": "harness_error", "error": repr(e),
                                        "retries": _local.retries, "usage": _usage(_local.calls)})  # fmt: skip
@@ -173,7 +200,7 @@ def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float) -> st
     (out / "traces" / f"{case['id']}_rep{rep}.json").write_text(json.dumps(trace, ensure_ascii=False, indent=1))
     _append(out / "results.jsonl", {
         "prompt_id": case["id"], "rep": rep, "prompt": json.dumps(case["prescription"], ensure_ascii=False),
-        "tags": case["tags"], "status": "truncated" if last.stop_reason == "max_tokens" else "ok",
+        "tags": case["tags"], "rag": rag, "status": "truncated" if last.stop_reason == "max_tokens" else "ok",
         "stop_reason": last.stop_reason, "model": last.model, "usage": _usage(calls), "latency_s": round(latency, 2),
         "llm_calls": len(calls), "retries": _local.retries, "grade": grade(checks),
         "meta": {"violations": [c for c, v in checks.items() if v],
@@ -191,6 +218,7 @@ def main() -> None:
     ap.add_argument("--concurrency", type=int, default=6)
     ap.add_argument("--timeout-s", type=float, default=90.0)
     ap.add_argument("--approve-harness", action="store_true")
+    ap.add_argument("--no-rag", action="store_true", help="검색한 약 정보 없이 생성 (RAG 전후 비교용)")
     ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 traces로 다시 채점")
     args = ap.parse_args()
     if args.variant != "baseline" and not (args.variant[0] == "v" and args.variant[1:].isdigit()):
@@ -208,13 +236,15 @@ def main() -> None:
         cases = [c for c in cases if c["id"] in want]
     out = FLOW / args.variant
     out.mkdir(parents=True, exist_ok=True)
+    rag = not args.no_rag
+    _check_variant_mode(out, rag)
     done = _done(out)
     jobs = [(c, r) for r in range(args.reps) for c in cases if (c["id"], r) not in done]
-    print(f"{args.variant}: {len(jobs)}개 실행 ({len(done)}개는 이미 끝남)")
+    print(f"{args.variant} ({'RAG 켬' if rag else 'RAG 끔'}): {len(jobs)}개 실행 ({len(done)}개는 이미 끝남)")
     if jobs:  # 첫 1개를 먼저 돌려 프롬프트 캐시를 만든 뒤 나머지를 동시에 (동시에 시작하면 모두 캐시 쓰기로 비용이 남)
-        print(" ", _run_case(*jobs[0], out, args.timeout_s))
+        print(" ", _run_case(*jobs[0], out, args.timeout_s, rag))
     with ThreadPoolExecutor(args.concurrency) as ex:
-        futs = [ex.submit(_run_case, c, r, out, args.timeout_s) for c, r in jobs[1:]]
+        futs = [ex.submit(_run_case, c, r, out, args.timeout_s, rag) for c, r in jobs[1:]]
         for f in as_completed(futs):
             print(" ", f.result())
     _summary(out)

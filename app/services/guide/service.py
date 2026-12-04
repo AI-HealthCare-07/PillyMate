@@ -288,6 +288,7 @@ def generate_guide(
     # 처방전 용법에 인쇄된 보관(냉장보관 등)과 다른 보관 온도 문장은 뺀다 (보관 칸 자체는 normalize_medication이 채운다)
     guide = drop_storage_sentences_unlike_usage(guide, meds)
     guide = drop_storage_from_cautions(guide, meds)
+    guide = fix_drowsiness_and_driving(guide)
     guide = drop_unsupported_allergy_reasons(
         guide,
         allergies,
@@ -644,6 +645,92 @@ def drop_storage_from_cautions(guide: dict[str, Any], medications: list[dict[str
             if not _LEAKED_FIELD_NAME.search(c)
             and (skip_temperature or not ("보관" in c or "두지" in c) or not _CAUTION_STORAGE_TEMPERATURE.search(c))
         ]
+    return guide
+
+
+# 졸음·운전 (평가 P5·P1). 프롬프트로 막아도 RAG 약 문서의 '졸릴 수 있어요'를 LLM이 먹이는 법 칸에 옮기고
+# '운전은 하지 않아요'를 덧붙였다 (RAG 전후 평가 2026-12-03: P5 2→24, P1 2→10 / 135개)
+DRIVING_WORD = "운전"
+# 졸음 낱말: '졸리·졸릴·졸려·졸린·졸음·졸림'. '졸' 한 글자로 보면 '졸도'(경련이나 졸도하면 병원)까지 옮겨졌다 (PR #91 리뷰)
+DROWSY = re.compile(r"졸(?:리|릴|려|린|음|림)")
+DIZZY = re.compile(r"어지러|어지럼")
+# '운전' 문장이 졸음·어지러움 안내였을 때 대신 남기는 문장 (나이와 상관없는 말투)
+DROWSY_SENTENCE = "졸릴 수 있어요."
+DIZZY_SENTENCE = "어지러울 수 있어요."
+
+
+def _without_driving(text: str | None) -> str | None:
+    """'운전'이 든 문장을 뺀다. 졸음·어지러움 안내였으면 '졸릴 수 있어요.'·'어지러울 수 있어요.'로 바꿔 남긴다.
+
+    남는 문장이 없으면 None.
+    """
+    if not text or DRIVING_WORD not in text:
+        return text
+    kept: list[str] = []
+    for sentence in _SENTENCE_END.split(text):
+        if DRIVING_WORD not in sentence:
+            kept.append(sentence)
+            continue
+        # '어지러울 수 있으니 운전이나 기계 조작은 피하세요'도 어지러움 안내는 남긴다 (PR #91 리뷰)
+        if DROWSY.search(sentence):
+            kept.append(DROWSY_SENTENCE)
+        if DIZZY.search(sentence):
+            kept.append(DIZZY_SENTENCE)
+    return " ".join(dict.fromkeys(k for k in kept if k.strip())).strip() or None
+
+
+def _list_without_driving(items: list[str] | None) -> list[str]:
+    return [t for t in (_without_driving(i) for i in items or []) if t]
+
+
+def _card_without_driving(card: dict[str, Any]) -> None:
+    for key in ("how_to_give", "cautions", "common_side_effects"):
+        if card.get(key):
+            card[key] = _list_without_driving(card[key])
+    check = card.get("pharmacist_check") or {}
+    if check.get("reason"):
+        check["reason"] = _without_driving(check["reason"]) or check["reason"]
+
+
+def _move_drowsy_to_cautions(card: dict[str, Any]) -> None:
+    how = card.get("how_to_give") or []
+    drowsy = [t for t in how if DROWSY.search(t)]
+    rest = [t for t in how if not DROWSY.search(t)]
+    if not drowsy or not rest:  # 먹이는 법이 졸음 문장뿐이면 칸이 비지 않게 둔다
+        return
+    card["how_to_give"] = rest
+    cautions = list(card.get("cautions") or [])
+    if not any(DROWSY.search(c) for c in cautions):
+        cautions = (
+            [*cautions[: MAX_CAUTIONS - 1], drowsy[0]]
+            if len(cautions) >= MAX_CAUTIONS
+            else [
+                *cautions,
+                drowsy[0],
+            ]
+        )
+    card["cautions"] = cautions
+
+
+def fix_drowsiness_and_driving(guide: dict[str, Any]) -> dict[str, Any]:
+    """졸음 안내는 주의 칸에만, '운전'은 어디에도 쓰지 않는다 (프롬프트 규칙을 코드로 지킨다).
+
+    1) '운전'이 든 문장은 뺀다 (요약·약 카드·약사 확인 이유·생활 안내 메모). 아이 가이드에 맞지 않는 말이다.
+       '졸릴 수 있으니 약을 먹은 뒤 운전은 하지 않아요'처럼 졸음 안내였으면 '졸릴 수 있어요.'만 남긴다.
+    2) 먹이는 법 칸의 졸음 문장은 주의 칸으로 옮긴다. 주의 칸에 이미 졸음 문장이 있으면 옮기지 않고 뺀다.
+       주의 칸이 가득(4개)이면 마지막 주의를 졸음 문장으로 바꾼다 (약 문서에 있는 부작용 안내라 남긴다).
+       먹이는 법이 졸음 문장뿐이면 칸이 비지 않게 그대로 둔다.
+    """
+    summary = guide.get("summary")
+    if summary:
+        guide["summary"] = _without_driving(summary) or summary
+    for card in guide.get("medications", []):
+        _card_without_driving(card)
+        _move_drowsy_to_cautions(card)
+    for sec in (guide.get("home_care") or {}).get("sections", []):
+        for item in sec.get("items", []):
+            if item.get("personal_note"):
+                item["personal_note"] = _without_driving(item["personal_note"])
     return guide
 
 

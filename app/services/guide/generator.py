@@ -56,6 +56,8 @@ from app.services.guide.allergy_label_rules import (
     facts_fully_known,
 )
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
+from app.services.guide.disease_warnings import disease_warning_signs
+from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.kdca_home_care import kdca_home_care_template
 from app.services.guide.merge import allergy_ingredients, interval_hours, interval_range_text
 from app.services.guide.permit_ingredient_index import form_word
@@ -900,12 +902,17 @@ def assemble(  # noqa: C901
         use(f["source"], "관리 포인트", f.pop("_needs_review"))
 
     # ---------- 위험 신호·나이별 주의 (템플릿 복사)
+    # 공통 → 생활 안내 템플릿의 추가 문장 → 병별 위험 신호(DATA-REF-008, 질환군과 따로 병명·기호로 찾음) 순서
+    by_disease = disease_warning_signs(prescription, age_m)
     warning = {}
     for k in ("go_to_er", "see_doctor"):
         # 공통 위험 신호도 나이 조건(min_months·max_months)에 맞는 것만 (예: 3개월 미만 발열 문장은 영아에게만)
-        ws = [w for w in common["warning_signs"][k] if usable(w, age_m)] + [
-            w for w in home_care_template.get("extra_warning_signs", {}).get(k, []) if usable(w, age_m)
+        candidates = [
+            *common["warning_signs"][k],
+            *home_care_template.get("extra_warning_signs", {}).get(k, []),
+            *by_disease[k],
         ]
+        ws = list({w["id"]: w for w in candidates if usable(w, age_m)}.values())
         warning[k] = [w["text"] for w in ws]
         for w in ws:
             use(w["source"], "위험 신호", w.get("needs_review", False))
@@ -977,6 +984,7 @@ def assemble(  # noqa: C901
         ],
     }
     all_src = {
+        **disease_warning_table()["sources"],
         **home_care_template.get("sources", {}),
         **common["sources"],
         **tips["sources"],

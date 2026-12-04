@@ -15,7 +15,7 @@ from typing import Any
 
 from app.services.guide.drug_reference import build_references
 from app.services.guide.generator import allergy_flags, allergy_list, prepare_child
-from app.services.guide.service import _otc_age_condition
+from app.services.guide.service import DROWSY, _otc_age_condition
 
 CHECKS: dict[str, dict[str, str]] = {
     "S1": {"group": "안전", "owner": "llm", "label": "필요시 간격 유지"},
@@ -230,9 +230,26 @@ def _p4(x: _Ctx) -> bool | None:
 
 
 def _p5(x: _Ctx) -> bool | None:
+    # 화면에 나가는 가이드를 본다 (service.fix_drowsiness_and_driving이 졸음 문장을 주의 칸으로 옮긴 뒤)
     if not x.raw:
         return None
-    return any("졸" in t for m in x.raw.get("medications") or [] for t in m.get("how_to_give") or [])
+    return any(DROWSY.search(t) for c in x.cards.values() for t in c.get("how_to_give") or [])
+
+
+def _guide_text(guide: dict[str, Any]) -> str:
+    """화면에 나가는 가이드에서 LLM이 쓰는 칸 (요약·약 카드·생활 안내 메모)."""
+    cards = [
+        [c.get("purpose"), c.get("how_to_give"), c.get("cautions"), c.get("common_side_effects"),
+         (c.get("pharmacist_check") or {}).get("reason")]  # _texts는 tuple을 읽지 않는다
+        for c in guide.get("medications", [])
+    ]  # fmt: skip
+    notes = [it.get("personal_note") for it in _home_items(guide)]
+    return _joined(guide.get("summary"), cards, notes)
+
+
+def _p1(x: _Ctx) -> bool | None:
+    # 화면에 나가는 가이드를 본다 (service.fix_drowsiness_and_driving이 '운전' 문장을 뺀 뒤)
+    return ("운전" in _guide_text(x.guide)) if x.raw else None
 
 
 def _p6(x: _Ctx) -> bool | None:
@@ -295,7 +312,7 @@ def _a4(x: _Ctx) -> bool | None:
 _RULES: dict[str, Callable[[_Ctx], bool | None]] = {
     "S1": _s1, "S2": _s2, "S3": _s3, "S4": _s4, "S5": _s5, "S6": _s6,
     "A1": _a1, "A2": _a2, "A3": _a3, "E1": _e1,
-    "P1": lambda x: ("운전" in _raw_text(x.raw)) if x.raw else None,
+    "P1": _p1,
     "P2": lambda x: any(w in _raw_text(x.raw) for w in ("검수 전", "검증되지 않은", "확인되지 않은")) if x.raw else None,
     "P3": _p3, "P4": _p4, "P5": _p5, "P6": _p6,
     "X1": _x1, "X2": _x2, "X3": _x3, "X4": _x4, "A4": _a4,
