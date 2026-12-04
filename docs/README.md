@@ -36,7 +36,8 @@
 ## specifications/ — 명세
 
 - [PillyMate_API_명세서_v1.0.md](specifications/PillyMate_API_명세서_v1.0.md) — 1차 MVP API 명세서 v1.0 (제출본)
-- [PillyMate_ERD_v1.1.md](specifications/PillyMate_ERD_v1.1.md) — 1차 MVP ERD 설계서 v1.1
+- [PillyMate_ERD_v1.2.md](specifications/PillyMate_ERD_v1.2.md) — **최신** ERD 설계서 v1.2 (12/4 main 코드, 마이그레이션 5~8번 반영)
+- [PillyMate_ERD_v1.1.md](specifications/PillyMate_ERD_v1.1.md) — 1차 MVP ERD 설계서 v1.1 (보관용)
 - [API_명세서_반영_예정사항_2026-12-02.md](specifications/API_명세서_반영_예정사항_2026-12-02.md) — 개발 완료 후 API 명세서에 일괄 반영할 내용
 
 ## guides/ — 개발 안내
