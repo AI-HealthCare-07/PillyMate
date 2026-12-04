@@ -1,12 +1,25 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { guardianIdOf } from '../api/authSession.js';
+import { forgetChildDrafts } from '../screens/fe2Draft.js';
 import { createChild, deleteChild, fetchChildren, hasLoginToken, updateChild as patchChild } from '../api/children.js';
 
-const STORAGE_KEY = 'pillymate.selectedChildId';
+const LEGACY_STORAGE_KEY = 'pillymate.selectedChildId';
 const SelectedChildContext = createContext(null);
+
+/**
+ * 마지막으로 고른 아이는 보호자(계정)마다 따로 기억해요: pillymate.selectedChildId.{보호자 번호}.
+ * 예전 키(계정 구분 없음)는 같은 계정의 값일 수 있어서 처음 한 번만 후보로 쓰고 지워요.
+ * 후보 id는 서버에서 받은 내 아이 목록에 있을 때만 써요(다른 계정의 아이가 골라지지 않아요).
+ */
+const storageKey = () => {
+  const guardianId = guardianIdOf();
+  return guardianId ? `${LEGACY_STORAGE_KEY}.${guardianId}` : null;
+};
 
 function readStored() {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    const key = storageKey();
+    return (key && localStorage.getItem(key)) || localStorage.getItem(LEGACY_STORAGE_KEY);
   } catch {
     return null;
   }
@@ -14,8 +27,11 @@ function readStored() {
 
 function store(id) {
   try {
-    if (id) localStorage.setItem(STORAGE_KEY, id);
-    else localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    const key = storageKey();
+    if (!key) return;
+    if (id) localStorage.setItem(key, id);
+    else localStorage.removeItem(key);
   } catch {
     // 저장이 막힌 브라우저에서는 이번 방문 동안만 유지돼요.
   }
@@ -28,6 +44,27 @@ export function parseBirth(text) {
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const date = new Date(y, mo - 1, d);
   return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d ? date : null;
+}
+
+// 같은 아이인지 볼 때 쓰는 값 — 이름은 공백을 모두 빼고 영문 대소문자를 구분하지 않아요(서버 children.child_name_key와 같게).
+const nameKey = (name) => String(name ?? '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const birthKey = (text) => {
+  const b = parseBirth(text);
+  return b ? `${b.getFullYear()}-${b.getMonth() + 1}-${b.getDate()}` : null;
+};
+
+/** 이름·생년월일이 같은지 (체중·성별·알레르기는 보지 않아요). birth는 2022.03.14·2022-03-14 모두 받아요. */
+export function sameIdentity(a, b) {
+  return nameKey(a.name) === nameKey(b.name) && birthKey(a.birth) === birthKey(b.birth);
+}
+
+/**
+ * 같은 보호자의 아이 목록에서 이름·생년월일이 같은 아이들. excludeId(편집 중인 아이 자신)는 빼요. 없으면 [].
+ * 이 기능 전에 등록된 중복이 있으면 여러 명일 수 있어요.
+ */
+export function findSameChildren(list, values, excludeId = null) {
+  if (!nameKey(values.name) || !birthKey(values.birth)) return [];
+  return list.filter((c) => c.id !== excludeId && sameIdentity(c, values));
 }
 
 /** 만 나이 — 돌 전이면 개월 수로 */
@@ -127,7 +164,8 @@ export function SelectedChildProvider({ children: content }) {
       });
       setStatus('ready');
     } catch (error) {
-      setChildList([]);
+      // 목록을 비우지 않아요 — 실패를 '아이 없음'으로 보이면 보호자가 아이를 다시 등록할 수 있어요.
+      // 직전 목록(있으면)을 그대로 두고 status='error'로 알려서 화면이 '다시 불러오기'를 보여 줘요.
       setLoadError(error.message);
       setStatus('error');
     } finally {
@@ -138,6 +176,23 @@ export function SelectedChildProvider({ children: content }) {
   useEffect(() => {
     refreshChildren();
   }, [refreshChildren]);
+
+  // 다른 탭·기기에서 아이를 추가·수정·삭제했을 수 있어서, 이 탭으로 돌아오면 목록을 다시 받아요(요청 1건).
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && hasLoginToken()) refreshChildren();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refreshChildren]);
+
+  // 불러오기에 실패한 상태면 네트워크가 돌아왔을 때 다시 받아요(탭 복귀 때는 위 리스너가 이미 다시 받아서 겹치지 않게 해요).
+  useEffect(() => {
+    if (status !== 'error') return undefined;
+    const retry = () => refreshChildren();
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [status, refreshChildren]);
 
   /** 서버가 '없는 아이'(404)라고 하면 이미 지워졌거나 내 아이가 아니에요. 목록을 다시 받아 화면을 맞춰요. */
   const syncIfMissing = useCallback(
@@ -155,6 +210,9 @@ export function SelectedChildProvider({ children: content }) {
   const removeChild = useCallback(
     async (id) => {
       await deleteChild(id).catch(syncIfMissing);
+      // 서버에서 지운 뒤에만 그 아이의 임시 데이터(처방 올리기 작성 값·사진, 확정 전 고친 값, 가이드 연결 번호)를 지워요.
+      // 삭제 요청이 실패하면 위에서 오류가 나서 여기까지 오지 않아요(임시 데이터도 그대로).
+      forgetChildDrafts(id);
       const rest = childList.filter((c) => c.id !== id);
       setChildList(rest);
       if (childId === id) selectChild(rest[0]?.id ?? null);

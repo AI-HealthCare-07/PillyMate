@@ -22,6 +22,7 @@ from app.core.storage import delete_image, get_presigned_url, upload_image
 from app.models.children import Child
 from app.models.medications import DosageForm, Medication, MedicationUnit, Route
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
+from app.services.ocr_snapshot import corrected_names
 from ocr import RETAKE, OcrError, OcrInputError, is_low_confidence, judge_ocr_confidence, run_ocr
 
 logger = logging.getLogger(__name__)
@@ -178,4 +179,17 @@ def image_url_of(prescription: Prescription) -> str | None:
 
 
 def low_confidence_of(medication: Medication) -> bool:
-    return is_low_confidence(None if medication.confidence is None else float(medication.confidence))
+    """S-04 약 한 줄 경고(low_confidence).
+
+    약 이름을 자동 보정한 약은 OCR이 신뢰도를 0.79로 낮춰 두어서, 잘 읽은 칸까지 모두 '확인 필요'가 된다.
+    그래서 보정한 약이고 스냅샷에 유효한 confidence_before_correction(0~1 숫자)이 있을 때만 그 값으로 판단한다.
+    이름은 name_review가 따로 확인한다. 값이 없거나 유효하지 않으면(예전 OCR 결과 포함) 지금처럼 confidence를 쓴다.
+    OCR 판정(OK·REVIEW·RETAKE)과 저장된 confidence는 바꾸지 않는다.
+    """
+    confidence = None if medication.confidence is None else float(medication.confidence)
+    snapshot = medication.ocr_value_snapshot
+    if corrected_names(snapshot) != (None, None):
+        before = snapshot.get("confidence_before_correction")  # type: ignore[union-attr]
+        if isinstance(before, int | float) and not isinstance(before, bool) and 0 <= before <= 1:
+            confidence = float(before)
+    return is_low_confidence(confidence)

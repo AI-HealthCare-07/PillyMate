@@ -37,7 +37,6 @@ npm run dev   # http://localhost:5173
 - `src/components/ui`: Button, SmallButton, IconButton, Field, Segmented, SelectChip, FilterChip, Tag, Panel, Avatar, ChildSwitcher, Logo, Header, TabBar, NavBar(상단 바: 로고 + 메뉴 드로어), Drawer, Modal, AppShell
 - `src/components/rx`: RxPaper(처방전 일러스트), Highlight·LowValue(흐릿함 형광펜), LowConfidenceBanner, MedCard·MedList(약 카드, 고치기·추가·빼기), 가이드 섹션들
 - `src/screens`: S-01 ~ S-07 화면 10개
-- `src/data/sample.js`: 예시 데이터(실제 의학 정보 아님). API 연동 시 응답으로 바꿔 주세요.
 
 ## 반응형
 

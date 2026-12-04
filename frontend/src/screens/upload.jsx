@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { AlertTriangle, Camera, Check, Circle, ImageIcon, RefreshCw } from 'lucide-react';
 import { Button, SmallButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
@@ -7,10 +8,11 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { RxPaper } from '../components/rx/RxPaper.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
-import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
+import {
+  getUploadSourceType, getUploadTypeDraft, getUploadTypeDrafts, saveUploadSourceType, saveUploadTypeDraft, setPrescriptionDraft,
+} from './fe2Draft.js';
 import {
   ACCEPT_ATTRIBUTE,
-  draftFieldsFromRegistration,
   imageFileProblem,
   registerPrescription,
 } from '../api/prescriptionRegistration.js';
@@ -22,19 +24,41 @@ const SOURCE_TYPES = [
 ];
 const sourceLabel = (value) => SOURCE_TYPES.find((t) => t.value === value)?.label ?? '처방전';
 
-/** S-03 처방 올리기 — 처방전·약봉투 사진을 골라 서버에서 읽어요. */
-export function UploadScreen({ go, back, onTab }) {
-  const previous = getPrescriptionDraft();
+/**
+ * S-03 처방 올리기 — 처방전·약봉투 사진을 골라 서버에서 읽어요.
+ * 작성 중인 값은 아이별 → 문서 종류(처방전·약봉투)별로 따로 둬요(fe2Draft uploadDrafts). 아이를 바꾸면 화면이 그 아이의 값으로 바뀌고,
+ * 종류를 바꾸면 그 종류의 사진·병명·특이사항이 보여요. 한 종류로 처방을 등록해도 다른 종류의 작성 값은 남아요.
+ */
+export function UploadScreen(props) {
+  const { childId } = useSelectedChild();
+  return <UploadForm key={childId ?? 'none'} {...props} />;
+}
+
+function UploadForm({ go, back, onTab }) {
   // 처방은 항상 아이 화면에서 고른 아이의 약으로 올려요. 바꾸려면 아이 화면에서 다시 골라요.
   const { childId: child, child: childInfo } = useSelectedChild();
-  const [sourceType, setSourceType] = useState(previous?.sourceType ?? 'PRESCRIPTION');
-  const [disease, setDisease] = useState(previous?.disease ?? '');
-  const [note, setNote] = useState(previous?.note ?? '');
-  const [file, setFile] = useState(previous?.file ?? null);
-  const [previewUrl, setPreviewUrl] = useState(previous?.previewUrl ?? '');
+  const [sourceType, setSourceTypeState] = useState(() => getUploadSourceType(child));
+  // 종류별 작성 값 { PRESCRIPTION: { disease, note, file, previewUrl, registeredPrescriptionId }, PILL_BAG: … }
+  const [types, setTypes] = useState(() => getUploadTypeDrafts(child));
+  const current = types[sourceType];
+  const { disease, note, file, previewUrl } = current;
   const [error, setError] = useState('');
+  const [rereadAsk, setRereadAsk] = useState(false);
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
+
+  // 바꿀 때마다 그 아이·그 종류의 작성 중 값에 남겨서, 다른 화면에 다녀와도 그대로예요.
+  const setSourceType = (value) => {
+    setSourceTypeState(value);
+    saveUploadSourceType(child, value);
+    setError('');
+  };
+  const patchCurrent = (patch) => {
+    saveUploadTypeDraft(child, sourceType, patch);
+    setTypes((prev) => ({ ...prev, [sourceType]: { ...prev[sourceType], ...patch } }));
+  };
+  const setDisease = (value) => patchCurrent({ disease: value });
+  const setNote = (value) => patchCurrent({ note: value });
 
   const chooseFile = (event) => {
     const selected = event.target.files?.[0];
@@ -45,13 +69,13 @@ export function UploadScreen({ go, back, onTab }) {
       setError(problem);
       return;
     }
-    const url = URL.createObjectURL(selected);
-    setPrescriptionDraft({ childId: child, sourceType, disease, note, file: selected, previewUrl: url, status: 'selected', guideReady: false });
-    setFile(selected);
-    setPreviewUrl(url);
+    // 새 사진은 아직 읽지 않은 사진이라 이전 사진으로 만든 '확인 전' 처방 연결을 떼요.
+    patchCurrent({ file: selected, previewUrl: URL.createObjectURL(selected), registeredPrescriptionId: null });
     setError('');
   };
 
+  // 읽는 중 화면에는 아이 번호와 종류만 넘기고, 사진·병명·특이사항은 그 화면이 작성 값에서 꺼내요.
+  const read = () => go('reading', { childId: child, sourceType });
   const startReading = () => {
     if (!file || !previewUrl) {
       setError(`${sourceLabel(sourceType)} 사진을 먼저 선택해 주세요.`);
@@ -61,12 +85,20 @@ export function UploadScreen({ go, back, onTab }) {
       setError('아이를 먼저 선택해 주세요.');
       return;
     }
-    setPrescriptionDraft({ childId: child, sourceType, disease: disease.trim(), note: note.trim(), file, previewUrl, status: 'selected', guideReady: false });
-    go('reading');
+    // 이미 읽어서 '확인 전' 처방이 생긴 사진이면, 같은 처방이 또 생기지 않게 먼저 물어봐요.
+    if (current.registeredPrescriptionId) {
+      setRereadAsk(true);
+      return;
+    }
+    read();
   };
-  const read = <Button className="w-full" onClick={startReading}>처방 내용 읽기</Button>;
+  const openRegistered = () => {
+    setRereadAsk(false);
+    go('confirm', { prescriptionId: current.registeredPrescriptionId });
+  };
+  const readButton = <Button className="w-full" onClick={startReading}>처방 내용 읽기</Button>;
   return (
-    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" onBack={() => back('home')} />} actions={{ mobile: read, desktop: null }} actionsBar={false}>
+    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
       <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:grid-rows-[auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-12 lg:gap-y-7 lg:pt-6 xl:gap-x-16">
         <div className="flex flex-col gap-2.5 lg:col-start-2 lg:row-start-1">
           <SectionLabel>누구의 약인가요?</SectionLabel>
@@ -124,12 +156,24 @@ export function UploadScreen({ go, back, onTab }) {
           </Panel>
           <input ref={cameraInput} type="file" accept={ACCEPT_ATTRIBUTE} capture="environment" className="hidden" onChange={chooseFile} aria-label="카메라로 처방전 촬영" />
           <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" onChange={chooseFile} aria-label="처방전 이미지 선택" />
+          {!file && Object.entries(types).some(([type, t]) => type !== sourceType && t.file) && (
+            <p className="text-13 text-muted">
+              {sourceType === 'PILL_BAG' ? '처방전으로' : '약봉투로'} 고른 사진은 따로 보관돼요. 종류를 다시 바꾸면 그 사진이 보여요.
+            </p>
+          )}
           {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
         </div>
         <Field label="병명 (아는 경우)" placeholder="예: 중이염" value={disease} onChange={(e) => setDisease(e.target.value)} className="lg:col-start-2" />
         <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="lg:col-start-2" />
-        <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{read}</div>
+        <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton}</div>
       </Body>
+      <AlertDialog open={rereadAsk} title="이미 읽은 사진이에요" description="이 사진으로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
+        <div className="flex flex-col gap-2">
+          <Button className="w-full" onClick={openRegistered}>읽은 결과 확인하기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => { setRereadAsk(false); read(); }}>그래도 다시 읽기</Button>
+          <button type="button" onClick={() => setRereadAsk(false)} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">취소</button>
+        </div>
+      </AlertDialog>
     </AppShell>
   );
 }
@@ -196,12 +240,17 @@ function RetakeAlert({ open, message, onPick, onGiveUp }) {
 
 /** S-03 읽는 중 — POST /prescriptions로 사진을 올리고 OCR 결과를 받아요. */
 export function ReadingScreen({ go, back, onTab }) {
+  // 처방 올리기에서 넘긴 아이 번호·문서 종류. 사진·병명·특이사항은 그 아이·그 종류의 작성 값에서 꺼내요.
+  const { state } = useLocation();
+  const childId = state?.childId ?? null;
+  const sourceType = state?.sourceType ?? 'PRESCRIPTION';
   const [attempt, setAttempt] = useState(0);
   const [retakeMessage, setRetakeMessage] = useState('');
   const [failure, setFailure] = useState('');
   // 개발 모드(StrictMode)에서 효과가 두 번 돌아도 처방 등록 요청은 한 번만 보내요 (두 번 보내면 처방이 두 개 저장돼요).
   const mounted = useRef(true);
   const startedAttempt = useRef(-1);
+  const aborter = useRef(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -209,15 +258,23 @@ export function ReadingScreen({ go, back, onTab }) {
   }, []);
 
   useEffect(() => {
-    const current = getPrescriptionDraft();
-    if (!current?.file) { go('upload', undefined, { replace: true }); return undefined; }
+    const current = getUploadTypeDraft(childId, sourceType);
+    if (!childId || !current.file) { go('upload', undefined, { replace: true }); return undefined; }
     if (startedAttempt.current === attempt) return undefined;
     startedAttempt.current = attempt;
-    registerPrescription({ childId: current.childId, sourceType: current.sourceType, file: current.file, disease: current.disease, note: current.note })
+    // 취소하면 브라우저 요청을 멈춰요(abort). 서버가 이미 받은 요청은 계속 처리될 수 있어서, 그 결과는 '확인 전' 기록으로 남아요.
+    const controller = new AbortController();
+    aborter.current = controller;
+    registerPrescription({ childId, sourceType, file: current.file, disease: current.disease.trim(), note: current.note.trim(), signal: controller.signal })
       .then((data) => {
+        // 화면을 떠났어도 이 사진으로 처방이 생겼다는 건 기억해요 — 같은 사진을 다시 읽을 때 물어보려고요(중복 등록 방지).
+        if (getUploadTypeDraft(childId, sourceType).file === current.file) {
+          saveUploadTypeDraft(childId, sourceType, { registeredPrescriptionId: data.prescription_id });
+        }
         if (!mounted.current) return;
-        setPrescriptionDraft({ ...getPrescriptionDraft(), ...draftFieldsFromRegistration(data) });
-        go('confirm', undefined, { replace: true });
+        // 처방 내용은 확인 화면이 처방 번호로 서버에서 받아요. 여기서는 가이드 연결용 번호만 남겨요.
+        setPrescriptionDraft({ prescriptionId: data.prescription_id, childId });
+        go('confirm', { prescriptionId: data.prescription_id }, { replace: true });
       })
       .catch((error) => {
         if (!mounted.current) return;
@@ -225,19 +282,28 @@ export function ReadingScreen({ go, back, onTab }) {
         else setFailure(error.message);
       });
     return undefined;
-  }, [go, attempt]);
+  }, [go, attempt, childId, sourceType]);
 
   const retakeWith = useCallback((file) => {
-    const current = getPrescriptionDraft();
-    setPrescriptionDraft({ ...current, file, previewUrl: URL.createObjectURL(file), status: 'selected' });
+    // 다시 고른 사진을 그 아이·그 종류의 작성 값에 넣어요(처방 올리기로 돌아가도 새 사진이 보여요).
+    saveUploadTypeDraft(childId, sourceType, { file, previewUrl: URL.createObjectURL(file), registeredPrescriptionId: null });
     setRetakeMessage('');
     setAttempt((n) => n + 1);
-  }, []);
+  }, [childId, sourceType]);
   const giveUp = useCallback(() => back('upload'), [back]);
 
-  const cancel = <Button variant="secondary" className="w-full lg:w-auto lg:min-w-[160px]" onClick={() => back('upload')}>취소</Button>;
+  const stop = () => {
+    aborter.current?.abort();
+    back('upload');
+  };
+  const cancel = (
+    <div className="flex w-full flex-col gap-2 lg:w-auto">
+      <Button variant="secondary" className="w-full lg:w-auto lg:min-w-[160px]" onClick={stop}>취소</Button>
+      {!failure && !retakeMessage && <p className="text-center text-13 text-muted lg:text-left">이미 보낸 사진은 취소해도 '확인 전' 기록에 남을 수 있어요.</p>}
+    </div>
+  );
   return (
-    <AppShell tab="upload" onTab={onTab} showTabs={false} width="reading" header={<Header title="처방 읽는 중" onBack={() => back('upload')} />} actions={{ mobile: cancel }}>
+    <AppShell tab="upload" onTab={onTab} showTabs={false} width="reading" header={<Header title="처방 읽는 중" onBack={stop} />} actions={{ mobile: cancel }}>
       <div className="flex flex-1 flex-col items-center gap-8 px-5 pb-8 pt-6 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start lg:gap-12 lg:px-0 lg:pb-12 lg:pt-8" aria-live="polite">
         <RxPaper width={200} marks={[[140, 186, 30], [232, 206, 30]]} scanning={!failure} className="max-w-[56vw] h-auto lg:max-w-none" />
         <div className="flex w-full flex-col gap-6">
@@ -249,7 +315,7 @@ export function ReadingScreen({ go, back, onTab }) {
             </div>
           ) : (
             <div className="flex flex-col gap-2 text-center lg:text-left">
-              <h2 className="text-22 font-bold lg:text-24">{sourceLabel(getPrescriptionDraft()?.sourceType) === '약봉투' ? '약봉투를' : '처방전을'} 읽고 있어요</h2>
+              <h2 className="text-22 font-bold lg:text-24">{sourceLabel(sourceType) === '약봉투' ? '약봉투를' : '처방전을'} 읽고 있어요</h2>
               <p className="text-15 text-muted">최대 30초쯤 걸려요. 화면을 닫지 말아 주세요.</p>
             </div>
           )}

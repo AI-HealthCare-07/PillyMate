@@ -7,6 +7,8 @@
  * - 모두 0.8 이상 → 201
  * OCR 실패·시간 초과(502)도 저장되지 않으므로 다시 찍기로 안내해요.
  */
+import { handleUnauthorized } from './authSession.js';
+import { countDoseText } from './doseCount.js';
 
 const ENDPOINT = '/api/v1/prescriptions';
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -31,7 +33,7 @@ export class PrescriptionRegistrationError extends Error {
   }
 }
 
-export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, disease, note }) {
+export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, disease, note, signal }) {
   const form = new FormData();
   form.append('child_id', String(childId));
   form.append('source_type', sourceType);
@@ -46,11 +48,14 @@ export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: form,
+      signal,
     });
   } catch {
     throw new PrescriptionRegistrationError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
 
+  // 로그인 만료·잘못된 토큰이면 로그인 화면으로 보내요(화면 메모리도 비워요).
+  if (response.status === 401) handleUnauthorized();
   const data = await response.json().catch(() => ({}));
   if (response.ok) return data;
 
@@ -62,41 +67,94 @@ export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION
 // 화면에는 소수 둘째 자리까지만 보여요 (0.3333포 → 0.33포). 확정 때 보낼 원래 숫자는 서버에 그대로 있어요.
 const number = (value) => (value === null || value === undefined ? '' : String(Math.round(Number(value) * 100) / 100));
 
-/** 응답 약 하나 → S-04 약 카드 형식. 신뢰도가 낮은 약은 값이 있는 칸마다 '확인 필요'를 달아요. */
+/**
+ * 약 이름 확인 — 서버가 저장된 OCR 값으로 정한 단계(name_review)를 그대로 써요. 화면에서 다시 판단하지 않아요.
+ * - 자동 보정한 약: { original: 처음 인식한 이름, corrected: 자동 보정된 이름, level, reason, choice: null }
+ * - 보정하지 않았는데 보험코드와 이름이 다른 약(code_conflict): { conflict: true, level: 'required', reason, choice: null }
+ * - 그 밖: null
+ * level: notice(안내만, 골라야 확정되는 것 아님) | required(골라야 확정). 예전 서버라 단계가 없으면 보정한 약은 required로 둬요.
+ */
+function nameCheckOf(med) {
+  const original = String(med.name_before_correction ?? '').trim();
+  const corrected = String(med.ocr_corrected_name ?? '').trim();
+  const level = med.name_review;
+  if (original && corrected && original !== corrected) {
+    return { original, corrected, level: level === 'notice' ? 'notice' : 'required', reason: med.name_review_reason ?? null, choice: null };
+  }
+  // readName: 사진에서 인식한 이름(보호자가 고쳐도 덮어쓰지 않아요)
+  if (level === 'required') return { conflict: true, readName: med.name, level: 'required', reason: med.name_review_reason ?? null, choice: null };
+  return null;
+}
+
+/** 확인 이유 — 항목별 신뢰도가 0.8 미만인 칸(서버 low_fields)만. 카드 칸 하나에 서버 칸 여러 개가 들어가요. */
+const FIELD_REASONS = {
+  // 숫자·단위 신뢰도는 따로 받지만(서버 low_fields) 화면에는 4mL처럼 함께 보이니 '복용량 확인' 하나로 묶어요
+  dose: [['dose_per_time', '복용량 확인'], ['unit', '복용량 확인']],
+  perDay: [['daily_count', '횟수 확인'], ['max_daily_count', '횟수 확인']],
+  days: [['total_days', '기간 확인']],
+  timing: [['usage', '용법 확인']],
+};
+
+/**
+ * 카드 칸 하나의 확인 표시. 값이 없으면 표시하지 않아요('비어 있음'은 따로 보여요).
+ * - low_fields가 있으면(항목별 신뢰도): 그 칸에 해당하는 서버 칸만 확인 필요, 이유를 붙여요. 약 한 줄 신뢰도는 쓰지 않아요.
+ * - low_fields가 없으면(항목별 신뢰도를 남기기 전 데이터): 예전처럼 약 한 줄 신뢰도(low_confidence)로 모든 칸에 '확인 필요'.
+ */
+function fieldMark(med, key, value) {
+  if (!value) return { value };
+  if (Array.isArray(med.low_fields)) {
+    const reasons = [...new Set(FIELD_REASONS[key].filter(([field]) => med.low_fields.includes(field)).map(([, why]) => why))];
+    return reasons.length ? { value, low: true, reason: reasons.join(' · ') } : { value };
+  }
+  return med.low_confidence ? { value, low: true } : { value };
+}
+
+/** 응답 약 하나 → S-04 약 카드 형식. 확인이 필요한 칸에만 '확인 필요'(가능하면 이유)를 달아요. */
 export function toConfirmMed(med) {
   const perDay = med.as_needed
     ? med.max_daily_count ? `필요할 때, 최대 ${med.max_daily_count}번` : '필요할 때'
     : med.daily_count ? `${med.daily_count}번` : '';
   const values = {
-    dose: med.dose_per_time === null ? '' : `${number(med.dose_per_time)}${med.unit ?? ''}`,
+    // 단위가 없는 흡입기·코 스프레이는 횟수로 보여요('2' → '2번 흡입'). 홈·기록의 1회 양도 이 글자를 써요.
+    dose:
+      med.dose_per_time === null
+        ? ''
+        : med.unit
+          ? `${number(med.dose_per_time)}${med.unit}`
+          : countDoseText(med.name, number(med.dose_per_time), med.usage),
     perDay,
     days: med.total_days ? `${med.total_days}일` : '',
     timing: med.usage ?? '',
   };
+  const fields = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, fieldMark(med, key, value)]));
   return {
     id: `rx-med-${med.medication_id}`,
     medicationId: med.medication_id,
     name: med.name,
     confidence: med.confidence,
+    // 이름 칸의 신뢰도가 0.8 미만(보정하지 않은 이름) — 이름 아래에 '이름 확인'을 보여요. 이름을 고치면 사라져요.
+    nameLow: Array.isArray(med.low_fields) && med.low_fields.includes('name'),
+    // 단위를 처방전·약봉투에서 읽지 않고 약 정보로 자동 입력했는지 — 목록 위에 한 번만 안내해요(신뢰도 경고와 따로).
+    // 보호자가 1회 양(단위)을 고치면 false가 돼요.
+    unitGuessed: Boolean(med.unit_inferred && med.unit && values.dose),
 
     // 카드에는 보이지 않지만 확정 API(PUT /confirm)에 그대로 돌려보내야 하는 OCR 값이에요.
     // 카드를 고쳐도 MedEdit가 ...med로 남겨 두고, 1회 양에서 단위를 지우고 고쳐도 원래 단위를 써요.
     unit: med.unit ?? null,
     route: med.route ?? null,
     dosageForm: med.dosage_form ?? null,
-    ...Object.fromEntries(
-      Object.entries(values).map(([key, value]) => [key, med.low_confidence && value ? { value, low: true } : { value }]),
-    ),
+    // OCR이 약 이름을 자동 보정했거나 보험코드와 이름이 다른 약 — 서버가 정한 확인 단계와, 처음 인식한 이름·자동 보정된 이름.
+    // name(지금 적용된 이름)은 보호자가 고르거나 고치면 바뀌지만, 이 두 이름은 덮어쓰지 않아요. choice: 보호자가 고른 것(처음엔 null).
+    nameCheck: nameCheckOf(med),
+    ...fields,
   };
 }
 
-/** 등록 응답 → 처방 임시 데이터(fe2Draft)에 넣을 값 */
+/** 등록 응답·처방 상세 → 처방 임시 데이터(fe2Draft draft)에 넣을 값 */
 export function draftFieldsFromRegistration(data) {
   return {
-    status: 'ocr-done',
     prescriptionId: data.prescription_id,
     sourceType: data.source_type,
-    ocrConfidence: data.ocr_confidence,
     ocr: {
       hospital: data.hospital_name ?? '병원 이름을 읽지 못했어요',
       // 약봉투는 처방일 대신 조제일자(약 받은 날)가 와요. 못 읽었으면 null이라 확인 화면에서 직접 고르게 해요.

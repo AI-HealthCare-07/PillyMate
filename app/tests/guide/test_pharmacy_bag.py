@@ -72,7 +72,7 @@ def test_fields_for_generator():
 
 def test_references_for_puts_bag_first_and_keeps_unreviewed_flag(monkeypatch):
     unreviewed = f"{UNREVIEWED_HEADER} — 식약처 허가정보 원문 발췌, 품목 X] 효능: 피부 감염"
-    monkeypatch.setattr(service, "build_references", lambda meds: {})
+    monkeypatch.setattr(service, "build_references_with_report", lambda meds: ({}, []))
     monkeypatch.setattr(service, "unreviewed_references", lambda meds: {62: unreviewed})
     meds = [
         {

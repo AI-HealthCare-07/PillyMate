@@ -25,6 +25,14 @@ v0.3 보완 (2026-11-27)
 - 해열제 간격 팁(숫자 고정 문장)은 처방 용법에 간격이 있으면 붙이지 않는다 (처방 숫자와 달라 헷갈리지 않게)
 - 알레르기 약사 확인: 검수한 성분-알레르기 짝(ALLERGY_RULES)에 맞을 때 코드가 켠다
 - 공통 위험 신호에도 나이 필터(usable)를 건다 (10세 아이에게 '생후 3개월 미만'·'기저귀' 문장이 나오던 문제)
+v0.3 보완 (2026-12-03)
+- 알레르기 같은 성분: 알레르기 입력을 성분으로 바꿔 처방 약 성분과 같으면 코드가 켠다 (SAME_INGREDIENT_RULE).
+  성분 비교는 allergy_entry_hits_ingredient 하나로 한다. 계열 짝(이부프로펜↔덱시부프로펜 등)은 검수 후 따로 넣는다
+- 음식·첨가제 알레르기와 불내성: 식약처 허가정보의 첨가제 칸·주의사항 문장으로 코드가 켠다 (allergy_label_rules).
+  계란 → 리소짐 규칙도 여기로 옮겼다 (약 이름뿐 아니라 허가 주성분·'난백 알레르기 환자' 문장도 본다).
+  확인하지 못한 약(같은 제품 허가정보 없음)·입력(우유 등)은 조용히 넘기지 않고 약사에게 알리도록 안내한다
+- 복합제 성분 key('acetaminophen/클로르페니라민/…', service.permit_combination_ingredient):
+  ALLERGY_RULES와 약 계열 팁(ingredient_classes)도 '/'로 나눈 성분 하나씩 본다
 """
 
 from __future__ import annotations
@@ -33,14 +41,26 @@ import datetime as dt
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
-from app.services.guide.merge import interval_hours
+from app.services.guide.allergy_label_rules import (
+    LabelHit,
+    PermitFacts,
+    categories_of,
+    check_medication,
+    facts_fully_known,
+)
+from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
+from app.services.guide.disease_warnings import disease_warning_signs
+from app.services.guide.disease_warnings import load_table as disease_warning_table
+from app.services.guide.kdca_home_care import kdca_home_care_template
+from app.services.guide.merge import allergy_ingredients, interval_hours, interval_range_text
+from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
 
 # 이 파일 위치(app/services/guide/) 기준으로 찾는다. 실행 위치가 달라도 깨지지 않는다.
@@ -96,6 +116,59 @@ def usable(item: dict, age_m: int) -> bool:
     )
 
 
+# 중이염·부비동염, 천식·알레르기비염은 각각 템플릿 하나를 같이 쓴다. 문장에 only_for가 있으면 그 병일 때만 쓴다
+# (앱 테스트 12-02: 만성 부비동염 아이에게 '귀 안에 물이 남을 수 있어요'가 나오던 문제).
+# only_for는 병 하나('asthma') 또는 여럿(['asthma', 'rhinitis']: 둘 중 하나라도 있으면)이다.
+# 보호자 입력 병명과 처방전 질병분류기호(OCR 참고 값)를 함께 본다. 어느 병인지 모르면 모든 문장을 쓴다.
+CONDITION_WORDS = {
+    "otitis": ("중이염", "귀"),
+    "sinusitis": ("부비동", "축농"),
+    "asthma": ("천식",),
+    "rhinitis": ("알레르기비염", "알레르기성비염"),  # 알레르기비염만. '비염'만 있으면 OTHER_RHINITIS
+}
+CONDITION_CODES = {
+    "otitis": ("H65", "H66"),
+    "sinusitis": ("J01", "J32"),
+    "asthma": ("J45", "J46"),
+    "rhinitis": ("J30",),
+}
+# 알레르기인지 모르는 비염('비염'·'만성 비염'만 입력, '급성 비염'). 알레르기 전용 문장(only_for rhinitis·asthma)은 쓰지 않고
+# 공통 문장만 쓴다. 급성 비염은 감기인 경우가 많다 (PR #72 리뷰). '부비동염'에는 '비염'이 들어 있지 않다.
+OTHER_RHINITIS = "rhinitis_other"
+
+
+def conditions_of(prescription: dict) -> set[str]:
+    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other). 모르면 빈 집합."""
+    text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
+    codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
+    by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
+    by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
+    out = by_word | by_code
+    if "급성비염" in text and "rhinitis" not in by_word:
+        out.discard("rhinitis")  # 보호자가 '급성 비염'이라고 적었으면 OCR 기호(J30)보다 그 말을 따른다
+    if "비염" in text and "rhinitis" not in out:
+        out.add(OTHER_RHINITIS)
+    return out
+
+
+def for_conditions(item: dict, conditions: set[str]) -> bool:
+    only = item.get("only_for")
+    if not only or not conditions:
+        return True
+    return bool(conditions & ({only} if isinstance(only, str) else set(only)))
+
+
+def narrow_template(tpl: dict, conditions: set[str]) -> dict:
+    """생활 안내 템플릿에서 이번 병에 맞지 않는 only_for 문장(생활 안내·추가 위험 신호)을 뺀 사본."""
+    sections = [
+        {**s, "items": [i for i in s["items"] if for_conditions(i, conditions)]} for s in tpl.get("sections", [])
+    ]
+    warnings = {
+        k: [w for w in ws if for_conditions(w, conditions)] for k, ws in tpl.get("extra_warning_signs", {}).items()
+    }
+    return {**tpl, "sections": sections, "extra_warning_signs": warnings}
+
+
 def age_text(m: int) -> str:
     return f"생후 {m}개월" if m < 24 else (f"{m // 12}세" + (f" {m % 12}개월" if m % 12 else ""))
 
@@ -131,6 +204,7 @@ def build_context(
         )
     items = [
         {"template_item_id": i["id"], "section": s["key"], "text": i["text"]}
+        | ({"quote": True} if i.get("quote") else {})
         for s in home_care_template.get("sections", [])
         for i in s["items"]
         if usable(i, child["age_months"])
@@ -219,50 +293,313 @@ def schedule_of(m: dict) -> dict:
     }
 
 
+# 피부에 바르는 제형. 처방전의 '/1개' 포장 표기로 단위를 못 정한 1회량('1')은 보이지 않는다.
+# 흡입제·비강분무제는 바르는 약이 아니므로 넣지 않는다 (단위 없는 비강분무제는 dose_text가 "N번 뿌리기"로 쓴다).
+SKIN_FORMS = ("크림", "연고", "로션")
+
+
 def dose_text(m: dict) -> str:
+    external, form, unit = m.get("route") == "외용", m.get("dosage_form"), m.get("unit")
     if m.get("dose_per_time") is None:
-        return "환부에 얇게" if m.get("route") == "외용" else "처방전 확인"
-    return f"1회 {_fmt(m['dose_per_time'])}{m.get('unit') or ''}"
+        # 1회량을 모르면 바르는 약만 '환부에 얇게'. 흡입제·안약·귀약·코약·좌약에 붙이지 않는다
+        return "환부에 얇게" if external and form in SKIN_FORMS else "처방전 확인"
+    if external and form in SKIN_FORMS and not unit:
+        return "환부에 얇게"  # 약봉투의 '적당량' 크림과 같게
+    if external and form in (None, "기타") and not unit:
+        # 제형을 모르는 외용약(겔·외용액은 가이드 제형 목록에 없어 '기타')의 단위 없는 숫자는 보이지 않는다.
+        # 바르는 약인지 짐작하지 않고 1회량을 모를 때와 같게 쓴다
+        return "처방전 확인"
+    if form == "비강분무제" and not unit:
+        # 처방전 1회량 '2'에 단위가 없으면 '1회 2'만 보이던 문제 (앱 테스트 12-02). 코 스프레이 숫자는 뿌리는 횟수다
+        # 용법이 '양쪽 콧구멍에 각 1회'면 콧구멍마다 횟수다. '1번 뿌리기'만 쓰면 한쪽만 뿌릴 수 있다 (처방 40)
+        # 용법이 콧구멍마다 횟수를 적었으면 그 숫자를 쓴다. 용법이 처방 숫자보다 자세하다
+        # ('1일 1회 각 콧구멍에 2회 분무' → 콧구멍마다 2번, PR #72 리뷰)
+        each = each_nostril_count(m.get("usage"))
+        if each:
+            return f"1회 콧구멍마다 {each}번 뿌리기"
+        return f"1회 {_fmt(m['dose_per_time'])}번 뿌리기"
+    if form == "흡입제" and not unit and any(w in (m.get("name") or "") for w in INHALER_DEVICE_WORDS):
+        # 흡입기(에보할러·터부헬러 등)의 1회량은 들이마시는 횟수다 (처방 40 벤토린에보할러 '1회 2'만 보이던 문제).
+        # 네뷸라이저용 흡입액·레스퓰은 숫자가 앰플·mL일 수 있어 그대로 둔다
+        return f"1회 {_fmt(m['dose_per_time'])}번 흡입"
+    return f"1회 {_fmt(m['dose_per_time'])}{unit or ''}"
+
+
+# 용법의 콧구멍마다 횟수. '콧구멍'(또는 '코')과 '각'이 붙어 있을 때만 본다 (PR #72 리뷰).
+#   '양쪽 콧구멍에 각 1회 분무' · '1일 1회 각 콧구멍에 2회 분무' → 콧구멍마다
+#   '아침·저녁 각 1회 분무' → 아님 (하루 두 번이라는 뜻)
+# 프론트 frontend/src/api/doseCount.js의 EACH_NOSTRIL과 같은 규칙이다.
+_EACH_NOSTRIL = re.compile(r"(?:콧구멍|코)에?\s*각\s*(\d+)\s*(?:회|번)|각\s*(?:콧구멍|코)에?\s*(\d+)\s*(?:회|번)")
+
+
+def each_nostril_count(usage: str | None) -> str | None:
+    """용법의 콧구멍마다 뿌리는 횟수. 없으면 None. '양쪽 콧구멍에 각 1회 분무' → '1'"""
+    found = _EACH_NOSTRIL.search(usage or "")
+    return (found.group(1) or found.group(2)) if found else None
+
+
+# 횟수로 들이마시는 흡입기 이름 낱말 (정량흡입기·건조분말흡입기). 네뷸라이저용 '흡입액'·'레스퓰'은 넣지 않는다
+INHALER_DEVICE_WORDS = ("할러", "헬러", "디스커스", "엘립타", "흡입기")
 
 
 FORM_IS_LIQUID = {"시럽", "건조시럽", "현탁액", "액제"}
-# 알레르기 → 약 확인 규칙. LLM이 판단하지 않고, 여기 적힌 짝에 맞을 때만 코드가 약사 확인을 켠다.
-# (알레르기 입력에 든 단어, 성분 key(merge.ingredient_of 결과), 약 이름에 든 단어, 보호자에게 보일 이유)
+
+
+class AllergyRule(NamedTuple):
+    """알레르기 → 약 확인 규칙 1개. caution은 그 약 카드 주의 맨 앞에 코드가 넣는 문장 ({allergy}에 입력한 알레르기)."""
+
+    words: tuple[str, ...]  # 알레르기 입력에 든 단어
+    ingredients: frozenset[str]  # 성분 key. 약 성분 key를 '/'로 나눈 성분 하나와 같아도 맞는다 (has_allergy_ingredient)
+    name_words: tuple[str, ...]  # 약 이름에 든 단어
+    why: str  # 약사 확인 이유 (화면 80자)
+    caution: str  # 비면 주의 문장을 넣지 않는다 (확인 못 함 안내)
+    heading: str = "{allergy} 알레르기"  # 이유 앞머리. 페닐케톤뇨증·불내성은 알레르기가 아니라 "{allergy}"
+    notice_only: bool = False  # True: 걸린 것이 아니라 '확인 못 함' 안내 (LLM 알레르기 주의를 지우지 않는다)
+
+
+# 약 성분 알레르기 → 약 확인 규칙. LLM이 판단하지 않고, 여기 적힌 짝에 맞을 때만 코드가 약사 확인을 켜고 주의 문장을 넣는다.
+# 음식·첨가제 알레르기와 불내성(계란·페닐케톤뇨증·과당불내성 등)은 식약처 허가정보로 확인한다 (allergy_label_rules).
 # 의료진·약사 검수 전 초안. 짝을 늘릴 때는 출처를 함께 적는다.
-ALLERGY_RULES: list[tuple[tuple[str, ...], frozenset[str], tuple[str, ...], str]] = [
-    (("계란", "달걀", "난백"), frozenset(), ("리소짐",), "달걀 흰자에서 얻은 성분(리소짐)이 들어 있을 수 있어요"),
-    (
+ALLERGY_RULES: list[AllergyRule] = [
+    # 식약처 허가(아목시실린·클라불란산 제제): 베타락탐계(페니실린계, 세펨계)에 과민반응 병력이 있으면 투여하지 말 것
+    AllergyRule(
         ("페니실린", "아목시실린"),
         frozenset({"amoxicillin", "amoxicillin/clavulanate"}),
         ("아목시실린", "오구멘틴"),
         "페니실린 계열 항생제예요",
+        "페니실린 계열 항생제예요. {allergy} 알레르기가 있으면 먹으면 안 되는 약이라, "
+        "먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
     ),
 ]
 
+# 알레르기 입력을 성분으로 바꿔(merge.allergy_ingredients) 처방 약 성분과 같을 때. 계열 짝은 넣지 않는다(출처·검수 필요).
+# ALLERGY_RULES 뒤에 보므로, 페니실린 규칙처럼 이미 맞은 약은 그 규칙 문장이 그대로 남는다.
+SAME_INGREDIENT_RULE = AllergyRule(
+    (),
+    frozenset(),
+    (),
+    "같은 성분이 들어 있는 약이에요",
+    "{allergy} 알레르기가 있다고 입력한 성분이 들어 있는 약이에요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.",
+)
 
-def allergy_flags(allergies: list[str], medications: list[dict]) -> dict[int, str]:
-    """ALLERGY_RULES에 맞는 약 → {medication_id: 약사 확인 이유}. 규칙에 없는 조합은 추측하지 않는다."""
-    flags: dict[int, str] = {}
-    for words, ingredients, name_words, why in ALLERGY_RULES:
-        hit = [a for a in allergies if any(w in a for w in words)]
+# 허가정보로 확인해야 하는 알레르기인데 이 약의 허가정보(같은 제품)를 못 찾았거나 첨가제 칸이 없을 때 (약국 조제 가루약 등)
+UNCHECKED_RULE = AllergyRule(
+    (),
+    frozenset(),
+    (),
+    "앱이 이 약의 첨가제를 확인하지 못했어요. 약사에게 꼭 알려 주세요.",
+    "",
+    heading="{allergy}",
+    notice_only=True,
+)
+# 화면 안내(view.allergyNotice)와 생성 근거에 쓰는 문장: 앱 규칙 어디에도 맞지 않는 알레르기 입력
+UNCHECKED_ALLERGY_NOTICE = "앱이 확인하지 못한 알레르기예요({allergy}). 약사에게 꼭 알려 주세요."
+# 약사 확인 이유는 30자 안팎으로 짧게 쓴다: 다른 코드 이유(DUR·공식 정보 없음)와 80자 안에서 이어 붙여도 남도록.
+# '먹이기 전에 약사에게 확인' 행동 문장과 허가 문장 인용은 주의 칸(아래 *_CAUTION)에 있다 (PR #88 리뷰)
+LABEL_WHY = "식약처 허가정보에 금기·주의로 적혀 있어요"
+SUBSTANCE_WHY = "{where}에 {substance}{i_ga} 있어요"
+NAME_WHY = "{substance}{i_ga} 들어 있는 약이에요"
+LABEL_CAUTION = "식약처 허가정보: “{quote}”"
+SUBSTANCE_CAUTION = "이 약의 식약처 허가정보 {where}에 {substance}{i_ga} 들어 있어요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+NAME_CAUTION = "약 이름에 {substance}{i_ga} 들어 있어요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+
+
+def has_allergy_ingredient(drug_ingredient: str | None, allergy_ingredient: str | None) -> bool:
+    """약 성분 key에 알레르기 성분 key가 들어 있나.
+
+    약 key: 성분 표 key(merge.ingredient_of) 또는 허가 데이터 복합 key(service.permit_combination_ingredient,
+    'acetaminophen/클로르페니라민/…'). 알레르기 key: 성분 표 key (merge.allergy_ingredients).
+    두 key를 '/'로 나눈 성분 집합으로 보고, 알레르기 key의 성분이 모두 약 key에 있으면 걸린다.
+    - '아목시실린'(amoxicillin) 알레르기 → 아모크라듀오(amoxicillin/clavulanate): 걸림
+    - '오구멘틴'(amoxicillin/clavulanate) 알레르기 → 아모크라주(amoxicillin/clavulanate/아목시실린-클라불란산): 걸림
+    - '클라불란산'(amoxicillin/clavulanate) 알레르기 → 아목시실린 단독(amoxicillin): 안 걸림
+    글자 포함으로 보지 않는다. 'ibuprofen'은 'dexibuprofen' 안에 글자로 있지만 다른 성분이다 (계열 짝은 검수 후 따로).
+    """
+    if not drug_ingredient or not allergy_ingredient:
+        return False
+    return set(allergy_ingredient.split("/")) <= set(drug_ingredient.split("/"))
+
+
+def allergy_entry_hits_ingredient(allergy: str, drug_ingredient: str | None) -> bool:
+    """알레르기 입력 하나('타이레놀 부루펜'처럼 여러 성분도)의 성분 중 하나라도 약 성분에 들어 있나.
+
+    알레르기 규칙(_allergy_hits)과 LLM 이유 후처리(service.drop_unsupported_allergy_reasons)가 함께 쓴다.
+    """
+    return any(has_allergy_ingredient(drug_ingredient, key) for key in allergy_ingredients(allergy))
+
+
+def _brace_safe(text: str) -> str:
+    return text.replace("{", "{{").replace("}", "}}")
+
+
+def _label_rule(hit: LabelHit) -> AllergyRule:
+    """허가정보 확인 결과 1개 → 그 약에 붙일 규칙 (이유·주의 문장). 허가 문장이 있으면 문장을, 없으면 물질을 보여 준다."""
+    cat = hit.category
+    heading = "{allergy} 알레르기" if cat.is_allergy else "{allergy}"
+    sub = hit.substance or ""
+    if hit.quote:
+        why, caution = LABEL_WHY, LABEL_CAUTION.format(quote=_brace_safe(hit.quote))
+    elif hit.where == "약 이름":
+        why = NAME_WHY.format(substance=sub, i_ga=_i_ga(sub))
+        caution = NAME_CAUTION.format(substance=_brace_safe(sub), i_ga=_i_ga(sub))
+    else:
+        why = SUBSTANCE_WHY.format(where=hit.where, substance=sub, i_ga=_i_ga(sub))
+        caution = SUBSTANCE_CAUTION.format(where=hit.where, substance=_brace_safe(sub), i_ga=_i_ga(sub))
+    return AllergyRule((), frozenset(), (), _brace_safe(why), caution, heading=heading)
+
+
+def _med_names(m: dict) -> list[str]:
+    return [n for n in (m.get("name"), m.get("name_on_prescription"), m.get("picked_ingredient")) if n]
+
+
+def _label_hits(allergies: list[str], m: dict) -> tuple[tuple[list[str], AllergyRule] | None, list[str]]:
+    """허가정보로 확인하는 알레르기 × 약 1개 → (처음 걸린 (입력, 규칙) 또는 None, 확인하지 못한 입력).
+
+    확인하지 못한 입력: 약에 허가정보 조회를 했는데(allergy_facts 칸이 있음) 같은 제품 허가정보가 없거나 첨가제 칸이 없을 때.
+    조회를 하지 않은 약(칸 없음, 단위 테스트 등)은 약 이름만 본다.
+    """
+    looked_up = ALLERGY_FACTS_KEY in m
+    facts: PermitFacts | None = m.get(ALLERGY_FACTS_KEY)
+    oral = m.get("route") in (None, "내복")
+    drug_form = form_word(facts.item_name if facts else m.get("name"))
+    names = _med_names(m)
+    hit_rule: tuple[list[str], AllergyRule] | None = None
+    unchecked: list[str] = []
+    for a in allergies:
+        for cat in categories_of(a):
+            hit = check_medication(cat, facts, names, oral, drug_form)
+            if hit:
+                if hit_rule is None:
+                    hit_rule = ([a], _label_rule(hit))
+                elif hit_rule[1].caution == _label_rule(hit).caution and a not in hit_rule[0]:
+                    hit_rule[0].append(a)
+                break
+            if looked_up and not facts_fully_known(facts) and (oral or not cat.oral_only) and a not in unchecked:
+                unchecked.append(a)
+    return hit_rule, unchecked
+
+
+def _ingredient_rule_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
+    """ALLERGY_RULES(약 성분 짝, 페니실린 등)에 맞는 약."""
+    out: dict[int, tuple[list[str], AllergyRule]] = {}
+    for rule in ALLERGY_RULES:
+        hit = [a for a in allergies if any(w in a for w in rule.words)]
         if not hit:
             continue
         for m in medications:
             names = f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}"
-            if m.get("ingredient") in ingredients or any(w in names for w in name_words):
-                flags.setdefault(m["medication_id"], f"{', '.join(hit)} 알레르기: {why}")
-    return flags
+            # 복합 key('amoxicillin/설박탐피복실')도 성분 하나씩 본다 (service.permit_combination_ingredient)
+            in_rule = any(has_allergy_ingredient(m.get("ingredient"), key) for key in rule.ingredients)
+            if in_rule or any(w in names for w in rule.name_words):
+                out.setdefault(m["medication_id"], (hit, rule))
+    return out
+
+
+def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
+    """알레르기 규칙에 맞는 약 → {medication_id: (걸린 알레르기 입력, 규칙)}. 먼저 맞은 규칙 하나만.
+
+    순서: ALLERGY_RULES(약 성분 짝) → 같은 성분(SAME_INGREDIENT_RULE)
+          → 식약처 허가정보(첨가제·허가 문장, allergy_label_rules) → 허가정보로 확인하지 못한 약('약사에게 알려 주세요', UNCHECKED_RULE)
+    약 성분 자체에 대한 알레르기를 첨가제·불내성보다 먼저 본다: ['이부프로펜', '과당불내성'] + 어린이부루펜시럽에서
+    '첨가제에 D-소르비톨액' 경고가 '같은 성분' 경고를 가리던 문제 (PR #88 리뷰)
+    """
+    out = _ingredient_rule_hits(allergies, medications)
+    for m in medications:
+        hit = [a for a in allergies if allergy_entry_hits_ingredient(a, m.get("ingredient"))]
+        if hit:
+            out.setdefault(m["medication_id"], (hit, SAME_INGREDIENT_RULE))
+    unchecked_by_med: dict[int, list[str]] = {}
+    for m in medications:
+        label_hit, unchecked = _label_hits(allergies, m)
+        if label_hit:
+            out.setdefault(m["medication_id"], label_hit)
+        if unchecked:
+            unchecked_by_med[m["medication_id"]] = unchecked
+    for mid, unchecked in unchecked_by_med.items():
+        out.setdefault(mid, (unchecked, UNCHECKED_RULE))
+    return out
+
+
+def allergy_flags(allergies: list[str], medications: list[dict]) -> dict[int, str]:
+    """알레르기 규칙에 맞는 약 → {medication_id: 약사 확인 이유}. 규칙에 없는 조합은 추측하지 않는다."""
+    return {
+        mid: f"{rule.heading.format(allergy=', '.join(hit))}: {rule.why.format()}"
+        for mid, (hit, rule) in _allergy_hits(allergies, medications).items()
+    }
+
+
+def allergy_rule_medication_ids(allergies: list[str], medications: list[dict]) -> set[int]:
+    """알레르기 규칙에 걸린 약. '확인 못 함' 안내(notice_only)만 붙은 약은 걸린 것이 아니라 뺀다.
+
+    service.drop_unsupported_allergy_reasons가 이 약들의 LLM 알레르기 이유는 근거 확인 없이 남긴다.
+    '확인 못 함' 약까지 넣으면 근거 없는 LLM 이유('계란 알레르기 아이는 이 약을 피하세요')가 남는다 (PR #88 리뷰).
+    """
+    return {mid for mid, (_, rule) in _allergy_hits(allergies, medications).items() if not rule.notice_only}
+
+
+def allergy_cautions(allergies: list[str], medications: list[dict]) -> dict[int, str]:
+    """알레르기 규칙에 맞는 약 → {medication_id: 주의 맨 앞에 넣을 고정 문장}. '확인 못 함' 안내는 주의 문장이 없다."""
+    return {
+        mid: rule.caution.format(allergy=", ".join(hit))
+        for mid, (hit, rule) in _allergy_hits(allergies, medications).items()
+        if rule.caution
+    }
+
+
+def allergy_hit_words(allergies: list[str], medications: list[dict]) -> list[str]:
+    """이번 처방 약과 규칙에 걸린 알레르기 입력만. ['페니실린', '우유']에 페니실린 약만 있으면 ['페니실린']."""
+    hits = [a for hit, rule in _allergy_hits(allergies, medications).values() if not rule.notice_only for a in hit]
+    return list(dict.fromkeys(hits))
+
+
+def is_checked_allergy(allergy: str) -> bool:
+    """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등)."""
+    return bool(
+        any(w in allergy for rule in ALLERGY_RULES for w in rule.words)
+        or allergy_ingredients(allergy)
+        or categories_of(allergy)
+    )
+
+
+ALLERGY_APPLIED = "약 성분 규칙과 식약처 허가정보(첨가제·금기 문장)에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요."
+
+
+def allergy_applied_text(allergies: list[str]) -> str:
+    """생성 근거의 알레르기 칸 설명. 앱이 확인하지 못한 입력이 있으면 그 사실을 함께 적는다."""
+    unchecked = unchecked_allergies(allergies)
+    if not unchecked:
+        return ALLERGY_APPLIED
+    return f"{ALLERGY_APPLIED} {UNCHECKED_ALLERGY_NOTICE.format(allergy=', '.join(unchecked))}"
+
+
+def unchecked_allergies(allergies: list[str]) -> list[str]:
+    """앱 규칙 어디에도 맞지 않는 알레르기 입력 ('우유', '새우', '집먼지진드기'). 조용히 넘기지 않고 약사에게 알리도록 안내한다."""
+    return [a for a in allergies if a and not is_checked_allergy(a)]
+
+
+def ingredient_classes(ingredient: str | None, ingredient_to_class: Mapping[str, str]) -> list[str]:
+    """성분 key → 약 계열 목록 (DATA-REF-007 ingredient_to_class). 중복 없이 성분 순서대로.
+
+    key 전체가 표에 있으면 그것만 ('amoxicillin/clavulanate' → 항생제). 없으면 '/'로 나눈 성분마다 찾는다:
+    챔프콜드시럽('acetaminophen/…') → 해열제 계열 (성분 중복 주의 팁이 그대로 붙게).
+    """
+    if not ingredient:
+        return []
+    if ingredient in ingredient_to_class:
+        return [ingredient_to_class[ingredient]]
+    return list(dict.fromkeys(c for part in ingredient.split("/") if (c := ingredient_to_class.get(part))))
 
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.
 INTERVAL_TIP_CLASS = {"apap.interval": "antipyretic_apap", "ibu.interval": "antipyretic_ibu"}
-DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis"}
+DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis", "asthma_rhinitis"}
 GROUP_KO = {
     "cold_bronchitis": "감기·기관지염",
     "otitis_sinusitis": "중이염·부비동염",
     "enteritis": "장염",
     "dermatitis": "아토피·피부염",
     "conjunctivitis": "결막염",
+    "asthma_rhinitis": "천식·알레르기비염",
     "other": "기타",
 }
 VERB_BY_FORM = {
@@ -297,7 +634,10 @@ CLASS_KO = {
 
 def _short(name: str, n: int = 18) -> str:
     """화면용 짧은 약 이름: 괄호 속 성분을 빼고 길면 자른다."""
-    name = re.sub(r"\([^)]*\)", "", name).strip() or name
+    short = name
+    while re.search(r"\([^()]*\)", short):  # '정625밀리그램(아목시실린·클라불란산(4:1))'처럼 괄호 안 괄호도 뺀다
+        short = re.sub(r"\([^()]*\)", "", short)
+    name = short.strip() or name
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
@@ -309,6 +649,7 @@ _ASK = [
     ("씻으세요.", "씻었나요?"),
     ("하세요.", "했나요?"),
     ("마세요.", "않았나요?"),
+    ("먹이세요.", "먹였나요?"),
 ]
 
 
@@ -326,10 +667,19 @@ def as_check(action: str) -> str:
 
 
 def pick_focus_points(
-    group: str, age_m: int, med_classes: dict[str, list[str]], symptoms: str, focus_tpl: dict
+    group: str,
+    age_m: int,
+    med_classes: dict[str, list[str]],
+    symptoms: str,
+    focus_tpl: dict,
+    common_only_if_relevant: bool = False,
 ) -> list[dict]:
     """오늘의 관리 포인트 최대 3개 (생활 관리만). 점수 = 기본 순서 + 처방 약 계열(+2) + 보호자 입력 증상(+3).
-    각 포인트에 '왜 이 아이에게 이것을 골랐는지'(reason_for_child)를 코드가 적는다."""
+    각 포인트에 '왜 이 아이에게 이것을 골랐는지'(reason_for_child)를 코드가 적는다.
+
+    common_only_if_relevant: 공통 항목은 처방 약 계열·입력 증상이 맞을 때만 쓴다.
+    질병관리청 원문 생활 안내가 있는 병(다래끼 등)에 열 자료의 관찰 문장('축 늘어지는지')이 끼던 문제 (앱 테스트 12-02).
+    """
     groups = focus_tpl.get("groups", {})
     own = [(it, False) for it in groups.get(group, [])]
     common = [(it, True) for it in groups.get("common", [])]
@@ -348,6 +698,8 @@ def pick_focus_points(
             joined = "·".join(hit_med)
             reasons.append(f"오늘 처방에 {joined}{_i_ga(joined)} 있어 함께 챙기면 좋아요")
         if not reasons:
+            if is_common and common_only_if_relevant:
+                continue
             reasons.append(
                 "모든 아이에게 공통으로 안내하는 항목이에요"
                 if is_common
@@ -364,18 +716,53 @@ def pick_focus_points(
             "reason_for_child": why_child,
             "source": it["source"],
             "_needs_review": it.get("needs_review", False),
+            "_check": it.get("check"),  # 체크리스트용 문장. 없으면 첫 행동 문장을 as_check로 바꾼다
         }
         for _, it, why_child in scored[:3]
     ]
 
 
-def build_checklist(meds_out: list[dict], focus: list[dict]) -> list[dict]:
-    """오늘 체크리스트: 막연한 문장 대신 '무엇을 몇 번' 했는지 확인하는 행동 목표. 숫자는 처방 그대로."""
+OBSERVE_CHECK = "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?"
+OBSERVE_FOCUS_ID = "common.focus.observe"  # 같은 관찰 문장이라 체크리스트에는 OBSERVE_CHECK 하나만 둔다
+# 청소년은 본인이 읽는다 (평가 A3, v2 사람 채점 rx060). 위에서부터 차례로 바꾼다
+TEEN_CHECK_WORDS = [
+    ("먹여서", "먹어서"),
+    ("먹여 줬나요", "먹었나요"),
+    ("먹였", "먹었"),
+    ("씻게 해 줬나요", "씻었나요"),
+    ("쓰게 해 줬나요", "썼나요"),
+    ("씻겨 줬나요", "씻었나요"),
+    ("입혀 줬나요", "입었나요"),
+    ("발라 줬나요", "발랐나요"),
+    ("챙겨 줬나요", "챙겼나요"),
+    ("채워 줬나요", "채웠나요"),
+    ("충분히 줬나요", "충분히 가졌나요"),
+    ("해 줬나요", "했나요"),
+]
+TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보호자에게 알리기"
+
+
+def for_teen(text: str) -> str:
+    """보호자가 하는 체크 문장('먹였나요', '챙겨 줬나요')을 청소년 본인 말투로."""
+    for a, b in TEEN_CHECK_WORDS:
+        text = text.replace(a, b)
+    return text
+
+
+def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> list[dict]:
+    """오늘 체크리스트: 막연한 문장 대신 '무엇을 몇 번' 했는지 확인하는 행동 목표. 숫자는 처방 그대로.
+
+    청소년(band)은 본인이 읽으므로 본인 말투로 바꾸고, 관찰 문장은 '보호자에게 알리기'로 둔다.
+    """
     items = []
     for m in meds_out[:5]:
         s, name = m["schedule"], _short(m["name"])
         if s["type"] == "as_needed":
-            gap = f" ({s['min_interval_hours']}시간 이상 간격)" if s.get("min_interval_hours") else ""
+            interval_range = interval_range_text(s.get("usage_original"))  # '4~6시간'을 '4시간'으로 줄이지 않는다
+            if s.get("min_interval_hours") and interval_range:
+                gap = f" ({interval_range}시간 간격)"
+            else:
+                gap = f" ({s['min_interval_hours']}시간 이상 간격)" if s.get("min_interval_hours") else ""
             text = f"{name}: 먹였다면 시각 적어 두기{gap}"
         else:
             verb = VERB_BY_FORM.get(m["dosage_form"], "먹였나요")
@@ -383,9 +770,13 @@ def build_checklist(meds_out: list[dict], focus: list[dict]) -> list[dict]:
             count = f"{s['daily_count']}번 " if s.get("daily_count") else ""
             text = f"{name}: {slots + ' ' if slots else ''}{count}{verb}?"
         items.append({"text": text[:60], "category": "복약"})
-    for f in focus[:2]:
-        items.append({"text": as_check(f["actions"][0])[:60], "category": "생활"})
-    items.append({"text": "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?", "category": "관찰"})
+    for f in [f for f in focus if f["id"] != OBSERVE_FOCUS_ID][:2]:
+        items.append({"text": (f.get("_check") or as_check(f["actions"][0]))[:60], "category": "생활"})
+    if band == "청소년":
+        items = [{**it, "text": for_teen(it["text"])} for it in items]
+        items.append({"text": TEEN_OBSERVE_CHECK, "category": "관찰"})
+    else:
+        items.append({"text": OBSERVE_CHECK, "category": "관찰"})
     return items
 
 
@@ -403,6 +794,13 @@ def assemble(  # noqa: C901
     """LLM 결과와 DB·템플릿을 합쳐 guide_content(JSON Schema v0.3)를 만든다. llm=None이면 fallback."""
     common, tips = load("DATA-REF-006_common.json"), load("DATA-REF-007_med_tips.json")
     focus_tpl = load("DATA-REF-006_focus.json") if (TEMPLATE_DIR / "DATA-REF-006_focus.json").exists() else {}
+    conds = conditions_of(prescription)
+    focus_tpl = {
+        **focus_tpl,
+        "groups": {
+            g: [it for it in its if for_conditions(it, conds)] for g, its in focus_tpl.get("groups", {}).items()
+        },
+    }
     rule_flags = dict(rule_flags or {})
     # 알레르기 규칙 이유를 앞에 둔다 (화면에 80자까지만 보이므로 가장 중요한 것을 먼저)
     for mid, why in allergy_flags(child.get("allergies") or [], medications).items():
@@ -449,10 +847,9 @@ def assemble(  # noqa: C901
                 "pharmacist_check": {"needed": bool(need), "reason": ((reason or "")[:80] or None) if need else None},
             }
         )
-        cls = tips["ingredient_to_class"].get(m.get("ingredient") or "")
-        if cls:
+        has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))
+        for cls in ingredient_classes(m.get("ingredient"), tips["ingredient_to_class"]):
             med_classes.setdefault(cls, []).append(_short(m["name"], 12))
-            has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))
             rx_interval[cls] = rx_interval.get(cls, True) and has_gap
         if m.get("has_pharmacy_info"):
             use("PHARMACY_BAG", "약 설명")
@@ -493,21 +890,29 @@ def assemble(  # noqa: C901
             add_tip(i, "약 관련 안내")
             continue
         sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": s_["title"], "items": []})
-        sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": p.personal_note})
+        # 질병관리청 원문 인용(quote) 문장은 고치지 않고 덧붙이지도 않는다 (공공누리 제4유형 변경금지)
+        note = None if i.get("quote") else p.personal_note
+        sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": note})
         use(i["source"], "생활 안내", i.get("needs_review", False))
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
-    focus = pick_focus_points(disease_group, age_m, med_classes, symptoms, focus_tpl)
+    kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
+    focus = pick_focus_points(disease_group, age_m, med_classes, symptoms, focus_tpl, kdca_quotes)
     for f in focus:
         use(f["source"], "관리 포인트", f.pop("_needs_review"))
 
     # ---------- 위험 신호·나이별 주의 (템플릿 복사)
+    # 공통 → 생활 안내 템플릿의 추가 문장 → 병별 위험 신호(DATA-REF-008, 질환군과 따로 병명·기호로 찾음) 순서
+    by_disease = disease_warning_signs(prescription, age_m)
     warning = {}
     for k in ("go_to_er", "see_doctor"):
         # 공통 위험 신호도 나이 조건(min_months·max_months)에 맞는 것만 (예: 3개월 미만 발열 문장은 영아에게만)
-        ws = [w for w in common["warning_signs"][k] if usable(w, age_m)] + [
-            w for w in home_care_template.get("extra_warning_signs", {}).get(k, []) if usable(w, age_m)
+        candidates = [
+            *common["warning_signs"][k],
+            *home_care_template.get("extra_warning_signs", {}).get(k, []),
+            *by_disease[k],
         ]
+        ws = list({w["id"]: w for w in candidates if usable(w, age_m)}.values())
         warning[k] = [w["text"] for w in ws]
         for w in ws:
             use(w["source"], "위험 신호", w.get("needs_review", False))
@@ -517,7 +922,9 @@ def assemble(  # noqa: C901
     for a in age_items:
         use(a["source"], "나이별 주의", a.get("needs_review", False))
 
-    checklist = build_checklist(meds_out, focus)
+    checklist = build_checklist(meds_out, focus, age_band(age_m))
+    for f in focus:
+        f.pop("_check", None)
 
     # ---------- 생성 근거: 아이 정보가 가이드에 어떻게 쓰였는지 (모두 코드가 사실대로 적음)
     weight = child.get("weight_kg")
@@ -537,7 +944,7 @@ def assemble(  # noqa: C901
         {
             "factor": "알레르기",
             "value": ", ".join(allergies) if allergies else "없음",
-            "applied": "검수한 성분-알레르기 규칙에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요.",
+            "applied": allergy_applied_text(allergies),
         },
         {
             "factor": "보호자 입력 증상",
@@ -569,12 +976,15 @@ def assemble(  # noqa: C901
         "needs_review_count": review_count,
         "checks": [
             "약 이름·용량·횟수·일수는 처방 그대로 넣었어요 (AI가 바꿀 수 없음)",
-            "생활 안내는 출처가 있는 템플릿 문장에서만 골랐어요 (템플릿 밖 문장은 버림)",
+            "생활 안내는 질병관리청 국가건강정보포털 원문 문장을 고치지 않고 골랐어요 (원문 밖 문장은 버림)"
+            if str(home_care_template.get("template_id", "")).startswith("KDCA-")
+            else "생활 안내는 출처가 있는 템플릿 문장에서만 골랐어요 (템플릿 밖 문장은 버림)",
             "위험 신호와 나이별 주의는 AI를 거치지 않고 템플릿에서 그대로 넣었어요",
             basis["cross_check"]["summary"],
         ],
     }
     all_src = {
+        **disease_warning_table()["sources"],
         **home_care_template.get("sources", {}),
         **common["sources"],
         **tips["sources"],
@@ -636,30 +1046,58 @@ def _shorten(text: str, limit: int) -> str:
     return cut[: end + 2].strip() if end >= limit // 2 else text[: limit - 1] + "…"
 
 
-def parse_llm_output(raw: str | dict) -> LLMGuideOutput:
-    """LLM 답 → LLMGuideOutput. 글자 수만 넘긴 칸은 그 칸만 줄여서 받는다.
+PARSE_FIX_ROUNDS = 3  # 목록 자르기 → 글자 수 줄이기. 한 번 더는 여유
 
-    다른 형식 오류(빠진 칸·잘못된 타입·개수 초과)는 그대로 ValidationError — generate()가 다시 시도한다.
-    한 문장이 몇 글자 길다고 가이드 전체를 fallback으로 버리지 않기 위해서다.
+
+def parse_llm_output(raw: str | dict) -> LLMGuideOutput:
+    """LLM 답 → LLMGuideOutput. 글자 수를 넘긴 칸은 줄이고, 목록 개수를 넘긴 칸은 앞에서부터 최대 개수만 받는다.
+
+    다른 형식 오류(빠진 칸·잘못된 타입)는 그대로 ValidationError — generate()가 다시 시도한다.
+    한 문장이 몇 글자 길거나 부작용을 4개 이상 적었다고 가이드 전체를 fallback으로 버리지 않기 위해서다.
+    (목록은 프롬프트가 중요한 것부터 쓰게 하므로 앞에서부터 남긴다. 2026-12-01 부작용 7개로 fallback 나던 문제)
     """
     data = json.loads(raw) if isinstance(raw, str) else raw
-    try:
-        return LLMGuideOutput.model_validate(data)
-    except ValidationError as e:
-        errors = e.errors()
-        if not errors or any(err["type"] != "string_too_long" for err in errors):
-            raise
-        data = json.loads(json.dumps(data))  # 원본은 바꾸지 않는다
-        for err in errors:
-            *path, last = err["loc"]
-            node = data
-            for key in path:
-                node = node[key]
-            node[last] = _shorten(node[last], err["ctx"]["max_length"])
-            logger.warning(
-                "LLM 답의 %s가 %d자를 넘어 줄였어요", ".".join(map(str, err["loc"])), err["ctx"]["max_length"]
-            )
-        return LLMGuideOutput.model_validate(data)
+    # 목록 개수를 넘기면 Pydantic이 목록 안 항목을 검사하지 않고 멈춘다. 그래서 목록을 자른 뒤 다시 검사하면
+    # 남은 항목의 글자 수 초과가 그제야 나온다 → 검사·고치기를 몇 번 되풀이한다 (PR #65 리뷰)
+    for attempt in range(PARSE_FIX_ROUNDS + 1):
+        try:
+            return LLMGuideOutput.model_validate(data)
+        except ValidationError as e:
+            errors = e.errors()
+            fixable = errors and all(err["type"] in ("string_too_long", "too_long") for err in errors)
+            if not fixable or attempt == PARSE_FIX_ROUNDS:
+                raise
+            if attempt == 0:
+                data = json.loads(json.dumps(data))  # 원본은 바꾸지 않는다
+            for err in errors:
+                _fix_length(data, err)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _fix_length(data: dict, err: Mapping[str, Any]) -> None:
+    """오류 하나를 고친다. 앞에서 잘려 나간 위치면 건너뛴다 (IndexError 방지)."""
+    *path, last = err["loc"]
+    node: Any = data
+    for key in path:
+        if not _has(node, key):
+            return
+        node = node[key]
+    if not _has(node, last):
+        return
+    limit = err["ctx"]["max_length"]
+    where = ".".join(map(str, err["loc"]))
+    if err["type"] == "too_long":  # 목록 개수 초과
+        node[last] = node[last][:limit]
+        logger.warning("LLM 답의 %s가 %d개를 넘어 앞의 %d개만 썼어요", where, limit, limit)
+    else:
+        node[last] = _shorten(node[last], limit)
+        logger.warning("LLM 답의 %s가 %d자를 넘어 줄였어요", where, limit)
+
+
+def _has(node: Any, key: Any) -> bool:
+    if isinstance(node, list):
+        return isinstance(key, int) and 0 <= key < len(node)
+    return isinstance(node, dict) and key in node
 
 
 def generate(
@@ -685,12 +1123,12 @@ def generate(
     """
     child = prepare_child(child, prescription.get("prescription_date"))
     if disease_group not in DISEASE_GROUPS or not (TEMPLATE_DIR / f"DATA-REF-006_{disease_group}.json").exists():
-        disease_group = "other"  # 천식·변비·외상 등 템플릿이 없는 질환 → 공통 위험 신호·나이별 주의만 쓴다
-    tpl = (
-        {"template_id": "none", "sections": []}
-        if disease_group == "other"
-        else load(f"DATA-REF-006_{disease_group}.json")
-    )
+        disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
+    if disease_group == "other":
+        # 템플릿이 없으면 처방 질병분류기호로 질병관리청 원문 생활 안내 후보를 만든다. 문서가 없으면 공통 안내만 쓴다.
+        tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
+    else:
+        tpl = narrow_template(load(f"DATA-REF-006_{disease_group}.json"), conditions_of(prescription))
     user = build_context(child, prescription, medications, references, tpl)
     ids = {m["medication_id"] for m in medications}
     out: LLMGuideOutput | None = None
@@ -707,4 +1145,8 @@ def generate(
             logger.warning("가이드 LLM 시도 %d/%d 실패: %s", attempt + 1, retries + 1, e)
     if out is None:
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
+        if str(tpl.get("template_id") or "").startswith("KDCA-"):
+            # 질병관리청 원문 후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있다 (구내염 니스타틴, 독감 코데인).
+            # LLM이 고르지 않으면 후보를 앞에서부터 그대로 쓰게 되므로, fallback에서는 원문을 빼고 공통 안내만 쓴다 (PR #78 리뷰).
+            tpl = {"template_id": "none", "sections": []}
     return assemble(child, prescription, medications, out, disease_group, tpl, rule_flags, record, llm_label)

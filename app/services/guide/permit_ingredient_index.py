@@ -56,6 +56,11 @@ SPELLING_VARIANTS = {
 }
 CONTAINS_MIN_LEN = 4  # 4)에서 이보다 짧은 이름은 쓰지 않는다 ('시럽'처럼 너무 흔한 말)
 STEM_MIN_LEN = 2  # 5)에서 이보다 짧은 상표는 쓰지 않는다
+# 안쪽에 괄호가 없는 괄호 하나. 안쪽부터 반복해서 지워 중첩 괄호도 모두 지운다
+# ('크라맥스정625밀리그램(아목시실린-클라불란산칼륨(4:1))'에서 바깥 닫는 괄호가 남던 문제)
+_INNER_BRACKETS = re.compile(r"[\(\[（【][^\(\)\[\]（）【】]*[\)\]）】]")
+# 닫는 괄호가 빠진 허가 품목명('아목크라네오시럽(아목시실린-클라불란산칼륨(14:1)')은 남은 여는 괄호부터 괄호 안 내용으로 본다
+_OPEN_BRACKET = re.compile(r"[\(\[（【]")
 
 
 def brand_stem(name: str | None) -> str:
@@ -100,9 +105,31 @@ def name_key(name: str | None) -> str:
     '소론도정5밀리그램(프레드니솔론)/1정' → '소론도정'
     """
     s = (name or "").split("/")[0]
+    while (stripped := _INNER_BRACKETS.sub("", s)) != s:
+        s = stripped
+    s = _OPEN_BRACKET.split(s, maxsplit=1)[0]
     for word, unit in UNIT_WORDS:
         s = s.replace(word, unit)
     return normalize_name(s)
+
+
+# PermitIngredientIndex.lookup이 이 방법으로 찾았을 때만 '처방된 그 제품'을 판단한다
+# seq: 보호자가 고른 제품, code: 보험코드, name: 이름 정확히 일치. 상표(stem)·포함(contains)으로 찾은 후보는 여러 회사 제품이 섞인다
+SAME_PRODUCT_LOOKUPS = ("seq", "code", "name")
+
+
+def is_same_product_lookup(med: Mapping[str, Any], how: str) -> bool:
+    """lookup으로 찾은 품목을 처방된 그 제품으로 볼 수 있나. 같은 제품 판단은 모두 이 함수로 한다.
+
+    보호자가 제품을 골랐으면(item_seq) 그 제품으로 찾았을 때(seq)만 같은 제품이다.
+    고른 제품이 허가 색인에 없어 보험코드·이름으로 넘어갔으면 찾은 품목이 고른 제품과 다를 수 있다.
+    제품을 고르지 않았으면 보험코드·이름 정확히 일치로 찾았을 때만 같은 제품이다.
+    쓰는 곳: 복합제 성분 key(service.permit_combination_ingredient), 검수 전 정보·첨가제 허가정보의 제품
+    (unreviewed_drug_reference.target_item), 검수 문서의 같은 제품 표시(drug_reference._permit_lookup).
+    """
+    if str(med.get("item_seq") or "").strip():
+        return how == "seq"
+    return how in SAME_PRODUCT_LOOKUPS
 
 
 @dataclass(frozen=True)

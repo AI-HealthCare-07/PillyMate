@@ -32,6 +32,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
+from app.services.drug_efficacy import label_from_atc
+
 logger = logging.getLogger(__name__)
 
 Source = Literal["pharmacy_bag", "insurance_code", "name_lookup"]
@@ -165,42 +167,28 @@ CLASS_LABEL_BY_PREFIX: dict[str, str] = {
     "61": "항생제",  # 61x 항생물질제제
 }
 
-# ATC 코드 앞부분 → 화면 낱말. 가장 길게 맞는 앞부분을 쓴다. ATC는 WHO 국제 분류라 나라마다 같다.
-# 표에 없는 코드는 분류를 짐작하지 않는다(None). MVP 질환 약이 나오면 확인해서 늘린다.
-# TODO(검수): 팀이 공식 ATC 분류명과 대조해 확인한다.
-ATC_LABELS: dict[str, str] = {
-    "J01": "항생제",  # 전신용 항균제
-    "N02B": "해열진통제",  # 아세트아미노펜 등
-    "M01A": "해열진통소염제",  # 이부프로펜 등 비스테로이드 소염진통제
-    "R05C": "거담제",  # 암브록솔·에르도스테인 등
-    "R05D": "진해제",  # 기침 억제
-    "R06A": "항히스타민제",
-    "A07F": "정장제",  # 장내 미생물 제제
-    "A01AB": "구강소독제",  # 클로르헥시딘 가글 등 — 삼키는 약이 아니다
-    "R02AA": "인후소독제",  # 헥사메딘액(클로르헥시딘) 등 목 가글 — 삼키는 약이 아니다
-    "D07": "피부 스테로이드",
-    "S01A": "항생 점안제",
-}
 
-
+# ATC 코드 → 화면 낱말은 조회 경로와 같은 표(drug_efficacy.ATC_LABELS, label_from_atc)를 쓴다.
+# 그래야 같은 약이 확정 응답과 조회 응답(홈 배지)에서 같은 낱말로 나온다. 표에 없는 코드는 짐작하지 않는다(None).
 def atc_label(atc_code: str | None) -> str | None:
     codes = re.findall(r"[A-Z]\d{2}[A-Z0-9]*", _nfkc(atc_code or "").upper())
-    labels = set()
-    for code in codes:  # 한 칸에 코드가 여러 개면 모두 같은 분류일 때만 쓴다
-        prefix = max((p for p in ATC_LABELS if code.startswith(p)), key=len, default=None)
-        labels.add(ATC_LABELS[prefix] if prefix else None)
+    # 한 칸에 코드가 여러 개면 모두 같은 분류일 때만 쓴다. 표에 없는 코드(None)가 섞여도 쓰지 않는다.
+    labels = {label_from_atc(code) for code in codes}
     return labels.pop() if len(labels) == 1 else None
 
 
 # 화면 낱말 → 약봉투 효능 문장에 하나는 들어 있어야 하는 말. 문장이 있는데 하나도 없으면 분류를 버린다.
+# 키는 label_from_atc·class_label이 돌려주는 낱말과 글자가 같아야 한다. 표에 없는 낱말은 거르지 않는다.
 EFFICACY_WORDS: dict[str, list[str]] = {
     "항생제": ["세균", "감염", "항생", "폐렴", "균"],
     "해열진통제": ["열", "통증", "아픔", "진통"],
-    "진해거담제": ["기침", "가래"],
-    "거담제": ["가래"],
+    "진해거담제": ["기침", "가래"],  # 분류번호 222 (class_label)
+    "가래약(거담제)": ["가래"],
     "항히스타민제": ["알레르기", "가려", "콧물", "두드러기"],
     "해열진통소염제": ["열", "통증", "염증", "아픔"],
-    "진해제": ["기침"],
+    # M01A 중 AE가 아닌 약. 해열 목적 약이 아니라서 '열'은 확인 낱말에서 뺐다.
+    "소염진통제": ["통증", "염증", "아픔"],
+    "기침약(진해제)": ["기침"],
     "정장제": ["장", "설사", "변"],
     "구강소독제": ["입", "구강", "목", "가글", "헹", "소독"],
     "인후소독제": ["입", "구강", "목", "가글", "헹", "소독"],

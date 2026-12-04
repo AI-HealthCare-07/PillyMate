@@ -107,6 +107,19 @@ def interval_hours(*texts: str | None) -> int | None:
     return None
 
 
+def interval_range_text(*texts: str | None) -> str | None:
+    """'4~6시간 간격'처럼 범위로 적힌 복용 간격 → '4~6'. 범위가 아니면 None.
+
+    interval_hours()는 숫자 칸(최소 간격)이라 4를 돌려준다. 보호자에게 보이는 문장은 '4시간'으로 줄이지 않고
+    인쇄된 범위를 그대로 쓰도록 이 글자를 따로 준다 (줄이면 더 자주 먹여도 되는 것처럼 읽힌다).
+    """
+    for t in texts:
+        m = re.search(r"(\d+)\s*~\s*(\d+)\s*시간\s*(?:이상\s*)?간격", t or "")
+        if m:
+            return f"{m.group(1)}~{m.group(2)}"
+    return None
+
+
 # 약 이름에 왼쪽 단어가 들어 있으면 오른쪽 성분으로 본다. 위에서부터 처음 맞는 줄을 쓴다.
 # 이름이 겹치는 것은 더 구체적인 쪽을 위에 둔다. (예: 덱시부프로펜 > 이부프로펜, 레보세티리진 > 세티리진)
 # 주석 형식: [성분명] 또는 [상품명] + 한글 성분 · 약 종류
@@ -117,6 +130,7 @@ INGREDIENT_RULES = [
     ("이부펜", "ibuprofen"),  # [상품명 일부] 챔프이부펜 등 = 이부프로펜 ('챔프'보다 위에 둬야 함)
     ("부루펜", "ibuprofen"),  # [상품명] 부루펜시럽 = 이부프로펜
     ("아세트아미노펜", "acetaminophen"),  # [성분명] 아세트아미노펜 · 해열진통제
+    ("타이레놀", "acetaminophen"),  # [상품명] 타이레놀 = 아세트아미노펜
     ("세토펜", "acetaminophen"),  # [상품명] 세토펜현탁액 = 아세트아미노펜
     ("써스펜", "acetaminophen"),  # [상품명] 써스펜좌약 = 아세트아미노펜 (좌약)
     ("챔프", "acetaminophen"),  # [상품명] 챔프시럽 = 아세트아미노펜
@@ -157,6 +171,25 @@ def ingredient_of(*names: str | None) -> str | None:
     """처방전 이름(괄호 속 성분 포함)과 약봉투 이름에서 성분을 찾는다. 모르면 None (추측하지 않음)."""
     text = unicodedata.normalize("NFC", " ".join(n for n in names if n))
     return next((key for word, key in INGREDIENT_RULES if word in text), None)
+
+
+# 약 이름 앞부분만 보는 낱말. 약 이름에는 맞지만 알레르기 글에서는 다른 말일 수 있다 ('사카로스' = 설탕)
+NAME_PREFIX_ONLY_WORDS = frozenset({"사카로"})
+_ALLERGY_TEXT_PIECES = re.compile(r"\s+|및")
+
+
+def allergy_ingredients(text: str | None) -> set[str]:
+    """알레르기 입력 하나 → 성분 key 집합. '타이레놀 부루펜'처럼 쉼표 없이 여러 개를 적어도 모두 찾는다.
+
+    띄어쓰기·'및'으로 나눈 조각마다 ingredient_of처럼 먼저 맞는 성분 하나만 본다 (챔프이부펜 → 이부프로펜만,
+    레보세티리진 → 세티리진은 아님). 약 이름 앞부분용 낱말(NAME_PREFIX_ONLY_WORDS)은 쓰지 않는다.
+    """
+    found: set[str] = set()
+    for piece in _ALLERGY_TEXT_PIECES.split(unicodedata.normalize("NFC", text or "")):
+        key = next((k for w, k in INGREDIENT_RULES if w in piece and w not in NAME_PREFIX_ONLY_WORDS), None)
+        if key:
+            found.add(key)
+    return found
 
 
 def _clean_bag_text(t: str | None) -> str | None:

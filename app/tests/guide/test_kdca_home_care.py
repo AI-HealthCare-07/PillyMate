@@ -1,0 +1,222 @@
+"""템플릿 없는 병의 생활 안내: 질병관리청 국가건강정보포털 원문 인용 (app/services/guide/kdca_home_care.py).
+
+앱 테스트 12-02: 다래끼(H00)는 템플릿이 없어 생활 습관에 공통 관찰 문장 2개만 나왔다.
+"""
+
+import json
+
+from app.services.guide import service
+from app.services.guide.kdca_doc_map import KdcaDoc
+from app.services.guide.kdca_home_care import (
+    PREFETCHED_PATH,
+    doc_items,
+    kdca_home_care_template,
+    keep,
+    load_prefetched,
+    sentences,
+)
+from app.services.guide.view import build_life
+
+DOC = KdcaDoc(code="H00", sn=1, match="exact")
+
+
+def _raw_texts() -> list[str]:
+    return [s["text"] for d in load_prefetched().values() for s in d["sections"]]
+
+
+def test_prefetched_file_has_every_mapped_document():
+    data = json.loads(PREFETCHED_PATH.read_text(encoding="utf-8"))
+    assert data["failed"] == []
+    assert "5265" in data["docs"] and data["docs"]["5265"]["sections"]
+
+
+def test_sentences_keep_letters_and_only_drop_bullets():
+    text = "• 손을 자주 씻으세요. 눈을 비비지 마세요.\n1) 더운 찜질을 해요."
+    assert sentences(text) == ["손을 자주 씻으세요.", "눈을 비비지 마세요.", "더운 찜질을 해요."]
+
+
+def test_keep_drops_drugs_adults_lists_and_infant_talk_for_older_child():
+    assert keep("하루 두 번 더운 찜질을 해 주면 좋습니다.", 109, DOC)
+    assert not keep("아세트아미노펜을 먹이면 열이 내립니다.", 109, DOC)  # 약 이야기는 약 카드 몫
+    assert not keep("성인은 하루 두 번 눈꺼풀을 닦아야 합니다.", 109, DOC)
+    assert not keep("다음과 같은 증상이 있으면 병원에 가야 합니다.", 109, DOC)  # 목록을 가리키는 문장
+    assert not keep("다래끼는 세균 감염으로 생기는 급성 염증이며, 두 가지로 나뉩니다.", 109, DOC)  # 정의 문장
+    assert not keep("또한 학교에서 근무해서는 안 됩니다.", 109, DOC)  # 앞 문장에 기대는 문장
+    assert not keep("콩다래끼는 마이봄샘이 막혀 생깁니다.", 109, DOC)  # 전문 용어
+    assert not keep("먼지가 많은 날에는 콘택트렌즈를 끼지 않아요.", 109, DOC)
+    assert keep("먼지가 많은 날에는 콘택트렌즈를 끼지 않아요.", 160, DOC)
+    assert not keep("수유 뒤에는 아기를 세워 안아 트림을 시킵니다.", 109, DOC)
+    assert keep("수유 뒤에는 아기를 세워 안아 트림을 시킵니다.", 10, DOC)
+
+
+def test_focus_include_exclude():
+    chickenpox = KdcaDoc(code="B01", sn=6679, match="broader", include=("수두",), exclude=("대상포진",))
+    assert keep("수두에 걸린 아이는 손톱을 짧게 깎아 주세요.", 60, chickenpox)
+    assert not keep("물집이 생기면 긁지 않도록 해 주세요.", 60, chickenpox)  # 어느 병 이야기인지 모름
+    assert not keep("수두와 대상포진은 같은 바이러스로 생깁니다.", 60, chickenpox)
+
+
+def test_extra_sections_are_used_only_when_asked():
+    raw = {"sections": [{"name": "개요", "text": "변비가 있으면 물을 충분히 마시게 해 주세요."}]}
+    assert doc_items(DOC, raw, 60) == []
+    with_overview = KdcaDoc(code="K590", sn=5722, match="broader", extra_sections=("개요",))
+    [(key, _, item)] = doc_items(with_overview, raw, 60)
+    assert key == "home" and item["text"] == "변비가 있으면 물을 충분히 마시게 해 주세요."
+
+
+def test_stye_template_quotes_original_sentences():
+    tpl = kdca_home_care_template({"diagnosis_extracted": "H001"}, age_months=109)
+    assert tpl and tpl["template_id"] == "KDCA-5265"
+    assert set(tpl["sources"]) == {"KDCA-5265"}
+    assert "공공누리 제4유형" in tpl["sources"]["KDCA-5265"]["title"]
+    items = [i for s in tpl["sections"] for i in s["items"]]
+    assert 3 <= len(items) <= 18
+    raw = _raw_texts()
+    for i in items:
+        assert i["quote"] is True and i["source"] == "KDCA-5265"
+        assert any(i["text"] in t for t in raw), i["text"]  # 원문 글자 그대로
+    assert any("찜질" in i["text"] for i in items)
+    assert tpl["sections"][0]["key"] == "home"  # 집에서 할 일이 정의·요약보다 앞
+
+
+def test_no_template_without_codes_or_documents():
+    assert kdca_home_care_template({"diagnosis_extracted": ""}, 109) is None
+    assert kdca_home_care_template({"diagnosis_extracted": "R10"}, 109) is None  # 연결표 none
+    assert kdca_home_care_template({"diagnosis_extracted": "H00"}, 109, prefetched={}) is None
+
+
+def test_stye_guide_life_uses_kdca_quotes_without_notes():
+    child = {"birth_date": "2017-11-01", "allergies": ""}
+    rx = {
+        "prescription_id": 99,
+        "prescription_date": "2026-12-02",
+        "diagnosis_user_input": "다래끼",
+        "diagnosis_extracted": "H001",
+    }
+    meds = [
+        {"medication_id": 1, "name": "크라비트점안액", "dose_per_time": 1, "unit": "방울", "daily_count": 4,
+         "total_days": 7, "route": "EXTERNAL", "dosage_form": "ETC", "usage": "1일 4회 양쪽 눈"},
+    ]  # fmt: skip
+
+    def picks_with_note(_s: str, user: str) -> str:
+        cands = json.loads(user)["home_care_candidates"]
+        assert cands and all(c.get("quote") for c in cands)
+        return json.dumps(
+            {
+                "summary": "만 9세 아이의 오늘 처방은 안약 1개예요. 눈을 비비지 않게 챙겨 주세요.",
+                "medications": [
+                    {"medication_id": 1, "purpose": "눈에 넣는 약이에요.", "how_to_give": ["하루 4번 넣어요."],
+                     "cautions": [], "common_side_effects": [], "pharmacist_check_needed": False},
+                ],
+                "home_care_picks": [
+                    {"template_item_id": c["template_item_id"], "personal_note": "학교에서도 눈을 비비지 않아요."}
+                    for c in cands[:4]
+                ],
+            },
+            ensure_ascii=False,
+        )  # fmt: skip
+
+    guide = service.generate_guide(child, rx, meds, references={}, call_llm=picks_with_note)
+    assert guide["home_care"]["template_id"] == "KDCA-5265"
+    items = [i for s in guide["home_care"]["sections"] for i in s["items"]]
+    assert len(items) == 4 and all(i["personal_note"] is None for i in items)  # 원문에 덧붙이지 않는다
+    life = build_life(guide)
+    assert sum(1 for t in life if t in {i["text"] for i in items}) == 4
+    assert any("질병관리청" in c for c in guide["verification"]["checks"])
+    # 열 자료의 공통 관찰 문장이 다래끼 생활 습관에 끼지 않는다 (앱 테스트 12-02)
+    assert guide["focus_points"] == []
+    assert not any("축 늘어" in t or "끙끙" in t for t in life)
+
+
+def _stye_rx() -> tuple[dict, dict]:
+    child = {"birth_date": "2017-11-01", "allergies": ""}
+    rx = {
+        "prescription_id": 99,
+        "prescription_date": "2026-12-02",
+        "diagnosis_user_input": "다래끼",
+        "diagnosis_extracted": "H001",
+    }
+    return child, rx
+
+
+def _no_llm(_s: str, _u: str) -> str:
+    raise ValueError("LLM 없이 기본 가이드")
+
+
+def _llm_picks_nothing(_s: str, user: str) -> str:
+    """형식에 맞는 LLM 답 (생활 안내는 고르지 않음). fallback이면 원문 후보를 쓰지 않으므로 원문 가이드를 보려면 이걸 쓴다."""
+    meds = json.loads(user)["medications"]
+    return json.dumps(
+        {
+            "summary": "오늘 처방 약을 안내해요. 처방대로 챙겨 주세요.",
+            "medications": [
+                {"medication_id": m["medication_id"], "purpose": "처방받은 약이에요.", "how_to_give": ["처방대로 먹여요."],
+                 "cautions": [], "common_side_effects": [], "pharmacist_check_needed": False}
+                for m in meds
+            ],
+            "home_care_picks": [],
+        },
+        ensure_ascii=False,
+    )  # fmt: skip
+
+
+def test_stye_with_fever_medicine_keeps_observe_point():
+    """해열제가 같이 처방되면 관찰 문장은 이 아이에게 맞는 안내라 남긴다."""
+    child, rx = _stye_rx()
+    meds = [
+        {"medication_id": 1, "name": "타이레놀현탁액", "ingredient": "acetaminophen", "dose_per_time": 5, "unit": "mL",
+         "daily_count": 3, "total_days": 3, "route": "ORAL", "dosage_form": "SYRUP", "usage": "열날 때"},
+    ]  # fmt: skip
+    guide = service.generate_guide(child, rx, meds, references={}, call_llm=_llm_picks_nothing)
+    assert guide["home_care"]["template_id"] == "KDCA-5265"
+    assert [f["id"] for f in guide["focus_points"]] == ["common.focus.observe"]
+
+
+def test_other_disease_without_kdca_document_still_uses_common_point():
+    """원문이 없는 병(연결표 none)은 지금처럼 공통 관찰 문장이라도 보여 준다."""
+    child, rx = _stye_rx()
+    rx["diagnosis_extracted"] = "R10"
+    meds = [
+        {"medication_id": 1, "name": "어떤약정", "dose_per_time": 1, "unit": "정", "daily_count": 2,
+         "total_days": 3, "route": "ORAL", "dosage_form": "TABLET", "usage": "아침·저녁"},
+    ]  # fmt: skip
+    guide = service.generate_guide(child, rx, meds, references={}, call_llm=_no_llm)
+    assert guide["home_care"]["template_id"] == "none"
+    assert [f["id"] for f in guide["focus_points"]] == ["common.focus.observe"]
+
+
+def _fallback_guide(diagnosis: str, code: str) -> dict:
+    """LLM 답이 형식에 맞지 않아 fallback 가이드가 나가는 경우."""
+    rx = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-03",
+        "diagnosis_user_input": diagnosis,
+        "diagnosis_extracted": code,
+    }
+    meds = [
+        {"medication_id": 1, "name": "가글액", "dose_per_time": 5, "unit": "mL", "daily_count": 3,
+         "total_days": 5, "route": "EXTERNAL", "dosage_form": "ETC", "usage": "1일 3회"},
+    ]  # fmt: skip
+    return service.generate_guide(
+        {"birth_date": "2021-10-01", "allergies": ""}, rx, meds, references={}, call_llm=lambda *_: "not json"
+    )
+
+
+def test_fallback_guide_does_not_quote_kdca_sentences():
+    """PR #78 리뷰: 원문 후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있다.
+
+    LLM이 고르지 않으면(fallback) 후보를 앞에서부터 그대로 써서 구내염에 니스타틴, 독감에 코데인 문장이 나왔다.
+    fallback에서는 원문을 쓰지 않고 #78 이전처럼 공통 안내만 쓴다.
+    """
+    for diagnosis, code, words in (
+        ("구내염", "K12", ("니스타틴", "클로트리마졸", "질락틴")),
+        ("인플루엔자", "J10", ("코데인", "접종")),
+        ("폐렴", "J18", ("산소", "인공호흡기", "에크모")),
+    ):
+        guide = _fallback_guide(diagnosis, code)
+        assert guide["status"] == "fallback"
+        assert guide["home_care"]["template_id"] == "none"
+        life = build_life(guide)
+        assert life, diagnosis  # 공통 관찰 문장은 남는다 (생활 습관이 비지 않음)
+        assert not any(w in t for t in life for w in words), (diagnosis, life)
+        assert not any(s["id"].startswith("KDCA-") for s in guide.get("sources") or [])

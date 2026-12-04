@@ -126,3 +126,176 @@ def test_matches_schema() -> None:
     schema_path = RESOURCE_DIR / "schema" / "guide_content.schema.json"
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.validate(_guide(), json.loads(schema_path.read_text(encoding="utf-8")))
+
+
+# ------------------------------------------------------------------ 카드 보관: 근거(참고자료 '보관:'·약봉투 보관)가 없거나 비면 안내 문구
+
+GENERIC_STORAGE = "약 포장이나 설명서에 적힌 방법대로 보관해 주세요."
+
+
+def _llm_writes_storage(system: str, user: str) -> dict[str, Any]:
+    """LLM이 근거와 상관없이 모든 약에 보관법을 쓴 경우."""
+    answer = _fake_llm(system, user)
+    for card in answer["medications"]:
+        card["storage"] = "실온에 보관해요."
+    return answer
+
+
+def _llm_fails(system: str, user: str) -> dict[str, Any]:
+    raise ValueError("offline")
+
+
+def _storage_of(references: dict[int, str], meds: list[dict[str, Any]] = MEDS, call_llm=_llm_writes_storage) -> dict:
+    guide = generate_guide(CHILD, PRESCRIPTION, meds, references=references, call_llm=call_llm)
+    return {c["medication_id"]: c["storage"] for c in guide["medications"]}
+
+
+def test_llm_storage_without_reference_storage_gets_generic_text() -> None:
+    """다른 제품 문서라 '보관:'이 빠진 참고자료(A1)·참고자료가 없는 약 → LLM이 쓴 보관법 대신 안내 문구."""
+    storage = _storage_of(
+        {41: "[출처: 경보세파클러건조시럽] (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인) 효능: 세균 감염"}
+    )
+    assert storage == {41: GENERIC_STORAGE, 42: GENERIC_STORAGE}
+
+
+def test_llm_storage_with_reference_storage_is_kept() -> None:
+    storage = _storage_of({41: "[출처: 세파클러] 효능: 세균 감염 보관: 냉장 보관해요.", 42: "효능: 해열"})
+    assert storage == {41: "실온에 보관해요.", 42: GENERIC_STORAGE}
+
+
+@pytest.mark.parametrize("call_llm", [_fake_llm, _llm_fails], ids=["llm_left_storage_empty", "llm_failed"])
+def test_empty_storage_gets_generic_text_even_with_reference_storage(call_llm) -> None:
+    """참고자료에 '보관:'이 있어도 LLM이 비웠거나 실패하면 안내 문구 (참고자료 글자를 옮겨 쓰지 않는다)."""
+    storage = _storage_of({41: "[출처: 세파클러] 효능: 세균 감염 보관: 냉장 보관해요."}, call_llm=call_llm)
+    assert storage == {41: GENERIC_STORAGE, 42: GENERIC_STORAGE}
+
+
+def test_pharmacy_bag_storage_is_kept() -> None:
+    from app.services.guide.pharmacy_bag import pharmacy_fields
+
+    meds = [{**MEDS[0], **pharmacy_fields({"storage": "냉장보관"})}, MEDS[1]]
+    assert _storage_of({}, meds)[41] == "냉장보관"
+    assert _storage_of({}, meds, call_llm=_llm_fails)[41] == "냉장보관"
+
+
+# ------------------------------------------------------------------ 처방전 용법에 인쇄된 보관 (M3 남은 문제 1번)
+# 처방전 용법 '식후 즉시, 냉장보관'이 있는데 카드 보관은 같은 제품 문서의 '1~25℃'·'실온'이 나가던 문제.
+# 인쇄된 보관 글자를 카드에 그대로 쓰고, 같은 카드의 먹이는 법·주의에서 인쇄된 보관과 다른 보관 온도 문장을 뺀다.
+# 문서 보관과 낱말이 달라도 약사 확인은 켜지 않는다: 문서 '1~25℃'는 범위라 냉장을 포함할 수 있고,
+# 문서는 물에 타기 전 가루, 처방전은 탄 시럽 기준일 수 있어 낱말만 보고 '다르다'고 하면 오탐이다.
+
+AUGMENTIN_REF = (
+    "[출처: 오구멘틴듀오시럽] 효능: 세균 감염 흔한 부작용: 설사 "
+    "보관: 1~25℃에 보관해요. 물에 탄 시럽은 약국 안내대로 보관해요."
+)
+CEFACLOR_REF = "[출처: 경보세파클러건조시럽] 효능: 세균 감염 보관: 빛을 피해 실온 보관해요."
+
+
+@pytest.mark.parametrize(
+    ("usage", "printed"),
+    [
+        ("식후 즉시, 냉장보관", "냉장보관"),
+        ("식후 30분, 냉장 보관", "냉장 보관"),  # 인쇄된 띄어쓰기 그대로
+        ("냉장보관 금지, 식후 30분", "냉장보관 금지"),  # '냉장보관'으로 줄이지 않는다
+        ("차광, 실온보관", "차광, 실온보관"),
+        ("식후 30분", None),
+        ("서늘한 곳에 보관", None),  # 정해 둔 낱말 밖은 꺼내지 않는다
+        (None, None),
+    ],
+)
+def test_storage_printed_in_usage(usage: str | None, printed: str | None) -> None:
+    from app.services.guide.service import storage_printed_in_usage
+
+    assert storage_printed_in_usage(usage) == printed
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        ("냉장보관", {"냉장"}),
+        ("냉장보관 금지", {"냉장 금지"}),
+        ("냉장 보관하지 말고, 빛을 피해 실온에 보관해요.", {"냉장 금지", "실온"}),  # '냉장'으로 보지 않는다
+        ("빛을 피해 실온(1~30℃) 보관해요.", {"실온"}),  # '빛을 피해'를 '차광'으로 바꿔 읽지 않는다
+        ("차광, 실온보관", {"차광", "실온"}),
+        ("1~25℃에 보관해요.", set()),
+    ],
+)
+def test_storage_words(text: str, words: set[str]) -> None:
+    from app.services.guide.service import storage_words
+
+    assert storage_words(text) == words
+
+
+def _rx_med(usage: str, **extra: Any) -> dict[str, Any]:
+    return {**MEDS[0], "usage": usage, **extra}
+
+
+def _card(
+    meds: list[dict[str, Any]],
+    references: dict[int, str],
+    call_llm=_llm_writes_storage,
+    child: dict[str, Any] = CHILD,
+    **rx: Any,
+) -> dict:
+    """첫 약(41) 카드. 가짜 LLM이 MEDS 두 약 모두에 답하므로 42(해열제)도 함께 넘긴다."""
+    guide = generate_guide(child, {**PRESCRIPTION, **rx}, [*meds, MEDS[1]], references=references, call_llm=call_llm)
+    return guide["medications"][0]
+
+
+@pytest.mark.parametrize("reference", [AUGMENTIN_REF, CEFACLOR_REF], ids=["temperature_range", "room_temperature"])
+def test_printed_refrigeration_wins_over_reference_without_pharmacist_check(reference: str) -> None:
+    # 알레르기 없는 아이: CHILD의 계란은 허가정보로 확인하는 알레르기라, 테스트(식약처 API 끔)에서는 '확인 못 함' 약사 확인이 켜진다
+    card = _card([_rx_med("식후 즉시, 냉장보관")], {41: reference}, child={**CHILD, "allergies": None})
+    assert card["storage"] == "냉장보관"  # LLM이 옮긴 문서 보관('실온에 보관해요.') 대신 인쇄된 글자
+    assert card["pharmacist_check"] == {"needed": False, "reason": None}  # 낱말 비교로 약사 확인을 켜지 않는다
+
+
+@pytest.mark.parametrize("call_llm", [_fake_llm, _llm_fails], ids=["llm_left_storage_empty", "llm_failed"])
+def test_printed_storage_used_when_llm_wrote_nothing(call_llm) -> None:
+    assert _card([_rx_med("식후 30분, 냉장보관")], {}, call_llm=call_llm)["storage"] == "냉장보관"
+
+
+def test_pharmacy_bag_storage_comes_before_printed_usage() -> None:
+    from app.services.guide.pharmacy_bag import pharmacy_fields
+
+    meds = [_rx_med("식후 30분, 냉장보관", **pharmacy_fields({"storage": "실온보관"}))]
+    assert _card(meds, {41: CEFACLOR_REF})["storage"] == "실온보관"
+
+
+def _llm_writes_sentences(how_to_give: list[str], cautions: list[str]):
+    def call(system: str, user: str) -> dict[str, Any]:
+        answer = _llm_writes_storage(system, user)
+        answer["medications"][0].update(how_to_give=how_to_give, cautions=cautions)
+        return answer
+
+    return call
+
+
+def test_reference_storage_sentence_that_differs_from_printed_is_dropped() -> None:
+    """M3 rx3_03: 주의에 문서의 '1~25℃에 보관해요.'가 남아 카드 보관 '냉장보관'과 한 카드 안에서 달라지던 것."""
+    call = _llm_writes_sentences(
+        ["식후 바로 먹여요.", "냉장 보관하고, 처방 기간 동안 끝까지 먹여요."],
+        [
+            "1~25℃에 보관해요.",
+            "빛을 피해 실온에 보관해요.",
+            "어린이 손이 닿지 않는 곳에 보관해요.",
+            "설사가 심하면 상담해요.",
+        ],
+    )
+    card = _card([_rx_med("식후 즉시, 냉장보관")], {41: AUGMENTIN_REF}, call_llm=call)
+    assert card["how_to_give"] == ["식후 바로 먹여요.", "냉장 보관하고, 처방 기간 동안 끝까지 먹여요."]
+    assert card["cautions"] == ["어린이 손이 닿지 않는 곳에 보관해요.", "설사가 심하면 상담해요."]
+
+
+def test_how_to_give_is_kept_when_every_sentence_would_be_dropped() -> None:
+    call = _llm_writes_sentences(["실온에 보관해요."], [])
+    card = _card([_rx_med("식후 즉시, 냉장보관")], {41: AUGMENTIN_REF}, call_llm=call)
+    assert card["how_to_give"] == ["실온에 보관해요."]
+
+
+def test_pharmacy_bag_card_sentences_are_not_touched() -> None:
+    from app.services.guide.pharmacy_bag import pharmacy_fields
+
+    call = _llm_writes_sentences(["정해진 양을 먹이세요."], ["1~25℃에 보관해요."])
+    meds = [_rx_med("식후 30분", **pharmacy_fields({"storage": "냉장보관"}))]
+    assert _card(meds, {41: AUGMENTIN_REF}, call_llm=call)["cautions"] == ["1~25℃에 보관해요."]

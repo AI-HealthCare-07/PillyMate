@@ -26,7 +26,15 @@ SPEC_MEDICATION_KEYS = {
 }  # fmt: skip
 # 명세 7절에 없지만 AI-1이 모든 약에 더하는 칸. BE-2는 이 칸을 DB 컬럼에 넣지 않고 ocr_value_snapshot에만 남긴다.
 # name_before_correction: 약 이름 오타를 사전으로 고쳤을 때 원래 읽은 이름 (고치지 않았으면 None)
-OCR_EXTRA_MEDICATION_KEYS = {"name_before_correction"}
+# confidence_before_correction·unit_source·name_correction: S-04 확인 근거 (ocr_result_formatter 맨 위 설명)
+OCR_EXTRA_MEDICATION_KEYS = {
+    "name_before_correction", "confidence_before_correction", "unit_source", "name_correction", "field_confidence",
+}  # fmt: skip
+# field_confidence는 8개 키가 항상 있어야 한다. insurance_code가 빠지면 백엔드가 처방전 보험코드를 모두 믿지 않는다.
+FIELD_CONFIDENCE_KEYS = {
+    "name", "insurance_code", "dose_per_time", "unit", "daily_count", "max_daily_count", "total_days", "usage",
+}  # fmt: skip
+ALLOWED_UNIT_SOURCES = {"read", "inferred", None}
 ALLOWED_UNITS = {"mL", "포", "정", "캡슐", "g", "방울", "개", None}
 ALLOWED_ROUTES = {"ORAL", "EXTERNAL", None}
 ALLOWED_FORMS = {
@@ -56,6 +64,12 @@ def assert_matches_api_spec(result, extra_medication_keys=frozenset()):
     for medication in result["medications"]:
         assert set(medication) == SPEC_MEDICATION_KEYS | OCR_EXTRA_MEDICATION_KEYS | extra_medication_keys
         assert medication["unit"] in ALLOWED_UNITS
+        assert medication["unit_source"] in ALLOWED_UNIT_SOURCES
+        assert (medication["unit"] is None) == (medication["unit_source"] is None)
+        assert (medication["name_correction"] is None) == (medication["name_before_correction"] is None)
+        assert set(medication["field_confidence"]) == FIELD_CONFIDENCE_KEYS
+        for value in medication["field_confidence"].values():
+            assert value is None or 0 <= value <= 1
         assert medication["route"] in ALLOWED_ROUTES
         assert medication["dosage_form"] in ALLOWED_FORMS
         assert isinstance(medication["as_needed"], bool)
@@ -78,9 +92,11 @@ def test_prescription_result_matches_api_spec(fake_clova):
         "name": "세파클러건조시럽",
         "name_on_prescription": "세파클러건조시럽(내복)/60(1)mL/병",
         "name_before_correction": None,
+        "name_correction": None,
         "insurance_code": "643901230",
         "dose_per_time": 4.2,
         "unit": "mL",
+        "unit_source": "inferred",
         "daily_count": 3,
         "total_days": 5,
         "max_daily_count": None,
@@ -89,6 +105,17 @@ def test_prescription_result_matches_api_spec(fake_clova):
         "route": "ORAL",
         "dosage_form": "DRY_SYRUP",
         "confidence": 0.95,
+        "confidence_before_correction": 0.95,
+        "field_confidence": {
+            "name": 0.95,
+            "insurance_code": 0.95,
+            "dose_per_time": 0.95,
+            "unit": None,  # 처방전 단위는 짐작한 값
+            "daily_count": 0.95,
+            "max_daily_count": None,
+            "total_days": 0.95,
+            "usage": 0.95,
+        },
     }
     assert (second["as_needed"], second["daily_count"], second["max_daily_count"]) == (True, None, 4)
 

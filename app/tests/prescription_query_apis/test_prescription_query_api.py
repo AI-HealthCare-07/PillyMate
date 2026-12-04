@@ -100,6 +100,27 @@ class TestPrescriptionQueryAPI(TestCase):
         assert body["medications"][1]["efficacy"] is None
         assert [m.name for m in lookup.call_args.args[0]] == ["코푸시럽"]
 
+    async def test_detail_reports_names_before_and_after_auto_correction(self) -> None:
+        """자동 보정한 약만 처음 인식한 이름·자동 보정된 이름을 주고, name은 지금 적용된 이름이다."""
+        headers = await login("fix@example.com")
+        prescription = await make_prescription(await make_child("fix@example.com"))
+        for name, snapshot in (
+            ("토브렉스0.3%점안액", {"name": "토브렉스0.3%점안액", "name_before_correction": "토브렉스0.3%점인액"}),
+            ("토브렉스0.3%점인액", {"name": "토브렉스0.3%점안액", "name_before_correction": "토브렉스0.3%점인액"}),
+            ("코푸시럽", {"name": "코푸시럽", "name_before_correction": None}),
+        ):
+            await Medication.create(prescription=prescription, name=name, ocr_value_snapshot=snapshot)
+
+        with patch("app.services.prescription_query.efficacy_for_medications", AsyncMock(return_value={})):
+            meds = (await get(f"/prescriptions/{prescription.id}", headers)).json()["medications"]
+
+        picked = [(m["name"], m["ocr_corrected_name"], m["name_before_correction"]) for m in meds]
+        assert picked[-3:] == [
+            ("토브렉스0.3%점안액", "토브렉스0.3%점안액", "토브렉스0.3%점인액"),
+            ("토브렉스0.3%점인액", "토브렉스0.3%점안액", "토브렉스0.3%점인액"),
+            ("코푸시럽", None, None),
+        ]
+
     async def test_detail_hides_image_after_retention_and_reports_guide(self) -> None:
         headers = await login("old@example.com")
         prescription = await make_prescription(await make_child("old@example.com"))

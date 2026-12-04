@@ -41,6 +41,12 @@ class MedicationConfirmItem(BaseModel):
             description="S-04 약 검색(GET /drugs/search)에서 고른 제품의 item_seq. 안 골랐으면 null",
         ),
     ]
+    name_checked: bool = Field(
+        False,
+        description="약 이름 확인이 꼭 필요한 약(6번 name_review가 required: 자동 보정 근거가 부족하거나 보험코드와 이름이 "
+        "다른 제품)을 보호자가 S-04에서 확인했는지(이름을 고르거나, 그대로 맞다고 확인하거나, 직접 고침). 그런 약이 false면 "
+        "확정할 수 없다(422). notice·none 약은 보지 않는다. DB에는 저장하지 않는다.",
+    )
 
 
 class PrescriptionConfirmRequest(BaseModel):

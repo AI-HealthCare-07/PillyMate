@@ -171,6 +171,42 @@ def test_too_long_text_is_shortened_not_rejected():
     assert out.medications[0].purpose.endswith("요.")  # 문장 끝에서 잘랐다
 
 
+def test_too_many_list_items_keep_first_ones_not_fallback():
+    """부작용 7개처럼 목록 개수만 넘으면 가이드 전체를 버리지 않고 앞에서부터 최대 개수만 받는다 (2026-12-01)."""
+    from app.services.guide.generator import parse_llm_output
+
+    answer = _llm_answer("기침을 줄여 주는 약이에요.")
+    answer["medications"][0]["common_side_effects"] = ["구역", "소화불량", "설사", "피로감", "졸림", "두통", "어지러움"]
+    answer["medications"][0]["cautions"] = [f"주의 {i}" for i in range(6)]
+    out = parse_llm_output(answer)
+    assert out.medications[0].common_side_effects == ["구역", "소화불량", "설사"]
+    assert out.medications[0].cautions == ["주의 0", "주의 1", "주의 2", "주의 3"]
+
+
+def test_list_count_and_text_length_over_together():
+    """PR #65 리뷰: 목록이 넘으면 Pydantic이 항목 글자 수를 검사하지 않는다. 자른 뒤 남은 긴 메모도 줄여야 한다."""
+    from app.services.guide.generator import parse_llm_output
+
+    answer = _llm_answer("기침을 줄여 주는 약이에요.")
+    answer["home_care_picks"] = [{"template_item_id": f"t{i}", "personal_note": None} for i in range(12)]
+    answer["home_care_picks"][2]["personal_note"] = "가" * 90  # 남는 항목
+    answer["home_care_picks"][11]["personal_note"] = "나" * 90  # 잘려 나가는 항목
+    out = parse_llm_output(answer)
+    assert len(out.home_care_picks) == 10
+    assert len(out.home_care_picks[2].personal_note or "") <= 80
+    assert len(answer["home_care_picks"]) == 12  # 원본은 그대로
+
+
+def test_fix_length_skips_index_already_cut():
+    """두 오류가 함께 와도 앞에서 잘린 위치는 건너뛴다 (IndexError 방지)."""
+    from app.services.guide.generator import _fix_length
+
+    data = {"picks": [{"note": "가" * 5} for _ in range(3)]}
+    _fix_length(data, {"type": "too_long", "loc": ("picks",), "ctx": {"max_length": 2}})
+    _fix_length(data, {"type": "string_too_long", "loc": ("picks", 2, "note"), "ctx": {"max_length": 3}})
+    assert len(data["picks"]) == 2
+
+
 def test_other_format_errors_are_still_rejected():
     import pytest
     from pydantic import ValidationError
@@ -179,3 +215,40 @@ def test_other_format_errors_are_still_rejected():
 
     with pytest.raises(ValidationError):
         parse_llm_output(_llm_answer("짧아요.", how_to_give=[]))  # how_to_give는 1개 이상
+
+
+# ------------------------------------------------------------------ 1회 복용량 표시 (dose_text)
+
+
+@pytest.mark.parametrize(
+    ("dosage_form", "dose_per_time", "unit", "expected"),
+    [
+        # 처방전 크림·로션(rx3_07·17)은 '/1개' 포장 표기라 단위가 없다 → 단위 없는 '1'을 보이지 않고 약봉투처럼 쓴다
+        ("크림", 1.0, None, "환부에 얇게"),
+        ("로션", 1.0, None, "환부에 얇게"),
+        ("연고", 1.0, None, "환부에 얇게"),
+        # 단위가 있으면 처방 그대로 (rx_05·rx_15 '1회 1g')
+        ("크림", 1.0, "g", "1회 1g"),
+        # 1회량이 없으면 지금처럼
+        ("크림", None, None, "환부에 얇게"),
+        # 흡입기·코 스프레이는 바르는 약이 아니다 → 단위가 없어도 처방 숫자 그대로
+        ("흡입제", 2.0, None, "1회 2"),
+        ("비강분무제", 1.0, None, "1회 1번 뿌리기"),
+        # 1회량을 모르는 바르지 않는 외용약에 '환부에 얇게'를 붙이지 않는다 (먹는 약처럼 '처방전 확인')
+        ("흡입제", None, None, "처방전 확인"),
+        ("비강분무제", None, None, "처방전 확인"),
+        ("점안액", None, None, "처방전 확인"),
+        ("점이액", None, None, "처방전 확인"),
+        ("좌제", None, None, "처방전 확인"),
+        ("기타", None, None, "처방전 확인"),
+        # 제형을 모르는 외용약(겔·외용액은 가이드 제형 목록에 없어 '기타')의 단위 없는 1회량은 보이지 않는다
+        ("기타", 1.0, None, "처방전 확인"),
+        # 단위가 있으면 처방 그대로
+        ("기타", 1.0, "g", "1회 1g"),
+    ],
+)
+def test_dose_text_of_external_medication(dosage_form, dose_per_time, unit, expected) -> None:
+    from app.services.guide.generator import dose_text
+
+    med = {"route": "외용", "dosage_form": dosage_form, "dose_per_time": dose_per_time, "unit": unit}
+    assert dose_text(med) == expected

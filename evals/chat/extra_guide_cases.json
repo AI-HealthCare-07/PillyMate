@@ -1,0 +1,50 @@
+[
+ {
+  "id": "inh01",
+  "tags": [
+   "asthma_rhinitis",
+   "학령기",
+   "흡입기",
+   "챗봇평가전용"
+  ],
+  "child": {
+   "birth_date": "2019-03-15",
+   "weight_kg": 24.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 902,
+   "prescription_date": "2026-11-25",
+   "diagnosis_user_input": "천식",
+   "symptom_notes": "밤에 기침하고 쌕쌕거림"
+  },
+  "medications": [
+   {
+    "medication_id": 90201,
+    "name": "벤토린에보할러(살부타몰황산염)",
+    "dosage_form": "흡입제",
+    "route": "외용",
+    "dose_per_time": 2,
+    "unit": null,
+    "daily_count": 4,
+    "total_days": 14,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "숨이 차거나 쌕쌕거릴 때 1회 2번 흡입"
+   },
+   {
+    "medication_id": 90202,
+    "name": "싱귤레어츄정5밀리그램(몬테루카스트나트륨)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전 씹어서"
+   }
+  ]
+ }
+]

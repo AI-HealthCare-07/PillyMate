@@ -1,13 +1,102 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Info, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, IconButton } from '../ui/Button.jsx';
 import { Field, SelectField } from '../ui/Field.jsx';
 import { Highlight, LowValue } from './Highlight.jsx';
-import { medFields } from '../../data/sample.js';
 import { USAGE_MAX_LENGTH, USAGE_OPTIONS, initialUsage, usageMode } from '../../data/usageOptions.js';
 import { isAsNeeded } from '../../state/records.jsx';
-import { TOPICAL_DOSE_DEFAULT, cardDoseUnit, isTopical, withDoseUnit } from '../../api/prescriptionConfirm.js';
+import {
+  TOPICAL_DOSE_DEFAULT,
+  acceptCountInput,
+  acceptDaysInput,
+  acceptDoseInput,
+  cardDoseUnit,
+  countInputError,
+  daysInputError,
+  doseInputError,
+  doseUnitText,
+  isTopical,
+  withDoseUnit,
+} from '../../api/prescriptionConfirm.js';
+import { countDoseText } from '../../api/doseCount.js';
 import { MIN_QUERY_LENGTH, searchDrugs } from '../../api/drugs.js';
+
+/** 약 카드 칸 — 1회 양·하루·기간·용법(확인 화면과 약 카드가 같이 써요). */
+export const medFields = [
+  ['dose', '1회 양'],
+  ['perDay', '하루'],
+  ['days', '기간'],
+  ['timing', '용법'],
+];
+
+/* ── 약 이름 확인 (서버가 정한 단계 med.nameCheck.level) ──
+ * - notice: 보험코드로 같은 제품이 확인됐거나 상표는 그대로 표기만 바뀐 보정 — 짧은 안내만, 골라야 확정되는 건 아니에요.
+ * - required: 글자 비교로만 고친 이름, 보험코드와 이름이 다른 약 — 보호자가 고르거나(이름 그대로 확인) 직접 고쳐야 확정돼요.
+ * 1회 양·용법만 고치면 이름을 확인한 것이 아니에요. 두 이름은 덮어쓰지 않고, 지금 적용된 이름(med.name)과 따로 둬요.
+ */
+export const NAME_CHOICES = {
+  original: '처음 인식한 이름',
+  corrected: '자동 보정된 이름',
+  custom: '직접 수정한 이름',
+  confirmed: '읽은 이름 그대로',
+};
+// 보호자에게 보여 주는 이유 — 보험코드라는 말은 쓰지 않아요(검증은 서버 안에서만).
+const REVIEW_REASONS = {
+  code_confirmed: '처방 정보로 같은 약인지 확인했어요.',
+  product_confirmed: '공식 약품 정보와 이름·함량이 같아요.',
+  name_only: '글자 모양만 보고 고친 이름이라 확인이 필요해요.',
+  code_conflict: '처방 정보와 이름이 맞지 않아 확인이 필요해요.',
+};
+
+// 접힌 안내(notice)에 쓰는 짧은 이유
+const REVIEW_SHORT = { code_confirmed: '처방 정보로 같은 약 확인', product_confirmed: '공식 약품 정보로 확인' };
+
+/**
+ * 칸 확인 — OCR이 흐릿하게 읽은 칸(low: 최초 OCR 신뢰도, 바꾸지 않아요)과 보호자의 처리(resolved)를 따로 둬요.
+ * resolved: 'edited'(값을 고쳐 저장) | 'checked'(값이 맞다고 확인). 둘 다 아니면 경고를 계속 보여요.
+ */
+export const needsFieldCheck = (v) => Boolean(v?.low && !v.resolved);
+
+/** 숫자만 있고 단위가 없는 1회 양 (바르는 약 제외) — '단위 입력 필요' */
+export const missingUnit = (med) => !isTopical(med) && /^\d+(\.\d+)?$/.test(String(med.dose?.value ?? '').trim());
+
+/** 이름 확인이 남은 약인지 — 서버가 required로 정한 약만 */
+export const needsNameCheck = (med) => Boolean(med.nameCheck && med.nameCheck.level !== 'notice' && !med.nameCheck.choice);
+
+/** 지금 이름이 두 이름 중 어느 것인지 — 둘 다 아니면 직접 고친 이름 */
+export function nameChoiceOf(nameCheck, name) {
+  const key = String(name ?? '').trim();
+  if (nameCheck.conflict) return 'custom';
+  if (key === nameCheck.original) return 'original';
+  if (key === nameCheck.corrected) return 'corrected';
+  return 'custom';
+}
+
+/**
+ * 두 이름 중 하나를 골라요. 이름이 바뀌면 이전 이름으로 고른 제품(item_seq·공식 이름·성분)을 지워요 —
+ * 화면 이름만 바뀌고 가이드가 이전 약 정보를 쓰지 않게요. (보험코드는 서버가 이름을 보고 다시 판단해요)
+ */
+export function chooseName(med, choice) {
+  if (choice === 'confirmed') return { ...med, nameCheck: { ...med.nameCheck, choice } };
+  const name = med.nameCheck[choice];
+  const renamed = name !== med.name;
+  return {
+    ...med,
+    name,
+    nameCheck: { ...med.nameCheck, choice },
+    ...(renamed ? { itemSeq: null, officialName: null, ingredient: null } : {}),
+  };
+}
+
+/** 연필로 고쳐 저장했을 때 — 이름이나 고른 제품이 바뀌었을 때만 이름을 확인한 것으로 봐요. */
+function withNameEdit(before, after) {
+  // 이름을 고치면 이름 칸의 '흐릿하게 읽힘' 표시는 더 묻지 않아요.
+  if (after.name !== before.name && after.nameLow) after = { ...after, nameLow: false };
+  if (!before.nameCheck) return after;
+  const renamed = after.name !== before.name || (after.itemSeq ?? null) !== (before.itemSeq ?? null);
+  if (!renamed) return after;
+  return { ...after, nameCheck: { ...before.nameCheck, choice: nameChoiceOf(before.nameCheck, after.name) } };
+}
 
 /** 새로 추가하는 약의 빈 값 */
 export const emptyMed = () => ({
@@ -27,6 +116,7 @@ const fieldLabel = (med, k, label) => (k === 'dose' && isTopical(med) ? '바르�
 /**
  * 처음 불러올 때와 보호자가 저장할 때 1회 양을 다듬어요.
  * - 먹는 약: 숫자뿐이면('5') OCR 단위나 약 이름·제형으로 짐작한 단위를 붙여요('5mL').
+ * - 흡입기·코 스프레이: 단위를 짐작할 수 없으면 횟수로 보여요('2' → '2번 흡입').
  * - 바르는 약: 비어 있으면 '적당량(얇게)'으로 채워요. 숫자 양은 안내하지 않아요.
  */
 export function fillGuessedFields(med) {
@@ -34,7 +124,9 @@ export function fillGuessedFields(med) {
   if (isTopical(med)) {
     return doseText.trim() ? med : { ...med, dose: { ...med.dose, value: TOPICAL_DOSE_DEFAULT, mode: 'select' } };
   }
-  const dose = withDoseUnit(doseText, cardDoseUnit(med));
+  const unit = cardDoseUnit(med);
+  // 단위를 짐작할 수 없는 흡입기·코 스프레이는 횟수로 보여요('2' → '2번 흡입')
+  const dose = unit ? withDoseUnit(doseText, unit) : countDoseText(med.name, doseText, med.timing?.value);
   return dose === doseText ? med : { ...med, dose: { ...med.dose, value: dose } };
 }
 
@@ -57,27 +149,213 @@ export function prepareOcrMed(med, sourceType) {
 /** 비어 있는 칸인지 — 필요할 때 먹는 약은 정해진 기간이 없어서 비어 있어도 돼요. 비어 있어도 가이드는 만들 수 있어요. */
 export const isMissing = (med, k) => !String(med[k]?.value ?? '').trim() && !(k === 'days' && isAsNeeded(med));
 
-function Value({ v, missing }) {
+function Value({ v, missing, noUnit }) {
   // 읽지 못한 칸은 노란 형광펜으로 표시해요. 채우지 않아도 가이드는 만들 수 있어요.
   if (missing) return <Highlight className="text-14">비어 있음</Highlight>;
   if (!v.value) return <span className="text-14 font-medium text-faint">정해진 기간 없음</span>;
-  if (v.low) return <LowValue value={v.value} stacked size="text-16" />;
+  if (needsFieldCheck(v)) return <LowValue value={v.value} stacked size="text-16" label={v.reason} />;
+  if (noUnit) return <LowValue value={v.value} stacked size="text-16" label="단위 입력 필요" />;
   return <span className="text-16 font-medium">{v.value}</span>;
 }
 
-/** 보기 상태 — 약 이름 17 SemiBold + 값 칸(모바일 2×2, 데스크톱 4칸) */
-function MedView({ med, onEdit, editRef }) {
+/**
+ * 약 이름 줄바꿈 자리 — 한글 바로 뒤 함량 숫자 앞, '/'·')' 뒤에 줄바꿈 자리를 넣어요.
+ * 띄어쓰기 없는 약 이름이 '125m / g'처럼 함량 중간에서 끊기지 않고 '…건조시럽 / 125mg'로 나뉘어요.
+ */
+export function BreakableName({ text }) {
+  const parts = String(text ?? '').split(/(?<=[가-힣])(?=\d)|(?<=[/)])/);
+  return parts.map((part, i) => (
+    // eslint-disable-next-line react/no-array-index-key
+    <span key={i}>{i > 0 && <wbr />}{part}</span>
+  ));
+}
+
+/** 두 이름에서 바뀐 부분만 — 앞뒤로 같은 글자를 떼요. '토브렉스0.3%점인액'·'토브렉스0.3%점안액' → 앞 '토브렉스0.3%점', 바뀐 '인'/'안', 뒤 '액' */
+export function changedPart(a, b) {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+  return { head, tail };
+}
+
+/** 이름 하나를 그리되 바뀐 글자만 형광펜으로 강조해요. 화면 낭독기에는 이름 전체만 읽혀요. */
+function MarkedName({ name, head, tail }) {
+  const mid = name.slice(head, name.length - tail);
+  return (
+    <span className="break-words text-15 font-semibold text-ink">
+      <BreakableName text={name.slice(0, head)} />
+      {mid ? <mark className="rounded-[3px] bg-mark px-0.5 text-mark-ink">{mid}</mark> : <span aria-hidden className="mx-px inline-block h-[1em] w-0.5 translate-y-0.5 bg-mark-ink" />}
+      <BreakableName text={name.slice(name.length - tail)} />
+    </span>
+  );
+}
+
+/**
+ * 자동 보정된 약 이름 확인 — 약 이름 아래 노란 영역. 두 이름을 카드로 고르고, 고르면 한 줄로 접혀요.
+ * 두 이름에서 바뀐 글자만 강조하고, 위에 '바뀐 부분'을 짧게 보여 줘서 긴 이름을 다시 다 읽지 않아도 돼요.
+ * docWithAnd: '처방전과' / '약봉투와'
+ */
+function NameCheck({ med, docWithAnd, docName, onChoose, onEdit }) {
+  const { nameCheck } = med;
+  const notice = nameCheck.level === 'notice';
+  const [expanded, setExpanded] = useState(false);
+  const choose = (choice) => {
+    onChoose(choice);
+    setExpanded(false);
+  };
+
+  // 안내 단계(notice)는 고르지 않아도 돼요 — 한 줄 안내와 '변경 보기'만 보여요.
+  if (notice && !nameCheck.choice && !expanded) {
+    return (
+      <div className="flex min-h-12 items-center gap-2.5 rounded-lg border border-line bg-paper py-1 pl-3.5 pr-1">
+        <Info size={18} strokeWidth={2} className="shrink-0 text-muted" aria-hidden />
+        <p className="min-w-0 flex-1 text-14">
+          <span className="block font-semibold">약 이름 자동 보정</span>
+          <span className="block text-13 text-muted">{REVIEW_SHORT[nameCheck.reason] ?? ''}</span>
+        </p>
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          aria-label={`${med.name} 바뀐 이름 보기`}
+          className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 text-13 font-medium text-muted underline hover:bg-sunk hover:text-ink"
+        >
+          변경 보기
+        </button>
+      </div>
+    );
+  }
+
+  if (nameCheck.choice && !expanded) {
+    return (
+      <div className="flex min-h-12 items-center gap-2.5 rounded-lg bg-brand-soft py-1 pl-3.5 pr-1">
+        <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand">
+          <Check size={13} strokeWidth={3} />
+        </span>
+        <p className="min-w-0 flex-1 text-14">
+          <span className="block font-semibold">약 이름을 확인했어요</span>
+          <span className="block text-13 text-muted">{NAME_CHOICES[nameCheck.choice]}</span>
+        </p>
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          aria-label={`${med.name} 약 이름 다시 선택`}
+          className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 text-13 font-medium text-muted underline hover:bg-paper hover:text-ink"
+        >
+          다시 선택
+        </button>
+      </div>
+    );
+  }
+
+  const fold = (nameCheck.choice || notice) && (
+    <button type="button" onClick={() => setExpanded(false)} className="-my-2 inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-13 font-medium text-muted hover:bg-paper hover:text-ink">
+      접기
+    </button>
+  );
+
+  // 이름을 확실하게 확인하기 어려운 약(내부적으로 보험코드와 이름이 다른 제품) — 보험코드 이야기는 하지 않아요.
+  // 사진에서 인식한 이름을 보여 주고 '이름이 맞아요' 또는 '이름 수정'(기존 연필 수정 화면). 확인해도 서버는 충돌한 코드를 쓰지 않아요.
+  if (nameCheck.conflict) {
+    return (
+      <div className="flex flex-col gap-3 rounded-lg border border-mark bg-mark-soft p-3.5">
+        <div className="flex flex-col gap-1 text-14 text-mark-ink">
+          <p className="font-semibold">약 이름을 정확하게 확인하기 어려워요.</p>
+          <p>{docName}에 적힌 약 이름이 아래 이름과 같은지 확인해 주세요.</p>
+        </div>
+        <div className="rounded-md border border-edge/50 bg-surface px-3 py-2.5">
+          <span className="block text-13 text-muted">사진에서 인식한 이름</span>
+          <span className="block break-words text-15 font-semibold text-ink"><BreakableName text={nameCheck.readName ?? med.name} /></span>
+        </div>
+        <div className="flex gap-2">
+          <Button className="h-11 flex-1 px-3 text-15" onClick={() => choose('confirmed')} aria-pressed={nameCheck.choice === 'confirmed'}>
+            이름이 맞아요
+          </Button>
+          <Button variant="secondary" className="h-11 flex-1 px-3 text-15" onClick={onEdit}>
+            이름 수정
+          </Button>
+        </div>
+        {fold && <div className="flex justify-end">{fold}</div>}
+      </div>
+    );
+  }
+
+  const { head, tail } = changedPart(nameCheck.original, nameCheck.corrected);
+  // 바뀐 부분 앞뒤로 두 글자씩만 보여 줘요 ('점인액 → 점안액')
+  const around = (name) => name.slice(Math.max(0, head - 2), Math.min(name.length, name.length - tail + 2));
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-mark bg-mark-soft p-3.5">
+      <div className="flex flex-col gap-1 text-14 text-mark-ink">
+        <p className="font-semibold">약 이름이 자동으로 보정되었어요.</p>
+        {nameCheck.reason && <p className="text-13">{REVIEW_REASONS[nameCheck.reason]}</p>}
+        <p>{notice ? `필요하면 ${docWithAnd} 비교해 다른 이름을 고를 수 있어요.` : `${docWithAnd} 비교해 올바른 약 이름을 선택해 주세요.`}</p>
+        <p className="break-words text-13">
+          바뀐 부분: <span className="font-semibold">{around(nameCheck.original)}</span> → <span className="font-semibold">{around(nameCheck.corrected)}</span>
+        </p>
+      </div>
+      <div role="radiogroup" aria-label={`${med.name} 약 이름 고르기`} className="flex flex-col gap-2">
+        {['original', 'corrected'].map((key) => {
+          const on = nameCheck.choice === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={`${NAME_CHOICES[key]} ${nameCheck[key]}`}
+              onClick={() => choose(key)}
+              className={`flex w-full min-w-0 items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors ${
+                on ? 'border-brand bg-brand-soft ring-1 ring-inset ring-brand' : 'border-edge/50 bg-surface hover:border-edge/70'
+              }`}
+            >
+              <span
+                aria-hidden
+                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                  on ? 'border-brand bg-brand text-on-brand' : 'border-edge bg-surface'
+                }`}
+              >
+                {on && <Check size={13} strokeWidth={3} />}
+              </span>
+              <span aria-hidden className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-13 text-muted">{NAME_CHOICES[key]}</span>
+                <MarkedName name={nameCheck[key]} head={head} tail={tail} />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {nameCheck.choice === 'custom' && (
+        <p className="break-words text-13 text-ink">
+          지금 적용된 이름({NAME_CHOICES.custom}): <span className="font-semibold">{med.name}</span>
+        </p>
+      )}
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 text-13 text-mark-ink">
+          두 이름 모두 다르다면{' '}
+          <button type="button" onClick={onEdit} className="font-semibold underline">직접 수정</button>
+          해 주세요.
+        </p>
+        {fold}
+      </div>
+    </div>
+  );
+}
+
+/** 보기 상태 — 약 이름 17 SemiBold + 값 칸(모바일 2×2, 데스크톱 4칸). 연필 버튼은 누르는 칸(44px)을 오른쪽 여백까지 써서 아이콘을 내용 오른쪽 끝에 맞춰요 */
+function MedView({ med, onEdit, editRef, docWithAnd, docName, onChooseName }) {
   return (
     <>
-      <div className="flex items-center gap-1">
-        <h4 className="min-w-0 flex-1 break-words text-17 font-semibold">{med.name}</h4>
-        <IconButton ref={editRef} icon={Pencil} label={`${med.name} 고치기`} tone="muted" onClick={onEdit} />
+      <div className="flex items-start gap-1">
+        <h4 className="min-w-0 flex-1 break-words pt-2.5 text-17 font-semibold"><BreakableName text={med.name} /></h4>
+        <IconButton ref={editRef} icon={Pencil} label={`${med.name} 고치기`} tone="muted" onClick={onEdit} className="-mr-2.5 shrink-0" />
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 pr-2 sm:grid-cols-4">
+      {med.nameLow && <p className="-mt-2 text-12 font-semibold text-mark-ink">이름 확인 · 글자가 흐릿하게 읽혔어요</p>}
+      {med.nameCheck && <NameCheck med={med} docWithAnd={docWithAnd} docName={docName} onChoose={onChooseName} onEdit={onEdit} />}
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 sm:grid-cols-4">
         {medFields.map(([k, label]) => (
           <div key={k} className="flex min-w-0 flex-col gap-0.5">
             <dt className="text-13 text-muted">{fieldLabel(med, k, label)}</dt>
-            <dd><Value v={med[k]} missing={isMissing(med, k)} /></dd>
+            <dd><Value v={med[k]} missing={isMissing(med, k)} noUnit={k === 'dose' && missingUnit(med)} /></dd>
           </div>
         ))}
       </dl>
@@ -195,8 +473,8 @@ function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
                 onClick={() => onPick(d)}
                 className="flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left hover:bg-sunk"
               >
-                <span className="text-15">{d.name}</span>
-                <span className="shrink-0 text-13 text-muted">{d.ingredient}</span>
+                <span className="min-w-0 break-words text-15">{d.name}</span>
+                <span className="max-w-[40%] shrink-0 break-words text-right text-13 text-muted">{d.ingredient}</span>
               </button>
             </li>
           ))}
@@ -208,7 +486,41 @@ function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
   );
 }
 
-/** 고치기 상태 — 같은 카드 안에서 입력칸으로 바뀌어요. 저장하면 '확인 필요' 표시가 사라져요 */
+/**
+ * 저장할 때 칸 하나의 확인 상태. old: 지금 칸(low·reason은 최초 OCR 그대로), next: 입력한 값, checked: '값이 맞아요'
+ * - 흐릿하지 않은 칸: 값만 바꿔요.
+ * - 값을 고쳤고 비어 있지 않음 → 'edited'(경고 풀림). 값을 지웠으면 '비어 있음' 경고가 대신 보여요.
+ * - 값 그대로 + '값이 맞아요' → 'checked'(경고 풀림). 값 그대로 + 이미 고쳐 둔 칸 → 'edited' 유지.
+ * - 그 밖(값 그대로, 확인 안 함) → 경고 유지.
+ */
+function resolveField(old, next, checked) {
+  if (!old.low) return { ...next, ...(old.mode && !next.mode ? { mode: old.mode } : {}) };
+  const base = { ...next, low: true, reason: old.reason };
+  const changed = next.value !== String(old.value ?? '').trim();
+  if (changed && next.value) return { ...base, resolved: 'edited' };
+  if (!changed && checked) return { ...base, resolved: 'checked' };
+  if (!changed && old.resolved === 'edited') return { ...base, resolved: 'edited' };
+  return base;
+}
+
+/**
+ * 흐릿하게 읽힌 칸 아래의 '값이 맞아요' — 고치지 않아도 되는 값을 그 칸만 확인해요.
+ * 값을 고치면 저장할 때 그 칸 경고가 풀리므로 체크는 보이지 않아요.
+ */
+function ValueConfirm({ checked, onChange, label }) {
+  return (
+    <label className="-mt-1 flex min-h-9 cursor-pointer items-center gap-2 text-13 font-medium text-mark-ink">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 shrink-0 accent-brand" aria-label={`${label} 값이 맞아요`} />
+      값이 맞아요
+    </label>
+  );
+}
+
+/**
+ * 고치기 상태 — 같은 카드 안에서 입력칸으로 바뀌어요.
+ * 흐릿하게 읽힌 칸의 경고는 그 칸을 고쳐 저장했거나 '값이 맞아요'로 확인했을 때만 풀려요.
+ * 아무것도 바꾸지 않고 저장하거나 취소하면 경고는 그대로예요. 최초 OCR 신뢰도(low)는 바꾸지 않아요.
+ */
 function MedEdit({ med, onSave, onCancel, onDelete }) {
   const [draft, setDraft] = useState(() => ({
     name: med.name,
@@ -226,6 +538,11 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
       : { value: TOPICAL_DOSE_DEFAULT, mode: 'select' },
   );
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  // '값이 맞아요'로 확인한 칸 — 이미 확인했던 칸은 체크된 채로 시작해요
+  const [confirmed, setConfirmed] = useState(() =>
+    Object.fromEntries(medFields.map(([k]) => [k, med[k].resolved === 'checked'])),
+  );
   const formRef = useRef(null);
   // 고치는 중인 약 이름으로 단위와 바르는 약인지를 다시 짐작해요(새로 추가하는 약은 이름을 적어야 알 수 있어요).
   const editing = { ...med, name: draft.name };
@@ -246,10 +563,38 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
     setPicked({ itemSeq: d.item_seq, officialName: d.official_name, ingredient: d.ingredient });
     setError('');
   };
+  // 지금 편집 중인 값으로 필요시 약인지 다시 봐요(용법을 '필요시'로 바꾸면 하루 칸에 '필요할 때, 최대 N번'을 쓸 수 있어요).
+  const asNeeded = isAsNeeded({ perDay: { value: draft.perDay }, days: { value: draft.days }, timing: { value: usage.value } });
+  // 입력 단계에서 막는 글자 — 확정 API 범위를 넘는 값, 음수 기호, 허용하지 않는 글자(붙여넣기도 같아요).
+  // 지우는 입력(글자가 줄어듦)은 언제나 받아요: OCR이 잘못 읽은 값을 고칠 수 있게요. 잘못된 OCR 값을 임의로 바꾸지는 않아요.
+  const accepts = (k, next, inputType) => {
+    if (String(inputType ?? '').startsWith('delete')) return true;
+    if (k === 'dose') return acceptDoseInput(next);
+    if (k === 'perDay') return acceptCountInput(next, asNeeded);
+    if (k === 'days') return acceptDaysInput(next);
+    return true;
+  };
   const set = (k) => (e) => {
     const value = e.target.value;
+    if (!accepts(k, value, e.nativeEvent?.inputType)) return;
     setDraft((d) => ({ ...d, [k]: value }));
+    setFieldErrors((errs) => ({ ...errs, [k]: '' }));
     if (k === 'name') setError('');
+  };
+  // 저장할 때 — 고친 칸만 확정 API 범위로 다시 확인해요. 손대지 않은 OCR 값은 그대로 두고(경고도 그대로) 막지 않아요.
+  const inputErrorOf = (k, value) => {
+    if (value === String(med[k].value ?? '').trim()) return '';
+    if (k === 'dose' && !topical) return doseInputError(value, med.unit ?? null);
+    if (k === 'perDay') return countInputError(value, asNeeded);
+    if (k === 'days') return daysInputError(value);
+    return '';
+  };
+  // 값이 맞아요로 확인할 수 있는 값인지 — 확정 API 범위 밖인 OCR 값은 '맞아요'로 넘기지 않고 고치게 해요.
+  const confirmable = (k, value) => {
+    if (k === 'dose' && !topical) return !doseInputError(value, med.unit ?? null);
+    if (k === 'perDay') return !countInputError(value, asNeeded);
+    if (k === 'days') return !daysInputError(value);
+    return true;
   };
   const submit = (e) => {
     e.preventDefault();
@@ -259,34 +604,45 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
       formRef.current?.querySelector('input')?.focus();
       return;
     }
+    // 숫자만 적은 하루 횟수·기간은 화면 표기에 맞춰 '번'·'일'을 붙여요(값은 그대로). 손대지 않은 OCR 값은 바꾸지 않아요.
+    const withSuffix = (k, value) => {
+      if (value === String(med[k].value ?? '').trim() || !/^\d+$/.test(value)) return value;
+      if (k === 'days') return `${value}일`;
+      if (k === 'perDay' && !asNeeded) return `${value}번`;
+      return value;
+    };
+    const typed = {
+      ...Object.fromEntries(medFields.map(([k]) => [k, { value: withSuffix(k, draft[k].trim()) }])),
+      timing: { value: usage.value.trim(), mode: usage.mode },
+      ...(topical ? { dose: { value: amount.value.trim(), mode: amount.mode } } : {}),
+    };
+    const errors = Object.fromEntries(medFields.map(([k]) => [k, inputErrorOf(k, typed[k].value)]).filter(([, msg]) => msg));
+    if (Object.keys(errors).length) {
+      // 범위 밖 값은 저장하지 않아요(경고도 풀지 않아요). 고칠 칸으로 옮겨 줘요.
+      setFieldErrors(errors);
+      formRef.current?.querySelector(`[name="${Object.keys(errors)[0]}"]`)?.focus();
+      return;
+    }
+    // 자동 입력한 단위는 보호자가 단위를 바꿨거나 1회 양 전체를 '값이 맞아요'로 확인했을 때만 풀어요.
+    // 숫자만 고치거나 숫자만 적으면(단위는 다시 자동으로 붙어요) 그대로예요.
+    const typedUnit = doseUnitText(typed.dose.value);
+    const unitChanged = Boolean(typedUnit) && typedUnit !== doseUnitText(med.dose.value);
     onSave({
       ...med,
       name,
       isNew: false,
-      ...Object.fromEntries(medFields.map(([k]) => [k, { value: draft[k].trim() }])),
-      timing: { value: usage.value.trim(), mode: usage.mode },
-      ...(topical ? { dose: { value: amount.value.trim(), mode: amount.mode } } : {}),
+      ...Object.fromEntries(medFields.map(([k]) => [k, resolveField(med[k], typed[k], confirmed[k])])),
+      // 1회 양(단위)을 고쳤으면 자동 입력한 단위가 아니에요
+      unitGuessed: Boolean(med.unitGuessed && !unitChanged && !confirmed.dose),
       itemSeq: picked?.itemSeq ?? null,
       officialName: picked?.officialName ?? null,
       ingredient: picked?.ingredient ?? null,
     });
   };
 
-  return (
-    <form ref={formRef} onSubmit={submit} className="flex flex-col gap-4 py-1 pr-2" aria-label={med.isNew ? '새 약 추가' : `${med.name} 고치기`}>
-      <DrugNameField
-        value={draft.name}
-        picked={picked}
-        onType={typeName}
-        onPick={pickDrug}
-        onUnpick={() => setPicked(null)}
-        error={error}
-      />
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {medFields.map(([k, label]) => (k === 'timing' ? (
+  // 칸 하나 — 용법·바르는 양은 드롭다운+직접 입력, 나머지는 입력칸
+  const renderField = (k, label) => (k === 'timing' ? (
           <ChoiceField
-            key={k}
             label={label}
             name={k}
             value={usage.value}
@@ -295,11 +651,10 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
             onChange={setUsage}
             maxLength={USAGE_MAX_LENGTH}
             placeholder="예: 1일 3회 식후 즉시, 자기 전"
-            helper={med[k].low ? '흐릿하게 읽혔어요' : undefined}
+            helper={needsFieldCheck(med[k]) ? `${med[k].reason ?? '확인 필요'} · 흐릿하게 읽혔어요` : undefined}
           />
         ) : k === 'dose' && topical ? (
           <ChoiceField
-            key={k}
             label="바르는 양"
             name={k}
             value={amount.value}
@@ -312,15 +667,43 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
           />
         ) : (
           <Field
-            key={k}
             label={label}
             name={k}
             value={draft[k]}
             onChange={set(k)}
-            placeholder={k === 'dose' ? '예: 5mL' : undefined}
-            helper={med[k].low ? '흐릿하게 읽혔어요' : k === 'dose' && guessedUnit ? `숫자만 적어도 돼요 (단위 ${guessedUnit})` : undefined}
+            error={fieldErrors[k]}
+            placeholder={k === 'dose' ? '예: 5mL' : k === 'perDay' ? (asNeeded ? '예: 필요할 때, 최대 4번' : '예: 3번') : k === 'days' ? '예: 5일' : undefined}
+            helper={needsFieldCheck(med[k]) ? `${med[k].reason ?? '확인 필요'} · 흐릿하게 읽혔어요` : k === 'dose' && guessedUnit ? `숫자만 적어도 돼요 (단위 ${guessedUnit})` : undefined}
           />
-        )))}
+        ));
+
+  return (
+    <form ref={formRef} onSubmit={submit} className="flex flex-col gap-4 py-1" aria-label={med.isNew ? '새 약 추가' : `${med.name} 고치기`}>
+      <DrugNameField
+        value={draft.name}
+        picked={picked}
+        onType={typeName}
+        onPick={pickDrug}
+        onUnpick={() => setPicked(null)}
+        error={error}
+      />
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {medFields.map(([k, label]) => {
+          const current = k === 'timing' ? usage.value : k === 'dose' && topical ? amount.value : draft[k];
+          const unchanged = String(current ?? '').trim() === String(med[k].value ?? '').trim();
+          const showConfirm = med[k].low && med[k].resolved !== 'edited' && unchanged && Boolean(String(current ?? '').trim())
+            && confirmable(k, String(current ?? '').trim());
+          const wide = (k === 'timing' && usage.mode === 'custom') || (k === 'dose' && topical && amount.mode === 'custom');
+          return (
+            <div key={k} className={`flex min-w-0 flex-col gap-2 ${wide ? 'col-span-2' : ''}`}>
+              {renderField(k, label)}
+              {showConfirm && (
+                <ValueConfirm checked={confirmed[k]} label={fieldLabel(editing, k, label)} onChange={(on) => setConfirmed((c) => ({ ...c, [k]: on }))} />
+              )}
+            </div>
+          );
+        })}
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
         {onDelete && (
@@ -339,7 +722,7 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
 }
 
 /** 약 카드 — 바탕 surface, 테두리, 모서리 14. 고치는 중에는 브랜드 테두리 */
-export function MedCard({ med, onChange, onRemove, onEditingChange }) {
+export function MedCard({ med, onChange, onRemove, onEditingChange, docWithAnd = '처방전과', docName = '처방전' }) {
   const [editing, setEditing] = useState(!!med.isNew);
   const cardRef = useRef(null);
   const editRef = useRef(null);
@@ -367,35 +750,44 @@ export function MedCard({ med, onChange, onRemove, onEditingChange }) {
   };
   const cancel = () => (med.isNew ? onRemove() : close());
   const save = (next) => {
-    onChange(next);
+    onChange(withNameEdit(med, next));
     close();
   };
 
-  // 흐릿하게 읽혔거나 채워야 할 칸이 있으면 카드 왼쪽에 노란 띠를 둘러요.
-  const low = medFields.some(([k]) => med[k].low || isMissing(med, k));
+  // 흐릿하게 읽혔거나 채워야 할 칸, 확인하지 않은 자동 보정 이름이 있으면 카드 왼쪽에 노란 띠를 둘러요.
+  const namePending = needsNameCheck(med);
+  const low = namePending || med.nameLow || missingUnit(med) || medFields.some(([k]) => needsFieldCheck(med[k]) || isMissing(med, k));
   return (
     <li
       ref={cardRef}
-      className={`relative flex scroll-mt-24 flex-col gap-3 pb-4 pl-4 pr-2 pt-3 lg:pl-5 ${
+      data-name-pending={namePending || undefined}
+      className={`relative flex min-w-0 scroll-mt-24 flex-col gap-3 px-4 pb-4 pt-3 lg:px-5 ${
         editing ? 'bg-surface ring-2 ring-inset ring-brand' : low ? 'bg-surface before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-mark' : 'bg-surface'
       }`}
     >
       {editing ? (
         <MedEdit med={med} onSave={save} onCancel={cancel} onDelete={med.isNew ? undefined : onRemove} />
       ) : (
-        <MedView med={med} onEdit={() => setEditing(true)} editRef={editRef} />
+        <MedView
+          med={med}
+          onEdit={() => setEditing(true)}
+          editRef={editRef}
+          docWithAnd={docWithAnd}
+          docName={docName}
+          onChooseName={(choice) => onChange(chooseName(med, choice))}
+        />
       )}
     </li>
   );
 }
 
 /** 약 카드 목록 + 빠진 약 추가 버튼. 모바일·데스크톱 같은 모양이고, 값 칸만 폭에 따라 2칸/4칸 */
-export function MedList({ meds, onChange, onAdd, onRemove, onEditingChange }) {
+export function MedList({ meds, onChange, onAdd, onRemove, onEditingChange, docWithAnd, docName }) {
   return (
     <section aria-label="약 목록" className="flex flex-col gap-3">
       <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface empty:hidden">
         {meds.map((m) => (
-          <MedCard key={m.id} med={m} onChange={onChange} onRemove={() => onRemove(m.id)} onEditingChange={onEditingChange} />
+          <MedCard key={m.id} med={m} onChange={onChange} onRemove={() => onRemove(m.id)} onEditingChange={onEditingChange} docWithAnd={docWithAnd} docName={docName} />
         ))}
       </ul>
       <button

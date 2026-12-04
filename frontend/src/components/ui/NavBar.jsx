@@ -1,9 +1,10 @@
-import { BookOpen, Check, ChevronDown, FileText, House, LogOut, MessageCircle, ScanLine, Settings2 } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, FileText, House, LogOut, MessageCircle, ScanLine, Settings2, UserX } from 'lucide-react';
 import { Avatar, Logo } from './misc.jsx';
 import { Popover } from './Popover.jsx';
 import { NotificationMenu } from './Notifications.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
 import { GenderMark } from '../child/gender.jsx';
+import { signOut } from '../../api/authSession.js';
 
 /** 주요 메뉴 — 모바일은 하단 탭 바, 데스크톱(lg)은 상단 바 가운데에 놓여요. */
 export const TABS = [
@@ -23,10 +24,10 @@ export function NavBar({ active, onNavigate }) {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur lg:border-b-0">
       <div className="relative flex h-14 items-center gap-3 pl-5 pr-3 lg:h-16 lg:px-10 xl:px-14">
-        <button type="button" onClick={() => onNavigate?.('home')} aria-label="PillyMate 홈으로" className="flex min-h-11 items-center rounded-md lg:hidden">
+        <button type="button" onClick={() => onNavigate?.('home')} aria-label="PillyMate 홈으로" className="flex min-h-11 shrink-0 items-center rounded-md lg:hidden">
           <Logo size={24} />
         </button>
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex min-w-0 items-center gap-1.5">
           <NotificationMenu onNavigate={onNavigate} />
           <ChildMenu active={active} onNavigate={onNavigate} />
         </div>
@@ -37,8 +38,9 @@ export function NavBar({ active, onNavigate }) {
 
 /** 아이 전환 칩 + 펼침 메뉴. 아이를 바로 바꾸고, 아이 관리·추가·로그아웃으로 갈 수 있어요. */
 export function ChildMenu({ active, onNavigate }) {
-  const { childList, childId, child, selectChild } = useSelectedChild();
-  const name = child?.name ?? '아이 없음';
+  const { childList, childId, child, selectChild, status } = useSelectedChild();
+  // 목록을 받는 중이거나 실패했을 때 '아이 없음'으로 보이면 아이가 사라진 것처럼 보여요.
+  const name = child?.name ?? (status === 'error' ? '불러오기 실패' : status === 'ready' ? '아이 없음' : '불러오는 중');
 
   return (
     <Popover
@@ -49,11 +51,11 @@ export function ChildMenu({ active, onNavigate }) {
           type="button"
           onClick={toggle}
           aria-label={`아이 바꾸기, 지금은 ${name}`}
-          className={`inline-flex h-11 items-center gap-1.5 rounded-pill border py-1.5 pl-1.5 pr-3 transition-colors ${open || active === 'children' ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-paper'}`}
+          className={`inline-flex h-11 min-w-0 max-w-full items-center gap-1.5 rounded-pill border py-1.5 pl-1.5 pr-3 transition-colors ${open || active === 'children' ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-paper'}`}
           {...props}
         >
           {child ? <Avatar name={name} gender={child.gender} size={28} /> : <span className="size-7 rounded-full bg-sunk" aria-hidden />}
-          <span className="text-15 font-semibold">{name}</span>
+          <span className="min-w-0 max-w-[22vw] truncate text-15 font-semibold sm:max-w-[10rem]" title={name}>{name}</span>
           <GenderMark gender={child?.gender} size={13} />
           <ChevronDown size={16} className={`text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
         </button>
@@ -98,7 +100,9 @@ export function ChildMenu({ active, onNavigate }) {
             </ul>
             <div className="my-2 border-t border-line" />
             <MenuItem icon={Settings2} onClick={() => go('children')}>아이 정보 관리</MenuItem>
-            <MenuItem icon={LogOut} onClick={() => go('login')} muted>로그아웃</MenuItem>
+            {/* 로그아웃: 토큰을 지우고 앱을 새로 불러와 아이·기록·처방 올리기 임시 데이터를 모두 비워요. */}
+            <MenuItem icon={LogOut} onClick={() => { close(); signOut(); }} muted>로그아웃</MenuItem>
+            <MenuItem icon={UserX} onClick={() => go('withdraw')} muted>회원 탈퇴</MenuItem>
           </>
         );
       }}

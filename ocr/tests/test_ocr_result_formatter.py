@@ -1,6 +1,6 @@
 import pytest
 
-from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE
+from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE, RETAKE, judge_ocr_confidence
 from ocr.ocr_result_formatter import (
     display_drug_name,
     format_bag_guide_medication,
@@ -199,6 +199,161 @@ def test_bag_receipt_drug_name_typo_is_corrected():
     assert medication["name_before_correction"] == "멕시부펜시럽"
 
 
+def test_eye_drop_typo_is_corrected_before_dosage_form_is_decided():
+    # rx3_18: '점안액'을 '점인액'으로 읽으면 제형·경로를 몰라 가이드가 '먹였나요?'로 물었다 (M3 남은 문제 6번)
+    drug = {"코드": "653603021", "명칭": "토브렉스0.3%점인액/5mL/병", "1회투약량": 1, "1일투여횟수": 4,
+            "총투약일수": 5, "용법": "양쪽 눈", "신뢰도": 0.95}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["name"] == "토브렉스0.3%점안액"
+    assert medication["name_before_correction"] == "토브렉스0.3%점인액"
+    assert medication["name_on_prescription"] == "토브렉스0.3%점인액/5mL/병"  # 처방전 원래 글자는 그대로
+    assert (medication["dosage_form"], medication["route"], medication["unit"]) == ("EYE_DROP", "EXTERNAL", "방울")
+    assert medication["confidence"] == CORRECTED_NAME_CONFIDENCE
+
+
+# ------------------------------------------------------------------ S-04 확인 근거 (2026-12-03)
+
+
+def test_corrected_name_keeps_confidence_before_correction():
+    drug = {"명칭": "풀미코트레스풀0.5mg", "1회용량": 1, "1일횟수": 2, "일수": 7, "신뢰도": 0.97}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert medication["confidence"] == CORRECTED_NAME_CONFIDENCE  # 판정용 값은 그대로 낮춘다
+    assert medication["confidence_before_correction"] == 0.97
+
+
+@pytest.mark.parametrize("read_confidence", [0.95, 0.65, None])
+def test_uncorrected_name_confidence_before_correction_is_same(read_confidence):
+    drug = {"명칭": "맥시부펜시럽", "1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 3, "신뢰도": read_confidence}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert medication["confidence_before_correction"] == medication["confidence"] == read_confidence
+
+
+def test_receipt_table_cap_is_not_undone_by_confidence_before_correction():
+    # 영수증 표 상한은 이름 보정이 아니다. 보정 전 값으로 다시 찍기(RETAKE)를 피하지 않게 상한을 건 값을 남긴다
+    parsed = {"영수증": {"약품내역": [{"명칭": "멕시부펜시럽", "투약량": 5, "횟수": 3, "일수": 3, "신뢰도": 0.95}]}}
+
+    medication = format_medicine_bag_result(parsed)["medications"][0]
+
+    assert medication["confidence_before_correction"] == RECEIPT_TABLE_CONFIDENCE
+
+
+@pytest.mark.parametrize(
+    ("raw_unit", "name", "unit", "unit_source"),
+    [
+        ("mL", "세파클러건조시럽", "mL", "read"),  # 약봉투 단위 칸에서 읽음
+        (None, "세파클러건조시럽", "mL", "inferred"),  # 단위 칸이 비어 제형으로 짐작
+        ("앰플", "풀미코트레스퓰0.5mg/2mL", None, None),  # 읽었지만 허용 단위가 아니라 비움
+        (None, "벤토린에보할러", None, None),  # 짐작도 못 함
+    ],
+)
+def test_bag_unit_source(raw_unit, name, unit, unit_source):
+    drug = {"명칭": name, "1회용량": 1, "단위": raw_unit, "1일횟수": 2, "일수": 5, "신뢰도": 0.95}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert (medication["unit"], medication["unit_source"]) == (unit, unit_source)
+
+
+@pytest.mark.parametrize(
+    ("name", "unit", "unit_source"),
+    [
+        ("세파클러건조시럽(내복)/60(1)mL/병", "mL", "inferred"),  # 처방전에는 단위 칸이 없다
+        ("벤토린에보할러/1개", None, None),
+    ],
+)
+def test_prescription_unit_is_always_inferred(name, unit, unit_source):
+    medication = format_prescription_medication({"코드": "123456789", "명칭": name, "1회투약량": 1, "신뢰도": 0.95})
+
+    assert (medication["unit"], medication["unit_source"]) == (unit, unit_source)
+
+
+def test_bag_receipt_unit_is_inferred():
+    parsed = {
+        "영수증": {"약품내역": [{"명칭": "세파클러건조시럽", "투약량": 4.2, "횟수": 3, "일수": 5, "신뢰도": 0.9}]}
+    }
+
+    medication = format_medicine_bag_result(parsed)["medications"][0]
+
+    assert (medication["unit"], medication["unit_source"]) == ("mL", "inferred")
+
+
+def test_name_correction_evidence_is_kept():
+    drug = {"코드": "653603021", "명칭": "토브렉스0.3%점인액/5mL/병", "1회투약량": 1, "1일투여횟수": 4,
+            "총투약일수": 5, "용법": "양쪽 눈", "신뢰도": 0.95}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["name_correction"] == {
+        "rules": ["R3"],
+        "code_checked": True,
+        "code_confirmed": True,
+        "matched_items": [{"name": "토브렉스0.3%점안액", "edi_codes": ["653603021"], "strength": "0.3%"}],
+    }
+
+
+def test_uncorrected_name_has_no_correction_evidence():
+    drug = {"명칭": "맥시부펜시럽", "1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 3, "신뢰도": 0.95}
+
+    assert format_bag_guide_medication(drug, None)["name_correction"] is None
+
+
+def test_bag_unit_typo_in_drug_name_keeps_strength_number():
+    # bag3_16: '200㎍'을 '200yg'로 읽음. 단위 글자만 사전 표기로 바꾸고 숫자 200은 그대로
+    drug = {"명칭": "풀미코트터부헬러200yg", "1회용량": 1, "1일횟수": 2, "일수": 30, "신뢰도": 0.96}
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert medication["name"] == "풀미코트터부헬러200㎍"
+    assert medication["name_before_correction"] == "풀미코트터부헬러200yg"
+    assert (medication["dosage_form"], medication["route"]) == ("ETC", "EXTERNAL")
+
+
+# ------------------------------------------------------------------ 약봉투 영수증 대체 경로의 신뢰도 (O4 C안)
+
+
+@pytest.mark.parametrize(
+    ("read_confidence", "confidence"),
+    [
+        # 영수증 표는 필요시·용법·약국 안내가 없어 글자를 잘 읽어도 다시 찍기(RETAKE)로 막는다 (팀 결정)
+        (0.95, RECEIPT_TABLE_CONFIDENCE),
+        # 원래 더 낮으면 그 값 그대로 (0.6 미만이면 다시 찍기)
+        (0.5, 0.5),
+        (None, RECEIPT_TABLE_CONFIDENCE),
+    ],
+)
+def test_bag_receipt_medication_confidence_is_capped(read_confidence, confidence):
+    parsed = {
+        "영수증": {
+            "약품내역": [{"명칭": "세파클러건조시럽", "투약량": 4.2, "횟수": 3, "일수": 5, "신뢰도": read_confidence}]
+        }
+    }
+
+    assert format_medicine_bag_result(parsed)["medications"][0]["confidence"] == confidence
+
+
+def test_bag_read_from_receipt_table_is_retake():
+    """글자를 잘 읽어도(0.99) 영수증 표로 읽었으면 저장하지 않고 다시 찍기 모달로 보낸다."""
+    parsed = {
+        "영수증": {"약품내역": [{"명칭": "세파클러건조시럽", "투약량": 4.2, "횟수": 3, "일수": 5, "신뢰도": 0.99}]}
+    }
+
+    assert judge_ocr_confidence(format_medicine_bag_result(parsed))["level"] == RETAKE
+
+
+def test_bag_guide_table_confidence_is_kept():
+    parsed = {
+        "약품": [{"명칭": "세파클러건조시럽", "1회용량": 4.2, "단위": "mL", "1일횟수": 3, "일수": 5, "신뢰도": 0.95}]
+    }
+
+    assert format_medicine_bag_result(parsed)["medications"][0]["confidence"] == 0.95
+
+
 def test_correct_spelling_of_respule_is_external_inhaler():
     assert infer_dosage_form("풀미코트레스퓰0.5mg") == "ETC"
 
@@ -257,6 +412,15 @@ def _as_needed_syrup(**columns):
         ({"주의사항": "다른 해열제와 번갈아 쓸 때 2시간 간격"}, "필요시"),
         # 다른 약 문장 뒤에 이 약의 간격 문장이 있으면 그 문장을 쓴다
         ({"주의사항": "철분제와는 2시간 간격. 간격 4시간"}, "필요시 간격 4시간"),
+        # 해열제 교차·교대 복용 간격은 이 약의 복용 간격이 아니다 (2시간마다 먹여도 되는 것처럼 읽힌다)
+        ({"주의사항": "해열제 교차 복용 시 2시간 간격"}, "필요시"),
+        ({"주의사항": "다른 해열제는 2시간 간격"}, "필요시"),
+        ({"주의사항": "해열제 교대로 먹일 때 2시간 간격"}, "필요시"),
+        # 교차·교대·번갈아는 간격 문구 뒤에 와도 같은 문장이면 거른다
+        ({"주의사항": "해열제는 2시간 간격으로 교차 복용할 수 있어요"}, "필요시"),
+        ({"주의사항": "2시간 간격으로 번갈아 먹여요"}, "필요시"),
+        # 교차 문장 뒤의 다른 문장에 있는 이 약의 간격은 그대로 쓴다
+        ({"주의사항": "해열제 교차 복용 시 2시간 간격. 4~6시간 간격"}, "필요시 4~6시간 간격"),
     ],
 )
 def test_bag_as_needed_interval_is_printed_text(columns, usage):

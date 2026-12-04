@@ -11,11 +11,12 @@ export function Highlight({ children, className = '' }) {
   );
 }
 
-export function LowValue({ value, stacked = false, size = 'text-16' }) {
+/** label: 확인 이유('복용량 확인' 등). 없으면 '확인 필요' */
+export function LowValue({ value, stacked = false, size = 'text-16', label = '확인 필요' }) {
   return (
     <span className={`flex ${stacked ? 'flex-col items-start gap-0.5' : 'items-center gap-1.5'}`}>
       <Highlight className={size}>{value}</Highlight>
-      <span className="text-12 font-semibold text-mark-ink">확인 필요</span>
+      <span className="text-12 font-semibold text-mark-ink">{label}</span>
     </span>
   );
 }

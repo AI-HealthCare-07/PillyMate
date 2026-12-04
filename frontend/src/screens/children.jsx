@@ -5,25 +5,29 @@ import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DateField } from '../components/ui/DateField.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
+import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.jsx';
 import { GenderBadge, GenderSelect } from '../components/child/gender.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
-import { parseBirth, useSelectedChild } from '../state/selectedChild.jsx';
+import { findSameChildren, parseBirth, sameIdentity, useSelectedChild } from '../state/selectedChild.jsx';
 import { todayKey, useRecords } from '../state/records.jsx';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest, useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 
 /** S-02 아이 목록 — 줄을 누르면 그 아이가 선택되고, 편집 버튼으로 아이 정보를 고쳐요. */
-export function ChildListScreen({ go, onTab }) {
+export function ChildListScreen({ go, back, onTab }) {
   const { childList, childId: selected, selectChild, status, loadError, refreshChildren } = useSelectedChild();
   const addFlow = useAddChildConsent(go);
+  // 아이를 삭제하고 돌아오면 무엇이 바뀌었는지 알려 줘요.
+  const notice = useLocation().state?.notice ?? '';
   // 로그인하면 이 화면으로 와요. 그때 로그인한 보호자의 자녀 목록을 서버에서 다시 받아요.
   useEffect(() => {
     refreshChildren();
   }, [refreshChildren]);
   return (
-    <AppShell tab="children" onTab={onTab} header={<Header title="아이" />} width="wide">
+    <AppShell tab="children" onTab={onTab} header={<Header title="아이" onBack={() => back('home')} />} width="wide">
       <Body className="gap-5">
         <p className="text-15 text-muted lg:max-w-reading">고른 아이의 기록만 보여 드리고, 처방을 올릴 때도 그 아이 정보로 가이드를 만들어요. 체중과 알레르기는 최신으로 유지해 주세요.</p>
+        {notice && <p role="status" className="rounded-lg bg-brand-soft px-4 py-3 text-15 font-medium text-brand lg:max-w-reading">{notice}</p>}
         {status === 'loading' && !childList.length && (
           <Panel className="px-5 py-8 text-center text-15 text-muted lg:max-w-reading">아이 목록을 불러오고 있어요.</Panel>
         )}
@@ -105,7 +109,7 @@ const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로
 /** 저장 전 입력 확인 — 문제가 있는 칸만 메시지를 돌려줘요. */
 function validate({ name, birth, weight }) {
   const errors = {};
-  if (!name.trim()) errors.name = '이름이나 별명을 입력해 주세요.';
+  if (!name.trim()) errors.name = '아이 이름을 입력해 주세요.';
   const b = parseBirth(birth);
   if (!birth.trim()) errors.birth = '생년월일을 입력하거나 달력에서 골라 주세요.';
   else if (!b) errors.birth = '없는 날짜예요. 연도·월·일을 다시 확인해 주세요.';
@@ -119,8 +123,11 @@ function validate({ name, birth, weight }) {
 /**
  * 아이 추가·편집 공통 폼. 저장하면 onSave(입력값)를 부르고 목록으로 돌아가요.
  * extraValidate는 화면별로 더 확인할 규칙이에요(예: 만 18세 미만 — 아이 추가는 항상, 편집은 생년월일을 바꿨을 때만).
+ * findDuplicate(입력값)는 이름·생년월일이 같은 다른 아이들(배열)을 찾아요. 있으면 저장하지 않고 '이미 등록된 아이가 있어요'를 띄워요.
+ * 목록이 오래돼 화면에서 못 찾았어도 서버가 409를 주면 같은 안내를 띄워요.
+ * '기존 아이 정보 수정하기'는 같은 아이가 딱 한 명일 때만 그 아이 편집으로, 여러 명(예전 중복)이거나 모르면 아이 목록으로 가요.
  */
-function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidate }) {
+function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraValidate, findDuplicate }) {
   const [name, setName] = useState(initial.name);
   // 성별은 선택 항목 — 추가는 미선택(null), 편집은 서버에 저장된 값으로 시작해요.
   const [gender, setGender] = useState(initial.gender ?? null);
@@ -131,6 +138,8 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
   const [errors, setErrors] = useState({});
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  // 이미 등록된 같은 아이들 — 배열이면 안내 팝업을 열어요. 서버 409로만 알았으면 빈 배열이에요.
+  const [duplicate, setDuplicate] = useState(null);
   const [allergy, setAllergy] = useState(initial.allergies.length ? initial.allergies : ['없음']);
   const [chips, setChips] = useState(() => [...ALLERGIES, ...initial.allergies.filter((a) => !ALLERGIES.includes(a))]);
   const [adding, setAdding] = useState(false);
@@ -157,25 +166,62 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
     if (!found.birth && extraValidate) Object.assign(found, extraValidate(values));
     setErrors(found);
     if (Object.keys(found).length) return;
+    const same = findDuplicate?.(values) ?? [];
+    if (same.length) {
+      setDuplicate(same);
+      return;
+    }
     setSaving(true);
     setSaveError('');
     try {
       await onSave(values);
     } catch (error) {
-      setSaveError(error.message || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
       setSaving(false);
+      if (error.status === 409) {
+        setDuplicate(findDuplicate?.(values) ?? []);
+        return;
+      }
+      setSaveError(error.message || '저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
     }
   };
+  // 같은 아이가 딱 한 명이면 그 아이 편집으로 가요. 여러 명이거나 어느 아이인지 모르면(서버 409만 받음) 아이 목록에서 고르게 해요.
+  const openExisting = () => {
+    const only = duplicate?.length === 1 ? duplicate[0] : null;
+    setDuplicate(null);
+    if (only) go('child-edit', { childId: only.id }, { replace: true });
+    else go('children', undefined, { replace: true });
+  };
+  // 저장하지 않은 입력이 있는지 — 처음 값과 비교해요. 있으면 뒤로가기 전에 물어보고, 새로고침·창 닫기는 브라우저가 물어봐요.
+  const initialAllergy = initial.allergies.length ? initial.allergies : ['없음'];
+  const dirty =
+    !saving &&
+    (name !== initial.name ||
+      (gender ?? null) !== (initial.gender ?? null) ||
+      birth !== String(initial.birth).replaceAll('.', '-') ||
+      weight !== String(initial.weight).replace(/\s*kg$/i, '') ||
+      note !== initial.note ||
+      [...allergy].sort().join(',') !== [...initialAllergy].sort().join(','));
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  const goBack = () => (dirty ? setLeaveAsk(true) : back('children'));
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const save = (
     <Button className="w-full lg:w-auto lg:min-w-[160px]" onClick={submit} disabled={saving}>
       {saving ? '저장하는 중' : '저장하기'}
     </Button>
   );
   return (
-    <AppShell tab="children" onTab={onTab} showTabs={false} header={<Header title={title} onBack={() => back('children')} />} actions={{ mobile: save }} width="reading">
+    <AppShell tab="children" onTab={onTab} showTabs={false} header={<Header title={title} onBack={goBack} />} actions={{ mobile: save }} width="reading">
       <Body className="gap-7 lg:gap-8">
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
-        <Field label="이름 또는 별명" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 지우" maxLength={20} error={errors.name} />
+        <Field label="아이 이름 (성 포함)" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 김지우" helper="처방전이나 약봉투에 적힌 이름과 동일하게 입력해 주세요." maxLength={20} error={errors.name} />
         <GenderSelect value={gender} onChange={setGender} />
         {/* 날짜 칸(YYYY / MM / DD + 달력)이 들어가도록 생년월일 쪽을 조금 넓게. 360px보다 좁은 화면은 한 줄에 하나씩 */}
         <div className="grid grid-cols-1 items-start gap-3 min-[360px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -234,6 +280,32 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
           </div>
         )}
       </Body>
+      <AlertDialog
+        open={Boolean(duplicate)}
+        title="이미 등록된 아이가 있어요"
+        description={
+          duplicate?.length === 1
+            ? `${duplicate[0].name}(${duplicate[0].birth}) 아이가 이미 등록되어 있어요. 같은 아이라면 기존 정보를 고쳐 주세요.`
+            : duplicate?.length > 1
+              ? `${duplicate[0].name}(${duplicate[0].birth}) 아이가 이미 ${duplicate.length}명 등록되어 있어요. 아이 목록에서 고칠 아이를 골라 주세요.`
+              : '이름과 생년월일이 같은 아이가 이미 등록되어 있어요. 같은 아이라면 기존 정보를 고쳐 주세요.'
+        }
+      >
+        <div className="flex flex-col gap-2">
+          <Button className="w-full" onClick={openExisting}>기존 아이 정보 수정하기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => setDuplicate(null)}>취소</Button>
+        </div>
+      </AlertDialog>
+      <AlertDialog
+        open={leaveAsk}
+        title="저장하지 않은 내용이 있어요"
+        description="지금 나가면 고친 아이 정보가 저장되지 않아요."
+      >
+        <div className="flex flex-col gap-2">
+          <Button className="w-full" onClick={() => setLeaveAsk(false)}>계속 작성하기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => { setLeaveAsk(false); back('children'); }}>저장하지 않고 나가기</Button>
+        </div>
+      </AlertDialog>
     </AppShell>
   );
 }
@@ -244,7 +316,7 @@ function ChildForm({ back, onTab, title, initial, onSave, onDelete, extraValidat
  */
 export function ChildAddScreen(props) {
   const { state } = useLocation();
-  const { addChild } = useSelectedChild();
+  const { addChild, childList } = useSelectedChild();
   const consent = state?.consent;
   if (!hasAllConsents(consent)) return <Navigate to="/children" replace />;
   const save = async (values) => {
@@ -272,6 +344,7 @@ export function ChildAddScreen(props) {
       initial={{ name: '', gender: null, birth: '', weight: '', allergies: [], note: '' }}
       onSave={save}
       extraValidate={validateNewChildAge}
+      findDuplicate={(values) => findSameChildren(childList, values)}
     />
   );
 }
@@ -295,9 +368,15 @@ export function ChildEditScreen(props) {
   if (!child) return <Navigate to="/children" replace />;
   const remove = async () => {
     // 서버에서 지운 뒤에만 이번 방문의 복약 체크·기록·알림 설정을 지우고 목록에서 빼요. 실패하면 팝업에 문구가 남아요.
+    const rest = childList.filter((c) => c.id !== child.id);
+    const nextChild = childId === child.id ? rest[0] ?? null : null;
     await removeChild(child.id);
     forgetChild(child.id);
-    props.go('children', undefined, { replace: true });
+    // 보고 있던 아이를 지웠으면 지금 누구를 보고 있는지 알려 줘요(조용히 바뀌지 않게).
+    const notice = childId === child.id
+      ? nextChild ? `${child.name}의 정보를 삭제했어요. 지금은 ${nextChild.name}의 기록을 보고 있어요.` : `${child.name}의 정보를 삭제했어요. 등록된 아이가 없어요.`
+      : `${child.name}의 정보를 삭제했어요.`;
+    props.go('children', { notice }, { replace: true });
   };
   // 등록 뒤 시간이 지나 만 18세가 된 아이도 다른 항목은 고칠 수 있게, 생년월일을 바꿨을 때만 나이를 확인해요.
   const validateEditedAge = (values) =>
@@ -315,6 +394,8 @@ export function ChildEditScreen(props) {
         }}
         onDelete={() => setConfirming(true)}
         extraValidate={validateEditedAge}
+        // 이름·생년월일을 바꿀 때만 다른 아이와 겹치는지 봐요. 이미 등록된 중복 아이도 체중·알레르기는 고칠 수 있어요.
+        findDuplicate={(values) => (sameIdentity(values, child) ? [] : findSameChildren(childList, values, child.id))}
       />
       <DeleteChildModal open={confirming} name={child.name} onClose={() => setConfirming(false)} onConfirm={remove} />
     </>

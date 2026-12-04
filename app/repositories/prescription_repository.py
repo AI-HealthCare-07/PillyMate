@@ -4,7 +4,7 @@ from typing import Any
 
 from app.models.guides import Guide
 from app.models.medications import Medication
-from app.models.prescriptions import Prescription
+from app.models.prescriptions import Prescription, PrescriptionStatus
 
 
 class PrescriptionRepository:
@@ -13,6 +13,54 @@ class PrescriptionRepository:
         return await Prescription.get_or_none(id=prescription_id, child__guardian_id=guardian_id).prefetch_related(
             "child"
         )
+
+    async def get_previous_prescriptions(
+        self,
+        current: Prescription,
+        guardian_id: int,
+        limit: int = 3,
+    ) -> list[Prescription]:
+        """같은 보호자와 자녀의 이전 확정 처방을 조회한다."""
+        current_date = current.prescription_date or current.created_at.date()
+
+        records = await Prescription.filter(
+            child_id=current.child_id,
+            child__guardian_id=guardian_id,
+            status__in=[
+                PrescriptionStatus.CONFIRMED,
+                PrescriptionStatus.GUIDE_DONE,
+            ],
+        ).exclude(id=current.id)
+
+        def effective_date(record: Prescription):
+            return record.prescription_date or record.created_at.date()
+
+        previous = [
+            record
+            for record in records
+            if effective_date(record) < current_date
+            or (
+                effective_date(record) == current_date
+                and current.prescription_date is None
+                and record.prescription_date is None
+                and record.created_at < current.created_at
+            )
+        ]
+
+        previous.sort(
+            key=lambda record: (
+                effective_date(record),
+                record.created_at,
+                record.id,
+            ),
+            reverse=True,
+        )
+
+        selected = previous[:limit]
+        for record in selected:
+            await record.fetch_related("medications")
+
+        return selected
 
     async def get_medications(self, prescription_id: int) -> list[Medication]:
         return await Medication.filter(prescription_id=prescription_id).order_by("id")

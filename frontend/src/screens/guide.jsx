@@ -4,7 +4,9 @@ import { AlertTriangle } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
-import { AlarmBar, DangerSignals, Disclaimer, GuideSummary, HowTo, LifeTips, Schedule } from '../components/rx/guide.jsx';
+import {
+  AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule, TodayChecklist,
+} from '../components/rx/guide.jsx';
 import { createGuide } from '../api/prescriptionGuide.js';
 import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
 import { alarmSlots, hhmm, useRecords } from '../state/records.jsx';
@@ -48,6 +50,9 @@ export function GuideScreen({ go, back, onTab }) {
       <div className="flex min-h-[72px] items-center gap-3.5 px-4 py-4 lg:gap-4 lg:px-6 lg:py-5">
         <GuideSummary guide={guide} child={child} active={active} ended={ended} titleAs="h1" />
       </div>
+      <div className="border-t border-line px-4 py-4 lg:px-6 lg:py-5">
+        <GuideAtAGlance guide={guide} />
+      </div>
       {slots.length > 0 && !ended && (
         <AlarmBar
           on={alarmOn}
@@ -59,25 +64,57 @@ export function GuideScreen({ go, back, onTab }) {
       )}
     </article>
   );
-  const danger = guide.danger.length > 0 && <DangerSignals items={guide.danger} />;
   // 가이드에서 뒤로 가면 항상 홈으로 가요(만드는 중·확인 화면으로 되돌아가지 않게).
   const toHome = () => go('home', undefined, { replace: true });
+  const asNeededMeds = guide.asNeededMeds ?? [];
+  const hasLife = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0 || (guide.checklist?.length ?? 0) > 0;
+  // 복약 안내 탭 — 하루 일정(필요할 때 먹는 약 포함) → 약별 복용법 → 함께 챙길 것
+  const medPanel = (
+    <>
+      {guide.schedule.length > 0 ? (
+        <Schedule schedule={guide.schedule} asNeeded={guide.asNeeded} asNeededMeds={asNeededMeds} timeOf={timeOf} />
+      ) : asNeededMeds.length > 0 ? (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-18 font-bold lg:text-20">필요할 때 먹는 약</h2>
+          <AsNeededCards meds={asNeededMeds} />
+        </section>
+      ) : null}
+      {guide.howTo.length > 0 && <HowTo items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
+      <MedTips items={guide.medTips} />
+    </>
+  );
+  // 생활 안내 탭 — 서버가 나눈 칸별 카드(문장 그대로) → 오늘 챙길 것
+  const lifePanel = (
+    <>
+      <LifeSections sections={guide.lifeSections} items={guide.life} />
+      <TodayChecklist key={guide.id} items={guide.checklist} />
+    </>
+  );
   return (
     <AppShell tab="guides" onTab={onTab} width="wide"
       header={<Header title="" onBack={toHome} className="lg:hidden" />}>
       <div className="flex flex-col gap-8 px-5 pb-10 pt-1 lg:gap-4 lg:px-0 lg:pb-[72px] lg:pt-6">
         <BackLink onClick={toHome}>홈으로</BackLink>
         <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-12 xl:grid-cols-[minmax(0,680px)_320px] xl:gap-16">
-          <div className="flex w-full min-w-0 flex-col gap-8 lg:gap-10">
+          <div className="flex w-full min-w-0 flex-col gap-6 lg:gap-8">
             {summary}
-            {guide.schedule.length > 0 && <Schedule schedule={guide.schedule} asNeeded={guide.asNeeded} timeOf={timeOf} />}
-            {danger && <div className="lg:hidden">{danger}</div>}
-            {guide.howTo.length > 0 && <HowTo items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
-            {guide.life.length > 0 && <LifeTips items={guide.life} />}
+            <AllergyNotice text={guide.allergyNotice} />
+            {guide.danger.length > 0 && <div className="lg:hidden"><DangerSignals items={guide.danger} /></div>}
+            {hasLife ? (
+              <GuideTabs
+                tabs={[
+                  { key: 'med', label: '복약 안내', panel: medPanel },
+                  { key: 'life', label: '생활 안내', panel: lifePanel },
+                ]}
+              />
+            ) : (
+              <div className="flex flex-col gap-8">{medPanel}</div>
+            )}
+            <GuideSources sources={guide.sources} />
             <Disclaimer />
           </div>
           <aside className="hidden min-w-0 flex-col gap-4 lg:sticky lg:top-[88px] lg:flex">
-            {danger}
+            {guide.danger.length > 0 && <DangerSignals items={guide.danger} stacked />}
             <Button variant="secondary" className="w-full" onClick={() => go('guides')}>저장된 가이드 모두 보기</Button>
           </aside>
         </div>
@@ -152,7 +189,7 @@ export function GuideLoadingScreen({ go, back, onTab }) {
       <div className="flex flex-1 flex-col gap-8 px-5 pb-8 pt-1 lg:px-0 lg:pb-12 lg:pt-4" aria-busy="true" aria-live="polite">
         <div className="flex flex-col gap-2">
           <h1 className="text-22 font-bold lg:text-28">가이드를 만들고 있어요</h1>
-          <p className="text-15 text-muted">처방과 {childName}의 정보를 정리하는 중이에요. 20초쯤 걸릴 수 있어요. 화면을 닫지 말고 기다려 주세요.</p>
+          <p className="text-15 text-muted">처방과 {childName}의 정보를 정리하는 중이에요. 보통 10초 안에 끝나요. 화면을 닫지 말고 기다려 주세요.</p>
         </div>
         <div className="flex flex-col gap-3">
           <Sk className="h-[18px] w-[120px]" />

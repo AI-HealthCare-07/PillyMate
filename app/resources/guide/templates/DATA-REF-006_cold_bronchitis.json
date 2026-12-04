@@ -35,8 +35,17 @@
           "text": "물을 평소보다 자주 조금씩 주세요. 수분이 부족하면 가래가 끈끈해져 잘 안 나와요.",
           "source": "KDCA_COLD",
           "needs_review": false,
-          "min_months": 6,
+          "min_months": 12,
           "source_check": "revised"
+        },
+        {
+          "id": "cold.water.6to11m",
+          "text": "모유는 자주, 분유는 평소대로 또는 조금씩 자주 먹여 주세요. 이유식을 시작했다면 물은 한 번에 많이 말고 조금씩 자주 주세요.",
+          "source": "KDCA_FEVER",
+          "needs_review": false,
+          "min_months": 6,
+          "max_months": 11,
+          "source_check": "verified"
         },
         {
           "id": "cold.water.fever",

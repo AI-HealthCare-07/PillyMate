@@ -6,8 +6,11 @@ from app.apis.v1 import v1_routers
 from app.core import config
 from app.core.db.databases import initialize_tortoise
 from app.core.exception_handlers import register_exception_handlers
+from app.services.prescription_image import image_cleanup_lifespan
 
 app = FastAPI(
+    # 처방 원본 사진 자동 정리(삭제 실패 재시도·미확정 7일). register_tortoise가 DB 연결 뒤에 이어서 실행한다.
+    lifespan=image_cleanup_lifespan,
     default_response_class=ORJSONResponse,
     docs_url="/docs",
     redoc_url="/redoc",

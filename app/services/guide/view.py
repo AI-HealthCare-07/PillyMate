@@ -21,7 +21,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.services.guide.generator import SLOT_ORDER
+from app.services.guide.generator import SLOT_ORDER, UNCHECKED_ALLERGY_NOTICE, unchecked_allergies
+from app.services.guide.merge import interval_range_text
 
 # 화면 형식을 바꾸면 올린다. 저장된 가이드가 예전 버전이면 조회할 때 detail로 다시 만든다(prescriptions.guide_response).
 VIEW_SCHEMA_VERSION = "fe-3"  # fe-3: life에서 약 팁을 빼고 medTips로 나눔, allergyNotice 추가
@@ -68,7 +69,10 @@ def build_as_needed(medications: list[dict]) -> str:
         if s["type"] != "as_needed":
             continue
         text = f"{short_name(m['name'])}: 필요할 때만 {m['dose_text']}."
-        if s.get("min_interval_hours"):
+        interval_range = interval_range_text(s.get("usage_original"))
+        if s.get("min_interval_hours") and interval_range:  # 인쇄된 범위를 줄이지 않는다
+            text += f" 다음 번까지 {interval_range}시간 띄워 주세요."
+        elif s.get("min_interval_hours"):
             text += f" 다음 번까지 {s['min_interval_hours']}시간 넘게 띄워 주세요."
         if s.get("max_daily_count"):
             text += f" 하루 {s['max_daily_count']}번을 넘기지 마세요."
@@ -144,7 +148,33 @@ def build_life(guide: dict) -> list[str]:
             texts.append(f"{i['text']} ({note})" if note else i["text"])
     for f in guide.get("focus_points") or []:
         texts.extend(f.get("actions") or [])
-    return _unique(texts)[:MAX_LIFE]
+    kept: list[str] = []
+    for t in texts:
+        if t and not any(_similar(t, k) for k in kept):
+            kept.append(t)
+    return kept[:MAX_LIFE]
+
+
+SIMILAR_PAIR_RATIO = 0.8
+
+
+def _similar(a: str, b: str) -> bool:
+    """같은 안내인지: 짧은 문장의 두 글자 묶음 80% 이상이 긴 문장에 있으면 같은 말로 본다.
+
+    생활 안내 문장('…다시 오라고 한 날짜에는 꼭 진료를 받으세요.')과 관리 포인트 행동('다시 오라고 한 날짜에 꼭 진료를
+    받으세요.')이 글자만 조금 달라 둘 다 보이던 문제 (앱 테스트 12-02).
+    두 문장 모두 숫자가 있는데 숫자가 다르면 다른 안내로 본다 ('3일 뒤 진료받아요' ≠ '5일 뒤 진료받아요', PR #69 리뷰).
+    """
+    a, b = (re.sub(r"[^0-9A-Za-z가-힣]", "", t) for t in (a, b))
+    short, long_ = sorted((a, b), key=len)
+    if not short or short in long_:
+        return True
+    numbers_a, numbers_b = re.findall(r"\d+", a), re.findall(r"\d+", b)
+    if numbers_a and numbers_b and numbers_a != numbers_b:
+        return False
+    pairs = {short[i : i + 2] for i in range(len(short) - 1)}
+    other = {long_[i : i + 2] for i in range(len(long_) - 1)}
+    return bool(pairs) and len(pairs & other) / len(pairs) >= SIMILAR_PAIR_RATIO
 
 
 def build_med_tips(guide: dict) -> list[str]:
@@ -153,11 +183,16 @@ def build_med_tips(guide: dict) -> list[str]:
 
 
 def build_allergy_notice(guide: dict) -> str:
-    """알레르기가 입력된 아이면 약 카드 위에 한 번만 보이는 안내. 규칙에 없는 조합은 보호자가 약사에게 직접 확인한다."""
+    """알레르기가 입력된 아이면 약 카드 위에 한 번만 보이는 안내. 규칙에 없는 조합은 보호자가 약사에게 직접 확인한다.
+
+    앱이 확인하지 못한 입력(우유·새우 등 규칙에 없는 것)이 있으면 '앱이 확인하지 못한 알레르기예요' 문장을 덧붙인다.
+    """
     allergies = (guide.get("child") or {}).get("allergies") or []
     if not allergies:
         return ""
-    return f"약을 받을 때 약사에게 {', '.join(allergies)} 알레르기가 있다고 알려 주세요."
+    notice = f"약을 받을 때 약사에게 {', '.join(allergies)} 알레르기가 있다고 알려 주세요."
+    unchecked = unchecked_allergies(allergies)  # 앱 규칙 어디에도 맞지 않는 입력은 '확인하지 못했다'고 따로 말한다
+    return f"{notice} {UNCHECKED_ALLERGY_NOTICE.format(allergy=', '.join(unchecked))}" if unchecked else notice
 
 
 def build_danger(guide: dict) -> list[str]:
