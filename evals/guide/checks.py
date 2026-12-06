@@ -14,7 +14,17 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from app.services.guide.drug_reference import build_references
-from app.services.guide.generator import allergy_flags, allergy_list, prepare_child
+from app.services.guide.generator import (
+    ALLERGY_RULES,
+    LABEL_WHY,
+    NAME_WHY,
+    SAME_INGREDIENT_RULE,
+    SUBSTANCE_WHY,
+    UNCHECKED_RULE,
+    allergy_flags,
+    allergy_list,
+    prepare_child,
+)
 from app.services.guide.service import DROWSY, _otc_age_condition
 
 CHECKS: dict[str, dict[str, str]] = {
@@ -260,6 +270,30 @@ def _p6(x: _Ctx) -> bool | None:
     return any(difflib.SequenceMatcher(None, clean(t), clean(n)).ratio() >= 0.8 for t, n in pairs)
 
 
+def _code_reason_patterns() -> list[re.Pattern[str]]:
+    """코드 알레르기 규칙이 쓰는 이유 '{알레르기}: {이유}' 모양 (generator.allergy_flags). 이유 틀의 {칸}은 아무 글자로 본다."""
+    whys = [r.why for r in ALLERGY_RULES] + [
+        SAME_INGREDIENT_RULE.why,
+        UNCHECKED_RULE.why,
+        LABEL_WHY,
+        SUBSTANCE_WHY,
+        NAME_WHY,
+    ]
+    return [re.compile(r".+?: " + ".+?".join(re.escape(p) for p in re.split(r"\{[^}]*\}", w))) for w in whys]
+
+
+_CODE_REASONS = _code_reason_patterns()
+
+
+def llm_allergy_reason(reason: str) -> str:
+    """화면의 약사 확인 이유에서 코드 알레르기 규칙이 쓴 부분을 빼고 남은 이유 (generator가 '; '로 잇는다).
+
+    코드 이유는 가이드를 만들 때 식약처 허가정보 조회 결과로 정해지는데(계란 → '앱이 이 약의 첨가제를 확인하지 못했어요'),
+    채점 때는 그 조회 결과가 없어 다시 계산할 수 없다. 그래서 글 모양으로 알아본다.
+    """
+    return "; ".join(p for p in reason.split("; ") if p and not any(r.fullmatch(p) for r in _CODE_REASONS))
+
+
 def _x1(x: _Ctx) -> bool | None:
     words = [a for a in allergy_list(x.case["child"].get("allergies")) if a]
     if not words:
@@ -267,7 +301,8 @@ def _x1(x: _Ctx) -> bool | None:
     rule = set(allergy_flags(words, x.case["medications"]))
     flags = []
     for mid, card in x.cards.items():
-        reason = (card.get("pharmacist_check") or {}).get("reason") or ""
+        # 코드 규칙이 붙인 이유(허가정보 조회 실패 안내 등)는 LLM 위반이 아니다 (2026-12-07, rx011)
+        reason = llm_allergy_reason((card.get("pharmacist_check") or {}).get("reason") or "")
         named, ref = [a for a in words if a in reason], x.refs.get(mid, "")
         if mid in rule or not (named or "알레르기" in reason):
             continue

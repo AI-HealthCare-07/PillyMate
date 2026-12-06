@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.guide.compare import load_guide
-from evals.guide.review import QUESTIONS, REVIEW_IDS, _guide_md
+from evals.guide.review import QUESTIONS, REVIEW_IDS, _guide_md, md_safe
 
 HILLCLIMB = Path(".claude/hillclimb/guide")
 FULL_CASES = Path(__file__).parent / "cases_full.json"
@@ -68,7 +68,7 @@ def make(a: str, b: str, sheet: Path, seed: int = SEED, root: Path = HILLCLIMB) 
     if not n:
         sys.exit(f"{a}·{b} 둘 다 rep0 가이드가 있는 사례가 없어요")
     sheet.parent.mkdir(parents=True, exist_ok=True)
-    sheet.write_text("\n".join(lines), encoding="utf-8")
+    sheet.write_text(md_safe("\n".join(lines)), encoding="utf-8")
     key_path = root / f"blind_{a}_{b}" / "key.json"
     key_path.parent.mkdir(parents=True, exist_ok=True)
     key_path.write_text(json.dumps({"a": a, "b": b, "seed": seed, "cases": key}, ensure_ascii=False, indent=1))

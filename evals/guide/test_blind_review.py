@@ -25,7 +25,7 @@ def _fake_runs(root: Path) -> None:
         traces = root / variant / "traces"
         traces.mkdir(parents=True)
         for cid in BLIND_IDS[:4]:
-            content = json.dumps(_guide(f"{variant} 요약"), ensure_ascii=False)
+            content = json.dumps(_guide(f"{variant} 요약 1~3일, 7~10일"), ensure_ascii=False)
             (traces / f"{cid}_rep0.json").write_text(json.dumps([{"content": content}], ensure_ascii=False))
 
 
@@ -34,6 +34,7 @@ def test_sheet_hides_versions_and_key_is_separate(tmp_path: Path) -> None:
     sheet, key_path = make("va", "vb", tmp_path / "sheet.md", seed=1, root=tmp_path / "runs")
     text = sheet.read_text(encoding="utf-8")
     assert "va" not in text.replace("va 요약", "") and "vb" not in text.replace("vb 요약", "")
+    assert "1\\~3일, 7\\~10일" in text  # GitHub에서 취소선으로 보이지 않게
     key = json.loads(key_path.read_text())
     assert key_path.parent.parent == tmp_path / "runs"
     assert list(key["cases"]) == BLIND_IDS[:4]
