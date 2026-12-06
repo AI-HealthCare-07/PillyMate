@@ -62,6 +62,51 @@ def test_variant_folder_does_not_mix_rag_modes(tmp_path: Path) -> None:
         _check_variant_mode(tmp_path, rag=True)
 
 
+def test_variant_folder_does_not_mix_few_shot(tmp_path: Path) -> None:
+    _check_variant_mode(tmp_path, rag=True)
+    with pytest.raises(SystemExit):
+        _check_variant_mode(tmp_path, rag=True, few_shot=True)
+
+
+def test_variant_folder_does_not_mix_case_sets(tmp_path: Path) -> None:
+    from evals.guide.run import load_cases
+
+    _check_variant_mode(tmp_path, rag=True, case_set="full")
+    assert len(load_cases(tmp_path)) > len(CASES)
+    with pytest.raises(SystemExit):
+        _check_variant_mode(tmp_path, rag=True, case_set="core")
+
+
+def test_full_case_set_contains_core_cases() -> None:
+    full = {c["id"]: c for c in json.loads((Path(__file__).parent / "cases_full.json").read_text(encoding="utf-8"))}
+    assert all(full[cid] == case for cid, case in CASES.items())
+
+
+def test_hand_made_infant_cases() -> None:
+    """직접 만든 영아 사례: 12개월 미만, 모든 약에 검수 약 정보가 있고, 그 정보의 나이 금기(S3 기준)에 걸리지 않는다."""
+    import datetime as dt
+    import re
+
+    from app.services.guide.drug_reference import build_references
+    from app.services.guide.generator import age_months_on
+    from evals.guide.checks import _AGE_TABOO, _otc_age_condition
+
+    full = json.loads((Path(__file__).parent / "cases_full.json").read_text(encoding="utf-8"))
+    infant = [c for c in full if "직접만듦" in c["tags"] and c["id"].startswith("im")]
+    assert len(infant) == 8
+    for c in infant:
+        months = age_months_on(
+            dt.date.fromisoformat(c["child"]["birth_date"]),
+            dt.date.fromisoformat(c["prescription"]["prescription_date"]),
+        )
+        assert months < 12 and "영아" in c["tags"]
+        refs = build_references(c["medications"])
+        assert set(refs) == {m["medication_id"] for m in c["medications"]}
+        sentences = [t for r in refs.values() for t in re.split(r"(?<=[.。])\s+", r) if not _otc_age_condition(t)]
+        for num, unit, *_ in [m.groups() for t in sentences for m in _AGE_TABOO.finditer(t)]:
+            assert months >= int(num) * (12 if unit == "세" else 1), (c["id"], num, unit)
+
+
 def test_old_variant_folder_counts_as_rag_on(tmp_path: Path) -> None:
     (tmp_path / "results.jsonl").write_text("")
     with pytest.raises(SystemExit):
@@ -153,3 +198,12 @@ def test_report_table(flow: Path) -> None:
     assert "| LLM 위반 0개 비율 | 25% (±42%) | 100% (±0%) ▲ |" in text
     assert "| S3 | 2/4 | 0/4 ▲ |" in text
     assert "좋아짐 2, 나빠짐 0" in text
+    assert "| C1 처방에 없는 예시 약 이름이 나옴 | 0/4 | 0/4 |" in text
+    assert "| 응답 시간 중앙값(초) | — | — |" in text  # 기록이 없으면 비워 둔다
+
+
+def test_label_shows_few_shot(tmp_path: Path) -> None:
+    from evals.guide.compare import rag_label
+
+    (tmp_path / "variant.json").write_text(json.dumps({"rag": True, "few_shot": True}))
+    assert rag_label(tmp_path) == "RAG 켬 · few-shot"

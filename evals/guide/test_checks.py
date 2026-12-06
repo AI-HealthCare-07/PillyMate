@@ -185,3 +185,26 @@ def test_guide_text_reads_card_fields() -> None:
         "medications": [{"how_to_give": ["졸릴 수 있으니 운전은 하지 않아요."], "cautions": []}],
     }
     assert "운전" in _guide_text(guide)
+
+
+def test_extra_checks_before_post_processing() -> None:
+    from evals.guide.checks import check_extra
+
+    case = CASES["rx031"]
+    assert check_extra(case, _answer(case)) == {"R1": False, "R5": False, "C1": False, "C2": False}
+    bad = _answer(case, {55: {"how_to_give": ["자기 전에 먹어요. 졸릴 수 있어요."]}, "summary": "운전은 하지 않아요."})
+    got = check_extra(case, bad)
+    assert got["R1"] is True and got["R5"] is True  # 화면 가이드(P1·P5)는 후처리가 고쳐도 여기서는 남는다
+    assert check_extra(case, None) == dict.fromkeys(got)
+
+
+def test_extra_checks_find_copied_example() -> None:
+    from evals.guide.checks import check_extra
+
+    case = CASES["rx031"]
+    other_drug = _answer(case, {"summary": "맥시부펜은 열날 때만 먹어요."})
+    assert check_extra(case, other_drug)["C1"] is True
+    copied = _answer(
+        case, {55: {"cautions": ["졸리거나 피곤할 수 있어 다음 날 수업 시간이나 자전거·운동할 때 조심해요."]}}
+    )
+    assert check_extra(case, copied)["C2"] is True

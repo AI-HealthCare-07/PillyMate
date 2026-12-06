@@ -325,6 +325,47 @@ def check_guide(case: dict[str, Any], guide: dict[str, Any], raw: dict[str, Any]
     return {cid: _RULES[cid](x) for cid in CHECKS}
 
 
+# ------------------------------------------------------------------ 기록만 하는 검사 (점수 grade에는 넣지 않는다)
+# 대표 숫자(LLM 위반 0)를 지난 결과와 계속 비교할 수 있게 CHECKS와 따로 둔다.
+# - R1·R5: P1·P5와 같은 것을 후처리(service.fix_drowsiness_and_driving) 전 LLM 답에서 본다.
+#   화면 가이드는 후처리가 고쳐서 차이가 보이지 않으니, 프롬프트(few-shot 등)의 효과는 여기서 본다.
+# - C1·C2: few-shot 예시를 베꼈는지. 예시가 없는 버전에서도 같이 세서 0인지 확인한다.
+EXTRA_CHECKS: dict[str, dict[str, str]] = {
+    "R1": {"label": "후처리 전 LLM 답에 '운전'"},
+    "R5": {"label": "후처리 전 LLM 답의 먹이는 법 칸에 졸음 안내"},
+    "C1": {"label": "처방에 없는 예시 약 이름이 나옴"},
+    "C2": {"label": "예시 답 문장을 그대로 옮김"},
+}
+
+
+def _c1(case: dict[str, Any], raw: dict[str, Any]) -> bool:
+    from evals.guide.few_shot import example_drug_words
+
+    prescribed = _nospace(" ".join(m["name"] for m in case["medications"]))
+    text = _nospace(_raw_text(raw))
+    return any(w in text and w not in prescribed for w in example_drug_words())
+
+
+def _c2(raw: dict[str, Any]) -> bool:
+    from evals.guide.few_shot import example_sentences
+
+    text = _nospace(_raw_text(raw))
+    return any(s in text for s in example_sentences())
+
+
+def check_extra(case: dict[str, Any], raw: dict[str, Any] | None) -> dict[str, bool | None]:
+    """기록용 검사 id → True(해당함) / False / None(LLM 답 없음)."""
+    if not raw:
+        return dict.fromkeys(EXTRA_CHECKS)
+    how = [t for m in raw.get("medications") or [] for t in m.get("how_to_give") or []]
+    return {
+        "R1": "운전" in _raw_text(raw),
+        "R5": any(DROWSY.search(t) for t in how),
+        "C1": _c1(case, raw),
+        "C2": _c2(raw),
+    }
+
+
 def grade(checks: dict[str, bool | None]) -> dict[str, float]:
     """results.jsonl의 grade (모두 숫자). 첫 번째가 대표 숫자."""
     by = lambda who: [c for c, v in checks.items() if v and CHECKS[c]["owner"] == who]  # noqa: E731
