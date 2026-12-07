@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, BookOpen, Check, ChevronRight, Clock, MessageCircle, ScanLine, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, ChevronRight, Clock, FileText, ScanLine, UserPlus } from 'lucide-react';
+import { MedicationRequestHomeStatus } from './medicationRequest.jsx';
 import { AppShell } from '../components/ui/layout.jsx';
 import { SLOT_TIME, dateParts, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -78,9 +79,6 @@ export function HomeScreen({ go, onTab }) {
   const pending = rows.filter((r) => r.status);
   const doses = childId ? dosesOn(childId, today) : [];
   const careGuide = care ? guidesOf(childId).find((g) => g.visitId === care.visitId) : null;
-  const careGuideId = careGuide?.id ?? null;
-  const openGuides = () =>
-    navigate(`/guides?${new URLSearchParams({ child: childId, ...(careGuideId ? { open: careGuideId } : {}) })}`);
   const dayOf = (course) => Math.round((fromKey(today) - fromKey(course.start)) / 86400000) + 1;
   // 오늘 먹을 약이 나온 처방들(목록과 같은 순서). 약이 없으면 지금 먹는 처방 하나만 보여요.
   const todayCourses = [...new Map(doses.map((d) => [d.course.id, d.course])).values()];
@@ -137,8 +135,7 @@ export function HomeScreen({ go, onTab }) {
   // 처방 올리기는 약이 없을 때 빈 카드에 이미 버튼이 있어서 그땐 빼요.
   const shortcuts = [
     care && { key: 'upload', label: '처방 올리기', icon: ScanLine, tile: 'bg-mark', chip: 'bg-mark text-ink', onClick: () => go('upload') },
-    { key: 'guide', label: '가이드', icon: BookOpen, tile: 'bg-brand-soft', chip: 'bg-brand-soft text-brand', onClick: openGuides },
-    { key: 'chat', label: '챗봇', icon: MessageCircle, tile: 'bg-lav', chip: 'bg-lav text-lav-ink', onClick: () => onTab?.('chat') },
+    // 가이드·챗봇은 하단 탭(모바일)·왼쪽 메뉴(PC)에 같은 곳이 있어서 바로가기에서 뺐어요.
   ].filter(Boolean);
 
   return (
@@ -206,9 +203,7 @@ export function HomeScreen({ go, onTab }) {
                     <h2 id="today-meds" className="text-18 font-bold text-brand">오늘 먹을 약</h2>
                     {new Set(headerCourses.map((c) => c.hospital)).size === 1 && <p className="truncate text-13 text-ok">{headerCourses[0]?.hospital}</p>}
                   </div>
-                  <button type="button" onClick={openGuides} className="inline-flex h-11 shrink-0 items-center gap-1 rounded-pill bg-surface pl-4 pr-3 text-14 font-semibold text-brand hover:bg-white">
-                    가이드<ChevronRight size={16} aria-hidden />
-                  </button>
+                  {/* 처방마다 아래 줄의 '가이드 보기'로 들어가요(여러 처방일 때도 각각). */}
                 </div>
                 {/* 복용 중인 처방마다 가이드가 있으면 '가이드 보기', 없으면 '가이드 만들기'(실제 처방 번호로 서버 가이드 생성) */}
                 <ul className="-mt-2 flex flex-col gap-1" aria-label="복용 중인 처방">
@@ -218,8 +213,9 @@ export function HomeScreen({ go, onTab }) {
                     const prescriptionId = Number(String(c.visitId).replace(/^rx/, '')) || null;
                     const sameHospital = new Set(headerCourses.map((x) => x.hospital)).size === 1;
                     return (
-                      <li key={c.id} className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-13 text-ok">
+                      <li key={c.id} className="flex items-start gap-2">
+                        {/* 모바일에서 말줄임으로 잘리지 않게 줄바꿈해요. */}
+                        <span className="min-w-0 flex-1 break-keep py-1 text-13 text-ok">
                           {[`${p.month}월 ${p.day}일`, DOC_NAME[c.sourceType], c.title, !sameHospital && c.hospital, `${c.days}일 중 ${dayOf(c)}일째`].filter(Boolean).join(' · ')}
                         </span>
                         {guide ? (
@@ -285,6 +281,18 @@ export function HomeScreen({ go, onTab }) {
                   {careGuide.asNeeded}
                 </p>
               )}
+              {/* 투약의뢰서 만들기 — 어린이집에 약을 맡길 때 */}
+              <button
+                type="button"
+                onClick={() => go('medication-request')}
+                className="flex min-h-14 w-full items-center gap-3 border-t border-line px-5 py-3.5 text-left transition-colors hover:bg-paper xl:px-6"
+              >
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                  <FileText size={18} strokeWidth={2} aria-hidden />
+                </span>
+                <span className="flex-1 text-15 font-semibold text-ink">투약의뢰서 만들기</span>
+                <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
+              </button>
             </section>
           ) : !serverLoaded ? (
             // 기록을 아직 받는 중이면 '약이 없어요'로 보이지 않게 해요(새로고침 직후 깜빡임).
@@ -304,8 +312,11 @@ export function HomeScreen({ go, onTab }) {
             </section>
           )}
 
+          {/* 어린이집 투약 요청·결과 상태 */}
+          <MedicationRequestHomeStatus childId={childId} />
+
           {/* 바로가기 — 모바일: 첫 칸은 넓게, 나머지는 반 칸 */}
-          <nav aria-label="바로가기" className="grid grid-cols-2 gap-2.5 xl:hidden">
+          {shortcuts.length > 0 && <nav aria-label="바로가기" className="grid grid-cols-2 gap-2.5 xl:hidden">
             {shortcuts.map((s, i) => {
               const wide = s.key === 'upload';
               return (
@@ -325,7 +336,7 @@ export function HomeScreen({ go, onTab }) {
                 </button>
               );
             })}
-          </nav>
+          </nav>}
 
           {/* 최근 병원 기록 — 카드 대신 줄로 나눈 목록 */}
           <section className="flex flex-col gap-2">
@@ -387,7 +398,7 @@ export function HomeScreen({ go, onTab }) {
             </div>
           </section>
 
-          <nav aria-label="바로가기" className="divide-y divide-line rounded-2xl border border-line bg-surface">
+          {shortcuts.length > 0 && <nav aria-label="바로가기" className="divide-y divide-line rounded-2xl border border-line bg-surface">
             {shortcuts.map((s) => (
               <button key={s.key} type="button" onClick={s.onClick} className="flex min-h-[60px] w-full items-center gap-3 px-4 text-left first:rounded-t-2xl last:rounded-b-2xl hover:bg-paper/60">
                 <span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${s.chip}`} aria-hidden>
@@ -397,7 +408,7 @@ export function HomeScreen({ go, onTab }) {
                 <ChevronRight size={18} className="text-muted" aria-hidden />
               </button>
             ))}
-          </nav>
+          </nav>}
         </aside>
       </div>
     </AppShell>
