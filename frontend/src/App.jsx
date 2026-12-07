@@ -13,6 +13,10 @@ import { GuidesScreen } from './screens/guides.jsx';
 import { ChatScreen } from './screens/chat.jsx';
 import { HomeScreen } from './screens/home.jsx';
 import { WithdrawScreen } from './screens/withdraw.jsx';
+import {
+  MedicationRequestResultScreen, MedicationRequestScreen, MedicationRequestSentScreen, MedicationRequestTeacherScreen,
+} from './screens/medicationRequest.jsx';
+import { SHARE_PAGE_PATH } from './api/medicationRequests.js';
 import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
 
@@ -22,6 +26,7 @@ import { RecordsProvider } from './state/records.jsx';
  * 잠깐 거쳐 가는 화면(읽는 중, 만드는 중)에서 넘어갈 때는 go(key, undefined, { replace: true })로
  * 방문 기록을 바꿔치기해서, 뒤로가기를 눌렀을 때 그 화면으로 다시 돌아가지 않게 해요.
  */
+
 export const ROUTES = {
   login: { path: '/login', Screen: LoginScreen },
   home: { path: '/home', Screen: HomeScreen },
@@ -39,6 +44,9 @@ export const ROUTES = {
   guides: { path: '/guides', Screen: GuidesScreen },
   chat: { path: '/chat', Screen: ChatScreen },
   withdraw: { path: '/account/withdraw', Screen: WithdrawScreen },
+  'medication-request': { path: '/medication-request', Screen: MedicationRequestScreen },
+  'medication-request-sent': { path: '/medication-request/sent', Screen: MedicationRequestSentScreen },
+  'medication-request-result': { path: '/medication-request/result', Screen: MedicationRequestResultScreen },
 };
 
 /**
@@ -96,6 +104,16 @@ export default function App() {
     },
     [navigate, go],
   );
+  // 교사용 투약확인서 — 공유 링크로 로그인 없이 열어요(그 의뢰서 하나만).
+  // 아이 목록·처방 기록을 받는 Provider 밖에서 그려요. 안에 두면 로그인하지 않은 교사의 목록 요청이 401이 되어 로그인 화면으로 가요.
+  // 링크는 /share/medication-request#토큰 — 토큰은 화면이 location.hash로 읽어요.
+  if (pathname === SHARE_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={SHARE_PAGE_PATH} element={<MedicationRequestTeacherScreen />} />
+      </Routes>
+    );
+  }
   return (
     <SelectedChildProvider>
       <RecordsProvider>
