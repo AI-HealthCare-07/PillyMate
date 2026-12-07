@@ -1,3 +1,4 @@
+import { ShareScreen, ShareDemoScreen } from './screens/share.jsx';
 import { ChatProvider } from './state/chat.jsx';
 import { useCallback, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -24,6 +25,7 @@ import { RecordsProvider } from './state/records.jsx';
 export const ROUTES = {
   login: { path: '/login', Screen: LoginScreen },
   home: { path: '/home', Screen: HomeScreen },
+  share: { path: '/share', Screen: ShareScreen },
   children: { path: '/children', Screen: ChildListScreen },
   'child-add': { path: '/children/new', Screen: ChildAddScreen },
   'child-edit': { path: '/children/edit', Screen: ChildEditScreen },
@@ -99,6 +101,7 @@ export default function App() {
       <RecordsProvider>
       <ChatProvider key={chatSession}>
       <Routes>
+        <Route path="/share/demo" element={<ShareDemoScreen />} />
         {Object.entries(ROUTES).map(([key, { path, Screen }]) => (
           <Route
             key={key}
