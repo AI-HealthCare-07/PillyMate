@@ -179,6 +179,16 @@ class TestMedicationRequestAPI(TestCase):
 
         assert response.status_code == status.HTTP_409_CONFLICT
 
+    async def test_guide_done_prescription_is_filled(self) -> None:
+        """가이드를 만든 처방(GUIDE_DONE)도 확정한 처방이라 칸을 채운다."""
+        headers = await login("guidedone@example.com")
+        prescription = await make_confirmed(await make_child("guidedone@example.com"), PrescriptionStatus.GUIDE_DONE)
+
+        response = await get(f"/prescriptions/{prescription.id}/medication-request?request_date=2026-12-08", headers)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["medications"][0]["dose_text"] == "4mL"
+
     async def test_other_guardians_prescription_is_404(self) -> None:
         await login("owner@example.com")
         prescription = await make_confirmed(await make_child("owner@example.com"))

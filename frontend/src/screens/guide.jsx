@@ -5,7 +5,7 @@ import { Button } from '../components/ui/Button.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
-  AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule, TodayChecklist,
+  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule, TodayChecklist,
 } from '../components/rx/guide.jsx';
 import { createGuide } from '../api/prescriptionGuide.js';
 import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
@@ -67,7 +67,8 @@ export function GuideScreen({ go, back, onTab }) {
   // 가이드에서 뒤로 가면 항상 홈으로 가요(만드는 중·확인 화면으로 되돌아가지 않게).
   const toHome = () => go('home', undefined, { replace: true });
   const asNeededMeds = guide.asNeededMeds ?? [];
-  const hasLife = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0 || (guide.checklist?.length ?? 0) > 0;
+  const hasLife = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0 || (guide.checklist?.length ?? 0) > 0
+    || (guide.ageNotes?.length ?? 0) > 0;
   // 복약 안내 탭 — 하루 일정(필요할 때 먹는 약 포함) → 약별 복용법 → 함께 챙길 것
   const medPanel = (
     <>
@@ -83,10 +84,11 @@ export function GuideScreen({ go, back, onTab }) {
       <MedTips items={guide.medTips} />
     </>
   );
-  // 생활 안내 탭 — 서버가 나눈 칸별 카드(문장 그대로) → 오늘 챙길 것
+  // 생활 안내 탭 — 서버가 나눈 칸별 카드(문장 그대로) → 나이별 주의 → 오늘 챙길 것
   const lifePanel = (
     <>
       <LifeSections sections={guide.lifeSections} items={guide.life} />
+      <AgeNotes items={guide.ageNotes} />
       <TodayChecklist key={guide.id} items={guide.checklist} />
     </>
   );
@@ -99,7 +101,7 @@ export function GuideScreen({ go, back, onTab }) {
           <div className="flex w-full min-w-0 flex-col gap-6 lg:gap-8">
             {summary}
             <AllergyNotice text={guide.allergyNotice} />
-            {guide.danger.length > 0 && <div className="lg:hidden"><DangerSignals items={guide.danger} /></div>}
+            {guide.danger.length > 0 && <div className="lg:hidden"><DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} /></div>}
             {hasLife ? (
               <GuideTabs
                 tabs={[
@@ -114,7 +116,7 @@ export function GuideScreen({ go, back, onTab }) {
             <Disclaimer />
           </div>
           <aside className="hidden min-w-0 flex-col gap-4 lg:sticky lg:top-[88px] lg:flex">
-            {guide.danger.length > 0 && <DangerSignals items={guide.danger} stacked />}
+            {guide.danger.length > 0 && <DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} stacked />}
             <Button variant="secondary" className="w-full" onClick={() => go('guides')}>저장된 가이드 모두 보기</Button>
           </aside>
         </div>

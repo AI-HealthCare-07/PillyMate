@@ -140,7 +140,9 @@ def kdca_home_care_template(
             continue
         items = doc_items(doc, raw, age_months)[: MAX_TOTAL - total]
         for key, title, item in items:
-            sections.setdefault(key, {"key": key, "title": title, "items": []})["items"].append(item)
+            # 회복 과정 칸에는 generator가 '보통의 경우라 아이에 따라 다를 수 있어요' 문장을 붙인다 (course_note)
+            section = {"key": key, "title": title, "items": [], **({"course_note": True} if key == "course" else {})}
+            sections.setdefault(key, section)["items"].append(item)
         if items:
             total += len(items)
             sources[f"KDCA-{doc.sn}"] = {

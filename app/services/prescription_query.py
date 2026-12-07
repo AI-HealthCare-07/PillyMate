@@ -80,7 +80,8 @@ def printed_bag_efficacy(medication: Medication) -> Efficacy | None:
     return Efficacy(label=label, atc_code=None, source="pharmacy_bag") if label else None
 
 
-async def get_prescription_detail(prescription: Prescription) -> PrescriptionDetailResponse:
+async def get_prescription_detail(prescription: Prescription, include_image: bool = True) -> PrescriptionDetailResponse:
+    """include_image=False(부보호자)면 원본 사진 주소를 내려 주지 않는다. 처방전 사진에는 주민번호 등 개인정보가 있어서다."""
     medications = await Medication.filter(prescription_id=prescription.id).order_by("id")
     # 약효 분류: 약봉투에 인쇄된 분류가 있으면 그것을 쓰고(이 약을 조제한 약국의 분류),
     # 나머지 약만 식약처 허가정보(ATC)로 찾는다. 실패하거나 키가 없으면 빈 dict라 응답은 그대로 나간다.
@@ -96,7 +97,7 @@ async def get_prescription_detail(prescription: Prescription) -> PrescriptionDet
         diagnosis_extracted=prescription.diagnosis_extracted,
         diagnosis_user_input=prescription.diagnosis_user_input,
         symptom_notes=prescription.symptom_notes,
-        image_url=await retained_image_url_of(prescription),
+        image_url=await retained_image_url_of(prescription) if include_image else None,
         has_guide=await Guide.exists(prescription_id=prescription.id),
         created_at=prescription.created_at,
         medications=[to_registered_medication(m, efficacies.get(m.id)) for m in medications],

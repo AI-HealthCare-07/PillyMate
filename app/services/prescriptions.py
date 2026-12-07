@@ -400,7 +400,10 @@ class PrescriptionService:
 
     # ------------------------------------------------------------------ 9. 가이드 조회
     async def get_guide(self, prescription_id: int, guardian_id: int) -> GuideResponse:
-        p = await self._get(prescription_id, guardian_id)
+        """주보호자와 부보호자 모두 볼 수 있다 (REQ-UX-001). 만들기(8번)는 주보호자만."""
+        p = await self.repo.get_shared_for_guardian(prescription_id, guardian_id)
+        if p is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
         guide = await self.repo.get_guide(p.id)
         if guide is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NO_GUIDE)
