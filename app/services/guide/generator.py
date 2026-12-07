@@ -771,9 +771,14 @@ TEEN_CHECK_WORDS = [
 TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보호자에게 알리기"
 # 오늘 확인할 것은 4개까지 (요구사항 REQ-GUIDE-002: 3~4개). 관찰 1개는 늘 남기고, 생활은 복약이 있으면 1개까지.
 # 복약 자리가 모자라면 마지막 자리를 '그 밖의 약 N가지' 한 줄로 묶는다 (약은 시간표에 모두 있다).
+# 필요할 때 먹는 약은 정해진 시간에 먹는 약과 같은 줄로 묶지 않는다 ('시간표대로'로 읽히면 안 된다).
 MAX_CHECKLIST = 4
 REST_MEDS_CHECK = "그 밖의 약 {n}가지도 시간표대로 챙겼나요?"
 ALL_MEDS_CHECK = "약 {n}가지를 시간표대로 챙겼나요?"
+# 필요할 때 먹는 약 줄의 표시. 처음부터 같은 글자라 저장된 예전 가이드에서도 이 글자로 찾는다 (청소년 말투도 같음)
+AS_NEEDED_MARK = "시각 적어 두기"
+REST_AS_NEEDED_CHECK = "그 밖에 필요할 때 먹는 약 {n}가지도 {verb} 시각 적어 두기 (약마다 간격 지키기)"
+ALL_AS_NEEDED_CHECK = "필요할 때 먹는 약 {n}가지: {verb} 시각 적어 두기 (약마다 간격 지키기)"
 
 
 def for_teen(text: str) -> str:
@@ -818,23 +823,41 @@ def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> 
 def limit_checklist(items: list[dict], limit: int = MAX_CHECKLIST) -> list[dict]:
     """오늘 확인할 것을 limit개로 줄인다. 저장된 예전 가이드(최대 8개)를 보여 줄 때도 쓴다 (view.to_view).
 
-    관찰 1개는 늘 남긴다. 생활은 복약이 있으면 1개, 복약 자리가 남으면 그만큼 더.
-    복약이 자리보다 많으면 앞의 것(필요할 때 먹는 약이 먼저)을 두고 나머지를 한 줄로 묶는다.
+    남기는 순서: 관찰 1개 → 필요할 때 먹는 약 → 정해진 시간에 먹는 약 → 생활.
+    - 필요할 때 먹는 약은 약마다 한 줄(간격 포함). 정해진 시간에 먹는 약 자리 1개를 남기고도 모자라면
+      나머지를 '그 밖에 필요할 때 먹는 약 N가지' 한 줄로 묶는다. '시간표대로' 줄에는 넣지 않는다.
+    - 정해진 시간에 먹는 약이 자리보다 많으면 앞의 것을 두고 나머지를 '그 밖의 약 N가지도 시간표대로' 한 줄로 묶는다.
+    - 생활은 복약이 있으면 1개(자리가 남을 때), 복약 자리가 남으면 그만큼 더.
+    필요할 때 먹는 약 줄은 글자(AS_NEEDED_MARK)로 찾는다. 저장된 예전 가이드에는 글자와 분류만 있다.
     """
     meds = [i for i in items if i.get("category") == "복약"]
+    as_needed = [i for i in meds if AS_NEEDED_MARK in i.get("text", "")]
+    regular = [i for i in meds if AS_NEEDED_MARK not in i.get("text", "")]
     life = [i for i in items if i.get("category") == "생활"]
     observe = [i for i in items if i.get("category") == "관찰"][:1]
-    room = limit - len(observe)
-    life_n = min(len(life), 1 if meds else room)
-    med_n = room - life_n
-    if len(meds) < med_n:  # 복약이 적으면 남는 자리를 생활에 준다
-        life_n = min(len(life), room - len(meds))
-        med_n = len(meds)
-    shown = meds[:med_n]
-    if len(meds) > med_n and med_n > 0:
-        rest = len(meds) - (med_n - 1)
-        text = (REST_MEDS_CHECK if med_n > 1 else ALL_MEDS_CHECK).format(n=rest)
-        shown = [*meds[: med_n - 1], {"text": text, "category": "복약"}]
+    room = max(limit - len(observe), 0)
+
+    regular_min = 1 if regular else 0
+    as_needed_n = min(len(as_needed), max(room - regular_min, 1 if as_needed else 0), room)
+    shown = as_needed[:as_needed_n]
+    if len(as_needed) > as_needed_n > 0:
+        verb = "먹었다면" if any("먹었다면" in i["text"] for i in as_needed) else "먹였다면"  # 청소년 말투
+        rest = len(as_needed) - (as_needed_n - 1)
+        template = REST_AS_NEEDED_CHECK if as_needed_n > 1 else ALL_AS_NEEDED_CHECK
+        shown = [*as_needed[: as_needed_n - 1], {"text": template.format(n=rest, verb=verb), "category": "복약"}]
+
+    left = room - as_needed_n
+    life_n = min(len(life), 1 if left - regular_min >= 1 else 0) if meds else min(len(life), left)
+    regular_n = left - life_n
+    if len(regular) < regular_n:  # 복약이 적으면 남는 자리를 생활에 준다
+        life_n = min(len(life), left - len(regular))
+        regular_n = len(regular)
+    if len(regular) > regular_n > 0:
+        rest = len(regular) - (regular_n - 1)
+        text = (REST_MEDS_CHECK if regular_n > 1 or shown else ALL_MEDS_CHECK).format(n=rest)
+        shown += [*regular[: regular_n - 1], {"text": text, "category": "복약"}]
+    else:
+        shown += regular[:regular_n]
     return [*shown, *life[:life_n], *observe]
 
 

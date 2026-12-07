@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any
 
@@ -229,8 +230,14 @@ def build_age_notes(guide: dict) -> list[str]:
     생후 3개월 미만 38℃·3~6개월 39℃ 문장은 위험 신호(바로 응급실·진료 필요)와 나이 조건까지 같다.
     가이드에는 문장 글자만 저장돼 있어서 공통 템플릿에서 글자로 찾는다.
     """
-    repeated = {a["text"] for a in load("DATA-REF-006_common.json")["age_notes"] if a.get("same_as_warning")}
+    repeated = _repeated_age_notes()
     return _unique([t for t in guide.get("age_notes") or [] if t not in repeated])
+
+
+@functools.cache
+def _repeated_age_notes() -> frozenset[str]:
+    """위험 신호와 같은 나이별 주의 문장. 가이드를 볼 때마다 템플릿 파일을 읽지 않게 처음 한 번만 읽는다."""
+    return frozenset(a["text"] for a in load("DATA-REF-006_common.json")["age_notes"] if a.get("same_as_warning"))
 
 
 def to_view(guide: dict[str, Any]) -> dict[str, Any]:

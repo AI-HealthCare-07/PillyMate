@@ -1,7 +1,7 @@
 """오늘 확인할 것 4개 상한과 나이별 주의 화면 표시 (개선사항 2절 REQ-GUIDE-002).
 
 - 오늘 확인할 것은 4개까지 (요구사항 3~4개). 관찰 1개는 늘 남고, 복약이 많으면 '그 밖의 약 N가지' 한 줄로 묶는다.
-- 필요할 때 먹는 약(먹인 시각 적어 두기)은 묶음 줄로 숨기지 않게 앞에 둔다.
+- 필요할 때 먹는 약(먹인 시각 적어 두기)은 앞에 두고, '시간표대로' 묶음 줄에 넣지 않는다 (많으면 따로 묶는다).
 - 저장된 예전 가이드(최대 8개)도 화면에서는 4개로 보인다.
 - 나이별 주의는 화면(ageNotes)에 나오고, 위험 신호 카드와 같은 문장은 다시 나오지 않는다.
 """
@@ -70,6 +70,59 @@ def test_as_needed_medicine_is_never_folded():
     texts = _texts(g.build_checklist(meds, LIFE, "학령기"))
     assert texts[0].startswith("해열시럽: 먹였다면 시각 적어 두기")
     assert texts[1] == g.REST_MEDS_CHECK.format(n=4)
+
+
+def _schedule_line_meds(texts: list[str]) -> list[str]:
+    """'시간표대로' 묶음 줄 (정해진 시간에 먹는 약만 들어가야 한다)."""
+    return [t for t in texts if "시간표대로" in t]
+
+
+@pytest.mark.parametrize("band", ["학령기", "청소년"])
+def test_two_as_needed_medicines_stay_out_of_schedule_line(band: str):
+    """필요할 때 먹는 약 2개 + 정해진 약 2개: 필요할 때 먹는 약은 약마다 간격과 함께 보이고 '시간표대로' 줄에 없다."""
+    meds = [_med("해열시럽", as_needed=True), _med("진통시럽", as_needed=True), _med("기침시럽"), _med("가래시럽")]
+    texts = _texts(g.build_checklist(meds, LIFE, band))
+    assert len(texts) == g.MAX_CHECKLIST
+    assert texts[0].startswith("해열시럽:") and "4시간" in texts[0]
+    assert texts[1].startswith("진통시럽:") and "4시간" in texts[1]
+    assert texts[2] == g.REST_MEDS_CHECK.format(n=2)  # 정해진 약 2가지만 센다
+    assert texts[3] in (g.OBSERVE_CHECK, g.TEEN_OBSERVE_CHECK)
+
+
+def test_many_as_needed_medicines_fold_into_their_own_line():
+    """필요할 때 먹는 약이 자리보다 많으면 따로 묶고, 정해진 약 자리 1개는 남긴다."""
+    meds = [_med(f"필요{i}시럽", as_needed=True) for i in range(3)] + [_med("기침시럽")]
+    texts = _texts(g.build_checklist(meds, LIFE, "학령기"))
+    assert texts[0].startswith("필요0시럽: 먹였다면 시각 적어 두기")
+    assert texts[1] == g.REST_AS_NEEDED_CHECK.format(n=2, verb="먹였다면")
+    assert texts[2].startswith("기침시럽: 아침·저녁 2번")
+    assert not _schedule_line_meds(texts)
+
+
+def test_only_as_needed_medicines_never_say_schedule():
+    meds = [_med(f"필요{i}시럽", as_needed=True) for i in range(5)]
+    texts = _texts(g.build_checklist(meds, LIFE, "청소년"))
+    assert len(texts) == g.MAX_CHECKLIST
+    assert not _schedule_line_meds(texts)
+    assert texts[2] == g.REST_AS_NEEDED_CHECK.format(n=3, verb="먹었다면")  # 청소년 말투
+
+
+def test_old_saved_guide_keeps_as_needed_lines_out_of_schedule_line():
+    """예전 가이드는 정해진 약이 먼저 저장돼 있다. 화면에서는 필요할 때 먹는 약을 앞에 두고 '시간표대로'로 묶지 않는다."""
+    old = [{"text": f"약{i}: 아침·저녁 2번 먹였나요?", "category": "복약"} for i in range(3)]
+    old += [
+        {"text": "해열시럽: 먹였다면 시각 적어 두기 (4시간 이상 간격)", "category": "복약"},
+        {"text": "진통시럽: 먹였다면 시각 적어 두기 (6시간 이상 간격)", "category": "복약"},
+        {"text": "물을 마셨나요?", "category": "생활"},
+        {"text": g.OBSERVE_CHECK, "category": "관찰"},
+    ]
+    view = to_view({"today_checklist": old, "medications": [], "age_notes": []})
+    assert view["checklist"] == [
+        "해열시럽: 먹였다면 시각 적어 두기 (4시간 이상 간격)",
+        "진통시럽: 먹였다면 시각 적어 두기 (6시간 이상 간격)",
+        g.REST_MEDS_CHECK.format(n=3),
+        g.OBSERVE_CHECK,
+    ]
 
 
 def test_no_medicine_shows_life_items():
