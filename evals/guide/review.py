@@ -18,6 +18,11 @@ QUESTIONS = [
 ]
 
 
+def md_safe(text: str) -> str:
+    """GitHub 마크다운은 한 줄에 '~'가 두 번 있으면 취소선으로 그린다 ('1~3일 … 7~10일'). 글자 그대로 보이게 막는다."""
+    return text.replace("~", "\\~")
+
+
 def _how_label(card: dict[str, Any], band: str) -> str:
     if card.get("route") == "외용":
         return "쓰는 법"
@@ -69,5 +74,5 @@ def write_review(out: Path, cases: list[dict[str, Any]]) -> Path | None:
     if not found:
         return None
     path = out / "review.md"
-    path.write_text("\n".join(lines), encoding="utf-8")
+    path.write_text(md_safe("\n".join(lines)), encoding="utf-8")
     return path

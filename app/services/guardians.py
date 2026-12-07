@@ -1,0 +1,39 @@
+"""회원 탈퇴 (DELETE /me).
+
+- 현재 비밀번호를 다시 확인한다. 틀리면 아무것도 지우지 않는다(400 — 401이면 화면이 로그아웃시켜 버린다).
+- 보호자 행을 지우면 DB의 ON DELETE CASCADE로 자녀·처방·약·가이드·복약 알림·복약 기록·푸시 구독이 함께 지워진다.
+  보호자 행 DELETE 한 문장이라 중간에 일부만 지워지지 않고, 트랜잭션 안에서 실패하면 모두 그대로 남는다.
+  챗봇 대화는 서버에 저장하지 않는다. 공통 의약품 데이터(허가 정보·약 정보 파일)는 보호자와 관계없어 그대로 둔다.
+- 저장소의 처방 원본 사진은 CASCADE로 지워지지 않으므로, 행을 지운 뒤 자녀 삭제와 같은 방식으로 지운다.
+  실패한 사진은 고아 사진 정리(services/prescription_image, 24시간마다)가 다시 지운다. 지금은 로컬 저장소만.
+- 탈퇴하면 보호자 행이 없어서 기존 토큰은 인증(get_request_user)에서 401이 된다. 같은 이메일로 새로 가입할 수 있다.
+- 시연용 데모 계정은 여러 사람이 함께 쓰므로 탈퇴할 수 없다(403).
+- 탈퇴 유예 기간·계정 복구는 없다.
+"""
+
+from fastapi import HTTPException, status
+from tortoise.transactions import in_transaction
+
+from app.core import config
+from app.core.utils.security import verify_password
+from app.models.guardians import Guardian
+from app.models.prescriptions import Prescription
+from app.services.children import delete_images_quietly
+
+WRONG_PASSWORD_MESSAGE = "비밀번호가 맞지 않아요."
+DEMO_ACCOUNT_MESSAGE = "데모 계정은 탈퇴할 수 없어요."
+
+
+async def withdraw_guardian(guardian: Guardian, password: str) -> None:
+    """비밀번호를 확인하고 보호자와 관련 데이터·원본 사진을 영구 삭제한다."""
+    if not verify_password(password, guardian.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_PASSWORD_MESSAGE)
+    if guardian.email == config.DEMO_GUARDIAN_EMAIL.lower():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DEMO_ACCOUNT_MESSAGE)
+
+    async with in_transaction():
+        image_keys: list[str] = await Prescription.filter(
+            child__guardian_id=guardian.id, image_storage_key__isnull=False
+        ).values_list("image_storage_key", flat=True)  # type: ignore[assignment]
+        await guardian.delete()
+    await delete_images_quietly(image_keys, f"guardian_id={guardian.id}")

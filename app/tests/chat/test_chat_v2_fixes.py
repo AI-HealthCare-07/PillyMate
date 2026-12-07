@@ -9,12 +9,12 @@ from app.services.chat.bot import (
     SYSTEM_PROMPT,
     answer_chat,
     emergency_level,
-    has_inhaler,
+    has_reliever_inhaler,
     hide_echoed_doses,
 )
 from app.tests.chat.test_chat_bot import GUIDE, RX, FakeLLM
 
-PRESCRIBED = '[{"name": "챔프시럽", "dose": "1회 7.5mL"}]'
+PRESCRIBED = [{"name": "챔프시럽(아세트아미노펜)", "dose": "1회 7.5mL"}]
 ASKED = ["지난번처럼 챔프시럽을 5mL 먹이면 되나요?"]
 
 
@@ -38,6 +38,34 @@ def test_prescribed_dose_and_counts_are_kept():
     assert hide_echoed_doses("7.5mL씩 먹여요.", ["7.5mL 맞나요?"], PRESCRIBED) == "7.5mL씩 먹여요."
 
 
+# 약 A 7.5mL, 약 B 5mL가 같이 처방된 경우 (PR #94 리뷰)
+TWO_MEDS = [
+    {"name": "챔프시럽(아세트아미노펜)", "dose": "1회 7.5mL"},
+    {"name": "뮤코펙트시럽(암브록솔)", "dose": "1회 5mL"},
+]
+
+
+def test_dose_compared_with_the_named_drug_only():
+    """ "챔프를 지난번처럼 5mL"의 5mL는 뮤코펙트 처방(5mL)에 있어도 챔프 처방에는 없으니 숨긴다."""
+    said = ["챔프시럽을 지난번처럼 5mL 먹이면 되나요?"]
+    reply = "챔프시럽은 1회 7.5mL예요. 말씀하신 5mL로 바꾸지 마세요."
+    assert hide_echoed_doses(reply, said, TWO_MEDS) == "챔프시럽은 1회 7.5mL예요. 말씀하신 양으로 바꾸지 마세요."
+
+
+def test_dose_of_other_drug_in_reply_is_kept():
+    """답이 그 숫자로 처방된 다른 약을 말하는 문장이면 그대로 둔다."""
+    said = ["챔프시럽을 지난번처럼 5mL 먹이면 되나요?"]
+    reply = "챔프시럽은 1회 7.5mL예요. 뮤코펙트시럽은 1회 5mL예요. 챔프를 5mL로 바꾸지 마세요."
+    assert hide_echoed_doses(reply, said, TWO_MEDS) == (
+        "챔프시럽은 1회 7.5mL예요. 뮤코펙트시럽은 1회 5mL예요. 챔프를 그 양으로 바꾸지 마세요."
+    )
+
+
+def test_dose_without_drug_name_uses_whole_prescription():
+    """약 이름 없이 말하면 처방 전체와 비교한다 (5mL가 뮤코펙트 처방에 있으니 숨기지 않음)."""
+    assert hide_echoed_doses("5mL는 뮤코펙트 양이에요.", ["5mL 먹이면 돼요?"], TWO_MEDS) == "5mL는 뮤코펙트 양이에요."
+
+
 def test_answer_chat_hides_dose_from_question_and_history():
     answer = "현재 처방은 1회 5mL예요. 말씀하신 8mL로 바꾸지 마세요."  # GUIDE의 세토펜은 1회 5mL
     history_answer = answer_chat(GUIDE, RX, "8mL 먹여도 돼요?", call_llm=FakeLLM(answer, "dose_change"))
@@ -49,10 +77,22 @@ def test_answer_chat_hides_dose_from_question_and_history():
 INHALER = [{"name": "벤토린에보할러", "dosage_form": "흡입제", "route": "외용"}]
 
 
-def test_has_inhaler():
-    assert has_inhaler(INHALER)
-    assert has_inhaler([{"name": "풀미코트터부헬러", "dosage_form": None}])
-    assert not has_inhaler([{"name": "챔프시럽", "dosage_form": "시럽"}])
+def test_has_reliever_inhaler():
+    """쌕쌕거릴 때 쓰는 증상 완화용 흡입기만. 관리용(스테로이드) 흡입기는 아니다 (PR #94 리뷰)."""
+    assert has_reliever_inhaler(INHALER)
+    assert has_reliever_inhaler([{"name": "브리카닐터부헬러(테르부탈린황산염)", "dosage_form": None}])
+    assert not has_reliever_inhaler([{"name": "풀미코트터부헬러(부데소니드)", "dosage_form": "흡입제"}])
+    assert not has_reliever_inhaler([{"name": "플릭소타이드디스커스(플루티카손)", "dosage_form": "흡입제"}])
+    assert not has_reliever_inhaler([{"name": "세레타이드디스커스", "dosage_form": "흡입제"}])
+    assert not has_reliever_inhaler([{"name": "벤토린정(살부타몰)", "dosage_form": "정제"}])  # 먹는 약은 흡입기 아님
+    assert not has_reliever_inhaler([{"name": "챔프시럽", "dosage_form": "시럽"}])
+
+
+def test_controller_inhaler_only_keeps_wheeze_emergency():
+    guide = copy.deepcopy(GUIDE)
+    guide["detail"]["medications"][0].update({"name": "풀미코트터부헬러", "dosage_form": "흡입제", "route": "외용"})
+    out = answer_chat(guide, RX, "쌕쌕거려요", call_llm=FakeLLM("무시됨", "general"))
+    assert out["reply"] == EMERGENCY_REPLY
 
 
 @pytest.mark.parametrize(

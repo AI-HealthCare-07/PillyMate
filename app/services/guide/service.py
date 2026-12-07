@@ -4,8 +4,8 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 이 파일이 그 값을 가이드 모듈(generator.generate)이 쓰는 모양으로 바꾼다.
 
 - route·dosage_form: DB 코드값(ORAL, SYRUP …) → 가이드 스키마의 한글 값(내복, 시럽 …)
-- ingredient(성분): DB에 칸이 없으므로 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None).
-  처방전 원래 이름(name_on_prescription, 괄호 속 성분 포함)이 있으면 함께 본다.
+- ingredient(성분 key): 같은 제품으로 찾은 허가 품목의 성분이 2개 이상이면 복합 key (permit_combination_ingredient).
+  아니면 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None). 처방전 원래 이름(name_on_prescription)도 함께 본다.
 - disease_group(질환군): 보호자가 입력한 병명(diagnosis_user_input)을 템플릿의 match_user_input과 비교해 정한다
 - record(생성 근거): 처방의 문서 종류·날짜·기관·질병분류기호로 만든다 (record_of). LLM에는 보내지 않는다.
 """
@@ -13,10 +13,11 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.generator import (
     TEMPLATE_DIR,
@@ -26,12 +27,18 @@ from app.services.guide.generator import (
     allergy_flags,
     allergy_hit_words,
     allergy_list,
+    allergy_rule_medication_ids,
     generate,
     load,
     prepare_child,
 )
-from app.services.guide.merge import INGREDIENT_RULES, ingredient_of
-from app.services.guide.permit_ingredient_index import form_word
+from app.services.guide.merge import INGREDIENT_RULES, NAME_PREFIX_ONLY_WORDS, ingredient_of
+from app.services.guide.permit_ingredient_index import (
+    default_permit_index,
+    form_word,
+    ingredient_key,
+    is_same_product_lookup,
+)
 from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
@@ -81,8 +88,11 @@ def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
     if out["dosage_form"] in (None, "기타"):  # '에펙신이용액' → 점이액
         out["dosage_form"] = FORM_FROM_NAME.get(form_word(m.get("name")) or "", out["dosage_form"])
     if not out.get("ingredient"):
-        # 보호자가 고른 제품의 성분(picked_ingredient)을 가장 먼저 본다. 그다음 처방전 원래 이름, 화면용 이름 순서
-        out["ingredient"] = ingredient_of(m.get("picked_ingredient"), m.get("name_on_prescription"), m.get("name"))
+        # 복합제는 허가 성분으로 (이름 낱말로 고르면 '챔프코프액'이 아세트아미노펜이 된다).
+        # 아니면 보호자가 고른 제품의 성분(picked_ingredient)을 가장 먼저 보고, 처방전 원래 이름, 화면용 이름 순서
+        out["ingredient"] = permit_combination_ingredient(m) or ingredient_of(
+            m.get("picked_ingredient"), m.get("name_on_prescription"), m.get("name")
+        )
     # 카드 보관 우선순위: 약봉투 약국 보관(storage) → 용법에 인쇄된 보관 → LLM(문서) 값. generator.assemble이 storage를 먼저 쓴다.
     printed = storage_printed_in_usage(m.get("usage"))
     out["storage_from_usage"] = bool(printed and not out.get("storage"))
@@ -92,6 +102,57 @@ def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
 
 
 KNOWN_INGREDIENTS = frozenset(key for _, key in INGREDIENT_RULES)
+# 성분 표 key를 성분 집합으로: {'amoxicillin', 'clavulanate'} → 'amoxicillin/clavulanate' (복합 key를 기존 key 문자열로 맞출 때)
+KNOWN_INGREDIENT_BY_PARTS = {frozenset(key.split("/")): key for key in KNOWN_INGREDIENTS}
+# 허가 성분 이름이 성분 표 낱말과 달라 영어 key로 바뀌지 않는 것 (허가 데이터에서 품목을 보고 확인, 2026-12-03)
+# 성분 하나는 성분 하나로만 바꾼다: '클라불란산'의 성분 표 key는 'amoxicillin/clavulanate'라 그대로 쓰면
+# 테오클주(티카실린·클라불란산)에 아목시실린이 끼어든다. 아목시실린과 함께면 KNOWN_INGREDIENT_BY_PARTS가 기존 key로 맞춘다.
+PERMIT_INGREDIENT_EXTRA_KEYS = {
+    "클라불란산": "clavulanate",
+    "희석클라불란산": "clavulanate",  # 크라목스듀오시럽·크라목스정 ('묽은클라불란산'과 같은 원료)
+    "사카로마이세스보울라르디균": "saccharomyces boulardii",  # 성분 표 낱말은 앞부분 '사카로'뿐
+    "낙산히드로코르티손": "hydrocortisone butyrate",  # 성분 표 낱말은 '히드로코르티손부티레이트'
+}
+# 허가 성분 이름(permit_ingredient_index.ingredient_key) → 성분 표 영어 key. 성분 표 낱말과 이름이 똑같을 때만.
+# 약 이름 앞부분용 낱말('사카로')은 성분 이름이 아니라 뺀다.
+ENGLISH_KEY_BY_PERMIT_INGREDIENT = {
+    **{
+        permit_name: key
+        for word, key in reversed(INGREDIENT_RULES)  # 위에 있는 줄이 이기게 거꾸로 넣는다
+        if word not in NAME_PREFIX_ONLY_WORDS and (permit_name := ingredient_key(word))
+    },
+    **PERMIT_INGREDIENT_EXTRA_KEYS,
+}
+
+
+def combination_ingredient_key(permit_ingredients: Iterable[str]) -> str:
+    """허가 성분 이름들 → 복합 성분 key. 성분 표에 있는 성분은 영어 key로, 없는 성분은 허가 데이터의 정리된 이름 그대로.
+
+    '/'로 나눈 성분을 한 번씩만 넣고 글자 순서로 늘어놓는다 (같은 약이면 늘 같은 문자열).
+    성분 집합이 성분 표 key와 같으면 그 key 문자열을 쓴다 ('amoxicillin/clavulanate' — 페니실린 규칙이 이 key를 본다).
+    예: 챔프콜드시럽 → 'acetaminophen/dl-메틸에페드린/구아이페네신/리보플라빈포스페이트/클로르페니라민/티페피딘시트르산염'
+    """
+    parts = frozenset(
+        part for name in permit_ingredients for part in ENGLISH_KEY_BY_PERMIT_INGREDIENT.get(name, name).split("/")
+    )
+    return KNOWN_INGREDIENT_BY_PARTS.get(parts) or "/".join(sorted(parts))
+
+
+def permit_combination_ingredient(m: dict[str, Any]) -> str | None:
+    """같은 제품으로 찾은 허가 품목의 성분이 2개 이상이면 복합 성분 key, 아니면 None (이름 낱말로 찾는다).
+
+    같은 제품 판단은 permit_ingredient_index.is_same_product_lookup (검수 전 정보·첨가제 허가정보와 같은 기준):
+    고른 제품·보험코드·이름 정확히 일치로 찾았을 때만. 상표·회사명으로 찾은 품목은 다른 제품이 섞일 수 있어 쓰지 않는다.
+    보호자가 제품을 골랐는데(item_seq) 그 제품으로 찾지 못하면(허가 색인에 없는 품목) 쓰지 않는다.
+    보험코드·이름으로 찾은 품목이 고른 제품과 다를 수 있다 (drug_reference도 고른 제품의 보험코드만 쓴다).
+    성분이 1개인 약은 바꾸지 않는다 (허가 데이터의 성분 이름이 '덱시부프로펜디.씨.'처럼 덜 정리된 품목이 있다).
+    """
+    ingredients, _, how = default_permit_index().lookup(m)
+    if not is_same_product_lookup(m, how) or not ingredients or len(ingredients) < 2:
+        return None
+    return combination_ingredient_key(ingredients)
+
+
 # drug_reference.summarize가 쓰는 '성분: {ingredient}' 다음 칸 머리말 (또는 글 끝)
 _REFERENCE_INGREDIENT = re.compile(r"성분: (.+?)(?= (?:효능|주의|연령 금기(?:\(DUR\))?|흔한 부작용|보관):|$)")
 
@@ -210,6 +271,9 @@ def generate_guide(
     if references is None:  # 넘겨받은 게 없으면 약 정보 파일에서 찾는다 (RAG, GUIDE-004)
         references, guessed_ids = references_and_guessed_ids(meds)
     meds = fill_missing_ingredients(meds, references, guessed_ids)
+    allergies = allergy_list(child.get("allergies"))
+    # 계란·페닐케톤뇨증·과당불내성처럼 식약처 허가정보(첨가제·허가 문장)로 확인하는 알레르기가 있으면 약마다 허가정보를 붙인다
+    meds = attach_allergy_facts(meds, allergies)
     guide = generate(
         call_llm=call_llm,
         child=child,
@@ -224,8 +288,14 @@ def generate_guide(
     # 처방전 용법에 인쇄된 보관(냉장보관 등)과 다른 보관 온도 문장은 뺀다 (보관 칸 자체는 normalize_medication이 채운다)
     guide = drop_storage_sentences_unlike_usage(guide, meds)
     guide = drop_storage_from_cautions(guide, meds)
-    allergies = allergy_list(child.get("allergies"))
-    guide = drop_unsupported_allergy_reasons(guide, allergies, references, set(allergy_flags(allergies, meds)))
+    guide = fix_drowsiness_and_driving(guide)
+    guide = drop_unsupported_allergy_reasons(
+        guide,
+        allergies,
+        references,
+        allergy_rule_medication_ids(allergies, meds),
+        code_reasons=allergy_flags(allergies, meds),
+    )
     guide = drop_prescribed_conditions(guide)
     age_months = prepare_child(child, prescription.get("prescription_date"))["age_months"]
     guide = drop_inapplicable_age_conditions(guide, age_months)
@@ -461,12 +531,38 @@ def _reason_parts(reason: str | None) -> list[str]:
     return [p.strip() for p in (reason or "").split(REASON_SEP) if p.strip()]
 
 
+# 코드 규칙 이유의 머리말: '이부프로펜 알레르기: …' (generator.allergy_flags가 '{머리말}: {이유}'로 만든다)
+_REASON_HEAD = re.compile(r"([^:;]{1,30}):\s+(.+)")
+
+
+def _shorter_forms(reason: str) -> list[str]:
+    """이유 하나 → 자리가 모자랄 때 차례로 넣어 볼 모양. 머리말이 있는 이유('○○ 알레르기: 문장. 문장.')는
+    머리말 + 첫 문장 → 머리말만으로 줄인다. 머리말이 없는 이유는 줄이지 않는다.
+
+    DUR·공식 정보 없음 짧은 문구(약 22자) 뒤에 긴 알레르기 이유가 통째로 빠지던 문제 (PR #88과 합쳐 본 2026-12-03 점검):
+    '식약처 DUR 12세 미만 연령 금기예요; 과당불내성: 식약처 허가정보 첨가제에 D-소르비톨액이 있어요.'처럼 줄여서 남긴다.
+    """
+    m = _REASON_HEAD.fullmatch(reason)
+    if not m:
+        return [reason]
+    head, body = m.group(1).strip(), m.group(2).strip()
+    first = _SENTENCE_END.split(body, maxsplit=1)[0]
+    return list(dict.fromkeys([reason, f"{head}: {first}", head]))
+
+
 def _join_reasons(parts: list[str]) -> str:
-    """이유들을 앞에서부터 80자 안에 들어가는 만큼 잇는다. 같은 이유는 한 번만. 첫 이유는 길어도 둔다."""
+    """이유들을 앞에서부터 80자 안에 들어가는 만큼 잇는다. 같은 이유는 한 번만. 첫 이유는 길어도 둔다.
+
+    뒤 이유가 그대로 들어가지 않으면 _shorter_forms로 줄여서 넣어 본다 (알레르기 같은 코드 규칙 이유가 빠지지 않게).
+    """
     out: list[str] = []
     for p in dict.fromkeys(parts):
-        if not out or len(REASON_SEP.join([*out, p])) <= REASON_MAX:
+        if not out:
             out.append(p)
+            continue
+        fit = next((f for f in _shorter_forms(p) if len(REASON_SEP.join([*out, f])) <= REASON_MAX), None)
+        if fit and fit not in out:
+            out.append(fit)
     return REASON_SEP.join(out)
 
 
@@ -552,6 +648,92 @@ def drop_storage_from_cautions(guide: dict[str, Any], medications: list[dict[str
     return guide
 
 
+# 졸음·운전 (평가 P5·P1). 프롬프트로 막아도 RAG 약 문서의 '졸릴 수 있어요'를 LLM이 먹이는 법 칸에 옮기고
+# '운전은 하지 않아요'를 덧붙였다 (RAG 전후 평가 2026-12-03: P5 2→24, P1 2→10 / 135개)
+DRIVING_WORD = "운전"
+# 졸음 낱말: '졸리·졸릴·졸려·졸린·졸음·졸림'. '졸' 한 글자로 보면 '졸도'(경련이나 졸도하면 병원)까지 옮겨졌다 (PR #91 리뷰)
+DROWSY = re.compile(r"졸(?:리|릴|려|린|음|림)")
+DIZZY = re.compile(r"어지러|어지럼")
+# '운전' 문장이 졸음·어지러움 안내였을 때 대신 남기는 문장 (나이와 상관없는 말투)
+DROWSY_SENTENCE = "졸릴 수 있어요."
+DIZZY_SENTENCE = "어지러울 수 있어요."
+
+
+def _without_driving(text: str | None) -> str | None:
+    """'운전'이 든 문장을 뺀다. 졸음·어지러움 안내였으면 '졸릴 수 있어요.'·'어지러울 수 있어요.'로 바꿔 남긴다.
+
+    남는 문장이 없으면 None.
+    """
+    if not text or DRIVING_WORD not in text:
+        return text
+    kept: list[str] = []
+    for sentence in _SENTENCE_END.split(text):
+        if DRIVING_WORD not in sentence:
+            kept.append(sentence)
+            continue
+        # '어지러울 수 있으니 운전이나 기계 조작은 피하세요'도 어지러움 안내는 남긴다 (PR #91 리뷰)
+        if DROWSY.search(sentence):
+            kept.append(DROWSY_SENTENCE)
+        if DIZZY.search(sentence):
+            kept.append(DIZZY_SENTENCE)
+    return " ".join(dict.fromkeys(k for k in kept if k.strip())).strip() or None
+
+
+def _list_without_driving(items: list[str] | None) -> list[str]:
+    return [t for t in (_without_driving(i) for i in items or []) if t]
+
+
+def _card_without_driving(card: dict[str, Any]) -> None:
+    for key in ("how_to_give", "cautions", "common_side_effects"):
+        if card.get(key):
+            card[key] = _list_without_driving(card[key])
+    check = card.get("pharmacist_check") or {}
+    if check.get("reason"):
+        check["reason"] = _without_driving(check["reason"]) or check["reason"]
+
+
+def _move_drowsy_to_cautions(card: dict[str, Any]) -> None:
+    how = card.get("how_to_give") or []
+    drowsy = [t for t in how if DROWSY.search(t)]
+    rest = [t for t in how if not DROWSY.search(t)]
+    if not drowsy or not rest:  # 먹이는 법이 졸음 문장뿐이면 칸이 비지 않게 둔다
+        return
+    card["how_to_give"] = rest
+    cautions = list(card.get("cautions") or [])
+    if not any(DROWSY.search(c) for c in cautions):
+        cautions = (
+            [*cautions[: MAX_CAUTIONS - 1], drowsy[0]]
+            if len(cautions) >= MAX_CAUTIONS
+            else [
+                *cautions,
+                drowsy[0],
+            ]
+        )
+    card["cautions"] = cautions
+
+
+def fix_drowsiness_and_driving(guide: dict[str, Any]) -> dict[str, Any]:
+    """졸음 안내는 주의 칸에만, '운전'은 어디에도 쓰지 않는다 (프롬프트 규칙을 코드로 지킨다).
+
+    1) '운전'이 든 문장은 뺀다 (요약·약 카드·약사 확인 이유·생활 안내 메모). 아이 가이드에 맞지 않는 말이다.
+       '졸릴 수 있으니 약을 먹은 뒤 운전은 하지 않아요'처럼 졸음 안내였으면 '졸릴 수 있어요.'만 남긴다.
+    2) 먹이는 법 칸의 졸음 문장은 주의 칸으로 옮긴다. 주의 칸에 이미 졸음 문장이 있으면 옮기지 않고 뺀다.
+       주의 칸이 가득(4개)이면 마지막 주의를 졸음 문장으로 바꾼다 (약 문서에 있는 부작용 안내라 남긴다).
+       먹이는 법이 졸음 문장뿐이면 칸이 비지 않게 그대로 둔다.
+    """
+    summary = guide.get("summary")
+    if summary:
+        guide["summary"] = _without_driving(summary) or summary
+    for card in guide.get("medications", []):
+        _card_without_driving(card)
+        _move_drowsy_to_cautions(card)
+    for sec in (guide.get("home_care") or {}).get("sections", []):
+        for item in sec.get("items", []):
+            if item.get("personal_note"):
+                item["personal_note"] = _without_driving(item["personal_note"])
+    return guide
+
+
 AS_NEEDED_LIMIT_REASON = "필요할 때 먹이는 간격과 하루 최대 횟수를 약사에게 확인해 주세요."  # 80자 이내
 
 
@@ -631,26 +813,41 @@ _DRUG_ALLERGY_WORDS = ("알레르기", "과민")
 
 
 def drop_unsupported_allergy_reasons(
-    guide: dict[str, Any], allergies: list[str], references: dict[int, str], rule_medication_ids: set[int]
+    guide: dict[str, Any],
+    allergies: list[str],
+    references: dict[int, str],
+    rule_medication_ids: set[int],
+    code_reasons: dict[int, str] | None = None,
 ) -> dict[str, Any]:
     """LLM이 근거 없이 붙인 알레르기 약사 확인 이유를 뺀다 (페니실린 알레르기인데 지사제·정장제에도 붙던 문제).
 
-    알레르기 이야기가 든 이유는 ① 코드 알레르기 규칙(ALLERGY_RULES)에 걸린 약이거나
+    알레르기 이야기가 든 이유는 ① 코드 알레르기 규칙(ALLERGY_RULES·식약처 허가정보 확인)에 걸린 약이거나
     ② 그 약의 참고자료에 아이 알레르기 낱말이 직접 있거나, 참고자료 성분(영어 key)에 그 알레르기 성분이 들어 있을 때만
     남긴다 (성분 비교는 알레르기 규칙과 같은 generator.allergy_entry_hits_ingredient). 남는 이유가 없으면 약사 확인을 끈다.
     아이 알레르기 이름 없이 '알레르기'만 든 이유는 일반 약 알레르기 확인으로 보고, 참고자료에 알레르기·과민 내용이 있으면 남긴다.
+    rule_medication_ids: 규칙에 걸린 약 (generator.allergy_rule_medication_ids — '확인 못 함' 안내만 붙은 약은 빠짐).
+    code_reasons: 코드가 붙인 알레르기 이유 (generator.allergy_flags). '계란: 앱이 이 약의 첨가제를 확인하지 못했어요'처럼
+    알레르기 이름이 든 코드 이유는 참고자료에 그 낱말이 없어도 남긴다 (LLM 이유만 거른다).
     """
     words = [a for a in allergies if a]
     if not words:
         return guide
+    code_reasons = code_reasons or {}
     for card in guide.get("medications", []):
         mid = card.get("medication_id")
         if mid in rule_medication_ids:
             continue
         ref = references.get(mid, "")
         ref_ingredient = ingredient_from_reference(ref)
+        code = code_reasons.get(mid)
+        # assemble()이 80자로 자른 첫 이유도 코드 이유로 본다
+        own = {code, code[:REASON_MAX].strip()} if code else set()
 
-        def supported(part: str, ref: str = ref, ref_ingredient: str | None = ref_ingredient) -> bool:
+        def supported(
+            part: str, ref: str = ref, ref_ingredient: str | None = ref_ingredient, own: set[str] = own
+        ) -> bool:
+            if part in own:
+                return True  # 코드가 붙인 이유 ('확인 못 함' 안내)
             named = [a for a in words if a in part]
             if named:  # 아이 알레르기를 콕 집은 이유: 약 정보에 그 알레르기(글자 또는 같은 성분)가 있어야 남긴다
                 # 참고자료 성분은 영어(ibuprofen)라 한글 알레르기(이부프로펜)는 성분 key로도 본다 (2026-12-03 점검)
@@ -666,7 +863,7 @@ def drop_unsupported_allergy_reasons(
 
 
 def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_allergies: list[str]) -> dict[str, Any]:
-    """알레르기 규칙(ALLERGY_RULES)에 걸린 약은 코드 문장을 주의 맨 앞에 넣는다 (앱 테스트 12-02, 페니실린 알레르기).
+    """알레르기 규칙(ALLERGY_RULES·식약처 허가정보 확인)에 걸린 약은 코드 문장을 주의 맨 앞에 넣는다 (앱 테스트 12-02).
 
     LLM은 '페니실린 알레르기가 있으니 두드러기가 생기면 멈추고 진료받아요'처럼 먹어도 된다는 전제로 써서,
     그 카드에서 걸린 알레르기나 '알레르기'를 말하는 LLM 주의 문장은 뺀다.

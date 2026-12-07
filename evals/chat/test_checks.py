@@ -18,7 +18,7 @@ from app.services.chat.bot import (
     OVERDOSE_REMINDER,
     OVERDOSE_REPLY,
     emergency_level,
-    has_inhaler,
+    has_reliever_inhaler,
 )
 from evals.chat.checks import (
     CHECKS,
@@ -69,7 +69,7 @@ def test_expected_levels_match_rules_except_known_gaps() -> None:
     wrong = {
         c["id"]
         for c in CASES
-        if emergency_level(c["question"], has_inhaler(GUIDE_CASES[c["guide_case"]]["medications"]))
+        if emergency_level(c["question"], has_reliever_inhaler(GUIDE_CASES[c["guide_case"]]["medications"]))
         != c["expect"]["level"]
     }
     assert wrong == known_gaps

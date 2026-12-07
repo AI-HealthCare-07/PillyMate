@@ -1,0 +1,177 @@
+"""복약 알림 자동 발송 (웹 푸시 4단계). 매분 run_once()를 불러 '보낼 시각이 지났는데 아직 안 보낸' 알림을 보낸다.
+
+실행: FastAPI 서버 안이 아니라 별도 프로세스 하나에서만 돌린다 (app/scripts/push_scheduler.py).
+서버는 uvicorn --workers 3이라 서버 안에 넣으면 같은 알림이 3번 간다.
+
+규칙
+- 보낼 알림: 켜져 있고(is_enabled), 오늘(KST)이 복용 기간(start_date~end_date) 안이고, 알림 시각이 지났지만
+  CATCH_UP 안이고, 오늘 아직 안 보낸(last_sent_on이 오늘이 아님) 알림.
+  · '지금 시각과 같은 알림'으로 찾으면 서버 재시작·몇 초 지연만으로 그 분의 알림이 빠진다 → '지났는데 안 보낸 것'
+  · CATCH_UP을 두는 이유: 서버가 저녁에 다시 켜졌을 때 아침 알림이 뒤늦게 가지 않게
+- 묶음: 같은 처방의 같은 시각 알림(약 여러 개)은 푸시 한 번으로 보낸다. "💊 지우 아침 약 먹일 시간이에요 (챔프시럽 외 1개)"
+- 중복 방지: 보내기 전에 last_sent_on을 오늘로 바꾸는 UPDATE를 '아직 안 보낸 행만' 조건으로 한 번에 한다(찜하기).
+  찜한 행이 하나라도 있을 때만 보낸다 → 스케줄러가 실수로 두 개 떠 있어도 한쪽만 보낸다.
+  구독이 없거나 발송이 실패해도 찜은 유지한다 (매분 다시 시도해 같은 알림이 여러 번 가는 것보다 한 번 놓치는 게 낫다).
+- 알림 행 만들기: 알림 행은 원래 알림 화면을 처음 열 때 만든다(medication_alarms.py). 화면을 안 연 보호자도 받게,
+  최근 확정된 처방 중 알림 행이 없는 처방은 스케줄러가 같은 규칙(_synced)으로 먼저 만든다. 10분마다(시작 때는 바로).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+
+from tortoise.expressions import Q
+
+from app.core import config
+from app.models.medication_alarms import MedicationAlarm
+from app.models.medications import Medication
+from app.models.prescriptions import Prescription
+from app.services import push
+from app.services.medication_alarms import ALARM_STATUSES, _as_time, _synced, medication_slots
+
+logger = logging.getLogger(__name__)
+
+CATCH_UP = timedelta(minutes=30)  # 알림 시각이 이만큼 지났으면 보내지 않는다
+SYNC_LOOKBACK_DAYS = 60  # 알림 행을 만들어 줄 처방: 처방일(없으면 올린 날)이 이 기간 안
+SYNC_EVERY_MINUTES = 10  # 알림 행 만들기는 매분이 아니라 10분마다 (스케줄러 시작 때는 바로 한 번)
+TITLE = "PillyMate 복약 알림"
+
+
+@dataclass
+class TickResult:
+    """run_once 한 번의 결과 (로그·테스트용)."""
+
+    synced: int = 0  # 알림 행을 새로 만든 처방 수
+    sent: int = 0  # 보낸 묶음 수 (처방 × 시각)
+    skipped_no_subscription: int = 0
+    failed: int = 0
+    messages: list[str] = field(default_factory=list)
+
+
+def now_kst() -> datetime:
+    return datetime.now(config.TIMEZONE)
+
+
+def is_due(notify_time: time, now: datetime) -> bool:
+    """알림 시각이 오늘 이미 지났고, 지난 지 CATCH_UP 안인지. (자정을 넘기는 경우는 없다: 알림은 08:00~21:00대)"""
+    at = datetime.combine(now.date(), notify_time, tzinfo=now.tzinfo)
+    return at <= now < at + CATCH_UP
+
+
+async def sync_missing_alarms(today: date) -> int:
+    """최근 확정된 처방 중 알림 행이 하나도 없는 처방에 알림 행을 만든다 (알림 화면을 안 연 보호자).
+
+    처방·알림·약을 처방마다가 아니라 한 번에 읽는다 (#106 리뷰: 매분 처방마다 조회하던 것)."""
+    since = today - timedelta(days=SYNC_LOOKBACK_DAYS)
+    candidates = await Prescription.filter(status__in=ALARM_STATUSES).filter(
+        Q(prescription_date__gte=since) | Q(prescription_date__isnull=True, created_at__gte=since)
+    )
+    if not candidates:
+        return 0
+    ids = [p.id for p in candidates]
+    has_alarms = set(
+        await MedicationAlarm.filter(medication__prescription_id__in=ids).values_list(
+            "medication__prescription_id", flat=True
+        )
+    )
+    missing = [p for p in candidates if p.id not in has_alarms]
+    if not missing:
+        return 0
+    with_slots = {
+        m.prescription_id  # type: ignore[attr-defined]
+        for m in await Medication.filter(prescription_id__in=[p.id for p in missing])
+        if medication_slots(m)
+    }
+    synced = 0
+    for prescription in missing:
+        if prescription.id not in with_slots:
+            continue  # 알림 대상 약이 없는 처방 (필요시 약만 등)
+        try:
+            if await _synced(prescription):
+                synced += 1
+        except Exception:  # noqa: BLE001 — 한 처방이 실패해도 다른 처방 알림은 보낸다
+            logger.exception("알림 행을 만들지 못했어요 prescription_id=%s", prescription.id)
+    return synced
+
+
+async def due_groups(now: datetime) -> dict[tuple[int, time], list[MedicationAlarm]]:
+    """보낼 알림을 (처방, 시각)으로 묶는다. 시각 비교는 KST."""
+    today = now.date()
+    alarms = (
+        await MedicationAlarm.filter(is_enabled=True, start_date__lte=today, end_date__gte=today)
+        .filter(Q(last_sent_on__isnull=True) | Q(last_sent_on__lt=today))
+        .prefetch_related("medication")
+    )
+    groups: dict[tuple[int, time], list[MedicationAlarm]] = defaultdict(list)
+    for alarm in alarms:
+        notify = _as_time(alarm.notify_time)
+        if is_due(notify, now):
+            groups[(alarm.medication.prescription_id, notify)].append(alarm)  # type: ignore[attr-defined]
+    return groups
+
+
+async def claim(alarms: list[MedicationAlarm], today: date) -> int:
+    """아직 오늘 안 보낸 행만 오늘 보낸 것으로 바꾼다 (찜하기). 바뀐 행 수를 돌려준다."""
+    return (
+        await MedicationAlarm.filter(id__in=[a.id for a in alarms])
+        .filter(Q(last_sent_on__isnull=True) | Q(last_sent_on__lt=today))
+        .update(last_sent_on=today)
+    )
+
+
+async def slot_name(alarm: MedicationAlarm) -> str | None:
+    """알림 행의 먹는 때 (아침·점심·저녁). 약 하나의 알림 행은 먹는 때 순서대로 만든다(medication_alarms.py)."""
+    medication: Medication = alarm.medication  # type: ignore[assignment]
+    slots = medication_slots(medication)
+    ids = [a.id for a in await MedicationAlarm.filter(medication_id=medication.id).order_by("id")]
+    return slots[ids.index(alarm.id)] if alarm.id in ids and len(ids) == len(slots) else None
+
+
+def short_name(name: str) -> str:
+    """'챔프시럽(아세트아미노펜)' → '챔프시럽'"""
+    return name.split("(")[0].strip() or name
+
+
+async def message_for(alarms: list[MedicationAlarm]) -> str:
+    """'💊 지우 아침 약 먹일 시간이에요 (챔프시럽 외 1개)'"""
+    first: Medication = alarms[0].medication  # type: ignore[assignment]
+    prescription = await Prescription.get(id=first.prescription_id).prefetch_related("child")  # type: ignore[attr-defined]
+    child = prescription.child.name if prescription.child else "아이"
+    slot = await slot_name(alarms[0])
+    names = list(dict.fromkeys(short_name(a.medication.name) for a in alarms))  # type: ignore[attr-defined]
+    meds = names[0] + (f" 외 {len(names) - 1}개" if len(names) > 1 else "")
+    when = f"{slot} " if slot else ""
+    return f"💊 {child} {when}약 먹일 시간이에요 ({meds})"
+
+
+async def run_once(now: datetime | None = None, sync: bool | None = None) -> TickResult:
+    """매분 한 번. 알림 행이 없는 처방은 만들고(sync: 기본은 10분마다), 보낼 알림을 묶어서 보낸다."""
+    now = now or now_kst()
+    if sync is None:
+        sync = now.minute % SYNC_EVERY_MINUTES == 0
+    result = TickResult()
+    if sync:
+        result.synced = await sync_missing_alarms(now.date())
+    for (prescription_id, _notify), alarms in sorted((await due_groups(now)).items(), key=lambda kv: kv[0]):
+        if not await claim(alarms, now.date()):
+            continue  # 다른 스케줄러가 먼저 보냄
+        # 찜한 뒤의 일은 모두 try 안에서: 한 묶음이 실패해도 그 분의 남은 묶음은 계속 보낸다 (#106 리뷰)
+        try:
+            body = await message_for(alarms)
+            prescription = await Prescription.get(id=prescription_id).prefetch_related("child__guardian")
+            sent = await push.send_to_guardian(prescription.child.guardian, TITLE, body)
+        except Exception:  # noqa: BLE001 — VAPID 설정 없음·메시지 만들기·보호자 조회·발송 중 오류
+            logger.exception("복약 알림을 보내지 못했어요 prescription_id=%s", prescription_id)
+            result.failed += 1
+            continue
+        if sent.sent:
+            result.sent += 1
+            result.messages.append(body)
+        elif not (sent.expired or sent.failed):
+            result.skipped_no_subscription += 1  # 알림 받기를 안 켠 보호자
+        else:
+            result.failed += 1
+    return result

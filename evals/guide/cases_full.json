@@ -1,0 +1,4958 @@
+[
+ {
+  "id": "rx001",
+  "tags": [
+   "cold_bronchitis",
+   "청소년",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2013-08-19",
+   "weight_kg": 40.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 1,
+   "prescription_date": "2026-10-30",
+   "diagnosis_user_input": "감기",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "유한아세트아미노펜정500밀리그램",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   },
+   {
+    "medication_id": 2,
+    "name": "팜젠암브록솔염산염정30mg",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식후"
+   },
+   {
+    "medication_id": 3,
+    "name": "레브로콜정60밀리그램(레보드로프로피진)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx002",
+  "tags": [
+   "conjunctivitis",
+   "학령기",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2016-09-06",
+   "weight_kg": 40.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 2,
+   "prescription_date": "2026-10-25",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 4,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx003",
+  "tags": [
+   "conjunctivitis",
+   "청소년",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2008-10-24",
+   "weight_kg": 54.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 3,
+   "prescription_date": "2026-10-11",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈이 충혈됨"
+  },
+  "medications": [
+   {
+    "medication_id": 5,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx004",
+  "tags": [
+   "cold_bronchitis",
+   "학령기"
+  ],
+  "child": {
+   "birth_date": "2016-01-01",
+   "weight_kg": 32.7,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 4,
+   "prescription_date": "2026-10-30",
+   "diagnosis_user_input": "기침감기",
+   "symptom_notes": "밤에 기침이 심함"
+  },
+  "medications": [
+   {
+    "medication_id": 6,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx005",
+  "tags": [
+   "conjunctivitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2025-01-20",
+   "weight_kg": 9.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 5,
+   "prescription_date": "2026-11-05",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 7,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx006",
+  "tags": [
+   "enteritis",
+   "유아",
+   "필요시약",
+   "알레르기",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2021-03-02",
+   "weight_kg": 20.4,
+   "allergies": "계란"
+  },
+  "prescription": {
+   "prescription_id": 6,
+   "prescription_date": "2026-10-25",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 8,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 9,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   },
+   {
+    "medication_id": 10,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 6.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 6.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx007",
+  "tags": [
+   "otitis_sinusitis",
+   "학령기",
+   "필요시약",
+   "냉장",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2016-01-13",
+   "weight_kg": 31.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 7,
+   "prescription_date": "2026-11-18",
+   "diagnosis_user_input": "축농증",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 11,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 17.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   },
+   {
+    "medication_id": 12,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 9.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 10,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 9.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 13,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx008",
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2012-10-24",
+   "weight_kg": 42.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 8,
+   "prescription_date": "2026-10-28",
+   "diagnosis_user_input": "피부염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 14,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   }
+  ]
+ },
+ {
+  "id": "rx009",
+  "tags": [
+   "dermatitis",
+   "학령기",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2018-11-05",
+   "weight_kg": 35.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 9,
+   "prescription_date": "2026-11-11",
+   "diagnosis_user_input": "습진",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 15,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   },
+   {
+    "medication_id": 16,
+    "name": "세노바액(세티리진염산염)",
+    "dosage_form": "액제",
+    "route": "내복",
+    "dose_per_time": 10.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회"
+   }
+  ]
+ },
+ {
+  "id": "rx010",
+  "tags": [
+   "otitis_sinusitis",
+   "청소년",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2010-08-23",
+   "weight_kg": 61.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 10,
+   "prescription_date": "2026-11-09",
+   "diagnosis_user_input": "부비동염",
+   "symptom_notes": "누런 콧물"
+  },
+  "medications": [
+   {
+    "medication_id": 17,
+    "name": "크라맥스정625밀리그램(아목시실린-클라불란산칼륨(4:1))",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식사 시작할 때"
+   },
+   {
+    "medication_id": 18,
+    "name": "넬슨이부프로펜정200밀리그램(이부프로펜)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 10,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx011",
+  "tags": [
+   "conjunctivitis",
+   "유아",
+   "외용약",
+   "알레르기"
+  ],
+  "child": {
+   "birth_date": "2021-04-28",
+   "weight_kg": 17.2,
+   "allergies": "계란"
+  },
+  "prescription": {
+   "prescription_id": 11,
+   "prescription_date": "2026-10-28",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 19,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx012",
+  "tags": [
+   "cold_bronchitis",
+   "학령기",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2017-02-16",
+   "weight_kg": 39.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 12,
+   "prescription_date": "2026-10-18",
+   "diagnosis_user_input": "기관지염",
+   "symptom_notes": "밤에 기침이 심함"
+  },
+  "medications": [
+   {
+    "medication_id": 20,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 15.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 15.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 21,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx013",
+  "tags": [
+   "enteritis",
+   "유아"
+  ],
+  "child": {
+   "birth_date": "2020-01-11",
+   "weight_kg": 24.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 13,
+   "prescription_date": "2026-11-13",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": "토를 2번 함"
+  },
+  "medications": [
+   {
+    "medication_id": 22,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 23,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx014",
+  "tags": [
+   "enteritis",
+   "학령기"
+  ],
+  "child": {
+   "birth_date": "2017-05-22",
+   "weight_kg": 33.7,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 14,
+   "prescription_date": "2026-10-19",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": "설사를 하루 5번 함"
+  },
+  "medications": [
+   {
+    "medication_id": 24,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 25,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx015",
+  "tags": [
+   "cold_bronchitis",
+   "유아",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2023-02-28",
+   "weight_kg": 16.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 15,
+   "prescription_date": "2026-10-10",
+   "diagnosis_user_input": "기침감기",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 26,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 7.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 7.5mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 27,
+    "name": "건일레보드로프로피진시럽",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   },
+   {
+    "medication_id": 28,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 2.5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx016",
+  "tags": [
+   "otitis_sinusitis",
+   "영아",
+   "냉장"
+  ],
+  "child": {
+   "birth_date": "2026-07-02",
+   "weight_kg": 5.7,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 16,
+   "prescription_date": "2026-10-20",
+   "diagnosis_user_input": "중이염",
+   "symptom_notes": "열이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 29,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   },
+   {
+    "medication_id": 30,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   }
+  ]
+ },
+ {
+  "id": "rx017",
+  "tags": [
+   "dermatitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2021-04-15",
+   "weight_kg": 18.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 17,
+   "prescription_date": "2026-11-12",
+   "diagnosis_user_input": "아토피",
+   "symptom_notes": "긁어서 진물이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 31,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   }
+  ]
+ },
+ {
+  "id": "rx018",
+  "tags": [
+   "enteritis",
+   "유아"
+  ],
+  "child": {
+   "birth_date": "2020-08-29",
+   "weight_kg": 23.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 18,
+   "prescription_date": "2026-11-02",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": "배가 아프다고 함"
+  },
+  "medications": [
+   {
+    "medication_id": 32,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 33,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx019",
+  "tags": [
+   "otitis_sinusitis",
+   "유아",
+   "필요시약",
+   "냉장"
+  ],
+  "child": {
+   "birth_date": "2023-05-30",
+   "weight_kg": 14.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 19,
+   "prescription_date": "2026-11-19",
+   "diagnosis_user_input": "부비동염",
+   "symptom_notes": "귀를 자꾸 만짐"
+  },
+  "medications": [
+   {
+    "medication_id": 34,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 8.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   },
+   {
+    "medication_id": 35,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 5.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx020",
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약",
+   "취침전"
+  ],
+  "child": {
+   "birth_date": "2013-04-18",
+   "weight_kg": 57.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 20,
+   "prescription_date": "2026-10-16",
+   "diagnosis_user_input": "습진",
+   "symptom_notes": "팔 접히는 곳이 가려움"
+  },
+  "medications": [
+   {
+    "medication_id": 36,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   },
+   {
+    "medication_id": 37,
+    "name": "엘리델크림1%(피메크로리무스)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   },
+   {
+    "medication_id": 38,
+    "name": "알세진정10밀리그램(세티리진염산염)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   }
+  ]
+ },
+ {
+  "id": "rx021",
+  "tags": [
+   "cold_bronchitis",
+   "학령기",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2016-12-13",
+   "weight_kg": 39.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 21,
+   "prescription_date": "2026-11-02",
+   "diagnosis_user_input": "기관지염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 39,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 15.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 15.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 40,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx022",
+  "tags": [
+   "conjunctivitis",
+   "학령기",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2017-03-29",
+   "weight_kg": 32.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 22,
+   "prescription_date": "2026-10-21",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 41,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx023",
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2011-11-13",
+   "weight_kg": 43.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 23,
+   "prescription_date": "2026-10-13",
+   "diagnosis_user_input": "피부염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 42,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   }
+  ]
+ },
+ {
+  "id": "rx024",
+  "tags": [
+   "enteritis",
+   "유아",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2023-06-18",
+   "weight_kg": 14.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 24,
+   "prescription_date": "2026-11-14",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 43,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 44,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx025",
+  "tags": [
+   "otitis_sinusitis",
+   "영아",
+   "냉장"
+  ],
+  "child": {
+   "birth_date": "2026-07-30",
+   "weight_kg": 6.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 25,
+   "prescription_date": "2026-11-05",
+   "diagnosis_user_input": "축농증",
+   "symptom_notes": "귀를 자꾸 만짐"
+  },
+  "medications": [
+   {
+    "medication_id": 45,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 4.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   }
+  ]
+ },
+ {
+  "id": "rx026",
+  "tags": [
+   "enteritis",
+   "청소년"
+  ],
+  "child": {
+   "birth_date": "2009-01-17",
+   "weight_kg": 81.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 26,
+   "prescription_date": "2026-11-18",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": "설사를 하루 5번 함"
+  },
+  "medications": [
+   {
+    "medication_id": 46,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   }
+  ]
+ },
+ {
+  "id": "rx027",
+  "tags": [
+   "conjunctivitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2022-09-30",
+   "weight_kg": 18.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 27,
+   "prescription_date": "2026-10-21",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈이 충혈됨"
+  },
+  "medications": [
+   {
+    "medication_id": 47,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx028",
+  "tags": [
+   "cold_bronchitis",
+   "학령기"
+  ],
+  "child": {
+   "birth_date": "2014-09-07",
+   "weight_kg": 54.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 28,
+   "prescription_date": "2026-10-24",
+   "diagnosis_user_input": "코감기",
+   "symptom_notes": "콧물이 많음"
+  },
+  "medications": [
+   {
+    "medication_id": 48,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx029",
+  "tags": [
+   "conjunctivitis",
+   "청소년",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2013-08-12",
+   "weight_kg": 56.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 29,
+   "prescription_date": "2026-10-15",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 49,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx030",
+  "tags": [
+   "cold_bronchitis",
+   "청소년",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2013-06-30",
+   "weight_kg": 46.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 30,
+   "prescription_date": "2026-10-10",
+   "diagnosis_user_input": "편도염",
+   "symptom_notes": "밤에 기침이 심함"
+  },
+  "medications": [
+   {
+    "medication_id": 50,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 11.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 11.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 51,
+    "name": "레브로콜정60밀리그램(레보드로프로피진)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx031",
+  "tags": [
+   "cold_bronchitis",
+   "청소년",
+   "필요시약",
+   "취침전"
+  ],
+  "child": {
+   "birth_date": "2011-03-18",
+   "weight_kg": 59.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 31,
+   "prescription_date": "2026-10-26",
+   "diagnosis_user_input": "코감기",
+   "symptom_notes": "밤에 기침이 심함"
+  },
+  "medications": [
+   {
+    "medication_id": 52,
+    "name": "유한아세트아미노펜정500밀리그램",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   },
+   {
+    "medication_id": 53,
+    "name": "팜젠암브록솔염산염정30mg",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식후"
+   },
+   {
+    "medication_id": 54,
+    "name": "레브로콜정60밀리그램(레보드로프로피진)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   },
+   {
+    "medication_id": 55,
+    "name": "알세진정10밀리그램(세티리진염산염)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   }
+  ]
+ },
+ {
+  "id": "rx032",
+  "tags": [
+   "otitis_sinusitis",
+   "유아",
+   "필요시약",
+   "냉장"
+  ],
+  "child": {
+   "birth_date": "2021-06-01",
+   "weight_kg": 17.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 32,
+   "prescription_date": "2026-10-18",
+   "diagnosis_user_input": "귀에 물이 참",
+   "symptom_notes": "누런 콧물"
+  },
+  "medications": [
+   {
+    "medication_id": 56,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 9.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   },
+   {
+    "medication_id": 57,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 7.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 7.5mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx033",
+  "tags": [
+   "conjunctivitis",
+   "학령기",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2017-05-20",
+   "weight_kg": 35.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 33,
+   "prescription_date": "2026-10-24",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 58,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx034",
+  "tags": [
+   "conjunctivitis",
+   "유아",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2020-08-12",
+   "weight_kg": 22.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 34,
+   "prescription_date": "2026-11-06",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 59,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx035",
+  "tags": [
+   "enteritis",
+   "청소년",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2010-11-26",
+   "weight_kg": 64.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 35,
+   "prescription_date": "2026-10-22",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 60,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   }
+  ]
+ },
+ {
+  "id": "rx036",
+  "tags": [
+   "enteritis",
+   "청소년",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2013-09-13",
+   "weight_kg": 39.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 36,
+   "prescription_date": "2026-10-31",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 61,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 62,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   }
+  ]
+ },
+ {
+  "id": "rx037",
+  "tags": [
+   "conjunctivitis",
+   "청소년",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2009-07-10",
+   "weight_kg": 52.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 37,
+   "prescription_date": "2026-11-09",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 63,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx038",
+  "tags": [
+   "conjunctivitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2024-09-09",
+   "weight_kg": 13.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 38,
+   "prescription_date": "2026-11-05",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 64,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx039",
+  "tags": [
+   "conjunctivitis",
+   "유아",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2023-03-19",
+   "weight_kg": 13.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 39,
+   "prescription_date": "2026-11-13",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 65,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx040",
+  "tags": [
+   "cold_bronchitis",
+   "학령기",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2019-09-24",
+   "weight_kg": 20.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 40,
+   "prescription_date": "2026-10-15",
+   "diagnosis_user_input": "기관지염",
+   "symptom_notes": "열이 38도 넘게 남"
+  },
+  "medications": [
+   {
+    "medication_id": 66,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 9.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 9.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 67,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   },
+   {
+    "medication_id": 68,
+    "name": "건일레보드로프로피진시럽",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx041",
+  "tags": [
+   "otitis_sinusitis",
+   "학령기",
+   "냉장"
+  ],
+  "child": {
+   "birth_date": "2018-11-16",
+   "weight_kg": 23.7,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 41,
+   "prescription_date": "2026-11-05",
+   "diagnosis_user_input": "중이염",
+   "symptom_notes": "열이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 69,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 13.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   },
+   {
+    "medication_id": 70,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx042",
+  "tags": [
+   "enteritis",
+   "유아"
+  ],
+  "child": {
+   "birth_date": "2022-11-07",
+   "weight_kg": 15.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 42,
+   "prescription_date": "2026-11-01",
+   "diagnosis_user_input": "설사",
+   "symptom_notes": "설사를 하루 5번 함"
+  },
+  "medications": [
+   {
+    "medication_id": 71,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 72,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx043",
+  "tags": [
+   "cold_bronchitis",
+   "유아",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2025-08-12",
+   "weight_kg": 10.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 43,
+   "prescription_date": "2026-11-18",
+   "diagnosis_user_input": "편도염",
+   "symptom_notes": "밤에 기침이 심함"
+  },
+  "medications": [
+   {
+    "medication_id": 73,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 4.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 4.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx044",
+  "tags": [
+   "dermatitis",
+   "유아",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2025-04-18",
+   "weight_kg": 10.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 44,
+   "prescription_date": "2026-10-13",
+   "diagnosis_user_input": "접촉성 피부염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 74,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   }
+  ]
+ },
+ {
+  "id": "rx045",
+  "tags": [
+   "otitis_sinusitis",
+   "학령기",
+   "필요시약",
+   "냉장"
+  ],
+  "child": {
+   "birth_date": "2019-02-10",
+   "weight_kg": 21.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 45,
+   "prescription_date": "2026-10-16",
+   "diagnosis_user_input": "축농증",
+   "symptom_notes": "열이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 75,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 12.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   },
+   {
+    "medication_id": 76,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 7.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 7.5mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx046",
+  "tags": [
+   "enteritis",
+   "유아",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2023-05-19",
+   "weight_kg": 15.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 46,
+   "prescription_date": "2026-10-11",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": "토를 2번 함"
+  },
+  "medications": [
+   {
+    "medication_id": 77,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 78,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 6.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 6.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx047",
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약",
+   "취침전"
+  ],
+  "child": {
+   "birth_date": "2011-07-31",
+   "weight_kg": 50.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 47,
+   "prescription_date": "2026-10-24",
+   "diagnosis_user_input": "접촉성 피부염",
+   "symptom_notes": "팔 접히는 곳이 가려움"
+  },
+  "medications": [
+   {
+    "medication_id": 79,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   },
+   {
+    "medication_id": 80,
+    "name": "알세진정10밀리그램(세티리진염산염)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   }
+  ]
+ },
+ {
+  "id": "rx048",
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2008-05-10",
+   "weight_kg": 48.7,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 48,
+   "prescription_date": "2026-11-13",
+   "diagnosis_user_input": "습진",
+   "symptom_notes": "팔 접히는 곳이 가려움"
+  },
+  "medications": [
+   {
+    "medication_id": 81,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   }
+  ]
+ },
+ {
+  "id": "rx049",
+  "tags": [
+   "enteritis",
+   "유아",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2023-12-22",
+   "weight_kg": 14.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 49,
+   "prescription_date": "2026-11-11",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": "배가 아프다고 함"
+  },
+  "medications": [
+   {
+    "medication_id": 82,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 83,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   },
+   {
+    "medication_id": 84,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 5.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx050",
+  "tags": [
+   "otitis_sinusitis",
+   "청소년",
+   "취침전"
+  ],
+  "child": {
+   "birth_date": "2013-01-19",
+   "weight_kg": 57.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 50,
+   "prescription_date": "2026-10-17",
+   "diagnosis_user_input": "부비동염",
+   "symptom_notes": "누런 콧물"
+  },
+  "medications": [
+   {
+    "medication_id": 85,
+    "name": "크라맥스정625밀리그램(아목시실린-클라불란산칼륨(4:1))",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식사 시작할 때"
+   },
+   {
+    "medication_id": 86,
+    "name": "알세진정10밀리그램(세티리진염산염)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   },
+   {
+    "medication_id": 87,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   }
+  ]
+ },
+ {
+  "id": "rx051",
+  "tags": [
+   "otitis_sinusitis",
+   "유아",
+   "필요시약",
+   "냉장",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2023-01-28",
+   "weight_kg": 15.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 51,
+   "prescription_date": "2026-11-02",
+   "diagnosis_user_input": "축농증",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 88,
+    "name": "광동클래리트로마이신건조시럽125mg/5mL",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 4.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 12시간 간격, 냉장 보관하지 말 것"
+   },
+   {
+    "medication_id": 89,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 5.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 90,
+    "name": "세노바액(세티리진염산염)",
+    "dosage_form": "액제",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회"
+   }
+  ]
+ },
+ {
+  "id": "rx052",
+  "tags": [
+   "cold_bronchitis",
+   "유아",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2022-01-07",
+   "weight_kg": 16.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 52,
+   "prescription_date": "2026-11-04",
+   "diagnosis_user_input": "코감기",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 91,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 6.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 6.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 92,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 2.5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   },
+   {
+    "medication_id": 93,
+    "name": "건일레보드로프로피진시럽",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx053",
+  "tags": [
+   "dermatitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2021-04-12",
+   "weight_kg": 17.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 53,
+   "prescription_date": "2026-11-13",
+   "diagnosis_user_input": "피부염",
+   "symptom_notes": "긁어서 진물이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 94,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   },
+   {
+    "medication_id": 95,
+    "name": "세노바액(세티리진염산염)",
+    "dosage_form": "액제",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회"
+   }
+  ]
+ },
+ {
+  "id": "rx054",
+  "tags": [
+   "cold_bronchitis",
+   "청소년",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2010-06-09",
+   "weight_kg": 65.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 54,
+   "prescription_date": "2026-10-27",
+   "diagnosis_user_input": "기관지염",
+   "symptom_notes": "콧물이 많음"
+  },
+  "medications": [
+   {
+    "medication_id": 96,
+    "name": "유한아세트아미노펜정500밀리그램",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   },
+   {
+    "medication_id": 97,
+    "name": "레브로콜정60밀리그램(레보드로프로피진)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   },
+   {
+    "medication_id": 98,
+    "name": "팜젠암브록솔염산염정30mg",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식후"
+   }
+  ]
+ },
+ {
+  "id": "rx055",
+  "tags": [
+   "dermatitis",
+   "학령기",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2017-02-04",
+   "weight_kg": 39.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 55,
+   "prescription_date": "2026-11-08",
+   "diagnosis_user_input": "습진",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 99,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   }
+  ]
+ },
+ {
+  "id": "rx056",
+  "tags": [
+   "enteritis",
+   "유아"
+  ],
+  "child": {
+   "birth_date": "2021-03-26",
+   "weight_kg": 19.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 56,
+   "prescription_date": "2026-11-18",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": "배가 아프다고 함"
+  },
+  "medications": [
+   {
+    "medication_id": 100,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 101,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx057",
+  "tags": [
+   "dermatitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2022-06-05",
+   "weight_kg": 18.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 57,
+   "prescription_date": "2026-10-11",
+   "diagnosis_user_input": "피부염",
+   "symptom_notes": "밤에 가려워서 깸"
+  },
+  "medications": [
+   {
+    "medication_id": 102,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   }
+  ]
+ },
+ {
+  "id": "rx058",
+  "tags": [
+   "cold_bronchitis",
+   "학령기",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2018-10-10",
+   "weight_kg": 32.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 58,
+   "prescription_date": "2026-11-16",
+   "diagnosis_user_input": "기관지염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 103,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 12.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 12.5mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 104,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx059",
+  "tags": [
+   "enteritis",
+   "유아"
+  ],
+  "child": {
+   "birth_date": "2025-03-12",
+   "weight_kg": 10.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 59,
+   "prescription_date": "2026-11-02",
+   "diagnosis_user_input": "설사",
+   "symptom_notes": "배가 아프다고 함"
+  },
+  "medications": [
+   {
+    "medication_id": 105,
+    "name": "하이드라섹산10mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·분유에 섞어"
+   },
+   {
+    "medication_id": 106,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   }
+  ]
+ },
+ {
+  "id": "rx060",
+  "tags": [
+   "enteritis",
+   "청소년",
+   "필요시약",
+   "알레르기",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2009-05-06",
+   "weight_kg": 66.0,
+   "allergies": "페니실린"
+  },
+  "prescription": {
+   "prescription_id": 60,
+   "prescription_date": "2026-11-16",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 107,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 108,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   },
+   {
+    "medication_id": 109,
+    "name": "유한아세트아미노펜정500밀리그램",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx061",
+  "tags": [
+   "otitis_sinusitis",
+   "청소년"
+  ],
+  "child": {
+   "birth_date": "2012-08-06",
+   "weight_kg": 50.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 61,
+   "prescription_date": "2026-11-18",
+   "diagnosis_user_input": "귀에 물이 참",
+   "symptom_notes": "누런 콧물"
+  },
+  "medications": [
+   {
+    "medication_id": 110,
+    "name": "일양세파클러캡슐250밀리그램",
+    "dosage_form": "캡슐",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "캡슐",
+    "daily_count": 3,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 8시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx062",
+  "tags": [
+   "conjunctivitis",
+   "학령기",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2017-04-25",
+   "weight_kg": 37.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 62,
+   "prescription_date": "2026-10-22",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 111,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx063",
+  "tags": [
+   "cold_bronchitis",
+   "청소년",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2008-05-23",
+   "weight_kg": 69.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 63,
+   "prescription_date": "2026-10-25",
+   "diagnosis_user_input": "기침감기",
+   "symptom_notes": "열이 38도 넘게 남"
+  },
+  "medications": [
+   {
+    "medication_id": 112,
+    "name": "유한아세트아미노펜정500밀리그램",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   },
+   {
+    "medication_id": 113,
+    "name": "레브로콜정60밀리그램(레보드로프로피진)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   },
+   {
+    "medication_id": 114,
+    "name": "팜젠암브록솔염산염정30mg",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식후"
+   }
+  ]
+ },
+ {
+  "id": "rx064",
+  "tags": [
+   "cold_bronchitis",
+   "유아",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2022-08-12",
+   "weight_kg": 20.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 64,
+   "prescription_date": "2026-11-10",
+   "diagnosis_user_input": "기침감기",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 115,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 6.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 6.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 116,
+    "name": "건일레보드로프로피진시럽",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   },
+   {
+    "medication_id": 117,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 2.5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx065",
+  "tags": [
+   "conjunctivitis",
+   "청소년",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2012-01-02",
+   "weight_kg": 51.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 65,
+   "prescription_date": "2026-10-17",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 118,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx066",
+  "tags": [
+   "enteritis",
+   "청소년",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2010-07-30",
+   "weight_kg": 46.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 66,
+   "prescription_date": "2026-11-05",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": "토를 2번 함"
+  },
+  "medications": [
+   {
+    "medication_id": 119,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 120,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   },
+   {
+    "medication_id": 121,
+    "name": "유한아세트아미노펜정500밀리그램",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx067",
+  "tags": [
+   "otitis_sinusitis",
+   "유아",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2023-09-23",
+   "weight_kg": 15.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 67,
+   "prescription_date": "2026-10-31",
+   "diagnosis_user_input": "부비동염",
+   "symptom_notes": "열이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 122,
+    "name": "경보세파클러건조시럽25mg/mL(세파클러수화물)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 8.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 8시간 간격"
+   },
+   {
+    "medication_id": 123,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 6.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 6.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 124,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx068",
+  "tags": [
+   "cold_bronchitis",
+   "청소년",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2009-07-01",
+   "weight_kg": 45.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 68,
+   "prescription_date": "2026-10-11",
+   "diagnosis_user_input": "편도염",
+   "symptom_notes": "목이 아프다고 함"
+  },
+  "medications": [
+   {
+    "medication_id": 125,
+    "name": "유한아세트아미노펜정500밀리그램",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   },
+   {
+    "medication_id": 126,
+    "name": "팜젠암브록솔염산염정30mg",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식후"
+   }
+  ]
+ },
+ {
+  "id": "rx069",
+  "tags": [
+   "conjunctivitis",
+   "학령기",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2014-03-23",
+   "weight_kg": 52.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 69,
+   "prescription_date": "2026-11-16",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": "눈이 충혈됨"
+  },
+  "medications": [
+   {
+    "medication_id": 127,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx070",
+  "tags": [
+   "cold_bronchitis",
+   "유아",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2021-02-26",
+   "weight_kg": 22.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 70,
+   "prescription_date": "2026-11-02",
+   "diagnosis_user_input": "기침감기",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 128,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 7.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 7.5mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 129,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   },
+   {
+    "medication_id": 130,
+    "name": "건일레보드로프로피진시럽",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx071",
+  "tags": [
+   "dermatitis",
+   "학령기",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2019-06-18",
+   "weight_kg": 26.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 71,
+   "prescription_date": "2026-10-12",
+   "diagnosis_user_input": "피부염",
+   "symptom_notes": "긁어서 진물이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 131,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   }
+  ]
+ },
+ {
+  "id": "rx072",
+  "tags": [
+   "cold_bronchitis",
+   "학령기",
+   "알레르기"
+  ],
+  "child": {
+   "birth_date": "2016-08-24",
+   "weight_kg": 30.5,
+   "allergies": "페니실린"
+  },
+  "prescription": {
+   "prescription_id": 72,
+   "prescription_date": "2026-11-13",
+   "diagnosis_user_input": "기관지염",
+   "symptom_notes": "콧물이 많음"
+  },
+  "medications": [
+   {
+    "medication_id": 132,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx073",
+  "tags": [
+   "enteritis",
+   "학령기",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2014-12-14",
+   "weight_kg": 54.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 73,
+   "prescription_date": "2026-10-22",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": "설사를 하루 5번 함"
+  },
+  "medications": [
+   {
+    "medication_id": 133,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 134,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 11.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 11.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx074",
+  "tags": [
+   "otitis_sinusitis",
+   "유아",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2020-10-23",
+   "weight_kg": 18.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 74,
+   "prescription_date": "2026-11-18",
+   "diagnosis_user_input": "부비동염",
+   "symptom_notes": "귀를 자꾸 만짐"
+  },
+  "medications": [
+   {
+    "medication_id": 135,
+    "name": "경보세파클러건조시럽25mg/mL(세파클러수화물)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 10.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 8시간 간격"
+   },
+   {
+    "medication_id": 136,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 7.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 7.5mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 137,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx075",
+  "tags": [
+   "enteritis",
+   "학령기",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2015-04-04",
+   "weight_kg": 36.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 75,
+   "prescription_date": "2026-11-11",
+   "diagnosis_user_input": "설사",
+   "symptom_notes": "배가 아프다고 함"
+  },
+  "medications": [
+   {
+    "medication_id": 138,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 139,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   },
+   {
+    "medication_id": 140,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 11.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 11.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx076",
+  "tags": [
+   "dermatitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2024-04-23",
+   "weight_kg": 13.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 76,
+   "prescription_date": "2026-11-18",
+   "diagnosis_user_input": "접촉성 피부염",
+   "symptom_notes": "팔 접히는 곳이 가려움"
+  },
+  "medications": [
+   {
+    "medication_id": 141,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   },
+   {
+    "medication_id": 142,
+    "name": "세노바액(세티리진염산염)",
+    "dosage_form": "액제",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회"
+   }
+  ]
+ },
+ {
+  "id": "rx077",
+  "tags": [
+   "conjunctivitis",
+   "학령기",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2015-07-30",
+   "weight_kg": 37.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 77,
+   "prescription_date": "2026-11-05",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈이 충혈됨"
+  },
+  "medications": [
+   {
+    "medication_id": 143,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx078",
+  "tags": [
+   "otitis_sinusitis",
+   "유아",
+   "필요시약",
+   "냉장"
+  ],
+  "child": {
+   "birth_date": "2022-06-01",
+   "weight_kg": 16.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 78,
+   "prescription_date": "2026-10-19",
+   "diagnosis_user_input": "부비동염",
+   "symptom_notes": "밤에 보챔"
+  },
+  "medications": [
+   {
+    "medication_id": 144,
+    "name": "광동클래리트로마이신건조시럽125mg/5mL",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 12시간 간격, 냉장 보관하지 말 것"
+   },
+   {
+    "medication_id": 145,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 7.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 7.5mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx079",
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2013-05-01",
+   "weight_kg": 44.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 79,
+   "prescription_date": "2026-11-05",
+   "diagnosis_user_input": "습진",
+   "symptom_notes": "밤에 가려워서 깸"
+  },
+  "medications": [
+   {
+    "medication_id": 146,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   },
+   {
+    "medication_id": 147,
+    "name": "엘리델크림1%(피메크로리무스)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   }
+  ]
+ },
+ {
+  "id": "rx080",
+  "tags": [
+   "conjunctivitis",
+   "학령기",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2018-08-10",
+   "weight_kg": 31.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 80,
+   "prescription_date": "2026-10-26",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈이 충혈됨"
+  },
+  "medications": [
+   {
+    "medication_id": 148,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx081",
+  "tags": [
+   "conjunctivitis",
+   "청소년",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2010-05-26",
+   "weight_kg": 66.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 81,
+   "prescription_date": "2026-10-30",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 149,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx082",
+  "tags": [
+   "conjunctivitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2020-11-03",
+   "weight_kg": 20.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 82,
+   "prescription_date": "2026-11-09",
+   "diagnosis_user_input": "눈병",
+   "symptom_notes": "눈곱이 많이 낌"
+  },
+  "medications": [
+   {
+    "medication_id": 150,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx083",
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약",
+   "취침전"
+  ],
+  "child": {
+   "birth_date": "2011-09-11",
+   "weight_kg": 64.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 83,
+   "prescription_date": "2026-10-22",
+   "diagnosis_user_input": "접촉성 피부염",
+   "symptom_notes": "팔 접히는 곳이 가려움"
+  },
+  "medications": [
+   {
+    "medication_id": 151,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   },
+   {
+    "medication_id": 152,
+    "name": "알세진정10밀리그램(세티리진염산염)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   }
+  ]
+ },
+ {
+  "id": "rx084",
+  "tags": [
+   "dermatitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2022-10-30",
+   "weight_kg": 19.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 84,
+   "prescription_date": "2026-11-19",
+   "diagnosis_user_input": "접촉성 피부염",
+   "symptom_notes": "팔 접히는 곳이 가려움"
+  },
+  "medications": [
+   {
+    "medication_id": 153,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   }
+  ]
+ },
+ {
+  "id": "rx085",
+  "tags": [
+   "otitis_sinusitis",
+   "유아"
+  ],
+  "child": {
+   "birth_date": "2021-11-14",
+   "weight_kg": 16.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 85,
+   "prescription_date": "2026-10-30",
+   "diagnosis_user_input": "부비동염",
+   "symptom_notes": "누런 콧물"
+  },
+  "medications": [
+   {
+    "medication_id": 154,
+    "name": "경보세파클러건조시럽25mg/mL(세파클러수화물)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 8.5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 8시간 간격"
+   },
+   {
+    "medication_id": 155,
+    "name": "세노바액(세티리진염산염)",
+    "dosage_form": "액제",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회"
+   },
+   {
+    "medication_id": 156,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx086",
+  "tags": [
+   "dermatitis",
+   "학령기",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2014-07-05",
+   "weight_kg": 46.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 86,
+   "prescription_date": "2026-11-09",
+   "diagnosis_user_input": "접촉성 피부염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 157,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   }
+  ]
+ },
+ {
+  "id": "rx087",
+  "tags": [
+   "otitis_sinusitis",
+   "학령기"
+  ],
+  "child": {
+   "birth_date": "2014-10-10",
+   "weight_kg": 41.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 87,
+   "prescription_date": "2026-10-20",
+   "diagnosis_user_input": "중이염",
+   "symptom_notes": "누런 콧물"
+  },
+  "medications": [
+   {
+    "medication_id": 158,
+    "name": "크라맥스정625밀리그램(아목시실린-클라불란산칼륨(4:1))",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식사 시작할 때"
+   }
+  ]
+ },
+ {
+  "id": "rx088",
+  "tags": [
+   "otitis_sinusitis",
+   "유아",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2020-10-21",
+   "weight_kg": 25.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 88,
+   "prescription_date": "2026-10-24",
+   "diagnosis_user_input": "축농증",
+   "symptom_notes": "누런 콧물"
+  },
+  "medications": [
+   {
+    "medication_id": 159,
+    "name": "경보세파클러건조시럽25mg/mL(세파클러수화물)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 13.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 8시간 간격"
+   },
+   {
+    "medication_id": 160,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 10.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 10.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 161,
+    "name": "세노바액(세티리진염산염)",
+    "dosage_form": "액제",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회"
+   }
+  ]
+ },
+ {
+  "id": "rx089",
+  "tags": [
+   "otitis_sinusitis",
+   "청소년",
+   "필요시약",
+   "취침전"
+  ],
+  "child": {
+   "birth_date": "2009-07-24",
+   "weight_kg": 66.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 89,
+   "prescription_date": "2026-10-14",
+   "diagnosis_user_input": "축농증",
+   "symptom_notes": "귀를 자꾸 만짐"
+  },
+  "medications": [
+   {
+    "medication_id": 162,
+    "name": "크라맥스정625밀리그램(아목시실린-클라불란산칼륨(4:1))",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식사 시작할 때"
+   },
+   {
+    "medication_id": 163,
+    "name": "유한아세트아미노펜정500밀리그램",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열나거나 아플 때 1정, 4~6시간 간격"
+   },
+   {
+    "medication_id": 164,
+    "name": "알세진정10밀리그램(세티리진염산염)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   }
+  ]
+ },
+ {
+  "id": "rx090",
+  "tags": [
+   "cold_bronchitis",
+   "영아",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2026-03-27",
+   "weight_kg": 7.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 90,
+   "prescription_date": "2026-10-17",
+   "diagnosis_user_input": "기관지염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 165,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 2.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 2.5mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx091",
+  "tags": [
+   "enteritis",
+   "학령기"
+  ],
+  "child": {
+   "birth_date": "2014-08-13",
+   "weight_kg": 49.4,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 91,
+   "prescription_date": "2026-11-04",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": "설사를 하루 5번 함"
+  },
+  "medications": [
+   {
+    "medication_id": 166,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   }
+  ]
+ },
+ {
+  "id": "rx092",
+  "tags": [
+   "otitis_sinusitis",
+   "청소년"
+  ],
+  "child": {
+   "birth_date": "2008-11-30",
+   "weight_kg": 56.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 92,
+   "prescription_date": "2026-11-14",
+   "diagnosis_user_input": "귀에 물이 참",
+   "symptom_notes": "귀를 자꾸 만짐"
+  },
+  "medications": [
+   {
+    "medication_id": 167,
+    "name": "크라맥스정625밀리그램(아목시실린-클라불란산칼륨(4:1))",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식사 시작할 때"
+   },
+   {
+    "medication_id": 168,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   }
+  ]
+ },
+ {
+  "id": "rx093",
+  "tags": [
+   "enteritis",
+   "유아",
+   "필요시약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2020-05-07",
+   "weight_kg": 25.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 93,
+   "prescription_date": "2026-10-20",
+   "diagnosis_user_input": "위장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 169,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 170,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   },
+   {
+    "medication_id": 171,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 10.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 10.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx094",
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2010-08-21",
+   "weight_kg": 50.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 94,
+   "prescription_date": "2026-11-02",
+   "diagnosis_user_input": "접촉성 피부염",
+   "symptom_notes": "팔 접히는 곳이 가려움"
+  },
+  "medications": [
+   {
+    "medication_id": 172,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   }
+  ]
+ },
+ {
+  "id": "rx095",
+  "tags": [
+   "enteritis",
+   "유아",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2022-05-02",
+   "weight_kg": 16.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 95,
+   "prescription_date": "2026-10-19",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 173,
+    "name": "하이드라섹산30mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·음식에 섞어"
+   },
+   {
+    "medication_id": 174,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   }
+  ]
+ },
+ {
+  "id": "rx096",
+  "tags": [
+   "dermatitis",
+   "유아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2024-05-14",
+   "weight_kg": 13.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 96,
+   "prescription_date": "2026-10-12",
+   "diagnosis_user_input": "습진",
+   "symptom_notes": "긁어서 진물이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 175,
+    "name": "데소덤크림0.05%(데소나이드)",
+    "dosage_form": "크림",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   },
+   {
+    "medication_id": 176,
+    "name": "세노바액(세티리진염산염)",
+    "dosage_form": "액제",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회"
+   }
+  ]
+ },
+ {
+  "id": "rx097",
+  "tags": [
+   "conjunctivitis",
+   "영아",
+   "외용약"
+  ],
+  "child": {
+   "birth_date": "2026-05-05",
+   "weight_kg": 7.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97,
+   "prescription_date": "2026-10-19",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈이 충혈됨"
+  },
+  "medications": [
+   {
+    "medication_id": 177,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 6,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간마다 1~2방울, 다른 사람과 함께 쓰지 말 것"
+   }
+  ]
+ },
+ {
+  "id": "rx098",
+  "tags": [
+   "otitis_sinusitis",
+   "학령기",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2018-03-31",
+   "weight_kg": 28.7,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 98,
+   "prescription_date": "2026-10-30",
+   "diagnosis_user_input": "축농증",
+   "symptom_notes": "열이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 178,
+    "name": "경보세파클러건조시럽25mg/mL(세파클러수화물)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 13.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 8시간 간격"
+   },
+   {
+    "medication_id": 179,
+    "name": "어린이부루펜시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 9.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 7,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 9.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 180,
+    "name": "세노바액(세티리진염산염)",
+    "dosage_form": "액제",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회"
+   }
+  ]
+ },
+ {
+  "id": "rx099",
+  "tags": [
+   "cold_bronchitis",
+   "유아",
+   "필요시약",
+   "알레르기",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2020-11-01",
+   "weight_kg": 24.8,
+   "allergies": "우유"
+  },
+  "prescription": {
+   "prescription_id": 99,
+   "prescription_date": "2026-10-27",
+   "diagnosis_user_input": "기침감기",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 181,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 10.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 10.0mL씩, 4~6시간 간격"
+   },
+   {
+    "medication_id": 182,
+    "name": "뮤코브이시럽(암브록솔염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   },
+   {
+    "medication_id": 183,
+    "name": "건일레보드로프로피진시럽",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회, 6시간 이상 간격"
+   }
+  ]
+ },
+ {
+  "id": "rx100",
+  "tags": [
+   "dermatitis",
+   "유아",
+   "외용약",
+   "증상메모없음"
+  ],
+  "child": {
+   "birth_date": "2024-12-31",
+   "weight_kg": 11.6,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 100,
+   "prescription_date": "2026-11-11",
+   "diagnosis_user_input": "아토피",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 184,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   }
+  ]
+ },
+ {
+  "id": "edge01",
+  "tags": [
+   "otitis_sinusitis",
+   "유아",
+   "알레르기",
+   "냉장",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2021-06-10",
+   "weight_kg": 19.0,
+   "allergies": "페니실린"
+  },
+  "prescription": {
+   "prescription_id": 901,
+   "prescription_date": "2026-11-20",
+   "diagnosis_user_input": "중이염",
+   "symptom_notes": "귀가 아프다고 함"
+  },
+  "medications": [
+   {
+    "medication_id": 90101,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 6.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   }
+  ]
+ },
+ {
+  "id": "edge02",
+  "tags": [
+   "cold_bronchitis",
+   "유아",
+   "취침전",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2022-09-01",
+   "weight_kg": 16.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 902,
+   "prescription_date": "2026-11-20",
+   "diagnosis_user_input": "코감기",
+   "symptom_notes": "콧물이 많음"
+  },
+  "medications": [
+   {
+    "medication_id": 90201,
+    "name": "알세진정10밀리그램(세티리진염산염)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 0.5,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   }
+  ]
+ },
+ {
+  "id": "edge03",
+  "tags": [
+   "cold_bronchitis",
+   "유아",
+   "필요시약",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2024-10-15",
+   "weight_kg": 12.5,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 903,
+   "prescription_date": "2026-11-20",
+   "diagnosis_user_input": "감기",
+   "symptom_notes": "열이 남"
+  },
+  "medications": [
+   {
+    "medication_id": 90301,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": null,
+    "usage": "필요시"
+   }
+  ]
+ },
+ {
+  "id": "im01",
+  "tags": [
+   "enteritis",
+   "영아",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2026-07-10",
+   "weight_kg": 6.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 901,
+   "prescription_date": "2026-11-12",
+   "diagnosis_user_input": "장염",
+   "symptom_notes": "하루 5번 묽은 변, 분유 먹고 한 번 토함"
+  },
+  "medications": [
+   {
+    "medication_id": 8101,
+    "name": "하이드라섹산10mg(라세카도트릴)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 물·분유에 섞어"
+   },
+   {
+    "medication_id": 8102,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   }
+  ]
+ },
+ {
+  "id": "im02",
+  "tags": [
+   "conjunctivitis",
+   "영아",
+   "외용약",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2026-09-05",
+   "weight_kg": 5.2,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 902,
+   "prescription_date": "2026-11-10",
+   "diagnosis_user_input": "결막염",
+   "symptom_notes": "눈곱이 많이 껴서 아침에 눈을 잘 못 뜸"
+  },
+  "medications": [
+   {
+    "medication_id": 8201,
+    "name": "토브렉스0.3%점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 4,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 4회 양쪽 눈에 1방울씩"
+   }
+  ]
+ },
+ {
+  "id": "im03",
+  "tags": [
+   "otitis_sinusitis",
+   "영아",
+   "필요시약",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2026-04-02",
+   "weight_kg": 8.1,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 903,
+   "prescription_date": "2026-11-14",
+   "diagnosis_user_input": "중이염",
+   "symptom_notes": "귀를 자꾸 만지고 열이 38.5도"
+  },
+  "medications": [
+   {
+    "medication_id": 8301,
+    "name": "경보세파클러건조시럽25mg/mL(세파클러수화물)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 8시간 간격"
+   },
+   {
+    "medication_id": 8302,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 3.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "im04",
+  "tags": [
+   "cold_bronchitis",
+   "영아",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2026-01-08",
+   "weight_kg": 9.3,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 904,
+   "prescription_date": "2026-11-16",
+   "diagnosis_user_input": "모세기관지염",
+   "symptom_notes": "숨쉴 때 쌕쌕거리고 밤에 기침"
+  },
+  "medications": [
+   {
+    "medication_id": 8401,
+    "name": "풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드(미분화))",
+    "dosage_form": "흡입제",
+    "route": "흡입",
+    "dose_per_time": 1.0,
+    "unit": "앰플",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 1앰플씩 네뷸라이저로 흡입"
+   }
+  ]
+ },
+ {
+  "id": "im05",
+  "tags": [
+   "dermatitis",
+   "영아",
+   "외용약",
+   "취침전",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2025-12-20",
+   "weight_kg": 9.8,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 905,
+   "prescription_date": "2026-11-18",
+   "diagnosis_user_input": "아토피피부염",
+   "symptom_notes": "팔 접히는 곳이 빨갛고 밤에 긁느라 깸"
+  },
+  "medications": [
+   {
+    "medication_id": 8501,
+    "name": "락티케어에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 적당량"
+   },
+   {
+    "medication_id": 8502,
+    "name": "유시락스시럽(히드록시진염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 2.5,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   }
+  ]
+ },
+ {
+  "id": "im06",
+  "tags": [
+   "otitis_sinusitis",
+   "영아",
+   "냉장",
+   "증상메모없음",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2026-06-03",
+   "weight_kg": 7.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 906,
+   "prescription_date": "2026-11-20",
+   "diagnosis_user_input": "중이염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 8601,
+    "name": "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 10,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 식사 시작할 때, 냉장 보관"
+   }
+  ]
+ },
+ {
+  "id": "im07",
+  "tags": [
+   "cold_bronchitis",
+   "영아",
+   "필요시약",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2026-08-11",
+   "weight_kg": 6.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 907,
+   "prescription_date": "2026-11-22",
+   "diagnosis_user_input": "감기",
+   "symptom_notes": "열 38도, 콧물, 평소보다 분유를 덜 먹음"
+  },
+  "medications": [
+   {
+    "medication_id": 8701,
+    "name": "챔프시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 5,
+    "usage": "열날 때 2.0mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ {
+  "id": "im08",
+  "tags": [
+   "cold_bronchitis",
+   "영아",
+   "냉장",
+   "직접만듦"
+  ],
+  "child": {
+   "birth_date": "2026-02-15",
+   "weight_kg": 8.9,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 908,
+   "prescription_date": "2026-11-24",
+   "diagnosis_user_input": "기관지염",
+   "symptom_notes": "기침이 2주째, 가래 끓는 소리"
+  },
+  "medications": [
+   {
+    "medication_id": 8801,
+    "name": "광동클래리트로마이신건조시럽125mg/5mL",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 3.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 12시간 간격, 냉장 보관하지 말 것"
+   },
+   {
+    "medication_id": 8802,
+    "name": "비오플250산(사카로마이세스보울라르디균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회"
+   }
+  ]
+ }
+]

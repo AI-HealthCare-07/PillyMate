@@ -56,7 +56,7 @@ echo ""
 
 # ---------- Select Prompt ----------
 echo "${COLOR_BLUE}배포 전 빌드 & 푸시할 이미지를 선택하세요(복수선택 가능, 띄어쓰기로 구분)${COLOR_NC}"
-echo "1) fastapi"
+echo "1) fastapi (+ 복약 알림 스케줄러 push-scheduler)"
 echo "2) ai_worker"
 read -p "선택 (예: 1 2): " selections
 echo ""
@@ -71,7 +71,8 @@ for choice in $selections; do
       echo "${COLOR_BLUE}FastAPI 앱의 배포 버젼을 입력하세요(ex. v1.0.0)${COLOR_NC}"
       read -p "FastAPI 앱 버젼: " fastapi_version
       build_and_push ${docker_user} ${docker_repo} "FastAPI" ${fastapi_version} "app/Dockerfile" "."
-      DEPLOY_SERVICES+=("fastapi")
+      # 복약 알림 스케줄러는 fastapi와 같은 이미지라 같이 배포한다 (따로 안 올리면 옛 코드로 돌거나 아예 안 뜬다)
+      DEPLOY_SERVICES+=("fastapi" "push-scheduler")
       ;;
     2)
       echo "${COLOR_BLUE}AI-worker 앱의 배포 버젼을 입력하세요(ex. v1.0.0)${COLOR_NC}"
