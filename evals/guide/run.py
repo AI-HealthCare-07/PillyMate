@@ -53,7 +53,17 @@ HERE = Path(__file__).parent
 CASES = HERE / "cases.json"
 CASE_SETS = {"core": CASES, "full": HERE / "cases_full.json"}
 FLOW = Path(".claude/hillclimb/guide")
-HARNESS_FILES = [HERE / "run.py", HERE / "checks.py", *CASE_SETS.values(), *sorted((HERE / "few_shot").glob("*"))]
+
+
+def few_shot_files(folder: Path = HERE / "few_shot") -> list[Path]:
+    """하네스 해시에 넣을 few-shot 파일: 예시 답(ex*.json)과 불러오는 코드(__init__.py)만.
+
+    glob("*")로 모으면 바이트코드를 쓰는 환경에서 생기는 __pycache__ 폴더까지 들어가 _harness_sha()가 멈춘다 (#105 리뷰).
+    """
+    return [folder / "__init__.py", *sorted(folder.glob("ex*.json"))]
+
+
+HARNESS_FILES = [HERE / "run.py", HERE / "checks.py", *CASE_SETS.values(), *few_shot_files()]
 EXPECTED_MODEL = llm_client.MODEL
 MAX_API_ATTEMPTS = 4
 

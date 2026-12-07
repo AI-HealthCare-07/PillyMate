@@ -571,6 +571,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
   - 보호자 문장에 약 이름이 있으면 그 약의 처방 용량과만 비교한다. 답 문장이 그 숫자로 처방된 약을 말하고 있으면("B는 1회 5mL예요") 그대로 둔다.
 - thgPwls98·soooni1229-art → kangkiwi · #94
 
+**평가 하네스 해시가 few-shot 폴더의 `__pycache__`를 읽다가 멈춤**
+- 지적: `run.py`의 `HARNESS_FILES`가 `few_shot/` 아래를 `glob("*")`로 모아 `__pycache__` 폴더까지 넣었다. 바이트코드를 쓰는 기본 환경에서는 `_harness_sha()`가 `IsADirectoryError`로 멈춘다.
+- 해결: 예시 답(`ex*.json`)과 `__init__.py`만 넣는다(`few_shot_files`). `__pycache__`가 있어도 파일만 읽는지 테스트를 더했다. 작성자 환경은 바이트코드를 쓰지 않게 되어 있어(`PYTHONDONTWRITEBYTECODE=1`) 테스트에서 드러나지 않았다.
+- thgPwls98 → JR1121-oss · #105
+
 ---
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
