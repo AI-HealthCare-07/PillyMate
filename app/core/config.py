@@ -81,6 +81,11 @@ class Config(BaseSettings):
     DEMO_LOGIN_ENABLED: bool = False
     DEMO_GUARDIAN_EMAIL: str = "demo@pillymate.com"
 
+    # 부보호자 초대 링크(REQ-UX-001): 링크 앞부분이 될 프론트 주소와 유효 시간.
+    # 링크는 {FRONTEND_BASE_URL}/invite/{token} 형태이고, QR은 프론트가 이 링크로 만든다.
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
+    CHILD_INVITE_EXPIRE_HOURS: int = 24
+
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]

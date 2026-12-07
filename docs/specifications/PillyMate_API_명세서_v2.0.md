@@ -88,6 +88,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 13 | DELETE | `/prescriptions/{prescription_id}` | 처방 기록 삭제 | 필요 | S-07 |
 | 8 | POST | `/prescriptions/{prescription_id}/guide` | 가이드 생성 | 필요 | S-05 |
 | 9 | GET | `/prescriptions/{prescription_id}/guide` | 가이드 조회 | 필요 | S-05 |
+| 20 | GET | `/prescriptions/{prescription_id}/medication-request` | 투약의뢰서 칸 채우기 | 필요 | S-05 |
 | 14 | POST | `/prescriptions/{prescription_id}/chat` | 챗봇 질문 | 필요 | S-06 |
 | 15 | GET | `/children/{child_id}/alarms` | 자녀의 복약 알림 설정 목록 | 필요 | 알림 |
 | 16 | PATCH | `/prescriptions/{prescription_id}/alarms` | 처방의 복약 알림 설정 변경 | 필요 | 알림 |
@@ -181,11 +182,12 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 ```json
 {
   "child_id": 3, "name": "민준", "birth_date": "2021-03-02", "gender": "MALE", "weight_kg": 18.5,
-  "allergies": "계란", "notes": "열성 경련 이력 있음", "created_at": "2026-11-20T10:30:00+09:00"
+  "allergies": "계란", "notes": "열성 경련 이력 있음", "daycare_class": "햇살반",
+  "created_at": "2026-11-20T10:30:00+09:00"
 }
 ```
 
-`gender`·`weight_kg`·`allergies`·`notes`는 `null`일 수 있습니다.
+`gender`·`weight_kg`·`allergies`·`notes`·`daycare_class`는 `null`일 수 있습니다.
 
 ### 3. `POST /children` 자녀 등록
 
@@ -203,6 +205,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `gender` | | `MALE`·`FEMALE`·`null`(미선택) |
 | `weight_kg` | | 0.5~150 |
 | `allergies`, `notes` | | 빈 문자열은 `null`로 저장 |
+| `daycare_class` | | 어린이집·유치원 반 이름, 50자 이하. 빈 문자열은 `null`로 저장 (투약의뢰서에 씀) |
 
 - **중복 등록 막기:** 같은 보호자에게 이름과 생년월일이 같은 아이가 있으면 `409` `"이미 등록된 아이가 있어요."`. 이름은 공백을 모두 빼고 영문 대소문자를 구분하지 않고 비교합니다("민 준" = "민준"). 체중·성별·알레르기는 보지 않습니다.
 - 에러: `400` 필수값 누락(`consent_agreed`가 없는 경우 포함)·이름 공백, `401`, `409` 중복, `422` 동의 없음·미래 생년월일·나이 제한·체중 범위(문자열), 날짜·성별 형식(목록)
@@ -220,9 +223,9 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 { "weight_kg": 19.2, "allergies": null }
 ```
 
-- 받는 필드: `name`, `birth_date`, `gender`, `weight_kg`, `allergies`, `notes`. `consent_agreed`는 받지 않고 동의 시각은 등록 때 값을 그대로 둡니다.
+- 받는 필드: `name`, `birth_date`, `gender`, `weight_kg`, `allergies`, `notes`, `daycare_class`. `consent_agreed`는 받지 않고 동의 시각은 등록 때 값을 그대로 둡니다.
 - `name`·`birth_date`는 비울 수 없습니다. `null`이나 공백을 보내면 `400`.
-- `weight_kg`·`allergies`·`notes`는 `null`(또는 빈 문자열)을 보내면 비웁니다. `gender`는 `null`을 보내면 미선택으로 바뀝니다.
+- `weight_kg`·`allergies`·`notes`·`daycare_class`는 `null`(또는 빈 문자열)을 보내면 비웁니다. `gender`는 `null`을 보내면 미선택으로 바뀝니다.
 - 검사 규칙과 문구는 3번과 같습니다. 이름이나 생년월일이 실제로 바뀔 때만 중복(`409`)을 확인합니다.
 - 에러: `400`, `401`, `404`, `409`, `422`
 
@@ -535,6 +538,41 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 응답 `200`은 8번과 같은 형식입니다. 예전 화면 형식으로 저장된 가이드는 `detail`로 지금 형식(`fe-3`)을 다시 만들어 돌려줍니다(LLM을 다시 부르지 않고 DB도 바꾸지 않음).
 
 에러: `401`, `404` 처방전 없음 또는 `"아직 만든 가이드가 없어요."`
+
+### 20. `GET /prescriptions/{prescription_id}/medication-request` 투약의뢰서 칸 채우기
+
+어린이집·유치원 투약의뢰서(REQ-MED-005)에 적을 값을 확정한 처방으로 채워 돌려줍니다. LLM을 쓰지 않고, 서버는 의뢰서를 만들거나 저장하지 않습니다(PDF·이미지는 화면이 만듦). 가이드가 있든 없든 매번 처방 값으로 계산합니다.
+
+- 쿼리: `request_date` (선택, `YYYY-MM-DD`). 의뢰하는 날이며 없으면 오늘(KST). 아이 나이를 이 날로 계산합니다.
+
+```json
+// 응답 200
+{
+  "prescription_id": 12, "suggested": true, "request_date": "2026-12-08",
+  "child": { "name": "하윤", "age_text": "3세 6개월", "daycare_class": "햇살반" },
+  "guardian": { "name": "김보호", "phone_number": "01012345678" },
+  "hospital_name": "해솔소아청소년과의원", "prescription_date": "2026-12-08",
+  "symptoms": "기침, 콧물", "diagnosis": "감기",
+  "period": { "start": "2026-12-08", "end": "2026-12-10" },
+  "medications": [
+    { "medication_id": 31, "name": "뮤코펙트시럽", "form_label": "물약", "dose_text": "4mL",
+      "times": ["아침", "점심", "저녁"], "usage": "1일 3회 식후 30분", "as_needed": false,
+      "max_daily_count": null, "storage": null, "end_date": "2026-12-10", "at_daycare": true }
+  ]
+}
+```
+
+| 필드 | 규칙 |
+| --- | --- |
+| `times` | 8절 먹는 때 규칙과 같습니다(용법의 시간대 낱말 → 없으면 하루 횟수). 필요할 때 먹는 약은 `[]` |
+| `at_daycare` | `times`에 점심이 있으면 `true`(원에서 먹일 약으로 미리 고름). 필요할 때 먹는 약은 `false`(보호자가 고름) |
+| `suggested` | 만 7세 미만이고 `at_daycare`인 약이 1개 이상이면 `true`. 화면은 이때 가이드에 '투약의뢰서 만들기'를 보여 줍니다 |
+| `dose_text` | 확정한 1회 양·단위 그대로. 크림·연고·로션은 `"적당량"`. 1회 양이 없으면 `null`(보호자가 적음) |
+| `form_label` | 물약·가루약·알약·캡슐·연고·크림·로션·안약·귀약·코 스프레이·흡입약·좌약·건조시럽. 모르면 `null` |
+| `storage` | 약봉투에 인쇄된 보관 → 용법에 인쇄된 보관(냉장보관 등). 없으면 `null`. 가이드(LLM)의 보관 문장은 쓰지 않습니다 |
+| `period` | `start`는 처방일(없으면 의뢰일). `end`는 원에서 먹일 약(없으면 모든 약)의 마지막 날, 복용 기간이 없으면 `null` |
+
+에러: `401`, `404` 없거나 남의 처방, `409` 확정 전 처방 (`"처방을 먼저 확정해 주세요."`), `422` 날짜 형식
 
 ### `guide_content` 형식 (`schema_version: "fe-3"`)
 
@@ -1014,5 +1052,5 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 확인 화면 임시 저장 | 확정 전에 고친 값은 화면 메모리에만 둠. 의료 정보를 브라우저에 남기지 않으려는 의도이며, 서버에 저장하려면 새 설계가 필요함 | `frontend/src/screens/fe2Draft.js:10` |
 | `GET /children/{child_id}` 자녀 상세 | v1.0 9절에 있었지만 만들지 않음. 목록(4번)이 같은 필드를 모두 주므로 대신 씀 | `docs/specifications/PillyMate_API_명세서_v1.0.md:473` |
 | 소셜 로그인 (카카오·구글) | 2차 기능 (11/24 결정) | `docs/specifications/PillyMate_API_명세서_v1.0.md:475` |
-| 공유 링크, 투약의뢰서 | 선택 기능 | `docs/specifications/PillyMate_API_명세서_v1.0.md:477` |
+| 공유 링크 | 선택 기능 (투약의뢰서는 20번) | `docs/specifications/PillyMate_API_명세서_v1.0.md:477` |
 | 챗봇 대화 저장 | 1차는 저장하지 않고 FE가 최근 대화를 `history`로 보냄 | `app/dtos/chat.py:3` |

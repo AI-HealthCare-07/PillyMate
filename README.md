@@ -127,6 +127,7 @@ docker compose up -d --build ai-worker
 - SSH 키 페어 (`~/.ssh/` 경로에 위치)
 - 도커 허브(Docker Hub) 계정 및 Personal Access Token
 - 배포용 환경 변수 설정 (`envs/.prod.env`)
+  - `FRONTEND_BASE_URL`에 실제 사이트 주소를 넣는다. 빠지면 부보호자 초대 링크가 `localhost`로 만들어져 열리지 않는다.
 - 도메인 구매 (Gabia, GoDaddy, AWS Route53 등)
 
 #### 자동 배포 스크립트 실행
