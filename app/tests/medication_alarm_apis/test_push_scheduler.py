@@ -1,0 +1,109 @@
+"""복약 알림 자동 발송 스케줄러 (app/services/push_scheduler.py). 실제 푸시는 보내지 않고 send_to_guardian을 바꿔 낀다."""
+
+from datetime import date, datetime, time
+from unittest.mock import AsyncMock, patch
+
+from tortoise.contrib.test import TestCase
+
+from app.core import config
+from app.dtos.push import PushSendResult
+from app.models.children import Child
+from app.models.medication_alarms import MedicationAlarm
+from app.models.prescriptions import PrescriptionStatus
+from app.services import push_scheduler
+from app.services.push_scheduler import is_due, run_once
+from app.tests.medication_alarm_apis.test_medication_alarm_api import login, make_child, make_prescription
+
+SEND = "app.services.push_scheduler.push.send_to_guardian"
+DAY = date(2026, 11, 21)  # make_prescription: 처방일 11/20, 세토펜 5일 → 11/20~11/24, 아침·점심·저녁
+
+
+def kst(hh: int, mm: int, d: date = DAY) -> datetime:
+    return datetime(d.year, d.month, d.day, hh, mm, tzinfo=config.TIMEZONE)
+
+
+def ok(sent: int = 1) -> AsyncMock:
+    return AsyncMock(return_value=PushSendResult(sent=sent, expired=0, failed=0))
+
+
+class TestPushScheduler(TestCase):
+    async def make(self, email: str = "sched@example.com", status_=PrescriptionStatus.CONFIRMED):
+        headers = await login(email)
+        child_id = await make_child(headers)
+        return await make_prescription(child_id, status_), child_id
+
+    def test_is_due_window(self) -> None:
+        assert is_due(time(8, 0), kst(8, 0))
+        assert is_due(time(8, 0), kst(8, 29))
+        assert not is_due(time(8, 0), kst(7, 59))  # 아직
+        assert not is_due(time(8, 0), kst(8, 30))  # 30분 지남 → 뒤늦게 보내지 않음
+        assert not is_due(time(8, 0), kst(18, 40))  # 저녁에 서버가 다시 켜져도 아침 알림은 안 감
+
+    async def test_creates_alarms_for_unopened_prescription_and_sends_once(self) -> None:
+        prescription, child_id = await self.make()
+        assert not await MedicationAlarm.exists(medication__prescription_id=prescription.id)  # 알림 화면을 안 염
+        send = ok()
+        with patch(SEND, send):
+            first = await run_once(kst(8, 1))
+            again = await run_once(kst(8, 2))  # 다음 분: 이미 보냄
+        assert first.synced == 1 and first.sent == 1 and again.sent == 0
+        send.assert_awaited_once()
+        child = await Child.get(id=child_id)
+        _guardian, title, body = send.await_args.args
+        assert title == "PillyMate 복약 알림"
+        assert body == f"💊 {child.name} 아침 약 먹일 시간이에요 (세토펜현탁액)"
+        sent = await MedicationAlarm.filter(medication__prescription_id=prescription.id, last_sent_on=DAY)
+        assert len(sent) == 1  # 아침 알림 행만 보냄 표시
+
+    async def test_each_slot_once_per_day_and_again_next_day(self) -> None:
+        await self.make()
+        send = ok()
+        with patch(SEND, send):
+            await run_once(kst(8, 0))
+            await run_once(kst(12, 31))
+            await run_once(kst(18, 45))
+            await run_once(kst(8, 5, date(2026, 11, 22)))  # 다음 날 아침
+        bodies = [c.args[2] for c in send.await_args_list]
+        assert [b.split(" ")[2] for b in bodies] == ["아침", "점심", "저녁", "아침"]
+
+    async def test_outside_course_or_disabled_or_unconfirmed_not_sent(self) -> None:
+        prescription, _ = await self.make()
+        await self.make("draft@example.com", PrescriptionStatus.OCR_DONE)  # 확정 전 처방
+        send = ok()
+        with patch(SEND, send):
+            await run_once(kst(8, 1, date(2026, 11, 25)))  # 복용 기간(11/24까지) 끝남
+            await MedicationAlarm.filter(medication__prescription_id=prescription.id).update(is_enabled=False)
+            await run_once(kst(8, 1))  # 알림 끔
+        send.assert_not_awaited()
+
+    async def test_claim_prevents_duplicate_when_two_schedulers_run(self) -> None:
+        """스케줄러가 두 개 떠 있어도 먼저 찜한 쪽만 보낸다."""
+        await self.make()
+        send = ok()
+        with patch(SEND, send):
+            await run_once(kst(7, 0))  # 알림 행만 만들어 둠 (아직 시각 전)
+            groups = await push_scheduler.due_groups(kst(8, 1))
+            alarms = next(iter(groups.values()))
+            assert await push_scheduler.claim(alarms, DAY) == 1  # 다른 스케줄러가 먼저 찜함
+            result = await run_once(kst(8, 1))
+        assert result.sent == 0
+        send.assert_not_awaited()
+
+    async def test_no_subscription_or_send_error_does_not_retry_every_minute(self) -> None:
+        await self.make()
+        none = AsyncMock(return_value=PushSendResult(sent=0, expired=0, failed=0))
+        with patch(SEND, none):
+            result = await run_once(kst(8, 1))
+        assert result.skipped_no_subscription == 1
+        boom = AsyncMock(side_effect=RuntimeError("VAPID 없음"))
+        with patch(SEND, boom):
+            later = await run_once(kst(8, 2))
+        assert later.failed == 0 and later.sent == 0  # 이미 찜해서 다시 보내지 않음
+        boom.assert_not_awaited()
+
+    async def test_send_error_is_counted_and_next_group_continues(self) -> None:
+        """VAPID 설정이 없거나 발송 중 오류가 나도 스케줄러는 멈추지 않는다."""
+        await self.make()
+        with patch(SEND, AsyncMock(side_effect=RuntimeError("VAPID 없음"))):
+            result = await run_once(kst(8, 1))
+        assert result.failed == 1 and result.sent == 0
