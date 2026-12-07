@@ -82,6 +82,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 11 | PATCH | `/children/{child_id}` | 자녀 정보 수정 | 필요 | 자녀 관리 |
 | 12 | DELETE | `/children/{child_id}` | 자녀 삭제 | 필요 | 자녀 관리 |
 | 5 | POST | `/prescriptions` | 처방전 사진 등록 + OCR | 필요 | S-03 |
+| 21 | POST | `/prescriptions/{prescription_id}/pill-bag` | 처방전에 같은 처방의 약봉투 더하기 + OCR | 필요 | S-04 |
 | 6 | GET | `/prescriptions/{prescription_id}` | 처방전 상세 | 필요 | S-04, S-07 |
 | 7 | PUT | `/prescriptions/{prescription_id}/confirm` | 처방 확정 | 필요 | S-04 |
 | 10 | GET | `/children/{child_id}/prescriptions` | 자녀별 처방전 목록 | 필요 | S-07 |
@@ -260,7 +261,10 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "name_review": "none",
   "name_review_reason": null,
   "low_fields": [],
-  "unit_inferred": true
+  "unit_inferred": true,
+  "pill_bag_checked": false,
+  "pill_bag_filled": [],
+  "pill_bag_mismatches": []
 }
 ```
 
@@ -354,6 +358,50 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 - OCR 결과 내용은 서버 로그에 남기지 않습니다.
 - 에러: `400` 필수값 누락, `401`, `404` `"자녀 정보를 찾을 수 없어요."`, `422` 사진 형식·용량, 신뢰도 부족(`code: OCR_LOW_CONFIDENCE`), `502` OCR 실패
 
+### 21. `POST /prescriptions/{prescription_id}/pill-bag` 처방전에 약봉투 더하기
+
+처방 1건에는 **처방전 최대 1장 + 약봉투 최대 1장**을 올릴 수 있습니다. 처방전으로 등록(5번)한 처방의 확인 화면(S-04)에서 같은 처방으로 받은 약봉투를 한 장 더합니다.
+
+```
+// 요청: multipart/form-data
+image: (파일, jpg·png, 10MB 이하)
+```
+
+```json
+// 응답 200
+{
+  "prescription": { "...": "6번 처방전 상세 형식 (pill_bag_attached: true)" },
+  "dispensed_date": "2026-11-19",
+  "matched": [
+    { "medication_id": 41, "name": "세토펜현탁액", "filled": ["max_daily_count"], "mismatched": [] },
+    { "medication_id": 42, "name": "부루펜시럽", "filled": [], "mismatched": ["dose_per_time"] }
+  ],
+  "unmatched_bag_names": [],
+  "needs_check": [
+    { "medication_id": 43, "name": "클래리시드건조사립125mg", "bag_name": "클래리시드건조시럽" }
+  ],
+  "notes": []
+}
+```
+
+- 처방전으로 올린, 확인 전(`OCR_DONE`) 처방에만 한 번 더할 수 있습니다.
+- 약봉투 사진은 OCR로 읽기만 하고 저장하지 않습니다. 원본 사진은 처방전 사진 하나입니다.
+- 약봉투 약을 처방전 약과 **확실히 같은 약일 때만** 짝짓습니다. 이름이 같거나, 두 이름이 같은 식약처 허가 품목이거나, 함량만 빠진 경우입니다. 함량이 둘 다 있는데 다르거나 제형이 다르면 다른 약입니다. 1회 양·일수는 같은 약 후보 사이의 순서만 정합니다. 확실한 짝이 하나도 없으면 422입니다.
+- 짝이 된 약에 하는 일 (약 줄의 `ocr_value_snapshot`에 더함, DB 칸 추가 없음):
+  - 약국이 인쇄한 분류·효능·성상·주의·보관(`pharmacy_info`)을 붙입니다. 가이드는 약봉투로 올린 처방과 똑같이 이것을 약국 안내로 씁니다.
+  - 처방전에서 **비어 있던 칸만** 약봉투 값으로 채웁니다(`filled`): `dose_per_time`·`daily_count`·`total_days`·`max_daily_count`·`usage`. 처방전 단위는 늘 짐작한 값이라, 약봉투 단위 칸에서 읽은 단위가 있으면 그것을 씁니다(`unit`).
+  - 처방전과 약봉투 값이 둘 다 있는데 다르면 **바꾸지 않고** `mismatched`로 알려 줍니다(`dose_per_time`·`unit`·`daily_count`·`total_days`·`as_needed`).
+- 약 항목(5·6번 `medications[]`)에 `pill_bag_checked`(약봉투와 맞춰 봤는지), `pill_bag_filled`, `pill_bag_mismatches`가 붙습니다. 다른 칸은 지금 값으로 다시 계산하므로 보호자가 약봉투 값으로 고치면 사라집니다.
+- 확정한 값이 약봉투와 계속 다르면 8번 가이드에서 그 약의 약사 확인을 켜고(`처방전과 약봉투의 1회 용량이 달라요` 같은 이유), 생성 근거에 두 문서와 교차 확인 결과를 적습니다.
+- `needs_check`: OCR 오독일 수도 있는 짝(한 글자만 다름, 앞 5글자 이상이 같음). 같은 상표의 다른 제품(`아모크라네오`↔`아모크라듀오`, `클래리시드정`↔`클래리시드엑스엘정`)과 글자로 구분할 수 없어 **값·약국 안내를 채우지 않고** 알려만 줍니다. S-04에서 '같은 약인지 확인해 주세요'로 보입니다.
+- `unmatched_bag_names`: 약봉투에는 있는데 처방전에서 찾지 못한 약. 추가하지 않고 알려만 줍니다(보호자가 S-04에서 직접 추가).
+- `notes`: 조제일이 처방일보다 앞서거나 7일 넘게 뒤면 같은 처방인지 확인하라는 안내.
+- 에러
+  - `404`: 없거나 내 처방전이 아님
+  - `409`: 약봉투로 올린 처방, 확인을 마친 처방, 약봉투를 이미 더한 처방
+  - `422`: 사진 형식·용량 오류, 흐려서 다시 찍기(`code: "OCR_LOW_CONFIDENCE"`), 약봉투 약을 처방전에서 하나도 찾지 못함(아무것도 바꾸지 않음)
+  - `502`: OCR 실패·시간 초과
+
 ### 6. `GET /prescriptions/{prescription_id}` 처방전 상세
 
 ```json
@@ -371,11 +419,14 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "image_url": "https://...(S3면 presigned URL, 10분 유효)",
   "has_guide": false,
   "created_at": "2026-11-20T10:30:00+09:00",
-  "medications": [ { "...": "약 항목 형식" } ]
+  "medications": [ { "...": "약 항목 형식" } ],
+  "pill_bag_attached": false,
+  "pill_bag_dispensed_date": null
 }
 ```
 
 - 약은 `medication_id` 순서입니다.
+- `pill_bag_attached`: 21번으로 약봉투를 더했으면 `true`, `pill_bag_dispensed_date`는 그 약봉투의 조제일(못 읽었으면 `null`).
 - `diagnosis_extracted`는 처방전의 질병분류기호(여러 개면 쉼표로 이음)이며 **참고용**입니다. 병명으로 쓰지 않습니다.
 - `image_url`은 아래를 모두 만족할 때만 주고, 아니면 `null`입니다.
   - 상태가 `OCR_DONE` (확정하면 원본 사진을 지우므로)
@@ -1001,6 +1052,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 17, 18 | 복약 체크 조회·저장 | 9절 "선택 기능" → 구현 |
 | P1~P4 | 웹 푸시 공개 키·구독·해제·테스트 | `/push/tokens` 외 (상세 없음) → 실제 경로로 정리 |
 | 19 | `GET /drugs/search` | 없음 |
+| 21 | `POST /prescriptions/{prescription_id}/pill-bag` 처방전에 약봉투 더하기 | 없음 (처방 1건 = 문서 1장이었음) |
 
 ### 기존 API에서 바뀐 것
 

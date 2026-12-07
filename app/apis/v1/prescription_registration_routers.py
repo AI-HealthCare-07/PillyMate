@@ -4,14 +4,16 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.dependencies.ownership import get_my_child_or_404
+from app.dependencies.ownership import MyPrescription, get_my_child_or_404
 from app.dependencies.security import CurrentGuardian
+from app.dtos.prescription_query import PillBagAttachResponse, PillBagMatch, PillBagNeedsCheck
 from app.dtos.prescription_registration import (
     OcrConfidenceJudgement,
     PrescriptionRegistrationResponse,
 )
 from app.models.prescriptions import SourceType
-from app.services.prescription_query import to_registered_medication
+from app.services.pill_bag_attach import PillBagConflictError, PillBagNoMatchError, attach_pill_bag
+from app.services.prescription_query import get_prescription_detail, to_registered_medication
 from app.services.prescription_registration import (
     OcrFailedError,
     OcrLowConfidenceError,
@@ -84,4 +86,54 @@ async def create_prescription(
         created_at=prescription.created_at,
         ocr_confidence=OcrConfidenceJudgement(**judgement),
         medications=[to_registered_medication(medication) for medication in medications],
+    )
+
+
+@prescription_registration_router.post(
+    "/{prescription_id}/pill-bag",
+    response_model=PillBagAttachResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "없거나 내 처방전이 아님"},
+        409: {"description": "약봉투로 올린 처방, 확인을 마친 처방, 약봉투를 이미 더한 처방"},
+        422: {
+            "description": "사진 형식·용량 오류, 다시 찍기(code: OCR_LOW_CONFIDENCE), 처방전과 같은 약이 하나도 없음"
+        },
+        502: {"description": "OCR 실패·시간 초과"},
+    },
+)
+async def add_pill_bag(
+    prescription: MyPrescription, image: Annotated[UploadFile, File()]
+) -> PillBagAttachResponse | JSONResponse:
+    """5-1. 처방전에 같은 처방의 약봉투 더하기 (처방 1건 = 처방전 최대 1장 + 약봉투 최대 1장)
+
+    처방전으로 올린 확인 전(OCR_DONE) 처방에만 한 번 더할 수 있다. 약봉투 사진은 읽고 저장하지 않는다.
+    약봉투 약을 처방전 약과 확실히 같은 약끼리만 짝지어 약국 안내(보관·주의)를 붙이고, 처방전에서 비어 있던 칸을 채운다.
+    1회 양·일수는 짝짓는 순서만 정한다. 두 문서 값이 다르면 바꾸지 않고 `matched[].mismatched`로 알려 준다.
+    OCR 오독일 수도 있는 짝은 채우지 않고 `needs_check`로, 처방전에 없는 약은 `unmatched_bag_names`로 알려 준다.
+    """
+    data = await image.read()
+    try:
+        result = await attach_pill_bag(prescription, data, image.content_type or "")
+    except PrescriptionImageError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    except OcrLowConfidenceError as error:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": str(error), "code": OCR_LOW_CONFIDENCE_CODE},
+        )
+    except OcrFailedError as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
+    except PillBagConflictError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except PillBagNoMatchError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+
+    return PillBagAttachResponse(
+        prescription=await get_prescription_detail(result.prescription),
+        dispensed_date=result.dispensed_date,
+        matched=[PillBagMatch(**m) for m in result.matched],
+        unmatched_bag_names=result.unmatched_bag_names,
+        needs_check=[PillBagNeedsCheck(**c) for c in result.needs_check],
+        notes=result.notes,
     )
