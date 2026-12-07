@@ -489,6 +489,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 결과: 0~8번이 적용된 기존 DB에서 `aerich upgrade` 시 9번만 적용, 알림 조회·수정과 스케줄러 발송 정상
 - egod8514-hash → kangkiwi · #106
 
+**복약 알림 스케줄러가 운영 배포에서 빠짐**
+- 원인: 스케줄러 서비스를 로컬용 `docker-compose.yml`에만 넣었다. 운영 배포(`scripts/deployment.sh`)는 `infra/docker/docker-compose.prod.yml`을 서버에 올리고 fastapi·ai-worker만 배포해서, 운영에서는 알림이 가지 않을 상태였다. 또 `run_once`에서 찜한 뒤의 메시지 만들기·보호자 조회가 오류 처리 밖에 있어, 오류가 나면 그 분의 남은 알림도 멈췄다.
+- 해결: 운영 compose에 `push-scheduler`(fastapi와 같은 이미지, 하나만)를 넣고, 배포 스크립트에서 fastapi를 고르면 함께 배포하게 했다. 찜한 뒤의 일을 모두 오류 처리 안으로 옮겼다. 알림 행 만들기는 매분에서 10분마다로 바꾸고 처방·알림·약을 한 번에 읽게 했다. 운영 compose·배포 스크립트에서 스케줄러가 빠지면 실패하는 테스트를 추가했다.
+- JR1121-oss → kangkiwi · #106
+
 ---
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)

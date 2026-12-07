@@ -44,7 +44,7 @@ class TestPushScheduler(TestCase):
         assert not await MedicationAlarm.exists(medication__prescription_id=prescription.id)  # 알림 화면을 안 염
         send = ok()
         with patch(SEND, send):
-            first = await run_once(kst(8, 1))
+            first = await run_once(kst(8, 1), sync=True)
             again = await run_once(kst(8, 2))  # 다음 분: 이미 보냄
         assert first.synced == 1 and first.sent == 1 and again.sent == 0
         send.assert_awaited_once()
@@ -71,7 +71,7 @@ class TestPushScheduler(TestCase):
         await self.make("draft@example.com", PrescriptionStatus.OCR_DONE)  # 확정 전 처방
         send = ok()
         with patch(SEND, send):
-            await run_once(kst(8, 1, date(2026, 11, 25)))  # 복용 기간(11/24까지) 끝남
+            await run_once(kst(8, 1, date(2026, 11, 25)), sync=True)  # 복용 기간(11/24까지) 끝남
             await MedicationAlarm.filter(medication__prescription_id=prescription.id).update(is_enabled=False)
             await run_once(kst(8, 1))  # 알림 끔
         send.assert_not_awaited()
@@ -93,7 +93,7 @@ class TestPushScheduler(TestCase):
         await self.make()
         none = AsyncMock(return_value=PushSendResult(sent=0, expired=0, failed=0))
         with patch(SEND, none):
-            result = await run_once(kst(8, 1))
+            result = await run_once(kst(8, 1), sync=True)
         assert result.skipped_no_subscription == 1
         boom = AsyncMock(side_effect=RuntimeError("VAPID 없음"))
         with patch(SEND, boom):
@@ -105,5 +105,26 @@ class TestPushScheduler(TestCase):
         """VAPID 설정이 없거나 발송 중 오류가 나도 스케줄러는 멈추지 않는다."""
         await self.make()
         with patch(SEND, AsyncMock(side_effect=RuntimeError("VAPID 없음"))):
-            result = await run_once(kst(8, 1))
+            result = await run_once(kst(8, 1), sync=True)
         assert result.failed == 1 and result.sent == 0
+
+    async def test_alarm_rows_are_made_every_10_minutes_by_default(self) -> None:
+        """알림 행 만들기는 매분이 아니라 10분마다 (#106 리뷰). 시각을 놓쳐도 30분 안이면 그때 보낸다."""
+        prescription, _ = await self.make()
+        send = ok()
+        with patch(SEND, send):
+            at_8_01 = await run_once(kst(8, 1))
+            assert at_8_01.synced == 0 and not await MedicationAlarm.exists(medication__prescription_id=prescription.id)
+            at_8_10 = await run_once(kst(8, 10))
+        assert at_8_10.synced == 1 and at_8_10.sent == 1
+
+    async def test_error_while_making_message_does_not_stop_other_groups(self) -> None:
+        """찜한 뒤 메시지 만들기·보호자 조회에서 오류가 나도 같은 분의 다른 처방 알림은 보낸다 (#106 리뷰)."""
+        await self.make()
+        await self.make("sched2@example.com")
+        send = ok()
+        failing_first = AsyncMock(side_effect=[RuntimeError("메시지 실패"), "💊 다른 아이 아침 약 먹일 시간이에요"])
+        with patch(SEND, send), patch("app.services.push_scheduler.message_for", failing_first):
+            result = await run_once(kst(8, 1), sync=True)
+        assert result.failed == 1 and result.sent == 1
+        send.assert_awaited_once()

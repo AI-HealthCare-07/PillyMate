@@ -22,9 +22,9 @@ from app.services.push_scheduler import now_kst, run_once
 logger = logging.getLogger("push_scheduler")
 
 
-async def tick() -> None:
+async def tick(first: bool = False) -> None:
     try:
-        result = await run_once()
+        result = await run_once(sync=True if first else None)  # 시작하자마자 알림 행부터 맞춘다
     except Exception:  # noqa: BLE001 — 한 번 실패해도 다음 분에 다시 돈다 (DB 잠깐 끊김 등)
         logger.exception("복약 알림 스케줄러 실행 중 오류")
         return
@@ -45,9 +45,11 @@ async def main(once: bool) -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)  # Ctrl+C·docker stop이면 지금 분을 마치고 끝낸다
     logger.info("복약 알림 스케줄러 시작 (매분, KST)")
+    first = True
     try:
         while True:
-            await tick()
+            await tick(first)
+            first = False
             if once:
                 break
             wait = 60 - now_kst().second + 1  # 다음 분 1초에 깨어난다

@@ -13,7 +13,7 @@
   찜한 행이 하나라도 있을 때만 보낸다 → 스케줄러가 실수로 두 개 떠 있어도 한쪽만 보낸다.
   구독이 없거나 발송이 실패해도 찜은 유지한다 (매분 다시 시도해 같은 알림이 여러 번 가는 것보다 한 번 놓치는 게 낫다).
 - 알림 행 만들기: 알림 행은 원래 알림 화면을 처음 열 때 만든다(medication_alarms.py). 화면을 안 연 보호자도 받게,
-  최근 확정된 처방 중 알림 행이 없는 처방은 스케줄러가 같은 규칙(_synced)으로 먼저 만든다.
+  최근 확정된 처방 중 알림 행이 없는 처방은 스케줄러가 같은 규칙(_synced)으로 먼저 만든다. 10분마다(시작 때는 바로).
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 CATCH_UP = timedelta(minutes=30)  # 알림 시각이 이만큼 지났으면 보내지 않는다
 SYNC_LOOKBACK_DAYS = 60  # 알림 행을 만들어 줄 처방: 처방일(없으면 올린 날)이 이 기간 안
+SYNC_EVERY_MINUTES = 10  # 알림 행 만들기는 매분이 아니라 10분마다 (스케줄러 시작 때는 바로 한 번)
 TITLE = "PillyMate 복약 알림"
 
 
@@ -61,17 +62,32 @@ def is_due(notify_time: time, now: datetime) -> bool:
 
 
 async def sync_missing_alarms(today: date) -> int:
-    """최근 확정된 처방 중 알림 행이 하나도 없는 처방에 알림 행을 만든다 (알림 화면을 안 연 보호자)."""
+    """최근 확정된 처방 중 알림 행이 하나도 없는 처방에 알림 행을 만든다 (알림 화면을 안 연 보호자).
+
+    처방·알림·약을 처방마다가 아니라 한 번에 읽는다 (#106 리뷰: 매분 처방마다 조회하던 것)."""
     since = today - timedelta(days=SYNC_LOOKBACK_DAYS)
     candidates = await Prescription.filter(status__in=ALARM_STATUSES).filter(
         Q(prescription_date__gte=since) | Q(prescription_date__isnull=True, created_at__gte=since)
     )
+    if not candidates:
+        return 0
+    ids = [p.id for p in candidates]
+    has_alarms = set(
+        await MedicationAlarm.filter(medication__prescription_id__in=ids).values_list(
+            "medication__prescription_id", flat=True
+        )
+    )
+    missing = [p for p in candidates if p.id not in has_alarms]
+    if not missing:
+        return 0
+    with_slots = {
+        m.prescription_id  # type: ignore[attr-defined]
+        for m in await Medication.filter(prescription_id__in=[p.id for p in missing])
+        if medication_slots(m)
+    }
     synced = 0
-    for prescription in candidates:
-        if await MedicationAlarm.exists(medication__prescription_id=prescription.id):
-            continue
-        meds = await Medication.filter(prescription_id=prescription.id)
-        if not any(medication_slots(m) for m in meds):
+    for prescription in missing:
+        if prescription.id not in with_slots:
             continue  # 알림 대상 약이 없는 처방 (필요시 약만 등)
         try:
             if await _synced(prescription):
@@ -131,20 +147,23 @@ async def message_for(alarms: list[MedicationAlarm]) -> str:
     return f"💊 {child} {when}약 먹일 시간이에요 ({meds})"
 
 
-async def run_once(now: datetime | None = None) -> TickResult:
-    """매분 한 번. 알림 행이 없는 처방은 만들고, 보낼 알림을 묶어서 보낸다."""
+async def run_once(now: datetime | None = None, sync: bool | None = None) -> TickResult:
+    """매분 한 번. 알림 행이 없는 처방은 만들고(sync: 기본은 10분마다), 보낼 알림을 묶어서 보낸다."""
     now = now or now_kst()
+    if sync is None:
+        sync = now.minute % SYNC_EVERY_MINUTES == 0
     result = TickResult()
-    result.synced = await sync_missing_alarms(now.date())
+    if sync:
+        result.synced = await sync_missing_alarms(now.date())
     for (prescription_id, _notify), alarms in sorted((await due_groups(now)).items(), key=lambda kv: kv[0]):
         if not await claim(alarms, now.date()):
             continue  # 다른 스케줄러가 먼저 보냄
-        body = await message_for(alarms)
-        prescription = await Prescription.get(id=prescription_id).prefetch_related("child__guardian")
-        guardian = prescription.child.guardian
+        # 찜한 뒤의 일은 모두 try 안에서: 한 묶음이 실패해도 그 분의 남은 묶음은 계속 보낸다 (#106 리뷰)
         try:
-            sent = await push.send_to_guardian(guardian, TITLE, body)
-        except Exception:  # noqa: BLE001 — VAPID 설정이 없거나 발송 중 오류. 다음 묶음은 계속 보낸다
+            body = await message_for(alarms)
+            prescription = await Prescription.get(id=prescription_id).prefetch_related("child__guardian")
+            sent = await push.send_to_guardian(prescription.child.guardian, TITLE, body)
+        except Exception:  # noqa: BLE001 — VAPID 설정 없음·메시지 만들기·보호자 조회·발송 중 오류
             logger.exception("복약 알림을 보내지 못했어요 prescription_id=%s", prescription_id)
             result.failed += 1
             continue
