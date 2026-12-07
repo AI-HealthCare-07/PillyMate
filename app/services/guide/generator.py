@@ -177,6 +177,19 @@ def _fmt(v: Any) -> Any:
     return int(v) if v is not None and float(v).is_integer() else v
 
 
+def context_dose(m: dict) -> str | None:
+    """LLM 입력의 1회 양. 1회 양이 비어 있으면 피부에 바르는 외용약(크림·연고·로션)만 '환부에 적당량'.
+
+    전에는 1회 양이 비면 모두 '환부에 적당량'이라, 1회 양을 비워 확정한 시럽·안약·좌약도 프롬프트 규칙대로
+    '바르는 약'으로 읽혔다. 그 밖의 약은 None(1회 양 모름)으로 보낸다 (화면의 dose_text와 같은 기준).
+    """
+    if m.get("dose_per_time") is not None:
+        return f"{_fmt(m['dose_per_time'])}{m.get('unit') or ''}"
+    if m.get("route") == "외용" and m.get("dosage_form") in SKIN_FORMS:
+        return "환부에 적당량"
+    return None
+
+
 def build_context(
     child: dict, prescription: dict, medications: list[dict], references: dict[int, str], home_care_template: dict
 ) -> str:
@@ -188,9 +201,8 @@ def build_context(
                 "medication_id": m["medication_id"],
                 "name": m["name"],
                 "dosage_form": m.get("dosage_form"),
-                "dose": f"{_fmt(m['dose_per_time'])}{m.get('unit') or ''}"
-                if m.get("dose_per_time") is not None
-                else "환부에 적당량",
+                "route": m.get("route"),
+                "dose": context_dose(m),
                 "daily_count": _fmt(m.get("daily_count")),
                 "as_needed": m.get("as_needed"),
                 "max_daily_count": _fmt(m.get("max_daily_count")),
@@ -203,7 +215,8 @@ def build_context(
             }
         )
     items = [
-        {"template_item_id": i["id"], "section": s["key"], "text": i["text"]}
+        # section_title: 화면의 분류 이름. key만 보내면 LLM이 영어 key로 분류를 짐작해야 한다
+        {"template_item_id": i["id"], "section": s["key"], "section_title": s.get("title"), "text": i["text"]}
         | ({"quote": True} if i.get("quote") else {})
         for s in home_care_template.get("sections", [])
         for i in s["items"]
