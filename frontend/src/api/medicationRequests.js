@@ -2,7 +2,9 @@
  * 투약의뢰서·투약확인서 API.
  * 칸 채우기(로그인): GET /prescriptions/{id}/medication-request (저장하지 않음)
  * 보호자(로그인): POST·GET /children/{id}/medication-requests, GET /medication-requests/{id}, POST /medication-requests/{id}/share
- * 교사(공유 링크, 로그인 없음): GET /shared/medication-requests/{token}, POST /shared/medication-requests/{token}/result
+ * 교사(공유 링크, 로그인 없음): POST /shared/medication-requests/view, POST /shared/medication-requests/result
+ *   공유 링크는 /share/medication-request#토큰 이에요. '#' 뒤는 브라우저가 서버로 보내지 않고, 토큰은 요청 본문으로만 보내요
+ *   (접속 기록에 원문 토큰이 남지 않게, 부보호자 초대 링크와 같은 방식).
  * 약 이름·종류·1회 용량·투약 방법·보관 방법은 서버가 처방에서 찾아 남겨요(화면이 보낸 값을 쓰지 않아요).
  */
 import { request } from './medicationAlarms.js';
@@ -35,13 +37,13 @@ export class SharedRequestError extends Error {
 }
 
 /** 교사용 — 로그인 토큰을 보내지 않아요(공유 링크 토큰만으로 그 의뢰서 하나만 봐요). */
-async function shared(path, { method = 'GET', body } = {}) {
+async function shared(path, body) {
   let response;
   try {
     response = await fetch(`/api/v1/shared/medication-requests/${path}`, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     });
   } catch {
     throw new SharedRequestError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -51,8 +53,13 @@ async function shared(path, { method = 'GET', body } = {}) {
   throw new SharedRequestError(typeof data?.detail === 'string' ? data.detail : '투약의뢰서를 불러오지 못했어요.', response.status);
 }
 
-export const fetchSharedRequest = (token) => shared(encodeURIComponent(token));
-export const submitSharedResult = (token, body) => shared(`${encodeURIComponent(token)}/result`, { method: 'POST', body });
+export const fetchSharedRequest = (token) => shared('view', { token });
+export const submitSharedResult = (token, body) => shared('result', { ...body, token });
 
+/** 교사용 화면 주소. 토큰은 '#' 뒤에 둬요(서버 접속 기록에 남지 않게). */
+export const SHARE_PAGE_PATH = '/share/medication-request';
+export const sharePathOf = (token) => `${SHARE_PAGE_PATH}#${encodeURIComponent(token)}`;
 /** 공유 링크 주소 — 이 앱의 교사용 화면 */
-export const shareUrlOf = (token) => `${window.location.origin}/share/medication-request/${encodeURIComponent(token)}`;
+export const shareUrlOf = (token) => `${window.location.origin}${sharePathOf(token)}`;
+/** 주소의 '#토큰'을 읽어요. 없으면 ''. */
+export const shareTokenOf = (hash) => decodeURIComponent((hash ?? '').replace(/^#/, ''));

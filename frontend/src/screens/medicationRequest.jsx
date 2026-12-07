@@ -7,13 +7,13 @@
 // - 의뢰서를 보내거나 교사가 결과를 보내도 복약 체크(먹였어요)는 바뀌지 않아요.
 // - 병명은 문서에 넣지 않아요(증상은 보호자가 직접 적어요). 교사에게는 아이 이름과 의뢰서 내용만 보여요.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Smartphone } from 'lucide-react';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import {
-  createMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, shareUrlOf, submitSharedResult,
+  createMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, sharePathOf, shareTokenOf, shareUrlOf, submitSharedResult,
 } from '../api/medicationRequests.js';
 import { dateParts, hhmm, shiftDays, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -437,7 +437,7 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires }
           <>
             <Button variant="secondary" onClick={copy} className="h-11 flex-1"><Copy size={16} className="mr-1.5" aria-hidden />링크 복사</Button>
             {typeof navigator !== 'undefined' && navigator.share && <Button variant="secondary" onClick={share} className="h-11 flex-1"><Share2 size={16} className="mr-1.5" aria-hidden />공유하기</Button>}
-            <Button variant="secondary" onClick={() => navigate(`/share/medication-request/${encodeURIComponent(token)}`)} className="h-11 flex-1"><Eye size={16} className="mr-1.5" aria-hidden />선생님 화면 보기</Button>
+            <Button variant="secondary" onClick={() => navigate(sharePathOf(token))} className="h-11 flex-1"><Eye size={16} className="mr-1.5" aria-hidden />선생님 화면 보기</Button>
           </>
         ) : (
           <Button variant="secondary" onClick={renew} disabled={busy} className="h-11 flex-1"><Link2 size={16} className="mr-1.5" aria-hidden />새 공유 링크 만들기</Button>
@@ -852,7 +852,8 @@ export function MedicationRequestSentScreen({ go, onTab }) {
 /* ───────────────────────── 2) 교사: 투약확인서 작성 (공유 링크, 로그인 없음) ───────────────────────── */
 
 export function MedicationRequestTeacherScreen() {
-  const { token } = useParams();
+  // 링크의 '#' 뒤 토큰 — 서버로는 요청 본문으로만 보내요.
+  const token = shareTokenOf(useLocation().hash);
   const [req, setReq] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [rows, setRows] = useState({});
@@ -865,6 +866,7 @@ export function MedicationRequestTeacherScreen() {
   const [view, setView] = useState('write'); // write | request
 
   const load = useCallback(async () => {
+    if (!token) { setLoadError('링크를 찾을 수 없어요. 보호자에게 링크를 다시 받아 주세요.'); return; }
     try {
       const r = fromServer(await fetchSharedRequest(token));
       setReq(r);

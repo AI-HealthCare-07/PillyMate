@@ -1,7 +1,6 @@
 from datetime import date
-from typing import Annotated
 
-from fastapi import APIRouter, Path, status
+from fastapi import APIRouter, status
 
 from app.dependencies.ownership import MyChild, MyPrescription
 from app.dependencies.security import CurrentGuardian
@@ -12,6 +11,7 @@ from app.dtos.medication_request import (
     MedicationRequestResponse,
     RequestSummaryOut,
     SentRequestOut,
+    SharedTokenRequest,
     ShareOut,
     TeacherResultIn,
 )
@@ -28,12 +28,12 @@ from app.services.medication_request import (
 )
 
 medication_request_router = APIRouter(tags=["prescriptions"])
-# 교사 (공유 링크, 로그인 없음) — 토큰으로 의뢰서 하나만 볼 수 있다
+# 교사 (공유 링크, 로그인 없음) — 토큰으로 의뢰서 하나만 볼 수 있다.
+# 토큰은 URL 경로가 아니라 본문으로 받는다 (nginx 접속 기록에 원문 토큰이 남지 않게, #109와 같은 방식).
+# 조회지만 본문이 필요해서 POST로 둔다.
 shared_medication_request_router = APIRouter(
     prefix="/shared/medication-requests", tags=["medication-requests (shared)"]
 )
-
-ShareToken = Annotated[str, Path(min_length=20, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")]
 
 
 @medication_request_router.get(
@@ -99,13 +99,13 @@ async def renew_medication_request_share(request_id: int, guardian: CurrentGuard
     return await renew_share(await get_for_guardian(request_id, guardian))
 
 
-@shared_medication_request_router.get("/{token}", response_model=SentRequestOut, status_code=status.HTTP_200_OK)
-async def get_shared_medication_request(token: ShareToken) -> SentRequestOut:
+@shared_medication_request_router.post("/view", response_model=SentRequestOut, status_code=status.HTTP_200_OK)
+async def view_shared_medication_request(data: SharedTokenRequest) -> SentRequestOut:
     """교사가 공유 링크로 보는 의뢰서. 없는 링크는 404, 기간이 지난 링크는 410."""
-    return await shared_view(await get_by_token(token))
+    return await shared_view(await get_by_token(data.token))
 
 
-@shared_medication_request_router.post("/{token}/result", response_model=SentRequestOut, status_code=status.HTTP_200_OK)
-async def submit_shared_medication_result(token: ShareToken, data: TeacherResultIn) -> SentRequestOut:
+@shared_medication_request_router.post("/result", response_model=SentRequestOut, status_code=status.HTTP_200_OK)
+async def submit_shared_medication_result(data: TeacherResultIn) -> SentRequestOut:
     """교사의 투약확인서. 한 번만 보낼 수 있다(이미 보냈으면 409). 복약 기록은 바꾸지 않는다."""
-    return await submit_result(await get_by_token(token), data)
+    return await submit_result(await get_by_token(data.token), data)

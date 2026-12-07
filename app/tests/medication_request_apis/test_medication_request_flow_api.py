@@ -38,6 +38,15 @@ def item(medication_id: int, slot: str, at: str = "12:30") -> dict:
     return {"medication_id": medication_id, "slot": slot, "request_time": at}
 
 
+VIEW = "/shared/medication-requests/view"
+RESULT = "/shared/medication-requests/result"
+
+
+async def view(token: str):  # type: ignore[no-untyped-def]
+    """교사 화면: 토큰은 URL이 아니라 본문으로 보낸다."""
+    return await send("POST", VIEW, json={"token": token})
+
+
 def result(item_id: int, value: str, **over: object) -> dict:
     data = {"item_id": item_id, "result": value, "given_time": "12:40", "given_amount": "4mL", "reason": None}
     data.update(over)
@@ -302,21 +311,29 @@ class TestMedicationRequestShared(TestCase):
 
     async def test_teacher_sees_request_only_with_limited_fields(self) -> None:
         _, created, _ = await self._created()
-        shared = await send("GET", f"/shared/medication-requests/{created['share_token']}")
+        shared = await view(created["share_token"])
         assert shared.status_code == status.HTTP_200_OK
         data = shared.json()
         assert data["child_name"] == "민준" and len(data["items"]) == 3
         for hidden in ("child_id", "share_token", "birth_date", "weight_kg", "diagnosis_user_input"):
             assert hidden not in data
-        assert (await send("GET", "/shared/medication-requests/" + "x" * 43)).status_code == 404
-        assert (await send("GET", "/shared/medication-requests/short")).status_code == 422
+        assert (await view("x" * 43)).status_code == 404
+        assert (await view("short")).status_code == 422
+        assert (await send("POST", VIEW, json={})).status_code == 400  # 토큰 빠짐
+
+    async def test_token_is_not_accepted_in_the_url(self) -> None:
+        """예전 주소(/shared/medication-requests/{token})로는 열리지 않는다 — 토큰이 접속 기록에 남지 않게."""
+        _, created, _ = await self._created()
+        token = created["share_token"]
+        assert (await send("GET", f"/shared/medication-requests/{token}")).status_code in (404, 405)
+        assert (await send("POST", f"/shared/medication-requests/{token}/result", json={})).status_code in (404, 405)
 
     async def test_teacher_result_rules_once_only_and_no_dose_log_change(self) -> None:
         headers, created, _ = await self._created()
         token = created["share_token"]
         lunch, dinner, bedtime = (i["item_id"] for i in created["items"])
-        path = f"/shared/medication-requests/{token}/result"
-        base = {"teacher_name": "이선생", "teacher_signature": SIGN, "teacher_note": "잘 먹었어요"}
+        path = RESULT
+        base = {"token": token, "teacher_name": "이선생", "teacher_signature": SIGN, "teacher_note": "잘 먹었어요"}
 
         bad_cases = [
             ([result(lunch, "GIVEN"), result(dinner, "GIVEN")], "하나씩"),  # 빠진 약
@@ -362,12 +379,16 @@ class TestMedicationRequestShared(TestCase):
         assert renewed.status_code == status.HTTP_200_OK
         new = renewed.json()["share_token"]
         assert new != old
-        assert (await send("GET", f"/shared/medication-requests/{old}")).status_code == 404
-        assert (await send("GET", f"/shared/medication-requests/{new}")).status_code == 200
+        assert (await view(old)).status_code == 404
+        assert (await view(new)).status_code == 200
 
         await MedicationRequest.filter(id=created["request_id"]).update(
             share_expires_at=datetime.now(tz=config.TIMEZONE) - timedelta(minutes=1)
         )
-        expired = await send("GET", f"/shared/medication-requests/{new}")
+        expired = await view(new)
         assert expired.status_code == status.HTTP_410_GONE
         assert "기간이 지났어요" in expired.json()["detail"]
+        late = await send(
+            "POST", RESULT, json={"token": new, "teacher_name": "이선생", "teacher_signature": SIGN, "items": []}
+        )
+        assert late.status_code == status.HTTP_410_GONE

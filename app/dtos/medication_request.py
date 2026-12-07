@@ -66,6 +66,8 @@ Signature = Annotated[
     str, Field(min_length=30, max_length=300_000, description="PNG data URL (data:image/png;base64,...)")
 ]
 ResultValue = Literal["GIVEN", "PARTIAL", "NOT_GIVEN"]
+# 공유 링크 토큰. URL 경로가 아니라 요청 본문으로 받는다 (접속 기록에 원문 토큰이 남지 않게, #109와 같은 방식)
+ShareToken = Annotated[str, Field(min_length=20, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")]
 RequestStatus = Literal["REQUESTED", "CONFIRMED"]
 
 
@@ -193,7 +195,14 @@ class ItemResultIn(BaseModel):
     reason: Annotated[str | None, Field(None, max_length=300)]
 
 
+class SharedTokenRequest(BaseModel):
+    """교사용 의뢰서 보기. 링크의 '#' 뒤 토큰을 화면이 본문으로 보낸다."""
+
+    token: ShareToken
+
+
 class TeacherResultIn(BaseModel):
+    token: ShareToken
     teacher_name: Annotated[str, Field(max_length=50)]
     teacher_signature: Signature
     teacher_note: Annotated[str | None, Field(None, max_length=1000)]
