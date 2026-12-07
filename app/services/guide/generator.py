@@ -216,7 +216,12 @@ def build_context(
         )
     items = [
         # section_title: 화면의 분류 이름. key만 보내면 LLM이 영어 key로 분류를 짐작해야 한다
-        {"template_item_id": i["id"], "section": s["key"], "section_title": s.get("title"), "text": i["text"]}
+        {
+            "template_item_id": i["id"],
+            "section": s["key"],
+            "section_title": section_title(s, child["age_months"]),
+            "text": i["text"],
+        }
         | ({"quote": True} if i.get("quote") else {})
         for s in home_care_template.get("sections", [])
         for i in s["items"]
@@ -627,6 +632,17 @@ VERB_BY_FORM = {
 }
 
 
+def section_title(section: dict, age_m: int) -> str:
+    """생활 안내 칸 이름. 나이대별 이름(title_by_band)이 있으면 그것 ('등원·외출' → 학령기·청소년은 '등교·외출')."""
+    return (section.get("title_by_band") or {}).get(age_band(age_m)) or section.get("title") or ""
+
+
+def has_ingredient(medications: list[dict], wanted: list[str]) -> bool:
+    """처방 약 중 하나라도 wanted 성분을 담고 있는지 (복합제 'acetaminophen/…'는 '/'로 나눠 본다)."""
+    keys = {k for m in medications for k in str(m.get("ingredient") or "").split("/") if k}
+    return bool(keys & set(wanted))
+
+
 def age_band(m: int) -> str:
     """연령대: 생활 안내의 방향을 나누는 기준 (영아 0세, 유아 1~6세, 학령기 7~12세, 청소년 13세 이상)."""
     return "영아" if m < 12 else "유아" if m < 84 else "학령기" if m < 156 else "청소년"
@@ -753,6 +769,11 @@ TEEN_CHECK_WORDS = [
     ("해 줬나요", "했나요"),
 ]
 TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보호자에게 알리기"
+# 오늘 확인할 것은 4개까지 (요구사항 REQ-GUIDE-002: 3~4개). 관찰 1개는 늘 남기고, 생활은 복약이 있으면 1개까지.
+# 복약 자리가 모자라면 마지막 자리를 '그 밖의 약 N가지' 한 줄로 묶는다 (약은 시간표에 모두 있다).
+MAX_CHECKLIST = 4
+REST_MEDS_CHECK = "그 밖의 약 {n}가지도 시간표대로 챙겼나요?"
+ALL_MEDS_CHECK = "약 {n}가지를 시간표대로 챙겼나요?"
 
 
 def for_teen(text: str) -> str:
@@ -768,7 +789,8 @@ def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> 
     청소년(band)은 본인이 읽으므로 본인 말투로 바꾸고, 관찰 문장은 '보호자에게 알리기'로 둔다.
     """
     items = []
-    for m in meds_out[:5]:
+    # 필요할 때 먹는 약을 앞에 둔다: 먹인 시각을 적어 둬야 다음 간격을 지킬 수 있어 묶음 줄로 숨기지 않는다
+    for m in sorted(meds_out, key=lambda m: m["schedule"]["type"] != "as_needed"):
         s, name = m["schedule"], _short(m["name"])
         if s["type"] == "as_needed":
             interval_range = interval_range_text(s.get("usage_original"))  # '4~6시간'을 '4시간'으로 줄이지 않는다
@@ -790,7 +812,30 @@ def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> 
         items.append({"text": TEEN_OBSERVE_CHECK, "category": "관찰"})
     else:
         items.append({"text": OBSERVE_CHECK, "category": "관찰"})
-    return items
+    return limit_checklist(items)
+
+
+def limit_checklist(items: list[dict], limit: int = MAX_CHECKLIST) -> list[dict]:
+    """오늘 확인할 것을 limit개로 줄인다. 저장된 예전 가이드(최대 8개)를 보여 줄 때도 쓴다 (view.to_view).
+
+    관찰 1개는 늘 남긴다. 생활은 복약이 있으면 1개, 복약 자리가 남으면 그만큼 더.
+    복약이 자리보다 많으면 앞의 것(필요할 때 먹는 약이 먼저)을 두고 나머지를 한 줄로 묶는다.
+    """
+    meds = [i for i in items if i.get("category") == "복약"]
+    life = [i for i in items if i.get("category") == "생활"]
+    observe = [i for i in items if i.get("category") == "관찰"][:1]
+    room = limit - len(observe)
+    life_n = min(len(life), 1 if meds else room)
+    med_n = room - life_n
+    if len(meds) < med_n:  # 복약이 적으면 남는 자리를 생활에 준다
+        life_n = min(len(life), room - len(meds))
+        med_n = len(meds)
+    shown = meds[:med_n]
+    if len(meds) > med_n and med_n > 0:
+        rest = len(meds) - (med_n - 1)
+        text = (REST_MEDS_CHECK if med_n > 1 else ALL_MEDS_CHECK).format(n=rest)
+        shown = [*meds[: med_n - 1], {"text": text, "category": "복약"}]
+    return [*shown, *life[:life_n], *observe]
 
 
 def assemble(  # noqa: C901
@@ -902,11 +947,19 @@ def assemble(  # noqa: C901
         if i.get("kind") == "medication":
             add_tip(i, "약 관련 안내")
             continue
-        sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": s_["title"], "items": []})
+        sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": section_title(s_, age_m), "items": []})
         # 질병관리청 원문 인용(quote) 문장은 고치지 않고 덧붙이지도 않는다 (공공누리 제4유형 변경금지)
         note = None if i.get("quote") else p.personal_note
         sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": note})
         use(i["source"], "생활 안내", i.get("needs_review", False))
+    # 회복 경과 칸(course_note 표시)에는 '보통'의 기간이 아이마다 다를 수 있다는 것과 다시 진료받을 때를 코드가 붙인다
+    course_note = common.get("course_note")
+    for s_ in home_care_template.get("sections", []):
+        if course_note and s_.get("course_note") and s_["key"] in sections:
+            sections[s_["key"]]["items"].append(
+                {"template_item_id": course_note["id"], "text": course_note["text"], "personal_note": None}
+            )
+            use(course_note["source"], "생활 안내", course_note.get("needs_review", False))
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
     kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
@@ -929,11 +982,20 @@ def assemble(  # noqa: C901
         warning[k] = [w["text"] for w in ws]
         for w in ws:
             use(w["source"], "위험 신호", w.get("needs_review", False))
+    # 약에 대한 나이별 주의(해열제 양은 몸무게 기준 등)는 그 성분 약이 이번 처방에 있을 때만 붙인다
     age_items = [
-        a for a in common["age_notes"] if a["min_months"] <= age_m <= a["max_months"] and a["source"] != "TODO_SOURCE"
+        a
+        for a in common["age_notes"]
+        if a["min_months"] <= age_m <= a["max_months"]
+        and a["source"] != "TODO_SOURCE"
+        and (not a.get("only_with_ingredients") or has_ingredient(medications, a["only_with_ingredients"]))
     ]
     for a in age_items:
         use(a["source"], "나이별 주의", a.get("needs_review", False))
+    # 밤·주말 진료 안내: 위험 신호 카드 아래에 붙는다 (질병관리청 「소아 발열 대처법」의 진료 경로)
+    care_access = [c for c in common.get("care_access", []) if usable(c, age_m)]
+    for c in care_access:
+        use(c["source"], "진료 안내", c.get("needs_review", False))
 
     checklist = build_checklist(meds_out, focus, age_band(age_m))
     for f in focus:
@@ -1037,6 +1099,9 @@ def assemble(  # noqa: C901
         },
         "warning_signs": warning,
         "age_notes": [a["text"] for a in age_items],
+        "care_access": [c["text"] for c in care_access],
+        # 진료 안내에 붙은 바깥 링크 (질병관리청 원문이 안내하는 응급의료포털 E-Gen). 앱은 위치를 받지 않는다
+        "care_links": [c["link"] for c in care_access if c.get("link")],
         "today_checklist": checklist,
         "basis": basis,
         "verification": verification,

@@ -200,6 +200,11 @@ function guideFromServer(visit, guideResponse) {
     // 오늘의 관리 포인트 제목(템플릿의 짧은 이름, 예: '탈수 막기') — 한눈에 보기 칸에 써요.
     focus: (content.detail?.focus_points ?? []).map((f) => f.title).filter(Boolean),
     danger: content.danger ?? [],
+    // 나이별 주의 — 위험 신호 카드와 같은 문장은 서버가 빼고 보내요.
+    ageNotes: content.ageNotes ?? [],
+    // 밤·주말·공휴일 진료 안내 — 위험 신호 카드 아래에 보여요.
+    careAccess: content.careAccess ?? [],
+    careLinks: content.careLinks ?? [],
     checklist: content.checklist ?? [],
     // 참고한 자료 — [{ id, title, url, used_for }]. 질병관리청 원문은 title에 공공누리 제4유형 표시가 들어 있어요.
     sources: content.sources ?? [],

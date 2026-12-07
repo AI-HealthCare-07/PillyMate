@@ -12,6 +12,9 @@
     medTips   : [문장, ...]  이번 약과 함께 챙길 것 (약 계열 팁)                          → 새 칸 (FE에서 추가)
     allergyNotice : "약을 받을 때 약사에게 계란 알레르기가 있다고 알려 주세요." (없으면 "") → 약 카드 위 (FE에서 추가)
     danger    : [문장, ...]                                                              → DangerSignals
+    ageNotes  : [문장, ...]  나이별 주의. 위험 신호와 같은 문장(same_as_warning)은 뺀다        → AgeNotes
+    careAccess: [문장, ...]  밤·주말·공휴일 진료 경로 (예전 가이드는 [])                      → DangerSignals 아래
+    checklist : [문장, ...]  오늘 확인할 것 4개까지 (예전 가이드의 8개도 줄여 보여 준다)        → TodayChecklist
 그 밖에 title·summary·checklist·disclaimer·sources를 두고,
 원래 결과 전체는 detail에 넣어 둔다 (챗봇·근거 화면에서 쓸 수 있게).
 """
@@ -21,11 +24,19 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.services.guide.generator import SLOT_ORDER, UNCHECKED_ALLERGY_NOTICE, unchecked_allergies
+from app.services.guide.generator import (
+    SLOT_ORDER,
+    UNCHECKED_ALLERGY_NOTICE,
+    limit_checklist,
+    load,
+    unchecked_allergies,
+)
 from app.services.guide.merge import interval_range_text
 
 # 화면 형식을 바꾸면 올린다. 저장된 가이드가 예전 버전이면 조회할 때 detail로 다시 만든다(prescriptions.guide_response).
-VIEW_SCHEMA_VERSION = "fe-3"  # fe-3: life에서 약 팁을 빼고 medTips로 나눔, allergyNotice 추가
+# fe-3: life에서 약 팁을 빼고 medTips로 나눔, allergyNotice 추가
+# fe-4: ageNotes·careAccess·careLinks 추가, checklist 4개까지
+VIEW_SCHEMA_VERSION = "fe-4"
 MAX_LIFE = 8
 
 
@@ -202,6 +213,26 @@ def build_danger(guide: dict) -> list[str]:
     ]
 
 
+def build_care_links(guide: dict) -> list[dict]:
+    """진료 안내 아래 바깥 링크 [{label, url}]. 같은 주소는 한 번만. 예전 가이드는 []."""
+    seen, out = set(), []
+    for link in guide.get("care_links") or []:
+        if isinstance(link, dict) and link.get("url") and link["url"] not in seen:
+            seen.add(link["url"])
+            out.append({"label": link.get("label") or link["url"], "url": link["url"]})
+    return out
+
+
+def build_age_notes(guide: dict) -> list[str]:
+    """나이별 주의. 위험 신호 카드에 같은 내용이 있는 문장(공통 템플릿의 same_as_warning)은 다시 보이지 않는다.
+
+    생후 3개월 미만 38℃·3~6개월 39℃ 문장은 위험 신호(바로 응급실·진료 필요)와 나이 조건까지 같다.
+    가이드에는 문장 글자만 저장돼 있어서 공통 템플릿에서 글자로 찾는다.
+    """
+    repeated = {a["text"] for a in load("DATA-REF-006_common.json")["age_notes"] if a.get("same_as_warning")}
+    return _unique([t for t in guide.get("age_notes") or [] if t not in repeated])
+
+
 def to_view(guide: dict[str, Any]) -> dict[str, Any]:
     meds = guide.get("medications") or []
     return {
@@ -216,7 +247,10 @@ def to_view(guide: dict[str, Any]) -> dict[str, Any]:
         "medTips": build_med_tips(guide),
         "allergyNotice": build_allergy_notice(guide),
         "danger": build_danger(guide),
-        "checklist": [c["text"] for c in guide.get("today_checklist") or []],
+        "ageNotes": build_age_notes(guide),
+        "careAccess": _unique(guide.get("care_access") or []),
+        "careLinks": build_care_links(guide),
+        "checklist": [c["text"] for c in limit_checklist(guide.get("today_checklist") or [])],
         "disclaimer": guide.get("disclaimer"),
         "sources": guide.get("sources") or [],
         "detail": guide,

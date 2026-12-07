@@ -20,7 +20,8 @@
           "needs_review": true,
           "source_check": "verified"
         }
-      ]
+      ],
+      "course_note": true
     },
     {
       "key": "hygiene",
@@ -73,13 +74,25 @@
     {
       "key": "daycare_outing",
       "title": "등원·외출",
+      "title_by_band": {"학령기": "등교·외출", "청소년": "등교·외출"},
       "items": [
         {
           "id": "conj.daycare",
-          "text": "증상이 시작된 뒤 약 2주 동안은 사람이 많이 모이는 곳을 피해 주세요. 어린이집·학교에 다시 가는 시기는 진료 때 확인하세요.",
+          "text": "증상이 시작된 뒤 약 2주 동안은 사람이 많이 모이는 곳을 피해 주세요. 어린이집·유치원에 다시 가는 시기는 진료 때 확인하세요.",
           "source": "KDCA_EYE",
           "needs_review": true,
-          "source_check": "revised"
+          "source_check": "revised",
+          "min_months": 0,
+          "max_months": 83
+        },
+        {
+          "id": "conj.school",
+          "text": "증상이 시작된 뒤 약 2주 동안은 사람이 많이 모이는 곳을 피해 주세요. 학교에 다시 가는 시기는 진료 때 확인하세요.",
+          "source": "KDCA_EYE",
+          "needs_review": true,
+          "source_check": "revised",
+          "min_months": 84,
+          "max_months": 227
         }
       ]
     }

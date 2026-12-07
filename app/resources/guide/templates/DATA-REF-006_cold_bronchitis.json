@@ -24,7 +24,8 @@
           "needs_review": true,
           "source_check": "verified"
         }
-      ]
+      ],
+      "course_note": true
     },
     {
       "key": "hydration",
@@ -134,14 +135,27 @@
     {
       "key": "daycare_outing",
       "title": "등원·외출",
+      "title_by_band": {"학령기": "등교·외출", "청소년": "등교·외출"},
       "items": [
         {
           "id": "cold.daycare",
-          "text": "열이 나는 동안에는 어린이집·학교를 쉬고 충분히 쉬게 해 주세요.",
+          "text": "열이 나는 동안에는 어린이집·유치원을 쉬고 충분히 쉬게 해 주세요.",
           "source": "KDCA_FEVER",
           "needs_review": false,
           "disabled": false,
-          "source_check": "revised"
+          "source_check": "revised",
+          "min_months": 0,
+          "max_months": 83
+        },
+        {
+          "id": "cold.school",
+          "text": "열이 나는 동안에는 학교를 쉬고 충분히 쉬게 해 주세요.",
+          "source": "KDCA_FEVER",
+          "needs_review": false,
+          "disabled": false,
+          "source_check": "revised",
+          "min_months": 84,
+          "max_months": 227
         }
       ]
     }
