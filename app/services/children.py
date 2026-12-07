@@ -109,8 +109,10 @@ async def create_child(guardian: Guardian, data: ChildCreateRequest) -> Child:
 
 
 async def list_children(guardian: Guardian) -> list[Child]:
-    """등록 순서대로."""
-    return await Child.filter(guardian_id=guardian.id).order_by("id")
+    """내가 등록한 아이를 등록 순서대로, 그 뒤에 공유받은 아이(REQ-UX-001)를 연결된 순서대로."""
+    owned = await Child.filter(guardian_id=guardian.id).order_by("id")
+    shared = await Child.filter(caregivers__guardian_id=guardian.id).order_by("caregivers__id")
+    return [*owned, *shared]
 
 
 async def update_child(child: Child, data: ChildUpdateRequest) -> Child:
@@ -174,7 +176,9 @@ async def delete_images_quietly(image_keys: list[str], owner: str) -> None:
             logger.warning("삭제 후 원본 사진 삭제 실패 (%s): %s", owner, type(error).__name__)
 
 
-def to_child_response(child: Child) -> ChildResponse:
+def to_child_response(child: Child, viewer: Guardian | None = None) -> ChildResponse:
+    """viewer를 주면 그 보호자 기준으로 role(OWNER·CAREGIVER)을 채운다. 없으면 OWNER (등록·수정 응답)."""
+    is_caregiver = viewer is not None and child.guardian_id != viewer.id  # type: ignore[attr-defined]
     return ChildResponse(
         child_id=child.id,
         name=child.name,
@@ -185,4 +189,5 @@ def to_child_response(child: Child) -> ChildResponse:
         notes=child.notes,
         daycare_class=child.daycare_class,
         created_at=child.created_at,
+        role="CAREGIVER" if is_caregiver else "OWNER",
     )

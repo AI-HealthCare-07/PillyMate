@@ -24,6 +24,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, status
+from tortoise.expressions import Q
 
 from app.dependencies.security import CurrentGuardian
 from app.models.guardians import Guardian
@@ -56,6 +57,48 @@ async def get_my_prescription_or_404(prescription_id: int, guardian: Guardian) -
     return prescription
 
 
+# ---------------------------------------------------------------- 공유 (REQ-UX-001)
+# 주보호자 또는 초대를 수락한 부보호자가 볼 수 있는 것. 보기·복약 체크처럼 함께 쓰는 API에만 쓴다.
+# 자녀 수정·삭제, 처방 등록·확정·삭제, 가이드 만들기, 알림 설정, 공유 관리는 주보호자 전용(MyChild·MyPrescription)으로 둔다.
+
+
+def _shared_with(guardian_id: int, prefix: str = "") -> Q:
+    return Q(**{f"{prefix}guardian_id": guardian_id}) | Q(**{f"{prefix}caregivers__guardian_id": guardian_id})
+
+
+async def get_shared_child_or_404(child_id: int, guardian: Guardian) -> Child:
+    """내 자녀이거나 공유받은 자녀면 돌려주고, 아니면 404 (있는지조차 알려주지 않음)."""
+    from app.models.children import Child
+
+    child = await Child.filter(_shared_with(guardian.id), id=child_id).distinct().first()
+    if child is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CHILD_NOT_FOUND_MESSAGE)
+    return child
+
+
+async def get_shared_prescription_or_404(prescription_id: int, guardian: Guardian) -> Prescription:
+    """내 자녀이거나 공유받은 자녀의 처방이면 돌려주고, 아니면 404."""
+    from app.models.prescriptions import Prescription
+
+    prescription = (
+        await Prescription.filter(_shared_with(guardian.id, "child__"), id=prescription_id)
+        .distinct()
+        .prefetch_related("child")
+        .first()
+    )
+    if prescription is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PRESCRIPTION_NOT_FOUND_MESSAGE)
+    return prescription
+
+
+async def _shared_child_from_path(child_id: int, guardian: CurrentGuardian) -> Any:
+    return await get_shared_child_or_404(child_id, guardian)
+
+
+async def _shared_prescription_from_path(prescription_id: int, guardian: CurrentGuardian) -> Any:
+    return await get_shared_prescription_or_404(prescription_id, guardian)
+
+
 async def _child_from_path(child_id: int, guardian: CurrentGuardian) -> Any:
     return await get_my_child_or_404(child_id, guardian)
 
@@ -69,3 +112,6 @@ async def _prescription_from_path(prescription_id: int, guardian: CurrentGuardia
 # 모델이 머지되면 Annotated[Child, ...], Annotated[Prescription, ...]로 바꾼다.
 MyChild = Annotated[Any, Depends(_child_from_path)]
 MyPrescription = Annotated[Any, Depends(_prescription_from_path)]
+# 주보호자 + 부보호자가 함께 쓰는 API용
+SharedChild = Annotated[Any, Depends(_shared_child_from_path)]
+SharedPrescription = Annotated[Any, Depends(_shared_prescription_from_path)]

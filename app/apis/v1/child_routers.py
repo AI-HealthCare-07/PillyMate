@@ -16,8 +16,8 @@ async def register_child(guardian: CurrentGuardian, data: ChildCreateRequest) ->
 
 @child_router.get("", response_model=list[ChildResponse], status_code=status.HTTP_200_OK)
 async def get_my_children(guardian: CurrentGuardian) -> list[ChildResponse]:
-    """4. 내 자녀 목록 — 로그인한 보호자의 자녀만 등록 순서대로. 없으면 []."""
-    return [to_child_response(child) for child in await list_children(guardian)]
+    """4. 내 자녀 목록 — 내가 등록한 아이(OWNER) 다음에 공유받은 아이(CAREGIVER). 없으면 []."""
+    return [to_child_response(child, guardian) for child in await list_children(guardian)]
 
 
 @child_router.patch("/{child_id}", response_model=ChildResponse, status_code=status.HTTP_200_OK)

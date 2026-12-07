@@ -55,6 +55,8 @@ class ChildResponse(BaseModel):
     notes: str | None
     daycare_class: str | None = None
     created_at: datetime
+    # REQ-UX-001: OWNER(내가 등록한 아이) | CAREGIVER(공유받은 아이). 화면은 CAREGIVER면 수정·삭제·처방 등록 버튼을 숨긴다
+    role: Literal["OWNER", "CAREGIVER"] = "OWNER"
 
     @field_serializer("created_at")
     def _serialize_kst(self, value: datetime) -> str:
