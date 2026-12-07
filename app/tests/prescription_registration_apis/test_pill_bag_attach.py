@@ -22,7 +22,13 @@ from app.main import app
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.services.guide.service import generate_guide, record_of
-from app.services.pill_bag_attach import mismatch_reason, mismatched_fields, pair_medications
+from app.services.pill_bag_attach import (
+    fill_plan,
+    mismatch_reason,
+    mismatched_fields,
+    pair_medications,
+    same_medicine,
+)
 from app.services.prescriptions import guide_inputs
 from app.tests.auth_apis.helpers import BASE_URL
 from app.tests.prescription_registration_apis.test_prescription_registration_api import (
@@ -62,6 +68,49 @@ def test_unrelated_medicines_are_not_paired():
     rx = [{"name": "타미플루캡슐30밀리그램", "dose_per_time": 2, "total_days": 5}]
     bag = [{"name": "후시딘연고", "dose_per_time": None, "total_days": 7}]
     assert pair_medications(rx, bag) == {}
+
+
+@pytest.mark.parametrize(
+    ("rx_name", "bag_name"),
+    [
+        ("코푸시럽", "코대원시럽"),  # 이름이 비슷한 다른 약 (유사도 0.67)
+        ("유시락스시럽", "코푸시럽"),  # 용량·일수가 같으면 예전 점수로는 0.70
+        ("타이레놀정160mg", "타이레놀정80mg"),  # 함량이 다름
+        ("아목시실린캡슐250mg", "아목시실린캡슐500mg"),
+        ("부루펜시럽", "부루펜정200mg"),  # 제형이 다름
+    ],
+)
+def test_similar_names_of_different_medicines_are_not_paired(rx_name: str, bag_name: str):
+    """이름이 비슷하기만 한 다른 약은 같은 용량·일수여도 짝짓지 않는다 (다른 약의 값·약국 안내가 들어가지 않게)."""
+    assert same_medicine(rx_name, bag_name) is False
+    rx = [{"name": rx_name, "dose_per_time": 5, "total_days": 3}]
+    bag = [{"name": bag_name, "dose_per_time": 5, "total_days": 3}]
+    assert pair_medications(rx, bag) == {}
+
+
+@pytest.mark.parametrize(
+    ("rx_name", "bag_name"),
+    [
+        ("세티리진시럽1mg", "세티리진시럽"),  # 함량이 한쪽에만 (rx_02)
+        ("동페리돈현탁액img", "돔페리돈현탁액"),  # 한 글자 오독 (rx_03)
+        ("클래리시드건조사립125mg", "클래리시드건조시럽"),  # 끝 글자 오독 (rx_10)
+        ("풀미코트레스퓰분무용현탁액0.5mg", "풀미코트레스퓰0.5mg"),  # 약봉투가 제형 낱말을 뺌 (rx3_05)
+        ("오구멘틴듀오시럽228mg", "오구멘틴듀오시럽"),  # 같은 허가 품목
+    ],
+)
+def test_same_medicine_written_differently_is_paired(rx_name: str, bag_name: str):
+    assert same_medicine(rx_name, bag_name) is True
+
+
+def test_regular_medicine_does_not_take_max_daily_count_from_bag():
+    """정기약에는 하루 최대 횟수를 채우지 않는다 (확정할 때 null로 덮여 '채웠다'는 안내만 남는다)."""
+    regular = Medication(name="코푸시럽", as_needed=False, daily_count=3, max_daily_count=None, ocr_value_snapshot={})
+    as_needed = Medication(
+        name="세토펜현탁액", as_needed=True, daily_count=None, max_daily_count=None, ocr_value_snapshot={}
+    )
+    bag = {"name": "코푸시럽", "as_needed": True, "max_daily_count": 3}
+    assert "max_daily_count" not in fill_plan(regular, bag)
+    assert fill_plan(as_needed, {**bag, "name": "세토펜현탁액"})["max_daily_count"] == 3
 
 
 def test_mismatch_reason_reads_naturally():
@@ -208,6 +257,39 @@ class TestPillBagAttachAPI(TestCase):
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert "같은 처방" in response.json()["detail"]
+        after = [m.ocr_value_snapshot for m in await Medication.filter(prescription_id=pid).order_by("id")]
+        assert after == before
+
+    async def test_similar_name_different_medicine_is_reported_not_filled(self) -> None:
+        """약봉투의 '코대원시럽'은 처방전 '코푸시럽'과 용량·일수가 같아도 짝짓지 않고 처방전에 없는 약으로 알린다."""
+        headers, pid = await self._register("bag-similar@example.com", "rx_06")
+        cofu = (await Medication.filter(prescription_id=pid).order_by("id"))[2]
+        cofu.usage = None
+        await cofu.save()
+        before = cofu.ocr_value_snapshot
+        bag = _sample("bag_06", "PILL_BAG")
+        bag["medications"][2]["name"] = "코대원시럽"
+        bag["medications"][2]["usage"] = "식후 30분"
+
+        response = await _attach(headers, pid, bag)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        body = response.json()
+        assert [m["name"] for m in body["matched"]] == ["타미플루캡슐30밀리그램", "부루펜정200밀리그램"]
+        assert body["unmatched_bag_names"] == ["코대원시럽"]
+        cofu = await Medication.get(id=cofu.id)
+        assert cofu.usage is None  # 다른 약의 용법을 채우지 않는다
+        assert cofu.ocr_value_snapshot == before  # 약국 안내·약봉투 값도 붙이지 않는다
+
+    async def test_bag_with_only_similar_name_medicine_changes_nothing(self) -> None:
+        headers, pid = await self._register("bag-similar-only@example.com", "rx_06")
+        before = [m.ocr_value_snapshot for m in await Medication.filter(prescription_id=pid).order_by("id")]
+        bag = _sample("bag_06", "PILL_BAG")
+        bag["medications"] = [{**bag["medications"][2], "name": "코대원시럽"}]
+
+        response = await _attach(headers, pid, bag)
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         after = [m.ocr_value_snapshot for m in await Medication.filter(prescription_id=pid).order_by("id")]
         assert after == before
 

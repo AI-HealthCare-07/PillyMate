@@ -3,7 +3,8 @@
 흐름 (POST /prescriptions/{id}/pill-bag)
   1. 처방전으로 올린, 아직 확인 전(OCR_DONE)인 처방이고 약봉투를 더한 적이 없어야 한다.
   2. 약봉투 사진을 run_ocr(PILL_BAG)로 읽는다. 사진은 저장하지 않는다(읽고 버린다). 신뢰도가 낮으면 다시 찍기.
-  3. 약봉투 약을 처방전 약과 이름으로 짝짓는다(pair_medications). 하나도 짝이 없으면 같은 처방이 아니라고 보고 거절한다.
+  3. 약봉투 약을 처방전 약과 같은 약끼리만 짝짓는다(pair_medications, same_medicine). 이름이 비슷하기만 한 다른 약은
+     짝짓지 않고 '처방전에 없는 약'으로 알린다. 하나도 짝이 없으면 같은 처방이 아니라고 보고 거절한다.
   4. 짝이 된 처방전 약의 OCR 기록(ocr_value_snapshot)에 약봉투 값을 더한다. DB 칸은 더하지 않는다.
      - pharmacy_info: 약국이 인쇄한 분류·효능·성상·주의·보관 → 지금처럼 가이드가 약국 안내로 쓴다 (pharmacy_bag.py)
      - pill_bag: 약봉투에서 읽은 숫자 (교차 확인용)
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import difflib
+import os
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -39,6 +41,7 @@ from app.services.prescription_registration import (
     validate_image,
 )
 from ocr import RETAKE, OcrError, OcrInputError, judge_ocr_confidence, run_ocr
+from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, forms_agree, parse_strength
 
 MSG_NOT_PRESCRIPTION = "약봉투로 올린 처방에는 약봉투를 더할 수 없어요. 처방전으로 올린 처방에서 더해 주세요."
 MSG_NOT_OCR_DONE = "확인을 마친 처방에는 약봉투를 더할 수 없어요."
@@ -58,7 +61,10 @@ FIELD_LABELS = {
     "max_daily_count": "하루 최대 횟수",
     "usage": "용법",
 }
-PAIR_THRESHOLD = 0.6
+# 같은 약 판단(same_medicine)에서 OCR 오독으로 보고 허용하는 범위: 앞부분이 이만큼 같아야 한다
+SAME_START_MIN = 5
+SAME_START_RATIO = 0.7
+_TRAILING_UNIT = re.compile(r"(mg|mcg|ml|g|%|iu)+$")
 # 조제일이 처방일보다 앞서거나 이만큼 넘게 뒤면 같은 처방인지 확인하라고 알린다 (거절하지는 않는다)
 DATE_GAP_DAYS = 7
 
@@ -91,11 +97,80 @@ def _name_key(name: str | None) -> str:
     return _norm_name(name or "").replace("img", "mg")
 
 
+def _base_name(key: str) -> str:
+    """함량을 뺀 이름. '세티리진시럽1mg' → '세티리진시럽', '동페리돈현탁액mg'('img' 오독) → '동페리돈현탁액'"""
+    base = STRENGTH_PATTERN.sub("", key)
+    return _TRAILING_UNIT.sub("", base)
+
+
+def _permit_seqs(name: str | None) -> set[str]:
+    """이름이 가리키는 식약처 허가 품목(품목기준코드). 못 찾으면 빈 집합."""
+    from app.services.guide.permit_ingredient_index import default_permit_index, name_key  # 색인은 처음 쓸 때 읽는다
+
+    key = name_key(name)
+    return {item.item_seq for item in default_permit_index().by_name.get(key, [])} if key else set()
+
+
+def _strengths_conflict(a: str, b: str) -> bool:
+    """두 이름에 함량이 모두 적혀 있는데 다르면 True ('타이레놀정160mg' ↔ '타이레놀정80mg')."""
+    x, y = parse_strength(a), parse_strength(b)
+    if x is None or y is None:
+        return False
+    return x[0] != y[0] or (x[1] is not None and y[1] is not None and x[1] != y[1])
+
+
+def _one_letter_typo(a: str, b: str) -> bool:
+    """길이가 같고 한 글자만 다름 ('동페리돈현탁액' ↔ '돔페리돈현탁액')."""
+    return len(a) == len(b) and sum(x != y for x, y in zip(a, b, strict=True)) == 1
+
+
+def _same_start(a: str, b: str) -> bool:
+    """앞부분(상표·제형 시작)이 길게 같음. 한쪽이 제형 낱말을 빼거나('풀미코트레스퓰분무용현탁액' ↔ '풀미코트레스퓰')
+    끝 글자를 잘못 읽은 경우('클래리시드건조사립' ↔ '클래리시드건조시럽')."""
+    common = len(os.path.commonprefix([a, b]))
+    return common >= SAME_START_MIN and common >= SAME_START_RATIO * min(len(a), len(b))
+
+
+def same_medicine(rx_name: str | None, bag_name: str | None) -> bool:
+    """처방전 약과 약봉투 약이 같은 약인지. 확실하지 않으면 False (값을 채우지 않는다).
+
+    1. 이름이 같으면 같은 약.
+    2. 함량이 둘 다 적혀 있는데 다르거나, 제형이 다르면 다른 약.
+    3. 두 이름이 모두 식약처 허가 품목으로 찾아지면, 같은 품목이 있을 때만 같은 약.
+    4. 함량을 뺀 이름이 같으면 같은 약 ('세티리진시럽1mg' ↔ '세티리진시럽').
+    5. OCR 오독만 허용한다: 한 글자만 다르거나(5글자 이상), 앞 5글자 이상·70% 이상이 같을 때.
+    이름이 비슷하기만 한 다른 약('코푸시럽' ↔ '코대원시럽')은 짝짓지 않는다. 용량·일수가 같아도 마찬가지다.
+    """
+    a, b = rx_name or "", bag_name or ""
+    key_a, key_b = _name_key(a), _name_key(b)
+    if not key_a or not key_b:
+        return False
+    if key_a == key_b:
+        return True
+    if _strengths_conflict(a, b) or not forms_agree(a, b):
+        return False
+    seqs_a, seqs_b = _permit_seqs(a), _permit_seqs(b)
+    if seqs_a and seqs_b:
+        return bool(seqs_a & seqs_b)
+    base_a, base_b = _base_name(key_a), _base_name(key_b)
+    if base_a == base_b:
+        return True
+    if min(len(base_a), len(base_b)) < SAME_START_MIN:
+        return False
+    return _one_letter_typo(base_a, base_b) or _same_start(base_a, base_b)
+
+
 def pair_medications(rx_meds: list[dict[str, Any]], bag_meds: list[dict[str, Any]]) -> dict[int, int]:
-    """처방전 약 index → 약봉투 약 index. 이름 유사도에 숫자 일치 가점을 더해 점수가 큰 것부터 짝짓는다."""
+    """처방전 약 index → 약봉투 약 index. 같은 약(same_medicine)끼리만 짝짓는다.
+
+    같은 약 후보가 여럿이면 이름이 더 비슷하고 용량·일수가 같은 쪽을 먼저 고른다. 용량·일수는 순서만 정하고,
+    다른 약을 같은 약으로 만들지는 않는다.
+    """
     scores = []
     for i, r in enumerate(rx_meds):
         for j, b in enumerate(bag_meds):
+            if not same_medicine(r.get("name"), b.get("name")):
+                continue
             score = difflib.SequenceMatcher(None, _name_key(r.get("name")), _name_key(b.get("name"))).ratio()
             if _same_number(r.get("dose_per_time"), b.get("dose_per_time")):
                 score += 0.2
@@ -104,8 +179,8 @@ def pair_medications(rx_meds: list[dict[str, Any]], bag_meds: list[dict[str, Any
             scores.append((score, i, j))
     pairs: dict[int, int] = {}
     used: set[int] = set()
-    for score, i, j in sorted(scores, key=lambda s: (-s[0], s[1], s[2])):
-        if score < PAIR_THRESHOLD or i in pairs or j in used:
+    for _score, i, j in sorted(scores, key=lambda s: (-s[0], s[1], s[2])):
+        if i in pairs or j in used:
             continue
         pairs[i] = j
         used.add(j)
@@ -167,6 +242,8 @@ def fill_plan(med: Medication, bag_med: dict[str, Any]) -> dict[str, Any]:
             continue
         if key == "daily_count" and med.as_needed:
             continue  # 필요시 약은 하루 횟수 대신 하루 최대 횟수 (확정 규칙)
+        if key == "max_daily_count" and not med.as_needed:
+            continue  # 정기약에는 하루 최대 횟수가 없다 (확정할 때 null로 보낸다). 필요시 여부가 다르면 '다른 칸'으로 알린다
         plan[key] = bag[key]
     snapshot = med.ocr_value_snapshot if isinstance(med.ocr_value_snapshot, dict) else {}
     unit = bag.get("unit")
