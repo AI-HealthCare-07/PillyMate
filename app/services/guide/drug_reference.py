@@ -36,6 +36,7 @@ from app.services.guide.permit_ingredient_index import (
     IngredientSet,
     PermitIngredientIndex,
     default_permit_index,
+    is_same_product_lookup,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,9 +59,6 @@ class Match:
 BY_INGREDIENT_METHODS = ("permit_ingredient", "ingredient")
 # 문서가 처방된 제품과 다를 수 있는 연결. same_product가 아니면 '다른 제품'으로 요약한다
 MAYBE_OTHER_PRODUCT_METHODS = ("fuzzy", *BY_INGREDIENT_METHODS)
-# 허가 품목을 이 방법으로 찾았을 때만 '같은 제품'을 판단한다 (상표·포함 관계로 찾은 후보는 여러 회사 제품이 섞인다)
-# seq: 보호자가 고른 제품. 그 제품 하나만 후보라 같은 제품 판단에 쓴다
-SAME_PRODUCT_LOOKUPS = ("seq", "code", "name")
 
 # 제형 낱말 → 투여 경로. 흡입제처럼 내복·외용으로 나누기 애매한 것은 None (경로 확인을 하지 않음).
 EXTERNAL_FORM_WORDS = (
@@ -150,11 +148,14 @@ class DrugRefIndex:
         return next((d for d in docs if form and form in d.get("dosage_forms", [])), docs[0])
 
     def _permit_lookup(self, med: dict) -> tuple[IngredientSet | None, set[str]]:
-        """(약의 성분 집합, 같은 제품으로 볼 허가 품목기준코드들). 상표·포함 관계로 찾은 후보는 같은 제품 판단에 쓰지 않는다."""
+        """(약의 성분 집합, 같은 제품으로 볼 허가 품목기준코드들). 같은 제품 판단은 is_same_product_lookup.
+
+        상표·포함 관계로 찾은 후보, 고른 제품을 못 찾고 보험코드·이름으로 넘어가 찾은 품목은 같은 제품 판단에 쓰지 않는다.
+        """
         if not self.permit:
             return None, set()
         ingredients, items, how = self.permit.lookup(med)
-        return ingredients, ({it.item_seq for it in items} if how in SAME_PRODUCT_LOOKUPS else set())
+        return ingredients, ({it.item_seq for it in items} if is_same_product_lookup(med, how) else set())
 
     @staticmethod
     def _is_listed_item(d: dict, item_seqs: set[str]) -> bool:

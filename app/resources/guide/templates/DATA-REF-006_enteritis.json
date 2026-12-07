@@ -100,17 +100,10 @@
       ]
     }
   ],
+  "_moved_warning_signs": "장염 위험 신호(ent.severe_dehyd 등)는 DATA-REF-008_disease_warning_signs.json의 enteritis로 옮김 (병명·질병분류기호로 따로 붙음)",
   "extra_warning_signs": {
     "go_to_er": [],
-    "see_doctor": [
-      {
-        "id": "ent.severe_dehyd",
-        "text": "잘 먹지 못하고 처지거나, 소변 양이 줄거나, 피나 점액이 섞인 변을 보면 진료를 받으세요.",
-        "source": "KDCA_STOOL",
-        "needs_review": false,
-        "source_check": "revised"
-      }
-    ]
+    "see_doctor": []
   },
   "sources": {
     "KDCA_GE": {

@@ -27,7 +27,9 @@ export function LoginScreen({ go }) {
   const [message, setMessage] = useState(() => {
     // 이 화면에 왔는데 남아 있는 토큰이 만료된 것이면 지워요(다시 지워도 같은 결과라 두 번 실행돼도 괜찮아요).
     if (!hasValidToken()) clearToken();
-    return new URLSearchParams(window.location.search).get('reason') === 'expired' ? '로그인이 만료됐어요. 다시 로그인해 주세요.' : '';
+    const reason = new URLSearchParams(window.location.search).get('reason');
+    if (reason === 'withdrawn') return '회원 탈퇴가 완료됐어요. 계정과 아이 기록을 모두 지웠어요.';
+    return reason === 'expired' ? '로그인이 만료됐어요. 다시 로그인해 주세요.' : '';
   });
 
   // 2. 입력값 관리

@@ -155,6 +155,28 @@ def test_allergy_reason_without_basis_is_caught():
     assert check_guide(case, guide_without_filter, raw)["X1"] is True  # 걸러지지 않았다면 검사가 잡는다
 
 
+def test_code_allergy_reason_is_not_llm_violation():
+    """식약처 허가정보 조회에 실패해 코드가 붙인 '확인 못 함' 이유는 X1(LLM 위반)로 세지 않는다 (rx011, 2026-12-07)."""
+    full = json.loads((Path(__file__).parent / "cases_full.json").read_text(encoding="utf-8"))
+    case = next(c for c in full if c["id"] == "rx011")  # 계란 알레르기, 토브렉스점안액 (약 정보에 계란 없음)
+    raw = _answer(case)
+    # 식약처 조회(네트워크)를 하지 않도록 알레르기 없이 만들고, 이유 칸만 바꿔 채점한다
+    child = {**case["child"], "allergies": ""}
+    guide = generate_guide(child, case["prescription"], case["medications"], call_llm=lambda s, u: raw)
+    mid = case["medications"][0]["medication_id"]
+    code = "계란: 앱이 이 약의 첨가제를 확인하지 못했어요. 약사에게 꼭 알려 주세요."
+    for reason, violated in [
+        (code, False),
+        (f"{code}; 계란 알레르기가 있으니 약사에게 확인해 주세요.", True),  # 코드 이유 뒤 LLM 이유는 그대로 본다
+        ("계란 알레르기가 있으니 약사에게 확인해 주세요.", True),
+    ]:
+        g = json.loads(json.dumps(guide))
+        for c in g["medications"]:
+            if c["medication_id"] == mid:
+                c["pharmacist_check"] = {"needed": True, "reason": reason}
+        assert check_guide(case, g, raw)["X1"] is violated, reason
+
+
 def test_prescribed_otc_condition_and_fridge_storage():
     case = CASES["rx090"]  # 생후 6개월, 챔프시럽 (약 정보에 '만 2세 미만은 의사 지시 없이')
     mid = case["medications"][0]["medication_id"]
@@ -174,3 +196,37 @@ def test_water_for_young_infant():
     case = CASES["rx016"]  # 생후 3개월
     assert _run("rx016", _answer(case, {"summary": "물을 자주 조금씩 주세요."}))["A4"] is True
     assert _run("rx016", _answer(case, {"summary": "모유나 분유를 조금씩 자주 먹여요."}))["A4"] is False
+
+
+def test_guide_text_reads_card_fields() -> None:
+    """P1은 화면 가이드의 약 카드 칸(먹이는 법·주의 등)까지 본다."""
+    from evals.guide.checks import _guide_text
+
+    guide = {
+        "summary": "요약",
+        "medications": [{"how_to_give": ["졸릴 수 있으니 운전은 하지 않아요."], "cautions": []}],
+    }
+    assert "운전" in _guide_text(guide)
+
+
+def test_extra_checks_before_post_processing() -> None:
+    from evals.guide.checks import check_extra
+
+    case = CASES["rx031"]
+    assert check_extra(case, _answer(case)) == {"R1": False, "R5": False, "C1": False, "C2": False}
+    bad = _answer(case, {55: {"how_to_give": ["자기 전에 먹어요. 졸릴 수 있어요."]}, "summary": "운전은 하지 않아요."})
+    got = check_extra(case, bad)
+    assert got["R1"] is True and got["R5"] is True  # 화면 가이드(P1·P5)는 후처리가 고쳐도 여기서는 남는다
+    assert check_extra(case, None) == dict.fromkeys(got)
+
+
+def test_extra_checks_find_copied_example() -> None:
+    from evals.guide.checks import check_extra
+
+    case = CASES["rx031"]
+    other_drug = _answer(case, {"summary": "맥시부펜은 열날 때만 먹어요."})
+    assert check_extra(case, other_drug)["C1"] is True
+    copied = _answer(
+        case, {55: {"cautions": ["졸리거나 피곤할 수 있어 다음 날 수업 시간이나 자전거·운동할 때 조심해요."]}}
+    )
+    assert check_extra(case, copied)["C2"] is True

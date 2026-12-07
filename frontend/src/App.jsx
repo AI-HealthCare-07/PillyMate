@@ -11,6 +11,7 @@ import { HistoryScreen } from './screens/history.jsx';
 import { GuidesScreen } from './screens/guides.jsx';
 import { ChatScreen } from './screens/chat.jsx';
 import { HomeScreen } from './screens/home.jsx';
+import { WithdrawScreen } from './screens/withdraw.jsx';
 import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
 
@@ -35,6 +36,7 @@ export const ROUTES = {
   history: { path: '/history', Screen: HistoryScreen },
   guides: { path: '/guides', Screen: GuidesScreen },
   chat: { path: '/chat', Screen: ChatScreen },
+  withdraw: { path: '/account/withdraw', Screen: WithdrawScreen },
 };
 
 /**

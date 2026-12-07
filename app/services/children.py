@@ -1,12 +1,14 @@
 """3. 자녀 등록, 4. 내 자녀 목록 (명세 4절), 자녀 수정·삭제 (명세 9절)."""
 
 import logging
+import unicodedata
 from datetime import date, datetime
 from decimal import Decimal
 
 from fastapi import HTTPException, status
 from starlette.concurrency import run_in_threadpool
 from tortoise.timezone import now
+from tortoise.transactions import in_transaction
 
 from app.core import config
 from app.core.storage import delete_image
@@ -29,6 +31,7 @@ CONSENT_REQUIRED_MESSAGE = "보호자 동의 3가지에 모두 동의해 주세�
 CHILD_TOO_OLD_MESSAGE = "만 18세 미만 자녀만 등록할 수 있어요."
 FUTURE_BIRTH_MESSAGE = "생년월일을 다시 확인해 주세요."
 WEIGHT_RANGE_MESSAGE = "체중은 0.5~150kg 사이로 입력해 주세요."
+DUPLICATE_CHILD_MESSAGE = "이미 등록된 아이가 있어요."
 
 
 def _unprocessable(message: str) -> HTTPException:
@@ -45,6 +48,26 @@ def _validate_birth_date(birth_date: date) -> None:
         raise _unprocessable(FUTURE_BIRTH_MESSAGE)
     if international_age(birth_date, today) >= CHILD_AGE_LIMIT:
         raise _unprocessable(CHILD_TOO_OLD_MESSAGE)
+
+
+def child_name_key(name: str | None) -> str:
+    """중복 확인용 이름 — 공백을 모두 빼고(유니코드 NFC), 영문 대소문자는 구분하지 않는다. '민 준' = '민준'."""
+    return "".join(unicodedata.normalize("NFC", name or "").split()).casefold()
+
+
+async def _ensure_not_duplicate(guardian_id: int, name: str, birth_date: date, exclude_id: int | None = None) -> None:
+    """같은 보호자에게 이름·생년월일이 같은 아이가 있으면 409. 체중·성별·알레르기는 보지 않는다.
+
+    트랜잭션 안에서 보호자 행을 잠가(select_for_update) 같은 보호자의 등록·수정이 동시에 와도 하나씩 확인한다.
+    DB 고유 조건은 두지 않는다(이미 있는 중복은 지우거나 합치지 않고 그대로 둔다).
+    """
+    await Guardian.filter(id=guardian_id).select_for_update().first()
+    query = Child.filter(guardian_id=guardian_id, birth_date=birth_date)
+    if exclude_id is not None:
+        query = query.exclude(id=exclude_id)
+    key = child_name_key(name)
+    if any(child_name_key(other.name) == key for other in await query):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_CHILD_MESSAGE)
 
 
 def _validate_weight(weight_kg: float | None) -> None:
@@ -67,17 +90,19 @@ def validate_new_child(data: ChildCreateRequest) -> None:
 
 async def create_child(guardian: Guardian, data: ChildCreateRequest) -> Child:
     validate_new_child(data)
-    return await Child.create(
-        guardian=guardian,
-        name=data.name.strip(),
-        birth_date=data.birth_date,
-        gender=data.gender,
-        weight_kg=_to_weight(data.weight_kg),
-        allergies=_blank_to_none(data.allergies),
-        notes=_blank_to_none(data.notes),
-        # 화면에서 동의 3항목을 모두 체크했을 때만 true가 온다. 서버는 받은 시각을 동의 시각으로 남긴다.
-        consent_agreed_at=now(),
-    )
+    async with in_transaction():
+        await _ensure_not_duplicate(guardian.id, data.name, data.birth_date)
+        return await Child.create(
+            guardian=guardian,
+            name=data.name.strip(),
+            birth_date=data.birth_date,
+            gender=data.gender,
+            weight_kg=_to_weight(data.weight_kg),
+            allergies=_blank_to_none(data.allergies),
+            notes=_blank_to_none(data.notes),
+            # 화면에서 동의 3항목을 모두 체크했을 때만 true가 온다. 서버는 받은 시각을 동의 시각으로 남긴다.
+            consent_agreed_at=now(),
+        )
 
 
 async def list_children(guardian: Guardian) -> list[Child]:
@@ -86,8 +111,12 @@ async def list_children(guardian: Guardian) -> list[Child]:
 
 
 async def update_child(child: Child, data: ChildUpdateRequest) -> Child:
-    """보낸 항목만 바꾼다. 검사 규칙과 문구는 등록(3번)과 같다. child는 소유권 확인을 마친 내 자녀."""
+    """보낸 항목만 바꾼다. 검사 규칙과 문구는 등록(3번)과 같다. child는 소유권 확인을 마친 내 자녀.
+
+    이름·생년월일이 실제로 바뀔 때만 다른 아이와 겹치는지 본다(409). 이미 중복인 아이도 체중·알레르기 등은 고칠 수 있다.
+    """
     sent = data.model_fields_set
+    old_key, old_birth = child_name_key(child.name), child.birth_date
     if "name" in sent:
         if not (data.name or "").strip():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MISSING_NAME_MESSAGE)
@@ -106,7 +135,12 @@ async def update_child(child: Child, data: ChildUpdateRequest) -> Child:
         child.allergies = _blank_to_none(data.allergies)  # type: ignore[assignment]  # null 허용 컬럼
     if "notes" in sent:
         child.notes = _blank_to_none(data.notes)  # type: ignore[assignment]  # null 허용 컬럼
-    await child.save()
+    if child_name_key(child.name) == old_key and child.birth_date == old_birth:
+        await child.save()
+        return child
+    async with in_transaction():
+        await _ensure_not_duplicate(child.guardian_id, child.name, child.birth_date, exclude_id=child.id)  # type: ignore[attr-defined]
+        await child.save()
     return child
 
 
@@ -124,11 +158,19 @@ async def delete_child(child: Child) -> None:
     )  # type: ignore[assignment]
     child_id = child.id
     await child.delete()
+    await delete_images_quietly(image_keys, f"child_id={child_id}")
+
+
+async def delete_images_quietly(image_keys: list[str], owner: str) -> None:
+    """DB 행을 지운 뒤 남은 원본 사진을 지운다. 실패한 사진은 고아 사진 정리(services/prescription_image)가 다시 지운다.
+
+    자녀 삭제와 회원 탈퇴(services/guardians)가 함께 쓴다. owner는 로그에 남길 대상 (예: 'child_id=3').
+    """
     for key in image_keys:
         try:
             await run_in_threadpool(delete_image, key)
         except Exception as error:  # noqa: BLE001 — 사진 하나 실패로 응답을 실패시키지 않는다
-            logger.warning("자녀 삭제 후 원본 사진 삭제 실패 (child_id=%s): %s", child_id, type(error).__name__)
+            logger.warning("삭제 후 원본 사진 삭제 실패 (%s): %s", owner, type(error).__name__)
 
 
 def to_child_response(child: Child) -> ChildResponse:

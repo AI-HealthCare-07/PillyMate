@@ -154,17 +154,9 @@
       ]
     }
   ],
+  "_moved_warning_signs": "중이염 위험 신호(om.ear_discharge 등)는 DATA-REF-008_disease_warning_signs.json의 otitis로 옮김 (병명·질병분류기호로 따로 붙음)",
   "extra_warning_signs": {
     "see_doctor": [
-      {
-        "id": "om.ear_discharge",
-        "text": "귀에서 고름이나 분비물이 흘러나올 때",
-        "only_for": "otitis",
-        "source": "KDCA_OM",
-        "needs_review": false,
-        "disabled": false,
-        "source_check": "revised"
-      },
       {
         "id": "sinus.face_pain",
         "text": "색이 변한 콧물이 나오면서 얼굴 한 곳이 심하게 아프거나 38도 이상 열이 날 때",

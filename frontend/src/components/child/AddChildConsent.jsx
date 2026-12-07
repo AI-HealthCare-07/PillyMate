@@ -206,8 +206,8 @@ function ConsentModal({ open, onClose, onAgree }) {
   );
 }
 
-/** 체크박스 한 줄 — 실제 checkbox 입력은 숨기고, 같은 모양의 상자를 그려요. */
-function CheckRow({ checked, onChange, className = '', children }) {
+/** 체크박스 한 줄 — 실제 checkbox 입력은 숨기고, 같은 모양의 상자를 그려요. 회원 탈퇴 동의에서도 써요. */
+export function CheckRow({ checked, onChange, className = '', children }) {
   return (
     <label className={`flex cursor-pointer items-center gap-3 ${className}`}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
