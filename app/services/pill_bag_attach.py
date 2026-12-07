@@ -1,0 +1,320 @@
+"""처방전으로 등록한 처방에 같은 처방의 약봉투 1장을 더한다 (처방 1건 = 처방전 최대 1장 + 약봉투 최대 1장).
+
+흐름 (POST /prescriptions/{id}/pill-bag)
+  1. 처방전으로 올린, 아직 확인 전(OCR_DONE)인 처방이고 약봉투를 더한 적이 없어야 한다.
+  2. 약봉투 사진을 run_ocr(PILL_BAG)로 읽는다. 사진은 저장하지 않는다(읽고 버린다). 신뢰도가 낮으면 다시 찍기.
+  3. 약봉투 약을 처방전 약과 이름으로 짝짓는다(pair_medications). 하나도 짝이 없으면 같은 처방이 아니라고 보고 거절한다.
+  4. 짝이 된 처방전 약의 OCR 기록(ocr_value_snapshot)에 약봉투 값을 더한다. DB 칸은 더하지 않는다.
+     - pharmacy_info: 약국이 인쇄한 분류·효능·성상·주의·보관 → 지금처럼 가이드가 약국 안내로 쓴다 (pharmacy_bag.py)
+     - pill_bag: 약봉투에서 읽은 숫자 (교차 확인용)
+  5. 처방전에서 비어 있던 칸만 약봉투 값으로 채운다. 처방전 단위는 늘 짐작한 값이라, 약봉투에서 읽은 단위가 있으면 그것을 쓴다.
+     처방전과 약봉투 값이 둘 다 있는데 다르면 바꾸지 않고 '다른 칸'으로 알려 준다(보호자가 확인 화면에서 고른다).
+
+처방전 OCR 값은 '최초 OCR 값'(ERD: 불변 스냅샷)이다. 약봉투로 채운 칸은 스냅샷에도 같은 값을 넣어
+보호자가 고치지 않은 칸이 '고친 칸'(is_user_edited)으로 잡히지 않게 하고, 무엇을 채웠는지 pill_bag.filled에 남긴다.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import difflib
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+from starlette.concurrency import run_in_threadpool
+from tortoise.transactions import in_transaction
+
+from app.models.medications import Medication
+from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
+from app.services.guide.merge import _norm_name
+from app.services.prescription_registration import (
+    IMAGE_TYPE_MESSAGE,
+    OCR_FAILED_MESSAGE,
+    OcrFailedError,
+    OcrLowConfidenceError,
+    PrescriptionImageError,
+    medication_fields_from_ocr,
+    validate_image,
+)
+from ocr import RETAKE, OcrError, OcrInputError, judge_ocr_confidence, run_ocr
+
+MSG_NOT_PRESCRIPTION = "약봉투로 올린 처방에는 약봉투를 더할 수 없어요. 처방전으로 올린 처방에서 더해 주세요."
+MSG_NOT_OCR_DONE = "확인을 마친 처방에는 약봉투를 더할 수 없어요."
+MSG_ALREADY = "이 처방에는 약봉투를 이미 더했어요."
+MSG_NO_MATCH = "약봉투의 약을 처방전에서 하나도 찾지 못했어요. 같은 처방으로 받은 약봉투인지 확인해 주세요."
+
+# 처방전·약봉투에서 함께 읽는 숫자 칸. 둘 다 있는데 다르면 보호자에게 알린다.
+COMPARED = ("dose_per_time", "daily_count", "total_days", "as_needed")
+# 처방전에서 비어 있으면 약봉투 값으로 채우는 칸
+FILLABLE = ("dose_per_time", "daily_count", "total_days", "max_daily_count", "usage")
+FIELD_LABELS = {
+    "dose_per_time": "1회 용량",
+    "unit": "단위",
+    "daily_count": "하루 횟수",
+    "total_days": "일수",
+    "as_needed": "필요시 여부",
+    "max_daily_count": "하루 최대 횟수",
+    "usage": "용법",
+}
+PAIR_THRESHOLD = 0.6
+# 조제일이 처방일보다 앞서거나 이만큼 넘게 뒤면 같은 처방인지 확인하라고 알린다 (거절하지는 않는다)
+DATE_GAP_DAYS = 7
+
+
+class PillBagConflictError(Exception):
+    """409: 약봉투를 더할 수 없는 처방"""
+
+
+class PillBagNoMatchError(Exception):
+    """422: 약봉투 약을 처방전에서 하나도 찾지 못함"""
+
+
+# ------------------------------------------------------------------ 짝짓기·비교 (DB 없이 테스트한다)
+def _num(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _same_number(a: Any, b: Any) -> bool:
+    x, y = _num(a), _num(b)
+    return x is not None and y is not None and abs(x - y) < 1e-3
+
+
+def _name_key(name: str | None) -> str:
+    """이름 비교용: merge._norm_name에 더해 'img'(mg 오독)를 mg로 맞춘다."""
+    return _norm_name(name or "").replace("img", "mg")
+
+
+def pair_medications(rx_meds: list[dict[str, Any]], bag_meds: list[dict[str, Any]]) -> dict[int, int]:
+    """처방전 약 index → 약봉투 약 index. 이름 유사도에 숫자 일치 가점을 더해 점수가 큰 것부터 짝짓는다."""
+    scores = []
+    for i, r in enumerate(rx_meds):
+        for j, b in enumerate(bag_meds):
+            score = difflib.SequenceMatcher(None, _name_key(r.get("name")), _name_key(b.get("name"))).ratio()
+            if _same_number(r.get("dose_per_time"), b.get("dose_per_time")):
+                score += 0.2
+            if _same_number(r.get("total_days"), b.get("total_days")):
+                score += 0.1
+            scores.append((score, i, j))
+    pairs: dict[int, int] = {}
+    used: set[int] = set()
+    for score, i, j in sorted(scores, key=lambda s: (-s[0], s[1], s[2])):
+        if score < PAIR_THRESHOLD or i in pairs or j in used:
+            continue
+        pairs[i] = j
+        used.add(j)
+    return pairs
+
+
+def _plain(value: Any) -> Any:
+    if hasattr(value, "value"):  # 열거형
+        value = value.value
+    if isinstance(value, Decimal):
+        return float(value)
+    return value
+
+
+def mismatched_fields(current: dict[str, Any], bag: dict[str, Any]) -> list[str]:
+    """처방전(지금 값)과 약봉투 값이 둘 다 있는데 다른 칸."""
+    out = []
+    for key in COMPARED:
+        a, b = _plain(current.get(key)), bag.get(key)
+        if key == "as_needed":
+            if bool(a) != bool(b):
+                out.append(key)
+        elif a is not None and b is not None and not _same_number(a, b):
+            out.append(key)
+    if current.get("unit") and bag.get("unit") and bag.get("unit_source") == "read":
+        if _plain(current.get("unit")) != bag["unit"]:
+            out.append("unit")
+    return out
+
+
+def mismatch_reason(fields: list[str]) -> str | None:
+    """'처방전과 약봉투의 1회 용량·일수가 달라요' — 약사 확인 이유로 쓴다."""
+    if not fields:
+        return None
+    words = "·".join(FIELD_LABELS[f] for f in fields)
+    last = ord(words[-1]) - 0xAC00
+    particle = "이" if 0 <= last < 11172 and last % 28 else "가"  # 받침이 있으면 '이'
+    return f"처방전과 약봉투의 {words}{particle} 달라요"
+
+
+def bag_values(bag_med: dict[str, Any]) -> dict[str, Any]:
+    """약봉투 약 한 줄 → 처방전 약 스냅샷의 pill_bag에 남길 값 (숫자·단위·용법·이름만)."""
+    keys = ("name", "unit", "unit_source", *FILLABLE, "as_needed")
+    return {k: bag_med.get(k) for k in keys}
+
+
+def _clean_bag_med(bag_med: dict[str, Any]) -> dict[str, Any]:
+    """약봉투 OCR 값을 DB 칸 범위로 자른 값 (처방 등록과 같은 규칙)."""
+    cleaned = medication_fields_from_ocr(bag_med)
+    return {**bag_med, **{k: _plain(cleaned.get(k)) for k in (*FILLABLE, "unit")}}
+
+
+def fill_plan(med: Medication, bag_med: dict[str, Any]) -> dict[str, Any]:
+    """처방전에서 비어 있던 칸(과 짐작한 단위) 중 약봉투 값으로 채울 칸 {칸: 값}."""
+    bag = _clean_bag_med(bag_med)
+    plan: dict[str, Any] = {}
+    for key in FILLABLE:
+        if getattr(med, key) not in (None, "") or bag.get(key) in (None, ""):
+            continue
+        if key == "daily_count" and med.as_needed:
+            continue  # 필요시 약은 하루 횟수 대신 하루 최대 횟수 (확정 규칙)
+        plan[key] = bag[key]
+    snapshot = med.ocr_value_snapshot if isinstance(med.ocr_value_snapshot, dict) else {}
+    unit = bag.get("unit")
+    if unit and bag_med.get("unit_source") == "read" and snapshot.get("unit_source") != "read":
+        if _plain(med.unit) != unit:
+            plan["unit"] = unit
+    return plan
+
+
+def _date(text: Any) -> dt.date | None:
+    try:
+        return dt.date.fromisoformat(str(text)) if text else None
+    except ValueError:
+        return None
+
+
+def date_note(prescription_date: dt.date | None, dispensed: dt.date | None) -> str | None:
+    if prescription_date is None or dispensed is None:
+        return None
+    gap = (dispensed - prescription_date).days
+    if gap < 0 or gap > DATE_GAP_DAYS:
+        return "약봉투 조제일이 처방일과 많이 달라요. 같은 처방으로 받은 약봉투인지 확인해 주세요."
+    return None
+
+
+# ------------------------------------------------------------------ 처방 상세·가이드에서 읽기
+def pill_bag_of(snapshot: dict[str, Any] | None, current_name: str | None) -> dict[str, Any] | None:
+    """약 스냅샷 → 더한 약봉투 값. 없거나 보호자가 약 이름을 바꿨으면 None (약국 안내와 같은 규칙)."""
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("pill_bag"), dict):
+        return None
+    if re.sub(r"\s", "", snapshot.get("name") or "") != re.sub(r"\s", "", current_name or ""):
+        return None
+    return snapshot["pill_bag"]
+
+
+def has_pill_bag(medications: list[Any]) -> bool:
+    """약봉투를 더한 처방인지 — 약 하나라도 스냅샷에 pill_bag이 있으면 더한 것이다 (이름을 바꿔도 더한 사실은 남는다)."""
+    return any(
+        isinstance(getattr(m, "ocr_value_snapshot", None), dict) and "pill_bag" in m.ocr_value_snapshot
+        for m in medications
+    )
+
+
+def dispensed_date_of(medications: list[Any]) -> dt.date | None:
+    for m in medications:
+        snapshot = getattr(m, "ocr_value_snapshot", None)
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("pill_bag"), dict):
+            return _date(snapshot["pill_bag"].get("dispensed_date"))
+    return None
+
+
+def medication_mismatches(medication: Any) -> list[str]:
+    bag = pill_bag_of(getattr(medication, "ocr_value_snapshot", None), getattr(medication, "name", None))
+    if bag is None:
+        return []
+    current = {k: getattr(medication, k, None) for k in (*COMPARED, "unit")}
+    return mismatched_fields(current, bag)
+
+
+# ------------------------------------------------------------------ API 본체
+@dataclass
+class AttachResult:
+    prescription: Prescription
+    dispensed_date: dt.date | None
+    matched: list[dict[str, Any]] = field(default_factory=list)  # [{medication_id, name, filled, mismatched}]
+    unmatched_bag_names: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+async def _read_pill_bag(image: bytes) -> dict[str, Any]:
+    try:
+        result = await run_in_threadpool(run_ocr, image, SourceType.PILL_BAG.value)
+    except OcrInputError as error:
+        raise PrescriptionImageError(IMAGE_TYPE_MESSAGE) from error
+    except OcrError as error:
+        raise OcrFailedError(OCR_FAILED_MESSAGE) from error
+    judgement = judge_ocr_confidence(result)
+    if judgement["level"] == RETAKE:
+        raise OcrLowConfidenceError(judgement)
+    return result
+
+
+def _check_can_attach(prescription: Prescription, medications: list[Medication]) -> None:
+    if prescription.source_type != SourceType.PRESCRIPTION:
+        raise PillBagConflictError(MSG_NOT_PRESCRIPTION)
+    if prescription.status != PrescriptionStatus.OCR_DONE:
+        raise PillBagConflictError(MSG_NOT_OCR_DONE)
+    if has_pill_bag(medications):
+        raise PillBagConflictError(MSG_ALREADY)
+
+
+def _updated_snapshot(med: Medication, bag_med: dict[str, Any], plan: dict[str, Any], dispensed: str | None) -> dict:
+    snapshot = dict(med.ocr_value_snapshot) if isinstance(med.ocr_value_snapshot, dict) else {"name": med.name}
+    # 채운 칸의 신뢰도는 약봉투에서 읽은 신뢰도로 바꾼다 → 확인 화면의 '확인 필요'(low_fields)가 약봉투 값 기준이 된다
+    keeps_confidence = isinstance(snapshot.get("field_confidence"), dict) or isinstance(
+        bag_med.get("field_confidence"), dict
+    )
+    confidence = dict(snapshot.get("field_confidence") or {})
+    bag_confidence = bag_med.get("field_confidence") or {}
+    for key, value in plan.items():
+        snapshot[key] = value
+        confidence[key] = bag_confidence.get(key)
+    if "unit" in plan:
+        snapshot["unit_source"] = "read"
+    if keeps_confidence:
+        snapshot["field_confidence"] = confidence
+    if bag_med.get("pharmacy_info"):
+        snapshot["pharmacy_info"] = bag_med["pharmacy_info"]
+    snapshot["pill_bag"] = {**bag_values(bag_med), "dispensed_date": dispensed, "filled": sorted(plan)}
+    return snapshot
+
+
+async def attach_pill_bag(prescription: Prescription, image: bytes, content_type: str) -> AttachResult:
+    """약봉투 사진을 읽어 처방전 약에 더한다. 실패하면 아무것도 바꾸지 않는다."""
+    validate_image(image, content_type)
+    _check_can_attach(prescription, await Medication.filter(prescription_id=prescription.id).order_by("id"))
+    bag = await _read_pill_bag(image)
+
+    async with in_transaction():
+        # 같은 처방에 약봉투를 동시에 두 번 더하지 않게 처방 행을 잠그고 다시 확인한다
+        locked = await Prescription.filter(id=prescription.id).select_for_update().get()
+        medications = await Medication.filter(prescription_id=locked.id).order_by("id").select_for_update()
+        _check_can_attach(locked, medications)
+        bag_meds = bag.get("medications") or []
+        rx_meds = [{"name": m.name, "dose_per_time": m.dose_per_time, "total_days": m.total_days} for m in medications]
+        pairs = pair_medications(rx_meds, bag_meds)
+        if not pairs:
+            raise PillBagNoMatchError(MSG_NO_MATCH)
+        dispensed = bag.get("prescription_date")  # 약봉투는 조제일자가 이 칸에 온다 (ocr_result_formatter)
+        result = AttachResult(prescription=locked, dispensed_date=_date(dispensed))
+        for i, j in sorted(pairs.items()):
+            med, bag_med = medications[i], bag_meds[j]
+            plan = fill_plan(med, bag_med)
+            db_values = medication_fields_from_ocr(bag_med)  # DB 칸 형식 (Decimal·열거형)
+            for key in plan:
+                setattr(med, key, db_values[key])
+            med.ocr_value_snapshot = _updated_snapshot(med, bag_med, plan, dispensed)
+            await med.save(update_fields=[*plan, "ocr_value_snapshot"])
+            result.matched.append(
+                {
+                    "medication_id": med.id,
+                    "name": med.name,
+                    "filled": sorted(plan),
+                    "mismatched": medication_mismatches(med),
+                }
+            )
+        result.unmatched_bag_names = [b.get("name") or "" for j, b in enumerate(bag_meds) if j not in pairs.values()]
+        note = date_note(locked.prescription_date, result.dispensed_date)
+        if note:
+            result.notes.append(note)
+    return result

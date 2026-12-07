@@ -19,6 +19,7 @@ from app.services.drug_efficacy import Efficacy, efficacy_for_medications
 from app.services.drug_lookup import clean_printed_class
 from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
 from app.services.ocr_snapshot import corrected_names, field_checks, name_review
+from app.services.pill_bag_attach import dispensed_date_of, has_pill_bag, medication_mismatches, pill_bag_of
 from app.services.prescription_registration import image_url_of, low_confidence_of
 
 # 확정하지 않은 처방의 원본 사진 보관 기간. 실제 삭제는 서버의 사진 자동 정리(services/prescription_image)가
@@ -30,7 +31,11 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
     corrected, before = corrected_names(medication.ocr_value_snapshot)
     review, reason = name_review(medication)
     low_fields, unit_inferred = field_checks(medication)
+    bag = pill_bag_of(medication.ocr_value_snapshot, medication.name)
     return RegisteredMedication(
+        pill_bag_checked=bag is not None,
+        pill_bag_filled=list(bag.get("filled") or []) if bag else [],
+        pill_bag_mismatches=medication_mismatches(medication),
         ocr_corrected_name=corrected,
         name_before_correction=before,
         name_review=review,
@@ -95,6 +100,8 @@ async def get_prescription_detail(prescription: Prescription) -> PrescriptionDet
         has_guide=await Guide.exists(prescription_id=prescription.id),
         created_at=prescription.created_at,
         medications=[to_registered_medication(m, efficacies.get(m.id)) for m in medications],
+        pill_bag_attached=has_pill_bag(medications),
+        pill_bag_dispensed_date=dispensed_date_of(medications),
     )
 
 

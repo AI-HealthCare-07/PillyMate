@@ -209,21 +209,37 @@ def fill_missing_ingredients(
 def record_of(prescription: dict[str, Any]) -> dict[str, Any]:
     """가이드 하단 '이번 가이드 생성 근거'의 진료 문서 정보 (generator.assemble의 record).
 
-    지금은 처방 1건에 문서(처방전 또는 약봉투) 1장만 올리므로 처방전·약봉투 교차 확인(merge_documents)은 하지 않는다.
+    처방 1건에 처방전 또는 약봉투 1장, 또는 처방전에 같은 처방의 약봉투를 더한 2장이 있다.
+    약봉투를 더했으면(prescription['pill_bag'], services/pill_bag_attach) 두 문서와 교차 확인 결과를 적는다.
     질병분류기호는 OCR이 읽은 참고 값 그대로 보여 주기만 하고, LLM에는 보내지 않는다.
     """
     kind = SOURCE_KO.get(str(prescription.get("source_type") or ""), "처방전")
     codes = [c.strip() for c in (prescription.get("diagnosis_extracted") or "").split(",") if c.strip()]
+    documents = [
+        {"type": kind, "date": prescription.get("prescription_date"), "place": prescription.get("hospital_name")}
+    ]
+    bag = prescription.get("pill_bag")
+    if not isinstance(bag, dict):
+        return {
+            "documents": documents,
+            "diagnosis_codes": codes,
+            "cross_check": {
+                "done": False,
+                "mismatch_count": 0,
+                "summary": f"{kind}만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)",
+            },
+        }
+    mismatches = int(bag.get("mismatch_count") or 0)
+    documents.append({"type": "약봉투", "date": bag.get("date"), "place": None})
+    summary = (
+        f"처방전과 약봉투에서 확인이 필요한 약 {mismatches}개 → 해당 약에 약사 확인을 켰어요"
+        if mismatches
+        else f"처방전과 약봉투의 약 {bag.get('checked') or 0}개가 용량·횟수·일수에서 서로 맞아요"
+    )
     return {
-        "documents": [
-            {"type": kind, "date": prescription.get("prescription_date"), "place": prescription.get("hospital_name")}
-        ],
+        "documents": documents,
         "diagnosis_codes": codes,
-        "cross_check": {
-            "done": False,
-            "mismatch_count": 0,
-            "summary": f"{kind}만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)",
-        },
+        "cross_check": {"done": True, "mismatch_count": mismatches, "summary": summary},
     }
 
 
@@ -266,6 +282,8 @@ def generate_guide(
         from app.services.guide.llm_client import LLM_LABEL, call_haiku  # 키가 필요할 때만 불러온다
 
         call_llm, llm_label = call_haiku, LLM_LABEL
+    # 처방전에 더한 약봉투와 확정 값이 다른 약은 약사 확인을 켠다 (prescriptions.guide_inputs의 pill_bag_mismatch)
+    rule_flags = {m["medication_id"]: m["pill_bag_mismatch"] for m in medications if m.get("pill_bag_mismatch")}
     meds = [normalize_medication(m) for m in medications]
     guessed_ids: set[int] = set()  # 넘겨받은 references는 어떻게 찾았는지 모르므로 부른 쪽을 믿는다
     if references is None:  # 넘겨받은 게 없으면 약 정보 파일에서 찾는다 (RAG, GUIDE-004)
@@ -281,6 +299,7 @@ def generate_guide(
         medications=meds,
         references=references,
         disease_group=groups[0] if groups else "other",  # 1차: 처음 나온 질환군 1개. 여러 개 함께 보여 주기는 다음 단계
+        rule_flags=rule_flags,
         record=record if record is not None else record_of(prescription),
         llm_label=llm_label,
     )

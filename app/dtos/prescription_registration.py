@@ -60,6 +60,11 @@ class RegisteredMedication(BaseModel):
     low_fields: list[str] | None = None
     # 단위를 처방전·약봉투에서 읽지 않고 이름·제형으로 짐작했으면 true. 모르면 null
     unit_inferred: bool | None = None
+    # 처방전에 약봉투를 더했을 때(POST /prescriptions/{id}/pill-bag) 이 약을 약봉투와 맞춰 봤는지,
+    # 약봉투로 채운 칸, 처방전과 약봉투 값이 다른 칸(dose_per_time·unit·daily_count·total_days·as_needed)
+    pill_bag_checked: bool = False
+    pill_bag_filled: list[str] = []
+    pill_bag_mismatches: list[str] = []
 
 
 class PrescriptionRegistrationResponse(BaseModel):

@@ -12,6 +12,7 @@ import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
 import { confirmPrescription, toConfirmItem } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
+import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
 import { suggestDiseaseName } from '../data/diseaseCodes.js';
 // 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
 import {
@@ -373,6 +374,33 @@ function OverlapCompare({ visit, current }) {
 
 const SOURCE_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
 
+const CARD_FIELDS = ['dose', 'perDay', 'days', 'timing'];
+const sameValue = (a, b) => JSON.stringify(a?.value ?? '') === JSON.stringify(b?.value ?? '');
+
+/**
+ * 약봉투를 더한 뒤 서버가 바꾼 약 값을 화면 카드에 넣어요. 보호자가 고친 칸은 그대로 두고,
+ * 서버가 처음 읽은 값 그대로인 칸만 새 값(약봉투로 채운 칸)으로 바꿔요.
+ */
+export function mergePillBagMeds(meds, oldServerMeds, newServerMeds, sourceType) {
+  const prepare = (m) => prepareOcrMed(toConfirmMed(m), sourceType);
+  const before = new Map(oldServerMeds.map((m) => [m.medication_id, prepare(m)]));
+  const after = new Map(newServerMeds.map((m) => [m.medication_id, prepare(m)]));
+  return meds.map((med) => {
+    const old = before.get(med.medicationId);
+    const next = after.get(med.medicationId);
+    if (!old || !next) return med;
+    const merged = { ...med };
+    for (const key of CARD_FIELDS) {
+      if (sameValue(med[key], old[key]) && !sameValue(old[key], next[key])) merged[key] = next[key];
+    }
+    if (merged.dose !== med.dose) {
+      merged.unit = next.unit;
+      merged.unitGuessed = next.unitGuessed;
+    }
+    return merged;
+  });
+}
+
 function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   // 서버 처방 상세 → 화면 값(병원·날짜·병명·약). 등록 응답과 같은 모양이라 같은 변환을 써요.
   const rx = useMemo(() => draftFieldsFromRegistration(detail), [detail]);
@@ -457,6 +485,16 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const [registered, setRegistered] = useState(false);
   const [formError, setFormError] = useState('');
   const [showOriginal, setShowOriginal] = useState(false);
+  // 같은 처방의 약봉투 — 처방전으로 올린 확인 전 처방에 한 번 더할 수 있어요. 더한 뒤에는 결과 요약을 보여요.
+  const [bagSummary, setBagSummary] = useState(() => pillBagSummary(detail));
+  const [bagBusy, setBagBusy] = useState(false);
+  const serverMedsRef = useRef(detail.medications);
+  const onPillBagAttached = (result) => {
+    const next = result.prescription;
+    setMeds((list) => mergePillBagMeds(list, serverMedsRef.current, next.medications, sourceType));
+    serverMedsRef.current = next.medications;
+    setBagSummary(pillBagSummary(next, { unmatched: result.unmatched_bag_names, notes: result.notes }));
+  };
   const [editingIds, setEditingIds] = useState(() => new Set());
   const onEditingChange = useCallback((id, editing) => {
     setEditingIds((previous) => {
@@ -693,7 +731,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       <>
         {errorNote && <div className="lg:hidden">{errorNote}</div>}
         {nameNote && <div className="lg:hidden">{nameNote}</div>}
-        <Button className="w-full" onClick={() => make()} disabled={saving || pendingNames > 0}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+        <Button className="w-full" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
         <Button variant="secondary" className="w-full" onClick={retake} disabled={saving}>다시 찍기</Button>
       </>
     ),
@@ -794,13 +832,21 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
                 일부 복용 단위는 약품 정보를 바탕으로 자동 입력되었어요. 처방 내용과 비교해 주세요.
               </p>
             )}
+            <PillBagPanel
+              prescriptionId={prescriptionId}
+              canAttach={sourceType === 'PRESCRIPTION' && serverStatus === 'OCR_DONE' && !photoDiscarded}
+              summary={bagSummary}
+              blocked={editing || saving}
+              onBusyChange={setBagBusy}
+              onAttached={onPillBagAttached}
+            />
             <MedList meds={meds} onChange={updateMed} onAdd={addMed} onRemove={removeMed} onEditingChange={onEditingChange} docWithAnd={words.withAnd} docName={words.name} />
 
             {errorNote && <div className="hidden lg:block">{errorNote}</div>}
             {nameNote && <div className="hidden lg:block">{nameNote}</div>}
             <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
               <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
-              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || pendingNames > 0}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
             </div>
           </div>
         </div>

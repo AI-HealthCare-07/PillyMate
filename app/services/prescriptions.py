@@ -35,6 +35,13 @@ from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_
 from app.services.guide.service import generate_guide
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
+from app.services.pill_bag_attach import (
+    dispensed_date_of,
+    has_pill_bag,
+    medication_mismatches,
+    mismatch_reason,
+    pill_bag_of,
+)
 from app.services.prescription_image import discard_prescription_image
 
 logger = logging.getLogger(__name__)
@@ -204,6 +211,19 @@ def name_on_prescription_of(m: Medication) -> str | None:
     return snapshot.get("name_on_prescription")
 
 
+def pill_bag_record(meds: list[Medication]) -> dict[str, Any] | None:
+    """약봉투를 더한 처방이면 {date: 조제일, checked: 맞춰 본 약 수, mismatch_count: 값이 다른 약 수}. 아니면 None."""
+    if not has_pill_bag(meds):
+        return None
+    dispensed = dispensed_date_of(meds)
+    checked = [m for m in meds if pill_bag_of(getattr(m, "ocr_value_snapshot", None), m.name) is not None]
+    return {
+        "date": dispensed.isoformat() if dispensed else None,
+        "checked": len(checked),
+        "mismatch_count": sum(bool(medication_mismatches(m)) for m in checked),
+    }
+
+
 def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple[dict, dict, list[dict]]:
     """DB 행 → 가이드 모듈(generate_guide)이 받는 dict 3개."""
     child_d = {
@@ -223,6 +243,8 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         if (source_type := getattr(p, "source_type", None))
         else None,
         "diagnosis_extracted": getattr(p, "diagnosis_extracted", None),
+        # 처방전에 약봉투를 더했으면 생성 근거에 두 문서와 교차 확인 결과를 적는다 (guide.service.record_of)
+        "pill_bag": pill_bag_record(meds),
     }
     meds_d = [
         {
@@ -245,6 +267,8 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
             "route": m.route.value if m.route else None,
             "dosage_form": m.dosage_form.value if m.dosage_form else None,
             **pharmacy_fields(pharmacy_info_from_snapshot(getattr(m, "ocr_value_snapshot", None), m.name)),
+            # 확정한 값이 약봉투와 다르면 약사 확인을 켠다 (generate_guide가 rule_flags로 넘긴다)
+            "pill_bag_mismatch": mismatch_reason(medication_mismatches(m)),
         }
         for m in meds
     ]

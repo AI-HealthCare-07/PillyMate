@@ -1,0 +1,250 @@
+"""처방전에 같은 처방의 약봉투 더하기 (POST /prescriptions/{id}/pill-bag).
+
+- 처방 1건 = 처방전 최대 1장 + 약봉투 최대 1장. 약봉투로 올린 처방·확인을 마친 처방·이미 더한 처방은 409.
+- 약봉투 약을 처방전 약과 이름으로 짝지어 약국 안내(pharmacy_info)를 붙이고, 처방전에서 비어 있던 칸만 채운다.
+- 두 문서 값이 다르면 바꾸지 않고 알려 주며, 확정 뒤에도 다르면 가이드에서 그 약의 약사 확인을 켠다.
+- 약봉투 사진은 저장하지 않는다.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock, patch
+
+import pytest
+from httpx import ASGITransport, AsyncClient, Response
+from starlette import status
+from tortoise.contrib.test import TestCase
+
+from app.main import app
+from app.models.medications import Medication
+from app.models.prescriptions import Prescription, PrescriptionStatus
+from app.services.guide.service import generate_guide, record_of
+from app.services.pill_bag_attach import mismatch_reason, mismatched_fields, pair_medications
+from app.services.prescriptions import guide_inputs
+from app.tests.auth_apis.helpers import BASE_URL
+from app.tests.prescription_registration_apis.test_prescription_registration_api import (
+    IMAGE_KEY,
+    PNG_BYTES,
+    login,
+    make_child,
+    upload,
+)
+from ocr.ocr_pipeline import build_result_from_fields
+
+OCR_TESTS = Path(__file__).resolve().parents[3] / "ocr" / "tests"
+REGISTRATION = "app.services.prescription_registration"
+ATTACH = "app.services.pill_bag_attach"
+
+
+def _sample(name: str, source_type: str) -> dict[str, Any]:
+    folder = "clova_responses_pediatric_3rd" if name.startswith(("rx3_", "bag3_")) else "clova_responses"
+    path = next((OCR_TESTS / folder).glob(f"{name}_*.json"))
+    return build_result_from_fields(json.loads(path.read_text(encoding="utf-8"))["fields"], source_type)
+
+
+def _pairs() -> list[tuple[str, str]]:
+    out = [(f"rx_{n:02d}", f"bag_{n:02d}") for n in range(1, 16)]
+    return out + [(f"rx3_{n:02d}", f"bag3_{n:02d}") for n in range(1, 26)]
+
+
+# ------------------------------------------------------------------ 짝짓기 (DB 없음)
+@pytest.mark.parametrize(("rx_name", "bag_name"), _pairs())
+def test_every_sample_pill_bag_medication_finds_its_prescription_line(rx_name: str, bag_name: str):
+    """테스트용 처방전·약봉투 40쌍: 약봉투의 약마다 같은 줄의 처방전 약과 짝이 된다 (이름 표기가 달라도)."""
+    rx, bag = _sample(rx_name, "PRESCRIPTION"), _sample(bag_name, "PILL_BAG")
+    assert pair_medications(rx["medications"], bag["medications"]) == {i: i for i in range(len(bag["medications"]))}
+
+
+def test_unrelated_medicines_are_not_paired():
+    rx = [{"name": "타미플루캡슐30밀리그램", "dose_per_time": 2, "total_days": 5}]
+    bag = [{"name": "후시딘연고", "dose_per_time": None, "total_days": 7}]
+    assert pair_medications(rx, bag) == {}
+
+
+def test_mismatch_reason_reads_naturally():
+    assert mismatch_reason(["dose_per_time"]) == "처방전과 약봉투의 1회 용량이 달라요"
+    assert mismatch_reason(["daily_count", "total_days"]) == "처방전과 약봉투의 하루 횟수·일수가 달라요"
+    assert mismatch_reason([]) is None
+
+
+def test_mismatch_only_when_both_documents_have_a_value():
+    rx = {"dose_per_time": 5.0, "daily_count": 3, "total_days": 3, "as_needed": False, "unit": "mL"}
+    same = {"dose_per_time": 5.0, "daily_count": 3, "total_days": None, "as_needed": False, "unit": "mL"}
+    assert mismatched_fields(rx, same) == []
+    other = {**same, "dose_per_time": 4.0, "as_needed": True, "unit": "mL"}
+    assert mismatched_fields(rx, other) == ["dose_per_time", "as_needed"]
+
+
+# ------------------------------------------------------------------ API
+async def _attach(headers: dict[str, str], prescription_id: int, bag_result: Any) -> Response:
+    run_ocr = Mock(side_effect=bag_result) if isinstance(bag_result, Exception) else Mock(return_value=bag_result)
+    with patch(f"{ATTACH}.run_ocr", run_ocr):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+            return await client.post(
+                f"/api/v1/prescriptions/{prescription_id}/pill-bag",
+                headers=headers,
+                files={"image": ("bag.png", PNG_BYTES, "image/png")},
+            )
+
+
+class TestPillBagAttachAPI(TestCase):
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.storage = {
+            "upload_image": Mock(return_value=IMAGE_KEY),
+            "delete_image": Mock(),
+            "get_presigned_url": Mock(return_value="https://example.com/rx.png"),
+        }
+        self.patches = [patch(f"{REGISTRATION}.{name}", mock) for name, mock in self.storage.items()]
+        for patcher in self.patches:
+            patcher.start()
+
+    async def asyncTearDown(self) -> None:
+        for patcher in self.patches:
+            patcher.stop()
+        await super().asyncTearDown()
+
+    async def _register(self, email: str, rx_name: str = "rx_01", source_type: str = "PRESCRIPTION"):
+        headers = await login(email)
+        child = await make_child(email)
+        result = _sample(rx_name, source_type)
+        with patch(f"{REGISTRATION}.run_ocr", Mock(return_value=result)):
+            if source_type == "PRESCRIPTION":
+                response = await upload(headers, child.id)
+            else:
+                async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+                    response = await client.post(
+                        "/api/v1/prescriptions",
+                        headers=headers,
+                        data={"child_id": str(child.id), "source_type": source_type},
+                        files={"image": ("bag.png", PNG_BYTES, "image/png")},
+                    )
+        assert response.status_code == status.HTTP_201_CREATED, response.text
+        self.storage["upload_image"].reset_mock()
+        return headers, response.json()["prescription_id"]
+
+    async def test_pill_bag_adds_pharmacy_info_and_fills_blank_cells(self) -> None:
+        headers, pid = await self._register("bag-ok@example.com", "rx_05")
+        response = await _attach(headers, pid, _sample("bag_05", "PILL_BAG"))
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        body = response.json()
+        assert [m["name"] for m in body["matched"]] == ["로코이드크림0.1%", "엘리델크림1%", "유시락스시럽"]
+        assert body["unmatched_bag_names"] == []
+        detail = body["prescription"]
+        assert detail["pill_bag_attached"] is True
+        assert detail["pill_bag_dispensed_date"] == "2026-11-08"
+        assert all(m["pill_bag_checked"] for m in detail["medications"])
+        # 약봉투 사진은 저장하지 않는다
+        self.storage["upload_image"].assert_not_called()
+
+        meds = await Medication.filter(prescription_id=pid).order_by("id")
+        bag = _sample("bag_05", "PILL_BAG")["medications"]
+        for med, bag_med in zip(meds, bag, strict=True):
+            assert med.ocr_value_snapshot["pharmacy_info"] == bag_med["pharmacy_info"]
+            assert med.ocr_value_snapshot["pill_bag"]["dispensed_date"] == "2026-11-08"
+            assert med.is_user_edited is False
+        # 처방전에서 읽은 1회 양(크림 1)은 약봉투가 비어 있어도(적당량) 그대로 둔다
+        assert float(meds[0].dose_per_time) == 1.0
+
+    async def test_bag_fills_only_blank_prescription_cells(self) -> None:
+        headers, pid = await self._register("bag-fill@example.com", "rx_01")
+        seto = (await Medication.filter(prescription_id=pid).order_by("id"))[3]
+        seto.max_daily_count = None
+        seto.usage = None
+        await seto.save()
+        bag = _sample("bag_01", "PILL_BAG")
+        bag["medications"][3]["usage"] = "필요시 간격 4시간"
+        bag["medications"][3]["max_daily_count"] = 5
+
+        response = await _attach(headers, pid, bag)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        seto = await Medication.get(id=seto.id)
+        assert seto.usage == "필요시 간격 4시간"
+        assert seto.max_daily_count == 5
+        assert seto.total_days == 3  # 처방전 값이 있으면 약봉투(비어 있음)로 지우지 않는다
+        assert {"usage", "max_daily_count"} <= set(seto.ocr_value_snapshot["pill_bag"]["filled"])
+        assert seto.ocr_value_snapshot["usage"] == "필요시 간격 4시간"  # 고치지 않은 칸이 '고친 칸'으로 잡히지 않게
+
+    async def test_different_values_are_reported_not_overwritten(self) -> None:
+        headers, pid = await self._register("bag-diff@example.com", "rx_02")
+        bag = _sample("bag_02", "PILL_BAG")
+        bag["medications"][1]["dose_per_time"] = 5.0  # 부루펜시럽: 처방전 6.6667
+
+        body = (await _attach(headers, pid, bag)).json()
+
+        ibu = next(m for m in body["matched"] if m["name"] == "부루펜시럽")
+        assert ibu["mismatched"] == ["dose_per_time"]
+        med = next(m for m in body["prescription"]["medications"] if m["name"] == "부루펜시럽")
+        assert med["dose_per_time"] == pytest.approx(6.6667)
+        assert med["pill_bag_mismatches"] == ["dose_per_time"]
+
+    async def test_second_pill_bag_is_refused(self) -> None:
+        headers, pid = await self._register("bag-twice@example.com")
+        assert (await _attach(headers, pid, _sample("bag_01", "PILL_BAG"))).status_code == status.HTTP_200_OK
+        response = await _attach(headers, pid, _sample("bag_01", "PILL_BAG"))
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert response.json()["detail"] == "이 처방에는 약봉투를 이미 더했어요."
+
+    async def test_pill_bag_prescription_cannot_take_another_pill_bag(self) -> None:
+        headers, pid = await self._register("bag-bag@example.com", "bag_01", source_type="PILL_BAG")
+        response = await _attach(headers, pid, _sample("bag_01", "PILL_BAG"))
+        assert response.status_code == status.HTTP_409_CONFLICT
+
+    async def test_confirmed_prescription_is_refused(self) -> None:
+        headers, pid = await self._register("bag-confirmed@example.com")
+        await Prescription.filter(id=pid).update(status=PrescriptionStatus.CONFIRMED)
+        response = await _attach(headers, pid, _sample("bag_01", "PILL_BAG"))
+        assert response.status_code == status.HTTP_409_CONFLICT
+
+    async def test_bag_of_another_prescription_changes_nothing(self) -> None:
+        headers, pid = await self._register("bag-other@example.com", "rx_06")
+        before = [m.ocr_value_snapshot for m in await Medication.filter(prescription_id=pid).order_by("id")]
+        response = await _attach(headers, pid, _sample("bag_05", "PILL_BAG"))  # 크림·시럽 ↔ 타미플루·부루펜정·코푸시럽
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert "같은 처방" in response.json()["detail"]
+        after = [m.ocr_value_snapshot for m in await Medication.filter(prescription_id=pid).order_by("id")]
+        assert after == before
+
+    async def test_blurry_bag_asks_for_retake(self) -> None:
+        headers, pid = await self._register("bag-blur@example.com")
+        bag = _sample("bag_01", "PILL_BAG")
+        for m in bag["medications"]:
+            m["confidence"] = 0.4
+        response = await _attach(headers, pid, bag)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
+
+    async def test_other_guardian_gets_404(self) -> None:
+        _, pid = await self._register("bag-owner@example.com")
+        stranger = await login("bag-stranger@example.com")
+        response = await _attach(stranger, pid, _sample("bag_01", "PILL_BAG"))
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    async def test_guide_shows_both_documents_and_flags_remaining_mismatch(self) -> None:
+        headers, pid = await self._register("bag-guide@example.com", "rx_02")
+        bag = _sample("bag_02", "PILL_BAG")
+        bag["medications"][1]["dose_per_time"] = 5.0
+        await _attach(headers, pid, bag)
+
+        p = await Prescription.get(id=pid).prefetch_related("child")
+        meds = await Medication.filter(prescription_id=pid).order_by("id")
+        child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)
+        record = record_of(prescription_d)
+        assert [d["type"] for d in record["documents"]] == ["처방전", "약봉투"]
+        assert record["cross_check"]["done"] is True
+        assert record["cross_check"]["mismatch_count"] == 1
+
+        def no_llm(_s: str, _u: str) -> str:
+            raise ValueError("LLM 없이 기본 가이드")
+
+        prescription_d["diagnosis_user_input"] = "감기"
+        guide = generate_guide(child_d, prescription_d, meds_d, references={}, call_llm=no_llm)
+        ibu = next(m for m in guide["medications"] if m["name"].startswith("부루펜"))
+        assert ibu["pharmacist_check"]["needed"] is True
+        assert "약봉투" in ibu["pharmacist_check"]["reason"]
