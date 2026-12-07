@@ -775,6 +775,8 @@ TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보�
 MAX_CHECKLIST = 4
 REST_MEDS_CHECK = "그 밖의 약 {n}가지도 시간표대로 챙겼나요?"
 ALL_MEDS_CHECK = "약 {n}가지를 시간표대로 챙겼나요?"
+# 필요할 때 먹는 약 줄만 앞에 보이고 정해진 약은 묶음 줄뿐일 때: '그 밖의 약'은 무엇을 가리키는지 애매하다
+REGULAR_MEDS_CHECK = "정해진 시간에 먹는 약 {n}가지를 시간표대로 챙겼나요?"
 # 필요할 때 먹는 약 줄의 표시. 처음부터 같은 글자라 저장된 예전 가이드에서도 이 글자로 찾는다 (청소년 말투도 같음)
 AS_NEEDED_MARK = "시각 적어 두기"
 REST_AS_NEEDED_CHECK = "그 밖에 필요할 때 먹는 약 {n}가지도 {verb} 시각 적어 두기 (약마다 간격 지키기)"
@@ -827,6 +829,8 @@ def limit_checklist(items: list[dict], limit: int = MAX_CHECKLIST) -> list[dict]
     - 필요할 때 먹는 약은 약마다 한 줄(간격 포함). 정해진 시간에 먹는 약 자리 1개를 남기고도 모자라면
       나머지를 '그 밖에 필요할 때 먹는 약 N가지' 한 줄로 묶는다. '시간표대로' 줄에는 넣지 않는다.
     - 정해진 시간에 먹는 약이 자리보다 많으면 앞의 것을 두고 나머지를 '그 밖의 약 N가지도 시간표대로' 한 줄로 묶는다.
+      정해진 약이 하나도 따로 보이지 않으면 '정해진 시간에 먹는 약 N가지'(필요할 때 먹는 약 줄이 있을 때)
+      또는 '약 N가지'(복약이 그 줄뿐일 때)로 쓴다.
     - 생활은 복약이 있으면 1개(자리가 남을 때), 복약 자리가 남으면 그만큼 더.
     필요할 때 먹는 약 줄은 글자(AS_NEEDED_MARK)로 찾는다. 저장된 예전 가이드에는 글자와 분류만 있다.
     """
@@ -854,7 +858,11 @@ def limit_checklist(items: list[dict], limit: int = MAX_CHECKLIST) -> list[dict]
         regular_n = len(regular)
     if len(regular) > regular_n > 0:
         rest = len(regular) - (regular_n - 1)
-        text = (REST_MEDS_CHECK if regular_n > 1 or shown else ALL_MEDS_CHECK).format(n=rest)
+        if regular_n > 1:
+            template = REST_MEDS_CHECK
+        else:
+            template = REGULAR_MEDS_CHECK if shown else ALL_MEDS_CHECK
+        text = template.format(n=rest)
         shown += [*regular[: regular_n - 1], {"text": text, "category": "복약"}]
     else:
         shown += regular[:regular_n]

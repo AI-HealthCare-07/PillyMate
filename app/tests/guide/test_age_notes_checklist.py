@@ -69,7 +69,7 @@ def test_as_needed_medicine_is_never_folded():
     meds = [_med(f"약{i}시럽") for i in range(4)] + [_med("해열시럽", as_needed=True)]
     texts = _texts(g.build_checklist(meds, LIFE, "학령기"))
     assert texts[0].startswith("해열시럽: 먹였다면 시각 적어 두기")
-    assert texts[1] == g.REST_MEDS_CHECK.format(n=4)
+    assert texts[1] == g.REGULAR_MEDS_CHECK.format(n=4)  # 정해진 약이 따로 안 보이면 '그 밖의 약'으로 쓰지 않는다
 
 
 def _schedule_line_meds(texts: list[str]) -> list[str]:
@@ -85,7 +85,7 @@ def test_two_as_needed_medicines_stay_out_of_schedule_line(band: str):
     assert len(texts) == g.MAX_CHECKLIST
     assert texts[0].startswith("해열시럽:") and "4시간" in texts[0]
     assert texts[1].startswith("진통시럽:") and "4시간" in texts[1]
-    assert texts[2] == g.REST_MEDS_CHECK.format(n=2)  # 정해진 약 2가지만 센다
+    assert texts[2] == g.REGULAR_MEDS_CHECK.format(n=2)  # 정해진 약 2가지만 세고, '그 밖의 약'으로 쓰지 않는다
     assert texts[3] in (g.OBSERVE_CHECK, g.TEEN_OBSERVE_CHECK)
 
 
@@ -120,7 +120,7 @@ def test_old_saved_guide_keeps_as_needed_lines_out_of_schedule_line():
     assert view["checklist"] == [
         "해열시럽: 먹였다면 시각 적어 두기 (4시간 이상 간격)",
         "진통시럽: 먹였다면 시각 적어 두기 (6시간 이상 간격)",
-        g.REST_MEDS_CHECK.format(n=3),
+        g.REGULAR_MEDS_CHECK.format(n=3),
         g.OBSERVE_CHECK,
     ]
 
