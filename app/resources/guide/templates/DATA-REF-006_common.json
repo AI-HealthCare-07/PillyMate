@@ -1,6 +1,6 @@
 {
   "template_id": "DATA-REF-006/common@0.1",
-  "description": "모든 질환군에 공통으로 붙는 위험 신호와 나이별 주의. 서버가 그대로 복사한다 (LLM이 고치지 않음). min_months·max_months가 있는 문장은 그 나이의 아이에게만 붙는다.",
+  "description": "모든 질환군에 공통으로 붙는 위험 신호와 나이별 주의. 서버가 그대로 복사한다 (LLM이 고치지 않음). min_months·max_months가 있는 문장은 그 나이의 아이에게만 붙는다. care_access(밤·주말 진료 안내)는 위험 신호 카드 아래에, course_note는 course_note가 표시된 회복 경과 칸 끝에 코드가 붙인다.",
   "review_status": "초안 - 의료진 검수 전 (NFR-SAFE-002: 수치가 든 문장은 검수 필수)",
   "warning_signs": {
     "go_to_er": [
@@ -79,6 +79,7 @@
   "age_notes": [
     {
       "id": "age.under3m",
+      "same_as_warning": "er.under3m_fever",
       "min_months": 0,
       "max_months": 2,
       "text": "생후 3개월 미만 아기가 38℃ 이상 열이 나면 컨디션과 상관없이 바로 응급실 진료를 받으세요.",
@@ -88,6 +89,7 @@
     },
     {
       "id": "age.3to6m",
+      "same_as_warning": "doc.3to6m_39",
       "min_months": 3,
       "max_months": 6,
       "text": "생후 3~6개월 아기가 39℃ 이상이면 진료를 받으세요.",
@@ -102,13 +104,67 @@
       "text": "해열제 양은 나이보다 몸무게를 기준으로 정해요. 몸무게가 바뀌면 약사에게 다시 확인하세요.",
       "source": "KDCA_FEVER",
       "needs_review": false,
-      "source_check": "revised"
+      "source_check": "revised",
+      "only_with_ingredients": ["acetaminophen", "ibuprofen", "dexibuprofen"]
+    },
+    {
+      "id": "age.honey_under1y",
+      "min_months": 0,
+      "max_months": 11,
+      "text": "생후 12개월이 되기 전에는 꿀을 먹이지 마세요. 꿀에는 끓여도 없어지지 않는 보툴리눔균이 있어 보툴리누스 중독증을 일으킬 수 있어요.",
+      "source": "KDCA_INFANT_FOOD",
+      "needs_review": true,
+      "source_check": "verified"
+    },
+    {
+      "id": "age.sleep_on_back",
+      "min_months": 0,
+      "max_months": 11,
+      "text": "생후 1년이 안 된 아기는 엎어 재우거나 옆으로 눕혀 재우지 말고 똑바로 눕혀 재우세요. 잠자리에는 베개·쿠션·인형을 두지 마세요.",
+      "source": "KDCA_SIDS",
+      "needs_review": true,
+      "source_check": "verified"
     }
   ],
+  "care_access": [
+    {
+      "id": "care.night_weekend",
+      "text": "밤이나 주말·공휴일에 진료가 필요하면 달빛어린이병원에 갈 수 있어요. 문을 연 곳은 응급의료포털(E-Gen)에서 찾고, 어디로 가야 할지 판단이 어려우면 119에 전화해 상담받으세요.",
+      "source": "KDCA_FEVER",
+      "needs_review": true,
+      "source_check": "verified"
+    },
+    {
+      "id": "care.moonlight_about",
+      "text": "달빛어린이병원은 밤(18~24시)과 주말·공휴일에 아이를 진료하는 의료기관이에요. 응급실보다 기다리는 시간이 짧고, 비교적 가벼운 증상의 아이를 진료하기에 알맞아요.",
+      "source": "KDCA_FEVER",
+      "needs_review": true,
+      "source_check": "verified",
+      "link": {
+        "label": "응급의료포털(E-Gen)에서 문을 연 곳 찾기",
+        "url": "https://www.e-gen.or.kr/"
+      }
+    }
+  ],
+  "course_note": {
+    "id": "common.course.varies",
+    "text": "위 기간은 보통의 경우라 아이에 따라 다를 수 있어요. 나아지지 않거나 새로운 증상이 생기면 다시 진료를 받으세요.",
+    "source": "KDCA_FEVER",
+    "needs_review": true,
+    "source_check": "verified"
+  },
   "sources": {
     "KDCA_FEVER": {
       "title": "질병관리청 국가건강정보포털 「소아 발열 대처법」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951"
+    },
+    "KDCA_SIDS": {
+      "title": "질병관리청 국가건강정보포털 「영아돌연사증후군」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5467"
+    },
+    "KDCA_INFANT_FOOD": {
+      "title": "질병관리청 국가건강정보포털 「식이영양(영유아)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5212"
     }
   },
   "_removed_unverified": [
