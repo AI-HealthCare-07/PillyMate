@@ -43,6 +43,7 @@ erDiagram
         decimal(5,2) weight_kg "CHECK(0.5~150.0), NULL"
         text allergies "NULL"
         text notes "NULL"
+        varchar(50) daycare_class "NULL"
         datetime consent_agreed_at "동의 시각, NOT NULL"
         datetime created_at "NOT NULL"
         datetime updated_at "NOT NULL"
@@ -152,6 +153,7 @@ erDiagram
 | `weight_kg` | `DECIMAL(5,2)` | `CHECK (0.5 ~ 150.0)` | Y | 체중(kg), 가이드 참고용 |
 | `allergies` | `TEXT` | - | Y | 알레르기 정보 |
 | `notes` | `TEXT` | - | Y | 특이사항 (예: 열성 경련 이력) |
+| `daycare_class` | `VARCHAR(50)` | - | Y | 어린이집·유치원 반 이름 (선택, 투약의뢰서에 씀. 마이그레이션 10) |
 | `consent_agreed_at` | `DATETIME` | - | N | 보호자 동의 3항목 완료 시각 |
 | `created_at` | `DATETIME` | - | N | 생성 일시 |
 | `updated_at` | `DATETIME` | - | N | 수정 일시 |
@@ -310,6 +312,12 @@ ALTER TABLE medication_alarm
 ---
 
 ## 5. 변경 이력
+
+### v1.2 추가 (2026-12-07) — 투약의뢰서 (REQ-MED-005)
+
+| 대상 | 전 | 후 | 이유 |
+| :--- | :--- | :--- | :--- |
+| `CHILD.daycare_class` | 없음 | `VARCHAR(50) NULL` | 투약의뢰서에 적을 반 이름 (마이그레이션 10) |
 
 ### v1.2 (2026-12-04) — 12/4 `dev` 코드(마이그레이션 5~8번) 반영
 
