@@ -10,6 +10,7 @@ from app.dtos.child_shares import (
     InviteCreateResponse,
     InvitePreviewResponse,
     InviteSummary,
+    InviteTokenRequest,
 )
 from app.services.child_shares import (
     accept_invite,
@@ -64,13 +65,15 @@ async def delete_caregiver(child_id: int, guardian_id: int, guardian: CurrentGua
 
 
 # ------------------------------------------------------------------ 링크를 받은 사람
-@child_share_router.get("/invites/{token}", response_model=InvitePreviewResponse, status_code=status.HTTP_200_OK)
-async def get_invite_preview(token: str, guardian: CurrentGuardian) -> InvitePreviewResponse:
+# 토큰은 URL 경로가 아니라 본문으로 받는다 (nginx 접속 기록에 원문 토큰이 남지 않게, #109 리뷰).
+# 조회지만 본문이 필요해서 POST로 둔다.
+@child_share_router.post("/invites/preview", response_model=InvitePreviewResponse, status_code=status.HTTP_200_OK)
+async def post_invite_preview(data: InviteTokenRequest, guardian: CurrentGuardian) -> InvitePreviewResponse:
     """수락 전 확인 화면용. 로그인 필요. 없는 링크 404, 만료·사용·취소된 링크 410."""
-    return await preview_invite(token)
+    return await preview_invite(data.token)
 
 
-@child_share_router.post("/invites/{token}/accept", response_model=InviteAcceptResponse, status_code=status.HTTP_200_OK)
-async def post_accept(token: str, guardian: CurrentGuardian) -> InviteAcceptResponse:
+@child_share_router.post("/invites/accept", response_model=InviteAcceptResponse, status_code=status.HTTP_200_OK)
+async def post_accept(data: InviteTokenRequest, guardian: CurrentGuardian) -> InviteAcceptResponse:
     """초대 수락 → 부보호자로 연결. 내 아이 링크 400, 이미 연결 409, 만료·사용·취소 410."""
-    return await accept_invite(token, guardian)
+    return await accept_invite(data.token, guardian)

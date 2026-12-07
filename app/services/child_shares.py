@@ -2,14 +2,19 @@
 
 흐름
 1. 주보호자: POST /children/{child_id}/invites → token, invite_url 받음 (프론트가 invite_url로 QR 생성)
-2. 부보호자: 링크를 열고 로그인(없으면 가입) → GET /invites/{token}로 누가 어떤 아이를 공유했는지 확인
-3. 부보호자: POST /invites/{token}/accept → 연결 완료. 링크는 다시 못 쓴다(1회용)
+2. 부보호자: 링크를 열고 로그인(없으면 가입) → POST /invites/preview {token}로 누가 어떤 아이를 공유했는지 확인
+3. 부보호자: POST /invites/accept {token} → 연결 완료. 링크는 다시 못 쓴다(1회용)
 4. 주보호자: 연결된 부보호자 목록 보기·연결 해제, 보내 둔 초대 취소. 부보호자는 스스로 연결을 끊을 수 있다.
 
 보안 원칙
 - 토큰은 secrets.token_urlsafe(32)(256비트)로 만들고, DB에는 SHA-256 해시만 저장한다. DB가 유출돼도 링크를 쓸 수 없다.
 - 없는 토큰은 404, 만료·사용·취소된 토큰은 410으로 구분해 화면이 "새 링크를 요청하세요"를 보여 줄 수 있게 한다.
-- 수락은 초대 행을 잠그고(select_for_update) 처리해, 같은 링크를 두 사람이 동시에 눌러도 한 명만 연결된다.
+- 토큰이 접속 기록(nginx access log)에 남지 않게 한다.
+  - 링크는 {FRONTEND_BASE_URL}/invite#{token}: '#' 뒤는 브라우저가 서버로 보내지 않는다.
+  - 미리보기·수락 API는 토큰을 URL 경로가 아니라 요청 본문으로 받는다.
+- 수락은 초대 행과 아이 행을 잠그고(select_for_update) 처리한다.
+  - 같은 링크를 두 사람이 동시에 눌러도 한 명만 연결된다.
+  - 서로 다른 링크를 동시에 수락해도 부보호자 수 제한(5명)을 넘지 않는다.
 """
 
 import hashlib
@@ -55,7 +60,8 @@ def hash_token(token: str) -> str:
 
 
 def invite_url(token: str) -> str:
-    return f"{config.FRONTEND_BASE_URL.rstrip('/')}/invite/{token}"
+    """'#' 뒤(fragment)는 브라우저가 서버로 보내지 않아 접속 기록에 남지 않는다. 화면은 location.hash로 읽는다."""
+    return f"{config.FRONTEND_BASE_URL.rstrip('/')}/invite#{token}"
 
 
 def _pending(child_id: int):  # type: ignore[no-untyped-def]
@@ -127,7 +133,10 @@ async def accept_invite(token: str, guardian: Guardian) -> InviteAcceptResponse:
     try:
         async with in_transaction():
             invite = _check_usable(await ChildInvite.filter(token_hash=hash_token(token)).select_for_update().first())
-            child = await Child.get(id=invite.child_id)  # type: ignore[attr-defined]
+            # 아이 행도 잠가, 서로 다른 링크가 동시에 수락돼도 부보호자 수 확인과 연결이 한 번에 하나씩 일어나게 한다
+            child = await Child.filter(id=invite.child_id).select_for_update().first()  # type: ignore[attr-defined]
+            if child is None:  # 수락 직전에 아이가 삭제된 경우
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_MESSAGE)
             if child.guardian_id == guardian.id:  # type: ignore[attr-defined]
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=OWN_CHILD_MESSAGE)
             if await ChildCaregiver.exists(child_id=child.id, guardian_id=guardian.id):

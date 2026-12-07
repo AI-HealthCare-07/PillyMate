@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, field_serializer
+from pydantic import BaseModel, Field, field_serializer
 
 from app.core import config
 
@@ -10,6 +11,12 @@ def _kst(value: datetime) -> str:
     if value.tzinfo is None:
         value = value.replace(tzinfo=config.TIMEZONE)
     return value.astimezone(config.TIMEZONE).isoformat(timespec="seconds")
+
+
+class InviteTokenRequest(BaseModel):
+    """미리보기·수락 요청. 토큰을 URL 경로가 아니라 본문으로 받아 nginx 접속 기록에 남지 않게 한다."""
+
+    token: Annotated[str, Field(min_length=1, max_length=100)]
 
 
 class InviteCreateResponse(BaseModel):
