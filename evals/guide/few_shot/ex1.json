@@ -1,0 +1,121 @@
+{
+ "id": "fs01",
+ "title": "영아 · 가루약 항생제 + 필요시 해열제 시럽",
+ "note": "평가 사례(cases.json)에 없는 약으로 만든 가상 처방. 답은 사람이 쓰고 검사 21개 통과 확인",
+ "case": {
+  "tags": [
+   "otitis_sinusitis",
+   "영아",
+   "필요시약"
+  ],
+  "child": {
+   "birth_date": "2025-12-10",
+   "weight_kg": 9.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 9001,
+   "prescription_date": "2026-10-15",
+   "diagnosis_user_input": "중이염",
+   "symptom_notes": "밤에 자주 깸"
+  },
+  "medications": [
+   {
+    "medication_id": 9101,
+    "name": "애니세프세립(세프디니르)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회"
+   },
+   {
+    "medication_id": 9102,
+    "name": "맥시부펜시럽(덱시부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 4.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "열날 때 4mL씩, 4~6시간 간격"
+   }
+  ]
+ },
+ "answer": {
+  "summary": "생후 10개월 아이에게 오늘 약 2가지가 처방됐고, 그중 해열제는 열이 날 때만 먹이는 약이에요. 밤에 자주 깬다고 하셨으니 깼을 때 열이 나는지 살펴보고, 해열제는 4~6시간 간격을 지켜 먹여 주세요.",
+  "medications": [
+   {
+    "medication_id": 9101,
+    "purpose": "세균 감염을 치료하는 항생제예요.",
+    "how_to_give": [
+     "깨어 있는 시간에 고르게 나눠서 정해진 횟수대로 먹여 주세요.",
+     "가루약은 적은 양의 물에 개어 먹여 주세요."
+    ],
+    "cautions": [
+     "복통과 잦은 설사가 생기면 바로 중단하고 진료받아요.",
+     "숨쉬기 힘들거나 온몸이 붉어지고 붓거나 두드러기가 나면 바로 중단하고 진료받아요.",
+     "열과 함께 피부·입안에 붉은 반점, 물집, 화끈거림이 생기면 중단해요.",
+     "이 약이나 세펨계 항생제에 과민반응이 있었으면 먹이지 않아요."
+    ],
+    "common_side_effects": [
+     "설사",
+     "발진",
+     "가려움"
+    ],
+    "storage": "빛과 습기를 피해 실온(1~30℃)에 보관하고, 어린이 손이 닿지 않게 둬요.",
+    "pharmacist_check_needed": false,
+    "pharmacist_check_reason": null
+   },
+   {
+    "medication_id": 9102,
+    "purpose": "열이 날 때 열을 내려 주는 해열제예요.",
+    "how_to_give": [
+     "정해진 시간마다 먹이는 약이 아니라 열날 때만 먹이고, 다시 먹일 때는 4~6시간 간격을 지켜 주세요."
+    ],
+    "cautions": [
+     "고열일 때는 먹인 뒤 체온이 너무 떨어지거나 손발이 차가워지는지 살펴봐요.",
+     "발진·가려움이 생기면 중단하고 상담해요.",
+     "천식이 있었거나 소염진통제로 두드러기·알레르기가 생긴 적이 있으면 먹이지 않아요.",
+     "오래 먹이지 않아요."
+    ],
+    "common_side_effects": [
+     "식욕부진",
+     "구역",
+     "구토"
+    ],
+    "storage": "빛을 피해 상온(15~25℃)에 보관하고, 어린이 손이 닿지 않게 둬요.",
+    "pharmacist_check_needed": false,
+    "pharmacist_check_reason": null
+   }
+  ],
+  "home_care_picks": [
+   {
+    "template_item_id": "om.course.abx",
+    "personal_note": null
+   },
+   {
+    "template_item_id": "om.course.recheck",
+    "personal_note": null
+   },
+   {
+    "template_item_id": "om.bottle.position",
+    "personal_note": "밤에 깨서 젖병을 물릴 때도 머리를 배보다 높여 주세요."
+   },
+   {
+    "template_item_id": "om.smoke",
+    "personal_note": null
+   },
+   {
+    "template_item_id": "om.handwash",
+    "personal_note": null
+   }
+  ]
+ }
+}

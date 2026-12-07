@@ -4,6 +4,8 @@
     uv run --env-file .env python -m evals.guide.run --variant baseline --reps 3
     uv run --env-file .env python -m evals.guide.run --variant baseline --cases edge01,rx031 --reps 1   # 일부만
     uv run --env-file .env python -m evals.guide.run --variant v3 --no-rag --reps 5   # RAG 끄고 (전후 비교)
+    uv run --env-file .env python -m evals.guide.run --variant v6 --few-shot --reps 5   # 좋은 답 예시 2개를 붙여서
+    uv run --env-file .env python -m evals.guide.run --variant v7 --case-set full --reps 5   # 넓은 사례 111건으로
     uv run python -m evals.guide.compare v3 v4   # 두 버전 정확도·일관성 비교 (LLM 안 부름)
 
 - 실제 서비스 입구 service.generate_guide()를 그대로 부른다 (약 정보 찾기·후처리 포함).
@@ -13,6 +15,10 @@
   채점은 RAG와 상관없이 같은 약 정보를 정답으로 쓴다 (checks.py가 build_references를 따로 부름).
   RAG를 끄면 '공식 정보 없음 → 약사 확인' 같은 코드 규칙도 함께 켜지니 LLM 위반과 코드 위반을 나눠 본다.
   한 버전 폴더에는 한 방식만 쓴다 (variant.json에 적어 두고 섞이면 멈춘다).
+- --case-set full: cases.json(27건) 대신 cases_full.json(가상 처방 100건 전부 + 위험 사례 3건 + 직접 만든 영아 8건)으로 돌린다.
+  27건은 111건에 그대로 들어 있어서, 27건으로 돌린 폴더를 복사해 full로 이어 돌릴 수 있다 (variant.json의 cases를 full로).
+- --few-shot: 시스템 프롬프트 뒤에 evals/guide/few_shot/의 좋은 답 예시를 붙인다 (서비스 코드는 그대로).
+  traces에는 실제로 보낸 시스템 프롬프트를 남긴다. 예시를 베꼈는지는 기록용 검사(checks.EXTRA_CHECKS)로 센다.
 - 이 파일이나 checks.py가 바뀌면 --approve-harness로 한 번 승인해야 돌아간다 (점수 비교가 흔들리지 않게).
 """
 
@@ -38,13 +44,26 @@ from app.services.guide.generator import parse_llm_output
 from app.services.guide.pharmacy_bag import with_pharmacy_references
 from app.services.guide.prompts import SYSTEM_PROMPT
 from app.services.guide.service import generate_guide
-from evals.guide.checks import CHECKS, check_guide, grade
+from evals.guide.checks import CHECKS, EXTRA_CHECKS, check_extra, check_guide, grade
+from evals.guide.compare import mode_label
+from evals.guide.few_shot import with_examples
 from evals.guide.review import write_review
 
 HERE = Path(__file__).parent
 CASES = HERE / "cases.json"
+CASE_SETS = {"core": CASES, "full": HERE / "cases_full.json"}
 FLOW = Path(".claude/hillclimb/guide")
-HARNESS_FILES = [HERE / "run.py", HERE / "checks.py", HERE / "cases.json"]
+
+
+def few_shot_files(folder: Path = HERE / "few_shot") -> list[Path]:
+    """하네스 해시에 넣을 few-shot 파일: 예시 답(ex*.json)과 불러오는 코드(__init__.py)만.
+
+    glob("*")로 모으면 바이트코드를 쓰는 환경에서 생기는 __pycache__ 폴더까지 들어가 _harness_sha()가 멈춘다 (#105 리뷰).
+    """
+    return [folder / "__init__.py", *sorted(folder.glob("ex*.json"))]
+
+
+HARNESS_FILES = [HERE / "run.py", HERE / "checks.py", *CASE_SETS.values(), *few_shot_files()]
 EXPECTED_MODEL = llm_client.MODEL
 MAX_API_ATTEMPTS = 4
 
@@ -99,7 +118,7 @@ def _check_harness(approve: bool) -> None:
         state["harness_sha"] = sha
     elif state.get("harness_sha") != sha:
         sys.exit(
-            "평가 코드(run.py·checks.py·cases.json)가 바뀌었어요. 확인했다면 --approve-harness를 붙여 다시 실행하세요."
+            "평가 코드(run.py·checks.py·사례 파일·few_shot)가 바뀌었어요. 확인했다면 --approve-harness를 붙여 다시 실행하세요."
         )
     state.setdefault("metrics", [
         {"id": "llm_clean", "label": "LLM 위반 0", "kind": "binary"},
@@ -145,23 +164,39 @@ def references_for(case: dict[str, Any], rag: bool) -> dict[int, str] | None:
     return None if rag else with_pharmacy_references({}, case["medications"])
 
 
-def _check_variant_mode(out: Path, rag: bool) -> None:
-    """한 버전 폴더에 RAG 켬·끔 결과가 섞이지 않게 한다."""
+def load_cases(out: Path) -> list[dict[str, Any]]:
+    """버전 폴더의 variant.json에 적힌 사례 묶음(core·full)을 읽는다. 적혀 있지 않으면 core(cases.json)."""
+    path = out / "variant.json"
+    case_set = json.loads(path.read_text()).get("cases", "core") if path.exists() else "core"
+    return json.loads(CASE_SETS[case_set].read_text(encoding="utf-8"))
+
+
+def _check_variant_mode(out: Path, rag: bool, few_shot: bool = False, case_set: str = "core") -> None:
+    """한 버전 폴더에 RAG 켬·끔, few-shot 있음·없음, 사례 묶음이 다른 결과가 섞이지 않게 한다."""
     path = out / "variant.json"
     saved = json.loads(path.read_text()) if path.exists() else None
     if saved is None and (out / "results.jsonl").exists():
         saved = {"rag": True}  # --no-rag 전에 만든 폴더는 모두 RAG 켬
-    if saved is not None and saved.get("rag") != rag:
-        want = "RAG 켬" if saved.get("rag") else "RAG 끔(--no-rag)"
-        sys.exit(f"{out.name} 폴더는 {want}으로 돌린 결과예요. 다른 버전 이름(v숫자)을 쓰세요.")
-    path.write_text(json.dumps({"rag": rag}, ensure_ascii=False))
+    mode = {"rag": rag, "few_shot": few_shot, "cases": case_set}
+    if saved is not None:
+        saved = {
+            "rag": saved.get("rag", True),
+            "few_shot": saved.get("few_shot", False),  # --few-shot 전 폴더는 예시 없음
+            "cases": saved.get("cases", "core"),  # --case-set 전 폴더는 27건
+        }
+        if saved != mode:
+            sys.exit(f"{out.name} 폴더는 '{mode_label(saved)}'으로 돌린 결과예요. 다른 버전 이름(v숫자)을 쓰세요.")
+    path.write_text(json.dumps(mode, ensure_ascii=False))
 
 
-def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float, rag: bool = True) -> str:
+def _run_case(
+    case: dict[str, Any], rep: int, out: Path, timeout_s: float, rag: bool = True, few_shot: bool = False
+) -> str:
     _local.calls, _local.retries, raws = [], 0, []
 
     def call_llm(system: str, user: str) -> dict[str, Any]:
-        _local.user = user
+        system = with_examples(system) if few_shot else system
+        _local.system, _local.user = system, user
         raw = llm_client.call_haiku(system, user)
         raws.append(raw)
         return raw
@@ -189,9 +224,10 @@ def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float, rag: 
         return f"{case['id']} rep{rep}: 시간 초과 {latency:.0f}초"
     raw = raws[-1]
     checks = check_guide(case, guide, raw)
+    extra = check_extra(case, raw)
     last = calls[-1]
     trace = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": getattr(_local, "system", SYSTEM_PROMPT)},
         {"role": "user", "content": getattr(_local, "user", "")},
         {"role": "tool_call", "name": "submit_guide", "content": json.dumps(raw, ensure_ascii=False, indent=1)},
         {"role": "assistant", "content": json.dumps(guide, ensure_ascii=False, indent=1)},
@@ -200,11 +236,12 @@ def _run_case(case: dict[str, Any], rep: int, out: Path, timeout_s: float, rag: 
     (out / "traces" / f"{case['id']}_rep{rep}.json").write_text(json.dumps(trace, ensure_ascii=False, indent=1))
     _append(out / "results.jsonl", {
         "prompt_id": case["id"], "rep": rep, "prompt": json.dumps(case["prescription"], ensure_ascii=False),
-        "tags": case["tags"], "rag": rag, "status": "truncated" if last.stop_reason == "max_tokens" else "ok",
+        "tags": case["tags"], "rag": rag, "few_shot": few_shot, "status": "truncated" if last.stop_reason == "max_tokens" else "ok",
         "stop_reason": last.stop_reason, "model": last.model, "usage": _usage(calls), "latency_s": round(latency, 2),
         "llm_calls": len(calls), "retries": _local.retries, "grade": grade(checks),
         "meta": {"violations": [c for c, v in checks.items() if v],
-                 "checked": [c for c, v in checks.items() if v is not None]},
+                 "checked": [c for c, v in checks.items() if v is not None],
+                 "extra": [c for c, v in extra.items() if v]},
     })  # fmt: skip
     bad = [c for c, v in checks.items() if v]
     return f"{case['id']} rep{rep}: {latency:.1f}초, 위반 {bad or '없음'}"
@@ -219,6 +256,8 @@ def main() -> None:
     ap.add_argument("--timeout-s", type=float, default=90.0)
     ap.add_argument("--approve-harness", action="store_true")
     ap.add_argument("--no-rag", action="store_true", help="검색한 약 정보 없이 생성 (RAG 전후 비교용)")
+    ap.add_argument("--case-set", choices=sorted(CASE_SETS), default="core", help="core: 27건, full: 111건")
+    ap.add_argument("--few-shot", action="store_true", help="시스템 프롬프트 뒤에 좋은 답 예시를 붙여 생성")
     ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 traces로 다시 채점")
     args = ap.parse_args()
     if args.variant != "baseline" and not (args.variant[0] == "v" and args.variant[1:].isdigit()):
@@ -230,38 +269,42 @@ def main() -> None:
         return
     _check_harness(args.approve_harness)
     _install_recorder()
-    cases = json.loads(CASES.read_text(encoding="utf-8"))
+    cases = json.loads(CASE_SETS[args.case_set].read_text(encoding="utf-8"))
     if args.cases:
         want = set(args.cases.split(","))
         cases = [c for c in cases if c["id"] in want]
     out = FLOW / args.variant
     out.mkdir(parents=True, exist_ok=True)
-    rag = not args.no_rag
-    _check_variant_mode(out, rag)
+    rag, few_shot = not args.no_rag, args.few_shot
+    _check_variant_mode(out, rag, few_shot, args.case_set)
     done = _done(out)
     jobs = [(c, r) for r in range(args.reps) for c in cases if (c["id"], r) not in done]
-    print(f"{args.variant} ({'RAG 켬' if rag else 'RAG 끔'}): {len(jobs)}개 실행 ({len(done)}개는 이미 끝남)")
+    label = mode_label({"rag": rag, "few_shot": few_shot, "cases": args.case_set})
+    print(f"{args.variant} ({label}): {len(jobs)}개 실행 ({len(done)}개는 이미 끝남)")
     if jobs:  # 첫 1개를 먼저 돌려 프롬프트 캐시를 만든 뒤 나머지를 동시에 (동시에 시작하면 모두 캐시 쓰기로 비용이 남)
-        print(" ", _run_case(*jobs[0], out, args.timeout_s, rag))
+        print(" ", _run_case(*jobs[0], out, args.timeout_s, rag, few_shot))
     with ThreadPoolExecutor(args.concurrency) as ex:
-        futs = [ex.submit(_run_case, c, r, out, args.timeout_s, rag) for c, r in jobs[1:]]
+        futs = [ex.submit(_run_case, c, r, out, args.timeout_s, rag, few_shot) for c, r in jobs[1:]]
         for f in as_completed(futs):
             print(" ", f.result())
     _summary(out)
-    write_review(out, json.loads(CASES.read_text(encoding="utf-8")))
+    write_review(out, load_cases(out))
 
 
 def _regrade(out: Path) -> None:
     """채점 코드를 고친 뒤 같은 가이드를 다시 매긴다. 돈이 들지 않는다 (LLM을 부르지 않음)."""
-    cases = {c["id"]: c for c in json.loads(CASES.read_text(encoding="utf-8"))}
+    cases = {c["id"]: c for c in load_cases(out)}
     path = out / "results.jsonl"
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     for r in rows:
         trace = json.loads((out / "traces" / f"{r['prompt_id']}_rep{r['rep']}.json").read_text())
-        checks = check_guide(cases[r["prompt_id"]], json.loads(trace[-1]["content"]), json.loads(trace[-2]["content"]))
+        case, raw = cases[r["prompt_id"]], json.loads(trace[-2]["content"])
+        checks = check_guide(case, json.loads(trace[-1]["content"]), raw)
+        extra = check_extra(case, raw)
         r["grade"] = grade(checks)
         r["meta"] = {"violations": [c for c, v in checks.items() if v],
-                     "checked": [c for c, v in checks.items() if v is not None]}  # fmt: skip
+                     "checked": [c for c, v in checks.items() if v is not None],
+                     "extra": [c for c, v in extra.items() if v]}  # fmt: skip
     path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     print(f"{out.name}: {len(rows)}개 다시 채점")
     _summary(out)
@@ -284,6 +327,8 @@ def _summary(out: Path) -> None:
     counts = {c: sum(c in r["meta"]["violations"] for r in ok) for c in CHECKS}
     checked = {c: sum(c in r["meta"]["checked"] for r in ok) for c in CHECKS}
     print("  검사별 위반 (위반/해당):", ", ".join(f"{c} {counts[c]}/{checked[c]}" for c in CHECKS if checked[c]))
+    extra = {c: sum(c in r["meta"].get("extra", []) for r in ok) for c in EXTRA_CHECKS}
+    print("  기록용 검사 (해당/가이드):", ", ".join(f"{c} {extra[c]}/{n}" for c in EXTRA_CHECKS))
     lat = sorted(r["latency_s"] for r in ok)
     print(f"  응답 시간: 중앙 {lat[n // 2]:.1f}초, 최대 {lat[-1]:.1f}초")
 

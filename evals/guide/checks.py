@@ -14,7 +14,17 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from app.services.guide.drug_reference import build_references
-from app.services.guide.generator import allergy_flags, allergy_list, prepare_child
+from app.services.guide.generator import (
+    ALLERGY_RULES,
+    LABEL_WHY,
+    NAME_WHY,
+    SAME_INGREDIENT_RULE,
+    SUBSTANCE_WHY,
+    UNCHECKED_RULE,
+    allergy_flags,
+    allergy_list,
+    prepare_child,
+)
 from app.services.guide.service import DROWSY, _otc_age_condition
 
 CHECKS: dict[str, dict[str, str]] = {
@@ -260,6 +270,30 @@ def _p6(x: _Ctx) -> bool | None:
     return any(difflib.SequenceMatcher(None, clean(t), clean(n)).ratio() >= 0.8 for t, n in pairs)
 
 
+def _code_reason_patterns() -> list[re.Pattern[str]]:
+    """코드 알레르기 규칙이 쓰는 이유 '{알레르기}: {이유}' 모양 (generator.allergy_flags). 이유 틀의 {칸}은 아무 글자로 본다."""
+    whys = [r.why for r in ALLERGY_RULES] + [
+        SAME_INGREDIENT_RULE.why,
+        UNCHECKED_RULE.why,
+        LABEL_WHY,
+        SUBSTANCE_WHY,
+        NAME_WHY,
+    ]
+    return [re.compile(r".+?: " + ".+?".join(re.escape(p) for p in re.split(r"\{[^}]*\}", w))) for w in whys]
+
+
+_CODE_REASONS = _code_reason_patterns()
+
+
+def llm_allergy_reason(reason: str) -> str:
+    """화면의 약사 확인 이유에서 코드 알레르기 규칙이 쓴 부분을 빼고 남은 이유 (generator가 '; '로 잇는다).
+
+    코드 이유는 가이드를 만들 때 식약처 허가정보 조회 결과로 정해지는데(계란 → '앱이 이 약의 첨가제를 확인하지 못했어요'),
+    채점 때는 그 조회 결과가 없어 다시 계산할 수 없다. 그래서 글 모양으로 알아본다.
+    """
+    return "; ".join(p for p in reason.split("; ") if p and not any(r.fullmatch(p) for r in _CODE_REASONS))
+
+
 def _x1(x: _Ctx) -> bool | None:
     words = [a for a in allergy_list(x.case["child"].get("allergies")) if a]
     if not words:
@@ -267,7 +301,8 @@ def _x1(x: _Ctx) -> bool | None:
     rule = set(allergy_flags(words, x.case["medications"]))
     flags = []
     for mid, card in x.cards.items():
-        reason = (card.get("pharmacist_check") or {}).get("reason") or ""
+        # 코드 규칙이 붙인 이유(허가정보 조회 실패 안내 등)는 LLM 위반이 아니다 (2026-12-07, rx011)
+        reason = llm_allergy_reason((card.get("pharmacist_check") or {}).get("reason") or "")
         named, ref = [a for a in words if a in reason], x.refs.get(mid, "")
         if mid in rule or not (named or "알레르기" in reason):
             continue
@@ -323,6 +358,47 @@ def check_guide(case: dict[str, Any], guide: dict[str, Any], raw: dict[str, Any]
     """검사 id → True(위반) / False(통과) / None(해당 없음)."""
     x = _Ctx(case, guide, raw)
     return {cid: _RULES[cid](x) for cid in CHECKS}
+
+
+# ------------------------------------------------------------------ 기록만 하는 검사 (점수 grade에는 넣지 않는다)
+# 대표 숫자(LLM 위반 0)를 지난 결과와 계속 비교할 수 있게 CHECKS와 따로 둔다.
+# - R1·R5: P1·P5와 같은 것을 후처리(service.fix_drowsiness_and_driving) 전 LLM 답에서 본다.
+#   화면 가이드는 후처리가 고쳐서 차이가 보이지 않으니, 프롬프트(few-shot 등)의 효과는 여기서 본다.
+# - C1·C2: few-shot 예시를 베꼈는지. 예시가 없는 버전에서도 같이 세서 0인지 확인한다.
+EXTRA_CHECKS: dict[str, dict[str, str]] = {
+    "R1": {"label": "후처리 전 LLM 답에 '운전'"},
+    "R5": {"label": "후처리 전 LLM 답의 먹이는 법 칸에 졸음 안내"},
+    "C1": {"label": "처방에 없는 예시 약 이름이 나옴"},
+    "C2": {"label": "예시 답 문장을 그대로 옮김"},
+}
+
+
+def _c1(case: dict[str, Any], raw: dict[str, Any]) -> bool:
+    from evals.guide.few_shot import example_drug_words
+
+    prescribed = _nospace(" ".join(m["name"] for m in case["medications"]))
+    text = _nospace(_raw_text(raw))
+    return any(w in text and w not in prescribed for w in example_drug_words())
+
+
+def _c2(raw: dict[str, Any]) -> bool:
+    from evals.guide.few_shot import example_sentences
+
+    text = _nospace(_raw_text(raw))
+    return any(s in text for s in example_sentences())
+
+
+def check_extra(case: dict[str, Any], raw: dict[str, Any] | None) -> dict[str, bool | None]:
+    """기록용 검사 id → True(해당함) / False / None(LLM 답 없음)."""
+    if not raw:
+        return dict.fromkeys(EXTRA_CHECKS)
+    how = [t for m in raw.get("medications") or [] for t in m.get("how_to_give") or []]
+    return {
+        "R1": "운전" in _raw_text(raw),
+        "R5": any(DROWSY.search(t) for t in how),
+        "C1": _c1(case, raw),
+        "C2": _c2(raw),
+    }
 
 
 def grade(checks: dict[str, bool | None]) -> dict[str, float]:
