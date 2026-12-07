@@ -200,6 +200,11 @@ function guideFromServer(visit, guideResponse) {
     // 오늘의 관리 포인트 제목(템플릿의 짧은 이름, 예: '탈수 막기') — 한눈에 보기 칸에 써요.
     focus: (content.detail?.focus_points ?? []).map((f) => f.title).filter(Boolean),
     danger: content.danger ?? [],
+    // 나이별 주의 — 위험 신호 카드와 같은 문장은 서버가 빼고 보내요.
+    ageNotes: content.ageNotes ?? [],
+    // 밤·주말·공휴일 진료 안내 — 위험 신호 카드 아래에 보여요.
+    careAccess: content.careAccess ?? [],
+    careLinks: content.careLinks ?? [],
     checklist: content.checklist ?? [],
     // 참고한 자료 — [{ id, title, url, used_for }]. 질병관리청 원문은 title에 공공누리 제4유형 표시가 들어 있어요.
     sources: content.sources ?? [],
@@ -266,7 +271,7 @@ const prescriptionIdOf = (visitId) => Number(String(visitId).match(/^rx(\d+)$/)?
  * 서버 기록을 다시 불러오는 화면 — 들어올 때마다 새 처방이 있는지 봐요.
  * 처방 확인 화면도 넣어요. 로그인 직후 바로 올리거나 새로고침해도 이미 확정한 처방과 겹치는지 비교할 수 있게요.
  */
-const RECORD_PATHS = ['/home', '/history', '/guides', '/chat', '/prescriptions/confirm'];
+const RECORD_PATHS = ['/home', '/history', '/guides', '/chat', '/prescriptions/confirm', '/medication-request'];
 
 /**
  * 로그인한 보호자의 모든 아이 처방을 서버에서 불러와요(목록 → 상세 → 가이드가 있으면 가이드).

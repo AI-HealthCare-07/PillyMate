@@ -82,6 +82,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 11 | PATCH | `/children/{child_id}` | 자녀 정보 수정 | 필요 | 자녀 관리 |
 | 12 | DELETE | `/children/{child_id}` | 자녀 삭제 | 필요 | 자녀 관리 |
 | 5 | POST | `/prescriptions` | 처방전 사진 등록 + OCR | 필요 | S-03 |
+| 21 | POST | `/prescriptions/{prescription_id}/pill-bag` | 처방전에 같은 처방의 약봉투 더하기 + OCR | 필요 | S-04 |
 | 6 | GET | `/prescriptions/{prescription_id}` | 처방전 상세 | 필요 | S-04, S-07 |
 | 7 | PUT | `/prescriptions/{prescription_id}/confirm` | 처방 확정 | 필요 | S-04 |
 | 10 | GET | `/children/{child_id}/prescriptions` | 자녀별 처방전 목록 | 필요 | S-07 |
@@ -260,7 +261,10 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "name_review": "none",
   "name_review_reason": null,
   "low_fields": [],
-  "unit_inferred": true
+  "unit_inferred": true,
+  "pill_bag_checked": false,
+  "pill_bag_filled": [],
+  "pill_bag_mismatches": []
 }
 ```
 
@@ -354,6 +358,50 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 - OCR 결과 내용은 서버 로그에 남기지 않습니다.
 - 에러: `400` 필수값 누락, `401`, `404` `"자녀 정보를 찾을 수 없어요."`, `422` 사진 형식·용량, 신뢰도 부족(`code: OCR_LOW_CONFIDENCE`), `502` OCR 실패
 
+### 21. `POST /prescriptions/{prescription_id}/pill-bag` 처방전에 약봉투 더하기
+
+처방 1건에는 **처방전 최대 1장 + 약봉투 최대 1장**을 올릴 수 있습니다. 처방전으로 등록(5번)한 처방의 확인 화면(S-04)에서 같은 처방으로 받은 약봉투를 한 장 더합니다.
+
+```
+// 요청: multipart/form-data
+image: (파일, jpg·png, 10MB 이하)
+```
+
+```json
+// 응답 200
+{
+  "prescription": { "...": "6번 처방전 상세 형식 (pill_bag_attached: true)" },
+  "dispensed_date": "2026-11-19",
+  "matched": [
+    { "medication_id": 41, "name": "세토펜현탁액", "filled": ["max_daily_count"], "mismatched": [] },
+    { "medication_id": 42, "name": "부루펜시럽", "filled": [], "mismatched": ["dose_per_time"] }
+  ],
+  "unmatched_bag_names": [],
+  "needs_check": [
+    { "medication_id": 43, "name": "클래리시드건조사립125mg", "bag_name": "클래리시드건조시럽" }
+  ],
+  "notes": []
+}
+```
+
+- 처방전으로 올린, 확인 전(`OCR_DONE`) 처방에만 한 번 더할 수 있습니다.
+- 약봉투 사진은 OCR로 읽기만 하고 저장하지 않습니다. 원본 사진은 처방전 사진 하나입니다.
+- 약봉투 약을 처방전 약과 **확실히 같은 약일 때만** 짝짓습니다. 이름이 같거나, 두 이름이 같은 식약처 허가 품목이거나, 함량만 빠진 경우입니다. 함량이 둘 다 있는데 다르거나 제형이 다르면 다른 약입니다. 1회 양·일수는 같은 약 후보 사이의 순서만 정합니다. 확실한 짝이 하나도 없으면 422입니다.
+- 짝이 된 약에 하는 일 (약 줄의 `ocr_value_snapshot`에 더함, DB 칸 추가 없음):
+  - 약국이 인쇄한 분류·효능·성상·주의·보관(`pharmacy_info`)을 붙입니다. 가이드는 약봉투로 올린 처방과 똑같이 이것을 약국 안내로 씁니다.
+  - 처방전에서 **비어 있던 칸만** 약봉투 값으로 채웁니다(`filled`): `dose_per_time`·`daily_count`·`total_days`·`max_daily_count`·`usage`. 처방전 단위는 늘 짐작한 값이라, 약봉투 단위 칸에서 읽은 단위가 있으면 그것을 씁니다(`unit`).
+  - 처방전과 약봉투 값이 둘 다 있는데 다르면 **바꾸지 않고** `mismatched`로 알려 줍니다(`dose_per_time`·`unit`·`daily_count`·`total_days`·`as_needed`).
+- 약 항목(5·6번 `medications[]`)에 `pill_bag_checked`(약봉투와 맞춰 봤는지), `pill_bag_filled`, `pill_bag_mismatches`가 붙습니다. 다른 칸은 지금 값으로 다시 계산하므로 보호자가 약봉투 값으로 고치면 사라집니다.
+- 확정한 값이 약봉투와 계속 다르면 8번 가이드에서 그 약의 약사 확인을 켜고(`처방전과 약봉투의 1회 용량이 달라요` 같은 이유), 생성 근거에 두 문서와 교차 확인 결과를 적습니다.
+- `needs_check`: OCR 오독일 수도 있는 짝(한 글자만 다름, 앞 5글자 이상이 같음). 같은 상표의 다른 제품(`아모크라네오`↔`아모크라듀오`, `클래리시드정`↔`클래리시드엑스엘정`)과 글자로 구분할 수 없어 **값·약국 안내를 채우지 않고** 알려만 줍니다. S-04에서 '같은 약인지 확인해 주세요'로 보입니다.
+- `unmatched_bag_names`: 약봉투에는 있는데 처방전에서 찾지 못한 약. 추가하지 않고 알려만 줍니다(보호자가 S-04에서 직접 추가).
+- `notes`: 조제일이 처방일보다 앞서거나 7일 넘게 뒤면 같은 처방인지 확인하라는 안내.
+- 에러
+  - `404`: 없거나 내 처방전이 아님
+  - `409`: 약봉투로 올린 처방, 확인을 마친 처방, 약봉투를 이미 더한 처방
+  - `422`: 사진 형식·용량 오류, 흐려서 다시 찍기(`code: "OCR_LOW_CONFIDENCE"`), 약봉투 약을 처방전에서 하나도 찾지 못함(아무것도 바꾸지 않음)
+  - `502`: OCR 실패·시간 초과
+
 ### 6. `GET /prescriptions/{prescription_id}` 처방전 상세
 
 ```json
@@ -371,11 +419,14 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "image_url": "https://...(S3면 presigned URL, 10분 유효)",
   "has_guide": false,
   "created_at": "2026-11-20T10:30:00+09:00",
-  "medications": [ { "...": "약 항목 형식" } ]
+  "medications": [ { "...": "약 항목 형식" } ],
+  "pill_bag_attached": false,
+  "pill_bag_dispensed_date": null
 }
 ```
 
 - 약은 `medication_id` 순서입니다.
+- `pill_bag_attached`: 21번으로 약봉투를 더했으면 `true`, `pill_bag_dispensed_date`는 그 약봉투의 조제일(못 읽었으면 `null`).
 - `diagnosis_extracted`는 처방전의 질병분류기호(여러 개면 쉼표로 이음)이며 **참고용**입니다. 병명으로 쓰지 않습니다.
 - `image_url`은 아래를 모두 만족할 때만 주고, 아니면 `null`입니다.
   - 상태가 `OCR_DONE` (확정하면 원본 사진을 지우므로)
@@ -535,7 +586,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 
 ### 9. `GET /prescriptions/{prescription_id}/guide` 가이드 조회
 
-응답 `200`은 8번과 같은 형식입니다. 예전 화면 형식으로 저장된 가이드는 `detail`로 지금 형식(`fe-3`)을 다시 만들어 돌려줍니다(LLM을 다시 부르지 않고 DB도 바꾸지 않음).
+응답 `200`은 8번과 같은 형식입니다. 예전 화면 형식으로 저장된 가이드는 `detail`로 지금 형식(`fe-4`)을 다시 만들어 돌려줍니다(LLM을 다시 부르지 않고 DB도 바꾸지 않음).
 
 에러: `401`, `404` 처방전 없음 또는 `"아직 만든 가이드가 없어요."`
 
@@ -574,13 +625,13 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 
 에러: `401`, `404` 없거나 남의 처방, `409` 확정 전 처방 (`"처방을 먼저 확정해 주세요."`), `422` 날짜 형식
 
-### `guide_content` 형식 (`schema_version: "fe-3"`)
+### `guide_content` 형식 (`schema_version: "fe-4"`)
 
 가이드 모듈 결과(v0.3)를 화면이 바로 읽는 형식으로 바꾼 것입니다(`app/services/guide/view.py`). 형식을 바꾸면 `schema_version`을 올립니다.
 
 | 키 | 타입 | 내용 |
 | --- | --- | --- |
-| `schema_version` | 문자열 | `"fe-3"` |
+| `schema_version` | 문자열 | `"fe-4"` (fe-4: `ageNotes`·`careAccess`·`careLinks` 추가, `checklist` 4개까지) |
 | `status` | 문자열 | `ok`(LLM 사용) · `fallback`(LLM 실패, 기본 가이드) |
 | `title` | 문자열 | 병명(`diagnosis_user_input`) |
 | `summary` | 문자열 | 이번 처방 요약 |
@@ -591,7 +642,10 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `medTips` | 문자열 목록 | 이번 약과 함께 챙길 것 (약 계열·제형 팁) |
 | `allergyNotice` | 문자열 | 알레르기가 입력된 아이의 약 카드 위 안내. 없으면 `""` |
 | `danger` | 문자열 목록 | 병원에 가야 하는 신호. `"바로 응급실: …"`, `"진료 필요: …"` |
-| `checklist` | 문자열 목록 | 오늘 체크리스트 |
+| `ageNotes` | 문자열 목록 | 아이 나이에 맞는 공통 주의(해열제 양은 몸무게 기준, 생후 12개월 전 꿀·수면 자세 등). `danger`와 같은 문장(생후 3개월 미만 38℃ 등)은 빼고 보냄. 해열제 몸무게 문장은 처방에 해열제(아세트아미노펜·이부프로펜·덱시부프로펜)가 있을 때만 붙음 |
+| `careAccess` | 문자열 목록 | 밤·주말·공휴일 진료 경로 안내(달빛어린이병원·응급의료포털·119). 위험 신호 카드 아래에 보임. 예전 가이드는 `[]` |
+| `careLinks` | 객체 목록 `{label, url}` | 진료 안내 밑 바깥 링크. 지금은 응급의료포털 E-Gen(`https://www.e-gen.or.kr/`) 1개(질병관리청 「소아 발열 대처법」이 안내하는 곳). 새 창으로 열고 앱은 위치를 받지 않음. 예전 가이드는 `[]` |
+| `checklist` | 문자열 목록 | 오늘 체크리스트, 4개까지 (관찰 1개는 늘 포함, 정해진 시간에 먹는 약이 많으면 "그 밖의 약 N가지도 시간표대로 챙겼나요?" 한 줄로 묶음. 정해진 약이 따로 하나도 안 보이고 필요할 때 먹는 약 줄만 있으면 "정해진 시간에 먹는 약 N가지를 시간표대로 챙겼나요?". 필요할 때 먹는 약은 그 줄에 넣지 않고 약마다 간격과 함께 앞에 두며, 많으면 "그 밖에 필요할 때 먹는 약 N가지도 …" 줄로 따로 묶음). 예전 가이드도 조회할 때 4개로 줄임 |
 | `disclaimer` | 문자열 | "의료진의 진단·처방을 대신하지 않습니다" 안내 |
 | `sources` | 목록 | 근거 `[{"id", "title", "url", "used_for"}]` |
 | `detail` | 객체 | 가이드 모듈 원래 결과 전체 (챗봇·근거 화면용) |
@@ -604,7 +658,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `dose`, `perDay`, `days`, `timing`, `asNeeded` | 약별 복용법 표 |
 | `purpose`, `steps`, `cautions`, `sideEffects`, `storage`, `pharmacistCheck`, `form`, `route` | 약 카드 자세히 보기 |
 
-**`detail` (가이드 모듈 v0.3 결과)의 주요 키**: `schema_version`(`"0.3"`), `prescription_id`, `generated_at`, `status`, `child`(`age_text`·`age_months`·`age_band`·`weight_kg`·`allergies`), `diagnosis_label`, `disease_group`, `symptom_notes`, `summary`, `focus_points`, `medications`, `with_this_medicine`, `home_care`, `warning_signs`(`go_to_er`·`see_doctor`), `age_notes`, `today_checklist`, `basis`, `verification`, `disclaimer`, `sources`
+**`detail` (가이드 모듈 v0.3 결과)의 주요 키**: `schema_version`(`"0.3"`), `prescription_id`, `generated_at`, `status`, `child`(`age_text`·`age_months`·`age_band`·`weight_kg`·`allergies`), `diagnosis_label`, `disease_group`, `symptom_notes`, `summary`, `focus_points`, `medications`, `with_this_medicine`, `home_care`, `warning_signs`(`go_to_er`·`see_doctor`), `age_notes`, `care_access`, `care_links`, `today_checklist`, `basis`, `verification`, `disclaimer`, `sources`
 
 - FE는 `danger`와 `disclaimer`를 항상 보이도록 표시합니다 (NFR-SAFE-001).
 - 용량은 처방 확정값만 씁니다. 체중으로 용량을 계산해 안내하지 않습니다 (NFR-SAFE-002).
@@ -856,7 +910,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | `prescription` | `{prescription_id, prescription_date, hospital_name, diagnosis_user_input, symptom_notes, source_type, diagnosis_extracted}` (`source_type`·`diagnosis_extracted`는 생성 근거 표시용, LLM에 보내지 않음) |
 | `medications` | 확정된 약 목록. 약마다 `medication_id`, `name`, `name_on_prescription`, `insurance_code`(조회용, 위 7번 규칙), `item_seq`, `picked_ingredient`, 용법·용량 필드, `route`, `dosage_form`, 약봉투 약국 안내 |
 
-- 반환값은 6절 `detail` 형식이고, 서버가 `to_view()`로 `fe-3` 형식으로 바꿔 저장합니다.
+- 반환값은 6절 `detail` 형식이고, 서버가 `to_view()`로 `fe-4` 형식으로 바꿔 저장합니다.
 - LLM은 Claude Haiku이고 호출당 25초 제한입니다. 호출이 실패하거나 답 형식이 틀리면(약 목록이 처방과 다름 포함) 1번 더 시도하고, 그래도 안 되면 기본 가이드(`status: "fallback"`)를 만듭니다. SDK 자체 재시도는 끕니다(`max_retries=0`).
 - LLM 키는 환경변수 `ANTHROPIC_API_KEY`입니다.
 
@@ -975,7 +1029,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 1 | 7번 확정 응답의 약 형식이 6번 상세와 다름 | 확정은 `dtos/prescriptions.MedicationResponse`(`item_seq`·`ingredient`, `efficacy {label, source, match}`), 상세는 `dtos/prescription_registration.RegisteredMedication`(`low_confidence`·`name_review` 등, `efficacy {label, atc_code, source}`). 약효 분류도 `drug_lookup`과 `drug_efficacy` 두 가지로 따로 계산 |
 | 2 | 6번 상세에 `item_seq`·`ingredient`가 없음 | DB에는 저장되지만 상세 응답에 넣지 않음. 확정한 처방을 다시 열면 고른 제품 정보가 보이지 않음 |
 | 3 | 알림 시각에 맞춘 웹 푸시 자동 발송이 없음 | 구독 저장(P2)·테스트 발송(P4)만 있고, `medication_alarm` 시각에 보내는 코드가 없음. FE는 `/push` API를 아직 부르지 않고 앱 안 알림만 보여 줌 |
-| 4 | 가이드 내용의 키가 camelCase | `guide_content`의 화면용 키(`asNeeded`, `howTo`, `medTips`, `allergyNotice`)만 camelCase. 공통 규칙(`snake_case`)과 다름 |
+| 4 | 가이드 내용의 키가 camelCase | `guide_content`의 화면용 키(`asNeeded`, `howTo`, `medTips`, `allergyNotice`, `ageNotes`, `careAccess`, `careLinks`)만 camelCase. 공통 규칙(`snake_case`)과 다름 |
 | 5 | 등록 API 전체의 OCR 시간 제한 | v1.0은 "30초를 넘으면 502"였지만, 지금은 CLOVA 요청 하나에 25초 제한만 있고 등록 전체 제한은 없음 |
 | 6 | 필요시 약의 `max_daily_count` 필수 여부 | v1.0은 "`as_needed: true`면 `max_daily_count` 필수(없으면 400)"였지만, 서버는 검사하지 않음 (FE만 검사) |
 | 7 | 확정에서 처방일·병원명을 비울 수 없음 | 처방일(`null`)·병원명(`null` 또는 빈 문자열)은 기존 값을 그대로 둠. 증상(`symptom_notes`)은 `null`이면 유지, 빈 문자열이면 빈 문자열로 저장됨 |
@@ -998,6 +1052,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 17, 18 | 복약 체크 조회·저장 | 9절 "선택 기능" → 구현 |
 | P1~P4 | 웹 푸시 공개 키·구독·해제·테스트 | `/push/tokens` 외 (상세 없음) → 실제 경로로 정리 |
 | 19 | `GET /drugs/search` | 없음 |
+| 21 | `POST /prescriptions/{prescription_id}/pill-bag` 처방전에 약봉투 더하기 | 없음 (처방 1건 = 문서 1장이었음) |
 
 ### 기존 API에서 바뀐 것
 
@@ -1014,7 +1069,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 7 | 에러 | | `422` 중복 `medication_id`, 없는 `item_seq`, 이름 미확인 추가 |
 | 7 | 응답 | "6번과 같은 형식" | 약 항목 형식이 다름 (13절 1번) |
 | 7 | `max_daily_count` | 필요시 약이면 필수(400) | 서버는 검사하지 않음 (13절 6번) |
-| 8 | `guide_content` | 최상위 키 5개 고정 | `fe-3` 화면 형식 + `detail`(원래 결과) |
+| 8 | `guide_content` | 최상위 키 5개 고정 | `fe-4` 화면 형식 + `detail`(원래 결과) |
 | 8 | 처리 순서 | 가이드 저장 후 사진 삭제 | 생성 전에 남은 사진을 지움 (보통 확정 때 이미 지워짐) |
 | 10 | 목록 | | `source_type` 추가 |
 | 11절 | `run_ocr()` | 기본 필드 | `name_correction`, `unit_source`, `confidence_before_correction`, `field_confidence`, `pharmacy_info` 추가 |

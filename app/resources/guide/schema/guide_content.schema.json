@@ -253,10 +253,31 @@
         "type": "string"
       }
     },
+    "care_access": {
+      "type": "array",
+      "description": "밤·주말·공휴일 진료 경로 안내 (공통 템플릿 care_access). 위험 신호 카드 아래에 보인다",
+      "x-filled-by": "server",
+      "items": {
+        "type": "string"
+      }
+    },
+    "care_links": {
+      "type": "array",
+      "description": "진료 안내에 붙은 바깥 링크 (공통 템플릿 care_access의 link). 예: 응급의료포털 E-Gen",
+      "x-filled-by": "server",
+      "items": {
+        "type": "object",
+        "required": ["label", "url"],
+        "properties": {
+          "label": {"type": "string"},
+          "url": {"type": "string"}
+        }
+      }
+    },
     "today_checklist": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 8,
+      "maxItems": 4,
       "x-filled-by": "rule",
       "description": "오늘의 행동 목표. 약 시간표(복약)·관리 포인트(생활)·위험 신호(관찰)에서 코드가 만든다",
       "items": {
