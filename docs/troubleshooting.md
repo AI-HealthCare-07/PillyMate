@@ -619,6 +619,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 결과: 4명 연결된 아이에 링크 2개 동시 수락 10번 — 6명 10번 → 5명 10번 (실제 커넥션 풀로 측정. 테스트 DB는 연결이 하나라 테스트에는 차례로 수락하는 경우만 넣었다)
 - JR1121-oss → kangkiwi · #109
 
+**#108·#109가 둘 다 마이그레이션 10번을 추가해 dev에서 번호가 겹침**
+- 원인: 두 PR이 같은 날 각자 10번 마이그레이션을 만들었고, 리뷰에서 번호를 바꾸기로 했지만 #109가 10번 그대로 머지됐다. dev에서 `test_migration_files.py`가 `[..., 10, 10]`으로 실패했다.
+- 해결: 나중에 머지된 #109 쪽을 11번(`11_..._child_share_invite.py`)으로 다시 만들었다. MODELS_STATE에 #108의 `daycare_class`까지 들어가 `aerich migrate`가 "No changes detected"를 낸다. SQL은 그대로이고 `CREATE TABLE IF NOT EXISTS`라, 예전 10번 이름으로 이미 적용한 DB에서도 11번이 오류 없이 지나간다.
+- JR1121-oss → kangkiwi
+
 ---
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
