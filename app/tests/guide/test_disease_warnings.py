@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -231,3 +232,64 @@ def test_sources_found_on_second_search():
     pneumonia = _guide("폐렴", "J189")  # 만 3세: 기저귀 문장(만 3세 미만) 대신 6시간 소변 문장
     assert _text("pneumonia", "no_urine_6h") in pneumonia["warning_signs"]["see_doctor"]
     assert "기저귀가 6시간 넘게 젖지 않을 때" not in pneumonia["warning_signs"]["see_doctor"]
+
+
+# ------------------------------------------------------------------ LLM이 고르는 생활 안내와 따로 붙는지 (#107 리뷰)
+# #107에서 생활 안내 후보 중 see_doctor(병원에 가야 할 때)는 증상과 관련된 것만 1개까지 고르게 했다.
+# 필수 위험 신호(바로 응급실·진료 필요)는 이 고르기와 상관없이 나이·병명으로만 붙어야 한다.
+SYMPTOM_NOTES = [None, "", "열이 나요", "열이 나고 토하고 설사해요, 숨이 차고 처져요"]
+
+
+def _llm_picks(pick_see_doctor: bool):
+    """약 설명만 쓰는 LLM. pick_see_doctor면 see_doctor 후보 1개만 고르고, 아니면 생활 안내를 하나도 고르지 않는다."""
+
+    def call(_s: str, user: str) -> str:
+        ctx = json.loads(user)
+        see_doctor = [c for c in ctx["home_care_candidates"] if c["section"] == "see_doctor"]
+        picks = [{"template_item_id": see_doctor[0]["template_item_id"]}] if pick_see_doctor and see_doctor else []
+        meds = [
+            {"medication_id": m["medication_id"], "purpose": "처방받은 약이에요.", "how_to_give": ["처방대로 먹여요."],
+             "cautions": [], "common_side_effects": [], "pharmacist_check_needed": False}
+            for m in ctx["medications"]
+        ]  # fmt: skip
+        return json.dumps({"summary": "정리했어요.", "medications": meds, "home_care_picks": picks}, ensure_ascii=False)
+
+    return call
+
+
+def _guide_with(name: str | None, codes: str | None, notes: str | None, call_llm, birth: str) -> dict[str, Any]:
+    rx = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-03",
+        "diagnosis_user_input": name,
+        "diagnosis_extracted": codes,
+        "symptom_notes": notes,
+    }
+    return service.generate_guide({"birth_date": birth}, rx, MEDS, references={}, call_llm=call_llm)
+
+
+@pytest.mark.parametrize("birth", ["2026-10-01", "2023-06-01", "2016-01-01"])  # 2개월, 3세, 10세
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [("감기", "J069"), ("중이염, 장염", None), ("폐렴", "J189"), ("수족구병", "B084"), (None, "J30"), (None, None)],
+)
+def test_warning_signs_do_not_depend_on_llm_picks_or_symptoms(name: str | None, codes: str | None, birth: str):
+    expected = _guide_with(name, codes, None, _fail, birth)["warning_signs"]  # LLM 없이(fallback) 붙는 위험 신호
+    assert expected["go_to_er"] and expected["see_doctor"]
+    for notes in SYMPTOM_NOTES:
+        for call_llm in (_llm_picks(False), _llm_picks(True), _fail):
+            guide = _guide_with(name, codes, notes, call_llm, birth)
+            assert guide["warning_signs"] == expected, (notes, call_llm)
+            assert len(view.build_danger(guide)) == len(expected["go_to_er"]) + len(expected["see_doctor"])
+
+
+def test_kdca_see_doctor_pick_is_extra_not_the_warning_card():
+    # 병명 없이 질병분류기호만 있으면(J30) 질병관리청 원문 후보를 쓰고, 그 후보에 see_doctor가 있다.
+    # LLM이 1개를 골라도 생활 안내에만 들어가고, 위험 신호 카드는 고르지 않았을 때와 같다
+    picked = _guide_with(None, "J30", "콧물이 나요", _llm_picks(True), "2023-06-01")
+    none = _guide_with(None, "J30", "콧물이 나요", _llm_picks(False), "2023-06-01")
+    assert picked["home_care"]["template_id"].startswith("KDCA-")
+    life = {s["key"]: s["items"] for s in picked["home_care"]["sections"]}
+    assert len(life.get("see_doctor", [])) == 1
+    assert "see_doctor" not in {s["key"] for s in none["home_care"]["sections"]}
+    assert picked["warning_signs"] == none["warning_signs"]

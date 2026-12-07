@@ -252,3 +252,59 @@ def test_dose_text_of_external_medication(dosage_form, dose_per_time, unit, expe
 
     med = {"route": "외용", "dosage_form": dosage_form, "dose_per_time": dose_per_time, "unit": unit}
     assert dose_text(med) == expected
+
+
+@pytest.mark.parametrize(
+    ("route", "dosage_form", "dose_per_time", "unit", "expected"),
+    [
+        ("내복", "시럽", 4.0, "mL", "4mL"),
+        # 1회 양을 비워 확정한 먹는 약·안약·좌약을 '바르는 약'으로 읽히게 하지 않는다
+        ("내복", "시럽", None, None, None),
+        ("외용", "점안액", None, None, None),
+        ("외용", "좌제", None, None, None),
+        ("외용", "기타", None, None, None),
+        # 피부에 바르는 외용약만 '환부에 적당량'
+        ("외용", "크림", None, None, "환부에 적당량"),
+        ("외용", "연고", None, None, "환부에 적당량"),
+        ("외용", "로션", None, None, "환부에 적당량"),
+    ],
+)
+def test_context_dose(route, dosage_form, dose_per_time, unit, expected) -> None:
+    from app.services.guide.generator import context_dose
+
+    med = {"route": route, "dosage_form": dosage_form, "dose_per_time": dose_per_time, "unit": unit}
+    assert context_dose(med) == expected
+
+
+def test_build_context_sends_route() -> None:
+    """프롬프트의 route 규칙('외용'이면 바르다·넣다·쓰다)이 걸리도록 LLM 입력에 route를 넣는다."""
+    from app.services.guide.generator import build_context
+
+    child = {"age_months": 43, "weight_kg": 16.9, "allergies": []}
+    meds = [
+        *MEDS,
+        {
+            **MEDS[1],
+            "medication_id": 3,
+            "name": "리도맥스크림",
+            "dosage_form": "크림",
+            "route": "외용",
+            "dose_per_time": None,
+            "unit": None,
+        },
+    ]
+    ctx = json.loads(build_context(child, PRESCRIPTION, meds, REFS, {"sections": []}))
+    assert [m["route"] for m in ctx["medications"]] == ["내복", "내복", "외용"]
+    assert ctx["medications"][2]["dose"] == "환부에 적당량"
+
+
+def test_build_context_sends_section_title() -> None:
+    """생활 안내 후보마다 화면의 분류 이름(section_title)을 함께 보낸다. key만 보내면 LLM이 영어 key로 분류를 짐작한다."""
+    from app.services.guide.generator import build_context
+
+    child = {"age_months": 43, "weight_kg": 16.9, "allergies": []}
+    tpl = load(f"DATA-REF-006_{DISEASE_GROUP}.json")
+    titles = {s["key"]: s["title"] for s in tpl["sections"]}
+    cands = json.loads(build_context(child, PRESCRIPTION, MEDS, REFS, tpl))["home_care_candidates"]
+    assert cands
+    assert all(c["section_title"] == titles[c["section"]] for c in cands)
