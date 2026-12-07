@@ -27,7 +27,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
-from app.services.chat.rag import Passage, quotes_text, references_block, search
+from app.services.chat.rag import Passage, auto_quote_ids, quotes_text, references_block, search
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
 # (시스템 블록 [규칙, 처방 정보], 대화 메시지) → tool 입력
@@ -252,6 +252,8 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     식약처 자료는 쉬운 말로 풀어서 답해도 돼. 질병관리청 자료는 고쳐 쓰거나 요약하지 말고, 답에 쓸 문단의 id를
     quote_ids에 넣어(최대 2개). 서버가 그 원문을 답 뒤에 그대로 붙여. answer에는 원문을 옮기지 말고 한두 문장으로 안내만 해.
     참고_자료에 있는 약 용량 숫자는 쓰지 마. 참고_자료에도 답이 없으면 지어내지 말고 약사나 의사에게 물어보라고 해.
+    처방_정보와 참고_자료 어디에도 없는 기간(며칠·몇 주)이나 숫자(횟수·온도·나이)는 만들어 말하지 마.
+    answer에 "처방_정보", "참고_자료" 같은 이름은 쓰지 말고 "처방 내용", "참고 자료"처럼 말해.
 답은 반드시 submit_answer 도구로 제출하고, category에 질문 종류를 하나 골라."""
 
 
@@ -569,6 +571,19 @@ def _with_emergency_note(reply: str, overdose: bool, already_told: bool) -> str:
     return f"{reply}\n\n{note}"
 
 
+# LLM에게 준 자료 이름(태그)이 답에 그대로 나오면 보호자가 읽기 어색하다 → 보통 말로 바꾼다
+_INTERNAL_TERMS = {"처방_정보": "처방 내용", "참고_자료": "참고 자료"}
+_INTERNAL_TAG = re.compile(r"</?\s*(처방_정보|참고_자료)\s*>")
+
+
+def plain_terms(reply: str) -> str:
+    """답에 섞인 내부 이름(<처방_정보>, 참고_자료 …)을 보호자가 읽는 말로 바꾼다."""
+    reply = _INTERNAL_TAG.sub(lambda m: _INTERNAL_TERMS[m.group(1)], reply)
+    for raw, plain in _INTERNAL_TERMS.items():
+        reply = reply.replace(raw, plain)
+    return reply
+
+
 def answer_chat(
     guide_content: dict[str, Any],
     prescription: dict[str, Any],
@@ -618,12 +633,14 @@ def answer_chat(
         raise
 
     said = [question, *(t.text for t in history if t.role == "user")]
-    reply = hide_echoed_doses(out.answer.strip(), said, context["medications"])
+    reply = hide_echoed_doses(plain_terms(out.answer.strip()), said, context["medications"])
     if out.category == "emergency" and (not reply or _REASSURANCE.search(reply)):
         reply = _fixed_emergency(overdose, last_bot)
         return {"reply": reply, "category": "emergency", "needs_professional": True}
     # 질병관리청 원문 인용: LLM은 id만 고르고, 서버가 원문을 그대로 붙인다 (공공누리 제4유형 변경 금지)
-    quote, sources = quotes_text(out.quote_ids, shown)
+    # LLM이 원문을 풀어 쓰고도 id를 빠뜨렸으면 서버가 답과 가장 많이 겹치는 문단을 고른다
+    quote_ids = out.quote_ids or auto_quote_ids(reply, question, shown)
+    quote, sources = quotes_text(quote_ids, shown)
     if quote:
         reply = f"{reply}\n\n{quote}"
     note = SAFETY_NOTES.get(out.category)

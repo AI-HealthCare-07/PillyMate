@@ -30,6 +30,9 @@ PASSAGE_MAX_CHARS = 350  # 문단 하나 최대 길이 (토큰·읽기 부담)
 TOP_K = 3  # LLM에 줄 문단 수
 MIN_SCORE = 1.0  # 이보다 덜 비슷하면 주지 않는다. 문단은 그 처방의 병·약 문서 안에서만 고르니 낮게 둔다
 MAX_QUOTES = 2  # 답에 붙일 질병관리청 원문 수
+# LLM이 quote_ids를 빠뜨렸을 때 서버가 대신 고르는 기준 (auto_quote_ids). 질문에 있던 말·흔한 말은 빼고 센다
+AUTO_QUOTE_MIN_SHARED = 6  # 답과 문단이 함께 가진 글자 두 개 묶음이 이만큼 이상
+AUTO_QUOTE_MIN_RATIO = 0.2  # 그리고 답의 글자 묶음 중 이 비율 이상이 그 문단에 있음
 
 # 식약처 허가 정보 중 쓸 단락 (permit_document_sections.PICK의 분류). 용법·용량은 PICK에도 없다
 MFDS_SECTION_NAMES = {
@@ -250,6 +253,35 @@ def search(query: str, passages: list[Passage], k: int = TOP_K, min_score: float
             scored.append((score, p))
     scored.sort(key=lambda x: -x[0])
     return [p for _, p in scored[:k]]
+
+
+# 답에 흔히 나오지만 문단 내용과는 관계없는 말 (자동 인용 비교에서 뺀다)
+_COMMON_GRAMS = frozenset(
+    _grams("있어요 해요 돼요 주세요 세요 물어보 의사 약사 선생님 처방 정보 참고 자료 있을 수 때는 경우")
+)
+# "자료에 없어요"처럼 답을 못 찾았다고 말한 답에는 인용을 붙이지 않는다
+_NO_ANSWER = re.compile(r"나와 있지 않|나와있지 않|없어서|찾을 수 없|확인할 수 없")
+
+
+def auto_quote_ids(answer: str, question: str, shown: list[Passage]) -> list[str]:
+    """LLM이 질병관리청 문단을 쓰고도 quote_ids를 비워 둔 경우, 답과 가장 많이 겹치는 문단 하나를 고른다.
+
+    답이 그 문단 내용을 풀어 쓴 것이면 원문을 함께 보여 줘야 한다 (공공누리 제4유형: 원문은 그대로, 출처 표시).
+    질문에 있던 말(병 이름 등)과 흔한 말은 빼고 세서, 주제만 같고 내용은 다른 문단은 고르지 않는다."""
+    if _NO_ANSWER.search(answer):
+        return []
+    words = set(_grams(answer)) - set(_grams(question)) - _COMMON_GRAMS
+    if not words:
+        return []
+    best: tuple[int, Passage] | None = None
+    for p in shown:
+        if p.source != "kdca":
+            continue
+        shared = len(words & set(_grams(p.text)))
+        if shared >= AUTO_QUOTE_MIN_SHARED and shared / len(words) >= AUTO_QUOTE_MIN_RATIO:
+            if best is None or shared > best[0]:
+                best = (shared, p)
+    return [best[1].id] if best else []
 
 
 # ---------------------------------------------------------------- LLM에 줄 모양, 답에 붙일 인용

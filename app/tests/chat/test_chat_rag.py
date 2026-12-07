@@ -4,9 +4,10 @@ import copy
 import re
 from typing import Any
 
-from app.services.chat.bot import answer_chat
+from app.services.chat.bot import answer_chat, plain_terms
 from app.services.chat.rag import (
     Passage,
+    auto_quote_ids,
     collect_passages,
     docs_from_text,
     quotes_text,
@@ -26,6 +27,14 @@ K1 = Passage(
     "생리식염수 코 세척은 만성 비부비동염 치료에 중요하며 적극적으로 권장됩니다.",
 )
 K2 = Passage("K1101-2", "kdca", "비부비동염", "요약문", "증상으로는 코막힘, 콧물, 얼굴 통증, 후각 저하 등이 있습니다.")
+K3 = Passage(
+    "K1101-13",
+    "kdca",
+    "비부비동염",
+    "치료",
+    "깨끗한 물에 코 세척 전용 분말을 섞어 생리식염수를 만들고 미지근한 상태로 사용합니다. "
+    "머리를 아래로 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 합니다.",
+)
 M1 = Passage("M200403720-1", "mfds", "세파클러건조시럽", "부작용", "설사, 구역, 구토가 나타날 수 있습니다.")
 
 
@@ -131,3 +140,31 @@ def test_certain_emergency_skips_rag():
     llm = RecordLLM("무시됨")
     out = answer_chat(copy.deepcopy(GUIDE), RX, "아이가 숨을 잘 못 쉬어요", call_llm=llm, passages=[K1])
     assert llm.messages == [] and "sources" not in out
+
+
+# ---------------------------------------------------------------- G1 수정 (12/7): 자동 인용, 내부 이름 바꾸기
+def test_auto_quote_picks_passage_the_answer_paraphrases():
+    answer = "미지근한 생리식염수를 만들어 고개를 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 해 주세요."
+    assert auto_quote_ids(answer, "코 세척은 어떻게 해요?", [K1, K3, M1]) == ["K1101-13"]
+
+
+def test_auto_quote_skips_unrelated_or_no_answer():
+    shown = [K1, K3, M1]
+    assert auto_quote_ids("코 세척 방법은 약사에게 물어보세요.", "코 세척은 어떻게 해요?", shown) == []
+    no_answer = "미지근한 생리식염수 방법은 참고 자료에 나와 있지 않아요. 의사에게 물어보세요."
+    assert auto_quote_ids(no_answer, "코 세척은 어떻게 해요?", shown) == []
+    # 식약처 문단은 인용하지 않는다 (LLM이 풀어서 답함)
+    assert auto_quote_ids("설사, 구역, 구토가 나타날 수 있어요.", "부작용 있어요?", [M1]) == []
+
+
+def test_answer_chat_auto_quotes_when_llm_forgot_ids():
+    llm = RecordLLM("미지근한 생리식염수를 만들어 고개를 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 해 주세요.")
+    out = answer_chat(GUIDE, RX, "코 세척은 어떻게 해요?", call_llm=llm, passages=[K3, M1])
+    assert f"“{K3.text}”" in out["reply"] and out["sources"] == [{"title": "비부비동염", "url": ""}]
+
+
+def test_plain_terms_replaces_internal_names():
+    assert plain_terms("처방_정보에는 없고 <참고_자료>에도 없어요.") == "처방 내용에는 없고 참고 자료에도 없어요."
+    llm = RecordLLM("그 내용은 처방_정보에 없어요. 약사에게 물어보세요.")
+    out = answer_chat(GUIDE, RX, "수영해도 돼요?", call_llm=llm, passages=[K1])
+    assert "처방_정보" not in out["reply"] and "처방 내용" in out["reply"]
