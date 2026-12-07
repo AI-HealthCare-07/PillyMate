@@ -34,6 +34,8 @@ export function pillBagSummary(detail, extra = {}) {
     filled: checked.filter((m) => m.pill_bag_filled?.length).map((m) => ({ name: m.name, fields: m.pill_bag_filled })),
     mismatched: checked.filter((m) => m.pill_bag_mismatches?.length).map((m) => ({ name: m.name, fields: m.pill_bag_mismatches })),
     unmatched: extra.unmatched ?? [],
+    // 같은 약인지 확실하지 않아 서버가 값을 채우지 않은 짝 (OCR 오독일 수도, 같은 상표의 다른 제품일 수도 있어요)
+    needsCheck: extra.needsCheck ?? [],
     notes: extra.notes ?? [],
   };
 }
@@ -54,6 +56,11 @@ function Summary({ summary }) {
         {summary.mismatched.map((m) => (
           <li key={`m-${m.name}`} className="font-medium text-danger">
             {m.name}: 처방전과 약봉투의 {labels(m.fields)}이(가) 달라요. 약봉투를 보고 맞는 값으로 고쳐 주세요. 그대로 두면 가이드에 약사 확인을 붙여요.
+          </li>
+        ))}
+        {summary.needsCheck.map((m) => (
+          <li key={`c-${m.medication_id}`} className="font-medium text-danger">
+            {m.name}: 약봉투의 {m.bag_name}과(와) 같은 약인지 확실하지 않아 약봉투 값을 넣지 않았어요. 약봉투와 처방전의 약 이름을 직접 확인해 주세요.
           </li>
         ))}
         {summary.unmatched.map((name) => (

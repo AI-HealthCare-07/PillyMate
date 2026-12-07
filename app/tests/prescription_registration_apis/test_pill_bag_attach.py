@@ -23,7 +23,10 @@ from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.services.guide.service import generate_guide, record_of
 from app.services.pill_bag_attach import (
+    MatchKind,
+    check_pairs,
     fill_plan,
+    match_kind,
     mismatch_reason,
     mismatched_fields,
     pair_medications,
@@ -57,11 +60,23 @@ def _pairs() -> list[tuple[str, str]]:
 
 
 # ------------------------------------------------------------------ 짝짓기 (DB 없음)
+# 저장된 40쌍 중 OCR 오독(한 글자·앞부분만 같음)이라 '확인 필요'로만 알리는 줄 — 같은 상표의 다른 제품과 글자로 구분할 수 없다
+CHECK_LINES = {
+    "rx_03": {2: 2},
+    "rx_10": {3: 3},
+    "rx3_05": {2: 2},
+}  # 동페리돈↔돔페리돈, 건조사립↔건조시럽, 풀미코트레스퓰
+
+
 @pytest.mark.parametrize(("rx_name", "bag_name"), _pairs())
 def test_every_sample_pill_bag_medication_finds_its_prescription_line(rx_name: str, bag_name: str):
-    """테스트용 처방전·약봉투 40쌍: 약봉투의 약마다 같은 줄의 처방전 약과 짝이 된다 (이름 표기가 달라도)."""
-    rx, bag = _sample(rx_name, "PRESCRIPTION"), _sample(bag_name, "PILL_BAG")
-    assert pair_medications(rx["medications"], bag["medications"]) == {i: i for i in range(len(bag["medications"]))}
+    """테스트용 처방전·약봉투 40쌍: 약봉투의 약마다 같은 줄의 처방전 약과 짝이 되거나(값 채움) 확인 필요로 잡힌다.
+    다른 줄의 약과 짝지어지는 일은 없다."""
+    rx, bag = _sample(rx_name, "PRESCRIPTION")["medications"], _sample(bag_name, "PILL_BAG")["medications"]
+    sure = pair_medications(rx, bag)
+    check = check_pairs(rx, bag, sure)
+    assert check == CHECK_LINES.get(rx_name, {})
+    assert {**sure, **check} == {i: i for i in range(len(bag))}
 
 
 def test_unrelated_medicines_are_not_paired():
@@ -92,14 +107,33 @@ def test_similar_names_of_different_medicines_are_not_paired(rx_name: str, bag_n
     ("rx_name", "bag_name"),
     [
         ("세티리진시럽1mg", "세티리진시럽"),  # 함량이 한쪽에만 (rx_02)
-        ("동페리돈현탁액img", "돔페리돈현탁액"),  # 한 글자 오독 (rx_03)
-        ("클래리시드건조사립125mg", "클래리시드건조시럽"),  # 끝 글자 오독 (rx_10)
-        ("풀미코트레스퓰분무용현탁액0.5mg", "풀미코트레스퓰0.5mg"),  # 약봉투가 제형 낱말을 뺌 (rx3_05)
         ("오구멘틴듀오시럽228mg", "오구멘틴듀오시럽"),  # 같은 허가 품목
+        ("토브렉스0.3%점안액", "토브렉스점안액0.3%"),
     ],
 )
 def test_same_medicine_written_differently_is_paired(rx_name: str, bag_name: str):
     assert same_medicine(rx_name, bag_name) is True
+
+
+@pytest.mark.parametrize(
+    ("rx_name", "bag_name"),
+    [
+        ("아모크라네오시럽", "아모크라듀오시럽"),  # 한 글자 다른 다른 제품 (네오 쪽은 허가 색인에 없음)
+        ("클래리시드정", "클래리시드엑스엘정"),  # 앞부분만 같은 다른 제품 (둘 다 색인에 없음)
+        ("클래리시드정250밀리그램", "클래리시드엑스엘정"),  # 함량이 한쪽에만 있어 함량 비교도 지나감
+        ("동페리돈현탁액img", "돔페리돈현탁액"),  # 실제 오독 (rx_03)도 글자로는 위와 구분할 수 없다
+        ("클래리시드건조사립125mg", "클래리시드건조시럽"),  # 실제 오독 (rx_10)
+        ("풀미코트레스퓰분무용현탁액0.5mg", "풀미코트레스퓰0.5mg"),  # 약봉투가 제형 낱말을 뺌 (rx3_05)
+    ],
+)
+def test_ocr_typo_like_pairs_are_only_flagged_for_check(rx_name: str, bag_name: str):
+    """한 글자 다름·앞부분만 같음은 오독일 수도, 같은 상표의 다른 제품일 수도 있다. 값을 채우지 않고 확인 필요로만 알린다."""
+    assert match_kind(rx_name, bag_name) == MatchKind.CHECK
+    assert same_medicine(rx_name, bag_name) is False
+    rx = [{"name": rx_name, "dose_per_time": 5, "total_days": 3}]
+    bag = [{"name": bag_name, "dose_per_time": 5, "total_days": 3}]
+    assert pair_medications(rx, bag) == {}
+    assert check_pairs(rx, bag, {}) == {0: 0}
 
 
 def test_regular_medicine_does_not_take_max_daily_count_from_bag():
@@ -280,6 +314,27 @@ class TestPillBagAttachAPI(TestCase):
         cofu = await Medication.get(id=cofu.id)
         assert cofu.usage is None  # 다른 약의 용법을 채우지 않는다
         assert cofu.ocr_value_snapshot == before  # 약국 안내·약봉투 값도 붙이지 않는다
+
+    async def test_typo_like_medicine_is_flagged_not_filled(self) -> None:
+        """약봉투의 '타미플루캅슐'(한 글자 다름)은 같은 약인지 확실하지 않아 값·약국 안내를 넣지 않고 needs_check로 알린다."""
+        headers, pid = await self._register("bag-check@example.com", "rx_06")
+        tami = (await Medication.filter(prescription_id=pid).order_by("id"))[0]
+        before = tami.ocr_value_snapshot
+        bag = _sample("bag_06", "PILL_BAG")
+        bag["medications"][0]["name"] = "타미플루캅슐30mg"
+
+        response = await _attach(headers, pid, bag)
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+        body = response.json()
+        assert [m["name"] for m in body["matched"]] == ["부루펜정200밀리그램", "코푸시럽"]
+        assert body["needs_check"] == [
+            {"medication_id": tami.id, "name": "타미플루캡슐30밀리그램", "bag_name": "타미플루캅슐30mg"}
+        ]
+        assert body["unmatched_bag_names"] == []
+        assert (await Medication.get(id=tami.id)).ocr_value_snapshot == before
+        tami_out = next(m for m in body["prescription"]["medications"] if m["medication_id"] == tami.id)
+        assert tami_out["pill_bag_checked"] is False
 
     async def test_bag_with_only_similar_name_medicine_changes_nothing(self) -> None:
         headers, pid = await self._register("bag-similar-only@example.com", "rx_06")

@@ -493,7 +493,9 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     const next = result.prescription;
     setMeds((list) => mergePillBagMeds(list, serverMedsRef.current, next.medications, sourceType));
     serverMedsRef.current = next.medications;
-    setBagSummary(pillBagSummary(next, { unmatched: result.unmatched_bag_names, notes: result.notes }));
+    setBagSummary(
+      pillBagSummary(next, { unmatched: result.unmatched_bag_names, needsCheck: result.needs_check, notes: result.notes }),
+    );
   };
   const [editingIds, setEditingIds] = useState(() => new Set());
   const onEditingChange = useCallback((id, editing) => {

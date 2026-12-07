@@ -48,6 +48,14 @@ class PillBagMatch(BaseModel):
     mismatched: list[str]  # 처방전과 약봉투 값이 다른 칸 (바꾸지 않음)
 
 
+class PillBagNeedsCheck(BaseModel):
+    """OCR 오독일 수도 있어 값을 채우지 않은 짝. 같은 상표의 다른 제품일 수 있어 보호자가 확인한다."""
+
+    medication_id: int
+    name: str  # 처방전 약 이름
+    bag_name: str  # 약봉투에서 읽은 이름
+
+
 class PillBagAttachResponse(BaseModel):
     """처방전에 약봉투 더하기 응답. 바뀐 처방 상세와 무엇을 맞춰 봤는지."""
 
@@ -55,6 +63,7 @@ class PillBagAttachResponse(BaseModel):
     dispensed_date: date | None
     matched: list[PillBagMatch]
     unmatched_bag_names: list[str]  # 약봉투에는 있는데 처방전에서 찾지 못한 약
+    needs_check: list[PillBagNeedsCheck]  # 같은 약인지 확실하지 않아 채우지 않은 약
     notes: list[str]
 
 

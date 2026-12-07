@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.dependencies.ownership import MyPrescription, get_my_child_or_404
 from app.dependencies.security import CurrentGuardian
-from app.dtos.prescription_query import PillBagAttachResponse, PillBagMatch
+from app.dtos.prescription_query import PillBagAttachResponse, PillBagMatch, PillBagNeedsCheck
 from app.dtos.prescription_registration import (
     OcrConfidenceJudgement,
     PrescriptionRegistrationResponse,
@@ -108,8 +108,9 @@ async def add_pill_bag(
     """5-1. 처방전에 같은 처방의 약봉투 더하기 (처방 1건 = 처방전 최대 1장 + 약봉투 최대 1장)
 
     처방전으로 올린 확인 전(OCR_DONE) 처방에만 한 번 더할 수 있다. 약봉투 사진은 읽고 저장하지 않는다.
-    약봉투 약을 처방전 약과 이름으로 짝지어 약국 안내(보관·주의)를 붙이고, 처방전에서 비어 있던 칸을 채운다.
-    두 문서 값이 다르면 바꾸지 않고 `matched[].mismatched`로 알려 준다.
+    약봉투 약을 처방전 약과 확실히 같은 약끼리만 짝지어 약국 안내(보관·주의)를 붙이고, 처방전에서 비어 있던 칸을 채운다.
+    1회 양·일수는 짝짓는 순서만 정한다. 두 문서 값이 다르면 바꾸지 않고 `matched[].mismatched`로 알려 준다.
+    OCR 오독일 수도 있는 짝은 채우지 않고 `needs_check`로, 처방전에 없는 약은 `unmatched_bag_names`로 알려 준다.
     """
     data = await image.read()
     try:
@@ -133,5 +134,6 @@ async def add_pill_bag(
         dispensed_date=result.dispensed_date,
         matched=[PillBagMatch(**m) for m in result.matched],
         unmatched_bag_names=result.unmatched_bag_names,
+        needs_check=[PillBagNeedsCheck(**c) for c in result.needs_check],
         notes=result.notes,
     )

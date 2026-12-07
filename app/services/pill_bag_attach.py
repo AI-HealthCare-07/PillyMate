@@ -3,8 +3,10 @@
 흐름 (POST /prescriptions/{id}/pill-bag)
   1. 처방전으로 올린, 아직 확인 전(OCR_DONE)인 처방이고 약봉투를 더한 적이 없어야 한다.
   2. 약봉투 사진을 run_ocr(PILL_BAG)로 읽는다. 사진은 저장하지 않는다(읽고 버린다). 신뢰도가 낮으면 다시 찍기.
-  3. 약봉투 약을 처방전 약과 같은 약끼리만 짝짓는다(pair_medications, same_medicine). 이름이 비슷하기만 한 다른 약은
-     짝짓지 않고 '처방전에 없는 약'으로 알린다. 하나도 짝이 없으면 같은 처방이 아니라고 보고 거절한다.
+  3. 약봉투 약을 처방전 약과 확실히 같은 약끼리만 짝짓는다(pair_medications, match_kind). 확실한 짝이 하나도 없으면
+     같은 처방이 아니라고 보고 거절한다.
+     - OCR 오독일 수도 있는 짝(한 글자 다름·앞부분만 같음)은 값을 채우지 않고 '확인 필요'(needs_check)로만 알린다.
+     - 이름이 비슷하기만 한 다른 약은 '처방전에 없는 약'(unmatched_bag_names)으로 알린다.
   4. 짝이 된 처방전 약의 OCR 기록(ocr_value_snapshot)에 약봉투 값을 더한다. DB 칸은 더하지 않는다.
      - pharmacy_info: 약국이 인쇄한 분류·효능·성상·주의·보관 → 지금처럼 가이드가 약국 안내로 쓴다 (pharmacy_bag.py)
      - pill_bag: 약봉투에서 읽은 숫자 (교차 확인용)
@@ -23,6 +25,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
+from enum import StrEnum
 from typing import Any
 
 from starlette.concurrency import run_in_threadpool
@@ -67,6 +70,11 @@ SAME_START_RATIO = 0.7
 _TRAILING_UNIT = re.compile(r"(mg|mcg|ml|g|%|iu)+$")
 # 조제일이 처방일보다 앞서거나 이만큼 넘게 뒤면 같은 처방인지 확인하라고 알린다 (거절하지는 않는다)
 DATE_GAP_DAYS = 7
+
+
+class MatchKind(StrEnum):
+    SAME = "same"  # 같은 약 → 값을 채운다
+    CHECK = "check"  # OCR 오독일 수도 있음 → 채우지 않고 확인 필요
 
 
 class PillBagConflictError(Exception):
@@ -131,45 +139,55 @@ def _same_start(a: str, b: str) -> bool:
     return common >= SAME_START_MIN and common >= SAME_START_RATIO * min(len(a), len(b))
 
 
-def same_medicine(rx_name: str | None, bag_name: str | None) -> bool:
-    """처방전 약과 약봉투 약이 같은 약인지. 확실하지 않으면 False (값을 채우지 않는다).
+def match_kind(rx_name: str | None, bag_name: str | None) -> MatchKind | None:
+    """처방전 약과 약봉투 약의 관계. SAME(같은 약), CHECK(OCR 오독일 수도 있어 확인 필요), None(다른 약).
 
-    1. 이름이 같으면 같은 약.
-    2. 함량이 둘 다 적혀 있는데 다르거나, 제형이 다르면 다른 약.
-    3. 두 이름이 모두 식약처 허가 품목으로 찾아지면, 같은 품목이 있을 때만 같은 약.
-    4. 함량을 뺀 이름이 같으면 같은 약 ('세티리진시럽1mg' ↔ '세티리진시럽').
-    5. OCR 오독만 허용한다: 한 글자만 다르거나(5글자 이상), 앞 5글자 이상·70% 이상이 같을 때.
-    이름이 비슷하기만 한 다른 약('코푸시럽' ↔ '코대원시럽')은 짝짓지 않는다. 용량·일수가 같아도 마찬가지다.
+    SAME — 값을 채우고 약국 안내를 붙인다.
+      1. 이름이 같다.
+      3. 두 이름이 모두 식약처 허가 품목으로 찾아지고 같은 품목이 있다.
+      4. 함량을 뺀 이름이 같다 ('세티리진시럽1mg' ↔ '세티리진시럽').
+    다른 약 —
+      2. 함량이 둘 다 적혀 있는데 다르거나, 제형이 다르다.
+      3. 두 이름이 모두 허가 품목으로 찾아지는데 같은 품목이 없다.
+    CHECK — 값을 채우지 않고 보호자에게 확인을 부탁한다.
+      5. 한 글자만 다르거나(5글자 이상), 앞 5글자 이상·70% 이상이 같다. OCR 오독('동페리돈'↔'돔페리돈')일 수도 있지만
+         같은 상표의 다른 제품('아모크라네오'↔'아모크라듀오', '클래리시드정'↔'클래리시드엑스엘정')과 글자로 구분할 수 없다.
+    이름이 비슷하기만 한 다른 약('코푸시럽' ↔ '코대원시럽')은 어느 쪽도 아니다. 용량·일수가 같아도 마찬가지다.
     """
     a, b = rx_name or "", bag_name or ""
     key_a, key_b = _name_key(a), _name_key(b)
     if not key_a or not key_b:
-        return False
+        return None
     if key_a == key_b:
-        return True
+        return MatchKind.SAME
     if _strengths_conflict(a, b) or not forms_agree(a, b):
-        return False
+        return None
     seqs_a, seqs_b = _permit_seqs(a), _permit_seqs(b)
     if seqs_a and seqs_b:
-        return bool(seqs_a & seqs_b)
+        return MatchKind.SAME if seqs_a & seqs_b else None
     base_a, base_b = _base_name(key_a), _base_name(key_b)
     if base_a == base_b:
-        return True
+        return MatchKind.SAME
     if min(len(base_a), len(base_b)) < SAME_START_MIN:
-        return False
-    return _one_letter_typo(base_a, base_b) or _same_start(base_a, base_b)
+        return None
+    return MatchKind.CHECK if _one_letter_typo(base_a, base_b) or _same_start(base_a, base_b) else None
 
 
-def pair_medications(rx_meds: list[dict[str, Any]], bag_meds: list[dict[str, Any]]) -> dict[int, int]:
-    """처방전 약 index → 약봉투 약 index. 같은 약(same_medicine)끼리만 짝짓는다.
+def same_medicine(rx_name: str | None, bag_name: str | None) -> bool:
+    """확실히 같은 약인지 (값을 채워도 되는지)."""
+    return match_kind(rx_name, bag_name) == MatchKind.SAME
 
-    같은 약 후보가 여럿이면 이름이 더 비슷하고 용량·일수가 같은 쪽을 먼저 고른다. 용량·일수는 순서만 정하고,
-    다른 약을 같은 약으로 만들지는 않는다.
-    """
+
+def _greedy_pairs(
+    rx_meds: list[dict[str, Any]], bag_meds: list[dict[str, Any]], kind: MatchKind, taken: dict[int, int]
+) -> dict[int, int]:
+    """kind 관계인 약끼리 짝짓는다 (taken에 이미 짝지은 약은 빼고). 후보가 여럿이면 이름이 더 비슷하고
+    용량·일수가 같은 쪽을 먼저 고른다. 용량·일수는 순서만 정하고, 다른 약을 같은 약으로 만들지는 않는다."""
+    used = set(taken.values())
     scores = []
     for i, r in enumerate(rx_meds):
         for j, b in enumerate(bag_meds):
-            if not same_medicine(r.get("name"), b.get("name")):
+            if i in taken or j in used or match_kind(r.get("name"), b.get("name")) != kind:
                 continue
             score = difflib.SequenceMatcher(None, _name_key(r.get("name")), _name_key(b.get("name"))).ratio()
             if _same_number(r.get("dose_per_time"), b.get("dose_per_time")):
@@ -178,13 +196,22 @@ def pair_medications(rx_meds: list[dict[str, Any]], bag_meds: list[dict[str, Any
                 score += 0.1
             scores.append((score, i, j))
     pairs: dict[int, int] = {}
-    used: set[int] = set()
     for _score, i, j in sorted(scores, key=lambda s: (-s[0], s[1], s[2])):
         if i in pairs or j in used:
             continue
         pairs[i] = j
         used.add(j)
     return pairs
+
+
+def pair_medications(rx_meds: list[dict[str, Any]], bag_meds: list[dict[str, Any]]) -> dict[int, int]:
+    """처방전 약 index → 약봉투 약 index. 확실히 같은 약(SAME)끼리만 짝짓는다. 이 짝에만 값을 채운다."""
+    return _greedy_pairs(rx_meds, bag_meds, MatchKind.SAME, {})
+
+
+def check_pairs(rx_meds: list[dict[str, Any]], bag_meds: list[dict[str, Any]], sure: dict[int, int]) -> dict[int, int]:
+    """확실한 짝(sure)에 들지 않은 약 중 OCR 오독일 수도 있는 짝 (CHECK). 값을 채우지 않고 확인 필요로만 알린다."""
+    return _greedy_pairs(rx_meds, bag_meds, MatchKind.CHECK, sure)
 
 
 def _plain(value: Any) -> Any:
@@ -310,6 +337,8 @@ class AttachResult:
     dispensed_date: dt.date | None
     matched: list[dict[str, Any]] = field(default_factory=list)  # [{medication_id, name, filled, mismatched}]
     unmatched_bag_names: list[str] = field(default_factory=list)
+    # 오독일 수도 있어 채우지 않은 짝 [{medication_id, name(처방전), bag_name(약봉투)}]
+    needs_check: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
 
@@ -390,7 +419,13 @@ async def attach_pill_bag(prescription: Prescription, image: bytes, content_type
                     "mismatched": medication_mismatches(med),
                 }
             )
-        result.unmatched_bag_names = [b.get("name") or "" for j, b in enumerate(bag_meds) if j not in pairs.values()]
+        maybe = check_pairs(rx_meds, bag_meds, pairs)
+        result.needs_check = [
+            {"medication_id": medications[i].id, "name": medications[i].name, "bag_name": bag_meds[j].get("name") or ""}
+            for i, j in sorted(maybe.items())
+        ]
+        seen = {*pairs.values(), *maybe.values()}
+        result.unmatched_bag_names = [b.get("name") or "" for j, b in enumerate(bag_meds) if j not in seen]
         note = date_note(locked.prescription_date, result.dispensed_date)
         if note:
             result.notes.append(note)
