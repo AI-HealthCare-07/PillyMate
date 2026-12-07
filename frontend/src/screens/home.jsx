@@ -204,6 +204,10 @@ export function HomeScreen({ go, onTab }) {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <h2 id="today-meds" className="text-18 font-bold text-brand">오늘 먹을 약</h2>
+                    <button type="button" onClick={() => go('share')}
+                      className="mt-1 min-h-11 self-start rounded-lg border border-brand/30 bg-surface px-3 text-14 font-semibold text-brand">
+                      복약 일정 공유하기
+                    </button>
                     {new Set(headerCourses.map((c) => c.hospital)).size === 1 && <p className="truncate text-13 text-ok">{headerCourses[0]?.hospital}</p>}
                   </div>
                   <button type="button" onClick={openGuides} className="inline-flex h-11 shrink-0 items-center gap-1 rounded-pill bg-surface pl-4 pr-3 text-14 font-semibold text-brand hover:bg-white">
