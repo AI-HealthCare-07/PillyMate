@@ -19,12 +19,13 @@ class ChildCreateRequest(BaseModel):
     weight_kg: float | None = None
     allergies: str | None = None
     notes: str | None = None
+    daycare_class: Annotated[str | None, Field(max_length=50)] = None  # 어린이집·유치원 반 (투약의뢰서)
 
 
 class ChildUpdateRequest(BaseModel):
     """자녀 정보 수정 (명세 9절 PATCH /children/{child_id}).
 
-    보낸 항목만 바꾼다. weight_kg·allergies·notes는 null(또는 빈 문자열)을 보내면 비운다.
+    보낸 항목만 바꾼다. weight_kg·allergies·notes·daycare_class는 null(또는 빈 문자열)을 보내면 비운다.
     gender는 보내지 않으면 그대로 두고, null을 보내면 미선택으로 바꾼다.
     name·birth_date는 비울 수 없다. 동의 시각(consent_agreed_at)은 등록 때 값을 그대로 둔다.
     """
@@ -35,6 +36,7 @@ class ChildUpdateRequest(BaseModel):
     weight_kg: float | None = None
     allergies: str | None = None
     notes: str | None = None
+    daycare_class: Annotated[str | None, Field(max_length=50)] = None
 
 
 class ChildResponse(BaseModel):
@@ -51,6 +53,7 @@ class ChildResponse(BaseModel):
     weight_kg: float | None
     allergies: str | None
     notes: str | None
+    daycare_class: str | None = None
     created_at: datetime
 
     @field_serializer("created_at")

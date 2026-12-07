@@ -32,6 +32,8 @@ CHILD_TOO_OLD_MESSAGE = "만 18세 미만 자녀만 등록할 수 있어요."
 FUTURE_BIRTH_MESSAGE = "생년월일을 다시 확인해 주세요."
 WEIGHT_RANGE_MESSAGE = "체중은 0.5~150kg 사이로 입력해 주세요."
 DUPLICATE_CHILD_MESSAGE = "이미 등록된 아이가 있어요."
+# 수정(PATCH)에서 null·빈 문자열을 보내면 비우는 글자 칸
+NULLABLE_TEXT_FIELDS = frozenset({"allergies", "notes", "daycare_class"})
 
 
 def _unprocessable(message: str) -> HTTPException:
@@ -100,6 +102,7 @@ async def create_child(guardian: Guardian, data: ChildCreateRequest) -> Child:
             weight_kg=_to_weight(data.weight_kg),
             allergies=_blank_to_none(data.allergies),
             notes=_blank_to_none(data.notes),
+            daycare_class=_blank_to_none(data.daycare_class),
             # 화면에서 동의 3항목을 모두 체크했을 때만 true가 온다. 서버는 받은 시각을 동의 시각으로 남긴다.
             consent_agreed_at=now(),
         )
@@ -131,10 +134,8 @@ async def update_child(child: Child, data: ChildUpdateRequest) -> Child:
     if "weight_kg" in sent:
         _validate_weight(data.weight_kg)
         child.weight_kg = _to_weight(data.weight_kg)  # type: ignore[assignment]  # null 허용 컬럼
-    if "allergies" in sent:
-        child.allergies = _blank_to_none(data.allergies)  # type: ignore[assignment]  # null 허용 컬럼
-    if "notes" in sent:
-        child.notes = _blank_to_none(data.notes)  # type: ignore[assignment]  # null 허용 컬럼
+    for key in NULLABLE_TEXT_FIELDS & sent:  # null 허용 글자 칸: null·빈 문자열이면 비운다
+        setattr(child, key, _blank_to_none(getattr(data, key)))
     if child_name_key(child.name) == old_key and child.birth_date == old_birth:
         await child.save()
         return child
@@ -182,5 +183,6 @@ def to_child_response(child: Child) -> ChildResponse:
         weight_kg=None if child.weight_kg is None else float(child.weight_kg),
         allergies=child.allergies,
         notes=child.notes,
+        daycare_class=child.daycare_class,
         created_at=child.created_at,
     )
