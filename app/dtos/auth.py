@@ -23,7 +23,7 @@ class SignUpRequest(BaseModel):
     password: str
     name: Annotated[str, Field(min_length=1, max_length=50)]
     birth_date: date
-    gender: Literal["MALE", "FEMALE"]
+    gender: Literal["MALE", "FEMALE"] | None = None  # 선택 항목 (서비스에 쓰지 않음)
     phone_number: Annotated[str, AfterValidator(_phone)]
 
 

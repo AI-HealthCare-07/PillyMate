@@ -142,6 +142,7 @@ async def get_medication_request(
 
     on = request_date or dt.datetime.now(tz=config.TIMEZONE).date()
     child_d, _, meds_d = guide_inputs(child, prescription, meds)
+    last = await MedicationRequest.filter(child_id=child.id).order_by("-id").first()
     age_months = prepare_child(child_d, on)["age_months"]
     start = prescription.prescription_date or on
     items = [build_item(m, start) for m in meds_d]
@@ -149,7 +150,12 @@ async def get_medication_request(
         prescription_id=prescription.id,
         suggested=age_months < DAYCARE_AGE_LIMIT_MONTHS and any(i.at_daycare for i in items),
         request_date=on,
-        child=MedicationRequestChild(name=child.name, age_text=age_text(age_months), daycare_class=child.daycare_class),
+        child=MedicationRequestChild(
+            name=child.name,
+            age_text=age_text(age_months),
+            daycare_name=last.daycare_name if last else None,
+            daycare_class=last.class_name if last else None,
+        ),
         guardian=MedicationRequestGuardian(name=guardian.name, phone_number=guardian.phone_number),
         hospital_name=prescription.hospital_name,
         prescription_date=prescription.prescription_date,
