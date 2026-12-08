@@ -1,10 +1,17 @@
-"""부보호자 공유 (REQ-UX-001) — 1회용 초대 링크·QR로 아이를 다른 보호자 계정에 연결한다.
+"""부보호자 공유 (REQ-UX-001) — 1회용 초대 링크·QR로 다른 보호자 계정에 아이를 보여 준다.
+
+초대는 보호자 단위로 한 번, 볼 아이는 주보호자가 고른다 (12/8 팀 결정).
 
 흐름
-1. 주보호자: POST /children/{child_id}/invites → token, invite_url 받음 (프론트가 invite_url로 QR 생성)
-2. 부보호자: 링크를 열고 로그인(없으면 가입) → POST /invites/preview {token}로 누가 어떤 아이를 공유했는지 확인
-3. 부보호자: POST /invites/accept {token} → 연결 완료. 링크는 다시 못 쓴다(1회용)
-4. 주보호자: 연결된 부보호자 목록 보기·연결 해제, 보내 둔 초대 취소. 부보호자는 스스로 연결을 끊을 수 있다.
+1. 주보호자: POST /caregivers/invites {child_ids} → token, invite_url (프론트가 invite_url로 QR 생성)
+   + 1회용 PIN 6자리. PIN은 링크·QR에 넣지 않고 주보호자가 말·문자로 따로 전달한다 (12/8 멘토링).
+2. 부보호자: 링크를 열고 로그인(없으면 가입) → POST /invites/preview {token}로 누가 어떤 아이들을 공유했는지 확인
+3. 부보호자: POST /invites/accept {token, pin} → 고른 아이들이 보인다. 링크는 다시 못 쓴다(1회용)
+4. 주보호자: 부보호자 목록(보여 주는 아이 포함), 보여 줄 아이 바꾸기, 연결 해제, 보내 둔 초대 취소
+5. 부보호자: 아이마다 스스로 공유를 그만 받을 수 있다
+
+부보호자 수 제한(5명)은 주보호자 한 명당 센다 (아이 수와 상관없이 서로 다른 사람 수).
+새로 등록한 아이는 자동으로 공유되지 않는다. 주보호자가 '보여 줄 아이 바꾸기'로 더한다.
 
 보안 원칙
 - 토큰은 secrets.token_urlsafe(32)(256비트)로 만들고, DB에는 SHA-256 해시만 저장한다. DB가 유출돼도 링크를 쓸 수 없다.
@@ -12,14 +19,20 @@
 - 토큰이 접속 기록(nginx access log)에 남지 않게 한다.
   - 링크는 {FRONTEND_BASE_URL}/invite#{token}: '#' 뒤는 브라우저가 서버로 보내지 않는다.
   - 미리보기·수락 API는 토큰을 URL 경로가 아니라 요청 본문으로 받는다.
-- 수락은 초대 행과 아이 행을 잠그고(select_for_update) 처리한다.
+- PIN: 링크가 다른 사람에게 넘어가도 PIN 없이는 수락할 수 없다.
+  - DB에는 HMAC-SHA256(SECRET_KEY, 토큰 해시 + PIN)만 저장한다. 6자리는 경우의 수가 100만 개뿐이라
+    그냥 해시하면 DB 유출 시 바로 풀리므로, 서버 비밀키 없이는 맞춰 볼 수 없게 한다.
+  - 5번 틀리면 그 초대는 쓸 수 없다(410). 틀린 횟수는 수락이 실패해도 저장된다.
+  - 비교는 hmac.compare_digest (글자마다 걸리는 시간 차이로 PIN을 알아내지 못하게).
+- 수락·아이 바꾸기는 초대 행과 주보호자 행을 잠그고(select_for_update) 처리한다.
   - 같은 링크를 두 사람이 동시에 눌러도 한 명만 연결된다.
   - 서로 다른 링크를 동시에 수락해도 부보호자 수 제한(5명)을 넘지 않는다.
 """
 
 import hashlib
+import hmac
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from tortoise.exceptions import IntegrityError
@@ -33,24 +46,29 @@ from app.dtos.child_shares import (
     InviteCreateResponse,
     InvitePreviewResponse,
     InviteSummary,
+    SharedChildSummary,
 )
-from app.models.child_shares import ChildCaregiver, ChildInvite
+from app.models.child_shares import ChildCaregiver, ChildInvite, ChildInviteChild
 from app.models.children import Child
 from app.models.guardians import Guardian
 
-MAX_CAREGIVERS_PER_CHILD = 5
-MAX_PENDING_INVITES_PER_CHILD = 5
+MAX_CAREGIVERS_PER_GUARDIAN = 5
+MAX_PENDING_INVITES_PER_GUARDIAN = 5
+MAX_PIN_ATTEMPTS = 5
 
 INVITE_NOT_FOUND_MESSAGE = "초대 링크를 찾을 수 없어요. 주소를 다시 확인해 주세요."
 INVITE_EXPIRED_MESSAGE = "만료된 초대 링크예요. 보호자에게 새 링크를 요청해 주세요."
 INVITE_USED_MESSAGE = "이미 사용된 초대 링크예요. 보호자에게 새 링크를 요청해 주세요."
 INVITE_REVOKED_MESSAGE = "취소된 초대 링크예요. 보호자에게 새 링크를 요청해 주세요."
-OWN_CHILD_MESSAGE = "내 아이의 초대 링크는 수락할 수 없어요."
-ALREADY_LINKED_MESSAGE = "이미 연결된 아이예요."
-TOO_MANY_CAREGIVERS_MESSAGE = f"한 아이에 부보호자는 {MAX_CAREGIVERS_PER_CHILD}명까지 연결할 수 있어요."
-TOO_MANY_INVITES_MESSAGE = (
-    f"아직 수락되지 않은 초대가 {MAX_PENDING_INVITES_PER_CHILD}개예요. 쓰지 않는 초대를 취소한 뒤 다시 만들어 주세요."
+INVITE_PIN_LOCKED_MESSAGE = (
+    f"PIN을 {MAX_PIN_ATTEMPTS}번 틀려서 쓸 수 없는 초대 링크예요. 보호자에게 새 링크를 요청해 주세요."
 )
+INVITE_NO_CHILDREN_MESSAGE = "공유할 아이가 더 이상 없어요. 보호자에게 새 링크를 요청해 주세요."
+OWN_CHILD_MESSAGE = "내 아이의 초대 링크는 수락할 수 없어요."
+ALREADY_LINKED_MESSAGE = "이미 공유받고 있는 아이들이에요."
+TOO_MANY_CAREGIVERS_MESSAGE = f"부보호자는 {MAX_CAREGIVERS_PER_GUARDIAN}명까지 연결할 수 있어요."
+TOO_MANY_INVITES_MESSAGE = f"아직 수락되지 않은 초대가 {MAX_PENDING_INVITES_PER_GUARDIAN}개예요. 쓰지 않는 초대를 취소한 뒤 다시 만들어 주세요."
+CHILD_NOT_FOUND_MESSAGE = "아이를 찾을 수 없어요."
 CAREGIVER_NOT_FOUND_MESSAGE = "연결된 부보호자를 찾을 수 없어요."
 PENDING_INVITE_NOT_FOUND_MESSAGE = "취소할 초대를 찾을 수 없어요."
 
@@ -59,47 +77,99 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def new_pin() -> str:
+    return f"{secrets.randbelow(10**6):06d}"
+
+
+def hash_pin(token_hash: str, pin: str) -> str:
+    return hmac.new(config.SECRET_KEY.encode(), f"{token_hash}:{pin}".encode(), hashlib.sha256).hexdigest()
+
+
+def wrong_pin_message(remaining: int) -> str:
+    return f"PIN이 맞지 않아요. {remaining}번 더 틀리면 이 링크는 쓸 수 없어요."
+
+
 def invite_url(token: str) -> str:
     """'#' 뒤(fragment)는 브라우저가 서버로 보내지 않아 접속 기록에 남지 않는다. 화면은 location.hash로 읽는다."""
     return f"{config.FRONTEND_BASE_URL.rstrip('/')}/invite#{token}"
 
 
-def _pending(child_id: int):  # type: ignore[no-untyped-def]
+def _pending(inviter_id: int):  # type: ignore[no-untyped-def]
     return ChildInvite.filter(
-        child_id=child_id, accepted_at__isnull=True, revoked_at__isnull=True, expires_at__gt=now()
+        inviter_id=inviter_id, accepted_at__isnull=True, revoked_at__isnull=True, expires_at__gt=now()
     )
+
+
+def _summary(child: Child) -> SharedChildSummary:
+    return SharedChildSummary(child_id=child.id, name=child.name)
+
+
+async def _my_children(owner: Guardian, child_ids: list[int]) -> list[Child]:
+    """고른 아이가 모두 내 아이인지 확인한다. 하나라도 아니면 404 (남의 아이가 있는지조차 알려주지 않음)."""
+    children = await Child.filter(guardian_id=owner.id, id__in=child_ids).order_by("id")
+    if len(children) != len(child_ids):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CHILD_NOT_FOUND_MESSAGE)
+    return list(children)
+
+
+async def _caregiver_ids(owner_id: int) -> set[int]:
+    """이 주보호자의 아이를 하나라도 보는 부보호자들 (수 제한은 이 사람 수로 센다)."""
+    rows = await ChildCaregiver.filter(child__guardian_id=owner_id).values_list("guardian_id", flat=True)
+    return {int(r) for r in rows}
+
+
+async def _invite_children(invite_id: int, owner_id: int) -> list[Child]:
+    """초대에 고른 아이 중 아직 주보호자의 아이로 남아 있는 아이들 (삭제된 아이는 빠진다)."""
+    return list(await Child.filter(invite_links__invite_id=invite_id, guardian_id=owner_id).order_by("id").distinct())
 
 
 # ------------------------------------------------------------------ 주보호자: 초대 만들기·목록·취소
 
 
-async def create_invite(child: Child, inviter: Guardian) -> InviteCreateResponse:
-    """child는 MyChild(주보호자 확인 완료). 원문 토큰은 응답으로 한 번만 내려 준다."""
-    if await ChildCaregiver.filter(child_id=child.id).count() >= MAX_CAREGIVERS_PER_CHILD:
+async def create_invite(owner: Guardian, child_ids: list[int]) -> InviteCreateResponse:
+    """고른 아이들을 보여 줄 초대 링크 + PIN. 원문 토큰·PIN은 응답으로 한 번만 내려 준다."""
+    children = await _my_children(owner, child_ids)
+    if len(await _caregiver_ids(owner.id)) >= MAX_CAREGIVERS_PER_GUARDIAN:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_CAREGIVERS_MESSAGE)
-    if await _pending(child.id).count() >= MAX_PENDING_INVITES_PER_CHILD:
+    if await _pending(owner.id).count() >= MAX_PENDING_INVITES_PER_GUARDIAN:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_INVITES_MESSAGE)
 
-    token = secrets.token_urlsafe(32)
-    invite = await ChildInvite.create(
-        child_id=child.id,
-        inviter_id=inviter.id,
-        token_hash=hash_token(token),
-        expires_at=now() + timedelta(hours=config.CHILD_INVITE_EXPIRE_HOURS),
-    )
+    token, pin = secrets.token_urlsafe(32), new_pin()
+    token_hash = hash_token(token)
+    async with in_transaction():
+        invite = await ChildInvite.create(
+            inviter_id=owner.id,
+            token_hash=token_hash,
+            pin_hash=hash_pin(token_hash, pin),
+            expires_at=now() + timedelta(hours=config.CHILD_INVITE_EXPIRE_HOURS),
+        )
+        await ChildInviteChild.bulk_create([ChildInviteChild(invite_id=invite.id, child_id=c.id) for c in children])
     return InviteCreateResponse(
-        invite_id=invite.id, token=token, invite_url=invite_url(token), expires_at=invite.expires_at
+        invite_id=invite.id,
+        token=token,
+        invite_url=invite_url(token),
+        pin=pin,
+        expires_at=invite.expires_at,
+        children=[_summary(c) for c in children],
     )
 
 
-async def list_pending_invites(child: Child) -> list[InviteSummary]:
-    invites = await _pending(child.id).order_by("id")
-    return [InviteSummary(invite_id=i.id, created_at=i.created_at, expires_at=i.expires_at) for i in invites]
+async def list_pending_invites(owner: Guardian) -> list[InviteSummary]:
+    invites = await _pending(owner.id).order_by("id")
+    return [
+        InviteSummary(
+            invite_id=i.id,
+            created_at=i.created_at,
+            expires_at=i.expires_at,
+            children=[_summary(c) for c in await _invite_children(i.id, owner.id)],
+        )
+        for i in invites
+    ]
 
 
-async def revoke_invite(child: Child, invite_id: int) -> None:
+async def revoke_invite(owner: Guardian, invite_id: int) -> None:
     updated = await ChildInvite.filter(
-        id=invite_id, child_id=child.id, accepted_at__isnull=True, revoked_at__isnull=True
+        id=invite_id, inviter_id=owner.id, accepted_at__isnull=True, revoked_at__isnull=True
     ).update(revoked_at=now())
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PENDING_INVITE_NOT_FOUND_MESSAGE)
@@ -117,53 +187,144 @@ def _check_usable(invite: ChildInvite | None) -> ChildInvite:
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_USED_MESSAGE)
     if invite.expires_at <= now():
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_EXPIRED_MESSAGE)
+    if invite.pin_failed_count >= MAX_PIN_ATTEMPTS:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_PIN_LOCKED_MESSAGE)
     return invite
 
 
+async def _usable_children(invite: ChildInvite) -> list[Child]:
+    children = await _invite_children(invite.id, invite.inviter_id)  # type: ignore[attr-defined]
+    if not children:  # 고른 아이가 모두 삭제된 경우
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_NO_CHILDREN_MESSAGE)
+    return children
+
+
 async def preview_invite(token: str) -> InvitePreviewResponse:
-    invite = _check_usable(
-        await ChildInvite.get_or_none(token_hash=hash_token(token)).prefetch_related("child", "inviter")
-    )
+    invite = _check_usable(await ChildInvite.get_or_none(token_hash=hash_token(token)).prefetch_related("inviter"))
+    children = await _usable_children(invite)
     return InvitePreviewResponse(
-        child_name=invite.child.name, inviter_name=invite.inviter.name, expires_at=invite.expires_at
+        inviter_name=invite.inviter.name, children=[_summary(c) for c in children], expires_at=invite.expires_at
     )
 
 
-async def accept_invite(token: str, guardian: Guardian) -> InviteAcceptResponse:
+async def _link(invite: ChildInvite, guardian: Guardian) -> tuple[Guardian, list[Child]]:
+    """PIN까지 맞은 초대로 부보호자를 연결한다. 트랜잭션 안에서 부른다."""
+    owner_id = invite.inviter_id  # type: ignore[attr-defined]
+    # 주보호자 행을 잠가, 서로 다른 링크가 동시에 수락돼도 부보호자 수 확인과 연결이 한 번에 하나씩 일어나게 한다
+    owner = await Guardian.filter(id=owner_id).select_for_update().first()
+    if owner is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_MESSAGE)
+    children = await _usable_children(invite)
+
+    already = set(
+        await ChildCaregiver.filter(guardian_id=guardian.id, child_id__in=[c.id for c in children]).values_list(
+            "child_id", flat=True
+        )
+    )
+    new = [c for c in children if c.id not in already]
+    if not new:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_LINKED_MESSAGE)
+    caregivers = await _caregiver_ids(owner_id)
+    if guardian.id not in caregivers and len(caregivers) >= MAX_CAREGIVERS_PER_GUARDIAN:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_CAREGIVERS_MESSAGE)
+
+    await ChildCaregiver.bulk_create([ChildCaregiver(child_id=c.id, guardian_id=guardian.id) for c in new])
+    invite.accepted_at = now()
+    invite.accepted_by_id = guardian.id  # type: ignore[attr-defined]
+    await invite.save(update_fields=["accepted_at", "accepted_by_id"])
+    return owner, children
+
+
+async def accept_invite(token: str, pin: str, guardian: Guardian) -> InviteAcceptResponse:
+    remaining: int | None = None  # PIN이 틀렸을 때 남은 횟수
     try:
         async with in_transaction():
             invite = _check_usable(await ChildInvite.filter(token_hash=hash_token(token)).select_for_update().first())
-            # 아이 행도 잠가, 서로 다른 링크가 동시에 수락돼도 부보호자 수 확인과 연결이 한 번에 하나씩 일어나게 한다
-            child = await Child.filter(id=invite.child_id).select_for_update().first()  # type: ignore[attr-defined]
-            if child is None:  # 수락 직전에 아이가 삭제된 경우
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=INVITE_NOT_FOUND_MESSAGE)
-            if child.guardian_id == guardian.id:  # type: ignore[attr-defined]
+            if invite.inviter_id == guardian.id:  # type: ignore[attr-defined]
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=OWN_CHILD_MESSAGE)
-            if await ChildCaregiver.exists(child_id=child.id, guardian_id=guardian.id):
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_LINKED_MESSAGE)
-            if await ChildCaregiver.filter(child_id=child.id).count() >= MAX_CAREGIVERS_PER_CHILD:
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_CAREGIVERS_MESSAGE)
-
-            await ChildCaregiver.create(child_id=child.id, guardian_id=guardian.id)
-            invite.accepted_at = now()
-            invite.accepted_by_id = guardian.id  # type: ignore[attr-defined]
-            await invite.save(update_fields=["accepted_at", "accepted_by_id"])
+            if hmac.compare_digest(invite.pin_hash, hash_pin(invite.token_hash, pin)):
+                owner, children = await _link(invite, guardian)
+            else:
+                # 틀린 횟수는 남겨야 한다: 여기서 예외를 던지면 롤백되므로, 저장하고 트랜잭션을 끝낸 뒤 알린다
+                invite.pin_failed_count += 1
+                await invite.save(update_fields=["pin_failed_count"])
+                remaining = MAX_PIN_ATTEMPTS - invite.pin_failed_count
     except IntegrityError as err:
-        # 서로 다른 두 링크로 같은 사람이 동시에 연결되는 경우 (unique child+guardian)
+        # 서로 다른 두 링크로 같은 사람이 같은 아이에 동시에 연결되는 경우 (unique child+guardian)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_LINKED_MESSAGE) from err
-    return InviteAcceptResponse(child_id=child.id, child_name=child.name)
+    if remaining is not None:
+        if remaining <= 0:
+            raise HTTPException(status_code=status.HTTP_410_GONE, detail=INVITE_PIN_LOCKED_MESSAGE)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=wrong_pin_message(remaining))
+    return InviteAcceptResponse(inviter_name=owner.name, children=[_summary(c) for c in children])
 
 
-# ------------------------------------------------------------------ 연결 목록·해제
+# ------------------------------------------------------------------ 주보호자: 부보호자 목록·보여 줄 아이 바꾸기·해제
 
 
-async def list_caregivers(child: Child) -> list[CaregiverResponse]:
-    rows = await ChildCaregiver.filter(child_id=child.id).order_by("id").prefetch_related("guardian")
-    return [CaregiverResponse(guardian_id=r.guardian.id, name=r.guardian.name, linked_at=r.created_at) for r in rows]
+async def _caregiver_response(owner_id: int, caregiver_id: int) -> CaregiverResponse | None:
+    rows = (
+        await ChildCaregiver.filter(guardian_id=caregiver_id, child__guardian_id=owner_id)
+        .order_by("child_id")
+        .prefetch_related("child", "guardian")
+    )
+    if not rows:
+        return None
+    first_linked: datetime = min(r.created_at for r in rows)
+    return CaregiverResponse(
+        guardian_id=caregiver_id,
+        name=rows[0].guardian.name,
+        linked_at=first_linked,
+        children=[_summary(r.child) for r in rows],
+    )
+
+
+async def list_caregivers(owner: Guardian) -> list[CaregiverResponse]:
+    """내 부보호자들 — 처음 연결된 순서대로, 각자에게 보여 주는 아이와 함께."""
+    rows = (
+        await ChildCaregiver.filter(child__guardian_id=owner.id)
+        .order_by("created_at", "id")
+        .values_list("guardian_id", flat=True)
+    )
+    ordered = list(dict.fromkeys(int(r) for r in rows))
+    responses = [await _caregiver_response(owner.id, cid) for cid in ordered]
+    return [r for r in responses if r is not None]
+
+
+async def set_caregiver_children(owner: Guardian, caregiver_id: int, child_ids: list[int]) -> CaregiverResponse:
+    """이 부보호자에게 보여 줄 아이를 고른 아이들로 바꾼다 (더하기·빼기). 이미 연결된 부보호자만 (아니면 404)."""
+    children = await _my_children(owner, child_ids)
+    async with in_transaction():
+        await Guardian.filter(id=owner.id).select_for_update().first()
+        if caregiver_id not in await _caregiver_ids(owner.id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CAREGIVER_NOT_FOUND_MESSAGE)
+        wanted = {c.id for c in children}
+        current = set(
+            await ChildCaregiver.filter(guardian_id=caregiver_id, child__guardian_id=owner.id).values_list(
+                "child_id", flat=True
+            )
+        )
+        if removed := current - wanted:
+            await ChildCaregiver.filter(guardian_id=caregiver_id, child_id__in=list(removed)).delete()
+        if added := wanted - current:
+            await ChildCaregiver.bulk_create(
+                [ChildCaregiver(child_id=cid, guardian_id=caregiver_id) for cid in sorted(added)]
+            )
+    response = await _caregiver_response(owner.id, caregiver_id)
+    assert response is not None
+    return response
+
+
+async def remove_caregiver_from_all(owner: Guardian, caregiver_id: int) -> None:
+    """이 부보호자와의 연결을 모두 끊는다 (내 모든 아이에서)."""
+    child_ids = await Child.filter(guardian_id=owner.id).values_list("id", flat=True)
+    deleted = await ChildCaregiver.filter(guardian_id=caregiver_id, child_id__in=list(child_ids)).delete()
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CAREGIVER_NOT_FOUND_MESSAGE)
 
 
 async def remove_caregiver(child_id: int, caregiver_guardian_id: int, requester: Guardian) -> None:
-    """주보호자는 누구든 해제할 수 있고, 부보호자는 자기 연결만 끊을 수 있다. 그 밖은 모두 404."""
+    """아이 하나에서 연결 해제 — 주보호자는 누구든, 부보호자는 자기 자신만(공유 그만 받기). 그 밖은 모두 404."""
     is_owner = await Child.exists(id=child_id, guardian_id=requester.id)
     if not is_owner and requester.id != caregiver_guardian_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CAREGIVER_NOT_FOUND_MESSAGE)
