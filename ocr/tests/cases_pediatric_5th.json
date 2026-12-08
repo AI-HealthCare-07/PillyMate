@@ -1,0 +1,102 @@
+{
+ "01": {
+  "age_months": 7,
+  "diagnosis": "급성 세기관지염"
+ },
+ "02": {
+  "age_months": 10,
+  "diagnosis": "로타바이러스 장염"
+ },
+ "03": {
+  "age_months": 12,
+  "diagnosis": "급성 폐쇄성 후두염(크룹)"
+ },
+ "04": {
+  "age_months": 24,
+  "diagnosis": "급성 화농성 중이염"
+ },
+ "05": {
+  "age_months": 36,
+  "diagnosis": "아토피 피부염"
+ },
+ "06": {
+  "age_months": 36,
+  "diagnosis": "요로감염"
+ },
+ "07": {
+  "age_months": 48,
+  "diagnosis": "농가진"
+ },
+ "08": {
+  "age_months": 48,
+  "diagnosis": "가와사키병(점막피부림프절증후군)"
+ },
+ "09": {
+  "age_months": 60,
+  "diagnosis": "성홍열"
+ },
+ "10": {
+  "age_months": 72,
+  "diagnosis": "수두"
+ },
+ "11": {
+  "age_months": 72,
+  "diagnosis": "뇌전증"
+ },
+ "12": {
+  "age_months": 84,
+  "diagnosis": "마이코플라스마 폐렴"
+ },
+ "13": {
+  "age_months": 84,
+  "diagnosis": "비기질성 유뇨증(야뇨증)"
+ },
+ "14": {
+  "age_months": 96,
+  "diagnosis": "인플루엔자, 발열"
+ },
+ "15": {
+  "age_months": 96,
+  "diagnosis": "알레르기(아토피성) 결막염"
+ },
+ "16": {
+  "age_months": 108,
+  "diagnosis": "알레르기성 천식"
+ },
+ "17": {
+  "age_months": 120,
+  "diagnosis": "ADHD"
+ },
+ "18": {
+  "age_months": 120,
+  "diagnosis": "급성 부비동염"
+ },
+ "19": {
+  "age_months": 132,
+  "diagnosis": "맥립종(다래끼)"
+ },
+ "20": {
+  "age_months": 144,
+  "diagnosis": "갑상선기능저하증"
+ },
+ "21": {
+  "age_months": 156,
+  "diagnosis": "위식도역류병"
+ },
+ "22": {
+  "age_months": 180,
+  "diagnosis": "알레르기 비염"
+ },
+ "23": {
+  "age_months": 192,
+  "diagnosis": "대상포진"
+ },
+ "24": {
+  "age_months": 204,
+  "diagnosis": "월경통"
+ },
+ "25": {
+  "age_months": 216,
+  "diagnosis": "보통 여드름"
+ }
+}
