@@ -3,7 +3,12 @@
 import pytest
 
 from app.services.guide import permit_ingredient_index as pii
-from app.services.guide.permit_ingredient_index import PermitIngredientIndex, PermitItem, ingredient_set
+from app.services.guide.permit_ingredient_index import (
+    PermitIngredientIndex,
+    PermitItem,
+    ingredient_set,
+    representative_item,
+)
 
 
 @pytest.mark.parametrize(
@@ -139,3 +144,141 @@ def test_representative_prefers_same_form_family():
     other = _item("13", "다른회사레보세티리진시럽", "[M244596]레보세티리진염산염")
     picked = representative_item([tablet, other, liquid], tablet.ingredients, "씨잘시럽")
     assert picked.item_seq == "10"  # 같은 상표 + 같은 물약 묶음이 다른 회사 시럽보다 먼저
+
+
+# ------------------------------------------------------------------ 이름으로 찾을 때 함량 (P2, 2026-12-08)
+# 규칙: 이름과 허가 품목명에 모두 함량이 있으면 정확히 같아야 같은 제품. 한쪽에만 있으면 부딪치지 않는 후보가 하나일 때만.
+
+FEXOFENADINE = "[M1]펙소페나딘염산염"
+
+
+@pytest.fixture
+def strength_index():
+    return PermitIngredientIndex(
+        [
+            _item("199801016", "알레그라정120밀리그람(펙소페나딘염산염)", FEXOFENADINE),
+            _item("200001279", "알레그라정180밀리그람(펙소페나딘염산염)", FEXOFENADINE),
+            _item("200100865", "알레그라정30밀리그람(펙소페나딘염산염)", FEXOFENADINE),
+            _item("200109567", "크라비트점안액(레보플록사신 수화물)", "[M2]레보플록사신수화물"),
+            _item("201704746", "크라비트점안액1.5%(레보플록사신수화물)", "[M2]레보플록사신수화물"),
+            _item(
+                "200001684", "오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)", "[M3]아목시실린|[M4]클라불란산칼륨"
+            ),
+            _item("199602982", "소론도정(프레드니솔론)", "[M5]프레드니솔론"),
+        ]
+    )
+
+
+def _seqs_how(index, name):
+    _, items, how = index.lookup({"name": name})
+    return [it.item_seq for it in items], how
+
+
+def test_name_lookup_keeps_same_strength(strength_index):
+    """15번 알레그라 약봉투: 30mg 이름이 120mg 품목으로 연결돼 나이 기준이 '12세 미만'으로 나갔다."""
+    assert _seqs_how(strength_index, "알레그라정30밀리그람") == (["200100865"], "name")
+    assert _seqs_how(strength_index, "알레그라정30mg") == (["200100865"], "name")
+    assert _seqs_how(strength_index, "알레그라정120밀리그램") == (["199801016"], "name")  # 램/람 차이
+
+
+@pytest.mark.parametrize("name", ["알레그라정60밀리그람", "알레그라정"])
+def test_unknown_strength_is_not_same_product(strength_index, name):
+    ingredients, items, how = strength_index.lookup({"name": name})
+    assert how == "name_strength_unknown"
+    assert ingredients == frozenset({"펙소페나딘"})
+    assert len(items) == 3
+
+
+def test_strengthless_name_picks_strengthless_item(strength_index):
+    assert _seqs_how(strength_index, "크라비트점안액") == (["200109567"], "name")
+
+
+def test_single_candidate_with_different_strength_is_not_same_product(strength_index):
+    assert _seqs_how(strength_index, "오구멘틴듀오시럽400mg")[1] == "name_strength_unknown"
+
+
+def test_one_sided_strength_with_single_candidate_is_same_product(strength_index):
+    assert _seqs_how(strength_index, "오구멘틴듀오시럽") == (["200001684"], "name")
+    assert _seqs_how(strength_index, "소론도정5mg") == (["199602982"], "name")
+
+
+def test_conflicting_strength_is_dropped_before_one_sided_match(strength_index):
+    assert _seqs_how(strength_index, "크라비트점안액0.5%") == (["200109567"], "name")
+
+
+def test_representative_prefers_same_strength(strength_index):
+    items = [strength_index.by_seq[s] for s in ("199801016", "200001279", "200100865")]
+    picked = representative_item(items, items[0].ingredients, "알레그라정30밀리그람")
+    assert picked.item_seq == "200100865"
+
+
+def test_strength_inside_brackets_is_not_read():
+    """'(4:1)'·'(수출명 : …200mg)'처럼 괄호 속 숫자는 함량이 아니다."""
+    assert pii.name_strength("아목크라네오시럽(아목시실린-클라불란산칼륨(14:1)") is None
+    assert pii.name_strength("신일트리메부틴말레산염정200밀리그램(수출명 : PERASTINE200mg)") == (200.0, "mg")
+    assert pii.name_strength("오구멘틴듀오시럽228mg/5ml(아목시실린)") == (228.0, "mg")
+
+
+def test_representative_checks_form_before_strength():
+    """함량은 제형 다음에 본다. 귀약 '타리비드이용액0.3%'에 함량만 같은 점안액을 고르지 않는다 (P2 측정 rx_14)."""
+    ear = _item("1", "에펙신이용액(오플록사신)", "[M9]오플록사신")
+    eye = _item("2", "오로신점안액0.3%(오플록사신)", "[M9]오플록사신")
+    assert representative_item([eye, ear], ear.ingredients, "타리비드이용액0.3%").item_seq == "1"
+
+
+# 상표 속 숫자('-4'·'8시간')는 함량이 아니다. 함량은 단위가 붙은 첫 숫자만 읽는다 (Task 4 리뷰)
+@pytest.mark.parametrize(
+    ("name", "strength"),
+    [
+        ("비유피-4정20밀리그램(프로피베린염산염)", (20.0, "mg")),
+        ("타세놀8시간이알서방정650mg", (650.0, "mg")),
+        ("타이레놀정500", None),  # 단위가 없으면 함량을 모른다
+        ("타이레놀정1,000mg", (1000.0, "mg")),  # 천 단위 쉼표 (재리뷰)
+        ("파인주사5,000IU/mL(헤파린나트륨)", (5000.0, "iu")),
+    ],
+)
+def test_name_strength_needs_unit(name, strength):
+    assert pii.name_strength(name) == strength
+
+
+@pytest.fixture
+def brand_digit_index():
+    return PermitIngredientIndex(
+        [
+            _item("21", "비유피-4정10밀리그램(프로피베린염산염)", "[M21]프로피베린염산염"),
+            _item("22", "비유피-4정20밀리그램(프로피베린염산염)", "[M21]프로피베린염산염"),
+            _item("31", "타세놀8시간이알서방정(아세트아미노펜)", "[M040353]아세트아미노펜"),
+            _item("32", "타세놀8시간이알서방정325밀리그램(아세트아미노펜)", "[M040353]아세트아미노펜"),
+            _item("41", "타이레놀정500밀리그람(아세트아미노펜)", "[M040353]아세트아미노펜"),
+            _item("42", "타이레놀정160밀리그람(아세트아미노펜)", "[M040353]아세트아미노펜"),
+            _item("51", "판콜에이내복액", "[M51]성분판콜"),
+            _item("52", "판콜에이내복액(Pancold A Oral Liquid 30mL)(수출용)", "[M51]성분판콜"),
+        ]
+    )
+
+
+def test_brand_digit_is_not_strength(brand_digit_index):
+    assert _seqs_how(brand_digit_index, "비유피-4정20밀리그램") == (["22"], "name")
+    assert _seqs_how(brand_digit_index, "타세놀8시간이알서방정650mg") == (["31"], "name")  # 325mg는 부딪쳐 빠진다
+
+
+def test_unitless_number_is_not_same_product(brand_digit_index):
+    """'타이레놀정500'은 함량을 모른다. name_key가 단위 없는 숫자를 남겨 이름으로도 못 찾는다 → 같은 제품 아님."""
+    how = _seqs_how(brand_digit_index, "타이레놀정500")[1]
+    assert how == "none"
+    assert not pii.is_same_product_lookup({}, how)
+
+
+def test_export_item_is_not_counted_as_candidate(brand_digit_index):
+    """국내용·수출용 두 품목이면 수출용은 후보로 세지 않는다 (판콜에이내복액, 사용자 결정 (나))."""
+    assert _seqs_how(brand_digit_index, "판콜에이내복액30ml") == (["51"], "name")
+
+
+def test_comma_numbers_keep_their_value():
+    """'1,000IU'를 쉼표 뒤 '000IU'로 읽어 0이 되면 1,000IU와 5,000IU가 같은 함량이 됐다 (Task 4 재리뷰)."""
+    assert not pii.same_strength("파인주사1,000IU/mL(헤파린나트륨)", "파인주사5,000IU/mL(헤파린나트륨)")
+
+
+def test_strengthless_name_picks_domestic_item(brand_digit_index):
+    """함량이 같은 단계에서도 수출용은 빼서, 국내 품목이 대표가 된다 (판콜에이내복액, 재리뷰)."""
+    assert _seqs_how(brand_digit_index, "판콜에이내복액") == (["51"], "name")
