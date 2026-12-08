@@ -12,6 +12,7 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from app.services.guide.generator import (
     allergy_hit_words,
     allergy_list,
     allergy_rule_medication_ids,
+    context_field_names,
     generate,
     load,
     prepare_child,
@@ -42,6 +44,8 @@ from app.services.guide.permit_ingredient_index import (
 from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
 from app.services.guide.storage_wording import guide_sentence_storage_words, storage_printed_in_usage
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
+
+logger = logging.getLogger(__name__)
 
 # 확정 API·ERD의 코드값 → 가이드 스키마(guide_content.schema.json)의 값
 ROUTE_KO = {"ORAL": "내복", "EXTERNAL": "외용"}
@@ -333,7 +337,7 @@ def generate_guide(
     guide = add_reference_sources(guide, references)
     guide = apply_allergy_cautions(guide, allergy_cautions(allergies, meds), allergy_hit_words(allergies, meds))
     # 맨 마지막: 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
-    return fix_external_wording(guide)
+    return fix_external_wording(fix_internal_field_names(guide))
 
 
 # how_to_give에서 근거를 확인할 제형 요령: (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다)
@@ -462,6 +466,108 @@ def _replace_all(text: str, fixes: list[tuple[str, str]]) -> str:
     for old, new in fixes:
         text = text.replace(old, new)
     return text
+
+
+# LLM 입력 칸 이름(generator.context_field_names: build_context가 보내는 JSON 키) → 우리말. 찾는 칸 이름은 실제 입력에서 뽑고,
+# 이 표는 우리말 이름만 정한다. 표에 없는 칸 이름이 나오면 말을 지어내지 않는다('_'가 든 이름이면 약사 확인을 켠다).
+# 5차 세트 bag5_11 먹이는 법에 'usage에 적힌 복용 시간표대로'가 그대로 나왔다.
+INTERNAL_FIELD_WORDS: dict[str, str] = {
+    "usage": "용법",
+    "reference": "참고 자료",
+    "as_needed": "필요시",
+    "daily_count": "하루 횟수",
+    "max_daily_count": "하루 최대 횟수",
+    "min_interval_hours": "복용 간격",
+    "total_days": "복용 일수",
+    "dosage_form": "제형",
+    "route": "사용 경로",
+}
+INTERNAL_FIELD_NAMES = context_field_names()
+UNKNOWN_FIELD_NAME_REASON = "안내 문장에 내부 칸 이름이 섞여 나왔어요. 약사에게 한 번 더 확인해 주세요."  # 80자 이내
+# 바꾼 말의 받침에 맞춰 바로 뒤 조사를 고친다 ('usage를' → '용법을'). (받침 있을 때, 없을 때)
+_PARTICLE_PAIRS = (("으로", "로"), ("을", "를"), ("이", "가"), ("은", "는"), ("과", "와"))
+_PARTICLE_FOR = {p: pair for pair in _PARTICLE_PAIRS for p in pair}
+
+
+def field_name_pattern(names: Iterable[str], tail: str = "") -> re.Pattern[str]:
+    """칸 이름을 찾는 정규식. 앞뒤가 영문자·'_'가 아닌 곳만 (routes·콘서타OROS는 그대로), 대소문자는 가리지 않는다.
+    긴 이름부터 (max_daily_count가 daily_count로 먼저 잡히지 않게). tail은 이름 뒤에 이어 볼 패턴."""
+    alternatives = "|".join(sorted(map(re.escape, names), key=len, reverse=True))
+    return re.compile(rf"(?<![A-Za-z_])({alternatives})(?![A-Za-z_]){tail}", re.IGNORECASE)
+
+
+# 조사는 뒤에 한글이 더 붙지 않을 때만 조사로 본다 ('usage이에요'의 '이'는 건드리지 않는다).
+_INTERNAL_FIELD = field_name_pattern(
+    INTERNAL_FIELD_NAMES, r"(?:(" + "|".join(p for pair in _PARTICLE_PAIRS for p in pair) + r")(?![가-힣]))?"
+)
+
+
+def _has_final_consonant(word: str) -> bool:
+    last = word[-1]
+    return "가" <= last <= "힣" and (ord(last) - ord("가")) % 28 != 0
+
+
+def _korean_field_name(found: re.Match[str], unknown: set[str]) -> str:
+    """찾은 칸 이름 → 우리말(+ 받침에 맞춘 조사). 표에 없는 이름은 그대로 두고 unknown에 넣는다."""
+    word = INTERNAL_FIELD_WORDS.get(found.group(1).lower())
+    if word is None:
+        unknown.add(found.group(1))
+        return found.group(0)
+    particle = found.group(2)
+    if particle:
+        with_final, without_final = _PARTICLE_FOR[particle]
+        particle = with_final if _has_final_consonant(word) else without_final
+    return word + (particle or "")
+
+
+def _replace_field_names(text: Any, unknown: set[str]) -> Any:
+    """글 하나의 칸 이름을 우리말로 바꾼다. 우리말 표에 없는 칸 이름은 그대로 두고 unknown에 모은다."""
+    if not isinstance(text, str):
+        return text
+    return _INTERNAL_FIELD.sub(lambda found: _korean_field_name(found, unknown), text)
+
+
+def _fix_card_field_names(card: dict[str, Any]) -> set[str]:
+    """카드 문장·약사 확인 이유의 칸 이름을 바꾸고, 우리말 표에 없어 그대로 둔 칸 이름을 돌려준다."""
+    unknown: set[str] = set()
+    for key in _CARD_TEXT_FIELDS:
+        value = card.get(key)
+        if isinstance(value, list):
+            card[key] = [_replace_field_names(v, unknown) for v in value]
+        elif isinstance(value, str):
+            card[key] = _replace_field_names(value, unknown)
+    check = card.get("pharmacist_check")
+    if isinstance(check, dict) and isinstance(check.get("reason"), str):
+        check["reason"] = _replace_field_names(check["reason"], unknown)
+    return unknown
+
+
+def fix_internal_field_names(guide: dict[str, Any]) -> dict[str, Any]:
+    """카드 문장·약사 확인 이유·요약에 나온 LLM 입력 칸 이름을 우리말로 바꾼다. 문장은 빼지 않는다
+    (빼면 먹이는 법이 빌 수 있다). 프롬프트에서 막는 것은 프롬프트 담당 몫이고, 여기서는 나온 것만 고친다.
+
+    INTERNAL_FIELD_WORDS에 없는 칸 이름은 그대로 두고 기록을 남긴다. 그중 '_'가 든 이름(weight_kg 등)은 칸 이름이
+    분명하니 그 카드의 약사 확인도 켠다. 낱말 하나짜리(dose·text·child 등)는 보통 영어와 가릴 수 없어 기록만 남긴다.
+    요약에 나오면 카드가 없어 기록만 남긴다.
+    """
+    for card in guide.get("medications", []):
+        unknown = _fix_card_field_names(card)
+        if not unknown:
+            continue
+        logger.warning(
+            "가이드 카드에 표에 없는 입력 칸 이름: %s (medication_id=%s)", sorted(unknown), card.get("medication_id")
+        )
+        if not any("_" in name for name in unknown):
+            continue  # text·child·age 같은 낱말 하나짜리 키는 보통 영어와 가릴 수 없어 기록만 ('Child-Pugh')
+        check = card.get("pharmacist_check") or {}
+        others = _reason_parts(check.get("reason")) if check.get("needed") else []
+        card["pharmacist_check"] = {"needed": True, "reason": _join_reasons([*others, UNKNOWN_FIELD_NAME_REASON])}
+    summary_unknown: set[str] = set()
+    if "summary" in guide:
+        guide["summary"] = _replace_field_names(guide["summary"], summary_unknown)
+    if summary_unknown:
+        logger.warning("가이드 요약에 표에 없는 입력 칸 이름: %s", sorted(summary_unknown))
+    return guide
 
 
 def fix_external_wording(guide: dict[str, Any]) -> dict[str, Any]:
@@ -625,7 +731,8 @@ def drop_prescribed_conditions(guide: dict[str, Any]) -> dict[str, Any]:
 # 주의 칸의 보관 온도 문장과, 프롬프트 칸 이름이 새어 나온 문장 ('보관 이야기는 storage에 있어요')
 # '어린이 손이 닿지 않는 곳에 보관해요' 같은 온도와 상관없는 안전 문장은 남긴다
 _CAUTION_STORAGE_TEMPERATURE = re.compile(r"℃|냉\s*장|냉\s*동|실\s*온|상\s*온|서\s*늘")
-_LEAKED_FIELD_NAME = re.compile(r"storage|cautions|reference|how_to_give", re.IGNORECASE)
+# 카드 칸 이름(LLM 답의 칸)만 본다. 입력 칸 이름(reference 등)은 fix_internal_field_names가 우리말로 바꾸므로 여기서 빼지 않는다.
+_LEAKED_FIELD_NAME = field_name_pattern(set(_CARD_TEXT_FIELDS) - INTERNAL_FIELD_NAMES)
 
 
 def drop_storage_from_cautions(guide: dict[str, Any], medications: list[dict[str, Any]]) -> dict[str, Any]:
