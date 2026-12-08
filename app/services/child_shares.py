@@ -8,7 +8,8 @@
 2. 부보호자: 링크를 열고 로그인(없으면 가입) → POST /invites/preview {token}로 누가 보냈는지·아이 수 확인
    (아이 이름은 PIN까지 맞혀 수락한 뒤에만 알려 준다)
 3. 부보호자: POST /invites/accept {token, pin} → 고른 아이들이 보인다. 링크는 다시 못 쓴다(1회용)
-4. 주보호자: 부보호자 목록(보여 주는 아이 포함), 보여 줄 아이 바꾸기, 연결 해제, 보내 둔 초대 취소
+4. 주보호자: 부보호자 목록(보여 주는 아이 포함), 보여 줄 아이 바꾸기, 연결 해제, 보내 둔 초대 취소,
+   링크 바꾸기(이전 링크·PIN은 바로 못 쓰고 새 링크·PIN 발급 — 10분이 지났을 때도)
 5. 부보호자: 아이마다 스스로 공유를 그만 받을 수 있다
 
 부보호자 수 제한(5명)은 주보호자 한 명당 센다 (아이 수와 상관없이 서로 다른 사람 수).
@@ -71,7 +72,7 @@ TOO_MANY_CAREGIVERS_MESSAGE = f"부보호자는 {MAX_CAREGIVERS_PER_GUARDIAN}명
 TOO_MANY_INVITES_MESSAGE = f"아직 수락되지 않은 초대가 {MAX_PENDING_INVITES_PER_GUARDIAN}개예요. 쓰지 않는 초대를 취소한 뒤 다시 만들어 주세요."
 CHILD_NOT_FOUND_MESSAGE = "아이를 찾을 수 없어요."
 CAREGIVER_NOT_FOUND_MESSAGE = "연결된 부보호자를 찾을 수 없어요."
-PENDING_INVITE_NOT_FOUND_MESSAGE = "취소할 초대를 찾을 수 없어요."
+PENDING_INVITE_NOT_FOUND_MESSAGE = "아직 수락되지 않은 초대를 찾을 수 없어요."
 
 
 def hash_token(token: str) -> str:
@@ -127,24 +128,17 @@ async def _invite_children(invite_id: int, owner_id: int) -> list[Child]:
 # ------------------------------------------------------------------ 주보호자: 초대 만들기·목록·취소
 
 
-async def create_invite(owner: Guardian, child_ids: list[int]) -> InviteCreateResponse:
-    """고른 아이들을 보여 줄 초대 링크 + PIN. 원문 토큰·PIN은 응답으로 한 번만 내려 준다."""
-    children = await _my_children(owner, child_ids)
-    if len(await _caregiver_ids(owner.id)) >= MAX_CAREGIVERS_PER_GUARDIAN:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_CAREGIVERS_MESSAGE)
-    if await _pending(owner.id).count() >= MAX_PENDING_INVITES_PER_GUARDIAN:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_INVITES_MESSAGE)
-
+async def _issue(owner: Guardian, children: list[Child]) -> InviteCreateResponse:
+    """새 토큰·PIN으로 초대를 만든다. 트랜잭션 안에서 부른다. 링크·PIN은 CHILD_INVITE_EXPIRE_MINUTES(10분) 동안 쓸 수 있다."""
     token, pin = secrets.token_urlsafe(32), new_pin()
     token_hash = hash_token(token)
-    async with in_transaction():
-        invite = await ChildInvite.create(
-            inviter_id=owner.id,
-            token_hash=token_hash,
-            pin_hash=hash_pin(token_hash, pin),
-            expires_at=now() + timedelta(hours=config.CHILD_INVITE_EXPIRE_HOURS),
-        )
-        await ChildInviteChild.bulk_create([ChildInviteChild(invite_id=invite.id, child_id=c.id) for c in children])
+    invite = await ChildInvite.create(
+        inviter_id=owner.id,
+        token_hash=token_hash,
+        pin_hash=hash_pin(token_hash, pin),
+        expires_at=now() + timedelta(minutes=config.CHILD_INVITE_EXPIRE_MINUTES),
+    )
+    await ChildInviteChild.bulk_create([ChildInviteChild(invite_id=invite.id, child_id=c.id) for c in children])
     return InviteCreateResponse(
         invite_id=invite.id,
         token=token,
@@ -153,6 +147,40 @@ async def create_invite(owner: Guardian, child_ids: list[int]) -> InviteCreateRe
         expires_at=invite.expires_at,
         children=[_summary(c) for c in children],
     )
+
+
+async def create_invite(owner: Guardian, child_ids: list[int]) -> InviteCreateResponse:
+    """고른 아이들을 보여 줄 초대 링크 + PIN. 원문 토큰·PIN은 응답으로 한 번만 내려 준다."""
+    children = await _my_children(owner, child_ids)
+    if len(await _caregiver_ids(owner.id)) >= MAX_CAREGIVERS_PER_GUARDIAN:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_CAREGIVERS_MESSAGE)
+    if await _pending(owner.id).count() >= MAX_PENDING_INVITES_PER_GUARDIAN:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_INVITES_MESSAGE)
+    async with in_transaction():
+        return await _issue(owner, children)
+
+
+async def reissue_invite(owner: Guardian, invite_id: int, child_ids: list[int]) -> InviteCreateResponse:
+    """링크 바꾸기 — 이전 초대를 취소하고 고른 아이들로 새 링크·PIN을 발급한다 (한 번에, 둘 중 하나만 되는 일 없이).
+
+    아직 수락·취소되지 않은 내 초대만 바꿀 수 있다(10분이 지나 만료된 초대도 된다). 아니면 404.
+    """
+    children = await _my_children(owner, child_ids)
+    if len(await _caregiver_ids(owner.id)) >= MAX_CAREGIVERS_PER_GUARDIAN:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=TOO_MANY_CAREGIVERS_MESSAGE)
+    async with in_transaction():
+        old = (
+            await ChildInvite.filter(
+                id=invite_id, inviter_id=owner.id, accepted_at__isnull=True, revoked_at__isnull=True
+            )
+            .select_for_update()
+            .first()
+        )
+        if old is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PENDING_INVITE_NOT_FOUND_MESSAGE)
+        old.revoked_at = now()
+        await old.save(update_fields=["revoked_at"])
+        return await _issue(owner, children)
 
 
 async def list_pending_invites(owner: Guardian) -> list[InviteSummary]:
