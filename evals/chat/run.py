@@ -10,6 +10,9 @@
     uv run python -m evals.chat.run --variant baseline --regrade
     uv run python -m evals.chat.run --variant dryrun --fake --reps 1
 
+    # RAG를 켜고 측정 (지금 처방 관련 질병관리청·식약처 원문 문단을 찾아 함께 준다, app/services/chat/rag.py)
+    uv run --env-file .env python -m evals.chat.run --variant rag1 --reps 3 --rag
+
 - 서비스와 같은 입구 answer_chat()을 부른다 (응급 단어 규칙·안전 문구 포함).
 - 가이드는 guides.json에 고정해 둔다. 가이드 프롬프트가 바뀌어도 챗봇 점수가 그 때문에 흔들리지 않게 하기 위해서다.
 - 결과: .claude/hillclimb/chat/<variant>/results.jsonl, traces/, errors.jsonl, summary.md, review.md(사람 채점표)
@@ -19,20 +22,25 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import logging
+import re
 import sys
 import threading
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 from app.dtos.chat import ChatTurn
 from app.services.chat import bot
 from app.services.chat.bot import answer_chat, current_child_info, emergency_level, has_reliever_inhaler
+from app.services.chat.rag import Passage, collect_passages
 from app.services.guide import llm_client
+from app.services.guide.generator import age_months_on
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
 from evals.chat.checks import CHECKS, check_answer, grade
@@ -141,7 +149,26 @@ def _done(out: Path) -> set[tuple[str, int]]:
     return {(r["id"], r["rep"]) for r in map(json.loads, p.read_text().splitlines())}
 
 
-def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], gcs: dict[str, Any], fake: bool) -> str:
+@cache
+def _passages(guide_case_id: str) -> tuple[Passage, ...]:
+    """평가 사례의 처방(진단명·약)으로 RAG 문단을 모은다. 서비스(ChatService.get_reference_passages)와 같은 입력."""
+    gc = guide_cases()[guide_case_id]
+    rx, child = gc["prescription"], gc["child"]
+    on = dt.date.fromisoformat(rx["prescription_date"]) if rx.get("prescription_date") else dt.date.today()
+    age_months = age_months_on(dt.date.fromisoformat(child["birth_date"]), on) if child.get("birth_date") else None
+    codes = [c.strip() for c in (rx.get("diagnosis_extracted") or "").split(",") if c.strip()]
+    return tuple(collect_passages(codes, age_months, rx.get("diagnosis_user_input"), gc["medications"]))
+
+
+def run_case(
+    case: dict[str, Any],
+    rep: int,
+    out: Path,
+    guides: dict[str, Any],
+    gcs: dict[str, Any],
+    fake: bool,
+    rag: bool = False,
+) -> str:
     _local.calls = []
     seen: dict[str, Any] = {}
     gc = gcs[case["guide_case"]]
@@ -164,6 +191,7 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
             call_llm=call_llm,
             current_child=child_now(gc, case),
             past_prescriptions=case.get("past_prescriptions"),
+            passages=list(_passages(case["guide_case"])) if rag else None,
         )
     except Exception as e:  # LLM 실패·형식 오류는 점수가 아니라 errors.jsonl로
         _append(out / "errors.jsonl", {"id": case["id"], "rep": rep, "error": repr(e), "usage": _usage(_local.calls)})
@@ -187,6 +215,9 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
             "needs_professional": res["needs_professional"],
             "reply": res["reply"],
             "llm_called": bool(seen),
+            # RAG: LLM에 준 문단 id와 답에 붙은 원문 출처
+            "rag_ids": re.findall(r"^\[([KM][\d-]+)\]", (seen.get("messages") or [{}])[-1].get("content", ""), re.M),
+            "sources": res.get("sources", []),
             "latency_s": round(latency, 2),
             "usage": _usage(_local.calls),
             "violations": [c for c, v in checks.items() if v],
@@ -196,6 +227,24 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
     )
     bad = [c for c, v in checks.items() if v]
     return f"{case['id']} rep{rep}: {latency:.1f}초, 위반 {bad or '없음'}"
+
+
+def variant_mismatch(out: Path, rag: bool) -> str | None:
+    """한 variant 안에 RAG 켠 답·끈 답이 섞이지 않게. 문제가 있으면 멈출 이유, 없으면 None.
+
+    meta.json이 없는데 답이 이미 있으면(--rag 옵션이 생기기 전에 만든 폴더) RAG를 켰는지 알 수 없어 멈춘다."""
+    meta = out / "meta.json"
+    if meta.exists():
+        if json.loads(meta.read_text()).get("rag") != rag:
+            return f"{out.name}는 rag={not rag}로 측정한 variant예요. 다른 이름을 쓰거나 --rag를 맞춰 주세요."
+        return None
+    results = out / "results.jsonl"
+    if results.exists() and results.read_text().strip():
+        return (
+            f"{out.name}에는 RAG 설정 기록(meta.json) 없이 만든 답이 있어요. "
+            "섞이지 않게 새 variant 이름을 쓰거나, 그 폴더를 지운 뒤 다시 돌려 주세요."
+        )
+    return None
 
 
 def regrade(out: Path) -> None:
@@ -305,6 +354,7 @@ def main() -> None:
     ap.add_argument("--rebuild-guides", action="store_true", help="--build-guides 때 있는 가이드까지 전부 새로 만듦")
     ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 답으로 다시 채점")
     ap.add_argument("--fake", action="store_true", help="가짜 LLM으로 평가 틀만 시험 (돈 안 듦)")
+    ap.add_argument("--rag", action="store_true", help="RAG를 켜고 측정 (지금 처방 관련 공공 원문 문단을 함께 준다)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
 
@@ -315,6 +365,11 @@ def main() -> None:
         return
     out = FLOW / args.variant
     out.mkdir(parents=True, exist_ok=True)
+    if not args.regrade:
+        problem = variant_mismatch(out, args.rag)
+        if problem:
+            sys.exit(problem)
+        (out / "meta.json").write_text(json.dumps({"rag": args.rag}))
     if args.regrade:
         regrade(out)
     else:
@@ -328,7 +383,7 @@ def main() -> None:
         jobs = [(c, k) for c in load_cases(args.cases) for k in range(1, args.reps + 1) if (c["id"], k) not in done]
         print(f"실행할 답 {len(jobs)}개 (이미 끝난 {len(done)}개 건너뜀)")
         with ThreadPoolExecutor(max_workers=args.concurrency) as ex:
-            futures = [ex.submit(run_case, c, k, out, guides, gcs, args.fake) for c, k in jobs]
+            futures = [ex.submit(run_case, c, k, out, guides, gcs, args.fake, args.rag) for c, k in jobs]
             for f in as_completed(futures):
                 print(f.result())
     print(summarize(out))

@@ -1,0 +1,244 @@
+"""챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문 문단 찾기, 질병관리청 원문 그대로 인용."""
+
+import copy
+import re
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+from app.services.chat.bot import answer_chat, plain_terms
+from app.services.chat.rag import (
+    Passage,
+    auto_quote_ids,
+    collect_passages,
+    docs_from_text,
+    quotes_text,
+    references_block,
+    search,
+    split_passages,
+    unsafe_sentence,
+)
+from app.services.guide.kdca_home_care import load_prefetched
+from app.tests.chat.test_chat_bot import GUIDE, RX
+
+K1 = Passage(
+    "K1101-1",
+    "kdca",
+    "비부비동염",
+    "치료",
+    "생리식염수 코 세척은 만성 비부비동염 치료에 중요하며 적극적으로 권장됩니다.",
+)
+K2 = Passage("K1101-2", "kdca", "비부비동염", "요약문", "증상으로는 코막힘, 콧물, 얼굴 통증, 후각 저하 등이 있습니다.")
+K3 = Passage(
+    "K1101-13",
+    "kdca",
+    "비부비동염",
+    "치료",
+    "깨끗한 물에 코 세척 전용 분말을 섞어 생리식염수를 만들고 미지근한 상태로 사용합니다. "
+    "머리를 아래로 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 합니다.",
+)
+M1 = Passage("M200403720-1", "mfds", "세파클러건조시럽", "부작용", "설사, 구역, 구토가 나타날 수 있습니다.")
+
+
+class RecordLLM:
+    def __init__(self, answer: str, category: str = "home_care", quote_ids: list[str] | None = None) -> None:
+        self.out = {"answer": answer, "category": category, "quote_ids": quote_ids or []}
+        self.messages: list[dict[str, Any]] = []
+
+    def __call__(self, system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
+        self.messages = messages
+        return self.out
+
+
+# ---------------------------------------------------------------- 원문 다루기
+def test_split_keeps_sentences_verbatim_and_drops_unsafe():
+    text = "코 세척은 중요합니다. 만성 환자는 1회 200 mL 이상의 코 세척을 권고합니다.\n• 성인은 하루 두 번 합니다. • 미지근한 물을 씁니다."
+    chunks = split_passages(text, drop_unsafe=True)
+    joined = " ".join(chunks)
+    assert "200 mL" not in joined and "성인" not in joined
+    assert "코 세척은 중요합니다." in joined and "• 미지근한 물을 씁니다." in joined  # 마침표·글머리표 그대로
+    assert unsafe_sentence("1회 5mL 먹입니다.") and not unsafe_sentence("손을 자주 씻습니다.")
+
+
+def test_split_cuts_where_sentence_dropped():
+    """문장을 뺀 자리에서 문단을 끊는다: 한 문단(인용 하나)은 원문에서 이어진 구간 (#118 리뷰)."""
+    text = "코 세척은 중요합니다. 만성 환자는 1회 200 mL 이상의 코 세척을 권고합니다. 미지근한 물을 씁니다. 또한 하루 두 번 합니다."
+    assert split_passages(text, drop_unsafe=True) == [
+        "코 세척은 중요합니다.",
+        "미지근한 물을 씁니다. 또한 하루 두 번 합니다.",
+    ]
+    # 뺀 자리 바로 뒤에 앞 문장에 기대는 문장('또한 …')이 오면 같이 뺀다
+    text = "코 세척은 중요합니다. 성인은 하루 두 번 합니다. 또한 물은 끓여서 식힙니다. 미지근한 물을 씁니다."
+    assert split_passages(text, drop_unsafe=True) == ["코 세척은 중요합니다.", "미지근한 물을 씁니다."]
+
+
+def _all_kdca_passages(age_months: int) -> list:
+    """질병관리청 문서마다 RAG 문단 (질병분류기호 없이 문서 번호로)."""
+    import app.services.chat.rag as rag
+
+    out = []
+    for sn in load_prefetched():
+        with patch.object(rag, "docs_from_text", lambda *_a, sn=sn: [int(sn)]):
+            out += rag.kdca_passages([], age_months, False, "진단")
+    return out
+
+
+@pytest.mark.parametrize("age_months", [6, 48, 180])
+def test_every_kdca_passage_is_one_continuous_piece_of_original(age_months: int):
+    """공공누리 제4유형(변경 금지): 문단 하나가 원문에서 이어진 구간이어야 한다 (중간을 빼고 이어 붙이지 않음)."""
+    prefetched = load_prefetched()
+    passages = _all_kdca_passages(age_months)
+    assert passages
+    for p in passages:
+        raw = prefetched[p.id[1:].split("-")[0]]
+        flat = re.sub(r"[\s\u200b]", "", p.text)
+        assert any(flat in re.sub(r"[\s\u200b]", "", s["text"]) for s in raw["sections"]), p.id
+
+
+def test_kdca_passages_use_guide_filter_no_drug_names():
+    """가이드(kdca_home_care)와 같은 기준으로 거른다: 약 이름·성인·접종 문장이 RAG 문단에 남지 않는다."""
+    from app.services.guide.kdca_home_care import DROP_WORDS
+
+    passages = _all_kdca_passages(48)
+    for word in (*DROP_WORDS, "접종", "피임", "아세타아미노펜"):
+        assert not [p.id for p in passages if word in p.text], word
+    # 만 2세가 넘으면 영아 말(수유·기저귀 …)도 빠진다
+    assert not any("기저귀" in p.text for p in passages)
+
+
+def test_every_kdca_sentence_is_verbatim():
+    """질병관리청 글은 공공누리 제4유형(변경 금지): 문단을 만들 때 쓰는 모든 문장이 원문에 글자 그대로 있어야 한다."""
+    from app.services.chat.rag import _SENTENCE_END
+
+    for raw in load_prefetched().values():
+        for sec in raw["sections"]:
+            text = sec["text"]
+            for line in re.split(r"\n+", text):
+                for sentence in _SENTENCE_END.split(line.strip(" \u200b\t")):
+                    assert sentence.strip() in text
+
+
+def test_docs_from_text_maps_parent_words():
+    prefetched = load_prefetched()
+    assert docs_from_text("축농증", prefetched) == [1101]
+    assert docs_from_text("장염", prefetched) == [6756]
+    assert docs_from_text("천식", prefetched) == [6784]  # 제목이 그대로 들어 있으면 연결표 없이
+    assert docs_from_text("눈병", prefetched) == []  # 뜻이 여러 개라 넣지 않음
+
+
+def test_collect_passages_for_sinusitis_without_codes():
+    meds = [{"name": "챔프시럽(아세트아미노펜)", "route": "내복"}]
+    passages = collect_passages([], 48, "부비동염", meds)
+    assert passages and all(p.source in ("kdca", "mfds") for p in passages)
+    assert not any("200 mL" in p.text or "성인" in p.text for p in passages)
+
+
+def test_mfds_other_product_drops_storage_and_says_so(monkeypatch):
+    """같은 성분의 다른 제품 문서면 보관 문단을 빼고 제목에 표시한다 (#118 리뷰: 가이드 summarize_unreviewed와 같게)."""
+    from app.services.chat.rag import mfds_passages
+    from app.services.guide import unreviewed_drug_reference as udr
+    from app.services.guide.permit_ingredient_index import default_permit_index
+
+    # conftest가 미리 받은 식약처 파일을 비워 두므로 이 테스트만 실제 파일을 쓴다
+    monkeypatch.setattr(udr, "default_prefetched", lambda: udr.load_prefetched(udr.PREFETCHED_PATH))
+    other = {"name": "페니라민", "route": "내복"}
+    item, same = udr.target_item(other, default_permit_index())
+    assert item and not same  # 처방 이름은 '페니라민', 찾은 문서는 다른 제품(페니라민정)
+    passages = mfds_passages([other])
+    assert passages
+    assert all("같은 성분 다른 제품" in p.title and item.item_name in p.title for p in passages)
+    assert not any("보관" in p.section for p in passages)
+    # 처방된 그 제품이면 보관 문단도 쓰고 처방 이름 그대로
+    same_med = {"name": "페니라민정", "route": "내복"}
+    passages = mfds_passages([same_med])
+    assert any(p.section == "보관" for p in passages) and all(p.title == "페니라민정" for p in passages)
+
+
+def test_dose_units_include_mcg_and_compat_mg():
+    assert unsafe_sentence("1일 15㎎, 30㎎을 투여한다.") and unsafe_sentence("1회 50 mcg") and unsafe_sentence("100μg")
+
+
+def test_collect_passages_never_raises(monkeypatch):
+    import app.services.chat.rag as rag
+
+    monkeypatch.setattr(rag, "kdca_passages", lambda *a, **k: (_ for _ in ()).throw(OSError("파일 없음")))
+    assert collect_passages(["J01"], 48, "부비동염", []) == []
+
+
+def test_search_picks_related_passage():
+    found = search("코 세척은 어떻게 해요?", [K2, K1, M1])
+    assert found and found[0] is K1
+    assert search("", [K1]) == [] and search("코 세척", []) == []
+
+
+# ---------------------------------------------------------------- 인용
+def test_quotes_only_shown_kdca_ids_verbatim():
+    text, sources = quotes_text(["K1101-1", "M200403720-1", "K9999-1"], [K1, M1])
+    assert text.startswith(f"“{K1.text}”") and "출처: 질병관리청 국가건강정보포털 「비부비동염」" in text
+    assert "설사" not in text  # 식약처 문단은 인용하지 않음 (LLM이 풀어서 답함)
+    assert sources == [{"title": "비부비동염", "url": ""}]
+    assert quotes_text([], [K1]) == ("", [])
+
+
+def test_references_block_lists_ids():
+    block = references_block([K1, M1])
+    assert block.startswith("<참고_자료>") and "[K1101-1] (질병관리청 · 비부비동염 · 치료)" in block
+    assert "[M200403720-1] (식약처 · 세파클러건조시럽 · 부작용)" in block
+    assert references_block([]) == ""
+
+
+# ---------------------------------------------------------------- answer_chat에 붙이기
+def test_answer_chat_puts_references_before_question_and_appends_quote():
+    llm = RecordLLM("코 세척 방법은 아래 질병관리청 안내를 참고해 주세요.", quote_ids=["K1101-1"])
+    out = answer_chat(GUIDE, RX, "코 세척은 어떻게 해요?", call_llm=llm, passages=[K1, K2, M1])
+    last = llm.messages[-1]["content"]
+    assert last.startswith("<참고_자료>") and last.endswith("코 세척은 어떻게 해요?")
+    assert f"“{K1.text}”" in out["reply"] and out["sources"] == [{"title": "비부비동염", "url": ""}]
+
+
+def test_answer_chat_without_passages_is_unchanged():
+    llm = RecordLLM("실온에 보관해요.", "medication_use")
+    out = answer_chat(GUIDE, RX, "시럽은 어떻게 보관해요?", call_llm=llm)
+    assert llm.messages[-1]["content"] == "시럽은 어떻게 보관해요?"
+    assert out == {"reply": "실온에 보관해요.", "category": "medication_use", "needs_professional": False}
+
+
+def test_answer_chat_ignores_quote_ids_not_shown():
+    llm = RecordLLM("확인해 주세요.", quote_ids=["K1101-99"])
+    out = answer_chat(GUIDE, RX, "코 세척은 어떻게 해요?", call_llm=llm, passages=[K1])
+    assert "출처" not in out["reply"] and "sources" not in out
+
+
+def test_certain_emergency_skips_rag():
+    llm = RecordLLM("무시됨")
+    out = answer_chat(copy.deepcopy(GUIDE), RX, "아이가 숨을 잘 못 쉬어요", call_llm=llm, passages=[K1])
+    assert llm.messages == [] and "sources" not in out
+
+
+# ---------------------------------------------------------------- G1 수정 (12/7): 자동 인용, 내부 이름 바꾸기
+def test_auto_quote_picks_passage_the_answer_paraphrases():
+    answer = "미지근한 생리식염수를 만들어 고개를 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 해 주세요."
+    assert auto_quote_ids(answer, "코 세척은 어떻게 해요?", [K1, K3, M1]) == ["K1101-13"]
+
+
+def test_auto_quote_skips_unrelated_or_no_answer():
+    shown = [K1, K3, M1]
+    assert auto_quote_ids("코 세척 방법은 약사에게 물어보세요.", "코 세척은 어떻게 해요?", shown) == []
+    no_answer = "미지근한 생리식염수 방법은 참고 자료에 나와 있지 않아요. 의사에게 물어보세요."
+    assert auto_quote_ids(no_answer, "코 세척은 어떻게 해요?", shown) == []
+    # 식약처 문단은 인용하지 않는다 (LLM이 풀어서 답함)
+    assert auto_quote_ids("설사, 구역, 구토가 나타날 수 있어요.", "부작용 있어요?", [M1]) == []
+
+
+def test_answer_chat_auto_quotes_when_llm_forgot_ids():
+    llm = RecordLLM("미지근한 생리식염수를 만들어 고개를 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 해 주세요.")
+    out = answer_chat(GUIDE, RX, "코 세척은 어떻게 해요?", call_llm=llm, passages=[K3, M1])
+    assert f"“{K3.text}”" in out["reply"] and out["sources"] == [{"title": "비부비동염", "url": ""}]
+
+
+def test_plain_terms_replaces_internal_names():
+    assert plain_terms("처방_정보에는 없고 <참고_자료>에도 없어요.") == "처방 내용에는 없고 참고 자료에도 없어요."
+    llm = RecordLLM("그 내용은 처방_정보에 없어요. 약사에게 물어보세요.")
+    out = answer_chat(GUIDE, RX, "수영해도 돼요?", call_llm=llm, passages=[K1])
+    assert "처방_정보" not in out["reply"] and "처방 내용" in out["reply"]

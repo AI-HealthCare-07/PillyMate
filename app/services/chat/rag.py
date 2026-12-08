@@ -1,0 +1,356 @@
+"""챗봇 RAG: 가이드에 없는 질문을 받으면, 지금 처방과 관련된 공공 원문에서 맞는 문단을 찾아 LLM에 함께 준다.
+
+찾는 범위 (팀 결정 12/3: 지금 처방 관련만)
+- 식약처 약 원문: 지금 처방 약마다 허가 정보(효능·경고·금기·소아·복용 중지 신호·부작용·일반 주의·보관)와 e약은요.
+  미리 받은 파일(mfds_sources_prefetched.json.gz)만 본다. 챗봇 응답 시간을 지키려고 API는 부르지 않는다.
+  용법·용량 글과 용량 숫자가 든 문단은 쓰지 않는다 (NFR-SAFE-002, 가이드와 같음).
+- 질병관리청 국가건강정보포털: 처방 질병분류기호에 연결된 문서 (kcd_kdca_map, 가이드와 같은 연결표).
+  문장 거르기도 가이드와 같은 기준(kdca_home_care.unsuitable_for_child: 약·성인·접종·나이 안 맞는 말)에
+  용량 숫자를 더한다. 문장을 뺀 자리에서는 문단을 끊어, 한 인용 안에서 원문 중간이 빠진 채 이어지지 않게 한다.
+
+찾는 방법: 질문(+최근 보호자 말)과 문단을 글자 두 개씩(바이그램) 나눠 BM25로 비교하고 위에서 몇 개만 고른다.
+새 라이브러리·벡터 DB·외부 API가 필요 없고, 같은 질문이면 늘 같은 문단이 나온다.
+
+쓰는 방법 (bot.py 규칙 15)
+- 식약처 글: 쉬운 말로 풀어서 답해도 된다.
+- 질병관리청 글: 공공누리 제4유형(변경 금지)이라 LLM이 고쳐 쓰지 않는다. LLM은 문단 id만 고르고(quote_ids),
+  서버가 원문을 그대로 붙이고 출처를 단다 (가이드 #78과 같은 방식).
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from app.services.guide.kdca_home_care import LEAN_ON_PREV, unsuitable_for_child
+
+logger = logging.getLogger(__name__)
+
+PASSAGE_MAX_CHARS = 350  # 문단 하나 최대 길이 (토큰·읽기 부담)
+TOP_K = 3  # LLM에 줄 문단 수
+MIN_SCORE = 1.0  # 이보다 덜 비슷하면 주지 않는다. 문단은 그 처방의 병·약 문서 안에서만 고르니 낮게 둔다
+MAX_QUOTES = 2  # 답에 붙일 질병관리청 원문 수
+# LLM이 quote_ids를 빠뜨렸을 때 서버가 대신 고르는 기준 (auto_quote_ids). 질문에 있던 말·흔한 말은 빼고 센다
+AUTO_QUOTE_MIN_SHARED = 6  # 답과 문단이 함께 가진 글자 두 개 묶음이 이만큼 이상
+AUTO_QUOTE_MIN_RATIO = 0.2  # 그리고 답의 글자 묶음 중 이 비율 이상이 그 문단에 있음
+
+# 식약처 허가 정보 중 쓸 단락 (permit_document_sections.PICK의 분류). 용법·용량은 PICK에도 없다
+MFDS_SECTION_NAMES = {
+    "warning": "경고",
+    "contraindication": "먹이면 안 되는 경우",
+    "child": "소아 주의",
+    "stop_signs": "바로 멈추고 상의할 때",
+    "side_effects": "부작용",
+    "general": "일반 주의",
+    "storage": "보관",
+}
+EASY_SKIP = ("사용법", "용법", "용량")  # e약은요 칸 중 용량이 들어가는 칸은 쓰지 않는다
+_DOSE = re.compile(r"\d+(?:\.\d+)?\s*(mL|ml|㎖|cc|mg|㎎|mcg|μg|µg|㎍|밀리그램|g|정|포|방울|캡슐)")
+
+
+@dataclass(frozen=True)
+class Passage:
+    id: str  # "K1101-3" (질병관리청 문서 1101의 3번째 문단), "M196000011-2"
+    source: str  # "kdca" | "mfds"
+    title: str  # 문서 제목 또는 약 이름
+    section: str  # 단락 이름 (치료, 부작용 …)
+    text: str
+    url: str | None = None
+
+
+# ---------------------------------------------------------------- 문단 나누기
+# 아이 보호자에게 그대로 보여 주면 안 되는 원문 문장 (문장째 뺀다. 남은 문장은 고치지 않는다 → 변경 금지 조건 지킴)
+_ADULT_ONLY = re.compile(r"성인|임신|임부|임산부|수유부|음주|흡연자|운전")
+# 질병관리청 글에만 더 거르는 말: 예방접종 일정·횟수 (가이드 DROP_WORDS의 '예방접종'·'백신'이 못 잡는 '접종' 단독)
+_KDCA_EXTRA = re.compile(r"접종|피임|가임")
+# 문장 끝(마침표는 남긴다) 또는 글머리표(•) 앞에서 나눈다
+_SENTENCE_END = re.compile(r"(?<=[다요음함됨]\.)\s+|\s+(?=•)")
+
+
+def unsafe_sentence(sentence: str) -> bool:
+    """용량 숫자("1회 200 mL")나 성인 대상 문장. 식약처 글에도 쓰는 기본 거르기."""
+    return bool(_DOSE.search(sentence) or _ADULT_ONLY.search(sentence))
+
+
+def _kept_sentences(text: str, drop: Callable[[str], bool] | None) -> list[str | None]:
+    """원문 → 문장 목록. 뺀 문장 자리는 None 하나로 남긴다 (여기서 문단을 끊는다).
+
+    뺀 자리 바로 뒤의 '또한 …'처럼 앞 문장에 기대는 문장은 혼자 두면 뜻이 달라지므로 같이 뺀다."""
+    pieces: list[str | None] = []
+    for line in re.split(r"\n+", text or ""):
+        for x in (x.strip() for x in _SENTENCE_END.split(line.strip(" \u200b\t"))):
+            if not x:
+                continue
+            after_cut = bool(pieces) and pieces[-1] is None
+            if drop and (drop(x) or (after_cut and LEAN_ON_PREV.match(x.lstrip("• ")))):
+                if pieces and pieces[-1] is not None:
+                    pieces.append(None)
+                continue
+            pieces.append(x)
+    return pieces
+
+
+def split_passages(
+    text: str,
+    limit: int = PASSAGE_MAX_CHARS,
+    drop_unsafe: bool = False,
+    drop: Callable[[str], bool] | None = None,
+) -> list[str]:
+    """줄·문장 단위로 끊어 limit 안의 문단들로 묶는다. 한 문장이 limit보다 길면 그 문장만 따로 둔다.
+
+    문장 글자는 바꾸지 않는다 (마침표·글머리표 그대로). drop_unsafe면 unsafe_sentence 문장을, drop을 주면
+    drop(문장)이 참인 문장을 뺀다. 문장을 뺀 자리에서는 문단을 끊는다: 한 문단(= 인용 하나)은 늘 원문에서
+    이어진 구간이다 (공공누리 제4유형: 중간을 빼고 이어 붙이지 않는다)."""
+    out: list[str] = []
+    buf = ""
+    for p in _kept_sentences(text, drop or (unsafe_sentence if drop_unsafe else None)):
+        if p is None or (buf and len(buf) + 1 + len(p) > limit):
+            if buf:
+                out.append(buf)
+            buf = ""
+        if p is not None:
+            buf = f"{buf} {p}" if buf else p
+    if buf:
+        out.append(buf)
+    return out
+
+
+# ---------------------------------------------------------------- 지금 처방 관련 문단 모으기
+# 처방전에 질병분류기호가 없을 때(약봉투·직접 입력) 보호자가 쓴 진단명 → 질병관리청 문서 번호.
+# 문서 제목이 진단명에 그대로 들어 있으면(천식, 중이염, 수족구병 …) 따로 적지 않아도 찾는다. 여기는 말이 다른 것만.
+# 뜻이 여러 개라 틀릴 수 있는 말(눈병, 결막염, 기관지염, 피부염)은 넣지 않는다.
+DIAGNOSIS_WORDS: dict[str, int] = {
+    "축농증": 1101,
+    "부비동염": 1101,
+    "장염": 6756,
+    "위장염": 6756,
+    "장관염": 6756,
+    "코감기": 5423,
+    "기침감기": 5423,
+    "목감기": 5423,
+    "편도염": 5726,
+    "인두염": 5726,
+    "후두염": 5727,
+    "크루프": 5727,
+    "독감": 5232,
+    "아토피": 6582,
+    "접촉성 피부염": 5689,
+    "접촉피부염": 5689,
+    "기저귀 발진": 6480,
+    "수족구": 6768,
+    "수두": 6679,
+    "다래끼": 5265,
+    "열": 6951,
+}
+
+
+def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[int]:
+    """진단명 글자 → 문서 번호 (질병분류기호가 없을 때). 긴 말부터 보고, 같은 문서는 한 번만."""
+    text = (diagnosis or "").replace(" ", "")
+    if not text:
+        return []
+    found: list[int] = []
+    for sn, raw in prefetched.items():
+        title = re.sub(r"\(.*?\)", "", raw.get("title") or "").replace(" ", "")
+        if len(title) >= 2 and title in text:
+            found.append(int(sn))
+    for word, sn in sorted(DIAGNOSIS_WORDS.items(), key=lambda kv: -len(kv[0])):
+        if word.replace(" ", "") in text and sn not in found and (word != "열" or not found):
+            found.append(sn)
+    return found
+
+
+def kdca_passages(
+    codes: list[str], age_months: int | None, allergy_hint: bool, diagnosis: str | None = None
+) -> list[Passage]:
+    from app.services.guide.kdca_doc_map import KdcaDoc, docs_for
+    from app.services.guide.kdca_home_care import KDCA_VIEW_URL, load_prefetched
+
+    prefetched = load_prefetched()
+    age_years = age_months // 12 if age_months is not None else None
+    docs: list[tuple[int, KdcaDoc | None]] = (
+        [(doc.sn, doc) for doc in docs_for(codes, age_years, allergy_hint)] if codes else []
+    )
+    if not docs:
+        docs = [(sn, None) for sn in docs_from_text(diagnosis, prefetched)]
+    out: list[Passage] = []
+    for doc_sn, doc in docs:
+        raw = prefetched.get(str(doc_sn))
+        if not raw:
+            continue
+
+        def drop(sentence: str, doc: KdcaDoc | None = doc) -> bool:
+            # 가이드와 같은 기준 + 용량 숫자. 원문은 서버가 그대로 붙이니(자동 인용 포함) 여기서 걸러야 한다
+            return (
+                unsafe_sentence(sentence)
+                or bool(_KDCA_EXTRA.search(sentence))
+                or unsuitable_for_child(sentence, age_months, doc)
+            )
+
+        n = 0
+        for sec in raw.get("sections") or []:
+            for chunk in split_passages(sec.get("text") or "", drop=drop):
+                if "." not in chunk:
+                    continue  # 문장이 하나도 없는 조각 (문장을 뺀 뒤 남은 "3) 금기사항" 같은 소제목)
+                n += 1
+                out.append(
+                    Passage(
+                        id=f"K{doc_sn}-{n}",
+                        source="kdca",
+                        title=raw.get("title") or str(doc_sn),
+                        section=sec.get("name") or "",
+                        text=chunk,
+                        url=KDCA_VIEW_URL.format(sn=doc_sn),
+                    )
+                )
+    return out
+
+
+def mfds_passages(medications: list[dict[str, Any]]) -> list[Passage]:
+    """처방 약마다 식약처 허가 정보·e약은요 문단.
+
+    처방된 그 제품이 아니라 같은 성분의 다른 제품 문서면(target_item의 same=False) 가이드(summarize_unreviewed)처럼
+    제품마다 다른 보관법은 빼고, 제목에 '같은 성분 다른 제품'과 그 제품 이름을 적는다."""
+    from app.services.guide.permit_ingredient_index import default_permit_index
+    from app.services.guide.unreviewed_drug_reference import default_prefetched, target_item
+
+    permit, prefetched = default_permit_index(), default_prefetched()
+    out: list[Passage] = []
+    seen: set[str] = set()
+    for med in medications:
+        item, same = target_item(med, permit)
+        if not item or item.item_seq in seen:
+            continue
+        seen.add(item.item_seq)
+        _, src = prefetched.lookup(item.item_seq)
+        if not src:
+            continue
+        name = med.get("name") or src.doc.item_name
+        title = name if same else f"{name} — 같은 성분 다른 제품({src.doc.item_name}) 정보"
+        sections: list[tuple[str, str]] = [("효능", src.doc.efficacy)]
+        sections += [(MFDS_SECTION_NAMES[k], v) for k, v in src.doc.sections.items() if k in MFDS_SECTION_NAMES]
+        sections.append(("보관", src.doc.storage_method))
+        if src.easy:
+            sections += [(k, v) for k, v in src.easy.sections.items() if not any(w in k for w in EASY_SKIP)]
+        if not same:
+            sections = [(k, v) for k, v in sections if "보관" not in k]
+        n = 0
+        for sec_name, text in sections:
+            # 용량 숫자·성인 문장은 뺀다 (처방에 없는 양을 말할 위험). 보관 칸의 "1~30℃"는 용량이 아니라 그대로 둔다
+            for chunk in split_passages(text, drop_unsafe=sec_name != "보관"):
+                n += 1
+                out.append(Passage(f"M{item.item_seq}-{n}", "mfds", title, sec_name, chunk))
+    return out
+
+
+def collect_passages(
+    codes: list[str],
+    age_months: int | None,
+    diagnosis: str | None,
+    medications: list[dict[str, Any]],
+) -> list[Passage]:
+    """지금 처방(질병분류기호·진단명·약)과 관련된 원문 문단 전부. age_months: 처방일 기준 아이 나이(개월).
+
+    파일이 없거나 깨져도 빈 목록 (챗봇은 RAG 없이 답한다).
+    식약처 원문은 미리 받은 파일에 있는 약(가이드에 검수 문서가 없는 약)만 나온다."""
+    allergy_hint = "알레르기" in (diagnosis or "")
+    try:
+        return kdca_passages(codes, age_months, allergy_hint, diagnosis) + mfds_passages(medications)
+    except Exception:  # noqa: BLE001 — RAG 실패로 챗봇을 막지 않는다
+        logger.exception("챗봇 참고 자료를 모으지 못했어요 (RAG 없이 답해요)")
+        return []
+
+
+# ---------------------------------------------------------------- 찾기 (글자 바이그램 BM25)
+# 질문에 흔해서 점수를 흐리는 말 (바이그램으로 쪼개면 많은 문단에 걸린다)
+_STOP = re.compile(
+    r"어떻게|해야|하나요|해요|돼요|되나요|인가요|있나요|먹여도|먹이면|먹였는데|알려|주세요|궁금|그런데|근데|혹시|우리|아이|애가|애기|괜찮"
+)
+
+
+def _grams(text: str) -> list[str]:
+    s = re.sub(r"[^0-9a-zA-Z가-힣]", "", text.lower())
+    return [s[i : i + 2] for i in range(len(s) - 1)]
+
+
+def search(query: str, passages: list[Passage], k: int = TOP_K, min_score: float = MIN_SCORE) -> list[Passage]:
+    """query와 가장 비슷한 문단 k개 (점수 min_score 이상). 문단이 없으면 빈 목록."""
+    q = Counter(_grams(_STOP.sub(" ", query)))
+    if not q or not passages:
+        return []
+    docs = [Counter(_grams(f"{p.title} {p.section} {p.text}")) for p in passages]
+    n = len(docs)
+    avg = sum(sum(d.values()) for d in docs) / n
+    df = Counter(g for d in docs for g in d)
+    k1, b = 1.2, 0.75
+    scored = []
+    for p, d in zip(passages, docs, strict=True):
+        length = sum(d.values())
+        score = 0.0
+        for g in q:
+            if g in d:
+                idf = math.log(1 + (n - df[g] + 0.5) / (df[g] + 0.5))
+                score += idf * d[g] * (k1 + 1) / (d[g] + k1 * (1 - b + b * length / avg))
+        if score >= min_score:
+            scored.append((score, p))
+    scored.sort(key=lambda x: -x[0])
+    return [p for _, p in scored[:k]]
+
+
+# 답에 흔히 나오지만 문단 내용과는 관계없는 말 (자동 인용 비교에서 뺀다)
+_COMMON_GRAMS = frozenset(
+    _grams("있어요 해요 돼요 주세요 세요 물어보 의사 약사 선생님 처방 정보 참고 자료 있을 수 때는 경우")
+)
+# "자료에 없어요"처럼 답을 못 찾았다고 말한 답에는 인용을 붙이지 않는다
+_NO_ANSWER = re.compile(r"나와 있지 않|나와있지 않|없어서|찾을 수 없|확인할 수 없")
+
+
+def auto_quote_ids(answer: str, question: str, shown: list[Passage]) -> list[str]:
+    """LLM이 질병관리청 문단을 쓰고도 quote_ids를 비워 둔 경우, 답과 가장 많이 겹치는 문단 하나를 고른다.
+
+    답이 그 문단 내용을 풀어 쓴 것이면 원문을 함께 보여 줘야 한다 (공공누리 제4유형: 원문은 그대로, 출처 표시).
+    질문에 있던 말(병 이름 등)과 흔한 말은 빼고 세서, 주제만 같고 내용은 다른 문단은 고르지 않는다."""
+    if _NO_ANSWER.search(answer):
+        return []
+    words = set(_grams(answer)) - set(_grams(question)) - _COMMON_GRAMS
+    if not words:
+        return []
+    best: tuple[int, Passage] | None = None
+    for p in shown:
+        if p.source != "kdca":
+            continue
+        shared = len(words & set(_grams(p.text)))
+        if shared >= AUTO_QUOTE_MIN_SHARED and shared / len(words) >= AUTO_QUOTE_MIN_RATIO:
+            if best is None or shared > best[0]:
+                best = (shared, p)
+    return [best[1].id] if best else []
+
+
+# ---------------------------------------------------------------- LLM에 줄 모양, 답에 붙일 인용
+def references_block(passages: list[Passage]) -> str:
+    """지금 질문 메시지 앞에 붙는 참고 자료. 질문마다 달라서 시스템(캐시)이 아니라 질문 쪽에 둔다."""
+    if not passages:
+        return ""
+    lines = [
+        f"[{p.id}] ({'질병관리청' if p.source == 'kdca' else '식약처'} · {p.title} · {p.section}) {p.text}"
+        for p in passages
+    ]
+    return "<참고_자료>\n" + "\n".join(lines) + "\n</참고_자료>\n\n"
+
+
+def quotes_text(quote_ids: list[str], shown: list[Passage]) -> tuple[str, list[dict[str, str]]]:
+    """LLM이 고른 질병관리청 문단 → 답 뒤에 붙일 원문 인용과 출처. 보여 주지 않은 id·식약처 id는 무시한다."""
+    by_id = {p.id: p for p in shown if p.source == "kdca"}
+    picked = [by_id[i] for i in dict.fromkeys(quote_ids) if i in by_id][:MAX_QUOTES]
+    if not picked:
+        return "", []
+    body = "\n".join(f"“{p.text}”" for p in picked)
+    titles = list(dict.fromkeys(p.title for p in picked))
+    source = f"(출처: 질병관리청 국가건강정보포털 「{'」·「'.join(titles)}」, 공공누리 제4유형 원문 인용)"
+    sources = [{"title": p.title, "url": p.url or ""} for p in {p.title: p for p in picked}.values()]
+    return f"{body}\n{source}", sources

@@ -41,10 +41,18 @@ class ChatRequest(BaseModel):
     ]
 
 
+class ChatSource(BaseModel):
+    """답에 원문을 인용한 공공 자료 (RAG). 화면이 출처 링크로 보여 줄 수 있다."""
+
+    title: str
+    url: str = ""
+
+
 class ChatResponse(BaseModel):
     reply: str
     category: ChatCategory
     needs_professional: bool = Field(description="True면 화면에서 '의사·약사 상담' 강조 표시")
+    sources: list[ChatSource] = Field(default_factory=list, description="답에 원문을 인용한 자료 (없으면 빈 목록)")
 
 
 class LLMChatOutput(BaseModel):
@@ -52,3 +60,7 @@ class LLMChatOutput(BaseModel):
 
     answer: Annotated[str, Field(description="보호자에게 보낼 답. 해요체, 4문장 이내", max_length=600)]
     category: ChatCategory
+    quote_ids: list[str] = Field(
+        default_factory=list,
+        description="참고_자료 중 답 뒤에 원문 그대로 붙일 질병관리청 문단 id (최대 2개, 없으면 빈 목록)",
+    )
