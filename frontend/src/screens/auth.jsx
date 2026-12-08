@@ -7,6 +7,7 @@ import { DateField } from '../components/ui/DateField.jsx';
 import { Logo } from '../components/ui/misc.jsx';
 import { parseBirth } from '../state/selectedChild.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
+import { LEGAL_REVIEW_NOTICE } from '../data/privacy.js';
 
 const API_URL = '/api/v1/auth';
 
@@ -397,6 +398,7 @@ export function LoginScreen({ go }) {
                   필수 정보 수집에 동의하지 않으면
                   회원가입이 제한됩니다.
                 </p>
+                <p className="text-12 text-faint">{LEGAL_REVIEW_NOTICE}</p>
               </div>
             </details>
           </div>

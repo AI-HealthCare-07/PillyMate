@@ -5,7 +5,7 @@ import { AppShell, Header } from '../components/ui/layout.jsx';
 import { CHILD_AGE_LIMIT, CONSENT_VERSION, CheckRow } from '../components/child/AddChildConsent.jsx';
 import { acceptChildConsent, previewChildConsent } from '../api/childConsents.js';
 import { shareTokenOf } from '../api/medicationRequests.js';
-import { PRIVACY_CONTACT_EMAIL } from '../data/privacy.js';
+import { LEGAL_REVIEW_NOTICE, PRIVACY_CONTACT_EMAIL } from '../data/privacy.js';
 
 /**
  * 만 14세 이상 아이 본인 동의 — 보호자가 만든 1회용 링크(/child-consent#토큰)로 로그인 없이 열어요.
@@ -123,6 +123,7 @@ export function ChildConsentScreen() {
           보호자에게 말하거나 PillyMate 개인정보 담당자에게 직접 요청하면 10일 안에 처리해요.
           {PRIVACY_CONTACT_EMAIL && <> 담당 이메일: <b className="text-ink">{PRIVACY_CONTACT_EMAIL}</b></>}
         </p>
+        <p className="text-12 text-faint">{LEGAL_REVIEW_NOTICE}</p>
       </div>
       {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{error}</p>}
       <Button className="w-full" disabled={!all || saving} onClick={submit}>{saving ? '보내는 중…' : '동의하기'}</Button>

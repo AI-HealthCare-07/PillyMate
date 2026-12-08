@@ -5,6 +5,9 @@
  */
 export const PRIVACY_CONTACT_EMAIL = (import.meta.env.VITE_PRIVACY_CONTACT_EMAIL ?? '').trim();
 
+/** 동의·안내 화면 맨 아래에 작게 붙이는 안내 — 회원가입, 아이 등록 전 동의, 아이 본인 동의 세 곳에서 같은 문장을 써요. */
+export const LEGAL_REVIEW_NOTICE = '이 문구는 프로젝트용으로 작성했고, 법적 검토를 받지 않았어요.';
+
 /** 동의 문구·안내 화면에 쓰는 권리 행사 안내 한 문장 */
 export const privacyContactText = () =>
   PRIVACY_CONTACT_EMAIL

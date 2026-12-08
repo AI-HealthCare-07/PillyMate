@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { privacyContactText } from '../../data/privacy.js';
+import { LEGAL_REVIEW_NOTICE, privacyContactText } from '../../data/privacy.js';
 import { Check, ChevronDown } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
@@ -18,7 +18,8 @@ import { Collapse } from '../ui/Collapse.jsx';
 // 등록(POST /children)할 때 consent_version으로 보내고, 서버는 항목(GUARDIAN·PERSONAL·HEALTH)마다 이 버전으로 동의 기록을 남겨요.
 // 12/8: 법정대리인 이메일 인증번호 확인·처리 위탁·국외 이전·담당 연락처 문구 (draft-2026-12b)
 // 12/8: '미정'·'검토 중' 표시와 Anthropic 보관 기간 줄을 빼고, 연락처가 없을 때 문구를 다듬음 (draft-2026-12c)
-export const CONSENT_VERSION = 'draft-2026-12c';
+// 12/8: 법적 검토를 받지 않은 문구라는 안내 한 줄 추가 (draft-2026-12d)
+export const CONSENT_VERSION = 'draft-2026-12d';
 
 // 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
 export const CHILD_AGE_LIMIT = 19;
@@ -217,6 +218,8 @@ function ConsentModal({ open, onClose, onAgree }) {
             );
           })}
         </ul>
+
+        <p className="text-12 text-faint">{LEGAL_REVIEW_NOTICE}</p>
 
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={onClose}>취소</Button>
