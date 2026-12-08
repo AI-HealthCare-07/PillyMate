@@ -10,6 +10,7 @@ import { handleUnauthorized } from './authSession.js';
 const ENDPOINT = '/api/v1';
 export const INVITE_PAGE_PATH = '/invite';
 export const MAX_CAREGIVERS = 5;
+// authSession.js의 clearPendingInviteQuietly도 같은 키를 지워요 (로그아웃·탈퇴 때)
 const PENDING_INVITE_KEY = 'pillymate.pendingInvite';
 
 export class ShareApiError extends Error {

@@ -297,9 +297,17 @@ export function InviteScreen() {
   const [loadError, setLoadError] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
-  const [locked, setLocked] = useState(false);
+  // 이 링크로는 더 할 수 없는 상태 (PIN 5번 틀림·만료, 이미 공유받음·5명 초과, 내 링크). 입력을 막고 나가기 버튼을 보여요.
+  const [finished, setFinished] = useState(false);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(null);
+
+  // 이 화면에서 다른 초대 링크를 열면 주소의 '#' 뒤만 바뀌어 화면이 새로 그려지지 않아요. 새로 불러와 새 토큰을 읽어요.
+  useEffect(() => {
+    const onHash = () => window.location.hash && window.location.reload();
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -336,8 +344,11 @@ export function InviteScreen() {
       }
       setError(e.message);
       setPin('');
-      if (e.status === 410) {
-        setLocked(true);
+      // PIN이 틀린 400만 다시 넣어 볼 수 있어요. 나머지(410 잠김·만료, 409 이미 공유받음·5명 초과, 400 내 링크)는
+      // 다시 해도 같아서 저장해 둔 초대를 지워요. 남겨 두면 이 탭에서 로그인할 때마다 초대 화면으로 와요 (#130 리뷰).
+      const wrongPin = e.status === 400 && e.message.startsWith('PIN');
+      if (!wrongPin) {
+        setFinished(true);
         clearPendingInvite();
       }
     } finally {
@@ -349,6 +360,17 @@ export function InviteScreen() {
     <AppShell tab="home" onTab={() => {}} showTabs={false} showTopBar={false} header={<Header title="PillyMate 공유 초대" />}>
       <div className="flex min-w-0 flex-col gap-5 px-5 pb-10 pt-1 lg:px-0 lg:pt-4">{content}</div>
     </AppShell>
+  );
+
+  // 오류·잠김 화면에도 앱으로 돌아갈 길이 있어야 해요. 이 화면은 탭·위 막대가 없어서 버튼으로 둬요 (#130 리뷰).
+  const leave = () => {
+    clearPendingInvite();
+    window.location.replace(loggedIn ? '/children' : '/login');
+  };
+  const leaveButton = (
+    <Button variant="secondary" onClick={leave}>
+      PillyMate로 가기
+    </Button>
   );
 
   const banner = (Icon, title, sub) => (
@@ -373,7 +395,12 @@ export function InviteScreen() {
   );
 
   if (loadError) {
-    return shell(<p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{loadError}</p>);
+    return shell(
+      <>
+        <p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{loadError}</p>
+        {leaveButton}
+      </>,
+    );
   }
 
   if (done) {
@@ -413,7 +440,7 @@ export function InviteScreen() {
           autoComplete="one-time-code"
           maxLength={6}
           value={pin}
-          disabled={locked}
+          disabled={finished}
           onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
           onKeyDown={(e) => e.key === 'Enter' && submit()}
           aria-invalid={Boolean(error)}
@@ -424,9 +451,13 @@ export function InviteScreen() {
         {error && <p id="invite-pin-error" role="alert" className="text-14 text-danger">{error}</p>}
       </section>
 
-      <Button onClick={submit} disabled={locked || saving || pin.length !== 6}>
-        {saving ? '확인 중...' : '초대 수락하기'}
-      </Button>
+      {finished ? (
+        leaveButton
+      ) : (
+        <Button onClick={submit} disabled={saving || pin.length !== 6}>
+          {saving ? '확인 중...' : '초대 수락하기'}
+        </Button>
+      )}
       <p className="text-center text-13 text-muted">{formatTime(info.expires_at)}까지 쓸 수 있는 1회용 초대예요.</p>
     </>,
   );

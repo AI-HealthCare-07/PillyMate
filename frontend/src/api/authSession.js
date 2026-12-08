@@ -70,9 +70,24 @@ async function releasePushQuietly(options) {
   }
 }
 
+/**
+ * 부보호자 초대 링크로 들어왔다가 저장해 둔 토큰(childShares.js의 PENDING_INVITE_KEY)을 지워요.
+ * 직접 로그아웃·탈퇴할 때만 지워요. 로그인 만료(clearToken)에서는 남겨야 다시 로그인한 뒤 초대 화면으로 돌아가요.
+ * (childShares.js가 이 파일을 불러서, 순환을 피하려고 키 문자열을 여기에 적어요.)
+ */
+function clearPendingInviteQuietly() {
+  try {
+    sessionStorage.removeItem('pillymate.pendingInvite');
+  } catch {
+    // 저장소가 막힌 브라우저 — 지울 것이 없어요.
+  }
+}
+
 /** 로그아웃 — 이 기기의 알림 구독을 지우고, 토큰을 지운 뒤 앱을 새로 불러와 이 탭의 모든 화면 값을 비워요. */
 export async function signOut() {
   await releasePushQuietly({ server: true });
+  // 같은 탭에서 다른 계정으로 로그인했을 때 예전 초대 화면으로 가지 않게 (#130 리뷰)
+  clearPendingInviteQuietly();
   clearToken();
   reloadToLogin();
 }
@@ -91,6 +106,7 @@ export async function finishWithdrawal() {
   } catch {
     // 저장소가 막힌 브라우저 — 지울 것이 없어요.
   }
+  clearPendingInviteQuietly();
   clearToken();
   reloadToLogin('withdrawn');
 }
