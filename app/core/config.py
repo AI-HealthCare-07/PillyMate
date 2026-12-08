@@ -84,9 +84,10 @@ class Config(BaseSettings):
     DEMO_GUARDIAN_EMAIL: str = "demo@pillymate.com"
 
     # 부보호자 초대 링크(REQ-UX-001): 링크 앞부분이 될 프론트 주소와 유효 시간.
-    # 링크는 {FRONTEND_BASE_URL}/invite/{token} 형태이고, QR은 프론트가 이 링크로 만든다.
+    # 링크는 {FRONTEND_BASE_URL}/invite#{token} 형태이고, QR은 프론트가 이 링크로 만든다.
+    # 링크와 PIN은 함께 10분만 쓸 수 있다 (12/8). 지나면 주보호자가 '링크 바꾸기'로 새로 발급한다.
     FRONTEND_BASE_URL: str = "http://localhost:5173"
-    CHILD_INVITE_EXPIRE_HOURS: int = 24
+    CHILD_INVITE_EXPIRE_MINUTES: int = 10
     # 만 14세 이상 아이 본인 동의 링크 ({FRONTEND_BASE_URL}/child-consent#{token}) 유효 시간
     CHILD_CONSENT_LINK_EXPIRE_HOURS: int = 72
     # 만 14세 미만 아이 법정대리인 확인 메일의 인증번호(6자리) 유효 시간
