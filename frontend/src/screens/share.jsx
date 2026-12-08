@@ -8,7 +8,7 @@ import { hasValidToken } from '../api/authSession.js';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import {
   MAX_CAREGIVERS, acceptInvite, clearPendingInvite, createInvite, fetchCaregivers, fetchPendingInvites,
-  previewInvite, readInviteToken, removeCaregiver, revokeInvite, setCaregiverChildren,
+  previewInvite, readInviteToken, reissueInvite, removeCaregiver, revokeInvite, setCaregiverChildren,
 } from '../api/childShares.js';
 
 const card = 'flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5';
@@ -18,6 +18,20 @@ const formatTime = (iso) =>
   new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Seoul' }).format(new Date(iso));
 
 const namesOf = (children) => children.map((c) => c.name).join(', ');
+
+/** 만료까지 남은 시간 'm:ss'. 지났으면 null. 1초마다 다시 계산해요. */
+function useTimeLeft(expiresAt) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!expiresAt) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [expiresAt]);
+  if (!expiresAt) return null;
+  const left = Math.floor((new Date(expiresAt).getTime() - now) / 1000);
+  if (left <= 0) return null;
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+}
 
 async function copyText(text) {
   try {
@@ -86,10 +100,12 @@ export function ShareScreen({ back, onTab }) {
     }
   };
 
+  // 링크가 있으면 '링크 바꾸기': 이전 링크·PIN을 취소하고 새로 받아요(만료됐어도). 없으면 새로 만들어요.
   const makeInvite = () => run(async () => {
-    const created = await createInvite(selected);
+    const created = invite ? await reissueInvite(invite.invite_id, selected) : await createInvite(selected);
     const qr = await QRCode.toDataURL(created.invite_url, { width: 240, margin: 4 });
     setInvite({ ...created, qr });
+    if (invite) setMessage('새 링크와 PIN으로 바꿨어요. 이전 링크와 PIN은 이제 쓸 수 없어요.');
     await reload();
   });
 
@@ -105,6 +121,7 @@ export function ShareScreen({ back, onTab }) {
   };
 
   const full = caregivers.length >= MAX_CAREGIVERS;
+  const timeLeft = useTimeLeft(invite?.expires_at);
 
   return (
     <AppShell tab="home" onTab={onTab} header={<Header title="복약 일정 공유" onBack={() => back('home')} />}>
@@ -128,14 +145,21 @@ export function ShareScreen({ back, onTab }) {
             </div>
 
             <Button onClick={makeInvite} disabled={busy || selected.length === 0 || full}>
-              {busy ? '만드는 중...' : invite ? '새 초대 링크 만들기' : '초대 링크 만들기'}
+              {busy ? '만드는 중...' : invite ? '링크·PIN 바꾸기' : '초대 링크 만들기'}
             </Button>
+            {invite && <p className="text-13 text-muted">바꾸면 이전 링크와 PIN은 바로 쓸 수 없어요.</p>}
             {full && <p className="text-14 text-muted">부보호자는 {MAX_CAREGIVERS}명까지 연결할 수 있어요. 새로 초대하려면 먼저 연결을 해제해 주세요.</p>}
 
-            {invite && (
+            {invite && !timeLeft && (
+              <p role="status" className="rounded-xl bg-paper p-4 text-14 text-muted">
+                10분이 지나 이 링크와 PIN은 만료됐어요. <b className="text-ink">링크·PIN 바꾸기</b>를 눌러 새로 받아 주세요.
+              </p>
+            )}
+
+            {invite && timeLeft && (
               <div className="flex flex-col gap-4 border-t border-line pt-4">
                 <p className="text-14 text-muted">
-                  {namesOf(invite.children)} · {formatTime(invite.expires_at)}까지 쓸 수 있어요 (1번만)
+                  {namesOf(invite.children)} · <span className="font-semibold text-brand" aria-live="off">{timeLeft}</span> 남음 (10분, 1번만)
                 </p>
 
                 <input readOnly value={invite.invite_url} aria-label="초대 링크" className="w-full rounded-lg border border-line bg-paper p-3 text-14" />
@@ -335,6 +359,19 @@ export function InviteScreen() {
     </section>
   );
 
+  // 원래 초대 화면(목업)에 있던 '함께할 수 있는 기능' 안내 — 아이 이름 없이 무엇을 하게 되는지만 보여 줘요.
+  const features = (
+    <section className={card}>
+      <h2 className="text-17 font-bold">함께할 수 있는 기능</h2>
+      {['아이의 복약 일정 확인', '약별 복약 완료 체크', '복약 기록 공유'].map((item) => (
+        <div key={item} className="flex items-center gap-3">
+          <CheckCircle size={20} className="text-brand" aria-hidden />
+          <span className="text-15">{item}</span>
+        </div>
+      ))}
+    </section>
+  );
+
   if (loadError) {
     return shell(<p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{loadError}</p>);
   }
@@ -352,6 +389,7 @@ export function InviteScreen() {
     return shell(
       <>
         {banner(Mail, '공동 양육자로 초대받았어요!', '아이의 복약 일정을 함께 관리해 보세요.')}
+        {features}
         <Button onClick={() => window.location.assign('/login')}>로그인하고 초대 수락하기</Button>
         <p className="text-center text-14 text-muted">계정이 없으면 로그인 화면에서 회원가입할 수 있어요. 로그인하면 이 화면으로 돌아와요.</p>
       </>,
@@ -362,8 +400,9 @@ export function InviteScreen() {
 
   return shell(
     <>
-      {/* 아이 이름은 PIN까지 맞혀 수락한 뒤에만 보여 줘요 (링크만 가진 사람에게 보이지 않게). 여기서는 아이 수만. */}
-      {banner(Mail, '공동 양육자로 초대받았어요!', `${info.inviter_name} 님이 아이 ${info.child_count}명의 복약 일정을 공유했어요.`)}
+      {/* 아이 이름은 PIN까지 맞혀 수락한 뒤에만 보여 줘요 (링크만 가진 사람에게 보이지 않게). 여기서는 보낸 사람만. */}
+      {banner(Mail, '공동 양육자로 초대받았어요!', `${info.inviter_name} 님이 보낸 초대예요. 아이의 복약 일정을 함께 관리해 보세요.`)}
+      {features}
 
       <section className={card}>
         <label htmlFor="invite-pin" className="text-17 font-bold">인증 PIN 6자리</label>

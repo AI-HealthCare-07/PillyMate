@@ -45,6 +45,10 @@ const post = (path, body, opts) => request(path, { method: 'POST', body: JSON.st
 /** 고른 아이들을 보여 줄 초대 만들기 → { invite_id, token, invite_url, pin, expires_at, children }. token·pin은 이때 한 번만 와요. */
 export const createInvite = (childIds) => post('/caregivers/invites', { child_ids: childIds.map(Number) });
 
+/** 링크 바꾸기 — 이전 링크·PIN은 바로 못 쓰고, 고른 아이들로 새 링크·PIN(10분)을 받아요. 만료된 초대도 바꿀 수 있어요. */
+export const reissueInvite = (inviteId, childIds) =>
+  post(`/caregivers/invites/${encodeURIComponent(inviteId)}/reissue`, { child_ids: childIds.map(Number) });
+
 /** 아직 수락·취소·만료되지 않은 초대 목록 */
 export const fetchPendingInvites = () => request('/caregivers/invites');
 
