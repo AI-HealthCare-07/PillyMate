@@ -320,7 +320,7 @@ export function splitDanger(items) {
 }
 
 /** 위험 신호 — '바로 응급실'과 '진료 필요'를 두 칸으로 나눠요(넓은 화면·데스크톱 오른쪽 단은 위아래로). */
-export function DangerSignals({ items, stacked = false }) {
+export function DangerSignals({ items, careAccess = [], careLinks = [], stacked = false }) {
   const titleId = useId();
   const { groups, rest } = splitDanger(items);
   const DotList = ({ list, dot }) => (
@@ -352,6 +352,28 @@ export function DangerSignals({ items, stacked = false }) {
       {rest.length > 0 && (
         <div className="rounded-xl border border-danger/25 bg-danger-soft p-4">
           <DotList list={rest} dot="bg-danger" />
+        </div>
+      )}
+      {/* 밤·주말·공휴일에 어디로 갈지와 달빛어린이병원 설명 (서버 careAccess, 질병관리청 「소아 발열 대처법」).
+          첫 문장은 안내, 그다음은 설명이라 작게 보여요. 링크는 응급의료포털(E-Gen)로 새 창을 열어요 — 앱은 위치를 받지 않아요. */}
+      {(careAccess.length > 0 || careLinks.length > 0) && (
+        <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-3">
+          {careAccess.map((t, i) => (
+            <p key={t} className={i === 0 ? 'text-14 text-ink' : 'text-13 text-muted'}>{t}</p>
+          ))}
+          {careLinks.map((l) => (
+            <a
+              key={l.url}
+              href={l.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-md border border-line bg-surface px-3 py-2 text-14 font-semibold text-brand hover:bg-paper"
+            >
+              {l.label}
+              <ExternalLink size={15} strokeWidth={2} aria-hidden />
+              <span className="sr-only">(새 창)</span>
+            </a>
+          ))}
         </div>
       )}
     </section>
@@ -491,6 +513,26 @@ export function MedTips({ items }) {
   return (
     <section className="flex flex-col gap-2.5">
       <H2>약 먹일 때 챙길 것</H2>
+      <ul className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-4 py-4">
+        {items.map((t) => (
+          <li key={t} className="flex items-start gap-2.5 text-15">
+            <span aria-hidden className="mt-[9px] size-[5px] shrink-0 rounded-full bg-brand" />
+            {t}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * 나이별 주의 — 아이 월령에 맞는 공통 주의(서버 ageNotes, 출처 있는 템플릿 문장 그대로).
+ */
+export function AgeNotes({ items }) {
+  if (!items?.length) return null;
+  return (
+    <section className="flex flex-col gap-2.5">
+      <H2>아이 나이에 맞춰 알아 둘 것</H2>
       <ul className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-4 py-4">
         {items.map((t) => (
           <li key={t} className="flex items-start gap-2.5 text-15">

@@ -22,7 +22,8 @@
           "needs_review": false,
           "source_check": "revised"
         }
-      ]
+      ],
+      "course_note": true
     },
     {
       "key": "hydration",
@@ -88,6 +89,7 @@
     {
       "key": "daycare_outing",
       "title": "등원·외출",
+      "title_by_band": {"학령기": "등교·외출", "청소년": "등교·외출"},
       "items": [
         {
           "id": "ent.daycare",

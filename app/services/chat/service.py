@@ -56,14 +56,14 @@ class ChatService:
         await current.fetch_related("medications")
         codes = [c.strip() for c in (current.diagnosis_extracted or "").split(",") if c.strip()]
         on = current.prescription_date or dt.date.today()
-        age_years = age_months_on(current.child.birth_date, on) // 12 if current.child.birth_date else None
+        age_months = age_months_on(current.child.birth_date, on) if current.child.birth_date else None
         meds = [
             # 보험코드는 이름과 다른 제품을 가리킬 수 있어 insurance_code_for_lookup으로 (가이드·약효 조회와 같음)
             {"name": m.name, "insurance_code": insurance_code_for_lookup(m), "item_seq": m.item_seq, "route": m.route}
             for m in current.medications
         ]
         return await anyio.to_thread.run_sync(
-            lambda: collect_passages(codes, age_years, current.diagnosis_user_input, meds)
+            lambda: collect_passages(codes, age_months, current.diagnosis_user_input, meds)
         )
 
     async def ask(self, prescription_id: int, guardian_id: int, request: ChatRequest) -> ChatResponse:

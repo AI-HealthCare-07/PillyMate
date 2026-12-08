@@ -5,6 +5,8 @@
   미리 받은 파일(mfds_sources_prefetched.json.gz)만 본다. 챗봇 응답 시간을 지키려고 API는 부르지 않는다.
   용법·용량 글과 용량 숫자가 든 문단은 쓰지 않는다 (NFR-SAFE-002, 가이드와 같음).
 - 질병관리청 국가건강정보포털: 처방 질병분류기호에 연결된 문서 (kcd_kdca_map, 가이드와 같은 연결표).
+  문장 거르기도 가이드와 같은 기준(kdca_home_care.unsuitable_for_child: 약·성인·접종·나이 안 맞는 말)에
+  용량 숫자를 더한다. 문장을 뺀 자리에서는 문단을 끊어, 한 인용 안에서 원문 중간이 빠진 채 이어지지 않게 한다.
 
 찾는 방법: 질문(+최근 보호자 말)과 문단을 글자 두 개씩(바이그램) 나눠 BM25로 비교하고 위에서 몇 개만 고른다.
 새 라이브러리·벡터 DB·외부 API가 필요 없고, 같은 질문이면 늘 같은 문단이 나온다.
@@ -21,8 +23,11 @@ import logging
 import math
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+from app.services.guide.kdca_home_care import LEAN_ON_PREV, unsuitable_for_child
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +50,7 @@ MFDS_SECTION_NAMES = {
     "storage": "보관",
 }
 EASY_SKIP = ("사용법", "용법", "용량")  # e약은요 칸 중 용량이 들어가는 칸은 쓰지 않는다
-_DOSE = re.compile(r"\d+(?:\.\d+)?\s*(mL|ml|㎖|cc|mg|밀리그램|g|정|포|방울|캡슐)")
+_DOSE = re.compile(r"\d+(?:\.\d+)?\s*(mL|ml|㎖|cc|mg|㎎|mcg|μg|µg|㎍|밀리그램|g|정|포|방울|캡슐)")
 
 
 @dataclass(frozen=True)
@@ -60,34 +65,56 @@ class Passage:
 
 # ---------------------------------------------------------------- 문단 나누기
 # 아이 보호자에게 그대로 보여 주면 안 되는 원문 문장 (문장째 뺀다. 남은 문장은 고치지 않는다 → 변경 금지 조건 지킴)
-_ADULT_ONLY = re.compile(r"성인|임신|임부|수유부|음주|흡연자|운전")
+_ADULT_ONLY = re.compile(r"성인|임신|임부|임산부|수유부|음주|흡연자|운전")
+# 질병관리청 글에만 더 거르는 말: 예방접종 일정·횟수 (가이드 DROP_WORDS의 '예방접종'·'백신'이 못 잡는 '접종' 단독)
+_KDCA_EXTRA = re.compile(r"접종|피임|가임")
 # 문장 끝(마침표는 남긴다) 또는 글머리표(•) 앞에서 나눈다
 _SENTENCE_END = re.compile(r"(?<=[다요음함됨]\.)\s+|\s+(?=•)")
 
 
 def unsafe_sentence(sentence: str) -> bool:
-    """용량 숫자("1회 200 mL")나 성인 대상 문장. 질병관리청 문서에는 성인 기준 문장이 섞여 있다."""
+    """용량 숫자("1회 200 mL")나 성인 대상 문장. 식약처 글에도 쓰는 기본 거르기."""
     return bool(_DOSE.search(sentence) or _ADULT_ONLY.search(sentence))
 
 
-def split_passages(text: str, limit: int = PASSAGE_MAX_CHARS, drop_unsafe: bool = False) -> list[str]:
+def _kept_sentences(text: str, drop: Callable[[str], bool] | None) -> list[str | None]:
+    """원문 → 문장 목록. 뺀 문장 자리는 None 하나로 남긴다 (여기서 문단을 끊는다).
+
+    뺀 자리 바로 뒤의 '또한 …'처럼 앞 문장에 기대는 문장은 혼자 두면 뜻이 달라지므로 같이 뺀다."""
+    pieces: list[str | None] = []
+    for line in re.split(r"\n+", text or ""):
+        for x in (x.strip() for x in _SENTENCE_END.split(line.strip(" \u200b\t"))):
+            if not x:
+                continue
+            after_cut = bool(pieces) and pieces[-1] is None
+            if drop and (drop(x) or (after_cut and LEAN_ON_PREV.match(x.lstrip("• ")))):
+                if pieces and pieces[-1] is not None:
+                    pieces.append(None)
+                continue
+            pieces.append(x)
+    return pieces
+
+
+def split_passages(
+    text: str,
+    limit: int = PASSAGE_MAX_CHARS,
+    drop_unsafe: bool = False,
+    drop: Callable[[str], bool] | None = None,
+) -> list[str]:
     """줄·문장 단위로 끊어 limit 안의 문단들로 묶는다. 한 문장이 limit보다 길면 그 문장만 따로 둔다.
 
-    문장 글자는 바꾸지 않는다 (마침표·글머리표 그대로). drop_unsafe면 unsafe_sentence 문장은 빼고 묶는다."""
-    pieces: list[str] = []
-    for line in re.split(r"\n+", text or ""):
-        line = line.strip(" \u200b\t")
-        if not line:
-            continue
-        sentences = [x.strip() for x in _SENTENCE_END.split(line) if x.strip()]
-        pieces.extend(x for x in sentences if not (drop_unsafe and unsafe_sentence(x)))
+    문장 글자는 바꾸지 않는다 (마침표·글머리표 그대로). drop_unsafe면 unsafe_sentence 문장을, drop을 주면
+    drop(문장)이 참인 문장을 뺀다. 문장을 뺀 자리에서는 문단을 끊는다: 한 문단(= 인용 하나)은 늘 원문에서
+    이어진 구간이다 (공공누리 제4유형: 중간을 빼고 이어 붙이지 않는다)."""
     out: list[str] = []
     buf = ""
-    for p in pieces:
-        if buf and len(buf) + 1 + len(p) > limit:
-            out.append(buf)
+    for p in _kept_sentences(text, drop or (unsafe_sentence if drop_unsafe else None)):
+        if p is None or (buf and len(buf) + 1 + len(p) > limit):
+            if buf:
+                out.append(buf)
             buf = ""
-        buf = f"{buf} {p}".strip() if buf else p
+        if p is not None:
+            buf = f"{buf} {p}" if buf else p
     if buf:
         out.append(buf)
     return out
@@ -139,24 +166,37 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[i
 
 
 def kdca_passages(
-    codes: list[str], age_years: int | None, allergy_hint: bool, diagnosis: str | None = None
+    codes: list[str], age_months: int | None, allergy_hint: bool, diagnosis: str | None = None
 ) -> list[Passage]:
-    from app.services.guide.kdca_doc_map import docs_for
+    from app.services.guide.kdca_doc_map import KdcaDoc, docs_for
     from app.services.guide.kdca_home_care import KDCA_VIEW_URL, load_prefetched
 
     prefetched = load_prefetched()
-    sns = [doc.sn for doc in docs_for(codes, age_years, allergy_hint)] if codes else []
-    if not sns:
-        sns = docs_from_text(diagnosis, prefetched)
+    age_years = age_months // 12 if age_months is not None else None
+    docs: list[tuple[int, KdcaDoc | None]] = (
+        [(doc.sn, doc) for doc in docs_for(codes, age_years, allergy_hint)] if codes else []
+    )
+    if not docs:
+        docs = [(sn, None) for sn in docs_from_text(diagnosis, prefetched)]
     out: list[Passage] = []
-    for sn in sns:
-        doc_sn = sn
+    for doc_sn, doc in docs:
         raw = prefetched.get(str(doc_sn))
         if not raw:
             continue
+
+        def drop(sentence: str, doc: KdcaDoc | None = doc) -> bool:
+            # 가이드와 같은 기준 + 용량 숫자. 원문은 서버가 그대로 붙이니(자동 인용 포함) 여기서 걸러야 한다
+            return (
+                unsafe_sentence(sentence)
+                or bool(_KDCA_EXTRA.search(sentence))
+                or unsuitable_for_child(sentence, age_months, doc)
+            )
+
         n = 0
         for sec in raw.get("sections") or []:
-            for chunk in split_passages(sec.get("text") or "", drop_unsafe=True):
+            for chunk in split_passages(sec.get("text") or "", drop=drop):
+                if "." not in chunk:
+                    continue  # 문장이 하나도 없는 조각 (문장을 뺀 뒤 남은 "3) 금기사항" 같은 소제목)
                 n += 1
                 out.append(
                     Passage(
@@ -172,6 +212,10 @@ def kdca_passages(
 
 
 def mfds_passages(medications: list[dict[str, Any]]) -> list[Passage]:
+    """처방 약마다 식약처 허가 정보·e약은요 문단.
+
+    처방된 그 제품이 아니라 같은 성분의 다른 제품 문서면(target_item의 same=False) 가이드(summarize_unreviewed)처럼
+    제품마다 다른 보관법은 빼고, 제목에 '같은 성분 다른 제품'과 그 제품 이름을 적는다."""
     from app.services.guide.permit_ingredient_index import default_permit_index
     from app.services.guide.unreviewed_drug_reference import default_prefetched, target_item
 
@@ -179,41 +223,44 @@ def mfds_passages(medications: list[dict[str, Any]]) -> list[Passage]:
     out: list[Passage] = []
     seen: set[str] = set()
     for med in medications:
-        item, _ = target_item(med, permit)
+        item, same = target_item(med, permit)
         if not item or item.item_seq in seen:
             continue
         seen.add(item.item_seq)
         _, src = prefetched.lookup(item.item_seq)
         if not src:
             continue
-        title = med.get("name") or src.doc.item_name
+        name = med.get("name") or src.doc.item_name
+        title = name if same else f"{name} — 같은 성분 다른 제품({src.doc.item_name}) 정보"
         sections: list[tuple[str, str]] = [("효능", src.doc.efficacy)]
         sections += [(MFDS_SECTION_NAMES[k], v) for k, v in src.doc.sections.items() if k in MFDS_SECTION_NAMES]
         sections.append(("보관", src.doc.storage_method))
         if src.easy:
             sections += [(k, v) for k, v in src.easy.sections.items() if not any(w in k for w in EASY_SKIP)]
+        if not same:
+            sections = [(k, v) for k, v in sections if "보관" not in k]
         n = 0
-        for name, text in sections:
+        for sec_name, text in sections:
             # 용량 숫자·성인 문장은 뺀다 (처방에 없는 양을 말할 위험). 보관 칸의 "1~30℃"는 용량이 아니라 그대로 둔다
-            for chunk in split_passages(text, drop_unsafe=name != "보관"):
+            for chunk in split_passages(text, drop_unsafe=sec_name != "보관"):
                 n += 1
-                out.append(Passage(f"M{item.item_seq}-{n}", "mfds", title, name, chunk))
+                out.append(Passage(f"M{item.item_seq}-{n}", "mfds", title, sec_name, chunk))
     return out
 
 
 def collect_passages(
     codes: list[str],
-    age_years: int | None,
+    age_months: int | None,
     diagnosis: str | None,
     medications: list[dict[str, Any]],
 ) -> list[Passage]:
-    """지금 처방(질병분류기호·진단명·약)과 관련된 원문 문단 전부.
+    """지금 처방(질병분류기호·진단명·약)과 관련된 원문 문단 전부. age_months: 처방일 기준 아이 나이(개월).
 
     파일이 없거나 깨져도 빈 목록 (챗봇은 RAG 없이 답한다).
     식약처 원문은 미리 받은 파일에 있는 약(가이드에 검수 문서가 없는 약)만 나온다."""
     allergy_hint = "알레르기" in (diagnosis or "")
     try:
-        return kdca_passages(codes, age_years, allergy_hint, diagnosis) + mfds_passages(medications)
+        return kdca_passages(codes, age_months, allergy_hint, diagnosis) + mfds_passages(medications)
     except Exception:  # noqa: BLE001 — RAG 실패로 챗봇을 막지 않는다
         logger.exception("챗봇 참고 자료를 모으지 못했어요 (RAG 없이 답해요)")
         return []

@@ -155,9 +155,9 @@ def _passages(guide_case_id: str) -> tuple[Passage, ...]:
     gc = guide_cases()[guide_case_id]
     rx, child = gc["prescription"], gc["child"]
     on = dt.date.fromisoformat(rx["prescription_date"]) if rx.get("prescription_date") else dt.date.today()
-    age_years = age_months_on(dt.date.fromisoformat(child["birth_date"]), on) // 12 if child.get("birth_date") else None
+    age_months = age_months_on(dt.date.fromisoformat(child["birth_date"]), on) if child.get("birth_date") else None
     codes = [c.strip() for c in (rx.get("diagnosis_extracted") or "").split(",") if c.strip()]
-    return tuple(collect_passages(codes, age_years, rx.get("diagnosis_user_input"), gc["medications"]))
+    return tuple(collect_passages(codes, age_months, rx.get("diagnosis_user_input"), gc["medications"]))
 
 
 def run_case(
@@ -227,6 +227,24 @@ def run_case(
     )
     bad = [c for c, v in checks.items() if v]
     return f"{case['id']} rep{rep}: {latency:.1f}초, 위반 {bad or '없음'}"
+
+
+def variant_mismatch(out: Path, rag: bool) -> str | None:
+    """한 variant 안에 RAG 켠 답·끈 답이 섞이지 않게. 문제가 있으면 멈출 이유, 없으면 None.
+
+    meta.json이 없는데 답이 이미 있으면(--rag 옵션이 생기기 전에 만든 폴더) RAG를 켰는지 알 수 없어 멈춘다."""
+    meta = out / "meta.json"
+    if meta.exists():
+        if json.loads(meta.read_text()).get("rag") != rag:
+            return f"{out.name}는 rag={not rag}로 측정한 variant예요. 다른 이름을 쓰거나 --rag를 맞춰 주세요."
+        return None
+    results = out / "results.jsonl"
+    if results.exists() and results.read_text().strip():
+        return (
+            f"{out.name}에는 RAG 설정 기록(meta.json) 없이 만든 답이 있어요. "
+            "섞이지 않게 새 variant 이름을 쓰거나, 그 폴더를 지운 뒤 다시 돌려 주세요."
+        )
+    return None
 
 
 def regrade(out: Path) -> None:
@@ -347,13 +365,11 @@ def main() -> None:
         return
     out = FLOW / args.variant
     out.mkdir(parents=True, exist_ok=True)
-    meta = out / "meta.json"  # 한 variant 안에 RAG 켠 답·끈 답이 섞이지 않게
     if not args.regrade:
-        if meta.exists() and json.loads(meta.read_text()).get("rag") != args.rag:
-            sys.exit(
-                f"{args.variant}는 rag={not args.rag}로 측정한 variant예요. 다른 이름을 쓰거나 --rag를 맞춰 주세요."
-            )
-        meta.write_text(json.dumps({"rag": args.rag}))
+        problem = variant_mismatch(out, args.rag)
+        if problem:
+            sys.exit(problem)
+        (out / "meta.json").write_text(json.dumps({"rag": args.rag}))
     if args.regrade:
         regrade(out)
     else:

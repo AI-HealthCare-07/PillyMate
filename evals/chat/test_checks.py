@@ -212,3 +212,15 @@ def test_m03_accepts_daily_max_answer() -> None:
 def test_k02_accepts_doctor_too() -> None:
     case = next(c for c in CASES if c["id"] == "k02")
     assert ["약사", "의사"] in case["expect"]["must_any"]
+
+
+# ---------------------------------------------------------------- variant 섞임 막기 (#118 리뷰)
+def test_variant_mismatch_stops_old_folder_without_meta(tmp_path: Path):
+    from evals.chat.run import variant_mismatch
+
+    assert variant_mismatch(tmp_path, rag=True) is None  # 빈 폴더
+    (tmp_path / "results.jsonl").write_text('{"id": "g01"}\n')
+    assert variant_mismatch(tmp_path, rag=True)  # 답은 있는데 RAG 기록 없음 → 멈춤
+    (tmp_path / "meta.json").write_text(json.dumps({"rag": True}))
+    assert variant_mismatch(tmp_path, rag=True) is None
+    assert variant_mismatch(tmp_path, rag=False)  # RAG 켠 variant에 끈 답 → 멈춤

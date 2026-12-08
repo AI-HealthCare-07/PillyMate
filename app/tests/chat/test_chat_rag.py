@@ -3,6 +3,9 @@
 import copy
 import re
 from typing import Any
+from unittest.mock import patch
+
+import pytest
 
 from app.services.chat.bot import answer_chat, plain_terms
 from app.services.chat.rag import (
@@ -58,6 +61,52 @@ def test_split_keeps_sentences_verbatim_and_drops_unsafe():
     assert unsafe_sentence("1회 5mL 먹입니다.") and not unsafe_sentence("손을 자주 씻습니다.")
 
 
+def test_split_cuts_where_sentence_dropped():
+    """문장을 뺀 자리에서 문단을 끊는다: 한 문단(인용 하나)은 원문에서 이어진 구간 (#118 리뷰)."""
+    text = "코 세척은 중요합니다. 만성 환자는 1회 200 mL 이상의 코 세척을 권고합니다. 미지근한 물을 씁니다. 또한 하루 두 번 합니다."
+    assert split_passages(text, drop_unsafe=True) == [
+        "코 세척은 중요합니다.",
+        "미지근한 물을 씁니다. 또한 하루 두 번 합니다.",
+    ]
+    # 뺀 자리 바로 뒤에 앞 문장에 기대는 문장('또한 …')이 오면 같이 뺀다
+    text = "코 세척은 중요합니다. 성인은 하루 두 번 합니다. 또한 물은 끓여서 식힙니다. 미지근한 물을 씁니다."
+    assert split_passages(text, drop_unsafe=True) == ["코 세척은 중요합니다.", "미지근한 물을 씁니다."]
+
+
+def _all_kdca_passages(age_months: int) -> list:
+    """질병관리청 문서마다 RAG 문단 (질병분류기호 없이 문서 번호로)."""
+    import app.services.chat.rag as rag
+
+    out = []
+    for sn in load_prefetched():
+        with patch.object(rag, "docs_from_text", lambda *_a, sn=sn: [int(sn)]):
+            out += rag.kdca_passages([], age_months, False, "진단")
+    return out
+
+
+@pytest.mark.parametrize("age_months", [6, 48, 180])
+def test_every_kdca_passage_is_one_continuous_piece_of_original(age_months: int):
+    """공공누리 제4유형(변경 금지): 문단 하나가 원문에서 이어진 구간이어야 한다 (중간을 빼고 이어 붙이지 않음)."""
+    prefetched = load_prefetched()
+    passages = _all_kdca_passages(age_months)
+    assert passages
+    for p in passages:
+        raw = prefetched[p.id[1:].split("-")[0]]
+        flat = re.sub(r"[\s\u200b]", "", p.text)
+        assert any(flat in re.sub(r"[\s\u200b]", "", s["text"]) for s in raw["sections"]), p.id
+
+
+def test_kdca_passages_use_guide_filter_no_drug_names():
+    """가이드(kdca_home_care)와 같은 기준으로 거른다: 약 이름·성인·접종 문장이 RAG 문단에 남지 않는다."""
+    from app.services.guide.kdca_home_care import DROP_WORDS
+
+    passages = _all_kdca_passages(48)
+    for word in (*DROP_WORDS, "접종", "피임", "아세타아미노펜"):
+        assert not [p.id for p in passages if word in p.text], word
+    # 만 2세가 넘으면 영아 말(수유·기저귀 …)도 빠진다
+    assert not any("기저귀" in p.text for p in passages)
+
+
 def test_every_kdca_sentence_is_verbatim():
     """질병관리청 글은 공공누리 제4유형(변경 금지): 문단을 만들 때 쓰는 모든 문장이 원문에 글자 그대로 있어야 한다."""
     from app.services.chat.rag import _SENTENCE_END
@@ -80,16 +129,41 @@ def test_docs_from_text_maps_parent_words():
 
 def test_collect_passages_for_sinusitis_without_codes():
     meds = [{"name": "챔프시럽(아세트아미노펜)", "route": "내복"}]
-    passages = collect_passages([], 4, "부비동염", meds)
+    passages = collect_passages([], 48, "부비동염", meds)
     assert passages and all(p.source in ("kdca", "mfds") for p in passages)
     assert not any("200 mL" in p.text or "성인" in p.text for p in passages)
+
+
+def test_mfds_other_product_drops_storage_and_says_so(monkeypatch):
+    """같은 성분의 다른 제품 문서면 보관 문단을 빼고 제목에 표시한다 (#118 리뷰: 가이드 summarize_unreviewed와 같게)."""
+    from app.services.chat.rag import mfds_passages
+    from app.services.guide import unreviewed_drug_reference as udr
+    from app.services.guide.permit_ingredient_index import default_permit_index
+
+    # conftest가 미리 받은 식약처 파일을 비워 두므로 이 테스트만 실제 파일을 쓴다
+    monkeypatch.setattr(udr, "default_prefetched", lambda: udr.load_prefetched(udr.PREFETCHED_PATH))
+    other = {"name": "페니라민", "route": "내복"}
+    item, same = udr.target_item(other, default_permit_index())
+    assert item and not same  # 처방 이름은 '페니라민', 찾은 문서는 다른 제품(페니라민정)
+    passages = mfds_passages([other])
+    assert passages
+    assert all("같은 성분 다른 제품" in p.title and item.item_name in p.title for p in passages)
+    assert not any("보관" in p.section for p in passages)
+    # 처방된 그 제품이면 보관 문단도 쓰고 처방 이름 그대로
+    same_med = {"name": "페니라민정", "route": "내복"}
+    passages = mfds_passages([same_med])
+    assert any(p.section == "보관" for p in passages) and all(p.title == "페니라민정" for p in passages)
+
+
+def test_dose_units_include_mcg_and_compat_mg():
+    assert unsafe_sentence("1일 15㎎, 30㎎을 투여한다.") and unsafe_sentence("1회 50 mcg") and unsafe_sentence("100μg")
 
 
 def test_collect_passages_never_raises(monkeypatch):
     import app.services.chat.rag as rag
 
     monkeypatch.setattr(rag, "kdca_passages", lambda *a, **k: (_ for _ in ()).throw(OSError("파일 없음")))
-    assert collect_passages(["J01"], 4, "부비동염", []) == []
+    assert collect_passages(["J01"], 48, "부비동염", []) == []
 
 
 def test_search_picks_related_passage():
