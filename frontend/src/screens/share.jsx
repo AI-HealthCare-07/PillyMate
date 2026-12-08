@@ -1,456 +1,393 @@
-import { useState } from 'react';
-import {
-  Copy, Share2, QrCode, Pill, Sunrise, Sun, Sunset,
-  CheckCircle, Circle, Users, UserRound, Baby, Mail
-} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle, Copy, KeyRound, Mail, UserRound, Users } from 'lucide-react';
 import QRCode from 'qrcode';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { SelectChip } from '../components/ui/misc.jsx';
+import { hasValidToken } from '../api/authSession.js';
+import { useSelectedChild } from '../state/selectedChild.jsx';
+import {
+  MAX_CAREGIVERS, acceptInvite, clearPendingInvite, createInvite, fetchCaregivers, fetchPendingInvites,
+  previewInvite, readInviteToken, removeCaregiver, revokeInvite, setCaregiverChildren,
+} from '../api/childShares.js';
+
+const card = 'flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5';
+
+/** '2026-12-09T17:20:00+09:00' → '12월 9일 오후 5:20' */
+const formatTime = (iso) =>
+  new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Seoul' }).format(new Date(iso));
+
+const namesOf = (children) => children.map((c) => c.name).join(', ');
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 아이 고르기 칩 — 1명 이상 */
+function ChildPicker({ items, selected, onChange, label }) {
+  const toggle = (id) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {items.map((c) => (
+        <SelectChip key={c.id} selected={selected.includes(c.id)} onClick={() => toggle(c.id)}>
+          {c.name}
+        </SelectChip>
+      ))}
+    </div>
+  );
+}
+
+// ================================================================== 주보호자: 초대 만들기·부보호자 관리
 
 export function ShareScreen({ back, onTab }) {
-  const [link, setLink] = useState('');
-  const [qr, setQr] = useState('');
-  const [message, setMessage] = useState('');
-  const [loading, setLoading] = useState(false);
+  const { childList } = useSelectedChild();
+  // 공유받은 아이(CAREGIVER)는 다시 공유할 수 없어요. 내가 등록한 아이만 골라요.
+  const myChildren = childList.filter((c) => c.role === 'OWNER');
+  const [selected, setSelected] = useState([]);
+  const [invite, setInvite] = useState(null); // 방금 만든 초대 { invite_id, invite_url, pin, expires_at, children, qr }
+  const [pending, setPending] = useState([]);
   const [caregivers, setCaregivers] = useState([]);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  async function createInvite() {
-    if (loading) return;
-    setLoading(true);
+  // 처음에는 모든 아이를 골라 둬요 (보통 한 가족의 아이를 함께 보니까요).
+  useEffect(() => {
+    setSelected((prev) => (prev.length ? prev : myChildren.map((c) => c.id)));
+  }, [myChildren.length]);
+
+  const reload = useCallback(async () => {
     try {
-      const url = window.location.origin + '/share/demo?invite=preview';
-      const image = await QRCode.toDataURL(url, {
-        width: 240,
-        margin: 4
-      });
-      setLink(url);
-      setQr(image);
-      setMessage('테스트용 초대 링크를 만들었어요.');
-    } catch {
-      setMessage('링크를 만들지 못했어요.');
+      const [p, c] = await Promise.all([fetchPendingInvites(), fetchCaregivers()]);
+      setPending(p);
+      setCaregivers(c);
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  useEffect(() => { reload(); }, [reload]);
+
+  const run = async (job) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await job();
+    } catch (e) {
+      setError(e.message);
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
-  }
+  };
 
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setMessage('초대 링크를 복사했어요.');
-    } catch {
-      setMessage('주소를 직접 복사해 주세요.');
-    }
-  }
+  const makeInvite = () => run(async () => {
+    const created = await createInvite(selected);
+    const qr = await QRCode.toDataURL(created.invite_url, { width: 240, margin: 4 });
+    setInvite({ ...created, qr });
+    await reload();
+  });
+
+  const cancelInvite = (inviteId) => run(async () => {
+    await revokeInvite(inviteId);
+    if (invite?.invite_id === inviteId) setInvite(null);
+    setMessage('초대를 취소했어요. 그 링크로는 이제 수락할 수 없어요.');
+    await reload();
+  });
+
+  const copy = async (text, what) => {
+    setMessage((await copyText(text)) ? `${what}를 복사했어요.` : `${what}를 직접 복사해 주세요.`);
+  };
+
+  const full = caregivers.length >= MAX_CAREGIVERS;
 
   return (
-    <AppShell tab="home" onTab={onTab}
-      header={<Header title="복약 일정 공유"
-        onBack={() => back('home')} />}>
+    <AppShell tab="home" onTab={onTab} header={<Header title="복약 일정 공유" onBack={() => back('home')} />}>
       <Body className="gap-5">
-
         <section className="rounded-2xl bg-brand-soft p-5">
-          <Users size={30} className="mb-3 text-brand" />
-          <h2 className="text-18 font-bold text-brand">
-            아이의 복약 일정을 함께 관리해요
-          </h2>
-          <p className="mt-2 text-14 text-muted">
-            가족과 돌봄 선생님을 초대해 보세요.
+          <Users size={30} className="mb-3 text-brand" aria-hidden />
+          <h2 className="text-18 font-bold text-brand">아이의 복약 일정을 함께 관리해요</h2>
+          <p className="mt-2 text-14 text-muted">가족이나 돌봄 선생님을 부보호자로 초대해 보세요. 고른 아이의 복약 일정을 보고 먹였어요를 체크할 수 있어요.</p>
+        </section>
+
+        {myChildren.length === 0 ? (
+          <p className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">
+            공유할 아이가 없어요. 내가 등록한 아이만 공유할 수 있어요.
           </p>
-        </section>
+        ) : (
+          <section className={card}>
+            <h2 className="text-17 font-bold">부보호자 초대</h2>
+            <div className="flex flex-col gap-2">
+              <p className="text-14 font-semibold">보여 줄 아이</p>
+              <ChildPicker items={myChildren} selected={selected} onChange={setSelected} label="보여 줄 아이 고르기" />
+            </div>
 
-        <section className="flex items-center gap-3 rounded-xl border border-line bg-surface p-4">
-          <div className="rounded-full bg-brand-soft p-3">
-            <Baby size={24} className="text-brand" />
-          </div>
-          <div>
-            <p className="text-17 font-bold">김지우</p>
-            <p className="text-13 text-muted">공유할 아이 (예시)</p>
-          </div>
-        </section>
+            <Button onClick={makeInvite} disabled={busy || selected.length === 0 || full}>
+              {busy ? '만드는 중...' : invite ? '새 초대 링크 만들기' : '초대 링크 만들기'}
+            </Button>
+            {full && <p className="text-14 text-muted">부보호자는 {MAX_CAREGIVERS}명까지 연결할 수 있어요. 새로 초대하려면 먼저 연결을 해제해 주세요.</p>}
 
-        <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5">
-          <h2 className="text-17 font-bold">부보호자 초대</h2>
+            {invite && (
+              <div className="flex flex-col gap-4 border-t border-line pt-4">
+                <p className="text-14 text-muted">
+                  {namesOf(invite.children)} · {formatTime(invite.expires_at)}까지 쓸 수 있어요 (1번만)
+                </p>
 
-          <Button onClick={createInvite} disabled={loading}>
-            {loading ? '생성 중...' :
-              link ? '초대 링크 다시 만들기' : '초대 링크 만들기'}
-          </Button>
+                <input readOnly value={invite.invite_url} aria-label="초대 링크" className="w-full rounded-lg border border-line bg-paper p-3 text-14" />
+                <Button onClick={() => copy(invite.invite_url, '초대 링크')}>
+                  <Copy size={18} aria-hidden /> 초대 링크 복사하기
+                </Button>
 
-          {link && (
-            <>
-              <input readOnly value={link}
-                aria-label="초대 링크"
-                className="w-full rounded-lg border border-line bg-paper p-3 text-14" />
+                <div className="flex flex-col items-center gap-2 rounded-xl bg-brand-soft p-4 text-center">
+                  <p className="flex items-center gap-1.5 text-14 font-semibold text-brand">
+                    <KeyRound size={16} aria-hidden /> 인증 PIN
+                  </p>
+                  <p className="font-mono text-32 font-bold tracking-[0.3em] text-brand" aria-label={`인증 PIN ${invite.pin.split('').join(' ')}`}>
+                    {invite.pin}
+                  </p>
+                  <p className="text-13 text-muted">
+                    PIN은 링크와 따로 (전화·문자로) 알려 주세요. 이 화면을 벗어나면 다시 볼 수 없어요.
+                  </p>
+                  <button type="button" className="min-h-11 text-14 font-semibold text-brand underline" onClick={() => copy(invite.pin, 'PIN')}>
+                    PIN 복사하기
+                  </button>
+                </div>
 
-              <Button onClick={copyLink}>
-                <Copy size={18} /> 초대 링크 복사하기
-              </Button>
+                <div className="flex flex-col items-center gap-3">
+                  <img src={invite.qr} alt="초대 QR코드 (PIN은 들어 있지 않아요)" width="200" height="200" />
+                  <a href={invite.qr} download="pillymate-invite.png" className="w-full rounded-xl border border-brand/30 p-3 text-center font-semibold text-brand">
+                    QR코드 저장하기
+                  </a>
+                </div>
 
-              <Button variant="secondary" onClick={() => {
-                setLink('');
-                setQr('');
-                setMessage('테스트 초대 표시를 지웠어요.');
-              }}>
-                초대 취소
-              </Button>
-            </>
-          )}
-
-          {message && (
-            <p role="status" className="text-14 text-brand">
-              {message}
-            </p>
-          )}
-        </section>
-
-        {qr && (
-          <section className="flex flex-col items-center gap-4 rounded-2xl border border-line bg-surface p-5">
-            <h2 className="text-17 font-bold">
-              QR코드로 초대하기
-            </h2>
-
-            <img src={qr} alt="테스트 초대 QR코드"
-              width="200" height="200" />
-
-            <a href={qr} download="pillymate-invite.png"
-              className="w-full rounded-xl border border-brand/30 p-3 text-center font-semibold text-brand">
-              QR코드 저장하기
-            </a>
-
-            <a href={link} target="_blank" rel="noreferrer"
-              className="text-14 font-semibold text-brand underline">
-              초대 화면 미리보기
-            </a>
+                <Button variant="secondary" onClick={() => cancelInvite(invite.invite_id)} disabled={busy}>
+                  이 초대 취소
+                </Button>
+              </div>
+            )}
           </section>
         )}
 
-        <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5">
+        {(message || error) && (
+          <p role={error ? 'alert' : 'status'} className={`text-14 ${error ? 'text-danger' : 'text-brand'}`}>{error || message}</p>
+        )}
+
+        {pending.filter((p) => p.invite_id !== invite?.invite_id).length > 0 && (
+          <section className={card}>
+            <h2 className="text-17 font-bold">아직 수락되지 않은 초대</h2>
+            {pending.filter((p) => p.invite_id !== invite?.invite_id).map((p) => (
+              <div key={p.invite_id} className="flex items-center gap-3 border-t border-line pt-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-15 font-semibold">{namesOf(p.children)}</p>
+                  <p className="text-13 text-muted">{formatTime(p.expires_at)}까지</p>
+                </div>
+                <button type="button" className="min-h-11 text-14 text-danger" onClick={() => cancelInvite(p.invite_id)} disabled={busy}>
+                  취소
+                </button>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <section className={card}>
           <div className="flex items-center justify-between">
-            <h2 className="text-17 font-bold">
-              연결된 부보호자
-            </h2>
-            <span className="text-14 text-muted">
-              {caregivers.length}/5명
-            </span>
+            <h2 className="text-17 font-bold">연결된 부보호자</h2>
+            <span className="text-14 text-muted">{caregivers.length}/{MAX_CAREGIVERS}명</span>
           </div>
-
-          {caregivers.length === 0 && (
-            <p className="py-3 text-center text-14 text-muted">
-              연결된 부보호자가 없어요.
-            </p>
-          )}
-
-          {caregivers.map(person => (
-            <div key={person.id}
-              className="flex items-center gap-3 border-t border-line pt-3">
-              <UserRound size={22} className="text-brand" />
-              <span className="flex-1 font-semibold">
-                {person.name}
-              </span>
-              <button type="button"
-                className="min-h-11 text-14 text-danger"
-                onClick={() => setCaregivers(prev =>
-                  prev.filter(item => item.id !== person.id)
-                )}>
-                연결 해제
-              </button>
-            </div>
+          {caregivers.length === 0 && <p className="py-3 text-center text-14 text-muted">연결된 부보호자가 없어요.</p>}
+          {caregivers.map((person) => (
+            <CaregiverRow key={person.guardian_id} person={person} myChildren={myChildren} busy={busy} run={run} reload={reload} setMessage={setMessage} />
           ))}
-
-          <button type="button"
-            disabled={caregivers.length >= 5}
-            className="text-13 text-muted underline disabled:opacity-40"
-            onClick={() => setCaregivers(prev => [
-              ...prev,
-              {
-                id: crypto.randomUUID(),
-                name: '테스트 보호자 ' + (prev.length + 1)
-              }
-            ])}>
-            테스트 부보호자 추가
-          </button>
         </section>
-
-        <p className="text-13 text-muted">
-          개발용 화면 · 실제 초대 및 복약 정보는 서버 연동 후 제공돼요.
-        </p>
-
       </Body>
     </AppShell>
   );
 }
 
-export function ShareDemoScreen() {
-  const [step, setStep] = useState(() =>
-    new URLSearchParams(window.location.search).has('invite')
-      ? 'invite' : 'schedule'
-  );
+/** 부보호자 한 명 — 보여 주는 아이, 아이 바꾸기, 연결 해제(한 번 더 눌러 확인) */
+function CaregiverRow({ person, myChildren, busy, run, reload, setMessage }) {
+  const [editing, setEditing] = useState(false);
+  const [picked, setPicked] = useState(person.children.map((c) => String(c.child_id)));
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
-  if (step === 'schedule') {
-    return <SharedMedicationPreview />;
-  }
+  const save = () => run(async () => {
+    await setCaregiverChildren(person.guardian_id, picked);
+    setEditing(false);
+    setMessage(`${person.name} 님에게 보여 줄 아이를 바꿨어요.`);
+    await reload();
+  });
+  const remove = () => run(async () => {
+    await removeCaregiver(person.guardian_id);
+    setMessage(`${person.name} 님과 연결을 해제했어요.`);
+    await reload();
+  });
 
   return (
-    <main style={{
-      minHeight: '100dvh',
-      background: '#FAF8F1',
-      color: '#30352B'
-    }}>
-      <div className="mx-auto flex max-w-lg flex-col gap-5 p-5 pt-8">
-
-        <header className="flex items-center gap-2 text-brand">
-          <Pill size={28} />
-          <h1 className="text-28 font-bold">PillyMate</h1>
-        </header>
-
-        <section className="flex flex-col items-center gap-4 rounded-2xl bg-brand-soft p-7 text-center">
-          {step === 'accepted'
-            ? <CheckCircle size={48} className="text-brand" />
-            : <Mail size={48} className="text-brand" />}
-
-          <h2 className="text-24 font-bold text-brand">
-            {step === 'accepted'
-              ? '초대 수락 완료!'
-              : '공동 양육자로 초대받았어요!'}
-          </h2>
-
-          <p className="text-15 text-muted">
-            아이의 복약 일정을 함께 관리해 보세요.
-          </p>
-        </section>
-
-        <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5">
-          <h2 className="text-17 font-bold">
-            함께할 수 있는 기능
-          </h2>
-
-          {[
-            '아이의 복약 일정 확인',
-            '약별 복약 완료 체크',
-            '복약 기록 공유'
-          ].map(item => (
-            <div key={item} className="flex items-center gap-3">
-              <CheckCircle size={20} className="text-brand" />
-              <span className="text-15">{item}</span>
-            </div>
-          ))}
-        </section>
-
-        {step === 'invite' && (
-          <>
-            <Button onClick={() => setStep('confirm')}>
-              로그인하고 초대 수락하기
-            </Button>
-            <p className="text-center text-14 text-muted">
-              초대를 수락하려면 로그인이 필요해요.
-            </p>
-          </>
-        )}
-
-        {step === 'confirm' && (
-          <>
-            <p className="rounded-xl bg-brand-soft p-4 text-14 text-brand">
-              테스트용 로그인 완료 상태입니다.
-              실제 로그인은 연동 예정이에요.
-            </p>
-            <Button onClick={() => setStep('accepted')}>
-              초대 수락하기
-            </Button>
-          </>
-        )}
-
-        {step === 'accepted' && (
-          <Button onClick={() => setStep('schedule')}>
-            복약 일정 확인하기
-          </Button>
-        )}
-
-        <p className="text-center text-13 text-muted">
-          개발용 미리보기 · 실제 계정 연결은 이루어지지 않아요.
-        </p>
-
+    <div className="flex flex-col gap-3 border-t border-line pt-3">
+      <div className="flex items-center gap-3">
+        <UserRound size={22} className="text-brand" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">{person.name}</p>
+          <p className="text-13 text-muted">{namesOf(person.children)}</p>
+        </div>
+        <button type="button" className="min-h-11 px-1 text-14 text-brand" aria-label={`${person.name} 님에게 보여 줄 아이 바꾸기`} aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
+          {editing ? '닫기' : '볼 아이 바꾸기'}
+        </button>
+        <button
+          type="button"
+          className="min-h-11 px-1 text-14 text-danger"
+          aria-label={confirmRemove ? `${person.name} 님 연결 해제 확인` : `${person.name} 님 연결 해제`}
+          onClick={() => (confirmRemove ? remove() : setConfirmRemove(true))}
+          onBlur={() => setConfirmRemove(false)}
+          disabled={busy}
+        >
+          {confirmRemove ? '한 번 더 누르면 해제' : '연결 해제'}
+        </button>
       </div>
-    </main>
+      {editing && (
+        <div className="flex flex-col gap-3 rounded-xl bg-paper p-3">
+          <ChildPicker items={myChildren} selected={picked} onChange={setPicked} label={`${person.name} 님에게 보여 줄 아이`} />
+          <Button className="h-11" onClick={save} disabled={busy || picked.length === 0}>저장</Button>
+          {picked.length === 0 && <p className="text-13 text-muted">모두 빼려면 연결 해제를 눌러 주세요.</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
-function SharedMedicationPreview() {
-  const [taken, setTaken] = useState([]);
+// ================================================================== 링크를 받은 사람: 로그인 → PIN 입력 → 수락
 
-  const slots = [
-    { id: 'morning', name: '아침', time: '08:00', Icon: Sunrise },
-    { id: 'lunch', name: '점심', time: '12:30', Icon: Sun },
-    { id: 'evening', name: '저녁', time: '18:30', Icon: Sunset },
-  ];
+/**
+ * /invite#토큰 — 아이 목록 Provider 밖에서 그려요(로그인 전에 열면 목록 요청이 401이 되어 로그인 화면으로 튕기지 않게).
+ * 로그인하지 않았으면 토큰을 이 탭에 저장해 두고 로그인 화면으로 가요. 로그인하면 이 화면으로 돌아와요(auth.jsx).
+ */
+export function InviteScreen() {
+  const [token] = useState(readInviteToken);
+  const loggedIn = hasValidToken();
+  const [info, setInfo] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+  const [locked, setLocked] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState(null);
 
-  const medications = [
-    { id: 'a', name: '처방약 A', dose: '1포' },
-    { id: 'b', name: '처방약 B', dose: '5mL' },
-  ];
+  useEffect(() => {
+    if (!token) {
+      setLoadError('초대 링크를 찾을 수 없어요. 보호자에게 링크를 다시 받아 주세요.');
+      return undefined;
+    }
+    if (!loggedIn) return undefined;
+    let alive = true;
+    previewInvite(token)
+      .then((data) => alive && setInfo(data))
+      .catch((e) => {
+        if (!alive) return;
+        if (e.status === 401) window.location.replace('/login?reason=expired');
+        else {
+          if (e.status === 404 || e.status === 410) clearPendingInvite();
+          setLoadError(e.message);
+        }
+      });
+    return () => { alive = false; };
+  }, [token, loggedIn]);
 
-  const today = new Intl.DateTimeFormat('ko-KR', {
-    month: 'long',
-    day: 'numeric',
-    weekday: 'long',
-    timeZone: 'Asia/Seoul',
-  }).format(new Date());
+  const submit = async () => {
+    if (saving || pin.length !== 6) return;
+    setSaving(true);
+    setError('');
+    try {
+      const result = await acceptInvite(token, pin);
+      clearPendingInvite();
+      setDone(result);
+    } catch (e) {
+      if (e.status === 401) {
+        window.location.replace('/login?reason=expired');
+        return;
+      }
+      setError(e.message);
+      setPin('');
+      if (e.status === 410) {
+        setLocked(true);
+        clearPendingInvite();
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  function toggleDose(key) {
-    setTaken(prev =>
-      prev.includes(key)
-        ? prev.filter(item => item !== key)
-        : [...prev, key]
+  const shell = (content) => (
+    <AppShell tab="home" onTab={() => {}} showTabs={false} showTopBar={false} header={<Header title="PillyMate 공유 초대" />}>
+      <div className="flex min-w-0 flex-col gap-5 px-5 pb-10 pt-1 lg:px-0 lg:pt-4">{content}</div>
+    </AppShell>
+  );
+
+  const banner = (Icon, title, sub) => (
+    <section className="flex flex-col items-center gap-3 rounded-2xl bg-brand-soft p-7 text-center">
+      <Icon size={44} className="text-brand" aria-hidden />
+      <h2 className="text-22 font-bold text-brand">{title}</h2>
+      {sub && <p className="text-15 text-muted">{sub}</p>}
+    </section>
+  );
+
+  if (loadError) {
+    return shell(<p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{loadError}</p>);
+  }
+
+  if (done) {
+    return shell(
+      <>
+        {banner(CheckCircle, '초대 수락 완료!', `${done.inviter_name} 님이 공유한 ${namesOf(done.children)}의 복약 일정을 함께 볼 수 있어요.`)}
+        <Button onClick={() => window.location.replace('/children')}>복약 일정 보러 가기</Button>
+      </>,
     );
   }
 
-  return (
-    <main style={{
-      minHeight: '100dvh',
-      background: '#FAF8F1',
-      color: '#30352B'
-    }}>
-      <div style={{
-        maxWidth: 480,
-        margin: '0 auto',
-        padding: '24px 20px 36px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 18
-      }}>
-        <header style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          color: '#65754D'
-        }}>
-          <Pill size={28} />
-          <h1 style={{ fontSize: 26, fontWeight: 800 }}>
-            PillyMate
-          </h1>
-        </header>
+  if (!loggedIn) {
+    return shell(
+      <>
+        {banner(Mail, '공동 양육자로 초대받았어요!', '아이의 복약 일정을 함께 관리해 보세요.')}
+        <Button onClick={() => window.location.assign('/login')}>로그인하고 초대 수락하기</Button>
+        <p className="text-center text-14 text-muted">계정이 없으면 로그인 화면에서 회원가입할 수 있어요. 로그인하면 이 화면으로 돌아와요.</p>
+      </>,
+    );
+  }
 
-        <section style={{
-          background: '#E8EDDF',
-          borderRadius: 20,
-          padding: 22
-        }}>
-          <p style={{ fontSize: 14, color: '#68745C' }}>
-            보호자가 공유한 복약 일정
-          </p>
-          <h2 style={{
-            fontSize: 25,
-            fontWeight: 800,
-            color: '#435537',
-            margin: '8px 0'
-          }}>
-            지우의 복약 일정
-          </h2>
-          <p style={{ fontSize: 15 }}>{today}</p>
-        </section>
+  if (!info) return shell(<p role="status" className="py-10 text-center text-15 text-muted">초대 내용을 불러오고 있어요.</p>);
 
-        <p style={{ fontSize: 13, color: '#68745C' }}>
-          개발용 예시 일정 · 실제 복약 기록이 아닙니다.
-        </p>
+  return shell(
+    <>
+      {banner(Mail, '공동 양육자로 초대받았어요!', `${info.inviter_name} 님이 ${namesOf(info.children)}의 복약 일정을 공유했어요.`)}
 
-        {slots.map(({ id, name, time, Icon }) => (
-          <section key={id} style={{
-            background: '#FFFFFF',
-            borderRadius: 20,
-            padding: 20,
-            border: '1px solid #EAEAE4'
-          }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              paddingBottom: 15,
-              borderBottom: '1px solid #EAEAE4'
-            }}>
-              <Icon size={25} color="#B68D43" />
-              <h2 style={{ fontSize: 20, fontWeight: 700 }}>
-                {name}
-              </h2>
-              <span style={{
-                marginLeft: 'auto',
-                color: '#777777',
-                fontSize: 16
-              }}>
-                {time}
-              </span>
-            </div>
+      <section className={card}>
+        <label htmlFor="invite-pin" className="text-17 font-bold">인증 PIN 6자리</label>
+        <p className="text-14 text-muted">초대한 보호자에게 따로 받은 숫자 6자리를 넣어 주세요.</p>
+        <input
+          id="invite-pin"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          value={pin}
+          disabled={locked}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'invite-pin-error' : undefined}
+          className="h-14 w-full rounded-lg border border-line bg-paper text-center font-mono text-24 tracking-[0.4em]"
+          placeholder="000000"
+        />
+        {error && <p id="invite-pin-error" role="alert" className="text-14 text-danger">{error}</p>}
+      </section>
 
-            {medications.map(med => {
-              const key = id + '-' + med.id;
-              const completed = taken.includes(key);
-
-              return (
-                <div key={key} style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  paddingTop: 18
-                }}>
-                  <div style={{ minWidth: 0 }}>
-                    <p style={{
-                      fontSize: 17,
-                      fontWeight: 700,
-                      overflowWrap: 'anywhere'
-                    }}>
-                      {med.name}
-                    </p>
-                    <p style={{
-                      fontSize: 14,
-                      color: '#777777',
-                      marginTop: 4
-                    }}>
-                      1회 {med.dose}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    aria-pressed={completed}
-                    aria-label={name + ' ' + med.name + ' ' +
-                      (completed ? '복약 완료 취소' : '먹였어요')}
-                    onClick={() => toggleDose(key)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6,
-                      minHeight: 48,
-                      minWidth: 112,
-                      padding: '12px 14px',
-                      border: 0,
-                      borderRadius: 12,
-                      background: completed ? '#E8EDDF' : '#65754D',
-                      color: completed ? '#536B40' : '#FFFFFF',
-                      fontSize: 15,
-                      fontWeight: 700,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {completed
-                      ? <CheckCircle size={17} />
-                      : <Circle size={17} />}
-                    {completed ? '복약 완료' : '먹였어요'}
-                  </button>
-                </div>
-              );
-            })}
-          </section>
-        ))}
-
-        <p style={{
-          textAlign: 'center',
-          color: '#777777',
-          fontSize: 13,
-          lineHeight: 1.7
-        }}>
-          아이에게 약을 먹인 후 버튼을 눌러주세요.
-        </p>
-      </div>
-    </main>
+      <Button onClick={submit} disabled={locked || saving || pin.length !== 6}>
+        {saving ? '확인 중...' : '초대 수락하기'}
+      </Button>
+      <p className="text-center text-13 text-muted">{formatTime(info.expires_at)}까지 쓸 수 있는 1회용 초대예요.</p>
+    </>,
   );
 }
