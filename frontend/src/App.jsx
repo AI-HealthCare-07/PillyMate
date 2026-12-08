@@ -3,6 +3,7 @@ import { ChatProvider } from './state/chat.jsx';
 import { useCallback, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { hasValidToken, readToken, guardianIdOf } from './api/authSession.js';
+import { syncPushSubscription } from './api/webPush.js';
 import { LoginScreen } from './screens/auth.jsx';
 import { ChildAddScreen, ChildEditScreen, ChildListScreen } from './screens/children.jsx';
 import { ReadingScreen, UploadScreen } from './screens/upload.jsx';
@@ -82,6 +83,16 @@ function useReloadRestoredPageWhenSignedOut() {
   }, []);
 }
 
+/**
+ * 로그인한 계정이 바뀔 때마다, 이 기기에 알림 구독이 있으면 지금 계정으로 서버에 다시 알려요.
+ * 같은 기기에서 계정이 바뀌었거나 서버 기록이 사라졌어도 알림이 맞는 사람에게 가요. 새로 구독하지는 않아요.
+ */
+function useSyncPushSubscription(guardianId) {
+  useEffect(() => {
+    if (guardianId && hasValidToken()) syncPushSubscription();
+  }, [guardianId]);
+}
+
 export default function App() {
   useReloadRestoredPageWhenSignedOut();
   const navigate = useNavigate();
@@ -89,6 +100,7 @@ export default function App() {
   const chatSession = pathname === '/login'
     ? 'logged-out'
     : guardianIdOf() || 'anonymous';
+  useSyncPushSubscription(pathname === '/login' ? null : guardianIdOf());
   const go = useCallback(
     (key, state, { replace = false } = {}) => {
       navigate(ROUTES[key]?.path ?? '/', { state, replace });
