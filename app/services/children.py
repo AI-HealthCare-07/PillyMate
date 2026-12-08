@@ -20,7 +20,7 @@ from app.models.prescriptions import Prescription
 
 logger = logging.getLogger(__name__)
 
-CHILD_AGE_LIMIT = 18  # 만 18세 미만만 등록 (11/24 결정)
+CHILD_AGE_LIMIT = 19  # 만 19세 미만만 등록 (12/4 결정, NFR-SEC-006)
 WEIGHT_MIN_KG = 0.5
 WEIGHT_MAX_KG = 150.0
 
@@ -28,7 +28,7 @@ WEIGHT_MAX_KG = 150.0
 MISSING_NAME_MESSAGE = "필수 항목을 입력해 주세요: name"
 MISSING_BIRTH_DATE_MESSAGE = "필수 항목을 입력해 주세요: birth_date"
 CONSENT_REQUIRED_MESSAGE = "보호자 동의 3가지에 모두 동의해 주세요."
-CHILD_TOO_OLD_MESSAGE = "만 18세 미만 자녀만 등록할 수 있어요."
+CHILD_TOO_OLD_MESSAGE = "만 19세 미만 자녀만 등록할 수 있어요."
 FUTURE_BIRTH_MESSAGE = "생년월일을 다시 확인해 주세요."
 WEIGHT_RANGE_MESSAGE = "체중은 0.5~150kg 사이로 입력해 주세요."
 DUPLICATE_CHILD_MESSAGE = "이미 등록된 아이가 있어요."

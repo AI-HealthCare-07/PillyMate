@@ -570,7 +570,7 @@ export function LoginScreen({ go }) {
                 </fieldset>
 
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:items-start sm:gap-3">
-                  {/* 아이 추가 화면과 같은 날짜 칸(YYYY / MM / DD 직접 입력 + 달력). 보호자라 아이 나이 제한(2000년 이후·만 18세 미만)은 쓰지 않아요. */}
+                  {/* 아이 추가 화면과 같은 날짜 칸(YYYY / MM / DD 직접 입력 + 달력). 보호자라 아이 나이 제한(2000년 이후·만 19세 미만)은 쓰지 않아요. */}
                   <fieldset disabled={loading} className="min-w-0">
                     <DateField
                       label="생년월일"
