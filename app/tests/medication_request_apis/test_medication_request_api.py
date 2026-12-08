@@ -87,6 +87,8 @@ def test_storage_only_from_printed_text() -> None:
     assert build_item(med(usage="1일 3회 식후, 냉장보관"), START).storage == "냉장보관"
     assert build_item(med(storage="실온 보관"), START).storage == "실온 보관"
     assert build_item(med(), START).storage is None
+    # 교사에게 가는 의뢰서에 '냉장보관'으로 뜻이 반대로 나가지 않는다 (#127 리뷰)
+    assert build_item(med(usage="1일 3회 식후, 냉장보관하지 마세요"), START).storage == "냉장 금지"
 
 
 def test_unknown_form_and_days_stay_null() -> None:
