@@ -38,7 +38,7 @@ erDiagram
         bigint child_id PK "AUTO_INCREMENT"
         bigint guardian_id FK "IDX, NOT NULL"
         varchar(50) name "NOT NULL"
-        date birth_date "만 18세 미만, NOT NULL"
+        date birth_date "만 19세 미만, NOT NULL"
         varchar(10) gender "MALE 또는 FEMALE, NULL(미선택)"
         decimal(5,2) weight_kg "CHECK(0.5~150.0), NULL"
         text allergies "NULL"
@@ -148,7 +148,7 @@ erDiagram
 | `child_id` | `BIGINT` | `PK`, `AUTO_INCREMENT` | N | 자녀 고유 ID |
 | `guardian_id` | `BIGINT` | `FK (GUARDIAN)`, `INDEX` | N | 보호자 ID (`ON DELETE CASCADE`) |
 | `name` | `VARCHAR(50)` | - | N | 자녀 이름 |
-| `birth_date` | `DATE` | - | N | 생년월일 (만 18세 미만 미성년자만 허용) |
+| `birth_date` | `DATE` | - | N | 생년월일 (만 19세 미만 미성년자만 허용) |
 | `gender` | `VARCHAR(10)` | - | Y | 성별 `MALE` / `FEMALE` (선택, 미선택은 `NULL`. v1.2 추가, 마이그레이션 7) |
 | `weight_kg` | `DECIMAL(5,2)` | `CHECK (0.5 ~ 150.0)` | Y | 체중(kg), 가이드 참고용 |
 | `allergies` | `TEXT` | - | Y | 알레르기 정보 |

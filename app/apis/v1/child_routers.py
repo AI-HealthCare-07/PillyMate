@@ -10,7 +10,7 @@ child_router = APIRouter(prefix="/children", tags=["children"])
 
 @child_router.post("", response_model=ChildResponse, status_code=status.HTTP_201_CREATED)
 async def register_child(guardian: CurrentGuardian, data: ChildCreateRequest) -> ChildResponse:
-    """3. 자녀 등록 — 보호자 동의(consent_agreed=true)가 있어야 하고, 만 18세 미만만 등록한다."""
+    """3. 자녀 등록 — 보호자 동의(consent_agreed=true)가 있어야 하고, 만 19세 미만만 등록한다."""
     return to_child_response(await create_child(guardian, data))
 
 

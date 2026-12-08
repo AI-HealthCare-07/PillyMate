@@ -122,7 +122,7 @@ function validate({ name, birth, weight }) {
 
 /**
  * 아이 추가·편집 공통 폼. 저장하면 onSave(입력값)를 부르고 목록으로 돌아가요.
- * extraValidate는 화면별로 더 확인할 규칙이에요(예: 만 18세 미만 — 아이 추가는 항상, 편집은 생년월일을 바꿨을 때만).
+ * extraValidate는 화면별로 더 확인할 규칙이에요(예: 만 19세 미만 — 아이 추가는 항상, 편집은 생년월일을 바꿨을 때만).
  * findDuplicate(입력값)는 이름·생년월일이 같은 다른 아이들(배열)을 찾아요. 있으면 저장하지 않고 '이미 등록된 아이가 있어요'를 띄워요.
  * 목록이 오래돼 화면에서 못 찾았어도 서버가 409를 주면 같은 안내를 띄워요.
  * '기존 아이 정보 수정하기'는 같은 아이가 딱 한 명일 때만 그 아이 편집으로, 여러 명(예전 중복)이거나 모르면 아이 목록으로 가요.
@@ -349,7 +349,7 @@ export function ChildAddScreen(props) {
   );
 }
 
-/** 아이 추가 연령 — 만 18세 미만만 등록해요(API 명세 3번, 문구는 명세 8절 그대로). */
+/** 아이 추가 연령 — 만 19세 미만만 등록해요(API 명세 v2.0 3번). */
 function validateNewChildAge({ birth }) {
   const age = fullAge(parseBirth(birth));
   return age !== null && age >= CHILD_AGE_LIMIT ? { birth: `만 ${CHILD_AGE_LIMIT}세 미만 자녀만 등록할 수 있어요.` } : {};
@@ -378,7 +378,7 @@ export function ChildEditScreen(props) {
       : `${child.name}의 정보를 삭제했어요.`;
     props.go('children', { notice }, { replace: true });
   };
-  // 등록 뒤 시간이 지나 만 18세가 된 아이도 다른 항목은 고칠 수 있게, 생년월일을 바꿨을 때만 나이를 확인해요.
+  // 등록 뒤 시간이 지나 만 19세가 된 아이도 다른 항목은 고칠 수 있게, 생년월일을 바꿨을 때만 나이를 확인해요.
   const validateEditedAge = (values) =>
     String(values.birth).trim() === child.birth.replaceAll('.', '-') ? {} : validateNewChildAge(values);
   return (

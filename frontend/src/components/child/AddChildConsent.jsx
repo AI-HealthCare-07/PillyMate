@@ -14,8 +14,8 @@ import { Collapse } from '../ui/Collapse.jsx';
 // 지금 API(POST /children)는 버전을 받지 않아서 서버로 보내지 않아요. 버전별 동의 기록은 백엔드 협의가 필요해요.
 export const CONSENT_VERSION = 'draft-2026-11';
 
-// 자녀 등록 연령 — API 명세 0절·11절(11/24 결정): 만 18세 미만만 등록, 14세로 나누지 않고 같은 동의 흐름.
-export const CHILD_AGE_LIMIT = 18;
+// 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
+export const CHILD_AGE_LIMIT = 19;
 
 /**
  * 필수 동의 3가지 (API 명세 USER-003).

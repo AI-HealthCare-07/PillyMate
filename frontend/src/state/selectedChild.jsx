@@ -81,7 +81,7 @@ const kgOf = (text) => {
 
 /**
  * 편집 폼 값 → 자녀 수정 요청 본문(PATCH /children/{id}). 지금 정보와 달라진 항목만 넣어요.
- * 생년월일을 그대로 두면 보내지 않아서, 등록 뒤 만 18세가 된 아이도 체중·알레르기는 고칠 수 있어요.
+ * 생년월일을 그대로 두면 보내지 않아서, 등록 뒤 만 19세가 된 아이도 체중·알레르기는 고칠 수 있어요.
  * 비운 체중·알레르기·특이사항은 null로 보내 서버에서도 비워요.
  */
 export function toChildUpdateRequest({ name, gender, birth, weight, allergies, note }, current) {
