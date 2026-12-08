@@ -95,6 +95,34 @@ def test_bad_case_file_names_the_case(tmp_path, case, message):
         gap.load_cases(path)
 
 
+@pytest.mark.parametrize("num", ["1", "001", "1a", "26번"])
+def test_case_number_must_be_two_digits(tmp_path, num):
+    """'1'로 적으면 '01번 건이 없음'으로 멈춰 원인을 찾기 어렵다. 읽을 때 건 번호 모양을 먼저 본다 (#128 리뷰)."""
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps({num: {"age_months": 7, "diagnosis": "x"}}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=f"건 번호 '{num}'"):
+        gap.load_cases(path)
+
+
+def test_case_not_in_the_set_stops(tmp_path):
+    """파일에만 있는 건 번호(오타 '26' 등)는 조용히 무시하지 않고 멈춘다 (#128 리뷰)."""
+    cases = {"01": {"age_months": 7, "diagnosis": "x"}, "26": {"age_months": 12, "diagnosis": "y"}}
+    with pytest.raises(ValueError, match="세트에 없는 건 번호: 26"):
+        gap.check_cases_used(cases, {"01"})
+    gap.check_cases_used(cases, {"01", "26"})
+    gap.check_cases_used({}, {"01"})  # --cases 없으면 보지 않는다
+
+    with pytest.raises(ValueError, match="세트에 없는 건 번호: 01, 26"):
+        gap.collect(tmp_path, cases=cases)  # 응답이 하나도 없는 폴더
+
+
+def test_haiku_tool_stops_on_case_not_in_the_set():
+    cases = {**gap.load_cases(CASES_5TH), "26": {"age_months": 12, "diagnosis": "y"}}
+    with pytest.raises(ValueError, match="세트에 없는 건 번호: 26"):
+        haiku_tool.documents(gap.ROOT / "ocr/tests/clova_responses_pediatric_5th", cases)
+
+
 def test_birth_date_on_a_short_month_end():
     """3월 31일에서 1개월 전은 2월 말일이다 (없는 날짜로 깨지지 않게)."""
     child, _, _ = gap.fake_rows(RESULT, "PRESCRIPTION", dt.date(2026, 3, 31), {"age_months": 1, "diagnosis": "x"})

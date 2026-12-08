@@ -151,6 +151,7 @@ def documents(responses_dir: Path, cases: dict[str, Any] | None = None) -> list[
         rx_date = gap.build_result_from_fields(saved["fields"], saved["source_type"]).get("prescription_date")
         date = gap.dt.date.fromisoformat(rx_date) if rx_date else None
         out += [(rx_path, date, case), (bag, date, case)]
+    gap.check_cases_used(cases or {}, {path.name.split("_")[1] for path, _, _ in out})
     return out
 
 

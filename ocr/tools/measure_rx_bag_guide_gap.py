@@ -20,6 +20,7 @@
 
 같은 번호의 rx3_NN·bag3_NN에는 같은 가짜 아이·처방일·병명 입력을 넣어, 처방전·약봉투 차이만 남게 한다.
 --cases가 없으면 모든 건에 같은 가짜 아이(CHILD)·병명(DIAGNOSIS_INPUT)을, 있으면 건 번호(NN)마다 그 나이·병명을 넣는다.
+--cases에서는 몸무게를 비운다(세트에 몸무게가 없다). 그래서 몸무게 기반 안내(해열제 mg/kg 문장 등)는 이 측정 범위 밖이다.
 약 짝짓기는 이름(merge._norm_name) 유사도로 하고, 0.6 미만이거나 1등·2등 차이가 0.05 미만이면 '판단 보류'로 둔다.
 
 개발용 측정 도구다. app/ 코드는 읽기만 한다. ocr 패키지(run_ocr)는 이 파일을 import하지 않는다.
@@ -110,11 +111,15 @@ def load_cases(path: Path | None) -> dict[str, CaseInput]:
 
     건마다 age_months는 정수, diagnosis는 빈 글자가 아니어야 한다. 세트의 samples.json은 만 1세 이상이면
     age_months가 null이라 그대로 옮기면 틀린다. 틀리면 건 번호를 넣은 ValueError.
+    건 번호는 사진 파일 이름(rx5_01_…)과 같은 두 자리 숫자여야 한다. '1'로 적으면 '01번 건이 없음'으로 멈춰
+    원인을 찾기 어렵다 (#128 리뷰). 세트에 없는 번호는 다 돈 뒤 check_cases_used가 잡는다.
     """
     if not path:
         return {}
     cases = json.loads(path.read_text(encoding="utf-8"))
     for num, case in cases.items():
+        if not re.fullmatch(r"\d{2}", num):
+            raise ValueError(f"{path.name}: 건 번호 {num!r}는 두 자리 숫자여야 함 (예: '01')")
         age, diagnosis = case.get("age_months"), case.get("diagnosis")
         if not isinstance(age, int) or isinstance(age, bool) or age < 0:
             raise ValueError(f"{path.name} {num}번 건: age_months는 0 이상의 정수여야 함 (지금 {age!r})")
@@ -319,6 +324,13 @@ def case_for(cases: dict[str, CaseInput], num: str) -> CaseInput | None:
     return cases[num]
 
 
+def check_cases_used(cases: dict[str, CaseInput], used: set[str]) -> None:
+    """--cases 파일에만 있는 건 번호(오타 '26' 등)가 있으면 멈춘다. 조용히 무시하면 그 건을 쟀다고 잘못 읽는다 (#128 리뷰)."""
+    unused = sorted(set(cases) - used)
+    if unused:
+        raise ValueError(f"--cases 파일에 세트에 없는 건 번호: {', '.join(unused)}")
+
+
 def collect(
     responses_dir: Path, references_out: dict | None = None, cases: dict[str, CaseInput] | None = None
 ) -> dict[str, Any]:
@@ -348,6 +360,7 @@ def collect(
                 "held": held,
             }
         )
+    check_cases_used(cases or {}, {p["pair"] for p in pairs_out})
     return {"responses_dir": str(responses_dir), "fields": FIELDS, "pairs": pairs_out}
 
 
@@ -395,7 +408,11 @@ def main() -> None:
     ap.add_argument("--json", type=Path, help="쌍별 결과 전체 (참고자료 글자 포함)")
     ap.add_argument("--markdown", type=Path, help="요약 표")
     ap.add_argument("--inputs-json", type=Path, help="문서별 가이드 입력 (LLM 비교 도구가 같은 입력을 쓰는지 확인용)")
-    ap.add_argument("--cases", type=Path, help="건 번호별 나이·병명 JSON (예: ocr/tests/cases_pediatric_5th.json)")
+    ap.add_argument(
+        "--cases",
+        type=Path,
+        help="건 번호별 나이·병명 JSON (예: ocr/tests/cases_pediatric_5th.json). 몸무게는 비워서 몸무게 기반 안내는 비교하지 않음",
+    )
     args = ap.parse_args()
     inputs: dict[str, Any] = {}
     data = collect(args.responses_dir, inputs, load_cases(args.cases))
