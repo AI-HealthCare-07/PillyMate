@@ -265,10 +265,17 @@ class TestChildInviteAPI(TestCase):
 
         last = await accept(token, helper, wrong)  # 5번째
         assert last.status_code == 410 and "PIN" in last.json()["detail"]
-        # 잠긴 뒤에는 맞는 PIN도, 미리보기도 안 된다. 보낸 초대 목록에는 남지만 주보호자가 새로 만들면 된다
+        # 잠긴 뒤에는 맞는 PIN도, 미리보기도 안 된다
         assert (await accept(token, helper, pin)).status_code == 410
         assert (await preview(token, helper)).status_code == 410
         assert await shared_ids(helper) == []
+        # 잠긴 초대는 보낸 초대 목록에 안 나오고, 대기 초대 수(5개)도 차지하지 않는다 (#125 리뷰)
+        assert (await send("GET", "/caregivers/invites", headers=owner)).json() == []
+        for _ in range(5):
+            await make_invite(child_id, owner)
+        assert (await create_invite(child_id, owner)).status_code == 409  # 쓸 수 있는 초대 5개가 다 참
+        # 다음 확인을 위해 방금 만든 5개는 치운다
+        await ChildInvite.filter(accepted_at__isnull=True, revoked_at__isnull=True).update(revoked_at=now())
 
         # 새 초대는 새 PIN으로 바로 된다
         assert (await accept(await make_invite(child_id, owner), helper)).status_code == 200

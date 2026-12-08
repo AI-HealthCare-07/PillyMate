@@ -97,8 +97,16 @@ def invite_url(token: str) -> str:
 
 
 def _pending(inviter_id: int):  # type: ignore[no-untyped-def]
+    """아직 쓸 수 있는 초대. PIN을 5번 틀려 잠긴 초대는 빼서, 목록에 안 나오고 대기 초대 수(5개)도 차지하지 않는다 (#125 리뷰).
+
+    잠긴 초대도 '링크 바꾸기'(reissue_invite)로는 새로 발급할 수 있다.
+    """
     return ChildInvite.filter(
-        inviter_id=inviter_id, accepted_at__isnull=True, revoked_at__isnull=True, expires_at__gt=now()
+        inviter_id=inviter_id,
+        accepted_at__isnull=True,
+        revoked_at__isnull=True,
+        expires_at__gt=now(),
+        pin_failed_count__lt=MAX_PIN_ATTEMPTS,
     )
 
 
