@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-12-06",
+  "hospital_name": "숲속소아청소년과의원",
+  "diagnosis_extracted": "J101,R509",
+  "medications": [
+    {
+      "name": "코미플루현탁용분말6mg",
+      "insurance_code": "670304831",
+      "item_seq": "201705168",
+      "dose_per_time": 10.0,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "아침·저녁 식후, 5일간 끝까지",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "어린이부루펜시럽",
+      "insurance_code": "643900911",
+      "item_seq": "198601920",
+      "dose_per_time": 10.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": "발열시 6시간 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "코미시럽",
+      "insurance_code": "670301364",
+      "item_seq": "199800766",
+      "dose_per_time": 7.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-12-06",
+  "hospital_name": "새봄소아청소년과의원",
+  "diagnosis_extracted": "J157",
+  "medications": [
+    {
+      "name": "지스로맥스건조시럽",
+      "insurance_code": "648900871",
+      "item_seq": "200511061",
+      "dose_per_time": 6.0,
+      "unit": "mL",
+      "daily_count": 1,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "1일 1회 같은 시간에",
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "시네츄라시럽",
+      "insurance_code": "650203651",
+      "item_seq": "201101306",
+      "dose_per_time": 5.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "레보투스시럽",
+      "insurance_code": "642000191",
+      "item_seq": "199903229",
+      "dose_per_time": 4.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}
