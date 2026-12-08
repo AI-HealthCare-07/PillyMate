@@ -1,4 +1,5 @@
-import { ShareScreen, ShareDemoScreen } from './screens/share.jsx';
+import { InviteScreen, ShareScreen } from './screens/share.jsx';
+import { INVITE_PAGE_PATH } from './api/childShares.js';
 import { ChatProvider } from './state/chat.jsx';
 import { useCallback, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -137,12 +138,20 @@ export default function App() {
       </Routes>
     );
   }
+  // 부보호자 초대 수락 — /invite#토큰. 로그인 전에도 열리므로 아이 목록 Provider 밖에서 그려요(교사용 화면과 같은 이유).
+  // 로그인이 필요하면 화면이 토큰을 이 탭에 저장해 두고 로그인 화면으로 보내고, 로그인 뒤 이 화면으로 돌아와요.
+  if (pathname === INVITE_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={INVITE_PAGE_PATH} element={<InviteScreen />} />
+      </Routes>
+    );
+  }
   return (
     <SelectedChildProvider>
       <RecordsProvider>
       <ChatProvider key={chatSession}>
       <Routes>
-        <Route path="/share/demo" element={<ShareDemoScreen />} />
         {Object.entries(ROUTES).map(([key, { path, Screen }]) => (
           <Route
             key={key}
