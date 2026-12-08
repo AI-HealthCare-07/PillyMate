@@ -57,8 +57,22 @@ function reloadToLogin(reason) {
   window.location.replace(reason ? `${LOGIN_PATH}?reason=${reason}` : LOGIN_PATH);
 }
 
-/** 로그아웃 — 토큰을 지우고 앱을 새로 불러와 이 탭의 모든 화면 값을 비워요. */
-export function signOut() {
+/**
+ * 이 기기의 복약 알림(웹 푸시) 구독을 지워요. 로그아웃한 기기에 아이 이름이 담긴 알림이 계속 오지 않게요.
+ * 알림 모듈은 필요할 때만 불러오고, 2초 안에 끝나지 않으면 기다리지 않아요(로그아웃이 막히지 않게).
+ */
+async function releasePushQuietly(options) {
+  try {
+    const { releasePush } = await import('./webPush.js');
+    await Promise.race([releasePush(options), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  } catch {
+    // 알림을 지원하지 않는 브라우저이거나 이미 해제됨 — 로그아웃은 그대로 해요.
+  }
+}
+
+/** 로그아웃 — 이 기기의 알림 구독을 지우고, 토큰을 지운 뒤 앱을 새로 불러와 이 탭의 모든 화면 값을 비워요. */
+export async function signOut() {
+  await releasePushQuietly({ server: true });
   clearToken();
   reloadToLogin();
 }
@@ -67,7 +81,9 @@ export function signOut() {
  * 회원 탈퇴 뒤 — 이 브라우저에 남긴 이 계정의 값(마지막으로 고른 아이)과 토큰을 지우고,
  * 앱을 새로 불러와 로그인 화면에서 탈퇴 완료를 알려요. 서버의 기록은 이미 모두 지워졌어요.
  */
-export function finishWithdrawal() {
+export async function finishWithdrawal() {
+  // 서버의 알림 구독은 탈퇴와 함께 지워졌어요. 브라우저 쪽 구독만 해제해요.
+  await releasePushQuietly({ server: false });
   const guardianId = guardianIdOf();
   try {
     if (guardianId) localStorage.removeItem(`pillymate.selectedChildId.${guardianId}`);

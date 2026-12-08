@@ -17,6 +17,8 @@ from app.core import config
 class MedicationRequestChild(BaseModel):
     name: str
     age_text: str  # '4세 2개월', '생후 8개월' (의뢰일 기준)
+    # 어린이집·반은 아이 정보에 저장하지 않고 투약의뢰서를 쓸 때만 받는다. 이 아이가 마지막으로 보낸 의뢰서 값을 미리 채운다
+    daycare_name: str | None = None
     daycare_class: str | None
 
 

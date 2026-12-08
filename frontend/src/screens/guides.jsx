@@ -10,6 +10,7 @@ import {
 } from '../components/rx/guide.jsx';
 import { alarmSlots, hhmm, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { PushOptIn } from '../components/ui/PushOptIn.jsx';
 
 /**
  * 가이드 탭 — 저장된 복약 가이드를 접힌 카드로 쭉 늘어놓고, 누르면 카드가 펴져요.
@@ -48,6 +49,9 @@ export function GuidesScreen({ go, onTab }) {
             ))}
           </div>
         )}
+
+        {/* 복약 알림을 휴대폰 알림창으로 받기 (웹 푸시). 가이드가 있을 때만 — 알림을 켤 처방이 있어서요. */}
+        {list.length > 0 && <PushOptIn />}
 
         {list.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-5 py-12 text-center lg:py-16">

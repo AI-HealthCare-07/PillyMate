@@ -3,6 +3,7 @@ import { ChatProvider } from './state/chat.jsx';
 import { useCallback, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { hasValidToken, readToken, guardianIdOf } from './api/authSession.js';
+import { syncPushSubscription } from './api/webPush.js';
 import { LoginScreen } from './screens/auth.jsx';
 import { ChildAddScreen, ChildEditScreen, ChildListScreen } from './screens/children.jsx';
 import { ReadingScreen, UploadScreen } from './screens/upload.jsx';
@@ -17,6 +18,8 @@ import {
   MedicationRequestResultScreen, MedicationRequestScreen, MedicationRequestSentScreen, MedicationRequestTeacherScreen,
 } from './screens/medicationRequest.jsx';
 import { SHARE_PAGE_PATH } from './api/medicationRequests.js';
+import { CHILD_CONSENT_PAGE_PATH } from './api/childConsents.js';
+import { ChildConsentScreen } from './screens/childConsent.jsx';
 import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
 
@@ -80,6 +83,16 @@ function useReloadRestoredPageWhenSignedOut() {
   }, []);
 }
 
+/**
+ * 로그인한 계정이 바뀔 때마다, 이 기기에 알림 구독이 있으면 지금 계정으로 서버에 다시 알려요.
+ * 같은 기기에서 계정이 바뀌었거나 서버 기록이 사라졌어도 알림이 맞는 사람에게 가요. 새로 구독하지는 않아요.
+ */
+function useSyncPushSubscription(guardianId) {
+  useEffect(() => {
+    if (guardianId && hasValidToken()) syncPushSubscription();
+  }, [guardianId]);
+}
+
 export default function App() {
   useReloadRestoredPageWhenSignedOut();
   const navigate = useNavigate();
@@ -87,6 +100,7 @@ export default function App() {
   const chatSession = pathname === '/login'
     ? 'logged-out'
     : guardianIdOf() || 'anonymous';
+  useSyncPushSubscription(pathname === '/login' ? null : guardianIdOf());
   const go = useCallback(
     (key, state, { replace = false } = {}) => {
       navigate(ROUTES[key]?.path ?? '/', { state, replace });
@@ -111,6 +125,15 @@ export default function App() {
     return (
       <Routes>
         <Route path={SHARE_PAGE_PATH} element={<MedicationRequestTeacherScreen />} />
+      </Routes>
+    );
+  }
+  // 만 14세 이상 아이 본인 동의 — 보호자가 만든 1회용 링크로 로그인 없이 열어요(교사용 화면과 같은 이유로 Provider 밖).
+  // 링크는 /child-consent#토큰. 보호자가 로그인한 같은 기기에서 열어도 보호자 정보는 쓰지 않아요.
+  if (pathname === CHILD_CONSENT_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={CHILD_CONSENT_PAGE_PATH} element={<ChildConsentScreen />} />
       </Routes>
     );
   }

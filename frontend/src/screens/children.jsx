@@ -12,6 +12,7 @@ import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { findSameChildren, parseBirth, sameIdentity, useSelectedChild } from '../state/selectedChild.jsx';
 import { todayKey, useRecords } from '../state/records.jsx';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest, useAddChildConsent } from '../components/child/AddChildConsent.jsx';
+import { ChildConsentPanel } from '../components/child/ChildConsentPanel.jsx';
 
 /** S-02 아이 목록 — 줄을 누르면 그 아이가 선택되고, 편집 버튼으로 아이 정보를 고쳐요. */
 export function ChildListScreen({ go, back, onTab }) {
@@ -76,6 +77,7 @@ export function ChildListScreen({ go, back, onTab }) {
                       )}
                     </span>
                     <span className="text-14 text-muted">{c.age}, {c.weight}</span>
+                    <ConsentNotice consent={c.role === 'OWNER' ? c.consent : null} />
                     {c.allergy ? (
                       <span className="mt-1 flex items-start gap-1.5 text-14 font-semibold text-danger">
                         <AlertTriangle size={16} strokeWidth={2} className="mt-[3px] shrink-0" aria-hidden />{c.allergy}
@@ -104,6 +106,20 @@ export function ChildListScreen({ go, back, onTab }) {
   );
 }
 
+/** 목록 줄의 동의 안내 — 처방을 올릴 수 없거나 곧 막힐 때만 보여요. 자세한 관리는 편집 화면의 '동의 관리'에서 해요. */
+function ConsentNotice({ consent }) {
+  if (!consent) return null;
+  let text = '';
+  if (!consent.health_agreed) text = '건강정보 동의 철회됨 · 처방을 올릴 수 없어요';
+  else if (consent.child_consent_required && !consent.child_agreed) {
+    text = consent.can_register_prescription && consent.grace_until
+      ? `아이 본인 동의 필요 · ${Number(consent.grace_until.slice(5, 7))}월 ${Number(consent.grace_until.slice(8, 10))}일까지`
+      : '아이 본인 동의 필요 · 처방을 올릴 수 없어요';
+  }
+  if (!text) return null;
+  return <span className="mt-1 self-start rounded-pill bg-mark-soft px-2.5 py-0.5 text-13 font-semibold text-mark-ink">{text}</span>;
+}
+
 const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로펜'];
 
 /** 저장 전 입력 확인 — 문제가 있는 칸만 메시지를 돌려줘요. */
@@ -122,12 +138,12 @@ function validate({ name, birth, weight }) {
 
 /**
  * 아이 추가·편집 공통 폼. 저장하면 onSave(입력값)를 부르고 목록으로 돌아가요.
- * extraValidate는 화면별로 더 확인할 규칙이에요(예: 만 18세 미만 — 아이 추가는 항상, 편집은 생년월일을 바꿨을 때만).
+ * extraValidate는 화면별로 더 확인할 규칙이에요(예: 만 19세 미만 — 아이 추가는 항상, 편집은 생년월일을 바꿨을 때만).
  * findDuplicate(입력값)는 이름·생년월일이 같은 다른 아이들(배열)을 찾아요. 있으면 저장하지 않고 '이미 등록된 아이가 있어요'를 띄워요.
  * 목록이 오래돼 화면에서 못 찾았어도 서버가 409를 주면 같은 안내를 띄워요.
  * '기존 아이 정보 수정하기'는 같은 아이가 딱 한 명일 때만 그 아이 편집으로, 여러 명(예전 중복)이거나 모르면 아이 목록으로 가요.
  */
-function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraValidate, findDuplicate }) {
+function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraValidate, findDuplicate, extra = null, healthLocked = false }) {
   const [name, setName] = useState(initial.name);
   // 성별은 선택 항목 — 추가는 미선택(null), 편집은 서버에 저장된 값으로 시작해요.
   const [gender, setGender] = useState(initial.gender ?? null);
@@ -233,6 +249,13 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
           </div>
         </div>
         </div>
+        {healthLocked ? (
+          // 건강정보 동의를 철회한 동안에는 서버가 알레르기·특이사항을 받지 않아요(403). 칸을 숨기고 이유를 알려 줘요.
+          <p className="rounded-lg border border-line bg-paper px-4 py-3 text-14 text-muted">
+            건강정보 동의를 철회해서 알레르기·특이사항은 저장하지 않아요. 아래 동의 관리에서 다시 동의하면 입력할 수 있어요.
+          </p>
+        ) : (
+        <>
         <fieldset className="flex flex-col gap-3 border-t border-line pt-6">
           <legend className="contents"><SectionLabel className="!font-semibold !text-ink">알레르기</SectionLabel></legend>
           <div className="flex flex-wrap gap-2">
@@ -265,8 +288,13 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
             </div>
           )}
         </fieldset>
+        </>
+        )}
         {saveError && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{saveError}</p>}
-        <Field className="border-t border-line pt-6" label="특이사항" multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" helper="가이드를 만들 때 함께 고려해요." />
+        {!healthLocked && (
+          <Field className="border-t border-line pt-6" label="특이사항" multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" helper="가이드를 만들 때 함께 고려해요." />
+        )}
+        {extra}
         {onDelete && (
           <div className="mt-2 flex flex-col gap-1 border-t border-line pt-6">
             <button
@@ -349,7 +377,7 @@ export function ChildAddScreen(props) {
   );
 }
 
-/** 아이 추가 연령 — 만 18세 미만만 등록해요(API 명세 3번, 문구는 명세 8절 그대로). */
+/** 아이 추가 연령 — 만 19세 미만만 등록해요(API 명세 v2.0 3번). */
 function validateNewChildAge({ birth }) {
   const age = fullAge(parseBirth(birth));
   return age !== null && age >= CHILD_AGE_LIMIT ? { birth: `만 ${CHILD_AGE_LIMIT}세 미만 자녀만 등록할 수 있어요.` } : {};
@@ -361,9 +389,10 @@ function validateNewChildAge({ birth }) {
  */
 export function ChildEditScreen(props) {
   const { state } = useLocation();
-  const { childList, childId, updateChild, removeChild } = useSelectedChild();
-  const { forgetChild } = useRecords();
+  const { childList, childId, updateChild, removeChild, refreshChildren } = useSelectedChild();
+  const { forgetChild, forgetHealth } = useRecords();
   const [confirming, setConfirming] = useState(false);
+  const [consentNotice, setConsentNotice] = useState('');
   const child = childList.find((c) => c.id === (state?.childId ?? childId));
   if (!child) return <Navigate to="/children" replace />;
   const remove = async () => {
@@ -378,13 +407,14 @@ export function ChildEditScreen(props) {
       : `${child.name}의 정보를 삭제했어요.`;
     props.go('children', { notice }, { replace: true });
   };
-  // 등록 뒤 시간이 지나 만 18세가 된 아이도 다른 항목은 고칠 수 있게, 생년월일을 바꿨을 때만 나이를 확인해요.
+  // 등록 뒤 시간이 지나 만 19세가 된 아이도 다른 항목은 고칠 수 있게, 생년월일을 바꿨을 때만 나이를 확인해요.
   const validateEditedAge = (values) =>
     String(values.birth).trim() === child.birth.replaceAll('.', '-') ? {} : validateNewChildAge(values);
   return (
     <>
       <ChildForm
-        key={child.id}
+        // 건강정보 동의를 철회하면 서버가 알레르기·특이사항을 지워요. 폼을 새 값으로 다시 그려서 지운 값을 다시 저장하지 않게 해요.
+        key={`${child.id}-${child.consent?.health_agreed ?? ''}`}
         {...props}
         title={`${child.name} 정보 편집`}
         initial={child}
@@ -394,8 +424,18 @@ export function ChildEditScreen(props) {
         }}
         onDelete={() => setConfirming(true)}
         extraValidate={validateEditedAge}
+        healthLocked={child.consent?.health_agreed === false}
         // 이름·생년월일을 바꿀 때만 다른 아이와 겹치는지 봐요. 이미 등록된 중복 아이도 체중·알레르기는 고칠 수 있어요.
         findDuplicate={(values) => (sameIdentity(values, child) ? [] : findSameChildren(childList, values, child.id))}
+        extra={
+          <ChildConsentPanel
+            child={child}
+            onChanged={refreshChildren}
+            onHealthWithdrawn={() => forgetHealth(child.id)}
+            notice={consentNotice}
+            setNotice={setConsentNotice}
+          />
+        }
       />
       <DeleteChildModal open={confirming} name={child.name} onClose={() => setConfirming(false)} onConfirm={remove} />
     </>

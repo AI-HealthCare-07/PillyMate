@@ -81,7 +81,7 @@ const kgOf = (text) => {
 
 /**
  * 편집 폼 값 → 자녀 수정 요청 본문(PATCH /children/{id}). 지금 정보와 달라진 항목만 넣어요.
- * 생년월일을 그대로 두면 보내지 않아서, 등록 뒤 만 18세가 된 아이도 체중·알레르기는 고칠 수 있어요.
+ * 생년월일을 그대로 두면 보내지 않아서, 등록 뒤 만 19세가 된 아이도 체중·알레르기는 고칠 수 있어요.
  * 비운 체중·알레르기·특이사항은 null로 보내 서버에서도 비워요.
  */
 export function toChildUpdateRequest({ name, gender, birth, weight, allergies, note }, current) {
@@ -117,8 +117,11 @@ function fromServerChild(c) {
     allergies: list,
     allergy: list.length ? `${list.join(', ')} 알레르기` : null,
     note: c.notes ?? '',
-    // 'OWNER'(주보호자) | 'CAREGIVER'(공유받은 부보호자). 등록·수정 응답처럼 role이 없으면 주보호자예요.
+    // OWNER(내가 등록) | CAREGIVER(공유받음). 동의 관리는 주보호자(OWNER)만 해요.
     role: c.role === 'CAREGIVER' ? 'CAREGIVER' : 'OWNER',
+    // 서버 동의 상태 { health_agreed, child_consent_required, child_agreed, grace_until, can_register_prescription }.
+    // 예전 서버라 없으면 null — 처방 올리기를 막지 않아요(서버가 다시 확인해요).
+    consent: c.consent ?? null,
   };
 }
 

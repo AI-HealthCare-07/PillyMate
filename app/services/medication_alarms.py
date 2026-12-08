@@ -13,12 +13,14 @@ DB는 약마다 알림 행을 둔다(MEDICATION_ALARM). 그래서 아래 규칙�
 - 시작일은 화면의 복용 시작일과 같다(처방일, 없으면 올린 날 KST). 종료일 = 시작일 + total_days - 1 (종료일 포함).
 """
 
+import asyncio
+import random
 import re
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException, status
-from tortoise.exceptions import IntegrityError
+from tortoise.exceptions import IntegrityError, OperationalError
 from tortoise.transactions import in_transaction
 
 from app.core import config
@@ -108,7 +110,10 @@ async def _fit_alarms(
     """약 하나의 알림 행을 먹는 때·기간에 맞춘다. 개수가 다르면(처음 조회, 약이 바뀜) 먹는 때 순서대로 다시 만든다."""
     end = start + timedelta(days=int(medication.total_days or 1) - 1)
     if len(slots) != len(alarms):
-        await MedicationAlarm.filter(medication_id=medication.id).delete()
+        # 지울 행이 있을 때만 DELETE한다. 없는 행을 지우면 MySQL이 빈 구간에 잠금(gap lock)을 걸어,
+        # 다른 아이의 알림 INSERT와 서로 기다리다 교착(1213)이 난다 (아이 여러 명을 동시에 처음 조회할 때).
+        if alarms:
+            await MedicationAlarm.filter(medication_id=medication.id).delete()
         return [
             await MedicationAlarm.create(
                 medication=medication,
@@ -147,12 +152,40 @@ async def _sync_alarms(prescription: Prescription) -> dict[str, list[MedicationA
     return by_slot
 
 
+DEADLOCK_RETRIES = 3  # 교착(1213)은 MySQL이 한쪽 트랜잭션을 되돌린 것이라 다시 하면 된다
+
+
+def _is_deadlock(error: OperationalError) -> bool:
+    """MySQL 1213 (Deadlock found when trying to get lock). tortoise가 드라이버 오류를 args[0]에 담아 준다."""
+    inner = error.args[0] if error.args else None
+    return bool(getattr(inner, "args", None)) and inner.args[0] == 1213
+
+
+async def _retry_on_deadlock(work):  # type: ignore[no-untyped-def]
+    """트랜잭션 하나(work)를 실행하고, 교착으로 되돌려지면 잠깐 쉬었다가 처음부터 다시 한다."""
+    for attempt in range(DEADLOCK_RETRIES):
+        try:
+            return await work()
+        except OperationalError as error:
+            if not _is_deadlock(error) or attempt == DEADLOCK_RETRIES - 1:
+                raise
+            await asyncio.sleep(0.05 * (attempt + 1) + random.random() * 0.05)
+    raise AssertionError("unreachable")
+
+
 async def _synced(prescription: Prescription) -> dict[str, list[MedicationAlarm]]:
-    """같은 처방을 동시에 처음 조회하면 같은 알림을 두 번 만들 수 있다. 그때는 먼저 만든 쪽을 다시 읽는다."""
+    """같은 처방을 동시에 처음 조회하면 같은 알림을 두 번 만들 수 있다. 그때는 먼저 만든 쪽을 다시 읽는다.
+
+    다른 처방과 동시에 만들다 교착(1213)이 나면 다시 한다.
+    """
+
+    async def once() -> dict[str, list[MedicationAlarm]]:
+        async with in_transaction():
+            return await _sync_alarms(prescription)
+
     for attempt in range(2):
         try:
-            async with in_transaction():
-                return await _sync_alarms(prescription)
+            return await _retry_on_deadlock(once)  # type: ignore[no-any-return]
         except IntegrityError:
             if attempt:
                 raise
@@ -227,11 +260,16 @@ async def update_prescription_alarms(
     """알림 켜기/끄기와 먹는 때별 시각을 바꾼다. 보낸 항목만 바꾸고, 처방의 모든 약 알림에 같이 적용한다."""
     if prescription.status not in ALARM_STATUSES:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_CONFIRMED_MESSAGE)
-    async with in_transaction():
-        by_slot = await _sync_alarms(prescription)
-        if data.times:
-            await _rewrite_times(by_slot, _merged_times(by_slot, data.times))
-        if data.enabled is not None:
-            await MedicationAlarm.filter(medication__prescription_id=prescription.id).update(is_enabled=data.enabled)
-        by_slot = await _sync_alarms(prescription)
-    return _to_response(prescription, by_slot)
+
+    async def once() -> dict[str, list[MedicationAlarm]]:
+        async with in_transaction():
+            by_slot = await _sync_alarms(prescription)
+            if data.times:
+                await _rewrite_times(by_slot, _merged_times(by_slot, data.times))
+            if data.enabled is not None:
+                await MedicationAlarm.filter(medication__prescription_id=prescription.id).update(
+                    is_enabled=data.enabled
+                )
+            return await _sync_alarms(prescription)
+
+    return _to_response(prescription, await _retry_on_deadlock(once))

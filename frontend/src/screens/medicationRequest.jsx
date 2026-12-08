@@ -636,7 +636,7 @@ function MedicationRequestForm({ go, onTab }) {
     return () => { alive = false; };
   }, [rxIds]);
 
-  // 투약의뢰서 칸 채우기 — 처방마다 약 종류·1회 용량·보관 방법, 아이 반 이름, 보호자 이름·연락처
+  // 투약의뢰서 칸 채우기 — 처방마다 약 종류·1회 용량·보관 방법, 지난 의뢰서의 어린이집·반 이름, 보호자 이름·연락처
   const [prefill, setPrefill] = useState({});
   useEffect(() => {
     let alive = true;
@@ -648,7 +648,7 @@ function MedicationRequestForm({ go, onTab }) {
   useEffect(() => {
     if (!firstForm) return;
     const phone = (firstForm.guardian.phone_number ?? '').replace(/^(01\d)(\d{3,4})(\d{4})$/, '$1-$2-$3');
-    const fill = { klass: firstForm.child.daycare_class ?? '', guardian: firstForm.guardian.name ?? '', phone };
+    const fill = { daycare: firstForm.child.daycare_name ?? '', klass: firstForm.child.daycare_class ?? '', guardian: firstForm.guardian.name ?? '', phone };
     setForm((f) => {
       const next = { ...f };
       for (const [k, v] of Object.entries(fill)) if (!touched.current.has(k) && !f[k] && v) next[k] = v;

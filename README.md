@@ -128,6 +128,8 @@ docker compose up -d --build ai-worker
 - 도커 허브(Docker Hub) 계정 및 Personal Access Token
 - 배포용 환경 변수 설정 (`envs/.prod.env`)
   - `FRONTEND_BASE_URL`에 실제 사이트 주소를 넣는다. 빠지면 부보호자 초대 링크가 `localhost`로 만들어져 열리지 않는다.
+  - `VAPID_PRIVATE_KEY`·`VAPID_PUBLIC_KEY`·`VAPID_SUBJECT`(복약 알림 웹 푸시 키)를 넣는다. `uv run python -m app.scripts.generate_vapid_keys`로 만든다. 비공개 키는 저장소·채팅에 올리지 않는다.
+- 로컬에서 프론트를 빌드할 Node.js (배포 스크립트 3번이 `npm ci && npm run build`를 실행)
 - 도메인 구매 (Gabia, GoDaddy, AWS Route53 등)
 
 #### 자동 배포 스크립트 실행
@@ -140,7 +142,8 @@ chmod +x scripts/deployment.sh
 스크립트 실행 시 다음 정보를 입력해야 합니다:
 1. 도커 허브 계정 정보 (Username, PAT)
 2. 이미지를 업로드할 레포지토리 이름
-3. 배포할 서비스 선택 (FastAPI, AI-Worker) 및 버전(Tag)
+3. 배포할 서비스 선택 (FastAPI, AI-Worker, Frontend) 및 버전(Tag)
+   - 3번(frontend)은 `frontend/dist`를 서버 `~/project/frontend`로 올리고 nginx가 같은 주소에서 화면을 내보낸다.
 4. SSH 키 파일명 및 EC2 IP 주소
 5. https 사용여부
    - 5-1. https인 경우 도메인 추가 입력  
@@ -155,6 +158,10 @@ chmod +x scripts/certbot.sh
 1. 도메인 주소 및 이메일 입력
 2. SSH 키 파일명 및 EC2 IP 주소 입력
 3. Let's Encrypt를 통한 인증서 발급 및 Nginx 설정 자동 갱신 적용
+
+> **복약 알림(웹 푸시)은 https에서만 동작한다.** 서비스 워커(`/sw.js`)와 화면, `/api`가 모두 같은 https 주소에서 나와야 한다.
+> 인증서를 받은 뒤 배포 스크립트에서 "2) https 사용중"을 고르고, 1번(fastapi + 스케줄러)과 3번(frontend)을 함께 배포한다.
+> 아이폰·아이패드(iOS 16.4+)는 사파리에서 "홈 화면에 추가"한 PillyMate에서만 알림을 받을 수 있다(화면에 안내가 나온다).
 
 ---
 

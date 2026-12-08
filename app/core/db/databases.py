@@ -15,6 +15,7 @@ TORTOISE_APP_MODELS = [
     "app.models.medication_alarms",
     "app.models.medication_dose_logs",
     "app.models.child_shares",
+    "app.models.child_consents",
     "app.models.medication_requests",
 ]
 

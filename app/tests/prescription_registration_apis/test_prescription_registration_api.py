@@ -51,9 +51,14 @@ async def login(email: str) -> dict[str, str]:
 
 async def make_child(email: str) -> Child:
     from app.models.guardians import Guardian
+    from app.services.child_consents import record_guardian_consents
 
     guardian = await Guardian.get(email=email)
-    return await Child.create(guardian=guardian, name="하윤", birth_date="2023-05-12", consent_agreed_at=now())
+    child = await Child.create(guardian=guardian, name="하윤", birth_date="2023-05-12", consent_agreed_at=now())
+    await record_guardian_consents(
+        child, guardian, "test"
+    )  # 등록 API와 같이 동의 기록을 남긴다 (없으면 처방 올리기 403)
+    return child
 
 
 async def upload(

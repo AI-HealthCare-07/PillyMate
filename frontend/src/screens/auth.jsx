@@ -108,10 +108,6 @@ export function LoginScreen({ go }) {
         return '이름을 1~20자로 입력해 주세요.';
       }
 
-      if (!gender) {
-        return '성별을 선택해 주세요.';
-      }
-
       if (!birthDate) {
         return '생년월일을 입력해 주세요.';
       }
@@ -191,7 +187,7 @@ export function LoginScreen({ go }) {
           email: email.trim(),
           password: password,
           name: name.trim(),
-          gender: gender,
+          gender: gender || null,
           birth_date: birthDate,
           phone_number: phoneNumber.trim(),
         }
@@ -386,7 +382,7 @@ export function LoginScreen({ go }) {
               <div className="mt-1 flex flex-col gap-3 rounded-lg bg-paper p-3 leading-relaxed">
                 <p>
                   수집 항목: 이메일, 비밀번호, 이름,
-                  성별, 생년월일, 휴대폰 번호
+                  생년월일, 휴대폰 번호, 성별(선택)
                 </p>
                 <p>
                   이용 목적: 회원 식별, 연령 확인,
@@ -539,7 +535,7 @@ export function LoginScreen({ go }) {
 
                 <fieldset className="flex flex-col">
                   <legend className="mb-2 text-14 font-semibold text-ink">
-                    성별
+                    성별 <span className="font-normal text-muted">(선택)</span>
                   </legend>
 
                   <div className="flex gap-2">
@@ -550,7 +546,7 @@ export function LoginScreen({ go }) {
                       className="flex-1"
                       disabled={loading}
                       aria-pressed={gender === 'MALE'}
-                      onClick={() => setGender('MALE')}
+                      onClick={() => setGender(g => (g === 'MALE' ? '' : 'MALE'))}
                     >
                       남성
                     </Button>
@@ -562,7 +558,7 @@ export function LoginScreen({ go }) {
                       className="flex-1"
                       disabled={loading}
                       aria-pressed={gender === 'FEMALE'}
-                      onClick={() => setGender('FEMALE')}
+                      onClick={() => setGender(g => (g === 'FEMALE' ? '' : 'FEMALE'))}
                     >
                       여성
                     </Button>
@@ -570,7 +566,7 @@ export function LoginScreen({ go }) {
                 </fieldset>
 
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:items-start sm:gap-3">
-                  {/* 아이 추가 화면과 같은 날짜 칸(YYYY / MM / DD 직접 입력 + 달력). 보호자라 아이 나이 제한(2000년 이후·만 18세 미만)은 쓰지 않아요. */}
+                  {/* 아이 추가 화면과 같은 날짜 칸(YYYY / MM / DD 직접 입력 + 달력). 보호자라 아이 나이 제한(2000년 이후·만 19세 미만)은 쓰지 않아요. */}
                   <fieldset disabled={loading} className="min-w-0">
                     <DateField
                       label="생년월일"

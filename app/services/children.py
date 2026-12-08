@@ -13,14 +13,17 @@ from tortoise.transactions import in_transaction
 from app.core import config
 from app.core.storage import delete_image
 from app.core.validators.guardian_validators import international_age
+from app.dtos.child_consents import ChildConsentState
 from app.dtos.children import ChildCreateRequest, ChildResponse, ChildUpdateRequest
+from app.models.child_consents import ChildConsent
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.prescriptions import Prescription
+from app.services.child_consents import consent_state, ensure_health_agreed, record_guardian_consents, state_of
 
 logger = logging.getLogger(__name__)
 
-CHILD_AGE_LIMIT = 18  # 만 18세 미만만 등록 (11/24 결정)
+CHILD_AGE_LIMIT = 19  # 만 19세 미만만 등록 (12/4 결정, NFR-SEC-006)
 WEIGHT_MIN_KG = 0.5
 WEIGHT_MAX_KG = 150.0
 
@@ -28,12 +31,12 @@ WEIGHT_MAX_KG = 150.0
 MISSING_NAME_MESSAGE = "필수 항목을 입력해 주세요: name"
 MISSING_BIRTH_DATE_MESSAGE = "필수 항목을 입력해 주세요: birth_date"
 CONSENT_REQUIRED_MESSAGE = "보호자 동의 3가지에 모두 동의해 주세요."
-CHILD_TOO_OLD_MESSAGE = "만 18세 미만 자녀만 등록할 수 있어요."
+CHILD_TOO_OLD_MESSAGE = "만 19세 미만 자녀만 등록할 수 있어요."
 FUTURE_BIRTH_MESSAGE = "생년월일을 다시 확인해 주세요."
 WEIGHT_RANGE_MESSAGE = "체중은 0.5~150kg 사이로 입력해 주세요."
 DUPLICATE_CHILD_MESSAGE = "이미 등록된 아이가 있어요."
 # 수정(PATCH)에서 null·빈 문자열을 보내면 비우는 글자 칸
-NULLABLE_TEXT_FIELDS = frozenset({"allergies", "notes", "daycare_class"})
+NULLABLE_TEXT_FIELDS = frozenset({"allergies", "notes"})
 
 
 def _unprocessable(message: str) -> HTTPException:
@@ -94,7 +97,7 @@ async def create_child(guardian: Guardian, data: ChildCreateRequest) -> Child:
     validate_new_child(data)
     async with in_transaction():
         await _ensure_not_duplicate(guardian.id, data.name, data.birth_date)
-        return await Child.create(
+        child = await Child.create(
             guardian=guardian,
             name=data.name.strip(),
             birth_date=data.birth_date,
@@ -102,16 +105,20 @@ async def create_child(guardian: Guardian, data: ChildCreateRequest) -> Child:
             weight_kg=_to_weight(data.weight_kg),
             allergies=_blank_to_none(data.allergies),
             notes=_blank_to_none(data.notes),
-            daycare_class=_blank_to_none(data.daycare_class),
             # 화면에서 동의 3항목을 모두 체크했을 때만 true가 온다. 서버는 받은 시각을 동의 시각으로 남긴다.
             consent_agreed_at=now(),
         )
+        # 항목별 동의 기록 — 건강정보(민감정보) 동의를 따로 남긴다 (개인정보 보호법 제23조)
+        await record_guardian_consents(child, guardian, data.consent_version)
+        return child
 
 
 async def list_children(guardian: Guardian) -> list[Child]:
     """내가 등록한 아이를 등록 순서대로, 그 뒤에 공유받은 아이(REQ-UX-001)를 연결된 순서대로."""
-    owned = await Child.filter(guardian_id=guardian.id).order_by("id")
-    shared = await Child.filter(caregivers__guardian_id=guardian.id).order_by("caregivers__id")
+    owned = await Child.filter(guardian_id=guardian.id).order_by("id").prefetch_related("consents")
+    shared = (
+        await Child.filter(caregivers__guardian_id=guardian.id).order_by("caregivers__id").prefetch_related("consents")
+    )
     return [*owned, *shared]
 
 
@@ -136,6 +143,8 @@ async def update_child(child: Child, data: ChildUpdateRequest) -> Child:
     if "weight_kg" in sent:
         _validate_weight(data.weight_kg)
         child.weight_kg = _to_weight(data.weight_kg)  # type: ignore[assignment]  # null 허용 컬럼
+    if any(_blank_to_none(getattr(data, key)) for key in NULLABLE_TEXT_FIELDS & sent):
+        await ensure_health_agreed(child)  # 건강정보 동의를 철회한 동안에는 새로 받지 않는다 (비우기는 된다)
     for key in NULLABLE_TEXT_FIELDS & sent:  # null 허용 글자 칸: null·빈 문자열이면 비운다
         setattr(child, key, _blank_to_none(getattr(data, key)))
     if child_name_key(child.name) == old_key and child.birth_date == old_birth:
@@ -176,8 +185,20 @@ async def delete_images_quietly(image_keys: list[str], owner: str) -> None:
             logger.warning("삭제 후 원본 사진 삭제 실패 (%s): %s", owner, type(error).__name__)
 
 
-def to_child_response(child: Child, viewer: Guardian | None = None) -> ChildResponse:
-    """viewer를 주면 그 보호자 기준으로 role(OWNER·CAREGIVER)을 채운다. 없으면 OWNER (등록·수정 응답)."""
+async def child_response(child: Child, viewer: Guardian | None = None) -> ChildResponse:
+    """등록·수정 응답 — 동의 상태를 DB에서 읽어 붙인다. 목록은 prefetch한 동의로 to_child_response를 바로 부른다."""
+    return to_child_response(child, viewer, await consent_state(child))
+
+
+def to_child_response(
+    child: Child, viewer: Guardian | None = None, consent: ChildConsentState | None = None
+) -> ChildResponse:
+    """viewer를 주면 그 보호자 기준으로 role(OWNER·CAREGIVER)을 채운다. 없으면 OWNER (등록·수정 응답).
+
+    consent를 주지 않으면 prefetch한 child.consents로 계산한다(목록).
+    """
+    if consent is None:
+        consent = _prefetched_state(child)
     is_caregiver = viewer is not None and child.guardian_id != viewer.id  # type: ignore[attr-defined]
     return ChildResponse(
         child_id=child.id,
@@ -187,7 +208,15 @@ def to_child_response(child: Child, viewer: Guardian | None = None) -> ChildResp
         weight_kg=None if child.weight_kg is None else float(child.weight_kg),
         allergies=child.allergies,
         notes=child.notes,
-        daycare_class=child.daycare_class,
         created_at=child.created_at,
         role="CAREGIVER" if is_caregiver else "OWNER",
+        consent=consent,
     )
+
+
+def _prefetched_state(child: Child) -> ChildConsentState | None:
+    try:
+        consents: list[ChildConsent] = list(child.consents)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 — prefetch하지 않은 아이 (NoValuesFetched)
+        return None
+    return state_of(child, consents)
