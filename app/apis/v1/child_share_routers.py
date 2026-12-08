@@ -94,7 +94,7 @@ async def delete_caregiver(child_id: int, guardian_id: int, guardian: CurrentGua
 # 토큰은 URL 경로가 아니라 본문으로 받는다 (nginx 접속 기록에 원문 토큰이 남지 않게, #109 리뷰).
 @child_share_router.post("/invites/preview", response_model=InvitePreviewResponse, status_code=status.HTTP_200_OK)
 async def post_invite_preview(data: InviteTokenRequest, guardian: CurrentGuardian) -> InvitePreviewResponse:
-    """수락 전 확인 화면용 (보낸 사람, 아이들). 로그인 필요. 없는 링크 404, 만료·사용·취소된 링크 410."""
+    """수락 전 확인 화면용 (보낸 사람, 아이 수 — 이름은 수락 뒤에만). 로그인 필요. 없는 링크 404, 만료·사용·취소된 링크 410."""
     return await preview_invite(data.token)
 
 

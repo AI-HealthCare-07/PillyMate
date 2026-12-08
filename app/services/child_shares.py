@@ -5,7 +5,8 @@
 흐름
 1. 주보호자: POST /caregivers/invites {child_ids} → token, invite_url (프론트가 invite_url로 QR 생성)
    + 1회용 PIN 6자리. PIN은 링크·QR에 넣지 않고 주보호자가 말·문자로 따로 전달한다 (12/8 멘토링).
-2. 부보호자: 링크를 열고 로그인(없으면 가입) → POST /invites/preview {token}로 누가 어떤 아이들을 공유했는지 확인
+2. 부보호자: 링크를 열고 로그인(없으면 가입) → POST /invites/preview {token}로 누가 보냈는지·아이 수 확인
+   (아이 이름은 PIN까지 맞혀 수락한 뒤에만 알려 준다)
 3. 부보호자: POST /invites/accept {token, pin} → 고른 아이들이 보인다. 링크는 다시 못 쓴다(1회용)
 4. 주보호자: 부보호자 목록(보여 주는 아이 포함), 보여 줄 아이 바꾸기, 연결 해제, 보내 둔 초대 취소
 5. 부보호자: 아이마다 스스로 공유를 그만 받을 수 있다
@@ -202,8 +203,9 @@ async def _usable_children(invite: ChildInvite) -> list[Child]:
 async def preview_invite(token: str) -> InvitePreviewResponse:
     invite = _check_usable(await ChildInvite.get_or_none(token_hash=hash_token(token)).prefetch_related("inviter"))
     children = await _usable_children(invite)
+    # PIN 확인 전이라 아이 이름은 내려 주지 않는다 (수 만)
     return InvitePreviewResponse(
-        inviter_name=invite.inviter.name, children=[_summary(c) for c in children], expires_at=invite.expires_at
+        inviter_name=invite.inviter.name, child_count=len(children), expires_at=invite.expires_at
     )
 
 

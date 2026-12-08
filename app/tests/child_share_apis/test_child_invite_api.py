@@ -85,7 +85,9 @@ class TestChildInviteAPI(TestCase):
         shown = await preview(token, helper)
         assert shown.status_code == status.HTTP_200_OK
         assert shown.json()["inviter_name"] == "김보호"
-        assert [c["name"] for c in shown.json()["children"]] == ["민준", "하준"]
+        # PIN 확인 전에는 아이 이름을 알려 주지 않는다 (아이 수만)
+        assert shown.json()["child_count"] == 2 and "children" not in shown.json()
+        assert "민준" not in shown.text and "하준" not in shown.text
 
         accepted = await accept(token, helper)
         assert accepted.status_code == status.HTTP_200_OK
@@ -235,7 +237,7 @@ class TestChildInviteAPI(TestCase):
         assert (await send("DELETE", f"/children/{child_id}", headers=owner)).status_code == 204
         assert not await ChildInviteChild.exists(child_id=child_id)
         # 남은 아이만 보여 준다
-        assert [c["child_id"] for c in (await preview(both, helper)).json()["children"]] == [other]
+        assert (await preview(both, helper)).json()["child_count"] == 1
         # 고른 아이가 모두 삭제된 초대는 410
         gone = await preview(only_first, helper)
         assert gone.status_code == 410 and "공유할 아이" in gone.json()["detail"]
