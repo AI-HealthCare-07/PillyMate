@@ -117,6 +117,11 @@ function fromServerChild(c) {
     allergies: list,
     allergy: list.length ? `${list.join(', ')} 알레르기` : null,
     note: c.notes ?? '',
+    // OWNER(내가 등록) | CAREGIVER(공유받음). 동의 관리는 주보호자(OWNER)만 해요.
+    role: c.role === 'CAREGIVER' ? 'CAREGIVER' : 'OWNER',
+    // 서버 동의 상태 { health_agreed, child_consent_required, child_agreed, grace_until, can_register_prescription }.
+    // 예전 서버라 없으면 null — 처방 올리기를 막지 않아요(서버가 다시 확인해요).
+    consent: c.consent ?? null,
   };
 }
 

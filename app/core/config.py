@@ -87,6 +87,8 @@ class Config(BaseSettings):
     # 링크는 {FRONTEND_BASE_URL}/invite/{token} 형태이고, QR은 프론트가 이 링크로 만든다.
     FRONTEND_BASE_URL: str = "http://localhost:5173"
     CHILD_INVITE_EXPIRE_HOURS: int = 24
+    # 만 14세 이상 아이 본인 동의 링크 ({FRONTEND_BASE_URL}/child-consent#{token}) 유효 시간
+    CHILD_CONSENT_LINK_EXPIRE_HOURS: int = 72
 
     @property
     def cors_origins(self) -> list[str]:

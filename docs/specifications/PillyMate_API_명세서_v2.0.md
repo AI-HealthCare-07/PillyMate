@@ -81,6 +81,12 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 4 | GET | `/children` | 내 자녀 목록 | 필요 | S-02, S-03 |
 | 11 | PATCH | `/children/{child_id}` | 자녀 정보 수정 | 필요 | 자녀 관리 |
 | 12 | DELETE | `/children/{child_id}` | 자녀 삭제 | 필요 | 자녀 관리 |
+| C1 | GET | `/children/{child_id}/consents` | 자녀 동의 상태·기록 | 필요 | 자녀 관리 |
+| C2 | POST | `/children/{child_id}/consents/health/withdraw` | 건강정보 동의 철회 | 필요 | 자녀 관리 |
+| C3 | POST | `/children/{child_id}/consents/health` | 건강정보 다시 동의 | 필요 | 자녀 관리 |
+| C4 | POST | `/children/{child_id}/consent-links` | 만 14세 이상 아이 본인 동의 링크 만들기 | 필요 | 자녀 관리 |
+| C5 | POST | `/child-consents/preview` | 아이 동의 링크 열기 | 불필요(토큰) | 아이 동의 |
+| C6 | POST | `/child-consents/accept` | 아이 본인 동의 | 불필요(토큰) | 아이 동의 |
 | 5 | POST | `/prescriptions` | 처방전 사진 등록 + OCR | 필요 | S-03 |
 | 21 | POST | `/prescriptions/{prescription_id}/pill-bag` | 처방전에 같은 처방의 약봉투 더하기 + OCR | 필요 | S-04 |
 | 6 | GET | `/prescriptions/{prescription_id}` | 처방전 상세 | 필요 | S-04, S-07 |
@@ -120,7 +126,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `password` | 8~64자. bcrypt 해시로 저장 |
 | `name` | 1~50자 |
 | `birth_date` | `YYYY-MM-DD`. 만 19세 미만이면 `422` |
-| `gender` | `MALE` 또는 `FEMALE` |
+| `gender` | 선택. `MALE`·`FEMALE`·`null`. 빼고 보내도 됩니다 (12/8 선택으로 바꿈, 서비스에 쓰지 않음) |
 | `phone_number` | `010-1234-5678`, `01012345678`, `+821012345678` 중 하나. 숫자만(`01012345678`) 저장 |
 
 - 에러: `400` 필수값 누락, `409` 이미 가입된 이메일(동시에 같은 이메일로 가입해도 `409`), `422` 비밀번호 길이·만 19세 미만(문자열), 이메일·성별·휴대전화·날짜 형식(목록)
@@ -183,18 +189,21 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 ```json
 {
   "child_id": 3, "name": "민준", "birth_date": "2021-03-02", "gender": "MALE", "weight_kg": 18.5,
-  "allergies": "계란", "notes": "열성 경련 이력 있음", "daycare_class": "햇살반",
-  "created_at": "2026-11-20T10:30:00+09:00"
+  "allergies": "계란", "notes": "열성 경련 이력 있음",
+  "created_at": "2026-11-20T10:30:00+09:00", "role": "OWNER",
+  "consent": { "health_agreed": true, "child_consent_required": false, "child_agreed": false,
+               "grace_until": null, "can_register_prescription": true }
 }
 ```
 
-`gender`·`weight_kg`·`allergies`·`notes`·`daycare_class`는 `null`일 수 있습니다.
+`gender`·`weight_kg`·`allergies`·`notes`는 `null`일 수 있습니다. `consent`는 아래 '자녀 동의' 절의 동의 상태입니다.
+어린이집·반 이름은 아이 정보에 저장하지 않습니다(12/8). 투약의뢰서를 쓸 때만 받고, 20번이 지난 의뢰서 값을 미리 채웁니다.
 
 ### 3. `POST /children` 자녀 등록
 
 ```json
 // 요청
-{ "name": "민준", "birth_date": "2021-03-02", "consent_agreed": true, "gender": "MALE", "weight_kg": 18.5, "allergies": "계란", "notes": "열성 경련 이력 있음" }
+{ "name": "민준", "birth_date": "2021-03-02", "consent_agreed": true, "consent_version": "draft-2026-12", "gender": "MALE", "weight_kg": 18.5, "allergies": "계란", "notes": "열성 경련 이력 있음" }
 // 응답 201: 자녀 응답 형식
 ```
 
@@ -203,10 +212,10 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `name` | O | 50자 이하. 공백만 있으면 `400` |
 | `birth_date` | O | 미래 날짜면 `422`, 만 19세 이상이면 `422` |
 | `consent_agreed` | O | 보호자 동의 3항목을 모두 체크했을 때만 `true`. `false`면 `422`. `true`면 받은 시각을 `consent_agreed_at`에 저장 |
+| `consent_version` | | 보호자가 본 동의 문구 버전, 40자 이하. 항목(GUARDIAN·PERSONAL·HEALTH)마다 이 버전으로 동의 기록을 남깁니다. 없으면 `"legacy"` |
 | `gender` | | `MALE`·`FEMALE`·`null`(미선택) |
 | `weight_kg` | | 0.5~150 |
 | `allergies`, `notes` | | 빈 문자열은 `null`로 저장 |
-| `daycare_class` | | 어린이집·유치원 반 이름, 50자 이하. 빈 문자열은 `null`로 저장 (투약의뢰서에 씀) |
 
 - **중복 등록 막기:** 같은 보호자에게 이름과 생년월일이 같은 아이가 있으면 `409` `"이미 등록된 아이가 있어요."`. 이름은 공백을 모두 빼고 영문 대소문자를 구분하지 않고 비교합니다("민 준" = "민준"). 체중·성별·알레르기는 보지 않습니다.
 - 에러: `400` 필수값 누락(`consent_agreed`가 없는 경우 포함)·이름 공백, `401`, `409` 중복, `422` 동의 없음·미래 생년월일·나이 제한·체중 범위(문자열), 날짜·성별 형식(목록)
@@ -224,15 +233,47 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 { "weight_kg": 19.2, "allergies": null }
 ```
 
-- 받는 필드: `name`, `birth_date`, `gender`, `weight_kg`, `allergies`, `notes`, `daycare_class`. `consent_agreed`는 받지 않고 동의 시각은 등록 때 값을 그대로 둡니다.
+- 받는 필드: `name`, `birth_date`, `gender`, `weight_kg`, `allergies`, `notes`. `consent_agreed`는 받지 않고 동의 시각은 등록 때 값을 그대로 둡니다.
 - `name`·`birth_date`는 비울 수 없습니다. `null`이나 공백을 보내면 `400`.
-- `weight_kg`·`allergies`·`notes`·`daycare_class`는 `null`(또는 빈 문자열)을 보내면 비웁니다. `gender`는 `null`을 보내면 미선택으로 바뀝니다.
+- `weight_kg`·`allergies`·`notes`는 `null`(또는 빈 문자열)을 보내면 비웁니다. `gender`는 `null`을 보내면 미선택으로 바뀝니다.
 - 검사 규칙과 문구는 3번과 같습니다. 이름이나 생년월일이 실제로 바뀔 때만 중복(`409`)을 확인합니다.
-- 에러: `400`, `401`, `404`, `409`, `422`
+- 건강정보 동의를 철회한 아이에게 `allergies`·`notes` 값을 보내면 `403` `"건강정보 처리 동의가 없어 알레르기·특이사항을 저장할 수 없어요. 아이 정보에서 다시 동의해 주세요."`. 비우기(`null`·빈 문자열)는 됩니다.
+- 에러: `400`, `401`, `403`, `404`, `409`, `422`
 
 ### 12. `DELETE /children/{child_id}` 자녀 삭제
 
 성공하면 `204`. 처방·약·가이드·복약 알림·복약 기록이 DB `ON DELETE CASCADE`로 함께 지워지고, 남아 있던 원본 사진도 지웁니다. 사진 삭제가 실패해도 자녀 삭제는 되돌리지 않습니다(자동 정리가 다시 지움). 에러: `401`, `404`
+
+### 자녀 동의 (C1~C6, 12/8 추가)
+
+개인정보 보호법 제22조(항목별 동의)·제22조의2(만 14세 미만 법정대리인)·제23조(민감정보 별도 동의)·제37조(철회)에 맞춰 동의를 항목별로 기록합니다. 문구는 법적 검토 전 초안입니다.
+
+- **기록:** 3번 등록 때 보호자 동의 3항목(`GUARDIAN` 법정대리인 확인, `PERSONAL` 개인정보, `HEALTH` 건강정보)을 한 줄씩 남깁니다(`child_consent` 테이블). 철회는 줄을 지우지 않고 `withdrawn_at`을 채웁니다.
+- **만 14세 이상:** 보호자 동의만으로는 부족해서 아이 본인의 `PERSONAL`·`HEALTH` 동의가 필요합니다. 문자는 보내지 않습니다(비용). 보호자가 C4 링크를 복사해 전하거나, 같은 기기에서 아이가 직접 엽니다.
+- **처방 올리기(5번·21번) 막기:** `can_register_prescription`이 `false`면 `403`. 기존 처방·가이드·복약 기록 보기는 막지 않습니다.
+  - 건강정보 동의를 철회한 아이: `"건강정보 처리 동의가 없어 처방을 올릴 수 없어요. 아이 정보에서 다시 동의해 주세요."`
+  - 만 14세 이상인데 아이 본인 동의가 없는 아이: `"만 14세 이상 아이는 본인 동의가 필요해요. 아이 정보에서 '아이 동의 받기'를 눌러 주세요."`
+- **등록한 뒤 만 14세가 된 아이:** 만 14세 생일부터 30일(`grace_until`)까지는 그대로 올릴 수 있습니다. 생일이 지나면 복약 알림 스케줄러(10분마다)가 주보호자에게 한 번 푸시로 알립니다. 처음부터 만 14세 이상으로 등록한 아이는 유예가 없습니다.
+- **동의 기록 전에 등록한 아이(마이그레이션 13이 `version: "draft-2026-11"`로 채운 아이):** 만 14세 안내를 본 적이 없으므로, 이미 만 14세 이상이어도 바로 막지 않습니다. 만 14세 알림 푸시를 보낸 날부터 30일이 유예입니다(푸시 전에는 오늘부터 30일로 보입니다).
+
+동의 상태(`consent`, C1~C3 응답):
+
+| 필드 | 뜻 |
+| --- | --- |
+| `health_agreed` | 건강정보 동의가 살아 있음 (보호자·아이 누구든) |
+| `child_consent_required` | 만 14세 이상이라 아이 본인 동의가 필요함 |
+| `child_agreed` | 아이 본인이 건강정보에 동의함 |
+| `grace_until` | 등록 뒤 만 14세가 된 아이의 유예 마지막 날. 없으면 `null` |
+| `can_register_prescription` | 새 처방을 올릴 수 있음 |
+
+- **C1 `GET /children/{child_id}/consents`** — `200` `{ "state": 동의 상태, "records": [{ "item", "subject": "GUARDIAN"|"CHILD", "version", "agreed_at", "withdrawn_at" }] }`. 주보호자만(공유받은 보호자는 `404`).
+- **C2 `POST .../consents/health/withdraw`** — `200` 동의 상태. 처방(약·가이드·복약 알림·복약 기록)·투약의뢰서·원본 사진·알레르기·특이사항을 바로 지웁니다. 이름·생년월일·부보호자 연결은 남깁니다. 아이 본인 동의도 함께 철회되고, 아직 쓰지 않은 아이 동의 링크(C4)는 바로 만료됩니다. 철회할 동의가 없으면 `409`.
+- **C3 `POST .../consents/health`** — 요청 `{ "version": "draft-2026-12" }`, `200` 동의 상태. 이미 동의 중이면 `409`. 만 14세 이상이면 아이 본인 동의를 다시 받아야 합니다.
+- **C4 `POST .../consent-links`** — `201` `{ "token", "consent_url": "https://…/child-consent#토큰", "expires_at" }`. 72시간, 1회용. 새로 만들면 쓰지 않은 예전 링크는 바로 만료됩니다. 토큰은 SHA-256 해시만 저장합니다. 만 14세 미만이거나 이미 동의했으면 `409`.
+- **C5 `POST /child-consents/preview`** — 로그인 없이. 요청 `{ "token" }`, `200` `{ "child_name", "guardian_name", "expires_at" }`. 생년월일·건강정보는 내려 주지 않습니다.
+- **C6 `POST /child-consents/accept`** — 로그인 없이. 요청 `{ "token", "version", "personal": true, "health": true }`, `204`. 두 항목 중 하나라도 `false`면 `422`.
+- C5·C6 에러: 없는 링크 `404`, 쓴 링크·만료된 링크 `410`.
+- 현재 한계: 링크를 보호자 기기에서 열어도 되므로, 실제로 아이가 눌렀는지는 확인하지 않습니다. `subject: "CHILD"`는 "아이 동의 링크로 동의함"이라는 뜻입니다.
 
 ## 5. 처방전
 
@@ -356,7 +397,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 
 - `ocr_confidence.min_confidence`는 모든 약의 신뢰도가 `null`이면 `null`입니다.
 - OCR 결과 내용은 서버 로그에 남기지 않습니다.
-- 에러: `400` 필수값 누락, `401`, `404` `"자녀 정보를 찾을 수 없어요."`, `422` 사진 형식·용량, 신뢰도 부족(`code: OCR_LOW_CONFIDENCE`), `502` OCR 실패
+- 에러: `400` 필수값 누락, `401`, `403` 동의 없음(4절 '자녀 동의'), `404` `"자녀 정보를 찾을 수 없어요."`, `422` 사진 형식·용량, 신뢰도 부족(`code: OCR_LOW_CONFIDENCE`), `502` OCR 실패
 
 ### 21. `POST /prescriptions/{prescription_id}/pill-bag` 처방전에 약봉투 더하기
 
@@ -600,7 +641,7 @@ image: (파일, jpg·png, 10MB 이하)
 // 응답 200
 {
   "prescription_id": 12, "suggested": true, "request_date": "2026-12-08",
-  "child": { "name": "하윤", "age_text": "3세 6개월", "daycare_class": "햇살반" },
+  "child": { "name": "하윤", "age_text": "3세 6개월", "daycare_name": "해님어린이집", "daycare_class": "햇살반" },
   "guardian": { "name": "김보호", "phone_number": "01012345678" },
   "hospital_name": "해솔소아청소년과의원", "prescription_date": "2026-12-08",
   "symptoms": "기침, 콧물", "diagnosis": "감기",
@@ -615,6 +656,7 @@ image: (파일, jpg·png, 10MB 이하)
 
 | 필드 | 규칙 |
 | --- | --- |
+| `daycare_name`, `daycare_class` | 이 아이가 마지막으로 보낸 투약의뢰서의 어린이집·반 이름. 처음이면 `null` (아이 정보에는 저장하지 않음) |
 | `times` | 8절 먹는 때 규칙과 같습니다(용법의 시간대 낱말 → 없으면 하루 횟수). 필요할 때 먹는 약은 `[]` |
 | `at_daycare` | `times`에 점심이 있으면 `true`(원에서 먹일 약으로 미리 고름). 필요할 때 먹는 약은 `false`(보호자가 고름) |
 | `suggested` | 만 7세 미만이고 `at_daycare`인 약이 1개 이상이면 `true`. 화면은 이때 가이드에 '투약의뢰서 만들기'를 보여 줍니다 |
