@@ -5,6 +5,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from app.services.guide import service
 from app.services.guide.pharmacy_bag import (
     PHARMACY_PREFIX,
@@ -12,6 +14,7 @@ from app.services.guide.pharmacy_bag import (
     pharmacy_fields,
     pharmacy_info_from_snapshot,
     pharmacy_reference,
+    storage_with_caution,
     with_pharmacy_references,
 )
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
@@ -68,6 +71,70 @@ def test_fields_for_generator():
     f = pharmacy_fields(CEFACLOR)
     assert f["has_pharmacy_info"] is True and f["storage"] == "냉장보관" and f["pharmacy_caution"] == "흔들어 복용"
     assert pharmacy_fields(None) == {"pharmacy_info": None, "has_pharmacy_info": False}
+
+
+def test_fields_for_generator_add_caution_storage():
+    """약봉투 주의 칸의 '냉장 금지'가 보관 카드에 함께 나온다 (소아 5차 bag5_18, 3차 bag3_08·bag3_21 클래리트로마이신)."""
+    assert pharmacy_fields({"storage": "실온보관", "caution": "냉장 금지"})["storage"] == "실온보관 (냉장 금지)"
+
+
+# ------------------------------------------------------------------ 주의 칸의 보관 문구 (P1, 2026-12-08)
+
+
+def test_caution_storage_is_added():
+    assert storage_with_caution("실온보관", "냉장 금지") == "실온보관 (냉장 금지)"
+
+
+def test_same_storage_is_not_repeated():
+    assert storage_with_caution("냉장보관", "냉장 보관") == "냉장보관"
+
+
+def test_opposite_storage_is_not_merged():
+    assert storage_with_caution("냉장보관", "냉장 금지") == "냉장보관"
+    assert storage_with_caution("실온보관, 냉장 금지", "냉장 보관") == "실온보관, 냉장 금지"
+
+
+def test_caution_without_storage_word():
+    assert storage_with_caution("실온보관", "흔들어 복용") == "실온보관"
+    assert storage_with_caution("실온보관", None) == "실온보관"
+    assert storage_with_caution(None, None) is None
+
+
+def test_caution_alone_does_not_fill_empty_storage():
+    """보관 칸이 비면 붙이지 않는다. 카드는 예전처럼 문서 보관법을 쓰고, 주의 칸 온도 문장 거르기도 그대로 돈다 (리뷰 3)."""
+    assert storage_with_caution(None, "냉장 금지") is None
+    assert storage_with_caution("", "냉장 금지") == ""
+    assert pharmacy_fields({"storage": None, "caution": "냉장 금지"})["storage"] is None
+
+
+@pytest.mark.parametrize(
+    ("storage", "caution"),
+    [
+        ("실온보관", "냉장고에 넣지 마세요"),  # '냉장'으로 읽혀 '(냉장보관)'이 붙으면 뜻이 뒤집힌다 (리뷰 1)
+        ("실온보관", "냉동하지 마세요"),  # '(냉동보관)'이 붙으면 뜻이 뒤집힌다 (리뷰 1)
+        ("실온보관", "개봉 후 냉장보관"),  # '실온보관 (냉장보관)'은 어느 쪽인지 모른다 (리뷰 2)
+        ("차광보관", "실온에 두지 마세요"),  # 보관 칸에 '실온'이 없어야 허용 목록을 실제로 검사한다
+        ("실온보관", "냉장보관하지 않아도 됩니다"),  # 허락이지 금지가 아니다 (재리뷰)
+        ("실온보관", "냉장보관하지 않으면 효과가 떨어집니다"),  # 냉장 보관하라는 뜻이다 (재리뷰)
+        ("실온보관", "차광하지 않아도 됩니다"),  # '차광' 뒤에 '하지'가 오면 붙이지 않는다 (재리뷰)
+        ("실온보관", "차광보관하지 않아도 됩니다"),  # 사이에 '보관'이 껴도 같다 (재리뷰 2)
+    ],
+)
+def test_only_clear_no_fridge_and_light_are_added(storage, caution):
+    """주의 칸에서는 확실한 '냉장 금지'와 '차광'만 붙인다. 문장 뜻을 확신할 수 없으면 붙이지 않는다."""
+    assert storage_with_caution(storage, caution) == storage
+
+
+def test_negated_fridge_sentence_is_no_fridge():
+    """인쇄 글자를 그대로 붙이면 '냉장보관하지 마세요'가 '(냉장보관)'으로 붙어 뜻이 뒤집힌다."""
+    assert storage_with_caution("실온보관", "냉장보관하지 마세요") == "실온보관 (냉장 금지)"
+    assert storage_with_caution("실온보관", "냉장 보관하지 마십시오") == "실온보관 (냉장 금지)"
+    assert storage_with_caution("냉장보관", "냉장보관하지 마세요") == "냉장보관"
+    assert storage_with_caution("실온보관", "냉장 보관하지 않도록 하세요") == "실온보관 (냉장 금지)"
+
+
+def test_several_caution_words_follow_label_order():
+    assert storage_with_caution("실온보관", "차광, 냉장 금지") == "실온보관 (냉장 금지, 차광보관)"
 
 
 def test_references_for_puts_bag_first_and_keeps_unreviewed_flag(monkeypatch):

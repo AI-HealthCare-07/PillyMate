@@ -40,6 +40,7 @@ from app.services.guide.permit_ingredient_index import (
     is_same_product_lookup,
 )
 from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
+from app.services.guide.storage_wording import guide_sentence_storage_words, storage_printed_in_usage
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
 # 확정 API·ERD의 코드값 → 가이드 스키마(guide_content.schema.json)의 값
@@ -402,33 +403,8 @@ def drop_unsupported_storage(
     return guide
 
 
-def _spaced(word: str) -> str:
-    """'냉장보관' → '냉\\s*장\\s*보\\s*관' (인쇄된 띄어쓰기가 달라도 찾는다)."""
-    return r"\s*".join(map(re.escape, word.replace(" ", "")))
-
-
-# 처방전 용법에서 꺼내는 보관 문구. 이 목록 밖의 말('서늘한 곳' 등)은 꺼내지 않는다. 긴 것부터 (부정이 먼저 잡히게).
-USAGE_STORAGE_WORDS = ("냉장보관 금지", "냉장 금지", "냉장보관", "실온보관", "냉동보관", "차광보관", "차광")
-_USAGE_STORAGE = re.compile("|".join(_spaced(w) for w in USAGE_STORAGE_WORDS))
-# 보관 문장 속 낱말: 냉장·냉장 금지·실온·냉동·차광. 비슷한 말(상온·빛을 피해·서늘한 곳)은 같은 낱말로 보지 않는다.
-_NO_FRIDGE = re.compile(_spaced("냉장") + r"\s*(?:보\s*관\s*)?(?:금\s*지|하\s*지\s*(?:말|않))")
-_STORAGE_WORD = {w: re.compile(_spaced(w)) for w in ("냉장", "실온", "냉동", "차광")}
 # 보관 온도를 말하는 글자 ('1~25℃에 보관해요'처럼 낱말 없이 온도만 쓴 문장도 잡는다)
 _STORAGE_TEMPERATURE = re.compile(r"냉\s*장|실\s*온|상\s*온|냉\s*동|서\s*늘|℃")
-
-
-def storage_printed_in_usage(usage: str | None) -> str | None:
-    """용법에 인쇄된 보관 문구 (USAGE_STORAGE_WORDS만, 인쇄된 글자 그대로). '식후 즉시, 냉장보관' → '냉장보관'."""
-    found = _USAGE_STORAGE.findall(usage or "")
-    return ", ".join(found) if found else None
-
-
-def storage_words(text: str | None) -> set[str]:
-    """보관 문장 속 낱말. '냉장 보관하지 말고'는 '냉장'이 아니라 '냉장 금지'로 본다."""
-    text = text or ""
-    words = {"냉장 금지"} if _NO_FRIDGE.search(text) else set()
-    rest = _NO_FRIDGE.sub(" ", text)
-    return words | {w for w, pattern in _STORAGE_WORD.items() if pattern.search(rest)}
 
 
 def _storage_sentence_unlike(sentence: str, printed_words: set[str]) -> bool:
@@ -436,7 +412,7 @@ def _storage_sentence_unlike(sentence: str, printed_words: set[str]) -> bool:
     return (
         "보관" in sentence
         and bool(_STORAGE_TEMPERATURE.search(sentence))
-        and not (storage_words(sentence) & printed_words)
+        and not (guide_sentence_storage_words(sentence) & printed_words)
     )
 
 
@@ -447,7 +423,11 @@ def drop_storage_sentences_unlike_usage(guide: dict[str, Any], medications: list
     카드 보관은 '냉장보관'인데 주의는 '1~25℃'처럼 한 카드 안에서 말이 달라지지 않게 한다. 어느 쪽이 맞는지는 판단하지 않는다.
     먹이는 법이 하나도 안 남으면 그대로 둔다. 약봉투 약국 보관을 쓴 카드는 건드리지 않는다.
     """
-    printed = {m["medication_id"]: storage_words(m["storage"]) for m in medications if m.get("storage_from_usage")}
+    printed = {
+        m["medication_id"]: guide_sentence_storage_words(m["storage"])
+        for m in medications
+        if m.get("storage_from_usage")
+    }
     for card in guide.get("medications", []):
         words = printed.get(card.get("medication_id"))
         if words is None:

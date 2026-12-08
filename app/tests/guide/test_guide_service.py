@@ -218,12 +218,35 @@ def test_storage_printed_in_usage(usage: str | None, printed: str | None) -> Non
         ("빛을 피해 실온(1~30℃) 보관해요.", {"실온"}),  # '빛을 피해'를 '차광'으로 바꿔 읽지 않는다
         ("차광, 실온보관", {"차광", "실온"}),
         ("1~25℃에 보관해요.", set()),
+        ("냉장보관하지 마세요", {"냉장 금지"}),  # '하지 마'도 금지 (2026-12-08)
+        ("냉장 보관하지 마십시오", {"냉장 금지"}),
+        ("냉장 보관하지 않도록 해요", {"냉장 금지"}),
+        # 약봉투 카드용(좁게): 확실한 금지 표현(금지·하지 말·하지 마·하지 않도록)만 금지로 본다 (재리뷰)
+        ("냉장보관하지 않으면 효과가 떨어져요", {"냉장"}),
+        ("냉장 보관하지 않아도 돼요", {"냉장"}),
     ],
 )
-def test_storage_words(text: str, words: set[str]) -> None:
-    from app.services.guide.service import storage_words
+def test_bag_storage_words(text: str, words: set[str]) -> None:
+    from app.services.guide.storage_wording import bag_storage_words
 
-    assert storage_words(text) == words
+    assert bag_storage_words(text) == words
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        ("냉장보관", {"냉장"}),
+        ("냉장 보관하지 말고, 빛을 피해 실온에 보관해요.", {"냉장 금지", "실온"}),
+        ("냉장보관하지 마세요", {"냉장 금지"}),
+        # 가이드 문장 검사용(넓게): '하지 않'도 금지 쪽으로 읽는다. 확실하지 않으면 문장을 빼야 안전하다 (재리뷰 2)
+        ("냉장 보관하지 않아도 돼요", {"냉장 금지"}),
+        ("냉장 보관하지 않고 실온에 둬요", {"냉장 금지", "실온"}),
+    ],
+)
+def test_guide_sentence_storage_words(text: str, words: set[str]) -> None:
+    from app.services.guide.storage_wording import guide_sentence_storage_words
+
+    assert guide_sentence_storage_words(text) == words
 
 
 def _rx_med(usage: str, **extra: Any) -> dict[str, Any]:
