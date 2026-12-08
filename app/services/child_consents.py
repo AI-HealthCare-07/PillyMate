@@ -17,16 +17,24 @@
 - 보호자가 건강정보 동의를 철회하면 아이 본인 동의(CHILD)도 함께 철회되고, 아직 쓰지 않은 아이 동의 링크도 만료된다.
 - 철회한 동안에는 알레르기·특이사항을 새로 저장할 수 없다(update_child가 ensure_health_agreed로 막는다).
 
+만 14세 미만 아이 — 법정대리인 확인 (시행령 제17조의2: 동의 내용을 전자우편으로 알리고 동의 의사를 확인. 제5호·제7호 해석은 검토 필요)
+- 등록하면 가입한 이메일로 동의 내용과 6자리 인증번호(OTP)를 보낸다(send_guardian_code). 10분 동안 쓸 수 있고,
+  5번 틀리면 그 번호는 무효다. 다시 받기는 1분에 한 번. 번호는 salt를 붙인 SHA-256만 저장한다.
+- 로그인한 주보호자가 앱에서 번호를 넣으면(confirm_guardian_code) GUARDIAN 항목 줄에 confirmed_at을 남긴다.
+- 확인 전에는 새 처방 올리기만 막는다. 동의 기록 전에 등록한 아이(PRE_CONSENT_VERSION)는 '확인 필요'로 보여 주기만 하고 막지 않는다.
+
 현재 한계: 아이 동의 링크를 보호자 기기에서 열어도 되게 해서, 실제로 아이가 눌렀는지는 확인하지 않는다
 (subject=CHILD는 '아이 동의 링크로 동의함'이라는 뜻). 법정대리인 확인 수단과 함께 팀에서 정한다.
 
 참고: 개인정보위 「아동·청소년 개인정보 보호 안내서」(2024.12.) 2-1 법정대리인 동의·확인(의무), 2-2 알기 쉬운 고지,
 4-2 불필요해지면 지체 없이 파기(동의 기록은 법정대리인 동의 입증용으로 아이 정보를 지울 때까지 둔다), 5-1 권리 행사 안내.
-법정대리인 동의 '확인' 방법(시행령 제17조의2 — 문자·본인인증 등)은 비용 문제로 아직 넣지 않았다.
+법정대리인 동의 '확인'은 문자(비용) 대신 가입 이메일로 한다(시행령 제17조의2 제5호, 아래 send_guardian_confirmation).
 
 토큰은 부보호자 초대(child_shares)와 같은 원칙: 256비트 무작위, DB에는 SHA-256만, 링크는 '#' 뒤에 두고 API는 본문으로 받는다.
 """
 
+import hashlib
+import hmac
 import logging
 import secrets
 from datetime import date, datetime, timedelta
@@ -38,6 +46,7 @@ from tortoise.timezone import now
 from tortoise.transactions import in_transaction
 
 from app.core import config
+from app.core.config import Env
 from app.core.storage import delete_image
 from app.core.validators.guardian_validators import international_age
 from app.dtos.child_consents import (
@@ -46,13 +55,15 @@ from app.dtos.child_consents import (
     ChildConsentsResponse,
     ChildConsentState,
     ConsentRecord,
+    GuardianCodeSentResponse,
 )
-from app.models.child_consents import ChildConsent, ChildConsentLink, ConsentItem, ConsentSubject
+from app.models.child_consents import ChildConsent, ChildConsentLink, ConsentItem, ConsentSubject, GuardianConfirmCode
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.medication_requests import MedicationRequest
 from app.models.prescriptions import Prescription
 from app.services.child_shares import hash_token
+from app.services.mailer import MailNotConfiguredError, send_mail
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +73,13 @@ LEGACY_VERSION = "legacy"  # 버전을 보내지 않은 예전 화면
 PRE_CONSENT_VERSION = "draft-2026-11"  # 마이그레이션 13이 기존 아이에게 채운 동의 버전 (동의 기록 전에 등록)
 
 HEALTH_CONSENT_REQUIRED_MESSAGE = "건강정보 처리 동의가 없어 처방을 올릴 수 없어요. 아이 정보에서 다시 동의해 주세요."
+GUARDIAN_CONFIRM_REQUIRED_MESSAGE = "법정대리인 확인이 끝나지 않아 처방을 올릴 수 없어요. 가입한 이메일로 받은 인증번호를 아이 정보의 '동의 관리'에 입력해 주세요."
+GUARDIAN_CONFIRM_NOT_NEEDED_MESSAGE = "법정대리인 확인이 필요하지 않거나 이미 확인했어요."
+MAIL_FAILED_MESSAGE = "인증번호 메일을 보내지 못했어요. 잠시 뒤 다시 시도해 주세요."
+CODE_TOO_SOON_MESSAGE = "인증번호는 1분에 한 번만 다시 받을 수 있어요. 잠시 뒤 다시 시도해 주세요."
+CODE_EXPIRED_MESSAGE = "인증번호가 만료됐어요. 인증번호를 다시 받아 주세요."
+CODE_LOCKED_MESSAGE = "인증번호를 5번 틀렸어요. 인증번호를 다시 받아 주세요."
+CODE_WRONG_MESSAGE = "인증번호가 맞지 않아요. {left}번 더 입력할 수 있어요."
 HEALTH_FIELDS_LOCKED_MESSAGE = (
     "건강정보 처리 동의가 없어 알레르기·특이사항을 저장할 수 없어요. 아이 정보에서 다시 동의해 주세요."
 )
@@ -77,6 +95,10 @@ LINK_EXPIRED_MESSAGE = "만료된 동의 링크예요. 보호자에게 새 링�
 LINK_USED_MESSAGE = "이미 동의를 마친 링크예요."
 BOTH_ITEMS_REQUIRED_MESSAGE = "개인정보·건강정보 두 항목에 모두 동의해야 PillyMate를 쓸 수 있어요."
 AGE14_PUSH_TITLE = "PillyMate 동의 안내"
+GUARDIAN_MAIL_SUBJECT = "[PillyMate] 인증번호 {code} — {child} 아이 법정대리인 동의 확인"
+GUARDIAN_CODE_DIGITS = 6
+GUARDIAN_CODE_MAX_ATTEMPTS = 5
+GUARDIAN_CODE_RESEND_SECONDS = 60
 
 
 # ------------------------------------------------------------------ 나이·상태 계산
@@ -122,16 +144,26 @@ def state_of(child: Child, consents: list[ChildConsent], today: date | None = No
     health_agreed = bool(active_health)
     required = international_age(child.birth_date, today) >= CHILD_SELF_CONSENT_AGE
     child_agreed = any(c.subject == ConsentSubject.CHILD for c in active_health)
+    guardian_confirmed = any(
+        c.item == ConsentItem.GUARDIAN and c.withdrawn_at is None and c.confirmed_at is not None for c in consents
+    )
+    # 법정대리인 확인은 만 14세 미만에만 필요하다(제22조의2). 만 14세 이상은 아이 본인 동의로 대신한다
+    confirm_required = not required and not guardian_confirmed
+    confirm_blocks = confirm_required and not _registered_before_consent_records(consents)
     grace_until = None
     if required and not child_agreed:
         start = _grace_start(child, consents, today)
         if start is not None:
             grace_until = start + timedelta(days=GRACE_DAYS)
-    can_register = health_agreed and (
-        not required or child_agreed or (grace_until is not None and today <= grace_until)
+    can_register = (
+        health_agreed
+        and not confirm_blocks
+        and (not required or child_agreed or (grace_until is not None and today <= grace_until))
     )
     return ChildConsentState(
         health_agreed=health_agreed,
+        guardian_confirm_required=confirm_required,
+        guardian_confirmed=guardian_confirmed,
         child_consent_required=required,
         child_agreed=child_agreed,
         grace_until=grace_until,
@@ -148,7 +180,12 @@ async def ensure_can_register_prescription(child: Child) -> None:
     state = await consent_state(child)
     if state.can_register_prescription:
         return
-    message = HEALTH_CONSENT_REQUIRED_MESSAGE if not state.health_agreed else CHILD_CONSENT_REQUIRED_MESSAGE
+    if not state.health_agreed:
+        message = HEALTH_CONSENT_REQUIRED_MESSAGE
+    elif state.guardian_confirm_required:
+        message = GUARDIAN_CONFIRM_REQUIRED_MESSAGE
+    else:
+        message = CHILD_CONSENT_REQUIRED_MESSAGE
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=message)
 
 
@@ -161,8 +198,13 @@ async def ensure_health_agreed(child: Child) -> None:
 # ------------------------------------------------------------------ 보호자 동의 (등록·철회·다시 동의)
 
 
-async def record_guardian_consents(child: Child, guardian: Guardian, version: str | None) -> None:
-    """아이 등록(3번) 때. 3항목 모두 동의해야 등록되므로 3줄을 남긴다."""
+async def record_guardian_consents(
+    child: Child, guardian: Guardian, version: str | None, *, confirmed: bool = False
+) -> None:
+    """아이 등록(3번) 때. 3항목 모두 동의해야 등록되므로 3줄을 남긴다.
+
+    confirmed=True는 법정대리인 확인을 마친 것으로 남긴다(시연용 시드·테스트). 앱 등록은 메일 확인으로 채운다.
+    """
     agreed_at = child.consent_agreed_at
     await ChildConsent.bulk_create(
         [
@@ -173,6 +215,7 @@ async def record_guardian_consents(child: Child, guardian: Guardian, version: st
                 guardian_id=guardian.id,
                 version=version or LEGACY_VERSION,
                 agreed_at=agreed_at,
+                confirmed_at=agreed_at if confirmed and item == ConsentItem.GUARDIAN else None,
             )
             for item in ConsentItem
         ]
@@ -190,6 +233,7 @@ async def list_consents(child: Child) -> ChildConsentsResponse:
                 version=c.version,
                 agreed_at=c.agreed_at,
                 withdrawn_at=c.withdrawn_at,
+                confirmed_at=c.confirmed_at,
             )
             for c in consents
         ],
@@ -315,6 +359,128 @@ async def accept_consent_link(token: str, version: str, personal: bool, health: 
         )
         link.used_at = agreed_at
         await link.save(update_fields=["used_at"])
+
+
+# ------------------------------------------------------------------ 만 14세 미만 아이 법정대리인 확인 (이메일 인증번호)
+
+
+def mask_email(email: str) -> str:
+    """ab***@naver.com — 화면에 어디로 보냈는지만 알려 준다."""
+    local, _, domain = email.partition("@")
+    return f"{local[:2]}***@{domain}" if domain else "***"
+
+
+def _code_hash(salt: str, code: str) -> str:
+    return hashlib.sha256(f"{salt}:{code}".encode()).hexdigest()
+
+
+def _guardian_mail_text(guardian: Guardian, child: Child, code: str) -> str:
+    contact = config.PRIVACY_CONTACT_EMAIL or "PillyMate 앱의 문의 안내"
+    return (
+        f"{guardian.name}님, PillyMate에서 '{child.name}' 아이를 등록하며 아래 내용에 동의하셨어요.\n\n"
+        "- 법정대리인 확인: 등록한 아이의 부모 또는 법정대리인이에요.\n"
+        "- 아이 개인정보 수집·이용: 이름 또는 별명, 생년월일, 체중, 성별(선택)\n"
+        "- 아이 건강정보(민감정보) 처리: 알레르기, 특이사항, 처방전 사진과 처방 내용, 복약 기록\n\n"
+        "직접 동의하신 것이 맞으면 아래 인증번호를 PillyMate 앱에 입력해 주세요. 확인 전에는 처방을 올릴 수 없어요.\n\n"
+        f"인증번호: {code}\n"
+        f"(10분 동안 쓸 수 있어요. {GUARDIAN_CODE_MAX_ATTEMPTS}번 틀리면 다시 받아야 해요.)\n\n"
+        "직접 등록하지 않았다면 번호를 입력하지 말고, PillyMate에서 아이 정보를 삭제하거나 아래로 알려 주세요.\n"
+        f"개인정보 문의: {contact}\n\n"
+        "개인정보 보호법 제22조의2와 시행령 제17조의2에 따라 법정대리인 동의를 확인하려고 보내는 메일이에요."
+    )
+
+
+async def _ensure_confirm_required(child: Child) -> None:
+    if not (await consent_state(child)).guardian_confirm_required:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=GUARDIAN_CONFIRM_NOT_NEEDED_MESSAGE)
+
+
+async def send_guardian_code(child: Child) -> GuardianCodeSentResponse:
+    """주보호자 가입 이메일로 6자리 인증번호를 보낸다. 새로 보내면 예전 번호는 바로 무효가 된다. 1분에 한 번."""
+    await _ensure_confirm_required(child)
+    current = now()
+    latest = await GuardianConfirmCode.filter(child_id=child.id).order_by("-id").first()
+    if latest is not None and (current - latest.created_at).total_seconds() < GUARDIAN_CODE_RESEND_SECONDS:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=CODE_TOO_SOON_MESSAGE)
+    guardian = await Guardian.get(id=child.guardian_id)  # type: ignore[attr-defined]
+    code = f"{secrets.randbelow(10**GUARDIAN_CODE_DIGITS):0{GUARDIAN_CODE_DIGITS}d}"
+    salt = secrets.token_hex(16)
+    async with in_transaction():
+        await GuardianConfirmCode.filter(child_id=child.id, used_at__isnull=True, expires_at__gt=current).update(
+            expires_at=current
+        )
+        row = await GuardianConfirmCode.create(
+            child_id=child.id,
+            salt=salt,
+            code_hash=_code_hash(salt, code),
+            expires_at=current + timedelta(minutes=config.GUARDIAN_CODE_EXPIRE_MINUTES),
+        )
+    subject = GUARDIAN_MAIL_SUBJECT.format(code=code, child=child.name)
+    try:
+        await send_mail(guardian.email, subject, _guardian_mail_text(guardian, child, code))
+    except MailNotConfiguredError:
+        if config.ENV != Env.LOCAL:
+            logger.error("SMTP 설정이 없어 법정대리인 인증번호를 보내지 못했어요 child_id=%s", child.id)
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MAIL_FAILED_MESSAGE) from None
+        # 로컬 개발: 메일 대신 번호를 로그에 남겨 입력해 볼 수 있게 한다
+        logger.warning("SMTP 설정이 없어 메일 대신 로그로 남겨요 (로컬 전용) child_id=%s 인증번호=%s", child.id, code)
+    except Exception as error:  # noqa: BLE001 — SMTP 오류는 종류가 많다. 다시 받기로 회복한다
+        logger.warning("법정대리인 인증번호 메일 발송 실패 child_id=%s: %s", child.id, type(error).__name__)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MAIL_FAILED_MESSAGE) from None
+    return GuardianCodeSentResponse(sent_to=mask_email(guardian.email), expires_at=row.expires_at)
+
+
+async def send_guardian_code_quietly(child_id: int) -> None:
+    """아이 등록 직후 백그라운드에서 부른다. 실패해도 화면의 '인증번호 다시 받기'로 회복한다."""
+    child = await Child.get_or_none(id=child_id)
+    if child is None:
+        return
+    try:
+        await send_guardian_code(child)
+    except HTTPException:
+        pass  # 필요 없음(409), 너무 빨리 다시 보냄(429), 메일 실패(503, 이미 로그 남김)
+
+
+async def confirm_guardian_code(child: Child, code: str) -> ChildConsentState:
+    """로그인한 주보호자가 메일로 받은 번호를 넣는다. 맞으면 이 아이의 보호자 동의(GUARDIAN 항목)에 확인 시각을 남긴다.
+
+    틀린 횟수는 오류를 돌려줘도 남아야 해서, 트랜잭션을 끝낸 뒤에 오류를 던진다.
+    """
+    await _ensure_confirm_required(child)
+    error: HTTPException | None = None
+    async with in_transaction():
+        current = now()
+        row = (
+            await GuardianConfirmCode.filter(child_id=child.id, used_at__isnull=True)
+            .order_by("-id")
+            .select_for_update()
+            .first()
+        )
+        if row is None or row.expires_at <= current:
+            error = HTTPException(status_code=status.HTTP_410_GONE, detail=CODE_EXPIRED_MESSAGE)
+        elif row.attempts >= GUARDIAN_CODE_MAX_ATTEMPTS:
+            error = HTTPException(status_code=status.HTTP_410_GONE, detail=CODE_LOCKED_MESSAGE)
+        elif not hmac.compare_digest(row.code_hash, _code_hash(row.salt, code)):
+            row.attempts += 1
+            await row.save(update_fields=["attempts"])
+            left = GUARDIAN_CODE_MAX_ATTEMPTS - row.attempts
+            error = (
+                HTTPException(status_code=status.HTTP_410_GONE, detail=CODE_LOCKED_MESSAGE)
+                if left <= 0
+                else HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=CODE_WRONG_MESSAGE.format(left=left))
+            )
+        else:
+            row.used_at = current
+            await row.save(update_fields=["used_at"])
+            await ChildConsent.filter(
+                child_id=child.id,
+                item=ConsentItem.GUARDIAN,
+                subject=ConsentSubject.GUARDIAN,
+                withdrawn_at__isnull=True,
+            ).update(confirmed_at=current)
+    if error is not None:
+        raise error
+    return await consent_state(child)
 
 
 # ------------------------------------------------------------------ 만 14세 알림 (복약 알림 스케줄러가 부름)

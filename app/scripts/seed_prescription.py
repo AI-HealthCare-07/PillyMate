@@ -107,7 +107,8 @@ async def create_demo_prescription(guardian: Guardian) -> Prescription:
     child = await Child.filter(guardian_id=guardian.id, name=DEMO_CHILD["name"]).first()
     if child is None:
         child = await Child.create(guardian_id=guardian.id, consent_agreed_at=datetime.now(UTC), **DEMO_CHILD)
-        await record_guardian_consents(child, guardian, "seed")  # 앱에서 등록한 아이처럼 동의 기록을 남긴다
+        # 앱에서 등록한 아이처럼 동의 기록을 남긴다. 시연용이라 법정대리인 확인(메일)은 마친 것으로 둔다
+        await record_guardian_consents(child, guardian, "seed", confirmed=True)
     p = await Prescription.create(child_id=child.id, **DEMO_PRESCRIPTION)
     for m in DEMO_MEDICATIONS:
         values = {k: v for k, v in m.items() if k != "confidence"}

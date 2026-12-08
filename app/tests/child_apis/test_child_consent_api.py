@@ -9,15 +9,20 @@ from tortoise.contrib.test import TestCase
 from tortoise.timezone import now
 
 from app.core import config
+from app.core.config import Env
 from app.core.validators.guardian_validators import international_age
 from app.main import app
-from app.models.child_consents import ChildConsent, ChildConsentLink, ConsentItem, ConsentSubject
+from app.models.child_consents import ChildConsent, ChildConsentLink, ConsentItem, ConsentSubject, GuardianConfirmCode
 from app.models.children import Child
 from app.models.medication_requests import MedicationRequest
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
 from app.services.child_consents import (
     CHILD_CONSENT_REQUIRED_MESSAGE,
+    CODE_EXPIRED_MESSAGE,
+    CODE_LOCKED_MESSAGE,
+    CODE_WRONG_MESSAGE,
     GRACE_DAYS,
+    GUARDIAN_CONFIRM_REQUIRED_MESSAGE,
     HEALTH_CONSENT_REQUIRED_MESSAGE,
     HEALTH_FIELDS_LOCKED_MESSAGE,
     PRE_CONSENT_VERSION,
@@ -62,16 +67,19 @@ class TestGuardianConsentAPI(TestCase):
         ]
 
         body = (await get(f"/children/{child_id}/consents", headers=headers)).json()
+        # 만 14세 미만: 법정대리인 확인 메일을 확인하기 전에는 새 처방을 올릴 수 없다
         assert body["state"] == {
             "health_agreed": True,
+            "guardian_confirm_required": True,
+            "guardian_confirmed": False,
             "child_consent_required": False,
             "child_agreed": False,
             "grace_until": None,
-            "can_register_prescription": True,
+            "can_register_prescription": False,
         }
         assert len(body["records"]) == 3
         listed = (await get("/children", headers=headers)).json()
-        assert listed[0]["consent"]["can_register_prescription"] is True
+        assert listed[0]["consent"]["guardian_confirm_required"] is True
 
     async def test_other_guardian_cannot_read_consents(self) -> None:
         mine = await login("owner@example.com")
@@ -164,8 +172,127 @@ class TestGuardianConsentAPI(TestCase):
         agreed = await post(path, json={"version": "v2"}, headers=headers)
 
         assert agreed.status_code == status.HTTP_200_OK
-        assert agreed.json()["can_register_prescription"] is True
+        assert agreed.json()["health_agreed"] is True
         assert await ChildConsent.filter(child_id=child_id, item=ConsentItem.HEALTH).count() == 2
+
+
+def mailed_code(send: AsyncMock) -> str:
+    """보낸 메일 본문에서 6자리 인증번호를 꺼낸다."""
+    text = send.await_args.args[2]  # type: ignore[union-attr]
+    return text.split("인증번호: ", 1)[1][:6]
+
+
+async def allow_resend(child_id: int) -> None:
+    """1분 제한을 건너뛰려고 마지막 번호의 발급 시각을 2분 전으로 돌린다."""
+    await GuardianConfirmCode.filter(child_id=child_id).update(created_at=now() - timedelta(minutes=2))
+
+
+class TestGuardianEmailCodeAPI(TestCase):
+    async def test_under_14_registration_mails_code_and_right_code_unblocks_upload(self) -> None:
+        headers = await login("mailconfirm@example.com")
+        send = AsyncMock()
+        with patch("app.services.child_consents.send_mail", send):
+            child_id = await register(headers)
+
+        send.assert_awaited_once()
+        assert send.await_args.args[0] == "mailconfirm@example.com"  # type: ignore[union-attr]
+        code = mailed_code(send)
+        assert code.isdigit() and code in send.await_args.args[1]  # type: ignore[union-attr]
+        stored = await GuardianConfirmCode.get(child_id=child_id)
+        assert code not in (stored.code_hash, stored.salt)  # 번호 원문은 저장하지 않는다
+
+        blocked = await upload(headers, child_id)
+        assert blocked.status_code == status.HTTP_403_FORBIDDEN
+        assert blocked.json()["detail"] == GUARDIAN_CONFIRM_REQUIRED_MESSAGE
+
+        confirmed = await post(f"/children/{child_id}/guardian-code/confirm", json={"code": code}, headers=headers)
+        assert confirmed.status_code == status.HTTP_200_OK
+        assert (confirmed.json()["guardian_confirmed"], confirmed.json()["can_register_prescription"]) == (True, True)
+        records = (await get(f"/children/{child_id}/consents", headers=headers)).json()["records"]
+        assert next(r for r in records if r["item"] == "GUARDIAN")["confirmed_at"] is not None
+
+        again = await post(f"/children/{child_id}/guardian-code/confirm", json={"code": code}, headers=headers)
+        assert again.status_code == status.HTTP_409_CONFLICT  # 이미 확인함
+
+    async def test_wrong_code_five_times_locks_and_other_guardian_cannot_confirm(self) -> None:
+        headers = await login("wrongcode@example.com")
+        stranger = await login("strangercode@example.com")
+        send = AsyncMock()
+        with patch("app.services.child_consents.send_mail", send):
+            child_id = await register(headers)
+        code = mailed_code(send)
+        wrong = "000000" if code != "000000" else "111111"
+        path = f"/children/{child_id}/guardian-code/confirm"
+
+        assert (await post(path, json={"code": code}, headers=stranger)).status_code == status.HTTP_404_NOT_FOUND
+        assert (await post(path, json={"code": "12ab"}, headers=headers)).status_code == 422
+        first = await post(path, json={"code": wrong}, headers=headers)
+        assert first.status_code == status.HTTP_400_BAD_REQUEST
+        assert first.json()["detail"] == CODE_WRONG_MESSAGE.format(left=4)
+        for _ in range(3):
+            await post(path, json={"code": wrong}, headers=headers)
+        fifth = await post(path, json={"code": wrong}, headers=headers)
+        assert (fifth.status_code, fifth.json()["detail"]) == (status.HTTP_410_GONE, CODE_LOCKED_MESSAGE)
+        # 5번 틀린 뒤에는 맞는 번호도 받지 않는다
+        right = await post(path, json={"code": code}, headers=headers)
+        assert (right.status_code, right.json()["detail"]) == (status.HTTP_410_GONE, CODE_LOCKED_MESSAGE)
+
+    async def test_expired_code_and_resend_rules(self) -> None:
+        headers = await login("resend@example.com")
+        send = AsyncMock()
+        with patch("app.services.child_consents.send_mail", send):
+            child_id = await register(headers)
+            old = mailed_code(send)
+            too_soon = await post(f"/children/{child_id}/guardian-code", headers=headers)
+            assert too_soon.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+            await allow_resend(child_id)
+            resent = await post(f"/children/{child_id}/guardian-code", headers=headers)
+            new = mailed_code(send)
+
+        assert resent.status_code == status.HTTP_200_OK
+        assert resent.json()["sent_to"] == "re***@example.com"
+        path = f"/children/{child_id}/guardian-code/confirm"
+        if old != new:  # 다시 받으면 예전 번호는 무효 (같은 번호가 다시 나올 확률은 무시)
+            stale = await post(path, json={"code": old}, headers=headers)
+            assert stale.status_code == status.HTTP_400_BAD_REQUEST
+        await GuardianConfirmCode.filter(child_id=child_id).update(expires_at=now() - timedelta(seconds=1))
+        expired = await post(path, json={"code": new}, headers=headers)
+        assert (expired.status_code, expired.json()["detail"]) == (status.HTTP_410_GONE, CODE_EXPIRED_MESSAGE)
+
+    async def test_14_or_older_needs_no_guardian_code(self) -> None:
+        headers = await login("teenmail@example.com")
+        send = AsyncMock()
+        with patch("app.services.child_consents.send_mail", send):
+            child_id = await register(headers, birth_date=birth_date_years_ago(15))
+            response = await post(f"/children/{child_id}/guardian-code", headers=headers)
+
+        send.assert_not_awaited()  # 만 14세 이상은 아이 본인 동의로 대신한다
+        assert response.status_code == status.HTTP_409_CONFLICT
+
+    async def test_mail_failure_is_503_outside_local(self) -> None:
+        headers = await login("nosmtp@example.com")
+        with patch("app.services.child_consents.send_mail", AsyncMock()):
+            child_id = await register(headers)
+
+        await allow_resend(child_id)
+        with patch.object(config, "SMTP_HOST", ""), patch.object(config, "ENV", Env.PROD):
+            response = await post(f"/children/{child_id}/guardian-code", headers=headers)
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+        await allow_resend(child_id)
+        with patch("app.services.child_consents.send_mail", AsyncMock(side_effect=OSError("smtp down"))):
+            failed = await post(f"/children/{child_id}/guardian-code", headers=headers)
+        assert failed.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+    async def test_child_registered_before_consent_records_is_not_blocked(self) -> None:
+        headers = await login("legacymail@example.com")
+        with patch("app.services.child_consents.send_mail", AsyncMock()):
+            child_id = await register(headers)
+        await ChildConsent.filter(child_id=child_id).update(version=PRE_CONSENT_VERSION)
+
+        state = (await get(f"/children/{child_id}/consents", headers=headers)).json()["state"]
+        # 확인이 필요하다고 보여 주되, 배포하자마자 막지는 않는다
+        assert (state["guardian_confirm_required"], state["can_register_prescription"]) == (True, True)
 
 
 class TestChildSelfConsentAPI(TestCase):
@@ -268,9 +395,12 @@ class TestTurnedFourteen(TestCase):
             created_at=datetime(2025, 3, 1, tzinfo=config.TIMEZONE),  # 만 12세에 등록
         )
         guardian_health = ChildConsent(item=ConsentItem.HEALTH, subject=ConsentSubject.GUARDIAN, withdrawn_at=None)
+        confirmed = ChildConsent(
+            item=ConsentItem.GUARDIAN, subject=ConsentSubject.GUARDIAN, withdrawn_at=None, confirmed_at=now()
+        )
         assert fourteenth_birthday(child.birth_date) == birthday_14
 
-        before = state_of(child, [guardian_health], today=birthday_14 - timedelta(days=1))
+        before = state_of(child, [guardian_health, confirmed], today=birthday_14 - timedelta(days=1))
         assert (before.child_consent_required, before.can_register_prescription) == (False, True)
 
         within = state_of(child, [guardian_health], today=birthday_14 + timedelta(days=GRACE_DAYS))

@@ -89,6 +89,18 @@ class Config(BaseSettings):
     CHILD_INVITE_EXPIRE_HOURS: int = 24
     # 만 14세 이상 아이 본인 동의 링크 ({FRONTEND_BASE_URL}/child-consent#{token}) 유효 시간
     CHILD_CONSENT_LINK_EXPIRE_HOURS: int = 72
+    # 만 14세 미만 아이 법정대리인 확인 메일의 인증번호(6자리) 유효 시간
+    GUARDIAN_CODE_EXPIRE_MINUTES: int = 10
+
+    # 메일 발송(SMTP) — 법정대리인 확인 인증번호 메일(시행령 제17조의2)에 쓴다. SMTP_HOST가 비어 있으면 보내지 않는다.
+    # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""  # 비밀값: .env 에만 넣는다
+    MAIL_FROM: str = ""  # 보내는 주소. 비우면 SMTP_USER
+    # 개인정보 담당 연락처(열람·정정·삭제·처리정지 요청 창구). 동의 문구와 메일에 보여 준다. 프론트는 VITE_PRIVACY_CONTACT_EMAIL
+    PRIVACY_CONTACT_EMAIL: str = ""
 
     @property
     def cors_origins(self) -> list[str]:
