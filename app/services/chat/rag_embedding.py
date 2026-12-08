@@ -1,4 +1,5 @@
 """비교 실험용 임베딩 기반 RAG 검색."""
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -31,16 +32,12 @@ def search(
     k: int = 3,
     min_score: float | None = None,
 ) -> list[Passage]:
-
     if not query.strip() or not passages or k <= 0:
         return []
 
     model = get_model()
 
-    documents = tuple(
-        f"passage: {p.title} {p.section} {p.text}"
-        for p in passages
-    )
+    documents = tuple(f"passage: {p.title} {p.section} {p.text}" for p in passages)
 
     document_vectors = encode_documents(documents)
 
@@ -56,8 +53,4 @@ def search(
         key=lambda i: -float(scores[i]),
     )
 
-    return [
-        passages[i]
-        for i in ranked
-        if min_score is None or scores[i] >= min_score
-    ][:k]
+    return [passages[i] for i in ranked if min_score is None or scores[i] >= min_score][:k]
