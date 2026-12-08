@@ -123,7 +123,6 @@ export function ChildConsentScreen() {
           보호자에게 말하거나 PillyMate 개인정보 담당자에게 직접 요청하면 10일 안에 처리해요.
           {PRIVACY_CONTACT_EMAIL && <> 담당 이메일: <b className="text-ink">{PRIVACY_CONTACT_EMAIL}</b></>}
         </p>
-        {!PRIVACY_CONTACT_EMAIL && <p className="text-12 text-faint">담당자 연락처는 아직 정해지지 않았어요.</p>}
       </div>
       {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{error}</p>}
       <Button className="w-full" disabled={!all || saving} onClick={submit}>{saving ? '보내는 중…' : '동의하기'}</Button>

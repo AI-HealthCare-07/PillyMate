@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PRIVACY_CONTACT_EMAIL, privacyContactText } from '../../data/privacy.js';
+import { privacyContactText } from '../../data/privacy.js';
 import { Check, ChevronDown } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
@@ -16,22 +16,22 @@ import { Collapse } from '../ui/Collapse.jsx';
 // 동의 문구 버전. 문구를 바꾸면 버전도 함께 올려 주세요.
 // 문구는 법·시행령 원문과 개인정보위 안내서를 근거로 썼지만, 변호사 등 전문가 검토는 아직 받지 않았어요.
 // 등록(POST /children)할 때 consent_version으로 보내고, 서버는 항목(GUARDIAN·PERSONAL·HEALTH)마다 이 버전으로 동의 기록을 남겨요.
-export const CONSENT_VERSION = 'draft-2026-12b'; // 12/8: 법정대리인 이메일 인증번호 확인·처리 위탁·국외 이전·담당 연락처 문구
+// 12/8: 법정대리인 이메일 인증번호 확인·처리 위탁·국외 이전·담당 연락처 문구 (draft-2026-12b)
+// 12/8: '미정'·'검토 중' 표시와 Anthropic 보관 기간 줄을 빼고, 연락처가 없을 때 문구를 다듬음 (draft-2026-12c)
+export const CONSENT_VERSION = 'draft-2026-12c';
 
 // 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
 export const CHILD_AGE_LIMIT = 19;
 
 /**
  * 필수 동의 3가지 (API 명세 USER-003).
- * detail의 status: 'tbd' = 정책이 정해지지 않음(미정), 'review' = 사실 확인 중.
  * important: true인 줄은 '자세히 보기'를 열지 않아도 제목 아래에 굵게 보여요
  * (개인정보 처리 방법에 관한 고시 제4조 — 민감정보·보유 기간 등 중요한 내용은 알아보기 쉽게 표시).
  * 실제 데이터 모델(API 명세 3번)에 있는 항목만 적어요.
  */
-// 권리 행사 안내 — 담당 이메일(VITE_PRIVACY_CONTACT_EMAIL)을 넣으면 '미정' 표시가 빠져요.
+// 권리 행사 안내 — 담당 이메일(VITE_PRIVACY_CONTACT_EMAIL)을 넣으면 그 주소를 함께 보여 줘요.
 const RIGHTS_LINE = {
   label: '권리 행사',
-  ...(PRIVACY_CONTACT_EMAIL ? {} : { status: 'tbd' }),
   text: `아이 정보 편집 화면에서 정보를 고치거나 지우고, 건강정보 동의를 철회할 수 있어요. ${privacyContactText()} 만 14세 이상 아이는 본인이 직접 요청할 수 있어요.`,
 };
 
@@ -77,11 +77,6 @@ export const CONSENT_ITEMS = [
         label: '국외 이전',
         text: '복약 가이드와 챗봇 답변은 미국 Anthropic(Claude API)이 만들어요. 가이드를 만들거나 챗봇에 물을 때마다 아이 나이(개월)·체중·알레르기·처방 약과 용법·병명·증상 메모·챗봇 질문을 암호화된 통신으로 보내요. 아이 이름과 처방전 사진은 보내지 않아요. 원하지 않으면 건강정보 동의를 철회하면 돼요.',
       },
-      {
-        label: '국외 이전',
-        status: 'review',
-        text: 'Anthropic이 받은 정보를 얼마나 보관하는지는 확인 중이에요.',
-      },
       { label: '보유 기간', important: true, text: '처방전 원본 사진은 처방 내용을 확인하면 바로, 확인하지 않으면 7일 뒤 삭제해요.' },
       { label: '보유 기간', text: '그 밖의 건강정보(처방 내용·복약 가이드·복약 기록)도 아이 정보를 삭제하거나 회원 탈퇴하면 바로 파기해요. 처방만 지워도 이미 보낸 투약의뢰서는 아이 정보를 지울 때까지 남아요.' },
       { label: '함께 보는 사람', text: '보호자가 초대한 부보호자는 처방 내용·복약 가이드·복약 일정을 볼 수 있어요(처방전 원본 사진은 볼 수 없어요). 투약의뢰서 링크를 받은 선생님은 의뢰서에 적힌 약·알레르기 정보를 볼 수 있어요.' },
@@ -91,8 +86,6 @@ export const CONSENT_ITEMS = [
     ],
   },
 ];
-
-const STATUS_LABEL = { tbd: '미정', review: '검토 중' };
 
 /** 세 가지 필수 동의를 모두 했는지 — 팝업 버튼, 등록 화면 진입, 마지막 저장에서 같은 기준을 써요. */
 export function hasAllConsents(consent) {
@@ -213,11 +206,6 @@ function ConsentModal({ open, onClose, onAgree }) {
                       {item.detail.filter((line) => !line.important).map((line) => (
                         <li key={line.text} className="break-keep">
                           <span className="font-semibold text-ink">{line.label}</span>
-                          {line.status && (
-                            <span className="ml-1 inline-flex rounded-pill bg-mark-soft px-1.5 align-[1px] text-12 font-semibold text-mark-ink">
-                              {STATUS_LABEL[line.status]}
-                            </span>
-                          )}
                           <span className="mx-1 text-faint" aria-hidden>·</span>
                           {line.text}
                         </li>
