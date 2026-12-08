@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-06",
+  "hospital_name": "나래소아청소년과의원",
+  "diagnosis_extracted": "A38",
+  "medications": [
+    {
+      "name": "파목신시럽",
+      "insurance_code": "642703341",
+      "item_seq": "197700130",
+      "dose_per_time": 6.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 10,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분, 냉장보관, 10일간 끝까지",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "어린이타이레놀현탁액",
+      "insurance_code": "672300253",
+      "item_seq": "202200525",
+      "dose_per_time": 8.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": "발열시 4~6시간 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

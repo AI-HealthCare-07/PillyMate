@@ -103,6 +103,27 @@ def test_read_value_without_confidence_is_not_treated_as_normal():
     assert field_checks(medication(extra))[0] == ["total_days"]
 
 
+def test_unsure_as_needed_from_ocr_is_asked():
+    """소아 5차 rx5_21 알마겔: '속쓰릴 때 1포, 1일 최대 3회'를 OCR이 필요시로 알아보지 못하면
+    하루 횟수·용법 신뢰도를 0.8 아래로 남긴다 → S-04가 두 칸을 묻는다 (OCR 실제 출력으로 확인)."""
+    from ocr.ocr_result_formatter import format_prescription_medication
+
+    usage = "속쓰릴 때 1포, 1일 최대 3회"
+    ocr_med = format_prescription_medication(
+        {
+            "코드": "641100470", "명칭": "알마겔현탁액/1포", "1회투약량": 1, "1일투여횟수": 3, "총투약일수": 3,
+            "용법": usage, "신뢰도": 0.98, "칸신뢰도": {"1일투여횟수": 0.98, "1회투약량": 0.98, "총투약일수": 0.98},
+            "글자상자": {"명칭": [("알마겔현탁액/1포", 0.98)], "용법": [(usage, 0.98)]},
+        }
+    )  # fmt: skip
+    med = SimpleNamespace(ocr_value_snapshot=ocr_med, **{k: ocr_med[k] for k in OCR_VALUES})
+
+    low, _ = field_checks(med)
+
+    assert ocr_med["daily_count"] == 3 and ocr_med["as_needed"] is False  # 값은 짐작해 바꾸지 않는다
+    assert set(low) == {"daily_count", "usage"}
+
+
 def test_usage_without_confidence_is_not_asked():
     """약봉투 체크 칸 글자('식후 30분')로만 만든 용법은 OCR이 신뢰도를 주지 않는다 — 경고하지 않는다."""
     extra = {"field_confidence": {**ALL_GOOD, "usage": None}, "unit_source": "read"}

@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-07",
+  "hospital_name": "가온소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "베아로반연고",
+      "insurance_code": null,
+      "item_seq": "201601618",
+      "dose_per_time": null,
+      "unit": null,
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "EXTERNAL",
+      "dosage_form": "OINTMENT"
+    },
+    {
+      "name": "시클러건조시럽125밀리그램",
+      "insurance_code": null,
+      "item_seq": "200400464",
+      "dose_per_time": 5.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    }
+  ]
+}
