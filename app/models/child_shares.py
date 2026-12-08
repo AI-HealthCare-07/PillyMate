@@ -1,7 +1,10 @@
 """부보호자 공유 (REQ-UX-001 공동 양육자 공유).
 
+초대는 보호자 단위로 한 번, 볼 아이는 주보호자가 고른다 (12/8 팀 결정).
 - ChildInvite: 주보호자가 만든 1회용 초대 링크. 링크 원문 토큰은 저장하지 않고 SHA-256 해시만 저장한다.
-- ChildCaregiver: 초대를 수락해 아이에 연결된 부보호자. 아이의 주인(동의 주체)은 그대로 Child.guardian 한 명이다.
+- ChildInviteChild: 그 초대로 보여 줄 아이들 (주보호자가 고른 1명 이상).
+- ChildCaregiver: 부보호자가 볼 수 있는 아이 하나 = 한 행. 아이의 주인(동의 주체)은 그대로 Child.guardian 한 명이다.
+  주보호자는 나중에 아이를 더하거나 뺄 수 있다. 부보호자 수 제한은 주보호자 한 명당 센다.
 """
 
 from tortoise import fields, models
@@ -9,9 +12,6 @@ from tortoise import fields, models
 
 class ChildInvite(models.Model):
     id = fields.BigIntField(primary_key=True, source_field="invite_id")
-    child: fields.ForeignKeyRelation = fields.ForeignKeyField(
-        "models.Child", related_name="invites", on_delete=fields.CASCADE, source_field="child_id"
-    )
     inviter: fields.ForeignKeyRelation = fields.ForeignKeyField(
         "models.Guardian", related_name="sent_invites", on_delete=fields.CASCADE, source_field="inviter_guardian_id"
     )
@@ -31,6 +31,23 @@ class ChildInvite(models.Model):
     class Meta:
         table = "child_invite"
         table_description = "부보호자 초대 링크"
+
+
+class ChildInviteChild(models.Model):
+    """초대 하나로 보여 줄 아이들. 아이가 삭제되면 이 줄도 지워진다."""
+
+    id = fields.BigIntField(primary_key=True, source_field="invite_child_id")
+    invite: fields.ForeignKeyRelation = fields.ForeignKeyField(
+        "models.ChildInvite", related_name="invite_children", on_delete=fields.CASCADE, source_field="invite_id"
+    )
+    child: fields.ForeignKeyRelation = fields.ForeignKeyField(
+        "models.Child", related_name="invite_links", on_delete=fields.CASCADE, source_field="child_id"
+    )
+
+    class Meta:
+        table = "child_invite_child"
+        table_description = "초대로 보여 줄 아이"
+        unique_together = (("invite", "child"),)
 
 
 class ChildCaregiver(models.Model):

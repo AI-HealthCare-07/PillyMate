@@ -1,3 +1,5 @@
+"""부보호자 초대 — 보호자 단위로 한 번 초대하고, 볼 아이는 주보호자가 고른다 (12/8 팀 결정)."""
+
 from datetime import timedelta
 
 from httpx import Response
@@ -5,15 +7,21 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 from tortoise.timezone import now
 
-from app.models.child_shares import ChildCaregiver, ChildInvite
-from app.models.children import Child
+from app.models.child_shares import ChildCaregiver, ChildInvite, ChildInviteChild
 from app.services.child_shares import hash_token
-from app.tests.child_apis.test_child_api import login
+from app.tests.child_apis.test_child_api import child_payload, login
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
 
 
-async def make_invite(child_id: int, headers: dict[str, str]) -> str:
-    response = await send("POST", f"/children/{child_id}/invites", headers=headers)
+async def add_child(headers: dict[str, str], name: str) -> int:
+    response = await send("POST", "/children", json=child_payload() | {"name": name}, headers=headers)
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    return int(response.json()["child_id"])
+
+
+async def make_invite(child_ids: int | list[int], headers: dict[str, str]) -> str:
+    ids = [child_ids] if isinstance(child_ids, int) else child_ids
+    response = await send("POST", "/caregivers/invites", json={"child_ids": ids}, headers=headers)
     assert response.status_code == status.HTTP_201_CREATED, response.text
     return str(response.json()["token"])
 
@@ -26,61 +34,103 @@ async def preview(token: str, headers: dict[str, str] | None) -> Response:
     return await send("POST", "/invites/preview", json={"token": token}, headers=headers)
 
 
-async def link_caregiver(child_id: int, owner: dict[str, str], helper: dict[str, str]) -> int:
+async def link_caregiver(child_ids: int | list[int], owner: dict[str, str], helper: dict[str, str]) -> int:
     """초대를 만들고 helper가 수락해 부보호자로 연결한 뒤, helper의 guardian_id를 돌려준다."""
-    response = await accept(await make_invite(child_id, owner), helper)
+    response = await accept(await make_invite(child_ids, owner), helper)
     assert response.status_code == status.HTTP_200_OK, response.text
-    row = await ChildCaregiver.filter(child_id=child_id).order_by("-id").first()
+    row = await ChildCaregiver.filter().order_by("-id").first()
     assert row is not None
     return int(row.guardian_id)  # type: ignore[attr-defined]
 
 
-class TestChildInviteAPI(TestCase):
-    async def test_create_preview_accept(self) -> None:
-        owner = await login("invite-owner@example.com")
-        helper = await login("invite-grandma@example.com")
-        child_id = await make_child(owner)
+async def shared_ids(helper: dict[str, str]) -> list[int]:
+    children = (await send("GET", "/children", headers=helper)).json()
+    return [c["child_id"] for c in children if c["role"] == "CAREGIVER"]
 
-        created = await send("POST", f"/children/{child_id}/invites", headers=owner)
+
+class TestChildInviteAPI(TestCase):
+    async def test_one_invite_shares_the_children_owner_chose(self) -> None:
+        owner = await login("pick-owner@example.com")
+        helper = await login("pick-grandma@example.com")
+        first = await make_child(owner)
+        second = await add_child(owner, "서윤")
+        third = await add_child(owner, "하준")
+
+        created = await send("POST", "/caregivers/invites", json={"child_ids": [first, third]}, headers=owner)
         assert created.status_code == status.HTTP_201_CREATED
         body = created.json()
         token = body["token"]
-        # 토큰은 '#' 뒤에 붙여 서버 접속 기록에 남지 않게 한다
         assert body["invite_url"].endswith(f"/invite#{token}")
+        assert [c["child_id"] for c in body["children"]] == [first, third]
         # DB에는 원문 토큰이 아니라 해시만 남는다
         invite = await ChildInvite.get(id=body["invite_id"])
         assert invite.token_hash == hash_token(token) and token not in invite.token_hash
 
         shown = await preview(token, helper)
         assert shown.status_code == status.HTTP_200_OK
-        assert shown.json()["child_name"] == "민준"
         assert shown.json()["inviter_name"] == "김보호"
+        assert [c["name"] for c in shown.json()["children"]] == ["민준", "하준"]
 
         accepted = await accept(token, helper)
         assert accepted.status_code == status.HTTP_200_OK
-        assert accepted.json() == {"child_id": child_id, "child_name": "민준"}
+        assert [c["child_id"] for c in accepted.json()["children"]] == [first, third]
+        # 고른 아이만 보인다 (서윤은 안 보임)
+        assert await shared_ids(helper) == [first, third]
+        assert second not in await shared_ids(helper)
 
-        helper_id = (await ChildCaregiver.get(child_id=child_id)).guardian_id  # type: ignore[attr-defined]
-        caregivers = (await send("GET", f"/children/{child_id}/caregivers", headers=owner)).json()
-        assert [c["guardian_id"] for c in caregivers] == [helper_id]
+        caregivers = (await send("GET", "/caregivers", headers=owner)).json()
+        assert len(caregivers) == 1
+        assert [c["child_id"] for c in caregivers[0]["children"]] == [first, third]
+
+    async def test_owner_changes_children_later(self) -> None:
+        owner = await login("change-owner@example.com")
+        helper = await login("change-helper@example.com")
+        first = await make_child(owner)
+        helper_id = await link_caregiver(first, owner, helper)
+
+        # 나중에 등록한 아이는 자동으로 보이지 않는다
+        later = await add_child(owner, "서윤")
+        assert await shared_ids(helper) == [first]
+
+        # 주보호자가 보여 줄 아이를 바꾼다 (더하기)
+        path = f"/caregivers/{helper_id}/children"
+        changed = await send("PUT", path, json={"child_ids": [first, later]}, headers=owner)
+        assert changed.status_code == status.HTTP_200_OK
+        assert [c["child_id"] for c in changed.json()["children"]] == [first, later]
+        assert await shared_ids(helper) == [first, later]
+
+        # 빼기
+        assert (await send("PUT", path, json={"child_ids": [later]}, headers=owner)).status_code == 200
+        assert await shared_ids(helper) == [later]
+
+        # 빈 목록은 받지 않는다 (모두 끊기는 DELETE)
+        assert (await send("PUT", path, json={"child_ids": []}, headers=owner)).status_code == 422
+
+        # 모두 끊기
+        assert (await send("DELETE", f"/caregivers/{helper_id}", headers=owner)).status_code == 204
+        assert await shared_ids(helper) == []
+        assert (await send("GET", "/caregivers", headers=owner)).json() == []
+        assert (await send("PUT", path, json={"child_ids": [first]}, headers=owner)).status_code == 404
 
     async def test_link_is_one_time_and_checks_state(self) -> None:
         owner = await login("once-owner@example.com")
         first = await login("once-first@example.com")
         second = await login("once-second@example.com")
         child_id = await make_child(owner)
+        other_child = await add_child(owner, "서윤")
 
         token = await make_invite(child_id, owner)
-        assert (await accept(token, owner)).status_code == 400  # 내 아이
+        assert (await accept(token, owner)).status_code == 400  # 내 링크
         assert (await accept(token, first)).status_code == 200
         used = await accept(token, second)
         assert used.status_code == status.HTTP_410_GONE
         assert "이미 사용된" in used.json()["detail"]
         assert (await preview(token, second)).status_code == 410
 
-        # 이미 연결된 사람이 새 링크를 또 수락하면 409
-        again = await make_invite(child_id, owner)
-        assert (await accept(again, first)).status_code == 409
+        # 이미 다 보고 있는 아이들만 담긴 초대는 409, 새 아이가 하나라도 있으면 그 아이만 더해진다
+        assert (await accept(await make_invite(child_id, owner), first)).status_code == 409
+        assert (await accept(await make_invite([child_id, other_child], owner), first)).status_code == 200
+        assert await shared_ids(first) == [child_id, other_child]
 
         # 만료
         expired = await make_invite(child_id, owner)
@@ -89,68 +139,87 @@ class TestChildInviteAPI(TestCase):
         assert response.status_code == 410 and "만료" in response.json()["detail"]
 
         # 취소
-        revoked = await send("POST", f"/children/{child_id}/invites", headers=owner)
+        revoked = await send("POST", "/caregivers/invites", json={"child_ids": [child_id]}, headers=owner)
         invite_id = revoked.json()["invite_id"]
-        assert (await send("DELETE", f"/children/{child_id}/invites/{invite_id}", headers=owner)).status_code == 204
+        assert (await send("DELETE", f"/caregivers/invites/{invite_id}", headers=owner)).status_code == 204
         response = await accept(revoked.json()["token"], second)
         assert response.status_code == 410 and "취소" in response.json()["detail"]
 
         # 없는 링크, 로그인 없이 보기
         assert (await preview("not-a-real-token", second)).status_code == 404
-        assert (await preview(again, None)).status_code == 401
+        live = await make_invite(child_id, owner)
+        assert (await preview(live, None)).status_code == 401
 
-        # 보낸 초대 목록에는 아직 쓸 수 있는 것만 (again 하나)
-        pending = (await send("GET", f"/children/{child_id}/invites", headers=owner)).json()
-        assert len(pending) == 1
+        # 보낸 초대 목록에는 아직 쓸 수 있는 것만, 고른 아이와 함께 (사용·만료·취소된 것은 빠짐).
+        # 409로 거절된 초대는 쓰이지 않았으니 남는다 (다른 사람이 수락할 수 있음)
+        pending = (await send("GET", "/caregivers/invites", headers=owner)).json()
+        assert [[c["child_id"] for c in p["children"]] for p in pending] == [[child_id], [child_id]]
 
-    async def test_only_owner_manages_and_caregiver_can_leave(self) -> None:
+    async def test_limit_is_five_people_per_owner(self) -> None:
+        owner = await login("limit-owner@example.com")
+        first = await make_child(owner)
+        second = await add_child(owner, "서윤")
+        helpers = [await login(f"limit-{i}@example.com") for i in range(5)]
+        # 아이가 달라도 같은 주보호자의 부보호자로 센다
+        ids = [await link_caregiver(first if i % 2 else second, owner, h) for i, h in enumerate(helpers)]
+        assert len((await send("GET", "/caregivers", headers=owner)).json()) == 5
+
+        # 꽉 차면 초대 만들기 409
+        full = await send("POST", "/caregivers/invites", json={"child_ids": [first]}, headers=owner)
+        assert full.status_code == 409 and "5명" in full.json()["detail"]
+
+        # 한 명을 끊고 링크 두 개를 만든 뒤 차례로 수락 → 두 번째 새 사람은 409
+        assert (await send("DELETE", f"/caregivers/{ids[4]}", headers=owner)).status_code == 204
+        tokens = [await make_invite(first, owner), await make_invite(first, owner)]
+        assert (await accept(tokens[0], await login("limit-x@example.com"))).status_code == 200
+        assert (await accept(tokens[1], await login("limit-y@example.com"))).status_code == 409
+
+        # 이미 부보호자인 사람에게 아이를 더 보여 주는 건 수 제한과 상관없다
+        put = await send("PUT", f"/caregivers/{ids[1]}/children", json={"child_ids": [first, second]}, headers=owner)
+        assert put.status_code == 200
+
+    async def test_only_owner_manages(self) -> None:
         owner = await login("manage-owner@example.com")
         helper = await login("manage-helper@example.com")
         stranger = await login("manage-stranger@example.com")
         child_id = await make_child(owner)
         helper_id = await link_caregiver(child_id, owner, helper)
 
-        # 부보호자는 아이 수정·삭제, 다시 공유하기, 연결 목록 보기가 안 된다 (주보호자 전용 → 404)
+        # 부보호자·남은 남의 아이로 초대를 만들거나, 남의 부보호자를 바꾸거나 끊을 수 없다 (404)
+        for headers in (helper, stranger):
+            invite = await send("POST", "/caregivers/invites", json={"child_ids": [child_id]}, headers=headers)
+            assert invite.status_code == 404
+            put = await send(
+                "PUT", f"/caregivers/{helper_id}/children", json={"child_ids": [child_id]}, headers=headers
+            )
+            assert put.status_code == 404
+            assert (await send("DELETE", f"/caregivers/{helper_id}", headers=headers)).status_code == 404
+            assert (await send("GET", "/caregivers", headers=headers)).json() == []
+        # 부보호자는 아이 정보를 바꾸거나 지울 수 없다
         assert (await send("PATCH", f"/children/{child_id}", json={"name": "바꿈"}, headers=helper)).status_code == 404
         assert (await send("DELETE", f"/children/{child_id}", headers=helper)).status_code == 404
-        assert (await send("POST", f"/children/{child_id}/invites", headers=helper)).status_code == 404
-        assert (await send("GET", f"/children/{child_id}/caregivers", headers=helper)).status_code == 404
-        # 남이 연결을 끊을 수 없다
-        assert (
-            await send("DELETE", f"/children/{child_id}/caregivers/{helper_id}", headers=stranger)
-        ).status_code == 404
+        # 내 아이와 남의 아이를 섞어 초대하면 404
+        mine = await make_child(stranger)
+        mixed = await send("POST", "/caregivers/invites", json={"child_ids": [mine, child_id]}, headers=stranger)
+        assert mixed.status_code == 404
 
-        # 부보호자가 스스로 연결 끊기
-        assert (await send("DELETE", f"/children/{child_id}/caregivers/{helper_id}", headers=helper)).status_code == 204
-        assert not await ChildCaregiver.exists(child_id=child_id)
+        # 부보호자가 아이 하나씩 스스로 공유 그만 받기
+        leave = await send("DELETE", f"/children/{child_id}/caregivers/{helper_id}", headers=helper)
+        assert leave.status_code == 204
+        assert await shared_ids(helper) == []
 
-        # 다시 연결한 뒤 주보호자가 해제
-        await link_caregiver(child_id, owner, helper)
-        assert (await send("DELETE", f"/children/{child_id}/caregivers/{helper_id}", headers=owner)).status_code == 204
-        assert not await ChildCaregiver.exists(child_id=child_id)
-
-    async def test_caregiver_limit(self) -> None:
-        owner = await login("limit-owner@example.com")
-        child_id = await make_child(owner)
-        for i in range(4):
-            await link_caregiver(child_id, owner, await login(f"limit-{i}@example.com"))
-        # 남은 자리 1개에 링크 두 개를 만들어 두고 차례로 수락 → 두 번째는 409
-        # (동시 수락은 아이 행 잠금으로 막는다. 테스트 DB는 연결이 하나라 동시 실행은 여기서 재현하지 않는다)
-        tokens = [await make_invite(child_id, owner), await make_invite(child_id, owner)]
-        assert (await accept(tokens[0], await login("limit-x@example.com"))).status_code == 200
-        assert (await accept(tokens[1], await login("limit-y@example.com"))).status_code == 409
-        assert await ChildCaregiver.filter(child_id=child_id).count() == 5
-        # 꽉 차면 초대 만들기도 409
-        assert (await send("POST", f"/children/{child_id}/invites", headers=owner)).status_code == 409
-
-    async def test_deleting_child_removes_shares(self) -> None:
+    async def test_deleted_children_drop_out_of_invites(self) -> None:
         owner = await login("cascade-owner@example.com")
         helper = await login("cascade-helper@example.com")
         child_id = await make_child(owner)
-        await link_caregiver(child_id, owner, helper)
-        await make_invite(child_id, owner)
+        other = await add_child(owner, "서윤")
+        both = await make_invite([child_id, other], owner)
+        only_first = await make_invite(child_id, owner)
 
         assert (await send("DELETE", f"/children/{child_id}", headers=owner)).status_code == 204
-        assert not await Child.exists(id=child_id)
-        assert not await ChildCaregiver.exists(child_id=child_id)
-        assert not await ChildInvite.exists(child_id=child_id)
+        assert not await ChildInviteChild.exists(child_id=child_id)
+        # 남은 아이만 보여 준다
+        assert [c["child_id"] for c in (await preview(both, helper)).json()["children"]] == [other]
+        # 고른 아이가 모두 삭제된 초대는 410
+        gone = await preview(only_first, helper)
+        assert gone.status_code == 410 and "공유할 아이" in gone.json()["detail"]

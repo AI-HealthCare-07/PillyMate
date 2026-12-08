@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_serializer
+from pydantic import BaseModel, Field, field_serializer, field_validator
 
 from app.core import config
 
@@ -11,6 +11,24 @@ def _kst(value: datetime) -> str:
     if value.tzinfo is None:
         value = value.replace(tzinfo=config.TIMEZONE)
     return value.astimezone(config.TIMEZONE).isoformat(timespec="seconds")
+
+
+class SharedChildSummary(BaseModel):
+    """공유하는(공유받은) 아이 — 이름만 (생년월일 등은 자녀 목록 API에서)."""
+
+    child_id: int
+    name: str
+
+
+class ChildIdsRequest(BaseModel):
+    """주보호자가 고른 아이들 (1명 이상, 겹치면 하나로)."""
+
+    child_ids: Annotated[list[int], Field(min_length=1, max_length=20)]
+
+    @field_validator("child_ids")
+    @classmethod
+    def _unique(cls, value: list[int]) -> list[int]:
+        return list(dict.fromkeys(value))
 
 
 class InviteTokenRequest(BaseModel):
@@ -26,6 +44,7 @@ class InviteCreateResponse(BaseModel):
     token: str
     invite_url: str
     expires_at: datetime
+    children: list[SharedChildSummary]
 
     @field_serializer("expires_at")
     def _ser(self, value: datetime) -> str:
@@ -38,6 +57,7 @@ class InviteSummary(BaseModel):
     invite_id: int
     created_at: datetime
     expires_at: datetime
+    children: list[SharedChildSummary]
 
     @field_serializer("created_at", "expires_at")
     def _ser(self, value: datetime) -> str:
@@ -45,10 +65,10 @@ class InviteSummary(BaseModel):
 
 
 class InvitePreviewResponse(BaseModel):
-    """링크를 연 사람이 수락 전에 보는 정보 (누가, 어떤 아이를)."""
+    """링크를 연 사람이 수락 전에 보는 정보 (누가, 어떤 아이들을)."""
 
-    child_name: str
     inviter_name: str
+    children: list[SharedChildSummary]
     expires_at: datetime
 
     @field_serializer("expires_at")
@@ -57,9 +77,12 @@ class InvitePreviewResponse(BaseModel):
 
 
 class CaregiverResponse(BaseModel):
+    """내 부보호자 한 명 — 그 사람에게 보여 주는 아이들."""
+
     guardian_id: int
     name: str
-    linked_at: datetime
+    linked_at: datetime  # 처음 연결된 시각
+    children: list[SharedChildSummary]
 
     @field_serializer("linked_at")
     def _ser(self, value: datetime) -> str:
@@ -67,5 +90,5 @@ class CaregiverResponse(BaseModel):
 
 
 class InviteAcceptResponse(BaseModel):
-    child_id: int
-    child_name: str
+    inviter_name: str
+    children: list[SharedChildSummary]  # 이번 수락으로 볼 수 있는 아이 (이미 보던 아이 포함)
