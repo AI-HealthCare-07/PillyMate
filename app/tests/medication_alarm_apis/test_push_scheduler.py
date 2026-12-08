@@ -128,3 +128,15 @@ class TestPushScheduler(TestCase):
             result = await run_once(kst(8, 1), sync=True)
         assert result.failed == 1 and result.sent == 1
         send.assert_awaited_once()
+
+    async def test_each_prescription_and_time_gets_its_own_notification_tag(self) -> None:
+        """알림창 tag가 처방 × 시각마다 달라서 아이 둘의 08:00 알림, 아침·점심 알림이 서로 덮어쓰지 않는다 (#120 리뷰)."""
+        first, _ = await self.make()
+        second, _ = await self.make("sched2@example.com")
+        send = ok()
+        with patch(SEND, send):
+            await run_once(kst(8, 1), sync=True)
+            await run_once(kst(12, 31))
+        tags = [c.kwargs["tag"] for c in send.await_args_list]
+        assert sorted(tags[:2]) == sorted([f"dose-{first.id}-0800", f"dose-{second.id}-0800"])
+        assert len(set(tags)) == 4  # 08:00 두 아이 + 12:30 두 아이 모두 다른 tag

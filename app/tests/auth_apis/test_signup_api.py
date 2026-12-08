@@ -82,10 +82,21 @@ class TestSignupAPI(TestCase):
         response = await post("/auth/signup", json=signup_payload(gender="OTHER"))
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
-    async def test_missing_gender_or_phone_returns_400(self) -> None:
-        for field in ("gender", "phone_number"):
-            payload = signup_payload()
-            del payload[field]
+    async def test_missing_phone_returns_400(self) -> None:
+        payload = signup_payload()
+        del payload["phone_number"]
+        response = await post("/auth/signup", json=payload)
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.json() == {"detail": "필수 항목을 입력해 주세요: phone_number"}
+
+    async def test_gender_is_optional(self) -> None:
+        # 보호자 성별은 선택 항목 (서비스에 쓰지 않음). 빼거나 null로 보내도 가입된다
+        for i, gender in enumerate(("omit", None)):
+            payload = signup_payload(email=f"nogender{i}@example.com", phone_number=f"010-5555-000{i}")
+            if gender == "omit":
+                del payload["gender"]
+            else:
+                payload["gender"] = gender
             response = await post("/auth/signup", json=payload)
-            assert response.status_code == status.HTTP_400_BAD_REQUEST
-            assert response.json() == {"detail": f"필수 항목을 입력해 주세요: {field}"}
+            assert response.status_code == status.HTTP_201_CREATED, gender
+            assert response.json()["gender"] is None

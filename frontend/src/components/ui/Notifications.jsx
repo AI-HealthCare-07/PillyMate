@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bell, BellOff, Check, Clock, Pill } from 'lucide-react';
 import { Avatar } from './misc.jsx';
 import { Popover } from './Popover.jsx';
+import { PushOptIn } from './PushOptIn.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
 import { NO_ALARM_SLOTS, hhmm, medKey, useRecords, useToday } from '../../state/records.jsx';
 import { isTopical } from '../../api/prescriptionConfirm.js';
@@ -126,6 +127,8 @@ export function NotificationMenu({ onNavigate }) {
             {count > 0 && <span className="text-13 font-semibold text-danger">확인할 알림 {count}개</span>}
           </div>
           <div className="flex flex-col overflow-y-auto p-2">
+            {/* 사이트를 닫아도 알림창으로 받게 하는 설정 (웹 푸시). 켜져 있으면 짧게 상태만 보여요. */}
+            <PushOptIn compact className="mb-2" />
             {due.length === 0 && (
               <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
                 <BellOff size={26} strokeWidth={1.5} className="text-faint" aria-hidden />

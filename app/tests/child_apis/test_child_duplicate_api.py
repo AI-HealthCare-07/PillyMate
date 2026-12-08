@@ -12,6 +12,7 @@ from tortoise.timezone import now
 
 from app.models.children import Child
 from app.models.guardians import Guardian
+from app.services.child_consents import record_guardian_consents
 from app.tests.auth_apis.helpers import post
 from app.tests.child_apis.test_child_api import child_payload, login, send
 
@@ -92,6 +93,8 @@ class TestChildDuplicate(TestCase):
             await Child.create(guardian=guardian, name="민준", birth_date="2021-03-02", consent_agreed_at=now())
             for _ in range(2)
         ]
+        for twin in twins:  # 마이그레이션 13이 기존 아이마다 동의 기록을 채운다
+            await record_guardian_consents(twin, guardian, "draft-2026-11")
 
         weight = await send(
             "PATCH", f"/children/{twins[0].id}", json={"weight_kg": 17.0, "allergies": "땅콩"}, headers=mine

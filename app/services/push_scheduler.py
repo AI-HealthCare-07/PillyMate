@@ -30,6 +30,7 @@ from app.models.medication_alarms import MedicationAlarm
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
 from app.services import push
+from app.services.child_consents import notify_turned_fourteen
 from app.services.medication_alarms import ALARM_STATUSES, _as_time, _synced, medication_slots
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ class TickResult:
     """run_once 한 번의 결과 (로그·테스트용)."""
 
     synced: int = 0  # 알림 행을 새로 만든 처방 수
+    age14_notified: int = 0  # 만 14세가 되어 본인 동의를 알린 아이 수 (10분마다 확인)
     sent: int = 0  # 보낸 묶음 수 (처방 × 시각)
     skipped_no_subscription: int = 0
     failed: int = 0
@@ -130,6 +132,11 @@ async def slot_name(alarm: MedicationAlarm) -> str | None:
     return slots[ids.index(alarm.id)] if alarm.id in ids and len(ids) == len(slots) else None
 
 
+def alarm_tag(prescription_id: int, notify: time) -> str:
+    """알림창 tag. 처방 × 시각마다 달라서, 아이 둘의 같은 시각 알림이나 아침·점심 알림이 서로 덮어쓰지 않는다 (#120 리뷰)."""
+    return f"dose-{prescription_id}-{notify:%H%M}"
+
+
 def short_name(name: str) -> str:
     """'챔프시럽(아세트아미노펜)' → '챔프시럽'"""
     return name.split("(")[0].strip() or name
@@ -155,14 +162,20 @@ async def run_once(now: datetime | None = None, sync: bool | None = None) -> Tic
     result = TickResult()
     if sync:
         result.synced = await sync_missing_alarms(now.date())
-    for (prescription_id, _notify), alarms in sorted((await due_groups(now)).items(), key=lambda kv: kv[0]):
+        try:
+            result.age14_notified = await notify_turned_fourteen(now.date())
+        except Exception:  # noqa: BLE001 — 동의 알림이 실패해도 복약 알림은 보낸다
+            logger.exception("만 14세 동의 알림 확인 중 오류")
+    for (prescription_id, notify), alarms in sorted((await due_groups(now)).items(), key=lambda kv: kv[0]):
         if not await claim(alarms, now.date()):
             continue  # 다른 스케줄러가 먼저 보냄
         # 찜한 뒤의 일은 모두 try 안에서: 한 묶음이 실패해도 그 분의 남은 묶음은 계속 보낸다 (#106 리뷰)
         try:
             body = await message_for(alarms)
             prescription = await Prescription.get(id=prescription_id).prefetch_related("child__guardian")
-            sent = await push.send_to_guardian(prescription.child.guardian, TITLE, body)
+            sent = await push.send_to_guardian(
+                prescription.child.guardian, TITLE, body, tag=alarm_tag(prescription_id, notify)
+            )
         except Exception:  # noqa: BLE001 — VAPID 설정 없음·메시지 만들기·보호자 조회·발송 중 오류
             logger.exception("복약 알림을 보내지 못했어요 prescription_id=%s", prescription_id)
             result.failed += 1

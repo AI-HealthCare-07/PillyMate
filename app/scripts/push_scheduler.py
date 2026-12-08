@@ -28,13 +28,14 @@ async def tick(first: bool = False) -> None:
     except Exception:  # noqa: BLE001 — 한 번 실패해도 다음 분에 다시 돈다 (DB 잠깐 끊김 등)
         logger.exception("복약 알림 스케줄러 실행 중 오류")
         return
-    if result.synced or result.sent or result.failed or result.skipped_no_subscription:
+    if result.synced or result.sent or result.failed or result.skipped_no_subscription or result.age14_notified:
         logger.info(
-            "알림 행 생성 %d, 보냄 %d, 구독 없음 %d, 실패 %d",
+            "알림 행 생성 %d, 보냄 %d, 구독 없음 %d, 실패 %d, 만 14세 동의 알림 %d",
             result.synced,
             result.sent,
             result.skipped_no_subscription,
             result.failed,
+            result.age14_notified,
         )
 
 
