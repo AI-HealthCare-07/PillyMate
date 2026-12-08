@@ -20,6 +20,8 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   total_days, usage} → 0~1 또는 None. 8개 키가 항상 있다. 그 칸을 만든 CLOVA 상자들의 최솟값이고(반올림 안 함),
   이름은 화면 이름(괄호·'/' 앞) 상자만, 용법은 기호만 있는 상자를 빼고 본다. 값이 없는 칸과 짐작한 단위는 None.
   약 한 줄 confidence(평균)와 판정은 그대로다.
+  처방전 용법에 '1일 최대 N회'가 있는데 필요시인지 모르는 약(needs_as_needed_check)은 daily_count·usage를
+  UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
 제형·경로·단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
@@ -39,7 +41,11 @@ import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
 from ocr.drug_name_spelling_correction import correct_drug_name, format_strength
-from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE
+from ocr.ocr_confidence_policy import (
+    CORRECTED_NAME_CONFIDENCE,
+    RECEIPT_TABLE_CONFIDENCE,
+    UNSURE_AS_NEEDED_CONFIDENCE,
+)
 from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
@@ -272,6 +278,20 @@ def is_as_needed(usage):
     return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text))
 
 
+def needs_as_needed_check(usage):
+    """처방전 용법에 '1일 최대 N회'가 있는데 필요시 약으로 알아보지 못했는지. 그러면 S-04에서 묻는다.
+
+    '1일 최대'는 필요시 약에 흔한 말이라(소아 3·5차 18개 모두 필요시) 정기약으로 단정하지 않는다.
+    낱말을 AS_NEEDED_PATTERN에 더하는 대신 묻는다: '속쓰릴 때'·'복통시'처럼 새 표현이 세트마다 나온다.
+    """
+    return bool(MAX_DAILY_COUNT_PATTERN.search(usage or "")) and not is_as_needed(usage)
+
+
+def unsure_confidence(value):
+    """칸 신뢰도에 UNSURE_AS_NEEDED_CONFIDENCE 상한을 건다. 모르면(None) 그 값."""
+    return UNSURE_AS_NEEDED_CONFIDENCE if value is None else min(value, UNSURE_AS_NEEDED_CONFIDENCE)
+
+
 def find_max_daily_count(*texts):
     for text in texts:
         found = MAX_DAILY_COUNT_PATTERN.search(text or "")
@@ -414,6 +434,9 @@ def format_prescription_medication(drug):
         "usage": min_confidence(pieces.get("용법") or [], skip_symbols=True),
         "max_daily_count": max_daily_count_confidence(pieces.get("용법")),
     }
+    if needs_as_needed_check(usage):
+        for key in ("daily_count", "usage"):
+            read_confidence[key] = unsure_confidence(read_confidence[key])
     medication = build_medication(
         name=name,
         insurance_code=insurance_code,
