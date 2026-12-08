@@ -24,6 +24,7 @@ from app.core.validators import normalize_phone_number
 from app.dtos.medication_request import (
     CreatedRequestOut,
     GuardianRequestOut,
+    ItemResultIn,
     MedicationRequestChild,
     MedicationRequestCreate,
     MedicationRequestGuardian,
@@ -181,6 +182,10 @@ NOT_FOUND_MESSAGE = "투약의뢰서를 찾을 수 없어요."
 LINK_NOT_FOUND_MESSAGE = "링크를 찾을 수 없어요. 보호자에게 링크를 다시 받아 주세요."
 LINK_EXPIRED_MESSAGE = "링크 사용 기간이 지났어요. 보호자에게 링크를 다시 받아 주세요."
 ALREADY_CONFIRMED_MESSAGE = "이미 투약확인서를 보냈어요."
+RENEW_CONFIRMED_MESSAGE = "선생님이 이미 투약확인서를 보내서 새 링크를 만들 수 없어요."
+RENEW_CLOSED_MESSAGE = "투약일 다음 날이 지나 새 링크를 만들 수 없어요."
+NOT_YET_MESSAGE = "투약일({month}월 {day}일)부터 결과를 보낼 수 있어요. 지금은 의뢰서만 볼 수 있어요."
+FUTURE_TIME_MESSAGE = "{label} 투약 시간이 지금보다 늦어요. 실제로 먹인 시간을 적어 주세요."
 DUPLICATE_MESSAGE = "이미 보낸 투약의뢰서에 같은 날 같은 때로 들어 있는 약이에요: {name} {slot}"
 
 
@@ -200,11 +205,20 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _new_share(request_date: dt.date) -> tuple[str, str, dt.datetime]:
-    """(토큰 원문, 해시, 만료 시각). 만료는 투약일 다음 날 23:59:59 (KST)."""
-    token = secrets.token_urlsafe(32)
+def share_ends_at(request_date: dt.date) -> dt.datetime:
+    """공유 링크를 쓸 수 있는 마지막 시각: 투약일 다음 날 23:59:59 (KST). 새 링크를 만들어도 이 시각은 그대로다."""
     last_day = request_date + dt.timedelta(days=SHARE_VALID_DAYS_AFTER)
-    return token, _hash(token), dt.datetime.combine(last_day, dt.time(23, 59, 59), tzinfo=config.TIMEZONE)
+    return dt.datetime.combine(last_day, dt.time(23, 59, 59), tzinfo=config.TIMEZONE)
+
+
+def _new_share(request_date: dt.date) -> tuple[str, str, dt.datetime]:
+    """(토큰 원문, 해시, 만료 시각)."""
+    token = secrets.token_urlsafe(32)
+    return token, _hash(token), share_ends_at(request_date)
+
+
+def _kst_now() -> dt.datetime:
+    return dt.datetime.now(tz=config.TIMEZONE)
 
 
 def _check_signature(value: str) -> None:
@@ -242,6 +256,7 @@ def _hhmm(value: Any) -> str | None:
 def _item_out(item: SentItem) -> RequestItemOut:
     return RequestItemOut(
         item_id=item.id,
+        medication_id=item.medication_id,  # type: ignore[attr-defined]
         prescription_id=item.prescription_id,
         hospital_name=item.hospital_name,
         prescription_date=item.prescription_date,
@@ -287,7 +302,11 @@ async def _body(request: MedicationRequest) -> dict[str, Any]:
 
 
 async def guardian_view(request: MedicationRequest) -> GuardianRequestOut:
-    return GuardianRequestOut(**await _body(request), child_id=request.child_id)  # type: ignore[attr-defined]
+    return GuardianRequestOut(
+        **await _body(request),
+        child_id=request.child_id,  # type: ignore[attr-defined]
+        share_active=request.share_token_hash is not None,
+    )
 
 
 async def shared_view(request: MedicationRequest) -> SentRequestOut:
@@ -405,9 +424,14 @@ async def create_request(child: Child, data: MedicationRequestCreate) -> Created
     return CreatedRequestOut(**view.model_dump(), share_token=token)
 
 
-async def list_requests(child: Child) -> list[RequestSummaryOut]:
-    """아이의 의뢰서 (최근 20개, 새것부터). 교사 확인 결과 수를 함께 준다."""
-    requests = await MedicationRequest.filter(child_id=child.id).order_by("-created_at", "-id").limit(LIST_LIMIT)
+async def list_requests(
+    child: Child, offset: int = 0, limit: int = LIST_LIMIT, request_date: dt.date | None = None
+) -> list[RequestSummaryOut]:
+    """아이의 의뢰서 (투약일 최신순, 같은 날은 늦게 만든 것부터). 교사 확인 결과 수를 함께 준다."""
+    query = MedicationRequest.filter(child_id=child.id)
+    if request_date is not None:
+        query = query.filter(request_date=request_date)
+    requests = await query.order_by("-request_date", "-created_at", "-id").offset(offset).limit(limit)
     out = []
     for r in requests:
         items = await SentItem.filter(request_id=r.id).order_by("id")
@@ -427,6 +451,8 @@ async def list_requests(child: Child) -> list[RequestSummaryOut]:
                 slots=[s for s in SLOT_ORDER if any(i.slot == s for i in items)],
                 item_count=len(items),
                 results=results,
+                share_active=r.share_token_hash is not None,
+                share_expires_at=r.share_expires_at,
                 created_at=r.created_at,
             )
         )
@@ -441,11 +467,32 @@ async def get_for_guardian(request_id: int, guardian: Guardian) -> MedicationReq
 
 
 async def renew_share(request: MedicationRequest) -> ShareOut:
-    """공유 링크를 새로 만든다. 이전 링크는 바로 쓸 수 없게 된다."""
+    """공유 링크를 새로 만든다. 이전 링크는 바로 쓸 수 없게 된다.
+
+    결과를 받은 의뢰서와, 링크 마감(투약일 다음 날 23:59, KST)이 지난 의뢰서는 만들지 않는다.
+    """
+    if request.status == MedicationRequestStatus.CONFIRMED:
+        raise _bad(RENEW_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
+    if _kst_now() > share_ends_at(request.request_date):
+        raise _bad(RENEW_CLOSED_MESSAGE, status.HTTP_409_CONFLICT)
     token, token_hash, expires = _new_share(request.request_date)
-    request.share_token_hash, request.share_expires_at = token_hash, expires
-    await request.save(update_fields=["share_token_hash", "share_expires_at", "updated_at"])
+    # 교사가 결과를 보내는 중에 재발급이 겹쳐도, 이미 확인된 의뢰서의 링크는 바꾸지 않는다 (아직 확인 전인 행만 바꿈)
+    changed = await MedicationRequest.filter(id=request.id, status=MedicationRequestStatus.REQUESTED).update(
+        share_token_hash=token_hash, share_expires_at=expires, updated_at=now()
+    )
+    if not changed:
+        raise _bad(RENEW_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
     return ShareOut(share_token=token, share_expires_at=expires)
+
+
+async def stop_share(request: MedicationRequest) -> None:
+    """공유를 멈춘다 — 지금 링크만 바로 막고, 의뢰서와 교사 결과는 그대로 둔다. 이미 멈췄으면 아무것도 하지 않는다.
+
+    토큰 해시만 지운다(마감 시각은 남겨 '링크 만료'와 나눠 보인다). 결과를 받은 뒤에도 멈출 수 있다 —
+    잘못 보낸 링크로 아이 정보를 계속 볼 수 없게. 결과를 받기 전이고 마감 전이면 재발급으로 새 링크를 만들 수 있다.
+    교사가 링크를 연 뒤 멈추면 결과 저장은 토큰 해시가 그대로인 행만 바꾸므로 저장되지 않는다(404).
+    """
+    await MedicationRequest.filter(id=request.id).update(share_token_hash=None, updated_at=now())
 
 
 async def get_by_token(token: str) -> MedicationRequest:
@@ -457,10 +504,36 @@ async def get_by_token(token: str) -> MedicationRequest:
     return request
 
 
+def _result_values(item: SentItem, r: ItemResultIn, request_date: dt.date, kst_now: dt.datetime) -> dict[str, Any]:
+    """교사가 보낸 약 한 줄의 결과 → 저장할 값. 규칙에 맞지 않으면 422."""
+    label = f"{item.medication_name}({item.slot})"
+    amount, reason = _clean(r.given_amount), _clean(r.reason)
+    if r.result != "NOT_GIVEN" and (not r.given_time or not amount):
+        raise _bad(f"{label} 투약 시간과 용량을 적어 주세요.")
+    if r.result != "GIVEN" and not reason:
+        raise _bad(f"{label} {'미투약' if r.result == 'NOT_GIVEN' else '일부 투약'} 사유를 적어 주세요.")
+    given = r.result != "NOT_GIVEN"
+    given_time = dt.time.fromisoformat(r.given_time) if given and r.given_time else None
+    # 투약일 당일에 보내면 실제 투약 시간은 지금보다 늦을 수 없다 (제출 시각은 confirmed_at에 따로 남는다)
+    if given_time and kst_now.date() == request_date and given_time > kst_now.time().replace(second=0, microsecond=0):
+        raise _bad(FUTURE_TIME_MESSAGE.format(label=label))
+    return {
+        "result": DoseResult(r.result),
+        "given_time": given_time,
+        "given_amount": amount if given else None,
+        "result_reason": reason if r.result != "GIVEN" else None,
+    }
+
+
 async def submit_result(request: MedicationRequest, data: TeacherResultIn) -> SentRequestOut:
     """교사의 투약확인서. 한 번만 보낼 수 있다(이미 보냈으면 409). 복약 기록은 바꾸지 않는다."""
     if request.status == MedicationRequestStatus.CONFIRMED:
         raise _bad(ALREADY_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
+    # 투약일 전에는 보기만 할 수 있다 (KST). 링크 마감은 get_by_token이 이미 본다.
+    kst_now = _kst_now()
+    if kst_now.date() < request.request_date:
+        day = request.request_date
+        raise _bad(NOT_YET_MESSAGE.format(month=day.month, day=day.day), status.HTTP_409_CONFLICT)
     teacher = _clean(data.teacher_name)
     if not teacher:
         raise _missing("teacher_name")
@@ -470,26 +543,14 @@ async def submit_result(request: MedicationRequest, data: TeacherResultIn) -> Se
     sent = [r.item_id for r in data.items]
     if sorted(sent) != sorted(items) or len(set(sent)) != len(sent):
         raise _bad("의뢰서의 약마다 결과를 하나씩 골라 주세요.")
-    updates: dict[int, dict[str, Any]] = {}
-    for r in data.items:
-        item = items[r.item_id]
-        label = f"{item.medication_name}({item.slot})"
-        amount, reason = _clean(r.given_amount), _clean(r.reason)
-        if r.result != "NOT_GIVEN" and (not r.given_time or not amount):
-            raise _bad(f"{label} 투약 시간과 용량을 적어 주세요.")
-        if r.result != "GIVEN" and not reason:
-            raise _bad(f"{label} {'미투약' if r.result == 'NOT_GIVEN' else '일부 투약'} 사유를 적어 주세요.")
-        given = r.result != "NOT_GIVEN"
-        updates[item.id] = {
-            "result": DoseResult(r.result),
-            "given_time": dt.time.fromisoformat(r.given_time) if given and r.given_time else None,
-            "given_amount": amount if given else None,
-            "result_reason": reason,
-        }
+    updates = {r.item_id: _result_values(items[r.item_id], r, request.request_date, kst_now) for r in data.items}
 
     async with in_transaction():
-        # 두 번 눌러도, 두 사람이 동시에 보내도 한 번만 저장된다 (아직 확인 전인 행만 바꿈)
-        changed = await MedicationRequest.filter(id=request.id, status=MedicationRequestStatus.REQUESTED).update(
+        # 두 번 눌러도, 두 사람이 동시에 보내도 한 번만 저장된다 (아직 확인 전인 행만 바꿈).
+        # 링크를 연 뒤 보호자가 재발급했으면 그 사이 토큰 해시가 바뀌어 이전 링크로는 저장되지 않는다.
+        changed = await MedicationRequest.filter(
+            id=request.id, status=MedicationRequestStatus.REQUESTED, share_token_hash=request.share_token_hash
+        ).update(
             status=MedicationRequestStatus.CONFIRMED,
             teacher_name=teacher,
             teacher_signature=data.teacher_signature,
@@ -497,7 +558,10 @@ async def submit_result(request: MedicationRequest, data: TeacherResultIn) -> Se
             confirmed_at=now(),
         )
         if not changed:
-            raise _bad(ALREADY_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
+            latest = await MedicationRequest.get(id=request.id)
+            if latest.status == MedicationRequestStatus.CONFIRMED:
+                raise _bad(ALREADY_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
+            raise _bad(LINK_NOT_FOUND_MESSAGE, status.HTTP_404_NOT_FOUND)
         for item_id, values in updates.items():
             await SentItem.filter(id=item_id).update(**values)
     await request.refresh_from_db()

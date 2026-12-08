@@ -117,6 +117,8 @@ function fromServerChild(c) {
     allergies: list,
     allergy: list.length ? `${list.join(', ')} 알레르기` : null,
     note: c.notes ?? '',
+    // 'OWNER'(주보호자) | 'CAREGIVER'(공유받은 부보호자). 등록·수정 응답처럼 role이 없으면 주보호자예요.
+    role: c.role === 'CAREGIVER' ? 'CAREGIVER' : 'OWNER',
   };
 }
 
