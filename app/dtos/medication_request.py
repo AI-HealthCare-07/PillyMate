@@ -102,6 +102,7 @@ class MedicationRequestCreate(BaseModel):
 
 class RequestItemOut(BaseModel):
     item_id: int
+    medication_id: int | None  # 처방을 지우면 null (의뢰서의 약 이름 등은 남는다)
     prescription_id: int
     hospital_name: str | None
     prescription_date: date | None
@@ -151,6 +152,7 @@ class GuardianRequestOut(SentRequestOut):
     """보호자용: 아이 번호를 더한다."""
 
     child_id: int
+    share_active: bool  # 공유 링크가 살아 있는지 (보호자가 공유를 멈췄으면 false — 기간·결과와는 따로)
 
 
 class CreatedRequestOut(GuardianRequestOut):
@@ -182,10 +184,12 @@ class RequestSummaryOut(BaseModel):
     slots: list[str]
     item_count: int
     results: ResultCounts | None  # 교사 확인 전이면 null
+    share_active: bool  # 공유를 멈췄으면 false
+    share_expires_at: datetime | None  # 공유 링크(결과 받기) 마감. 지나도록 결과가 없으면 화면은 '링크 만료'로 보인다
     created_at: datetime
 
-    @field_serializer("created_at")
-    def _ser(self, value: datetime) -> str | None:
+    @field_serializer("created_at", "share_expires_at")
+    def _ser(self, value: datetime | None) -> str | None:
         return _kst(value)
 
 
