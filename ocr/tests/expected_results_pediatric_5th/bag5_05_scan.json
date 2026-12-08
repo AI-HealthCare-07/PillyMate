@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-12-07",
+  "hospital_name": "온누리피부과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "삼아리도멕스크림0.3%",
+      "insurance_code": null,
+      "item_seq": "198600458",
+      "dose_per_time": null,
+      "unit": null,
+      "daily_count": 2,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "EXTERNAL",
+      "dosage_form": "CREAM"
+    },
+    {
+      "name": "프로토픽연고0.03%",
+      "insurance_code": null,
+      "item_seq": "200511278",
+      "dose_per_time": null,
+      "unit": null,
+      "daily_count": 2,
+      "total_days": 14,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "EXTERNAL",
+      "dosage_form": "OINTMENT"
+    },
+    {
+      "name": "유시락스시럽",
+      "insurance_code": null,
+      "item_seq": "200605269",
+      "dose_per_time": 5.0,
+      "unit": "mL",
+      "daily_count": 1,
+      "total_days": 14,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

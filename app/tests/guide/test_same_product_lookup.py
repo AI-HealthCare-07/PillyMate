@@ -44,6 +44,7 @@ def permit():
         ({"item_seq": " "}, "code", True),  # 빈 칸은 고르지 않은 것
         ({}, "code", True),
         ({}, "name", True),
+        ({}, "name_strength_unknown", False),  # 이름은 같지만 처방된 함량의 품목을 정할 수 없음
         ({}, "stem", False),  # 상표로 찾은 후보는 여러 회사 제품이 섞인다
         ({}, "contains", False),
         ({}, "bracket", False),
@@ -90,3 +91,27 @@ def test_reviewed_doc_of_other_product_is_not_marked_same_when_picked_product_is
     assert report[0].key == "챔프시럽"
     assert not report[0].same_product
     assert "보관:" not in refs[1]
+
+
+FEXOFENADINE = ingredient_set("[M1]펙소페나딘염산염")
+
+
+@pytest.fixture
+def allegra():
+    return PermitIngredientIndex(
+        [
+            PermitItem("199801016", "알레그라정120밀리그람(펙소페나딘염산염)", FEXOFENADINE, ()),
+            PermitItem("200001279", "알레그라정180밀리그람(펙소페나딘염산염)", FEXOFENADINE, ()),
+            PermitItem("200100865", "알레그라정30밀리그람(펙소페나딘염산염)", FEXOFENADINE, ()),
+        ]
+    )
+
+
+def test_target_item_by_name_uses_same_strength(allegra):
+    """이름으로 찾은 약은 함량이 같은 품목만 같은 제품이다 (5차 15번 알레그라 약봉투, P2)."""
+    item, same = target_item({"name": "알레그라정30밀리그람"}, allegra)
+    assert (item.item_seq, same) == ("200100865", True)
+
+
+def test_target_item_by_name_without_strength_is_not_same(allegra):
+    assert target_item({"name": "알레그라정"}, allegra)[1] is False

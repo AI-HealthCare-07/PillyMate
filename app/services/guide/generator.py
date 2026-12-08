@@ -38,6 +38,7 @@ v0.3 보완 (2026-12-03)
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import logging
 import re
@@ -243,6 +244,29 @@ def build_context(
     if re.search(r"\d{6}-[\d*]{7}", text):  # 개인정보가 섞여 들어가지 않았는지 마지막 확인
         raise ValueError("Context에 주민번호 형식이 들어 있어요")
     return text
+
+
+def _json_keys(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {k for v in value.values() for k in _json_keys(v)}
+    if isinstance(value, list):
+        return {k for v in value for k in _json_keys(v)}
+    return set()
+
+
+@functools.cache
+def context_field_names() -> frozenset[str]:
+    """build_context가 LLM에 보내는 JSON의 키 전부. 카드 문장에 새어 나온 칸 이름을 찾는 데 쓴다
+    (service.fix_internal_field_names). 목록을 따로 적지 않고 실제 입력에서 뽑아, 입력 칸이 늘면 같이 늘어난다.
+    값이 있을 때만 붙는 키('quote')도 나오게 예시 값을 채운다."""
+    sample = build_context(
+        {"age_months": 24},
+        {"diagnosis_user_input": ""},
+        [{"medication_id": 1, "name": ""}],
+        {},
+        {"sections": [{"key": "", "title": "", "items": [{"id": "", "text": "", "quote": True}]}]},
+    )
+    return frozenset(_json_keys(json.loads(sample)))
 
 
 # ================================================================== 3. 코드 규칙으로 채우는 부분
