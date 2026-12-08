@@ -17,6 +17,8 @@ import {
   MedicationRequestResultScreen, MedicationRequestScreen, MedicationRequestSentScreen, MedicationRequestTeacherScreen,
 } from './screens/medicationRequest.jsx';
 import { SHARE_PAGE_PATH } from './api/medicationRequests.js';
+import { CHILD_CONSENT_PAGE_PATH } from './api/childConsents.js';
+import { ChildConsentScreen } from './screens/childConsent.jsx';
 import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
 
@@ -111,6 +113,15 @@ export default function App() {
     return (
       <Routes>
         <Route path={SHARE_PAGE_PATH} element={<MedicationRequestTeacherScreen />} />
+      </Routes>
+    );
+  }
+  // 만 14세 이상 아이 본인 동의 — 보호자가 만든 1회용 링크로 로그인 없이 열어요(교사용 화면과 같은 이유로 Provider 밖).
+  // 링크는 /child-consent#토큰. 보호자가 로그인한 같은 기기에서 열어도 보호자 정보는 쓰지 않아요.
+  if (pathname === CHILD_CONSENT_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={CHILD_CONSENT_PAGE_PATH} element={<ChildConsentScreen />} />
       </Routes>
     );
   }
