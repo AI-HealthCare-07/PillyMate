@@ -13,6 +13,7 @@ import { alarmSlots, dateParts, fromKey, groupBySlot, hhmm, shiftDays, todayKey,
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import { forgetPrescriptionDrafts, startGuideFor } from './fe2Draft.js';
 import { DayDoseNotices, SlotDoses, defaultOpenSlots } from './doseSlots.jsx';
+import { MedicationRequestList } from './medicationRequest.jsx';
 
 /** 그 날짜가 들어 있는 주의 일요일 */
 const weekStart = (key) => shiftDays(key, -fromKey(key).getDay());
@@ -21,13 +22,19 @@ const TABS = [
   { value: 'meds', label: '복약기록' },
   { value: 'health', label: '건강기록' },
 ];
+// 어린이집 투약(보낸 투약의뢰서)은 주보호자에게만 보여요.
+const OWNER_TABS = [...TABS, { value: 'daycare', label: '어린이집 투약' }];
 
 /** S-07 기록 — 고른 아이의 복약기록(달력)과 건강기록(병원 방문 로그)을 탭으로 나눠 보여요. */
 export function HistoryScreen({ go, onTab }) {
   const { child } = useSelectedChild();
-  // 탭은 주소(?tab=health)에 남겨서, 가이드를 보고 뒤로 와도 보던 탭이 그대로 열려요.
+  // 탭은 주소(?tab=health·?tab=daycare)에 남겨서, 가이드를 보고 뒤로 와도 보던 탭이 그대로 열려요.
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'health' ? 'health' : 'meds';
+  const isOwner = child?.role !== 'CAREGIVER';
+  const tabs = isOwner ? OWNER_TABS : TABS;
+  // 부보호자가 ?tab=daycare로 들어오면 복약기록을 보여요.
+  const asked = params.get('tab');
+  const tab = tabs.some((t) => t.value === asked) ? asked : 'meds';
   const setTab = (next) => setParams(next === 'meds' ? {} : { tab: next }, { replace: true });
 
   return (
@@ -46,11 +53,11 @@ export function HistoryScreen({ go, onTab }) {
         />
       }>
       <Body className="gap-5 pt-1 lg:gap-8">
-        <div className="lg:max-w-[360px]">
-          <Segmented label="기록 종류" value={tab} onChange={setTab} options={TABS} />
+        <div className="lg:max-w-[480px]">
+          <Segmented label="기록 종류" value={tab} onChange={setTab} options={tabs} />
         </div>
         {/* 아이를 바꾸면 건강기록을 새로 그려요 — 직접 입력하던 병원 기록 폼의 값이 다른 아이에게 넘어가지 않게요. */}
-        {child && (tab === 'meds' ? <MedCalendar childId={child.id} /> : <HealthLog key={child.id} childId={child.id} go={go} />)}
+        {child && (tab === 'meds' ? <MedCalendar childId={child.id} /> : tab === 'daycare' ? <MedicationRequestList key={child.id} childId={child.id} /> : <HealthLog key={child.id} childId={child.id} go={go} />)}
       </Body>
     </AppShell>
   );

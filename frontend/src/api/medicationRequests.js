@@ -17,9 +17,18 @@ export const fetchMedicationRequestForm = (prescriptionId, requestDate) =>
 export const createMedicationRequest = (childId, body) =>
   request(`/children/${encodeURIComponent(childId)}/medication-requests`, { method: 'POST', body, fallback: '투약의뢰서를 보내지 못했어요. 다시 시도해 주세요.' });
 
-/** 아이의 투약의뢰서 목록 (최근 20개) */
-export const fetchMedicationRequests = (childId) =>
-  request(`/children/${encodeURIComponent(childId)}/medication-requests`, { fallback: '투약의뢰서를 불러오지 못했어요.' });
+/**
+ * 아이의 투약의뢰서 목록 — 투약일 최신순(같은 날은 늦게 만든 것부터). 기본 20개.
+ * offset·limit으로 이어 받고(limit 최대 50), date를 주면 그 투약일 것만 받아요.
+ */
+export const fetchMedicationRequests = (childId, { offset, limit, date } = {}) => {
+  const query = new URLSearchParams();
+  if (offset) query.set('offset', String(offset));
+  if (limit) query.set('limit', String(limit));
+  if (date) query.set('request_date', date);
+  const qs = query.toString();
+  return request(`/children/${encodeURIComponent(childId)}/medication-requests${qs ? `?${qs}` : ''}`, { fallback: '투약의뢰서를 불러오지 못했어요.' });
+};
 
 /** 투약의뢰서·확인서 하나 */
 export const fetchMedicationRequest = (requestId) =>
@@ -28,6 +37,10 @@ export const fetchMedicationRequest = (requestId) =>
 /** 공유 링크를 새로 만들어요 (이전 링크는 바로 막혀요). */
 export const renewMedicationRequestShare = (requestId) =>
   request(`/medication-requests/${encodeURIComponent(requestId)}/share`, { method: 'POST', fallback: '공유 링크를 만들지 못했어요.' });
+
+/** 공유를 멈춰요 — 지금 링크만 바로 막히고, 의뢰서·받은 결과는 그대로예요. */
+export const stopMedicationRequestShare = (requestId) =>
+  request(`/medication-requests/${encodeURIComponent(requestId)}/share`, { method: 'DELETE', fallback: '공유를 멈추지 못했어요. 다시 시도해 주세요.' });
 
 export class SharedRequestError extends Error {
   constructor(message, status) {

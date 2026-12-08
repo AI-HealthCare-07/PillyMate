@@ -85,7 +85,9 @@ class TestChildInviteAPI(TestCase):
         shown = await preview(token, helper)
         assert shown.status_code == status.HTTP_200_OK
         assert shown.json()["inviter_name"] == "김보호"
-        assert [c["name"] for c in shown.json()["children"]] == ["민준", "하준"]
+        # PIN 확인 전에는 아이 이름을 알려 주지 않는다 (아이 수만)
+        assert shown.json()["child_count"] == 2 and "children" not in shown.json()
+        assert "민준" not in shown.text and "하준" not in shown.text
 
         accepted = await accept(token, helper)
         assert accepted.status_code == status.HTTP_200_OK
@@ -235,7 +237,7 @@ class TestChildInviteAPI(TestCase):
         assert (await send("DELETE", f"/children/{child_id}", headers=owner)).status_code == 204
         assert not await ChildInviteChild.exists(child_id=child_id)
         # 남은 아이만 보여 준다
-        assert [c["child_id"] for c in (await preview(both, helper)).json()["children"]] == [other]
+        assert (await preview(both, helper)).json()["child_count"] == 1
         # 고른 아이가 모두 삭제된 초대는 410
         gone = await preview(only_first, helper)
         assert gone.status_code == 410 and "공유할 아이" in gone.json()["detail"]
@@ -263,10 +265,17 @@ class TestChildInviteAPI(TestCase):
 
         last = await accept(token, helper, wrong)  # 5번째
         assert last.status_code == 410 and "PIN" in last.json()["detail"]
-        # 잠긴 뒤에는 맞는 PIN도, 미리보기도 안 된다. 보낸 초대 목록에는 남지만 주보호자가 새로 만들면 된다
+        # 잠긴 뒤에는 맞는 PIN도, 미리보기도 안 된다
         assert (await accept(token, helper, pin)).status_code == 410
         assert (await preview(token, helper)).status_code == 410
         assert await shared_ids(helper) == []
+        # 잠긴 초대는 보낸 초대 목록에 안 나오고, 대기 초대 수(5개)도 차지하지 않는다 (#125 리뷰)
+        assert (await send("GET", "/caregivers/invites", headers=owner)).json() == []
+        for _ in range(5):
+            await make_invite(child_id, owner)
+        assert (await create_invite(child_id, owner)).status_code == 409  # 쓸 수 있는 초대 5개가 다 참
+        # 다음 확인을 위해 방금 만든 5개는 치운다
+        await ChildInvite.filter(accepted_at__isnull=True, revoked_at__isnull=True).update(revoked_at=now())
 
         # 새 초대는 새 PIN으로 바로 된다
         assert (await accept(await make_invite(child_id, owner), helper)).status_code == 200
@@ -281,3 +290,54 @@ class TestChildInviteAPI(TestCase):
         assert (await accept(token, helper, wrong)).status_code == 400
         assert (await accept(token, helper)).status_code == 200
         assert await shared_ids(helper) == [child_id]
+
+    async def test_link_and_pin_last_ten_minutes(self) -> None:
+        """링크와 PIN은 함께 10분만 쓸 수 있다 (12/8)."""
+        owner = await login("ten-owner@example.com")
+        created = await create_invite(await make_child(owner), owner)
+        body = created.json()
+        invite = await ChildInvite.get(id=body["invite_id"])
+        left = invite.expires_at - invite.created_at
+        assert timedelta(minutes=9) < left <= timedelta(minutes=10)
+
+    async def test_reissue_cancels_old_link_and_gives_new_link_and_pin(self) -> None:
+        """링크 바꾸기 — 이전 링크·PIN은 바로 못 쓰고, 새 링크·PIN으로 수락한다. 만료된 초대도 바꿀 수 있다."""
+        owner = await login("reissue-owner@example.com")
+        helper = await login("reissue-grandma@example.com")
+        first = await make_child(owner)
+        second = await add_child(owner, "서윤")
+        old = (await create_invite(first, owner)).json()
+
+        # 10분이 지나 만료된 초대도 바꿀 수 있고, 바꿀 때 아이를 다시 고를 수 있다
+        await ChildInvite.filter(id=old["invite_id"]).update(expires_at=now() - timedelta(minutes=1))
+        response = await send(
+            "POST",
+            f"/caregivers/invites/{old['invite_id']}/reissue",
+            json={"child_ids": [first, second]},
+            headers=owner,
+        )
+        assert response.status_code == status.HTTP_201_CREATED, response.text
+        new = response.json()
+        PINS[new["token"]] = new["pin"]
+        assert new["token"] != old["token"] and new["invite_id"] != old["invite_id"]
+        assert [c["child_id"] for c in new["children"]] == [first, second]
+
+        # 이전 링크는 취소됨, 보낸 초대 목록에는 새 초대만
+        assert (await accept(old["token"], helper, old["pin"])).status_code == 410
+        pending = (await send("GET", "/caregivers/invites", headers=owner)).json()
+        assert [p["invite_id"] for p in pending] == [new["invite_id"]]
+        # 새 링크·PIN으로 수락
+        assert (await accept(new["token"], helper)).status_code == 200
+        assert await shared_ids(helper) == [first, second]
+
+        # 이미 수락된 초대, 남의 초대는 바꿀 수 없다 (404)
+        again = await send(
+            "POST", f"/caregivers/invites/{new['invite_id']}/reissue", json={"child_ids": [first]}, headers=owner
+        )
+        assert again.status_code == 404
+        stranger = await login("reissue-stranger@example.com")
+        mine = (await create_invite(first, owner)).json()
+        other = await send(
+            "POST", f"/caregivers/invites/{mine['invite_id']}/reissue", json={"child_ids": [first]}, headers=stranger
+        )
+        assert other.status_code == 404

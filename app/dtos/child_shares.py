@@ -75,10 +75,13 @@ class InviteSummary(BaseModel):
 
 
 class InvitePreviewResponse(BaseModel):
-    """링크를 연 사람이 수락 전에 보는 정보 (누가, 어떤 아이들을)."""
+    """링크를 연 사람이 PIN을 넣기 전에 보는 정보 — 누가 보냈는지와 아이 수만.
+
+    아이 이름은 PIN까지 맞혀 수락한 뒤에만 알려 준다(InviteAcceptResponse). 링크만 손에 넣은 사람에게 아이 이름이 보이지 않게.
+    """
 
     inviter_name: str
-    children: list[SharedChildSummary]
+    child_count: int
     expires_at: datetime
 
     @field_serializer("expires_at")

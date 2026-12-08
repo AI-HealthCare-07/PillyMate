@@ -22,6 +22,7 @@ from app.services.child_shares import (
     list_caregivers,
     list_pending_invites,
     preview_invite,
+    reissue_invite,
     remove_caregiver,
     remove_caregiver_from_all,
     revoke_invite,
@@ -41,6 +42,17 @@ async def post_invite(data: ChildIdsRequest, guardian: CurrentGuardian) -> Invit
     남의 아이가 섞이면 404, 부보호자 5명·대기 초대 5개가 차면 409.
     """
     return await create_invite(guardian, data.child_ids)
+
+
+@child_share_router.post(
+    "/caregivers/invites/{invite_id}/reissue", response_model=InviteCreateResponse, status_code=status.HTTP_201_CREATED
+)
+async def post_invite_reissue(invite_id: int, data: ChildIdsRequest, guardian: CurrentGuardian) -> InviteCreateResponse:
+    """링크 바꾸기 — 이전 링크·PIN은 바로 못 쓰게 하고, 고른 아이들로 새 링크·PIN(10분)을 발급한다.
+
+    아직 수락·취소되지 않은 내 초대만(만료된 초대도 됨), 아니면 404. 부보호자 5명이 다 찼으면 409.
+    """
+    return await reissue_invite(guardian, invite_id, data.child_ids)
 
 
 @child_share_router.get("/caregivers/invites", response_model=list[InviteSummary], status_code=status.HTTP_200_OK)
@@ -94,7 +106,7 @@ async def delete_caregiver(child_id: int, guardian_id: int, guardian: CurrentGua
 # 토큰은 URL 경로가 아니라 본문으로 받는다 (nginx 접속 기록에 원문 토큰이 남지 않게, #109 리뷰).
 @child_share_router.post("/invites/preview", response_model=InvitePreviewResponse, status_code=status.HTTP_200_OK)
 async def post_invite_preview(data: InviteTokenRequest, guardian: CurrentGuardian) -> InvitePreviewResponse:
-    """수락 전 확인 화면용 (보낸 사람, 아이들). 로그인 필요. 없는 링크 404, 만료·사용·취소된 링크 410."""
+    """수락 전 확인 화면용 (보낸 사람, 아이 수 — 이름은 수락 뒤에만). 로그인 필요. 없는 링크 404, 만료·사용·취소된 링크 410."""
     return await preview_invite(data.token)
 
 

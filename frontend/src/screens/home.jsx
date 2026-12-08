@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, ChevronRight, Clock, FileText, ScanLine, UserPlus } from 'lucide-react';
-import { MedicationRequestHomeStatus } from './medicationRequest.jsx';
+import { MedicationRequestHomeStatus, requestableDays } from './medicationRequest.jsx';
 import { AppShell } from '../components/ui/layout.jsx';
 import { SLOT_TIME, dateParts, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -62,7 +62,8 @@ function DoseList({ doses, on }) {
  */
 export function HomeScreen({ go, onTab }) {
   const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
-  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = useRecords();
+  const records = useRecords();
+  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = records;
   const navigate = useNavigate();
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
@@ -78,6 +79,22 @@ export function HomeScreen({ go, onTab }) {
     : [];
   const pending = rows.filter((r) => r.status);
   const doses = childId ? dosesOn(childId, today) : [];
+  // 투약의뢰서는 주보호자만 써요. 오늘이 아니어도 처방 복용 기간 안에 정해진 때에 아직 안 먹인 약이 있는 날이 있으면 만들 수 있어요.
+  const isOwner = child?.role !== 'CAREGIVER';
+  const canRequest = isOwner && requestableDays(records, childId, today).length > 0;
+  const requestButton = (
+    <button
+      type="button"
+      onClick={() => go('medication-request')}
+      className="flex min-h-14 w-full items-center gap-3 border-t border-line px-5 py-3.5 text-left transition-colors hover:bg-paper xl:px-6"
+    >
+      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+        <FileText size={18} strokeWidth={2} aria-hidden />
+      </span>
+      <span className="flex-1 text-15 font-semibold text-ink">투약의뢰서 만들기</span>
+      <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
+    </button>
+  );
   const careGuide = care ? guidesOf(childId).find((g) => g.visitId === care.visitId) : null;
   const dayOf = (course) => Math.round((fromKey(today) - fromKey(course.start)) / 86400000) + 1;
   // 오늘 먹을 약이 나온 처방들(목록과 같은 순서). 약이 없으면 지금 먹는 처방 하나만 보여요.
@@ -285,18 +302,8 @@ export function HomeScreen({ go, onTab }) {
                   {careGuide.asNeeded}
                 </p>
               )}
-              {/* 투약의뢰서 만들기 — 어린이집에 약을 맡길 때 */}
-              <button
-                type="button"
-                onClick={() => go('medication-request')}
-                className="flex min-h-14 w-full items-center gap-3 border-t border-line px-5 py-3.5 text-left transition-colors hover:bg-paper xl:px-6"
-              >
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
-                  <FileText size={18} strokeWidth={2} aria-hidden />
-                </span>
-                <span className="flex-1 text-15 font-semibold text-ink">투약의뢰서 만들기</span>
-                <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
-              </button>
+              {/* 투약의뢰서 만들기 — 어린이집에 약을 맡길 때. 나이와 상관없이, 정해진 때에 아직 안 먹인 약이 있는 날이 있을 때만(필요할 때 먹는 약만 있으면 맡길 약이 없어요). 주보호자만 */}
+              {canRequest && requestButton}
             </section>
           ) : !serverLoaded ? (
             // 기록을 아직 받는 중이면 '약이 없어요'로 보이지 않게 해요(새로고침 직후 깜빡임).
@@ -317,7 +324,9 @@ export function HomeScreen({ go, onTab }) {
           )}
 
           {/* 어린이집 투약 요청·결과 상태 */}
-          <MedicationRequestHomeStatus childId={childId} />
+          {/* 오늘 먹는 처방이 없어 위 카드가 안 보여도, 앞으로 먹을 처방이 있으면 미리 쓸 수 있게 같은 버튼을 따로 보여요. */}
+          {!care && canRequest && <section className="overflow-hidden rounded-2xl border border-line bg-surface [&>button]:border-t-0">{requestButton}</section>}
+          {isOwner && <MedicationRequestHomeStatus childId={childId} />}
 
           {/* 바로가기 — 모바일: 첫 칸은 넓게, 나머지는 반 칸 */}
           {shortcuts.length > 0 && <nav aria-label="바로가기" className="grid grid-cols-2 gap-2.5 xl:hidden">
