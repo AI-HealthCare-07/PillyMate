@@ -19,7 +19,7 @@ from app.models.child_consents import ChildConsent
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.prescriptions import Prescription
-from app.services.child_consents import consent_state, record_guardian_consents, state_of
+from app.services.child_consents import consent_state, ensure_health_agreed, record_guardian_consents, state_of
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +143,8 @@ async def update_child(child: Child, data: ChildUpdateRequest) -> Child:
     if "weight_kg" in sent:
         _validate_weight(data.weight_kg)
         child.weight_kg = _to_weight(data.weight_kg)  # type: ignore[assignment]  # null 허용 컬럼
+    if any(_blank_to_none(getattr(data, key)) for key in NULLABLE_TEXT_FIELDS & sent):
+        await ensure_health_agreed(child)  # 건강정보 동의를 철회한 동안에는 새로 받지 않는다 (비우기는 된다)
     for key in NULLABLE_TEXT_FIELDS & sent:  # null 허용 글자 칸: null·빈 문자열이면 비운다
         setattr(child, key, _blank_to_none(getattr(data, key)))
     if child_name_key(child.name) == old_key and child.birth_date == old_birth:

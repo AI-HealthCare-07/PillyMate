@@ -11,7 +11,14 @@
 - 처음 등록할 때 이미 만 14세 이상이면 아이가 동의할 때까지 새 처방을 올릴 수 없다.
 - 등록한 뒤 만 14세가 된 아이는 만 14세 생일부터 GRACE_DAYS일 동안은 그대로 쓸 수 있다
   (약을 먹이는 중에 갑자기 막히지 않게). 그 뒤에도 동의가 없으면 새 처방 올리기만 막고 기존 기록은 그대로 보여 준다.
+- 동의 기록을 만들기 전에 등록한 아이(마이그레이션 13이 PRE_CONSENT_VERSION으로 채운 아이)는 만 14세 안내를 본 적이 없다.
+  그래서 이미 만 14세 이상이어도 막지 않고, 만 14세 알림을 보낸 날부터 GRACE_DAYS일을 준다(알림 전에는 오늘부터).
 - 만 14세가 되면 주보호자에게 한 번 푸시로 알린다(notify_turned_fourteen, 복약 알림 스케줄러가 10분마다 부름).
+- 보호자가 건강정보 동의를 철회하면 아이 본인 동의(CHILD)도 함께 철회되고, 아직 쓰지 않은 아이 동의 링크도 만료된다.
+- 철회한 동안에는 알레르기·특이사항을 새로 저장할 수 없다(update_child가 ensure_health_agreed로 막는다).
+
+현재 한계: 아이 동의 링크를 보호자 기기에서 열어도 되게 해서, 실제로 아이가 눌렀는지는 확인하지 않는다
+(subject=CHILD는 '아이 동의 링크로 동의함'이라는 뜻). 법정대리인 확인 수단과 함께 팀에서 정한다.
 
 참고: 개인정보위 「아동·청소년 개인정보 보호 안내서」(2024.12.) 2-1 법정대리인 동의·확인(의무), 2-2 알기 쉬운 고지,
 4-2 불필요해지면 지체 없이 파기(동의 기록은 법정대리인 동의 입증용으로 아이 정보를 지울 때까지 둔다), 5-1 권리 행사 안내.
@@ -52,8 +59,12 @@ logger = logging.getLogger(__name__)
 CHILD_SELF_CONSENT_AGE = 14  # 개인정보 보호법 제22조의2: 만 14세 미만만 법정대리인 동의
 GRACE_DAYS = 30  # 등록 뒤 만 14세가 된 아이: 생일부터 이 기간은 본인 동의 없이도 처방을 올릴 수 있다
 LEGACY_VERSION = "legacy"  # 버전을 보내지 않은 예전 화면
+PRE_CONSENT_VERSION = "draft-2026-11"  # 마이그레이션 13이 기존 아이에게 채운 동의 버전 (동의 기록 전에 등록)
 
 HEALTH_CONSENT_REQUIRED_MESSAGE = "건강정보 처리 동의가 없어 처방을 올릴 수 없어요. 아이 정보에서 다시 동의해 주세요."
+HEALTH_FIELDS_LOCKED_MESSAGE = (
+    "건강정보 처리 동의가 없어 알레르기·특이사항을 저장할 수 없어요. 아이 정보에서 다시 동의해 주세요."
+)
 CHILD_CONSENT_REQUIRED_MESSAGE = (
     "만 14세 이상 아이는 본인 동의가 필요해요. 아이 정보에서 '아이 동의 받기'를 눌러 주세요."
 )
@@ -83,11 +94,25 @@ def fourteenth_birthday(birth_date: date) -> date:
     return day
 
 
-def _created_on(child: Child) -> date:
-    created = child.created_at
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=config.TIMEZONE)
-    return created.astimezone(config.TIMEZONE).date()
+def _kst_date(moment: datetime) -> date:
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=config.TIMEZONE)
+    return moment.astimezone(config.TIMEZONE).date()
+
+
+def _registered_before_consent_records(consents: list[ChildConsent]) -> bool:
+    return any(c.subject == ConsentSubject.GUARDIAN and c.version == PRE_CONSENT_VERSION for c in consents)
+
+
+def _grace_start(child: Child, consents: list[ChildConsent], today: date) -> date | None:
+    """유예(GRACE_DAYS)를 세기 시작하는 날. 처음부터 만 14세 이상으로 등록한 아이는 유예가 없다(None)."""
+    birthday = fourteenth_birthday(child.birth_date)
+    if _registered_before_consent_records(consents):
+        notified = _kst_date(child.age14_notified_at) if child.age14_notified_at else today
+        return max(birthday, notified)
+    if _kst_date(child.created_at) < birthday:  # 등록한 뒤에 만 14세가 됨
+        return birthday
+    return None
 
 
 def state_of(child: Child, consents: list[ChildConsent], today: date | None = None) -> ChildConsentState:
@@ -99,9 +124,9 @@ def state_of(child: Child, consents: list[ChildConsent], today: date | None = No
     child_agreed = any(c.subject == ConsentSubject.CHILD for c in active_health)
     grace_until = None
     if required and not child_agreed:
-        birthday = fourteenth_birthday(child.birth_date)
-        if _created_on(child) < birthday:  # 등록한 뒤에 만 14세가 됨
-            grace_until = birthday + timedelta(days=GRACE_DAYS)
+        start = _grace_start(child, consents, today)
+        if start is not None:
+            grace_until = start + timedelta(days=GRACE_DAYS)
     can_register = health_agreed and (
         not required or child_agreed or (grace_until is not None and today <= grace_until)
     )
@@ -125,6 +150,12 @@ async def ensure_can_register_prescription(child: Child) -> None:
         return
     message = HEALTH_CONSENT_REQUIRED_MESSAGE if not state.health_agreed else CHILD_CONSENT_REQUIRED_MESSAGE
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=message)
+
+
+async def ensure_health_agreed(child: Child) -> None:
+    """알레르기·특이사항을 저장하기 전에 부른다. 건강정보 동의를 철회한 동안에는 새로 받지 않는다."""
+    if not (await consent_state(child)).health_agreed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=HEALTH_FIELDS_LOCKED_MESSAGE)
 
 
 # ------------------------------------------------------------------ 보호자 동의 (등록·철회·다시 동의)
@@ -170,13 +201,19 @@ async def withdraw_health_consent(child: Child) -> ChildConsentState:
 
     철회하면 건강정보를 지체 없이 파기한다(제37조 제3항): 처방(약·가이드·복약 알림·복약 기록은 CASCADE),
     투약의뢰서, 처방전 원본 사진, 아이의 알레르기·특이사항. 이름·생년월일 등 아이 기본 정보와 부보호자 연결은 남긴다.
+    아이 본인 동의(CHILD)도 같이 철회하고, 아직 쓰지 않은 아이 동의 링크는 만료시킨다
+    (철회 전에 만든 링크로 아이가 동의해 처리가 다시 시작되지 않게).
     """
+    current = now()
     async with in_transaction():
         updated = await ChildConsent.filter(
             child_id=child.id, item=ConsentItem.HEALTH, withdrawn_at__isnull=True
-        ).update(withdrawn_at=now())
+        ).update(withdrawn_at=current)
         if not updated:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=HEALTH_NOT_AGREED_MESSAGE)
+        await ChildConsentLink.filter(child_id=child.id, used_at__isnull=True, expires_at__gt=current).update(
+            expires_at=current
+        )
         image_keys: list[str] = await Prescription.filter(
             child_id=child.id, image_storage_key__isnull=False
         ).values_list("image_storage_key", flat=True)  # type: ignore[assignment]
@@ -299,7 +336,8 @@ async def notify_turned_fourteen(today: date | None = None) -> int:
     ):
         state = await consent_state(child, today)
         if state.child_agreed or state.grace_until is None:
-            # 이미 동의했거나, 처음부터 만 14세 이상으로 등록한 아이(등록 화면에서 이미 안내함): 다음부터 보지 않게 표시만
+            # 이미 동의했거나, 처음부터 만 14세 이상으로 등록한 아이(등록 화면에서 이미 안내함): 다음부터 보지 않게 표시만.
+            # 동의 기록 전에 등록한 아이는 grace_until이 늘 있어서 여기로 오지 않고 푸시를 받는다
             await Child.filter(id=child.id, age14_notified_at__isnull=True).update(age14_notified_at=now())
             continue
         claimed = await Child.filter(id=child.id, age14_notified_at__isnull=True).update(age14_notified_at=now())

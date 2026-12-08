@@ -19,6 +19,8 @@ from app.services.child_consents import (
     CHILD_CONSENT_REQUIRED_MESSAGE,
     GRACE_DAYS,
     HEALTH_CONSENT_REQUIRED_MESSAGE,
+    HEALTH_FIELDS_LOCKED_MESSAGE,
+    PRE_CONSENT_VERSION,
     fourteenth_birthday,
     notify_turned_fourteen,
     state_of,
@@ -26,7 +28,7 @@ from app.services.child_consents import (
 from app.services.child_shares import hash_token
 from app.services.push import PushSendResult
 from app.tests.auth_apis.helpers import BASE_URL, birth_date_years_ago, get, post
-from app.tests.child_apis.test_child_api import child_payload, login
+from app.tests.child_apis.test_child_api import child_payload, login, send
 from app.tests.prescription_registration_apis.test_prescription_registration_api import PNG_BYTES, upload
 
 
@@ -133,6 +135,25 @@ class TestGuardianConsentAPI(TestCase):
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert response.json()["detail"] == HEALTH_CONSENT_REQUIRED_MESSAGE
 
+    async def test_allergies_and_notes_are_locked_while_withdrawn(self) -> None:
+        headers = await login("locked@example.com")
+        child_id = await register(headers)
+        await post(f"/children/{child_id}/consents/health/withdraw", headers=headers)
+
+        refilled = await send("PATCH", f"/children/{child_id}", json={"allergies": "땅콩"}, headers=headers)
+        assert refilled.status_code == status.HTTP_403_FORBIDDEN
+        assert refilled.json()["detail"] == HEALTH_FIELDS_LOCKED_MESSAGE
+        # 비우기와 다른 항목 고치기는 된다 (편집 화면은 빈 알레르기·특이사항을 함께 보낸다)
+        other = await send(
+            "PATCH", f"/children/{child_id}", json={"weight_kg": 20, "allergies": None, "notes": ""}, headers=headers
+        )
+        assert other.status_code == status.HTTP_200_OK
+        assert (await Child.get(id=child_id)).allergies is None
+
+        await post(f"/children/{child_id}/consents/health", json={"version": "v2"}, headers=headers)
+        again = await send("PATCH", f"/children/{child_id}", json={"notes": "시럽을 잘 안 먹어요"}, headers=headers)
+        assert again.status_code == status.HTTP_200_OK
+
     async def test_agree_health_again(self) -> None:
         headers = await login("again@example.com")
         child_id = await register(headers)
@@ -214,6 +235,29 @@ class TestChildSelfConsentAPI(TestCase):
         expired = await post("/child-consents/accept", json=accept_body(new))
         assert expired.status_code == status.HTTP_410_GONE
 
+    async def test_withdraw_expires_open_link_and_child_consent(self) -> None:
+        headers = await login("linkwithdraw@example.com")
+        child_id = await register(headers, birth_date=birth_date_years_ago(15))
+        token = await make_link(headers, child_id)
+
+        await post(f"/children/{child_id}/consents/health/withdraw", headers=headers)
+
+        # 철회 전에 만든 링크로 아이가 동의해 건강정보 처리가 다시 시작되면 안 된다
+        late = await post("/child-consents/accept", json=accept_body(token))
+        assert late.status_code == status.HTTP_410_GONE
+        state = (await get(f"/children/{child_id}/consents", headers=headers)).json()["state"]
+        assert state["health_agreed"] is False
+
+    async def test_withdraw_also_withdraws_child_self_consent(self) -> None:
+        headers = await login("bothwithdraw@example.com")
+        child_id = await register(headers, birth_date=birth_date_years_ago(15))
+        await post("/child-consents/accept", json=accept_body(await make_link(headers, child_id)))
+
+        await post(f"/children/{child_id}/consents/health/withdraw", headers=headers)
+
+        active = await ChildConsent.filter(child_id=child_id, item=ConsentItem.HEALTH, withdrawn_at__isnull=True)
+        assert active == []
+
 
 class TestTurnedFourteen(TestCase):
     async def test_grace_period_after_turning_14(self) -> None:
@@ -239,6 +283,52 @@ class TestTurnedFourteen(TestCase):
         child_health = ChildConsent(item=ConsentItem.HEALTH, subject=ConsentSubject.CHILD, withdrawn_at=None)
         agreed = state_of(child, [guardian_health, child_health], today=birthday_14 + timedelta(days=90))
         assert (agreed.child_agreed, agreed.grace_until, agreed.can_register_prescription) == (True, None, True)
+
+    async def test_child_registered_before_consent_records_gets_grace(self) -> None:
+        # 마이그레이션 13이 채운 아이: 만 15세에 등록했어도 만 14세 안내를 본 적이 없으니 바로 막지 않는다
+        today = date(2026, 12, 9)
+        child = Child(
+            name="하준",
+            birth_date=date(2010, 5, 1),
+            created_at=datetime(2026, 11, 20, tzinfo=config.TIMEZONE),
+        )
+        legacy = [
+            ChildConsent(item=item, subject=ConsentSubject.GUARDIAN, version=PRE_CONSENT_VERSION, withdrawn_at=None)
+            for item in ConsentItem
+        ]
+
+        not_yet = state_of(child, legacy, today=today)
+        assert (not_yet.grace_until, not_yet.can_register_prescription) == (
+            today + timedelta(days=GRACE_DAYS),
+            True,
+        )
+
+        # 알림을 보낸 날부터 유예를 센다
+        child.age14_notified_at = datetime(2026, 12, 9, 9, 0, tzinfo=config.TIMEZONE)
+        later = today + timedelta(days=GRACE_DAYS + 1)
+        assert state_of(child, legacy, today=later).can_register_prescription is False
+
+        # 같은 아이를 새 화면으로 등록했다면 유예가 없다
+        fresh = [
+            ChildConsent(item=item, subject=ConsentSubject.GUARDIAN, version="v-test", withdrawn_at=None)
+            for item in ConsentItem
+        ]
+        assert state_of(child, fresh, today=today).can_register_prescription is False
+
+    async def test_notifies_guardian_of_child_registered_before_consent_records(self) -> None:
+        headers = await login("legacy14@example.com")
+        child_id = await register(headers, name="기존", birth_date=birth_date_years_ago(15))
+        await ChildConsent.filter(child_id=child_id).update(version=PRE_CONSENT_VERSION)
+        today = date.fromisoformat(birth_date_years_ago(0))
+
+        send = AsyncMock(return_value=PushSendResult(sent=1, expired=0, failed=0))
+        with patch("app.services.push.send_to_guardian", send):
+            assert await notify_turned_fourteen(today) == 1
+
+        grace_until = today + timedelta(days=GRACE_DAYS)
+        assert f"{grace_until.month}월 {grace_until.day}일까지" in send.await_args.args[2]  # type: ignore[union-attr]
+        state = (await get(f"/children/{child_id}/consents", headers=headers)).json()["state"]
+        assert (state["grace_until"], state["can_register_prescription"]) == (grace_until.isoformat(), True)
 
     async def test_fourteenth_birthday_matches_age_rule(self) -> None:
         # 나이 계산(international_age)과 같은 날 만 14세가 된다. 2월 29일생도 하루 어긋나지 않는다

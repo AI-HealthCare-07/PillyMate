@@ -27,7 +27,12 @@ async def get_my_children(guardian: CurrentGuardian) -> list[ChildResponse]:
     return [to_child_response(child, guardian) for child in await list_children(guardian)]
 
 
-@child_router.patch("/{child_id}", response_model=ChildResponse, status_code=status.HTTP_200_OK)
+@child_router.patch(
+    "/{child_id}",
+    response_model=ChildResponse,
+    status_code=status.HTTP_200_OK,
+    responses={403: {"description": "건강정보 동의를 철회한 아이에게 알레르기·특이사항을 보냄 (비우기는 됨)"}},
+)
 async def edit_child(child: MyChild, data: ChildUpdateRequest) -> ChildResponse:
     """자녀 정보 수정 (명세 9절) — 내 자녀만. 보낸 항목만 바꾸고, 규칙·문구는 3번 등록과 같다. 남의 자녀는 404."""
     return await child_response(await update_child(child, data))

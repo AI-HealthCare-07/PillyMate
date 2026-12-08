@@ -143,7 +143,7 @@ function validate({ name, birth, weight }) {
  * 목록이 오래돼 화면에서 못 찾았어도 서버가 409를 주면 같은 안내를 띄워요.
  * '기존 아이 정보 수정하기'는 같은 아이가 딱 한 명일 때만 그 아이 편집으로, 여러 명(예전 중복)이거나 모르면 아이 목록으로 가요.
  */
-function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraValidate, findDuplicate, extra = null }) {
+function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraValidate, findDuplicate, extra = null, healthLocked = false }) {
   const [name, setName] = useState(initial.name);
   // 성별은 선택 항목 — 추가는 미선택(null), 편집은 서버에 저장된 값으로 시작해요.
   const [gender, setGender] = useState(initial.gender ?? null);
@@ -249,6 +249,13 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
           </div>
         </div>
         </div>
+        {healthLocked ? (
+          // 건강정보 동의를 철회한 동안에는 서버가 알레르기·특이사항을 받지 않아요(403). 칸을 숨기고 이유를 알려 줘요.
+          <p className="rounded-lg border border-line bg-paper px-4 py-3 text-14 text-muted">
+            건강정보 동의를 철회해서 알레르기·특이사항은 저장하지 않아요. 아래 동의 관리에서 다시 동의하면 입력할 수 있어요.
+          </p>
+        ) : (
+        <>
         <fieldset className="flex flex-col gap-3 border-t border-line pt-6">
           <legend className="contents"><SectionLabel className="!font-semibold !text-ink">알레르기</SectionLabel></legend>
           <div className="flex flex-wrap gap-2">
@@ -281,8 +288,12 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
             </div>
           )}
         </fieldset>
+        </>
+        )}
         {saveError && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{saveError}</p>}
-        <Field className="border-t border-line pt-6" label="특이사항" multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" helper="가이드를 만들 때 함께 고려해요." />
+        {!healthLocked && (
+          <Field className="border-t border-line pt-6" label="특이사항" multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" helper="가이드를 만들 때 함께 고려해요." />
+        )}
         {extra}
         {onDelete && (
           <div className="mt-2 flex flex-col gap-1 border-t border-line pt-6">
@@ -413,6 +424,7 @@ export function ChildEditScreen(props) {
         }}
         onDelete={() => setConfirming(true)}
         extraValidate={validateEditedAge}
+        healthLocked={child.consent?.health_agreed === false}
         // 이름·생년월일을 바꿀 때만 다른 아이와 겹치는지 봐요. 이미 등록된 중복 아이도 체중·알레르기는 고칠 수 있어요.
         findDuplicate={(values) => (sameIdentity(values, child) ? [] : findSameChildren(childList, values, child.id))}
         extra={
