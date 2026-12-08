@@ -362,7 +362,8 @@ export function InviteScreen() {
 
   return shell(
     <>
-      {banner(Mail, '공동 양육자로 초대받았어요!', `${info.inviter_name} 님이 ${namesOf(info.children)}의 복약 일정을 공유했어요.`)}
+      {/* 아이 이름은 PIN까지 맞혀 수락한 뒤에만 보여 줘요 (링크만 가진 사람에게 보이지 않게). 여기서는 아이 수만. */}
+      {banner(Mail, '공동 양육자로 초대받았어요!', `${info.inviter_name} 님이 아이 ${info.child_count}명의 복약 일정을 공유했어요.`)}
 
       <section className={card}>
         <label htmlFor="invite-pin" className="text-17 font-bold">인증 PIN 6자리</label>

@@ -81,7 +81,7 @@ export function readInviteToken() {
 export const hasPendingInvite = () => Boolean(sessionStorage.getItem(PENDING_INVITE_KEY));
 export const clearPendingInvite = () => sessionStorage.removeItem(PENDING_INVITE_KEY);
 
-/** 수락 전 확인 (보낸 사람, 아이들). PIN은 필요 없어요. 401이어도 로그인 화면으로 보내지 않아요(화면이 직접 안내). */
+/** 수락 전 확인 { inviter_name, child_count, expires_at } — 아이 이름은 수락한 뒤에만 와요. PIN은 필요 없어요. 401이어도 로그인 화면으로 보내지 않아요(화면이 직접 안내). */
 export const previewInvite = (token) => post('/invites/preview', { token }, { redirectOn401: false });
 
 /** 초대 수락. PIN이 틀리면 400(남은 횟수 안내), 5번 틀리면 410이에요. */
