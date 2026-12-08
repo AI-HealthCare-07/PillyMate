@@ -287,8 +287,13 @@ def generate_guide(
         from app.services.guide.llm_client import LLM_LABEL, call_haiku  # 키가 필요할 때만 불러온다
 
         call_llm, llm_label = call_haiku, LLM_LABEL
-    # 처방전에 더한 약봉투와 확정 값이 다른 약은 약사 확인을 켠다 (prescriptions.guide_inputs의 pill_bag_mismatch)
-    rule_flags = {m["medication_id"]: m["pill_bag_mismatch"] for m in medications if m.get("pill_bag_mismatch")}
+    # 코드가 켜는 약사 확인 (prescriptions.guide_inputs가 채운 칸):
+    # 처방전에 더한 약봉투와 확정 값이 다름(pill_bag_mismatch), 약봉투 보관 칸과 주의 칸이 냉장을 반대로 말함(pharmacy_storage_conflict)
+    rule_flags = {
+        m["medication_id"]: reason
+        for m in medications
+        if (reason := "; ".join(r for r in (m.get("pill_bag_mismatch"), m.get("pharmacy_storage_conflict")) if r))
+    }
     meds = [normalize_medication(m) for m in medications]
     guessed_ids: set[int] = set()  # 넘겨받은 references는 어떻게 찾았는지 모르므로 부른 쪽을 믿는다
     if references is None:  # 넘겨받은 게 없으면 약 정보 파일에서 찾는다 (RAG, GUIDE-004)

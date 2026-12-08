@@ -201,6 +201,14 @@ CEFACLOR_REF = "[출처: 경보세파클러건조시럽] 효능: 세균 감염 �
         ("식후 30분", None),
         ("서늘한 곳에 보관", None),  # 정해 둔 낱말 밖은 꺼내지 않는다
         (None, None),
+        # 인쇄 글자째 꺼내면 '냉장보관'이 되어 뜻이 뒤집힌다 → '냉장 금지'로 꺼낸다 (#127 리뷰)
+        ("식후 30분, 냉장보관하지 마세요", "냉장 금지"),
+        ("냉장 보관하지 마십시오", "냉장 금지"),
+        ("냉장보관하지 않도록 하세요", "냉장 금지"),
+        ("차광, 냉장보관하지 마세요", "차광, 냉장 금지"),
+        # 금지인지 확실하지 않으면 꺼내지 않는다 (허락이거나 냉장하라는 뜻이라 '냉장보관'도 '냉장 금지'도 확신할 수 없다)
+        ("냉장보관하지 않아도 됩니다", None),
+        ("차광, 냉장보관하지 않으면 효과가 떨어집니다", "차광"),
     ],
 )
 def test_storage_printed_in_usage(usage: str | None, printed: str | None) -> None:
@@ -276,6 +284,30 @@ def test_printed_refrigeration_wins_over_reference_without_pharmacist_check(refe
 @pytest.mark.parametrize("call_llm", [_fake_llm, _llm_fails], ids=["llm_left_storage_empty", "llm_failed"])
 def test_printed_storage_used_when_llm_wrote_nothing(call_llm) -> None:
     assert _card([_rx_med("식후 30분, 냉장보관")], {}, call_llm=call_llm)["storage"] == "냉장보관"
+
+
+def test_printed_no_fridge_is_not_turned_into_fridge() -> None:
+    """용법 '냉장보관하지 마세요' → 카드 보관이 '냉장보관'으로 나가 뜻이 반대가 되던 것 (#127 리뷰)."""
+    assert _card([_rx_med("식후 30분, 냉장보관하지 마세요")], {})["storage"] == "냉장 금지"
+
+
+def test_pharmacy_bag_storage_conflict_turns_on_pharmacist_check() -> None:
+    """약봉투 보관 칸 '냉장보관'과 주의 칸 '냉장 금지'가 반대면 보관 칸은 그대로 두고 약사 확인을 켠다 (#127 리뷰)."""
+    from app.services.guide.pharmacy_bag import STORAGE_CONFLICT_REASON, pharmacy_fields
+
+    meds = [_rx_med("식후 30분", **pharmacy_fields({"storage": "냉장보관", "caution": "냉장 금지"}))]
+    card = _card(meds, {41: CEFACLOR_REF}, child={**CHILD, "allergies": None})
+    assert card["storage"] == "냉장보관"
+    assert card["pharmacist_check"] == {"needed": True, "reason": STORAGE_CONFLICT_REASON}
+
+
+def test_storage_conflict_reason_follows_pill_bag_mismatch() -> None:
+    from app.services.guide.pharmacy_bag import STORAGE_CONFLICT_REASON, pharmacy_fields
+
+    fields = pharmacy_fields({"storage": "냉장보관", "caution": "냉장 금지"})
+    meds = [_rx_med("식후 30분", pill_bag_mismatch="하루 횟수가 약봉투와 달라요", **fields)]
+    card = _card(meds, {41: CEFACLOR_REF}, child={**CHILD, "allergies": None})
+    assert card["pharmacist_check"]["reason"] == f"하루 횟수가 약봉투와 달라요; {STORAGE_CONFLICT_REASON}"
 
 
 def test_pharmacy_bag_storage_comes_before_printed_usage() -> None:

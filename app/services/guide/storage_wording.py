@@ -30,8 +30,23 @@ _STORAGE_WORD = {w: re.compile(_spaced(w)) for w in ("냉장", "실온", "냉동
 
 
 def storage_printed_in_usage(usage: str | None) -> str | None:
-    """용법에 인쇄된 보관 문구 (USAGE_STORAGE_WORDS만, 인쇄된 글자 그대로). '식후 즉시, 냉장보관' → '냉장보관'."""
-    found = _USAGE_STORAGE.findall(usage or "")
+    """용법에 인쇄된 보관 문구 (USAGE_STORAGE_WORDS만, 인쇄된 글자 그대로). '식후 즉시, 냉장보관' → '냉장보관'.
+
+    낱말 뒤에 금지가 이어지면 글자째 꺼내지 않는다. '냉장보관하지 마세요'를 글자째 꺼내면 '냉장보관'이 되어
+    보관 카드·투약의뢰서에 뜻이 반대로 나간다 (#127 리뷰).
+    - 확실한 금지(_NO_FRIDGE_CLEAR: 금지·하지 말·하지 마·하지 않도록)면 '냉장 금지'로 꺼낸다.
+    - '하지 않아도'·'하지 않으면'처럼 금지인지 확실하지 않으면(_NO_FRIDGE_LOOSE만 맞음) 그 낱말은 꺼내지 않는다.
+    """
+    text = usage or ""
+    found: list[str] = []
+    for match in _USAGE_STORAGE.finditer(text):
+        word = match.group()
+        if not _NO_FRIDGE_LOOSE.match(word):  # '냉장보관 금지'처럼 낱말 자체가 금지면 인쇄 글자 그대로
+            if _NO_FRIDGE_CLEAR.match(text, match.start()):
+                word = "냉장 금지"
+            elif _NO_FRIDGE_LOOSE.match(text, match.start()):
+                continue
+        found.append(word)
     return ", ".join(found) if found else None
 
 

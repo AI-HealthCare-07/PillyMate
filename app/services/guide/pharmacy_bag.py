@@ -72,7 +72,8 @@ def storage_with_caution(storage: str | None, caution: str | None) -> str | None
     보관 카드에서 빠졌다. 주의 칸의 인쇄 글자는 쓰지 않고 낱말(bag_storage_words)로 판단해 정해진 표기로 붙인다
     ('냉장보관하지 마세요'를 글자째 꺼내면 '냉장보관'이 되어 뜻이 뒤집힌다).
     - 보관 칸이 비면 붙이지 않는다: 카드는 예전처럼 문서 보관법을 쓰고, 약봉투 보관 카드로 취급되지 않는다.
-    - 보관 칸이 '냉장'인데 주의 칸이 '냉장 금지'면 서로 반대라 합치지 않고 보관 칸을 그대로 둔다.
+    - 보관 칸이 '냉장'인데 주의 칸이 '냉장 금지'면 서로 반대라 합치지 않고 보관 칸을 그대로 둔다
+      (약사 확인은 pharmacy_fields가 storage_conflicts_with_caution으로 켠다).
     - 주의 칸에 '차광(보관)하지'가 있으면 '차광'을 붙이지 않는다.
     """
     if not storage:
@@ -88,15 +89,34 @@ def storage_with_caution(storage: str | None, caution: str | None) -> str | None
     return f"{storage} ({', '.join(label for word, label in CAUTION_STORAGE_LABELS.items() if word in extra)})"
 
 
+# 약사 확인 이유는 30자 안팎으로 짧게 (다른 코드 이유와 80자 안에서 이어 붙여도 남도록, generator.ALLERGY_RULES와 같은 기준)
+STORAGE_CONFLICT_REASON = "약봉투의 냉장 보관 안내가 서로 달라요"
+
+
+def storage_conflicts_with_caution(storage: str | None, caution: str | None) -> bool:
+    """약봉투 보관 칸과 주의 칸이 냉장을 서로 반대로 말하나. '냉장보관' + '냉장 금지', '실온보관, 냉장 금지' + '냉장 보관'.
+
+    storage_with_caution은 이때 합치지 않고 보관 칸을 그대로 두는데, 어느 쪽이 맞는지 모르니 약사 확인을 켠다 (#127 리뷰).
+    낱말은 bag_storage_words(좁게)로 읽어, 금지가 확실하지 않은 문장('냉장보관하지 않아도 됩니다')은 반대로 보지 않는다.
+    """
+    have, said = bag_storage_words(storage), bag_storage_words(caution)
+    return ("냉장" in have and "냉장 금지" in said) or ("냉장 금지" in have and "냉장" in said)
+
+
 def pharmacy_fields(info: dict[str, str] | None) -> dict[str, Any]:
-    """guide_inputs()의 약 dict에 더할 칸. generator가 storage·pharmacy_caution·has_pharmacy_info를 이미 읽는다."""
+    """guide_inputs()의 약 dict에 더할 칸. generator가 storage·pharmacy_caution·has_pharmacy_info를 이미 읽는다.
+
+    pharmacy_storage_conflict: 보관 칸과 주의 칸이 서로 반대면 약사 확인 이유. service.generate_guide가 rule_flags로 넘긴다.
+    """
     if not info:
         return {"pharmacy_info": None, "has_pharmacy_info": False}
+    conflict = storage_conflicts_with_caution(info.get("storage"), info.get("caution"))
     return {
         "pharmacy_info": info,
         "has_pharmacy_info": True,
         "storage": storage_with_caution(info.get("storage"), info.get("caution")),  # 카드의 보관법: 약봉투 값이 우선
         "pharmacy_caution": info.get("caution"),  # 제형 요령(흔들어 등)의 근거, LLM 실패 시 주의
+        "pharmacy_storage_conflict": STORAGE_CONFLICT_REASON if conflict else None,
     }
 
 

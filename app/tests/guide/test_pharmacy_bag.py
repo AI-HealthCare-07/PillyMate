@@ -11,6 +11,7 @@ from app.services.guide import service
 from app.services.guide.pharmacy_bag import (
     PHARMACY_PREFIX,
     SEPARATOR,
+    STORAGE_CONFLICT_REASON,
     pharmacy_fields,
     pharmacy_info_from_snapshot,
     pharmacy_reference,
@@ -92,6 +93,39 @@ def test_same_storage_is_not_repeated():
 def test_opposite_storage_is_not_merged():
     assert storage_with_caution("냉장보관", "냉장 금지") == "냉장보관"
     assert storage_with_caution("실온보관, 냉장 금지", "냉장 보관") == "실온보관, 냉장 금지"
+
+
+@pytest.mark.parametrize(
+    ("storage", "caution"),
+    [
+        ("냉장보관", "냉장 금지"),
+        ("냉장보관", "냉장보관하지 마세요"),
+        ("실온보관, 냉장 금지", "냉장 보관"),  # 반대 방향도 같다
+    ],
+)
+def test_opposite_storage_turns_on_pharmacist_check(storage, caution):
+    """보관 칸과 주의 칸이 냉장을 서로 반대로 말하면 보관 칸은 그대로 두고 약사 확인 이유를 넘긴다 (#127 리뷰)."""
+    f = pharmacy_fields({"storage": storage, "caution": caution})
+    assert f["storage"] == storage
+    assert f["pharmacy_storage_conflict"] == STORAGE_CONFLICT_REASON
+
+
+@pytest.mark.parametrize(
+    ("storage", "caution"),
+    [
+        ("실온보관", "냉장 금지"),  # 붙일 뿐 반대가 아니다
+        ("냉장보관", "냉장 보관"),
+        ("냉장보관", "냉장보관하지 않아도 됩니다"),  # 금지가 확실하지 않으면 반대로 보지 않는다
+        ("실온보관", "개봉 후 냉장보관"),
+        ("냉장보관", None),
+        (None, "냉장 금지"),  # 보관 칸이 비면 약봉투 보관 카드가 아니다
+    ],
+)
+def test_storage_without_conflict_has_no_reason(storage, caution):
+    assert (
+        pharmacy_fields({"storage": storage, "caution": caution, "efficacy": "해열"})["pharmacy_storage_conflict"]
+        is None
+    )
 
 
 def test_caution_without_storage_word():
