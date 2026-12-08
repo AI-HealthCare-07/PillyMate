@@ -130,6 +130,11 @@ async def slot_name(alarm: MedicationAlarm) -> str | None:
     return slots[ids.index(alarm.id)] if alarm.id in ids and len(ids) == len(slots) else None
 
 
+def alarm_tag(prescription_id: int, notify: time) -> str:
+    """알림창 tag. 처방 × 시각마다 달라서, 아이 둘의 같은 시각 알림이나 아침·점심 알림이 서로 덮어쓰지 않는다 (#120 리뷰)."""
+    return f"dose-{prescription_id}-{notify:%H%M}"
+
+
 def short_name(name: str) -> str:
     """'챔프시럽(아세트아미노펜)' → '챔프시럽'"""
     return name.split("(")[0].strip() or name
@@ -155,14 +160,16 @@ async def run_once(now: datetime | None = None, sync: bool | None = None) -> Tic
     result = TickResult()
     if sync:
         result.synced = await sync_missing_alarms(now.date())
-    for (prescription_id, _notify), alarms in sorted((await due_groups(now)).items(), key=lambda kv: kv[0]):
+    for (prescription_id, notify), alarms in sorted((await due_groups(now)).items(), key=lambda kv: kv[0]):
         if not await claim(alarms, now.date()):
             continue  # 다른 스케줄러가 먼저 보냄
         # 찜한 뒤의 일은 모두 try 안에서: 한 묶음이 실패해도 그 분의 남은 묶음은 계속 보낸다 (#106 리뷰)
         try:
             body = await message_for(alarms)
             prescription = await Prescription.get(id=prescription_id).prefetch_related("child__guardian")
-            sent = await push.send_to_guardian(prescription.child.guardian, TITLE, body)
+            sent = await push.send_to_guardian(
+                prescription.child.guardian, TITLE, body, tag=alarm_tag(prescription_id, notify)
+            )
         except Exception:  # noqa: BLE001 — VAPID 설정 없음·메시지 만들기·보호자 조회·발송 중 오류
             logger.exception("복약 알림을 보내지 못했어요 prescription_id=%s", prescription_id)
             result.failed += 1

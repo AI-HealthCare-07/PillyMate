@@ -97,6 +97,8 @@ services:
     image: nginx:latest
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+      # 프론트 화면 (deployment.sh 3번이 frontend/dist를 ~/project/frontend로 올린다)
+      - ./frontend:/usr/share/nginx/html:ro
       - static_volume:/vol/web/static
       - media_volume:/vol/web/media
       - certbot-conf:/etc/letsencrypt
