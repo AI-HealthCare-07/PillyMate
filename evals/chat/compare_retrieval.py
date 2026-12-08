@@ -6,23 +6,21 @@ from pathlib import Path
 
 import torch
 
-torch.set_num_threads(1)
-torch.set_num_interop_threads(1)
-
-from app.services.chat.rag import search as bm25
-from app.services.chat.rag_embedding import get_model
-from app.services.chat.rag_embedding import search as embedding
-from evals.chat.run import _passages
-
 
 def main():
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+
+    from app.services.chat.rag import search as bm25
+    from app.services.chat.rag_embedding import get_model
+    from app.services.chat.rag_embedding import search as embedding
+    from evals.chat.run import _passages
+
     path = Path(__file__).with_name("retrieval_cases.json")
     cases = json.loads(path.read_text())
 
     for case in cases:
-        available = {
-            p.id for p in _passages(case["guide_case"])
-        }
+        available = {p.id for p in _passages(case["guide_case"])}
         assert set(case["expected_passage_ids"]) <= available, case["id"]
 
     get_model()
@@ -47,8 +45,7 @@ def main():
 
             ids = [p.id for p in found]
             rank = next(
-                (i for i, pid in enumerate(ids, 1)
-                 if pid in expected),
+                (i for i, pid in enumerate(ids, 1) if pid in expected),
                 None,
             )
 
@@ -67,7 +64,7 @@ def main():
         print(f"Hit@3: {hit3 / positives:.1%}")
         print(f"MRR@3: {rr / positives:.4f}")
         print(f"False Positive: {fp}/{negatives}")
-        print(f"평균 검색 시간: {sum(times)/len(times):.6f}초")
+        print(f"평균 검색 시간: {sum(times) / len(times):.6f}초")
 
 
 if __name__ == "__main__":
