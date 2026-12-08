@@ -23,14 +23,20 @@ self.addEventListener("push", (event) => {
 
   event.waitUntil(
     self.registration
-      .showNotification(title, { body })
+      // icon: 알림창 아이콘, badge: 안드로이드 상단 작은 아이콘, tag: 같은 알림이 여러 번 쌓이지 않게 새 알림으로 바꿔요
+      .showNotification(title, { body, icon: "/icons/icon-192.png", badge: "/icons/badge-72.png", tag: "pillymate-dose", renotify: true })
       .then(() => console.log("[sw] 알림 표시 완료"))
       .catch((err) => console.error("[sw] 알림 표시 실패:", err)),
   );
 });
 
-// 알림을 클릭하면 PillyMate 열기
+// 알림을 클릭하면 PillyMate 열기 — 이미 열린 창이 있으면 그 창을 앞으로 가져오고, 없으면 새로 열어요.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow("/"));
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      return open ? open.focus() : self.clients.openWindow("/");
+    }),
+  );
 });
