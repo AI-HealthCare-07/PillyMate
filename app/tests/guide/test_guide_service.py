@@ -299,3 +299,12 @@ def test_pharmacy_bag_card_sentences_are_not_touched() -> None:
     call = _llm_writes_sentences(["정해진 양을 먹이세요."], ["1~25℃에 보관해요."])
     meds = [_rx_med("식후 30분", **pharmacy_fields({"storage": "냉장보관"}))]
     assert _card(meds, {41: AUGMENTIN_REF}, call_llm=call)["cautions"] == ["1~25℃에 보관해요."]
+
+
+def test_guide_without_weight() -> None:
+    """몸무게를 모르는 아이(측정 도구의 --cases, 몸무게 입력 전 아이)도 가이드가 만들어지고, 생성 근거에 '입력 안 됨'으로 적힌다."""
+    guide = generate_guide({**CHILD, "weight_kg": None}, PRESCRIPTION, MEDS, call_llm=_fake_llm)
+
+    assert guide["status"] == "ok"
+    weight = next(p for p in guide["basis"]["personalization"] if p["factor"] == "체중")
+    assert weight["value"] == "입력 안 됨"
