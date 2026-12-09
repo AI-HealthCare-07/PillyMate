@@ -8,6 +8,9 @@ ocr 패키지는 app 코드를 import하지 않으므로, 허가정보에서 필
 - strength:   이름에 적힌 첫 함량 ('0.5mg'). 없으면 빈칸
 - edi_codes:  보험코드(EDI) 공백으로 구분. 없으면 빈칸
 - class_name: 약효 분류 ('[01310]부신호르몬제'). 약봉투 분류 교정(O3)에 쓴다
+- official_form: 심평원 주성분코드의 투여경로·제형 ('내복 LQ'). app/data/pediatric_drug_ranking_2025.csv(소아 다빈도 성분)에
+  품목기준코드가 있는 품목만 채운다. 이름만으로 제형을 정하지 못하는 '~액' 약을 먹는 물약인지 확인하는 데 쓴다
+  (ocr_result_formatter.official_dosage_form). 한 품목이 두 제형에 걸려 있으면 비운다.
 허가가 취소된 품목(CANCEL_DATE가 있는 것)은 뺀다.
 """
 
@@ -23,12 +26,28 @@ from ocr.drug_name_spelling_correction import (
     split_brand_and_rest,
 )
 
-DEFAULT_PERMIT_CSV = Path(__file__).resolve().parents[2] / "app" / "data" / "drug_permit.csv"
-COLUMNS = ("name", "strength", "edi_codes", "class_name")
+APP_DATA = Path(__file__).resolve().parents[2] / "app" / "data"
+DEFAULT_PERMIT_CSV = APP_DATA / "drug_permit.csv"
+DEFAULT_RANKING_CSV = APP_DATA / "pediatric_drug_ranking_2025.csv"
+COLUMNS = ("name", "strength", "edi_codes", "class_name", "official_form")
 
 
-def dictionary_row_from_permit_row(row):
-    """허가정보 한 줄 → 사전 한 줄. 취소된 품목이거나 이름이 없으면 None."""
+def official_forms_by_item_seq(ranking_csv):
+    """소아 다빈도 성분 표 → {품목기준코드: '투여경로 제형코드'}. 두 제형에 걸린 품목은 뺀다."""
+    forms = {}
+    with Path(ranking_csv).open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            form = f"{row['투여경로'].strip()} {row['제형코드'].strip()}"
+            for item_seq in (row.get("품목기준코드") or "").split():
+                forms.setdefault(item_seq, set()).add(form)
+    return {item_seq: next(iter(found)) for item_seq, found in forms.items() if len(found) == 1}
+
+
+def dictionary_row_from_permit_row(row, official_forms=None):
+    """허가정보 한 줄 → 사전 한 줄. 취소된 품목이거나 이름이 없으면 None.
+
+    official_forms: official_forms_by_item_seq 결과. 없으면 official_form을 비운다.
+    """
     if (row.get("CANCEL_DATE") or "").strip():
         return None
     name = re.split(r"[(（]", row.get("ITEM_NAME") or "", maxsplit=1)[0].strip()
@@ -39,12 +58,14 @@ def dictionary_row_from_permit_row(row):
         "strength": format_strength(parse_strength(split_brand_and_rest(name)[1])),
         "edi_codes": " ".join(re.findall(r"\d{9}", row.get("EDI_CODE") or "")),
         "class_name": (row.get("CLASS_NAME") or "").strip(),
+        "official_form": (official_forms or {}).get((row.get("ITEM_SEQ") or "").strip(), ""),
     }
 
 
-def build_dictionary(permit_csv, output):
+def build_dictionary(permit_csv, output, ranking_csv=DEFAULT_RANKING_CSV):
+    official_forms = official_forms_by_item_seq(ranking_csv)
     with Path(permit_csv).open(encoding="utf-8-sig", newline="") as f:
-        rows = [r for r in (dictionary_row_from_permit_row(row) for row in csv.DictReader(f)) if r]
+        rows = [r for r in (dictionary_row_from_permit_row(row, official_forms) for row in csv.DictReader(f)) if r]
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=COLUMNS)
@@ -56,9 +77,10 @@ def build_dictionary(permit_csv, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--permit-csv", type=Path, default=DEFAULT_PERMIT_CSV)
+    parser.add_argument("--ranking-csv", type=Path, default=DEFAULT_RANKING_CSV)
     parser.add_argument("--output", type=Path, default=DICTIONARY_PATH)
     args = parser.parse_args()
-    count = build_dictionary(args.permit_csv, args.output)
+    count = build_dictionary(args.permit_csv, args.output, args.ranking_csv)
     print(f"{count}개 품목 → {args.output}")
 
 

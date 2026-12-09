@@ -1,0 +1,1846 @@
+{
+ "pair": "02",
+ "case": {
+  "age_months": 10,
+  "diagnosis": "로타바이러스 장염"
+ },
+ "documents": {
+  "rx": {
+   "photo": "rx5_02_scan",
+   "source_type": "PRESCRIPTION",
+   "llm": "fixed",
+   "stages": {
+    "1_clova_fields": {
+     "box_count": 180,
+     "box_keys": [
+      "boundingPoly",
+      "inferConfidence",
+      "inferText",
+      "lineBreak",
+      "type",
+      "valueType"
+     ],
+     "mean_confidence": 0.9423,
+     "boxes_below_0.8": 18
+    },
+    "2_parser": {
+     "보험종류": "건강보험",
+     "요양기관기호": "16355648",
+     "교부일": "2026-12-06",
+     "교부번호": "00007",
+     "환자": "(가림)",
+     "의료기관": {
+      "명칭": "밝은소아청소년과의원",
+      "전화번호": "(가림)",
+      "팩스번호": "(가림)",
+      "이메일": "(가림)"
+     },
+     "질병분류기호": [
+      "A080"
+     ],
+     "처방의료인": "(가림)",
+     "처방의약품": [
+      {
+       "코드": "646802471",
+       "명칭": "비오플250산(사카로마이세스보울라르디균)/1포",
+       "1회투약량": 0.5,
+       "1일투여횟수": 3,
+       "총투약일수": 3,
+       "용법": "->식후 30분",
+       "신뢰도": 0.97,
+       "칸신뢰도": {
+        "코드": 0.9995122,
+        "1회투약량": 0.99972767,
+        "1일투여횟수": 0.9990711,
+        "총투약일수": 0.99964356
+       },
+       "글자상자": {
+        "명칭": [
+         [
+          "비오플250산(사카로마이세스보울라르디균)/1포",
+          0.9876455
+         ]
+        ],
+        "용법": [
+         [
+          "->식후",
+          0.91658884
+         ],
+         [
+          "30분",
+          0.91658884
+         ]
+        ]
+       }
+      },
+      {
+       "코드": "645700121",
+       "명칭": "다이톱현탁액(디옥타헤드랄스멕타이트)/mL",
+       "1회투약량": 3,
+       "1일투여횟수": 3,
+       "총투약일수": 3,
+       "용법": "->식후 1시간, 다른 약과 1시간 간격",
+       "신뢰도": 0.99,
+       "칸신뢰도": {
+        "코드": 0.99961215,
+        "1회투약량": 0.99940693,
+        "1일투여횟수": 0.9997818,
+        "총투약일수": 0.99951875
+       },
+       "글자상자": {
+        "명칭": [
+         [
+          "다이톱현탁액(디옥타헤드랄스멕타이트)/mL",
+          0.977975
+         ]
+        ],
+        "용법": [
+         [
+          "->식후",
+          0.92241776
+         ],
+         [
+          "1시간,",
+          0.9902441
+         ],
+         [
+          "다른",
+          0.9987129
+         ],
+         [
+          "약과",
+          0.9987129
+         ],
+         [
+          "1시간",
+          0.98608077
+         ],
+         [
+          "간격",
+          0.98608077
+         ]
+        ]
+       }
+      },
+      {
+       "코드": "672300253",
+       "명칭": "어린이타이레놀현탁액(아세트아미노펜)/mL",
+       "1회투약량": 3,
+       "1일투여횟수": 4,
+       "총투약일수": 3,
+       "용법": "->발열시 4~6시간 간격, 1일 최대 4회",
+       "신뢰도": 0.84,
+       "칸신뢰도": {
+        "코드": 0.9996165,
+        "1회투약량": 0.9997373,
+        "1일투여횟수": 0.99987245,
+        "총투약일수": 0.99969053
+       },
+       "글자상자": {
+        "명칭": [
+         [
+          "어린이타이레놀현탁액(아세트아미노펜)/mL",
+          0.99395454
+         ]
+        ],
+        "용법": [
+         [
+          "->발열시",
+          0.43313232
+         ],
+         [
+          "4~6시간",
+          0.43313232
+         ],
+         [
+          "간격,",
+          0.43313232
+         ],
+         [
+          "1일",
+          0.9857379
+         ],
+         [
+          "최대",
+          0.9857379
+         ],
+         [
+          "4회",
+          0.9857379
+         ]
+        ]
+       }
+      }
+     ],
+     "사용기간_일": 7
+    },
+    "3_run_ocr_result": {
+     "prescription_date": "2026-12-06",
+     "hospital_name": "밝은소아청소년과의원",
+     "diagnosis_extracted": "A080",
+     "medications": [
+      {
+       "name": "비오플250산",
+       "name_before_correction": null,
+       "name_correction": null,
+       "insurance_code": "646802471",
+       "dose_per_time": 0.5,
+       "unit": "포",
+       "unit_source": "inferred",
+       "daily_count": 3,
+       "total_days": 3,
+       "max_daily_count": null,
+       "as_needed": false,
+       "usage": "식후 30분",
+       "route": "ORAL",
+       "dosage_form": "POWDER",
+       "confidence": 0.97,
+       "confidence_before_correction": 0.97,
+       "field_confidence": {
+        "name": 0.9876455,
+        "insurance_code": 0.9995122,
+        "dose_per_time": 0.99972767,
+        "unit": null,
+        "daily_count": 0.9990711,
+        "max_daily_count": null,
+        "total_days": 0.99964356,
+        "usage": 0.91658884
+       },
+       "name_on_prescription": "비오플250산(사카로마이세스보울라르디균)/1포"
+      },
+      {
+       "name": "다이톱현탁액",
+       "name_before_correction": null,
+       "name_correction": null,
+       "insurance_code": "645700121",
+       "dose_per_time": 3.0,
+       "unit": "mL",
+       "unit_source": "inferred",
+       "daily_count": 3,
+       "total_days": 3,
+       "max_daily_count": null,
+       "as_needed": false,
+       "usage": "식후 1시간, 다른 약과 1시간 간격",
+       "route": "ORAL",
+       "dosage_form": "SYRUP",
+       "confidence": 0.99,
+       "confidence_before_correction": 0.99,
+       "field_confidence": {
+        "name": 0.977975,
+        "insurance_code": 0.99961215,
+        "dose_per_time": 0.99940693,
+        "unit": null,
+        "daily_count": 0.9997818,
+        "max_daily_count": null,
+        "total_days": 0.99951875,
+        "usage": 0.92241776
+       },
+       "name_on_prescription": "다이톱현탁액(디옥타헤드랄스멕타이트)/mL"
+      },
+      {
+       "name": "어린이타이레놀현탁액",
+       "name_before_correction": null,
+       "name_correction": null,
+       "insurance_code": "672300253",
+       "dose_per_time": 3.0,
+       "unit": "mL",
+       "unit_source": "inferred",
+       "daily_count": null,
+       "total_days": 3,
+       "max_daily_count": 4,
+       "as_needed": true,
+       "usage": "발열시 4~6시간 간격, 1일 최대 4회",
+       "route": "ORAL",
+       "dosage_form": "SYRUP",
+       "confidence": 0.84,
+       "confidence_before_correction": 0.84,
+       "field_confidence": {
+        "name": 0.99395454,
+        "insurance_code": 0.9996165,
+        "dose_per_time": 0.9997373,
+        "unit": null,
+        "daily_count": null,
+        "max_daily_count": 0.9857379,
+        "total_days": 0.99969053,
+        "usage": 0.43313232
+       },
+       "name_on_prescription": "어린이타이레놀현탁액(아세트아미노펜)/mL"
+      }
+     ]
+    },
+    "4_confidence_judgement": {
+     "level": "OK",
+     "min_confidence": 0.84,
+     "low_confidence_count": 0
+    },
+    "5_db_rows": [
+     {
+      "id": 1,
+      "item_seq": null,
+      "ingredient": null,
+      "is_user_edited": false,
+      "name": "비오플250산",
+      "insurance_code": "646802471",
+      "dose_per_time": 0.5,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "POWDER",
+      "confidence": 0.97,
+      "ocr_value_snapshot": "(3단계 약 dict 그대로)"
+     },
+     {
+      "id": 2,
+      "item_seq": null,
+      "ingredient": null,
+      "is_user_edited": false,
+      "name": "다이톱현탁액",
+      "insurance_code": "645700121",
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 1시간, 다른 약과 1시간 간격",
+      "route": "ORAL",
+      "dosage_form": "SYRUP",
+      "confidence": 0.99,
+      "ocr_value_snapshot": "(3단계 약 dict 그대로)"
+     },
+     {
+      "id": 3,
+      "item_seq": null,
+      "ingredient": null,
+      "is_user_edited": false,
+      "name": "어린이타이레놀현탁액",
+      "insurance_code": "672300253",
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "as_needed": true,
+      "max_daily_count": 4,
+      "usage": "발열시 4~6시간 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "SYRUP",
+      "confidence": 0.84,
+      "ocr_value_snapshot": "(3단계 약 dict 그대로)"
+     }
+    ],
+    "6_s04_response": [
+     {
+      "medication_id": 1,
+      "name": "비오플250산",
+      "insurance_code": "646802471",
+      "dose_per_time": 0.5,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "POWDER",
+      "confidence": 0.97,
+      "low_confidence": false,
+      "is_user_edited": false,
+      "efficacy": null,
+      "ocr_corrected_name": null,
+      "name_before_correction": null,
+      "name_review": "none",
+      "name_review_reason": null,
+      "low_fields": [],
+      "unit_inferred": true,
+      "pill_bag_checked": false,
+      "pill_bag_filled": [],
+      "pill_bag_mismatches": []
+     },
+     {
+      "medication_id": 2,
+      "name": "다이톱현탁액",
+      "insurance_code": "645700121",
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 1시간, 다른 약과 1시간 간격",
+      "route": "ORAL",
+      "dosage_form": "SYRUP",
+      "confidence": 0.99,
+      "low_confidence": false,
+      "is_user_edited": false,
+      "efficacy": null,
+      "ocr_corrected_name": null,
+      "name_before_correction": null,
+      "name_review": "none",
+      "name_review_reason": null,
+      "low_fields": [],
+      "unit_inferred": true,
+      "pill_bag_checked": false,
+      "pill_bag_filled": [],
+      "pill_bag_mismatches": []
+     },
+     {
+      "medication_id": 3,
+      "name": "어린이타이레놀현탁액",
+      "insurance_code": "672300253",
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "as_needed": true,
+      "max_daily_count": 4,
+      "usage": "발열시 4~6시간 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "SYRUP",
+      "confidence": 0.84,
+      "low_confidence": false,
+      "is_user_edited": false,
+      "efficacy": null,
+      "ocr_corrected_name": null,
+      "name_before_correction": null,
+      "name_review": "none",
+      "name_review_reason": null,
+      "low_fields": [
+       "usage"
+      ],
+      "unit_inferred": true,
+      "pill_bag_checked": false,
+      "pill_bag_filled": [],
+      "pill_bag_mismatches": []
+     }
+    ],
+    "7_guide_inputs": {
+     "child": {
+      "birth_date": "2026-02-06",
+      "weight_kg": null,
+      "allergies": null
+     },
+     "prescription": {
+      "prescription_id": 1,
+      "prescription_date": "2026-12-06",
+      "hospital_name": "밝은소아청소년과의원",
+      "diagnosis_user_input": "로타바이러스 장염",
+      "symptom_notes": null,
+      "source_type": "PRESCRIPTION",
+      "diagnosis_extracted": "A080",
+      "pill_bag": null
+     },
+     "medications": [
+      {
+       "medication_id": 1,
+       "name": "비오플250산",
+       "name_on_prescription": "비오플250산(사카로마이세스보울라르디균)/1포",
+       "insurance_code": "646802471",
+       "item_seq": null,
+       "picked_ingredient": null,
+       "dose_per_time": 0.5,
+       "unit": "포",
+       "daily_count": 3,
+       "total_days": 3,
+       "as_needed": false,
+       "max_daily_count": null,
+       "usage": "식후 30분",
+       "route": "ORAL",
+       "dosage_form": "POWDER",
+       "pharmacy_info": null,
+       "has_pharmacy_info": false,
+       "pill_bag_mismatch": null
+      },
+      {
+       "medication_id": 2,
+       "name": "다이톱현탁액",
+       "name_on_prescription": "다이톱현탁액(디옥타헤드랄스멕타이트)/mL",
+       "insurance_code": "645700121",
+       "item_seq": null,
+       "picked_ingredient": null,
+       "dose_per_time": 3.0,
+       "unit": "mL",
+       "daily_count": 3,
+       "total_days": 3,
+       "as_needed": false,
+       "max_daily_count": null,
+       "usage": "식후 1시간, 다른 약과 1시간 간격",
+       "route": "ORAL",
+       "dosage_form": "SYRUP",
+       "pharmacy_info": null,
+       "has_pharmacy_info": false,
+       "pill_bag_mismatch": null
+      },
+      {
+       "medication_id": 3,
+       "name": "어린이타이레놀현탁액",
+       "name_on_prescription": "어린이타이레놀현탁액(아세트아미노펜)/mL",
+       "insurance_code": "672300253",
+       "item_seq": null,
+       "picked_ingredient": null,
+       "dose_per_time": 3.0,
+       "unit": "mL",
+       "daily_count": null,
+       "total_days": 3,
+       "as_needed": true,
+       "max_daily_count": 4,
+       "usage": "발열시 4~6시간 간격, 1일 최대 4회",
+       "route": "ORAL",
+       "dosage_form": "SYRUP",
+       "pharmacy_info": null,
+       "has_pharmacy_info": false,
+       "pill_bag_mismatch": null
+      }
+     ]
+    },
+    "7_efficacy_confirm": [
+     {
+      "label": "정장제",
+      "source": "insurance_code",
+      "match": "code"
+     },
+     {
+      "label": "지사제",
+      "source": "insurance_code",
+      "match": "code"
+     },
+     {
+      "label": "해열진통제",
+      "source": "insurance_code",
+      "match": "code"
+     }
+    ],
+    "8_normalized": [
+     {
+      "medication_id": 1,
+      "name": "비오플250산",
+      "name_on_prescription": "비오플250산(사카로마이세스보울라르디균)/1포",
+      "insurance_code": "646802471",
+      "item_seq": null,
+      "picked_ingredient": null,
+      "dose_per_time": 0.5,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "내복",
+      "dosage_form": "산제",
+      "pharmacy_info": null,
+      "has_pharmacy_info": false,
+      "pill_bag_mismatch": null,
+      "ingredient": "saccharomyces boulardii",
+      "storage_from_usage": false
+     },
+     {
+      "medication_id": 2,
+      "name": "다이톱현탁액",
+      "name_on_prescription": "다이톱현탁액(디옥타헤드랄스멕타이트)/mL",
+      "insurance_code": "645700121",
+      "item_seq": null,
+      "picked_ingredient": null,
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 1시간, 다른 약과 1시간 간격",
+      "route": "내복",
+      "dosage_form": "시럽",
+      "pharmacy_info": null,
+      "has_pharmacy_info": false,
+      "pill_bag_mismatch": null,
+      "ingredient": null,
+      "storage_from_usage": false
+     },
+     {
+      "medication_id": 3,
+      "name": "어린이타이레놀현탁액",
+      "name_on_prescription": "어린이타이레놀현탁액(아세트아미노펜)/mL",
+      "insurance_code": "672300253",
+      "item_seq": null,
+      "picked_ingredient": null,
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "as_needed": true,
+      "max_daily_count": 4,
+      "usage": "발열시 4~6시간 간격, 1일 최대 4회",
+      "route": "내복",
+      "dosage_form": "시럽",
+      "pharmacy_info": null,
+      "has_pharmacy_info": false,
+      "pill_bag_mismatch": null,
+      "ingredient": "acetaminophen",
+      "storage_from_usage": false
+     }
+    ],
+    "8_references": {
+     "by_medication_id": {
+      "1": "[출처: 식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF), 품목기준코드 201006974] 성분: saccharomyces boulardii 효능: 항생제 등으로 깨진 장내 균형을 바로잡아 묽은 변·복부 팽만을 개선하는 정장제예요(효모균). 주의: 생후 3개월 미만은 먹이기 전에 의사·약사와 상의해요. 중심정맥 카테터를 쓰거나 면역이 약한 환자는 먹지 않아요. 과당이 들어 있어 유전적 당 불내성이 있으면 먹이지 않아요. 흔한 부작용: 드물게 배에 가스 참, 변비. 매우 드물게 가려움·두드러기 같은 알레르기 보관: 습기를 피해 실온(1~30℃) 보관해요.",
+      "3": "[출처: 식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF), 품목기준코드 201206715] (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인) 성분: acetaminophen 효능: 감기로 인한 열과 두통·근육통 같은 통증을 줄여 주는 해열진통제예요. 주의: 이 약 성분에 과민증이 있거나 소화성궤양, 심한 간·신장·심장 질환, 아스피린 천식이 있으면 먹이지 않아요. 아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요. 열이 3일 넘게 계속되면 진료받아요. 허가사항상 만 2세 미만은 의사 지시 없이는 먹이지 않는 약이에요. 흔한 부작용: 구역, 구토, 식욕부진. 드물게 발진·두드러기",
+      "2": "[식약처 원문 발췌 + e약은요, 품목 다이톱현탁액(디옥타헤드랄스멕타이트)] 효능: 이 약은 성인의 식도, 위·십이지장과 관련된 통증의 완화, 성인의 급·만성 설사에 사용합니다. 주의(e약은요): 소아, 임부 또는 임신하고 있을 가능성이 있는 여성 및 수유부는 이 약을 복용하지 마십시오. 이 약을 복용하기 전에 심한 만성 변비 환자, 장폐색(창자막힘) 경험자는 의사 또는 약사와 상의하십시오. 정해진 용법과 용량을 잘 지키십시오. 7일 이상 복용하여도 증상의 개선이 없을 경우 복… 보관: 실온에서 보관하십시오. 어린이의 손이 닿지 않는 곳에 보관하십시오. 흔한 부작용: 복부팽만감, 구토, 변비, 두드러기, 발진, 가려움 및 혈관 부종 등이 나타나는 경우 복용을 즉각 중지하고 의사 또는 약사와 상의하십시오."
+     },
+     "guessed_ids": []
+    },
+    "9_llm_input": {
+     "system_prompt_chars": 10550,
+     "user": {
+      "child": {
+       "age": "생후 10개월",
+       "age_band": "영아",
+       "weight_kg": null,
+       "allergies": []
+      },
+      "diagnosis_label_from_guardian": "로타바이러스 장염",
+      "symptom_notes": null,
+      "medications": [
+       {
+        "medication_id": 1,
+        "name": "비오플250산",
+        "dosage_form": "산제",
+        "route": "내복",
+        "dose": "0.5포",
+        "daily_count": 3,
+        "as_needed": false,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "total_days": 3,
+        "usage": "식후 30분",
+        "reference": "[출처: 식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF), 품목기준코드 201006974] 성분: saccharomyces boulardii 효능: 항생제 등으로 깨진 장내 균형을 바로잡아 묽은 변·복부 팽만을 개선하는 정장제예요(효모균). 주의: 생후 3개월 미만은 먹이기 전에 의사·약사와 상의해요. 중심정맥 카테터를 쓰거나 면역이 약한 환자는 먹지 않아요. 과당이 들어 있어 유전적 당 불내성이 있으면 먹이지 않아요. 흔한 부작용: 드물게 배에 가스 참, 변비. 매우 드물게 가려움·두드러기 같은 알레르기 보관: 습기를 피해 실온(1~30℃) 보관해요."
+       },
+       {
+        "medication_id": 2,
+        "name": "다이톱현탁액",
+        "dosage_form": "시럽",
+        "route": "내복",
+        "dose": "3mL",
+        "daily_count": 3,
+        "as_needed": false,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "total_days": 3,
+        "usage": "식후 1시간, 다른 약과 1시간 간격",
+        "reference": "[식약처 원문 발췌 + e약은요, 품목 다이톱현탁액(디옥타헤드랄스멕타이트)] 효능: 이 약은 성인의 식도, 위·십이지장과 관련된 통증의 완화, 성인의 급·만성 설사에 사용합니다. 주의(e약은요): 소아, 임부 또는 임신하고 있을 가능성이 있는 여성 및 수유부는 이 약을 복용하지 마십시오. 이 약을 복용하기 전에 심한 만성 변비 환자, 장폐색(창자막힘) 경험자는 의사 또는 약사와 상의하십시오. 정해진 용법과 용량을 잘 지키십시오. 7일 이상 복용하여도 증상의 개선이 없을 경우 복… 보관: 실온에서 보관하십시오. 어린이의 손이 닿지 않는 곳에 보관하십시오. 흔한 부작용: 복부팽만감, 구토, 변비, 두드러기, 발진, 가려움 및 혈관 부종 등이 나타나는 경우 복용을 즉각 중지하고 의사 또는 약사와 상의하십시오."
+       },
+       {
+        "medication_id": 3,
+        "name": "어린이타이레놀현탁액",
+        "dosage_form": "시럽",
+        "route": "내복",
+        "dose": "3mL",
+        "daily_count": null,
+        "as_needed": true,
+        "max_daily_count": 4,
+        "min_interval_hours": 4,
+        "total_days": 3,
+        "usage": "발열시 4~6시간 간격, 1일 최대 4회",
+        "reference": "[출처: 식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF), 품목기준코드 201206715] (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인) 성분: acetaminophen 효능: 감기로 인한 열과 두통·근육통 같은 통증을 줄여 주는 해열진통제예요. 주의: 이 약 성분에 과민증이 있거나 소화성궤양, 심한 간·신장·심장 질환, 아스피린 천식이 있으면 먹이지 않아요. 아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요. 열이 3일 넘게 계속되면 진료받아요. 허가사항상 만 2세 미만은 의사 지시 없이는 먹이지 않는 약이에요. 흔한 부작용: 구역, 구토, 식욕부진. 드물게 발진·두드러기"
+       }
+      ],
+      "home_care_candidates": [
+       {
+        "template_item_id": "ent.course.goal",
+        "section": "recovery_course",
+        "section_title": "보통 이렇게 나아요",
+        "text": "장염 치료의 핵심은 탈수를 막고 바로잡는 거예요."
+       },
+       {
+        "template_item_id": "ent.ors",
+        "section": "hydration",
+        "section_title": "물 마시기",
+        "text": "처방받은 경구수액이 있으면 먹여서 잃은 수분을 채워 주세요."
+       },
+       {
+        "template_item_id": "ent.no_sports_drink",
+        "section": "hydration",
+        "section_title": "물 마시기",
+        "text": "이온음료나 과일주스는 당이 많고 전해질이 적어서 탈수를 고치는 데는 맞지 않아요."
+       },
+       {
+        "template_item_id": "ent.breastfeed",
+        "section": "hydration",
+        "section_title": "물 마시기",
+        "text": "모유를 먹는 아기는 수유를 계속하세요."
+       },
+       {
+        "template_item_id": "ent.no_fasting",
+        "section": "eating",
+        "section_title": "먹기",
+        "text": "굶긴다고 빨리 낫지 않아요. 탈수가 나아지면 평소 먹던 대로 조금씩 먹여 주세요."
+       },
+       {
+        "template_item_id": "ent.avoid",
+        "section": "eating",
+        "section_title": "먹기",
+        "text": "기름지거나 매우 자극적인 음식은 피해 주세요."
+       },
+       {
+        "template_item_id": "ent.handwash",
+        "section": "hygiene",
+        "section_title": "위생·전파 막기",
+        "text": "화장실에 다녀온 뒤와 기저귀를 간 뒤에는 흐르는 물에 비누로 30초 이상 손을 씻으세요."
+       }
+      ]
+     }
+    },
+    "10_llm_output": {
+     "summary": "측정용 고정 답",
+     "medications": [
+      {
+       "medication_id": 1,
+       "purpose": "측정용",
+       "how_to_give": [
+        "측정용"
+       ],
+       "cautions": [],
+       "common_side_effects": [],
+       "storage": null,
+       "pharmacist_check_needed": false,
+       "pharmacist_check_reason": null
+      },
+      {
+       "medication_id": 2,
+       "purpose": "측정용",
+       "how_to_give": [
+        "측정용"
+       ],
+       "cautions": [],
+       "common_side_effects": [],
+       "storage": null,
+       "pharmacist_check_needed": false,
+       "pharmacist_check_reason": null
+      },
+      {
+       "medication_id": 3,
+       "purpose": "측정용",
+       "how_to_give": [
+        "측정용"
+       ],
+       "cautions": [],
+       "common_side_effects": [],
+       "storage": null,
+       "pharmacist_check_needed": false,
+       "pharmacist_check_reason": null
+      }
+     ],
+     "home_care_picks": []
+    },
+    "11_guide_cards": [
+     {
+      "medication_id": 1,
+      "name": "비오플250산",
+      "dosage_form": "산제",
+      "dose_text": "1회 0.5포",
+      "schedule": {
+       "type": "fixed",
+       "daily_count": 3,
+       "max_daily_count": null,
+       "min_interval_hours": null,
+       "timing": "식후 30분",
+       "total_days": 3,
+       "slots": [
+        "아침",
+        "점심",
+        "저녁"
+       ],
+       "usage_original": "식후 30분"
+      },
+      "purpose": "측정용",
+      "how_to_give": [
+       "측정용"
+      ],
+      "cautions": [],
+      "storage": "약 포장이나 설명서에 적힌 방법대로 보관해 주세요.",
+      "pharmacist_check": {
+       "needed": false,
+       "reason": null
+      },
+      "checklist": [
+       "비오플250산: 아침·점심·저녁 3번 먹였나요?"
+      ]
+     },
+     {
+      "medication_id": 2,
+      "name": "다이톱현탁액",
+      "dosage_form": "시럽",
+      "dose_text": "1회 3mL",
+      "schedule": {
+       "type": "fixed",
+       "daily_count": 3,
+       "max_daily_count": null,
+       "min_interval_hours": null,
+       "timing": "식후",
+       "total_days": 3,
+       "slots": [
+        "아침",
+        "점심",
+        "저녁"
+       ],
+       "usage_original": "식후 1시간, 다른 약과 1시간 간격"
+      },
+      "purpose": "측정용",
+      "how_to_give": [
+       "측정용"
+      ],
+      "cautions": [],
+      "storage": "약 포장이나 설명서에 적힌 방법대로 보관해 주세요.",
+      "pharmacist_check": {
+       "needed": true,
+       "reason": "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 복용하기 전에 약사에게 확인해 주세요."
+      },
+      "checklist": [
+       "다이톱현탁액: 아침·점심·저녁 3번 먹였나요?"
+      ]
+     },
+     {
+      "medication_id": 3,
+      "name": "어린이타이레놀현탁액",
+      "dosage_form": "시럽",
+      "dose_text": "1회 3mL",
+      "schedule": {
+       "type": "as_needed",
+       "daily_count": null,
+       "max_daily_count": 4,
+       "min_interval_hours": 4,
+       "timing": null,
+       "total_days": 3,
+       "slots": [
+        "필요할 때"
+       ],
+       "usage_original": "발열시 4~6시간 간격, 1일 최대 4회"
+      },
+      "purpose": "측정용",
+      "how_to_give": [
+       "측정용"
+      ],
+      "cautions": [],
+      "storage": "약 포장이나 설명서에 적힌 방법대로 보관해 주세요.",
+      "pharmacist_check": {
+       "needed": false,
+       "reason": null
+      },
+      "checklist": [
+       "어린이타이레놀현탁액: 먹였다면 시각 적어 두기 (4~6시간 간격)"
+      ]
+     }
+    ],
+    "11_guide_status": {
+     "status": "ok"
+    }
+   }
+  },
+  "bag": {
+   "photo": "bag5_02_scan",
+   "source_type": "PILL_BAG",
+   "llm": "fixed",
+   "stages": {
+    "1_clova_fields": {
+     "box_count": 237,
+     "box_keys": [
+      "boundingPoly",
+      "inferConfidence",
+      "inferText",
+      "lineBreak",
+      "type",
+      "valueType"
+     ],
+     "mean_confidence": 0.9145,
+     "boxes_below_0.8": 41
+    },
+    "2_parser": {
+     "복약안내": {
+      "환자": "(가림)",
+      "교부번호": "2026120600007",
+      "병원": "밝은소아청소년과의원",
+      "조제약사": "(가림)",
+      "조제일자": "2026-12-06",
+      "다음내방일": null
+     },
+     "약품": [
+      {
+       "명칭": "비오플250산",
+       "성상": "미황색 분말(산제)",
+       "분류": "정장제",
+       "효능": "장내 세균 균형을 바로잡아 설사를 개선하는 약 입니다.",
+       "복용법": "0.5포씩3회3일분",
+       "1회용량": 0.5,
+       "단위": "포",
+       "1일횟수": 3,
+       "일수": 3,
+       "필요시": false,
+       "보관": "실온보관",
+       "주의사항": "물에 타서 복용",
+       "신뢰도": 1.0,
+       "칸신뢰도": {
+        "1회용량": 0.9923275,
+        "단위": 0.9923275,
+        "1일횟수": 0.9923275,
+        "일수": 0.9923275
+       },
+       "글자상자": {
+        "명칭": [
+         [
+          "비오플250산",
+          0.98469883
+         ]
+        ],
+        "복용법": [
+         [
+          "0.5포씩3회3일분",
+          0.9923275
+         ]
+        ],
+        "주의사항": [
+         [
+          "물에",
+          0.9980932
+         ],
+         [
+          "타서",
+          0.9980932
+         ],
+         [
+          "복용",
+          0.9980932
+         ]
+        ]
+       }
+      },
+      {
+       "명칭": "다이톱현탁액",
+       "성상": "연갈색 딸기·메론향 현탁액",
+       "분류": "지사제",
+       "효능": "장 점막을 보호하고 설사를 줄여 주는 약입니다.",
+       "복용법": "3mL씩3회3일분",
+       "1회용량": 3,
+       "단위": "mL",
+       "1일횟수": 3,
+       "일수": 3,
+       "필요시": false,
+       "보관": "실온보관",
+       "주의사항": "다른 약과 간격",
+       "신뢰도": 1.0,
+       "칸신뢰도": {
+        "1회용량": 0.9937504,
+        "단위": 0.9937504,
+        "1일횟수": 0.9937504,
+        "일수": 0.9937504
+       },
+       "글자상자": {
+        "명칭": [
+         [
+          "다이톱현탁액",
+          0.99138016
+         ]
+        ],
+        "복용법": [
+         [
+          "3mL씩3회3일분",
+          0.9937504
+         ]
+        ],
+        "주의사항": [
+         [
+          "다른",
+          0.998278
+         ],
+         [
+          "약과",
+          0.998278
+         ],
+         [
+          "간격",
+          0.998278
+         ]
+        ]
+       }
+      },
+      {
+       "명칭": "어린이타이레놀현탁액",
+       "성상": "흰색 체리향 현탁액",
+       "분류": "해열진통제",
+       "효능": "열을 내리고 통증을 줄여 주는 약입니다.",
+       "복용법": "필요시 3mL씩 1일최대4회 3일분",
+       "1회용량": 3,
+       "단위": "mL",
+       "1일횟수": null,
+       "일수": 3,
+       "필요시": true,
+       "보관": "실온보관",
+       "주의사항": "흔들어 복용",
+       "신뢰도": 1.0,
+       "칸신뢰도": {
+        "1회용량": 0.9959935,
+        "단위": 0.9959935,
+        "1일횟수": null,
+        "일수": 0.9988877
+       },
+       "글자상자": {
+        "명칭": [
+         [
+          "어린이타이레놀현탁액",
+          0.9961927
+         ]
+        ],
+        "복용법": [
+         [
+          "필요시",
+          0.9985422
+         ],
+         [
+          "3mL씩",
+          0.9959935
+         ],
+         [
+          "1일최대4회",
+          0.9710192
+         ],
+         [
+          "3일분",
+          0.9988877
+         ]
+        ],
+        "주의사항": [
+         [
+          "흔들어",
+          0.9957217
+         ],
+         [
+          "복용",
+          0.9957217
+         ]
+        ]
+       }
+      }
+     ],
+     "복용표시": {
+      "1일횟수": 3,
+      "일분": 3,
+      "복용시점": "식후 30분"
+     },
+     "영수증": {
+      "영수증번호": "20261206-0122",
+      "투약일수": 3,
+      "환자성명": "(가림)",
+      "조제일자": "2026-12-06",
+      "약제비총액": 5880,
+      "본인부담금": 1200,
+      "보험자부담금": 4680,
+      "비급여": 0,
+      "총수납금액": 1200,
+      "사업자등록번호": "(가림)",
+      "사업장소재지": "(가림)",
+      "상호": "해맑은약국",
+      "약사성명": "(가림)",
+      "발행일": "2026-12-06",
+      "약품내역": [
+       {
+        "명칭": "비오플250산",
+        "투약량": 0.5,
+        "횟수": 3,
+        "일수": 3,
+        "총투": null,
+        "신뢰도": 0.98,
+        "칸신뢰도": {
+         "투약량": 0.99930763,
+         "횟수": 0.9996606,
+         "일수": 0.9997019,
+         "총투": null
+        },
+        "글자상자": {
+         "명칭": [
+          [
+           "비오플250산",
+           0.9812602
+          ]
+         ]
+        }
+       },
+       {
+        "명칭": "다이톱현탁액",
+        "투약량": 3,
+        "횟수": 3,
+        "일수": 3,
+        "총투": 27,
+        "신뢰도": 0.98,
+        "칸신뢰도": {
+         "투약량": 0.99947876,
+         "횟수": 0.9997421,
+         "일수": 0.99978167,
+         "총투": 0.99995744
+        },
+        "글자상자": {
+         "명칭": [
+          [
+           "다이톱현탁액",
+           0.9821154
+          ]
+         ]
+        }
+       },
+       {
+        "명칭": "어린이타이레놀현탁액",
+        "투약량": 3,
+        "횟수": 4,
+        "일수": 3,
+        "총투": 36,
+        "신뢰도": 1.0,
+        "칸신뢰도": {
+         "투약량": 0.9997818,
+         "횟수": 0.9993299,
+         "일수": 0.99969435,
+         "총투": 0.9999118
+        },
+        "글자상자": {
+         "명칭": [
+          [
+           "어린이타이레놀현탁액",
+           0.9955664
+          ]
+         ]
+        }
+       }
+      ]
+     }
+    },
+    "3_run_ocr_result": {
+     "prescription_date": "2026-12-06",
+     "hospital_name": "밝은소아청소년과의원",
+     "diagnosis_extracted": null,
+     "medications": [
+      {
+       "name": "비오플250산",
+       "name_before_correction": null,
+       "name_correction": null,
+       "insurance_code": null,
+       "dose_per_time": 0.5,
+       "unit": "포",
+       "unit_source": "read",
+       "daily_count": 3,
+       "total_days": 3,
+       "max_daily_count": null,
+       "as_needed": false,
+       "usage": "식후 30분",
+       "route": "ORAL",
+       "dosage_form": "POWDER",
+       "confidence": 1.0,
+       "confidence_before_correction": 1.0,
+       "field_confidence": {
+        "name": 0.98469883,
+        "insurance_code": null,
+        "dose_per_time": 0.9923275,
+        "unit": 0.9923275,
+        "daily_count": 0.9923275,
+        "max_daily_count": null,
+        "total_days": 0.9923275,
+        "usage": null
+       },
+       "pharmacy_info": {
+        "category": "정장제",
+        "efficacy": "장내 세균 균형을 바로잡아 설사를 개선하는 약 입니다.",
+        "looks": "미황색 분말(산제)",
+        "caution": "물에 타서 복용",
+        "storage": "실온보관"
+       }
+      },
+      {
+       "name": "다이톱현탁액",
+       "name_before_correction": null,
+       "name_correction": null,
+       "insurance_code": null,
+       "dose_per_time": 3.0,
+       "unit": "mL",
+       "unit_source": "read",
+       "daily_count": 3,
+       "total_days": 3,
+       "max_daily_count": null,
+       "as_needed": false,
+       "usage": "식후 30분",
+       "route": "ORAL",
+       "dosage_form": "SYRUP",
+       "confidence": 1.0,
+       "confidence_before_correction": 1.0,
+       "field_confidence": {
+        "name": 0.99138016,
+        "insurance_code": null,
+        "dose_per_time": 0.9937504,
+        "unit": 0.9937504,
+        "daily_count": 0.9937504,
+        "max_daily_count": null,
+        "total_days": 0.9937504,
+        "usage": null
+       },
+       "pharmacy_info": {
+        "category": "지사제",
+        "efficacy": "장 점막을 보호하고 설사를 줄여 주는 약입니다.",
+        "looks": "연갈색 딸기·메론향 현탁액",
+        "caution": "다른 약과 간격",
+        "storage": "실온보관"
+       }
+      },
+      {
+       "name": "어린이타이레놀현탁액",
+       "name_before_correction": null,
+       "name_correction": null,
+       "insurance_code": null,
+       "dose_per_time": 3.0,
+       "unit": "mL",
+       "unit_source": "read",
+       "daily_count": null,
+       "total_days": 3,
+       "max_daily_count": 4,
+       "as_needed": true,
+       "usage": "필요시",
+       "route": "ORAL",
+       "dosage_form": "SYRUP",
+       "confidence": 1.0,
+       "confidence_before_correction": 1.0,
+       "field_confidence": {
+        "name": 0.9961927,
+        "insurance_code": null,
+        "dose_per_time": 0.9959935,
+        "unit": 0.9959935,
+        "daily_count": null,
+        "max_daily_count": 0.9710192,
+        "total_days": 0.9988877,
+        "usage": 0.9985422
+       },
+       "pharmacy_info": {
+        "category": "해열진통제",
+        "efficacy": "열을 내리고 통증을 줄여 주는 약입니다.",
+        "looks": "흰색 체리향 현탁액",
+        "caution": "흔들어 복용",
+        "storage": "실온보관"
+       }
+      }
+     ]
+    },
+    "4_confidence_judgement": {
+     "level": "OK",
+     "min_confidence": 1.0,
+     "low_confidence_count": 0
+    },
+    "5_db_rows": [
+     {
+      "id": 1,
+      "item_seq": null,
+      "ingredient": null,
+      "is_user_edited": false,
+      "name": "비오플250산",
+      "insurance_code": null,
+      "dose_per_time": 0.5,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "POWDER",
+      "confidence": 1.0,
+      "ocr_value_snapshot": "(3단계 약 dict 그대로)"
+     },
+     {
+      "id": 2,
+      "item_seq": null,
+      "ingredient": null,
+      "is_user_edited": false,
+      "name": "다이톱현탁액",
+      "insurance_code": null,
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP",
+      "confidence": 1.0,
+      "ocr_value_snapshot": "(3단계 약 dict 그대로)"
+     },
+     {
+      "id": 3,
+      "item_seq": null,
+      "ingredient": null,
+      "is_user_edited": false,
+      "name": "어린이타이레놀현탁액",
+      "insurance_code": null,
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "as_needed": true,
+      "max_daily_count": 4,
+      "usage": "필요시",
+      "route": "ORAL",
+      "dosage_form": "SYRUP",
+      "confidence": 1.0,
+      "ocr_value_snapshot": "(3단계 약 dict 그대로)"
+     }
+    ],
+    "6_s04_response": [
+     {
+      "medication_id": 1,
+      "name": "비오플250산",
+      "insurance_code": null,
+      "dose_per_time": 0.5,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "POWDER",
+      "confidence": 1.0,
+      "low_confidence": false,
+      "is_user_edited": false,
+      "efficacy": null,
+      "ocr_corrected_name": null,
+      "name_before_correction": null,
+      "name_review": "none",
+      "name_review_reason": null,
+      "low_fields": [],
+      "unit_inferred": false,
+      "pill_bag_checked": false,
+      "pill_bag_filled": [],
+      "pill_bag_mismatches": []
+     },
+     {
+      "medication_id": 2,
+      "name": "다이톱현탁액",
+      "insurance_code": null,
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP",
+      "confidence": 1.0,
+      "low_confidence": false,
+      "is_user_edited": false,
+      "efficacy": null,
+      "ocr_corrected_name": null,
+      "name_before_correction": null,
+      "name_review": "none",
+      "name_review_reason": null,
+      "low_fields": [],
+      "unit_inferred": false,
+      "pill_bag_checked": false,
+      "pill_bag_filled": [],
+      "pill_bag_mismatches": []
+     },
+     {
+      "medication_id": 3,
+      "name": "어린이타이레놀현탁액",
+      "insurance_code": null,
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "as_needed": true,
+      "max_daily_count": 4,
+      "usage": "필요시",
+      "route": "ORAL",
+      "dosage_form": "SYRUP",
+      "confidence": 1.0,
+      "low_confidence": false,
+      "is_user_edited": false,
+      "efficacy": null,
+      "ocr_corrected_name": null,
+      "name_before_correction": null,
+      "name_review": "none",
+      "name_review_reason": null,
+      "low_fields": [],
+      "unit_inferred": false,
+      "pill_bag_checked": false,
+      "pill_bag_filled": [],
+      "pill_bag_mismatches": []
+     }
+    ],
+    "7_guide_inputs": {
+     "child": {
+      "birth_date": "2026-02-06",
+      "weight_kg": null,
+      "allergies": null
+     },
+     "prescription": {
+      "prescription_id": 1,
+      "prescription_date": "2026-12-06",
+      "hospital_name": "밝은소아청소년과의원",
+      "diagnosis_user_input": "로타바이러스 장염",
+      "symptom_notes": null,
+      "source_type": "PILL_BAG",
+      "diagnosis_extracted": null,
+      "pill_bag": null
+     },
+     "medications": [
+      {
+       "medication_id": 1,
+       "name": "비오플250산",
+       "name_on_prescription": null,
+       "insurance_code": null,
+       "item_seq": null,
+       "picked_ingredient": null,
+       "dose_per_time": 0.5,
+       "unit": "포",
+       "daily_count": 3,
+       "total_days": 3,
+       "as_needed": false,
+       "max_daily_count": null,
+       "usage": "식후 30분",
+       "route": "ORAL",
+       "dosage_form": "POWDER",
+       "pharmacy_info": {
+        "category": "정장제",
+        "efficacy": "장내 세균 균형을 바로잡아 설사를 개선하는 약 입니다.",
+        "looks": "미황색 분말(산제)",
+        "caution": "물에 타서 복용",
+        "storage": "실온보관"
+       },
+       "has_pharmacy_info": true,
+       "storage": "실온보관",
+       "pharmacy_caution": "물에 타서 복용",
+       "pharmacy_storage_conflict": null,
+       "pill_bag_mismatch": null
+      },
+      {
+       "medication_id": 2,
+       "name": "다이톱현탁액",
+       "name_on_prescription": null,
+       "insurance_code": null,
+       "item_seq": null,
+       "picked_ingredient": null,
+       "dose_per_time": 3.0,
+       "unit": "mL",
+       "daily_count": 3,
+       "total_days": 3,
+       "as_needed": false,
+       "max_daily_count": null,
+       "usage": "식후 30분",
+       "route": "ORAL",
+       "dosage_form": "SYRUP",
+       "pharmacy_info": {
+        "category": "지사제",
+        "efficacy": "장 점막을 보호하고 설사를 줄여 주는 약입니다.",
+        "looks": "연갈색 딸기·메론향 현탁액",
+        "caution": "다른 약과 간격",
+        "storage": "실온보관"
+       },
+       "has_pharmacy_info": true,
+       "storage": "실온보관",
+       "pharmacy_caution": "다른 약과 간격",
+       "pharmacy_storage_conflict": null,
+       "pill_bag_mismatch": null
+      },
+      {
+       "medication_id": 3,
+       "name": "어린이타이레놀현탁액",
+       "name_on_prescription": null,
+       "insurance_code": null,
+       "item_seq": null,
+       "picked_ingredient": null,
+       "dose_per_time": 3.0,
+       "unit": "mL",
+       "daily_count": null,
+       "total_days": 3,
+       "as_needed": true,
+       "max_daily_count": 4,
+       "usage": "필요시",
+       "route": "ORAL",
+       "dosage_form": "SYRUP",
+       "pharmacy_info": {
+        "category": "해열진통제",
+        "efficacy": "열을 내리고 통증을 줄여 주는 약입니다.",
+        "looks": "흰색 체리향 현탁액",
+        "caution": "흔들어 복용",
+        "storage": "실온보관"
+       },
+       "has_pharmacy_info": true,
+       "storage": "실온보관",
+       "pharmacy_caution": "흔들어 복용",
+       "pharmacy_storage_conflict": null,
+       "pill_bag_mismatch": null
+      }
+     ]
+    },
+    "7_efficacy_confirm": [
+     {
+      "label": "정장제",
+      "source": "pharmacy_bag",
+      "match": "printed"
+     },
+     {
+      "label": "지사제",
+      "source": "pharmacy_bag",
+      "match": "printed"
+     },
+     {
+      "label": "해열진통제",
+      "source": "pharmacy_bag",
+      "match": "printed"
+     }
+    ],
+    "8_normalized": [
+     {
+      "medication_id": 1,
+      "name": "비오플250산",
+      "name_on_prescription": null,
+      "insurance_code": null,
+      "item_seq": null,
+      "picked_ingredient": null,
+      "dose_per_time": 0.5,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "내복",
+      "dosage_form": "산제",
+      "pharmacy_info": {
+       "category": "정장제",
+       "efficacy": "장내 세균 균형을 바로잡아 설사를 개선하는 약 입니다.",
+       "looks": "미황색 분말(산제)",
+       "caution": "물에 타서 복용",
+       "storage": "실온보관"
+      },
+      "has_pharmacy_info": true,
+      "storage": "실온보관",
+      "pharmacy_caution": "물에 타서 복용",
+      "pharmacy_storage_conflict": null,
+      "pill_bag_mismatch": null,
+      "ingredient": "saccharomyces boulardii",
+      "storage_from_usage": false
+     },
+     {
+      "medication_id": 2,
+      "name": "다이톱현탁액",
+      "name_on_prescription": null,
+      "insurance_code": null,
+      "item_seq": null,
+      "picked_ingredient": null,
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "as_needed": false,
+      "max_daily_count": null,
+      "usage": "식후 30분",
+      "route": "내복",
+      "dosage_form": "시럽",
+      "pharmacy_info": {
+       "category": "지사제",
+       "efficacy": "장 점막을 보호하고 설사를 줄여 주는 약입니다.",
+       "looks": "연갈색 딸기·메론향 현탁액",
+       "caution": "다른 약과 간격",
+       "storage": "실온보관"
+      },
+      "has_pharmacy_info": true,
+      "storage": "실온보관",
+      "pharmacy_caution": "다른 약과 간격",
+      "pharmacy_storage_conflict": null,
+      "pill_bag_mismatch": null,
+      "ingredient": null,
+      "storage_from_usage": false
+     },
+     {
+      "medication_id": 3,
+      "name": "어린이타이레놀현탁액",
+      "name_on_prescription": null,
+      "insurance_code": null,
+      "item_seq": null,
+      "picked_ingredient": null,
+      "dose_per_time": 3.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "as_needed": true,
+      "max_daily_count": 4,
+      "usage": "필요시",
+      "route": "내복",
+      "dosage_form": "시럽",
+      "pharmacy_info": {
+       "category": "해열진통제",
+       "efficacy": "열을 내리고 통증을 줄여 주는 약입니다.",
+       "looks": "흰색 체리향 현탁액",
+       "caution": "흔들어 복용",
+       "storage": "실온보관"
+      },
+      "has_pharmacy_info": true,
+      "storage": "실온보관",
+      "pharmacy_caution": "흔들어 복용",
+      "pharmacy_storage_conflict": null,
+      "pill_bag_mismatch": null,
+      "ingredient": "acetaminophen",
+      "storage_from_usage": false
+     }
+    ],
+    "8_references": {
+     "by_medication_id": {
+      "1": "약국 안내(약봉투): [정장제] 장내 세균 균형을 바로잡아 설사를 개선하는 약 입니다. / 생김새: 미황색 분말(산제) / 주의: 물에 타서 복용 / 보관: 실온보관 / 추가 참고: [출처: 식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF), 품목기준코드 201006974] 성분: saccharomyces boulardii 효능: 항생제 등으로 깨진 장내 균형을 바로잡아 묽은 변·복부 팽만을 개선하는 정장제예요(효모균). 주의: 생후 3개월 미만은 먹이기 전에 의사·약사와 상의해요. 중심정맥 카테터를 쓰거나 면역이 약한 환자는 먹지 않아요. 과당이 들어 있어 유전적 당 불내성이 있으면 먹이지 않아요. 흔한 부작용: 드물게 배에 가스 참, 변비. 매우 드물게 가려움·두드러기 같은 알레르기 보관: 습기를 피해 실온(1~30℃) 보관해요.",
+      "3": "약국 안내(약봉투): [해열진통제] 열을 내리고 통증을 줄여 주는 약입니다. / 생김새: 흰색 체리향 현탁액 / 주의: 흔들어 복용 / 보관: 실온보관 / 추가 참고: [출처: 식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF), 품목기준코드 201206715] (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인) 성분: acetaminophen 효능: 감기로 인한 열과 두통·근육통 같은 통증을 줄여 주는 해열진통제예요. 주의: 이 약 성분에 과민증이 있거나 소화성궤양, 심한 간·신장·심장 질환, 아스피린 천식이 있으면 먹이지 않아요. 아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요. 열이 3일 넘게 계속되면 진료받아요. 허가사항상 만 2세 미만은 의사 지시 없이는 먹이지 않는 약이에요. 흔한 부작용: 구역, 구토, 식욕부진. 드물게 발진·두드러기",
+      "2": "약국 안내(약봉투): [지사제] 장 점막을 보호하고 설사를 줄여 주는 약입니다. / 생김새: 연갈색 딸기·메론향 현탁액 / 주의: 다른 약과 간격 / 보관: 실온보관 / 추가 참고: [식약처 원문 발췌 + e약은요, 품목 다이톱현탁액(디옥타헤드랄스멕타이트)] 효능: 이 약은 성인의 식도, 위·십이지장과 관련된 통증의 완화, 성인의 급·만성 설사에 사용합니다. 주의(e약은요): 소아, 임부 또는 임신하고 있을 가능성이 있는 여성 및 수유부는 이 약을 복용하지 마십시오. 이 약을 복용하기 전에 심한 만성 변비 환자, 장폐색(창자막힘) 경험자는 의사 또는 약사와 상의하십시오. 정해진 용법과 용량을 잘 지키십시오. 7일 이상 복용하여도 증상의 개선이 없을 경우 복… 보관: 실온에서 보관하십시오. 어린이의 손이 닿지 않는 곳에 보관하십시오. 흔한 부작용: 복부팽만감, 구토, 변비, 두드러기, 발진, 가려움 및 혈관 부종 등이 나타나는 경우 복용을 즉각 중지하고 의사 또는 약사와 상의하십시오."
+     },
+     "guessed_ids": []
+    },
+    "9_llm_input": {
+     "system_prompt_chars": 10550,
+     "user": {
+      "child": {
+       "age": "생후 10개월",
+       "age_band": "영아",
+       "weight_kg": null,
+       "allergies": []
+      },
+      "diagnosis_label_from_guardian": "로타바이러스 장염",
+      "symptom_notes": null,
+      "medications": [
+       {
+        "medication_id": 1,
+        "name": "비오플250산",
+        "dosage_form": "산제",
+        "route": "내복",
+        "dose": "0.5포",
+        "daily_count": 3,
+        "as_needed": false,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "total_days": 3,
+        "usage": "식후 30분",
+        "reference": "약국 안내(약봉투): [정장제] 장내 세균 균형을 바로잡아 설사를 개선하는 약 입니다. / 생김새: 미황색 분말(산제) / 주의: 물에 타서 복용 / 보관: 실온보관 / 추가 참고: [출처: 식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF), 품목기준코드 201006974] 성분: saccharomyces boulardii 효능: 항생제 등으로 깨진 장내 균형을 바로잡아 묽은 변·복부 팽만을 개선하는 정장제예요(효모균). 주의: 생후 3개월 미만은 먹이기 전에 의사·약사와 상의해요. 중심정맥 카테터를 쓰거나 면역이 약한 환자는 먹지 않아요. 과당이 들어 있어 유전적 당 불내성이 있으면 먹이지 않아요. 흔한 부작용: 드물게 배에 가스 참, 변비. 매우 드물게 가려움·두드러기 같은 알레르기 보관: 습기를 피해 실온(1~30℃) 보관해요."
+       },
+       {
+        "medication_id": 2,
+        "name": "다이톱현탁액",
+        "dosage_form": "시럽",
+        "route": "내복",
+        "dose": "3mL",
+        "daily_count": 3,
+        "as_needed": false,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "total_days": 3,
+        "usage": "식후 30분",
+        "reference": "약국 안내(약봉투): [지사제] 장 점막을 보호하고 설사를 줄여 주는 약입니다. / 생김새: 연갈색 딸기·메론향 현탁액 / 주의: 다른 약과 간격 / 보관: 실온보관 / 추가 참고: [식약처 원문 발췌 + e약은요, 품목 다이톱현탁액(디옥타헤드랄스멕타이트)] 효능: 이 약은 성인의 식도, 위·십이지장과 관련된 통증의 완화, 성인의 급·만성 설사에 사용합니다. 주의(e약은요): 소아, 임부 또는 임신하고 있을 가능성이 있는 여성 및 수유부는 이 약을 복용하지 마십시오. 이 약을 복용하기 전에 심한 만성 변비 환자, 장폐색(창자막힘) 경험자는 의사 또는 약사와 상의하십시오. 정해진 용법과 용량을 잘 지키십시오. 7일 이상 복용하여도 증상의 개선이 없을 경우 복… 보관: 실온에서 보관하십시오. 어린이의 손이 닿지 않는 곳에 보관하십시오. 흔한 부작용: 복부팽만감, 구토, 변비, 두드러기, 발진, 가려움 및 혈관 부종 등이 나타나는 경우 복용을 즉각 중지하고 의사 또는 약사와 상의하십시오."
+       },
+       {
+        "medication_id": 3,
+        "name": "어린이타이레놀현탁액",
+        "dosage_form": "시럽",
+        "route": "내복",
+        "dose": "3mL",
+        "daily_count": null,
+        "as_needed": true,
+        "max_daily_count": 4,
+        "min_interval_hours": null,
+        "total_days": 3,
+        "usage": "필요시",
+        "reference": "약국 안내(약봉투): [해열진통제] 열을 내리고 통증을 줄여 주는 약입니다. / 생김새: 흰색 체리향 현탁액 / 주의: 흔들어 복용 / 보관: 실온보관 / 추가 참고: [출처: 식약처 허가 사용상의 주의사항 (의약품안전나라 첨부, 사용자 제공 PDF), 품목기준코드 201206715] (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인) 성분: acetaminophen 효능: 감기로 인한 열과 두통·근육통 같은 통증을 줄여 주는 해열진통제예요. 주의: 이 약 성분에 과민증이 있거나 소화성궤양, 심한 간·신장·심장 질환, 아스피린 천식이 있으면 먹이지 않아요. 아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요. 열이 3일 넘게 계속되면 진료받아요. 허가사항상 만 2세 미만은 의사 지시 없이는 먹이지 않는 약이에요. 흔한 부작용: 구역, 구토, 식욕부진. 드물게 발진·두드러기"
+       }
+      ],
+      "home_care_candidates": [
+       {
+        "template_item_id": "ent.course.goal",
+        "section": "recovery_course",
+        "section_title": "보통 이렇게 나아요",
+        "text": "장염 치료의 핵심은 탈수를 막고 바로잡는 거예요."
+       },
+       {
+        "template_item_id": "ent.ors",
+        "section": "hydration",
+        "section_title": "물 마시기",
+        "text": "처방받은 경구수액이 있으면 먹여서 잃은 수분을 채워 주세요."
+       },
+       {
+        "template_item_id": "ent.no_sports_drink",
+        "section": "hydration",
+        "section_title": "물 마시기",
+        "text": "이온음료나 과일주스는 당이 많고 전해질이 적어서 탈수를 고치는 데는 맞지 않아요."
+       },
+       {
+        "template_item_id": "ent.breastfeed",
+        "section": "hydration",
+        "section_title": "물 마시기",
+        "text": "모유를 먹는 아기는 수유를 계속하세요."
+       },
+       {
+        "template_item_id": "ent.no_fasting",
+        "section": "eating",
+        "section_title": "먹기",
+        "text": "굶긴다고 빨리 낫지 않아요. 탈수가 나아지면 평소 먹던 대로 조금씩 먹여 주세요."
+       },
+       {
+        "template_item_id": "ent.avoid",
+        "section": "eating",
+        "section_title": "먹기",
+        "text": "기름지거나 매우 자극적인 음식은 피해 주세요."
+       },
+       {
+        "template_item_id": "ent.handwash",
+        "section": "hygiene",
+        "section_title": "위생·전파 막기",
+        "text": "화장실에 다녀온 뒤와 기저귀를 간 뒤에는 흐르는 물에 비누로 30초 이상 손을 씻으세요."
+       }
+      ]
+     }
+    },
+    "10_llm_output": {
+     "summary": "측정용 고정 답",
+     "medications": [
+      {
+       "medication_id": 1,
+       "purpose": "측정용",
+       "how_to_give": [
+        "측정용"
+       ],
+       "cautions": [],
+       "common_side_effects": [],
+       "storage": null,
+       "pharmacist_check_needed": false,
+       "pharmacist_check_reason": null
+      },
+      {
+       "medication_id": 2,
+       "purpose": "측정용",
+       "how_to_give": [
+        "측정용"
+       ],
+       "cautions": [],
+       "common_side_effects": [],
+       "storage": null,
+       "pharmacist_check_needed": false,
+       "pharmacist_check_reason": null
+      },
+      {
+       "medication_id": 3,
+       "purpose": "측정용",
+       "how_to_give": [
+        "측정용"
+       ],
+       "cautions": [],
+       "common_side_effects": [],
+       "storage": null,
+       "pharmacist_check_needed": false,
+       "pharmacist_check_reason": null
+      }
+     ],
+     "home_care_picks": []
+    },
+    "11_guide_cards": [
+     {
+      "medication_id": 1,
+      "name": "비오플250산",
+      "dosage_form": "산제",
+      "dose_text": "1회 0.5포",
+      "schedule": {
+       "type": "fixed",
+       "daily_count": 3,
+       "max_daily_count": null,
+       "min_interval_hours": null,
+       "timing": "식후 30분",
+       "total_days": 3,
+       "slots": [
+        "아침",
+        "점심",
+        "저녁"
+       ],
+       "usage_original": "식후 30분"
+      },
+      "purpose": "측정용",
+      "how_to_give": [
+       "측정용"
+      ],
+      "cautions": [],
+      "storage": "실온보관",
+      "pharmacist_check": {
+       "needed": false,
+       "reason": null
+      },
+      "checklist": [
+       "비오플250산: 아침·점심·저녁 3번 먹였나요?"
+      ]
+     },
+     {
+      "medication_id": 2,
+      "name": "다이톱현탁액",
+      "dosage_form": "시럽",
+      "dose_text": "1회 3mL",
+      "schedule": {
+       "type": "fixed",
+       "daily_count": 3,
+       "max_daily_count": null,
+       "min_interval_hours": null,
+       "timing": "식후 30분",
+       "total_days": 3,
+       "slots": [
+        "아침",
+        "점심",
+        "저녁"
+       ],
+       "usage_original": "식후 30분"
+      },
+      "purpose": "측정용",
+      "how_to_give": [
+       "측정용"
+      ],
+      "cautions": [],
+      "storage": "실온보관",
+      "pharmacist_check": {
+       "needed": true,
+       "reason": "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 복용하기 전에 약사에게 확인해 주세요."
+      },
+      "checklist": [
+       "다이톱현탁액: 아침·점심·저녁 3번 먹였나요?"
+      ]
+     },
+     {
+      "medication_id": 3,
+      "name": "어린이타이레놀현탁액",
+      "dosage_form": "시럽",
+      "dose_text": "1회 3mL",
+      "schedule": {
+       "type": "as_needed",
+       "daily_count": null,
+       "max_daily_count": 4,
+       "min_interval_hours": null,
+       "timing": null,
+       "total_days": 3,
+       "slots": [
+        "필요할 때"
+       ],
+       "usage_original": "필요시"
+      },
+      "purpose": "측정용",
+      "how_to_give": [
+       "측정용"
+      ],
+      "cautions": [],
+      "storage": "실온보관",
+      "pharmacist_check": {
+       "needed": true,
+       "reason": "필요할 때 먹이는 간격과 하루 최대 횟수를 약사에게 확인해 주세요."
+      },
+      "checklist": [
+       "어린이타이레놀현탁액: 먹였다면 시각 적어 두기"
+      ]
+     }
+    ],
+    "11_guide_status": {
+     "status": "ok"
+    }
+   }
+  }
+ }
+}

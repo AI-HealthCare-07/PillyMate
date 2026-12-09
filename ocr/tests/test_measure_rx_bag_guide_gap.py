@@ -65,11 +65,13 @@ def test_without_case_missing_prescription_date_stays_empty():
 
 
 def test_undated_5th_case_07_is_48_months_on_any_day():
-    """rx5_07은 처방일을 못 읽는다(P5). --cases로 돌리면 가이드 입력에 처방일이 들어가 언제 돌려도 48개월이다."""
+    """처방일을 못 읽은 문서도 --cases로 돌리면 가이드 입력에 처방일이 들어가 언제 돌려도 48개월이다.
+
+    rx5_07은 처방일을 못 읽던 문서다(P5, CLOVA가 '12.월'로 읽음). 파서가 이제 읽으므로 처방일을 지워 같은 상황을 만든다.
+    """
     path = gap.ROOT / "ocr/tests/clova_responses_pediatric_5th/rx5_07_photo.json"
     saved = json.loads(path.read_text(encoding="utf-8"))
-    result = gap.build_result_from_fields(saved["fields"], saved["source_type"])
-    assert result.get("prescription_date") is None
+    result = {**gap.build_result_from_fields(saved["fields"], saved["source_type"]), "prescription_date": None}
 
     child, p, rows = gap.fake_rows(result, saved["source_type"], None, gap.load_cases(CASES_5TH)["07"])
     child_d, prescription_d, _ = gap.be.guide_inputs(child, p, rows)
