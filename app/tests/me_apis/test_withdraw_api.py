@@ -21,6 +21,7 @@ from app.core import config
 from app.core.storage.local import LocalImageStorage
 from app.main import app
 from app.models.children import Child
+from app.models.guardian_consents import GuardianConsent
 from app.models.guardians import Guardian
 from app.models.guides import Guide
 from app.models.medication_alarms import MedicationAlarm
@@ -28,10 +29,11 @@ from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
 from app.models.push_tokens import PushToken
+from app.models.signup_email_codes import SignupEmailCode
 from app.scripts.seed_prescription import confirm_body_example
 from app.services import prescription_image
 from app.services.guardians import withdraw_guardian
-from app.tests.auth_apis.helpers import signup_payload
+from app.tests.auth_apis.helpers import verified_signup_payload
 from app.tests.prescription_apis.test_prescription_guide_apis import (
     PASSWORD,
     PrescriptionApiBase,
@@ -71,7 +73,7 @@ class TestWithdrawApi(PrescriptionApiBase):
         await Prescription.filter(id=p.id).update(image_storage_key=key)
         return headers, guardian, p, Path(self._dir.name) / key
 
-    async def counts(self, guardian_id: int) -> dict[str, int]:
+    async def counts(self, guardian_id: int, email: str) -> dict[str, int]:
         return {
             "guardian": await Guardian.filter(id=guardian_id).count(),
             "child": await Child.filter(guardian_id=guardian_id).count(),
@@ -83,28 +85,30 @@ class TestWithdrawApi(PrescriptionApiBase):
                 medication__prescription__child__guardian_id=guardian_id
             ).count(),
             "push_token": await PushToken.filter(guardian_id=guardian_id).count(),
+            "guardian_consent": await GuardianConsent.filter(guardian_id=guardian_id).count(),
+            "signup_email_code": await SignupEmailCode.filter(email=email).count(),
         }
 
     async def test_withdraw_deletes_everything_and_keeps_others(self) -> None:
         async with client() as c:
             headers, me, _, photo = await self.full_account(c, "leave@example.com")
             _, other, _, other_photo = await self.full_account(c, "stay@example.com")
-            before = await self.counts(me.id)
-            other_before = await self.counts(other.id)
+            before = await self.counts(me.id, me.email)
+            other_before = await self.counts(other.id, other.email)
             with patch(DELETE_IMAGE, self.storage.delete_image):
                 res = await c.request("DELETE", "/api/v1/me", json={"password": PASSWORD}, headers=headers)
 
         assert res.status_code == status.HTTP_204_NO_CONTENT, res.text
         assert all(before.values()), before  # 지울 데이터가 실제로 있었는지
-        assert set((await self.counts(me.id)).values()) == {0}
+        assert set((await self.counts(me.id, me.email)).values()) == {0}
         assert not photo.exists()
-        assert await self.counts(other.id) == other_before
+        assert await self.counts(other.id, other.email) == other_before
         assert other_photo.exists()
 
     async def test_wrong_or_missing_password_deletes_nothing(self) -> None:
         async with client() as c:
             headers, me, _, photo = await self.full_account(c, "wrong@example.com")
-            before = await self.counts(me.id)
+            before = await self.counts(me.id, me.email)
             wrong = await c.request("DELETE", "/api/v1/me", json={"password": "not-my-password"}, headers=headers)
             missing = await c.request("DELETE", "/api/v1/me", json={}, headers=headers)
             no_token = await c.request("DELETE", "/api/v1/me", json={"password": PASSWORD})
@@ -115,7 +119,7 @@ class TestWithdrawApi(PrescriptionApiBase):
         assert missing.status_code == status.HTTP_400_BAD_REQUEST
         assert no_token.status_code == status.HTTP_401_UNAUTHORIZED
         assert still.status_code == status.HTTP_200_OK  # 틀려도 로그아웃되지 않음
-        assert await self.counts(me.id) == before
+        assert await self.counts(me.id, me.email) == before
         assert photo.exists()
 
     async def test_old_token_is_rejected_and_same_email_can_join_again(self) -> None:
@@ -128,7 +132,7 @@ class TestWithdrawApi(PrescriptionApiBase):
                 for path in ("/api/v1/me", "/api/v1/children", f"/api/v1/prescriptions/{p.id}")
             ]
             joined = await c.post(
-                "/api/v1/auth/signup", json=signup_payload(email="again@example.com", password=PASSWORD)
+                "/api/v1/auth/signup", json=await verified_signup_payload(email="again@example.com", password=PASSWORD)
             )
             login = await c.post("/api/v1/auth/login", json={"email": "again@example.com", "password": PASSWORD})
             new_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -157,7 +161,7 @@ class TestWithdrawApi(PrescriptionApiBase):
     async def test_db_failure_rolls_back_everything(self) -> None:
         async with client() as c:
             _, me, _, photo = await self.full_account(c, "rollback@example.com")
-        before = await self.counts(me.id)
+        before = await self.counts(me.id, me.email)
 
         async def fail_midway(guardian: Guardian, *args, **kwargs) -> None:
             await Child.filter(guardian_id=guardian.id).delete()  # 일부를 지운 뒤 실패
@@ -168,9 +172,20 @@ class TestWithdrawApi(PrescriptionApiBase):
             with pytest.raises(RuntimeError):
                 await withdraw_guardian(await Guardian.get(id=me.id), PASSWORD)
 
-        assert await self.counts(me.id) == before
+        assert await self.counts(me.id, me.email) == before
         assert photo.exists()
         delete.assert_not_called()  # DB가 실패하면 사진도 지우지 않음
+
+    async def test_withdraw_removes_signup_codes(self) -> None:
+        async with client() as c:
+            headers = await self.login(c, "codes@example.com")
+            await self.login(c, "keep@example.com")
+            assert await SignupEmailCode.filter(email="codes@example.com").count() == 1
+            res = await c.request("DELETE", "/api/v1/me", json={"password": PASSWORD}, headers=headers)
+
+        assert res.status_code == status.HTTP_204_NO_CONTENT, res.text
+        assert await SignupEmailCode.filter(email="codes@example.com").count() == 0
+        assert await SignupEmailCode.filter(email="keep@example.com").count() == 1
 
     async def test_demo_account_cannot_withdraw(self) -> None:
         async with client() as c:

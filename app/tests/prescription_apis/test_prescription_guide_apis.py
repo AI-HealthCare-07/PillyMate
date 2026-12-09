@@ -19,7 +19,7 @@ from app.models.prescriptions import Prescription, PrescriptionStatus, SourceTyp
 from app.scripts.seed_prescription import confirm_body_example, create_demo_prescription
 from app.services.guide import service as guide_service
 from app.services.prescriptions import guide_inputs
-from app.tests.auth_apis.helpers import signup_payload
+from app.tests.auth_apis.helpers import verified_signup_payload
 
 PASSWORD = "pilly1234!"
 
@@ -33,7 +33,7 @@ def offline_generate_guide(child: dict, prescription: dict, medications: list[di
 
 class PrescriptionApiBase(TestCase):
     async def login(self, client: AsyncClient, email: str) -> dict[str, str]:
-        signup = signup_payload(email=email, password=PASSWORD)
+        signup = await verified_signup_payload(email=email, password=PASSWORD)
         joined = await client.post("/api/v1/auth/signup", json=signup)
         res = await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
         assert res.status_code == 200, f"가입 {joined.status_code}: {joined.text}\n로그인 {res.status_code}: {res.text}"

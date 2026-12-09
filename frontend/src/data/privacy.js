@@ -13,3 +13,7 @@ export const privacyContactText = () =>
   PRIVACY_CONTACT_EMAIL
     ? `열람·처리정지 같은 다른 요청은 개인정보 담당 이메일(${PRIVACY_CONTACT_EMAIL})로 보내 주시면 10일 안에 처리해요.`
     : '열람·처리정지 같은 다른 요청은 개인정보 담당자에게 할 수 있고 10일 안에 처리해요.';
+
+/** 가입 요청에 보내는 약관·개인정보 동의 문구 버전 — 가입 동의 문구를 바꾸면 같이 올려요. */
+export const SIGNUP_TERMS_VERSION = 'draft-2026-12';
+export const SIGNUP_PRIVACY_VERSION = 'draft-2026-12';

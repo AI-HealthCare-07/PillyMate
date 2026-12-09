@@ -3,14 +3,14 @@ import re
 from starlette import status
 from tortoise.contrib.test import TestCase
 
-from app.tests.auth_apis.helpers import get, post, signup_payload
+from app.tests.auth_apis.helpers import get, post, verified_signup_payload
 
 LOGIN_REQUIRED = {"detail": "로그인이 필요해요."}
 
 
 class TestMeAPI(TestCase):
     async def test_get_me_success(self) -> None:
-        signup = await post("/auth/signup", json=signup_payload(email="me@example.com"))
+        signup = await post("/auth/signup", json=await verified_signup_payload(email="me@example.com"))
         login = await post("/auth/login", json={"email": "me@example.com", "password": "pilly1234!"})
         token = login.json()["access_token"]
 

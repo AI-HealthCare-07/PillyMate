@@ -92,8 +92,11 @@ class Config(BaseSettings):
     CHILD_CONSENT_LINK_EXPIRE_HOURS: int = 72
     # 만 14세 미만 아이 법정대리인 확인 메일의 인증번호(6자리) 유효 시간
     GUARDIAN_CODE_EXPIRE_MINUTES: int = 10
+    # 회원가입 이메일 인증번호(6자리) 유효 시간, 인증 뒤 받는 토큰 유효 시간
+    SIGNUP_CODE_EXPIRE_MINUTES: int = 10
+    SIGNUP_TOKEN_EXPIRE_MINUTES: int = 30
 
-    # 메일 발송(SMTP) — 법정대리인 확인 인증번호 메일(시행령 제17조의2)에 쓴다. SMTP_HOST가 비어 있으면 보내지 않는다.
+    # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
