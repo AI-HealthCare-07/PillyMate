@@ -97,21 +97,46 @@ def normalize_ingredient(text: str | None) -> str | None:
     return s or None
 
 
+_INNER_PARENS = re.compile(r"\(([^()]*)\)")
+
+
+def _strip_brackets(s: str) -> tuple[str, list[str]]:
+    """괄호를 안쪽부터 벗긴다. (괄호 밖 글자, 괄호 속 글자들 — 바깥 괄호 것이 앞)
+
+    허가 품목명에는 괄호가 겹치거나('…(아목시실린·클라불란산칼륨(2:1))') 닫는 괄호가 빠진 것이 있다.
+    안쪽 괄호만 지우면 '오구멘틴정375mg(아목시실린·클라불란산칼륨)'처럼 바깥 괄호가 상표에 남아
+    같은 상표의 처방 이름('오구멘틴정')과 이어지지 않는다.
+    """
+    layers: list[list[str]] = []
+    while found := _INNER_PARENS.findall(s):
+        layers.append(found)
+        s = _INNER_PARENS.sub("", s)
+    inside = [x for layer in reversed(layers) for x in layer]
+    if "(" in s:  # 닫는 괄호가 빠진 이름: 여는 괄호 뒤는 모두 괄호 속으로 본다
+        s, _, rest = s.partition("(")
+        inside.insert(0, rest.replace("(", ""))
+    return s.replace(")", ""), inside
+
+
 def parse_name(name: str) -> ParsedName:
     """약 이름을 상표·제형·함량·성분으로 나눈다. 계산하거나 짐작하지 않고 글자만 나눈다.
 
     '지스로맥스정250mg'                         → 지스로맥스 / 정 / 250mg
     '지스로맥스정250밀리그램(아지트로마이신수화물)' → 지스로맥스 / 정 / 250mg / 아지트로마이신
     '세파클러건조시럽(내복)/60(1)mL/병'          → 세파클러 / 건조시럽 / - / -
+    '오구멘틴정375밀리그램(아목시실린·클라불란산칼륨(2:1))' → 오구멘틴 / 정 / 375mg / 아목시실린클라불란산 (겹친 괄호)
     """
     s = _nfkc(name).split("/")[0]  # '/' 뒤는 포장 규격(60(1)mL/병)이라 버린다
-    inside = re.findall(r"\(([^()]*)\)", s)
-    # 괄호 속 글자가 성분 이름처럼 생겼을 때만 성분으로 본다 (숫자·내복·외용 제외)
+    s, inside = _strip_brackets(s)
+    # 괄호 속 글자가 성분 이름처럼 생겼을 때만 성분으로 본다 (숫자·내복·외용·수출명 제외)
     ingredient = next(
-        (normalize_ingredient(x) for x in inside if re.search(r"[가-힣a-zA-Z]{2}", x) and x not in ("내복", "외용")),
+        (
+            normalize_ingredient(x)
+            for x in inside
+            if re.search(r"[가-힣a-zA-Z]{2}", x) and x not in ("내복", "외용") and "수출명" not in x
+        ),
         None,
     )
-    s = re.sub(r"\([^()]*\)", "", s)
     for word, unit in UNIT_WORDS:
         s = s.replace(word, unit)
     s = re.sub(r"\s", "", s).lower()
