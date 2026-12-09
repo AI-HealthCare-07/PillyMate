@@ -6,7 +6,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 
 // 푸시를 받으면 알림 띄우기. 서버는 {"title": "...", "body": "...", "tag": "..."} JSON으로 보낸다 (tag는 없을 수도 있음).
 self.addEventListener("push", (event) => {
-  console.log("[sw] push 받음:", event.data ? event.data.text() : "(내용 없음)");
+  console.log("[sw] push 받음");
   let title = "PillyMate";
   let body = "💊 약 먹일 시간이에요";
   let tag = null;
@@ -33,8 +33,21 @@ self.addEventListener("push", (event) => {
   }
 
   event.waitUntil(
-    self.registration
-      .showNotification(title, options)
+    (async () => {
+      let preview = false;
+      try {
+        const cache = await caches.open("pillymate-notification-settings");
+        const setting = await cache.match("/notification-preview-setting");
+        preview = (await setting?.text()) === "true";
+      } catch {
+        preview = false;
+      }
+      if (!preview) {
+        title = "PillyMate";
+        options.body = "새로운 알림이 있어요. 앱에서 확인해 주세요.";
+      }
+      return self.registration.showNotification(title, options);
+    })()
       .then(() => console.log("[sw] 알림 표시 완료"))
       .catch((err) => console.error("[sw] 알림 표시 실패:", err)),
   );

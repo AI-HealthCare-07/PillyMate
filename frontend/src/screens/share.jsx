@@ -128,8 +128,25 @@ export function ShareScreen({ back, onTab }) {
       <Body className="gap-5">
         <section className="rounded-2xl bg-brand-soft p-5">
           <Users size={30} className="mb-3 text-brand" aria-hidden />
-          <h2 className="text-18 font-bold text-brand">아이의 복약 일정을 함께 관리해요</h2>
-          <p className="mt-2 text-14 text-muted">가족이나 돌봄 선생님을 부보호자로 초대해 보세요. 고른 아이의 복약 일정을 보고 먹였어요를 체크할 수 있어요.</p>
+          <h2 className="text-18 font-bold text-brand">함께 돌보는 보호자</h2>
+          <p className="mt-2 text-14 text-muted">아이를 함께 돌보는 사람에게 필요한 정보를 공유해 보세요.</p>
+        </section>
+
+        <section className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border border-line bg-surface p-5">
+            <span className="text-24" aria-hidden>👨‍👩‍👧</span>
+            <h2 className="mt-2 text-17 font-bold text-brand">정기 보호자</h2>
+            <p className="mt-1 text-13 text-muted">부모님, 조부모님 등</p>
+            <p className="mt-3 text-14">로그인 후 복약 일정과 기록을 함께 관리해요.</p>
+            <p className="mt-3 text-13 font-semibold text-brand">초대 링크 + 인증 PIN</p>
+          </div>
+          <div className="rounded-2xl border border-line bg-surface p-5">
+            <span className="text-24" aria-hidden>📋</span>
+            <h2 className="mt-2 text-17 font-bold text-brand">일시적 보호자</h2>
+            <p className="mt-1 text-13 text-muted">돌봄 선생님 등</p>
+            <p className="mt-3 text-14">투약의뢰서를 통해 필요한 투약 정보만 공유해요.</p>
+            <p className="mt-3 text-13 font-semibold text-brand">투약의뢰서 공유 링크</p>
+          </div>
         </section>
 
         {myChildren.length === 0 ? (
@@ -138,7 +155,7 @@ export function ShareScreen({ back, onTab }) {
           </p>
         ) : (
           <section className={card}>
-            <h2 className="text-17 font-bold">부보호자 초대</h2>
+            <h2 className="text-17 font-bold">정기 보호자 초대</h2>
             <div className="flex flex-col gap-2">
               <p className="text-14 font-semibold">보여 줄 아이</p>
               <ChildPicker items={myChildren} selected={selected} onChange={setSelected} label="보여 줄 아이 고르기" />

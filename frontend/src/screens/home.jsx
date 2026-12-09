@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Check, ChevronRight, Clock, FileText, ScanLine, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, ChevronLeft, ChevronRight, Clock, FileText, ScanLine, UserPlus } from 'lucide-react';
 import { MedicationRequestHomeStatus, requestableDays } from './medicationRequest.jsx';
 import { AppShell } from '../components/ui/layout.jsx';
 import { SLOT_TIME, dateParts, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
-import { DayDoseNotices, SlotDoses, defaultOpenSlots, slotFill } from './doseSlots.jsx';
+import { DayDoseNotices, SlotDoses, slotFill } from './doseSlots.jsx';
 import { startGuideFor } from './fe2Draft.js';
 import { isTopical } from '../api/prescriptionConfirm.js';
 import { efficacyOf } from '../data/efficacy.js';
@@ -145,8 +145,6 @@ export function HomeScreen({ go, onTab }) {
   const dosePlan = doseTarget(slots, alarmTimeOf, now);
   const nextSlot = dosePlan?.target.group.slot;
   // 처음 펼칠 시간대 — 다음 복용 때와 일부만 먹인 때만 펼치고, 나머지(다 먹인 때 포함)는 접어요.
-  const openSlots = defaultOpenSlots(slots);
-  if (nextSlot) openSlots.add(nextSlot);
   const allDone = slots.length > 0 && slotsDone === slots.length;
 
   // 처방 올리기는 약이 없을 때 빈 카드에 이미 버튼이 있어서 그땐 빼요.
@@ -273,24 +271,14 @@ export function HomeScreen({ go, onTab }) {
               </div>
 
               <DayDoseNotices doses={doses} className="border-b border-line px-5 py-3" />
-              {/* 시간대(아침·점심·저녁·자기 전)는 화면 폭과 상관없이 세로로 놓아요. 시간대 안의 처방만 넓은 화면에서 2열이에요. */}
-              <ul aria-label="오늘 먹을 약 목록" className="divide-y divide-line">
-                {slots.map((g) => {
-                  const next = g.slot === nextSlot;
-                  return (
-                    <li key={`${childId}|${today}|${g.slot}`}>
-                      <SlotDoses
-                        group={g}
-                        defaultOpen={openSlots.has(g.slot)}
-                        rowClass="h-full px-5 py-3"
-                        onToggle={(ds, done) => toggleSlot({ doses: ds, done })}
-                        label={next && <span className="-mt-1 w-fit rounded-pill bg-brand-soft px-2 py-px text-12 font-semibold text-brand">다음 복용</span>}
-                        renderDoses={(ds, { dim }) => <DoseList doses={ds} on={dim} />}
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
+              <DoseCarousel
+                key={`${childId}|${today}`}
+                slots={slots}
+                nextSlot={nextSlot}
+                missed={dosePlan?.missed ?? []}
+                alarmTimeOf={alarmTimeOf}
+                toggleSlot={toggleSlot}
+              />
               {careGuide?.asNeededMeds?.length > 0 ? (
                 <div className="flex flex-col gap-2.5 border-t border-line bg-paper/50 px-5 py-4">
                   <h3 className="text-15 font-bold">필요할 때 먹는 약</h3>
@@ -529,5 +517,147 @@ function Illustration({ className = '' }) {
       <rect x="68" y="62" width="18" height="14" rx="3" className="fill-lav" />
       <path d="M77 65v8M73 69h8" className="stroke-lav-ink" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
+  );
+}
+
+
+/** 홈 전용 시간대별 복약 카드 */
+function DoseCarousel({
+  slots, nextSlot, missed, alarmTimeOf, toggleSlot
+}) {
+  const [selected, setSelected] = useState(nextSlot);
+  if (!slots.length) return null;
+
+  const index = Math.max(
+    0, slots.findIndex((g) => g.slot === selected)
+  );
+  const g = slots[index];
+  const next = g.slot === nextSlot;
+  const late = missed.includes(g.slot);
+  const hm = alarmTimeOf(
+    g.doses[0].course.visitId, g.slot
+  ) ?? SLOT_TIME[g.slot];
+
+  const tone = g.done
+    ? 'bg-white border border-[#D8E1D2]'
+    : late
+      ? 'bg-[#F5E6DC]'
+      : next
+        ? 'bg-[#344C35] text-white'
+        : 'bg-[#F7F6EF]';
+
+  return (
+    <section className="flex flex-col gap-4 px-4 py-5">
+      <div className="flex items-center justify-between">
+        <button
+          type="button"
+          aria-label="이전 시간대"
+          disabled={index === 0}
+          onClick={() => setSelected(slots[index - 1].slot)}
+          className="flex size-11 items-center justify-center rounded-full border border-line bg-white text-brand disabled:opacity-30"
+        >
+          <ChevronLeft size={22} />
+        </button>
+
+        <span className="text-14 font-semibold">
+          {index + 1} / {slots.length}
+        </span>
+
+        <button
+          type="button"
+          aria-label="다음 시간대"
+          disabled={index === slots.length - 1}
+          onClick={() => setSelected(slots[index + 1].slot)}
+          className="flex size-11 items-center justify-center rounded-full border border-line bg-white text-brand disabled:opacity-30"
+        >
+          <ChevronRight size={22} />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-4 gap-2">
+        {slots.map((item) => (
+          <button
+            key={item.slot}
+            type="button"
+            aria-pressed={g.slot === item.slot}
+            onClick={() => setSelected(item.slot)}
+            className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-13 font-semibold ${
+              g.slot === item.slot
+                ? 'bg-[#344C35] text-white'
+                : 'bg-[#ECEEE5] text-brand'
+            }`}
+          >
+            <span className="text-lg" aria-hidden>
+              {item.done ? '✓' : ({
+                '아침': '☀',
+                '점심': '☀',
+                '저녁': '🌇',
+                '자기 전': '☾'
+              }[item.slot] ?? '◷')}
+            </span>
+            {item.slot}
+          </button>
+        ))}
+      </div>
+
+      <div className={`rounded-2xl p-5 shadow-[0_5px_0_#DCE3D5,0_10px_0_#EDF0E8] ${tone}`}>
+        <h3 className="mb-4 text-xl font-bold">
+          {g.done
+            ? `${g.slot} 약을 먹였어요`
+            : late
+              ? `${g.slot} 복약 기록을 확인해 주세요`
+              : next
+                ? `${g.slot} 약 먹일 시간이에요`
+                : `${g.slot} 복약 예정이에요`}
+        </h3>
+        <div className="mb-3 flex items-center justify-between">
+          <span className="text-14 font-semibold">
+            {hm ? clockText(hm) : '복약 시간'}
+          </span>
+          <span className="rounded-full bg-white px-3 py-1 text-12 font-semibold text-brand">
+            {g.done ? '복약 완료' : late ? '미체크' : next ? '다음 복약' : '미완료'}
+          </span>
+        </div>
+
+        <SlotDoses
+          key={g.slot}
+          group={g}
+          defaultOpen={true}
+          rowClass="gap-2 rounded-xl bg-white p-3 text-[#344C35]"
+          onToggle={(ds, done) =>
+            toggleSlot({ doses: ds, done })
+          }
+          renderDoses={(ds, { dim }) =>
+            <DoseList doses={ds} on={dim} />
+          }
+        />
+
+        <button
+          type="button"
+          onClick={() => toggleSlot({ doses: g.doses, done: g.done })}
+          className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#D8E1D2] bg-[#F4F5EA] px-4 py-3 font-bold text-[#344C35]"
+        >
+          <Check size={19} />
+          {g.done ? '기록 고치기' : next || late ? '먹였어요' : '미리 먹였어요'}
+        </button>
+      </div>
+
+      <div className="flex justify-center gap-1">
+        {slots.map((item, i) => (
+          <button
+            key={item.slot}
+            type="button"
+            aria-label={item.slot}
+            aria-pressed={index === i}
+            onClick={() => setSelected(item.slot)}
+            className="flex min-h-11 min-w-11 items-center justify-center"
+          >
+            <span className={`size-2 rounded-full ${
+              index === i ? 'bg-brand' : 'bg-[#D8DED2]'
+            }`} />
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
