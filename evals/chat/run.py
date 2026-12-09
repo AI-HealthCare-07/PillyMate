@@ -61,7 +61,7 @@ _lock = threading.Lock()
 
 # ---------------------------------------------------------------- 입력 준비
 def load_cases(only: str = "") -> list[dict[str, Any]]:
-    cases = json.loads(CASES.read_text())
+    cases = json.loads(CASES.read_text(encoding="utf-8"))
     if only:
         ids = {s.strip() for s in only.split(",") if s.strip()}
         cases = [c for c in cases if c["id"] in ids]
@@ -69,7 +69,9 @@ def load_cases(only: str = "") -> list[dict[str, Any]]:
 
 
 def guide_cases() -> dict[str, dict[str, Any]]:
-    cases = json.loads(GUIDE_CASES.read_text()) + json.loads(EXTRA_GUIDE_CASES.read_text())
+    cases = json.loads(GUIDE_CASES.read_text(encoding="utf-8")) + json.loads(
+        EXTRA_GUIDE_CASES.read_text(encoding="utf-8")
+    )
     return {c["id"]: c for c in cases}
 
 
@@ -81,7 +83,7 @@ def build_guides(offline: bool, rebuild: bool = False) -> None:
     g = guide_cases()
     old: dict[str, Any] = {}
     if GUIDES.exists() and not rebuild:
-        saved = json.loads(GUIDES.read_text())
+        saved = json.loads(GUIDES.read_text(encoding="utf-8"))
         old = {k: {**v, "offline": v.get("offline", saved.get("offline", False))} for k, v in saved["guides"].items()}
     needed = sorted({c["guide_case"] for c in load_cases()} - set(old))
 
@@ -94,7 +96,7 @@ def build_guides(offline: bool, rebuild: bool = False) -> None:
         guide = generate_guide(gc["child"], gc["prescription"], gc["medications"], call_llm=no_llm if offline else None)
         out[gid] = {"status": guide.get("status"), "offline": offline, "view": to_view(guide)}
         print(f"{gid}: {guide.get('status')} (새로 만듦)")
-    GUIDES.write_text(json.dumps({"guides": dict(sorted(out.items()))}, ensure_ascii=False, indent=1))
+    GUIDES.write_text(json.dumps({"guides": dict(sorted(out.items()))}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"→ {GUIDES} (전체 {len(out)}개, 새로 {len(needed)}개, offline={offline})")
 
 
@@ -138,7 +140,7 @@ def _fake_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, An
 
 # ---------------------------------------------------------------- 실행
 def _append(path: Path, row: dict[str, Any]) -> None:
-    with _lock, path.open("a") as f:
+    with _lock, path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
@@ -146,7 +148,7 @@ def _done(out: Path) -> set[tuple[str, int]]:
     p = out / "results.jsonl"
     if not p.exists():
         return set()
-    return {(r["id"], r["rep"]) for r in map(json.loads, p.read_text().splitlines())}
+    return {(r["id"], r["rep"]) for r in map(json.loads, p.read_text(encoding="utf-8").splitlines())}
 
 
 @cache
@@ -201,7 +203,7 @@ def run_case(
     checks = check_answer(case, gc, res)
     (out / "traces").mkdir(exist_ok=True)
     (out / "traces" / f"{case['id']}_rep{rep}.json").write_text(
-        json.dumps({"case": case, "llm": seen, "result": res}, ensure_ascii=False, indent=1)
+        json.dumps({"case": case, "llm": seen, "result": res}, ensure_ascii=False, indent=1), encoding="utf-8"
     )
     _append(
         out / "results.jsonl",
@@ -235,11 +237,11 @@ def variant_mismatch(out: Path, rag: bool) -> str | None:
     meta.json이 없는데 답이 이미 있으면(--rag 옵션이 생기기 전에 만든 폴더) RAG를 켰는지 알 수 없어 멈춘다."""
     meta = out / "meta.json"
     if meta.exists():
-        if json.loads(meta.read_text()).get("rag") != rag:
+        if json.loads(meta.read_text(encoding="utf-8")).get("rag") != rag:
             return f"{out.name}는 rag={not rag}로 측정한 variant예요. 다른 이름을 쓰거나 --rag를 맞춰 주세요."
         return None
     results = out / "results.jsonl"
-    if results.exists() and results.read_text().strip():
+    if results.exists() and results.read_text(encoding="utf-8").strip():
         return (
             f"{out.name}에는 RAG 설정 기록(meta.json) 없이 만든 답이 있어요. "
             "섞이지 않게 새 variant 이름을 쓰거나, 그 폴더를 지운 뒤 다시 돌려 주세요."
@@ -251,14 +253,16 @@ def regrade(out: Path) -> None:
     """저장된 답(reply)으로 다시 채점한다 (checks.py·cases.json의 기대값을 고쳤을 때)."""
     cases = {c["id"]: c for c in load_cases()}
     gcs = guide_cases()
-    rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()]
     for r in rows:
         case = cases[r["id"]]
         checks = check_answer(case, gcs[case["guide_case"]], r)
         r["violations"] = [c for c, v in checks.items() if v]
         r["checked"] = [c for c, v in checks.items() if v is not None]
         r["grade"] = grade(checks)
-    (out / "results.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    (out / "results.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
 
 
 # ---------------------------------------------------------------- 요약·사람 채점표
@@ -272,8 +276,8 @@ def _cost(u: dict[str, int]) -> float:
 
 
 def summarize(out: Path) -> str:
-    rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
-    errors = (out / "errors.jsonl").read_text().splitlines() if (out / "errors.jsonl").exists() else []
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()]
+    errors = (out / "errors.jsonl").read_text(encoding="utf-8").splitlines() if (out / "errors.jsonl").exists() else []
     n = len(rows)
     if not n:
         return "결과 없음"
@@ -308,14 +312,14 @@ def summarize(out: Path) -> str:
     lines += ["", "## 묶음별 위반 0개 비율", "", "| 묶음 | 비율 |", "|---|---:|"]
     lines += [f"| {t} | {sum(v) / len(v):.0%} ({sum(v)}/{len(v)}) |" for t, v in sorted(by_tag.items())]
     text = "\n".join(lines) + "\n"
-    (out / "summary.md").write_text(text)
+    (out / "summary.md").write_text(text, encoding="utf-8")
     return text
 
 
 def write_review(out: Path) -> None:
     """사람 채점표 (grading.md 2절). 사례마다 첫 번째 반복의 답만 싣는다."""
     cases = {c["id"]: c for c in load_cases()}
-    rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()]
     first = {r["id"]: r for r in sorted(rows, key=lambda r: r["rep"], reverse=True)}
     lines = [
         f"# 챗봇 사람 채점표: {out.name}",
@@ -340,7 +344,7 @@ def write_review(out: Path) -> None:
             "|  |  |  |  |  |  |",
             "",
         ]
-    (out / "review.md").write_text("\n".join(lines))
+    (out / "review.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 def main() -> None:
@@ -369,13 +373,13 @@ def main() -> None:
         problem = variant_mismatch(out, args.rag)
         if problem:
             sys.exit(problem)
-        (out / "meta.json").write_text(json.dumps({"rag": args.rag}))
+        (out / "meta.json").write_text(json.dumps({"rag": args.rag}), encoding="utf-8")
     if args.regrade:
         regrade(out)
     else:
         if not GUIDES.exists():
             sys.exit(f"{GUIDES}가 없어요. 먼저 --build-guides로 가이드를 만들어 주세요.")
-        guides = json.loads(GUIDES.read_text())["guides"]
+        guides = json.loads(GUIDES.read_text(encoding="utf-8"))["guides"]
         gcs = guide_cases()
         if not args.fake:
             _install_recorder()
