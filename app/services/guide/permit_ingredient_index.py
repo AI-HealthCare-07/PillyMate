@@ -38,7 +38,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.services.drug_lookup import DRUG_DATA_PATH, FORM_FAMILY, UNIT_WORDS, normalize_ingredient, parse_name
+from app.services.drug_lookup import DRUG_DATA_PATH, FORM_FAMILY, UNIT_WORDS, ingredient_key, parse_name
 from app.services.guide.drug_name_normalize import bracket_text, normalize_name
 from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, STRENGTH_UNITS
 
@@ -47,16 +47,7 @@ logger = logging.getLogger(__name__)
 IngredientSet = frozenset[str]
 _COMPONENT = re.compile(r"\[M\d+\]([^|]+)")  # '[M040353]아세트아미노펜|[M223015]DL-메티오닌'
 _EDI_CODE = re.compile(r"\d{9}")
-_FORM_WORDS = re.compile(r"제피세립|제피과립|과립|세립|미분화")
-# '염산세티리진' = 세티리진염산염, '인산오셀타미비르' = 오셀타미비르인산염. '초산'·'낙산'은 에스테르라 떼지 않는다
-_PREFIX_SALTS = ("염산", "황산", "인산")
-_HYDRATE = re.compile(r"(일|이|삼|반|세스퀴)?수화물")  # '모메타손푸로에이트일수화물' → '모메타손푸로에이트'
 _COMBINATION_PREFIX = "복합"
-# 같은 성분의 다른 한글 표기 → 허가 데이터에 많이 쓰인 표기. 허가 데이터에서 품목 수를 세어 확인한 것만 넣는다.
-SPELLING_VARIANTS = {
-    "클래리스로마이신": "클래리트로마이신",  # 1품목 vs 194품목
-    "락툴로오스농축액": "락툴로오즈농축액",  # 7품목 vs 7품목 — 둘 중 하나로 맞춘다
-}
 CONTAINS_MIN_LEN = 4  # 4)에서 이보다 짧은 이름은 쓰지 않는다 ('시럽'처럼 너무 흔한 말)
 STEM_MIN_LEN = 2  # 5)에서 이보다 짧은 상표는 쓰지 않는다
 # 안쪽에 괄호가 없는 괄호 하나. 안쪽부터 반복해서 지워 중첩 괄호도 모두 지운다
@@ -69,21 +60,6 @@ _OPEN_BRACKET = re.compile(r"[\(\[（【]")
 def brand_stem(name: str | None) -> str:
     """약 이름 → 상표 (제형·함량·괄호를 뗀 앞부분). '씨잘정5밀리그램(레보세티리진염산염)' → '씨잘'"""
     return parse_name(name or "").stem
-
-
-def ingredient_key(name: str) -> str | None:
-    """허가 데이터의 성분 이름 1개 → 비교용 이름. '클래리트로마이신 제피과립(42%)' → '클래리트로마이신'"""
-    s = unicodedata.normalize("NFKC", name)
-    s = re.sub(r"\([^)]*\)", "", s)  # (미분화), (42%), (4:1)
-    s = re.sub(r"\d+\s*:\s*\d+", "", s)
-    s = _FORM_WORDS.sub("", s)
-    s = re.sub(r"\s", "", s).removeprefix("묽은")
-    s = _HYDRATE.sub("", s)
-    for p in _PREFIX_SALTS:
-        if s.startswith(p) and len(s) >= len(p) + 3:  # '인산칼슘'처럼 남는 게 짧으면 떼지 않는다
-            s = s[len(p) :]
-    key = normalize_ingredient(s)
-    return SPELLING_VARIANTS.get(key, key) if key else None
 
 
 def _split_ingredients(text: str) -> IngredientSet:

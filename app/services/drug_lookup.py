@@ -69,7 +69,24 @@ UNIT_FAMILIES = {
 UNIT_WORDS = [("밀리그램", "mg"), ("밀리그람", "mg"), ("밀리그림", "mg"), ("밀리리터", "ml"),
               ("마이크로그램", "mcg"), ("그램", "g")]  # fmt: skip
 SALT_WORDS = r"(염산염|말레산염|황산염|인산염|수화물|나트륨|칼륨|칼슘)"
-STRENGTH_RE = re.compile(r"(\d+(?:\.\d+)?)(mg|mcg|ml|g|%|iu)$")
+# 함량. 복합제는 성분별 함량을 '/'로 잇는다: '10/20mg'. 단위 없는 '2/10'은 제형 낱말 바로 뒤일 때만 함량으로 본다
+STRENGTH_RE = re.compile(r"(\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)*)(mg|mcg|ml|g|%|iu)$")
+RATIO_RE = re.compile(r"(\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)+)$")
+# 포장 규격이 시작되는 '/'. 숫자 사이의 '/'는 복합제 함량('알셉틴듀오정10/20밀리그램')이라 자르지 않는다
+PACKAGE_SLASH = re.compile(r"(?<!\d)/|/(?!\d)")
+# 괄호 속이지만 성분이 아닌 말: '(내복)', '(수출명: …)', '(수출용)', '(군납명: …)', '(1회용)'
+NOT_INGREDIENT = re.compile(r"^(내복|외용)$|수출|군납|회용")
+# 복합제 성분을 나누는 표. 한글 사이 '-'만 나눈다 ('아목시실린-클라불란산칼륨'). 'L-멘톨'의 '-'는 이름의 일부다
+INGREDIENT_SPLIT = re.compile(r"[,·ㆍ|+]|(?<=[가-힣])-(?=[가-힣])")
+_FORM_WORDS = re.compile(r"제피세립|제피과립|과립|세립|미분화")
+# '염산세티리진' = 세티리진염산염, '인산오셀타미비르' = 오셀타미비르인산염. '초산'·'낙산'은 에스테르라 떼지 않는다
+_PREFIX_SALTS = ("염산", "황산", "인산")
+_HYDRATE = re.compile(r"(일|이|삼|반|세스퀴)?수화물")  # '모메타손푸로에이트일수화물' → '모메타손푸로에이트'
+# 같은 성분의 다른 한글 표기 → 허가 데이터에 많이 쓰인 표기. 허가 데이터에서 품목 수를 세어 확인한 것만 넣는다.
+SPELLING_VARIANTS = {
+    "클래리스로마이신": "클래리트로마이신",  # 1품목 vs 194품목
+    "락툴로오스농축액": "락툴로오즈농축액",  # 7품목 vs 7품목 — 둘 중 하나로 맞춘다
+}
 COLOR_WORDS = ["흰색", "백색", "분홍색", "빨간색", "주황색", "노란색", "황색", "녹색", "초록색",
                "파란색", "청색", "보라색", "갈색", "회색", "검은색", "투명"]  # fmt: skip
 COLOR_SAME = {"백색": "흰색", "황색": "노란색", "초록색": "녹색", "청색": "파란색"}
@@ -80,7 +97,8 @@ class ParsedName:
     stem: str  # 상표 (예: 지스로맥스)
     form: str | None  # 제형 낱말 (예: 정)
     strength: str | None  # 함량 (예: 250mg)
-    ingredient: str | None  # 괄호 속 성분 (예: 아지트로마이신)
+    # 괄호 속 성분 (예: 아지트로마이신). 복합제는 가나다순으로 '+'로 잇는다 (예: 도네페질+메만틴)
+    ingredient: str | None
 
 
 def _nfkc(text: str) -> str:
@@ -95,6 +113,32 @@ def normalize_ingredient(text: str | None) -> str | None:
     s = re.sub(SALT_WORDS, "", s)
     s = re.sub(r"[\s·,]", "", s).lower()
     return s or None
+
+
+def ingredient_key(name: str) -> str | None:
+    """허가 데이터의 성분 이름 1개 → 비교용 이름. '클래리트로마이신 제피과립(42%)' → '클래리트로마이신'"""
+    s = _nfkc(name)
+    s = re.sub(r"\([^)]*\)", "", s)  # (미분화), (42%), (4:1)
+    s = re.sub(r"\d+\s*:\s*\d+", "", s)
+    s = _FORM_WORDS.sub("", s)
+    s = re.sub(r"\s", "", s).removeprefix("묽은")
+    s = _HYDRATE.sub("", s)
+    for p in _PREFIX_SALTS:
+        if s.startswith(p) and len(s) >= len(p) + 3:  # '인산칼슘'처럼 남는 게 짧으면 떼지 않는다
+            s = s[len(p) :]
+    key = normalize_ingredient(s)
+    return SPELLING_VARIANTS.get(key, key) if key else None
+
+
+def ingredient_combo(text: str | None) -> str | None:
+    """성분 글자 → 비교용 열쇠. 성분을 나눠 정리하고, 겹친 것은 한 번만, 가나다순으로 '+'로 잇는다.
+
+    처방 이름의 괄호('도네페질염산염수화물,메만틴염산염')와 허가 원료 칸('[M…]메만틴염산염|[M…]도네페질염산염')이
+    같은 열쇠 '도네페질+메만틴'이 된다. 원료 칸에 같은 성분이 여러 번 적혀도('헤파린|헤파린') '헤파린' 하나다.
+    """
+    parts = INGREDIENT_SPLIT.split(re.sub(r"\[[^\]]*\]", "", _nfkc(text or "")))  # '[M250781]' 코드는 먼저 뗀다
+    keys = sorted({k for part in parts if (k := ingredient_key(part))})
+    return "+".join(keys) or None
 
 
 _INNER_PARENS = re.compile(r"\(([^()]*)\)")
@@ -118,32 +162,40 @@ def _strip_brackets(s: str) -> tuple[str, list[str]]:
     return s.replace(")", ""), inside
 
 
+def _strength_text(numbers: str, unit: str) -> str:
+    """'250' 'mg' → '250mg', '10/20.0' 'mg' → '10/20mg'"""
+    return "/".join(f"{float(x):g}" for x in numbers.split("/")) + unit
+
+
 def parse_name(name: str) -> ParsedName:
     """약 이름을 상표·제형·함량·성분으로 나눈다. 계산하거나 짐작하지 않고 글자만 나눈다.
 
     '지스로맥스정250mg'                         → 지스로맥스 / 정 / 250mg
     '지스로맥스정250밀리그램(아지트로마이신수화물)' → 지스로맥스 / 정 / 250mg / 아지트로마이신
     '세파클러건조시럽(내복)/60(1)mL/병'          → 세파클러 / 건조시럽 / - / -
-    '오구멘틴정375밀리그램(아목시실린·클라불란산칼륨(2:1))' → 오구멘틴 / 정 / 375mg / 아목시실린클라불란산 (겹친 괄호)
+    '오구멘틴정375밀리그램(아목시실린·클라불란산칼륨(2:1))' → 오구멘틴 / 정 / 375mg / 아목시실린+클라불란산 (겹친 괄호)
+    '알셉틴듀오정10/20밀리그램(도네페질염산염수화물,메만틴염산염)' → 알셉틴듀오 / 정 / 10/20mg / 도네페질+메만틴
     """
-    s = _nfkc(name).split("/")[0]  # '/' 뒤는 포장 규격(60(1)mL/병)이라 버린다
+    s = PACKAGE_SLASH.split(_nfkc(name), maxsplit=1)[0]  # '/' 뒤는 포장 규격(60(1)mL/병)이라 버린다
     s, inside = _strip_brackets(s)
-    # 괄호 속 글자가 성분 이름처럼 생겼을 때만 성분으로 본다 (숫자·내복·외용·수출명 제외)
+    # 괄호 속 글자가 성분 이름처럼 생겼을 때만 성분으로 본다 (숫자·내복·외용·수출용·군납 제외)
     ingredient = next(
         (
-            normalize_ingredient(x)
+            ingredient_combo(x)
             for x in inside
-            if re.search(r"[가-힣a-zA-Z]{2}", x) and x not in ("내복", "외용") and "수출명" not in x
+            if re.search(r"[가-힣a-zA-Z]{2}", x) and not NOT_INGREDIENT.search(x.strip())
         ),
         None,
     )
     for word, unit in UNIT_WORDS:
         s = s.replace(word, unit)
     s = re.sub(r"\s", "", s).lower()
-    m = STRENGTH_RE.search(s)
     strength = None
-    if m:
-        strength = f"{float(m.group(1)):g}{m.group(2)}"
+    if m := STRENGTH_RE.search(s):
+        strength = _strength_text(m.group(1), m.group(2))
+        s = s[: m.start()]
+    elif (m := RATIO_RE.search(s)) and any(s[: m.start()].endswith(w) for w in FORM_WORDS):
+        strength = _strength_text(m.group(1), "")  # '페모스톤정2/10' → 2/10 ('휴물린70/30'은 상표라 그대로)
         s = s[: m.start()]
     form = next((w for w in FORM_WORDS if s.endswith(w) and len(s) > len(w)), None)
     stem = s[: -len(form)] if form else s
@@ -311,7 +363,7 @@ class DrugIndex:
         for r in records:
             if r.parsed.stem:
                 self.by_stem[r.parsed.stem].append(r)
-            ingr = normalize_ingredient(r.ingredient) or r.parsed.ingredient
+            ingr = ingredient_combo(r.ingredient) or r.parsed.ingredient  # 이름 괄호와 같은 열쇠
             if ingr:
                 self.by_ingredient[ingr].append(r)
             for code in re.findall(r"\d{9}", r.edi_code or ""):  # 한 칸에 여러 코드가 들어 있기도 하다
