@@ -314,7 +314,7 @@ th,td{padding:6px 6px 6px 0}
 <li class="stn"><span class="no">3 · 코드로 못 정하면</span><h3>약 이름</h3><p>상표·제형·함량으로 찾아요.</p></li>
 <li class="stn end"><span class="no">결과 (5차 54개)</span><h3>49개 찾음 · 5개 모름</h3>
 <div class="bar2"><i style="width:90.7%"></i><em>보험코드 49</em></div>
-<p class="small">모른 5개는 아스피린프로텍트정, 케프라액, 미니린멜트, 콘서타, 씬지로이드예요. 코드로 제품은 찾았지만 그 약의 국제 분류코드(ATC)가 우리 이름표 표에 없어서 '모름'이 됐어요. <b>표에 5개를 더하면 54개 모두 찾아요</b> (아래 '이름표 표 고침', 브랜치 <code>fix/efficacy-atc-labels</code>).</p></li>
+<p class="small">모른 5개는 아스피린프로텍트정, 케프라액, 미니린멜트, 콘서타, 씬지로이드예요. 코드로 제품은 찾았지만 그 약의 국제 분류코드(ATC)가 우리 이름표 표에 없어서 '모름'이 됐어요. <b>표에 5개를 더하면 54개 모두 찾아요</b> (아래 '이름표 표 고침', #138).</p></li>
 </ol>
 </div>
 <div class="route">
@@ -363,7 +363,7 @@ th,td{padding:6px 6px 6px 0}
 
 
 <div class="cmp" id="atc-fix">
-<h3>이름표 표 고침: ATC 코드 6개 추가 <span class="tag">2026-12-09 · fix/efficacy-atc-labels</span></h3>
+<h3>이름표 표 고침: ATC 코드 6개 추가 <span class="tag">2026-12-09 · #138</span></h3>
 <p>파일: <code>app/services/drug_efficacy.py</code>의 <code>ATC_LABELS</code>. 보험코드로 찾든 이름으로 찾든 마지막에 이 표로 '항생제' 같은 낱말을 붙여요. 표에 없는 코드는 '모름'이 돼요.</p>
 <div class="scroll"><table>
 <thead><tr><th>약 (5차 세트)</th><th>ATC 코드<br><span class="muted">drug_permit.csv</span></th><th>표에 넣은 코드</th><th>화면 낱말</th><th>식약처 분류<br><span class="muted">허가 목록 PRDUCT_TYPE</span></th></tr></thead>
@@ -431,7 +431,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="tk"><span class="q"><b>오구멘틴정</b></span><span class="ar">→</span><span class="ans">항생제</span><span class="how">정 3개가 모두 같은 분류 · 이번 수정으로 찾게 됨</span></div>
 <div class="tk" style="margin-bottom:18px"><span class="q"><b>콧물시럽</b></span><span class="ar">→</span><span class="ans no">모름</span><span class="how">같은 상표 없음</span></div>
 <p class="foot">오타 보정은 상표가 4글자 이상이고, 한 글자만 다른 상표가 딱 하나이고, 제형·함량·단위·색 중 두 가지 이상이 맞을 때만 인정해요. 약봉투 효능 문장이 분류와 어긋나면 그것도 '모름'으로 돌려요.</p>
-<p class="foot">이번에 고친 것: 예전에는 안쪽 괄호만 지워서 <code>오구멘틴정375밀리그램(아목시실린·클라불란산칼륨(2:1))</code>의 상표가 <code>오구멘틴정375mg(아목시실린·클라불란산칼륨)</code>으로 망가졌어요. 이렇게 망가진 상표 묶음이 712개였고, 이름으로 찾을 수 없었어요. 지금은 0개예요 (브랜치 <code>fix/drug-lookup-nested-brackets</code>).</p>
+<p class="foot">이번에 고친 것: 예전에는 안쪽 괄호만 지워서 <code>오구멘틴정375밀리그램(아목시실린·클라불란산칼륨(2:1))</code>의 상표가 <code>오구멘틴정375mg(아목시실린·클라불란산칼륨)</code>으로 망가졌어요. 이렇게 망가진 상표 묶음이 712개였고, 이름으로 찾을 수 없었어요. 지금은 0개예요 (#137).</p>
 
 </div>
 <div class="bline">
