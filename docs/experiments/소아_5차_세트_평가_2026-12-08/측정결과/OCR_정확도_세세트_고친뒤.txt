@@ -1,0 +1,117 @@
+
+===== 기존 (clova_responses) =====
+
+[PILL_BAG]
+  정리 성공                          15/15   100.0%
+  prescription_date              15/15   100.0%
+  hospital_name                  15/15   100.0%
+  diagnosis_extracted            15/15   100.0%
+  medications.count              15/15   100.0%
+  medications.name               52/52   100.0%
+  medications.insurance_code     52/52   100.0%
+  medications.dose_per_time      52/52   100.0%
+  medications.unit               52/52   100.0%
+  medications.daily_count        52/52   100.0%
+  medications.total_days         52/52   100.0%
+  medications.max_daily_count    52/52   100.0%
+  medications.as_needed          52/52   100.0%
+  medications.usage              52/52   100.0%
+  medications.route              52/52   100.0%
+  medications.dosage_form        52/52   100.0%
+  틀린 칸 0 = 빈칸 0 + 확인 표시 0 + 조용한 오류 0
+[PRESCRIPTION]
+  정리 성공                          15/15   100.0%
+  prescription_date              15/15   100.0%
+  hospital_name                  15/15   100.0%
+  diagnosis_extracted            15/15   100.0%
+  medications.count              15/15   100.0%
+  medications.name               48/52    92.3%
+  medications.insurance_code     52/52   100.0%
+  medications.dose_per_time      52/52   100.0%
+  medications.unit               52/52   100.0%
+  medications.daily_count        52/52   100.0%
+  medications.total_days         52/52   100.0%
+  medications.max_daily_count    52/52   100.0%
+  medications.as_needed          52/52   100.0%
+  medications.usage              52/52   100.0%
+  medications.route              52/52   100.0%
+  medications.dosage_form        52/52   100.0%
+  틀린 칸 4 = 빈칸 0 + 확인 표시 4 + 조용한 오류 0
+
+===== 소아 3차 (clova_responses_pediatric_3rd) =====
+
+[PILL_BAG]
+  정리 성공                          25/25   100.0%
+  prescription_date              25/25   100.0%
+  hospital_name                  25/25   100.0%
+  diagnosis_extracted            25/25   100.0%
+  medications.count              25/25   100.0%
+  medications.name               70/70   100.0%
+  medications.insurance_code     70/70   100.0%
+  medications.dose_per_time      70/70   100.0%
+  medications.unit               70/70   100.0%
+  medications.daily_count        70/70   100.0%
+  medications.total_days         70/70   100.0%
+  medications.max_daily_count    70/70   100.0%
+  medications.as_needed          70/70   100.0%
+  medications.usage              23/70    32.9%
+  medications.route              70/70   100.0%
+  medications.dosage_form        70/70   100.0%
+  틀린 칸 0 = 빈칸 0 + 확인 표시 0 + 조용한 오류 0
+[PRESCRIPTION]
+  정리 성공                          25/25   100.0%
+  prescription_date              25/25   100.0%
+  hospital_name                  25/25   100.0%
+  diagnosis_extracted            25/25   100.0%
+  medications.count              25/25   100.0%
+  medications.name               70/70   100.0%
+  medications.insurance_code     70/70   100.0%
+  medications.dose_per_time      70/70   100.0%
+  medications.unit               70/70   100.0%
+  medications.daily_count        70/70   100.0%
+  medications.total_days         70/70   100.0%
+  medications.max_daily_count    70/70   100.0%
+  medications.as_needed          70/70   100.0%
+  medications.usage              70/70   100.0%
+  medications.route              70/70   100.0%
+  medications.dosage_form        70/70   100.0%
+  틀린 칸 0 = 빈칸 0 + 확인 표시 0 + 조용한 오류 0
+
+===== 소아 5차 (clova_responses_pediatric_5th) =====
+
+[PILL_BAG]
+  정리 성공                          25/25   100.0%
+  prescription_date              25/25   100.0%
+  hospital_name                  25/25   100.0%
+  diagnosis_extracted            25/25   100.0%
+  medications.count              25/25   100.0%
+  medications.name               54/54   100.0%
+  medications.insurance_code     54/54   100.0%
+  medications.dose_per_time      54/54   100.0%
+  medications.unit               54/54   100.0%
+  medications.daily_count        54/54   100.0%
+  medications.total_days         54/54   100.0%
+  medications.max_daily_count    54/54   100.0%
+  medications.as_needed          54/54   100.0%
+  medications.usage              17/54    31.5%
+  medications.route              53/54    98.1%
+  medications.dosage_form        53/54    98.1%
+  틀린 칸 2 = 빈칸 2 + 확인 표시 0 + 조용한 오류 0
+[PRESCRIPTION]
+  정리 성공                          25/25   100.0%
+  prescription_date              24/25    96.0%
+  hospital_name                  25/25   100.0%
+  diagnosis_extracted            25/25   100.0%
+  medications.count              25/25   100.0%
+  medications.name               54/54   100.0%
+  medications.insurance_code     54/54   100.0%
+  medications.dose_per_time      54/54   100.0%
+  medications.unit               54/54   100.0%
+  medications.daily_count        52/54    96.3%
+  medications.total_days         53/54    98.1%
+  medications.max_daily_count    54/54   100.0%
+  medications.as_needed          52/54    96.3%
+  medications.usage              54/54   100.0%
+  medications.route              53/54    98.1%
+  medications.dosage_form        53/54    98.1%
+  틀린 칸 8 = 빈칸 4 + 확인 표시 4 + 조용한 오류 0
