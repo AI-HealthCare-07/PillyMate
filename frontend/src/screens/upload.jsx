@@ -76,12 +76,14 @@ function UploadForm({ go, back, onTab }) {
 
   // 읽는 중 화면에는 아이 번호와 종류만 넘기고, 사진·병명·특이사항은 그 화면이 작성 값에서 꺼내요.
   const read = () => go('reading', { childId: child, sourceType });
-  // 동의가 없으면(건강정보 동의 철회, 만 14세 이상 아이 본인 동의 없음) 새 처방을 올릴 수 없어요. 서버도 403으로 막아요.
+  // 동의가 없으면(건강정보 동의 철회, 법정대리인 확인 인증번호 미입력, 만 14세 이상 아이 본인 동의 없음) 새 처방을 올릴 수 없어요. 서버도 403으로 막아요.
   const consent = childInfo?.consent;
   const consentBlock = consent && !consent.can_register_prescription
     ? !consent.health_agreed
       ? `${childInfo.name}의 건강정보 처리 동의를 철회해서 처방을 올릴 수 없어요. 아이 정보 편집의 '동의 관리'에서 다시 동의해 주세요.`
-      : `${childInfo.name}는(은) 만 14세 이상이라 아이 본인의 동의가 필요해요. 아이 정보 편집의 '동의 관리'에서 '아이 동의 받기'를 눌러 주세요.`
+      : consent.guardian_confirm_required
+        ? `가입한 이메일로 받은 인증번호를 입력해야 ${childInfo.name}의 처방을 올릴 수 있어요. 아이 정보 편집의 '동의 관리'에서 입력하거나 다시 받아 주세요.`
+        : `${childInfo.name}는(은) 만 14세 이상이라 아이 본인의 동의가 필요해요. 아이 정보 편집의 '동의 관리'에서 '아이 동의 받기'를 눌러 주세요.`
     : '';
   const startReading = () => {
     if (consentBlock) {

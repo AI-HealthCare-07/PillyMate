@@ -14,14 +14,18 @@ from app.dtos.child_consents import (
     ChildConsentsResponse,
     ChildConsentState,
     ChildConsentTokenRequest,
+    GuardianCodeRequest,
+    GuardianCodeSentResponse,
     HealthConsentRequest,
 )
 from app.services.child_consents import (
     accept_consent_link,
     agree_health_again,
+    confirm_guardian_code,
     create_consent_link,
     list_consents,
     preview_consent_link,
+    send_guardian_code,
     withdraw_health_consent,
 )
 
@@ -73,3 +77,33 @@ async def accept_link(data: ChildConsentAcceptRequest) -> Response:
     """로그인 없이 — 아이 본인이 개인정보·건강정보 두 항목에 동의. 하나라도 빠지면 422."""
     await accept_consent_link(data.token, data.version, data.personal, data.health)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@child_consent_router.post(
+    "/children/{child_id}/guardian-code",
+    response_model=GuardianCodeSentResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        409: {"description": "만 14세 이상이거나 이미 확인함"},
+        429: {"description": "1분 안에 다시 요청함"},
+        503: {"description": "메일을 보내지 못함 (SMTP 설정 없음·발송 실패)"},
+    },
+)
+async def send_guardian_confirm_code(child: MyChild) -> GuardianCodeSentResponse:
+    """만 14세 미만 아이 법정대리인 확인 — 가입 이메일로 6자리 인증번호(10분)를 (다시) 보낸다. 예전 번호는 무효. 주보호자만."""
+    return await send_guardian_code(child)
+
+
+@child_consent_router.post(
+    "/children/{child_id}/guardian-code/confirm",
+    response_model=ChildConsentState,
+    status_code=status.HTTP_200_OK,
+    responses={
+        400: {"description": "번호가 틀림 (남은 횟수 안내)"},
+        409: {"description": "만 14세 이상이거나 이미 확인함"},
+        410: {"description": "번호가 만료됐거나 5번 틀려 무효"},
+    },
+)
+async def confirm_guardian_confirm_code(child: MyChild, data: GuardianCodeRequest) -> ChildConsentState:
+    """메일로 받은 인증번호를 넣는다. 맞으면 법정대리인 확인을 마치고 새 동의 상태를 돌려준다. 주보호자만."""
+    return await confirm_guardian_code(child, data.code)

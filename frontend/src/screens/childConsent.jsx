@@ -5,11 +5,12 @@ import { AppShell, Header } from '../components/ui/layout.jsx';
 import { CHILD_AGE_LIMIT, CONSENT_VERSION, CheckRow } from '../components/child/AddChildConsent.jsx';
 import { acceptChildConsent, previewChildConsent } from '../api/childConsents.js';
 import { shareTokenOf } from '../api/medicationRequests.js';
+import { LEGAL_REVIEW_NOTICE, PRIVACY_CONTACT_EMAIL } from '../data/privacy.js';
 
 /**
  * 만 14세 이상 아이 본인 동의 — 보호자가 만든 1회용 링크(/child-consent#토큰)로 로그인 없이 열어요.
  * 개인정보 수집·이용과 건강정보(민감정보) 처리를 따로 읽고 따로 체크해요(개인정보 보호법 제22조·제23조).
- * 문구는 보호자 동의(AddChildConsent.jsx)와 같은 내용을 아이가 읽기 쉽게 풀어 쓴 초안이에요. 바꾸면 CONSENT_VERSION도 올려 주세요.
+ * 문구는 보호자 동의(AddChildConsent.jsx)와 같은 내용을 아이가 읽기 쉽게 풀어 쓴 것이에요. 바꾸면 CONSENT_VERSION도 올려 주세요.
  * 만 14세 이상은 본인이 직접 열람·정정·삭제·처리정지·동의 철회를 요구할 수 있어서(제35조~제38조), 그 방법도 함께 알려요
  * (개인정보위 「아동·청소년 개인정보 보호 안내서」 2024.12., 5-1·5-3).
  */
@@ -30,7 +31,8 @@ const ITEMS = [
     lines: [
       ['처리하는 정보', '알레르기, 특이사항, 처방전(사진과 약 이름·먹는 법·병명·증상 메모), 약 먹은 기록'],
       ['쓰는 곳', '약 먹을 시간 알림, 처방에 맞춘 복약 가이드 만들기, 알레르기 주의 안내'],
-      ['외부 처리', '처방전 글자 읽기(OCR)와 복약 가이드 작성(AI)에 외부 서비스를 써요. 자세한 안내는 검토 뒤에 더해져요.'],
+      ['맡기는 곳', '처방전 글자 읽기는 네이버클라우드(CLOVA OCR)가 해요. 사진과 기록은 AWS 서울 서버에 저장해요.'],
+      ['외국으로 가는 정보', '복약 가이드와 챗봇 답은 미국 회사 Anthropic(Claude)이 만들어요. 이때 내 나이·체중·알레르기·약·병명·증상 메모·챗봇 질문을 암호화해서 보내요. 이름과 처방전 사진은 보내지 않아요.'],
       ['보관 기간', '처방전 사진은 내용을 확인하면 바로(확인하지 않으면 7일 뒤) 지워요. 나머지는 내 정보를 지우거나 탈퇴하면 바로 지워요.'],
     ],
   },
@@ -94,7 +96,6 @@ export function ChildConsentScreen() {
           {info.guardian_name} 님이 PillyMate에서 {info.child_name} 님의 약을 챙기고 있어요. 만 14세 이상(만 {CHILD_AGE_LIMIT}세 미만)은
           법에 따라 본인이 직접 동의해야 해요. 두 가지를 하나씩 읽고 체크해 주세요.
         </p>
-        <p className="text-13 text-faint">초안 · 법적 검토 전 문구예요.</p>
       </div>
       {ITEMS.map((item) => (
         <section key={item.key} className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4" aria-labelledby={`child-consent-${item.key}`}>
@@ -120,8 +121,9 @@ export function ChildConsentScreen() {
         <p>
           동의한 뒤에도 <b className="text-ink">내 정보를 보여 달라고, 고치거나 지워 달라고, 쓰지 말라고, 동의를 거둬 가겠다고</b> 언제든 요청할 수 있어요.
           보호자에게 말하거나 PillyMate 개인정보 담당자에게 직접 요청하면 10일 안에 처리해요.
+          {PRIVACY_CONTACT_EMAIL && <> 담당 이메일: <b className="text-ink">{PRIVACY_CONTACT_EMAIL}</b></>}
         </p>
-        <p className="text-12 text-faint">담당자 연락처는 아직 정해지지 않았어요(초안).</p>
+        <p className="text-12 text-faint">{LEGAL_REVIEW_NOTICE}</p>
       </div>
       {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{error}</p>}
       <Button className="w-full" disabled={!all || saving} onClick={submit}>{saving ? '보내는 중…' : '동의하기'}</Button>

@@ -6,6 +6,7 @@ import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Tag } from '../ui/misc.jsx';
 import { CONSENT_ITEMS, CONSENT_VERSION, CheckRow } from './AddChildConsent.jsx';
 import { agreeHealthConsent, childConsentPathOf, createChildConsentLink, withdrawHealthConsent } from '../../api/childConsents.js';
+import { GuardianCodeForm } from './GuardianCodeForm.jsx';
 
 /** '2026-12-31' → '12월 31일' */
 const monthDay = (iso) => {
@@ -19,6 +20,7 @@ const dateTime = (iso) =>
 
 /**
  * 아이 편집 화면의 '동의 관리' — 주보호자(OWNER)에게만 보여요.
+ * - 만 14세 미만 아이: 법정대리인 확인 — 가입 이메일로 받은 인증번호 입력(시행령 제17조의2)
  * - 만 14세 이상 아이: 아이 본인 동의 받기(1회용 링크. 문자는 보내지 않아요 — 복사해서 전하거나 이 기기에서 바로 열어요)
  * - 건강정보(민감정보) 동의 철회(제37조) — 철회하면 서버가 처방·가이드·복약 기록·투약의뢰서·알레르기·특이사항을 바로 지워요
  * - 철회한 뒤 다시 동의
@@ -35,6 +37,10 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
   if (child.role !== 'OWNER' || !state) return null;
 
   const needsChild = state.child_consent_required && !state.child_agreed;
+  const confirmed = async () => {
+    await onChanged();
+    setNotice('법정대리인 확인을 마쳤어요. 이제 처방을 올릴 수 있어요.');
+  };
   const withdraw = async () => {
     setBusy(true);
     setError('');
@@ -59,6 +65,12 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
           <span className="min-w-[150px]">건강정보(민감정보) 처리</span>
           {state.health_agreed ? <Tag tone="ok">동의함</Tag> : <Tag tone="danger">철회함</Tag>}
         </li>
+        {!state.child_consent_required && (
+          <li className="flex flex-wrap items-center gap-2">
+            <span className="min-w-[150px]">법정대리인 확인 (이메일 인증)</span>
+            {state.guardian_confirmed ? <Tag tone="ok">확인함</Tag> : <Tag tone="warn">확인 필요</Tag>}
+          </li>
+        )}
         {state.child_consent_required && (
           <li className="flex flex-wrap items-center gap-2">
             <span className="min-w-[150px]">아이 본인 동의 (만 14세 이상)</span>
@@ -75,6 +87,14 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
           지금까지의 기록은 그대로 볼 수 있어요.
         </p>
       )}
+      {state.guardian_confirm_required && (
+        <>
+          <p className="rounded-lg bg-mark-soft px-3.5 py-3 text-14 text-mark-ink">
+            {state.can_register_prescription ? '지금은 처방을 올릴 수 있지만, 법정대리인 확인을 해 두세요.' : <b>확인 전에는 새 처방을 올릴 수 없어요.</b>}
+          </p>
+          <GuardianCodeForm child={child} onConfirmed={confirmed} />
+        </>
+      )}
       {notice && <p role="status" className="rounded-lg bg-brand-soft px-3.5 py-3 text-14 font-medium text-brand">{notice}</p>}
       {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-3 text-14 font-medium text-danger">{error}</p>}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
@@ -85,7 +105,8 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
         <button
           type="button"
           onClick={() => { setNotice(''); setWithdrawAsk(true); }}
-          className="-ml-1 inline-flex min-h-11 items-center self-start rounded-md px-1 text-14 font-semibold text-danger hover:underline"
+          // 철회는 자주 누를 버튼이 아니라 눈에 덜 띄게 회색 글자로 둬요. 누르면 확인 창에서 빨간 버튼으로 한 번 더 물어요.
+          className="-ml-1 inline-flex min-h-11 items-center self-start rounded-md px-1 text-14 font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
         >
           건강정보 동의 철회하기
         </button>

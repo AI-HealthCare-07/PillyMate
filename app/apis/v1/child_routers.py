@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, BackgroundTasks, Response, status
 
 from app.dependencies.ownership import MyChild
 from app.dependencies.security import CurrentGuardian
 from app.dtos.children import ChildCreateRequest, ChildResponse, ChildUpdateRequest
+from app.services.child_consents import send_guardian_code_quietly
 from app.services.children import (
     child_response,
     create_child,
@@ -16,9 +17,17 @@ child_router = APIRouter(prefix="/children", tags=["children"])
 
 
 @child_router.post("", response_model=ChildResponse, status_code=status.HTTP_201_CREATED)
-async def register_child(guardian: CurrentGuardian, data: ChildCreateRequest) -> ChildResponse:
-    """3. 자녀 등록 — 보호자 동의(consent_agreed=true)가 있어야 하고, 만 19세 미만만 등록한다."""
-    return await child_response(await create_child(guardian, data))
+async def register_child(
+    guardian: CurrentGuardian, data: ChildCreateRequest, background: BackgroundTasks
+) -> ChildResponse:
+    """3. 자녀 등록 — 보호자 동의(consent_agreed=true)가 있어야 하고, 만 19세 미만만 등록한다.
+
+    만 14세 미만이면 응답을 보낸 뒤 가입 이메일로 법정대리인 확인 인증번호를 보낸다(시행령 제17조의2).
+    """
+    response = await child_response(await create_child(guardian, data))
+    if response.consent is not None and response.consent.guardian_confirm_required:
+        background.add_task(send_guardian_code_quietly, response.child_id)
+    return response
 
 
 @child_router.get("", response_model=list[ChildResponse], status_code=status.HTTP_200_OK)

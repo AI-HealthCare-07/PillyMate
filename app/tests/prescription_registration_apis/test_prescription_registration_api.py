@@ -55,9 +55,8 @@ async def make_child(email: str) -> Child:
 
     guardian = await Guardian.get(email=email)
     child = await Child.create(guardian=guardian, name="하윤", birth_date="2023-05-12", consent_agreed_at=now())
-    await record_guardian_consents(
-        child, guardian, "test"
-    )  # 등록 API와 같이 동의 기록을 남긴다 (없으면 처방 올리기 403)
+    # 등록 API와 같이 동의 기록을 남기고, 법정대리인 확인 메일도 확인한 것으로 둔다 (없으면 처방 올리기 403)
+    await record_guardian_consents(child, guardian, "test", confirmed=True)
     return child
 
 
