@@ -13,13 +13,18 @@ import { findSameChildren, parseBirth, sameIdentity, useSelectedChild } from '..
 import { todayKey, useRecords } from '../state/records.jsx';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest, useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { ChildConsentPanel } from '../components/child/ChildConsentPanel.jsx';
+import { GuardianCodeForm } from '../components/child/GuardianCodeForm.jsx';
 
 /** S-02 아이 목록 — 줄을 누르면 그 아이가 선택되고, 편집 버튼으로 아이 정보를 고쳐요. */
 export function ChildListScreen({ go, back, onTab }) {
   const { childList, childId: selected, selectChild, status, loadError, refreshChildren } = useSelectedChild();
   const addFlow = useAddChildConsent(go);
   // 아이를 삭제하고 돌아오면 무엇이 바뀌었는지 알려 줘요.
-  const notice = useLocation().state?.notice ?? '';
+  const { state: routeState } = useLocation();
+  const [notice, setNotice] = useState(routeState?.notice ?? '');
+  // 만 14세 미만 아이를 등록하고 오면 메일로 받은 인증번호를 바로 넣을 수 있게 창을 띄워요. 닫아도 '동의 관리'에서 넣을 수 있어요.
+  const [confirmId, setConfirmId] = useState(routeState?.confirmChildId ?? null);
+  const confirming = childList.find((c) => c.id === confirmId && c.consent?.guardian_confirm_required);
   // 로그인하면 이 화면으로 와요. 그때 로그인한 보호자의 자녀 목록을 서버에서 다시 받아요.
   useEffect(() => {
     refreshChildren();
@@ -101,6 +106,28 @@ export function ChildListScreen({ go, back, onTab }) {
         </Panel>
         <Button variant="secondary" className="w-full lg:w-auto lg:min-w-[200px] lg:self-start" onClick={addFlow.start}>아이 추가하기</Button>
         {addFlow.modal}
+        <Modal
+          open={Boolean(confirming)}
+          onClose={() => setConfirmId(null)}
+          title="법정대리인 확인"
+          description={confirming ? `${confirming.name}를(을) 등록했어요. 메일로 받은 인증번호를 넣으면 처방을 올릴 수 있어요.` : ''}
+          className="max-w-[480px]"
+        >
+          {confirming && (
+            <div className="flex flex-col gap-3 p-5">
+              <GuardianCodeForm
+                child={confirming}
+                justSent
+                onConfirmed={async () => {
+                  await refreshChildren();
+                  setConfirmId(null);
+                  setNotice(`${confirming.name}의 법정대리인 확인을 마쳤어요. 이제 처방을 올릴 수 있어요.`);
+                }}
+              />
+              <p className="text-13 text-muted">지금 하지 않아도 돼요. 나중에 아이 정보 편집의 '동의 관리'에서 입력할 수 있어요.</p>
+            </div>
+          )}
+        </Modal>
       </Body>
     </AppShell>
   );
@@ -111,7 +138,9 @@ function ConsentNotice({ consent }) {
   if (!consent) return null;
   let text = '';
   if (!consent.health_agreed) text = '건강정보 동의 철회됨 · 처방을 올릴 수 없어요';
-  else if (consent.child_consent_required && !consent.child_agreed) {
+  else if (consent.guardian_confirm_required) {
+    text = consent.can_register_prescription ? '법정대리인 확인 필요 · 메일 인증번호' : '메일 인증번호를 입력해 주세요 · 처방을 올릴 수 없어요';
+  } else if (consent.child_consent_required && !consent.child_agreed) {
     text = consent.can_register_prescription && consent.grace_until
       ? `아이 본인 동의 필요 · ${Number(consent.grace_until.slice(5, 7))}월 ${Number(consent.grace_until.slice(8, 10))}일까지`
       : '아이 본인 동의 필요 · 처방을 올릴 수 없어요';
@@ -355,9 +384,11 @@ export function ChildAddScreen(props) {
       return;
     }
     // POST /api/v1/children — 성공했을 때만 목록에 넣어요. 실패하면 폼이 서버 문구를 보여 줘요. 동의 시각은 서버가 남겨요.
-    await addChild(request);
+    const added = await addChild(request);
+    // 만 14세 미만이면 서버가 가입 이메일로 인증번호를 보내요. 목록 화면에서 번호를 넣는 창을 바로 띄워요.
+    const next = added.consent?.guardian_confirm_required ? { confirmChildId: added.id } : undefined;
     // 등록을 마치면 이 화면을 기록에서 바꿔치기해서, 받은 동의도 함께 사라져요.
-    props.go('children', undefined, { replace: true });
+    props.go('children', next, { replace: true });
   };
   // 등록을 취소하면 이번 동의를 지우고 돌아가요. 앞으로 가기로 다시 들어와도 동의 팝업부터 다시 받아요.
   const cancel = (fallback) => {

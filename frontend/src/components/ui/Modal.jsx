@@ -28,7 +28,7 @@ export function Modal({ open, onClose, title, description, children, className =
         aria-labelledby={`${id}-title`}
         aria-describedby={shown.description ? `${id}-desc` : undefined}
         // 모바일은 아래에서 살짝 올라오는 바텀시트, 넓은 화면은 가운데에서 살짝 커지며 나타나요.
-        className={`relative flex max-h-[92dvh] ${closing ? 'animate-sheet-out sm:animate-pop-out' : 'animate-sheet-in sm:animate-pop-in'} w-full max-w-[560px] flex-col overflow-hidden rounded-t-2xl bg-surface pb-[env(safe-area-inset-bottom)] shadow-raised sm:max-h-full sm:rounded-2xl sm:pb-0 ${className}`}
+        className={`relative flex max-h-[92dvh] ${closing ? 'animate-sheet-out sm:animate-pop-out' : 'animate-sheet-in sm:animate-pop-in'} w-full max-w-[560px] flex-col overflow-hidden rounded-t-2xl bg-surface text-left pb-[env(safe-area-inset-bottom)] shadow-raised sm:max-h-full sm:rounded-2xl sm:pb-0 ${className}`}
       >
         <div className="flex items-center gap-2 border-b border-line py-2.5 pl-5 pr-2">
           <div className="flex min-w-0 flex-1 flex-col">

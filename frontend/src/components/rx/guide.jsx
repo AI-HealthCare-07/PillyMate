@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { AlertTriangle, Bell, BellOff, Check, Clock, ExternalLink, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
 import { Avatar, Switch } from '../ui/misc.jsx';
 import { GenderMark } from '../child/gender.jsx';
 import { NO_ALARM_SLOTS, dateParts, fromKey, hhmm, todayKey } from '../../state/records.jsx';
@@ -642,14 +642,17 @@ export function TodayChecklist({ items }) {
 
 /**
  * 참고한 자료 — 서버 sources 그대로(제목·주소). 질병관리청 원문은 제목에 '공공누리 제4유형, 원문 인용'이 들어 있어요.
- * 가이드 탭과 상관없이 늘 보여요(출처 표시 의무).
+ * 가이드 탭과 상관없이 늘 있어요(출처 표시 의무). 화면이 길어지지 않게 평소엔 접어 두고 '출처 보기'를 누르면 펼쳐져요.
  */
 export function GuideSources({ sources }) {
   if (!sources?.length) return null;
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-14 font-semibold text-muted">출처</h2>
-      <ul className="flex flex-col gap-1.5">
+    <details className="group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-14 font-semibold text-muted [&::-webkit-details-marker]:hidden">
+        출처 보기
+        <ChevronDown size={16} className="transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <ul className="mt-1 flex flex-col gap-1.5">
         {sources.map((s) => (
           <li key={s.id} className="flex items-start gap-2 text-13 text-muted">
             <span aria-hidden className="mt-[8px] size-[4px] shrink-0 rounded-full bg-edge" />
@@ -665,7 +668,7 @@ export function GuideSources({ sources }) {
           </li>
         ))}
       </ul>
-    </section>
+    </details>
   );
 }
 

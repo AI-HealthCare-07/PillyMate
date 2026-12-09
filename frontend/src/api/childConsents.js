@@ -61,3 +61,16 @@ export const acceptChildConsent = (token, version, { personal, health }) =>
   request('/child-consents/accept', { method: 'POST', body: { token, version, personal, health }, auth: false, fallback: '동의를 저장하지 못했어요. 다시 시도해 주세요.' });
 
 export const childConsentPathOf = (token) => `${CHILD_CONSENT_PAGE_PATH}#${encodeURIComponent(token)}`;
+
+/**
+ * 만 14세 미만 아이 법정대리인 확인 — 가입 이메일로 받은 6자리 인증번호(OTP, 10분, 5번 틀리면 무효).
+ * 아이를 등록하면 서버가 번호를 한 번 보내요. 로그인한 주보호자가 앱에서 번호를 넣어요.
+ */
+
+/** 인증번호 (다시) 받기 { sent_to: 'ab***@naver.com', expires_at } — 예전 번호는 무효, 1분에 한 번(429). */
+export const sendGuardianCode = (childId) =>
+  request(`${childPath(childId)}/guardian-code`, { method: 'POST', fallback: '인증번호를 보내지 못했어요. 잠시 후 다시 시도해 주세요.' });
+
+/** 인증번호 확인 — 맞으면 새 동의 상태를 돌려받아요. 틀리면 남은 횟수를 담은 문구가 와요. */
+export const confirmGuardianCode = (childId, code) =>
+  request(`${childPath(childId)}/guardian-code/confirm`, { method: 'POST', body: { code }, fallback: '인증번호를 확인하지 못했어요. 다시 시도해 주세요.' });
