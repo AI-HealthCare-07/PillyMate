@@ -172,6 +172,7 @@ class PermitDrugName:
     strength: tuple[float, str | None] | None
     edi_codes: tuple[str, ...]
     class_name: str | None
+    official_form: str | None = None  # 심평원 투여경로·제형 ('내복 LQ'). 소아 다빈도 성분 품목만 있다
 
 
 @dataclass(frozen=True)
@@ -195,6 +196,22 @@ class PermitDrugNameDictionary:
         self._prefix_index = {}
         self._strength_index = None
         self._product_words = None
+        self._by_key = None
+
+    def official_forms(self, name, insurance_code=None):
+        """보험코드(있으면) 또는 이름이 똑같은 품목들의 심평원 투여경로·제형 집합. 모르는 품목이 섞이면 빈 집합.
+
+        보험코드로 찾은 품목이 있으면 그것만 본다. 이름은 글자가 같은 것만 (비슷한 이름으로 짐작하지 않는다).
+        """
+        items = self.by_edi.get(insurance_code or "", [])
+        if not items:
+            if self._by_key is None:
+                self._by_key = defaultdict(list)
+                for key, entry in zip(self.keys, self.entries, strict=True):
+                    self._by_key[key].append(entry)
+            items = self._by_key.get(compare_key(name or ""), [])
+        forms = {item.official_form for item in items}
+        return set() if not forms or None in forms else forms
 
     def prefixes(self, length):
         """사전 이름 앞 length글자 → 그 품목들. 길이마다 한 번만 만든다."""
@@ -391,6 +408,7 @@ def load_permit_drug_names(path=DICTIONARY_PATH):
                 strength=parse_strength(row["strength"]),
                 edi_codes=tuple(row["edi_codes"].split()),
                 class_name=row["class_name"] or None,
+                official_form=row.get("official_form") or None,
             )
             for row in csv.DictReader(f)
         ]
@@ -399,6 +417,11 @@ def load_permit_drug_names(path=DICTIONARY_PATH):
 @lru_cache(maxsize=1)
 def default_dictionary():
     return PermitDrugNameDictionary(load_permit_drug_names())
+
+
+def official_forms_of(name, insurance_code=None):
+    """PermitDrugNameDictionary.official_forms를 기본 사전으로."""
+    return default_dictionary().official_forms(name, insurance_code)
 
 
 def correct_drug_name(name, insurance_code=None):

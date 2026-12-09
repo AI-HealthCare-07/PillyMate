@@ -40,7 +40,7 @@ OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절:
 import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
-from ocr.drug_name_spelling_correction import correct_drug_name, format_strength
+from ocr.drug_name_spelling_correction import correct_drug_name, format_strength, official_forms_of
 from ocr.ocr_confidence_policy import (
     CORRECTED_NAME_CONFIDENCE,
     RECEIPT_TABLE_CONFIDENCE,
@@ -66,7 +66,8 @@ DOSAGE_FORM_PATTERNS = (
     # '건조사립'은 OCR이 '건조시럽'을 잘못 읽은 글자다.
     ("DRY_SYRUP", re.compile(r"건조\s*[시사][럽럼립]|드라이\s*시[럽럼]")),
     ("CAPSULE", re.compile(r"캡슐")),
-    # '내복액'은 먹는 물약. '~액'으로만 끝나는 이름(세노바액·씨잘액)은 짐작하지 않고 None으로 둔다.
+    # '내복액'은 먹는 물약. '~액'으로만 끝나는 이름(세노바액·씨잘액)은 짐작하지 않고 None으로 둔다
+    # (심평원 공식 제형이 내복 액제인 품목만 official_dosage_form이 SYRUP으로 정한다).
     ("SYRUP", re.compile(r"시[럽럼]|현탁|내용액|내복액")),
     ("POWDER", re.compile(r"\d산$|산$|세립|과립|가루|산제")),
     ("TABLET", re.compile(r"정(?:제|\d|$)")),
@@ -186,6 +187,21 @@ def infer_dosage_form(name, *hints):
         if form:
             return form
     return None
+
+
+# 심평원 주성분코드 제형 중 먹는 물약: 액제(LQ)·시럽제(SY)·현탁액제(SS). DB 제형 목록에 액제가 없어 SYRUP으로 묶는다.
+ORAL_LIQUID_OFFICIAL_FORMS = frozenset({"내복 LQ", "내복 SY", "내복 SS"})
+
+
+def official_dosage_form(name, insurance_code=None):
+    """이름으로 제형을 못 정한 약을 공식 제형으로 정한다. 보험코드나 똑같은 허가 이름의 품목이 모두 먹는 물약이면 SYRUP.
+
+    '케프라액'(레비티라세탐, 심평원 488530ALQ)처럼 '~액'으로만 끝나는 이름은 먹는 약인지 바르는·들이마시는 약인지
+    이름으로는 알 수 없다(보령뮤코미스트액은 외용 액제). 그래서 짐작하지 않고 허가 사전의 official_form만 본다.
+    공식 제형이 없는 품목(소아 다빈도 표 밖)은 None으로 둔다.
+    """
+    forms = official_forms_of(display_drug_name(name), insurance_code)
+    return "SYRUP" if forms and forms <= ORAL_LIQUID_OFFICIAL_FORMS else None
 
 
 def infer_route(dosage_form, *texts):
@@ -418,7 +434,7 @@ def format_prescription_medication(drug):
     usage = clean_usage(drug.get("용법"))
     insurance_code = drug.get("코드")
     form_name = name_with_corrected_spelling(name, insurance_code)
-    dosage_form = infer_dosage_form(form_name)
+    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name, insurance_code)
     # 이름으로 못 정했는데 용법에 '가글·흡입·바르기' 같은 말이 있으면 바르거나 뿌리는 약(ETC)으로 본다.
     # 예: '헥사메딘액0.12%' + '양치 후 30초 가글 후 뱉음' → ETC, 경로는 아래 infer_route가 용법을 보고 EXTERNAL.
     # 용법 전체로 제형을 찾으면 '1정' 같은 글자가 정제로 잘못 잡히므로 외용 표현만 본다.
@@ -475,7 +491,7 @@ def format_bag_guide_medication(drug, taking_time):
     name = drug.get("명칭")
     category, looks = drug.get("분류"), drug.get("성상")
     form_name = name_with_corrected_spelling(name)
-    dosage_form = infer_dosage_form(form_name, category, looks)
+    dosage_form = infer_dosage_form(form_name, category, looks) or official_dosage_form(form_name)
     route = infer_route(dosage_form, form_name, category, looks)
     amount = drug.get("1회용량")
     as_needed = bool(drug.get("필요시"))
@@ -564,7 +580,7 @@ def format_bag_receipt_medication(drug):
     """
     name = drug.get("명칭")
     form_name = name_with_corrected_spelling(name)
-    dosage_form = infer_dosage_form(form_name)
+    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name)
     confidence = drug.get("신뢰도")
     confidence = RECEIPT_TABLE_CONFIDENCE if confidence is None else min(confidence, RECEIPT_TABLE_CONFIDENCE)
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}

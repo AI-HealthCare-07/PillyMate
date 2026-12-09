@@ -218,6 +218,38 @@ def test_eye_drop_typo_is_corrected_before_dosage_form_is_decided():
     assert medication["confidence"] == CORRECTED_NAME_CONFIDENCE
 
 
+def test_liquid_named_only_with_aek_is_oral_syrup_when_official_form_says_oral_liquid():
+    """'~액'으로만 끝나는 이름은 짐작하지 않지만, 심평원 공식 제형이 내복 액제면 먹는 물약(SYRUP)이다 (5차 rx5_11).
+    DB 제형 목록에 액제가 없어 시럽·액제·현탁액을 SYRUP으로 묶는다."""
+    drug = {"코드": "654100132", "명칭": "케프라액(레비티라세탐)/mL", "1회투약량": 3, "1일투여횟수": 2,
+            "총투약일수": 28, "용법": "->아침·저녁 12시간 간격", "신뢰도": 0.95}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert (medication["dosage_form"], medication["route"], medication["unit"]) == ("SYRUP", "ORAL", "mL")
+
+
+def test_bag_liquid_without_code_uses_official_form_by_name():
+    """약봉투에는 보험코드가 없어 허가 이름으로 찾는다 (5차 bag5_11)."""
+    drug = {"명칭": "케프라액", "분류": "항경련제", "성상": "무색~연황갈색 투명한 액", "복용법": "3mL씩2회28일분",
+            "1회용량": 3, "단위": "mL", "1일횟수": 2, "일수": 28, "신뢰도": 0.99}  # fmt: skip
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert (medication["dosage_form"], medication["route"]) == ("SYRUP", "ORAL")
+
+
+def test_liquid_with_official_external_form_is_not_made_oral():
+    """공식 제형이 외용 액제(흡입용 아세틸시스테인)면 먹는 약으로 바꾸지 않는다."""
+    drug = {"코드": "641901241", "명칭": "보령뮤코미스트액(아세틸시스테인)/4mL", "1회투약량": 1,
+            "1일투여횟수": 2, "총투약일수": 3, "용법": "->네뷸라이저", "신뢰도": 0.95}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["dosage_form"] != "SYRUP"
+    assert medication["route"] != "ORAL"
+
+
 # ------------------------------------------------------------------ S-04 확인 근거 (2026-12-03)
 
 

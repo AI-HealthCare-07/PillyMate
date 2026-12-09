@@ -50,6 +50,40 @@ def test_reads_drug_table_when_header_has_stray_punctuation():
     ]
 
 
+def _misread_at(fields, y, misread):
+    """y줄에 있는 상자 중 misread의 글자를 CLOVA가 잘못 읽은 글자로 바꾼다."""
+    return [
+        {**f, "inferText": misread.get(f["inferText"], f["inferText"])}
+        if f["boundingPoly"]["vertices"][0]["y"] == y
+        else f
+        for f in fields
+    ]
+
+
+def test_reads_issue_date_when_ocr_puts_dot_after_month():
+    """CLOVA가 '12월'을 '12.월'로 읽어도 교부일을 읽는다 (5차 rx5_07)."""
+    fields = _misread_at(fake_prescription_fields(), 130, {"11": "11."})
+
+    assert prescription_parser.parse(fields)["교부일"] == "2026-11-12"
+
+
+def test_reads_whole_number_cells_when_ocr_puts_dot_after_number():
+    """CLOVA가 총투약일수 '5'를 '5.'로 읽어도 숫자로 읽는다 (5차 rx5_10). 하루 횟수도 같다."""
+    fields = _misread_at(fake_prescription_fields(), 510, {"3": "3.", "5": "5."})
+
+    first = prescription_parser.parse(fields)["처방의약품"][0]
+
+    assert (first["1일투여횟수"], first["총투약일수"]) == (3, 5)
+    assert isinstance(first["총투약일수"], int)
+
+
+def test_dose_with_dot_after_number_stays_empty():
+    """1회투약량은 소수가 잘렸을 수 있어('4.2' → '4.') 점 뒤가 비면 읽지 않는다 (S-04 '비어 있음')."""
+    fields = _misread_at(fake_prescription_fields(), 510, {"4.2": "4."})
+
+    assert prescription_parser.parse(fields)["처방의약품"][0]["1회투약량"] is None
+
+
 def test_empty_fields_give_none():
     assert prescription_parser.parse([]) is None
 
