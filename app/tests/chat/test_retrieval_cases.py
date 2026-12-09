@@ -9,7 +9,7 @@ from pathlib import Path
 
 from evals.chat.run import _passages
 
-CASES = json.loads((Path(__file__).parents[3] / "evals" / "chat" / "retrieval_cases.json").read_text())
+CASES = json.loads((Path(__file__).parents[3] / "evals" / "chat" / "retrieval_cases.json").read_text(encoding="utf-8"))
 
 
 def test_ids_unique_and_kinds_known():
@@ -17,8 +17,8 @@ def test_ids_unique_and_kinds_known():
     assert len(ids) == len(set(ids))
     assert {c.get("kind", "direct") for c in CASES} <= {"direct", "paraphrase", "no_answer"}
     for c in CASES:
-        # 정답 없는 질문으로 표시했으면 정답 문단이 없어야 하고, 그 반대도 마찬가지
-        assert (c.get("kind") == "no_answer") <= (not c["expected_passage_ids"]), c["id"]
+        # 정답 없는 질문은 no_answer로 표시하고, no_answer면 정답 문단이 없어야 한다 (양방향)
+        assert (c.get("kind") == "no_answer") == (not c["expected_passage_ids"]), c["id"]
         assert (c.get("kind") == "paraphrase") <= bool(c["expected_passage_ids"]), c["id"]
 
 
