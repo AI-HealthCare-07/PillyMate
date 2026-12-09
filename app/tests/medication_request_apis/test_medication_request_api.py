@@ -11,6 +11,7 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.models.children import Child
+from app.models.medication_requests import MedicationRequest
 from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
 from app.services.medication_request import build_item, dose_text
@@ -86,6 +87,8 @@ def test_storage_only_from_printed_text() -> None:
     assert build_item(med(usage="1일 3회 식후, 냉장보관"), START).storage == "냉장보관"
     assert build_item(med(storage="실온 보관"), START).storage == "실온 보관"
     assert build_item(med(), START).storage is None
+    # 교사에게 가는 의뢰서에 '냉장보관'으로 뜻이 반대로 나가지 않는다 (#127 리뷰)
+    assert build_item(med(usage="1일 3회 식후, 냉장보관하지 마세요"), START).storage == "냉장 금지"
 
 
 def test_unknown_form_and_days_stay_null() -> None:
@@ -140,16 +143,35 @@ class TestMedicationRequestAPI(TestCase):
     async def test_fills_form_from_confirmed_prescription(self) -> None:
         headers = await login("request@example.com")
         child = await make_child("request@example.com")  # 2023-05-12생
-        child.daycare_class = "햇살반"
-        await child.save()
         prescription = await make_confirmed(child)
+        url = f"/prescriptions/{prescription.id}/medication-request?request_date=2026-12-08"
 
-        response = await get(f"/prescriptions/{prescription.id}/medication-request?request_date=2026-12-08", headers)
+        first = (await get(url, headers)).json()
+        # 반 이름은 아이 정보에 저장하지 않는다. 처음 쓰는 의뢰서는 빈칸
+        assert (first["child"]["daycare_name"], first["child"]["daycare_class"]) == (None, None)
+
+        # 지난번에 보낸 의뢰서의 어린이집·반을 미리 채운다
+        await MedicationRequest.create(
+            child=child,
+            request_date=START,
+            daycare_name="해님어린이집",
+            class_name="햇살반",
+            symptom="기침",
+            guardian_name="김보호",
+            guardian_phone="01012345678",
+            guardian_signature="data:image/png;base64,AAAA",
+        )
+        response = await get(url, headers)
 
         assert response.status_code == status.HTTP_200_OK
         body = response.json()
         assert body["suggested"] is True
-        assert body["child"] == {"name": "하윤", "age_text": "3세 6개월", "daycare_class": "햇살반"}
+        assert body["child"] == {
+            "name": "하윤",
+            "age_text": "3세 6개월",
+            "daycare_name": "해님어린이집",
+            "daycare_class": "햇살반",
+        }
         assert body["guardian"]["name"] == "김보호"
         assert body["symptoms"] == "기침, 콧물"
         assert body["period"] == {"start": "2026-12-08", "end": "2026-12-10"}

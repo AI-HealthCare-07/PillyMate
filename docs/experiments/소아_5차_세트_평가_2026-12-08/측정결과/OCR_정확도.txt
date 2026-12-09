@@ -1,0 +1,107 @@
+bag5_02_scan:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '필요시' (정답 None)
+bag5_03_photo:
+    medications.usage: '식후 30분' (정답 None)
+bag5_05_scan:
+    medications.usage: '적당량' (정답 None)
+    medications.usage: '적당량' (정답 None)
+bag5_06_photo:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '필요시' (정답 None)
+bag5_07_photo:
+    medications.usage: '적당량' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+bag5_08_photo:
+    medications.usage: '식후 30분' (정답 None)
+bag5_09_photo:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '필요시' (정답 None)
+bag5_10_photo:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '필요시' (정답 None)
+bag5_11_scan:
+    medications.route: None (정답 'ORAL')
+    medications.dosage_form: None (정답 'SYRUP')
+bag5_12_scan:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+bag5_14_scan:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '필요시' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+bag5_16_scan:
+    medications.usage: '필요시' (정답 None)
+bag5_18_photo:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+bag5_19_scan:
+    medications.usage: '적당량' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+bag5_20_photo:
+    medications.usage: '식전 30분' (정답 None)
+bag5_21_scan:
+    medications.usage: '식전 30분' (정답 None)
+    medications.usage: '필요시' (정답 None)
+bag5_22_scan:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+bag5_23_photo:
+    medications.usage: '식후 30분' (정답 None)
+    medications.usage: '식후 30분' (정답 None)
+bag5_24_scan:
+    medications.usage: '필요시' (정답 None)
+    medications.usage: '필요시' (정답 None)
+bag5_25_photo:
+    medications.usage: '식후 30분' (정답 None)
+rx5_07_photo:
+    prescription_date: None (정답 '2026-12-06')
+rx5_10_scan:
+    medications.total_days: None (정답 3)
+rx5_11_photo:
+    medications.route: None (정답 'ORAL')
+    medications.dosage_form: None (정답 'SYRUP')
+rx5_21_scan:
+    medications.daily_count: 3 (정답 None)
+    medications.as_needed: False (정답 True)
+rx5_24_photo:
+    medications.daily_count: 3 (정답 None)
+    medications.as_needed: False (정답 True)
+
+[PILL_BAG]
+  정리 성공                          25/25   100.0%
+  prescription_date              25/25   100.0%
+  hospital_name                  25/25   100.0%
+  diagnosis_extracted            25/25   100.0%
+  medications.count              25/25   100.0%
+  medications.name               54/54   100.0%
+  medications.insurance_code     54/54   100.0%
+  medications.dose_per_time      54/54   100.0%
+  medications.unit               54/54   100.0%
+  medications.daily_count        54/54   100.0%
+  medications.total_days         54/54   100.0%
+  medications.max_daily_count    54/54   100.0%
+  medications.as_needed          54/54   100.0%
+  medications.usage              17/54    31.5%
+  medications.route              53/54    98.1%
+  medications.dosage_form        53/54    98.1%
+[PRESCRIPTION]
+  정리 성공                          25/25   100.0%
+  prescription_date              24/25    96.0%
+  hospital_name                  25/25   100.0%
+  diagnosis_extracted            25/25   100.0%
+  medications.count              25/25   100.0%
+  medications.name               54/54   100.0%
+  medications.insurance_code     54/54   100.0%
+  medications.dose_per_time      54/54   100.0%
+  medications.unit               54/54   100.0%
+  medications.daily_count        52/54    96.3%
+  medications.total_days         53/54    98.1%
+  medications.max_daily_count    54/54   100.0%
+  medications.as_needed          52/54    96.3%
+  medications.usage              54/54   100.0%
+  medications.route              53/54    98.1%
+  medications.dosage_form        53/54    98.1%

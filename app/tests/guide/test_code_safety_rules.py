@@ -203,3 +203,19 @@ def test_allergy_support_ignores_drug_name_prefix_words():
     refs = {1: "성분: saccharomyces boulardii 효능: 장을 편하게 해요."}
     out = service.drop_unsupported_allergy_reasons({"medications": cards}, ["사카로스"], refs, set())
     assert out["medications"][0]["pharmacist_check"] == {"needed": False, "reason": None}
+
+
+def test_unsure_fridge_sentence_is_dropped_for_printed_fridge():
+    """용법에 '냉장보관'이 인쇄된 약: '냉장 보관하지 않…' 문장은 금지 쪽으로 읽어 뺀다 (HEAD 동작 유지, Task 3 재리뷰).
+
+    약봉투 카드는 확실한 금지만 붙이지만(좁게), 가이드 문장 검사는 확실하지 않으면 빼야 안전하다(넓게).
+    """
+    card = _card(how_to_give=[
+        "식후에 먹여요.",
+        "냉장 보관하지 않아도 돼요.",
+        "냉장 보관하지 않고 실온에 둬요.",
+        "냉장고에 보관해요.",
+    ])  # fmt: skip
+    meds = [{"medication_id": 1, "storage": "냉장보관", "storage_from_usage": True}]
+    out = service.drop_storage_sentences_unlike_usage({"medications": [card]}, meds)
+    assert out["medications"][0]["how_to_give"] == ["식후에 먹여요.", "냉장고에 보관해요."]

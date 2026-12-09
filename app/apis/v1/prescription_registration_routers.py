@@ -11,7 +11,9 @@ from app.dtos.prescription_registration import (
     OcrConfidenceJudgement,
     PrescriptionRegistrationResponse,
 )
+from app.models.children import Child
 from app.models.prescriptions import SourceType
+from app.services.child_consents import ensure_can_register_prescription
 from app.services.pill_bag_attach import PillBagConflictError, PillBagNoMatchError, attach_pill_bag
 from app.services.prescription_query import get_prescription_detail, to_registered_medication
 from app.services.prescription_registration import (
@@ -32,6 +34,7 @@ OCR_LOW_CONFIDENCE_CODE = "OCR_LOW_CONFIDENCE"
     response_model=PrescriptionRegistrationResponse,
     status_code=status.HTTP_201_CREATED,
     responses={
+        403: {"description": "건강정보 동의 철회, 만 14세 이상 아이 본인 동의 없음"},
         422: {"description": "사진 형식·용량 오류, 또는 신뢰도가 낮아 다시 찍어야 함 (code: OCR_LOW_CONFIDENCE)"},
         502: {"description": "OCR 실패·시간 초과"},
     },
@@ -50,6 +53,8 @@ async def create_prescription(
     `422 {"detail": ..., "code": "OCR_LOW_CONFIDENCE"}`로 다시 찍기를 요청한다.
     """
     child = await get_my_child_or_404(child_id, guardian)
+    # 건강정보 동의(철회 안 함)와 만 14세 이상 아이 본인 동의가 있어야 새 처방을 올린다 — 사진을 읽기 전에 막는다
+    await ensure_can_register_prescription(child)
     data = await image.read()
 
     try:
@@ -94,6 +99,7 @@ async def create_prescription(
     response_model=PillBagAttachResponse,
     status_code=status.HTTP_200_OK,
     responses={
+        403: {"description": "건강정보 동의 철회, 만 14세 이상 아이 본인 동의 없음"},
         404: {"description": "없거나 내 처방전이 아님"},
         409: {"description": "약봉투로 올린 처방, 확인을 마친 처방, 약봉투를 이미 더한 처방"},
         422: {
@@ -112,6 +118,8 @@ async def add_pill_bag(
     1회 양·일수는 짝짓는 순서만 정한다. 두 문서 값이 다르면 바꾸지 않고 `matched[].mismatched`로 알려 준다.
     OCR 오독일 수도 있는 짝은 채우지 않고 `needs_check`로, 처방전에 없는 약은 `unmatched_bag_names`로 알려 준다.
     """
+    # 약봉투도 새 건강정보라 처방 올리기와 같은 동의 확인을 한다
+    await ensure_can_register_prescription(await Child.get(id=prescription.child_id))  # type: ignore[attr-defined]
     data = await image.read()
     try:
         result = await attach_pill_bag(prescription, data, image.content_type or "")

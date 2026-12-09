@@ -8,12 +8,13 @@
 // - 병명은 문서에 넣지 않아요(증상은 보호자가 직접 적어요). 교사에게는 아이 이름과 의뢰서 내용만 보여요.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Smartphone } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Smartphone } from 'lucide-react';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import {
-  createMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, sharePathOf, shareTokenOf, shareUrlOf, submitSharedResult,
+  createMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, sharePathOf, stopMedicationRequestShare, shareTokenOf, shareUrlOf, submitSharedResult,
 } from '../api/medicationRequests.js';
 import { dateParts, hhmm, shiftDays, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -24,6 +25,11 @@ const NEED = '확인 필요';
 const STATUS_LABEL = { given: '투약 완료', partial: '일부 투약', not: '미투약' };
 const RESULT_KEY = { GIVEN: 'given', PARTIAL: 'partial', NOT_GIVEN: 'not' };
 const RESULT_VALUE = { given: 'GIVEN', partial: 'PARTIAL', not: 'NOT_GIVEN' };
+/** 한국 시간 오늘(YYYY-MM-DD)과 지금(HH:MM). 교사 화면은 기록 Provider 밖이라 따로 구해요. 서버도 같은 기준으로 한 번 더 막아요. */
+const kstToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+const kstNowHHMM = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+/** 공유 링크 마감(투약일 다음 날 23:59)이 지났는지 */
+const isPast = (iso) => Boolean(iso) && new Date(iso).getTime() < Date.now();
 const fullDate = (key) => { const p = dateParts(key); return `${p.year}년 ${p.month}월 ${p.day}일 (${p.weekday})`; };
 const shortDate = (key) => { const p = dateParts(key); return `${p.month}월 ${p.day}일 (${p.weekday})`; };
 const isAsNeededUsage = (usage) => /열|필요|아플|통증/.test(usage ?? '');
@@ -47,8 +53,11 @@ function fromServer(r) {
     guardian: r.guardian_name,
     phone: (r.guardian_phone ?? '').replace(/^(01\d)(\d{3,4})(\d{4})$/, '$1-$2-$3'), // 서버는 숫자만 저장해요
     sign: r.guardian_signature,
-    status: confirmed ? 'done' : 'requested',
+    // 결과 없이 링크 마감이 지나면 '링크 만료' — 확인 대기와 나누고, 미투약으로 보지 않아요.
+    status: confirmed ? 'done' : isPast(r.share_expires_at) ? 'expired' : 'requested',
     shareExpiresAt: r.share_expires_at ?? null,
+    // 보호자가 공유를 멈췄는지(교사 화면 응답에는 없어요 → 살아 있는 링크로 봐요)
+    shareActive: r.share_active ?? true,
     items: r.items.map((it) => ({
       key: String(it.item_id),
       itemId: it.item_id,
@@ -73,6 +82,13 @@ function fromServer(r) {
   };
 }
 
+/** 결과 문장 — 0개인 결과는 빼고 이어 써요. '맡긴 3개 중 2개는 먹였고, 1개는 못 먹였어요.' */
+function resultSentence(s) {
+  if (!s.not && !s.partial) return `맡긴 약 ${s.total}개를 모두 먹였어요.`;
+  const parts = [[s.given, '먹였고', '먹였어요'], [s.partial, '일부만 먹였고', '일부만 먹였어요'], [s.not, '못 먹였고', '못 먹였어요']].filter(([n]) => n);
+  return `맡긴 ${s.total}개 중 ${parts.map(([n, mid, end], i) => `${n}개는 ${i === parts.length - 1 ? end : mid}`).join(', ')}.`;
+}
+
 function resultSummary(req) {
   if (!req?.result) return null;
   const s = { given: 0, partial: 0, not: 0, total: req.items.length };
@@ -80,15 +96,43 @@ function resultSummary(req) {
   return s;
 }
 
+/**
+ * 투약의뢰서로 맡길 수 있는 날 — 오늘부터 아이 처방의 복용 기간 마지막 날까지, 정해진 때에 아직 먹이지 않은 약이 있는 날과 그날 약.
+ * 따로 정한 기간 제한은 없고 실제 처방의 복용 기간만 봐요. 오늘 약이 없어도 앞으로 먹을 처방이 있으면 미리 쓸 수 있어요.
+ * 나이와 상관없어요(칸 채우기의 suggested는 권장일 뿐). 필요할 때 먹는 약은 정해진 때가 없어 들어가지 않아요.
+ * 이미 다른 의뢰서에 들어간 약·1회 용량이 없는 약은 작성 화면에서 날짜별로 다시 걸러요.
+ * records는 useRecords() 값({ dosesOn, visitsOf, courseOf })이에요.
+ */
+export function requestableDays({ dosesOn, visitsOf, courseOf }, childId, today) {
+  if (!childId) return [];
+  const lastDay = visitsOf(childId).reduce((m, v) => {
+    const c = courseOf(v.id);
+    if (!c?.days) return m;
+    const end = shiftDays(c.start, c.days - 1);
+    return end > m ? end : m;
+  }, '');
+  const days = [];
+  for (let day = today; lastDay && day <= lastDay; day = shiftDays(day, 1)) {
+    const doses = dosesOn(childId, day);
+    if (doses.some((d) => !d.given)) days.push({ day, doses });
+  }
+  return days;
+}
+
 /* ───────────────────────── 공용 조각 ───────────────────────── */
 
-function Field({ label, hint, required, children }) {
+/**
+ * 입력 칸 묶음. 기본은 <label>이라 글자를 눌러도 입력 칸으로 가요.
+ * 서명처럼 안에 '다시 쓰기' 버튼이 같이 있는 칸은 as="div"로 써요 — <label> 안을 누르면 브라우저가 첫 버튼을 대신 눌러서
+ * 획을 그을 때마다 '다시 쓰기'가 눌려 서명이 지워졌어요.
+ */
+function Field({ label, hint, required, children, as: Tag = 'label' }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1.5">
+    <Tag className="flex min-w-0 flex-col gap-1.5">
       <span className="text-14 font-semibold">{label}{required ? <span className="text-danger"> *</span> : <span className="font-normal text-muted"> (선택)</span>}</span>
       {children}
       {hint && <span className="text-13 text-muted">{hint}</span>}
-    </label>
+    </Tag>
   );
 }
 
@@ -126,10 +170,10 @@ function ErrorBox({ title = '아직 채우지 않은 칸이 있어요', messages
 
 function StatusBadge({ status, className = '' }) {
   const tone = {
-    requested: 'bg-mark text-ink', done: 'bg-brand-soft text-brand',
+    requested: 'bg-mark text-ink', done: 'bg-brand-soft text-brand', expired: 'bg-sunk text-muted', stopped: 'bg-sunk text-muted',
     given: 'bg-brand-soft text-brand', partial: 'bg-mark text-mark-ink', not: 'bg-danger-soft text-danger',
   }[status];
-  const label = { requested: '확인 기다리는 중', done: '확인 완료', ...STATUS_LABEL }[status];
+  const label = { requested: '확인 기다리는 중', done: '확인 완료', expired: '링크 만료', stopped: '공유 중단', ...STATUS_LABEL }[status];
   return <span className={`inline-flex h-6 shrink-0 items-center rounded-pill px-2.5 text-12 font-semibold ${tone} ${className}`}>{label}</span>;
 }
 
@@ -150,7 +194,12 @@ function SignaturePad({ value, onChange, label = '서명' }) {
     const c = ref.current; const r = c.getBoundingClientRect(); const ratio = window.devicePixelRatio || 1;
     return [((e.clientX - r.left) * c.width) / ratio / r.width, ((e.clientY - r.top) * c.height) / ratio / r.height];
   };
-  const down = (e) => { drawing.current = true; ref.current.setPointerCapture?.(e.pointerId); const ctx = ref.current.getContext('2d'); ctx.beginPath(); ctx.moveTo(...pos(e)); };
+  // 새 획은 먼저 새 경로로 시작해요. 포인터 잡기(setPointerCapture)가 실패해도(아주 빠른 터치 등) 이전 획과 이어지지 않게요.
+  const down = (e) => {
+    const ctx = ref.current.getContext('2d'); ctx.beginPath(); ctx.moveTo(...pos(e));
+    drawing.current = true;
+    try { ref.current.setPointerCapture?.(e.pointerId); } catch { /* 캔버스 밖으로 나가면 획만 끝나요 */ }
+  };
   const move = (e) => { if (!drawing.current) return; const ctx = ref.current.getContext('2d'); ctx.lineTo(...pos(e)); ctx.stroke(); };
   const up = () => { if (!drawing.current) return; drawing.current = false; onChange(ref.current.toDataURL('image/png')); };
   const clear = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); onChange(''); };
@@ -159,7 +208,7 @@ function SignaturePad({ value, onChange, label = '서명' }) {
       <canvas
         ref={ref}
         aria-label={`${label} 칸. 손가락이나 마우스로 서명해 주세요`}
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up}
         className="h-32 w-full touch-none rounded-lg border border-dashed border-edge bg-paper"
       />
       <div className="flex items-center justify-between text-13 text-muted">
@@ -329,7 +378,7 @@ function OnlineView({ req }) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <section className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-5">
-        <div className="flex items-center gap-2"><h3 className="min-w-0 flex-1 text-17 font-bold">{req.childName}의 투약의뢰서</h3><StatusBadge status={req.status} /></div>
+        <div className="flex items-center gap-2"><h3 className="min-w-0 flex-1 text-17 font-bold">{req.childName}의 투약의뢰서</h3><StatusBadge status={req.status === 'requested' && req.shareActive === false ? 'stopped' : req.status} /></div>
         <p className={row}><span className="w-20 shrink-0 text-muted">투약 날짜</span><span>{fullDate(req.date)}</span></p>
         <p className={row}><span className="w-20 shrink-0 text-muted">어린이집</span><span>{[req.daycare, req.klass].filter(Boolean).join(' · ') || '—'}</span></p>
         <p className={row}><span className="w-20 shrink-0 text-muted">증상</span><span className="min-w-0 break-words">{req.symptom}</span></p>
@@ -395,23 +444,74 @@ function DocTabs({ req, defaultTab = 'print' }) {
   );
 }
 
-/** 공유 링크 — 복사·공유. 토큰이 없으면(새로고침 뒤) 새로 만들 수 있어요(이전 링크는 막혀요). */
-function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires }) {
+/**
+ * 공유 중단 버튼과 확인 창. 지금 링크만 막고 의뢰서·받은 결과는 그대로 둬요.
+ * 확인 창에서 빠르게 두 번 눌러도 한 번만 보내요.
+ */
+function StopShareButton({ requestId, onStopped, onError }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const stop = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setAsking(false); setBusy(true);
+    try {
+      await stopMedicationRequestShare(requestId);
+      onStopped();
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setAsking(true)} disabled={busy} className="h-11 flex-1"><Minus size={16} className="mr-1.5" aria-hidden />공유 중단</Button>
+      <AlertDialog
+        open={asking}
+        title="공유를 멈출까요?"
+        description="선생님께 보낸 링크가 바로 열리지 않아요. 의뢰서와 받은 결과는 그대로 남아요."
+      >
+        <div className="flex flex-col gap-2">
+          <Button className="w-full" onClick={stop}>공유 멈추기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => setAsking(false)}>취소</Button>
+        </div>
+      </AlertDialog>
+    </>
+  );
+}
+
+/**
+ * 공유 링크 — 복사·공유·공유 중단. 토큰 원문은 만들 때 한 번만 받아요(서버는 해시만 저장).
+ * 새로고침 뒤에는 이전 링크를 다시 보여 줄 수 없어서, 필요하면 새로 만들어요(이전 링크는 막혀요).
+ */
+function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires, active: initialActive = true, onActiveChange }) {
   const navigate = useNavigate();
   const [token, setToken] = useState(initialToken ?? null);
+  const [active, setActive] = useState(initialActive);
   const [expiresAt, setExpiresAt] = useState(initialExpires ?? null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false); // 새 링크 확인 창
+  const renewingRef = useRef(false); // 확인 창에서 빠르게 두 번 눌러도 링크는 한 번만 만들어요
   const url = token ? shareUrlOf(token) : '';
+  // 링크 마감(투약일 다음 날 23:59)은 새 링크를 만들어도 늘지 않아요 → 지나면 새 링크를 만들 수 없어요(서버도 409).
+  const closed = !token && isPast(expiresAt);
   const renew = async () => {
+    if (renewingRef.current) return;
+    renewingRef.current = true;
+    setAsking(false);
     setBusy(true); setNotice('');
     try {
       const r = await renewMedicationRequestShare(requestId);
-      setToken(r.share_token); setExpiresAt(r.share_expires_at);
+      setToken(r.share_token); setExpiresAt(r.share_expires_at); setActive(true); onActiveChange?.(true);
       setNotice('새 링크를 만들었어요. 이전 링크는 더 이상 열리지 않아요.');
     } catch (e) {
       setNotice(e.message);
     } finally {
+      renewingRef.current = false;
       setBusy(false);
     }
   };
@@ -428,7 +528,10 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires }
         <Link2 size={20} className="mt-0.5 shrink-0 text-brand" aria-hidden />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-15 font-semibold">온라인 공유 링크</span>
-          {url ? <span className="break-all text-13 text-muted">{url}</span> : <span className="text-13 text-muted">보안을 위해 링크는 만들 때 한 번만 보여 드려요. 다시 보내려면 새 링크를 만들어 주세요.</span>}
+          {url ? <span className="break-all text-13 text-muted">{url}</span>
+            : closed ? <span className="text-13 text-muted">링크 사용 기간이 지나 새 링크를 만들 수 없어요.</span>
+              : !active ? <span className="text-13 text-muted">공유를 멈췄어요. 이전 링크는 열리지 않아요. 다시 보내려면 새 링크를 만들어 주세요.</span>
+                : <span className="text-13 text-muted">보안을 위해 링크는 만들 때 한 번만 보여 드려요. 다시 보내려면 새 링크를 만들어 주세요.</span>}
           {url && expires && <span className="text-12 text-faint">{expires}까지 열 수 있어요 · 링크가 있으면 누구나 이 의뢰서를 볼 수 있어요</span>}
         </span>
       </div>
@@ -439,11 +542,28 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires }
             {typeof navigator !== 'undefined' && navigator.share && <Button variant="secondary" onClick={share} className="h-11 flex-1"><Share2 size={16} className="mr-1.5" aria-hidden />공유하기</Button>}
             <Button variant="secondary" onClick={() => navigate(sharePathOf(token))} className="h-11 flex-1"><Eye size={16} className="mr-1.5" aria-hidden />선생님 화면 보기</Button>
           </>
-        ) : (
-          <Button variant="secondary" onClick={renew} disabled={busy} className="h-11 flex-1"><Link2 size={16} className="mr-1.5" aria-hidden />새 공유 링크 만들기</Button>
+        ) : !closed && (
+          <Button variant="secondary" onClick={() => setAsking(true)} disabled={busy} className="h-11 flex-1"><Link2 size={16} className="mr-1.5" aria-hidden />새 공유 링크 만들기</Button>
+        )}
+        {active && !isPast(expiresAt) && (
+          <StopShareButton
+            requestId={requestId}
+            onStopped={() => { setToken(null); setActive(false); onActiveChange?.(false); setNotice('공유를 멈췄어요. 이전 링크는 더 이상 열리지 않아요.'); }}
+            onError={setNotice}
+          />
         )}
       </div>
       {notice && <p role="status" className="text-13 text-muted">{notice}</p>}
+      <AlertDialog
+        open={asking}
+        title="새 공유 링크를 만들까요?"
+        description="새 링크를 만들면 선생님께 이미 보낸 링크는 바로 열리지 않아요. 새 링크를 선생님께 다시 보내 주세요."
+      >
+        <div className="flex flex-col gap-2">
+          <Button className="w-full" onClick={renew}>새 링크 만들기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => setAsking(false)}>취소</Button>
+        </div>
+      </AlertDialog>
     </div>
   );
 }
@@ -452,21 +572,37 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires }
 
 export function MedicationRequestScreen(props) {
   const { child } = useSelectedChild();
+  // 투약의뢰서는 주보호자만 써요. 주소로 바로 들어와도 화면을 열지 않아요(서버도 부보호자에게 404).
+  if (child?.role === 'CAREGIVER') {
+    return (
+      <AppShell tab="home" onTab={props.onTab} header={<Header title="투약의뢰서" onBack={() => props.go('home')} />}>
+        <p role="alert" className="px-5 py-10 text-center text-15 text-muted">투약의뢰서는 주보호자만 만들고 공유할 수 있어요.</p>
+      </AppShell>
+    );
+  }
   // 작성 중에 아이를 바꾸면 고른 약·적은 내용이 다른 아이 의뢰서로 넘어가지 않게 처음부터 다시 그려요.
   return <MedicationRequestForm key={child?.id ?? 'none'} {...props} />;
 }
 
 function MedicationRequestForm({ go, onTab }) {
   const { child } = useSelectedChild();
-  const { dosesOn, alarmTimeOf } = useRecords();
+  const records = useRecords();
+  const { dosesOn, alarmTimeOf, serverLoaded, serverError, reloadServer } = records;
   const today = useToday();
   const childId = child?.id;
 
-  const todayDoses = childId ? dosesOn(childId, today) : [];
-  const courses = [...new Map(todayDoses.map((d) => [d.course.id, d.course])).values()];
-  const lastDay = courses.reduce((m, c) => { const end = shiftDays(c.start, c.days - 1); return end > m ? end : m; }, today);
+  // 오늘 이후 정해진 때에 아직 안 먹인 약이 있는 날 — 오늘 약을 다 먹였어도 다른 날 맡길 약이 있으면 쓸 수 있어요.
+  const plan = requestableDays(records, childId, today);
+  const courses = [...new Map(plan.flatMap((p) => p.doses).map((d) => [d.course.id, d.course])).values()];
+  const firstDay = plan[0]?.day ?? today;
+  const lastDay = plan.at(-1)?.day ?? today;
 
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(firstDay);
+  // 새로고침 직후에는 처방이 늦게 와요. 보호자가 날짜를 고르기 전이면 맡길 약이 있는 첫날로 맞춰요.
+  const dateTouched = useRef(false);
+  useEffect(() => {
+    if (!dateTouched.current && plan.length && !plan.some((p) => p.day === date)) setDate(firstDay);
+  }, [firstDay, plan.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const childAllergy = (child?.allergies ?? []).filter((x) => x !== '없음').join(', ');
   const [form, setForm] = useState({ daycare: '', klass: '', symptom: '', allergy: childAllergy, note: '', guardian: '', phone: '', sign: '' });
   const allergyTouched = useRef(false);
@@ -487,6 +623,7 @@ function MedicationRequestForm({ go, onTab }) {
   const [mode, setMode] = useState('edit'); // edit | doc
   const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false); // 빠르게 두 번 눌러도 한 번만 보내요(상태는 다음 그리기에서야 바뀌어요)
   const [sendError, setSendError] = useState('');
 
   // 처방 상세(약 번호·제형·용법·투약 경로) — 미리보기 문서와 약 번호 찾기에 써요.
@@ -499,7 +636,7 @@ function MedicationRequestForm({ go, onTab }) {
     return () => { alive = false; };
   }, [rxIds]);
 
-  // 투약의뢰서 칸 채우기 — 처방마다 약 종류·1회 용량·보관 방법, 아이 반 이름, 보호자 이름·연락처
+  // 투약의뢰서 칸 채우기 — 처방마다 약 종류·1회 용량·보관 방법, 지난 의뢰서의 어린이집·반 이름, 보호자 이름·연락처
   const [prefill, setPrefill] = useState({});
   useEffect(() => {
     let alive = true;
@@ -511,7 +648,7 @@ function MedicationRequestForm({ go, onTab }) {
   useEffect(() => {
     if (!firstForm) return;
     const phone = (firstForm.guardian.phone_number ?? '').replace(/^(01\d)(\d{3,4})(\d{4})$/, '$1-$2-$3');
-    const fill = { klass: firstForm.child.daycare_class ?? '', guardian: firstForm.guardian.name ?? '', phone };
+    const fill = { daycare: firstForm.child.daycare_name ?? '', klass: firstForm.child.daycare_class ?? '', guardian: firstForm.guardian.name ?? '', phone };
     setForm((f) => {
       const next = { ...f };
       for (const [k, v] of Object.entries(fill)) if (!touched.current.has(k) && !f[k] && v) next[k] = v;
@@ -520,6 +657,25 @@ function MedicationRequestForm({ go, onTab }) {
   }, [firstForm]);
 
   useEffect(() => { setChosen({}); setTimesOk(false); setStorageOk(false); }, [date]);
+
+  // 같은 날 이미 보낸 의뢰서에 들어 있는 약·먹는 때 — 서버도 409로 막아요. 끝까지 쓰고 서명한 뒤에야 막히지 않게 미리 빼요.
+  const [requestedKeys, setRequestedKeys] = useState(() => new Set());
+  useEffect(() => {
+    let alive = true;
+    setRequestedKeys(new Set());
+    if (!childId) return undefined;
+    // 그날 것만 받아요 — 목록 20개 제한과 상관없이 같은 날 의뢰서를 모두 봐요.
+    fetchMedicationRequests(childId, { date, limit: 50 })
+      .then((list) => Promise.all(list.map((r) => fetchMedicationRequest(r.request_id))))
+      // 서버와 같은 기준: 같은 아이·날짜·약 번호·먹는 때 (처방이 지워져 약 번호가 없는 줄은 지금 약과 겹칠 수 없어요)
+      .then((sent) => alive && setRequestedKeys(new Set(sent.flatMap((r) => r.items.filter((it) => it.medication_id != null).map((it) => `${it.medication_id}|${it.slot}`)))))
+      .catch(() => {}); // 못 받으면 서버가 보낼 때 한 번 더 막아요
+    return () => { alive = false; };
+  }, [childId, date]);
+  const isRequested = (dose) => {
+    const id = dose.medicationId ?? detailMed(dose)?.medication_id;
+    return id != null && requestedKeys.has(`${id}|${dose.slot}`);
+  };
   const timeOf = (slot) => times[slot] ?? hhmm(alarmTimeOf(bySlot.find((g) => g.slot === slot)?.all[0]?.course.visitId, slot));
   const toggleSlot = (g) => {
     setChosen((c) => { const n = { ...c }; if (n[g.slot]) delete n[g.slot]; else n[g.slot] = g.todo.map((d) => d.name); return n; });
@@ -560,8 +716,9 @@ function MedicationRequestForm({ go, onTab }) {
   const dayDoses = childId ? dosesOn(childId, date) : [];
   const bySlot = SLOT_ORDER.map((slot) => {
     const all = dayDoses.filter((d) => d.slot === slot);
-    const open = all.filter((d) => !d.given);
-    return { slot, all, todo: open.filter((d) => !missingInfo(d)), missing: open.filter((d) => missingInfo(d)), given: all.filter((d) => d.given) };
+    const requested = all.filter((d) => !d.given && isRequested(d));
+    const open = all.filter((d) => !d.given && !isRequested(d));
+    return { slot, all, todo: open.filter((d) => !missingInfo(d)), missing: open.filter((d) => missingInfo(d)), given: all.filter((d) => d.given), requested };
   }).filter((g) => g.all.length);
 
   const picked = SLOT_ORDER.filter((s) => chosen[s]);
@@ -596,16 +753,26 @@ function MedicationRequestForm({ go, onTab }) {
 
   if (!child) return null;
   if (!courses.length) {
+    // 새로고침 직후에는 처방 기록을 아직 받는 중이라 약이 없어 보여요. 받기 전에는 '불러오는 중'으로 보여요.
+    const loading = !serverLoaded && !serverError;
     return (
       <AppShell tab="home" onTab={onTab} header={<Header title="투약의뢰서" onBack={() => go('home')} />}>
-        <p className="px-5 py-10 text-center text-15 text-muted">지금 먹고 있는 약이 없어서 투약의뢰서를 만들 수 없어요.</p>
+        {serverError && !serverLoaded ? (
+          <div role="alert" className="flex flex-col items-center gap-3 px-5 py-10 text-center text-15 text-muted">
+            처방 기록을 불러오지 못했어요.
+            <Button variant="secondary" onClick={reloadServer}>다시 불러오기</Button>
+          </div>
+        ) : (
+          <p role="status" className="px-5 py-10 text-center text-15 text-muted">{loading ? '처방 기록을 불러오고 있어요.' : '어린이집에 맡길 약이 없어요. 정해진 때에 먹는 약을 모두 먹였거나 복용 기간이 끝났어요.'}</p>
+        )}
       </AppShell>
     );
   }
 
   const req = { childName: child.name, date, ...form, items, status: 'requested', result: null };
   const send = async () => {
-    if (sending) return;
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true); setSendError('');
     try {
       const created = await createMedicationRequest(childId, {
@@ -623,6 +790,7 @@ function MedicationRequestForm({ go, onTab }) {
       go('medication-request-sent', { created });
     } catch (e) {
       setSendError(e.message || '투약의뢰서를 보내지 못했어요.');
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -677,11 +845,12 @@ function MedicationRequestForm({ go, onTab }) {
 
         <Card step="2" title="투약 날짜·시간대·약">
           <Field label="투약 날짜" required hint={`복용 기간 안에서 하루를 골라요 (${shortDate(today)} ~ ${shortDate(lastDay)})`}>
-            <input type="date" className={inputCls} value={date} min={today} max={lastDay} onChange={(e) => e.target.value && setDate(e.target.value)} />
+            <input type="date" className={inputCls} value={date} min={today} max={lastDay} onChange={(e) => { if (!e.target.value) return; dateTouched.current = true; setDate(e.target.value); }} />
           </Field>
           {/* fieldset은 기본 최소 폭이 내용 폭이라 모바일에서 넘쳐요 → min-w-0 */}
           <fieldset className="flex min-w-0 flex-col gap-2.5">
             <legend className="mb-1.5 text-14 font-semibold">어린이집에서 먹일 시간대 <span className="text-danger">*</span> <span className="font-normal text-muted">(여러 개 고를 수 있어요)</span></legend>
+            {!bySlot.length && <p className="rounded-xl border border-line bg-sunk px-4 py-3 text-14 text-muted">이 날은 정해진 때에 먹을 약이 없어요. 다른 날을 골라 주세요.</p>}
             {bySlot.map((g) => {
               const allGiven = !g.todo.length;
               const on = Boolean(chosen[g.slot]);
@@ -700,8 +869,8 @@ function MedicationRequestForm({ go, onTab }) {
                       <span className="text-15 font-semibold">{g.slot}</span>
                       <span className="text-13 text-muted">
                         {allGiven
-                          ? g.missing.length ? `맡길 수 있는 약 없음 · 용량·투약 방법 확인 필요 ${g.missing.length}개` : '이미 먹였다고 체크했어요 · 맡길 약 없음'
-                          : `맡길 수 있는 약 ${g.todo.length}개${g.given.length ? ` · 이미 먹인 ${g.given.length}개 제외` : ''}${g.missing.length ? ` · 확인 필요 ${g.missing.length}개 제외` : ''}`}
+                          ? g.missing.length ? `맡길 수 있는 약 없음 · 용량·투약 방법 확인 필요 ${g.missing.length}개` : g.requested.length && !g.given.length ? '이미 보낸 투약의뢰서에 들어 있어요 · 맡길 약 없음' : '이미 먹였다고 체크했어요 · 맡길 약 없음'
+                          : `맡길 수 있는 약 ${g.todo.length}개${g.given.length ? ` · 이미 먹인 ${g.given.length}개 제외` : ''}${g.requested.length ? ` · 이미 보낸 ${g.requested.length}개 제외` : ''}${g.missing.length ? ` · 확인 필요 ${g.missing.length}개 제외` : ''}`}
                       </span>
                     </span>
                     {on && <span className="shrink-0 text-13 font-semibold text-brand">{sel.length}개 선택</span>}
@@ -727,6 +896,11 @@ function MedicationRequestForm({ go, onTab }) {
                       {g.given.map((d) => (
                         <li key={d.key} className="flex min-w-0 items-start gap-2.5 px-3 py-1.5 text-13 text-muted">
                           <Check size={16} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-all">{d.name} — 이미 먹였어요(넣지 않음)</span>
+                        </li>
+                      ))}
+                      {g.requested.map((d) => (
+                        <li key={d.key} className="flex min-w-0 items-start gap-2.5 px-3 py-1.5 text-13 text-muted">
+                          <Check size={16} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-all">{d.name} — 이미 보낸 투약의뢰서에 들어 있어요(넣지 않음)</span>
                         </li>
                       ))}
                     </ul>
@@ -805,7 +979,7 @@ function MedicationRequestForm({ go, onTab }) {
             <Field label="보호자 이름" required><input className={inputCls} value={form.guardian} onChange={set('guardian')} maxLength={50} placeholder="예: 김보호" /></Field>
             <Field label="연락처" required><input className={inputCls} inputMode="tel" value={form.phone} onChange={set('phone')} maxLength={20} placeholder="010-1234-5678" /></Field>
           </div>
-          <Field label="서명" required><SignaturePad value={form.sign} onChange={set('sign')} label="보호자 서명" /></Field>
+          <Field as="div" label="서명" required><SignaturePad value={form.sign} onChange={set('sign')} label="보호자 서명" /></Field>
           <Check2 checked={finalOk} onChange={setFinalOk} className="rounded-xl bg-mark-soft px-4 py-3">
             위 내용대로 자녀의 투약을 어린이집에 의뢰하며, 투약으로 인한 책임은 의뢰자(보호자)에게 있음을 확인합니다.
           </Check2>
@@ -820,8 +994,15 @@ function MedicationRequestForm({ go, onTab }) {
 /* ───────────────────────── 1-2) 보호자: 보낸 뒤 (공유 방법) ───────────────────────── */
 
 export function MedicationRequestSentScreen({ go, onTab }) {
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
+  const navigate = useNavigate();
   const created = state?.created ?? null;
+  // 공유 토큰 원문은 이 화면의 메모리에만 둬요. 페이지 이동 기록(history.state)은 새로고침·브라우저 복원 때 디스크에 남을 수 있어서 바로 지워요.
+  // 새로고침하면 링크를 다시 보여 줄 수 없고, 필요하면 새 링크를 만들어요(서버에는 해시만 있어요).
+  const [shareToken] = useState(() => created?.share_token ?? null);
+  useEffect(() => {
+    if (state?.created?.share_token) navigate(pathname, { replace: true, state: { ...state, created: { ...state.created, share_token: null } } });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!created) return <MedicationRequestResultScreen go={go} onTab={onTab} />;
   const req = fromServer(created);
   return (
@@ -833,7 +1014,7 @@ export function MedicationRequestSentScreen({ go, onTab }) {
           <p className="text-15 text-ok">{shortDate(req.date)} · 약 {req.items.length}개 · 선생님이 투약확인서를 쓰면 홈에서 알려 드려요.</p>
         </section>
         <Card title="선생님께 전달하기">
-          <ShareLink requestId={req.id} token={created.share_token} expiresAt={created.share_expires_at} />
+          <ShareLink requestId={req.id} token={shareToken} expiresAt={created.share_expires_at} active={req.shareActive} />
           <div className="flex min-w-0 items-start gap-3 rounded-xl border border-line px-4 py-3">
             <Printer size={20} className="mt-0.5 shrink-0 text-brand" aria-hidden />
             <span className="flex min-w-0 flex-1 flex-col">
@@ -862,15 +1043,26 @@ export function MedicationRequestTeacherScreen() {
   const [sign, setSign] = useState('');
   const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false); // 빠르게 두 번 눌러도 한 번만 보내요(상태는 다음 그리기에서야 바뀌어요)
   const [sendError, setSendError] = useState('');
   const [view, setView] = useState('write'); // write | request
 
+  // 공유 페이지는 검색에 나오지 않게 해요(링크가 어딘가에 올라가도 색인되지 않게).
+  useEffect(() => {
+    const meta = document.createElement('meta');
+    meta.name = 'robots'; meta.content = 'noindex, nofollow';
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
+
   const load = useCallback(async () => {
+    // 같은 탭에서 다른 링크(#토큰)로 바뀌면 이전 의뢰서·입력값을 먼저 비워요.
+    setReq(null); setLoadError(''); setRows({}); setNote(''); setTeacher(''); setSign(''); setTried(false); setSendError(''); setView('write');
     if (!token) { setLoadError('링크를 찾을 수 없어요. 보호자에게 링크를 다시 받아 주세요.'); return; }
     try {
       const r = fromServer(await fetchSharedRequest(token));
       setReq(r);
-      setRows(Object.fromEntries(r.items.map((it) => [it.key, { status: '', time: '', amount: it.amount === NEED ? '' : it.amount, reason: '' }])));
+      setRows(Object.fromEntries(r.items.map((it) => [it.key, { status: '', time: '', amount: '', reason: '' }])));
     } catch (e) {
       setLoadError(e.message);
     }
@@ -886,11 +1078,23 @@ export function MedicationRequestTeacherScreen() {
   if (!req) return shell(<p role="status" className="px-5 py-10 text-center text-15 text-muted">투약의뢰서를 불러오고 있어요.</p>);
 
   const upd = (key, patch) => setRows((r) => ({ ...r, [key]: { ...r[key], ...patch } }));
+  // 상태를 바꾸면 이전 상태에서 적은 용량·사유는 버린다. 완료만 처방 용량을 미리 채우고, 일부는 실제 양을 새로 적는다.
+  // 시간은 완료↔일부 사이에서는 같은 투약이라 그대로 두고, 미투약으로 가면 지운다.
+  const pick = (it, r, next) => {
+    if (r.status === next) return;
+    upd(it.key, {
+      status: next,
+      amount: next === 'given' && it.amount !== NEED ? it.amount : '',
+      reason: '',
+      time: next === 'not' ? '' : r.time,
+    });
+  };
   const problems = [
     ...req.items.flatMap((it) => {
       const r = rows[it.key] ?? {};
       if (!r.status) return [`${it.name}(${it.slot}) 결과를 골라 주세요.`];
       if (r.status !== 'not' && !r.time) return [`${it.name}(${it.slot}) 투약 시간을 적어 주세요.`];
+      if (r.status !== 'not' && req.date === kstToday() && r.time > kstNowHHMM()) return [`${it.name}(${it.slot}) 투약 시간이 지금보다 늦어요. 실제로 먹인 시간을 적어 주세요.`];
       if (r.status !== 'not' && !r.amount.trim()) return [`${it.name}(${it.slot}) 투약 용량을 적어 주세요.`];
       if (r.status !== 'given' && !r.reason.trim()) return [`${it.name}(${it.slot}) ${r.status === 'not' ? '미투약' : '일부 투약'} 사유를 적어 주세요.`];
       return [];
@@ -899,9 +1103,12 @@ export function MedicationRequestTeacherScreen() {
     !sign && '서명해 주세요.',
   ].filter(Boolean);
   const done = req.status === 'done';
+  // 투약일 전에는 의뢰서만 볼 수 있어요(한국 시간). 서버도 409로 막아요.
+  const beforeDay = !done && kstToday() < req.date;
   const submit = async () => {
     if (problems.length) { setTried(true); return; }
-    if (sending) return;
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true); setSendError('');
     try {
       const saved = await submitSharedResult(token, {
@@ -911,7 +1118,7 @@ export function MedicationRequestTeacherScreen() {
         items: req.items.map((it) => {
           const r = rows[it.key];
           const given = r.status !== 'not';
-          return { item_id: it.itemId, result: RESULT_VALUE[r.status], given_time: given ? r.time : null, given_amount: given ? r.amount.trim() : null, reason: r.reason.trim() || null };
+          return { item_id: it.itemId, result: RESULT_VALUE[r.status], given_time: given ? r.time : null, given_amount: given ? r.amount.trim() : null, reason: r.status === 'given' ? null : r.reason.trim() || null };
         }),
       });
       setReq(fromServer(saved));
@@ -920,6 +1127,7 @@ export function MedicationRequestTeacherScreen() {
       setSendError(e.message);
       if (e.status === 409) load();
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -932,17 +1140,21 @@ export function MedicationRequestTeacherScreen() {
           <h2 className="text-18 font-bold text-brand">투약확인서를 보호자에게 보냈어요</h2>
           <p className="text-14 text-ok">보낸 내용은 아래에서 확인할 수 있어요. 고칠 일이 있으면 보호자에게 연락해 주세요.</p>
         </section>
+      ) : beforeDay ? (
+        <p role="status" className="flex items-start gap-2 rounded-xl bg-mark-soft px-4 py-3 text-14 text-mark-ink">
+          <Clock size={18} className="mt-0.5 shrink-0" aria-hidden />투약일({fullDate(req.date)})부터 결과를 보낼 수 있어요. 지금은 의뢰서만 볼 수 있어요.
+        </p>
       ) : (
         <p className="flex items-start gap-2 rounded-xl bg-lav px-4 py-3 text-14 text-lav-ink">
           <Info size={18} className="mt-0.5 shrink-0" aria-hidden />보호자가 보낸 투약의뢰서예요. 약마다 실제로 먹인 결과를 적어 보내면 보호자가 앱에서 바로 확인해요.
         </p>
       )}
-      <div role="tablist" aria-label="보기" className="flex gap-1 rounded-xl bg-sunk p-1">
+      {!beforeDay && <div role="tablist" aria-label="보기" className="flex gap-1 rounded-xl bg-sunk p-1">
         {[['write', done ? '보낸 투약확인서' : '투약 결과 쓰기'], ['request', '보호자 의뢰서 보기']].map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-lg text-14 font-semibold ${view === k ? 'bg-surface text-ink shadow-sm' : 'text-muted'}`}>{l}</button>
         ))}
-      </div>
-      {view === 'request' || done ? <DocTabs req={req} defaultTab="online" /> : (
+      </div>}
+      {view === 'request' || done || beforeDay ? <DocTabs req={req} defaultTab="online" /> : (
         <>
           <Card title={`${req.childName} · ${fullDate(req.date)}`} aside={<StatusBadge status={req.status} />}>
             <p className="text-14"><span className="text-muted">증상</span> {req.symptom}</p>
@@ -960,14 +1172,14 @@ export function MedicationRequestTeacherScreen() {
                   <span className={`text-13 ${it.storage === NEED ? 'text-warn' : 'text-muted'}`}>보관: {it.storage}</span>
                 </div>
                 <div role="radiogroup" aria-label={`${it.name} ${it.slot} 투약 결과`} className="flex gap-1 rounded-xl bg-sunk p-1">
-                  <button type="button" role="radio" aria-checked={r.status === 'given'} className={seg(r.status === 'given', 'bg-brand text-on-brand')} onClick={() => upd(it.key, { status: 'given' })}>투약 완료</button>
-                  <button type="button" role="radio" aria-checked={r.status === 'partial'} className={seg(r.status === 'partial', 'bg-mark text-ink')} onClick={() => upd(it.key, { status: 'partial' })}>일부 투약</button>
-                  <button type="button" role="radio" aria-checked={r.status === 'not'} className={seg(r.status === 'not', 'bg-danger text-white')} onClick={() => upd(it.key, { status: 'not' })}>미투약</button>
+                  <button type="button" role="radio" aria-checked={r.status === 'given'} className={seg(r.status === 'given', 'bg-brand text-on-brand')} onClick={() => pick(it, r, 'given')}>투약 완료</button>
+                  <button type="button" role="radio" aria-checked={r.status === 'partial'} className={seg(r.status === 'partial', 'bg-mark text-ink')} onClick={() => pick(it, r, 'partial')}>일부 투약</button>
+                  <button type="button" role="radio" aria-checked={r.status === 'not'} className={seg(r.status === 'not', 'bg-danger text-white')} onClick={() => pick(it, r, 'not')}>미투약</button>
                 </div>
                 {r.status && r.status !== 'not' && (
                   <div className="grid min-w-0 grid-cols-2 gap-3">
-                    <Field label="실제 투약 시간" required><input type="time" className={inputCls} value={r.time} onChange={(e) => upd(it.key, { time: e.target.value })} /></Field>
-                    <Field label="투약 용량" required><input className={inputCls} value={r.amount} maxLength={50} onChange={(e) => upd(it.key, { amount: e.target.value })} placeholder={it.amount === NEED ? '예: 얇게 한 번' : it.amount} /></Field>
+                    <Field label="실제 투약 시간" required><input type="time" className={inputCls} value={r.time} max={req.date === kstToday() ? kstNowHHMM() : undefined} onChange={(e) => upd(it.key, { time: e.target.value })} /></Field>
+                    <Field label="투약 용량" required><input className={inputCls} value={r.amount} maxLength={50} onChange={(e) => upd(it.key, { amount: e.target.value })} placeholder={r.status === 'partial' ? '예: 1mL, 절반쯤, 정확한 양 모름' : it.amount === NEED ? '예: 얇게 한 번' : it.amount} /></Field>
                   </div>
                 )}
                 {r.status && r.status !== 'given' && (
@@ -981,14 +1193,14 @@ export function MedicationRequestTeacherScreen() {
           <Card title="특이사항·담당 교사">
             <Field label="특이사항"><textarea className={`${inputCls} h-20 py-3`} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="예: 먹은 뒤 잘 놀았어요." /></Field>
             <Field label="담당 교사 이름" required><input className={inputCls} value={teacher} maxLength={50} onChange={(e) => setTeacher(e.target.value)} placeholder="예: 이선생" /></Field>
-            <Field label="서명" required><SignaturePad value={sign} onChange={setSign} label="교사 서명" /></Field>
+            <Field as="div" label="서명" required><SignaturePad value={sign} onChange={setSign} label="교사 서명" /></Field>
           </Card>
           {tried && <ErrorBox messages={problems} />}
           <ErrorBox title="보내지 못했어요" messages={sendError ? [sendError] : []} />
         </>
       )}
     </>,
-    done ? undefined : { mobile: <Button onClick={submit} disabled={sending} className="lg:min-w-[240px]"><Send size={17} className="mr-1.5" aria-hidden />{sending ? '보내는 중…' : '보호자에게 결과 보내기'}</Button> },
+    done || beforeDay ? undefined : { mobile: <Button onClick={submit} disabled={sending} className="lg:min-w-[240px]"><Send size={17} className="mr-1.5" aria-hidden />{sending ? '보내는 중…' : '보호자에게 결과 보내기'}</Button> },
   );
 }
 
@@ -1014,12 +1226,11 @@ export function MedicationRequestResultScreen({ go, onTab }) {
         {req && (
           <>
             {sum ? (
+              <>
               <section className={`flex flex-col gap-2 rounded-2xl p-5 ${sum.not || sum.partial ? 'bg-mark-soft' : 'bg-brand-soft'}`}>
-                <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName} · {shortDate(req.date)}</h2><StatusBadge status="done" /></div>
+                <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName} · {shortDate(req.date)}</h2><StatusBadge status={overallStatus(sum)} /></div>
                 <p className="text-15">
-                  {sum.not || sum.partial
-                    ? `맡긴 ${sum.total}개 중 ${sum.given}개는 먹였고, ${[sum.partial && `${sum.partial}개는 일부만`, sum.not && `${sum.not}개는 못 먹였어요`].filter(Boolean).join(', ')}.`
-                    : `맡긴 약 ${sum.total}개를 모두 먹였어요.`}
+                  {resultSentence(sum)}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {['given', 'partial', 'not'].filter((s) => sum[s]).map((s) => <span key={s} className="inline-flex items-center gap-1"><StatusBadge status={s} /><span className="text-13 font-semibold">{sum[s]}</span></span>)}
@@ -1027,14 +1238,25 @@ export function MedicationRequestResultScreen({ go, onTab }) {
                 <p className="text-13 text-muted">투약자 {req.result.teacher}{req.result.at ? ` · ${new Date(req.result.at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}</p>
                 <p className="text-13 text-muted">앱의 복약 체크는 자동으로 바뀌지 않아요. 먹인 약은 홈에서 직접 체크해 주세요.</p>
               </section>
-            ) : (
-              <>
-                <section className="flex flex-col gap-1 rounded-2xl bg-mark-soft p-5">
-                  <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName} · {shortDate(req.date)}</h2><StatusBadge status="requested" /></div>
-                  <p className="text-15">선생님이 아직 투약확인서를 쓰지 않았어요.</p>
-                </section>
-                <Card title="선생님께 다시 보내기"><ShareLink requestId={req.id} expiresAt={req.shareExpiresAt} /></Card>
+              {/* 결과를 받은 뒤에도 링크 기간 동안은 링크로 의뢰서를 볼 수 있어요. 잘못 보냈으면 여기서 멈춰요. */}
+              {req.shareActive && !isPast(req.shareExpiresAt) && <ConfirmedShareCard requestId={req.id} expiresAt={req.shareExpiresAt} />}
               </>
+            ) : (
+              req.status === 'expired' ? (
+                <section className="flex flex-col gap-1 rounded-2xl bg-sunk p-5">
+                  <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName} · {shortDate(req.date)}</h2><StatusBadge status="expired" /></div>
+                  <p className="text-15">링크 사용 기간이 지나 선생님의 투약확인서를 받지 못했어요.</p>
+                  <p className="text-13 text-muted">약을 먹였는지는 이 기록만으로 알 수 없어요. 어린이집에 직접 확인해 주세요.</p>
+                </section>
+              ) : (
+                <>
+                  <section className="flex flex-col gap-1 rounded-2xl bg-mark-soft p-5">
+                    <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName} · {shortDate(req.date)}</h2><StatusBadge status={overallStatus(null, req.shareExpiresAt, req.shareActive)} /></div>
+                    <p className="text-15">{req.shareActive ? '선생님이 아직 투약확인서를 쓰지 않았어요.' : '공유를 멈춰서 선생님이 지금 링크를 열 수 없어요.'}</p>
+                  </section>
+                  <Card title="선생님께 다시 보내기"><ShareLink requestId={req.id} expiresAt={req.shareExpiresAt} active={req.shareActive} onActiveChange={(a) => setReq((r) => ({ ...r, shareActive: a }))} /></Card>
+                </>
+              )
             )}
             <DocTabs req={req} defaultTab="online" />
           </>
@@ -1044,49 +1266,148 @@ export function MedicationRequestResultScreen({ go, onTab }) {
   );
 }
 
+/**
+ * 의뢰서 하나의 전체 상태 — 홈 카드·전체 목록·상세가 모두 이걸로 보여요.
+ * 결과(counts) 없이 링크 마감이 지나면 '링크 만료', 마감 전에 보호자가 공유를 멈췄으면 '공유 중단' — 둘 다 미투약으로 세지 않아요.
+ * 결과가 있으면 모두 먹임 → 투약 완료, 하나도 못 먹임 → 미투약, 그 밖(일부 투약이 있거나 섞임) → 일부 투약.
+ */
+export function overallStatus(counts, expiresAt, shareActive = true) {
+  if (!counts) return isPast(expiresAt) ? 'expired' : shareActive === false ? 'stopped' : 'requested';
+  const not = counts.not ?? counts.not_given ?? 0;
+  if (!not && !counts.partial) return 'given';
+  if (!counts.given && !counts.partial) return 'not';
+  return 'partial';
+}
+
+/** 목록 한 줄 (홈 카드·기록 > 어린이집 투약 탭) */
+function RequestRow({ r }) {
+  const navigate = useNavigate();
+  const res = r.results;
+  const status = overallStatus(res, r.share_expires_at, r.share_active);
+  const text = res
+    ? status === 'given'
+      ? '모두 투약했어요'
+      : [res.given && `투약 ${res.given}`, res.partial && `일부 ${res.partial}`, res.not_given && `미투약 ${res.not_given}`].filter(Boolean).join(' · ')
+    : status === 'expired' ? '결과를 받지 못했어요 · 링크 사용 기간 지남'
+      : status === 'stopped' ? '공유를 멈췄어요 · 새 링크를 만들면 다시 보낼 수 있어요'
+        : `${r.daycare_name || '어린이집'} 확인을 기다리는 중`;
+  return (
+    <li>
+      <button type="button" onClick={() => navigate(`/medication-request/result?id=${r.request_id}`)} className="flex w-full min-w-0 items-center gap-3 px-4 py-3.5 text-left hover:bg-paper/60">
+        <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${res ? 'bg-brand-soft text-brand' : 'bg-mark text-ink'}`} aria-hidden>
+          {res ? <Check size={18} strokeWidth={2.5} /> : <Clock size={18} />}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-15 font-semibold">{shortDate(r.request_date)} · {r.slots.join('·')} · 약 {r.item_count}개</span>
+          <span className="truncate text-13 text-muted">{text}</span>
+        </span>
+        <StatusBadge status={status} />
+      </button>
+    </li>
+  );
+}
+
+const LIST_PAGE = 20;
+
+/**
+ * 아이의 투약의뢰서 목록. 서버는 한 번에 20개씩 주니, '더 보기'로 이어 받아요(1개 더 받아 다음이 있는지 봐요).
+ * 아이가 바뀌면 처음부터 다시 받아서, 다른 아이 목록이 잠깐이라도 보이지 않게 해요.
+ */
+function useRequestList(childId, pageSize = LIST_PAGE) {
+  const [state, setState] = useState({ items: [], more: false, status: 'loading', error: '' });
+  const alive = useRef(0);
+  const load = useCallback((offset) => {
+    const ticket = alive.current;
+    setState((s) => ({ ...s, status: 'loading', error: '' }));
+    return fetchMedicationRequests(childId, { offset, limit: pageSize + 1 })
+      .then((list) => {
+        if (ticket !== alive.current) return;
+        setState((s) => ({ items: [...(offset ? s.items : []), ...list.slice(0, pageSize)], more: list.length > pageSize, status: 'ready', error: '' }));
+      })
+      .catch((e) => ticket === alive.current && setState((s) => ({ ...s, status: 'error', error: e.message || '투약의뢰서를 불러오지 못했어요.' })));
+  }, [childId, pageSize]);
+  useEffect(() => {
+    alive.current += 1;
+    setState({ items: [], more: false, status: 'loading', error: '' });
+    if (childId) load(0);
+    return () => { alive.current += 1; };
+  }, [childId, load]);
+  return { ...state, retry: () => load(state.items.length), loadMore: () => load(state.items.length) };
+}
+
+/** 결과를 받은 의뢰서의 공유 링크 — 새 링크는 만들 수 없고(서버도 409), 공유만 멈출 수 있어요. */
+function ConfirmedShareCard({ requestId, expiresAt }) {
+  const [stopped, setStopped] = useState(false);
+  const [notice, setNotice] = useState('');
+  const until = new Date(expiresAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return (
+    <Card title="선생님 링크">
+      <p className="text-14 text-muted">{stopped ? '공유를 멈췄어요. 선생님께 보낸 링크는 더 이상 열리지 않아요. 받은 결과는 그대로예요.' : `보낸 링크로 ${until}까지 이 의뢰서를 볼 수 있어요. 잘못 보냈다면 공유를 멈춰 주세요.`}</p>
+      {!stopped && <div className="flex"><StopShareButton requestId={requestId} onStopped={() => { setStopped(true); setNotice(''); }} onError={setNotice} /></div>}
+      {notice && <p role="status" className="text-13 text-muted">{notice}</p>}
+    </Card>
+  );
+}
+
 /* ───────────────────────── 홈 카드: 투약 요청 상태 ───────────────────────── */
 
+/** 최근 3개와 '전체 보기'. 주보호자에게만 보여요(부르는 쪽에서 막아요). */
 export function MedicationRequestHomeStatus({ childId }) {
   const navigate = useNavigate();
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    setList([]);
-    if (!childId) return undefined;
-    fetchMedicationRequests(childId).then((r) => alive && setList(r)).catch(() => alive && setList([]));
-    return () => { alive = false; };
-  }, [childId]);
-  const shown = list.slice(0, 3);
-  if (!shown.length) return null;
+  const { items, status, retry } = useRequestList(childId, 3);
+  if (status === 'error' && !items.length) {
+    return (
+      <section aria-labelledby="medication-request-status" className="flex min-w-0 flex-col gap-2">
+        <h2 id="medication-request-status" className="text-17 font-bold">어린이집 투약</h2>
+        <p role="alert" className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-14 text-muted">
+          <span className="flex-1">투약의뢰서를 불러오지 못했어요.</span>
+          <button type="button" onClick={retry} className="font-semibold text-brand">다시 시도</button>
+        </p>
+      </section>
+    );
+  }
+  if (!items.length) return null; // 불러오는 중이거나 아직 보낸 의뢰서가 없으면 카드를 그리지 않아요
   return (
     <section aria-labelledby="medication-request-status" className="flex min-w-0 flex-col gap-2">
-      <h2 id="medication-request-status" className="text-17 font-bold">어린이집 투약</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="medication-request-status" className="text-17 font-bold">어린이집 투약</h2>
+        <button type="button" onClick={() => navigate('/history?tab=daycare')} className="inline-flex items-center gap-0.5 text-14 font-semibold text-muted hover:text-ink">
+          전체 보기<ChevronRight size={16} aria-hidden />
+        </button>
+      </div>
       <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
-        {shown.map((r) => {
-          const res = r.results;
-          const status = !res ? 'requested' : !res.not_given && !res.partial ? 'done' : res.given || res.partial ? 'partial' : 'not';
-          return (
-            <li key={r.request_id}>
-              <button type="button" onClick={() => navigate(`/medication-request/result?id=${r.request_id}`)} className="flex w-full min-w-0 items-center gap-3 px-4 py-3.5 text-left hover:bg-paper/60">
-                <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${res ? 'bg-brand-soft text-brand' : 'bg-mark text-ink'}`} aria-hidden>
-                  {res ? <Check size={18} strokeWidth={2.5} /> : <Clock size={18} />}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-15 font-semibold">{shortDate(r.request_date)} · {r.slots.join('·')} · 약 {r.item_count}개</span>
-                  <span className="truncate text-13 text-muted">
-                    {res
-                      ? res.not_given || res.partial
-                        ? `${res.given}개 투약 · ${[res.partial && `일부 ${res.partial}`, res.not_given && `미투약 ${res.not_given}`].filter(Boolean).join(' · ')}`
-                        : '모두 투약했어요'
-                      : `${r.daycare_name || '어린이집'} 확인을 기다리는 중`}
-                  </span>
-                </span>
-                <StatusBadge status={status} />
-              </button>
-            </li>
-          );
-        })}
+        {items.map((r) => <RequestRow key={r.request_id} r={r} />)}
       </ul>
+    </section>
+  );
+}
+
+/* ───────────────────────── 기록 > 어린이집 투약 탭 ───────────────────────── */
+
+/** 보낸 투약의뢰서 전체 — 투약일 최신순, 20개씩 더 보기. 불러오는 중·실패·정말 없음을 나눠 보여요. */
+export function MedicationRequestList({ childId }) {
+  const { items, more, status, error, retry, loadMore } = useRequestList(childId);
+  if (status === 'loading' && !items.length) return <p role="status" className="px-5 py-10 text-center text-15 text-muted">투약의뢰서를 불러오고 있어요.</p>;
+  if (status === 'error' && !items.length) {
+    return (
+      <div role="alert" className="flex flex-col items-center gap-3 px-5 py-10 text-center text-15 text-muted">
+        {error}
+        <Button variant="secondary" onClick={retry}>다시 불러오기</Button>
+      </div>
+    );
+  }
+  if (!items.length) return <p className="rounded-2xl border border-line bg-surface px-5 py-10 text-center text-15 text-muted">아직 보낸 투약의뢰서가 없어요. 홈의 '투약의뢰서 만들기'에서 만들 수 있어요.</p>;
+  return (
+    <section aria-label="보낸 투약의뢰서" className="flex min-w-0 flex-col gap-3 lg:max-w-[720px]">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+        {items.map((r) => <RequestRow key={r.request_id} r={r} />)}
+      </ul>
+      {status === 'error' && <p role="alert" className="text-center text-14 text-danger">{error}</p>}
+      {(more || status === 'error') && (
+        <Button variant="secondary" disabled={status === 'loading'} onClick={loadMore}>
+          {status === 'loading' ? '불러오고 있어요' : status === 'error' ? '다시 시도' : '더 보기'}
+        </Button>
+      )}
     </section>
   );
 }

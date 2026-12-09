@@ -1,4 +1,5 @@
-import { ShareScreen, ShareDemoScreen } from './screens/share.jsx';
+import { InviteScreen, ShareScreen } from './screens/share.jsx';
+import { INVITE_PAGE_PATH } from './api/childShares.js';
 import { ChatProvider } from './state/chat.jsx';
 import { useCallback, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -18,6 +19,8 @@ import {
   MedicationRequestResultScreen, MedicationRequestScreen, MedicationRequestSentScreen, MedicationRequestTeacherScreen,
 } from './screens/medicationRequest.jsx';
 import { SHARE_PAGE_PATH } from './api/medicationRequests.js';
+import { CHILD_CONSENT_PAGE_PATH } from './api/childConsents.js';
+import { ChildConsentScreen } from './screens/childConsent.jsx';
 import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
 
@@ -126,12 +129,29 @@ export default function App() {
       </Routes>
     );
   }
+  // 만 14세 이상 아이 본인 동의 — 보호자가 만든 1회용 링크로 로그인 없이 열어요(교사용 화면과 같은 이유로 Provider 밖).
+  // 링크는 /child-consent#토큰. 보호자가 로그인한 같은 기기에서 열어도 보호자 정보는 쓰지 않아요.
+  if (pathname === CHILD_CONSENT_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={CHILD_CONSENT_PAGE_PATH} element={<ChildConsentScreen />} />
+      </Routes>
+    );
+  }
+  // 부보호자 초대 수락 — /invite#토큰. 로그인 전에도 열리므로 아이 목록 Provider 밖에서 그려요(교사용 화면과 같은 이유).
+  // 로그인이 필요하면 화면이 토큰을 이 탭에 저장해 두고 로그인 화면으로 보내고, 로그인 뒤 이 화면으로 돌아와요.
+  if (pathname === INVITE_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={INVITE_PAGE_PATH} element={<InviteScreen />} />
+      </Routes>
+    );
+  }
   return (
     <SelectedChildProvider>
       <RecordsProvider>
       <ChatProvider key={chatSession}>
       <Routes>
-        <Route path="/share/demo" element={<ShareDemoScreen />} />
         {Object.entries(ROUTES).map(([key, { path, Screen }]) => (
           <Route
             key={key}

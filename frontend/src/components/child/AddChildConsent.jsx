@@ -10,9 +10,11 @@ import { Collapse } from '../ui/Collapse.jsx';
  * 동의 내용은 아이 추가 화면으로 넘어갈 때 함께 넘겨서, 마지막 저장 때 한 번 더 확인해요.
  */
 
+// 문구 근거: 개인정보 보호법 제22조·제22조의2·제23조, 개인정보위 「아동·청소년 개인정보 보호 안내서」(2024.12.)
+// 2-1(법정대리인 동의)·2-2(알기 쉬운 고지)·4-2(파기)·5-1(권리 행사 방법 안내).
 // 동의 문구 버전. 문구는 법적 검토 전 초안이에요. 문구를 바꾸면 버전도 함께 올려 주세요.
-// 지금 API(POST /children)는 버전을 받지 않아서 서버로 보내지 않아요. 버전별 동의 기록은 백엔드 협의가 필요해요.
-export const CONSENT_VERSION = 'draft-2026-11';
+// 등록(POST /children)할 때 consent_version으로 보내고, 서버는 항목(GUARDIAN·PERSONAL·HEALTH)마다 이 버전으로 동의 기록을 남겨요.
+export const CONSENT_VERSION = 'draft-2026-12';
 
 // 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
 export const CHILD_AGE_LIMIT = 19;
@@ -20,6 +22,8 @@ export const CHILD_AGE_LIMIT = 19;
 /**
  * 필수 동의 3가지 (API 명세 USER-003).
  * detail의 status: 'tbd' = 정책이 정해지지 않음(미정), 'review' = 사실 확인·법적 검토 중.
+ * important: true인 줄은 '자세히 보기'를 열지 않아도 제목 아래에 굵게 보여요
+ * (개인정보 처리 방법에 관한 고시 제4조 — 민감정보·보유 기간 등 중요한 내용은 알아보기 쉽게 표시).
  * 표시가 없는 줄도 법적 검토 전 초안이에요. 실제 데이터 모델(API 명세 3번)에 있는 항목만 적어요.
  */
 export const CONSENT_ITEMS = [
@@ -41,9 +45,11 @@ export const CONSENT_ITEMS = [
     key: 'personalInfo',
     title: '자녀 개인정보 수집·이용 동의',
     detail: [
-      { label: '수집 항목', text: '이름 또는 별명, 생년월일, 체중' },
+      { label: '수집 항목', text: '이름 또는 별명, 생년월일, 체중, 성별(선택)' },
       { label: '이용 목적', text: `아이 구분, 나이에 맞는 복약 안내, 만 ${CHILD_AGE_LIMIT}세 미만 등록 기준 확인. 체중은 참고용으로만 쓰고 약 용량을 계산하지 않아요.` },
-      { label: '보유 기간', status: 'tbd', text: '아이 정보를 삭제하거나 회원 탈퇴할 때까지 보관하는 방향으로 검토 중이에요.' },
+      { label: '보유 기간', important: true, text: '아이 정보를 삭제하거나 회원 탈퇴하면 바로 파기해요.' },
+      { label: '권리 행사', status: 'tbd', text: '아이 정보 편집 화면에서 정보를 고치거나 지우고, 건강정보 동의를 철회할 수 있어요. 열람·처리정지 같은 다른 요청은 개인정보 담당자에게 할 수 있고 10일 안에 처리해요. 만 14세 이상 아이는 본인이 직접 요청할 수 있어요. 담당자 연락처는 정해지지 않았어요.' },
+      { label: '함께 보는 사람', text: '보호자가 초대한 부보호자는 이 아이의 정보를 볼 수 있어요. 투약의뢰서 링크를 받은 어린이집·유치원 선생님은 의뢰서에 적힌 아이 이름·나이와 그때 적은 어린이집·반을 볼 수 있어요.' },
       { label: '동의 거부', text: '동의하지 않을 수 있어요. 동의하지 않으면 아이를 등록할 수 없고, 처방 올리기·복약 가이드·복약 일정을 쓸 수 없어요.' },
     ],
   },
@@ -52,15 +58,18 @@ export const CONSENT_ITEMS = [
     title: '자녀 건강정보(민감정보) 처리 동의',
     detail: [
       { label: '구분', text: '위 개인정보 수집·이용 동의와 따로 받는 민감정보(건강정보) 처리 동의예요.' },
-      { label: '처리 항목', text: '알레르기, 특이사항, 처방전(사진과 약 이름·용법·병명·증상 메모 등 처방 내용), 복약 기록' },
+      { label: '처리 항목', important: true, text: '알레르기, 특이사항, 처방전(사진과 약 이름·용법·병명·증상 메모 등 처방 내용), 복약 기록' },
       { label: '처리 목적', text: '복약 일정 관리, 처방 내용에 맞춘 복약 가이드 작성, 알레르기 주의 안내' },
       {
         label: '외부 처리',
         status: 'review',
         text: '처방전 글자 인식(OCR)과 복약 가이드 작성(AI)을 위해 처방 내용이 외부 서비스에서 처리될 수 있어요. 처리 위탁·국외 이전 안내는 검토 후 추가돼요.',
       },
-      { label: '보유 기간', text: '처방전 원본 사진은 처방 내용을 확인하면 바로, 확인하지 않으면 7일 뒤 삭제해요.' },
-      { label: '보유 기간', status: 'tbd', text: '그 밖의 건강정보 보유 기간은 아직 정해지지 않았어요.' },
+      { label: '보유 기간', important: true, text: '처방전 원본 사진은 처방 내용을 확인하면 바로, 확인하지 않으면 7일 뒤 삭제해요.' },
+      { label: '보유 기간', text: '그 밖의 건강정보(처방 내용·복약 가이드·복약 기록)도 아이 정보를 삭제하거나 회원 탈퇴하면 바로 파기해요. 처방만 지워도 이미 보낸 투약의뢰서는 아이 정보를 지울 때까지 남아요.' },
+      { label: '함께 보는 사람', text: '보호자가 초대한 부보호자는 처방 내용·복약 가이드·복약 일정을 볼 수 있어요(처방전 원본 사진은 볼 수 없어요). 투약의뢰서 링크를 받은 선생님은 의뢰서에 적힌 약·알레르기 정보를 볼 수 있어요.' },
+      { label: '권리 행사', status: 'tbd', text: '아이 정보 편집 화면에서 정보를 고치거나 지우고, 건강정보 동의를 철회할 수 있어요. 열람·처리정지 같은 다른 요청은 개인정보 담당자에게 할 수 있고 10일 안에 처리해요. 만 14세 이상 아이는 본인이 직접 요청할 수 있어요. 담당자 연락처는 정해지지 않았어요.' },
+      { label: '동의 철회', text: '등록한 뒤에도 아이 정보 편집 화면에서 언제든 철회할 수 있어요. 철회하면 처방·복약 가이드·복약 기록·투약의뢰서·알레르기·특이사항을 바로 지워요.' },
       { label: '동의 거부', text: '동의하지 않을 수 있어요. 동의하지 않으면 아이를 등록할 수 없고, 처방 올리기·복약 가이드·복약 일정을 쓸 수 없어요.' },
     ],
   },
@@ -83,8 +92,8 @@ export function fullAge(birthDate, today = new Date()) {
 
 /**
  * 자녀 등록 요청 본문 — API 명세 3번 `POST /children`과 같은 필드만 만들어요.
- * - consent_agreed: 필수 동의 3가지를 모두 했을 때만 true (서버는 불리언 하나만 받아요)
- * - 동의 시각은 서버가 저장해요(child.consent_agreed_at). 화면의 시각·버전·항목별 동의는 보내지 않아요.
+ * - consent_agreed: 필수 동의 3가지를 모두 했을 때만 true
+ * - consent_version: 동의한 문구 버전. 서버가 항목별 동의 기록(child_consent)에 남겨요. 동의 시각은 서버가 정해요.
  * 이 값을 그대로 POST /api/v1/children 본문으로 보내요 (state/selectedChild.jsx의 addChild).
  */
 export function toChildCreateRequest({ name, gender, birth, weight, allergies, note }, consent) {
@@ -94,6 +103,7 @@ export function toChildCreateRequest({ name, gender, birth, weight, allergies, n
     name: String(name ?? '').trim(),
     birth_date: String(birth ?? '').trim(),
     consent_agreed: hasAllConsents(consent),
+    consent_version: consent?.version ?? CONSENT_VERSION,
     // 성별은 선택 항목 — 고르지 않으면 보내지 않아요(서버에 null로 저장).
     ...(gender === 'MALE' || gender === 'FEMALE' ? { gender } : {}),
     ...(weightKg > 0 ? { weight_kg: weightKg } : {}),
@@ -173,12 +183,23 @@ function ConsentModal({ open, onClose, onAgree }) {
                     <ChevronDown size={15} className={`transition-transform duration-[240ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] ${isOpen ? 'rotate-180' : ''}`} aria-hidden />
                   </button>
                 </div>
+                {item.detail.some((line) => line.important) && (
+                  <ul className="-mt-1 mb-2 ml-[50px] flex flex-col gap-1 text-13 font-semibold text-ink" aria-label={`${item.title} 중요 내용`}>
+                    {item.detail.filter((line) => line.important).map((line) => (
+                      <li key={line.text} className="break-keep">
+                        <span className="text-brand">{line.label}</span>
+                        <span className="mx-1 text-faint" aria-hidden>·</span>
+                        {line.text}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <Collapse open={isOpen} id={detailId}>
                   <div className="mb-3 ml-3.5 rounded-lg bg-paper px-3.5 py-3">
                     <p className="mb-1.5 text-12 font-semibold text-faint">초안 · 법적 검토 전</p>
                     <ul className="flex list-disc flex-col gap-1.5 pl-4 text-13 text-muted">
                       {item.detail.map((line) => (
-                        <li key={line.text} className="break-keep">
+                        <li key={line.text} className={`break-keep ${line.important ? 'font-semibold text-ink' : ''}`}>
                           <span className="font-semibold text-ink">{line.label}</span>
                           {line.status && (
                             <span className="ml-1 inline-flex rounded-pill bg-mark-soft px-1.5 align-[1px] text-12 font-semibold text-mark-ink">

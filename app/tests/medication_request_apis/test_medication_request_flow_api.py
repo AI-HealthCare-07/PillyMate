@@ -1,20 +1,33 @@
 """투약의뢰서 보내기 → 공유 링크 → 교사 투약확인서 → 보호자 결과 확인."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from unittest.mock import patch
 
+import pytest
+from fastapi import HTTPException
 from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.core import config
+from app.dtos.medication_request import TeacherResultIn
 from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medication_requests import MedicationRequest, MedicationRequestItem
 from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription, PrescriptionStatus
+from app.services.medication_request import get_by_token, renew_share, submit_result
 from app.tests.child_apis.test_child_api import login
+from app.tests.child_share_apis.test_child_invite_api import link_caregiver
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
 from app.tests.medication_dose_apis.test_medication_dose_api import TODAY, make_prescription, med_id
 
 SIGN = "data:image/png;base64," + "A" * 64
+KST_NOW = "app.services.medication_request._kst_now"
+
+
+def kst(day: date, hour: int, minute: int = 0):  # type: ignore[no-untyped-def]
+    """서버가 보는 '지금'(KST)을 고정한다. 투약일·투약 시간 검사가 테스트 시각에 따라 달라지지 않게."""
+    at = datetime.combine(day, time(hour, minute), tzinfo=config.TIMEZONE)
+    return patch(KST_NOW, new=lambda: at)
 
 
 def body(items: list[dict], **over: object) -> dict:
@@ -245,6 +258,9 @@ class TestMedicationRequestGuardian(TestCase):
         listed = (await send("GET", f"/children/{child_id}/medication-requests", headers=headers)).json()
         assert [r["request_id"] for r in listed] == [created["request_id"]]
         assert listed[0]["slots"] == ["점심"] and listed[0]["item_count"] == 1 and listed[0]["results"] is None
+        # 링크 마감은 투약일 다음 날 23:59:59 (KST) — 화면이 '링크 만료'를 확인 대기와 나눠 보이는 데 쓴다
+        assert listed[0]["share_expires_at"] == f"{TODAY + timedelta(days=1)}T23:59:59+09:00"
+        assert created["items"][0]["medication_id"] == meds["syrup"]
 
         detail = await send("GET", f"/medication-requests/{created['request_id']}", headers=headers)
         assert detail.status_code == status.HTTP_200_OK and detail.json()["child_id"] == child_id
@@ -289,7 +305,56 @@ class TestMedicationRequestGuardian(TestCase):
         assert await MedicationRequest.all().count() == 0
         assert await MedicationRequestItem.all().count() == 0
 
+    async def test_caregiver_cannot_use_any_guardian_endpoint(self) -> None:
+        """투약의뢰서는 주보호자만 — 부보호자는 아이를 볼 수 있어도 쓰기·목록·상세·재발급이 모두 404."""
+        headers, child_id, meds = await setup()
+        created = (
+            await send(
+                "POST",
+                f"/children/{child_id}/medication-requests",
+                json=body([item(meds["syrup"], "점심")]),
+                headers=headers,
+            )
+        ).json()
+        helper = await login("mr-helper@example.com")
+        await link_caregiver(child_id, headers, helper)
+        rx = (await Medication.get(id=meds["syrup"])).prescription_id  # type: ignore[attr-defined]
+        calls = [
+            ("GET", f"/children/{child_id}/medication-requests", None),
+            ("POST", f"/children/{child_id}/medication-requests", body([item(meds["bedtime"], "자기 전", "21:00")])),
+            ("GET", f"/medication-requests/{created['request_id']}", None),
+            ("POST", f"/medication-requests/{created['request_id']}/share", None),
+            ("DELETE", f"/medication-requests/{created['request_id']}/share", None),
+            ("GET", f"/prescriptions/{rx}/medication-request?request_date={TODAY.isoformat()}", None),
+        ]
+        for method, path, payload in calls:
+            response = await send(method, path, json=payload, headers=helper)
+            assert response.status_code == status.HTTP_404_NOT_FOUND, (path, response.status_code)
+        assert await MedicationRequest.filter(child_id=child_id).count() == 1
 
+    async def test_list_is_by_request_date_and_pages_with_offset(self) -> None:
+        headers, child_id, meds = await setup()
+        path = f"/children/{child_id}/medication-requests"
+        ids = []
+        for day, slot in ((TODAY, "점심"), (TODAY + timedelta(days=1), "점심"), (TODAY, "저녁")):
+            payload = body([item(meds["syrup"], slot)], request_date=day.isoformat())
+            created = await send("POST", path, json=payload, headers=headers)
+            assert created.status_code == status.HTTP_201_CREATED, created.text
+            ids.append(created.json()["request_id"])
+        today_lunch, tomorrow, today_dinner = ids
+        # 투약일 최신순, 같은 날은 늦게 만든 것부터
+        listed = (await send("GET", path, headers=headers)).json()
+        assert [r["request_id"] for r in listed] == [tomorrow, today_dinner, today_lunch]
+        first = (await send("GET", f"{path}?limit=2", headers=headers)).json()
+        rest = (await send("GET", f"{path}?limit=2&offset=2", headers=headers)).json()
+        assert [r["request_id"] for r in first + rest] == [tomorrow, today_dinner, today_lunch]
+        same_day = (await send("GET", f"{path}?request_date={TODAY.isoformat()}", headers=headers)).json()
+        assert {r["request_id"] for r in same_day} == {today_lunch, today_dinner}
+        assert (await send("GET", f"{path}?limit=51", headers=headers)).status_code == 422
+
+
+# 결과 제출은 투약일 당일부터, 실제 투약 시간은 '지금'보다 늦을 수 없다 → 테스트에서는 투약일 밤으로 고정
+@patch(KST_NOW, new=lambda: datetime.combine(TODAY, time(23, 30), tzinfo=config.TIMEZONE))
 class TestMedicationRequestShared(TestCase):
     async def _created(self) -> tuple[dict[str, str], dict, dict[str, int]]:
         headers, child_id, meds = await setup()
@@ -313,6 +378,7 @@ class TestMedicationRequestShared(TestCase):
         _, created, _ = await self._created()
         shared = await view(created["share_token"])
         assert shared.status_code == status.HTTP_200_OK
+        assert shared.headers["cache-control"] == "no-store"  # 아이 정보가 캐시에 남지 않게
         data = shared.json()
         assert data["child_name"] == "민준" and len(data["items"]) == 3
         for hidden in ("child_id", "share_token", "birth_date", "weight_kg", "diagnosis_user_input"):
@@ -392,3 +458,193 @@ class TestMedicationRequestShared(TestCase):
             "POST", RESULT, json={"token": new, "teacher_name": "이선생", "teacher_signature": SIGN, "items": []}
         )
         assert late.status_code == status.HTTP_410_GONE
+
+
+class TestMedicationRequestDeadlines(TestCase):
+    """링크 재발급 마감, 투약일 전 결과 제출 막기, 실제 투약 시간 (모두 KST 기준)."""
+
+    async def _created(self, day: date) -> tuple[dict[str, str], dict]:
+        headers, child_id, meds = await setup()
+        created = (
+            await send(
+                "POST",
+                f"/children/{child_id}/medication-requests",
+                json=body([item(meds["syrup"], "점심")], request_date=day.isoformat()),
+                headers=headers,
+            )
+        ).json()
+        return headers, created
+
+    async def test_result_is_closed_before_request_date_but_view_is_open(self) -> None:
+        tomorrow = TODAY + timedelta(days=1)
+        _, created = await self._created(tomorrow)
+        token = created["share_token"]
+        payload = {
+            "token": token,
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            "items": [result(created["items"][0]["item_id"], "GIVEN")],
+        }
+        with kst(TODAY, 23, 59):
+            assert (await view(token)).status_code == status.HTTP_200_OK  # 미리 보기는 된다
+            early = await send("POST", RESULT, json=payload)
+        assert early.status_code == status.HTTP_409_CONFLICT
+        assert early.json()["detail"].startswith(f"투약일({tomorrow.month}월 {tomorrow.day}일)부터")
+        assert (await MedicationRequest.get(id=created["request_id"])).status == "REQUESTED"
+        with kst(tomorrow, 13, 0):
+            on_day = await send("POST", RESULT, json=payload)
+        assert on_day.status_code == status.HTTP_200_OK, on_day.text
+
+    async def test_given_time_cannot_be_later_than_now_on_request_date(self) -> None:
+        _, created = await self._created(TODAY)
+        item_id = created["items"][0]["item_id"]
+        payload = {"token": created["share_token"], "teacher_name": "이선생", "teacher_signature": SIGN}
+        with kst(TODAY, 12, 30):
+            late = await send("POST", RESULT, json={**payload, "items": [result(item_id, "GIVEN", given_time="12:40")]})
+            assert late.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+            assert "투약 시간이 지금보다 늦어요" in late.json()["detail"]
+            # 미투약은 시간을 남기지 않으므로 막지 않는다
+            ok = await send(
+                "POST",
+                RESULT,
+                json={**payload, "items": [result(item_id, "NOT_GIVEN", given_time="12:40", reason="결석")]},
+            )
+        assert ok.status_code == status.HTTP_200_OK, ok.text
+        saved = ok.json()
+        assert saved["items"][0]["given_time"] is None and saved["confirmed_at"]  # 제출 시각은 따로 남는다
+
+    async def test_next_day_submission_keeps_given_time_from_request_date(self) -> None:
+        _, created = await self._created(TODAY)
+        payload = {
+            "token": created["share_token"],
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            "items": [result(created["items"][0]["item_id"], "GIVEN", given_time="21:00")],
+        }
+        with kst(TODAY + timedelta(days=1), 9, 0):  # 다음 날 아침에 어제 일을 적는다
+            response = await send("POST", RESULT, json=payload)
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["items"][0]["given_time"] == "21:00"
+
+    async def test_renew_is_closed_after_link_deadline(self) -> None:
+        headers, created = await self._created(TODAY)
+        path = f"/medication-requests/{created['request_id']}/share"
+        with kst(TODAY + timedelta(days=1), 23, 59):
+            assert (await send("POST", path, headers=headers)).status_code == status.HTTP_200_OK
+        with kst(TODAY + timedelta(days=2), 0, 0):
+            closed = await send("POST", path, headers=headers)
+        assert closed.status_code == status.HTTP_409_CONFLICT
+        assert closed.json()["detail"] == "투약일 다음 날이 지나 새 링크를 만들 수 없어요."
+
+    async def test_renew_is_closed_after_result_and_given_drops_reason(self) -> None:
+        headers, created = await self._created(TODAY)
+        payload = {
+            "token": created["share_token"],
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            # 먹였음인데 사유가 남아 있어도(부분→완료로 바꾼 경우) 저장하지 않는다
+            "items": [result(created["items"][0]["item_id"], "GIVEN", given_time="12:00", reason="남은 사유")],
+        }
+        with kst(TODAY, 13, 0):
+            done = await send("POST", RESULT, json=payload)
+            assert done.status_code == status.HTTP_200_OK, done.text
+            assert done.json()["items"][0]["result_reason"] is None
+            path = f"/medication-requests/{created['request_id']}/share"
+            closed = await send("POST", path, headers=headers)
+        assert closed.status_code == status.HTTP_409_CONFLICT
+        assert "이미 투약확인서를 보내서" in closed.json()["detail"]
+        # 기존 링크로는 결과를 계속 볼 수 있다
+        assert (await view(created["share_token"])).status_code == status.HTTP_200_OK
+
+    async def test_renew_and_submit_racing_do_not_mix(self) -> None:
+        """재발급과 결과 제출이 겹칠 때 — 확인된 의뢰서는 링크가 안 바뀌고, 바뀐 링크 이전 토큰으로는 저장되지 않는다."""
+        headers, created = await self._created(TODAY)
+        token = created["share_token"]
+        payload = {
+            "token": token,
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            "items": [result(created["items"][0]["item_id"], "GIVEN", given_time="12:00")],
+        }
+        with kst(TODAY, 13, 0):
+            # 1) 교사가 링크를 연 뒤(요청 객체를 읽은 뒤) 보호자가 재발급 → 이전 토큰으로 읽은 요청은 저장되지 않는다
+            stale = await get_by_token(token)
+            renewed = await send("POST", f"/medication-requests/{created['request_id']}/share", headers=headers)
+            assert renewed.status_code == status.HTTP_200_OK
+            with pytest.raises(HTTPException) as caught:
+                await submit_result(stale, TeacherResultIn(**payload))
+            assert caught.value.status_code == status.HTTP_404_NOT_FOUND
+            assert (await MedicationRequest.get(id=created["request_id"])).status == "REQUESTED"
+
+            # 2) 보호자가 재발급 화면을 연 사이(요청 객체를 읽은 뒤) 교사가 새 링크로 결과를 보냄 → 재발급은 409, 링크는 그대로
+            new_token = renewed.json()["share_token"]
+            before = await MedicationRequest.get(id=created["request_id"])
+            done = await send("POST", RESULT, json={**payload, "token": new_token})
+            assert done.status_code == status.HTTP_200_OK, done.text
+            with pytest.raises(HTTPException) as caught:
+                await renew_share(before)
+            assert caught.value.status_code == status.HTTP_409_CONFLICT
+        after = await MedicationRequest.get(id=created["request_id"])
+        assert after.share_token_hash == before.share_token_hash and after.status == "CONFIRMED"
+        assert (await view(new_token)).status_code == status.HTTP_200_OK
+
+    async def test_share_token_opens_nothing_else(self) -> None:
+        """투약의뢰서 토큰은 그 의뢰서 보기·결과 보내기에만 — 로그인 토큰이나 부보호자 초대 토큰으로 쓸 수 없다."""
+        _, created = await self._created(TODAY)
+        token = created["share_token"]
+        bearer = {"Authorization": f"Bearer {token}"}
+        assert (await send("GET", "/children", headers=bearer)).status_code == status.HTTP_401_UNAUTHORIZED
+        assert (await send("GET", f"/medication-requests/{created['request_id']}", headers=bearer)).status_code == 401
+        for path in ("/invites/preview", "/invites/accept"):
+            response = await send("POST", path, json={"token": token}, headers=bearer)
+            assert response.status_code in (401, 404), (path, response.status_code)
+        # 형식이 틀리거나 없는 토큰
+        assert (await view("short")).status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert (await view("a" * 43)).status_code == status.HTTP_404_NOT_FOUND
+        assert (await view(token + "x")).status_code == status.HTTP_404_NOT_FOUND
+
+    async def test_stop_share_blocks_only_the_link_and_keeps_request_and_result(self) -> None:
+        headers, created = await self._created(TODAY)
+        rid, token = created["request_id"], created["share_token"]
+        share = f"/medication-requests/{rid}/share"
+        item_id = created["items"][0]["item_id"]
+        payload = {
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            "items": [result(item_id, "GIVEN", given_time="12:00")],
+        }
+        with kst(TODAY, 13, 0):
+            # 다른 보호자는 멈출 수 없다
+            other = await login("mr-other@example.com")
+            assert (await send("DELETE", share, headers=other)).status_code == status.HTTP_404_NOT_FOUND
+            assert (await view(token)).status_code == status.HTTP_200_OK
+
+            # 교사가 링크를 연 뒤 보호자가 공유를 멈춤 → 그 링크로는 보기·저장 모두 안 된다
+            stale = await get_by_token(token)
+            assert (await send("DELETE", share, headers=headers)).status_code == status.HTTP_204_NO_CONTENT
+            assert (
+                await send("DELETE", share, headers=headers)
+            ).status_code == status.HTTP_204_NO_CONTENT  # 두 번 눌러도 같다
+            assert (await view(token)).status_code == status.HTTP_404_NOT_FOUND
+            with pytest.raises(HTTPException) as caught:
+                await submit_result(stale, TeacherResultIn(token=token, **payload))
+            assert caught.value.status_code == status.HTTP_404_NOT_FOUND
+            detail = (await send("GET", f"/medication-requests/{rid}", headers=headers)).json()
+            assert detail["share_active"] is False and detail["status"] == "REQUESTED" and len(detail["items"]) == 1
+            listed = (await send("GET", f"/children/{created['child_id']}/medication-requests", headers=headers)).json()
+            assert listed[0]["share_active"] is False and listed[0]["share_expires_at"]
+
+            # 결과를 받기 전·마감 전이면 새 링크를 만들 수 있다
+            renewed = await send("POST", share, headers=headers)
+            assert renewed.status_code == status.HTTP_200_OK
+            new_token = renewed.json()["share_token"]
+            done = await send("POST", RESULT, json={**payload, "token": new_token})
+            assert done.status_code == status.HTTP_200_OK, done.text
+
+            # 결과를 받은 뒤에도 멈출 수 있고, 결과는 그대로 남는다 (재발급은 409)
+            assert (await send("DELETE", share, headers=headers)).status_code == status.HTTP_204_NO_CONTENT
+            assert (await view(new_token)).status_code == status.HTTP_404_NOT_FOUND
+            assert (await send("POST", share, headers=headers)).status_code == status.HTTP_409_CONFLICT
+        kept = (await send("GET", f"/medication-requests/{rid}", headers=headers)).json()
+        assert kept["status"] == "CONFIRMED" and kept["teacher_name"] == "이선생" and kept["share_active"] is False
+        assert kept["items"][0]["result"] == "GIVEN" and kept["items"][0]["given_time"] == "12:00"

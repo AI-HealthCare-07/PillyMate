@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.apis.v1.auth_routers import auth_router
 from app.apis.v1.chat_routers import chat_router
+from app.apis.v1.child_consent_routers import child_consent_router
 from app.apis.v1.child_routers import child_router
 from app.apis.v1.child_share_routers import child_share_router
 from app.apis.v1.drug_routers import drug_router
@@ -20,6 +21,7 @@ v1_routers.include_router(auth_router)
 v1_routers.include_router(me_router)
 v1_routers.include_router(child_router)
 v1_routers.include_router(child_share_router)
+v1_routers.include_router(child_consent_router)
 v1_routers.include_router(prescription_registration_router)
 v1_routers.include_router(prescription_query_router)
 v1_routers.include_router(prescription_deletion_router)

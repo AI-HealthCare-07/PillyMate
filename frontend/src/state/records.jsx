@@ -674,6 +674,17 @@ export function RecordsProvider({ children }) {
           guides: prev.guides.filter((g) => g.childId !== childId),
           removedChildIds: [...prev.removedChildIds, childId],
         })),
+      /** 건강정보 동의를 철회했을 때 — 서버가 처방·복약 기록을 지웠어요. 이번 방문 기록도 비우고 서버 기록을 다시 받아요. 아이는 목록에 남아요. */
+      forgetHealth: (childId) => {
+        setState((prev) => ({
+          ...prev,
+          doses: Object.fromEntries(Object.entries(prev.doses).filter(([key]) => !key.startsWith(`${childId}|`))),
+          visits: prev.visits.filter((v) => v.childId !== childId),
+          courses: prev.courses.filter((c) => c.childId !== childId),
+          guides: prev.guides.filter((g) => g.childId !== childId),
+        }));
+        server.reload();
+      },
     };
   }, [state, server, showNotice]);
 

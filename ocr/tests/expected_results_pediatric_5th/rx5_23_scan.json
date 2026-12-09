@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-07",
+  "hospital_name": "나래피부과의원",
+  "diagnosis_extracted": "B029",
+  "medications": [
+    {
+      "name": "발트렉스정500밀리그램",
+      "insurance_code": "650000400",
+      "item_seq": "200511001",
+      "dose_per_time": 2.0,
+      "unit": "정",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분, 물 충분히",
+      "route": "ORAL",
+      "dosage_form": "TABLET"
+    },
+    {
+      "name": "넬슨이부프로펜정200밀리그램",
+      "insurance_code": "656700420",
+      "item_seq": "199501735",
+      "dose_per_time": 1.0,
+      "unit": "정",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "TABLET"
+    }
+  ]
+}

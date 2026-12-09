@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { TOKEN_KEY, clearToken, hasValidToken } from '../api/authSession.js';
+import { INVITE_PAGE_PATH, hasPendingInvite } from '../api/childShares.js';
 import { clearPrescriptionDraft } from './fe2Draft.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
@@ -108,10 +109,6 @@ export function LoginScreen({ go }) {
         return '이름을 1~20자로 입력해 주세요.';
       }
 
-      if (!gender) {
-        return '성별을 선택해 주세요.';
-      }
-
       if (!birthDate) {
         return '생년월일을 입력해 주세요.';
       }
@@ -191,7 +188,7 @@ export function LoginScreen({ go }) {
           email: email.trim(),
           password: password,
           name: name.trim(),
-          gender: gender,
+          gender: gender || null,
           birth_date: birthDate,
           phone_number: phoneNumber.trim(),
         }
@@ -251,7 +248,8 @@ export function LoginScreen({ go }) {
         // 이전 계정(또는 만료 전)의 화면 메모리 — 처방 올리기 사진·병명, 아이 목록, 기록 캐시 — 가
         // 새 계정에 보이지 않도록, 임시 데이터를 지우고 앱을 새로 불러와 아이 화면으로 가요.
         clearPrescriptionDraft();
-        window.location.replace('/children');
+        // 부보호자 초대 링크를 열고 로그인하러 왔으면 초대 화면으로 돌아가요(토큰은 그 화면이 이 탭에 저장해 둠).
+        window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/children');
       }
 
     } catch (err) {
@@ -386,7 +384,7 @@ export function LoginScreen({ go }) {
               <div className="mt-1 flex flex-col gap-3 rounded-lg bg-paper p-3 leading-relaxed">
                 <p>
                   수집 항목: 이메일, 비밀번호, 이름,
-                  성별, 생년월일, 휴대폰 번호
+                  생년월일, 휴대폰 번호, 성별(선택)
                 </p>
                 <p>
                   이용 목적: 회원 식별, 연령 확인,
@@ -539,7 +537,7 @@ export function LoginScreen({ go }) {
 
                 <fieldset className="flex flex-col">
                   <legend className="mb-2 text-14 font-semibold text-ink">
-                    성별
+                    성별 <span className="font-normal text-muted">(선택)</span>
                   </legend>
 
                   <div className="flex gap-2">
@@ -550,7 +548,7 @@ export function LoginScreen({ go }) {
                       className="flex-1"
                       disabled={loading}
                       aria-pressed={gender === 'MALE'}
-                      onClick={() => setGender('MALE')}
+                      onClick={() => setGender(g => (g === 'MALE' ? '' : 'MALE'))}
                     >
                       남성
                     </Button>
@@ -562,7 +560,7 @@ export function LoginScreen({ go }) {
                       className="flex-1"
                       disabled={loading}
                       aria-pressed={gender === 'FEMALE'}
-                      onClick={() => setGender('FEMALE')}
+                      onClick={() => setGender(g => (g === 'FEMALE' ? '' : 'FEMALE'))}
                     >
                       여성
                     </Button>

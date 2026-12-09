@@ -30,6 +30,7 @@ from app.models.medication_alarms import MedicationAlarm
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
 from app.services import push
+from app.services.child_consents import notify_turned_fourteen
 from app.services.medication_alarms import ALARM_STATUSES, _as_time, _synced, medication_slots
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ class TickResult:
     """run_once 한 번의 결과 (로그·테스트용)."""
 
     synced: int = 0  # 알림 행을 새로 만든 처방 수
+    age14_notified: int = 0  # 만 14세가 되어 본인 동의를 알린 아이 수 (10분마다 확인)
     sent: int = 0  # 보낸 묶음 수 (처방 × 시각)
     skipped_no_subscription: int = 0
     failed: int = 0
@@ -160,6 +162,10 @@ async def run_once(now: datetime | None = None, sync: bool | None = None) -> Tic
     result = TickResult()
     if sync:
         result.synced = await sync_missing_alarms(now.date())
+        try:
+            result.age14_notified = await notify_turned_fourteen(now.date())
+        except Exception:  # noqa: BLE001 — 동의 알림이 실패해도 복약 알림은 보낸다
+            logger.exception("만 14세 동의 알림 확인 중 오류")
     for (prescription_id, notify), alarms in sorted((await due_groups(now)).items(), key=lambda kv: kv[0]):
         if not await claim(alarms, now.date()):
             continue  # 다른 스케줄러가 먼저 보냄
