@@ -1,4 +1,7 @@
-"""비교 실험용 임베딩 기반 RAG 검색."""
+"""비교 실험용 임베딩 기반 RAG 검색.
+
+서비스에서 import 금지 (ai 그룹 필요).
+"""
 
 from __future__ import annotations
 
