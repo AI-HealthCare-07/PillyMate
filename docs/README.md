@@ -6,7 +6,7 @@
 |---|---|
 | [meetings/](meetings/) | 일반 회의록, 멘토링 회의록, MVP 회의록 |
 | [specifications/](specifications/) | API 명세서, ERD, API 명세서 반영 예정 사항 |
-| [guides/](guides/) | 개발 가이드, OCR 연동 안내 |
+| [guides/](guides/) | 개발 가이드, OCR 연동 안내, 약 데이터 노선도 |
 | [experiments/](experiments/) | OCR 정확도·신뢰도 실험, 처방전·약봉투 비교 자료 |
 | [discussions/](discussions/) | 팀 협의가 필요한 내용(보험코드 불일치, OCR 협의안, 상의할 내용) |
 | [references/](references/) | LLM 응답 예시, 약 정보 레퍼런스, 질병관리청 참고 자료 |
@@ -45,6 +45,9 @@
 
 - [DEVELOPMENT_GUIDE.md](guides/DEVELOPMENT_GUIDE.md) — 디렉터리 구조 및 개발 시 주의사항
 - [PillyMate_OCR_모듈_프론트엔드_연동_안내.md](guides/PillyMate_OCR_모듈_프론트엔드_연동_안내.md) — OCR 모듈 프론트엔드 연동 안내
+- [약_데이터_노선도/](guides/약_데이터_노선도/) — 약 데이터가 어디서 읽혀 어디로 가는지 그린 노선도 (HTML, 내려받아 브라우저로 열기)
+  - [drug_permit_노선도.html](guides/약_데이터_노선도/drug_permit_노선도.html) — `app/data/drug_permit.csv`를 읽는 코드, 약효 분류 찾기 세 갈래(처방전·약봉투·둘 다), 이름 조각내기(`parse_name`), OCR 정확도 숫자(#135)
+  - [drug_refs_노선도.html](guides/약_데이터_노선도/drug_refs_노선도.html) — `drug_refs.json`을 만드는 스크립트 순서(todo → review → done), 가이드 참고자료로 쓰이는 길, 5차 세트 참고자료 숫자
 
 ## experiments/ — 실험·비교
 
