@@ -14,7 +14,7 @@ import pytest
 
 from app.services.guide import drug_reference
 from app.services.guide.drug_name_normalize import normalize_name
-from app.services.guide.drug_reference import DrugRefIndex, build_references_with_report, summarize
+from app.services.guide.drug_reference import DrugRefIndex, Match, build_references_with_report, summarize
 from app.services.guide.permit_ingredient_index import PermitIngredientIndex, PermitItem, ingredient_set
 from app.services.guide.service import normalize_medication, references_for
 from app.services.prescriptions import guide_inputs
@@ -55,6 +55,25 @@ def test_missing_data_file_warns_and_finds_nothing(tmp_path):
         index = DrugRefIndex(tmp_path / "없음.json")
     assert index.drugs == []
     warn.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("match", "expected"),
+    [
+        (Match(1, "x", "item_seq", same_product=True), True),
+        (Match(1, "x", "exact"), True),
+        (Match(1, "x", "insurance"), True),
+        (Match(1, "x", "fuzzy"), False),
+        (Match(1, "x", "fuzzy", same_product=True), True),
+        (Match(1, "x", "permit_ingredient"), False),
+        (Match(1, "x", "permit_ingredient", same_product=True), True),
+        (Match(1, "x", "ingredient"), False),
+        (Match(1, "x", "none"), False),
+    ],
+)
+def test_used_as_same_product_follows_method(match, expected):
+    """같은 제품으로 쓰이는지(보관법·제품별 주의를 넣는지)는 method와 same_product로 정한다. 'none'은 문서가 없다."""
+    assert match.used_as_same_product is expected
 
 
 # ------------------------------------------------------------------ 허가 CSV 성분으로 연결하기

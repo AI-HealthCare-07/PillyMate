@@ -14,7 +14,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from app.services.guide.drug_reference import MAYBE_OTHER_PRODUCT_METHODS, build_references_with_report
+from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.service import normalize_medication
 from ocr.ocr_pipeline import build_result_from_fields
 
@@ -40,7 +40,8 @@ def collect(responses_dir):
                     "name": med["name"],
                     "method": match.method,
                     "doc_key": match.key,
-                    "other_product": match.method in MAYBE_OTHER_PRODUCT_METHODS and not match.same_product,
+                    # 붙은 문서가 있고 그 문서를 같은 제품으로 쓰지 않을 때 (none은 문서가 없다)
+                    "other_product": match.method != "none" and not match.used_as_same_product,
                     "storage_in_reference": ref.split("보관:")[1].strip() if "보관:" in ref else None,
                     "bag_storage": (med.get("pharmacy_info") or {}).get("storage"),
                 }

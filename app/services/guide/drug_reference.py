@@ -46,6 +46,11 @@ FUZZY_CUTOFF = 0.88
 MAX_CHARS = 600  # 약 하나당 LLM에 넣는 최대 글자 수
 
 
+BY_INGREDIENT_METHODS = ("permit_ingredient", "ingredient")
+# 문서가 처방된 제품과 다를 수 있는 연결. same_product가 아니면 '다른 제품'으로 요약한다
+MAYBE_OTHER_PRODUCT_METHODS = ("fuzzy", *BY_INGREDIENT_METHODS)
+
+
 @dataclass
 class Match:
     medication_id: int
@@ -55,10 +60,14 @@ class Match:
     score: float = 1.0
     same_product: bool = False  # 문서 품목이 약의 허가 품목과 같은지 (fuzzy·같은 성분 연결일 때 판단)
 
+    @property
+    def used_as_same_product(self) -> bool:
+        """문서를 처방된 그 제품의 정보로 쓰는지 (보관법·제품별 주의까지 넣는지).
 
-BY_INGREDIENT_METHODS = ("permit_ingredient", "ingredient")
-# 문서가 처방된 제품과 다를 수 있는 연결. same_product가 아니면 '다른 제품'으로 요약한다
-MAYBE_OTHER_PRODUCT_METHODS = ("fuzzy", *BY_INGREDIENT_METHODS)
+        fuzzy·같은 성분 연결은 same_product일 때만 같은 제품이다. 'none'은 붙은 문서가 없으니 False.
+        """
+        return self.method != "none" and (self.method not in MAYBE_OTHER_PRODUCT_METHODS or self.same_product)
+
 
 # 제형 낱말 → 투여 경로. 흡입제처럼 내복·외용으로 나누기 애매한 것은 None (경로 확인을 하지 않음).
 EXTERNAL_FORM_WORDS = (
@@ -274,6 +283,5 @@ def build_references_with_report(
         d, m = index.find(med)
         report.append(m)
         if d:
-            other_product = m.method in MAYBE_OTHER_PRODUCT_METHODS and not m.same_product
-            refs[med["medication_id"]] = summarize(d, by_ingredient=other_product)
+            refs[med["medication_id"]] = summarize(d, by_ingredient=not m.used_as_same_product)
     return refs, report
