@@ -3,6 +3,8 @@
 - 현재 비밀번호를 다시 확인한다. 틀리면 아무것도 지우지 않는다(400 — 401이면 화면이 로그아웃시켜 버린다).
 - 보호자 행을 지우면 DB의 ON DELETE CASCADE로 자녀·처방·약·가이드·복약 알림·복약 기록·푸시 구독이 함께 지워진다.
   보호자 행 DELETE 한 문장이라 중간에 일부만 지워지지 않고, 트랜잭션 안에서 실패하면 모두 그대로 남는다.
+  약관 동의 기록(guardian_consent)도 CASCADE로 지워진다. 가입 인증 줄(signup_email_code)은 FK 없이 이메일로 묶여 있어
+  같은 트랜잭션 안에서 따로 지운다.
   챗봇 대화는 서버에 저장하지 않는다. 공통 의약품 데이터(허가 정보·약 정보 파일)는 보호자와 관계없어 그대로 둔다.
 - 저장소의 처방 원본 사진은 CASCADE로 지워지지 않으므로, 행을 지운 뒤 자녀 삭제와 같은 방식으로 지운다.
   실패한 사진은 고아 사진 정리(services/prescription_image, 24시간마다)가 다시 지운다. 지금은 로컬 저장소만.
@@ -18,6 +20,7 @@ from app.core import config
 from app.core.utils.security import verify_password
 from app.models.guardians import Guardian
 from app.models.prescriptions import Prescription
+from app.models.signup_email_codes import SignupEmailCode
 from app.services.children import delete_images_quietly
 
 WRONG_PASSWORD_MESSAGE = "비밀번호가 맞지 않아요."
@@ -35,5 +38,6 @@ async def withdraw_guardian(guardian: Guardian, password: str) -> None:
         image_keys: list[str] = await Prescription.filter(
             child__guardian_id=guardian.id, image_storage_key__isnull=False
         ).values_list("image_storage_key", flat=True)  # type: ignore[assignment]
+        await SignupEmailCode.filter(email=guardian.email).delete()  # FK 없이 이메일로 묶여 있어 따로 지운다
         await guardian.delete()
     await delete_images_quietly(image_keys, f"guardian_id={guardian.id}")

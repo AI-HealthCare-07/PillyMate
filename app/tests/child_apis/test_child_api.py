@@ -13,7 +13,7 @@ from app.models.guides import Guide
 from app.models.medication_alarms import MedicationAlarm
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
-from app.tests.auth_apis.helpers import BASE_URL, birth_date_years_ago, get, post, signup_payload
+from app.tests.auth_apis.helpers import BASE_URL, birth_date_years_ago, get, post, verified_signup_payload
 
 
 async def send(method: str, path: str, json: object | None = None, headers: dict[str, str] | None = None) -> Response:
@@ -22,7 +22,7 @@ async def send(method: str, path: str, json: object | None = None, headers: dict
 
 
 async def login(email: str) -> dict[str, str]:
-    await post("/auth/signup", json=signup_payload(email=email))
+    await post("/auth/signup", json=await verified_signup_payload(email=email))
     response = await post("/auth/login", json={"email": email, "password": "pilly1234!"})
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
