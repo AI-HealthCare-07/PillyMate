@@ -22,6 +22,15 @@ ai = [
     "torchaudio",
     "sentence-transformers>=5.2.0"
 ]
+# 챗봇 RAG 벡터 DB(Chroma) + 임베딩. 챗봇에 벡터 검색을 켤 때만 필요하다.
+# 임베딩: OpenAI text-embedding-3-small(표준 구조, API) 또는 로컬 ONNX 모델(fastembed, torch 없이)
+# 인텔 맥은 onnxruntime 1.24부터 휠이 없어 1.23으로 묶는다.
+rag = [
+    "chromadb>=1.5",
+    "fastembed>=0.7",
+    "openai>=1.60",
+    "onnxruntime<1.24; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
 app = [
     "aerich>=0.9.2",
     "anthropic>=2.11.0",
