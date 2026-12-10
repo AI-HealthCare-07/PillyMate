@@ -135,9 +135,18 @@ def form_restriction(text: str, form: str) -> str | None:
     return seen
 
 
+def _or_head(cond: str) -> str:
+    """'A인 경우' 여럿을 '…거나'로 잇는 앞쪽 조건: '…이 있는 경우'→'…이 있거나', '…보이는 경우'→'…보이거나',
+    '…불내성인 경우'→'…불내성이거나'. 다른 모양은 '… 경우나' (낱말은 바꾸지 않음, PR #152 추가 리뷰)."""
+    if cond.endswith("는 경우"):
+        return cond[: -len("는 경우")] + "거나"
+    if cond.endswith("인 경우"):
+        return cond[: -len("인 경우")] + "이거나"
+    return cond + "나"
+
+
 def _join_or(conds: list[str]) -> str:
-    heads = [re.sub(r"\s*있는 경우$", "", c_) for c_ in conds[:-1]]
-    return " ".join(h + " 있거나" for h in heads) + " " + conds[-1]
+    return " ".join(_or_head(c_) for c_ in conds[:-1]) + " " + conds[-1]
 
 
 def _paren(m: re.Match[str]) -> str:
@@ -150,10 +159,19 @@ def _paren(m: re.Match[str]) -> str:
     return ""
 
 
+# 원문 조건이 '환자'를 꾸미는 말로 끝남: '…을 보이는', '…을 가진', '불내성인', '치료를 받은' → 뒤에 '경우'만 (PR #152 추가 리뷰)
+ADNOMINAL = re.compile(r"(?:는|던|가진|지닌|[받있같없많높낮]은|(?:[가-힣]성|중|상태)인|된|한)$")
+# '…중단한 후 2주 이내의 (환자)', '혼수상태의 (환자)' → '…이내인 경우' ('주의'·'동의' 같은 낱말은 아님)
+GENITIVE = re.compile(r"(?<![주회동정협논])의$")
+
+
 def _literal(core: str) -> str:
-    """원문 낱말 그대로 조건구: '…과민반응' → '…과민반응이 있는 경우', '…있는' → '…있는 경우'."""
-    if re.search(r"(있는|중인|받는|하는|된|한)$", core):
+    """원문 낱말 그대로 조건구: '…과민반응' → '…과민반응이 있는 경우', '…있는' → '…있는 경우',
+    '…보이는' → '…보이는 경우', '…2주 이내의' → '…2주 이내인 경우'."""
+    if ADNOMINAL.search(core):
         return f"{core} 경우"
+    if GENITIVE.search(core):
+        return f"{core[:-1]}인 경우"
     core = re.sub(r"(이|가)$", "", core).strip()
     base = re.sub(r"\([^()]*\)", "", core).strip()
     return f"{core}{_josa(base, '이', '가')} 있는 경우"

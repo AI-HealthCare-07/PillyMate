@@ -6,7 +6,11 @@
     - 처방이 일반 안내보다 느슨하면 어느 쪽도 고쳐 쓰지 않고, 팁을 숨기고 그 약 카드에 약사 확인을 켠다
  2) 약 카드 how_to_give·cautions에 처방과 맞지 않는 숫자가 있으면 그 문장을 뺀다(처방 숫자가 우선, card_conflict).
     상한 문장('하루 최대 5회까지')은 1)과 같은 compare 기준, 횟수를 정하는 문장은 처방 횟수와 같아야 한다.
-    how_to_give가 모두 빠지면 확인된 처방 숫자로만 쓴 문장 하나를 둔다(rx_sentence). 처방 숫자가 없으면 그대로 둔다.
+    필요할 때 먹는 약의 '하루 4번 먹여요'(고정 횟수)는 처방 최대 횟수와 같아도 충돌로 본다(최대 ≠ 고정).
+    틀린 횟수가 마지막 절이면 앞 절 안전 안내는 문장 끝을 바꿔 남긴다('…먹이고' → '…먹여요.').
+    문장 수와 관계없이 문장마다 본다. '…먹이고, 발진이 생기면 …'처럼 절로 이어진 안전 안내는 남긴다.
+    how_to_give에 처방과 맞는 숫자 문장이 남지 않으면 뺀 자리에 확인된 처방 숫자로만 쓴 문장 하나(rx_sentence).
+    처방 숫자가 없으면 충돌로 보지 않아 그대로 둔다(숫자를 지어내지 않음). 최대 횟수는 '하루 최대 N번까지'로만 쓴다.
 근거: docs/experiments/복약가이드_안전보정_통합검증_2026-12-10.md '기능별 실험 근거' (S7, 전문가 검토 전).
 """
 
@@ -38,7 +42,7 @@ def rx_of(m: dict[str, Any], schedule: dict[str, Any] | None) -> dict[str, int |
     if cnt_max is None:
         x = re.search(r"(?:1일|하루)\s*최대\s*(\d+)\s*(?:회|번)", usage)
         cnt_max = int(x.group(1)) if x else None
-    return {"max": cnt_max, "fixed": fixed, "interval": iv}
+    return {"max": cnt_max, "fixed": fixed, "interval": iv, "as_needed": bool(m.get("as_needed"))}
 
 
 def compare(dim: str, v: int, rx: dict[str, int | None]) -> str:
@@ -89,21 +93,94 @@ def guard(  # noqa: C901
             continue
         for fld in ("how_to_give", "cautions"):
             before = c.get(fld) or []
-            out = [t for t in before if not (card_conflict(t, r) and len(before) > 1)]  # 하나뿐이면 그대로
-            if fld == "how_to_give" and before and not out:
-                # 모든 문장이 처방 숫자와 달라 칸이 비면, 확인된 처방 숫자로만 만든 문장 하나 (PR #152 리뷰)
-                s = rx_sentence(r, meds_by.get(mid) or {})
-                out = [s] if s else list(before)  # 처방 숫자가 없으면 지어내지 않고 그대로 둔다
-            c[fld] = out
+            sents = [s for t in before for s in _sentences(t)]
+            if not any(card_conflict(s, r) for s in sents):
+                continue
+            # 문장 수와 관계없이 처방과 다른 숫자 문장은 뺀다 (PR #152 추가 리뷰: 하나뿐이어도 그대로 두지 않음).
+            # 먹이는 방법 칸에 처방과 맞는 숫자 문장이 남지 않으면, 처음 뺀 자리에 확인된 처방 숫자로만 만든 문장 하나.
+            has_ok = any(nums(s) and not card_conflict(s, r) for s in sents)
+            repl = rx_sentence(r, meds_by.get(mid) or {}) if fld == "how_to_give" and not has_ok else None
+            out = []
+            for t in before:
+                fixed, repl = _drop_conflicts(t, r, repl)
+                if fixed:
+                    out.append(fixed)
+            c[fld] = out  # 충돌은 처방 숫자가 있을 때만 생기므로 how_to_give는 rx_sentence로 비지 않는다
     return guide
 
 
-CAP = re.compile(r"최대|까지|넘지|넘기지|이내|이하")
+CLAUSE = re.compile(r"(?<=[고며]),\s+")  # '하루 2번 먹이고, 발진이 생기면 멈춰요' → 앞 절과 뒤 절
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+", text or "") if s.strip()]
+
+
+def _drop_conflicts(text: str, r: dict[str, int | None], repl: str | None) -> tuple[str, str | None]:
+    """칸 글 하나에서 처방과 맞지 않는 숫자 문장을 뺀다. 같은 문장의 다른 절(안전 안내)은 남긴다.
+    repl이 있으면 처음 뺀 자리에 한 번 넣는다. → (남은 글, 아직 넣지 않은 repl)"""
+    out = []
+    for s in _sentences(text):
+        if not card_conflict(s, r):
+            out.append(s)
+            continue
+        parts = CLAUSE.split(s)
+        keep = [p for p in parts if not card_conflict(p, r)]
+        tail_bad = card_conflict(parts[-1], r)
+        kept = None
+        if len(parts) > 1 and keep:
+            # 숫자가 틀린 절만 뺀다. 틀린 절이 마지막이면 남는 앞 절 끝('…먹이고')을 문장 끝('…먹여요.')으로 바꾼다
+            kept = _end_clause(", ".join(keep)) if tail_bad else ", ".join(keep)
+        if kept and tail_bad:
+            out.append(kept)
+        if repl:
+            out.append(repl)
+            repl = None
+        if kept and not tail_bad:
+            out.append(kept)
+    return " ".join(out), repl
+
+
+def _end_clause(text: str) -> str | None:
+    """'식후에 먹이고' → '식후에 먹여요.', '다시 먹이지 말고' → '다시 먹이지 마세요.' (절 끝 '-고·-며'만). 못 바꾸면 None."""
+    m = re.fullmatch(r"(.*\S)(?:고|며)", text.rstrip(" ,"))
+    end = _polite(m.group(1)) if m else None
+    return f"{end}." if end else None
+
+
+_MEDIAL_CONTRACT = {20: 6, 13: 14, 8: 9, 18: 4, 11: 10}  # ㅣ→ㅕ(먹여), ㅜ→ㅝ(멈춰), ㅗ→ㅘ(봐), ㅡ→ㅓ(써), ㅚ→ㅙ(돼)
+
+
+def _polite(stem: str) -> str | None:
+    """용언 줄기 → '-요' 끝 (규칙 활용만). 한글이 아니면 None."""
+    if stem.endswith("지 말"):
+        return stem[:-1] + "마세요"
+    if stem.endswith("아니"):
+        return stem + "에요"
+    if stem.endswith("하"):
+        return stem[:-1] + "해요"
+    if stem.endswith("주"):
+        return stem + "세요"
+    ch = stem[-1]
+    if not "가" <= ch <= "힣":
+        return None
+    code = ord(ch) - 0xAC00
+    ini, med, fin = code // 588, (code % 588) // 28, code % 28
+    if fin:
+        return stem + ("아요" if med in (0, 8) else "어요")
+    if med in _MEDIAL_CONTRACT:
+        return stem[:-1] + chr(0xAC00 + ini * 588 + _MEDIAL_CONTRACT[med] * 28) + "요"
+    return stem + ("요" if med in (0, 1, 4, 5) else "어요")
+
+
+# 상한 문장. '하루 3번 이상 먹이지 마세요'도 상한
+CAP = re.compile(r"최대|까지|넘지|넘기지|이내|이하|이상\s*(?:은\s*)?(?:먹이지|먹지|쓰지|사용하지|주지)")
 
 
 def card_conflict(text: str, r: dict[str, int | None]) -> bool:
     """카드 문장의 숫자가 처방과 맞지 않는가. 상한 문장('하루 최대 5회까지')은 팁과 같은 compare 기준,
-    횟수를 정하는 문장('하루 2번 먹여요')은 처방 횟수와 같아야 한다 (필요할 때 먹는 약은 처방 상한 이내)."""
+    횟수를 정하는 문장('하루 2번 먹여요')은 처방 횟수와 같아야 한다. 필요할 때 먹는 약에는 횟수를 정하는 문장을
+    두지 않는다(상한 문장만, PR #152 추가 리뷰)."""
     for dim, v in nums(text):
         if dim == "interval":
             if r["interval"] and v != r["interval"] and not re.search(r"철분|제산제|우유|다른 약", text):
@@ -115,13 +192,16 @@ def card_conflict(text: str, r: dict[str, int | None]) -> bool:
         elif r["fixed"] is not None:
             if v != r["fixed"]:
                 return True
+        elif r.get("as_needed"):
+            return True  # 필요할 때 먹는 약에 '하루 4번 먹여요' 같은 고정 횟수 문장은 확인된 처방이 아님 (최대 횟수와 구분)
         elif r["max"] is not None and v > r["max"]:
             return True
     return False
 
 
 def rx_sentence(r: dict[str, int | None], med: dict[str, Any]) -> str | None:
-    """확인된 처방 숫자(하루 횟수 또는 하루 최대 횟수)만으로 쓴 먹이는 방법 문장. 숫자가 없으면 None."""
+    """확인된 처방 숫자(하루 횟수 또는 하루 최대 횟수)만으로 쓴 먹이는 방법 문장.
+    숫자가 없으면 None, 필요할 때 먹는 약이면 숫자 없는 문장(약사 확인)."""
     verb = "먹여요" if (med.get("route") or "내복") in ("내복", "경구", "ORAL") else "써요"
     gap = f"{r['interval']}시간 이상 간격을 두고 " if r["interval"] else ""
     if r["fixed"] is not None:
@@ -130,4 +210,7 @@ def rx_sentence(r: dict[str, int | None], med: dict[str, Any]) -> str | None:
         return f"필요할 때만, {gap}하루 최대 {r['max']}번까지 처방받은 대로 {verb}."
     if gap:
         return f"{gap}처방받은 대로 {verb}."
+    if r.get("as_needed") or med.get("as_needed"):  # 숫자 없이: 횟수·간격을 지어내지 않음
+        may = "먹여도" if verb == "먹여요" else "써도"
+        return f"필요할 때만 처방받은 대로 {verb}. 하루 몇 번까지 {may} 되는지는 약사에게 확인해 주세요."
     return None

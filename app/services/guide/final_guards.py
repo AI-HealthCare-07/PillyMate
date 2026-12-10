@@ -1,11 +1,16 @@
 """최종 가이드 끝 규칙 (service.generate_guide 맨 끝, LLM 입력과 무관). 특정 약 이름은 쓰지 않는다.
 
-skip_guard  정해진 시간에 먹는 약(as_needed 아님)의 복용법·주의 문장에서 '먹이지 않아도 / 그만 먹여도 / 건너뛰어도 …'가 든 문장을 뺀다
-            (보호자가 '빼먹어도 된다'로 읽을 수 있음. 필요할 때 먹는 약의 '열이 없으면 먹이지 않아도 돼요'는 그대로).
-            바로 뒤가 부정인 문장('마음대로 끊어도 되는 약이 아니에요', '건너뛰어도 안 돼요')은 끊지 말라는 안내라 남긴다.
-warn_slot   LLM이 받은 참고자료에 '자살'(허가 경고: 기분·행동 변화)이 있는데 주의 칸에 기분·행동·우울·자살 낱말이 없으면 고정 문장 1개.
+skip_guard  정해진 시간에 먹는 약(as_needed 아님)의 복용법·주의 문장에서 '먹이지 않아도 / 그만 먹여도 / 건너뛰어도 …'로
+            빼먹어도·끊어도 된다고 하는 문장을 뺀다 (필요할 때 먹는 약의 '열이 없으면 먹이지 않아도 돼요'는 그대로).
+            바로 뒤가 부정인 문장('마음대로 끊어도 되는 약이 아니에요', '건너뛰어도 안 돼요')과, 허락하는 말 없이 금지로 끝나는
+            문장('빼먹어도 다음 번에 두 배로 먹이지 마세요', '끊어도 괜찮지 않아요')은 남긴다.
+            '두 배로 먹여요·먹여도 돼요'(한 번에 두 번 분량)는 모든 약에서 뺀다. 먹이는 방법 칸이 비면 확인된 처방 숫자 문장,
+            없으면 숫자 없는 HOW_FALLBACK (빼낸 문장은 되살리지 않음).
+warn_slot   LLM이 받은 참고자료에 '자살'(허가 경고: 기분·행동 변화)이 있는데 주의 칸에 자살·자해 안내가 없으면 고정 문장 1개를
+            tn.fit으로 맨 앞에 (4칸을 넘으면 끝 문장을 이어 붙임, 버리지 않음).
 stop_slot   (제안 38) 식약처 원문 경로 약의 허가 '중단 조건'에 쇼크·아나필락시스·호흡곤란 같은 중대한 반응 항목이 있는데
             주의 칸에 그 증상과 '멈추기' 문장이 없으면, 허가 항목(조건 부분)을 넣은 중단 문장을 맨 앞에 넣는다.
+            '면역계 : …'·'피부 및 피하조직 : …' 같은 몸 부위 분류 제목은 빼고 증상만 쓴다.
             그 증상이 '흔한 부작용'에 들어가 있으면 거기서 뺀다(중단해야 하는 반응이지 흔한 부작용이 아님).
 dup_merge   같은 카드 주의 칸에서 한 문장이 다른 문장 안에 통째로 들어 있으면(띄어쓰기·문장부호 무시) 짧은 쪽을 뺀다.
 
@@ -25,11 +30,25 @@ from app.services.guide import taboo_notice as tn
 from app.services.guide.unreviewed_summary import SERIOUS_REACTION
 
 SKIP = re.compile(r"먹이지\s*않아도|그만\s*먹여도|안\s*먹여도|건너뛰어도|빼먹어도|끊어도")
+# '좋아지면 … 중단해도 괜찮아요'처럼 나아졌다고 그만 먹이는 말 (앞에 나아짐 낱말이 있을 때만: 허가 중단 조건 '…면 중단하고'와 구분)
+STOP_EARLY = re.compile(r"중단해도|멈춰도|그만둬도|복용하지\s*않아도|먹지\s*않아도")
+BETTER = re.compile(r"좋아지|좋아졌|좋아져|나아지|나아졌|나아져|내리|내렸|호전|사라지|없어지|괜찮아지")
+DOUBLE = re.compile(r"두\s*배|2\s*배|두\s*번\s*(?:분량|치)|한꺼번에\s*두|한\s*번에\s*두")  # 한 번에 두 번 분량
 # 바로 뒤가 부정이면 '끊지 말라'는 안전 안내라 남긴다: '끊어도 되는 약이 아니에요', '그만 먹여도 되는 게 아니에요', '건너뛰어도 안 돼요'
 SKIP_NEGATED = re.compile(
     r"\s*(?:(?:되는|된다는|괜찮은)\s*(?:약|게|것|건)\s*(?:이|가)?\s*아니|안\s*[돼됩된되]|되지\s*않)"
 )
-MOOD = re.compile(r"기분|행동|우울|자살|자해")
+# 허락하는 말('돼요·괜찮아요·상관없어요'). '안 돼요'·'괜찮지 않아요'는 허락이 아님
+PERMIT = re.compile(
+    r"(?<!안)(?<!안\s)(?:돼|됩니다|된다|됨|되(?!는|지\s*않|기|면)|괜찮(?!\s*지\s*않)|상관\s*(?:이\s*)?없|문제\s*(?:는|가)?\s*없|무방"
+    r"|영향\s*(?:은|이)?\s*없)"
+)
+# 그 절 안의 금지·부정 ('…두 배로 먹이지 마세요', '한 번에 두 번분을 먹지 말고 …', '…끊어도 괜찮지 않아요', '…좋지 않아요')
+PROHIBIT_AFTER = re.compile(r"지\s*(?:마|말|않)|안\s*[돼되됩]|좋지\s*않|금지|아니에요|아닙니다|말\s*것")
+# 절 끝: 쉼표·세미콜론, '…먹이고 '·'…하며 ' 뒤
+CLAUSE_END = re.compile(r"[,;]|(?<=[고며])\s")
+# 일반 '행동'·'기분' 낱말만으로는 이 경고가 있다고 보지 않음 (PR #152 추가 리뷰)
+SUICIDE_COVERED = re.compile(r"자살|자해")
 # 코드로 만든 문장(허가 원문 인용 아님), 약사·의사 검토 전
 WARN_SUICIDE = (
     "기분이나 행동이 평소와 달라지면(우울해하거나 불안해함, 자해·자살에 관한 말 등) 바로 의사에게 알려 주세요."
@@ -39,6 +58,15 @@ STOP_ACTION = re.compile(r"중단|멈추|멈춰|그만|중지|(먹이지|쓰지|
 STOP_SENTENCE = "{cond}에는 바로 {verb} 멈추고 의사나 약사와 상의해 주세요."
 NUMBERED_ITEM = re.compile(r"(?:^|\s)(?:\d{1,2}\)|\(\d{1,2}\)|[①-⑳])\s")
 MAX_CAUTIONS = 4
+# 위험 문장을 빼서 먹이는 방법 칸이 비고 처방 숫자도 없을 때 (코드 문장, 숫자·시간 없음, 약사·의사 검토 전)
+HOW_FALLBACK = "약 봉투나 처방전에 적힌 대로 {verb} 주세요. 횟수나 시간이 헷갈리면 약사에게 확인해 주세요."
+# 허가 중단 조건의 몸 부위 분류 제목('1) 면역계 : 혈관부종, …', '피부 및 피하조직: …') — 증상이 아님
+BODY_SYSTEM = (
+    r"(?:[가-힣]{1,6}계(?:통)?|피부(?:\s*및\s*(?:피하\s*조직|부속기))?|전신|정신(?:\s*신경)?|대사\s*및\s*영양"
+    r"|혈액\s*및\s*림프계?|간담도계?|근골격계?|신장\s*및\s*비뇨기계?|눈|귀(?:\s*및\s*미로)?)(?:\s*(?:장애|질환|이상))?"
+)
+SYSTEM_TITLE = re.compile(r"(?:^|(?<=[,;]))\s*" + BODY_SYSTEM + r"\s*[:：]\s*")
+SYSTEM_PAREN = re.compile(r"^\s*" + BODY_SYSTEM + r"\s*\(([^()]+)\)\s*$")
 
 
 def _n(s: str) -> str:
@@ -49,32 +77,62 @@ def _sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+", text or "") if s.strip()]
 
 
+def _allowed(sentence: str, pos: int) -> bool:
+    """pos 뒤 그 절이 '해도 된다'는 뜻인가: 허락하는 말이 있으면 True, 허락도 금지·부정도 없으면 True(지우는 쪽).
+    '두 배로 먹이고, 다른 약은 먹이지 마세요'처럼 다른 절의 금지는 보지 않는다."""
+    end = CLAUSE_END.search(sentence, pos)
+    clause = sentence[pos : end.end() if end else len(sentence)]
+    return bool(PERMIT.search(clause)) or not PROHIBIT_AFTER.search(clause)
+
+
 def _skip_advice(sentence: str) -> bool:
-    """'먹이지 않아도 돼요'처럼 빼먹어도 된다는 문장이면 True. 바로 뒤가 부정('…되는 약이 아니에요', '…안 돼요')이면 False."""
-    return any(not SKIP_NEGATED.match(sentence, m.end()) for m in SKIP.finditer(sentence))
+    """'먹이지 않아도 돼요'처럼 빼먹어도·끊어도 된다는 문장이면 True.
+    바로 뒤가 부정('…되는 약이 아니에요', '…안 돼요')이거나, '빼먹어도 … 두 배로 먹이지 마세요'처럼
+    허락하는 말 없이 금지로 끝나면 False (PR #152 추가 리뷰: 문장 앞부분만 보고 지우지 않음)."""
+    hits = list(SKIP.finditer(sentence))
+    hits += [m for m in STOP_EARLY.finditer(sentence) if BETTER.search(sentence, 0, m.start())]
+    return any(not SKIP_NEGATED.match(sentence, m.end()) and _allowed(sentence, m.end()) for m in hits)
+
+
+def _double_advice(sentence: str) -> bool:
+    """'다음번에 두 배로 먹여요', '두 배로 먹여도 돼요'면 True. '두 배로 먹이지 마세요·먹이면 안 돼요'는 False."""
+    return any(_allowed(sentence, m.end()) for m in DOUBLE.finditer(sentence))
+
+
+def _how_fallback(c: dict[str, Any], med: dict[str, Any]) -> str:
+    """위험 문장을 빼서 먹이는 방법 칸이 비었을 때: 확인된 처방 숫자 문장, 없으면 숫자 없는 안내 (빼낸 문장은 되살리지 않음)."""
+    from app.services.guide import rx_tips
+
+    s = rx_tips.rx_sentence(rx_tips.rx_of(med, c.get("schedule")), med)
+    oral = (med.get("route") or "내복") in ("내복", "경구", "ORAL")
+    return s or HOW_FALLBACK.format(verb="먹여" if oral else "사용해")
 
 
 def skip_guard(guide: dict[str, Any], meds: dict[int, dict[str, Any]]) -> None:
     for c in guide.get("medications") or []:
-        if (meds.get(c.get("medication_id")) or {}).get("as_needed"):
-            continue
+        med = meds.get(c.get("medication_id")) or {}
+        as_needed = bool(med.get("as_needed"))  # 필요할 때 먹는 약의 '열이 없으면 먹이지 않아도 돼요'는 그대로
         for fld in ("how_to_give", "cautions"):
             items, out = c.get(fld) or [], []
             for it in items:
-                keep = [s for s in _sentences(it) if not _skip_advice(s)]
+                keep = [s for s in _sentences(it) if not _double_advice(s) and (as_needed or not _skip_advice(s))]
                 if keep:
                     out.append(" ".join(keep))
             if out != items:
+                if fld == "how_to_give" and not out:
+                    out = [_how_fallback(c, med)]
                 c[fld] = out
 
 
 def warn_slot(guide: dict[str, Any], refs: dict[int, str]) -> None:
+    """허가 경고에 '자살'이 있는 약: 주의 칸에 자살·자해 안내가 없으면 고정 문장을 맨 앞에 넣는다.
+    4칸을 넘으면 tn.fit으로 끝 문장들을 이어 붙인다(기존 주의 문장을 버리지 않음, PR #152 추가 리뷰)."""
     for c in guide.get("medications") or []:
         if "자살" not in (refs.get(c.get("medication_id")) or ""):
             continue
         cau = c.get("cautions") or []
-        if not any(MOOD.search(x) for x in cau):
-            c["cautions"] = cau + [WARN_SUICIDE]
+        if not any(SUICIDE_COVERED.search(x) for x in cau):
+            c["cautions"] = tn.fit(list(cau), WARN_SUICIDE, MAX_CAUTIONS)[0]
 
 
 STOP_CONDITION = re.compile(r"(?:나타나는|생기는|보이는|일어나는|있는)\s*경우$")
@@ -100,6 +158,7 @@ def serious_stop_item(stop_text: str) -> str | None:
         wrapped = re.fullmatch(r"[^()]{1,20}\(([^()]*경우)\)", t)  # '쇼크(청색증, … 나타나는 경우)' → 괄호 속 조건
         if wrapped:
             t = wrapped.group(1).strip()
+        t = _drop_system_titles(t)
         if not t or not SERIOUS_REACTION.search(t) or FREQUENCY.search(t) or len(t) > 160:
             continue
         if STOP_CONDITION.search(t):
@@ -108,6 +167,15 @@ def serious_stop_item(stop_text: str) -> str | None:
             t = re.sub(r"^([^:：]{1,12}?)\s*[:：]\s*(.+)$", r"\1(\2)", t)  # '과민증 : 쇽, …' → '과민증(쇽, …)'
             return f"{t}{tn._josa(t.rstrip(') '), '이', '가')} 나타나는 경우"
     return None
+
+
+def _drop_system_titles(t: str) -> str:
+    """'면역계 : 혈관부종, 두드러기' → '혈관부종, 두드러기', '면역계(혈관부종, …)' → '혈관부종, …' (증상 낱말은 그대로).
+    '과민증 : 쇽'처럼 분류 제목이 아닌 반응 이름은 건드리지 않는다 (PR #152 추가 리뷰)."""
+    m = SYSTEM_PAREN.match(t)
+    if m:
+        return m.group(1).strip()
+    return SYSTEM_TITLE.sub(lambda x: " " if x.start() else "", t).strip()
 
 
 def _symptoms(item: str) -> list[str]:

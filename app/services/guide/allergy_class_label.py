@@ -190,7 +190,7 @@ def class_hit(entry: str, m: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def dz_hit(dz: str, m: dict[str, Any]) -> dict[str, Any] | None:
-    rx = DZ.get(dz)
+    rx = DZ.get(LABEL_DZ.get(dz, dz))  # 이식 병력은 그 장기 질환의 허가 문장으로 찾는다
     if not rx:
         return None
     items = label_items(m)
@@ -212,19 +212,55 @@ def dz_hit(dz: str, m: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+# 처방 메모(보호자·약사 입력)에서 질환을 읽는 낱말. 허가 문장용 DZ와 따로 둔다 (PR #152 추가 리뷰).
+# '간'·'신장'·'심장'은 앞뒤가 다른 글자가 아닌 낱말이고 뒤에 질환 낱말이 올 때만 ('간헐적'·'야간'·'심장잡음'·'정신장애'는 아님).
+_W = r"(?:(?<![가-힣])|(?<=만성)|(?<=급성)|(?<=중증)|(?<=선천성))"  # 낱말 시작 (만성·급성·중증·선천성 붙여 쓰기는 허용)
+_ILL = r"\s*(?:질환|장애|병|부전|염|기능\s*(?:장애|이상|저하))"
+MEMO_DZ = {
+    "천식": r"천식",
+    "간 질환": _W + r"간(?:" + _ILL + r"|\s*경변|\s*경화|\s*수치\s*(?:이상|상승))|지방간",
+    "신장 질환": _W + r"(?:(?:신장|콩팥)" + _ILL + r"|신\s*(?:부전|장애|기능\s*(?:장애|이상|저하))|신증후군)",
+    "경련": r"경련|뇌전증|간질(?![성환])",  # '간질환'은 간 질환
+    "심장 질환": _W + r"심장" + _ILL + r"|부정맥|심부전",
+}
+# 이식 병력은 지금의 질환으로 단정하지 않되, 그 장기 허가 문장은 확인하도록 이름을 따로 둔다 (표시 이름 → DZ 허가 낱말)
+MEMO_HISTORY = {"신장 이식 병력": ("신장 질환", r"(?:신장|콩팥)\s*이식"), "간 이식 병력": ("간 질환", r"간\s*이식")}
+LABEL_DZ = {name: dz for name, (dz, _) in MEMO_HISTORY.items()}
+MEMO_NEG = re.compile(r"^\s*(?:은|는|이|가|도)?\s*(?:없|아님|아니|음성|정상|부인)")
+# '간질환·신장질환 없음'처럼 뒤 부정을 함께 받는 이음
+MEMO_JOIN = re.compile(r"^\s*(?:[·ㆍ]|와|과|및|이나|나|또는)?\s*$")
+MEMO_FAMILY = re.compile(r"가족|부모|어머니|아버지|엄마|아빠|형제|자매|언니|오빠|누나|할머니|할아버지|모친|부친")
+
+
+def _memo_hits(clause: str) -> list[str]:
+    """메모 한 토막 → 아이에게 있다고 적힌 질환 이름들. 부정('없음·아님')·가족 병력은 뺀다."""
+    if MEMO_FAMILY.search(clause):
+        return []
+    found = [(m.start(), m.end(), k) for k, rx in MEMO_DZ.items() for m in re.finditer(rx, clause)]
+    found += [(m.start(), m.end(), k) for k, (_, rx) in MEMO_HISTORY.items() for m in re.finditer(rx, clause)]
+    found.sort()
+    out: list[str] = []
+    negated_next = False
+    for i in range(len(found) - 1, -1, -1):  # 뒤에서부터: 부정이 이음('·', '와')으로 묶인 앞 질환에도 걸리게
+        s, e, k = found[i]
+        nxt = found[i + 1][0] if i + 1 < len(found) else len(clause)
+        tail = clause[e:nxt]
+        neg = bool(MEMO_NEG.match(tail)) or (i + 1 < len(found) and MEMO_JOIN.match(tail) and negated_next)
+        negated_next = neg
+        if not neg:
+            out.append(k)
+    return out
+
+
 def diseases(prescription: dict[str, Any]) -> list[str]:
-    """처방 메모(symptom_notes)의 '기저질환: …' → DZ 이름들."""
+    """처방 메모(symptom_notes)의 '기저질환: …' → 질환 이름들 (DZ 순서, 그다음 이식 병력)."""
     t = prescription.get("symptom_notes") or ""
     m = re.search(r"기저질환\s*[:：]\s*([^\n.]+)", t)
     if not m:
         return []
-    # 낱말마다 본다. '간질'(경련)·'간질성 폐렴'을 '간' 질환으로 보지 않게 질환 이름 바로 뒤 '질'은 제외 (PR #152 리뷰)
-    words = [w for w in re.split(r"[\s,·/、]+", m.group(1)) if w]
-    return [
-        k
-        for k in DZ
-        if any(re.search(DZ[k], w) or re.search(re.escape(k.replace(" 질환", "")) + r"(?!질)", w) for w in words)
-    ]
+    # 쉼표 등으로 나눈 토막마다 본다 (PR #152 추가 리뷰: '간헐적'·'야간'·'심장잡음 없음'·가족 병력은 질환이 아님)
+    hits = {k for clause in re.split(r"[,，/、;]+", m.group(1)) for k in _memo_hits(clause)}
+    return [k for k in [*DZ, *MEMO_HISTORY] if k in hits]
 
 
 def add_label_hits(out: dict[int, Any], allergies: list[str], medications: list[dict[str, Any]]) -> dict[int, Any]:
