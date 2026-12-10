@@ -18,8 +18,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from app.services.guide.allergy_class_label import apply_label_followups
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.drug_reference import build_references_with_report
+from app.services.guide.final_guards import apply_final_guards
 from app.services.guide.generator import (
     TEMPLATE_DIR,
     CallLLM,
@@ -34,6 +36,7 @@ from app.services.guide.generator import (
     load,
     prepare_child,
 )
+from app.services.guide.llm_answer_fixes import fix_llm_answer
 from app.services.guide.merge import INGREDIENT_RULES, NAME_PREFIX_ONLY_WORDS, ingredient_of
 from app.services.guide.permit_ingredient_index import (
     default_permit_index,
@@ -41,6 +44,7 @@ from app.services.guide.permit_ingredient_index import (
     ingredient_key,
     is_same_product_lookup,
 )
+from app.services.guide.permit_storage import apply_permit_storage, bag_storage_conflict_reason
 from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
 from app.services.guide.storage_wording import guide_sentence_storage_words, storage_printed_in_usage
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
@@ -289,10 +293,21 @@ def generate_guide(
         call_llm, llm_label = call_haiku, LLM_LABEL
     # 코드가 켜는 약사 확인 (prescriptions.guide_inputs가 채운 칸):
     # 처방전에 더한 약봉투와 확정 값이 다름(pill_bag_mismatch), 약봉투 보관 칸과 주의 칸이 냉장을 반대로 말함(pharmacy_storage_conflict)
+    # 약봉투 보관 칸이 처방 제품의 허가 보관 조건과 반대일 때도 같은 이유로 켠다 (permit_storage, 약봉투 주의 칸과 충돌이 없을 때만)
     rule_flags = {
         m["medication_id"]: reason
         for m in medications
-        if (reason := "; ".join(r for r in (m.get("pill_bag_mismatch"), m.get("pharmacy_storage_conflict")) if r))
+        if (
+            reason := "; ".join(
+                r
+                for r in (
+                    m.get("pill_bag_mismatch"),
+                    m.get("pharmacy_storage_conflict")
+                    or (bag_storage_conflict_reason(normalize_medication(dict(m))) if m.get("storage") else None),
+                )
+                if r
+            )
+        )
     }
     meds = [normalize_medication(m) for m in medications]
     guessed_ids: set[int] = set()  # 넘겨받은 references는 어떻게 찾았는지 모르므로 부른 쪽을 믿는다
@@ -302,8 +317,14 @@ def generate_guide(
     allergies = allergy_list(child.get("allergies"))
     # 계란·페닐케톤뇨증·과당불내성처럼 식약처 허가정보(첨가제·허가 문장)로 확인하는 알레르기가 있으면 약마다 허가정보를 붙인다
     meds = attach_allergy_facts(meds, allergies)
+    answer_llm, confirmed = call_llm, medications
+
+    def call_llm_with_fixes(system: str, user: str) -> Any:
+        # LLM 답의 약 카드 칸을 운영 후처리 전에 코드로 고친다 (핵심 문장·먹이는 방법·약사 확인 조건·금기·부작용 빈도)
+        return fix_llm_answer(answer_llm(system, user), child, prescription, confirmed, references, guessed_ids)
+
     guide = generate(
-        call_llm=call_llm,
+        call_llm=call_llm_with_fixes,
         child=child,
         prescription=prescription,
         medications=meds,
@@ -314,6 +335,8 @@ def generate_guide(
         llm_label=llm_label,
     )
     guide = drop_unsupported_storage(drop_unsupported_form_tips(guide, meds, references), meds, references)
+    # 처방 제품이 정해졌고 보관 근거가 허가 원문이면 보관 칸을 원문 조건 문장으로 (LLM이 바꿔 쓴 보관 뜻을 쓰지 않음)
+    guide = apply_permit_storage(guide, meds, references)
     # 처방전 용법에 인쇄된 보관(냉장보관 등)과 다른 보관 온도 문장은 뺀다 (보관 칸 자체는 normalize_medication이 채운다)
     guide = drop_storage_sentences_unlike_usage(guide, meds)
     guide = drop_storage_from_cautions(guide, meds)
@@ -340,9 +363,14 @@ def generate_guide(
     guide = require_check_without_official_reference(guide, no_official)
     guide = apply_dur_age_alerts(guide, dur_alerts)
     guide = add_reference_sources(guide, references)
-    guide = apply_allergy_cautions(guide, allergy_cautions(allergies, meds), allergy_hit_words(allergies, meds))
-    # 맨 마지막: 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
-    return fix_external_wording(fix_internal_field_names(guide))
+    code_cautions = allergy_cautions(allergies, meds)
+    guide = apply_allergy_cautions(guide, code_cautions, allergy_hit_words(allergies, meds))
+    # 계열 알레르기 규칙이 안 건 약: 판단할 수 없는 알레르기 LLM 문장 정리, 처방 메모 기저질환의 허가 문장 연결
+    guide = apply_label_followups(guide, set(code_cautions), allergies, meds, prescription)
+    # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
+    guide = fix_external_wording(fix_internal_field_names(guide))
+    # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
+    return apply_final_guards(guide, meds, references)
 
 
 # how_to_give에서 근거를 확인할 제형 요령: (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다)

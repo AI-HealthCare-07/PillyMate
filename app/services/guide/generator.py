@@ -559,7 +559,10 @@ def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tu
             unchecked_by_med[m["medication_id"]] = unchecked
     for mid, unchecked in unchecked_by_med.items():
         out.setdefault(mid, (unchecked, UNCHECKED_RULE))
-    return out
+    # 약 계열 알레르기('세팔로스포린' 등)·허가 품목 같은 성분은 그 약의 식약처 허가 문장으로만 연결한다 (확인 못 함 안내를 대신함)
+    from app.services.guide.allergy_class_label import add_label_hits
+
+    return add_label_hits(out, allergies, medications)
 
 
 def allergy_flags(allergies: list[str], medications: list[dict]) -> dict[int, str]:
@@ -600,7 +603,14 @@ def is_checked_allergy(allergy: str) -> bool:
         any(w in allergy for rule in ALLERGY_RULES for w in rule.words)
         or allergy_ingredients(allergy)
         or categories_of(allergy)
+        or bool(_allergy_class_words(allergy))
     )
+
+
+def _allergy_class_words(allergy: str) -> tuple[str, ...]:
+    from app.services.guide.allergy_class_label import class_words
+
+    return class_words(allergy)
 
 
 ALLERGY_APPLIED = "약 성분 규칙과 식약처 허가정보(첨가제·금기 문장)에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요."
@@ -1127,7 +1137,7 @@ def assemble(  # noqa: C901
         if k in all_src and k != "TODO_SOURCE"
     ]
 
-    return {
+    guide = {
         "schema_version": "0.3",
         "prescription_id": prescription["prescription_id"],
         "generated_at": dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).isoformat(timespec="seconds"),
@@ -1163,6 +1173,10 @@ def assemble(  # noqa: C901
         "disclaimer": DISCLAIMER,
         "sources": sources,
     }
+    # 처방 횟수·간격과 다른 숫자의 일반 팁·카드 문장을 숨긴다 (처방 숫자가 우선)
+    from app.services.guide.rx_tips import guard as guard_rx_tips
+
+    return guard_rx_tips(guide, medications, load("DATA-REF-007_med_tips.json"), ingredient_classes)
 
 
 # ================================================================== 4. 호출 + 재시도 + fallback
