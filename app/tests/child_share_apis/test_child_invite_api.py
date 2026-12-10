@@ -291,14 +291,95 @@ class TestChildInviteAPI(TestCase):
         assert (await accept(token, helper)).status_code == 200
         assert await shared_ids(helper) == [child_id]
 
-    async def test_link_and_pin_last_ten_minutes(self) -> None:
-        """링크와 PIN은 함께 10분만 쓸 수 있다 (12/8)."""
+    async def test_link_lasts_an_hour_and_pin_ten_minutes(self) -> None:
+        """링크는 1시간, PIN은 10분 — 따로 만료된다 (12/10)."""
         owner = await login("ten-owner@example.com")
         created = await create_invite(await make_child(owner), owner)
         body = created.json()
         invite = await ChildInvite.get(id=body["invite_id"])
-        left = invite.expires_at - invite.created_at
-        assert timedelta(minutes=9) < left <= timedelta(minutes=10)
+        assert timedelta(minutes=59) < invite.expires_at - invite.created_at <= timedelta(minutes=60)
+        assert timedelta(minutes=9) < invite.pin_expires_at - invite.created_at <= timedelta(minutes=10)
+        assert body["expires_at"] != body["pin_expires_at"]
+        pending = (await send("GET", "/caregivers/invites", headers=owner)).json()
+        assert pending[0]["pin_expires_at"] == body["pin_expires_at"]
+
+    async def test_pin_expires_but_link_lives_and_owner_renews_only_the_pin(self) -> None:
+        """PIN이 지나도 링크는 살아 있다. 주보호자가 PIN만 새로 받으면 같은 링크로 수락한다."""
+        owner = await login("renew-owner@example.com")
+        helper = await login("renew-grandma@example.com")
+        child_id = await make_child(owner)
+        created = (await create_invite(child_id, owner)).json()
+        token, old_pin, invite_id = created["token"], created["pin"], created["invite_id"]
+        await ChildInvite.filter(id=invite_id).update(pin_expires_at=now() - timedelta(minutes=1))
+
+        # 링크는 그대로 열리고, 보낸 초대 목록에도 남는다
+        assert (await preview(token, helper)).status_code == 200
+        pending = (await send("GET", "/caregivers/invites", headers=owner)).json()
+        assert [p["invite_id"] for p in pending] == [invite_id]
+        # 지난 PIN은 맞아도 안 된다. 틀린 횟수에는 안 들어간다
+        response = await accept(token, helper, old_pin)
+        assert response.status_code == 400 and "PIN 시간이 지났어요" in response.json()["detail"]
+        assert (await ChildInvite.get(id=invite_id)).pin_failed_count == 0
+
+        # PIN만 새로 받기 — 링크(토큰·만료)는 그대로, PIN은 10분
+        renewed = await send("POST", f"/caregivers/invites/{invite_id}/pin", headers=owner)
+        assert renewed.status_code == status.HTTP_201_CREATED, renewed.text
+        body = renewed.json()
+        assert body["invite_id"] == invite_id and body["expires_at"] == created["expires_at"]
+        assert len(body["pin"]) == 6 and body["pin"].isdigit()
+        row = await ChildInvite.get(id=invite_id)
+        assert row.token_hash == hash_token(token)
+        assert timedelta(minutes=9) < row.pin_expires_at - now() <= timedelta(minutes=10)
+
+        if body["pin"] != old_pin:  # 100만 분의 1로 같은 번호가 나올 수 있다
+            # 이전 PIN은 이제 틀린 PIN이고, 틀린 횟수는 쌓인다
+            response = await accept(token, helper, old_pin)
+            assert response.status_code == 400 and "4번 더" in response.json()["detail"]
+        assert (await accept(token, helper, body["pin"])).status_code == 200
+        assert await shared_ids(helper) == [child_id]
+
+    async def test_renewing_pin_keeps_wrong_count_and_needs_a_live_link(self) -> None:
+        """PIN을 새로 받아도 틀린 횟수는 0이 되지 않는다. 링크가 지났거나 잠겼거나 남의 초대면 404 (링크 바꾸기를 써야 함)."""
+        owner = await login("renew2-owner@example.com")
+        helper = await login("renew2-grandma@example.com")
+        stranger = await login("renew2-stranger@example.com")
+        child_id = await make_child(owner)
+
+        def renew(invite_id: int, headers: dict[str, str]):  # type: ignore[no-untyped-def]
+            return send("POST", f"/caregivers/invites/{invite_id}/pin", headers=headers)
+
+        token = await make_invite(child_id, owner)
+        invite = await ChildInvite.get(token_hash=hash_token(token))
+        wrong = f"{(int(PINS[token]) + 1) % 10**6:06d}"
+        for _ in range(3):
+            assert (await accept(token, helper, wrong)).status_code == 400
+        new_pin = (await renew(invite.id, owner)).json()["pin"]
+        assert (await ChildInvite.get(id=invite.id)).pin_failed_count == 3
+        wrong = f"{(int(new_pin) + 1) % 10**6:06d}"
+        assert "1번 더" in (await accept(token, helper, wrong)).json()["detail"]
+        assert (await accept(token, helper, wrong)).status_code == 410  # 링크 하나로 5번까지
+        locked = await renew(invite.id, owner)  # 잠긴 초대는 링크 바꾸기로만
+        assert locked.status_code == 404 and "링크 바꾸기" in locked.json()["detail"]
+
+        # 남의 초대, 링크가 지난 초대, 수락·취소된 초대
+        live = (await create_invite(child_id, owner)).json()
+        assert (await renew(live["invite_id"], stranger)).status_code == 404
+        await ChildInvite.filter(id=live["invite_id"]).update(expires_at=now() - timedelta(minutes=1))
+        assert (await renew(live["invite_id"], owner)).status_code == 404
+        accepted = (await create_invite(child_id, owner)).json()
+        PINS[accepted["token"]] = accepted["pin"]
+        assert (await accept(accepted["token"], stranger)).status_code == 200
+        assert (await renew(accepted["invite_id"], owner)).status_code == 404
+
+    async def test_pin_never_outlives_the_link(self) -> None:
+        """링크가 5분 남았으면 새 PIN도 5분까지만."""
+        owner = await login("renew3-owner@example.com")
+        created = (await create_invite(await make_child(owner), owner)).json()
+        link_end = now() + timedelta(minutes=5)
+        await ChildInvite.filter(id=created["invite_id"]).update(expires_at=link_end)
+        assert (await send("POST", f"/caregivers/invites/{created['invite_id']}/pin", headers=owner)).status_code == 201
+        row = await ChildInvite.get(id=created["invite_id"])
+        assert row.pin_expires_at <= row.expires_at
 
     async def test_reissue_cancels_old_link_and_gives_new_link_and_pin(self) -> None:
         """링크 바꾸기 — 이전 링크·PIN은 바로 못 쓰고, 새 링크·PIN으로 수락한다. 만료된 초대도 바꿀 수 있다."""
@@ -308,7 +389,7 @@ class TestChildInviteAPI(TestCase):
         second = await add_child(owner, "서윤")
         old = (await create_invite(first, owner)).json()
 
-        # 10분이 지나 만료된 초대도 바꿀 수 있고, 바꿀 때 아이를 다시 고를 수 있다
+        # 링크가 지나 만료된 초대도 바꿀 수 있고, 바꿀 때 아이를 다시 고를 수 있다
         await ChildInvite.filter(id=old["invite_id"]).update(expires_at=now() - timedelta(minutes=1))
         response = await send(
             "POST",
