@@ -3,6 +3,7 @@
  *
  * - 초대 링크는 /invite#토큰. '#' 뒤는 브라우저가 서버로 보내지 않아 접속 기록에 남지 않아요.
  * - PIN은 링크·QR에 넣지 않아요. 주보호자 화면에만 보여 주고 말·문자로 따로 전달해요.
+ * - 링크는 1시간, PIN은 10분이에요. PIN이 지나면 같은 링크에 PIN만 새로 받아요.
  * - 토큰·PIN은 요청 본문으로 보내요(주소에 넣지 않음).
  */
 import { handleUnauthorized } from './authSession.js';
@@ -43,14 +44,17 @@ const post = (path, body, opts) => request(path, { method: 'POST', body: JSON.st
 
 // ---------------------------------------------------------------- 주보호자
 
-/** 고른 아이들을 보여 줄 초대 만들기 → { invite_id, token, invite_url, pin, expires_at, children }. token·pin은 이때 한 번만 와요. */
+/** 고른 아이들을 보여 줄 초대 만들기 → { invite_id, token, invite_url, pin, expires_at, pin_expires_at, children }. token·pin은 이때 한 번만 와요. */
 export const createInvite = (childIds) => post('/caregivers/invites', { child_ids: childIds.map(Number) });
 
-/** 링크 바꾸기 — 이전 링크·PIN은 바로 못 쓰고, 고른 아이들로 새 링크·PIN(10분)을 받아요. 만료된 초대도 바꿀 수 있어요. */
+/** 링크 바꾸기 — 이전 링크·PIN은 바로 못 쓰고, 고른 아이들로 새 링크(1시간)·PIN(10분)을 받아요. 만료된 초대도 바꿀 수 있어요. */
 export const reissueInvite = (inviteId, childIds) =>
   post(`/caregivers/invites/${encodeURIComponent(inviteId)}/reissue`, { child_ids: childIds.map(Number) });
 
-/** 아직 수락·취소·만료되지 않은 초대 목록 */
+/** PIN만 새로 받기 → { invite_id, pin, pin_expires_at, expires_at }. 링크는 그대로이고 이전 PIN은 바로 못 써요. 링크가 지났거나 잠겼으면 404(링크 바꾸기). */
+export const renewInvitePin = (inviteId) => post(`/caregivers/invites/${encodeURIComponent(inviteId)}/pin`, {});
+
+/** 아직 수락·취소·만료되지 않은 초대 목록 [{ invite_id, created_at, expires_at, pin_expires_at, children }] (PIN 원문은 없어요) */
 export const fetchPendingInvites = () => request('/caregivers/invites');
 
 /** 보낸 초대 취소 */
@@ -89,5 +93,5 @@ export const clearPendingInvite = () => sessionStorage.removeItem(PENDING_INVITE
 /** 수락 전 확인 { inviter_name, child_count, expires_at } — 아이 이름은 수락한 뒤에만 와요. PIN은 필요 없어요. 401이어도 로그인 화면으로 보내지 않아요(화면이 직접 안내). */
 export const previewInvite = (token) => post('/invites/preview', { token }, { redirectOn401: false });
 
-/** 초대 수락. PIN이 틀리면 400(남은 횟수 안내), 5번 틀리면 410이에요. */
+/** 초대 수락. PIN이 틀리거나 PIN 시간이 지나면 400('PIN…'으로 시작, 다시 넣을 수 있어요), 5번 틀리면 410이에요. */
 export const acceptInvite = (token, pin) => post('/invites/accept', { token, pin }, { redirectOn401: false });
