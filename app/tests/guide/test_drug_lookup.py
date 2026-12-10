@@ -68,6 +68,12 @@ def index() -> DrugIndex:
         ("헥사메딘액0.12%", "헥사메딘", "액", "0.12%", None),
         ("타이레놀정 500 mg", "타이레놀", "정", "500mg", None),
         ("뮤코펙트시럽(암브록솔염산염)", "뮤코펙트", "시럽", None, "암브록솔"),
+        # 겹친 괄호: 바깥 괄호가 상표에 남지 않는다
+        ("오구멘틴정375밀리그램(아목시실린·클라불란산칼륨(2:1))", "오구멘틴", "정", "375mg", "아목시실린클라불란산"),
+        ("타치온정50밀리그램(글루타티온(환원형))", "타치온", "정", "50mg", "글루타티온"),
+        ("명인할로페리돌정10밀리그램(수출명:로펠-엠정(할로페리돌))", "명인할로페리돌", "정", "10mg", "할로페리돌"),
+        # 닫는 괄호가 빠진 허가 품목명
+        ("아목크라네오시럽(아목시실린-클라불란산칼륨(14:1)", "아목크라네오", "시럽", None, "아목시실린-클라불란산"),
     ],
 )
 def test_parse_name(name, stem, form, strength, ingredient):
@@ -340,3 +346,16 @@ def test_unknown_atc_reason_names_the_code():
     idx = DrugIndex([DrugRecord("모르는약정", atc_code="Z99XX01")])
     r = find_by_name(idx, "모르는약정")
     assert r.efficacy is None and "Z99XX01" in r.reason
+
+
+def test_nested_bracket_permit_names_are_found_by_brand():
+    # 허가 품목명이 겹친 괄호여도 처방 이름 '오구멘틴정'으로 정(알약) 품목을 찾는다 (실제 허가정보)
+    drug_lookup.get_drug_index.cache_clear()
+    if not drug_lookup.DRUG_DATA_PATH.exists():
+        pytest.skip("허가정보 파일이 없어요.")
+    try:
+        idx = drug_lookup.get_drug_index()
+        assert not [stem for stem in idx.by_stem if "(" in stem or ")" in stem]
+        assert efficacy_for({"name": "오구멘틴정"}, idx) == Efficacy("항생제", "name_lookup", "class_agree")
+    finally:
+        drug_lookup.get_drug_index.cache_clear()

@@ -17,7 +17,7 @@ def main():
     from evals.chat.run import _passages
 
     path = Path(__file__).with_name("retrieval_cases.json")
-    cases = json.loads(path.read_text())
+    cases = json.loads(path.read_text(encoding="utf-8"))
 
     for case in cases:
         available = {p.id for p in _passages(case["guide_case"])}

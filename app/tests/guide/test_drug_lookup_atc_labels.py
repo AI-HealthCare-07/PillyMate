@@ -46,6 +46,47 @@ def test_atc_label_uses_query_table_name(atc, label):
     assert atc_label(atc) == label
 
 
+@pytest.mark.parametrize(
+    ("atc", "label"),
+    [
+        # 5차 소아 세트 처방전에서 보험코드로 제품은 찾았지만 표에 없어 빈칸이던 약
+        ("B01AC06", "항혈소판제"),  # 아스피린프로텍트정
+        ("N03AX14", "항경련제"),  # 케프라액 (레비티라세탐)
+        ("H01BA02", "항이뇨호르몬제"),  # 미니린멜트 (데스모프레신)
+        ("N06BA04", "ADHD 치료제"),  # 콘서타 (메틸페니데이트)
+        ("H03AA01", "갑상선호르몬제"),  # 씬지로이드 (레보티록신)
+        ("N06BA09", "ADHD 치료제"),  # 아토목세틴 (5차 세트 밖, 같은 ADHD 약)
+    ],
+)
+def test_fifth_set_codes_that_were_blank(atc, label):
+    assert atc_label(atc) == label
+    assert drug_efficacy.label_from_atc(atc) == label
+
+
+@pytest.mark.parametrize("atc", ["N06BA07", "N06BA13"])  # 모다피닐, 아모다피닐
+def test_other_n06ba_codes_stay_none(atc):
+    """N06BA는 ADHD 약(메틸페니데이트·아토목세틴) 코드만 넣었다. 졸음 약은 그대로 None."""
+    assert drug_efficacy.label_from_atc(atc) is None
+
+
+def test_fifth_set_drugs_are_found_by_insurance_code():
+    """실제 허가정보 파일에서 보험코드로 찾으면 약효가 나온다."""
+    drug_lookup.get_drug_index.cache_clear()
+    idx = drug_lookup.get_drug_index()
+    if idx is None:
+        pytest.skip("app/data/drug_permit.csv 없음")
+    expected = {
+        "641100270": "항혈소판제",
+        "654100132": "항경련제",
+        "652500090": "항이뇨호르몬제",
+        "646902360": "ADHD 치료제",
+        "642201350": "갑상선호르몬제",
+    }
+    for code, label in expected.items():
+        found = find_by_insurance_code(idx, code)
+        assert found is not None and found.label == label, code
+
+
 def test_hydroxyzine_code_alone_is_antihistamine():
     """유시락스(히드록시진 N05BB01)는 조회 표에 코드 하나로 들어 있다. 두 경로가 같은 이름을 낸다."""
     assert atc_label("N05BB01") == "항히스타민제"

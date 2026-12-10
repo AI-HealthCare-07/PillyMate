@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>drug_refs.json 노선도</title>
+<meta name="claude:search" content="An arrow flow chart and station-by-station subway line explainer of how a hand-reviewed drug information JSON file is made and used in an app. It covers the checklist script, the to-do status, three ways to fill blanks (by hand, a public plain-language API, an AI draft from official documents), human review, and the three lines that use the file: the guide generator, a match-rate check tool and a front-end badge fallback. Deep green band, then vertical subway lines with station cards, examples and a glossary.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a plain explainer for teammates who are new to this code, easy words
+   IDEA a subway map: overview chart on top, then each line drawn vertically with a card per station saying what happens there
+   PICTURE the overview arrow chart on deep green, then vertical rails with station dots and interchange squares
+   COLOUR deep green ground and rail, lime / coral / sky for the three lines that use the file; white pages below
+   TYPE Inter Tight + IBM Plex Sans KR for titles, Inter + IBM Plex Sans KR for text, monospace for file names
+   LAYOUT title and figures, overview chart (three columns), then one band per line with its stations; below 600px everything is one column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1513);--ink:light-dark(#10201c,#e9f1ee);--mute:light-dark(#4c5f59,#a8bbb5);--rule:light-dark(#d9e3df,#2a3a35);--soft:light-dark(#f1f7f4,#15211e);--g:light-dark(#00463c,#00352d);--rail:light-dark(#00463c,#5fae9c);--on:#ffffff;--onm:#cfe6dd;--l1:#c8f04a;--l2:#ff8a73;--l3:#7cc4ff;--dk:#0a2420;--k1:light-dark(#5b8f00,#c8f04a);--k2:light-dark(#d4553e,#ff8a73);--k3:light-dark(#2a7bc8,#7cc4ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.65 Inter,"IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight","IBM Plex Sans KR",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.2;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700;margin-bottom:10px}
+h3{font-size:19px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+code,.f{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;overflow-wrap:anywhere}
+.band{padding-block:clamp(30px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--g);color:var(--on)}
+.lede{font-size:18px;color:var(--onm);margin:14px 0 22px;max-width:64ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));border-top:1px solid rgba(255,255,255,.25);border-bottom:1px solid rgba(255,255,255,.25);margin-bottom:36px}
+.figs div{padding:12px 16px 12px 0}
+.figs b{display:block;font:700 clamp(26px,3.4vw,36px)/1.1 "Inter Tight",sans-serif;white-space:nowrap}
+.figs span{font-size:14px;color:var(--onm)}
+.g5{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr) 64px minmax(0,1fr)}
+.in{align-items:center}
+.box{border:2px solid rgba(255,255,255,.55);border-radius:14px;padding:14px 16px;text-align:center;background:rgba(255,255,255,.05)}
+.box .n{display:block;font-weight:700;font-size:17px;line-height:1.3}
+.box .d{display:block;font-size:14px;color:var(--onm);margin-top:4px}
+.box .f{font-size:13px}
+.stack{display:grid;gap:12px}
+.dash{border-style:dashed}
+.chip{display:inline-block;font-size:13px;font-weight:700;padding:1px 10px;border-radius:99px;margin-top:8px;white-space:nowrap}
+.todo{border:1.5px dashed var(--onm);color:var(--onm)}
+.rev{border:1.5px solid var(--on);color:var(--on)}
+.done{background:var(--l1);color:var(--dk)}
+.hub{background:var(--on);color:var(--dk);border:4px solid var(--on);box-shadow:0 0 0 5px var(--g),0 0 0 9px var(--on)}
+.hub .n{font-size:20px}
+.hub .d{color:#3c5a52}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 10px;border-radius:99px;background:var(--g);color:#fff;margin-bottom:6px}
+.ra{position:relative;height:60px}
+.ra i{position:absolute;left:4px;right:14px;top:calc(50% - 2px);height:4px;background:var(--on)}
+.ra i::after{content:"";position:absolute;right:-14px;top:-8px;border:10px solid transparent;border-left:14px solid var(--on);border-right:0}
+.ra em{position:absolute;left:0;right:0;bottom:calc(50% + 6px);font-style:normal;font-size:13px;text-align:center;color:var(--onm)}
+.junc{height:70px}
+.junc>div{position:relative;--c:var(--on)}
+.tri .c1{--c:var(--l1)}.tri .c3{--c:var(--l2)}.tri .c5{--c:var(--l3)}
+.bar{position:absolute;top:28px;height:4px;left:0;right:0;background:var(--on)}
+.c1 .bar{left:calc(50% - 2px)}.c5 .bar{right:calc(50% - 2px)}
+.trunk,.up{position:absolute;left:calc(50% - 2px);top:0;height:32px;width:4px;background:var(--on)}
+.down{position:relative;height:48px}
+.junc .down{position:absolute;left:0;right:0;top:30px;height:40px}
+.down::before{content:"";position:absolute;left:calc(50% - 2px);top:0;bottom:12px;width:4px;background:var(--c)}
+.down::after{content:"";position:absolute;left:calc(50% - 10px);bottom:0;border:10px solid transparent;border-top:14px solid var(--c);border-bottom:0}
+.down.dashed::before{background:repeating-linear-gradient(to bottom,var(--c) 0 7px,transparent 7px 13px)}
+.down em{position:absolute;left:calc(50% + 14px);top:10px;font-style:normal;font-size:13px;color:var(--onm);white-space:nowrap}
+.col{--c:var(--on)}
+.col.a{--c:var(--l1)}.col.b{--c:var(--l2)}.col.c{--c:var(--l3)}
+.lnbox{border:3px solid var(--c);background:rgba(255,255,255,.04)}
+.pill{display:inline-block;padding:2px 12px;border-radius:99px;background:var(--c);color:var(--dk);font-weight:700;font-size:15px;margin-bottom:8px}
+.mid{border-style:dashed;border-color:var(--c)}
+.use{background:var(--c);color:var(--dk);border:0;text-align:left}
+.use .n{font-size:16px}
+.use small{display:block;font-size:13px;color:#24443c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.use ol,.use ul{margin:6px 0 0;padding:0;list-style:none;counter-reset:u}
+.use li{padding:7px 0;border-top:1px solid rgba(10,36,32,.18)}
+.use li:first-child{border-top:0;padding-top:2px}
+.use li b{display:block;font-size:15px;line-height:1.35}
+.use ol li b::before{counter-increment:u;content:counter(u) ". "}
+.split{display:none;text-align:center;font-weight:700;margin:10px 0}
+.note{margin-top:24px;font-size:14px;color:var(--onm)}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.jump a{color:var(--dk);background:var(--on);border-radius:99px;padding:6px 14px;font-weight:600;font-size:15px;text-decoration:none}
+.lead{font-size:17px;color:var(--mute);margin-bottom:26px}
+.line{list-style:none;margin:0;padding:0;position:relative;--c:var(--rail)}
+.line::before{content:"";position:absolute;left:13px;top:14px;bottom:24px;width:6px;border-radius:3px;background:var(--c)}
+.line.a{--c:var(--k1)}.line.c{--c:var(--k3)}.line.b{--c:var(--k2)}
+.stn{position:relative;padding:0 0 30px 54px}
+.stn::before{content:"";position:absolute;left:2px;top:2px;width:28px;height:28px;border-radius:50%;background:var(--bg);border:6px solid var(--c);box-sizing:border-box}
+.stn.x::before{border-radius:8px;width:32px;height:32px;left:0;top:0;background:var(--c);box-shadow:inset 0 0 0 6px var(--bg)}
+.stn.end::before{border-radius:6px;background:var(--c)}
+.no{display:inline-block;font:700 13px/1 "Inter Tight",sans-serif;color:var(--c);margin-bottom:4px}
+.kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 16px;margin:10px 0 0;font-size:15.5px}
+.kv dt{color:var(--mute);font-weight:600}
+.kv dd{margin:0}
+.card{border:1px solid var(--rule);border-radius:12px;padding:16px 18px;background:var(--bg)}
+.ex{margin-top:12px;background:var(--soft);border:1px solid var(--rule);border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.55;overflow-x:auto;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.exl{display:block;font-size:13px;color:var(--mute);margin-top:12px;font-weight:600}
+.cmd{margin-top:8px;background:var(--g);color:#e6f5c8;border-radius:10px;padding:10px 14px;font-size:13.5px;overflow-x:auto;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.forks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.fork{border:1px solid var(--rule);border-top:5px solid var(--rail);border-radius:12px;padding:14px 16px;background:var(--bg);font-size:15px}
+.fork h4{margin:0 0 6px;font-size:16px;line-height:1.3}
+.fork p{margin:0 0 8px}
+.fork .lim{color:var(--mute);font-size:14px;margin:0}
+.st3{display:inline-block;font-size:13px;font-weight:700;padding:1px 10px;border-radius:99px;white-space:nowrap}
+.st3.t{border:1.5px dashed var(--mute);color:var(--mute)}
+.st3.r{border:1.5px solid var(--ink)}
+.st3.d{background:var(--g);color:#fff}
+.alt{background:var(--soft)}
+.alt .stn::before{background:var(--soft)}
+.alt .stn.x::before{box-shadow:inset 0 0 0 6px var(--soft)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px);align-items:start}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+.m{text-align:center;font-weight:700;white-space:nowrap}
+.foot{font-size:14px;color:var(--mute);margin-top:8px}
+.gl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;margin:0}
+.gl div{padding:12px 0;border-bottom:1px solid var(--rule)}
+.gl dt{font-weight:700}
+.gl dd{margin:2px 0 0;color:var(--mute);font-size:15px}
+.refstat{margin-top:10px;background:var(--bg);border:1px solid var(--rule);border-radius:14px;padding:clamp(18px,3vw,28px)}
+.rs{display:grid;grid-template-columns:8em minmax(0,1fr);gap:12px;align-items:center;margin:10px 0}
+.rl{font-weight:600;font-size:15px}
+.stackbar{display:flex;height:38px;border-radius:9px;overflow:hidden;font-size:13.5px;font-weight:700}
+.stackbar span{display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:hidden;min-width:0}
+.stackbar .s1{background:var(--g);color:#fff}.stackbar .s2{background:var(--l1);color:#0a2420}.stackbar .s3{background:var(--l3);color:#0a2420}.stackbar .s4{background:var(--rule)}.stackbar .s5{background:var(--l2);color:#0a2420}
+.small{font-size:14px;color:var(--mute)}
+.pts{margin:14px 0 0;padding-left:20px}
+.pts li{margin-bottom:10px;font-size:15.5px}
+.pts b{display:block}
+@media(max-width:900px){.rs{grid-template-columns:minmax(0,1fr);gap:4px}.g5{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr) 40px minmax(0,1fr)}.ra em{display:none}.forks{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+.g5{grid-template-columns:minmax(0,1fr)}
+.ra{height:48px}
+.ra i{left:calc(50% - 2px);right:auto;top:0;bottom:14px;width:4px;height:auto}
+.ra i::after{right:auto;left:-8px;top:auto;bottom:-14px;border:10px solid transparent;border-top:14px solid var(--on);border-bottom:0}
+.ra em{display:block;left:calc(50% + 14px);right:auto;bottom:auto;top:12px;text-align:left}
+.junc,.gap{display:none}
+.split{display:block}
+.col{margin-bottom:22px}
+.kv{grid-template-columns:minmax(0,1fr);gap:0}
+.kv dd{margin-bottom:8px}
+.stn{padding-left:46px}
+.gl{grid-template-columns:minmax(0,1fr)}
+table{font-size:13px}
+th,td{padding:6px 6px 6px 0}
+}
+</style>
+</head>
+<body>
+<header class="band top">
+<div class="wrap">
+<h1>drug_refs.json 노선도</h1>
+<p class="lede">drug_refs.json은 약마다 "무슨 약인지, 조심할 점, 부작용, 보관법"을 쉬운 말로 적어 둔 <b>약 설명서 모음</b>이에요. 아래 그림은 이 설명서가 만들어지는 길과 쓰이는 길이에요. 그림 아래에 역마다 자세한 설명이 있어요.</p>
+<div class="figs">
+<div><b>46개</b><span>검수를 마친 약 설명서</span></div>
+<div><b>21개</b><span>할 일 목록에 적힌 약</span></div>
+<div><b>600자</b><span>약 하나당 AI에 넣는 최대 길이</span></div>
+<div><b>3갈래</b><span>설명서를 쓰는 길</span></div>
+</div>
+
+<div role="img" aria-label="처방 기록 샘플로 목록 만드는 도구가 할 일 목록을 만들고 설명서 파일에 새 약 자리를 더하고, 세 가지 방법으로 빈칸을 채운 뒤 검수해 drug_refs.json이 된다. 거기서 가이드, 검사 도구, 프론트 배지 세 갈래로 나뉜다">
+<div class="g5 in">
+<div class="box"><span class="n">① 처방 기록 샘플</span><span class="d f">data/sample/medication.csv</span><span class="d">어떤 약이 몇 번 나왔는지</span></div>
+<div class="ra"><em>읽어서 세기</em><i></i></div>
+<div class="box"><span class="n">② 목록·틀 만드는 도구</span><span class="d f">make_drug_checklist.py</span><span class="d">개발자가 터미널에서 돌려요</span></div>
+<div class="ra"><em>파일 2개</em><i></i></div>
+<div class="stack">
+<div class="box dash"><span class="n">③ 할 일 목록</span><span class="d f">drug_checklist.csv</span><span class="d">사람이 보는 목록</span></div>
+<div class="box"><span class="n">③ 새 약 자리 더하기</span><span class="d f">drug_refs.json</span><span class="d">이미 쓴 설명서는 그대로</span><span class="chip todo">새 약만 todo</span></div>
+</div>
+</div>
+
+<div class="g5 junc" aria-hidden="true">
+<div class="c1"><span class="bar"></span><span class="down"></span></div>
+<div class="c2"><span class="bar"></span></div>
+<div class="c3"><span class="bar"></span><span class="down"></span></div>
+<div class="c4"><span class="bar"></span></div>
+<div class="c5"><span class="trunk"></span><span class="bar"></span><span class="down"></span></div>
+</div>
+<p class="split">▼ ④ 세 방법 중 하나로 빈칸을 채워요</p>
+
+<div class="g5">
+<div class="box"><span class="n">④-A 사람이 손으로 쓰기</span><span class="d">식약처 허가 문서를 읽고 직접 적어요</span><span class="d">코드 없음</span></div>
+<div class="gap"></div>
+<div class="box"><span class="n">④-B e약은요에서 가져오기</span><span class="d f">fetch_refs.py</span><span class="d">식약처 쉬운 설명 API · 일반약만</span><span class="chip rev">review</span></div>
+<div class="gap"></div>
+<div class="box"><span class="n">④-C AI 초안 받기</span><span class="d f">draft_refs_from_permit.py</span><span class="d">식약처 원문 → AI가 쉬운 말 초안</span><span class="chip rev">review</span></div>
+</div>
+
+<div class="g5 junc" aria-hidden="true">
+<div class="c1"><span class="up"></span><span class="bar"></span></div>
+<div class="c2"><span class="bar"></span></div>
+<div class="c3"><span class="up"></span><span class="bar"></span><span class="down"></span></div>
+<div class="c4"><span class="bar"></span></div>
+<div class="c5"><span class="up"></span><span class="bar"></span></div>
+</div>
+<p class="split">▼ ⑤ 모두 원문과 맞춰 봐요</p>
+
+<div class="g5">
+<div class="gap"></div><div class="gap"></div>
+<div class="box"><span class="n">⑤ 검수: 원문과 한 줄씩 대조</span><span class="d">틀린 곳을 고치고 상태를 바꿔요</span><span class="chip done">done · 가이드에 쓰여요</span></div>
+</div>
+<div class="g5"><div class="gap"></div><div class="gap"></div><div class="down"><em>done만 쓰여요</em></div></div>
+<div class="g5">
+<div class="gap"></div><div class="gap"></div>
+<div class="box hub"><span class="tag">갈아타는 역</span><span class="n">⑥ 검수된 약 설명서</span><span class="d f">app/data/drug_refs.json</span></div>
+</div>
+
+<div class="g5 junc tri" aria-hidden="true">
+<div class="c1"><span class="bar"></span><span class="down"></span></div>
+<div class="c2"><span class="bar"></span></div>
+<div class="c3"><span class="trunk"></span><span class="bar"></span><span class="down"></span></div>
+<div class="c4"><span class="bar"></span></div>
+<div class="c5"><span class="bar"></span><span class="down dashed"></span></div>
+</div>
+<p class="split">▼ 여기서 세 갈래로 나뉘어요</p>
+
+<div class="g5">
+<div class="col a">
+<div class="box lnbox"><span class="pill">갈래 1 · 복약 가이드</span><span class="d">가이드를 만들 때 약마다 참고자료를 붙여요</span><span class="d f">guide/service.py · references_for()</span></div>
+<div class="down"><em>이 순서로 붙여요</em></div>
+<div class="box use"><span class="n">약 하나의 참고자료</span><ol>
+<li><b>약봉투에 약국이 찍어 준 안내</b><small>있을 때만 맨 앞</small></li>
+<li><b>이 파일의 검수된 설명서</b><small>guide/drug_reference.py</small></li>
+<li><b>없으면 식약처 원문 '검수 전 정보'</b><small>guide/unreviewed_drug_reference.py</small></li>
+<li><b>다 없으면 '약사 확인'을 켜요</b><small>참조 정보 없음</small></li>
+</ol></div>
+</div>
+<div class="gap"></div>
+<div class="col b">
+<div class="box lnbox"><span class="pill">갈래 2 · 검사 도구</span><span class="d">설명서가 얼마나 잘 붙는지 재 봐요</span><span class="d f">scripts/rag/check_match_rate.py</span></div>
+<div class="down"><em>결과</em></div>
+<div class="box use"><span class="n">못 찾은 약 = 다음에 채울 약</span><ul>
+<li><b>약 목록 중 몇 %가 설명서를 찾는지</b><small>가이드와 같은 길로 넣어 봐요</small></li>
+</ul></div>
+<div class="down"><em>다시</em></div>
+<div class="box mid"><span class="n">↻ ④ 빈칸 채우기로 돌아가요</span></div>
+</div>
+<div class="gap"></div>
+<div class="col c">
+<div class="box lnbox"><span class="pill">갈래 3 · 홈 약효 배지 (예비)</span><span class="d">파일을 읽지 않고 내용을 손으로 옮겨 적었어요</span><span class="d f">frontend/src/data/efficacy.js</span></div>
+<div class="down dashed"><em>이 순서로 찾아요</em></div>
+<div class="box use"><span class="n">'해열진통제' 같은 배지</span><ol>
+<li><b>서버가 준 약효</b><small>drug_permit.csv로 찾은 값</small></li>
+<li><b>없으면 옮겨 적은 표</b><small>제품 이름 → 성분 → 분류</small></li>
+<li><b>그래도 없으면 배지 안 그림</b><small>screens/home.jsx</small></li>
+</ol></div>
+</div>
+</div>
+</div>
+<p class="note">점선 화살표는 코드가 파일을 읽는 게 아니라 사람이 내용을 옮겨 적은 길이에요.</p>
+<nav class="jump"><a href="#make">만드는 노선 자세히</a><a href="#guide">갈래 1 자세히</a><a href="#others">갈래 2·3 자세히</a><a href="#words">낱말 풀이</a></nav>
+</div>
+</header>
+
+<section class="band" id="make">
+<div class="wrap">
+<h2>만드는 노선, 역마다 자세히</h2>
+<p class="lead">이 노선은 앱이 돌아갈 때 지나가는 길이 아니에요. 개발자와 검수하는 사람이 미리 한 번씩 지나가며 설명서를 만들어 두는 길이에요. 다 만든 파일을 저장소에 올리면, 그때부터 서버가 그 파일을 읽어요.</p>
+<ol class="line">
+<li class="stn">
+<span class="no">① 출발역</span>
+<h3>처방 기록 샘플</h3>
+<dl class="kv">
+<dt>무엇</dt><dd>가상의 처방 기록이 줄줄이 적힌 표예요. 한 줄이 약 하나예요. <code>data/sample/medication.csv</code></dd>
+<dt>왜 필요해</dt><dd>설명서를 어떤 약부터 써야 할지 정하려고요. 많이 나오는 약부터 쓰면 적은 일로 많은 처방을 덮을 수 있어요.</dd>
+</dl>
+</li>
+<li class="stn">
+<span class="no">② 목록·틀 만드는 도구</span>
+<h3>make_drug_checklist.py</h3>
+<dl class="kv">
+<dt>하는 일</dt><dd>①의 표를 읽어서 같은 약끼리 묶고, 몇 번 나왔는지 세요. 그리고 파일 두 개를 만들어요 (③).</dd>
+<dt>"사람이 직접 실행"이란</dt><dd>서버가 알아서 돌리는 코드가 아니에요. 개발자가 자기 컴퓨터 터미널에 아래 명령어를 쳐야 한 번 돌고 끝나요. 엑셀 매크로를 한 번 눌러 돌리는 것과 비슷해요.</dd>
+<dt>다시 돌리면</dt><dd>할 일 목록은 새로 덮어써요. 설명서 파일은 이미 채운 약을 건드리지 않고, 처음 보는 약의 빈칸만 더해요.</dd>
+</dl>
+<div class="cmd">uv run python scripts/rag/make_drug_checklist.py \
+  --medication data/sample/medication.csv \
+  --provenance data/sample/provenance_medication.csv</div>
+</li>
+<li class="stn x">
+<span class="no">③ 환승역 · 파일 2개가 나와요</span>
+<h3>할 일 목록 + 새 약 자리</h3>
+<div class="two" style="margin-top:10px">
+<div class="card">
+<b>할 일 목록</b> <code>app/data/drug_checklist.csv</code>
+<p style="margin-top:6px">처방 많은 순서로 줄 세운 목록이에요. 줄마다 의약품안전나라 검색 링크가 있어서 눌러 보며 하나씩 채우라고 만든 거예요. 사람만 보고, 서버는 읽지 않아요.</p>
+<span class="exl">한 줄 예시</span>
+<div class="ex">순위 4 · 챔프시럽 · 성분 acetaminophen
+제형 시럽 · 처방 17번 · [의약품안전나라 검색] · 완료 □</div>
+</div>
+<div class="card">
+<b>설명서 파일에 새 약 자리</b> <code>app/data/drug_refs.json</code>
+<p style="margin-top:6px"><b>파일 전체가 비는 게 아니에요.</b> 처방 기록에 처음 보는 약이 있을 때만 그 약의 자리를 하나 만들어요. 칸(효능, 주의, 부작용, 보관, 출처)은 만들고 내용은 비워 둬요. 이 상태를 <span class="st3 t">todo</span> 라고 불러요.</p>
+<p>이미 채운 설명서는 건드리지 않아요. 지금 파일의 46개는 모두 내용이 채워진 <span class="st3 d">done</span>이고, todo는 하나도 없어요.</p>
+<span class="exl">새 약이 생겼을 때의 todo 자리 예시 (챔프시럽이 처음 들어왔을 때)</span>
+<div class="ex">{ "key": "챔프시럽",
+  "ingredient": "acetaminophen",
+  "efficacy": "",      ← 비어 있음
+  "cautions": "",      ← 비어 있음
+  "status": "todo" }</div>
+</div>
+</div>
+</li>
+<li class="stn x">
+<span class="no">④ 환승역 · 세 방법 중 하나로 빈칸 채우기</span>
+<h3>빈칸을 채우는 세 가지 방법</h3>
+<p>어느 방법이든 결과는 같은 파일의 같은 칸에 들어가요. 약에 따라 쓸 수 있는 방법이 달라요.</p>
+<div class="forks">
+<div class="fork">
+<h4>A. 사람이 손으로 쓰기</h4>
+<p>③의 목록에서 링크를 눌러 의약품안전나라에 들어가요. 그 약의 허가 문서(사용상의 주의사항 PDF)를 읽고, 보호자가 알아듣게 2~3문장으로 줄여 파일에 직접 적어요.</p>
+<p class="lim">코드는 없어요. 지금 46개 중 21개는 출처 칸이 이 PDF예요.</p>
+</div>
+<div class="fork">
+<h4>B. e약은요에서 가져오기 <code>fetch_refs.py</code></h4>
+<p>e약은요는 식약처가 약 설명을 쉬운 말로 적어 둔 공공 서비스예요. 이 도구는 <span class="st3 t">todo</span>인 약만 골라 e약은요에 물어보고, 찾은 내용을 칸에 붙여 넣은 뒤 <span class="st3 r">review</span>로 바꿔요.</p>
+<p class="lim">감기약 같은 일반약만 있어서, 아이 처방약(항생제 시럽 등)은 대부분 못 찾아요. 지금 46개 중 이 길로 들어온 설명서는 없어요.</p>
+<div class="cmd">uv run python scripts/rag/fetch_refs.py --dry-run</div>
+</div>
+<div class="fork">
+<h4>C. AI 초안 받기 <code>draft_refs_from_permit.py</code></h4>
+<p>설명서가 없는 약을 골라, 식약처에서 원문 세 가지(허가 문서, 나이 금기, e약은요)를 받아요. 그걸 AI(Claude Haiku)에게 주고 보호자용 쉬운 말 초안을 쓰게 해요. 초안은 <span class="st3 r">review</span>로 파일에 넣고, 원문과 초안을 나란히 놓은 검수 시트도 만들어요.</p>
+<p class="lim">검수 시트: <code>data/review/drug_refs_draft_review.md</code>. 지금 46개 중 25개는 출처 칸이 이 식약처 API 원문이에요.</p>
+<div class="cmd">uv run --no-sync --env-file .env python \
+  scripts/rag/draft_refs_from_permit.py \
+  --medication data/sample/medication_from_ocr.csv --dry-run</div>
+</div>
+</div>
+</li>
+<li class="stn">
+<span class="no">⑤ 검수역</span>
+<h3>원문과 한 줄씩 맞춰 보기</h3>
+<dl class="kv">
+<dt>하는 일</dt><dd>④에서 채운 글이 식약처 원문과 맞는지 한 문장씩 대조해요. 틀리거나 빠진 곳을 고친 뒤 상태를 <span class="st3 d">done</span>으로 바꿔요.</dd>
+<dt>기록</dt><dd>어떻게 대조했는지 <code>review_note</code> 칸에 적어요. 예: "주의사항 PDF로 대조. 원문 '복용하지 말 것'에 만 2세 미만 포함 → 의사 지시 없이 먹이지 않는다로 반영"</dd>
+<dt>왜 꼭 거쳐</dt><dd>가이드는 <span class="st3 d">done</span>만 읽어요. <span class="st3 r">review</span>는 아직 아무도 확인 안 한 글이라 AI에 넣지 않아요.</dd>
+</dl>
+</li>
+<li class="stn end">
+<span class="no">⑥ 도착역 · 갈아타는 역</span>
+<h3>검수된 약 설명서 <code>app/data/drug_refs.json</code></h3>
+<p>지금 46개 모두 <span class="st3 d">done</span>이에요. 여기서 세 갈래로 갈아타요.</p>
+<span class="exl">done 상태 예시 (챔프시럽, 줄임)</span>
+<div class="ex">{ "key": "챔프시럽",
+  "efficacy": "감기로 인한 열과 두통·근육통 같은 통증을 줄여 주는 해열진통제예요.",
+  "storage": "실온(1~30℃) 보관, 어린이 손이 닿지 않는 곳에 둬요.",
+  "source": { "name": "식약처 허가 사용상의 주의사항 …", "checked_at": "2026-11-21" },
+  "status": "done" }</div>
+</li>
+</ol>
+</div>
+</section>
+
+<section class="band alt" id="guide">
+<div class="wrap">
+<h2>갈래 1 · 복약 가이드, 역마다 자세히</h2>
+<p class="lead">보호자가 처방을 등록하면 서버가 가이드를 만들어요. 그때 약마다 참고자료를 찾아 AI에 같이 넣어요. #135 문서의 7~9단계가 이 길이에요.</p>
+<ol class="line a">
+<li class="stn">
+<span class="no">출발 · 7단계</span>
+<h3>처방 등록 → 가이드 만들기 시작</h3>
+<dl class="kv"><dt>코드</dt><dd><code>app/services/prescriptions.py</code>가 <code>generate_guide()</code>를 불러요.</dd></dl>
+</li>
+<li class="stn x">
+<span class="no">환승 · 8단계</span>
+<h3>약마다 참고자료 찾기 <code>references_for()</code></h3>
+<p>아래 순서로 찾고, 찾은 것을 이어 붙여요. 약봉투 안내가 있으면 맨 앞에 두고 나머지는 "추가 참고:" 뒤에 붙여요.</p>
+<dl class="kv">
+<dt>1. 약국 안내</dt><dd>약봉투에 약국이 인쇄한 분류·효능·보관·주의. 이 약을 지어 준 약국 정보라 가장 정확해서 맨 앞이에요.</dd>
+<dt>2. 검수된 설명서</dt><dd>이 파일(drug_refs.json)에서 찾아요. <code>guide/drug_reference.py</code>. 같은 제품이 없으면 같은 성분의 다른 제품 설명서를 쓰고 "(같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인)"을 붙여요.</dd>
+<dt>3. 검수 전 정보</dt><dd>2에 없으면 식약처 원문에서 중요한 문장을 뽑아 붙여요. <code>guide/unreviewed_drug_reference.py</code>. 이 약은 '약사 확인'이 꼭 켜져요.</dd>
+<dt>4. 아무것도 없으면</dt><dd>참고자료 없이 가고, 가이드에 '약사 확인'이 켜져요.</dd>
+</dl>
+<span class="exl">#135 문서 5차 02번 약봉투 · 비오플250산의 참고자료 (줄임)</span>
+<div class="ex">약국 안내(약봉투): [정장제] 장내 세균 균형을 바로잡아 설사를 개선하는 약 입니다. / 보관: 실온보관
+/ 추가 참고: [출처: 식약처 허가 사용상의 주의사항 …, 품목기준코드 201006974]
+성분: saccharomyces boulardii 효능: 항생제 등으로 깨진 장내 균형을 …</div>
+</li>
+<li class="stn">
+<span class="no">9단계</span>
+<h3>AI에게 보내기</h3>
+<dl class="kv"><dt>무엇</dt><dd>약 하나당 600자 안으로 줄인 참고자료를 아이·처방·약 정보와 함께 AI에 보내요. 용법·용량은 넣지 않아요.</dd></dl>
+</li>
+<li class="stn end">
+<span class="no">도착 · 10~11단계</span>
+<h3>가이드 카드</h3>
+<p>AI가 쓴 목적·먹이는 법·주의·보관을 코드 규칙으로 한 번 더 걸러 화면에 보여 줘요.</p>
+</li>
+</ol>
+<div class="refstat">
+<h3>숫자로 보기: 5차 소아 세트 약 54개의 참고자료</h3>
+<p>#135의 5차 단계별 출력(25쌍)에서 약마다 어떤 참고자료가 붙었는지 셌어요.</p>
+<div class="rs"><span class="rl">처방전으로 올림</span><div class="stackbar"><span class="s1" style="flex:11">같은 제품 11</span><span class="s2" style="flex:13">같은 성분 13</span><span class="s3" style="flex:29">검수 전 원문 29</span><span class="s4" style="flex:1" title="없음 1"></span></div></div>
+<div class="rs"><span class="rl">약봉투로 올림</span><div class="stackbar"><span class="s1" style="flex:11">같은 제품 11</span><span class="s2" style="flex:13">같은 성분 13</span><span class="s3" style="flex:26">검수 전 원문 26</span><span class="s5" style="flex:4">약국만 4</span></div></div>
+<p class="small">약봉투는 54개 모두 맨 앞에 약국 안내가 붙고, 그 뒤 '추가 참고'가 위 막대예요. 처방전의 '없음' 1개는 막대 끝의 빈 칸이에요.</p>
+<ul class="pts">
+<li><b>검수된 설명서가 붙은 약은 24/54 (44%)예요.</b> 같은 제품 11개, 같은 성분의 다른 제품 13개예요. 나머지 30개는 식약처 원문이나 약국 안내에 기대요.</li>
+<li><b>처방전과 약봉투는 같은 설명서에 연결돼요.</b> 리포트 기준 5차는 24쌍이 같은 문서, 30쌍은 둘 다 검수 문서 없음이에요. 3차는 70쌍 중 65쌍이 같고, 5쌍은 함량 차이 등으로 다른 문서였어요.</li>
+<li><b>다음에 채울 후보 (설명서 없는 28개 제품):</b> 넥시움정, 다이톱현탁액, 미노씬캡슐, 미니린멜트, 바난건조시럽, 발트렉스정, 베아로반연고, 보령에바스텔정, 부스코판당의정, 삼아리도멕스크림, 시네츄라시럽, 씬지로이드정, 아나프록스정, 아바미스나잘스프레이, 아스피린프로텍트정, 알레그라정, 알마겔현탁액, 에크로바정, 유한덱사메타손정, 지스로맥스건조시럽, 케프라액, 코미시럽, 콘서타, 파목신시럽, 파타놀점안액, 프로토픽연고, 호쿠테롤패취, 후릭소타이드주니어에보할러</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="others">
+<div class="wrap two">
+<div>
+<h2>갈래 2 · 검사 도구</h2>
+<ol class="line b">
+<li class="stn">
+<span class="no">출발</span>
+<h3>약 목록 넣기 <code>check_match_rate.py</code></h3>
+<p>약 목록 전체를 가이드와 똑같은 길로 넣어 봐요. 개발자가 터미널에서 돌려요.</p>
+<div class="cmd">uv run python scripts/rag/check_match_rate.py \
+  --medication data/sample/medication.csv</div>
+</li>
+<li class="stn">
+<span class="no">결과</span>
+<h3>몇 %가 설명서를 찾았나</h3>
+<p>못 찾은 약 이름이 함께 나와요.</p>
+</li>
+<li class="stn end">
+<span class="no">다시 ④로</span>
+<h3>못 찾은 약 = 다음에 채울 약</h3>
+<p>이 목록을 들고 만드는 노선 ④로 돌아가요. AI 초안 도구(④-C)도 이 파일을 읽어서, 이미 설명서가 있는 성분은 건너뛰어요.</p>
+</li>
+</ol>
+</div>
+<div>
+<h2>갈래 3 · 홈 약효 배지 (예비)</h2>
+<ol class="line c">
+<li class="stn">
+<span class="no">먼저</span>
+<h3>서버가 준 약효</h3>
+<p>서버가 <code>drug_permit.csv</code>로 찾아 준 분류가 있으면 그걸 그대로 써요.</p>
+</li>
+<li class="stn">
+<span class="no">없으면</span>
+<h3>손으로 옮겨 적은 표 <code>efficacy.js</code></h3>
+<p>이 파일의 제품 이름·성분·효능 문장을 사람이 프론트 코드에 옮겨 적은 표예요. 제품 이름 → 성분 순서로 찾아요.</p>
+</li>
+<li class="stn end">
+<span class="no">그래도 없으면</span>
+<h3>배지를 그리지 않아요</h3>
+<p>json을 고쳐도 이 표는 저절로 안 바뀌어요. <code>efficacy.js</code> 주석의 파일 경로(<code>ai_worker/data/…</code>)도 예전 경로예요.</p>
+</li>
+</ol>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="words">
+<div class="wrap two">
+<div>
+<h2>낱말 풀이</h2>
+<dl class="gl" style="grid-template-columns:minmax(0,1fr)">
+<div><dt><span class="st3 t">todo</span> 빈칸</dt><dd>칸은 있는데 내용이 없어요. 목록 도구가 막 만든 상태.</dd></div>
+<div><dt><span class="st3 r">review</span> 검수 대기</dt><dd>API나 AI가 채웠지만 아직 사람이 원문과 안 맞춰 봤어요. 가이드에 안 쓰여요.</dd></div>
+<div><dt><span class="st3 d">done</span> 검수 끝</dt><dd>원문과 대조를 마쳤어요. 이것만 가이드에 쓰여요.</dd></div>
+<div><dt>검수</dt><dd>채운 글을 식약처 원문과 한 줄씩 맞춰 보고 고치는 일.</dd></div>
+<div><dt>의약품안전나라</dt><dd>식약처의 의약품 정보 웹사이트(nedrug.mfds.go.kr). 허가 문서를 볼 수 있어요.</dd></div>
+<div><dt>e약은요</dt><dd>식약처가 일반약 설명을 쉬운 말로 적어 둔 공공 API.</dd></div>
+<div><dt>DUR 나이 금기</dt><dd>"몇 살 미만은 쓰지 말 것" 같은 식약처의 나이 제한 정보.</dd></div>
+<div><dt>품목기준코드</dt><dd>식약처가 제품마다 붙인 고유 번호 (예: 201206715).</dd></div>
+</dl>
+</div>
+<div>
+<h3>설명서 한 개에 든 칸</h3>
+<div class="scroll">
+<table>
+<thead><tr><th>칸</th><th>뜻</th><th class="m">AI에</th></tr></thead>
+<tbody>
+<tr><td><code>key</code>, <code>names</code></td><td>대표 이름, 처방전에 찍히는 다른 이름들</td><td class="m"></td></tr>
+<tr><td><code>ingredient</code></td><td>성분</td><td class="m">●</td></tr>
+<tr><td><code>dosage_forms</code></td><td>제형 (시럽, 산제 등)</td><td class="m"></td></tr>
+<tr><td><code>item_seq</code></td><td>품목기준코드</td><td class="m">●</td></tr>
+<tr><td><code>efficacy</code></td><td>무슨 약인지</td><td class="m">●</td></tr>
+<tr><td><code>cautions</code></td><td>주의사항</td><td class="m">●</td></tr>
+<tr><td><code>product_cautions</code></td><td>이 제품만의 주의 (첨가물 등)</td><td class="m">△</td></tr>
+<tr><td><code>dur_age_taboo</code></td><td>나이 금기</td><td class="m">●</td></tr>
+<tr><td><code>side_effects</code></td><td>흔한 부작용</td><td class="m">●</td></tr>
+<tr><td><code>storage</code></td><td>보관법</td><td class="m">△</td></tr>
+<tr><td><code>source</code></td><td>출처 이름, 주소, 확인한 날 (AI엔 이름만)</td><td class="m">●</td></tr>
+<tr><td><code>status</code></td><td>todo / review / done</td><td class="m"></td></tr>
+<tr><td><code>review_note</code></td><td>어떻게 검수했는지</td><td class="m"></td></tr>
+</tbody>
+</table>
+</div>
+<p class="foot">●는 AI 입력에 들어가요, △는 같은 제품일 때만 들어가요. 용법·용량 칸은 일부러 없어요 (NFR-SAFE-002). 설명서를 고친 뒤에는 서버를 다시 켜야 새 내용을 읽어요.</p>
+<p class="foot" style="margin-top:18px">PillyMate 저장소 코드와 #135 문서(OCR에서 가이드까지 단계별 출력물 비교)를 2026-12-09에 읽고 정리했어요.</p>
+</div>
+</div>
+</section>
+</body>
+</html>
