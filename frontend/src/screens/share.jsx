@@ -143,9 +143,9 @@ export function ShareScreen({ back, onTab }) {
           <div className="rounded-2xl border border-line bg-surface p-5">
             <span className="text-24" aria-hidden>📋</span>
             <h2 className="mt-2 text-17 font-bold text-brand">일시적 보호자</h2>
-            <p className="mt-1 text-13 text-muted">돌봄 선생님 등</p>
-            <p className="mt-3 text-14">투약의뢰서를 통해 필요한 투약 정보만 공유해요.</p>
-            <p className="mt-3 text-13 font-semibold text-brand">투약의뢰서 공유 링크</p>
+            <p className="mt-1 text-13 text-muted">돌봄 선생님, 베이비시터 등</p>
+            <p className="mt-3 text-14">필요한 복약 정보만 간편하게 공유해요.</p>
+            <p className="mt-3 text-13 font-semibold text-brand">복약 정보 공유 링크</p>
           </div>
         </section>
 

@@ -44,7 +44,9 @@ self.addEventListener("push", (event) => {
       }
       if (!preview) {
         title = "PillyMate";
-        options.body = "새로운 알림이 있어요. 앱에서 확인해 주세요.";
+        options.body = typeof tag === "string" && tag.startsWith("dose-")
+          ? "💊 약 먹일 시간이에요"
+          : "새로운 알림이 있어요. 앱에서 확인해 주세요.";
       }
       return self.registration.showNotification(title, options);
     })()

@@ -39,17 +39,33 @@ const EfficacyBadge = ({ med, dim }) => {
 
 
 /** 오늘 먹을 약 한 줄씩 — 약 이름, 효능, 1회 양 */
-function DoseList({ doses, on }) {
+function DoseList({ doses, on, toggleDose }) {
   return (
-    <ul className={`flex min-w-0 flex-1 flex-col gap-1.5 ${on ? 'text-muted line-through' : ''}`}>
+    <ul className="flex min-w-0 flex-1 flex-col divide-y divide-line">
       {doses.map((d) => (
-        <li key={d.key} className={`flex items-start justify-between gap-2 ${d.given && !on ? 'text-muted line-through' : ''}`}>
-          <span className="flex min-w-0 flex-col items-start gap-1">
-            <span className="break-keep text-15 font-medium">{d.name}</span>
-            {isTopical(d) && <span className="w-fit rounded-pill bg-sunk px-2 py-px text-12 font-semibold text-muted">바르는 약</span>}
+        <li key={d.key} className="flex items-center justify-between gap-2 py-3">
+          <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+            <span className={`break-keep text-15 font-medium ${d.given ? 'text-muted line-through' : ''}`}>
+              {d.name}
+            </span>
+            <span className="text-13 text-muted">{d.dose}</span>
+            {isTopical(d) && <span className="rounded-pill bg-sunk px-2 py-px text-12 text-muted">바르는 약</span>}
             <EfficacyBadge med={d} dim={on || d.given} />
           </span>
-          <span className="shrink-0 pt-0.5 text-13 text-muted">{d.dose}</span>
+          <button
+            type="button"
+            aria-pressed={Boolean(d.given)}
+            aria-label={`${d.name} ${d.given ? '복약 체크 취소' : '복약 완료'}`}
+            onClick={() => toggleDose(d)}
+            className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-lg border px-3 text-13 font-semibold ${
+              d.given
+                ? 'border-brand bg-brand-soft text-brand'
+                : 'border-line bg-surface text-brand'
+            }`}
+          >
+            {d.given && <Check size={16} />}
+            {d.given ? '먹였어요' : '먹이기'}
+          </button>
         </li>
       ))}
     </ul>
@@ -63,7 +79,7 @@ function DoseList({ doses, on }) {
 export function HomeScreen({ go, onTab }) {
   const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
   const records = useRecords();
-  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = records;
+  const { activeCourse, dosesOn, guidesOf, toggleSlot, toggleDose, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = records;
   const navigate = useNavigate();
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
@@ -278,6 +294,7 @@ export function HomeScreen({ go, onTab }) {
                 missed={dosePlan?.missed ?? []}
                 alarmTimeOf={alarmTimeOf}
                 toggleSlot={toggleSlot}
+                toggleDose={toggleDose}
               />
               {careGuide?.asNeededMeds?.length > 0 ? (
                 <div className="flex flex-col gap-2.5 border-t border-line bg-paper/50 px-5 py-4">
@@ -443,13 +460,19 @@ const durationText = (min) => [Math.floor(min / 60) && `${Math.floor(min / 60)}�
  */
 const DUE_WINDOW_MIN = 60;
 /** 오늘 체크하지 않은 때 가운데 지금 볼 때(target)와 놓친 때(missed). 배너와 목록의 '다음 복용' 표시가 같이 써요. */
+function earliestSlotTime(g, timeOf) {
+  const times = [...new Set(g.doses.map((d) => d.course.visitId))]
+    .map((visitId) => timeOf(visitId, g.slot) ?? SLOT_TIME[g.slot] ?? [0, 0]);
+  return times.sort((a, b) => a[0] * 60 + a[1] - (b[0] * 60 + b[1]))[0]
+    ?? SLOT_TIME[g.slot] ?? [0, 0];
+}
+
 function doseTarget(slots, timeOf, now) {
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const pending = slots
     .filter((g) => !g.done)
     .map((g) => {
-      const times = [...new Set(g.doses.map((d) => d.course.visitId))].map((visitId) => timeOf(visitId, g.slot) ?? SLOT_TIME[g.slot] ?? [0, 0]);
-      const [h, m] = times.sort((a, b) => a[0] * 60 + a[1] - (b[0] * 60 + b[1]))[0];
+      const [h, m] = earliestSlotTime(g, timeOf);
       return { group: g, hm: [h, m], at: h * 60 + m };
     });
   if (!pending.length) return null;
@@ -523,7 +546,7 @@ function Illustration({ className = '' }) {
 
 /** 홈 전용 시간대별 복약 카드 */
 function DoseCarousel({
-  slots, nextSlot, missed, alarmTimeOf, toggleSlot
+  slots, nextSlot, missed, alarmTimeOf, toggleSlot, toggleDose
 }) {
   const [selected, setSelected] = useState(nextSlot);
   if (!slots.length) return null;
@@ -534,9 +557,7 @@ function DoseCarousel({
   const g = slots[index];
   const next = g.slot === nextSlot;
   const late = missed.includes(g.slot);
-  const hm = alarmTimeOf(
-    g.doses[0].course.visitId, g.slot
-  ) ?? SLOT_TIME[g.slot];
+  const hm = earliestSlotTime(g, alarmTimeOf);
 
   const tone = g.done
     ? 'bg-white border border-[#D8E1D2]'
@@ -623,22 +644,28 @@ function DoseCarousel({
           key={g.slot}
           group={g}
           defaultOpen={true}
+          individualOnly={true}
           rowClass="gap-2 rounded-xl bg-white p-3 text-[#344C35]"
           onToggle={(ds, done) =>
             toggleSlot({ doses: ds, done })
           }
           renderDoses={(ds, { dim }) =>
-            <DoseList doses={ds} on={dim} />
+            <DoseList doses={ds} on={dim} toggleDose={toggleDose} />
           }
         />
 
         <button
           type="button"
-          onClick={() => toggleSlot({ doses: g.doses, done: g.done })}
-          className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#D8E1D2] bg-[#F4F5EA] px-4 py-3 font-bold text-[#344C35]"
+          disabled={g.done}
+          onClick={() => {
+            if (!g.done) {
+              toggleSlot({ doses: g.doses.filter((d) => !d.given), done: false });
+            }
+          }}
+          className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#D8E1D2] bg-[#F4F5EA] px-4 py-3 font-bold text-[#344C35] disabled:cursor-default disabled:opacity-60"
         >
           <Check size={19} />
-          {g.done ? '기록 고치기' : next || late ? '먹였어요' : '미리 먹였어요'}
+          {g.done ? '전체 복약 완료' : '모두 먹였어요'}
         </button>
       </div>
 
