@@ -39,7 +39,7 @@
     {"code": "L30", "docs": [], "match": "none", "status": "done"},
     {"code": "L50", "docs": [{"sn": 6581}], "match": "exact", "status": "done"},
     {"code": "A38", "docs": [{"sn": 5317}], "match": "exact", "status": "done"},
-    {"code": "B01", "docs": [{"sn": 6679}], "focus": {"include": ["수두"], "exclude": ["대상포진"]}, "match": "broader", "status": "done"},
+    {"code": "B01", "docs": [{"sn": 6679}], "focus": {"include": ["수두"], "exclude": ["대상포진"], "sections": ["병태생리"]}, "match": "broader", "status": "done"},
     {"code": "B084", "docs": [{"sn": 6768}], "match": "exact", "status": "done"},
     {"code": "B34", "docs": [], "match": "none", "status": "done"},
     {"code": "R05", "docs": [], "match": "none", "status": "done"},

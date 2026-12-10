@@ -12,6 +12,7 @@ from app.dtos.child_shares import (
     InviteAcceptRequest,
     InviteAcceptResponse,
     InviteCreateResponse,
+    InvitePinResponse,
     InvitePreviewResponse,
     InviteSummary,
     InviteTokenRequest,
@@ -23,6 +24,7 @@ from app.services.child_shares import (
     list_pending_invites,
     preview_invite,
     reissue_invite,
+    reissue_pin,
     remove_caregiver,
     remove_caregiver_from_all,
     revoke_invite,
@@ -37,7 +39,7 @@ child_share_router = APIRouter(tags=["child-shares"])
     "/caregivers/invites", response_model=InviteCreateResponse, status_code=status.HTTP_201_CREATED
 )
 async def post_invite(data: ChildIdsRequest, guardian: CurrentGuardian) -> InviteCreateResponse:
-    """초대 링크 만들기 — 보여 줄 내 아이들을 골라서(1명 이상). 1회용, 기본 24시간. 프론트는 invite_url로 QR을 그린다.
+    """초대 링크 만들기 — 보여 줄 내 아이들을 골라서(1명 이상). 1회용, 링크 1시간·PIN 10분. 프론트는 invite_url로 QR을 그린다.
 
     남의 아이가 섞이면 404, 부보호자 5명·대기 초대 5개가 차면 409.
     """
@@ -48,16 +50,27 @@ async def post_invite(data: ChildIdsRequest, guardian: CurrentGuardian) -> Invit
     "/caregivers/invites/{invite_id}/reissue", response_model=InviteCreateResponse, status_code=status.HTTP_201_CREATED
 )
 async def post_invite_reissue(invite_id: int, data: ChildIdsRequest, guardian: CurrentGuardian) -> InviteCreateResponse:
-    """링크 바꾸기 — 이전 링크·PIN은 바로 못 쓰게 하고, 고른 아이들로 새 링크·PIN(10분)을 발급한다.
+    """링크 바꾸기 — 이전 링크·PIN은 바로 못 쓰게 하고, 고른 아이들로 새 링크(1시간)·PIN(10분)을 발급한다.
 
-    아직 수락·취소되지 않은 내 초대만(만료된 초대도 됨), 아니면 404. 부보호자 5명이 다 찼으면 409.
+    아직 수락·취소되지 않은 내 초대만(링크가 만료된 초대, PIN이 잠긴 초대도 됨), 아니면 404. 부보호자 5명이 다 찼으면 409.
     """
     return await reissue_invite(guardian, invite_id, data.child_ids)
 
 
+@child_share_router.post(
+    "/caregivers/invites/{invite_id}/pin", response_model=InvitePinResponse, status_code=status.HTTP_201_CREATED
+)
+async def post_invite_pin(invite_id: int, guardian: CurrentGuardian) -> InvitePinResponse:
+    """PIN만 새로 받기 — 링크는 그대로, 새 PIN(10분). 이전 PIN은 바로 못 쓴다. 틀린 횟수는 그대로 쌓인다.
+
+    링크가 살아 있는 내 초대만(수락·취소·링크 만료·PIN 5번 틀림이면 404 → 링크 바꾸기).
+    """
+    return await reissue_pin(guardian, invite_id)
+
+
 @child_share_router.get("/caregivers/invites", response_model=list[InviteSummary], status_code=status.HTTP_200_OK)
 async def get_invites(guardian: CurrentGuardian) -> list[InviteSummary]:
-    """아직 쓰이지 않은 초대 목록 (수락·취소·만료된 것은 빠짐). 링크 원문은 다시 볼 수 없다."""
+    """아직 쓰이지 않은 초대 목록 (수락·취소·링크 만료·잠긴 것은 빠짐). 링크·PIN 원문은 다시 볼 수 없다(PIN은 새로 받기)."""
     return await list_pending_invites(guardian)
 
 
@@ -114,6 +127,6 @@ async def post_invite_preview(data: InviteTokenRequest, guardian: CurrentGuardia
 async def post_accept(data: InviteAcceptRequest, guardian: CurrentGuardian) -> InviteAcceptResponse:
     """초대 수락 (링크 토큰 + PIN 6자리) → 고른 아이들을 볼 수 있게 된다.
 
-    내 링크·PIN 틀림(남은 횟수 안내) 400, 모두 이미 공유받음·5명 초과 409, 만료·사용·취소·PIN 5번 틀림 410.
+    내 링크·PIN 틀림(남은 횟수 안내)·PIN 시간 지남 400, 모두 이미 공유받음·5명 초과 409, 링크 만료·사용·취소·PIN 5번 틀림 410.
     """
     return await accept_invite(data.token, data.pin, guardian)

@@ -6,7 +6,7 @@
 import json
 
 from app.services.guide import service
-from app.services.guide.kdca_doc_map import KdcaDoc
+from app.services.guide.kdca_doc_map import KdcaDoc, docs_for
 from app.services.guide.kdca_home_care import (
     PREFETCHED_PATH,
     doc_items,
@@ -62,6 +62,22 @@ def test_extra_sections_are_used_only_when_asked():
     with_overview = KdcaDoc(code="K590", sn=5722, match="broader", extra_sections=("개요",))
     [(key, _, item)] = doc_items(with_overview, raw, 60)
     assert key == "home" and item["text"] == "변비가 있으면 물을 충분히 마시게 해 주세요."
+
+
+def test_chickenpox_guide_tells_how_it_spreads_for_every_age():
+    """수두(B01): 생활 안내 절에는 전염 이야기가 없어 병태생리 절도 쓴다 (12-10).
+    수두를 앓은 적 없는 아이는 나이와 상관없이 옮으니 18개월부터 만 14세까지 같은 문장이 나가고,
+    대상포진·통계(%) 문장은 계속 빠진다."""
+    for age_months in (18, 60, 120, 168):
+        [doc] = docs_for(["B01"], age_months // 12)
+        assert doc.extra_sections == ("병태생리",)
+        texts = [item["text"] for _, _, item in doc_items(doc, load_prefetched()["6679"], age_months)]
+        assert (
+            "수두는 수포가 막 생겼을 때 전염력이 가장 강하며, 모든 수포가 딱지로 아물면 전염력은 거의 사라집니다."
+            in texts
+        )
+        assert "수두는 모든 발진이 딱지로 아물 때까지 외출을 삼가야 합니다." in texts
+        assert not any("대상포진" in t or "%" in t for t in texts)
 
 
 def test_stye_template_quotes_original_sentences():

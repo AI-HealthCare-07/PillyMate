@@ -58,6 +58,14 @@ class Config(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     # 챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문에서 문단을 찾아 LLM에 함께 준다. 끄려면 .env에 false
     CHAT_RAG_ENABLED: bool = True
+    # 챗봇 벡터 DB (app/services/chat/vector_store.py, 12/8 멘토링). rag 의존성 그룹이 필요하다 (uv sync --group rag)
+    # 아직 챗봇에 연결하지 않았다. 지금은 벡터 DB를 열고 문단을 저장·검색하는 부분만 있다.
+    # 임베딩 모델: 'text-embedding-'으로 시작하면 OpenAI API(OPENAI_API_KEY 필요, 질문이 OpenAI로 나감),
+    # 그 밖에는 내 컴퓨터에서 계산하는 fastembed 모델. 기본은 키 없이 도는 로컬 모델이고, 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
+    CHAT_EMBEDDING_MODEL: str = "intfloat/multilingual-e5-small"
+    OPENAI_API_KEY: str = ""  # 비밀값: .env 에만 넣는다
+    CHROMA_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".chroma")
+    FASTEMBED_CACHE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".cache", "fastembed")
 
     # 식약처 공공데이터 API (공공데이터포털 일반 인증키 하나로 함께 씀. API마다 활용신청은 따로)
     MFDS_API_KEY: str = ""  # 비밀값: .env 에만 넣는다 (Decoding 키)
@@ -85,9 +93,10 @@ class Config(BaseSettings):
 
     # 부보호자 초대 링크(REQ-UX-001): 링크 앞부분이 될 프론트 주소와 유효 시간.
     # 링크는 {FRONTEND_BASE_URL}/invite#{token} 형태이고, QR은 프론트가 이 링크로 만든다.
-    # 링크와 PIN은 함께 10분만 쓸 수 있다 (12/8). 지나면 주보호자가 '링크 바꾸기'로 새로 발급한다.
+    # 링크는 1시간, PIN은 10분 (12/10). PIN이 지나면 같은 링크에 PIN만 새로 받고, 링크가 지나면 '링크 바꾸기'로 새로 발급한다.
     FRONTEND_BASE_URL: str = "http://localhost:5173"
-    CHILD_INVITE_EXPIRE_MINUTES: int = 10
+    CHILD_INVITE_EXPIRE_MINUTES: int = 60
+    CHILD_INVITE_PIN_EXPIRE_MINUTES: int = 10
     # 만 14세 이상 아이 본인 동의 링크 ({FRONTEND_BASE_URL}/child-consent#{token}) 유효 시간
     CHILD_CONSENT_LINK_EXPIRE_HOURS: int = 72
     # 만 14세 미만 아이 법정대리인 확인 메일의 인증번호(6자리) 유효 시간

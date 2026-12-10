@@ -1,41 +1,84 @@
-"""질병분류기호(KCD) → 질병관리청 국가건강정보포털 문서 연결표의 후보 만들기.
+"""질병분류기호(KCD) → 질병관리청 국가건강정보포털 문서 연결표의 판정 초안 만들기.
 
-    uv run --no-sync --env-file .env python scripts/rag/build_kcd_kdca_map.py
-    ... --out /tmp/kcd_kdca_candidates.md   # 후보 검수 시트 위치 (기본: 표준 출력)
+    uv run --no-sync --env-file .env python scripts/rag/build_kcd_kdca_map.py --out /tmp/kcd_kdca_review.md
+    ... --codes J20,J21          # 이 코드만 (기본: 프론트 병명 표의 코드)
+    ... --write-map              # 연결표에 없는 코드를 status "todo"로 넣는다 (있는 줄은 건드리지 않음)
+    ... --compare                # 연결표에 이미 done인 코드와 초안을 나란히 본다 (연결표는 쓰지 않음)
+    ... --cache /tmp/kdca.json   # 받은 공식 병명·문서 본문을 저장해 두고 다시 쓴다 (심평원 API가 느릴 때)
 
 흐름
-  1) 대상 코드: 프론트 병명 표(frontend/src/data/diseaseCodes.js)의 코드
-  2) 심평원 질병정보서비스(질병명칭/코드조회)로 코드마다 공식 질병명을 받는다 (HIRA_DISEASE_API_KEY)
-  3) 국가건강정보포털 공개 목록(건강정보 전체)에서 문서 번호·제목을 모은다 (키 필요 없음)
-  4) 공식 질병명·쉬운 병명의 낱말이 제목에 들어 있는 문서를 후보로 적는다
-  → 사람이 후보 문서 본문을 확인하고 app/data/kcd_kdca_map.json(코드용 값)에 고른 문서를,
-    docs/references/질병관리청 문서 연결표 검수_12-02.md(판단 이유)에 이유를 적는다. 이 스크립트는 연결표를 직접 고치지 않는다.
+  1) 심평원 질병정보서비스(질병명칭/코드조회)로 코드마다 공식 질병명을 받는다 (HIRA_DISEASE_API_KEY)
+  2) 국가건강정보포털 공개 목록(673개) 문서 본문을 질병관리청 건강정보 API(키가 없으면 공개 웹 페이지)로 받는다
+  3) 후보: 제목에 공식 병명·쉬운 병명의 낱말이 든 문서 + 요약문·정의·개요에 그 병을 설명하는 문장('변비는 …')이 있는 문서
+  4) 검수 질문 4개를 공식 자료로 답해 판정 초안을 만든다 (judge). 답마다 근거가 된 원문을 검수 시트에 적는다
+     ① 같은 병인가: 문서 제목(괄호 속 다른 이름 포함)에 병명이 한 낱말로 있는가, 없으면 요약문·정의·개요에
+        그 병명으로 시작하는 문장('부비동염은 …')이 있는가
+        ('수두증'의 '수두'처럼 더 긴 낱말의 일부, '지루 피부염'의 '지루'처럼 병명에 없는 꾸밈말이 붙으면 다른 병.
+         문서 제목은 만성인데 공식 병명은 아니면 다른 병)
+     ② 아이에게 맞는가: 제목의 '(성인)'·'(소아)', 같은 병의 소아 문서가 따로 있는가,
+        요약문·정의·개요·대상별 맞춤 정보·역학 및 통계의 아이 언급 ('원인' 목록 속 '유아'는 세지 않는다)
+        (증상 코드 R은 원인 질환을 폭넓게 다루므로 아이 언급이 없으면 쓰지 않는다)
+     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 만 5세 보호자에게 나갈 문장 수
+     ④ 범위·나이: 제목에 다른 병이 같이 있으면 broader(그 병 문장만). 병명이 제목 괄호·본문에만 있고
+        원문에 'N개월~M세 어린이에게 주로' 같은 말이 있으면 conditional(만 M세 이하)
+  → 사람은 판정을 새로 하지 않는다. 검수 시트의 근거가 판정과 맞는지 확인하고 연결표의 status를 done으로 바꾼다.
+    판정을 고쳤으면 고친 값과 이유를 docs/references/질병관리청 문서 연결표 검수_12-02.md에 적는다.
+    알레르기 단서처럼 원문에서 나오지 않는 조건(H10 결막염)은 초안이 만들지 못한다. 사람이 고친다.
 
+가이드·챗봇은 status가 done인 줄만 쓴다 (kdca_doc_map.load_map). todo 줄은 화면에 나가지 않는다.
 키는 로그·오류 문장에 남기지 않는다.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import time
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from prefetch_kdca_docs import fetch  # noqa: E402
+
 from app.core import config  # noqa: E402
+from app.services.guide.kdca_doc_map import MAP_PATH, KdcaDoc  # noqa: E402
+from app.services.guide.kdca_home_care import KDCA_VIEW_URL, doc_items, sentences  # noqa: E402
 from app.services.guide.mfds_drug_info_api import decoded  # noqa: E402
 
 CODE_TABLE = ROOT / "frontend/src/data/diseaseCodes.js"
 KDCA_LIST_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoMain.do"
-KDCA_VIEW_URL = KDCA_LIST_URL.replace("gnrlzHealthInfoMain.do", "gnrlzHealthInfoView.do") + "?cntnts_sn={sn}"
 NAME_LOOKUP = "getDissNameCodeList1"
 # 후보를 고를 때 무시하는 낱말 (어느 병명에나 붙어서 후보를 흐린다)
 STOP_WORDS = {"급성", "만성", "기타", "상세불명", "상세불명의", "및", "또는", "의", "성", "감염", "질환", "병"}
+MAX_CANDIDATES = 8
+MAX_BODY_CANDIDATES = 4
+
+NAME_SECTIONS = ("요약문", "정의", "개요")  # ① 병명이 본문에 있는지, ④ 나이 문장을 찾는 절
+# ② 아이 언급을 찾는 절: 문서가 누구 이야기인지 말하는 곳. '원인' 목록 속 '유아의 항문폐쇄증' 같은 말은 세지 않는다
+CHILD_SECTIONS = (*NAME_SECTIONS, "대상별 맞춤 정보", "역학 및 통계")
+# 제목에 병명과 같이 있어도 다른 병을 뜻하지 않는 말 ('소아 발열 대처법')
+NEUTRAL_TITLE_WORDS = ("대처법",)
+CHILD_WORDS = ("소아", "어린이", "아이", "영아", "유아", "아기", "신생아")
+CHILD_MARKERS = ("소아", "어린이", "영유아", "영아", "유아")  # 제목에 있으면 소아 문서
+ADULT_MARKERS = ("성인",)
+# 병명 바로 뒤에 붙어도 같은 낱말로 보는 조사 ('수두와', '중이염은'). 다른 글자가 붙으면 다른 낱말 ('수두증')
+PARTICLES = "은는이가을를의와과도로에"
+# 'N개월~M세 (사이) 어린이에게 주로 발생', 'M세 이하 소아에게 흔하다' → M
+AGE_RANGE = re.compile(
+    r"(?:\d+\s*(?:개월|세)?\s*[~∼-]\s*)?(\d+)\s*세\s*(?:이하|미만|사이)?\s*(?:의\s*)?(?:어린이|소아|아이|영유아)[^.]{0,15}(?:주로|흔)"
+)
+CHILD_MAX_AGE = 12  # 이보다 큰 나이 조건은 아이 모두에게 맞으니 조건으로 두지 않는다
+CHECK_AGE_MONTHS = 60  # ③ 나갈 문장은 만 5세 기준으로 센다
+
+
+# ── 공식 자료 받기 ─────────────────────────────────────────────
 
 
 def codes_from_table(path: Path = CODE_TABLE) -> dict[str, str]:
@@ -43,8 +86,21 @@ def codes_from_table(path: Path = CODE_TABLE) -> dict[str, str]:
     return dict(re.findall(r"^\s*([A-Z]\d{2,3}):\s*'([^']+)'", path.read_text(encoding="utf-8"), re.M))
 
 
+def parse_hira(xml_text: str, code: str) -> tuple[str, str | None]:
+    """심평원 응답 → (resultCode, 공식 병명). 정상인데 그 코드가 없으면 ('00', None)."""
+    root = ET.fromstring(xml_text)
+    result = (root.findtext(".//resultCode") or "").strip() or "00"
+    for item in root.iter("item"):
+        if (item.findtext("sickCd") or "").strip() == code:
+            return result, (item.findtext("sickNm") or "").strip() or None
+    return result, None
+
+
 def hira_name(client: httpx.Client, code: str) -> str | None:
-    """심평원 공식 질병명. 3자리는 sickType=1, 4자리는 2."""
+    """심평원 공식 질병명. 3자리는 sickType=1, 4자리는 2.
+
+    심평원 API는 붐빌 때 HTTP 200에 resultCode 99(연결 풀 부족)를 준다 (12-10 확인). 그때는 다시 묻고,
+    끝내 안 되면 '병명 없음'으로 넘기지 않고 멈춘다 (병명 없이 후보를 고르면 판정이 틀어진다)."""
     key = decoded(config.HIRA_DISEASE_API_KEY)
     params = {
         "serviceKey": key,
@@ -55,17 +111,24 @@ def hira_name(client: httpx.Client, code: str) -> str | None:
         "diseaseType": "SICK_CD",
         "searchText": code,
     }
-    for attempt in range(3):  # 심평원 API가 가끔 SERVICETIMEOUT(503)을 준다
-        res = client.get(f"{config.HIRA_DISEASE_URL}/{NAME_LOOKUP}", params=params)
-        if res.status_code != 503:
-            break
-        time.sleep(2 * (attempt + 1))
-    if res.status_code != 200:
-        raise RuntimeError(f"심평원 API {res.status_code}: {res.text[:120].replace(key, '***')}")
-    for item in ET.fromstring(res.text).iter("item"):
-        if (item.findtext("sickCd") or "").strip() == code:
-            return (item.findtext("sickNm") or "").strip() or None
-    return None
+    reason = ""
+    for attempt in range(6):
+        try:
+            res = client.get(f"{config.HIRA_DISEASE_URL}/{NAME_LOOKUP}", params=params, timeout=60)
+        except httpx.TimeoutException:
+            reason = "시간 초과"
+        else:
+            if res.status_code == 200:
+                result, name = parse_hira(res.text, code)
+                if result == "00":
+                    return name
+                reason = f"resultCode {result}"
+            elif res.status_code == 503:  # SERVICETIMEOUT
+                reason = "HTTP 503"
+            else:
+                raise RuntimeError(f"심평원 API {res.status_code}: {res.text[:120].replace(key, '***')}")
+        time.sleep(3 * 2**attempt)  # 3, 6, 12, 24, 48초
+    raise RuntimeError(f"심평원 API {code}: {reason} (6번 시도)")
 
 
 def kdca_documents(client: httpx.Client) -> dict[int, str]:
@@ -82,6 +145,28 @@ def kdca_documents(client: httpx.Client) -> dict[int, str]:
     return docs
 
 
+def fetch_bodies(client: httpx.Client, sns: list[int], cache: dict[str, dict]) -> dict[str, dict]:
+    """{문서 번호: {title, sections}}. 받는 법은 prefetch_kdca_docs.fetch와 같다 (API 키가 있으면 API)."""
+    for sn in sns:
+        if str(sn) in cache:
+            continue
+        try:
+            title, sections, _ = fetch(client, sn)
+        except (
+            httpx.HTTPError,
+            RuntimeError,
+            ET.ParseError,
+        ) as e:  # 오류 문장에 TOKEN이 든 주소가 있어 그대로 찍지 않는다
+            print(f"{sn}: 본문 받기 실패 ({type(e).__name__})", file=sys.stderr)
+            continue
+        cache[str(sn)] = {"title": title, "sections": sections}
+        time.sleep(0.3)
+    return cache
+
+
+# ── 후보 고르기 ────────────────────────────────────────────────
+
+
 def words(*names: str | None) -> set[str]:
     out: set[str] = set()
     for name in names:
@@ -92,35 +177,459 @@ def words(*names: str | None) -> set[str]:
     return {w for w in out if len(w) >= 2}
 
 
+def name_words(*names: str | None) -> set[str]:
+    """① 같은 병인지 볼 병명 낱말: 병명 조각마다 끝 낱말(머리말)과 띄어쓰기를 뺀 전체.
+    '알레르기 비염' → {'비염', '알레르기비염'} ('알레르기'만으로는 같은 병이 아니다),
+    '급성 비인두염[감기]' → {'비인두염', '감기'}, '폐렴(바이러스성)' → {'폐렴'} ('…성'은 꾸밈말이라 뺀다).
+    'A 및 B C'는 'A C와 B C'다: '복부 및 골반 통증' → {'복부통증', '통증', '골반통증'} ('복부'만 떼지 않는다)."""
+    out: set[str] = set()
+    for name in names:
+        for chunk in re.split(r"[\[\]()（）,]", name or ""):
+            segs = [
+                [t for t in re.split(r"[^가-힣A-Za-z0-9]+", seg) if t] for seg in re.split(r"\s및\s|\s또는\s", chunk)
+            ]
+            out |= _heads(segs)
+    return out
+
+
+def _heads(segs: list[list[str]]) -> set[str]:
+    """'및'으로 나뉜 조각들(낱말 목록) → 머리말과 붙여 쓴 전체."""
+    out: set[str] = set()
+    for i, tokens in enumerate(segs):
+        later = next((x for x in segs[i + 1 :] if len(x) >= 2), None)
+        if len(tokens) == 1 and later and not tokens[0].endswith("성") and tokens[0] not in STOP_WORDS:
+            tokens = [tokens[0], later[-1]]  # '복부' → '복부 통증'
+        if not tokens or tokens[-1].endswith("성") or tokens[-1] in STOP_WORDS:
+            continue
+        for w in (tokens[-1], re.sub(r"^(급성|만성)", "", "".join(tokens))):
+            if len(w) >= 2 and w not in STOP_WORDS:
+                out.add(w)
+    return out
+
+
+def modifiers(text: str) -> set[str]:
+    """'급성'·'만성' ('급성인지 만성인지 명시되지 않은'처럼 '…인지'는 빼고)."""
+    return set(re.findall(r"(급성|만성)(?!인지)", text))
+
+
 def candidates(names: tuple[str | None, ...], docs: dict[int, str]) -> list[tuple[int, str]]:
+    """제목에 병명 낱말이 든 문서 (짧은 제목부터)."""
     ws = words(*names)
     hits = [(sn, t) for sn, t in docs.items() if any(w in t.replace(" ", "") for w in ws)]
-    return sorted(hits, key=lambda x: len(x[1]))[:8]
+    return sorted(hits, key=lambda x: len(x[1]))[:MAX_CANDIDATES]
+
+
+def body_candidates(
+    names: tuple[str | None, ...], bodies: dict[str, dict], skip: set[int], limit: int = MAX_BODY_CANDIDATES
+) -> list[tuple[int, str]]:
+    """제목에는 없지만 요약문·정의·개요에 그 병을 설명하는 문장('변비는 …')이 있는 문서.
+    예: 변비 → 「대변 이상」(5722, 아기·소아 대변 문서). 설명하는 문장이 많은 문서부터."""
+    heads = name_words(*names)
+    scored = []
+    for sn, body in bodies.items():
+        if int(sn) in skip:
+            continue
+        n = sum(
+            1
+            for sec in body.get("sections") or []
+            if sec["name"] in NAME_SECTIONS
+            for line in sentences(sec["text"])
+            if any(defines(w, line) for w in heads)
+        )
+        if n:
+            scored.append((-n, len(body.get("title") or ""), int(sn), body.get("title") or ""))
+    return [(sn, title) for _, _, sn, title in sorted(scored)[:limit]]
+
+
+# ── 판정 초안 ─────────────────────────────────────────────────
+
+
+@dataclass
+class Check:
+    """검수 질문 하나의 답. evidence는 공식 자료에서 그대로 옮긴 글."""
+
+    question: str
+    answer: str
+    evidence: str = ""
+
+
+@dataclass
+class DocReview:
+    sn: int
+    title: str
+    checks: list[Check] = field(default_factory=list)
+    reject: str = ""  # 비어 있으면 통과
+    level: int = 0  # 병명이 있는 곳: 3 제목, 2 제목 괄호, 1 본문
+    child_doc: bool = False  # 제목이나 요약문이 아이 이야기
+    child_mention: bool = False
+    hit_word: str = ""
+    focus_word: str = ""  # 넣을 말: 원문이 띄어 쓴 경우에도 맞게 hit_word의 가장 짧은 머리말 ('알레르기비염' → '비염')
+    uncovered: list[str] = field(default_factory=list)  # 제목에 같이 있는 다른 병
+    max_age: int | None = None
+    lines: list[str] = field(default_factory=list)  # 만 5세 보호자에게 나갈 문장
+
+
+@dataclass
+class Draft:
+    code: str
+    easy: str
+    official: str | None
+    entry: dict
+    chosen: DocReview | None
+    reviews: list[DocReview]
+
+
+def split_title(title: str) -> tuple[list[str], str, str]:
+    """제목 → (병명들, 괄호 속 다른 이름, 괄호 속 대상).
+    '수두와 대상포진' → (['수두', '대상포진'], '', ''), '크루프(후두염)' → (['크루프'], '후두염', ''),
+    '폐렴(소아)' → (['폐렴'], '', '소아')."""
+    m = re.match(r"^(.*?)\s*\(([^)]*)\)\s*$", title)
+    main, paren = (m.group(1), m.group(2).strip()) if m else (title, "")
+    audience = paren if paren in CHILD_MARKERS + ADULT_MARKERS else ""
+    alias = "" if audience else paren
+    parts = [p.strip() for p in re.split(r"(?:와|과)\s+|\s*(?:및|,)\s*", main) if p.strip()]
+    return parts, alias, audience
+
+
+def standalone(word: str, text: str) -> bool:
+    """text에 word가 한 낱말로 있는가. 앞은 한글이 아니거나 '급성'·'만성', 뒤는 한글이 아니거나 조사."""
+    for m in re.finditer(re.escape(word), text):
+        before, after = text[: m.start()], text[m.end() : m.end() + 1]
+        left_ok = not before or not re.match(r"[가-힣]", before[-1]) or before.endswith(("급성", "만성"))
+        right_ok = not after or not re.match(r"[가-힣]", after) or after in PARTICLES
+        if left_ok and right_ok:
+            return True
+    return False
+
+
+def defines(word: str, sentence: str) -> bool:
+    """그 병을 설명하는 문장인가: 띄어쓰기를 빼고 '병명 + 은·는·이·가'로 시작 ('알레르기 비염은 …', '변비는 …').
+    '인플루엔자, 폐렴알균 백신…'·'알레르기 비염, 결막염, 천식 등과…'처럼 병명을 늘어놓은 문장은 세지 않는다."""
+    compact = re.sub(r"\s+", "", sentence)
+    return compact.startswith(word) and compact[len(word) : len(word) + 1] in tuple("은는이가")
+
+
+def first_sentence(sections: list[dict], names: tuple[str, ...], pred) -> tuple[str, str] | None:
+    """(절 이름, 문장): names 절(비어 있으면 모든 절)에서 pred에 맞는 첫 문장."""
+    for sec in sections:
+        if names and sec["name"] not in names:
+            continue
+        for s in sentences(sec["text"]):
+            if pred(s):
+                return sec["name"], s
+    return None
+
+
+def eun(word: str) -> str:
+    """'은'·'는': 마지막 글자에 받침이 있으면 '은' ('노인은', '지루는')."""
+    last = word.rstrip("」')")[-1:] or "가"
+    return "은" if "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 else "는"
+
+
+def _no(r: DocReview, question: str, why: str) -> bool:
+    r.checks.append(Check(question, "아니요", why))
+    r.reject = why
+    return False
+
+
+def other_words(part: str, word: str, cover_words: set[str]) -> list[str]:
+    """제목 조각에서 병명 낱말 말고 붙은 말 중, 공식 병명·쉬운 병명에 없는 것.
+    '지루 피부염'(병명 '접촉성 피부염') → ['지루'], '귀의 통증'(병명 '복부 및 골반 통증') → ['귀의']."""
+    return [
+        t
+        for t in part.split()
+        if word not in t
+        and t not in (*CHILD_MARKERS, *NEUTRAL_TITLE_WORDS, "급성", "만성")
+        and not any(w in t or t in w for w in cover_words)
+    ]
+
+
+def _same_disease(
+    r: DocReview, official: str | None, heads: set[str], cover_words: set[str], sections: list[dict]
+) -> bool:
+    """① 같은 병인가: 제목 → 제목 괄호 → 요약문·정의·개요 순으로 병명을 한 낱말로 찾는다.
+    제목에 병명이 있어도 병명에 없는 꾸밈말이 붙어 있으면('지루 피부염') 다른 병이다. 본문에서 다시 찾지 않는다."""
+    q = "① 같은 병인가요?"
+    parts, alias, _ = split_title(r.title)
+    by_len = sorted(heads, key=len, reverse=True)
+    in_title = [(w, p) for w in by_len for p in parts if standalone(w, p)]
+    clean = [(w, p) for w, p in in_title if not other_words(p, w, cover_words)]
+    if in_title and not clean:
+        w, p = in_title[0]
+        extra = "·".join(other_words(p, w, cover_words))
+        return _no(r, q, f"제목 「{r.title}」의 '{extra}'{eun(extra)} 병명에 없는 말이에요 ('{w}'만 같고 다른 병)")
+    hit = next(((w, 3) for w, _ in clean), None)
+    hit = hit or next(((w, 2) for w in by_len if alias and standalone(w, alias)), None)
+    evidence = {3: f"제목 「{r.title}」", 2: f"제목 괄호 「{r.title}」"}.get(hit[1]) if hit else ""
+    for w in (
+        by_len if not hit else ()
+    ):  # 본문: 그 병을 설명하는 문장('부비동염은 …')이 있어야 한다. 지나가는 언급은 세지 않는다
+        found = first_sentence(sections, NAME_SECTIONS, lambda s, w=w: defines(w, s))
+        if found:
+            hit, evidence = (w, 1), f"{found[0]}: {found[1]}"
+            break
+    if not hit:
+        longer = next((p for w in by_len for p in [*parts, alias] if p and w in p), "")
+        if longer:
+            return _no(r, q, f"제목의 '{longer}'{eun(longer)} 병명과 다른 낱말이에요 (병명이 더 긴 낱말의 일부)")
+        return _no(r, q, "제목과 요약문·정의·개요에 병명이 없어요")
+    r.hit_word, r.level = hit
+    r.focus_word = min((w for w in heads if r.hit_word.endswith(w)), key=len, default=r.hit_word)
+    if extra := modifiers(r.title) - modifiers(official or ""):
+        return _no(
+            r,
+            q,
+            f"문서 제목 「{r.title}」{eun(r.title)} {'·'.join(sorted(extra))}인데 공식 병명 '{official}'{eun(official or '')} 아니에요",
+        )
+    r.checks.append(Check(q, f"예 ('{r.hit_word}')", evidence))
+    return True
+
+
+def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
+    """② 아이에게 맞는가."""
+    q = "② 아이에게 맞나요?"
+    if split_title(r.title)[2] in ADULT_MARKERS:
+        return _no(r, q, f"제목 「{r.title}」: 성인 문서예요")
+    child_line = first_sentence(sections, CHILD_SECTIONS, lambda s: any(w in s for w in CHILD_WORDS))
+    summary_child = first_sentence(sections, ("요약문",), lambda s: any(w in s for w in CHILD_WORDS))
+    r.child_doc = any(m in r.title for m in CHILD_MARKERS) or bool(summary_child)
+    r.child_mention = r.child_doc or bool(child_line)
+    if any(m in r.title for m in CHILD_MARKERS):
+        r.checks.append(Check(q, "예 (소아 문서)", f"제목 「{r.title}」"))
+    elif summary_child:
+        r.checks.append(Check(q, "예 (요약문이 아이 이야기)", f"요약문: {summary_child[1]}"))
+    elif child_line:
+        r.checks.append(Check(q, "예 (본문에 아이 언급)", f"{child_line[0]}: {child_line[1]}"))
+    elif code.startswith("R"):
+        return _no(r, q, "증상 코드(R)는 원인 질환을 폭넓게 다루는데, 본문에 아이 언급이 없어요")
+    else:
+        r.checks.append(
+            Check(
+                q,
+                "아이 언급 없음 (그 병 하나만 다루면 써요)",
+                f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·아이 언급이 없어요",
+            )
+        )
+    return True
+
+
+def _scope(r: DocReview, cover_words: set[str], sections: list[dict]) -> None:
+    """④ 범위·나이. 제목에 다른 병이 같이 있으면 그 병 문장만, 병명이 제목 본 이름이 아니면 원문의 나이 조건."""
+    q = "④ 범위·나이"
+    if r.level == 3:  # 괄호 속 다른 이름으로 찾았으면 제목 본 이름은 같은 병의 다른 이름이다
+        r.uncovered = [p for p in split_title(r.title)[0] if not any(w in p or p in w for w in cover_words)]
+    else:
+        age = first_sentence(sections, NAME_SECTIONS, lambda s: bool(AGE_RANGE.search(s)))
+        max_age = int(AGE_RANGE.search(age[1]).group(1)) if age else None  # type: ignore[union-attr]
+        if age and max_age is not None and max_age <= CHILD_MAX_AGE:
+            r.max_age = max_age
+            r.checks.append(Check(q, f"만 {max_age}세 이하만", f"{age[0]}: {age[1]}"))
+    if r.uncovered:
+        r.checks.append(
+            Check(q, f"넓은 문서: '{r.focus_word}' 문장만", f"제목 「{r.title}」에 {', '.join(r.uncovered)}도 있어요")
+        )
+    elif r.level == 1:
+        r.checks.append(Check(q, f"넓은 문서: '{r.focus_word}' 문장만", "병명이 제목이 아니라 본문에만 있어요"))
+
+
+def _home_lines(r: DocReview, code: str, body: dict) -> bool:
+    """③ 집에서 할 일: 가이드와 같은 거르기로 만 5세 보호자에게 나갈 문장."""
+    q = "③ 집에서 할 일이 있나요?"
+    include = (r.focus_word,) if r.uncovered or r.level == 1 else ()  # 넓은 문서는 그 병이 든 문장만
+    focus = KdcaDoc(code=code, sn=r.sn, match="", include=include, exclude=tuple(r.uncovered))
+    r.lines = [item["text"] for _, _, item in doc_items(focus, body, CHECK_AGE_MONTHS)]
+    if not r.lines:
+        return _no(r, q, "만 5세 보호자에게 나갈 문장이 없어요 (생활 안내 절이 없거나 모두 약·수술·성인 이야기)")
+    used = [s["name"] for s in body.get("sections") or [] if any(line in s["text"] for line in r.lines)]
+    r.checks.append(Check(q, f"예 (문장 {len(r.lines)}개)", "절: " + ", ".join(dict.fromkeys(used))))
+    return True
+
+
+def review_doc(
+    code: str, official: str | None, heads: set[str], cover_words: set[str], sn: int, body: dict
+) -> DocReview:
+    """후보 문서 하나에 검수 질문 ①~④를 답한다. 하나라도 '아니요'면 reject에 이유를 적는다.
+    ④를 ③보다 먼저 본다: 넣을 말·뺄 말이 나갈 문장을 바꾼다."""
+    r = DocReview(sn=sn, title=body.get("title") or "")
+    sections = body.get("sections") or []
+    if _same_disease(r, official, heads, cover_words, sections) and _for_child(r, code, sections):
+        _scope(r, cover_words, sections)
+        _home_lines(r, code, body)
+    return r
+
+
+def judge(code: str, easy: str, official: str | None, cands: list[tuple[int, str]], bodies: dict[str, dict]) -> Draft:
+    """후보 문서들 → 판정 초안. 연결표 줄(entry)은 status "todo"."""
+    heads, cover_words = name_words(easy, official), words(easy, official)
+    reviews = []
+    for sn, title in cands:
+        body = bodies.get(str(sn))
+        if body:
+            reviews.append(review_doc(code, official, heads, cover_words, sn, body))
+        else:
+            reviews.append(DocReview(sn=sn, title=title, reject="본문을 받지 못했어요"))
+    passed = [r for r in reviews if not r.reject]
+    child = max((r for r in passed if r.child_doc), key=lambda r: r.level, default=None)
+    for r in passed:
+        # 같은 병의 소아 문서가 따로 있으면 나머지는 쓰지 않는다 (폐렴 5474 ↔ 5249, 변비 5827 ↔ 대변 이상 5722).
+        # 아이 언급이 있는 문서는 소아 문서보다 병명이 더 잘 맞으면(제목) 남긴다
+        if child and not r.child_doc and (not r.child_mention or child.level >= r.level):
+            r.reject = f"소아 문서가 따로 있어요 ({child.sn} {child.title})"
+    passed = sorted((r for r in passed if not r.reject), key=lambda r: (-r.level, -len(r.lines), len(r.title)))
+    for r in passed[1:]:
+        r.reject = f"{passed[0].sn} {passed[0].title} 쪽이 더 맞아요 (병명 위치, 나갈 문장 수 순)"
+    chosen = passed[0] if passed else None
+    # 키 순서는 연결표의 다른 줄과 같게: code, docs, focus, match, status
+    entry: dict = {"code": code, "docs": []}
+    match = "none"
+    if chosen:
+        doc: dict = {"sn": chosen.sn}
+        if chosen.max_age is not None:
+            doc["when"] = {"max_age_years": chosen.max_age}
+            match = "conditional"
+        else:
+            match = "broader" if chosen.uncovered or chosen.level == 1 else "exact"
+        entry["docs"] = [doc]
+        if chosen.uncovered:
+            entry["focus"] = {"include": [chosen.focus_word], "exclude": chosen.uncovered}
+        elif chosen.level == 1:
+            entry["focus"] = {"include": [chosen.focus_word]}
+    entry |= {"match": match, "status": "todo"}
+    return Draft(code=code, easy=easy, official=official, entry=entry, chosen=chosen, reviews=reviews)
+
+
+# ── 출력 ──────────────────────────────────────────────────────
+
+
+def verdict_text(entry: dict) -> str:
+    if entry["match"] == "none":
+        return "none (맞는 문서 없음)"
+    docs = ", ".join(
+        str(d["sn"])
+        + (f" (만 {d['when']['max_age_years']}세 이하)" if "max_age_years" in d.get("when", {}) else "")
+        + (
+            f" (알레르기 단서 {'있음' if d['when']['allergy_hint'] else '없음'})"
+            if "allergy_hint" in d.get("when", {})
+            else ""
+        )
+        for d in entry["docs"]
+    )
+    focus = entry.get("focus") or {}
+    extra = "".join(f", {k} {focus[k]}" for k in ("include", "exclude", "sections") if focus.get(k))
+    return f"{entry['match']} — {docs}{extra}"
+
+
+def sheet(drafts: list[Draft]) -> str:
+    """사람이 근거를 확인하는 검수 시트 (마크다운)."""
+    out = [
+        f"# 질병관리청 문서 연결 판정 초안 ({len(drafts)}개 코드)",
+        "",
+        "판정은 공식 자료(심평원 공식 병명, 질병관리청 원문)로 정했어요. 근거 글은 원문을 그대로 옮겼어요.",
+        "근거가 판정과 맞으면 연결표(app/data/kcd_kdca_map.json) 그 코드 줄의 status를 done으로 바꿔요.",
+        "",
+    ]
+    for d in drafts:
+        out += [f"## {d.code} {d.official or '(심평원 병명 없음)'} — 쉬운 병명 '{d.easy}'", ""]
+        out += [f"**판정 초안: {verdict_text(d.entry)}**", ""]
+        if d.chosen:
+            out += [f"문서: [{d.chosen.sn} {d.chosen.title}]({KDCA_VIEW_URL.format(sn=d.chosen.sn)})", ""]
+            out += ["| 질문 | 답 | 근거 (공식 자료 원문) |", "|---|---|---|"]
+            out += [f"| {c.question} | {c.answer} | {c.evidence.replace('|', '/')} |" for c in d.chosen.checks]
+            out += ["", f"만 5세 보호자에게 나갈 문장 {len(d.chosen.lines)}개:", ""]
+            out += [f"- {line}" for line in d.chosen.lines]
+            out += [""]
+        rejected = [r for r in d.reviews if r.reject]
+        if rejected:
+            out += ["탈락한 후보:", ""]
+            out += [f"- {r.sn} {r.title}: {r.reject}" for r in rejected]
+            out += [""]
+        if not d.reviews:
+            out += ["후보 문서 없음: 국가건강정보포털 공개 목록에 병명 낱말이 든 제목이 없어요.", ""]
+    return "\n".join(out) + "\n"
+
+
+def write_map(entries: list[dict], path: Path = MAP_PATH) -> None:
+    """연결표를 지금과 같은 모양(한 줄에 한 코드)으로 쓴다."""
+    head = json.dumps(json.loads(path.read_text(encoding="utf-8"))["_doc"], ensure_ascii=False)
+    rows = ",\n".join("    " + json.dumps(e, ensure_ascii=False) for e in entries)
+    path.write_text(f'{{\n  "_doc": {head},\n  "entries": [\n{rows}\n  ]\n}}\n', encoding="utf-8")
+
+
+def add_todo_rows(drafts: list[Draft], path: Path = MAP_PATH) -> list[str]:
+    """연결표에 없는 코드만 todo 줄로 붙인다. 이미 있는 줄(done·todo)은 고치지 않는다. 붙인 코드 목록."""
+    entries = json.loads(path.read_text(encoding="utf-8"))["entries"]
+    have = {e["code"] for e in entries}
+    new = [d.entry for d in drafts if d.code not in have]
+    if new:
+        write_map(entries + new, path)
+    return [e["code"] for e in new]
+
+
+def compare(drafts: list[Draft], path: Path = MAP_PATH) -> str:
+    """이미 done인 줄과 초안 비교표 (판정 값과 문서 번호가 같은가)."""
+    done = {e["code"]: e for e in json.loads(path.read_text(encoding="utf-8"))["entries"] if e.get("status") == "done"}
+    rows, same = [], 0
+    for d in drafts:
+        if d.code not in done:
+            continue
+        ok = (done[d.code]["match"], [x["sn"] for x in done[d.code]["docs"]]) == (
+            d.entry["match"],
+            [x["sn"] for x in d.entry["docs"]],
+        )
+        same += ok
+        rows.append(f"| {d.code} | {verdict_text(done[d.code])} | {verdict_text(d.entry)} | {'✅' if ok else '❌'} |")
+    head = [f"# 연결표(done)와 초안 비교: {same}/{len(rows)} 같음 (판정 값과 문서 번호)", ""]
+    return "\n".join(head + ["| 코드 | 연결표 | 초안 | 같음 |", "|---|---|---|---|", *rows]) + "\n"
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path)
+    ap.add_argument("--out", type=Path, help="검수 시트(또는 --compare 표) 위치. 기본: 표준 출력")
+    ap.add_argument("--codes", help="쉼표로 나눈 코드. 기본: 프론트 병명 표의 코드")
+    ap.add_argument("--write-map", action="store_true", help="연결표에 없는 코드를 status todo로 넣는다")
+    ap.add_argument("--compare", action="store_true", help="이미 done인 줄과 초안을 비교한다")
+    ap.add_argument("--cache", type=Path, help="받은 공식 병명·문서 본문 저장 파일 (다시 돌릴 때 재사용)")
     args = ap.parse_args()
     if not config.HIRA_DISEASE_API_KEY:
         sys.exit("HIRA_DISEASE_API_KEY가 없어요 (.env).")
     table = codes_from_table()
-    with httpx.Client(timeout=20) as client:
-        docs = kdca_documents(client)
-        lines = [f"# 질병분류기호 → 국가건강정보포털 문서 후보 (문서 {len(docs)}개, 코드 {len(table)}개)", ""]
-        lines += ["| 코드 | 쉬운 병명 | 심평원 공식 병명 | 후보 문서 (번호 제목) |", "|---|---|---|---|"]
-        for code, easy in table.items():
-            official = hira_name(client, code)
-            cands = candidates((easy, official), docs)
-            cell = "<br>".join(f"{sn} {t}" for sn, t in cands) or "(후보 없음)"
-            lines.append(f"| {code} | {easy} | {official or '(못 찾음)'} | {cell} |")
-            time.sleep(0.1)
-    text = "\n".join(lines) + "\n"
+    if args.codes:
+        table = {c: table.get(c, "") for c in (x.strip().upper() for x in args.codes.split(",")) if c}
+    cache: dict[str, dict] = {"names": {}, "docs": {}}
+    if args.cache and args.cache.exists():
+        cache |= json.loads(args.cache.read_text(encoding="utf-8"))
+    drafts = []
+    try:
+        with httpx.Client(timeout=30) as client:
+            docs = kdca_documents(client)
+            # 요약문으로 후보를 찾으려면 모든 문서 본문이 있어야 한다 (처음 한 번 수 분, 다음부터 --cache)
+            print(f"문서 본문 받기: {len(docs) - len(cache['docs'])}개", file=sys.stderr)
+            fetch_bodies(client, list(docs), cache["docs"])
+            for code, easy in table.items():
+                if code not in cache["names"]:
+                    cache["names"][code] = hira_name(client, code)
+                official = cache["names"][code]
+                cands = candidates((easy, official), docs)
+                fetch_bodies(client, [sn for sn, _ in cands], cache["docs"])
+                cands += body_candidates((easy, official), cache["docs"], {sn for sn, _ in cands})
+                drafts.append(judge(code, easy, official, cands, cache["docs"]))
+                print(f"{code} {official}: {verdict_text(drafts[-1].entry)}", file=sys.stderr)
+    except RuntimeError as e:
+        sys.exit(
+            f"{e}{' — 받은 것까지 --cache에 저장했어요. 같은 명령으로 다시 돌리면 이어서 받아요' if args.cache else ''}"
+        )
+    finally:
+        if args.cache:  # 중간에 멈춰도 받은 것까지 남긴다 (심평원 API가 붐비면 자주 멈춘다)
+            args.cache.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    text = compare(drafts) if args.compare else sheet(drafts)
     if args.out:
         args.out.write_text(text, encoding="utf-8")
         print(f"썼어요: {args.out}")
     else:
         print(text)
+    if args.write_map and not args.compare:
+        added = add_todo_rows(drafts)
+        print(f"연결표에 todo로 넣었어요: {added or '없음 (모두 이미 있어요)'}")
 
 
 if __name__ == "__main__":
