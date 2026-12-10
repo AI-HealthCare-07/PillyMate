@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pediatric_drug_ranking_2025.csv 노선도</title>
-<meta name="claude:search" content="An arrow flow chart and station-by-station explainer of how a pediatric drug ranking table is built from national prescription statistics and drug code masters, and how it decides which official drug documents are downloaded in advance. Shows the build line, the selection funnel with counts, three lines that use the table (prefetch for the guide, OCR dosage form dictionary, a measurement tool), before-after timing, limits and a glossary.">
+<meta name="claude:search" content="An arrow flow chart and station-by-station explainer of how a pediatric drug ranking table (ages 0-9 and 10-19, ranked separately) is built from national prescription statistics and drug code masters, and how it decides which official drug documents are downloaded in advance. Shows the build line, the selection funnel with counts, three lines that use the table (prefetch for the guide, OCR dosage form dictionary, a measurement tool), before-after timing, limits and a glossary.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
@@ -182,18 +182,18 @@ th,td{padding:6px 6px 6px 0}
 <header class="band top">
 <div class="wrap">
 <h1>pediatric_drug_ranking_2025.csv 노선도</h1>
-<p class="lede">이 파일은 <b>2025년에 0~9세 아이에게 원외처방이 많이 나간 성분 순서표</b>예요. 국가 공식 통계로 순위를 매기고, 성분마다 우리가 쓰는 허가 품목을 이어 두었어요. 가장 큰 쓰임은 <b>"어떤 약의 식약처 원문을 미리 받아 둘지"</b> 정하는 기준이에요.</p>
+<p class="lede">이 파일은 <b>2025년에 0~9세·10~19세 아이에게 원외처방이 많이 나간 성분 순서표</b>예요. 국가 공식 통계로 나이대마다 따로 순위를 매기고, 성분마다 우리가 쓰는 허가 품목을 이어 두었어요. 가장 큰 쓰임은 <b>"어떤 약의 식약처 원문을 미리 받아 둘지"</b> 정하는 기준이에요.</p>
 <div class="figs">
-<div><b>439개</b><span>순위에 오른 성분</span></div>
-<div><b>1,086줄</b><span>성분 × 먹는·바르는·주사 묶음</span></div>
-<div><b>100위</b><span>미리 받는 경계 (검수 문서 성분 뺀 순위)</span></div>
-<div><b>3,649개</b><span>미리 받은 허가 품목</span></div>
+<div><b>617개</b><span>순위에 오른 성분 (0~9세 439 + 10~19세에만 178)</span></div>
+<div><b>1,316줄</b><span>성분 × 먹는·바르는·주사 묶음</span></div>
+<div><b>100위</b><span>미리 받는 경계 (나이대마다, 검수 문서 성분 뺀 순위)</span></div>
+<div><b>5,172개</b><span>미리 받은 허가 품목</span></div>
 </div>
 
 <div role="img" aria-label="공단 처방 통계로 성분 순위를 매기고, 심평원 약가마스터와 허가 CSV로 묶음과 품목을 잇고, 검수 문서가 있는 성분을 표시해 순위표가 된다. 순위표는 원문 미리 받기, OCR 이름 사전, 측정 도구 세 갈래로 쓰인다">
 <p class="split" style="margin-top:0">▼ ①~③은 명령 하나(<code>prefetch_mfds_sources.py rank</code>)가 차례로 해요</p>
 <div class="g5 in">
-<div class="box"><span class="n">① 성분 순위 매기기</span><span class="d">국민건강보험공단 의약품 사용통계</span><span class="d f">MEDICINE_2025.zip</span><span class="d">0~9세 · 원외처방 건수</span></div>
+<div class="box"><span class="n">① 성분 순위 매기기</span><span class="d">국민건강보험공단 의약품 사용통계</span><span class="d f">MEDICINE_2025.zip</span><span class="d">0~9세 · 10~19세 따로 · 원외처방 건수</span></div>
 <div class="ra"><em>성분 4자리</em><i></i></div>
 <div class="box"><span class="n">② 묶음 나누고 품목 잇기</span><span class="d">심평원 약가마스터 2개 + 허가 CSV</span><span class="d f">drug_permit.csv</span><span class="d">먹는 약·바르는 약·주사로 나눔</span></div>
 <div class="ra"><em>품목기준코드</em><i></i></div>
@@ -214,8 +214,8 @@ th,td{padding:6px 6px 6px 0}
 <p class="split">▼ 여기서 세 갈래로 나뉘어요</p>
 <div class="g5">
 <div class="col a">
-<div class="box lnbox"><span class="pill">갈래 1 · 원문 미리 받기</span><span class="d">순위 100위 안, 먹는·바르는 약만</span><span class="d f">prefetch_mfds_sources.py fetch --top 100</span></div>
-<div class="down"><em>3,649 품목</em></div>
+<div class="box lnbox"><span class="pill">갈래 1 · 원문 미리 받기</span><span class="d">0~9세 또는 10~19세 순위 100위 안, 먹는·바르는 약만</span><span class="d f">prefetch_mfds_sources.py fetch --top 100</span></div>
+<div class="down"><em>5,172 품목</em></div>
 <div class="box use"><span class="n">미리 받은 식약처 원문</span><ol>
 <li><b>허가 문서 + DUR 나이 금기 + e약은요</b><small>app/data/mfds_sources_prefetched.json.gz</small></li>
 <li><b>가이드가 API보다 먼저 봐요</b><small>guide/unreviewed_drug_reference.py</small></li>
@@ -228,7 +228,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="down"><em>official_form 칸</em></div>
 <div class="box use"><span class="n">'~액' 약이 먹는 물약인지</span><ul>
 <li><b>케프라액 → 내복 액제 → SYRUP·ORAL</b><small>#135 · ocr_result_formatter.official_dosage_form</small></li>
-<li><b>순위표에 없는 품목은 비워 둬요</b><small>허가 품목 35,193개 중 14,056개에만 있음</small></li>
+<li><b>순위표에 없는 품목은 비워 둬요</b><small>허가 품목 35,193개 중 17,717개에만 있음 (순위표를 바꾸면 사전도 다시 만들어요)</small></li>
 </ul></div>
 </div>
 <div class="gap"></div>
@@ -254,12 +254,13 @@ th,td{padding:6px 6px 6px 0}
 <ol class="line">
 <li class="stn">
 <span class="no">① 출발역</span>
-<h3>0~9세 원외처방 건수로 성분 순위</h3>
+<h3>0~9세·10~19세 원외처방 건수로 나이대마다 성분 순위</h3>
 <dl class="kv">
 <dt>읽는 것</dt><dd>국민건강보험공단 「의약품 사용통계」 2025년 1~12월 (공공데이터포털 15128709)</dd>
-<dt>세는 것</dt><dd>나이대 0~9세(<code>AGE_G=0</code>), 원외처방(<code>OUT_IN_HOS=OUT</code>)의 처방전(명세서) 건수를 성분 4자리(<code>WK_COMPN_4</code>)마다 더해요</dd>
+<dt>세는 것</dt><dd>나이대 0~9세(<code>AGE_G=0</code>)와 10~19세(<code>AGE_G=10</code>), 원외처방(<code>OUT_IN_HOS=OUT</code>)의 처방전(명세서) 건수를 성분 4자리(<code>WK_COMPN_4</code>)마다 더해요</dd>
+<dt>왜 따로</dt><dd>앱은 만 19세 미만이 대상이에요. 0~9세 처방(1억 9,454만 건)이 10~19세(1억 2,962만 건)보다 많아 합치면 청소년에게 많은 약이 묻혀서, 순위를 나이대마다 따로 매겨요. 통계가 10세 단위라 10~19세에는 만 19세 처방도 섞여요</dd>
 <dt>왜 원외만</dt><dd>원외가 0~9세 전체의 93.9%예요. 병원 안에서 놓는 주사·수액이 위로 올라오지 않게 원외만 써요. 전체 건수는 참고 칸에 남겨요</dd>
-<dt>단위</dt><dd>성분 단위 순위예요. 통계에 제형·함량별, 0~4세/5~9세 구분이 없어요</dd>
+<dt>단위</dt><dd>성분 단위 순위예요. 통계에 제형·함량별, 0~4세/5~9세·10~14세/15~19세 구분이 없어요</dd>
 </dl>
 </li>
 <li class="stn">
@@ -267,7 +268,8 @@ th,td{padding:6px 6px 6px 0}
 <h3>성분 하나 → 먹는 약·바르는 약·주사 묶음 → 허가 품목</h3>
 <dl class="kv">
 <dt>나누기</dt><dd>심평원 약가마스터 「의약품주성분」에서 성분 4자리로 시작하는 9자리 코드를 모아, 7번째 자리(투여경로: A 내복, B 주사, C 외용)와 8~9번째 자리(제형: SY 시럽, TB 정제 …)로 묶어요</dd>
-<dt>잇기</dt><dd>약가마스터 「의약품표준코드」로 9자리 코드 → 제품코드(보험코드)·품목기준코드를 찾고, 우리 <code>drug_permit.csv</code>에 있는 품목만 남겨요. 허가 CSV의 보험코드 칸이 빈 품목이 많아 두 길을 합쳐요</dd>
+<dt>잇기</dt><dd>약가마스터 「의약품표준코드」(2026-11-30판)로 9자리 코드 → 제품코드(보험코드)·품목기준코드를 찾고, 우리 <code>drug_permit.csv</code>에 있는 품목만 남겨요. 허가 CSV의 보험코드 칸이 빈 품목이 많아 두 길을 합쳐요</dd>
+<dt>이어받기</dt><dd>표준코드 새 판에서 성분코드(일반명코드)가 빈 품목은 지난 순위표(<code>--previous</code>)의 연결을 이어받아요. 지난 판(2026-08-31)은 다시 받을 수 없고, 2026-11-30판에서 코드만 비고 허가는 살아 있는 품목이 358개 있었어요. 새 판에 성분코드가 있으면 새 판을 따라요</dd>
 <dt>예</dt><dd>2위 아세틸시스테인 → 내복 경질캡슐(57품목), 내복 과립(8), 내복 시럽(2), 내복 정제(1), 외용 액제(4), 주사(품목 안 이음)</dd>
 </dl>
 </li>
@@ -276,18 +278,19 @@ th,td{padding:6px 6px 6px 0}
 <h3>이미 설명서가 있는 성분은 한 칸 비켜요</h3>
 <dl class="kv">
 <dt>읽는 것</dt><dd><code>drug_refs.json</code>에서 <code>done</code>인 설명서의 품목기준코드 → 성분 4자리</dd>
-<dt>하는 일</dt><dd>그 성분에 <code>검수문서</code> 칸을 채우고, <code>순위_검수뺌</code>은 비워요. 나머지 성분은 1, 2, 3 … 다시 번호를 매겨요</dd>
+<dt>하는 일</dt><dd>그 성분에 <code>검수문서</code> 칸을 채우고, <code>순위_검수뺌</code>·<code>10~19세_순위_검수뺌</code>은 비워요. 나머지 성분은 나이대마다 1, 2, 3 … 다시 번호를 매겨요</dd>
 <dt>왜</dt><dd>검수 문서가 있는 약은 가이드가 그 문서를 먼저 쓰니까, 원문을 미리 받을 필요가 없어요</dd>
 </dl>
 </li>
 <li class="stn end">
 <span class="no">④ 도착 · 갈아타는 역</span>
 <h3>pediatric_drug_ranking_2025.csv</h3>
-<p>14칸: 순위, 순위_검수뺌, 주성분코드4, 성분, 투여경로, 제형코드, 제형, 주성분코드9, 함량, 0~9세_원외_처방건수, 0~9세_전체_처방건수, 검수문서, 품목기준코드, 출처연도</p>
+<p>18칸: 순위, 순위_검수뺌, 주성분코드4, 성분, 투여경로, 제형코드, 제형, 주성분코드9, 함량, 0~9세_원외_처방건수, 0~9세_전체_처방건수, 10~19세_순위, 10~19세_순위_검수뺌, 10~19세_원외_처방건수, 10~19세_전체_처방건수, 검수문서, 품목기준코드, 출처연도</p>
+<p class="small">0~9세 순위 순서로 줄을 놓고, 그 뒤에 10~19세에만 처방된 성분(0~9세 순위 칸이 빔)을 10~19세 순위 순서로 놓아요.</p>
 </li>
 </ol>
 
-<h3 style="margin-top:10px">실제 순위표 앞부분 (성분마다 첫 줄)</h3>
+<h3 style="margin-top:10px">실제 순위표 앞부분: 0~9세 (성분마다 첫 줄)</h3>
 <div class="scroll"><table class="tbl">
 <thead><tr><th>순위</th><th>순위_검수뺌</th><th>성분</th><th>0~9세 원외처방 건수</th><th>검수 문서</th></tr></thead>
 <tbody>
@@ -302,6 +305,18 @@ th,td{padding:6px 6px 6px 0}
 <tr class="edge"><td>128</td><td>100</td><td>잘토프로펜 ← 미리 받는 마지막</td><td class="num">10,556</td><td><span class="tag2 no">없음</span></td></tr>
 <tr class="edge"><td>129</td><td>101</td><td>산화마그네슘 ← 여기부터 안 받음</td><td class="num">9,239</td><td><span class="tag2 no">없음</span></td></tr>
 </tbody></table></div>
+<h3 style="margin-top:22px">10~19세 순위 앞부분</h3>
+<div class="scroll"><table class="tbl">
+<thead><tr><th>10~19세 순위</th><th>10~19세 순위_검수뺌</th><th>성분</th><th>10~19세 원외처방 건수</th><th>0~9세 순위</th></tr></thead>
+<tbody>
+<tr class="skip"><td>1</td><td>—</td><td>슈도에페드린</td><td class="num">8,201,682</td><td>4</td></tr>
+<tr class="skip"><td>2</td><td>—</td><td>아세트아미노펜</td><td class="num">6,092,581</td><td>23</td></tr>
+<tr><td>3</td><td>1</td><td>레바미피드 (위 점막 보호)</td><td class="num">6,039,588</td><td>50</td></tr>
+<tr><td>6</td><td>2</td><td>베포타스틴 (알레르기)</td><td class="num">5,025,391</td><td>29</td></tr>
+<tr><td>7</td><td>3</td><td>아세틸시스테인 (가래)</td><td class="num">4,781,314</td><td>2</td></tr>
+<tr class="edge"><td>128</td><td>100</td><td>이트라코나졸 ← 미리 받는 마지막</td><td class="num">54,406</td><td>177</td></tr>
+<tr class="edge"><td>129</td><td>101</td><td>트리프롤리딘 ← 여기부터 안 받음 (0~9세 순위로는 받음)</td><td class="num">53,150</td><td>34</td></tr>
+</tbody></table></div>
 <p class="small">회색 줄은 검수 문서가 있어 <code>순위_검수뺌</code>이 빈 성분이에요. 괄호 속 쓰임은 이해를 돕는 설명이고, 파일에는 영문 성분명이 있어요.</p>
 </div>
 </section>
@@ -309,13 +324,13 @@ th,td{padding:6px 6px 6px 0}
 <section class="band alt" id="pick">
 <div class="wrap">
 <h2>미리 받을 약은 이렇게 골라요</h2>
-<p class="lead">기준은 세 가지예요: <b>검수 문서가 없는 성분 중 순위 100위 안</b>, <b>먹는 약·바르는 약 묶음</b>, <b>그 묶음에 이어진 품목은 전부</b>.</p>
+<p class="lead">기준은 세 가지예요: <b>검수 문서가 없는 성분 중 0~9세 또는 10~19세 순위 100위 안</b>, <b>먹는 약·바르는 약 묶음</b>, <b>그 묶음에 이어진 품목은 전부</b>.</p>
 <div class="funnel">
-<div class="fn"><div class="bar" style="width:100%">439 성분 · 1,086 묶음 · 14,060 품목</div><span class="why">순위표 전체</span></div>
-<div class="fn"><div class="bar" style="width:93%">410 성분</div><span class="why">검수 문서 있는 29 성분 빼기</span></div>
-<div class="fn"><div class="bar l1" style="width:42%">100 성분</div><span class="why">순위_검수뺌 ≤ 100</span></div>
-<div class="fn"><div class="bar l1" style="width:36%">193 묶음 (내복 143 · 외용 50)</div><span class="why">주사·기타 빼고, 품목이 이어진 묶음만</span></div>
-<div class="fn"><div class="bar l3" style="width:26%">3,649 품목</div><span class="why">묶음의 품목 전부 · 받기 실패 0</span></div>
+<div class="fn"><div class="bar" style="width:100%">617 성분 · 1,316 묶음 · 17,721 품목</div><span class="why">순위표 전체</span></div>
+<div class="fn"><div class="bar" style="width:95%">588 성분</div><span class="why">검수 문서 있는 29 성분 빼기</span></div>
+<div class="fn"><div class="bar l1" style="width:40%">122 성분</div><span class="why">0~9세 100 + 10~19세 100 (78개 겹침)</span></div>
+<div class="fn"><div class="bar l1" style="width:36%">228 묶음 (내복 176 · 외용 52)</div><span class="why">주사·기타 빼고, 품목이 이어진 묶음만</span></div>
+<div class="fn"><div class="bar l3" style="width:29%">5,172 품목</div><span class="why">묶음의 품목 전부 · 받기 실패 0</span></div>
 </div>
 <div class="two">
 <div class="cardx">
@@ -324,7 +339,7 @@ th,td{padding:6px 6px 6px 0}
 </div>
 <div class="cardx">
 <h3>왜 100위까지인가요?</h3>
-<p>공개 통계 안의 0~9세 원외처방 중, 검수 문서 성분이 47.4%이고 100위까지 더하면 <b>99.9%</b>예요. 50위까지는 98.7%, 200위까지는 100.0%라 100위에서 거의 다 덮여요. 파일 크기는 6.7MB(gzip)예요.</p>
+<p>공개 통계 안의 0~9세 원외처방 중, 검수 문서 성분이 47.4%이고 100위까지 더하면 <b>99.9%</b>예요. 10~19세는 검수 문서 성분이 40.9%, 0~9세 100위까지 더하면 95.2%, 10~19세 100위까지 더하면 <b>98.4%</b>예요. 파일 크기는 11.9MB(gzip)예요.</p>
 </div>
 </div>
 <p class="small">비중은 공단 공개 파일(성분 788개)에 있는 처방 기준이에요. 실제 모든 소아 처방의 비중은 아니에요 (아래 '빠지는 약').</p>
@@ -337,7 +352,7 @@ th,td{padding:6px 6px 6px 0}
 <p class="lead">약 하나의 참고자료를 찾을 때, 검수 문서가 없으면 '검수 전 정보'를 찾아요. 이때 미리 받은 파일이 API보다 앞이에요.</p>
 <ol class="line a">
 <li class="stn"><span class="no">1</span><h3>검수 문서 (drug_refs.json)</h3><p>있으면 여기서 끝. 순위표·원문 파일과 상관없어요.</p></li>
-<li class="stn x"><span class="no">2 · 순위표가 정한 약</span><h3>미리 받은 원문 파일</h3><p>파일에 있는 품목은 API를 부르지 않아요. 키가 없어도 써요. 서버(워커)마다 처음 한 번 0.14초에 읽어요.</p></li>
+<li class="stn x"><span class="no">2 · 순위표가 정한 약</span><h3>미리 받은 원문 파일</h3><p>파일에 있는 품목은 API를 부르지 않아요. 키가 없어도 써요. 서버(워커)마다 처음 한 번 0.21초에 읽어요(10~19세를 더하기 전 3,649품목은 0.12초).</p></li>
 <li class="stn"><span class="no">3</span><h3>메모리 캐시 → 식약처 API</h3><p>파일에 없는 약만. 6초 안에 못 받으면 버려요.</p></li>
 <li class="stn end"><span class="no">4</span><h3>다 없으면 '참조 정보 없음' → 약사 확인</h3></li>
 </ol>
@@ -346,7 +361,7 @@ th,td{padding:6px 6px 6px 0}
 <div><b>6.01 → 0.01초</b><span>처방 1장 참고자료 찾기 최대 시간</span></div>
 <div><b>176 → 0번</b><span>식약처 API 호출</span></div>
 </div>
-<p class="small">A6 측정(2026-12-02, <code>measure_prefetched_mfds_sources.py</code>)의 가상 세트예요. 순위 100위 안 묶음마다 품목 1개를 골라 만든 처방이라 실제 처방 비중은 반영하지 않았어요. 저장된 3차·기존 30장 세트는 차이가 없었어요: 검수 문서가 없는 약 14개가 모두 그 전 단계(품목 찾기)에서 막혔기 때문이에요.</p>
+<p class="small">A6 측정(2026-12-02, <code>measure_prefetched_mfds_sources.py</code>)의 가상 세트예요. 10~19세 순위를 더하기 전(0~9세 100위, 3,649 품목)의 숫자예요. 순위 100위 안 묶음마다 품목 1개를 골라 만든 처방이라 실제 처방 비중은 반영하지 않았어요. 저장된 3차·기존 30장 세트는 차이가 없었어요: 검수 문서가 없는 약 14개가 모두 그 전 단계(품목 찾기)에서 막혔기 때문이에요.</p>
 </div>
 </section>
 
@@ -368,7 +383,8 @@ th,td{padding:6px 6px 6px 0}
 <div class="cardx">
 <h3>그 밖의 한계</h3>
 <ul class="pts">
-<li><b>101위 밖, 주사·기타, 새로 허가된 품목</b>지금처럼 API로 가요.</li>
+<li><b>두 나이대 모두 101위 밖, 주사·기타, 새로 허가된 품목</b>지금처럼 API로 가요.</li>
+<li><b>지난 순위표에 없던 품목은 이어받을 수 없어요</b>표준코드에서 성분코드가 빈 품목은 지난 순위표의 연결만 이어받아요. 지난 순위표에 없던 품목(10~19세에만 처방된 성분 등)은 성분코드가 비면 순위표에 이어지지 않고 API로 가요. 새 판에서 성분코드가 바뀐 5품목은 새 판을 따랐어요. 그중 미리 받던 2품목(아목시실린·클라불란산 시럽)은 옮겨 간 성분이 100위 밖이라 빠졌어요.</li>
 <li><b>만료가 없어요</b>약가마스터 분기 갱신이나 허가 변경이 쌓이면 개발자가 <code>rank</code>·<code>fetch</code>를 다시 돌려요. 해마다 순위는 거의 같아요(2024↔2025 상위 100 겹침 95%).</li>
 <li><b>품목을 못 찾는 약은 소용없어요</b>처방 이름으로 허가 품목을 못 찾으면(예: 스멕타현탁액, 로코이드크림) 파일과 상관없이 참조 정보가 없어요.</li>
 <li><b>검수 전 정보예요</b>미리 받아도 약사 확인 표시는 API로 받았을 때와 같아요.</li>
@@ -387,7 +403,7 @@ th,td{padding:6px 6px 6px 0}
 <div><dt>주성분코드 4자리 · 9자리</dt><dd>4자리는 성분, 9자리는 성분 + 함량 + 투여경로 + 제형. 심평원이 정해요.</dd></div>
 <div><dt>묶음</dt><dd>같은 성분 안에서 투여경로(내복·외용·주사)와 제형(시럽·정제 …)이 같은 것끼리 모은 것. 순위표의 한 줄.</dd></div>
 <div><dt>품목기준코드</dt><dd>식약처가 허가 품목마다 붙인 번호(ITEM_SEQ). 원문을 받을 때 이 번호로 물어봐요.</dd></div>
-<div><dt>순위_검수뺌</dt><dd>검수 문서가 있는 성분을 건너뛰고 다시 매긴 순위. 미리 받는 기준(≤ 100)에 이 칸을 써요.</dd></div>
+<div><dt>순위_검수뺌</dt><dd>검수 문서가 있는 성분을 건너뛰고 다시 매긴 0~9세 순위. 10~19세는 <code>10~19세_순위_검수뺌</code>. 미리 받는 기준(≤ 100)에 두 칸을 같이 써요.</dd></div>
 <div><dt>검수 전 정보</dt><dd>식약처 원문을 줄인 것. 사람이 확인하지 않아 가이드에서 약사 확인이 켜져요.</dd></div>
 <div><dt>5번 파일</dt><dd>app/data의 <code>mfds_sources_prefetched.json.gz</code>. 이 순위표로 고른 품목의 원문 모음이에요.</dd></div>
 </dl>

@@ -8,13 +8,19 @@
     uv run python scripts/rag/prefetch_mfds_sources.py rank \\
         --usage-zip "~/Downloads/MEDICINE_2025 (2026.11.27.).zip" \\
         --stdcode ~/Downloads/건강보험심사평가원_약가마스터_의약품표준코드_20260831.csv \\
-        --master ~/Downloads/건강보험심사평가원_약가마스터_의약품주성분_20261105.csv
+        --master ~/Downloads/건강보험심사평가원_약가마스터_의약품주성분_20261105.csv \\
+        --previous app/data/pediatric_drug_ranking_2025.csv
    → app/data/pediatric_drug_ranking_2025.csv
 
-   - 국민건강보험공단 「의약품 사용통계」(성분 4자리, 10세 단위 연령)에서 0~9세(AGE_G=0) 원외처방(OUT) 명세서 건수로
-     성분 순위를 매긴다. 공개 파일은 일부 성분만 담고 있다(2025년 788개). 그 밖의 성분은 순위에 없다.
+   - 국민건강보험공단 「의약품 사용통계」(성분 4자리, 10세 단위 연령)에서 0~9세(AGE_G=0)와 10~19세(AGE_G=10)
+     원외처방(OUT) 명세서 건수로 나이대마다 따로 성분 순위를 매긴다. 앱은 만 19세 미만이 대상이라 10~19세도 본다
+     (통계가 10세 단위라 10~19세에는 만 19세 처방도 섞인다). 0~9세 처방이 훨씬 많아 합치면 청소년 약이 묻히므로 순위를 따로 둔다.
+     공개 파일은 일부 성분만 담고 있다(2025년 788개). 그 밖의 성분은 순위에 없다.
    - 성분 4자리 아래에 투여경로·제형 묶음(주성분코드 9자리의 ⑦, ⑧⑨)을 붙이고, 묶음마다 허가 품목을 잇는다.
      잇는 길: 주성분코드 → 심평원 약가마스터 표준코드 → (제품코드 → 허가 CSV EDI_CODE의 9자리 숫자) 또는 품목기준코드
+   - --previous(지난 순위표)를 주면, 새 표준코드에서 성분코드(일반명코드)가 빈 품목은 지난 순위표의 연결을 이어받는다.
+     표준코드는 지난 판을 다시 받을 수 없고, 새 판에서 코드만 비고 허가는 살아 있는 품목이 있다
+     (20260831판 → 20261130판에서 미리 받던 107품목). 새 판에 성분코드가 있는 품목은 새 판을 따른다.
    - 검수 문서(status done)가 있는 성분에는 표시를 하고, 그것을 뺀 순위(순위_검수뺌)도 둔다.
 
 2) 원문 받기 (MFDS_API_KEY·DATA_GO_KR_KEY 필요. 키는 출력하지 않는다)
@@ -24,7 +30,8 @@
     ... --max-calls 10000  # API마다 하루 최대 호출 수 (허가·DUR·e약은요 각각). 닿으면 멈추고, 다음 날 같은 명령으로 이어 받는다
    → app/data/mfds_sources_prefetched.json.gz
 
-   - 순위_검수뺌 ≤ --top 인 성분의 내복(A)·외용(C) 묶음에 이어진 품목을 모두 받는다 (가이드가 처방 제품마다 다른 품목을 고르므로)
+   - 순위_검수뺌 또는 10~19세_순위_검수뺌 ≤ --top 인 성분의 내복(A)·외용(C) 묶음에 이어진 품목을 모두 받는다
+     (가이드가 처방 제품마다 다른 품목을 고르므로)
    - 품목마다 허가 상세 1번, (허가 문서가 있으면) DUR 연령 금기 1번, e약은요 1번
    - 받은 결과는 --state 폴더에 한 줄씩 쌓는다. 끊겨도 같은 명령이면 받은 품목은 건너뛴다. 실패한 품목은 다음 실행에서 다시 받는다
    - 한도 초과 응답(HTTP 429, LIMITED_NUMBER_OF_SERVICE_REQUESTS…)이 오면 바로 멈춘다
@@ -80,7 +87,10 @@ KST = dt.timezone(dt.timedelta(hours=9))
 
 USAGE_SOURCE = "국민건강보험공단 의약품 사용통계 (nhiss.nhis.or.kr, 공공데이터포털 15128709, 이용허락범위 제한 없음)"
 CODE_SOURCE = "건강보험심사평가원 약가마스터 의약품표준코드·의약품주성분 (공공데이터포털 15067462·15067461, 공공누리 제1유형 출처표시)"
-RANKING_BASIS = "0~9세(AGE_G=0) 원외처방(OUT_IN_HOS=OUT) 명세서 건수, 1~12월 합계"
+RANKING_BASIS = (
+    "0~9세(AGE_G=0)·10~19세(AGE_G=10) 원외처방(OUT_IN_HOS=OUT) 명세서 건수, 1~12월 합계. 순위는 나이대마다 따로"
+)
+AGE_BANDS = {"0": "0~9세", "10": "10~19세"}  # 통계의 AGE_G → 칸 이름 앞머리
 ROUTES_TO_FETCH = ("A", "C")  # 내복·외용. 주사(B)·기타(D)는 약봉투 가이드에 거의 나오지 않는다
 ROUTE_NAME = {"A": "내복", "B": "주사", "C": "외용", "D": "기타"}
 EDI9 = re.compile(r"\d{9}")
@@ -98,6 +108,10 @@ RANKING_FIELDS = [
     "함량",
     "0~9세_원외_처방건수",
     "0~9세_전체_처방건수",
+    "10~19세_순위",
+    "10~19세_순위_검수뺌",
+    "10~19세_원외_처방건수",
+    "10~19세_전체_처방건수",
     "검수문서",
     "품목기준코드",
     "출처연도",
@@ -108,20 +122,21 @@ RANKING_FIELDS = [
 
 
 def read_usage(zip_path: Path) -> tuple[dict[str, Counter[str]], str]:
-    """0~9세 성분 4자리별 건수 {'out': 원외, 'all': 전체}와 연도."""
+    """성분 4자리별 나이대 건수 {'0~9세_out': 원외, '0~9세_all': 전체, '10~19세_out': …}와 연도."""
     agg: dict[str, Counter[str]] = defaultdict(Counter)
     years: set[str] = set()
     with zipfile.ZipFile(zip_path) as z:
         for name in sorted(n for n in z.namelist() if n.lower().endswith(".csv")):
             with z.open(name) as raw:
                 for row in csv.DictReader(io.TextIOWrapper(raw, encoding="cp949")):
-                    if row["AGE_G"] != "0":
+                    band = AGE_BANDS.get(row["AGE_G"])
+                    if not band:
                         continue
                     years.add(row["STD_YYYYMM"][:4])
                     cnt = float(row["PRSCRPTN_TNDN_CNT"] or 0)
-                    agg[row["WK_COMPN_4"]]["all"] += cnt
+                    agg[row["WK_COMPN_4"]][f"{band}_all"] += cnt
                     if row["OUT_IN_HOS"] == "OUT":
-                        agg[row["WK_COMPN_4"]]["out"] += cnt
+                        agg[row["WK_COMPN_4"]][f"{band}_out"] += cnt
     if len(years) != 1:
         raise SystemExit(f"한 해 파일만 넣어 주세요: {sorted(years)}")
     return agg, years.pop()
@@ -154,6 +169,24 @@ def read_stdcode(path: Path) -> CodeLinks:
     return links
 
 
+def carry_over_links(links: CodeLinks, previous: Path) -> set[str]:
+    """지난 순위표에서 품목 → 주성분코드9 연결을 이어받는다. 새 표준코드에 성분코드가 없는 품목만. 이어받은 품목을 돌려준다."""
+    carried: set[str] = set()
+    with previous.open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            codes = row.get("주성분코드9", "").split()
+            for seq in row.get("품목기준코드", "").split():
+                if seq in links.seq_to_codes:
+                    continue  # 새 판에 성분코드가 있으면 새 판을 따른다
+                carried.add(seq)
+                for code in codes:
+                    links.seqs[code].add(seq)
+    for code, seqs in links.seqs.items():
+        for seq in seqs & carried:
+            links.seq_to_codes[seq].add(code)
+    return carried
+
+
 def linked_items(codes: list[str], links: CodeLinks, permit: PermitIngredientIndex) -> list[str]:
     """주성분코드들 → 가이드가 고를 수 있는 허가 품목 (허가 CSV에 성분이 있고 취소되지 않은 것).
 
@@ -178,33 +211,54 @@ def reviewed_by_code4(links: CodeLinks) -> dict[str, list[str]]:
     return out
 
 
-def build_ranking(usage_zip: Path, stdcode: Path, master: Path) -> list[dict[str, Any]]:
+def band_ranks(
+    usage: dict[str, Counter[str]], band: str, reviewed: dict[str, list[str]]
+) -> dict[str, tuple[int, int | str]]:
+    """나이대 하나의 원외처방 순위 {성분: (순위, 검수 문서 성분을 뺀 순위 또는 '')}. 건수가 같으면 성분코드 순."""
+    ranked = sorted((c for c in usage if usage[c][f"{band}_out"] > 0), key=lambda c: (-usage[c][f"{band}_out"], c))
+    out: dict[str, tuple[int, int | str]] = {}
+    after = 0
+    for rank, code4 in enumerate(ranked, 1):
+        after += code4 not in reviewed
+        out[code4] = (rank, "" if code4 in reviewed else after)
+    return out
+
+
+def build_ranking(usage_zip: Path, stdcode: Path, master: Path, previous: Path | None = None) -> list[dict[str, Any]]:
     usage, year = read_usage(usage_zip)
     names: dict[str, dict[str, str]] = {r["일반명코드"]: r for r in read_cp949_rows(master)}
     by_code4: dict[str, list[str]] = defaultdict(list)
     for code9 in names:
         by_code4[code9[:4]].append(code9)
     links = read_stdcode(stdcode)
+    if previous:
+        carried = carry_over_links(links, previous)
+        print(f"지난 순위표에서 연결을 이어받은 품목 {len(carried)}개 (새 표준코드에 성분코드가 없는 품목)")
     reviewed = reviewed_by_code4(links)
     permit = default_permit_index()
 
-    ranked = sorted((c for c in usage if usage[c]["out"] > 0), key=lambda c: (-usage[c]["out"], c))
+    child, teen = band_ranks(usage, "0~9세", reviewed), band_ranks(usage, "10~19세", reviewed)
+    # 0~9세 순위 순서, 그 뒤에 10~19세에만 처방된 성분을 10~19세 순위 순서로
+    order = sorted(child, key=lambda c: child[c][0]) + sorted(
+        (c for c in teen if c not in child), key=lambda c: teen[c][0]
+    )
     rows: list[dict[str, Any]] = []
-    after = 0
-    for rank, code4 in enumerate(ranked, 1):
-        is_reviewed = code4 in reviewed
-        after += not is_reviewed
+    for code4 in order:
         groups: dict[tuple[str, str], list[str]] = defaultdict(list)
         for code9 in sorted(by_code4.get(code4, [])):
             groups[(code9[6], code9[7:9])].append(code9)
         title = Counter(names[c]["일반명"] for c in by_code4.get(code4, [])).most_common(1)
         base = {
-            "순위": rank,
-            "순위_검수뺌": "" if is_reviewed else after,
+            "순위": child.get(code4, ("", ""))[0],
+            "순위_검수뺌": child.get(code4, ("", ""))[1],
             "주성분코드4": code4,
             "성분": title[0][0] if title else "",
-            "0~9세_원외_처방건수": round(usage[code4]["out"]),
-            "0~9세_전체_처방건수": round(usage[code4]["all"]),
+            "0~9세_원외_처방건수": round(usage[code4]["0~9세_out"]),
+            "0~9세_전체_처방건수": round(usage[code4]["0~9세_all"]),
+            "10~19세_순위": teen.get(code4, ("", ""))[0],
+            "10~19세_순위_검수뺌": teen.get(code4, ("", ""))[1],
+            "10~19세_원외_처방건수": round(usage[code4]["10~19세_out"]),
+            "10~19세_전체_처방건수": round(usage[code4]["10~19세_all"]),
             "검수문서": " / ".join(reviewed.get(code4, [])),
             "출처연도": year,
         }
@@ -239,12 +293,12 @@ def write_ranking(rows: list[dict[str, Any]], path: Path) -> None:
 
 
 def items_to_fetch(ranking: Path, top: int) -> list[str]:
-    """순위_검수뺌 ≤ top인 성분의 내복·외용 묶음에 이어진 품목. 순위 순서, 겹치면 한 번."""
+    """0~9세 또는 10~19세 순위_검수뺌 ≤ top인 성분의 내복·외용 묶음에 이어진 품목. 표 순서, 겹치면 한 번."""
     seen: dict[str, None] = {}
     with ranking.open(encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
-            rank = row["순위_검수뺌"]
-            if not rank or int(rank) > top or row["투여경로"] not in ("내복", "외용"):
+            ranks = [int(r) for r in (row["순위_검수뺌"], row.get("10~19세_순위_검수뺌") or "") if r]
+            if not ranks or min(ranks) > top or row["투여경로"] not in ("내복", "외용"):
                 continue
             for seq in row["품목기준코드"].split():
                 seen.setdefault(seq, None)
@@ -387,7 +441,9 @@ def run_fetch(args: argparse.Namespace) -> None:
     todo = [s for s in wanted if state.get(s, {}).get("status") not in ("ok", "missing")]
     if args.limit:
         todo = todo[: args.limit]
-    print(f"받을 품목 {len(wanted)}개 (순위_검수뺌 ≤ {args.top}, 내복·외용) / 이번에 받을 것 {len(todo)}개")
+    print(
+        f"받을 품목 {len(wanted)}개 (0~9세·10~19세 순위_검수뺌 ≤ {args.top}, 내복·외용) / 이번에 받을 것 {len(todo)}개"
+    )
     print(f"예상 호출: 허가 {len(todo)}번, DUR·e약은요 각각 최대 {len(todo)}번 (허가 문서가 없으면 그 품목은 1번)")
     if args.dry_run:
         return
@@ -441,6 +497,9 @@ def main() -> None:
     r.add_argument("--stdcode", type=Path, required=True, help="심평원 약가마스터 의약품표준코드 CSV")
     r.add_argument("--master", type=Path, required=True, help="심평원 약가마스터 의약품주성분 CSV")
     r.add_argument("--out", type=Path, default=RANKING_PATH)
+    r.add_argument(
+        "--previous", type=Path, help="지난 순위표 CSV. 새 표준코드에서 성분코드가 빈 품목은 이 표의 연결을 이어받는다"
+    )
     f = sub.add_parser("fetch", help="순위표 → 식약처 원문 파일")
     f.add_argument("--ranking", type=Path, default=RANKING_PATH)
     f.add_argument("--top", type=int, default=100, help="검수 문서를 뺀 순위 몇 위까지 (기본 100)")
@@ -455,7 +514,12 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.cmd == "rank":
-        rows = build_ranking(args.usage_zip.expanduser(), args.stdcode.expanduser(), args.master.expanduser())
+        rows = build_ranking(
+            args.usage_zip.expanduser(),
+            args.stdcode.expanduser(),
+            args.master.expanduser(),
+            args.previous.expanduser() if args.previous else None,
+        )
         write_ranking(rows, args.out)
         codes = {r["주성분코드4"] for r in rows}
         items = {s for r in rows for s in r["품목기준코드"].split()}
