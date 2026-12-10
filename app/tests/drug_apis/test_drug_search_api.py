@@ -6,11 +6,11 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.services.drug_search import MAX_LIMIT, search_drugs
-from app.tests.auth_apis.helpers import get, post, signup_payload
+from app.tests.auth_apis.helpers import get, post, verified_signup_payload
 
 
 async def login(email: str = "drug@example.com") -> dict[str, str]:
-    await post("/auth/signup", json=signup_payload(email=email))
+    await post("/auth/signup", json=await verified_signup_payload(email=email))
     res = await post("/auth/login", json={"email": email, "password": "pilly1234!"})
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 

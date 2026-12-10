@@ -46,6 +46,18 @@ def event_loop() -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_real_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    """로컬 .env에 SMTP가 있어도 테스트가 실제 메일을 보내지 않게 한다(CI와 같은 조건).
+
+    메일 내용을 보는 테스트는 patch("app.services.<모듈>.send_mail", ...)을 따로 쓴다.
+    """
+    from app.services import mailer
+
+    monkeypatch.setattr(config, "SMTP_HOST", "")
+    monkeypatch.setattr(mailer, "_send", Mock())  # 만일을 위한 이중 차단
+
+
+@pytest.fixture(autouse=True)
 def no_prefetched_mfds_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     """app/data의 미리 받은 식약처 원문 파일이 있어도 테스트 결과가 그 파일에 따라 바뀌지 않게, 기본은 빈 파일로 본다.
 

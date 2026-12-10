@@ -10,7 +10,7 @@ from app.main import app
 from app.models.children import Child
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
-from app.tests.auth_apis.helpers import BASE_URL, post, signup_payload
+from app.tests.auth_apis.helpers import BASE_URL, post, verified_signup_payload
 from ocr import OcrRequestError
 
 SERVICE = "app.services.prescription_registration"
@@ -44,7 +44,7 @@ def ocr_result(*confidences: float | None) -> dict[str, Any]:
 
 
 async def login(email: str) -> dict[str, str]:
-    await post("/auth/signup", json=signup_payload(email=email))
+    await post("/auth/signup", json=await verified_signup_payload(email=email))
     response = await post("/auth/login", json={"email": email, "password": "pilly1234!"})
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
