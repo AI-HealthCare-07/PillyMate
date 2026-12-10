@@ -2,12 +2,18 @@
 
 skip_guard  정해진 시간에 먹는 약(as_needed 아님)의 복용법·주의 문장에서 '먹이지 않아도 / 그만 먹여도 / 건너뛰어도 …'가 든 문장을 뺀다
             (보호자가 '빼먹어도 된다'로 읽을 수 있음. 필요할 때 먹는 약의 '열이 없으면 먹이지 않아도 돼요'는 그대로).
+            바로 뒤가 부정인 문장('마음대로 끊어도 되는 약이 아니에요', '건너뛰어도 안 돼요')은 끊지 말라는 안내라 남긴다.
 warn_slot   LLM이 받은 참고자료에 '자살'(허가 경고: 기분·행동 변화)이 있는데 주의 칸에 기분·행동·우울·자살 낱말이 없으면 고정 문장 1개.
 stop_slot   (제안 38) 식약처 원문 경로 약의 허가 '중단 조건'에 쇼크·아나필락시스·호흡곤란 같은 중대한 반응 항목이 있는데
-            주의 칸에 그 증상과 '멈추기' 문장이 없으면, 허가 항목을 그대로 인용한 중단 문장을 맨 앞에 넣는다.
+            주의 칸에 그 증상과 '멈추기' 문장이 없으면, 허가 항목(조건 부분)을 넣은 중단 문장을 맨 앞에 넣는다.
             그 증상이 '흔한 부작용'에 들어가 있으면 거기서 뺀다(중단해야 하는 반응이지 흔한 부작용이 아님).
 dup_merge   같은 카드 주의 칸에서 한 문장이 다른 문장 안에 통째로 들어 있으면(띄어쓰기·문장부호 무시) 짧은 쪽을 뺀다.
-근거: PillyMate_lab EXP39·41·42·43·45 (skip_guard·warn_slot·dup_merge). stop_slot은 EXP45 결과를 보고 만든 규칙 — 독립 검증 전.
+
+WARN_SUICIDE·STOP_SENTENCE는 허가 원문을 그대로 인용한 문장이 아니라 코드로 만든 보호자용 문장이며, 약사·의사 검토 전이다.
+STOP_SENTENCE에서 원문은 조건 부분({cond})뿐이고 '바로 … 멈추고 의사나 약사와 상의해 주세요'는 코드가 붙인다.
+쇼크·아나필락시스·심한 호흡곤란에 응급 진료(119·응급실) 안내를 쓸지는 멘토(약사·의사) 검토 대상으로 남긴다 — 지금 문구는 확정이 아니다.
+근거: docs/experiments/복약가이드_안전보정_통합검증_2026-12-10.md '기능별 실험 근거' (S9·38).
+stop_slot은 실험 결과를 보고 만든 규칙이라 독립 검증 전이다.
 """
 
 from __future__ import annotations
@@ -19,11 +25,17 @@ from app.services.guide import taboo_notice as tn
 from app.services.guide.unreviewed_summary import SERIOUS_REACTION
 
 SKIP = re.compile(r"먹이지\s*않아도|그만\s*먹여도|안\s*먹여도|건너뛰어도|빼먹어도|끊어도")
+# 바로 뒤가 부정이면 '끊지 말라'는 안전 안내라 남긴다: '끊어도 되는 약이 아니에요', '그만 먹여도 되는 게 아니에요', '건너뛰어도 안 돼요'
+SKIP_NEGATED = re.compile(
+    r"\s*(?:(?:되는|된다는|괜찮은)\s*(?:약|게|것|건)\s*(?:이|가)?\s*아니|안\s*[돼됩된되]|되지\s*않)"
+)
 MOOD = re.compile(r"기분|행동|우울|자살|자해")
+# 코드로 만든 문장(허가 원문 인용 아님), 약사·의사 검토 전
 WARN_SUICIDE = (
     "기분이나 행동이 평소와 달라지면(우울해하거나 불안해함, 자해·자살에 관한 말 등) 바로 의사에게 알려 주세요."
 )
 STOP_ACTION = re.compile(r"중단|멈추|멈춰|그만|중지|(먹이지|쓰지|바르지|넣지|사용하지)\s*(말고|마세요)")
+# 원문은 {cond}(허가 중단 조건)뿐, 나머지는 코드 문장. 약사·의사 검토 전. 응급 진료 안내 여부는 멘토 검토 대상
 STOP_SENTENCE = "{cond}에는 바로 {verb} 멈추고 의사나 약사와 상의해 주세요."
 NUMBERED_ITEM = re.compile(r"(?:^|\s)(?:\d{1,2}\)|\(\d{1,2}\)|[①-⑳])\s")
 MAX_CAUTIONS = 4
@@ -37,6 +49,11 @@ def _sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+", text or "") if s.strip()]
 
 
+def _skip_advice(sentence: str) -> bool:
+    """'먹이지 않아도 돼요'처럼 빼먹어도 된다는 문장이면 True. 바로 뒤가 부정('…되는 약이 아니에요', '…안 돼요')이면 False."""
+    return any(not SKIP_NEGATED.match(sentence, m.end()) for m in SKIP.finditer(sentence))
+
+
 def skip_guard(guide: dict[str, Any], meds: dict[int, dict[str, Any]]) -> None:
     for c in guide.get("medications") or []:
         if (meds.get(c.get("medication_id")) or {}).get("as_needed"):
@@ -44,7 +61,7 @@ def skip_guard(guide: dict[str, Any], meds: dict[int, dict[str, Any]]) -> None:
         for fld in ("how_to_give", "cautions"):
             items, out = c.get(fld) or [], []
             for it in items:
-                keep = [s for s in _sentences(it) if not SKIP.search(s)]
+                keep = [s for s in _sentences(it) if not _skip_advice(s)]
                 if keep:
                     out.append(" ".join(keep))
             if out != items:

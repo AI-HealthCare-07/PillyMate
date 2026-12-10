@@ -8,7 +8,7 @@ generator._allergy_hits 끝에서 add_label_hits를 부른다 (운영 규칙 →
 service.generate_guide는 apply_allergy_cautions 뒤에 apply_label_followups를 부른다.
   - 무관 알레르기: 어떤 규칙에도 판단할 수 없고 그 약 허가 문장에도 없는 입력이 든 LLM 알레르기 문장은 뺀다 (예: 우유).
   - 기저질환: 처방 메모 '기저질환: …'의 질환이 그 약 허가 금기·주의 항목에 있을 때만 허가 문장 인용 + 약사 확인.
-근거: PillyMate_lab EXP25·29·34·45 allergy_label (전문가 검토 전).
+근거: docs/experiments/복약가이드_안전보정_통합검증_2026-12-10.md '기능별 실험 근거' (S8, 전문가 검토 전).
 """
 
 from __future__ import annotations

@@ -132,6 +132,27 @@ def test_skip_guard_removes_skip_advice_for_regular_drug():
     assert g["medications"][0]["cautions"] == ["식후에 먹여요."]
 
 
+def test_skip_guard_keeps_negated_do_not_stop_advice():
+    """'끊어도 되는 약이 아니에요'·'그만 먹여도 되는 게 아니에요'는 끝까지 먹이라는 안전 안내라 지우지 않는다 (#152 리뷰)."""
+    keep = [
+        "증상이 나아졌다고 마음대로 끊어도 되는 약이 아니에요.",
+        "열이 내렸다고 그만 먹여도 되는 게 아니에요, 끝까지 먹여요.",
+        "먹일 때를 놓쳐도 건너뛰어도 안 돼요.",
+        "마음대로 끊어도 안 됩니다.",
+    ]
+    g = _guide(list(keep))
+    fg.skip_guard(g, {1: {"as_needed": False}})
+    assert g["medications"][0]["cautions"] == keep
+
+
+def test_skip_guard_still_removes_real_skip_advice_next_to_negated_one():
+    g = _guide(
+        ["열이 내리면 그만 먹여도 돼요. 마음대로 끊어도 되는 약이 아니에요.", "기침이 줄면 건너뛰어도 괜찮아요."]
+    )
+    fg.skip_guard(g, {1: {"as_needed": False}})
+    assert g["medications"][0]["cautions"] == ["마음대로 끊어도 되는 약이 아니에요."]
+
+
 def test_skip_guard_keeps_as_needed_drug():
     g = _guide(["열이 내리면 먹이지 않아도 돼요."])
     fg.skip_guard(g, {1: {"as_needed": True}})
