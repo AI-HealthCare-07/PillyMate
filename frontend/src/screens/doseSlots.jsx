@@ -107,7 +107,7 @@ function CheckButton({ done, partial, onClick, label, text, size = 18 }) {
  * defaultOpen: 처음 펼칠지(화면이 정해요 — 다음 복용 때·일부만 먹인 때 등). 아이·날짜가 바뀌면 key로 다시 정해요.
  * label: 때 이름 아래 표시(예: '다음 복용') · future: 아직 안 온 날(체크 불가) · unrecorded: 지난 때인데 기록이 없음
  */
-export function SlotDoses({ group: g, onToggle, renderDoses, defaultOpen = true, label = null, future = false, unrecorded = false, rowClass = '' }) {
+export function SlotDoses({ group: g, onToggle, renderDoses, defaultOpen = true, label = null, future = false, unrecorded = false, rowClass = '', individualOnly = false }) {
   const courses = byCourse(g.doses);
   const multi = courses.length > 1;
   const partial = !g.done && g.given > 0;
@@ -126,13 +126,13 @@ export function SlotDoses({ group: g, onToggle, renderDoses, defaultOpen = true,
     wasDone.current = g.done;
     // 완료를 취소했거나 일부만 먹인 상태가 되면, 마우스를 뗄 때 접기로 한 예약도 지워요(접히지 않게).
     if (!g.done) pendingClose.current = false;
-    if (!becameDone || future) return undefined;
+    if (!becameDone || future || individualOnly) return undefined;
     const t = setTimeout(() => {
       if (hovering.current) pendingClose.current = true;
       else setOpen(false);
     }, 1200);
     return () => clearTimeout(t);
-  }, [g.done, future]);
+  }, [g.done, future, individualOnly]);
 
   const summary = [
     multi && `처방 ${courses.length}건`,
@@ -157,7 +157,7 @@ export function SlotDoses({ group: g, onToggle, renderDoses, defaultOpen = true,
     >
       <div className="flex min-h-11 items-center gap-1">
         <span className={`shrink-0 text-15 font-bold ${g.done && !future ? 'text-muted' : 'text-brand'}`}>{g.slot}</span>
-        {!future && (
+        {!future && !individualOnly && (
           <CheckButton
             done={g.done}
             partial={partial}
@@ -193,7 +193,7 @@ export function SlotDoses({ group: g, onToggle, renderDoses, defaultOpen = true,
                       <span className="font-semibold">{shortDate(c.course.start)} · {DOC_NAME[c.course.sourceType] ?? '처방'}</span>
                       <span className="block truncate">{[c.course.title, c.course.hospital].filter(Boolean).join(' · ')}</span>
                     </span>
-                    {!future && (
+                    {!future && !individualOnly && (
                       <CheckButton
                         size={22}
                         done={c.done}

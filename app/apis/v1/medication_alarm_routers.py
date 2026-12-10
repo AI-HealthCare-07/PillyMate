@@ -1,6 +1,6 @@
 from fastapi import APIRouter, status
 
-from app.dependencies.ownership import MyChild, MyPrescription
+from app.dependencies.ownership import MyPrescription, SharedChild
 from app.dtos.medication_alarms import PrescriptionAlarmResponse, PrescriptionAlarmUpdateRequest
 from app.services.medication_alarms import list_child_alarms, update_prescription_alarms
 
@@ -10,7 +10,7 @@ medication_alarm_router = APIRouter(tags=["alarms"])
 @medication_alarm_router.get(
     "/children/{child_id}/alarms", response_model=list[PrescriptionAlarmResponse], status_code=status.HTTP_200_OK
 )
-async def get_child_alarms(child: MyChild) -> list[PrescriptionAlarmResponse]:
+async def get_child_alarms(child: SharedChild) -> list[PrescriptionAlarmResponse]:
     """아이의 확정된 처방마다 복약 알림 설정(켜짐, 먹는 때별 시각, 기간). 남의 아이는 404."""
     return await list_child_alarms(child)
 
