@@ -58,6 +58,14 @@ class Config(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     # 챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문에서 문단을 찾아 LLM에 함께 준다. 끄려면 .env에 false
     CHAT_RAG_ENABLED: bool = True
+    # 챗봇 벡터 DB (app/services/chat/vector_store.py, 12/8 멘토링). rag 의존성 그룹이 필요하다 (uv sync --group rag)
+    # 아직 챗봇에 연결하지 않았다. 지금은 벡터 DB를 열고 문단을 저장·검색하는 부분만 있다.
+    # 임베딩 모델: 'text-embedding-'으로 시작하면 OpenAI API(OPENAI_API_KEY 필요, 질문이 OpenAI로 나감),
+    # 그 밖에는 내 컴퓨터에서 계산하는 fastembed 모델. 기본은 키 없이 도는 로컬 모델이고, 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
+    CHAT_EMBEDDING_MODEL: str = "intfloat/multilingual-e5-small"
+    OPENAI_API_KEY: str = ""  # 비밀값: .env 에만 넣는다
+    CHROMA_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".chroma")
+    FASTEMBED_CACHE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".cache", "fastembed")
 
     # 식약처 공공데이터 API (공공데이터포털 일반 인증키 하나로 함께 씀. API마다 활용신청은 따로)
     MFDS_API_KEY: str = ""  # 비밀값: .env 에만 넣는다 (Decoding 키)
