@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kcd_kdca_map.json 노선도</title>
+<meta name="claude:search" content="An arrow flow chart and station-by-station explainer of how a table linking diagnosis codes on prescriptions to public health information articles is made by evidence-based draft verdicts and human review, what its four match verdicts mean, how code lookup works, and how the care guide and chatbot use it. Includes counts per verdict, which codes reach the quoted life-care path, sentence filtering rules, limits and a glossary.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a plain explainer for teammates who are new to this code, easy words
+   IDEA a subway map: overview chart on top, then each line drawn vertically with a card per station saying what happens there
+   PICTURE the overview arrow chart on deep green, then vertical rails with station dots and interchange squares
+   COLOUR deep green ground and rail, lime / coral / sky for the three lines that use the file; white pages below
+   TYPE Inter Tight + IBM Plex Sans KR for titles, Inter + IBM Plex Sans KR for text, monospace for file names
+   LAYOUT title and figures, overview chart (three columns), then one band per line with its stations; below 600px everything is one column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1513);--ink:light-dark(#10201c,#e9f1ee);--mute:light-dark(#4c5f59,#a8bbb5);--rule:light-dark(#d9e3df,#2a3a35);--soft:light-dark(#f1f7f4,#15211e);--g:light-dark(#00463c,#00352d);--rail:light-dark(#00463c,#5fae9c);--on:#ffffff;--onm:#cfe6dd;--l1:#c8f04a;--l2:#ff8a73;--l3:#7cc4ff;--dk:#0a2420;--k1:light-dark(#5b8f00,#c8f04a);--k2:light-dark(#d4553e,#ff8a73);--k3:light-dark(#2a7bc8,#7cc4ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.65 Inter,"IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight","IBM Plex Sans KR",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.2;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700;margin-bottom:10px}
+h3{font-size:19px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+code,.f{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;overflow-wrap:anywhere}
+.band{padding-block:clamp(30px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--g);color:var(--on)}
+.lede{font-size:18px;color:var(--onm);margin:14px 0 22px;max-width:64ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));border-top:1px solid rgba(255,255,255,.25);border-bottom:1px solid rgba(255,255,255,.25);margin-bottom:36px}
+.figs div{padding:12px 16px 12px 0}
+.figs b{display:block;font:700 clamp(26px,3.4vw,36px)/1.1 "Inter Tight",sans-serif;white-space:nowrap}
+.figs span{font-size:14px;color:var(--onm)}
+.g5{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr) 64px minmax(0,1fr)}
+.in{align-items:center}
+.box{border:2px solid rgba(255,255,255,.55);border-radius:14px;padding:14px 16px;text-align:center;background:rgba(255,255,255,.05)}
+.box .n{display:block;font-weight:700;font-size:17px;line-height:1.3}
+.box .d{display:block;font-size:14px;color:var(--onm);margin-top:4px}
+.box .f{font-size:13px}
+.stack{display:grid;gap:12px}
+.dash{border-style:dashed}
+.chip{display:inline-block;font-size:13px;font-weight:700;padding:1px 10px;border-radius:99px;margin-top:8px;white-space:nowrap}
+.todo{border:1.5px dashed var(--onm);color:var(--onm)}
+.rev{border:1.5px solid var(--on);color:var(--on)}
+.done{background:var(--l1);color:var(--dk)}
+.hub{background:var(--on);color:var(--dk);border:4px solid var(--on);box-shadow:0 0 0 5px var(--g),0 0 0 9px var(--on)}
+.hub .n{font-size:20px}
+.hub .d{color:#3c5a52}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 10px;border-radius:99px;background:var(--g);color:#fff;margin-bottom:6px}
+.ra{position:relative;height:60px}
+.ra i{position:absolute;left:4px;right:14px;top:calc(50% - 2px);height:4px;background:var(--on)}
+.ra i::after{content:"";position:absolute;right:-14px;top:-8px;border:10px solid transparent;border-left:14px solid var(--on);border-right:0}
+.ra em{position:absolute;left:0;right:0;bottom:calc(50% + 6px);font-style:normal;font-size:13px;text-align:center;color:var(--onm)}
+.junc{height:70px}
+.junc>div{position:relative;--c:var(--on)}
+.tri .c1{--c:var(--l1)}.tri .c3{--c:var(--l2)}.tri .c5{--c:var(--l3)}
+.bar{position:absolute;top:28px;height:4px;left:0;right:0;background:var(--on)}
+.c1 .bar{left:calc(50% - 2px)}.c5 .bar{right:calc(50% - 2px)}
+.trunk,.up{position:absolute;left:calc(50% - 2px);top:0;height:32px;width:4px;background:var(--on)}
+.down{position:relative;height:48px}
+.junc .down{position:absolute;left:0;right:0;top:30px;height:40px}
+.down::before{content:"";position:absolute;left:calc(50% - 2px);top:0;bottom:12px;width:4px;background:var(--c)}
+.down::after{content:"";position:absolute;left:calc(50% - 10px);bottom:0;border:10px solid transparent;border-top:14px solid var(--c);border-bottom:0}
+.down.dashed::before{background:repeating-linear-gradient(to bottom,var(--c) 0 7px,transparent 7px 13px)}
+.down em{position:absolute;left:calc(50% + 14px);top:10px;font-style:normal;font-size:13px;color:var(--onm);white-space:nowrap}
+.col{--c:var(--on)}
+.col.a{--c:var(--l1)}.col.b{--c:var(--l2)}.col.c{--c:var(--l3)}
+.lnbox{border:3px solid var(--c);background:rgba(255,255,255,.04)}
+.pill{display:inline-block;padding:2px 12px;border-radius:99px;background:var(--c);color:var(--dk);font-weight:700;font-size:15px;margin-bottom:8px}
+.mid{border-style:dashed;border-color:var(--c)}
+.use{background:var(--c);color:var(--dk);border:0;text-align:left}
+.use .n{font-size:16px}
+.use small{display:block;font-size:13px;color:#24443c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.use ol,.use ul{margin:6px 0 0;padding:0;list-style:none;counter-reset:u}
+.use li{padding:7px 0;border-top:1px solid rgba(10,36,32,.18)}
+.use li:first-child{border-top:0;padding-top:2px}
+.use li b{display:block;font-size:15px;line-height:1.35}
+.use ol li b::before{counter-increment:u;content:counter(u) ". "}
+.split{display:none;text-align:center;font-weight:700;margin:10px 0}
+.note{margin-top:24px;font-size:14px;color:var(--onm)}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.jump a{color:var(--dk);background:var(--on);border-radius:99px;padding:6px 14px;font-weight:600;font-size:15px;text-decoration:none}
+.lead{font-size:17px;color:var(--mute);margin-bottom:26px}
+.line{list-style:none;margin:0;padding:0;position:relative;--c:var(--rail)}
+.line::before{content:"";position:absolute;left:13px;top:14px;bottom:24px;width:6px;border-radius:3px;background:var(--c)}
+.line.a{--c:var(--k1)}.line.c{--c:var(--k3)}.line.b{--c:var(--k2)}
+.stn{position:relative;padding:0 0 30px 54px}
+.stn::before{content:"";position:absolute;left:2px;top:2px;width:28px;height:28px;border-radius:50%;background:var(--bg);border:6px solid var(--c);box-sizing:border-box}
+.stn.x::before{border-radius:8px;width:32px;height:32px;left:0;top:0;background:var(--c);box-shadow:inset 0 0 0 6px var(--bg)}
+.stn.end::before{border-radius:6px;background:var(--c)}
+.no{display:inline-block;font:700 13px/1 "Inter Tight",sans-serif;color:var(--c);margin-bottom:4px}
+.kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 16px;margin:10px 0 0;font-size:15.5px}
+.kv dt{color:var(--mute);font-weight:600}
+.kv dd{margin:0}
+.card{border:1px solid var(--rule);border-radius:12px;padding:16px 18px;background:var(--bg)}
+.ex{margin-top:12px;background:var(--soft);border:1px solid var(--rule);border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.55;overflow-x:auto;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.exl{display:block;font-size:13px;color:var(--mute);margin-top:12px;font-weight:600}
+.cmd{margin-top:8px;background:var(--g);color:#e6f5c8;border-radius:10px;padding:10px 14px;font-size:13.5px;overflow-x:auto;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.forks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.fork{border:1px solid var(--rule);border-top:5px solid var(--rail);border-radius:12px;padding:14px 16px;background:var(--bg);font-size:15px}
+.fork h4{margin:0 0 6px;font-size:16px;line-height:1.3}
+.fork p{margin:0 0 8px}
+.fork .lim{color:var(--mute);font-size:14px;margin:0}
+.st3{display:inline-block;font-size:13px;font-weight:700;padding:1px 10px;border-radius:99px;white-space:nowrap}
+.st3.t{border:1.5px dashed var(--mute);color:var(--mute)}
+.st3.r{border:1.5px solid var(--ink)}
+.st3.d{background:var(--g);color:#fff}
+.alt{background:var(--soft)}
+.alt .stn::before{background:var(--soft)}
+.alt .stn.x::before{box-shadow:inset 0 0 0 6px var(--soft)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px);align-items:start}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+.m{text-align:center;font-weight:700;white-space:nowrap}
+.foot{font-size:14px;color:var(--mute);margin-top:8px}
+.gl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;margin:0}
+.gl div{padding:12px 0;border-bottom:1px solid var(--rule)}
+.gl dt{font-weight:700}
+.gl dd{margin:2px 0 0;color:var(--mute);font-size:15px}
+.refstat{margin-top:10px;background:var(--bg);border:1px solid var(--rule);border-radius:14px;padding:clamp(18px,3vw,28px)}
+.rs{display:grid;grid-template-columns:8em minmax(0,1fr);gap:12px;align-items:center;margin:10px 0}
+.rl{font-weight:600;font-size:15px}
+.stackbar{display:flex;height:38px;border-radius:9px;overflow:hidden;font-size:13.5px;font-weight:700}
+.stackbar span{display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:hidden;min-width:0}
+.stackbar .s1{background:var(--g);color:#fff}.stackbar .s2{background:var(--l1);color:#0a2420}.stackbar .s3{background:var(--l3);color:#0a2420}.stackbar .s4{background:var(--rule)}.stackbar .s5{background:var(--l2);color:#0a2420}
+.small{font-size:14px;color:var(--mute)}
+.pts{margin:14px 0 0;padding-left:20px}
+.pts li{margin-bottom:10px;font-size:15.5px}
+.pts b{display:block}
+@media(max-width:900px){.rs{grid-template-columns:minmax(0,1fr);gap:4px}.g5{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr) 40px minmax(0,1fr)}.ra em{display:none}.forks{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+.g5{grid-template-columns:minmax(0,1fr)}
+.ra{height:48px}
+.ra i{left:calc(50% - 2px);right:auto;top:0;bottom:14px;width:4px;height:auto}
+.ra i::after{right:auto;left:-8px;top:auto;bottom:-14px;border:10px solid transparent;border-top:14px solid var(--on);border-bottom:0}
+.ra em{display:block;left:calc(50% + 14px);right:auto;bottom:auto;top:12px;text-align:left}
+.junc,.gap{display:none}
+.split{display:block}
+.col{margin-bottom:22px}
+.kv{grid-template-columns:minmax(0,1fr);gap:0}
+.kv dd{margin-bottom:8px}
+.stn{padding-left:46px}
+.gl{grid-template-columns:minmax(0,1fr)}
+table{font-size:13px}
+th,td{padding:6px 6px 6px 0}
+}
+
+.tbl{width:100%;border-collapse:collapse;font-size:15px}
+.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+.tbl th{font-size:13px;color:var(--mute);font-weight:600}
+.tbl td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl tr.edge td{background:var(--soft)}
+.tbl a,.cardx a{color:inherit}
+.tag2{display:inline-block;font-size:12.5px;font-weight:700;border-radius:6px;padding:1px 7px;background:var(--l1);color:#0a2420;white-space:nowrap}
+.tag2.no{background:var(--rule);color:var(--mute)}
+.funnel{display:grid;gap:8px;margin:8px 0 22px}
+.fn{display:grid;grid-template-columns:minmax(0,1fr) 11em;align-items:center;gap:14px}
+.fn .bar{height:44px;border-radius:9px;background:var(--g);color:#fff;display:flex;align-items:center;padding:0 14px;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;min-width:0}
+.fn .bar.l1{background:var(--l1);color:#0a2420}.fn .bar.l3{background:var(--l3);color:#0a2420}.fn .bar.nn{background:var(--rule);color:var(--ink)}
+.fn .why{font-size:14px;color:var(--mute)}
+.scroll{overflow-x:auto}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.cardx{border:1px solid var(--rule);border-radius:14px;padding:18px 20px;background:var(--bg)}
+.cardx h3{margin-top:0}
+.small{font-size:14px;color:var(--mute)}
+.pts{margin:0;padding-left:20px}.pts li{margin-bottom:10px;font-size:15.5px}.pts b{display:block}
+.stackbar .s4{color:var(--ink)}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}.fn{grid-template-columns:minmax(0,1fr)}}
+
+</style>
+</head>
+<body>
+<header class="band top">
+<div class="wrap">
+<h1>kcd_kdca_map.json 노선도</h1>
+<p class="lede">이 파일은 <b>처방전의 질병분류기호(KCD)를 질병관리청 국가건강정보포털 문서 번호에 잇는 연결표</b>예요. 45개는 사람이 문서 본문을 읽어 정했고(12-02), 코드를 늘릴 때는 스크립트가 공식 자료로 <b>판정 초안</b>을 만들고 사람이 근거를 확인해요(12-10). 가이드는 템플릿이 없는 병의 <b>생활 안내</b>를 이 문서 원문에서 가져오고, 챗봇은 답의 <b>근거 문단</b>을 여기서 찾아요.</p>
+<div class="figs">
+<div><b>45개</b><span>연결한 질병분류기호 (모두 검수 끝)</span></div>
+<div><b>27개</b><span>쓰는 질병관리청 문서</span></div>
+<div><b>35개</b><span>문서가 있는 코드</span></div>
+<div><b>10개</b><span>맞는 문서가 없는 코드</span></div>
+</div>
+
+<div role="img" aria-label="프론트 병명 표의 코드 45개를 정하고, 스크립트가 심평원 공식 병명과 포털 문서 원문으로 판정 초안을 만들고, 사람이 근거를 확인해 연결표가 된다. 연결표는 가이드 생활 안내, 챗봇 근거 문단, 사람용 검수 기록 세 갈래로 쓰인다">
+<p class="split" style="margin-top:0">▼ ②는 스크립트, ③은 사람이 해요. 스크립트는 새 코드만 <code>todo</code>로 넣고, 사람이 확인한 <code>done</code> 줄만 서비스가 써요</p>
+<div class="g5 in">
+<div class="box"><span class="n">① 대상 코드 정하기</span><span class="d">프론트 병명 표</span><span class="d f">frontend/src/data/diseaseCodes.js</span><span class="d">자주 나오는 코드 45개</span></div>
+<div class="ra"><em>코드·쉬운 병명</em><i></i></div>
+<div class="box"><span class="n">② 판정 초안</span><span class="d">심평원 공식 병명 + 포털 문서 673개 원문</span><span class="d f">scripts/rag/build_kcd_kdca_map.py</span><span class="d">질문 4개에 원문 근거로 답해요</span></div>
+<div class="ra"><em>todo 줄 + 검수 시트</em><i></i></div>
+<div class="box"><span class="n">③ 근거 확인</span><span class="d">초안의 답과 근거 문장이 맞는지 보고 done으로</span><span class="d">45개는 2026-12-02 팀 확인</span></div>
+</div>
+<div class="g5"><div class="gap"></div><div class="gap"></div><div class="gap"></div><div class="gap"></div><div class="down"><em>판정을 파일로</em></div></div>
+<div class="g5">
+<div class="gap"></div><div class="gap"></div><div class="gap"></div><div class="gap"></div>
+<div class="box hub"><span class="tag">갈아타는 역</span><span class="n">④ 질병분류기호 → 문서 연결표</span><span class="d f">app/data/kcd_kdca_map.json</span></div>
+</div>
+<div class="g5 junc tri" aria-hidden="true">
+<div class="c1"><span class="bar"></span><span class="down"></span></div>
+<div class="c2"><span class="bar"></span></div>
+<div class="c3"><span class="bar"></span><span class="down"></span></div>
+<div class="c4"><span class="bar"></span></div>
+<div class="c5"><span class="trunk"></span><span class="bar"></span><span class="down dashed"></span></div>
+</div>
+<p class="split">▼ 여기서 세 갈래로 나뉘어요</p>
+<div class="g5">
+<div class="col a">
+<div class="box lnbox"><span class="pill">갈래 1 · 가이드 생활 안내</span><span class="d">연결표의 문서 27개 원문을 미리 받아요</span><span class="d f">prefetch_kdca_docs.py → kdca_docs_prefetched.json</span></div>
+<div class="down"><em>템플릿 없는 병만</em></div>
+<div class="box use"><span class="n">원문 문장을 그대로 인용</span><ol>
+<li><b>생활 안내 절의 문장 → 코드 규칙으로 거르기</b><small>guide/kdca_home_care.py</small></li>
+<li><b>LLM은 문장 id로 고르기만 해요</b><small>공공누리 제4유형: 글자를 고치지 않음</small></li>
+<li><b>카드에 출처·원문 링크를 붙여요</b><small>template_id 'KDCA-…'</small></li>
+</ol></div>
+</div>
+<div class="gap"></div>
+<div class="col b">
+<div class="box lnbox"><span class="pill">갈래 2 · 챗봇 근거 문단</span><span class="d">처방 코드로 문서를 골라 문단으로 나눠요</span><span class="d f">chat/rag.py kdca_passages</span></div>
+<div class="down"><em>모든 코드</em></div>
+<div class="box use"><span class="n">질문에 답할 때 근거로</span><ul>
+<li><b>갈래 1이 받은 원문 파일을 같이 읽어요</b><small>문장 거르기도 가이드와 같은 기준</small></li>
+<li><b>코드가 없으면 진단명 글자로 문서를 찾아요</b><small>docs_from_text</small></li>
+</ul></div>
+</div>
+<div class="gap"></div>
+<div class="col c">
+<div class="box lnbox"><span class="pill">갈래 3 · 사람용 검수 기록</span><span class="d">코드마다 왜 그 문서인지 적어요</span><span class="d f">docs/references/질병관리청 문서 연결표 검수_12-02.md</span></div>
+<div class="down dashed"><em>사람이 읽음</em></div>
+<div class="box use"><span class="n">판단 이유·남은 일</span><ul>
+<li><b>코드가 읽는 값은 JSON에만 있어요</b><small>이 문서에는 이유만</small></li>
+<li><b>문서 고르는 기준 4가지</b><small>아래 ③역에서 설명</small></li>
+</ul></div>
+</div>
+</div>
+</div>
+<p class="note">점선 화살표는 서비스가 읽지 않는 사람용 기록이에요. 연결표와 원문 파일은 서버가 실행 중에 만들지 않아요. 개발자가 스크립트를 돌리고 사람이 검수해서 저장소에 넣어요.</p>
+<nav class="jump"><a href="#make">만드는 노선 자세히</a><a href="#verdict">판정 4가지</a><a href="#lookup">코드로 문서 찾기</a><a href="#use">가이드·챗봇이 쓰는 법</a><a href="#limits">한계</a><a href="#words">낱말 풀이</a></nav>
+</div>
+</header>
+
+<section class="band" id="make">
+<div class="wrap">
+<h2>만드는 노선, 역마다 자세히</h2>
+<p class="lead">약 순위표처럼 숫자로 줄 세우는 표가 아니에요. <b>코드마다 문서를 골라 판정한 표</b>예요. 스크립트가 공식 자료로 초안을 만들고, 서비스는 사람이 확인한 줄만 써요.</p>
+<ol class="line">
+<li class="stn">
+<span class="no">① 출발역</span>
+<h3>대상 코드 45개</h3>
+<dl class="kv">
+<dt>어디서</dt><dd>프론트 병명 표 <code>diseaseCodes.js</code>: 소아청소년과·이비인후과·피부과·안과 처방전에 자주 나오는 코드와, 보호자가 알아보기 쉬운 병명</dd>
+<dt>모양</dt><dd>3자리 43개 + 4자리 2개(<code>K590</code> 변비, <code>B084</code> 수족구병)</dd>
+<dt>왜 이 표</dt><dd>화면이 병명을 보여 주는 코드와 범위가 같아요. 화면에 병명이 나오는 병은 문서 연결도 판단돼 있어요</dd>
+</dl>
+</li>
+<li class="stn">
+<span class="no">② 판정 초안 (스크립트)</span>
+<h3>공식 자료로 질문 4개에 답하기</h3>
+<dl class="kv">
+<dt>읽는 것</dt><dd>심평원 질병정보서비스의 공식 병명, 국가건강정보포털 공개 문서 673개의 원문(질병관리청 건강정보 API). 문서 번호 1~7,300을 모두 물어 봐도 목록 밖 문서는 없었어요</dd>
+<dt>후보</dt><dd>제목에 병명 낱말이 든 문서 + 요약문·정의·개요에 '병명은 …'으로 그 병을 설명하는 문서(「대변 이상」의 "변비는 …")</dd>
+<dt>질문</dt><dd>① 같은 병인가요? ② 아이에게 맞나요? ③ 집에서 할 일이 있나요? ④ 범위·나이. 답마다 근거 원문을 붙이고, 하나라도 '아니요'면 탈락 이유를 적어요</dd>
+<dt>결과</dt><dd>연결표에 없는 코드만 <code>status: "todo"</code> 줄로 넣고, 사람이 볼 검수 시트(마크다운)를 만들어요. 12-02에 검수한 45개에 돌리면 35개가 판정·문서까지 같아요</dd>
+</dl>
+</li>
+<li class="stn">
+<span class="no">③ 근거 확인 (사람)</span>
+<h3>초안의 답이 맞는지 보고 done으로</h3>
+<dl class="kv">
+<dt>보는 것</dt><dd>그 병을 다루는지, 아이 이야기가 있는지, 생활 관리 절이 있는지</dd>
+<dt>기준</dt><dd>① 성인·소아 문서가 따로 있으면 소아 문서(폐렴 5474) ② 원인 질환을 폭넓게 다루고 아이 언급이 없는 증상 문서는 쓰지 않음(복통 1081) ③ 그 병 하나만 다루고 나이와 상관없으면 아이 언급이 없어도 씀(다래끼 5265) ④ 제목 글자만 같은 다른 병 조심(수두 ≠ 수두증 6305)</dd>
+<dt>언제</dt><dd>45개는 2026-12-02 본문 확인 뒤 팀 확인, 모두 <code>done</code>. 12-10 수두(B01)에 전염 이야기가 담긴 병태생리 절을 더했어요</dd>
+<dt>초안이 못 하는 것</dt><dd>원문에 없는 조건(H10 알레르기 단서), 원문이 다른 말을 쓰는 병('인두염' ↔ 「인두편도염」), 수술 중심 문서인지 같은 판단</dd>
+</dl>
+</li>
+<li class="stn end">
+<span class="no">④ 도착 · 갈아타는 역</span>
+<h3>kcd_kdca_map.json</h3>
+<p>코드마다 한 줄: <code>code</code>, <code>docs</code>(문서 번호 <code>sn</code>, 조건 <code>when</code>), <code>match</code>(판정), <code>focus</code>(넓은 문서에서 고를 말·절), <code>status</code>(<code>done</code>인 줄만 씀)</p>
+</li>
+</ol>
+</div>
+</section>
+
+<section class="band alt" id="verdict">
+<div class="wrap">
+<h2>판정 4가지</h2>
+<p class="lead">같은 '문서 있음'이라도 쓰는 법이 달라서 판정을 나눠 적어요.</p>
+<div class="funnel">
+<div class="fn"><div class="bar" style="width:64%">exact 29개</div><span class="why">같은 병 문서</span></div>
+<div class="fn"><div class="bar l1" style="width:12%">broader 4</div><span class="why">더 넓은 문서</span></div>
+<div class="fn"><div class="bar l3" style="width:8%">2</div><span class="why">conditional · 조건부</span></div>
+<div class="fn"><div class="bar nn" style="width:22%">none 10</div><span class="why">맞는 문서 없음</span></div>
+</div>
+<div class="scroll"><table class="tbl">
+<thead><tr><th>판정</th><th>뜻</th><th>코드 예</th></tr></thead>
+<tbody>
+<tr><td><span class="tag2">exact</span></td><td>같은 병을 다루는 문서. 생활 관리 절을 그대로 씀</td><td>J00 감기 → <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5423">5423 감기</a><br>J12·J15·J18 폐렴 → <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5474">5474 폐렴(소아)</a><br>R50 발열 → <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951">6951 소아 발열 대처법</a></td></tr>
+<tr><td><span class="tag2">broader</span></td><td>그 병을 포함하는 넓은 문서. 그 병 부분만 골라 씀</td><td>B01 수두 → <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6679">6679 수두와 대상포진</a> (넣을 말 '수두', 뺄 말 '대상포진', '병태생리' 절도 씀)<br>K590 변비 → <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5722">5722 대변 이상</a> (넣을 말 '변비', '개요' 절도 씀)<br>J30 알레르기 비염 → <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5806">5806 알레르기</a><br>L24 자극성 접촉피부염 → <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5689">5689 자극접촉피부염</a></td></tr>
+<tr><td><span class="tag2">conditional</span></td><td>문서마다 붙은 조건에 맞을 때만</td><td>J04 급성 후두염 → <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5727">5727 크루프(후두염)</a>, <b>만 6세 이하만</b><br>H10 결막염 → 알레르기 단서가 있으면 <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5266">5266 알레르기결막염</a>, 없으면 <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5270">5270 유행각결막염</a></td></tr>
+<tr><td><span class="tag2 no">none</span></td><td>맞는 문서 없음. 원문 생활 안내를 만들지 않음</td><td>J20·J40 기관지염, K52 비감염성 위장염, L23·L25·L30 피부염, B34 바이러스 감염, R05 기침, R10 복통, R11 구토</td></tr>
+</tbody></table></div>
+<p class="small">none 이유 예: J20 급성 기관지염은 세기관지염(6736)이 다른 병이고 만성기관지염(3547)은 성인 질환이라서, R05 기침은 성인 문서(6253)만 있어서예요.</p>
+</div>
+</section>
+
+<section class="band" id="lookup">
+<div class="wrap">
+<h2>처방 코드로 문서를 찾는 법</h2>
+<p class="lead"><code>kdca_doc_map.docs_for()</code>는 문서 번호만 골라요. 원문을 불러오고 문장을 고르는 건 다음 역의 일이에요.</p>
+<ol class="line a">
+<li class="stn"><span class="no">1</span><h3>가장 긴 앞자리로 찾아요</h3><p>처방전에는 세부 코드가 자주 와요. <code>H101</code> → <code>H10</code>, <code>K5900</code> → <code>K590</code>. 표에 없는 코드는 건너뛰어요.</p></li>
+<li class="stn"><span class="no">2</span><h3>판정이 none이면 건너뛰어요</h3></li>
+<li class="stn x"><span class="no">3 · 조건 확인</span><h3>나이·알레르기 조건에 맞는 문서만</h3><p>나이를 모르면 나이 조건이 붙은 문서는 쓰지 않아요. 알레르기 단서는 보호자가 적은 병명에 '알레르기'가 있는지로 봐요.</p></li>
+<li class="stn end"><span class="no">4</span><h3>코드 순서대로, 같은 문서는 한 번만</h3><p>J02 인두염과 J03 편도염이 함께 오면 <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5726">5726 인두편도염</a> 하나만 써요.</p></li>
+</ol>
+</div>
+</section>
+
+<section class="band alt" id="use">
+<div class="wrap">
+<h2>가이드와 챗봇이 쓰는 법</h2>
+<div class="two">
+<div class="cardx">
+<h3>가이드: 템플릿이 없는 병만</h3>
+<p>가이드는 먼저 보호자가 적은 병명으로 <b>질환군 템플릿 6개</b>(감기·기관지염, 중이염·부비동염, 장염, 아토피·피부염, 결막염, 천식·비염)를 찾아요. 맞는 템플릿이 없을 때(<code>other</code>)만 연결표로 원문 생활 안내를 만들어요.</p>
+<ul class="pts">
+<li><b>문장 거르기</b>약·시술·검사·성인·임신·통계 이야기, 나이에 안 맞는 말(만 2세가 넘으면 '수유'·'기저귀', 만 13세 아래면 '렌즈'), 병을 정의하는 문장, '또한'처럼 앞 문장에 기대는 문장, 영어 용어, 12자보다 짧거나 150자보다 긴 문장은 빼요</li>
+<li><b>개수</b>문서 하나에 14문장, 모두 합쳐 18문장까지. '집에서 돌보기' 절부터 채워요</li>
+<li><b>고치지 않아요</b>문장 앞 글머리표만 떼요. 예: 「수두와 대상포진」에서 고른 문장 "수두는 모든 발진이 딱지로 아물 때까지 외출을 삼가야 합니다."</li>
+</ul>
+</div>
+<div class="cardx">
+<h3>챗봇: 모든 코드</h3>
+<p>챗봇은 질환군과 상관없이 처방 코드로 문서를 골라, 절 글을 문단으로 나눠 근거로 써요. 코드가 없으면 진단명 글자에 문서 제목이나 정해 둔 낱말이 있는지로 찾아요.</p>
+<p>문장 거르기는 가이드와 같은 기준에 용량 숫자 같은 말을 더 빼요. 서버가 원문을 그대로 붙이기 때문에 여기서 걸러야 해요.</p>
+</div>
+</div>
+
+<h3 style="margin-top:30px">코드 45개가 가이드에서 가는 길</h3>
+<p class="small" style="margin-top:0">병명 표의 쉬운 병명을 보호자가 그대로 적었을 때 기준이에요. 질환군은 코드가 아니라 보호자가 적은 병명으로 정해요.</p>
+<div class="stackbar" role="img" aria-label="45개 중 템플릿 질환군 27개, 원문 생활 안내 14개, 공통 안내만 4개">
+<span class="s1" style="width:60%">템플릿 질환군 27</span><span class="s2" style="width:31%">원문 생활 안내 14</span><span class="s4" style="width:9%">4</span>
+</div>
+<div class="scroll" style="margin-top:16px"><table class="tbl">
+<thead><tr><th>가는 길</th><th>코드</th><th>연결표가 하는 일</th></tr></thead>
+<tbody>
+<tr><td>템플릿 질환군 (27)</td><td>J00·J01·J02·J03·J06·J10·J11·J20·J21·J30·J31·J32·J40·J45·H10·H65·H66·A08·A09·K52·L20·L22·L23·L24·L25·L30·L50</td><td>가이드 생활 안내는 템플릿이 맡아요. 연결표는 챗봇 근거로만 써요</td></tr>
+<tr><td>원문 생활 안내 (14)</td><td>J04·J05·J12·J15·J18·H00·H60·K12·K590·L01·A38·B01·B084·R50</td><td>질병관리청 원문 문장을 인용해 생활 안내를 만들어요</td></tr>
+<tr><td>공통 안내만 (4)</td><td>B34·R05·R10·R11</td><td>템플릿도 문서도 없어 공통 안내만 나가요</td></tr>
+</tbody></table></div>
+
+<h3 style="margin-top:30px">원문 생활 안내로 나오는 문장 수 (만 5세 기준)</h3>
+<div class="scroll"><table class="tbl">
+<thead><tr><th>코드</th><th>문서</th><th>문장</th><th>비고</th></tr></thead>
+<tbody>
+<tr><td>J12·J15·J18 폐렴</td><td>5474 폐렴(소아)</td><td class="num">14</td><td></td></tr>
+<tr><td>K12 구내염</td><td>5485 구내염</td><td class="num">14</td><td></td></tr>
+<tr><td>B084 수족구병</td><td>6768 수족구병(손발입병)</td><td class="num">14</td><td></td></tr>
+<tr><td>R50 발열</td><td>6951 소아 발열 대처법</td><td class="num">14</td><td></td></tr>
+<tr><td>J05 크룹</td><td>5727 크루프(후두염)</td><td class="num">12</td><td></td></tr>
+<tr class="edge"><td>J04 급성 후두염</td><td>5727 크루프(후두염)</td><td class="num">12</td><td>만 8세면 0 (만 6세 이하 조건)</td></tr>
+<tr><td>H60 외이염</td><td>6873 외이도염</td><td class="num">11</td><td></td></tr>
+<tr><td>B01 수두</td><td>6679 수두와 대상포진</td><td class="num">5</td><td>'수두'가 들고 '대상포진'이 없는 문장만. 어떻게 옮는지 담긴 '병태생리' 절도 써요</td></tr>
+<tr><td>H00 다래끼</td><td>5265 다래끼와 콩다래끼</td><td class="num">6</td><td></td></tr>
+<tr><td>A38 성홍열</td><td>5317 성홍열</td><td class="num">4</td><td>원문에 요약문 절만 있음</td></tr>
+<tr><td>K590 변비</td><td>5722 대변 이상</td><td class="num">3</td><td>'변비'가 든 문장만</td></tr>
+<tr><td>L01 농가진</td><td>2087 농가진</td><td class="num">2</td><td>원문에 요약문 절만 있음</td></tr>
+</tbody></table></div>
+<p class="small">미리 받은 원문 파일(<code>kdca_docs_prefetched.json</code>, 2026-12-10 받음, 받기 실패 0)로 이 저장소의 코드를 돌려 센 숫자예요. LLM이 이 문장들 중에서 다시 골라요.</p>
+</div>
+</section>
+
+<section class="band" id="limits">
+<div class="wrap">
+<h2>한계</h2>
+<div class="two">
+<div class="cardx">
+<h3>범위</h3>
+<ul class="pts">
+<li><b>표에 있는 45개 코드만</b>표 밖 코드에는 연결 문서가 없어요. 남은 일: 심평원 나이별 통계로 만 19세 미만 다빈도 코드를 뽑아 판정 초안 → 사람 확인으로 늘리기</li>
+<li><b>문서는 포털 공개 문서 673개</b>건강정보 API에 문서 번호 1~7,300을 모두 물어 봐도 목록 밖 문서는 없었어요. 정신건강·암·응급 메뉴는 다른 기관 사이트로 가는 링크예요</li>
+<li><b>none 10개는 원문 안내가 없어요</b>기관지염·기침·복통·구토처럼 흔한 증상도 아이에게 맞는 문서가 없어 비워 뒀어요</li>
+</ul>
+</div>
+<div class="cardx">
+<h3>운영</h3>
+<ul class="pts">
+<li><b>원문은 고칠 수 없어요</b>공공누리 제4유형(출처표시·상업적 이용금지·변경금지)이라 문장을 그대로 인용하고, 맞지 않는 문장은 통째로 빼요</li>
+<li><b>만료가 없어요</b>원문 파일은 2026-12-10에 받은 것이에요. 포털 문서가 바뀌면 개발자가 <code>prefetch_kdca_docs.py</code>를 다시 돌려요</li>
+<li><b>질환군은 병명 글자로 정해요</b>같은 코드라도 보호자가 적은 병명에 따라 템플릿으로 갈지 원문으로 갈지가 달라져요</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="words">
+<div class="wrap">
+<h2>낱말 풀이</h2>
+<dl class="gl">
+<div><dt>질병분류기호 (KCD)</dt><dd>한국표준질병·사인분류 코드. 처방전 '질병분류기호' 칸에 적혀요 (예: J00 감기).</dd></div>
+<div><dt>국가건강정보포털</dt><dd>질병관리청이 운영하는 건강정보 사이트. 문서마다 번호(<code>cntnts_sn</code>)가 있어요.</dd></div>
+<div><dt>sn</dt><dd>연결표에 적는 포털 문서 번호. 원문 링크도 이 번호로 만들어요.</dd></div>
+<div><dt>focus</dt><dd>넓은 문서에서 그 병 문장만 고르는 규칙. 넣을 말(include), 뺄 말(exclude), 더 쓸 절(sections).</dd></div>
+<div><dt>when</dt><dd>문서를 쓰는 조건. 아이 나이 상한(<code>max_age_years</code>)이나 알레르기 단서(<code>allergy_hint</code>).</dd></div>
+<div><dt>질환군 템플릿</dt><dd>감기·중이염·장염 등 6개 질환군에 미리 써 둔 생활 안내. 맞는 템플릿이 있으면 원문 대신 이것을 써요.</dd></div>
+<div><dt>공공누리 제4유형</dt><dd>출처를 밝히고, 상업적으로 쓰지 않고, 고치지 않는 조건으로 쓸 수 있는 공공저작물.</dd></div>
+<div><dt>검수 시트</dt><dd><code>build_kcd_kdca_map.py</code>가 만드는 사람용 표. 코드마다 질문 4개의 답과 근거 원문, 탈락한 문서의 이유가 있어요.</dd></div>
+<div><dt>todo</dt><dd>스크립트가 넣은 초안 줄. 서비스는 읽지 않고, 사람이 근거를 확인해 <code>done</code>으로 바꿔야 써요.</dd></div>
+</dl>
+<p class="small" style="margin-top:24px">출처: <code>app/data/kcd_kdca_map.json</code>, <code>app/services/guide/kdca_doc_map.py</code>, <code>app/services/guide/kdca_home_care.py</code>, <code>app/services/chat/rag.py</code>, <code>scripts/rag/build_kcd_kdca_map.py</code>, <code>scripts/rag/prefetch_kdca_docs.py</code>, <code>docs/references/질병관리청 문서 연결표 검수_12-02.md</code>.</p>
+</div>
+</section>
+</body>
+</html>

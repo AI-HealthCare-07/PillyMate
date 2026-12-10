@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>연결 판정 초안 비교</title>
+<meta name="claude:search" content="A one-page comparison of automatically drafted links between diagnosis codes and public health information articles against an earlier human-reviewed table, for 45 codes. A colour-coded grid of codes shows which drafts match, then grouped tables explain each difference with the official evidence the draft used, and a closing list of rule fixes. Like a test report or a scorecard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* comparison page reuses the 노선도 look
+   VOICE work: a plain explainer for teammates who are new to this code, easy words
+   IDEA a subway map: overview chart on top, then each line drawn vertically with a card per station saying what happens there
+   PICTURE the overview arrow chart on deep green, then vertical rails with station dots and interchange squares
+   COLOUR deep green ground and rail, lime / coral / sky for the three lines that use the file; white pages below
+   TYPE Inter Tight + IBM Plex Sans KR for titles, Inter + IBM Plex Sans KR for text, monospace for file names
+   LAYOUT title and figures, overview chart (three columns), then one band per line with its stations; below 600px everything is one column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1513);--ink:light-dark(#10201c,#e9f1ee);--mute:light-dark(#4c5f59,#a8bbb5);--rule:light-dark(#d9e3df,#2a3a35);--soft:light-dark(#f1f7f4,#15211e);--g:light-dark(#00463c,#00352d);--rail:light-dark(#00463c,#5fae9c);--on:#ffffff;--onm:#cfe6dd;--l1:#c8f04a;--l2:#ff8a73;--l3:#7cc4ff;--dk:#0a2420;--k1:light-dark(#5b8f00,#c8f04a);--k2:light-dark(#d4553e,#ff8a73);--k3:light-dark(#2a7bc8,#7cc4ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.65 Inter,"IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight","IBM Plex Sans KR",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.2;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700;margin-bottom:10px}
+h3{font-size:19px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+code,.f{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;overflow-wrap:anywhere}
+.band{padding-block:clamp(30px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--g);color:var(--on)}
+.lede{font-size:18px;color:var(--onm);margin:14px 0 22px;max-width:64ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));border-top:1px solid rgba(255,255,255,.25);border-bottom:1px solid rgba(255,255,255,.25);margin-bottom:36px}
+.figs div{padding:12px 16px 12px 0}
+.figs b{display:block;font:700 clamp(26px,3.4vw,36px)/1.1 "Inter Tight",sans-serif;white-space:nowrap}
+.figs span{font-size:14px;color:var(--onm)}
+.g5{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr) 64px minmax(0,1fr)}
+.in{align-items:center}
+.box{border:2px solid rgba(255,255,255,.55);border-radius:14px;padding:14px 16px;text-align:center;background:rgba(255,255,255,.05)}
+.box .n{display:block;font-weight:700;font-size:17px;line-height:1.3}
+.box .d{display:block;font-size:14px;color:var(--onm);margin-top:4px}
+.box .f{font-size:13px}
+.stack{display:grid;gap:12px}
+.dash{border-style:dashed}
+.chip{display:inline-block;font-size:13px;font-weight:700;padding:1px 10px;border-radius:99px;margin-top:8px;white-space:nowrap}
+.todo{border:1.5px dashed var(--onm);color:var(--onm)}
+.rev{border:1.5px solid var(--on);color:var(--on)}
+.done{background:var(--l1);color:var(--dk)}
+.hub{background:var(--on);color:var(--dk);border:4px solid var(--on);box-shadow:0 0 0 5px var(--g),0 0 0 9px var(--on)}
+.hub .n{font-size:20px}
+.hub .d{color:#3c5a52}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 10px;border-radius:99px;background:var(--g);color:#fff;margin-bottom:6px}
+.ra{position:relative;height:60px}
+.ra i{position:absolute;left:4px;right:14px;top:calc(50% - 2px);height:4px;background:var(--on)}
+.ra i::after{content:"";position:absolute;right:-14px;top:-8px;border:10px solid transparent;border-left:14px solid var(--on);border-right:0}
+.ra em{position:absolute;left:0;right:0;bottom:calc(50% + 6px);font-style:normal;font-size:13px;text-align:center;color:var(--onm)}
+.junc{height:70px}
+.junc>div{position:relative;--c:var(--on)}
+.tri .c1{--c:var(--l1)}.tri .c3{--c:var(--l2)}.tri .c5{--c:var(--l3)}
+.bar{position:absolute;top:28px;height:4px;left:0;right:0;background:var(--on)}
+.c1 .bar{left:calc(50% - 2px)}.c5 .bar{right:calc(50% - 2px)}
+.trunk,.up{position:absolute;left:calc(50% - 2px);top:0;height:32px;width:4px;background:var(--on)}
+.down{position:relative;height:48px}
+.junc .down{position:absolute;left:0;right:0;top:30px;height:40px}
+.down::before{content:"";position:absolute;left:calc(50% - 2px);top:0;bottom:12px;width:4px;background:var(--c)}
+.down::after{content:"";position:absolute;left:calc(50% - 10px);bottom:0;border:10px solid transparent;border-top:14px solid var(--c);border-bottom:0}
+.down.dashed::before{background:repeating-linear-gradient(to bottom,var(--c) 0 7px,transparent 7px 13px)}
+.down em{position:absolute;left:calc(50% + 14px);top:10px;font-style:normal;font-size:13px;color:var(--onm);white-space:nowrap}
+.col{--c:var(--on)}
+.col.a{--c:var(--l1)}.col.b{--c:var(--l2)}.col.c{--c:var(--l3)}
+.lnbox{border:3px solid var(--c);background:rgba(255,255,255,.04)}
+.pill{display:inline-block;padding:2px 12px;border-radius:99px;background:var(--c);color:var(--dk);font-weight:700;font-size:15px;margin-bottom:8px}
+.mid{border-style:dashed;border-color:var(--c)}
+.use{background:var(--c);color:var(--dk);border:0;text-align:left}
+.use .n{font-size:16px}
+.use small{display:block;font-size:13px;color:#24443c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.use ol,.use ul{margin:6px 0 0;padding:0;list-style:none;counter-reset:u}
+.use li{padding:7px 0;border-top:1px solid rgba(10,36,32,.18)}
+.use li:first-child{border-top:0;padding-top:2px}
+.use li b{display:block;font-size:15px;line-height:1.35}
+.use ol li b::before{counter-increment:u;content:counter(u) ". "}
+.split{display:none;text-align:center;font-weight:700;margin:10px 0}
+.note{margin-top:24px;font-size:14px;color:var(--onm)}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.jump a{color:var(--dk);background:var(--on);border-radius:99px;padding:6px 14px;font-weight:600;font-size:15px;text-decoration:none}
+.lead{font-size:17px;color:var(--mute);margin-bottom:26px}
+.line{list-style:none;margin:0;padding:0;position:relative;--c:var(--rail)}
+.line::before{content:"";position:absolute;left:13px;top:14px;bottom:24px;width:6px;border-radius:3px;background:var(--c)}
+.line.a{--c:var(--k1)}.line.c{--c:var(--k3)}.line.b{--c:var(--k2)}
+.stn{position:relative;padding:0 0 30px 54px}
+.stn::before{content:"";position:absolute;left:2px;top:2px;width:28px;height:28px;border-radius:50%;background:var(--bg);border:6px solid var(--c);box-sizing:border-box}
+.stn.x::before{border-radius:8px;width:32px;height:32px;left:0;top:0;background:var(--c);box-shadow:inset 0 0 0 6px var(--bg)}
+.stn.end::before{border-radius:6px;background:var(--c)}
+.no{display:inline-block;font:700 13px/1 "Inter Tight",sans-serif;color:var(--c);margin-bottom:4px}
+.kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 16px;margin:10px 0 0;font-size:15.5px}
+.kv dt{color:var(--mute);font-weight:600}
+.kv dd{margin:0}
+.card{border:1px solid var(--rule);border-radius:12px;padding:16px 18px;background:var(--bg)}
+.ex{margin-top:12px;background:var(--soft);border:1px solid var(--rule);border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.55;overflow-x:auto;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.exl{display:block;font-size:13px;color:var(--mute);margin-top:12px;font-weight:600}
+.cmd{margin-top:8px;background:var(--g);color:#e6f5c8;border-radius:10px;padding:10px 14px;font-size:13.5px;overflow-x:auto;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.forks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.fork{border:1px solid var(--rule);border-top:5px solid var(--rail);border-radius:12px;padding:14px 16px;background:var(--bg);font-size:15px}
+.fork h4{margin:0 0 6px;font-size:16px;line-height:1.3}
+.fork p{margin:0 0 8px}
+.fork .lim{color:var(--mute);font-size:14px;margin:0}
+.st3{display:inline-block;font-size:13px;font-weight:700;padding:1px 10px;border-radius:99px;white-space:nowrap}
+.st3.t{border:1.5px dashed var(--mute);color:var(--mute)}
+.st3.r{border:1.5px solid var(--ink)}
+.st3.d{background:var(--g);color:#fff}
+.alt{background:var(--soft)}
+.alt .stn::before{background:var(--soft)}
+.alt .stn.x::before{box-shadow:inset 0 0 0 6px var(--soft)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px);align-items:start}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+.m{text-align:center;font-weight:700;white-space:nowrap}
+.foot{font-size:14px;color:var(--mute);margin-top:8px}
+.gl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;margin:0}
+.gl div{padding:12px 0;border-bottom:1px solid var(--rule)}
+.gl dt{font-weight:700}
+.gl dd{margin:2px 0 0;color:var(--mute);font-size:15px}
+.refstat{margin-top:10px;background:var(--bg);border:1px solid var(--rule);border-radius:14px;padding:clamp(18px,3vw,28px)}
+.rs{display:grid;grid-template-columns:8em minmax(0,1fr);gap:12px;align-items:center;margin:10px 0}
+.rl{font-weight:600;font-size:15px}
+.stackbar{display:flex;height:38px;border-radius:9px;overflow:hidden;font-size:13.5px;font-weight:700}
+.stackbar span{display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:hidden;min-width:0}
+.stackbar .s1{background:var(--g);color:#fff}.stackbar .s2{background:var(--l1);color:#0a2420}.stackbar .s3{background:var(--l3);color:#0a2420}.stackbar .s4{background:var(--rule)}.stackbar .s5{background:var(--l2);color:#0a2420}
+.small{font-size:14px;color:var(--mute)}
+.pts{margin:14px 0 0;padding-left:20px}
+.pts li{margin-bottom:10px;font-size:15.5px}
+.pts b{display:block}
+@media(max-width:900px){.rs{grid-template-columns:minmax(0,1fr);gap:4px}.g5{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr) 40px minmax(0,1fr)}.ra em{display:none}.forks{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+.g5{grid-template-columns:minmax(0,1fr)}
+.ra{height:48px}
+.ra i{left:calc(50% - 2px);right:auto;top:0;bottom:14px;width:4px;height:auto}
+.ra i::after{right:auto;left:-8px;top:auto;bottom:-14px;border:10px solid transparent;border-top:14px solid var(--on);border-bottom:0}
+.ra em{display:block;left:calc(50% + 14px);right:auto;bottom:auto;top:12px;text-align:left}
+.junc,.gap{display:none}
+.split{display:block}
+.col{margin-bottom:22px}
+.kv{grid-template-columns:minmax(0,1fr);gap:0}
+.kv dd{margin-bottom:8px}
+.stn{padding-left:46px}
+.gl{grid-template-columns:minmax(0,1fr)}
+table{font-size:13px}
+th,td{padding:6px 6px 6px 0}
+}
+
+.pic{display:grid;grid-template-columns:minmax(0,1fr) 15em;gap:28px;align-items:start}
+.tiles{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px}
+.tile{display:block;border-radius:8px;padding:7px 6px 6px;text-decoration:none;color:var(--dk);background:var(--l1);line-height:1.2;min-height:54px}
+.tile b{display:block;font:700 15px/1.2 "Inter Tight",sans-serif}
+.tile span{display:block;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile.fewer{background:var(--l3)}
+.tile.narrow{background:transparent;color:var(--on);box-shadow:inset 0 0 0 2px var(--onm)}
+.tile.wrong{background:var(--l2)}
+.tile:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+.legend{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.legend li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;font-size:15px;color:var(--onm)}
+.legend b{color:var(--on);display:block;font-size:16px}
+.sw{width:22px;height:22px;border-radius:6px;background:var(--l1);margin-top:3px}
+.sw.fewer{background:var(--l3)}.sw.narrow{background:transparent;box-shadow:inset 0 0 0 2px var(--onm)}.sw.wrong{background:var(--l2)}
+.qs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.q{border:1px solid var(--rule);border-top:5px solid var(--rail);border-radius:12px;padding:14px 16px;font-size:15px}
+.q h3{font-size:17px}
+.q p{margin:0;color:var(--mute)}
+.gh{display:flex;align-items:center;gap:12px;margin:34px 0 6px}
+.gh .sw{flex:none}
+.gh h3{margin:0;font-size:21px}
+.cmp td{font-size:15px}
+.cmp td:nth-child(1){width:9em}.cmp td:nth-child(2),.cmp td:nth-child(3){width:15em}
+.cmp small,.sm small{color:var(--mute);font-size:13px}
+.cmp a,.sm a{color:inherit}
+.v{display:inline-block;font-size:12.5px;font-weight:700;border-radius:6px;padding:0 7px;background:var(--soft);border:1px solid var(--rule);margin-right:2px}
+.v.no{color:var(--mute)}
+.ev{margin-top:6px;font-size:13.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute);overflow-wrap:anywhere}
+.fix{list-style:none;margin:0;padding:0;counter-reset:f}
+.fix li{position:relative;padding:12px 0 12px 44px;border-bottom:1px solid var(--rule);font-size:16px}
+.fix li::before{counter-increment:f;content:counter(f);position:absolute;left:0;top:12px;width:30px;height:30px;border-radius:50%;background:var(--g);color:#fff;font-weight:700;display:grid;place-items:center;font-size:14px}
+.fix b{display:block}
+.fix small{display:block;color:var(--mute);font-size:14px;margin-top:2px}
+details{margin-top:18px}
+summary{cursor:pointer;font-weight:700;font-size:17px;padding:8px 0}
+@media(max-width:900px){.pic{grid-template-columns:minmax(0,1fr)}.qs{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles{grid-template-columns:repeat(auto-fill,minmax(4.6em,1fr))}}
+@media(max-width:600px){.qs{grid-template-columns:minmax(0,1fr)}.cmp td:nth-child(n){width:auto}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:4px 0}.stack td::before{content:attr(data-l);display:block;font-size:12.5px;color:var(--mute);font-weight:600}}
+
+</style>
+</head>
+<body>
+<header class="band top">
+<div class="wrap">
+<h1>연결 판정 초안, 규칙을 고쳐 45개 중 35개가 12-02 검수와 같아요</h1>
+<p class="lede">질병분류기호 → 질병관리청 문서 연결표를 <b>공식 자료만으로 자동 판정</b>하는 스크립트를, 12-02에 사람이 확인한 45개 코드에 돌렸어요. 1차 초안은 31개가 같았고 7개는 다른 문서를 골랐어요. 규칙 4개를 고친 뒤 <b>35개가 같고, 다른 문서는 1개</b>로 줄었어요. 나머지는 틀린 안내 대신 안내를 덜 내는 쪽이에요.</p>
+<div class="figs">
+<div><b>31 → 35</b><span>판정·문서가 12-02와 같음</span></div>
+<div><b>7 → 1</b><span>다른 문서를 고름</span></div>
+<div><b>7</b><span>더 좁게 잡거나 비움</span></div>
+<div><b>3</b><span>같은 문서, 문장 수만 다름</span></div>
+</div>
+<div class="pic">
+<div class="tiles" role="img" aria-label="45개 코드를 결과별 색으로 나타낸 표"><a class="tile same" href="#c-same" title="급성 비인두염[감기]"><b>J00</b><span>감기</span></a><a class="tile fewer" href="#c-fewer" title="급성 부비동염"><b>J01</b><span>급성 부비동염</span></a><a class="tile narrow" href="#c-narrow" title="급성 인두염"><b>J02</b><span>목감기</span></a><a class="tile wrong" href="#c-wrong" title="급성 편도염"><b>J03</b><span>급성 편도염</span></a><a class="tile same" href="#c-same" title="급성 후두염 및 기관염"><b>J04</b><span>급성 후두염</span></a><a class="tile narrow" href="#c-narrow" title="급성 폐색성 후두염[크룹] 및 후두개염"><b>J05</b><span>크룹</span></a><a class="tile same" href="#c-same" title="다발성 및 상세불명 부위의 급성 상기도감염"><b>J06</b><span>감기</span></a><a class="tile same" href="#c-same" title="확인된 계절성 인플루엔자바이러스에 의한 인플루엔자"><b>J10</b><span>독감</span></a><a class="tile same" href="#c-same" title="바이러스가 확인되지 않은 인플루엔자"><b>J11</b><span>독감</span></a><a class="tile same" href="#c-same" title="달리 분류되지 않은 바이러스폐렴"><b>J12</b><span>폐렴</span></a><a class="tile same" href="#c-same" title="달리 분류되지 않은 세균성 폐렴"><b>J15</b><span>폐렴</span></a><a class="tile same" href="#c-same" title="상세불명 병원체의 폐렴"><b>J18</b><span>폐렴</span></a><a class="tile same" href="#c-same" title="급성 기관지염"><b>J20</b><span>급성 기관지염</span></a><a class="tile same" href="#c-same" title="급성 세기관지염"><b>J21</b><span>급성 모세기관지염</span></a><a class="tile narrow" href="#c-narrow" title="혈관운동성 및 알레르기성 비염"><b>J30</b><span>알레르기 비염</span></a><a class="tile same" href="#c-same" title="만성 비염, 비인두염 및 인두염"><b>J31</b><span>만성 비염</span></a><a class="tile fewer" href="#c-fewer" title="만성 부비동염"><b>J32</b><span>만성 부비동염</span></a><a class="tile same" href="#c-same" title="급성인지 만성인지 명시되지 않은 기관지염"><b>J40</b><span>기관지염</span></a><a class="tile same" href="#c-same" title="천식"><b>J45</b><span>천식</span></a><a class="tile same" href="#c-same" title="맥립종 및 콩다래끼"><b>H00</b><span>다래끼</span></a><a class="tile narrow" href="#c-narrow" title="결막염"><b>H10</b><span>결막염</span></a><a class="tile same" href="#c-same" title="외이염"><b>H60</b><span>외이도염</span></a><a class="tile same" href="#c-same" title="비화농성 중이염"><b>H65</b><span>중이염</span></a><a class="tile same" href="#c-same" title="화농성 및 상세불명의 중이염"><b>H66</b><span>중이염</span></a><a class="tile narrow" href="#c-narrow" title="바이러스성 및 기타 명시된 장감염"><b>A08</b><span>장염</span></a><a class="tile narrow" href="#c-narrow" title="감염성 및 상세불명 기원의 기타 위장염 및 결장염"><b>A09</b><span>장염</span></a><a class="tile same" href="#c-same" title="구내염 및 관련 병변"><b>K12</b><span>구내염</span></a><a class="tile same" href="#c-same" title="기타 비감염성 위장염 및 결장염"><b>K52</b><span>위장염</span></a><a class="tile fewer" href="#c-fewer" title="변비"><b>K590</b><span>변비</span></a><a class="tile same" href="#c-same" title="농가진"><b>L01</b><span>농가진</span></a><a class="tile same" href="#c-same" title="아토피성 피부염"><b>L20</b><span>아토피 피부염</span></a><a class="tile same" href="#c-same" title="기저귀[냅킨]피부염"><b>L22</b><span>기저귀 피부염</span></a><a class="tile same" href="#c-same" title="알레르기성 접촉피부염"><b>L23</b><span>접촉성 피부염</span></a><a class="tile narrow" href="#c-narrow" title="자극물접촉피부염"><b>L24</b><span>접촉성 피부염</span></a><a class="tile same" href="#c-same" title="상세불명의 접촉피부염"><b>L25</b><span>접촉성 피부염</span></a><a class="tile same" href="#c-same" title="기타 피부염"><b>L30</b><span>피부염</span></a><a class="tile same" href="#c-same" title="두드러기"><b>L50</b><span>두드러기</span></a><a class="tile same" href="#c-same" title="성홍열"><b>A38</b><span>성홍열</span></a><a class="tile same" href="#c-same" title="수두"><b>B01</b><span>수두</span></a><a class="tile same" href="#c-same" title="발진을 동반한 엔테로바이러스소수포구내염"><b>B084</b><span>수족구병</span></a><a class="tile same" href="#c-same" title="상세불명 부위의 바이러스감염"><b>B34</b><span>바이러스 감염</span></a><a class="tile same" href="#c-same" title="기침"><b>R05</b><span>기침</span></a><a class="tile same" href="#c-same" title="복부 및 골반 통증"><b>R10</b><span>복통</span></a><a class="tile same" href="#c-same" title="구역 및 구토"><b>R11</b><span>구토</span></a><a class="tile same" href="#c-same" title="기타 및 원인미상의 열"><b>R50</b><span>발열</span></a></div>
+<ul class="legend">
+<li><span class="sw"></span><span><b>같음 34</b>판정·문서·나가는 문장이 12-02와 같아요</span></li>
+<li><span class="sw fewer"></span><span><b>문장 수만 다름 3</b>같은 문서에서 문장을 더 적게 골라요</span></li>
+<li><span class="sw narrow"></span><span><b>더 좁게·빈칸 7</b>틀린 안내는 없지만 빠지는 안내가 있어요</span></li>
+<li><span class="sw wrong"></span><span><b>다른 문서 1</b>사람이 판단할 문서예요</span></li>
+</ul>
+</div>
+<nav class="jump"><a href="#fix">고친 규칙</a><a href="#how">초안이 판정하는 법</a><a href="#c-diff">다른 11개</a><a href="#c-same">같은 34개</a><a href="#next">그래서 다음은</a></nav>
+</div>
+</header>
+
+<section class="band" id="fix">
+<div class="wrap">
+<h2>1차 초안의 실수 7개, 규칙 4개로 6개를 바로잡았어요</h2>
+<p class="lead">1차 초안의 실수는 대부분 <b>병명의 끝 낱말 하나만 제목과 맞은 경우</b>였어요. 고친 규칙마다 실제로 바뀐 코드예요.</p>
+<div class="scroll"><table class="stack cmp"><thead><tr><th>고친 규칙</th><th>1차 초안</th><th>지금</th></tr></thead><tbody>
+<tr><td data-l="고친 규칙"><b>병명에 없는 꾸밈말이 붙은 제목은 다른 병</b><br><small>'지루 피부염'의 '지루', '귀의 통증'의 '귀의'</small></td><td data-l="1차 초안">L23·L24·L25·L30 → 「지루 피부염」<br>R10 복통 → 「귀의 통증 및 분비물」</td><td data-l="지금">L23·L25·L30·R10은 none, <b>12-02와 같음</b><br>L24는 none (12-02는 넓은 문서)</td></tr>
+<tr><td data-l="고친 규칙"><b>본문에서는 '병명은·는·이·가 …'로 설명하는 문장만 인정</b><br><small>지나가는 언급, 병명을 늘어놓은 문장은 세지 않음</small></td><td data-l="1차 초안">'피부염', '통증'이 본문 어딘가에 있으면 같은 병</td><td data-l="지금">「아토피피부염」·「복부초음파검사」 같은 문서가 대신 뽑히지 않아요</td></tr>
+<tr><td data-l="고친 규칙"><b>아이 언급은 요약문·정의·개요·대상별 맞춤 정보·역학에서만</b><br><small>요약문이 아이 이야기면 소아 문서</small></td><td data-l="1차 초안">K590 변비 → 성인 기준 「변비」(5827). 원인 목록 속 '유아의 항문폐쇄증'을 아이 언급으로 셈</td><td data-l="지금">「대변 이상」(5722), <b>12-02와 같은 문서</b></td></tr>
+<tr><td data-l="고친 규칙"><b>후보를 요약문의 설명 문장으로도 찾기</b><br><small>제목에 병명이 없는 문서</small></td><td data-l="1차 초안">「대변 이상」은 제목에 '변비'가 없어 후보가 아니었음</td><td data-l="지금">"변비는 …"으로 설명해 후보가 돼요. J02·A08·A09는 원문이 다른 말을 써서 여전히 못 찾아요</td></tr>
+</tbody></table></div>
+<p class="small">탈락 이유도 검수 시트에 그대로 남아요. 예: "제목 「지루 피부염」의 '지루'는 병명에 없는 말이에요 ('피부염'만 같고 다른 병)"</p>
+</div>
+</section>
+
+<section class="band alt" id="how">
+<div class="wrap">
+<h2>초안은 질문 4개를 공식 자료로 답해요</h2>
+<p class="lead">12-02 검수 기준을 그대로 질문으로 옮겼어요. 답마다 근거가 된 원문을 검수 시트에 붙여요. 근거 글은 <b>심평원 공식 병명</b>과 <b>질병관리청 건강정보 API 원문</b>을 고치지 않고 옮겨요.</p>
+<div class="qs">
+<div class="q"><h3>① 같은 병인가요?</h3><p>문서 제목(괄호 속 다른 이름 포함)에 병명이 한 낱말로 있는지. 없으면 요약문·정의·개요에 '병명은 …'으로 설명하는 문장이 있는지. 더 긴 병명이나 다른 꾸밈말이 붙으면 다른 병</p></div>
+<div class="q"><h3>② 아이에게 맞나요?</h3><p>제목의 '(성인)'·'(소아)', 요약문이 아이 이야기인지, 요약문·정의·개요 등의 아이 언급. 소아 문서가 따로 있으면 그것을 씀. 증상 코드(R)는 아이 언급이 없으면 쓰지 않음</p></div>
+<div class="q"><h3>③ 집에서 할 일이 있나요?</h3><p>가이드와 같은 거르기로 만 5세 보호자에게 나갈 문장이 실제로 있는지</p></div>
+<div class="q"><h3>④ 범위·나이</h3><p>제목에 다른 병이 같이 있거나 본문에서 찾은 문서면 그 병 문장만. 병명이 괄호·본문에만 있고 원문에 'N세 어린이에게 주로'가 있으면 나이 조건</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="c-diff">
+<div class="wrap">
+<h2>12-02와 다른 11개, 왜 다른가</h2>
+
+<div class="gh" id="c-wrong"><span class="sw wrong"></span><h3>다른 문서 (1개)</h3></div>
+<div class="scroll"><table class="stack cmp"><thead><tr><th>코드</th><th>12-02 검수</th><th>초안</th><th>왜 달라졌나</th></tr></thead><tbody><tr><td data-l="코드"><b>J03</b><br><small>급성 편도염</small></td><td data-l="12-02 검수"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5726">5726 인두편도염</a></td><td data-l="초안"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5707">5707 편도염</a></td><td data-l="왜 달라졌나">「편도염」(5707)은 제목이 같고, 집에서 할 일 문장도 14개 나와요(&#x27;물을 충분히 마시고 휴식&#x27;). 12-02에는 편도절제 수술 중심이라 빼고 「인두편도염」(5726)을 골랐어요. 판단이 갈리는 경우예요.</td></tr></tbody></table></div>
+
+<div class="gh" id="c-narrow"><span class="sw narrow"></span><h3>더 좁게 잡거나 비웠어요 (7개)</h3></div>
+<p class="small">틀린 안내가 나가지는 않지만, 12-02에는 있던 안내가 빠져요.</p>
+<div class="scroll"><table class="stack cmp"><thead><tr><th>코드</th><th>12-02 검수</th><th>초안</th><th>왜 달라졌나</th></tr></thead><tbody><tr><td data-l="코드"><b>J02</b><br><small>급성 인두염</small></td><td data-l="12-02 검수"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5726">5726 인두편도염</a></td><td data-l="초안"><span class="v no">none</span> 문서 없음</td><td data-l="왜 달라졌나">요약문으로도 후보를 찾지만, 「인두편도염」(5726) 원문은 &#x27;인두염&#x27;이라는 말을 쓰지 않아 찾을 수 없어요.</td></tr><tr><td data-l="코드"><b>A08</b><br><small>바이러스성 및 기타 명시된 장감염</small></td><td data-l="12-02 검수"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6756">6756 급성 바이러스 위장관염</a></td><td data-l="초안"><span class="v no">none</span> 문서 없음</td><td data-l="왜 달라졌나">「급성 바이러스 위장관염」(6756) 원문은 &#x27;위장관염&#x27;이라고만 써서 &#x27;장염&#x27;으로는 찾을 수 없어요. 제목으로 잡힌 직장염·췌장염·세균성 장염은 모두 다른 병이라 탈락했어요.</td></tr><tr><td data-l="코드"><b>A09</b><br><small>감염성 및 상세불명 기원의 기타 위장염 및 결장염</small></td><td data-l="12-02 검수"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6756">6756 급성 바이러스 위장관염</a></td><td data-l="초안"><span class="v no">none</span> 문서 없음</td><td data-l="왜 달라졌나">A08과 같은 이유예요.</td></tr><tr><td data-l="코드"><b>J05</b><br><small>급성 폐색성 후두염[크룹] 및 후두개염</small></td><td data-l="12-02 검수"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5727">5727 크루프(후두염)</a></td><td data-l="초안"><span class="v">conditional</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5727">5727 크루프(후두염)</a> <b>만 6세 이하만</b></td><td data-l="왜 달라졌나">공식 병명은 &#x27;크룹&#x27;, 문서 제목은 &#x27;크루프&#x27;라 표기가 달라 괄호 속 &#x27;후두염&#x27;으로 찾았고, 원문의 &#x27;6개월~6세 어린이에게 주로&#x27;를 나이 조건으로 붙였어요. 크룹 진단을 받은 만 7세 이상 아이에게는 안내가 나가지 않아요.<div class="ev">시트 근거: ④ 만 6세 이하만 · 요약문: … 6개월~6세 어린이에게 주로 발생합니다.</div></td></tr><tr><td data-l="코드"><b>J30</b><br><small>혈관운동성 및 알레르기성 비염</small></td><td data-l="12-02 검수"><span class="v">broader</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5806">5806 알레르기</a></td><td data-l="초안"><span class="v no">none</span> 문서 없음</td><td data-l="왜 달라졌나">12-02는 알레르기 일반 문서 「알레르기」(5806)를 넓은 문서로 골랐어요. 이 문서에는 &quot;비염은 …&quot;으로 설명하는 문장이 없어 초안은 같은 병으로 보지 않았어요.</td></tr><tr><td data-l="코드"><b>H10</b><br><small>결막염</small></td><td data-l="12-02 검수"><span class="v">conditional</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5266">5266 알레르기결막염</a> <b>알레르기 단서 있을 때</b><br><a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5270">5270 유행각결막염</a> <b>알레르기 단서 없을 때</b></td><td data-l="초안"><span class="v no">none</span> 문서 없음</td><td data-l="왜 달라졌나">&#x27;알레르기 단서가 있으면 5266, 없으면 5270&#x27;은 원문에 없는 기준이라 초안이 만들 수 없어요. 두 문서 모두 &#x27;결막염&#x27;보다 긴 병명이라 빠졌어요.</td></tr><tr><td data-l="코드"><b>L24</b><br><small>자극물접촉피부염</small></td><td data-l="12-02 검수"><span class="v">broader</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5689">5689 자극접촉피부염</a></td><td data-l="초안"><span class="v no">none</span> 문서 없음</td><td data-l="왜 달라졌나">「자극접촉피부염」(5689)은 &#x27;피부염&#x27;보다 긴 병명이라 빠졌어요. 12-02는 원인 물질 피하기·보습 같은 공통 원칙만 쓰는 넓은 문서로 골랐어요.</td></tr></tbody></table></div>
+
+<div class="gh" id="c-fewer"><span class="sw fewer"></span><h3>같은 문서, 문장 수만 달라요 (3개)</h3></div>
+<p class="small">K590은 판정·문서가 같아 35개에 들어가요. J01·J32는 판정 이름(exact ↔ broader)이 달라 35개에 들지 않아요.</p>
+<div class="scroll"><table class="stack cmp"><thead><tr><th>코드</th><th>12-02 검수</th><th>초안</th><th>왜 달라졌나</th></tr></thead><tbody><tr><td data-l="코드"><b>J01</b><br><small>급성 부비동염</small></td><td data-l="12-02 검수"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=1101">1101 비부비동염</a></td><td data-l="초안"><span class="v">broader</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=1101">1101 비부비동염</a><br><small>넣을 말 '부비동염'</small></td><td data-l="왜 달라졌나">제목 「비부비동염」의 &#x27;부비동염&#x27;은 더 긴 낱말이라, 정의의 &quot;부비동염은 …&quot; 문장으로 찾고 넓은 문서로 적었어요. 넓은 문서는 &#x27;부비동염&#x27;이 든 문장만 써서 14문장이 9문장이 돼요.</td></tr><tr><td data-l="코드"><b>J32</b><br><small>만성 부비동염</small></td><td data-l="12-02 검수"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=1101">1101 비부비동염</a></td><td data-l="초안"><span class="v">broader</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=1101">1101 비부비동염</a><br><small>넣을 말 '부비동염'</small></td><td data-l="왜 달라졌나">J01과 같아요. 같은 문서, 14문장 → 9문장이에요.</td></tr><tr><td data-l="코드"><b>K590</b><br><small>변비</small></td><td data-l="12-02 검수"><span class="v">broader</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5722">5722 대변 이상</a><br><small>넣을 말 '변비'</small></td><td data-l="초안"><span class="v">broader</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5722">5722 대변 이상</a><br><small>넣을 말 '변비'</small></td><td data-l="왜 달라졌나">1차 초안은 성인 기준 「변비」(5827)를 골랐는데, 이제 12-02와 같은 「대변 이상」(5722)을 골라요. 요약문이 &quot;변비는 …&quot;으로 설명하고 아기 이야기라 소아 문서로 봤어요. 12-02는 &#x27;개요&#x27; 절도 써서 3문장, 초안은 생활 안내 절만 봐서 1문장이에요.<div class="ev">시트 근거: ② 예 (요약문이 아이 이야기) · 요약문: 아기의 대변은 나이와 먹는 음식에 따라 …</div></td></tr></tbody></table></div>
+</div>
+</section>
+
+<section class="band alt" id="c-same">
+<div class="wrap">
+<h2>같은 34개</h2>
+<p class="lead">판정, 문서, 만 5세 보호자에게 나갈 문장까지 12-02와 똑같아요. 수두(넣을 말 '수두', 뺄 말 '대상포진'), 후두염(만 6세 이하), 폐렴(소아 문서) 같은 까다로운 경우도 같게 나왔어요.</p>
+<details><summary>34개 펼쳐 보기</summary>
+<div class="scroll"><table class="stack sm"><thead><tr><th>코드</th><th>쉬운 병명</th><th>12-02 = 초안</th></tr></thead><tbody><tr><td data-l="코드"><b>J00</b></td><td data-l="쉬운 병명">감기(급성 비인두염)</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5423">5423 감기</a></td></tr><tr><td data-l="코드"><b>J04</b></td><td data-l="쉬운 병명">급성 후두염</td><td data-l="둘 다"><span class="v">conditional</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5727">5727 크루프(후두염)</a> <b>만 6세 이하만</b></td></tr><tr><td data-l="코드"><b>J06</b></td><td data-l="쉬운 병명">감기(급성 상기도 감염)</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5423">5423 감기</a></td></tr><tr><td data-l="코드"><b>J10</b></td><td data-l="쉬운 병명">독감(인플루엔자)</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5232">5232 인플루엔자</a></td></tr><tr><td data-l="코드"><b>J11</b></td><td data-l="쉬운 병명">독감(인플루엔자)</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5232">5232 인플루엔자</a></td></tr><tr><td data-l="코드"><b>J12</b></td><td data-l="쉬운 병명">폐렴(바이러스성)</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5474">5474 폐렴(소아)</a></td></tr><tr><td data-l="코드"><b>J15</b></td><td data-l="쉬운 병명">폐렴(세균성)</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5474">5474 폐렴(소아)</a></td></tr><tr><td data-l="코드"><b>J18</b></td><td data-l="쉬운 병명">폐렴</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5474">5474 폐렴(소아)</a></td></tr><tr><td data-l="코드"><b>J20</b></td><td data-l="쉬운 병명">급성 기관지염</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>J21</b></td><td data-l="쉬운 병명">급성 모세기관지염</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6736">6736 세기관지염</a></td></tr><tr><td data-l="코드"><b>J31</b></td><td data-l="쉬운 병명">만성 비염</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5703">5703 만성비염</a></td></tr><tr><td data-l="코드"><b>J40</b></td><td data-l="쉬운 병명">기관지염</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>J45</b></td><td data-l="쉬운 병명">천식</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6784">6784 천식</a></td></tr><tr><td data-l="코드"><b>H00</b></td><td data-l="쉬운 병명">다래끼</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5265">5265 다래끼와 콩다래끼</a></td></tr><tr><td data-l="코드"><b>H60</b></td><td data-l="쉬운 병명">외이도염</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6873">6873 외이도염</a></td></tr><tr><td data-l="코드"><b>H65</b></td><td data-l="쉬운 병명">중이염(비화농성)</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=3568">3568 중이염</a></td></tr><tr><td data-l="코드"><b>H66</b></td><td data-l="쉬운 병명">중이염(화농성)</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=3568">3568 중이염</a></td></tr><tr><td data-l="코드"><b>K12</b></td><td data-l="쉬운 병명">구내염</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5485">5485 구내염</a></td></tr><tr><td data-l="코드"><b>K52</b></td><td data-l="쉬운 병명">위장염(비감염성)</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>L01</b></td><td data-l="쉬운 병명">농가진</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=2087">2087 농가진</a></td></tr><tr><td data-l="코드"><b>L20</b></td><td data-l="쉬운 병명">아토피 피부염</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6582">6582 아토피피부염</a></td></tr><tr><td data-l="코드"><b>L22</b></td><td data-l="쉬운 병명">기저귀 피부염</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6480">6480 기저귀피부염</a></td></tr><tr><td data-l="코드"><b>L23</b></td><td data-l="쉬운 병명">접촉성 피부염(알레르기성)</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>L25</b></td><td data-l="쉬운 병명">접촉성 피부염</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>L30</b></td><td data-l="쉬운 병명">피부염</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>L50</b></td><td data-l="쉬운 병명">두드러기</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6581">6581 두드러기</a></td></tr><tr><td data-l="코드"><b>A38</b></td><td data-l="쉬운 병명">성홍열</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5317">5317 성홍열</a></td></tr><tr><td data-l="코드"><b>B01</b></td><td data-l="쉬운 병명">수두</td><td data-l="둘 다"><span class="v">broader</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6679">6679 수두와 대상포진</a><br><small>넣을 말 '수두', 뺄 말 '대상포진'</small></td></tr><tr><td data-l="코드"><b>B084</b></td><td data-l="쉬운 병명">수족구병</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6768">6768 수족구병(손발입병)</a></td></tr><tr><td data-l="코드"><b>B34</b></td><td data-l="쉬운 병명">바이러스 감염</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>R05</b></td><td data-l="쉬운 병명">기침</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>R10</b></td><td data-l="쉬운 병명">복통</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>R11</b></td><td data-l="쉬운 병명">구토</td><td data-l="둘 다"><span class="v no">none</span> 문서 없음</td></tr><tr><td data-l="코드"><b>R50</b></td><td data-l="쉬운 병명">발열</td><td data-l="둘 다"><span class="v">exact</span> <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951">6951 소아 발열 대처법</a></td></tr></tbody></table></div>
+</details>
+</div>
+</section>
+
+<section class="band" id="next">
+<div class="wrap">
+<h2>그래서 다음은</h2>
+<div class="two">
+<div>
+<h3>규칙으로 더 하기 어려운 것</h3>
+<ol class="fix">
+<li><b>원문이 다른 말을 쓰는 병</b>'인두염' ↔ 「인두편도염」, '장염' ↔ 「위장관염」. 낱말로는 이을 수 없어요<small>J02·A08·A09</small></li>
+<li><b>넓은 문서를 어디까지 쓸지</b>알레르기 일반 문서, 직업성 손 피부염 문서의 공통 원칙만 쓰는 판단<small>J30·L24</small></li>
+<li><b>문서에서 쓸 절</b>생활 안내 절 말고 '개요'도 쓸지<small>K590</small></li>
+</ol>
+</div>
+<div>
+<h3>사람이 정할 것</h3>
+<ol class="fix">
+<li><b>원문에 없는 조건</b>알레르기 단서로 문서를 나누는 기준<small>H10</small></li>
+<li><b>표기가 다른 같은 병</b>크룹 ↔ 크루프<small>J05</small></li>
+<li><b>판단이 갈리는 문서</b>제목은 같지만 수술 중심인 문서를 쓸지<small>J03</small></li>
+</ol>
+<p class="small" style="margin-top:14px">그래서 지금 방식이 맞아요. 초안은 <code>status: "todo"</code>로만 들어가고 가이드·챗봇은 <code>done</code>만 써요. 사람은 판정을 새로 하지 않고 근거만 확인해요.</p>
+</div>
+</div>
+<p class="small" style="margin-top:28px">1차 초안과 지금 모두 2026-12-10에 <code>scripts/rag/build_kcd_kdca_map.py --compare</code>(브랜치 <code>feat/kcd-kdca-draft-verdicts</code>, 아직 PR 전)를 실제 심평원·질병관리청 API로 받은 같은 공식 병명·원문(포털 공개 문서 673개)으로 돌린 결과예요. 12-02 값은 <code>app/data/kcd_kdca_map.json</code>의 <code>done</code> 줄이에요. 35개는 판정 값과 문서 번호가 같은 것, 34개는 나갈 문장까지 같은 것이에요.</p>
+</div>
+</section>
+</body>
+</html>
