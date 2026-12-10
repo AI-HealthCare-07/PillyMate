@@ -472,7 +472,7 @@ export function RecordsProvider({ children }) {
      * 복약 체크·취소 — 화면에 먼저 반영하고, 서버 처방이면 처방·날짜별로 묶어 저장해요.
      * 저장에 실패하면 그 체크만 이전 상태로 되돌려요(직접 남긴 기록은 화면에만 남아요).
      */
-    const setGiven = (doses, given) => {
+    const setGiven = async (doses, given) => {
       const before = Object.fromEntries(doses.map((d) => [d.key, state.doses[d.key]]));
       setState((prev) => ({ ...prev, doses: { ...prev.doses, ...Object.fromEntries(doses.map((d) => [d.key, given])) } }));
       const groups = new Map();
@@ -483,13 +483,14 @@ export function RecordsProvider({ children }) {
         if (!groups.has(groupKey)) groups.set(groupKey, { prescriptionId, date: d.date, doses: [] });
         groups.get(groupKey).doses.push(d);
       }
-      for (const g of groups.values()) {
-        (async () => {
+      const results = await Promise.all([...groups.values()].map((g) => {
+        return (async () => {
           const items = await Promise.all(
             g.doses.map(async (d) => ({ medication_id: await medicationIdOf(g.prescriptionId, d), slot: d.slot, is_taken: given })),
           );
           if (items.some((item) => !item.medication_id)) throw new Error('약 번호를 찾지 못했어요.');
           await saveDoses(g.prescriptionId, { dose_date: g.date, items });
+          return true;
         })().catch(() => {
           setState((prev) => {
             const next = { ...prev.doses };
@@ -502,8 +503,10 @@ export function RecordsProvider({ children }) {
           // 되돌렸다고 알려 주고, 서버에 실제로 남은 값으로 다시 맞춰요(응답만 실패하고 저장은 됐을 수도 있어서).
           showNotice('복약 체크를 저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');
           server.reload();
+          return false;
         });
-      }
+      }));
+      return results.every(Boolean);
     };
     // 처방 하나의 복용 기간 — 홈·알림(dosesOn)과 같은 기준: 시작일 ≤ 날짜 < 시작일 + 기간
     const courseOfVisit = (visitId) => allCourses.find((c) => c.visitId === visitId) ?? null;
