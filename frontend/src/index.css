@@ -29,3 +29,24 @@
   *, *::before, *::after { animation: none !important; transition: none !important; }
   button:active, [role='button']:active { scale: none !important; }
 }
+
+/* B1 복약 카드 스택 */
+.hs-card{position:relative;display:flex;min-width:0;flex-direction:column;transform-origin:50% 100%;transition:transform .32s cubic-bezier(.2,.8,.2,1),opacity .32s}
+.hs-card>*{flex:1}
+.hs-card[data-pos="0"]{z-index:4}
+.hs-card:not([data-pos="0"]){position:absolute;inset:0}
+.hs-card:not([data-pos="0"])>*{overflow:hidden}
+.hs-card[data-pos="1"]{z-index:3;transform:translateY(11px) scale(.95)}
+.hs-card[data-pos="2"]{z-index:2;transform:translateY(22px) scale(.9)}
+.hs-card[data-pos="3"]{z-index:1;transform:translateY(33px) scale(.85)}
+.hs-card[data-pos="far"]{z-index:0;transform:translateY(33px) scale(.85);opacity:0}
+.hs-card:not([data-pos="0"]){pointer-events:none}
+.hs-card[data-pos="1"]:not(.tuck)>*{background:theme(colors.stack.first)!important;box-shadow:theme(boxShadow.card)!important}
+.hs-card[data-pos="2"]:not(.tuck)>*{background:theme(colors.stack.second)!important;box-shadow:none!important}
+.hs-card[data-pos="3"]:not(.tuck)>*{background:theme(colors.stack.third)!important;box-shadow:none!important}
+.hs-card:not([data-pos="0"]):not(.tuck):not(.untuck)>*>*{visibility:hidden}
+.hs-card.tuck{animation:hs-tuck .5s cubic-bezier(.3,.7,.3,1)}
+.hs-card.untuck{animation:hs-untuck .5s cubic-bezier(.3,.7,.3,1)}
+@keyframes hs-tuck{0%{transform:none;opacity:1;z-index:6}45%{transform:translateX(-62%) rotate(-6deg);opacity:1;z-index:6}55%{transform:translateX(-58%) rotate(-5deg);opacity:1;z-index:0}}
+@keyframes hs-untuck{0%{transform:translateY(33px) scale(.85);z-index:0}45%{transform:translateX(-62%) rotate(-6deg);z-index:0}55%{transform:translateX(-58%) rotate(-5deg);z-index:6}100%{transform:none;z-index:6}}
+@media (prefers-reduced-motion:reduce){.hs-card{transition:none}.hs-card.tuck,.hs-card.untuck{animation:none}}
