@@ -135,7 +135,7 @@ export function ShareScreen({ back, onTab }) {
         <section className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl border border-line bg-surface p-5">
             <span className="text-24" aria-hidden>👨‍👩‍👧</span>
-            <h2 className="mt-2 text-17 font-bold text-brand">정기 보호자</h2>
+            <h2 className="mt-2 text-17 font-bold text-brand">부보호자</h2>
             <p className="mt-1 text-13 text-muted">부모님, 조부모님 등</p>
             <p className="mt-3 text-14">로그인 후 복약 일정과 기록을 함께 관리해요.</p>
             <p className="mt-3 text-13 font-semibold text-brand">초대 링크 + 인증 PIN</p>
@@ -144,7 +144,7 @@ export function ShareScreen({ back, onTab }) {
             <span className="text-24" aria-hidden>📋</span>
             <h2 className="mt-2 text-17 font-bold text-brand">일시적 보호자</h2>
             <p className="mt-1 text-13 text-muted">돌봄 선생님, 베이비시터 등</p>
-            <p className="mt-3 text-14">필요한 복약 정보만 간편하게 공유해요.</p>
+            <p className="mt-3 text-14">공유 링크로 그날의 복약 정보를 확인하고, 먹인 기록을 남길 수 있어요.</p>
             <p className="mt-3 text-13 font-semibold text-brand">복약 정보 공유 링크</p>
           </div>
         </section>
@@ -155,7 +155,7 @@ export function ShareScreen({ back, onTab }) {
           </p>
         ) : (
           <section className={card}>
-            <h2 className="text-17 font-bold">정기 보호자 초대</h2>
+            <h2 className="text-17 font-bold">부보호자 초대</h2>
             <div className="flex flex-col gap-2">
               <p className="text-14 font-semibold">보여 줄 아이</p>
               <ChildPicker items={myChildren} selected={selected} onChange={setSelected} label="보여 줄 아이 고르기" />
