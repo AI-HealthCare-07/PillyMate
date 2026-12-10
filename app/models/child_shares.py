@@ -2,6 +2,7 @@
 
 초대는 보호자 단위로 한 번, 볼 아이는 주보호자가 고른다 (12/8 팀 결정).
 - ChildInvite: 주보호자가 만든 1회용 초대 링크 + 6자리 PIN. 링크 원문 토큰은 SHA-256 해시만, PIN은 HMAC만 저장한다.
+  링크(expires_at, 1시간)와 PIN(pin_expires_at, 10분)은 만료가 따로다. PIN이 지나면 같은 링크에 PIN만 새로 받는다 (12/10).
 - ChildInviteChild: 그 초대로 보여 줄 아이들 (주보호자가 고른 1명 이상).
 - ChildCaregiver: 부보호자가 볼 수 있는 아이 하나 = 한 행. 아이의 주인(동의 주체)은 그대로 Child.guardian 한 명이다.
   주보호자는 나중에 아이를 더하거나 뺄 수 있다. 부보호자 수 제한은 주보호자 한 명당 센다.
@@ -18,7 +19,8 @@ class ChildInvite(models.Model):
     token_hash = fields.CharField(max_length=64, unique=True, description="초대 토큰의 SHA-256 (원문은 저장하지 않음)")
     pin_hash = fields.CharField(max_length=64, description="1회용 PIN 6자리의 HMAC-SHA256 (원문은 저장하지 않음)")
     pin_failed_count = fields.SmallIntField(default=0, description="PIN을 틀린 횟수 (5번이면 이 초대는 못 씀)")
-    expires_at = fields.DatetimeField(description="만료 시각")
+    expires_at = fields.DatetimeField(description="링크 만료 시각")
+    pin_expires_at = fields.DatetimeField(description="PIN 만료 시각 (PIN만 새로 받으면 다시 늘어남)")
     accepted_at = fields.DatetimeField(null=True, description="수락 시각 (1회용: 수락되면 다시 못 씀)")
     accepted_by: fields.ForeignKeyNullableRelation = fields.ForeignKeyField(
         "models.Guardian",

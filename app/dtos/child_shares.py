@@ -53,10 +53,24 @@ class InviteCreateResponse(BaseModel):
     token: str
     invite_url: str
     pin: str
-    expires_at: datetime
+    expires_at: datetime  # 링크 만료 (1시간)
+    pin_expires_at: datetime  # PIN 만료 (10분). 지나면 POST /caregivers/invites/{invite_id}/pin으로 PIN만 새로 받는다
     children: list[SharedChildSummary]
 
-    @field_serializer("expires_at")
+    @field_serializer("expires_at", "pin_expires_at")
+    def _ser(self, value: datetime) -> str:
+        return _kst(value)
+
+
+class InvitePinResponse(BaseModel):
+    """PIN만 새로 받기 응답. 링크는 그대로이고 이전 PIN은 바로 못 쓴다. PIN 원문은 이때 한 번만 내려간다."""
+
+    invite_id: int
+    pin: str
+    pin_expires_at: datetime
+    expires_at: datetime  # 링크 만료 (그대로)
+
+    @field_serializer("pin_expires_at", "expires_at")
     def _ser(self, value: datetime) -> str:
         return _kst(value)
 
@@ -66,10 +80,11 @@ class InviteSummary(BaseModel):
 
     invite_id: int
     created_at: datetime
-    expires_at: datetime
+    expires_at: datetime  # 링크 만료
+    pin_expires_at: datetime  # PIN 만료 (지났으면 PIN만 새로 받기)
     children: list[SharedChildSummary]
 
-    @field_serializer("created_at", "expires_at")
+    @field_serializer("created_at", "expires_at", "pin_expires_at")
     def _ser(self, value: datetime) -> str:
         return _kst(value)
 
