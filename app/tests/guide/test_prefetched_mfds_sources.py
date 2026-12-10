@@ -293,6 +293,29 @@ def test_script_ranks_each_age_band_separately(script):
     assert script.band_ranks(usage, "10~19세", reviewed) == {"B": (1, ""), "C": (2, 1), "A": (3, 2)}
 
 
+def test_script_carries_over_links_only_for_items_without_code(tmp_path, script):
+    """새 표준코드에 성분코드가 빈 품목만 지난 순위표의 연결을 이어받는다. 성분코드가 있으면 새 판을 따른다."""
+    from collections import defaultdict
+
+    links = script.CodeLinks(defaultdict(set), defaultdict(set), defaultdict(set))
+    links.seqs["111101ATB"].add("1")  # 새 판에도 있는 품목
+    links.seq_to_codes["1"].add("111101ATB")
+    links.seqs["222201ATB"].add("3")  # 새 판에서 다른 성분으로 옮겨 간 품목
+    links.seq_to_codes["3"].add("222201ATB")
+    previous = tmp_path / "previous.csv"
+    with previous.open("w", encoding="utf-8", newline="") as f:
+        import csv
+
+        w = csv.DictWriter(f, fieldnames=script.RANKING_FIELDS, restval="")
+        w.writeheader()
+        w.writerow({"주성분코드9": "111101ATB 111102ATB", "품목기준코드": "1 2 3"})
+
+    assert script.carry_over_links(links, previous) == {"2"}
+    assert links.seqs["111101ATB"] == {"1", "2"} and links.seqs["111102ATB"] == {"2"}
+    assert links.seq_to_codes["2"] == {"111101ATB", "111102ATB"}
+    assert links.seq_to_codes["3"] == {"222201ATB"}  # 새 판을 따름
+
+
 def test_script_stops_at_daily_limit_and_quota_response(tmp_path, script):
     book = script.CallBook(tmp_path / "calls.json", {"permit": 1, "dur": 0, "easy": 0})
     url = f"https://example.test/{script.PERMIT_DETAIL}"

@@ -8,7 +8,8 @@
     uv run python scripts/rag/prefetch_mfds_sources.py rank \\
         --usage-zip "~/Downloads/MEDICINE_2025 (2026.11.27.).zip" \\
         --stdcode ~/Downloads/건강보험심사평가원_약가마스터_의약품표준코드_20260831.csv \\
-        --master ~/Downloads/건강보험심사평가원_약가마스터_의약품주성분_20261105.csv
+        --master ~/Downloads/건강보험심사평가원_약가마스터_의약품주성분_20261105.csv \\
+        --previous app/data/pediatric_drug_ranking_2025.csv
    → app/data/pediatric_drug_ranking_2025.csv
 
    - 국민건강보험공단 「의약품 사용통계」(성분 4자리, 10세 단위 연령)에서 0~9세(AGE_G=0)와 10~19세(AGE_G=10)
@@ -17,6 +18,9 @@
      공개 파일은 일부 성분만 담고 있다(2025년 788개). 그 밖의 성분은 순위에 없다.
    - 성분 4자리 아래에 투여경로·제형 묶음(주성분코드 9자리의 ⑦, ⑧⑨)을 붙이고, 묶음마다 허가 품목을 잇는다.
      잇는 길: 주성분코드 → 심평원 약가마스터 표준코드 → (제품코드 → 허가 CSV EDI_CODE의 9자리 숫자) 또는 품목기준코드
+   - --previous(지난 순위표)를 주면, 새 표준코드에서 성분코드(일반명코드)가 빈 품목은 지난 순위표의 연결을 이어받는다.
+     표준코드는 지난 판을 다시 받을 수 없고, 새 판에서 코드만 비고 허가는 살아 있는 품목이 있다
+     (20260831판 → 20261130판에서 미리 받던 107품목). 새 판에 성분코드가 있는 품목은 새 판을 따른다.
    - 검수 문서(status done)가 있는 성분에는 표시를 하고, 그것을 뺀 순위(순위_검수뺌)도 둔다.
 
 2) 원문 받기 (MFDS_API_KEY·DATA_GO_KR_KEY 필요. 키는 출력하지 않는다)
@@ -165,6 +169,24 @@ def read_stdcode(path: Path) -> CodeLinks:
     return links
 
 
+def carry_over_links(links: CodeLinks, previous: Path) -> set[str]:
+    """지난 순위표에서 품목 → 주성분코드9 연결을 이어받는다. 새 표준코드에 성분코드가 없는 품목만. 이어받은 품목을 돌려준다."""
+    carried: set[str] = set()
+    with previous.open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            codes = row.get("주성분코드9", "").split()
+            for seq in row.get("품목기준코드", "").split():
+                if seq in links.seq_to_codes:
+                    continue  # 새 판에 성분코드가 있으면 새 판을 따른다
+                carried.add(seq)
+                for code in codes:
+                    links.seqs[code].add(seq)
+    for code, seqs in links.seqs.items():
+        for seq in seqs & carried:
+            links.seq_to_codes[seq].add(code)
+    return carried
+
+
 def linked_items(codes: list[str], links: CodeLinks, permit: PermitIngredientIndex) -> list[str]:
     """주성분코드들 → 가이드가 고를 수 있는 허가 품목 (허가 CSV에 성분이 있고 취소되지 않은 것).
 
@@ -202,13 +224,16 @@ def band_ranks(
     return out
 
 
-def build_ranking(usage_zip: Path, stdcode: Path, master: Path) -> list[dict[str, Any]]:
+def build_ranking(usage_zip: Path, stdcode: Path, master: Path, previous: Path | None = None) -> list[dict[str, Any]]:
     usage, year = read_usage(usage_zip)
     names: dict[str, dict[str, str]] = {r["일반명코드"]: r for r in read_cp949_rows(master)}
     by_code4: dict[str, list[str]] = defaultdict(list)
     for code9 in names:
         by_code4[code9[:4]].append(code9)
     links = read_stdcode(stdcode)
+    if previous:
+        carried = carry_over_links(links, previous)
+        print(f"지난 순위표에서 연결을 이어받은 품목 {len(carried)}개 (새 표준코드에 성분코드가 없는 품목)")
     reviewed = reviewed_by_code4(links)
     permit = default_permit_index()
 
@@ -472,6 +497,9 @@ def main() -> None:
     r.add_argument("--stdcode", type=Path, required=True, help="심평원 약가마스터 의약품표준코드 CSV")
     r.add_argument("--master", type=Path, required=True, help="심평원 약가마스터 의약품주성분 CSV")
     r.add_argument("--out", type=Path, default=RANKING_PATH)
+    r.add_argument(
+        "--previous", type=Path, help="지난 순위표 CSV. 새 표준코드에서 성분코드가 빈 품목은 이 표의 연결을 이어받는다"
+    )
     f = sub.add_parser("fetch", help="순위표 → 식약처 원문 파일")
     f.add_argument("--ranking", type=Path, default=RANKING_PATH)
     f.add_argument("--top", type=int, default=100, help="검수 문서를 뺀 순위 몇 위까지 (기본 100)")
@@ -486,7 +514,12 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.cmd == "rank":
-        rows = build_ranking(args.usage_zip.expanduser(), args.stdcode.expanduser(), args.master.expanduser())
+        rows = build_ranking(
+            args.usage_zip.expanduser(),
+            args.stdcode.expanduser(),
+            args.master.expanduser(),
+            args.previous.expanduser() if args.previous else None,
+        )
         write_ranking(rows, args.out)
         codes = {r["주성분코드4"] for r in rows}
         items = {s for r in rows for s in r["품목기준코드"].split()}
