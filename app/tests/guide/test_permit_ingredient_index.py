@@ -246,6 +246,48 @@ def test_combination_strength_picks_same_product(combo_strength_index):
     assert _seqs_how(combo_strength_index, "글루코반스정")[1] == "name_strength_unknown"
 
 
+SYMBICORT = "[M1]부데소니드(미분화)|[M2]포르모테롤푸마르산염수화물"
+FOSTER = "[M3]베클로메타손디프로피오네이트|[M4]포르모테롤푸마르산염수화물"
+
+
+@pytest.fixture
+def inhaler_index():
+    return PermitIngredientIndex(
+        [
+            _item("1", "심비코트터부헬러80/4.5마이크로그램", SYMBICORT),
+            _item("2", "심비코트터부헬러160/4.5마이크로그램", SYMBICORT),
+            _item("3", "심비코트터부헬러320/9마이크로그램", SYMBICORT),
+            _item("4", "포스터100/6에이치에프에이", FOSTER),
+            _item("5", "포스터200/6에이치에프에이흡입제", FOSTER),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "seqs"),
+    [
+        ("심비코트터부헬러160/4.5", ["2"]),
+        ("심비코트터부헬러320/9", ["3"]),
+        ("포스터100/6에이치에프에이흡입제", ["4"]),
+        ("포스터200/6에이치에프에이", ["5"]),
+    ],
+)
+def test_unitless_combination_inhaler_is_same_product(inhaler_index, name, seqs):
+    """단위를 뺀 흡입제 이름은 함량 숫자까지 같은 품목만 같은 제품이다. 다른 함량 품목은 섞이지 않는다."""
+    assert _seqs_how(inhaler_index, name) == (seqs, "name")
+
+
+def test_unitless_combination_with_two_items_is_not_same_product():
+    """함량 숫자까지 같은 품목이 둘이면 어느 제품인지 정할 수 없다."""
+    index = PermitIngredientIndex(
+        [
+            _item("1", "포스터100/6에이치에프에이", FOSTER),
+            _item("2", "포스터100/6에이치에프에이흡입제", FOSTER),
+        ]
+    )
+    assert _seqs_how(index, "포스터100/6")[1] == "name_strength_unknown"
+
+
 def test_representative_checks_form_before_strength():
     """함량은 제형 다음에 본다. 귀약 '타리비드이용액0.3%'에 함량만 같은 점안액을 고르지 않는다 (P2 측정 rx_14)."""
     ear = _item("1", "에펙신이용액(오플록사신)", "[M9]오플록사신")

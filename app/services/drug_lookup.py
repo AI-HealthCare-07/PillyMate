@@ -202,6 +202,26 @@ def parse_name(name: str) -> ParsedName:
     return ParsedName(stem=stem, form=form, strength=strength, ingredient=ingredient)
 
 
+# 복합제 함량 숫자: '160/4.5'. 단위는 보지 않는다
+_COMBO_NUMBERS = re.compile(r"\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)+")
+
+
+def combo_key(name: str | None) -> str | None:
+    """복합제 이름 → '함량 숫자까지' 열쇠. 숫자 뒤 단위·글자는 보지 않는다. 복합제 함량이 없으면 None.
+
+    처방에는 단위를 빼고 적은 흡입제 이름이 있다. 이 열쇠로 허가 품목명과 이어 준다:
+    '심비코트터부헬러160/4.5'         ↔ '심비코트터부헬러160/4.5마이크로그램' → '심비코트터부헬러160/4.5'
+    '포스터100/6에이치에프에이흡입제' ↔ '포스터100/6에이치에프에이'         → '포스터100/6'
+    함량 숫자를 모두 넣으므로 함량이 다른 품목('심비코트터부헬러320/9')과는 열쇠가 다르다.
+    """
+    s = PACKAGE_SLASH.split(_nfkc(name or ""), maxsplit=1)[0]
+    s = re.sub(r"\s", "", _strip_brackets(s)[0]).lower()
+    m = _COMBO_NUMBERS.search(s)
+    if not m or m.start() == 0:
+        return None
+    return s[: m.start()] + _strength_text(m.group(0), "")
+
+
 def _unit_key(unit: str | None) -> str | None:
     u = _nfkc(unit or "").strip().lower()
     return u or None
@@ -360,9 +380,12 @@ class DrugIndex:
         self.by_stem: dict[str, list[DrugRecord]] = defaultdict(list)
         self.by_ingredient: dict[str, list[DrugRecord]] = defaultdict(list)
         self.by_edi: dict[str, list[DrugRecord]] = defaultdict(list)
+        self.by_combo: dict[str, list[DrugRecord]] = defaultdict(list)
         for r in records:
             if r.parsed.stem:
                 self.by_stem[r.parsed.stem].append(r)
+            if key := combo_key(r.item_name):
+                self.by_combo[key].append(r)
             ingr = ingredient_combo(r.ingredient) or r.parsed.ingredient  # 이름 괄호와 같은 열쇠
             if ingr:
                 self.by_ingredient[ingr].append(r)
@@ -400,11 +423,13 @@ def _efficacy_text_ok(label: str, efficacy_text: str | None) -> bool:
     return any(w in efficacy_text for w in words)
 
 
-def _gather(index: DrugIndex, p: ParsedName) -> tuple[list[DrugRecord], str]:
-    """후보 모으기: 상표 → 괄호 속 성분 → 상표 한 글자 오타 순서. (후보, 어떻게 모았는지)"""
+def _gather(index: DrugIndex, p: ParsedName, name: str) -> tuple[list[DrugRecord], str]:
+    """후보 모으기: 상표 → 복합제 함량 숫자까지 → 괄호 속 성분 → 상표 한 글자 오타 순서. (후보, 어떻게 모았는지)"""
     cands = list(index.by_stem.get(p.stem, []))
     if cands:
         return cands, "stem"
+    if (key := combo_key(name)) and index.by_combo.get(key):  # 단위를 뺀 복합제 이름: '심비코트터부헬러160/4.5'
+        return list(index.by_combo[key]), "combo"
     if p.ingredient and index.by_ingredient.get(p.ingredient):
         return list(index.by_ingredient[p.ingredient]), "ingredient"
     if len(p.stem) >= 4:
@@ -420,6 +445,19 @@ def _keep(cands: list[DrugRecord], same: Any, unknown: Any) -> tuple[list[DrugRe
     return kept, any(same(c) for c in kept)
 
 
+_STRENGTH_NUMBERS = re.compile(r"[\d./]+")
+
+
+def _same_strength(want: str, have: str | None) -> bool:
+    """함량이 같은지. 단위 없는 함량('500/2.5')은 숫자가 같으면 같다 ('500/2.5mg'와 같고 '500/5mg'와 다르다)."""
+    if have is None:
+        return False
+    if want == have:
+        return True
+    numbers = _STRENGTH_NUMBERS.match(have)
+    return _STRENGTH_NUMBERS.fullmatch(want) is not None and numbers is not None and numbers.group() == want
+
+
 def _narrow(
     cands: list[DrugRecord], p: ParsedName, unit: str | None, chart: str | None
 ) -> tuple[list[DrugRecord], set[str]]:
@@ -428,8 +466,10 @@ def _narrow(
     fam = FORM_FAMILY.get(p.form or "")
     if fam:  # 이름의 제형과 같은 묶음
         checks.append(("form", lambda c: c.form_family == fam, lambda c: c.form_family is None))
-    if p.strength:  # 이름의 함량과 같은 함량
-        checks.append(("strength", lambda c: c.parsed.strength == p.strength, lambda c: c.parsed.strength is None))
+    if p.strength:  # 이름의 함량과 같은 함량. 단위 없이 적은 함량('글루코반스정500/2.5')은 숫자만 비교한다
+        checks.append(
+            ("strength", lambda c: _same_strength(p.strength, c.parsed.strength), lambda c: c.parsed.strength is None)
+        )
     allowed = UNIT_FAMILIES.get(_unit_key(unit) or "")
     if allowed:  # 약봉투의 1회 단위를 쓰는 제형
         checks.append(("unit", lambda c: c.form_family in allowed, lambda c: c.form_family is None))
@@ -476,7 +516,7 @@ def find_by_name(
     p = parse_name(name)
     if not p.stem:
         return Lookup(None, "이름이 비어 있어요")
-    cands, by = _gather(index, p)
+    cands, by = _gather(index, p, name)
     if not cands:
         return Lookup(None, "같은 이름의 품목이 없어요")
 

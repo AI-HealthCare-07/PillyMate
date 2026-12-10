@@ -13,6 +13,7 @@ from app.services.drug_lookup import (
     atc_label,
     class_label,
     clean_printed_class,
+    combo_key,
     efficacy_for,
     find_by_insurance_code,
     find_by_name,
@@ -207,6 +208,58 @@ def test_combination_strength_name_found_by_brand():
     # 함량 없이 적은 처방 이름도 '/' 함량이 있는 허가 품목과 같은 상표로 이어진다
     idx = DrugIndex([DrugRecord("알셉틴듀오정10/20밀리그램(도네페질염산염수화물,메만틴염산염)")])
     assert parse_name("알셉틴듀오정").stem in idx.by_stem
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        ("심비코트터부헬러160/4.5마이크로그램", "심비코트터부헬러160/4.5"),
+        ("심비코트터부헬러160/4.5", "심비코트터부헬러160/4.5"),
+        ("포스터100/6에이치에프에이", "포스터100/6"),
+        ("포스터100/6에이치에프에이흡입제", "포스터100/6"),
+        ("글루코반스정500/2.50밀리그램(메트포르민염산염,글리벤클라미드)", "글루코반스정500/2.5"),
+        ("타이레놀정500mg/1정", None),  # 복합제 함량이 아니다
+        ("지스로맥스정250밀리그램", None),
+    ],
+)
+def test_combo_key(name, key):
+    assert combo_key(name) == key
+
+
+INHALERS = [
+    DrugRecord("심비코트터부헬러80/4.5마이크로그램", atc_code="R03AK07"),
+    DrugRecord("심비코트터부헬러160/4.5마이크로그램", atc_code="R03AK07"),
+    DrugRecord("심비코트터부헬러320/9마이크로그램", atc_code="R03AK07"),
+    DrugRecord("포스터100/6에이치에프에이", atc_code="R03AK08"),
+    DrugRecord("포스터200/6에이치에프에이흡입제", atc_code="R03AK08"),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "item"),
+    [
+        ("심비코트터부헬러160/4.5", "심비코트터부헬러160/4.5마이크로그램"),
+        ("심비코트터부헬러320/9", "심비코트터부헬러320/9마이크로그램"),
+        ("포스터100/6에이치에프에이흡입제", "포스터100/6에이치에프에이"),
+    ],
+)
+def test_unitless_combination_inhaler_found(name, item):
+    """단위를 뺀 흡입제 이름도 함량 숫자까지 같은 품목 하나만 찾는다 (다른 함량 품목은 섞이지 않는다)."""
+    r = find_by_name(DrugIndex(INHALERS), name)
+    assert r.efficacy is not None and r.efficacy.label == atc_label("R03AK07")
+    assert [c.item_name for c in r.candidates] == [item]
+
+
+def test_unitless_combination_strength_matches_numbers():
+    """'글루코반스정500/2.5'처럼 단위 없이 적은 함량은 숫자로 비교한다: 500/2.5mg 품목만 남고 500/5mg은 빠진다."""
+    idx = DrugIndex(
+        [
+            DrugRecord("글루코반스정500/2.5밀리그램", atc_code="A10BD02"),
+            DrugRecord("글루코반스정500/5밀리그램", atc_code="A10BD02"),
+        ]
+    )
+    r = find_by_name(idx, "글루코반스정500/2.5")
+    assert [c.item_name for c in r.candidates] == ["글루코반스정500/2.5밀리그램"]
 
 
 def test_class_name_used_when_number_unknown(index):

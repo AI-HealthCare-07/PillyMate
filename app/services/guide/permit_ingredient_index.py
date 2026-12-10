@@ -15,6 +15,8 @@
   2) 이름 정확히 일치 (normalize_name 후. '밀리그램'은 'mg'로 맞춘다)
      함량도 본다 (narrow_by_strength): 이름과 품목명에 모두 함량이 있으면 정확히 같아야 하고, 한쪽에만 있으면
      함량이 부딪치지 않는 후보가 하나일 때만 같은 제품이다. 아니면 how='name_strength_unknown'(같은 제품 아님)
+     이름이 안 맞으면 복합제 함량 숫자까지만 본다 (drug_lookup.combo_key) — 단위를 뺀 흡입제 이름
+     '심비코트터부헬러160/4.5' → '심비코트터부헬러160/4.5마이크로그램'. 남은 품목이 하나일 때만 같은 제품이다.
   3) 처방 이름 괄호 속 성분 — '몬테루카스트츄정5밀리그램(몬테루카스트나트륨)' → {'몬테루카스트'}
      허가 데이터에 있는 성분 이름일 때만 (OCR 오타·'(내복)'은 버린다)
   4) 이름 앞에 회사명만 붙은 품목 — '돔페리돈현탁액' → '대원돔페리돈현탁액' 등
@@ -38,7 +40,15 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.services.drug_lookup import DRUG_DATA_PATH, FORM_FAMILY, PACKAGE_SLASH, UNIT_WORDS, ingredient_key, parse_name
+from app.services.drug_lookup import (
+    DRUG_DATA_PATH,
+    FORM_FAMILY,
+    PACKAGE_SLASH,
+    UNIT_WORDS,
+    combo_key,
+    ingredient_key,
+    parse_name,
+)
 from app.services.guide.drug_name_normalize import bracket_text, normalize_name
 from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, STRENGTH_UNITS
 
@@ -202,6 +212,7 @@ class PermitIngredientIndex:
         self.by_name: dict[str, list[PermitItem]] = defaultdict(list)
         self.by_ingredients: dict[IngredientSet, list[PermitItem]] = defaultdict(list)
         self.by_stem: dict[str, list[PermitItem]] = defaultdict(list)
+        self.by_combo: dict[str, list[PermitItem]] = defaultdict(list)
         self.known_ingredients: set[str] = set()
         for it in items:
             if not it.ingredients:
@@ -214,6 +225,8 @@ class PermitIngredientIndex:
             key = name_key(it.item_name)
             if key:
                 self.by_name[key].append(it)
+            if combo := combo_key(it.item_name):
+                self.by_combo[combo].append(it)
             stem = brand_stem(it.item_name)
             if len(stem) >= STEM_MIN_LEN:
                 self.by_stem[stem].append(it)
@@ -238,6 +251,12 @@ class PermitIngredientIndex:
         elif key and self.by_name.get(key):
             items, known = narrow_by_strength(name, self.by_name[key])
             how = "name" if known else "name_strength_unknown"
+        elif (combo := combo_key(name)) and self.by_combo.get(combo):
+            # 단위를 뺀 복합제 이름('심비코트터부헬러160/4.5')은 함량 숫자까지 같은 품목으로 찾는다.
+            # 함량 숫자가 모두 같은 품목만 모인다. 숫자 뒤 글자는 보지 않으므로 남은 품목이 하나일 때만 같은 제품이다
+            # ('포스터100/6에이치에프에이'와 '…흡입제'가 둘 다 있으면 어느 제품인지 정하지 않는다)
+            items, known = narrow_by_strength(name, self.by_combo[combo])
+            how = "name" if known and len(items) == 1 else "name_strength_unknown"
         if items and (agreed := _agreed(items)):
             return agreed, items, how
 
