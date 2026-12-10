@@ -96,9 +96,29 @@ def test_min_similarity_drops_far_passages():
     assert [p for _, p in kept] == [NOSE]
 
 
-def test_key_depends_on_title_section_and_text():
-    assert passage_key(NOSE) == passage_key(Passage("other-id", "kdca", NOSE.title, NOSE.section, NOSE.text))
+def test_key_is_document_section_and_text():
+    # 같은 원문의 같은 문단이면 문단 순번(-1, -3)이 달라도 같은 열쇠 (나이 거르기로 순번이 밀려도 다시 계산하지 않게)
+    assert passage_key(NOSE) == passage_key(Passage("K1101-3", "kdca", NOSE.title, NOSE.section, NOSE.text))
     assert passage_key(NOSE) != passage_key(Passage(NOSE.id, "kdca", NOSE.title, "다른 단락", NOSE.text))
+    assert passage_key(NOSE) != passage_key(Passage("K6951-1", "kdca", NOSE.title, NOSE.section, NOSE.text))
+
+
+def test_key_ignores_drug_name_written_on_prescription():
+    """식약처 문단 제목에는 처방전의 약 이름이 들어간다. 표기가 달라도 같은 품목 문단이면 한 번만 저장한다."""
+    text = "밀폐용기, 실온 보관."
+    a = Passage("M199800766-3", "mfds", "코미시럽", "보관", text)
+    b = Passage("M199800766-3", "mfds", "코미 시럽 100mL", "보관", text)
+    c = Passage("M199800766-3", "mfds", "코미시럽 — 같은 성분 다른 제품(코미시럽) 정보", "보관", text)
+    other_item = Passage("M200100163-3", "mfds", "코미시럽", "보관", text)
+    assert passage_key(a) == passage_key(b) == passage_key(c)
+    assert passage_key(a) != passage_key(other_item)
+
+    emb = GramEmbedder()
+    store = memory_store(emb)
+    assert store.ensure([a]) == 1
+    assert store.ensure([b, c]) == 0 and len(emb.embedded) == 1
+    ranked = store.search("보관", [b])
+    assert ranked[0][1] == b  # 돌려주는 문단은 지금 처방의 것(지금 이름)
 
 
 def test_persists_on_disk(tmp_path):

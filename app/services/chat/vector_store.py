@@ -3,7 +3,7 @@
 무엇을 저장하나
 - rag.collect_passages가 지금 처방에 맞춰 거른 문단(용량 숫자·성인·나이 안 맞는 문장을 뺀 것)만 넣는다.
   거르기는 BM25와 같은 곳에서 한 번만 하므로, 벡터 검색이 안전하지 않은 문장을 꺼내 오는 일은 없다.
-- 키는 '제목·단락·본문'의 해시다. 같은 문단은 처방이 달라도 한 번만 임베딩하고 디스크(CHROMA_DIR)에 남겨,
+- 키는 '원문 번호·단락·본문'의 해시다(passage_key). 같은 문단은 처방이 달라도 한 번만 임베딩하고 디스크(CHROMA_DIR)에 남겨,
   서버를 다시 켜도 다시 계산하지 않는다. 처음 보는 문단만 그때 계산해서 넣는다.
 
 어떻게 찾나
@@ -125,7 +125,14 @@ def passage_text(p: Passage) -> str:
 
 
 def passage_key(p: Passage) -> str:
-    return hashlib.sha1(passage_text(p).encode()).hexdigest()
+    """문단 열쇠 = 원문 번호(id 앞부분: 질병관리청 'K6756', 식약처 'M199800766') + 단락 + 본문.
+
+    제목은 넣지 않는다. 식약처 문단 제목에는 처방전에 적힌 약 이름('○○시럽', '… — 같은 성분 다른 제품(△△) 정보')이
+    들어가서, 제목을 넣으면 같은 문단이 이름 표기마다 따로 저장된다. 원문 번호는 표기와 상관없이 같다.
+    임베딩할 글(passage_text)에는 제목이 들어가므로, 같은 열쇠면 처음 저장한 제목으로 계산한 벡터를 함께 쓴다.
+    """
+    doc = p.id.rsplit("-", 1)[0]
+    return hashlib.sha1(f"{doc} {p.section} {p.text}".encode()).hexdigest()
 
 
 class VectorStore:
