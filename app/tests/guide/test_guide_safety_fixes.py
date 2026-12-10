@@ -338,3 +338,253 @@ def test_side_effect_paragraph_is_not_cut_as_list():
 def test_side_effect_paragraph_keeps_serious_words():
     text = "다음 이상사례가 보고되었다. 아나필락시스, 호흡곤란, 소화불량, 속쓰림이 나타날 수 있다."
     assert us.drop_listed_symptoms(text, "아나필락시스, 호흡곤란이 나타나는 경우") == text
+
+
+# ------------------------------------------------------------ PR #152 추가 리뷰 회귀 테스트
+import logging  # noqa: E402
+
+from app.services.guide import generator as gen  # noqa: E402
+from app.services.guide import llm_answer_fixes as lf  # noqa: E402
+from app.services.guide.drug_reference import Match  # noqa: E402
+from app.services.guide.service import generate_guide  # noqa: E402
+
+_CHILD = {"birth_date": "2023-04-02", "allergies": None}
+_RX = {"prescription_id": 1, "prescription_date": "2026-11-12", "diagnosis_user_input": "기침감기"}
+_MED = {
+    "medication_id": 41,
+    "name": "세파클러건조시럽(내복)/60(1)mL/병",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": False,
+    "usage": "식후 30분",
+    "route": "ORAL",
+    "dosage_form": "DRY_SYRUP",
+}
+
+
+def _answer(how=None):
+    return {
+        "summary": "오늘 처방은 약 1가지예요.",
+        "medications": [
+            {
+                "medication_id": 41,
+                "purpose": "처방받은 약",
+                "how_to_give": how or ["정해진 양을 먹이세요."],
+                "cautions": [],
+                "common_side_effects": [],
+                "storage": None,
+                "pharmacist_check_needed": False,
+                "pharmacist_check_reason": None,
+            }
+        ],
+        "home_care_picks": [],
+    }
+
+
+# 리뷰 1: 약봉투 처방(prescription_date 없음)에서 LLM 답이 버려지고 fallback이 되던 문제
+@pytest.mark.parametrize("rx_date", ["2026-11-12", None], ids=["prescription", "pill_bag_no_date"])
+def test_llm_answer_is_used_when_prescription_date_is_missing(rx_date):
+    guide = generate_guide(_CHILD, {**_RX, "prescription_date": rx_date}, [_MED], call_llm=lambda s, u: _answer())
+    assert guide["status"] == "ok"
+
+
+def test_fix_llm_answer_uses_today_when_prescription_date_is_missing():
+    out = lf.fix_llm_answer(_answer(), _CHILD, {**_RX, "prescription_date": None}, [_MED], {}, set())
+    assert out["medications"][0]["medication_id"] == 41
+
+
+def test_fix_failure_is_not_retried_as_llm_failure_and_unfixed_answer_is_not_used(monkeypatch, caplog):
+    """안전 보정이 실패하면 보정 안 된 LLM 답을 쓰지 않고 fallback. LLM을 다시 부르지 않는다 (LLM 실패와 구분)."""
+    from app.services.guide import service
+
+    def broken(*a, **k):
+        raise KeyError("boom")
+
+    monkeypatch.setattr(service, "fix_llm_answer", broken)
+    logging.getLogger("app").addHandler(caplog.handler)  # 'app' 로거는 root로 전달하지 않는다 (app/core/logger.py)
+    calls = []
+
+    def llm(s, u):
+        calls.append(1)
+        return _answer()
+
+    try:
+        guide = generate_guide(_CHILD, _RX, [_MED], call_llm=llm)
+    finally:
+        logging.getLogger("app").removeHandler(caplog.handler)
+    assert guide["status"] == "fallback"
+    assert len(calls) == 1
+    assert "안전 보정" in caplog.text
+
+
+# 리뷰 2: 알레르기 '확인 못 함' 안내가 계열 알레르기 경고에 덮이던 문제
+def test_class_allergy_hit_keeps_unchecked_notice_of_other_allergy(monkeypatch):
+    hit_item = {"text": "세팔로스포린계 항생물질에 과민반응 환자", "kind": "금기", "source": "허가 원문 9"}
+    monkeypatch.setattr(acl, "same_ingredient_hit", lambda a, m: None)
+    monkeypatch.setattr(acl, "class_hit", lambda a, m: hit_item if a == "세팔로스포린" else None)
+    monkeypatch.setattr(acl, "label_items", lambda m: [hit_item])
+    out = {41: (["계란"], gen.UNCHECKED_RULE)}
+    hit, rule = acl.add_label_hits(out, ["계란", "세팔로스포린"], [_MED])[41]
+    reason = f"{rule.heading.format(allergy=', '.join(hit))}: {rule.why.format()}"
+    assert not rule.notice_only and "세팔로스포린계" in rule.caution  # 경고 문장 유지
+    assert "세팔로스포린" in reason and "계란" in reason and "확인하지 못했어요" in reason  # 확인 못 함 안내도 유지
+
+
+def test_class_allergy_without_permit_text_is_reported_unchecked(monkeypatch):
+    """허가 원문이 없어 계열 알레르기를 실제로 확인하지 못한 약은 '확인 못 함' 안내를 붙인다."""
+    monkeypatch.setattr(acl, "same_ingredient_hit", lambda a, m: None)
+    monkeypatch.setattr(acl, "label_items", lambda m: [{"text": "검수 문장", "kind": "주의", "source": "검수 문서 x"}])
+    hit, rule = acl.add_label_hits({}, ["세팔로스포린"], [_MED])[41]
+    assert rule.notice_only and hit == ["세팔로스포린"] and "확인하지 못했어요" in rule.why
+
+
+def test_class_word_alone_does_not_count_as_checked_allergy():
+    assert not gen.is_checked_allergy("세팔로스포린")
+    assert gen.unchecked_allergies(["세팔로스포린", "페니실린"]) == ["세팔로스포린"]
+
+
+# 리뷰 3: 기저질환 허가 문장 연결
+class _Idx:
+    permit = None
+
+    def __init__(self, doc, same_product):
+        self.doc, self.same = doc, same_product
+
+    def find(self, m):
+        return self.doc, Match(41, "x", "fuzzy", key="k", same_product=self.same)
+
+
+def _items_with(monkeypatch, same_product):
+    from app.services.guide import drug_reference as dr
+
+    doc = {
+        "key": "k",
+        "status": "done",
+        "cautions": "열이 나면 진료받아요.",
+        "product_cautions": [{"text": "천식 환자는 먹이기 전에 상담해요.", "source": "x"}],
+    }
+    monkeypatch.setattr(dr, "_default_index", lambda: _Idx(doc, same_product))
+    acl._label_items.cache_clear()
+    try:
+        return [i["text"] for i in acl.label_items({"medication_id": 41, "name": f"x{same_product}"})]
+    finally:
+        acl._label_items.cache_clear()
+
+
+def test_product_cautions_text_is_used_not_dict_repr(monkeypatch):
+    assert _items_with(monkeypatch, True) == ["열이 나면 진료받아요.", "천식 환자는 먹이기 전에 상담해요."]
+
+
+def test_product_cautions_of_other_product_are_not_linked(monkeypatch):
+    assert _items_with(monkeypatch, False) == ["열이 나면 진료받아요."]
+
+
+@pytest.mark.parametrize(
+    ("memo", "want"),
+    [
+        ("기저질환: 간질", ["경련"]),
+        ("기저질환: 간 질환", ["간 질환"]),
+        ("기저질환: 천식, 심장 질환", ["천식", "심장 질환"]),
+    ],
+)
+def test_disease_memo_epilepsy_is_not_liver(memo, want):
+    assert acl.diseases({"symptom_notes": memo}) == want
+
+
+def test_interstitial_pneumonia_is_not_epilepsy(monkeypatch):
+    monkeypatch.setattr(acl, "label_items", lambda m: [{"text": "간질성 폐렴 환자에는 투여하지 말 것", "kind": "금기"}])
+    assert acl.dz_hit("경련", {}) is None
+    monkeypatch.setattr(acl, "label_items", lambda m: [{"text": "간질 환자에는 투여하지 말 것", "kind": "금기"}])
+    assert acl.dz_hit("경련", {}) is not None
+
+
+def test_disease_sentence_does_not_drop_existing_cautions(monkeypatch):
+    item = {"text": "천식 환자에는 투여하지 말 것", "kind": "금기", "source": "허가 원문 9"}
+    monkeypatch.setattr(acl, "label_items", lambda m: [item])
+    cautions = ["가.", "나.", "다.", "라."]
+    guide = {"medications": [{"medication_id": 41, "cautions": list(cautions), "pharmacist_check": {}}]}
+    out = acl.apply_label_followups(guide, {41}, [], [_MED], {"symptom_notes": "기저질환: 천식"})
+    cau = out["medications"][0]["cautions"]
+    assert len(cau) == 4 and cau[0].startswith("식약처 허가정보")
+    assert all(c in " ".join(cau) for c in cautions)  # 기존 문장은 이어 붙여 남는다
+
+
+# 리뷰 4: 처방 숫자 보정
+_TIPS = {"classes": {}, "ingredient_to_class": {}}
+
+
+def _guard(how, med):
+    guide = {"medications": [{"medication_id": 41, "how_to_give": list(how), "cautions": []}], "with_this_medicine": []}
+    return rx_guard(guide, [med], _TIPS, lambda ing, table: [])["medications"][0]["how_to_give"]
+
+
+def test_card_cap_sentence_within_prescription_is_kept():
+    """하루 3회 처방에 '하루 최대 5회까지' 상한 문장은 충돌이 아니다 (compare와 같은 기준)."""
+    how = ["하루 3번 먹여요.", "하루 최대 5회까지만 먹여요."]
+    assert _guard(how, {"medication_id": 41, "daily_count": 3}) == how
+
+
+def test_card_count_sentence_different_from_prescription_is_dropped():
+    how = ["하루 3번 먹여요.", "하루 2번 먹여요."]
+    assert _guard(how, {"medication_id": 41, "daily_count": 3}) == ["하루 3번 먹여요."]
+
+
+def test_card_how_to_give_is_not_left_empty_and_uses_only_prescription_numbers():
+    how = ["하루 2번 먹여요.", "하루 4번 먹여요."]
+    assert _guard(how, {"medication_id": 41, "daily_count": 3, "route": "내복"}) == ["하루 3번, 처방받은 대로 먹여요."]
+
+
+def test_card_how_to_give_replacement_for_as_needed_uses_prescribed_max():
+    how = ["하루 6번까지 먹여요.", "하루 최대 6회 먹여요."]
+    med = {"medication_id": 41, "as_needed": True, "max_daily_count": 4, "route": "내복"}
+    assert _guard(how, med) == ["필요할 때만, 하루 최대 4번까지 처방받은 대로 먹여요."]
+
+
+# 리뷰 5: 보관 기간 조사
+@pytest.mark.parametrize(("dur", "josa"), [("14일", "이"), ("4주", "가"), ("1개월", "이")])
+def test_storage_period_josa(dur, josa):
+    flags = ("original", "airtight", "light", "fridge", "room", "cool", "dry", "no_fridge", "no_freeze", "quality")
+    s = {k: False for k in flags}
+    s.update(temps=[], clauses=[], verbatim=[])
+    s["events"] = [
+        {"kind": "opened", "dur": dur, "verb": "USE", "rel": "after_bad", "fridge": False, "immediate": False}
+    ]
+    assert f"{dur}{josa} 지나면" in ps.render(s)
+
+
+# 리뷰 2 후속: 계열 알레르기 '확인 못 함' 안내가 필요할 때 먹는 약의 간격·최대 횟수 확인 이유를 밀어내지 않는다
+_AS_NEEDED = {
+    "medication_id": 42,
+    "name": "세토펜현탁액(아세트아미노펜)/100(1)mL/병",
+    "daily_count": None,
+    "total_days": 3,
+    "as_needed": True,
+    "max_daily_count": None,
+    "usage": "필요시 (5)mL씩복용(사용)하세요",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+}
+
+
+def _as_needed_answer(s, u):
+    answer = _answer()
+    answer["medications"][0]["medication_id"] = 42
+    return answer
+
+
+@pytest.mark.parametrize("allergy", ["세팔로스포린", "베타락탐"])
+def test_class_allergy_notice_keeps_as_needed_limit_reason(allergy):
+    from app.services.guide.service import AS_NEEDED_LIMIT_REASON, REASON_MAX
+
+    child = {**_CHILD, "allergies": allergy}
+    pc = generate_guide(child, _RX, [_AS_NEEDED], call_llm=_as_needed_answer)["medications"][0]["pharmacist_check"]
+    assert pc["needed"] is True
+    assert allergy in pc["reason"] and acl.CLASS_UNCHECKED_WHY.split(".")[0] in pc["reason"]
+    assert AS_NEEDED_LIMIT_REASON in pc["reason"] and len(pc["reason"]) <= REASON_MAX
+
+
+def test_as_needed_limit_reason_alone_is_unchanged():
+    from app.services.guide.service import AS_NEEDED_LIMIT_REASON
+
+    pc = generate_guide(_CHILD, _RX, [_AS_NEEDED], call_llm=_as_needed_answer)["medications"][0]["pharmacist_check"]
+    assert pc == {"needed": True, "reason": AS_NEEDED_LIMIT_REASON}

@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from app.services.guide.allergy_class_label import apply_label_followups
+from app.services.guide.allergy_class_label import CLASS_UNCHECKED_WHY, apply_label_followups
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.final_guards import apply_final_guards
@@ -50,6 +50,11 @@ from app.services.guide.storage_wording import guide_sentence_storage_words, sto
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
 logger = logging.getLogger(__name__)
+
+
+class GuideFixError(ValueError):
+    """LLM 답의 안전 보정(fix_llm_answer) 실패. generate가 ValueError로 받아 보정 안 된 답 대신 fallback 가이드를 만든다."""
+
 
 # 확정 API·ERD의 코드값 → 가이드 스키마(guide_content.schema.json)의 값
 ROUTE_KO = {"ORAL": "내복", "EXTERNAL": "외용"}
@@ -318,10 +323,21 @@ def generate_guide(
     # 계란·페닐케톤뇨증·과당불내성처럼 식약처 허가정보(첨가제·허가 문장)로 확인하는 알레르기가 있으면 약마다 허가정보를 붙인다
     meds = attach_allergy_facts(meds, allergies)
     answer_llm, confirmed = call_llm, medications
+    fix_failed: list[Exception] = []
 
     def call_llm_with_fixes(system: str, user: str) -> Any:
         # LLM 답의 약 카드 칸을 운영 후처리 전에 코드로 고친다 (핵심 문장·먹이는 방법·약사 확인 조건·금기·부작용 빈도)
-        return fix_llm_answer(answer_llm(system, user), child, prescription, confirmed, references, guessed_ids)
+        # 보정이 실패하면 보정 안 된 답을 쓰지 않는다: generate가 fallback 가이드를 만든다.
+        # 보정 실패는 LLM 실패가 아니고 같은 입력이면 또 실패하므로 LLM을 다시 부르지 않는다 (PR #152 리뷰).
+        if fix_failed:
+            raise GuideFixError("안전 보정이 이미 실패해 LLM을 다시 부르지 않아요") from fix_failed[0]
+        answer = answer_llm(system, user)
+        try:
+            return fix_llm_answer(answer, child, prescription, confirmed, references, guessed_ids)
+        except Exception as e:
+            fix_failed.append(e)
+            logger.exception("LLM 답의 안전 보정이 실패해 그 답을 쓰지 않아요 (LLM 생성 실패 아님)")
+            raise GuideFixError(f"안전 보정 실패: {type(e).__name__}") from e
 
     guide = generate(
         call_llm=call_llm_with_fixes,
@@ -881,13 +897,26 @@ def require_check_for_as_needed_without_limits(guide: dict[str, Any]) -> dict[st
 
     프롬프트도 같은 지시를 하지만 LLM이 켜지 않거나, 이유에 나이 조건을 섞어 코드가 그 이유를 지우면 확인이 꺼졌다.
     LLM이 쓴 다른 이유가 있으면 그대로 두고, 없을 때만 기본 이유를 넣는다.
+    예외: 계열 알레르기 '확인 못 함' 안내만 있으면 두 이유를 함께 둔다 (다른 기존 이유와의 관계는 바꾸지 않음).
     """
     for card in guide.get("medications", []):
         s = card.get("schedule") or {}
         if s.get("type") != "as_needed" or (s.get("min_interval_hours") and s.get("max_daily_count")):
             continue
         check = card.get("pharmacist_check") or {}
-        card["pharmacist_check"] = {"needed": True, "reason": check.get("reason") or AS_NEEDED_LIMIT_REASON}
+        reason = check.get("reason") or AS_NEEDED_LIMIT_REASON
+        if CLASS_UNCHECKED_WHY in reason and AS_NEEDED_LIMIT_REASON not in reason:
+            # 계열 알레르기 '확인 못 함' 안내(PR #152 리뷰로 새로 붙음)가 간격·최대 횟수 확인 이유를 밀어내지 않게 함께 둔다.
+            # 자리가 모자라면 알레르기 안내를 첫 문장까지 줄인다. 그래도 안 되면 알레르기 안내를 그대로 둔다.
+            reason = next(
+                (
+                    joined
+                    for r in _shorter_forms(reason)[:2]
+                    if len(joined := REASON_SEP.join([r, AS_NEEDED_LIMIT_REASON])) <= REASON_MAX
+                ),
+                reason,
+            )
+        card["pharmacist_check"] = {"needed": True, "reason": reason}
     return guide
 
 

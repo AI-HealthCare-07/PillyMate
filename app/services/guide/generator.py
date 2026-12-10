@@ -598,19 +598,16 @@ def allergy_hit_words(allergies: list[str], medications: list[dict]) -> list[str
 
 
 def is_checked_allergy(allergy: str) -> bool:
-    """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등)."""
+    """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등).
+
+    약 계열 낱말('세팔로스포린')만으로는 확인했다고 보지 않는다: 계열은 약마다 허가 원문 문장이 있을 때만 확인하므로,
+    약별로 add_label_hits가 경고 또는 '확인 못 함' 안내를 붙인다 (PR #152 리뷰).
+    """
     return bool(
         any(w in allergy for rule in ALLERGY_RULES for w in rule.words)
         or allergy_ingredients(allergy)
         or categories_of(allergy)
-        or bool(_allergy_class_words(allergy))
     )
-
-
-def _allergy_class_words(allergy: str) -> tuple[str, ...]:
-    from app.services.guide.allergy_class_label import class_words
-
-    return class_words(allergy)
 
 
 ALLERGY_APPLIED = "약 성분 규칙과 식약처 허가정보(첨가제·금기 문장)에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요."

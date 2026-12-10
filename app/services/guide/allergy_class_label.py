@@ -40,7 +40,7 @@ DZ = {
     "천식": r"천식",
     "간 질환": r"간\s*(?:질환|장애|기능\s*(?:장애|이상))|(?:중증의?|심한)\s*간(?=\s*[·,]|\s*질환|\s*장애)",
     "신장 질환": r"신\s*(?:장애|부전|기능\s*(?:장애|저하))|신장\s*(?:질환|장애)",
-    "경련": r"경련|뇌전증|간질",
+    "경련": r"경련|뇌전증|간질(?!성)",  # 간질성 폐렴·방광염은 경련이 아님
     "심장 질환": r"심장\s*(?:질환|장애)|부정맥|심부전",
 }
 CLASS_CAUTION = "등록한 {a} 알레르기와 관련된 금기가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
@@ -50,6 +50,16 @@ SALT = ("염산염", "말레산염", "황산염", "수화물", "나트륨", "칼
 SAME_INGREDIENT_HOWS = ("seq", "code", "name", "name_strength_unknown", "bracket")
 HEAD_RE = re.compile(r"^\s*다음[^:]*말\s*것\.?\s*:\s*")
 MAX_CAUTIONS = 4
+
+
+# 계열 알레르기를 허가 원문으로 확인하지 못한 약의 약사 확인 이유. 짧게: 다른 코드 이유와 80자 안에서 함께 남도록
+CLASS_UNCHECKED_WHY = "허가 문장을 확인하지 못했어요. 약사에게 알려 주세요"
+
+
+def _class_unchecked_rule() -> Any:
+    from app.services.guide import generator as gen
+
+    return gen.UNCHECKED_RULE._replace(why=CLASS_UNCHECKED_WHY)
 
 
 def cut(q: str, n: int = 120) -> str:
@@ -100,11 +110,14 @@ def _label_items(med_key: tuple[tuple[str, str], ...]) -> tuple[dict[str, Any], 
     idx = dr._default_index()
     doc, mt = idx.find(m)
     if doc is not None and mt.method != "none" and doc.get("status") == "done":
-        for fld in ("cautions", "product_cautions"):
+        # 제품별 주의(product_cautions)는 문서가 처방된 그 제품일 때만 (다른 제품 문서의 제품 주의를 걸지 않음, PR #152 리뷰)
+        fields = ("cautions", "product_cautions") if mt.used_as_same_product else ("cautions",)
+        for fld in fields:
             v = doc.get(fld) or []
             for t in re.split(r"(?<=[.다요])\s+", v) if isinstance(v, str) else v:
-                if str(t).strip():
-                    items.append({"text": str(t).strip(), "kind": "주의", "source": f"검수 문서 {doc['key']}"})
+                text = (t.get("text") or "") if isinstance(t, dict) else str(t)  # product_cautions는 {text, …} 목록
+                if text.strip():
+                    items.append({"text": text.strip(), "kind": "주의", "source": f"검수 문서 {doc['key']}"})
     elif idx.permit is not None:
         pre = ur.default_prefetched().items
         _, cands, _ = idx.permit.lookup(m)
@@ -205,7 +218,13 @@ def diseases(prescription: dict[str, Any]) -> list[str]:
     m = re.search(r"기저질환\s*[:：]\s*([^\n.]+)", t)
     if not m:
         return []
-    return [k for k in DZ if k.replace(" 질환", "") in m.group(1) or k in m.group(1)]
+    # 낱말마다 본다. '간질'(경련)·'간질성 폐렴'을 '간' 질환으로 보지 않게 질환 이름 바로 뒤 '질'은 제외 (PR #152 리뷰)
+    words = [w for w in re.split(r"[\s,·/、]+", m.group(1)) if w]
+    return [
+        k
+        for k in DZ
+        if any(re.search(DZ[k], w) or re.search(re.escape(k.replace(" 질환", "")) + r"(?!질)", w) for w in words)
+    ]
 
 
 def add_label_hits(out: dict[int, Any], allergies: list[str], medications: list[dict[str, Any]]) -> dict[int, Any]:
@@ -213,24 +232,52 @@ def add_label_hits(out: dict[int, Any], allergies: list[str], medications: list[
     from app.services.guide import generator as gen
 
     for m in medications:
-        prev = out.get(m["medication_id"])
+        mid = m["medication_id"]
+        prev = out.get(mid)
         if prev and not prev[1].notice_only:
             continue
+        hit: tuple[list[str], Any] | None = None
         for a in allergies:
             if same_ingredient_hit(a, m):
-                out[m["medication_id"]] = ([a], gen.SAME_INGREDIENT_RULE)
+                hit = ([a], gen.SAME_INGREDIENT_RULE)
                 break
             it = class_hit(a, m)
             if it:
                 quote = cut(tn.SECTION_HEAD.sub("", HEAD_RE.sub("", it["text"])))
                 sent = CLASS_CAUTION.format(a=a, quote=quote)
                 why = gen.LABEL_WHY if it["kind"] == "금기" else "식약처 허가정보에 주의로 적혀 있어요"
-                out[m["medication_id"]] = (
-                    [a],
-                    gen.AllergyRule((), frozenset(), (), why, sent.replace("{", "{{").replace("}", "}}")),
-                )
+                hit = ([a], gen.AllergyRule((), frozenset(), (), why, _esc(sent)))
                 break
+        # 계열 알레르기인데 이 약의 허가 원문 문장이 없어 실제로 확인하지 못함 (검수 문서·문서 없음): '확인 못 함' 안내
+        # 다른 앱 규칙(성분 짝·성분 이름·첨가제 분류)으로 확인하는 입력('페니실린')은 그 규칙이 판단하므로 제외
+        unchecked = [
+            a for a in allergies if class_words(a) and not gen.is_checked_allergy(a) and not (hit and a in hit[0])
+        ]
+        if unchecked and any(str(it.get("source", "")).startswith("허가 원문") for it in label_items(m)):
+            unchecked = []  # 허가 원문 문장으로 확인했고 걸리지 않음
+        notices = [prev] if prev else []
+        if unchecked:
+            notices.append((unchecked, _class_unchecked_rule()))
+        if hit:  # 경고가 '확인 못 함' 안내를 지우지 않는다 (PR #152 리뷰): 약사 확인 이유에 함께 남긴다
+            out[mid] = _with_notices(hit, notices)
+        elif notices:
+            out[mid] = _with_notices(notices[0], notices[1:])
     return out
+
+
+def _esc(s: str) -> str:
+    return s.replace("{", "{{").replace("}", "}}")
+
+
+def _with_notices(main: tuple[list[str], Any], notices: list[tuple[list[str], Any]]) -> tuple[list[str], Any]:
+    """main 규칙(경고 또는 안내)에 '확인 못 함' 안내들을 약사 확인 이유로 이어 붙인 규칙. 주의 문장은 main 것 그대로."""
+    if not notices:
+        return main
+    hit, rule = main
+    rest = [f"{r.heading.format(allergy=', '.join(h))}: {r.why.format()}" for h, r in notices]
+    why = "; ".join([rule.why.format(), *rest])
+    heading = rule.heading.format(allergy=", ".join(hit))
+    return hit, rule._replace(why=_esc(why), heading=_esc(heading))
 
 
 def apply_label_followups(  # noqa: C901
@@ -270,7 +317,8 @@ def apply_label_followups(  # noqa: C901
             src = "식약처 허가정보" if it["source"].startswith("허가 원문") else "허가정보 요약(검수 문서)"
             sent = DZ_TAIL.format(q=cut(HEAD_RE.sub("", it["text"])), dz=dz, src=src)
             if sent not in (card.get("cautions") or []):
-                card["cautions"] = [sent, *(card.get("cautions") or [])][:MAX_CAUTIONS]
+                # 맨 앞에 넣고, 4칸을 넘으면 끝 문장들을 이어 붙인다 (기존 주의 문장을 버리지 않음, PR #152 리뷰)
+                card["cautions"] = tn.fit(card.get("cautions") or [], sent, MAX_CAUTIONS)[0]
             pc = card.setdefault("pharmacist_check", {})
             pc["needed"] = True
             pc["reason"] = "; ".join(r for r in dict.fromkeys([f"{dz}: {gen.LABEL_WHY}", pc.get("reason")]) if r)

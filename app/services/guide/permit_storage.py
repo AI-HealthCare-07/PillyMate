@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from app.services.guide.storage_wording import _NO_FRIDGE_CLEAR as NO_FRIDGE
+from app.services.guide.taboo_notice import _josa
 
 NO_FRIDGE_ALSO = re.compile(
     r"냉\s*장\s*(?:보\s*관\s*)?하\s*지\s*않|냉장고에\s*넣지"
@@ -293,7 +294,7 @@ def render(s: dict, route_oral: bool = True) -> str:  # noqa: C901
                 )
             )
         elif ev["rel"] == "after_bad" and dur:
-            body = f"{dur}{'이' if dur[-1] in '월간' else '가'} 지나면 {neg} 마세요"
+            body = f"{dur}{_josa(dur, '이', '가')} 지나면 {neg} 마세요"  # 14일이·4주가 (받침으로 고름)
         elif dur and verb == "보관해요":
             body = ("실온에서 " if ev.get("room") else "") + f"{dur} 동안 보관해요"
         elif dur:

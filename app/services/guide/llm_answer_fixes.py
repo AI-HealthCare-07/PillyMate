@@ -14,7 +14,6 @@ LLM 답 모양이 깨졌으면 손대지 않는다(운영 parse_llm_output이 �
 from __future__ import annotations
 
 import copy
-import datetime as dt
 import json
 import re
 from typing import Any
@@ -46,11 +45,6 @@ SE_RESET = (
     r"(?:효능|연령 금기\(DUR\)|투여 금기|소아|중단 조건|경고|주의\(e약은요\)|보관|흔한 부작용):"
 )
 SE_TOKEN = re.compile(f"(?P<rare>{SE_RARE})|(?P<common>{SE_COMMON})|(?P<reset>{SE_RESET})")
-
-
-def age_months(birth: Any, on: Any) -> int:
-    b, o = dt.date.fromisoformat(str(birth)[:10]), dt.date.fromisoformat(str(on)[:10])
-    return (o.year - b.year) * 12 + (o.month - b.month) - (o.day < b.day)
 
 
 # ---------------------------------------------------------------- 1) 핵심 문장 고정
@@ -326,7 +320,7 @@ def fix_llm_answer(
     guessed_ids: set[int],
 ) -> Any:
     """LLM 원답 → 고친 답 (같은 모양). medications는 확정 MEDICATION 행(정규화 전), references는 LLM이 받은 참고자료."""
-    from app.services.guide import service
+    from app.services.guide import generator, service
 
     if isinstance(raw, str):
         try:
@@ -342,7 +336,8 @@ def fix_llm_answer(
     if not all("medication_id" in m for m in raw["medications"]):
         return raw
     out = copy.deepcopy(raw)
-    months = age_months(child["birth_date"], prescription["prescription_date"])
+    # 운영 generate와 같은 나이: 처방일이 없으면(약봉투) 오늘 기준 (PR #152 리뷰: age_months(..., None)이 ValueError)
+    months = generator.prepare_child(child, prescription.get("prescription_date"))["age_months"]
     raw_meds = {m["medication_id"]: m for m in medications}
     norm_list = [service.normalize_medication(copy.deepcopy(m)) for m in medications]
     norm = {m["medication_id"]: m for m in norm_list}
