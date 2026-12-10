@@ -358,7 +358,8 @@ class TestChildInviteAPI(TestCase):
         wrong = f"{(int(new_pin) + 1) % 10**6:06d}"
         assert "1번 더" in (await accept(token, helper, wrong)).json()["detail"]
         assert (await accept(token, helper, wrong)).status_code == 410  # 링크 하나로 5번까지
-        assert (await renew(invite.id, owner)).status_code == 404  # 잠긴 초대는 링크 바꾸기로만
+        locked = await renew(invite.id, owner)  # 잠긴 초대는 링크 바꾸기로만
+        assert locked.status_code == 404 and "링크 바꾸기" in locked.json()["detail"]
 
         # 남의 초대, 링크가 지난 초대, 수락·취소된 초대
         live = (await create_invite(child_id, owner)).json()

@@ -73,6 +73,10 @@ INVITE_PIN_LOCKED_MESSAGE = (
     f"PIN을 {MAX_PIN_ATTEMPTS}번 틀려서 쓸 수 없는 초대 링크예요. 보호자에게 새 링크를 요청해 주세요."
 )
 INVITE_PIN_EXPIRED_MESSAGE = "PIN 시간이 지났어요. 보호자에게 새 PIN을 요청해 주세요."
+# PIN만 새로 받을 수 없는 초대 (수락·취소·링크 만료·PIN 5번 틀림·남의 초대). 링크 바꾸기로 안내한다 (#144 리뷰)
+PIN_RENEW_NOT_ALLOWED_MESSAGE = (
+    "이 초대는 PIN을 새로 받을 수 없어요. 링크가 만료됐거나 PIN을 5번 틀렸다면 '링크 바꾸기'로 새로 만들어 주세요."
+)
 INVITE_NO_CHILDREN_MESSAGE = "공유할 아이가 더 이상 없어요. 보호자에게 새 링크를 요청해 주세요."
 OWN_CHILD_MESSAGE = "내 아이의 초대 링크는 수락할 수 없어요."
 ALREADY_LINKED_MESSAGE = "이미 공유받고 있는 아이들이에요."
@@ -217,7 +221,7 @@ async def reissue_pin(owner: Guardian, invite_id: int) -> InvitePinResponse:
     async with in_transaction():
         invite = await _pending(owner.id).filter(id=invite_id).select_for_update().first()
         if invite is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PENDING_INVITE_NOT_FOUND_MESSAGE)
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PIN_RENEW_NOT_ALLOWED_MESSAGE)
         invite.pin_hash = hash_pin(invite.token_hash, pin)
         invite.pin_expires_at = min(_pin_deadline(), invite.expires_at)
         await invite.save(update_fields=["pin_hash", "pin_expires_at"])
