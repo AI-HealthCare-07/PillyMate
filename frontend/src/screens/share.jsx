@@ -8,7 +8,7 @@ import { hasValidToken } from '../api/authSession.js';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import {
   MAX_CAREGIVERS, acceptInvite, clearPendingInvite, createInvite, fetchCaregivers, fetchPendingInvites,
-  previewInvite, readInviteToken, reissueInvite, removeCaregiver, revokeInvite, setCaregiverChildren,
+  previewInvite, readInviteToken, reissueInvite, removeCaregiver, renewInvitePin, revokeInvite, setCaregiverChildren,
 } from '../api/childShares.js';
 
 const card = 'flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5';
@@ -24,6 +24,7 @@ function useTimeLeft(expiresAt) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!expiresAt) return undefined;
+    setNow(Date.now()); // PIN을 새로 받으면 바로 다시 계산해요 (예전 시각으로 잠깐 '10:01'처럼 보이지 않게)
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [expiresAt]);
@@ -56,6 +57,48 @@ function ChildPicker({ items, selected, onChange, label }) {
   );
 }
 
+/**
+ * 인증 PIN 상자 — 남은 시간과 함께 보여 줘요. PIN이 지나면 번호 대신 'PIN 새로 받기'를 보여 줘요.
+ * PIN(10분)은 링크(1시간)보다 먼저 끝나요. 받는 사람이 링크를 열었을 때 새로 받아 불러 주면 돼요.
+ */
+function PinBox({ pin, pinExpiresAt, onRenew, onCopy, busy }) {
+  const pinLeft = useTimeLeft(pinExpiresAt);
+  if (!pin || !pinLeft) {
+    return (
+      <div className="flex flex-col items-center gap-2 rounded-xl bg-paper p-4 text-center">
+        <p className="flex items-center gap-1.5 text-14 font-semibold text-ink">
+          <KeyRound size={16} aria-hidden /> 인증 PIN
+        </p>
+        <p className="text-14 text-muted">
+          {pin ? 'PIN 시간(10분)이 지났어요. 링크는 그대로 쓸 수 있어요.' : '받는 사람이 링크를 열면 PIN을 새로 받아 알려 주세요.'}
+        </p>
+        <Button className="h-11" onClick={onRenew} disabled={busy}>PIN 새로 받기</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-xl bg-brand-soft p-4 text-center">
+      <p className="flex items-center gap-1.5 text-14 font-semibold text-brand">
+        <KeyRound size={16} aria-hidden /> 인증 PIN · <span aria-live="off">{pinLeft}</span> 남음
+      </p>
+      <p className="font-mono text-32 font-bold tracking-[0.3em] text-brand" aria-label={`인증 PIN ${pin.split('').join(' ')}`}>
+        {pin}
+      </p>
+      <p className="text-13 text-muted">
+        PIN은 링크와 따로 (전화·문자로) 알려 주세요. 이 화면을 벗어나면 다시 볼 수 없어요. 시간이 지나면 새로 받을 수 있어요.
+      </p>
+      <div className="flex gap-4">
+        <button type="button" className="min-h-11 text-14 font-semibold text-brand underline" onClick={onCopy}>
+          PIN 복사하기
+        </button>
+        <button type="button" className="min-h-11 text-14 text-muted underline" onClick={onRenew} disabled={busy}>
+          PIN 새로 받기
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ================================================================== 주보호자: 초대 만들기·부보호자 관리
 
 export function ShareScreen({ back, onTab }) {
@@ -63,7 +106,8 @@ export function ShareScreen({ back, onTab }) {
   // 공유받은 아이(CAREGIVER)는 다시 공유할 수 없어요. 내가 등록한 아이만 골라요.
   const myChildren = childList.filter((c) => c.role === 'OWNER');
   const [selected, setSelected] = useState([]);
-  const [invite, setInvite] = useState(null); // 방금 만든 초대 { invite_id, invite_url, pin, expires_at, children, qr }
+  const [invite, setInvite] = useState(null); // 방금 만든 초대 { invite_id, invite_url, pin, expires_at, pin_expires_at, children, qr }
+  const [renewed, setRenewed] = useState({}); // 보낸 초대 목록에서 새로 받은 PIN { [invite_id]: { pin, pin_expires_at } }
   const [pending, setPending] = useState([]);
   const [caregivers, setCaregivers] = useState([]);
   const [message, setMessage] = useState('');
@@ -109,6 +153,14 @@ export function ShareScreen({ back, onTab }) {
     await reload();
   });
 
+  // PIN만 새로 받기 — 링크는 그대로예요. 방금 만든 초대면 그 자리에서, 목록의 초대면 그 줄에 보여 줘요.
+  const renewPin = (inviteId) => run(async () => {
+    const { pin, pin_expires_at: pinExpiresAt } = await renewInvitePin(inviteId);
+    if (invite?.invite_id === inviteId) setInvite({ ...invite, pin, pin_expires_at: pinExpiresAt });
+    else setRenewed((prev) => ({ ...prev, [inviteId]: { pin, pin_expires_at: pinExpiresAt } }));
+    setMessage('새 PIN을 받았어요. 이전 PIN은 이제 쓸 수 없어요.');
+  });
+
   const cancelInvite = (inviteId) => run(async () => {
     await revokeInvite(inviteId);
     if (invite?.invite_id === inviteId) setInvite(null);
@@ -152,14 +204,14 @@ export function ShareScreen({ back, onTab }) {
 
             {invite && !timeLeft && (
               <p role="status" className="rounded-xl bg-paper p-4 text-14 text-muted">
-                10분이 지나 이 링크와 PIN은 만료됐어요. <b className="text-ink">링크·PIN 바꾸기</b>를 눌러 새로 받아 주세요.
+                링크 시간(1시간)이 지나 이 링크와 PIN은 만료됐어요. <b className="text-ink">링크·PIN 바꾸기</b>를 눌러 새로 받아 주세요.
               </p>
             )}
 
             {invite && timeLeft && (
               <div className="flex flex-col gap-4 border-t border-line pt-4">
                 <p className="text-14 text-muted">
-                  {namesOf(invite.children)} · <span className="font-semibold text-brand" aria-live="off">{timeLeft}</span> 남음 (10분, 1번만)
+                  {namesOf(invite.children)} · 링크 <span className="font-semibold text-brand" aria-live="off">{timeLeft}</span> 남음 (1번만)
                 </p>
 
                 <input readOnly value={invite.invite_url} aria-label="초대 링크" className="w-full rounded-lg border border-line bg-paper p-3 text-14" />
@@ -167,20 +219,13 @@ export function ShareScreen({ back, onTab }) {
                   <Copy size={18} aria-hidden /> 초대 링크 복사하기
                 </Button>
 
-                <div className="flex flex-col items-center gap-2 rounded-xl bg-brand-soft p-4 text-center">
-                  <p className="flex items-center gap-1.5 text-14 font-semibold text-brand">
-                    <KeyRound size={16} aria-hidden /> 인증 PIN
-                  </p>
-                  <p className="font-mono text-32 font-bold tracking-[0.3em] text-brand" aria-label={`인증 PIN ${invite.pin.split('').join(' ')}`}>
-                    {invite.pin}
-                  </p>
-                  <p className="text-13 text-muted">
-                    PIN은 링크와 따로 (전화·문자로) 알려 주세요. 이 화면을 벗어나면 다시 볼 수 없어요.
-                  </p>
-                  <button type="button" className="min-h-11 text-14 font-semibold text-brand underline" onClick={() => copy(invite.pin, 'PIN')}>
-                    PIN 복사하기
-                  </button>
-                </div>
+                <PinBox
+                  pin={invite.pin}
+                  pinExpiresAt={invite.pin_expires_at}
+                  onRenew={() => renewPin(invite.invite_id)}
+                  onCopy={() => copy(invite.pin, 'PIN')}
+                  busy={busy}
+                />
 
                 <div className="flex flex-col items-center gap-3">
                   <img src={invite.qr} alt="초대 QR코드 (PIN은 들어 있지 않아요)" width="200" height="200" />
@@ -205,14 +250,24 @@ export function ShareScreen({ back, onTab }) {
           <section className={card}>
             <h2 className="text-17 font-bold">아직 수락되지 않은 초대</h2>
             {pending.filter((p) => p.invite_id !== invite?.invite_id).map((p) => (
-              <div key={p.invite_id} className="flex items-center gap-3 border-t border-line pt-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-15 font-semibold">{namesOf(p.children)}</p>
-                  <p className="text-13 text-muted">{formatTime(p.expires_at)}까지</p>
+              <div key={p.invite_id} className="flex flex-col gap-3 border-t border-line pt-3">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-15 font-semibold">{namesOf(p.children)}</p>
+                    <p className="text-13 text-muted">링크 {formatTime(p.expires_at)}까지</p>
+                  </div>
+                  <button type="button" className="min-h-11 text-14 text-danger" onClick={() => cancelInvite(p.invite_id)} disabled={busy}>
+                    취소
+                  </button>
                 </div>
-                <button type="button" className="min-h-11 text-14 text-danger" onClick={() => cancelInvite(p.invite_id)} disabled={busy}>
-                  취소
-                </button>
+                {/* PIN 원문은 다시 볼 수 없어요. 받는 사람이 링크를 열었을 때 새로 받아 알려 줘요. */}
+                <PinBox
+                  pin={renewed[p.invite_id]?.pin}
+                  pinExpiresAt={renewed[p.invite_id]?.pin_expires_at}
+                  onRenew={() => renewPin(p.invite_id)}
+                  onCopy={() => copy(renewed[p.invite_id]?.pin, 'PIN')}
+                  busy={busy}
+                />
               </div>
             ))}
           </section>
@@ -433,7 +488,7 @@ export function InviteScreen() {
 
       <section className={card}>
         <label htmlFor="invite-pin" className="text-17 font-bold">인증 PIN 6자리</label>
-        <p className="text-14 text-muted">초대한 보호자에게 따로 받은 숫자 6자리를 넣어 주세요.</p>
+        <p className="text-14 text-muted">초대한 보호자에게 따로 받은 숫자 6자리를 넣어 주세요. PIN은 받은 뒤 10분 안에 넣어야 해요. 지났으면 보호자에게 새 PIN을 받아 주세요.</p>
         <input
           id="invite-pin"
           inputMode="numeric"

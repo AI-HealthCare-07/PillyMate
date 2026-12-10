@@ -9,7 +9,13 @@
    (아이 이름은 PIN까지 맞혀 수락한 뒤에만 알려 준다)
 3. 부보호자: POST /invites/accept {token, pin} → 고른 아이들이 보인다. 링크는 다시 못 쓴다(1회용)
 4. 주보호자: 부보호자 목록(보여 주는 아이 포함), 보여 줄 아이 바꾸기, 연결 해제, 보내 둔 초대 취소,
-   링크 바꾸기(이전 링크·PIN은 바로 못 쓰고 새 링크·PIN 발급 — 10분이 지났을 때도)
+   PIN만 새로 받기(링크는 그대로, 이전 PIN은 바로 못 씀),
+   링크 바꾸기(이전 링크·PIN은 바로 못 쓰고 새 링크·PIN 발급 — 링크가 만료됐을 때도)
+
+링크와 PIN의 유효 시간은 따로다 (12/10).
+- 링크(expires_at): CHILD_INVITE_EXPIRE_MINUTES(1시간). 미리 보내 두고 받는 사람이 편할 때 열 수 있게.
+- PIN(pin_expires_at): CHILD_INVITE_PIN_EXPIRE_MINUTES(10분). 받는 사람이 링크를 열면 주보호자가 그때 PIN을 새로 받아 불러 준다.
+- PIN을 틀린 횟수는 링크 하나에 쌓인다. PIN을 새로 받아도 0으로 돌아가지 않아, 링크 하나로 5번까지만 맞혀 볼 수 있다.
 5. 부보호자: 아이마다 스스로 공유를 그만 받을 수 있다
 
 부보호자 수 제한(5명)은 주보호자 한 명당 센다 (아이 수와 상관없이 서로 다른 사람 수).
@@ -46,6 +52,7 @@ from app.dtos.child_shares import (
     CaregiverResponse,
     InviteAcceptResponse,
     InviteCreateResponse,
+    InvitePinResponse,
     InvitePreviewResponse,
     InviteSummary,
     SharedChildSummary,
@@ -65,6 +72,7 @@ INVITE_REVOKED_MESSAGE = "취소된 초대 링크예요. 보호자에게 새 링
 INVITE_PIN_LOCKED_MESSAGE = (
     f"PIN을 {MAX_PIN_ATTEMPTS}번 틀려서 쓸 수 없는 초대 링크예요. 보호자에게 새 링크를 요청해 주세요."
 )
+INVITE_PIN_EXPIRED_MESSAGE = "PIN 시간이 지났어요. 보호자에게 새 PIN을 요청해 주세요."
 INVITE_NO_CHILDREN_MESSAGE = "공유할 아이가 더 이상 없어요. 보호자에게 새 링크를 요청해 주세요."
 OWN_CHILD_MESSAGE = "내 아이의 초대 링크는 수락할 수 없어요."
 ALREADY_LINKED_MESSAGE = "이미 공유받고 있는 아이들이에요."
@@ -99,6 +107,7 @@ def invite_url(token: str) -> str:
 def _pending(inviter_id: int):  # type: ignore[no-untyped-def]
     """아직 쓸 수 있는 초대. PIN을 5번 틀려 잠긴 초대는 빼서, 목록에 안 나오고 대기 초대 수(5개)도 차지하지 않는다 (#125 리뷰).
 
+    링크만 살아 있으면 PIN이 지났어도 들어간다 (PIN만 새로 받으면 되니까).
     잠긴 초대도 '링크 바꾸기'(reissue_invite)로는 새로 발급할 수 있다.
     """
     return ChildInvite.filter(
@@ -108,6 +117,10 @@ def _pending(inviter_id: int):  # type: ignore[no-untyped-def]
         expires_at__gt=now(),
         pin_failed_count__lt=MAX_PIN_ATTEMPTS,
     )
+
+
+def _pin_deadline() -> datetime:
+    return now() + timedelta(minutes=config.CHILD_INVITE_PIN_EXPIRE_MINUTES)
 
 
 def _summary(child: Child) -> SharedChildSummary:
@@ -137,14 +150,16 @@ async def _invite_children(invite_id: int, owner_id: int) -> list[Child]:
 
 
 async def _issue(owner: Guardian, children: list[Child]) -> InviteCreateResponse:
-    """새 토큰·PIN으로 초대를 만든다. 트랜잭션 안에서 부른다. 링크·PIN은 CHILD_INVITE_EXPIRE_MINUTES(10분) 동안 쓸 수 있다."""
+    """새 토큰·PIN으로 초대를 만든다. 트랜잭션 안에서 부른다. 링크는 1시간, PIN은 10분 (CHILD_INVITE_*_MINUTES)."""
     token, pin = secrets.token_urlsafe(32), new_pin()
     token_hash = hash_token(token)
+    expires_at = now() + timedelta(minutes=config.CHILD_INVITE_EXPIRE_MINUTES)
     invite = await ChildInvite.create(
         inviter_id=owner.id,
         token_hash=token_hash,
         pin_hash=hash_pin(token_hash, pin),
-        expires_at=now() + timedelta(minutes=config.CHILD_INVITE_EXPIRE_MINUTES),
+        expires_at=expires_at,
+        pin_expires_at=min(_pin_deadline(), expires_at),  # PIN이 링크보다 오래 살지 않게
     )
     await ChildInviteChild.bulk_create([ChildInviteChild(invite_id=invite.id, child_id=c.id) for c in children])
     return InviteCreateResponse(
@@ -153,6 +168,7 @@ async def _issue(owner: Guardian, children: list[Child]) -> InviteCreateResponse
         invite_url=invite_url(token),
         pin=pin,
         expires_at=invite.expires_at,
+        pin_expires_at=invite.pin_expires_at,
         children=[_summary(c) for c in children],
     )
 
@@ -171,7 +187,7 @@ async def create_invite(owner: Guardian, child_ids: list[int]) -> InviteCreateRe
 async def reissue_invite(owner: Guardian, invite_id: int, child_ids: list[int]) -> InviteCreateResponse:
     """링크 바꾸기 — 이전 초대를 취소하고 고른 아이들로 새 링크·PIN을 발급한다 (한 번에, 둘 중 하나만 되는 일 없이).
 
-    아직 수락·취소되지 않은 내 초대만 바꿀 수 있다(10분이 지나 만료된 초대도 된다). 아니면 404.
+    아직 수락·취소되지 않은 내 초대만 바꿀 수 있다(링크가 만료된 초대, PIN을 5번 틀려 잠긴 초대도 된다). 아니면 404.
     """
     children = await _my_children(owner, child_ids)
     if len(await _caregiver_ids(owner.id)) >= MAX_CAREGIVERS_PER_GUARDIAN:
@@ -191,6 +207,25 @@ async def reissue_invite(owner: Guardian, invite_id: int, child_ids: list[int]) 
         return await _issue(owner, children)
 
 
+async def reissue_pin(owner: Guardian, invite_id: int) -> InvitePinResponse:
+    """PIN만 새로 받기 — 링크는 그대로 두고 새 PIN(10분)을 발급한다. 이전 PIN은 바로 못 쓴다.
+
+    링크가 살아 있는 내 초대만 된다(아직 수락·취소 안 됨, 링크 안 지남, PIN 5번 틀려 잠기지 않음). 아니면 404 → 링크 바꾸기.
+    틀린 횟수는 그대로 둔다: 0으로 돌리면 링크를 가진 사람이 PIN을 받을 때마다 5번씩 더 맞혀 볼 수 있다.
+    """
+    pin = new_pin()
+    async with in_transaction():
+        invite = await _pending(owner.id).filter(id=invite_id).select_for_update().first()
+        if invite is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PENDING_INVITE_NOT_FOUND_MESSAGE)
+        invite.pin_hash = hash_pin(invite.token_hash, pin)
+        invite.pin_expires_at = min(_pin_deadline(), invite.expires_at)
+        await invite.save(update_fields=["pin_hash", "pin_expires_at"])
+    return InvitePinResponse(
+        invite_id=invite.id, pin=pin, pin_expires_at=invite.pin_expires_at, expires_at=invite.expires_at
+    )
+
+
 async def list_pending_invites(owner: Guardian) -> list[InviteSummary]:
     invites = await _pending(owner.id).order_by("id")
     return [
@@ -198,6 +233,7 @@ async def list_pending_invites(owner: Guardian) -> list[InviteSummary]:
             invite_id=i.id,
             created_at=i.created_at,
             expires_at=i.expires_at,
+            pin_expires_at=i.pin_expires_at,
             children=[_summary(c) for c in await _invite_children(i.id, owner.id)],
         )
         for i in invites
@@ -280,6 +316,9 @@ async def accept_invite(token: str, pin: str, guardian: Guardian) -> InviteAccep
             invite = _check_usable(await ChildInvite.filter(token_hash=hash_token(token)).select_for_update().first())
             if invite.inviter_id == guardian.id:  # type: ignore[attr-defined]
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=OWN_CHILD_MESSAGE)
+            # PIN이 지났으면 맞는지 보지 않고 거절한다. 틀린 횟수에도 넣지 않는다 (보호자가 PIN만 새로 주면 같은 링크로 된다).
+            if invite.pin_expires_at <= now():
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVITE_PIN_EXPIRED_MESSAGE)
             if hmac.compare_digest(invite.pin_hash, hash_pin(invite.token_hash, pin)):
                 owner, children = await _link(invite, guardian)
             else:
