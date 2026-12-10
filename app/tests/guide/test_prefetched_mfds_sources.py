@@ -254,6 +254,45 @@ def test_script_picks_items_up_to_top_rank(tmp_path, script):
     assert script.items_to_fetch(path, top=2) == ["11", "12", "31"]
 
 
+def test_script_picks_teen_rank_too(tmp_path, script):
+    """10~19세 순위로만 들어오는 성분(0~9세 순위 밖이거나 0~9세 처방이 없음)도 받는다."""
+    path = tmp_path / "ranking.csv"
+    rows = [
+        {"순위": 1, "순위_검수뺌": 1, "10~19세_순위_검수뺌": 5, "투여경로": "내복", "품목기준코드": "11"},
+        {"순위": 9, "순위_검수뺌": 9, "10~19세_순위_검수뺌": 1, "투여경로": "내복", "품목기준코드": "91"},
+        {"순위": 8, "순위_검수뺌": 8, "10~19세_순위_검수뺌": 7, "투여경로": "내복", "품목기준코드": "81"},
+        {"순위": "", "순위_검수뺌": "", "10~19세_순위_검수뺌": 2, "투여경로": "외용", "품목기준코드": "71"},
+        {
+            "순위": "",
+            "순위_검수뺌": "",
+            "10~19세_순위_검수뺌": "",
+            "투여경로": "내복",
+            "품목기준코드": "61",
+        },  # 검수 문서 있음
+    ]
+    with path.open("w", encoding="utf-8", newline="") as f:
+        import csv
+
+        w = csv.DictWriter(f, fieldnames=script.RANKING_FIELDS, restval="")
+        w.writeheader()
+        w.writerows(rows)
+    assert script.items_to_fetch(path, top=2) == ["11", "91", "71"]
+
+
+def test_script_ranks_each_age_band_separately(script):
+    """나이대마다 따로 순위를 매기고, 검수 문서가 있는 성분은 검수뺌 순위를 비운다."""
+    from collections import Counter
+
+    usage = {
+        "A": Counter({"0~9세_out": 100, "10~19세_out": 10}),
+        "B": Counter({"0~9세_out": 50, "10~19세_out": 30}),
+        "C": Counter({"10~19세_out": 20}),  # 10~19세에만 처방
+    }
+    reviewed = {"B": ["문서"]}
+    assert script.band_ranks(usage, "0~9세", reviewed) == {"A": (1, 1), "B": (2, "")}
+    assert script.band_ranks(usage, "10~19세", reviewed) == {"B": (1, ""), "C": (2, 1), "A": (3, 2)}
+
+
 def test_script_stops_at_daily_limit_and_quota_response(tmp_path, script):
     book = script.CallBook(tmp_path / "calls.json", {"permit": 1, "dur": 0, "easy": 0})
     url = f"https://example.test/{script.PERMIT_DETAIL}"
