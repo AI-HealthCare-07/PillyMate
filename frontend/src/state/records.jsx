@@ -351,7 +351,7 @@ function useServerPrescriptionRecords() {
           doses: Object.fromEntries(
             ids.flatMap((childId, i) =>
               doseLogs[i]
-                ? doseLogs[i].map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name, `rx${d.prescription_id}`), d.is_taken])
+                ? doseLogs[i].map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name, `rx${d.prescription_id}`), d])
                 : Object.entries(prev.doses).filter(([key]) => key.startsWith(`${childId}|`)),
             ),
           ),
@@ -454,7 +454,7 @@ export function RecordsProvider({ children }) {
       .filter((g) => visibleIds.has(g.visitId))
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     // 먹였는지 — 이번 방문의 체크 > 서버 체크 기록. 기록이 없으면 안 먹인 것으로 시작해요.
-    const isGiven = (key) => (key in state.doses ? state.doses[key] : key in server.doses ? server.doses[key] : false);
+    const isGiven = (key) => (key in state.doses ? state.doses[key] : key in server.doses ? server.doses[key].is_taken : false);
     // 체크했거나 취소한 기록이 있는지(없으면 '기록 없음')
     const isRecorded = (key) => key in state.doses || key in server.doses;
     /** 서버 약 번호 — 일정에 없으면(이번 방문에 확정하며 새로 넣은 약) 서버 일정, 그다음 처방 상세에서 이름으로 찾아요. */
@@ -490,6 +490,7 @@ export function RecordsProvider({ children }) {
           );
           if (items.some((item) => !item.medication_id)) throw new Error('약 번호를 찾지 못했어요.');
           await saveDoses(g.prescriptionId, { dose_date: g.date, items });
+          server.reload();
           return true;
         })().catch(() => {
           setState((prev) => {
@@ -579,7 +580,10 @@ export function RecordsProvider({ children }) {
       courseOf: courseOfVisit,
       /** 그날 먹일 약 + 먹였는지(given) + 체크 기록이 있는지(recorded — 없으면 '기록 없음') */
       dosesOn: (childId, date) =>
-        scheduledOn(allCourses, childId, date).map((d) => ({ ...d, given: isGiven(d.key), recorded: isRecorded(d.key) })),
+        scheduledOn(allCourses, childId, date).map((d) => ({ ...d, given: isGiven(d.key),
+          recorded: isRecorded(d.key),
+          checkedAt: server.doses[d.key]?.checked_at ?? null,
+          checkedByLabel: server.doses[d.key]?.checked_by_label ?? null })),
       /** dose는 dosesOn이 돌려준 항목 */
       toggleDose: (dose) => setGiven([dose], !dose.given),
       /** group은 groupBySlot 결과 하나 — 다 먹였으면 모두 되돌리고, 아니면 모두 먹인 것으로 */

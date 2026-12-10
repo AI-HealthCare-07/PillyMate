@@ -121,8 +121,6 @@ export function HomeScreen({ go, onTab }) {
   }
 
   const slots = groupBySlot(doses);
-  // 오늘 먹을 약이 두 처방 이상에서 왔는지 — 그럴 때만 처방별로 칸을 나눠요.
-  // 다음 복용 — 배너와 같은 기준(지난 때를 놓쳤으면 다가오는 때)이에요.
   const dosePlan = doseTarget(slots, alarmTimeOf, now);
   const nextSlot = dosePlan?.target.group.slot;
 
@@ -159,7 +157,6 @@ export function HomeScreen({ go, onTab }) {
               <button type="button" onClick={reloadServer} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-14 font-semibold text-ink hover:bg-surface">다시 불러오기</button>
             </div>
           )}
-          {/* 다음 복약 — 아직 먹이지 않은 첫 때와 남은 시간(알림 시각 기준). 모두 먹였으면 아래 카드가 알려 줘요. */}
 
 
           {/* 오늘 먹을 약 — 화면의 핵심. 세이지 계열 */}
@@ -382,22 +379,10 @@ function useNow() {
   return now;
 }
 
-/** [18, 30] → '오후 6:30' */
-const clockText = ([h, m]) => `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(m).padStart(2, '0')}`;
-/** 80 → '1시간 20분' */
-const durationText = (min) => [Math.floor(min / 60) && `${Math.floor(min / 60)}시간`, min % 60 && `${min % 60}분`].filter(Boolean).join(' ') || '1분';
 
-/**
- * 다음 복약 배너 — 오늘 아직 체크하지 않은 때 가운데 지금 볼 때 하나, 남은 시간, 바로 체크하는 버튼.
- * 시각은 그 처방의 알림 시각(alarmTimeOf)이고, 처방이 여럿이면 가장 이른 시각이에요.
- * - 정해진 시각부터 1시간 안: '먹일 시간이에요'
- * - 그 밖에는 다음에 올 때까지 남은 시간
- * - 지난 때를 체크하지 않았으면 '아직 체크하지 않았어요'라고만 알려요. 놓친 약을 지금 먹이라고 하지 않아요
- *   (놓쳤을 때 어떻게 할지는 약마다 달라서 가이드·약사 안내를 따라요).
- * 오늘 약을 모두 체크했으면 보이지 않아요(아래 '오늘 먹을 약' 카드가 알려 줘요).
- */
+/** 복약 예정 시각을 판단하는 기준 */
 const DUE_WINDOW_MIN = 60;
-/** 오늘 체크하지 않은 때 가운데 지금 볼 때(target)와 놓친 때(missed). 배너와 목록의 '다음 복용' 표시가 같이 써요. */
+/** 처방별 알림 시각 중 가장 이른 시각 */
 function earliestSlotTime(g, timeOf) {
   const times = [...new Set(g.doses.map((d) => d.course.visitId))]
     .map((visitId) => timeOf(visitId, g.slot) ?? SLOT_TIME[g.slot] ?? [0, 0]);
@@ -464,6 +449,15 @@ function CardMedRows({ doses, dark, dim }) {
             <span className={`break-words text-15 font-medium ${d.given ? 'line-through' : ''}`}>{d.name}</span>
             {isTopical(d) && <span className="rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">바르는 약</span>}
             <EfficacyBadge med={d} dim={false} />
+            {d.given && d.checkedAt && d.checkedByLabel && (
+              <span className={`basis-full text-13 font-normal ${dark ? 'text-on-brand' : 'text-muted'}`}>
+                {d.checkedByLabel} · {new Date(d.checkedAt).toLocaleTimeString('ko-KR', {
+                  hour: 'numeric',
+                  minute: '2-digit',
+                  timeZone: 'Asia/Seoul',
+                })}
+              </span>
+            )}
           </span>
           <span className={`max-w-[40%] shrink-0 break-words text-right text-14 font-semibold ${dark ? 'text-on-brand' : 'text-ink'}`}>{d.dose}</span>
         </li>
@@ -553,7 +547,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             className={`mt-auto flex min-h-12 items-center justify-center gap-1.5 rounded-xl text-16 font-bold ${
               dark ? 'bg-surface text-brand' : late ? 'bg-brand text-on-brand' : 'text-brand ring-1 ring-inset ring-line'}`}>
             <Check size={18} strokeWidth={3} aria-hidden />
-            {multi ? '다 먹였어요' : '먹였어요'}
+            {!now && !late ? (multi ? '미리 다 먹였어요' : '미리 먹였어요') : multi ? '다 먹였어요' : '먹였어요'}
           </button>
         </>
       )}
@@ -577,7 +571,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
 
   // dir: 1 = 다음(맨 앞 카드가 맨 뒤로), -1 = 이전(맨 뒤 카드가 맨 앞으로), 0 = 탭·점으로 바로 가기
   const go = (to, dir = 0, afterSave = false) => {
-    if (fly || (lock.current && !afterSave)) return;
+    if (n < 2 || fly || (lock.current && !afterSave)) return;
     const next = ((to % n) + n) % n;
     if (next === index) return;
     if (dir && !reduce) setFly({ slot: slots[dir === 1 ? index : next].slot, dir, key: Date.now() });
@@ -609,9 +603,9 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
           <span id="today-meds" role="heading" aria-level={2} className="whitespace-nowrap text-18 font-bold text-brand">오늘 먹을 약</span>
           <span className="whitespace-nowrap text-13 font-semibold text-muted">{doneCount} / {n} 먹였어요</span>
         </p>
-        <button type="button" aria-label="이전 먹는 때" disabled={n < 2 || saving || Boolean(fly)} onClick={() => go(index - 1, -1)}
+        <button type="button" aria-label="이전 먹는 때" aria-disabled={n < 2 || saving || Boolean(fly)} onClick={() => go(index - 1, -1)}
           className="flex size-11 items-center justify-center rounded-full bg-surface text-ink ring-1 ring-inset ring-line"><ChevronLeft size={20} aria-hidden /></button>
-        <button type="button" aria-label="다음 먹는 때" disabled={n < 2 || saving || Boolean(fly)} onClick={() => go(index + 1, 1)}
+        <button type="button" aria-label="다음 먹는 때" aria-disabled={n < 2 || saving || Boolean(fly)} onClick={() => go(index + 1, 1)}
           className="flex size-11 items-center justify-center rounded-full bg-surface text-ink ring-1 ring-inset ring-line"><ChevronRight size={20} aria-hidden /></button>
       </div>
 

@@ -1,0 +1,399 @@
+"""복약 돌보미 복약 공유 서비스."""
+
+import hmac
+import secrets
+from datetime import datetime, timedelta
+
+from fastapi import HTTPException
+from tortoise.transactions import in_transaction
+
+from app.core import config
+from app.dtos.temporary_shares import (
+    TemporaryShareCreateRequest,
+    TemporaryShareCreateResponse,
+    TemporarySharePinRequest,
+    TemporaryShareSessionResponse,
+    TemporaryShareSummary,
+)
+from app.models.children import Child
+from app.models.medications import Medication
+from app.models.temporary_shares import TemporaryShare
+from app.services.child_shares import hash_pin, hash_token, new_pin
+from app.services.medication_alarms import (
+    ALARM_STATUSES,
+    course_start,
+    scheduled_slots,
+)
+
+MAX_ACTIVE_LINKS = 5
+LINK_HOURS = 24
+
+
+def now():
+    return datetime.now(tz=config.TIMEZONE)
+
+
+def to_summary(share: TemporaryShare):
+    return TemporaryShareSummary(
+        share_id=share.id,
+        child_id=share.child_id,
+        label=share.label,
+        share_date=share.share_date,
+        created_at=share.created_at,
+        expires_at=share.expires_at,
+        revoked_at=share.revoked_at,
+        last_used_at=share.last_used_at,
+    )
+
+
+async def validate_share_items(child_id, data):
+    items = []
+    seen = set()
+
+    for item in data.items:
+        key = (item.medication_id, item.slot)
+        if key in seen:
+            continue
+
+        medication = (
+            await Medication.filter(
+                id=item.medication_id,
+                prescription__child_id=child_id,
+            )
+            .prefetch_related("prescription")
+            .first()
+        )
+
+        if medication is None or medication.as_needed:
+            raise HTTPException(422, "공유할 수 없는 약이에요.")
+
+        prescription = medication.prescription
+
+        if prescription.status not in ALARM_STATUSES:
+            raise HTTPException(422, "확정된 처방만 공유할 수 있어요.")
+
+        start = course_start(prescription)
+        end = start + timedelta(days=int(medication.total_days or 0) - 1)
+
+        if not start <= data.share_date <= end:
+            raise HTTPException(422, "복용 기간이 아닌 약이에요.")
+
+        if item.slot not in scheduled_slots(medication):
+            raise HTTPException(422, "올바르지 않은 복약 시간대예요.")
+
+        items.append(item.model_dump())
+        seen.add(key)
+    return items
+
+
+async def create_share(
+    child_id: int,
+    guardian_id: int,
+    data: TemporaryShareCreateRequest,
+):
+    current = now()
+
+    if data.share_date != current.date():
+        raise HTTPException(422, "오늘의 복약 정보만 공유할 수 있어요.")
+
+    label = data.label.strip()
+    if not label:
+        raise HTTPException(422, "보호자 이름표를 입력해 주세요.")
+
+    async with in_transaction():
+        child = (
+            await Child.filter(
+                id=child_id,
+                guardian_id=guardian_id,
+            )
+            .select_for_update()
+            .first()
+        )
+
+        if child is None:
+            raise HTTPException(404, "아이를 찾을 수 없어요.")
+
+        count = await TemporaryShare.filter(
+            child_id=child_id,
+            revoked_at__isnull=True,
+            expires_at__gt=current,
+        ).count()
+
+        if count >= MAX_ACTIVE_LINKS:
+            raise HTTPException(
+                409,
+                "공유 링크는 아이당 최대 5개까지 만들 수 있어요.",
+            )
+
+        items = await validate_share_items(child_id, data)
+
+        token = secrets.token_urlsafe(32)
+        token_digest = hash_token(token)
+        pin = new_pin()
+
+        share = await TemporaryShare.create(
+            child_id=child_id,
+            created_by_id=guardian_id,
+            label=label,
+            token_hash=token_digest,
+            pin_hash=hash_pin(token_digest, pin),
+            items=items,
+            share_date=data.share_date,
+            expires_at=current + timedelta(hours=LINK_HOURS),
+        )
+
+    base = config.FRONTEND_BASE_URL.rstrip("/")
+
+    return TemporaryShareCreateResponse(
+        **to_summary(share).model_dump(),
+        share_url=f"{base}/share/temporary#{token}",
+        pin=pin,
+    )
+
+
+async def list_shares(child_id: int, guardian_id: int):
+    if not await Child.exists(
+        id=child_id,
+        guardian_id=guardian_id,
+    ):
+        raise HTTPException(404, "아이를 찾을 수 없어요.")
+
+    shares = await TemporaryShare.filter(
+        child_id=child_id,
+    ).order_by("-created_at")
+
+    return [to_summary(share) for share in shares]
+
+
+async def revoke_share(
+    child_id: int,
+    guardian_id: int,
+    share_id: int,
+):
+    updated = await TemporaryShare.filter(
+        id=share_id,
+        child_id=child_id,
+        child__guardian_id=guardian_id,
+        revoked_at__isnull=True,
+    ).update(
+        revoked_at=now(),
+        session_token_hash=None,
+    )
+
+    if not updated:
+        raise HTTPException(404, "공유 링크를 찾을 수 없어요.")
+
+
+MAX_PIN_ATTEMPTS = 5
+
+
+def validate_active_share(share):
+    if share is None:
+        raise HTTPException(404, "유효하지 않은 공유 링크예요.")
+
+    if share.revoked_at is not None or share.expires_at <= now():
+        raise HTTPException(410, "만료되거나 해제된 공유 링크예요.")
+
+
+async def authenticate_pin(data: TemporarySharePinRequest):
+    failed = False
+
+    async with in_transaction():
+        share = (
+            await TemporaryShare.filter(
+                token_hash=hash_token(data.token),
+            )
+            .select_for_update()
+            .first()
+        )
+
+        validate_active_share(share)
+
+        if share.pin_attempts >= MAX_PIN_ATTEMPTS:
+            raise HTTPException(429, "PIN 인증이 잠겼어요.")
+
+        if share.pin_used_at is not None:
+            raise HTTPException(409, "이미 사용된 PIN이에요.")
+
+        expected = hash_pin(share.token_hash, data.pin)
+
+        if not hmac.compare_digest(expected, share.pin_hash):
+            share.pin_attempts += 1
+            await share.save(update_fields=["pin_attempts"])
+            failed = True
+        else:
+            session_token = secrets.token_urlsafe(32)
+            share.session_token_hash = hash_token(session_token)
+            share.pin_used_at = now()
+            share.last_used_at = now()
+            await share.save(
+                update_fields=[
+                    "session_token_hash",
+                    "pin_used_at",
+                    "last_used_at",
+                ]
+            )
+
+    if failed:
+        raise HTTPException(401, "PIN 번호가 올바르지 않아요.")
+
+    return TemporaryShareSessionResponse(
+        share_id=share.id,
+        session_token=session_token,
+        expires_at=share.expires_at,
+    )
+
+
+async def get_session_share(session_token: str):
+    share = await TemporaryShare.filter(
+        session_token_hash=hash_token(session_token),
+    ).first()
+
+    validate_active_share(share)
+
+    share.last_used_at = now()
+    await share.save(update_fields=["last_used_at"])
+
+    return share
+
+
+async def update_shared_dose(data):
+    from app.dtos.medication_doses import DoseCheckRequest
+    from app.services.medication_doses import save_doses
+
+    async with in_transaction():
+        share = (
+            await TemporaryShare.filter(
+                id=data.share_id,
+                session_token_hash=hash_token(data.session_token),
+            )
+            .select_for_update()
+            .first()
+        )
+
+        validate_active_share(share)
+
+        if share.share_date != now().date():
+            raise HTTPException(410, "오늘의 복약 공유 링크를 다시 받아 주세요.")
+
+        allowed = any(item["medication_id"] == data.medication_id and item["slot"] == data.slot for item in share.items)
+
+        if not allowed:
+            raise HTTPException(403, "공유되지 않은 복약 항목이에요.")
+
+        medication = (
+            await Medication.filter(
+                id=data.medication_id,
+                prescription__child_id=share.child_id,
+                as_needed=False,
+            )
+            .prefetch_related("prescription")
+            .first()
+        )
+
+        if medication is None:
+            raise HTTPException(404, "약을 찾을 수 없어요.")
+
+        request = DoseCheckRequest(
+            dose_date=share.share_date,
+            items=[
+                {
+                    "medication_id": data.medication_id,
+                    "slot": data.slot,
+                    "is_taken": data.is_taken,
+                }
+            ],
+        )
+
+        result = await save_doses(
+            medication.prescription,
+            request,
+            share_id=share.id,
+            actor_label=share.label,
+        )
+
+        share.last_used_at = now()
+        await share.save(update_fields=["last_used_at"])
+
+        return result
+
+
+async def get_shared_detail(session_token: str, share_id: int):
+    from app.dtos.temporary_shares import (
+        TemporaryShareDetailResponse,
+        TemporaryShareMedicationResponse,
+    )
+    from app.models.medication_dose_logs import MedicationDoseLog
+
+    share = await TemporaryShare.filter(id=share_id, session_token_hash=hash_token(session_token)).first()
+
+    validate_active_share(share)
+
+    if share.share_date != now().date():
+        raise HTTPException(410, "오늘의 복약 공유 링크를 다시 받아 주세요.")
+
+    items = []
+
+    for item in share.items:
+        medication = (
+            await Medication.filter(
+                id=item["medication_id"],
+                prescription__child_id=share.child_id,
+                as_needed=False,
+            )
+            .prefetch_related("prescription")
+            .first()
+        )
+
+        if medication is None:
+            continue
+
+        prescription = medication.prescription
+        start = course_start(prescription)
+        end = start + timedelta(days=int(medication.total_days or 0) - 1)
+
+        if (
+            prescription.status not in ALARM_STATUSES
+            or not start <= share.share_date <= end
+            or item["slot"] not in scheduled_slots(medication)
+        ):
+            continue
+
+        log = (
+            await MedicationDoseLog.filter(
+                medication_id=medication.id,
+                dose_date=share.share_date,
+                slot=item["slot"],
+            )
+            .prefetch_related("checked_by_guardian")
+            .first()
+        )
+
+        actor = None
+
+        if log:
+            actor = log.checked_by_label
+            if not actor and log.checked_by_guardian_id:
+                actor = "보호자"
+
+        items.append(
+            TemporaryShareMedicationResponse(
+                medication_id=medication.id,
+                prescription_id=medication.prescription_id,
+                medication_name=medication.name,
+                dose_per_time=medication.dose_per_time,
+                unit=medication.unit,
+                slot=item["slot"],
+                is_taken=log.is_taken if log else False,
+                checked_at=log.checked_at if log else None,
+                checked_by_label=actor,
+            )
+        )
+
+    return TemporaryShareDetailResponse(
+        child_name="아이",
+        label=share.label,
+        share_date=share.share_date,
+        expires_at=share.expires_at,
+        items=items,
+    )

@@ -1,3 +1,5 @@
+import { TemporaryShareManage, TemporaryShareCreate } from './temporaryShare.jsx';
+import { useRecords } from '../state/records.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle, Copy, KeyRound, Mail, UserRound, Users } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -60,6 +62,9 @@ function ChildPicker({ items, selected, onChange, label }) {
 
 export function ShareScreen({ back, onTab }) {
   const { childList } = useSelectedChild();
+  const records = useRecords();
+  const [temporaryChildId, setTemporaryChildId] = useState('');
+  const [temporaryCreating, setTemporaryCreating] = useState(false);
   // 공유받은 아이(CAREGIVER)는 다시 공유할 수 없어요. 내가 등록한 아이만 골라요.
   const myChildren = childList.filter((c) => c.role === 'OWNER');
   const [selected, setSelected] = useState([]);
@@ -142,7 +147,7 @@ export function ShareScreen({ back, onTab }) {
           </div>
           <div className="rounded-2xl border border-line bg-surface p-5">
             <span className="text-24" aria-hidden>📋</span>
-            <h2 className="mt-2 text-17 font-bold text-brand">일시적 보호자</h2>
+            <h2 className="mt-2 text-17 font-bold text-brand">복약 돌보미</h2>
             <p className="mt-1 text-13 text-muted">돌봄 선생님, 베이비시터 등</p>
             <p className="mt-3 text-14">공유 링크로 그날의 복약 정보를 확인하고, 먹인 기록을 남길 수 있어요.</p>
             <p className="mt-3 text-13 font-semibold text-brand">복약 정보 공유 링크</p>
@@ -245,6 +250,51 @@ export function ShareScreen({ back, onTab }) {
             <CaregiverRow key={person.guardian_id} person={person} myChildren={myChildren} busy={busy} run={run} reload={reload} setMessage={setMessage} />
           ))}
         </section>
+        {myChildren.length > 0 && (
+          <section className={card}>
+            <h2 className="text-17 font-bold text-brand">
+              복약 돌보미
+            </h2>
+
+            {temporaryCreating ? (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => setTemporaryCreating(false)}
+                >
+                  관리 화면으로 돌아가기
+                </Button>
+                <TemporaryShareCreate
+                  children={myChildren}
+                  records={records}
+                />
+              </>
+            ) : (
+              <>
+                <label className="text-14 font-semibold">
+                  공유할 아이
+                  <select
+                    value={temporaryChildId || myChildren[0]?.id || ''}
+                    onChange={(e) => setTemporaryChildId(e.target.value)}
+                    className="mt-2 min-h-11 w-full rounded-xl border border-line bg-surface p-3"
+                  >
+                    {myChildren.map((child) => (
+                      <option key={child.id} value={child.id}>
+                        {child.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <TemporaryShareManage
+                  childName={myChildren.find(c => String(c.id) === String(temporaryChildId || myChildren[0]?.id))?.name}
+                  childId={temporaryChildId || myChildren[0]?.id}
+                  onCreate={() => setTemporaryCreating(true)}
+                />
+              </>
+            )}
+          </section>
+        )}
       </Body>
     </AppShell>
   );
