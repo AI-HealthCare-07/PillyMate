@@ -5,11 +5,12 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 from tortoise.timezone import now
 
+from app.core import config
 from app.models.guardian_consents import GuardianConsent, GuardianConsentItem
 from app.models.guardians import Guardian
 from app.models.signup_email_codes import SignupEmailCode
 from app.services.child_shares import hash_token
-from app.services.signup_verification import SIGNUP_VERIFICATION_REQUIRED_MESSAGE
+from app.services.signup_verification import SIGNUP_VERIFICATION_REQUIRED_MESSAGE, TERMS_CHANGED_MESSAGE
 from app.tests.auth_apis.helpers import (
     SEND,
     URL,
@@ -133,12 +134,42 @@ class TestSignupVerificationAPI(TestCase):
         consents = await GuardianConsent.filter(guardian_id=guardian_id).order_by("item")
         assert {c.item for c in consents} == {GuardianConsentItem.TERMS, GuardianConsentItem.PRIVACY}
         assert len(consents) == 2
-        assert {c.version for c in consents} == {"test"}
+        versions = {c.item: c.version for c in consents}
+        assert versions == {
+            GuardianConsentItem.TERMS: config.SIGNUP_TERMS_VERSION,
+            GuardianConsentItem.PRIVACY: config.SIGNUP_PRIVACY_VERSION,
+        }
         assert len({c.agreed_at for c in consents}) == 1  # 같은 시각
         assert all(before - timedelta(seconds=1) <= c.agreed_at <= after + timedelta(seconds=1) for c in consents)
         assert all(c.withdrawn_at is None for c in consents)
-        row = await SignupEmailCode.get(token_hash=hash_token(str(payload["email_verification_token"])))
-        assert row.token_used_at is not None
+
+    async def test_signup_deletes_that_emails_code_rows(self) -> None:
+        # 가입하면 그 이메일의 인증 줄(쓴 토큰 줄, 예전 번호 줄)을 모두 지운다. 다른 이메일 줄은 그대로.
+        await SignupEmailCode.create(email="clean@example.com", salt="s", code_hash="h", expires_at=now())
+        await SignupEmailCode.create(email="other@example.com", salt="s", code_hash="h", expires_at=now())
+        payload = await verified_signup_payload(email="clean@example.com")
+
+        response = await post("/auth/signup", json=payload)
+
+        assert response.status_code == status.HTTP_201_CREATED, response.text
+        assert not await SignupEmailCode.filter(email="clean@example.com").exists()
+        assert await SignupEmailCode.filter(email="other@example.com").count() == 1
+
+    async def test_old_terms_version_returns_422(self) -> None:
+        # 예전 화면을 띄워 둔 사용자: 서버의 지금 버전과 다르면 동의 기록을 남기지 않고 거절한다
+        for agreements in (
+            {"terms_version": "draft-old", "privacy_version": config.SIGNUP_PRIVACY_VERSION},
+            {"terms_version": config.SIGNUP_TERMS_VERSION, "privacy_version": "draft-old"},
+        ):
+            payload = await verified_signup_payload(email="oldterms@example.com", agreements=agreements)
+            response = await post("/auth/signup", json=payload)
+
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+            assert response.json() == {"detail": TERMS_CHANGED_MESSAGE}
+            row = await SignupEmailCode.get(token_hash=hash_token(str(payload["email_verification_token"])))
+            assert row.token_used_at is None  # 새로고침 뒤 같은 토큰으로 다시 가입할 수 있다
+        assert not await Guardian.filter(email="oldterms@example.com").exists()
+        assert await GuardianConsent.all().count() == 0
 
     async def test_signup_without_token_returns_400(self) -> None:
         payload = await verified_signup_payload(email="notoken@example.com")
@@ -224,7 +255,8 @@ class TestSignupVerificationAPI(TestCase):
         assert "privacy_version" in empty.json()["detail"]
 
         blank = await post(
-            "/auth/signup", json={**payload, "agreements": {"terms_version": "test", "privacy_version": ""}}
+            "/auth/signup",
+            json={**payload, "agreements": {"terms_version": config.SIGNUP_TERMS_VERSION, "privacy_version": ""}},
         )
         assert blank.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert not await Guardian.filter(email="agree@example.com").exists()

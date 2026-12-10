@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 from starlette import status
+from tortoise.timezone import now as tz_now
 
 from app.core import config
 from app.core.storage.local import LocalImageStorage
@@ -47,6 +48,11 @@ def client() -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
+async def leftover_code(email: str) -> None:
+    """가입 직전에 보낸 인증번호 줄이 가입 뒤에 남은 경우 (가입은 그 이메일 줄을 지우므로 직접 만든다)."""
+    await SignupEmailCode.create(email=email, salt="s", code_hash="h", expires_at=tz_now())
+
+
 class TestWithdrawApi(PrescriptionApiBase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
@@ -71,6 +77,7 @@ class TestWithdrawApi(PrescriptionApiBase):
         await PushToken.create(guardian=guardian, token=f"https://push.example/{email}", p256dh="k", auth="a")
         key = self.storage.upload_image(child_id=p.child_id, data=b"photo", content_type="image/png")
         await Prescription.filter(id=p.id).update(image_storage_key=key)
+        await leftover_code(email)
         return headers, guardian, p, Path(self._dir.name) / key
 
     async def counts(self, guardian_id: int, email: str) -> dict[str, int]:
@@ -180,6 +187,8 @@ class TestWithdrawApi(PrescriptionApiBase):
         async with client() as c:
             headers = await self.login(c, "codes@example.com")
             await self.login(c, "keep@example.com")
+            await leftover_code("codes@example.com")
+            await leftover_code("keep@example.com")
             assert await SignupEmailCode.filter(email="codes@example.com").count() == 1
             res = await c.request("DELETE", "/api/v1/me", json={"password": PASSWORD}, headers=headers)
 

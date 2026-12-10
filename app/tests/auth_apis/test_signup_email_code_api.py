@@ -10,6 +10,7 @@ from app.core import config
 from app.core.config import Env
 from app.models.guardians import Guardian
 from app.models.signup_email_codes import SignupEmailCode
+from app.services import signup_verification as signup_module
 from app.services.child_shares import hash_token
 from app.services.email_codes import (
     CODE_EXPIRED_MESSAGE,
@@ -19,7 +20,12 @@ from app.services.email_codes import (
     MAIL_FAILED_MESSAGE,
     code_hash,
 )
-from app.services.signup_verification import EMAIL_TAKEN_MESSAGE
+from app.services.signup_verification import (
+    EMAIL_TAKEN_MESSAGE,
+    SEND_LIMIT_MESSAGE,
+    cleanup_signup_email_codes,
+    signup_code_cleanup_lifespan,
+)
 from app.tests.auth_apis.helpers import SEND, URL, VERIFY_URL, age_rows, mailed_code, post
 
 
@@ -68,6 +74,43 @@ class TestSignupEmailCodeAPI(TestCase):
         await first.refresh_from_db()
         assert first.expires_at <= now()
         assert await SignupEmailCode.filter(email="again@example.com").count() == 2
+
+    async def test_sixth_send_within_an_hour_returns_429(self) -> None:
+        # 1분 간격을 지켜도 한 이메일은 1시간에 config.SIGNUP_CODE_SENDS_PER_HOUR번까지만 받는다
+        email = "many@example.com"
+        with patch(SEND, AsyncMock()) as send:
+            for _ in range(config.SIGNUP_CODE_SENDS_PER_HOUR):
+                response = await post(URL, json={"email": email})
+                assert response.status_code == status.HTTP_200_OK, response.text
+                await age_rows(email, minutes=2)
+            blocked = await post(URL, json={"email": email})
+
+        assert blocked.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        assert blocked.json() == {"detail": SEND_LIMIT_MESSAGE}
+        assert send.await_count == config.SIGNUP_CODE_SENDS_PER_HOUR
+        other = await post(URL, json={"email": "someone@example.com"})
+        assert other.status_code == status.HTTP_200_OK  # 다른 이메일은 따로 센다
+
+    async def test_sends_older_than_an_hour_do_not_count(self) -> None:
+        email = "later@example.com"
+        for _ in range(config.SIGNUP_CODE_SENDS_PER_HOUR):
+            await SignupEmailCode.create(email=email, salt="s", code_hash="h", expires_at=now())
+        await age_rows(email, minutes=61)
+
+        with patch(SEND, AsyncMock()):
+            response = await post(URL, json={"email": email})
+
+        assert response.status_code == status.HTTP_200_OK, response.text
+
+    async def test_failed_mail_does_not_count_toward_hourly_limit(self) -> None:
+        email = "flaky@example.com"
+        with patch(SEND, AsyncMock(side_effect=OSError("boom"))):
+            for _ in range(config.SIGNUP_CODE_SENDS_PER_HOUR):
+                await post(URL, json={"email": email})
+        with patch(SEND, AsyncMock()):
+            response = await post(URL, json={"email": email})
+
+        assert response.status_code == status.HTTP_200_OK, response.text
 
     async def test_mail_failure_returns_503(self) -> None:
         with patch(SEND, AsyncMock(side_effect=OSError("boom"))):
@@ -247,3 +290,38 @@ class TestVerifySignupCode(TestCase):
         assert after.token_hash == before.token_hash
         assert after.token_expires_at == before.token_expires_at
         assert after.expires_at == before.expires_at
+
+
+class TestCleanupSignupEmailCodes(TestCase):
+    async def test_deletes_rows_older_than_a_day(self) -> None:
+        current = now()
+        old = await SignupEmailCode.create(email="old@example.com", salt="s", code_hash="h", expires_at=current)
+        fresh = await SignupEmailCode.create(email="fresh@example.com", salt="s", code_hash="h", expires_at=current)
+        await SignupEmailCode.filter(id=old.id).update(created_at=current - timedelta(hours=24, minutes=1))
+        await SignupEmailCode.filter(id=fresh.id).update(created_at=current - timedelta(hours=23))
+
+        deleted = await cleanup_signup_email_codes()
+
+        assert deleted == 1
+        assert not await SignupEmailCode.filter(id=old.id).exists()
+        assert await SignupEmailCode.filter(id=fresh.id).exists()
+
+
+async def test_lifespan_does_not_start_cleanup_when_interval_is_zero() -> None:
+    with (
+        patch.object(signup_module.config, "SIGNUP_CODE_CLEANUP_INTERVAL_SECONDS", 0),
+        patch.object(signup_module, "_cleanup_loop") as loop,
+    ):
+        async with signup_code_cleanup_lifespan(None):
+            pass
+    loop.assert_not_called()
+
+
+async def test_lifespan_starts_cleanup_and_stops_it_on_exit() -> None:
+    with (
+        patch.object(signup_module.config, "SIGNUP_CODE_CLEANUP_INTERVAL_SECONDS", 3600),
+        patch.object(signup_module, "_cleanup_loop", AsyncMock()) as loop,
+    ):
+        async with signup_code_cleanup_lifespan(None):
+            pass
+    loop.assert_called_once_with(3600)

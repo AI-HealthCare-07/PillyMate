@@ -9,9 +9,10 @@ from app.core.validators import is_adult_guardian, is_valid_password_length
 from app.dtos.auth import GuardianSummary, LoginRequest, LoginResponse, SignUpRequest
 from app.models.guardian_consents import GuardianConsent, GuardianConsentItem
 from app.models.guardians import Guardian
+from app.models.signup_email_codes import SignupEmailCode
 from app.repositories.guardian_repository import GuardianRepository
 from app.services.jwt import JwtService
-from app.services.signup_verification import EMAIL_TAKEN_MESSAGE, use_signup_token
+from app.services.signup_verification import EMAIL_TAKEN_MESSAGE, TERMS_CHANGED_MESSAGE, use_signup_token
 
 # 명세서 8절 에러 메시지 문구
 PASSWORD_LENGTH_MESSAGE = "비밀번호는 8~64자로 입력해 주세요."
@@ -30,6 +31,13 @@ class AuthService:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=PASSWORD_LENGTH_MESSAGE)
         if not is_adult_guardian(data.birth_date):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=UNDER_AGE_MESSAGE)
+
+        # 예전 화면에서 동의한 버전이면 기록하지 않는다 (동의 기록이 증거가 되려면 지금 버전이어야 한다)
+        if (data.agreements.terms_version, data.agreements.privacy_version) != (
+            config.SIGNUP_TERMS_VERSION,
+            config.SIGNUP_PRIVACY_VERSION,
+        ):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=TERMS_CHANGED_MESSAGE)
 
         email = str(data.email)
         if await self.repo.exists_by_email(email):
@@ -56,6 +64,8 @@ class AuthService:
                 agreed_at = now()
                 for item, version in versions.items():
                     await GuardianConsent.create(guardian=guardian, item=item, version=version, agreed_at=agreed_at)
+                # 가입을 마쳤으니 인증번호·토큰 줄은 더 필요 없다 (409로 되돌리면 이것도 되돌려진다)
+                await SignupEmailCode.filter(email=email).delete()
         except IntegrityError as err:  # 동시에 같은 이메일로 가입한 경우 (UNIQUE 제약)
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN_MESSAGE) from err
         return guardian

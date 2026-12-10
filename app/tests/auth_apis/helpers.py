@@ -51,7 +51,9 @@ async def verified_signup_payload(**overrides: object) -> dict[str, object]:
     overrides에 email_verification_token이 있으면 줄을 만들지 않고 그 값만 넣는다
     (같은 token_hash가 두 번 들어가거나, 다른 이메일에 유효한 줄이 생겨 테스트가 거짓으로 통과하지 않게).
     """
-    defaults: dict[str, object] = {"agreements": {"terms_version": "test", "privacy_version": "test"}}
+    defaults: dict[str, object] = {
+        "agreements": {"terms_version": config.SIGNUP_TERMS_VERSION, "privacy_version": config.SIGNUP_PRIVACY_VERSION}
+    }
     if "email_verification_token" not in overrides:
         token = secrets.token_urlsafe(32)
         current = now()

@@ -3,11 +3,18 @@
 - 가입 전이라 보호자 id가 없다. 이메일을 소문자로 바꿔 줄(SignupEmailCode)을 묶고, 로그에는 mask_email 값만 남긴다.
 - 새 번호는 메일이 나간 뒤에야 예전 번호를 만료시킨다. 메일이 실패하면 방금 만든 줄만 지워서,
   받지 못한 번호가 남지 않고(바로 다시 눌러도 429가 아님) 이미 받아 둔 번호도 살아 있다.
+- 한 이메일은 1분에 한 번, 1시간에 config.SIGNUP_CODE_SENDS_PER_HOUR번까지 받는다. 번호마다 5번씩 틀릴 수 있어서
+  1분 간격만 있으면 하루 7,200번 맞혀 볼 수 있었다 (#140 리뷰). 1시간에 5번이면 하루 600번이다.
+- 가입하면 그 이메일 줄을 가입 트랜잭션에서 지운다(AuthService.signup). 가입하지 않은 이메일 줄은
+  signup_code_cleanup_lifespan이 하루 지난 것부터 지운다. 탈퇴할 때도 지운다(guardians.py).
 """
 
+import asyncio
 import hmac
 import logging
 import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 
 from fastapi import HTTPException, status
@@ -41,7 +48,13 @@ logger = logging.getLogger(__name__)
 EMAIL_TAKEN_MESSAGE = "이미 가입된 이메일이에요."
 # frontend/src/screens/auth.jsx가 이 문구와 똑같은지 비교해 인증 단계로 돌려요. 바꾸면 프론트도 같이 바꿔야 해요.
 SIGNUP_VERIFICATION_REQUIRED_MESSAGE = "이메일 인증을 다시 해 주세요."
+TERMS_CHANGED_MESSAGE = "약관이 바뀌었어요. 새로고침해 주세요."
+SEND_LIMIT_MESSAGE = "인증번호를 너무 여러 번 받았어요. 1시간 뒤에 다시 받아 주세요."
 SIGNUP_MAIL_SUBJECT = "[PillyMate] 회원가입 인증번호 {code}"
+SEND_LIMIT_WINDOW = timedelta(hours=1)
+# 하루 지난 줄을 지운다. 번호(10분)·토큰(인증 뒤 30분)·1시간 발송 수 세기보다 길어야 한다
+KEEP_ROWS_FOR = timedelta(hours=24)
+FIRST_CLEANUP_DELAY_SECONDS = 60  # 서버가 뜬 직후 바로 돌지 않게
 
 
 def _signup_mail_text(code: str) -> str:
@@ -61,6 +74,11 @@ async def send_signup_code(email: str) -> SignupCodeSentResponse:
     latest = await SignupEmailCode.filter(email=email).order_by("-created_at", "-id").first()
     if latest is not None and (current - latest.created_at).total_seconds() < CODE_RESEND_SECONDS:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=CODE_TOO_SOON_MESSAGE)
+    # 메일이 실패한 줄은 지우므로 실제로 나간 번호만 센다
+    sent_last_hour = await SignupEmailCode.filter(email=email, created_at__gt=current - SEND_LIMIT_WINDOW).count()
+    if sent_last_hour >= config.SIGNUP_CODE_SENDS_PER_HOUR:
+        logger.warning("가입 인증번호 1시간 발송 한도를 넘었어요 email=%s", mask_email(email))
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=SEND_LIMIT_MESSAGE)
     code = new_code()
     salt = new_salt()
     row = await SignupEmailCode.create(
@@ -154,3 +172,35 @@ async def use_signup_token(email: str, token: str) -> None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=SIGNUP_VERIFICATION_REQUIRED_MESSAGE
         )
+
+
+async def cleanup_signup_email_codes() -> int:
+    """만든 지 하루 지난 가입 인증 줄을 지우고 지운 수를 돌려준다. 가입하지 않은 사람의 이메일을 오래 두지 않으려고."""
+    return await SignupEmailCode.filter(created_at__lt=now() - KEEP_ROWS_FOR).delete()
+
+
+async def _cleanup_loop(interval: int) -> None:
+    # 여러 프로세스가 같이 돌아도 같은 줄을 지울 뿐이라 잠금 없이 돌린다
+    await asyncio.sleep(FIRST_CLEANUP_DELAY_SECONDS)
+    while True:
+        try:
+            deleted = await cleanup_signup_email_codes()
+            if deleted:
+                logger.info("하루 지난 가입 인증 기록 %s건을 지웠어요", deleted)
+        except Exception:
+            logger.exception("가입 인증 기록 정리 실패, 다음 차례에 다시 해요")
+        await asyncio.sleep(interval)
+
+
+@asynccontextmanager
+async def signup_code_cleanup_lifespan(_app: object) -> AsyncIterator[None]:
+    """서버가 켜져 있는 동안 config.SIGNUP_CODE_CLEANUP_INTERVAL_SECONDS마다 가입 인증 줄을 정리한다."""
+    interval = config.SIGNUP_CODE_CLEANUP_INTERVAL_SECONDS
+    task = asyncio.create_task(_cleanup_loop(interval)) if interval > 0 else None
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
