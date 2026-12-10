@@ -208,9 +208,9 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - thgPwls98 · #66
 
 **홈 '오늘 먹을 약' 약효 배지가 식약처 API 시간 초과로 빔 (같은 약이 확정 화면에서는 나옴)**
-- 원인: 약효를 찾는 길이 둘이었다. 처방 확정 응답은 내부 허가정보 CSV(`drug_lookup.efficacy_for`)로 찾지만, 홈이 쓰는 처방 조회(`GET /prescriptions/{id}`)는 조회할 때마다 약마다 식약처 API를 불렀다(5초 제한). 로컬에서 `약효 조회 실패 … ReadTimeout`이 38건 쌓였고, 그동안 홈 배지가 비었다. 실패한 결과는 1시간 기억해서 그동안은 다시 묻지도 않았다.
-- 해결: 처방 조회도 약봉투 인쇄 분류 → 내부 CSV(확정 응답과 같은 함수) → 식약처 API 순서로 찾는다(`prescription_query.efficacies_of`). 식약처 API는 CSV에서 못 찾은 약만 묻는다. 응답 `source`에 `insurance_code`·`name_lookup`이 더해지고, 이때 `atc_code`는 null이다.
-- 결과: 데모 처방 2건(약 8개)에서 식약처 API를 묻는 약 8 → 4. 배지 4/8 → 5/8(씨잘시럽 추가). API가 시간 초과일 때도 CSV로 4/8은 나온다(전에는 0/8).
+- 원인: 약효를 찾는 길이 둘이었다. 처방 확정 응답은 내부 허가정보 CSV(`drug_lookup.efficacy_for`)로 찾지만, 홈이 쓰는 처방 조회(`GET /prescriptions/{id}`)는 조회할 때마다 약마다 식약처 API를 불렀다(5초 제한). 로컬에서 `약효 조회 실패 … ReadTimeout`이 38건 쌓였고, 그동안 홈 배지가 비었다.
+- 해결: 처방 조회도 약봉투 인쇄 분류 → 내부 CSV(확정 응답과 같은 함수) → 식약처 API 순서로 찾는다(`prescription_query.efficacies_of`). 식약처 API는 CSV에서 못 찾은 약만 묻는다. 응답 `source`에 `insurance_code`·`name_lookup`이 더해지고, 이때 `atc_code`는 null이다. 내부 CSV를 읽거나 찾다가 실패하면 그 약은 식약처 API로 넘기고 조회 응답은 그대로 내보낸다(`csv_efficacy`).
+- 결과: 데모 처방 2건(약 8개)에서 식약처 API를 묻는 약 8 → 4. 배지 4/8 → 5/8. API가 시간 초과일 때도 CSV로 4/8은 나온다(전에는 0/8).
 - thgPwls98 · #150
 
 **처방전으로 올린 약 5개의 약효가 '모름' (아스피린프로텍트정·케프라액·미니린멜트·콘서타·씬지로이드)**

@@ -3,6 +3,7 @@
 소유권 확인은 라우터의 MyChild·MyPrescription 의존성이 한다 (남의 데이터는 404).
 """
 
+import logging
 from datetime import timedelta
 
 from starlette.concurrency import run_in_threadpool
@@ -22,6 +23,8 @@ from app.services.ocr_snapshot import corrected_names, field_checks, name_review
 from app.services.pill_bag_attach import dispensed_date_of, has_pill_bag, medication_mismatches, pill_bag_of
 from app.services.prescription_registration import image_url_of, low_confidence_of
 from app.services.prescriptions import efficacy_of
+
+logger = logging.getLogger(__name__)
 
 # 확정하지 않은 처방의 원본 사진 보관 기간. 실제 삭제는 서버의 사진 자동 정리(services/prescription_image)가
 # 최대 정리 간격만큼 늦게 하므로, 조회는 키가 아니라 생성일로 판단해 7일이 지나면 바로 주소를 주지 않는다.
@@ -82,8 +85,15 @@ def printed_bag_efficacy(medication: Medication) -> Efficacy | None:
 
 
 def csv_efficacy(medication: Medication) -> Efficacy | None:
-    """내부 허가정보 CSV(app/data/drug_permit.csv)로 찾은 분류. 처방 확정 응답(prescriptions.efficacy_of)과 같은 함수를 쓴다."""
-    found = efficacy_of(medication)
+    """내부 허가정보 CSV(app/data/drug_permit.csv)로 찾은 분류. 처방 확정 응답(prescriptions.efficacy_of)과 같은 함수를 쓴다.
+
+    CSV를 읽거나 찾다가 실패하면 None이다(그 약은 식약처 API로 넘어간다). 약효 때문에 처방 조회가 실패하지 않게.
+    """
+    try:
+        found = efficacy_of(medication)
+    except Exception:  # noqa: BLE001 — 약효는 배지일 뿐이라 조회 응답을 막지 않는다
+        logger.exception("내부 CSV 약효 조회 실패 (medication_id=%s)", medication.id)
+        return None
     return Efficacy(label=found.label, atc_code=None, source=found.source) if found else None  # type: ignore[arg-type]
 
 

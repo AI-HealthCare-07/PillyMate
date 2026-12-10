@@ -38,12 +38,16 @@ def test_csv_hit_skips_mfds_api():
     api.assert_not_called()
 
 
+# 내부 CSV에 없는 이름. 실제 약 이름을 쓰면 CSV에 그 약이 들어오는 날 테스트가 깨진다.
+NOT_IN_CSV = "가나다라없는시럽"
+
+
 def test_only_csv_misses_go_to_mfds_api():
     api = AsyncMock(return_value={2: Efficacy(label="가래약(거담제)", atc_code="R05CB06", source="mfds_atc")})
     with patch.object(pq, "efficacy_for_medications", api):
-        found = _run(pq.efficacies_of([med(1, "코대원시럽"), med(2, "뮤코펙트시럽")]))
+        found = _run(pq.efficacies_of([med(1, "코대원시럽"), med(2, NOT_IN_CSV)]))
 
-    assert [m.name for m in api.call_args.args[0]] == ["뮤코펙트시럽"]
+    assert [m.name for m in api.call_args.args[0]] == [NOT_IN_CSV]
     assert (found[1].label, found[1].source) == ("기침·가래약", "name_lookup")
     assert (found[2].label, found[2].atc_code, found[2].source) == ("가래약(거담제)", "R05CB06", "mfds_atc")
 
@@ -54,3 +58,16 @@ def test_printed_bag_category_still_comes_first():
         found = _run(pq.efficacies_of([med(1, "코대원시럽", bag)]))
 
     assert (found[1].label, found[1].source) == ("진해거담제", "pharmacy_bag")
+
+
+def test_csv_lookup_error_falls_back_to_mfds_api():
+    # CSV를 읽다 실패해도 처방 조회는 나가고, 그 약은 식약처 API로 찾는다
+    api = AsyncMock(return_value={1: Efficacy(label="해열진통제", atc_code="N02BE01", source="mfds_atc")})
+    with (
+        patch.object(pq, "efficacy_of", side_effect=OSError("drug_permit.csv")),
+        patch.object(pq, "efficacy_for_medications", api),
+    ):
+        found = _run(pq.efficacies_of([med(1, "어린이타이레놀현탁액")]))
+
+    assert [m.name for m in api.call_args.args[0]] == ["어린이타이레놀현탁액"]
+    assert (found[1].label, found[1].source) == ("해열진통제", "mfds_atc")
