@@ -33,7 +33,6 @@
 토큰은 부보호자 초대(child_shares)와 같은 원칙: 256비트 무작위, DB에는 SHA-256만, 링크는 '#' 뒤에 두고 API는 본문으로 받는다.
 """
 
-import hashlib
 import hmac
 import logging
 import secrets
@@ -63,6 +62,20 @@ from app.models.guardians import Guardian
 from app.models.medication_requests import MedicationRequest
 from app.models.prescriptions import Prescription
 from app.services.child_shares import hash_token
+from app.services.email_codes import (
+    CODE_DIGITS,
+    CODE_EXPIRED_MESSAGE,
+    CODE_LOCKED_MESSAGE,
+    CODE_MAX_ATTEMPTS,
+    CODE_RESEND_SECONDS,
+    CODE_TOO_SOON_MESSAGE,
+    CODE_WRONG_MESSAGE,
+    MAIL_FAILED_MESSAGE,
+    code_hash,
+    mask_email,
+    new_code,
+    new_salt,
+)
 from app.services.mailer import MailNotConfiguredError, send_mail
 
 logger = logging.getLogger(__name__)
@@ -75,11 +88,6 @@ PRE_CONSENT_VERSION = "draft-2026-11"  # 마이그레이션 13이 기존 아이�
 HEALTH_CONSENT_REQUIRED_MESSAGE = "건강정보 처리 동의가 없어 처방을 올릴 수 없어요. 아이 정보에서 다시 동의해 주세요."
 GUARDIAN_CONFIRM_REQUIRED_MESSAGE = "법정대리인 확인이 끝나지 않아 처방을 올릴 수 없어요. 가입한 이메일로 받은 인증번호를 아이 정보의 '동의 관리'에 입력해 주세요."
 GUARDIAN_CONFIRM_NOT_NEEDED_MESSAGE = "법정대리인 확인이 필요하지 않거나 이미 확인했어요."
-MAIL_FAILED_MESSAGE = "인증번호 메일을 보내지 못했어요. 잠시 뒤 다시 시도해 주세요."
-CODE_TOO_SOON_MESSAGE = "인증번호는 1분에 한 번만 다시 받을 수 있어요. 잠시 뒤 다시 시도해 주세요."
-CODE_EXPIRED_MESSAGE = "인증번호가 만료됐어요. 인증번호를 다시 받아 주세요."
-CODE_LOCKED_MESSAGE = "인증번호를 5번 틀렸어요. 인증번호를 다시 받아 주세요."
-CODE_WRONG_MESSAGE = "인증번호가 맞지 않아요. {left}번 더 입력할 수 있어요."
 HEALTH_FIELDS_LOCKED_MESSAGE = (
     "건강정보 처리 동의가 없어 알레르기·특이사항을 저장할 수 없어요. 아이 정보에서 다시 동의해 주세요."
 )
@@ -96,9 +104,9 @@ LINK_USED_MESSAGE = "이미 동의를 마친 링크예요."
 BOTH_ITEMS_REQUIRED_MESSAGE = "개인정보·건강정보 두 항목에 모두 동의해야 PillyMate를 쓸 수 있어요."
 AGE14_PUSH_TITLE = "PillyMate 동의 안내"
 GUARDIAN_MAIL_SUBJECT = "[PillyMate] 인증번호 {code} — {child} 아이 법정대리인 동의 확인"
-GUARDIAN_CODE_DIGITS = 6
-GUARDIAN_CODE_MAX_ATTEMPTS = 5
-GUARDIAN_CODE_RESEND_SECONDS = 60
+GUARDIAN_CODE_DIGITS = CODE_DIGITS
+GUARDIAN_CODE_MAX_ATTEMPTS = CODE_MAX_ATTEMPTS
+GUARDIAN_CODE_RESEND_SECONDS = CODE_RESEND_SECONDS
 
 
 # ------------------------------------------------------------------ 나이·상태 계산
@@ -364,16 +372,6 @@ async def accept_consent_link(token: str, version: str, personal: bool, health: 
 # ------------------------------------------------------------------ 만 14세 미만 아이 법정대리인 확인 (이메일 인증번호)
 
 
-def mask_email(email: str) -> str:
-    """ab***@naver.com — 화면에 어디로 보냈는지만 알려 준다."""
-    local, _, domain = email.partition("@")
-    return f"{local[:2]}***@{domain}" if domain else "***"
-
-
-def _code_hash(salt: str, code: str) -> str:
-    return hashlib.sha256(f"{salt}:{code}".encode()).hexdigest()
-
-
 def _guardian_mail_text(guardian: Guardian, child: Child, code: str) -> str:
     contact = config.PRIVACY_CONTACT_EMAIL or "PillyMate 앱의 문의 안내"
     return (
@@ -403,8 +401,8 @@ async def send_guardian_code(child: Child) -> GuardianCodeSentResponse:
     if latest is not None and (current - latest.created_at).total_seconds() < GUARDIAN_CODE_RESEND_SECONDS:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=CODE_TOO_SOON_MESSAGE)
     guardian = await Guardian.get(id=child.guardian_id)  # type: ignore[attr-defined]
-    code = f"{secrets.randbelow(10**GUARDIAN_CODE_DIGITS):0{GUARDIAN_CODE_DIGITS}d}"
-    salt = secrets.token_hex(16)
+    code = new_code()
+    salt = new_salt()
     async with in_transaction():
         await GuardianConfirmCode.filter(child_id=child.id, used_at__isnull=True, expires_at__gt=current).update(
             expires_at=current
@@ -412,7 +410,7 @@ async def send_guardian_code(child: Child) -> GuardianCodeSentResponse:
         row = await GuardianConfirmCode.create(
             child_id=child.id,
             salt=salt,
-            code_hash=_code_hash(salt, code),
+            code_hash=code_hash(salt, code),
             expires_at=current + timedelta(minutes=config.GUARDIAN_CODE_EXPIRE_MINUTES),
         )
     subject = GUARDIAN_MAIL_SUBJECT.format(code=code, child=child.name)
@@ -460,7 +458,7 @@ async def confirm_guardian_code(child: Child, code: str) -> ChildConsentState:
             error = HTTPException(status_code=status.HTTP_410_GONE, detail=CODE_EXPIRED_MESSAGE)
         elif row.attempts >= GUARDIAN_CODE_MAX_ATTEMPTS:
             error = HTTPException(status_code=status.HTTP_410_GONE, detail=CODE_LOCKED_MESSAGE)
-        elif not hmac.compare_digest(row.code_hash, _code_hash(row.salt, code)):
+        elif not hmac.compare_digest(row.code_hash, code_hash(row.salt, code)):
             row.attempts += 1
             await row.save(update_fields=["attempts"])
             left = GUARDIAN_CODE_MAX_ATTEMPTS - row.attempts

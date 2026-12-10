@@ -128,8 +128,25 @@ export function ShareScreen({ back, onTab }) {
       <Body className="gap-5">
         <section className="rounded-2xl bg-brand-soft p-5">
           <Users size={30} className="mb-3 text-brand" aria-hidden />
-          <h2 className="text-18 font-bold text-brand">아이의 복약 일정을 함께 관리해요</h2>
-          <p className="mt-2 text-14 text-muted">가족이나 돌봄 선생님을 부보호자로 초대해 보세요. 고른 아이의 복약 일정을 보고 먹였어요를 체크할 수 있어요.</p>
+          <h2 className="text-18 font-bold text-brand">함께 돌보는 보호자</h2>
+          <p className="mt-2 text-14 text-muted">아이를 함께 돌보는 사람에게 필요한 정보를 공유해 보세요.</p>
+        </section>
+
+        <section className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border border-line bg-surface p-5">
+            <span className="text-24" aria-hidden>👨‍👩‍👧</span>
+            <h2 className="mt-2 text-17 font-bold text-brand">부보호자</h2>
+            <p className="mt-1 text-13 text-muted">부모님, 조부모님 등</p>
+            <p className="mt-3 text-14">로그인 후 복약 일정과 기록을 함께 관리해요.</p>
+            <p className="mt-3 text-13 font-semibold text-brand">초대 링크 + 인증 PIN</p>
+          </div>
+          <div className="rounded-2xl border border-line bg-surface p-5">
+            <span className="text-24" aria-hidden>📋</span>
+            <h2 className="mt-2 text-17 font-bold text-brand">일시적 보호자</h2>
+            <p className="mt-1 text-13 text-muted">돌봄 선생님, 베이비시터 등</p>
+            <p className="mt-3 text-14">공유 링크로 그날의 복약 정보를 확인하고, 먹인 기록을 남길 수 있어요.</p>
+            <p className="mt-3 text-13 font-semibold text-brand">복약 정보 공유 링크</p>
+          </div>
         </section>
 
         {myChildren.length === 0 ? (

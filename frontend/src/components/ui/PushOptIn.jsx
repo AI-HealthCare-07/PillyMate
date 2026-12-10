@@ -102,6 +102,7 @@ export function PushOptIn({ compact = false, className = '' }) {
     return (
       <div className={box}>
         <Title icon={BellRing}>이 기기에서 복약 알림을 받고 있어요</Title>
+        <PushPreviewSetting />
         {!compact && <p className="text-13 text-muted">사이트를 닫아 둬도 약 먹일 시간이 되면 알림창으로 알려 드려요.</p>}
         <div className="flex flex-wrap gap-2">
           <SmallAction onClick={test} disabled={busy}>테스트 알림 보내기</SmallAction>
@@ -153,5 +154,73 @@ function SmallAction({ muted, children, ...props }) {
     >
       {children}
     </button>
+  );
+}
+
+
+function PushPreviewSetting() {
+  const [enabled, setEnabled] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const cacheName = 'pillymate-notification-settings';
+  const settingKey = '/notification-preview-setting';
+
+  useEffect(() => {
+    caches.open(cacheName)
+      .then(cache => cache.match(settingKey))
+      .then(response => response?.text())
+      .then(value => setEnabled(value === 'true'))
+      .catch(() => setEnabled(false));
+  }, []);
+
+  async function toggle() {
+    setSaving(true);
+    setError('');
+    try {
+      const next = !enabled;
+      const cache = await caches.open(cacheName);
+      await cache.put(settingKey, new Response(String(next)));
+      setEnabled(next);
+    } catch {
+      setError('설정을 저장하지 못했어요.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-14 font-semibold text-ink">
+            알림 내용 미리보기
+          </p>
+          <p className="text-12 text-muted">
+            알림에 아이 이름과 복약 정보를 표시해요.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-label="알림 내용 미리보기"
+          aria-checked={enabled}
+          disabled={saving}
+          onClick={toggle}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
+            enabled ? 'bg-[#45634B]' : 'bg-gray-300'
+          }`}
+        >
+          <span className={`absolute left-1 top-1 h-5 w-5 rounded-full bg-white transition-transform ${
+            enabled ? 'translate-x-5' : ''
+          }`} />
+        </button>
+      </div>
+      <p className="mt-2 rounded-lg bg-[#F4F5EA] p-3 text-13 text-ink">
+        {enabled
+          ? '예시: 아이의 아침 약 먹일 시간이에요.'
+          : '새로운 알림이 있어요. 앱에서 확인해 주세요.'}
+      </p>
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }
