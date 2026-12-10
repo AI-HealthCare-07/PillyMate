@@ -1,0 +1,491 @@
+(a) 다른 품목 문서가 같은 제품으로 붙은 경우: 11건 (넣어 본 이름 74575개)
+    같은 품목 문서가 같은 제품으로 붙은 경우: 92건
+  락티케어에취씨로션2.5% (201201042) → 락티케어에취씨로션 (201201043)
+  락티케어에취씨로션2.5%(히드로코르티손) (201201042) → 락티케어에취씨로션 (201201043)
+  신일트리메부틴말레산염정200mg (198901918) → 신일트리메부틴말레산염정 (198601210)
+  오큐메토론점안액0.1% (198800490) → 오큐메토론점안액0.02% (198800489)
+  오큐메토론점안액0.1%(플루오로메톨론) (198800490) → 오큐메토론점안액0.02% (198800489)
+  크라비트점안액1.5% (201704746) → 크라비트점안액 (200109567)
+  크라비트점안액1.5%(레보플록사신수화물) (201704746) → 크라비트점안액 (200109567)
+  타미플루캡슐45mg (200801562) → 타미플루캡슐30밀리그램 (200801559)
+  타미플루캡슐75mg (200008798) → 타미플루캡슐30밀리그램 (200801559)
+  하이드라섹산30mg (201405411) → 하이드라섹산 (201405412)
+  하이드라섹산30mg(라세카도트릴) (201405411) → 하이드라섹산 (201405412)
+
+(b) 약마다 연결 (475줄)
+출처	이름	insurance_code	item_seq	method	문서 key	used_as_same_product	채운 성분
+doc	건일레보드로프로피진시럽			exact	건일레보드로프로피진시럽	True	levodropropizine
+doc	경보세파클러건조시럽			exact	경보세파클러건조시럽	True	cefaclor
+doc	경보세파클러건조시럽25mg			exact	경보세파클러건조시럽	True	cefaclor
+doc	경보세파클러건조시럽25mg/mL(세파클러수화물)			exact	경보세파클러건조시럽	True	cefaclor
+doc	광동클래리트로마이신건조시럽			exact	광동클래리트로마이신건조시럽	True	clarithromycin
+doc	광동클래리트로마이신건조시럽125mg			exact	광동클래리트로마이신건조시럽	True	clarithromycin
+doc	광동클래리트로마이신건조시럽125mg/5mL			exact	광동클래리트로마이신건조시럽	True	clarithromycin
+doc	나조넥스나잘스프레이			exact	나조넥스나잘스프레이	True	
+doc	나조넥스나잘스프레이(모메타손푸로에이트)			exact	나조넥스나잘스프레이	True	
+doc	넬슨이부프로펜정200mg			permit_ingredient	넬슨이부프로펜정200밀리그램	True	ibuprofen
+doc	넬슨이부프로펜정200밀리그램			exact	넬슨이부프로펜정200밀리그램	True	ibuprofen
+doc	넬슨이부프로펜정200밀리그램(이부프로펜)			exact	넬슨이부프로펜정200밀리그램	True	ibuprofen
+doc	데소덤크림			exact	데소덤크림	True	
+doc	데소덤크림0.05%			exact	데소덤크림	True	
+doc	데소덤크림0.05%(데소나이드)			exact	데소덤크림	True	
+doc	동광몬테루카스트츄정5mg			permit_ingredient	동광몬테루카스트츄정5밀리그램	True	
+doc	동광몬테루카스트츄정5밀리그램			exact	동광몬테루카스트츄정5밀리그램	True	
+doc	동광몬테루카스트츄정5밀리그램(몬테루카스트나트륨)			exact	동광몬테루카스트츄정5밀리그램	True	
+doc	듀락칸이지시럽			exact	듀락칸이지시럽	True	
+doc	듀락칸이지시럽(락툴로오즈농축액)			exact	듀락칸이지시럽	True	
+doc	락티케어에취씨로션			exact	락티케어에취씨로션	True	hydrocortisone
+doc	락티케어에취씨로션1%			exact	락티케어에취씨로션	True	hydrocortisone
+doc	락티케어에취씨로션1%(히드로코르티손)			exact	락티케어에취씨로션	True	hydrocortisone
+doc	레브로콜정60mg			permit_ingredient	레브로콜정60밀리그램	True	levodropropizine
+doc	레브로콜정60밀리그램			exact	레브로콜정60밀리그램	True	levodropropizine
+doc	레브로콜정60밀리그램(레보드로프로피진)			exact	레브로콜정60밀리그램	True	levodropropizine
+doc	맥시부펜시럽			exact	맥시부펜시럽	True	dexibuprofen
+doc	맥시부펜시럽(덱시부프로펜)			exact	맥시부펜시럽	True	dexibuprofen
+doc	뮤코브이시럽			exact	뮤코브이시럽	True	ambroxol
+doc	뮤코브이시럽(암브록솔염산염)			exact	뮤코브이시럽	True	ambroxol
+doc	벤토린네뷸			exact	벤토린네뷸	True	
+doc	벤토린네뷸2.5mg			exact	벤토린네뷸	True	
+doc	벤토린네뷸2.5mg(살부타몰황산염)			exact	벤토린네뷸	True	
+doc	벤토린에보할러			exact	벤토린에보할러	True	
+doc	벤토린에보할러(살부타몰황산염)			exact	벤토린에보할러	True	
+doc	비오플250산			exact	비오플250산	True	saccharomyces boulardii
+doc	비오플250산(사카로마이세스보울라르디균)			exact	비오플250산	True	saccharomyces boulardii
+doc	산텐플루메토론0.1점안액			exact	산텐플루메토론0.1점안액	True	fluorometholone
+doc	산텐플루메토론0.1점안액(플루오로메톨론)			exact	산텐플루메토론0.1점안액	True	fluorometholone
+doc	산텐플루메토론01점안액			exact	산텐플루메토론0.1점안액	True	fluorometholone
+doc	세노바액			exact	세노바액	True	cetirizine
+doc	세노바액(세티리진염산염)			exact	세노바액	True	cetirizine
+doc	소론도정			exact	소론도정	True	
+doc	소론도정(프레드니솔론)			exact	소론도정	True	
+doc	슈다페드정			exact	슈다페드정	True	
+doc	슈다페드정(슈도에페드린염산염)			exact	슈다페드정	True	
+doc	신일트리메부틴말레산염정			exact	신일트리메부틴말레산염정	True	
+doc	씨투스건조시럽			exact	씨투스건조시럽	True	
+doc	씨투스건조시럽(프란루카스트수화물)			exact	씨투스건조시럽	True	
+doc	알세진정10mg			permit_ingredient	알세진정10밀리그램	True	cetirizine
+doc	알세진정10밀리그램			exact	알세진정10밀리그램	True	cetirizine
+doc	알세진정10밀리그램(세티리진염산염)			exact	알세진정10밀리그램	True	cetirizine
+doc	애니세프세립			exact	애니세프세립	True	cefdinir
+doc	애니세프세립(세프디니르)			exact	애니세프세립	True	cefdinir
+doc	어린이부루펜시럽			exact	어린이부루펜시럽	True	ibuprofen
+doc	어린이부루펜시럽(이부프로펜)			exact	어린이부루펜시럽	True	ibuprofen
+doc	에펙신이용액			exact	에펙신이용액	True	
+doc	에펙신이용액(오플록사신)			exact	에펙신이용액	True	
+doc	엘리델크림			exact	엘리델크림	True	
+doc	엘리델크림1%			exact	엘리델크림	True	
+doc	엘리델크림1%(피메크로리무스)			exact	엘리델크림	True	
+doc	오구멘틴듀오시럽			exact	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+doc	오구멘틴듀오시럽228mg			exact	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+doc	오구멘틴듀오시럽228mg/5ml(아목시실린`클라불란산칼륨)			exact	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+doc	오논캡슐			exact	오논캡슐	True	
+doc	오논캡슐(프란루카스트수화물)			exact	오논캡슐	True	
+doc	오큐메토론점안액			exact	오큐메토론점안액0.02%	True	fluorometholone
+doc	오큐메토론점안액0.02%			exact	오큐메토론점안액0.02%	True	fluorometholone
+doc	오큐메토론점안액0.02%(플루오로메톨론)			exact	오큐메토론점안액0.02%	True	fluorometholone
+doc	유시락스시럽			exact	유시락스시럽	True	hydroxyzine
+doc	유시락스시럽(히드록시진염산염)			exact	유시락스시럽	True	hydroxyzine
+doc	유한아세트아미노펜정500mg			permit_ingredient	유한아세트아미노펜정500밀리그램	True	acetaminophen
+doc	유한아세트아미노펜정500밀리그램			exact	유한아세트아미노펜정500밀리그램	True	acetaminophen
+doc	일양세파클러캡슐250mg			permit_ingredient	일양세파클러캡슐250밀리그램	True	cefaclor
+doc	일양세파클러캡슐250밀리그램			exact	일양세파클러캡슐250밀리그램	True	cefaclor
+doc	챔프시럽			exact	챔프시럽	True	acetaminophen
+doc	챔프시럽(아세트아미노펜)			exact	챔프시럽	True	acetaminophen
+doc	코대원에스시럽			exact	코대원에스시럽	True	
+doc	코푸시럽			exact	코푸시럽	True	
+doc	크라맥스정625mg			permit_ingredient	크라맥스정625밀리그램)	True	amoxicillin/clavulanate
+doc	크라맥스정625mg)			permit_ingredient	오구멘틴듀오시럽	False	amoxicillin/clavulanate
+doc	크라맥스정625밀리그램			fuzzy	크라맥스정625밀리그램)	True	amoxicillin/clavulanate
+doc	크라맥스정625밀리그램(아목시실린-클라불란산칼륨(4:1))			exact	크라맥스정625밀리그램)	True	amoxicillin/clavulanate
+doc	크라맥스정625밀리그램)			exact	크라맥스정625밀리그램)	True	amoxicillin/clavulanate
+doc	크라비트점안액			exact	크라비트점안액	True	levofloxacin
+doc	크라비트점안액(레보플록사신 수화물)			exact	크라비트점안액	True	levofloxacin
+doc	타미플루캡슐			exact	타미플루캡슐30밀리그램	True	
+doc	타미플루캡슐30mg			exact	타미플루캡슐30밀리그램	True	
+doc	타미플루캡슐30밀리그램			exact	타미플루캡슐30밀리그램	True	
+doc	타미플루캡슐30밀리그램(인산오셀타미비르)			exact	타미플루캡슐30밀리그램	True	
+doc	타미플루캡슐75mg			exact	타미플루캡슐30밀리그램	True	
+doc	타미플루캡슐75밀리그램			exact	타미플루캡슐75밀리그램	True	
+doc	타미플루캡슐75밀리그램(인산오셀타미비르)			exact	타미플루캡슐75밀리그램	True	
+doc	토브렉스0.3%점안액			exact	토브렉스점안액	True	tobramycin
+doc	토브렉스0.3%점안액(토브라마이신)			exact	토브렉스점안액	True	tobramycin
+doc	토브렉스점안액			exact	토브렉스점안액	True	tobramycin
+doc	팜젠암브록솔염산염정			exact	팜젠암브록솔염산염정	True	ambroxol
+doc	팜젠암브록솔염산염정30mg			exact	팜젠암브록솔염산염정	True	ambroxol
+doc	풀미코트레스풀			exact	풀미코트레스퓰	True	
+doc	풀미코트레스풀0.5mg			exact	풀미코트레스퓰	True	
+doc	풀미코트레스퓰			exact	풀미코트레스퓰	True	
+doc	풀미코트레스퓰0.5mg			exact	풀미코트레스퓰	True	
+doc	풀미코트레스퓰분무용현탁액)			exact	풀미코트레스퓰	True	
+doc	풀미코트레스퓰분무용현탁액0.5mg			fuzzy	풀미코트레스퓰	True	
+doc	풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드(미분화))			exact	풀미코트레스퓰	True	
+doc	풀미코트레스플			exact	풀미코트레스퓰	True	
+doc	풀미코트레스플0.5mg			exact	풀미코트레스퓰	True	
+doc	풀미코트터부헬러			exact	풀미코트터부헬러200㎍/dose	True	
+doc	풀미코트터부헬러200㎍			exact	풀미코트터부헬러200㎍/dose	True	
+doc	풀미코트터부헬러200㎍/dose			exact	풀미코트터부헬러200㎍/dose	True	
+doc	풀미코트터부헬러200㎍/dose(부데소니드(미분화))			exact	풀미코트터부헬러200㎍/dose	True	
+doc	풀미코트터부헬러dose			exact	풀미코트터부헬러200㎍/dose	True	
+doc	풀미코트터부헬러dose)			exact	풀미코트터부헬러200㎍/dose	True	
+doc	플루메토론0.1%점안액			exact	산텐플루메토론0.1점안액	True	fluorometholone
+doc	플루메토론점안액			exact	산텐플루메토론0.1점안액	True	fluorometholone
+doc	하이드라섹산			exact	하이드라섹산	True	
+doc	하이드라섹산10mg			exact	하이드라섹산	True	
+doc	하이드라섹산10mg(라세카도트릴)			exact	하이드라섹산	True	
+doc	하이드라섹산30mg			exact	하이드라섹산	True	
+doc	하이드라섹산30mg(라세카도트릴)			exact	하이드라섹산	True	
+doc	후시딘연고			exact	후시딘연고	True	
+doc	후시딘연고(퓨시드산나트륨)			exact	후시딘연고	True	
+doc	휴니즈레보세티리진염산염정			exact	휴니즈레보세티리진염산염정	True	levocetirizine
+expected_results/bag_01_photo.json	뮤코펙트시럽			permit_ingredient	뮤코브이시럽	False	ambroxol
+expected_results/bag_01_photo.json	비오플250산			exact	비오플250산	True	saccharomyces boulardii
+expected_results/bag_01_photo.json	세토펜현탁액			permit_ingredient	챔프시럽	False	acetaminophen
+expected_results/bag_01_photo.json	세파클러건조시럽			fuzzy	경보세파클러건조시럽	False	
+expected_results/bag_02_scan.json	부루펜시럽			permit_ingredient	어린이부루펜시럽	False	ibuprofen
+expected_results/bag_02_scan.json	세티리진시럽			none		False	
+expected_results/bag_02_scan.json	오구멘틴듀오시럽			exact	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+expected_results/bag_03_photo.json	돔페리돈현탁액			none		False	
+expected_results/bag_03_photo.json	비오플250산			exact	비오플250산	True	saccharomyces boulardii
+expected_results/bag_03_photo.json	스멕타현탁액			none		False	
+expected_results/bag_03_photo.json	써스펜좌약125mg			none		False	
+expected_results/bag_04_scan.json	세티리진시럽			none		False	
+expected_results/bag_04_scan.json	크라비트점안액0.5%			exact	크라비트점안액	True	levofloxacin
+expected_results/bag_04_scan.json	플루메토론0.1%점안액			exact	산텐플루메토론0.1점안액	True	fluorometholone
+expected_results/bag_05_photo.json	로코이드크림0.1%			none		False	
+expected_results/bag_05_photo.json	엘리델크림1%			exact	엘리델크림	True	
+expected_results/bag_05_photo.json	유시락스시럽			exact	유시락스시럽	True	hydroxyzine
+expected_results/bag_06_scan.json	부루펜정200mg			permit_ingredient	어린이부루펜시럽	False	ibuprofen
+expected_results/bag_06_scan.json	코푸시럽			exact	코푸시럽	True	
+expected_results/bag_06_scan.json	타미플루캡슐30mg			exact	타미플루캡슐30밀리그램	True	
+expected_results/bag_07_photo.json	맥시부펜시럽			exact	맥시부펜시럽	True	dexibuprofen
+expected_results/bag_07_photo.json	비오플250산			exact	비오플250산	True	saccharomyces boulardii
+expected_results/bag_07_photo.json	세토펜현탁액			permit_ingredient	챔프시럽	False	acetaminophen
+expected_results/bag_08_photo.json	나조넥스나잘스프레이			exact	나조넥스나잘스프레이	True	
+expected_results/bag_08_photo.json	레보세티리진정5mg			none		False	
+expected_results/bag_08_photo.json	몬테루카스트츄정5mg			permit_ingredient	동광몬테루카스트츄정5밀리그램	False	
+expected_results/bag_09_scan.json	비오플250산			exact	비오플250산	True	saccharomyces boulardii
+expected_results/bag_09_scan.json	세토펜현탁액			permit_ingredient	챔프시럽	False	acetaminophen
+expected_results/bag_09_scan.json	소론도정5mg			exact	소론도정	True	
+expected_results/bag_09_scan.json	옴니세프세립			permit_ingredient	애니세프세립	False	cefdinir
+expected_results/bag_09_scan.json	코대원에스시럽			exact	코대원에스시럽	True	
+expected_results/bag_10_photo.json	벤토린에보할러			exact	벤토린에보할러	True	
+expected_results/bag_10_photo.json	오논드라이시럽			permit_ingredient	오논캡슐	False	
+expected_results/bag_10_photo.json	클래리시드건조시럽			permit_ingredient	광동클래리트로마이신건조시럽	False	clarithromycin
+expected_results/bag_10_photo.json	풀미코트레스퓰0.5mg			exact	풀미코트레스퓰	True	
+expected_results/bag_11_scan.json	뮤코펙트시럽			permit_ingredient	뮤코브이시럽	False	ambroxol
+expected_results/bag_11_scan.json	벤토린네뷸2.5mg			exact	벤토린네뷸	True	
+expected_results/bag_11_scan.json	비오플250산			exact	비오플250산	True	saccharomyces boulardii
+expected_results/bag_11_scan.json	세토펜현탁액			permit_ingredient	챔프시럽	False	acetaminophen
+expected_results/bag_12_photo.json	듀락칸이지시럽			exact	듀락칸이지시럽	True	
+expected_results/bag_12_photo.json	비오플250산			exact	비오플250산	True	saccharomyces boulardii
+expected_results/bag_12_photo.json	트리메부틴정100mg			permit_ingredient	신일트리메부틴말레산염정	False	
+expected_results/bag_13_photo.json	나조넥스나잘스프레이			exact	나조넥스나잘스프레이	True	
+expected_results/bag_13_photo.json	뮤코펙트정30mg			permit_ingredient	뮤코브이시럽	False	ambroxol
+expected_results/bag_13_photo.json	슈다페드정60mg			exact	슈다페드정	True	
+expected_results/bag_13_photo.json	오구멘틴정375mg			permit_ingredient	오구멘틴듀오시럽	False	amoxicillin/clavulanate
+expected_results/bag_14_scan.json	부루펜시럽			permit_ingredient	어린이부루펜시럽	False	ibuprofen
+expected_results/bag_14_scan.json	세파클러건조시럽			fuzzy	경보세파클러건조시럽	False	
+expected_results/bag_14_scan.json	타리비드이용액0.3%			none		False	
+expected_results/bag_14_scan.json	토브렉스점안액0.3%			exact	토브렉스점안액	True	tobramycin
+expected_results/bag_15_photo.json	부루펜시럽			permit_ingredient	어린이부루펜시럽	False	ibuprofen
+expected_results/bag_15_photo.json	후시딘연고			exact	후시딘연고	True	
+expected_results/rx_01_scan.json	뮤코펙트시럽	652600871		permit_ingredient	뮤코브이시럽	False	ambroxol
+expected_results/rx_01_scan.json	비오플250산	644702121		exact	비오플250산	True	saccharomyces boulardii
+expected_results/rx_01_scan.json	세토펜현탁액	649806731		permit_ingredient	챔프시럽	False	acetaminophen
+expected_results/rx_01_scan.json	세파클러건조시럽	643901230		fuzzy	경보세파클러건조시럽	False	
+expected_results/rx_02_photo.json	부루펜시럽	650400921		permit_ingredient	어린이부루펜시럽	False	ibuprofen
+expected_results/rx_02_photo.json	세티리진시럽1mg	648901441		none		False	
+expected_results/rx_02_photo.json	오구멘틴듀오시럽228mg	642103581		exact	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+expected_results/rx_03_photo.json	돔페리돈현탁액1mg	653101771		none		False	
+expected_results/rx_03_photo.json	비오플250산	644702121		exact	비오플250산	True	saccharomyces boulardii
+expected_results/rx_03_photo.json	스멕타현탁액	647200311		none		False	
+expected_results/rx_03_photo.json	써스펜좌약125mg	640502261		none		False	
+expected_results/rx_04_scan.json	세티리진시럽1mg	648901441		none		False	
+expected_results/rx_04_scan.json	크라비트점안액0.5%	645800191		exact	크라비트점안액	True	levofloxacin
+expected_results/rx_04_scan.json	플루메토론0.1%점안액	646300451		exact	산텐플루메토론0.1점안액	True	fluorometholone
+expected_results/rx_05_photo.json	로코이드크림0.1%	641900821		none		False	
+expected_results/rx_05_photo.json	엘리델크림1%	655200111		exact	엘리델크림	True	
+expected_results/rx_05_photo.json	유시락스시럽	649300661		exact	유시락스시럽	True	hydroxyzine
+expected_results/rx_06_scan.json	부루펜정200밀리그램	650402151		permit_ingredient	어린이부루펜시럽	False	ibuprofen
+expected_results/rx_06_scan.json	코푸시럽	657300412		exact	코푸시럽	True	
+expected_results/rx_06_scan.json	타미플루캡슐30밀리그램	671800231		exact	타미플루캡슐30밀리그램	True	
+expected_results/rx_07_photo.json	맥시부펜시럽	643500802		insurance	맥시부펜시럽	True	dexibuprofen
+expected_results/rx_07_photo.json	비오플250산	644702121		exact	비오플250산	True	saccharomyces boulardii
+expected_results/rx_07_photo.json	세토펜현탁액	649806731		permit_ingredient	챔프시럽	False	acetaminophen
+expected_results/rx_08_photo.json	나조넥스나잘스프레이	646701893		exact	나조넥스나잘스프레이	True	
+expected_results/rx_08_photo.json	레보세티리진염산염정5밀리그램	648902381		permit_ingredient	휴니즈레보세티리진염산염정	False	levocetirizine
+expected_results/rx_08_photo.json	몬테루카스트츄정5밀리그램	662100341		fuzzy	동광몬테루카스트츄정5밀리그램	False	
+expected_results/rx_09_scan.json	비오플250산	644702121		exact	비오플250산	True	saccharomyces boulardii
+expected_results/rx_09_scan.json	세토펜현탁액	649806731		permit_ingredient	챔프시럽	False	acetaminophen
+expected_results/rx_09_scan.json	소론도정5밀리그램	653800127		permit_ingredient	소론도정	True	
+expected_results/rx_09_scan.json	옴니세프세립	641203350		permit_ingredient	애니세프세립	False	cefdinir
+expected_results/rx_09_scan.json	코대원에스시럽	657400661		exact	코대원에스시럽	True	
+expected_results/rx_10_photo.json	벤토린에보할러	664500112		exact	벤토린에보할러	True	
+expected_results/rx_10_photo.json	오논드라이시럽	662700538		permit_ingredient	오논캡슐	False	
+expected_results/rx_10_photo.json	클래리시드건조시럽125mg	642300719		permit_ingredient	광동클래리트로마이신건조시럽	False	clarithromycin
+expected_results/rx_10_photo.json	풀미코트레스퓰0.5mg	663900245		exact	풀미코트레스퓰	True	
+expected_results/rx_11_photo.json	뮤코펙트시럽	652600871		permit_ingredient	뮤코브이시럽	False	ambroxol
+expected_results/rx_11_photo.json	벤토린네뷸2.5mg	664500231		exact	벤토린네뷸	True	
+expected_results/rx_11_photo.json	비오플250산	644702121		exact	비오플250산	True	saccharomyces boulardii
+expected_results/rx_11_photo.json	세토펜현탁액	649806731		permit_ingredient	챔프시럽	False	acetaminophen
+expected_results/rx_12_scan.json	듀락칸이지시럽	671200441		exact	듀락칸이지시럽	True	
+expected_results/rx_12_scan.json	비오플250산	644702121		exact	비오플250산	True	saccharomyces boulardii
+expected_results/rx_12_scan.json	트리메부틴말레산염정100밀리그램	669800213		permit_ingredient	신일트리메부틴말레산염정	False	
+expected_results/rx_13_photo.json	나조넥스나잘스프레이	646701893		exact	나조넥스나잘스프레이	True	
+expected_results/rx_13_photo.json	뮤코펙트정30밀리그램	652601092		permit_ingredient	뮤코브이시럽	False	ambroxol
+expected_results/rx_13_photo.json	슈다페드정60밀리그램	657900328		permit_ingredient	슈다페드정	True	
+expected_results/rx_13_photo.json	오구멘틴정375밀리그램	642104112		permit_ingredient	오구멘틴듀오시럽	False	amoxicillin/clavulanate
+expected_results/rx_14_photo.json	부루펜시럽	650400921		permit_ingredient	어린이부루펜시럽	False	ibuprofen
+expected_results/rx_14_photo.json	세파클러건조시럽	643901230		fuzzy	경보세파클러건조시럽	False	
+expected_results/rx_14_photo.json	타리비드이용액0.3%	645900514		none		False	
+expected_results/rx_14_photo.json	토브렉스점안액0.3%	645700822		exact	토브렉스점안액	True	tobramycin
+expected_results/rx_15_photo.json	부루펜시럽	650400921		permit_ingredient	어린이부루펜시럽	False	ibuprofen
+expected_results/rx_15_photo.json	후시딘연고	640800176		exact	후시딘연고	True	
+expected_results_pediatric_3rd/bag3_01_scan.json	맥시부펜시럽		200608160	item_seq	맥시부펜시럽	True	dexibuprofen
+expected_results_pediatric_3rd/bag3_01_scan.json	비오플250산		201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/bag3_02_scan.json	뮤코브이시럽		200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/bag3_02_scan.json	어린이부루펜시럽		198601920	item_seq	어린이부루펜시럽	True	ibuprofen
+expected_results_pediatric_3rd/bag3_02_scan.json	유시락스시럽		200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_3rd/bag3_03_photo.json	뮤코브이시럽		200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/bag3_03_photo.json	비오플250산		201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/bag3_03_photo.json	오구멘틴듀오시럽		200001684	item_seq	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+expected_results_pediatric_3rd/bag3_04_scan.json	건일레보드로프로피진시럽		201900300	item_seq	건일레보드로프로피진시럽	True	levodropropizine
+expected_results_pediatric_3rd/bag3_04_scan.json	경보세파클러건조시럽		200403720	item_seq	경보세파클러건조시럽	True	cefaclor
+expected_results_pediatric_3rd/bag3_04_scan.json	뮤코브이시럽		200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/bag3_05_photo.json	벤토린네뷸2.5mg		199907319	item_seq	벤토린네뷸	True	
+expected_results_pediatric_3rd/bag3_05_photo.json	씨투스건조시럽		201004767	item_seq	씨투스건조시럽	True	
+expected_results_pediatric_3rd/bag3_05_photo.json	풀미코트레스퓰0.5mg		199403233	item_seq	풀미코트레스퓰	True	
+expected_results_pediatric_3rd/bag3_06_scan.json	오큐메토론점안액0.02%		198800489	item_seq	오큐메토론점안액0.02%	True	fluorometholone
+expected_results_pediatric_3rd/bag3_06_scan.json	크라비트점안액		200109567	item_seq	크라비트점안액	True	levofloxacin
+expected_results_pediatric_3rd/bag3_07_scan.json	데소덤크림0.05%		200404621	item_seq	데소덤크림	True	
+expected_results_pediatric_3rd/bag3_07_scan.json	엘리델크림1%		200209697	item_seq	엘리델크림	True	
+expected_results_pediatric_3rd/bag3_07_scan.json	유시락스시럽		200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_3rd/bag3_08_photo.json	광동클래리트로마이신건조시럽		201206325	item_seq	광동클래리트로마이신건조시럽	True	clarithromycin
+expected_results_pediatric_3rd/bag3_08_photo.json	나조넥스나잘스프레이		199806568	item_seq	나조넥스나잘스프레이	True	
+expected_results_pediatric_3rd/bag3_08_photo.json	슈다페드정		197900575	item_seq	슈다페드정	True	
+expected_results_pediatric_3rd/bag3_09_photo.json	뮤코브이시럽		200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/bag3_09_photo.json	어린이부루펜시럽		198601920	item_seq	어린이부루펜시럽	True	ibuprofen
+expected_results_pediatric_3rd/bag3_09_photo.json	타미플루캡슐30mg		200801559	item_seq	타미플루캡슐30밀리그램	True	
+expected_results_pediatric_3rd/bag3_10_scan.json	동광몬테루카스트츄정5mg		201307746	item_seq	동광몬테루카스트츄정5밀리그램	True	
+expected_results_pediatric_3rd/bag3_10_scan.json	벤토린에보할러		199906869	item_seq	벤토린에보할러	True	
+expected_results_pediatric_3rd/bag3_10_scan.json	휴니즈레보세티리진정		201502926	item_seq	휴니즈레보세티리진염산염정	True	levocetirizine
+expected_results_pediatric_3rd/bag3_11_photo.json	듀락칸이지시럽		201211097	item_seq	듀락칸이지시럽	True	
+expected_results_pediatric_3rd/bag3_11_photo.json	신일트리메부틴정		198601210	item_seq	신일트리메부틴말레산염정	True	
+expected_results_pediatric_3rd/bag3_12_scan.json	넬슨이부프로펜정200mg		199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_3rd/bag3_12_scan.json	에펙신이용액		199300460	item_seq	에펙신이용액	True	
+expected_results_pediatric_3rd/bag3_13_photo.json	넬슨이부프로펜정200mg		199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_3rd/bag3_13_photo.json	일양세파클러캡슐250mg		200401296	item_seq	일양세파클러캡슐250밀리그램	True	cefaclor
+expected_results_pediatric_3rd/bag3_13_photo.json	팜젠암브록솔염산염정30mg		201401232	item_seq	팜젠암브록솔염산염정	True	ambroxol
+expected_results_pediatric_3rd/bag3_14_scan.json	레브로콜정60mg		200803449	item_seq	레브로콜정60밀리그램	True	levodropropizine
+expected_results_pediatric_3rd/bag3_14_scan.json	알세진정10mg		200905403	item_seq	알세진정10밀리그램	True	cetirizine
+expected_results_pediatric_3rd/bag3_14_scan.json	크라맥스정625mg		201904474	item_seq	크라맥스정625밀리그램)	True	amoxicillin/clavulanate
+expected_results_pediatric_3rd/bag3_15_scan.json	넬슨이부프로펜정200mg		199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_3rd/bag3_15_scan.json	타미플루캡슐75mg		200008798	item_seq	타미플루캡슐75밀리그램	True	
+expected_results_pediatric_3rd/bag3_15_scan.json	팜젠암브록솔염산염정30mg		201401232	item_seq	팜젠암브록솔염산염정	True	ambroxol
+expected_results_pediatric_3rd/bag3_16_photo.json	벤토린에보할러		199906869	item_seq	벤토린에보할러	True	
+expected_results_pediatric_3rd/bag3_16_photo.json	소론도정5mg		199602982	item_seq	소론도정	True	
+expected_results_pediatric_3rd/bag3_16_photo.json	풀미코트터부헬러200㎍		199304434	item_seq	풀미코트터부헬러200㎍/dose	True	
+expected_results_pediatric_3rd/bag3_17_scan.json	락티케어에취씨로션1%		201201043	item_seq	락티케어에취씨로션	True	hydrocortisone
+expected_results_pediatric_3rd/bag3_17_scan.json	휴니즈레보세티리진정		201502926	item_seq	휴니즈레보세티리진염산염정	True	levocetirizine
+expected_results_pediatric_3rd/bag3_18_scan.json	산텐플루메토론0.1점안액		201702196	item_seq	산텐플루메토론0.1점안액	True	fluorometholone
+expected_results_pediatric_3rd/bag3_18_scan.json	토브렉스점안액0.3%		199704517	item_seq	토브렉스점안액	True	tobramycin
+expected_results_pediatric_3rd/bag3_19_photo.json	맥시부펜시럽		200608160	item_seq	맥시부펜시럽	True	dexibuprofen
+expected_results_pediatric_3rd/bag3_19_photo.json	비오플250산		201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/bag3_19_photo.json	유시락스시럽		200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_3rd/bag3_20_scan.json	씨투스건조시럽		201004767	item_seq	씨투스건조시럽	True	
+expected_results_pediatric_3rd/bag3_20_scan.json	오구멘틴듀오시럽		200001684	item_seq	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+expected_results_pediatric_3rd/bag3_20_scan.json	코대원에스시럽		202005079	item_seq	코대원에스시럽	True	
+expected_results_pediatric_3rd/bag3_21_photo.json	광동클래리트로마이신건조시럽		201206325	item_seq	광동클래리트로마이신건조시럽	True	clarithromycin
+expected_results_pediatric_3rd/bag3_21_photo.json	뮤코브이시럽		200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/bag3_21_photo.json	비오플250산		201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/bag3_21_photo.json	애니세프세립		200704063	item_seq	애니세프세립	True	cefdinir
+expected_results_pediatric_3rd/bag3_22_scan.json	비오플250산		201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/bag3_22_scan.json	어린이부루펜시럽		198601920	item_seq	어린이부루펜시럽	True	ibuprofen
+expected_results_pediatric_3rd/bag3_23_photo.json	오큐메토론점안액0.02%		198800489	item_seq	오큐메토론점안액0.02%	True	fluorometholone
+expected_results_pediatric_3rd/bag3_23_photo.json	토브렉스점안액0.3%		199704517	item_seq	토브렉스점안액	True	tobramycin
+expected_results_pediatric_3rd/bag3_24_photo.json	나조넥스나잘스프레이		199806568	item_seq	나조넥스나잘스프레이	True	
+expected_results_pediatric_3rd/bag3_24_photo.json	벤토린에보할러		199906869	item_seq	벤토린에보할러	True	
+expected_results_pediatric_3rd/bag3_24_photo.json	오논캡슐		199500183	item_seq	오논캡슐	True	
+expected_results_pediatric_3rd/bag3_24_photo.json	휴니즈레보세티리진정		201502926	item_seq	휴니즈레보세티리진염산염정	True	levocetirizine
+expected_results_pediatric_3rd/bag3_25_photo.json	나조넥스나잘스프레이		199806568	item_seq	나조넥스나잘스프레이	True	
+expected_results_pediatric_3rd/bag3_25_photo.json	슈다페드정		197900575	item_seq	슈다페드정	True	
+expected_results_pediatric_3rd/bag3_25_photo.json	크라맥스정625mg		201904474	item_seq	크라맥스정625밀리그램)	True	amoxicillin/clavulanate
+expected_results_pediatric_3rd/bag3_25_photo.json	팜젠암브록솔염산염정30mg		201401232	item_seq	팜젠암브록솔염산염정	True	ambroxol
+expected_results_pediatric_3rd/rx3_01_scan.json	맥시부펜시럽	643500801	200608160	item_seq	맥시부펜시럽	True	dexibuprofen
+expected_results_pediatric_3rd/rx3_01_scan.json	비오플250산	646802471	201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/rx3_02_scan.json	뮤코브이시럽	658600371	200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/rx3_02_scan.json	어린이부루펜시럽	643900911	198601920	item_seq	어린이부루펜시럽	True	ibuprofen
+expected_results_pediatric_3rd/rx3_02_scan.json	유시락스시럽	654100091	200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_3rd/rx3_03_photo.json	뮤코브이시럽	658600371	200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/rx3_03_photo.json	비오플250산	646802471	201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/rx3_03_photo.json	오구멘틴듀오시럽228mg	655401462	200001684	item_seq	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+expected_results_pediatric_3rd/rx3_04_photo.json	건일레보드로프로피진시럽	646802881	201900300	item_seq	건일레보드로프로피진시럽	True	levodropropizine
+expected_results_pediatric_3rd/rx3_04_photo.json	경보세파클러건조시럽25mg	665000031	200403720	item_seq	경보세파클러건조시럽	True	cefaclor
+expected_results_pediatric_3rd/rx3_04_photo.json	뮤코브이시럽	658600371	200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/rx3_05_scan.json	벤토린네뷸2.5mg	650000452	199907319	item_seq	벤토린네뷸	True	
+expected_results_pediatric_3rd/rx3_05_scan.json	씨투스건조시럽	645702221	201004767	item_seq	씨투스건조시럽	True	
+expected_results_pediatric_3rd/rx3_05_scan.json	풀미코트레스퓰분무용현탁액0.5mg	650700571	199403233	item_seq	풀미코트레스퓰	True	
+expected_results_pediatric_3rd/rx3_06_scan.json	오큐메토론점안액0.02%	643901041	198800489	item_seq	오큐메토론점안액0.02%	True	fluorometholone
+expected_results_pediatric_3rd/rx3_06_scan.json	크라비트점안액	665600031	200109567	item_seq	크라비트점안액	True	levofloxacin
+expected_results_pediatric_3rd/rx3_07_photo.json	데소덤크림0.05%	658900131	200404621	item_seq	데소덤크림	True	
+expected_results_pediatric_3rd/rx3_07_photo.json	엘리델크림1%	674900371	200209697	item_seq	엘리델크림	True	
+expected_results_pediatric_3rd/rx3_07_photo.json	유시락스시럽	654100091	200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_3rd/rx3_08_photo.json	광동클래리트로마이신건조시럽125mg	641805291	201206325	item_seq	광동클래리트로마이신건조시럽	True	clarithromycin
+expected_results_pediatric_3rd/rx3_08_photo.json	나조넥스나잘스프레이	073100051	199806568	item_seq	나조넥스나잘스프레이	True	
+expected_results_pediatric_3rd/rx3_08_photo.json	슈다페드정	643900710	197900575	item_seq	슈다페드정	True	
+expected_results_pediatric_3rd/rx3_09_scan.json	뮤코브이시럽	658600371	200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/rx3_09_scan.json	어린이부루펜시럽	643900911	198601920	item_seq	어린이부루펜시럽	True	ibuprofen
+expected_results_pediatric_3rd/rx3_09_scan.json	타미플루캡슐30밀리그램	645000730	200801559	item_seq	타미플루캡슐30밀리그램	True	
+expected_results_pediatric_3rd/rx3_10_scan.json	동광몬테루카스트츄정5밀리그램	645905430	201307746	item_seq	동광몬테루카스트츄정5밀리그램	True	
+expected_results_pediatric_3rd/rx3_10_scan.json	벤토린에보할러	650000471	199906869	item_seq	벤토린에보할러	True	
+expected_results_pediatric_3rd/rx3_10_scan.json	휴니즈레보세티리진염산염정	670400880	201502926	item_seq	휴니즈레보세티리진염산염정	True	levocetirizine
+expected_results_pediatric_3rd/rx3_11_scan.json	듀락칸이지시럽	644913501	201211097	item_seq	듀락칸이지시럽	True	
+expected_results_pediatric_3rd/rx3_11_scan.json	신일트리메부틴말레산염정	653801090	198601210	item_seq	신일트리메부틴말레산염정	True	
+expected_results_pediatric_3rd/rx3_12_scan.json	넬슨이부프로펜정200밀리그램	656700420	199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_3rd/rx3_12_scan.json	에펙신이용액	642901301	199300460	item_seq	에펙신이용액	True	
+expected_results_pediatric_3rd/rx3_13_scan.json	넬슨이부프로펜정200밀리그램	656700420	199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_3rd/rx3_13_scan.json	일양세파클러캡슐250밀리그램	641701750	200401296	item_seq	일양세파클러캡슐250밀리그램	True	cefaclor
+expected_results_pediatric_3rd/rx3_13_scan.json	팜젠암브록솔염산염정30mg	670103550	201401232	item_seq	팜젠암브록솔염산염정	True	ambroxol
+expected_results_pediatric_3rd/rx3_14_photo.json	레브로콜정60밀리그램	643504180	200803449	item_seq	레브로콜정60밀리그램	True	levodropropizine
+expected_results_pediatric_3rd/rx3_14_photo.json	알세진정10밀리그램	052700530	200905403	item_seq	알세진정10밀리그램	True	cetirizine
+expected_results_pediatric_3rd/rx3_14_photo.json	크라맥스정625밀리그램	643203210	201904474	item_seq	크라맥스정625밀리그램)	True	amoxicillin/clavulanate
+expected_results_pediatric_3rd/rx3_15_photo.json	넬슨이부프로펜정200밀리그램	656700420	199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_3rd/rx3_15_photo.json	타미플루캡슐75밀리그램	645000460	200008798	item_seq	타미플루캡슐75밀리그램	True	
+expected_results_pediatric_3rd/rx3_15_photo.json	팜젠암브록솔염산염정30mg	670103550	201401232	item_seq	팜젠암브록솔염산염정	True	ambroxol
+expected_results_pediatric_3rd/rx3_16_scan.json	벤토린에보할러	650000471	199906869	item_seq	벤토린에보할러	True	
+expected_results_pediatric_3rd/rx3_16_scan.json	소론도정	642105020	199602982	item_seq	소론도정	True	
+expected_results_pediatric_3rd/rx3_16_scan.json	풀미코트터부헬러200㎍	650700611	199304434	item_seq	풀미코트터부헬러200㎍/dose	True	
+expected_results_pediatric_3rd/rx3_17_photo.json	락티케어에취씨로션1%	653005004	201201043	item_seq	락티케어에취씨로션	True	hydrocortisone
+expected_results_pediatric_3rd/rx3_17_photo.json	휴니즈레보세티리진염산염정	670400880	201502926	item_seq	휴니즈레보세티리진염산염정	True	levocetirizine
+expected_results_pediatric_3rd/rx3_18_scan.json	산텐플루메토론0.1점안액	665600251	201702196	item_seq	산텐플루메토론0.1점안액	True	fluorometholone
+expected_results_pediatric_3rd/rx3_18_scan.json	토브렉스0.3%점안액	653603021	199704517	item_seq	토브렉스점안액	True	tobramycin
+expected_results_pediatric_3rd/rx3_19_photo.json	맥시부펜시럽	643500801	200608160	item_seq	맥시부펜시럽	True	dexibuprofen
+expected_results_pediatric_3rd/rx3_19_photo.json	비오플250산	646802471	201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/rx3_19_photo.json	유시락스시럽	654100091	200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_3rd/rx3_20_photo.json	씨투스건조시럽	645702221	201004767	item_seq	씨투스건조시럽	True	
+expected_results_pediatric_3rd/rx3_20_photo.json	오구멘틴듀오시럽228mg	655401462	200001684	item_seq	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+expected_results_pediatric_3rd/rx3_20_photo.json	코대원에스시럽	671807171	202005079	item_seq	코대원에스시럽	True	
+expected_results_pediatric_3rd/rx3_21_scan.json	광동클래리트로마이신건조시럽125mg	641805291	201206325	item_seq	광동클래리트로마이신건조시럽	True	clarithromycin
+expected_results_pediatric_3rd/rx3_21_scan.json	뮤코브이시럽	658600371	200100163	item_seq	뮤코브이시럽	True	ambroxol
+expected_results_pediatric_3rd/rx3_21_scan.json	비오플250산	646802471	201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/rx3_21_scan.json	애니세프세립	642101183	200704063	item_seq	애니세프세립	True	cefdinir
+expected_results_pediatric_3rd/rx3_22_photo.json	비오플250산	646802471	201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_3rd/rx3_22_photo.json	어린이부루펜시럽	643900911	198601920	item_seq	어린이부루펜시럽	True	ibuprofen
+expected_results_pediatric_3rd/rx3_23_photo.json	오큐메토론점안액0.02%	643901041	198800489	item_seq	오큐메토론점안액0.02%	True	fluorometholone
+expected_results_pediatric_3rd/rx3_23_photo.json	토브렉스0.3%점안액	653603021	199704517	item_seq	토브렉스점안액	True	tobramycin
+expected_results_pediatric_3rd/rx3_24_scan.json	나조넥스나잘스프레이	073100051	199806568	item_seq	나조넥스나잘스프레이	True	
+expected_results_pediatric_3rd/rx3_24_scan.json	벤토린에보할러	650000471	199906869	item_seq	벤토린에보할러	True	
+expected_results_pediatric_3rd/rx3_24_scan.json	오논캡슐	642502900	199500183	item_seq	오논캡슐	True	
+expected_results_pediatric_3rd/rx3_24_scan.json	휴니즈레보세티리진염산염정	670400880	201502926	item_seq	휴니즈레보세티리진염산염정	True	levocetirizine
+expected_results_pediatric_3rd/rx3_25_scan.json	나조넥스나잘스프레이	073100051	199806568	item_seq	나조넥스나잘스프레이	True	
+expected_results_pediatric_3rd/rx3_25_scan.json	슈다페드정	643900710	197900575	item_seq	슈다페드정	True	
+expected_results_pediatric_3rd/rx3_25_scan.json	크라맥스정625밀리그램	643203210	201904474	item_seq	크라맥스정625밀리그램)	True	amoxicillin/clavulanate
+expected_results_pediatric_3rd/rx3_25_scan.json	팜젠암브록솔염산염정30mg	670103550	201401232	item_seq	팜젠암브록솔염산염정	True	ambroxol
+expected_results_pediatric_5th/bag5_01_photo.json	벤토린네뷸2.5mg		199907319	item_seq	벤토린네뷸	True	
+expected_results_pediatric_5th/bag5_01_photo.json	호쿠테롤패취0.5밀리그램		201003157	none		False	
+expected_results_pediatric_5th/bag5_02_scan.json	다이톱현탁액		200300583	none		False	
+expected_results_pediatric_5th/bag5_02_scan.json	비오플250산		201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_5th/bag5_02_scan.json	어린이타이레놀현탁액		202200525	permit_ingredient	챔프시럽	False	acetaminophen
+expected_results_pediatric_5th/bag5_03_photo.json	유한덱사메타손정		199602981	none		False	
+expected_results_pediatric_5th/bag5_03_photo.json	호쿠테롤패취0.5밀리그램		201003157	none		False	
+expected_results_pediatric_5th/bag5_04_photo.json	비오플250산		201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_5th/bag5_04_photo.json	오구멘틴듀오시럽228mg		200001684	item_seq	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+expected_results_pediatric_5th/bag5_04_photo.json	코미시럽		199800766	none		False	
+expected_results_pediatric_5th/bag5_05_scan.json	삼아리도멕스크림0.3%		198600458	none		False	
+expected_results_pediatric_5th/bag5_05_scan.json	유시락스시럽		200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_5th/bag5_05_scan.json	프로토픽연고0.03%		200511278	none		False	
+expected_results_pediatric_5th/bag5_06_photo.json	바난건조시럽50밀리그램		199400094	none		False	
+expected_results_pediatric_5th/bag5_06_photo.json	어린이타이레놀현탁액		202200525	permit_ingredient	챔프시럽	False	acetaminophen
+expected_results_pediatric_5th/bag5_07_photo.json	베아로반연고		201601618	none		False	
+expected_results_pediatric_5th/bag5_07_photo.json	시클러건조시럽125밀리그램		200400464	permit_ingredient	경보세파클러건조시럽	False	cefaclor
+expected_results_pediatric_5th/bag5_08_photo.json	아스피린프로텍트정100밀리그람		200108429	none		False	
+expected_results_pediatric_5th/bag5_09_photo.json	어린이타이레놀현탁액		202200525	permit_ingredient	챔프시럽	False	acetaminophen
+expected_results_pediatric_5th/bag5_09_photo.json	파목신시럽		197700130	none		False	
+expected_results_pediatric_5th/bag5_10_photo.json	어린이타이레놀현탁액		202200525	permit_ingredient	챔프시럽	False	acetaminophen
+expected_results_pediatric_5th/bag5_10_photo.json	에크로바정400밀리그램		199101995	none		False	
+expected_results_pediatric_5th/bag5_10_photo.json	유시락스시럽		200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_5th/bag5_11_scan.json	케프라액		200703693	none		False	
+expected_results_pediatric_5th/bag5_12_scan.json	레보투스시럽		199903229	permit_ingredient	건일레보드로프로피진시럽	False	levodropropizine
+expected_results_pediatric_5th/bag5_12_scan.json	시네츄라시럽		201101306	none		False	
+expected_results_pediatric_5th/bag5_12_scan.json	지스로맥스건조시럽		200511061	none		False	
+expected_results_pediatric_5th/bag5_13_scan.json	미니린멜트설하정120마이크로그램		200704308	none		False	
+expected_results_pediatric_5th/bag5_14_scan.json	어린이부루펜시럽		198601920	item_seq	어린이부루펜시럽	True	ibuprofen
+expected_results_pediatric_5th/bag5_14_scan.json	코미시럽		199800766	none		False	
+expected_results_pediatric_5th/bag5_14_scan.json	코미플루현탁용분말6mg		201705168	permit_ingredient	타미플루캡슐75밀리그램	False	
+expected_results_pediatric_5th/bag5_15_scan.json	알레그라정30밀리그람		200100865	none		False	
+expected_results_pediatric_5th/bag5_15_scan.json	파타놀점안액0.1%		200109114	none		False	
+expected_results_pediatric_5th/bag5_16_scan.json	벤토린에보할러		199906869	item_seq	벤토린에보할러	True	
+expected_results_pediatric_5th/bag5_16_scan.json	싱귤레어츄정5밀리그램		200009062	permit_ingredient	동광몬테루카스트츄정5밀리그램	False	
+expected_results_pediatric_5th/bag5_16_scan.json	후릭소타이드주니어에보할러50마이크로그램		200307778	none		False	
+expected_results_pediatric_5th/bag5_17_scan.json	콘서타OROS서방정18밀리그램		202005265	none		False	
+expected_results_pediatric_5th/bag5_18_photo.json	뮤코펙트정		200900740	permit_ingredient	뮤코브이시럽	False	ambroxol
+expected_results_pediatric_5th/bag5_18_photo.json	아바미스나잘스프레이		200805432	none		False	
+expected_results_pediatric_5th/bag5_18_photo.json	클래리시드건조시럽250mg		200008815	permit_ingredient	광동클래리트로마이신건조시럽	False	clarithromycin
+expected_results_pediatric_5th/bag5_19_scan.json	넬슨이부프로펜정200밀리그램		199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_5th/bag5_19_scan.json	타리비드안연고		200805302	permit_ingredient	에펙신이용액	False	
+expected_results_pediatric_5th/bag5_19_scan.json	타리비드점안액		199203288	permit_ingredient	에펙신이용액	False	
+expected_results_pediatric_5th/bag5_20_photo.json	씬지로이드정0.05밀리그램		200401821	none		False	
+expected_results_pediatric_5th/bag5_21_scan.json	넥시움정20밀리그램		200009027	none		False	
+expected_results_pediatric_5th/bag5_21_scan.json	알마겔현탁액		198400278	none		False	
+expected_results_pediatric_5th/bag5_22_scan.json	나조넥스나잘스프레이		199806568	item_seq	나조넥스나잘스프레이	True	
+expected_results_pediatric_5th/bag5_22_scan.json	보령에바스텔정		199801206	none		False	
+expected_results_pediatric_5th/bag5_22_scan.json	싱귤레어정10밀리그램		200009063	permit_ingredient	동광몬테루카스트츄정5밀리그램	False	
+expected_results_pediatric_5th/bag5_23_photo.json	넬슨이부프로펜정200밀리그램		199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_5th/bag5_23_photo.json	발트렉스정500밀리그램		200511001	none		False	
+expected_results_pediatric_5th/bag5_24_scan.json	부스코판당의정		200901181	none		False	
+expected_results_pediatric_5th/bag5_24_scan.json	아나프록스정		198300064	none		False	
+expected_results_pediatric_5th/bag5_25_photo.json	미노씬캡슐50mg		198501028	none		False	
+expected_results_pediatric_5th/rx5_01_photo.json	벤토린네뷸2.5mg	650000452	199907319	item_seq	벤토린네뷸	True	
+expected_results_pediatric_5th/rx5_01_photo.json	호쿠테롤패취0.5밀리그램	643305750	201003157	none		False	
+expected_results_pediatric_5th/rx5_02_scan.json	다이톱현탁액	645700121	200300583	none		False	
+expected_results_pediatric_5th/rx5_02_scan.json	비오플250산	646802471	201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_5th/rx5_02_scan.json	어린이타이레놀현탁액	672300253	202200525	permit_ingredient	챔프시럽	False	acetaminophen
+expected_results_pediatric_5th/rx5_03_scan.json	유한덱사메타손정	642105040	199602981	none		False	
+expected_results_pediatric_5th/rx5_03_scan.json	호쿠테롤패취0.5밀리그램	643305750	201003157	none		False	
+expected_results_pediatric_5th/rx5_04_photo.json	비오플250산	646802471	201006974	item_seq	비오플250산	True	saccharomyces boulardii
+expected_results_pediatric_5th/rx5_04_photo.json	오구멘틴듀오시럽228mg	655401462	200001684	item_seq	오구멘틴듀오시럽	True	amoxicillin/clavulanate
+expected_results_pediatric_5th/rx5_04_photo.json	코미시럽	670301364	199800766	none		False	
+expected_results_pediatric_5th/rx5_05_photo.json	삼아리도멕스크림0.3%	645700563	198600458	none		False	
+expected_results_pediatric_5th/rx5_05_photo.json	유시락스시럽	654100091	200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_5th/rx5_05_photo.json	프로토픽연고0.03%	626700121	200511278	none		False	
+expected_results_pediatric_5th/rx5_06_scan.json	바난건조시럽50밀리그램	640000471	199400094	none		False	
+expected_results_pediatric_5th/rx5_06_scan.json	어린이타이레놀현탁액	672300253	202200525	permit_ingredient	챔프시럽	False	acetaminophen
+expected_results_pediatric_5th/rx5_07_photo.json	베아로반연고	655604981	201601618	none		False	
+expected_results_pediatric_5th/rx5_07_photo.json	시클러건조시럽125밀리그램	694002011	200400464	permit_ingredient	경보세파클러건조시럽	False	cefaclor
+expected_results_pediatric_5th/rx5_08_scan.json	아스피린프로텍트정100밀리그람	641100270	200108429	none		False	
+expected_results_pediatric_5th/rx5_09_photo.json	어린이타이레놀현탁액	672300253	202200525	permit_ingredient	챔프시럽	False	acetaminophen
+expected_results_pediatric_5th/rx5_09_photo.json	파목신시럽	642703341	197700130	none		False	
+expected_results_pediatric_5th/rx5_10_scan.json	어린이타이레놀현탁액	672300253	202200525	permit_ingredient	챔프시럽	False	acetaminophen
+expected_results_pediatric_5th/rx5_10_scan.json	에크로바정400밀리그램	648101530	199101995	none		False	
+expected_results_pediatric_5th/rx5_10_scan.json	유시락스시럽	654100091	200605269	item_seq	유시락스시럽	True	hydroxyzine
+expected_results_pediatric_5th/rx5_11_photo.json	케프라액	654100132	200703693	none		False	
+expected_results_pediatric_5th/rx5_12_photo.json	레보투스시럽	642000191	199903229	permit_ingredient	건일레보드로프로피진시럽	False	levodropropizine
+expected_results_pediatric_5th/rx5_12_photo.json	시네츄라시럽	650203651	201101306	none		False	
+expected_results_pediatric_5th/rx5_12_photo.json	지스로맥스건조시럽	648900871	200511061	none		False	
+expected_results_pediatric_5th/rx5_13_photo.json	미니린멜트설하정120마이크로그램	652500090	200704308	none		False	
+expected_results_pediatric_5th/rx5_14_photo.json	어린이부루펜시럽	643900911	198601920	item_seq	어린이부루펜시럽	True	ibuprofen
+expected_results_pediatric_5th/rx5_14_photo.json	코미시럽	670301364	199800766	none		False	
+expected_results_pediatric_5th/rx5_14_photo.json	코미플루현탁용분말6mg	670304831	201705168	permit_ingredient	타미플루캡슐75밀리그램	False	
+expected_results_pediatric_5th/rx5_15_scan.json	알레그라정30밀리그람	652100980	200100865	none		False	
+expected_results_pediatric_5th/rx5_15_scan.json	파타놀점안액0.1%	653603051	200109114	none		False	
+expected_results_pediatric_5th/rx5_16_scan.json	벤토린에보할러	650000471	199906869	item_seq	벤토린에보할러	True	
+expected_results_pediatric_5th/rx5_16_scan.json	싱귤레어츄정5밀리그램	073100200	200009062	permit_ingredient	동광몬테루카스트츄정5밀리그램	False	
+expected_results_pediatric_5th/rx5_16_scan.json	후릭소타이드주니어에보할러50마이크로그램	650001731	200307778	none		False	
+expected_results_pediatric_5th/rx5_17_photo.json	콘서타OROS서방정18밀리그램	646902360	202005265	none		False	
+expected_results_pediatric_5th/rx5_18_scan.json	뮤코펙트정	074200050	200900740	permit_ingredient	뮤코브이시럽	False	ambroxol
+expected_results_pediatric_5th/rx5_18_scan.json	아바미스나잘스프레이	650001831	200805432	none		False	
+expected_results_pediatric_5th/rx5_18_scan.json	클래리시드건조시럽250mg	644200542	200008815	permit_ingredient	광동클래리트로마이신건조시럽	False	clarithromycin
+expected_results_pediatric_5th/rx5_19_scan.json	넬슨이부프로펜정200밀리그램	656700420	199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_5th/rx5_19_scan.json	타리비드안연고	665600081	200805302	permit_ingredient	에펙신이용액	False	
+expected_results_pediatric_5th/rx5_19_scan.json	타리비드점안액	665600141	199203288	permit_ingredient	에펙신이용액	False	
+expected_results_pediatric_5th/rx5_20_scan.json	씬지로이드정0.05밀리그램	642201350	200401821	none		False	
+expected_results_pediatric_5th/rx5_21_scan.json	넥시움정20밀리그램	650700070	200009027	none		False	
+expected_results_pediatric_5th/rx5_21_scan.json	알마겔현탁액	642101091	198400278	none		False	
+expected_results_pediatric_5th/rx5_22_photo.json	나조넥스나잘스프레이	073100051	199806568	item_seq	나조넥스나잘스프레이	True	
+expected_results_pediatric_5th/rx5_22_photo.json	보령에바스텔정	641901530	199801206	none		False	
+expected_results_pediatric_5th/rx5_22_photo.json	싱귤레어정10밀리그램	073100190	200009063	permit_ingredient	동광몬테루카스트츄정5밀리그램	False	
+expected_results_pediatric_5th/rx5_23_scan.json	넬슨이부프로펜정200밀리그램	656700420	199501735	item_seq	넬슨이부프로펜정200밀리그램	True	ibuprofen
+expected_results_pediatric_5th/rx5_23_scan.json	발트렉스정500밀리그램	650000400	200511001	none		False	
+expected_results_pediatric_5th/rx5_24_photo.json	부스코판당의정	074200070	200901181	none		False	
+expected_results_pediatric_5th/rx5_24_photo.json	아나프록스정	643301620	198300064	none		False	
+expected_results_pediatric_5th/rx5_25_scan.json	미노씬캡슐50mg	644700590	198501028	none		False	

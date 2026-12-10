@@ -1,0 +1,8 @@
+참조 정보 적중률: 184/184 = 100%
+  item_seq          0
+  insurance         0
+  exact             184
+  fuzzy             0
+  permit_ingredient 0
+  ingredient        0
+  none              0

@@ -9,7 +9,14 @@ API 서버 이미지에는 app/ 폴더만 들어가므로 코드와 데이터를
      고른 제품이 있으면 OCR 보험코드보다 먼저 본다. 성분(permit_ingredient_index.lookup의 'seq')과 같은 제품을 믿기 위해서.
      고른 제품의 문서가 없으면 1)의 보험코드는 고른 제품의 보험코드일 때만 쓴다 (다른 제품 문서가 섞이지 않게).
   1) 보험코드 → 그 문서의 제품 (insurance_codes, 또는 허가 CSV에서 문서 품목기준코드의 보험코드)
-  2) 이름 정확히 일치 (정규화 후, 별칭 names 포함)
+  2) 이름 정확히 일치 (정규화 후, 별칭 names 포함). 약의 허가 품목과 부딪치지 않을 때만 같은 제품으로 쓴다
+     - 허가 품목을 찾았으면(보험코드·이름·고른 제품) 문서 품목기준코드가 그 품목일 때만
+     - 처방된 함량의 품목을 정할 수 없는 이름(name_strength_unknown, '타미플루캡슐' → 30·45·75mg)이면 쓰지 않음
+     - 그 밖(허가 CSV가 이름을 모르거나 상표로만 찾은 경우 등)은 약 이름과 문서 품목명의 함량이 부딪칠 때 쓰지 않음
+     예: '타미플루캡슐75mg' → 함량을 떼면 30mg 문서의 별칭 '타미플루캡슐30mg'과 이름이 같지만 품목이 달라 쓰지 않는다.
+  2-2) 허가 품목의 품목기준코드와 같은 문서 (permit_item, 같은 제품) → '타미플루캡슐75mg'은 75mg 문서
+  2-3) 2)에서 허가 확인으로 거절됐지만 성분이 같은 문서 → 같은 성분의 다른 제품 (permit_ingredient). 성분은 계속 채운다
+       (고른 제품과 품목이 다른 문서는 2-2·2-3을 거치지 않고 3)으로 간다)
   3) 비슷한 이름 (difflib 유사도 0.88 이상)
   4) 같은 성분 (허가 CSV의 주성분 집합이 문서와 똑같을 때, permit_ingredient_index) → 요약에 '같은 성분' 표시
   5) 같은 성분 이름 (성분 표 merge.ingredient_of 또는 이름 괄호 속 글자) → 요약에 '같은 성분' 표시
@@ -19,7 +26,7 @@ API 서버 이미지에는 app/ 폴더만 들어가므로 코드와 데이터를
 3)·4)·5)로 찾은 문서는 처방된 제품과 다를 수 있다. 문서의 품목기준코드가 약의 허가 품목(보험코드·이름으로 찾은 것)에
 없으면 '다른 제품'으로 보고, 요약에 표시하고 제품별 정보(보관법·product_cautions)를 넣지 않는다.
   예: '세파클러건조시럽' → fuzzy로 '경보세파클러건조시럽' (다른 회사 제품) → 그 제품의 '실온 보관'을 넘기지 않는다.
-  예: '소론도정5밀리그램' → permit_ingredient로 '소론도정' (같은 품목) → 같은 제품이라 보관법까지 넣는다.
+  예: '소론도정5밀리그램' → permit_item으로 '소론도정' (같은 품목) → 같은 제품이라 보관법까지 넣는다.
 4)·5)는 약의 투여 경로(내복·외용)와 문서 제형의 경로가 다르면 쓰지 않는다 (점안액 문서를 먹는 약에 붙이지 않기).
 복합제는 성분 집합이 정확히 같을 때만 연결한다. 부분 일치는 쓰지 않는다 (짐작 금지).
 """
@@ -37,6 +44,7 @@ from app.services.guide.permit_ingredient_index import (
     PermitIngredientIndex,
     default_permit_index,
     is_same_product_lookup,
+    strength_conflicts,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,7 +63,7 @@ MAYBE_OTHER_PRODUCT_METHODS = ("fuzzy", *BY_INGREDIENT_METHODS)
 class Match:
     medication_id: int
     name: str
-    method: str  # item_seq | insurance | exact | fuzzy | permit_ingredient | ingredient | none
+    method: str  # item_seq | insurance | exact | permit_item | fuzzy | permit_ingredient | ingredient | none
     key: str | None = None
     score: float = 1.0
     same_product: bool = False  # 문서 품목이 약의 허가 품목과 같은지 (fuzzy·같은 성분 연결일 때 판단)
@@ -150,21 +158,24 @@ class DrugRefIndex:
 
         같은 제품을 먼저 본다: 터부헬러(분말 흡입기)가 제형 '흡입제'만 보고 레스퓰(분무용) 문서에 붙던 문제 (M3 13-4절).
         """
+        # 지금 순서에서는 같은 품목 문서를 _find_same_product의 2-2)가 먼저 찾아서 여기서 고를 일이 없다.
+        # 단계 순서가 바뀌어도 다른 제품 문서보다 같은 제품 문서를 쓰도록 남긴다.
         same_product = next((d for d in docs if self._is_listed_item(d, item_seqs)), None)
         if same_product:
             return same_product
         form = med.get("dosage_form")
         return next((d for d in docs if form and form in d.get("dosage_forms", [])), docs[0])
 
-    def _permit_lookup(self, med: dict) -> tuple[IngredientSet | None, set[str]]:
-        """(약의 성분 집합, 같은 제품으로 볼 허가 품목기준코드들). 같은 제품 판단은 is_same_product_lookup.
+    def _permit_lookup(self, med: dict) -> tuple[IngredientSet | None, set[str], str]:
+        """(약의 성분 집합, 같은 제품으로 볼 허가 품목기준코드들, lookup의 how). 같은 제품 판단은 is_same_product_lookup.
 
         상표·포함 관계로 찾은 후보, 고른 제품을 못 찾고 보험코드·이름으로 넘어가 찾은 품목은 같은 제품 판단에 쓰지 않는다.
+        permit이 없으면 (None, set(), 'none').
         """
         if not self.permit:
-            return None, set()
+            return None, set(), "none"
         ingredients, items, how = self.permit.lookup(med)
-        return ingredients, ({it.item_seq for it in items} if is_same_product_lookup(med, how) else set())
+        return ingredients, ({it.item_seq for it in items} if is_same_product_lookup(med, how) else set()), how
 
     @staticmethod
     def _is_listed_item(d: dict, item_seqs: set[str]) -> bool:
@@ -176,8 +187,28 @@ class DrugRefIndex:
         item = self.permit.by_seq.get(picked_seq) if self.permit else None
         return set(item.edi_codes) if item else set()
 
-    def _find_same_product(self, med: dict) -> tuple[dict, Match] | None:
-        """0)~2) 같은 제품으로 바로 정해지는 문서: 고른 제품 → 보험코드 → 이름 정확히 일치. 없으면 None."""
+    def _name_match_agrees(self, d: dict, name: str, med_item_seqs: set[str], how: str) -> bool:
+        """2) 이름이 같은 문서를 같은 제품으로 써도 되나: 약의 허가 품목과 부딪치지 않을 때만.
+
+        허가 품목을 찾았으면 문서 품목기준코드가 그 품목이어야 한다. 함량의 품목을 정할 수 없는 이름은 쓰지 않는다.
+        그 밖(허가 CSV가 이름을 모름, 상표·포함 관계로만 찾음, 고른 제품이 허가 CSV에 없음, permit 없음)은
+        약 이름과 문서 품목명(허가 CSV에 없으면 문서 key)의 함량이 부딪치지 않아야 한다.
+        """
+        if med_item_seqs:
+            return self._is_listed_item(d, med_item_seqs)
+        if how == "name_strength_unknown":
+            return False
+        item = self.permit.by_seq.get(str(d.get("item_seq") or "")) if self.permit else None
+        return not strength_conflicts(name, item.item_name if item else d["key"])
+
+    def _find_same_product(
+        self, med: dict, med_ingredients: IngredientSet | None, med_item_seqs: set[str], how: str
+    ) -> tuple[dict, Match] | None:
+        """0)~2-3) 이름·코드로 바로 정해지는 문서: 고른 제품 → 보험코드 → 이름 정확히 일치 → 품목기준코드.
+
+        2)에서 허가 품목과 맞지 않아 거절된 문서는, 성분이 같으면 같은 성분의 다른 제품으로 돌려준다 (2-3).
+        fuzzy로 넘기면 guessed가 되어 성분을 채우지 않기 때문이다 (service.references_and_guessed_ids). 없으면 None.
+        """
         mid, name = med["medication_id"], med.get("name") or ""
 
         # 0) 보호자가 고른 제품. OCR 보험코드보다 먼저 본다 (성분도 고른 제품 기준이라 둘을 맞춘다)
@@ -193,17 +224,31 @@ class DrugRefIndex:
             return d, Match(mid, name, "insurance", d["key"])
 
         # 2) 이름 정확히 일치. 고른 제품과 품목이 다른 문서면 같은 제품으로 보지 않는다 (find의 fuzzy에서 '다른 제품'으로 처리)
+        rejected = None
         d = self.by_name.get(normalize_name(name))
-        if d and not (picked_seq and d.get("item_seq") and str(d["item_seq"]) != picked_seq):
-            return d, Match(mid, name, "exact", d["key"])
+        if d and picked_seq and d.get("item_seq") and str(d["item_seq"]) != picked_seq:
+            return None
+        if d:
+            if self._name_match_agrees(d, name, med_item_seqs, how):
+                return d, Match(mid, name, "exact", d["key"])
+            rejected = d
+
+        # 2-2) 허가 품목의 품목기준코드와 같은 문서 ('타미플루캡슐75mg' → 75mg 문서)
+        if seqs := sorted(med_item_seqs & self.by_item_seq.keys()):
+            d = self.by_item_seq[seqs[0]]
+            return d, Match(mid, name, "permit_item", d["key"], same_product=True)
+
+        # 2-3) 2)에서 거절된 문서가 같은 성분이면 다른 제품으로 쓴다 ('타미플루캡슐45mg' → 30mg 문서, 보관법은 뺌)
+        if rejected and med_ingredients and self.doc_ingredients.get(rejected["key"]) == med_ingredients:
+            return rejected, Match(mid, name, "permit_ingredient", rejected["key"], same_product=False)
         return None
 
     def find(self, med: dict) -> tuple[dict | None, Match]:
         mid, name = med["medication_id"], med.get("name") or ""
 
-        med_ingredients, med_item_seqs = self._permit_lookup(med)
+        med_ingredients, med_item_seqs, how = self._permit_lookup(med)
 
-        if found := self._find_same_product(med):
+        if found := self._find_same_product(med, med_ingredients, med_item_seqs, how):
             return found
 
         key = normalize_name(name)

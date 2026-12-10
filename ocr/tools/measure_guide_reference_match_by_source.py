@@ -21,7 +21,7 @@ from ocr.ocr_pipeline import build_result_from_fields
 ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_RESPONSES_DIR = ROOT / "ocr/tests/clova_responses"
-METHODS = ("insurance", "exact", "fuzzy", "permit_ingredient", "ingredient", "none")
+METHODS = ("insurance", "exact", "permit_item", "fuzzy", "permit_ingredient", "ingredient", "none")
 
 
 def collect(responses_dir=DEFAULT_RESPONSES_DIR):
