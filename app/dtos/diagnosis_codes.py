@@ -13,5 +13,8 @@ class DiagnosisCodeResponse(BaseSerializerModel):
     easy_name: str | None
     # 건강보험심사평가원 상병마스터 대표 병명. 병명 칸에 미리 채우지 않고 안내 글자로만 쓴다. 없으면 null
     official_name: str | None
+    # 공식 병명을 가져온 코드. 코드표에 그대로 있으면 code와 같다. 다르면 위 분류의 이름이니 화면에 그렇게 밝힌다
+    # (예: S8000 → "S800 무릎의 타박상"). 공식 병명이 없으면 null
+    official_name_code: str | None
     # true 코드표에 있음 / false 없음 (위 코드로 찾은 공식 병명은 줄 수 있음) / null 코드표를 못 읽음
     known: bool | None

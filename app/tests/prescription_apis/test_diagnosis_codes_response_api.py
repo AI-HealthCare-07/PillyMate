@@ -21,9 +21,21 @@ from app.tests.prescription_registration_apis.test_prescription_registration_api
     upload,
 )
 
-J00 = {"code": "J00", "easy_name": "감기(급성 비인두염)", "official_name": "급성 비인두염[감기]", "known": True}
-J209 = {"code": "J209", "easy_name": "급성 기관지염", "official_name": "상세불명의 급성 기관지염", "known": True}
-UNKNOWN = {"code": "J0G9", "easy_name": None, "official_name": None, "known": False}
+J00 = {
+    "code": "J00",
+    "easy_name": "감기(급성 비인두염)",
+    "official_name": "급성 비인두염[감기]",
+    "official_name_code": "J00",
+    "known": True,
+}
+J209 = {
+    "code": "J209",
+    "easy_name": "급성 기관지염",
+    "official_name": "상세불명의 급성 기관지염",
+    "official_name_code": "J209",
+    "known": True,
+}
+UNKNOWN = {"code": "J0G9", "easy_name": None, "official_name": None, "official_name_code": None, "known": False}
 REGISTRATION = "app.services.prescription_registration"
 
 
@@ -54,6 +66,7 @@ class TestDiagnosisCodesResponseApi(PrescriptionApiBase):
 
         assert [c["known"] for c in body["diagnosis_codes"]] == [None, None]
         assert [c["official_name"] for c in body["diagnosis_codes"]] == [None, None]
+        assert [c["official_name_code"] for c in body["diagnosis_codes"]] == [None, None]
 
     async def test_confirm_response_has_diagnosis_codes(self) -> None:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

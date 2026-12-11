@@ -21,13 +21,27 @@ from app.services.prescriptions import prescription_detail
 
 REPO_ROOT = Path(__file__).resolve().parents[3]  # app 패키지가 설치돼 있지 않아 저장소 루트에서 import한다
 
-J00 = {"code": "J00", "easy_name": "감기(급성 비인두염)", "official_name": "급성 비인두염[감기]", "known": True}
-UNKNOWN = {"code": "J0G9", "easy_name": None, "official_name": None, "known": False}
+J00 = {
+    "code": "J00",
+    "easy_name": "감기(급성 비인두염)",
+    "official_name": "급성 비인두염[감기]",
+    "official_name_code": "J00",
+    "known": True,
+}
+UNKNOWN = {"code": "J0G9", "easy_name": None, "official_name": None, "official_name_code": None, "known": False}
+# 코드표에 없는 코드: 공식 병명은 위 코드 S800의 것이고, 그 코드를 함께 준다 (#157 리뷰)
+PARENT_NAME = {
+    "code": "S8000",
+    "easy_name": None,
+    "official_name": "무릎의 타박상",
+    "official_name_code": "S800",
+    "known": False,
+}
 
 
 def test_response_lists_each_code_in_order():
-    got = [c.model_dump() for c in diagnosis_codes_response("J00,J0G9")]
-    assert got == [J00, UNKNOWN]
+    got = [c.model_dump() for c in diagnosis_codes_response("J00,J0G9,S8000")]
+    assert got == [J00, UNKNOWN, PARENT_NAME]
 
 
 @pytest.mark.parametrize("extracted", [None, "", " , "])
@@ -35,9 +49,9 @@ def test_response_is_empty_without_codes(extracted):
     assert diagnosis_codes_response(extracted) == []
 
 
-def test_response_has_only_four_fields_all_required():
+def test_response_fields_are_fixed_and_required():
     fields = DiagnosisCodeResponse.model_fields
-    assert list(fields) == ["code", "easy_name", "official_name", "known"]
+    assert list(fields) == ["code", "easy_name", "official_name", "official_name_code", "known"]
     assert all(f.is_required() for f in fields.values())
 
 

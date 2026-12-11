@@ -433,7 +433,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 {
   "prescription_id": 12, "child_id": 3, "source_type": "PRESCRIPTION", "status": "OCR_DONE",
   "prescription_date": "2026-11-19", "hospital_name": "행복소아과의원", "diagnosis_extracted": "J06",
-  "diagnosis_codes": [ { "code": "J06", "easy_name": "감기(급성 상기도 감염)", "official_name": "다발성 및 상세불명 부위의 급성 상기도감염", "known": true } ],
+  "diagnosis_codes": [ { "code": "J06", "easy_name": "감기(급성 상기도 감염)", "official_name": "다발성 및 상세불명 부위의 급성 상기도감염", "official_name_code": "J06", "known": true } ],
   "diagnosis_user_input": null, "symptom_notes": null,
   "image_url": "https://...", "has_guide": false, "created_at": "2026-11-20T10:30:00+09:00",
   "ocr_confidence": { "level": "REVIEW", "min_confidence": 0.78, "low_confidence_count": 1 },
@@ -502,7 +502,7 @@ image: (파일, jpg·png, 10MB 이하)
   "hospital_name": "행복소아과의원",
   "diagnosis_extracted": "J06",
   "diagnosis_codes": [
-    { "code": "J06", "easy_name": "감기(급성 상기도 감염)", "official_name": "다발성 및 상세불명 부위의 급성 상기도감염", "known": true }
+    { "code": "J06", "easy_name": "감기(급성 상기도 감염)", "official_name": "다발성 및 상세불명 부위의 급성 상기도감염", "official_name_code": "J06", "known": true }
   ],
   "diagnosis_user_input": null,
   "symptom_notes": null,
@@ -522,6 +522,7 @@ image: (파일, jpg·png, 10MB 이하)
   - `code`: 다듬은 기호(대문자, 영문·숫자만)
   - `easy_name`: 보호자용 쉬운 병명. 확인 화면 병명 칸(`diagnosis_user_input`)에 **미리 채우는 값**입니다. 모르면 `null`이고, 그때는 칸을 비워 둡니다. 기호가 여럿이면 `null`이 아닌 이름을 순서대로 `, `로 잇고 같은 이름은 한 번만 씁니다(예: `감기(급성 비인두염), 급성 기관지염`). `diagnosis_user_input`에 이미 값이 있으면(처방 올리기에서 적은 병명, 확정한 처방) 그 값을 그대로 두고 채우지 않습니다.
   - `official_name`: 공식 병명(건강보험심사평가원 상병마스터 대표 병명). 병명 칸에 미리 채우지 않고, 칸 아래 안내 글자로만 씁니다. 코드표에 없는 기호도 위 기호로 찾으면 줍니다(예: `S8000` → `S800` 무릎의 타박상).
+  - `official_name_code`: 공식 병명을 가져온 기호. 코드표에 그대로 있으면 `code`와 같습니다. **`code`와 다르면 위 분류의 이름**이라 정확한 병명이 아니니, 화면에 "S800(위 분류) 무릎의 타박상"처럼 밝혀 주세요. 공식 병명이 없으면 `null`.
   - `known`: `true` 코드표에 있는 기호 / `false` 코드표에 없음(OCR 오독일 수 있으니 확인 안내) / `null` 서버가 코드표를 읽지 못해 알 수 없음
   - 출처: 건강보험심사평가원 상병마스터(공공데이터포털, 공공누리 제1유형). 쉬운 병명은 PillyMate가 붙인 이름입니다(`app/data/kcd_easy_names.json`).
 - `image_url`은 아래를 모두 만족할 때만 주고, 아니면 `null`입니다.
@@ -1180,7 +1181,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 7 | `max_daily_count` | 필요시 약이면 필수(400) | 서버는 검사하지 않음 (13절 6번) |
 | 8 | `guide_content` | 최상위 키 5개 고정 | `fe-4` 화면 형식 + `detail`(원래 결과) |
 | 8 | 처리 순서 | 가이드 저장 후 사진 삭제 | 생성 전에 남은 사진을 지움 (보통 확정 때 이미 지워짐) |
-| 5, 6, 7 | 응답 | 질병분류기호는 `diagnosis_extracted` 문자열만 | `diagnosis_codes`(기호마다 쉬운 병명·공식 병명·`known`) 추가. 21번 응답도 6번 형식이라 함께 받음 |
+| 5, 6, 7 | 응답 | 질병분류기호는 `diagnosis_extracted` 문자열만 | `diagnosis_codes`(기호마다 쉬운 병명·공식 병명·이름을 가져온 기호·`known`) 추가. 21번 응답도 6번 형식이라 함께 받음 |
 | 10 | 목록 | | `source_type` 추가 |
 | 11절 | `run_ocr()` | 기본 필드 | `name_correction`, `unit_source`, `confidence_before_correction`, `field_confidence`, `pharmacy_info` 추가 |
 | 11절 | `generate_guide()` 입력 | child `{age_months, weight_kg, allergies, notes}` | child `{birth_date, weight_kg, allergies}`, prescription에 처방일·병원·근거 필드 추가 |
