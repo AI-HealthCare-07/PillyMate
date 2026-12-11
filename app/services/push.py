@@ -58,11 +58,15 @@ def _send(token: PushToken, payload: str) -> None:
     )
 
 
-async def send_to_guardian(guardian: Guardian, title: str, body: str) -> PushSendResult:
-    """보호자의 활성 구독 전체에 보낸다. 404/410이면 만료된 구독이라 is_active=False."""
+async def send_to_guardian(guardian: Guardian, title: str, body: str, tag: str | None = None) -> PushSendResult:
+    """보호자의 활성 구독 전체에 보낸다. 404/410이면 만료된 구독이라 is_active=False.
+
+    tag: 알림창에서 같은 tag의 알림만 새 알림으로 바뀐다. 없으면 알림이 각각 따로 쌓인다.
+    """
     _check_vapid_config()
     tokens = await PushToken.filter(guardian=guardian, is_active=True)
-    payload = json.dumps({"title": title, "body": body}, ensure_ascii=False)
+    message = {"title": title, "body": body} | ({"tag": tag} if tag else {})
+    payload = json.dumps(message, ensure_ascii=False)
     result = PushSendResult(sent=0, expired=0, failed=0)
 
     for token in tokens:

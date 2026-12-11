@@ -13,7 +13,7 @@ from app.models.guides import Guide
 from app.models.medication_alarms import MedicationAlarm
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
-from app.tests.auth_apis.helpers import BASE_URL, birth_date_years_ago, get, post, signup_payload
+from app.tests.auth_apis.helpers import BASE_URL, birth_date_years_ago, get, post, verified_signup_payload
 
 
 async def send(method: str, path: str, json: object | None = None, headers: dict[str, str] | None = None) -> Response:
@@ -22,7 +22,7 @@ async def send(method: str, path: str, json: object | None = None, headers: dict
 
 
 async def login(email: str) -> dict[str, str]:
-    await post("/auth/signup", json=signup_payload(email=email))
+    await post("/auth/signup", json=await verified_signup_payload(email=email))
     response = await post("/auth/login", json={"email": email, "password": "pilly1234!"})
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
@@ -78,7 +78,7 @@ class TestChildAPI(TestCase):
         headers = await login("rules@example.com")
         cases = [
             (child_payload(consent_agreed=False), 422, "보호자 동의 3가지에 모두 동의해 주세요."),
-            (child_payload(birth_date=birth_date_years_ago(18)), 422, "만 18세 미만 자녀만 등록할 수 있어요."),
+            (child_payload(birth_date=birth_date_years_ago(19)), 422, "만 19세 미만 자녀만 등록할 수 있어요."),
             (child_payload(birth_date=birth_date_years_ago(0, days=3)), 422, "생년월일을 다시 확인해 주세요."),
             (child_payload(weight_kg=0.4), 422, "체중은 0.5~150kg 사이로 입력해 주세요."),
             (child_payload(weight_kg=150.1), 422, "체중은 0.5~150kg 사이로 입력해 주세요."),
@@ -93,7 +93,7 @@ class TestChildAPI(TestCase):
     async def test_age_just_under_limit_is_allowed(self) -> None:
         headers = await login("edge@example.com")
         response = await post(
-            "/children", json=child_payload(birth_date=birth_date_years_ago(18, days=1)), headers=headers
+            "/children", json=child_payload(birth_date=birth_date_years_ago(19, days=1)), headers=headers
         )
         assert response.status_code == status.HTTP_201_CREATED
 
@@ -171,7 +171,7 @@ class TestChildEditDeleteAPI(TestCase):
         cases = [
             ({"name": "  "}, 400, "필수 항목을 입력해 주세요: name"),
             ({"birth_date": None}, 400, "필수 항목을 입력해 주세요: birth_date"),
-            ({"birth_date": birth_date_years_ago(18)}, 422, "만 18세 미만 자녀만 등록할 수 있어요."),
+            ({"birth_date": birth_date_years_ago(19)}, 422, "만 19세 미만 자녀만 등록할 수 있어요."),
             ({"birth_date": birth_date_years_ago(0, days=3)}, 422, "생년월일을 다시 확인해 주세요."),
             ({"weight_kg": 150.1}, 422, "체중은 0.5~150kg 사이로 입력해 주세요."),
         ]

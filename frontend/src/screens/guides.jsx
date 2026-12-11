@@ -6,10 +6,11 @@ import { Collapse } from '../components/ui/Collapse.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
-  AlarmBar, AllergyNotice, AsNeededCards, GuideAtAGlance, DangerSignals, Disclaimer, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule, TodayChecklist,
+  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, GuideAtAGlance, DangerSignals, Disclaimer, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule, TodayChecklist,
 } from '../components/rx/guide.jsx';
 import { alarmSlots, hhmm, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { PushOptIn } from '../components/ui/PushOptIn.jsx';
 
 /**
  * 가이드 탭 — 저장된 복약 가이드를 접힌 카드로 쭉 늘어놓고, 누르면 카드가 펴져요.
@@ -48,6 +49,9 @@ export function GuidesScreen({ go, onTab }) {
             ))}
           </div>
         )}
+
+        {/* 복약 알림을 휴대폰 알림창으로 받기 (웹 푸시). 가이드가 있을 때만 — 알림을 켤 처방이 있어서요. */}
+        {list.length > 0 && <PushOptIn />}
 
         {list.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-5 py-12 text-center lg:py-16">
@@ -103,7 +107,8 @@ export function GuidesScreen({ go, onTab }) {
 /** 접었다 펴는 가이드 카드. 접힌 상태에선 병명·날짜·병원만, 펴면 가이드 전체를 보여 줘요. */
 function GuideCard({ guide: g, child, active, ended, open, onToggle, alarmOn, onAlarmChange, alarmTimes, onEditTimes, timeOf, visitMeds }) {
   const id = useId();
-  const hasLife = (g.lifeSections?.length ?? 0) > 0 || g.life.length > 0 || (g.checklist?.length ?? 0) > 0;
+  const hasLife = (g.lifeSections?.length ?? 0) > 0 || g.life.length > 0 || (g.checklist?.length ?? 0) > 0
+    || (g.ageNotes?.length ?? 0) > 0;
   // 복약 안내 탭 — 하루 일정(필요할 때 먹는 약 포함) → 약별 복용법 → 함께 챙길 것
   const medPanel = (
     <>
@@ -123,6 +128,7 @@ function GuideCard({ guide: g, child, active, ended, open, onToggle, alarmOn, on
   const lifePanel = (
     <>
       <LifeSections sections={g.lifeSections} items={g.life} />
+      <AgeNotes items={g.ageNotes} />
       <TodayChecklist key={g.id} items={g.checklist} />
     </>
   );
@@ -156,7 +162,7 @@ function GuideCard({ guide: g, child, active, ended, open, onToggle, alarmOn, on
           <div className="flex flex-col gap-8 border-t border-line px-4 pb-6 pt-5 lg:px-6 lg:pb-8 lg:pt-6">
             <GuideAtAGlance guide={g} />
             <AllergyNotice text={g.allergyNotice} />
-            {g.danger.length > 0 && <DangerSignals items={g.danger} />}
+            {g.danger.length > 0 && <DangerSignals items={g.danger} careAccess={g.careAccess} careLinks={g.careLinks} />}
             {/* 가이드 화면과 같은 [복약 안내]/[생활 안내] 탭. 카드 안이라 탭 줄은 화면 위에 붙지 않아요. */}
             {hasLife ? (
               <GuideTabs

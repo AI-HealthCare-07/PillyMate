@@ -3,6 +3,7 @@
 소유권 확인은 라우터의 MyChild·MyPrescription 의존성이 한다 (남의 데이터는 404).
 """
 
+import logging
 from datetime import timedelta
 
 from starlette.concurrency import run_in_threadpool
@@ -19,7 +20,11 @@ from app.services.drug_efficacy import Efficacy, efficacy_for_medications
 from app.services.drug_lookup import clean_printed_class
 from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
 from app.services.ocr_snapshot import corrected_names, field_checks, name_review
+from app.services.pill_bag_attach import dispensed_date_of, has_pill_bag, medication_mismatches, pill_bag_of
 from app.services.prescription_registration import image_url_of, low_confidence_of
+from app.services.prescriptions import efficacy_of
+
+logger = logging.getLogger(__name__)
 
 # 확정하지 않은 처방의 원본 사진 보관 기간. 실제 삭제는 서버의 사진 자동 정리(services/prescription_image)가
 # 최대 정리 간격만큼 늦게 하므로, 조회는 키가 아니라 생성일로 판단해 7일이 지나면 바로 주소를 주지 않는다.
@@ -30,7 +35,11 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
     corrected, before = corrected_names(medication.ocr_value_snapshot)
     review, reason = name_review(medication)
     low_fields, unit_inferred = field_checks(medication)
+    bag = pill_bag_of(medication.ocr_value_snapshot, medication.name)
     return RegisteredMedication(
+        pill_bag_checked=bag is not None,
+        pill_bag_filled=list(bag.get("filled") or []) if bag else [],
+        pill_bag_mismatches=medication_mismatches(medication),
         ocr_corrected_name=corrected,
         name_before_correction=before,
         name_review=review,
@@ -75,12 +84,36 @@ def printed_bag_efficacy(medication: Medication) -> Efficacy | None:
     return Efficacy(label=label, atc_code=None, source="pharmacy_bag") if label else None
 
 
-async def get_prescription_detail(prescription: Prescription) -> PrescriptionDetailResponse:
+def csv_efficacy(medication: Medication) -> Efficacy | None:
+    """내부 허가정보 CSV(app/data/drug_permit.csv)로 찾은 분류. 처방 확정 응답(prescriptions.efficacy_of)과 같은 함수를 쓴다.
+
+    CSV를 읽거나 찾다가 실패하면 None이다(그 약은 식약처 API로 넘어간다). 약효 때문에 처방 조회가 실패하지 않게.
+    """
+    try:
+        found = efficacy_of(medication)
+    except Exception:  # noqa: BLE001 — 약효는 배지일 뿐이라 조회 응답을 막지 않는다
+        logger.exception("내부 CSV 약효 조회 실패 (medication_id=%s)", medication.id)
+        return None
+    return Efficacy(label=found.label, atc_code=None, source=found.source) if found else None  # type: ignore[arg-type]
+
+
+async def efficacies_of(medications: list[Medication]) -> dict[int, Efficacy]:
+    """약효 분류 { medication_id: Efficacy }. 찾는 순서: 약봉투에 인쇄된 분류 → 내부 CSV → 식약처 API.
+
+    식약처 API는 CSV에서 못 찾은 약만 묻는다. 조회 때마다 약마다 API를 부르면 5초 안에 답이 없을 때(ReadTimeout)
+    홈 배지가 비어서다. API가 실패하거나 키가 없어도 응답은 그대로 나간다(그 약만 빠진다).
+    """
+    found = {m.id: e for m in medications if (e := printed_bag_efficacy(m) or csv_efficacy(m))}
+    rest = [m for m in medications if m.id not in found]
+    if rest:
+        found |= await efficacy_for_medications(rest)
+    return found
+
+
+async def get_prescription_detail(prescription: Prescription, include_image: bool = True) -> PrescriptionDetailResponse:
+    """include_image=False(부보호자)면 원본 사진 주소를 내려 주지 않는다. 처방전 사진에는 주민번호 등 개인정보가 있어서다."""
     medications = await Medication.filter(prescription_id=prescription.id).order_by("id")
-    # 약효 분류: 약봉투에 인쇄된 분류가 있으면 그것을 쓰고(이 약을 조제한 약국의 분류),
-    # 나머지 약만 식약처 허가정보(ATC)로 찾는다. 실패하거나 키가 없으면 빈 dict라 응답은 그대로 나간다.
-    printed = {m.id: e for m in medications if (e := printed_bag_efficacy(m))}
-    efficacies = {**await efficacy_for_medications([m for m in medications if m.id not in printed]), **printed}
+    efficacies = await efficacies_of(medications)
     return PrescriptionDetailResponse(
         prescription_id=prescription.id,
         child_id=prescription.child_id,  # type: ignore[attr-defined]
@@ -91,10 +124,12 @@ async def get_prescription_detail(prescription: Prescription) -> PrescriptionDet
         diagnosis_extracted=prescription.diagnosis_extracted,
         diagnosis_user_input=prescription.diagnosis_user_input,
         symptom_notes=prescription.symptom_notes,
-        image_url=await retained_image_url_of(prescription),
+        image_url=await retained_image_url_of(prescription) if include_image else None,
         has_guide=await Guide.exists(prescription_id=prescription.id),
         created_at=prescription.created_at,
         medications=[to_registered_medication(m, efficacies.get(m.id)) for m in medications],
+        pill_bag_attached=has_pill_bag(medications),
+        pill_bag_dispensed_date=dispensed_date_of(medications),
     )
 
 

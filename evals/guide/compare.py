@@ -13,6 +13,8 @@
 - 약사 확인이 같은 약 비율: 약 카드마다 '약사 확인 켜짐'이 반복끼리 모두 같은가
 - 주의 문장 겹침: 같은 약 카드의 주의 칸 문장 집합이 반복끼리 얼마나 같은가 (두 개씩 짝지은 Jaccard 평균)
 반복이 2번 이상인 사례만 센다.
+
+기록용 검사(checks.EXTRA_CHECKS: 후처리 전 졸음·운전, few-shot 예시 베낌)와 응답 시간·토큰도 함께 보여 준다 (점수에는 넣지 않음).
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-from evals.guide.checks import CHECKS
+from evals.guide.checks import CHECKS, EXTRA_CHECKS
 
 FLOW = Path(".claude/hillclimb/guide")
 
@@ -43,10 +45,15 @@ def load_guide(out: Path, case_id: str, rep: int) -> dict[str, Any] | None:
     return json.loads(json.loads(path.read_text(encoding="utf-8"))[-1]["content"])
 
 
+def mode_label(mode: dict[str, Any]) -> str:
+    """variant.json 내용 → 'RAG 켬', 'RAG 켬 · few-shot' 같은 이름."""
+    label = ("RAG 켬" if mode.get("rag", True) else "RAG 끔") + (" · few-shot" if mode.get("few_shot") else "")
+    return label + (" · 넓은 사례" if mode.get("cases") == "full" else "")
+
+
 def rag_label(out: Path) -> str:
     path = out / "variant.json"
-    rag = json.loads(path.read_text())["rag"] if path.exists() else True
-    return "RAG 켬" if rag else "RAG 끔"
+    return mode_label(json.loads(path.read_text()) if path.exists() else {})
 
 
 # ------------------------------------------------------------------ 정확도
@@ -68,6 +75,20 @@ def accuracy(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "code": sum(r["grade"]["code_violations"] for r in rows) / n,
         "safety": sum(r["grade"]["safety_violations"] for r in rows) / n,
         "per_check": per_check,
+        "extra": {c: sum(c in r["meta"].get("extra", []) for r in rows) for c in EXTRA_CHECKS},
+        **_perf(rows),
+    }
+
+
+def _perf(rows: list[dict[str, Any]]) -> dict[str, float | None]:
+    """응답 시간 중앙값, 가이드당 입력(캐시 포함)·출력 토큰 평균. 기록이 없으면 None."""
+    lat = sorted(r["latency_s"] for r in rows if r.get("latency_s") is not None)
+    used = [r["usage"] for r in rows if r.get("usage")]
+    keys = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    return {
+        "latency_median": lat[len(lat) // 2] if lat else None,
+        "input_tokens": sum(sum(u.get(k, 0) for k in keys) for u in used) / len(used) if used else None,
+        "output_tokens": sum(u.get("output_tokens", 0) for u in used) / len(used) if used else None,
     }
 
 
@@ -149,6 +170,10 @@ def _pct(x: float | None) -> str:
     return "—" if x is None else f"{x:.0%}"
 
 
+def _num(x: float | None, fmt: str) -> str:
+    return "—" if x is None else format(x, fmt)
+
+
 def _arrow(a: float | None, b: float | None, lower_is_better: bool = False) -> str:
     if a is None or b is None or abs(b - a) < 1e-9:
         return ""
@@ -199,6 +224,16 @@ def report(base_name: str, new_name: str, flow: Path = FLOW) -> str:
         lines.append(f"| {c} | {sx} | {sy}{_arrow(rx, ry, True)} |")
     lines += [
         "",
+        "### 기록용 검사 (점수에 넣지 않음, 해당 가이드 수)",
+        "",
+        f"| 검사 | {ha} | {hb} |",
+        "|---|---|---|",
+    ]
+    for c, meta in EXTRA_CHECKS.items():
+        x, y = a["extra"][c], b["extra"][c]
+        lines.append(f"| {c} {meta['label']} | {x}/{a['n']} | {y}/{b['n']}{_arrow(x / a['n'], y / b['n'], True)} |")
+    lines += [
+        "",
         "### 같은 사례끼리 비교 (사례마다 'LLM 위반 0' 비율)",
         "",
         f"- 사례 {pr['cases']}개: 좋아짐 {len(pr['better'])}, 나빠짐 {len(pr['worse'])}, 같음 {pr['same']}",
@@ -217,6 +252,15 @@ def report(base_name: str, new_name: str, flow: Path = FLOW) -> str:
         f"| {_pct(cb['same_check'])} ({cb['cards']}장){_arrow(ca['same_check'], cb['same_check'])} |",
         f"| 주의 문장 겹침 (Jaccard) | {_pct(ca['caution_overlap'])} "
         f"| {_pct(cb['caution_overlap'])}{_arrow(ca['caution_overlap'], cb['caution_overlap'])} |",
+        "",
+        "## 속도·토큰 (가이드 1개 기준)",
+        "",
+        f"| 숫자 | {ha} | {hb} |",
+        "|---|---|---|",
+        f"| 응답 시간 중앙값(초) | {_num(a['latency_median'], '.1f')} "
+        f"| {_num(b['latency_median'], '.1f')}{_arrow(a['latency_median'], b['latency_median'], True)} |",
+        f"| 입력 토큰 평균(캐시 포함) | {_num(a['input_tokens'], ',.0f')} | {_num(b['input_tokens'], ',.0f')} |",
+        f"| 출력 토큰 평균 | {_num(a['output_tokens'], ',.0f')} | {_num(b['output_tokens'], ',.0f')} |",
         "",
     ]
     return "\n".join(lines)

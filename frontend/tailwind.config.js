@@ -9,6 +9,7 @@ export default {
       // Warm Parenting Healthcare — 공통 디자인 토큰. 화면에서는 이 이름만 쓰고 색 값을 직접 쓰지 않아요.
       // 텍스트 조합은 WCAG AA(4.5:1) 확인. sage·plum·terra 기본값은 대비가 낮아 장식/배경에만 써요.
       colors: {
+        stack: { first: '#EFE8DC', second: '#E6DED1', third: '#DDD4C5' }, // B1 스택 뒷면
         paper: '#F9F6F0',     // 전체 배경
         surface: '#FFFDF9',   // 콘텐츠 배경
         sunk: '#EFE5D5',      // 웜 베이지 — 눌린 칸, 세그먼트 바탕

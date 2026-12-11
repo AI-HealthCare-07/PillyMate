@@ -186,7 +186,30 @@ def test_dictionary_row_keeps_name_before_bracket_strength_and_codes():
         "strength": "0.5mg",
         "edi_codes": "650700571 650700572",
         "class_name": "[01310]부신호르몬제",
+        "official_form": "",
     }
+
+
+def test_dictionary_row_keeps_official_route_and_form_by_item_seq():
+    """심평원 주성분코드의 투여경로·제형(소아 다빈도 표)을 품목기준코드로 붙인다. 케프라액은 '내복 LQ'(액제)."""
+    from ocr.tools.build_permit_drug_name_dictionary import dictionary_row_from_permit_row
+
+    row = {"ITEM_SEQ": "200703693", "ITEM_NAME": "케프라액(레비티라세탐)", "EDI_CODE": "654100132",
+           "CLASS_NAME": "", "CANCEL_DATE": ""}  # fmt: skip
+
+    assert dictionary_row_from_permit_row(row, {"200703693": "내복 LQ"})["official_form"] == "내복 LQ"
+
+
+def test_official_forms_by_item_seq_drops_items_with_two_forms(tmp_path):
+    from ocr.tools.build_permit_drug_name_dictionary import official_forms_by_item_seq
+
+    ranking = tmp_path / "ranking.csv"
+    ranking.write_text(
+        "투여경로,제형코드,품목기준코드\n내복,LQ,200703693 111\n외용,LQ,222\n내복,SY,111\n",
+        encoding="utf-8",
+    )
+
+    assert official_forms_by_item_seq(ranking) == {"200703693": "내복 LQ", "222": "외용 LQ"}
 
 
 def test_dictionary_skips_cancelled_items():

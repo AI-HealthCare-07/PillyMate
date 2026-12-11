@@ -166,3 +166,31 @@ export function draftFieldsFromRegistration(data) {
     ocrMeds: data.medications.map(toConfirmMed),
   };
 }
+
+/**
+ * 5-1번 POST /prescriptions/{id}/pill-bag — 처방전으로 올린 확인 전 처방에 같은 처방의 약봉투 1장을 더해요.
+ * 약봉투 사진은 서버가 읽기만 하고 저장하지 않아요. 응답: { prescription(처방 상세), dispensed_date, matched, unmatched_bag_names, notes }
+ * 흐리면 422 OCR_LOW_CONFIDENCE(다시 찍기), 같은 약이 하나도 없으면 422, 더할 수 없는 처방이면 409예요.
+ */
+export async function attachPillBag({ prescriptionId, file, signal }) {
+  const form = new FormData();
+  form.append('image', file);
+  const token = sessionStorage.getItem('access_token');
+  let response;
+  try {
+    response = await fetch(`${ENDPOINT}/${prescriptionId}/pill-bag`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+      signal,
+    });
+  } catch {
+    throw new PrescriptionRegistrationError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  if (response.status === 401) handleUnauthorized();
+  const data = await response.json().catch(() => ({}));
+  if (response.ok) return data;
+  const message = typeof data.detail === 'string' ? data.detail : '약봉투를 더하지 못했어요.';
+  const retake = data.code === 'OCR_LOW_CONFIDENCE' || response.status === 502;
+  throw new PrescriptionRegistrationError(message, { retake, status: response.status });
+}

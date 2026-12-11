@@ -20,6 +20,8 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   total_days, usage} → 0~1 또는 None. 8개 키가 항상 있다. 그 칸을 만든 CLOVA 상자들의 최솟값이고(반올림 안 함),
   이름은 화면 이름(괄호·'/' 앞) 상자만, 용법은 기호만 있는 상자를 빼고 본다. 값이 없는 칸과 짐작한 단위는 None.
   약 한 줄 confidence(평균)와 판정은 그대로다.
+  처방전 용법에 '1일 최대 N회'가 있는데 필요시인지 모르는 약(needs_as_needed_check)은 daily_count·usage를
+  UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
 제형·경로·단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
@@ -38,8 +40,12 @@ OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절:
 import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
-from ocr.drug_name_spelling_correction import correct_drug_name, format_strength
-from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_CONFIDENCE
+from ocr.drug_name_spelling_correction import correct_drug_name, format_strength, official_forms_of
+from ocr.ocr_confidence_policy import (
+    CORRECTED_NAME_CONFIDENCE,
+    RECEIPT_TABLE_CONFIDENCE,
+    UNSURE_AS_NEEDED_CONFIDENCE,
+)
 from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
@@ -60,7 +66,8 @@ DOSAGE_FORM_PATTERNS = (
     # '건조사립'은 OCR이 '건조시럽'을 잘못 읽은 글자다.
     ("DRY_SYRUP", re.compile(r"건조\s*[시사][럽럼립]|드라이\s*시[럽럼]")),
     ("CAPSULE", re.compile(r"캡슐")),
-    # '내복액'은 먹는 물약. '~액'으로만 끝나는 이름(세노바액·씨잘액)은 짐작하지 않고 None으로 둔다.
+    # '내복액'은 먹는 물약. '~액'으로만 끝나는 이름(세노바액·씨잘액)은 짐작하지 않고 None으로 둔다
+    # (심평원 공식 제형이 내복 액제인 품목만 official_dosage_form이 SYRUP으로 정한다).
     ("SYRUP", re.compile(r"시[럽럼]|현탁|내용액|내복액")),
     ("POWDER", re.compile(r"\d산$|산$|세립|과립|가루|산제")),
     ("TABLET", re.compile(r"정(?:제|\d|$)")),
@@ -68,8 +75,9 @@ DOSAGE_FORM_PATTERNS = (
 # 위 제형에 없지만 몸에 바르거나 뿌리거나 들이마시는 약 → dosage_form ETC, route EXTERNAL.
 # '레스퓰'이 맞는 이름(풀미코트레스퓰)이고 '레스풀'·'레스플'은 OCR이 자주 잘못 읽는 글자다.
 EXTERNAL_ETC_PATTERN = re.compile(
-    r"스프레이|분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|점비|점이|이용액|귀약|외용|패치|로션|겔|가글"
+    r"스프레이|분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|점비|점이|이용액|귀약|외용|패[치취]|로션|겔|가글"
 )
+# '패취'는 오타가 아니라 허가 제품명 표기다 (호쿠테롤패취·레스날린패취 등 툴로부테롤 패치 47품목이 모두 '패취').
 
 # 흡입·분무 약. 약 이름에 이 낱말이 있으면 '현탁'·'캡슐' 같은 제형 낱말보다 먼저 ETC로 본다.
 # '풀미코트레스퓰분무용현탁액'은 먹는 시럽이 아니고, '스피리바흡입용캡슐'은 삼키는 캡슐이 아니다.
@@ -181,6 +189,21 @@ def infer_dosage_form(name, *hints):
     return None
 
 
+# 심평원 주성분코드 제형 중 먹는 물약: 액제(LQ)·시럽제(SY)·현탁액제(SS). DB 제형 목록에 액제가 없어 SYRUP으로 묶는다.
+ORAL_LIQUID_OFFICIAL_FORMS = frozenset({"내복 LQ", "내복 SY", "내복 SS"})
+
+
+def official_dosage_form(name, insurance_code=None):
+    """이름으로 제형을 못 정한 약을 공식 제형으로 정한다. 보험코드나 똑같은 허가 이름의 품목이 모두 먹는 물약이면 SYRUP.
+
+    '케프라액'(레비티라세탐, 심평원 488530ALQ)처럼 '~액'으로만 끝나는 이름은 먹는 약인지 바르는·들이마시는 약인지
+    이름으로는 알 수 없다(보령뮤코미스트액은 외용 액제). 그래서 짐작하지 않고 허가 사전의 official_form만 본다.
+    공식 제형이 없는 품목(소아 다빈도 표 밖)은 None으로 둔다.
+    """
+    forms = official_forms_of(display_drug_name(name), insurance_code)
+    return "SYRUP" if forms and forms <= ORAL_LIQUID_OFFICIAL_FORMS else None
+
+
 def infer_route(dosage_form, *texts):
     """제형으로 복용 경로를 정한다. ETC는 글자로 판단하고, 알 수 없으면 None."""
     if dosage_form in ORAL_FORMS:
@@ -269,6 +292,20 @@ def is_as_needed(usage):
     if AS_NEEDED_PATTERN.search(text):
         return True
     return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text))
+
+
+def needs_as_needed_check(usage):
+    """처방전 용법에 '1일 최대 N회'가 있는데 필요시 약으로 알아보지 못했는지. 그러면 S-04에서 묻는다.
+
+    '1일 최대'는 필요시 약에 흔한 말이라(소아 3·5차 18개 모두 필요시) 정기약으로 단정하지 않는다.
+    낱말을 AS_NEEDED_PATTERN에 더하는 대신 묻는다: '속쓰릴 때'·'복통시'처럼 새 표현이 세트마다 나온다.
+    """
+    return bool(MAX_DAILY_COUNT_PATTERN.search(usage or "")) and not is_as_needed(usage)
+
+
+def unsure_confidence(value):
+    """칸 신뢰도에 UNSURE_AS_NEEDED_CONFIDENCE 상한을 건다. 모르면(None) 그 값."""
+    return UNSURE_AS_NEEDED_CONFIDENCE if value is None else min(value, UNSURE_AS_NEEDED_CONFIDENCE)
 
 
 def find_max_daily_count(*texts):
@@ -397,7 +434,7 @@ def format_prescription_medication(drug):
     usage = clean_usage(drug.get("용법"))
     insurance_code = drug.get("코드")
     form_name = name_with_corrected_spelling(name, insurance_code)
-    dosage_form = infer_dosage_form(form_name)
+    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name, insurance_code)
     # 이름으로 못 정했는데 용법에 '가글·흡입·바르기' 같은 말이 있으면 바르거나 뿌리는 약(ETC)으로 본다.
     # 예: '헥사메딘액0.12%' + '양치 후 30초 가글 후 뱉음' → ETC, 경로는 아래 infer_route가 용법을 보고 EXTERNAL.
     # 용법 전체로 제형을 찾으면 '1정' 같은 글자가 정제로 잘못 잡히므로 외용 표현만 본다.
@@ -413,6 +450,9 @@ def format_prescription_medication(drug):
         "usage": min_confidence(pieces.get("용법") or [], skip_symbols=True),
         "max_daily_count": max_daily_count_confidence(pieces.get("용법")),
     }
+    if needs_as_needed_check(usage):
+        for key in ("daily_count", "usage"):
+            read_confidence[key] = unsure_confidence(read_confidence[key])
     medication = build_medication(
         name=name,
         insurance_code=insurance_code,
@@ -451,7 +491,7 @@ def format_bag_guide_medication(drug, taking_time):
     name = drug.get("명칭")
     category, looks = drug.get("분류"), drug.get("성상")
     form_name = name_with_corrected_spelling(name)
-    dosage_form = infer_dosage_form(form_name, category, looks)
+    dosage_form = infer_dosage_form(form_name, category, looks) or official_dosage_form(form_name)
     route = infer_route(dosage_form, form_name, category, looks)
     amount = drug.get("1회용량")
     as_needed = bool(drug.get("필요시"))
@@ -540,7 +580,7 @@ def format_bag_receipt_medication(drug):
     """
     name = drug.get("명칭")
     form_name = name_with_corrected_spelling(name)
-    dosage_form = infer_dosage_form(form_name)
+    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name)
     confidence = drug.get("신뢰도")
     confidence = RECEIPT_TABLE_CONFIDENCE if confidence is None else min(confidence, RECEIPT_TABLE_CONFIDENCE)
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}

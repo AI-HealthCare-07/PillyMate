@@ -14,7 +14,7 @@ import pytest
 
 from app.services.guide import drug_reference
 from app.services.guide.drug_name_normalize import normalize_name
-from app.services.guide.drug_reference import DrugRefIndex, build_references_with_report, summarize
+from app.services.guide.drug_reference import DrugRefIndex, Match, build_references_with_report, summarize
 from app.services.guide.permit_ingredient_index import PermitIngredientIndex, PermitItem, ingredient_set
 from app.services.guide.service import normalize_medication, references_for
 from app.services.prescriptions import guide_inputs
@@ -55,6 +55,26 @@ def test_missing_data_file_warns_and_finds_nothing(tmp_path):
         index = DrugRefIndex(tmp_path / "없음.json")
     assert index.drugs == []
     warn.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("match", "expected"),
+    [
+        (Match(1, "x", "item_seq", same_product=True), True),
+        (Match(1, "x", "exact"), True),
+        (Match(1, "x", "insurance"), True),
+        (Match(1, "x", "permit_item", same_product=True), True),
+        (Match(1, "x", "fuzzy"), False),
+        (Match(1, "x", "fuzzy", same_product=True), True),
+        (Match(1, "x", "permit_ingredient"), False),
+        (Match(1, "x", "permit_ingredient", same_product=True), True),
+        (Match(1, "x", "ingredient"), False),
+        (Match(1, "x", "none"), False),
+    ],
+)
+def test_used_as_same_product_follows_method(match, expected):
+    """같은 제품으로 쓰이는지(보관법·제품별 주의를 넣는지)는 method와 same_product로 정한다. 'none'은 문서가 없다."""
+    assert match.used_as_same_product is expected
 
 
 # ------------------------------------------------------------------ 허가 CSV 성분으로 연결하기
@@ -216,10 +236,10 @@ def test_similar_name_of_other_company_product_drops_storage(product_index):
     assert "보관:" not in refs[1]
 
 
-def test_same_product_found_by_ingredient_keeps_storage(product_index):
-    """'소론도정5밀리그램'은 이름 정리 때문에 '같은 성분'으로 찾아지지만 허가 품목이 문서와 같아 같은 제품이다."""
+def test_same_product_found_by_permit_item_keeps_storage(product_index):
+    """'소론도정5밀리그램'은 이름 정리 때문에 이름 일치로는 못 찾지만, 허가 품목의 품목기준코드로 문서를 찾아 같은 제품이다."""
     refs, report = build_references_with_report([{"medication_id": 1, "name": "소론도정5밀리그램"}], product_index)
-    assert report[0].method == "permit_ingredient"
+    assert report[0].method == "permit_item"
     assert report[0].same_product
     assert "같은 성분의 다른 제품" not in refs[1]
     assert "보관: 잘 닫힌 용기에 넣어 보관해요." in refs[1]
@@ -353,10 +373,10 @@ def inhaler_index(tmp_path):
     return DrugRefIndex(path, permit=permit)
 
 
-def test_same_ingredient_prefers_same_product_over_dosage_form(inhaler_index):
-    """제형 '흡입제'가 흡입액 문서와 같아도, 허가 품목이 같은 분말 흡입기 문서를 먼저 쓴다."""
+def test_same_product_document_is_found_by_permit_item_before_dosage_form(inhaler_index):
+    """제형 '흡입제'가 흡입액 문서와 같아도, 허가 품목이 같은 분말 흡입기 문서를 품목기준코드로 먼저 쓴다."""
     doc, m = inhaler_index.find({"medication_id": 1, "name": "부데분말", "dosage_form": "흡입제"})
-    assert (m.method, doc["key"], m.same_product) == ("permit_ingredient", "분말흡입기문서", True)
+    assert (m.method, doc["key"], m.same_product) == ("permit_item", "분말흡입기문서", True)
 
 
 def test_same_ingredient_without_known_product_still_uses_dosage_form(inhaler_index):
@@ -364,3 +384,97 @@ def test_same_ingredient_without_known_product_still_uses_dosage_form(inhaler_in
     doc, m = inhaler_index.find({"medication_id": 1, "name": "모르는흡입약(부데소니드)", "dosage_form": "흡입제"})
     assert doc["key"] == "흡입액문서"
     assert not m.same_product
+
+
+# ------------------------------------------------------------------ 이름 일치는 허가 품목을 확인하고, 아니면 품목기준코드로 찾기
+
+
+@pytest.fixture
+def tamiflu_index(tmp_path):
+    """30mg 문서(함량 붙은 별칭 '타미플루캡슐30mg')와 75mg 문서. 45mg 문서는 없다."""
+    docs = [
+        _doc("타미플루캡슐30밀리그램", "30", ["캡슐"], names=["타미플루캡슐30mg"], storage="30mg 보관"),
+        _doc("타미플루캡슐75밀리그램", "75", ["캡슐"], storage="75mg 보관"),
+    ]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    oseltamivir = ingredient_set("[M1]인산오셀타미비르")
+    permit = PermitIngredientIndex(
+        [PermitItem(seq, f"타미플루캡슐{seq}밀리그램(인산오셀타미비르)", oseltamivir, ()) for seq in ("30", "45", "75")]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+@pytest.fixture
+def unknown_name_index(tmp_path):
+    """허가 CSV 없이 이름으로만 찾는 색인 (허가 CSV가 모르는 이름과 같다)."""
+    path = tmp_path / "drug_refs.json"
+    docs = [_doc("가상점안액0.02%", None, ["점안액"], storage="가상 보관")]
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    return DrugRefIndex(path)
+
+
+def test_name_with_strength_gets_document_of_that_strength(tamiflu_index):
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "타미플루캡슐75mg"}], tamiflu_index)
+    assert (report[0].method, report[0].key) == ("permit_item", "타미플루캡슐75밀리그램")
+    assert "보관: 75mg 보관" in refs[1]
+
+
+def test_other_strength_without_document_is_other_product_of_same_ingredient(tamiflu_index):
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "타미플루캡슐45mg"}], tamiflu_index)
+    assert report[0].method == "permit_ingredient"
+    assert not report[0].used_as_same_product
+    assert "같은 성분의 다른 제품 정보" in refs[1]
+    assert "보관:" not in refs[1]
+
+
+def test_name_without_strength_and_several_items_is_other_product(tamiflu_index):
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "타미플루캡슐"}], tamiflu_index)
+    assert report[0].method == "permit_ingredient"
+    assert "보관:" not in refs[1]
+
+
+def test_name_unknown_to_permit_with_other_strength_is_not_same_product(unknown_name_index):
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "가상점안액0.1%"}], unknown_name_index)
+    assert report[0].method == "fuzzy"  # 함량이 부딪쳐 exact 거절 → 같은 키라 점수 1.0 fuzzy
+    assert not report[0].used_as_same_product
+    assert "보관:" not in refs[1]
+
+
+def test_name_unknown_to_permit_keeps_exact_when_strength_agrees(unknown_name_index):
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "가상점안액0.02%"}], unknown_name_index)
+    assert report[0].method == "exact"
+    assert "보관: 가상 보관" in refs[1]
+
+
+@pytest.fixture
+def mixed_index(tmp_path):
+    """이름은 같은 키가 되지만 성분이 다른 품목, 허가 품목명에만 함량이 있는 문서."""
+    docs = [
+        _doc("가나시럽", "91", ["시럽"], storage="가나시럽 보관"),
+        _doc("다라점안액", "95", ["점안액"], names=["다라점안액", "다라안약"], storage="다라 보관"),
+    ]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    permit = PermitIngredientIndex(
+        [
+            PermitItem("91", "가나시럽(성분가)", ingredient_set("[M1]성분가"), ()),
+            PermitItem("92", "가나시럽5밀리그램(성분나)", ingredient_set("[M2]성분나"), ()),
+            PermitItem("95", "다라점안액0.3%(성분다)", ingredient_set("[M3]성분다"), ()),
+        ]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+def test_rejected_name_match_of_other_ingredient_is_not_used(mixed_index):
+    """이름이 같아 거절된 문서라도 성분이 다르면 '같은 성분의 다른 제품'으로도 붙이지 않는다 (다른 약 성분이 채워지지 않게)."""
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "가나시럽5mg"}], mixed_index)
+    assert report[0].method == "none"
+    assert refs == {}
+
+
+def test_strength_conflict_with_permit_item_name_is_not_same_product(mixed_index):
+    """허가 CSV가 모르는 이름이 함량 없는 문서 key와 맞아도, 문서 허가 품목명의 함량(0.3%)과 부딪치면 같은 제품이 아니다."""
+    refs, report = build_references_with_report([{"medication_id": 1, "name": "다라안약0.1%"}], mixed_index)
+    assert not report[0].used_as_same_product
+    assert "보관:" not in refs[1]

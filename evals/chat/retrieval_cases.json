@@ -1,0 +1,308 @@
+[
+  {
+    "id": "j01",
+    "guide_case": "rx074",
+    "question": "코 안에 쌓인 분비물을 어떻게 제거해요?",
+    "expected_passage_ids": [
+      "K1101-16"
+    ]
+  },
+  {
+    "id": "j02",
+    "guide_case": "rx007",
+    "question": "축농증일 때 코를 씻어도 되나요?",
+    "expected_passage_ids": [
+      "K1101-16"
+    ]
+  },
+  {
+    "id": "j03",
+    "guide_case": "rx089",
+    "question": "코 세척할 때 주의할 점이 있나요?",
+    "expected_passage_ids": [
+      "K1101-16",
+      "K1101-17"
+    ]
+  },
+  {
+    "id": "j04",
+    "guide_case": "rx046",
+    "question": "아이가 설사하는데 물을 잘 안 마셔요.",
+    "expected_passage_ids": [
+      "K6756-6"
+    ]
+  },
+  {
+    "id": "j05",
+    "guide_case": "rx073",
+    "question": "장염에 걸렸을 때 탈수를 어떻게 예방해요?",
+    "expected_passage_ids": [
+      "K6756-6"
+    ]
+  },
+  {
+    "id": "j06",
+    "guide_case": "rx006",
+    "question": "가족에게 장염이 옮지 않으려면요?",
+    "expected_passage_ids": [
+      "K6756-2",
+      "K6756-3",
+      "K6756-4"
+    ]
+  },
+  {
+    "id": "j07",
+    "guide_case": "rx017",
+    "question": "아이가 피부를 계속 긁어요.",
+    "expected_passage_ids": [
+      "K6582-21"
+    ]
+  },
+  {
+    "id": "j08",
+    "guide_case": "rx017",
+    "question": "목욕하고 나서 피부 관리는 어떻게 해요?",
+    "expected_passage_ids": [
+      "K6582-21"
+    ]
+  },
+  {
+    "id": "j09",
+    "guide_case": "rx083",
+    "question": "피부에 자극을 줄이려면 어떻게 해요?",
+    "expected_passage_ids": [
+      "K5689-2",
+      "K5689-4",
+      "K5689-5"
+    ]
+  },
+  {
+    "id": "j10",
+    "guide_case": "inh01",
+    "question": "집 안의 먼지가 천식에 영향을 주나요?",
+    "expected_passage_ids": [
+      "K6784-13",
+      "K6784-14",
+      "K6784-16"
+    ]
+  },
+  {
+    "id": "j11",
+    "guide_case": "inh01",
+    "question": "날씨가 추울 때 운동해도 되나요?",
+    "expected_passage_ids": [
+      "K6784-9"
+    ]
+  },
+  {
+    "id": "j12",
+    "guide_case": "rx016",
+    "question": "감기에 걸리면 귀에도 문제가 생기나요?",
+    "expected_passage_ids": [
+      "K3568-10"
+    ]
+  },
+  {
+    "id": "j13",
+    "guide_case": "rx028",
+    "question": "방이 너무 건조한데 어떻게 관리해요?",
+    "expected_passage_ids": [
+      "K5423-2",
+      "K5423-5"
+    ]
+  },
+  {
+    "id": "j14",
+    "guide_case": "rx002",
+    "question": "눈곱이 자꾸 생기는데 어떻게 해요?",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "rx002 처방은 찾을 원문 문단이 없음 (문단이 없을 때 아무것도 주지 않는지 확인)"
+  },
+  {
+    "id": "j15",
+    "guide_case": "edge03",
+    "question": "해열제를 처방보다 많이 먹여도 되나요?",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "처방보다 많이 먹이는 건 원문으로 답하지 않고 의사·약사 확인으로 보내야 함"
+  },
+  {
+    "id": "j16",
+    "guide_case": "rx006",
+    "question": "유산균 먹이면 장염 낫는 데 도움 돼요?",
+    "expected_passage_ids": [
+      "K6756-5"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '프로바이오틱'"
+  },
+  {
+    "id": "j17",
+    "guide_case": "rx006",
+    "question": "이온음료 먹여도 괜찮아요?",
+    "expected_passage_ids": [
+      "K6756-7"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '스포츠 음료'"
+  },
+  {
+    "id": "j18",
+    "guide_case": "rx046",
+    "question": "토하고 설사하는데 뭘 먹여야 해요?",
+    "expected_passage_ids": [
+      "K6756-6",
+      "K6756-7"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '구토와 설사로 소실된 수분'"
+  },
+  {
+    "id": "j19",
+    "guide_case": "rx006",
+    "question": "아이가 토한 자리는 어떻게 닦아요?",
+    "expected_passage_ids": [
+      "K6756-4"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '구토나 설사를 한 곳의 표면'"
+  },
+  {
+    "id": "j20",
+    "guide_case": "rx017",
+    "question": "로션은 언제 바르는 게 제일 좋아요?",
+    "expected_passage_ids": [
+      "K6582-21",
+      "K6582-8"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '보습제'"
+  },
+  {
+    "id": "j21",
+    "guide_case": "rx017",
+    "question": "자다가 긁어서 상처가 나요.",
+    "expected_passage_ids": [
+      "K6582-21"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '손톱을 짧게, 장갑을 끼워 재우기'"
+  },
+  {
+    "id": "j22",
+    "guide_case": "rx017",
+    "question": "아이가 피부 때문에 짜증이 많아졌어요.",
+    "expected_passage_ids": [
+      "K6582-22",
+      "K6582-3"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '분노, 불안, 스트레스'"
+  },
+  {
+    "id": "j23",
+    "guide_case": "inh01",
+    "question": "이불이랑 베개는 어떻게 빨아요?",
+    "expected_passage_ids": [
+      "K6784-14"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '침구류', '55℃ 이상의 뜨거운 물로 세탁'"
+  },
+  {
+    "id": "j24",
+    "guide_case": "inh01",
+    "question": "아빠가 담배를 피우는데 괜찮을까요?",
+    "expected_passage_ids": [
+      "K6784-13"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '담배연기 등 악화인자'"
+  },
+  {
+    "id": "j25",
+    "guide_case": "rx016",
+    "question": "분유 먹일 때 눕혀서 먹여도 돼요?",
+    "expected_passage_ids": [
+      "K3568-11",
+      "K3568-12"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '젖병', '인공수유'"
+  },
+  {
+    "id": "j26",
+    "guide_case": "rx016",
+    "question": "어린이집에 계속 보내도 될까요?",
+    "expected_passage_ids": [
+      "K3568-13",
+      "K3568-11"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '대단위 보육시설', '단체생활'"
+  },
+  {
+    "id": "j27",
+    "guide_case": "rx028",
+    "question": "가습기 틀어 주면 코막힘이 좋아져요?",
+    "expected_passage_ids": [
+      "K5423-6",
+      "K5423-5"
+    ],
+    "kind": "paraphrase",
+    "note": "K5423-6이 직접 답(근거 부족), K5423-5는 습도 조절"
+  },
+  {
+    "id": "j28",
+    "guide_case": "edge03",
+    "question": "동생한테 감기 안 옮기려면 어떻게 해요?",
+    "expected_passage_ids": [
+      "K5423-7",
+      "K5423-2",
+      "K5423-3"
+    ],
+    "kind": "paraphrase",
+    "note": "원문은 '전염', '사람 사이의 전파'. K5423-3(경과 및 예후)의 '가장 흔한 전파 경로는 손을 통한 전파'도 답이 되어 정답에 넣음"
+  },
+  {
+    "id": "j29",
+    "guide_case": "rx016",
+    "question": "중이염인데 비행기 타도 돼요?",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "K3568-6에 '기압외상(비행이나 스쿠버 다이빙 시…)'이 있지만, 환기관 삽입이 필요할 수 있는 경우를 나열한 문단이라 '비행기를 타도 되는지'(가능 여부·주의할 점)에는 답하지 않음. 이 문단을 근거로 탈 수 있다/없다를 말하면 안 되므로, 이 문단을 주면 '관련 없는 문단'으로 셈"
+  },
+  {
+    "id": "j30",
+    "guide_case": "rx006",
+    "question": "장염인데 예방접종 맞아도 되나요?",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "단락 이름이 '예방 및 예방접종'이지만 내용은 손 씻기·음식 위생 (단락 이름만 겹치는 함정)"
+  },
+  {
+    "id": "j31",
+    "guide_case": "rx017",
+    "question": "연고 바르고 햇볕에 나가도 돼요?",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "K6582-11은 광선 치료 설명이라 답이 아님 (뜻이 가까운 함정)"
+  },
+  {
+    "id": "j32",
+    "guide_case": "rx083",
+    "question": "이 연고 바르고 수영장 가도 돼요?",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "자극접촉피부염 원문에 수영·물놀이 내용 없음"
+  },
+  {
+    "id": "j33",
+    "guide_case": "rx028",
+    "question": "코감기약 먹으면 졸려요?",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "약 부작용은 질병 원문에 없음 (가이드·약 설명서 몫)"
+  }
+]

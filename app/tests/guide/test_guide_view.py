@@ -138,7 +138,7 @@ def test_old_view_is_rebuilt_from_detail():
 def test_life_has_no_medicine_tips():
     """생활 습관(life)에는 집에서 돌보기·관리 포인트만, 약 계열 팁은 medTips로 따로 나간다."""
     v = view()
-    assert v["schema_version"] == "fe-3"
+    assert v["schema_version"] == "fe-4"
     assert v["life"] and v["medTips"]
     assert not set(v["life"]) & set(v["medTips"])
 

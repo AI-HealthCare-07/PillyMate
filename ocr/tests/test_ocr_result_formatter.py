@@ -40,6 +40,9 @@ from ocr.ocr_result_formatter import (
         ("모르는약", (), None, None),
         ("판콜에이내복액", (), "SYRUP", "ORAL"),
         ("나리타점비액", (), "ETC", "EXTERNAL"),
+        # 붙이는 약. 허가 제품명은 '패취'로 적혀 있다 (5차 rx5_01·03).
+        ("호쿠테롤패취0.5밀리그램(툴로부테롤)/1매", (), "ETC", "EXTERNAL"),
+        ("호쿠날린패치0.5mg", (), "ETC", "EXTERNAL"),
         ("세노바액", (), None, None),  # '~액'으로만 끝나면 먹는 약인지 짐작하지 않는다
     ],
 )
@@ -61,6 +64,8 @@ def test_infer_dosage_form_and_route(name, hints, dosage_form, route):
         # 크림·연고·뿌리는 약의 '/1개'는 포장 수라 1회 단위가 아니다 (좌약의 '/1개'는 1회 1개라 그대로 '개')
         ("데소덤크림0.05%(데소나이드)/1개", None),
         ("벤토린에보할러(살부타몰황산염)/1개", None),
+        # 패치의 '/1매'는 허용 단위가 아니다
+        ("호쿠테롤패취0.5밀리그램(툴로부테롤)/1매", None),
         # '/1앰플'도 포장 단위다. 앞의 '/2ml'를 1회 단위로 쓰지 않는다 ('앰플'은 허용 목록에 없어 None)
         ("풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드)/1앰플", None),
         # 숫자 없는 '/g'
@@ -211,6 +216,38 @@ def test_eye_drop_typo_is_corrected_before_dosage_form_is_decided():
     assert medication["name_on_prescription"] == "토브렉스0.3%점인액/5mL/병"  # 처방전 원래 글자는 그대로
     assert (medication["dosage_form"], medication["route"], medication["unit"]) == ("EYE_DROP", "EXTERNAL", "방울")
     assert medication["confidence"] == CORRECTED_NAME_CONFIDENCE
+
+
+def test_liquid_named_only_with_aek_is_oral_syrup_when_official_form_says_oral_liquid():
+    """'~액'으로만 끝나는 이름은 짐작하지 않지만, 심평원 공식 제형이 내복 액제면 먹는 물약(SYRUP)이다 (5차 rx5_11).
+    DB 제형 목록에 액제가 없어 시럽·액제·현탁액을 SYRUP으로 묶는다."""
+    drug = {"코드": "654100132", "명칭": "케프라액(레비티라세탐)/mL", "1회투약량": 3, "1일투여횟수": 2,
+            "총투약일수": 28, "용법": "->아침·저녁 12시간 간격", "신뢰도": 0.95}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert (medication["dosage_form"], medication["route"], medication["unit"]) == ("SYRUP", "ORAL", "mL")
+
+
+def test_bag_liquid_without_code_uses_official_form_by_name():
+    """약봉투에는 보험코드가 없어 허가 이름으로 찾는다 (5차 bag5_11)."""
+    drug = {"명칭": "케프라액", "분류": "항경련제", "성상": "무색~연황갈색 투명한 액", "복용법": "3mL씩2회28일분",
+            "1회용량": 3, "단위": "mL", "1일횟수": 2, "일수": 28, "신뢰도": 0.99}  # fmt: skip
+
+    medication = format_bag_guide_medication(drug, None)
+
+    assert (medication["dosage_form"], medication["route"]) == ("SYRUP", "ORAL")
+
+
+def test_liquid_with_official_external_form_is_not_made_oral():
+    """공식 제형이 외용 액제(흡입용 아세틸시스테인)면 먹는 약으로 바꾸지 않는다."""
+    drug = {"코드": "641901241", "명칭": "보령뮤코미스트액(아세틸시스테인)/4mL", "1회투약량": 1,
+            "1일투여횟수": 2, "총투약일수": 3, "용법": "->네뷸라이저", "신뢰도": 0.95}  # fmt: skip
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["dosage_form"] != "SYRUP"
+    assert medication["route"] != "ORAL"
 
 
 # ------------------------------------------------------------------ S-04 확인 근거 (2026-12-03)
@@ -425,3 +462,69 @@ def _as_needed_syrup(**columns):
 )
 def test_bag_as_needed_interval_is_printed_text(columns, usage):
     assert format_bag_guide_medication(_as_needed_syrup(**columns), None)["usage"] == usage
+
+
+# ------------------------------------------------------------------ 필요시인지 모르면 묻기 (P3, 2026-12-08)
+# '1일 최대 N회'가 있는데 아는 필요시 낱말이 없으면 정기약으로 단정하지 않고, 값은 그대로 두되
+# 하루 횟수·용법 칸 신뢰도를 0.8 아래로 낮춰 S-04가 '확인 필요'로 묻게 한다 (소아 5차 rx5_21 알마겔·rx5_24 부스코판).
+READ_USAGE = 0.97
+
+
+def prescription_drug(usage, daily_count):
+    return {
+        "코드": "641100470",
+        "명칭": "알마겔현탁액/1포",
+        "1회투약량": 1,
+        "1일투여횟수": daily_count,
+        "총투약일수": 3,
+        "용법": usage,
+        "신뢰도": 0.98,
+        "칸신뢰도": {"1일투여횟수": 0.98, "1회투약량": 0.98, "총투약일수": 0.98},
+        "글자상자": {"용법": [(usage, READ_USAGE)]},
+    }
+
+
+@pytest.mark.parametrize("usage", ["속쓰릴 때 1포, 1일 최대 3회", "복통시 복용, 1일 최대 3회"])
+def test_unknown_condition_with_max_daily_count_is_asked(usage):
+    medication = format_prescription_medication(prescription_drug(usage, 3))
+
+    assert medication["as_needed"] is False
+    assert medication["daily_count"] == 3
+    assert medication["max_daily_count"] == 3
+    assert medication["confidence"] == 0.98  # 약 한 줄 신뢰도는 그대로
+    assert medication["field_confidence"]["daily_count"] <= 0.79
+    assert medication["field_confidence"]["usage"] <= 0.79
+
+
+def test_known_as_needed_is_not_asked():
+    medication = format_prescription_medication(prescription_drug("발열시 4~6시간 간격, 1일 최대 4회", 4))
+
+    assert medication["as_needed"] is True
+    assert medication["field_confidence"]["daily_count"] is None  # 필요시 약은 하루 횟수가 비어 있다
+    assert medication["field_confidence"]["usage"] == READ_USAGE
+
+
+@pytest.mark.parametrize(("usage", "daily_count"), [("흡입, 숨찰 때 추가 가능", 2), ("1일 2회 식후 30분", 2)])
+def test_regular_drug_without_max_is_not_asked(usage, daily_count):
+    medication = format_prescription_medication(prescription_drug(usage, daily_count))
+
+    assert medication["as_needed"] is False
+    assert medication["field_confidence"]["daily_count"] == 0.98
+    assert medication["field_confidence"]["usage"] == READ_USAGE
+
+
+def test_bedtime_with_max_is_asked_but_values_kept():
+    medication = format_prescription_medication(prescription_drug("취침 시 1일 최대 1회", 1))
+
+    assert medication["as_needed"] is False
+    assert medication["daily_count"] == 1
+    assert medication["field_confidence"]["daily_count"] <= 0.79
+
+
+def test_unsure_as_needed_without_read_confidence_is_still_asked():
+    drug = {**prescription_drug("속쓰릴 때 1포, 1일 최대 3회", 3), "칸신뢰도": {}, "글자상자": {}}
+
+    medication = format_prescription_medication(drug)
+
+    assert medication["field_confidence"]["daily_count"] <= 0.79
+    assert medication["field_confidence"]["usage"] <= 0.79

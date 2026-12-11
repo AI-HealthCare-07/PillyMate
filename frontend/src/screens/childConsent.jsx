@@ -1,0 +1,132 @@
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { Button } from '../components/ui/Button.jsx';
+import { AppShell, Header } from '../components/ui/layout.jsx';
+import { CHILD_AGE_LIMIT, CONSENT_VERSION, CheckRow } from '../components/child/AddChildConsent.jsx';
+import { acceptChildConsent, previewChildConsent } from '../api/childConsents.js';
+import { shareTokenOf } from '../api/medicationRequests.js';
+import { LEGAL_REVIEW_NOTICE, PRIVACY_CONTACT_EMAIL } from '../data/privacy.js';
+
+/**
+ * 만 14세 이상 아이 본인 동의 — 보호자가 만든 1회용 링크(/child-consent#토큰)로 로그인 없이 열어요.
+ * 개인정보 수집·이용과 건강정보(민감정보) 처리를 따로 읽고 따로 체크해요(개인정보 보호법 제22조·제23조).
+ * 문구는 보호자 동의(AddChildConsent.jsx)와 같은 내용을 아이가 읽기 쉽게 풀어 쓴 것이에요. 바꾸면 CONSENT_VERSION도 올려 주세요.
+ * 만 14세 이상은 본인이 직접 열람·정정·삭제·처리정지·동의 철회를 요구할 수 있어서(제35조~제38조), 그 방법도 함께 알려요
+ * (개인정보위 「아동·청소년 개인정보 보호 안내서」 2024.12., 5-1·5-3).
+ */
+const ITEMS = [
+  {
+    key: 'personal',
+    title: '내 개인정보 수집·이용 동의',
+    lines: [
+      ['모으는 정보', '이름 또는 별명, 생년월일, 체중, 성별(선택)'],
+      ['쓰는 곳', '보호자가 내 약을 챙기고, 나이에 맞는 복약 안내를 받는 데 써요.'],
+      ['보관 기간', '보호자가 내 정보를 지우거나 회원에서 탈퇴하면 바로 지워요.'],
+      ['같이 보는 사람', '보호자, 보호자가 초대한 다른 보호자, 투약의뢰서를 받은 어린이집·학교 선생님(의뢰서에 적힌 내용만)'],
+    ],
+  },
+  {
+    key: 'health',
+    title: '내 건강정보(민감정보) 처리 동의',
+    lines: [
+      ['처리하는 정보', '알레르기, 특이사항, 처방전(사진과 약 이름·먹는 법·병명·증상 메모), 약 먹은 기록'],
+      ['쓰는 곳', '약 먹을 시간 알림, 처방에 맞춘 복약 가이드 만들기, 알레르기 주의 안내'],
+      ['맡기는 곳', '처방전 글자 읽기는 네이버클라우드(CLOVA OCR)가 해요. 사진과 기록은 AWS 서울 서버에 저장해요.'],
+      ['외국으로 가는 정보', '복약 가이드와 챗봇 답은 미국 회사 Anthropic(Claude)이 만들어요. 이때 내 나이·체중·알레르기·약·병명·증상 메모·챗봇 질문을 암호화해서 보내요. 이름과 처방전 사진은 보내지 않아요.'],
+      ['보관 기간', '처방전 사진은 내용을 확인하면 바로(확인하지 않으면 7일 뒤) 지워요. 나머지는 내 정보를 지우거나 탈퇴하면 바로 지워요.'],
+    ],
+  },
+];
+
+export function ChildConsentScreen() {
+  const token = shareTokenOf(useLocation().hash);
+  const [info, setInfo] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [checked, setChecked] = useState({ personal: false, health: false });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (!token) {
+      setLoadError('링크를 찾을 수 없어요. 보호자에게 링크를 다시 받아 주세요.');
+      return undefined;
+    }
+    let alive = true;
+    previewChildConsent(token)
+      .then((data) => alive && setInfo(data))
+      .catch((e) => alive && setLoadError(e.message));
+    return () => { alive = false; };
+  }, [token]);
+
+  const shell = (children) => (
+    <AppShell tab="home" onTab={() => {}} showTabs={false} showTopBar={false} width="reading" header={<Header title="PillyMate 본인 동의" />}>
+      <div className="flex min-w-0 flex-col gap-5 px-4 pb-10 pt-1 lg:px-0 lg:pt-4">{children}</div>
+    </AppShell>
+  );
+  if (loadError) return shell(<p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{loadError}</p>);
+  if (!info) return shell(<p role="status" className="px-5 py-10 text-center text-15 text-muted">동의 내용을 불러오고 있어요.</p>);
+  if (done) {
+    return shell(
+      <div role="status" className="flex flex-col gap-2 rounded-2xl border border-line bg-surface px-5 py-8 text-center">
+        <p className="text-18 font-bold text-brand">동의를 마쳤어요</p>
+        <p className="text-15 text-muted">이제 이 창을 닫아도 돼요. {info.guardian_name} 님의 화면에도 동의했다고 보여요.</p>
+      </div>,
+    );
+  }
+
+  const all = checked.personal && checked.health;
+  const submit = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await acceptChildConsent(token, CONSENT_VERSION, checked);
+      setDone(true);
+    } catch (e) {
+      setError(e.message);
+      setSaving(false);
+    }
+  };
+
+  return shell(
+    <>
+      <div className="flex flex-col gap-2">
+        <h2 className="text-20 font-bold">{info.child_name} 님, 동의를 부탁해요</h2>
+        <p className="text-15 text-muted">
+          {info.guardian_name} 님이 PillyMate에서 {info.child_name} 님의 약을 챙기고 있어요. 만 14세 이상(만 {CHILD_AGE_LIMIT}세 미만)은
+          법에 따라 본인이 직접 동의해야 해요. 두 가지를 하나씩 읽고 체크해 주세요.
+        </p>
+      </div>
+      {ITEMS.map((item) => (
+        <section key={item.key} className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4" aria-labelledby={`child-consent-${item.key}`}>
+          <h3 id={`child-consent-${item.key}`} className="text-16 font-semibold">
+            <span className="mr-1 text-brand">[필수]</span>{item.title}
+          </h3>
+          <ul className="flex list-disc flex-col gap-1.5 pl-5 text-14 text-muted">
+            {item.lines.map(([label, text]) => (
+              <li key={label} className="break-keep">
+                <span className="font-semibold text-ink">{label}</span>
+                <span className="mx-1 text-faint" aria-hidden>·</span>
+                {text}
+              </li>
+            ))}
+          </ul>
+          <CheckRow checked={checked[item.key]} onChange={(on) => setChecked((c) => ({ ...c, [item.key]: on }))} className="rounded-xl bg-paper px-3.5 py-3">
+            <span className="text-15 font-medium">위 내용을 읽었고 동의해요</span>
+          </CheckRow>
+        </section>
+      ))}
+      <div className="flex flex-col gap-1.5 text-13 text-muted">
+        <p>동의하지 않아도 돼요. 동의하지 않으면 보호자가 새 처방을 올릴 수 없어요.</p>
+        <p>
+          동의한 뒤에도 <b className="text-ink">내 정보를 보여 달라고, 고치거나 지워 달라고, 쓰지 말라고, 동의를 거둬 가겠다고</b> 언제든 요청할 수 있어요.
+          보호자에게 말하거나 PillyMate 개인정보 담당자에게 직접 요청하면 10일 안에 처리해요.
+          {PRIVACY_CONTACT_EMAIL && <> 담당 이메일: <b className="text-ink">{PRIVACY_CONTACT_EMAIL}</b></>}
+        </p>
+        <p className="text-12 text-faint">{LEGAL_REVIEW_NOTICE}</p>
+      </div>
+      {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{error}</p>}
+      <Button className="w-full" disabled={!all || saving} onClick={submit}>{saving ? '보내는 중…' : '동의하기'}</Button>
+    </>,
+  );
+}

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, field_serializer
 
 from app.core import config
+from app.dtos.child_consents import ChildConsentState
 
 # 보호자 가입(SignUpRequest.gender)과 같은 값. 자녀는 선택 항목이라 None(미선택)도 받는다.
 ChildGender = Literal["MALE", "FEMALE"]
@@ -15,6 +16,8 @@ class ChildCreateRequest(BaseModel):
     name: Annotated[str, Field(max_length=50)]
     birth_date: date
     consent_agreed: bool
+    # 동의할 때 본 문구 버전 (화면 CONSENT_VERSION). 항목별 동의 기록(child_consent)에 남긴다
+    consent_version: Annotated[str | None, Field(max_length=40)] = None
     gender: ChildGender | None = None
     weight_kg: float | None = None
     allergies: str | None = None
@@ -52,6 +55,10 @@ class ChildResponse(BaseModel):
     allergies: str | None
     notes: str | None
     created_at: datetime
+    # REQ-UX-001: OWNER(내가 등록한 아이) | CAREGIVER(공유받은 아이). 화면은 CAREGIVER면 수정·삭제·처방 등록 버튼을 숨긴다
+    role: Literal["OWNER", "CAREGIVER"] = "OWNER"
+    # 동의 상태 (만 14세 이상 본인 동의·건강정보 동의 철회). 처방 올리기 버튼을 막을지 화면이 이 값으로 정한다
+    consent: ChildConsentState | None = None
 
     @field_serializer("created_at")
     def _serialize_kst(self, value: datetime) -> str:

@@ -38,6 +38,7 @@ v0.3 보완 (2026-12-03)
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import logging
 import re
@@ -177,6 +178,19 @@ def _fmt(v: Any) -> Any:
     return int(v) if v is not None and float(v).is_integer() else v
 
 
+def context_dose(m: dict) -> str | None:
+    """LLM 입력의 1회 양. 1회 양이 비어 있으면 피부에 바르는 외용약(크림·연고·로션)만 '환부에 적당량'.
+
+    전에는 1회 양이 비면 모두 '환부에 적당량'이라, 1회 양을 비워 확정한 시럽·안약·좌약도 프롬프트 규칙대로
+    '바르는 약'으로 읽혔다. 그 밖의 약은 None(1회 양 모름)으로 보낸다 (화면의 dose_text와 같은 기준).
+    """
+    if m.get("dose_per_time") is not None:
+        return f"{_fmt(m['dose_per_time'])}{m.get('unit') or ''}"
+    if m.get("route") == "외용" and m.get("dosage_form") in SKIN_FORMS:
+        return "환부에 적당량"
+    return None
+
+
 def build_context(
     child: dict, prescription: dict, medications: list[dict], references: dict[int, str], home_care_template: dict
 ) -> str:
@@ -188,9 +202,8 @@ def build_context(
                 "medication_id": m["medication_id"],
                 "name": m["name"],
                 "dosage_form": m.get("dosage_form"),
-                "dose": f"{_fmt(m['dose_per_time'])}{m.get('unit') or ''}"
-                if m.get("dose_per_time") is not None
-                else "환부에 적당량",
+                "route": m.get("route"),
+                "dose": context_dose(m),
                 "daily_count": _fmt(m.get("daily_count")),
                 "as_needed": m.get("as_needed"),
                 "max_daily_count": _fmt(m.get("max_daily_count")),
@@ -203,7 +216,13 @@ def build_context(
             }
         )
     items = [
-        {"template_item_id": i["id"], "section": s["key"], "text": i["text"]}
+        # section_title: 화면의 분류 이름. key만 보내면 LLM이 영어 key로 분류를 짐작해야 한다
+        {
+            "template_item_id": i["id"],
+            "section": s["key"],
+            "section_title": section_title(s, child["age_months"]),
+            "text": i["text"],
+        }
         | ({"quote": True} if i.get("quote") else {})
         for s in home_care_template.get("sections", [])
         for i in s["items"]
@@ -225,6 +244,29 @@ def build_context(
     if re.search(r"\d{6}-[\d*]{7}", text):  # 개인정보가 섞여 들어가지 않았는지 마지막 확인
         raise ValueError("Context에 주민번호 형식이 들어 있어요")
     return text
+
+
+def _json_keys(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {k for v in value.values() for k in _json_keys(v)}
+    if isinstance(value, list):
+        return {k for v in value for k in _json_keys(v)}
+    return set()
+
+
+@functools.cache
+def context_field_names() -> frozenset[str]:
+    """build_context가 LLM에 보내는 JSON의 키 전부. 카드 문장에 새어 나온 칸 이름을 찾는 데 쓴다
+    (service.fix_internal_field_names). 목록을 따로 적지 않고 실제 입력에서 뽑아, 입력 칸이 늘면 같이 늘어난다.
+    값이 있을 때만 붙는 키('quote')도 나오게 예시 값을 채운다."""
+    sample = build_context(
+        {"age_months": 24},
+        {"diagnosis_user_input": ""},
+        [{"medication_id": 1, "name": ""}],
+        {},
+        {"sections": [{"key": "", "title": "", "items": [{"id": "", "text": "", "quote": True}]}]},
+    )
+    return frozenset(_json_keys(json.loads(sample)))
 
 
 # ================================================================== 3. 코드 규칙으로 채우는 부분
@@ -517,7 +559,10 @@ def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tu
             unchecked_by_med[m["medication_id"]] = unchecked
     for mid, unchecked in unchecked_by_med.items():
         out.setdefault(mid, (unchecked, UNCHECKED_RULE))
-    return out
+    # 약 계열 알레르기('세팔로스포린' 등)·허가 품목 같은 성분은 그 약의 식약처 허가 문장으로만 연결한다 (확인 못 함 안내를 대신함)
+    from app.services.guide.allergy_class_label import add_label_hits
+
+    return add_label_hits(out, allergies, medications)
 
 
 def allergy_flags(allergies: list[str], medications: list[dict]) -> dict[int, str]:
@@ -537,6 +582,14 @@ def allergy_rule_medication_ids(allergies: list[str], medications: list[dict]) -
     return {mid for mid, (_, rule) in _allergy_hits(allergies, medications).items() if not rule.notice_only}
 
 
+def _fit_reason(reason: str | None) -> str:
+    """약사 확인 이유를 80자(schema maxLength)에 맞춘다. 이유를 하나씩 넣고, 넘치면 '머리말: 첫 문장' → '머리말'로 줄인다
+    (service._join_reasons). 예전 [:80]은 문장 중간을 잘라 '…약사에게 알려 주세'로 끝났다 (PR #152 추가 리뷰 1번)."""
+    from app.services.guide import service
+
+    return service._join_reasons(service._reason_parts(reason))[: service.REASON_MAX]
+
+
 def allergy_cautions(allergies: list[str], medications: list[dict]) -> dict[int, str]:
     """알레르기 규칙에 맞는 약 → {medication_id: 주의 맨 앞에 넣을 고정 문장}. '확인 못 함' 안내는 주의 문장이 없다."""
     return {
@@ -553,7 +606,11 @@ def allergy_hit_words(allergies: list[str], medications: list[dict]) -> list[str
 
 
 def is_checked_allergy(allergy: str) -> bool:
-    """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등)."""
+    """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등).
+
+    약 계열 낱말('세팔로스포린')만으로는 확인했다고 보지 않는다: 계열은 약마다 허가 원문 문장이 있을 때만 확인하므로,
+    약별로 add_label_hits가 경고 또는 '확인 못 함' 안내를 붙인다 (PR #152 리뷰).
+    """
     return bool(
         any(w in allergy for rule in ALLERGY_RULES for w in rule.words)
         or allergy_ingredients(allergy)
@@ -612,6 +669,17 @@ VERB_BY_FORM = {
     "점이액": "넣었나요",
     "좌제": "넣었나요",
 }
+
+
+def section_title(section: dict, age_m: int) -> str:
+    """생활 안내 칸 이름. 나이대별 이름(title_by_band)이 있으면 그것 ('등원·외출' → 학령기·청소년은 '등교·외출')."""
+    return (section.get("title_by_band") or {}).get(age_band(age_m)) or section.get("title") or ""
+
+
+def has_ingredient(medications: list[dict], wanted: list[str]) -> bool:
+    """처방 약 중 하나라도 wanted 성분을 담고 있는지 (복합제 'acetaminophen/…'는 '/'로 나눠 본다)."""
+    keys = {k for m in medications for k in str(m.get("ingredient") or "").split("/") if k}
+    return bool(keys & set(wanted))
 
 
 def age_band(m: int) -> str:
@@ -740,6 +808,18 @@ TEEN_CHECK_WORDS = [
     ("해 줬나요", "했나요"),
 ]
 TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보호자에게 알리기"
+# 오늘 확인할 것은 4개까지 (요구사항 REQ-GUIDE-002: 3~4개). 관찰 1개는 늘 남기고, 생활은 복약이 있으면 1개까지.
+# 복약 자리가 모자라면 마지막 자리를 '그 밖의 약 N가지' 한 줄로 묶는다 (약은 시간표에 모두 있다).
+# 필요할 때 먹는 약은 정해진 시간에 먹는 약과 같은 줄로 묶지 않는다 ('시간표대로'로 읽히면 안 된다).
+MAX_CHECKLIST = 4
+REST_MEDS_CHECK = "그 밖의 약 {n}가지도 시간표대로 챙겼나요?"
+ALL_MEDS_CHECK = "약 {n}가지를 시간표대로 챙겼나요?"
+# 필요할 때 먹는 약 줄만 앞에 보이고 정해진 약은 묶음 줄뿐일 때: '그 밖의 약'은 무엇을 가리키는지 애매하다
+REGULAR_MEDS_CHECK = "정해진 시간에 먹는 약 {n}가지를 시간표대로 챙겼나요?"
+# 필요할 때 먹는 약 줄의 표시. 처음부터 같은 글자라 저장된 예전 가이드에서도 이 글자로 찾는다 (청소년 말투도 같음)
+AS_NEEDED_MARK = "시각 적어 두기"
+REST_AS_NEEDED_CHECK = "그 밖에 필요할 때 먹는 약 {n}가지도 {verb} 시각 적어 두기 (약마다 간격 지키기)"
+ALL_AS_NEEDED_CHECK = "필요할 때 먹는 약 {n}가지: {verb} 시각 적어 두기 (약마다 간격 지키기)"
 
 
 def for_teen(text: str) -> str:
@@ -755,7 +835,8 @@ def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> 
     청소년(band)은 본인이 읽으므로 본인 말투로 바꾸고, 관찰 문장은 '보호자에게 알리기'로 둔다.
     """
     items = []
-    for m in meds_out[:5]:
+    # 필요할 때 먹는 약을 앞에 둔다: 먹인 시각을 적어 둬야 다음 간격을 지킬 수 있어 묶음 줄로 숨기지 않는다
+    for m in sorted(meds_out, key=lambda m: m["schedule"]["type"] != "as_needed"):
         s, name = m["schedule"], _short(m["name"])
         if s["type"] == "as_needed":
             interval_range = interval_range_text(s.get("usage_original"))  # '4~6시간'을 '4시간'으로 줄이지 않는다
@@ -777,7 +858,54 @@ def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> 
         items.append({"text": TEEN_OBSERVE_CHECK, "category": "관찰"})
     else:
         items.append({"text": OBSERVE_CHECK, "category": "관찰"})
-    return items
+    return limit_checklist(items)
+
+
+def limit_checklist(items: list[dict], limit: int = MAX_CHECKLIST) -> list[dict]:
+    """오늘 확인할 것을 limit개로 줄인다. 저장된 예전 가이드(최대 8개)를 보여 줄 때도 쓴다 (view.to_view).
+
+    남기는 순서: 관찰 1개 → 필요할 때 먹는 약 → 정해진 시간에 먹는 약 → 생활.
+    - 필요할 때 먹는 약은 약마다 한 줄(간격 포함). 정해진 시간에 먹는 약 자리 1개를 남기고도 모자라면
+      나머지를 '그 밖에 필요할 때 먹는 약 N가지' 한 줄로 묶는다. '시간표대로' 줄에는 넣지 않는다.
+    - 정해진 시간에 먹는 약이 자리보다 많으면 앞의 것을 두고 나머지를 '그 밖의 약 N가지도 시간표대로' 한 줄로 묶는다.
+      정해진 약이 하나도 따로 보이지 않으면 '정해진 시간에 먹는 약 N가지'(필요할 때 먹는 약 줄이 있을 때)
+      또는 '약 N가지'(복약이 그 줄뿐일 때)로 쓴다.
+    - 생활은 복약이 있으면 1개(자리가 남을 때), 복약 자리가 남으면 그만큼 더.
+    필요할 때 먹는 약 줄은 글자(AS_NEEDED_MARK)로 찾는다. 저장된 예전 가이드에는 글자와 분류만 있다.
+    """
+    meds = [i for i in items if i.get("category") == "복약"]
+    as_needed = [i for i in meds if AS_NEEDED_MARK in i.get("text", "")]
+    regular = [i for i in meds if AS_NEEDED_MARK not in i.get("text", "")]
+    life = [i for i in items if i.get("category") == "생활"]
+    observe = [i for i in items if i.get("category") == "관찰"][:1]
+    room = max(limit - len(observe), 0)
+
+    regular_min = 1 if regular else 0
+    as_needed_n = min(len(as_needed), max(room - regular_min, 1 if as_needed else 0), room)
+    shown = as_needed[:as_needed_n]
+    if len(as_needed) > as_needed_n > 0:
+        verb = "먹었다면" if any("먹었다면" in i["text"] for i in as_needed) else "먹였다면"  # 청소년 말투
+        rest = len(as_needed) - (as_needed_n - 1)
+        template = REST_AS_NEEDED_CHECK if as_needed_n > 1 else ALL_AS_NEEDED_CHECK
+        shown = [*as_needed[: as_needed_n - 1], {"text": template.format(n=rest, verb=verb), "category": "복약"}]
+
+    left = room - as_needed_n
+    life_n = min(len(life), 1 if left - regular_min >= 1 else 0) if meds else min(len(life), left)
+    regular_n = left - life_n
+    if len(regular) < regular_n:  # 복약이 적으면 남는 자리를 생활에 준다
+        life_n = min(len(life), left - len(regular))
+        regular_n = len(regular)
+    if len(regular) > regular_n > 0:
+        rest = len(regular) - (regular_n - 1)
+        if regular_n > 1:
+            template = REST_MEDS_CHECK
+        else:
+            template = REGULAR_MEDS_CHECK if shown else ALL_MEDS_CHECK
+        text = template.format(n=rest)
+        shown += [*regular[: regular_n - 1], {"text": text, "category": "복약"}]
+    else:
+        shown += regular[:regular_n]
+    return [*shown, *life[:life_n], *observe]
 
 
 def assemble(  # noqa: C901
@@ -844,7 +972,7 @@ def assemble(  # noqa: C901
                 "cautions": cautions,
                 "common_side_effects": x.common_side_effects if x else [],
                 "storage": m.get("storage") or (x.storage if x else None),  # 약봉투 보관법이 있으면 그것이 우선
-                "pharmacist_check": {"needed": bool(need), "reason": ((reason or "")[:80] or None) if need else None},
+                "pharmacist_check": {"needed": bool(need), "reason": (_fit_reason(reason) or None) if need else None},
             }
         )
         has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))
@@ -889,11 +1017,19 @@ def assemble(  # noqa: C901
         if i.get("kind") == "medication":
             add_tip(i, "약 관련 안내")
             continue
-        sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": s_["title"], "items": []})
+        sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": section_title(s_, age_m), "items": []})
         # 질병관리청 원문 인용(quote) 문장은 고치지 않고 덧붙이지도 않는다 (공공누리 제4유형 변경금지)
         note = None if i.get("quote") else p.personal_note
         sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": note})
         use(i["source"], "생활 안내", i.get("needs_review", False))
+    # 회복 경과 칸(course_note 표시)에는 '보통'의 기간이 아이마다 다를 수 있다는 것과 다시 진료받을 때를 코드가 붙인다
+    course_note = common.get("course_note")
+    for s_ in home_care_template.get("sections", []):
+        if course_note and s_.get("course_note") and s_["key"] in sections:
+            sections[s_["key"]]["items"].append(
+                {"template_item_id": course_note["id"], "text": course_note["text"], "personal_note": None}
+            )
+            use(course_note["source"], "생활 안내", course_note.get("needs_review", False))
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
     kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
@@ -916,11 +1052,20 @@ def assemble(  # noqa: C901
         warning[k] = [w["text"] for w in ws]
         for w in ws:
             use(w["source"], "위험 신호", w.get("needs_review", False))
+    # 약에 대한 나이별 주의(해열제 양은 몸무게 기준 등)는 그 성분 약이 이번 처방에 있을 때만 붙인다
     age_items = [
-        a for a in common["age_notes"] if a["min_months"] <= age_m <= a["max_months"] and a["source"] != "TODO_SOURCE"
+        a
+        for a in common["age_notes"]
+        if a["min_months"] <= age_m <= a["max_months"]
+        and a["source"] != "TODO_SOURCE"
+        and (not a.get("only_with_ingredients") or has_ingredient(medications, a["only_with_ingredients"]))
     ]
     for a in age_items:
         use(a["source"], "나이별 주의", a.get("needs_review", False))
+    # 밤·주말 진료 안내: 위험 신호 카드 아래에 붙는다 (질병관리청 「소아 발열 대처법」의 진료 경로)
+    care_access = [c for c in common.get("care_access", []) if usable(c, age_m)]
+    for c in care_access:
+        use(c["source"], "진료 안내", c.get("needs_review", False))
 
     checklist = build_checklist(meds_out, focus, age_band(age_m))
     for f in focus:
@@ -997,7 +1142,7 @@ def assemble(  # noqa: C901
         if k in all_src and k != "TODO_SOURCE"
     ]
 
-    return {
+    guide = {
         "schema_version": "0.3",
         "prescription_id": prescription["prescription_id"],
         "generated_at": dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).isoformat(timespec="seconds"),
@@ -1024,12 +1169,19 @@ def assemble(  # noqa: C901
         },
         "warning_signs": warning,
         "age_notes": [a["text"] for a in age_items],
+        "care_access": [c["text"] for c in care_access],
+        # 진료 안내에 붙은 바깥 링크 (질병관리청 원문이 안내하는 응급의료포털 E-Gen). 앱은 위치를 받지 않는다
+        "care_links": [c["link"] for c in care_access if c.get("link")],
         "today_checklist": checklist,
         "basis": basis,
         "verification": verification,
         "disclaimer": DISCLAIMER,
         "sources": sources,
     }
+    # 처방 횟수·간격과 다른 숫자의 일반 팁·카드 문장을 숨긴다 (처방 숫자가 우선)
+    from app.services.guide.rx_tips import guard as guard_rx_tips
+
+    return guard_rx_tips(guide, medications, load("DATA-REF-007_med_tips.json"), ingredient_classes)
 
 
 # ================================================================== 4. 호출 + 재시도 + fallback

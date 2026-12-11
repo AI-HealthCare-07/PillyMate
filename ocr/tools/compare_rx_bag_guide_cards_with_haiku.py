@@ -2,7 +2,8 @@
 
 1) 생성 (돈이 드는 단계. 응답은 JSON으로 저장해 같은 칸을 다시 부르지 않는다)
     uv run --env-file envs/.local.env python -m ocr.tools.compare_rx_bag_guide_cards_with_haiku generate \
-        --variant after --runs 2 --cache-dir <폴더> [--max-new-calls 5] [--budget-usd 2]
+        --variant after --runs 2 --cache-dir <폴더> [--max-new-calls 5] [--budget-usd 2] [--cases 건별나이병명.json]
+    # --cases는 measure_rx_bag_guide_gap의 --cases와 같다. 저장된 결과와 나이·병명이 다르면 멈춘다 (다른 --cache-dir를 쓴다)
     # 고치기 전 코드: 그 커밋의 worktree를 PYTHONPATH 맨 앞에 두고 이 파일 경로로 실행 (--variant before --runs 1)
 
 2) 비교 (LLM을 부르지 않음. measure_rx_bag_guide_gap의 --json 결과로 약을 짝짓는다)
@@ -139,27 +140,34 @@ def cached_llm(cache: Path, ledger: Ledger, capture: UsageCapture, call_haiku):
     return call
 
 
-def documents(responses_dir: Path) -> list[tuple[Path, Any]]:
-    """[(사진 경로, 처방일)] — 쌍의 두 문서는 처방전 날짜로 맞춘다 (measure_rx_bag_guide_gap과 같음)."""
+def documents(responses_dir: Path, cases: dict[str, Any] | None = None) -> list[tuple[Path, Any, Any]]:
+    """[(사진 경로, 처방일, 건 나이·병명)] — 쌍의 두 문서는 처방전 날짜·같은 건으로 맞춘다 (measure_rx_bag_guide_gap과 같음)."""
     out = []
     for rx_path in sorted(responses_dir.glob("rx*_*.json")):
         num = re.search(r"_(\d+)_", rx_path.name).group(1)  # type: ignore[union-attr]
+        case = gap.case_for(cases or {}, num)
         bag = next(responses_dir.glob(f"{rx_path.name.split('_')[0].replace('rx', 'bag')}_{num}_*.json"))
         saved = json.loads(rx_path.read_text(encoding="utf-8"))
         rx_date = gap.build_result_from_fields(saved["fields"], saved["source_type"]).get("prescription_date")
         date = gap.dt.date.fromisoformat(rx_date) if rx_date else None
-        out += [(rx_path, date), (bag, date)]
+        out += [(rx_path, date, case), (bag, date, case)]
+    gap.check_cases_used(cases or {}, {path.name.split("_")[1] for path, _, _ in out})
     return out
 
 
-def generate_one(path: Path, date: Any, run: int, out_dir: Path, ledger: Ledger, capture: UsageCapture, haiku) -> dict:
-    """사진 1장·1번 실행 → 카드 문장. 결과 파일이 이미 있으면 그것을 읽는다."""
+def generate_one(
+    path: Path, date: Any, case: Any, run: int, out_dir: Path, ledger: Ledger, capture: UsageCapture, haiku
+) -> dict:
+    """사진 1장·1번 실행 → 카드 문장. 결과 파일이 이미 있으면 그것을 읽는다 (나이·병명이 다르면 멈춘다)."""
     result_path = out_dir / f"{path.stem}_run{run}.json"
     if result_path.exists():
-        return json.loads(result_path.read_text(encoding="utf-8"))
+        done = json.loads(result_path.read_text(encoding="utf-8"))
+        if done.get("case") != case:
+            raise RuntimeError(f"저장된 결과의 나이·병명이 지금과 다름 (다른 --cache-dir를 쓴다): {result_path}")
+        return done
     saved = json.loads(path.read_text(encoding="utf-8"))
     result = gap.build_result_from_fields(saved["fields"], saved["source_type"])
-    child, p, rows = gap.fake_rows(result, saved["source_type"], date)
+    child, p, rows = gap.fake_rows(result, saved["source_type"], date, case)
     child_d, prescription_d, meds_d = gap.be.guide_inputs(child, p, rows)
     prompt_box: dict[str, str] = {}
     llm = cached_llm(out_dir / "calls" / f"{path.stem}_run{run}.json", ledger, capture, haiku)
@@ -188,6 +196,8 @@ def generate_one(path: Path, date: Any, run: int, out_dir: Path, ledger: Ledger,
         "user_sha": _sha(prompt_box.get("user", "")),
         "cards": cards,
     }
+    if case:
+        out["case"] = case  # 없으면 적지 않아, --cases 없이 만든 예전 결과 파일과 모양이 같다
     result_path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return out
 
@@ -205,14 +215,15 @@ def cmd_generate(args: argparse.Namespace) -> None:
     # 이미 쓴 돈은 모든 variant의 저장된 호출에서 다시 센다 (상한은 전체 기준)
     old = [json.loads(f.read_text(encoding="utf-8")) for f in args.cache_dir.glob("*/calls/*.json")]
     ledger = Ledger(args.budget_usd, args.max_new_calls, sum(cost_of(r["usage"]) for r in old), len(old))
-    docs = documents(args.responses_dir)
+    docs = documents(args.responses_dir, gap.load_cases(args.cases))
     if args.limit_docs:
         docs = docs[: args.limit_docs]
-    jobs = [(p, d, r) for r in range(args.runs) for p, d in docs]
+    jobs = [(p, d, c, r) for r in range(args.runs) for p, d, c in docs]
     stopped = None
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = [
-            pool.submit(generate_one, p, d, r, out_dir, ledger, capture, llm_client.call_haiku) for p, d, r in jobs
+            pool.submit(generate_one, p, d, c, r, out_dir, ledger, capture, llm_client.call_haiku)
+            for p, d, c, r in jobs
         ]
         for f in futures:
             try:
@@ -409,6 +420,7 @@ def main() -> None:
     g.add_argument("--max-new-calls", type=int)
     g.add_argument("--limit-docs", type=int, help="앞에서부터 이 수의 문서만 (처음 시험 호출용)")
     g.add_argument("--workers", type=int, default=4)
+    g.add_argument("--cases", type=Path, help="건 번호별 나이·병명 JSON (measure_rx_bag_guide_gap --cases와 같음)")
     r = sub.add_parser("report")
     r.add_argument("--cache-dir", type=Path, required=True)
     r.add_argument("--pairs", action="append", required=True, help="variant=measure_rx_bag_guide_gap --json 결과")

@@ -13,6 +13,10 @@
 찾는 순서 (lookup)
   1) 보험코드(EDI)
   2) 이름 정확히 일치 (normalize_name 후. '밀리그램'은 'mg'로 맞춘다)
+     함량도 본다 (narrow_by_strength): 이름과 품목명에 모두 함량이 있으면 정확히 같아야 하고, 한쪽에만 있으면
+     함량이 부딪치지 않는 후보가 하나일 때만 같은 제품이다. 아니면 how='name_strength_unknown'(같은 제품 아님)
+     이름이 안 맞으면 복합제 함량 숫자까지만 본다 (drug_lookup.combo_key) — 단위를 뺀 흡입제 이름
+     '심비코트터부헬러160/4.5' → '심비코트터부헬러160/4.5마이크로그램'. 남은 품목이 하나일 때만 같은 제품이다.
   3) 처방 이름 괄호 속 성분 — '몬테루카스트츄정5밀리그램(몬테루카스트나트륨)' → {'몬테루카스트'}
      허가 데이터에 있는 성분 이름일 때만 (OCR 오타·'(내복)'은 버린다)
   4) 이름 앞에 회사명만 붙은 품목 — '돔페리돈현탁액' → '대원돔페리돈현탁액' 등
@@ -36,24 +40,24 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.services.drug_lookup import DRUG_DATA_PATH, FORM_FAMILY, UNIT_WORDS, normalize_ingredient, parse_name
+from app.services.drug_lookup import (
+    DRUG_DATA_PATH,
+    FORM_FAMILY,
+    PACKAGE_SLASH,
+    UNIT_WORDS,
+    combo_key,
+    ingredient_key,
+    parse_name,
+)
 from app.services.guide.drug_name_normalize import bracket_text, normalize_name
+from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, STRENGTH_UNITS
 
 logger = logging.getLogger(__name__)
 
 IngredientSet = frozenset[str]
 _COMPONENT = re.compile(r"\[M\d+\]([^|]+)")  # '[M040353]아세트아미노펜|[M223015]DL-메티오닌'
 _EDI_CODE = re.compile(r"\d{9}")
-_FORM_WORDS = re.compile(r"제피세립|제피과립|과립|세립|미분화")
-# '염산세티리진' = 세티리진염산염, '인산오셀타미비르' = 오셀타미비르인산염. '초산'·'낙산'은 에스테르라 떼지 않는다
-_PREFIX_SALTS = ("염산", "황산", "인산")
-_HYDRATE = re.compile(r"(일|이|삼|반|세스퀴)?수화물")  # '모메타손푸로에이트일수화물' → '모메타손푸로에이트'
 _COMBINATION_PREFIX = "복합"
-# 같은 성분의 다른 한글 표기 → 허가 데이터에 많이 쓰인 표기. 허가 데이터에서 품목 수를 세어 확인한 것만 넣는다.
-SPELLING_VARIANTS = {
-    "클래리스로마이신": "클래리트로마이신",  # 1품목 vs 194품목
-    "락툴로오스농축액": "락툴로오즈농축액",  # 7품목 vs 7품목 — 둘 중 하나로 맞춘다
-}
 CONTAINS_MIN_LEN = 4  # 4)에서 이보다 짧은 이름은 쓰지 않는다 ('시럽'처럼 너무 흔한 말)
 STEM_MIN_LEN = 2  # 5)에서 이보다 짧은 상표는 쓰지 않는다
 # 안쪽에 괄호가 없는 괄호 하나. 안쪽부터 반복해서 지워 중첩 괄호도 모두 지운다
@@ -66,21 +70,6 @@ _OPEN_BRACKET = re.compile(r"[\(\[（【]")
 def brand_stem(name: str | None) -> str:
     """약 이름 → 상표 (제형·함량·괄호를 뗀 앞부분). '씨잘정5밀리그램(레보세티리진염산염)' → '씨잘'"""
     return parse_name(name or "").stem
-
-
-def ingredient_key(name: str) -> str | None:
-    """허가 데이터의 성분 이름 1개 → 비교용 이름. '클래리트로마이신 제피과립(42%)' → '클래리트로마이신'"""
-    s = unicodedata.normalize("NFKC", name)
-    s = re.sub(r"\([^)]*\)", "", s)  # (미분화), (42%), (4:1)
-    s = re.sub(r"\d+\s*:\s*\d+", "", s)
-    s = _FORM_WORDS.sub("", s)
-    s = re.sub(r"\s", "", s).removeprefix("묽은")
-    s = _HYDRATE.sub("", s)
-    for p in _PREFIX_SALTS:
-        if s.startswith(p) and len(s) >= len(p) + 3:  # '인산칼슘'처럼 남는 게 짧으면 떼지 않는다
-            s = s[len(p) :]
-    key = normalize_ingredient(s)
-    return SPELLING_VARIANTS.get(key, key) if key else None
 
 
 def _split_ingredients(text: str) -> IngredientSet:
@@ -99,22 +88,98 @@ def ingredient_set(main_item_ingr: str | None) -> IngredientSet:
     return frozenset(keys)
 
 
+def _name_part(name: str | None) -> str:
+    """이름에서 '/' 뒤(포장 규격)와 괄호 속을 뗀 앞부분. name_key와 name_strength가 함께 쓴다.
+
+    숫자 사이 '/'는 복합제 함량('글루코반스정500/2.5밀리그램')이라 자르지 않는다.
+    """
+    s = PACKAGE_SLASH.split(name or "", maxsplit=1)[0]
+    while (stripped := _INNER_BRACKETS.sub("", s)) != s:
+        s = stripped
+    return _OPEN_BRACKET.split(s, maxsplit=1)[0]
+
+
 def name_key(name: str | None) -> str:
     """처방전·약봉투 이름과 허가 품목명을 같은 규칙으로 맞춘다. '/' 뒤(포장 규격)는 버린다.
 
     '소론도정5밀리그램(프레드니솔론)/1정' → '소론도정'
     """
-    s = (name or "").split("/")[0]
-    while (stripped := _INNER_BRACKETS.sub("", s)) != s:
-        s = stripped
-    s = _OPEN_BRACKET.split(s, maxsplit=1)[0]
+    s = _name_part(name)
     for word, unit in UNIT_WORDS:
         s = s.replace(word, unit)
+    s = _COMBO_STRENGTH_LEAD.sub("", s)  # '500/2.5mg'의 '500/'까지 떼야 단일 함량처럼 이름에서 함량이 다 빠진다
     return normalize_name(s)
 
 
+# 복합제 함량의 앞 숫자들: '500/2.5mg'의 '500/'. 단위가 붙은 마지막 숫자 바로 앞일 때만
+_COMBO_STRENGTH_LEAD = re.compile(r"(?:\d+(?:\.\d+)?/)+(?=\d+(?:\.\d+)?\s*(?:mg|mcg|ml|g|iu|%|μg|µg|㎍|㎎|㎖))", re.I)
+_COMBO_STRENGTH_TAIL = re.compile(r"(?:\d+(?:\.\d+)?/)+$")
+# 함량: (값, 단위). 복합제는 성분별 값을 묶는다: '500/2.5mg' → ((500.0, 2.5), 'mg')
+Strength = tuple[float | tuple[float, ...], str]
+_THOUSANDS_COMMA = re.compile(r"(?<=\d),(?=\d{3})")  # '1,000IU' → '1000IU' (쉼표 뒤 '000IU'를 0으로 읽지 않게)
+
+
+def name_strength(name: str | None) -> Strength | None:
+    """이름의 함량 = 단위가 붙은 첫 숫자. '알레그라정30밀리그람(…)' → (30.0, 'mg')
+
+    복합제 함량은 성분별 값을 함께 본다: '글루코반스정500/2.5밀리그램' → ((500.0, 2.5), 'mg').
+    500/5mg 품목과 마지막 숫자만 다르므로 앞 숫자까지 읽어야 다른 함량으로 구별된다.
+
+    괄호 속·'/' 뒤 숫자는 보지 않는다. 단위 없는 숫자는 상표의 일부라 함량으로 읽지 않는다
+    ('비유피-4정20밀리그램' → 20mg, '타세놀8시간이알서방정650mg' → 650mg, '타이레놀정500' → None).
+    천 단위 쉼표는 지우고 읽는다 ('타이레놀정1,000mg' → 1000mg).
+    ocr의 parse_strength는 단위 없는 첫 숫자도 돌려주는데, 다른 곳(ocr_snapshot·pill_bag_attach)이 써서 바꾸지 않았다.
+    """
+    text = _THOUSANDS_COMMA.sub("", unicodedata.normalize("NFKC", _name_part(name)))
+    for found in STRENGTH_PATTERN.finditer(text):
+        if found.group(2):
+            unit = STRENGTH_UNITS[found.group(2).lower()]
+            if lead := _COMBO_STRENGTH_TAIL.search(text[: found.start()]):
+                values = [float(x) for x in lead.group(0).split("/") if x]
+                return (*values, float(found.group(1))), unit
+            return float(found.group(1)), unit
+    return None
+
+
+def same_strength(name: str, item_name: str) -> bool:
+    """함량이 정확히 같은지 (값과 단위 모두). 둘 다 없으면 True, 한쪽만 있으면 False."""
+    return name_strength(name) == name_strength(item_name)
+
+
+def strength_conflicts(name: str, item_name: str) -> bool:
+    """둘 다 함량이 있는데 다른지. 한쪽이라도 함량이 없으면 False (부딪치는지 알 수 없다)."""
+    return (
+        name_strength(name) is not None and name_strength(item_name) is not None and not same_strength(name, item_name)
+    )
+
+
+EXPORT_WORD = "수출용"  # 허가 품목명의 '(수출용)'. 국내 품목과 같은 제품이라 후보 수를 셀 때 뺀다
+
+
+def narrow_by_strength(name: str, items: list[PermitItem]) -> tuple[list[PermitItem], bool]:
+    """이름으로 찾은 후보를 함량으로 좁힌다 → (남은 후보, 같은 제품으로 볼 수 있나).
+
+    0) 국내 품목이 하나라도 있으면 수출용 품목은 뺀다.
+    1) 함량이 정확히 같은 품목이 있으면 그 품목들.
+    2) 없으면 함량이 부딪치지 않는 품목이 정확히 하나일 때 그 품목
+       (한쪽에만 함량이 있는 경우: '소론도정5mg' ↔ '소론도정').
+    3) 그 밖이면 (items, False) — 처방된 함량의 품목인지 알 수 없다 ('알레그라정' → 30·120·180mg).
+    """
+    # 국내 품목이 있으면 수출용은 처음부터 뺀다: '판콜에이내복액' + '판콜에이내복액(…30mL)(수출용)'은 국내 제품 하나다.
+    # 두 단계 모두에서 빼야 함량이 같은 단계에서도 수출용이 대표 품목이 되지 않는다.
+    domestic = [it for it in items if EXPORT_WORD not in it.item_name] or items
+    same = [it for it in domestic if same_strength(name, it.item_name)]
+    if same:
+        return same, True
+    open_items = [it for it in domestic if not strength_conflicts(name, it.item_name)]
+    if len(open_items) == 1:
+        return open_items, True
+    return items, False
+
+
 # PermitIngredientIndex.lookup이 이 방법으로 찾았을 때만 '처방된 그 제품'을 판단한다
-# seq: 보호자가 고른 제품, code: 보험코드, name: 이름 정확히 일치. 상표(stem)·포함(contains)으로 찾은 후보는 여러 회사 제품이 섞인다
+# seq: 보호자가 고른 제품, code: 보험코드, name: 이름 정확히 일치(함량까지). 상표(stem)·포함(contains)으로 찾은 후보는 여러 회사 제품이 섞인다
+# name_strength_unknown(이름은 같은데 처방된 함량의 품목을 정할 수 없음)은 넣지 않는다 — 다른 함량 품목의 문서가 나갈 수 있다
 SAME_PRODUCT_LOOKUPS = ("seq", "code", "name")
 
 
@@ -147,6 +212,7 @@ class PermitIngredientIndex:
         self.by_name: dict[str, list[PermitItem]] = defaultdict(list)
         self.by_ingredients: dict[IngredientSet, list[PermitItem]] = defaultdict(list)
         self.by_stem: dict[str, list[PermitItem]] = defaultdict(list)
+        self.by_combo: dict[str, list[PermitItem]] = defaultdict(list)
         self.known_ingredients: set[str] = set()
         for it in items:
             if not it.ingredients:
@@ -159,6 +225,8 @@ class PermitIngredientIndex:
             key = name_key(it.item_name)
             if key:
                 self.by_name[key].append(it)
+            if combo := combo_key(it.item_name):
+                self.by_combo[combo].append(it)
             stem = brand_stem(it.item_name)
             if len(stem) >= STEM_MIN_LEN:
                 self.by_stem[stem].append(it)
@@ -167,7 +235,10 @@ class PermitIngredientIndex:
         return len(self.by_seq)
 
     def lookup(self, med: Mapping[str, Any]) -> tuple[IngredientSet | None, list[PermitItem], str]:
-        """처방 약 1개 → (성분 집합 또는 None, 허가 품목 후보, 'code' | 'name' | 'bracket' | 'contains' | 'stem' | 'none')"""
+        """처방 약 1개 → (성분 집합 또는 None, 허가 품목 후보, how).
+
+        how: 'seq' | 'code' | 'name' | 'name_strength_unknown' | 'bracket' | 'contains' | 'stem' | 'none'
+        """
         seq = str(med.get("item_seq") or "").strip()
         if seq and (picked := self.by_seq.get(seq)):
             return picked.ingredients, [picked], "seq"
@@ -178,7 +249,14 @@ class PermitIngredientIndex:
         if code and self.by_edi.get(code):
             items, how = self.by_edi[code], "code"
         elif key and self.by_name.get(key):
-            items, how = self.by_name[key], "name"
+            items, known = narrow_by_strength(name, self.by_name[key])
+            how = "name" if known else "name_strength_unknown"
+        elif (combo := combo_key(name)) and self.by_combo.get(combo):
+            # 단위를 뺀 복합제 이름('심비코트터부헬러160/4.5')은 함량 숫자까지 같은 품목으로 찾는다.
+            # 함량 숫자가 모두 같은 품목만 모인다. 숫자 뒤 글자는 보지 않으므로 남은 품목이 하나일 때만 같은 제품이다
+            # ('포스터100/6에이치에프에이'와 '…흡입제'가 둘 다 있으면 어느 제품인지 정하지 않는다)
+            items, known = narrow_by_strength(name, self.by_combo[combo])
+            how = "name" if known and len(items) == 1 else "name_strength_unknown"
         if items and (agreed := _agreed(items)):
             return agreed, items, how
 
@@ -241,11 +319,14 @@ def representative_item(items: list[PermitItem], ingredients: IngredientSet, med
     처방 이름이 품목명 끝에 붙은 것 → 상표가 같고 제형이 같은 것 → 상표가 같고 제형 묶음(물약·정제 …)이 같은 것
     → 제형이 같은 것 → 제형 묶음이 같은 것 → 상표가 같은 것 → 처음 것
     예: '씨잘시럽' → 씨잘액 (씨잘정보다 먼저. 시럽과 액은 같은 물약 묶음)
+    각 단계에서 맞는 품목이 여럿이면, 이름에 함량이 있을 때 같은 함량 품목을 먼저 고른다 ('알레그라정30밀리그람' → 30mg 품목).
+    함량은 제형보다 뒤에 본다: 귀약 '타리비드이용액0.3%'에 함량만 같은 점안액을 고르지 않는다.
     """
     same = [it for it in items if it.ingredients == ingredients]
     if not same:
         return None
     key, form, stem = name_key(med_name), form_word(med_name), brand_stem(med_name)
+    has_strength = name_strength(med_name) is not None
     family = FORM_FAMILY.get(form or "")
 
     def brand(it: PermitItem) -> bool:
@@ -259,6 +340,9 @@ def representative_item(items: list[PermitItem], ingredients: IngredientSet, med
     def same_family(it: PermitItem) -> bool:
         return bool(family) and FORM_FAMILY.get(form_word(it.item_name) or "") == family
 
+    def strength_matches(it: PermitItem) -> bool:  # 이름에 함량이 있을 때만 본다
+        return has_strength and same_strength(med_name, it.item_name)
+
     for ok in (
         lambda it: bool(key) and name_key(it.item_name).endswith(key),
         lambda it: same_form(it) and brand(it),
@@ -267,10 +351,10 @@ def representative_item(items: list[PermitItem], ingredients: IngredientSet, med
         same_family,
         brand,
     ):
-        found = next((it for it in same if ok(it)), None)
+        found = [it for it in same if ok(it)]
         if found:
-            return found
-    return same[0]
+            return next((it for it in found if strength_matches(it)), found[0])
+    return next((it for it in same if strength_matches(it)), same[0])
 
 
 def load_permit_items(path: Path) -> list[PermitItem]:

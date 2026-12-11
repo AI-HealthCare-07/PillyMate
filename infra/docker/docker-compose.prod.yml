@@ -62,6 +62,20 @@ services:
       redis:
         condition: service_healthy
 
+  # 3-1. 복약 알림 스케줄러 (웹 푸시 자동 발송, app/scripts/push_scheduler.py)
+  #      fastapi와 같은 이미지. 서버(워커 여러 개) 안에 넣으면 알림이 중복되니 이 컨테이너 하나만 띄운다
+  push-scheduler:
+    container_name: push-scheduler
+    image: ${DOCKER_USER}/${DOCKER_REPOSITORY}:app-${APP_VERSION}
+    env_file: .env
+    command: ["uv", "run", "--no-sync", "python", "-m", "app.scripts.push_scheduler"]
+    restart: always
+    networks:
+      - ws
+    depends_on:
+      mysql:
+        condition: service_healthy
+
   # 4. AI Worker (Model 학습 및 추론)
   ai-worker:
     container_name: ai-worker
@@ -83,6 +97,8 @@ services:
     image: nginx:latest
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+      # 프론트 화면 (deployment.sh 3번이 frontend/dist를 ~/project/frontend로 올린다)
+      - ./frontend:/usr/share/nginx/html:ro
       - static_volume:/vol/web/static
       - media_volume:/vol/web/media
       - certbot-conf:/etc/letsencrypt

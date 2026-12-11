@@ -32,10 +32,39 @@ class PrescriptionDetailResponse(BaseModel):
     has_guide: bool
     created_at: datetime
     medications: list[RegisteredMedication]
+    # 처방전에 같은 처방의 약봉투를 더했는지와 약봉투 조제일 (처방 1건 = 처방전 최대 1장 + 약봉투 최대 1장)
+    pill_bag_attached: bool = False
+    pill_bag_dispensed_date: date | None = None
 
     @field_serializer("created_at")
     def _serialize_kst(self, value: datetime) -> str:
         return _to_kst_iso(value)
+
+
+class PillBagMatch(BaseModel):
+    medication_id: int
+    name: str
+    filled: list[str]  # 약봉투 값으로 채운 칸
+    mismatched: list[str]  # 처방전과 약봉투 값이 다른 칸 (바꾸지 않음)
+
+
+class PillBagNeedsCheck(BaseModel):
+    """OCR 오독일 수도 있어 값을 채우지 않은 짝. 같은 상표의 다른 제품일 수 있어 보호자가 확인한다."""
+
+    medication_id: int
+    name: str  # 처방전 약 이름
+    bag_name: str  # 약봉투에서 읽은 이름
+
+
+class PillBagAttachResponse(BaseModel):
+    """처방전에 약봉투 더하기 응답. 바뀐 처방 상세와 무엇을 맞춰 봤는지."""
+
+    prescription: PrescriptionDetailResponse
+    dispensed_date: date | None
+    matched: list[PillBagMatch]
+    unmatched_bag_names: list[str]  # 약봉투에는 있는데 처방전에서 찾지 못한 약
+    needs_check: list[PillBagNeedsCheck]  # 같은 약인지 확실하지 않아 채우지 않은 약
+    notes: list[str]
 
 
 class PrescriptionSummaryResponse(BaseModel):

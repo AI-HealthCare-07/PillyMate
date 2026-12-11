@@ -46,7 +46,7 @@ USE_SECTIONS: dict[str, tuple[str, str]] = {
 DROP_WORDS = (
     "성인", "임신", "임산부", "산모", "노인", "고령", "당뇨", "암종", "악성", "폐경",
     "항생제", "스테로이드", "약물", "약제", "연고", "안약", "복용", "투여", "처방", "주사", "백신", "예방접종",
-    "아스피린", "아세트아미노펜", "이부프로펜", "해열제", "진통제", "항히스타민", "항바이러스", "인공눈물",
+    "아스피린", "아세트아미노펜", "아세타아미노펜", "이부프로펜", "해열제", "진통제", "항히스타민", "항바이러스", "인공눈물",
     "벤조카인", "멘톨", "수액", "금연", "흡연", "음주", "알코올", "근무", "직장",
     "수술", "절개", "시술", "마취", "조직검사", "검사",
     "통계", "연구", "%", "보고되",
@@ -84,22 +84,32 @@ def sentences(text: str) -> list[str]:
     return out
 
 
+def unsuitable_for_child(sentence: str, age_months: int | None, doc: KdcaDoc | None = None) -> bool:
+    """아이 보호자에게 보여 주지 않을 원문 문장. 가이드(keep)와 챗봇 RAG(rag.kdca_passages)가 같은 기준을 쓴다.
+
+    다른 사람·약·시술·통계 이야기(DROP_WORDS), 나이에 안 맞는 말, 연결표에서 그 문서에 정한 넣을 말·뺄 말.
+    나이를 모르면(None) 영아 말은 두고 청소년 말(렌즈)은 뺀다."""
+    if any(w in sentence for w in DROP_WORDS):
+        return True
+    if age_months is not None and age_months >= 24 and any(w in sentence for w in INFANT_WORDS):
+        return True
+    if (age_months is None or age_months < 156) and any(w in sentence for w in TEEN_WORDS):
+        return True
+    if doc and doc.include and not any(w in sentence for w in doc.include):
+        return True
+    return bool(doc and any(w in sentence for w in doc.exclude))
+
+
 def keep(sentence: str, age_months: int, doc: KdcaDoc) -> bool:
     if not (MIN_LEN <= len(sentence) <= MAX_LEN) or not sentence.endswith("."):
         return False
-    if re.search(r"[A-Za-z]{3,}", sentence) or any(w in sentence for w in DROP_WORDS):
+    if re.search(r"[A-Za-z]{3,}", sentence):
         return False  # 영어 의학 용어가 섞인 문장은 보호자에게 어렵다
     if re.search(r"다음(과| 증상| 중|의)|아래(와|의)", sentence):
         return False  # 원문의 목록·표를 가리키는 문장은 혼자 떼어 놓으면 뜻이 끊긴다
     if DEFINITION.search(sentence) or LEAN_ON_PREV.match(sentence):
         return False
-    if age_months >= 24 and any(w in sentence for w in INFANT_WORDS):
-        return False
-    if age_months < 156 and any(w in sentence for w in TEEN_WORDS):
-        return False
-    if doc.include and not any(w in sentence for w in doc.include):
-        return False
-    return not any(w in sentence for w in doc.exclude)
+    return not unsuitable_for_child(sentence, age_months, doc)
 
 
 def doc_items(doc: KdcaDoc, raw: dict, age_months: int) -> list[tuple[str, str, dict]]:
@@ -140,7 +150,9 @@ def kdca_home_care_template(
             continue
         items = doc_items(doc, raw, age_months)[: MAX_TOTAL - total]
         for key, title, item in items:
-            sections.setdefault(key, {"key": key, "title": title, "items": []})["items"].append(item)
+            # 회복 과정 칸에는 generator가 '보통의 경우라 아이에 따라 다를 수 있어요' 문장을 붙인다 (course_note)
+            section = {"key": key, "title": title, "items": [], **({"course_note": True} if key == "course" else {})}
+            sections.setdefault(key, section)["items"].append(item)
         if items:
             total += len(items)
             sources[f"KDCA-{doc.sn}"] = {

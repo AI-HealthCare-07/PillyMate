@@ -16,15 +16,17 @@ class OcrConfidenceJudgement(BaseModel):
 
 
 class MedicationEfficacy(BaseModel):
-    """약효 분류 (홈 '오늘 먹을 약' 배지). 식약처 허가정보의 ATC 코드로 찾는다 (services/drug_efficacy.py).
+    """약효 분류 (홈 '오늘 먹을 약' 배지). 찾는 순서는 services/prescription_query.efficacies_of.
 
-    source: mfds_atc(ATC 코드로 찾음) | mfds_ingredient(ATC가 없어 주성분으로 찾음)
-            | pharmacy_bag(약봉투에 약국이 인쇄한 분류. atc_code는 null)
+    source: pharmacy_bag(약봉투에 약국이 인쇄한 분류)
+            | insurance_code(내부 허가정보 CSV에서 보험코드로) | name_lookup(내부 허가정보 CSV에서 약 이름으로)
+            | mfds_atc(CSV에 없어 식약처 API의 ATC 코드로) | mfds_ingredient(식약처 API, ATC가 없어 주성분으로)
+    atc_code는 mfds_atc일 때만 있고 나머지는 null.
     """
 
     label: str
     atc_code: str | None
-    source: Literal["mfds_atc", "mfds_ingredient", "pharmacy_bag"]
+    source: Literal["mfds_atc", "mfds_ingredient", "pharmacy_bag", "insurance_code", "name_lookup"]
 
 
 class RegisteredMedication(BaseModel):
@@ -60,6 +62,11 @@ class RegisteredMedication(BaseModel):
     low_fields: list[str] | None = None
     # 단위를 처방전·약봉투에서 읽지 않고 이름·제형으로 짐작했으면 true. 모르면 null
     unit_inferred: bool | None = None
+    # 처방전에 약봉투를 더했을 때(POST /prescriptions/{id}/pill-bag) 이 약을 약봉투와 맞춰 봤는지,
+    # 약봉투로 채운 칸, 처방전과 약봉투 값이 다른 칸(dose_per_time·unit·daily_count·total_days·as_needed)
+    pill_bag_checked: bool = False
+    pill_bag_filled: list[str] = []
+    pill_bag_mismatches: list[str] = []
 
 
 class PrescriptionRegistrationResponse(BaseModel):

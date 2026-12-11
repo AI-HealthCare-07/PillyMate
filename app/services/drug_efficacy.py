@@ -35,8 +35,9 @@ FOUND_TTL = 7 * 24 * 3600
 MISS_TTL = 3600
 MAX_CONCURRENT = 5
 
-# pharmacy_bag: 약봉투에 약국이 인쇄한 분류 (식약처 조회 없이 prescription_query가 채운다)
-Source = Literal["mfds_atc", "mfds_ingredient", "pharmacy_bag"]
+# pharmacy_bag: 약봉투에 약국이 인쇄한 분류, insurance_code·name_lookup: 내부 허가정보 CSV(drug_lookup)로 찾음.
+# 셋 다 식약처 조회 없이 prescription_query가 채운다.
+Source = Literal["mfds_atc", "mfds_ingredient", "pharmacy_bag", "insurance_code", "name_lookup"]
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,15 @@ ATC_LABELS: dict[str, str] = {
     "R02AA": "인후소독제",  # 헥사메딘액(클로르헥시딘) 등 목 가글
     # 기타
     "H02": "스테로이드제",
+    # 5차 소아 세트에서 처방전 약효가 빈칸이던 계열 (2026-12-09).
+    # 코드는 식약처 허가정보(drug_permit.csv ATC_CODE), [ ]는 같은 품목의 식약처 분류(허가 목록 PRDUCT_TYPE)
+    "B01AC": "항혈소판제",  # 아스피린프로텍트정 B01AC06 [02190 기타의 순환계용약]
+    "N03A": "항경련제",  # 케프라액(레비티라세탐) N03AX14 [01130 항전간제]
+    "H01BA": "항이뇨호르몬제",  # 미니린멜트(데스모프레신) H01BA02 [02410 뇌하수체호르몬제]
+    # ADHD 약 코드만 하나씩. 같은 N06BA의 모다피닐(N06BA07)·아모다피닐(N06BA13)은 졸음 약이라 그대로 None
+    "N06BA04": "ADHD 치료제",  # 콘서타(메틸페니데이트) [01150 각성제, 흥분제]
+    "N06BA09": "ADHD 치료제",  # 아토목세틴 — 허가 효능: 6세 이상 소아·성인 ADHD 치료제
+    "H03AA": "갑상선호르몬제",  # 씬지로이드(레보티록신) H03AA01 [02430 갑상선, 부갑상선호르몬제]
 }
 _ATC_PREFIXES = sorted(ATC_LABELS, key=len, reverse=True)
 

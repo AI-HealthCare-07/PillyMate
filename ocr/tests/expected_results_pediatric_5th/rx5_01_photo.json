@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-06",
+  "hospital_name": "새싹소아청소년과의원",
+  "diagnosis_extracted": "J219",
+  "medications": [
+    {
+      "name": "벤토린네뷸2.5mg",
+      "insurance_code": "650000452",
+      "item_seq": "199907319",
+      "dose_per_time": 1.0,
+      "unit": null,
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "네뷸라이저로 흡입",
+      "route": "EXTERNAL",
+      "dosage_form": "ETC"
+    },
+    {
+      "name": "호쿠테롤패취0.5밀리그램",
+      "insurance_code": "643305750",
+      "item_seq": "201003157",
+      "dose_per_time": 1.0,
+      "unit": null,
+      "daily_count": 1,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "1일 1회 등·가슴에 붙이고 매일 교체",
+      "route": "EXTERNAL",
+      "dosage_form": "ETC"
+    }
+  ]
+}

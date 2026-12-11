@@ -84,3 +84,11 @@ def test_generate_guide_skips_fuzzy_unconfirmed_document(monkeypatch):
     checks = {c["medication_id"]: c["pharmacist_check"] for c in guide["medications"]}
     assert "이부프로펜" not in (checks[1]["reason"] or "")
     assert "이부프로펜 알레르기" in checks[2]["reason"] and "이부프로펜 알레르기" in checks[3]["reason"]
+
+
+def test_other_strength_of_same_ingredient_still_fills_ingredient():
+    """허가 확인으로 '다른 제품'이 된 같은 성분 문서도 성분은 채운다 (락티케어 2.5% → 함량 없는 락티케어 문서)."""
+    med = {"medication_id": 1, "name": "락티케어에취씨로션2.5%"}
+    refs, guessed = service.references_and_guessed_ids([med])
+    assert 1 not in guessed
+    assert service.fill_missing_ingredients([med], refs, guessed)[0]["ingredient"]

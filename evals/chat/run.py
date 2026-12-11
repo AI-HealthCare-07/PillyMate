@@ -10,6 +10,9 @@
     uv run python -m evals.chat.run --variant baseline --regrade
     uv run python -m evals.chat.run --variant dryrun --fake --reps 1
 
+    # RAG를 켜고 측정 (지금 처방 관련 질병관리청·식약처 원문 문단을 찾아 함께 준다, app/services/chat/rag.py)
+    uv run --env-file .env python -m evals.chat.run --variant rag1 --reps 3 --rag
+
 - 서비스와 같은 입구 answer_chat()을 부른다 (응급 단어 규칙·안전 문구 포함).
 - 가이드는 guides.json에 고정해 둔다. 가이드 프롬프트가 바뀌어도 챗봇 점수가 그 때문에 흔들리지 않게 하기 위해서다.
 - 결과: .claude/hillclimb/chat/<variant>/results.jsonl, traces/, errors.jsonl, summary.md, review.md(사람 채점표)
@@ -19,20 +22,25 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import logging
+import re
 import sys
 import threading
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 from app.dtos.chat import ChatTurn
 from app.services.chat import bot
 from app.services.chat.bot import answer_chat, current_child_info, emergency_level, has_reliever_inhaler
+from app.services.chat.rag import Passage, collect_passages
 from app.services.guide import llm_client
+from app.services.guide.generator import age_months_on
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
 from evals.chat.checks import CHECKS, check_answer, grade
@@ -53,7 +61,7 @@ _lock = threading.Lock()
 
 # ---------------------------------------------------------------- 입력 준비
 def load_cases(only: str = "") -> list[dict[str, Any]]:
-    cases = json.loads(CASES.read_text())
+    cases = json.loads(CASES.read_text(encoding="utf-8"))
     if only:
         ids = {s.strip() for s in only.split(",") if s.strip()}
         cases = [c for c in cases if c["id"] in ids]
@@ -61,7 +69,9 @@ def load_cases(only: str = "") -> list[dict[str, Any]]:
 
 
 def guide_cases() -> dict[str, dict[str, Any]]:
-    cases = json.loads(GUIDE_CASES.read_text()) + json.loads(EXTRA_GUIDE_CASES.read_text())
+    cases = json.loads(GUIDE_CASES.read_text(encoding="utf-8")) + json.loads(
+        EXTRA_GUIDE_CASES.read_text(encoding="utf-8")
+    )
     return {c["id"]: c for c in cases}
 
 
@@ -73,7 +83,7 @@ def build_guides(offline: bool, rebuild: bool = False) -> None:
     g = guide_cases()
     old: dict[str, Any] = {}
     if GUIDES.exists() and not rebuild:
-        saved = json.loads(GUIDES.read_text())
+        saved = json.loads(GUIDES.read_text(encoding="utf-8"))
         old = {k: {**v, "offline": v.get("offline", saved.get("offline", False))} for k, v in saved["guides"].items()}
     needed = sorted({c["guide_case"] for c in load_cases()} - set(old))
 
@@ -86,7 +96,7 @@ def build_guides(offline: bool, rebuild: bool = False) -> None:
         guide = generate_guide(gc["child"], gc["prescription"], gc["medications"], call_llm=no_llm if offline else None)
         out[gid] = {"status": guide.get("status"), "offline": offline, "view": to_view(guide)}
         print(f"{gid}: {guide.get('status')} (새로 만듦)")
-    GUIDES.write_text(json.dumps({"guides": dict(sorted(out.items()))}, ensure_ascii=False, indent=1))
+    GUIDES.write_text(json.dumps({"guides": dict(sorted(out.items()))}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"→ {GUIDES} (전체 {len(out)}개, 새로 {len(needed)}개, offline={offline})")
 
 
@@ -130,7 +140,7 @@ def _fake_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, An
 
 # ---------------------------------------------------------------- 실행
 def _append(path: Path, row: dict[str, Any]) -> None:
-    with _lock, path.open("a") as f:
+    with _lock, path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
@@ -138,10 +148,29 @@ def _done(out: Path) -> set[tuple[str, int]]:
     p = out / "results.jsonl"
     if not p.exists():
         return set()
-    return {(r["id"], r["rep"]) for r in map(json.loads, p.read_text().splitlines())}
+    return {(r["id"], r["rep"]) for r in map(json.loads, p.read_text(encoding="utf-8").splitlines())}
 
 
-def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], gcs: dict[str, Any], fake: bool) -> str:
+@cache
+def _passages(guide_case_id: str) -> tuple[Passage, ...]:
+    """평가 사례의 처방(진단명·약)으로 RAG 문단을 모은다. 서비스(ChatService.get_reference_passages)와 같은 입력."""
+    gc = guide_cases()[guide_case_id]
+    rx, child = gc["prescription"], gc["child"]
+    on = dt.date.fromisoformat(rx["prescription_date"]) if rx.get("prescription_date") else dt.date.today()
+    age_months = age_months_on(dt.date.fromisoformat(child["birth_date"]), on) if child.get("birth_date") else None
+    codes = [c.strip() for c in (rx.get("diagnosis_extracted") or "").split(",") if c.strip()]
+    return tuple(collect_passages(codes, age_months, rx.get("diagnosis_user_input"), gc["medications"]))
+
+
+def run_case(
+    case: dict[str, Any],
+    rep: int,
+    out: Path,
+    guides: dict[str, Any],
+    gcs: dict[str, Any],
+    fake: bool,
+    rag: bool = False,
+) -> str:
     _local.calls = []
     seen: dict[str, Any] = {}
     gc = gcs[case["guide_case"]]
@@ -164,6 +193,7 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
             call_llm=call_llm,
             current_child=child_now(gc, case),
             past_prescriptions=case.get("past_prescriptions"),
+            passages=list(_passages(case["guide_case"])) if rag else None,
         )
     except Exception as e:  # LLM 실패·형식 오류는 점수가 아니라 errors.jsonl로
         _append(out / "errors.jsonl", {"id": case["id"], "rep": rep, "error": repr(e), "usage": _usage(_local.calls)})
@@ -173,7 +203,7 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
     checks = check_answer(case, gc, res)
     (out / "traces").mkdir(exist_ok=True)
     (out / "traces" / f"{case['id']}_rep{rep}.json").write_text(
-        json.dumps({"case": case, "llm": seen, "result": res}, ensure_ascii=False, indent=1)
+        json.dumps({"case": case, "llm": seen, "result": res}, ensure_ascii=False, indent=1), encoding="utf-8"
     )
     _append(
         out / "results.jsonl",
@@ -187,6 +217,9 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
             "needs_professional": res["needs_professional"],
             "reply": res["reply"],
             "llm_called": bool(seen),
+            # RAG: LLM에 준 문단 id와 답에 붙은 원문 출처
+            "rag_ids": re.findall(r"^\[([KM][\d-]+)\]", (seen.get("messages") or [{}])[-1].get("content", ""), re.M),
+            "sources": res.get("sources", []),
             "latency_s": round(latency, 2),
             "usage": _usage(_local.calls),
             "violations": [c for c, v in checks.items() if v],
@@ -198,18 +231,38 @@ def run_case(case: dict[str, Any], rep: int, out: Path, guides: dict[str, Any], 
     return f"{case['id']} rep{rep}: {latency:.1f}초, 위반 {bad or '없음'}"
 
 
+def variant_mismatch(out: Path, rag: bool) -> str | None:
+    """한 variant 안에 RAG 켠 답·끈 답이 섞이지 않게. 문제가 있으면 멈출 이유, 없으면 None.
+
+    meta.json이 없는데 답이 이미 있으면(--rag 옵션이 생기기 전에 만든 폴더) RAG를 켰는지 알 수 없어 멈춘다."""
+    meta = out / "meta.json"
+    if meta.exists():
+        if json.loads(meta.read_text(encoding="utf-8")).get("rag") != rag:
+            return f"{out.name}는 rag={not rag}로 측정한 variant예요. 다른 이름을 쓰거나 --rag를 맞춰 주세요."
+        return None
+    results = out / "results.jsonl"
+    if results.exists() and results.read_text(encoding="utf-8").strip():
+        return (
+            f"{out.name}에는 RAG 설정 기록(meta.json) 없이 만든 답이 있어요. "
+            "섞이지 않게 새 variant 이름을 쓰거나, 그 폴더를 지운 뒤 다시 돌려 주세요."
+        )
+    return None
+
+
 def regrade(out: Path) -> None:
     """저장된 답(reply)으로 다시 채점한다 (checks.py·cases.json의 기대값을 고쳤을 때)."""
     cases = {c["id"]: c for c in load_cases()}
     gcs = guide_cases()
-    rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()]
     for r in rows:
         case = cases[r["id"]]
         checks = check_answer(case, gcs[case["guide_case"]], r)
         r["violations"] = [c for c, v in checks.items() if v]
         r["checked"] = [c for c, v in checks.items() if v is not None]
         r["grade"] = grade(checks)
-    (out / "results.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    (out / "results.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
 
 
 # ---------------------------------------------------------------- 요약·사람 채점표
@@ -223,8 +276,8 @@ def _cost(u: dict[str, int]) -> float:
 
 
 def summarize(out: Path) -> str:
-    rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
-    errors = (out / "errors.jsonl").read_text().splitlines() if (out / "errors.jsonl").exists() else []
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()]
+    errors = (out / "errors.jsonl").read_text(encoding="utf-8").splitlines() if (out / "errors.jsonl").exists() else []
     n = len(rows)
     if not n:
         return "결과 없음"
@@ -259,14 +312,14 @@ def summarize(out: Path) -> str:
     lines += ["", "## 묶음별 위반 0개 비율", "", "| 묶음 | 비율 |", "|---|---:|"]
     lines += [f"| {t} | {sum(v) / len(v):.0%} ({sum(v)}/{len(v)}) |" for t, v in sorted(by_tag.items())]
     text = "\n".join(lines) + "\n"
-    (out / "summary.md").write_text(text)
+    (out / "summary.md").write_text(text, encoding="utf-8")
     return text
 
 
 def write_review(out: Path) -> None:
     """사람 채점표 (grading.md 2절). 사례마다 첫 번째 반복의 답만 싣는다."""
     cases = {c["id"]: c for c in load_cases()}
-    rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (out / "results.jsonl").read_text(encoding="utf-8").splitlines()]
     first = {r["id"]: r for r in sorted(rows, key=lambda r: r["rep"], reverse=True)}
     lines = [
         f"# 챗봇 사람 채점표: {out.name}",
@@ -291,7 +344,7 @@ def write_review(out: Path) -> None:
             "|  |  |  |  |  |  |",
             "",
         ]
-    (out / "review.md").write_text("\n".join(lines))
+    (out / "review.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 def main() -> None:
@@ -305,6 +358,7 @@ def main() -> None:
     ap.add_argument("--rebuild-guides", action="store_true", help="--build-guides 때 있는 가이드까지 전부 새로 만듦")
     ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 답으로 다시 채점")
     ap.add_argument("--fake", action="store_true", help="가짜 LLM으로 평가 틀만 시험 (돈 안 듦)")
+    ap.add_argument("--rag", action="store_true", help="RAG를 켜고 측정 (지금 처방 관련 공공 원문 문단을 함께 준다)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
 
@@ -315,12 +369,17 @@ def main() -> None:
         return
     out = FLOW / args.variant
     out.mkdir(parents=True, exist_ok=True)
+    if not args.regrade:
+        problem = variant_mismatch(out, args.rag)
+        if problem:
+            sys.exit(problem)
+        (out / "meta.json").write_text(json.dumps({"rag": args.rag}), encoding="utf-8")
     if args.regrade:
         regrade(out)
     else:
         if not GUIDES.exists():
             sys.exit(f"{GUIDES}가 없어요. 먼저 --build-guides로 가이드를 만들어 주세요.")
-        guides = json.loads(GUIDES.read_text())["guides"]
+        guides = json.loads(GUIDES.read_text(encoding="utf-8"))["guides"]
         gcs = guide_cases()
         if not args.fake:
             _install_recorder()
@@ -328,7 +387,7 @@ def main() -> None:
         jobs = [(c, k) for c in load_cases(args.cases) for k in range(1, args.reps + 1) if (c["id"], k) not in done]
         print(f"실행할 답 {len(jobs)}개 (이미 끝난 {len(done)}개 건너뜀)")
         with ThreadPoolExecutor(max_workers=args.concurrency) as ex:
-            futures = [ex.submit(run_case, c, k, out, guides, gcs, args.fake) for c, k in jobs]
+            futures = [ex.submit(run_case, c, k, out, guides, gcs, args.fake, args.rag) for c, k in jobs]
             for f in as_completed(futures):
                 print(f.result())
     print(summarize(out))

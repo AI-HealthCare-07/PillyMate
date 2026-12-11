@@ -14,11 +14,16 @@ from ocr.text_layout_utils import average_confidence, build_rows, compact, piece
 PHONE = re.compile(r"\d{2,4}-\d{3,4}-\d{4}")
 RESIDENT_NO = re.compile(r"\d{6}-[\d*]{7}")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-KOREAN_DATE = re.compile(r"(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일")
+# CLOVA가 숫자 뒤에 점을 붙여 읽는 경우가 있다('12월' → '12.월', 5차 rx5_07). 년·월·일 앞의 점 하나는 무시한다.
+KOREAN_DATE = re.compile(r"(\d{4})\.?\s*년\s*(\d{1,2})\.?\s*월\s*(\d{1,2})\.?\s*일")
 DASH_DATE = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
 ISSUE_NO = re.compile(r"제\s*(\d+)")
 DRUG = re.compile(r"^(\d{9})\s*(.*)$")
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
+# 하루 횟수·총 일수는 정수 칸이라 CLOVA가 숫자 뒤에 붙인 점('3' → '3.', 5차 rx5_10)을 떼고 읽는다.
+# 1회투약량은 소수가 잘렸을 수 있어('4.2' → '4.') 그대로 NUMBER만 받는다(못 읽으면 S-04 '비어 있음').
+WHOLE_NUMBER_WITH_DOT = re.compile(r"^(\d+)\.$")
+WHOLE_NUMBER_COLUMNS = ("1일투여횟수", "총투약일수")
 NAME = re.compile(r"^[가-힣]{2,5}$")
 CHECK_MARKS = {"V", "v", "√", "✓", "✔"}
 
@@ -192,6 +197,15 @@ def doctor_name(rows):
     return min(candidates, key=lambda b: b.x0).text if candidates else None
 
 
+def number_text(text, column):
+    """약 표 숫자 칸의 글자 → 숫자로 읽을 글자. 숫자가 아니면 None."""
+    if NUMBER.match(text):
+        return text
+    if column in WHOLE_NUMBER_COLUMNS and (found := WHOLE_NUMBER_WITH_DOT.match(text)):
+        return found.group(1)
+    return None
+
+
 def drugs(rows):
     columns = {key: first_box(rows, key) for key in ("투약량", "투여횟수", "투약일수", "구분기호")}
     if not all(columns[key] for key in ("투약량", "투여횟수", "투약일수")):
@@ -216,10 +230,10 @@ def drugs(rows):
             field_confidence = {"코드": box.confidence}
             for key, header in numeric.items():
                 value = next(
-                    (b for b in rest if NUMBER.match(b.text) and abs(b.cx - header.cx) < half_width),
+                    (b for b in rest if number_text(b.text, key) and abs(b.cx - header.cx) < half_width),
                     None,
                 )
-                item[key] = to_number(value.text) if value else None
+                item[key] = to_number(number_text(value.text, key)) if value else None
                 field_confidence[key] = value.confidence if value else None
             usage_boxes = [b for b in rest if b.x0 >= usage_from]
             item["용법"] = " ".join(b.text for b in usage_boxes) or None

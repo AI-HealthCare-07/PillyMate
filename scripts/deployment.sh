@@ -56,14 +56,16 @@ echo ""
 
 # ---------- Select Prompt ----------
 echo "${COLOR_BLUE}배포 전 빌드 & 푸시할 이미지를 선택하세요(복수선택 가능, 띄어쓰기로 구분)${COLOR_NC}"
-echo "1) fastapi"
+echo "1) fastapi (+ 복약 알림 스케줄러 push-scheduler)"
 echo "2) ai_worker"
-read -p "선택 (예: 1 2): " selections
+echo "3) frontend (화면 + 복약 알림 서비스 워커)"
+read -p "선택 (예: 1 2 3): " selections
 echo ""
 
 
 # ---------- Docker Image Build & Push ----------
 DEPLOY_SERVICES=()
+DEPLOY_FRONTEND=false
 
 for choice in $selections; do
   case $choice in
@@ -71,13 +73,20 @@ for choice in $selections; do
       echo "${COLOR_BLUE}FastAPI 앱의 배포 버젼을 입력하세요(ex. v1.0.0)${COLOR_NC}"
       read -p "FastAPI 앱 버젼: " fastapi_version
       build_and_push ${docker_user} ${docker_repo} "FastAPI" ${fastapi_version} "app/Dockerfile" "."
-      DEPLOY_SERVICES+=("fastapi")
+      # 복약 알림 스케줄러는 fastapi와 같은 이미지라 같이 배포한다 (따로 안 올리면 옛 코드로 돌거나 아예 안 뜬다)
+      DEPLOY_SERVICES+=("fastapi" "push-scheduler")
       ;;
     2)
       echo "${COLOR_BLUE}AI-worker 앱의 배포 버젼을 입력하세요(ex. v1.0.0)${COLOR_NC}"
       read -p "AI-worker 앱 버젼: " ai_version
       build_and_push ${docker_user} ${docker_repo} "AI Worker" ${ai_version} "ai_worker/Dockerfile" "."
       DEPLOY_SERVICES+=("ai-worker")
+      ;;
+    3)
+      # 프론트는 도커 이미지 없이 빌드한 파일(frontend/dist)을 서버에 올리고 nginx가 그대로 내보낸다
+      echo "${COLOR_BLUE}Frontend Build Start.${COLOR_NC}"
+      (cd frontend && npm ci && npm run build)
+      DEPLOY_FRONTEND=true
       ;;
     *)
       echo "${COLOR_RED}잘못된 선택입니다: $choice${COLOR_NC}"
@@ -121,6 +130,15 @@ else
   scp -i ~/.ssh/${ssh_key_file} infra/nginx/prod_https.conf ubuntu@${ec2_ip}:~/project/nginx/default.conf
 fi
 
+# ---------- 프론트 화면 올리기 (3번 선택 시) ----------
+if [[ "$DEPLOY_FRONTEND" == "true" ]] ; then
+  ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} "rm -rf ~/project/frontend.new && mkdir -p ~/project/frontend.new"
+  scp -i ~/.ssh/${ssh_key_file} -r frontend/dist/. ubuntu@${ec2_ip}:~/project/frontend.new/
+  # 다 올린 뒤 한 번에 바꿔서, 올리는 도중에 반쯤 바뀐 화면이 보이지 않게 한다
+  ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} "rm -rf ~/project/frontend.old && (mv ~/project/frontend ~/project/frontend.old 2>/dev/null || true) && mv ~/project/frontend.new ~/project/frontend"
+  echo "${COLOR_GREEN}프론트 화면 업로드 완료${COLOR_NC}"
+fi
+
 # ---------- EC2 배포 자동화  ----------
 echo "${COLOR_BLUE}EC2 인스턴스에 SSH 접속을 시도합니다.${COLOR_NC}"
 chmod 400 ~/.ssh/${ssh_key_file}
@@ -135,8 +153,15 @@ ssh -i ~/.ssh/${ssh_key_file} ubuntu@${ec2_ip} \
   echo "Docker login"
   docker login -u "$DOCKER_USERNAME" -p "$DOCKER_PAT"
 
-  echo "Deploying services: $DEPLOY_SERVICES"
-  docker compose up -d --pull always --no-deps $DEPLOY_SERVICES
+  if [ -n "$DEPLOY_SERVICES" ]; then
+    echo "Deploying services: $DEPLOY_SERVICES"
+    docker compose up -d --pull always --no-deps $DEPLOY_SERVICES
+  fi
+
+  # nginx 설정(default.conf)·프론트 폴더가 바뀌었을 수 있어서 다시 띄운다
+  # (폴더를 통째로 바꿔 끼우면 컨테이너가 예전 폴더를 보고 있어서 reload가 아니라 재생성이 필요하다)
+  mkdir -p frontend
+  docker compose up -d --no-deps --force-recreate nginx
 
   docker image prune -af
 EOF

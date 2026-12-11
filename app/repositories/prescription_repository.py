@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from tortoise.expressions import Q
+
 from app.models.guides import Guide
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
@@ -12,6 +14,17 @@ class PrescriptionRepository:
         """보호자 본인 자녀의 처방만 찾는다. 남의 처방이면 None (→ 404, 있는지조차 알려주지 않음)."""
         return await Prescription.get_or_none(id=prescription_id, child__guardian_id=guardian_id).prefetch_related(
             "child"
+        )
+
+    async def get_shared_for_guardian(self, prescription_id: int, guardian_id: int) -> Prescription | None:
+        """주보호자이거나 공유받은 부보호자면 찾는다 (가이드 보기처럼 함께 보는 기능용). 아니면 None (→ 404)."""
+        return (
+            await Prescription.filter(
+                Q(child__guardian_id=guardian_id) | Q(child__caregivers__guardian_id=guardian_id), id=prescription_id
+            )
+            .distinct()
+            .prefetch_related("child")
+            .first()
         )
 
     async def get_previous_prescriptions(

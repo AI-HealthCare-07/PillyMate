@@ -1,7 +1,12 @@
+import { TemporarySharePublic } from './screens/temporaryShare.jsx';
+import { TEMPORARY_SHARE_PAGE_PATH } from './api/temporaryShares.js';
+import { InviteScreen, ShareScreen } from './screens/share.jsx';
+import { INVITE_PAGE_PATH } from './api/childShares.js';
 import { ChatProvider } from './state/chat.jsx';
 import { useCallback, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { hasValidToken, readToken, guardianIdOf } from './api/authSession.js';
+import { syncPushSubscription } from './api/webPush.js';
 import { LoginScreen } from './screens/auth.jsx';
 import { ChildAddScreen, ChildEditScreen, ChildListScreen } from './screens/children.jsx';
 import { ReadingScreen, UploadScreen } from './screens/upload.jsx';
@@ -12,6 +17,12 @@ import { GuidesScreen } from './screens/guides.jsx';
 import { ChatScreen } from './screens/chat.jsx';
 import { HomeScreen } from './screens/home.jsx';
 import { WithdrawScreen } from './screens/withdraw.jsx';
+import {
+  MedicationRequestResultScreen, MedicationRequestScreen, MedicationRequestSentScreen, MedicationRequestTeacherScreen,
+} from './screens/medicationRequest.jsx';
+import { SHARE_PAGE_PATH } from './api/medicationRequests.js';
+import { CHILD_CONSENT_PAGE_PATH } from './api/childConsents.js';
+import { ChildConsentScreen } from './screens/childConsent.jsx';
 import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
 
@@ -21,9 +32,11 @@ import { RecordsProvider } from './state/records.jsx';
  * 잠깐 거쳐 가는 화면(읽는 중, 만드는 중)에서 넘어갈 때는 go(key, undefined, { replace: true })로
  * 방문 기록을 바꿔치기해서, 뒤로가기를 눌렀을 때 그 화면으로 다시 돌아가지 않게 해요.
  */
+
 export const ROUTES = {
   login: { path: '/login', Screen: LoginScreen },
   home: { path: '/home', Screen: HomeScreen },
+  share: { path: '/share', Screen: ShareScreen },
   children: { path: '/children', Screen: ChildListScreen },
   'child-add': { path: '/children/new', Screen: ChildAddScreen },
   'child-edit': { path: '/children/edit', Screen: ChildEditScreen },
@@ -37,6 +50,9 @@ export const ROUTES = {
   guides: { path: '/guides', Screen: GuidesScreen },
   chat: { path: '/chat', Screen: ChatScreen },
   withdraw: { path: '/account/withdraw', Screen: WithdrawScreen },
+  'medication-request': { path: '/medication-request', Screen: MedicationRequestScreen },
+  'medication-request-sent': { path: '/medication-request/sent', Screen: MedicationRequestSentScreen },
+  'medication-request-result': { path: '/medication-request/result', Screen: MedicationRequestResultScreen },
 };
 
 /**
@@ -70,6 +86,16 @@ function useReloadRestoredPageWhenSignedOut() {
   }, []);
 }
 
+/**
+ * 로그인한 계정이 바뀔 때마다, 이 기기에 알림 구독이 있으면 지금 계정으로 서버에 다시 알려요.
+ * 같은 기기에서 계정이 바뀌었거나 서버 기록이 사라졌어도 알림이 맞는 사람에게 가요. 새로 구독하지는 않아요.
+ */
+function useSyncPushSubscription(guardianId) {
+  useEffect(() => {
+    if (guardianId && hasValidToken()) syncPushSubscription();
+  }, [guardianId]);
+}
+
 export default function App() {
   useReloadRestoredPageWhenSignedOut();
   const navigate = useNavigate();
@@ -77,6 +103,7 @@ export default function App() {
   const chatSession = pathname === '/login'
     ? 'logged-out'
     : guardianIdOf() || 'anonymous';
+  useSyncPushSubscription(pathname === '/login' ? null : guardianIdOf());
   const go = useCallback(
     (key, state, { replace = false } = {}) => {
       navigate(ROUTES[key]?.path ?? '/', { state, replace });
@@ -94,6 +121,45 @@ export default function App() {
     },
     [navigate, go],
   );
+  // 교사용 투약확인서 — 공유 링크로 로그인 없이 열어요(그 의뢰서 하나만).
+  // 아이 목록·처방 기록을 받는 Provider 밖에서 그려요. 안에 두면 로그인하지 않은 교사의 목록 요청이 401이 되어 로그인 화면으로 가요.
+  // 링크는 /share/medication-request#토큰 — 토큰은 화면이 location.hash로 읽어요.
+  if (pathname === TEMPORARY_SHARE_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route
+          path={TEMPORARY_SHARE_PAGE_PATH}
+          element={<TemporarySharePublic />}
+        />
+      </Routes>
+    );
+  }
+
+  if (pathname === SHARE_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={SHARE_PAGE_PATH} element={<MedicationRequestTeacherScreen />} />
+      </Routes>
+    );
+  }
+  // 만 14세 이상 아이 본인 동의 — 보호자가 만든 1회용 링크로 로그인 없이 열어요(교사용 화면과 같은 이유로 Provider 밖).
+  // 링크는 /child-consent#토큰. 보호자가 로그인한 같은 기기에서 열어도 보호자 정보는 쓰지 않아요.
+  if (pathname === CHILD_CONSENT_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={CHILD_CONSENT_PAGE_PATH} element={<ChildConsentScreen />} />
+      </Routes>
+    );
+  }
+  // 부보호자 초대 수락 — /invite#토큰. 로그인 전에도 열리므로 아이 목록 Provider 밖에서 그려요(교사용 화면과 같은 이유).
+  // 로그인이 필요하면 화면이 토큰을 이 탭에 저장해 두고 로그인 화면으로 보내고, 로그인 뒤 이 화면으로 돌아와요.
+  if (pathname === INVITE_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route path={INVITE_PAGE_PATH} element={<InviteScreen />} />
+      </Routes>
+    );
+  }
   return (
     <SelectedChildProvider>
       <RecordsProvider>

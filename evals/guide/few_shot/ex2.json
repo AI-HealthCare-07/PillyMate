@@ -1,0 +1,123 @@
+{
+ "id": "fs02",
+ "title": "청소년 · 자기 전 알레르기 약(졸음) + 바르는 연고",
+ "note": "평가 사례(cases.json)에 없는 약으로 만든 가상 처방. 답은 사람이 쓰고 검사 21개 통과 확인",
+ "case": {
+  "tags": [
+   "dermatitis",
+   "청소년",
+   "외용약",
+   "취침전"
+  ],
+  "child": {
+   "birth_date": "2012-05-03",
+   "weight_kg": 52.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 9002,
+   "prescription_date": "2026-10-15",
+   "diagnosis_user_input": "접촉성 피부염",
+   "symptom_notes": "긁어서 상처가 남"
+  },
+  "medications": [
+   {
+    "medication_id": 9201,
+    "name": "휴니즈레보세티리진염산염정",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 자기 전"
+   },
+   {
+    "medication_id": 9202,
+    "name": "후시딘연고(퓨시드산나트륨)",
+    "dosage_form": "연고",
+    "route": "외용",
+    "dose_per_time": null,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 2회 환부에 얇게"
+   }
+  ]
+ },
+ "answer": {
+  "summary": "14세 5개월, 오늘 먹는 약 1가지와 바르는 연고 1가지를 처방받았어요. 긁어서 상처가 났으니 손톱을 짧게 깎아 더 긁지 않게 하고, 연고는 얇게 발라요.",
+  "medications": [
+   {
+    "medication_id": 9201,
+    "purpose": "가려움을 줄여 주는 알레르기 약이에요.",
+    "how_to_give": [
+     "매일 자기 전에 먹고, 늦게 자는 날에도 잠자리에 들기 직전에 챙겨요.",
+     "자기 전 알람을 맞춰 두면 스스로 빠뜨리지 않고 챙길 수 있어요."
+    ],
+    "cautions": [
+     "졸리거나 피곤할 수 있어 다음 날 수업 시간이나 자전거·운동할 때 조심해요.",
+     "이 약이나 히드록시진·피페라진 계열 약에 알레르기가 있었으면 먹지 않아요.",
+     "뇌전증이나 경련 위험이 있으면 증상이 나빠질 수 있어 주의해요.",
+     "갈락토오스 불내성 같은 유당 관련 유전 질환이 있으면 먹지 않아요."
+    ],
+    "common_side_effects": [
+     "졸림",
+     "피로감",
+     "두통"
+    ],
+    "storage": "빛을 피해 실온(1~30℃)에서 뚜껑을 꼭 닫아 보관해요.",
+    "pharmacist_check_needed": false,
+    "pharmacist_check_reason": null
+   },
+   {
+    "medication_id": 9202,
+    "purpose": "세균 감염이 생긴 피부에 바르는 항생제 연고예요.",
+    "how_to_give": [
+     "정해진 횟수대로 증상이 있는 곳에만 발라요.",
+     "연고는 얇게 펴 발라요."
+    ],
+    "cautions": [
+     "가려움, 붉어짐, 붓기, 발진이 생기면 그만 바르고 의사나 약사와 상의해요.",
+     "눈이나 눈꺼풀에는 바르지 않아요.",
+     "필요한 기간만 바르고, 오래 또는 넓은 부위에 바르지 않아요.",
+     "이 약이나 푸시딘산에 알레르기가 있었으면 바르지 않아요."
+    ],
+    "common_side_effects": [
+     "바른 곳 화끈거림",
+     "자극감",
+     "가려움"
+    ],
+    "storage": "실온(1~30℃)에서 뚜껑을 꼭 닫아 보관해요.",
+    "pharmacist_check_needed": false,
+    "pharmacist_check_reason": null
+   }
+  ],
+  "home_care_picks": [
+   {
+    "template_item_id": "derm.scratch",
+    "personal_note": "잘 때 모르고 긁기 쉬우니 자기 전에 손톱 끝을 한 번 확인해요."
+   },
+   {
+    "template_item_id": "derm.order",
+    "personal_note": null
+   },
+   {
+    "template_item_id": "derm.bath.warm",
+    "personal_note": null
+   },
+   {
+    "template_item_id": "derm.clothes",
+    "personal_note": null
+   },
+   {
+    "template_item_id": "derm.moist.twice",
+    "personal_note": null
+   }
+  ]
+ }
+}

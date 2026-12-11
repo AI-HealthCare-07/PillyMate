@@ -56,6 +56,16 @@ class Config(BaseSettings):
     CLOVA_OCR_URL: str = ""
     CLOVA_OCR_SECRET: str = ""
     ANTHROPIC_API_KEY: str = ""
+    # 챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문에서 문단을 찾아 LLM에 함께 준다. 끄려면 .env에 false
+    CHAT_RAG_ENABLED: bool = True
+    # 챗봇 벡터 DB (app/services/chat/vector_store.py, 12/8 멘토링). rag 의존성 그룹이 필요하다 (uv sync --group rag)
+    # 아직 챗봇에 연결하지 않았다. 지금은 벡터 DB를 열고 문단을 저장·검색하는 부분만 있다.
+    # 임베딩 모델: 'text-embedding-'으로 시작하면 OpenAI API(OPENAI_API_KEY 필요, 질문이 OpenAI로 나감),
+    # 그 밖에는 내 컴퓨터에서 계산하는 fastembed 모델. 기본은 키 없이 도는 로컬 모델이고, 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
+    CHAT_EMBEDDING_MODEL: str = "intfloat/multilingual-e5-small"
+    OPENAI_API_KEY: str = ""  # 비밀값: .env 에만 넣는다
+    CHROMA_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".chroma")
+    FASTEMBED_CACHE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".cache", "fastembed")
 
     # 식약처 공공데이터 API (공공데이터포털 일반 인증키 하나로 함께 씀. API마다 활용신청은 따로)
     MFDS_API_KEY: str = ""  # 비밀값: .env 에만 넣는다 (Decoding 키)
@@ -80,6 +90,38 @@ class Config(BaseSettings):
     # 데모 로그인(A1): 배포 환경에서 false로 끄면 404. 데모 보호자는 app/scripts/seed_guardians.py로 만든다.
     DEMO_LOGIN_ENABLED: bool = False
     DEMO_GUARDIAN_EMAIL: str = "demo@pillymate.com"
+
+    # 부보호자 초대 링크(REQ-UX-001): 링크 앞부분이 될 프론트 주소와 유효 시간.
+    # 링크는 {FRONTEND_BASE_URL}/invite#{token} 형태이고, QR은 프론트가 이 링크로 만든다.
+    # 링크는 1시간, PIN은 10분 (12/10). PIN이 지나면 같은 링크에 PIN만 새로 받고, 링크가 지나면 '링크 바꾸기'로 새로 발급한다.
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
+    CHILD_INVITE_EXPIRE_MINUTES: int = 60
+    CHILD_INVITE_PIN_EXPIRE_MINUTES: int = 10
+    # 만 14세 이상 아이 본인 동의 링크 ({FRONTEND_BASE_URL}/child-consent#{token}) 유효 시간
+    CHILD_CONSENT_LINK_EXPIRE_HOURS: int = 72
+    # 만 14세 미만 아이 법정대리인 확인 메일의 인증번호(6자리) 유효 시간
+    GUARDIAN_CODE_EXPIRE_MINUTES: int = 10
+    # 회원가입 이메일 인증번호(6자리) 유효 시간, 인증 뒤 받는 토큰 유효 시간
+    SIGNUP_CODE_EXPIRE_MINUTES: int = 10
+    SIGNUP_TOKEN_EXPIRE_MINUTES: int = 30
+    # 한 이메일이 1시간에 받을 수 있는 가입 인증번호 수 (1분 간격과 별도). 5번이면 하루 맞혀 볼 수 있는 횟수가 600번
+    SIGNUP_CODE_SENDS_PER_HOUR: int = 5
+    # 가입 인증 줄(가입하지 않은 이메일 포함)을 지우는 주기. 0이면 끈다
+    SIGNUP_CODE_CLEANUP_INTERVAL_SECONDS: int = 24 * 60 * 60
+    # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
+    # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
+    SIGNUP_TERMS_VERSION: str = "draft-2026-12"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12"
+
+    # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
+    # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""  # 비밀값: .env 에만 넣는다
+    MAIL_FROM: str = ""  # 보내는 주소. 비우면 SMTP_USER
+    # 개인정보 담당 연락처(열람·정정·삭제·처리정지 요청 창구). 동의 문구와 메일에 보여 준다. 프론트는 VITE_PRIVACY_CONTACT_EMAIL
+    PRIVACY_CONTACT_EMAIL: str = ""
 
     @property
     def cors_origins(self) -> list[str]:

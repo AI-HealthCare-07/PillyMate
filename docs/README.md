@@ -6,7 +6,7 @@
 |---|---|
 | [meetings/](meetings/) | 일반 회의록, 멘토링 회의록, MVP 회의록 |
 | [specifications/](specifications/) | API 명세서, ERD, API 명세서 반영 예정 사항 |
-| [guides/](guides/) | 개발 가이드, OCR 연동 안내 |
+| [guides/](guides/) | 개발 가이드, OCR 연동 안내, 약 데이터 노선도 |
 | [experiments/](experiments/) | OCR 정확도·신뢰도 실험, 처방전·약봉투 비교 자료 |
 | [discussions/](discussions/) | 팀 협의가 필요한 내용(보험코드 불일치, OCR 협의안, 상의할 내용) |
 | [references/](references/) | LLM 응답 예시, 약 정보 레퍼런스, 질병관리청 참고 자료 |
@@ -36,13 +36,19 @@
 ## specifications/ — 명세
 
 - [PillyMate_API_명세서_v1.0.md](specifications/PillyMate_API_명세서_v1.0.md) — 1차 MVP API 명세서 v1.0 (제출본)
-- [PillyMate_ERD_v1.1.md](specifications/PillyMate_ERD_v1.1.md) — 1차 MVP ERD 설계서 v1.1
+- [PillyMate_ERD_v1.2.md](specifications/PillyMate_ERD_v1.2.md) — **최신** ERD 설계서 v1.2 (12/4 main 코드, 마이그레이션 5~8번 반영)
+- [PillyMate_ERD_v1.1.md](specifications/PillyMate_ERD_v1.1.md) — 1차 MVP ERD 설계서 v1.1 (보관용)
 - [API_명세서_반영_예정사항_2026-12-02.md](specifications/API_명세서_반영_예정사항_2026-12-02.md) — 개발 완료 후 API 명세서에 일괄 반영할 내용
+- [PillyMate_요구사항_정의서_1차_MVP_구현기준_2026-12-04.md](specifications/PillyMate_요구사항_정의서_1차_MVP_구현기준_2026-12-04.md) — 요구사항 정의서 v1.4를 1차 MVP 실제 구현 기준으로 다시 쓴 정의서
 
 ## guides/ — 개발 안내
 
 - [DEVELOPMENT_GUIDE.md](guides/DEVELOPMENT_GUIDE.md) — 디렉터리 구조 및 개발 시 주의사항
 - [PillyMate_OCR_모듈_프론트엔드_연동_안내.md](guides/PillyMate_OCR_모듈_프론트엔드_연동_안내.md) — OCR 모듈 프론트엔드 연동 안내
+- [약_데이터_노선도/](guides/약_데이터_노선도/) — 약 데이터가 어디서 읽혀 어디로 가는지 그린 노선도 (HTML, 내려받아 브라우저로 열기)
+  - [drug_permit_노선도.html](guides/약_데이터_노선도/drug_permit_노선도.html) — `app/data/drug_permit.csv`를 읽는 코드, 약효 분류 찾기 세 갈래(처방전·약봉투·둘 다), 이름 조각내기(`parse_name`), OCR 정확도 숫자(#135)
+  - [drug_refs_노선도.html](guides/약_데이터_노선도/drug_refs_노선도.html) — `drug_refs.json`을 만드는 스크립트 순서(todo → review → done), 가이드 참고자료로 쓰이는 길, 5차 세트 참고자료 숫자
+- [개인정보_담당_이메일_설정_안내.md](guides/개인정보_담당_이메일_설정_안내.md) — 동의 화면에 담당 이메일을 띄우는 `VITE_PRIVACY_CONTACT_EMAIL` 설정
 
 ## experiments/ — 실험·비교
 
@@ -50,15 +56,19 @@
 - [OCR_정확도_검증_2차_2026-11-24.md](experiments/OCR_정확도_검증_2차_2026-11-24.md) — OCR 정확도 검증 2차 (새로 생성한 40장)
 - [OCR_보정전_신뢰도_실험결과_및_최소수정안_2026-12-02.md](experiments/OCR_보정전_신뢰도_실험결과_및_최소수정안_2026-12-02.md) — 보정 전 신뢰도 실험 결과와 최소 수정안
 - [처방전_약봉투_가이드_차이_2026-11-30/](experiments/처방전_약봉투_가이드_차이_2026-11-30/README.md) — 처방전·약봉투 가이드 품질 차이 줄이기 (폴더 안 README에서 A1~A6·M3·O4 문서로 이어짐)
+- [PR105_파일별_설명.md](experiments/PR105_파일별_설명.md) — #105 few-shot 가이드 평가 PR의 파일별 설명 (팀원 공유용, 나올 만한 질문 포함)
 
 ## discussions/ — 협의
 
 - [보험코드_불일치_처리_협의사항_2026-12-02.md](discussions/보험코드_불일치_처리_협의사항_2026-12-02.md) — 보험코드 불일치 처리 팀 협의사항
 - [OCR_항목별_신뢰도_연동_협의안_2026-12-02.md](discussions/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md) — OCR 항목별 신뢰도·보정 근거 연동 협의안
 - [상의할 내용 정리_12-02.md](<discussions/상의할 내용 정리_12-02.md>) — 가이드 사람 채점(v2): 고친 것과 팀이 정할 것
+- [개인정보_민감정보_건강정보_구현_현황_2026-12-08.md](discussions/개인정보_민감정보_건강정보_구현_현황_2026-12-08.md) — 개인정보·건강정보 동의·저장·외부 전송·철회 구현 현황과 남은 과제
+- [1차_MVP_개선사항_2026-12-04.md](discussions/1차_MVP_개선사항_2026-12-04.md) — 1차 MVP 미구현·개선 항목, 2차 후보, 팀이 정할 것(질환군 분류·템플릿 개방·나이 기준일·가이드 다시 만들기)
 
 ## references/ — 참고 자료
 
 - [가이드_LLM_응답_예시_2026-11-27.md](references/가이드_LLM_응답_예시_2026-11-27.md) — 가이드 LLM 응답 예시
 - [가이드_약정보_레퍼런스_개선_인계_2026-11-27.md](references/가이드_약정보_레퍼런스_개선_인계_2026-11-27.md) — 가이드 약 정보(reference) 개선 작업 인계
 - [질병관리청 문서 연결표 검수_12-02.md](<references/질병관리청 문서 연결표 검수_12-02.md>) — 질병관리청 문서 연결표 검수 (`app/data/kcd_kdca_map.json`의 판단 근거)
+- [개인정보_민감정보_건강정보_법적_구분_2026-12-08.md](references/개인정보_민감정보_건강정보_법적_구분_2026-12-08.md) — 개인정보·민감정보·건강정보의 법적 구분과 예시 (개인정보보호위원회 안내서·법령 원문 기준)

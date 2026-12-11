@@ -39,6 +39,10 @@ def _to_response(log: MedicationDoseLog, medication: Medication) -> DoseLogRespo
         dose_date=log.dose_date,
         slot=log.slot,
         is_taken=log.is_taken,
+        checked_at=log.checked_at if log.is_taken else None,
+        checked_by_label=(log.checked_by_label or ("보호자" if log.checked_by_guardian_id else None))
+        if log.is_taken
+        else None,
     )
 
 
@@ -64,14 +68,57 @@ def _validate_item(medication: Medication | None, slot: str, dose_date: date, st
     return medication
 
 
-async def _upsert(medication: Medication, dose_date: date, slot: str, is_taken: bool) -> MedicationDoseLog:
-    log, _ = await MedicationDoseLog.update_or_create(
-        defaults={"is_taken": is_taken}, medication_id=medication.id, dose_date=dose_date, slot=slot
+async def _upsert(
+    medication: Medication,
+    dose_date: date,
+    slot: str,
+    is_taken: bool,
+    *,
+    guardian_id: int | None = None,
+    share_id: int | None = None,
+    actor_label: str | None = None,
+) -> MedicationDoseLog:
+    log = (
+        await MedicationDoseLog.filter(
+            medication_id=medication.id,
+            dose_date=dose_date,
+            slot=slot,
+        )
+        .select_for_update()
+        .first()
     )
+
+    if log is not None and log.is_taken == is_taken:
+        return log
+
+    values = {
+        "is_taken": is_taken,
+        "checked_by_guardian_id": guardian_id,
+        "checked_by_share_id": share_id,
+        "checked_by_label": actor_label,
+    }
+
+    if log is None:
+        return await MedicationDoseLog.create(
+            medication_id=medication.id,
+            dose_date=dose_date,
+            slot=slot,
+            **values,
+        )
+
+    log.update_from_dict(values)
+    await log.save()
     return log
 
 
-async def save_doses(prescription: Prescription, data: DoseCheckRequest) -> list[DoseLogResponse]:
+async def save_doses(
+    prescription: Prescription,
+    data: DoseCheckRequest,
+    *,
+    guardian_id: int | None = None,
+    share_id: int | None = None,
+    actor_label: str | None = None,
+) -> list[DoseLogResponse]:
     """그날 먹인 약을 체크하거나 취소한다. 확정 전 처방은 409, 잘못된 약·때·날짜는 422(아무것도 저장하지 않음)."""
     if prescription.status not in ALARM_STATUSES:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_CONFIRMED_MESSAGE)
@@ -88,13 +135,30 @@ async def save_doses(prescription: Prescription, data: DoseCheckRequest) -> list
     for attempt in range(2):
         try:
             async with in_transaction():
+                # 같은 약의 동시 체크를 순서대로 처리한다.
+                # 아직 복약 기록이 없는 경우에도 약 행을 잠근다.
+                medication_ids = sorted({medication.id for medication, _ in checked})
+                for medication_id in medication_ids:
+                    await Medication.filter(id=medication_id).select_for_update().get()
+
                 saved = [
-                    (await _upsert(medication, data.dose_date, item.slot, item.is_taken), medication)
+                    (
+                        await _upsert(
+                            medication,
+                            data.dose_date,
+                            item.slot,
+                            item.is_taken,
+                            guardian_id=guardian_id,
+                            share_id=share_id,
+                            actor_label=actor_label,
+                        ),
+                        medication,
+                    )
                     for medication, item in checked
                 ]
             return [_to_response(log, medication) for log, medication in saved]
         except IntegrityError:
-            # 같은 체크가 동시에 두 번 오면 먼저 들어간 행을 덮어쓴다.
+            # 동시 저장 충돌 시 다시 조회하고 기존 완료 기록을 유지한다.
             if attempt:
                 raise
     return []
