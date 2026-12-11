@@ -1,7 +1,7 @@
 """질병분류기호(KCD) → 질병관리청 국가건강정보포털 문서 연결표의 판정 초안 만들기.
 
     uv run --no-sync --env-file .env python scripts/rag/build_kcd_kdca_map.py --out /tmp/kcd_kdca_review.md
-    ... --codes J20,J21          # 이 코드만 (기본: 프론트 병명 표의 코드)
+    ... --codes J20,J21          # 이 코드만 (기본: 쉬운 병명 표 app/data/kcd_easy_names.json의 코드)
     ... --write-map              # 연결표에 없는 코드를 status "todo"로 넣는다 (있는 줄은 건드리지 않음)
     ... --compare                # 연결표에 이미 done인 코드와 초안을 나란히 본다 (연결표는 쓰지 않음)
     ... --cache /tmp/kdca.json   # 받은 공식 병명·문서 본문을 저장해 두고 다시 쓴다 (심평원 API가 느릴 때)
@@ -48,11 +48,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prefetch_kdca_docs import fetch  # noqa: E402
 
 from app.core import config  # noqa: E402
+from app.services.diagnosis_code_names import load_easy_names  # noqa: E402
 from app.services.guide.kdca_doc_map import MAP_PATH, KdcaDoc  # noqa: E402
 from app.services.guide.kdca_home_care import KDCA_VIEW_URL, doc_items, sentences  # noqa: E402
 from app.services.guide.mfds_drug_info_api import decoded  # noqa: E402
 
-CODE_TABLE = ROOT / "frontend/src/data/diseaseCodes.js"
 KDCA_LIST_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoMain.do"
 NAME_LOOKUP = "getDissNameCodeList1"
 # 후보를 고를 때 무시하는 낱말 (어느 병명에나 붙어서 후보를 흐린다)
@@ -81,9 +81,15 @@ CHECK_AGE_MONTHS = 60  # ③ 나갈 문장은 만 5세 기준으로 센다
 # ── 공식 자료 받기 ─────────────────────────────────────────────
 
 
-def codes_from_table(path: Path = CODE_TABLE) -> dict[str, str]:
-    """프론트 표의 {코드: 쉬운 병명}."""
-    return dict(re.findall(r"^\s*([A-Z]\d{2,3}):\s*'([^']+)'", path.read_text(encoding="utf-8"), re.M))
+def codes_from_table() -> dict[str, str]:
+    """쉬운 병명 표의 {코드: 쉬운 병명} (app/data/kcd_easy_names.json). 프론트 표는 서버로 옮겨 지웠다.
+
+    표를 못 읽으면 멈춘다 (빈 표로 문서 673개를 받고 빈 시트를 쓰지 않게).
+    """
+    table = load_easy_names()
+    if not table:
+        sys.exit("쉬운 병명 표(app/data/kcd_easy_names.json)를 읽지 못했어요.")
+    return table
 
 
 def parse_hira(xml_text: str, code: str) -> tuple[str, str | None]:
@@ -585,7 +591,7 @@ def compare(drafts: list[Draft], path: Path = MAP_PATH) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, help="검수 시트(또는 --compare 표) 위치. 기본: 표준 출력")
-    ap.add_argument("--codes", help="쉼표로 나눈 코드. 기본: 프론트 병명 표의 코드")
+    ap.add_argument("--codes", help="쉼표로 나눈 코드. 기본: 쉬운 병명 표의 코드")
     ap.add_argument("--write-map", action="store_true", help="연결표에 없는 코드를 status todo로 넣는다")
     ap.add_argument("--compare", action="store_true", help="이미 done인 줄과 초안을 비교한다")
     ap.add_argument("--cache", type=Path, help="받은 공식 병명·문서 본문 저장 파일 (다시 돌릴 때 재사용)")

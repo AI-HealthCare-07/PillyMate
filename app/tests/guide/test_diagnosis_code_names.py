@@ -2,7 +2,6 @@
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 
@@ -15,7 +14,6 @@ from app.services.diagnosis_code_names import (
 )
 from app.services.kcd_master import load_master, parent_codes
 
-JS_PATH = Path(__file__).resolve().parents[3] / "frontend" / "src" / "data" / "diseaseCodes.js"
 # 검수표(docs/references/쉬운병명_상속_검수표_2026-12-11.md)의 제외 22 + 보류 39
 NO_INHERIT_COUNT = 61
 
@@ -27,26 +25,6 @@ def fresh_cache():
     yield
     load_easy_names.cache_clear()
     load_no_inherit_codes.cache_clear()
-
-
-def names_from_js() -> dict[str, str]:
-    """프론트 쉬운 병명 표. Task 5에서 JS 표를 지우면 이 도우미와 아래 테스트를 지운다."""
-    names = dict(re.findall(r"^\s*([A-Z]\d{2,3}):\s*'([^']+)'", JS_PATH.read_text(encoding="utf-8"), re.M))
-    assert len(names) == 45  # 정규식이 아무것도 못 찾아 빈 dict로 통과하지 않게
-    return names
-
-
-def no_inherit_from_js() -> set[str]:
-    """프론트 NO_INHERIT_CODES 목록."""
-    text = JS_PATH.read_text(encoding="utf-8")
-    block = re.search(r"NO_INHERIT_CODES = new Set\(\[(.*?)\]\)", text, re.S)
-    assert block, "diseaseCodes.js에서 NO_INHERIT_CODES를 못 찾음"
-    return set(re.findall(r"'([A-Z][0-9]{2,5})'", block[1]))
-
-
-def test_easy_names_match_frontend_table():
-    # 옮길 때 빠지거나 바뀐 글자가 없는지 (프론트 표와 두 벌인 동안 어긋나지 않게)
-    assert list(load_easy_names().items()) == list(names_from_js().items())  # 순서까지
 
 
 def test_easy_name_keys_are_normalized_codes():
@@ -133,8 +111,7 @@ def test_blank_or_non_text_easy_name_is_dropped(tmp_path, monkeypatch):
 # ── 위 코드의 쉬운 병명을 물려받지 않는 코드 (검수표 제외·보류) ─────────────
 
 
-def test_no_inherit_matches_frontend_set():
-    assert load_no_inherit_codes() == no_inherit_from_js()
+def test_no_inherit_list_is_the_reviewed_count():
     assert len(load_no_inherit_codes()) == NO_INHERIT_COUNT
 
 

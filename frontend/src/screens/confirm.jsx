@@ -13,7 +13,7 @@ import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceO
 import { confirmPrescription, toConfirmItem } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
-import { suggestDiseaseName } from '../data/diseaseCodes.js';
+import { suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
 // 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
 import {
   clearConfirmEdits, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, setPrescriptionDraft,
@@ -451,7 +451,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       : med;
   }));
   // 병명 — 보호자가 처방 올리기에서 적은 값이 먼저예요. 없으면 처방전 질병분류기호로 병명을 제안해요(보호자가 확인·수정).
-  const suggestion = suggestDiseaseName(ocr.diagnosisCodes);
+  const suggestion = suggestDiseaseName(ocr.diagnosisCodeNames);
   // 처방 올리기에서 적은 병명은 등록 때 서버에 저장돼 상세의 병명(ocr.disease)으로 와요.
   const typedDisease = (ocr.disease || '').trim();
   const [disease, setDisease] = useState(() => edits?.disease ?? (typedDisease || suggestion.name));
