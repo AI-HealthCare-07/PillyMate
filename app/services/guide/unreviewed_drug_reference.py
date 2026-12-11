@@ -38,7 +38,7 @@ import httpx
 from app.core import config
 from app.services.guide.drug_reference import route_of_form
 from app.services.guide.easy_drug_info_fields import EasyDrugInfo
-from app.services.guide.important_permit_sentences import Kind, pick_important
+from app.services.guide.important_permit_sentences import Kind
 from app.services.guide.mfds_drug_info_api import (
     MfdsApiError,
     fetch_dur_age_taboo,
@@ -209,34 +209,11 @@ def summarize_unreviewed(src: UnreviewedSources, same_product: bool) -> str:
     """원문 묶음 → reference 요약. e약은요(쉬운 말)가 있으면 그 문장을 먼저 쓴다.
 
     same_product가 아니면(같은 성분의 다른 제품) 제품마다 다른 보관법은 넣지 않는다 (drug_reference.summarize와 같게).
+    칸 고르기·중단 조건 칸·문장 단위 자르기는 unreviewed_summary에 있다.
     """
-    doc, easy = src.doc, (src.easy.sections if src.easy else {})
-    sections = doc.sections
-    fields = {
-        "효능": easy.get("효능") or doc.efficacy,
-        "연령 금기(DUR)": src.age_taboo,
-        "투여 금기": sections.get("contraindication", ""),
-        "소아": sections.get("child", ""),
-        "경고": sections.get("warning", "") or easy.get("경고", ""),
-        "주의(e약은요)": easy.get("주의", ""),
-        "보관": (easy.get("보관") or doc.storage_method or sections.get("storage", "")) if same_product else "",
-        "흔한 부작용": easy.get("부작용") or sections.get("side_effects", ""),
-    }
-    head = f"{UNREVIEWED_HEADER} 발췌{' + e약은요' if src.easy else ''}, 품목 {doc.item_name}]"
-    if not same_product:
-        head += " (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인)"
-    out = head
-    for name, limit in FIELD_LIMITS:
-        room = UNREVIEWED_MAX_CHARS - len(out) - len(name) - 3  # ' 이름: '
-        if room < MIN_FIELD_CHARS:
-            break
-        limit = min(limit, room)
-        text = fields[name]
-        if name in PICKED_FIELDS:  # 긴 허가 문서 단락: 앞에서 자르지 않고 중요한 문장을 고른다
-            text = pick_important(text, limit, PICKED_FIELDS[name])
-        if text:
-            out += f" {name}: {_cut(text, limit)}"
-    return out
+    from app.services.guide.unreviewed_summary import summarize
+
+    return summarize(src, same_product)
 
 
 def is_unreviewed(reference: str | None) -> bool:

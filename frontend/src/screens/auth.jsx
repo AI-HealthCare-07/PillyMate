@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TOKEN_KEY, clearToken, hasValidToken } from '../api/authSession.js';
 import { INVITE_PAGE_PATH, hasPendingInvite } from '../api/childShares.js';
 import { clearPrescriptionDraft } from './fe2Draft.js';
@@ -8,7 +8,12 @@ import { DateField } from '../components/ui/DateField.jsx';
 import { Logo } from '../components/ui/misc.jsx';
 import { parseBirth } from '../state/selectedChild.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
-import { LEGAL_REVIEW_NOTICE } from '../data/privacy.js';
+import { LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
+import { requestSignupCode, verifySignupCode } from '../api/signupVerification.js';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// 서버가 인증 토큰을 거절할 때 주는 문구(app/services/signup_verification.py) — 이때만 인증 단계로 돌려보내요.
+const VERIFICATION_REQUIRED_MESSAGE = '이메일 인증을 다시 해 주세요.';
 
 const API_URL = '/api/v1/auth';
 
@@ -46,6 +51,120 @@ export function LoginScreen({ go }) {
   const [privacyAgreed, setPrivacyAgreed] = useState(false);
   const allAgreed = termsAgreed && privacyAgreed;
 
+  // 이메일 인증 — 번호를 보낸 뒤(codeSent), 번호 확인이 끝나면 토큰(verificationToken)을 상태에만 둬요.
+  const [codeSent, setCodeSent] = useState(false);
+  const [code, setCode] = useState('');
+  const [verificationToken, setVerificationToken] = useState('');
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const [emailNotice, setEmailNotice] = useState('');
+
+  // 요청이 끝났을 때 '지금 입력칸 이메일'과 비교하려고 최신 값을 ref에도 둬요.
+  const emailRef = useRef(email);
+  emailRef.current = email;
+  // Field는 ref를 받지 않아서, 칸을 감싼 div의 ref로 안의 input에 포커스를 줘요.
+  const emailBoxRef = useRef(null);
+  const codeBoxRef = useRef(null);
+  const passwordBoxRef = useRef(null);
+  const [focusRequest, setFocusRequest] = useState({ target: '', n: 0 });
+  const requestFocus = target => setFocusRequest(r => ({ target, n: r.n + 1 }));
+  useEffect(() => {
+    const box = { email: emailBoxRef, code: codeBoxRef, password: passwordBoxRef }[focusRequest.target];
+    box?.current?.querySelector('input')?.focus();
+  }, [focusRequest]);
+
+  // 다시 받기 대기 시간 — 1초마다 줄이고, 화면을 떠나거나 0이 되면 타이머를 지워요.
+  useEffect(() => {
+    if (resendSeconds <= 0) return undefined;
+    const timer = setTimeout(() => setResendSeconds(s => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendSeconds]);
+
+  // 이메일 바꾸기 — 인증을 풀고 이메일 칸으로 돌아가요.
+  function changeVerifiedEmail() {
+    resetEmailVerification();
+    requestFocus('email');
+  }
+
+  function resetEmailVerification() {
+    setCodeSent(false);
+    setCode('');
+    setVerificationToken('');
+    setResendSeconds(0);
+    setEmailError('');
+    setEmailNotice('');
+  }
+
+  // 이메일을 고치면 이전 주소로 보낸 번호·확인 상태를 버려요(다른 주소에 확인되지 않게).
+  function handleEmailChange(value) {
+    setEmail(value);
+    if (emailError) setEmailError('');
+    if (codeSent || verificationToken) resetEmailVerification();
+  }
+
+  async function handleSendCode() {
+    if (verifyBusy || loading || resendSeconds > 0) return;
+    setError('');
+    setEmailError('');
+    setEmailNotice('');
+    const trimmed = email.trim();
+    if (!EMAIL_PATTERN.test(trimmed)) {
+      setEmailError('올바른 이메일을 입력해 주세요.');
+      return;
+    }
+    if (trimmed.length > 40) {
+      setEmailError('이메일은 40자 이하로 입력해 주세요.');
+      return;
+    }
+    setVerifyBusy(true);
+    try {
+      const result = await requestSignupCode(trimmed);
+      if (emailRef.current.trim() !== trimmed) return;
+      setCodeSent(true);
+      setCode('');
+      setResendSeconds(result.resend_after_seconds ?? 60);
+      setEmailNotice('인증번호를 보냈어요. 메일을 확인해 주세요.');
+      requestFocus('code');
+    } catch (err) {
+      if (emailRef.current.trim() === trimmed) {
+        setEmailError(err.message);
+        requestFocus('email');
+      }
+    } finally {
+      setVerifyBusy(false);
+    }
+  }
+
+  async function handleVerifyCode() {
+    if (verifyBusy || loading) return;
+    setError('');
+    setEmailError('');
+    setEmailNotice('');
+    if (!/^\d{6}$/.test(code)) {
+      setEmailError('인증번호 6자리를 입력해 주세요.');
+      return;
+    }
+    const trimmed = email.trim();
+    setVerifyBusy(true);
+    try {
+      const result = await verifySignupCode(trimmed, code);
+      if (emailRef.current.trim() !== trimmed) return;
+      setVerificationToken(result.verification_token);
+      setCodeSent(false);
+      setCode('');
+      setResendSeconds(0);
+      requestFocus('password');
+    } catch (err) {
+      if (emailRef.current.trim() === trimmed) {
+        setEmailError(err.message);
+        requestFocus('code');
+      }
+    } finally {
+      setVerifyBusy(false);
+    }
+  }
+
   // 생년월일 기준 만 나이 계산 — 없는 날짜(2월 30일 등)·입력 중인 값·오늘 이후 날짜는 null
   function calculateAge(value) {
     if (!value) return null;
@@ -77,9 +196,7 @@ export function LoginScreen({ go }) {
 
   // 3. 입력값 검증
   function validate() {
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!emailPattern.test(email.trim())) {
+    if (!EMAIL_PATTERN.test(email.trim())) {
       return '올바른 이메일을 입력해 주세요.';
     }
 
@@ -90,6 +207,10 @@ export function LoginScreen({ go }) {
     if (isSignup) {
       if (!allAgreed) {
         return '필수 약관에 동의해 주세요.';
+      }
+
+      if (!verificationToken) {
+        return '이메일 인증을 먼저 해 주세요.';
       }
 
       const passwordPattern =
@@ -149,6 +270,7 @@ export function LoginScreen({ go }) {
     setPassword('');
     setTermsAgreed(false);
     setPrivacyAgreed(false);
+    resetEmailVerification();
 
     if (isSignup) {
       setIsSignup(false);
@@ -192,6 +314,11 @@ export function LoginScreen({ go }) {
           gender: gender || null,
           birth_date: birthDate,
           phone_number: phoneNumber.trim(),
+          email_verification_token: verificationToken,
+          agreements: {
+            terms_version: SIGNUP_TERMS_VERSION,
+            privacy_version: SIGNUP_PRIVACY_VERSION,
+          },
         }
       : {
           email: email.trim(),
@@ -229,6 +356,14 @@ export function LoginScreen({ go }) {
               ? detail.map(item => item.msg).join(' / ')
               : '요청 처리에 실패했습니다.';
 
+        // 인증 토큰이 거절되면(만료·이미 사용 등) 인증 단계로 돌려요. 비밀번호·나이 오류도 422라서 문구로만 판단해요.
+        if (isSignup && detail === VERIFICATION_REQUIRED_MESSAGE) {
+          resetEmailVerification();
+          setEmailError(VERIFICATION_REQUIRED_MESSAGE);
+          requestFocus('email');
+          return;
+        }
+
         throw new Error(errorMessage);
       }
 
@@ -238,6 +373,7 @@ export function LoginScreen({ go }) {
         setPassword('');
         setTermsAgreed(false);
         setPrivacyAgreed(false);
+        resetEmailVerification();
         setMessage('회원가입이 완료되었습니다. 로그인해 주세요.');
       } else {
         if (!data.access_token) {
@@ -482,49 +618,100 @@ export function LoginScreen({ go }) {
         >
           <div className="flex flex-col gap-5">
 
-            <div className="flex items-end gap-2">
-              <div className="min-w-0 flex-1">
+            <div className="flex flex-col gap-2">
+              <div ref={emailBoxRef}>
                 <Field
                   label="이메일"
                   type="email"
                   autoComplete="email"
                   placeholder="parent@example.com"
                   value={email}
-                  disabled={loading}
-                  onChange={e => setEmail(e.target.value)}
+                  error={isSignup ? emailError : ''}
+                  disabled={loading || (isSignup && (!!verificationToken || verifyBusy))}
+                  onChange={e => handleEmailChange(e.target.value)}
+                  action={
+                    !isSignup ? undefined : verificationToken ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={loading}
+                        onClick={changeVerifiedEmail}
+                      >
+                        이메일 바꾸기
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={loading || verifyBusy || resendSeconds > 0}
+                        onClick={handleSendCode}
+                      >
+                        {!codeSent
+                          ? '인증번호 받기'
+                          : resendSeconds > 0
+                            ? `다시 받기 (${resendSeconds}초)`
+                            : '다시 받기'}
+                      </Button>
+                    )
+                  }
                 />
               </div>
 
+              {isSignup && !verificationToken && codeSent && (
+                <div ref={codeBoxRef}>
+                  <Field
+                    label="인증번호"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="6자리 숫자"
+                    maxLength={6}
+                    value={code}
+                    disabled={loading || verifyBusy}
+                    onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onKeyDown={e => {
+                      // 가입 form 안이라 Enter가 가입 요청을 보내지 않게, 번호 확인만 해요.
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleVerifyCode();
+                      }
+                    }}
+                    action={
+                      <Button
+                        type="button"
+                        disabled={loading || verifyBusy}
+                        onClick={handleVerifyCode}
+                      >
+                        확인
+                      </Button>
+                    }
+                  />
+                </div>
+              )}
+
               {isSignup && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="shrink-0"
-                  disabled={loading}
-                  onClick={() => {
-                    setError('이메일 중복 확인 API 연동 준비 중입니다.');
-                  }}
-                >
-                  중복 확인
-                </Button>
+                <p role="status" aria-live="polite" className="text-13 text-muted empty:sr-only">
+                  {verificationToken ? '인증됨' : codeSent ? emailNotice : ''}
+                </p>
               )}
             </div>
 
-            <Field
-              label="비밀번호"
-              type="password"
-              autoComplete={
-                isSignup ? 'new-password' : 'current-password'
-              }
-              helper={
-                isSignup
-                  ? '8자 이상, 대문자·소문자·숫자·특수문자를 포함해 주세요.'
-                  : '8자 이상 입력해 주세요.'
-              }
-              value={password}
-              disabled={loading}
-              onChange={e => setPassword(e.target.value)}
-            />
+            <div ref={passwordBoxRef}>
+              <Field
+                label="비밀번호"
+                type="password"
+                autoComplete={
+                  isSignup ? 'new-password' : 'current-password'
+                }
+                helper={
+                  isSignup
+                    ? '8자 이상, 대문자·소문자·숫자·특수문자를 포함해 주세요.'
+                    : '8자 이상 입력해 주세요.'
+                }
+                value={password}
+                disabled={loading}
+                onChange={e => setPassword(e.target.value)}
+              />
+            </div>
 
             {isSignup && (
               <div className="flex flex-col gap-5 border-t border-line pt-5">
