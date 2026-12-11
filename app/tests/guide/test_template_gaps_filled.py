@@ -68,9 +68,18 @@ def test_enteritis_daycare_rule_is_the_norovirus_48h_rule(birth: str, place: str
 
 # ------------------------------------------------------------------ 007
 def test_dexibuprofen_gets_its_own_tips_not_the_ibuprofen_interval():
-    ids = _tip_ids(_guide("감기", [_med(1, "맥시부펜시럽", daily=4)]))
+    prn = {**_med(1, "맥시부펜시럽"), "as_needed": True, "daily_count": None, "usage": "열날 때"}
+    ids = _tip_ids(_guide("감기", [prn]))
     assert {"dexibu.max", "dexibu.same_family"} <= set(ids)
     assert "ibu.interval" not in ids  # '이부프로펜 해열제는 6-8시간 간격'은 덱시부프로펜 원문 숫자가 아니다
+
+
+@pytest.mark.parametrize("daily", [3, 4])
+def test_dexibuprofen_max_count_is_not_shown_for_a_fixed_schedule(daily: int):
+    # #159 리뷰: 하루 3번으로 먹는 처방에 '하루 4회를 넘기지 마세요'가 붙으면 4번까지 먹여도 된다고 읽힌다
+    ids = _tip_ids(_guide("감기", [_med(1, "맥시부펜시럽", daily=daily)]))
+    assert "dexibu.max" not in ids
+    assert "dexibu.same_family" in ids
 
 
 def test_same_family_sentence_shows_once_with_both_ibuprofen_and_dexibuprofen():

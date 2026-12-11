@@ -958,6 +958,7 @@ def assemble(  # noqa: C901
     meds_out: list[dict] = []
     med_classes: dict[str, list[str]] = {}
     rx_interval: dict[str, bool] = {}  # 약 계열 → 그 계열 약 모두 처방 용법에 간격이 있는지
+    rx_as_needed: dict[str, bool] = {}  # 약 계열 → 그 계열 약 중 필요할 때 먹는 처방이 있는지
     for m in medications:
         x = by_id.get(m["medication_id"])
         need = (x.pharmacist_check_needed if x else True) or m["medication_id"] in rule_flags
@@ -989,6 +990,7 @@ def assemble(  # noqa: C901
         for cls in ingredient_classes(m.get("ingredient"), tips["ingredient_to_class"]):
             med_classes.setdefault(cls, []).append(_short(m["name"], 12))
             rx_interval[cls] = rx_interval.get(cls, True) and has_gap
+            rx_as_needed[cls] = rx_as_needed.get(cls, False) or bool(m.get("as_needed"))
         if m.get("has_pharmacy_info"):
             use("PHARMACY_BAG", "약 설명")
 
@@ -1008,6 +1010,10 @@ def assemble(  # noqa: C901
 
     for cls in med_classes:
         for item in tips["classes"].get(cls, []):
+            # 하루 최대 횟수 문장은 필요할 때 먹는 처방에만. 정해진 횟수(하루 3번)로 먹는 처방에 붙으면
+            # 4번까지 먹여도 된다고 읽힐 수 있다 (#159 리뷰). 정해진 처방은 복용법 칸의 처방 숫자를 따른다.
+            if item.get("only_as_needed") and not rx_as_needed.get(cls):
+                continue
             add_tip(item)
     if any(m.get("dosage_form") in FORM_IS_LIQUID for m in medications):
         for item in tips["dosage_form_tips"]["liquid"]:
