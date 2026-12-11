@@ -39,6 +39,9 @@ OFFICIAL_HOSTS = {
     "korea.kr",
     "www.korea.kr",
     "common.health.kr",
+    "moe.go.kr",
+    "www.moe.go.kr",
+    "www.gne.go.kr",  # 교육부 매뉴얼 초·중·고용은 교육부 누리집에 게시물이 없어 경상남도교육청 게시본을 쓴다
 }
 
 _PORTAL = (
@@ -58,6 +61,15 @@ SOURCES: dict[str, dict[str, Any]] = {
     },
     "KDCA_AD_INFO": {"title": "질병관리청 국가건강정보포털 「아토피피부염」", "url": _PORTAL + "6582"},
     "KDCA_EYE": {"title": "질병관리청 국가건강정보포털 「유행각결막염」", "url": _PORTAL + "5270"},
+    "MOE_MANUAL_K": {
+        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2, 부록 유행성각결막염",
+        "url": "https://www.moe.go.kr/boardCnts/viewRenew.do?boardID=312&lev=0&statusYN=W&s=moe&m=0301&opType=N&boardSeq=102233",
+    },
+    "MOE_MANUAL_S": {
+        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2, "
+        "부록 유행성각결막염 (경상남도교육청 게시)",
+        "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148",
+    },
     "KDCA_ABX": {"title": "질병관리청 국가건강정보포털 「항생제」", "url": _PORTAL + "6475"},
     "KDCA_ABX_FAQ": {
         "title": "질병관리청 「항생제에 흔히 묻는 질문」",
@@ -151,11 +163,21 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "conj.towel": {"status": R, "source": "KDCA_EYE", "text": "수건, 세면도구, 침구는 따로 쓰게 해 주세요."},
     "conj.eyedrop_own": {"status": X},
     "conj.no_patch": {"status": R, "source": "KDCA_EYE", "text": "안대는 하지 않는 게 좋아요."},
+    # 등원·등교: 교육부 매뉴얼 (유행성각결막염 감염 가능 기간 발병 후 14일, 어린이집·유치원은 관리가 어려우면 완치 시까지
+    # 격리 권장, 초·중·고 학생은 격리 없이 개인위생수칙 권장, 다중이용시설·사람 많은 곳 피하기)
     "conj.daycare": {
         "status": R,
-        "source": "KDCA_EYE",
-        "text": "증상이 시작된 뒤 약 2주 동안은 사람이 많이 모이는 곳을 피해 주세요. "
-        "어린이집·학교에 다시 가는 시기는 진료 때 확인하세요.",
+        "source": "MOE_MANUAL_K",
+        "text": "증상이 시작된 뒤 약 2주 동안은 옮기기 쉬우니 사람이 많이 모이는 곳은 피해 주세요. "
+        "어린이집·유치원에 따라 다 나을 때까지 쉬게 하는 곳도 있으니, 다니는 곳에 등원 기준을 물어보세요.",
+        "needs_review": False,
+    },
+    "conj.school": {
+        "status": R,
+        "source": "MOE_MANUAL_S",
+        "text": "증상이 시작된 뒤 약 2주 동안은 옮기기 쉬우니 학원·수영장·목욕탕처럼 사람이 많이 모이는 곳은 피해 주세요. "
+        "학교는 등교 중지 대상은 아니지만, 손 씻기와 눈 비비지 않기를 꼭 지켜 주세요.",
+        "needs_review": False,
     },
     "conj.vision": {"status": X},
     # --- 피부염 (아토피피부염 예방관리수칙)
