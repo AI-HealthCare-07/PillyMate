@@ -353,7 +353,7 @@ def retrieve(query: str, passages: list[Passage], k: int = TOP_K, mode: str | No
     벡터 DB를 열 수 없거나 검색 중 오류가 나면 BM25로 답한다 (챗봇을 막지 않는다).
     벡터 쪽은 유사도 CHAT_VECTOR_MIN_SIMILARITY 미만을 뺀다. BM25 쪽은 MIN_SCORE 미만을 뺀다."""
     mode = mode or config.CHAT_RAG_MODE
-    if mode == "bm25" or not passages or not query.strip():
+    if mode not in ("vector", "hybrid") or not passages or not query.strip():  # 모르는 값도 지금 방식(bm25)으로
         return search(query, passages, k)
     from app.services.chat import vector_store  # rag 의존성이 없어도 bm25는 돌게 여기서 부른다
 

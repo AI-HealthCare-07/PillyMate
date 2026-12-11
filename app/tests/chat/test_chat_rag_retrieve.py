@@ -56,6 +56,8 @@ def test_default_mode_is_bm25_and_does_not_open_vector_db(monkeypatch):
 
     monkeypatch.setattr(vector_store, "get_store", boom)
     assert retrieve("코 세척은 어떻게 해요", ALL) == search("코 세척은 어떻게 해요", ALL)
+    # 오타 같은 모르는 값도 벡터 DB를 열지 않고 bm25로
+    assert retrieve("코 세척은 어떻게 해요", ALL, mode="Hybrid") == search("코 세척은 어떻게 해요", ALL)
 
 
 def test_vector_mode_uses_meaning_order_and_min_similarity(fake_store, monkeypatch):
