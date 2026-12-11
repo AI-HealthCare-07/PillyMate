@@ -9,6 +9,7 @@
   코드표를 못 읽었으면 None (아는지 모름).
 
 이 모듈은 import할 때 설정(config)이나 DB를 부르지 않는다 (병명 후보 스크립트와 DB 없는 테스트가 그대로 쓴다).
+응답 DTO(app.dtos.diagnosis_codes)도 pydantic만 쓴다.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+from app.dtos.diagnosis_codes import DiagnosisCodeResponse
 from app.services.kcd_master import find_name, load_master, normalize_code, parent_codes
 
 logger = logging.getLogger(__name__)
@@ -103,3 +105,8 @@ def diagnosis_code_names(diagnosis_extracted: str | None) -> list[DiagnosisCodeN
             official_name = table[name_from].name_ko if name_from else None
         out.append(DiagnosisCodeName(code, easy_name_of(code), official_name, known))
     return out
+
+
+def diagnosis_codes_response(diagnosis_extracted: str | None) -> list[DiagnosisCodeResponse]:
+    """처방 응답(5번 등록·6번 상세·7번 확정)의 diagnosis_codes 칸. 코드가 없으면 []."""
+    return [DiagnosisCodeResponse.model_validate(n) for n in diagnosis_code_names(diagnosis_extracted)]
