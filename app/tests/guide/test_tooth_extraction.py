@@ -41,8 +41,18 @@ def _items(tpl: dict) -> list[dict]:
         ("교정 때문에 이 뽑음", ["tooth_extraction"]),
         ("젖니 뽑았어요", ["tooth_extraction"]),
         ("이 뺐어요", ["tooth_extraction"]),
+        ("앞니 뽑았어요", ["tooth_extraction"]),
+        ("어금니 뽑음", ["tooth_extraction"]),
+        ("사랑니 뽑음", ["tooth_extraction"]),
+        ("이빨 뽑았어요", ["tooth_extraction"]),
+        ("충치 뽑음", ["tooth_extraction"]),
+        ("젖니 뺌", ["tooth_extraction"]),
+        ("치아 발거", ["tooth_extraction"]),
         ("충치", []),  # 충치 치료만으로는 이를 뽑았는지 모른다
+        ("이 빠졌어요", []),  # 저절로 빠진 것은 발치가 아니다
         ("이 빼야 한대요", []),  # 아직 뽑지 않았다
+        ("이 뽑아야 한대요", []),
+        ("발치 예정", []),
     ],
 )
 def test_diagnosis_words_pick_tooth_extraction(diagnosis: str, expected: list[str]):
@@ -56,6 +66,10 @@ def test_prescription_code_alone_does_not_pick_extraction():
     ]
 
 
+# 원문을 넓혀 쓰거나 칸 배치를 우리가 정한 문장. 사람이 검수 시트로 확인하면 false로 바꾼다
+WIDENED = {"extract.re_bite", "extract.bleeding_er"}
+
+
 def test_every_item_has_official_source_and_is_checked():
     tpl = generator.load(TEMPLATE)
     focus = generator.load("DATA-REF-006_focus.json")
@@ -64,10 +78,13 @@ def test_every_item_has_official_source_and_is_checked():
         src = tpl["sources"].get(it["source"]) or focus["sources"][it["source"]]
         assert urlparse(src["url"]).hostname in OFFICIAL_HOSTS, it["id"]
         assert it["source_check"] in ("verified", "revised"), it["id"]
-        assert it["needs_review"] is False, it["id"]  # 모두 원문에 있는 내용과 권고. 응급실 칸 문장은 없다
+        assert it["needs_review"] is (it["id"] in WIDENED), it["id"]
+        if it["needs_review"]:
+            assert it.get("basis"), it["id"]  # 왜 넓혀 썼는지 원문과 함께 적어 둔다
         assert not it.get("disabled"), it["id"]
-    assert all(w.get("basis") for w in tpl["extra_warning_signs"]["see_doctor"])
-    assert "go_to_er" not in tpl["extra_warning_signs"]  # 원문은 '바로 치과'. 응급실 칸은 공통 위험 신호가 맡는다
+    assert all(w.get("basis") for ws in tpl["extra_warning_signs"].values() for w in ws)
+    # 응급실 칸은 '피가 멈추지 않는데 치과에 연락이 닿지 않을 때' 하나만
+    assert [w["id"] for w in tpl["extra_warning_signs"]["go_to_er"]] == ["extract.bleeding_er"]
 
 
 def test_no_drinking_smoking_or_medicine_talk():
@@ -101,3 +118,11 @@ def test_painkiller_prescription_still_gets_medicine_tips():
     """발치 후 진통제(아플 때 먹는 이부프로펜)는 약 안내가 따로 나간다. 생활 안내 템플릿은 약 이야기를 하지 않는다."""
     tips = {t["template_item_id"] for t in _guide("2019-06-01")["with_this_medicine"]}
     assert "ibu.interval" in tips
+
+
+def test_bleeding_again_tells_how_to_bite_gauze_and_when_to_go_to_er():
+    """피가 다시 나면 받아 온 거즈로 약 30분 꽉 물기, 그래도 많이 나고 치과에 연락이 안 되면 응급실 (「사랑니」 원문 기준)."""
+    guide = _guide("2019-06-01")
+    home = " ".join(i["text"] for s in guide["home_care"]["sections"] for i in s["items"])
+    assert "받아 온 거즈" in home and "약 30분" in home
+    assert any("치과에 연락이 닿지 않을 때" in w for w in guide["warning_signs"]["go_to_er"])

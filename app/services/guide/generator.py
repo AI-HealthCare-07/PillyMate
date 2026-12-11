@@ -658,6 +658,7 @@ DISEASE_GROUPS = {
     "asthma_rhinitis",
     "hfmd",
     "tooth_extraction",
+    "dental_care",
 }
 GROUP_KO = {
     "cold_bronchitis": "감기·기관지염",
@@ -668,6 +669,7 @@ GROUP_KO = {
     "asthma_rhinitis": "천식·알레르기비염",
     "hfmd": "수족구병",
     "tooth_extraction": "발치 후",
+    "dental_care": "치과 치료 후",
     "other": "기타",
 }
 VERB_BY_FORM = {
