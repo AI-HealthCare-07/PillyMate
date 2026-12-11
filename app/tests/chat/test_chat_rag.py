@@ -242,3 +242,29 @@ def test_plain_terms_replaces_internal_names():
     llm = RecordLLM("그 내용은 처방_정보에 없어요. 약사에게 물어보세요.")
     out = answer_chat(GUIDE, RX, "수영해도 돼요?", call_llm=llm, passages=[K1])
     assert "처방_정보" not in out["reply"] and "처방 내용" in out["reply"]
+
+
+# ---- 상속을 막은 코드가 있으면 병명 글자로 다시 찾지 않는다 (위 코드 문서를 뒷문으로 받지 않게)
+
+
+def kdca_doc_sns(codes, diagnosis, age_months=48):
+    from app.services.chat import rag
+
+    return {p.id.split("-")[0] for p in rag.kdca_passages(codes, age_months, False, diagnosis)}
+
+
+@pytest.mark.parametrize("codes", [["B010"], ["b01.0"], ["B010", "K219"]])
+def test_blocked_code_does_not_fall_back_to_typed_name(codes):
+    assert kdca_doc_sns(codes, "수두수막염") == set()
+
+
+def test_no_codes_still_find_document_by_name():
+    assert kdca_doc_sns([], "수두") == {"K6679"}
+
+
+def test_unlinked_code_still_falls_back_to_name():
+    assert kdca_doc_sns(["K219"], "수두") == {"K6679"}  # 연결 없는 코드(none·표에 없음)는 지금과 같음
+
+
+def test_blocked_code_with_linked_code_uses_linked_document():
+    assert kdca_doc_sns(["B010", "J069"], "수두수막염") == {"K5423"}
