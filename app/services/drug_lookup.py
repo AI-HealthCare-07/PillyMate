@@ -20,8 +20,6 @@ COLUMN_MAP으로 맞춘다. DB 테이블로 옮기더라도 DrugRecord 모양만
 
 from __future__ import annotations
 
-import csv
-import io
 import logging
 import re
 import unicodedata
@@ -33,6 +31,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from app.services.drug_efficacy import label_from_atc
+from app.services.public_data_csv import read_public_csv_rows
 
 logger = logging.getLogger(__name__)
 
@@ -354,19 +353,9 @@ DRUG_DATA_PATH = Path(__file__).resolve().parents[1] / "data" / "drug_permit.csv
 
 
 def load_records(path: str | Path, column_map: Mapping[str, str] = COLUMN_MAP) -> list[DrugRecord]:
-    """공공데이터 CSV → DrugRecord 목록. 공공데이터 파일은 cp949인 경우가 많아 둘 다 시도한다."""
-    raw = Path(path).read_bytes()
-    for enc in ("utf-8-sig", "cp949"):
-        try:
-            text = raw.decode(enc)
-            break
-        except UnicodeDecodeError:
-            continue
-    else:
-        raise ValueError(f"인코딩을 알 수 없어요: {path}")
-    rows = csv.DictReader(io.StringIO(text, newline=""))  # 따옴표 안 줄바꿈(성상 등)이 있어도 한 줄로 읽는다
+    """공공데이터 CSV → DrugRecord 목록. 인코딩(utf-8-sig·cp949)은 read_public_csv_rows가 맡는다."""
     out = []
-    for row in rows:
+    for row in read_public_csv_rows(path):
         values = {k: (row.get(col) or "").strip() or None for k, col in column_map.items()}
         if values.get("item_name"):
             out.append(DrugRecord(**values))  # type: ignore[arg-type]
