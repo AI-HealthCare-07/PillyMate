@@ -67,7 +67,7 @@ def test_prescription_code_alone_does_not_pick_extraction():
 
 
 # 원문을 넓혀 쓰거나 칸 배치를 우리가 정한 문장. 사람이 검수 시트로 확인하면 false로 바꾼다
-WIDENED = {"extract.re_bite", "extract.bleeding_er"}
+WIDENED = {"extract.bleeding_er"}
 
 
 def test_every_item_has_official_source_and_is_checked():
@@ -121,8 +121,10 @@ def test_painkiller_prescription_still_gets_medicine_tips():
 
 
 def test_bleeding_again_tells_how_to_bite_gauze_and_when_to_go_to_er():
-    """피가 다시 나면 받아 온 거즈로 약 30분 꽉 물기, 그래도 많이 나고 치과에 연락이 안 되면 응급실 (「사랑니」 원문 기준)."""
+    """피가 다시 나면 받아 온 거즈로 꽉 물어 누르기 (「발치」 합병증 출혈 원문), 그래도 많이 나고 치과에 연락이 안 되면 응급실.
+    다시 물 때의 시간은 원문에 없어 적지 않는다 (약 30분은 「사랑니」의 발치 직후 첫 거즈 시간)."""
     guide = _guide("2019-06-01")
     home = " ".join(i["text"] for s in guide["home_care"]["sections"] for i in s["items"])
-    assert "받아 온 거즈" in home and "약 30분" in home
+    assert "받아 온 거즈" in home and "꽉 물어 눌러" in home
+    assert "약 30분" not in home
     assert any("치과에 연락이 닿지 않을 때" in w for w in guide["warning_signs"]["go_to_er"])

@@ -39,9 +39,10 @@ def test_one_order_for_every_template(rx: dict, group: str, reason: str):
 def test_dental_code_asks_whether_a_tooth_was_pulled_until_answered():
     """치과 기호가 있으면 '오늘 이를 뽑았나요?'를 돌려준다. 답했거나 낱말로 이미 정해졌으면 묻지 않는다."""
     asked = service.decide_group(_rx("", "K02")).questions
-    assert asked == [{"id": ASK, "question": "오늘 치과에서 이를 뽑았나요?", "group": "tooth_extraction"}]
-    assert service.decide_group(_rx("", "K02", {ASK: False})).questions == []
-    assert service.decide_group(_rx("발치", "K02")).questions == []
+    assert asked[0] == {"id": ASK, "question": "오늘 치과에서 이를 뽑았나요?", "group": "tooth_extraction"}
+    assert [q["id"] for q in asked] == [ASK, "dental_sedation.today"]  # 수면(진정) 치료 질문은 덧붙임 것
+    assert ASK not in {q["id"] for q in service.decide_group(_rx("", "K02", {ASK: False})).questions}
+    assert ASK not in {q["id"] for q in service.decide_group(_rx("발치", "K02")).questions}
     assert service.decide_group(_rx("", "J00")).questions == []  # 치과 기호가 아니면 묻지 않는다
 
 

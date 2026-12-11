@@ -102,6 +102,8 @@ GROUP_ORDER = [
     "tooth_extraction",
     "dental_care",
 ]
+# 주 템플릿 위에 덧붙이는 템플릿 (DATA-REF-006_{이름}.json, attach_to에 있는 주 질환군일 때만)
+ADDON_ORDER = ["dental_sedation"]
 SOURCE_KO = {"PRESCRIPTION": "처방전", "PILL_BAG": "약봉투"}
 
 
@@ -303,6 +305,7 @@ class GroupDecision:
     groups: list[str]
     reason: str
     questions: list[dict[str, str]]
+    addons: tuple[str, ...] = ()
 
     @property
     def group(self) -> str:
@@ -318,6 +321,8 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     ④ ①-③에 아무것도 없을 때만: 처방 기호의 쉬운 병명으로 ② (검수한 표에 없는 기호는 짐작하지 않는다)
     ⑤ 겹치면 overrides가 진 쪽을 뺀다 (발치 후가 치과 치료 후를 이긴다)
     ⑥ ask 조건(when_codes)에 맞고 아직 답도 결정도 없는 질문은 questions로 돌려준다 (화면이 예/아니요로 묻는다)
+    ⑦ 덧붙임(ADDON_ORDER): 주 질환군이 attach_to에 있으면 보호자 답이나 병명·특이사항(symptom_notes) 낱말로 붙인다.
+       예: 치과 치료 후·발치 후 + '수면치료 받고 왔어요' → 수면(진정) 치료 뒤 24시간 안내
     """
     templates = _group_templates()
     answers = prescription.get("guide_answers") or {}
@@ -347,7 +352,26 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
         if (q := t.get("ask")) and q["id"] not in answers and g not in seen and code_hit(q.get("when_codes", []))
     ]
     reason = seen[groups[0]] if groups else "맞는 질환군 없음"
-    return GroupDecision(groups, reason, questions)
+    main = groups[0] if groups else "other"
+    addons: list[str] = []
+    # ⑦ 덧붙임: 주 질환군이 attach_to에 있을 때만. 보호자 답 → 병명·특이사항 낱말 (아니요면 붙이지 않는다)
+    notes = _squash(f"{prescription.get('diagnosis_user_input') or ''} {prescription.get('symptom_notes') or ''}")
+    for name in ADDON_ORDER:
+        path = TEMPLATE_DIR / f"DATA-REF-006_{name}.json"
+        if not path.exists():
+            continue
+        tpl = load(path.name)
+        if main not in tpl.get("attach_to", []):
+            continue
+        q = tpl.get("ask")
+        answer = answers.get(q["id"]) if q else None
+        if answer is False:
+            continue
+        if answer is True or any(w and _squash(w) in notes for w in tpl.get("match_user_input", [])):
+            addons.append(name)
+        elif q and q["id"] not in answers and code_hit(q.get("when_codes", [])):
+            questions.append({"id": q["id"], "question": q["question"], "group": name})
+    return GroupDecision(groups, reason, questions, tuple(addons))
 
 
 def disease_groups_for(prescription: dict[str, Any]) -> list[str]:
@@ -374,7 +398,13 @@ def generate_guide(
     record       : 생성 근거. 비우면 record_of(prescription)로 만든다.
     """
     decision = decide_group(prescription)
-    logger.info("질환군 %s (%s), 남은 질문 %d개", decision.group, decision.reason, len(decision.questions))
+    logger.info(
+        "질환군 %s (%s), 덧붙임 %s, 남은 질문 %d개",
+        decision.group,
+        decision.reason,
+        ",".join(decision.addons) or "없음",
+        len(decision.questions),
+    )
     llm_label = "LLM"
     if call_llm is None:
         from app.services.guide.llm_client import LLM_LABEL, call_haiku  # 키가 필요할 때만 불러온다
@@ -430,6 +460,7 @@ def generate_guide(
         medications=meds,
         references=references,
         disease_group=decision.group,  # 1차: 처음 나온 질환군 1개. 여러 개 함께 보여 주기는 다음 단계
+        addons=decision.addons,
         rule_flags=rule_flags,
         record=record if record is not None else record_of(prescription),
         llm_label=llm_label,
