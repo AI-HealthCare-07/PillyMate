@@ -109,7 +109,7 @@ LEVO_BASE = {
 }
 BAG_LEVO = {
     **LEVO_BASE,
-    "name": "휴니즈레보세티리진정",
+    "name": "휴니즈알레르기정",  # 약봉투 이름만 있고 공식 문서를 찾을 수 없는 약 (염 낱말만 빠진 이름은 salt_name으로 찾으므로 다른 이름)
     **pharmacy_fields({"category": "항히스타민제", "caution": "졸음 주의", "storage": "실온보관"}),
 }
 RX_LEVO = {**LEVO_BASE, "name": "휴니즈레보세티리진염산염정", "insurance_code": "670400880", "usage": "취침 전"}
@@ -131,6 +131,13 @@ def _card(med: dict[str, Any]) -> dict[str, Any]:
     with patch.object(service, "unreviewed_references", lambda meds: {}):  # 식약처 API를 부르지 않는다
         guide = service.generate_guide(CHILD, RX, [med], call_llm=_llm_leaves_check_off)
     return guide["medications"][0]
+
+
+def test_bag_name_without_salt_word_finds_official_reference() -> None:
+    """'휴니즈레보세티리진정'(염산염이 빠진 약봉투 이름) → salt_name으로 허가 문서를 찾아 공식 근거(DUR 연령 금기)로 확인을 켠다."""
+    card = _card({**BAG_LEVO, "name": "휴니즈레보세티리진정"})
+    assert card["pharmacist_check"]["needed"] is True
+    assert card["pharmacist_check"]["reason"] != NO_OFFICIAL_REFERENCE_REASON
 
 
 def test_bag_medication_with_only_pharmacy_info_turns_on_check() -> None:
