@@ -109,11 +109,23 @@ def guard(  # noqa: C901
     return guide
 
 
-CLAUSE = re.compile(r"(?<=[고며]),\s+")  # '하루 2번 먹이고, 발진이 생기면 멈춰요' → 앞 절과 뒤 절
+# '하루 2번 먹이고(,) 발진이 생기면 멈춰요' → 앞 절과 뒤 절. 쉼표가 없어도 '-고·-며' 뒤에서 나눈다 (PR #152 추가 리뷰 5번:
+# 쉼표 없이 이어진 문장은 통째로 빠져 발진 안내까지 사라졌다)
+CLAUSE = re.compile(r"(?<=[가-힣][고며]),?\s+")
 
 
 def _sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+", text or "") if s.strip()]
+
+
+def _clauses(s: str) -> list[tuple[str, str]]:
+    """문장 → [(절, 뒤 이음)]. 이음은 원래 글자(', ' 또는 ' ')를 그대로 둔다."""
+    out, pos = [], 0
+    for m in CLAUSE.finditer(s):
+        out.append((s[pos : m.start()], m.group(0)))
+        pos = m.end()
+    out.append((s[pos:], ""))
+    return out
 
 
 def _drop_conflicts(text: str, r: dict[str, int | None], repl: str | None) -> tuple[str, str | None]:
@@ -124,13 +136,15 @@ def _drop_conflicts(text: str, r: dict[str, int | None], repl: str | None) -> tu
         if not card_conflict(s, r):
             out.append(s)
             continue
-        parts = CLAUSE.split(s)
-        keep = [p for p in parts if not card_conflict(p, r)]
-        tail_bad = card_conflict(parts[-1], r)
+        segs = _clauses(s)
+        keep = [(t, sep) for t, sep in segs if not card_conflict(t, r)]
+        tail_bad = card_conflict(segs[-1][0], r)
         kept = None
-        if len(parts) > 1 and keep:
-            # 숫자가 틀린 절만 뺀다. 틀린 절이 마지막이면 남는 앞 절 끝('…먹이고')을 문장 끝('…먹여요.')으로 바꾼다
-            kept = _end_clause(", ".join(keep)) if tail_bad else ", ".join(keep)
+        if len(segs) > 1 and keep:
+            # 숫자가 틀린 절만 뺀다. 남는 절은 원래 이음(쉼표 있음·없음) 그대로 잇는다.
+            # 틀린 절이 마지막이면 남는 앞 절 끝('…먹이고')을 문장 끝('…먹여요.')으로 바꾼다
+            joined = "".join(t + (sep if i < len(keep) - 1 else "") for i, (t, sep) in enumerate(keep))
+            kept = _end_clause(joined) if tail_bad else joined
         if kept and tail_bad:
             out.append(kept)
         if repl:
@@ -173,20 +187,27 @@ def _polite(stem: str) -> str | None:
     return stem + ("요" if med in (0, 1, 4, 5) else "어요")
 
 
-# 상한 문장. '하루 3번 이상 먹이지 마세요'도 상한
-CAP = re.compile(r"최대|까지|넘지|넘기지|이내|이하|이상\s*(?:은\s*)?(?:먹이지|먹지|쓰지|사용하지|주지)")
+# 상한은 횟수에 바로 붙은 말만: '하루 최대 5번', '하루 5번까지(만)', '하루 5번을 넘기지', '하루 3번 이상 먹이지 마세요'.
+# '하루 5번, 증상이 나아질 때까지'·'식후 30분 이내에 하루 4번'의 '까지·이내'는 횟수 상한이 아니다 (PR #152 추가 리뷰 4번)
+CAP_AFTER = re.compile(
+    r"\s*(?:까지|(?:을|를)?\s*넘(?:지|기지|게|으면)|이하|이상\s*(?:은\s*)?(?:먹이지|먹지|쓰지|사용하지|주지))"
+)
+
+
+def _is_cap(text: str, m: re.Match[str]) -> bool:
+    return "최대" in m.group(0) or bool(CAP_AFTER.match(text, m.end()))
 
 
 def card_conflict(text: str, r: dict[str, int | None]) -> bool:
     """카드 문장의 숫자가 처방과 맞지 않는가. 상한 문장('하루 최대 5회까지')은 팁과 같은 compare 기준,
     횟수를 정하는 문장('하루 2번 먹여요')은 처방 횟수와 같아야 한다. 필요할 때 먹는 약에는 횟수를 정하는 문장을
     두지 않는다(상한 문장만, PR #152 추가 리뷰)."""
-    for dim, v in nums(text):
-        if dim == "interval":
-            if r["interval"] and v != r["interval"] and not re.search(r"철분|제산제|우유|다른 약", text):
-                return True
-            continue
-        if CAP.search(text):
+    for v in (int(a) for a in INTERVAL.findall(text)):
+        if r["interval"] and v != r["interval"] and not re.search(r"철분|제산제|우유|다른 약", text):
+            return True
+    for m in COUNT.finditer(text):
+        v = int(m.group(1) or m.group(2))
+        if _is_cap(text, m):  # 그 횟수에 붙은 상한 표현만 (문장 안 다른 곳의 '까지·이내'는 보지 않음)
             if compare("count", v, r) in ("stricter", "looser"):
                 return True
         elif r["fixed"] is not None:

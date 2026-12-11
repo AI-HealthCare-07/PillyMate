@@ -582,6 +582,14 @@ def allergy_rule_medication_ids(allergies: list[str], medications: list[dict]) -
     return {mid for mid, (_, rule) in _allergy_hits(allergies, medications).items() if not rule.notice_only}
 
 
+def _fit_reason(reason: str | None) -> str:
+    """약사 확인 이유를 80자(schema maxLength)에 맞춘다. 이유를 하나씩 넣고, 넘치면 '머리말: 첫 문장' → '머리말'로 줄인다
+    (service._join_reasons). 예전 [:80]은 문장 중간을 잘라 '…약사에게 알려 주세'로 끝났다 (PR #152 추가 리뷰 1번)."""
+    from app.services.guide import service
+
+    return service._join_reasons(service._reason_parts(reason))[: service.REASON_MAX]
+
+
 def allergy_cautions(allergies: list[str], medications: list[dict]) -> dict[int, str]:
     """알레르기 규칙에 맞는 약 → {medication_id: 주의 맨 앞에 넣을 고정 문장}. '확인 못 함' 안내는 주의 문장이 없다."""
     return {
@@ -964,7 +972,7 @@ def assemble(  # noqa: C901
                 "cautions": cautions,
                 "common_side_effects": x.common_side_effects if x else [],
                 "storage": m.get("storage") or (x.storage if x else None),  # 약봉투 보관법이 있으면 그것이 우선
-                "pharmacist_check": {"needed": bool(need), "reason": ((reason or "")[:80] or None) if need else None},
+                "pharmacist_check": {"needed": bool(need), "reason": (_fit_reason(reason) or None) if need else None},
             }
         )
         has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))

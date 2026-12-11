@@ -696,6 +696,8 @@ def _shorter_forms(reason: str) -> list[str]:
     DUR·공식 정보 없음 짧은 문구(약 22자) 뒤에 긴 알레르기 이유가 통째로 빠지던 문제 (PR #88과 합쳐 본 2026-12-03 점검):
     '식약처 DUR 12세 미만 연령 금기예요; 과당불내성: 식약처 허가정보 첨가제에 D-소르비톨액이 있어요.'처럼 줄여서 남긴다.
     """
+    if reason == AS_NEEDED_LIMIT_REASON:
+        return [reason, AS_NEEDED_LIMIT_REASON_SHORT]
     m = _REASON_HEAD.fullmatch(reason)
     if not m:
         return [reason]
@@ -717,7 +719,75 @@ def _join_reasons(parts: list[str]) -> str:
         fit = next((f for f in _shorter_forms(p) if len(REASON_SEP.join([*out, f])) <= REASON_MAX), None)
         if fit and fit not in out:
             out.append(fit)
-    return REASON_SEP.join(out)
+    greedy = REASON_SEP.join(out)
+    # 앞 이유를 통째로 두느라 뒤 코드 이유(알레르기 '확인 못 함'·간격·최대 횟수)가 빠지거나 머리말만('세팔로스포린') 남으면,
+    # 줄일 수 있는 이유를 긴 것부터 한 단계씩 줄여 모두 넣어 본다 (PR #152 추가 리뷰 1번 뒤 점검: 알레르기 둘 + 필요할 때 먹는 약)
+    uniq = list(dict.fromkeys(parts))
+    if len(out) < len(uniq) or _bare_heads(out, uniq):
+        every = _fit_every(uniq)
+        if every is not None and _score(_reason_parts(every), uniq) > _score(out, uniq):
+            return every
+    return greedy
+
+
+def _bare_heads(out: list[str], parts: list[str]) -> int:
+    """'머리말: …' 이유가 머리말만 남은 개수."""
+    heads = {m.group(1).strip() for p in parts if (m := _REASON_HEAD.fullmatch(p))}
+    return sum(o in heads for o in out)
+
+
+def _score(out: list[str], parts: list[str]) -> tuple[int, int, int]:
+    """(빠진 코드 이유가 적을수록, 머리말만 남은 이유가 적을수록, 남은 이유가 많을수록) 좋다."""
+    code_missing = sum(1 for p in parts if _is_code_reason(p) and not any(o in _shorter_forms(p) for o in out))
+    return (-code_missing, -_bare_heads(out, parts), len(out))
+
+
+def _fit_every(parts: list[str]) -> str | None:
+    """코드 이유(줄일 수 있는 이유: '머리말: …', 간격·최대 횟수)를 빼지 않고 80자 안에 넣는다. 안 되면 None.
+
+    ① 줄일 수 있는 이유를 긴 것부터 '머리말: 첫 문장'까지 줄인다. ② 그래도 넘치면 줄일 수 없는 이유(LLM 이유 등)를
+    뒤에서부터 뺀다(첫 이유는 둔다). ③ 그래도 넘치면 머리말만('계란')까지 줄인다.
+    """
+    parts = list(parts)
+    for bare_ok in (False, True):  # False: '머리말: 첫 문장'까지, True: 머리말만까지
+        cur = parts
+        while True:
+            out = _shrink(cur, bare_ok)
+            if out is not None:
+                return out
+            drop = next((k for k in range(len(cur) - 1, 0, -1) if not _is_code_reason(cur[k])), None)
+            if drop is None:
+                break
+            cur = cur[:drop] + cur[drop + 1 :]
+    return None
+
+
+# 코드가 붙이는 이유의 시작 (간격·최대 횟수, 공식 정보 없음, 허가·DUR 연령 금기)
+_CODE_REASON_START = re.compile(
+    r"(?:필요할 때 먹이는 간격|먹이는 간격·하루 최대 횟수|(?:이 약의 )?공식 정보\(연령 금기 등\)|허가사항상 \S+ 미만|식약처 DUR)"
+)
+
+
+def _is_code_reason(part: str) -> bool:
+    """코드 이유인지 (아니면 LLM 이유로 보고, 80자가 넘칠 때 먼저 뺀다).
+    '머리말: …'(알레르기·질환 규칙), 위 고정 문구, 머리말만 남은 모양('계란', '세팔로스포린, 베타락탐': 문장 끝 없음)."""
+    if _REASON_HEAD.fullmatch(part) or _CODE_REASON_START.match(part):
+        return True
+    return len(part) <= 30 and not re.search(r"[요다]\.?$", part)
+
+
+def _shrink(parts: list[str], bare_ok: bool) -> str | None:
+    """가장 긴 이유부터 _shorter_forms의 다음 모양으로 줄여 80자 안에 넣는다 (bare_ok=False면 머리말만 남기지 않음)."""
+    forms = [[f for f in _shorter_forms(p) if bare_ok or f == p or ":" in f or ":" not in p] for p in parts]
+    idx = [0] * len(parts)
+    while True:
+        cur = [f[i] for f, i in zip(forms, idx, strict=True)]
+        if len(REASON_SEP.join(cur)) <= REASON_MAX:
+            return REASON_SEP.join(dict.fromkeys(cur))
+        can = [k for k in range(len(parts)) if idx[k] + 1 < len(forms[k])]
+        if not can:
+            return None
+        idx[max(can, key=lambda k: len(cur[k]))] += 1
 
 
 def drop_inapplicable_age_conditions(guide: dict[str, Any], age_months: int) -> dict[str, Any]:
@@ -890,6 +960,13 @@ def fix_drowsiness_and_driving(guide: dict[str, Any]) -> dict[str, Any]:
 
 
 AS_NEEDED_LIMIT_REASON = "필요할 때 먹이는 간격과 하루 최대 횟수를 약사에게 확인해 주세요."  # 80자 이내
+AS_NEEDED_LIMIT_REASON_SHORT = "먹이는 간격·하루 최대 횟수 확인"  # 다른 이유와 함께 80자 안에 넣을 때 (_shorter_forms)
+# '허가 문장을 확인하지 못했어요' — 계열 알레르기 '확인 못 함' 안내의 첫 문장 (80자에 맞춰 뒷문장이 빠져도 찾는다)
+CLASS_UNCHECKED_FIRST = CLASS_UNCHECKED_WHY.split(".")[0]
+
+
+def _has_as_needed_reason(reason: str) -> bool:
+    return any(r in _reason_parts(reason) for r in (AS_NEEDED_LIMIT_REASON, AS_NEEDED_LIMIT_REASON_SHORT))
 
 
 def require_check_for_as_needed_without_limits(guide: dict[str, Any]) -> dict[str, Any]:
@@ -905,17 +982,10 @@ def require_check_for_as_needed_without_limits(guide: dict[str, Any]) -> dict[st
             continue
         check = card.get("pharmacist_check") or {}
         reason = check.get("reason") or AS_NEEDED_LIMIT_REASON
-        if CLASS_UNCHECKED_WHY in reason and AS_NEEDED_LIMIT_REASON not in reason:
+        if CLASS_UNCHECKED_FIRST in reason and not _has_as_needed_reason(reason):
             # 계열 알레르기 '확인 못 함' 안내(PR #152 리뷰로 새로 붙음)가 간격·최대 횟수 확인 이유를 밀어내지 않게 함께 둔다.
-            # 자리가 모자라면 알레르기 안내를 첫 문장까지 줄인다. 그래도 안 되면 알레르기 안내를 그대로 둔다.
-            reason = next(
-                (
-                    joined
-                    for r in _shorter_forms(reason)[:2]
-                    if len(joined := REASON_SEP.join([r, AS_NEEDED_LIMIT_REASON])) <= REASON_MAX
-                ),
-                reason,
-            )
+            # 알레르기가 둘 이상이면 이유가 '계란: …; 세팔로스포린: …'처럼 여럿이라 이유 하나씩 줄여 넣는다(_join_reasons).
+            reason = _join_reasons([*_reason_parts(reason), AS_NEEDED_LIMIT_REASON])
         card["pharmacist_check"] = {"needed": True, "reason": reason}
     return guide
 
@@ -980,6 +1050,17 @@ def apply_reference_age_taboos(guide: dict[str, Any], taboos: dict[int, LabelAge
 _DRUG_ALLERGY_WORDS = ("알레르기", "과민")
 
 
+def _code_reason_forms(code: str | None) -> set[str]:
+    """코드 이유 문자열 → 최종 이유에 나타날 수 있는 조각 (이유 하나씩, 줄인 모양, 80자로 자른 모양)."""
+    if not code:
+        return set()
+    out = {code, code[:REASON_MAX].strip()}
+    for p in _reason_parts(code):
+        out.update(_shorter_forms(p))
+        out.add(p[:REASON_MAX].strip())
+    return out
+
+
 def drop_unsupported_allergy_reasons(
     guide: dict[str, Any],
     allergies: list[str],
@@ -1008,8 +1089,10 @@ def drop_unsupported_allergy_reasons(
         ref = references.get(mid, "")
         ref_ingredient = ingredient_from_reference(ref)
         code = code_reasons.get(mid)
-        # assemble()이 80자로 자른 첫 이유도 코드 이유로 본다
-        own = {code, code[:REASON_MAX].strip()} if code else set()
+        # 코드 이유는 '계란: …; 세팔로스포린: …'처럼 여러 이유를 이은 것일 수 있다. 하나씩, 그리고 assemble()이
+        # 80자에 맞추며 줄인 모양('머리말: 첫 문장', '머리말')도 코드 이유로 본다 (PR #152 추가 리뷰 1번:
+        # 이은 이유를 나눈 조각을 LLM 이유로 보고 계란 '확인 못 함' 안내를 지웠다)
+        own = _code_reason_forms(code)
 
         def supported(
             part: str, ref: str = ref, ref_ingredient: str | None = ref_ingredient, own: set[str] = own
