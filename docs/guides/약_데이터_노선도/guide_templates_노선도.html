@@ -260,7 +260,7 @@ th,td{padding:6px 6px 6px 0}
 <tr><td><code>006_dermatitis</code></td><td>아토피·피부염 9문장</td><td>LLM</td></tr>
 <tr><td><code>006_conjunctivitis</code></td><td>결막염 7문장</td><td>LLM</td></tr>
 <tr><td><code>006_asthma_rhinitis</code></td><td>천식·알레르기비염 14문장</td><td>LLM</td></tr>
-<tr><td><code>006_hfmd</code></td><td>수족구병 11문장 + 진료 신호 1 (#159)</td><td>LLM</td></tr>
+<tr><td><code>006_hfmd</code></td><td>수족구병 11문장 + 응급실 신호 1(경련) + 진료 신호 1(탈수) (#159)</td><td>LLM</td></tr>
 <tr class="edge"><td><code>006_common</code></td><td>모든 가이드 공통: 위험 신호 9, 나이별 주의 5, 밤·주말 진료 2, 회복 경과 안내 1</td><td>서버</td><td><code>generator.assemble</code>, <code>view.build_age_notes</code></td><td><code>danger</code>·<code>ageNotes</code>·<code>careAccess</code>·<code>life</code></td></tr>
 <tr class="edge"><td><code>006_focus</code></td><td>오늘의 관리 포인트 23개 (질환군별 + 공통 1)</td><td>서버 (점수)</td><td><code>generator.pick_focus_points</code>, <code>build_checklist</code></td><td><code>life</code>·<code>checklist</code></td></tr>
 <tr class="edge"><td><code>007_med_tips</code></td><td>성분 19개 → 약 계열 11개, 계열 팁 17 + 물약 팁 3, 성분 22개 → 약효 배지 낱말</td><td>서버 (성분)</td><td><code>generator.ingredient_classes</code>, <code>rx_tips.guard_rx_tips</code>, <code>drug_efficacy.label_from_ingredient</code>, 화면 <code>efficacy.js</code></td><td><code>medTips</code>, 약효 배지</td></tr>
@@ -302,7 +302,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="fork"><h4>수족구병 <code>hfmd</code></h4>
 <p><b>병명 낱말</b> 수족구·손발입병</p>
 <p>3-4일 지나면 좋아지고 대부분 7-10일 뒤 회복, 차가운 물·음료, 맵고 신 음식 피하기, 비누로 30초 손 씻기(알코올 소독제로는 부족), 물집이 완전히 나을 때까지 등원·등교 쉬기.</p>
-<p class="lim">출처: 「수족구병(손발입병)」, 질병관리청 보도참고자료(2026.8.3.) · 11문장 + 탈수 진료 신호 1</p></div>
+<p class="lim">출처: 「수족구병(손발입병)」, 질병관리청 보도참고자료(2026.8.3.) · 11문장 + 경련 응급실 신호 1 + 탈수 진료 신호 1</p></div>
 </div>
 <p class="small" style="margin-top:16px">등원·외출 칸이 있는 템플릿(감기·장염·결막염·수족구)은 <code>min_months</code>·<code>max_months</code>로 0-83개월에는 어린이집·유치원 문장을, 84-227개월에는 학교 문장을 써요. 칸 이름도 학령기부터 '등교·외출'로 바뀌어요(<code>title_by_band</code>).</p>
 </div>
@@ -389,7 +389,7 @@ th,td{padding:6px 6px 6px 0}
 <div><dt><code>sections[].items[]</code></dt><dd>생활 안내 문장. <code>id</code>·<code>text</code>·<code>source</code>가 기본이에요.</dd></div>
 <div><dt><code>source</code> · <code>sources</code></dt><dd>문장의 출처 열쇠와, 열쇠별 원문 제목·주소. 화면 출처 목록이 여기서 나와요.</dd></div>
 <div><dt><code>source_check</code></dt><dd>원문과 대조한 결과. verified 그대로, revised 원문에 맞게 고침, internal PillyMate 원칙, removed 출처 없음.</dd></div>
-<div><dt><code>needs_review</code></dt><dd>false면 공식 원문과 대조를 마친 문장. 가이드의 '검토 필요 문장 수'로만 세고, 문장을 거르지는 않아요.</dd></div>
+<div><dt><code>needs_review</code></dt><dd>false면 문장 내용과 권고가 공식 원문에 있는 문장. true면 원문에 없는 권고나 위험 신호 칸('바로 응급실'·'진료 필요') 배치를 우리가 정했거나 아직 대조 전인 문장. 가이드의 '검토 필요 문장 수'로만 세고, 문장을 거르지는 않아요.</dd></div>
 <div><dt><code>disabled</code> · <code>TODO_SOURCE</code></dt><dd>출처를 찾을 때까지 가이드에 나오지 않는 문장. 빼낸 문장은 <code>_removed_unverified</code>에 보관해요.</dd></div>
 <div><dt><code>min_months</code> · <code>max_months</code></dt><dd>이 개월 수의 아이에게만 쓰는 문장 (예: 0-83 어린이집·유치원, 84-227 학교).</dd></div>
 <div><dt><code>only_for</code></dt><dd>템플릿 하나를 두 병이 같이 쓸 때, 한쪽 병에만 맞는 문장 (otitis·sinusitis, asthma·rhinitis).</dd></div>

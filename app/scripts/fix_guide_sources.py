@@ -68,12 +68,11 @@ SOURCES: dict[str, dict[str, Any]] = {
     "KDCA_AD_INFO": {"title": "질병관리청 국가건강정보포털 「아토피피부염」", "url": _PORTAL + "6582"},
     "KDCA_EYE": {"title": "질병관리청 국가건강정보포털 「유행각결막염」", "url": _PORTAL + "5270"},
     "MOE_MANUAL_K": {
-        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2·3-3, 부록 유행성각결막염",
+        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」",
         "url": "https://www.moe.go.kr/boardCnts/viewRenew.do?boardID=312&lev=0&statusYN=W&s=moe&m=0301&opType=N&boardSeq=102233",
     },
     "MOE_MANUAL_S": {
-        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2·3-3, "
-        "부록 유행성각결막염 (경상남도교육청 게시)",
+        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 (경상남도교육청 게시)",
         "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148",
     },
     "KDCA_HFMD": {"title": "질병관리청 국가건강정보포털 「수족구병(손발입병)」", "url": _PORTAL + "6768"},
@@ -204,6 +203,8 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "hfmd.daycare": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
     "hfmd.school": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
     "hfmd.dehydration": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    # 경련: 원문은 '즉시 병원 진료', 바로 응급실 칸은 우리가 정해 needs_review True
+    "hfmd.seizure": {"status": R, "source": "KDCA_HFMD", "needs_review": True},
     # --- 피부염 (아토피피부염 예방관리수칙)
     "derm.course.long": {"status": V, "source": "KDCA_AD_INFO"},
     "derm.course.moisturize_basic": {"status": R, "source": "KDCA_AD", "text": "보습과 피부 관리를 꾸준히 해 주세요."},

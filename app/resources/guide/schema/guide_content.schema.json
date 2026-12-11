@@ -506,12 +506,12 @@
         },
         "template_review": {
           "type": "string",
-          "description": "템플릿 의료진 검수 상태"
+          "description": "가이드에 쓴 생활 안내 템플릿의 review_status (공식 원문 대조 상태)"
         },
         "needs_review_count": {
           "type": "integer",
           "minimum": 0,
-          "description": "가이드에 쓰인 문장 중 수치가 있어 의료진 검수가 필요한 것의 수"
+          "description": "가이드에 쓰인 문장 중 needs_review가 true인 것의 수. 템플릿 문장의 needs_review: false = 문장 내용과 권고가 공식 원문(질병관리청·교육부 등)에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정했거나 아직 원문과 대조하지 않음"
         },
         "checks": {
           "type": "array",

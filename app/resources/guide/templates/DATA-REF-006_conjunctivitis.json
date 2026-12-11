@@ -86,7 +86,8 @@
           "needs_review": false,
           "source_check": "revised",
           "min_months": 0,
-          "max_months": 83
+          "max_months": 83,
+          "basis": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2 유행성각결막염: 감염 가능 기간 '발병 후 14일까지'. 부록 유행성각결막염: 관리·통제가 어려운 어린이집·유치원은 완치 시까지 격리 권장"
         },
         {
           "id": "conj.school",
@@ -95,7 +96,8 @@
           "needs_review": false,
           "source_check": "revised",
           "min_months": 84,
-          "max_months": 227
+          "max_months": 227,
+          "basis": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2 유행성각결막염: 감염 가능 기간 '발병 후 14일까지'. 부록 유행성각결막염: 학생은 격리 없이 개인위생수칙 권장, 수영장·목욕탕·학원 등 사람 많은 곳 피하기"
         }
       ]
     }
@@ -109,11 +111,11 @@
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5270"
     },
     "MOE_MANUAL_K": {
-      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2·3-3, 부록 유행성각결막염",
+      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」",
       "url": "https://www.moe.go.kr/boardCnts/viewRenew.do?boardID=312&lev=0&statusYN=W&s=moe&m=0301&opType=N&boardSeq=102233"
     },
     "MOE_MANUAL_S": {
-      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2·3-3, 부록 유행성각결막염 (경상남도교육청 게시)",
+      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 (경상남도교육청 게시)",
       "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148"
     },
     "TODO_SOURCE": {
