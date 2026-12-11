@@ -252,3 +252,16 @@ def test_hospital_procedure_sentences_are_dropped():
         assert unsuitable_for_child(s, 60), s
     for s in ("아이가 숨을 쉬지 않으면 심폐소생술을 시작하세요.", "손을 깨끗이 씻는 기술을 익혀요."):
         assert not unsuitable_for_child(s, 60), s
+
+
+def test_drinking_and_smoking_sentences_are_dropped():
+    """원문 인용 길에서도 '술과 담배' 문장은 아이 보호자에게 내보내지 않는다 (「발치」 '술과 담배는 1주일 이상 삼가십시오')."""
+    from app.services.guide.kdca_home_care import unsuitable_for_child
+
+    for s in (
+        "며칠간은 충분한 휴식을 취하며, 술과 담배는 1주일 이상 삼가십시오.",
+        "추운 날씨에 술을 마시는 것은 피합니다.",
+    ):
+        assert unsuitable_for_child(s, 84), s
+    for s in ("손을 깨끗이 씻는 기술을 익혀요.", "아이가 담배 연기를 맡지 않게 해 주세요."):
+        assert not unsuitable_for_child(s, 84), s

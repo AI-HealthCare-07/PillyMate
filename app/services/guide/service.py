@@ -98,6 +98,7 @@ GROUP_ORDER = [
     "conjunctivitis",
     "asthma_rhinitis",
     "hfmd",
+    "tooth_extraction",
 ]
 SOURCE_KO = {"PRESCRIPTION": "처방전", "PILL_BAG": "약봉투"}
 

@@ -1,0 +1,103 @@
+"""발치 후 생활 안내 템플릿 (DATA-REF-006_tooth_extraction).
+
+처방전 질병분류기호(충치 K02, 맹출장애 K00, 부정교합 K07 등)로는 이를 뽑았는지 알 수 없어,
+보호자가 병명 칸에 '발치'·'이 뽑음'을 적었을 때만 붙인다. 유치 발치(6-7세)와 교정 발치(12-14세)에 같은 관리를 안내한다.
+근거: 질병관리청 국가건강정보포털 「발치」(유치 발치 절이 있음), 「사랑니」(발치 후 주의사항).
+"""
+
+from urllib.parse import urlparse
+
+import pytest
+
+from app.scripts.fix_guide_sources import OFFICIAL_HOSTS
+from app.services.guide import generator, service
+
+TEMPLATE = "DATA-REF-006_tooth_extraction.json"
+MEDS = [
+    {"medication_id": 1, "name": "부루펜시럽", "dose_per_time": 10, "unit": "mL", "daily_count": None,
+     "total_days": 3, "as_needed": True, "usage": "통증 시", "route": "ORAL", "dosage_form": "SYRUP"},
+]  # fmt: skip
+
+
+def _fail(_s: str, _u: str) -> str:
+    raise ValueError("LLM 없이 기본 가이드")
+
+
+def _guide(birth: str, diagnosis: str = "유치 발치", code: str = "K02") -> dict:
+    rx = {"prescription_id": 1, "prescription_date": "2026-12-12", "diagnosis_user_input": diagnosis,
+          "diagnosis_extracted": code}  # fmt: skip
+    return service.generate_guide({"birth_date": birth}, rx, MEDS, references={}, call_llm=_fail)
+
+
+def _items(tpl: dict) -> list[dict]:
+    out = [i for s in tpl["sections"] for i in s["items"]]
+    return out + [w for ws in tpl["extra_warning_signs"].values() for w in ws]
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "expected"),
+    [
+        ("유치 발치", ["tooth_extraction"]),
+        ("교정 때문에 이 뽑음", ["tooth_extraction"]),
+        ("젖니 뽑았어요", ["tooth_extraction"]),
+        ("이 뺐어요", ["tooth_extraction"]),
+        ("충치", []),  # 충치 치료만으로는 이를 뽑았는지 모른다
+        ("이 빼야 한대요", []),  # 아직 뽑지 않았다
+    ],
+)
+def test_diagnosis_words_pick_tooth_extraction(diagnosis: str, expected: list[str]):
+    assert service.disease_groups_of(diagnosis) == expected
+
+
+def test_prescription_code_alone_does_not_pick_extraction():
+    """기호(K02 충치)만으로는 발치 템플릿을 붙이지 않는다."""
+    assert service.disease_groups_for({"diagnosis_user_input": "", "diagnosis_extracted": "K02"}) != [
+        "tooth_extraction"
+    ]
+
+
+def test_every_item_has_official_source_and_is_checked():
+    tpl = generator.load(TEMPLATE)
+    focus = generator.load("DATA-REF-006_focus.json")
+    items = _items(tpl) + focus["groups"]["tooth_extraction"]
+    for it in items:
+        src = tpl["sources"].get(it["source"]) or focus["sources"][it["source"]]
+        assert urlparse(src["url"]).hostname in OFFICIAL_HOSTS, it["id"]
+        assert it["source_check"] in ("verified", "revised"), it["id"]
+        assert it["needs_review"] is False, it["id"]  # 모두 원문에 있는 내용과 권고. 응급실 칸 문장은 없다
+        assert not it.get("disabled"), it["id"]
+    assert all(w.get("basis") for w in tpl["extra_warning_signs"]["see_doctor"])
+    assert "go_to_er" not in tpl["extra_warning_signs"]  # 원문은 '바로 치과'. 응급실 칸은 공통 위험 신호가 맡는다
+
+
+def test_no_drinking_smoking_or_medicine_talk():
+    """원문의 '술과 담배는 1주일 이상 삼가십시오'·'음주와 흡연은 언제부터'는 미성년자 보호자 안내라 넣지 않는다.
+    진통제 미리 먹이기 같은 약 이야기도 넣지 않는다 (약 안내는 DATA-REF-007)."""
+    tpl = generator.load(TEMPLATE)
+    texts = [i["text"] for i in _items(tpl)]
+    texts += [
+        t
+        for f in generator.load("DATA-REF-006_focus.json")["groups"]["tooth_extraction"]
+        for t in [f["why"], *f["actions"], f["check"]]
+    ]
+    for word in ("술", "담배", "음주", "흡연", "진통제", "복용"):
+        assert not any(word in t for t in texts), word
+
+
+@pytest.mark.parametrize("birth", ["2019-06-01", "2013-06-01"])  # 만 7세 유치 발치, 만 13세 교정 발치
+def test_guide_uses_extraction_template(birth: str):
+    guide = _guide(birth, "교정 발치" if birth.startswith("2013") else "유치 발치")
+    assert guide["home_care"]["template_id"] == "DATA-REF-006/tooth_extraction@0.1"
+    assert guide["disease_group"] == "tooth_extraction"
+    home = " ".join(i["text"] for s in guide["home_care"]["sections"] for i in s["items"])
+    assert "거즈" in home and "빨대" in home
+    assert any(f["id"].startswith("extract.focus.") for f in guide["focus_points"])
+    tpl = generator.load(TEMPLATE)
+    dry_socket = next(w["text"] for w in tpl["extra_warning_signs"]["see_doctor"] if w["id"] == "extract.dry_socket")
+    assert dry_socket in guide["warning_signs"]["see_doctor"]
+
+
+def test_painkiller_prescription_still_gets_medicine_tips():
+    """발치 후 진통제(아플 때 먹는 이부프로펜)는 약 안내가 따로 나간다. 생활 안내 템플릿은 약 이야기를 하지 않는다."""
+    tips = {t["template_item_id"] for t in _guide("2019-06-01")["with_this_medicine"]}
+    assert "ibu.interval" in tips

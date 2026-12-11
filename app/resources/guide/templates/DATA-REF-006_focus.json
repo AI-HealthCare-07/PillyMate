@@ -400,6 +400,44 @@
         "source_check": "revised"
       }
     ],
+    "tooth_extraction": [
+      {
+        "id": "extract.focus.bleeding",
+        "title": "피 멈추기",
+        "why": "이를 뽑은 자리에 생긴 피떡이 떨어지면 피가 다시 날 수 있어요.",
+        "actions": [
+          "물고 온 거즈는 약 1시간 30분 동안 그대로 물고, 피나 침은 삼켜요.",
+          "3일 동안은 빨대를 쓰지 않게 해 주세요."
+        ],
+        "check": "피나 침을 뱉지 않고 거즈를 잘 물고 있었나요?",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "피",
+          "출혈"
+        ],
+        "source_check": "revised"
+      },
+      {
+        "id": "extract.focus.swelling",
+        "title": "부기 가라앉히기",
+        "why": "부기는 발치 뒤 2~3일에 가장 심해요.",
+        "actions": [
+          "이를 뽑은 쪽 얼굴에 2~3일 동안 얼음찜질이나 냉찜질을 해 주세요.",
+          "처음 12시간은 부드럽고 차가운 음식을 주세요."
+        ],
+        "check": "이를 뽑은 쪽 얼굴에 냉찜질을 해 줬나요?",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "부",
+          "붓"
+        ],
+        "source_check": "revised"
+      }
+    ],
     "common": [
       {
         "id": "common.focus.observe",
@@ -468,6 +506,10 @@
     "KDCA_HFMD_PRESS": {
       "title": "질병관리청 보도참고자료(2026.8.3.) 「수족구병 유행 지속, 아프면 어린이집·유치원 등원하지 마세요!」",
       "url": "https://www.kdca.go.kr/bbs/kdca/42/308776/download.do"
+    },
+    "KDCA_EXTRACTION": {
+      "title": "질병관리청 국가건강정보포털 「발치」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6702"
     }
   },
   "source_review": {
