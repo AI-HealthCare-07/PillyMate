@@ -1010,8 +1010,9 @@ def assemble(  # noqa: C901
 
     for cls in med_classes:
         for item in tips["classes"].get(cls, []):
-            # 하루 최대 횟수 문장은 필요할 때 먹는 처방에만. 정해진 횟수(하루 3번)로 먹는 처방에 붙으면
-            # 4번까지 먹여도 된다고 읽힐 수 있다 (#159 리뷰). 정해진 처방은 복용법 칸의 처방 숫자를 따른다.
+            # 하루 최대 횟수가 든 해열제 문장(apap·ibu.interval, dexibu.max)은 필요할 때 먹는 처방에만.
+            # 정해진 횟수(하루 3번)로 먹는 처방에 붙으면 상한까지 먹여도 된다고 읽힐 수 있다 (#159 리뷰).
+            # 정해진 처방은 복용법 칸의 처방 숫자를 따른다.
             if item.get("only_as_needed") and not rx_as_needed.get(cls):
                 continue
             add_tip(item)

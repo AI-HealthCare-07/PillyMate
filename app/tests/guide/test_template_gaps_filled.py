@@ -155,3 +155,12 @@ def test_disease_group_falls_back_to_the_prescription_code(name, codes, group):
     assert (service.disease_groups_for(rx) or [None])[0] == group
     if group == "hfmd" and not name:
         assert _guide("", [], codes=codes)["disease_group"] == "hfmd"
+
+
+# 이부프로펜·아세트아미노펜 간격 팁도 하루 최대 횟수가 들어 있어 같은 규칙 (#159 리뷰 확인 3과 같은 종류)
+@pytest.mark.parametrize(("name", "tip"), [("세토펜현탁액", "apap.interval"), ("부루펜시럽", "ibu.interval")])
+def test_antipyretic_interval_tip_only_for_as_needed(name: str, tip: str):
+    fixed = _tip_ids(_guide("감기", [_med(1, name, daily=3)]))
+    prn = {**_med(1, name), "as_needed": True, "daily_count": None, "usage": "열날 때"}
+    assert tip not in fixed
+    assert tip in _tip_ids(_guide("감기", [prn]))
