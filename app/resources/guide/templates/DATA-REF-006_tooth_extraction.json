@@ -42,7 +42,7 @@
   "overrides": [
     "dental_care"
   ],
-  "review_status": "공식 원문 대조 완료 (2026-12-12). needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함. 검수 시트: docs/references/치과 템플릿 원문 대조_2026-12-12.md",
+  "review_status": "병 문서 기준으로 다시 맞춤 (2026-12-12). 근거는 「발치」(유치 발치 절 있음) 먼저, 「발치」에 없는 것만 「사랑니」. needs_review true = 「사랑니」(만 18세 전후 사랑니 발치) 원문이라 아이 발치에 맞는지 임상 판단 필요, 또는 칸 배치를 우리가 정함. 검수 시트: docs/references/치과 템플릿 원문 대조_2026-12-12.md",
   "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
   "sections": [
     {
@@ -65,8 +65,8 @@
         },
         {
           "id": "extract.course.pain",
-          "text": "통증은 대개 1~2일 심했다가 서서히 줄어요.",
-          "source": "KDCA_WISDOM_TOOTH",
+          "text": "발치 뒤 1~2일은 많이 아프거나, 얼굴이 붓고, 입이 잘 안 벌어지거나, 미열이 날 수 있어요.",
+          "source": "KDCA_EXTRACTION",
           "needs_review": false,
           "source_check": "revised"
         }
@@ -88,8 +88,9 @@
           "id": "extract.no_spit",
           "text": "피를 자꾸 뱉으면 피가 계속 날 수 있어요.",
           "source": "KDCA_WISDOM_TOOTH",
-          "needs_review": false,
-          "source_check": "revised"
+          "needs_review": true,
+          "source_check": "revised",
+          "basis": "「사랑니」: '거즈를 뺀 후에도 조금씩 피가 나올 수 있는데 삼키지 않고 자꾸 뱉어내면 출혈이 지속될 수 있습니다.' 「사랑니」는 사랑니(보통 만 18세 전후에 나옴) 발치 이야기라, 아이의 유치·교정 발치에 맞는지 임상 판단 필요"
         },
         {
           "id": "extract.no_straw",
@@ -120,8 +121,8 @@
       "items": [
         {
           "id": "extract.brush",
-          "text": "발치 뒤 1~2일은 이를 뽑은 자리 주변을 피해서 칫솔질하고, 그 뒤에는 그 주변도 부드럽게 닦아 주세요.",
-          "source": "KDCA_WISDOM_TOOTH",
+          "text": "거즈를 뺀 뒤에는 부드럽게 양치질해 주세요.",
+          "source": "KDCA_EXTRACTION",
           "needs_review": false,
           "source_check": "revised"
         }
@@ -149,8 +150,9 @@
           "id": "extract.other_side",
           "text": "1주일 정도는 이를 뽑은 쪽으로 씹지 않게 해 주세요.",
           "source": "KDCA_WISDOM_TOOTH",
-          "needs_review": false,
-          "source_check": "revised"
+          "needs_review": true,
+          "source_check": "revised",
+          "basis": "「사랑니」 발치 후 주의사항: 일주일 정도 수술 부위로 씹는 것을 피함. 「사랑니」는 사랑니(보통 만 18세 전후에 나옴) 발치 이야기라, 아이의 유치·교정 발치에 맞는지 임상 판단 필요"
         }
       ]
     },
@@ -169,8 +171,9 @@
           "id": "extract.pillow",
           "text": "베개를 평소보다 조금 높게 베면 도움이 돼요.",
           "source": "KDCA_WISDOM_TOOTH",
-          "needs_review": false,
-          "source_check": "revised"
+          "needs_review": true,
+          "source_check": "revised",
+          "basis": "「사랑니」 발치 후 주의사항: 베개를 평소보다 높게. 「사랑니」는 사랑니(보통 만 18세 전후에 나옴) 발치 이야기라, 아이의 유치·교정 발치에 맞는지 임상 판단 필요"
         }
       ]
     },
@@ -210,11 +213,11 @@
       },
       {
         "id": "extract.swelling_worse",
-        "text": "3일이 지나도 통증이나 부기가 더 심해지거나 입이 잘 벌어지지 않을 때",
-        "source": "KDCA_WISDOM_TOOTH",
+        "text": "이틀이 지나도 부기와 통증이 계속되거나, 부기가 더 심해질 때",
+        "source": "KDCA_EXTRACTION",
         "needs_review": false,
         "source_check": "revised",
-        "basis": "「사랑니」: '발치 후 3일이 지나도 통증이나 종창(부기)이 증가하거나 개구장애가 지속되는 경우 감염을 의심해야 합니다.' 「발치」 치료 후 관리: '이후에도 부기가 심해지면 치과 진찰을 받는 것이 좋습니다.'"
+        "basis": "「발치」 합병증 11. 감염: '단순 발치 후 처음 생기는 염증 반응은 대부분 약 2일 내에 사라집니다. 하지만 그 이후에도 부기와 통증이 계속되면 감염일 가능성이 있습니다. 이 경우에는 치과를 방문하여 진료를 받고' / 자주하는 질문: '이후에도 부기가 심해지면 치과 진찰을 받는 것이 좋습니다.'"
       },
       {
         "id": "extract.dry_socket",
@@ -222,23 +225,31 @@
         "source": "KDCA_EXTRACTION",
         "needs_review": false,
         "source_check": "revised",
-        "basis": "치료 관련 합병증 및 부작용 12. 건성 발치와: '발치 후 보통 3~5일 후에 나타나는 합병증으로, 발치 부위에서 악취가 나고 심한 통증이 생길 수 있습니다. … 치과를 방문하여 치료를 받아야 합니다.'"
+        "basis": "「발치」 합병증 12. 건성 발치와: '발치 후 보통 3~5일 후에 나타나는 합병증으로, 발치 부위에서 악취가 나고 심한 통증이 생길 수 있습니다. … 치과를 방문하여 치료를 받아야 합니다.'"
+      },
+      {
+        "id": "extract.jaw",
+        "text": "턱이 아프거나 입이 잘 안 벌어지는 게 오래가거나 나아지지 않을 때",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "「발치」 합병증 10. 턱관절의 통증: '증상이 오래 지속되거나 호전되지 않으면 치과의사의 진료를 받는 것이 필요합니다.' 13. 개구 제한: '가까운 치과에서 전문적인 치료를 받습니다.'"
       },
       {
         "id": "extract.pain_despite_medicine",
         "text": "처방받은 약을 먹어도 통증이 심할 때",
         "source": "KDCA_WISDOM_TOOTH",
-        "needs_review": false,
+        "needs_review": true,
         "source_check": "revised",
-        "basis": "「사랑니」: '약을 복용한 뒤에도 통증이 심하면 약속된 날짜 이전이라도 다시 치과를 방문해야 합니다.'"
+        "basis": "「발치」 주의사항: '사랑니 발치 후 치유가 지연되는 경우가 흔하며, 처방받은 약을 모두 복용했음에도 통증이 지속되면 약속된 날짜 전에 병원을 다시 방문하십시오.' 「사랑니」에도 같은 권고. 두 원문 모두 사랑니 발치 이야기라 아이 발치에 맞는지 임상 판단 필요"
       },
       {
         "id": "extract.infection",
         "text": "얼굴이 많이 붓고 입이 잘 안 벌어지거나, 삼키기 어렵고 목 안쪽이 아프면서 오한이나 열이 날 때",
         "source": "KDCA_WISDOM_TOOTH",
-        "needs_review": false,
+        "needs_review": true,
         "source_check": "revised",
-        "basis": "「사랑니」: '발치 후 얼굴이 많이 붓고 입이 잘 안 벌어지거나, 음식물을 삼키기 어렵고, 목 안쪽이 아프면서 오한과 발열 등이 나타날 때는 바로 치과를 방문해야 합니다.' 원문은 '바로 치과'라 응급실 칸이 아니라 진료 칸에 둠"
+        "basis": "「사랑니」: '발치 후 얼굴이 많이 붓고 입이 잘 안 벌어지거나, 음식물을 삼키기 어렵고, 목 안쪽이 아프면서 오한과 발열 등이 나타날 때는 바로 치과를 방문해야 합니다.' 「사랑니」는 사랑니(보통 만 18세 전후에 나옴) 발치 이야기라, 아이의 유치·교정 발치에 맞는지 임상 판단 필요"
       },
       {
         "id": "extract.drug_reaction",

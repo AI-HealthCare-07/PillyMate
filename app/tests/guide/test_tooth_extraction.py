@@ -67,7 +67,15 @@ def test_prescription_code_alone_does_not_pick_extraction():
 
 
 # 원문을 넓혀 쓰거나 칸 배치를 우리가 정한 문장. 사람이 검수 시트로 확인하면 false로 바꾼다
-WIDENED = {"extract.bleeding_er"}
+WIDENED = {
+    "extract.bleeding_er",  # 원문은 '응급 상황'. 응급실 칸 배치는 우리가 정함
+    # 「발치」에 없고 「사랑니」(만 18세 전후 사랑니 발치)에만 있는 것: 아이 발치에 맞는지 임상 판단 필요
+    "extract.no_spit",
+    "extract.other_side",
+    "extract.pillow",
+    "extract.pain_despite_medicine",
+    "extract.infection",
+}
 
 
 def test_every_item_has_official_source_and_is_checked():
@@ -128,3 +136,14 @@ def test_bleeding_again_tells_how_to_bite_gauze_and_when_to_go_to_er():
     assert "받아 온 거즈" in home and "꽉 물어 눌러" in home
     assert "약 30분" not in home
     assert any("치과에 연락이 닿지 않을 때" in w for w in guide["warning_signs"]["go_to_er"])
+
+
+def test_extraction_document_comes_before_wisdom_tooth_document():
+    """「발치」(유치 발치 절 있음)에 있는 내용은 「발치」를 근거로. 「사랑니」만 근거인 문장은 모두 검수 필요."""
+    tpl = generator.load(TEMPLATE)
+    for it in _items(tpl):
+        if it["source"] == "KDCA_WISDOM_TOOTH":
+            assert it["needs_review"] is True, it["id"]
+    by_id = {i["id"]: i for i in _items(tpl)}
+    for i in ("extract.course.pain", "extract.brush", "extract.swelling_worse", "extract.jaw"):
+        assert by_id[i]["source"] == "KDCA_EXTRACTION", i
