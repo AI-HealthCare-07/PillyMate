@@ -11,6 +11,9 @@
     removed   공식 출처를 찾지 못함 → 가이드에 나오지 않게 함
 - removed 처리: 생활 안내(sections[].items)는 disabled로 끄고,
   위험 신호·나이별 주의·약 팁·관리 포인트는 목록에서 빼서 _removed_unverified에 보관한다.
+- 템플릿이 기록이다: 이미 source_check가 붙은 문장은 건드리지 않는다. 처음 점검(11-24) 뒤 원문을 다시 보고
+  템플릿을 직접 고친 문장이 많아, ITEM_FIXES로 덮으면 되돌아간다. 결정(ITEM_FIXES)은 source_check가 없는 새 문장에만 쓴다.
+  파일의 sources·source_review도 그대로 두고, 빠진 출처 키만 SOURCES에서 채운다.
 
 실행 (저장소 루트에서)
     uv run python -m app.scripts.fix_guide_sources            # 바뀔 내용만 보기
@@ -42,6 +45,9 @@ OFFICIAL_HOSTS = {
     "moe.go.kr",
     "www.moe.go.kr",
     "www.gne.go.kr",  # 교육부 매뉴얼 초·중·고용은 교육부 누리집에 게시물이 없어 경상남도교육청 게시본을 쓴다
+    # 국립중앙의료원 중앙응급의료센터 응급의료포털. 출처가 아니라 밤 진료 안내(care.moonlight_about)의 '문 연 곳 찾기' 링크
+    "www.e-gen.or.kr",
+    "jkma.org",  # 대한의사협회지: 대한이과학회 2014 소아 중이염 진료지침(KSO_OM_2014) 게재본 (국내 학회 진료지침)
 }
 
 _PORTAL = (
@@ -423,8 +429,14 @@ def host_ok(url: str | None) -> bool:
 
 def apply_fix(item: dict[str, Any], log: list[dict[str, Any]], fname: str) -> bool:
     """문장 하나에 결정을 적용한다. 남겨 두면 True, 목록에서 뺄 것이면 False."""
-    fix = ITEM_FIXES.get(item["id"])
     old_source = item.get("source")
+    if item.get("source_check"):  # 이미 점검한 문장: 템플릿이 기록이라 그대로 둔다
+        status = item["source_check"]
+        log.append(
+            {"file": fname, "id": item["id"], "status": status, "old_source": old_source, "new_source": old_source}
+        )
+        return status != X
+    fix = ITEM_FIXES.get(item["id"])
     if fix is None:
         # 결정이 없는 문장: 출처가 공식이면 check, 아니면 제거
         src = SOURCES.get(old_source or "")
@@ -502,7 +514,7 @@ def process(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
         if fname == path.name:
             for sec in data.get("sections", []):
                 ids = [x["id"] for x in sec["items"]]
-                if sec["key"] == sec_key and new["id"] not in ids:
+                if sec["key"] == sec_key and new["id"] not in ids and not has_id(data, new["id"]):
                     sec["items"].insert(ids.index(after_id) + 1 if after_id in ids else len(ids), dict(new))
                     log.append(
                         {
@@ -517,7 +529,7 @@ def process(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
         signs = data.get(block)
         if isinstance(signs, dict):
             for item_id, (src, dst) in MOVES.items():
-                hit = [x for x in signs.get(src, []) if x.get("id") == item_id]
+                hit = [x for x in signs.get(src, []) if x.get("id") == item_id and not x.get("source_check")]
                 if hit:
                     signs[src] = [x for x in signs[src] if x.get("id") != item_id]
                     signs.setdefault(dst, []).extend(hit)
@@ -525,14 +537,22 @@ def process(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
     data = walk(data, path.name, log, removed)
     if removed:
         data["_removed_unverified"] = removed
-    keys = sorted(used_sources(data, set()))
-    data["sources"] = {k: {"title": SOURCES[k]["title"], "url": SOURCES[k]["url"]} for k in keys}
-    data["source_review"] = {
-        "date": REVIEW_DATE,
-        "rule": "공식 원문(질병관리청·식약처 등)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check에 표시. "
-        "removed는 출처를 찾을 때까지 가이드에 나오지 않음.",
-    }
+    # 파일에 있는 출처는 그대로 두고(제목을 원문에 맞게 고친 것이 있다), 쓰는데 빠진 키만 SOURCES에서 채운다
+    sources = dict(data.get("sources") or {})
+    for k in sorted(used_sources(data, set()) - set(sources)):
+        if k in SOURCES:
+            sources[k] = {"title": SOURCES[k]["title"], "url": SOURCES[k]["url"]}
+    data["sources"] = sources
     return data
+
+
+def has_id(node: Any, item_id: str) -> bool:
+    """파일 어디에든(_removed_unverified 포함) 이 id의 문장이 있는지. 뺀 문장을 NEW_ITEMS가 다시 넣지 않게."""
+    if isinstance(node, dict):
+        return node.get("id") == item_id or any(has_id(v, item_id) for v in node.values())
+    if isinstance(node, list):
+        return any(has_id(x, item_id) for x in node)
+    return False
 
 
 def main() -> int:  # noqa: C901
@@ -557,7 +577,7 @@ def main() -> int:  # noqa: C901
         for url in bad_urls(data, []):
             problems.append(f"{path.name}: 공식이 아닌 주소가 남아 있어요 {url}")
         for key in used_sources(data, set()):
-            if key not in SOURCES:
+            if key not in data["sources"]:
                 problems.append(f"{path.name}: 목록에 없는 출처 키 {key}")
     if problems:
         print("\n".join(problems), file=sys.stderr)
@@ -587,9 +607,11 @@ def main() -> int:  # noqa: C901
         args.report.write_text(report + "\n", encoding="utf-8")
 
     if args.write:
-        for path, data in results.items():
-            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(f"\n{len(results)}개 파일에 반영했어요: {args.dir}")
+        # 내용이 바뀐 파일만 쓴다 (손으로 맞춘 줄바꿈을 json.dumps 모양으로 바꾸지 않게)
+        changed = [p for p, d in results.items() if d != json.loads(p.read_text(encoding="utf-8"))]
+        for path in changed:
+            path.write_text(json.dumps(results[path], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"\n{len(changed)}개 파일에 반영했어요: {args.dir}")
     else:
         print("\n미리보기만 했어요. 반영하려면 --write를 붙여 다시 실행하세요.")
     return 0
