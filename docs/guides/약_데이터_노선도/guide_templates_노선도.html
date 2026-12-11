@@ -193,7 +193,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="g5 in">
 <div class="box"><span class="n">① 병명·처방 확정</span><span class="d">보호자가 S-04에서 확정한 병명과 약</span><span class="d f">diagnosis_user_input</span><span class="d">예: "감기, 중이염"</span></div>
 <div class="ra"><em>병명 글자</em><i></i></div>
-<div class="box"><span class="n">② 질환군 고르기</span><span class="d">각 템플릿의 병명 낱말과 비교</span><span class="d f">service.disease_groups_of</span><span class="d">맞는 게 없으면 other</span></div>
+<div class="box"><span class="n">② 질환군 고르기</span><span class="d">각 템플릿의 병명 낱말과 비교</span><span class="d f">service.disease_groups_for</span><span class="d">병명 칸에 없으면 처방 기호의 쉬운 병명으로, 그래도 없으면 other</span></div>
 <div class="ra"><em>질환군 1개</em><i></i></div>
 <div class="box"><span class="n">③ 가이드 만들기</span><span class="d">질환군 템플릿 + 공통 파일을 읽어 조립</span><span class="d f">generator.generate → assemble</span><span class="d">LLM은 문장 id만 골라요</span></div>
 </div>
@@ -273,7 +273,7 @@ th,td{padding:6px 6px 6px 0}
 <section class="band alt" id="groups">
 <div class="wrap">
 <h2>질환군 템플릿 7개</h2>
-<p class="lead">보호자가 적은 병명에 아래 낱말이 있으면 그 질환군이 돼요. 여러 개가 맞으면 병명에 먼저 나온 질환군 하나를 써요. 칸 이름은 템플릿마다 조금씩 달라요.</p>
+<p class="lead">보호자가 적은 병명에 아래 낱말이 있으면 그 질환군이 돼요. 맞는 게 없으면 처방 기호의 쉬운 병명(예: B084 → 수족구병)으로 한 번 더 찾아요. 여러 개가 맞으면 병명에 먼저 나온 질환군 하나를 써요. 칸 이름은 템플릿마다 조금씩 달라요.</p>
 <div class="forks">
 <div class="fork"><h4>감기·기관지염 <code>cold_bronchitis</code></h4>
 <p><b>병명 낱말</b> 감기·코감기·목감기·기침감기·기관지염·편도염·독감</p>
@@ -408,7 +408,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="cardx">
 <h3>내용</h3>
 <ul class="pts">
-<li><b>질환군은 병명 글자로만 정해요</b>같은 질병분류기호라도 보호자가 적은 병명에 낱말이 없으면 other로 가요</li>
+<li><b>질환군은 병명 글자로 정해요</b>보호자가 적은 병명이 먼저이고, 맞는 게 없으면 처방 기호의 쉬운 병명 글자를 봐요. 쉬운 병명 표에 없는 기호는 짐작하지 않고 other로 가요</li>
 <li><b>질환군은 하나만 써요</b>"감기, 중이염"이면 먼저 나온 감기 템플릿만 써요. 여러 질환군을 함께 보여 주기는 다음 단계예요</li>
 <li><b>결막염은 감염성 눈병 기준이에요</b>알레르기 결막염 문장은 아직 없어요</li>
 <li><b>수족구 등원 기준</b>질병관리청 보도참고자료의 '물집이 완전히 나을 때까지'를 따랐어요. 교육부 매뉴얼은 '수포 발생 후 6일간 또는 가피가 생길 때까지'로 적어요</li>

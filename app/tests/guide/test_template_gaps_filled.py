@@ -136,3 +136,22 @@ def test_enteritis_with_abdominal_pain_shows_the_shared_sign_once():
         i["text"] for i in TABLE["diseases"]["enteritis"]["warning_signs"]["go_to_er"] if i["id"] == "ent.belly_pain"
     )
     assert er.count(text) == 1
+
+
+# #159 리뷰 확인 2: 처방전에 B084만 있고 병명 칸이 비면 수족구 안내가 붙지 않았다
+@pytest.mark.parametrize(
+    ("name", "codes", "group"),
+    [
+        ("", "B084", "hfmd"),
+        (None, "B0840", "hfmd"),  # 표에 없는 하위 코드는 위 코드 이름을 물려받는다
+        ("열이 나요", "B084", "hfmd"),  # 보호자 입력에 맞는 질환군이 없으면 기호로
+        ("중이염", "B084", "otitis_sinusitis"),  # 보호자 입력이 먼저
+        ("", "Z29", None),  # 쉬운 병명 표에 없는 코드는 짐작하지 않는다
+        ("", None, None),
+    ],
+)
+def test_disease_group_falls_back_to_the_prescription_code(name, codes, group):
+    rx = {"diagnosis_user_input": name, "diagnosis_extracted": codes}
+    assert (service.disease_groups_for(rx) or [None])[0] == group
+    if group == "hfmd" and not name:
+        assert _guide("", [], codes=codes)["disease_group"] == "hfmd"

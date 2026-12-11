@@ -288,10 +288,11 @@ def test_warning_signs_do_not_depend_on_llm_picks_or_symptoms(name: str | None, 
 
 
 def test_kdca_see_doctor_pick_is_extra_not_the_warning_card():
-    # 병명 없이 질병분류기호만 있으면(J30) 질병관리청 원문 후보를 쓰고, 그 후보에 see_doctor가 있다.
-    # LLM이 1개를 골라도 생활 안내에만 들어가고, 위험 신호 카드는 고르지 않았을 때와 같다
-    picked = _guide_with(None, "J30", "콧물이 나요", _llm_picks(True), "2023-06-01")
-    none = _guide_with(None, "J30", "콧물이 나요", _llm_picks(False), "2023-06-01")
+    # 병명 없이 질병분류기호만 있으면(J300) 질병관리청 원문 후보를 쓰고, 그 후보에 see_doctor가 있다.
+    # LLM이 1개를 골라도 생활 안내에만 들어가고, 위험 신호 카드는 고르지 않았을 때와 같다.
+    # J30은 쉬운 병명('알레르기 비염')으로 천식·비염 템플릿을 쓰므로, 쉬운 병명을 물려받지 않는 J300으로 원문 길을 본다
+    picked = _guide_with(None, "J300", "콧물이 나요", _llm_picks(True), "2023-06-01")
+    none = _guide_with(None, "J300", "콧물이 나요", _llm_picks(False), "2023-06-01")
     assert picked["home_care"]["template_id"].startswith("KDCA-")
     life = {s["key"]: s["items"] for s in picked["home_care"]["sections"]}
     assert len(life.get("see_doctor", [])) == 1

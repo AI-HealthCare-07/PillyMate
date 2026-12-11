@@ -6,7 +6,8 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 - route·dosage_form: DB 코드값(ORAL, SYRUP …) → 가이드 스키마의 한글 값(내복, 시럽 …)
 - ingredient(성분 key): 같은 제품으로 찾은 허가 품목의 성분이 2개 이상이면 복합 key (permit_combination_ingredient).
   아니면 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None). 처방전 원래 이름(name_on_prescription)도 함께 본다.
-- disease_group(질환군): 보호자가 입력한 병명(diagnosis_user_input)을 템플릿의 match_user_input과 비교해 정한다
+- disease_group(질환군): 보호자가 입력한 병명(diagnosis_user_input)을 템플릿의 match_user_input과 비교해 정한다.
+  병명 칸이 비었거나 맞는 질환군이 없으면 처방 질병분류기호의 쉬운 병명(diagnosis_code_names, 검수한 45개 표)으로 같은 비교를 한다
 - record(생성 근거): 처방의 문서 종류·날짜·기관·질병분류기호로 만든다 (record_of). LLM에는 보내지 않는다.
 """
 
@@ -18,6 +19,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from app.services.diagnosis_code_names import diagnosis_code_names
 from app.services.guide.allergy_class_label import CLASS_UNCHECKED_WHY, apply_label_followups
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.drug_reference import build_references_with_report
@@ -280,6 +282,19 @@ def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
     return [g for _, g in sorted(found)]
 
 
+def disease_groups_for(prescription: dict[str, Any]) -> list[str]:
+    """질환군: 보호자 입력 병명이 먼저, 맞는 질환군이 없으면 처방 질병분류기호의 쉬운 병명으로.
+
+    #159 리뷰: 처방전에 B084만 있고 병명 칸이 비면 수족구 템플릿이 붙지 않고 '기타'가 됐다.
+    쉬운 병명은 검수한 표(kcd_easy_names.json)에 있는 코드만 있고, 없으면 짐작하지 않는다.
+    """
+    groups = disease_groups_of(prescription.get("diagnosis_user_input"))
+    if groups:
+        return groups
+    names = [n.easy_name for n in diagnosis_code_names(prescription.get("diagnosis_extracted")) if n.easy_name]
+    return disease_groups_of(", ".join(names))
+
+
 def generate_guide(
     child: dict[str, Any],
     prescription: dict[str, Any],
@@ -298,7 +313,7 @@ def generate_guide(
     call_llm     : 테스트용. 비우면 Claude Haiku를 부른다.
     record       : 생성 근거. 비우면 record_of(prescription)로 만든다.
     """
-    groups = disease_groups_of(prescription.get("diagnosis_user_input"))
+    groups = disease_groups_for(prescription)
     llm_label = "LLM"
     if call_llm is None:
         from app.services.guide.llm_client import LLM_LABEL, call_haiku  # 키가 필요할 때만 불러온다
