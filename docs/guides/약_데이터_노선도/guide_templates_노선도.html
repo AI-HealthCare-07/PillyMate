@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>가이드 템플릿(DATA-REF) 노선도</title>
+<meta name="claude:search" content="A subway-map style explainer of the ten care-guide template files: which disease group each life-care template covers, which shared files every guide reads, which code reads each file and which screen section it fills, field glossary and caveats.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a plain explainer for teammates who are new to this code, easy words
+   IDEA a subway map: overview chart on top, then each line drawn vertically with a card per station saying what happens there
+   PICTURE the overview arrow chart on deep green, then vertical rails with station dots and interchange squares
+   COLOUR deep green ground and rail, lime / coral / sky for the three lines that use the file; white pages below
+   TYPE Inter Tight + IBM Plex Sans KR for titles, Inter + IBM Plex Sans KR for text, monospace for file names
+   LAYOUT title and figures, overview chart (three columns), then one band per line with its stations; below 600px everything is one column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1513);--ink:light-dark(#10201c,#e9f1ee);--mute:light-dark(#4c5f59,#a8bbb5);--rule:light-dark(#d9e3df,#2a3a35);--soft:light-dark(#f1f7f4,#15211e);--g:light-dark(#00463c,#00352d);--rail:light-dark(#00463c,#5fae9c);--on:#ffffff;--onm:#cfe6dd;--l1:#c8f04a;--l2:#ff8a73;--l3:#7cc4ff;--dk:#0a2420;--k1:light-dark(#5b8f00,#c8f04a);--k2:light-dark(#d4553e,#ff8a73);--k3:light-dark(#2a7bc8,#7cc4ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.65 Inter,"IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight","IBM Plex Sans KR",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.2;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700;margin-bottom:10px}
+h3{font-size:19px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+code,.f{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;overflow-wrap:anywhere}
+.band{padding-block:clamp(30px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--g);color:var(--on)}
+.lede{font-size:18px;color:var(--onm);margin:14px 0 22px;max-width:64ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));border-top:1px solid rgba(255,255,255,.25);border-bottom:1px solid rgba(255,255,255,.25);margin-bottom:36px}
+.figs div{padding:12px 16px 12px 0}
+.figs b{display:block;font:700 clamp(26px,3.4vw,36px)/1.1 "Inter Tight",sans-serif;white-space:nowrap}
+.figs span{font-size:14px;color:var(--onm)}
+.g5{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr) 64px minmax(0,1fr)}
+.in{align-items:center}
+.box{border:2px solid rgba(255,255,255,.55);border-radius:14px;padding:14px 16px;text-align:center;background:rgba(255,255,255,.05)}
+.box .n{display:block;font-weight:700;font-size:17px;line-height:1.3}
+.box .d{display:block;font-size:14px;color:var(--onm);margin-top:4px}
+.box .f{font-size:13px}
+.stack{display:grid;gap:12px}
+.dash{border-style:dashed}
+.chip{display:inline-block;font-size:13px;font-weight:700;padding:1px 10px;border-radius:99px;margin-top:8px;white-space:nowrap}
+.todo{border:1.5px dashed var(--onm);color:var(--onm)}
+.rev{border:1.5px solid var(--on);color:var(--on)}
+.done{background:var(--l1);color:var(--dk)}
+.hub{background:var(--on);color:var(--dk);border:4px solid var(--on);box-shadow:0 0 0 5px var(--g),0 0 0 9px var(--on)}
+.hub .n{font-size:20px}
+.hub .d{color:#3c5a52}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 10px;border-radius:99px;background:var(--g);color:#fff;margin-bottom:6px}
+.ra{position:relative;height:60px}
+.ra i{position:absolute;left:4px;right:14px;top:calc(50% - 2px);height:4px;background:var(--on)}
+.ra i::after{content:"";position:absolute;right:-14px;top:-8px;border:10px solid transparent;border-left:14px solid var(--on);border-right:0}
+.ra em{position:absolute;left:0;right:0;bottom:calc(50% + 6px);font-style:normal;font-size:13px;text-align:center;color:var(--onm)}
+.junc{height:70px}
+.junc>div{position:relative;--c:var(--on)}
+.tri .c1{--c:var(--l1)}.tri .c3{--c:var(--l2)}.tri .c5{--c:var(--l3)}
+.bar{position:absolute;top:28px;height:4px;left:0;right:0;background:var(--on)}
+.c1 .bar{left:calc(50% - 2px)}.c5 .bar{right:calc(50% - 2px)}
+.trunk,.up{position:absolute;left:calc(50% - 2px);top:0;height:32px;width:4px;background:var(--on)}
+.down{position:relative;height:48px}
+.junc .down{position:absolute;left:0;right:0;top:30px;height:40px}
+.down::before{content:"";position:absolute;left:calc(50% - 2px);top:0;bottom:12px;width:4px;background:var(--c)}
+.down::after{content:"";position:absolute;left:calc(50% - 10px);bottom:0;border:10px solid transparent;border-top:14px solid var(--c);border-bottom:0}
+.down.dashed::before{background:repeating-linear-gradient(to bottom,var(--c) 0 7px,transparent 7px 13px)}
+.down em{position:absolute;left:calc(50% + 14px);top:10px;font-style:normal;font-size:13px;color:var(--onm);white-space:nowrap}
+.col{--c:var(--on)}
+.col.a{--c:var(--l1)}.col.b{--c:var(--l2)}.col.c{--c:var(--l3)}
+.lnbox{border:3px solid var(--c);background:rgba(255,255,255,.04)}
+.pill{display:inline-block;padding:2px 12px;border-radius:99px;background:var(--c);color:var(--dk);font-weight:700;font-size:15px;margin-bottom:8px}
+.mid{border-style:dashed;border-color:var(--c)}
+.use{background:var(--c);color:var(--dk);border:0;text-align:left}
+.use .n{font-size:16px}
+.use small{display:block;font-size:13px;color:#24443c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.use ol,.use ul{margin:6px 0 0;padding:0;list-style:none;counter-reset:u}
+.use li{padding:7px 0;border-top:1px solid rgba(10,36,32,.18)}
+.use li:first-child{border-top:0;padding-top:2px}
+.use li b{display:block;font-size:15px;line-height:1.35}
+.use ol li b::before{counter-increment:u;content:counter(u) ". "}
+.split{display:none;text-align:center;font-weight:700;margin:10px 0}
+.note{margin-top:24px;font-size:14px;color:var(--onm)}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.jump a{color:var(--dk);background:var(--on);border-radius:99px;padding:6px 14px;font-weight:600;font-size:15px;text-decoration:none}
+.lead{font-size:17px;color:var(--mute);margin-bottom:26px}
+.line{list-style:none;margin:0;padding:0;position:relative;--c:var(--rail)}
+.line::before{content:"";position:absolute;left:13px;top:14px;bottom:24px;width:6px;border-radius:3px;background:var(--c)}
+.line.a{--c:var(--k1)}.line.c{--c:var(--k3)}.line.b{--c:var(--k2)}
+.stn{position:relative;padding:0 0 30px 54px}
+.stn::before{content:"";position:absolute;left:2px;top:2px;width:28px;height:28px;border-radius:50%;background:var(--bg);border:6px solid var(--c);box-sizing:border-box}
+.stn.x::before{border-radius:8px;width:32px;height:32px;left:0;top:0;background:var(--c);box-shadow:inset 0 0 0 6px var(--bg)}
+.stn.end::before{border-radius:6px;background:var(--c)}
+.no{display:inline-block;font:700 13px/1 "Inter Tight",sans-serif;color:var(--c);margin-bottom:4px}
+.kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 16px;margin:10px 0 0;font-size:15.5px}
+.kv dt{color:var(--mute);font-weight:600}
+.kv dd{margin:0}
+.card{border:1px solid var(--rule);border-radius:12px;padding:16px 18px;background:var(--bg)}
+.ex{margin-top:12px;background:var(--soft);border:1px solid var(--rule);border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.55;overflow-x:auto;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.exl{display:block;font-size:13px;color:var(--mute);margin-top:12px;font-weight:600}
+.cmd{margin-top:8px;background:var(--g);color:#e6f5c8;border-radius:10px;padding:10px 14px;font-size:13.5px;overflow-x:auto;white-space:pre;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.forks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.fork{border:1px solid var(--rule);border-top:5px solid var(--rail);border-radius:12px;padding:14px 16px;background:var(--bg);font-size:15px}
+.fork h4{margin:0 0 6px;font-size:16px;line-height:1.3}
+.fork p{margin:0 0 8px}
+.fork .lim{color:var(--mute);font-size:14px;margin:0}
+.st3{display:inline-block;font-size:13px;font-weight:700;padding:1px 10px;border-radius:99px;white-space:nowrap}
+.st3.t{border:1.5px dashed var(--mute);color:var(--mute)}
+.st3.r{border:1.5px solid var(--ink)}
+.st3.d{background:var(--g);color:#fff}
+.alt{background:var(--soft)}
+.alt .stn::before{background:var(--soft)}
+.alt .stn.x::before{box-shadow:inset 0 0 0 6px var(--soft)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px);align-items:start}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+.m{text-align:center;font-weight:700;white-space:nowrap}
+.foot{font-size:14px;color:var(--mute);margin-top:8px}
+.gl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;margin:0}
+.gl div{padding:12px 0;border-bottom:1px solid var(--rule)}
+.gl dt{font-weight:700}
+.gl dd{margin:2px 0 0;color:var(--mute);font-size:15px}
+.refstat{margin-top:10px;background:var(--bg);border:1px solid var(--rule);border-radius:14px;padding:clamp(18px,3vw,28px)}
+.rs{display:grid;grid-template-columns:8em minmax(0,1fr);gap:12px;align-items:center;margin:10px 0}
+.rl{font-weight:600;font-size:15px}
+.stackbar{display:flex;height:38px;border-radius:9px;overflow:hidden;font-size:13.5px;font-weight:700}
+.stackbar span{display:flex;align-items:center;padding:0 8px;white-space:nowrap;overflow:hidden;min-width:0}
+.stackbar .s1{background:var(--g);color:#fff}.stackbar .s2{background:var(--l1);color:#0a2420}.stackbar .s3{background:var(--l3);color:#0a2420}.stackbar .s4{background:var(--rule)}.stackbar .s5{background:var(--l2);color:#0a2420}
+.small{font-size:14px;color:var(--mute)}
+.pts{margin:14px 0 0;padding-left:20px}
+.pts li{margin-bottom:10px;font-size:15.5px}
+.pts b{display:block}
+@media(max-width:900px){.rs{grid-template-columns:minmax(0,1fr);gap:4px}.g5{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr) 40px minmax(0,1fr)}.ra em{display:none}.forks{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+.g5{grid-template-columns:minmax(0,1fr)}
+.ra{height:48px}
+.ra i{left:calc(50% - 2px);right:auto;top:0;bottom:14px;width:4px;height:auto}
+.ra i::after{right:auto;left:-8px;top:auto;bottom:-14px;border:10px solid transparent;border-top:14px solid var(--on);border-bottom:0}
+.ra em{display:block;left:calc(50% + 14px);right:auto;bottom:auto;top:12px;text-align:left}
+.junc,.gap{display:none}
+.split{display:block}
+.col{margin-bottom:22px}
+.kv{grid-template-columns:minmax(0,1fr);gap:0}
+.kv dd{margin-bottom:8px}
+.stn{padding-left:46px}
+.gl{grid-template-columns:minmax(0,1fr)}
+table{font-size:13px}
+th,td{padding:6px 6px 6px 0}
+}
+
+.tbl{width:100%;border-collapse:collapse;font-size:15px}
+.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+.tbl th{font-size:13px;color:var(--mute);font-weight:600}
+.tbl td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl tr.edge td{background:var(--soft)}
+.tbl a,.cardx a{color:inherit}
+.tag2{display:inline-block;font-size:12.5px;font-weight:700;border-radius:6px;padding:1px 7px;background:var(--l1);color:#0a2420;white-space:nowrap}
+.tag2.no{background:var(--rule);color:var(--mute)}
+.funnel{display:grid;gap:8px;margin:8px 0 22px}
+.fn{display:grid;grid-template-columns:minmax(0,1fr) 11em;align-items:center;gap:14px}
+.fn .bar{height:44px;border-radius:9px;background:var(--g);color:#fff;display:flex;align-items:center;padding:0 14px;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;min-width:0}
+.fn .bar.l1{background:var(--l1);color:#0a2420}.fn .bar.l3{background:var(--l3);color:#0a2420}.fn .bar.nn{background:var(--rule);color:var(--ink)}
+.fn .why{font-size:14px;color:var(--mute)}
+.scroll{overflow-x:auto}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.cardx{border:1px solid var(--rule);border-radius:14px;padding:18px 20px;background:var(--bg)}
+.cardx h3{margin-top:0}
+.small{font-size:14px;color:var(--mute)}
+.pts{margin:0;padding-left:20px}.pts li{margin-bottom:10px;font-size:15.5px}.pts b{display:block}
+.stackbar .s4{color:var(--ink)}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}.fn{grid-template-columns:minmax(0,1fr)}}
+
+</style>
+</head>
+<body>
+<header class="band top">
+<div class="wrap">
+<h1>가이드 템플릿 노선도</h1>
+<p class="lede"><code>app/resources/guide/templates/</code>의 <b>DATA-REF 파일 10개</b>는 복약 가이드에 들어가는 생활 안내·위험 신호·약 팁 문장을 미리 써 둔 표예요. 가이드를 만들 때 LLM은 이 문장들 중에서 <b>고르기만</b> 하고, 위험 신호·나이별 주의·약 팁은 <b>서버가 그대로</b> 붙여요. 문장마다 질병관리청·식약처 같은 공식 원문 출처가 붙어 있어요.</p>
+<div class="figs">
+<div><b>10개</b><span>템플릿 파일 (006 9개 · 007 · 008)</span></div>
+<div><b>7개</b><span>질환군 생활 안내 템플릿</span></div>
+<div><b>74문장</b><span>질환군 생활 안내 (켜진 것)</span></div>
+<div><b>23개</b><span>오늘의 관리 포인트</span></div>
+<div><b>29문장</b><span>병별 위험 신호 (8개 병)</span></div>
+</div>
+
+<div role="img" aria-label="보호자가 적은 병명으로 질환군을 고르고, 가이드 생성기가 템플릿 파일을 읽어 가이드 JSON을 만든다. 가이드 JSON은 화면 형식으로 바뀌어 생활 습관 칸, 위험 신호와 나이별 주의 칸, 약 팁과 체크리스트 칸 세 갈래로 나간다">
+<p class="split" style="margin-top:0">▼ ①은 보호자, ②·③은 서버가 해요. 템플릿 파일은 서버가 실행 중에 바꾸지 않아요</p>
+<div class="g5 in">
+<div class="box"><span class="n">① 병명·처방 확정</span><span class="d">보호자가 S-04에서 확정한 병명과 약</span><span class="d f">diagnosis_user_input</span><span class="d">예: "감기, 중이염"</span></div>
+<div class="ra"><em>병명 글자</em><i></i></div>
+<div class="box"><span class="n">② 질환군 고르기</span><span class="d">각 템플릿의 병명 낱말과 비교</span><span class="d f">service.disease_groups_of</span><span class="d">맞는 게 없으면 other</span></div>
+<div class="ra"><em>질환군 1개</em><i></i></div>
+<div class="box"><span class="n">③ 가이드 만들기</span><span class="d">질환군 템플릿 + 공통 파일을 읽어 조립</span><span class="d f">generator.generate → assemble</span><span class="d">LLM은 문장 id만 골라요</span></div>
+</div>
+<div class="g5"><div class="gap"></div><div class="gap"></div><div class="gap"></div><div class="gap"></div><div class="down"><em>가이드 JSON</em></div></div>
+<div class="g5">
+<div class="gap"></div><div class="gap"></div><div class="gap"></div><div class="gap"></div>
+<div class="box hub"><span class="tag">갈아타는 역</span><span class="n">④ 가이드 JSON → 화면 형식</span><span class="d f">guide_content → view.to_view</span></div>
+</div>
+<div class="g5 junc tri" aria-hidden="true">
+<div class="c1"><span class="bar"></span><span class="down"></span></div>
+<div class="c2"><span class="bar"></span></div>
+<div class="c3"><span class="bar"></span><span class="down"></span></div>
+<div class="c4"><span class="bar"></span></div>
+<div class="c5"><span class="trunk"></span><span class="bar"></span><span class="down"></span></div>
+</div>
+<p class="split">▼ 화면에서 세 갈래로 나뉘어요</p>
+<div class="g5">
+<div class="col a">
+<div class="box lnbox"><span class="pill">갈래 1 · 생활 습관</span><span class="d">화면 칸 <code>life</code> (최대 8문장)</span></div>
+<div class="down"><em>LLM이 고름</em></div>
+<div class="box use"><span class="n">어느 파일에서 오나</span><ol>
+<li><b>질환군 템플릿 7개의 생활 안내</b><small>DATA-REF-006_{질환군}.json → home_care</small></li>
+<li><b>오늘의 관리 포인트의 행동 문장</b><small>DATA-REF-006_focus.json → focus_points</small></li>
+<li><b>회복 경과 칸 끝 안내 한 줄</b><small>DATA-REF-006_common.json course_note</small></li>
+</ol></div>
+</div>
+<div class="gap"></div>
+<div class="col b">
+<div class="box lnbox"><span class="pill">갈래 2 · 위험 신호·나이별 주의</span><span class="d">화면 칸 <code>danger</code>·<code>ageNotes</code>·<code>careAccess</code></span></div>
+<div class="down"><em>서버가 그대로</em></div>
+<div class="box use"><span class="n">어느 파일에서 오나</span><ol>
+<li><b>공통 위험 신호 9개 → 질환군 추가 신호 → 병별 신호</b><small>006_common → 006_{질환군} → 008</small></li>
+<li><b>나이별 주의 5개</b><small>006_common age_notes</small></li>
+<li><b>밤·주말 진료 안내 2개</b><small>006_common care_access</small></li>
+</ol></div>
+</div>
+<div class="gap"></div>
+<div class="col c">
+<div class="box lnbox"><span class="pill">갈래 3 · 약 팁·체크리스트</span><span class="d">화면 칸 <code>medTips</code>·<code>checklist</code></span></div>
+<div class="down"><em>서버가 그대로</em></div>
+<div class="box use"><span class="n">어느 파일에서 오나</span><ol>
+<li><b>약 성분 → 계열 → 계열 팁</b><small>DATA-REF-007_med_tips.json</small></li>
+<li><b>물약이면 계량 팁</b><small>007 dosage_form_tips.liquid</small></li>
+<li><b>체크리스트에 관리 포인트 질문 2개</b><small>006_focus check</small></li>
+</ol></div>
+</div>
+</div>
+</div>
+<p class="note">질환군 템플릿이 없는 병(other)은 이 폴더 대신 질병관리청 원문에서 생활 안내를 만들어요. 그 길은 <code>kcd_kdca_map_노선도.html</code>에 있어요.</p>
+<nav class="jump"><a href="#files">파일 10개 한눈에</a><a href="#groups">질환군 템플릿 7개</a><a href="#shared">모든 가이드에 붙는 파일</a><a href="#code">읽는 코드</a><a href="#fields">칸 이름 풀이</a><a href="#limits">알아 둘 점</a></nav>
+</div>
+</header>
+
+<section class="band" id="files">
+<div class="wrap">
+<h2>파일 10개 한눈에</h2>
+<p class="lead">파일 이름 앞의 번호가 하는 일을 말해요. <b>006</b>은 생활 안내, <b>007</b>은 약 계열 팁, <b>008</b>은 병별 위험 신호예요.</p>
+<div class="scroll"><table class="tbl">
+<thead><tr><th>파일</th><th>무엇</th><th>누가 고르나</th><th>읽는 코드</th><th>화면 칸</th></tr></thead>
+<tbody>
+<tr><td><code>006_cold_bronchitis</code></td><td>감기·기관지염 생활 안내 13문장</td><td>LLM</td><td rowspan="7">질환군 고르기: <code>service.disease_groups_of</code><br>읽기·나이 거르기: <code>generator.generate</code>, <code>narrow_template</code></td><td rowspan="7">생활 습관 (<code>life</code>)<br>추가 위험 신호는 <code>danger</code></td></tr>
+<tr><td><code>006_otitis_sinusitis</code></td><td>중이염·부비동염 11문장 + 진료 신호 1</td><td>LLM</td></tr>
+<tr><td><code>006_enteritis</code></td><td>장염 9문장 (노로바이러스 등원·등교 포함)</td><td>LLM</td></tr>
+<tr><td><code>006_dermatitis</code></td><td>아토피·피부염 9문장</td><td>LLM</td></tr>
+<tr><td><code>006_conjunctivitis</code></td><td>결막염 7문장</td><td>LLM</td></tr>
+<tr><td><code>006_asthma_rhinitis</code></td><td>천식·알레르기비염 14문장</td><td>LLM</td></tr>
+<tr><td><code>006_hfmd</code></td><td>수족구병 11문장 + 진료 신호 1 (#159)</td><td>LLM</td></tr>
+<tr class="edge"><td><code>006_common</code></td><td>모든 가이드 공통: 위험 신호 9, 나이별 주의 5, 밤·주말 진료 2, 회복 경과 안내 1</td><td>서버</td><td><code>generator.assemble</code>, <code>view.build_age_notes</code></td><td><code>danger</code>·<code>ageNotes</code>·<code>careAccess</code>·<code>life</code></td></tr>
+<tr class="edge"><td><code>006_focus</code></td><td>오늘의 관리 포인트 23개 (질환군별 + 공통 1)</td><td>서버 (점수)</td><td><code>generator.pick_focus_points</code>, <code>build_checklist</code></td><td><code>life</code>·<code>checklist</code></td></tr>
+<tr class="edge"><td><code>007_med_tips</code></td><td>성분 19개 → 약 계열 11개, 계열 팁 17 + 물약 팁 3, 성분 22개 → 약효 배지 낱말</td><td>서버 (성분)</td><td><code>generator.ingredient_classes</code>, <code>rx_tips.guard_rx_tips</code>, <code>drug_efficacy.label_from_ingredient</code>, 화면 <code>efficacy.js</code></td><td><code>medTips</code>, 약효 배지</td></tr>
+<tr class="edge"><td><code>008_disease_warning_signs</code></td><td>폐렴·세기관지염·크룹·중이염·장염·천식·결막염·아토피피부염 위험 신호 29문장</td><td>서버 (병명·기호)</td><td><code>disease_warnings.disease_warning_signs</code></td><td><code>danger</code></td></tr>
+</tbody></table></div>
+<p class="small">문장 수는 꺼진 문장(<code>disabled</code>)과 출처를 못 찾아 뺀 문장(<code>TODO_SOURCE</code>)을 뺀 숫자예요. 회색 줄은 질환군과 상관없이 모든 가이드가 읽는 파일이에요.</p>
+</div>
+</section>
+
+<section class="band alt" id="groups">
+<div class="wrap">
+<h2>질환군 템플릿 7개</h2>
+<p class="lead">보호자가 적은 병명에 아래 낱말이 있으면 그 질환군이 돼요. 여러 개가 맞으면 병명에 먼저 나온 질환군 하나를 써요. 칸 이름은 템플릿마다 조금씩 달라요.</p>
+<div class="forks">
+<div class="fork"><h4>감기·기관지염 <code>cold_bronchitis</code></h4>
+<p><b>병명 낱말</b> 감기·코감기·목감기·기침감기·기관지염·편도염·독감</p>
+<p>1-3일에 가장 심하고 7-10일 이어지는 경과, 물 자주 주기(6개월 미만은 물 대신 수유), 충분히 쉬기, 꽁꽁 싸매지 않기, 습도 조절, 알코올로 닦지 않기, 열나는 동안 등원·등교 쉬기.</p>
+<p class="lim">출처: 「감기」, 「소아 발열 대처법」 · 13문장 · 나이 조건 6개</p></div>
+<div class="fork"><h4>중이염·부비동염 <code>otitis_sinusitis</code></h4>
+<p><b>병명 낱말</b> 중이염·귀에 물이 참·부비동염·축농증</p>
+<p>열이 내려도 귀에 물이 남을 수 있어 다시 오라는 날 진료, 항생제 끝까지, 젖병은 머리를 높여서, 담배 연기 피하기, 만성 부비동염 식염수 세척. 한쪽 병에만 맞는 문장은 <code>only_for</code>로 나눠요.</p>
+<p class="lim">출처: 「중이염」, 「비부비동염」, 항생제 FAQ, 대한이과학회 진료지침 · 11문장</p></div>
+<div class="fork"><h4>장염 <code>enteritis</code></h4>
+<p><b>병명 낱말</b> 장염·위장염·노로바이러스·설사·토해요</p>
+<p>치료의 핵심은 탈수 막기, 처방받은 경구수액, 이온음료·주스는 맞지 않음, 모유 수유 계속(만 2세 미만), 굶기지 않기, 기름진 음식 피하기, 비누로 30초 손 씻기, 노로바이러스는 증상이 없어지고 48시간까지 등원·등교 쉬기.</p>
+<p class="lim">출처: 「급성 바이러스 위장관염」, 「대변 이상」, 교육부 학교 감염병 매뉴얼 표 3-3 · 9문장</p></div>
+<div class="fork"><h4>아토피·피부염 <code>dermatitis</code></h4>
+<p><b>병명 낱말</b> 아토피·습진·접촉성 피부염·피부염·두드러기</p>
+<p>꾸준한 관리가 중요, 미지근한 물로 10분 정도 목욕, 목욕 직후·하루 두 번 이상 보습, 부드러운 옷감, 실내 온도·습도, 손톱 짧게. 연고·보습제 순서는 약사 확인(PillyMate 원칙).</p>
+<p class="lim">출처: 「알레르기 예방관리수칙」, 「아토피피부염」 · 9문장</p></div>
+<div class="fork"><h4>결막염 <code>conjunctivitis</code></h4>
+<p><b>병명 낱말</b> 결막염·눈병·눈곱</p>
+<p>증상 시작 뒤 2주 정도 옮기 쉬움, 눈 만졌으면 손 씻기, 비비지 않기, 수건·침구 따로, 안대 하지 않기. 등원·등교는 교육부 매뉴얼 기준(#159).</p>
+<p class="lim">출처: 「유행각결막염」, 교육부 학교 감염병 매뉴얼(유치원용·초중고용) · 7문장 · 감염성 눈병 기준</p></div>
+<div class="fork"><h4>천식·알레르기비염 <code>asthma_rhinitis</code></h4>
+<p><b>병명 낱말</b> 천식·알레르기 비염·알레르기비염·비염</p>
+<p>오래 관리하는 병, 숨찰 때 할 일 미리 듣기, 청소·환기, 원인 물질 피하기, 담배 연기, 손 씻기, 미세먼지·꽃가루 많은 날 바깥 활동 줄이기. '비염'만 적으면 알레르기인지 몰라 공통 4문장만 써요.</p>
+<p class="lim">출처: 「알레르기 예방관리수칙」 · 14문장 · 모두 원문 그대로(verified)</p></div>
+<div class="fork"><h4>수족구병 <code>hfmd</code></h4>
+<p><b>병명 낱말</b> 수족구·손발입병</p>
+<p>3-4일 지나면 좋아지고 대부분 7-10일 뒤 회복, 차가운 물·음료, 맵고 신 음식 피하기, 비누로 30초 손 씻기(알코올 소독제로는 부족), 물집이 완전히 나을 때까지 등원·등교 쉬기.</p>
+<p class="lim">출처: 「수족구병(손발입병)」, 질병관리청 보도참고자료(2026.8.3.) · 11문장 + 탈수 진료 신호 1</p></div>
+</div>
+<p class="small" style="margin-top:16px">등원·외출 칸이 있는 템플릿(감기·장염·결막염·수족구)은 <code>min_months</code>·<code>max_months</code>로 0-83개월에는 어린이집·유치원 문장을, 84-227개월에는 학교 문장을 써요. 칸 이름도 학령기부터 '등교·외출'로 바뀌어요(<code>title_by_band</code>).</p>
+</div>
+</section>
+
+<section class="band" id="shared">
+<div class="wrap">
+<h2>모든 가이드에 붙는 파일 4개</h2>
+<p class="lead">질환군과 상관없이 매번 읽어요. LLM은 이 문장을 고르거나 고치지 않아요.</p>
+<div class="two">
+<div class="cardx">
+<h3><code>DATA-REF-006_common.json</code> · 공통 안내</h3>
+<ul class="pts">
+<li><b>위험 신호 9개</b>바로 응급실 6(3개월 미만 38℃, 축 늘어짐, 끙끙거림, 입술 푸름, 눌러도 안 사라지는 발진, 경련 5분), 진료 필요 3(열 5일, 3-6개월 39℃, 기저귀 6시간)</li>
+<li><b>나이별 주의 5개</b>3개월 미만 열, 3-6개월 39℃, 해열제는 몸무게 기준(해열제 성분이 처방됐을 때만), 돌 전 꿀 금지, 돌 전 똑바로 눕혀 재우기. 위험 신호와 같은 두 문장(<code>same_as_warning</code>)은 화면에서 한 번만 보여요</li>
+<li><b>밤·주말 진료 2개</b>달빛어린이병원, 응급의료포털(E-Gen)</li>
+<li><b>회복 경과 안내 1개</b>"위 기간은 보통의 경우라 아이에 따라 다를 수 있어요…"를 회복 경과 칸 끝에 붙여요</li>
+</ul>
+<p class="small">출처: 「소아 발열 대처법」, 「영아돌연사증후군」, 「식이영양(영유아)」</p>
+</div>
+<div class="cardx">
+<h3><code>DATA-REF-006_focus.json</code> · 오늘의 관리 포인트</h3>
+<ul class="pts">
+<li><b>무엇</b>질환군 템플릿 문장을 "항목 → 왜 → 할 일"로 다시 묶은 것. 새 의학 정보는 넣지 않아요</li>
+<li><b>고르는 법</b>점수 = 기본 순서 + 처방 약 계열이 <code>boost_classes</code>에 있으면 2 + 보호자 증상에 <code>symptom_keywords</code>가 있으면 3. 위에서 3개</li>
+<li><b>개수</b>감기 3, 중이염·부비동염 5, 장염 3, 피부염 3, 결막염 2, 천식·비염 4, 수족구 2, 공통 1('아이 상태 살펴보기')</li>
+<li><b>화면</b>행동 문장은 생활 습관 칸, <code>check</code> 질문 2개는 오늘의 체크리스트</li>
+</ul>
+</div>
+<div class="cardx">
+<h3><code>DATA-REF-007_med_tips.json</code> · 약 계열 팁</h3>
+<ul class="pts">
+<li><b>성분 → 계열</b><code>ingredient_to_class</code> 19개. 예: acetaminophen → 해열제(아세트아미노펜), amoxicillin → 항생제. 복합제는 성분마다 찾아요</li>
+<li><b>계열 팁</b>항생제 3(끝까지 먹이기, 남은 약 임의 복용 금지, 시럽 냉장 확인), 해열제 각 2(아세트아미노펜·이부프로펜은 간격·하루 최대 횟수, 덱시부프로펜은 하루 최대 4회·같은 계열 교차 금지), 지사제 2, 항히스타민 1, 기침가래 1, 바르는 스테로이드 1, 안약 1, 공통 2. 유산균은 0</li>
+<li><b>약효 배지 낱말</b><code>ingredient_labels</code> 22개. 서버(<code>drug_efficacy.py</code>, ATC 코드가 없을 때)와 화면 홈 배지(<code>efficacy.js</code>)가 이 표 하나를 같이 읽어요</li>
+<li><b>물약 팁 3</b>계량컵으로 재기, 두 시럽은 따로, 연 시럽은 한 달 넘기지 않기</li>
+<li><b>숫자 검사</b>팁의 '하루 N회'·'N시간 간격'이 처방 숫자보다 느슨하면 팁을 숨기고 약사 확인을 켜요 (<code>rx_tips.py</code>)</li>
+</ul>
+<p class="small">출처: 식약처 안전사용 매뉴얼·의약품 가이드, 질병관리청 「항생제」·「소아 발열 대처법」 등</p>
+</div>
+<div class="cardx">
+<h3><code>DATA-REF-008_disease_warning_signs.json</code> · 병별 위험 신호</h3>
+<ul class="pts">
+<li><b>찾는 법</b>병명 낱말 <b>또는</b> 질병분류기호 앞자리가 맞으면 붙여요. 위험 신호는 빠뜨리는 쪽보다 더 붙는 쪽이 안전해서 둘 중 하나만 맞아도 돼요</li>
+<li><b>병 8개</b>폐렴(J12-J18) 3, 세기관지염(J21) 6, 크룹(J05, 만 6세까지 후두염 J04) 4, 중이염(H65·H66) 6, 장염(A08·A09) 6, 천식(J45·J46) 2, 결막염(H10·B30) 1, 아토피피부염(L20) 1</li>
+<li><b>템플릿 없는 병도</b>폐렴·크룹·세기관지염은 생활 안내 템플릿이 없어도 여기서 위험 신호를 받아요</li>
+<li><b>빠진 것</b>국내 공식 출처를 못 찾은 7문장은 <code>TODO_SOURCE</code>로 꺼 뒀어요</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="code">
+<div class="wrap">
+<h2>읽는 코드, 역마다</h2>
+<p class="lead">가이드 한 건을 만들 때 템플릿 파일을 읽는 순서예요. 파일은 <code>generator.load()</code>로 읽어요.</p>
+<ol class="line a">
+<li class="stn"><span class="no">1 · 질환군</span><h3><code>app/services/guide/service.py</code></h3><p><code>disease_groups_of()</code>가 질환군 7개(<code>GROUP_ORDER</code>)의 <code>DATA-REF-006_{질환군}.json</code>을 열어 <code>match_user_input</code> 낱말이 병명에 있는지 봐요. 약 이름으로 병을 짐작하지 않아요.</p></li>
+<li class="stn"><span class="no">2 · 템플릿 좁히기</span><h3><code>generator.generate()</code></h3><p>질환군 템플릿을 읽고 <code>narrow_template()</code>로 병에 안 맞는 문장(<code>only_for</code>)을 빼요. 질환군이 없으면(other) 질병관리청 원문 후보를 만들어요.</p></li>
+<li class="stn x"><span class="no">3 · LLM</span><h3><code>build_context()</code> → LLM</h3><p>나이에 맞는 문장의 id와 글을 보내요. LLM은 <code>template_item_id</code>로 고르고 <code>personal_note</code> 한 줄만 붙여요. 템플릿 밖 id는 버려요.</p></li>
+<li class="stn"><span class="no">4 · 조립</span><h3><code>generator.assemble()</code></h3><p><code>006_common</code>·<code>007_med_tips</code>·<code>006_focus</code>를 읽고, <code>disease_warnings.py</code>가 <code>008</code>을 읽어요. LLM이 실패하면 템플릿 문장을 앞에서부터 그대로 써요(fallback).</p></li>
+<li class="stn"><span class="no">5 · 숫자 검사</span><h3><code>rx_tips.guard_rx_tips()</code></h3><p><code>007</code>의 성분 표로 약 계열을 다시 찾아, 팁 숫자와 처방 숫자를 비교해요.</p></li>
+<li class="stn end"><span class="no">6 · 화면</span><h3><code>app/services/guide/view.py</code></h3><p><code>to_view()</code>가 생활 습관(최대 8), 약 팁, 위험 신호, 나이별 주의, 체크리스트로 나눠요. 나이별 주의에서 위험 신호와 같은 문장을 빼려고 <code>006_common</code>을 한 번 더 읽어요.</p></li>
+</ol>
+<h3 style="margin-top:20px">파일을 읽지는 않지만 맞춰 둔 곳</h3>
+<div class="scroll"><table class="tbl">
+<thead><tr><th>곳</th><th>무엇을 맞췄나</th><th>바꿀 때</th></tr></thead>
+<tbody>
+<tr><td><code>app/scripts/fix_guide_sources.py</code></td><td>템플릿 006·007의 출처 목록, 공식 도메인, 문장마다 대조 결과</td><td>문장·출처를 바꾸면 여기 결정도 같이 바꿔요. 안 그러면 다시 돌릴 때 예전 문장으로 돌아가요</td></tr>
+<tr><td><code>frontend/src/data/diseaseCodes.js</code></td><td>질병분류기호의 쉬운 병명을 <code>match_user_input</code> 낱말과 맞췄어요</td><td>병명 낱말을 바꾸면 화면 병명 표도 확인해요</td></tr>
+<tr><td><code>app/services/guide/merge.py</code> <code>INGREDIENT_RULES</code></td><td>약 이름 낱말 → 성분 key. 007의 표는 이 key로 찾아요</td><td>성분을 더하면 여기에 낱말도 더해요. 007에만 있으면 이름으로는 못 찾아요</td></tr>
+<tr><td><code>app/resources/guide/schema/guide_content.schema.json</code></td><td><code>disease_group</code> 값 목록</td><td>질환군을 더하면 스키마에도 더해요</td></tr>
+<tr><td><code>app/tests/guide/</code></td><td>템플릿별 테스트(출처, 나이 조건, 질환군 연결)</td><td>질환군을 더하면 테스트 파일도 더해요 (예: <code>test_hfmd.py</code>)</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="fields">
+<div class="wrap">
+<h2>칸 이름 풀이</h2>
+<dl class="gl">
+<div><dt><code>match_user_input</code></dt><dd>질환군을 고르는 병명 낱말. 띄어쓰기는 무시해요.</dd></div>
+<div><dt><code>sections[].items[]</code></dt><dd>생활 안내 문장. <code>id</code>·<code>text</code>·<code>source</code>가 기본이에요.</dd></div>
+<div><dt><code>source</code> · <code>sources</code></dt><dd>문장의 출처 열쇠와, 열쇠별 원문 제목·주소. 화면 출처 목록이 여기서 나와요.</dd></div>
+<div><dt><code>source_check</code></dt><dd>원문과 대조한 결과. verified 그대로, revised 원문에 맞게 고침, internal PillyMate 원칙, removed 출처 없음.</dd></div>
+<div><dt><code>needs_review</code></dt><dd>false면 공식 원문과 대조를 마친 문장. 가이드의 '검토 필요 문장 수'로만 세고, 문장을 거르지는 않아요.</dd></div>
+<div><dt><code>disabled</code> · <code>TODO_SOURCE</code></dt><dd>출처를 찾을 때까지 가이드에 나오지 않는 문장. 빼낸 문장은 <code>_removed_unverified</code>에 보관해요.</dd></div>
+<div><dt><code>min_months</code> · <code>max_months</code></dt><dd>이 개월 수의 아이에게만 쓰는 문장 (예: 0-83 어린이집·유치원, 84-227 학교).</dd></div>
+<div><dt><code>only_for</code></dt><dd>템플릿 하나를 두 병이 같이 쓸 때, 한쪽 병에만 맞는 문장 (otitis·sinusitis, asthma·rhinitis).</dd></div>
+<div><dt><code>title_by_band</code></dt><dd>나이대별 칸 이름. 학령기·청소년은 '등원·외출' 대신 '등교·외출'.</dd></div>
+<div><dt><code>course_note</code></dt><dd>회복 경과 칸 표시. 이 칸 끝에 공통 안내 한 줄을 붙여요.</dd></div>
+<div><dt><code>extra_warning_signs</code></dt><dd>질환군 템플릿에만 있는 추가 위험 신호. 공통 신호 다음, 008 신호 앞에 붙어요.</dd></div>
+<div><dt><code>boost_classes</code> · <code>symptom_keywords</code></dt><dd>관리 포인트 점수를 올리는 약 계열과 증상 낱말.</dd></div>
+</dl>
+</div>
+</section>
+
+<section class="band alt" id="limits">
+<div class="wrap">
+<h2>알아 둘 점</h2>
+<div class="two">
+<div class="cardx">
+<h3>내용</h3>
+<ul class="pts">
+<li><b>질환군은 병명 글자로만 정해요</b>같은 질병분류기호라도 보호자가 적은 병명에 낱말이 없으면 other로 가요</li>
+<li><b>질환군은 하나만 써요</b>"감기, 중이염"이면 먼저 나온 감기 템플릿만 써요. 여러 질환군을 함께 보여 주기는 다음 단계예요</li>
+<li><b>결막염은 감염성 눈병 기준이에요</b>알레르기 결막염 문장은 아직 없어요</li>
+<li><b>수족구 등원 기준</b>질병관리청 보도참고자료의 '물집이 완전히 나을 때까지'를 따랐어요. 교육부 매뉴얼은 '수포 발생 후 6일간 또는 가피가 생길 때까지'로 적어요</li>
+</ul>
+</div>
+<div class="cardx">
+<h3>운영</h3>
+<ul class="pts">
+<li><b><code>review_status</code>는 모두 '초안 - 의료진 검수 전'</b>의료진 검토는 할 수 없는 프로젝트라, 공식 원문 대조로 정확성을 확인해요</li>
+<li><b>검토 필요 문장이 남아 있어요</b>008은 36문장 중 33, common은 17문장 중 12가 <code>needs_review: true</code>예요. 008은 '바로 응급실'과 '진료 필요' 중 어느 칸에 둘지를 팀이 정했어요</li>
+<li><b>화면은 8문장까지</b>생활 습관 칸은 최대 8문장이라, LLM 없이 만든 가이드(fallback)에서는 뒤쪽 칸(등원·외출 등)이 잘릴 수 있어요</li>
+<li><b>템플릿 문장은 고쳐 쓴 글이에요</b>질병관리청 원문을 그대로 인용하는 other 길과 달리, 보호자가 읽기 쉽게 고쳐 쓰고 <code>source_check</code>에 표시해요</li>
+</ul>
+</div>
+</div>
+<h3 style="margin-top:24px">빈 곳을 채운 기록 (2026-12-11)</h3>
+<div class="scroll"><table class="tbl">
+<thead><tr><th>파일</th><th>무엇을 했나</th><th>근거</th></tr></thead>
+<tbody>
+<tr><td>006_enteritis</td><td>등원·외출 칸 채움 (<code>ent.daycare</code> 0-83개월, <code>ent.school</code> 84-227개월)</td><td>교육부 매뉴얼 유치원용·초중고용 표 3-3 노로바이러스 '증상 소실 후 48시간까지', 질병관리청 「급성 바이러스 위장관염」 '최소 2일까지 전염력'</td></tr>
+<tr><td>006_otitis_sinusitis</td><td>쉬기·잠, 등원·외출 빈 칸을 빼서 <code>_removed_unverified</code>에 보관</td><td>질병관리청 「중이염」은 단체생활을 위험 요인으로만 말하고 등원 기준이 없음. 젖병 근거는 '먹기' 칸 <code>om.bottle.position</code>에 이미 있음</td></tr>
+<tr><td>008</td><td>천식 2, 결막염 1, 아토피피부염 1 위험 신호 추가</td><td>질병관리청 「천식」, 「유행각결막염」, 「아토피피부염」</td></tr>
+<tr><td>007 약 팁</td><td>덱시부프로펜 새 계열(하루 최대 4회, 같은 계열 교차 금지). 세프디니르는 항생제, 레보세티리진·히드록시진은 항히스타민제 계열</td><td>식약처 「어린이 해열제 복용 방법은?」, 레보세티리진·히드록시진은 허가 사용상의 주의사항의 졸음</td></tr>
+<tr><td>007 배지</td><td>세프디니르·레보세티리진·히드록시진·히드로코르티손부티레이트·레보플록사신·플루오로메톨론 배지 낱말 추가</td><td>ATC 표(<code>ATC_LABELS</code>)와 같은 낱말</td></tr>
+<tr><td>남은 곳</td><td>감기·비염 병별 위험 신호 없음, 008 꺼 둔 7문장, 레보플록사신·플루오로메톨론 약 팁 없음</td><td>원문에 근거가 없거나, 같은 성분이 먹는 약·안약 둘 다라 팁을 고를 수 없음</td></tr>
+</tbody></table></div>
+<p class="small" style="margin-top:24px">출처: <code>app/resources/guide/templates/DATA-REF-*.json</code>, <code>app/services/guide/service.py</code>, <code>generator.py</code>, <code>disease_warnings.py</code>, <code>rx_tips.py</code>, <code>view.py</code>, <code>app/scripts/fix_guide_sources.py</code>. 숫자는 2026-12-11 <code>chore/guide-needs-review-update</code> 브랜치(#159)와 성분 표 통합 작업 기준이에요. 처방 순위는 <code>app/data/pediatric_drug_ranking_2025.csv</code>(0-9세 원외처방)예요.</p>
+</div>
+</section>
+</body>
+</html>
