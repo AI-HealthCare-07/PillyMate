@@ -6,9 +6,11 @@
   (docs/references/쉬운병명_상속_검수표_2026-12-11.md).
 - 공식 병명: 건강보험심사평가원 상병마스터의 대표 병명 (kcd_master.load_master).
 - known: 코드가 코드표에 그대로 있으면 True. 없으면 False (위 코드로 찾은 공식 병명은 그래도 준다: S8000 → S800 무릎의 타박상).
+  공식 병명을 가져온 코드(official_name_code)도 함께 줘서, 화면이 위 분류의 이름이라고 밝힐 수 있게 한다.
   코드표를 못 읽었으면 None (아는지 모름).
 
 이 모듈은 import할 때 설정(config)이나 DB를 부르지 않는다 (병명 후보 스크립트와 DB 없는 테스트가 그대로 쓴다).
+응답 DTO(app.dtos.diagnosis_codes)도 pydantic만 쓴다.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+from app.dtos.diagnosis_codes import DiagnosisCodeResponse
 from app.services.kcd_master import find_name, load_master, normalize_code, parent_codes
 
 logger = logging.getLogger(__name__)
@@ -31,6 +34,9 @@ class DiagnosisCodeName:
     code: str  # 다듬은 코드 (대문자, 영문·숫자만)
     easy_name: str | None
     official_name: str | None
+    official_name_code: (
+        str | None
+    )  # 공식 병명을 가져온 코드. 코드표에 그대로 있으면 code와 같고, 위 코드에서 찾았으면 그 코드
     known: bool | None
 
 
@@ -96,10 +102,22 @@ def diagnosis_code_names(diagnosis_extracted: str | None) -> list[DiagnosisCodeN
     out = []
     for code in codes:
         if not table:
-            known, official_name = None, None
+            known, name_from = None, None
         else:
             entry, name_from = find_name(code, table)
             known = entry is not None
-            official_name = table[name_from].name_ko if name_from else None
-        out.append(DiagnosisCodeName(code, easy_name_of(code), official_name, known))
+        out.append(
+            DiagnosisCodeName(
+                code=code,
+                easy_name=easy_name_of(code),
+                official_name=table[name_from].name_ko if name_from else None,
+                official_name_code=name_from,
+                known=known,
+            )
+        )
     return out
+
+
+def diagnosis_codes_response(diagnosis_extracted: str | None) -> list[DiagnosisCodeResponse]:
+    """처방 응답(5번 등록·6번 상세·7번 확정)의 diagnosis_codes 칸. 코드가 없으면 []."""
+    return [DiagnosisCodeResponse.model_validate(n) for n in diagnosis_code_names(diagnosis_extracted)]
