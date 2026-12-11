@@ -14,7 +14,7 @@
 - vector: 벡터 DB(vector_store.py)에서 질문과 뜻이 가까운 문단을 고른다. 말이 달라도 뜻이 같으면 찾는다.
 - hybrid: 두 순위를 RRF(순위 역수 더하기)로 합친다 (과정 가이드 4장의 하이브리드 검색).
   벡터 DB를 열 수 없거나(설치·모델·키 문제) 검색 중 오류가 나면 BM25로 답한다.
-- 어느 쪽이 나은지는 평가 질문 33개로 비교한 뒤 정한다. 그때까지 기본은 bm25다.
+- 어느 쪽이 나은지는 검색 평가 질문(evals/chat/retrieval_cases.json)으로 비교한 뒤 정한다. 그때까지 기본은 bm25다.
 
 쓰는 방법 (bot.py 규칙 15)
 - 식약처 글: 쉬운 말로 풀어서 답해도 된다.
@@ -353,7 +353,9 @@ def retrieve(query: str, passages: list[Passage], k: int = TOP_K, mode: str | No
     벡터 DB를 열 수 없거나 검색 중 오류가 나면 BM25로 답한다 (챗봇을 막지 않는다).
     벡터 쪽은 유사도 CHAT_VECTOR_MIN_SIMILARITY 미만을 뺀다. BM25 쪽은 MIN_SCORE 미만을 뺀다."""
     mode = mode or config.CHAT_RAG_MODE
-    if mode not in ("vector", "hybrid") or not passages or not query.strip():  # 모르는 값도 지금 방식(bm25)으로
+    # .env의 CHAT_RAG_MODE는 config(Literal)가 서버를 켤 때 검사한다 (오타면 서버가 켜지지 않아 바로 알 수 있다).
+    # 여기서는 코드가 mode를 직접 넘긴 경우를 위해, 모르는 값이면 지금 방식(bm25)으로 둔다.
+    if mode not in ("vector", "hybrid") or not passages or not query.strip():
         return search(query, passages, k)
     from app.services.chat import vector_store  # rag 의존성이 없어도 bm25는 돌게 여기서 부른다
 

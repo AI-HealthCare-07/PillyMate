@@ -6,8 +6,10 @@
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from app.core import config
+from app.core.config import Config
 from app.services.chat import bot, rag, vector_store
 from app.services.chat.rag import Passage, all_passages, collect_passages, retrieve, rrf, search
 from app.services.chat.vector_store import passage_key
@@ -56,8 +58,14 @@ def test_default_mode_is_bm25_and_does_not_open_vector_db(monkeypatch):
 
     monkeypatch.setattr(vector_store, "get_store", boom)
     assert retrieve("코 세척은 어떻게 해요", ALL) == search("코 세척은 어떻게 해요", ALL)
-    # 오타 같은 모르는 값도 벡터 DB를 열지 않고 bm25로
+    # 코드가 모르는 mode를 넘기면 벡터 DB를 열지 않고 bm25로 (.env 오타는 아래 테스트처럼 켤 때 막힌다)
     assert retrieve("코 세척은 어떻게 해요", ALL, mode="Hybrid") == search("코 세척은 어떻게 해요", ALL)
+
+
+def test_typo_in_env_stops_the_server_at_startup():
+    """.env의 CHAT_RAG_MODE 오타는 서버를 켤 때 바로 알 수 있게 설정 검사에서 멈춘다 (#158 리뷰)."""
+    with pytest.raises(ValidationError, match="bm25"):
+        Config(CHAT_RAG_MODE="Hybrid")
 
 
 def test_vector_mode_uses_meaning_order_and_min_similarity(fake_store, monkeypatch):

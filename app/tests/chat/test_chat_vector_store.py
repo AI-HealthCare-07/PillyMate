@@ -169,3 +169,68 @@ def test_each_model_has_its_own_collection():
     a = VectorStore(client, GramEmbedder())
     b = VectorStore(client, SimpleNamespace(name="text-embedding-3-small"))  # type: ignore[arg-type]
     assert a.collection.name != b.collection.name
+
+
+# ---------------------------------------------------------------- #158 리뷰: 락·다시 열기
+def test_embedding_runs_outside_the_write_lock():
+    """처음 보는 문단을 계산하는 동안 저장 락을 잡고 있지 않다 (다른 질문이 이 계산을 기다리지 않게)."""
+    store = memory_store(GramEmbedder())
+    seen_locked: list[bool] = []
+    inner = store.embedder.embed_passages
+
+    def embed_and_check(texts):
+        seen_locked.append(store._write_lock.locked())
+        return inner(texts)
+
+    store.embedder.embed_passages = embed_and_check  # type: ignore[method-assign]
+    assert store.ensure([NOSE, FEVER]) == 2
+    assert seen_locked == [False]
+    assert store.ensure([NOSE, FEVER]) == 0  # 이미 있으면 계산하지 않는다
+    assert seen_locked == [False]
+
+
+def test_same_passage_saved_twice_keeps_one_row():
+    """두 요청이 같은 문단을 동시에 계산해도(락 밖) upsert라 한 줄만 남는다."""
+    store = memory_store(GramEmbedder())
+    store.ensure([NOSE])
+    key = passage_key(NOSE)
+    store.collection.upsert(ids=[key], embeddings=store.embedder.embed_passages(["x"]), documents=["x"])
+    assert store.count() == 1
+
+
+@pytest.fixture
+def fresh_get_store(monkeypatch):
+    vector_store.reset_store()
+    yield
+    vector_store.reset_store()
+
+
+def test_get_store_retries_after_failure(fresh_get_store, monkeypatch):
+    calls: list[int] = []
+    now = [1000.0]
+    monkeypatch.setattr(vector_store.time, "monotonic", lambda: now[0])
+
+    def failing_open():
+        calls.append(1)
+        raise OSError("모델 다운로드 중 네트워크 끊김")
+
+    monkeypatch.setattr(vector_store, "open_store", failing_open)
+    assert vector_store.get_store() is None
+    now[0] += vector_store.STORE_RETRY_SECONDS - 1
+    assert vector_store.get_store() is None  # 아직은 다시 열어 보지 않는다
+    assert len(calls) == 1
+
+    ok = object()
+    monkeypatch.setattr(vector_store, "open_store", lambda: ok)
+    now[0] += 2  # 기다린 뒤 질문이 오면 다시 열어 본다
+    assert vector_store.get_store() is ok
+    assert vector_store.get_store() is ok  # 열린 뒤에는 그대로 쓴다
+
+
+def test_get_store_does_not_wait_while_another_request_is_opening(fresh_get_store, monkeypatch):
+    monkeypatch.setattr(vector_store, "open_store", lambda: pytest.fail("여는 중이면 다시 열지 않아요"))
+    vector_store._open_lock.acquire()
+    try:
+        assert vector_store.get_store() is None  # 기다리지 않고 None → 그 질문은 BM25로
+    finally:
+        vector_store._open_lock.release()
