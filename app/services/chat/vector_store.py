@@ -1,7 +1,7 @@
 """챗봇 RAG 벡터 DB: 공공 원문 문단의 임베딩을 Chroma에 저장하고, 질문과 뜻이 가까운 문단을 찾는다 (12/8 멘토링).
 
 무엇을 저장하나
-- rag.collect_passages가 지금 처방에 맞춰 거른 문단(용량 숫자·성인·나이 안 맞는 문장을 뺀 것)만 넣는다.
+- rag가 거른 문단(용량 숫자·성인·나이 안 맞는 문장을 뺀 것)만 넣는다 (collect_passages, 미리 채우기는 all_passages).
   거르기는 BM25와 같은 곳에서 한 번만 하므로, 벡터 검색이 안전하지 않은 문장을 꺼내 오는 일은 없다.
 - 키는 '원문 번호·단락·본문'의 해시다(passage_key). 같은 문단은 처방이 달라도 한 번만 임베딩하고 디스크(CHROMA_DIR)에 남겨,
   서버를 다시 켜도 다시 계산하지 않는다. 처음 보는 문단만 그때 계산해서 넣는다.
@@ -16,9 +16,10 @@
     e5는 'query: '·'passage: ' 접두어를 붙인다.
   모델마다 Chroma 컬렉션을 따로 써서, 모델을 바꿔도 섞이지 않는다.
 
-설치 (uv sync --group rag)가 없거나 모델을 못 받으면 get_store()가 None을 돌려준다 (부르는 쪽이 BM25로 답하게).
+설치 (uv sync --group rag)가 없거나 모델을 못 받으면 get_store()가 None을 돌려준다 (rag.retrieve가 BM25로 답한다).
 
-아직 챗봇(bot.py)에 연결하지 않았다. 연결과 BM25·벡터를 합치는 하이브리드는 다음 PR에서 한다.
+챗봇에서는 rag.retrieve가 CHAT_RAG_MODE(vector·hybrid)일 때 부른다.
+미리 채우기: scripts/rag/build_chat_vector_index.py가 모든 문단(rag.all_passages)을 한 번에 넣는다.
 """
 
 from __future__ import annotations
