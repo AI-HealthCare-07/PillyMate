@@ -478,3 +478,148 @@ def test_strength_conflict_with_permit_item_name_is_not_same_product(mixed_index
     refs, report = build_references_with_report([{"medication_id": 1, "name": "다라안약0.1%"}], mixed_index)
     assert not report[0].used_as_same_product
     assert "보관:" not in refs[1]
+
+
+# ------------------------------------------------------------------ 이름·보험코드 불일치 (OCR이 다른 제품을 가리킴)
+AMOX_CLAV = "[M1]아목시실린|[M2]클라불란산칼륨"
+
+
+@pytest.fixture
+def mismatch_index(tmp_path):
+    """보험코드 '200000001'은 A시럽, 이름 'B건조시럽'은 다른 제품. C정은 성분이 다른 약."""
+    docs = [
+        _doc("A시럽", "201", ["시럽"], storage="1~25℃에 보관해요.", insurance_codes=["200000001"]),
+        _doc("C정", "203", ["정제"], storage="실온 보관해요.", insurance_codes=["200000003"]),
+    ]
+    path = tmp_path / "drug_refs.json"
+    path.write_text(json.dumps({"drugs": docs}, ensure_ascii=False), encoding="utf-8")
+    permit = PermitIngredientIndex(
+        [
+            PermitItem("201", "A시럽(아목시실린·클라불란산칼륨)", ingredient_set(AMOX_CLAV), ("200000001",)),
+            PermitItem("202", "B건조시럽(아목시실린·클라불란산칼륨)", ingredient_set(AMOX_CLAV), ("200000002",)),
+            PermitItem("203", "C정(세티리진)", ingredient_set("[M3]세티리진염산염"), ("200000003",)),
+        ]
+    )
+    return DrugRefIndex(path, permit=permit)
+
+
+def test_code_name_mismatch_same_ingredient_is_other_product_without_storage(mismatch_index):
+    """이름(B)과 보험코드(A 제품)가 다르면 A 문서를 같은 제품으로 쓰지 않는다. 성분이 같으니 '다른 제품'으로만, 보관법 뺌."""
+    med = {"medication_id": 1, "name": "B건조시럽", "insurance_code": "200000001", "dosage_form": "시럽"}
+    ingredients, items, how = mismatch_index.permit.lookup(med)
+    assert how == "code_name_mismatch" and items == [] and ingredients == ingredient_set(AMOX_CLAV)
+    refs, report = build_references_with_report([med], mismatch_index)
+    assert report[0].method == "permit_ingredient" and not report[0].used_as_same_product
+    assert "같은 성분의 다른 제품" in refs[1] and "보관:" not in refs[1] and "1~25℃" not in refs[1]
+
+
+def test_code_name_mismatch_different_ingredient_attaches_nothing(mismatch_index):
+    """두 제품의 성분이 다르면 어느 쪽 문서도 붙이지 않는다 (같은 성분 근거가 없으므로)."""
+    med = {"medication_id": 1, "name": "B건조시럽", "insurance_code": "200000003", "dosage_form": "시럽"}
+    ingredients, _, how = mismatch_index.permit.lookup(med)
+    assert how == "code_name_mismatch" and ingredients is None
+    refs, report = build_references_with_report([med], mismatch_index)
+    assert report[0].method == "none" and 1 not in refs
+
+
+@pytest.mark.parametrize(
+    "med",
+    [
+        {"name": "A시럽", "insurance_code": "200000001"},  # 이름과 보험코드가 같은 제품
+        {"name": "A시럽(아목시실린·클라불란산칼륨)", "insurance_code": "200000001"},
+        {"name": "모르는이름시럽", "insurance_code": "200000001"},  # 허가 색인에 없는 이름은 판단하지 않음
+        {"name": "B건조시럽", "insurance_code": "200000001", "item_seq": "201"},  # 보호자가 고른 제품이 먼저
+    ],
+)
+def test_code_name_mismatch_is_not_flagged_when_name_agrees_or_is_unknown(mismatch_index, med):
+    med = {"medication_id": 1, "dosage_form": "시럽", **med}
+    assert mismatch_index.permit.lookup(med)[2] != "code_name_mismatch"
+    doc, m = mismatch_index.find(med)
+    assert doc["key"] == "A시럽" and m.used_as_same_product
+
+
+def test_code_name_mismatch_turns_on_pharmacist_check():
+    from app.services.guide.service import CODE_NAME_MISMATCH_REASON, require_pharmacist_check
+
+    guide = {"medications": [{"medication_id": 1, "pharmacist_check": {"needed": False, "reason": None}}]}
+    out = require_pharmacist_check(guide, {1}, CODE_NAME_MISMATCH_REASON)
+    assert out["medications"][0]["pharmacist_check"] == {"needed": True, "reason": CODE_NAME_MISMATCH_REASON}
+    assert len(CODE_NAME_MISMATCH_REASON) <= 80
+
+
+@pytest.mark.parametrize(
+    ("name", "mismatch"),
+    [
+        ("아목시실린클라불란산네오시럽", False),  # 성분명 처방: 이름 속 성분이 보험코드 제품과 같다 → 보험코드 그대로
+        ("아목시실린시럽", False),  # 복합제 성분 일부만 적힌 이름은 모순이 아니다
+        ("세티리진시럽", True),  # 이름 속 성분(세티리진)이 보험코드 제품(아목시실린·클라불란산)과 관련 없음
+        ("알수없는시럽", False),  # 이름에서 성분을 알 수 없으면 판단하지 않는다 (이름 유사도로 막지 않음)
+    ],
+)
+def test_name_unknown_to_permit_is_checked_by_ingredients_in_name(mismatch_index, name, mismatch):
+    med = {"medication_id": 1, "name": name, "insurance_code": "200000001", "dosage_form": "시럽"}
+    ingredients, _, how = mismatch_index.permit.lookup(med)
+    assert (how == "code_name_mismatch") is mismatch
+    refs, report = build_references_with_report([med], mismatch_index)
+    if mismatch:
+        assert ingredients is None and 1 not in refs  # 어느 제품 정보도 붙이지 않는다
+    else:
+        assert report[0].method == "insurance" and "1~25℃" in refs[1]
+
+
+# 허가 목록에 없는 이름의 성분 비교: 허가 데이터의 표기 흔들림·염 낱말 순서·숫자 괄호로 정상 처방을 막지 않는다
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("아테놀올", "아테놀롤"),  # 한 글자 표기 차이
+        ("모메타손푸로에이트", "모메타손프로에이트"),
+        ("베실산암로디핀", "암로디핀베실산염"),  # 염 낱말 앞뒤
+        ("에스오메프라졸마그네슘", "에스오메프라졸장용코팅펠렛22.85%"),
+        ("디클로페낙베타디메틸아미노에탄올", "디클로페낙β-디메틸아미노에탄올"),  # 그리스 문자
+        ("글리클라짓", "글리클라지드"),  # -ide의 두 가지 한글 표기
+    ],
+)
+def test_spelling_variants_of_same_ingredient_are_related(a, b):
+    from app.services.guide.permit_ingredient_index import _ingredients_related
+
+    assert _ingredients_related(frozenset([a]), frozenset([b]))
+
+
+@pytest.mark.parametrize(
+    ("a", "b"), [("세티리진", "아목시실린"), ("세파클러", "세프락솔"), ("이부프로펜", "아세트아미노펜")]
+)
+def test_different_ingredients_stay_unrelated(a, b):
+    from app.services.guide.permit_ingredient_index import _ingredients_related
+
+    assert not _ingredients_related(frozenset([a]), frozenset([b]))
+
+
+def _unknown_name_index():
+    return PermitIngredientIndex(
+        [
+            PermitItem("301", "태극팜시클로버정(팜시클로비르)", ingredient_set("[M1]팜시클로비르"), ("300000001",)),
+            PermitItem(
+                "302", "다파정(다파글리플로진프로판디올수화물)", ingredient_set("[M2]다파글리플로진"), ("300000002",)
+            ),
+            PermitItem("303", "메트정(메트포르민염산염)", ingredient_set("[M3]메트포르민염산염"), ("300000003",)),
+        ]
+    )
+
+
+def test_unknown_name_with_brand_spelling_follows_insurance_code():
+    """허가 목록에 없는 이름의 성분 낱말('팜시클로버')이 보험코드 품목 이름에 있으면 같은 상표로 보고 보험코드를 따른다."""
+    med = {"medication_id": 1, "name": "새한팜시클로버정", "insurance_code": "300000001"}
+    assert _unknown_name_index().lookup(med)[2] == "code"
+
+
+def test_unknown_combo_name_with_single_ingredient_code_is_mismatch():
+    """이름이 말하는 성분(메트포르민)이 보험코드 품목(다파글리플로진 단일제)에 없으면 어느 제품 정보도 쓰지 않는다."""
+    med = {"medication_id": 1, "name": "새한다파메트정(다파글리플로진, 메트포르민)", "insurance_code": "300000002"}
+    ingredients, _, how = _unknown_name_index().lookup(med)
+    assert how == "code_name_mismatch" and ingredients is None
+
+
+def test_number_in_bracket_is_not_an_ingredient_in_name(mismatch_index):
+    assert mismatch_index.permit.ingredients_in_name("대한포도당주사액(5%)") is None or "5%" not in (
+        mismatch_index.permit.ingredients_in_name("대한포도당주사액(5%)") or ()
+    )

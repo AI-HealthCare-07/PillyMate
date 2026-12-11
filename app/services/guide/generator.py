@@ -587,7 +587,24 @@ def _fit_reason(reason: str | None) -> str:
     (service._join_reasons). 예전 [:80]은 문장 중간을 잘라 '…약사에게 알려 주세'로 끝났다 (PR #152 추가 리뷰 1번)."""
     from app.services.guide import service
 
-    return service._join_reasons(service._reason_parts(reason))[: service.REASON_MAX]
+    # 80자는 generate_guide 끝(service.finalize_pharmacist_reasons)에서 맞춘다. 여기서는 이유를 잇기만 한다
+    return service._merge_reasons(service._reason_parts(reason))
+
+
+_CODE_ALLERGY = re.compile(r"([^\s:;]+) 알레르기:")
+_LLM_REASON_OTHER = re.compile(r"중복|같은 성분|간격|최대|용량|나이|개월|세 미만|보관|이름|보험|기간|횟수")
+
+
+def _drop_repeated_allergy_reason(code_reason: str | None, llm_reason: str | None) -> str | None:
+    """코드 이유가 이미 'X 알레르기: …'로 적은 알레르기를 LLM 이유가 다시 말하기만 하면 LLM 이유를 뺀다.
+
+    LLM 문장은 실행마다 말이 달라 같은 처방의 이유가 매번 바뀌었다(세프로질 5회 5가지). 다른 내용이 섞인 LLM 이유는 남긴다."""
+    if not code_reason or not llm_reason:
+        return llm_reason
+    allergens = _CODE_ALLERGY.findall(code_reason)
+    if any(a in llm_reason for a in allergens) and not _LLM_REASON_OTHER.search(llm_reason):
+        return None
+    return llm_reason
 
 
 def allergy_cautions(allergies: list[str], medications: list[dict]) -> dict[int, str]:
@@ -968,6 +985,7 @@ def assemble(  # noqa: C901
             llm_reason = "자동 설명을 만들지 못했어요"
         else:
             llm_reason = x.pharmacist_check_reason if x.pharmacist_check_needed else None
+        llm_reason = _drop_repeated_allergy_reason(rule_flags.get(m["medication_id"]), llm_reason)
         reason = "; ".join(dict.fromkeys(r for r in (rule_flags.get(m["medication_id"]), llm_reason) if r))
         cautions = x.cautions if x else ([m["pharmacy_caution"]] if m.get("pharmacy_caution") else [])
         meds_out.append(

@@ -87,7 +87,10 @@ def test_other_reason_longer_than_25_chars_is_kept_with_short_reason() -> None:
 
 def test_other_reason_that_never_fits_falls_back_to_long_reason() -> None:
     """짧은 문구 뒤에도 못 들어가는 이유만 있으면 짧은 문구 혼자 남기지 않고 긴 문구로 둔다."""
+    from app.services.guide.service import finalize_pharmacist_reasons
+
     out = require_check_without_official_reference(_guide({"needed": True, "reason": "가" * 70}), {1})
+    out = finalize_pharmacist_reasons(out)  # S11 후속 3차: 80자는 generate_guide 끝에서 맞춘다
     assert out["medications"][0]["pharmacist_check"]["reason"] == NO_OFFICIAL_REFERENCE_REASON
 
 
@@ -176,6 +179,9 @@ def test_allergy_reason_survives_short_reason(references: dict[int, str]) -> Non
         guide = service.generate_guide(child, RX, [ALLERGY_MED], references=references, call_llm=_llm_leaves_check_off)
     check = guide["medications"][0]["pharmacist_check"]
     assert check["needed"] is True
-    assert check["reason"].startswith(f"{NO_OFFICIAL_REFERENCE_REASON_SHORT}; ")
-    assert "계란 알레르기" in check["reason"]
+    assert (
+        NO_OFFICIAL_REFERENCE_REASON_SHORT
+    )  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('확인됨: … / 확인 필요: …')
+    assert "공식 정보 없음" in check["reason"].split("확인 필요: ")[1]
+    assert "계란" in check["reason"]
     assert len(check["reason"]) <= REASON_MAX

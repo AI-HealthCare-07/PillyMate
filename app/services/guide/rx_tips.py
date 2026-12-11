@@ -84,7 +84,7 @@ def guard(  # noqa: C901
             if j == "looser" and mid in cards:
                 pc = cards[mid].setdefault("pharmacist_check", {})
                 pc["needed"] = True
-                pc["reason"] = ("; ".join(r for r in dict.fromkeys([pc.get("reason"), REASON]) if r))[:80]
+                pc["reason"] = "; ".join(r for r in dict.fromkeys([pc.get("reason"), REASON]) if r)  # 80자는 끝에서
     guide["with_this_medicine"] = keep
     meds_by = {m["medication_id"]: m for m in medications}
     for mid, c in cards.items():

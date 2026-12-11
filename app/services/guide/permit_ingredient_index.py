@@ -11,7 +11,9 @@
   - 다르게 보는 것: 에스테르 등 다른 성분 — '히드로코르티손부티레이트' ≠ '히드로코르티손' (세기가 다름)
 
 찾는 순서 (lookup)
-  1) 보험코드(EDI)
+  1) 보험코드(EDI). 이름이 그대로 같은 허가 품목이 있는데 보험코드 품목과 하나도 겹치지 않으면 OCR 불일치로 본다
+     (how='code_name_mismatch', 같은 제품 아님). 두 쪽 성분이 같을 때만 성분을 돌려주고, 다르면 None (어느 제품도 믿지 않는다)
+     이름이 허가 색인에 없으면 이름 속 성분과 보험코드 품목 성분이 하나도 관련 없을 때만 불일치 (성분 None). 성분을 모르면 보험코드를 쓴다
   2) 이름 정확히 일치 (normalize_name 후. '밀리그램'은 'mg'로 맞춘다)
      함량도 본다 (narrow_by_strength): 이름과 품목명에 모두 함량이 있으면 정확히 같아야 하고, 한쪽에만 있으면
      함량이 부딪치지 않는 후보가 하나일 때만 같은 제품이다. 아니면 how='name_strength_unknown'(같은 제품 아님)
@@ -181,6 +183,14 @@ def narrow_by_strength(name: str, items: list[PermitItem]) -> tuple[list[PermitI
 # seq: 보호자가 고른 제품, code: 보험코드, name: 이름 정확히 일치(함량까지). 상표(stem)·포함(contains)으로 찾은 후보는 여러 회사 제품이 섞인다
 # name_strength_unknown(이름은 같은데 처방된 함량의 품목을 정할 수 없음)은 넣지 않는다 — 다른 함량 품목의 문서가 나갈 수 있다
 SAME_PRODUCT_LOOKUPS = ("seq", "code", "name")
+# 보험코드 품목과 이름 품목이 서로 다른 제품 (OCR 불일치). 같은 제품이 아니다. 성분은 두 쪽이 같을 때만 채운다
+CODE_NAME_MISMATCH = "code_name_mismatch"
+
+
+def is_code_name_mismatch(med: Mapping[str, Any], permit: PermitIngredientIndex | None = None) -> bool:
+    """처방 약의 이름과 보험코드가 허가 색인에서 서로 다른 제품을 가리키는지."""
+    permit = permit if permit is not None else default_permit_index()
+    return permit.lookup(med)[2] == CODE_NAME_MISMATCH
 
 
 def is_same_product_lookup(med: Mapping[str, Any], how: str) -> bool:
@@ -214,6 +224,7 @@ class PermitIngredientIndex:
         self.by_stem: dict[str, list[PermitItem]] = defaultdict(list)
         self.by_combo: dict[str, list[PermitItem]] = defaultdict(list)
         self.known_ingredients: set[str] = set()
+        self._name_ingredient_keys: list[str] | None = None  # ingredients_in_name이 처음 쓸 때 만든다
         for it in items:
             if not it.ingredients:
                 continue
@@ -237,7 +248,7 @@ class PermitIngredientIndex:
     def lookup(self, med: Mapping[str, Any]) -> tuple[IngredientSet | None, list[PermitItem], str]:
         """처방 약 1개 → (성분 집합 또는 None, 허가 품목 후보, how).
 
-        how: 'seq' | 'code' | 'name' | 'name_strength_unknown' | 'bracket' | 'contains' | 'stem' | 'none'
+        how: 'seq' | 'code' | 'code_name_mismatch' | 'name' | 'name_strength_unknown' | 'bracket' | 'contains' | 'stem' | 'none'
         """
         seq = str(med.get("item_seq") or "").strip()
         if seq and (picked := self.by_seq.get(seq)):
@@ -248,6 +259,8 @@ class PermitIngredientIndex:
         key = name_key(name)
         if code and self.by_edi.get(code):
             items, how = self.by_edi[code], "code"
+            if mismatch := self._code_name_mismatch(items, key, seq, med):
+                return mismatch
         elif key and self.by_name.get(key):
             items, known = narrow_by_strength(name, self.by_name[key])
             how = "name" if known else "name_strength_unknown"
@@ -259,7 +272,12 @@ class PermitIngredientIndex:
             how = "name" if known and len(items) == 1 else "name_strength_unknown"
         if items and (agreed := _agreed(items)):
             return agreed, items, how
+        return self._lookup_by_partial_name(med, name, key, items, how)
 
+    def _lookup_by_partial_name(
+        self, med: Mapping[str, Any], name: str, key: str, items: list[PermitItem], how: str
+    ) -> tuple[IngredientSet | None, list[PermitItem], str]:
+        """lookup 3)~5): 괄호 속 성분 → 회사명만 붙은 품목 → 상표가 같은 품목. 1)·2) 후보와 how를 받아 못 찾으면 그대로 돌려준다."""
         # 화면용 name은 괄호 속 성분을 떼므로('스멕타현탁액'), 처방전 원래 이름('스멕타현탁액(디옥타헤드랄스멕타이트)')도 본다
         bracket = _split_ingredients(bracket_text(name) or bracket_text(med.get("name_on_prescription") or ""))
         if bracket and bracket <= self.known_ingredients:
@@ -281,9 +299,132 @@ class PermitIngredientIndex:
             return _agreed(same_brand), same_brand, "stem"
         return None, items, how
 
+    def _code_name_mismatch(
+        self, code_items: list[PermitItem], key: str, picked_seq: str, med: Mapping[str, Any]
+    ) -> tuple[IngredientSet | None, list[PermitItem], str] | None:
+        """보험코드 품목과 이름이 그대로 같은 품목이 서로 겹치지 않으면 (OCR 이름·보험코드 불일치) 결과를 돌려준다.
+
+        이름이 허가 색인에 없으면 이름 속 성분(괄호 속 성분 또는 이름에 들어 있는 성분 이름)과 보험코드 품목의 성분을 비교해,
+        서로 관련된 성분이 하나도 없을 때만 불일치로 본다 (성분은 None). 이름 유사도는 보지 않는다 — 성분명 처방
+        '아목시실린클라불란산칼륨네오시럽'이 보험코드로 크라몬네오시럽에 맞게 연결되는 정상 처방을 막지 않기 위해.
+        이름에서 성분을 알 수 없으면 판단하지 않고 보험코드를 그대로 쓴다.
+
+        어느 쪽이 처방된 제품인지 알 수 없으므로 같은 제품으로 보지 않는다 (how=CODE_NAME_MISMATCH).
+        두 쪽 성분 집합이 같을 때만 그 성분을 돌려준다 → 같은 성분의 다른 제품 정보로만 쓰인다 (보관법·제품별 주의 뺌).
+        성분이 다르거나 한쪽이라도 정해지지 않으면 성분도 None — 어느 제품의 정보도 붙이지 않는다.
+        보호자가 고른 제품이 있으면(picked_seq) 판단하지 않는다 (고른 제품 기준으로 이미 정해짐).
+        """
+        if picked_seq:
+            return None
+        name_items = self.by_name.get(key, []) if key else []
+        if not name_items:
+            in_name = self.ingredients_in_name(med.get("name") or "", med.get("name_on_prescription") or "")
+            by_code = _agreed(code_items)
+            # 이름이 말하는 성분 가운데 보험코드 품목에 없는 것이 하나라도 있으면 다른 제품이다 (복합제 이름 + 단일제 보험코드:
+            # '…다파글리플로진, 메트포르민' + 다파글리플로진 단일제 → 메트포르민 주의가 빠진다). 보험코드 쪽에만 있는 성분은
+            # 이름에 줄여 적는 경우가 많아 허용한다.
+            # 단, 없는 성분 낱말이 보험코드 품목 이름에 그대로 있으면 같은 상표다 ('…팜시클로버정'의 '팜시클로버'는 허가 데이터의
+            # 성분 표기 흔들림이라 성분 '팜시클로비르'와 비교하면 다르게 나온다)
+            code_names = [name_key(it.item_name) for it in code_items]
+            lacking = [
+                k
+                for k in in_name or ()
+                if by_code and not _ingredients_related(frozenset([k]), by_code) and not any(k in n for n in code_names)
+            ]
+            if in_name and by_code and lacking:
+                return None, [], CODE_NAME_MISMATCH
+            return None
+        if {it.item_seq for it in code_items} & {it.item_seq for it in name_items}:
+            return None
+        by_code, by_name = _agreed(code_items), _agreed(name_items)
+        ingredients = by_code if by_code and by_code == by_name else None
+        return ingredients, [], CODE_NAME_MISMATCH
+
+    def ingredients_in_name(self, name: str, name_on_prescription: str = "") -> IngredientSet | None:
+        """이름에서 알 수 있는 성분: 괄호 속 성분(허가 데이터에 있는 이름일 때) → 이름에 들어 있는 성분 이름 (긴 것부터).
+
+        한약 처방명('…탕엑스')·숫자가 든 성분 이름은 제품 이름과 성분 표기가 달라 쓰지 않는다. 모르면 None.
+        """
+        bracket = _split_ingredients(bracket_text(name) or bracket_text(name_on_prescription))
+        bracket = frozenset(k for k in bracket if _usable_in_name(k))  # '대한포도당주사액(5%)'의 '5%'는 성분이 아니다
+        if bracket and bracket <= self.known_ingredients:
+            return bracket
+        if self._name_ingredient_keys is None:
+            self._name_ingredient_keys = sorted(
+                (k for k in self.known_ingredients if len(k) >= NAME_INGREDIENT_MIN_LEN and _usable_in_name(k)),
+                key=len,
+                reverse=True,
+            )
+        text = name_key(_OPEN_BRACKET.split(name, maxsplit=1)[0])
+        found: list[str] = []
+        for k in self._name_ingredient_keys:
+            if k in text and not any(k in f for f in found):
+                found.append(k)
+        return frozenset(found) or None
+
     def ingredients_for(self, med: Mapping[str, Any]) -> IngredientSet | None:
         """처방 약 1개 → 성분 집합. 후보끼리 성분이 다르거나 못 찾으면 None."""
         return self.lookup(med)[0]
+
+
+NAME_INGREDIENT_MIN_LEN = (
+    4  # 이름 속 성분으로 찾을 성분 이름의 최소 글자 수 ('철'·'비씨지'처럼 짧은 낱말이 상표에 섞이는 것 방지)
+)
+_HERBAL_FORMULA = re.compile(r"(탕|산|환|음)엑스$|엑스$")
+# 같은 성분의 다른 표기: 광학이성질체 접두어·연조엑스·염 낱말 ('d-만니톨'='만니톨', '구연산펜타닐'='펜타닐시트르산염')
+_INGREDIENT_NOISE = re.compile(
+    r"[-\s]|^(?:d|l|dl|s|디|엘|에스)(?=[가-힣])|연조|엑스|농축액|건조|구연산|시트르산염|푸마르산염?|말레산염?|염산염?|황산염?|염화물|염화"
+    r"|베실산염?|시트산염|무수물|메실산염?|숙신산염?|타르타르산염?|브롬화수소산염?|(?:이|삼|일)?수화물|마그네슘|나트륨|칼륨|칼슘"
+)
+_GREEK = {"β": "베타", "α": "알파", "γ": "감마"}
+
+
+def _usable_in_name(key: str) -> bool:
+    return not _HERBAL_FORMULA.search(key) and not re.search(r"\d|%", key)
+
+
+def _ingredients_related(a: IngredientSet, b: IngredientSet) -> bool:
+    """두 성분 집합에 같은 성분(표기 차이 허용, 한쪽이 다른 쪽에 들어 있음)이 하나라도 있으면 True."""
+    if a & b:
+        return True
+    core = [_ingredient_core(x) for x in a], [_ingredient_core(y) for y in b]
+    return any(
+        _cores_related(x, y) or _cores_related(_final_d_to_s(x), _final_d_to_s(y)) for x in core[0] for y in core[1]
+    )
+
+
+def _cores_related(x: str, y: str) -> bool:
+    return bool(x and y and (x in y or y in x or _one_letter_apart(x, y)))
+
+
+def _ingredient_core(key: str) -> str:
+    for g, word in _GREEK.items():
+        key = key.replace(g, word)
+    return _INGREDIENT_NOISE.sub("", key)
+
+
+def _final_d_to_s(key: str) -> str:
+    """끝의 '…X드'(받침 없는 X)를 'X'+받침 ㅅ으로 맞춘다: 영어 -ide의 두 가지 한글 표기 ('글리클라지드'·'글리클라짓')."""
+    if len(key) >= 3 and key.endswith("드"):
+        prev = key[-2]
+        code = ord(prev) - 0xAC00
+        if 0 <= code < 11172 and code % 28 == 0:  # 받침 없는 한글 음절
+            return key[:-2] + chr(ord(prev) + 19)  # 19 = 종성 ㅅ
+    return key
+
+
+def _one_letter_apart(x: str, y: str) -> bool:
+    """허가 데이터의 성분 표기 흔들림('아테놀올'·'아테놀롤', '모메타손푸로에이트'·'모메타손프로에이트')을 같은 성분으로 본다.
+
+    4글자 이상이고 한 글자만 바꾸거나 넣거나 뺀 차이일 때만. 이 판정은 '불일치로 막지 않고 보험코드를 따른다'
+    쪽으로만 쓰인다 (S11 이전 동작으로 돌아갈 뿐, 다른 제품 정보를 새로 붙이지 않는다).
+    """
+    if min(len(x), len(y)) < 4 or abs(len(x) - len(y)) > 1:
+        return False
+    if len(x) == len(y):
+        return sum(c1 != c2 for c1, c2 in zip(x, y, strict=True)) == 1
+    short, long_ = sorted((x, y), key=len)
+    return any(long_[:i] + long_[i + 1 :] == short for i in range(len(long_)))
 
 
 def _agreed(items: list[PermitItem]) -> IngredientSet | None:

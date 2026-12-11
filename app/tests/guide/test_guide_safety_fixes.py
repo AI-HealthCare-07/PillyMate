@@ -579,8 +579,9 @@ def test_class_allergy_notice_keeps_as_needed_limit_reason(allergy):
     child = {**_CHILD, "allergies": allergy}
     pc = generate_guide(child, _RX, [_AS_NEEDED], call_llm=_as_needed_answer)["medications"][0]["pharmacist_check"]
     assert pc["needed"] is True
-    assert allergy in pc["reason"] and acl.CLASS_UNCHECKED_WHY.split(".")[0] in pc["reason"]
-    assert AS_NEEDED_LIMIT_REASON in pc["reason"] and len(pc["reason"]) <= REASON_MAX
+    # 계열 '확인 못 함'과 간격·최대 횟수 확인이 둘 다 '확인 필요'로 남는다  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('확인됨: … / 확인 필요: …')
+    assert pc["reason"] == f"확인 필요: {allergy} 알레르기(허가 문장 못 찾음), 먹이는 간격·하루 최대 횟수"
+    assert len(pc["reason"]) <= REASON_MAX and AS_NEEDED_LIMIT_REASON  # 혼자면 예전 문장 (아래 테스트)
 
 
 def test_as_needed_limit_reason_alone_is_unchanged():
@@ -588,3 +589,524 @@ def test_as_needed_limit_reason_alone_is_unchanged():
 
     pc = generate_guide(_CHILD, _RX, [_AS_NEEDED], call_llm=_as_needed_answer)["medications"][0]["pharmacist_check"]
     assert pc == {"needed": True, "reason": AS_NEEDED_LIMIT_REASON}
+
+
+# ------------------------------------------------------------ 같은 처방 반복 생성 일관성 (부작용·주의·약사 확인·먹이는 방법)
+
+
+def test_rare_only_reviewed_side_effects_are_not_shown_as_common():
+    """검수 문서 부작용 칸이 '드물게…, 매우 드물게…'뿐이면 흔한 부작용은 비우고 '드물게' 문장으로만 보인다."""
+    d = {"cautions": "", "side_effects": "드물게 배에 가스 참, 변비. 매우 드물게 가려움."}
+    r = lf.core_points(d, True, 36)
+    assert r["common_side_effects"] == []
+    assert r["rare_note"] == "드물게 나타날 수 있는 증상: 배에 가스 참, 변비, 매우 드물게 가려움"
+
+
+def test_common_and_rare_side_effects_are_kept_apart():
+    r = lf.core_points({"cautions": "", "side_effects": "설사, 구토. 드물게 발진."}, True, 36)
+    assert r["common_side_effects"] == ["설사", "구토"]
+    assert r["rare_note"] == "드물게 나타날 수 있는 증상: 발진"
+
+
+def test_side_effect_grounding_uses_permit_wording_and_synonyms():
+    permit = "구갈, 어지러움, 눈의 충혈, 자극감, 때때로 권태감"
+    assert lf.in_text(permit, "입마름")
+    assert lf.in_text(permit, "일시적인 따가움")
+    assert lf.in_text(permit, "눈 충혈")
+    assert lf.in_text(permit, "피로")
+    assert not lf.in_text(permit, "두통")
+
+
+def _card(mid=1, se=None, cautions=None, how=None, check=False, reason=None):
+    return {
+        "medication_id": mid,
+        "common_side_effects": se or [],
+        "cautions": cautions or [],
+        "how_to_give": how or [],
+        "pharmacist_check_needed": check,
+        "pharmacist_check_reason": reason,
+    }
+
+
+def test_unreviewed_side_effects_without_frequency_are_not_called_common(monkeypatch):
+    """허가 원문에 빈도가 없으면 흔한 부작용 칸에 두지 않고 '얼마나 흔한지 적혀 있지 않음' 문장으로. 원문에 없는 증상·중대 반응은 뺀다."""
+    permit = "공포, 불안, 구갈, 어지러움, 식욕부진, 호흡곤란"
+    monkeypatch.setattr(lf, "_permit_text", lambda med: permit)
+    out = {"medications": [_card(se=["입마름", "두통", "호흡곤란"], cautions=["열이 나면 진료받아요."])]}
+    lf._fix_side_effects(out, {1: f"{UNREVIEWED_HEADER}\n흔한 부작용: 공포, 불안"}, {1: {"name": "x"}}, set())
+    card = out["medications"][0]
+    assert card["common_side_effects"] == []
+    assert card["cautions"] == [
+        "열이 나면 진료받아요.",
+        "호흡곤란이 나타나는 경우에는 바로 먹이기를 멈추고 의사나 약사와 상의해 주세요.",
+        "허가정보에 적힌 부작용(얼마나 흔한지는 적혀 있지 않아요): 입마름",
+    ]  # 흔한 부작용에서 뺀 중대 반응(호흡곤란)은 원문에 있으면 중단 문장으로 남긴다
+
+
+def test_unknown_frequency_note_is_merged_when_cautions_are_full(monkeypatch):
+    monkeypatch.setattr(lf, "_permit_text", lambda med: "구갈")
+    out = {"medications": [_card(se=["입마름"], cautions=["가.", "나.", "다.", "라."])]}
+    lf._fix_side_effects(out, {1: UNREVIEWED_HEADER}, {1: {"name": "x"}}, set())
+    cau = out["medications"][0]["cautions"]
+    assert len(cau) == 4 and cau[-1].startswith("라. 허가정보에 적힌 부작용")
+
+
+def test_restated_taboo_and_storage_only_sentences_are_dropped():
+    assert lf._drop_restated_taboo("녹내장이 있으면 먹이지 마세요. 열이 나면 진료받아요.", [[["녹내장"]]]) == (
+        "열이 나면 진료받아요."
+    )
+    assert (
+        lf._drop_storage_only("아이 손이 닿지 않는 곳에 보관해요. 설사가 심하면 상담해요.") == "설사가 심하면 상담해요."
+    )
+    keep = "개봉 후 4주가 지나면 사용하지 말고 보관해요."
+    assert lf._drop_storage_only(keep) == keep
+
+
+def test_long_taboo_is_always_split_into_the_same_number_of_sentences():
+    conds = [f"조건{i}이 길게 적힌 경우의 아주 긴 금기 항목 설명" for i in range(6)]
+    for keep_len in (0, 1, 2):  # LLM 문장 수가 달라도
+        chunks = tn.render_chunks(conds, True, min(lf.TABOO_SLOTS, lf.MAX_CAUTIONS - keep_len))
+        assert len(chunks) == 2
+
+
+def test_pharmacist_check_follows_rules_not_llm(monkeypatch):
+    from app.services.guide import service
+
+    monkeypatch.setattr(service, "dur_age_alerts", lambda refs, months: {})
+    out = {
+        "medications": [
+            _card(1, check=True, reason="성장에 영향이 있을 수 있어요."),  # 조건 없음 → 끔
+            _card(2, check=False),  # 같은 성분 중복 → 켬
+            _card(3, check=False),
+        ]
+    }
+    meds = [
+        {"medication_id": 1, "ingredient": "mometasone"},
+        {"medication_id": 2, "ingredient": "acetaminophen"},
+        {"medication_id": 3, "ingredient": "acetaminophen"},
+    ]
+    refs = {i: "[출처: 검수 문서]" for i in (1, 2, 3)}
+    lf._fix_pharmacist_check(out, {m["medication_id"]: m for m in meds}, refs, {"allergies": None}, meds, 36)
+    got = [(c["pharmacist_check_needed"], c["pharmacist_check_reason"]) for c in out["medications"]]
+    assert got[0] == (False, None)
+    assert got[1][0] is True and got[2][0] is True
+
+
+@pytest.mark.parametrize(
+    ("memo", "reason", "kept"),
+    [
+        (
+            "기저질환: 신장 질환",
+            "신장 질환이 있어 이 약 용량이 아이에게 맞는지 확인해 주세요.",
+            True,
+        ),  # 아이에게 적힌 질환
+        ("", "신장 질환이 있어 이 약 용량이 아이에게 맞는지 확인해 주세요.", False),  # 메모에 없으면 일반 문장
+        ("", "정제를 삼키기 어려우면 먹이는 방법을 확인해 주세요.", False),  # 근거 없는 팁
+    ],
+)
+def test_pharmacist_check_keeps_llm_reason_about_childs_recorded_condition(monkeypatch, memo, reason, kept):
+    """일관성 규칙이 아이별 안내('신장 질환이 있어 …')까지 지우지 않는다. 메모에 없는 질환·팁은 예전처럼 끈다."""
+    from app.services.guide import service
+
+    monkeypatch.setattr(service, "dur_age_alerts", lambda refs, months: {})
+    out = {"medications": [_card(1, check=True, reason=reason)]}
+    meds = [{"medication_id": 1, "name": "오구멘틴듀오시럽", "ingredient": "amoxicillin/clavulanate"}]
+    rx = {"symptom_notes": memo}
+    lf._fix_pharmacist_check(out, {1: meds[0]}, {1: "[출처: 검수 문서]"}, {"allergies": None}, meds, 36, rx)
+    card = out["medications"][0]
+    assert card["pharmacist_check_needed"] is kept
+    assert card["pharmacist_check_reason"] == (reason if kept else None)
+
+
+def test_pharmacist_check_keeps_same_brand_duplicate_reason_without_ingredient(monkeypatch):
+    """성분을 모르는 같은 상표 점안액+안연고: LLM의 '같은 성분 …함께' 이유를 남긴다."""
+    from app.services.guide import service
+
+    monkeypatch.setattr(service, "dur_age_alerts", lambda refs, months: {})
+    reason = "같은 성분 안연고를 함께 쓰니 사용 순서와 기간을 확인해 주세요."
+    out = {"medications": [_card(1, check=True, reason=reason), _card(2)]}
+    meds = [{"medication_id": 1, "name": "타리비드점안액"}, {"medication_id": 2, "name": "타리비드안연고"}]
+    refs = {1: "[출처: 검수 문서]", 2: "[출처: 검수 문서]"}
+    lf._fix_pharmacist_check(out, {m["medication_id"]: m for m in meds}, refs, {"allergies": None}, meds, 36, {})
+    assert out["medications"][0]["pharmacist_check_reason"] == reason
+
+
+def test_pharmacist_check_keeps_llm_allergy_reason(monkeypatch):
+    from app.services.guide import service
+
+    monkeypatch.setattr(service, "dur_age_alerts", lambda refs, months: {})
+    out = {"medications": [_card(1, check=True, reason="페니실린 알레르기가 있어 약사에게 확인해 주세요.")]}
+    meds = [{"medication_id": 1, "ingredient": "amoxicillin"}]
+    lf._fix_pharmacist_check(out, {1: meds[0]}, {1: "[출처: 검수 문서]"}, {"allergies": "페니실린"}, meds, 36)
+    assert out["medications"][0]["pharmacist_check_needed"] is True
+    assert "페니실린" in out["medications"][0]["pharmacist_check_reason"]
+
+
+def test_how_to_give_drops_unsupported_tips_and_invented_timing():
+    out = {
+        "medications": [
+            _card(
+                cautions=["좋아져도 끝까지 먹여요."],
+                how=[
+                    "하루 3번 정해진 시간에 먹여요.",
+                    "다 먹으면 칭찬해 주세요.",
+                    "식후 바로 먹여요.",  # 처방 용법에 식사 시점 없음
+                    "좋아져도 끝까지 먹여요.",  # 주의 칸에 이미 있음
+                    "가루는 적은 양의 물에 개어 먹여요.",
+                ],
+            )
+        ]
+    }
+    lf._fix_how_to_give(out, {1: "[출처: 검수 문서] 끝까지 먹여요."}, {1: {"usage": "", "total_days": 5}})
+    assert out["medications"][0]["how_to_give"] == [
+        "하루 3번 정해진 시간에 먹여요.",
+        "가루는 적은 양의 물에 개어 먹여요.",
+    ]
+
+
+def test_how_to_give_keeps_completion_only_with_basis():
+    how = ["좋아져도 끝까지 먹여요."]
+    with_basis = {"medications": [_card(how=list(how))]}
+    lf._fix_how_to_give(with_basis, {1: "임의로 중단하지 말 것"}, {1: {"usage": "식후 30분"}})
+    assert with_basis["medications"][0]["how_to_give"] == how
+    no_basis = {"medications": [_card(how=["식후 30분에 먹여요.", *how])]}
+    lf._fix_how_to_give(no_basis, {1: "필요할 때 먹여요."}, {1: {"usage": "식후 30분", "as_needed": True}})
+    assert no_basis["medications"][0]["how_to_give"] == ["식후 30분에 먹여요."]
+
+
+# ------------------------------------------------------------ 검수 전 요약의 이상반응 칸 (RAG 요약 근본 개선)
+
+
+def test_se_items_dedupes_and_strips_tail_keeping_frequency_words():
+    text = "공포, 불안, 어지러움, 호흡곤란, 어지러움, 구갈(목마름), 드물게 피부염, 졸음 등이 나타날 수 있습니다."
+    assert us.se_items(text) == ["공포", "불안", "어지러움", "호흡곤란", "구갈(목마름)", "드물게 피부염", "졸음"]
+
+
+def test_se_items_keeps_stop_instruction_of_list_tail():
+    items = us.se_items("발진, 구역, 경련, 두통 등이 나타나는 경우 복용을 즉각 중지하고 의사 또는 약사와 상의하십시오.")
+    assert items[-1] == us.SE_STOP_NOTE and "두통" in items
+
+
+def test_se_items_returns_none_for_paragraph():
+    assert us.se_items("1) 쇽 : 드물게 쇽을 일으킬 수 있다. 2) 과민반응 : 발진, 두드러기가 나타날 수 있다.") is None
+
+
+def test_se_list_keeps_source_order_and_groups_only_serious_items_that_did_not_fit():
+    items = ["공포", "불안", "긴장", "진전(떨림)", "쇠약", "창백", "배뇨곤란", "불면", "어지러움", "경련", "부정맥"]
+    out = us.se_list_text(items, 60)
+    assert out.startswith("공포, 불안, 긴장")  # 원문 순서 그대로
+    assert "(중대한 반응: 경련, 부정맥)" in out  # 담지 못한 중대한 반응은 잘리지 않고 따로
+    assert us.se_list_text(["백혈구, 적혈구", "혈소판 감소", "두통"], 150) == "백혈구, 적혈구, 혈소판 감소, 두통"
+
+
+def test_se_list_drops_serious_reaction_already_in_stop_field():
+    out = us.se_list_text(["두통", "구역", "쇼크", "발진"], 150, shown="쇼크 증상이 나타나면 중지")
+    assert "쇼크" not in out and out == "두통, 구역, 발진"
+
+
+def test_unreviewed_side_effect_field_is_not_called_common():
+    names = [n for n, _ in us.field_limits()]
+    assert "이상반응" in names and "흔한 부작용" not in names
+
+
+# 부작용 원문 대조: 쉬운 말·조사·띄어쓰기 차이로 원문에 있는 증상을 '근거 없음'으로 지우지 않는다
+@pytest.mark.parametrize(
+    ("text", "item"),
+    [
+        ("피부 얇아짐, 피부 위축", "피부가 얇아짐"),
+        ("자주 간기능 검사치 변화", "간 기능 검사 수치 변화"),
+        ("파킨슨증, 좌불안석", "안절부절못함"),
+        ("불면, 어지럼, 이명", "어지러움"),
+        ("복부팽만감, 구토", "배가 부풀어 오름"),
+    ],
+)
+def test_side_effect_expression_variants_are_found_in_permit_text(text, item):
+    assert lf.in_text(text, item)
+
+
+@pytest.mark.parametrize("item", ["속쓰림", "구역", "가려움"])
+def test_side_effect_absent_from_permit_text_is_not_found(item):
+    assert not lf.in_text("두통, 설사, 발진, 두드러기", item)
+
+
+# 처방 용법에 없는 하루 중 시간대는 문장을 버리지 않고 그 말만 덜어낸다 (같은 처방 반복 생성 일관성)
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("하루 2번, 아침과 저녁에 양쪽 눈에 1방울씩 넣어 주세요.", "하루 2번, 양쪽 눈에 1방울씩 넣어 주세요."),
+        ("저녁에 넣어요.", "넣어요."),
+        ("아침과 저녁 식후에 먹어요.", "아침과 저녁 식후에 먹어요."),  # 식사 시점과 붙은 말은 다른 규칙이 다룬다
+    ],
+)
+def test_day_part_not_in_prescription_is_removed_from_sentence(before, after):
+    assert lf._drop_day_part(before) == after
+
+
+def test_day_part_in_prescription_usage_is_kept():
+    med = {**_MED, "usage": "아침·저녁 식후"}
+    out = lf.fix_llm_answer(_answer(["아침과 저녁에 먹여요."]), _CHILD, _RX, [med], {}, set())
+    assert out["medications"][0]["how_to_give"] == ["아침과 저녁에 먹여요."]
+
+
+def test_percent_below_one_is_rare_and_above_is_common():
+    t = "3) 과민반응 : 발진(0.9%), 두드러기(0.1%), 설사(3.5%) 이와 같은"
+    assert lf.side_effect_frequency(t, "두드러기") == "rare_only"
+    assert lf.side_effect_frequency(t, "설사") == "common"
+
+
+def test_unknown_frequency_note_uses_second_line_instead_of_dropping_items():
+    items = [
+        "골격통",
+        "골격통(뼈·관절 통증)",
+        "피부 얇아짐",
+        "모세혈관 확장",
+        "피부 변색",
+        "근육통",
+        "요통",
+        "관절 부기",
+        "손발 저림",
+        "등통증",
+    ]
+    lines = lf._notes(lf.UNKNOWN_FREQ_NOTE, items)
+    joined = " ".join(lines)
+    assert len(lines) == 2 and all(len(x) <= lf.NOTE_MAX for x in lines)
+    assert joined.count("골격통") == 1 and "등통증" in joined
+
+
+def test_ide_transliteration_variants_are_same_ingredient():
+    from app.services.guide import permit_ingredient_index as pii
+
+    assert pii._ingredients_related({"글리클라짓"}, {"글리클라지드"})
+    assert not pii._ingredients_related({"글리클라짓"}, {"메트포르민"})
+
+
+def test_side_effect_paragraph_prefers_sentences_with_frequency_of_one_percent_or_more():
+    from app.services.guide import unreviewed_summary as us
+
+    common = "가장 자주 나타난 이상반응은 설사(2.9%), 구역(3.5%)이었다."
+    rare = "드물게 과민반응으로 발진(0.9%)이 보고되었다."
+    assert us.score(common, us.SE_PCT_KIND) > us.score(rare, us.SE_PCT_KIND)
+    assert us.score(rare, us.SE_PCT_KIND) == us.score(rare, "side_effects")
+
+
+# ---------------------------------------------------------------- 2026-12-11 최종 검증 뒤 후속 (재생으로 찾은 문제)
+def test_symptom_inside_another_word_is_not_its_frequency():
+    from app.services.guide import llm_answer_fixes as lf
+
+    ref = "흔하게 추체외로장애, 좌불안석 7) 정신신경계 : 드물게 흥분, 불안감 등"
+    assert lf.side_effect_frequency(ref, "불안") == "rare_only"  # '좌불안석'(흔하게)은 '불안'이 아니다
+    assert lf.side_effect_frequency("흔하게 좌불안석", "불안") == "common"  # 그것뿐이면 예전처럼 쓴다 (지우지 않음)
+
+
+def test_llm_reason_repeating_the_code_allergy_reason_is_dropped():
+    from app.services.guide import generator as gen
+
+    code = "세팔로스포린 알레르기: 식약처 허가정보에 금기·주의로 적혀 있어요"
+    assert gen._drop_repeated_allergy_reason(code, "세팔로스포린 알레르기가 있으니 약사에게 확인해 주세요.") is None
+    other = "세팔로스포린 알레르기가 있고 같은 성분 약이 중복돼요."
+    assert gen._drop_repeated_allergy_reason(code, other) == other
+    assert gen._drop_repeated_allergy_reason(None, "x") == "x"
+
+
+def test_put_first_merges_instead_of_dropping_last_caution():
+    from app.services.guide import service
+
+    out = service._put_first("경고", ["a", "b", "c", "드물게 나타날 수 있는 증상: 발진"])
+    assert len(out) == service.MAX_CAUTIONS and out[-1] == "c 드물게 나타날 수 있는 증상: 발진"
+
+
+def test_frequency_legend_is_not_a_common_side_effect_sentence():
+    from app.services.guide import unreviewed_summary as us
+
+    assert us._common_pct("신경계 장애 매우 흔하게 졸림 흔하게 추체외로장애")
+    assert not us._common_pct(": 매우 흔하게 (≥1/10), 흔하게 (≥1/100, <1/10).")
+    assert not us._common_pct("흔하지 않게 근긴장이상")
+
+
+def test_plain_words_found_by_permit_term():
+    from app.services.guide import llm_answer_fixes as lf
+
+    assert lf.in_text("국소 자극감, 작열감", "바른 곳이 화끈거림")
+    assert lf.in_text("진전, 근긴장이상", "떨림")
+    assert lf.in_text("미각도착", "입안 쓴맛")
+    assert not lf.in_text("두통, 설사", "떨림")
+
+
+def test_merged_caution_notes_keep_sentence_boundary():
+    """4칸을 넘어 이어 붙일 때 마침표 없는 코드 안내('…증상: 졸음')가 다음 안내와 한 문장처럼 섞이지 않는다."""
+    from app.services.guide import llm_answer_fixes as lf
+
+    cau = lf._fit_after(
+        ["금기 문장이에요."],
+        [
+            "가.",
+            "나.",
+            "드물게 나타날 수 있는 증상: 졸음",
+            "허가정보에 적힌 부작용(얼마나 흔한지는 적혀 있지 않아요): 구토",
+        ],
+        4,
+    )
+    assert len(cau) == 4
+    assert cau[-1] == "드물게 나타날 수 있는 증상: 졸음. 허가정보에 적힌 부작용(얼마나 흔한지는 적혀 있지 않아요): 구토"
+    # 이미 끝맺은 문장·한 칸짜리는 그대로
+    assert tn.join_sentences(["멈춰요.", "상담해요."]) == "멈춰요. 상담해요."
+    assert tn.join_sentences(["드물게 나타날 수 있는 증상: 졸음"]) == "드물게 나타날 수 있는 증상: 졸음"
+    assert tn.fit(["가.", "나.", "다.", "라: 구토"], "금기예요.", 4)[0][-1] == "다. 라: 구토"
+
+
+def test_numbered_taboo_without_space_is_split():
+    """'2.다음 환자에는 투여하지 말 것: 1)… 2)… 3)…'처럼 번호 뒤 띄어쓰기가 없어도 금기 항목을 나눈다 (제안 37)."""
+    field = (
+        "2.다음 환자에는 투여하지 말 것: 1)이 약 및 다른 마크로라이드계 항생제에 과민반응 환자 "
+        "2)에르고트 알칼로이드를 투여 중인 환자 (말초혈관경련을 일으킬 수 있다.) "
+        "3)이 약에는 백당이 포함되어 있으므로 과당 불내성이 있는 환자에게는 투여해서는 안된다."
+    )
+    items = tn.split_items(field)
+    assert len(items) == 3
+    conds = [tn.classify(it, 60, [], "시럽").get("condition") for it in items]
+    assert conds[1] == "에르고트 알칼로이드를 투여 중인 경우"
+    assert conds[2] == "과당 불내성이 있는 경우"
+    # 번호 뒤에 숫자가 오는 기준('1)2세')은 나누지 않는다 (아래 한 줄)
+
+
+def test_pediatric_limit_keeps_llm_age_reason():
+    """참고자료가 소아·청소년에게 쓰지 말라고 적은 약은 LLM의 나이 이유를 남기고, 흔한 '확립되지 않았다' 문구만으로는 남기지 않는다."""
+    from app.services.guide import llm_answer_fixes as lf
+
+    med = {"name": "가나다캡슐"}
+    reason = "청소년에게 사용이 승인되지 않은 약이라 복용이 맞는지 약사에게 확인해 주세요."
+    strong = "[식약처 원문 발췌] 소아: 이 약은 소아 및 청소년에서의 사용은 승인되지 않았다."
+    weak = "[식약처 원문 발췌] 소아: 소아에 대한 안전성 및 유효성은 확립되지 않았다."
+    assert lf._grounded_llm_reason(reason, strong, "", med, [], [], 14 * 12)
+    assert not lf._grounded_llm_reason(reason, weak, "", med, [], [], 14 * 12)
+    assert not lf._grounded_llm_reason(reason, strong, "", med, [], [], 20 * 12)  # 성인은 해당 없음
+    assert lf._grounded_llm_reason(
+        "생후 10개월 아이에게 먹여도 되는지 확인해 주세요.", "소아는 이 약을 복용하지 마십시오", "", med, [], [], 10
+    )
+
+
+def test_numbered_taboo_digit_after_number_not_split():
+    assert len(tn.split_items("1) 과민증 환자 7)2세 이하의 영아")) == 1
+
+
+def test_restated_allergy_taboo_dropped_only_when_same():
+    """코드가 '이 약 및 …마크로라이드계 … 항생제에 과민반응' 금기를 쓰면 같은 뜻의 LLM 문장만 뺀다 (지스로맥스 중복)."""
+    from app.services.guide.llm_answer_fixes import _drop_restated_taboo
+
+    field = (
+        "투여 금기: 1)이 약 및 에리스로마이신, 다른 마크로라이드계 또는 케톨라이드계 항생제에 과민반응 환자 "
+        "2)에르고트 알칼로이드를 투여 중인 환자"
+    )
+    rows = [r for r in tn.plan([], field, 60, [], "시럽", True)["items"] if r["class"] == "unknown"]
+    keys = [r["keys"] for r in rows]
+    same = "이 약이나 다른 마크로라이드계 항생제에 과민반응이 있었다면 먹이지 마세요."
+    assert _drop_restated_taboo(same, keys) == ""
+    # 다른 계열 알레르기, 멈춤 문장, 다른 조건을 묶은 문장은 남긴다
+    for keep in (
+        "페니실린계 항생제에 알레르기가 있었다면 먹이지 마세요.",
+        "두드러기나 숨쉬기 힘듦이 생기면 먹이기를 멈추고 바로 진료받으세요.",
+        "위궤양이 있거나 다른 마크로라이드계 항생제에 과민반응이 있었으면 먹이지 마세요.",
+    ):
+        assert _drop_restated_taboo(keep, keys) == keep
+    # 계열 이름이 없는 과민 금기는 '이 약·성분' 대상 문장만 같은 금기로 본다
+    k2 = tn._keys("이 약 성분에 과민증이 있는 경우", "이 약 성분에 과민증 환자")
+    assert tn.covered(["이 약 성분에 알레르기가 있었다면 먹이지 마세요."], k2)
+    assert not tn.covered(["세팔로스포린계에 알레르기가 있었다면 먹이지 마세요."], k2)
+
+
+PERIOD_GENERAL = (
+    "3. 일반적 주의: 1) 정해진 용법ㆍ용량을 잘 지킨다. "
+    "2) 1개월 정도 투여하여도 증상의 개선이 없을 경우에는 투여를 중지하고 약사 또는 의사와 상의한다."
+)
+
+
+def test_period_stop_item_keeps_period_and_whom():
+    assert fg.period_stop_item({"general": PERIOD_GENERAL}) == (30, "1개월", ("의사", "약사"))
+    stop = (
+        "다음과 같은 경우 이 약의 복용을 즉각 중지하고 의사와 상의할 것: 1) 2주정도 복용하여도 증상의 개선이 없을 경우"
+    )
+    assert fg.period_stop_item({"stop_signs": stop}) == (14, "2주", ("의사",))
+    # 의료진에게 하는 지시(다른 치료로 바꾸기)는 보호자 중단 행동이 아님
+    other = "7일간 투여하여도 증상의 개선이 없을 경우에는 다른 치료방법으로 바꾸어야 한다."
+    assert fg.period_stop_item({"general": other}) is None
+
+
+def _period_guide(cautions):
+    return {"medications": [{"medication_id": 1, "name": "가나다과립", "cautions": list(cautions)}]}
+
+
+@pytest.mark.parametrize(
+    ("total_days", "cautions", "added"),
+    [
+        (30, ["주의 1"], True),
+        (None, ["주의 1"], True),  # 처방 일수를 모르면 넣음
+        (5, ["주의 1"], False),  # 처방 5일 < 원문 1개월: 이번 처방 안에 생길 수 없는 조건
+        (30, ["한 달 정도 먹여도 나아지지 않으면 먹이기를 멈추고 약사와 상의해요."], False),  # 이미 있음
+        # 같은 기간·'나아지지 않으면'만 있고 멈추기 지시가 없으면 같은 안내가 아님 → 넣음
+        (30, ["한 달 정도 먹여도 나아지지 않으면 약사와 상의해요."], True),
+        # '4주'는 원문 '1개월'과 같은 기간으로 보지 않음 → 원문 기간 문장을 넣음
+        (30, ["4주 먹여도 나아지지 않으면 멈추고 약사와 상의해요."], True),
+        # 멈추라고만 하고 상의 상대가 없으면(원문은 의사·약사와 상의) → 넣음
+        (30, ["한 달 먹여도 나아지지 않으면 그만 먹여요."], True),
+    ],
+)
+def test_period_stop_slot(monkeypatch, total_days, cautions, added):
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+
+    monkeypatch.setattr(tn, "permit_sections", lambda med: {"general": PERIOD_GENERAL})
+    g = _period_guide(cautions)
+    meds = {1: {"medication_id": 1, "route": "내복", "total_days": total_days}}
+    fg.period_stop_slot(g, {1: UNREVIEWED_HEADER + "]"}, meds)
+    sent = "1개월 정도 먹여도 증상이 나아지지 않으면 먹이기를 멈추고 의사나 약사와 상의해요."
+    assert (sent in g["medications"][0]["cautions"]) is added
+    assert g["medications"][0]["cautions"][: len(cautions)] == cautions  # 기존 문장은 그대로
+
+
+def test_period_stop_slot_full_cautions_keeps_list_line_last(monkeypatch):
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+
+    monkeypatch.setattr(tn, "permit_sections", lambda med: {"general": PERIOD_GENERAL})
+    cau = ["주의 1", "주의 2", "주의 3", "허가정보에 적힌 부작용(얼마나 흔한지는 적혀 있지 않아요): 설사"]
+    g = _period_guide(cau)
+    fg.period_stop_slot(g, {1: UNREVIEWED_HEADER + "]"}, {1: {"medication_id": 1, "route": "외용"}})
+    out = g["medications"][0]["cautions"]
+    assert len(out) == 4
+    assert out[3].startswith("1개월 정도 써도 증상이 나아지지 않으면 사용을 멈추고 의사나 약사와 상의해요.")
+    assert out[3].endswith(": 설사")
+
+    # 검수 문서 약(식약처 원문 경로 아님)에는 넣지 않음
+    g2 = _period_guide(["주의 1"])
+    fg.period_stop_slot(g2, {1: "검수 문서"}, {1: {"medication_id": 1}})
+    assert g2["medications"][0]["cautions"] == ["주의 1"]
+
+
+def test_allergy_rule_keeps_reference_sentences():
+    """알레르기 규칙이 '알레르기' 낱말로 뺀 문장 중 참고자료에 그대로 있는 검수 문장만 되살린다 (크로세프·오구멘틴 실제 생성)."""
+    from app.services.guide import service
+    from app.services.guide.llm_answer_fixes import keep_reference_sentences
+
+    ref = (
+        "주의: 이 약으로 쇼크가 있었거나 세팔로스포린계 항생제에 과민반응이 있었으면 먹이지 않아요. "
+        "페니실린 알레르기나 천식·두드러기 같은 알레르기 체질이면 꼭 알려요."
+    )
+    notice = "등록한 세팔로스포린 알레르기와 관련된 금기가 있어요: “이 약으로 쇼크가 있었거나 세팔로스포린계 항생제에 과민반응이 있었으면 먹이지 않아요.”"
+    old = [
+        "페니실린 알레르기나 천식·두드러기 같은 알레르기 체질이면 꼭 알려요.",
+        "세팔로스포린 알레르기가 있으니 두드러기가 생기면 멈추고 진료받아요.",  # LLM 문장: 되살리지 않음
+        "이 약으로 쇼크가 있었거나 세팔로스포린계 항생제에 과민반응이 있었으면 먹이지 않아요.",  # 코드 안내에 인용됨
+        "좋아져도 끝까지 먹여요.",
+    ]
+    g = {"medications": [{"medication_id": 1, "cautions": list(old)}]}
+    before = {1: list(old)}
+    g = service.apply_allergy_cautions(g, {1: notice}, ["세팔로스포린"])
+    assert g["medications"][0]["cautions"] == [notice, "좋아져도 끝까지 먹여요."]  # 팀 함수 동작은 그대로
+    g = keep_reference_sentences(g, before, {1: ref})
+    assert g["medications"][0]["cautions"] == [
+        notice,
+        "좋아져도 끝까지 먹여요.",
+        "페니실린 알레르기나 천식·두드러기 같은 알레르기 체질이면 꼭 알려요.",
+    ]
+    # 참고자료가 없거나 규칙이 안 걸린 약은 그대로
+    assert keep_reference_sentences({"medications": [{"medication_id": 2, "cautions": ["a"]}]}, {2: ["a"]}, {}) == {
+        "medications": [{"medication_id": 2, "cautions": ["a"]}]
+    }

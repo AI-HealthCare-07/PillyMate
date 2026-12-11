@@ -24,7 +24,18 @@ from __future__ import annotations
 import re
 from typing import Any
 
-FIELDS = ("효능", "연령 금기(DUR)", "투여 금기", "소아", "경고", "중단 조건", "주의(e약은요)", "보관", "흔한 부작용")
+FIELDS = (
+    "효능",
+    "연령 금기(DUR)",
+    "투여 금기",
+    "소아",
+    "경고",
+    "중단 조건",
+    "주의(e약은요)",
+    "보관",
+    "흔한 부작용",
+    "이상반응",
+)
 _FIELD_RE = re.compile(r"(?:^|\s)(" + "|".join(re.escape(f) for f in FIELDS) + r"):\s")
 
 TABOO_FORM = re.compile(
@@ -39,8 +50,9 @@ CO_MED = re.compile(r"다음의?\s*약(?:을|과)?\s*(?:함께\s*)?(?:사용|복
 SECTION_HEAD = re.compile(
     r"^\s*\d+\.\s*[^:]*?(?:말\s*것|투여하지\s*말\s*것|복용하지\s*말\s*것|사용하지\s*말\s*것)\.?\s*:\s*"
 )
-# 제안 37: '1) ' 외에 '(1) '·'① '도 항목 번호로 나눈다
-ITEM_SPLIT = re.compile(r"(?:^|\s)(?:\d+\)|\(\d+\)|[①-⑳])\s")
+# 제안 37: '1) ' 외에 '(1) '·'① '도 항목 번호로 나눈다. '1)이 약 … 2)에르고트 …'처럼 번호 뒤에 띄어쓰기가
+# 없어도 바로 글자가 오면 나눈다 (숫자가 오면 '1)2세'처럼 기준일 수 있어 그대로 둔다)
+ITEM_SPLIT = re.compile(r"(?:^|\s)(?:\d+\)|\(\d+\)|[①-⑳])(?:\s|(?=[가-힣A-Za-z]))")
 NEW_SECTION = re.compile(r"\s\d+\.\s(?=[^\d])")
 # 번호 없는 머리말('다음 환자에는 투여하지 말 것.:', '(1)' 앞의 '… 말 것.')
 HEAD = re.compile(r"^\s*(?:\d+\.\s*)?다음[^:：]{0,40}?(?:말\s*것|안\s*된다)\.?\s*[:：]\s*")
@@ -194,7 +206,7 @@ def _condition(text: str, form: str) -> str | None:  # noqa: C901
     t = re.sub(r"\([^()]*\)", _paren, text)
     t = re.sub(r"\([^()]*$", "", t).strip().rstrip(".").strip()  # 요약에서 잘린 여는 괄호 뒤
     t = re.sub(
-        r"^이\s*약은\s*[^,]*?(?:함유|포함)하고\s*있으므로,\s*(.*?환자)에게는\s*(?:투여|복용|사용)하면\s*안\s*된다$",
+        r"^이\s*약(?:은|에는)\s*[^,]*?(?:함유|포함)(?:하고|되어)\s*있으므로,?\s*(.*?환자)에게는\s*(?:투여|복용|사용)(?:하면|해서는)\s*안\s*된다$",
         r"\1",
         t,
     )
@@ -251,7 +263,14 @@ def _keys(cond: str, original: str) -> list[list[str]]:
         k = [["과민", "알레르기"]]
         cls = re.findall(r"([가-힣]{3,})(?:계|\s*유도체)", cond)
         if cls:
-            k.append(cls + (["항생"] if "항생" in cond else []))
+            k.append(
+                cls
+            )  # 계열 이름만 ('항생'을 넣으면 '페니실린계 항생제 알레르기' 같은 다른 계열 문장도 같은 금기로 봄)
+    elif re.search(r"과민(?:반응|증)", cond):
+        # '이 약 및 …, 다른 마크로라이드계 … 항생제에 과민반응이 있는 경우'처럼 알레르기 표시 없이 온 과민 금기.
+        # 같은 금기 = 과민·알레르기 낱말 + 같은 계열 이름(계열이 없으면 '이 약·성분' 대상). 다른 계열·다른 약 알레르기 문장은 남는다.
+        cls = re.findall(r"([가-힣]{3,})(?:계|\s*유도체)", cond)
+        k = [["과민", "알레르기"], cls or ["이 약", "성분"]]
     else:
         groups = [g for rx, g in KEY_GROUPS if rx.search(original)]
         if groups:
@@ -330,6 +349,15 @@ def plan(
     return {"items": rows, "add": add, "sentence": render(add, oral) if add else None}
 
 
+def join_sentences(parts: list[str]) -> str:
+    """한 칸에 이어 붙일 문장들. '이름: 증상 목록' 꼴로 마침표 없이 끝난 코드 안내(예: '…증상: 졸음')만
+    마침표를 붙여 다음 안내와 한 문장처럼 섞이지 않게 한다. 그 밖의 문장은 글자 그대로 둔다."""
+    out = [p.strip() for p in parts if p and p.strip()]
+    return " ".join(
+        p + "." if i < len(out) - 1 and ":" in p and not re.search(r"[.!?。)]$", p) else p for i, p in enumerate(out)
+    )
+
+
 def fit(cautions: list[str], sentence: str | None, room: int) -> tuple[list[str], dict[str, int]]:
     """금기 문장을 맨 앞에. room을 넘으면 끝의 문장을 글자 그대로 이어 붙인다(빠뜨리지 않음)."""
     cau = list(cautions)
@@ -339,7 +367,7 @@ def fit(cautions: list[str], sentence: str | None, room: int) -> tuple[list[str]
     merged = 0
     if room >= 1 and len(cau) > room:
         merged = len(cau) - room + 1
-        cau = cau[: room - 1] + [" ".join(cau[room - 1 :])]
+        cau = cau[: room - 1] + [join_sentences(cau[room - 1 :])]
     return cau, {"merged": merged}
 
 

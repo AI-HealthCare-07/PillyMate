@@ -12,7 +12,13 @@ stop_slot   (제안 38) 식약처 원문 경로 약의 허가 '중단 조건'에
             주의 칸에 그 증상과 '멈추기' 문장이 없으면, 허가 항목(조건 부분)을 넣은 중단 문장을 맨 앞에 넣는다.
             '면역계 : …'·'피부 및 피하조직 : …' 같은 몸 부위 분류 제목은 빼고 증상만 쓴다.
             그 증상이 '흔한 부작용'에 들어가 있으면 거기서 뺀다(중단해야 하는 반응이지 흔한 부작용이 아님).
+period_stop_slot 식약처 원문 경로 약의 허가 원문(중단 조건·일반 주의)에 'N주 정도 복용해도 개선이 없으면 중지하고 상의'가 있고
+            처방 일수가 그 기간 이상(또는 모름)이며 주의 칸에 같은 기간의 '나아지지 않으면' 문장이 없으면, 기간·상의 상대는 원문대로
+            코드 문장 1개를 넣는다(중대 반응 즉시 중단 stop_slot과 따로). 원문에 중지 행동이 없으면 넣지 않는다.
 dup_merge   같은 카드 주의 칸에서 한 문장이 다른 문장 안에 통째로 들어 있으면(띄어쓰기·문장부호 무시) 짧은 쪽을 뺀다.
+caution_order 주의 칸 순서: 첫 칸(코드 자리)은 두고, 금기·중단·진료 문장 → 일반 주의 → 부작용 목록 줄 (글자는 그대로).
+plain_terms 어려운 허가 용어를 쉬운 말로 바꾸거나('병용' → '함께 사용') 풀이를 붙인다('과민반응(알레르기 등)'). “ ” 인용 안은
+            바꾸지 않는다(허가 원문 인용). 뜻을 바꾸지 않는 풀이만 PLAIN_TERMS에 둔다 (약사 검토 전 낱말표).
 
 WARN_SUICIDE·STOP_SENTENCE는 허가 원문을 그대로 인용한 문장이 아니라 코드로 만든 보호자용 문장이며, 약사·의사 검토 전이다.
 STOP_SENTENCE에서 원문은 조건 부분({cond})뿐이고 '바로 … 멈추고 의사나 약사와 상의해 주세요'는 코드가 붙인다.
@@ -226,6 +232,81 @@ def stop_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[
             c["common_side_effects"] = kept
 
 
+# 일반 중단 조건(중대한 반응이 아닌 것): 허가 원문 '…N주(일·개월) 정도 복용하여도 증상의 개선이 없을 경우 … 중지하고 … 상의'.
+# 기간·'개선이 없으면'·원문 행동(중지/상의, 상의 상대)은 원문대로, 문장 모양만 코드가 만든다 (약사·의사 검토 전 문장).
+# 처방 기간이 원문 기간보다 짧으면 넣지 않는다(이번 처방 안에서 생길 수 없는 조건). '다른 치료방법으로 바꾸어야 한다'처럼
+# 의료진에게 하는 지시는 보호자 행동이 아니라 넣지 않는다.
+PERIOD_STOP = re.compile(
+    r"(\d+)\s*(개월|주|일)\s*(?:정도|이상|간|동안)?\s*(?:투여|복용|사용|투약|적용|연용)\S*\s*(?:후에도|하여도|해도)?"
+    r"[^.]{0,20}?(?:개선|호전|좋아지|나아지)[^.]{0,12}?(?:없|않|보이지)[^.]{0,8}?(?:경우|때)([^.]{0,70})"
+)
+PERIOD_DAYS = {"일": 1, "주": 7, "개월": 30}
+PERIOD_STOP_SENTENCE = "{label} 정도 {use}도 증상이 나아지지 않으면 {action}."
+
+
+# 이미 있는지 볼 때 같은 기간으로 보는 말: 글자만 다른 같은 기간만 ('1개월'≠'4주'·'30일' — 원문 기간을 바꾸지 않는다)
+PERIOD_SAME = {"1개월": ("한 달", "한달"), "1주": ("일주일", "7일"), "7일": ("1주", "일주일"), "2주": ("2주일",)}
+CONSULT = re.compile(r"상의|상담|진료|의사|약사")
+IMPROVE = re.compile(r"나아지|개선|좋아지|낫지|호전")
+PERIOD_WHOM = {("의사", "약사"): "의사나 약사와 상의해요", ("의사",): "의사와 상의해요", ("약사",): "약사와 상의해요"}
+
+
+def period_stop_item(sections: dict[str, Any]) -> tuple[int, str, tuple[str, ...]] | None:
+    """허가 원문 → (원문 기간 일수, '2주'·'1개월', 원문이 상의하라는 상대 ('의사', '약사')). 원문에 중지 행동이 없으면 None."""
+    for key in ("stop_signs", "general"):
+        text = sections.get(key) or ""
+        for m in PERIOD_STOP.finditer(text):
+            act = m.group(3)
+            if not re.search(r"중지|중단|그만", act):
+                head = STOP_HEAD.search(text[: m.start()]) if key == "stop_signs" else None
+                if not head:
+                    continue  # 원문에 중지 행동이 없음 (예: '다른 치료방법으로 바꾸어야 한다')
+                act = text[head.start() : m.start()]
+            who = tuple(w for w in ("의사", "약사") if w in act)
+            return int(m.group(1)) * PERIOD_DAYS[m.group(2)], f"{m.group(1)}{m.group(2)}", who
+    return None
+
+
+def _same_period_stop(s: str, label: str, who: tuple[str, ...]) -> bool:
+    """이미 같은 안내인가: 같은 기간(글자만 다른 같은 기간) + 나아지지 않으면 + 멈추기 (+ 원문에 상의 상대가 있으면 상의·진료)."""
+    return (
+        any(n in s for n in (label, *PERIOD_SAME.get(label, ())))
+        and bool(IMPROVE.search(s))
+        and bool(STOP_ACTION.search(s))
+        and (not who or bool(CONSULT.search(s)))
+    )
+
+
+def period_stop_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[str, Any]]) -> None:
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+
+    for c in guide.get("medications") or []:
+        mid = c.get("medication_id")
+        med = meds.get(mid) or {}
+        if UNREVIEWED_HEADER not in (refs.get(mid) or ""):
+            continue
+        found = period_stop_item(tn.permit_sections(med))
+        if not found:
+            continue
+        days, label, who = found
+        total = med.get("total_days")
+        if isinstance(total, int | float) and total < days:
+            continue  # 처방 기간 안에 생길 수 없는 조건
+        cau = list(c.get("cautions") or [])
+        if any(_same_period_stop(s, label, who) for x in cau for s in _sentences(x)):
+            continue
+        oral = (med.get("route") or "내복") in ("내복", "경구")
+        whom = PERIOD_WHOM.get(who)
+        verb = "먹이기를" if oral else "사용을"
+        action = f"{verb} 멈추고 {whom}" if whom else f"{verb} 멈춰요"
+        sent = PERIOD_STOP_SENTENCE.format(label=label, use="먹여" if oral else "써", action=action)
+        if len(cau) < MAX_CAUTIONS:
+            c["cautions"] = [*cau, sent]
+        else:
+            # 넣는 문장을 앞에 둬 마지막 칸의 '허가정보에 적힌 부작용: …' 목록 줄이 끝에 남게 한다
+            c["cautions"] = [*cau[: MAX_CAUTIONS - 1], tn.join_sentences([sent, *cau[MAX_CAUTIONS - 1 :]])]
+
+
 def dup_merge(guide: dict[str, Any]) -> None:
     for c in guide.get("medications") or []:
         cau = c.get("cautions") or []
@@ -251,5 +332,147 @@ def apply_final_guards(
     skip_guard(guide, meds)
     warn_slot(guide, references)
     stop_slot(guide, references, meds)
+    period_stop_slot(guide, references, meds)
     dup_merge(guide)
+    caution_order(guide)
+    plain_terms(guide)
     return guide
+
+
+# 주의 칸 순서: 금기·중단·진료 문장 → 일반 주의 → 부작용 목록 줄. 글자는 바꾸지 않고 순서만 (같은 등급 안에서는 원래 순서).
+# 4칸에 맞추려 이어 붙인 칸에서 '드물게 나타날 수 있는 증상' 앞뒤에 중단 문장이 묻히던 것 (S11 후속 2차 가독성)
+_IMPORTANT = re.compile(
+    r"먹이지\s*(?:말|않)|쓰지\s*(?:말|않)|바르지\s*(?:말|않)|넣지\s*(?:말|않)|중단|멈추|멈춰|바로\s*진료|응급"
+)
+_SE_LINE = re.compile(r"^(?:드물게 나타날 수 있는 증상|허가정보에 적힌 부작용|흔한 부작용)")
+# 앞 문장에 기대는 문장 (이 문장이 있는 칸은 문장 순서를 바꾸지 않는다)
+_DEPENDENT = re.compile(r"^(?:그|이때|이 경우|이런 경우|또한|단,|단 |다만|특히|그래도|이 밖에)")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
+
+
+def _tier(sentence: str) -> int:
+    if _SE_LINE.match(sentence):
+        return 2
+    return 0 if _IMPORTANT.search(sentence) else 1
+
+
+def _order_sentences(item: str) -> str:
+    if "“" in item or '"' in item:  # 인용은 나누지 않는다
+        return item
+    sents = _SENTENCE.split(item.strip())
+    if len(sents) < 2 or any(_DEPENDENT.match(x) for x in sents[1:]):
+        return item
+    return " ".join(sorted(sents, key=_tier))
+
+
+def caution_order(guide: dict[str, Any]) -> None:
+    """약 카드 주의 칸에서 중요한 안내(금기·중단·진료)가 일반 주의·부작용 목록 뒤에 묻히지 않게 순서만 바꾼다."""
+    for card in guide.get("medications") or []:
+        cau = card.get("cautions")
+        if not cau or not all(isinstance(x, str) for x in cau):
+            continue
+        items = [_order_sentences(x) for x in cau]
+        # 첫 칸은 코드가 정한 자리(등록 알레르기 경고·DUR 연령 금기 등)라 그대로 두고 나머지만 정렬한다
+        card["cautions"] = items[:1] + sorted(items[1:], key=lambda x: _tier(_SENTENCE.split(x.strip())[0]))
+
+
+# 어려운 용어 → 쉬운 말. 약사 검토 전 낱말표 (전문가 검토 항목). “ ” 허가 원문 인용 안은 바꾸지 않는다.
+#  "replace": 뜻이 같고 용어를 남길 필요가 없으면 쉬운 말로 바꾼다 (모든 곳, 뒤 조사는 쉬운 말에 맞춘다)
+#             예: 병용 → 함께 사용, 오심 → 메스꺼움, 구갈 → 입이 마르는 증상, 신장애 → 신장 기능 이상
+#  "explain": 의학적으로 남겨야 하는 용어는 그대로 두고 카드에서 처음 한 번만 뒤에 풀이 ('아나필락시스(심한 알레르기 반응)').
+#             '과민반응'은 알레르기보다 뜻이 넓어 바꾸지 않고 풀이만 붙인다.
+# (패턴, 쉬운 말, 모양, 칸 길이가 모자랄 때 쓸 더 짧은 말)
+PLAIN_TERMS: tuple[tuple[re.Pattern[str], str, str, str | None], ...] = (
+    (re.compile(r"중증\s*신장?장애"), "심한 신장 기능 이상", "replace", None),
+    (re.compile(r"중증\s*간장애"), "심한 간 기능 이상", "replace", None),
+    (re.compile(r"(?<![가-힣])신장장애|(?<![정가-힣])신장애"), "신장 기능 이상", "replace", None),
+    (re.compile(r"(?<![가-힣])간장애"), "간 기능 이상", "replace", None),
+    (re.compile(r"이상반응"), "부작용", "replace", None),
+    (re.compile(r"(?<![가-힣])병용"), "함께 사용", "replace", None),
+    (re.compile(r"(?<![가-힣])쇽"), "쇼크", "replace", None),
+    (re.compile(r"구갈"), "입이 마르는 증상", "replace", "입마름"),
+    (re.compile(r"(?<![가-힣])오심"), "메스꺼움", "replace", None),
+    (re.compile(r"소양(?:증|감)"), "가려움", "replace", None),
+    (re.compile(r"과민(?:반응|증)(?![(（])"), "알레르기 등", "explain", None),
+    # '아나필락시스 반응'에는 '반응'이 겹치지 않게 '(심한 알레르기)'만 붙인다
+    (re.compile(r"아나필락시스(?=\s*반응)(?![(（])"), "심한 알레르기", "explain", None),
+    (re.compile(r"아나필락시스(?![(（]|\s*\(|\s*반응)"), "심한 알레르기 반응", "explain", None),
+)
+_QUOTE = re.compile(r"“[^”]*”|\"[^\"]*\"")
+SIDE_EFFECT_MAX = 40  # guide_content.schema.json common_side_effects 한 항목
+# 용어 바로 뒤 조사: (받침 있는 모양, 없는 모양)
+_JOSA_PAIRS = (("이", "가"), ("은", "는"), ("을", "를"), ("과", "와"))
+# 바꾼 말 뒤에 바로 붙어도 되는 글자: 동사 꼬리('함께 사용하지')·조사. 그 밖의 한글 낱말이면 띄운다('병용금기' → '함께 사용 금기')
+_GLUE = re.compile(
+    r"(?:하|해|했|할|한|되|된|됨|이|가|은|는|을|를|과|와|으로|로|의|에|도|만|시)(?![가-힣])|(?:하|해|했|할|한|되|된)"
+)
+
+
+def _has_final(word: str) -> bool:
+    ch = word[-1:]
+    return bool("가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28)
+
+
+def _rejosa(after: str, old_word: str, new_word: str) -> str:
+    """용어를 바꾼 뒤 바로 이어지는 조사를 새 낱말 받침에 맞춘다 ('신장애가' → '신장 기능 이상이').
+    조사 뒤가 한글이면('가려움'의 '가' 같은 낱말 시작) 조사로 보지 않는다."""
+    if _has_final(old_word) == _has_final(new_word):
+        return after
+    for with_final, without in _JOSA_PAIRS:
+        for cur in (with_final, without):
+            nxt = after[len(cur) : len(cur) + 1]
+            if after.startswith(cur) and not ("가" <= nxt <= "힣"):
+                return (with_final if _has_final(new_word) else without) + after[len(cur) :]
+    return after
+
+
+def _outside_quotes(text: str, rx: re.Pattern[str]) -> list[re.Match[str]]:
+    quoted = [(q.start(), q.end()) for q in _QUOTE.finditer(text)]
+    return [m for m in rx.finditer(text) if not any(a <= m.start() < b for a, b in quoted)]
+
+
+def _replace_all(text: str, rx: re.Pattern[str], plain: str) -> str:
+    for m in reversed(_outside_quotes(text, rx)):
+        term, rest = m.group(0), text[m.end() :]
+        rest = _rejosa(rest, term, plain)
+        if rest[:1] and "가" <= rest[0] <= "힣" and not _GLUE.match(rest):
+            rest = " " + rest
+        text = text[: m.start()] + plain + rest
+    return text
+
+
+def gloss(text: str, limit: int | None = None, seen: set[str] | None = None) -> str:
+    """인용(“ ”) 밖의 어려운 용어를 쉬운 말로 바꾸거나(replace) 처음 한 번만 풀이를 붙인다(explain).
+    limit을 넘게 되면 더 짧은 말을 쓰고, 그래도 넘치면 그 용어는 그대로 둔다.
+    seen을 주면 카드 안에서 이미 풀이한 용어는 다시 풀지 않는다."""
+    if not text:
+        return text
+    seen = seen if seen is not None else set()
+    for rx, plain, mode, short in PLAIN_TERMS:
+        if mode == "replace":
+            for word in (plain, short):
+                new = _replace_all(text, rx, word) if word else text
+                if limit is None or len(new) <= limit:
+                    text = new
+                    break
+            continue
+        if plain in seen or f"({plain})" in text:
+            continue
+        hits = _outside_quotes(text, rx)
+        if not hits:
+            continue
+        new = f"{text[: hits[0].end()]}({plain}){text[hits[0].end() :]}"
+        if limit is None or len(new) <= limit:
+            text = new
+            seen.add(plain)
+    return text
+
+
+def plain_terms(guide: dict[str, Any]) -> None:
+    """약 카드의 복용법·주의·흔한 부작용 문장에 gloss를 쓴다 (약사 확인 이유는 80자라 그대로).
+    한 카드 안에서 같은 용어 풀이는 처음 나온 곳에서만."""
+    for card in guide.get("medications") or []:
+        seen: set[str] = set()
+        for key, limit in (("how_to_give", None), ("cautions", None), ("common_side_effects", SIDE_EFFECT_MAX)):
+            if card.get(key):
+                card[key] = [gloss(s, limit, seen) if isinstance(s, str) else s for s in card[key]]

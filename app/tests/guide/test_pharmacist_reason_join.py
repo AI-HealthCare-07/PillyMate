@@ -14,7 +14,6 @@ import pytest
 from app.services.guide import service
 from app.services.guide.service import (
     NO_OFFICIAL_REFERENCE_REASON,
-    NO_OFFICIAL_REFERENCE_REASON_SHORT,
     REASON_MAX,
     DurAgeAlert,
     _join_reasons,
@@ -47,7 +46,12 @@ def test_shorter_forms_of_reason_with_head():
 
 
 def test_shorter_forms_of_one_sentence_reason_skips_same_form():
-    assert _shorter_forms(SAME_INGREDIENT_REASON) == [SAME_INGREDIENT_REASON, "이부프로펜 알레르기"]
+    # 이름만 남기기 전에 뜻이 남는 짧은 모양 ('… 알레르기: 같은 성분')
+    assert _shorter_forms(SAME_INGREDIENT_REASON) == [
+        SAME_INGREDIENT_REASON,
+        "이부프로펜 알레르기: 같은 성분",
+        "이부프로펜 알레르기",
+    ]
 
 
 def test_reason_without_head_is_not_shortened():
@@ -58,13 +62,16 @@ def test_reason_without_head_is_not_shortened():
 
 
 def test_dur_keeps_excipient_reason_as_first_sentence():
-    reason = _reason(apply_dur_age_alerts(_card(EXCIPIENT_REASON), {1: DUR_12}))
-    assert reason == f"{DUR_12.short_reason}; {EXCIPIENT_SHORT}"  # 전: '식약처 DUR 12세 미만 연령 금기예요'만
+    # S11 후속 3차: 단계 중간에는 잇기만 하고, 끝(finalize_pharmacist_reasons)에서 상태별로 묶는다
+    reason = _reason(service.finalize_pharmacist_reasons(apply_dur_age_alerts(_card(EXCIPIENT_REASON), {1: DUR_12})))
+    assert reason == "확인됨: 12세 미만 연령 금기(DUR), 과당불내성(D-소르비톨액 들어 있음)"  # 전: DUR만 남기도 했다
+    assert EXCIPIENT_SHORT
 
 
 def test_no_official_reference_keeps_excipient_reason():
-    reason = _reason(require_check_without_official_reference(_card(EXCIPIENT_REASON), {1}))
-    assert reason == f"{NO_OFFICIAL_REFERENCE_REASON_SHORT}; {EXCIPIENT_SHORT}"
+    guide = require_check_without_official_reference(_card(EXCIPIENT_REASON), {1})
+    reason = _reason(service.finalize_pharmacist_reasons(guide))
+    assert reason == "확인됨: 과당불내성(D-소르비톨액 들어 있음) / 확인 필요: 공식 정보 없음"
     assert reason != NO_OFFICIAL_REFERENCE_REASON  # 전: 긴 문구만 남고 과당불내성이 사라졌다
 
 

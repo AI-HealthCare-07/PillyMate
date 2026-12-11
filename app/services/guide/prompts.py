@@ -145,7 +145,9 @@ SYSTEM_PROMPT = """너는 소아청소년과 진료 후, 만 18세 이하 아이
   "조심해요"처럼 약하게 바꾸지 말고 pharmacist_check_needed를 true로 해.
 - reference의 "의사 지시 없이는 먹이지 않는다", "의사·약사와 상의해요" 같은 나이 조건은 약국에서 그냥 사는 약(일반의약품)용 문구야.
   이 약은 처방받은 약이라 의사 지시가 이미 있어. 이런 조건은 cautions·pharmacist_check_reason에 쓰지 말고, 이것 때문에 약사 확인을 켜지 마.
-- common_side_effects(최대 3개, 꼭 3개 이하): reference에 있는 흔한 부작용 중 가장 흔한 것 3개까지만 이름으로 짧게 써(예: "설사", "졸림").
+- common_side_effects(최대 3개, 꼭 3개 이하): reference의 "흔한 부작용"에 있는 증상 중 3개까지만 이름으로 짧게 써(예: "설사", "졸림").
+  reference에 "이상반응"만 있으면(빈도가 적혀 있지 않은 목록) 그 목록에 있는 일상 증상만 원문 순서대로 3개까지 골라.
+  "중대한 반응" 괄호 안의 증상과 "드물게"가 붙은 증상은 common_side_effects에 쓰지 마. reference에 없는 증상은 쓰지 마.
   reference에 부작용이 많아도 다 옮기지 마. 할 일은 cautions에 써.
 - storage(80자 이내): reference에 보관법이 있을 때만 쓰고, 없으면 null로 둬.
 - as_needed가 true인 약은 정해진 시간마다 먹는 약이 아니라 증상이 있을 때만 먹이는 약이라고 설명하고, 어떤 증상일 때 먹이는지는 reference나 usage에 있는 대로 써.
