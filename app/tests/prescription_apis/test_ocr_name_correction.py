@@ -127,8 +127,11 @@ def test_guide_ingredients_follow_original_name_after_wrong_fix():
     picked = guide_inputs(*_guide_rows(med("토브렉스점안액", WRONG_FIX, TOBRADEX)))[2][0]
     assert (picked["name"], picked["insurance_code"]) == ("토브렉스점안액", None)
     assert FAKE_INDEX.ingredients_for(picked) == frozenset({"토브라마이신"})
-    # 예전처럼 코드를 그대로 넘겼다면 코드가 먼저라 토브라덱스 성분이 붙었다
-    assert FAKE_INDEX.ingredients_for({**picked, "insurance_code": TOBRADEX}) == frozenset(
+    # 예전엔 코드가 먼저라 토브라덱스 성분이 붙었다. 이제 이름(토브렉스)과 코드(토브라덱스)의 성분이 다르면
+    # 어느 쪽 성분도 쓰지 않는다(#162 보험코드·약 이름 불일치 차단).
+    assert FAKE_INDEX.ingredients_for({**picked, "insurance_code": TOBRADEX}) is None
+    # 이름과 코드가 같은 약이면 그대로 코드 성분을 쓴다
+    assert FAKE_INDEX.ingredients_for({**picked, "name": "토브라덱스점안액", "insurance_code": TOBRADEX}) == frozenset(
         {"토브라마이신", "덱사메타손"}
     )
 
