@@ -6,8 +6,9 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 - route·dosage_form: DB 코드값(ORAL, SYRUP …) → 가이드 스키마의 한글 값(내복, 시럽 …)
 - ingredient(성분 key): 같은 제품으로 찾은 허가 품목의 성분이 2개 이상이면 복합 key (permit_combination_ingredient).
   아니면 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None). 처방전 원래 이름(name_on_prescription)도 함께 본다.
-- disease_group(질환군): 보호자가 입력한 병명(diagnosis_user_input)을 템플릿의 match_user_input과 비교해 정한다.
-  병명 칸이 비었거나 맞는 질환군이 없으면 처방 질병분류기호의 쉬운 병명(diagnosis_code_names, 검수한 45개 표)으로 같은 비교를 한다
+- disease_group(질환군): decide_group 한 곳에서 정한다. 보호자 답(guide_answers) → 병명 낱말(match_user_input,
+  exclude_user_input) → 처방 기호(match_codes) → 기호의 쉬운 병명(diagnosis_code_names, 검수한 45개 표) 순서.
+  겹치면 overrides로 하나만 남기고, 아직 답이 없는 질문(ask)을 함께 돌려준다
 - record(생성 근거): 처방의 문서 종류·날짜·기관·질병분류기호로 만든다 (record_of). LLM에는 보내지 않는다.
 """
 
@@ -98,7 +99,11 @@ GROUP_ORDER = [
     "conjunctivitis",
     "asthma_rhinitis",
     "hfmd",
+    "tooth_extraction",
+    "dental_care",
 ]
+# 주 템플릿 위에 덧붙이는 템플릿 (DATA-REF-006_{이름}.json, attach_to에 있는 주 질환군일 때만)
+ADDON_ORDER = ["dental_sedation"]
 SOURCE_KO = {"PRESCRIPTION": "처방전", "PILL_BAG": "약봉투"}
 
 
@@ -267,32 +272,111 @@ def record_of(prescription: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _group_templates() -> list[tuple[str, dict[str, Any]]]:
+    return [
+        (g, load(f"DATA-REF-006_{g}.json")) for g in GROUP_ORDER if (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
+    ]
+
+
+def _squash(text: str | None) -> str:
+    return (text or "").replace(" ", "")
+
+
 def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
-    """보호자 입력 병명 → 질환군 목록 (입력에 먼저 나온 순서). 약 이름으로 병명을 추측하지 않는다 (NFR-SAFE-002)."""
-    text = (diagnosis_user_input or "").replace(" ", "")
+    """보호자 입력 병명 → 질환군 목록 (입력에 먼저 나온 순서). 약 이름으로 병명을 추측하지 않는다 (NFR-SAFE-002).
+
+    템플릿의 exclude_user_input이 병명에 있으면 그 질환군은 고르지 않는다 ('이 뽑아야 한대요'는 아직 뽑지 않았다)."""
+    text = _squash(diagnosis_user_input)
     found: list[tuple[int, str]] = []
-    for group in GROUP_ORDER:
-        path = TEMPLATE_DIR / f"DATA-REF-006_{group}.json"
-        if not path.exists():
+    for group, tpl in _group_templates():
+        if any(w and _squash(w) in text for w in tpl.get("exclude_user_input", [])):
             continue
-        words = [w.replace(" ", "") for w in load(path.name).get("match_user_input", [])]
+        words = [_squash(w) for w in tpl.get("match_user_input", [])]
         hits = [text.find(w) for w in words if w and w in text]
         if hits:
             found.append((min(hits), group))
     return [g for _, g in sorted(found)]
 
 
-def disease_groups_for(prescription: dict[str, Any]) -> list[str]:
-    """질환군: 보호자 입력 병명이 먼저, 맞는 질환군이 없으면 처방 질병분류기호의 쉬운 병명으로.
+@dataclass(frozen=True)
+class GroupDecision:
+    """질환군 결정. groups[0]을 쓴다. reason은 왜 그렇게 정했는지(로그·테스트), questions는 아직 답이 없는 질문."""
 
-    #159 리뷰: 처방전에 B084만 있고 병명 칸이 비면 수족구 템플릿이 붙지 않고 '기타'가 됐다.
-    쉬운 병명은 검수한 표(kcd_easy_names.json)에 있는 코드만 있고, 없으면 짐작하지 않는다.
+    groups: list[str]
+    reason: str
+    questions: list[dict[str, str]]
+    addons: tuple[str, ...] = ()
+
+    @property
+    def group(self) -> str:
+        return self.groups[0] if self.groups else "other"
+
+
+def decide_group(prescription: dict[str, Any]) -> GroupDecision:
+    """질환군을 정하는 한 곳. 모든 템플릿이 같은 순서를 따른다.
+
+    ① 보호자 답(guide_answers: {질문 id: True/False}): 예면 그 질환군, 아니요면 그 질환군은 빼고 정한다
+    ② 병명 낱말: match_user_input에 맞고 exclude_user_input에 걸리지 않는 템플릿
+    ③ 처방 기호: 템플릿의 match_codes (앞자리로 비교, 'K021' → 'K02')
+    ④ ①-③에 아무것도 없을 때만: 처방 기호의 쉬운 병명으로 ② (검수한 표에 없는 기호는 짐작하지 않는다)
+    ⑤ 겹치면 overrides가 진 쪽을 뺀다 (발치 후가 치과 치료 후를 이긴다)
+    ⑥ ask 조건(when_codes)에 맞고 아직 답도 결정도 없는 질문은 questions로 돌려준다 (화면이 예/아니요로 묻는다)
+    ⑦ 덧붙임(ADDON_ORDER): 주 질환군이 attach_to에 있으면 보호자 답이나 병명·특이사항(symptom_notes) 낱말로 붙인다.
+       예: 치과 치료 후·발치 후 + '수면치료 받고 왔어요' → 수면(진정) 치료 뒤 24시간 안내
     """
-    groups = disease_groups_of(prescription.get("diagnosis_user_input"))
-    if groups:
-        return groups
-    names = [n.easy_name for n in diagnosis_code_names(prescription.get("diagnosis_extracted")) if n.easy_name]
-    return disease_groups_of(", ".join(names))
+    templates = _group_templates()
+    answers = prescription.get("guide_answers") or {}
+    codes = [n.code for n in diagnosis_code_names(prescription.get("diagnosis_extracted"))]
+
+    def code_hit(prefixes: list[str]) -> str | None:
+        return next((c for c in codes for p in prefixes if c.startswith(p)), None)
+
+    said_yes = [g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is True]
+    said_no = {g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is False}
+    by_words = [g for g in disease_groups_of(prescription.get("diagnosis_user_input")) if g not in said_no]
+    by_codes = [(g, c) for g, t in templates if g not in said_no and (c := code_hit(t.get("match_codes", [])))]
+    picked: list[tuple[str, str]] = [(g, "보호자 답") for g in said_yes]
+    picked += [(g, "병명 낱말") for g in by_words]
+    picked += [(g, f"처방 기호 {c}") for g, c in by_codes]
+    if not picked:
+        names = [n.easy_name for n in diagnosis_code_names(prescription.get("diagnosis_extracted")) if n.easy_name]
+        picked = [(g, "처방 기호의 쉬운 병명") for g in disease_groups_of(", ".join(names)) if g not in said_no]
+    seen: dict[str, str] = {}
+    for g, why in picked:
+        seen.setdefault(g, why)
+    beaten = {o for g, t in templates if g in seen for o in t.get("overrides", [])}
+    groups = [g for g in seen if g not in beaten]
+    questions = [
+        {"id": q["id"], "question": q["question"], "group": g}
+        for g, t in templates
+        if (q := t.get("ask")) and q["id"] not in answers and g not in seen and code_hit(q.get("when_codes", []))
+    ]
+    reason = seen[groups[0]] if groups else "맞는 질환군 없음"
+    main = groups[0] if groups else "other"
+    addons: list[str] = []
+    # ⑦ 덧붙임: 주 질환군이 attach_to에 있을 때만. 보호자 답 → 병명·특이사항 낱말 (아니요면 붙이지 않는다)
+    notes = _squash(f"{prescription.get('diagnosis_user_input') or ''} {prescription.get('symptom_notes') or ''}")
+    for name in ADDON_ORDER:
+        path = TEMPLATE_DIR / f"DATA-REF-006_{name}.json"
+        if not path.exists():
+            continue
+        tpl = load(path.name)
+        if main not in tpl.get("attach_to", []):
+            continue
+        q = tpl.get("ask")
+        answer = answers.get(q["id"]) if q else None
+        if answer is False:
+            continue
+        if answer is True or any(w and _squash(w) in notes for w in tpl.get("match_user_input", [])):
+            addons.append(name)
+        elif q and q["id"] not in answers and code_hit(q.get("when_codes", [])):
+            questions.append({"id": q["id"], "question": q["question"], "group": name})
+    return GroupDecision(groups, reason, questions, tuple(addons))
+
+
+def disease_groups_for(prescription: dict[str, Any]) -> list[str]:
+    """질환군 목록 (decide_group의 groups). #159 리뷰: 처방전에 B084만 있고 병명 칸이 비면 '기타'가 됐다."""
+    return decide_group(prescription).groups
 
 
 def generate_guide(
@@ -313,7 +397,14 @@ def generate_guide(
     call_llm     : 테스트용. 비우면 Claude Haiku를 부른다.
     record       : 생성 근거. 비우면 record_of(prescription)로 만든다.
     """
-    groups = disease_groups_for(prescription)
+    decision = decide_group(prescription)
+    logger.info(
+        "질환군 %s (%s), 덧붙임 %s, 남은 질문 %d개",
+        decision.group,
+        decision.reason,
+        ",".join(decision.addons) or "없음",
+        len(decision.questions),
+    )
     llm_label = "LLM"
     if call_llm is None:
         from app.services.guide.llm_client import LLM_LABEL, call_haiku  # 키가 필요할 때만 불러온다
@@ -368,7 +459,8 @@ def generate_guide(
         prescription=prescription,
         medications=meds,
         references=references,
-        disease_group=groups[0] if groups else "other",  # 1차: 처음 나온 질환군 1개. 여러 개 함께 보여 주기는 다음 단계
+        disease_group=decision.group,  # 1차: 처음 나온 질환군 1개. 여러 개 함께 보여 주기는 다음 단계
+        addons=decision.addons,
         rule_flags=rule_flags,
         record=record if record is not None else record_of(prescription),
         llm_label=llm_label,

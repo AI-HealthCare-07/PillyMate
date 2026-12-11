@@ -21,6 +21,9 @@ spec.loader.exec_module(b)
 HOME = "물을 자주 마시게 하고 집에서 충분히 쉬게 해 주세요."
 
 
+KID = "어린이도 걸릴 수 있습니다."  # ② 아이 언급 (나이 근거). ②가 아닌 단계를 보는 테스트에 넣는다
+
+
 def body(title: str, **sections: str) -> dict:
     return {"title": title, "sections": [{"name": k.replace("_", " "), "text": v} for k, v in sections.items()]}
 
@@ -94,7 +97,7 @@ def test_child_doc_beats_general_doc_of_same_disease():
     d = b.judge("J18", "폐렴", "폐렴", [(1, "폐렴"), (2, "폐렴(소아)")], bodies)
 
     assert d.entry["docs"] == [{"sn": 2}]
-    assert "소아 문서가 따로 있어요" in next(r for r in d.reviews if r.sn == 1).reject
+    assert "아이 언급이 없어요" in next(r for r in d.reviews if r.sn == 1).reject
 
 
 def test_name_only_in_title_parenthesis_with_age_sentence_is_conditional():
@@ -121,16 +124,26 @@ def test_symptom_code_without_child_mention_is_none():
     d = b.judge("R10", "복통", "복부 및 골반 통증", [(1081, "복통")], bodies)
 
     assert d.entry == {"code": "R10", "docs": [], "match": "none", "status": "todo"}
-    assert "증상 코드" in d.reviews[0].reject
+    assert "아이 언급이 없어요" in d.reviews[0].reject
 
 
-def test_non_symptom_code_without_child_mention_is_kept():
-    """그 병 하나만 다루는 문서는 아이 언급이 없어도 쓴다 (다래끼 5265)."""
-    bodies = {"5265": body("다래끼와 콩다래끼", 자가_관리=HOME)}
+def test_doc_without_child_mention_is_rejected():
+    """아이 언급이 없으면 나이 근거가 없어 쓰지 않는다 (12-11. 전에는 그 병 하나만 다루면 썼다).
+
+    「잇몸병(치주질환)」은 아이 이야기 없이 성인 치주 시술 문장 14개가 만 5세 보호자 몫으로 나갔다."""
+    bodies = {"5716": body("잇몸병(치주질환)", 자가_관리=HOME)}
+    d = b.judge("K05", "", "치은염 및 치주질환", [(5716, "잇몸병(치주질환)")], bodies)
+
+    assert d.entry == {"code": "K05", "docs": [], "match": "none", "status": "todo"}
+    assert "나이 근거 없음" in d.reviews[0].reject
+
+
+def test_doc_with_child_mention_is_kept():
+    bodies = {"5265": body("다래끼와 콩다래끼", 개요="다래끼는 어린이에게 흔합니다.", 자가_관리=HOME)}
     d = b.judge("H00", "다래끼", "맥립종 및 콩다래끼", [(5265, "다래끼와 콩다래끼")], bodies)
 
     assert (d.entry["match"], d.entry["docs"]) == ("exact", [{"sn": 5265}])
-    assert "focus" not in d.entry
+    assert d.chosen.checks[1].answer == "예 (본문에 아이 언급)"
 
 
 def test_acute_code_rejects_chronic_doc():
@@ -142,7 +155,11 @@ def test_acute_code_rejects_chronic_doc():
 
 
 def test_doc_without_lines_for_caregiver_is_rejected():
-    bodies = {"5707": body("편도염", 치료="편도 절제 수술을 고려합니다.", 자가_관리="항생제를 끝까지 복용합니다.")}
+    bodies = {
+        "5707": body(
+            "편도염", 대상별_맞춤_정보=KID, 치료="편도 절제 수술을 고려합니다.", 자가_관리="항생제를 끝까지 복용합니다."
+        )
+    }
     d = b.judge("J03", "편도염", "급성 편도염", [(5707, "편도염")], bodies)
 
     assert d.entry["match"] == "none"
@@ -153,6 +170,7 @@ def test_name_only_in_body_is_broader():
     bodies = {
         "5806": body(
             "알레르기",
+            대상별_맞춤_정보=KID,
             정의="알레르기 비염은 코의 알레르기 반응입니다.",
             자가_관리=f"{HOME}\n알레르기 비염이 있으면 집 안을 자주 환기해 주세요.",
         )
@@ -187,7 +205,7 @@ def test_name_words_are_head_nouns(names, expected):
 
 def test_chronic_doc_is_not_used_for_code_without_chronic():
     """알레르기 비염(J30)에 「만성비염」을 쓰지 않는다. 공식 병명이 만성이면 쓴다(J31)."""
-    bodies = {"5703": body("만성비염", 자가_관리=HOME)}
+    bodies = {"5703": body("만성비염", 대상별_맞춤_정보=KID, 자가_관리=HOME)}
 
     assert (
         b.judge("J30", "알레르기 비염", "혈관운동성 및 알레르기성 비염", [(5703, "만성비염")], bodies).entry["match"]
@@ -242,7 +260,8 @@ def test_child_mention_in_cause_list_does_not_count():
     bodies = {"5827": body("변비", 원인="유아의 항문폐쇄증이 원인일 수 있습니다.", 자가_관리=HOME)}
     d = b.judge("K590", "변비", "변비", [(5827, "변비")], bodies)
 
-    assert d.chosen.checks[1].answer.startswith("아이 언급 없음")
+    assert d.entry["match"] == "none"
+    assert "아이 언급이 없어요" in d.reviews[0].reject
 
 
 def test_body_hit_needs_a_sentence_about_that_disease():
@@ -252,6 +271,7 @@ def test_body_hit_needs_a_sentence_about_that_disease():
     )
     defining = body(
         "비부비동염",
+        대상별_맞춤_정보=KID,
         정의="부비동염은 부비동 점막의 염증입니다.",
         자가_관리="부비동염이 있으면 코를 세게 풀지 않게 해 주세요.",
     )
@@ -308,7 +328,7 @@ def test_child_doc_by_summary_beats_title_doc_without_child_mention():
         "match": "broader",
         "status": "todo",
     }
-    assert "소아 문서가 따로 있어요" in next(r for r in d.reviews if r.sn == 5827).reject
+    assert "아이 언급이 없어요" in next(r for r in d.reviews if r.sn == 5827).reject
 
 
 @pytest.mark.parametrize(

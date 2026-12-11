@@ -55,6 +55,13 @@ DROP_WORDS = (
 )  # fmt: skip
 INFANT_WORDS = ("신생아", "영아", "수유", "모유", "분유", "기저귀", "젖병")  # 만 2세가 넘으면 뺀다
 TEEN_WORDS = ("콘택트렌즈", "렌즈")  # 만 13세 아래면 뺀다
+# 병원에서 하는 시술 이름('치근활택술', '치은 절제술', '골 이식술')과 '뽑아야': DROP_WORDS의 '수술'·'시술'로는 안 걸린다.
+# 앞에 두 글자 넘게 붙은 '…술'만 본다 ('기술'·'예술'·'술을'은 그대로 둔다). 보호자가 집에서 할 일이 아니다.
+# '심폐소생술'·'가슴압박소생술'은 보호자가 하는 응급 처치라 남긴다
+PROCEDURE = re.compile(r"[가-힣]{2,}(?<!소생)술(?=$|[^가-힣]|[을를이은과와로에도의])|뽑아야")
+# 술·담배 이야기 ('술과 담배는 1주일 이상 삼가십시오'). '음주'·'흡연'은 DROP_WORDS에 있고, 이 말들은 '기술'·'담배 연기' 같은 말과
+# 섞이지 않게 둘이 같이 나오거나 '술을 마시'일 때만 본다. 아이 보호자 안내에 넣지 않는다
+DRINK_SMOKE = re.compile(r"술(과|이나|·|,)? ?담배|담배(와|나|·|,)? ?술|술을? ?(마시|드시)")
 # 병을 설명하는 정의 문장 ('…은 …염증입니다', '…을 말합니다'): 집에서 할 일이 아니다
 DEFINITION = re.compile(r"(질환|염증|상태|증상|질병)(이며|입니다|이고|으로)|말합니다\.$|나뉩니다\.$")
 # 앞 문장에 기대는 문장 ('또한 …', '과거에는 …'): 혼자 떼어 놓으면 뜻이 달라진다
@@ -87,9 +94,9 @@ def sentences(text: str) -> list[str]:
 def unsuitable_for_child(sentence: str, age_months: int | None, doc: KdcaDoc | None = None) -> bool:
     """아이 보호자에게 보여 주지 않을 원문 문장. 가이드(keep)와 챗봇 RAG(rag.kdca_passages)가 같은 기준을 쓴다.
 
-    다른 사람·약·시술·통계 이야기(DROP_WORDS), 나이에 안 맞는 말, 연결표에서 그 문서에 정한 넣을 말·뺄 말.
+    다른 사람·약·시술·술담배·통계 이야기(DROP_WORDS, PROCEDURE, DRINK_SMOKE), 나이에 안 맞는 말, 연결표에서 그 문서에 정한 넣을 말·뺄 말.
     나이를 모르면(None) 영아 말은 두고 청소년 말(렌즈)은 뺀다."""
-    if any(w in sentence for w in DROP_WORDS):
+    if any(w in sentence for w in DROP_WORDS) or PROCEDURE.search(sentence) or DRINK_SMOKE.search(sentence):
         return True
     if age_months is not None and age_months >= 24 and any(w in sentence for w in INFANT_WORDS):
         return True

@@ -1,0 +1,51 @@
+"""질환군을 정하는 한 곳 (service.decide_group).
+
+① 보호자 답 → ② 병명 낱말(빼는 낱말 포함) → ③ 처방 기호(match_codes) → ④ 기호의 쉬운 병명 → ⑤ overrides → ⑥ 남은 질문.
+"""
+
+import pytest
+
+from app.services.guide import service
+
+ASK = "tooth_extraction.today"
+
+
+def _rx(diagnosis: str | None = "", code: str | None = None, answers: dict | None = None) -> dict:
+    rx = {"diagnosis_user_input": diagnosis, "diagnosis_extracted": code}
+    if answers is not None:
+        rx["guide_answers"] = answers
+    return rx
+
+
+@pytest.mark.parametrize(
+    ("rx", "group", "reason"),
+    [
+        (_rx("", "K02"), "dental_care", "처방 기호 K02"),  # 치과 기호만 있으면 치과 치료 후
+        (_rx("", "K021"), "dental_care", "처방 기호 K021"),  # 4자리도 앞자리로
+        (_rx("", "K05"), "dental_care", "처방 기호 K05"),
+        (_rx("유치 발치", "K00"), "tooth_extraction", "병명 낱말"),  # 발치 후가 치과 치료 후를 이긴다
+        (_rx("", "K02", {ASK: True}), "tooth_extraction", "보호자 답"),
+        (_rx("이 뽑았어요", "K02", {ASK: False}), "dental_care", "처방 기호 K02"),  # 보호자 답이 낱말보다 먼저
+        (_rx("중이염", "K02"), "otitis_sinusitis", "병명 낱말"),  # 보호자 병명이 기호보다 먼저
+        (_rx("", "B084"), "hfmd", "처방 기호의 쉬운 병명"),  # 지금처럼 쉬운 병명으로
+        (_rx("", "Z29"), "other", "맞는 질환군 없음"),
+    ],
+)
+def test_one_order_for_every_template(rx: dict, group: str, reason: str):
+    d = service.decide_group(rx)
+    assert (d.group, d.reason) == (group, reason)
+
+
+def test_dental_code_asks_whether_a_tooth_was_pulled_until_answered():
+    """치과 기호가 있으면 '오늘 이를 뽑았나요?'를 돌려준다. 답했거나 낱말로 이미 정해졌으면 묻지 않는다."""
+    asked = service.decide_group(_rx("", "K02")).questions
+    assert asked[0] == {"id": ASK, "question": "오늘 치과에서 이를 뽑았나요?", "group": "tooth_extraction"}
+    assert [q["id"] for q in asked] == [ASK, "dental_sedation.today"]  # 수면(진정) 치료 질문은 덧붙임 것
+    assert ASK not in {q["id"] for q in service.decide_group(_rx("", "K02", {ASK: False})).questions}
+    assert ASK not in {q["id"] for q in service.decide_group(_rx("발치", "K02")).questions}
+    assert service.decide_group(_rx("", "J00")).questions == []  # 치과 기호가 아니면 묻지 않는다
+
+
+def test_exclude_words_apply_to_every_template():
+    """빼는 낱말(exclude_user_input)은 그 템플릿만 막는다. 다른 질환군 낱말은 그대로 본다."""
+    assert service.disease_groups_of("감기, 이 뽑아야 한대요") == ["cold_bronchitis"]

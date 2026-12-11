@@ -181,9 +181,9 @@ th,td{padding:6px 6px 6px 0}
 <h1>가이드 템플릿 노선도</h1>
 <p class="lede"><code>app/resources/guide/templates/</code>의 <b>DATA-REF 파일 10개</b>는 복약 가이드에 들어가는 생활 안내·위험 신호·약 팁 문장을 미리 써 둔 표예요. 가이드를 만들 때 LLM은 이 문장들 중에서 <b>고르기만</b> 하고, 위험 신호·나이별 주의·약 팁은 <b>서버가 그대로</b> 붙여요. 문장마다 질병관리청·식약처 같은 공식 원문 출처가 붙어 있어요.</p>
 <div class="figs">
-<div><b>10개</b><span>템플릿 파일 (006 9개 · 007 · 008)</span></div>
-<div><b>7개</b><span>질환군 생활 안내 템플릿</span></div>
-<div><b>74문장</b><span>질환군 생활 안내 (켜진 것)</span></div>
+<div><b>13개</b><span>템플릿 파일 (006 12개 · 007 · 008)</span></div>
+<div><b>9개 + 1</b><span>질환군 생활 안내 템플릿 + 덧붙임(수면 치료)</span></div>
+<div><b>107문장</b><span>질환군 생활 안내 (켜진 것, 덧붙임 포함)</span></div>
 <div><b>23개</b><span>오늘의 관리 포인트</span></div>
 <div><b>31문장</b><span>병별 위험 신호 (9개 병)</span></div>
 </div>
@@ -193,7 +193,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="g5 in">
 <div class="box"><span class="n">① 병명·처방 확정</span><span class="d">보호자가 S-04에서 확정한 병명과 약</span><span class="d f">diagnosis_user_input</span><span class="d">예: "감기, 중이염"</span></div>
 <div class="ra"><em>병명 글자</em><i></i></div>
-<div class="box"><span class="n">② 질환군 고르기</span><span class="d">각 템플릿의 병명 낱말과 비교</span><span class="d f">service.disease_groups_for</span><span class="d">병명 칸에 없으면 처방 기호의 쉬운 병명으로, 그래도 없으면 other</span></div>
+<div class="box"><span class="n">② 질환군 고르기</span><span class="d">각 템플릿의 병명 낱말과 비교</span><span class="d f">service.decide_group</span><span class="d">보호자 답 → 병명 낱말 → 처방 기호 → 쉬운 병명, 없으면 other. 덧붙임(수면 치료)도 여기서</span></div>
 <div class="ra"><em>질환군 1개</em><i></i></div>
 <div class="box"><span class="n">③ 가이드 만들기</span><span class="d">질환군 템플릿 + 공통 파일을 읽어 조립</span><span class="d f">generator.generate → assemble</span><span class="d">LLM은 문장 id만 골라요</span></div>
 </div>
@@ -215,7 +215,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="box lnbox"><span class="pill">갈래 1 · 생활 습관</span><span class="d">화면 칸 <code>life</code> (최대 8문장)</span></div>
 <div class="down"><em>LLM이 고름</em></div>
 <div class="box use"><span class="n">어느 파일에서 오나</span><ol>
-<li><b>질환군 템플릿 7개의 생활 안내</b><small>DATA-REF-006_{질환군}.json → home_care</small></li>
+<li><b>질환군 템플릿 9개의 생활 안내</b><small>DATA-REF-006_{질환군}.json → home_care</small></li>
 <li><b>오늘의 관리 포인트의 행동 문장</b><small>DATA-REF-006_focus.json → focus_points</small></li>
 <li><b>회복 경과 칸 끝 안내 한 줄</b><small>DATA-REF-006_common.json course_note</small></li>
 </ol></div>
@@ -243,7 +243,7 @@ th,td{padding:6px 6px 6px 0}
 </div>
 </div>
 <p class="note">질환군 템플릿이 없는 병(other)은 이 폴더 대신 질병관리청 원문에서 생활 안내를 만들어요. 그 길은 <code>kcd_kdca_map_노선도.html</code>에 있어요.</p>
-<nav class="jump"><a href="#files">파일 10개 한눈에</a><a href="#groups">질환군 템플릿 7개</a><a href="#shared">모든 가이드에 붙는 파일</a><a href="#code">읽는 코드</a><a href="#fields">칸 이름 풀이</a><a href="#limits">알아 둘 점</a></nav>
+<nav class="jump"><a href="#files">파일 13개 한눈에</a><a href="#groups">질환군 템플릿 9개</a><a href="#shared">모든 가이드에 붙는 파일</a><a href="#code">읽는 코드</a><a href="#fields">칸 이름 풀이</a><a href="#limits">알아 둘 점</a></nav>
 </div>
 </header>
 
@@ -261,8 +261,11 @@ th,td{padding:6px 6px 6px 0}
 <tr><td><code>006_conjunctivitis</code></td><td>결막염 7문장</td><td>LLM</td></tr>
 <tr><td><code>006_asthma_rhinitis</code></td><td>천식·알레르기비염 14문장</td><td>LLM</td></tr>
 <tr><td><code>006_hfmd</code></td><td>수족구병 11문장 + 응급실 신호 1(경련) + 진료 신호 1(탈수) (#159)</td><td>LLM</td></tr>
+<tr><td><code>006_tooth_extraction</code></td><td>발치 후 15문장 + 응급실 신호 1(지혈 안 됨) + 치과 진료 신호 7 (술·담배 문장 없음)</td><td>LLM</td></tr>
+<tr><td><code>006_dental_care</code></td><td>치과 치료 후 11문장 + 치과 진료 신호 3 (기호 K00·K01·K02·K04·K05·K07)</td><td>LLM</td></tr>
+<tr><td><code>006_dental_sedation</code></td><td>덧붙임: 수면(진정) 치료 뒤 24시간 7문장 + 진료 신호 3 (치과 치료 후·발치 후 위에)</td><td>LLM</td></tr>
 <tr class="edge"><td><code>006_common</code></td><td>모든 가이드 공통: 위험 신호 9, 나이별 주의 5, 밤·주말 진료 2, 회복 경과 안내 1</td><td>서버</td><td><code>generator.assemble</code>, <code>view.build_age_notes</code></td><td><code>danger</code>·<code>ageNotes</code>·<code>careAccess</code>·<code>life</code></td></tr>
-<tr class="edge"><td><code>006_focus</code></td><td>오늘의 관리 포인트 23개 (질환군별 + 공통 1)</td><td>서버 (점수)</td><td><code>generator.pick_focus_points</code>, <code>build_checklist</code></td><td><code>life</code>·<code>checklist</code></td></tr>
+<tr class="edge"><td><code>006_focus</code></td><td>오늘의 관리 포인트 25개 (질환군별 + 공통 1)</td><td>서버 (점수)</td><td><code>generator.pick_focus_points</code>, <code>build_checklist</code></td><td><code>life</code>·<code>checklist</code></td></tr>
 <tr class="edge"><td><code>007_med_tips</code></td><td>성분 19개 → 약 계열 11개, 계열 팁 17 + 물약 팁 3, 성분 22개 → 약효 배지 낱말</td><td>서버 (성분)</td><td><code>generator.ingredient_classes</code>, <code>rx_tips.guard_rx_tips</code>, <code>drug_efficacy.label_from_ingredient</code>, 화면 <code>efficacy.js</code></td><td><code>medTips</code>, 약효 배지</td></tr>
 <tr class="edge"><td><code>008_disease_warning_signs</code></td><td>폐렴·세기관지염·크룹·중이염·장염·복통·천식·결막염·아토피피부염 위험 신호 31문장</td><td>서버 (병명·기호)</td><td><code>disease_warnings.disease_warning_signs</code></td><td><code>danger</code></td></tr>
 </tbody></table></div>
@@ -272,7 +275,7 @@ th,td{padding:6px 6px 6px 0}
 
 <section class="band alt" id="groups">
 <div class="wrap">
-<h2>질환군 템플릿 7개</h2>
+<h2>질환군 템플릿 9개</h2>
 <p class="lead">보호자가 적은 병명에 아래 낱말이 있으면 그 질환군이 돼요. 맞는 게 없으면 처방 기호의 쉬운 병명(예: B084 → 수족구병)으로 한 번 더 찾아요. 여러 개가 맞으면 병명에 먼저 나온 질환군 하나를 써요. 칸 이름은 템플릿마다 조금씩 달라요.</p>
 <div class="forks">
 <div class="fork"><h4>감기·기관지염 <code>cold_bronchitis</code></h4>
@@ -303,6 +306,18 @@ th,td{padding:6px 6px 6px 0}
 <p><b>병명 낱말</b> 수족구·손발입병</p>
 <p>3-4일 지나면 좋아지고 대부분 7-10일 뒤 회복, 차가운 물·음료, 맵고 신 음식 피하기, 비누로 30초 손 씻기(알코올 소독제로는 부족), 물집이 완전히 나을 때까지 등원·등교 쉬기.</p>
 <p class="lim">출처: 「수족구병(손발입병)」, 질병관리청 보도참고자료(2026.8.3.) · 11문장 + 경련 응급실 신호 1 + 탈수 진료 신호 1</p></div>
+<div class="fork"><h4>발치 후 <code>tooth_extraction</code></h4>
+<p><b>병명 낱말</b> 발치·발거·이/니/빨/치 뽑음·뺐음·뺌 (앞니·어금니·사랑니·이빨·충치) · <b>빼는 낱말</b> 뽑아야·뽑을·빼야·뺄·예정 · <b>화면 질문</b> 치과 기호가 있으면 "오늘 치과에서 이를 뽑았나요?" · 치과 치료 후보다 우선</p>
+<p>거즈 약 1시간 30분 물고 피·침은 삼키기, 3일 빨대 쓰지 않기, 혀·손가락으로 만지지 않기, 1-2일 발치 자리 피해 칫솔질, 처음 12시간 부드럽고 차가운 음식, 2-3일 냉찜질. 유치 발치와 교정 발치에 같이 써요.</p>
+<p class="lim">출처: 「발치」(유치 발치 절 있음)를 먼저, 「발치」에 없는 것만 「사랑니」 · 15문장 + 응급실 신호 1 + 치과 진료 신호 7 · 「사랑니」에만 있는 6개는 사랑니(만 18세 전후) 이야기라 검수 전(true). 원문의 술·담배 문장과 약 이야기는 넣지 않았어요</p></div>
+<div class="fork"><h4>치과 치료 후 <code>dental_care</code></h4>
+<p><b>처방 기호</b> K00·K01·K02·K04·K05·K07 (0-19세 치과 환자 수 상위) · <b>병명 낱말</b> 신경치료·근관치료</p>
+<p>치료 뒤 시림, 신경치료 중인 이로 씹지 않기, 다음 방문 날짜 지키기, 치료 뒤 감각, 딱딱한 음식 조심, 약을 먹어도 많이 아프면 치과에 연락, 다시 충치가 생기지 않게(불소치약, 3세 미만 쌀알 크기, 간식, 6개월 검진). 진료 신호: 임시로 막은 것이 빠짐, 잇몸 부기·열·얼굴 부기(치근단 농양), 시림이 안 사라지거나 저절로 아픔. 관리 포인트: 치료한 이 아끼기, 아프면 참지 않기.</p>
+<p class="lim">출처: 그 병의 문서 먼저. 충치 「충치」, 신경치료 「근관치료」, 그 문서에 없는 권고만 「사랑니」·「시린이」 · 11문장 + 진료 신호 3 + 관리 포인트 2 · 넓혀 쓰거나 칸 배치를 정한 4개는 검수 전(true). K00·K01·K05·K07에 맞는 아이 원문은 찾지 못했어요. 검수 시트: <code>docs/references/치과 템플릿 원문 대조_2026-12-12.md</code>, 빈칸 표: <code>치과 템플릿 빈칸 표_2026-12-12.md</code></p></div>
+<div class="fork"><h4>덧붙임: 수면(진정) 치료 뒤 <code>dental_sedation</code></h4>
+<p><b>붙는 곳</b> 주 질환군이 치과 치료 후·발치 후일 때 위에 더해요 · <b>화면 질문</b> "오늘 치과에서 수면(진정) 치료를 받았나요?" · <b>병명·특이사항 낱말</b> 수면치료·진정치료·웃음가스·아산화질소</p>
+<p>24시간 동안 안정, 물 많이·가벼운 식사, 아이 혼자 두지 않기, 자전거·뜨거운 물·격렬한 운동 피하기. 진료 신호: 38℃ 이상 열이 계속됨, 진통제로도 안 가라앉는 통증, 물도 못 마시는 구토.</p>
+<p class="lim">출처: 「치과진정법」 치료 후 관리 (참고문헌: 대한소아치과학회 진정법 가이드라인) · 7문장 + 진료 신호 3, 모두 원문 그대로라 false · 원문의 술·운전은 넣지 않았어요</p></div>
 </div>
 <p class="small" style="margin-top:16px">등원·외출 칸이 있는 템플릿(감기·장염·결막염·수족구)은 <code>min_months</code>·<code>max_months</code>로 0-83개월에는 어린이집·유치원 문장을, 84-227개월에는 학교 문장을 써요. 칸 이름도 학령기부터 '등교·외출'로 바뀌어요(<code>title_by_band</code>).</p>
 </div>
@@ -328,7 +343,7 @@ th,td{padding:6px 6px 6px 0}
 <ul class="pts">
 <li><b>무엇</b>질환군 템플릿 문장을 "항목 → 왜 → 할 일"로 다시 묶은 것. 새 의학 정보는 넣지 않아요</li>
 <li><b>고르는 법</b>점수 = 기본 순서 + 처방 약 계열이 <code>boost_classes</code>에 있으면 2 + 보호자 증상에 <code>symptom_keywords</code>가 있으면 3. 위에서 3개</li>
-<li><b>개수</b>감기 3, 중이염·부비동염 5, 장염 3, 피부염 3, 결막염 2, 천식·비염 4, 수족구 2, 공통 1('아이 상태 살펴보기')</li>
+<li><b>개수</b>감기 3, 중이염·부비동염 5, 장염 3, 피부염 3, 결막염 2, 천식·비염 4, 수족구 2, 발치 후 2, 공통 1('아이 상태 살펴보기')</li>
 <li><b>화면</b>행동 문장은 생활 습관 칸, <code>check</code> 질문 2개는 오늘의 체크리스트</li>
 </ul>
 </div>
@@ -361,7 +376,7 @@ th,td{padding:6px 6px 6px 0}
 <h2>읽는 코드, 역마다</h2>
 <p class="lead">가이드 한 건을 만들 때 템플릿 파일을 읽는 순서예요. 파일은 <code>generator.load()</code>로 읽어요.</p>
 <ol class="line a">
-<li class="stn"><span class="no">1 · 질환군</span><h3><code>app/services/guide/service.py</code></h3><p><code>disease_groups_of()</code>가 질환군 7개(<code>GROUP_ORDER</code>)의 <code>DATA-REF-006_{질환군}.json</code>을 열어 <code>match_user_input</code> 낱말이 병명에 있는지 봐요. 약 이름으로 병을 짐작하지 않아요.</p></li>
+<li class="stn"><span class="no">1 · 질환군</span><h3><code>app/services/guide/service.py</code></h3><p><code>decide_group()</code>이 질환군 9개(<code>GROUP_ORDER</code>)의 <code>DATA-REF-006_{질환군}.json</code>을 열어 한 순서로 정해요: ① 보호자 답(<code>ask</code>) ② 병명 낱말(<code>match_user_input</code>, <code>exclude_user_input</code>) ③ 처방 기호(<code>match_codes</code>) ④ 기호의 쉬운 병명 ⑤ 겹치면 <code>overrides</code>. 아직 답이 없는 질문은 <code>questions</code>로 돌려줘요. 약 이름으로 병을 짐작하지 않아요.</p></li>
 <li class="stn"><span class="no">2 · 템플릿 좁히기</span><h3><code>generator.generate()</code></h3><p>질환군 템플릿을 읽고 <code>narrow_template()</code>로 병에 안 맞는 문장(<code>only_for</code>)을 빼요. 질환군이 없으면(other) 질병관리청 원문 후보를 만들어요.</p></li>
 <li class="stn x"><span class="no">3 · LLM</span><h3><code>build_context()</code> → LLM</h3><p>나이에 맞는 문장의 id와 글을 보내요. LLM은 <code>template_item_id</code>로 고르고 <code>personal_note</code> 한 줄만 붙여요. 템플릿 밖 id는 버려요.</p></li>
 <li class="stn"><span class="no">4 · 조립</span><h3><code>generator.assemble()</code></h3><p><code>006_common</code>·<code>007_med_tips</code>·<code>006_focus</code>를 읽고, <code>disease_warnings.py</code>가 <code>008</code>을 읽어요. LLM이 실패하면 템플릿 문장을 앞에서부터 그대로 써요(fallback).</p></li>
@@ -408,9 +423,11 @@ th,td{padding:6px 6px 6px 0}
 <div class="cardx">
 <h3>내용</h3>
 <ul class="pts">
-<li><b>질환군은 병명 글자로 정해요</b>보호자가 적은 병명이 먼저이고, 맞는 게 없으면 처방 기호의 쉬운 병명 글자를 봐요. 쉬운 병명 표에 없는 기호는 짐작하지 않고 other로 가요</li>
+<li><b>질환군은 한 곳에서 정해요</b>보호자 답 → 병명 낱말 → 처방 기호(<code>match_codes</code>) → 쉬운 병명 순서예요. 쉬운 병명 표에도, <code>match_codes</code>에도 없는 기호는 짐작하지 않고 other로 가요</li>
+<li><b>화면 질문은 아직 서버만 있어요</b><code>decide_group</code>이 "오늘 치과에서 이를 뽑았나요?", "오늘 치과에서 수면(진정) 치료를 받았나요?"를 돌려주고 <code>guide_answers</code>로 답을 받지만, 처방 응답·화면 연결은 다음 단계예요</li>
 <li><b>질환군은 하나만 써요</b>"감기, 중이염"이면 먼저 나온 감기 템플릿만 써요. 여러 질환군을 함께 보여 주기는 다음 단계예요</li>
 <li><b>결막염은 감염성 눈병 기준이에요</b>알레르기 결막염 문장은 아직 없어요</li>
+<li><b>발치는 기호로 알 수 없어요</b>처방전에는 충치·맹출장애·부정교합 같은 병의 기호만 있어요. 화면 질문의 답이나 병명 낱말로 정하고, '뽑아야'·'예정'처럼 아직 뽑지 않은 말이 있으면 연결하지 않아요</li>
 <li><b>수족구 등원 기준</b>질병관리청 보도참고자료의 '물집이 완전히 나을 때까지'를 따랐어요. 교육부 매뉴얼은 '수포 발생 후 6일간 또는 가피가 생길 때까지'로 적어요</li>
 </ul>
 </div>

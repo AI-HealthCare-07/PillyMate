@@ -657,6 +657,8 @@ DISEASE_GROUPS = {
     "conjunctivitis",
     "asthma_rhinitis",
     "hfmd",
+    "tooth_extraction",
+    "dental_care",
 }
 GROUP_KO = {
     "cold_bronchitis": "감기·기관지염",
@@ -666,6 +668,8 @@ GROUP_KO = {
     "conjunctivitis": "결막염",
     "asthma_rhinitis": "천식·알레르기비염",
     "hfmd": "수족구병",
+    "tooth_extraction": "발치 후",
+    "dental_care": "치과 치료 후",
     "other": "기타",
 }
 VERB_BY_FORM = {
@@ -1272,6 +1276,20 @@ def _has(node: Any, key: Any) -> bool:
     return isinstance(node, dict) and key in node
 
 
+def with_addon(tpl: dict, addon: dict) -> dict:
+    """주 템플릿에 덧붙임 템플릿의 칸·위험 신호·출처를 더한다. template_id는 주 템플릿 것을 그대로 쓴다."""
+    warnings = {k: list(v) for k, v in tpl.get("extra_warning_signs", {}).items()}
+    for k, ws in addon.get("extra_warning_signs", {}).items():
+        warnings.setdefault(k, []).extend(ws)
+    return {
+        **tpl,
+        "sections": [*tpl.get("sections", []), *addon.get("sections", [])],
+        "extra_warning_signs": warnings,
+        "sources": {**tpl.get("sources", {}), **addon.get("sources", {})},
+        "addon_template_ids": [*tpl.get("addon_template_ids", []), addon["template_id"]],
+    }
+
+
 def generate(
     call_llm: CallLLM,
     child: dict,
@@ -1283,6 +1301,7 @@ def generate(
     retries: int = 1,
     record: dict | None = None,
     llm_label: str = "LLM",
+    addons: tuple[str, ...] = (),
 ) -> dict:
     """가이드 1건 생성. 동기 함수이므로 FastAPI에서는 anyio.to_thread.run_sync로 부른다.
 
@@ -1292,6 +1311,7 @@ def generate(
     child: 자녀 프로필(birth_date 포함). 나이는 prescription["prescription_date"](처방일, 없으면 오늘) 기준으로 다시 계산한다.
     medications·rule_flags·references·record: merge_documents() 결과 (S-04에서 보호자가 확정한 것).
     llm_label: 가이드의 '검증 정보'에 적을 생성 방식 (예: "Claude Haiku (claude-haiku-5-5)").
+    addons: 주 템플릿 위에 덧붙일 템플릿 이름 (service.decide_group, 예: dental_sedation). 주 질환군이 other면 쓰지 않는다.
     """
     child = prepare_child(child, prescription.get("prescription_date"))
     if disease_group not in DISEASE_GROUPS or not (TEMPLATE_DIR / f"DATA-REF-006_{disease_group}.json").exists():
@@ -1301,6 +1321,8 @@ def generate(
         tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
     else:
         tpl = narrow_template(load(f"DATA-REF-006_{disease_group}.json"), conditions_of(prescription))
+        for name in addons:
+            tpl = with_addon(tpl, narrow_template(load(f"DATA-REF-006_{name}.json"), conditions_of(prescription)))
     user = build_context(child, prescription, medications, references, tpl)
     ids = {m["medication_id"] for m in medications}
     out: LLMGuideOutput | None = None

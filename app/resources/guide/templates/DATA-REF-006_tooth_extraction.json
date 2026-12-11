@@ -1,0 +1,279 @@
+{
+  "template_id": "DATA-REF-006/tooth_extraction@0.1",
+  "disease_group": "tooth_extraction",
+  "match_user_input": [
+    "발치",
+    "발거",
+    "이뽑",
+    "니뽑",
+    "빨뽑",
+    "치뽑",
+    "이를뽑",
+    "치아를뽑",
+    "이뺐",
+    "니뺐",
+    "빨뺐",
+    "이를뺐",
+    "치아뺐",
+    "이뺌",
+    "니뺌",
+    "이뺀",
+    "니뺀"
+  ],
+  "exclude_user_input": [
+    "뽑아야",
+    "뽑을",
+    "빼야",
+    "뺄",
+    "예정"
+  ],
+  "ask": {
+    "id": "tooth_extraction.today",
+    "question": "오늘 치과에서 이를 뽑았나요?",
+    "when_codes": [
+      "K00",
+      "K01",
+      "K02",
+      "K04",
+      "K05",
+      "K07"
+    ]
+  },
+  "overrides": [
+    "dental_care"
+  ],
+  "review_status": "병 문서 기준으로 다시 맞춤 (2026-12-12). 근거는 「발치」(유치 발치 절 있음) 먼저, 「발치」에 없는 것만 「사랑니」. needs_review true = 「사랑니」(만 18세 전후 사랑니 발치) 원문이라 아이 발치에 맞는지 임상 판단 필요, 또는 칸 배치를 우리가 정함. 검수 시트: docs/references/치과 템플릿 원문 대조_2026-12-12.md",
+  "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
+  "sections": [
+    {
+      "key": "recovery_course",
+      "title": "보통 이렇게 나아요",
+      "items": [
+        {
+          "id": "extract.course.bleeding",
+          "text": "발치 뒤 하루 정도는 피가 날 수 있어요. 먹거나 양치한 뒤 피가 조금씩 비치는 것은 1주일 정도 갈 수 있어요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "extract.course.swelling",
+          "text": "부기는 발치 뒤 2~3일에 가장 심하고, 1주일 정도 갈 수 있어요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "extract.course.pain",
+          "text": "발치 뒤 1~2일은 많이 아프거나, 얼굴이 붓고, 입이 잘 안 벌어지거나, 미열이 날 수 있어요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ],
+      "course_note": true
+    },
+    {
+      "key": "stop_bleeding",
+      "title": "피 멈추기",
+      "items": [
+        {
+          "id": "extract.gauze",
+          "text": "물고 온 거즈는 약 1시간 30분 동안 그대로 물고 있어요. 입안의 피나 침은 뱉지 말고 삼켜요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "extract.no_spit",
+          "text": "피를 자꾸 뱉으면 피가 계속 날 수 있어요.",
+          "source": "KDCA_WISDOM_TOOTH",
+          "needs_review": true,
+          "source_check": "revised",
+          "basis": "「사랑니」: '거즈를 뺀 후에도 조금씩 피가 나올 수 있는데 삼키지 않고 자꾸 뱉어내면 출혈이 지속될 수 있습니다.' 「사랑니」는 사랑니(보통 만 18세 전후에 나옴) 발치 이야기라, 아이의 유치·교정 발치에 맞는지 임상 판단 필요"
+        },
+        {
+          "id": "extract.no_straw",
+          "text": "3일 동안은 빨대를 쓰지 않게 해 주세요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "extract.re_bite",
+          "text": "거즈를 뺀 뒤에도 피가 조금씩 날 수 있어요. 피가 다시 나면 치과에서 받아 온 거즈를 이를 뽑은 자리에 대고 꽉 물어 눌러 주세요. 대부분 이렇게 하면 멈춰요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "extract.no_touch",
+          "text": "거즈를 뺀 뒤에는 이를 뽑은 자리를 혀나 손가락으로 만지지 않게 해 주세요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    },
+    {
+      "key": "brushing",
+      "title": "양치",
+      "items": [
+        {
+          "id": "extract.brush",
+          "text": "거즈를 뺀 뒤에는 부드럽게 양치질해 주세요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    },
+    {
+      "key": "eating",
+      "title": "먹기",
+      "items": [
+        {
+          "id": "extract.soft_cold",
+          "text": "처음 12시간은 부드럽고 차가운 음식이 좋아요. 아이스크림도 도움이 돼요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "extract.avoid_hard_hot",
+          "text": "딱딱하거나 뜨거운 음식은 이를 뽑은 자리를 자극하거나 피가 다시 나게 할 수 있어 피해 주세요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "extract.other_side",
+          "text": "1주일 정도는 이를 뽑은 쪽으로 씹지 않게 해 주세요.",
+          "source": "KDCA_WISDOM_TOOTH",
+          "needs_review": true,
+          "source_check": "revised",
+          "basis": "「사랑니」 발치 후 주의사항: 일주일 정도 수술 부위로 씹는 것을 피함. 「사랑니」는 사랑니(보통 만 18세 전후에 나옴) 발치 이야기라, 아이의 유치·교정 발치에 맞는지 임상 판단 필요"
+        }
+      ]
+    },
+    {
+      "key": "swelling",
+      "title": "부기 가라앉히기",
+      "items": [
+        {
+          "id": "extract.ice",
+          "text": "이를 뽑은 쪽 얼굴에 2~3일 동안 얼음찜질이나 냉찜질을 해 주면 부기를 줄이는 데 도움이 돼요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "extract.pillow",
+          "text": "베개를 평소보다 조금 높게 베면 도움이 돼요.",
+          "source": "KDCA_WISDOM_TOOTH",
+          "needs_review": true,
+          "source_check": "revised",
+          "basis": "「사랑니」 발치 후 주의사항: 베개를 평소보다 높게. 「사랑니」는 사랑니(보통 만 18세 전후에 나옴) 발치 이야기라, 아이의 유치·교정 발치에 맞는지 임상 판단 필요"
+        }
+      ]
+    },
+    {
+      "key": "rest",
+      "title": "쉬기",
+      "items": [
+        {
+          "id": "extract.rest",
+          "text": "1~2일 동안은 뜨거운 목욕이나 사우나를 피하고, 며칠은 충분히 쉬게 해 주세요.",
+          "source": "KDCA_EXTRACTION",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    }
+  ],
+  "extra_warning_signs": {
+    "go_to_er": [
+      {
+        "id": "extract.bleeding_er",
+        "text": "거즈를 꽉 물어도 피가 많이 나고 멈추지 않는데 치과에 연락이 닿지 않을 때",
+        "source": "KDCA_WISDOM_TOOTH",
+        "needs_review": true,
+        "source_check": "revised",
+        "basis": "「사랑니」: '발치 후 출혈이 심한 경우는 드물지만 응급 상황이 발생할 수 있으므로 항상 주의를 기울여야 합니다.' 원문에 '응급 상황'은 있지만 '응급실'은 없음. 밤처럼 치과에 연락이 닿지 않을 때 응급실 칸에 두는 것은 우리가 정함"
+      }
+    ],
+    "see_doctor": [
+      {
+        "id": "extract.bleeding_long",
+        "text": "거즈를 물고 눌러도 피가 계속 나거나 양이 많을 때",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "치료 관련 합병증 및 부작용 9. 출혈: '대부분은 거즈를 물고 압박하면 멈추지만, 출혈이 계속되거나 양이 많을 때는 치과에서 추가 치료가 필요합니다.'"
+      },
+      {
+        "id": "extract.swelling_worse",
+        "text": "이틀이 지나도 부기와 통증이 계속되거나, 부기가 더 심해질 때",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "「발치」 합병증 11. 감염: '단순 발치 후 처음 생기는 염증 반응은 대부분 약 2일 내에 사라집니다. 하지만 그 이후에도 부기와 통증이 계속되면 감염일 가능성이 있습니다. 이 경우에는 치과를 방문하여 진료를 받고' / 자주하는 질문: '이후에도 부기가 심해지면 치과 진찰을 받는 것이 좋습니다.'"
+      },
+      {
+        "id": "extract.dry_socket",
+        "text": "발치 3~5일 뒤 이를 뽑은 자리에서 냄새가 나고 통증이 심해질 때",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "「발치」 합병증 12. 건성 발치와: '발치 후 보통 3~5일 후에 나타나는 합병증으로, 발치 부위에서 악취가 나고 심한 통증이 생길 수 있습니다. … 치과를 방문하여 치료를 받아야 합니다.'"
+      },
+      {
+        "id": "extract.jaw",
+        "text": "턱이 아프거나 입이 잘 안 벌어지는 게 오래가거나 나아지지 않을 때",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "「발치」 합병증 10. 턱관절의 통증: '증상이 오래 지속되거나 호전되지 않으면 치과의사의 진료를 받는 것이 필요합니다.' 13. 개구 제한: '가까운 치과에서 전문적인 치료를 받습니다.'"
+      },
+      {
+        "id": "extract.pain_despite_medicine",
+        "text": "처방받은 약을 먹어도 통증이 심할 때",
+        "source": "KDCA_WISDOM_TOOTH",
+        "needs_review": true,
+        "source_check": "revised",
+        "basis": "「발치」 주의사항: '사랑니 발치 후 치유가 지연되는 경우가 흔하며, 처방받은 약을 모두 복용했음에도 통증이 지속되면 약속된 날짜 전에 병원을 다시 방문하십시오.' 「사랑니」에도 같은 권고. 두 원문 모두 사랑니 발치 이야기라 아이 발치에 맞는지 임상 판단 필요"
+      },
+      {
+        "id": "extract.infection",
+        "text": "얼굴이 많이 붓고 입이 잘 안 벌어지거나, 삼키기 어렵고 목 안쪽이 아프면서 오한이나 열이 날 때",
+        "source": "KDCA_WISDOM_TOOTH",
+        "needs_review": true,
+        "source_check": "revised",
+        "basis": "「사랑니」: '발치 후 얼굴이 많이 붓고 입이 잘 안 벌어지거나, 음식물을 삼키기 어렵고, 목 안쪽이 아프면서 오한과 발열 등이 나타날 때는 바로 치과를 방문해야 합니다.' 「사랑니」는 사랑니(보통 만 18세 전후에 나옴) 발치 이야기라, 아이의 유치·교정 발치에 맞는지 임상 판단 필요"
+      },
+      {
+        "id": "extract.drug_reaction",
+        "text": "처방약을 먹는 중에 두드러기나 열 같은 반응이 생길 때",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "치료 관련 주의사항: '수술 후 처방약 복용 중 두드러기, 발열, 호흡곤란 등의 과민반응이 나타나면 즉시 복용을 중단하고 병원을 방문하십시오.' 호흡곤란은 공통 er.breathing(바로 응급실)이 맡음. 복용 중단은 약 안내라 문장에 넣지 않음"
+      }
+    ]
+  },
+  "sources": {
+    "KDCA_EXTRACTION": {
+      "title": "질병관리청 국가건강정보포털 「발치」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6702"
+    },
+    "KDCA_WISDOM_TOOTH": {
+      "title": "질병관리청 국가건강정보포털 「사랑니」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5714"
+    }
+  },
+  "notes": "유치 발치·교정 발치처럼 아이가 이를 뽑은 뒤의 관리. 처방전 질병분류기호(충치 K02, 맹출장애 K00, 부정교합 K07 등)로는 이를 뽑았는지 알 수 없어, 보호자가 화면 질문(오늘 이를 뽑았나요?)에 예라고 답하거나 병명 칸에 '발치'·'이 뽑음' 등을 적었을 때만 붙인다. '뽑아야'·'예정'처럼 아직 뽑지 않은 말이 있으면 붙이지 않는다. 치과 치료 후 템플릿(dental_care)보다 우선한다. 「발치」 원문은 유치(젖니) 발치 절을 따로 두어 아이에게도 쓰는 문서다. 거즈 시간은 「발치」의 '약 1시간 30분'을 따른다 (「사랑니」는 '약 30분'). 원문의 술·담배 문장('술과 담배는 1주일 이상 삼가십시오', 자주하는 질문 '음주와 흡연은 언제부터')은 미성년자 보호자 안내라 넣지 않는다. 진통제를 미리 먹이기·처방약 정확히 먹이기 같은 약 이야기는 넣지 않는다 (약 안내는 DATA-REF-007). 피가 다시 날 때 거즈 다시 물기는 「발치」 합병증 출혈('대부분은 거즈를 물고 압박하면 멈추지만')과 「사랑니」('거즈를 뺀 후에도 조금씩 피가 나올 수 있는데')로 쓰고, 다시 물 때의 시간은 원문에 없어 적지 않았다.",
+  "source_review": {
+    "date": "2026-12-12",
+    "rule": "공식 원문(질병관리청·식약처 등)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check에 표시. removed는 출처를 찾을 때까지 가이드에 나오지 않음."
+  }
+}
