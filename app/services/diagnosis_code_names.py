@@ -1,6 +1,6 @@
 """처방 질병분류기호(diagnosis_extracted) → 코드마다 쉬운 병명·공식 병명.
 
-- 쉬운 병명: 우리가 붙인 이름 (app/data/kcd_easy_names.json, 45개. 프론트 diseaseCodes.js에서 옮김). 확인 화면 병명 칸에
+- 쉬운 병명: 우리가 붙인 이름 (app/data/kcd_easy_names.json, 45개. 프론트 표에서 옮겼고, 이제 이 파일 하나뿐이다). 확인 화면 병명 칸에
   미리 채우는 이름이다. 없으면 None (짐작하지 않는다). 표에 없는 하위 코드는 위 코드 이름을 물려받는데,
   검수에서 다른 병이거나 안내가 달라진다고 본 코드(no_inherit, 61개)는 물려받지 않는다
   (docs/references/쉬운병명_상속_검수표_2026-12-11.md).
