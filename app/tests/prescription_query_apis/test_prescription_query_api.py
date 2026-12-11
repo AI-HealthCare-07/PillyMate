@@ -78,7 +78,8 @@ class TestPrescriptionQueryAPI(TestCase):
         assert body["medications"][0]["dose_per_time"] == 4.2
 
     async def test_detail_uses_printed_bag_category_without_mfds_lookup(self) -> None:
-        """약봉투에 약국이 인쇄한 분류가 있으면 그 분류를 배지로 쓰고, 그 약은 식약처 조회를 하지 않는다."""
+        """약봉투에 약국이 인쇄한 분류가 있으면 그 분류를 배지로 쓴다. 나머지 약은 내부 허가정보 CSV로 먼저 찾고,
+        CSV에서 찾으면 식약처 API는 부르지 않는다."""
         headers = await login("bag@example.com")
         prescription = await Prescription.create(
             child=await make_child("bag@example.com"),
@@ -90,6 +91,7 @@ class TestPrescriptionQueryAPI(TestCase):
         for name, snapshot in (
             ("세파클러건조시럽", {"name": "세파클러건조시럽", "pharmacy_info": {"category": "[항생제]"}}),
             ("코푸시럽", {"name": "코푸시럽"}),
+            ("없는약시럽", {"name": "없는약시럽"}),
         ):
             await Medication.create(prescription=prescription, name=name, ocr_value_snapshot=snapshot)
 
@@ -97,8 +99,9 @@ class TestPrescriptionQueryAPI(TestCase):
             body = (await get(f"/prescriptions/{prescription.id}", headers)).json()
 
         assert body["medications"][0]["efficacy"] == {"label": "항생제", "atc_code": None, "source": "pharmacy_bag"}
-        assert body["medications"][1]["efficacy"] is None
-        assert [m.name for m in lookup.call_args.args[0]] == ["코푸시럽"]
+        assert body["medications"][1]["efficacy"] == {"label": "기침·가래약", "atc_code": None, "source": "name_lookup"}
+        assert body["medications"][2]["efficacy"] is None
+        assert [m.name for m in lookup.call_args.args[0]] == ["없는약시럽"]
 
     async def test_detail_reports_names_before_and_after_auto_correction(self) -> None:
         """자동 보정한 약만 처음 인식한 이름·자동 보정된 이름을 주고, name은 지금 적용된 이름이다."""
