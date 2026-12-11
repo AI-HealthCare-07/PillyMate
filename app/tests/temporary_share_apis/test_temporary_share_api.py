@@ -374,3 +374,38 @@ class TestTemporaryShareAPI(TestCase):
 
             response = await client.post(f"{PUBLIC}/resume", json=body)
             assert response.status_code == 410
+
+    async def test_revoked_link_blocks_detail_and_dose(self):
+        headers, path, payload, _, medication, _ = await prepare()
+        link = await create_link(headers, path, payload)
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url=BASE_URL,
+        ) as client:
+            response = await authenticate(client, link)
+            assert response.status_code == 200
+
+            response = await send(
+                "DELETE",
+                f"{path}/{link['share_id']}",
+                headers=headers,
+            )
+            assert response.status_code == 204
+
+            response = await client.get(
+                f"{PUBLIC}/detail",
+                params={"share_id": link["share_id"]},
+            )
+            assert response.status_code == 410, response.text
+
+            response = await client.put(
+                f"{PUBLIC}/doses",
+                json={
+                    "share_id": link["share_id"],
+                    "medication_id": medication.id,
+                    "slot": "아침",
+                    "is_taken": True,
+                },
+            )
+            assert response.status_code == 410, response.text
