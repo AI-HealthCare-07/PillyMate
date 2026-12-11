@@ -21,7 +21,7 @@
           "id": "cold.course.peak",
           "text": "감기 증상은 처음 1~3일에 가장 심하고, 보통 7~10일 정도 이어져요.",
           "source": "KDCA_COLD",
-          "needs_review": true,
+          "needs_review": false,
           "source_check": "verified"
         }
       ],

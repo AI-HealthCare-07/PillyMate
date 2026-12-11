@@ -1,0 +1,162 @@
+{
+  "template_id": "DATA-REF-006/hfmd@0.1",
+  "disease_group": "hfmd",
+  "match_user_input": [
+    "수족구",
+    "손발입병"
+  ],
+  "review_status": "공식 원문 대조 완료 (2026-12-11). needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함",
+  "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
+  "sections": [
+    {
+      "key": "recovery_course",
+      "title": "보통 이렇게 나아요",
+      "items": [
+        {
+          "id": "hfmd.course",
+          "text": "보통 3~4일이 지나면 좋아지고, 대부분 7~10일 뒤 회복돼요. 증상이 나빠지면 진료를 받아 주세요.",
+          "source": "KDCA_HFMD_PRESS",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ],
+      "course_note": true
+    },
+    {
+      "key": "hydration",
+      "title": "물 마시기",
+      "items": [
+        {
+          "id": "hfmd.water",
+          "text": "입 안이 헐면 아파서 잘 못 먹어 탈수가 생길 수 있어요. 물을 충분히 챙겨 주세요.",
+          "source": "KDCA_HFMD",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "hfmd.cold_drink",
+          "text": "뜨거운 것보다 차가운 물이나 음료가 더 좋아요.",
+          "source": "KDCA_HFMD",
+          "needs_review": false,
+          "source_check": "verified"
+        }
+      ]
+    },
+    {
+      "key": "eating",
+      "title": "먹기",
+      "items": [
+        {
+          "id": "hfmd.avoid_spicy",
+          "text": "맵거나 신 음식은 입 안 상처를 아프게 하니 피해 주세요.",
+          "source": "KDCA_HFMD",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    },
+    {
+      "key": "hygiene",
+      "title": "위생·전파 막기",
+      "items": [
+        {
+          "id": "hfmd.handwash",
+          "text": "흐르는 물에 비누로 30초 이상 손을 씻어 주세요. 외출 뒤, 대변을 본 뒤, 식사 전후, 기저귀를 갈기 전후에 꼭 씻어요.",
+          "source": "KDCA_HFMD_PRESS",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "hfmd.no_alcohol_only",
+          "text": "알코올 손 소독제로는 충분하지 않아요. 손은 물과 비누로 꼼꼼히 씻어 주세요.",
+          "source": "KDCA_HFMD",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "hfmd.laundry",
+          "text": "대변 같은 배설물이 묻은 옷은 철저히 빨아 주세요.",
+          "source": "KDCA_HFMD_PRESS",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "hfmd.toys",
+          "text": "아이가 쓴 장난감과 물건은 먼저 비누와 물로 씻은 뒤 소독제로 닦아 주세요.",
+          "source": "KDCA_HFMD_PRESS",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "hfmd.separate",
+          "text": "아픈 아이와 입을 맞추는 등 가까운 접촉은 줄이고, 생활용품은 따로 써 주세요.",
+          "source": "KDCA_HFMD",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    },
+    {
+      "key": "daycare_outing",
+      "title": "등원·외출",
+      "title_by_band": {"학령기": "등교·외출", "청소년": "등교·외출"},
+      "items": [
+        {
+          "id": "hfmd.daycare",
+          "text": "물집이 완전히 나을 때까지 어린이집·유치원에 보내지 마세요. 키즈카페·문화센터·수영장처럼 아이들이 많이 가는 곳도 피해 주세요.",
+          "source": "KDCA_HFMD_PRESS",
+          "needs_review": false,
+          "source_check": "revised",
+          "min_months": 0,
+          "max_months": 83
+        },
+        {
+          "id": "hfmd.school",
+          "text": "열이 내리고 물집이 완전히 나을 때까지 학교에 가지 않는 것이 좋아요. 다 나을 때까지 단체생활도 피해 주세요.",
+          "source": "KDCA_HFMD_PRESS",
+          "needs_review": false,
+          "source_check": "revised",
+          "min_months": 84,
+          "max_months": 227
+        }
+      ]
+    }
+  ],
+  "extra_warning_signs": {
+    "go_to_er": [
+      {
+        "id": "hfmd.seizure",
+        "text": "경련을 할 때",
+        "source": "KDCA_HFMD",
+        "needs_review": true,
+        "source_check": "revised",
+        "basis": "요약문: '심한 탈수, 경련, 의식 변화, 호흡 곤란 등이 있으면 즉시 병원 진료가 필요합니다.' 공통 er.seizure는 '5분 넘게'라 짧은 경련은 걸리지 않아 시간 조건 없이 넣음. 원문은 '즉시 병원 진료'이고 '바로 응급실' 칸은 우리가 정해 true. 의식 변화·호흡 곤란은 공통 er.lethargy·er.breathing이 맡음"
+      }
+    ],
+    "see_doctor": [
+      {
+        "id": "hfmd.dehydration",
+        "text": "입 안이 아파 물도 잘 못 마시고, 울어도 눈물이 나오지 않거나 혀와 입술이 바짝 마를 때",
+        "source": "KDCA_HFMD",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "치료: '탈수가 심해지면 ... 울어도 눈물이 나오지 않으며, 혀와 입술이 바짝 마르고'. 요약문: '심한 탈수 ... 즉시 병원 진료가 필요합니다.' 원문의 '병원 진료'에 맞춰 '진료 필요' 칸에 둠 (DATA-REF-008의 폐렴·세기관지염·장염 탈수 문장도 '진료 필요' 칸)"
+      }
+    ]
+  },
+  "sources": {
+    "KDCA_HFMD": {
+      "title": "질병관리청 국가건강정보포털 「수족구병(손발입병)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6768"
+    },
+    "KDCA_HFMD_PRESS": {
+      "title": "질병관리청 보도참고자료(2026.8.3.) 「수족구병 유행 지속, 아프면 어린이집·유치원 등원하지 마세요!」",
+      "url": "https://www.kdca.go.kr/bbs/kdca/42/308776/download.do"
+    }
+  },
+  "notes": "등원 기준은 질병관리청 보도참고자료(2026.8.3.)의 '물집(수포)이 완전히 나을 때까지'를 따른다. 교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판」 표 3-2는 '수포 발생 후 6일간 또는 가피가 형성될 때까지'로 적어 표현이 다르다. 위험 신호는 포털 요약문의 '심한 탈수, 경련, 의식 변화, 호흡 곤란'을 따른다 (경련은 바로 응급실, 탈수는 진료 필요, 의식 변화·호흡 곤란은 공통 위험 신호). 약(해열진통제·아스피린 금지)은 이 템플릿에 넣지 않는다 (약 안내는 DATA-REF-007).",
+  "source_review": {
+    "date": "2026-12-11",
+    "rule": "공식 원문(질병관리청·식약처 등)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check에 표시. removed는 출처를 찾을 때까지 가이드에 나오지 않음."
+  }
+}

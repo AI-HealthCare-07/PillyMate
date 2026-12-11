@@ -7,7 +7,8 @@
     ... --cache /tmp/kdca.json   # 받은 공식 병명·문서 본문을 저장해 두고 다시 쓴다 (심평원 API가 느릴 때)
 
 흐름
-  1) 심평원 질병정보서비스(질병명칭/코드조회)로 코드마다 공식 질병명을 받는다 (HIRA_DISEASE_API_KEY)
+  1) 코드마다 공식 질병명: 심평원 상병마스터(app/data/kcd_master.csv)에 있으면 그 대표 병명,
+     없으면 심평원 질병정보서비스(질병명칭/코드조회)로 받는다 (HIRA_DISEASE_API_KEY. API는 한 번에 7-15초)
   2) 국가건강정보포털 공개 목록(673개) 문서 본문을 질병관리청 건강정보 API(키가 없으면 공개 웹 페이지)로 받는다
   3) 후보: 제목에 공식 병명·쉬운 병명의 낱말이 든 문서 + 요약문·정의·개요에 그 병을 설명하는 문장('변비는 …')이 있는 문서
   4) 검수 질문 4개를 공식 자료로 답해 판정 초안을 만든다 (judge). 답마다 근거가 된 원문을 검수 시트에 적는다
@@ -51,12 +52,16 @@ from app.core import config  # noqa: E402
 from app.services.guide.kdca_doc_map import MAP_PATH, KdcaDoc  # noqa: E402
 from app.services.guide.kdca_home_care import KDCA_VIEW_URL, doc_items, sentences  # noqa: E402
 from app.services.guide.mfds_drug_info_api import decoded  # noqa: E402
+from app.services.kcd_master import load_master  # noqa: E402
 
 CODE_TABLE = ROOT / "frontend/src/data/diseaseCodes.js"
 KDCA_LIST_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoMain.do"
 NAME_LOOKUP = "getDissNameCodeList1"
 # 후보를 고를 때 무시하는 낱말 (어느 병명에나 붙어서 후보를 흐린다)
 STOP_WORDS = {"급성", "만성", "기타", "상세불명", "상세불명의", "및", "또는", "의", "성", "감염", "질환", "병"}
+# 어느 병에나 붙는 머리말. 혼자서는 병명이 아니다: '눈꺼풀의 기타 염증'을 '염증'으로 찾으면 「질염」 개요의
+# '염증은 …' 문장이 같은 병의 근거가 된다 (12-11 소아 다빈도 83개 초안에서 확인). 붙여 쓴 전체('눈꺼풀의기타염증')는 그대로 쓴다.
+GENERIC_HEADS = {"장애", "손상", "염증", "증상", "징후", "통증", "병변", "병태", "이상", "피부", "질병", "감염증"}
 MAX_CANDIDATES = 8
 MAX_BODY_CANDIDATES = 4
 
@@ -171,10 +176,10 @@ def words(*names: str | None) -> set[str]:
     out: set[str] = set()
     for name in names:
         for w in re.split(r"[^가-힣A-Za-z0-9]+", name or ""):
-            if len(w) >= 2 and w not in STOP_WORDS:
+            if len(w) >= 2 and w not in STOP_WORDS and w not in GENERIC_HEADS:
                 out.add(w)
                 out.add(re.sub(r"^(급성|만성)", "", w))  # '급성부비동염' → '부비동염'
-    return {w for w in out if len(w) >= 2}
+    return {w for w in out if len(w) >= 2 and w not in GENERIC_HEADS}
 
 
 def name_words(*names: str | None) -> set[str]:
@@ -202,7 +207,7 @@ def _heads(segs: list[list[str]]) -> set[str]:
         if not tokens or tokens[-1].endswith("성") or tokens[-1] in STOP_WORDS:
             continue
         for w in (tokens[-1], re.sub(r"^(급성|만성)", "", "".join(tokens))):
-            if len(w) >= 2 and w not in STOP_WORDS:
+            if len(w) >= 2 and w not in STOP_WORDS and w not in GENERIC_HEADS:
                 out.add(w)
     return out
 
@@ -599,6 +604,7 @@ def main() -> None:
     if args.cache and args.cache.exists():
         cache |= json.loads(args.cache.read_text(encoding="utf-8"))
     drafts = []
+    master = load_master()
     try:
         with httpx.Client(timeout=30) as client:
             docs = kdca_documents(client)
@@ -607,7 +613,8 @@ def main() -> None:
             fetch_bodies(client, list(docs), cache["docs"])
             for code, easy in table.items():
                 if code not in cache["names"]:
-                    cache["names"][code] = hira_name(client, code)
+                    entry = master.get(code)
+                    cache["names"][code] = entry.name_ko if entry else hira_name(client, code)
                 official = cache["names"][code]
                 cands = candidates((easy, official), docs)
                 fetch_bodies(client, [sn for sn, _ in cands], cache["docs"])

@@ -226,7 +226,7 @@ def test_fallback_guide_does_not_quote_kdca_sentences():
     """
     for diagnosis, code, words in (
         ("구내염", "K12", ("니스타틴", "클로트리마졸", "질락틴")),
-        ("인플루엔자", "J10", ("코데인", "접종")),
+        ("인플루엔자", "J108", ("코데인", "접종")),  # J10은 쉬운 병명 '독감'으로 감기 템플릿을 쓴다
         ("폐렴", "J18", ("산소", "인공호흡기", "에크모")),
     ):
         guide = _fallback_guide(diagnosis, code)
