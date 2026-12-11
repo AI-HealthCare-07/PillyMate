@@ -185,7 +185,7 @@ th,td{padding:6px 6px 6px 0}
 <div><b>7개</b><span>질환군 생활 안내 템플릿</span></div>
 <div><b>74문장</b><span>질환군 생활 안내 (켜진 것)</span></div>
 <div><b>23개</b><span>오늘의 관리 포인트</span></div>
-<div><b>29문장</b><span>병별 위험 신호 (8개 병)</span></div>
+<div><b>31문장</b><span>병별 위험 신호 (9개 병)</span></div>
 </div>
 
 <div role="img" aria-label="보호자가 적은 병명으로 질환군을 고르고, 가이드 생성기가 템플릿 파일을 읽어 가이드 JSON을 만든다. 가이드 JSON은 화면 형식으로 바뀌어 생활 습관 칸, 위험 신호와 나이별 주의 칸, 약 팁과 체크리스트 칸 세 갈래로 나간다">
@@ -264,7 +264,7 @@ th,td{padding:6px 6px 6px 0}
 <tr class="edge"><td><code>006_common</code></td><td>모든 가이드 공통: 위험 신호 9, 나이별 주의 5, 밤·주말 진료 2, 회복 경과 안내 1</td><td>서버</td><td><code>generator.assemble</code>, <code>view.build_age_notes</code></td><td><code>danger</code>·<code>ageNotes</code>·<code>careAccess</code>·<code>life</code></td></tr>
 <tr class="edge"><td><code>006_focus</code></td><td>오늘의 관리 포인트 23개 (질환군별 + 공통 1)</td><td>서버 (점수)</td><td><code>generator.pick_focus_points</code>, <code>build_checklist</code></td><td><code>life</code>·<code>checklist</code></td></tr>
 <tr class="edge"><td><code>007_med_tips</code></td><td>성분 19개 → 약 계열 11개, 계열 팁 17 + 물약 팁 3, 성분 22개 → 약효 배지 낱말</td><td>서버 (성분)</td><td><code>generator.ingredient_classes</code>, <code>rx_tips.guard_rx_tips</code>, <code>drug_efficacy.label_from_ingredient</code>, 화면 <code>efficacy.js</code></td><td><code>medTips</code>, 약효 배지</td></tr>
-<tr class="edge"><td><code>008_disease_warning_signs</code></td><td>폐렴·세기관지염·크룹·중이염·장염·천식·결막염·아토피피부염 위험 신호 29문장</td><td>서버 (병명·기호)</td><td><code>disease_warnings.disease_warning_signs</code></td><td><code>danger</code></td></tr>
+<tr class="edge"><td><code>008_disease_warning_signs</code></td><td>폐렴·세기관지염·크룹·중이염·장염·복통·천식·결막염·아토피피부염 위험 신호 31문장</td><td>서버 (병명·기호)</td><td><code>disease_warnings.disease_warning_signs</code></td><td><code>danger</code></td></tr>
 </tbody></table></div>
 <p class="small">문장 수는 꺼진 문장(<code>disabled</code>)과 출처를 못 찾아 뺀 문장(<code>TODO_SOURCE</code>)을 뺀 숫자예요. 회색 줄은 질환군과 상관없이 모든 가이드가 읽는 파일이에요.</p>
 </div>
@@ -347,7 +347,7 @@ th,td{padding:6px 6px 6px 0}
 <h3><code>DATA-REF-008_disease_warning_signs.json</code> · 병별 위험 신호</h3>
 <ul class="pts">
 <li><b>찾는 법</b>병명 낱말 <b>또는</b> 질병분류기호 앞자리가 맞으면 붙여요. 위험 신호는 빠뜨리는 쪽보다 더 붙는 쪽이 안전해서 둘 중 하나만 맞아도 돼요</li>
-<li><b>병 8개</b>폐렴(J12-J18) 3, 세기관지염(J21) 6, 크룹(J05, 만 6세까지 후두염 J04) 4, 중이염(H65·H66) 6, 장염(A08·A09) 6, 천식(J45·J46) 2, 결막염(H10·B30) 1, 아토피피부염(L20) 1</li>
+<li><b>병 9개</b>폐렴(J12-J18) 3, 세기관지염(J21) 6, 크룹(J05, 만 6세까지 후두염 J04) 4, 중이염(H65·H66) 6, 장염(A08·A09) 6, 복통(R10) 2, 천식(J45·J46) 2, 결막염(H10·B30) 1, 아토피피부염(L20) 1</li>
 <li><b>템플릿 없는 병도</b>폐렴·크룹·세기관지염은 생활 안내 템플릿이 없어도 여기서 위험 신호를 받아요</li>
 <li><b>빠진 것</b>국내 공식 출처를 못 찾은 7문장은 <code>TODO_SOURCE</code>로 꺼 뒀어요</li>
 </ul>
@@ -418,7 +418,7 @@ th,td{padding:6px 6px 6px 0}
 <h3>운영</h3>
 <ul class="pts">
 <li><b><code>review_status</code>는 모두 '초안 - 의료진 검수 전'</b>의료진 검토는 할 수 없는 프로젝트라, 공식 원문 대조로 정확성을 확인해요</li>
-<li><b>검토 필요 문장이 남아 있어요</b>008은 36문장 중 33, common은 17문장 중 12가 <code>needs_review: true</code>예요. 008은 '바로 응급실'과 '진료 필요' 중 어느 칸에 둘지를 팀이 정했어요</li>
+<li><b>검토 필요 문장이 남아 있어요</b>008은 38문장 중 35, common은 17문장 중 12가 <code>needs_review: true</code>예요. 008은 '바로 응급실'과 '진료 필요' 중 어느 칸에 둘지를 팀이 정했어요</li>
 <li><b>화면은 8문장까지</b>생활 습관 칸은 최대 8문장이라, LLM 없이 만든 가이드(fallback)에서는 뒤쪽 칸(등원·외출 등)이 잘릴 수 있어요</li>
 <li><b>템플릿 문장은 고쳐 쓴 글이에요</b>질병관리청 원문을 그대로 인용하는 other 길과 달리, 보호자가 읽기 쉽게 고쳐 쓰고 <code>source_check</code>에 표시해요</li>
 </ul>
@@ -433,6 +433,7 @@ th,td{padding:6px 6px 6px 0}
 <tr><td>008</td><td>천식 2, 결막염 1, 아토피피부염 1 위험 신호 추가</td><td>질병관리청 「천식」, 「유행각결막염」, 「아토피피부염」</td></tr>
 <tr><td>007 약 팁</td><td>덱시부프로펜 새 계열(하루 최대 4회, 같은 계열 교차 금지). 세프디니르는 항생제, 레보세티리진·히드록시진은 항히스타민제 계열</td><td>식약처 「어린이 해열제 복용 방법은?」, 레보세티리진·히드록시진은 허가 사용상의 주의사항의 졸음</td></tr>
 <tr><td>007 배지</td><td>세프디니르·레보세티리진·히드록시진·히드로코르티손부티레이트·레보플록사신·플루오로메톨론 배지 낱말 추가</td><td>ATC 표(<code>ATC_LABELS</code>)와 같은 낱말</td></tr>
+<tr><td>008 복통</td><td>창자겹침증(만 6세까지, 장염과 같은 문장)·급성 충수염 신호를 응급실 칸에</td><td>질병관리청 「창자겹침증」·「급성 충수염」. 충수염 문장은 원문에 응급실 권고가 없어 검토 필요</td></tr>
 <tr><td>남은 곳</td><td>감기·비염 병별 위험 신호 없음, 008 꺼 둔 7문장, 레보플록사신·플루오로메톨론 약 팁 없음</td><td>원문에 근거가 없거나, 같은 성분이 먹는 약·안약 둘 다라 팁을 고를 수 없음</td></tr>
 </tbody></table></div>
 <p class="small" style="margin-top:24px">출처: <code>app/resources/guide/templates/DATA-REF-*.json</code>, <code>app/services/guide/service.py</code>, <code>generator.py</code>, <code>disease_warnings.py</code>, <code>rx_tips.py</code>, <code>view.py</code>, <code>app/scripts/fix_guide_sources.py</code>. 숫자는 2026-12-11 <code>chore/guide-needs-review-update</code> 브랜치(#159)와 성분 표 통합 작업 기준이에요. 처방 순위는 <code>app/data/pediatric_drug_ranking_2025.csv</code>(0-9세 원외처방)예요.</p>

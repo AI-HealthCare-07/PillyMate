@@ -376,6 +376,39 @@
         ]
       }
     },
+    "abdominal_pain": {
+      "label": "복통",
+      "words": [
+        "복통",
+        "배아파",
+        "배가아파"
+      ],
+      "kcd": [
+        "R10"
+      ],
+      "note": "R10 복통은 질병관리청에 아이용 문서가 없어 생활 안내는 공통 안내만 나간다(연결표 none). 놓치면 위험한 원인(창자겹침증·급성 충수염)의 신호만 붙인다",
+      "warning_signs": {
+        "go_to_er": [
+          {
+            "id": "ent.belly_pain",
+            "text": "배가 아파 자지러지게 울다 그치기를 되풀이하거나, 검붉은 젤리 같은 변을 볼 때",
+            "source": "KDCA_INTUSSUSCEPTION",
+            "needs_review": true,
+            "max_months": 83,
+            "source_check": "revised",
+            "basis": "「창자겹침증」 요약문: '갑자기 심한 복통으로 아기가 자지러지게 울다가 멈추는 증상이 반복되고, 토하거나 끈적하고 피가 섞인 변을 보기도 합니다', 증상: '포도주나 짜장면 색깔의 끈적한 젤리 같은 대변', '5개월에서 6세 사이'. 원인으로 위장관 감염도 들고 있음. 「소아 청소년의 혈변 및 흑혈변」: 장중첩증은 '빠른 진단과 치료가 필요한 응급질환'. 팀 제안 '배를 만지면 자지러짐'은 원문 표현(반복되는 발작성 울음)으로 바꿈"
+          },
+          {
+            "id": "abd.appendicitis",
+            "text": "배꼽 주변에서 시작한 통증이 오른쪽 아랫배로 옮겨 가며 점점 심해질 때",
+            "source": "KDCA_APPENDICITIS",
+            "needs_review": true,
+            "source_check": "revised",
+            "basis": "「급성 충수염」 증상: '상복부 통증은 시간이 지나면서 배꼽 주위를 거쳐서 우하복부 통증으로 바뀌게 됩니다', '충수염이 천공되면 통증은 더욱 심해지고 … 복부 전체로 확산됩니다', 대상별 맞춤 정보: 어린이는 '빠르게 진행되어 구토, 발열 및 동통이 나타나게 됩니다', 요약문: '치료하지 않으면 천공 및 합병증 위험이 높습니다', '조기 치료가 예후를 좋게 만듭니다'. 원문에 '응급실로 가라'는 권고 문장은 없음 → 응급실 칸은 천공 위험 때문에 둔 것이라 검수 필요"
+          }
+        ]
+      }
+    },
     "asthma": {
       "label": "천식",
       "words": [
@@ -510,13 +543,17 @@
       "title": "질병관리청 국가건강정보포털 「아토피피부염」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6582"
     },
+    "KDCA_APPENDICITIS": {
+      "title": "질병관리청 국가건강정보포털 「급성 충수염」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5318"
+    },
     "TODO_SOURCE": {
       "title": "출처 확보 필요 - 출처를 찾기 전에는 가이드에 넣지 않음",
       "url": null
     }
   },
   "source_review": {
-    "date": "2026-12-11 (3차: 천식·결막염·아토피피부염 추가, TODO_SOURCE 7문장 재확인)",
+    "date": "2026-12-11 (3차: 천식·결막염·아토피피부염·복통 추가, TODO_SOURCE 7문장 재확인)",
     "rule": "공식 원문(질병관리청 국가건강정보포털·국내 학회)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check와 basis에 표시. TODO_SOURCE(source_check removed)는 출처를 찾을 때까지 가이드에 나오지 않음."
   }
 }

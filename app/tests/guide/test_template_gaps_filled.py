@@ -102,9 +102,28 @@ def test_every_class_tip_has_a_known_source():
         ("기관지염", "J4590", "asthma", "see_doctor", "asthma.plan_fail"),
         ("유행성 각결막염", None, "conjunctivitis", "see_doctor", "eye.glare_vision"),
         ("아토피 피부염", None, "atopic_dermatitis", "see_doctor", "atopic.infection"),
+        ("복통", None, "abdominal_pain", "go_to_er", "abd.appendicitis"),
+        ("", "R104", "abdominal_pain", "go_to_er", "abd.appendicitis"),
     ],
 )
 def test_new_disease_signs_show(name: str, codes: str | None, disease: str, kind: str, item_id: str):
     item = next(i for i in TABLE["diseases"][disease]["warning_signs"][kind] if i["id"] == item_id)
     assert item["text"] in _guide(name, [], codes=codes)["warning_signs"][kind]
     assert TABLE["sources"][item["source"]]["title"].startswith("질병관리청")
+
+
+# 복통(R10): 생활 안내는 공통 안내만이지만, 창자겹침증 신호는 만 6세까지, 충수염 신호는 나이와 상관없이 붙는다
+@pytest.mark.parametrize(("birth", "intussusception"), [("2022-06-01", True), ("2016-06-01", False)])
+def test_abdominal_pain_signs_by_age(birth: str, intussusception: bool):
+    er = _guide("배가 아파요", [], birth)["warning_signs"]["go_to_er"]
+    table = {i["id"]: i["text"] for i in TABLE["diseases"]["abdominal_pain"]["warning_signs"]["go_to_er"]}
+    assert table["abd.appendicitis"] in er
+    assert (table["ent.belly_pain"] in er) is intussusception
+
+
+def test_enteritis_with_abdominal_pain_shows_the_shared_sign_once():
+    er = _guide("장염, 복통", [], "2022-06-01")["warning_signs"]["go_to_er"]
+    text = next(
+        i["text"] for i in TABLE["diseases"]["enteritis"]["warning_signs"]["go_to_er"] if i["id"] == "ent.belly_pain"
+    )
+    assert er.count(text) == 1
