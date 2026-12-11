@@ -1,7 +1,9 @@
 """처방 질병분류기호(diagnosis_extracted) → 코드마다 쉬운 병명·공식 병명.
 
 - 쉬운 병명: 우리가 붙인 이름 (app/data/kcd_easy_names.json, 45개. 프론트 diseaseCodes.js에서 옮김). 확인 화면 병명 칸에
-  미리 채우는 이름이다. 없으면 None (짐작하지 않는다).
+  미리 채우는 이름이다. 없으면 None (짐작하지 않는다). 표에 없는 하위 코드는 위 코드 이름을 물려받는데,
+  검수에서 다른 병이거나 안내가 달라진다고 본 코드(no_inherit, 61개)는 물려받지 않는다
+  (docs/references/쉬운병명_상속_검수표_2026-12-11.md).
 - 공식 병명: 건강보험심사평가원 상병마스터의 대표 병명 (kcd_master.load_master).
 - known: 코드가 코드표에 그대로 있으면 True. 없으면 False (위 코드로 찾은 공식 병명은 그래도 준다: S8000 → S800 무릎의 타박상).
   코드표를 못 읽었으면 None (아는지 모름).
@@ -49,12 +51,39 @@ def load_easy_names() -> dict[str, str]:
     return {code: name.strip() for code, name in items if isinstance(name, str) and name.strip()}
 
 
+@cache
+def load_no_inherit_codes() -> frozenset[str] | None:
+    """위 코드의 쉬운 병명을 물려받지 않는 코드. 목록을 못 읽으면 None (그러면 물려받기를 아예 하지 않는다)."""
+    path = EASY_NAMES_PATH
+    try:
+        codes = json.loads(path.read_text(encoding="utf-8"))["no_inherit"]
+        if not isinstance(codes, list) or not all(isinstance(c, str) for c in codes):
+            raise TypeError("no_inherit는 코드 문자열 목록이어야 해요")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        logger.warning(
+            "물려받지 않는 코드 목록을 읽지 못했어요(%s, %s). 위 코드 병명을 쓰지 않아요.", type(e).__name__, path
+        )
+        return None
+    return frozenset(codes)
+
+
 def easy_name_of(code: str) -> str | None:
-    """다듬은 코드 → 쉬운 병명. 그대로 없으면 코드 모양일 때만 긴 앞자리부터 3자리까지 찾는다 (J069 → J06)."""
+    """다듬은 코드 → 쉬운 병명. 그대로 없으면 코드 모양일 때만 긴 앞자리부터 3자리까지 찾는다 (J069 → J06).
+
+    no_inherit 코드와 그 아래 코드는 물려받지 않는다 (J051 급성 후두개염이 J05 '크룹'을 받지 않게, J0510도 마찬가지).
+    """
     names = load_easy_names()
     if name := names.get(code):
         return name
-    return next((names[parent] for parent in parent_codes(code) if parent in names), None)
+    blocked = load_no_inherit_codes()
+    if blocked is None or code in blocked:  # 목록을 못 읽었으면 막을 코드를 모르니 물려받지 않는다
+        return None
+    for parent in parent_codes(code):
+        if parent in names:
+            return names[parent]
+        if parent in blocked:
+            return None
+    return None
 
 
 def diagnosis_code_names(diagnosis_extracted: str | None) -> list[DiagnosisCodeName]:

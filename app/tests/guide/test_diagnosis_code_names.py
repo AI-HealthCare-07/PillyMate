@@ -7,16 +7,26 @@ from pathlib import Path
 import pytest
 
 from app.services import diagnosis_code_names as names_module
-from app.services.diagnosis_code_names import diagnosis_code_names, easy_name_of, load_easy_names
+from app.services.diagnosis_code_names import (
+    diagnosis_code_names,
+    easy_name_of,
+    load_easy_names,
+    load_no_inherit_codes,
+)
+from app.services.kcd_master import load_master, parent_codes
 
 JS_PATH = Path(__file__).resolve().parents[3] / "frontend" / "src" / "data" / "diseaseCodes.js"
+# 검수표(docs/references/쉬운병명_상속_검수표_2026-12-11.md)의 제외 22 + 보류 39
+NO_INHERIT_COUNT = 61
 
 
 @pytest.fixture(autouse=True)
 def fresh_cache():
     load_easy_names.cache_clear()
+    load_no_inherit_codes.cache_clear()
     yield
     load_easy_names.cache_clear()
+    load_no_inherit_codes.cache_clear()
 
 
 def names_from_js() -> dict[str, str]:
@@ -24,6 +34,14 @@ def names_from_js() -> dict[str, str]:
     names = dict(re.findall(r"^\s*([A-Z]\d{2,3}):\s*'([^']+)'", JS_PATH.read_text(encoding="utf-8"), re.M))
     assert len(names) == 45  # 정규식이 아무것도 못 찾아 빈 dict로 통과하지 않게
     return names
+
+
+def no_inherit_from_js() -> set[str]:
+    """프론트 NO_INHERIT_CODES 목록."""
+    text = JS_PATH.read_text(encoding="utf-8")
+    block = re.search(r"NO_INHERIT_CODES = new Set\(\[(.*?)\]\)", text, re.S)
+    assert block, "diseaseCodes.js에서 NO_INHERIT_CODES를 못 찾음"
+    return set(re.findall(r"'([A-Z][0-9]{2,5})'", block[1]))
 
 
 def test_easy_names_match_frontend_table():
@@ -105,3 +123,68 @@ def test_blank_or_non_text_easy_name_is_dropped(tmp_path, monkeypatch):
     path.write_text(json.dumps({"names": {"J00": "감기", "J01": "", "J02": 3, "J03": "  "}}), encoding="utf-8")
     monkeypatch.setattr(names_module, "EASY_NAMES_PATH", path)
     assert load_easy_names() == {"J00": "감기"}
+
+
+# ── 위 코드의 쉬운 병명을 물려받지 않는 코드 (검수표 제외·보류) ─────────────
+
+
+def test_no_inherit_matches_frontend_set():
+    assert load_no_inherit_codes() == no_inherit_from_js()
+    assert len(load_no_inherit_codes()) == NO_INHERIT_COUNT
+
+
+def test_no_inherit_codes_are_real_inheriting_codes():
+    # 쉬운 병명 표에 그대로 있는 코드가 아니고, 코드표에 있고, 지금 규칙이면 위 코드 이름을 물려받는 코드여야 한다
+    names, master = load_easy_names(), load_master()
+    for code in load_no_inherit_codes():
+        assert code not in names and code in master, code
+        assert any(parent in names for parent in parent_codes(code)), code
+
+
+@pytest.mark.parametrize("code", ["J051", "J0510", "J0511", "H669", "R111", "J4581", "J451", "J038", "B3420"])
+def test_no_inherit_code_gets_no_easy_name(code):
+    assert easy_name_of(code) is None
+
+
+def test_children_of_no_inherit_code_get_no_easy_name():
+    # 코드표에 아직 없는 더 긴 코드도 막힌 코드 아래면 물려받지 않는다
+    assert easy_name_of("J05100") is None
+    assert easy_name_of("H66900") is None
+
+
+@pytest.mark.parametrize(
+    "code,name",
+    [
+        ("J050", "크룹(급성 폐쇄성 후두염)"),
+        ("H660", "중이염(화농성)"),
+        ("J069", "감기(급성 상기도 감염)"),
+        ("R112", "구토"),
+        ("J450", "천식"),
+        ("J039", "급성 편도염"),
+    ],
+)
+def test_kept_codes_still_inherit(code, name):
+    assert easy_name_of(code) == name
+
+
+def test_no_inherit_code_shows_official_name_only():
+    n = diagnosis_code_names("J051")[0]
+    assert (n.easy_name, n.official_name, n.known) == (None, "급성 후두개염", True)
+
+
+def test_unreadable_no_inherit_list_stops_all_inheriting(tmp_path, monkeypatch):
+    # 목록을 못 읽으면 막아야 할 코드를 모르니, 위 코드에서 물려받기를 아예 하지 않는다 (그대로 있는 이름은 그대로)
+    path = tmp_path / "kcd_easy_names.json"
+    path.write_text(json.dumps({"names": {"J06": "감기"}, "no_inherit": "J051"}), encoding="utf-8")
+    monkeypatch.setattr(names_module, "EASY_NAMES_PATH", path)
+    assert load_no_inherit_codes() is None
+    assert easy_name_of("J06") == "감기"
+    assert easy_name_of("J069") is None
+
+
+def test_missing_no_inherit_key_stops_all_inheriting(tmp_path, monkeypatch):
+    path = tmp_path / "kcd_easy_names.json"
+    path.write_text(json.dumps({"names": {"J06": "감기"}}), encoding="utf-8")
+    monkeypatch.setattr(names_module, "EASY_NAMES_PATH", path)
+    assert load_no_inherit_codes() is None
+    assert easy_name_of("J069") is None
