@@ -178,6 +178,7 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[i
 def kdca_passages(
     codes: list[str], age_months: int | None, allergy_hint: bool, diagnosis: str | None = None
 ) -> list[Passage]:
+    from app.services.diagnosis_code_names import inherit_blocked
     from app.services.guide.kdca_doc_map import docs_for
     from app.services.guide.kdca_home_care import load_prefetched
 
@@ -186,7 +187,8 @@ def kdca_passages(
     docs: list[tuple[int, KdcaDoc | None]] = (
         [(doc.sn, doc) for doc in docs_for(codes, age_years, allergy_hint)] if codes else []
     )
-    if not docs:
+    # 쉬운 병명 상속을 막은 코드(J051 급성 후두개염 등)가 있으면 병명 글자로 위 코드 문서를 다시 찾지 않는다
+    if not docs and not any(inherit_blocked(c) for c in codes):
         docs = [(sn, None) for sn in docs_from_text(diagnosis, prefetched)]
     out: list[Passage] = []
     for doc_sn, doc in docs:

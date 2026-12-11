@@ -90,9 +90,9 @@ def test_not_utf8_gives_empty_table(tmp_path):
 
 def test_real_file_has_current_easy_and_map_codes():
     table = load_master()
-    assert len(load_easy_names()) == 45  # 연결표만으로도 45개라 쉬운 병명 표가 비면 아래 줄이 못 잡는다
+    assert len(load_easy_names()) == 45
+    assert len(load_map()) >= 45  # 표를 못 읽어 빈 집합으로 통과하지 않게 (연결표는 검수 묶음마다 늘어난다)
     codes = set(load_easy_names()) | set(load_map())
-    assert len(codes) == 45  # 표를 못 읽어 빈 집합으로 통과하지 않게
     missing = {c for c in codes if find_name(c, table)[0] is None}
     assert missing == EXPECTED_MISSING
     assert table["J00"].name_ko == "급성 비인두염[감기]"

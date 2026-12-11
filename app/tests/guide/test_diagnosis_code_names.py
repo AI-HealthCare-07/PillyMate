@@ -193,3 +193,32 @@ def test_missing_no_inherit_key_stops_all_inheriting(tmp_path, monkeypatch):
     monkeypatch.setattr(names_module, "EASY_NAMES_PATH", path)
     assert load_no_inherit_codes() is None
     assert easy_name_of("J069") is None
+
+
+# ---- 상속을 막은 코드인지 (질병관리청 문서 연결·챗봇이 함께 씀)
+
+
+@pytest.mark.parametrize("code", ["J051", "J0510", "b01.0", " H669 "])
+def test_inherit_blocked_for_no_inherit_code_and_children(code):
+    assert names_module.inherit_blocked(code)
+
+
+@pytest.mark.parametrize("code", ["J05", "J069", "B01", "K219", "", "J00R509"])
+def test_inherit_not_blocked(code):
+    assert not names_module.inherit_blocked(code)
+
+
+def test_inherit_blocked_false_when_list_unreadable(monkeypatch):
+    monkeypatch.setattr(names_module, "load_no_inherit_codes", lambda: None)
+    assert not names_module.inherit_blocked("J051")
+
+
+def test_inherited_key_same_rule_as_easy_names():
+    table = {"J05": 1, "J06": 2, "J051": 3}
+    blocked = frozenset({"J051", "J069"})
+    assert names_module.inherited_key("J0690", table, blocked) is None
+    assert names_module.inherited_key("J0680", table, blocked) == "J06"
+    assert names_module.inherited_key("J0510", table, blocked) == "J051"  # 자기 줄이 있는 코드가 먼저
+    assert names_module.inherited_key("J052", table, blocked) == "J05"
+    assert names_module.inherited_key("J05", table, blocked) == "J05"
+    assert names_module.inherited_key("J00R509", {"J00": 1}, frozenset()) is None
