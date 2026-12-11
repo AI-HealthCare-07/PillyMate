@@ -559,7 +559,10 @@ def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tu
             unchecked_by_med[m["medication_id"]] = unchecked
     for mid, unchecked in unchecked_by_med.items():
         out.setdefault(mid, (unchecked, UNCHECKED_RULE))
-    return out
+    # 약 계열 알레르기('세팔로스포린' 등)·허가 품목 같은 성분은 그 약의 식약처 허가 문장으로만 연결한다 (확인 못 함 안내를 대신함)
+    from app.services.guide.allergy_class_label import add_label_hits
+
+    return add_label_hits(out, allergies, medications)
 
 
 def allergy_flags(allergies: list[str], medications: list[dict]) -> dict[int, str]:
@@ -579,6 +582,14 @@ def allergy_rule_medication_ids(allergies: list[str], medications: list[dict]) -
     return {mid for mid, (_, rule) in _allergy_hits(allergies, medications).items() if not rule.notice_only}
 
 
+def _fit_reason(reason: str | None) -> str:
+    """약사 확인 이유를 80자(schema maxLength)에 맞춘다. 이유를 하나씩 넣고, 넘치면 '머리말: 첫 문장' → '머리말'로 줄인다
+    (service._join_reasons). 예전 [:80]은 문장 중간을 잘라 '…약사에게 알려 주세'로 끝났다 (PR #152 추가 리뷰 1번)."""
+    from app.services.guide import service
+
+    return service._join_reasons(service._reason_parts(reason))[: service.REASON_MAX]
+
+
 def allergy_cautions(allergies: list[str], medications: list[dict]) -> dict[int, str]:
     """알레르기 규칙에 맞는 약 → {medication_id: 주의 맨 앞에 넣을 고정 문장}. '확인 못 함' 안내는 주의 문장이 없다."""
     return {
@@ -595,7 +606,11 @@ def allergy_hit_words(allergies: list[str], medications: list[dict]) -> list[str
 
 
 def is_checked_allergy(allergy: str) -> bool:
-    """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등)."""
+    """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등).
+
+    약 계열 낱말('세팔로스포린')만으로는 확인했다고 보지 않는다: 계열은 약마다 허가 원문 문장이 있을 때만 확인하므로,
+    약별로 add_label_hits가 경고 또는 '확인 못 함' 안내를 붙인다 (PR #152 리뷰).
+    """
     return bool(
         any(w in allergy for rule in ALLERGY_RULES for w in rule.words)
         or allergy_ingredients(allergy)
@@ -957,7 +972,7 @@ def assemble(  # noqa: C901
                 "cautions": cautions,
                 "common_side_effects": x.common_side_effects if x else [],
                 "storage": m.get("storage") or (x.storage if x else None),  # 약봉투 보관법이 있으면 그것이 우선
-                "pharmacist_check": {"needed": bool(need), "reason": ((reason or "")[:80] or None) if need else None},
+                "pharmacist_check": {"needed": bool(need), "reason": (_fit_reason(reason) or None) if need else None},
             }
         )
         has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))
@@ -1127,7 +1142,7 @@ def assemble(  # noqa: C901
         if k in all_src and k != "TODO_SOURCE"
     ]
 
-    return {
+    guide = {
         "schema_version": "0.3",
         "prescription_id": prescription["prescription_id"],
         "generated_at": dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).isoformat(timespec="seconds"),
@@ -1163,6 +1178,10 @@ def assemble(  # noqa: C901
         "disclaimer": DISCLAIMER,
         "sources": sources,
     }
+    # 처방 횟수·간격과 다른 숫자의 일반 팁·카드 문장을 숨긴다 (처방 숫자가 우선)
+    from app.services.guide.rx_tips import guard as guard_rx_tips
+
+    return guard_rx_tips(guide, medications, load("DATA-REF-007_med_tips.json"), ingredient_classes)
 
 
 # ================================================================== 4. 호출 + 재시도 + fallback

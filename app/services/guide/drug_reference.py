@@ -20,6 +20,10 @@ API 서버 이미지에는 app/ 폴더만 들어가므로 코드와 데이터를
   3) 비슷한 이름 (difflib 유사도 0.88 이상)
   4) 같은 성분 (허가 CSV의 주성분 집합이 문서와 똑같을 때, permit_ingredient_index) → 요약에 '같은 성분' 표시
   5) 같은 성분 이름 (성분 표 merge.ingredient_of 또는 이름 괄호 속 글자) → 요약에 '같은 성분' 표시
+  5-2) 염·단위 낱말만 다른 같은 이름 (salt_name): 1)~5)로 못 찾은 약만. '휴니즈레보세티리진정' → '휴니즈레보세티리진염산염정'.
+       약 이름과 문서 이름에서 염('염산염'·'말레산염'·'수화물' 등)·단위 낱말을 떼고 정규화한 키가 같은 문서가 **하나뿐**일 때만.
+       제품이 같다고 확인한 것은 아니라 '다른 제품'으로 요약한다(보관법·제품별 주의 뺌). 이름 함량이 문서와 부딪치면 fuzzy로
+       돌려 성분을 채우지 않는다(guessed). 근거: docs/experiments/복약가이드_안전보정_통합검증_2026-12-10.md '기능별 실험 근거' (S10, 허가 35k 품목 대조에서 다른 성분 연결 0)
   6) 없음 → 결과에 넣지 않음 → 가이드에서 '약사 확인'이 켜짐
 
 3)·5)는 허가 CSV로 약과 문서의 성분을 둘 다 알 때 서로 다르면 쓰지 않는다 (성분이 다른 약에 연결 금지).
@@ -38,6 +42,7 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 
+from app.services.drug_lookup import UNIT_WORDS
 from app.services.guide.drug_name_normalize import bracket_text, normalize_name
 from app.services.guide.permit_ingredient_index import (
     IngredientSet,
@@ -56,7 +61,41 @@ MAX_CHARS = 600  # 약 하나당 LLM에 넣는 최대 글자 수
 
 BY_INGREDIENT_METHODS = ("permit_ingredient", "ingredient")
 # 문서가 처방된 제품과 다를 수 있는 연결. same_product가 아니면 '다른 제품'으로 요약한다
-MAYBE_OTHER_PRODUCT_METHODS = ("fuzzy", *BY_INGREDIENT_METHODS)
+MAYBE_OTHER_PRODUCT_METHODS = ("fuzzy", "salt_name", *BY_INGREDIENT_METHODS)
+# 약봉투·처방전 이름에서 자주 빠지는 염·수화물 낱말 (5-2 salt_name). 긴 낱말부터 뗀다
+SALT_WORDS = (
+    "브롬화수소산염",
+    "염산염",
+    "말레산염",
+    "황산염",
+    "질산염",
+    "타르타르산염",
+    "푸마르산염",
+    "베실산염",
+    "메실산염",
+    "시트르산염",
+    "아세트산염",
+    "숙신산염",
+    "인산염",
+    "칼륨염",
+    "나트륨염",
+    "이수화물",
+    "일수화물",
+    "삼수화물",
+    "수화물",
+    "무수물",
+)
+
+
+def salt_free_key(name: str) -> str:
+    """단위 낱말을 맞추고 정규화한 뒤 염·수화물 낱말을 뗀 이름 키 (5-2)."""
+    s = name or ""
+    for word, unit in UNIT_WORDS:
+        s = s.replace(word, unit)
+    key = normalize_name(s)
+    for w in SALT_WORDS:
+        key = key.replace(w, "")
+    return key
 
 
 @dataclass
@@ -109,7 +148,7 @@ def route_of_form(form: str | None) -> str | None:
 
 
 class DrugRefIndex:
-    def __init__(self, path: Path = DEFAULT_PATH, permit: PermitIngredientIndex | None = None):
+    def __init__(self, path: Path = DEFAULT_PATH, permit: PermitIngredientIndex | None = None):  # noqa: C901
         """permit: 허가 CSV 성분 색인. 없으면 성분 확인 없이 이름·성분 표로만 찾는다."""
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -125,7 +164,12 @@ class DrugRefIndex:
         self.by_ingredient_set: dict[IngredientSet, list[dict]] = {}
         self.permit = permit
         self.doc_ingredients: dict[str, IngredientSet] = {}  # 문서 key → 성분 집합 (허가 CSV에서)
+        self.by_salt_free: dict[str, list[dict]] = {}  # 염·단위 낱말을 뗀 이름 키 → 문서들 (5-2)
         for d in self.drugs:
+            for n in [d["key"], *d.get("names", [])]:
+                docs = self.by_salt_free.setdefault(salt_free_key(n), [])
+                if d not in docs:
+                    docs.append(d)
             for n in [d["key"], *d.get("names", [])]:
                 self.by_name.setdefault(normalize_name(n), d)
             if d.get("ingredient"):
@@ -243,6 +287,26 @@ class DrugRefIndex:
             return rejected, Match(mid, name, "permit_ingredient", rejected["key"], same_product=False)
         return None
 
+    def _find_by_salt_free(
+        self, med: dict, key: str, med_ingredients: IngredientSet | None
+    ) -> tuple[dict, Match] | None:
+        """5-2) 염·단위 낱말만 다른 같은 이름의 문서가 하나뿐이면 다른 제품으로 연결 (함량이 부딪치면 fuzzy로 성분을 채우지 않음).
+
+        이름이 그대로 같은 문서는 1)~5)가 이미 판단했으므로(성분이 달라 거절된 경우 포함) 쓰지 않는다.
+        성분·경로 검사는 다른 단계와 같다."""
+        mid, name = med["medication_id"], med.get("name") or ""
+        docs = self.by_salt_free.get(salt_free_key(name)) or []
+        if len(docs) != 1:
+            return None
+        d = docs[0]
+        names = [d["key"], *d.get("names", [])]
+        if key in {normalize_name(n) for n in names}:
+            return None
+        if self._conflicts(d, med_ingredients) or not self._route_ok(d, med):
+            return None
+        conflict = any(strength_conflicts(name, n) for n in names)
+        return d, Match(mid, name, "fuzzy" if conflict else "salt_name", d["key"], 1.0, False)
+
     def find(self, med: dict) -> tuple[dict | None, Match]:
         mid, name = med["medication_id"], med.get("name") or ""
 
@@ -278,6 +342,9 @@ class DrugRefIndex:
             if not self._conflicts(d, med_ingredients) and self._route_ok(d, med):
                 return d, Match(mid, name, "ingredient", d["key"], same_product=self._is_listed_item(d, med_item_seqs))
 
+        # 5-2) 염·단위 낱말만 다른 같은 이름이 문서 하나뿐일 때
+        if found := self._find_by_salt_free(med, key, med_ingredients):
+            return found
         return None, Match(mid, name, "none", score=0.0)
 
 
