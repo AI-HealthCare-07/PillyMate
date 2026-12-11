@@ -699,6 +699,7 @@ def age_band(m: int) -> str:
 CLASS_KO = {
     "antipyretic_apap": "해열제",
     "antipyretic_ibu": "해열제",
+    "antipyretic_dexibu": "해열제",
     "antibiotic": "항생제",
     "probiotic": "정장제",
     "antidiarrheal": "지사제",
@@ -997,8 +998,11 @@ def assemble(  # noqa: C901
     def add_tip(item: dict, src_purpose: str = "약 계열 팁") -> None:
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
-        if item["id"] not in seen and item.get("source") != "TODO_SOURCE" and not item.get("disabled"):
-            seen.add(item["id"])
+        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만
+        if item["id"] in seen or item["text"] in seen:
+            return
+        if item.get("source") != "TODO_SOURCE" and not item.get("disabled"):
+            seen.update((item["id"], item["text"]))
             with_med.append({"template_item_id": item["id"], "text": item["text"]})
             use(item["source"], src_purpose, item.get("needs_review", False))
 

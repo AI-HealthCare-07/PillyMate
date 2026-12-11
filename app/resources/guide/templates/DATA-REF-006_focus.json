@@ -18,7 +18,8 @@
         "boost_classes": [
           "cough_expectorant",
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "가래",
@@ -40,7 +41,8 @@
         "needs_review": false,
         "boost_classes": [
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "열",
@@ -411,7 +413,8 @@
         "needs_review": false,
         "boost_classes": [
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "열",

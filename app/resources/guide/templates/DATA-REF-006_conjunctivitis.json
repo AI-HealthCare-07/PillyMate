@@ -74,7 +74,10 @@
     {
       "key": "daycare_outing",
       "title": "등원·외출",
-      "title_by_band": {"학령기": "등교·외출", "청소년": "등교·외출"},
+      "title_by_band": {
+        "학령기": "등교·외출",
+        "청소년": "등교·외출"
+      },
       "items": [
         {
           "id": "conj.daycare",
@@ -106,11 +109,11 @@
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5270"
     },
     "MOE_MANUAL_K": {
-      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2, 부록 유행성각결막염",
+      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2·3-3, 부록 유행성각결막염",
       "url": "https://www.moe.go.kr/boardCnts/viewRenew.do?boardID=312&lev=0&statusYN=W&s=moe&m=0301&opType=N&boardSeq=102233"
     },
     "MOE_MANUAL_S": {
-      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2, 부록 유행성각결막염 (경상남도교육청 게시)",
+      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2·3-3, 부록 유행성각결막염 (경상남도교육청 게시)",
       "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148"
     },
     "TODO_SOURCE": {

@@ -1,0 +1,102 @@
+"""006·007·008의 빈 곳을 공식 원문으로 채운 것 (2026-12-11).
+
+- 006 장염: 노로바이러스 등원·등교 기준 (교육부 학교 감염병 매뉴얼 표 3-3).
+- 006 중이염·부비동염: 원문에 근거가 없는 빈 칸(등원·외출, 쉬기·잠)은 빼서 보관했다.
+- 007: 덱시부프로펜은 이부프로펜 문장('이부프로펜 해열제는 6-8시간 간격')을 받지 않고 자기 계열 팁을 받는다.
+  세프디니르·레보세티리진·히드록시진은 이미 있는 항생제·항히스타민제 계열 팁을 받는다.
+- 008: 천식·결막염·아토피피부염 위험 신호 (질병관리청 국가건강정보포털).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from app.services.guide import disease_warnings, generator, service
+
+TEMPLATES = generator.RESOURCE_DIR / "templates"
+TIPS = generator.load("DATA-REF-007_med_tips.json")
+TABLE = disease_warnings.load_table()
+
+
+def _fail(_s: str, _u: str) -> str:
+    raise ValueError("LLM 없이 기본 가이드")
+
+
+def _med(i: int, name: str, daily: int = 3) -> dict[str, Any]:
+    return {"medication_id": i, "name": name, "dose_per_time": 5, "unit": "mL", "daily_count": daily,
+            "total_days": 3, "route": "ORAL", "dosage_form": "시럽", "usage": "식후 30분"}  # fmt: skip
+
+
+def _guide(diagnosis: str, meds: list[dict], birth: str = "2021-06-01", codes: str | None = None) -> dict[str, Any]:
+    rx = {"prescription_id": 1, "prescription_date": "2026-12-11", "diagnosis_user_input": diagnosis,
+          "diagnosis_extracted": codes}  # fmt: skip
+    return service.generate_guide({"birth_date": birth}, rx, meds, references={}, call_llm=_fail)
+
+
+def _tip_ids(guide: dict[str, Any]) -> list[str]:
+    return [t["template_item_id"] for t in guide["with_this_medicine"]]
+
+
+# ------------------------------------------------------------------ 006
+@pytest.mark.parametrize("path", sorted(TEMPLATES.glob("DATA-REF-006_*.json")), ids=lambda p: p.stem)
+def test_no_section_is_left_empty(path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for sec in data.get("sections", []):
+        live = [i for i in sec["items"] if not i.get("disabled") and i.get("source") != "TODO_SOURCE"]
+        assert live, f"{path.name} {sec['key']}: 가이드에 나올 문장이 없는 칸"
+
+
+@pytest.mark.parametrize(("birth", "place"), [("2021-06-01", "어린이집·유치원"), ("2016-06-01", "학교")])
+def test_enteritis_daycare_rule_is_the_norovirus_48h_rule(birth: str, place: str):
+    sec = next(
+        s for s in _guide("노로바이러스 장염", [], birth)["home_care"]["sections"] if s["key"] == "daycare_outing"
+    )
+    (text,) = [i["text"] for i in sec["items"]]
+    assert "48시간" in text and place in text
+
+
+# ------------------------------------------------------------------ 007
+def test_dexibuprofen_gets_its_own_tips_not_the_ibuprofen_interval():
+    ids = _tip_ids(_guide("감기", [_med(1, "맥시부펜시럽", daily=4)]))
+    assert {"dexibu.max", "dexibu.same_family"} <= set(ids)
+    assert "ibu.interval" not in ids  # '이부프로펜 해열제는 6-8시간 간격'은 덱시부프로펜 원문 숫자가 아니다
+
+
+def test_same_family_sentence_shows_once_with_both_ibuprofen_and_dexibuprofen():
+    guide = _guide("감기", [_med(1, "부루펜시럽"), _med(2, "맥시부펜시럽")])
+    texts = [t["text"] for t in guide["with_this_medicine"]]
+    same = next(t["text"] for t in TIPS["classes"]["antipyretic_ibu"] if t["id"] == "ibu.same_family")
+    assert texts.count(same) == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "tip"),
+    [("옴니세프세립", "abx.finish"), ("유시락스시럽", "ah.sleepy"), ("휴니즈레보세티리진염산염정", "ah.sleepy")],
+)
+def test_recognized_ingredients_get_their_class_tip(name: str, tip: str):
+    assert tip in _tip_ids(_guide("감기", [_med(1, name)]))
+
+
+def test_every_class_tip_has_a_known_source():
+    for cls, tips in TIPS["classes"].items():
+        for t in tips:
+            assert t["source"] in TIPS["sources"], (cls, t["id"])
+
+
+# ------------------------------------------------------------------ 008
+@pytest.mark.parametrize(
+    ("name", "codes", "disease", "kind", "item_id"),
+    [
+        ("천식", None, "asthma", "go_to_er", "asthma.cannot_breathe"),
+        ("기관지염", "J4590", "asthma", "see_doctor", "asthma.plan_fail"),
+        ("유행성 각결막염", None, "conjunctivitis", "see_doctor", "eye.glare_vision"),
+        ("아토피 피부염", None, "atopic_dermatitis", "see_doctor", "atopic.infection"),
+    ],
+)
+def test_new_disease_signs_show(name: str, codes: str | None, disease: str, kind: str, item_id: str):
+    item = next(i for i in TABLE["diseases"][disease]["warning_signs"][kind] if i["id"] == item_id)
+    assert item["text"] in _guide(name, [], codes=codes)["warning_signs"][kind]
+    assert TABLE["sources"][item["source"]]["title"].startswith("질병관리청")

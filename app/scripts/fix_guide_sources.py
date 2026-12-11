@@ -62,11 +62,11 @@ SOURCES: dict[str, dict[str, Any]] = {
     "KDCA_AD_INFO": {"title": "질병관리청 국가건강정보포털 「아토피피부염」", "url": _PORTAL + "6582"},
     "KDCA_EYE": {"title": "질병관리청 국가건강정보포털 「유행각결막염」", "url": _PORTAL + "5270"},
     "MOE_MANUAL_K": {
-        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2, 부록 유행성각결막염",
+        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2·3-3, 부록 유행성각결막염",
         "url": "https://www.moe.go.kr/boardCnts/viewRenew.do?boardID=312&lev=0&statusYN=W&s=moe&m=0301&opType=N&boardSeq=102233",
     },
     "MOE_MANUAL_S": {
-        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2, "
+        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2·3-3, "
         "부록 유행성각결막염 (경상남도교육청 게시)",
         "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148",
     },
@@ -221,6 +221,9 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "ent.breastfeed": {"status": V, "source": "KDCA_GE"},
     "ent.no_fasting": {"status": V, "source": "KDCA_STOOL"},
     "ent.avoid": {"status": R, "source": "KDCA_GE", "text": "기름지거나 매우 자극적인 음식은 피해 주세요."},
+    # 등원·등교: 교육부 학교 감염병 매뉴얼 표 3-3 노로바이러스 '증상 소실 후 48시간까지' (문장은 템플릿에 있다)
+    "ent.daycare": {"status": R, "source": "MOE_MANUAL_K", "needs_review": False},
+    "ent.school": {"status": R, "source": "MOE_MANUAL_S", "needs_review": False},
     "ent.handwash": {
         "status": R,
         "source": "KDCA_GE",
@@ -272,6 +275,13 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     },
     "ibu.interval": {"status": V, "source": "KDCA_FEVER"},
     "ibu.same_family": {
+        "status": R,
+        "source": "MFDS_FEVER",
+        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
+    },
+    # 덱시부프로펜: 식약처 「어린이 해열제 복용 방법은?」 '이부프로펜과 덱시부프로펜 시럽제: 1일 최대 4회'
+    "dexibu.max": {"status": R, "source": "MFDS_FEVER", "needs_review": False},
+    "dexibu.same_family": {
         "status": R,
         "source": "MFDS_FEVER",
         "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",

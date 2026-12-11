@@ -374,6 +374,82 @@
           }
         ]
       }
+    },
+    "asthma": {
+      "label": "천식",
+      "words": [
+        "천식"
+      ],
+      "kcd": [
+        "J45",
+        "J46"
+      ],
+      "warning_signs": {
+        "go_to_er": [
+          {
+            "id": "asthma.cannot_breathe",
+            "text": "숨쉬기가 매우 힘들어 숨을 제대로 쉬지 못할 때",
+            "source": "KDCA_ASTHMA",
+            "needs_review": true,
+            "source_check": "revised",
+            "basis": "증상-호흡 곤란: '빨대를 입에 물고 숨을 쉬는 것처럼 숨쉬기가 매우 힘들어지기도 합니다. 때로는 전혀 숨을 쉬지 못할 정도가 되어 의식을 잃고 응급실로 실려 올 수도 있습니다.' 원문은 경과를 설명하고 '응급실로 가라'는 권고는 아니어서 응급실 칸 배치는 우리가 정함 → 검수 필요. 입술 파래짐(청색증)은 공통 er.cyanosis가 이미 있음"
+          }
+        ],
+        "see_doctor": [
+          {
+            "id": "asthma.plan_fail",
+            "text": "천식 행동지침대로 약을 써도 증상이 계속 나빠지거나 빠르게 심해질 때",
+            "source": "KDCA_ASTHMA",
+            "needs_review": false,
+            "source_check": "revised",
+            "basis": "정기 진찰: '천식 증상이 악화되었을 때, 천식 행동지침에 따라도 증상이 계속 악화되거나 빠르게 진행한다면 신속한 치료를 위해 의료기관을 방문해야 합니다.' 원문이 '의료기관'이라 진료 칸"
+          }
+        ]
+      }
+    },
+    "conjunctivitis": {
+      "label": "결막염",
+      "words": [
+        "결막염",
+        "눈병"
+      ],
+      "kcd": [
+        "H10",
+        "B30"
+      ],
+      "warning_signs": {
+        "see_doctor": [
+          {
+            "id": "eye.glare_vision",
+            "text": "눈부심이 심해지거나 잘 안 보인다고 할 때",
+            "source": "KDCA_EYE",
+            "needs_review": true,
+            "source_check": "revised",
+            "basis": "「유행각결막염」 증상: '결막염 발생 후 보통 4일 정도 지나 각막염이 발생하며 … 각막을 침범하면 환자의 눈부심과 이물감은 보다 심해지고 시력저하를 호소하기도 합니다.' 정기 진찰: 합병증(각막혼탁·이차감염 등)이 생기지 않는지 '관찰하기 위해 완전 치유될 때까지 안과에서 정기적인 외래 진료를 받는 것이' 좋다. 이 신호에서 진료를 받으라는 문장은 우리가 붙임 → 검수 필요. 예전 conj.vision의 '붓기·피가 비침'은 원문에 없어 뺌"
+          }
+        ]
+      }
+    },
+    "atopic_dermatitis": {
+      "label": "아토피피부염",
+      "words": [
+        "아토피"
+      ],
+      "kcd": [
+        "L20"
+      ],
+      "warning_signs": {
+        "see_doctor": [
+          {
+            "id": "atopic.infection",
+            "text": "물집이나 고름집이 생기고 진물이 나면서 딱지가 앉을 때",
+            "source": "KDCA_AD_INFO",
+            "needs_review": true,
+            "source_check": "revised",
+            "basis": "「아토피피부염」 합병증-피부 감염: '급성 아토피피부염에서 황색포도알균의 활동이 활발해지면 물집, 고름집이 생기고, 진물이 나며, 딱지가 앉는 농가진이 발생할 수 있습니다.' 치료-이차 감염 치료: '세균에 감염되면 항생제 연고를 바르고, 심한 경우 경구용 항생제를 써야 합니다.' 진료 권고는 치료 문장에서 우리가 이끌어 냄 → 검수 필요. 예전 derm.ooze('가려움과 붉은 기가 계속')는 원문 근거가 없어 뺌"
+          }
+        ]
+      }
     }
   },
   "sources": {
@@ -421,13 +497,25 @@
       "title": "질병관리청 국가건강정보포털 「구역질과 구토」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5804"
     },
+    "KDCA_ASTHMA": {
+      "title": "질병관리청 국가건강정보포털 「천식」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6784"
+    },
+    "KDCA_EYE": {
+      "title": "질병관리청 국가건강정보포털 「유행각결막염」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5270"
+    },
+    "KDCA_AD_INFO": {
+      "title": "질병관리청 국가건강정보포털 「아토피피부염」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6582"
+    },
     "TODO_SOURCE": {
       "title": "출처 확보 필요 - 출처를 찾기 전에는 가이드에 넣지 않음",
       "url": null
     }
   },
   "source_review": {
-    "date": "2026-12-03 (2차: TODO_SOURCE 재검색)",
+    "date": "2026-12-11 (3차: 천식·결막염·아토피피부염 추가, TODO_SOURCE 7문장 재확인)",
     "rule": "공식 원문(질병관리청 국가건강정보포털·국내 학회)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check와 basis에 표시. TODO_SOURCE(source_check removed)는 출처를 찾을 때까지 가이드에 나오지 않음."
   }
 }
