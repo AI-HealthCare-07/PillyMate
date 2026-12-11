@@ -234,3 +234,25 @@ def test_get_store_does_not_wait_while_another_request_is_opening(fresh_get_stor
         assert vector_store.get_store() is None  # 기다리지 않고 None → 그 질문은 BM25로
     finally:
         vector_store._open_lock.release()
+
+
+def test_get_store_refuses_openai_until_consent_text_is_updated(fresh_get_store, monkeypatch):
+    """동의 화면 국외 이전에 OpenAI가 없으면, OpenAI 모델을 골라도 보호자 질문을 보내지 않는다 (#158 리뷰)."""
+    monkeypatch.setattr(vector_store.config, "CHAT_EMBEDDING_MODEL", "text-embedding-3-small")
+    monkeypatch.setattr(vector_store.config, "CHAT_OPENAI_QUESTIONS_CONSENTED", False)
+    monkeypatch.setattr(vector_store, "open_store", lambda: pytest.fail("동의 전에는 OpenAI 벡터 DB를 열지 않아요"))
+    assert vector_store.get_store() is None
+
+    vector_store.reset_store()
+    ok = object()
+    monkeypatch.setattr(vector_store.config, "CHAT_OPENAI_QUESTIONS_CONSENTED", True)
+    monkeypatch.setattr(vector_store, "open_store", lambda: ok)
+    assert vector_store.get_store() is ok
+
+
+def test_local_model_does_not_need_openai_consent(fresh_get_store, monkeypatch):
+    monkeypatch.setattr(vector_store.config, "CHAT_EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
+    monkeypatch.setattr(vector_store.config, "CHAT_OPENAI_QUESTIONS_CONSENTED", False)
+    ok = object()
+    monkeypatch.setattr(vector_store, "open_store", lambda: ok)
+    assert vector_store.get_store() is ok

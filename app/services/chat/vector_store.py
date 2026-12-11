@@ -231,6 +231,14 @@ def get_store() -> VectorStore | None:
             return _store
         if _failed_at is not None and time.monotonic() - _failed_at < STORE_RETRY_SECONDS:
             return None
+        if config.CHAT_EMBEDDING_MODEL.startswith(OPENAI_PREFIX) and not config.CHAT_OPENAI_QUESTIONS_CONSENTED:
+            # 질문 임베딩(embed_query)은 보호자 질문 글을 OpenAI로 보낸다. 동의 문구에 OpenAI가 없으면 열지 않는다
+            _failed_at = time.monotonic()
+            logger.error(
+                "CHAT_EMBEDDING_MODEL이 OpenAI인데 CHAT_OPENAI_QUESTIONS_CONSENTED가 false라 벡터 검색을 쓰지 않아요 "
+                "(BM25로 답해요). 동의 화면 국외 이전 안내에 OpenAI를 넣은 뒤 true로 바꾸세요"
+            )
+            return None
         try:
             _store = open_store()
             _failed_at = None

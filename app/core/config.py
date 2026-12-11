@@ -68,6 +68,10 @@ class Config(BaseSettings):
     # 임베딩 모델: 'text-embedding-'으로 시작하면 OpenAI API(OPENAI_API_KEY 필요, 질문이 OpenAI로 나감),
     # 그 밖에는 내 컴퓨터에서 계산하는 fastembed 모델. 기본은 키 없이 도는 로컬 모델이고, 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
     CHAT_EMBEDDING_MODEL: str = "intfloat/multilingual-e5-small"
+    # 보호자 질문을 OpenAI로 보내도 되는지. 동의 화면의 국외 이전 안내(AddChildConsent.jsx, childConsent.jsx)에는
+    # 지금 Anthropic만 있어서 false다. OpenAI 모델을 서비스에서 쓰려면 동의 문구·버전을 먼저 바꾸고 true로 한다.
+    # false면 OpenAI 모델을 골라도 챗봇은 BM25로 답한다 (미리 채우기 스크립트는 공공 원문만 보내므로 상관없다).
+    CHAT_OPENAI_QUESTIONS_CONSENTED: bool = False
     OPENAI_API_KEY: str = ""  # 비밀값: .env 에만 넣는다
     CHROMA_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".chroma")
     FASTEMBED_CACHE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".cache", "fastembed")
