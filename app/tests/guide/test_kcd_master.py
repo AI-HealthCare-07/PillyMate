@@ -1,16 +1,13 @@
 """질병분류기호 코드표 읽기 (app/services/kcd_master.py: load_master, find_name)."""
 
-import re
-from pathlib import Path
-
 import pytest
 
 from app.services import kcd_master
+from app.services.diagnosis_code_names import load_easy_names
 from app.services.guide.kdca_doc_map import load_map
 from app.services.kcd_master import KcdEntry, find_name, load_master
 
 HEADER = "code,name_ko,complete,main_dx_ok,sex,age_min,age_max\n"
-EASY_NAMES_JS = Path(__file__).resolve().parents[3] / "frontend" / "src" / "data" / "diseaseCodes.js"
 # 9차 코드표에 없는 지금의 쉬운 병명·연결표 코드. Task 0(2026-12-11)에서 45개 모두 있음을 확인했다.
 EXPECTED_MISSING: set[str] = set()
 
@@ -33,12 +30,6 @@ def table(tmp_path) -> dict[str, KcdEntry]:
         encoding="utf-8",
     )
     return load_master(path)
-
-
-def easy_codes_from_js() -> set[str]:
-    """프론트 쉬운 병명 표의 코드 (scripts/rag/build_kcd_kdca_map.py와 같은 정규식. node 없이 읽는다)."""
-    text = EASY_NAMES_JS.read_text(encoding="utf-8")
-    return {code for code, _ in re.findall(r"^\s*([A-Z]\d{2,3}):\s*'([^']+)'", text, re.M)}
 
 
 def test_row_becomes_entry(table):
@@ -99,8 +90,9 @@ def test_not_utf8_gives_empty_table(tmp_path):
 
 def test_real_file_has_current_easy_and_map_codes():
     table = load_master()
-    codes = easy_codes_from_js() | set(load_map())
-    assert len(codes) == 45  # 정규식이 아무것도 못 찾아 빈 집합으로 통과하지 않게
+    assert len(load_easy_names()) == 45  # 연결표만으로도 45개라 쉬운 병명 표가 비면 아래 줄이 못 잡는다
+    codes = set(load_easy_names()) | set(load_map())
+    assert len(codes) == 45  # 표를 못 읽어 빈 집합으로 통과하지 않게
     missing = {c for c in codes if find_name(c, table)[0] is None}
     assert missing == EXPECTED_MISSING
     assert table["J00"].name_ko == "급성 비인두염[감기]"

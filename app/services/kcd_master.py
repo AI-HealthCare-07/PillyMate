@@ -25,6 +25,7 @@ from __future__ import annotations
 import csv
 import logging
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -84,6 +85,16 @@ def load_master(path: Path = MASTER_PATH) -> dict[str, KcdEntry]:
     return table
 
 
+def parent_codes(code: str) -> Iterator[str]:
+    """'J0690' → 'J069', 'J06'. 코드 모양('[A-Z][0-9]{3,}')이 아니면 아무것도 내지 않는다 ('J00R509'가 'J00'으로 가지 않게).
+
+    find_name과 diagnosis_code_names.easy_name_of가 같은 규칙으로 위 코드를 찾는다.
+    """
+    if _CODE_SHAPE.fullmatch(code):
+        for end in range(len(code) - 1, _SHORTEST - 1, -1):
+            yield code[:end]
+
+
 def find_name(code: str, table: dict[str, KcdEntry]) -> tuple[KcdEntry | None, str | None]:
     """(코드 그대로 찾은 항목 또는 None, 이름을 가져온 코드 또는 None). code는 normalize_code를 거친 값.
 
@@ -92,9 +103,4 @@ def find_name(code: str, table: dict[str, KcdEntry]) -> tuple[KcdEntry | None, s
     """
     if entry := table.get(code):
         return entry, code
-    if not _CODE_SHAPE.fullmatch(code):
-        return None, None
-    for end in range(len(code) - 1, _SHORTEST - 1, -1):
-        if code[:end] in table:
-            return None, code[:end]
-    return None, None
+    return None, next((parent for parent in parent_codes(code) if parent in table), None)
