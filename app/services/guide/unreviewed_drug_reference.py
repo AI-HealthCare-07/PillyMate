@@ -65,7 +65,7 @@ UNREVIEWED_REASON = (
 )
 # 검수 전 요약은 원문 발췌라 검수 문서(drug_reference.MAX_CHARS 600자)보다 덜 빽빽해서 조금 더 준다. 약 5개면 4,000자 정도
 UNREVIEWED_MAX_CHARS = 800
-MIN_FIELD_CHARS = 30  # 남은 자리가 이보다 작으면 그 칸부터는 넣지 않는다 (빈 '흔한 부작용: …' 방지)
+MIN_FIELD_CHARS = 30  # 남은 자리가 이보다 작으면 그 칸부터는 넣지 않는다 (빈 '이상반응: …' 방지)
 LOOKUP_BUDGET_SECONDS = 6.0
 REQUEST_TIMEOUT_SECONDS = 4.0
 FOUND_TTL = 7 * 24 * 3600
@@ -81,7 +81,7 @@ FIELD_LIMITS: list[tuple[str, int]] = [
     ("경고", 120),
     ("주의(e약은요)", 160),
     ("보관", 80),
-    ("흔한 부작용", 150),
+    ("이상반응", 150),  # 빈도 근거 없이 '흔한 부작용'이라 부르지 않는다 (원문 빈도 낱말은 항목에 그대로)
 ]
 
 
@@ -90,7 +90,7 @@ PICKED_FIELDS: dict[str, Kind] = {
     "투여 금기": "caution",
     "소아": "caution",
     "경고": "caution",
-    "흔한 부작용": "side_effects",
+    "이상반응": "side_effects",
 }
 
 

@@ -95,7 +95,8 @@ def test_allergy_caution_is_limited_to_max_cautions():
     many = [f"주의 {i}" for i in range(4)]
     guide = {"medications": [{"medication_id": 1, "cautions": many}]}
     out = service.apply_allergy_cautions(guide, {1: "고정 경고"}, ["페니실린"])
-    assert out["medications"][0]["cautions"] == ["고정 경고", *many[:3]]
+    # 4칸은 그대로, 넘친 끝 문장은 버리지 않고 이어 붙인다 (예전에는 '주의 3'이 사라졌다)
+    assert out["medications"][0]["cautions"] == ["고정 경고", *many[:2], f"{many[2]} {many[3]}"]
 
 
 def test_conditions_from_diagnosis_words_and_codes():

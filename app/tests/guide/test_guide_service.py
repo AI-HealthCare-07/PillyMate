@@ -307,7 +307,8 @@ def test_storage_conflict_reason_follows_pill_bag_mismatch() -> None:
     fields = pharmacy_fields({"storage": "냉장보관", "caution": "냉장 금지"})
     meds = [_rx_med("식후 30분", pill_bag_mismatch="하루 횟수가 약봉투와 달라요", **fields)]
     card = _card(meds, {41: CEFACLOR_REF}, child={**CHILD, "allergies": None})
-    assert card["pharmacist_check"]["reason"] == f"하루 횟수가 약봉투와 달라요; {STORAGE_CONFLICT_REASON}"
+    assert STORAGE_CONFLICT_REASON  # 처방전·약봉투 차이와 보관 안내 차이가 모두 '확인 필요'로 남는다  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('확인됨: … / 확인 필요: …')
+    assert card["pharmacist_check"]["reason"] == "확인 필요: 하루 횟수가 약봉투와 달라요, 보관 방법"
 
 
 def test_pharmacy_bag_storage_comes_before_printed_usage() -> None:

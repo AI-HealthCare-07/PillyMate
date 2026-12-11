@@ -70,7 +70,25 @@ def score(unit: str, kind: str, serious_first: bool = True) -> int:
         if serious_first and SERIOUS_REACTION.search(unit):
             s += SERIOUS_STOP_BONUS
         return s
+    if kind == SE_PCT_KIND:  # 빈도 1% 이상이 적힌 문장('설사(2.9%)')이 가장 흔한 부작용이므로 먼저 남긴다
+        return ips.score(unit, "side_effects") + (COMMON_PCT_BONUS if _common_pct(unit) else 0)
     return ips.score(unit, kind)  # type: ignore[arg-type]
+
+
+COMMON_PCT_BONUS = 3
+SE_PCT_KIND = "side_effects_pct"  # 이상반응 문단에서 빈도 1% 이상 문장을 먼저 고르는 방식
+PCT = re.compile(r"\(\s*(\d+(?:\.\d+)?)\s*%\s*\)")
+
+
+COMMON_WORD = re.compile(r"(?:매우\s*)?흔하게")  # 허가 표의 빈도 낱말 ('흔하지 않게'는 걸리지 않음)
+FREQ_LEGEND = re.compile(r"≥\s*1\s*/\s*\d")  # '매우 흔하게 (≥1/10)' 같은 빈도 정의 문장은 증상이 없으므로 제외
+
+
+def _common_pct(unit: str) -> bool:
+    """빈도 1% 이상('설사(2.9%)') 또는 허가 표의 '(매우) 흔하게'가 적힌 문장."""
+    if any(float(m.group(1)) >= 1 for m in PCT.finditer(unit)):
+        return True
+    return bool(COMMON_WORD.search(unit)) and not FREQ_LEGEND.search(unit)
 
 
 def _units_after_dose(text: str) -> tuple[list[str], list[str], list[str]]:
@@ -96,7 +114,7 @@ def clause_cut(u: str, limit: int) -> str:
     return u[: limit - 1] + "…"
 
 
-SE_FIELD = "흔한 부작용"
+SE_FIELD = "이상반응"
 
 
 def drop_listed_symptoms(text: str, shown: str) -> str:
@@ -113,6 +131,81 @@ def drop_listed_symptoms(text: str, shown: str) -> str:
         if not (SERIOUS_REACTION.search(x) and len(w := re.sub(r"\([^()]*\)|\s+", "", x)) >= 2 and w in key)
     ]
     return ", ".join([*kept, items[-1]])
+
+
+# 이상반응 목록 정리 (RAG 요약 근본 개선): 원문 목록 그대로 앞에서 자르면 중대 반응·중복 항목이 자리를 차지해
+# 뒤쪽의 일상 증상(졸음·구갈·식욕부진 등)이 빠졌다 (코미시럽 e약은요 224자 → 150자에서 졸음 누락).
+SE_SERIOUS = re.compile(
+    r"쇼크|쇽|아나필락시|호흡\s*곤란|청색증|혈압\s*저하|저혈압|의식|경련|환각|부정맥|심혈관\s*허탈|혈관\s*부종|"
+    r"스티븐스|독성\s*표피|간\s*부전|무과립구|혈소판\s*감소|혼수|중추신경\s*억제"
+)
+SE_TAIL = re.compile(
+    r"\s*(?:등(?:이|의)?\s*)?(?:이상반응이|증상이|부작용이)?\s*나타날\s*수\s*있(?:습니다|다|음)?\.?\s*$"
+)
+SERIOUS_LABEL = "중대한 반응"
+
+
+def _se_key(item: str) -> str:
+    return re.sub(r"\([^()]*\)|\s+", "", item)
+
+
+SE_LAST_TAIL = re.compile(r"\s*등(?:이|의|과)?\s+\S.*$|(?:이|가)?\s+나타.*$")
+SE_STOP_NOTE = "(원문: 나타나면 즉각 중지·상의)"
+
+
+def se_items(text: str) -> list[str] | None:
+    """쉼표로 나열된 이상반응 목록 → 항목 (중복 제거, 원문 표기·빈도 낱말 그대로). 목록 꼴이 아니면 None.
+
+    목록 끝 '… 등이 나타나는 경우 복용을 즉각 중지하고 상의하십시오'는 떼고, 중지 지시였다면 SE_STOP_NOTE를 항목 끝에 남긴다."""
+    body = SE_TAIL.sub("", (text or "").strip())
+    items = [x.strip(" ,，") for x in re.split(r"[,，]\s*(?![^()]*\))", body) if x.strip(" ,，")]
+    stop = False
+    if items and (m := SE_LAST_TAIL.search(items[-1])):
+        tail = items[-1][m.start() :]
+        if re.search(r"나타|수\s*있|상의|중지|중단", tail):
+            stop = bool(re.search(r"중지|중단", tail))
+            items[-1] = items[-1][: m.start()].strip()
+    if len(items) < 3 or any(len(x) > 40 or re.search(r"[.。]\s*\S|[.。]$", x) for x in items):
+        return None  # 문장이 섞인 문단
+    out, seen = [], set()
+    for x in items:
+        if (k := _se_key(x)) and k not in seen:
+            seen.add(k)
+            out.append(x)
+    return [*out, SE_STOP_NOTE] if stop else out
+
+
+def se_list_text(items: list[str], limit: int, shown: str = "") -> str:
+    """원문 순서를 지키며 항목 단위로 담고, 담지 못한 중대한 반응만 뒤에 따로 묶는다.
+
+    순서를 바꾸지 않아 '백혈구, 적혈구, 혈소판 감소'처럼 이어진 항목의 뜻이 갈라지지 않는다.
+    중대한 반응 묶음은 자리를 먼저 잡아 잘리지 않게 하고(칸의 절반까지), 앞 칸(중단 조건)에 이미 나온 것은 뺀다.
+    빈도는 판단하지 않는다 — 원문에 붙은 '드물게' 등은 항목에 그대로 남는다.
+    """
+    note = SE_STOP_NOTE if items and items[-1] == SE_STOP_NOTE else ""
+    items = [x for x in items if x != SE_STOP_NOTE]
+    limit -= len(note) + 1 if note else 0
+    shown_key = re.sub(r"\s+", "", shown or "")
+    items = [x for x in items if not (SE_SERIOUS.search(x) and _se_key(x) in shown_key)]
+
+    def tail_of(rest: list[str]) -> str:
+        names = [re.sub(r"\([^()]*\)", "", x).strip() or x for x in rest]  # 묶음에서는 이름만 짧게
+        while names and len(f" ({SERIOUS_LABEL}: {', '.join(names)})") > limit // 2:
+            names.pop()
+        return f" ({SERIOUS_LABEL}: {', '.join(names)}{'…' if len(names) < len(rest) else ''})" if names else ""
+
+    head: list[str] = []
+    full = True
+    for x in items:
+        rest = [y for y in items if SE_SERIOUS.search(y) and y not in head and y != x]
+        if len(", ".join([*head, x])) + 1 + len(tail_of(rest)) <= limit:
+            head.append(x)
+        else:
+            full = False
+            break
+    rest = [y for y in items if SE_SERIOUS.search(y) and y not in head]
+    text = ", ".join(head) + ("" if full else "…") + tail_of(rest)
+    return (text + (" " + note if note else "")).strip()
 
 
 def item_cut(text: str, limit: int) -> str:
@@ -170,7 +263,7 @@ def fields_of(src: Any, same_product: bool) -> dict[str, tuple[str, str]]:
         ),
         "주의(e약은요)": (easy.get("주의", ""), "easy:주의"),
         "보관": ((easy.get("보관") or doc.storage_method or s.get("storage", "")) if same_product else "", "storage"),
-        "흔한 부작용": (
+        SE_FIELD: (
             easy.get("부작용") or s.get("side_effects", ""),
             "easy:부작용" if easy.get("부작용") else "doc:side_effects",
         ),
@@ -202,11 +295,38 @@ def _picked_kinds() -> dict[str, str]:
     return {**_ur().PICKED_FIELDS, STOP_FIELD: "stop"}
 
 
-def build(src: Any, same_product: bool, limits: list[tuple[str, int]], serious_first: bool = True) -> Trace:
+def _field_text(
+    name: str,
+    text: str,
+    limit: int,
+    se_parsed: list[str] | None,
+    stop_out: str,
+    picked: dict[str, str],
+    ft: dict[str, Any],
+    serious_first: bool,
+) -> str:
+    """칸 하나의 글: 이상반응 목록은 se_list_text, 고르는 칸은 pick, 넘치면 자른다."""
+    if se_parsed:
+        ft["se_items"] = se_parsed
+        return se_list_text(se_parsed, limit, stop_out)
+    se_list = name == SE_FIELD and bool(stop_out)  # 중단 지시는 중단 조건 칸에 있으므로 목록 경계에서 자른다
+    if name in picked:
+        text = pick(text, limit, picked[name], ft, serious_first, item_cut if se_list else clause_cut)
+    if text and len(text) > limit:
+        ft["cut"] = True
+        text = item_cut(text, limit) if se_list else clause_cut(text, limit)
+    return text
+
+
+def build(
+    src: Any, same_product: bool, limits: list[tuple[str, int]], serious_first: bool = True, pct_first: bool = False
+) -> Trace:
     ur = _ur()
     tr = Trace()
     fl = fields_of(src, same_product)
     picked = _picked_kinds()
+    if pct_first:
+        picked = {k: (SE_PCT_KIND if k == SE_FIELD else v) for k, v in picked.items()}
     doc = src.doc
     out = f"{ur.UNREVIEWED_HEADER} 발췌{' + e약은요' if src.easy else ''}, 품목 {doc.item_name}]"
     if not same_product:
@@ -215,7 +335,8 @@ def build(src: Any, same_product: bool, limits: list[tuple[str, int]], serious_f
     stop_out = ""
     for name, limit in limits:
         text, source = fl.get(name, ("", ""))
-        if name == SE_FIELD and stop_out:
+        se_parsed = se_items(text) if name == SE_FIELD else None
+        if name == SE_FIELD and stop_out and not se_parsed:
             text = drop_listed_symptoms(text, stop_out)
         ft: dict[str, Any] = {"source": source, "raw": text, "limit": limit}
         tr.fields[name] = ft
@@ -228,13 +349,8 @@ def build(src: Any, same_product: bool, limits: list[tuple[str, int]], serious_f
             break
         limit = min(limit, room)
         ft["limit_used"] = limit
-        if name in picked:
-            se_list = name == SE_FIELD and bool(stop_out)  # 중단 지시는 중단 조건 칸에 있으므로 목록 경계에서 자른다
-            text = pick(text, limit, picked[name], ft, serious_first, item_cut if se_list else clause_cut)
+        text = _field_text(name, text, limit, se_parsed, stop_out, picked, ft, serious_first)
         if text:
-            if len(text) > limit:
-                ft["cut"] = True
-                text = item_cut(text, limit) if name == SE_FIELD and stop_out else clause_cut(text, limit)
             out += f" {name}: {text}"
             ft["out"] = text
             if name == STOP_FIELD:
@@ -251,14 +367,24 @@ def summarize_trace(src: Any, same_product: bool, serious_first: bool = True) ->
     if left > 20:
         wider = []
         for name, lim in limits:
-            if name in SAFETY_FIELDS and left > 0:
+            # 이상반응은 목록 꼴일 때만 넓힌다 (문단 꼴은 넓히면 고르는 문장이 바뀌어 쇼크 문장이 빠질 수 있음)
+            se_list = name == SE_FIELD and bool(tr.fields.get(name, {}).get("se_items"))
+            if (name in SAFETY_FIELDS or se_list) and left > 0:
                 need = max(0, len(tr.fields.get(name, {}).get("raw") or "") - lim)
                 add = min(need, left)
                 lim, left = lim + add, left - add
             wider.append((name, lim))
         tr2 = build(src, same_product, wider, serious_first)
         if len(tr2.text) <= ur.UNREVIEWED_MAX_CHARS:
-            tr = tr2
+            tr, limits = tr2, wider
+    # 칸 넓히기는 예전 고르기로 정한 뒤, 이상반응 문단만 빈도 1% 이상 문장을 먼저 고른다. 800자를 넘으면 예전 그대로.
+    # (먼저 고르기로 남는 자리를 재면 금기 칸이 덜 넓어져 금기 항목이 빠졌다)
+    if (tr.fields.get(SE_FIELD) or {}).get("se_items") is None:
+        tr3 = build(src, same_product, limits, serious_first, pct_first=True)
+        if len(tr3.text) <= ur.UNREVIEWED_MAX_CHARS and all(
+            (tr3.fields.get(n) or {}).get("out") == (tr.fields.get(n) or {}).get("out") for n in SAFETY_FIELDS
+        ):
+            tr = tr3
     return tr
 
 
