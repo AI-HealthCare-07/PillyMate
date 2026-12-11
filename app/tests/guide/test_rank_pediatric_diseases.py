@@ -37,12 +37,12 @@ def test_rank_gives_ties_the_same_place_and_skips_zero():
 
 
 def test_build_rows_marks_map_status_and_drops_codes_no_child_had():
-    codes = [("J20", "급성 기관지염"), ("J45", "천식"), ("Z99", "없는 병"), ("J35", "편도 및 아데노이드의 만성 질환")]
-    stats = {"J20": {"0_9세": 50, "10_19세": 9}, "J45": {"0_9세": 70}, "J35": {"10_19세": 3}}
+    codes = [("J20", "급성 기관지염"), ("J45", "천식"), ("Z99", "없는 병"), ("Z29", "기타 예방적 조치의 필요")]
+    stats = {"J20": {"0_9세": 50, "10_19세": 9}, "J45": {"0_9세": 70}, "Z29": {"10_19세": 3}}
     rows = r.build_rows(codes, stats, "2025")
-    assert [x["코드"] for x in rows] == ["J45", "J20", "J35"]
+    assert [x["코드"] for x in rows] == ["J45", "J20", "Z29"]
     assert rows[0]["0~9세_순위"] == 1 and rows[2]["0~9세_순위"] == ""
-    assert {x["코드"]: x["연결표"] for x in rows} == {"J45": "done 문서있음", "J20": "done 문서없음", "J35": ""}
+    assert {x["코드"]: x["연결표"] for x in rows} == {"J45": "done 문서있음", "J20": "done 문서없음", "Z29": ""}
 
 
 def test_codes_come_from_the_master_three_digit_rows():

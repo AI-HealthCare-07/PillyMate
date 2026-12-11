@@ -59,6 +59,9 @@ KDCA_LIST_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo
 NAME_LOOKUP = "getDissNameCodeList1"
 # 후보를 고를 때 무시하는 낱말 (어느 병명에나 붙어서 후보를 흐린다)
 STOP_WORDS = {"급성", "만성", "기타", "상세불명", "상세불명의", "및", "또는", "의", "성", "감염", "질환", "병"}
+# 어느 병에나 붙는 머리말. 혼자서는 병명이 아니다: '눈꺼풀의 기타 염증'을 '염증'으로 찾으면 「질염」 개요의
+# '염증은 …' 문장이 같은 병의 근거가 된다 (12-11 소아 다빈도 83개 초안에서 확인). 붙여 쓴 전체('눈꺼풀의기타염증')는 그대로 쓴다.
+GENERIC_HEADS = {"장애", "손상", "염증", "증상", "징후", "통증", "병변", "병태", "이상", "피부", "질병", "감염증"}
 MAX_CANDIDATES = 8
 MAX_BODY_CANDIDATES = 4
 
@@ -173,10 +176,10 @@ def words(*names: str | None) -> set[str]:
     out: set[str] = set()
     for name in names:
         for w in re.split(r"[^가-힣A-Za-z0-9]+", name or ""):
-            if len(w) >= 2 and w not in STOP_WORDS:
+            if len(w) >= 2 and w not in STOP_WORDS and w not in GENERIC_HEADS:
                 out.add(w)
                 out.add(re.sub(r"^(급성|만성)", "", w))  # '급성부비동염' → '부비동염'
-    return {w for w in out if len(w) >= 2}
+    return {w for w in out if len(w) >= 2 and w not in GENERIC_HEADS}
 
 
 def name_words(*names: str | None) -> set[str]:
@@ -204,7 +207,7 @@ def _heads(segs: list[list[str]]) -> set[str]:
         if not tokens or tokens[-1].endswith("성") or tokens[-1] in STOP_WORDS:
             continue
         for w in (tokens[-1], re.sub(r"^(급성|만성)", "", "".join(tokens))):
-            if len(w) >= 2 and w not in STOP_WORDS:
+            if len(w) >= 2 and w not in STOP_WORDS and w not in GENERIC_HEADS:
                 out.add(w)
     return out
 
