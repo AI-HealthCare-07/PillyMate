@@ -17,7 +17,36 @@
     "hydrocortisone": "topical_steroid",
     "hydrocortisone butyrate": "topical_steroid",
     "desonide": "topical_steroid",
-    "tobramycin": "eye_drop"
+    "tobramycin": "eye_drop",
+    "dexibuprofen": "antipyretic_dexibu",
+    "cefdinir": "antibiotic",
+    "levocetirizine": "antihistamine",
+    "hydroxyzine": "antihistamine"
+  },
+  "ingredient_labels_note": "성분 → 약효 배지 낱말. 서버(app/services/drug_efficacy.py, ATC 코드가 없을 때)와 화면(frontend/src/data/efficacy.js)이 이 표를 그대로 읽는다. 낱말은 drug_efficacy.ATC_LABELS와 같은 말만 쓴다. 약 팁 계열(ingredient_to_class)과는 따로라서 한쪽에만 있는 성분이 있어도 된다.",
+  "ingredient_labels": {
+    "acetaminophen": "해열진통제",
+    "ibuprofen": "해열진통소염제",
+    "dexibuprofen": "해열진통소염제",
+    "amoxicillin": "항생제",
+    "amoxicillin/clavulanate": "항생제",
+    "cefaclor": "항생제",
+    "clarithromycin": "항생제",
+    "saccharomyces boulardii": "정장제",
+    "racecadotril": "지사제",
+    "cetirizine": "항히스타민제",
+    "ambroxol": "가래약(거담제)",
+    "levodropropizine": "기침약(진해제)",
+    "hydrocortisone": "피부 스테로이드제",
+    "desonide": "피부 스테로이드제",
+    "pimecrolimus": "아토피 피부염약",
+    "tobramycin": "항생제 안약",
+    "cefdinir": "항생제",
+    "levocetirizine": "항히스타민제",
+    "hydroxyzine": "항히스타민제",
+    "hydrocortisone butyrate": "피부 스테로이드제",
+    "levofloxacin": "항생제",
+    "fluorometholone": "안약"
   },
   "dosage_form_tips": {
     "liquid": [
@@ -116,6 +145,22 @@
         "source_check": "revised"
       }
     ],
+    "antipyretic_dexibu": [
+      {
+        "id": "dexibu.max",
+        "text": "덱시부프로펜 해열제 시럽은 하루 4회를 넘기지 마세요.",
+        "source": "MFDS_FEVER",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "dexibu.same_family",
+        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
+        "source": "MFDS_FEVER",
+        "needs_review": false,
+        "source_check": "revised"
+      }
+    ],
     "probiotic": [],
     "antidiarrheal": [
       {
@@ -139,7 +184,8 @@
         "text": "졸리거나 어지러울 수 있어요. 주의나 집중이 필요한 활동은 조심하게 해 주세요.",
         "source": "MFDS_GUIDE_186",
         "needs_review": false,
-        "source_check": "revised"
+        "source_check": "revised",
+        "applies_to_note": "출처는 세티리진 항목이지만, 같은 계열로 묶은 레보세티리진·히드록시진도 식약처 허가 사용상의 주의사항에 졸음이 있다 (휴니즈레보세티리진염산염정 [일반 주의] 1), 유시락스시럽 [이상반응] 졸음 '매우 흔함', drug_refs.json 검수 문서 기준, 2026-12-11 확인)"
       }
     ],
     "cough_expectorant": [

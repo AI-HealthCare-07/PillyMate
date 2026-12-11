@@ -2,7 +2,7 @@
 
 흐름
   약 이름 → 식약처 상세 조회 → 맞는 제품 하나 고르기 → ATC_CODE → 보호자용 이름(해열진통제 등)
-  ATC 코드가 없으면 영문 주성분(MAIN_INGR_ENG)을 DATA-REF-007 ingredient_to_class와 같은 표로 바꾼다.
+  ATC 코드가 없으면 영문 주성분(MAIN_INGR_ENG)을 DATA-REF-007 ingredient_labels 표로 바꾼다.
   어느 쪽도 안 되면 None → 화면에서 배지를 숨긴다.
 
 원칙
@@ -15,10 +15,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -110,24 +112,12 @@ ATC_LABELS: dict[str, str] = {
 }
 _ATC_PREFIXES = sorted(ATC_LABELS, key=len, reverse=True)
 
-# ATC 코드가 비어 있을 때만 쓰는 성분 표 (DATA-REF-007 ingredient_to_class와 같은 성분)
-INGREDIENT_LABELS: dict[str, str] = {
-    "acetaminophen": "해열진통제",
-    "ibuprofen": "해열진통소염제",
-    "dexibuprofen": "해열진통소염제",
-    "amoxicillin": "항생제",
-    "cefaclor": "항생제",
-    "clarithromycin": "항생제",
-    "saccharomyces boulardii": "정장제",
-    "racecadotril": "지사제",
-    "cetirizine": "항히스타민제",
-    "ambroxol": "가래약(거담제)",
-    "levodropropizine": "기침약(진해제)",
-    "hydrocortisone": "피부 스테로이드제",
-    "desonide": "피부 스테로이드제",
-    "pimecrolimus": "아토피 피부염약",
-    "tobramycin": "항생제 안약",
-}
+# ATC 코드가 비어 있을 때만 쓰는 성분 표. 화면(frontend/src/data/efficacy.js)과 같은 표를 쓰도록
+# DATA-REF-007_med_tips.json의 ingredient_labels 한 곳에만 두고 여기서는 읽기만 한다.
+MED_TIPS_PATH = (
+    Path(__file__).resolve().parent.parent / "resources" / "guide" / "templates" / "DATA-REF-007_med_tips.json"
+)
+INGREDIENT_LABELS: dict[str, str] = json.loads(MED_TIPS_PATH.read_text(encoding="utf-8"))["ingredient_labels"]
 
 _ATC_PATTERN = re.compile(r"[A-Z]\d{2}[A-Z]{0,2}\d{0,2}")
 

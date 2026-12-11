@@ -6,7 +6,8 @@
     "위장염",
     "노로바이러스",
     "설사",
-    "토해요"
+    "토해요",
+    "구토"
   ],
   "review_status": "초안 - 의료진 검수 전",
   "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
@@ -89,15 +90,30 @@
     {
       "key": "daycare_outing",
       "title": "등원·외출",
-      "title_by_band": {"학령기": "등교·외출", "청소년": "등교·외출"},
+      "title_by_band": {
+        "학령기": "등교·외출",
+        "청소년": "등교·외출"
+      },
       "items": [
         {
           "id": "ent.daycare",
-          "text": "(등원 기준 문장 - 출처 확보 후 작성)",
-          "source": "TODO_SOURCE",
-          "needs_review": true,
-          "disabled": true,
-          "source_check": "removed"
+          "text": "노로바이러스 장염은 증상이 없어진 뒤에도 적어도 2일은 옮길 수 있어요. 구토·설사 같은 증상이 없어지고 48시간이 지날 때까지 어린이집·유치원에 보내지 마세요.",
+          "source": "MOE_MANUAL_K",
+          "needs_review": false,
+          "source_check": "revised",
+          "min_months": 0,
+          "max_months": 83,
+          "basis": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-3 노로바이러스: 감염 가능 기간 '급성기부터 설사가 멈추고 48시간 후까지', 등원 중지 기간 '증상 소실 후 48시간까지'. 질병관리청 「급성 바이러스 위장관염」 예방: '증상이 없어진 후에도 최소 2일까지는 전염력이 남아 있을 수 있으므로'. 노로바이러스 말고 다른 장염의 등원 기준은 두 원문에 없어 쓰지 않음"
+        },
+        {
+          "id": "ent.school",
+          "text": "노로바이러스 장염은 증상이 없어진 뒤에도 적어도 2일은 옮길 수 있어요. 구토·설사 같은 증상이 없어지고 48시간이 지날 때까지 학교에 가지 않아요.",
+          "source": "MOE_MANUAL_S",
+          "needs_review": false,
+          "source_check": "revised",
+          "min_months": 84,
+          "max_months": 227,
+          "basis": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-3 노로바이러스: 등교 중지 기간 '증상 소실 후 48시간까지'. 질병관리청 「급성 바이러스 위장관염」: '증상이 없어진 후에도 최소 2일까지는 전염력이 남아 있을 수 있으므로'"
         }
       ]
     }
@@ -116,9 +132,13 @@
       "title": "질병관리청 국가건강정보포털 「대변 이상」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5722"
     },
-    "TODO_SOURCE": {
-      "title": "출처 확보 필요 - 출처를 찾기 전에는 가이드에 넣지 않음",
-      "url": null
+    "MOE_MANUAL_K": {
+      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2·3-3, 부록 유행성각결막염",
+      "url": "https://www.moe.go.kr/boardCnts/viewRenew.do?boardID=312&lev=0&statusYN=W&s=moe&m=0301&opType=N&boardSeq=102233"
+    },
+    "MOE_MANUAL_S": {
+      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2·3-3, 부록 유행성각결막염 (경상남도교육청 게시)",
+      "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148"
     }
   },
   "notes": "스멕타이트는 2026.07.06부터 만 19세 미만 처방 금지라 이 템플릿에 넣지 않음.",
