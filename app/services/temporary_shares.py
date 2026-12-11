@@ -307,13 +307,17 @@ async def update_shared_dose(data):
         share = (
             await TemporaryShare.filter(
                 id=data.share_id,
-                session_token_hash=hash_token(data.session_token),
             )
             .select_for_update()
             .first()
         )
 
         validate_active_share(share)
+
+        if not share.session_token_hash or not hmac.compare_digest(
+            share.session_token_hash, hash_token(data.session_token)
+        ):
+            raise HTTPException(404, "유효하지 않은 공유 링크예요.")
 
         if share.share_date != now().date():
             raise HTTPException(410, "오늘의 복약 공유 링크를 다시 받아 주세요.")
@@ -367,7 +371,10 @@ async def get_shared_detail(session_token: str, share_id: int):
     )
     from app.models.medication_dose_logs import MedicationDoseLog
 
-    share = await TemporaryShare.filter(id=share_id, session_token_hash=hash_token(session_token)).first()
+    share = await TemporaryShare.filter(id=share_id).first()
+    validate_active_share(share)
+    if not share.session_token_hash or not hmac.compare_digest(share.session_token_hash, hash_token(session_token)):
+        raise HTTPException(404, "유효하지 않은 공유 링크예요.")
 
     validate_active_share(share)
 
