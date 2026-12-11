@@ -172,7 +172,7 @@ def test_template_words_all_find_the_moved_disease(template: str, disease: str):
     assert missing == []
 
 
-@pytest.mark.parametrize("name", ["설사", "토해요"])
+@pytest.mark.parametrize("name", ["설사", "토해요", "구토"])
 def test_symptom_words_still_get_dehydration_sentence(name: str):
     guide = _guide(name)
     assert _text("enteritis", "ent.severe_dehyd") in guide["warning_signs"]["see_doctor"]

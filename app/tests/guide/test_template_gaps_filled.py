@@ -49,6 +49,14 @@ def test_no_section_is_left_empty(path):
         assert live, f"{path.name} {sec['key']}: 가이드에 나올 문장이 없는 칸"
 
 
+# R11 구토: 질병관리청에 아이용 문서가 없어(연결표 none) 공통 안내만 나가던 병명. 장염 템플릿이 '토해요'와 같은 일을 맡는다.
+@pytest.mark.parametrize("name", ["구토", "구토, 설사"])
+def test_vomiting_uses_the_enteritis_template(name: str):
+    guide = _guide(name, [], codes="R11")
+    assert guide["disease_group"] == "enteritis"
+    assert guide["home_care"]["sections"]
+
+
 @pytest.mark.parametrize(("birth", "place"), [("2021-06-01", "어린이집·유치원"), ("2016-06-01", "학교")])
 def test_enteritis_daycare_rule_is_the_norovirus_48h_rule(birth: str, place: str):
     sec = next(
