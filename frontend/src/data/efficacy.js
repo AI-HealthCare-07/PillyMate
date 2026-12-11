@@ -2,7 +2,7 @@
  * 약효 분류 — 약 이름(또는 성분)으로 약효 배지에 띄울 짧은 분류와 한 줄 설명을 찾아요.
  *
  * 데이터 출처: 백엔드 ai_worker/data/drug_refs.json (status: done, 식약처 허가 사용상의 주의사항으로 검수한 약)
- *            + app/resources/guide/templates/DATA-REF-007_med_tips.json 의 ingredient_to_class.
+ *            + app/resources/guide/templates/DATA-REF-007_med_tips.json 의 ingredient_labels (서버와 같은 표).
  * 서버 가이드가 쓰는 것과 같은 근거만 써요. 근거 없이 이름 모양으로 짐작하지 않아요.
  *
  * 찾는 순서 (백엔드 references.py와 같은 흐름)
@@ -13,66 +13,40 @@
  *   3) 못 찾으면 null → 배지를 그리지 않아요
  */
 
-/** 성분 → 분류. label은 배지에 쓰는 짧은 말, summary는 drug_refs.json의 효능 문장이에요. */
-const BY_INGREDIENT = {
-  acetaminophen: {
-    label: '해열진통제',
-    summary: '감기로 인한 열과 두통·근육통 같은 통증을 줄여 주는 해열진통제예요.',
-  },
-  ibuprofen: {
-    label: '해열진통소염제',
-    summary: '열을 내리고 통증과 염증을 줄여 주는 해열진통소염제(NSAID)예요.',
-  },
-  // 단일 성분 아목시실린은 drug_refs.json에 제품이 없어 효능 문장은 비워 두고, 계열(DATA-REF-007: antibiotic)만 써요.
-  amoxicillin: { label: '항생제', summary: null },
-  'amoxicillin/clavulanate': {
-    label: '항생제',
-    summary: '세균 감염(중이염, 부비동염, 편도염, 기관지염 등)을 치료하는 페니실린계 항생제예요.',
-  },
-  cefaclor: {
-    label: '항생제',
-    summary: '세균 감염(중이염, 인후두염, 편도염, 기관지염 등)을 치료하는 세팔로스포린계 항생제예요.',
-  },
-  clarithromycin: {
-    label: '항생제',
-    summary: '세균 감염(중이염, 인두염, 편도염, 부비동염, 기관지염 등)을 치료하는 마크로라이드계 항생제예요.',
-  },
-  'saccharomyces boulardii': {
-    label: '정장제',
-    summary: '항생제 등으로 깨진 장내 균형을 바로잡아 묽은 변·복부 팽만을 개선하는 정장제예요(효모균).',
-  },
-  racecadotril: {
-    label: '지사제',
-    summary: '생후 3개월 이상 아이의 급성 설사에서 수분·전해질 보충을 돕는 지사제예요.',
-  },
-  cetirizine: {
-    label: '항히스타민제',
-    summary: '콧물·재채기 같은 알레르기 비염, 알레르기 결막염, 두드러기, 피부 가려움을 줄여 주는 항히스타민제예요.',
-  },
-  ambroxol: {
-    label: '가래약(거담제)',
-    summary: '가래를 묽게 해서 잘 나오게 돕는 거담제예요(급·만성 기관지염).',
-  },
-  levodropropizine: {
-    label: '기침약(진해제)',
-    summary: '기침을 가라앉히는 진해제예요(급·만성 기관지염의 기침).',
-  },
-  hydrocortisone: {
-    label: '피부 스테로이드제',
-    summary: '습진·피부염, 피부 가려움, 벌레 물린 데 쓰는 약한 스테로이드 로션이에요.',
-  },
-  desonide: {
-    label: '피부 스테로이드제',
-    summary: '스테로이드에 반응하는 피부 질환(습진·피부염 등)의 가려움과 염증을 줄여 주는 약한 스테로이드 크림이에요.',
-  },
-  pimecrolimus: {
-    label: '아토피 피부염약',
-    summary: '2세 이상 아이의 가벼운~중간 정도 아토피 피부염에 쓰는 비스테로이드 연고(칼시뉴린 억제제)예요.',
-  },
-  tobramycin: {
-    label: '항생제 안약',
-    summary: '세균성 결막염, 다래끼, 안검염, 각막염 같은 눈의 세균 감염을 치료하는 항생제 안약이에요.',
-  },
+// 성분 → 배지 낱말. 서버(app/services/drug_efficacy.py)와 같은 표를 쓰도록 DATA-REF-007의 ingredient_labels 한 곳에서 읽어요.
+import { ingredient_labels as LABEL_BY_INGREDIENT } from '../../../app/resources/guide/templates/DATA-REF-007_med_tips.json';
+
+/** 성분 → 한 줄 설명. drug_refs.json의 효능 문장이에요. 없는 성분은 설명 없이 배지만 보여요.
+ *  (단일 성분 아목시실린은 drug_refs.json에 제품이 없어 비워 둬요.) */
+const SUMMARY_BY_INGREDIENT = {
+  acetaminophen:
+    '감기로 인한 열과 두통·근육통 같은 통증을 줄여 주는 해열진통제예요.',
+  ibuprofen:
+    '열을 내리고 통증과 염증을 줄여 주는 해열진통소염제(NSAID)예요.',
+  'amoxicillin/clavulanate':
+    '세균 감염(중이염, 부비동염, 편도염, 기관지염 등)을 치료하는 페니실린계 항생제예요.',
+  cefaclor:
+    '세균 감염(중이염, 인후두염, 편도염, 기관지염 등)을 치료하는 세팔로스포린계 항생제예요.',
+  clarithromycin:
+    '세균 감염(중이염, 인두염, 편도염, 부비동염, 기관지염 등)을 치료하는 마크로라이드계 항생제예요.',
+  'saccharomyces boulardii':
+    '항생제 등으로 깨진 장내 균형을 바로잡아 묽은 변·복부 팽만을 개선하는 정장제예요(효모균).',
+  racecadotril:
+    '생후 3개월 이상 아이의 급성 설사에서 수분·전해질 보충을 돕는 지사제예요.',
+  cetirizine:
+    '콧물·재채기 같은 알레르기 비염, 알레르기 결막염, 두드러기, 피부 가려움을 줄여 주는 항히스타민제예요.',
+  ambroxol:
+    '가래를 묽게 해서 잘 나오게 돕는 거담제예요(급·만성 기관지염).',
+  levodropropizine:
+    '기침을 가라앉히는 진해제예요(급·만성 기관지염의 기침).',
+  hydrocortisone:
+    '습진·피부염, 피부 가려움, 벌레 물린 데 쓰는 약한 스테로이드 로션이에요.',
+  desonide:
+    '스테로이드에 반응하는 피부 질환(습진·피부염 등)의 가려움과 염증을 줄여 주는 약한 스테로이드 크림이에요.',
+  pimecrolimus:
+    '2세 이상 아이의 가벼운~중간 정도 아토피 피부염에 쓰는 비스테로이드 연고(칼시뉴린 억제제)예요.',
+  tobramycin:
+    '세균성 결막염, 다래끼, 안검염, 각막염 같은 눈의 세균 감염을 치료하는 항생제 안약이에요.',
 };
 
 /** drug_refs.json의 제품 이름(key + names) → 성분 */
@@ -149,8 +123,8 @@ function ingredientFromText(text) {
 }
 
 function toInfo(ingredient, basis) {
-  const c = BY_INGREDIENT[ingredient];
-  return c ? { label: c.label, summary: c.summary, ingredient, basis } : null;
+  const label = LABEL_BY_INGREDIENT[ingredient];
+  return label ? { label, summary: SUMMARY_BY_INGREDIENT[ingredient] ?? null, ingredient, basis } : null;
 }
 
 /** 예전 화면 호환용. 이제 홈에서는 쓰지 않아요(못 찾으면 배지를 숨겨요). */

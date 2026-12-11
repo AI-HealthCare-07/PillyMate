@@ -18,7 +18,8 @@
         "boost_classes": [
           "cough_expectorant",
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "가래",
@@ -40,7 +41,8 @@
         "needs_review": false,
         "boost_classes": [
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "열",
@@ -361,6 +363,43 @@
         "source_check": "verified"
       }
     ],
+    "hfmd": [
+      {
+        "id": "hfmd.focus.water",
+        "title": "물 자주 먹이기",
+        "why": "입 안이 헐면 아파서 잘 못 먹어 탈수가 생길 수 있어요.",
+        "actions": [
+          "뜨거운 것보다 차가운 물이나 음료를 주세요.",
+          "맵거나 신 음식은 피해 주세요."
+        ],
+        "check": "차가운 물이나 음료를 자주 챙겨 줬나요?",
+        "source": "KDCA_HFMD",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "입",
+          "안 먹",
+          "못 먹",
+          "침"
+        ],
+        "source_check": "revised"
+      },
+      {
+        "id": "hfmd.focus.hand",
+        "title": "비누로 손 씻기",
+        "why": "수족구병은 대변·침·콧물·물집 진물로 옮아요.",
+        "actions": [
+          "흐르는 물에 비누로 30초 이상 손을 씻어 주세요.",
+          "기저귀를 갈기 전후에도 꼭 손을 씻어요."
+        ],
+        "check": "기저귀를 갈거나 화장실에 다녀온 뒤 비누로 손을 씻었나요?",
+        "source": "KDCA_HFMD_PRESS",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [],
+        "source_check": "revised"
+      }
+    ],
     "common": [
       {
         "id": "common.focus.observe",
@@ -374,7 +413,8 @@
         "needs_review": false,
         "boost_classes": [
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "열",
@@ -420,6 +460,14 @@
     "KDCA_ALLERGY": {
       "title": "질병관리청 국가건강정보포털 이달의 건강정보 「알레르기 예방관리수칙(천식, 알레르기비염, 아토피피부염)」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/ntcnInfo/healthSourc/thtimtCntnts/thtimtCntntsView.do?thtimt_cntnts_sn=25"
+    },
+    "KDCA_HFMD": {
+      "title": "질병관리청 국가건강정보포털 「수족구병(손발입병)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6768"
+    },
+    "KDCA_HFMD_PRESS": {
+      "title": "질병관리청 보도참고자료(2026.8.3.) 「수족구병 유행 지속, 아프면 어린이집·유치원 등원하지 마세요!」",
+      "url": "https://www.kdca.go.kr/bbs/kdca/42/308776/download.do"
     }
   },
   "source_review": {

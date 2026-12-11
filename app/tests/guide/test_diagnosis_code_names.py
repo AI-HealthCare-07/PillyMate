@@ -68,6 +68,7 @@ def test_normalizes_case_dots_and_spaces():
 def test_easy_name_and_official_name():
     j00 = diagnosis_code_names("J00")[0]
     assert (j00.easy_name, j00.official_name, j00.known) == ("감기(급성 비인두염)", "급성 비인두염[감기]", True)
+    assert j00.official_name_code == "J00"  # 코드표에 그대로 있으면 자기 코드
 
 
 def test_official_name_when_no_easy_name():
@@ -78,11 +79,14 @@ def test_official_name_when_no_easy_name():
 def test_parent_fallback_gives_parent_official_name_known_false():
     n = diagnosis_code_names("S8000")[0]  # 실제 OCR 샘플. 코드표에 없고 위 코드 S800이 있다
     assert (n.official_name, n.known) == ("무릎의 타박상", False)
+    # 위 코드의 이름이라는 걸 화면이 알 수 있게 이름을 가져온 코드를 준다 (#157 리뷰)
+    assert n.official_name_code == "S800"
 
 
 def test_unknown_code_is_flagged_not_rejected():
     n = diagnosis_code_names("J0G9")[0]
     assert (n.code, n.easy_name, n.official_name, n.known) == ("J0G9", None, None, False)
+    assert n.official_name_code is None
 
 
 def test_empty_input_gives_empty_list():
@@ -94,6 +98,7 @@ def test_master_missing_gives_known_none(monkeypatch):
     monkeypatch.setattr("app.services.diagnosis_code_names.load_master", lambda: {})
     n = diagnosis_code_names("J00")[0]
     assert (n.easy_name, n.official_name, n.known) == ("감기(급성 비인두염)", None, None)
+    assert n.official_name_code is None
 
 
 def test_easy_names_missing_keeps_known(monkeypatch):

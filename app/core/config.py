@@ -58,11 +58,20 @@ class Config(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     # 챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문에서 문단을 찾아 LLM에 함께 준다. 끄려면 .env에 false
     CHAT_RAG_ENABLED: bool = True
+    # 챗봇 문단 찾는 방법 (rag.retrieve): bm25(글자 비교, 기본) / vector(뜻 비교) / hybrid(둘을 RRF로 합침).
+    # vector·hybrid는 벡터 DB가 필요하다. 벡터 DB를 열 수 없으면 bm25로 답한다. 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
+    CHAT_RAG_MODE: Literal["bm25", "vector", "hybrid"] = "bm25"
+    # 벡터 검색에서 이 유사도(코사인, -1~1) 미만인 문단은 주지 않는다. 0이면 거르지 않는다. 값은 비교 실험 뒤 정한다.
+    CHAT_VECTOR_MIN_SIMILARITY: float = 0.0
     # 챗봇 벡터 DB (app/services/chat/vector_store.py, 12/8 멘토링). rag 의존성 그룹이 필요하다 (uv sync --group rag)
-    # 아직 챗봇에 연결하지 않았다. 지금은 벡터 DB를 열고 문단을 저장·검색하는 부분만 있다.
+    # 미리 채우기: scripts/rag/build_chat_vector_index.py (안 채워도 처음 보는 문단은 질문할 때 계산한다)
     # 임베딩 모델: 'text-embedding-'으로 시작하면 OpenAI API(OPENAI_API_KEY 필요, 질문이 OpenAI로 나감),
     # 그 밖에는 내 컴퓨터에서 계산하는 fastembed 모델. 기본은 키 없이 도는 로컬 모델이고, 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
     CHAT_EMBEDDING_MODEL: str = "intfloat/multilingual-e5-small"
+    # 보호자 질문을 OpenAI로 보내도 되는지. 동의 화면의 국외 이전 안내(AddChildConsent.jsx, childConsent.jsx)에는
+    # 지금 Anthropic만 있어서 false다. OpenAI 모델을 서비스에서 쓰려면 동의 문구·버전을 먼저 바꾸고 true로 한다.
+    # false면 OpenAI 모델을 골라도 챗봇은 BM25로 답한다 (미리 채우기 스크립트는 공공 원문만 보내므로 상관없다).
+    CHAT_OPENAI_QUESTIONS_CONSENTED: bool = False
     OPENAI_API_KEY: str = ""  # 비밀값: .env 에만 넣는다
     CHROMA_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".chroma")
     FASTEMBED_CACHE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".cache", "fastembed")

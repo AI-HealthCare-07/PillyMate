@@ -8,8 +8,13 @@
   문장 거르기도 가이드와 같은 기준(kdca_home_care.unsuitable_for_child: 약·성인·접종·나이 안 맞는 말)에
   용량 숫자를 더한다. 문장을 뺀 자리에서는 문단을 끊어, 한 인용 안에서 원문 중간이 빠진 채 이어지지 않게 한다.
 
-찾는 방법: 질문(+최근 보호자 말)과 문단을 글자 두 개씩(바이그램) 나눠 BM25로 비교하고 위에서 몇 개만 고른다.
-새 라이브러리·벡터 DB·외부 API가 필요 없고, 같은 질문이면 늘 같은 문단이 나온다.
+찾는 방법 (CHAT_RAG_MODE, retrieve)
+- bm25 (기본): 질문(+최근 보호자 말)과 문단을 글자 두 개씩(바이그램) 나눠 BM25로 비교하고 위에서 몇 개만 고른다.
+  새 라이브러리·벡터 DB·외부 API가 필요 없고, 같은 질문이면 늘 같은 문단이 나온다.
+- vector: 벡터 DB(vector_store.py)에서 질문과 뜻이 가까운 문단을 고른다. 말이 달라도 뜻이 같으면 찾는다.
+- hybrid: 두 순위를 RRF(순위 역수 더하기)로 합친다 (과정 가이드 4장의 하이브리드 검색).
+  벡터 DB를 열 수 없거나(설치·모델·키 문제) 검색 중 오류가 나면 BM25로 답한다.
+- 어느 쪽이 나은지는 검색 평가 질문(evals/chat/retrieval_cases.json)으로 비교한 뒤 정한다. 그때까지 기본은 bm25다.
 
 쓰는 방법 (bot.py 규칙 15)
 - 식약처 글: 쉬운 말로 풀어서 답해도 된다.
@@ -25,9 +30,14 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from app.core import config
 from app.services.guide.kdca_home_care import LEAN_ON_PREV, unsuitable_for_child
+
+if TYPE_CHECKING:
+    from app.services.guide.kdca_doc_map import KdcaDoc
+    from app.services.guide.unreviewed_drug_reference import UnreviewedSources
 
 logger = logging.getLogger(__name__)
 
@@ -168,8 +178,8 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[i
 def kdca_passages(
     codes: list[str], age_months: int | None, allergy_hint: bool, diagnosis: str | None = None
 ) -> list[Passage]:
-    from app.services.guide.kdca_doc_map import KdcaDoc, docs_for
-    from app.services.guide.kdca_home_care import KDCA_VIEW_URL, load_prefetched
+    from app.services.guide.kdca_doc_map import docs_for
+    from app.services.guide.kdca_home_care import load_prefetched
 
     prefetched = load_prefetched()
     age_years = age_months // 12 if age_months is not None else None
@@ -181,33 +191,40 @@ def kdca_passages(
     out: list[Passage] = []
     for doc_sn, doc in docs:
         raw = prefetched.get(str(doc_sn))
-        if not raw:
-            continue
+        if raw:
+            out += kdca_doc_passages(doc_sn, raw, doc, age_months)
+    return out
 
-        def drop(sentence: str, doc: KdcaDoc | None = doc) -> bool:
-            # 가이드와 같은 기준 + 용량 숫자. 원문은 서버가 그대로 붙이니(자동 인용 포함) 여기서 걸러야 한다
-            return (
-                unsafe_sentence(sentence)
-                or bool(_KDCA_EXTRA.search(sentence))
-                or unsuitable_for_child(sentence, age_months, doc)
-            )
 
-        n = 0
-        for sec in raw.get("sections") or []:
-            for chunk in split_passages(sec.get("text") or "", drop=drop):
-                if "." not in chunk:
-                    continue  # 문장이 하나도 없는 조각 (문장을 뺀 뒤 남은 "3) 금기사항" 같은 소제목)
-                n += 1
-                out.append(
-                    Passage(
-                        id=f"K{doc_sn}-{n}",
-                        source="kdca",
-                        title=raw.get("title") or str(doc_sn),
-                        section=sec.get("name") or "",
-                        text=chunk,
-                        url=KDCA_VIEW_URL.format(sn=doc_sn),
-                    )
+def kdca_doc_passages(doc_sn: int, raw: dict, doc: KdcaDoc | None, age_months: int | None) -> list[Passage]:
+    """질병관리청 문서 하나 → 문단들. doc: 연결표에서 걸린 문서(넣을 말·뺄 말), 진단명 글자로 찾았으면 None."""
+    from app.services.guide.kdca_home_care import KDCA_VIEW_URL
+
+    def drop(sentence: str) -> bool:
+        # 가이드와 같은 기준 + 용량 숫자. 원문은 서버가 그대로 붙이니(자동 인용 포함) 여기서 걸러야 한다
+        return (
+            unsafe_sentence(sentence)
+            or bool(_KDCA_EXTRA.search(sentence))
+            or unsuitable_for_child(sentence, age_months, doc)
+        )
+
+    out: list[Passage] = []
+    n = 0
+    for sec in raw.get("sections") or []:
+        for chunk in split_passages(sec.get("text") or "", drop=drop):
+            if "." not in chunk:
+                continue  # 문장이 하나도 없는 조각 (문장을 뺀 뒤 남은 "3) 금기사항" 같은 소제목)
+            n += 1
+            out.append(
+                Passage(
+                    id=f"K{doc_sn}-{n}",
+                    source="kdca",
+                    title=raw.get("title") or str(doc_sn),
+                    section=sec.get("name") or "",
+                    text=chunk,
+                    url=KDCA_VIEW_URL.format(sn=doc_sn),
                 )
+            )
     return out
 
 
@@ -232,19 +249,26 @@ def mfds_passages(medications: list[dict[str, Any]]) -> list[Passage]:
             continue
         name = med.get("name") or src.doc.item_name
         title = name if same else f"{name} — 같은 성분 다른 제품({src.doc.item_name}) 정보"
-        sections: list[tuple[str, str]] = [("효능", src.doc.efficacy)]
-        sections += [(MFDS_SECTION_NAMES[k], v) for k, v in src.doc.sections.items() if k in MFDS_SECTION_NAMES]
-        sections.append(("보관", src.doc.storage_method))
-        if src.easy:
-            sections += [(k, v) for k, v in src.easy.sections.items() if not any(w in k for w in EASY_SKIP)]
-        if not same:
-            sections = [(k, v) for k, v in sections if "보관" not in k]
-        n = 0
-        for sec_name, text in sections:
-            # 용량 숫자·성인 문장은 뺀다 (처방에 없는 양을 말할 위험). 보관 칸의 "1~30℃"는 용량이 아니라 그대로 둔다
-            for chunk in split_passages(text, drop_unsafe=sec_name != "보관"):
-                n += 1
-                out.append(Passage(f"M{item.item_seq}-{n}", "mfds", title, sec_name, chunk))
+        out += mfds_item_passages(item.item_seq, src, title, same)
+    return out
+
+
+def mfds_item_passages(item_seq: str, src: UnreviewedSources, title: str, same: bool = True) -> list[Passage]:
+    """식약처 품목 하나의 원문 → 문단들. same=False(같은 성분 다른 제품)면 제품마다 다른 보관 칸은 뺀다."""
+    sections: list[tuple[str, str]] = [("효능", src.doc.efficacy)]
+    sections += [(MFDS_SECTION_NAMES[k], v) for k, v in src.doc.sections.items() if k in MFDS_SECTION_NAMES]
+    sections.append(("보관", src.doc.storage_method))
+    if src.easy:
+        sections += [(k, v) for k, v in src.easy.sections.items() if not any(w in k for w in EASY_SKIP)]
+    if not same:
+        sections = [(k, v) for k, v in sections if "보관" not in k]
+    out: list[Passage] = []
+    n = 0
+    for sec_name, text in sections:
+        # 용량 숫자·성인 문장은 뺀다 (처방에 없는 양을 말할 위험). 보관 칸의 "1~30℃"는 용량이 아니라 그대로 둔다
+        for chunk in split_passages(text, drop_unsafe=sec_name != "보관"):
+            n += 1
+            out.append(Passage(f"M{item_seq}-{n}", "mfds", title, sec_name, chunk))
     return out
 
 
@@ -278,8 +302,8 @@ def _grams(text: str) -> list[str]:
     return [s[i : i + 2] for i in range(len(s) - 1)]
 
 
-def search(query: str, passages: list[Passage], k: int = TOP_K, min_score: float = MIN_SCORE) -> list[Passage]:
-    """query와 가장 비슷한 문단 k개 (점수 min_score 이상). 문단이 없으면 빈 목록."""
+def bm25_ranked(query: str, passages: list[Passage], min_score: float = MIN_SCORE) -> list[tuple[float, Passage]]:
+    """query와 비슷한 순서로 (BM25 점수, 문단) 전부. 점수 min_score 미만은 뺀다."""
     q = Counter(_grams(_STOP.sub(" ", query)))
     if not q or not passages:
         return []
@@ -299,7 +323,98 @@ def search(query: str, passages: list[Passage], k: int = TOP_K, min_score: float
         if score >= min_score:
             scored.append((score, p))
     scored.sort(key=lambda x: -x[0])
-    return [p for _, p in scored[:k]]
+    return scored
+
+
+def search(query: str, passages: list[Passage], k: int = TOP_K, min_score: float = MIN_SCORE) -> list[Passage]:
+    """BM25로 query와 가장 비슷한 문단 k개 (점수 min_score 이상). 문단이 없으면 빈 목록."""
+    return [p for _, p in bm25_ranked(query, passages, min_score)[:k]]
+
+
+# ---------------------------------------------------------------- 찾기 (벡터·하이브리드)
+RRF_K = 60  # RRF 상수. 순위 1등과 2등의 점수 차를 줄여 한쪽 검색에만 크게 끌려가지 않게 한다 (흔히 쓰는 값)
+
+
+def rrf(rankings: list[list[Passage]]) -> list[Passage]:
+    """여러 순위를 RRF로 합친다: 문단마다 1 / (RRF_K + 순위)를 더해 큰 순서로. 같으면 앞 순위표에서 먼저 나온 것."""
+    score: dict[str, float] = {}
+    first: dict[str, Passage] = {}
+    for ranking in rankings:
+        for rank, p in enumerate(ranking, start=1):
+            score[p.id] = score.get(p.id, 0.0) + 1.0 / (RRF_K + rank)
+            first.setdefault(p.id, p)
+    order = list(first)  # 처음 나온 순서 (정렬이 안정적이라 점수가 같으면 이 순서)
+    return [first[i] for i in sorted(order, key=lambda i: -score[i])]
+
+
+def retrieve(query: str, passages: list[Passage], k: int = TOP_K, mode: str | None = None) -> list[Passage]:
+    """챗봇이 쓰는 찾기. mode(기본 CHAT_RAG_MODE): bm25 / vector / hybrid.
+
+    벡터 DB를 열 수 없거나 검색 중 오류가 나면 BM25로 답한다 (챗봇을 막지 않는다).
+    벡터 쪽은 유사도 CHAT_VECTOR_MIN_SIMILARITY 미만을 뺀다. BM25 쪽은 MIN_SCORE 미만을 뺀다."""
+    mode = mode or config.CHAT_RAG_MODE
+    # .env의 CHAT_RAG_MODE는 config(Literal)가 서버를 켤 때 검사한다 (오타면 서버가 켜지지 않아 바로 알 수 있다).
+    # 여기서는 코드가 mode를 직접 넘긴 경우를 위해, 모르는 값이면 지금 방식(bm25)으로 둔다.
+    if mode not in ("vector", "hybrid") or not passages or not query.strip():
+        return search(query, passages, k)
+    from app.services.chat import vector_store  # rag 의존성이 없어도 bm25는 돌게 여기서 부른다
+
+    store = vector_store.get_store()
+    if store is None:
+        return search(query, passages, k)
+    try:
+        by_meaning = [p for _, p in store.search(query, passages, config.CHAT_VECTOR_MIN_SIMILARITY)]
+    except Exception:  # noqa: BLE001 — 임베딩 API 시간 초과 등. 벡터 검색 실패로 챗봇을 막지 않는다
+        logger.exception("챗봇 벡터 검색에 실패했어요 (이번 질문은 BM25로 답해요)")
+        return search(query, passages, k)
+    if mode == "vector":
+        return by_meaning[:k]
+    return rrf([search(query, passages, k=len(passages)), by_meaning])[:k]
+
+
+# ---------------------------------------------------------------- 벡터 DB 미리 채우기 (scripts/rag/build_chat_vector_index.py)
+# 질병관리청 문장 거르기에서 나이가 갈리는 곳: 24개월(영아 말), 156개월(청소년 말), 모름(None)
+INDEX_AGES: tuple[int | None, ...] = (None, 0, 24, 156)
+
+
+def all_passages() -> list[Passage]:
+    """챗봇이 쓸 수 있는 모든 문단 (미리 받은 질병관리청·식약처 원문 전부). 같은 문단이 여러 번 나올 수 있다.
+
+    처방마다 collect_passages가 만드는 문단은 모두 이 안에 있다 (나이·연결표의 넣을 말·뺄 말 경우를 다 돈다).
+    식약처 제목은 품목 이름으로 둔다 (문단 열쇠에 제목이 들어가지 않아 처방전 약 이름과 달라도 같은 열쇠)."""
+    from app.services.guide.kdca_doc_map import KdcaDoc, load_map
+    from app.services.guide.kdca_home_care import load_prefetched
+    from app.services.guide.unreviewed_drug_reference import default_prefetched
+
+    kdca = load_prefetched()
+    variants: list[tuple[int, KdcaDoc | None]] = [(int(sn), None) for sn in kdca]  # 진단명 글자로 찾은 문서
+    for entry in load_map().values():
+        if entry["match"] == "none":
+            continue
+        focus = entry.get("focus") or {}
+        for d in entry["docs"]:
+            variants.append(
+                (
+                    d["sn"],
+                    KdcaDoc(
+                        code=entry["code"],
+                        sn=d["sn"],
+                        match=entry["match"],
+                        include=tuple(focus.get("include", ())),
+                        exclude=tuple(focus.get("exclude", ())),
+                        extra_sections=tuple(focus.get("sections", ())),
+                    ),
+                )
+            )
+    out: list[Passage] = []
+    for sn, doc in variants:
+        raw = kdca.get(str(sn))
+        if raw:
+            for age in INDEX_AGES:
+                out += kdca_doc_passages(sn, raw, doc, age)
+    for seq, src in default_prefetched().items.items():
+        out += mfds_item_passages(seq, src, src.doc.item_name)
+    return out
 
 
 # 답에 흔히 나오지만 문단 내용과는 관계없는 말 (자동 인용 비교에서 뺀다)

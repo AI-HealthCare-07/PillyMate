@@ -11,6 +11,9 @@
     removed   공식 출처를 찾지 못함 → 가이드에 나오지 않게 함
 - removed 처리: 생활 안내(sections[].items)는 disabled로 끄고,
   위험 신호·나이별 주의·약 팁·관리 포인트는 목록에서 빼서 _removed_unverified에 보관한다.
+- 템플릿이 기록이다: 이미 source_check가 붙은 문장은 건드리지 않는다. 처음 점검(11-24) 뒤 원문을 다시 보고
+  템플릿을 직접 고친 문장이 많아, ITEM_FIXES로 덮으면 되돌아간다. 결정(ITEM_FIXES)은 source_check가 없는 새 문장에만 쓴다.
+  파일의 sources·source_review도 그대로 두고, 빠진 출처 키만 SOURCES에서 채운다.
 
 실행 (저장소 루트에서)
     uv run python -m app.scripts.fix_guide_sources            # 바뀔 내용만 보기
@@ -39,6 +42,12 @@ OFFICIAL_HOSTS = {
     "korea.kr",
     "www.korea.kr",
     "common.health.kr",
+    "moe.go.kr",
+    "www.moe.go.kr",
+    "www.gne.go.kr",  # 교육부 매뉴얼 초·중·고용은 교육부 누리집에 게시물이 없어 경상남도교육청 게시본을 쓴다
+    # 국립중앙의료원 중앙응급의료센터 응급의료포털. 출처가 아니라 밤 진료 안내(care.moonlight_about)의 '문 연 곳 찾기' 링크
+    "www.e-gen.or.kr",
+    "jkma.org",  # 대한의사협회지: 대한이과학회 2014 소아 중이염 진료지침(KSO_OM_2014) 게재본 (국내 학회 진료지침)
 }
 
 _PORTAL = (
@@ -58,6 +67,19 @@ SOURCES: dict[str, dict[str, Any]] = {
     },
     "KDCA_AD_INFO": {"title": "질병관리청 국가건강정보포털 「아토피피부염」", "url": _PORTAL + "6582"},
     "KDCA_EYE": {"title": "질병관리청 국가건강정보포털 「유행각결막염」", "url": _PORTAL + "5270"},
+    "MOE_MANUAL_K": {
+        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」",
+        "url": "https://www.moe.go.kr/boardCnts/viewRenew.do?boardID=312&lev=0&statusYN=W&s=moe&m=0301&opType=N&boardSeq=102233",
+    },
+    "MOE_MANUAL_S": {
+        "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 (경상남도교육청 게시)",
+        "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148",
+    },
+    "KDCA_HFMD": {"title": "질병관리청 국가건강정보포털 「수족구병(손발입병)」", "url": _PORTAL + "6768"},
+    "KDCA_HFMD_PRESS": {
+        "title": "질병관리청 보도참고자료(2026.8.3.) 「수족구병 유행 지속, 아프면 어린이집·유치원 등원하지 마세요!」",
+        "url": "https://www.kdca.go.kr/bbs/kdca/42/308776/download.do",
+    },
     "KDCA_ABX": {"title": "질병관리청 국가건강정보포털 「항생제」", "url": _PORTAL + "6475"},
     "KDCA_ABX_FAQ": {
         "title": "질병관리청 「항생제에 흔히 묻는 질문」",
@@ -151,13 +173,38 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "conj.towel": {"status": R, "source": "KDCA_EYE", "text": "수건, 세면도구, 침구는 따로 쓰게 해 주세요."},
     "conj.eyedrop_own": {"status": X},
     "conj.no_patch": {"status": R, "source": "KDCA_EYE", "text": "안대는 하지 않는 게 좋아요."},
+    # 등원·등교: 교육부 매뉴얼 (유행성각결막염 감염 가능 기간 발병 후 14일, 어린이집·유치원은 관리가 어려우면 완치 시까지
+    # 격리 권장, 초·중·고 학생은 격리 없이 개인위생수칙 권장, 다중이용시설·사람 많은 곳 피하기)
     "conj.daycare": {
         "status": R,
-        "source": "KDCA_EYE",
-        "text": "증상이 시작된 뒤 약 2주 동안은 사람이 많이 모이는 곳을 피해 주세요. "
-        "어린이집·학교에 다시 가는 시기는 진료 때 확인하세요.",
+        "source": "MOE_MANUAL_K",
+        "text": "증상이 시작된 뒤 약 2주 동안은 옮기기 쉬우니 사람이 많이 모이는 곳은 피해 주세요. "
+        "어린이집·유치원에 따라 다 나을 때까지 쉬게 하는 곳도 있으니, 다니는 곳에 등원 기준을 물어보세요.",
+        "needs_review": False,
+    },
+    "conj.school": {
+        "status": R,
+        "source": "MOE_MANUAL_S",
+        "text": "증상이 시작된 뒤 약 2주 동안은 옮기기 쉬우니 학원·수영장·목욕탕처럼 사람이 많이 모이는 곳은 피해 주세요. "
+        "학교는 등교 중지 대상은 아니지만, 손 씻기와 눈 비비지 않기를 꼭 지켜 주세요.",
+        "needs_review": False,
     },
     "conj.vision": {"status": X},
+    # --- 수족구병 (국가건강정보포털 「수족구병(손발입병)」, 보도참고자료 2026.8.3.). 문장은 템플릿에 있다
+    "hfmd.course": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.water": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.cold_drink": {"status": V, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.avoid_spicy": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.handwash": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.no_alcohol_only": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.laundry": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.toys": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.separate": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.daycare": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.school": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.dehydration": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    # 경련: 원문은 '즉시 병원 진료', 바로 응급실 칸은 우리가 정해 needs_review True
+    "hfmd.seizure": {"status": R, "source": "KDCA_HFMD", "needs_review": True},
     # --- 피부염 (아토피피부염 예방관리수칙)
     "derm.course.long": {"status": V, "source": "KDCA_AD_INFO"},
     "derm.course.moisturize_basic": {"status": R, "source": "KDCA_AD", "text": "보습과 피부 관리를 꾸준히 해 주세요."},
@@ -181,6 +228,9 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "ent.breastfeed": {"status": V, "source": "KDCA_GE"},
     "ent.no_fasting": {"status": V, "source": "KDCA_STOOL"},
     "ent.avoid": {"status": R, "source": "KDCA_GE", "text": "기름지거나 매우 자극적인 음식은 피해 주세요."},
+    # 등원·등교: 교육부 학교 감염병 매뉴얼 표 3-3 노로바이러스 '증상 소실 후 48시간까지' (문장은 템플릿에 있다)
+    "ent.daycare": {"status": R, "source": "MOE_MANUAL_K", "needs_review": False},
+    "ent.school": {"status": R, "source": "MOE_MANUAL_S", "needs_review": False},
     "ent.handwash": {
         "status": R,
         "source": "KDCA_GE",
@@ -232,6 +282,13 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     },
     "ibu.interval": {"status": V, "source": "KDCA_FEVER"},
     "ibu.same_family": {
+        "status": R,
+        "source": "MFDS_FEVER",
+        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
+    },
+    # 덱시부프로펜: 식약처 「어린이 해열제 복용 방법은?」 '이부프로펜과 덱시부프로펜 시럽제: 1일 최대 4회'
+    "dexibu.max": {"status": R, "source": "MFDS_FEVER", "needs_review": False},
+    "dexibu.same_family": {
         "status": R,
         "source": "MFDS_FEVER",
         "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
@@ -339,6 +396,8 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
         "why": "수건이나 세면도구를 같이 쓰면 가족에게 옮을 수 있어요.",
         "actions": ["수건, 세면도구, 침구는 따로 쓰게 해 주세요."],
     },
+    "hfmd.focus.water": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.focus.hand": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
     "common.focus.observe": {"status": V, "source": "KDCA_FEVER"},
     "cold.water.under6m": {"status": V, "source": "KDCA_FEVER"},
 }
@@ -371,8 +430,14 @@ def host_ok(url: str | None) -> bool:
 
 def apply_fix(item: dict[str, Any], log: list[dict[str, Any]], fname: str) -> bool:
     """문장 하나에 결정을 적용한다. 남겨 두면 True, 목록에서 뺄 것이면 False."""
-    fix = ITEM_FIXES.get(item["id"])
     old_source = item.get("source")
+    if item.get("source_check"):  # 이미 점검한 문장: 템플릿이 기록이라 그대로 둔다
+        status = item["source_check"]
+        log.append(
+            {"file": fname, "id": item["id"], "status": status, "old_source": old_source, "new_source": old_source}
+        )
+        return status != X
+    fix = ITEM_FIXES.get(item["id"])
     if fix is None:
         # 결정이 없는 문장: 출처가 공식이면 check, 아니면 제거
         src = SOURCES.get(old_source or "")
@@ -450,7 +515,7 @@ def process(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
         if fname == path.name:
             for sec in data.get("sections", []):
                 ids = [x["id"] for x in sec["items"]]
-                if sec["key"] == sec_key and new["id"] not in ids:
+                if sec["key"] == sec_key and new["id"] not in ids and not has_id(data, new["id"]):
                     sec["items"].insert(ids.index(after_id) + 1 if after_id in ids else len(ids), dict(new))
                     log.append(
                         {
@@ -465,7 +530,7 @@ def process(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
         signs = data.get(block)
         if isinstance(signs, dict):
             for item_id, (src, dst) in MOVES.items():
-                hit = [x for x in signs.get(src, []) if x.get("id") == item_id]
+                hit = [x for x in signs.get(src, []) if x.get("id") == item_id and not x.get("source_check")]
                 if hit:
                     signs[src] = [x for x in signs[src] if x.get("id") != item_id]
                     signs.setdefault(dst, []).extend(hit)
@@ -473,14 +538,22 @@ def process(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
     data = walk(data, path.name, log, removed)
     if removed:
         data["_removed_unverified"] = removed
-    keys = sorted(used_sources(data, set()))
-    data["sources"] = {k: {"title": SOURCES[k]["title"], "url": SOURCES[k]["url"]} for k in keys}
-    data["source_review"] = {
-        "date": REVIEW_DATE,
-        "rule": "공식 원문(질병관리청·식약처 등)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check에 표시. "
-        "removed는 출처를 찾을 때까지 가이드에 나오지 않음.",
-    }
+    # 파일에 있는 출처는 그대로 두고(제목을 원문에 맞게 고친 것이 있다), 쓰는데 빠진 키만 SOURCES에서 채운다
+    sources = dict(data.get("sources") or {})
+    for k in sorted(used_sources(data, set()) - set(sources)):
+        if k in SOURCES:
+            sources[k] = {"title": SOURCES[k]["title"], "url": SOURCES[k]["url"]}
+    data["sources"] = sources
     return data
+
+
+def has_id(node: Any, item_id: str) -> bool:
+    """파일 어디에든(_removed_unverified 포함) 이 id의 문장이 있는지. 뺀 문장을 NEW_ITEMS가 다시 넣지 않게."""
+    if isinstance(node, dict):
+        return node.get("id") == item_id or any(has_id(v, item_id) for v in node.values())
+    if isinstance(node, list):
+        return any(has_id(x, item_id) for x in node)
+    return False
 
 
 def main() -> int:  # noqa: C901
@@ -505,7 +578,7 @@ def main() -> int:  # noqa: C901
         for url in bad_urls(data, []):
             problems.append(f"{path.name}: 공식이 아닌 주소가 남아 있어요 {url}")
         for key in used_sources(data, set()):
-            if key not in SOURCES:
+            if key not in data["sources"]:
                 problems.append(f"{path.name}: 목록에 없는 출처 키 {key}")
     if problems:
         print("\n".join(problems), file=sys.stderr)
@@ -535,9 +608,11 @@ def main() -> int:  # noqa: C901
         args.report.write_text(report + "\n", encoding="utf-8")
 
     if args.write:
-        for path, data in results.items():
-            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(f"\n{len(results)}개 파일에 반영했어요: {args.dir}")
+        # 내용이 바뀐 파일만 쓴다 (손으로 맞춘 줄바꿈을 json.dumps 모양으로 바꾸지 않게)
+        changed = [p for p, d in results.items() if d != json.loads(p.read_text(encoding="utf-8"))]
+        for path in changed:
+            path.write_text(json.dumps(results[path], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"\n{len(changed)}개 파일에 반영했어요: {args.dir}")
     else:
         print("\n미리보기만 했어요. 반영하려면 --write를 붙여 다시 실행하세요.")
     return 0
