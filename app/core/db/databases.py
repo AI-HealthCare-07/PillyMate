@@ -19,6 +19,7 @@ TORTOISE_APP_MODELS = [
     "app.models.medication_requests",
     "app.models.signup_email_codes",
     "app.models.guardian_consents",
+    "app.models.temporary_shares",
 ]
 
 TORTOISE_ORM = {

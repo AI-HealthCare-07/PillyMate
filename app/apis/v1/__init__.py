@@ -15,6 +15,7 @@ from app.apis.v1.prescription_query_routers import prescription_query_router
 from app.apis.v1.prescription_registration_routers import prescription_registration_router
 from app.apis.v1.prescription_routers import prescription_router
 from app.apis.v1.push_routers import push_router
+from app.apis.v1.temporary_share_routers import temporary_share_router
 
 v1_routers = APIRouter(prefix="/api/v1")
 v1_routers.include_router(auth_router)
@@ -33,3 +34,4 @@ v1_routers.include_router(medication_alarm_router)
 v1_routers.include_router(medication_dose_router)
 v1_routers.include_router(push_router)
 v1_routers.include_router(drug_router)
+v1_routers.include_router(temporary_share_router)

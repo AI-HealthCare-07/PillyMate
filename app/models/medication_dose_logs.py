@@ -20,6 +20,25 @@ class MedicationDoseLog(models.Model):
     is_taken = fields.BooleanField(description="true 먹임 / false 안 먹임")
     checked_at = fields.DatetimeField(auto_now=True, description="마지막으로 체크하거나 취소한 시각")
 
+    checked_by_guardian = fields.ForeignKeyField(
+        "models.Guardian",
+        related_name="checked_dose_logs",
+        null=True,
+        on_delete=fields.SET_NULL,
+    )
+
+    checked_by_share = fields.ForeignKeyField(
+        "models.TemporaryShare",
+        related_name="checked_dose_logs",
+        null=True,
+        on_delete=fields.SET_NULL,
+    )
+
+    checked_by_label = fields.CharField(
+        max_length=50,
+        null=True,
+    )
+
     class Meta:
         table = "medication_dose_log"
         table_description = "복약 체크 기록"
