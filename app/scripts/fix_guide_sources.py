@@ -70,6 +70,11 @@ SOURCES: dict[str, dict[str, Any]] = {
         "부록 유행성각결막염 (경상남도교육청 게시)",
         "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148",
     },
+    "KDCA_HFMD": {"title": "질병관리청 국가건강정보포털 「수족구병(손발입병)」", "url": _PORTAL + "6768"},
+    "KDCA_HFMD_PRESS": {
+        "title": "질병관리청 보도참고자료(2026.8.3.) 「수족구병 유행 지속, 아프면 어린이집·유치원 등원하지 마세요!」",
+        "url": "https://www.kdca.go.kr/bbs/kdca/42/308776/download.do",
+    },
     "KDCA_ABX": {"title": "질병관리청 국가건강정보포털 「항생제」", "url": _PORTAL + "6475"},
     "KDCA_ABX_FAQ": {
         "title": "질병관리청 「항생제에 흔히 묻는 질문」",
@@ -180,6 +185,19 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
         "needs_review": False,
     },
     "conj.vision": {"status": X},
+    # --- 수족구병 (국가건강정보포털 「수족구병(손발입병)」, 보도참고자료 2026.8.3.). 문장은 템플릿에 있다
+    "hfmd.course": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.water": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.cold_drink": {"status": V, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.avoid_spicy": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.handwash": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.no_alcohol_only": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.laundry": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.toys": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.separate": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.daycare": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.school": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
+    "hfmd.dehydration": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
     # --- 피부염 (아토피피부염 예방관리수칙)
     "derm.course.long": {"status": V, "source": "KDCA_AD_INFO"},
     "derm.course.moisturize_basic": {"status": R, "source": "KDCA_AD", "text": "보습과 피부 관리를 꾸준히 해 주세요."},
@@ -361,6 +379,8 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
         "why": "수건이나 세면도구를 같이 쓰면 가족에게 옮을 수 있어요.",
         "actions": ["수건, 세면도구, 침구는 따로 쓰게 해 주세요."],
     },
+    "hfmd.focus.water": {"status": R, "source": "KDCA_HFMD", "needs_review": False},
+    "hfmd.focus.hand": {"status": R, "source": "KDCA_HFMD_PRESS", "needs_review": False},
     "common.focus.observe": {"status": V, "source": "KDCA_FEVER"},
     "cold.water.under6m": {"status": V, "source": "KDCA_FEVER"},
 }

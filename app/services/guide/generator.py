@@ -649,7 +649,15 @@ def ingredient_classes(ingredient: str | None, ingredient_to_class: Mapping[str,
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.
 INTERVAL_TIP_CLASS = {"apap.interval": "antipyretic_apap", "ibu.interval": "antipyretic_ibu"}
-DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis", "asthma_rhinitis"}
+DISEASE_GROUPS = {
+    "cold_bronchitis",
+    "otitis_sinusitis",
+    "enteritis",
+    "dermatitis",
+    "conjunctivitis",
+    "asthma_rhinitis",
+    "hfmd",
+}
 GROUP_KO = {
     "cold_bronchitis": "감기·기관지염",
     "otitis_sinusitis": "중이염·부비동염",
@@ -657,6 +665,7 @@ GROUP_KO = {
     "dermatitis": "아토피·피부염",
     "conjunctivitis": "결막염",
     "asthma_rhinitis": "천식·알레르기비염",
+    "hfmd": "수족구병",
     "other": "기타",
 }
 VERB_BY_FORM = {

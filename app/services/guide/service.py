@@ -88,7 +88,15 @@ FORM_FROM_NAME = {
     "연고": "연고",
     "로션": "로션",
 }
-GROUP_ORDER = ["cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis", "asthma_rhinitis"]
+GROUP_ORDER = [
+    "cold_bronchitis",
+    "otitis_sinusitis",
+    "enteritis",
+    "dermatitis",
+    "conjunctivitis",
+    "asthma_rhinitis",
+    "hfmd",
+]
 SOURCE_KO = {"PRESCRIPTION": "처방전", "PILL_BAG": "약봉투"}
 
 
