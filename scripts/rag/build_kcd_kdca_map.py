@@ -18,8 +18,9 @@
          문서 제목은 만성인데 공식 병명은 아니면 다른 병)
      ② 아이에게 맞는가: 제목의 '(성인)'·'(소아)', 같은 병의 소아 문서가 따로 있는가,
         요약문·정의·개요·대상별 맞춤 정보·역학 및 통계의 아이 언급 ('원인' 목록 속 '유아'는 세지 않는다)
-        (증상 코드 R은 원인 질환을 폭넓게 다루므로 아이 언급이 없으면 쓰지 않는다)
-     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 만 5세 보호자에게 나갈 문장 수
+        아이 언급이 없으면 나이 근거가 없으므로 쓰지 않는다 (12-11: 전에는 그 병 하나만 다루는 문서면 썼다)
+     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 나갈 문장 수.
+        만 5세는 문장을 세려고 정한 예시 나이다 (그 나이에 맞는다는 근거가 아니다. 나이 근거는 ②)
      ④ 범위·나이: 제목에 다른 병이 같이 있으면 broader(그 병 문장만). 병명이 제목 괄호·본문에만 있고
         원문에 'N개월~M세 어린이에게 주로' 같은 말이 있으면 conditional(만 M세 이하)
   → 사람은 판정을 새로 하지 않는다. 검수 시트의 근거가 판정과 맞는지 확인하고 연결표의 status를 done으로 바꾼다.
@@ -405,16 +406,9 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
         r.checks.append(Check(q, "예 (요약문이 아이 이야기)", f"요약문: {summary_child[1]}"))
     elif child_line:
         r.checks.append(Check(q, "예 (본문에 아이 언급)", f"{child_line[0]}: {child_line[1]}"))
-    elif code.startswith("R"):
-        return _no(r, q, "증상 코드(R)는 원인 질환을 폭넓게 다루는데, 본문에 아이 언급이 없어요")
     else:
-        r.checks.append(
-            Check(
-                q,
-                "아이 언급 없음 (그 병 하나만 다루면 써요)",
-                f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·아이 언급이 없어요",
-            )
-        )
+        # 아이 언급이 없으면 나이 근거가 없다. 성인 치료 문장(치주 시술 등)이 아이 보호자에게 나갈 수 있어 쓰지 않는다
+        return _no(r, q, f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·아이 언급이 없어요 (나이 근거 없음)")
     return True
 
 
@@ -540,7 +534,7 @@ def sheet(drafts: list[Draft]) -> str:
             out += [f"문서: [{d.chosen.sn} {d.chosen.title}]({KDCA_VIEW_URL.format(sn=d.chosen.sn)})", ""]
             out += ["| 질문 | 답 | 근거 (공식 자료 원문) |", "|---|---|---|"]
             out += [f"| {c.question} | {c.answer} | {c.evidence.replace('|', '/')} |" for c in d.chosen.checks]
-            out += ["", f"만 5세 보호자에게 나갈 문장 {len(d.chosen.lines)}개:", ""]
+            out += ["", f"나갈 문장 {len(d.chosen.lines)}개 (예시 나이 만 5세로 거른 것. 나이 근거는 ②):", ""]
             out += [f"- {line}" for line in d.chosen.lines]
             out += [""]
         rejected = [r for r in d.reviews if r.reject]

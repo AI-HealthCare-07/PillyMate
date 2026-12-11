@@ -236,3 +236,19 @@ def test_fallback_guide_does_not_quote_kdca_sentences():
         assert life, diagnosis  # 공통 관찰 문장은 남는다 (생활 습관이 비지 않음)
         assert not any(w in t for t in life for w in words), (diagnosis, life)
         assert not any(s["id"].startswith("KDCA-") for s in guide.get("sources") or [])
+
+
+def test_hospital_procedure_sentences_are_dropped():
+    """'…술'로 끝나는 시술 이름과 '뽑아야'는 '수술'·'시술' 낱말 없이도 뺀다 (「잇몸병(치주질환)」 초안에서 나왔다).
+    보호자가 하는 '심폐소생술'과 '기술' 같은 말은 남긴다."""
+    from app.services.guide.kdca_home_care import unsuitable_for_child
+
+    for s in (
+        "잇몸의 염증이 연조직에 국한된 초기에는 치석제거술과 구강위생 관리로 회복이 가능합니다.",
+        "치주염으로 진행되었을 경우 치근활택술이 필요합니다.",
+        "치은 박리 소파술, 골 이식술 등을 통해 제거할 수 있습니다.",
+        "질환이 심각하게 진행된 경우에는 치아를 뽑아야 합니다.",
+    ):
+        assert unsuitable_for_child(s, 60), s
+    for s in ("아이가 숨을 쉬지 않으면 심폐소생술을 시작하세요.", "손을 깨끗이 씻는 기술을 익혀요."):
+        assert not unsuitable_for_child(s, 60), s
