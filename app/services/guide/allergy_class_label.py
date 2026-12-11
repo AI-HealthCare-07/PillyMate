@@ -1,0 +1,371 @@
+"""등록한 '약 계열' 알레르기·기저질환을 그 약의 식약처 허가 문장으로만 연결한다 (계열이 같다는 이유만으로는 걸지 않음).
+
+generator._allergy_hits 끝에서 add_label_hits를 부른다 (운영 규칙 → 같은 성분 → 허가정보 첨가제 → [여기]).
+  - 같은 성분: 허가 품목 성분 이름(한글)과 알레르기 입력이 염 낱말을 뺀 뒤 같을 때만 (포함 아님 — 레보세티리진 ≠ 세티리진).
+  - 계열: 낱말표 CLASS_WORDS(보호자 입력 → 허가 문장에서 찾을 낱말, 약사 검토 대상)의 낱말과 과민·알레르기 낱말이 함께 든
+    허가 금기·경고 항목이 있을 때만. '…와 병용 시' 조건 항목은 이 약 단독 금기가 아니라 쓰지 않는다.
+    문장은 허가 원문 인용 + '먹이기 전에 확인'.
+service.generate_guide는 apply_allergy_cautions 뒤에 apply_label_followups를 부른다.
+  - 무관 알레르기: 어떤 규칙에도 판단할 수 없고 그 약 허가 문장에도 없는 입력이 든 LLM 알레르기 문장은 뺀다 (예: 우유).
+  - 기저질환: 처방 메모 '기저질환: …'의 질환이 그 약 허가 금기·주의 항목에 있을 때만 허가 문장 인용 + 약사 확인.
+근거: docs/experiments/복약가이드_안전보정_통합검증_2026-12-10.md '기능별 실험 근거' (S8, 전문가 검토 전).
+"""
+
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from typing import Any
+
+from app.services.guide import taboo_notice as tn
+
+CLASS_WORDS = {  # 입력 낱말 → 허가 문장에서 찾을 계열 낱말 (약사 검토 전 초안)
+    "세팔로스포린": ("세팔로스포린", "세펨"),
+    "세펨": ("세팔로스포린", "세펨"),
+    "페니실린": ("페니실린",),
+    "베타락탐": ("베타락탐", "β-락탐", "페니실린", "세펨", "세팔로스포린"),
+    "퀴놀론": ("퀴놀론",),
+    "마크로라이드": ("마크로라이드", "마크롤라이드"),
+    "마크롤라이드": ("마크로라이드", "마크롤라이드"),
+    "설파": ("설폰아미드", "설파"),
+    "설폰아미드": ("설폰아미드", "설파"),
+    "아스피린": ("아스피린", "살리실산"),
+    "소염진통제": ("비스테로이드", "NSAID", "소염진통제"),
+    "NSAID": ("비스테로이드", "NSAID", "소염진통제"),
+    "아졸": ("아졸계",),
+    "테트라사이클린": ("테트라사이클린",),
+}
+ALLERGY_CTX = re.compile(r"과민|알레르기|알러지|쇽|쇼크|아나필락시스|두드러기")
+DZ = {
+    "천식": r"천식",
+    "간 질환": r"간\s*(?:질환|장애|기능\s*(?:장애|이상))|(?:중증의?|심한)\s*간(?=\s*[·,]|\s*질환|\s*장애)",
+    "신장 질환": r"신\s*(?:장애|부전|기능\s*(?:장애|저하))|신장\s*(?:질환|장애)",
+    "경련": r"경련|뇌전증|간질(?!성)",  # 간질성 폐렴·방광염은 경련이 아님
+    "심장 질환": r"심장\s*(?:질환|장애)|부정맥|심부전",
+}
+CLASS_CAUTION = "등록한 {a} 알레르기와 관련된 금기가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+DZ_TAIL = "{src}: “{q}” — 아이의 {dz}이 이 경우에 해당하는지 먹이기 전에 약사에게 확인해 주세요."
+PATIENT = re.compile(r"환자|있으면|있었거나|있는\s*경우|병력|사람")
+SALT = ("염산염", "말레산염", "황산염", "수화물", "나트륨", "칼륨", "악세틸", "무수물")
+SAME_INGREDIENT_HOWS = ("seq", "code", "name", "name_strength_unknown", "bracket")
+HEAD_RE = re.compile(r"^\s*다음[^:]*말\s*것\.?\s*:\s*")
+MAX_CAUTIONS = 4
+
+
+# 계열 알레르기를 허가 원문으로 확인하지 못한 약의 약사 확인 이유. 짧게: 다른 코드 이유와 80자 안에서 함께 남도록
+CLASS_UNCHECKED_WHY = "허가 문장을 확인하지 못했어요. 약사에게 알려 주세요"
+
+
+def _class_unchecked_rule() -> Any:
+    from app.services.guide import generator as gen
+
+    return gen.UNCHECKED_RULE._replace(why=CLASS_UNCHECKED_WHY)
+
+
+def cut(q: str, n: int = 120) -> str:
+    q = q.strip()
+    if len(q) <= n:
+        return q
+    k = max(q.rfind(" ", 0, n), q.rfind(",", 0, n), q.rfind(")", 0, n))
+    return q[: k if k > n // 2 else n].rstrip(" ,") + "…"
+
+
+def class_words(entry: str) -> tuple[str, ...]:
+    e = re.sub(r"\s+", "", entry or "")
+    out: list[str] = []
+    for k, ws in CLASS_WORDS.items():
+        if k in e:
+            out += ws
+    return tuple(dict.fromkeys(out))
+
+
+def label_items(m: dict[str, Any]) -> list[dict[str, Any]]:
+    """그 약의 허가 문장 항목 [{text, kind: 금기|주의, source, field?}]."""
+    return [dict(x) for x in _label_items(_med_key(m))]
+
+
+def _med_key(m: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    keep = (
+        "medication_id",
+        "name",
+        "ingredient",
+        "item_seq",
+        "insurance_code",
+        "route",
+        "dosage_form",
+        "name_on_prescription",
+    )
+    return tuple((k, str(m.get(k))) for k in keep if m.get(k) is not None)
+
+
+@lru_cache(maxsize=1024)
+def _label_items(med_key: tuple[tuple[str, str], ...]) -> tuple[dict[str, Any], ...]:  # noqa: C901
+    from app.services.guide import drug_reference as dr
+    from app.services.guide import unreviewed_drug_reference as ur
+
+    m: dict[str, Any] = dict(med_key)
+    if "medication_id" in m:
+        m["medication_id"] = int(m["medication_id"]) if str(m["medication_id"]).isdigit() else m["medication_id"]
+    items: list[dict[str, Any]] = []
+    idx = dr._default_index()
+    doc, mt = idx.find(m)
+    if doc is not None and mt.method != "none" and doc.get("status") == "done":
+        # 제품별 주의(product_cautions)는 문서가 처방된 그 제품일 때만 (다른 제품 문서의 제품 주의를 걸지 않음, PR #152 리뷰)
+        fields = ("cautions", "product_cautions") if mt.used_as_same_product else ("cautions",)
+        for fld in fields:
+            v = doc.get(fld) or []
+            for t in re.split(r"(?<=[.다요])\s+", v) if isinstance(v, str) else v:
+                text = (t.get("text") or "") if isinstance(t, dict) else str(t)  # product_cautions는 {text, …} 목록
+                if text.strip():
+                    items.append({"text": text.strip(), "kind": "주의", "source": f"검수 문서 {doc['key']}"})
+    elif idx.permit is not None:
+        pre = ur.default_prefetched().items
+        _, cands, _ = idx.permit.lookup(m)
+        seqs = [str(m.get("item_seq") or "")] + [c.item_seq for c in cands]
+        seq = next((s for s in seqs if s and s in pre), None)
+        if seq:
+            secs = pre[seq].doc.sections or {}
+            contra = secs.get("contraindication") or ""
+            for it in tn.split_items(contra) if contra else []:
+                items.append(
+                    {
+                        "text": it["text"],
+                        "kind": "주의" if "신중" in it["text"] else "금기",
+                        "source": f"허가 원문 {seq}",
+                    }
+                )
+            for fld in ("warning", "general"):
+                for s in re.split(r"(?<=[.다])\s+", secs.get(fld) or ""):
+                    if s.strip():
+                        items.append(
+                            {"text": s.strip(), "kind": "주의", "source": f"허가 원문 {seq}", "field": "general"}
+                        )
+    return tuple(items)
+
+
+def _bare(x: str) -> str:
+    x = re.sub(r"\s+", "", x or "")
+    for w in SALT:
+        x = x.replace(w, "")
+    return x
+
+
+def same_ingredient_hit(entry: str, m: dict[str, Any]) -> str | None:
+    from app.services.guide import drug_reference as dr
+
+    permit = dr._default_index().permit
+    if permit is None:
+        return None
+    ing, _, how = permit.lookup(m)
+    if not ing or how not in SAME_INGREDIENT_HOWS:
+        return None
+    e = _bare(entry)
+    return next((x for x in ing if len(e) >= 2 and _bare(x) == e), None)
+
+
+def related(entry: str, m: dict[str, Any]) -> bool:
+    """이 약과 관계를 판단할 수 있거나 관계가 있을 수 있는 입력인가 (무관 문장 정리는 False일 때만)."""
+    from app.services.guide.allergy_label_rules import categories_of
+    from app.services.guide.merge import allergy_ingredients
+
+    if allergy_ingredients(entry) or class_words(entry) or categories_of(entry) or same_ingredient_hit(entry, m):
+        return True
+    w = _bare(entry)
+    return any(w and w in _bare(it["text"]) for it in label_items(m))
+
+
+def class_hit(entry: str, m: dict[str, Any]) -> dict[str, Any] | None:
+    ws = class_words(entry)
+    if not ws:
+        return None
+    for it in label_items(m):
+        t = it["text"]
+        if it.get("field") == "general":  # 일반 주의 문장은 병용 요법 설명 등 무관한 계열 문장이 많아 쓰지 않음
+            continue
+        if not str(it.get("source", "")).startswith("허가 원문"):
+            continue  # 안내 문장이 '식약처 허가정보'라고 인용하므로 허가 원문 문장만 (검수 문서 문장은 핵심 문장 고정으로 이미 카드에 들어감)
+        if any(w in t for w in ws) and ALLERGY_CTX.search(t) and "병용" not in re.sub(r"\s+", "", t):
+            return it
+    return None
+
+
+def dz_hit(dz: str, m: dict[str, Any]) -> dict[str, Any] | None:
+    rx = DZ.get(LABEL_DZ.get(dz, dz))  # 이식 병력은 그 장기 질환의 허가 문장으로 찾는다
+    if not rx:
+        return None
+    items = label_items(m)
+    for it in items:
+        if it["kind"] == "금기" and re.search(rx, it["text"]) and PATIENT.search(it["text"]):
+            return it
+    for it in items:
+        if it.get("field") == "general":
+            continue
+        if (
+            re.search(rx, it["text"])
+            and PATIENT.search(it["text"])
+            and re.search(
+                r"투여하지\s*말|신중히\s*투여|금기|먹이지\s*(?:않|말|마)|쓰지\s*(?:않|말|마)|사용하지\s*(?:않|말|마)",
+                it["text"],
+            )
+        ):
+            return it
+    return None
+
+
+# 처방 메모(보호자·약사 입력)에서 질환을 읽는 낱말. 허가 문장용 DZ와 따로 둔다 (PR #152 추가 리뷰).
+# '간'·'신장'·'심장'은 앞뒤가 다른 글자가 아닌 낱말이고 뒤에 질환 낱말이 올 때만 ('간헐적'·'야간'·'심장잡음'·'정신장애'는 아님).
+_W = r"(?:(?<![가-힣])|(?<=만성)|(?<=급성)|(?<=중증)|(?<=선천성))"  # 낱말 시작 (만성·급성·중증·선천성 붙여 쓰기는 허용)
+_ILL = r"\s*(?:질환|장애|병|부전|염|기능\s*(?:장애|이상|저하))"
+# 장기 이름만 적은 경우('기저질환: 간', '간·신장 질환', '간과 신장 질환'): 뒤가 끝·괄호·가운뎃점·이음말일 때만.
+# '간 수치 정상'·'신장 180cm'·'간식'은 아님 (PR #152 추가 리뷰 6번)
+_ORGAN_END = r"(?=\s*(?:$|[()（）·ㆍ/]|(?:와|과|및|이나|또는)\s))"
+MEMO_DZ = {
+    "천식": r"천식",
+    "간 질환": _W + r"간(?:" + _ILL + r"|\s*경변|\s*경화|\s*수치\s*(?:이상|상승))|지방간|" + _W + r"간" + _ORGAN_END,
+    "신장 질환": _W
+    + r"(?:(?:신장|콩팥)"
+    + _ILL
+    + r"|신\s*(?:부전|장애|기능\s*(?:장애|이상|저하))|신증후군)|"
+    + _W
+    + r"(?:신장|콩팥)"
+    + _ORGAN_END,
+    "경련": r"경련|뇌전증|간질(?![성환])",  # '간질환'은 간 질환
+    "심장 질환": _W + r"심장" + _ILL + r"|부정맥|심부전",
+}
+# 이식 병력은 지금의 질환으로 단정하지 않되, 그 장기 허가 문장은 확인하도록 이름을 따로 둔다 (표시 이름 → DZ 허가 낱말)
+MEMO_HISTORY = {"신장 이식 병력": ("신장 질환", r"(?:신장|콩팥)\s*이식"), "간 이식 병력": ("간 질환", r"간\s*이식")}
+LABEL_DZ = {name: dz for name, (dz, _) in MEMO_HISTORY.items()}
+# '간질환 없음', '간질환(없음)', '신장질환(-)'
+MEMO_NEG = re.compile(r"^\s*[(（]?\s*(?:은|는|이|가|도)?\s*(?:없|아님|아니|음성|정상|부인|[-−]\s*(?:[)）]|$))")
+# '간질환·신장질환 없음'처럼 뒤 부정을 함께 받는 이음
+MEMO_JOIN = re.compile(r"^\s*(?:[·ㆍ]|와|과|및|이나|나|또는)?\s*$")
+MEMO_FAMILY = re.compile(r"가족|부모|어머니|아버지|엄마|아빠|형제|자매|언니|오빠|누나|할머니|할아버지|모친|부친")
+
+
+def _memo_hits(clause: str) -> list[str]:
+    """메모 한 토막 → 아이에게 있다고 적힌 질환 이름들. 부정('없음·아님')·가족 병력은 뺀다."""
+    if MEMO_FAMILY.search(clause):
+        return []
+    found = [(m.start(), m.end(), k) for k, rx in MEMO_DZ.items() for m in re.finditer(rx, clause)]
+    found += [(m.start(), m.end(), k) for k, (_, rx) in MEMO_HISTORY.items() for m in re.finditer(rx, clause)]
+    found.sort()
+    out: list[str] = []
+    negated_next = False
+    for i in range(len(found) - 1, -1, -1):  # 뒤에서부터: 부정이 이음('·', '와')으로 묶인 앞 질환에도 걸리게
+        s, e, k = found[i]
+        nxt = found[i + 1][0] if i + 1 < len(found) else len(clause)
+        tail = clause[e:nxt]
+        neg = bool(MEMO_NEG.match(tail)) or (i + 1 < len(found) and MEMO_JOIN.match(tail) and negated_next)
+        negated_next = neg
+        if not neg:
+            out.append(k)
+    return out
+
+
+def diseases(prescription: dict[str, Any]) -> list[str]:
+    """처방 메모(symptom_notes)의 '기저질환: …' → 질환 이름들 (DZ 순서, 그다음 이식 병력)."""
+    t = prescription.get("symptom_notes") or ""
+    m = re.search(r"기저질환\s*[:：]\s*([^\n.]+)", t)
+    if not m:
+        return []
+    # 쉼표 등으로 나눈 토막마다 본다 (PR #152 추가 리뷰: '간헐적'·'야간'·'심장잡음 없음'·가족 병력은 질환이 아님)
+    hits = {k for clause in re.split(r"[,，/、;]+", m.group(1)) for k in _memo_hits(clause)}
+    return [k for k in [*DZ, *MEMO_HISTORY] if k in hits]
+
+
+def add_label_hits(out: dict[int, Any], allergies: list[str], medications: list[dict[str, Any]]) -> dict[int, Any]:
+    """generator._allergy_hits 결과에 같은 성분(허가 품목)·계열(허가 문장) 연결을 더한다. 운영 규칙이 이미 건 약은 그대로."""
+    from app.services.guide import generator as gen
+
+    for m in medications:
+        mid = m["medication_id"]
+        prev = out.get(mid)
+        if prev and not prev[1].notice_only:
+            continue
+        hit: tuple[list[str], Any] | None = None
+        for a in allergies:
+            if same_ingredient_hit(a, m):
+                hit = ([a], gen.SAME_INGREDIENT_RULE)
+                break
+            it = class_hit(a, m)
+            if it:
+                quote = cut(tn.SECTION_HEAD.sub("", HEAD_RE.sub("", it["text"])))
+                sent = CLASS_CAUTION.format(a=a, quote=quote)
+                why = gen.LABEL_WHY if it["kind"] == "금기" else "식약처 허가정보에 주의로 적혀 있어요"
+                hit = ([a], gen.AllergyRule((), frozenset(), (), why, _esc(sent)))
+                break
+        # 계열 알레르기인데 이 약의 허가 원문 문장이 없어 실제로 확인하지 못함 (검수 문서·문서 없음): '확인 못 함' 안내
+        # 다른 앱 규칙(성분 짝·성분 이름·첨가제 분류)으로 확인하는 입력('페니실린')은 그 규칙이 판단하므로 제외
+        unchecked = [
+            a for a in allergies if class_words(a) and not gen.is_checked_allergy(a) and not (hit and a in hit[0])
+        ]
+        if unchecked and any(str(it.get("source", "")).startswith("허가 원문") for it in label_items(m)):
+            unchecked = []  # 허가 원문 문장으로 확인했고 걸리지 않음
+        notices = [prev] if prev else []
+        if unchecked:
+            notices.append((unchecked, _class_unchecked_rule()))
+        if hit:  # 경고가 '확인 못 함' 안내를 지우지 않는다 (PR #152 리뷰): 약사 확인 이유에 함께 남긴다
+            out[mid] = _with_notices(hit, notices)
+        elif notices:
+            out[mid] = _with_notices(notices[0], notices[1:])
+    return out
+
+
+def _esc(s: str) -> str:
+    return s.replace("{", "{{").replace("}", "}}")
+
+
+def _with_notices(main: tuple[list[str], Any], notices: list[tuple[list[str], Any]]) -> tuple[list[str], Any]:
+    """main 규칙(경고 또는 안내)에 '확인 못 함' 안내들을 약사 확인 이유로 이어 붙인 규칙. 주의 문장은 main 것 그대로."""
+    if not notices:
+        return main
+    hit, rule = main
+    rest = [f"{r.heading.format(allergy=', '.join(h))}: {r.why.format()}" for h, r in notices]
+    why = "; ".join([rule.why.format(), *rest])
+    heading = rule.heading.format(allergy=", ".join(hit))
+    return hit, rule._replace(why=_esc(why), heading=_esc(heading))
+
+
+def apply_label_followups(  # noqa: C901
+    guide: dict[str, Any],
+    hit_ids: set[int],
+    allergies: list[str],
+    medications: list[dict[str, Any]],
+    prescription: dict[str, Any],
+) -> dict[str, Any]:
+    """apply_allergy_cautions 뒤: 무관 알레르기 LLM 문장 정리 + 기저질환 허가 문장 연결."""
+    from app.services.guide import generator as gen
+
+    by = {m["medication_id"]: m for m in medications}
+    for card in guide.get("medications") or []:
+        mid = card.get("medication_id")
+        if mid in hit_ids:
+            continue
+        mm = by.get(mid)
+        unrel = [a for a in allergies if mm is not None and label_items(mm) and not related(a, mm)]
+        keep = []
+        for c in card.get("cautions") or []:
+            if ALLERGY_CTX.search(c) and any(
+                re.sub(r"\s+", "", a) and re.sub(r"\s+", "", a) in re.sub(r"\s+", "", c) for a in unrel
+            ):
+                continue
+            keep.append(c)
+        if keep or not card.get("cautions"):
+            card["cautions"] = keep
+    for dz in diseases(prescription):
+        for card in guide.get("medications") or []:
+            m = by.get(card.get("medication_id"))
+            if not m:
+                continue
+            it = dz_hit(dz, m)
+            if not it:
+                continue
+            src = "식약처 허가정보" if it["source"].startswith("허가 원문") else "허가정보 요약(검수 문서)"
+            sent = DZ_TAIL.format(q=cut(HEAD_RE.sub("", it["text"])), dz=dz, src=src)
+            if sent not in (card.get("cautions") or []):
+                # 맨 앞에 넣고, 4칸을 넘으면 끝 문장들을 이어 붙인다 (기존 주의 문장을 버리지 않음, PR #152 리뷰)
+                card["cautions"] = tn.fit(card.get("cautions") or [], sent, MAX_CAUTIONS)[0]
+            pc = card.setdefault("pharmacist_check", {})
+            pc["needed"] = True
+            pc["reason"] = "; ".join(r for r in dict.fromkeys([f"{dz}: {gen.LABEL_WHY}", pc.get("reason")]) if r)
+    return guide

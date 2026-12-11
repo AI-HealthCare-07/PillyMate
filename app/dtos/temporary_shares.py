@@ -1,0 +1,76 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class TemporaryShareItem(BaseModel):
+    medication_id: int = Field(gt=0)
+    slot: Literal["아침", "점심", "저녁", "자기 전"]
+
+
+class TemporaryShareCreateRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=50)
+    share_date: date
+    items: list[TemporaryShareItem] = Field(min_length=1)
+
+
+class TemporaryShareSummary(BaseModel):
+    share_id: int
+    child_id: int
+    label: str
+    share_date: date
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None = None
+    last_used_at: datetime | None = None
+    pin_locked: bool = False
+
+
+class TemporaryShareCreateResponse(TemporaryShareSummary):
+    share_url: str
+    pin: str
+
+
+class TemporarySharePinRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=128)
+    pin: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class TemporaryShareSessionResponse(BaseModel):
+    share_id: int
+    session_token: str
+    expires_at: datetime
+
+
+class TemporaryShareAccessRequest(BaseModel):
+    share_id: int = Field(gt=0)
+    session_token: str = Field(min_length=1, max_length=128)
+
+
+class TemporaryShareMedicationResponse(BaseModel):
+    medication_id: int
+    prescription_id: int
+    medication_name: str
+    dose_per_time: Decimal | None = None
+    unit: str | None = None
+    usage: str | None = None
+    slot: str
+    is_taken: bool
+    checked_at: datetime | None = None
+    checked_by_label: str | None = None
+
+
+class TemporaryShareDetailResponse(BaseModel):
+    child_name: str
+    label: str
+    share_date: date
+    expires_at: datetime
+    items: list[TemporaryShareMedicationResponse]
+
+
+class TemporaryShareDoseRequest(TemporaryShareAccessRequest):
+    medication_id: int = Field(gt=0)
+    slot: Literal["아침", "점심", "저녁", "자기 전"]
+    is_taken: bool

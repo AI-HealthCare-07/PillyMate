@@ -1,3 +1,5 @@
+import { TemporarySharePublic } from './screens/temporaryShare.jsx';
+import { TEMPORARY_SHARE_PAGE_PATH } from './api/temporaryShares.js';
 import { InviteScreen, ShareScreen } from './screens/share.jsx';
 import { INVITE_PAGE_PATH } from './api/childShares.js';
 import { ChatProvider } from './state/chat.jsx';
@@ -122,6 +124,17 @@ export default function App() {
   // 교사용 투약확인서 — 공유 링크로 로그인 없이 열어요(그 의뢰서 하나만).
   // 아이 목록·처방 기록을 받는 Provider 밖에서 그려요. 안에 두면 로그인하지 않은 교사의 목록 요청이 401이 되어 로그인 화면으로 가요.
   // 링크는 /share/medication-request#토큰 — 토큰은 화면이 location.hash로 읽어요.
+  if (pathname === TEMPORARY_SHARE_PAGE_PATH) {
+    return (
+      <Routes>
+        <Route
+          path={TEMPORARY_SHARE_PAGE_PATH}
+          element={<TemporarySharePublic />}
+        />
+      </Routes>
+    );
+  }
+
   if (pathname === SHARE_PAGE_PATH) {
     return (
       <Routes>

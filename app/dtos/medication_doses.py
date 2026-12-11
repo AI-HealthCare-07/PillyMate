@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
@@ -12,6 +12,8 @@ class DoseLogResponse(BaseModel):
     dose_date: date
     slot: str
     is_taken: bool
+    checked_at: datetime | None = None
+    checked_by_label: str | None = None
 
 
 class DoseCheckItem(BaseModel):
