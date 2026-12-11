@@ -26,11 +26,22 @@ from app.services.medication_alarms import (
 )
 
 MAX_ACTIVE_LINKS = 5
-LINK_HOURS = 24
 
 
 def now():
     return datetime.now(tz=config.TIMEZONE)
+
+
+def midnight_after(day):
+    return datetime.combine(
+        day + timedelta(days=1),
+        datetime.min.time(),
+        tzinfo=config.TIMEZONE,
+    )
+
+
+def effective_expiry(share):
+    return min(share.expires_at, midnight_after(share.share_date))
 
 
 def to_summary(share: TemporaryShare):
@@ -40,9 +51,10 @@ def to_summary(share: TemporaryShare):
         label=share.label,
         share_date=share.share_date,
         created_at=share.created_at,
-        expires_at=share.expires_at,
+        expires_at=effective_expiry(share),
         revoked_at=share.revoked_at,
         last_used_at=share.last_used_at,
+        pin_locked=share.pin_attempts >= MAX_PIN_ATTEMPTS,
     )
 
 
@@ -117,6 +129,7 @@ async def create_share(
             child_id=child_id,
             revoked_at__isnull=True,
             expires_at__gt=current,
+            share_date=current.date(),
         ).count()
 
         if count >= MAX_ACTIVE_LINKS:
@@ -139,7 +152,7 @@ async def create_share(
             pin_hash=hash_pin(token_digest, pin),
             items=items,
             share_date=data.share_date,
-            expires_at=current + timedelta(hours=LINK_HOURS),
+            expires_at=midnight_after(data.share_date),
         )
 
     base = config.FRONTEND_BASE_URL.rstrip("/")
@@ -191,7 +204,7 @@ def validate_active_share(share):
     if share is None:
         raise HTTPException(404, "유효하지 않은 공유 링크예요.")
 
-    if share.revoked_at is not None or share.expires_at <= now():
+    if share.revoked_at is not None or effective_expiry(share) <= now():
         raise HTTPException(410, "만료되거나 해제된 공유 링크예요.")
 
 
@@ -210,10 +223,12 @@ async def authenticate_pin(data: TemporarySharePinRequest):
         validate_active_share(share)
 
         if share.pin_attempts >= MAX_PIN_ATTEMPTS:
-            raise HTTPException(429, "PIN 인증이 잠겼어요.")
+            raise HTTPException(429, "PIN 인증이 잠겼어요. 보호자에게 새 링크를 요청해 주세요.")
 
         if share.pin_used_at is not None:
-            raise HTTPException(409, "이미 사용된 PIN이에요.")
+            raise HTTPException(
+                409, "이미 사용된 PIN이에요. 기존 브라우저에서 접속하거나 보호자에게 새 링크를 요청해 주세요."
+            )
 
         expected = hash_pin(share.token_hash, data.pin)
 
@@ -235,26 +250,53 @@ async def authenticate_pin(data: TemporarySharePinRequest):
             )
 
     if failed:
-        raise HTTPException(401, "PIN 번호가 올바르지 않아요.")
+        remaining = MAX_PIN_ATTEMPTS - share.pin_attempts
+        if remaining <= 0:
+            raise HTTPException(
+                429,
+                "PIN 인증이 잠겼어요. 보호자에게 새 링크를 요청해 주세요.",
+            )
+        raise HTTPException(
+            401,
+            f"PIN 번호가 올바르지 않아요. 남은 인증 횟수: {remaining}회",
+        )
 
     return TemporaryShareSessionResponse(
         share_id=share.id,
         session_token=session_token,
-        expires_at=share.expires_at,
+        expires_at=effective_expiry(share),
     )
 
 
-async def get_session_share(session_token: str):
+async def resume_share(token: str, cookies):
     share = await TemporaryShare.filter(
-        session_token_hash=hash_token(session_token),
+        token_hash=hash_token(token),
     ).first()
 
     validate_active_share(share)
 
-    share.last_used_at = now()
-    await share.save(update_fields=["last_used_at"])
+    if share.pin_used_at is None:
+        if share.pin_attempts >= MAX_PIN_ATTEMPTS:
+            raise HTTPException(429, "PIN 인증이 잠겼어요. 보호자에게 새 링크를 요청해 주세요.")
+        return {"authenticated": False}
 
-    return share
+    session_token = cookies.get(f"temporary_share_session_{share.id}")
+
+    if (
+        not session_token
+        or not share.session_token_hash
+        or not hmac.compare_digest(hash_token(session_token), share.session_token_hash)
+    ):
+        raise HTTPException(
+            409,
+            "이미 인증된 링크예요. 기존 브라우저를 이용하거나 보호자에게 새 링크를 요청해 주세요.",
+        )
+
+    return {
+        "authenticated": True,
+        "share_id": share.id,
+        "expires_at": effective_expiry(share),
+    }
 
 
 async def update_shared_dose(data):
@@ -359,19 +401,15 @@ async def get_shared_detail(session_token: str, share_id: int):
         ):
             continue
 
-        log = (
-            await MedicationDoseLog.filter(
-                medication_id=medication.id,
-                dose_date=share.share_date,
-                slot=item["slot"],
-            )
-            .prefetch_related("checked_by_guardian")
-            .first()
-        )
+        log = await MedicationDoseLog.filter(
+            medication_id=medication.id,
+            dose_date=share.share_date,
+            slot=item["slot"],
+        ).first()
 
         actor = None
 
-        if log:
+        if log and log.is_taken:
             actor = log.checked_by_label
             if not actor and log.checked_by_guardian_id:
                 actor = "보호자"
@@ -385,7 +423,7 @@ async def get_shared_detail(session_token: str, share_id: int):
                 unit=medication.unit,
                 slot=item["slot"],
                 is_taken=log.is_taken if log else False,
-                checked_at=log.checked_at if log else None,
+                checked_at=log.checked_at if log and log.is_taken else None,
                 checked_by_label=actor,
             )
         )
@@ -394,6 +432,6 @@ async def get_shared_detail(session_token: str, share_id: int):
         child_name="아이",
         label=share.label,
         share_date=share.share_date,
-        expires_at=share.expires_at,
+        expires_at=effective_expiry(share),
         items=items,
     )

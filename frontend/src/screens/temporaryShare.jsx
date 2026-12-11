@@ -7,12 +7,13 @@ import {
   fetchTemporaryShares,
   revokeTemporaryShare,
   authenticateTemporaryShare,
+  resumeTemporaryShare,
   fetchTemporaryShareDetail,
   updateTemporaryShareDose,
 } from '../api/temporaryShares.js';
 
-export function TemporaryShareCreate({ children, records }) {
-  const [childId, setChildId] = useState('');
+export function TemporaryShareCreate({ children, records, initialChildId }) {
+  const [childId, setChildId] = useState(String(initialChildId ?? ''));
   const [label, setLabel] = useState('');
   const [slots, setSlots] = useState(['아침', '점심', '저녁', '자기 전']);
   const [created, setCreated] = useState(null);
@@ -180,7 +181,7 @@ export function TemporaryShareCreate({ children, records }) {
           <div className="flex flex-col gap-2 rounded-xl bg-brand-soft p-4 text-14 text-brand">
             <p className="flex items-center gap-2">
               <Clock size={18} aria-hidden />
-              링크 유효기간 24시간
+              링크 유효기간 오늘 자정까지
             </p>
             <p className="flex items-center gap-2">
               <ShieldCheck size={18} aria-hidden />
@@ -284,10 +285,47 @@ export function TemporarySharePublic() {
   const [token, setToken] = useState(
     () => window.location.hash.slice(1),
   );
+  const [checkingSession, setCheckingSession] = useState(Boolean(token));
+  const [blocked, setBlocked] = useState(false);
   const [pin, setPin] = useState('');
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!token) return undefined;
+
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const result = await resumeTemporaryShare(token);
+        if (cancelled) return;
+
+        if (result.authenticated) {
+          const latest = await fetchTemporaryShareDetail(result.share_id);
+          if (cancelled) return;
+
+          setShareId(result.share_id);
+          window.history.replaceState(
+            window.history.state, '',
+            `${window.location.pathname}?share_id=${result.share_id}`,
+          );
+          setDetail(latest);
+          setToken('');
+          setPin('');
+        }
+      } catch (e) {
+        if (cancelled) return;
+        setError(e.message);
+        setBlocked(true);
+      } finally {
+        if (!cancelled) setCheckingSession(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [token]);
 
   const authenticate = async (event) => {
     event.preventDefault();
@@ -379,7 +417,23 @@ export function TemporarySharePublic() {
         PillyMate
       </h1>
 
-      {token ? (
+      {checkingSession ? (
+        <p role="status" className="text-center text-14 text-muted">
+          공유 링크를 확인하고 있어요...
+        </p>
+      ) : token && blocked ? (
+        <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5">
+          <h2 className="text-20 font-bold text-brand">
+            공유 링크를 확인해 주세요
+          </h2>
+          <p className="text-14 text-muted">
+            기존에 인증한 브라우저에서 다시 접속하거나 보호자에게 새 링크를 요청해 주세요.
+          </p>
+          <Button variant="secondary" onClick={() => window.location.reload()}>
+            다시 확인하기
+          </Button>
+        </section>
+      ) : token ? (
         <form
           onSubmit={authenticate}
           className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5"
@@ -589,7 +643,7 @@ export function TemporaryShareManage({ childId, childName, onCreate }) {
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-17 font-bold">연결된 복약돌보미</h2>
+        <h2 className="text-17 font-bold">연결된 복약 돌보미</h2>
         <span className="text-13 text-muted">{active.length}/5명</span>
       </div>
 
@@ -601,7 +655,7 @@ export function TemporaryShareManage({ childId, childName, onCreate }) {
 
       {!loading && !error && active.length === 0 && (
         <p className="py-3 text-center text-14 text-muted">
-          연결된 복약돌보미가 없어요.
+          연결된 복약 돌보미가 없어요.
         </p>
       )}
 
@@ -614,6 +668,11 @@ export function TemporaryShareManage({ childId, childName, onCreate }) {
           <div className="min-w-0 flex-1">
             <p className="text-14 font-semibold">{share.label}</p>
             <p className="text-13 text-muted">{childName}</p>
+            {share.pin_locked && (
+              <p className="mt-1 text-13 text-danger">
+                PIN 인증 잠김 · 연결 해제 후 새 링크를 만들어 주세요.
+              </p>
+            )}
           </div>
           <button
             type="button"

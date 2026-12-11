@@ -25,6 +25,7 @@ class TemporaryShareSummary(BaseModel):
     expires_at: datetime
     revoked_at: datetime | None = None
     last_used_at: datetime | None = None
+    pin_locked: bool = False
 
 
 class TemporaryShareCreateResponse(TemporaryShareSummary):

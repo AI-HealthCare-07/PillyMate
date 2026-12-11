@@ -22,6 +22,10 @@ COOKIE_NAME = "temporary_share_session"
 COOKIE_PATH = "/api/v1/shared/temporary-shares"
 
 
+class ResumeBody(BaseModel):
+    token: str = Field(min_length=1, max_length=128)
+
+
 class DoseUpdateBody(BaseModel):
     share_id: int = Field(gt=0)
     medication_id: int = Field(gt=0)
@@ -88,6 +92,19 @@ async def revoke_link(
 ):
     await service.revoke_share(child_id, guardian.id, share_id)
     return Response(status_code=204)
+
+
+@temporary_share_router.post(
+    "/shared/temporary-shares/resume",
+)
+async def resume_link(
+    data: ResumeBody,
+    request: Request,
+    response: Response,
+):
+    verify_origin(request)
+    protect(response)
+    return await service.resume_share(data.token, request.cookies)
 
 
 @temporary_share_router.post(

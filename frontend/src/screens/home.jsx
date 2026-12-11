@@ -614,6 +614,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
           const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
           if (!step) return;
           e.preventDefault();
+          if (lock.current || fly) return;
           const to = (index + step + n) % n;
           go(to, step);
           requestAnimationFrame(() => document.getElementById(`${uid}-tab-${to}`)?.focus());

@@ -338,6 +338,7 @@ export function ShareScreen({ back, onTab }) {
                 <TemporaryShareCreate
                   children={myChildren}
                   records={records}
+                  initialChildId={temporaryChildId || myChildren[0]?.id}
                 />
               </>
             ) : (

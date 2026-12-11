@@ -78,6 +78,13 @@ export const revokeTemporaryShare = (childId, shareId) =>
     { method: 'DELETE' },
   );
 
+export const resumeTemporaryShare = (token) =>
+  request(`${PUBLIC}/resume`, {
+    method: 'POST',
+    body: { token },
+    publicAccess: true,
+  });
+
 export const authenticateTemporaryShare = (token, pin) =>
   request(`${PUBLIC}/pin`, {
     method: 'POST',

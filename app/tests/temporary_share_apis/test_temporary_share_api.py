@@ -73,7 +73,10 @@ class TestTemporaryShareAPI(TestCase):
 
         created = datetime.fromisoformat(link["created_at"])
         expires = datetime.fromisoformat(link["expires_at"])
-        assert abs((expires - created) - timedelta(hours=24)) < timedelta(seconds=5)
+        expected = (created.astimezone(config.TIMEZONE) + timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        assert expires == expected
 
         async with AsyncClient(
             transport=ASGITransport(app=app),
@@ -140,6 +143,8 @@ class TestTemporaryShareAPI(TestCase):
                 params={"share_id": link["share_id"]},
             )
             assert response.json()["items"][0]["is_taken"] is False
+            assert response.json()["items"][0]["checked_at"] is None
+            assert response.json()["items"][0]["checked_by_label"] is None
 
             for taken in (True, False):
                 response = await client.put(
@@ -172,12 +177,17 @@ class TestTemporaryShareAPI(TestCase):
             transport=ASGITransport(app=app),
             base_url=BASE_URL,
         ) as client:
-            for _ in range(5):
+            for attempt in range(5):
                 response = await authenticate(client, {**link, "pin": wrong_pin})
-                assert response.status_code == 401
+                assert response.status_code == (429 if attempt == 4 else 401)
 
             response = await authenticate(client, link)
             assert response.status_code == 429
+
+        response = await send("GET", path, headers=headers)
+        assert response.status_code == 200
+        locked = next(item for item in response.json() if item["share_id"] == link["share_id"])
+        assert locked["pin_locked"] is True
 
     async def test_max_active_links(self):
         headers, path, payload, _, _, _ = await prepare()
@@ -311,3 +321,56 @@ class TestTemporaryShareAPI(TestCase):
 
             assert len(logs) == 1
             assert logs[0].is_taken is True
+            assert logs[0].checked_by_guardian_id is not None
+            assert logs[0].checked_by_label is None
+            assert logs[0].checked_by_share_id is None
+
+    async def test_resume_same_browser(self):
+        headers, path, payload, _, _, _ = await prepare()
+        link = await create_link(headers, path, payload)
+        body = {"token": link["share_url"].split("#", 1)[1]}
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url=BASE_URL,
+        ) as client:
+            response = await client.post(f"{PUBLIC}/resume", json=body)
+            assert response.status_code == 200
+            assert response.json()["authenticated"] is False
+
+            response = await authenticate(client, link)
+            assert response.status_code == 200
+
+            response = await client.post(f"{PUBLIC}/resume", json=body)
+            assert response.status_code == 200
+            assert response.json()["authenticated"] is True
+            assert response.json()["share_id"] == link["share_id"]
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url=BASE_URL,
+        ) as other:
+            response = await other.post(f"{PUBLIC}/resume", json=body)
+            assert response.status_code == 409
+
+    async def test_resume_revoked_link(self):
+        headers, path, payload, _, _, _ = await prepare()
+        link = await create_link(headers, path, payload)
+        body = {"token": link["share_url"].split("#", 1)[1]}
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url=BASE_URL,
+        ) as client:
+            response = await authenticate(client, link)
+            assert response.status_code == 200
+
+            response = await send(
+                "DELETE",
+                f"{path}/{link['share_id']}",
+                headers=headers,
+            )
+            assert response.status_code == 204
+
+            response = await client.post(f"{PUBLIC}/resume", json=body)
+            assert response.status_code == 410
