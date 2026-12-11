@@ -7,7 +7,8 @@
     ... --cache /tmp/kdca.json   # 받은 공식 병명·문서 본문을 저장해 두고 다시 쓴다 (심평원 API가 느릴 때)
 
 흐름
-  1) 심평원 질병정보서비스(질병명칭/코드조회)로 코드마다 공식 질병명을 받는다 (HIRA_DISEASE_API_KEY)
+  1) 코드마다 공식 질병명: 심평원 상병마스터(app/data/kcd_master.csv)에 있으면 그 대표 병명,
+     없으면 심평원 질병정보서비스(질병명칭/코드조회)로 받는다 (HIRA_DISEASE_API_KEY. API는 한 번에 7-15초)
   2) 국가건강정보포털 공개 목록(673개) 문서 본문을 질병관리청 건강정보 API(키가 없으면 공개 웹 페이지)로 받는다
   3) 후보: 제목에 공식 병명·쉬운 병명의 낱말이 든 문서 + 요약문·정의·개요에 그 병을 설명하는 문장('변비는 …')이 있는 문서
   4) 검수 질문 4개를 공식 자료로 답해 판정 초안을 만든다 (judge). 답마다 근거가 된 원문을 검수 시트에 적는다
@@ -51,6 +52,7 @@ from app.core import config  # noqa: E402
 from app.services.guide.kdca_doc_map import MAP_PATH, KdcaDoc  # noqa: E402
 from app.services.guide.kdca_home_care import KDCA_VIEW_URL, doc_items, sentences  # noqa: E402
 from app.services.guide.mfds_drug_info_api import decoded  # noqa: E402
+from app.services.kcd_master import load_master  # noqa: E402
 
 CODE_TABLE = ROOT / "frontend/src/data/diseaseCodes.js"
 KDCA_LIST_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoMain.do"
@@ -599,6 +601,7 @@ def main() -> None:
     if args.cache and args.cache.exists():
         cache |= json.loads(args.cache.read_text(encoding="utf-8"))
     drafts = []
+    master = load_master()
     try:
         with httpx.Client(timeout=30) as client:
             docs = kdca_documents(client)
@@ -607,7 +610,8 @@ def main() -> None:
             fetch_bodies(client, list(docs), cache["docs"])
             for code, easy in table.items():
                 if code not in cache["names"]:
-                    cache["names"][code] = hira_name(client, code)
+                    entry = master.get(code)
+                    cache["names"][code] = entry.name_ko if entry else hira_name(client, code)
                 official = cache["names"][code]
                 cands = candidates((easy, official), docs)
                 fetch_bodies(client, [sn for sn, _ in cands], cache["docs"])
