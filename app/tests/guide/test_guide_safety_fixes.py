@@ -4,6 +4,7 @@
 """
 
 import json
+import re
 
 import pytest
 
@@ -663,10 +664,14 @@ def test_restated_taboo_and_storage_only_sentences_are_dropped():
 
 
 def test_long_taboo_is_always_split_into_the_same_number_of_sentences():
-    conds = [f"조건{i}이 길게 적힌 경우의 아주 긴 금기 항목 설명" for i in range(6)]
+    # 아주 긴 금기(>SPLIT_LONG자)만 나눈다. 110자 기준을 300자로 올려 조건 수를 늘림 (기존 기대값의 뜻은 같음)
+    conds = [f"조건{i}이 길게 적힌 경우의 아주 긴 금기 항목 설명이 계속 이어지는 문장" for i in range(10)]
     for keep_len in (0, 1, 2):  # LLM 문장 수가 달라도
         chunks = tn.render_chunks(conds, True, min(lf.TABOO_SLOTS, lf.MAX_CAUTIONS - keep_len))
         assert len(chunks) == 2
+        assert chunks[0].startswith("다음 경우에는") and chunks[1].startswith(
+            "다음 경우에도"
+        )  # 같은 머리말을 두 번 쓰지 않음
 
 
 def test_pharmacist_check_follows_rules_not_llm(monkeypatch):
@@ -1110,3 +1115,452 @@ def test_allergy_rule_keeps_reference_sentences():
     assert keep_reference_sentences({"medications": [{"medication_id": 2, "cautions": ["a"]}]}, {2: ["a"]}, {}) == {
         "medications": [{"medication_id": 2, "cautions": ["a"]}]
     }
+
+
+# ------------------------------------------------------------ fallback 가이드의 금기·중단 문장 (#162 '남아 있는 문제' 후속)
+def _llm_down(s, u):
+    from app.services.guide.llm_client import LLMCallError
+
+    raise LLMCallError("timeout")
+
+
+def test_fallback_guide_keeps_reviewed_taboo_and_stop_sentences():
+    """LLM 답이 없어도 검수 문서의 금기 문장이 주의 칸에 붙는다 (전에는 약봉투 주의만 남아 비어 있었다)."""
+    guide = generate_guide(_CHILD, _RX, [_MED], call_llm=_llm_down)
+    assert guide["status"] == "fallback"
+    card = guide["medications"][0]
+    assert any("세팔로스포린" in c and "먹이지 않아요" in c for c in card["cautions"])
+    assert len(card["cautions"]) <= 4
+    # fallback은 그대로 모든 약 약사 확인, 먹이는 방법은 기본 문장
+    assert card["pharmacist_check"]["needed"] is True
+    assert card["how_to_give"] == ["처방전과 약봉투에 적힌 대로 먹이거나 사용하세요."]
+
+
+def test_fallback_guide_keeps_pharmacy_caution_after_code_sentences():
+    med = {**_MED, "pharmacy_caution": "다른 감기약과 같이 먹이지 마세요."}
+    card = generate_guide(_CHILD, _RX, [med], call_llm=_llm_down)["medications"][0]
+    assert any("세팔로스포린" in c for c in card["cautions"])
+    assert any("다른 감기약" in c for c in card["cautions"])  # 약봉투 주의는 빠지지 않는다 (4칸 넘으면 이어 붙임)
+
+
+def test_fallback_safety_does_not_touch_ok_guide_or_failed_fix(monkeypatch):
+    ok = {"status": "ok", "medications": [{"medication_id": 41, "cautions": ["a"]}]}
+    assert lf.fallback_safety_cautions(ok, _CHILD, _RX, [_MED], {}, set()) is ok
+
+    def broken(*a, **k):
+        raise KeyError("boom")
+
+    monkeypatch.setattr(lf, "fix_llm_answer", broken)
+    fb = {"status": "fallback", "medications": [{"medication_id": 41, "cautions": ["a"]}]}
+    out = lf.fallback_safety_cautions(fb, _CHILD, _RX, [_MED], {}, set())
+    # 보정이 실패하면 확인하지 못했다는 문장을 맨 앞에, 원래 문장은 그대로 (원본 가이드는 바꾸지 않음)
+    assert out["medications"][0]["cautions"] == [lf.FIX_FAILED_CAUTION, "a"] and fb["medications"][0]["cautions"] == [
+        "a"
+    ]
+
+
+# ------------------------------------------------------------ 자살 경고: 참고자료(800자 요약)에 없어도 허가 원문 경고 칸에 있으면
+def test_warn_slot_reads_permit_warning_when_reference_lacks_it(monkeypatch):
+    monkeypatch.setattr(
+        tn, "permit_sections", lambda med: {"warning": "1) 자살 충동 및 행동이 보고되었으므로 관찰한다."}
+    )
+    g = _guide(["졸릴 수 있어요."])
+    fg.warn_slot(g, {1: "요약에는 자살 낱말이 없음"}, {1: {"medication_id": 1, "name": "가상정"}})
+    assert g["medications"][0]["cautions"][0] == fg.WARN_SUICIDE
+
+
+def test_warn_slot_ignores_suicide_outside_warning_and_mismatched_product(monkeypatch):
+    # 부작용 칸에만 있는 '자살'은 경고로 보지 않는다
+    monkeypatch.setattr(tn, "permit_sections", lambda med: {"side_effects": "드물게 자살 사고"})
+    g = _guide(["졸릴 수 있어요."])
+    fg.warn_slot(g, {1: ""}, {1: {"medication_id": 1, "name": "가상정"}})
+    assert fg.WARN_SUICIDE not in g["medications"][0]["cautions"]
+    # 이름·보험코드가 다른 제품이면 원문을 보지 않는다
+    from app.services.guide import permit_ingredient_index as pii
+
+    monkeypatch.setattr(tn, "permit_sections", lambda med: {"warning": "자살 충동"})
+    monkeypatch.setattr(pii, "is_code_name_mismatch", lambda med, permit=None: True)
+    g = _guide(["졸릴 수 있어요."])
+    fg.warn_slot(g, {1: ""}, {1: {"medication_id": 1, "name": "가상정"}})
+    assert fg.WARN_SUICIDE not in g["medications"][0]["cautions"]
+
+
+def test_fallback_multi_drug_with_unknown_drug_keeps_each_card():
+    """여러 약 + 공식 정보 없는 약: 아는 약만 코드 문장이 붙고, 모르는 약은 지어내지 않는다 (모두 약사 확인)."""
+    unknown = {**_MED, "medication_id": 42, "name": "가상튼튼시럽", "pharmacy_caution": "식후에 먹이세요."}
+    guide = generate_guide(_CHILD, _RX, [_MED, unknown], call_llm=_llm_down)
+    known, other = guide["medications"]
+    assert any("세팔로스포린" in c for c in known["cautions"])
+    assert (
+        other["cautions"] == [lf.NO_OFFICIAL_CAUTION, lf.no_official_common_safety(), "식후에 먹이세요."]
+        and other["common_side_effects"] == []
+    )
+    assert known["pharmacist_check"]["needed"] and other["pharmacist_check"]["needed"]
+
+
+def test_fallback_fix_failure_is_isolated_per_drug(monkeypatch):
+    """한 번에 보정하다 실패하면 약마다 다시 한다: 실패한 약만 그대로, 다른 약에는 안전 문장이 붙는다."""
+    real = lf.fix_llm_answer
+
+    def flaky(raw, child, rx, meds, refs, guessed):
+        if len(raw["medications"]) > 1 or raw["medications"][0]["medication_id"] == 42:
+            raise KeyError("boom")
+        return real(raw, child, rx, meds, refs, guessed)
+
+    monkeypatch.setattr(lf, "fix_llm_answer", flaky)
+    other = {**_MED, "medication_id": 42, "pharmacy_caution": "식후에 먹이세요."}
+    guide = generate_guide(_CHILD, _RX, [_MED, other], call_llm=_llm_down)
+    ok, failed = guide["medications"]
+    assert any("세팔로스포린" in c for c in ok["cautions"])
+    assert failed["cautions"] == [lf.FIX_FAILED_CAUTION, "식후에 먹이세요."] and failed["pharmacist_check"]["needed"]
+
+
+def test_fallback_join_over_four_keeps_every_sentence_verbatim():
+    code = ["가 금기예요.", "나 있으면 먹이지 않아요.", "다 생기면 멈추고 상담해요.", "라 끝까지 먹여요."]
+    fb = {"status": "fallback", "medications": [{"medication_id": 41, "cautions": ["약봉투: 식후 30분."]}]}
+    import app.services.guide.llm_answer_fixes as mod
+
+    orig = mod.fix_llm_answer
+    try:
+        mod.fix_llm_answer = lambda raw, *a: {"medications": [{"medication_id": 41, "cautions": code}]}
+        out = mod.fallback_safety_cautions(fb, _CHILD, _RX, [_MED], {}, set())
+    finally:
+        mod.fix_llm_answer = orig
+    cau = out["medications"][0]["cautions"]
+    assert len(cau) == 4 and cau[:3] == code[:3]
+    joined = " ".join(cau)
+    assert all(s in joined for s in [*code, "약봉투: 식후 30분."])  # 문장을 고치거나 버리지 않고 이어 붙이기만
+
+
+def test_warn_slot_ignores_family_history_screening_sentence(monkeypatch):
+    # ADHD 약 경고의 '자살, 양극성 장애와 우울의 가족력' 확인 문장은 환자 자살 경고가 아니다
+    monkeypatch.setattr(
+        tn,
+        "permit_sections",
+        lambda med: {"warning": "이러한 스크리닝에는 자살, 양극성 장애와 우울의 가족력을 포함한다."},
+    )
+    g = _guide(["졸릴 수 있어요."])
+    fg.warn_slot(g, {1: ""}, {1: {"medication_id": 1, "name": "가상정"}})
+    assert fg.WARN_SUICIDE not in g["medications"][0]["cautions"]
+
+
+def test_warn_slot_drops_only_pure_restatement_of_fixed_warning(monkeypatch):
+    monkeypatch.setattr(tn, "permit_sections", lambda med: {"warning": "자살 충동 및 행동의 위험"})
+    extra = "우울감이 계속 나빠지거나 극단적인 생각이 들면 약 복용을 멈추지 말고 바로 의사와 상의해요."
+    g = _guide(["복용 중 기분이나 행동 변화가 있으면 바로 의사에게 알려 주세요. 졸릴 수 있어요.", extra])
+    fg.warn_slot(g, {1: ""}, {1: {"medication_id": 1, "name": "가상정"}})
+    cau = g["medications"][0]["cautions"]
+    assert cau[0] == fg.WARN_SUICIDE
+    assert "졸릴 수 있어요." in cau and extra in cau  # 다른 문장·더 알려 주는 문장은 남는다
+    assert not any("기분이나 행동 변화가 있으면 바로 의사에게" in c for c in cau)  # 같은 말만 하는 문장만 빠진다
+
+
+def _llm_answer(cautions, side_effects, mids=(41, 42)):
+    def call(system, user):
+        return {
+            "summary": "약 안내",
+            "medications": [
+                {
+                    "medication_id": mid,
+                    "purpose": "기침을 돕는 약",
+                    "how_to_give": ["처방대로 먹여요."],
+                    "cautions": list(cautions),
+                    "common_side_effects": list(side_effects),
+                    "storage": None,
+                    "pharmacist_check_needed": False,
+                    "pharmacist_check_reason": None,
+                }
+                for mid in mids
+            ],
+            "home_care_picks": [],
+        }
+
+    return call
+
+
+_UNKNOWN = {**_MED, "medication_id": 42, "name": "가상튼튼시럽", "insurance_code": None}
+_GUESS = ["가래가 아주 많거나 심한 간 질환이 있으면 먹이지 마세요.", "졸릴 수 있어요."]
+
+
+def test_no_official_reference_drops_llm_own_knowledge_and_keeps_official_drug():
+    """공식 정보가 없는 약: LLM이 지어낸 금기·부작용은 빠지고 공식 정보 없음 문장 + 약사 확인. 공식 정보가 있는 약은 그대로."""
+    guide = generate_guide(_CHILD, _RX, [_MED, _UNKNOWN], call_llm=_llm_answer(_GUESS, ["졸림"]))
+    known, other = guide["medications"]
+    assert other["cautions"][:2] == [lf.NO_OFFICIAL_CAUTION, lf.no_official_common_safety()]
+    assert not any("간 질환" in c or "졸릴" in c for c in other["cautions"])
+    assert other["common_side_effects"] == [] and other["pharmacist_check"]["needed"]
+    assert any("세팔로스포린" in c for c in known["cautions"])
+    assert lf.NO_OFFICIAL_CAUTION not in known["cautions"]
+
+
+def test_no_official_reference_keeps_pharmacy_bag_caution_sentence():
+    refs = {42: "약국 안내(약봉투): [진해거담제] 기침약 / 주의: 흔들어 복용 / 보관: 실온보관"}
+    out = {
+        "medications": [
+            {
+                "medication_id": 42,
+                "cautions": ["먹이기 전에 흔들어 복용하세요. 간 질환이 있으면 먹이지 마세요."],
+                "common_side_effects": ["졸림"],
+            }
+        ]
+    }
+    lf._limit_without_official(out, refs)
+    assert out["medications"][0]["cautions"] == [
+        lf.NO_OFFICIAL_CAUTION,
+        lf.no_official_common_safety(),
+        "먹이기 전에 흔들어 복용하세요.",
+    ]
+    assert out["medications"][0]["common_side_effects"] == []
+
+
+def test_failed_official_lookup_is_treated_like_no_reference(monkeypatch):
+    """식약처 조회 실패·타임아웃·결과 없음은 모두 참고자료가 비는 같은 경로로 온다."""
+    from app.services.guide import service as svc
+
+    real = svc.references_and_guessed_ids
+
+    def failed(meds, *_):
+        refs, guessed = real(meds)
+        return {k: v for k, v in refs.items() if k != 41}, guessed
+
+    monkeypatch.setattr(svc, "references_and_guessed_ids", failed)
+    guide = generate_guide(_CHILD, _RX, [_MED], call_llm=_llm_answer(_GUESS, ["설사"], mids=(41,)))
+    card = guide["medications"][0]
+    assert (
+        card["cautions"][:2] == [lf.NO_OFFICIAL_CAUTION, lf.no_official_common_safety()]
+        and card["common_side_effects"] == []
+    )
+    assert card["pharmacist_check"]["needed"]
+
+
+def test_fallback_unreviewed_drug_gets_general_stop_from_permit(monkeypatch):
+    """fallback 미검수 약: 허가 '중단 조건' 번호 항목을 원문 낱말로 한 문장. 기간 조건은 넣지 않는다(따로 처리)."""
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+
+    stop = (
+        "3. 다음과 같은 경우 이 약의 복용을 즉각 중지하고 의사, 약사와 상의할 것.: 1) 소화기계 : 복부팽만감, 구토, 변비 등 "
+        "2) 피부 : 두드러기, 발진 및 혈관 부종 등의 알레르기 증상 3) 복용한지 7일이 지나도 증상이 개선되지 않는 경우"
+    )
+    monkeypatch.setattr(tn, "permit_sections", lambda med: {"stop_signs": stop})
+    refs = {41: f"{UNREVIEWED_HEADER} 발췌] 효능: 설사"}
+    sent = lf._fallback_general_stop(41, ["소아는 먹이지 않아요."], [_MED], refs)
+    assert sent.startswith(
+        "복부팽만감, 구토, 변비 등, 두드러기, 발진 및 혈관 부종 등의 알레르기 증상이 나타나는 경우에는 바로"
+    )
+    assert "7일" not in sent
+    assert lf._fallback_general_stop(41, ["설사가 심하면 멈추고 상담해요."], [_MED], refs) is None  # 이미 멈추기 문장
+    assert lf._fallback_general_stop(41, [], [_MED], {41: "[출처: 검수 문서]"}) is None  # 검수 문서 약은 검수 문장
+
+
+def test_unreviewed_permit_age_taboo_applies_to_child(monkeypatch):
+    """미검수 약 허가 '투여 금기'의 나이 항목('3) 2세 미만 영아')에 아이가 걸리면 검수 문서 나이 금기와 같게:
+    주의 맨 앞 문장 + 약사 확인 이유. LLM이 말하지 않아도 빠지지 않는다 (저장 답 재생: 뮤테란 8개월 50장 중 19장 누락)."""
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+
+    taboo = "1) 이 약 또는 이 약의 구성성분에 과민반응 환자 2) 위·십이지장궤양 환자 3) 2세 미만 영아"
+    monkeypatch.setattr(tn, "full_contraindication", lambda med: taboo)
+    sent = lf._permit_age_taboo(f"투여 금기: {taboo}", 18, [], {"dosage_form": "SYRUP"}, True)
+    assert sent is not None and sent.limit == "2세"
+    assert sent.sentence == "허가정보상 2세 미만에게는 먹이지 않는 약이에요."
+    assert lf._permit_age_taboo(f"투여 금기: {taboo}", 30, [], {"dosage_form": "SYRUP"}, True) is None  # 나이 해당 없음
+    ext = lf._permit_age_taboo(f"투여 금기: {taboo}", 18, [], {"dosage_form": "CREAM"}, False)
+    assert ext is not None and "쓰지 않는" in ext.sentence
+    assert lf._permit_age_taboo(f"{UNREVIEWED_HEADER} 발췌] 효능: 가래", 18, [], {}, True) is None  # 금기 칸 없음
+
+
+def test_code_name_mismatch_reason_survives_80_char_trim():
+    """불일치 안내가 '공식 정보 없음'·'자동 설명 실패' 같은 다른 이유와 겹쳐도 80자 줄임에서 빠지지 않는다."""
+    from app.services.guide import service as svc
+
+    joined = svc._join_reasons(
+        [svc.NO_OFFICIAL_REFERENCE_REASON_SHORT, "자동 설명을 만들지 못했어요", svc.CODE_NAME_MISMATCH_REASON]
+    )
+    assert "약 이름과 보험코드가 서로 다른" in joined and len(joined) <= svc.REASON_MAX
+    assert svc._is_code_reason(svc.CODE_NAME_MISMATCH_REASON)
+    assert svc._shorter_forms(svc.CODE_NAME_MISMATCH_REASON)[-1] == svc.CODE_NAME_MISMATCH_REASON_SHORT
+
+
+def test_no_official_how_to_give_keeps_only_prescription_or_bag_supported_tips():
+    """공식 정보가 없는 약: 약별 사용 요령(입 헹구기·흔들기·코 풀기)은 처방 용법·약봉투 글에 있을 때만 남긴다."""
+    out = {
+        "medications": [
+            {
+                "medication_id": 1,
+                "how_to_give": [
+                    "아침과 저녁에 흡입하고, 흡입 후 입을 헹궈요.",
+                    "분무 전에 코를 가볍게 풀어 주세요.",
+                    "먹기 전에 병을 잘 흔들어 주세요.",
+                    "흡입기 사용법을 보호자가 함께 확인해 주세요.",
+                ],
+                "cautions": [],
+            }
+        ]
+    }
+    lf._limit_without_official(out, {1: ""}, {1: "아침·저녁 2회 흡입 후 입 헹굼"})
+    assert out["medications"][0]["how_to_give"] == [
+        "아침과 저녁에 흡입하고, 흡입 후 입을 헹궈요.",
+        "흡입기 사용법을 보호자가 함께 확인해 주세요.",
+    ]
+    out["medications"][0]["how_to_give"] = ["먹기 전에 병을 잘 흔들어 주세요."]
+    lf._limit_without_official(out, {1: "약국 안내(약봉투): [진해거담제] 기침약 / 주의: 흔들어 복용"}, {1: ""})
+    assert out["medications"][0]["how_to_give"] == ["먹기 전에 병을 잘 흔들어 주세요."]  # 약봉투 근거
+
+
+def test_other_product_doc_must_match_body_site():
+    """같은 성분 다른 제품 문서라도 쓰는 곳(눈·귀·코)이 다르면 쓰지 않는다: 눈약에 귀약 문서('귀에만 넣고')가 붙던 문제."""
+    from app.services.guide.drug_reference import DrugRefIndex, site_of
+
+    assert site_of("점안액 타리비드점안액") == "눈" and site_of("연고 타리비드안연고") == "눈"
+    assert site_of("이용액 에펙신이용액") == "귀" and site_of("나잘스프레이") == "코"
+    assert site_of("정제 오구멘틴정") is None
+    ear = {"key": "에펙신이용액", "dosage_forms": ["이용액"]}
+    eye = {"key": "크라비트점안액", "dosage_forms": ["점안액"]}
+    med = {"name": "타리비드안연고", "dosage_form": "연고", "route": "외용"}
+    assert not DrugRefIndex._route_ok(ear, med)
+    assert DrugRefIndex._route_ok(eye, med)
+    assert DrugRefIndex._route_ok({"key": "어떤연고", "dosage_forms": ["연고"]}, med)  # 쓰는 곳 모름 → 막지 않음
+
+
+def test_no_official_caution_reuses_disclaimer_common_safety_sentence():
+    """공식 정보가 없는 약 카드의 공통 안전 문장은 가이드 고지문 문구 그대로 (복용 중단 지시·새 조건 없음), 안내 다음 칸."""
+    from app.services.guide import generator
+
+    text = lf.no_official_common_safety()
+    assert text == "아이 상태가 걱정되면 바로 진료를 받으세요." and text in generator.DISCLAIMER
+    assert not re.search(r"멈추|중단|그만", text)
+    out = {"medications": [{"medication_id": 1, "cautions": ["가래가 많으면 먹이지 마세요."], "how_to_give": []}]}
+    lf._limit_without_official(out, {1: "약국 안내(약봉투): [진해거담제] 기침약 / 주의: 1번 2번 3번 4번 5번"}, {1: ""})
+    assert out["medications"][0]["cautions"][:2] == [lf.NO_OFFICIAL_CAUTION, text]
+
+
+def test_nasal_spray_is_not_linked_to_inhaler_doc():
+    """코 분무제(점비액)와 입으로 들이마시는 흡입제는 쓰는 곳이 달라 서로의 문서를 쓰지 않는다. 흡입제끼리는 그대로."""
+    from app.services.guide import drug_reference as dr
+
+    assert dr.site_of("점비액 나리타점비액") == "코"
+    assert dr.site_of("터부헬러 풀미코트터부헬러200㎍/dose") == "폐"
+    assert dr.site_of("액제 풀미칸분무용현탁액") == "폐"
+    assert dr.site_of("나잘스프레이 나조넥스나잘스프레이") == "코"
+    inhaler = {"dosage_forms": ["터부헬러"], "key": "풀미코트터부헬러200㎍/dose"}
+    assert not dr.DrugRefIndex._route_ok(inhaler, {"name": "나리타점비액", "dosage_form": "점비액"})
+    assert dr.DrugRefIndex._route_ok(inhaler, {"name": "풀미칸분무용현탁액", "dosage_form": "흡입제"})
+    assert dr.DrugRefIndex._route_ok(inhaler, {"name": "풀미코트터부헬러", "dosage_form": None})
+
+
+def _permit_index(rows):
+    from app.services.guide import permit_ingredient_index as pi
+
+    return pi, pi.PermitIngredientIndex(
+        [pi.PermitItem(seq, name, frozenset(ings), tuple(codes)) for seq, name, ings, codes in rows]
+    )
+
+
+def test_brand_only_name_with_unrelated_insurance_code_is_mismatch():
+    """이름에 성분 낱말이 없어도 허가 품목 상표로 성분이 정해지고 보험코드 품목과 성분이 무관하면 불일치 (당뇨약 정보 연결 방지)."""
+    pi, idx = _permit_index(
+        [
+            ("1", "후코날캡슐50밀리그램(플루코나졸)", {"플루코나졸"}, ["111"]),
+            ("2", "글리시타메트엑스알서방정50/500밀리그램", {"시타글립틴", "메트포르민"}, ["222"]),
+        ]
+    )
+    assert idx.lookup({"name": "후코날캡슐", "insurance_code": "222"})[2] == pi.CODE_NAME_MISMATCH
+    assert idx.lookup({"name": "후코날캡슐50밀리그램", "insurance_code": "111"})[2] == "code"
+
+
+def test_same_brand_other_strength_name_with_own_code_is_not_mismatch():
+    """이름이 같은 상표·같은 성분의 다른 함량 품목과 먼저 맞아도 보험코드 품목이 그 상표면 정상 처방 (불일치 아님)."""
+    pi, idx = _permit_index(
+        [
+            ("1", "스로펜정(이부프로펜) 수출명:Korus Ibuprofen Tab.", {"이부프로펜"}, ["111"]),
+            ("2", "스로펜정400mg(이부프로펜)(수출용)", {"이부프로펜"}, []),
+            ("3", "프레졸(에이액)", {"에이액"}, ["333"]),
+            ("4", "프레졸(비)액(탄산수소나트륨)", {"탄산수소나트륨"}, ["444"]),
+        ]
+    )
+    assert idx.lookup({"name": "스로펜정", "insurance_code": "111"})[2] == "code"
+    # 같은 이름의 성분이 다른 제품은 그대로 불일치
+    assert idx.lookup({"name": "프레졸", "insurance_code": "444"})[2] == pi.CODE_NAME_MISMATCH
+
+
+# ---------------------------------------------------------------- 공통 출력 처리 (전체 약 공통 규칙)
+def test_medium_taboo_list_stays_one_block():
+    """110~300자 금기 목록은 한 블록: 같은 머리말이 두 번 나오고 주의 칸을 하나 더 차지하던 문제 (개선본 9/27장)."""
+    conds = [f"조건{i}이 있는 경우" for i in range(12)]
+    one = tn.render(conds, True)
+    assert 110 < len(one) <= tn.SPLIT_LONG
+    assert tn.render_chunks(conds, True, 2) == [one]
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("상처 또는 점막부위", "상처 또는 점막부위"),  # 사람이 아닌 부위 항목도 버리지 않음
+        ("넓은 부위(체표면적의 10% 이상)", "넓은 부위(체표면적의 10% 이상)"),
+        ("소아", "소아인 경우"),  # 나이 숫자 없는 대상 항목
+        ("신생아 및 미숙아", "신생아 및 미숙아인 경우"),
+        (
+            "크롬 친화 세포종 환자: 심각한 고혈압을 유발할 수 있으므로 사용해서는 안된다.",
+            "크롬 친화 세포종이 있는 경우",
+        ),
+        ("녹내장 환자(항콜린 작용에 의해 안(눈)압이 상승되어 녹내장이 악화될 수 있다)", "녹내장이 있는 경우"),
+        (
+            "프로락틴분비종양 환자(프로락틴선종)(항도파민 작용에 의해 프로락틴 분비가 촉진될 수 있다.)",
+            "프로락틴분비종양이 있는 경우(프로락틴선종)",
+        ),
+        ("울혈성 심부전 환자 (NYHA II - IV)", "울혈성 심부전이 있는 경우(NYHA II - IV)"),
+    ],
+)
+def test_taboo_items_that_were_dropped_are_now_kept(text, want):
+    assert tn._condition(text, "정") == want
+
+
+def test_colon_tail_with_more_condition_is_not_cut():
+    """콜론 뒤가 조건(중단 후 14일 이내 등)을 더 말하면 자르지 않는다: 잘린 조건으로 LLM의 '끊은 뒤 14일' 문장이 지워지던 회귀."""
+    t = "MAO 저해제를 투여 중인 환자 : 이 약과 MAO 저해제를 병용투여하거나 이 약 투여 중단 후 14일 이내에 MAO저해제를 투여하는 것은 금기"
+    assert tn._condition(t, "정") != "MAO 저해제를 투여 중인 경우"
+
+
+def test_taboo_explanation_and_reference_parens_still_dropped():
+    assert tn._condition("중등도 ~ 중증의 간장애 환자(11. 기타항 참조)", "정") == "중등도 ~ 중증의 간장애가 있는 경우"
+    assert (
+        tn._condition("신부전 환자(크레아티닌 청소율 <30 mL/min)", "정")
+        == "신부전(크레아티닌 청소율 <30 mL/min)이 있는 경우"
+    )
+
+
+def test_combined_use_term_is_not_doubled():
+    from app.services.guide import final_guards as fg
+
+    g = {"medications": [{"cautions": ["QTc 간격을 지연시키는 약물을 병용투여중인 경우에는 이 약을 먹이지 마세요."]}]}
+    fg.plain_terms(g)
+    c = g["medications"][0]["cautions"][0]
+    assert "함께 사용 투여" not in c and "함께 사용 중인" in c
+
+
+def test_frequency_found_through_permit_spelling(monkeypatch):
+    """LLM 쉬운 말('졸림')과 원문 표기('졸음 0.8')가 달라도 빈도를 찾는다: 1% 미만이면 '드물게' 문장으로."""
+    permit = "1 % 미만으로 보고된 이상반응 신경계 졸음 0.8 두통 0.6 소화기계 구강건조증 1.7"
+    monkeypatch.setattr(lf, "_permit_text", lambda med: permit)
+    assert lf.side_effect_frequency(permit, "졸림") == "rare_only"
+    out = {"medications": [_card(se=["졸림"], cautions=["열이 나면 진료받아요."])]}
+    lf._fix_side_effects(out, {1: UNREVIEWED_HEADER}, {1: {"name": "x"}}, set())
+    card = out["medications"][0]
+    assert card["common_side_effects"] == []
+    assert card["cautions"][-1] == "드물게 나타날 수 있는 증상: 졸림"
+    assert not any("얼마나 흔한지" in c for c in card["cautions"])
+
+
+def test_listed_side_effect_note_does_not_claim_missing_frequency(monkeypatch):
+    """원문에 빈도 표기가 있는데 그 증상의 빈도를 못 짚으면 '적혀 있지 않아요'라고 하지 않는다. 빈도 표기가 아예 없을 때만 그 문장."""
+    monkeypatch.setattr(lf, "_permit_text", lambda med: "흔하게: 두통. 그 밖에 보고된 증상: 구갈")
+    out = {"medications": [_card(se=["입마름"], cautions=[])]}
+    lf._fix_side_effects(out, {1: UNREVIEWED_HEADER}, {1: {"name": "x"}}, set())
+    assert out["medications"][0]["cautions"] == ["허가정보에 적힌 부작용: 입마름"]
+
+
+def test_code_name_mismatch_caution_states_real_reason():
+    out = {"medications": [_card(1, cautions=["지어낸 금기예요."]), _card(2, cautions=["지어낸 금기예요."])]}
+    lf._limit_without_official(out, {1: "", 2: ""}, {}, {1})
+    assert out["medications"][0]["cautions"][0] == lf.CODE_NAME_MISMATCH_CAUTION
+    assert "찾지 못해" not in out["medications"][0]["cautions"][0]
+    assert out["medications"][1]["cautions"][0] == lf.NO_OFFICIAL_CAUTION

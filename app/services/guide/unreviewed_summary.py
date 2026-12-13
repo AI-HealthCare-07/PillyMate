@@ -388,5 +388,11 @@ def summarize_trace(src: Any, same_product: bool, serious_first: bool = True) ->
     return tr
 
 
-def summarize(src: Any, same_product: bool) -> str:
-    return summarize_trace(src, same_product).text
+def summarize(src: Any, same_product: bool, child: Any = None) -> str:
+    from app.services.guide.important_info_selection import display_name, select  # 이 모듈을 쓰므로 늦게 불러온다
+
+    ur = _ur()
+    head = f"{ur.UNREVIEWED_HEADER} 발췌{' + e약은요' if src.easy else ''}, 품목 {display_name(src.doc.item_name)}]"
+    if not same_product:
+        head += " (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인)"
+    return select(src, same_product, head, ur.UNREVIEWED_MAX_CHARS, child).text

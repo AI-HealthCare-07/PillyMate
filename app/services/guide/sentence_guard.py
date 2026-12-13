@@ -1,0 +1,227 @@
+"""주의·먹이는 방법 칸을 문장 단위로 다루는 공통 규칙. 특정 약 이름은 쓰지 않는다.
+
+후처리 단계들이 칸(여러 문장)을 통째로 버리거나, 문장 하나만 빼서 생기던 문제를 한곳에서 막는다.
+keep_safety     칸에서 뺄 문장이 있을 때, 그 문장과 그 문장에 기대는 문장만 빼고 같은 칸의 다른 안전 정보는 남긴다.
+keep_clauses    근거 없는 요령이 든 문장에서 그 절만 빼고, 같은 문장에 이어 쓴 다른 안내('물을 충분히 마시고')는 남긴다.
+as_condition    아이 정보에 없는 질환을 '있으므로'라고 단정한 말을 '있으면'으로 되돌린다 ('신장 질환' → '신부전이 있으므로').
+drop_orphans    앞 문장이 빠졌는데 '이런 증상이 있으면 …'처럼 앞 문장을 가리키는 LLM 문장만 남았으면 뺀다.
+drop_meta       보호자에게 하는 말이 아니라 작성 지시·자료에 대한 말('…는 말 대신', '이 조건은 적용하지 않아요')과,
+                나이만 보고 약이 맞다고 판단하는 말('이 아이 나이에 맞는 약이에요')을 뺀다.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from typing import Any
+
+from app.services.guide import taboo_notice as tn
+
+# 앞 문장을 가리켜야 뜻이 통하는 문장 첫머리
+REFERS_BACK = re.compile(
+    r"^(?:이런|이러한|그런|그러한|이때|그때|이럴|그럴|이렇게|그러면|(?:이|그|해당)\s*(?:경우|증상|반응|때|상태|문제)(?![가-힣]*\s*없))"
+)
+SAFETY_ACTION = re.compile(r"멈추|멈춰|중단|중지|진료|응급|병원|119")
+_WHEN = re.compile(r"(?:면|거나|때|때는|때에는|경우|경우에는)(?:\s|,)")
+# 나이 조건에 기대는 말이 있으면 혼자서 뜻이 통한다고 보지 않는다
+_AGE_TALK = re.compile(r"이 아이|나이|연령|해당|이 기준|이 조건|\d+\s*(?:세|살|개월)")
+_NOT_THIS_CHILD = re.compile(
+    r"^(?:하지만\s*)?이 아이(?:는|에게는)\s*[^,.]{0,20}해당(?:하지|되지|사항이)\s*(?:않|없)(?:지만|으니|으므로|으나|고),?\s+"
+)
+
+
+_CONTRAST = re.compile(r"^(?:다만|하지만|그러나|그래도|단),?\s+")  # 앞 문장이 빠지면 이을 말이 없다
+
+
+def _n(text: str) -> str:
+    return re.sub(r"[\W_]", "", text or "")
+
+
+def stands_alone(sentence: str) -> bool:
+    """앞뒤 문장 없이도 뜻이 통하는 안전 문장인가 (증상·상황 → 멈추기·진료, 또는 쓰지 말라는 문장)."""
+    if REFERS_BACK.match(sentence) or _AGE_TALK.search(sentence):
+        return False
+    return bool(_WHEN.search(sentence) and SAFETY_ACTION.search(sentence)) or bool(tn.TABOO_FORM.search(sentence))
+
+
+# 무엇을 확인하라는지 앞 문장이 있어야 아는 말 ('먹이기 전에 꼭 확인해 주세요', '반드시 약사와 상의해요')
+_ASK_ONLY = re.compile(r"(?:확인|상의|상담|문의|물어|알려|알리)[^.]{0,14}\.?$")
+# 몸에 생기는 일이나 쓰는 방법의 위험을 말하는 문장. 증상 → 행동 꼴이 아니어도 안전 정보다
+_RISK = re.compile(
+    r"영향|위험|부작용|생길 수|나타날 수|나타나기 쉬|생기기 쉬|늘 수|커질 수|강해질 수|약해질 수|얇아|억제|흡수"
+)
+
+
+def _keeps_meaning(sentence: str) -> bool:
+    """뺀 문장이 없어도 뜻이 남는 문장인가: 혼자 읽히는 안전 문장이거나, 앞 문장을 가리키지 않고 위험을 말하는 문장."""
+    if stands_alone(sentence):
+        return True
+    leans = REFERS_BACK.match(sentence) or _AGE_TALK.search(sentence) or _ASK_ONLY.search(sentence)
+    return not leans and bool(_RISK.search(sentence))
+
+
+def keep_safety(cell: str, bad: Callable[[str], bool]) -> str:
+    """bad인 문장이 없으면 칸 그대로. 있으면 그 문장과 그 문장에 기대는 문장을 빼고 나머지 안전 정보를 남긴다 (없으면 '')."""
+    sents = tn.sentences(cell)
+    if not any(bad(s) for s in sents):
+        return cell
+    rest = (_CONTRAST.sub("", _NOT_THIS_CHILD.sub("", s)) for s in sents if not bad(s))
+    return " ".join(s for s in rest if _keeps_meaning(s))
+
+
+# '…먹고, …' / '…말고 …'로 이은 절. '먹고 나서'처럼 한 동작을 말하는 곳에서는 나누지 않는다
+_CLAUSE = re.compile(r"(?<=고)(?<!연고),?\s+(?!나서|나면|난|있|싶|나[^가-힣])")
+# 어느 약에나 쓰는 말. 이것만 겹쳐서는 공식 안내와 같은 내용이라고 볼 수 없다
+_COMMON = re.compile(
+    r"^(?:먹|마시|마셔|복용|사용|투여|바르|발라|넣|약[을은이]|이약|아이|소아|환자|보호자|경우|함께|주세|마세|해요|하고|있|없|않|때|뒤|후|전|정해|처방|그대로|바로|꼭|잘)"
+)
+
+
+def grounded(clause: str, official: str) -> bool:
+    """이 안내의 알맹이 낱말(둘 이상) 3분의 2 이상이 공식 글의 한 문장 안에 있는가."""
+    words = {w[:2] for w in re.findall(r"[가-힣]{2,}", clause) if not _COMMON.match(w)}
+    return len(words) >= 2 and any(
+        sum(w in s for w in words) * 3 >= len(words) * 2 for s in re.split(r"(?<=다)\.\s*|\n", official)
+    )
+
+
+def _polite(stem: str) -> str | None:
+    """'…물과 함께 먹' → '…물과 함께 먹어요'. 규칙대로 바꿀 수 없으면 None (지어내지 않음)."""
+    if stem.endswith("말"):
+        return stem[:-1] + "마세요"
+    if stem.endswith("바르"):
+        return stem[:-2] + "발라요"
+    code = ord(stem[-1]) - 0xAC00 if stem else -1
+    if not 0 <= code < 11172 or stem[-1] == "르":
+        return None
+    lead, vowel, final = code // 588, code % 588 // 28, code % 28
+    if final:
+        return stem + ("아요" if vowel in (0, 8) else "어요")
+    if stem[-1] == "하":
+        return stem[:-1] + "해요"
+    if stem[-1] == "주":
+        return stem + "세요"
+    joined = {20: 6, 8: 9, 13: 14, 0: 0, 4: 4, 1: 1, 5: 5, 6: 6}.get(vowel)  # ㅣ→ㅕ, ㅗ→ㅘ, ㅜ→ㅝ
+    return None if joined is None else stem[:-1] + chr(0xAC00 + lead * 588 + joined * 28) + "요"
+
+
+def keep_clauses(sentence: str, bad: Callable[[str], bool], official: str) -> str:
+    """bad인 절만 빼고 공식 글에 근거가 있는 절을 남긴다. 나눌 수 없거나 남는 절에 근거가 없으면 ''."""
+    if not bad(sentence):
+        return sentence
+    parts = _CLAUSE.split(sentence.strip())
+    good = [p for p in parts if not bad(p) and grounded(p, official)]
+    if len(parts) < 2 or not good:
+        return ""
+    if good[-1] is not parts[-1]:
+        end = _polite(good[-1][:-1])
+        if not end:
+            return ""
+        good[-1] = end + "."
+    return ", ".join(good)
+
+
+# '신부전이 있으므로', '천식이 있으니'처럼 이 아이에게 그 병이 있다고 단정하는 말
+_HAS_DISEASE = re.compile(
+    r"(?P<name>[가-힣]*(?:부전|질환|장애|증후군|불내증|불내성|궤양|간염|신염|천식|뇌전증|간질|당뇨병?|고혈압|심장병|결핍증?))"
+    r"(?P<note>\s?\([^()]*\))?(?P<josa>이|가)\s?있(?:으므로|으니|는데|어서|기 때문에)(?=[\s,])"
+)
+
+
+def as_condition(text: str, patient: str) -> str:
+    """아이 정보(증상·병명 메모)에 글자 그대로 없는 질환을 단정하면 조건으로 되돌린다. 병 이름끼리 같은지는 판단하지 않는다."""
+    known = _n(patient)
+
+    def fix(m: re.Match[str]) -> str:
+        return m[0] if _n(m["name"]) in known else f"{m['name']}{m['note'] or ''}{m['josa']} 있으면"
+
+    return _HAS_DISEASE.sub(fix, text)
+
+
+def keep_safety_all(cautions: list[str], bad: Callable[[str], bool]) -> list[str]:
+    return [x for c in cautions if (x := keep_safety(c, bad))]
+
+
+def llm_predecessors(answer: Any) -> dict[Any, dict[str, str]]:
+    """LLM 원답에서 앞 문장을 가리키는 문장 → 같은 칸의 바로 앞 문장 (약마다)."""
+    out: dict[Any, dict[str, str]] = {}
+    if isinstance(answer, str):
+        try:
+            answer = json.loads(answer)
+        except json.JSONDecodeError:
+            return out
+    for card in (answer.get("medications") if isinstance(answer, dict) else None) or []:
+        if not isinstance(card, dict):
+            continue
+        for field in ("how_to_give", "cautions"):
+            for cell in card.get(field) or []:
+                sents = tn.sentences(cell) if isinstance(cell, str) else []
+                for before, s in zip(sents, sents[1:], strict=False):
+                    if REFERS_BACK.match(s):
+                        out.setdefault(card.get("medication_id"), {})[_n(s)] = before
+    return out
+
+
+def _same(a: str, b: str) -> bool:
+    """후처리가 낱말을 조금 바꿨어도 같은 문장인가 (글자쌍 절반 이상)."""
+    x, y = _n(a), _n(b)
+    pairs = {x[i : i + 2] for i in range(len(x) - 1)}
+    return bool(pairs) and sum(p in y for p in pairs) / len(pairs) >= 0.5
+
+
+def drop_orphans(guide: dict[str, Any], before: dict[Any, dict[str, str]]) -> None:
+    """LLM이 쓴 앞 문장이 바로 앞에 없으면 그 문장을 가리키는 문장을 뺀다. 먹이는 방법 칸은 비우지 않는다."""
+    for card in guide.get("medications") or []:
+        known = before.get(card.get("medication_id")) or {}
+        if not known:
+            continue
+        for field in ("how_to_give", "cautions"):
+            cells = []
+            for cell in card.get(field) or []:
+                kept: list[str] = []
+                for s in tn.sentences(cell):
+                    need = known.get(_n(s))
+                    if need is None or (kept and _same(need, kept[-1])):
+                        kept.append(s)
+                if kept:
+                    cells.append(" ".join(kept))
+            if cells or field == "cautions":
+                card[field] = cells
+
+
+# '1정씩 먹는다는 말 대신, 아침에 먹어요' → '아침에 먹어요'
+_INSTEAD = re.compile(r"^[^.]*?(?:말|표현|문장|문구)\s*대신(?:에)?,?\s*")
+# 문장 속 괄호로 붙은 작성 메모 '(이 문장은 용량 숫자를 빼고 씁니다)'
+_NOTE = re.compile(r"\s*\(\s*※?\s*이\s*(?:문장|표현|문구)(?:은|는|을|를)\s[^()]*\)")
+_ACCORDING = re.compile(r"^참[고조]\s*(?:자료|정보)에\s*(?:따라|따르면),?\s*")
+_META = re.compile(
+    r"이\s*(?:문장|조건|항목|규칙|문구)(?:은|는)\s[^.]*(?:적용|해당|쓰지|넣지|않|없)|나이와는?\s*(?:관계|상관)없는\s*내용"
+)
+# 허가 용법의 나이 범위를 보고 '맞는 약'이라고 판단하는 말 (확인해 달라는 말은 아님)
+_FITS = re.compile(
+    r"(?:이\s*아이|아이)[^.]{0,20}(?:에게|나이에|연령에)\s*맞는\s*(?:약|나이|연령|용량)(?:이에요|입니다|이라|이니)"
+    r"|^이\s*아이는\s*해당(?:하지|되지)\s*않(?:으니|으므로|아)\s*처방(?:대로|받은)"
+    r"|이\s*아이는\s*(?:해당\s*(?:나이|연령)|만?\s*\d+\s*(?:세|살|개월))[^.]{0,12}(?:이니|이므로|이라)\s*처방"
+)
+
+
+def clean_meta(text: str) -> str:
+    out = []
+    for s in tn.sentences(_NOTE.sub("", text)):
+        if _META.search(s) or _FITS.search(s):
+            continue
+        s = _ACCORDING.sub("", _INSTEAD.sub("", s)).strip()
+        if s:
+            out.append(s)
+    return " ".join(out)
+
+
+def drop_meta(guide: dict[str, Any], how_fallback: Callable[[dict[str, Any]], str]) -> None:
+    for card in guide.get("medications") or []:
+        for field in ("how_to_give", "cautions"):
+            items = card.get(field) or []
+            out = [x if "“" in x else clean_meta(x) for x in items]  # 허가 원문 인용은 건드리지 않는다
+            out = [x for x in out if x]
+            if out != items:
+                card[field] = out or ([how_fallback(card)] if field == "how_to_give" else [])

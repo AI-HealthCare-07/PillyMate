@@ -333,10 +333,29 @@ class PermitIngredientIndex:
             ]
             if in_name and by_code and lacking:
                 return None, [], CODE_NAME_MISMATCH
+            # 이름에 성분 낱말이 없어도 허가 색인의 상표(이름 끝부분 일치·같은 상표)로 후보가 정해지고 후보들의 성분이 모두
+            # 같으면 그 성분과 비교한다: '후코날캡슐50밀리그램'(플루코나졸) + 당뇨약 보험코드가 당뇨약 정보로 연결되던 문제
+            # (허가 품목 전수 자동 검증, 성분이 다른 보험코드 7,665건 중 17건). 이름 유사도가 아니라 허가 품목 이름으로 정해진
+            # 성분이고, 성분이 서로 관련 있으면(염·복합제 일부) 막지 않는다.
+            if not in_name and by_code:
+                brand, _, how = self._lookup_by_partial_name(med, med.get("name") or "", key, [], "none")
+                if how in ("contains", "stem") and brand and not _ingredients_related(brand, by_code):
+                    return None, [], CODE_NAME_MISMATCH
             return None
         if {it.item_seq for it in code_items} & {it.item_seq for it in name_items}:
             return None
         by_code, by_name = _agreed(code_items), _agreed(name_items)
+        # 같은 상표·같은 성분의 다른 함량 품목과 이름이 먼저 맞은 경우('스로펜정' → '스로펜정400mg', 보험코드는 '스로펜정'):
+        # 보험코드가 그 상표의 정확한 품목을 정해 주는 정상 처방이라 불일치로 보지 않는다 (허가 품목 전수 자동 검증에서
+        # 자기 보험코드로 처방한 20,235건 중 40건이 불일치로 판정되던 문제).
+        stem = brand_stem(med.get("name") or "")
+        if (
+            by_code
+            and by_code == by_name
+            and stem
+            and all(brand_stem(_PERMIT_NAME_TAIL.split(it.item_name, maxsplit=1)[0]) == stem for it in code_items)
+        ):
+            return None
         ingredients = by_code if by_code and by_code == by_name else None
         return ingredients, [], CODE_NAME_MISMATCH
 
@@ -381,6 +400,10 @@ _GREEK = {"β": "베타", "α": "알파", "γ": "감마"}
 
 def _usable_in_name(key: str) -> bool:
     return not _HERBAL_FORMULA.search(key) and not re.search(r"\d|%", key)
+
+
+# 허가 품목 이름 뒤에 붙는 수출명·중복 표기·괄호 (상표 비교 전에 뗀다): '스로펜정(이부프로펜) 수출명:…', '히알산점안액…, 히알산…'
+_PERMIT_NAME_TAIL = re.compile(r"[(<,]|수출명")
 
 
 def _ingredients_related(a: IngredientSet, b: IngredientSet) -> bool:

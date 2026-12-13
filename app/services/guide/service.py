@@ -20,8 +20,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.services.diagnosis_code_names import diagnosis_code_names
+from app.services.guide import sentence_guard as sg
 from app.services.guide.allergy_class_label import CLASS_UNCHECKED_WHY, apply_label_followups
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
+from app.services.guide.combination_notice import REASON as COMBINATION_REASON
+from app.services.guide.combination_notice import apply_prescribed_combinations
 from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.final_guards import apply_final_guards
 from app.services.guide.generator import (
@@ -38,7 +41,8 @@ from app.services.guide.generator import (
     load,
     prepare_child,
 )
-from app.services.guide.llm_answer_fixes import fix_llm_answer, keep_reference_sentences
+from app.services.guide.important_info_selection import ChildInfo
+from app.services.guide.llm_answer_fixes import fallback_safety_cautions, fix_llm_answer, keep_reference_sentences
 from app.services.guide.merge import INGREDIENT_RULES, NAME_PREFIX_ONLY_WORDS, ingredient_of
 from app.services.guide.permit_ingredient_index import (
     default_permit_index,
@@ -341,13 +345,14 @@ def generate_guide(
     meds = [normalize_medication(m) for m in medications]
     guessed_ids: set[int] = set()  # 넘겨받은 references는 어떻게 찾았는지 모르므로 부른 쪽을 믿는다
     if references is None:  # 넘겨받은 게 없으면 약 정보 파일에서 찾는다 (RAG, GUIDE-004)
-        references, guessed_ids = references_and_guessed_ids(meds)
+        references, guessed_ids = references_and_guessed_ids(meds, _child_info(child, prescription))
     meds = fill_missing_ingredients(meds, references, guessed_ids)
     allergies = allergy_list(child.get("allergies"))
     # 계란·페닐케톤뇨증·과당불내성처럼 식약처 허가정보(첨가제·허가 문장)로 확인하는 알레르기가 있으면 약마다 허가정보를 붙인다
     meds = attach_allergy_facts(meds, allergies)
     answer_llm, confirmed = call_llm, medications
     fix_failed: list[Exception] = []
+    predecessors: dict[Any, dict[str, str]] = {}  # LLM 답에서 앞 문장을 가리키는 문장과 그 앞 문장
 
     def call_llm_with_fixes(system: str, user: str) -> Any:
         # LLM 답의 약 카드 칸을 운영 후처리 전에 코드로 고친다 (핵심 문장·먹이는 방법·약사 확인 조건·금기·부작용 빈도)
@@ -356,6 +361,8 @@ def generate_guide(
         if fix_failed:
             raise GuideFixError("안전 보정이 이미 실패해 LLM을 다시 부르지 않아요") from fix_failed[0]
         answer = answer_llm(system, user)
+        predecessors.clear()
+        predecessors.update(sg.llm_predecessors(answer))
         try:
             return fix_llm_answer(answer, child, prescription, confirmed, references, guessed_ids)
         except Exception as e:
@@ -374,6 +381,8 @@ def generate_guide(
         record=record if record is not None else record_of(prescription),
         llm_label=llm_label,
     )
+    # fallback 가이드에도 코드가 확정하는 금기·중단 문장을 붙인다 (LLM 답이 없으면 fix_llm_answer를 거치지 않았다)
+    guide = fallback_safety_cautions(guide, child, prescription, confirmed, references, guessed_ids)
     guide = drop_unsupported_storage(drop_unsupported_form_tips(guide, meds, references), meds, references)
     # 처방 제품이 정해졌고 보관 근거가 허가 원문이면 보관 칸을 원문 조건 문장으로 (LLM이 바꿔 쓴 보관 뜻을 쓰지 않음)
     guide = apply_permit_storage(guide, meds, references)
@@ -413,11 +422,14 @@ def generate_guide(
     guide = keep_reference_sentences(guide, before_allergy, references)
     # 계열 알레르기 규칙이 안 건 약: 판단할 수 없는 알레르기 LLM 문장 정리, 처방 메모 기저질환의 허가 문장 연결
     guide = apply_label_followups(guide, set(code_cautions), allergies, meds, prescription)
+    # 함께 처방된 약이 허가 원문의 병용 금기에 적혀 있으면 어떤 조합인지 두 카드에 알린다 (combination_notice)
+    combined = apply_prescribed_combinations(guide, meds, set(code_cautions) | set(dur_alerts) | set(label_taboos))
+    guide = require_pharmacist_check(guide, set(combined), COMBINATION_REASON)
     # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     guide = finalize_pharmacist_reasons(fix_internal_field_names(guide))
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
-    return apply_final_guards(guide, meds, references)
+    return apply_final_guards(guide, meds, references, predecessors)
 
 
 # how_to_give에서 근거를 확인할 제형 요령: (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다)
@@ -429,33 +441,40 @@ FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]]
     # 이미 물에 탄 건조시럽(mL로 먹는 현탁 시럽)에 '가루를 물에 개어'가 붙던 문제. 가루약(산제)은 기본 요령이라 둔다
     (("개어", "개서"), ("개어", "개서"), frozenset({"산제"})),
     (("계량",), ("계량",), frozenset()),  # 계량컵·계량스푼·계량 도구
-    (("흔들어", "흔든"), ("흔들", "흔든"), frozenset()),
+    (("흔들어", "흔든", "흔들지"), ("흔들", "흔든"), frozenset()),
     (("닿지 않",), ("닿지",), frozenset({"점안액"})),  # 안약의 '용기 끝이 눈에 닿지 않게'만 기본 요령
     (("눌러", "누르"), ("눌러", "누르", "누른"), frozenset()),  # 귀약을 넣고 귀 입구 누르기 등
     (("당겨", "당기"), ("당겨", "당기"), frozenset()),  # 귓바퀴 당기기
     (("기울", "옆으로 눕", "눕혀", "누워", "위로 향하게"), ("기울", "눕", "누워", "향하게"), frozenset()),
+    # '먹인 뒤 바로 눕히지 말고 앉혀 두세요' (안약을 넣을 때 눕히는 자세는 아님)
+    (("눕히지", "눕히기보다", "눕지", "앉아 있", "앉혀"), ("눕", "누워", "앉"), frozenset()),
 ]
 
 
 def drop_unsupported_form_tips(
     guide: dict[str, Any], medications: list[dict[str, Any]], references: dict[int, str]
 ) -> dict[str, Any]:
-    """how_to_give에서 reference·usage에 근거가 없는 제형 요령 문장을 뺀다. 문장이 하나도 안 남으면 그대로 둔다."""
-    usage = {
-        m["medication_id"]: " ".join(str(m.get(k) or "") for k in ("usage", "pharmacy_caution")) for m in medications
-    }
+    """how_to_give에서 reference·usage에 근거가 없는 제형 요령을 절 단위로 뺀다. 문장이 하나도 안 남으면 그대로 둔다."""
+    from app.services.guide.taboo_notice import permit_sections
+
+    by_id = {m["medication_id"]: m for m in medications}
+    usage = {mid: " ".join(str(m.get(k) or "") for k in ("usage", "pharmacy_caution")) for mid, m in by_id.items()}
     for card in guide.get("medications", []):
         mid = card.get("medication_id")
         evidence = f"{references.get(mid, '')} {usage.get(mid, '')}"
+        # 참고자료는 허가 원문을 줄인 글이라, 줄이면서 빠진 안내는 원문에서 한 번 더 찾는다
+        permit = " ".join(v for k, v in permit_sections(by_id.get(mid, {})).items() if k != "_seq" and v)
+        official = f"{evidence} {permit}"
         form = card.get("dosage_form")
-        kept = [
-            s
-            for s in card.get("how_to_give") or []
-            if not any(
+
+        def unsupported(s: str, evidence: str = evidence, permit: str = permit, form: Any = form) -> bool:
+            return any(
                 any(w in s for w in words) and not any(e in evidence for e in proof) and form not in forms
                 for words, proof, forms in FORM_TIP_EVIDENCE
-            )
-        ]
+            ) and not sg.grounded(s, permit)
+
+        # 근거 없는 요령이 든 절만 뺀다. 같은 문장에 이어 쓴 공식 안내('물을 충분히 마시고')는 남긴다 (sentence_guard)
+        kept = [x for s in card.get("how_to_give") or [] if (x := sg.keep_clauses(s, unsupported, official))]
         if kept:
             card["how_to_give"] = kept
     return guide
@@ -731,6 +750,8 @@ def _shorter_forms(reason: str) -> list[str]:
         return [reason, AS_NEEDED_LIMIT_REASON_SHORT]
     # 머리말 없는 고정 코드 이유도 짧은 모양을 둔다: 참고자료 없음 + 계열 알레르기 둘 + 필요할 때 먹는 약이 겹치면
     # '세팔로스포린, 베타락탐 알레르기'처럼 상태(금기)가 빠졌다 (S11 후속 남은 문제)
+    if reason == CODE_NAME_MISMATCH_REASON:  # 다른 이유와 겹쳐도 불일치 안내가 먼저 빠지지 않게
+        return [reason, CODE_NAME_MISMATCH_REASON_SHORT]
     if reason in (NO_OFFICIAL_REFERENCE_REASON, NO_OFFICIAL_REFERENCE_REASON_SHORT):
         return list(dict.fromkeys([reason, NO_OFFICIAL_REFERENCE_REASON_SHORT, NO_OFFICIAL_REFERENCE_REASON_TINY]))
     m = _REASON_HEAD.fullmatch(reason)
@@ -843,7 +864,8 @@ def _fit_every(parts: list[str]) -> str | None:
 
 # 코드가 붙이는 이유의 시작 (간격·최대 횟수, 공식 정보 없음, 허가·DUR 연령 금기)
 _CODE_REASON_START = re.compile(
-    r"(?:필요할 때 먹이는 간격|먹이는 간격·하루 최대 횟수|(?:이 약의 )?공식 정보\(연령 금기 등\)|허가사항상 \S+ 미만|식약처 DUR)"
+    r"(?:필요할 때 먹이는 간격|먹이는 간격·하루 최대 횟수|(?:이 약의 )?공식 정보\(연령 금기 등\)|허가사항상 \S+ 미만|식약처 DUR"
+    r"|(?:처방전의 )?약 이름과 보험코드가 서로 다른)"
 )
 
 
@@ -873,13 +895,14 @@ def drop_inapplicable_age_conditions(guide: dict[str, Any], age_months: int) -> 
     """주의·약사 확인 이유에서 이 아이 나이에 맞지 않는 나이 조건('1세 미만 영아는…', '10세 이상은…' — 2살 아이)을 뺀다.
 
     프롬프트로 막아도 LLM이 reference의 나이 조건을 그대로 옮겨서 코드로 거른다. 해당하는 조건은 그대로 둔다.
-    주의는 항목을 통째로 뺀다 — 한 문장만 빼면 '아이 나이가 이 기준에 해당하는지…'처럼 뒷문장이 혼자 남는다.
+    주의는 그 문장과 거기에 기대는 문장('아이 나이가 이 기준에 해당하는지…')을 함께 빼고, 같은 항목에 함께 쓴
+    혼자서도 뜻이 통하는 안전 문장('눈 충혈이 계속되면 멈추고 상의')은 남긴다 (sentence_guard.keep_safety).
     약사 확인 이유도 같은 이유로, 이유(REASON_SEP로 나눈 하나) 안에 맞지 않는 문장이 있으면 그 이유를 통째로 뺀다.
     다른 이유(알레르기 규칙 등)는 남기고, 남는 이유가 없으면 약사 확인을 끈다
     (전에는 '복용 방법을 약사에게 한 번 확인해 주세요'를 대신 넣어 이유 없는 확인이 남았다).
     """
     for card in guide.get("medications", []):
-        card["cautions"] = [c for c in card.get("cautions") or [] if _all_applicable(c, age_months)]
+        card["cautions"] = sg.keep_safety_all(card.get("cautions") or [], lambda s: not _all_applicable(s, age_months))
         _filter_reasons(card, lambda p: _all_applicable(p, age_months))
     return guide
 
@@ -921,7 +944,7 @@ def drop_prescribed_conditions(guide: dict[str, Any]) -> dict[str, Any]:
     나이 조건이 없는 '다른 약을 먹고 있으면 의사·약사와 상의' 같은 문장은 남긴다. DUR 연령 금기는 이 뒤에 따로 붙는다.
     """
     for card in guide.get("medications", []):
-        card["cautions"] = [c for c in card.get("cautions") or [] if not _otc_age_condition(c)]
+        card["cautions"] = sg.keep_safety_all(card.get("cautions") or [], _otc_age_condition)
         _filter_reasons(card, lambda p: not _otc_age_condition(p))
     return guide
 
@@ -1209,7 +1232,7 @@ def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_
         fixed = cautions.get(card.get("medication_id"))
         if not fixed:
             continue
-        others = [c for c in card.get("cautions") or [] if "알레르기" not in c and not any(a in c for a in words)]
+        others = sg.keep_safety_all(card.get("cautions") or [], lambda s: "알레르기" in s or any(a in s for a in words))
         card["cautions"] = _put_first(fixed, others)
     for sec in (guide.get("home_care") or {}).get("sections") or []:
         for item in sec.get("items") or []:
@@ -1246,6 +1269,7 @@ def require_pharmacist_check(
 CODE_NAME_MISMATCH_REASON = (
     "처방전의 약 이름과 보험코드가 서로 다른 제품을 가리켜요. 어떤 약인지 약사에게 확인해 주세요."
 )
+CODE_NAME_MISMATCH_REASON_SHORT = "약 이름과 보험코드가 서로 다른 제품이에요"  # 다른 이유와 함께 80자에 넣을 때
 
 
 # 80자 이내, 화면에 그대로 나온다. 외용약 카드에서는 fix_external_wording이 '사용하기 전에'로 바꾼다.
@@ -1327,7 +1351,7 @@ def require_check_without_official_reference(guide: dict[str, Any], medication_i
 
 # reference 안의 'DUR 연령 금기' 칸. 다음 칸 이름(예: ' 투여 금기:') 앞까지가 그 칸이다.
 _DUR_FIELD = re.compile(
-    r"연령 금기\(DUR\): (.*?)(?= (?:투여 금기|소아|경고|주의\(e약은요\)|보관|흔한 부작용|이상반응): |$)"
+    r"연령 금기\(DUR\): (.*?)(?= (?:투여 금기|소아|중단 조건|경고|주의\(e약은요\)|보관|사용 주의|흔한 부작용|이상반응): |$)"
 )
 _UNDER_AGE = re.compile(r"(\d+)\s*(세|개월)\s*미만")
 DUR_AGE_REASON = "식약처 DUR에 {limit} 미만 연령 금기가 있어요. 복용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내. 외용약은 '사용하기 전에'로 바뀜
@@ -1432,7 +1456,15 @@ def references_for(medications: list[dict[str, Any]]) -> dict[int, str]:
     return references_and_guessed_ids(medications)[0]
 
 
-def references_and_guessed_ids(medications: list[dict[str, Any]]) -> tuple[dict[int, str], set[int]]:
+def _child_info(child: dict[str, Any], prescription: dict[str, Any]) -> ChildInfo:
+    """참고자료 문장을 고를 때 쓰는 아이 나이·알레르기 (LLM에 보내는 값은 그대로다)."""
+    age = prepare_child(child, prescription.get("prescription_date"))["age_months"]
+    return ChildInfo(age, tuple(allergy_list(child.get("allergies"))))
+
+
+def references_and_guessed_ids(
+    medications: list[dict[str, Any]], child: ChildInfo | None = None
+) -> tuple[dict[int, str], set[int]]:
     """references_for와 같은 요약 + 이름이 비슷해서(퍼지) 붙었고 같은 제품인지 확인되지 않은 문서의 약 id.
 
     퍼지 문서는 다른 약일 수 있어서, 그 문서의 성분으로 약 성분을 채우지 않는다 (fill_missing_ingredients, 리뷰 2026-12-03).
@@ -1441,5 +1473,5 @@ def references_and_guessed_ids(medications: list[dict[str, Any]]) -> tuple[dict[
     guessed = {m.medication_id for m in matches if m.method == "fuzzy" and not m.same_product}
     missing = [m for m in medications if m["medication_id"] not in refs]
     if missing:
-        refs.update(unreviewed_references(missing))
+        refs.update(unreviewed_references(missing, child=child))
     return with_pharmacy_references(refs, medications), guessed

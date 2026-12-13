@@ -205,15 +205,17 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def summarize_unreviewed(src: UnreviewedSources, same_product: bool) -> str:
+def summarize_unreviewed(src: UnreviewedSources, same_product: bool, child: Any = None) -> str:
     """원문 묶음 → reference 요약. e약은요(쉬운 말)가 있으면 그 문장을 먼저 쓴다.
+
+    child: 아이 나이·알레르기(important_info_selection.ChildInfo). 있으면 해당하는 문장을 먼저 고른다.
 
     same_product가 아니면(같은 성분의 다른 제품) 제품마다 다른 보관법은 넣지 않는다 (drug_reference.summarize와 같게).
     칸 고르기·중단 조건 칸·문장 단위 자르기는 unreviewed_summary에 있다.
     """
     from app.services.guide.unreviewed_summary import summarize
 
-    return summarize(src, same_product)
+    return summarize(src, same_product, child)
 
 
 def is_unreviewed(reference: str | None) -> bool:
@@ -284,7 +286,9 @@ def lookup_enabled() -> bool:
 Target = tuple[dict[str, Any], PermitItem, bool]  # (처방 약, 근거 품목, 처방된 그 제품인지)
 
 
-def _use_prefetched(targets: list[Target], prefetched: PrefetchedSources) -> tuple[dict[int, str], list[Target]]:
+def _use_prefetched(
+    targets: list[Target], prefetched: PrefetchedSources, child: Any = None
+) -> tuple[dict[int, str], list[Target]]:
     """미리 받은 파일에 있는 품목은 바로 요약하고, 파일에 없는 것만 API로 찾을 목록에 남긴다."""
     refs: dict[int, str] = {}
     to_fetch: list[Target] = []
@@ -293,7 +297,7 @@ def _use_prefetched(targets: list[Target], prefetched: PrefetchedSources) -> tup
         if not known:
             to_fetch.append((m, item, same))
         elif src:
-            refs[m["medication_id"]] = summarize_unreviewed(src, same)
+            refs[m["medication_id"]] = summarize_unreviewed(src, same, child)
     return refs, to_fetch
 
 
@@ -303,6 +307,7 @@ def unreviewed_references(
     fetch: FetchSources | None = None,
     budget_seconds: float = LOOKUP_BUDGET_SECONDS,
     prefetched: PrefetchedSources | None = None,
+    child: Any = None,
 ) -> dict[int, str]:
     """{medication_id: 검수 전 요약}. 찾은 약만 들어간다. fetch·prefetched는 테스트용(기본은 식약처 API·PREFETCHED_PATH).
 
@@ -315,7 +320,7 @@ def unreviewed_references(
         return {}
     permit = permit or default_permit_index()
     targets = [(m, *target_item(m, permit)) for m in medications]
-    refs, to_fetch = _use_prefetched([(m, item, same) for m, item, same in targets if item], prefetched)
+    refs, to_fetch = _use_prefetched([(m, item, same) for m, item, same in targets if item], prefetched, child)
     if not to_fetch or fetch is None:
         return refs
 
@@ -334,5 +339,5 @@ def unreviewed_references(
             logger.exception("검수 전 약 정보 만들기 실패: %s", m.get("name"))
             continue
         if src:
-            refs[m["medication_id"]] = summarize_unreviewed(src, same)
+            refs[m["medication_id"]] = summarize_unreviewed(src, same, child)
     return refs

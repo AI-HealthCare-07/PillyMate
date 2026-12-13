@@ -75,7 +75,7 @@ def test_generate_guide_skips_fuzzy_unconfirmed_document(monkeypatch):
     }
     monkeypatch.setattr(service, "build_references_with_report", lambda meds: ({1: ibu_ref, 2: ibu_ref, 3: ibu_ref},
                                                                             list(matches.values())))  # fmt: skip
-    monkeypatch.setattr(service, "unreviewed_references", lambda meds: {})
+    monkeypatch.setattr(service, "unreviewed_references", lambda meds, **_: {})
     meds = [{"medication_id": i, "name": f"모르는약{i}", "dose_per_time": 5, "unit": "mL", "daily_count": 3,
              "total_days": 5, "route": "ORAL", "dosage_form": "시럽", "usage": "1일 3회"} for i in (1, 2, 3)]  # fmt: skip
     rx = {"prescription_id": 1, "prescription_date": "2026-12-03", "diagnosis_user_input": "감기"}

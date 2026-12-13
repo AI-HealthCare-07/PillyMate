@@ -6,8 +6,9 @@ skip_guard  정해진 시간에 먹는 약(as_needed 아님)의 복용법·주�
             문장('빼먹어도 다음 번에 두 배로 먹이지 마세요', '끊어도 괜찮지 않아요')은 남긴다.
             '두 배로 먹여요·먹여도 돼요'(한 번에 두 번 분량)는 모든 약에서 뺀다. 먹이는 방법 칸이 비면 확인된 처방 숫자 문장,
             없으면 숫자 없는 HOW_FALLBACK (빼낸 문장은 되살리지 않음).
-warn_slot   LLM이 받은 참고자료에 '자살'(허가 경고: 기분·행동 변화)이 있는데 주의 칸에 자살·자해 안내가 없으면 고정 문장 1개를
-            tn.fit으로 맨 앞에 (4칸을 넘으면 끝 문장을 이어 붙임, 버리지 않음).
+warn_slot   LLM이 받은 참고자료나 처방 제품의 허가 원문 '경고' 칸에 '자살'(기분·행동 변화)이 있는데 주의 칸에 자살·자해 안내가
+            없으면 고정 문장 1개를 tn.fit으로 맨 앞에 (4칸을 넘으면 끝 문장을 이어 붙임, 버리지 않음).
+            참고자료는 800자 요약이라 허가 경고에만 있는 약이 빠지던 것을 원문 경고 칸으로 함께 본다 (#162 남은 문제 후속).
 stop_slot   (제안 38) 식약처 원문 경로 약의 허가 '중단 조건'에 쇼크·아나필락시스·호흡곤란 같은 중대한 반응 항목이 있는데
             주의 칸에 그 증상과 '멈추기' 문장이 없으면, 허가 항목(조건 부분)을 넣은 중단 문장을 맨 앞에 넣는다.
             '면역계 : …'·'피부 및 피하조직 : …' 같은 몸 부위 분류 제목은 빼고 증상만 쓴다.
@@ -32,6 +33,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.services.guide import sentence_guard as sg
 from app.services.guide import taboo_notice as tn
 from app.services.guide.unreviewed_summary import SERIOUS_REACTION
 
@@ -60,6 +62,8 @@ PROHIBIT_AFTER = re.compile(
 CLAUSE_END = re.compile(r"[,;]|(?<=[고며])\s")
 # 일반 '행동'·'기분' 낱말만으로는 이 경고가 있다고 보지 않음 (PR #152 추가 리뷰)
 SUICIDE_COVERED = re.compile(r"자살|자해")
+# 허가 경고 칸에서 환자의 자살 충동·행동 경고로 보는 말. '자살, 양극성 장애와 우울의 가족력'(병력 확인 문장)은 아니다
+PERMIT_SUICIDE = re.compile(r"자살\s*(?:충동|행동|성향|사고|생각|시도|관념|경향|위험)")
 # 코드로 만든 문장(허가 원문 인용 아님), 약사·의사 검토 전
 WARN_SUICIDE = (
     "기분이나 행동이 평소와 달라지면(우울해하거나 불안해함, 자해·자살에 관한 말 등) 바로 의사에게 알려 주세요."
@@ -135,15 +139,58 @@ def skip_guard(guide: dict[str, Any], meds: dict[int, dict[str, Any]]) -> None:
                 c[fld] = out
 
 
-def warn_slot(guide: dict[str, Any], refs: dict[int, str]) -> None:
+def _permit_warns_suicide(med: dict[str, Any] | None) -> bool:
+    """처방 제품(같은 제품 → 허가 후보 순)의 허가 원문 '경고' 칸에 '자살'이 있는지. 원문이 없으면 False."""
+    if not med:
+        return False
+    try:
+        from app.services.guide.permit_ingredient_index import is_code_name_mismatch
+
+        if is_code_name_mismatch(med):  # 이름과 보험코드가 다른 제품: 어느 제품 원문인지 정할 수 없다 (S11)
+            return False
+        return bool(PERMIT_SUICIDE.search(str(tn.permit_sections(med).get("warning") or "")))
+    except Exception:  # noqa: BLE001 — 원문 색인을 못 읽으면 참고자료 기준만 쓴다
+        return False
+
+
+def warn_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[str, Any]] | None = None) -> None:
     """허가 경고에 '자살'이 있는 약: 주의 칸에 자살·자해 안내가 없으면 고정 문장을 맨 앞에 넣는다.
     4칸을 넘으면 tn.fit으로 끝 문장들을 이어 붙인다(기존 주의 문장을 버리지 않음, PR #152 추가 리뷰)."""
     for c in guide.get("medications") or []:
-        if "자살" not in (refs.get(c.get("medication_id")) or ""):
+        mid = c.get("medication_id")
+        if "자살" not in (refs.get(mid) or "") and not _permit_warns_suicide((meds or {}).get(mid)):
             continue
         cau = c.get("cautions") or []
         if not any(SUICIDE_COVERED.search(x) for x in cau):
             c["cautions"] = tn.fit(list(cau), WARN_SUICIDE, MAX_CAUTIONS)[0]
+        if any(WARN_SUICIDE in x for x in c["cautions"]):
+            c["cautions"] = _drop_warn_restatements(c["cautions"])
+
+
+# 고정 경고(WARN_SUICIDE)와 같은 말만 하는 LLM 문장의 낱말. 이 밖의 낱말(진료·상의·보호자·멈추지·용량·불면·극단 등)이
+# 하나라도 있으면 더 알려 주는 것이 있다고 보고 남긴다 (낱말 하나로 지우지 않음).
+_WARN_WORDS = frozenset(
+    "복용 중 먹는 먹이는 동안 기분 기분이나 기분이 행동 행동이 행동의 변화 변화가 변화나 변화를 이상한 평소와 다른 "
+    "달라지면 생기면 있으면 보이면 바로 꼭 의사에게 담당 처방한 알려 알려요 주세요 우울해하거나 불안해하거나".split()
+)
+
+
+def _drop_warn_restatements(cautions: list[str]) -> list[str]:
+    """고정 경고가 있는 카드에서 그 경고와 같은 말만 하는 LLM 문장(예: '복용 중 기분이나 행동 변화가 있으면 바로 의사에게
+    알려 주세요.')을 뺀다. 문장 단위로만 보고, 칸이 비면 칸을 뺀다. 고정 경고 문장 자체는 그대로."""
+    out = []
+    for cell in cautions:
+        if WARN_SUICIDE in cell:
+            out.append(cell)
+            continue
+        kept = [
+            x
+            for x in _SENTENCE.split(cell)
+            if not (words := re.findall(r"[가-힣A-Za-z]+", x)) or not set(words) <= _WARN_WORDS
+        ]
+        if kept:
+            out.append(" ".join(kept))
+    return out
 
 
 STOP_CONDITION = re.compile(r"(?:나타나는|생기는|보이는|일어나는|있는)\s*경우$")
@@ -323,14 +370,20 @@ def dup_merge(guide: dict[str, Any]) -> None:
 
 
 def apply_final_guards(
-    guide: dict[str, Any], medications: list[dict[str, Any]], references: dict[int, str]
+    guide: dict[str, Any],
+    medications: list[dict[str, Any]],
+    references: dict[int, str],
+    predecessors: dict[Any, dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """medications: 정규화한 약 (as_needed·route·허가 품목 찾기용). references: LLM이 받은 참고자료."""
+    """medications: 정규화한 약 (as_needed·route·허가 품목 찾기용). references: LLM이 받은 참고자료.
+    predecessors: LLM 답에서 앞 문장을 가리키는 문장과 그 앞 문장 (sentence_guard.llm_predecessors)."""
     if not isinstance(guide, dict):
         return guide
     meds = {m.get("medication_id"): m for m in medications}
     skip_guard(guide, meds)
-    warn_slot(guide, references)
+    sg.drop_meta(guide, lambda c: _how_fallback(c, meds.get(c.get("medication_id")) or {}))
+    sg.drop_orphans(guide, predecessors or {})
+    warn_slot(guide, references, meds)
     stop_slot(guide, references, meds)
     period_stop_slot(guide, references, meds)
     dup_merge(guide)
@@ -342,7 +395,7 @@ def apply_final_guards(
 # 주의 칸 순서: 금기·중단·진료 문장 → 일반 주의 → 부작용 목록 줄. 글자는 바꾸지 않고 순서만 (같은 등급 안에서는 원래 순서).
 # 4칸에 맞추려 이어 붙인 칸에서 '드물게 나타날 수 있는 증상' 앞뒤에 중단 문장이 묻히던 것 (S11 후속 2차 가독성)
 _IMPORTANT = re.compile(
-    r"먹이지\s*(?:말|않)|쓰지\s*(?:말|않)|바르지\s*(?:말|않)|넣지\s*(?:말|않)|중단|멈추|멈춰|바로\s*진료|응급"
+    r"먹이지\s*(?:말|않)|쓰지\s*(?:말|않)|바르지\s*(?:말|않)|넣지\s*(?:말|않)|중단|멈추|멈춰|바로\s*진료|응급|관련된 금기가[^“]*식약처 허가정보에 있어요"
 )
 _SE_LINE = re.compile(r"^(?:드물게 나타날 수 있는 증상|허가정보에 적힌 부작용|흔한 부작용)")
 # 앞 문장에 기대는 문장 (이 문장이 있는 칸은 문장 순서를 바꾸지 않는다)
@@ -360,7 +413,7 @@ def _order_sentences(item: str) -> str:
     if "“" in item or '"' in item:  # 인용은 나누지 않는다
         return item
     sents = _SENTENCE.split(item.strip())
-    if len(sents) < 2 or any(_DEPENDENT.match(x) for x in sents[1:]):
+    if len(sents) < 2 or any(_DEPENDENT.match(x) or sg.REFERS_BACK.match(x) for x in sents[1:]):
         return item
     return " ".join(sorted(sents, key=_tier))
 
@@ -388,6 +441,8 @@ PLAIN_TERMS: tuple[tuple[re.Pattern[str], str, str, str | None], ...] = (
     (re.compile(r"(?<![가-힣])신장장애|(?<![정가-힣])신장애"), "신장 기능 이상", "replace", None),
     (re.compile(r"(?<![가-힣])간장애"), "간 기능 이상", "replace", None),
     (re.compile(r"이상반응"), "부작용", "replace", None),
+    # '병용투여중인'·'병용 투여하는'처럼 뒤에 투여·사용·복용이 붙으면 그 말까지 한 번에 바꾼다 ('함께 사용 투여중인' 같은 겹친 말 방지)
+    (re.compile(r"(?<![가-힣])병용\s*(?:투여|사용|복용)"), "함께 사용", "replace", None),
     (re.compile(r"(?<![가-힣])병용"), "함께 사용", "replace", None),
     (re.compile(r"(?<![가-힣])쇽"), "쇼크", "replace", None),
     (re.compile(r"구갈"), "입이 마르는 증상", "replace", "입마름"),

@@ -41,6 +41,7 @@ API 서버 이미지에는 app/ 폴더만 들어가므로 코드와 데이터를
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import lru_cache
@@ -152,6 +153,22 @@ def route_of_form(form: str | None) -> str | None:
     return "외용" if any(w in form for w in EXTERNAL_FORM_WORDS) else "내복"
 
 
+_SITES = (
+    ("눈", re.compile(r"점안|안연고|안겔|안과용")),
+    ("귀", re.compile(r"이용액|점이|이용현탁")),
+    ("코", re.compile(r"나잘|비강|점비|비액")),
+    # 입으로 들이마시는 흡입제(폐): 나리타점비액(코) 같은 부데소니드 코 분무제가 풀미코트터부헬러 문서에 붙어
+    # '흡입 뒤 입 헹구기'가 코약 카드에 나갈 수 있던 문제. 흡입제는 route_of_form이 None이라 내복·외용 비교로 걸러지지 않는다.
+    ("폐", re.compile("|".join(INHALED_FORM_WORDS) + "|분무용현탁")),
+)
+
+
+def site_of(text: str | None) -> str | None:
+    """제형·이름 글 → 쓰는 곳('눈'·'귀'·'코'). 모르거나 둘 이상이면 None (예: '점안·점이액'은 정하지 않음)."""
+    hits = {site for site, rx in _SITES if rx.search(text or "")}
+    return hits.pop() if len(hits) == 1 else None
+
+
 class DrugRefIndex:
     def __init__(self, path: Path = DEFAULT_PATH, permit: PermitIngredientIndex | None = None):  # noqa: C901
         """permit: 허가 CSV 성분 색인. 없으면 성분 확인 없이 이름·성분 표로만 찾는다."""
@@ -197,10 +214,16 @@ class DrugRefIndex:
 
     @staticmethod
     def _route_ok(d: dict, med: dict) -> bool:
-        """약의 경로(내복·외용)와 문서 제형의 경로를 둘 다 아는데 서로 다르면 False."""
+        """약의 경로(내복·외용)와 문서 제형의 경로를 둘 다 아는데 서로 다르면 False.
+        외용끼리도 쓰는 곳(눈·귀·코)을 둘 다 아는데 다르면 False: 타리비드점안액·안연고(눈)에 에펙신이용액(귀) 문서가
+        같은 성분으로 붙어 '귀에만 넣고' 문장이 눈약 카드에 나가던 문제 (저장 답 재생 20장)."""
         med_route = med.get("route")
         doc_routes = {r for f in d.get("dosage_forms", []) if (r := route_of_form(f))}
-        return not (med_route in ("내복", "외용") and doc_routes and med_route not in doc_routes)
+        if med_route in ("내복", "외용") and doc_routes and med_route not in doc_routes:
+            return False
+        med_site = site_of(f"{med.get('dosage_form') or ''} {med.get('name') or ''}")
+        doc_site = site_of(" ".join([*d.get("dosage_forms", []), d.get("key", "")]))
+        return not (med_site and doc_site and med_site != doc_site)
 
     def _pick_by_form(self, docs: list[dict], med: dict, item_seqs: set[str]) -> dict:
         """같은 성분 문서가 여럿이면 같은 제품(허가 품목) 문서 → 제형이 같은 문서(시럽 약 → 시럽 문서) 순서로 쓴다.

@@ -28,13 +28,17 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import re
 from array import array
 from functools import lru_cache
 from typing import Any
 
+from app.services.guide import sentence_guard as sg
 from app.services.guide import taboo_notice as tn
+
+logger = logging.getLogger(__name__)
 
 SENT_SPLIT = re.compile(r"(?<=[.!?])\s+")
 RE_STOP = re.compile(r"중단하|중단해|멈추고|멈춰|그만\s*(먹|바르|쓰|넣)|(먹이지|쓰지|바르지|넣지|사용하지)\s*말고")
@@ -58,7 +62,7 @@ SE_RARE = r"흔하지\s*않게|매우\s*드물게|드물게|1\s*%\s*미만"
 SE_COMMON = r"매우\s*흔하게|흔하게|가장\s*(?:흔하게|빈번하게|흔한)|빈번하게|자주|1\s*%\s*이상"
 SE_RESET = (
     r"시판\s*후|빈도\s*불명|추정할\s*수\s*없|\.\s|\(\d+\)|(?<![\d.])\d+\)\s|[①-⑳]|"
-    r"(?:효능|연령 금기\(DUR\)|투여 금기|소아|중단 조건|경고|주의\(e약은요\)|보관|흔한 부작용|이상반응):"
+    r"(?:효능|연령 금기\(DUR\)|투여 금기|소아|중단 조건|경고|주의\(e약은요\)|보관|사용 주의|흔한 부작용|이상반응):"
 )
 SE_TOKEN = re.compile(f"(?P<rare>{SE_RARE})|(?P<common>{SE_COMMON})|(?P<reset>{SE_RESET})")
 
@@ -102,6 +106,9 @@ RARE_NOTE = "드물게 나타날 수 있는 증상: {items}"  # 코드가 만든
 UNKNOWN_FREQ_NOTE = (
     "허가정보에 적힌 부작용(얼마나 흔한지는 적혀 있지 않아요): {items}"  # 코드가 만든 문장 (전문가 검토 전)
 )
+# 허가 원문에 빈도 표기(흔하게·드물게·%)는 있는데 그 증상의 빈도를 코드가 짚지 못했을 때: '적혀 있지 않다'고 말하지 않는다
+# (원문에 '졸음 0.8'·'흔하게: 눈 작열감'이 있는데 '얼마나 흔한지는 적혀 있지 않아요'로 나간 카드 12장)
+LISTED_SE_NOTE = "허가정보에 적힌 부작용: {items}"  # 코드가 만든 문장 (전문가 검토 전)
 NOTE_MAX = 80  # cautions 한 줄 최대 글자 (guide_content.schema.json)
 
 
@@ -497,11 +504,11 @@ def _fix_taboo(  # noqa: C901
         gone = service.drop_storage_from_cautions(
             {"medications": [{"medication_id": mid, "cautions": before}]}, list(norm.values())
         )
-        keep = [
-            c
-            for c in gone["medications"][0]["cautions"]
-            if service._all_applicable(c, months) and not service._otc_age_condition(c)
-        ]
+        # 아이에게 맞지 않는 나이 조건만 뺀다. 같은 칸에 함께 쓴 안전 문장까지 버리지 않는다 (sentence_guard)
+        keep = sg.keep_safety_all(
+            gone["medications"][0]["cautions"],
+            lambda s: not service._all_applicable(s, months) or service._otc_age_condition(s),
+        )
         reserve = []
         if mid in dur:
             reserve.append("DUR 연령 금기")
@@ -509,28 +516,59 @@ def _fix_taboo(  # noqa: C901
             key = re.sub(r"\s+", "", f"{label[mid].limit}미만")
             if not any(key in re.sub(r"\s+", "", c) for c in keep):
                 reserve.append("원문 나이 금기")
+        oral = (med.get("route") or "내복") in ("내복", "경구")
+        full = tn.full_contraindication(med)
+        age = (
+            None
+            if mid in dur or mid in label
+            else _permit_age_taboo(f"투여 금기: {full}" if full else ref, months, allergies, med, oral)
+        )
+        if age and not any(
+            re.search(rf"{age.limit}\s*(?:미만|이하)", c) for c in keep
+        ):  # LLM이 이미 말했으면 칸을 비우지 않음
+            reserve.append("허가 원문 나이 금기")
         if mid in allergy_fixed or error:
             reserve.append("알레르기 규칙")
         if any(service.DROWSY.search(t) for t in (card.get("how_to_give") or [])) and not any(
             service.DROWSY.search(c) for c in keep
         ):
             reserve.append("졸음 이동")
-        oral = (med.get("route") or "내복") in ("내복", "경구")
         room = MAX_CAUTIONS - len(reserve)
         if "알레르기 규칙" in reserve and not error:
             # 운영 apply_allergy_cautions가 나중에 지울 LLM 알레르기 문장을 먼저 뺀다 (함께 이어 붙은 다른 경고가 같이 지워지지 않게)
             hit = [w for w in generator.allergy_hit_words(allergies, meds_filled) if w]
-            keep = [c for c in keep if not ("알레르기" in c or any(w in c for w in hit))]
+            keep = sg.keep_safety_all(keep, lambda s, hit=hit: "알레르기" in s or any(w in s for w in hit))
         keep = [x for c in keep if (x := _drop_storage_only(c))]
-        full = tn.full_contraindication(med)
         p = tn.plan(keep, f"투여 금기: {full}" if full else ref, months, allergies, med.get("dosage_form") or "", oral)
-        rows = [r for r in p["items"] if r["class"] == "unknown"]
+        # 병용·투여 간격 금기는 LLM이 약 이름과 기간까지 모두 말했으면 그 쉬운 문장을 그대로 쓰고, 빠진 것이 있을 때만 코드가 붙인다
+        rows = [r for r in p["items"] if r["class"] == "unknown" and not (r["combination"] and r["already_in_llm"])]
         if not rows:
             card["cautions"] = keep
-            continue
-        keep = [x for c in keep if (x := _drop_restated_taboo(c, [r["keys"] for r in rows]))]
-        chunks = tn.render_chunks([r["condition"] for r in rows], oral, min(TABOO_SLOTS, room))
-        card["cautions"] = _fit_after(chunks, keep, room)
+        else:
+            keep = [
+                x for c in keep if (x := _drop_restated_taboo(c, [r["keys"] for r in rows if not r["combination"]]))
+            ]
+            chunks = tn.render_chunks([r["condition"] for r in rows], oral, min(TABOO_SLOTS, room))
+            card["cautions"] = _fit_after(chunks, keep, room)
+        if age:  # 검수 문서의 나이 금기(service.apply_reference_age_taboos)와 같은 방식: 주의 맨 앞 + 약사 확인 이유
+            service.apply_reference_age_taboos({"medications": [card]}, {mid: age})
+
+
+def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: dict[str, Any], oral: bool) -> Any:
+    """미검수 약 허가 '투여 금기'의 나이 항목('2세 미만 영아')에 아이 나이가 걸리면 LabelAgeTaboo, 아니면 None.
+
+    검수 문서의 '2세 미만에게는 먹이지 않아요'는 service.reference_age_taboos가 잡지만, 허가 원문의 '3) 2세 미만 영아'는
+    그 문장 꼴이 아니라서 LLM이 말하지 않으면 빠졌다 (저장 답 재생: 뮤테란캡슐 8개월 50장 중 19장 누락).
+    """
+    from app.services.guide import service
+
+    for r in tn.plan([], reference, months, allergies, med.get("dosage_form") or "", oral)["items"]:
+        m = tn.AGE_ONLY.match(re.sub(r"\([^()]*\)", "", r["text"])) if r["class"] == "applies" else None
+        if m:
+            limit = f"{m.group(1)}{m.group(2)}"
+            verb = "먹이지" if oral else "쓰지"
+            return service.LabelAgeTaboo(limit, f"허가정보상 {limit} {m.group(3)}에게는 {verb} 않는 약이에요.")
+    return None
 
 
 TABOO_SLOTS = 2  # 긴 금기 문장을 나누는 칸 수 (LLM 문장 수와 상관없이 같게)
@@ -552,13 +590,25 @@ def _drop_restated_taboo(caution: str, keys: list[list[str]]) -> str:
     def restated(s: str) -> bool:
         if any(tn.covered([s], k) for k in other):
             return True  # 기존 동작 그대로
-        if not any(tn.covered([s], k) for k in allergy):
+        if not any(tn.covered([s], k) for k in allergy) or _USE_LIMIT.search(s):
             return False
         # 알레르기 금기로만 맞은 문장이 '…이 있거나 …'로 다른 조건을 묶고 있으면, 묶인 조건도 알레르기일 때만 뺀다
         # (예: '위궤양이 있거나 이 약에 과민반응이 있었으면' — 위궤양이 코드 문장에 없을 수 있음)
         return all(re.search(r"과민|알레르기", p) for p in s.split("거나"))
 
-    return " ".join(s for s in tn.sentences(caution) if not restated(s))
+    sents = tn.sentences(caution)
+    # 바로 뒤 문장이 이 문장을 가리키며 진료·중단을 말하면('이런 증상이 있으면 바로 진료') 함께 남긴다 (짝이 깨지면 뜻이 사라짐)
+    return " ".join(
+        s
+        for s, after in zip(sents, [*sents[1:], ""], strict=True)
+        if not restated(s) or (sg.REFERS_BACK.match(after) and sg.SAFETY_ACTION.search(after))
+    )
+
+
+# 알레르기 병력이 아니라 이 약을 쓰지 않을 상황을 말하는 문장 ('응급한 알레르기 반응에는 쓰지 않아요'). 과민증 금기와 다른 안내다
+_USE_LIMIT = re.compile(
+    r"(?:응급|급성|급한)[^.]{0,30}(?:반응|증상|발작|쇼크|치료|상황)[^.]{0,12}(?:에는|에|때는|때|용도로)\s"
+)
 
 
 def keep_reference_sentences(
@@ -653,7 +703,8 @@ def _hangul(ch: str) -> bool:
     return bool(ch) and "가" <= ch <= "힣"
 
 
-PCT_AFTER = re.compile(r"\s*\(\s*(\d+(?:\.\d+)?)\s*%\s*\)")
+# '(0.1%)' 또는 허가 표의 '졸음 0.8'·'변 비 2.6%' (괄호 없는 비율은 소수점이나 %가 있을 때만: '2회' 같은 숫자와 구분)
+PCT_AFTER = re.compile(r"\s*\(\s*(\d+(?:\.\d+)?)\s*%\s*\)|\s*(\d+\.\d+|\d+(?=\s*%))\s*%?(?![\d.])")
 
 
 def _pct_at(ref: str, pos: int, item: str) -> str | None:
@@ -666,15 +717,30 @@ def _pct_at(ref: str, pos: int, item: str) -> str | None:
     m = PCT_AFTER.match(ref, end)
     if not m:
         return None
-    return "rare" if float(m.group(1)) < 1 else "common"
+    return "rare" if float(m.group(1) or m.group(2)) < 1 else "common"
+
+
+def _se_names(item: str) -> list[str]:
+    """빈도를 찾을 이름: LLM 쉬운 말 그대로, 괄호 속 원문 이름, 쉬운 말 표(SE_SYNONYMS)의 원문 표기 ('졸림'→'졸음', '따가움'→'작열감')."""
+    base = re.sub(r"\([^()]*\)", "", item).strip()
+    names = [item, base, *re.findall(r"\(([^()]+)\)", item)]
+    flat = _ns(_SE_PARTICLE.sub("", base))
+    names += [x for k, syn in SE_SYNONYMS.items() if k in flat for x in syn]
+    return list(dict.fromkeys(n for n in names if len(_ns(n)) >= 2))
+
+
+def has_frequency_marks(text: str) -> bool:
+    """허가 글에 빈도 표기가 있는지 (흔하게·드물게·1% 미만·표의 '%')."""
+    return bool(re.search(f"{SE_RARE}|{SE_COMMON}|%", text or ""))
 
 
 def side_effect_frequency(ref: str, item: str) -> str:
-    """참고자료에서 증상 언급마다 가장 가까운 앞 빈도 낱말 → rare_only / common / unknown / not_found."""
-    pos = _mentions(ref, item)
-    if not pos:
+    """참고자료에서 증상 언급마다 가장 가까운 앞 빈도 낱말(또는 바로 뒤 비율) → rare_only / common / unknown / not_found.
+    쉬운 말과 원문 표기가 다를 때('졸림'·'졸음')도 원문 표기로 찾는다."""
+    found = [(n, p) for n in _se_names(item) for p in _mentions(ref, n)]
+    if not found:
         return "not_found"
-    cats = {_pct_at(ref, p, item) or _freq_at(ref, p) for p in pos}
+    cats = {_pct_at(ref, p, n) or _freq_at(ref, p) for n, p in found}
     return "rare_only" if cats == {"rare"} else ("common" if "common" in cats else "unknown")
 
 
@@ -736,6 +802,15 @@ def _keep_serious_as_stop(card: dict[str, Any], med: dict[str, Any] | None, ref:
     card["cautions"] = _fit_after(cautions, [sent], MAX_CAUTIONS)
 
 
+def _rare_only(ref: str, full: str, item: str) -> bool:
+    """참고자료(요약)에서 드문 빈도만이거나, 요약에 빈도가 없을 때 허가 원문 전체에서 드문 빈도만 (요약에 없는
+    '졸음 0.8'을 찾지 못해 '얼마나 흔한지 적혀 있지 않아요'로 나가던 문제)."""
+    f_ref = side_effect_frequency(ref, item)
+    return f_ref == "rare_only" or (
+        f_ref in ("not_found", "unknown") and bool(full) and side_effect_frequency(full, item) == "rare_only"
+    )
+
+
 def _fix_side_effects(
     out: dict[str, Any], refs: dict[int, str], norm: dict[int, dict[str, Any]], reviewed: set[int]
 ) -> None:
@@ -744,13 +819,14 @@ def _fix_side_effects(
         ref = refs.get(mid) or ""
         _keep_serious_as_stop(card, norm.get(mid), ref)
         se = [x for x in card.get("common_side_effects") or [] if not SERIOUS_SE.search(x)]
-        rare = [x for x in se if side_effect_frequency(ref, x) == "rare_only"]
+        full = _permit_text(norm.get(mid)) if mid not in reviewed else ""
+
+        rare = [x for x in se if _rare_only(ref, full, x)]
         se = [x for x in se if x not in rare]
         if mid not in reviewed:
             if rare and not any(RARE_NOTE.split(":")[0] in c for c in card.get("cautions") or []):
                 # 드문 빈도(드물게·1% 미만)로만 적힌 증상은 지우지 않고 '드물게' 문장으로 옮긴다 (검수 문서와 같은 처리)
                 card["cautions"] = _fit_after(card.get("cautions") or [], _notes(RARE_NOTE, rare, 1), MAX_CAUTIONS)
-            full = _permit_text(norm.get(mid))
             if full:  # 허가 원문이 없으면 대조할 수 없으니 그대로 둔다
                 grounded = [x for x in se if in_text(full, x) or in_text(ref, x)]
                 common = [
@@ -758,7 +834,8 @@ def _fix_side_effects(
                 ]
                 unknown = [x for x in grounded if x not in common]
                 se = common
-                notes = _notes(UNKNOWN_FREQ_NOTE, unknown) if unknown else []
+                template = LISTED_SE_NOTE if has_frequency_marks(full + " " + ref) else UNKNOWN_FREQ_NOTE
+                notes = _notes(template, unknown) if unknown else []
                 if notes:
                     card["cautions"] = _fit_after(card.get("cautions") or [], notes, MAX_CAUTIONS)
         card["common_side_effects"] = se
@@ -809,6 +886,97 @@ def _fix_how_to_give(out: dict[str, Any], refs: dict[int, str], norm: dict[int, 
 
 
 # ---------------------------------------------------------------- 입구
+# 공식 정보(검수 문서·식약처 원문 요약)가 없는 약의 주의 칸 맨 앞 코드 문장. 약사 확인 이유(require_check_without_official_reference)와 함께 쓴다
+NO_OFFICIAL_CAUTION = "이 약은 공식 허가정보를 찾지 못해 주의사항·부작용을 따로 안내하지 않았어요. 약을 받을 때 약사에게 꼭 물어봐 주세요."
+# 허가 정보는 있지만 약 이름과 보험코드가 서로 다른 제품을 가리켜 어느 제품인지 정할 수 없을 때 (S11). '찾지 못해'는 실제 이유와 다르다
+CODE_NAME_MISMATCH_CAUTION = (
+    "약 이름과 보험코드가 서로 다른 약을 가리켜 어떤 약인지 확인되지 않아, 주의사항·부작용을 따로 안내하지 않았어요. "
+    "약을 받을 때 약사에게 꼭 물어봐 주세요."
+)
+_PHARMACY_CAUTION = re.compile(r"주의:\s*([^/]+)")
+_PHARMACY_EFFICACY = re.compile(r"약국 안내\(약봉투\):\s*(?:\[[^\]]*\]\s*)?([^/]+)")
+NO_OFFICIAL_PURPOSE = "어떤 약인지 약사에게 확인해 주세요."
+NO_OFFICIAL_HOW = "처방전과 약봉투에 적힌 대로 먹이거나 사용하세요."
+
+
+def no_official_common_safety() -> str:
+    """공식 정보가 없는 약 카드의 공통 안전 문장: 가이드 고지문(generator.DISCLAIMER) 문구 그대로 ('아이 상태가 걱정되면 바로
+    진료를 받으세요.'). LLM의 근거 없는 문장을 지울 때 '이상한 증상이 보이면 멈추고 알려 주세요' 같은 일반 안내까지 빠지던 문제를
+    막는다. 새 의료 판단·복용 중단 지시는 넣지 않고 팀 고지문 문구만 다시 쓴다.
+    caution_order가 '바로 진료' 문장을 칸 안 맨 앞으로 올리므로 공식 정보 없음 안내와 다른 칸에 둔다."""
+    from app.services.guide import generator
+
+    return generator.DISCLAIMER.rsplit(", ", 1)[-1]
+
+
+def _bigrams(text: str) -> set[str]:
+    t = re.sub(r"[^가-힣A-Za-z0-9]", "", text)
+    return {t[i : i + 2] for i in range(len(t) - 1)}
+
+
+def _from_pharmacy(sentence: str, pharmacy: list[str]) -> bool:
+    """약봉투 약국 안내('주의: 흔들어 복용')를 옮긴 문장인지: 안내 글자쌍의 60% 이상이 문장에 있으면 옮긴 것으로 본다."""
+    have = _bigrams(sentence)
+    return any((p := _bigrams(x)) and len(p & have) / len(p) >= 0.6 for x in pharmacy)
+
+
+# 약마다 다른 사용 요령 (팀 프롬프트 how_to_give 규칙: '흔들어 쓰기, 냉장 보관, 우유·주스, 입 헹구기, 약 먹는 순서,
+# 물 많이 마시기처럼 약마다 다른 내용은 reference나 usage에 있을 때만'). 공식 정보가 없는 약에서는 처방 용법·약봉투 글에
+# 그 낱말이 있을 때만 남긴다. (문장 속 낱말, 근거 글에서 찾을 낱말)
+_HOW_SPECIFIC = (
+    (r"흔들", r"흔들"),
+    (r"헹[구궈굼]", r"헹"),
+    (r"우유|주스", r"우유|주스"),
+    (r"물을?\s*(?:많이|충분)|충분한\s*물", r"물"),
+    (r"냉장", r"냉장"),
+    (r"순서|다른 약보다 먼저", r"순서|먼저"),
+    (r"고개|숙[이여]", r"고개|숙"),
+    (r"코를?\s*(?:가볍게\s*)?풀", r"코.{0,3}풀"),
+    (r"공복|식전", r"공복|식전"),
+    (r"식후", r"식후"),
+    (r"자기\s*전|잠들기\s*전", r"자기\s*전|취침|잠"),
+)
+
+
+def _how_supported(sentence: str, support: str) -> bool:
+    """먹이는 방법 문장의 약별 요령이 모두 처방 용법·약봉투 글에 있는지 (요령이 없는 문장은 참)."""
+    return all(re.search(back, support) for word, back in _HOW_SPECIFIC if re.search(word, sentence))
+
+
+def _limit_without_official(
+    out: dict[str, Any], refs: dict[int, str], usage: dict[int, str] | None = None, mismatch: set[int] | None = None
+) -> None:
+    """공식 정보가 없는 약(조회 실패·타임아웃·검색 결과 없음·미리 받은 원문 없음·약봉투 안내뿐): LLM이 자기 지식으로 쓴
+    주의·부작용은 쓰지 않는다. 약봉투 약국 안내를 옮긴 주의 문장만 남기고, 맨 앞에 공식 정보가 없다는 코드 문장을 둔다.
+    약사 확인은 운영 require_check_without_official_reference가 켠다. 먹이는 방법은 약별 요령(흔들기·입 헹구기 등)을 처방 용법·약봉투 글에 있을 때만 남긴다. 보관·처방 숫자는 그대로."""
+    from app.services.guide import service
+
+    for card in out.get("medications") or []:
+        ref = refs.get(card.get("medication_id"))
+        if service.has_official_reference(ref):
+            continue
+        pharmacy = [m.group(1).strip() for m in _PHARMACY_CAUTION.finditer(ref or "")]
+        kept = [s for c in card.get("cautions") or [] for s in _split(c) if _from_pharmacy(s, pharmacy)]
+        head = CODE_NAME_MISMATCH_CAUTION if card.get("medication_id") in (mismatch or set()) else NO_OFFICIAL_CAUTION
+        card["cautions"] = _fit_after([head, no_official_common_safety()], kept, MAX_CAUTIONS)
+        card["common_side_effects"] = [x for x in card.get("common_side_effects") or [] if ref and in_text(ref, x)]
+        # 졸음 같은 약 성질은 먹이는 방법 칸에 쓰여도 근거가 없다 (이 칸의 졸음 문장은 나중에 주의 칸으로 옮겨진다)
+        how = [s for t in card.get("how_to_give") or [] for s in _split(t)]
+        how = [s for s in how if not service.DROWSY.search(s) or _from_pharmacy(s, pharmacy)]
+        # 약별 사용 요령(흔들기·입 헹구기·코 풀기 등)은 처방 용법·약봉투 글에 있을 때만 (LLM 자체 지식 제한)
+        support = f"{(usage or {}).get(card.get('medication_id')) or ''} {ref or ''}"
+        how = [s for s in how if _how_supported(s, support)]
+        card["how_to_give"] = how or [NO_OFFICIAL_HOW]
+        # 어떤 약인지: 약봉투 효능 글이 있으면 그 글, 없으면 약사 확인 (LLM이 아는 효능을 쓰지 않음)
+        eff = _PHARMACY_EFFICACY.search(ref or "")
+        text = eff.group(1).strip() if eff else ""
+        card["purpose"] = text if text and len(text) <= 60 else NO_OFFICIAL_PURPOSE
+
+
+def _split(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+", text or "") if s.strip()]
+
+
 def fix_llm_answer(
     raw: Any,
     child: dict[str, Any],
@@ -840,9 +1008,145 @@ def fix_llm_answer(
     norm_list = [service.normalize_medication(copy.deepcopy(m)) for m in medications]
     norm = {m["medication_id"]: m for m in norm_list}
     meds_filled = service.fill_missing_ingredients(norm_list, references, guessed_ids)
+    from app.services.guide.permit_ingredient_index import is_code_name_mismatch
+
+    mismatch = {k for k, m in raw_meds.items() if is_code_name_mismatch(m)}
+    patient = _patient_text(prescription)
+    for card in out["medications"]:
+        for field in ("how_to_give", "cautions"):
+            card[field] = [sg.as_condition(x, patient) if isinstance(x, str) else x for x in card.get(field) or []]
+        if isinstance(card.get("pharmacist_check_reason"), str):
+            card["pharmacist_check_reason"] = sg.as_condition(card["pharmacist_check_reason"], patient)
+    _limit_without_official(out, references, {k: str(m.get("usage") or "") for k, m in raw_meds.items()}, mismatch)
     reviewed = _fix_core(out, norm, months, references)
     _fix_pharmacist_check(out, raw_meds, references, child, meds_filled, months, prescription)
     _fix_taboo(out, child, months, norm, meds_filled, references)
     _fix_side_effects(out, references, norm, reviewed)
     _fix_how_to_give(out, references, norm)
+    return out
+
+
+_PERIOD_ITEM = re.compile(
+    r"\d+\s*(?:일|주|개월).{0,20}?(?:개선|호전|나아|좋아)"
+)  # '복용한지 7일이 지나도 … 개선되지 않는 경우'
+FIX_FAILED_CAUTION = (
+    "이 약의 금기·주의 정보를 자동으로 확인하지 못했어요. 먹이기 전에 약사에게 주의할 점을 꼭 물어봐 주세요."
+)
+
+
+def _fallback_general_stop(
+    mid: Any, code: list[str], medications: list[dict[str, Any]], references: dict[int, str]
+) -> str | None:
+    """fallback(LLM 답 없음) 미검수 약: 허가 '중단 조건' 단락의 번호 항목(기간 조건 제외)을 원문 낱말 그대로 모아
+    final_guards.STOP_SENTENCE 꼴 한 문장으로. 정상 생성에서는 LLM이 이 단락을 옮긴다(이 경로에서만 쓴다).
+    이미 멈추기 문장이 있거나, 원문 머리말이 '…경우 … 중지'가 아니거나, 항목이 없으면 None."""
+    from app.services.guide import final_guards as fg
+    from app.services.guide import service
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+
+    if UNREVIEWED_HEADER not in (references.get(mid) or "") or any(fg.STOP_ACTION.search(c) for c in code):
+        return None
+    raw = next((m for m in medications if m.get("medication_id") == mid), None)
+    if not raw:
+        return None
+    med = service.normalize_medication(copy.deepcopy(raw))
+    text = str(tn.permit_sections(med).get("stop_signs") or "")
+    parts = fg.NUMBERED_ITEM.split(" " + text)
+    if len(parts) < 2 or not fg.STOP_HEAD.search(parts[0]):
+        return None
+    items = []
+    for part in parts[1:]:
+        t = re.sub(r"^.*?(?:상의할\s*것|소지할\s*것)\s*[.:]*\s*:?\s*", "", part.strip()).strip(" .:")
+        t = fg._drop_system_titles(t)
+        if (
+            not t
+            or fg.PERIOD_STOP.search(t)
+            or _PERIOD_ITEM.search(t)
+            or fg.FREQUENCY.search(t)
+            or re.search(r"[.。]\s*\S", t)
+        ):
+            continue  # 기간 조건(final_guards.period_stop이 따로)·빈도 설명·여러 문장은 쓰지 않는다
+        t = re.sub(r"\s*(?:이|가)?\s*(?:나타나는|생기는|있는)\s*경우$", "", t)
+        if len(", ".join([*items, t])) > 120:
+            break
+        items.append(t)
+    if not items:
+        return None
+    cond = ", ".join(items)
+    oral = (med.get("route") or "내복") in ("내복", "경구")
+    return fg.STOP_SENTENCE.format(
+        cond=f"{cond}{tn._josa(cond.rstrip(') '), '이', '가')} 나타나는 경우", verb="먹이기를" if oral else "사용을"
+    )
+
+
+def fallback_safety_cautions(
+    guide: dict[str, Any],
+    child: dict[str, Any],
+    prescription: dict[str, Any],
+    medications: list[dict[str, Any]],
+    references: dict[int, str],
+    guessed_ids: set[int],
+) -> dict[str, Any]:
+    """fallback 가이드(LLM 답 없음)의 약 카드에 코드가 확정하는 안전 문장을 붙인다.
+
+    LLM 답이 없으면 fix_llm_answer가 넣는 검수 문서 금기·중단 문장, 허가 원문 금기, 중대 반응 중단 문장이
+    붙지 않았다(주의 칸이 약봉투 주의만 남음). 빈 답을 같은 보정에 넣어 나온 주의·흔한 부작용 칸만 가져온다.
+    약사 확인(fallback은 모두 켜짐)·먹이는 방법·보관은 그대로 둔다. 보정이 실패하면 가이드를 바꾸지 않는다.
+    """
+    if (guide.get("verification") or {}).get("status") != "fallback" and guide.get("status") != "fallback":
+        return guide
+    cards = guide.get("medications") or []
+    skeleton = {
+        "summary": "",
+        "medications": [
+            {
+                "medication_id": c["medication_id"],
+                "purpose": "",
+                "how_to_give": list(c.get("how_to_give") or []) or ["처방대로"],
+                "cautions": [],
+                "common_side_effects": [],
+                "storage": None,
+                "pharmacist_check_needed": True,
+                "pharmacist_check_reason": None,
+            }
+            for c in cards
+        ],
+        "home_care_picks": [],
+    }
+    by_id: dict[Any, dict[str, Any]] = {}
+    try:
+        fixed = fix_llm_answer(skeleton, child, prescription, medications, references, guessed_ids)
+        by_id = {m["medication_id"]: m for m in fixed.get("medications") or []}
+    except Exception:  # noqa: BLE001 — 한 약 때문에 전체가 실패하면 약마다 따로 해 본다
+        logger.warning("fallback 안전 문장 보정이 실패해 약마다 다시 시도해요", exc_info=True)
+        for one in skeleton["medications"]:
+            mid = one["medication_id"]
+            try:
+                f = fix_llm_answer(
+                    {**skeleton, "medications": [one]},
+                    child,
+                    prescription,
+                    [m for m in medications if m.get("medication_id") == mid],
+                    {mid: references[mid]} if mid in references else {},
+                    guessed_ids & {mid},
+                )
+                by_id.update({m["medication_id"]: m for m in f.get("medications") or []})
+            except Exception:  # noqa: BLE001 — 이 약은 안전 정보 확인 실패 문장만(약사 확인은 이미 켜짐)
+                logger.warning("fallback 안전 문장 보정 실패: 약 %s", mid, exc_info=True)
+    out = copy.deepcopy(guide)
+    for card in out.get("medications") or []:
+        f = by_id.get(card["medication_id"])
+        if not f:
+            # 보정이 실패한 약: 금기·중단 문장을 확인하지 못했다는 것을 주의 칸 맨 앞에 알린다 (빈 주의 칸이 '주의 없음'으로 읽히지 않게)
+            card["cautions"] = _fit_after([FIX_FAILED_CAUTION], list(card.get("cautions") or []), MAX_CAUTIONS)
+            continue
+        code = [s for s in f.get("cautions") or [] if s]
+        stop = _fallback_general_stop(card["medication_id"], code, medications, references)
+        if stop:
+            code = _fit_after(code[:1], [stop, *code[1:]], MAX_CAUTIONS)
+        if code:
+            # 코드 안전 문장을 앞에, 약봉투 주의(이미 있던 문장)를 뒤에. 4칸을 넘으면 이어 붙인다(빠뜨리지 않음)
+            card["cautions"] = _fit_after(code, [s for s in card.get("cautions") or [] if s not in code], MAX_CAUTIONS)
+        if f.get("common_side_effects") and not card.get("common_side_effects"):
+            card["common_side_effects"] = list(f["common_side_effects"])
     return out

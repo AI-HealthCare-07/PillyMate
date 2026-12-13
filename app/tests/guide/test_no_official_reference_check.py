@@ -131,7 +131,7 @@ def _llm_leaves_check_off(system: str, user: str) -> dict[str, Any]:
 
 
 def _card(med: dict[str, Any]) -> dict[str, Any]:
-    with patch.object(service, "unreviewed_references", lambda meds: {}):  # 식약처 API를 부르지 않는다
+    with patch.object(service, "unreviewed_references", lambda meds, **_: {}):  # 식약처 API를 부르지 않는다
         guide = service.generate_guide(CHILD, RX, [med], call_llm=_llm_leaves_check_off)
     return guide["medications"][0]
 
@@ -175,7 +175,7 @@ ALLERGY_MED = {**LEVO_BASE, "name": "리소짐시럽", "dosage_form": "SYRUP", "
 @pytest.mark.parametrize("references", [{}, {1: BAG_ONLY}], ids=["no_reference", "bag_only"])
 def test_allergy_reason_survives_short_reason(references: dict[int, str]) -> None:
     child = {**CHILD, "allergies": ["계란"]}
-    with patch.object(service, "unreviewed_references", lambda meds: {}):
+    with patch.object(service, "unreviewed_references", lambda meds, **_: {}):
         guide = service.generate_guide(child, RX, [ALLERGY_MED], references=references, call_llm=_llm_leaves_check_off)
     check = guide["medications"][0]["pharmacist_check"]
     assert check["needed"] is True

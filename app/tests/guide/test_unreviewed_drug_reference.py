@@ -186,7 +186,7 @@ def test_generate_guide_turns_on_check_for_unreviewed_reference():
             "home_care_picks": [],
         }  # fmt: skip
 
-    with patch.object(service, "unreviewed_references", lambda meds: {3: f"{UNREVIEWED_HEADER} — 시험]"}):
+    with patch.object(service, "unreviewed_references", lambda meds, **_: {3: f"{UNREVIEWED_HEADER} — 시험]"}):
         guide = service.generate_guide(child, rx, [med], call_llm=llm)
     card = next(c for c in guide["medications"] if c["medication_id"] == 3)
     assert card["pharmacist_check"] == {"needed": True, "reason": UNREVIEWED_REASON}
@@ -447,7 +447,7 @@ def test_generate_guide_says_take_for_oral_and_use_for_external():
         1: f"{UNREVIEWED_HEADER} 발췌, 품목 X] 효능: 기침 연령 금기(DUR): 12세 미만 소아는 호흡억제 위험. 투여 금기: 과민증",
         2: f"{UNREVIEWED_HEADER} 발췌, 품목 Y] 효능: 피부 감염",
     }
-    with patch.object(service, "unreviewed_references", lambda meds: refs):
+    with patch.object(service, "unreviewed_references", lambda meds, **_: refs):
         guide = service.generate_guide(child, rx, [oral, ointment], call_llm=llm)
     cards = {c["medication_id"]: c for c in guide["medications"]}
     assert "복용하기 전에" in cards[1]["pharmacist_check"]["reason"]  # DUR 이유

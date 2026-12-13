@@ -1,0 +1,190 @@
+"""함께 처방된 약이 허가 원문의 병용 금기에 이름으로 적혀 있으면 어떤 약의 조합인지 보호자에게 알린다.
+
+이름이 수십 개인 병용 금기 목록은 주의 칸에서 분류 이름으로 줄여 쓴다(taboo_notice). 그래서 실제로 함께 처방된 약이
+그 목록에 있어도 카드에 이름이 남지 않았다. 여기서는 같은 처방의 약끼리만, 원문에 적힌 이름으로 견준다.
+
+이름이 같다는 것만으로 금기라고 하지 않는다:
+  - 함께 쓰는 것을 금하는 항목에서만 찾는다 ('아스피린에 과민반응' 같은 알레르기 항목은 아니다)
+  - 금기가 성립하는 때를 말하는 괄호('아목시실린과 병용요법 시') 속 이름은 금기 대상이 아니다
+  - 원문이 투여 경로를 정했는데('경구 …', '정맥주사용 …') 처방 약의 경로가 다르면 알리지 않는다
+용량·기간·환자 상태 조건은 판단하지 않고 원문을 그대로 인용해 해당하는지 확인하게 한다.
+원문이 계열 이름만 적은 경우('강력한 CYP3A4 저해제')에 어떤 약이 그 계열인지는 정하지 않는다 (전문가 검토 항목).
+특정 약 이름은 쓰지 않는다.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from typing import Any
+
+from app.services.drug_lookup import ingredient_combo
+from app.services.guide import drug_reference
+from app.services.guide import permit_ingredient_index as pi
+from app.services.guide import taboo_notice as tn
+
+MAX_CAUTIONS = 4
+MIN_NAME = 3  # 이보다 짧은 성분 이름은 다른 낱말과 겹친다
+QUOTE_MAX = 200  # 이보다 긴 문장(약 이름 수십 개)은 그 약이 든 부분만 인용한다
+REASON = "함께 처방된 약과 관련된 금기가 식약처 허가정보에 있어요"
+CAUTION = "함께 처방된 {other}{josa} 관련된 금기가 이 약의 식약처 허가정보에 있어요: “{quote}”. {ask}"
+CAUTION_OTHER = "이 약{own}과 관련된 금기가 함께 처방된 {other}의 식약처 허가정보에 있어요: “{quote}”. {ask}"
+ASK = "{before} 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+ASK_ROUTE = "먹는 약인지 바르거나 넣는 약인지는 적혀 있지 않으니, 해당하는지 {before} 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+ASK_CONDITION = "적힌 조건에 해당하는지 {before} 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+
+_TOGETHER = re.compile(r"병용|함께|동시|(?:투여|복용|사용|투약)\s?(?:중|받|하고)")
+_SENSITIVE = re.compile(r"과민|알레르기|알러지")
+_CONDITION_PAREN = re.compile(r"병용|요법|[시때]에?\s?(?:한함|한한다|$)")
+_CONDITION = re.compile(r"(?<![A-Za-z0-9])\d|용량|환자\)|[시때]에\s?한|경우")  # 'CYP3A4'의 숫자는 조건이 아니다
+_XREF = re.compile(r"\s?\([^()]*참조[^()]*\)|\s?\([^()]*$")  # '(상호작용항 참조)'와 닫히지 않고 잘린 괄호
+_ROUTE = {
+    "경구": "ORAL",
+    "먹는": "ORAL",
+    "주사": "INJECTION",
+    "정맥": "INJECTION",
+    "외용": "EXTERNAL",
+    "국소": "EXTERNAL",
+}
+_ROUTE_BEFORE = re.compile(r"(경구|먹는|정맥|주사|외용|국소)\S{0,4}\s?$")
+# 이름 바로 뒤에 와도 같은 성분인 글자: 염·에스테르, '계'·'제제', 조사. 그 밖의 한글이면 다른 낱말이다 ('도파민효능제')
+_SALT = r"(?:[가-힣]{0,4}산염|에틸숙시네이트|에스톨레이트|스테아레이트|수화물|나트륨|칼륨|칼슘)?"
+_AFTER = r"(?=$|[^가-힣]|계(?![가-힣])|(?:함유)?\s?(?:제제|제)(?![가-힣])|(?:과|와|과의|와의|을|를|이|가|은|는|의|이나|나|등|또는|및)(?![가-힣]))"
+_SENTENCE = re.compile(r"(?<=[다함음것]\.)\s+|\s(?=-\s)")
+_GROUP = re.compile(r"기타\s*[:：]\s|[가-힣]+(?:(?:,| 및)\s[가-힣]+)*(?:제|\s?약물)\s*[:：]\s")
+
+
+def _spellings(name: str) -> set[str]:
+    """허가 원문과 성분 표의 표기 차이: '피모지드'·'피모짓', '메칠'·'메틸'."""
+    out = {name, pi._final_d_to_s(name)}
+    return out | {n.replace("메틸", "메칠") for n in out} | {n.replace("메칠", "메틸") for n in out}
+
+
+def _ingredients(med: dict[str, Any]) -> set[str]:
+    """처방 약의 성분 이름. 이름과 보험코드가 다른 제품을 가리키면 어느 약인지 모르므로 비운다."""
+    permit = drug_reference._default_index().permit
+    if permit is None or pi.is_code_name_mismatch(med):
+        return set()
+    found, _, _ = permit.lookup(med)
+    names = set(found or ()) or set((ingredient_combo(med.get("ingredient")) or "").split("+"))
+    for salt in drug_reference.SALT_WORDS:  # '솔리페나신숙신산염' → '솔리페나신'
+        names |= {n.removesuffix(salt) for n in names}
+    # 에스테르가 붙은 성분('에리트로마이신에틸숙시네이트')은 원문이 앞 이름으로만 적는다
+    names |= {re.sub(r"(?:에틸숙시네이트|에스톨레이트|스테아레이트)$", "", n) for n in names}
+    return {n for n in names if len(n) >= MIN_NAME}
+
+
+def _around(text: str, at: int) -> str:
+    """at을 감싼 가장 안쪽 괄호 글. 괄호 밖이면 ''."""
+    depth = 0
+    for i in range(at - 1, -1, -1):
+        if text[i] == ")":
+            depth += 1
+        elif text[i] == "(":
+            if depth == 0:
+                end = text.find(")", at)
+                return text[i + 1 : end if end >= 0 else len(text)]
+            depth -= 1
+    return ""
+
+
+def _quote(item: str, start: int, end: int) -> tuple[str, bool]:
+    """그 약이 든 문장. 아주 긴 목록이면 금지하는 문장과 그 약의 분류·이름·붙은 단서 괄호만 남기고 '…'로 줄인다.
+    두 번째 값: 긴 목록에서 이 약에만 붙은 단서 괄호가 있었는지."""
+    note = False
+    cuts = [0, *(m.end() for m in _SENTENCE.finditer(item)), len(item)]
+    i = max(n for n in range(len(cuts) - 1) if cuts[n] <= start)
+    sentence = item[cuts[i] : cuts[i + 1]].strip()
+    # 금지하는 말이 이 문장에 없을 때만 앞 문장을 붙인다 (다른 약에 걸린 용량 조건이 이 약의 조건처럼 읽히지 않게)
+    before = () if _TOGETHER.search(sentence) else _SENTENCE.split(item[: cuts[i]])
+    lead = next((s.strip() for s in before if tn.CO_MED.search(s)), "")
+    if len(sentence) > QUOTE_MAX:
+        group = [m for m in _GROUP.finditer(item[:start])][-1:]
+        tail = re.match(r"\s?\((?:[^()]|\([^()]*\))*\)", item[end:])
+        note = bool(tail)
+        name = item[start:end] + (tail[0] if tail else "")
+        route = _ROUTE_BEFORE.search(item[:start])
+        between = item[group[0].end() : start - len(route[0]) if route else start].strip() if group else ""
+        sentence = (group[0][0] if group else "") + ("… " if between else "") + (route[0] if route else "") + name
+        lead = lead and f"{lead} …"
+    text = _XREF.sub("", f"{lead} {sentence.lstrip('- ')}".strip())
+    return text.replace("“", "'").replace("”", "'").rstrip(" ."), note
+
+
+def find(text: str, names: Iterable[str], route: str) -> tuple[str, str] | None:
+    """허가 원문 '투여 금기'에서 이 성분과 함께 쓰지 말라는 항목 → (인용할 원문, 확인을 권하는 문장 틀)."""
+    for item in tn.split_items(text):
+        t = tn._CUT_XREF.sub("", item["text"])
+        if not (item["co_medication"] or _TOGETHER.search(t)):
+            continue
+        for name in sorted({s for n in names for s in _spellings(n)}, key=len, reverse=True):
+            for m in re.finditer(rf"(?<![가-힣]){re.escape(name)}{_SALT}{_AFTER}", t):
+                paren = _around(t, m.start())
+                if paren and _CONDITION_PAREN.search(paren):
+                    continue  # '(…클래리트로마이신과 병용 시에 한함)': 금기가 성립하는 때
+                outside = re.sub(r"\([^()]*\)", "", t)
+                if _SENSITIVE.search(outside):
+                    continue
+                said = _ROUTE_BEFORE.search(t[: m.start()])
+                want = _ROUTE[said[1]] if said else None
+                if want and route and want != route:
+                    continue
+                quote, note = _quote(t, m.start(), m.end())
+                if note or _CONDITION.search(quote):
+                    return quote, ASK_CONDITION
+                return quote, ASK_ROUTE if route == "EXTERNAL" and not want else ASK
+    return None
+
+
+def _route(med: dict[str, Any]) -> str:
+    r = str(med.get("route") or "내복").upper()
+    return "ORAL" if r in ("내복", "경구", "ORAL") else "INJECTION" if "주사" in r or "INJ" in r else "EXTERNAL"
+
+
+def _label(med: dict[str, Any], names: set[str]) -> str:
+    """약 이름. 이름에 성분이 보이지 않으면 '클래리시드정(클래리트로마이신)'처럼 붙인다."""
+    name = str(med.get("name") or "").strip()
+    hint = [n for n in sorted(names, key=len) if not any(s in name for s in _spellings(n))]
+    return name if len(hint) < len(names) or not hint else f"{name}({hint[0]})"
+
+
+def combination_cautions(medications: list[dict[str, Any]]) -> dict[Any, list[str]]:
+    """{medication_id: [주의 문장]}. 금기가 적힌 약과 상대 약 두 카드에 모두 넣는다."""
+    names = {m["medication_id"]: _ingredients(m) for m in medications}
+    out: dict[Any, list[str]] = {}
+    for a in medications:
+        mine = names[a["medication_id"]]
+        others = [b for b in medications if b is not a and names[b["medication_id"]] - mine]
+        if not mine or not others or not (text := tn.full_contraindication(a)):
+            continue
+        for b in others:
+            partner = {n for n in names[b["medication_id"]] if not any(n in x or x in n for x in mine)}
+            if not (found := find(text, partner, _route(b))):
+                continue
+            quote, ask = found
+            la, lb = _label(a, mine), _label(b, partner)
+
+            ask_a, ask_b = (ask.format(before=tn._verbs(_route(m) == "ORAL")[1]) for m in (a, b))
+            josa = tn._josa(re.sub(r"\([^()]*\)$", "", lb), "과", "와")
+            out.setdefault(a["medication_id"], []).append(CAUTION.format(other=lb, josa=josa, quote=quote, ask=ask_a))
+            own = lb[len(str(b.get("name") or "").strip()) :]
+            out.setdefault(b["medication_id"], []).append(
+                CAUTION_OTHER.format(own=own, other=la, quote=quote, ask=ask_b)
+            )
+    return out
+
+
+def apply_prescribed_combinations(
+    guide: dict[str, Any], medications: list[dict[str, Any]], keep_first: set[Any]
+) -> dict[Any, list[str]]:
+    """주의 칸 맨 앞에 넣는다. keep_first(등록 알레르기·나이 금기가 첫 칸인 약)는 그 바로 뒤. 4칸을 넘으면 끝을 이어 붙인다."""
+    found = combination_cautions(medications)
+    for card in guide.get("medications") or []:
+        mid = card.get("medication_id")
+        if not (said := found.get(mid)):
+            continue
+        cau = list(card.get("cautions") or [])
+        head = cau[:1] if mid in keep_first else []
+        rest = tn.fit(cau[len(head) :], " ".join(dict.fromkeys(said)), MAX_CAUTIONS - len(head))[0]
+        card["cautions"] = head + rest
+    return found
