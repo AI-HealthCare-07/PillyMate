@@ -46,5 +46,77 @@
     "usage": "1일 1회 자기 전 씹어서"
    }
   ]
+ },
+ {
+  "id": "mfds01",
+  "tags": [
+   "cold",
+   "학령전기",
+   "검수안된약",
+   "챗봇평가전용"
+  ],
+  "child": {
+   "birth_date": "2021-09-10",
+   "weight_kg": 18.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 903,
+   "prescription_date": "2026-12-10",
+   "diagnosis_extracted": "J00",
+   "diagnosis_user_input": "감기",
+   "symptom_notes": "콧물과 가래"
+  },
+  "medications": [
+   {
+    "medication_id": 90301,
+    "name": "코미시럽",
+    "dosage_form": "시럽제",
+    "route": "내복",
+    "dose_per_time": 5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식후"
+   },
+   {
+    "medication_id": 90302,
+    "name": "뮤테란과립200밀리그램(아세틸시스테인)",
+    "dosage_form": "과립제",
+    "route": "내복",
+    "dose_per_time": 1,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 3회 식후"
+   }
+  ]
+ },
+ {
+  "id": "multi01",
+  "tags": [
+   "varicella",
+   "croup",
+   "학령전기",
+   "여러진단",
+   "챗봇평가전용"
+  ],
+  "child": {
+   "birth_date": "2022-08-20",
+   "weight_kg": 16.0,
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 904,
+   "prescription_date": "2026-12-10",
+   "diagnosis_extracted": "B01,J04",
+   "diagnosis_user_input": "수두, 급성 후두염",
+   "symptom_notes": "물집이 나고 밤에 컹컹 기침"
+  },
+  "medications": []
  }
 ]

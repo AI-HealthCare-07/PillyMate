@@ -31,3 +31,4 @@ docs/private/
 # DUR 병용금기 표 (공공누리 제2유형: 상업적 이용금지). 라이선스 확인 전에는 Git에 넣지 않는다 (scripts/build_dur_combination.py로 만든다)
 app/data/dur_combination.json.gz
 app/data/dur_combination.manifest.json
+evals/chat/results/

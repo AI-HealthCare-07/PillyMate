@@ -61,6 +61,9 @@ class Config(BaseSettings):
     # 챗봇 문단 찾는 방법 (rag.retrieve): bm25(글자 비교, 기본) / vector(뜻 비교) / hybrid(둘을 RRF로 합침).
     # vector·hybrid는 벡터 DB가 필요하다. 벡터 DB를 열 수 없으면 bm25로 답한다. 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
     CHAT_RAG_MODE: Literal["bm25", "vector", "hybrid"] = "bm25"
+    # BM25에 넣을 조각을 자르는 방법 (bm25·hybrid 둘 다): bigram(글자 두 개씩, 설치 없음) / kiwi(형태소, 노션 가이드 방식).
+    # kiwi는 rag 의존성 그룹(kiwipiepy)이 필요하다. 어느 쪽을 쓸지는 비교 실험(evals/chat/compare_methods.py) 뒤 정한다.
+    CHAT_BM25_TOKENIZER: Literal["bigram", "kiwi"] = "bigram"
     # 벡터 검색에서 이 유사도(코사인, -1~1) 미만인 문단은 주지 않는다. 0이면 거르지 않는다. 값은 비교 실험 뒤 정한다.
     CHAT_VECTOR_MIN_SIMILARITY: float = 0.0
     # 챗봇 벡터 DB (app/services/chat/vector_store.py, 12/8 멘토링). rag 의존성 그룹이 필요하다 (uv sync --group rag)
