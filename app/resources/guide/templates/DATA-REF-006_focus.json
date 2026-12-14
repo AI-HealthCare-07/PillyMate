@@ -18,7 +18,8 @@
         "boost_classes": [
           "cough_expectorant",
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "가래",
@@ -40,7 +41,8 @@
         "needs_review": false,
         "boost_classes": [
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "열",
@@ -359,6 +361,81 @@
         "source_check": "verified"
       }
     ],
+    "hfmd": [
+      {
+        "id": "hfmd.focus.water",
+        "title": "물 자주 먹이기",
+        "why": "입 안이 헐면 아파서 잘 못 먹어 탈수가 생길 수 있어요.",
+        "actions": [
+          "뜨거운 것보다 차가운 물이나 음료를 주세요.",
+          "맵거나 신 음식은 피해 주세요."
+        ],
+        "check": "차가운 물이나 음료를 자주 챙겨 줬나요?",
+        "source": "KDCA_HFMD",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "입",
+          "안 먹",
+          "못 먹",
+          "침"
+        ],
+        "source_check": "revised"
+      },
+      {
+        "id": "hfmd.focus.hand",
+        "title": "비누로 손 씻기",
+        "why": "수족구병은 대변·침·콧물·물집 진물로 옮아요.",
+        "actions": [
+          "흐르는 물에 비누로 30초 이상 손을 씻어 주세요.",
+          "기저귀를 갈기 전후에도 꼭 손을 씻어요."
+        ],
+        "check": "기저귀를 갈거나 화장실에 다녀온 뒤 비누로 손을 씻었나요?",
+        "source": "KDCA_HFMD_PRESS",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [],
+        "source_check": "revised"
+      }
+    ],
+    "tooth_extraction": [
+      {
+        "id": "extract.focus.bleeding",
+        "title": "피 멈추기",
+        "why": "이를 뽑은 자리에 생긴 피떡이 떨어지면 피가 다시 날 수 있어요.",
+        "actions": [
+          "물고 온 거즈는 약 1시간 30분 동안 그대로 물고, 피나 침은 삼켜요.",
+          "3일 동안은 빨대를 쓰지 않게 해 주세요."
+        ],
+        "check": "피나 침을 뱉지 않고 거즈를 잘 물고 있었나요?",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "피",
+          "출혈"
+        ],
+        "source_check": "revised"
+      },
+      {
+        "id": "extract.focus.swelling",
+        "title": "부기 가라앉히기",
+        "why": "부기는 발치 뒤 2~3일에 가장 심해요.",
+        "actions": [
+          "이를 뽑은 쪽 얼굴에 2~3일 동안 얼음찜질이나 냉찜질을 해 주세요.",
+          "처음 12시간은 부드럽고 차가운 음식을 주세요."
+        ],
+        "check": "이를 뽑은 쪽 얼굴에 냉찜질을 해 줬나요?",
+        "source": "KDCA_EXTRACTION",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "부",
+          "붓"
+        ],
+        "source_check": "revised"
+      }
+    ],
     "common": [
       {
         "id": "common.focus.observe",
@@ -372,13 +449,72 @@
         "needs_review": false,
         "boost_classes": [
           "antipyretic_apap",
-          "antipyretic_ibu"
+          "antipyretic_ibu",
+          "antipyretic_dexibu"
         ],
         "symptom_keywords": [
           "열",
           "숨"
         ],
         "source_check": "verified"
+      }
+    ],
+    "dental_care": [
+      {
+        "id": "dental.focus.treated_tooth",
+        "title": "치료한 이 아끼기",
+        "why": "신경치료를 한 이는 쉽게 부러질 수 있고, 임시로 막아 둔 채 오래 두면 다시 감염될 수 있어요.",
+        "actions": [
+          "신경치료 중인 이로는 씹지 않게 해 주세요.",
+          "다음 치과 방문 날짜를 꼭 지켜 주세요."
+        ],
+        "check": "치료한 이로 씹지 않았나요?",
+        "source": "KDCA_ROOT_CANAL",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "씹"
+        ],
+        "source_check": "revised",
+        "only_for": "root_canal"
+      },
+      {
+        "id": "dental.focus.pain",
+        "title": "아프면 참지 않기",
+        "why": "신경치료 중에는 뿌리 끝으로 염증이 퍼지면서 심하게 아프고 부을 수 있어요.",
+        "actions": [
+          "처방받은 약을 먹어도 많이 아프면 참지 말고, 약속한 날짜 전이라도 치과에 연락해 주세요."
+        ],
+        "check": "약을 먹은 뒤에도 많이 아파하지 않았나요?",
+        "source": "KDCA_ROOT_CANAL",
+        "needs_review": true,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "아프",
+          "아파",
+          "통증"
+        ],
+        "source_check": "revised",
+        "basis": "why는 「근관치료」 합병증 3. 부종 원문. actions는 「사랑니」 '약을 복용한 뒤에도 통증이 심하면 약속된 날짜 이전이라도 다시 치과를 방문해야 합니다'를 치과 치료 전체에 넓혀 씀 (dental.call_if_pain과 같음)",
+        "only_for": "root_canal"
+      },
+      {
+        "id": "dental.focus.prevent",
+        "title": "다시 충치가 생기지 않게",
+        "why": "충치를 치료한 이에도 다시 충치가 생길 수 있어요.",
+        "actions": [
+          "하루 2~3번, 특히 식후와 자기 전에 불소치약으로 닦아 주세요.",
+          "사탕·젤리·과자처럼 이에 잘 달라붙는 간식을 줄여 주세요."
+        ],
+        "check": "자기 전에 불소치약으로 닦았나요?",
+        "source": "KDCA_CARIES",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "충치"
+        ],
+        "source_check": "revised",
+        "only_for": "caries"
       }
     ]
   },
@@ -418,6 +554,26 @@
     "KDCA_ALLERGY": {
       "title": "질병관리청 국가건강정보포털 이달의 건강정보 「알레르기 예방관리수칙(천식, 알레르기비염, 아토피피부염)」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/ntcnInfo/healthSourc/thtimtCntnts/thtimtCntntsView.do?thtimt_cntnts_sn=25"
+    },
+    "KDCA_HFMD": {
+      "title": "질병관리청 국가건강정보포털 「수족구병(손발입병)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6768"
+    },
+    "KDCA_HFMD_PRESS": {
+      "title": "질병관리청 보도참고자료(2026.8.3.) 「수족구병 유행 지속, 아프면 어린이집·유치원 등원하지 마세요!」",
+      "url": "https://www.kdca.go.kr/bbs/kdca/42/308776/download.do"
+    },
+    "KDCA_EXTRACTION": {
+      "title": "질병관리청 국가건강정보포털 「발치」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6702"
+    },
+    "KDCA_ROOT_CANAL": {
+      "title": "질병관리청 국가건강정보포털 「근관치료」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6542"
+    },
+    "KDCA_CARIES": {
+      "title": "질병관리청 국가건강정보포털 「충치」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6891"
     }
   },
   "source_review": {

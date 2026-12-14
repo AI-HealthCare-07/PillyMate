@@ -126,12 +126,17 @@ CONDITION_WORDS = {
     "sinusitis": ("부비동", "축농"),
     "asthma": ("천식",),
     "rhinitis": ("알레르기비염", "알레르기성비염"),  # 알레르기비염만. '비염'만 있으면 OTHER_RHINITIS
+    "caries": ("충치",),
+    "root_canal": ("신경치료", "근관치료"),
 }
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
     "asthma": ("J45", "J46"),
     "rhinitis": ("J30",),
+    # 치과 치료 후: 신경치료 문장(only_for root_canal)은 K04나 '신경치료'를 적었을 때만. K02만 있으면 caries라 빠진다 (#165 리뷰)
+    "caries": ("K02",),
+    "root_canal": ("K04",),
 }
 # 알레르기인지 모르는 비염('비염'·'만성 비염'만 입력, '급성 비염'). 알레르기 전용 문장(only_for rhinitis·asthma)은 쓰지 않고
 # 공통 문장만 쓴다. 급성 비염은 감기인 경우가 많다 (PR #72 리뷰). '부비동염'에는 '비염'이 들어 있지 않다.
@@ -139,7 +144,8 @@ OTHER_RHINITIS = "rhinitis_other"
 
 
 def conditions_of(prescription: dict) -> set[str]:
-    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other). 모르면 빈 집합."""
+    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal).
+    모르면 빈 집합."""
     text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
@@ -708,7 +714,17 @@ def ingredient_classes(ingredient: str | None, ingredient_to_class: Mapping[str,
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.
 INTERVAL_TIP_CLASS = {"apap.interval": "antipyretic_apap", "ibu.interval": "antipyretic_ibu"}
-DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis", "asthma_rhinitis"}
+DISEASE_GROUPS = {
+    "cold_bronchitis",
+    "otitis_sinusitis",
+    "enteritis",
+    "dermatitis",
+    "conjunctivitis",
+    "asthma_rhinitis",
+    "hfmd",
+    "tooth_extraction",
+    "dental_care",
+}
 GROUP_KO = {
     "cold_bronchitis": "감기·기관지염",
     "otitis_sinusitis": "중이염·부비동염",
@@ -716,6 +732,9 @@ GROUP_KO = {
     "dermatitis": "아토피·피부염",
     "conjunctivitis": "결막염",
     "asthma_rhinitis": "천식·알레르기비염",
+    "hfmd": "수족구병",
+    "tooth_extraction": "발치 후",
+    "dental_care": "치과 치료 후",
     "other": "기타",
 }
 VERB_BY_FORM = {
@@ -749,6 +768,7 @@ def age_band(m: int) -> str:
 CLASS_KO = {
     "antipyretic_apap": "해열제",
     "antipyretic_ibu": "해열제",
+    "antipyretic_dexibu": "해열제",
     "antibiotic": "항생제",
     "probiotic": "정장제",
     "antidiarrheal": "지사제",
@@ -800,12 +820,14 @@ def pick_focus_points(
     symptoms: str,
     focus_tpl: dict,
     common_only_if_relevant: bool = False,
+    conditions: set[str] | None = None,
 ) -> list[dict]:
     """오늘의 관리 포인트 최대 3개 (생활 관리만). 점수 = 기본 순서 + 처방 약 계열(+2) + 보호자 입력 증상(+3).
     각 포인트에 '왜 이 아이에게 이것을 골랐는지'(reason_for_child)를 코드가 적는다.
 
     common_only_if_relevant: 공통 항목은 처방 약 계열·입력 증상이 맞을 때만 쓴다.
     질병관리청 원문 생활 안내가 있는 병(다래끼 등)에 열 자료의 관찰 문장('축 늘어지는지')이 끼던 문제 (앱 테스트 12-02).
+    conditions: conditions_of(처방). 생활 안내처럼 only_for가 맞지 않는 포인트는 뺀다 (충치만인데 신경치료 포인트, #165 리뷰).
     """
     groups_map = focus_tpl.get("groups", {})
     target_groups = [group] if isinstance(group, str) else group
@@ -819,7 +841,7 @@ def pick_focus_points(
     common = [(it, True) for it in groups_map.get("common", [])]
     scored = []
     for idx, (it, is_common) in enumerate(own + common):
-        if not usable(it, age_m):
+        if not usable(it, age_m) or not for_conditions(it, conditions or set()):
             continue
         score, reasons = -idx * 0.01, []
         hit_sym = [k for k in it.get("symptom_keywords", []) if k in symptoms]
@@ -1016,6 +1038,7 @@ def assemble(  # noqa: C901
     meds_out: list[dict] = []
     med_classes: dict[str, list[str]] = {}
     rx_interval: dict[str, bool] = {}  # 약 계열 → 그 계열 약 모두 처방 용법에 간격이 있는지
+    rx_as_needed: dict[str, bool] = {}  # 약 계열 → 그 계열 약 중 필요할 때 먹는 처방이 있는지
     for m in medications:
         x = by_id.get(m["medication_id"])
         need = (x.pharmacist_check_needed if x else True) or m["medication_id"] in rule_flags
@@ -1047,6 +1070,7 @@ def assemble(  # noqa: C901
         for cls in ingredient_classes(m.get("ingredient"), tips["ingredient_to_class"]):
             med_classes.setdefault(cls, []).append(_short(m["name"], 12))
             rx_interval[cls] = rx_interval.get(cls, True) and has_gap
+            rx_as_needed[cls] = rx_as_needed.get(cls, False) or bool(m.get("as_needed"))
         if m.get("has_pharmacy_info"):
             use("PHARMACY_BAG", "약 설명")
 
@@ -1056,13 +1080,22 @@ def assemble(  # noqa: C901
     def add_tip(item: dict, src_purpose: str = "약 계열 팁") -> None:
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
-        if item["id"] not in seen and usable(item, age_m):
-            seen.add(item["id"])
+        
+        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만
+        if item["id"] in seen or item["text"] in seen:
+            return
+        if usable(item, age_m):
+            seen.update((item["id"], item["text"]))
             with_med.append({"template_item_id": item["id"], "text": item["text"]})
             use(item["source"], src_purpose, item.get("needs_review", False))
 
     for cls in med_classes:
         for item in tips["classes"].get(cls, []):
+            # 하루 최대 횟수가 든 해열제 문장(apap·ibu.interval, dexibu.max)은 필요할 때 먹는 처방에만.
+            # 정해진 횟수(하루 3번)로 먹는 처방에 붙으면 상한까지 먹여도 된다고 읽힐 수 있다 (#159 리뷰).
+            # 정해진 처방은 복용법 칸의 처방 숫자를 따른다.
+            if item.get("only_as_needed") and not rx_as_needed.get(cls):
+                continue
             add_tip(item)
     if any(m.get("dosage_form") in FORM_IS_LIQUID for m in medications):
         for item in tips["dosage_form_tips"]["liquid"]:
@@ -1101,7 +1134,9 @@ def assemble(  # noqa: C901
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
     kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
-    focus = pick_focus_points(disease_group, age_m, med_classes, symptoms, focus_tpl, kdca_quotes)
+    focus = pick_focus_points(
+        disease_group, age_m, med_classes, symptoms, focus_tpl, kdca_quotes, conditions_of(prescription)
+    )
     for f in focus:
         use(f["source"], "관리 포인트", f.pop("_needs_review"))
 
@@ -1320,6 +1355,20 @@ def _has(node: Any, key: Any) -> bool:
     return isinstance(node, dict) and key in node
 
 
+def with_addon(tpl: dict, addon: dict) -> dict:
+    """주 템플릿에 덧붙임 템플릿의 칸·위험 신호·출처를 더한다. template_id는 주 템플릿 것을 그대로 쓴다."""
+    warnings = {k: list(v) for k, v in tpl.get("extra_warning_signs", {}).items()}
+    for k, ws in addon.get("extra_warning_signs", {}).items():
+        warnings.setdefault(k, []).extend(ws)
+    return {
+        **tpl,
+        "sections": [*tpl.get("sections", []), *addon.get("sections", [])],
+        "extra_warning_signs": warnings,
+        "sources": {**tpl.get("sources", {}), **addon.get("sources", {})},
+        "addon_template_ids": [*tpl.get("addon_template_ids", []), addon["template_id"]],
+    }
+
+
 def generate(
     call_llm: CallLLM,
     child: dict,
@@ -1331,8 +1380,19 @@ def generate(
     retries: int = 1,
     record: dict | None = None,
     llm_label: str = "LLM",
+    addons: tuple[str, ...] = (),
     disease_groups: list[str] | None = None,
 ) -> dict:
+    """가이드 1건 생성. 동기 함수이므로 FastAPI에서는 anyio.to_thread.run_sync로 부른다.
+
+    call_llm(system, user) -> str(JSON) 또는 dict. 실서비스는 llm_client.call_haiku를 넣는다.
+    LLM 호출이 실패하거나 답이 형식에 맞지 않으면 retries번 다시 시도하고, 그래도 안 되면 fallback 가이드를 돌려준다.
+
+    child: 자녀 프로필(birth_date 포함). 나이는 prescription["prescription_date"](처방일, 없으면 오늘) 기준으로 다시 계산한다.
+    medications·rule_flags·references·record: merge_documents() 결과 (S-04에서 보호자가 확정한 것).
+    llm_label: 가이드의 '검증 정보'에 적을 생성 방식 (예: "Claude Haiku (claude-haiku-5-5)").
+    addons: 주 템플릿 위에 덧붙일 템플릿 이름 (service.decide_group, 예: dental_sedation). 주 질환군이 other면 쓰지 않는다.
+    """
     child = prepare_child(child, prescription.get("prescription_date"))
     active_groups = [
         g for g in (disease_groups or [disease_group])
@@ -1344,6 +1404,8 @@ def generate(
     else:
         disease_group = active_groups[0]
         tpl = merge_home_care_templates(active_groups, prescription)
+        for name in addons:
+            tpl = with_addon(tpl, narrow_template(load(f"DATA-REF-006_{name}.json"), conditions_of(prescription)))
     user = build_context(child, prescription, medications, references, tpl)
     ids = {m["medication_id"] for m in medications}
     out: LLMGuideOutput | None = None

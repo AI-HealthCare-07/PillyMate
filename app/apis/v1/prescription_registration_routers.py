@@ -14,6 +14,7 @@ from app.dtos.prescription_registration import (
 from app.models.children import Child
 from app.models.prescriptions import SourceType
 from app.services.child_consents import ensure_can_register_prescription
+from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.pill_bag_attach import PillBagConflictError, PillBagNoMatchError, attach_pill_bag
 from app.services.prescription_query import get_prescription_detail, to_registered_medication
 from app.services.prescription_registration import (
@@ -84,6 +85,7 @@ async def create_prescription(
         prescription_date=prescription.prescription_date,
         hospital_name=prescription.hospital_name,
         diagnosis_extracted=prescription.diagnosis_extracted,
+        diagnosis_codes=diagnosis_codes_response(prescription.diagnosis_extracted),
         diagnosis_user_input=prescription.diagnosis_user_input,
         symptom_notes=prescription.symptom_notes,
         image_url=await run_in_threadpool(image_url_of, prescription),

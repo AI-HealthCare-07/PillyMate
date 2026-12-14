@@ -274,7 +274,7 @@ def _daycare_section(guide: dict[str, Any]) -> dict[str, Any]:
         ("2013-06-01", "등교·외출", "학교", "어린이집"),  # 13세
     ],
 )
-@pytest.mark.parametrize("diagnosis", ["감기", "결막염"])
+@pytest.mark.parametrize("diagnosis", ["감기", "결막염", "장염", "수족구"])
 def test_daycare_section_speaks_to_the_childs_age(birth: str, title: str, place: str, not_place: str, diagnosis: str):
     section = _daycare_section(_guide(birth, diagnosis))
     assert section["title"] == title
