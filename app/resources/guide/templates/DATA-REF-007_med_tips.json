@@ -148,6 +148,7 @@
         "text": "가래가 잘 나오려면 물을 충분히 마시는 게 도움이 돼요.",
         "source": "KDCA_COLD",
         "needs_review": false,
+        "min_months": 6,
         "source_check": "revised"
       }
     ],

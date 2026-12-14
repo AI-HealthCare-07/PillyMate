@@ -988,7 +988,7 @@ def assemble(  # noqa: C901
     def add_tip(item: dict, src_purpose: str = "약 계열 팁") -> None:
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
-        if item["id"] not in seen and item.get("source") != "TODO_SOURCE" and not item.get("disabled"):
+        if item["id"] not in seen and usable(item, age_m):
             seen.add(item["id"])
             with_med.append({"template_item_id": item["id"], "text": item["text"]})
             use(item["source"], src_purpose, item.get("needs_review", False))

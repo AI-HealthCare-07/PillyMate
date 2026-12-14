@@ -588,3 +588,29 @@ def test_as_needed_limit_reason_alone_is_unchanged():
 
     pc = generate_guide(_CHILD, _RX, [_AS_NEEDED], call_llm=_as_needed_answer)["medications"][0]["pharmacist_check"]
     assert pc == {"needed": True, "reason": AS_NEEDED_LIMIT_REASON}
+
+def test_cough_water_tip_excluded_under_6_months() -> None:
+    from app.services.guide.generator import assemble
+
+    meds = [{"medication_id": 1, "name": "코푸시럽", "ingredient": "ambroxol", "route": "내복", "dosage_form": "시럽"}]
+    rx = {"prescription_id": 1, "prescription_date": "2026-12-01", "diagnosis_user_input": "감기"}
+
+    under_6m = assemble(
+        {"age_months": 5, "allergies": []},
+        rx,
+        meds,
+        llm=None,
+        disease_group="cold_bronchitis",
+        home_care_template={"template_id": "none", "sections": []},
+    )
+    over_6m = assemble(
+        {"age_months": 6, "allergies": []},
+        rx,
+        meds,
+        llm=None,
+        disease_group="cold_bronchitis",
+        home_care_template={"template_id": "none", "sections": []},
+    )
+
+    assert "cough.water" not in {t["template_item_id"] for t in under_6m["with_this_medicine"]}
+    assert "cough.water" in {t["template_item_id"] for t in over_6m["with_this_medicine"]}
