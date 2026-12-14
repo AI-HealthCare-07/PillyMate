@@ -41,6 +41,7 @@
           "text": "이온음료나 과일주스는 당이 많고 전해질이 적어서 탈수를 고치는 데는 맞지 않아요.",
           "source": "KDCA_STOOL",
           "needs_review": false,
+          "min_months": 6,
           "source_check": "verified"
         },
         {
@@ -69,6 +70,7 @@
           "text": "기름지거나 매우 자극적인 음식은 피해 주세요.",
           "source": "KDCA_GE",
           "needs_review": false,
+          "min_months": 12,
           "source_check": "revised"
         }
       ]
@@ -82,6 +84,15 @@
           "text": "화장실에 다녀온 뒤와 기저귀를 간 뒤에는 흐르는 물에 비누로 30초 이상 손을 씻으세요.",
           "source": "KDCA_GE",
           "needs_review": false,
+          "max_months": 35,
+          "source_check": "revised"
+        },
+        {
+          "id": "ent.handwash.older",
+          "text": "화장실에 다녀온 뒤에는 흐르는 물에 비누로 30초 이상 손을 씻으세요.",
+          "source": "KDCA_GE",
+          "needs_review": false,
+          "min_months": 36,
           "source_check": "revised"
         }
       ]
