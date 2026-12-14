@@ -151,6 +151,28 @@
     ],
     "enteritis": [
       {
+        "id": "ent.focus.fluid.infant",
+        "title": "탈수 막기",
+        "why": "장염 치료의 핵심은 탈수를 막는 거예요.",
+        "actions": [
+          "처방받은 경구수액이 있으면 먹여서 잃은 수분을 채워 주세요."
+        ],
+        "check": "경구수액을 처방받았다면 먹여서 수분을 채워 줬나요?",
+        "source": "KDCA_GE",
+        "needs_review": false,
+        "boost_classes": [
+          "probiotic",
+          "antidiarrheal"
+        ],
+        "symptom_keywords": [
+          "설사",
+          "구토",
+          "토"
+        ],
+        "source_check": "revised",
+        "max_months": 5
+      },
+      {
         "id": "ent.focus.fluid",
         "title": "탈수 막기",
         "why": "장염 치료의 핵심은 탈수를 막는 거예요.",
@@ -170,7 +192,25 @@
           "구토",
           "토"
         ],
-        "source_check": "revised"
+        "source_check": "revised",
+        "min_months": 6
+      },
+      {
+        "id": "ent.focus.eat.infant",
+        "title": "조금씩 다시 먹이기",
+        "why": "굶는다고 빨리 낫지 않아요. 적절히 먹는 게 회복에 도움이 돼요.",
+        "actions": [
+          "탈수가 나아지면 평소처럼 먹여 주세요."
+        ],
+        "source": "KDCA_STOOL",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "식욕",
+          "못 먹"
+        ],
+        "source_check": "revised",
+        "max_months": 11
       },
       {
         "id": "ent.focus.eat",
@@ -187,7 +227,8 @@
           "식욕",
           "못 먹"
         ],
-        "source_check": "revised"
+        "source_check": "revised",
+        "min_months": 12
       },
       {
         "id": "ent.focus.hand",
@@ -198,6 +239,21 @@
         ],
         "source": "KDCA_GE",
         "needs_review": false,
+        "max_months": 35,
+        "boost_classes": [],
+        "symptom_keywords": [],
+        "source_check": "revised"
+      },
+      {
+        "id": "ent.focus.hand.older",
+        "title": "손 씻기",
+        "why": "손 씻기가 장염이 퍼지는 걸 막는 기본 수칙이에요.",
+        "actions": [
+          "화장실에 다녀온 뒤에는 흐르는 물에 비누로 30초 이상 손을 씻으세요."
+        ],
+        "source": "KDCA_GE",
+        "needs_review": false,
+        "min_months": 36,
         "boost_classes": [],
         "symptom_keywords": [],
         "source_check": "revised"
