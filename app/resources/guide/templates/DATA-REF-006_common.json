@@ -1,7 +1,7 @@
 {
   "template_id": "DATA-REF-006/common@0.1",
   "description": "모든 질환군에 공통으로 붙는 위험 신호와 나이별 주의. 서버가 그대로 복사한다 (LLM이 고치지 않음). min_months·max_months가 있는 문장은 그 나이의 아이에게만 붙는다. care_access(밤·주말 진료 안내)는 위험 신호 카드 아래에, course_note는 course_note가 표시된 회복 경과 칸 끝에 코드가 붙인다.",
-  "review_status": "초안 - 의료진 검수 전 (NFR-SAFE-002: 수치가 든 문장은 검수 필수)",
+  "review_status": "초안 - 공식 원문 대조 기준: needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함 (NFR-SAFE-002: 수치가 든 문장은 원문 대조 필수)",
   "warning_signs": {
     "go_to_er": [
       {

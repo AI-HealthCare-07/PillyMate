@@ -1,7 +1,7 @@
 {
   "template_id": "DATA-REF-007/med_tips@0.1",
   "description": "약 계열별로 집에서 챙길 것. 서버가 처방 성분(ingredient)으로 계열을 찾아 그대로 붙인다. 용량·횟수를 바꾸라는 문장은 넣지 않는다.",
-  "review_status": "초안 - 의료진 검수 전",
+  "review_status": "초안 - 공식 원문 대조 기준: needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함",
   "ingredient_to_class": {
     "acetaminophen": "antipyretic_apap",
     "ibuprofen": "antipyretic_ibu",
