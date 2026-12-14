@@ -31,7 +31,11 @@ def test_as_needed_keeps_llm_reason_and_skips_complete_prescription():
     fixed = _card(3)
     out = service.require_check_for_as_needed_without_limits({"medications": [own_reason, complete, fixed]})
     checks = [c["pharmacist_check"] for c in out["medications"]]
-    assert checks[0] == {"needed": True, "reason": "다른 해열제와 겹치는지 확인해 주세요."}
+    # LLM 이유를 두고 간격·최대 횟수 이유도 함께 둔다 (S11 후속: 다른 이유가 간격 확인 이유를 밀어내던 #152 남은 문제)
+    assert checks[0] == {
+        "needed": True,
+        "reason": "다른 해열제와 겹치는지 확인해 주세요.; 필요할 때 먹이는 간격과 하루 최대 횟수를 약사에게 확인해 주세요.",
+    }
     assert checks[1] == {"needed": False, "reason": None}
     assert checks[2] == {"needed": False, "reason": None}
 

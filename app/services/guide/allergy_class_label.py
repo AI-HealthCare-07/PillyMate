@@ -44,10 +44,16 @@ DZ = {
     "심장 질환": r"심장\s*(?:질환|장애)|부정맥|심부전",
 }
 CLASS_CAUTION = "등록한 {a} 알레르기와 관련된 금기가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+# 검수 문서(사람이 허가 문서를 보고 쉬운 말로 옮긴 성분 공통 주의) 문장으로 확인한 경우. 원문 인용이 아니므로 출처를 다르게 적는다
+CLASS_CAUTION_REVIEWED = "등록한 {a} 알레르기와 관련된 금기가 이 약 성분 정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+REVIEWED_WHY = "성분 정보에 금기로 적혀 있어요"  # 약사 확인 이유 (검수 문서로 확인한 경우)
+DZ_REVIEWED_WHY = "성분 정보에 주의 문장이 있어요"  # 기저질환이 검수 문서 문장에 걸린 경우
+REVIEWED_TABOO = re.compile(r"먹이지\s*않|쓰지\s*않|사용하지\s*않|투여하지\s*말|금기")
 DZ_TAIL = "{src}: “{q}” — 아이의 {dz}이 이 경우에 해당하는지 먹이기 전에 약사에게 확인해 주세요."
 PATIENT = re.compile(r"환자|있으면|있었거나|있는\s*경우|병력|사람")
 SALT = ("염산염", "말레산염", "황산염", "수화물", "나트륨", "칼륨", "악세틸", "무수물")
-SAME_INGREDIENT_HOWS = ("seq", "code", "name", "name_strength_unknown", "bracket")
+# code_name_mismatch는 보험코드 품목과 이름 품목의 성분이 같을 때만 성분이 나온다
+SAME_INGREDIENT_HOWS = ("seq", "code", "code_name_mismatch", "name", "name_strength_unknown", "bracket")
 HEAD_RE = re.compile(r"^\s*다음[^:]*말\s*것\.?\s*:\s*")
 MAX_CAUTIONS = 4
 
@@ -175,6 +181,12 @@ def related(entry: str, m: dict[str, Any]) -> bool:
 
 
 def class_hit(entry: str, m: dict[str, Any]) -> dict[str, Any] | None:
+    """계열 알레르기 낱말과 과민·알레르기 낱말이 함께 든 허가 원문 금기·경고 항목, 또는 검수 문서의 성분 공통 주의(금기) 문장.
+
+    검수 문서 문장도 본다: 크로세프건조시럽처럼 같은 성분 다른 제품의 검수 문서를 쓰는 약은 허가 원문 항목이 없어
+    '허가 문장을 확인하지 못했어요'가 나오는데, 같은 카드 주의에는 검수 문서의 '세팔로스포린계 … 먹이지 않아요'가 들어가
+    서로 모순됐다. 검수 문서는 성분 공통 주의(cautions)만 쓰고(제품별 주의는 같은 제품일 때만, label_items), 금기 문장만 잡는다.
+    """
     ws = class_words(entry)
     if not ws:
         return None
@@ -182,10 +194,12 @@ def class_hit(entry: str, m: dict[str, Any]) -> dict[str, Any] | None:
         t = it["text"]
         if it.get("field") == "general":  # 일반 주의 문장은 병용 요법 설명 등 무관한 계열 문장이 많아 쓰지 않음
             continue
-        if not str(it.get("source", "")).startswith("허가 원문"):
-            continue  # 안내 문장이 '식약처 허가정보'라고 인용하므로 허가 원문 문장만 (검수 문서 문장은 핵심 문장 고정으로 이미 카드에 들어감)
+        src = str(it.get("source", ""))
+        reviewed = src.startswith("검수 문서")
+        if not (src.startswith("허가 원문") or (reviewed and REVIEWED_TABOO.search(t))):
+            continue
         if any(w in t for w in ws) and ALLERGY_CTX.search(t) and "병용" not in re.sub(r"\s+", "", t):
-            return it
+            return {**it, "kind": "금기"} if reviewed else it
     return None
 
 
@@ -289,10 +303,7 @@ def add_label_hits(out: dict[int, Any], allergies: list[str], medications: list[
                 break
             it = class_hit(a, m)
             if it:
-                quote = cut(tn.SECTION_HEAD.sub("", HEAD_RE.sub("", it["text"])))
-                sent = CLASS_CAUTION.format(a=a, quote=quote)
-                why = gen.LABEL_WHY if it["kind"] == "금기" else "식약처 허가정보에 주의로 적혀 있어요"
-                hit = ([a], gen.AllergyRule((), frozenset(), (), why, _esc(sent)))
+                hit = _class_rule(a, it, allergies, m)
                 break
         # 계열 알레르기인데 이 약의 허가 원문 문장이 없어 실제로 확인하지 못함 (검수 문서·문서 없음): '확인 못 함' 안내
         # 다른 앱 규칙(성분 짝·성분 이름·첨가제 분류)으로 확인하는 입력('페니실린')은 그 규칙이 판단하므로 제외
@@ -309,6 +320,22 @@ def add_label_hits(out: dict[int, Any], allergies: list[str], medications: list[
         elif notices:
             out[mid] = _with_notices(notices[0], notices[1:])
     return out
+
+
+def _class_rule(a: str, it: dict[str, Any], allergies: list[str], m: dict[str, Any]) -> tuple[list[str], Any]:
+    """계열 알레르기 a가 문장 it에 걸렸을 때의 (입력들, 규칙). 출처가 검수 문서면 '식약처 허가정보'라고 쓰지 않는다."""
+    from app.services.guide import generator as gen
+
+    # 같은 문장에 걸리는 다른 계열 입력도 함께 ('세팔로스포린, 베타락탐' → 베타락탐만 '확인 못 함'으로 남던 것)
+    same = [b for b in allergies if b == a or (class_hit(b, m) or {}).get("text") == it["text"]]
+    quote = cut(tn.SECTION_HEAD.sub("", HEAD_RE.sub("", it["text"])))
+    reviewed = str(it.get("source", "")).startswith("검수 문서")
+    sent = (CLASS_CAUTION_REVIEWED if reviewed else CLASS_CAUTION).format(a=", ".join(same), quote=quote)
+    if reviewed:
+        why = REVIEWED_WHY
+    else:
+        why = gen.LABEL_WHY if it["kind"] == "금기" else "식약처 허가정보에 주의로 적혀 있어요"
+    return same, gen.AllergyRule((), frozenset(), (), why, _esc(sent))
 
 
 def _esc(s: str) -> str:
@@ -335,6 +362,7 @@ def apply_label_followups(  # noqa: C901
 ) -> dict[str, Any]:
     """apply_allergy_cautions 뒤: 무관 알레르기 LLM 문장 정리 + 기저질환 허가 문장 연결."""
     from app.services.guide import generator as gen
+    from app.services.guide import service
 
     by = {m["medication_id"]: m for m in medications}
     for card in guide.get("medications") or []:
@@ -367,5 +395,8 @@ def apply_label_followups(  # noqa: C901
                 card["cautions"] = tn.fit(card.get("cautions") or [], sent, MAX_CAUTIONS)[0]
             pc = card.setdefault("pharmacist_check", {})
             pc["needed"] = True
-            pc["reason"] = "; ".join(r for r in dict.fromkeys([f"{dz}: {gen.LABEL_WHY}", pc.get("reason")]) if r)
+            # 출처가 검수 문서면 '식약처 허가정보'라고 쓰지 않는다. 80자는 이유 하나씩 줄여 맞춘다 (예전에는 길이를 보지 않고
+            # 앞에 붙여 80자를 넘는 이유가 저장 답 재생에서 10카드 나왔다, #152 남은 문제 2)
+            why = gen.LABEL_WHY if it["source"].startswith("허가 원문") else DZ_REVIEWED_WHY
+            pc["reason"] = service._merge_reasons([f"{dz}: {why}", *service._reason_parts(pc.get("reason"))])
     return guide
