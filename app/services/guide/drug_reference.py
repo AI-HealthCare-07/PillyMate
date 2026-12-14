@@ -25,6 +25,10 @@ API 서버 이미지에는 app/ 폴더만 들어가므로 코드와 데이터를
        제품이 같다고 확인한 것은 아니라 '다른 제품'으로 요약한다(보관법·제품별 주의 뺌). 이름 함량이 문서와 부딪치면 fuzzy로
        돌려 성분을 채우지 않는다(guessed). 근거: docs/experiments/복약가이드_안전보정_통합검증_2026-12-10.md '기능별 실험 근거' (S10, 허가 35k 품목 대조에서 다른 성분 연결 0)
   6) 없음 → 결과에 넣지 않음 → 가이드에서 '약사 확인'이 켜짐
+  예외) 이름과 보험코드가 허가 색인에서 서로 다른 제품을 가리키면(permit lookup how='code_name_mismatch') 0)~3)을 거치지 않는다.
+       두 제품의 성분이 같을 때만 4) 같은 성분 문서를 '다른 제품'으로 쓰고(보관법·제품별 주의 뺌), 다르면 문서를 붙이지 않는다.
+       예: '듀오넥스건조시럽' + 오구멘틴듀오시럽 보험코드 → 오구멘틴 문서를 '같은 제품'으로 써서 그 제품의 보관(1~25℃)이 나가던 문제.
+       약사 확인은 service.require_pharmacist_check가 켠다.
 
 3)·5)는 허가 CSV로 약과 문서의 성분을 둘 다 알 때 서로 다르면 쓰지 않는다 (성분이 다른 약에 연결 금지).
 3)·4)·5)로 찾은 문서는 처방된 제품과 다를 수 있다. 문서의 품목기준코드가 약의 허가 품목(보험코드·이름으로 찾은 것)에
@@ -37,6 +41,7 @@ API 서버 이미지에는 app/ 폴더만 들어가므로 코드와 데이터를
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import lru_cache
@@ -45,6 +50,7 @@ from pathlib import Path
 from app.services.drug_lookup import UNIT_WORDS
 from app.services.guide.drug_name_normalize import bracket_text, normalize_name
 from app.services.guide.permit_ingredient_index import (
+    CODE_NAME_MISMATCH,
     IngredientSet,
     PermitIngredientIndex,
     default_permit_index,
@@ -147,6 +153,24 @@ def route_of_form(form: str | None) -> str | None:
     return "외용" if any(w in form for w in EXTERNAL_FORM_WORDS) else "내복"
 
 
+_SITES = (
+    ("눈", re.compile(r"점안|안연고|안겔|안과용")),
+    ("귀", re.compile(r"이용액|점이|이용현탁")),
+    # '나잘'·'비액'은 제형 말로 쓸 때만 ('…나잘스프레이', '…나잘액', '…비액('). 이름 안의 글자('나잘렌정'·'유나잘탄정'·
+    # '마그비액티브정'·'비액사딘캡슐')는 코약이 아니다 (#166 리뷰: 먹는 약 9개가 '코'로 나왔다)
+    ("코", re.compile(r"나잘(?:스프레이|분무|액|연고|겔|젤|(?![가-힣]))|비강|점비|비액(?![가-힣])")),
+    # 입으로 들이마시는 흡입제(폐): 나리타점비액(코) 같은 부데소니드 코 분무제가 풀미코트터부헬러 문서에 붙어
+    # '흡입 뒤 입 헹구기'가 코약 카드에 나갈 수 있던 문제. 흡입제는 route_of_form이 None이라 내복·외용 비교로 걸러지지 않는다.
+    ("폐", re.compile("|".join(INHALED_FORM_WORDS) + "|분무용현탁")),
+)
+
+
+def site_of(text: str | None) -> str | None:
+    """제형·이름 글 → 쓰는 곳('눈'·'귀'·'코'). 모르거나 둘 이상이면 None (예: '점안·점이액'은 정하지 않음)."""
+    hits = {site for site, rx in _SITES if rx.search(text or "")}
+    return hits.pop() if len(hits) == 1 else None
+
+
 class DrugRefIndex:
     def __init__(self, path: Path = DEFAULT_PATH, permit: PermitIngredientIndex | None = None):  # noqa: C901
         """permit: 허가 CSV 성분 색인. 없으면 성분 확인 없이 이름·성분 표로만 찾는다."""
@@ -192,10 +216,16 @@ class DrugRefIndex:
 
     @staticmethod
     def _route_ok(d: dict, med: dict) -> bool:
-        """약의 경로(내복·외용)와 문서 제형의 경로를 둘 다 아는데 서로 다르면 False."""
+        """약의 경로(내복·외용)와 문서 제형의 경로를 둘 다 아는데 서로 다르면 False.
+        외용끼리도 쓰는 곳(눈·귀·코)을 둘 다 아는데 다르면 False: 타리비드점안액·안연고(눈)에 에펙신이용액(귀) 문서가
+        같은 성분으로 붙어 '귀에만 넣고' 문장이 눈약 카드에 나가던 문제 (저장 답 재생 20장)."""
         med_route = med.get("route")
         doc_routes = {r for f in d.get("dosage_forms", []) if (r := route_of_form(f))}
-        return not (med_route in ("내복", "외용") and doc_routes and med_route not in doc_routes)
+        if med_route in ("내복", "외용") and doc_routes and med_route not in doc_routes:
+            return False
+        med_site = site_of(f"{med.get('dosage_form') or ''} {med.get('name') or ''}")
+        doc_site = site_of(" ".join([*d.get("dosage_forms", []), d.get("key", "")]))
+        return not (med_site and doc_site and med_site != doc_site)
 
     def _pick_by_form(self, docs: list[dict], med: dict, item_seqs: set[str]) -> dict:
         """같은 성분 문서가 여럿이면 같은 제품(허가 품목) 문서 → 제형이 같은 문서(시럽 약 → 시럽 문서) 순서로 쓴다.
@@ -307,25 +337,49 @@ class DrugRefIndex:
         conflict = any(strength_conflicts(name, n) for n in names)
         return d, Match(mid, name, "fuzzy" if conflict else "salt_name", d["key"], 1.0, False)
 
+    def _find_for_code_name_mismatch(
+        self, med: dict, med_ingredients: IngredientSet | None
+    ) -> tuple[dict | None, Match]:
+        """이름·보험코드 불일치: 성분이 확인된 같은 성분 문서만 '다른 제품'으로. 성분을 모르면(두 제품 성분이 다름) 붙이지 않는다."""
+        mid, name = med["medication_id"], med.get("name") or ""
+        same = [d for d in self.by_ingredient_set.get(med_ingredients or frozenset(), []) if self._route_ok(d, med)]
+        if not same:
+            return None, Match(mid, name, "none", score=0.0)
+        d = self._pick_by_form(same, med, set())
+        return d, Match(mid, name, "permit_ingredient", d["key"], same_product=False)
+
+    def _find_fuzzy(
+        self, med: dict, key: str, med_ingredients: IngredientSet | None, med_item_seqs: set[str]
+    ) -> tuple[dict, Match] | None:
+        """3) 비슷한 이름 (유사도 FUZZY_CUTOFF 이상). 성분이 부딪치면 쓰지 않는다."""
+        if not key:
+            return None
+        best, best_score = None, 0.0
+        for cand, d in self.by_name.items():
+            s = SequenceMatcher(None, key, cand).ratio()
+            if s > best_score:
+                best, best_score = d, s
+        if best and best_score >= FUZZY_CUTOFF and not self._conflicts(best, med_ingredients):
+            mid, name = med["medication_id"], med.get("name") or ""
+            return best, Match(
+                mid, name, "fuzzy", best["key"], round(best_score, 2), self._is_listed_item(best, med_item_seqs)
+            )
+        return None
+
     def find(self, med: dict) -> tuple[dict | None, Match]:
         mid, name = med["medication_id"], med.get("name") or ""
 
         med_ingredients, med_item_seqs, how = self._permit_lookup(med)
 
+        if how == CODE_NAME_MISMATCH:
+            return self._find_for_code_name_mismatch(med, med_ingredients)
+
         if found := self._find_same_product(med, med_ingredients, med_item_seqs, how):
             return found
 
         key = normalize_name(name)
-        if key:
-            best, best_score = None, 0.0
-            for cand, d in self.by_name.items():
-                s = SequenceMatcher(None, key, cand).ratio()
-                if s > best_score:
-                    best, best_score = d, s
-            if best and best_score >= FUZZY_CUTOFF and not self._conflicts(best, med_ingredients):
-                return best, Match(
-                    mid, name, "fuzzy", best["key"], round(best_score, 2), self._is_listed_item(best, med_item_seqs)
-                )
+        if found := self._find_fuzzy(med, key, med_ingredients, med_item_seqs):
+            return found
 
         same = [d for d in self.by_ingredient_set.get(med_ingredients or frozenset(), []) if self._route_ok(d, med)]
         if same:
