@@ -6,6 +6,7 @@ import pytest
 
 from app.dtos.chat import ChatTurn
 from app.services.chat.bot import (
+    MAYBE_EMERGENCY_NOTE,
     SMALL_TALK_ACK_REPLY,
     SMALL_TALK_HELLO_REPLY,
     answer_chat,
@@ -102,3 +103,22 @@ def test_ack_during_overdose_talk_goes_to_llm() -> None:
 def test_emergency_words_are_never_small_talk() -> None:
     out = answer_chat(GUIDE, RX, "네 근데 숨을 못 쉬어요", call_llm=no_llm)
     assert out["category"] == "emergency"
+
+
+@pytest.mark.parametrize(
+    "last_bot",
+    [
+        "숨 쉴 때 갈비뼈 사이가 쑥 들어가나요?",
+        # 코드가 확인 질문 뒤에 응급 안내를 붙인 경우 (#167 리뷰: 끝만 보면 놓쳐서 "또 물어봐 주세요"로 끝났다)
+        f"숨 쉴 때 갈비뼈 사이가 쑥 들어가나요?\n\n{MAYBE_EMERGENCY_NOTE}",
+        "열이 38.5도 넘나요? 넘으면 해열제를 먹여도 돼요.",  # 물은 뒤 이어 쓴 문장
+        "혹시 귀를 자꾸 만지나요?\n\n챗봇은 진단을 할 수 없어요. 증상이 걱정되면 진료를 받아 주세요.",  # 안전 문구
+        "열이 38.5도 넘나요？",  # 전각 물음표
+    ],
+)
+@pytest.mark.parametrize("text", ["네", "응", "예"])
+def test_yes_after_bot_question_anywhere_goes_to_llm(last_bot: str, text: str) -> None:
+    history = [ChatTurn(role="user", text="아이가 숨이 좀 가빠요"), ChatTurn(role="assistant", text=last_bot)]
+    llm = FakeLLM("갈비뼈 사이가 들어가면 숨쉬기 힘든 신호라 바로 진료를 받아 주세요.", "home_care")
+    out = answer_chat(GUIDE, RX, text, history, call_llm=llm)
+    assert len(llm.calls) == 1 and out["reply"] != SMALL_TALK_ACK_REPLY

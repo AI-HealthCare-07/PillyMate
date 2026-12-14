@@ -275,6 +275,7 @@ SMALL_TALK_ACK_REPLY = "네, 궁금한 게 있으면 또 물어봐 주세요."
 SMALL_TALK_HELLO_REPLY = "안녕하세요! 처방받은 약이나 집에서 아이 돌보기에 대해 궁금한 걸 물어봐 주세요."
 SMALL_TALK_MAX_CHARS = 30
 _FILLER = re.compile(r"^[ㅎㅋㅠㅜ]+$")  # "ㅎㅎ", "ㅠㅠ"
+_BOT_ASKED = re.compile(r"[?？]")  # 바로 앞 챗봇 답에 질문이 있었는지 (전각 물음표 포함)
 
 
 def small_talk_reply(text: str) -> str | None:
@@ -628,7 +629,9 @@ def plain_terms(reply: str) -> str:
 
 def _early_reply(question: str, level: str, overdose: bool, last_bot: str) -> dict[str, Any] | None:
     """검색·LLM 없이 바로 주는 답. 확실한 응급이면 고정 응급 안내, 인사·맞장구·감사만 있으면 고정 답.
-    인사 고정 답은 응급일 수 있는 말, 과다복용 이야기 중, 챗봇이 방금 물어본 뒤의 "네"(그 질문의 대답)에는 쓰지 않는다."""
+    인사 고정 답은 응급일 수 있는 말, 과다복용 이야기 중, 챗봇이 방금 물어본 뒤의 "네"(그 질문의 대답)에는 쓰지 않는다.
+    "물어봤는지"는 바로 앞 챗봇 답 어디에든 물음표가 있는지로 본다. 끝만 보면 코드가 뒤에 붙이는 응급 안내·안전 문구,
+    "38.5도 넘나요? 넘으면 …"처럼 물은 뒤 이어 쓴 문장 때문에 놓친다 (#167 리뷰)."""
     if level == "certain":
         return {
             "reply": _fixed_emergency(mentions_overdose(question), last_bot),
@@ -636,7 +639,7 @@ def _early_reply(question: str, level: str, overdose: bool, last_bot: str) -> di
             "needs_professional": True,
         }
     small = small_talk_reply(question)
-    if small and level == "none" and not overdose and not last_bot.rstrip().endswith("?"):
+    if small and level == "none" and not overdose and not _BOT_ASKED.search(last_bot):
         return {"reply": small, "category": "small_talk", "needs_professional": False}
     return None
 
