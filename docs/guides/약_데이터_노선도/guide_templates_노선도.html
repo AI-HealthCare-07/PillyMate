@@ -440,7 +440,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="cardx">
 <h3>운영</h3>
 <ul class="pts">
-<li><b><code>review_status</code>는 모두 '초안 - 의료진 검수 전'</b>의료진 검토는 할 수 없는 프로젝트라, 공식 원문 대조로 정확성을 확인해요</li>
+<li><b><code>review_status</code>는 공식 원문 대조 상태</b>의료진 검수는 하지 않고(12-14 팀 결정), 질병관리청·식약처 등 공식 원문 대조로 정확성을 확인해요. 문장마다 <code>needs_review</code> false = 원문에 있음, true = 우리가 정함</li>
 <li><b>검토 필요 문장이 남아 있어요</b>008은 38문장 중 35, common은 17문장 중 12가 <code>needs_review: true</code>예요. 008은 '바로 응급실'과 '진료 필요' 중 어느 칸에 둘지를 팀이 정했어요</li>
 <li><b>화면은 8문장까지</b>생활 습관 칸은 최대 8문장이라, LLM 없이 만든 가이드(fallback)에서는 뒤쪽 칸(등원·외출 등)이 잘릴 수 있어요</li>
 <li><b>템플릿 문장은 고쳐 쓴 글이에요</b>질병관리청 원문을 그대로 인용하는 other 길과 달리, 보호자가 읽기 쉽게 고쳐 쓰고 <code>source_check</code>에 표시해요</li>

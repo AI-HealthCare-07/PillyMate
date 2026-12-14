@@ -1,7 +1,7 @@
 {
   "template_id": "DATA-REF-006/focus@0.1",
   "description": "오늘의 관리 포인트(생활 관리만, 약 이야기는 넣지 않음). 항목 → 왜 필요한지 → 보호자가 할 일 순서. 문장은 같은 DATA-REF-006 질환 템플릿의 출처 있는 문장을 다시 묶은 것이며 새 의학 정보를 넣지 않는다. 서버가 아이 나이·처방 약 계열·보호자 입력 증상으로 순서를 정해 최대 3개를 고른다 (LLM이 고르지 않음).",
-  "review_status": "초안 - 의료진 검수 전",
+  "review_status": "초안 - 공식 원문 대조 기준: needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함",
   "selection_rule": "점수 = 기본 순서 점수 + 처방 약 계열이 boost_classes에 있으면 2 + 보호자 입력 증상에 symptom_keywords가 있으면 3. 같은 점수면 위에 있는 것 먼저.",
   "groups": {
     "cold_bronchitis": [

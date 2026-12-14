@@ -48,7 +48,7 @@ def fuzzy_unconfirmed_reference(monkeypatch: pytest.MonkeyPatch) -> None:
     """약 정보 찾기를 바꿔치기: 이름이 비슷해서(퍼지) 붙었고 같은 제품인지 확인되지 않은 이부프로펜 문서."""
     match = Match(1, "모르는해열시럽", "fuzzy", "ibu_doc", 0.9, same_product=False)
     monkeypatch.setattr(service, "build_references_with_report", lambda meds: ({1: IBUPROFEN_REFERENCE}, [match]))
-    monkeypatch.setattr(service, "unreviewed_references", lambda meds: {})
+    monkeypatch.setattr(service, "unreviewed_references", lambda meds, **_: {})
 
 
 def _card(call_llm: Callable[[str, str], str]) -> dict[str, Any]:
