@@ -28,6 +28,7 @@ from typing import Any
 from app.services.guide.generator import (
     SLOT_ORDER,
     UNCHECKED_ALLERGY_NOTICE,
+    for_teen_guide,
     limit_checklist,
     load,
     unchecked_allergies,
@@ -144,32 +145,6 @@ def _unique(texts: list[str]) -> list[str]:
             seen.add(t)
             out.append(t)
     return out
-
-
-# 청소년(13세 이상)은 본인이 읽고 실천하므로 보호자 대리 어조('먹이세요', '해 주세요')를 본인 어조로 바꾼다.
-# 단, 질병관리청 원문 인용(kdca.*)은 공공누리 제4유형(변경금지)이라 건드리지 않는다.
-TEEN_GUIDE_WORDS = [
-    ("먹이는 걸", "먹는 걸"),
-    ("먹이세요", "드세요"),
-    ("먹이지 마세요", "먹지 마세요"),
-    ("먹이지 않아요", "먹지 않아요"),
-    ("먹여 주세요", "드세요"),
-    ("조심하게 해 주세요", "조심하세요"),
-    ("아이 혼자 쓰게 해 주세요", "혼자 쓰세요"),
-    ("씻게 해 주세요", "씻으세요"),
-    ("쉬게 해 주세요", "쉬세요"),
-    ("챙겨 주세요", "챙기세요"),
-    ("입혀 주세요", "입으세요"),
-    ("발라 주세요", "바르세요"),
-    ("씻겨 주세요", "씻으세요"),
-    ("해 주세요", "하세요"),
-]
-
-
-def for_teen_guide(text: str) -> str:
-    for a, b in TEEN_GUIDE_WORDS:
-        text = text.replace(a, b)
-    return text
 
 
 def _is_teen(guide: dict) -> bool:
@@ -292,30 +267,3 @@ def to_view(guide: dict[str, Any]) -> dict[str, Any]:
         "sources": guide.get("sources") or [],
         "detail": guide,
     }
-
-
-def test_teen_guide_uses_self_care_tone_and_keeps_kdca_quote() -> None:
-    guide = {
-        "child": {"age_band": "청소년"},
-        "home_care": {
-            "sections": [
-                {
-                    "key": "home_environment",
-                    "items": [
-                        {"template_item_id": "cold.humidity", "text": "실내가 건조하지 않게 습도를 조절해 주세요."},
-                        {"template_item_id": "kdca.123.1", "text": "충분히 쉬게 해 주세요."},
-                    ],
-                }
-            ]
-        },
-        "focus_points": [],
-        "with_this_medicine": [
-            {
-                "template_item_id": "abx.finish",
-                "text": "증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹이세요.",
-            }
-        ],
-    }
-    view = to_view(guide)
-    assert view["life"] == ["실내가 건조하지 않게 습도를 조절하세요.", "충분히 쉬게 해 주세요."]
-    assert view["medTips"] == ["증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 드세요."]

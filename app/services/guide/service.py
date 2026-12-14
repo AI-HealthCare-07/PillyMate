@@ -530,13 +530,11 @@ def generate_guide(
         prescription=prescription,
         medications=meds,
         references=references,
-        disease_group=decision.group,  # 1차: 처음 나온 질환군 1개. 여러 개 함께 보여 주기는 다음 단계
+        disease_group=decision.group,  # 대표 질환군 (스키마 disease_group, 첫 번째)
         addons=decision.addons,
-        disease_groups=(
-            []
-            if decision.group == "other"
-            else list(dict.fromkeys([decision.group, *disease_groups_of(prescription.get("diagnosis_user_input"))]))
-        ),
+        # 생활 안내·관리 포인트를 합칠 질환군. decide_group이 보호자 답('아니요')과 overrides를 반영한 목록을 그대로 쓴다.
+        # 병명으로 다시 구하면 '아니요'로 뺀 질환군이 돌아오고, 기호로만 잡힌 질환군은 빠진다 (#171 리뷰)
+        disease_groups=list(decision.groups),
         rule_flags=rule_flags,
         record=record if record is not None else record_of(prescription),
         llm_label=llm_label,
