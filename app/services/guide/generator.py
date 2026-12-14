@@ -681,6 +681,7 @@ DISEASE_GROUPS = {
     "asthma_rhinitis",
     "hfmd",
     "tooth_extraction",
+    "dental_trauma",
     "dental_care",
 }
 GROUP_KO = {
@@ -692,6 +693,7 @@ GROUP_KO = {
     "asthma_rhinitis": "천식·알레르기비염",
     "hfmd": "수족구병",
     "tooth_extraction": "발치 후",
+    "dental_trauma": "치아 외상 뒤",
     "dental_care": "치과 치료 후",
     "other": "기타",
 }
