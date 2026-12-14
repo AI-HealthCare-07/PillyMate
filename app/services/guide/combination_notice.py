@@ -66,6 +66,12 @@ _ROUTE_BEFORE = re.compile(r"(경구|먹는|정맥|주사|외용|국소)\S{0,4}\
 # 이름 바로 뒤에 와도 같은 성분인 글자: 염·에스테르, '계'·'제제', 조사. 그 밖의 한글이면 다른 낱말이다 ('도파민효능제')
 _SALT = r"(?:[가-힣]{0,4}산염|에틸숙시네이트|에스톨레이트|스테아레이트|수화물|나트륨|칼륨|칼슘)?"
 _AFTER = r"(?=$|[^가-힣]|계(?![가-힣])|(?:함유)?\s?(?:제제|제)(?![가-힣])|(?:과|와|과의|와의|을|를|이|가|은|는|의|이나|나|등|또는|및)(?![가-힣]))"
+# 이름 뒤에 이 말이 오면 성분이 아니라 그 효소·수용체에 작용하는 약물 계열이다: 'HIV 프로테아제 억제제'의 '프로테아제',
+# '도파민 효능제'의 '도파민' (#166 리뷰). 사이에 'H2'·'수용체'가 끼어도 같다
+_CLASS_AFTER = (
+    r"(?!\s?(?:[A-Za-z0-9-]+\s?)?(?:수용체\s?)?"
+    r"(?:억제제|저해제|차단제|효능제|작용제|작동제|길항제|유도제|활성화제|조절제|분해효소))"
+)
 _SENTENCE = re.compile(r"(?<=[다함음것]\.)\s+|\s(?=-\s)")
 _GROUP = re.compile(r"기타\s*[:：]\s|[가-힣]+(?:(?:,| 및)\s[가-힣]+)*(?:제|\s?약물)\s*[:：]\s")
 
@@ -104,6 +110,29 @@ def _around(text: str, at: int) -> str:
     return ""
 
 
+def _is_lead(s: str) -> bool:
+    """앞 문장을 이 약 문장 앞에 붙여도 되는가. ':'로 끝나는 머리말('다음의 약을 투여받고 있는 환자:')은 아래 줄 모두에
+    걸리므로 붙인다 (머리말에 든 조건도 함께). 목록의 다른 줄('- …')과 조건이 든 보통 문장은 다른 약 이야기일 수 있어 붙이지 않는다."""
+    s = s.strip()
+    if not s or s.startswith(("-", "·", "ㆍ")):
+        return False
+    if s.endswith((":", "：")):
+        return True
+    return bool(tn.CO_MED.search(s)) and not _CONDITION.search(s)
+
+
+def _lead(before: list[str]) -> str:
+    """이 약 문장 앞에 붙일 말: 목록 전체의 머리말(첫 번째)과, 그 뒤 목록 안의 작은 머리말('- 1일 400 mg 이상 투여 시:') 중
+    가장 가까운 것. 작은 머리말도 ':'로 아래 줄을 여는 말이라 그 조건을 빠뜨리지 않는다."""
+    segs = [s.strip() for s in before]
+    top = next((i for i, s in enumerate(segs) if _is_lead(s)), -1)
+    sub = next(
+        (s for s in reversed(segs[top + 1 :]) if s.startswith(("-", "·", "ㆍ")) and s.endswith((":", "："))),
+        "",
+    )
+    return " ".join(x for x in (segs[top] if top >= 0 else "", sub.lstrip("-·ㆍ ")) if x)
+
+
 def _quote(item: str, start: int, end: int) -> tuple[str, bool]:
     """그 약이 든 문장. 아주 긴 목록이면 금지하는 문장과 그 약의 분류·이름·붙은 단서 괄호만 남기고 '…'로 줄인다.
     두 번째 값: 긴 목록에서 이 약에만 붙은 단서 괄호가 있었는지."""
@@ -111,9 +140,9 @@ def _quote(item: str, start: int, end: int) -> tuple[str, bool]:
     cuts = [0, *(m.end() for m in _SENTENCE.finditer(item)), len(item)]
     i = max(n for n in range(len(cuts) - 1) if cuts[n] <= start)
     sentence = item[cuts[i] : cuts[i + 1]].strip()
-    # 금지하는 말이 이 문장에 없을 때만 앞 문장을 붙인다 (다른 약에 걸린 용량 조건이 이 약의 조건처럼 읽히지 않게)
-    before = () if _TOGETHER.search(sentence) else _SENTENCE.split(item[: cuts[i]])
-    lead = next((s.strip() for s in before if tn.CO_MED.search(s)), "")
+    # 금지하는 말이 이 문장에 없을 때만 앞 문장을 붙인다. 붙이는 것은 목록 전체에 걸리는 머리말뿐이다:
+    # 같은 목록의 다른 줄('- 1일 400 mg 이상 … 테르페나딘과의 병용')은 다른 약의 조건이라 빌리지 않는다 (#166 리뷰)
+    lead = "" if _TOGETHER.search(sentence) else _lead(_SENTENCE.split(item[: cuts[i]]))
     if len(sentence) > QUOTE_MAX:
         group = [m for m in _GROUP.finditer(item[:start])][-1:]
         tail = re.match(r"\s?\((?:[^()]|\([^()]*\))*\)", item[end:])
@@ -127,14 +156,24 @@ def _quote(item: str, start: int, end: int) -> tuple[str, bool]:
     return text.replace("“", "'").replace("”", "'").rstrip(" ."), note
 
 
-def find(text: str, names: Iterable[str], route: str) -> tuple[str, str] | None:
-    """허가 원문 '투여 금기'에서 이 성분과 함께 쓰지 말라는 항목 → (인용할 원문, 확인을 권하는 문장 틀)."""
+def _named(rx_name: str) -> str:
+    return rf"(?<![가-힣]){re.escape(rx_name)}{_SALT}{_AFTER}{_CLASS_AFTER}"
+
+
+def matched_names(quote: str, names: Iterable[str]) -> tuple[str, ...]:
+    """인용에 실제로 나오는 성분 이름 (처방 약 성분 표기 그대로, 이름순). 복합제에서 둘 이상 걸리면 모두."""
+    return tuple(sorted(n for n in set(names) if any(re.search(_named(s), quote) for s in _spellings(n))))
+
+
+def find(text: str, names: Iterable[str], route: str) -> tuple[str, str, tuple[str, ...]] | None:
+    """허가 원문 '투여 금기'에서 이 성분과 함께 쓰지 말라는 항목 → (인용할 원문, 확인을 권하는 문장 틀, 걸린 성분 이름)."""
+    names = set(names)
     for item in tn.split_items(text):
         t = tn._CUT_XREF.sub("", item["text"])
         if not (item["co_medication"] or _TOGETHER.search(t)):
             continue
         for name in sorted({s for n in names for s in _spellings(n)}, key=len, reverse=True):
-            for m in re.finditer(rf"(?<![가-힣]){re.escape(name)}{_SALT}{_AFTER}", t):
+            for m in re.finditer(_named(name), t):
                 paren = _around(t, m.start())
                 if paren and _CONDITION_PAREN.search(paren):
                     continue  # '(…클래리트로마이신과 병용 시에 한함)': 금기가 성립하는 때
@@ -146,9 +185,10 @@ def find(text: str, names: Iterable[str], route: str) -> tuple[str, str] | None:
                 if want and route and want != route:
                     continue
                 quote, note = _quote(t, m.start(), m.end())
+                hit = matched_names(quote, names) or tuple(n for n in sorted(names) if name in _spellings(n))
                 if note or _CONDITION.search(quote):
-                    return quote, ASK_CONDITION
-                return quote, ASK_ROUTE if route == "EXTERNAL" and not want else ASK
+                    return quote, ASK_CONDITION, hit
+                return quote, ASK_ROUTE if route == "EXTERNAL" and not want else ASK, hit
     return None
 
 
@@ -171,15 +211,14 @@ def reviewed_contraindication(med: dict[str, Any]) -> list[str]:
     return out
 
 
-def find_reviewed(sentences: list[str], names: Iterable[str], route: str) -> tuple[str, str] | None:
-    """검수 문서 금기 문장에서 이 성분 이름 → (인용할 문장, 확인을 권하는 문장 틀). '먹지 않아요' 문장은 먹는 약에만."""
-    spelled = sorted({s for n in names for s in _spellings(n)}, key=len, reverse=True)
+def find_reviewed(sentences: list[str], names: Iterable[str], route: str) -> tuple[str, str, tuple[str, ...]] | None:
+    """검수 문서 금기 문장에서 이 성분 이름 → (인용할 문장, 확인을 권하는 문장 틀, 걸린 성분 이름). '먹지 않아요' 문장은 먹는 약에만."""
     for sentence in sentences:
         if route != "ORAL" and "먹" in sentence:
             continue
-        if any(re.search(rf"(?<![가-힣]){re.escape(n)}{_SALT}{_AFTER}", sentence) for n in spelled):
+        if hit := matched_names(sentence, names):
             quote = sentence.replace("“", "'").replace("”", "'").rstrip(" .")
-            return quote, ASK_CONDITION if _CONDITION.search(quote) else ASK
+            return quote, ASK_CONDITION if _CONDITION.search(quote) else ASK, hit
     return None
 
 
@@ -188,22 +227,27 @@ def _route(med: dict[str, Any]) -> str:
     return "ORAL" if r in ("내복", "경구", "ORAL") else "INJECTION" if "주사" in r or "INJ" in r else "EXTERNAL"
 
 
-def _label(med: dict[str, Any], names: set[str]) -> str:
-    """약 이름. 이름에 성분이 보이지 않으면 '클래리시드정(클래리트로마이신)'처럼 붙인다."""
+def _label(med: dict[str, Any], names: Iterable[str], hit: bool = False) -> str:
+    """약 이름. 이름에 성분이 보이지 않으면 '클래리시드정(클래리트로마이신)'처럼 붙인다.
+    hit: names가 원문에 실제로 걸린 성분이다. 그 성분을 모두 '·'로 잇는다 (복합제에서 걸린 성분이 아니라 이름이 가장 짧은
+    다른 성분을 쓰던 것, #166 리뷰). 염을 뗀 이름과 붙은 이름('이트라코나졸'·'이트라코나졸고체분산체')은 짧은 쪽 하나로 본다."""
     name = str(med.get("name") or "").strip()
+    names = [n for n in set(names) if not any(m != n and m in n for m in names)]
     hint = [n for n in sorted(names, key=len) if not any(s in name for s in _spellings(n))]
-    return name if len(hint) < len(names) or not hint else f"{name}({hint[0]})"
+    if len(hint) < len(names) or not hint:
+        return name
+    return f"{name}({'·'.join(sorted(hint)) if hit else hint[0]})"
 
 
-def _found(a: dict[str, Any], b: dict[str, Any], partner: set[str]) -> tuple[str, str, bool] | None:
-    """(인용, 확인을 권하는 문장 틀, 금기인지). 미리 받은 허가 원문 '투여 금기'가 먼저다.
+def _found(a: dict[str, Any], b: dict[str, Any], partner: set[str]) -> tuple[str, str, bool, tuple[str, ...]] | None:
+    """(인용, 확인을 권하는 문장 틀, 금기인지, 걸린 상대 성분). 미리 받은 허가 원문 '투여 금기'가 먼저다.
     원문이 없을 때만 검수 문서의 쉬운 말 문장을 보고, 그때는 금기라고 하지 않는다."""
     text = tn.full_contraindication(a)
     if text:
         found = find(text, partner, _route(b))
-        return (*found, True) if found else None
+        return (found[0], found[1], True, found[2]) if found else None
     found = find_reviewed(reviewed_contraindication(a), partner, _route(b))
-    return (found[0], ASK_TOGETHER, False) if found else None
+    return (found[0], ASK_TOGETHER, False, found[2]) if found else None
 
 
 def combinations(medications: list[dict[str, Any]]) -> dict[Any, tuple[list[str], bool]]:
@@ -217,8 +261,8 @@ def combinations(medications: list[dict[str, Any]]) -> dict[Any, tuple[list[str]
             partner = {n for n in names[b["medication_id"]] if not any(n in x or x in n for x in mine)}
             if not (found := _found(a, b, partner)):
                 continue
-            quote, ask, taboo = found
-            la, lb = _label(a, mine), _label(b, partner)
+            quote, ask, taboo, hit = found
+            la, lb = _label(a, mine), _label(b, hit, hit=True) if hit else _label(b, partner)
             ask_a, ask_b = (
                 ask.format(before=tn._verbs(_route(m) == "ORAL")[1], verb="먹여" if _route(m) == "ORAL" else "써")
                 for m in (a, b)

@@ -17,6 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.services.guide import taboo_notice as tn
+from app.services.guide.allergy_class_label import MEMO_FAMILY
 from app.services.guide.polite_ending import polite
 
 # 앞 문장을 가리켜야 뜻이 통하는 문장 첫머리
@@ -108,19 +109,66 @@ def keep_clauses(sentence: str, bad: Callable[[str], bool], official: str) -> st
     return ", ".join(good)
 
 
-# '신부전이 있으므로', '천식이 있으니'처럼 이 아이에게 그 병이 있다고 단정하는 말
+# '신부전이 있으므로', '천식이 있으니', '신장 질환이 있으므로'처럼 이 아이에게 그 병이 있다고 단정하는 말.
+# 앞의 띄어 쓴 낱말 두 개까지 함께 잡는다 ('신장 질환'을 '질환'으로만 보던 것, #166 리뷰)
 _HAS_DISEASE = re.compile(
+    r"(?<![가-힣])(?P<pre>(?:[가-힣]+\s){0,2})"
     r"(?P<name>[가-힣]*(?:부전|질환|장애|증후군|불내증|불내성|궤양|간염|신염|천식|뇌전증|간질|당뇨병?|고혈압|심장병|결핍증?))"
     r"(?P<note>\s?\([^()]*\))?(?P<josa>이|가)\s?있(?:으므로|으니|는데|어서|기 때문에)(?=[\s,])"
 )
+# 이 말만으로는 어느 병인지 알 수 없다: 앞 낱말('신장 질환'·'간 기능 장애')까지 봐야 한다
+_GENERIC_DISEASE = frozenset(("부전", "질환", "장애", "증후군", "불내증", "불내성", "궤양", "결핍", "결핍증"))
+# 어느 장기·병인지 말해 주지 않는 앞 낱말: '간 기능 장애'와 '신장 기능 장애'는 '기능 장애'만으로 같다고 볼 수 없다
+_GENERIC_WORD = frozenset(("기능", "이상", "계통", "관련", "기저", "질환", "장애"))
+# 조사·어미로 끝나는 낱말은 병 이름이 아니다 ('아이는 천식이', '먹으면 간 질환이')
+_NOT_NAME_WORD = re.compile(r"(?:은|는|이|가|을|를|에|도|의|와|과|로|고|며|면|서|만|요|니|데|게|지|며|나)$")
+
+
+# 메모 토막이 '지금 아이에게 있는 병'이 아님: 없음·아님, 의심·검사 중, 지난 병, 가족 병 ('신장 질환 없음', '천식 의심',
+# '과거 천식 병력', '가족이 천식'). 이런 토막은 병이 있다는 근거로 쓰지 않는다 (있으면 → '있으면'으로 바꿀 뿐이라 빼는 쪽이 안전)
+_MEMO_NOT_NOW = re.compile(
+    r"없[음다어고는었]|없$|아니|아님|음성|정상|부인|의심|가능성|추정|검사\s?중|확인\s?중|같[아다음은]|듯|\?"
+    r"|과거|예전|이전에|어릴\s?때|병력|완치|나았|다\s?나|치료\s?(?:끝|종료)"
+)
+
+
+def _current_memo(patient: str) -> str:
+    """아이 메모에서 지금 있다고 적은 토막만 (쉼표·마침표·줄바꿈 등으로 나눈 토막마다 본다)."""
+    parts = re.split(r"[,，/、;.\n]+", patient or "")
+    return " , ".join(c for c in parts if not _MEMO_NOT_NOW.search(c) and not MEMO_FAMILY.search(c))
+
+
+def _in_patient(words: list[str], patient: str) -> bool:
+    """낱말들이 아이 메모에 그 순서로, 낱말 첫머리부터 있는가 (띄어쓰기는 상관없다: '신장질환' = '신장 질환').
+    '장 질환'은 '신장 질환' 안에 있어도 다른 병이다."""
+    chars = "".join(words)
+    return bool(chars) and bool(re.search(r"(?<![가-힣])" + r"\s?".join(map(re.escape, chars)), patient or ""))
+
+
+def _disease_known(m: re.Match[str], patient: str) -> bool:
+    """아이 메모에 있는 병인가. 앞 낱말 하나 이상과 함께 메모에 있으면 같은 병이다 ('중증 신장 질환' ↔ '신장 질환').
+    '천식'·'신부전'처럼 그 말만으로 병이 정해지면 앞 낱말('중증')은 없어도 된다. '질환'처럼 넓은 말은 앞 낱말이 없을 때만
+    그 말로 비교한다 (예전과 같다)."""
+    words: list[str] = []
+    for w in reversed(m["pre"].split()):
+        if _NOT_NAME_WORD.search(w):
+            break
+        words.insert(0, w)
+    name = m["name"]
+    chains = [words[i:] + [name] for i in range(len(words)) if not set(words[i:]) <= _GENERIC_WORD]
+    if name not in _GENERIC_DISEASE or not words:
+        chains.append([name])
+    current = _current_memo(patient)
+    return any(_in_patient(c, current) for c in chains)
 
 
 def as_condition(text: str, patient: str) -> str:
-    """아이 정보(증상·병명 메모)에 글자 그대로 없는 질환을 단정하면 조건으로 되돌린다. 병 이름끼리 같은지는 판단하지 않는다."""
-    known = _n(patient)
+    """아이 정보(증상·병명 메모)에 없는 질환을 단정하면 조건으로 되돌린다. 병 이름끼리 같은지(동의어)는 판단하지 않는다."""
 
     def fix(m: re.Match[str]) -> str:
-        return m[0] if _n(m["name"]) in known else f"{m['name']}{m['note'] or ''}{m['josa']} 있으면"
+        if _disease_known(m, patient):
+            return m[0]
+        return f"{m['pre']}{m['name']}{m['note'] or ''}{m['josa']} 있으면"
 
     return _HAS_DISEASE.sub(fix, text)
 

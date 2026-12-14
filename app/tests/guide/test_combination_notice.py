@@ -13,13 +13,13 @@ LONG = (
 
 
 def test_long_list_keeps_the_prescribed_name():
-    quote, ask = cn.find(LONG, {"돔페리돈"}, "ORAL")
+    quote, ask, _ = cn.find(LONG, {"돔페리돈"}, "ORAL")
     assert quote == "이 약과 많은 CYP3A4 기질의 병용투여는 금기이다. … 소화기계 약물: … 돔페리돈"
     assert ask == cn.ASK
 
 
 def test_condition_of_that_drug_is_kept():
-    quote, ask = cn.find(LONG, {"텔리트로마이신"}, "ORAL")
+    quote, ask, _ = cn.find(LONG, {"텔리트로마이신"}, "ORAL")
     assert quote.endswith("텔리트로마이신(중증의 신장애 환자)")
     assert ask == cn.ASK_CONDITION
 
@@ -35,9 +35,9 @@ def test_dose_condition_is_quoted_and_not_lent_to_other_drugs():
         "1) 다음의 약을 투여받고 있는 환자: - 이 약을 1일 당 400 mg 이상 반복 투여 받고 있는 환자에게 테르페나딘과의 병용 "
         "- QT 간격 연장 시키는 피모짓, 퀴니딘과의 병용"
     )
-    quote, ask = cn.find(text, {"테르페나딘"}, "ORAL")
+    quote, ask, _ = cn.find(text, {"테르페나딘"}, "ORAL")
     assert "400 mg 이상" in quote and ask == cn.ASK_CONDITION
-    quote, ask = cn.find(text, {"피모지드"}, "ORAL")  # 표기가 달라도 같은 성분
+    quote, ask, _ = cn.find(text, {"피모지드"}, "ORAL")  # 표기가 달라도 같은 성분
     assert "400" not in quote and ask == cn.ASK
 
 
