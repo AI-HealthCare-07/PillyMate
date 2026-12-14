@@ -1,6 +1,6 @@
 """처방 질병분류기호(diagnosis_extracted) → 코드마다 쉬운 병명·공식 병명.
 
-- 쉬운 병명: 우리가 붙인 이름 (app/data/kcd_easy_names.json, 45개. 프론트 diseaseCodes.js에서 옮김). 확인 화면 병명 칸에
+- 쉬운 병명: 우리가 붙인 이름 (app/data/kcd_easy_names.json, 45개. 프론트 표에서 옮겼고, 이제 이 파일 하나뿐이다). 확인 화면 병명 칸에
   미리 채우는 이름이다. 없으면 None (짐작하지 않는다). 표에 없는 하위 코드는 위 코드 이름을 물려받는데,
   검수에서 다른 병이거나 안내가 달라진다고 본 코드(no_inherit, 61개)는 물려받지 않는다
   (docs/references/쉬운병명_상속_검수표_2026-12-11.md).
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Container
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -82,14 +83,39 @@ def easy_name_of(code: str) -> str | None:
     if name := names.get(code):
         return name
     blocked = load_no_inherit_codes()
-    if blocked is None or code in blocked:  # 목록을 못 읽었으면 막을 코드를 모르니 물려받지 않는다
+    if blocked is None:  # 목록을 못 읽었으면 막을 코드를 모르니 물려받지 않는다
+        return None
+    key = inherited_key(code, names, blocked)
+    return names[key] if key else None
+
+
+def inherited_key(code: str, table: Container[str], blocked: Container[str]) -> str | None:
+    """다듬은 코드 → table에 있는 키: 코드 자기 줄, 없으면 가장 가까운 위 코드 (J0690 → J069 → J06).
+
+    올라가다 no_inherit 코드를 만나면 멈춘다. 쉬운 병명과 질병관리청 문서 연결(kdca_doc_map)이 같은 규칙을 쓴다.
+    """
+    if code in table:
+        return code
+    if code in blocked:
         return None
     for parent in parent_codes(code):
-        if parent in names:
-            return names[parent]
+        if parent in table:
+            return parent
         if parent in blocked:
             return None
     return None
+
+
+def inherit_blocked(code: str) -> bool:
+    """코드나 그 위 코드가 no_inherit인지 (다듬기 전 문자열도 받는다). 목록을 못 읽으면 False.
+
+    챗봇이 이런 코드의 처방에서 병명 글자로 위 코드 문서를 다시 찾지 않게 쓴다.
+    """
+    blocked = load_no_inherit_codes()
+    if not blocked:
+        return False
+    c = normalize_code(code)
+    return c in blocked or any(p in blocked for p in parent_codes(c))
 
 
 def diagnosis_code_names(diagnosis_extracted: str | None) -> list[DiagnosisCodeName]:
