@@ -5,6 +5,7 @@
 """
 
 import csv
+from functools import cache
 from typing import Any
 
 import pytest
@@ -12,6 +13,20 @@ import pytest
 from app.services.guide import combination_notice as cn
 from app.services.guide import final_guards as fg
 from app.services.guide import sentence_guard as sg
+from app.services.guide import taboo_notice as tn
+from app.services.guide import unreviewed_drug_reference as udr
+
+
+@cache
+def _permit_texts() -> udr.PrefetchedSources:
+    return udr.load_prefetched(udr.PREFETCHED_PATH)
+
+
+@pytest.fixture
+def permit_texts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """저장소에 든 허가 원문 파일(app/data/mfds_sources_prefetched.json.gz)을 쓴다.
+    루트 conftest(no_prefetched_mfds_sources)는 기본으로 빈 파일로 보므로, 실제 원문으로 시험할 때는 직접 넣는다."""
+    monkeypatch.setattr(udr, "default_prefetched", _permit_texts)
 
 
 def _med(i: int, prefix: str) -> dict[str, Any]:
@@ -47,8 +62,10 @@ def test_real_ingredient_next_to_class_word_is_kept(text, name):
     assert cn.find(text, {name}, "ORAL") is not None
 
 
-def test_digestive_enzyme_and_ppi_are_not_paired():
-    assert cn.combinations([_med(1, "란시드캡슐30밀리그램"), _med(2, "베아제정")]) == {}
+def test_digestive_enzyme_and_ppi_are_not_paired(permit_texts):
+    ppi = _med(1, "란시드캡슐30밀리그램")
+    assert "프로테아제 억제제" in tn.full_contraindication(ppi)  # 원문이 있어야 '알림 없음'이 의미가 있다
+    assert cn.combinations([ppi, _med(2, "베아제정")]) == {}
 
 
 # ------------------------------------------------------------ 2. 다른 약의 조건을 빌려 오지 않기
@@ -80,7 +97,7 @@ def test_condition_in_common_header_is_kept_for_every_line():
     assert "400 mg 이상" in quote and ask == cn.ASK_CONDITION
 
 
-def test_fluconazole_with_ergotamine_product_end_to_end():
+def test_fluconazole_with_ergotamine_product_end_to_end(permit_texts):
     out = cn.combinations([_med(1, "원플루캡슐"), _med(2, "크래밍정")])
     assert {mid: taboo for mid, (_, taboo) in out.items()} == {1: True, 2: True}
     for said, _ in out.values():
