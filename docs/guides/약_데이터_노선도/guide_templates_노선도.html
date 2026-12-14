@@ -193,7 +193,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="g5 in">
 <div class="box"><span class="n">① 병명·처방 확정</span><span class="d">보호자가 S-04에서 확정한 병명과 약</span><span class="d f">diagnosis_user_input</span><span class="d">예: "감기, 중이염"</span></div>
 <div class="ra"><em>병명 글자</em><i></i></div>
-<div class="box"><span class="n">② 질환군 고르기</span><span class="d">각 템플릿의 병명 낱말과 비교</span><span class="d f">service.decide_group</span><span class="d">보호자 답 → 병명 낱말 → 처방 기호 → 쉬운 병명, 없으면 other. 덧붙임(수면 치료)도 여기서</span></div>
+<div class="box"><span class="n">② 질환군 고르기</span><span class="d">각 템플릿의 병명 낱말과 비교</span><span class="d f">service.decide_group</span><span class="d">보호자 답 → 병명 낱말 → 처방 기호·쉬운 병명(기호 순서대로), 없으면 other. 덧붙임(수면 치료)도 여기서</span></div>
 <div class="ra"><em>질환군 1개</em><i></i></div>
 <div class="box"><span class="n">③ 가이드 만들기</span><span class="d">질환군 템플릿 + 공통 파일을 읽어 조립</span><span class="d f">generator.generate → assemble</span><span class="d">LLM은 문장 id만 골라요</span></div>
 </div>
@@ -376,7 +376,7 @@ th,td{padding:6px 6px 6px 0}
 <h2>읽는 코드, 역마다</h2>
 <p class="lead">가이드 한 건을 만들 때 템플릿 파일을 읽는 순서예요. 파일은 <code>generator.load()</code>로 읽어요.</p>
 <ol class="line a">
-<li class="stn"><span class="no">1 · 질환군</span><h3><code>app/services/guide/service.py</code></h3><p><code>decide_group()</code>이 질환군 9개(<code>GROUP_ORDER</code>)의 <code>DATA-REF-006_{질환군}.json</code>을 열어 한 순서로 정해요: ① 보호자 답(<code>ask</code>) ② 병명 낱말(<code>match_user_input</code>, <code>exclude_user_input</code>) ③ 처방 기호(<code>match_codes</code>) ④ 기호의 쉬운 병명 ⑤ 겹치면 <code>overrides</code>. 아직 답이 없는 질문은 <code>questions</code>로 돌려줘요. 약 이름으로 병을 짐작하지 않아요.</p></li>
+<li class="stn"><span class="no">1 · 질환군</span><h3><code>app/services/guide/service.py</code></h3><p><code>decide_group()</code>이 질환군 9개(<code>GROUP_ORDER</code>)의 <code>DATA-REF-006_{질환군}.json</code>을 열어 한 순서로 정해요: ① 보호자 답(<code>ask</code>) ② 병명 낱말(<code>match_user_input</code>, <code>exclude_user_input</code>) ③·④ 처방 기호(<code>match_codes</code>)와 기호의 쉬운 병명을 처방에 적힌 기호 순서대로 ⑤ 겹치면 <code>overrides</code>. 아직 답이 없는 질문은 <code>questions</code>로 돌려줘요. 약 이름으로 병을 짐작하지 않아요.</p></li>
 <li class="stn"><span class="no">2 · 템플릿 좁히기</span><h3><code>generator.generate()</code></h3><p>질환군 템플릿을 읽고 <code>narrow_template()</code>로 병에 안 맞는 문장(<code>only_for</code>)을 빼요. 질환군이 없으면(other) 질병관리청 원문 후보를 만들어요.</p></li>
 <li class="stn x"><span class="no">3 · LLM</span><h3><code>build_context()</code> → LLM</h3><p>나이에 맞는 문장의 id와 글을 보내요. LLM은 <code>template_item_id</code>로 고르고 <code>personal_note</code> 한 줄만 붙여요. 템플릿 밖 id는 버려요.</p></li>
 <li class="stn"><span class="no">4 · 조립</span><h3><code>generator.assemble()</code></h3><p><code>006_common</code>·<code>007_med_tips</code>·<code>006_focus</code>를 읽고, <code>disease_warnings.py</code>가 <code>008</code>을 읽어요. LLM이 실패하면 템플릿 문장을 앞에서부터 그대로 써요(fallback).</p></li>
@@ -423,7 +423,7 @@ th,td{padding:6px 6px 6px 0}
 <div class="cardx">
 <h3>내용</h3>
 <ul class="pts">
-<li><b>질환군은 한 곳에서 정해요</b>보호자 답 → 병명 낱말 → 처방 기호(<code>match_codes</code>) → 쉬운 병명 순서예요. 쉬운 병명 표에도, <code>match_codes</code>에도 없는 기호는 짐작하지 않고 other로 가요</li>
+<li><b>질환군은 한 곳에서 정해요</b>보호자 답 → 병명 낱말 → 처방 기호(<code>match_codes</code>)·쉬운 병명 순서예요. 처방 기호와 쉬운 병명은 같은 단계라 처방에 적힌 기호 순서로 골라요('J00, K021'은 감기·기관지염). 쉬운 병명 표에도, <code>match_codes</code>에도 없는 기호는 짐작하지 않고 other로 가요</li>
 <li><b>화면 질문은 아직 서버만 있어요</b><code>decide_group</code>이 "오늘 치과에서 이를 뽑았나요?", "오늘 치과에서 수면(진정) 치료를 받았나요?"를 돌려주고 <code>guide_answers</code>로 답을 받지만, 처방 응답·화면 연결은 다음 단계예요</li>
 <li><b>질환군은 하나만 써요</b>"감기, 중이염"이면 먼저 나온 감기 템플릿만 써요. 여러 질환군을 함께 보여 주기는 다음 단계예요</li>
 <li><b>결막염은 감염성 눈병 기준이에요</b>알레르기 결막염 문장은 아직 없어요</li>

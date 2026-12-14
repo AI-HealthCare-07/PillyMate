@@ -312,13 +312,31 @@ class GroupDecision:
         return self.groups[0] if self.groups else "other"
 
 
+def _groups_by_codes(
+    extracted: str | None, templates: list[tuple[str, dict]], said_no: set[str], use_easy: bool
+) -> list[tuple[str, str]]:
+    """③·④ 처방에 적힌 기호 순서대로: 템플릿 match_codes(앞자리), use_easy면 그 기호의 쉬운 병명."""
+    out: list[tuple[str, str]] = []
+    for n in diagnosis_code_names(extracted):
+        out += [
+            (g, f"처방 기호 {n.code}")
+            for g, t in templates
+            if g not in said_no and any(n.code.startswith(p) for p in t.get("match_codes", []))
+        ]
+        if use_easy and n.easy_name:
+            out += [(g, "처방 기호의 쉬운 병명") for g in disease_groups_of(n.easy_name) if g not in said_no]
+    return out
+
+
 def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     """질환군을 정하는 한 곳. 모든 템플릿이 같은 순서를 따른다.
 
     ① 보호자 답(guide_answers: {질문 id: True/False}): 예면 그 질환군, 아니요면 그 질환군은 빼고 정한다
     ② 병명 낱말: match_user_input에 맞고 exclude_user_input에 걸리지 않는 템플릿
     ③ 처방 기호: 템플릿의 match_codes (앞자리로 비교, 'K021' → 'K02')
-    ④ ①-③에 아무것도 없을 때만: 처방 기호의 쉬운 병명으로 ② (검수한 표에 없는 기호는 짐작하지 않는다)
+    ④ ①·②에 아무것도 없을 때: 처방 기호의 쉬운 병명으로 ② (검수한 표에 없는 기호는 짐작하지 않는다).
+       ③과 ④는 같은 단계라 처방에 적힌 기호 순서로 고른다. 'J00, K021'은 감기·기관지염, 'K021, J00'은 치과 치료 후.
+       예전에는 ③에 맞으면 ④를 보지 않아, match_codes가 있는 치과 치료 후가 기호 순서와 상관없이 이겼다 (#165 리뷰)
     ⑤ 겹치면 overrides가 진 쪽을 뺀다 (발치 후가 치과 치료 후를 이긴다)
     ⑥ ask 조건(when_codes)에 맞고 아직 답도 결정도 없는 질문은 questions로 돌려준다 (화면이 예/아니요로 묻는다)
     ⑦ 덧붙임(ADDON_ORDER): 주 질환군이 attach_to에 있으면 보호자 답이나 병명·특이사항(symptom_notes) 낱말로 붙인다.
@@ -334,13 +352,10 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     said_yes = [g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is True]
     said_no = {g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is False}
     by_words = [g for g in disease_groups_of(prescription.get("diagnosis_user_input")) if g not in said_no]
-    by_codes = [(g, c) for g, t in templates if g not in said_no and (c := code_hit(t.get("match_codes", [])))]
     picked: list[tuple[str, str]] = [(g, "보호자 답") for g in said_yes]
     picked += [(g, "병명 낱말") for g in by_words]
-    picked += [(g, f"처방 기호 {c}") for g, c in by_codes]
-    if not picked:
-        names = [n.easy_name for n in diagnosis_code_names(prescription.get("diagnosis_extracted")) if n.easy_name]
-        picked = [(g, "처방 기호의 쉬운 병명") for g in disease_groups_of(", ".join(names)) if g not in said_no]
+    # 쉬운 병명은 보호자 답·병명 낱말이 없을 때만 본다
+    picked += _groups_by_codes(prescription.get("diagnosis_extracted"), templates, said_no, use_easy=not picked)
     seen: dict[str, str] = {}
     for g, why in picked:
         seen.setdefault(g, why)

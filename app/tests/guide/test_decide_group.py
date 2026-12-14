@@ -1,6 +1,6 @@
 """질환군을 정하는 한 곳 (service.decide_group).
 
-① 보호자 답 → ② 병명 낱말(빼는 낱말 포함) → ③ 처방 기호(match_codes) → ④ 기호의 쉬운 병명 → ⑤ overrides → ⑥ 남은 질문.
+① 보호자 답 → ② 병명 낱말(빼는 낱말 포함) → ③·④ 처방 기호(match_codes)와 기호의 쉬운 병명, 기호 순서대로 → ⑤ overrides → ⑥ 남은 질문.
 """
 
 import pytest
@@ -29,6 +29,11 @@ def _rx(diagnosis: str | None = "", code: str | None = None, answers: dict | Non
         (_rx("중이염", "K02"), "otitis_sinusitis", "병명 낱말"),  # 보호자 병명이 기호보다 먼저
         (_rx("", "B084"), "hfmd", "처방 기호의 쉬운 병명"),  # 지금처럼 쉬운 병명으로
         (_rx("", "Z29"), "other", "맞는 질환군 없음"),
+        # ③·④는 같은 단계라 처방에 적힌 기호 순서로 (#165 리뷰: J00, K021이 치과 치료 후로 가던 것)
+        (_rx("", "J00, K021"), "cold_bronchitis", "처방 기호의 쉬운 병명"),
+        (_rx("", "K021, J00"), "dental_care", "처방 기호 K021"),
+        (_rx("", "B084, J00"), "hfmd", "처방 기호의 쉬운 병명"),  # 쉬운 병명끼리는 예전처럼 기호 순서
+        (_rx("감기", "K021"), "cold_bronchitis", "병명 낱말"),
     ],
 )
 def test_one_order_for_every_template(rx: dict, group: str, reason: str):
