@@ -314,7 +314,7 @@ th,td{padding:6px 6px 6px 0}
 <h2>처방 코드로 문서를 찾는 법</h2>
 <p class="lead"><code>kdca_doc_map.docs_for()</code>는 문서 번호만 골라요. 원문을 불러오고 문장을 고르는 건 다음 역의 일이에요.</p>
 <ol class="line a">
-<li class="stn"><span class="no">1</span><h3>가장 긴 앞자리로 찾아요</h3><p>처방전에는 세부 코드가 자주 와요. <code>H101</code> → <code>H10</code>, <code>K5900</code> → <code>K590</code>. 표에 없는 코드는 건너뛰어요.</p></li>
+<li class="stn"><span class="no">1</span><h3>가장 가까운 위 코드로 찾아요</h3><p>처방전에는 세부 코드가 자주 와요. <code>H109</code> → <code>H10</code>, <code>K5900</code> → <code>K590</code>. 표에 없는 코드는 건너뛰어요. 쉬운 병명 상속을 막은 코드(<code>J051</code> 등)는 위 코드 문서를 받지 않아요.</p></li>
 <li class="stn"><span class="no">2</span><h3>판정이 none이면 건너뛰어요</h3></li>
 <li class="stn x"><span class="no">3 · 조건 확인</span><h3>나이·알레르기 조건에 맞는 문서만</h3><p>나이를 모르면 나이 조건이 붙은 문서는 쓰지 않아요. 알레르기 단서는 보호자가 적은 병명에 '알레르기'가 있는지로 봐요.</p></li>
 <li class="stn end"><span class="no">4</span><h3>코드 순서대로, 같은 문서는 한 번만</h3><p>J02 인두염과 J03 편도염이 함께 오면 <a href="https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5726">5726 인두편도염</a> 하나만 써요.</p></li>
