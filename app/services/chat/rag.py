@@ -322,9 +322,23 @@ def _kiwi_tokens(text: str) -> list[str]:
     return [t.form.lower() for t in _kiwi().tokenize(text) if t.tag.startswith(_KIWI_KEEP)]
 
 
+@cache
+def kiwi_available() -> bool:
+    """Kiwi(kiwipiepy)를 불러올 수 있는지. 서버 이미지(app/Dockerfile)는 app 그룹만 설치해서 rag 그룹의 Kiwi가 없을 수 있다.
+    없으면 한 번만 로그를 남긴다 (질문마다 다시 불러 보지 않는다)."""
+    try:
+        _kiwi()
+    except ImportError:
+        logger.warning("Kiwi(kiwipiepy)가 설치되지 않아 BM25를 바이그램으로 자릅니다 (CHAT_BM25_TOKENIZER=kiwi)")
+        return False
+    return True
+
+
 def tokenize(text: str, tokenizer: str | None = None) -> list[str]:
-    """BM25에 넣을 조각. tokenizer(기본 CHAT_BM25_TOKENIZER): bigram(글자 두 개씩) / kiwi(형태소)."""
-    if (tokenizer or config.CHAT_BM25_TOKENIZER) == "kiwi":
+    """BM25에 넣을 조각. tokenizer(기본 CHAT_BM25_TOKENIZER): bigram(글자 두 개씩) / kiwi(형태소).
+    kiwi인데 Kiwi가 설치되지 않았으면 바이그램으로 자른다. 질문과 문단을 같은 함수로 자르니 둘 다 바이그램이 되어 점수가 맞는다.
+    (#167 리뷰: 이 처리가 없으면 서버에서 질문마다 ModuleNotFoundError로 챗봇이 끝난다)"""
+    if (tokenizer or config.CHAT_BM25_TOKENIZER) == "kiwi" and kiwi_available():
         return _kiwi_tokens(text)
     return _grams(text)
 

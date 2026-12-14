@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.services.chat.rag import TOP_K, Passage, rrf, search, tokenize
+from app.services.chat.rag import TOP_K, Passage, kiwi_available, rrf, search, tokenize
 from evals.chat.run import _passages
 
 ROOT = Path(__file__).resolve().parent
@@ -179,6 +179,9 @@ def run(models: list[str]) -> dict[str, Any]:
     }
 
     for tok in TOKENIZERS:
+        if tok == "kiwi" and not kiwi_available():
+            # 서비스는 Kiwi가 없으면 바이그램으로 자르지만, 비교에서는 바이그램 결과에 Kiwi 이름이 붙으면 안 된다
+            raise SystemExit("Kiwi(kiwipiepy)가 없어요. uv sync --group rag로 설치한 뒤 다시 돌려 주세요.")
         tokenize("준비", tok)  # Kiwi는 처음 한 번 사전을 불러온다. 질문당 시간에 넣지 않으려고 먼저 부른다
         started = time.perf_counter()
         for c in cases:
