@@ -1,0 +1,132 @@
+"""가이드 비교용 참고정보 두 벌 (build_compare_refs): 설명 부분만 바뀌고 머리글·DUR·약봉투는 그대로인지."""
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from app.services.chat.rag import Passage
+from app.services.guide import reference_compare as rc
+from app.services.guide.service import _UNREVIEWED_SOURCE, dur_age_alerts
+
+HEAD = "[식약처 원문 발췌, 품목 테스트시럽]"
+RULES_TEXT = f"{HEAD} 효능: 기침. 연령 금기(DUR): 2세 미만 금기. 주의(e약은요): 규칙이 고른 문장."
+BAG = "[약봉투] 식후 30분"
+MID = 7
+
+
+class FakeStore:
+    def ensure(self, passages: list[Passage]) -> None:
+        pass
+
+    def search(self, query: str, passages: list[Passage]) -> list[tuple[float, Passage]]:
+        return [(0.9 - i / 10, p) for i, p in enumerate(passages)]
+
+
+@pytest.fixture
+def patched(monkeypatch: pytest.MonkeyPatch) -> None:
+    item = SimpleNamespace(item_seq="200000001")
+    src = SimpleNamespace(age_taboo="2세 미만 금기.", doc=SimpleNamespace(item_name="테스트시럽"))
+    passages = [
+        Passage(f"M200000001-{i}", "mfds", "테스트시럽", "주의", text)
+        for i, text in enumerate(["6세 미만은 신중히 투여한다.", "졸음이 올 수 있다.", "물과 함께 먹는다.", "네 번째"])
+    ]
+    other = "[출처: 다른약, 품목기준코드 100]"
+    monkeypatch.setattr(rc, "_target_source", lambda med: (item, src))
+    monkeypatch.setattr(rc, "summarize_unreviewed", lambda s, same, child: RULES_TEXT)
+    monkeypatch.setattr(
+        rc,
+        "references_and_guessed_ids",
+        lambda meds, child: ({MID: f"{BAG} / 추가 참고: {RULES_TEXT}", 8: other}, set()),
+    )
+    monkeypatch.setattr(rc, "compare_passages", lambda seq, s, title: passages)
+    monkeypatch.setattr(rc, "comparison_store", lambda *_: FakeStore())
+
+
+def _build() -> dict[str, Any]:
+    child = {"birth_date": "2020-01-01", "allergies": None}
+    prescription = {"prescription_date": "2026-12-01"}
+    meds = [{"medication_id": MID, "name": "테스트시럽"}, {"medication_id": 8, "name": "다른약"}]
+    return rc.build_compare_refs(child, prescription, meds, MID, "아이가 먹으면 안 되는 경우")
+
+
+@pytest.mark.usefixtures("patched")
+def test_only_explanation_changes() -> None:
+    out = _build()
+    rules, vector = out["rules_refs"], out["vector_refs"]
+    assert rules[MID] == f"{BAG} / 추가 참고: {RULES_TEXT}"
+    assert vector[8] == rules[8]  # 다른 약은 그대로
+    assert vector[MID].startswith(f"{BAG} / 추가 참고: {HEAD}")  # 약봉투·머리글(출처) 유지
+    assert "연령 금기(DUR): 2세 미만 금기." in vector[MID]
+    assert "규칙이 고른 문장" not in vector[MID]
+    assert "6세 미만은 신중히" in vector[MID] and "네 번째" not in vector[MID]  # 상위 3문단만
+    assert _UNREVIEWED_SOURCE.search(vector[MID])  # 가이드 출처가 같은 머리글로 붙는다
+    assert len(out["selected"]) == rc.VECTOR_TOP_K
+
+
+@pytest.mark.usefixtures("patched")
+def test_vector_passage_ages_not_read_as_dur() -> None:
+    """벡터 문단의 '6세 미만'이 DUR 칸으로 읽혀 가짜 연령 금기 경고를 켜면 안 된다 (아이 5세)."""
+    out = _build()
+    rules_alert = dur_age_alerts(out["rules_refs"], age_months=60)
+    vector_alert = dur_age_alerts(out["vector_refs"], age_months=60)
+    assert rules_alert == vector_alert == {}
+
+
+@pytest.mark.usefixtures("patched")
+def test_reviewed_reference_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        rc, "references_and_guessed_ids", lambda meds, child: ({MID: "[출처: 검수 문서, 품목기준코드 1]"}, set())
+    )
+    with pytest.raises(ValueError, match="검수 문서"):
+        _build()
+
+
+def test_embedding_model_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """요청의 embedding_model 값마다 맞는 임베딩 모델로 벡터 DB를 연다."""
+    monkeypatch.setattr(rc, "make_embedder", lambda name: name)
+    monkeypatch.setattr(rc, "open_store", lambda embedder, path: embedder)
+    rc.comparison_store.cache_clear()
+    assert rc.comparison_store("e5") == "intfloat/multilingual-e5-small"
+    assert rc.comparison_store("openai") == "text-embedding-3-small"
+    rc.comparison_store.cache_clear()
+
+
+@pytest.mark.usefixtures("patched")
+def test_build_refs_reports_model() -> None:
+    child = {"birth_date": "2020-01-01", "allergies": None}
+    meds = [{"medication_id": MID, "name": "테스트시럽"}]
+    out = rc.build_compare_refs(child, {"prescription_date": "2026-12-01"}, meds, MID, "질문", "openai")
+    assert out["embedding_model"] == "text-embedding-3-small"
+
+
+def _src(contraindication: str) -> SimpleNamespace:
+    doc = SimpleNamespace(
+        efficacy="기침", sections={"contraindication": contraindication}, storage_method="실온(1∼30℃)보관"
+    )
+    return SimpleNamespace(doc=doc, easy=None)
+
+
+def _taboo_texts(contraindication: str) -> list[str]:
+    passages = rc.compare_passages("200000001", _src(contraindication), "테스트정")
+    return [p.text for p in passages if p.section == "먹이면 안 되는 경우"]
+
+
+def test_adult_item_drops_only_that_item() -> None:
+    """금기 목록은 마침표 없이 한 문장이다. 어른 대상 항목 하나 때문에 '12세 미만' 항목까지 버리면 안 된다."""
+    texts = _taboo_texts(
+        "2. 다음 환자에는 투여하지 말 것.: 1) 과민반응 환자 2) 12세 미만의 소아 3) 수유부 4) 녹내장 환자"
+    )
+    assert texts == ["2. 다음 환자에는 투여하지 말 것.: 1) 과민반응 환자 2) 12세 미만의 소아", "4) 녹내장 환자"]
+
+
+def test_joined_seongin_is_not_adult() -> None:
+    """'과민성인 환자'의 '성인'은 어른이 아니다. 앞말 없이 쓴 '성인'은 그대로 거른다."""
+    assert _taboo_texts("1) 이 약의 성분에 과민성인 환자 2) 성인 1회 복용") == ["1) 이 약의 성분에 과민성인 환자"]
+
+
+def test_storage_and_dose_filters_kept() -> None:
+    """보관 칸의 온도는 남기고, 용량 숫자 항목은 거른다 (챗봇과 같은 거르기)."""
+    passages = rc.compare_passages("200000001", _src("1) 과민반응 환자 2) 1회 10 mL 이상"), "테스트정")
+    assert [p.text for p in passages] == ["기침", "1) 과민반응 환자", "실온(1∼30℃)보관"]
+    assert [p.id for p in passages] == ["M200000001-1", "M200000001-2", "M200000001-3"]
