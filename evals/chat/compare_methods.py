@@ -17,6 +17,8 @@
 - 정답 없는 질문: 문단을 하나라도 붙였으면 '엉뚱한 문단' (FP)
 - 벡터·하이브리드는 유사도 기준값을 0부터 올려 가며 다시 채점한다 (기준값 훑기).
   추천 기준값: 기준값 0일 때의 Hit@3를 잃지 않는 값 중 FP가 가장 적은 것 (같으면 낮은 값).
+  기준값은 처음 질문(set: dev)으로만 고르고, 새 질문(set: holdout)은 그 값 그대로 채점한다.
+  holdout은 방법·기준값을 고를 때 보지 않은 질문이라, 고른 결과가 처음 질문에만 맞춘 것인지 확인할 수 있다.
   함께 적는 값: 정답 문단 유사도(질문마다 가장 높은 정답)와 정답 없는 질문의 1등 유사도 → 둘이 얼마나 갈리는지.
 
 - 평가 질문은 지어낸 질문이라 OpenAI로 보내도 보호자 정보가 아니다 (서비스의 CHAT_OPENAI_QUESTIONS_CONSENTED와 별개).
@@ -53,6 +55,7 @@ class Case:
     question: str
     gold: set[str]
     passages: list[Passage]
+    set: str = "dev"  # dev: 방법·기준값을 고를 때 본 질문 / holdout: 고를 때 안 본 확인용 질문
     bm25: dict[str, list[Passage]] = field(default_factory=dict)  # 자르기 → BM25 순위 (MIN_SCORE 이상 전부)
     vector: dict[str, list[tuple[float, Passage]]] = field(default_factory=dict)  # 모델 → (유사도, 문단) 순위 (전부)
 
@@ -61,7 +64,12 @@ def load_cases() -> list[Case]:
     raw = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     return [
         Case(
-            c["id"], c.get("kind", "direct"), c["question"], set(c["expected_passage_ids"]), _passages(c["guide_case"])
+            c["id"],
+            c.get("kind", "direct"),
+            c["question"],
+            set(c["expected_passage_ids"]),
+            list(_passages(c["guide_case"])),
+            c.get("set", "dev"),
         )
         for c in raw
     ]
@@ -145,9 +153,30 @@ def name(kind: str, tok: str | None = None, model: str | None = None) -> str:
     return f"하이브리드 (BM25 + {TOKENIZERS[tok or 'bigram']}) + {MODEL_LABEL[model or 'e5']}"
 
 
+SETS = {"dev": "처음 질문 (방법·기준값을 고를 때 본 질문)", "holdout": "새 질문 (고를 때 안 본 확인용)", "all": "전체"}
+
+
+def by_set(cases: list[Case], pick: Any) -> dict[str, dict[str, Any]]:
+    """세트별 점수. pick: 질문 → 고른 문단."""
+    groups = {
+        "dev": [c for c in cases if c.set == "dev"],
+        "holdout": [c for c in cases if c.set == "holdout"],
+        "all": cases,
+    }
+    return {k: score(g, {c.id: pick(c) for c in g}) for k, g in groups.items() if g}
+
+
 def run(models: list[str]) -> dict[str, Any]:
+    """BM25 두 가지 + 모델마다 벡터 1 · 하이브리드 2. 벡터·하이브리드의 기준값은 dev 질문으로만 고르고,
+    holdout 질문은 그 기준값 그대로 채점한다 (고른 질문에만 맞춘 결과인지 확인)."""
     cases = load_cases()
-    out: dict[str, Any] = {"cases": len(cases), "methods": [], "separation": {}, "timing": {}}
+    dev = [c for c in cases if c.set == "dev"]
+    out: dict[str, Any] = {
+        "cases": {k: sum(1 for c in cases if c.set == k) for k in ("dev", "holdout")},
+        "methods": [],
+        "separation": {},
+        "timing": {},
+    }
 
     for tok in TOKENIZERS:
         tokenize("준비", tok)  # Kiwi는 처음 한 번 사전을 불러온다. 질문당 시간에 넣지 않으려고 먼저 부른다
@@ -155,8 +184,15 @@ def run(models: list[str]) -> dict[str, Any]:
         for c in cases:
             c.bm25[tok] = search(c.question, c.passages, k=len(c.passages), tokenizer=tok)
         ms = (time.perf_counter() - started) * 1000 / len(cases)
-        r = score(cases, {c.id: c.bm25[tok][:TOP_K] for c in cases})
-        out["methods"].append({"name": name("bm25", tok), "kind": "bm25", "tokenizer": tok, "best": r, "sweep": []})
+        out["methods"].append(
+            {
+                "name": name("bm25", tok),
+                "kind": "bm25",
+                "tokenizer": tok,
+                "threshold": None,
+                "scores": by_set(cases, lambda c, tk=tok: c.bm25[tk][:TOP_K]),
+            }
+        )
         out["timing"][f"bm25-{tok}"] = {"ms_per_question": round(ms, 2)}
 
     for key in models:
@@ -177,66 +213,73 @@ def run(models: list[str]) -> dict[str, Any]:
             "embed_seconds": round(embed_s, 1),
             "ms_per_question": round(ms, 1),
         }
-        out["separation"][key] = separation(cases, key)
+        out["separation"][key] = {k: separation(g, key) for k, g in (("dev", dev), ("all", cases))}
         values = [i * SWEEP_STEP for i in range(int(1 / SWEEP_STEP) + 1)]
 
-        rows = sweep(cases, lambda c, t, k=key: vector_picks(c, k, t), values)
-        out["methods"].append(
-            {
-                "name": name("vector", model=key),
-                "kind": "vector",
-                "model": key,
-                "at_zero": rows[0],
-                "best": recommend(rows),
-                "sweep": rows,
-            }
-        )
-        for tok in TOKENIZERS:
-            rows = sweep(cases, lambda c, t, k=key, tk=tok: hybrid_picks(c, tk, k, t), values)
+        methods: list[tuple[str, str | None, Any]] = [("vector", None, lambda c, t, k=key: vector_picks(c, k, t))]
+        methods += [("hybrid", tok, lambda c, t, k=key, tk=tok: hybrid_picks(c, tk, k, t)) for tok in TOKENIZERS]
+        for kind, tok, pick in methods:
+            rows = sweep(dev, pick, values)
+            t = recommend(rows)["threshold"]
             out["methods"].append(
                 {
-                    "name": name("hybrid", tok, key),
-                    "kind": "hybrid",
+                    "name": name(kind, tok, key),
+                    "kind": kind,
                     "tokenizer": tok,
                     "model": key,
-                    "at_zero": rows[0],
-                    "best": recommend(rows),
-                    "sweep": rows,
+                    "threshold": t,
+                    "scores_at_zero": by_set(cases, lambda c, p=pick: p(c, 0.0)),
+                    "scores": by_set(cases, lambda c, p=pick, tt=t: p(c, tt)),
+                    "sweep_dev": rows,
                 }
             )
     return out
 
 
+def _row(m: dict[str, Any], t: str, r: dict[str, Any]) -> str:
+    return (
+        f"| {m['name']} | {t} | {r['hit1']}/{r['answerable']} | {r['hit3']}/{r['answerable']} | {r['mrr3']:.4f} "
+        f"| {r['fp']}/{r['no_answer']} {', '.join(r['fp_ids'])} | {', '.join(r['missed'])} |"
+    )
+
+
 def markdown(out: dict[str, Any]) -> str:
+    n = out["cases"]
     lines = [
-        f"# 챗봇 검색 방법 비교 (질문 {out['cases']}개)",
+        f"# 챗봇 검색 방법 비교 (처음 질문 {n['dev']}개 + 새 질문 {n['holdout']}개)",
         "",
-        "| 방법 | 기준값 | Hit@1 | Hit@3 | MRR@3 | 엉뚱한 문단 | 놓친 질문 |",
-        "|---|---|---|---|---|---|---|",
+        "벡터·하이브리드의 기준값은 처음 질문(dev)으로만 골랐고, 새 질문(holdout)은 그 기준값 그대로 채점했어요.",
     ]
-    for m in out["methods"]:
-        rows = (
-            [("—", m["best"])]
-            if m["kind"] == "bm25"
-            else [("0", m["at_zero"]), (str(m["best"]["threshold"]), m["best"])]
-        )
-        for t, r in rows:
-            lines.append(
-                f"| {m['name']} | {t} | {r['hit1']}/{r['answerable']} | {r['hit3']}/{r['answerable']} | {r['mrr3']:.4f} "
-                f"| {r['fp']}/{r['no_answer']} {', '.join(r['fp_ids'])} | {', '.join(r['missed'])} |"
-            )
+    for key, title in SETS.items():
+        if not any(key in m["scores"] for m in out["methods"]):
+            continue
+        lines += [
+            "",
+            f"## {title}",
+            "",
+            "| 방법 | 기준값 | Hit@1 | Hit@3 | MRR@3 | 엉뚱한 문단 | 놓친 질문 |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for m in out["methods"]:
+            if key not in m["scores"]:
+                continue
+            if m["kind"] == "bm25":
+                lines.append(_row(m, "—", m["scores"][key]))
+            else:
+                lines.append(_row(m, "0", m["scores_at_zero"][key]))
+                lines.append(_row(m, str(m["threshold"]), m["scores"][key]))
     if out["separation"]:
         lines += [
             "",
-            "## 유사도: 정답 문단 vs 정답 없는 질문의 1등",
+            "## 유사도: 정답 문단 vs 정답 없는 질문의 1등 (전체)",
             "",
             "| 모델 | 정답 문단 (최소 / 중간 / 최대) | 정답 없는 질문 1등 (최소 / 중간 / 최대) |",
             "|---|---|---|",
         ]
         for key, s in out["separation"].items():
-            g, n = s["gold_best"], s["no_answer_top1"]
+            g, a = s["all"]["gold_best"], s["all"]["no_answer_top1"]
             lines.append(
-                f"| {MODEL_LABEL[key]} | {g['min']} / {g['median']} / {g['max']} | {n['min']} / {n['median']} / {n['max']} |"
+                f"| {MODEL_LABEL[key]} | {g['min']} / {g['median']} / {g['max']} | {a['min']} / {a['median']} / {a['max']} |"
             )
     lines += ["", "## 시간", "", "```", json.dumps(out["timing"], ensure_ascii=False, indent=2), "```", ""]
     return "\n".join(lines)

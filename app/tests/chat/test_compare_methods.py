@@ -6,8 +6,19 @@ pytest.importorskip("chromadb")
 pytest.importorskip("kiwipiepy")
 
 from app.services.chat import vector_store  # noqa: E402
+from app.services.guide import unreviewed_drug_reference as udr  # noqa: E402
 from app.tests.chat.test_chat_vector_store import GramEmbedder, memory_store  # noqa: E402
 from evals.chat import compare_methods as cm  # noqa: E402
+from evals.chat.run import _passages  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def real_mfds_sources(monkeypatch):
+    """새 질문(mfds01)의 정답이 식약처 문단이라 실제 미리 받은 원문을 쓴다 (conftest는 비워 둔다)."""
+    monkeypatch.setattr(udr, "default_prefetched", lambda: udr.load_prefetched(udr.PREFETCHED_PATH))
+    _passages.cache_clear()
+    yield
+    _passages.cache_clear()
 
 
 def test_score_counts_hits_mrr_and_false_positives():
@@ -41,8 +52,16 @@ def test_run_with_fake_embedding_produces_all_methods(monkeypatch):
         "하이브리드 (BM25 + 바이그램) + e5-small",
         "하이브리드 (BM25 + Kiwi) + e5-small",
     ]
-    bigram = out["methods"][0]["best"]
-    assert (bigram["hit1"], bigram["hit3"], bigram["mrr3"]) == (13, 18, 0.5769)  # 지금 서비스 기준 숫자 그대로
+    bigram = out["methods"][0]["scores"]["dev"]
+    assert (bigram["hit1"], bigram["hit3"], bigram["mrr3"]) == (
+        13,
+        18,
+        0.5769,
+    )  # 처음 질문 37개, 지금 서비스 숫자 그대로
+    assert out["cases"] == {"dev": 37, "holdout": 24}
     vec = out["methods"][2]
-    assert vec["sweep"][0]["threshold"] == 0.0 and vec["best"]["hit3"] >= vec["at_zero"]["hit3"]
+    # 기준값은 처음 질문(dev)으로만 고르고, 그 값을 holdout에 그대로 쓴다
+    assert vec["sweep_dev"][0]["threshold"] == 0.0
+    assert vec["scores"]["dev"]["hit3"] >= vec["scores_at_zero"]["dev"]["hit3"]
+    assert set(vec["scores"]) == {"dev", "holdout", "all"}
     assert out["timing"]["e5"]["passages"] > 0
