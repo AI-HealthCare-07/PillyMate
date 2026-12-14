@@ -373,7 +373,7 @@ th,td{padding:6px 6px 6px 0}
 <thead><tr><th>곳</th><th>무엇을 맞췄나</th><th>바꿀 때</th></tr></thead>
 <tbody>
 <tr><td><code>app/scripts/fix_guide_sources.py</code></td><td>템플릿 006·007의 출처 목록, 공식 도메인, 문장마다 대조 결과</td><td>문장·출처를 바꾸면 여기 결정도 같이 바꿔요. 안 그러면 다시 돌릴 때 예전 문장으로 돌아가요</td></tr>
-<tr><td><code>frontend/src/data/diseaseCodes.js</code></td><td>질병분류기호의 쉬운 병명을 <code>match_user_input</code> 낱말과 맞췄어요</td><td>병명 낱말을 바꾸면 화면 병명 표도 확인해요</td></tr>
+<tr><td><code>app/data/kcd_easy_names.json</code></td><td>질병분류기호의 쉬운 병명을 <code>match_user_input</code> 낱말과 맞췄어요</td><td>병명 낱말을 바꾸면 쉬운 병명 표도 확인해요</td></tr>
 <tr><td><code>app/services/guide/merge.py</code> <code>INGREDIENT_RULES</code></td><td>약 이름 낱말 → 성분 key. 007의 표는 이 key로 찾아요</td><td>성분을 더하면 여기에 낱말도 더해요. 007에만 있으면 이름으로는 못 찾아요</td></tr>
 <tr><td><code>app/resources/guide/schema/guide_content.schema.json</code></td><td><code>disease_group</code> 값 목록</td><td>질환군을 더하면 스키마에도 더해요</td></tr>
 <tr><td><code>app/tests/guide/</code></td><td>템플릿별 테스트(출처, 나이 조건, 질환군 연결)</td><td>질환군을 더하면 테스트 파일도 더해요 (예: <code>test_hfmd.py</code>)</td></tr>
