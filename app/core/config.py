@@ -82,6 +82,10 @@ class Config(BaseSettings):
     MFDS_PERMIT_URL: str = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08"
     # DUR: 연령금기·효능군중복·병용금기 (2차)
     MFDS_DUR_URL: str = "https://apis.data.go.kr/1471000/DURPrdlstInfoService03"
+    # 식약처 DUR 병용금기 표 (app/services/guide/dur_combination.py, scripts/build_dur_combination.py로 만든다).
+    # 라이선스(공공누리 제2유형, 상업적 이용금지)와 약사 검토가 끝나기 전에는 끈다. 켜도 표가 없거나 깨지면 기존 판단만 쓴다.
+    DUR_COMBINATION_ENABLED: bool = False
+    DUR_COMBINATION_PATH: str = os.path.join(Path(__file__).resolve().parent.parent, "data", "dur_combination.json.gz")
     # 의약품개요정보(e약은요): 일반의약품 쉬운 말 설명. 활용신청한 키가 MFDS_API_KEY와 다르면 여기에 (Decoding 키)
     DATA_GO_KR_KEY: str = ""
     MFDS_EASY_DRUG_URL: str = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService"

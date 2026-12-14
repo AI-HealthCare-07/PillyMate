@@ -91,6 +91,32 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] = (
         "함께 처방된 약 금기",
         "허가정보",
     ),
+    # 식약처 DUR 병용금기에 조건 없이 등록된 조합 (combination_notice.REASON_DUR). 코드가 찾은 공식 금기
+    (
+        re.compile(r"^(?:함께 처방된 약과 함께 쓰면 안 되는 조합이 식약처 DUR|함께 처방된 약 금기\(DUR\)$)"),
+        "combination",
+        CONFIRMED,
+        "함께 처방된 약 금기(DUR)",
+        "DUR",
+    ),
+    # DUR에 시간·용량·질환 조건이 붙은 조합 (combination_notice.REASON_DUR_CONDITION): 조건은 처방으로 판단할 수 없어 확인 필요
+    (
+        re.compile(r"^(?:함께 처방된 약과 조건이 있는 금기 조합이 식약처 DUR|함께 처방된 약 조건 확인\(DUR\)$)"),
+        "combination",
+        NEEDS_CHECK,
+        "함께 처방된 약 조건 확인(DUR)",
+        "DUR",
+    ),
+    # DUR에 '위급상황 제외' 조건이 붙은 조합 (combination_notice.REASON_DUR_EMERGENCY): 응급 사용 안내는 약사 검토 항목이라 확인 필요
+    (
+        re.compile(
+            r"^(?:함께 처방된 약과 위급상황 예외가 있는 병용금기가 식약처 DUR|함께 처방된 약 위급상황 예외\(DUR\)$)"
+        ),
+        "combination",
+        NEEDS_CHECK,
+        "함께 처방된 약 위급상황 예외(DUR)",
+        "DUR",
+    ),
     # 검수 문서의 쉬운 말 문장만 근거라 금기인지 모를 때 (combination_notice.REASON_CHECK): 확인 필요로 묶는다
     (
         re.compile(r"^(?:함께 처방된 약을 같이 먹여도 되는지|함께 처방된 약 확인$)"),
@@ -146,6 +172,9 @@ _SHORT_DETAIL = {
     "식약처 원문 요약": "원문 요약",
     "체중·나이별 1회 용량": "1회 용량",
     "함께 처방된 약 금기": "병용 금기",
+    "함께 처방된 약 금기(DUR)": "병용 금기(DUR)",
+    "함께 처방된 약 조건 확인(DUR)": "병용 조건(DUR)",
+    "함께 처방된 약 위급상황 예외(DUR)": "병용 응급 예외(DUR)",
     "함께 처방된 약 같이 먹여도 되는지": "함께 먹는 약",
 }
 SEP_GROUP = " / "
