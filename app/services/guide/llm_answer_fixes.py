@@ -340,6 +340,30 @@ DEMOTE_TOPICS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
 )
 
 
+# LLM이 1회 용량이 아이에게 많거나 적다고 본 이유 (#162 리뷰: 근거 규칙에 없어 약사 확인이 꺼지고 주의 칸에도 남지 않았다).
+# 코드에는 체중별 용량 확인이 없어 '많아 보여요' 같은 판단을 그대로 믿을 수도, 버릴 수도 없다. 판단은 옮기지 않고
+# 중립 문장(DOSE_CHECK_REASON)으로 약사 확인을 켠다. '용량이 맞는지 확인' 같은 일반 질문은 여기에 넣지 않는다(예전처럼 뺀다)
+_DOSE_NOUN = r"(?:1\s*회\s*)?(?:용량|복용량|투여량|먹(?:는|이는)\s*양|한\s*번(?:에)?\s*(?:먹(?:는|이는)\s*)?양)"
+# 많다·적다고 '판단'한 꼴만 ('많아 보여요', '많을 수', '적은 것 같', '초과해요', '많지 않은지'). 조건('많으면'·'많다면'),
+# 금지('넘지 않게'·'초과하지 마세요'), 부정('많지 않아요'), '적절'·'적정'·'적힌'은 잡지 않는다
+_DOSE_JUDGE = (
+    r"(?:(?:많|높|부족|모자라|과하|과다|초과|넘)(?:아|어|해|은|을|았|었|했|할|한|습니|다고|는\s*것|하는\s*것)"
+    r"|적(?:어|은|을|었|다고|습니)|(?:많|과하|적)지\s*않은지)"
+)
+_CHECK = r"(?:맞는지|맞나|적절한지|괜찮은지|확인)"
+DOSE_CONCERN = re.compile(
+    rf"{_DOSE_NOUN}[^.]{{0,20}}?{_DOSE_JUDGE}"
+    # 체중과 용량을 함께 묻는 이유 ('체중 기준 용량을 확인해 주세요'). 체중을 말하지 않는 '용량이 맞는지'는 일반 질문이라 넣지 않는다
+    rf"|(?:체중|몸무게|kg)[^.]{{0,20}}?{_DOSE_NOUN}[^.]{{0,20}}?{_CHECK}"
+    rf"|{_DOSE_NOUN}[^.]{{0,20}}?(?:체중|몸무게|kg)[^.]{{0,20}}?{_CHECK}"
+    # '10kg 아이에게 5mL는 많을 수 있어요': 숫자+단위 뒤의 판단
+    rf"|\d+(?:\.\d+)?\s*(?:mL|ml|mg|g|정|알|포|방울)[^.]{{0,12}}?{_DOSE_JUDGE}"
+)
+DOSE_CHECK_REASON = (
+    "아이 체중·나이에 맞는 1회 용량인지 약사에게 확인해 주세요."  # 코드가 만든 중립 문장 (전문가 검토 전)
+)
+
+
 def _patient_text(prescription: dict[str, Any] | None) -> str:
     p = prescription or {}
     return " ".join(str(p.get(k) or "") for k in ("symptom_notes", "diagnosis_user_input", "diagnosis_label"))
@@ -462,11 +486,17 @@ def _fix_pharmacist_check(
         ]
         others = [m for i, m in raw_meds.items() if i != mid]
         other_refs = [refs.get(i) or "" for i in raw_meds if i != mid]
-        if _grounded_llm_reason(llm_reason, ref, patient, med, others, other_refs, months):
+        grounded = _grounded_llm_reason(llm_reason, ref, patient, med, others, other_refs, months)
+        if grounded:
             conds.insert(0, (True, llm_reason))
         hit = [(c, r) for c, r in conds if c]
+        reason = next((r for _, r in hit if r), None) if hit else None
+        # 근거 규칙에 없는 용량 걱정: LLM 판단 대신 중립 문장으로 켠다. 다른 이유가 있으면 함께 둔다 (묶음은 finalize가 맞춘다)
+        if not grounded and llm_reason and DOSE_CONCERN.search(llm_reason):
+            reason = service._merge_reasons([reason, DOSE_CHECK_REASON]) if reason else DOSE_CHECK_REASON
+            hit = hit or [(True, reason)]
         card["pharmacist_check_needed"] = bool(hit)
-        card["pharmacist_check_reason"] = next((r for _, r in hit if r), None) if hit else None
+        card["pharmacist_check_reason"] = reason
         if llm_reason and card["pharmacist_check_reason"] != llm_reason:
             _demote_to_caution(card, llm_reason, ref)
 

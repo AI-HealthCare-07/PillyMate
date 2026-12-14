@@ -5,13 +5,15 @@
 지금은 단계마다 문장을 줄이지 않고 이어만 두고(service._merge_reasons), generate_guide 끝에서 한 번만
 이유 하나씩을 ReasonItem으로 읽어 상태별로 묶어 쓴다:
 
-    확인됨: 세팔로스포린·베타락탐 알레르기(금기) / 확인 필요: 계란·땅콩(첨가제), 먹이는 간격·하루 최대 횟수
+    관련 금기·주의 정보: 세팔로스포린·베타락탐 알레르기(금기) / 확인 필요: 계란·땅콩(첨가제), 먹이는 간격·하루 최대 횟수
 
-- 확인됨: 허가·성분 정보, DUR, 앱 성분 규칙으로 금기·주의·알레르기 성분이 확인된 것
+- 관련 금기·주의 정보: 허가·성분 정보, DUR, 앱 성분 규칙에서 금기·주의·알레르기 성분을 찾은 것.
+  예전 머리말 '확인됨'은 '약사가 확인해서 괜찮다'로 읽힐 수 있어 바꿨다(#162 리뷰). 내부 상태 이름(CONFIRMED)은 그대로
 - 확인 필요: 정보가 없거나 서로 달라 약사가 확인해야 하는 것
 - LLM이 쓴 이유 문장은 자리가 남을 때 뒤에 그대로 둔다(80자가 모자라면 먼저 뺀다)
 이유가 하나뿐이면 예전 문장 그대로 둔다. API(pharmacist_check.reason 문자열)와 DB는 바꾸지 않는다.
-묶음 글이 80자를 넘으면 예전 방식(service._join_reasons)으로 잇는다. 문구는 약사 검토 전이다.
+묶음 글이 80자를 넘으면 예전 방식(service._join_reasons)으로 잇는다.
+화면 글자에는 검수 상태('검수 전'·'검토 전')를 쓰지 않는다. 검수 여부는 코드·문서에서만 관리한다(SCREEN_BANNED로 테스트).
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 REASON_MAX = 80
-CONFIRMED = "확인됨"
+CONFIRMED = "관련 금기·주의 정보"  # 화면 머리말. 앱이 금기·주의·성분을 찾았다는 뜻 (약사 확인 완료가 아님)
 NEEDS_CHECK = "확인 필요"
 ASK = "질문"  # LLM 이유 문장
 
@@ -96,7 +98,7 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] = (
         "공식 정보 없음",
         "참고자료",
     ),
-    (re.compile(r"^식약처 허가 문서를 쉽게 풀어 쓴"), "reference", NEEDS_CHECK, "검수 전 정보", "참고자료"),
+    (re.compile(r"^식약처 허가 문서를 쉽게 풀어 쓴"), "reference", NEEDS_CHECK, "식약처 원문 요약", "참고자료"),
     (re.compile(r"약 이름과 보험코드가 서로 다른"), "product", NEEDS_CHECK, "약 이름·보험코드 불일치", "처방"),
     (
         re.compile(r"보관 (?:안내|조건)[^.]*달라|냉장 보관 안내가 서로 달라"),
@@ -108,7 +110,10 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] = (
     (re.compile(r"처방된 복용 횟수·간격이 일반 안내 숫자와 달라"), "dosing", NEEDS_CHECK, "복용 횟수·간격", "처방"),
     # 처방전·약봉투 교차 확인(merge.py)이 붙이는 차이: 짧은 원문을 그대로 근거로 쓴다
     (re.compile(r"^(?P<d>[^;]*(?:처방전|약봉투)[^;]*달라요)$"), "product", NEEDS_CHECK, "{d}", "처방전·약봉투"),
-    (re.compile(r"내부 칸 이름이 섞여"), "reference", NEEDS_CHECK, "안내 문장", "앱"),
+    # 무엇을 확인할지 보이게: 자동 설명 일부가 잘못 나와 약 설명을 약사에게 다시 확인 (예전 '안내 문장'은 뜻이 모호했다)
+    (re.compile(r"내부 칸 이름이 섞여"), "reference", NEEDS_CHECK, "복약 설명 재확인", "앱"),
+    # LLM이 1회 용량이 체중·나이에 맞는지 걱정한 이유를 코드가 중립 문장으로 바꾼 것 (llm_answer_fixes.DOSE_CHECK_REASON)
+    (re.compile(r"^아이 체중·나이에 맞는 1회 용량인지"), "dosing", NEEDS_CHECK, "체중·나이별 1회 용량", "처방"),
 )
 # 머리말 대상이 없는 유형 (괄호 근거만 쓴다)
 _NO_SUBJECT = {"age", "dosing", "reference", "product", "storage"}
@@ -120,10 +125,14 @@ _SHORT_DETAIL = {
     "허가정보 금기·주의": "금기·주의",
     "허가정보 주의": "주의",
     "성분 정보 주의": "주의",
+    "복약 설명 재확인": "복약 설명",
+    "식약처 원문 요약": "원문 요약",
+    "체중·나이별 1회 용량": "1회 용량",
 }
-_LABELS = ((CONFIRMED, NEEDS_CHECK), ("확인됨", "확인 필요"))
 SEP_GROUP = " / "
 GUIDE_LLM_FAILED_REASON = "자동 설명을 만들지 못했어요"  # chat.bot.GUIDE_LLM_FAILED_REASON과 같은 글자
+# 보호자 화면에 내보내지 않는 말: 내부 검수 상태. 규칙의 근거·짧은 근거·머리말에 들어가면 안 된다 (테스트가 본다)
+SCREEN_BANNED = re.compile(r"검수\s*전|검토\s*전|미검수|검증되지\s*않|확인됨")
 
 
 def classify(part: str) -> ReasonItem:
@@ -173,7 +182,7 @@ def _group_text(items: list[ReasonItem], short: bool) -> str:
 
 def render(items: list[ReasonItem], limit: int = REASON_MAX, long_form=None) -> str | None:
     """상태별 묶음 글. 80자 안에 못 넣으면 None (호출한 쪽이 예전 방식으로 잇는다).
-    확인됨·확인 필요 묶음은 빼지 않는다. 자리가 모자라면 ① LLM 문장을 빼고 ② 근거를 짧은 말로 바꾼다."""
+    관련 금기·주의 정보와 확인 필요 묶음은 빼지 않는다. 자리가 모자라면 ① LLM 문장을 빼고 ② 근거를 짧은 말로 바꾼다."""
     confirmed = [i for i in items if i.status == CONFIRMED]
     needs = [i for i in items if i.status == NEEDS_CHECK]
     asks = [i.text for i in items if i.status == ASK]
@@ -215,7 +224,7 @@ def finalize(reason: str | None, parts: list[str], join_fallback, long_form=None
     fallback = join_fallback(parts)
     asks = [i.text for i in items if i.status == ASK]
     # 코드 이유가 하나뿐일 때: 묶음 글이 LLM 문장을 뺐는데 예전 이음(코드 문구를 짧게)은 그 문장까지 담으면 예전 이음을 쓴다
-    # (정보를 덜 버리는 쪽). 코드 이유가 둘 이상이면 상태 구분(확인됨·확인 필요)을 먼저 지킨다
+    # (정보를 덜 버리는 쪽). 코드 이유가 둘 이상이면 상태 구분(관련 금기·주의 정보 / 확인 필요)을 먼저 지킨다
     if sum(i.status != ASK for i in items) == 1 and grouped and fallback and len(fallback) <= REASON_MAX:
         kept = lambda text: sum(a.rstrip(".") in text for a in asks)  # noqa: E731
         if kept(fallback) > kept(grouped):

@@ -64,10 +64,10 @@ EGG = "계란: 앱이 이 약의 첨가제를 확인하지 못했어요. 약사�
 
 
 def _groups(reason: str) -> dict[str, str]:
-    """약사 확인 이유 묶음 글 → {'확인됨': …, '확인 필요': …, '기타': [LLM 문장 등]} (S11 후속 3차 이유 구조화)."""
-    out: dict = {"확인됨": "", "확인 필요": "", "기타": []}
+    """약사 확인 이유 묶음 글 → {'관련 금기·주의 정보': …, '확인 필요': …, '기타': [LLM 문장 등]} (S11 후속 3차 이유 구조화)."""
+    out: dict = {"관련 금기·주의 정보": "", "확인 필요": "", "기타": []}
     for g in reason.split(" / "):
-        for k in ("확인됨", "확인 필요"):
+        for k in ("관련 금기·주의 정보", "확인 필요"):
             if g.startswith(f"{k}: "):
                 out[k] = g[len(k) + 2 :]
                 break
@@ -84,14 +84,16 @@ def test_two_allergy_notices_both_survive_in_final_guide(allergies):
     # 크로세프는 같은 성분 검수 문서의 '세팔로스포린계 … 과민반응이 있었으면 먹이지 않아요'로 확인된다 (S11 후속: 예전에는
     # '허가 문장을 확인하지 못했어요'와 주의 칸 금기 문장이 함께 나와 모순)
     # 이유가 둘 이상이면 상태별로 묶는다: 금기가 확인된 것과 정보가 없어 확인이 필요한 것을 나눠 보인다 (S11 후속 3차)
-    assert check["reason"] == "확인됨: 세팔로스포린 알레르기(금기) / 확인 필요: 계란 알레르기(첨가제)"
+    assert check["reason"] == "관련 금기·주의 정보: 세팔로스포린 알레르기(금기) / 확인 필요: 계란 알레르기(첨가제)"
 
 
 @pytest.mark.parametrize("allergies", ["계란, 세팔로스포린", "세팔로스포린, 계란"])
 def test_two_allergy_notices_kept_even_with_another_code_reason(allergies):
     """참고자료가 없어 '공식 정보 못 찾음' 이유가 앞에 붙어도 두 알레르기 안내가 첫 문장까지 남는다(머리말만 남기지 않음)."""
     reason = _guide(dict(CEFACLOR), _llm(), allergies, references={})["pharmacist_check"]["reason"]
-    assert reason == "확인됨: 세팔로스포린 알레르기(금기) / 확인 필요: 공식 정보 없음, 계란 알레르기(첨가제)"
+    assert (
+        reason == "관련 금기·주의 정보: 세팔로스포린 알레르기(금기) / 확인 필요: 공식 정보 없음, 계란 알레르기(첨가제)"
+    )
 
 
 PRN_CEFACLOR = {**CEFACLOR, "daily_count": None, "as_needed": True, "max_daily_count": None}
@@ -116,11 +118,11 @@ def test_allergy_names_and_interval_reason_survive_80_chars(as_needed, reference
     if as_needed:  # 다른 이유가 있어도 간격·최대 횟수 이유가 남는다 (S11 후속: 계란만 있을 때도)
         assert "간격" in reason and "최대 횟수" in reason
     g = _groups(reason)
-    if "세팔로스포린" in allergies:  # 검수 문서 금기 문장으로 확인됨: '확인 필요'가 아니라 '확인됨 … (금기)'
+    if "세팔로스포린" in allergies:  # 검수 문서 금기 문장으로 찾음: '확인 필요'가 아니라 '관련 금기·주의 정보 … (금기)'
         assert "허가 문장" not in reason
         assert (
-            "세팔로스포린" in g["확인됨"]
-            and "(금기)" in g["확인됨"]
+            "세팔로스포린" in g["관련 금기·주의 정보"]
+            and "(금기)" in g["관련 금기·주의 정보"]
             or reason.startswith("세팔로스포린 알레르기: 성분 정보에 금기")
         )
     for name in ("계란", "땅콩"):  # 첨가제를 확인하지 못한 알레르기는 '확인 필요'에 (이름만 남지 않는다)
@@ -140,7 +142,8 @@ def test_code_reasons_win_over_llm_reason_when_80_chars_run_out():
     )["pharmacist_check"]["reason"]
     # 80자가 모자라면 LLM 문장부터 뺀다 (모두 보이려면 이유 목록 칸이 필요: 스키마 변경 제안)
     assert (
-        reason == "확인됨: 세팔로스포린 알레르기(금기) / 확인 필요: 계란 알레르기(첨가제), 먹이는 간격·하루 최대 횟수"
+        reason
+        == "관련 금기·주의 정보: 세팔로스포린 알레르기(금기) / 확인 필요: 계란 알레르기(첨가제), 먹이는 간격·하루 최대 횟수"
     )
 
 
@@ -342,7 +345,10 @@ def test_disease_reason_is_fitted_to_80_chars(monkeypatch):
 
     out = acl.apply_label_followups(guide, set(), [], [{"medication_id": 1}], {"symptom_notes": "기저질환: 천식"})
     reason = service.finalize_pharmacist_reasons(out)["medications"][0]["pharmacist_check"]["reason"]
-    assert reason == "확인됨: 천식(허가정보 금기·주의) / 확인 필요: 계란 알레르기(첨가제), 먹이는 간격·하루 최대 횟수"
+    assert (
+        reason
+        == "관련 금기·주의 정보: 천식(허가정보 금기·주의) / 확인 필요: 계란 알레르기(첨가제), 먹이는 간격·하루 최대 횟수"
+    )
 
 
 # ------------------------------------------------------------ 가독성: 어려운 용어 풀이
@@ -410,8 +416,9 @@ def test_no_reference_two_class_allergies_and_prn_keep_every_status():
     reason = _guide(dict(PRN_CEFACLOR), _llm(), "계란, 땅콩, 세팔로스포린, 베타락탐", references={})[
         "pharmacist_check"
     ]["reason"]
+    # #162 리뷰: 머리말이 '확인됨'보다 길어져('관련 금기·주의 정보') 80자에 맞추려 근거를 짧은 말로 쓴다. 상태와 대상은 그대로
     assert reason == (
-        "확인됨: 세팔로스포린·베타락탐 알레르기(금기) / 확인 필요: 공식 정보 없음, 계란·땅콩 알레르기(첨가제), 먹이는 간격·하루 최대 횟수"
+        "관련 금기·주의 정보: 세팔로스포린·베타락탐 알레르기(금기) / 확인 필요: 공식 정보 없음, 계란·땅콩 알레르기(첨가제), 간격·최대 횟수"
     )
     assert len(reason) <= 80
 
@@ -528,15 +535,15 @@ def test_caution_order_keeps_dependent_or_quoted_items(item):
 @pytest.mark.parametrize(
     ("part", "status", "detail"),
     [
-        ("세팔로스포린 알레르기: 성분 정보에 금기로 적혀 있어요", "확인됨", "금기"),
-        ("이부프로펜 알레르기: 같은 성분이 들어 있는 약이에요", "확인됨", "같은 성분"),
-        ("천식: 식약처 허가정보에 금기·주의로 적혀 있어요", "확인됨", "허가정보 금기·주의"),
+        ("세팔로스포린 알레르기: 성분 정보에 금기로 적혀 있어요", "관련 금기·주의 정보", "금기"),
+        ("이부프로펜 알레르기: 같은 성분이 들어 있는 약이에요", "관련 금기·주의 정보", "같은 성분"),
+        ("천식: 식약처 허가정보에 금기·주의로 적혀 있어요", "관련 금기·주의 정보", "허가정보 금기·주의"),
         (
             "천식: 성분 정보에 주의 문장이 있어요",
-            "확인됨",
+            "관련 금기·주의 정보",
             "성분 정보 주의",
         ),  # 첨가제 규칙('…에 X이 있어요')에 걸리지 않음
-        ("식약처 DUR 6세 미만 연령 금기예요", "확인됨", "6세 미만 연령 금기(DUR)"),
+        ("식약처 DUR 6세 미만 연령 금기예요", "관련 금기·주의 정보", "6세 미만 연령 금기(DUR)"),
         ("세팔로스포린: 허가 문장을 확인하지 못했어요. 약사에게 알려 주세요", "확인 필요", "허가 문장 못 찾음"),
         ("계란: 앱이 이 약의 첨가제를 확인하지 못했어요. 약사에게 꼭 알려 주세요.", "확인 필요", "첨가제"),
         (
@@ -607,7 +614,7 @@ def test_condition_subject_is_not_called_allergy():
     card = {"medications": [{"pharmacist_check": {"needed": True, "reason": reason}}]}
     out = service.finalize_pharmacist_reasons(card)["medications"][0]["pharmacist_check"]["reason"]
     assert out == (
-        "확인됨: 천식(성분 정보 주의) / 확인 필요: 세팔로스포린 알레르기(허가 문장 못 찾음), 먹이는 간격·하루 최대 횟수"
+        "관련 금기·주의 정보: 천식(성분 정보 주의) / 확인 필요: 세팔로스포린 알레르기(허가 문장 못 찾음), 먹이는 간격·하루 최대 횟수"
     )
 
 

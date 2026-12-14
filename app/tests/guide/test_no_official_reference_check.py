@@ -181,7 +181,7 @@ def test_allergy_reason_survives_short_reason(references: dict[int, str]) -> Non
     assert check["needed"] is True
     assert (
         NO_OFFICIAL_REFERENCE_REASON_SHORT
-    )  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('확인됨: … / 확인 필요: …')
+    )  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('관련 금기·주의 정보: … / 확인 필요: …')
     assert "공식 정보 없음" in check["reason"].split("확인 필요: ")[1]
     assert "계란" in check["reason"]
     assert len(check["reason"]) <= REASON_MAX

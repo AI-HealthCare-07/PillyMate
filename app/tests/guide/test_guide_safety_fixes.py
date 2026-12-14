@@ -580,7 +580,7 @@ def test_class_allergy_notice_keeps_as_needed_limit_reason(allergy):
     child = {**_CHILD, "allergies": allergy}
     pc = generate_guide(child, _RX, [_AS_NEEDED], call_llm=_as_needed_answer)["medications"][0]["pharmacist_check"]
     assert pc["needed"] is True
-    # 계열 '확인 못 함'과 간격·최대 횟수 확인이 둘 다 '확인 필요'로 남는다  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('확인됨: … / 확인 필요: …')
+    # 계열 '확인 못 함'과 간격·최대 횟수 확인이 둘 다 '확인 필요'로 남는다  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('관련 금기·주의 정보: … / 확인 필요: …')
     assert pc["reason"] == f"확인 필요: {allergy} 알레르기(허가 문장 못 찾음), 먹이는 간격·하루 최대 횟수"
     assert len(pc["reason"]) <= REASON_MAX and AS_NEEDED_LIMIT_REASON  # 혼자면 예전 문장 (아래 테스트)
 

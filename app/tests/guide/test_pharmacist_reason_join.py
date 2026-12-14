@@ -64,14 +64,16 @@ def test_reason_without_head_is_not_shortened():
 def test_dur_keeps_excipient_reason_as_first_sentence():
     # S11 후속 3차: 단계 중간에는 잇기만 하고, 끝(finalize_pharmacist_reasons)에서 상태별로 묶는다
     reason = _reason(service.finalize_pharmacist_reasons(apply_dur_age_alerts(_card(EXCIPIENT_REASON), {1: DUR_12})))
-    assert reason == "확인됨: 12세 미만 연령 금기(DUR), 과당불내성(D-소르비톨액 들어 있음)"  # 전: DUR만 남기도 했다
+    assert (
+        reason == "관련 금기·주의 정보: 12세 미만 연령 금기(DUR), 과당불내성(D-소르비톨액 들어 있음)"
+    )  # 전: DUR만 남기도 했다
     assert EXCIPIENT_SHORT
 
 
 def test_no_official_reference_keeps_excipient_reason():
     guide = require_check_without_official_reference(_card(EXCIPIENT_REASON), {1})
     reason = _reason(service.finalize_pharmacist_reasons(guide))
-    assert reason == "확인됨: 과당불내성(D-소르비톨액 들어 있음) / 확인 필요: 공식 정보 없음"
+    assert reason == "관련 금기·주의 정보: 과당불내성(D-소르비톨액 들어 있음) / 확인 필요: 공식 정보 없음"
     assert reason != NO_OFFICIAL_REFERENCE_REASON  # 전: 긴 문구만 남고 과당불내성이 사라졌다
 
 

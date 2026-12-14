@@ -308,8 +308,8 @@ def test_allergy_reason_survives_dur_age_alert():
         "[출처: 테스트] 효능: 기침을 줄여요. 연령 금기(DUR): 12세 미만 소아에게 투여하지 않는다.", None
     )
     assert reason.startswith(
-        "확인됨: 12세 미만 연령 금기(DUR)"
-    )  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('확인됨: … / 확인 필요: …')
+        "관련 금기·주의 정보: 12세 미만 연령 금기(DUR)"
+    )  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('관련 금기·주의 정보: … / 확인 필요: …')
     assert "계란" in reason
 
 

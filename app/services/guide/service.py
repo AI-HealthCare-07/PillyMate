@@ -784,7 +784,7 @@ def _merge_reasons(parts: list[str]) -> str:
 
 
 def finalize_pharmacist_reasons(guide: dict[str, Any]) -> dict[str, Any]:
-    """약사 확인 이유를 화면 한 줄(80자)로: 이유가 둘 이상이면 상태별 묶음('확인됨: … / 확인 필요: …'), 하나면 예전 문장."""
+    """약사 확인 이유를 화면 한 줄(80자)로: 이유가 둘 이상이면 상태별 묶음('관련 금기·주의 정보: … / 확인 필요: …'), 하나면 예전 문장."""
     from app.services.guide import pharmacist_reasons
 
     return pharmacist_reasons.finalize_guide(guide, _reason_parts, _join_reasons, _long_reason)

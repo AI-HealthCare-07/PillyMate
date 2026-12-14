@@ -400,6 +400,10 @@ _IMPORTANT = re.compile(
 _SE_LINE = re.compile(r"^(?:드물게 나타날 수 있는 증상|허가정보에 적힌 부작용|흔한 부작용)")
 # 앞 문장에 기대는 문장 (이 문장이 있는 칸은 문장 순서를 바꾸지 않는다)
 _DEPENDENT = re.compile(r"^(?:그|이때|이 경우|이런 경우|또한|단,|단 |다만|특히|그래도|이 밖에)")
+# sentence_guard.REFERS_BACK('이런·이러한·이 증상·그 반응…')이 못 잡는 앞을 가리키는 말 (#162 리뷰: '이런 증상' 칸이 앞으로 갔다)
+_BACK_EXTRA = re.compile(
+    r"^(?:위(?:와|의)\s*같|위의|앞(?:의|에서)|이와\s*같|이\s*같은|이들|해당\s*증상|이\s*밖|이상의)"
+)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
 
 
@@ -409,11 +413,25 @@ def _tier(sentence: str) -> int:
     return 0 if _IMPORTANT.search(sentence) else 1
 
 
+# 칸끼리 묶을 때 쓰는 좁은 모양: _DEPENDENT의 '그'는 '그대로·그냥·그네·그림'까지 잡아서 관련 없는 앞 칸에 붙는다
+_DEPENDENT_STRICT = re.compile(
+    r"^(?:그(?:\s|러|런|렇|때|래|리고|럼)|이때|이 경우|이런 경우|또한|단,|단 |다만|특히|그래도|이 밖에)"
+)
+
+
+def _refers_back(sentence: str, strict: bool = False) -> bool:
+    """앞 문장에 기대는 문장인가 ('이런 증상이 보이면…', '그러면…', '위와 같은 증상이…').
+    strict: 칸끼리 묶을 때. 한 칸 안의 순서 지키기(_order_sentences)는 예전 넓은 모양 그대로 쓴다."""
+    s = sentence.strip()
+    head = _DEPENDENT_STRICT if strict else _DEPENDENT
+    return bool(head.match(s) or sg.REFERS_BACK.match(s) or _BACK_EXTRA.match(s))
+
+
 def _order_sentences(item: str) -> str:
     if "“" in item or '"' in item:  # 인용은 나누지 않는다
         return item
     sents = _SENTENCE.split(item.strip())
-    if len(sents) < 2 or any(_DEPENDENT.match(x) or sg.REFERS_BACK.match(x) for x in sents[1:]):
+    if len(sents) < 2 or any(_refers_back(x) for x in sents[1:]):
         return item
     return " ".join(sorted(sents, key=_tier))
 
@@ -425,8 +443,19 @@ def caution_order(guide: dict[str, Any]) -> None:
         if not cau or not all(isinstance(x, str) for x in cau):
             continue
         items = [_order_sentences(x) for x in cau]
-        # 첫 칸은 코드가 정한 자리(등록 알레르기 경고·DUR 연령 금기 등)라 그대로 두고 나머지만 정렬한다
-        card["cautions"] = items[:1] + sorted(items[1:], key=lambda x: _tier(_SENTENCE.split(x.strip())[0]))
+        # 첫 칸은 코드가 정한 자리(등록 알레르기 경고·DUR 연령 금기 등)라 그대로 두고 나머지만 정렬한다.
+        # 앞 칸에 기대는 칸('이런 증상이 보이면 멈추고…')은 앞 칸과 한 덩어리로 옮긴다 (#162 리뷰). 덩어리 등급은 가장 중요한 칸 것
+        head, blocks = items[:1], []
+        for x in items[1:]:
+            if _refers_back(_SENTENCE.split(x.strip())[0], strict=True):
+                if blocks:
+                    blocks[-1].append(x)
+                else:
+                    head.append(x)  # 첫 칸(고정)에 기대면 첫 칸 바로 뒤에 둔다
+            else:
+                blocks.append([x])
+        blocks.sort(key=lambda b: min(_tier(_SENTENCE.split(x.strip())[0]) for x in b))
+        card["cautions"] = head + [x for b in blocks for x in b]
 
 
 # 어려운 용어 → 쉬운 말. 약사 검토 전 낱말표 (전문가 검토 항목). “ ” 허가 원문 인용 안은 바꾸지 않는다.
@@ -455,8 +484,38 @@ PLAIN_TERMS: tuple[tuple[re.Pattern[str], str, str, str | None], ...] = (
 )
 _QUOTE = re.compile(r"“[^”]*”|\"[^\"]*\"")
 SIDE_EFFECT_MAX = 40  # guide_content.schema.json common_side_effects 한 항목
-# 용어 바로 뒤 조사: (받침 있는 모양, 없는 모양)
-_JOSA_PAIRS = (("이", "가"), ("은", "는"), ("을", "를"), ("과", "와"))
+# 용어 바로 뒤 조사: (받침 있는 모양, 받침 없는 모양). 긴 것부터 본다 ('이에요'를 '이'보다 먼저).
+# #162 리뷰: 예전에는 이/가·은/는·을/를·과/와 네 쌍만 맞춰 '신장 기능 이상로'·'쇼크으로'·'쇼크 이에요'가 나왔다.
+# '이에요·이라도·이나·이면…'처럼 '이'로 시작하는 서술격 조사는 받침이 없으면 '이'를 뺀 모양을 쓴다.
+_JOSA_PAIRS = (
+    ("으로부터", "로부터"),
+    ("으로서", "로서"),
+    ("으로써", "로써"),
+    ("으로", "로"),
+    ("이에요", "예요"),
+    ("이었", "였"),
+    ("이라는", "라는"),
+    ("이라고", "라고"),
+    ("이라도", "라도"),
+    ("이라서", "라서"),
+    ("이라면", "라면"),
+    ("이라", "라"),
+    ("이다가", "다가"),
+    ("이면서", "면서"),
+    ("이면", "면"),
+    ("이나", "나"),
+    ("이랑", "랑"),
+    ("이며", "며"),
+    ("이고", "고"),
+    ("이든", "든"),
+    ("이야", "야"),
+    ("이다", "다"),
+    ("이", "가"),
+    ("은", "는"),
+    ("을", "를"),
+    ("과", "와"),
+)
+_JOSA_FORMS = sorted({f for pair in _JOSA_PAIRS for f in pair}, key=len, reverse=True)
 # 바꾼 말 뒤에 바로 붙어도 되는 글자: 동사 꼬리('함께 사용하지')·조사. 그 밖의 한글 낱말이면 띄운다('병용금기' → '함께 사용 금기')
 _GLUE = re.compile(
     r"(?:하|해|했|할|한|되|된|됨|이|가|은|는|을|를|과|와|으로|로|의|에|도|만|시)(?![가-힣])|(?:하|해|했|할|한|되|된)"
@@ -468,17 +527,33 @@ def _has_final(word: str) -> bool:
     return bool("가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28)
 
 
+def _final_is_rieul(word: str) -> bool:
+    ch = word[-1:]
+    return bool("가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 == 8)
+
+
+def _josa_at(after: str) -> str | None:
+    """after 맨 앞의 조사 (뒤가 한글이면 조사로 보지 않는다: '가려움'의 '가'). '로부터'처럼 긴 것이 먼저."""
+    for form in _JOSA_FORMS:
+        if after.startswith(form) and not ("가" <= after[len(form) : len(form) + 1] <= "힣"):
+            return form
+    return None
+
+
+def _josa_for(word: str, form: str) -> str:
+    """조사 한 모양 → word 받침에 맞는 모양. '으로' 무리는 받침이 없거나 ㄹ이면 '로' ('입마름으로', '증상으로', '쇼크로')."""
+    pair = next(p for p in _JOSA_PAIRS if form in p)
+    if pair[0].startswith("으로"):
+        return pair[1] if not _has_final(word) or _final_is_rieul(word) else pair[0]
+    return pair[0] if _has_final(word) else pair[1]
+
+
 def _rejosa(after: str, old_word: str, new_word: str) -> str:
-    """용어를 바꾼 뒤 바로 이어지는 조사를 새 낱말 받침에 맞춘다 ('신장애가' → '신장 기능 이상이').
-    조사 뒤가 한글이면('가려움'의 '가' 같은 낱말 시작) 조사로 보지 않는다."""
-    if _has_final(old_word) == _has_final(new_word):
+    """용어를 바꾼 뒤 바로 이어지는 조사를 새 낱말 받침에 맞춘다 ('신장애로' → '신장 기능 이상으로', '쇽이에요' → '쇼크예요')."""
+    form = _josa_at(after)
+    if form is None:
         return after
-    for with_final, without in _JOSA_PAIRS:
-        for cur in (with_final, without):
-            nxt = after[len(cur) : len(cur) + 1]
-            if after.startswith(cur) and not ("가" <= nxt <= "힣"):
-                return (with_final if _has_final(new_word) else without) + after[len(cur) :]
-    return after
+    return _josa_for(new_word, form) + after[len(form) :]
 
 
 def _outside_quotes(text: str, rx: re.Pattern[str]) -> list[re.Match[str]]:
@@ -490,7 +565,7 @@ def _replace_all(text: str, rx: re.Pattern[str], plain: str) -> str:
     for m in reversed(_outside_quotes(text, rx)):
         term, rest = m.group(0), text[m.end() :]
         rest = _rejosa(rest, term, plain)
-        if rest[:1] and "가" <= rest[0] <= "힣" and not _GLUE.match(rest):
+        if rest[:1] and "가" <= rest[0] <= "힣" and not _GLUE.match(rest) and _josa_at(rest) is None:
             rest = " " + rest
         text = text[: m.start()] + plain + rest
     return text
