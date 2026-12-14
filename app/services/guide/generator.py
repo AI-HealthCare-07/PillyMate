@@ -170,19 +170,7 @@ def narrow_template(tpl: dict, conditions: set[str]) -> dict:
     return {**tpl, "sections": sections, "extra_warning_signs": warnings}
 
 
-def merge_home_care_templates(groups: list[str], prescription: dict) -> dict:
-    """여러 질환군(예: 감기 + 중이염)의 생활 안내 템플릿을 병합하고 중복 문장을 뺀다."""
-    conds = conditions_of(prescription)
-    tpls = [
-        narrow_template(load(f"DATA-REF-006_{g}.json"), conds)
-        for g in groups
-        if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
-    ]
-    if not tpls:
-        return {"template_id": "none", "sections": []}
-    if len(tpls) == 1:
-        return tpls[0]
-
+def _merge_sections(tpls: list[dict]) -> list[dict]:
     sections: dict[str, dict] = {}
     seen_ids: set[str] = set()
     seen_texts: set[str] = set()
@@ -196,12 +184,14 @@ def merge_home_care_templates(groups: list[str], prescription: dict) -> dict:
                 target["course_note"] = True
             for it in sec.get("items", []):
                 norm = re.sub(r"\s+", "", it["text"])
-                if it["id"] in seen_ids or norm in seen_texts:
-                    continue
-                seen_ids.add(it["id"])
-                seen_texts.add(norm)
-                target["items"].append(it)
+                if it["id"] not in seen_ids and norm not in seen_texts:
+                    seen_ids.add(it["id"])
+                    seen_texts.add(norm)
+                    target["items"].append(it)
+    return list(sections.values())
 
+
+def _merge_extra_warnings(tpls: list[dict]) -> dict[str, list[dict]]:
     extra_warnings: dict[str, list[dict]] = {"go_to_er": [], "see_doctor": []}
     for k in extra_warnings:
         w_seen: set[str] = set()
@@ -210,6 +200,21 @@ def merge_home_care_templates(groups: list[str], prescription: dict) -> dict:
                 if w["id"] not in w_seen:
                     w_seen.add(w["id"])
                     extra_warnings[k].append(w)
+    return extra_warnings
+
+
+def merge_home_care_templates(groups: list[str], prescription: dict) -> dict:
+    """여러 질환군(예: 감기 + 중이염)의 생활 안내 템플릿을 병합하고 중복 문장을 뺀다."""
+    conds = conditions_of(prescription)
+    tpls = [
+        narrow_template(load(f"DATA-REF-006_{g}.json"), conds)
+        for g in groups
+        if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
+    ]
+    if not tpls:
+        return {"template_id": "none", "sections": []}
+    if len(tpls) == 1:
+        return tpls[0]
 
     sources: dict[str, dict] = {}
     for tpl in tpls:
@@ -218,8 +223,8 @@ def merge_home_care_templates(groups: list[str], prescription: dict) -> dict:
     return {
         "template_id": "+".join(t["template_id"] for t in tpls),
         "review_status": tpls[0].get("review_status"),
-        "sections": list(sections.values()),
-        "extra_warning_signs": extra_warnings,
+        "sections": _merge_sections(tpls),
+        "extra_warning_signs": _merge_extra_warnings(tpls),
         "sources": sources,
     }
 
