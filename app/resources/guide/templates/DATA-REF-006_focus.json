@@ -173,6 +173,23 @@
         "source_check": "revised"
       },
       {
+        "id": "ent.focus.eat",
+        "title": "조금씩 다시 먹이기",
+        "why": "굶는다고 빨리 낫지 않아요. 적절히 먹는 게 회복에 도움이 돼요.",
+        "actions": [
+          "탈수가 나아지면 평소처럼 먹여 주세요.",
+          "기름지거나 매우 자극적인 음식은 피해 주세요."
+        ],
+        "source": "KDCA_STOOL",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "식욕",
+          "못 먹"
+        ],
+        "source_check": "revised"
+      },
+      {
         "id": "ent.focus.hand",
         "title": "손 씻기",
         "why": "손 씻기가 장염이 퍼지는 걸 막는 기본 수칙이에요.",
