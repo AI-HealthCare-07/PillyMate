@@ -176,11 +176,30 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[i
     return found
 
 
+def name_docs_owned_by(codes: list[str], prefetched: dict[str, dict]) -> set[int]:
+    """막은 코드·none 코드 몫이라 병명 글자로 찾아도 쓰지 않을 문서 번호.
+
+    상속을 막기 전에 물려받던 문서(B010 → 수두)와, 그 코드·위 코드의 공식 병명이 걸리는 문서
+    (S930의 위 코드 S93 '…탈구, 염좌 및 긴장' → 염좌, K29 '위염 및 십이지장염' → 위장관염)."""
+    from app.services.guide.kdca_doc_map import inherited_sns
+    from app.services.kcd_master import load_master, normalize_code, parent_codes
+
+    master = load_master()
+    out: set[int] = set()
+    for code in codes:
+        c = normalize_code(code)
+        out |= inherited_sns(c)
+        for key in (c, *parent_codes(c)):
+            if key in master:
+                out.update(docs_from_text(master[key].name_ko, prefetched))
+    return out
+
+
 def kdca_passages(
     codes: list[str], age_months: int | None, allergy_hint: bool, diagnosis: str | None = None
 ) -> list[Passage]:
     from app.services.diagnosis_code_names import inherit_blocked
-    from app.services.guide.kdca_doc_map import docs_for
+    from app.services.guide.kdca_doc_map import doc_for_sn, docs_for, reviewed_none, unlinked
     from app.services.guide.kdca_home_care import load_prefetched
 
     prefetched = load_prefetched()
@@ -188,9 +207,14 @@ def kdca_passages(
     docs: list[tuple[int, KdcaDoc | None]] = (
         [(doc.sn, doc) for doc in docs_for(codes, age_years, allergy_hint)] if codes else []
     )
-    # 쉬운 병명 상속을 막은 코드(J051 급성 후두개염 등)가 있으면 병명 글자로 위 코드 문서를 다시 찾지 않는다
-    if not docs and not any(inherit_blocked(c) for c in codes):
-        docs = [(sn, None) for sn in docs_from_text(diagnosis, prefetched)]
+    # 쉬운 병명 상속을 막은 코드(J051 급성 후두개염 등)나 연결표에서 none으로 정한 코드(S930 발목 탈구 등)가 있으면
+    # 그 병 이름으로 문서를 다시 찾지 않는다. 같은 처방에 연결표에 줄이 없는 코드(J13 등)가 있으면 그 병은 병명 글자로
+    # 찾되, 막은·none 코드 몫의 문서는 뺀다 (#164 리뷰: J20 + J13 '급성 기관지염, 폐렴'에서 폐렴 문서까지 빠졌다).
+    # 병명으로 찾은 문서에도 연결표의 넣을 말·뺄 말을 건다
+    quiet = [c for c in codes if inherit_blocked(c) or reviewed_none(c)]
+    if not docs and (not quiet or any(unlinked(c) for c in codes)):
+        skip = name_docs_owned_by(quiet, prefetched)
+        docs = [(sn, doc_for_sn(sn)) for sn in docs_from_text(diagnosis, prefetched) if sn not in skip]
     out: list[Passage] = []
     for doc_sn, doc in docs:
         raw = prefetched.get(str(doc_sn))
@@ -200,7 +224,7 @@ def kdca_passages(
 
 
 def kdca_doc_passages(doc_sn: int, raw: dict, doc: KdcaDoc | None, age_months: int | None) -> list[Passage]:
-    """질병관리청 문서 하나 → 문단들. doc: 연결표에서 걸린 문서(넣을 말·뺄 말), 진단명 글자로 찾았으면 None."""
+    """질병관리청 문서 하나 → 문단들. doc: 넣을 말·뺄 말을 담은 연결표 줄 (진단명 글자로 찾은 문서도 그 문서를 거는 줄). 거는 줄이 없으면 None."""
     from app.services.guide.kdca_home_care import KDCA_VIEW_URL
 
     def drop(sentence: str) -> bool:
