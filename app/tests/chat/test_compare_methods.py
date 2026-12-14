@@ -65,3 +65,37 @@ def test_run_with_fake_embedding_produces_all_methods(monkeypatch):
     assert vec["scores"]["dev"]["hit3"] >= vec["scores_at_zero"]["dev"]["hit3"]
     assert set(vec["scores"]) == {"dev", "holdout", "all"}
     assert out["timing"]["e5"]["passages"] > 0
+
+
+def fake_reranker(model_name):
+    """질문과 겹치는 글자 묶음 비율을 0~1 점수로 (진짜 리랭커 대신)."""
+    from app.services.chat.rag import _grams
+
+    def score_texts(question, texts):
+        q = set(_grams(question))
+        return [len(q & set(_grams(t))) / len(q) if q else 0.0 for t in texts]
+
+    return score_texts
+
+
+def test_run_with_fake_reranker_rescores_kiwi_e5_candidates(monkeypatch):
+    store = memory_store(GramEmbedder())
+    monkeypatch.setattr(vector_store, "open_store", lambda embedder=None, path=None: store)
+    monkeypatch.setattr(vector_store, "make_embedder", lambda name: None)
+    out = cm.run(["e5"], ["bge"], reranker_factory=fake_reranker)
+    rr = out["methods"][-1]
+    assert rr["name"] == "하이브리드 (BM25 + Kiwi) + e5-small → 리랭커 bge-reranker-v2-m3"
+    assert rr["kind"] == "rerank" and 0.0 <= rr["threshold"] <= 1.0
+    assert set(rr["scores"]) == {"dev", "holdout", "all"}
+    assert rr["scores"]["dev"]["hit3"] >= rr["scores_at_zero"]["dev"]["hit3"]
+    assert out["timing"]["rerank-bge"]["candidates"] == cm.RERANK_CANDIDATES
+    assert "rerank-bge" in out["separation"]
+    md = cm.markdown(out)
+    assert "리랭커 bge-reranker-v2-m3" in md
+
+
+def test_rerank_needs_e5(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["compare_methods", "--rerank", "bge"])
+    with pytest.raises(SystemExit):
+        cm.main()
+    assert "e5" in capsys.readouterr().err

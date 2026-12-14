@@ -1,4 +1,4 @@
-"""챗봇 검색 방법 비교 (RAG 2-3): 검색 평가 질문(retrieval_cases.json)으로 여덟 가지 방법을 같은 기준으로 채점한다.
+"""챗봇 검색 방법 비교 (RAG 2-3): 검색 평가 질문(retrieval_cases.json)으로 여덟 가지 방법(+ 리랭커)을 같은 기준으로 채점한다.
 
     # ① BM25 + 바이그램, ② BM25 + Kiwi만 (임베딩 모델·키 없이, rag 그룹의 kiwipiepy만 필요)
     uv run --no-sync python -m evals.chat.compare_methods
@@ -6,11 +6,17 @@
     uv run --no-sync --env-file .env python -m evals.chat.compare_methods --models e5
     # + ④ 벡터 OpenAI 3-small, ⑥ ⑧ 하이브리드 (OPENAI_API_KEY 필요)
     uv run --no-sync --env-file .env python -m evals.chat.compare_methods --models e5,openai
+    # + ⑨ Kiwi + e5 → 리랭커 (e5 필요. 처음 한 번은 리랭커 모델을 받는다: bge 약 2.3GB, bge-int8 약 0.6GB)
+    uv run --no-sync --env-file .env python -m evals.chat.compare_methods --models e5 --rerank bge,bge-int8
 
 방법 (rag.retrieve와 같은 계산)
 - BM25: rag.search (점수 MIN_SCORE 이상, 위에서 3개). 자르기만 bigram / kiwi로 바꾼다.
 - 벡터: VectorStore.search (그 처방의 문단 안에서만, 유사도 기준값 이상, 위에서 3개).
 - 하이브리드: rag.rrf([BM25 순위, 벡터 순위]) 위에서 3개.
+- 리랭커: Kiwi + e5 하이브리드(기준값 0)의 위에서 RERANK_CANDIDATES개를 리랭커(크로스 인코더)가 질문과 함께 읽고
+  다시 채점한다. 점수(0~1, 시그모이드)가 기준값 이상인 것만 위에서 3개. 벡터와 달리 질문과 문단을 따로가 아니라
+  같이 읽어서 "주제만 같은 문단"(수두 예방접종 → 수두 문단)을 낮게 줄 수 있는지 본다. 서비스에는 아직 없다 (비교만).
+  모델은 fastembed(rag 그룹, torch 없이 ONNX)로 돌린다.
 
 채점
 - 정답 있는 질문: Hit@1, Hit@3, MRR@3 (정답 문단이 몇 등에 나왔나. 3등 밖이면 0점)
@@ -37,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.chat.rag import TOP_K, Passage, kiwi_available, rrf, search, tokenize
+from app.services.chat.vector_store import passage_text  # chromadb는 열 때만 불러온다
 from evals.chat.run import _passages
 
 ROOT = Path(__file__).resolve().parent
@@ -44,6 +51,11 @@ CASES_PATH = ROOT / "retrieval_cases.json"
 OUT_DIR = ROOT / "results"
 MODELS = {"e5": "intfloat/multilingual-e5-small", "openai": "text-embedding-3-small"}
 MODEL_LABEL = {"e5": "e5-small", "openai": "OpenAI 3-small"}
+# 리랭커 (fastembed TextCrossEncoder가 지원하는 다국어 모델). int8은 같은 모델을 가볍게 줄인 것 (약 0.6GB, 조금 덜 정확할 수 있음)
+RERANKERS = {"bge": "BAAI/bge-reranker-v2-m3", "bge-int8": "BAAI/bge-reranker-v2-m3-int8"}
+RERANK_LABEL = {"bge": "bge-reranker-v2-m3", "bge-int8": "bge-reranker-v2-m3 int8"}
+RERANK_CANDIDATES = 10  # 리랭커가 다시 읽는 후보 수 (질문마다 이만큼 모델을 돌린다)
+RERANK_BASE = ("kiwi", "e5")  # 후보를 뽑는 하이브리드: BM25 + Kiwi, e5-small
 TOKENIZERS = {"bigram": "바이그램", "kiwi": "Kiwi"}
 SWEEP_STEP = 0.005
 
@@ -58,6 +70,7 @@ class Case:
     set: str = "dev"  # dev: 방법·기준값을 고를 때 본 질문 / holdout: 고를 때 안 본 확인용 질문
     bm25: dict[str, list[Passage]] = field(default_factory=dict)  # 자르기 → BM25 순위 (MIN_SCORE 이상 전부)
     vector: dict[str, list[tuple[float, Passage]]] = field(default_factory=dict)  # 모델 → (유사도, 문단) 순위 (전부)
+    # 리랭커 점수도 같은 모양으로 "rerank-bge" 같은 키에 넣는다 (후보 RERANK_CANDIDATES개만, 점수 순)
 
 
 def load_cases() -> list[Case]:
@@ -127,6 +140,25 @@ def recommend(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return min(keep, key=lambda r: (r["fp"], r["threshold"]))
 
 
+def rerank_picks(c: Case, key: str, t: float) -> list[Passage]:
+    return [p for s, p in c.vector[f"rerank-{key}"] if s >= t][:TOP_K]
+
+
+def make_reranker(model_name: str) -> Any:
+    """(질문, 문단 글 목록) → 0~1 점수 목록. fastembed는 날 점수(logit)를 주므로 시그모이드로 바꾼다.
+    threads=1: 벡터 모델과 같이 CPU 스레드를 하나로 둔다 (#131 Bus Error)."""
+    import math
+
+    from fastembed.rerank.cross_encoder import TextCrossEncoder  # rag 그룹이 있을 때만 (torch 없이 ONNX)
+
+    model = TextCrossEncoder(model_name=model_name, threads=1)
+
+    def score_texts(question: str, texts: list[str]) -> list[float]:
+        return [1 / (1 + math.exp(-x)) for x in model.rerank(question, texts)]
+
+    return score_texts
+
+
 def separation(cases: list[Case], model: str) -> dict[str, Any]:
     """정답 문단 유사도(질문마다 가장 높은 정답)와 정답 없는 질문의 1등 유사도."""
     gold = []
@@ -146,6 +178,8 @@ def separation(cases: list[Case], model: str) -> dict[str, Any]:
 
 
 def name(kind: str, tok: str | None = None, model: str | None = None) -> str:
+    if kind == "rerank":
+        return f"하이브리드 (BM25 + Kiwi) + e5-small → 리랭커 {RERANK_LABEL[model or 'bge']}"
     if kind == "bm25":
         return f"BM25 + {TOKENIZERS[tok or 'bigram']}"
     if kind == "vector":
@@ -166,9 +200,10 @@ def by_set(cases: list[Case], pick: Any) -> dict[str, dict[str, Any]]:
     return {k: score(g, {c.id: pick(c) for c in g}) for k, g in groups.items() if g}
 
 
-def run(models: list[str]) -> dict[str, Any]:
-    """BM25 두 가지 + 모델마다 벡터 1 · 하이브리드 2. 벡터·하이브리드의 기준값은 dev 질문으로만 고르고,
-    holdout 질문은 그 기준값 그대로 채점한다 (고른 질문에만 맞춘 결과인지 확인)."""
+def run(models: list[str], rerankers: list[str] | None = None, reranker_factory: Any = None) -> dict[str, Any]:
+    """BM25 두 가지 + 모델마다 벡터 1 · 하이브리드 2 (+ 리랭커마다 1). 벡터·하이브리드·리랭커의 기준값은 dev 질문으로만 고르고,
+    holdout 질문은 그 기준값 그대로 채점한다 (고른 질문에만 맞춘 결과인지 확인).
+    reranker_factory: 모델 이름 → 점수 함수 (테스트에서 가짜를 넣는다. 기본 make_reranker)."""
     cases = load_cases()
     dev = [c for c in cases if c.set == "dev"]
     out: dict[str, Any] = {
@@ -236,6 +271,39 @@ def run(models: list[str]) -> dict[str, Any]:
                     "sweep_dev": rows,
                 }
             )
+
+    for key in rerankers or []:
+        tok, base = RERANK_BASE
+        scorer = (reranker_factory or make_reranker)(RERANKERS[key])
+        scorer("준비", ["준비"])  # 처음 한 번 모델을 불러온다. 질문당 시간에 넣지 않으려고 먼저 부른다
+        started = time.perf_counter()
+        for c in cases:
+            # Kiwi + e5 하이브리드(기준값 0) 순위의 위쪽. hybrid_picks는 3개로 자르므로 직접 rrf로 만든다
+            candidates = rrf([c.bm25[tok], [p for _, p in c.vector[base]]])[:RERANK_CANDIDATES]
+            # 벡터·BM25와 같은 입력(제목·단락·본문): 식약처 문단은 제목이 약 이름이라 "뮤테란은 …?"에 필요하다
+            scores = scorer(c.question, [passage_text(p) for p in candidates]) if candidates else []
+            c.vector[f"rerank-{key}"] = sorted(zip(scores, candidates, strict=True), key=lambda x: -x[0])
+        ms = (time.perf_counter() - started) * 1000 / len(cases)
+        out["timing"][f"rerank-{key}"] = {"candidates": RERANK_CANDIDATES, "ms_per_question": round(ms, 1)}
+        out["separation"][f"rerank-{key}"] = {
+            k: separation(g, f"rerank-{key}") for k, g in (("dev", dev), ("all", cases))
+        }
+        values = [i * SWEEP_STEP for i in range(int(1 / SWEEP_STEP) + 1)]
+        pick = lambda c, t, k=key: rerank_picks(c, k, t)  # noqa: E731
+        rows = sweep(dev, pick, values)
+        t = recommend(rows)["threshold"]
+        out["methods"].append(
+            {
+                "name": name("rerank", model=key),
+                "kind": "rerank",
+                "tokenizer": tok,
+                "model": key,
+                "threshold": t,
+                "scores_at_zero": by_set(cases, lambda c, p=pick: p(c, 0.0)),
+                "scores": by_set(cases, lambda c, p=pick, tt=t: p(c, tt)),
+                "sweep_dev": rows,
+            }
+        )
     return out
 
 
@@ -246,12 +314,18 @@ def _row(m: dict[str, Any], t: str, r: dict[str, Any]) -> str:
     )
 
 
+def _label(key: str) -> str:
+    if key.startswith("rerank-"):
+        return f"리랭커 {RERANK_LABEL[key.removeprefix('rerank-')]}"
+    return MODEL_LABEL[key]
+
+
 def markdown(out: dict[str, Any]) -> str:
     n = out["cases"]
     lines = [
         f"# 챗봇 검색 방법 비교 (처음 질문 {n['dev']}개 + 새 질문 {n['holdout']}개)",
         "",
-        "벡터·하이브리드의 기준값은 처음 질문(dev)으로만 골랐고, 새 질문(holdout)은 그 기준값 그대로 채점했어요.",
+        "벡터·하이브리드·리랭커의 기준값은 처음 질문(dev)으로만 골랐고, 새 질문(holdout)은 그 기준값 그대로 채점했어요.",
     ]
     for key, title in SETS.items():
         if not any(key in m["scores"] for m in out["methods"]):
@@ -274,7 +348,7 @@ def markdown(out: dict[str, Any]) -> str:
     if out["separation"]:
         lines += [
             "",
-            "## 유사도: 정답 문단 vs 정답 없는 질문의 1등 (전체)",
+            "## 유사도(리랭커는 점수): 정답 문단 vs 정답 없는 질문의 1등 (전체)",
             "",
             "| 모델 | 정답 문단 (최소 / 중간 / 최대) | 정답 없는 질문 1등 (최소 / 중간 / 최대) |",
             "|---|---|---|",
@@ -282,7 +356,7 @@ def markdown(out: dict[str, Any]) -> str:
         for key, s in out["separation"].items():
             g, a = s["all"]["gold_best"], s["all"]["no_answer_top1"]
             lines.append(
-                f"| {MODEL_LABEL[key]} | {g['min']} / {g['median']} / {g['max']} | {a['min']} / {a['median']} / {a['max']} |"
+                f"| {_label(key)} | {g['min']} / {g['median']} / {g['max']} | {a['min']} / {a['median']} / {a['max']} |"
             )
     lines += ["", "## 시간", "", "```", json.dumps(out["timing"], ensure_ascii=False, indent=2), "```", ""]
     return "\n".join(lines)
@@ -291,14 +365,21 @@ def markdown(out: dict[str, Any]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--models", default="", help="벡터 모델: e5, openai (쉼표로). 비우면 BM25 두 가지만")
+    parser.add_argument("--rerank", default="", help="리랭커: bge, bge-int8 (쉼표로). --models에 e5가 있어야 한다")
     args = parser.parse_args()
     models = [m.strip() for m in args.models.split(",") if m.strip()]
+    rerankers = [m.strip() for m in args.rerank.split(",") if m.strip()]
     for m in models:
         if m not in MODELS:
             parser.error(f"모르는 모델: {m} (e5, openai 중에서)")
-    out = run(models)
+    for m in rerankers:
+        if m not in RERANKERS:
+            parser.error(f"모르는 리랭커: {m} (bge, bge-int8 중에서)")
+    if rerankers and RERANK_BASE[1] not in models:
+        parser.error("리랭커는 Kiwi + e5 하이브리드 후보를 다시 채점해요. --models에 e5를 넣어 주세요")
+    out = run(models, rerankers)
     OUT_DIR.mkdir(exist_ok=True)
-    suffix = "_".join(["bm25", *models])
+    suffix = "_".join(["bm25", *models, *(f"rerank-{r}" for r in rerankers)])
     (OUT_DIR / f"compare_methods_{suffix}.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8"
     )
