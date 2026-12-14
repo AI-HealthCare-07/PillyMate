@@ -130,3 +130,65 @@ def test_storage_and_dose_filters_kept() -> None:
     passages = rc.compare_passages("200000001", _src("1) 과민반응 환자 2) 1회 10 mL 이상"), "테스트정")
     assert [p.text for p in passages] == ["기침", "1) 과민반응 환자", "실온(1∼30℃)보관"]
     assert [p.id for p in passages] == ["M200000001-1", "M200000001-2", "M200000001-3"]
+
+
+def _p(i: int, section: str, text: str) -> tuple[float, Passage]:
+    return (0.9 - i / 100, Passage(f"M200000001-{i}", "mfds", "테스트시럽", section, text))
+
+
+def test_hybrid_keeps_rules_text_and_fills_room() -> None:
+    """규칙 요약은 그대로 앞에 두고, 보관·제목만·이미 있는 문단은 빼고, 남는 자리에 들어가는 문단만 순위대로 더한다."""
+    ranked = [
+        _p(1, "보관", "습기를 피해 실온에서 보관하십시오."),
+        _p(2, "일반 주의", "5. 일반적 주의:"),
+        _p(3, "주의", "규칙이 고른 문장."),
+        _p(4, "부작용", "x" * 800),  # 자리보다 길면 자르지 않고 건너뛴다
+        _p(5, "부작용", "졸음이 올 수 있다."),
+        _p(6, "일반 주의", "과량투여 하지 않는다."),
+    ]
+    text, added = rc.hybrid_text(RULES_TEXT, ranked)
+    assert text == f"{RULES_TEXT} {rc.VECTOR_FIELD}: 졸음이 올 수 있다. 과량투여 하지 않는다."
+    assert [p.id for _, p in added] == ["M200000001-5", "M200000001-6"]
+    assert len(text) <= rc.UNREVIEWED_MAX_CHARS
+
+
+def test_hybrid_adds_only_new_items() -> None:
+    """규칙 요약에 이미 있는 목록 항목과 효능 문단은 다시 넣지 않는다. 새 항목이 있으면 제목과 함께 그 항목만 넣는다."""
+    rules = f"{HEAD} 효능: 기침. 투여 금기: 1) 과민반응 환자 2) 2세 미만 영아"
+    ranked = [
+        _p(1, "먹이면 안 되는 경우", "1. 다음 사람은 복용하지 말 것.: 1) 과민반응 환자 2) 2세 미만 영아"),
+        _p(2, "효능", "다음 질환의 기침: 급성 기관지염"),
+        _p(4, "먹이면 안 되는 경우", "1. 다음 사람은 복용하지 말 것.: 과민반응 환자"),  # 제목에 붙은 항목도 비교
+        _p(3, "먹이면 안 되는 경우", "2. 다음 환자에는 투여하지 말 것.: 1) 과민반응 환자 5) 녹내장 환자"),
+    ]
+    text, added = rc.hybrid_text(rules, ranked)
+    assert text == f"{rules} {rc.VECTOR_FIELD}: 2. 다음 환자에는 투여하지 말 것.: 5) 녹내장 환자"
+    assert [(p.id, p.text) for _, p in added] == [("M200000001-3", "2. 다음 환자에는 투여하지 말 것.: 5) 녹내장 환자")]
+
+
+def test_hybrid_without_room_is_rules_text() -> None:
+    full = RULES_TEXT + "가" * (rc.UNREVIEWED_MAX_CHARS - len(RULES_TEXT))
+    text, added = rc.hybrid_text(full, [_p(1, "부작용", "졸음이 올 수 있다.")])
+    assert text == full and added == []
+
+
+@pytest.mark.usefixtures("patched")
+def test_hybrid_mode_refs() -> None:
+    """hybrid: 약봉투·규칙 요약은 그대로이고 뒤에 벡터 문단만 붙는다. 벡터 문단의 '6세 미만'은 DUR로 읽히지 않는다."""
+    child = {"birth_date": "2020-01-01", "allergies": None}
+    meds = [{"medication_id": MID, "name": "테스트시럽"}, {"medication_id": 8, "name": "다른약"}]
+    out = rc.build_compare_refs(child, {"prescription_date": "2026-12-01"}, meds, MID, "질문", mode="hybrid")
+    rules, hybrid = out["rules_refs"], out["vector_refs"]
+    assert out["mode"] == "hybrid"
+    assert hybrid[8] == rules[8]
+    assert hybrid[MID].startswith(rules[MID])  # 규칙 참고정보를 한 글자도 바꾸지 않음
+    assert hybrid[MID].endswith("6세 미만은 신중히 투여한다. 졸음이 올 수 있다. 물과 함께 먹는다. 네 번째")
+    assert len(out["selected"]) == 4
+    assert dur_age_alerts(out["rules_refs"], age_months=60) == dur_age_alerts(out["vector_refs"], age_months=60) == {}
+
+
+@pytest.mark.usefixtures("patched")
+def test_unknown_mode_rejected() -> None:
+    meds = [{"medication_id": MID, "name": "테스트시럽"}]
+    with pytest.raises(ValueError, match="mode"):
+        rc.build_compare_refs({}, {}, meds, MID, "질문", mode="mix")

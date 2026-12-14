@@ -436,7 +436,13 @@ class PrescriptionService:
 
     # ------------------------------------------------------------------ 11. 두 참고정보로 가이드까지 비교
     async def compare_guides(
-        self, prescription_id: int, guardian_id: int, medication_id: int, query: str, embedding_model: str = "e5"
+        self,
+        prescription_id: int,
+        guardian_id: int,
+        medication_id: int,
+        query: str,
+        embedding_model: str = "e5",
+        mode: str = "vector",
     ) -> dict:
         """같은 처방 입력으로 generate_guide()를 두 번 부른다. 가이드 저장·처방 상태 변경은 하지 않는다."""
         if config.ENV != Env.LOCAL:
@@ -449,7 +455,7 @@ class PrescriptionService:
         child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)
         try:
             refs = await anyio.to_thread.run_sync(
-                lambda: build_compare_refs(child_d, prescription_d, meds_d, medication_id, query, embedding_model)
+                lambda: build_compare_refs(child_d, prescription_d, meds_d, medication_id, query, embedding_model, mode)
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -469,6 +475,7 @@ class PrescriptionService:
             "item_seq": refs["item_seq"],
             "query": query,
             "embedding_model": refs["embedding_model"],
+            "mode": refs["mode"],
             "search_ms": refs["search_ms"],
             "selected": refs["selected"],
             "rules": await run(refs["rules_refs"]),

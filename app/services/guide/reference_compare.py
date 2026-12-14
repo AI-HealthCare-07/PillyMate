@@ -1,7 +1,7 @@
 # 같은 원문으로 규칙 요약과 벡터 검색을 실행하는 함수
 import json
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import lru_cache
 from hashlib import sha256
 from time import perf_counter
@@ -26,6 +26,10 @@ VECTOR_TOP_K = 3
 VECTOR_FIELD = "사용 주의"
 # 요청의 embedding_model 값 → 실제 모델 이름
 EMBEDDING_MODELS = {"e5": E5_SMALL, "openai": "text-embedding-3-small"}
+# 비교 방식: vector = 설명 부분을 벡터 상위 문단으로 바꾸기, hybrid = 규칙 요약은 그대로 두고 남는 자리만 벡터 문단으로 채우기
+COMPARE_MODES = ("vector", "hybrid")
+# 제목만 있는 문단 ('5. 일반적 주의:'). 내용이 없어 자리만 차지한다
+_HEADING_ONLY = re.compile(r"^\s*\d{1,2}\.\s*[^:：]{1,30}[:：]\s*$")
 
 
 @lru_cache(maxsize=2)
@@ -125,13 +129,17 @@ def build_compare_refs(
     medication_id: int,
     query: str,
     embedding_model: str = "e5",
+    mode: str = "vector",
 ) -> dict:
     """generate_guide()에 넘길 참고정보 두 벌 {medication_id: 참고정보}.
 
     rules_refs: references 없이 generate_guide가 자동으로 찾는 값과 같다 (references_and_guessed_ids).
-    vector_refs: rules_refs에서 대상 약의 식약처 원문 요약만 바꾼다.
-      머리글(출처)·연령 금기(DUR)·약봉투 안내·다른 약의 참고정보는 그대로 두고, 설명 부분만 벡터 상위 문단으로 바꾼다.
+    vector_refs: rules_refs에서 대상 약의 식약처 원문 요약만 바꾼다. 약봉투 안내·다른 약의 참고정보는 그대로 둔다.
+      mode="vector": 머리글(출처)·연령 금기(DUR)는 두고, 설명 부분을 벡터 상위 문단으로 바꾼다.
+      mode="hybrid": 규칙 요약을 그대로 두고, 800자까지 남는 자리만 벡터 문단으로 채운다 (hybrid_text).
     """
+    if mode not in COMPARE_MODES:
+        raise ValueError("mode는 vector 또는 hybrid로 보내 주세요.")
     meds = [normalize_medication(m) for m in medications]
     med = next((m for m in meds if m["medication_id"] == medication_id), None)
     if med is None:
@@ -152,13 +160,19 @@ def build_compare_refs(
     store.ensure(candidates)
     started = perf_counter()
     # candidates에 담긴 해당 제품의 문단 ID 안에서만 검색
-    ranked = store.search(query, candidates)[:VECTOR_TOP_K]
+    ranked = store.search(query, candidates)
     search_ms = (perf_counter() - started) * 1000
 
-    head = rules_text[: rules_text.index("]") + 1]  # '[식약처 원문 발췌…, 품목 ○○]' (가이드 출처가 이 머리글로 붙는다)
-    dur = f" 연령 금기(DUR): {src.age_taboo}" if src.age_taboo else ""
-    body = " ".join(p.text for _, p in ranked)
-    vector_text = f"{head}{dur} {VECTOR_FIELD}: {body}"[:UNREVIEWED_MAX_CHARS]
+    if mode == "hybrid":
+        vector_text, ranked = hybrid_text(rules_text, ranked)
+    else:
+        ranked = ranked[:VECTOR_TOP_K]
+        head = rules_text[
+            : rules_text.index("]") + 1
+        ]  # '[식약처 원문 발췌…, 품목 ○○]' (가이드 출처가 이 머리글로 붙는다)
+        dur = f" 연령 금기(DUR): {src.age_taboo}" if src.age_taboo else ""
+        body = " ".join(p.text for _, p in ranked)
+        vector_text = f"{head}{dur} {VECTOR_FIELD}: {body}"[:UNREVIEWED_MAX_CHARS]
 
     vector_refs = dict(rules_refs)
     # 약봉투 안내는 앞에 붙어 있으므로 원문 요약 부분만 바꿔 끼운다
@@ -169,6 +183,62 @@ def build_compare_refs(
         "item_seq": item.item_seq,
         "query": query,
         "embedding_model": EMBEDDING_MODELS[embedding_model],
+        "mode": mode,
         "search_ms": search_ms,
+        # vector: 상위 문단, hybrid: 규칙 요약 뒤에 실제로 더한 문단
         "selected": [{"similarity": score, **asdict(p)} for score, p in ranked],
     }
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+# 항목 앞 번호 ('1) ', '3. ', '(2) ')
+_ITEM_NO = re.compile(r"^\s*(?:\(?\d{1,2}\)|\d{1,2}\.)\s*")
+
+
+def new_items(text: str, shown: str) -> str:
+    """문단에서 규칙 요약(shown, 공백 없앤 글)에 아직 없는 목록 항목만 남긴다. 새 항목이 없으면 ''.
+
+    제목 항목('1. 다음과 같은 사람은 … 말 것.:')은 뒤에 새 항목이 있을 때만 함께 남긴다.
+    """
+    items = [u for u in _LIST_ITEM.split(text) if u.strip()]
+    kept: list[str] = []
+    found = False
+    for u in items:
+        # '1. 다음 사람은 … 말 것.: 과민반응 환자'처럼 제목에 붙은 항목은 ':' 뒤만 비교한다
+        body = _squash(_ITEM_NO.sub("", re.split(r"[:：]\s", u)[-1]))
+        heading = u.rstrip().endswith((":", "："))
+        if heading:
+            kept.append(u.strip())
+        elif body and body not in shown:
+            kept.append(u.strip())
+            found = True
+    if not found:
+        return ""
+    while kept and kept[-1].endswith((":", "：")):  # 뒤에 항목이 없는 제목은 뺀다
+        kept.pop()
+    return " ".join(kept)
+
+
+def hybrid_text(rules_text: str, ranked: list[tuple[float, Passage]]) -> tuple[str, list[tuple[float, Passage]]]:
+    """규칙 요약 뒤 남는 자리(800자까지)에 벡터 문단을 순위대로 더한다. (참고정보, 더한 문단: 글은 실제로 더한 부분)
+
+    규칙 요약은 한 글자도 바꾸지 않으므로 규칙이 넣은 효능·DUR·금기·중단 조건은 빠지지 않는다.
+    더하지 않는 것: 보관(코드가 약봉투·허가정보로 따로 넣는다), 효능(규칙 요약에 늘 있는 칸), 제목만 있는 문단,
+    규칙 요약에 이미 있는 목록 항목. 남는 자리보다 긴 글은 자르지 않고 건너뛰고, 다음 순위 문단을 본다.
+    """
+    shown = _squash(rules_text)
+    out = f"{rules_text} {VECTOR_FIELD}:"
+    added: list[tuple[float, Passage]] = []
+    for score, p in ranked:
+        if p.section == "보관" or (p.section == "효능" and "효능:" in rules_text) or _HEADING_ONLY.match(p.text):
+            continue
+        text = new_items(p.text, shown)
+        if not text or len(out) + 1 + len(text) > UNREVIEWED_MAX_CHARS:
+            continue
+        out += f" {text}"
+        shown += _squash(text)
+        added.append((score, replace(p, text=text)))
+    return (out if added else rules_text), added

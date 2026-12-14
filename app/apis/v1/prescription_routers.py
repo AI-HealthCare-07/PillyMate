@@ -62,6 +62,11 @@ class GuideCompareRequest(BaseModel):
     embedding_model: Literal["e5", "openai"] = "e5"
 
 
+class GuideCompareFullRequest(GuideCompareRequest):
+    # vector: 설명 부분을 벡터 상위 문단으로 바꾸기, hybrid: 규칙 요약 + 남는 자리만 벡터 문단
+    mode: Literal["vector", "hybrid"] = "vector"
+
+
 @prescription_router.post("/{prescription_id}/guide-compare")
 async def compare_guide(
     prescription_id: PrescriptionId,
@@ -77,11 +82,11 @@ async def compare_guide(
 @prescription_router.post("/{prescription_id}/guide-compare/full")
 async def compare_guide_full(
     prescription_id: PrescriptionId,
-    body: GuideCompareRequest,
+    body: GuideCompareFullRequest,
     guardian: CurrentGuardian,
     service: Annotated[PrescriptionService, Depends(PrescriptionService)],
 ) -> dict:
     # 같은 모델·프롬프트로 규칙 참고정보와 벡터 참고정보의 가이드를 각각 만든다 (저장하지 않음)
     return await service.compare_guides(
-        prescription_id, guardian.id, body.medication_id, body.query, body.embedding_model
+        prescription_id, guardian.id, body.medication_id, body.query, body.embedding_model, body.mode
     )
