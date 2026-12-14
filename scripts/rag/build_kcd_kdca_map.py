@@ -4,11 +4,14 @@
     ... --codes J20,J21          # 이 코드만 (기본: 쉬운 병명 표 app/data/kcd_easy_names.json의 코드)
     ... --write-map              # 연결표에 없는 코드를 status "todo"로 넣는다 (있는 줄은 건드리지 않음)
     ... --compare                # 연결표에 이미 done인 코드와 초안을 나란히 본다 (연결표는 쓰지 않음)
-    ... --cache /tmp/kdca.json   # 받은 공식 병명·문서 본문을 저장해 두고 다시 쓴다 (심평원 API가 느릴 때)
+    ... --cache /tmp/kdca.json   # 받은 문서 본문을 저장해 두고 다시 쓴다 (처음 한 번 수 분 걸림)
+
+    새로 연결할 코드는 소아 다빈도 순위표(app/data/pediatric_disease_ranking_2025.csv)에서 연결표에 아직 없는
+    코드를 골라 --codes로 넣는다. --env-file .env는 질병관리청 건강정보 API 키를 읽을 때만 필요하다.
 
 흐름
-  1) 코드마다 공식 질병명: 심평원 상병마스터(app/data/kcd_master.csv)에 있으면 그 대표 병명,
-     없으면 심평원 질병정보서비스(질병명칭/코드조회)로 받는다 (HIRA_DISEASE_API_KEY. API는 한 번에 7-15초)
+  1) 코드마다 공식 질병명: 심평원 상병마스터(app/data/kcd_master.csv)의 대표 병명. 그 코드가 없으면 위 코드 이름
+     ('S8000' → 'S800 무릎의 타박상'). 심평원 질병정보 API는 쓰지 않는다 (official_name)
   2) 국가건강정보포털 공개 목록(673개) 문서 본문을 질병관리청 건강정보 API(키가 없으면 공개 웹 페이지)로 받는다
   3) 후보: 제목에 공식 병명·쉬운 병명의 낱말이 든 문서 + 요약문·정의·개요에 그 병을 설명하는 문장('변비는 …')이 있는 문서
   4) 검수 질문 4개를 공식 자료로 답해 판정 초안을 만든다 (judge). 답마다 근거가 된 원문을 검수 시트에 적는다
@@ -49,15 +52,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prefetch_kdca_docs import fetch  # noqa: E402
 
-from app.core import config  # noqa: E402
 from app.services.diagnosis_code_names import load_easy_names  # noqa: E402
 from app.services.guide.kdca_doc_map import MAP_PATH, KdcaDoc  # noqa: E402
 from app.services.guide.kdca_home_care import KDCA_VIEW_URL, doc_items, sentences  # noqa: E402
-from app.services.guide.mfds_drug_info_api import decoded  # noqa: E402
-from app.services.kcd_master import load_master  # noqa: E402
+from app.services.kcd_master import find_name, load_master, normalize_code  # noqa: E402
 
 KDCA_LIST_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoMain.do"
-NAME_LOOKUP = "getDissNameCodeList1"
 # 후보를 고를 때 무시하는 낱말 (어느 병명에나 붙어서 후보를 흐린다)
 STOP_WORDS = {"급성", "만성", "기타", "상세불명", "상세불명의", "및", "또는", "의", "성", "감염", "질환", "병"}
 # 어느 병에나 붙는 머리말. 혼자서는 병명이 아니다: '눈꺼풀의 기타 염증'을 '염증'으로 찾으면 「질염」 개요의
@@ -106,49 +106,16 @@ def codes_from_table() -> dict[str, str]:
     return table
 
 
-def parse_hira(xml_text: str, code: str) -> tuple[str, str | None]:
-    """심평원 응답 → (resultCode, 공식 병명). 정상인데 그 코드가 없으면 ('00', None)."""
-    root = ET.fromstring(xml_text)
-    result = (root.findtext(".//resultCode") or "").strip() or "00"
-    for item in root.iter("item"):
-        if (item.findtext("sickCd") or "").strip() == code:
-            return result, (item.findtext("sickNm") or "").strip() or None
-    return result, None
+def official_name(code: str) -> str | None:
+    """상병마스터(app/data/kcd_master.csv)의 공식 병명. 그 코드가 없으면 위 코드 이름 ('S8000' → 'S800').
 
-
-def hira_name(client: httpx.Client, code: str) -> str | None:
-    """심평원 공식 질병명. 3자리는 sickType=1, 4자리는 2.
-
-    심평원 API는 붐빌 때 HTTP 200에 resultCode 99(연결 풀 부족)를 준다 (12-10 확인). 그때는 다시 묻고,
-    끝내 안 되면 '병명 없음'으로 넘기지 않고 멈춘다 (병명 없이 후보를 고르면 판정이 틀어진다)."""
-    key = decoded(config.HIRA_DISEASE_API_KEY)
-    params = {
-        "serviceKey": key,
-        "numOfRows": 5,
-        "pageNo": 1,
-        "sickType": 1 if len(code) == 3 else 2,
-        "medTp": 2,
-        "diseaseType": "SICK_CD",
-        "searchText": code,
-    }
-    reason = ""
-    for attempt in range(6):
-        try:
-            res = client.get(f"{config.HIRA_DISEASE_URL}/{NAME_LOOKUP}", params=params, timeout=60)
-        except httpx.TimeoutException:
-            reason = "시간 초과"
-        else:
-            if res.status_code == 200:
-                result, name = parse_hira(res.text, code)
-                if result == "00":
-                    return name
-                reason = f"resultCode {result}"
-            elif res.status_code == 503:  # SERVICETIMEOUT
-                reason = "HTTP 503"
-            else:
-                raise RuntimeError(f"심평원 API {res.status_code}: {res.text[:120].replace(key, '***')}")
-        time.sleep(3 * 2**attempt)  # 3, 6, 12, 24, 48초
-    raise RuntimeError(f"심평원 API {code}: {reason} (6번 시도)")
+    전에는 상병마스터에 없는 코드를 심평원 질병정보 API로 물었다. 소아 다빈도 순위표·연결표·쉬운 병명 표의
+    코드가 모두 상병마스터에 있어 API를 뺐다."""
+    master = load_master()
+    entry, name_code = find_name(normalize_code(code), master)
+    if entry:
+        return entry.name_ko
+    return master[name_code].name_ko if name_code else None
 
 
 def kdca_documents(client: httpx.Client) -> dict[int, str]:
@@ -537,12 +504,12 @@ def sheet(drafts: list[Draft]) -> str:
     out = [
         f"# 질병관리청 문서 연결 판정 초안 ({len(drafts)}개 코드)",
         "",
-        "판정은 공식 자료(심평원 공식 병명, 질병관리청 원문)로 정했어요. 근거 글은 원문을 그대로 옮겼어요.",
+        "판정은 공식 자료(심평원 상병마스터 병명, 질병관리청 원문)로 정했어요. 근거 글은 원문을 그대로 옮겼어요.",
         "근거가 판정과 맞으면 연결표(app/data/kcd_kdca_map.json) 그 코드 줄의 status를 done으로 바꿔요.",
         "",
     ]
     for d in drafts:
-        out += [f"## {d.code} {d.official or '(심평원 병명 없음)'} — 쉬운 병명 '{d.easy}'", ""]
+        out += [f"## {d.code} {d.official or '(상병마스터 병명 없음)'} — 쉬운 병명 '{d.easy}'", ""]
         out += [f"**판정 초안: {verdict_text(d.entry)}**", ""]
         if d.chosen:
             out += [f"문서: [{d.chosen.sn} {d.chosen.title}]({KDCA_VIEW_URL.format(sn=d.chosen.sn)})", ""]
@@ -601,41 +568,31 @@ def main() -> None:
     ap.add_argument("--codes", help="쉼표로 나눈 코드. 기본: 쉬운 병명 표의 코드")
     ap.add_argument("--write-map", action="store_true", help="연결표에 없는 코드를 status todo로 넣는다")
     ap.add_argument("--compare", action="store_true", help="이미 done인 줄과 초안을 비교한다")
-    ap.add_argument("--cache", type=Path, help="받은 공식 병명·문서 본문 저장 파일 (다시 돌릴 때 재사용)")
+    ap.add_argument("--cache", type=Path, help="받은 문서 본문 저장 파일 (다시 돌릴 때 재사용)")
     args = ap.parse_args()
-    if not config.HIRA_DISEASE_API_KEY:
-        sys.exit("HIRA_DISEASE_API_KEY가 없어요 (.env).")
     table = codes_from_table()
     if args.codes:
         table = {c: table.get(c, "") for c in (x.strip().upper() for x in args.codes.split(",")) if c}
-    cache: dict[str, dict] = {"names": {}, "docs": {}}
-    if args.cache and args.cache.exists():
-        cache |= json.loads(args.cache.read_text(encoding="utf-8"))
+    bodies: dict[str, dict] = {}
+    if args.cache and args.cache.exists():  # 예전 캐시의 "names"(심평원 병명)는 읽지 않는다
+        bodies = json.loads(args.cache.read_text(encoding="utf-8")).get("docs", {})
     drafts = []
-    master = load_master()
     try:
         with httpx.Client(timeout=30) as client:
             docs = kdca_documents(client)
             # 요약문으로 후보를 찾으려면 모든 문서 본문이 있어야 한다 (처음 한 번 수 분, 다음부터 --cache)
-            print(f"문서 본문 받기: {len(docs) - len(cache['docs'])}개", file=sys.stderr)
-            fetch_bodies(client, list(docs), cache["docs"])
+            print(f"문서 본문 받기: {len(docs) - len(bodies)}개", file=sys.stderr)
+            fetch_bodies(client, list(docs), bodies)
             for code, easy in table.items():
-                if code not in cache["names"]:
-                    entry = master.get(code)
-                    cache["names"][code] = entry.name_ko if entry else hira_name(client, code)
-                official = cache["names"][code]
+                official = official_name(code)
                 cands = candidates((easy, official), docs)
-                fetch_bodies(client, [sn for sn, _ in cands], cache["docs"])
-                cands += body_candidates((easy, official), cache["docs"], {sn for sn, _ in cands})
-                drafts.append(judge(code, easy, official, cands, cache["docs"]))
+                fetch_bodies(client, [sn for sn, _ in cands], bodies)
+                cands += body_candidates((easy, official), bodies, {sn for sn, _ in cands})
+                drafts.append(judge(code, easy, official, cands, bodies))
                 print(f"{code} {official}: {verdict_text(drafts[-1].entry)}", file=sys.stderr)
-    except RuntimeError as e:
-        sys.exit(
-            f"{e}{' — 받은 것까지 --cache에 저장했어요. 같은 명령으로 다시 돌리면 이어서 받아요' if args.cache else ''}"
-        )
     finally:
-        if args.cache:  # 중간에 멈춰도 받은 것까지 남긴다 (심평원 API가 붐비면 자주 멈춘다)
-            args.cache.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        if args.cache:  # 중간에 멈춰도(네트워크 오류·Ctrl+C) 받은 본문까지 남긴다
+            args.cache.write_text(json.dumps({"docs": bodies}, ensure_ascii=False), encoding="utf-8")
     text = compare(drafts) if args.compare else sheet(drafts)
     if args.out:
         args.out.write_text(text, encoding="utf-8")

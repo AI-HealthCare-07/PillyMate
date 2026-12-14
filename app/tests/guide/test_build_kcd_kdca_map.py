@@ -375,45 +375,45 @@ def test_rewriting_real_map_keeps_bytes(tmp_path):
     assert path.read_text(encoding="utf-8") == b.MAP_PATH.read_text(encoding="utf-8")
 
 
-HIRA_OK = (
-    "<response><header><resultCode>00</resultCode></header><body><items>"
-    "<item><sickCd>B01</sickCd><sickNm>수두</sickNm></item></items></body></response>"
-)
-HIRA_BUSY = "<response><header><resultCode>99</resultCode><resultMsg>No resources</resultMsg></header></response>"
+def test_official_name_from_master():
+    assert b.official_name("J00") == "급성 비인두염[감기]"
 
 
-def test_parse_hira():
-    assert b.parse_hira(HIRA_OK, "B01") == ("00", "수두")
-    assert b.parse_hira(HIRA_OK, "B02") == ("00", None)
-    assert b.parse_hira(HIRA_BUSY, "B01") == ("99", None)
+def test_official_name_uses_parent_code_not_in_master():
+    """상병마스터에 없는 하위 코드는 위 코드 이름을 쓴다 (전에는 심평원 질병정보 API에 물었다)."""
+    assert b.official_name("S8000") == "무릎의 타박상"
 
 
-class FakeClient:
-    def __init__(self, texts):
-        self.texts = list(texts)
-        self.calls = 0
-
-    def get(self, *_, **__):
-        self.calls += 1
-        return type("Res", (), {"status_code": 200, "text": self.texts.pop(0)})()
+def test_no_hira_api_left():
+    for name in ("hira_name", "parse_hira", "NAME_LOOKUP", "config"):
+        assert not hasattr(b, name), name
+    assert callable(b.codes_from_table)  # 기본 대상(쉬운 병명 표)은 남긴다
 
 
-def test_hira_busy_is_retried_not_read_as_missing(monkeypatch):
-    """resultCode 99를 '병명 없음'으로 넘기면 후보가 쉬운 병명만으로 골라진다 (12-10 45개 중 다수)."""
-    monkeypatch.setattr(b.time, "sleep", lambda _: None)
-    monkeypatch.setattr(b.config, "HIRA_DISEASE_API_KEY", "k")
-    client = FakeClient([HIRA_BUSY, HIRA_OK])
-
-    assert b.hira_name(client, "B01") == "수두"
-    assert client.calls == 2
+def test_candidates_use_easy_and_official_names():
+    docs = {5423: "감기", 7001: "비인두암"}
+    assert b.candidates(("감기(급성 비인두염)", "급성 비인두염[감기]"), docs) == [(5423, "감기")]
 
 
-def test_hira_still_busy_stops(monkeypatch):
-    monkeypatch.setattr(b.time, "sleep", lambda _: None)
-    monkeypatch.setattr(b.config, "HIRA_DISEASE_API_KEY", "k")
+def test_main_runs_without_hira_key(monkeypatch, tmp_path):
+    """심평원 API 키가 없어도 상병마스터 병명으로 시트를 쓴다 (전에는 쓰지 않는 키 확인에서 멈췄다)."""
+    from app.core import config
 
-    with pytest.raises(RuntimeError, match="resultCode 99"):
-        b.hira_name(FakeClient([HIRA_BUSY] * 6), "B01")
+    def fake_bodies(_client, sns, cache):
+        cache.update({str(sn): body("감기", 요약문=f"감기는 코와 목에 생기는 병이에요. {KID}") for sn in sns})
+        return cache
+
+    monkeypatch.setattr(config, "HIRA_DISEASE_API_KEY", "")
+    monkeypatch.setattr(b, "kdca_documents", lambda _client: {5423: "감기"})
+    monkeypatch.setattr(b, "fetch_bodies", fake_bodies)
+    out = tmp_path / "sheet.md"
+    monkeypatch.setattr(sys, "argv", ["build_kcd_kdca_map.py", "--codes", "J00,S8000", "--out", str(out)])
+
+    b.main()
+
+    text = out.read_text(encoding="utf-8")
+    assert "## J00 급성 비인두염[감기]" in text
+    assert "## S8000 무릎의 타박상" in text
 
 
 @pytest.mark.parametrize(
