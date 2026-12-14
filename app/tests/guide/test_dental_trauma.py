@@ -149,6 +149,38 @@ def test_sedation_addon_attaches_to_trauma():
     assert "dental_sedation.today" in {q["id"] for q in service.decide_group(_rx("S0253", "OO치과")).questions}
 
 
+SEDATION_ASK = "dental_sedation.today"
+
+
+@pytest.mark.parametrize(
+    ("rx", "asked"),
+    [
+        (_rx("S0250", "OO치과"), True),
+        (_rx("S0250", "OO병원"), True),  # 병원 이름에 과가 없으면 묻는다
+        (_rx("S0250", "OO성형외과"), False),  # 다른 과 처방에 '치과에서'를 묻지 않는다 (#169 리뷰)
+        (_rx("S0250", "OO이비인후과"), False),
+        (_rx("S0150", "OO치과", answers={ASK: True}), True),  # 입술 기호 + 이를 다쳤다는 답 (#169 리뷰)
+        (_rx("S0150", "OO치과"), False),  # 아직 치아 외상 뒤로 정해지지 않았다 (덧붙임은 주 질환군이 있어야)
+        (_rx("S0150", "OO이비인후과", answers={ASK: True}), False),
+    ],
+)
+def test_sedation_question_follows_hospital_for_injury_codes(rx: dict, asked: bool):
+    """치아 외상 기호(S코드)는 병원이 치과·모름일 때만 '치과에서 수면(진정) 치료를 받았나요?'를 묻는다.
+    치과 치료 후·발치 후의 K코드(when_codes)는 그대로 병원과 상관없이 묻는다."""
+    assert (SEDATION_ASK in {q["id"] for q in service.decide_group(rx).questions}) is asked
+
+
+def test_sedation_question_covers_every_trauma_code():
+    """수면 질문의 S코드 = 바로 붙는 기호(S025·S032·S0152) + 치아 외상 질문의 겹침 기호. 한쪽만 고치면 어긋난다."""
+    trauma = generator.load(TEMPLATE)["ask"]["when_place_codes"]
+    sedation = generator.load("DATA-REF-006_dental_sedation.json")["ask"]
+    assert not any(c.startswith("S") for c in sedation["when_codes"])
+    by_place = sedation["when_place_codes"]
+    assert by_place["places"] == trauma["places"]
+    assert set(by_place["prefixes"]) == {"S025", "S032", "S0152", *trauma["prefixes"]}
+    assert by_place["exact"] == trauma["exact"]
+
+
 # 원문을 넓혀 쓰거나 행동 문장으로 바꾼 것. 사람이 검수 시트로 확인하면 false로 바꾼다
 WIDENED = {
     "trauma.course.splint",  # 원문은 영구치·유치를 나누지 않는다 (완전탈구 재식은 영구치만)
@@ -184,6 +216,19 @@ def test_no_reimplant_steps_antibiotics_or_food_talk():
     for word in ("항생제", "재식", "끼워", "넣어 주", "근관치료", "음식", "양치", "칫솔"):
         assert not any(word in t for t in texts), word
     assert any("젖니(유치)라면 다시 끼우지 않아요" in t for t in texts)
+    # #169 리뷰: '더러우면 억지로 끼우지 말고'만 나가면 깨끗한 젖니는 끼워도 된다고 읽힌다 (끼우는 순서를 뺀 것과 맞춤)
+    assert not any("더러우면" in t or "억지로" in t for t in texts)
+
+
+def test_saliva_is_always_spat_into_a_cup():
+    """#169 리뷰: '침'만 있으면 빠진 이를 아이 입에 물고 가라는 뜻으로 읽혀, 삼키거나 숨길로 넘길 수 있다.
+    원문 예방 및 대처 2) '타액(용기에 뱉어서 사용)'."""
+    tpl = generator.load(TEMPLATE)
+    texts = [i["text"] for i in _items(tpl)]
+    texts += [a for f in generator.load("DATA-REF-006_focus.json")["groups"]["dental_trauma"] for a in f["actions"]]
+    saliva = [t for t in texts if "침" in t and "보관액" in t]
+    assert len(saliva) == 2  # 생활 안내 trauma.again.storage, 관리 포인트 trauma.focus.again
+    assert all("침(그릇에 뱉어서)" in t for t in saliva)
 
 
 @pytest.mark.parametrize("birth", ["2020-06-01", "2015-06-01"])  # 만 6세 젖니, 만 11세 영구치

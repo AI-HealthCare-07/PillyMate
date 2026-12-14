@@ -273,7 +273,6 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "trauma.again.fragment": {"status": R, "source": "KDCA_DENTAL_TRAUMA", "needs_review": False},
     "trauma.again.storage": {"status": R, "source": "KDCA_DENTAL_TRAUMA", "needs_review": False},
     "trauma.again.baby_tooth": {"status": R, "source": "KDCA_DENTAL_TRAUMA", "needs_review": False},
-    "trauma.again.dirty": {"status": R, "source": "KDCA_DENTAL_TRAUMA", "needs_review": False},
     "trauma.again.moved": {"status": R, "source": "KDCA_DENTAL_TRAUMA", "needs_review": False},
     "trauma.sensitive_go": {"status": R, "source": "KDCA_DENTAL_TRAUMA", "needs_review": False},
     "trauma.course.splint": {"status": R, "source": "KDCA_DENTAL_TRAUMA", "needs_review": True},

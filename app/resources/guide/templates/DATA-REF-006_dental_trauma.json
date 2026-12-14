@@ -184,13 +184,6 @@
           "source_check": "revised"
         },
         {
-          "id": "trauma.again.dirty",
-          "text": "빠진 이가 더러우면 억지로 끼우지 말고 그대로 치과에 가요.",
-          "source": "KDCA_DENTAL_TRAUMA",
-          "needs_review": false,
-          "source_check": "revised"
-        },
-        {
           "id": "trauma.again.moved",
           "text": "이가 안으로 들어가거나 위치가 틀어졌다면 바로 치과에 가요.",
           "source": "KDCA_DENTAL_TRAUMA",
