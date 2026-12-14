@@ -304,5 +304,37 @@
     "expected_passage_ids": [],
     "kind": "no_answer",
     "note": "약 부작용은 질병 원문에 없음 (가이드·약 설명서 몫)"
+  },
+  {
+    "id": "j34",
+    "guide_case": "rx028",
+    "question": "안녕하세요",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "인사·맞장구 (#158 리뷰). 질병·약 문단이 붙으면 안 됨. vector·hybrid 유사도 기준값을 정할 때 씀. BM25도 '기억하세요'의 '하세요'가 겹쳐 K5423-1을 붙임"
+  },
+  {
+    "id": "j35",
+    "guide_case": "rx016",
+    "question": "고마워요",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "인사·맞장구 (#158 리뷰). 질병·약 문단이 붙으면 안 됨. vector·hybrid 유사도 기준값을 정할 때 씀"
+  },
+  {
+    "id": "j36",
+    "guide_case": "rx006",
+    "question": "네 알겠어요",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "인사·맞장구 (#158 리뷰). 질병·약 문단이 붙으면 안 됨. vector·hybrid 유사도 기준값을 정할 때 씀"
+  },
+  {
+    "id": "j37",
+    "guide_case": "rx017",
+    "question": "ㅎㅎ 감사합니다",
+    "expected_passage_ids": [],
+    "kind": "no_answer",
+    "note": "인사·맞장구 (#158 리뷰). 질병·약 문단이 붙으면 안 됨. vector·hybrid 유사도 기준값을 정할 때 씀"
   }
 ]

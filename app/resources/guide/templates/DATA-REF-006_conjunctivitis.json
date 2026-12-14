@@ -17,7 +17,7 @@
           "id": "conj.course.contagious",
           "text": "유행성 눈병은 증상이 시작된 뒤 2주 정도 옮기 쉬워요. 이 기간에는 특히 조심해 주세요.",
           "source": "KDCA_EYE",
-          "needs_review": true,
+          "needs_review": false,
           "source_check": "verified"
         }
       ],
@@ -74,25 +74,30 @@
     {
       "key": "daycare_outing",
       "title": "등원·외출",
-      "title_by_band": {"학령기": "등교·외출", "청소년": "등교·외출"},
+      "title_by_band": {
+        "학령기": "등교·외출",
+        "청소년": "등교·외출"
+      },
       "items": [
         {
           "id": "conj.daycare",
-          "text": "증상이 시작된 뒤 약 2주 동안은 사람이 많이 모이는 곳을 피해 주세요. 어린이집·유치원에 다시 가는 시기는 진료 때 확인하세요.",
-          "source": "KDCA_EYE",
-          "needs_review": true,
+          "text": "증상이 시작된 뒤 약 2주 동안은 옮기기 쉬우니 사람이 많이 모이는 곳은 피해 주세요. 어린이집·유치원에 따라 다 나을 때까지 쉬게 하는 곳도 있으니, 다니는 곳에 등원 기준을 물어보세요.",
+          "source": "MOE_MANUAL_K",
+          "needs_review": false,
           "source_check": "revised",
           "min_months": 0,
-          "max_months": 83
+          "max_months": 83,
+          "basis": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」 표 3-2 유행성각결막염: 감염 가능 기간 '발병 후 14일까지'. 부록 유행성각결막염: 관리·통제가 어려운 어린이집·유치원은 완치 시까지 격리 권장"
         },
         {
           "id": "conj.school",
-          "text": "증상이 시작된 뒤 약 2주 동안은 사람이 많이 모이는 곳을 피해 주세요. 학교에 다시 가는 시기는 진료 때 확인하세요.",
-          "source": "KDCA_EYE",
-          "needs_review": true,
+          "text": "증상이 시작된 뒤 약 2주 동안은 옮기기 쉬우니 학원·수영장·목욕탕처럼 사람이 많이 모이는 곳은 피해 주세요. 학교는 등교 중지 대상은 아니지만, 손 씻기와 눈 비비지 않기를 꼭 지켜 주세요.",
+          "source": "MOE_MANUAL_S",
+          "needs_review": false,
           "source_check": "revised",
           "min_months": 84,
-          "max_months": 227
+          "max_months": 227,
+          "basis": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 표 3-2 유행성각결막염: 감염 가능 기간 '발병 후 14일까지'. 부록 유행성각결막염: 학생은 격리 없이 개인위생수칙 권장, 수영장·목욕탕·학원 등 사람 많은 곳 피하기"
         }
       ]
     }
@@ -104,6 +109,14 @@
     "KDCA_EYE": {
       "title": "질병관리청 국가건강정보포털 「유행각결막염」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5270"
+    },
+    "MOE_MANUAL_K": {
+      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(유치원용)」",
+      "url": "https://www.moe.go.kr/boardCnts/viewRenew.do?boardID=312&lev=0&statusYN=W&s=moe&m=0301&opType=N&boardSeq=102233"
+    },
+    "MOE_MANUAL_S": {
+      "title": "교육부 「학교 감염병 예방·위기대응 매뉴얼 제3차 개정판(초·중·고·특수학교용)」 (경상남도교육청 게시)",
+      "url": "https://www.gne.go.kr/user/bbs/BD_selectBbs.do?q_bbsSn=1464&q_bbsDocNo=20250109091653148"
     },
     "TODO_SOURCE": {
       "title": "출처 확보 필요 - 출처를 찾기 전에는 가이드에 넣지 않음",

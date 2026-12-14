@@ -39,7 +39,7 @@
           "id": "derm.bath.warm",
           "text": "뜨거운 물 대신 미지근한 물로, 목욕은 10분 정도로 짧게 해 주세요.",
           "source": "KDCA_AD",
-          "needs_review": true,
+          "needs_review": false,
           "source_check": "verified"
         },
         {
@@ -54,14 +54,14 @@
           "id": "derm.moist.3min",
           "text": "목욕 직후에 보습제를 발라 주세요.",
           "source": "KDCA_AD",
-          "needs_review": true,
+          "needs_review": false,
           "source_check": "revised"
         },
         {
           "id": "derm.moist.twice",
           "text": "보습제는 하루에 적어도 두 번 이상 발라 주세요.",
           "source": "KDCA_AD",
-          "needs_review": true,
+          "needs_review": false,
           "source_check": "verified"
         },
         {

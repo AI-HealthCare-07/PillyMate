@@ -27,7 +27,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
-from app.services.chat.rag import Passage, auto_quote_ids, quotes_text, references_block, search
+from app.services.chat.rag import Passage, auto_quote_ids, quotes_text, references_block, retrieve
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
 # (시스템 블록 [규칙, 처방 정보], 대화 메시지) → tool 입력
@@ -618,7 +618,8 @@ def answer_chat(
 
     context = chat_context(guide_content, prescription, current_child, past_prescriptions)
     # RAG: 지금 질문(+바로 앞 보호자 말)과 비슷한 문단을 찾아 마지막 질문 메시지 앞에 붙인다 (질문마다 달라 캐시하지 않는 쪽)
-    shown = search(" ".join([*recent_user[-1:], question]), passages) if passages else []
+    # 찾는 방법은 CHAT_RAG_MODE (bm25 / vector / hybrid, rag.retrieve)
+    shown = retrieve(" ".join([*recent_user[-1:], question]), passages) if passages else []
     messages = build_messages(history, question)
     if shown:
         messages[-1]["content"] = references_block(shown) + messages[-1]["content"]

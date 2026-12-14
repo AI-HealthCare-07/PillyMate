@@ -20,6 +20,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from app.services.guide.polite_ending import polite
+
 COUNT = re.compile(r"하루\s*(?:최대\s*)?(\d+)\s*(?:회|번)|1일\s*(?:최대\s*)?(\d+)\s*회")
 INTERVAL = re.compile(r"(\d+)\s*(?:~\s*\d+\s*)?시간\s*(?:이상\s*)?간격")
 REASON = "처방된 복용 횟수·간격이 일반 안내 숫자와 달라요. 먹이기 전에 약사에게 확인해 주세요"
@@ -84,7 +86,7 @@ def guard(  # noqa: C901
             if j == "looser" and mid in cards:
                 pc = cards[mid].setdefault("pharmacist_check", {})
                 pc["needed"] = True
-                pc["reason"] = ("; ".join(r for r in dict.fromkeys([pc.get("reason"), REASON]) if r))[:80]
+                pc["reason"] = "; ".join(r for r in dict.fromkeys([pc.get("reason"), REASON]) if r)  # 80자는 끝에서
     guide["with_this_medicine"] = keep
     meds_by = {m["medication_id"]: m for m in medications}
     for mid, c in cards.items():
@@ -162,29 +164,9 @@ def _end_clause(text: str) -> str | None:
     return f"{end}." if end else None
 
 
-_MEDIAL_CONTRACT = {20: 6, 13: 14, 8: 9, 18: 4, 11: 10}  # ㅣ→ㅕ(먹여), ㅜ→ㅝ(멈춰), ㅗ→ㅘ(봐), ㅡ→ㅓ(써), ㅚ→ㅙ(돼)
-
-
 def _polite(stem: str) -> str | None:
-    """용언 줄기 → '-요' 끝 (규칙 활용만). 한글이 아니면 None."""
-    if stem.endswith("지 말"):
-        return stem[:-1] + "마세요"
-    if stem.endswith("아니"):
-        return stem + "에요"
-    if stem.endswith("하"):
-        return stem[:-1] + "해요"
-    if stem.endswith("주"):
-        return stem + "세요"
-    ch = stem[-1]
-    if not "가" <= ch <= "힣":
-        return None
-    code = ord(ch) - 0xAC00
-    ini, med, fin = code // 588, (code % 588) // 28, code % 28
-    if fin:
-        return stem + ("아요" if med in (0, 8) else "어요")
-    if med in _MEDIAL_CONTRACT:
-        return stem[:-1] + chr(0xAC00 + ini * 588 + _MEDIAL_CONTRACT[med] * 28) + "요"
-    return stem + ("요" if med in (0, 1, 4, 5) else "어요")
+    """용언 줄기 → '-요' 끝. 불규칙 용언('바르' → '발라요', '붓' → '부어요')까지 polite_ending이 맡는다."""
+    return polite(stem)
 
 
 # 상한은 횟수에 바로 붙은 말만: '하루 최대 5번', '하루 5번까지(만)', '하루 5번을 넘기지', '하루 3번 이상 먹이지 마세요'.

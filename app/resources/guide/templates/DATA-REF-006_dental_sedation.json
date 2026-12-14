@@ -1,0 +1,124 @@
+{
+  "template_id": "DATA-REF-006/dental_sedation@0.1",
+  "addon": "dental_sedation",
+  "attach_to": [
+    "dental_care",
+    "tooth_extraction"
+  ],
+  "match_user_input": [
+    "수면치료",
+    "진정치료",
+    "웃음가스",
+    "아산화질소"
+  ],
+  "ask": {
+    "id": "dental_sedation.today",
+    "question": "오늘 치과에서 수면(진정) 치료를 받았나요?",
+    "when_codes": [
+      "K00",
+      "K01",
+      "K02",
+      "K04",
+      "K05",
+      "K07"
+    ]
+  },
+  "review_status": "공식 원문 대조 완료 (2026-12-12). 모든 문장이 「치과진정법」 치료 후 관리(퇴원 후 24시간)에 있는 내용과 권고. 검수 시트: docs/references/치과 템플릿 원문 대조_2026-12-12.md",
+  "usage_rule": "덧붙임 템플릿: 주 템플릿(치과 치료 후·발치 후) 위에 붙는다. LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
+  "sections": [
+    {
+      "key": "after_sedation",
+      "title": "수면(진정) 치료 뒤 24시간",
+      "items": [
+        {
+          "id": "sed.rest",
+          "text": "수면(진정) 치료 뒤 24시간 동안은 안정을 취하게 해 주세요.",
+          "source": "KDCA_DENTAL_SEDATION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "sed.water_meal",
+          "text": "물을 많이 먹이고 가벼운 식사를 주세요. 어지러움이나 졸음이 나아지는 데 도움이 돼요.",
+          "source": "KDCA_DENTAL_SEDATION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "sed.not_alone",
+          "text": "24시간 동안은 아이를 혼자 두지 마세요.",
+          "source": "KDCA_DENTAL_SEDATION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "sed.no_bike",
+          "text": "24시간 동안은 자전거를 타지 않게 해 주세요.",
+          "source": "KDCA_DENTAL_SEDATION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "sed.no_hot",
+          "text": "24시간 동안은 요리 기구나 뜨거운 물 주전자를 쓰지 않게 해 주세요.",
+          "source": "KDCA_DENTAL_SEDATION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "sed.no_hard_exercise",
+          "text": "24시간 동안은 격렬한 운동을 하지 않게 해 주세요.",
+          "source": "KDCA_DENTAL_SEDATION",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "sed.fever_possible",
+          "text": "치료 뒤 체온이 38℃ 이상으로 오를 수 있어요.",
+          "source": "KDCA_DENTAL_SEDATION",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    }
+  ],
+  "extra_warning_signs": {
+    "see_doctor": [
+      {
+        "id": "sed.fever",
+        "text": "수면(진정) 치료 뒤 38℃ 이상 열이 계속될 때",
+        "source": "KDCA_DENTAL_SEDATION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "치료 후 관리: '만약 38℃ 이상의 고열이 지속되는 경우 … 주치의에게 연락해야 합니다. 또한 근처에 있는 병원을 방문해 진료를 받는 것을 권장합니다.'"
+      },
+      {
+        "id": "sed.pain",
+        "text": "통증이 너무 심해 진통제로도 가라앉지 않을 때",
+        "source": "KDCA_DENTAL_SEDATION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "치료 후 관리: '통증이 너무 심해 진통제로 해결하기 어려운 경우 … 주치의에게 연락해야 합니다.'"
+      },
+      {
+        "id": "sed.vomit",
+        "text": "메스꺼움이 심하거나 계속 토해서 물도 못 마실 때",
+        "source": "KDCA_DENTAL_SEDATION",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "치료 후 관리: '메스꺼움이 심하거나 구토를 반복해 식사를 하지 못하고 물조차 마시지 못하는 상황이 발생하면 주치의에게 연락해야 합니다.'"
+      }
+    ]
+  },
+  "sources": {
+    "KDCA_DENTAL_SEDATION": {
+      "title": "질병관리청 국가건강정보포털 「치과진정법」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6455"
+    }
+  },
+  "notes": "치과에서 수면(진정) 치료를 받은 날, 치과 치료 후·발치 후 템플릿 위에 덧붙인다. 보호자가 화면 질문(오늘 치과에서 수면(진정) 치료를 받았나요?)에 예라고 답하거나, 병명·특이사항 칸에 '수면치료'·'진정치료'·'웃음가스'·'아산화질소'를 적었을 때 붙는다. 원문은 어린이의 치과치료에 많이 쓴다고 적고, 참고문헌이 대한소아치과학회 진정법 가이드라인이다. 원문의 '술을 마시거나 진정작용이 있는 약을 복용하지 않습니다'·'자전거를 타거나 운전을 하지 않습니다'의 술·운전은 미성년자라 넣지 않았고, 처방약 복용법은 약 안내(DATA-REF-007)가 맡는다. 숨쉬기 어려움은 공통 위험 신호(바로 응급실)가 맡는다.",
+  "source_review": {
+    "date": "2026-12-12",
+    "rule": "공식 원문(질병관리청·식약처 등)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check에 표시. removed는 출처를 찾을 때까지 가이드에 나오지 않음."
+  }
+}

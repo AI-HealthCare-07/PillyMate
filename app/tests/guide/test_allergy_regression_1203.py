@@ -61,7 +61,7 @@ def _warns(allergy: str, card: dict) -> bool:
 
 @pytest.fixture(autouse=True)
 def _no_mfds_api(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service, "unreviewed_references", lambda meds: {})
+    monkeypatch.setattr(service, "unreviewed_references", lambda meds, **_: {})
 
 
 @pytest.mark.parametrize(

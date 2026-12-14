@@ -29,6 +29,7 @@ from app.models.guides import Guide
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.repositories.prescription_repository import PrescriptionRepository
+from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_lookup import efficacy_for, get_drug_index
 from app.services.drug_search import find_by_item_seq
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
@@ -169,6 +170,7 @@ def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool
         prescription_date=p.prescription_date,
         hospital_name=p.hospital_name,
         diagnosis_extracted=p.diagnosis_extracted,
+        diagnosis_codes=diagnosis_codes_response(p.diagnosis_extracted),
         diagnosis_user_input=p.diagnosis_user_input,
         symptom_notes=p.symptom_notes,
         image_url=None,  # 이미지 주소 발급(서명 URL)은 업로드 API 담당 쪽에서 붙인다
