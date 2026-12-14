@@ -18,8 +18,9 @@
          문서 제목은 만성인데 공식 병명은 아니면 다른 병)
      ② 아이에게 맞는가: 제목의 '(성인)'·'(소아)', 같은 병의 소아 문서가 따로 있는가,
         요약문·정의·개요·대상별 맞춤 정보·역학 및 통계의 아이 언급 ('원인' 목록 속 '유아'는 세지 않는다)
-        (증상 코드 R은 원인 질환을 폭넓게 다루므로 아이 언급이 없으면 쓰지 않는다)
-     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 만 5세 보호자에게 나갈 문장 수
+        아이 언급이 없으면 나이 근거가 없으므로 쓰지 않는다 (12-11: 전에는 그 병 하나만 다루는 문서면 썼다)
+     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 나갈 문장 수.
+        만 5세는 문장을 세려고 정한 예시 나이다 (그 나이에 맞는다는 근거가 아니다. 나이 근거는 ②)
      ④ 범위·나이: 제목에 다른 병이 같이 있으면 broader(그 병 문장만). 병명이 제목 괄호·본문에만 있고
         원문에 'N개월~M세 어린이에게 주로' 같은 말이 있으면 conditional(만 M세 이하)
   → 사람은 판정을 새로 하지 않는다. 검수 시트의 근거가 판정과 맞는지 확인하고 연결표의 status를 done으로 바꾼다.
@@ -70,7 +71,15 @@ NAME_SECTIONS = ("요약문", "정의", "개요")  # ① 병명이 본문에 있
 CHILD_SECTIONS = (*NAME_SECTIONS, "대상별 맞춤 정보", "역학 및 통계")
 # 제목에 병명과 같이 있어도 다른 병을 뜻하지 않는 말 ('소아 발열 대처법')
 NEUTRAL_TITLE_WORDS = ("대처법",)
-CHILD_WORDS = ("소아", "어린이", "아이", "영아", "유아", "아기", "신생아")
+# ② 아이 언급 낱말. 서비스 대상이 만 19세 미만이라 청소년·사춘기도 센다 (#165 리뷰).
+# '아이'·'아기'는 홀로 쓰인 낱말만 센다: '아이스크림'(「시린이」)·'아이젠멩거'(「심실중격결손증」)는 아이 언급이 아니다.
+# 띄어 쓰지 않은 '우리아이'와 '아이였을'·'아이일'·'아기용'도 센다. 붙는 말을 목록으로 정해서 목록 밖의 말은 놓칠 수 있다
+# (형태소 분석기 Kiwi로 바꾸는 것은 서비스에서도 낱말 나누기가 필요해질 때 함께 본다).
+# 산모 사례 속 '아기'처럼 문맥으로만 가릴 수 있는 것은 판정 시트에서 사람이 본다
+CHILD_WORD = re.compile(
+    r"소아|어린이|어린아이|영유아|영아|유아|신생아|아동|청소년|사춘기"
+    r"|(?:(?<![가-힣])|(?<=우리))(?:아이|아기)(?:들)?(?=$|[^가-힣]|[은는이가을를의와과도로에께랑처마한만보였일용])"
+)
 CHILD_MARKERS = ("소아", "어린이", "영유아", "영아", "유아")  # 제목에 있으면 소아 문서
 ADULT_MARKERS = ("성인",)
 # 병명 바로 뒤에 붙어도 같은 낱말로 보는 조사 ('수두와', '중이염은'). 다른 글자가 붙으면 다른 낱말 ('수두증')
@@ -401,8 +410,8 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
     q = "② 아이에게 맞나요?"
     if split_title(r.title)[2] in ADULT_MARKERS:
         return _no(r, q, f"제목 「{r.title}」: 성인 문서예요")
-    child_line = first_sentence(sections, CHILD_SECTIONS, lambda s: any(w in s for w in CHILD_WORDS))
-    summary_child = first_sentence(sections, ("요약문",), lambda s: any(w in s for w in CHILD_WORDS))
+    child_line = first_sentence(sections, CHILD_SECTIONS, lambda s: bool(CHILD_WORD.search(s)))
+    summary_child = first_sentence(sections, ("요약문",), lambda s: bool(CHILD_WORD.search(s)))
     r.child_doc = any(m in r.title for m in CHILD_MARKERS) or bool(summary_child)
     r.child_mention = r.child_doc or bool(child_line)
     if any(m in r.title for m in CHILD_MARKERS):
@@ -411,16 +420,9 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
         r.checks.append(Check(q, "예 (요약문이 아이 이야기)", f"요약문: {summary_child[1]}"))
     elif child_line:
         r.checks.append(Check(q, "예 (본문에 아이 언급)", f"{child_line[0]}: {child_line[1]}"))
-    elif code.startswith("R"):
-        return _no(r, q, "증상 코드(R)는 원인 질환을 폭넓게 다루는데, 본문에 아이 언급이 없어요")
     else:
-        r.checks.append(
-            Check(
-                q,
-                "아이 언급 없음 (그 병 하나만 다루면 써요)",
-                f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·아이 언급이 없어요",
-            )
-        )
+        # 아이 언급이 없으면 나이 근거가 없다. 성인 치료 문장(치주 시술 등)이 아이 보호자에게 나갈 수 있어 쓰지 않는다
+        return _no(r, q, f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·청소년·아이 언급이 없어요 (나이 근거 없음)")
     return True
 
 
@@ -546,7 +548,7 @@ def sheet(drafts: list[Draft]) -> str:
             out += [f"문서: [{d.chosen.sn} {d.chosen.title}]({KDCA_VIEW_URL.format(sn=d.chosen.sn)})", ""]
             out += ["| 질문 | 답 | 근거 (공식 자료 원문) |", "|---|---|---|"]
             out += [f"| {c.question} | {c.answer} | {c.evidence.replace('|', '/')} |" for c in d.chosen.checks]
-            out += ["", f"만 5세 보호자에게 나갈 문장 {len(d.chosen.lines)}개:", ""]
+            out += ["", f"나갈 문장 {len(d.chosen.lines)}개 (예시 나이 만 5세로 거른 것. 나이 근거는 ②):", ""]
             out += [f"- {line}" for line in d.chosen.lines]
             out += [""]
         rejected = [r for r in d.reviews if r.reject]
