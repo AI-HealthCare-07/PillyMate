@@ -10,6 +10,7 @@ from app.dtos.auth import GuardianSummary, LoginRequest, LoginResponse, SignUpRe
 from app.models.guardian_consents import GuardianConsent, GuardianConsentItem
 from app.models.guardians import Guardian
 from app.models.signup_email_codes import SignupEmailCode
+from app.models.social_accounts import SocialAccount
 from app.repositories.guardian_repository import GuardianRepository
 from app.services.jwt import JwtService
 from app.services.signup_verification import EMAIL_TAKEN_MESSAGE, TERMS_CHANGED_MESSAGE, use_signup_token
@@ -26,7 +27,12 @@ class AuthService:
         self.repo = GuardianRepository()
         self.jwt_service = JwtService()
 
-    async def signup(self, data: SignUpRequest) -> Guardian:
+    async def signup(
+        self,
+        data: SignUpRequest,
+        *,
+        kakao_user_id: str | None = None,
+    ) -> Guardian:
         if not is_valid_password_length(data.password):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=PASSWORD_LENGTH_MESSAGE)
         if not is_adult_guardian(data.birth_date):
@@ -61,6 +67,12 @@ class AuthService:
                     gender=data.gender,
                     phone_number=data.phone_number,
                 )
+                if kakao_user_id is not None:
+                    await SocialAccount.create(
+                        guardian=guardian,
+                        provider="kakao",
+                        provider_user_id=kakao_user_id,
+                    )
                 agreed_at = now()
                 for item, version in versions.items():
                     await GuardianConsent.create(guardian=guardian, item=item, version=version, agreed_at=agreed_at)
