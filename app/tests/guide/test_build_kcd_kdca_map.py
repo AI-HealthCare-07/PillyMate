@@ -426,6 +426,13 @@ def test_hira_still_busy_stops(monkeypatch):
         ("사춘기에 시작되는 경우가 많아요.", True),
         ("차가운 아이스크림을 먹을 때 시려요.", False),  # 「시린이」: 아이 언급이 아니다
         ("아이젠멩거 증후군이 생길 수 있어요.", False),
+        ("아이디어", False),
+        ("아이콘을 누르세요.", False),
+        ("아이였을 때 앓았다.", True),
+        ("아이일 경우 병원에 가요.", True),
+        ("아기용 로션을 발라요.", True),
+        ("우리아이가 열이 나요.", True),
+        ("산모와 아기 모두 건강해요.", True),  # 문맥으로만 가릴 수 있어 시트에서 사람이 본다
     ],
 )
 def test_child_word_counts_only_whole_words(sentence: str, child: bool):
