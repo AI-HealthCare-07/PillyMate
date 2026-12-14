@@ -15,6 +15,9 @@
 - BM25: rag.search (점수 MIN_SCORE 이상, 위에서 3개). 자르기만 bigram / kiwi로 바꾼다.
 - 벡터: VectorStore.search (그 처방의 문단 안에서만, 유사도 기준값 이상, 위에서 3개).
 - 하이브리드: rag.rrf([BM25 순위, 벡터 순위]) 위에서 3개.
+- 섞기 셋(⑩ BM25 Kiwi + e5 + OpenAI)·벡터 둘(⑪ e5 + OpenAI): --models e5,openai일 때. rag.rrf로 순위 목록을 합친다.
+  새 기준값을 고르지 않고, 모델마다 이미 처음 질문으로 고른 기준값을 그대로 쓴다
+  (⑩: Kiwi 하이브리드 ⑦·⑧의 기준값, ⑪: 벡터만 ③·④의 기준값). 기준값 둘을 한꺼번에 훑으면 질문이 적어 처음 질문에만 맞추기 쉽다.
 - 리랭커: Kiwi + e5 하이브리드(기준값 0)의 위에서 RERANK_CANDIDATES개를 리랭커(크로스 인코더)가 질문과 함께 읽고
   다시 채점한다. 점수(0~1, 시그모이드)가 기준값 이상인 것만 위에서 3개. 벡터와 달리 질문과 문단을 따로가 아니라
   같이 읽어서 "주제만 같은 문단"(수두 예방접종 → 수두 문단)을 낮게 줄 수 있는지 본다. 서비스에는 아직 없다 (비교만).
@@ -180,7 +183,43 @@ def separation(cases: list[Case], model: str) -> dict[str, Any]:
     return {"gold_best": summary(gold), "no_answer_top1": summary(top1)}
 
 
+def mix_picks(c: Case, lists: list[str], thresholds: dict[str, float], tok: str | None) -> list[Passage]:
+    """BM25(tok가 있으면) + 모델마다 기준값 이상인 벡터 순위를 rrf로 합친 위에서 3개."""
+    ranked = [c.bm25[tok]] if tok else []
+    ranked += [[p for s, p in c.vector[m] if s >= thresholds[m]] for m in lists]
+    return rrf(ranked)[:TOP_K]
+
+
+def mix_methods(cases: list[Case], done: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """⑩ 섞기 셋·⑪ 벡터 둘. done: 이미 채점한 방법들 (거기서 고른 기준값을 그대로 쓴다)."""
+    methods: list[dict[str, Any]] = []
+    chosen = {(m["kind"], m.get("tokenizer"), m.get("model")): m["threshold"] for m in done}
+    mixes = [
+        ("mix3", "kiwi", {k: chosen[("hybrid", "kiwi", k)] for k in ("e5", "openai")}),  # ⑦·⑧에서 고른 값
+        ("mix2", None, {k: chosen[("vector", None, k)] for k in ("e5", "openai")}),  # ③·④에서 고른 값
+    ]
+    for kind, tok, ts in mixes:
+        zero = dict.fromkeys(ts, 0.0)
+        methods.append(
+            {
+                "name": name(kind),
+                "kind": kind,
+                "tokenizer": tok,
+                "model": "e5+openai",
+                "threshold": " · ".join(f"{MODEL_LABEL[k]} {v}" for k, v in ts.items()),
+                "thresholds": ts,
+                "scores_at_zero": by_set(cases, lambda c, tk=tok, z=zero: mix_picks(c, list(z), z, tk)),
+                "scores": by_set(cases, lambda c, tk=tok, t=ts: mix_picks(c, list(t), t, tk)),
+            }
+        )
+    return methods
+
+
 def name(kind: str, tok: str | None = None, model: str | None = None) -> str:
+    if kind == "mix3":
+        return "섞기 셋 (BM25 + Kiwi) + e5-small + OpenAI 3-small"
+    if kind == "mix2":
+        return "벡터 둘 e5-small + OpenAI 3-small"
     if kind == "rerank":
         return f"하이브리드 (BM25 + Kiwi) + e5-small → 리랭커 {RERANK_LABEL[model or 'bge']}"
     if kind == "bm25":
@@ -276,6 +315,9 @@ def run(
                     "sweep_dev": rows,
                 }
             )
+
+    if {"e5", "openai"} <= set(models):
+        out["methods"] += mix_methods(cases, out["methods"])
 
     for key in rerankers or []:
         tok, base = RERANK_BASE

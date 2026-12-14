@@ -113,3 +113,24 @@ def test_threads_must_be_positive(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cm.main()
     assert "--threads" in capsys.readouterr().err
+
+
+def test_mix_of_kiwi_e5_openai_reuses_chosen_thresholds(monkeypatch):
+    """⑩ 섞기 셋·⑪ 벡터 둘은 새 기준값을 고르지 않고 ⑦·⑧, ③·④에서 고른 값을 그대로 쓴다."""
+    store = memory_store(GramEmbedder())
+    monkeypatch.setattr(vector_store, "open_store", lambda embedder=None, path=None: store)
+    monkeypatch.setattr(vector_store, "make_embedder", lambda name: None)
+    out = cm.run(["e5", "openai"])
+    by = {(m["kind"], m.get("tokenizer"), m.get("model")): m for m in out["methods"]}
+    mix3, mix2 = by[("mix3", "kiwi", "e5+openai")], by[("mix2", None, "e5+openai")]
+    assert mix3["thresholds"] == {k: by[("hybrid", "kiwi", k)]["threshold"] for k in ("e5", "openai")}
+    assert mix2["thresholds"] == {k: by[("vector", None, k)]["threshold"] for k in ("e5", "openai")}
+    assert set(mix3["scores"]) == {"dev", "holdout", "all"}
+    assert "섞기 셋 (BM25 + Kiwi) + e5-small + OpenAI 3-small" in cm.markdown(out)
+
+
+def test_mix_needs_both_models(monkeypatch):
+    store = memory_store(GramEmbedder())
+    monkeypatch.setattr(vector_store, "open_store", lambda embedder=None, path=None: store)
+    monkeypatch.setattr(vector_store, "make_embedder", lambda name: None)
+    assert not any(m["kind"].startswith("mix") for m in cm.run(["e5"])["methods"])
