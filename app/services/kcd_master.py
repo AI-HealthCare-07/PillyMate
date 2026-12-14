@@ -88,7 +88,7 @@ def load_master(path: Path = MASTER_PATH) -> dict[str, KcdEntry]:
 def parent_codes(code: str) -> Iterator[str]:
     """'J0690' → 'J069', 'J06'. 코드 모양('[A-Z][0-9]{3,}')이 아니면 아무것도 내지 않는다 ('J00R509'가 'J00'으로 가지 않게).
 
-    find_name과 diagnosis_code_names.easy_name_of가 같은 규칙으로 위 코드를 찾는다.
+    find_name, diagnosis_code_names.easy_name_of(inherited_key), guide.kdca_doc_map.docs_for가 같은 규칙으로 위 코드를 찾는다.
     """
     if _CODE_SHAPE.fullmatch(code):
         for end in range(len(code) - 1, _SHORTEST - 1, -1):
