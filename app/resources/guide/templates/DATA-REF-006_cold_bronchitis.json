@@ -10,7 +10,7 @@
     "편도염",
     "독감"
   ],
-  "review_status": "초안 - 의료진 검수 전",
+  "review_status": "초안 - 공식 원문 대조 기준: needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함",
   "usage_rule": "LLM은 아래 items 중에서 아이에게 맞는 것을 template_item_id로 고르고, 필요하면 personal_note에 한 줄을 붙인다. 문장 자체를 새로 만들지 않는다.",
   "sections": [
     {
