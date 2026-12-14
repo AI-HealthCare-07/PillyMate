@@ -30,6 +30,7 @@ status가 done인 줄만 쓴다. 이 모듈은 문서 번호만 고른다. 원�
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -148,3 +149,68 @@ def doc_for_sn(sn: int, table: dict[str, dict] | None = None) -> KdcaDoc | None:
         if any(d["sn"] == sn for d in entry["docs"]):
             return _kdca_doc(entry, sn)
     return None
+
+
+# 처방전에 질병분류기호가 없을 때(약봉투·직접 입력) 보호자가 쓴 진단명 → 질병관리청 문서 번호. 가이드와 챗봇이 같이 쓴다.
+# 문서 제목이 진단명에 그대로 들어 있으면(천식, 중이염, 수족구병 …) 따로 적지 않아도 찾는다. 여기는 말이 다른 것만.
+# 뜻이 여러 개라 틀릴 수 있는 말(눈병, 결막염, 기관지염, 피부염)은 넣지 않는다.
+DIAGNOSIS_WORDS: dict[str, int] = {
+    "축농증": 1101,
+    "부비동염": 1101,
+    "장염": 6756,
+    "위장염": 6756,
+    "장관염": 6756,
+    "코감기": 5423,
+    "기침감기": 5423,
+    "목감기": 5423,
+    "편도염": 5726,
+    "인두염": 5726,
+    "후두염": 5727,
+    "크루프": 5727,
+    "독감": 5232,
+    "아토피": 6582,
+    "접촉성 피부염": 5689,
+    "접촉피부염": 5689,
+    "기저귀 발진": 6480,
+    "수족구": 6768,
+    "수두": 6679,
+    "다래끼": 5265,
+    "열": 6951,
+}
+
+
+def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[int]:
+    """진단명 글자 → 문서 번호 (질병분류기호가 없을 때). 긴 말부터 보고, 같은 문서는 한 번만."""
+    text = (diagnosis or "").replace(" ", "")
+    if not text:
+        return []
+    found: list[int] = []
+    for sn, raw in prefetched.items():
+        title = re.sub(r"\(.*?\)", "", raw.get("title") or "").replace(" ", "")
+        if len(title) >= 2 and title in text:
+            found.append(int(sn))
+    for word, sn in sorted(DIAGNOSIS_WORDS.items(), key=lambda kv: -len(kv[0])):
+        if word.replace(" ", "") in text and sn not in found and (word != "열" or not found):
+            found.append(sn)
+    return found
+
+
+def docs_for_sns(
+    sns: list[int], age_years: int | None, allergy_hint: bool = False, table: dict[str, dict] | None = None
+) -> list[KdcaDoc]:
+    """병명 글자로 찾은 문서 번호 → 쓸 문서 (주어진 순서, 같은 문서는 한 번만).
+
+    문서를 거는 연결표 줄의 넣을 말·뺄 말을 건다(doc_for_sn). 문서 번호만으로는 어느 병인지 모르니, 그 문서를 거는 줄이
+    모두 나이·알레르기 조건(when)을 통과할 때만 쓴다 (5727 크루프 문서는 J04 줄이 만 6세 이하라 7세부터는 병명으로 붙이지 않음).
+    연결표가 걸지 않은 문서는 쓰지 않는다.
+    """
+    table = load_map() if table is None else table
+    out: list[KdcaDoc] = []
+    for sn in sns:
+        rows = [d for e in table.values() for d in e["docs"] if d["sn"] == sn]
+        if not rows or any(not _when_ok(d.get("when"), age_years, allergy_hint) for d in rows):
+            continue
+        doc = doc_for_sn(sn, table)
+        if doc and all(d.sn != sn for d in out):
+            out.append(doc)
+    return out

@@ -1,6 +1,7 @@
 """질환 템플릿이 없는 병의 생활 안내 후보: 질병관리청 국가건강정보포털 원문 문장을 그대로 쓴다.
 
 흐름: 처방 질병분류기호 → 연결표(kdca_doc_map) → 미리 받은 원문(app/data/kdca_docs_prefetched.json)
+     (코드가 하나도 없으면(약봉투) 보호자가 적은 병명 글자로 문서를 찾고, 연결표의 focus·when을 그대로 건다)
      → 생활 안내 절의 문장 → 코드 규칙으로 거르기 → home_care 템플릿과 같은 모양 → LLM이 id로 고른다.
 
 원문은 공공누리 제4유형(변경금지)이라 문장 글자를 고치지 않는다. 문장 앞의 글머리표(•)만 뗀다.
@@ -16,7 +17,7 @@ import re
 from functools import cache
 from pathlib import Path
 
-from app.services.guide.kdca_doc_map import KdcaDoc, docs_for
+from app.services.guide.kdca_doc_map import DIAGNOSIS_WORDS, KdcaDoc, docs_for, docs_for_sns, docs_from_text
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,14 @@ SECTION_ORDER = ("home", "prevention", "see_doctor", "course", "summary")
 MIN_LEN, MAX_LEN = 12, 150
 MAX_PER_DOC = 14
 MAX_TOTAL = 18
+
+# 코드 없이 병명 글자로 찾을 때(가이드만. 챗봇의 병명 찾기는 그대로):
+# 그 병이 아니라는 글, 접종 이야기면 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종')
+NOT_THIS_DISEASE = re.compile(r"아님|아니|없음|없어요|접종|백신|예방")
+# 병명 글자 안에 든 더 긴 다른 병 낱말은 지우고 찾는다. 문서 제목·DIAGNOSIS_WORDS가 글자 포함으로 맞춰서
+# '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다
+OTHER_DISEASE_WORDS = ("수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열")
+BY_NAME_STATUS = "질병관리청 원문 인용 (질병분류기호 없이 보호자가 적은 병명으로 찾음, 문장은 고치지 않음)"
 
 
 @cache
@@ -140,19 +149,49 @@ def doc_items(doc: KdcaDoc, raw: dict, age_months: int) -> list[tuple[str, str, 
     return sorted(out, key=lambda x: SECTION_ORDER.index(x[0]))[:MAX_PER_DOC]
 
 
+def _name_position(sn: int, text: str, prefetched: dict[str, dict]) -> int:
+    """병명 글에서 그 문서를 가리키는 말이 처음 나온 자리 (여러 병이면 보호자가 적은 순서로 둔다)."""
+    title = re.sub(r"\(.*?\)", "", prefetched.get(str(sn), {}).get("title") or "").replace(" ", "")
+    words = [title, *(w.replace(" ", "") for w, s in DIAGNOSIS_WORDS.items() if s == sn)]
+    hits = [text.find(w) for w in words if w and w in text]
+    return min(hits) if hits else len(text)
+
+
+def docs_by_name(
+    diagnosis: str | None, age_years: int, allergy_hint: bool, prefetched: dict[str, dict]
+) -> list[KdcaDoc]:
+    """질병분류기호가 없는 처방: 보호자가 적은 병명 → 쓸 문서 (적은 순서). 다른 병·부정·접종 글이면 쓰지 않는다."""
+    text = (diagnosis or "").replace(" ", "")
+    if not text or NOT_THIS_DISEASE.search(text):
+        return []
+    for word in OTHER_DISEASE_WORDS:
+        text = text.replace(word, "|")
+    sns = sorted(docs_from_text(text, prefetched), key=lambda sn: _name_position(sn, text, prefetched))
+    return docs_for_sns(sns, age_years, allergy_hint)
+
+
 def kdca_home_care_template(
     prescription: dict, age_months: int, prefetched: dict[str, dict] | None = None
 ) -> dict | None:
-    """처방 질병분류기호로 원문 생활 안내 후보를 만든다. 쓸 문서·문장이 없으면 None."""
+    """처방 질병분류기호로 원문 생활 안내 후보를 만든다. 쓸 문서·문장이 없으면 None.
+
+    코드가 하나도 없을 때만(약봉투, OCR이 코드를 못 읽은 처방) 보호자가 적은 병명으로 찾는다. 코드가 있으면 연결이 없거나
+    none이어도 병명으로 덮지 않는다(none은 사람이 정한 값)."""
     codes = [c.strip() for c in str(prescription.get("diagnosis_extracted") or "").split(",") if c.strip()]
-    if not codes:
+    diagnosis = prescription.get("diagnosis_user_input") or ""
+    if not codes and not diagnosis.strip():
         return None
-    allergy_hint = "알레르기" in (prescription.get("diagnosis_user_input") or "")
+    allergy_hint = "알레르기" in diagnosis
     prefetched = load_prefetched() if prefetched is None else prefetched
+    docs = (
+        docs_for(codes, age_months // 12, allergy_hint)
+        if codes
+        else docs_by_name(diagnosis, age_months // 12, allergy_hint, prefetched)
+    )
     sections: dict[str, dict] = {}
     sources: dict[str, dict] = {}
     total = 0
-    for doc in docs_for(codes, age_months // 12, allergy_hint):
+    for doc in docs:
         raw = prefetched.get(str(doc.sn))
         if not raw:
             continue
@@ -173,7 +212,7 @@ def kdca_home_care_template(
         return None
     return {
         "template_id": "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources),
-        "review_status": "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)",
+        "review_status": "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,
         "sections": sorted(sections.values(), key=lambda s: SECTION_ORDER.index(s["key"])),
         "sources": sources,
     }
