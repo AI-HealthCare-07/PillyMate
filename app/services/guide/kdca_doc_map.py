@@ -35,7 +35,7 @@ from functools import cache
 from pathlib import Path
 
 from app.services.diagnosis_code_names import inherited_key, load_no_inherit_codes
-from app.services.kcd_master import normalize_code
+from app.services.kcd_master import normalize_code, parent_codes
 
 MAP_PATH = Path(__file__).resolve().parents[2] / "data" / "kcd_kdca_map.json"
 
@@ -117,6 +117,25 @@ def reviewed_none(code: str, table: dict[str, dict] | None = None, blocked: froz
     blocked = (load_no_inherit_codes() or frozenset()) if blocked is None else blocked
     entry = _entry_for(code, table, blocked)
     return bool(entry) and entry["match"] == "none"
+
+
+def unlinked(code: str, table: dict[str, dict] | None = None, blocked: frozenset[str] | None = None) -> bool:
+    """연결표에 자기 줄도 물려받을 위 코드 줄도 없고, 상속을 막은 코드도 아닌 코드 (K219 위-식도역류병, J13 폐렴연쇄알균 폐렴).
+
+    챗봇은 이런 코드의 병을 보호자가 쓴 병명 글자로 찾는다. 같은 처방에 막은 코드·none 코드가 있어도 그렇다 (#164 리뷰)."""
+    table = load_map() if table is None else table
+    blocked = (load_no_inherit_codes() or frozenset()) if blocked is None else blocked
+    c = normalize_code(code)
+    if not c or c in blocked or any(p in blocked for p in parent_codes(c)):
+        return False
+    return _entry_for(c, table, blocked) is None
+
+
+def inherited_sns(code: str, table: dict[str, dict] | None = None) -> set[int]:
+    """상속을 막지 않았다면 물려받았을 줄의 문서 번호 (B010 수두수막염 → B01 줄의 수두 문서). 줄이 없으면 빈 집합."""
+    table = load_map() if table is None else table
+    entry = _entry_for(code, table, frozenset())
+    return {d["sn"] for d in entry["docs"]} if entry else set()
 
 
 def doc_for_sn(sn: int, table: dict[str, dict] | None = None) -> KdcaDoc | None:

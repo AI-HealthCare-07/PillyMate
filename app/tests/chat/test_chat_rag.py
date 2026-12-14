@@ -290,6 +290,29 @@ def test_none_code_with_linked_code_uses_linked_document():
     assert kdca_doc_sns(["S930", "S934"], "발목 탈구 및 염좌") == {"K5441"}
 
 
+# ---- 막은 코드·none 코드가 있어도 연결표에 줄이 없는 다른 코드의 병은 병명 글자로 찾는다 (#164 리뷰)
+# 막은 코드·none 코드 자기 병명(위 코드 병명 포함)으로 걸리는 문서와 막기 전에 물려받던 문서만 뺀다
+
+
+@pytest.mark.parametrize(
+    ("codes", "diagnosis"),
+    [
+        (["B010", "J13"], "수두수막염, 폐렴"),  # 수두 문서(B01에서 물려받던 것)는 빼고 폐렴만
+        (["J20", "J13"], "급성 기관지염, 폐렴"),  # J20은 none
+        (["R10", "J13"], "복통, 폐렴"),
+        (["S930", "J13"], "발목 탈구 및 염좌, 폐렴"),  # 염좌 문서는 S93 병명('…탈구, 염좌 및 긴장')으로 걸려 뺀다
+        (["J051", "J13"], "급성 후두개염 크룹, 폐렴"),  # 크룹 문서는 J05에서 물려받던 것이라 뺀다
+    ],
+)
+def test_unlinked_code_beside_blocked_or_none_code_still_finds_its_document(codes, diagnosis):
+    assert kdca_doc_sns(codes, diagnosis) == {"K5474"}
+
+
+def test_blocked_and_none_codes_alone_still_find_nothing_by_name():
+    # 줄 없는 코드가 없으면 지금처럼 병명 글자로 찾지 않는다 (보호자가 다른 병 이름을 같이 적어도)
+    assert kdca_doc_sns(["B010", "S930"], "수두수막염, 발목 탈구, 폐렴") == set()
+
+
 # ---- 병명으로 찾은 문서에도 연결표에서 그 문서에 정한 넣을 말·뺄 말을 건다
 
 
