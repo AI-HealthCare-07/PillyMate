@@ -22,7 +22,7 @@ def _rx(diagnosis: str | None = "", code: str | None = None, answers: dict | Non
     [
         (_rx("", "K02"), "dental_care", "처방 기호 K02"),  # 치과 기호만 있으면 치과 치료 후
         (_rx("", "K021"), "dental_care", "처방 기호 K021"),  # 4자리도 앞자리로
-        (_rx("", "K05"), "dental_care", "처방 기호 K05"),
+        (_rx("", "K05"), "other", "맞는 질환군 없음"),  # 치주질환은 아이 원문이 없어 치과 치료 후에서 뺐다 (#165 리뷰)
         (_rx("유치 발치", "K00"), "tooth_extraction", "병명 낱말"),  # 발치 후가 치과 치료 후를 이긴다
         (_rx("", "K02", {ASK: True}), "tooth_extraction", "보호자 답"),
         (_rx("이 뽑았어요", "K02", {ASK: False}), "dental_care", "처방 기호 K02"),  # 보호자 답이 낱말보다 먼저

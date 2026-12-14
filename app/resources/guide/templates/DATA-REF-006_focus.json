@@ -477,7 +477,8 @@
         "symptom_keywords": [
           "씹"
         ],
-        "source_check": "revised"
+        "source_check": "revised",
+        "only_for": "root_canal"
       },
       {
         "id": "dental.focus.pain",
@@ -496,7 +497,26 @@
           "통증"
         ],
         "source_check": "revised",
-        "basis": "why는 「근관치료」 합병증 3. 부종 원문. actions는 「사랑니」 '약을 복용한 뒤에도 통증이 심하면 약속된 날짜 이전이라도 다시 치과를 방문해야 합니다'를 치과 치료 전체에 넓혀 씀 (dental.call_if_pain과 같음)"
+        "basis": "why는 「근관치료」 합병증 3. 부종 원문. actions는 「사랑니」 '약을 복용한 뒤에도 통증이 심하면 약속된 날짜 이전이라도 다시 치과를 방문해야 합니다'를 치과 치료 전체에 넓혀 씀 (dental.call_if_pain과 같음)",
+        "only_for": "root_canal"
+      },
+      {
+        "id": "dental.focus.prevent",
+        "title": "다시 충치가 생기지 않게",
+        "why": "충치를 치료한 이에도 다시 충치가 생길 수 있어요.",
+        "actions": [
+          "하루 2~3번, 특히 식후와 자기 전에 불소치약으로 닦아 주세요.",
+          "사탕·젤리·과자처럼 이에 잘 달라붙는 간식을 줄여 주세요."
+        ],
+        "check": "자기 전에 불소치약으로 닦았나요?",
+        "source": "KDCA_CARIES",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "충치"
+        ],
+        "source_check": "revised",
+        "only_for": "caries"
       }
     ]
   },
@@ -552,6 +572,10 @@
     "KDCA_ROOT_CANAL": {
       "title": "질병관리청 국가건강정보포털 「근관치료」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6542"
+    },
+    "KDCA_CARIES": {
+      "title": "질병관리청 국가건강정보포털 「충치」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6891"
     }
   },
   "source_review": {

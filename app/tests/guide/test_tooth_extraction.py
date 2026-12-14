@@ -53,6 +53,10 @@ def _items(tpl: dict) -> list[dict]:
         ("이 빼야 한대요", []),  # 아직 뽑지 않았다
         ("이 뽑아야 한대요", []),
         ("발치 예정", []),
+        ("다음 주 발치 예정이에요", []),
+        # '예정'만 있으면 이미 뽑은 경우도 빠졌다 (#165 리뷰)
+        ("발치했어요. 다음 주 실밥 풀 예정", ["tooth_extraction"]),
+        ("사랑니 발치 (반대쪽은 다음 달 예정)", ["tooth_extraction"]),
     ],
 )
 def test_diagnosis_words_pick_tooth_extraction(diagnosis: str, expected: list[str]):

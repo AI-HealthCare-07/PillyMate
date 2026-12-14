@@ -414,3 +414,19 @@ def test_hira_still_busy_stops(monkeypatch):
 
     with pytest.raises(RuntimeError, match="resultCode 99"):
         b.hira_name(FakeClient([HIRA_BUSY] * 6), "B01")
+
+
+@pytest.mark.parametrize(
+    ("sentence", "child"),
+    [
+        ("아이가 열이 나요.", True),
+        ("아이들은 잘 넘어져요.", True),
+        ("어린아이에게 흔해요.", True),
+        ("청소년기에 많이 생겨요.", True),  # 서비스 대상이 만 19세 미만 (#165 리뷰)
+        ("사춘기에 시작되는 경우가 많아요.", True),
+        ("차가운 아이스크림을 먹을 때 시려요.", False),  # 「시린이」: 아이 언급이 아니다
+        ("아이젠멩거 증후군이 생길 수 있어요.", False),
+    ],
+)
+def test_child_word_counts_only_whole_words(sentence: str, child: bool):
+    assert bool(b.CHILD_WORD.search(sentence)) is child

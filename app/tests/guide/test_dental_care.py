@@ -51,7 +51,22 @@ def test_every_item_has_official_source_and_review_state():
         assert word not in text, word
 
 
-@pytest.mark.parametrize("code", ["K00", "K01", "K02", "K04", "K05", "K07"])
+ROOT_CANAL = {
+    "dental.root_canal.no_chew",
+    "dental.root_canal.next_visit",
+    "dental.root_canal.feel",
+    "dental.root_canal.hard_food",
+    "dental.flare_up",
+    "dental.temp_filling_lost",
+}
+
+
+def _ids(guide: dict) -> set[str]:
+    home = {i["template_item_id"] for s in guide["home_care"]["sections"] for i in s["items"]}
+    return home | {f["id"] for f in guide["focus_points"]}
+
+
+@pytest.mark.parametrize("code", ["K02", "K04"])
 def test_dental_codes_get_dental_care_guide(code: str):
     guide = _guide(code)
     assert guide["disease_group"] == "dental_care"
@@ -59,6 +74,28 @@ def test_dental_codes_get_dental_care_guide(code: str):
     # 38℃ 열·진통제로도 안 되는 통증·구토는 수면(진정) 치료 원문이라 수면치료를 받은 날만 나간다
     assert not any("38℃" in w for w in guide["warning_signs"]["see_doctor"])
     assert guide["care_access"]  # 밤·주말 진료 경로(E-Gen, 119 상담)는 공통 문장으로 붙는다
+
+
+@pytest.mark.parametrize("code", ["K00", "K01", "K05", "K07"])
+def test_codes_without_child_sentences_do_not_use_the_template(code: str):
+    """맹출장애·매복치·치주질환·부정교합은 맞는 아이 원문이 없어 이 템플릿을 쓰지 않는다 (#165 리뷰: K07에 신경치료 문장).
+    이를 뽑았는지는 여전히 묻는다 (유치 잔존·매복치·교정 발치)."""
+    d = service.decide_group({"diagnosis_user_input": "", "diagnosis_extracted": code})
+    assert d.group != "dental_care"
+    assert "tooth_extraction.today" in {q["id"] for q in d.questions}
+    guide = _guide(code)
+    assert not any("신경치료" in w for w in guide["warning_signs"]["see_doctor"])
+
+
+def test_caries_alone_has_no_root_canal_sentences():
+    """K02만 있으면 시림·다시 충치가 생기지 않게만. 신경치료 문장·포인트는 K04나 '신경치료'를 적었을 때만."""
+    caries = _ids(_guide("K02"))
+    assert not caries & (ROOT_CANAL | {"dental.focus.treated_tooth", "dental.focus.pain"})
+    assert "dental.focus.prevent" in caries
+    assert not any("임시로 막아 둔" in w for w in _guide("K02")["warning_signs"]["see_doctor"])
+    for guide in (_guide("K04"), _guide("K02", "신경치료")):
+        assert ROOT_CANAL & _ids(guide)
+        assert any("임시로 막아 둔" in w for w in guide["warning_signs"]["see_doctor"])
 
 
 def test_painkiller_tips_come_from_the_prescription():

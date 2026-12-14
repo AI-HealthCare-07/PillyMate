@@ -71,7 +71,13 @@ NAME_SECTIONS = ("요약문", "정의", "개요")  # ① 병명이 본문에 있
 CHILD_SECTIONS = (*NAME_SECTIONS, "대상별 맞춤 정보", "역학 및 통계")
 # 제목에 병명과 같이 있어도 다른 병을 뜻하지 않는 말 ('소아 발열 대처법')
 NEUTRAL_TITLE_WORDS = ("대처법",)
-CHILD_WORDS = ("소아", "어린이", "아이", "영아", "유아", "아기", "신생아")
+# ② 아이 언급 낱말. 서비스 대상이 만 19세 미만이라 청소년·사춘기도 센다 (#165 리뷰).
+# '아이'·'아기'는 홀로 쓰인 낱말만 센다: '아이스크림'(「시린이」)·'아이젠멩거'(「심실중격결손증」)는 아이 언급이 아니다.
+# 산모 사례 속 '아기'처럼 문맥으로만 가릴 수 있는 것은 판정 시트에서 사람이 본다
+CHILD_WORD = re.compile(
+    r"소아|어린이|어린아이|영유아|영아|유아|신생아|아동|청소년|사춘기"
+    r"|(?<![가-힣])(?:아이|아기)(?:들)?(?=$|[^가-힣]|[은는이가을를의와과도로에께랑처마한만보])"
+)
 CHILD_MARKERS = ("소아", "어린이", "영유아", "영아", "유아")  # 제목에 있으면 소아 문서
 ADULT_MARKERS = ("성인",)
 # 병명 바로 뒤에 붙어도 같은 낱말로 보는 조사 ('수두와', '중이염은'). 다른 글자가 붙으면 다른 낱말 ('수두증')
@@ -396,8 +402,8 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
     q = "② 아이에게 맞나요?"
     if split_title(r.title)[2] in ADULT_MARKERS:
         return _no(r, q, f"제목 「{r.title}」: 성인 문서예요")
-    child_line = first_sentence(sections, CHILD_SECTIONS, lambda s: any(w in s for w in CHILD_WORDS))
-    summary_child = first_sentence(sections, ("요약문",), lambda s: any(w in s for w in CHILD_WORDS))
+    child_line = first_sentence(sections, CHILD_SECTIONS, lambda s: bool(CHILD_WORD.search(s)))
+    summary_child = first_sentence(sections, ("요약문",), lambda s: bool(CHILD_WORD.search(s)))
     r.child_doc = any(m in r.title for m in CHILD_MARKERS) or bool(summary_child)
     r.child_mention = r.child_doc or bool(child_line)
     if any(m in r.title for m in CHILD_MARKERS):
@@ -408,7 +414,7 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
         r.checks.append(Check(q, "예 (본문에 아이 언급)", f"{child_line[0]}: {child_line[1]}"))
     else:
         # 아이 언급이 없으면 나이 근거가 없다. 성인 치료 문장(치주 시술 등)이 아이 보호자에게 나갈 수 있어 쓰지 않는다
-        return _no(r, q, f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·아이 언급이 없어요 (나이 근거 없음)")
+        return _no(r, q, f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·청소년·아이 언급이 없어요 (나이 근거 없음)")
     return True
 
 

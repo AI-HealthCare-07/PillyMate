@@ -458,6 +458,7 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "extract.focus.swelling": {"status": R, "source": "KDCA_EXTRACTION", "needs_review": False},
     "dental.focus.treated_tooth": {"status": R, "source": "KDCA_ROOT_CANAL", "needs_review": False},
     "dental.focus.pain": {"status": R, "source": "KDCA_ROOT_CANAL", "needs_review": True},
+    "dental.focus.prevent": {"status": R, "source": "KDCA_CARIES", "needs_review": False},
     "common.focus.observe": {"status": V, "source": "KDCA_FEVER"},
     "cold.water.under6m": {"status": V, "source": "KDCA_FEVER"},
 }

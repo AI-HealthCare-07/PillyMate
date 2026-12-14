@@ -126,12 +126,17 @@ CONDITION_WORDS = {
     "sinusitis": ("부비동", "축농"),
     "asthma": ("천식",),
     "rhinitis": ("알레르기비염", "알레르기성비염"),  # 알레르기비염만. '비염'만 있으면 OTHER_RHINITIS
+    "caries": ("충치",),
+    "root_canal": ("신경치료", "근관치료"),
 }
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
     "asthma": ("J45", "J46"),
     "rhinitis": ("J30",),
+    # 치과 치료 후: 신경치료 문장(only_for root_canal)은 K04나 '신경치료'를 적었을 때만. K02만 있으면 caries라 빠진다 (#165 리뷰)
+    "caries": ("K02",),
+    "root_canal": ("K04",),
 }
 # 알레르기인지 모르는 비염('비염'·'만성 비염'만 입력, '급성 비염'). 알레르기 전용 문장(only_for rhinitis·asthma)은 쓰지 않고
 # 공통 문장만 쓴다. 급성 비염은 감기인 경우가 많다 (PR #72 리뷰). '부비동염'에는 '비염'이 들어 있지 않다.
@@ -139,7 +144,8 @@ OTHER_RHINITIS = "rhinitis_other"
 
 
 def conditions_of(prescription: dict) -> set[str]:
-    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other). 모르면 빈 집합."""
+    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal).
+    모르면 빈 집합."""
     text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
@@ -755,19 +761,21 @@ def pick_focus_points(
     symptoms: str,
     focus_tpl: dict,
     common_only_if_relevant: bool = False,
+    conditions: set[str] | None = None,
 ) -> list[dict]:
     """오늘의 관리 포인트 최대 3개 (생활 관리만). 점수 = 기본 순서 + 처방 약 계열(+2) + 보호자 입력 증상(+3).
     각 포인트에 '왜 이 아이에게 이것을 골랐는지'(reason_for_child)를 코드가 적는다.
 
     common_only_if_relevant: 공통 항목은 처방 약 계열·입력 증상이 맞을 때만 쓴다.
     질병관리청 원문 생활 안내가 있는 병(다래끼 등)에 열 자료의 관찰 문장('축 늘어지는지')이 끼던 문제 (앱 테스트 12-02).
+    conditions: conditions_of(처방). 생활 안내처럼 only_for가 맞지 않는 포인트는 뺀다 (충치만인데 신경치료 포인트, #165 리뷰).
     """
     groups = focus_tpl.get("groups", {})
     own = [(it, False) for it in groups.get(group, [])]
     common = [(it, True) for it in groups.get("common", [])]
     scored = []
     for idx, (it, is_common) in enumerate(own + common):
-        if not usable(it, age_m):
+        if not usable(it, age_m) or not for_conditions(it, conditions or set()):
             continue
         score, reasons = -idx * 0.01, []
         hit_sym = [k for k in it.get("symptom_keywords", []) if k in symptoms]
@@ -1057,7 +1065,9 @@ def assemble(  # noqa: C901
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
     kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
-    focus = pick_focus_points(disease_group, age_m, med_classes, symptoms, focus_tpl, kdca_quotes)
+    focus = pick_focus_points(
+        disease_group, age_m, med_classes, symptoms, focus_tpl, kdca_quotes, conditions_of(prescription)
+    )
     for f in focus:
         use(f["source"], "관리 포인트", f.pop("_needs_review"))
 
