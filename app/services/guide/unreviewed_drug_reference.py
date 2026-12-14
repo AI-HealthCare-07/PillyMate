@@ -64,8 +64,13 @@ UNREVIEWED_REASON = (
     "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 복용하기 전에 약사에게 확인해 주세요."
 )
 # 검수 전 요약은 원문 발췌라 검수 문서(drug_reference.MAX_CHARS 600자)보다 덜 빽빽해서 조금 더 준다. 약 5개면 4,000자 정도
+# 이 값은 문장을 '고르는' 자리다. 고른 뒤 아래 둘은 일부러 이 값을 넘겨 덧붙인다 (important_info_selection.select):
+#   - 예전 요약이 알리던 반응·조건부 위험 중 새 요약에서 빠진 것 (_extend_for_safety·_lost_risks): 덧붙인 문장마다 새 반응
+#     이름이나 조건부 위험이 하나 이상 있다 (#166 리뷰 때 미리 받은 원문 5,172품목에서 확인, 새 정보 없는 문장 0)
+#   - 병용 금기 이름 목록: 중간에서 자르면 빠진 약이 함께 써도 되는 것처럼 읽힌다
+# 그래서 5살 기준 3분의 1 남짓이 800자를 넘는다 (병용 목록을 빼면 1,200자 넘는 품목 6개). 위쪽 한도는 두지 않았다
 UNREVIEWED_MAX_CHARS = 800
-MIN_FIELD_CHARS = 30  # 남은 자리가 이보다 작으면 그 칸부터는 넣지 않는다 (빈 '흔한 부작용: …' 방지)
+MIN_FIELD_CHARS = 30  # 남은 자리가 이보다 작으면 그 칸부터는 넣지 않는다 (빈 '이상반응: …' 방지)
 LOOKUP_BUDGET_SECONDS = 6.0
 REQUEST_TIMEOUT_SECONDS = 4.0
 FOUND_TTL = 7 * 24 * 3600
@@ -81,7 +86,7 @@ FIELD_LIMITS: list[tuple[str, int]] = [
     ("경고", 120),
     ("주의(e약은요)", 160),
     ("보관", 80),
-    ("흔한 부작용", 150),
+    ("이상반응", 150),  # 빈도 근거 없이 '흔한 부작용'이라 부르지 않는다 (원문 빈도 낱말은 항목에 그대로)
 ]
 
 
@@ -90,7 +95,7 @@ PICKED_FIELDS: dict[str, Kind] = {
     "투여 금기": "caution",
     "소아": "caution",
     "경고": "caution",
-    "흔한 부작용": "side_effects",
+    "이상반응": "side_effects",
 }
 
 
@@ -205,15 +210,17 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def summarize_unreviewed(src: UnreviewedSources, same_product: bool) -> str:
+def summarize_unreviewed(src: UnreviewedSources, same_product: bool, child: Any = None) -> str:
     """원문 묶음 → reference 요약. e약은요(쉬운 말)가 있으면 그 문장을 먼저 쓴다.
+
+    child: 아이 나이·알레르기(important_info_selection.ChildInfo). 있으면 해당하는 문장을 먼저 고른다.
 
     same_product가 아니면(같은 성분의 다른 제품) 제품마다 다른 보관법은 넣지 않는다 (drug_reference.summarize와 같게).
     칸 고르기·중단 조건 칸·문장 단위 자르기는 unreviewed_summary에 있다.
     """
     from app.services.guide.unreviewed_summary import summarize
 
-    return summarize(src, same_product)
+    return summarize(src, same_product, child)
 
 
 def is_unreviewed(reference: str | None) -> bool:
@@ -284,7 +291,9 @@ def lookup_enabled() -> bool:
 Target = tuple[dict[str, Any], PermitItem, bool]  # (처방 약, 근거 품목, 처방된 그 제품인지)
 
 
-def _use_prefetched(targets: list[Target], prefetched: PrefetchedSources) -> tuple[dict[int, str], list[Target]]:
+def _use_prefetched(
+    targets: list[Target], prefetched: PrefetchedSources, child: Any = None
+) -> tuple[dict[int, str], list[Target]]:
     """미리 받은 파일에 있는 품목은 바로 요약하고, 파일에 없는 것만 API로 찾을 목록에 남긴다."""
     refs: dict[int, str] = {}
     to_fetch: list[Target] = []
@@ -293,7 +302,7 @@ def _use_prefetched(targets: list[Target], prefetched: PrefetchedSources) -> tup
         if not known:
             to_fetch.append((m, item, same))
         elif src:
-            refs[m["medication_id"]] = summarize_unreviewed(src, same)
+            refs[m["medication_id"]] = summarize_unreviewed(src, same, child)
     return refs, to_fetch
 
 
@@ -303,6 +312,7 @@ def unreviewed_references(
     fetch: FetchSources | None = None,
     budget_seconds: float = LOOKUP_BUDGET_SECONDS,
     prefetched: PrefetchedSources | None = None,
+    child: Any = None,
 ) -> dict[int, str]:
     """{medication_id: 검수 전 요약}. 찾은 약만 들어간다. fetch·prefetched는 테스트용(기본은 식약처 API·PREFETCHED_PATH).
 
@@ -315,7 +325,7 @@ def unreviewed_references(
         return {}
     permit = permit or default_permit_index()
     targets = [(m, *target_item(m, permit)) for m in medications]
-    refs, to_fetch = _use_prefetched([(m, item, same) for m, item, same in targets if item], prefetched)
+    refs, to_fetch = _use_prefetched([(m, item, same) for m, item, same in targets if item], prefetched, child)
     if not to_fetch or fetch is None:
         return refs
 
@@ -334,5 +344,5 @@ def unreviewed_references(
             logger.exception("검수 전 약 정보 만들기 실패: %s", m.get("name"))
             continue
         if src:
-            refs[m["medication_id"]] = summarize_unreviewed(src, same)
+            refs[m["medication_id"]] = summarize_unreviewed(src, same, child)
     return refs

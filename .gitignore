@@ -27,3 +27,4 @@ node_modules/
 
 # 개인 소장 문서 (공개하지 않음)
 docs/private/
+evals/chat/results/
