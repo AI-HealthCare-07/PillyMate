@@ -151,6 +151,28 @@
     ],
     "enteritis": [
       {
+        "id": "ent.focus.fluid.infant",
+        "title": "탈수 막기",
+        "why": "장염 치료의 핵심은 탈수를 막는 거예요.",
+        "actions": [
+          "처방받은 경구수액이 있으면 먹여서 잃은 수분을 채워 주세요."
+        ],
+        "check": "경구수액을 처방받았다면 먹여서 수분을 채워 줬나요?",
+        "source": "KDCA_GE",
+        "needs_review": false,
+        "boost_classes": [
+          "probiotic",
+          "antidiarrheal"
+        ],
+        "symptom_keywords": [
+          "설사",
+          "구토",
+          "토"
+        ],
+        "source_check": "revised",
+        "max_months": 5
+      },
+      {
         "id": "ent.focus.fluid",
         "title": "탈수 막기",
         "why": "장염 치료의 핵심은 탈수를 막는 거예요.",
@@ -170,7 +192,25 @@
           "구토",
           "토"
         ],
-        "source_check": "revised"
+        "source_check": "revised",
+        "min_months": 6
+      },
+      {
+        "id": "ent.focus.eat.infant",
+        "title": "조금씩 다시 먹이기",
+        "why": "굶는다고 빨리 낫지 않아요. 적절히 먹는 게 회복에 도움이 돼요.",
+        "actions": [
+          "탈수가 나아지면 평소처럼 먹여 주세요."
+        ],
+        "source": "KDCA_STOOL",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "식욕",
+          "못 먹"
+        ],
+        "source_check": "revised",
+        "max_months": 11
       },
       {
         "id": "ent.focus.eat",
@@ -187,7 +227,8 @@
           "식욕",
           "못 먹"
         ],
-        "source_check": "revised"
+        "source_check": "revised",
+        "min_months": 12
       },
       {
         "id": "ent.focus.hand",
@@ -198,6 +239,21 @@
         ],
         "source": "KDCA_GE",
         "needs_review": false,
+        "max_months": 35,
+        "boost_classes": [],
+        "symptom_keywords": [],
+        "source_check": "revised"
+      },
+      {
+        "id": "ent.focus.hand.older",
+        "title": "손 씻기",
+        "why": "손 씻기가 장염이 퍼지는 걸 막는 기본 수칙이에요.",
+        "actions": [
+          "화장실에 다녀온 뒤에는 흐르는 물에 비누로 30초 이상 손을 씻으세요."
+        ],
+        "source": "KDCA_GE",
+        "needs_review": false,
+        "min_months": 36,
         "boost_classes": [],
         "symptom_keywords": [],
         "source_check": "revised"
@@ -461,6 +517,42 @@
         "source_check": "verified"
       }
     ],
+    "dental_trauma": [
+      {
+        "id": "trauma.focus.checkup",
+        "title": "치과 검진 이어 가기",
+        "why": "치아 외상 뒤에는 시간이 지나서 이의 신경이 죽거나 뿌리가 녹는 문제가 생길 수 있어요.",
+        "actions": [
+          "치아 외상 뒤 추적 검사는 꼭 받아요. 문제를 일찍 찾으면 치아를 더 잘 지킬 수 있어요."
+        ],
+        "check": "다음 치과 검진을 잊지 않았나요?",
+        "source": "KDCA_DENTAL_TRAUMA",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "검진",
+          "색"
+        ],
+        "source_check": "revised"
+      },
+      {
+        "id": "trauma.focus.again",
+        "title": "또 빠지면 마르지 않게",
+        "why": "빠진 이의 뿌리 표면을 마르지 않게 하는 것이 치아를 살리는 데 큰 영향을 줘요.",
+        "actions": [
+          "이가 통째로 빠지면 우유, 침(그릇에 뱉어서), 식염수 같은 보관액에 바로 담아 치과에 가요.",
+          "빠진 이가 젖니(유치)라면 다시 끼우지 않아요."
+        ],
+        "check": "이가 빠지면 무엇에 담아 가야 하는지 알고 있나요?",
+        "source": "KDCA_DENTAL_TRAUMA",
+        "needs_review": false,
+        "boost_classes": [],
+        "symptom_keywords": [
+          "빠"
+        ],
+        "source_check": "revised"
+      }
+    ],
     "dental_care": [
       {
         "id": "dental.focus.treated_tooth",
@@ -576,6 +668,10 @@
     "KDCA_CARIES": {
       "title": "질병관리청 국가건강정보포털 「충치」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6891"
+    },
+    "KDCA_DENTAL_TRAUMA": {
+      "title": "질병관리청 국가건강정보포털 「치아외상(치아손상)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6704"
     }
   },
   "source_review": {

@@ -1564,3 +1564,48 @@ def test_code_name_mismatch_caution_states_real_reason():
     assert out["medications"][0]["cautions"][0] == lf.CODE_NAME_MISMATCH_CAUTION
     assert "찾지 못해" not in out["medications"][0]["cautions"][0]
     assert out["medications"][1]["cautions"][0] == lf.NO_OFFICIAL_CAUTION
+
+
+def test_cough_water_tip_excluded_under_6_months() -> None:
+    from app.services.guide.generator import assemble
+
+    meds = [{"medication_id": 1, "name": "코푸시럽", "ingredient": "ambroxol", "route": "내복", "dosage_form": "시럽"}]
+    rx = {"prescription_id": 1, "prescription_date": "2026-12-01", "diagnosis_user_input": "감기"}
+
+    under_6m = assemble(
+        {"age_months": 5, "allergies": []},
+        rx,
+        meds,
+        llm=None,
+        disease_group="cold_bronchitis",
+        home_care_template={"template_id": "none", "sections": []},
+    )
+    over_6m = assemble(
+        {"age_months": 6, "allergies": []},
+        rx,
+        meds,
+        llm=None,
+        disease_group="cold_bronchitis",
+        home_care_template={"template_id": "none", "sections": []},
+    )
+
+    assert "cough.water" not in {t["template_item_id"] for t in under_6m["with_this_medicine"]}
+    assert "cough.water" in {t["template_item_id"] for t in over_6m["with_this_medicine"]}
+
+
+@pytest.mark.parametrize(("birth", "young"), [("2026-07-10", True), ("2026-01-10", True), ("2025-11-01", False)])
+def test_enteritis_age_conditions_also_apply_to_focus_points(birth: str, young: bool) -> None:
+    """#171 리뷰: 생활 안내에만 나이 조건(이온음료 6개월부터, 자극적 음식 12개월부터)을 달아 관리 포인트로 같은 문장이 나갔다.
+    관리 포인트도 손 씻기처럼 나이별로 나눠, 경구수액·평소처럼 먹이기는 모든 나이에 남긴다. 처방일 기준 5개월, 11개월, 13개월."""
+    from app.services.guide.service import generate_guide
+    from app.services.guide.view import to_view
+
+    rx = {"prescription_id": 1, "prescription_date": "2026-12-14", "diagnosis_user_input": "장염"}
+    meds = [{"medication_id": 1, "name": "유산균", "route": "ORAL", "dosage_form": "POWDER"}]
+    guide = generate_guide({"birth_date": birth}, rx, meds, references={}, call_llm=lambda s, u: "{}")
+    focus = [a for f in guide["focus_points"] for a in f["actions"]]
+    life = to_view(guide)["life"]
+    shown = " ".join([*focus, *life])
+    assert ("이온음료" in shown) is (birth != "2026-07-10")  # 6개월부터
+    assert ("자극적" in shown) is not young  # 12개월부터
+    assert any("경구수액" in a for a in focus)

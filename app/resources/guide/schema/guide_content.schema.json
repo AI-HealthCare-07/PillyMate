@@ -108,6 +108,7 @@
         "asthma_rhinitis",
         "hfmd",
         "tooth_extraction",
+        "dental_trauma",
         "dental_care",
         "other"
       ],
