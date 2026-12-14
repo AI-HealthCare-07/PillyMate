@@ -8,7 +8,8 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
   아니면 약 이름에서 찾는다 (merge.ingredient_of, 모르면 None). 처방전 원래 이름(name_on_prescription)도 함께 본다.
 - disease_group(질환군): decide_group 한 곳에서 정한다. 보호자 답(guide_answers) → 병명 낱말(match_user_input,
   exclude_user_input) → 처방 기호(match_codes) → 기호의 쉬운 병명(diagnosis_code_names, 검수한 45개 표) 순서.
-  겹치면 overrides로 하나만 남기고, 아직 답이 없는 질문(ask)을 함께 돌려준다
+  겹치면 overrides로 하나만 남기고, 아직 답이 없는 질문(ask)을 함께 돌려준다.
+  질문 조건에는 처방 기호(when_codes)와, 병원 이름(hospital_name)으로 가르는 기호(when_place_codes)가 있다.
 - record(생성 근거): 처방의 문서 종류·날짜·기관·질병분류기호로 만든다 (record_of). LLM에는 보내지 않는다.
 """
 
@@ -100,8 +101,28 @@ GROUP_ORDER = [
     "asthma_rhinitis",
     "hfmd",
     "tooth_extraction",
+    "dental_trauma",
     "dental_care",
 ]
+# 병원 이름에 이 낱말이 있으면 치과로 본다 (place_kind). '구강악안면외과'처럼 '외과'가 들어 있어도 치과다
+DENTAL_WORDS = ("치과", "구강")
+# 병원 이름에 이 낱말이 있으면 치과가 아닌 과로 본다. DENTAL_WORDS가 있으면 이 목록보다 먼저 치과로 본다
+NON_DENTAL_WORDS = (
+    "이비인후과",
+    "성형외과",
+    "정형외과",
+    "신경외과",
+    "외과",
+    "소아청소년과",
+    "소아과",
+    "내과",
+    "가정의학과",
+    "피부과",
+    "안과",
+    "응급의학과",
+    "한의원",
+    "한방",
+)
 # 주 템플릿 위에 덧붙이는 템플릿 (DATA-REF-006_{이름}.json, attach_to에 있는 주 질환군일 때만)
 ADDON_ORDER = ["dental_sedation"]
 SOURCE_KO = {"PRESCRIPTION": "처방전", "PILL_BAG": "약봉투"}
@@ -328,6 +349,32 @@ def _groups_by_codes(
     return out
 
 
+def place_kind(hospital_name: str | None) -> str:
+    """처방 병원 이름(OCR 값) → 'dental'(치과) · 'other'(다른 과) · 'unknown'(비었거나 과 이름이 없음, 예: OO병원).
+
+    머리·얼굴 외상 기호(S005 입술·입 안 등)는 치과·이비인후과·성형외과가 함께 써서, 치과 문장을 다른 과 처방에
+    내보내지 않으려고 병원 이름을 본다. 종합병원 이름에는 과가 없어 'unknown'이 된다."""
+    name = _squash(hospital_name)
+    if not name:
+        return "unknown"
+    if any(w in name for w in DENTAL_WORDS):
+        return "dental"
+    return "other" if any(w in name for w in NON_DENTAL_WORDS) else "unknown"
+
+
+def _ask_applies(ask: dict[str, Any], codes: list[str], place: str) -> bool:
+    """⑥ 질문 조건: when_codes(앞자리)에 맞거나, 병원이 when_place_codes.places일 때 그 기호(prefixes 앞자리, exact 같은 기호)."""
+    if any(c.startswith(p) for c in codes for p in ask.get("when_codes", [])):
+        return True
+    by_place = ask.get("when_place_codes")
+    if not by_place or place not in by_place.get("places", []):
+        return False
+    # 3자리만 적힌 기호(S00)는 exact로만 본다. 앞자리로 비교하면 S000(두피)·S003(코)까지 걸린다
+    return any(
+        c in by_place.get("exact", []) or any(c.startswith(p) for p in by_place.get("prefixes", [])) for c in codes
+    )
+
+
 def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     """질환군을 정하는 한 곳. 모든 템플릿이 같은 순서를 따른다.
 
@@ -338,7 +385,9 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
        ③과 ④는 같은 단계라 처방에 적힌 기호 순서로 고른다. 'J00, K021'은 감기·기관지염, 'K021, J00'은 치과 치료 후.
        예전에는 ③에 맞으면 ④를 보지 않아, match_codes가 있는 치과 치료 후가 기호 순서와 상관없이 이겼다 (#165 리뷰)
     ⑤ 겹치면 overrides가 진 쪽을 뺀다 (발치 후가 치과 치료 후를 이긴다)
-    ⑥ ask 조건(when_codes)에 맞고 아직 답도 결정도 없는 질문은 questions로 돌려준다 (화면이 예/아니요로 묻는다)
+    ⑥ ask 조건(when_codes)에 맞고 아직 답도 결정도 없는 질문은 questions로 돌려준다 (화면이 예/아니요로 묻는다).
+       when_place_codes는 병원 이름(place_kind)이 places에 있을 때만 본다. 예: 입술 상처 S0150은 치과·병원 이름 모름이면
+       '이(치아)를 다쳤나요?'를 묻고, 이비인후과·성형외과면 묻지 않는다 (치아 외상 뒤 템플릿)
     ⑦ 덧붙임(ADDON_ORDER): 주 질환군이 attach_to에 있으면 보호자 답이나 병명·특이사항(symptom_notes) 낱말로 붙인다.
        예: 치과 치료 후·발치 후 + '수면치료 받고 왔어요' → 수면(진정) 치료 뒤 24시간 안내
     """
@@ -346,9 +395,7 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     answers = prescription.get("guide_answers") or {}
     codes = [n.code for n in diagnosis_code_names(prescription.get("diagnosis_extracted"))]
 
-    def code_hit(prefixes: list[str]) -> str | None:
-        return next((c for c in codes for p in prefixes if c.startswith(p)), None)
-
+    place = place_kind(prescription.get("hospital_name"))
     said_yes = [g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is True]
     said_no = {g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is False}
     by_words = [g for g in disease_groups_of(prescription.get("diagnosis_user_input")) if g not in said_no]
@@ -364,7 +411,7 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     questions = [
         {"id": q["id"], "question": q["question"], "group": g}
         for g, t in templates
-        if (q := t.get("ask")) and q["id"] not in answers and g not in seen and code_hit(q.get("when_codes", []))
+        if (q := t.get("ask")) and q["id"] not in answers and g not in seen and _ask_applies(q, codes, place)
     ]
     reason = seen[groups[0]] if groups else "맞는 질환군 없음"
     main = groups[0] if groups else "other"
@@ -384,7 +431,7 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
             continue
         if answer is True or any(w and _squash(w) in notes for w in tpl.get("match_user_input", [])):
             addons.append(name)
-        elif q and q["id"] not in answers and code_hit(q.get("when_codes", [])):
+        elif q and q["id"] not in answers and _ask_applies(q, codes, place):
             questions.append({"id": q["id"], "question": q["question"], "group": name})
     return GroupDecision(groups, reason, questions, tuple(addons))
 
