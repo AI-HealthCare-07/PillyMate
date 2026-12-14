@@ -150,6 +150,19 @@ export function toConfirmMed(med) {
   };
 }
 
+/**
+ * 처방 상세의 질병분류기호별 병명(diagnosis_codes). 서버가 쉬운 병명·공식 병명을 붙여서 줘요.
+ * 그 칸이 없는 옛 응답이면 diagnosis_extracted를 쉼표로 나눠 기호만이라도 보여 줘요(병명은 비움).
+ */
+function diagnosisCodeNamesOf(data) {
+  if (Array.isArray(data.diagnosis_codes)) return data.diagnosis_codes;
+  return String(data.diagnosis_extracted ?? '')
+    .split(',')
+    .map((code) => code.trim())
+    .filter(Boolean)
+    .map((code) => ({ code, easy_name: null, official_name: null, official_name_code: null, known: null }));
+}
+
 /** 등록 응답·처방 상세 → 처방 임시 데이터(fe2Draft draft)에 넣을 값 */
 export function draftFieldsFromRegistration(data) {
   return {
@@ -159,9 +172,9 @@ export function draftFieldsFromRegistration(data) {
       hospital: data.hospital_name ?? '병원 이름을 읽지 못했어요',
       // 약봉투는 처방일 대신 조제일자(약 받은 날)가 와요. 못 읽었으면 null이라 확인 화면에서 직접 고르게 해요.
       date: data.prescription_date ?? null,
-      // 질병분류기호(J00 등)는 참고용이라 병명으로 바로 쓰지 않아요. 확인 화면에서 표로 병명을 제안해요.
+      // 질병분류기호(J00 등)는 참고용이라 병명으로 바로 쓰지 않아요. 확인 화면에서 서버가 붙인 쉬운 병명으로 제안해요.
       disease: data.diagnosis_user_input || '',
-      diagnosisCodes: data.diagnosis_extracted ?? '',
+      diagnosisCodeNames: diagnosisCodeNamesOf(data),
     },
     ocrMeds: data.medications.map(toConfirmMed),
   };
