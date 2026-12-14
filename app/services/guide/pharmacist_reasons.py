@@ -30,7 +30,7 @@ ASK = "질문"  # LLM 이유 문장
 
 @dataclass(frozen=True)
 class ReasonItem:
-    kind: str  # allergy · condition · age · dosing · reference · product · storage · llm
+    kind: str  # allergy · condition · age · combination · dosing · reference · product · storage · llm
     subject: str  # 대상 (알레르기·질환 이름). 없으면 ""
     status: str  # CONFIRMED · NEEDS_CHECK · ASK
     detail: str  # 상태 뒤 괄호 속 근거 ('금기', '첨가제'). 없으면 ""
@@ -82,6 +82,23 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] = (
     ),
     (re.compile(_A + r"[^:;]*?에 (?P<d>[^:;]+?)[이가] 있어요"), "allergy", CONFIRMED, "{d} 들어 있음", "허가정보"),
     (re.compile(_A + r"(?P<d>[^:;]+?)[이가] 들어 있는 약이에요"), "allergy", CONFIRMED, "{d} 들어 있음", "약 이름"),
+    # 같은 처방의 다른 약이 허가 원문·검수 문서의 병용 금기에 적힌 것 (combination_notice.REASON). 코드가 찾은 금기라
+    # LLM 이유로 두면 80자를 맞출 때 먼저 빠졌다 (#166 리뷰)
+    (
+        re.compile(r"^(?:함께 처방된 약과 관련된 금기가|함께 처방된 약 금기$)"),
+        "combination",
+        CONFIRMED,
+        "함께 처방된 약 금기",
+        "허가정보",
+    ),
+    # 검수 문서의 쉬운 말 문장만 근거라 금기인지 모를 때 (combination_notice.REASON_CHECK): 확인 필요로 묶는다
+    (
+        re.compile(r"^(?:함께 처방된 약을 같이 먹여도 되는지|함께 처방된 약 확인$)"),
+        "combination",
+        NEEDS_CHECK,
+        "함께 처방된 약 같이 먹여도 되는지",
+        "검수 문서",
+    ),
     (re.compile(r"식약처 DUR에? ?(?P<l>\S+) 미만 연령 금기"), "age", CONFIRMED, "{l} 미만 연령 금기(DUR)", "DUR"),
     (re.compile(r"허가사항상 (?P<l>\S+) 미만"), "age", CONFIRMED, "{l} 미만 연령 금기(허가)", "허가정보"),
     (
@@ -116,7 +133,7 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] = (
     (re.compile(r"^아이 체중·나이에 맞는 1회 용량인지"), "dosing", NEEDS_CHECK, "체중·나이별 1회 용량", "처방"),
 )
 # 머리말 대상이 없는 유형 (괄호 근거만 쓴다)
-_NO_SUBJECT = {"age", "dosing", "reference", "product", "storage"}
+_NO_SUBJECT = {"age", "dosing", "reference", "product", "storage", "combination"}
 # 80자가 모자랄 때 차례로 쓸 짧은 근거·제목
 _SHORT_DETAIL = {
     "먹이는 간격·하루 최대 횟수": "간격·최대 횟수",
@@ -128,6 +145,8 @@ _SHORT_DETAIL = {
     "복약 설명 재확인": "복약 설명",
     "식약처 원문 요약": "원문 요약",
     "체중·나이별 1회 용량": "1회 용량",
+    "함께 처방된 약 금기": "병용 금기",
+    "함께 처방된 약 같이 먹여도 되는지": "함께 먹는 약",
 }
 SEP_GROUP = " / "
 GUIDE_LLM_FAILED_REASON = "자동 설명을 만들지 못했어요"  # chat.bot.GUIDE_LLM_FAILED_REASON과 같은 글자

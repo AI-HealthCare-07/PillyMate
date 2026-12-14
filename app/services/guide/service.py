@@ -24,6 +24,7 @@ from app.services.guide import sentence_guard as sg
 from app.services.guide.allergy_class_label import CLASS_UNCHECKED_WHY, apply_label_followups
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.combination_notice import REASON as COMBINATION_REASON
+from app.services.guide.combination_notice import REASON_CHECK as COMBINATION_CHECK_REASON
 from app.services.guide.combination_notice import apply_prescribed_combinations
 from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.final_guards import apply_final_guards
@@ -424,7 +425,8 @@ def generate_guide(
     guide = apply_label_followups(guide, set(code_cautions), allergies, meds, prescription)
     # 함께 처방된 약이 허가 원문의 병용 금기에 적혀 있으면 어떤 조합인지 두 카드에 알린다 (combination_notice)
     combined = apply_prescribed_combinations(guide, meds, set(code_cautions) | set(dur_alerts) | set(label_taboos))
-    guide = require_pharmacist_check(guide, set(combined), COMBINATION_REASON)
+    for reason in (COMBINATION_REASON, COMBINATION_CHECK_REASON):  # 금기 근거 / 같이 먹여도 되는지 확인
+        guide = require_pharmacist_check(guide, {m for m, r in combined.items() if r == reason}, reason)
     # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     guide = finalize_pharmacist_reasons(fix_internal_field_names(guide))
     guide = fix_external_wording(guide)

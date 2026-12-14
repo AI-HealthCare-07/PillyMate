@@ -17,6 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.services.guide import taboo_notice as tn
+from app.services.guide.polite_ending import polite
 
 # 앞 문장을 가리켜야 뜻이 통하는 문장 첫머리
 REFERS_BACK = re.compile(
@@ -87,23 +88,8 @@ def grounded(clause: str, official: str) -> bool:
 
 
 def _polite(stem: str) -> str | None:
-    """'…물과 함께 먹' → '…물과 함께 먹어요'. 규칙대로 바꿀 수 없으면 None (지어내지 않음)."""
-    if stem.endswith("말"):
-        return stem[:-1] + "마세요"
-    if stem.endswith("바르"):
-        return stem[:-2] + "발라요"
-    code = ord(stem[-1]) - 0xAC00 if stem else -1
-    if not 0 <= code < 11172 or stem[-1] == "르":
-        return None
-    lead, vowel, final = code // 588, code % 588 // 28, code % 28
-    if final:
-        return stem + ("아요" if vowel in (0, 8) else "어요")
-    if stem[-1] == "하":
-        return stem[:-1] + "해요"
-    if stem[-1] == "주":
-        return stem + "세요"
-    joined = {20: 6, 8: 9, 13: 14, 0: 0, 4: 4, 1: 1, 5: 5, 6: 6}.get(vowel)  # ㅣ→ㅕ, ㅗ→ㅘ, ㅜ→ㅝ
-    return None if joined is None else stem[:-1] + chr(0xAC00 + lead * 588 + joined * 28) + "요"
+    """'…물과 함께 먹' → '…물과 함께 먹어요'. 불규칙 용언('붓' → '부어요')까지 polite_ending이 맡는다."""
+    return polite(stem)
 
 
 def keep_clauses(sentence: str, bad: Callable[[str], bool], official: str) -> str:
