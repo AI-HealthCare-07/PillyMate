@@ -188,3 +188,21 @@ def test_header_of_another_item_is_not_borrowed():
     text = "3) 이 약을 1일 400 mg 이상 투여받는 환자에서 다음의 약을 투여받고 있는 환자: - 테르페나딘 4) 에르고타민을 투여받고 있는 환자"
     quote, ask, _ = cn.find(text, {"에르고타민"}, "ORAL")
     assert "400" not in quote and ask == cn.ASK
+
+
+# ------------------------------------------------------------ 6. '쇽크' (허가 원문 표기)
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("쇽크", "쇼크"),
+        ("쇽", "쇼크"),
+        ("쇼크", "쇼크"),
+        ("쇽크가 나타나면", "쇼크가 나타나면"),
+        ("쇽크 증상", "쇼크 증상"),
+        ("쇽이 나타나면", "쇼크가 나타나면"),
+        ("심계항진, 쇽크(순환부전), 혈관확장", "심계항진, 쇼크(순환부전), 혈관확장"),
+    ],
+)
+def test_shock_spelling_with_extra_k(before, after):
+    # 'ㅋ'을 받침과 '크'로 두 번 적은 원문 표기: '쇽'만 바꾸면 '쇼크 크'가 됐다
+    assert fg.gloss(before) == after

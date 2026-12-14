@@ -473,7 +473,7 @@ PLAIN_TERMS: tuple[tuple[re.Pattern[str], str, str, str | None], ...] = (
     # '병용투여중인'·'병용 투여하는'처럼 뒤에 투여·사용·복용이 붙으면 그 말까지 한 번에 바꾼다 ('함께 사용 투여중인' 같은 겹친 말 방지)
     (re.compile(r"(?<![가-힣])병용\s*(?:투여|사용|복용)"), "함께 사용", "replace", None),
     (re.compile(r"(?<![가-힣])병용"), "함께 사용", "replace", None),
-    (re.compile(r"(?<![가-힣])쇽"), "쇼크", "replace", None),
+    (re.compile(r"(?<![가-힣])쇽크?"), "쇼크", "replace", None),
     (re.compile(r"구갈"), "입이 마르는 증상", "replace", "입마름"),
     (re.compile(r"(?<![가-힣])오심"), "메스꺼움", "replace", None),
     (re.compile(r"소양(?:증|감)"), "가려움", "replace", None),
