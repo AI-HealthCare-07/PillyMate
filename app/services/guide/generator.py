@@ -649,7 +649,15 @@ def ingredient_classes(ingredient: str | None, ingredient_to_class: Mapping[str,
 
 # 숫자가 고정된 일반 간격 문장 → 해당 약 계열. 처방 용법에 간격이 있으면 이 문장은 붙이지 않는다.
 INTERVAL_TIP_CLASS = {"apap.interval": "antipyretic_apap", "ibu.interval": "antipyretic_ibu"}
-DISEASE_GROUPS = {"cold_bronchitis", "otitis_sinusitis", "enteritis", "dermatitis", "conjunctivitis", "asthma_rhinitis"}
+DISEASE_GROUPS = {
+    "cold_bronchitis",
+    "otitis_sinusitis",
+    "enteritis",
+    "dermatitis",
+    "conjunctivitis",
+    "asthma_rhinitis",
+    "hfmd",
+}
 GROUP_KO = {
     "cold_bronchitis": "감기·기관지염",
     "otitis_sinusitis": "중이염·부비동염",
@@ -657,6 +665,7 @@ GROUP_KO = {
     "dermatitis": "아토피·피부염",
     "conjunctivitis": "결막염",
     "asthma_rhinitis": "천식·알레르기비염",
+    "hfmd": "수족구병",
     "other": "기타",
 }
 VERB_BY_FORM = {
@@ -690,6 +699,7 @@ def age_band(m: int) -> str:
 CLASS_KO = {
     "antipyretic_apap": "해열제",
     "antipyretic_ibu": "해열제",
+    "antipyretic_dexibu": "해열제",
     "antibiotic": "항생제",
     "probiotic": "정장제",
     "antidiarrheal": "지사제",
@@ -948,6 +958,7 @@ def assemble(  # noqa: C901
     meds_out: list[dict] = []
     med_classes: dict[str, list[str]] = {}
     rx_interval: dict[str, bool] = {}  # 약 계열 → 그 계열 약 모두 처방 용법에 간격이 있는지
+    rx_as_needed: dict[str, bool] = {}  # 약 계열 → 그 계열 약 중 필요할 때 먹는 처방이 있는지
     for m in medications:
         x = by_id.get(m["medication_id"])
         need = (x.pharmacist_check_needed if x else True) or m["medication_id"] in rule_flags
@@ -979,6 +990,7 @@ def assemble(  # noqa: C901
         for cls in ingredient_classes(m.get("ingredient"), tips["ingredient_to_class"]):
             med_classes.setdefault(cls, []).append(_short(m["name"], 12))
             rx_interval[cls] = rx_interval.get(cls, True) and has_gap
+            rx_as_needed[cls] = rx_as_needed.get(cls, False) or bool(m.get("as_needed"))
         if m.get("has_pharmacy_info"):
             use("PHARMACY_BAG", "약 설명")
 
@@ -988,13 +1000,21 @@ def assemble(  # noqa: C901
     def add_tip(item: dict, src_purpose: str = "약 계열 팁") -> None:
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
-        if item["id"] not in seen and item.get("source") != "TODO_SOURCE" and not item.get("disabled"):
-            seen.add(item["id"])
+        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만
+        if item["id"] in seen or item["text"] in seen:
+            return
+        if item.get("source") != "TODO_SOURCE" and not item.get("disabled"):
+            seen.update((item["id"], item["text"]))
             with_med.append({"template_item_id": item["id"], "text": item["text"]})
             use(item["source"], src_purpose, item.get("needs_review", False))
 
     for cls in med_classes:
         for item in tips["classes"].get(cls, []):
+            # 하루 최대 횟수가 든 해열제 문장(apap·ibu.interval, dexibu.max)은 필요할 때 먹는 처방에만.
+            # 정해진 횟수(하루 3번)로 먹는 처방에 붙으면 상한까지 먹여도 된다고 읽힐 수 있다 (#159 리뷰).
+            # 정해진 처방은 복용법 칸의 처방 숫자를 따른다.
+            if item.get("only_as_needed") and not rx_as_needed.get(cls):
+                continue
             add_tip(item)
     if any(m.get("dosage_form") in FORM_IS_LIQUID for m in medications):
         for item in tips["dosage_form_tips"]["liquid"]:

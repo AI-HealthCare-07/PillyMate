@@ -1,4 +1,4 @@
-"""병별 위험 신호(DATA-REF-008): 폐렴·세기관지염·크룹·중이염·장염 아이에게 그 병의 위험 신호가 붙는지.
+"""병별 위험 신호(DATA-REF-008): 폐렴·세기관지염·크룹·중이염·장염·천식·결막염·아토피피부염 아이에게 그 병의 위험 신호가 붙는지.
 
 - 문장은 표에서 그대로 복사하고, 출처 없는 팀 제안(TODO_SOURCE)은 가이드에 나오지 않는다.
 - 병은 보호자 입력 병명과 처방전 질병분류기호로만 찾는다 (약 이름으로 추측하지 않음).
@@ -101,6 +101,10 @@ def test_llm_output_has_no_warning_field():
         ("중이염, 장염", None, 40, ["otitis", "enteritis"]),
         ("노로바이러스", None, 40, ["enteritis"]),
         ("감기", "J069", 40, []),
+        ("천식", None, 60, ["asthma"]),
+        ("알레르기 결막염", None, 60, ["conjunctivitis"]),  # 결막염이면 감염성이 아니어도 시력 신호는 붙인다
+        ("아토피피부염", "L209", 60, ["atopic_dermatitis"]),
+        ("알레르기 비염", "J304", 60, []),
         (None, None, 40, []),
     ],
 )
@@ -168,7 +172,7 @@ def test_template_words_all_find_the_moved_disease(template: str, disease: str):
     assert missing == []
 
 
-@pytest.mark.parametrize("name", ["설사", "토해요"])
+@pytest.mark.parametrize("name", ["설사", "토해요", "구토"])
 def test_symptom_words_still_get_dehydration_sentence(name: str):
     guide = _guide(name)
     assert _text("enteritis", "ent.severe_dehyd") in guide["warning_signs"]["see_doctor"]
@@ -284,10 +288,11 @@ def test_warning_signs_do_not_depend_on_llm_picks_or_symptoms(name: str | None, 
 
 
 def test_kdca_see_doctor_pick_is_extra_not_the_warning_card():
-    # 병명 없이 질병분류기호만 있으면(J30) 질병관리청 원문 후보를 쓰고, 그 후보에 see_doctor가 있다.
-    # LLM이 1개를 골라도 생활 안내에만 들어가고, 위험 신호 카드는 고르지 않았을 때와 같다
-    picked = _guide_with(None, "J30", "콧물이 나요", _llm_picks(True), "2023-06-01")
-    none = _guide_with(None, "J30", "콧물이 나요", _llm_picks(False), "2023-06-01")
+    # 병명 없이 질병분류기호만 있으면(J300) 질병관리청 원문 후보를 쓰고, 그 후보에 see_doctor가 있다.
+    # LLM이 1개를 골라도 생활 안내에만 들어가고, 위험 신호 카드는 고르지 않았을 때와 같다.
+    # J30은 쉬운 병명('알레르기 비염')으로 천식·비염 템플릿을 쓰므로, 쉬운 병명을 물려받지 않는 J300으로 원문 길을 본다
+    picked = _guide_with(None, "J300", "콧물이 나요", _llm_picks(True), "2023-06-01")
+    none = _guide_with(None, "J300", "콧물이 나요", _llm_picks(False), "2023-06-01")
     assert picked["home_care"]["template_id"].startswith("KDCA-")
     life = {s["key"]: s["items"] for s in picked["home_care"]["sections"]}
     assert len(life.get("see_doctor", [])) == 1

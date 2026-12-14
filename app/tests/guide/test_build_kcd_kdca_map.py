@@ -175,7 +175,8 @@ def test_name_only_in_body_is_broader():
             {"폐렴", "바이러스폐렴", "달리분류되지않은바이러스폐렴"},
         ),
         (("아토피 피부염",), {"피부염", "아토피피부염"}),
-        (("복부 및 골반 통증",), {"복부통증", "골반통증", "통증"}),  # '복부'만 떼지 않는다
+        (("복부 및 골반 통증",), {"복부통증", "골반통증"}),  # '복부'만 떼지 않고, '통증'만으로도 찾지 않는다
+        (("눈꺼풀의 기타 염증",), {"눈꺼풀의기타염증"}),  # '염증'은 어느 병에나 붙는 머리말
         (("구역 및 구토",), {"구역", "구토"}),
         (("감기(급성 상기도 감염)",), {"감기"}),  # 괄호 너머로 잇지 않는다 ("감염"은 STOP_WORDS)
     ],
@@ -211,7 +212,15 @@ def test_title_with_other_body_part_is_other_disease():
     d = b.judge("R10", "복통", "복부 및 골반 통증", [(5708, "귀의 통증 및 분비물")], bodies)
 
     assert d.entry["match"] == "none"
-    assert "'귀의'" in d.reviews[0].reject
+    assert "병명이 없어요" in d.reviews[0].reject  # '통증'만으로는 같은 병을 찾지 않는다
+
+
+def test_generic_head_word_does_not_make_the_same_disease():
+    # 12-11 소아 다빈도 초안: H01 '눈꺼풀의 기타 염증'이 「질염」 개요의 '염증은 …' 문장으로 같은 병이 됐다
+    bodies = {"5960": body("질염", 개요="염증은 몸을 보호하는 과정입니다. 아기에게도 생길 수 있습니다.", 요약문=HOME)}
+    assert b.candidates(("", "눈꺼풀의 기타 염증"), {5960: "질염"}) == []
+    d = b.judge("H01", "", "눈꺼풀의 기타 염증", [(5960, "질염")], bodies)
+    assert d.entry["match"] == "none"
 
 
 @pytest.mark.parametrize(

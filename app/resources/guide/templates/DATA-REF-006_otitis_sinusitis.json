@@ -80,22 +80,6 @@
       ]
     },
     {
-      "key": "rest_sleep",
-      "title": "쉬기·잠",
-      "items": [
-        {
-          "id": "om.bottle.sleep",
-          "text": "젖병을 문 채로 잠들지 않게 해 주세요.",
-          "only_for": "otitis",
-          "source": "TODO_SOURCE",
-          "needs_review": false,
-          "max_months": 35,
-          "source_check": "removed",
-          "disabled": true
-        }
-      ]
-    },
-    {
       "key": "home_environment",
       "title": "집 안 환경",
       "items": [
@@ -138,22 +122,27 @@
           "source_check": "verified"
         }
       ]
+    }
+  ],
+  "_removed_unverified": [
+    {
+      "id": "om.bottle.sleep",
+      "text": "젖병을 문 채로 잠들지 않게 해 주세요.",
+      "only_for": "otitis",
+      "source": "TODO_SOURCE",
+      "needs_review": false,
+      "max_months": 35,
+      "source_check": "removed",
+      "note": "질병관리청 「중이염」에는 '젖병을 꼭 사용하여야 한다면 수유 중에 아기를 눕히지 않습니다'만 있고 '문 채로 잠들기'는 없다. 같은 근거는 om.bottle.position(먹기)에 이미 있음 (2026-12-11 재확인)"
     },
     {
-      "key": "daycare_outing",
-      "title": "등원·외출",
-      "title_by_band": {"학령기": "등교·외출", "청소년": "등교·외출"},
-      "items": [
-        {
-          "id": "om.daycare",
-          "text": "(등원 기준 문장 - 출처 확보 후 작성)",
-          "only_for": "otitis",
-          "source": "TODO_SOURCE",
-          "needs_review": true,
-          "disabled": true,
-          "source_check": "removed"
-        }
-      ]
+      "id": "om.daycare",
+      "text": "(등원 기준 문장 - 출처 확보 후 작성)",
+      "only_for": "otitis",
+      "source": "TODO_SOURCE",
+      "needs_review": true,
+      "source_check": "removed",
+      "note": "질병관리청 「중이염」은 어린이집·유치원 단체생활을 발병 위험 요인으로만 설명하고 등원 기준은 없다. 교육부 학교 감염병 매뉴얼(유치원용·초중고용) 표 3-2·3-3에도 중이염은 없다 (2026-12-11 재확인)"
     }
   ],
   "_moved_warning_signs": "중이염 위험 신호(om.ear_discharge 등)는 DATA-REF-008_disease_warning_signs.json의 otitis로 옮김 (병명·질병분류기호로 따로 붙음)",
