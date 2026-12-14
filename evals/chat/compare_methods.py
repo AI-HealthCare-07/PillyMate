@@ -8,6 +8,8 @@
     uv run --no-sync --env-file .env python -m evals.chat.compare_methods --models e5,openai
     # + ⑨ Kiwi + e5 → 리랭커 (e5 필요. 처음 한 번은 리랭커 모델을 받는다: bge 약 2.3GB, bge-int8 약 0.6GB)
     uv run --no-sync --env-file .env python -m evals.chat.compare_methods --models e5 --rerank bge,bge-int8
+    # 리랭커가 느리면 CPU 스레드를 늘린다 (기본 1)
+    uv run --no-sync --env-file .env python -m evals.chat.compare_methods --models e5 --rerank bge-int8 --threads 4
 
 방법 (rag.retrieve와 같은 계산)
 - BM25: rag.search (점수 MIN_SCORE 이상, 위에서 3개). 자르기만 bigram / kiwi로 바꾼다.
@@ -144,14 +146,15 @@ def rerank_picks(c: Case, key: str, t: float) -> list[Passage]:
     return [p for s, p in c.vector[f"rerank-{key}"] if s >= t][:TOP_K]
 
 
-def make_reranker(model_name: str) -> Any:
+def make_reranker(model_name: str, threads: int = 1) -> Any:
     """(질문, 문단 글 목록) → 0~1 점수 목록. fastembed는 날 점수(logit)를 주므로 시그모이드로 바꾼다.
-    threads=1: 벡터 모델과 같이 CPU 스레드를 하나로 둔다 (#131 Bus Error)."""
+    threads: CPU 스레드 수. 기본 1은 벡터 모델과 같다 (#131 Bus Error는 torch로 돌릴 때였고, 이건 ONNX라 늘려 볼 수 있다).
+    인텔 맥북 에어에서 1스레드로 bge 원본(2.3GB)은 610쌍에 수십 분 이상 걸렸다 (2026-12-14)."""
     import math
 
     from fastembed.rerank.cross_encoder import TextCrossEncoder  # rag 그룹이 있을 때만 (torch 없이 ONNX)
 
-    model = TextCrossEncoder(model_name=model_name, threads=1)
+    model = TextCrossEncoder(model_name=model_name, threads=threads)
 
     def score_texts(question: str, texts: list[str]) -> list[float]:
         return [1 / (1 + math.exp(-x)) for x in model.rerank(question, texts)]
@@ -200,7 +203,9 @@ def by_set(cases: list[Case], pick: Any) -> dict[str, dict[str, Any]]:
     return {k: score(g, {c.id: pick(c) for c in g}) for k, g in groups.items() if g}
 
 
-def run(models: list[str], rerankers: list[str] | None = None, reranker_factory: Any = None) -> dict[str, Any]:
+def run(
+    models: list[str], rerankers: list[str] | None = None, reranker_factory: Any = None, threads: int = 1
+) -> dict[str, Any]:
     """BM25 두 가지 + 모델마다 벡터 1 · 하이브리드 2 (+ 리랭커마다 1). 벡터·하이브리드·리랭커의 기준값은 dev 질문으로만 고르고,
     holdout 질문은 그 기준값 그대로 채점한다 (고른 질문에만 맞춘 결과인지 확인).
     reranker_factory: 모델 이름 → 점수 함수 (테스트에서 가짜를 넣는다. 기본 make_reranker)."""
@@ -274,7 +279,7 @@ def run(models: list[str], rerankers: list[str] | None = None, reranker_factory:
 
     for key in rerankers or []:
         tok, base = RERANK_BASE
-        scorer = (reranker_factory or make_reranker)(RERANKERS[key])
+        scorer = (reranker_factory or make_reranker)(RERANKERS[key], threads)
         scorer("준비", ["준비"])  # 처음 한 번 모델을 불러온다. 질문당 시간에 넣지 않으려고 먼저 부른다
         started = time.perf_counter()
         for c in cases:
@@ -284,7 +289,11 @@ def run(models: list[str], rerankers: list[str] | None = None, reranker_factory:
             scores = scorer(c.question, [passage_text(p) for p in candidates]) if candidates else []
             c.vector[f"rerank-{key}"] = sorted(zip(scores, candidates, strict=True), key=lambda x: -x[0])
         ms = (time.perf_counter() - started) * 1000 / len(cases)
-        out["timing"][f"rerank-{key}"] = {"candidates": RERANK_CANDIDATES, "ms_per_question": round(ms, 1)}
+        out["timing"][f"rerank-{key}"] = {
+            "candidates": RERANK_CANDIDATES,
+            "threads": threads,
+            "ms_per_question": round(ms, 1),
+        }
         out["separation"][f"rerank-{key}"] = {
             k: separation(g, f"rerank-{key}") for k, g in (("dev", dev), ("all", cases))
         }
@@ -366,6 +375,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--models", default="", help="벡터 모델: e5, openai (쉼표로). 비우면 BM25 두 가지만")
     parser.add_argument("--rerank", default="", help="리랭커: bge, bge-int8 (쉼표로). --models에 e5가 있어야 한다")
+    parser.add_argument(
+        "--threads", type=int, default=1, help="리랭커 CPU 스레드 수 (기본 1). 맥 코어 수까지 늘리면 빨라진다"
+    )
     args = parser.parse_args()
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     rerankers = [m.strip() for m in args.rerank.split(",") if m.strip()]
@@ -377,7 +389,9 @@ def main() -> int:
             parser.error(f"모르는 리랭커: {m} (bge, bge-int8 중에서)")
     if rerankers and RERANK_BASE[1] not in models:
         parser.error("리랭커는 Kiwi + e5 하이브리드 후보를 다시 채점해요. --models에 e5를 넣어 주세요")
-    out = run(models, rerankers)
+    if args.threads < 1:
+        parser.error("--threads는 1 이상이어야 해요")
+    out = run(models, rerankers, threads=args.threads)
     OUT_DIR.mkdir(exist_ok=True)
     suffix = "_".join(["bm25", *models, *(f"rerank-{r}" for r in rerankers)])
     (OUT_DIR / f"compare_methods_{suffix}.json").write_text(

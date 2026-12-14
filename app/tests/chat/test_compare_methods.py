@@ -67,7 +67,7 @@ def test_run_with_fake_embedding_produces_all_methods(monkeypatch):
     assert out["timing"]["e5"]["passages"] > 0
 
 
-def fake_reranker(model_name):
+def fake_reranker(model_name, threads=1):
     """질문과 겹치는 글자 묶음 비율을 0~1 점수로 (진짜 리랭커 대신)."""
     from app.services.chat.rag import _grams
 
@@ -82,7 +82,14 @@ def test_run_with_fake_reranker_rescores_kiwi_e5_candidates(monkeypatch):
     store = memory_store(GramEmbedder())
     monkeypatch.setattr(vector_store, "open_store", lambda embedder=None, path=None: store)
     monkeypatch.setattr(vector_store, "make_embedder", lambda name: None)
-    out = cm.run(["e5"], ["bge"], reranker_factory=fake_reranker)
+    seen = []
+
+    def factory(model_name, threads):
+        seen.append(threads)
+        return fake_reranker(model_name, threads)
+
+    out = cm.run(["e5"], ["bge"], reranker_factory=factory, threads=4)
+    assert seen == [4] and out["timing"]["rerank-bge"]["threads"] == 4
     rr = out["methods"][-1]
     assert rr["name"] == "하이브리드 (BM25 + Kiwi) + e5-small → 리랭커 bge-reranker-v2-m3"
     assert rr["kind"] == "rerank" and 0.0 <= rr["threshold"] <= 1.0
@@ -99,3 +106,10 @@ def test_rerank_needs_e5(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cm.main()
     assert "e5" in capsys.readouterr().err
+
+
+def test_threads_must_be_positive(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["compare_methods", "--models", "e5", "--rerank", "bge", "--threads", "0"])
+    with pytest.raises(SystemExit):
+        cm.main()
+    assert "--threads" in capsys.readouterr().err
