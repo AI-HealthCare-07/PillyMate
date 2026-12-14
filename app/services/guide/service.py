@@ -345,7 +345,8 @@ def generate_guide(
         prescription=prescription,
         medications=meds,
         references=references,
-        disease_group=groups[0] if groups else "other",  # 1차: 처음 나온 질환군 1개. 여러 개 함께 보여 주기는 다음 단계
+        disease_group=groups[0] if groups else "other",
+        disease_groups=groups,
         rule_flags=rule_flags,
         record=record if record is not None else record_of(prescription),
         llm_label=llm_label,

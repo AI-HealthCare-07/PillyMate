@@ -363,3 +363,21 @@ def test_guide_without_weight() -> None:
     assert guide["status"] == "ok"
     weight = next(p for p in guide["basis"]["personalization"] if p["factor"] == "체중")
     assert weight["value"] == "입력 안 됨"
+
+
+def test_multiple_disease_groups_merge_home_care_sections() -> None:
+    child = {"birth_date": "2022-05-01", "weight_kg": 16.0, "allergies": ""}
+    rx = {
+        "prescription_id": 99,
+        "prescription_date": "2026-12-01",
+        "diagnosis_user_input": "감기, 중이염",
+        "symptom_notes": "기침, 귀 통증",
+    }
+    meds = [{"medication_id": 1, "name": "아목시실린시럽", "route": "ORAL", "dosage_form": "SYRUP"}]
+
+    guide = generate_guide(child, rx, meds, references={1: "효능: 세균 감염 치료"}, call_llm=lambda s, u: "{}")
+    item_ids = {i["template_item_id"] for sec in guide["home_care"]["sections"] for i in sec["items"]}
+
+    assert guide["disease_group"] == "cold_bronchitis"
+    assert any(i.startswith("cold.") for i in item_ids)
+    assert any(i.startswith("om.") for i in item_ids)

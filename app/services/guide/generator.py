@@ -170,6 +170,60 @@ def narrow_template(tpl: dict, conditions: set[str]) -> dict:
     return {**tpl, "sections": sections, "extra_warning_signs": warnings}
 
 
+def merge_home_care_templates(groups: list[str], prescription: dict) -> dict:
+    """여러 질환군(예: 감기 + 중이염)의 생활 안내 템플릿을 병합하고 중복 문장을 뺀다."""
+    conds = conditions_of(prescription)
+    tpls = [
+        narrow_template(load(f"DATA-REF-006_{g}.json"), conds)
+        for g in groups
+        if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
+    ]
+    if not tpls:
+        return {"template_id": "none", "sections": []}
+    if len(tpls) == 1:
+        return tpls[0]
+
+    sections: dict[str, dict] = {}
+    seen_ids: set[str] = set()
+    seen_texts: set[str] = set()
+    for tpl in tpls:
+        for sec in tpl.get("sections", []):
+            target = sections.setdefault(
+                sec["key"],
+                {k: v for k, v in sec.items() if k != "items"} | {"items": []},
+            )
+            if sec.get("course_note"):
+                target["course_note"] = True
+            for it in sec.get("items", []):
+                norm = re.sub(r"\s+", "", it["text"])
+                if it["id"] in seen_ids or norm in seen_texts:
+                    continue
+                seen_ids.add(it["id"])
+                seen_texts.add(norm)
+                target["items"].append(it)
+
+    extra_warnings: dict[str, list[dict]] = {"go_to_er": [], "see_doctor": []}
+    for k in extra_warnings:
+        w_seen: set[str] = set()
+        for tpl in tpls:
+            for w in tpl.get("extra_warning_signs", {}).get(k, []):
+                if w["id"] not in w_seen:
+                    w_seen.add(w["id"])
+                    extra_warnings[k].append(w)
+
+    sources: dict[str, dict] = {}
+    for tpl in tpls:
+        sources.update(tpl.get("sources", {}))
+
+    return {
+        "template_id": "+".join(t["template_id"] for t in tpls),
+        "review_status": tpls[0].get("review_status"),
+        "sections": list(sections.values()),
+        "extra_warning_signs": extra_warnings,
+        "sources": sources,
+    }
+
+
 def age_text(m: int) -> str:
     return f"생후 {m}개월" if m < 24 else (f"{m // 12}세" + (f" {m % 12}개월" if m % 12 else ""))
 
@@ -735,7 +789,7 @@ def as_check(action: str) -> str:
 
 
 def pick_focus_points(
-    group: str,
+    group: str | list[str],
     age_m: int,
     med_classes: dict[str, list[str]],
     symptoms: str,
@@ -748,9 +802,16 @@ def pick_focus_points(
     common_only_if_relevant: 공통 항목은 처방 약 계열·입력 증상이 맞을 때만 쓴다.
     질병관리청 원문 생활 안내가 있는 병(다래끼 등)에 열 자료의 관찰 문장('축 늘어지는지')이 끼던 문제 (앱 테스트 12-02).
     """
-    groups = focus_tpl.get("groups", {})
-    own = [(it, False) for it in groups.get(group, [])]
-    common = [(it, True) for it in groups.get("common", [])]
+    groups_map = focus_tpl.get("groups", {})
+    target_groups = [group] if isinstance(group, str) else group
+    own: list[tuple[dict, bool]] = []
+    seen_own: set[str] = set()
+    for g in target_groups:
+        for it in groups_map.get(g, []):
+            if it["id"] not in seen_own:
+                seen_own.add(it["id"])
+                own.append((it, False))
+    common = [(it, True) for it in groups_map.get("common", [])]
     scored = []
     for idx, (it, is_common) in enumerate(own + common):
         if not usable(it, age_m):
@@ -768,10 +829,11 @@ def pick_focus_points(
         if not reasons:
             if is_common and common_only_if_relevant:
                 continue
+            primary_group = target_groups[0] if target_groups else "other"
             reasons.append(
                 "모든 아이에게 공통으로 안내하는 항목이에요"
                 if is_common
-                else f"{GROUP_KO.get(group, group)} 관리 수칙에 있는 항목이에요"
+                else f"{GROUP_KO.get(primary_group, primary_group)} 관리 수칙에 있는 항목이에요"
             )
         scored.append((score, it, " · ".join(reasons)))
     scored.sort(key=lambda x: -x[0])
@@ -918,6 +980,7 @@ def assemble(  # noqa: C901
     rule_flags: dict[int, str] | None = None,
     record: dict | None = None,
     llm_label: str = "LLM",
+    disease_groups: list[str] | None = None,
 ) -> dict:
     """LLM 결과와 DB·템플릿을 합쳐 guide_content(JSON Schema v0.3)를 만든다. llm=None이면 fallback."""
     common, tips = load("DATA-REF-006_common.json"), load("DATA-REF-007_med_tips.json")
@@ -1263,24 +1326,19 @@ def generate(
     retries: int = 1,
     record: dict | None = None,
     llm_label: str = "LLM",
+    disease_groups: list[str] | None = None,
 ) -> dict:
-    """가이드 1건 생성. 동기 함수이므로 FastAPI에서는 anyio.to_thread.run_sync로 부른다.
-
-    call_llm(system, user) -> str(JSON) 또는 dict. 실서비스는 llm_client.call_haiku를 넣는다.
-    LLM 호출이 실패하거나 답이 형식에 맞지 않으면 retries번 다시 시도하고, 그래도 안 되면 fallback 가이드를 돌려준다.
-
-    child: 자녀 프로필(birth_date 포함). 나이는 prescription["prescription_date"](처방일, 없으면 오늘) 기준으로 다시 계산한다.
-    medications·rule_flags·references·record: merge_documents() 결과 (S-04에서 보호자가 확정한 것).
-    llm_label: 가이드의 '검증 정보'에 적을 생성 방식 (예: "Claude Haiku (claude-haiku-5-5)").
-    """
     child = prepare_child(child, prescription.get("prescription_date"))
-    if disease_group not in DISEASE_GROUPS or not (TEMPLATE_DIR / f"DATA-REF-006_{disease_group}.json").exists():
+    active_groups = [
+        g for g in (disease_groups or [disease_group])
+        if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
+    ]
+    if not active_groups:
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
-    if disease_group == "other":
-        # 템플릿이 없으면 처방 질병분류기호로 질병관리청 원문 생활 안내 후보를 만든다. 문서가 없으면 공통 안내만 쓴다.
         tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
     else:
-        tpl = narrow_template(load(f"DATA-REF-006_{disease_group}.json"), conditions_of(prescription))
+        disease_group = active_groups[0]
+        tpl = merge_home_care_templates(active_groups, prescription)
     user = build_context(child, prescription, medications, references, tpl)
     ids = {m["medication_id"] for m in medications}
     out: LLMGuideOutput | None = None
@@ -1298,7 +1356,16 @@ def generate(
     if out is None:
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
         if str(tpl.get("template_id") or "").startswith("KDCA-"):
-            # 질병관리청 원문 후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있다 (구내염 니스타틴, 독감 코데인).
-            # LLM이 고르지 않으면 후보를 앞에서부터 그대로 쓰게 되므로, fallback에서는 원문을 빼고 공통 안내만 쓴다 (PR #78 리뷰).
             tpl = {"template_id": "none", "sections": []}
-    return assemble(child, prescription, medications, out, disease_group, tpl, rule_flags, record, llm_label)
+    return assemble(
+        child,
+        prescription,
+        medications,
+        out,
+        disease_group,
+        tpl,
+        rule_flags,
+        record,
+        llm_label,
+        disease_groups=active_groups or None,
+    )
