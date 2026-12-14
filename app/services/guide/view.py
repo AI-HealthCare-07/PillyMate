@@ -145,6 +145,7 @@ def _unique(texts: list[str]) -> list[str]:
             out.append(t)
     return out
 
+
 # 청소년(13세 이상)은 본인이 읽고 실천하므로 보호자 대리 어조('먹이세요', '해 주세요')를 본인 어조로 바꾼다.
 # 단, 질병관리청 원문 인용(kdca.*)은 공공누리 제4유형(변경금지)이라 건드리지 않는다.
 TEEN_GUIDE_WORDS = [
@@ -173,6 +174,7 @@ def for_teen_guide(text: str) -> str:
 
 def _is_teen(guide: dict) -> bool:
     return (guide.get("child") or {}).get("age_band") == "청소년"
+
 
 def build_life(guide: dict) -> list[str]:
     """생활 습관: 집에서 돌보기 → 관리 포인트 행동 순서로, 겹치지 않게 MAX_LIFE개까지."""
@@ -308,7 +310,10 @@ def test_teen_guide_uses_self_care_tone_and_keeps_kdca_quote() -> None:
         },
         "focus_points": [],
         "with_this_medicine": [
-            {"template_item_id": "abx.finish", "text": "증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹이세요."}
+            {
+                "template_item_id": "abx.finish",
+                "text": "증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹이세요.",
+            }
         ],
     }
     view = to_view(guide)

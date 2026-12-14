@@ -589,6 +589,7 @@ def test_as_needed_limit_reason_alone_is_unchanged():
     pc = generate_guide(_CHILD, _RX, [_AS_NEEDED], call_llm=_as_needed_answer)["medications"][0]["pharmacist_check"]
     assert pc == {"needed": True, "reason": AS_NEEDED_LIMIT_REASON}
 
+
 def test_cough_water_tip_excluded_under_6_months() -> None:
     from app.services.guide.generator import assemble
 

@@ -1080,7 +1080,7 @@ def assemble(  # noqa: C901
     def add_tip(item: dict, src_purpose: str = "약 계열 팁") -> None:
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
-        
+
         # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만
         if item["id"] in seen or item["text"] in seen:
             return
@@ -1395,7 +1395,8 @@ def generate(
     """
     child = prepare_child(child, prescription.get("prescription_date"))
     active_groups = [
-        g for g in (disease_groups or [disease_group])
+        g
+        for g in (disease_groups or [disease_group])
         if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
     ]
     if not active_groups:
