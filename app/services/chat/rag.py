@@ -30,6 +30,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from app.core import config
@@ -316,7 +317,7 @@ def collect_passages(
         return []
 
 
-# ---------------------------------------------------------------- 찾기 (글자 바이그램 BM25)
+# ---------------------------------------------------------------- 찾기 (BM25: 바이그램 또는 Kiwi로 자르고 BM25로 점수)
 # 질문에 흔해서 점수를 흐리는 말 (바이그램으로 쪼개면 많은 문단에 걸린다)
 _STOP = re.compile(
     r"어떻게|해야|하나요|해요|돼요|되나요|인가요|있나요|먹여도|먹이면|먹였는데|알려|주세요|궁금|그런데|근데|혹시|우리|아이|애가|애기|괜찮"
@@ -324,16 +325,60 @@ _STOP = re.compile(
 
 
 def _grams(text: str) -> list[str]:
+    """바이그램: 기호·띄어쓰기를 지우고 글자를 두 개씩 밀면서 자른다 ("코 세척" → 코세, 세척)."""
     s = re.sub(r"[^0-9a-zA-Z가-힣]", "", text.lower())
     return [s[i : i + 2] for i in range(len(s) - 1)]
 
 
-def bm25_ranked(query: str, passages: list[Passage], min_score: float = MIN_SCORE) -> list[tuple[float, Passage]]:
-    """query와 비슷한 순서로 (BM25 점수, 문단) 전부. 점수 min_score 미만은 뺀다."""
-    q = Counter(_grams(_STOP.sub(" ", query)))
+# Kiwi로 자를 때 남기는 품사: 명사·동사·형용사 어간·어근·부사·외국어·숫자·한자.
+# 조사(J)·어미(E)·접사·문장부호는 뺀다 (여러 문단에 흔해서 점수만 흐린다).
+_KIWI_KEEP = ("NNG", "NNP", "NNB", "NR", "NP", "VV", "VA", "XR", "MAG", "SL", "SN", "SH")
+
+
+@cache
+def _kiwi() -> Any:
+    """Kiwi 한국어 분석기 (rag 의존성 그룹, kiwipiepy). 처음 한 번만 불러온다."""
+    from kiwipiepy import Kiwi
+
+    return Kiwi()
+
+
+def _kiwi_tokens(text: str) -> list[str]:
+    """Kiwi: 뜻이 있는 단위(형태소)로 자른다 ("집먼지진드기를" → 먼지, 진드기). 노션 가이드 4장 방식."""
+    return [t.form.lower() for t in _kiwi().tokenize(text) if t.tag.startswith(_KIWI_KEEP)]
+
+
+@cache
+def kiwi_available() -> bool:
+    """Kiwi(kiwipiepy)를 불러올 수 있는지. 서버 이미지(app/Dockerfile)는 app 그룹만 설치해서 rag 그룹의 Kiwi가 없을 수 있다.
+    없으면 한 번만 로그를 남긴다 (질문마다 다시 불러 보지 않는다)."""
+    try:
+        _kiwi()
+    except ImportError:
+        logger.warning("Kiwi(kiwipiepy)가 설치되지 않아 BM25를 바이그램으로 자릅니다 (CHAT_BM25_TOKENIZER=kiwi)")
+        return False
+    return True
+
+
+def tokenize(text: str, tokenizer: str | None = None) -> list[str]:
+    """BM25에 넣을 조각. tokenizer(기본 CHAT_BM25_TOKENIZER): bigram(글자 두 개씩) / kiwi(형태소).
+    kiwi인데 Kiwi가 설치되지 않았으면 바이그램으로 자른다. 질문과 문단을 같은 함수로 자르니 둘 다 바이그램이 되어 점수가 맞는다.
+    (#167 리뷰: 이 처리가 없으면 서버에서 질문마다 ModuleNotFoundError로 챗봇이 끝난다)"""
+    if (tokenizer or config.CHAT_BM25_TOKENIZER) == "kiwi" and kiwi_available():
+        return _kiwi_tokens(text)
+    return _grams(text)
+
+
+def bm25_ranked(
+    query: str, passages: list[Passage], min_score: float = MIN_SCORE, tokenizer: str | None = None
+) -> list[tuple[float, Passage]]:
+    """query와 비슷한 순서로 (BM25 점수, 문단) 전부. 점수 min_score 미만은 뺀다.
+
+    자르기(tokenizer)와 점수 매기기(BM25)는 따로다: 바이그램이든 Kiwi든 조각을 만든 뒤 같은 BM25 공식으로 점수를 준다."""
+    q = Counter(tokenize(_STOP.sub(" ", query), tokenizer))
     if not q or not passages:
         return []
-    docs = [Counter(_grams(f"{p.title} {p.section} {p.text}")) for p in passages]
+    docs = [Counter(tokenize(f"{p.title} {p.section} {p.text}", tokenizer)) for p in passages]
     n = len(docs)
     avg = sum(sum(d.values()) for d in docs) / n
     df = Counter(g for d in docs for g in d)
@@ -352,9 +397,11 @@ def bm25_ranked(query: str, passages: list[Passage], min_score: float = MIN_SCOR
     return scored
 
 
-def search(query: str, passages: list[Passage], k: int = TOP_K, min_score: float = MIN_SCORE) -> list[Passage]:
+def search(
+    query: str, passages: list[Passage], k: int = TOP_K, min_score: float = MIN_SCORE, tokenizer: str | None = None
+) -> list[Passage]:
     """BM25로 query와 가장 비슷한 문단 k개 (점수 min_score 이상). 문단이 없으면 빈 목록."""
-    return [p for _, p in bm25_ranked(query, passages, min_score)[:k]]
+    return [p for _, p in bm25_ranked(query, passages, min_score, tokenizer)[:k]]
 
 
 # ---------------------------------------------------------------- 찾기 (벡터·하이브리드)
