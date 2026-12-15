@@ -194,7 +194,12 @@ def test_on_but_missing_or_broken_table_falls_back(tmp_path: Path, monkeypatch: 
     on = service.generate_guide(_CHILD, _RX, meds, None, _quiet_llm)
     monkeypatch.setattr(config, "DUR_COMBINATION_ENABLED", False)
     off = service.generate_guide(_CHILD, _RX, meds, None, _quiet_llm)
-    assert on == off  # 켜 두었는데 표를 못 읽으면 꺼진 것과 같은 가이드
+
+    # 켜 두었는데 표를 못 읽으면 꺼진 것과 같은 가이드. 만든 시각(초 단위)은 두 번 만드는 사이 초가 바뀌면 달라서 뺀다
+    def _without_time(guide: dict) -> dict:
+        return {k: v for k, v in guide.items() if k != "generated_at"}
+
+    assert _without_time(on) == _without_time(off)
     dur._table_at.cache_clear()
 
 
