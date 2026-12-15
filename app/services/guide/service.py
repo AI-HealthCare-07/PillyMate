@@ -1406,10 +1406,11 @@ def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_
         fixed = cautions.get(card.get("medication_id"))
         if not fixed:
             continue
-        # 코드가 허가 원문으로 만든 금기 목록 문장은 남긴다 (LLM 알레르기 문장만 뺀다, GEN_1215 셀렉카정)
+        # 코드가 허가 원문으로 만든 금기 문장(조건 여럿·하나 모두)은 남긴다 (LLM 알레르기 문장만 뺀다, GEN_1215 셀렉카정·#184 리뷰)
+        code = tn.code_taboo_sentences(card.get("cautions") or [])
         others = sg.keep_safety_all(
             card.get("cautions") or [],
-            lambda s: not tn.CODE_LIST.match(s) and ("알레르기" in s or any(a in s for a in words)),
+            lambda s, code=code: s not in code and ("알레르기" in s or any(a in s for a in words)),
         )
         card["cautions"] = _put_first(fixed, others)
     for sec in (guide.get("home_care") or {}).get("sections") or []:

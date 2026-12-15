@@ -128,3 +128,40 @@ def test_allergy_cautions_keep_code_taboo_list_only():
     guide = {"medications": [{"medication_id": 1, "cautions": [code_list, llm]}]}
     out = apply_allergy_cautions(guide, {1: "규칙 문장."}, ["아스피린"])["medications"][0]["cautions"]
     assert out == ["규칙 문장.", code_list]
+
+
+# ------------------------------------------------------------ 1-2. 조건이 하나인 코드 금기 문장 (PR #184 리뷰)
+SULFA = "설폰아미드에 대해 알레르기 반응을 보이는 경우"
+LLM_ALLERGY = "아스피린 알레르기가 있으니 두드러기가 생기면 멈추고 진료받아요."
+
+
+def _allergy_pass(cautions: list[str]) -> list[str]:
+    from app.services.guide.service import apply_allergy_cautions
+
+    guide = {"medications": [{"medication_id": 1, "cautions": cautions}]}
+    return apply_allergy_cautions(guide, {1: "규칙 문장."}, ["아스피린"])["medications"][0]["cautions"]
+
+
+@pytest.mark.parametrize("oral", [True, False])
+def test_single_condition_code_taboo_is_kept(oral):
+    one = tn.render([SULFA], oral)  # '…경우에는 이 약을 먹이지/사용하지 마세요. 아이가 해당하는지 모르면 …'
+    assert _allergy_pass([one, LLM_ALLERGY]) == ["규칙 문장.", one]
+
+
+def test_single_condition_chunks_are_kept():
+    # 아주 긴 목록을 칸마다 나누면 조건 하나짜리 블록이 생기고, 확인 권유는 마지막 블록에만 붙는다
+    long = "중증 간장애가 있는 경우" + "(" + "가" * 300 + ")"
+    chunks = tn.render_chunks([SULFA, long], True, 2)
+    assert len(chunks) == 2 and not chunks[0].startswith("다음 경우")
+    assert _allergy_pass([*chunks, LLM_ALLERGY]) == ["규칙 문장.", *chunks]
+
+
+def test_single_condition_shape_without_code_tail_is_not_protected():
+    # LLM이 같은 꼴로 쓴 알레르기 문장(코드 확인 권유가 없는 카드)은 예전처럼 뺀다
+    llm = "아스피린 알레르기가 있는 경우에는 이 약을 먹이지 마세요."
+    assert _allergy_pass([llm, "졸음이 올 수 있어요."]) == ["규칙 문장.", "졸음이 올 수 있어요."]
+
+
+def test_code_tail_does_not_protect_other_llm_allergy_sentences():
+    one = tn.render(["중증 간장애가 있는 경우"], True)
+    assert _allergy_pass([one, LLM_ALLERGY]) == ["규칙 문장.", one]

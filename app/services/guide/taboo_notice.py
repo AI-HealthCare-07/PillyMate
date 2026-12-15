@@ -497,6 +497,17 @@ def _short(c: str) -> str:
 
 # render·render_chunks가 만든 금기 목록 문장 (허가 원문 항목을 옮긴 것). 'LLM 알레르기 문장 지우기'의 대상이 아니다
 CODE_LIST = re.compile(r"^다음 경우에[는도] 이 약을 (?:먹이지|사용하지) 마세요: ")
+# 조건이 하나면 '…경우에는 이 약을 먹이지 마세요.'가 된다. LLM도 쓸 수 있는 꼴이라 이것만으로는 코드 문장으로 보지 않고,
+# 같은 카드에 코드가 금기 블록 끝에 붙이는 확인 권유(CODE_TAIL)가 있을 때만 코드 문장으로 본다 (PR #184 리뷰)
+CODE_ONE = re.compile(r"^\S.*경우에는 이 약을 (?:먹이지|사용하지) 마세요\.$")
+CODE_TAIL = re.compile(r"^아이가 해당하는지 모르면 (?:먹이기|사용하기) 전에 약사에게 확인해 주세요\.$")
+
+
+def code_taboo_sentences(cautions: list[str]) -> set[str]:
+    """주의 칸들에서 코드(render·render_chunks)가 만든 금기 문장. 여러 조건 목록은 머리말로, 조건 하나는 확인 권유로 알아본다."""
+    sents = [s for c in cautions for s in sentences(c)]
+    tail = any(CODE_TAIL.match(s) for s in sents)
+    return {s for s in sents if CODE_LIST.match(s) or (tail and CODE_ONE.match(s))}
 
 
 def render(conds: list[str], oral: bool) -> str:
