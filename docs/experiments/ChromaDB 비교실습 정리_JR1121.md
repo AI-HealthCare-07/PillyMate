@@ -28,8 +28,8 @@
 | 임베딩 모델 | e5 (`intfloat/multilingual-e5-small`, 로컬), OpenAI (`text-embedding-3-small`) |
 | 저장소 | ChromaDB, 모델마다 컬렉션 하나. 문단 내용으로 키를 만들어 바뀐 문단만 다시 임베딩 |
 | 가이드 모델, 프롬프트 | 규칙과 벡터 모두 같음 (Claude Haiku) |
-| 코드 | `app/services/guide/reference_compare.py`, 테스트 `app/tests/guide/test_reference_compare.py` (15개), `test_reference_compare_api.py` (9개: 로컬이 아니면 404, 가이드 저장 없음, 검색 준비가 안 되면 503) |
-| 실행 준비 | `uv sync --group rag` (fastembed·chromadb·openai). OpenAI 모델은 `OPENAI_API_KEY`와 `CHAT_OPENAI_QUESTIONS_CONSENTED=true`(가상 데이터로만 실험할 때, 로컬 .env)가 필요해요. 없으면 API가 503으로 알려 줘요. `ENV=local`에서만 열려요 |
+| 코드 | `app/services/guide/reference_compare.py`, 테스트 `app/tests/guide/test_reference_compare.py` (21개), `test_reference_compare_api.py` (9개: 로컬이 아니면 404, 가이드 저장 없음, 검색 준비가 안 되면 503) |
+| 실행 준비 | `uv sync --group rag` (fastembed·chromadb·openai). OpenAI 모델은 `OPENAI_API_KEY`와 `CHAT_OPENAI_QUESTIONS_CONSENTED=true`(가상 데이터로만 실험할 때, 로컬 .env)가 필요해요. 없거나, e5 모델을 처음 받다가 실패하거나, OpenAI 키가 틀리거나 시간이 초과되면 API가 503으로 알려 줘요. `ENV=local`에서만 열려요 |
 
 **실험 중에 고친 것 (비교 API만).** 처음에는 챗봇용 문단 나누기 코드를 그대로 썼어요. 그런데 금기 목록(`1) … 2) …`)이 한 문장으로 묶였고, 그중 한 항목에만 "수유부"가 있어도 목록 전체가 버려졌어요. 그래서 코미시럽은 금기 문단이 후보에 0개였어요. 목록 번호 앞에서 나누고 성인 항목만 버리게 고쳤어요. 고친 뒤 후보 금기 문단은 코미 0 → 2, 푸로스판 0 → 1, 코데날 0 → 2가 됐어요. 챗봇 코드는 이 PR에서는 그대로 뒀고, #176(kangkiwi)에서 같은 방식으로 고쳤어요. 지금 비교 API는 챗봇과 같은 나누기·거르기 규칙을 가져다 써요.
 

@@ -104,7 +104,7 @@ async def test_search_not_ready_is_503(
 
 
 def test_store_setup_errors_become_search_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """rag 그룹이 없거나(ImportError) OpenAI 키가 없으면(RuntimeError) 500 대신 안내로 바꾼다."""
+    """rag 그룹이 없거나(ImportError) OpenAI 키가 없으면(RuntimeError) 500, e5 모델을 못 받으면(ValueError) 422 대신 안내로 바꾼다."""
 
     def no_fastembed(name: str) -> Any:
         raise ModuleNotFoundError("No module named 'fastembed'")
@@ -112,12 +112,15 @@ def test_store_setup_errors_become_search_unavailable(monkeypatch: pytest.Monkey
     def no_key(name: str) -> Any:
         raise RuntimeError("OPENAI_API_KEY가 비어 있어요")
 
+    def no_download(name: str) -> Any:
+        raise ValueError("Could not load model intfloat/multilingual-e5-small from any source.")
+
     monkeypatch.setattr(config, "CHAT_OPENAI_QUESTIONS_CONSENTED", True)
-    for fail in (no_fastembed, no_key):
+    for fail, model in ((no_fastembed, "e5"), (no_key, "openai"), (no_download, "e5")):
         monkeypatch.setattr(rc, "make_embedder", fail)
         rc.comparison_store.cache_clear()
         with pytest.raises(rc.SearchUnavailableError, match="uv sync --group rag"):
-            rc.comparison_store("e5" if fail is no_fastembed else "openai")
+            rc.comparison_store(model)
     rc.comparison_store.cache_clear()
 
 

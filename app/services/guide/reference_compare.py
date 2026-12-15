@@ -1,6 +1,8 @@
 # 같은 원문으로 규칙 요약과 벡터 검색을 실행하는 함수
 import json
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 from functools import lru_cache
 from hashlib import sha256
@@ -38,7 +40,11 @@ EMBEDDING_MODELS = {"e5": E5_SMALL, "openai": "text-embedding-3-small"}
 COMPARE_MODES = ("vector", "hybrid")
 
 
-SETUP_HINT = "벡터 검색 준비가 안 됐어요. `uv sync --group rag`와 OpenAI 모델이면 OPENAI_API_KEY를 확인해 주세요."
+SETUP_HINT = (
+    "벡터 검색 준비가 안 됐어요. `uv sync --group rag`, e5 모델을 처음 받을 때는 인터넷 연결, "
+    "OpenAI 모델이면 OPENAI_API_KEY를 확인해 주세요."
+)
+SEARCH_HINT = "OpenAI 임베딩 요청이 실패했어요(키가 틀렸거나 시간 초과 등). OPENAI_API_KEY와 네트워크를 확인해 주세요."
 CONSENT_HINT = (
     "OpenAI 임베딩은 질문 글을 OpenAI로 보내요. CHAT_OPENAI_QUESTIONS_CONSENTED가 false라 쓰지 않아요 "
     "(챗봇과 같은 기준). 가상 데이터로만 실험할 때 로컬 .env에서 true로 바꿔 주세요."
@@ -46,7 +52,8 @@ CONSENT_HINT = (
 
 
 class SearchUnavailableError(RuntimeError):
-    """벡터 검색을 쓸 수 없는 환경 (rag 그룹 미설치, OpenAI 키 없음·질문 전송 동의 안 함). API는 503으로 알린다."""
+    """벡터 검색을 쓸 수 없는 환경 (rag 그룹 미설치, e5 모델 받기 실패, OpenAI 키 없음·틀림·시간 초과, 질문 전송 동의 안 함).
+    API는 503으로 알린다."""
 
 
 @lru_cache(maxsize=2)
@@ -58,8 +65,27 @@ def comparison_store(embedding_model: str = "e5"):
         # 실험 자료는 별도 경로에 저장. 모델마다 컬렉션이 따로라 e5와 OpenAI 벡터가 섞이지 않는다
         embedder = make_embedder(EMBEDDING_MODELS[embedding_model])
         return open_store(embedder, path=str(config.CHROMA_DIR) + "-guide-compare")
-    except (ImportError, RuntimeError) as exc:  # fastembed·chromadb 없음, OPENAI_API_KEY 없음 (예외는 캐시되지 않는다)
+    # fastembed·chromadb 없음(ImportError), OPENAI_API_KEY 없음(RuntimeError), e5 모델 받기 실패(fastembed의 ValueError.
+    # 잡지 않으면 서비스가 '요청이 잘못됨' 422로 받는다, #175 리뷰). 예외는 캐시되지 않는다
+    except (ImportError, RuntimeError, ValueError) as exc:
         raise SearchUnavailableError(SETUP_HINT) from exc
+
+
+def _openai_errors() -> tuple[type[Exception], ...]:
+    try:
+        from openai import OpenAIError
+    except ImportError:  # rag 그룹이 없으면 OpenAI 오류도 날 일이 없다
+        return ()
+    return (OpenAIError,)
+
+
+@contextmanager
+def search_errors_unavailable() -> Iterator[None]:
+    """키가 있으면 저장소는 열리고, 틀린 키·시간 초과는 그다음 ensure·search에서 난다. 500 대신 503 안내 (#175 리뷰)."""
+    try:
+        yield
+    except _openai_errors() as exc:
+        raise SearchUnavailableError(SEARCH_HINT) from exc
 
 
 def compare_passages(item_seq: str, src: UnreviewedSources, title: str) -> list[Passage]:
@@ -112,12 +138,14 @@ def compare_reference(medication: dict, query: str, embedding_model: str = "e5")
     if not candidates:
         raise ValueError("문장 필터를 거친 뒤 검색할 자료가 없습니다.")
     store = comparison_store(embedding_model)
-    store.ensure(candidates)
+    with search_errors_unavailable():
+        store.ensure(candidates)
     prepare_ms = (perf_counter() - started) * 1000
 
     started = perf_counter()
     # candidates에 담긴 해당 제품의 문단 ID 안에서만 검색
-    ranked = store.search(query, candidates)[:VECTOR_TOP_K]
+    with search_errors_unavailable():
+        ranked = store.search(query, candidates)[:VECTOR_TOP_K]
     search_ms = (perf_counter() - started) * 1000
     return {
         "item_seq": item.item_seq,
@@ -170,10 +198,12 @@ def build_compare_refs(
     if not candidates:
         raise ValueError("문장 필터를 거친 뒤 검색할 자료가 없습니다.")
     store = comparison_store(embedding_model)
-    store.ensure(candidates)
+    with search_errors_unavailable():
+        store.ensure(candidates)
     started = perf_counter()
     # candidates에 담긴 해당 제품의 문단 ID 안에서만 검색
-    ranked = store.search(query, candidates)
+    with search_errors_unavailable():
+        ranked = store.search(query, candidates)
     search_ms = (perf_counter() - started) * 1000
 
     if mode == "hybrid":

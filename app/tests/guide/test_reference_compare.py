@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from typing import Any
 
+import openai
 import pytest
 
 from app.services.chat.rag import Passage
@@ -216,3 +217,38 @@ def test_unknown_mode_rejected() -> None:
     meds = [{"medication_id": MID, "name": "테스트시럽"}]
     with pytest.raises(ValueError, match="mode"):
         rc.build_compare_refs({}, {}, meds, MID, "질문", mode="mix")
+
+
+class FailingStore(FakeStore):
+    """키가 틀렸거나 시간 초과: 저장소는 열리고 ensure·search에서 OpenAI 오류가 난다 (#175 리뷰)."""
+
+    def __init__(self, fail_at: str) -> None:
+        self.fail_at = fail_at
+
+    def ensure(self, passages: list[Passage]) -> None:
+        if self.fail_at == "ensure":
+            raise openai.OpenAIError("Incorrect API key provided")
+
+    def search(self, query: str, passages: list[Passage]) -> list[tuple[float, Passage]]:
+        if self.fail_at == "search":
+            raise openai.OpenAIError("Request timed out.")
+        return super().search(query, passages)
+
+
+@pytest.mark.usefixtures("patched")
+@pytest.mark.parametrize("fail_at", ["ensure", "search"])
+@pytest.mark.parametrize("mode", ["vector", "hybrid", "compare"])
+def test_openai_request_errors_become_search_unavailable(
+    monkeypatch: pytest.MonkeyPatch, fail_at: str, mode: str
+) -> None:
+    """두 API(비교·가이드 생성)와 두 방식 모두 500 대신 SearchUnavailableError(→ 503)."""
+    monkeypatch.setattr(rc, "comparison_store", lambda *_: FailingStore(fail_at))
+    monkeypatch.setattr(rc, "sources_to_dict", lambda src: {})
+    monkeypatch.setattr(rc, "summarize_unreviewed", lambda *a, **k: RULES_TEXT)
+    meds = [{"medication_id": MID, "name": "테스트시럽"}, {"medication_id": 8, "name": "다른약"}]
+    child = {"birth_date": "2020-01-01", "allergies": None}
+    with pytest.raises(rc.SearchUnavailableError, match="OPENAI_API_KEY"):
+        if mode == "compare":
+            rc.compare_reference(meds[0], "질문", "openai")
+        else:
+            rc.build_compare_refs(child, {"prescription_date": "2026-12-01"}, meds, MID, "질문", "openai", mode=mode)
