@@ -396,6 +396,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 
 - 대상 칸: `name`·`dose_per_time`·`unit`·`daily_count`·`max_daily_count`·`total_days`·`usage`
 - 그 칸의 신뢰도가 0.8 미만이거나, 값은 읽었는데 신뢰도가 없으면 넣습니다(정확히 0.8은 정상).
+- 약봉투는 같은 약의 영수증 숫자와 다르면 1회 양·횟수·일수 칸을 0.79 이하로 낮춥니다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻입니다.
 - 빼는 칸: 읽지 못한 칸(값 없음), 보호자가 고친 칸, 자동 보정한 이름(`name_review`가 맡음), 짐작한 단위, 신뢰도가 없는 용법(약봉투 체크 칸 글자로만 만든 용법).
 - 화면은 `low_fields`가 `null`일 때만 예전처럼 `low_confidence`로 약 한 줄에 경고합니다.
 
@@ -987,7 +988,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | `daily_count` | 필요시 약은 `null` |
 | `confidence` | 약 한 줄 신뢰도. 이름을 고쳤으면 0.79 이하, 영수증 표는 0.59 이하로 낮춤 |
 | `confidence_before_correction` | 이름 보정으로 낮추기 전 값. 안 고쳤으면 `confidence`와 같음 |
-| `field_confidence` | 칸별 신뢰도. 8개 키가 항상 있음. 값이 없는 칸과 짐작한 단위는 `null` |
+| `field_confidence` | 칸별 신뢰도. 8개 키가 항상 있음. 값이 없는 칸과 짐작한 단위는 `null`. 약봉투에서 영수증과 다른 숫자 칸은 0.79 이하 |
 | `pharmacy_info` | 약봉투 약에만 있음. 약국이 인쇄한 `{category, efficacy, looks, caution, storage}` (분류 오타를 고쳤으면 `category_before_correction` 추가). 읽은 칸이 없으면 `null` |
 
 - 모르는 값은 `null`입니다. `diagnosis_extracted`는 기호가 여러 개면 쉼표로 잇습니다.

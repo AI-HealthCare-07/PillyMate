@@ -133,6 +133,7 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 
 - **8개 키가 항상 있습니다.** 특히 `insurance_code`가 빠지면 백엔드 `code_is_reliable()`이 처방전 보험코드를 모두 믿지 않습니다. 약봉투는 코드가 없어 `null`.
 - 값은 그 칸을 만든 CLOVA 상자들의 **최솟값**입니다(평균이면 낮은 숫자 상자가 긴 글자에 묻힘). 반올림하지 않습니다(0.795가 0.8로 올라가 경고가 빠지지 않게).
+- 약봉투는 같은 약의 영수증 숫자와 다르면 1회 양·횟수·일수 칸을 0.79 이하로 낮춥니다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻입니다. 값은 바꾸지 않습니다(`bag_guide_receipt_comparison.py`).
 
 | 칸 | 어느 상자를 보는지 |
 | --- | --- |
@@ -245,6 +246,7 @@ uv run python -m ocr.tools.check_parser_accuracy --all-sets  # 기존·3차·5�
 | `text_layout_utils.py` | 기울기 보정, 좌표로 행 묶기, 신뢰도 평균 |
 | `prescription_parser.py` | 처방전 양식 → 항목(한글 키) |
 | `medicine_bag_parser.py` | 약봉투(영수증 + 복약안내) → 항목(한글 키) |
+| `bag_guide_receipt_comparison.py` | 약봉투 복약안내와 영수증의 숫자가 다른 칸 찾기 (한쪽을 잘못 읽었는지 확인용) |
 | `personal_info_masking.py` | 테스트용 CLOVA 응답을 저장할 때(`tools/save_clova_responses.py`) 이름·주민등록번호 등을 가림 |
 | `ocr_result_formatter.py` | 한글 키 → 명세 snake_case, 제형·경로·단위 추정 |
 | `tools/` | AI-1용 명령줄 도구 (위 테스트 방법 2~4) |

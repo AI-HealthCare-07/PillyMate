@@ -4,7 +4,9 @@ OCR이 남기는 스냅샷 칸(협의안): field_confidence = {name, dose_per_ti
 usage} → 0~1, unit_source = read | inferred. 0.8 미만인 칸만 확인 필요, 정확히 0.8은 정상.
 """
 
+import json
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -12,8 +14,18 @@ import pytest
 
 from app.services.guide import permit_ingredient_index as permit
 from app.services.guide.permit_ingredient_index import PermitIngredientIndex, PermitItem
-from app.services.ocr_snapshot import field_checks, insurance_code_for_lookup, name_review, same_product_without_code
+from app.services.ocr_snapshot import (
+    FIELD_KEYS,
+    field_checks,
+    insurance_code_for_lookup,
+    name_review,
+    same_product_without_code,
+)
+from app.services.pill_bag_attach import _updated_snapshot
 from app.services.prescription_query import to_registered_medication
+from ocr.ocr_pipeline import build_result_from_fields
+
+OCR_TESTS = Path(__file__).resolve().parents[3] / "ocr" / "tests"
 
 TOBREX, TOBRADEX, MAXI = "653603021", "653603001", "643500802"
 FAKE_INDEX = PermitIngredientIndex(
@@ -260,3 +272,39 @@ def test_api_medication_carries_both_reviews_separately():
     assert (body["name_review"], body["name_review_reason"]) == ("required", "name_only")
     assert (body["low_fields"], body["unit_inferred"]) == (["dose_per_time"], False)
     assert body["low_confidence"] is True  # 예전 칸(약 한 줄 0.79)은 그대로 두지만 화면은 low_fields를 먼저 쓴다
+
+
+# ------------------------------------------------------------------ 약봉투 복약안내 ↔ 영수증 숫자 대조
+
+
+def bag_medication_different_from_receipt():
+    """2차 bag2_16: 복약안내는 1.5포, 영수증은 15로 읽은 약 (OCR 결과 그대로)."""
+    path = OCR_TESTS / "clova_responses_bag_2nd" / "bag2_16_photo.json"
+    result = build_result_from_fields(json.loads(path.read_text(encoding="utf-8"))["fields"], "PILL_BAG")
+    return next(m for m in result["medications"] if m["name"] == "비오플250산")
+
+
+def test_dose_different_from_receipt_is_asked():
+    read = bag_medication_different_from_receipt()
+
+    low, _ = field_checks(SimpleNamespace(ocr_value_snapshot=read, **{key: read[key] for key in FIELD_KEYS}))
+
+    assert low == ["dose_per_time"]
+
+
+def test_dose_filled_from_bag_different_from_receipt_is_asked():
+    """처방전의 빈 용량을 약봉투로 채운 경우에도 표시가 옮겨진다."""
+    read = bag_medication_different_from_receipt()
+    stored = {
+        **OCR_VALUES,
+        "dose_per_time": None,
+        "field_confidence": {**ALL_GOOD, "dose_per_time": None},
+        "unit_source": "read",
+    }
+    med = SimpleNamespace(name=stored["name"], ocr_value_snapshot=stored)
+
+    snapshot = _updated_snapshot(med, read, {"dose_per_time": read["dose_per_time"]}, None)
+
+    assert snapshot["field_confidence"]["dose_per_time"] == 0.79
+    low, _ = field_checks(SimpleNamespace(ocr_value_snapshot=snapshot, **{key: snapshot[key] for key in FIELD_KEYS}))
+    assert low == ["dose_per_time"]
