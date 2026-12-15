@@ -384,6 +384,49 @@ def test_official_name_uses_parent_code_not_in_master():
     assert b.official_name("S8000") == "무릎의 타박상"
 
 
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("J00", ("급성 비인두염[감기]", "J00")),  # 자기 코드 이름
+        ("S8000", ("무릎의 타박상", "S800")),  # 위 코드 이름을 빌려 옴
+        ("ZZ00", (None, None)),  # 자기 코드도 위 코드도 상병마스터에 없음
+    ],
+)
+def test_official_name_with_source(code, expected):
+    assert b.official_name_with_source(code) == expected
+
+
+def _draft(code: str, official: str | None, name_from: str | None) -> "b.Draft":
+    return b.Draft(
+        code=code,
+        easy="",
+        official=official,
+        entry={"match": "none", "docs": []},
+        chosen=None,
+        reviews=[],
+        name_from=name_from,
+    )
+
+
+def test_sheet_tags_a_name_borrowed_from_the_parent_code():
+    """위 코드 이름을 쓴 코드만 제목에 '(S800 이름)'을 붙인다. 출처가 없으면(None·빈 문자열) 붙이지 않는다 (#178 리뷰)."""
+    drafts = [
+        _draft("J00", "급성 비인두염[감기]", "J00"),
+        _draft("S8000", "무릎의 타박상", "S800"),
+        _draft("ZZ00", None, None),
+        _draft("ZZ01", None, ""),
+        _draft("J01", "급성 부비동염", None),  # 출처를 모르는 옛 초안: 꼬리표 없이 예전 모양
+    ]
+    heads = [line for line in b.sheet(drafts).splitlines() if line.startswith("## ")]
+    assert heads == [
+        "## J00 급성 비인두염[감기] — 쉬운 병명 ''",
+        "## S8000 무릎의 타박상 (S800 이름) — 쉬운 병명 ''",
+        "## ZZ00 (상병마스터 병명 없음) — 쉬운 병명 ''",
+        "## ZZ01 (상병마스터 병명 없음) — 쉬운 병명 ''",
+        "## J01 급성 부비동염 — 쉬운 병명 ''",
+    ]
+
+
 def test_no_hira_api_left():
     for name in ("hira_name", "parse_hira", "NAME_LOOKUP", "config"):
         assert not hasattr(b, name), name
@@ -407,13 +450,17 @@ def test_main_runs_without_hira_key(monkeypatch, tmp_path):
     monkeypatch.setattr(b, "kdca_documents", lambda _client: {5423: "감기"})
     monkeypatch.setattr(b, "fetch_bodies", fake_bodies)
     out = tmp_path / "sheet.md"
-    monkeypatch.setattr(sys, "argv", ["build_kcd_kdca_map.py", "--codes", "J00,S8000", "--out", str(out)])
+    monkeypatch.setattr(sys, "argv", ["build_kcd_kdca_map.py", "--codes", "J00,S8000,ZZ00", "--out", str(out)])
 
     b.main()
 
-    text = out.read_text(encoding="utf-8")
-    assert "## J00 급성 비인두염[감기]" in text
-    assert "## S8000 무릎의 타박상" in text
+    # 제목 줄 전체로 본다: J00·ZZ00에는 꼬리표가 없고, S8000만 위 코드(S800) 이름이라고 적는다 (#178 리뷰)
+    heads = [line for line in out.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+    assert heads == [
+        "## J00 급성 비인두염[감기] — 쉬운 병명 '감기(급성 비인두염)'",
+        "## S8000 무릎의 타박상 (S800 이름) — 쉬운 병명 ''",
+        "## ZZ00 (상병마스터 병명 없음) — 쉬운 병명 ''",
+    ]
 
 
 @pytest.mark.parametrize(

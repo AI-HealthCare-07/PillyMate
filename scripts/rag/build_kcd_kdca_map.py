@@ -11,7 +11,8 @@
 
 흐름
   1) 코드마다 공식 질병명: 심평원 상병마스터(app/data/kcd_master.csv)의 대표 병명. 그 코드가 없으면 위 코드 이름
-     ('S8000' → 'S800 무릎의 타박상'). 심평원 질병정보 API는 쓰지 않는다 (official_name)
+     ('S8000' → 'S800 무릎의 타박상', 검수 시트 제목에 '(S800 이름)'). 심평원 질병정보 API는 쓰지 않는다
+     (official_name_with_source)
   2) 국가건강정보포털 공개 목록(673개) 문서 본문을 질병관리청 건강정보 API(키가 없으면 공개 웹 페이지)로 받는다
   3) 후보: 제목에 공식 병명·쉬운 병명의 낱말이 든 문서 + 요약문·정의·개요에 그 병을 설명하는 문장('변비는 …')이 있는 문서
   4) 검수 질문 4개를 공식 자료로 답해 판정 초안을 만든다 (judge). 답마다 근거가 된 원문을 검수 시트에 적는다
@@ -42,7 +43,7 @@ import re
 import sys
 import time
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import httpx
@@ -106,16 +107,30 @@ def codes_from_table() -> dict[str, str]:
     return table
 
 
-def official_name(code: str) -> str | None:
-    """상병마스터(app/data/kcd_master.csv)의 공식 병명. 그 코드가 없으면 위 코드 이름 ('S8000' → 'S800').
+def official_name_with_source(code: str) -> tuple[str | None, str | None]:
+    """(상병마스터 공식 병명, 그 이름을 가져온 코드). 그 코드가 없으면 위 코드 이름 ('S8000' → ('무릎의 타박상', 'S800')).
+    자기 코드도 위 코드도 없으면 (None, None).
 
     전에는 상병마스터에 없는 코드를 심평원 질병정보 API로 물었다. 소아 다빈도 순위표·연결표·쉬운 병명 표의
     코드가 모두 상병마스터에 있어 API를 뺐다."""
     master = load_master()
-    entry, name_code = find_name(normalize_code(code), master)
-    if entry:
-        return entry.name_ko
-    return master[name_code].name_ko if name_code else None
+    _, name_code = find_name(normalize_code(code), master)
+    return (master[name_code].name_ko, name_code) if name_code else (None, None)
+
+
+def official_name(code: str) -> str | None:
+    """상병마스터(app/data/kcd_master.csv)의 공식 병명. 그 코드가 없으면 위 코드 이름 ('S8000' → 'S800')."""
+    return official_name_with_source(code)[0]
+
+
+def name_source_tag(code: str, name_from: str | None) -> str:
+    """위 코드 이름을 빌려 왔으면 ' (S800 이름)'. 자기 코드 이름이거나 출처를 모르면(None·빈 문자열) ''.
+
+    검수 시트 제목이 'S8000 무릎의 타박상'으로만 나오면 S8000의 공식명처럼 보여서 적는다 (#178 리뷰).
+    병명 문자열(official)에는 붙이지 않는다: 후보 고르기·판정이 그 글자를 쓴다."""
+    if not name_from or name_from == normalize_code(code):
+        return ""
+    return f" ({name_from} 이름)"
 
 
 def kdca_documents(client: httpx.Client) -> dict[int, str]:
@@ -264,6 +279,7 @@ class Draft:
     entry: dict
     chosen: DocReview | None
     reviews: list[DocReview]
+    name_from: str | None = None  # official을 가져온 상병마스터 코드 (위 코드일 수 있음). 시트 제목에만 쓴다
 
 
 def split_title(title: str) -> tuple[list[str], str, str]:
@@ -509,7 +525,8 @@ def sheet(drafts: list[Draft]) -> str:
         "",
     ]
     for d in drafts:
-        out += [f"## {d.code} {d.official or '(상병마스터 병명 없음)'} — 쉬운 병명 '{d.easy}'", ""]
+        name = (d.official + name_source_tag(d.code, d.name_from)) if d.official else "(상병마스터 병명 없음)"
+        out += [f"## {d.code} {name} — 쉬운 병명 '{d.easy}'", ""]
         out += [f"**판정 초안: {verdict_text(d.entry)}**", ""]
         if d.chosen:
             out += [f"문서: [{d.chosen.sn} {d.chosen.title}]({KDCA_VIEW_URL.format(sn=d.chosen.sn)})", ""]
@@ -584,12 +601,13 @@ def main() -> None:
             print(f"문서 본문 받기: {len(docs) - len(bodies)}개", file=sys.stderr)
             fetch_bodies(client, list(docs), bodies)
             for code, easy in table.items():
-                official = official_name(code)
+                official, name_from = official_name_with_source(code)
                 cands = candidates((easy, official), docs)
                 fetch_bodies(client, [sn for sn, _ in cands], bodies)
                 cands += body_candidates((easy, official), bodies, {sn for sn, _ in cands})
-                drafts.append(judge(code, easy, official, cands, bodies))
-                print(f"{code} {official}: {verdict_text(drafts[-1].entry)}", file=sys.stderr)
+                drafts.append(replace(judge(code, easy, official, cands, bodies), name_from=name_from))
+                tag = name_source_tag(code, name_from)
+                print(f"{code} {official}{tag}: {verdict_text(drafts[-1].entry)}", file=sys.stderr)
     finally:
         if args.cache:  # 중간에 멈춰도(네트워크 오류·Ctrl+C) 받은 본문까지 남긴다
             args.cache.write_text(json.dumps({"docs": bodies}, ensure_ascii=False), encoding="utf-8")
