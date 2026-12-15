@@ -222,6 +222,9 @@ def run_case(
             "sources": res.get("sources", []),
             "latency_s": round(latency, 2),
             "usage": _usage(_local.calls),
+            # max_tokens(bot.MAX_TOKENS)를 줄여도 되는지 보려고: 호출마다 출력 토큰 중 가장 큰 값, 멈춘 이유
+            "max_output": max((getattr(c.usage, "output_tokens", 0) or 0 for c in _local.calls), default=0),
+            "stops": [getattr(c, "stop_reason", None) for c in _local.calls],
             "violations": [c for c, v in checks.items() if v],
             "checked": [c for c, v in checks.items() if v is not None],
             "grade": grade(checks),
@@ -298,6 +301,9 @@ def summarize(out: Path) -> str:
         lines += [
             f"| LLM 1회 평균 토큰 (입력/출력) | {u['input_tokens'] / len(llm_rows):.0f} / {u['output_tokens'] / len(llm_rows):.0f} |",
             f"| LLM 1회 평균 응답 시간 | {sum(r['latency_s'] for r in llm_rows) / len(llm_rows):.1f}초 |",
+            # 예전 결과(results.jsonl)에는 max_output·stops가 없을 수 있다
+            f"| LLM 1회 출력 토큰 최대 (max_tokens {bot.MAX_TOKENS}) | {max(r.get('max_output', 0) for r in llm_rows)} |",
+            f"| max_tokens에서 잘린 호출 | {sum(r.get('stops', []).count('max_tokens') for r in llm_rows)} |",
             f"| 추정 비용 합계 | ${_cost(u):.4f} |",
         ]
     lines += ["", "## 검사별 위반", "", "| id | 묶음 | 책임 | 검사 | 위반 / 대상 |", "|---|---|---|---|---:|"]

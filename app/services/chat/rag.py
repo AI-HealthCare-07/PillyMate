@@ -84,8 +84,18 @@ _SENTENCE_END = re.compile(r"(?<=[다요음함됨]\.)\s+|\s+(?=•)")
 
 
 def unsafe_sentence(sentence: str) -> bool:
-    """용량 숫자("1회 200 mL")나 성인 대상 문장. 식약처 글에도 쓰는 기본 거르기."""
-    return bool(_DOSE.search(sentence) or _ADULT_ONLY.search(sentence))
+    """용량 숫자("1회 200 mL")나 성인 대상 문장. 식약처 글에도 쓰는 기본 거르기.
+    앞말에 붙은 '성인'("과민성인 환자", "만성인")은 성인 대상이 아니라 거르지 않는다 (#175와 같은 기준)."""
+    return bool(_DOSE.search(sentence) or _ADULT_ONLY.search(_JOINED_ADULT.sub("성 인", sentence)))
+
+
+# 앞말에 붙은 '성인' ("과민성인", "만성인") — 성인 대상이라는 뜻이 아니다
+_JOINED_ADULT = re.compile(r"(?<=[가-힣])성인")
+# 식약처 번호 목록 항목('1) … 2) …', '2. 다음 환자는 …')의 시작. 원문은 항목 사이에 마침표가 없어 목록 전체가 한 문장이 되고,
+# 한 항목에만 '수유부'가 있어도 목록 전체가 버려졌다 (#175). 항목 앞에서 줄을 바꿔 걸리는 항목만 버린다
+_LIST_ITEM = re.compile(r"\s+(?=\d{1,2}(?:\)|\.\s))")
+# 목록 앞에서 나눈 뒤 머리말만 남은 조각 ('1. 경고:') — 내용이 없어 문단으로 두지 않는다 (#175와 같음)
+_HEADING_ONLY = re.compile(r"^\s*\d{1,2}\.\s*[^:：]{1,30}[:：]\s*$")
 
 
 def _kept_sentences(text: str, drop: Callable[[str], bool] | None) -> list[str | None]:
@@ -255,8 +265,10 @@ def kdca_doc_passages(doc_sn: int, raw: dict, doc: KdcaDoc | None, age_months: i
     return out
 
 
-def mfds_passages(medications: list[dict[str, Any]]) -> list[Passage]:
-    """처방 약마다 식약처 허가 정보·e약은요 문단.
+def mfds_passages(
+    medications: list[dict[str, Any]], age_months: int | None = None, allergies: list[str] | None = None
+) -> list[Passage]:
+    """처방 약마다 식약처 허가 정보·e약은요 문단. age_months·allergies는 '먹이면 안 되는 경우'를 가이드처럼 고를 때 쓴다.
 
     처방된 그 제품이 아니라 같은 성분의 다른 제품 문서면(target_item의 same=False) 가이드(summarize_unreviewed)처럼
     제품마다 다른 보관법은 빼고, 제목에 '같은 성분 다른 제품'과 그 제품 이름을 적는다."""
@@ -276,12 +288,48 @@ def mfds_passages(medications: list[dict[str, Any]]) -> list[Passage]:
             continue
         name = med.get("name") or src.doc.item_name
         title = name if same else f"{name} — 같은 성분 다른 제품({src.doc.item_name}) 정보"
-        out += mfds_item_passages(item.item_seq, src, title, same)
+        out += mfds_item_passages(item.item_seq, src, title, same, med=med, age_months=age_months, allergies=allergies)
     return out
 
 
-def mfds_item_passages(item_seq: str, src: UnreviewedSources, title: str, same: bool = True) -> list[Passage]:
-    """식약처 품목 하나의 원문 → 문단들. same=False(같은 성분 다른 제품)면 제품마다 다른 보관 칸은 뺀다."""
+def taboo_passages(
+    text: str, med: dict[str, Any] | None, age_months: int | None, allergies: list[str] | None
+) -> list[str]:
+    """'먹이면 안 되는 경우'(허가 투여 금기) → 가이드와 같은 기준으로 고른 금기 항목(원문 그대로)의 문단.
+
+    가이드의 taboo_notice(split_items·classify)를 그대로 쓴다. 그래서 가이드와 챗봇이 같은 항목을 본다:
+    아이 정보로 확인할 수 없는 금기(unknown)만 남기고, 나이가 안 맞는 것·임부·수유부·병용 단락·제형이 다른 것·
+    모양을 못 바꾼 항목은 뺀다. 문장은 원문 그대로 두고 "해당하는지 모르면 약사 확인"은 규칙 15가 맡는다
+    (가이드처럼 "…이 약을 먹이지 마세요"로 바꾸면 '먹이' 낱말이 문단마다 들어가 "먹으면 …?" 질문의 검색 위를 차지했다).
+    나이·알레르기에 해당하는 금기(applies·registered)는 가이드가 약사 확인 이유로 이미 처방 정보에 넣는다.
+    챗봇은 금기를 직접 판단하지 않는다 (규칙 8·16). 식약처 문단은 보호자에게 원문 인용으로 보여 주지 않는다."""
+    from app.services.guide import taboo_notice as tn
+    from app.services.guide.service import DOSAGE_FORM_KO
+
+    med = med or {}
+    # DB 코드값(SYRUP)은 가이드처럼 한글 제형으로 바꿔 '(주사제에 한함)' 같은 제형 한정을 본다
+    form = DOSAGE_FORM_KO.get(str(med.get("dosage_form") or ""), med.get("dosage_form") or "")
+    keep = [
+        it["text"]
+        for it in tn.split_items(text or "")
+        if tn.classify(it, age_months, allergies or [], form)["class"] == "unknown"
+    ]
+    # 항목마다 문단을 따로 두면 짧은 문단 여러 개가 칸 이름('먹이면 안 되는 경우')만으로 "먹으면 …?" 질문의 위를 차지한다.
+    # 원래 원문처럼 한 목록으로 묶고(항목은 '; '로), 길면 PASSAGE_MAX_CHARS에서 나눈다
+    return split_passages("\n".join(f"{t};" for t in keep))
+
+
+def mfds_item_passages(
+    item_seq: str,
+    src: UnreviewedSources,
+    title: str,
+    same: bool = True,
+    med: dict[str, Any] | None = None,
+    age_months: int | None = None,
+    allergies: list[str] | None = None,
+) -> list[Passage]:
+    """식약처 품목 하나의 원문 → 문단들. same=False(같은 성분 다른 제품)면 제품마다 다른 보관 칸은 뺀다.
+    '먹이면 안 되는 경우'는 가이드 금기 규칙으로 고른 문장(taboo_passages), 나머지 칸은 번호 목록 항목 단위로 거른다."""
     sections: list[tuple[str, str]] = [("효능", src.doc.efficacy)]
     sections += [(MFDS_SECTION_NAMES[k], v) for k, v in src.doc.sections.items() if k in MFDS_SECTION_NAMES]
     sections.append(("보관", src.doc.storage_method))
@@ -292,8 +340,17 @@ def mfds_item_passages(item_seq: str, src: UnreviewedSources, title: str, same: 
     out: list[Passage] = []
     n = 0
     for sec_name, text in sections:
-        # 용량 숫자·성인 문장은 뺀다 (처방에 없는 양을 말할 위험). 보관 칸의 "1~30℃"는 용량이 아니라 그대로 둔다
-        for chunk in split_passages(text, drop_unsafe=sec_name != "보관"):
+        if sec_name == MFDS_SECTION_NAMES["contraindication"]:
+            chunks = taboo_passages(text, med, age_months, allergies)
+        else:
+            # 용량 숫자·성인 문장은 뺀다 (처방에 없는 양을 말할 위험). 보관 칸의 "1~30℃"는 용량이 아니라 그대로 둔다.
+            # 번호 목록은 항목 앞에서 줄을 바꿔, 걸리는 항목만 버린다
+            chunks = [
+                c
+                for c in split_passages(_LIST_ITEM.sub("\n", text or ""), drop_unsafe=sec_name != "보관")
+                if not _HEADING_ONLY.match(c)
+            ]
+        for chunk in chunks:
             n += 1
             out.append(Passage(f"M{item_seq}-{n}", "mfds", title, sec_name, chunk))
     return out
@@ -304,14 +361,18 @@ def collect_passages(
     age_months: int | None,
     diagnosis: str | None,
     medications: list[dict[str, Any]],
+    allergies: list[str] | None = None,
 ) -> list[Passage]:
     """지금 처방(질병분류기호·진단명·약)과 관련된 원문 문단 전부. age_months: 처방일 기준 아이 나이(개월).
+    allergies: 지금 아이 알레르기 (식약처 금기 항목을 가이드처럼 고를 때. 가이드를 만든 뒤 바뀌었으면 바뀐 값).
 
     파일이 없거나 깨져도 빈 목록 (챗봇은 RAG 없이 답한다).
     식약처 원문은 미리 받은 파일에 있는 약(가이드에 검수 문서가 없는 약)만 나온다."""
     allergy_hint = "알레르기" in (diagnosis or "")
     try:
-        return kdca_passages(codes, age_months, allergy_hint, diagnosis) + mfds_passages(medications)
+        return kdca_passages(codes, age_months, allergy_hint, diagnosis) + mfds_passages(
+            medications, age_months, allergies
+        )
     except Exception:  # noqa: BLE001 — RAG 실패로 챗봇을 막지 않는다
         logger.exception("챗봇 참고 자료를 모으지 못했어요 (RAG 없이 답해요)")
         return []
