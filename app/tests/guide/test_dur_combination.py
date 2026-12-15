@@ -17,9 +17,9 @@ import pytest
 
 from app.core import config
 from app.services.guide import combination_notice as cn
+from app.services.guide import drug_reference, service
 from app.services.guide import dur_combination as dur
 from app.services.guide import pharmacist_reasons as pr
-from app.services.guide import service
 from app.services.guide import unreviewed_drug_reference as udr
 from app.services.guide.view import to_view
 
@@ -349,6 +349,70 @@ def test_found_by_permit_item_when_prescription_has_no_code(use_table):
     a, b = _clari_dompe(use_table)
     no_code = {**b, "insurance_code": ""}
     assert dur.codes(no_code, dur.default_table())[:2] == (dur.FOUND, frozenset({DOMPE}))
+
+
+KOPU_TABLET_EDI = "642102300"  # 코푸정 (코푸시럽과 성분이 다름: 구아이페네신 ↔ 염화암모늄)
+KOPU_X = "999801ATB"  # 시험용 성분코드
+
+
+def _kopu_table(use_table) -> tuple[dur.DurTable, dict[str, Any]]:
+    """시험용 DUR 표: 코푸정 제품코드만 하미돈(돔페리돈)과 금기 쌍 (#173 리뷰 재현)."""
+    dompe = _med(2, "하미돈현탁액")
+    return use_table([_row((KOPU_X, KOPU_TABLET_EDI), (DOMPE, _edi(dompe)))]), dompe
+
+
+def test_name_with_different_ingredient_candidates_is_unknown(use_table):
+    """보험코드 없는 '코푸' → 허가 후보 코푸시럽·코푸정(성분 다름). 코푸정의 DUR 금기를 붙이지 않고 모름으로 둔다."""
+    table, dompe = _kopu_table(use_table)
+    kopu = {"medication_id": 1, "name": "코푸"}
+    ingredients, items, _ = drug_reference._default_index().permit.lookup(kopu)
+    assert ingredients is None and {it.item_name for it in items} >= {"코푸시럽", "코푸정"}
+    assert dur.codes(kopu, table) == (dur.UNKNOWN, frozenset(), "허가 후보 성분 다름")
+    assert dur.judge(kopu, dompe, table).verdict == dur.NO_CODE  # 리뷰: 수정 전 TABOO
+    assert not any("DUR" in " ".join(texts) for texts, _ in cn.combinations([kopu, dompe]).values())
+
+
+def test_exact_name_seq_or_code_keeps_dur(use_table):
+    """정확한 이름·품목기준코드·보험코드가 있으면 그 제품 코드로 그대로 판단한다."""
+    table, dompe = _kopu_table(use_table)
+    for med, how in (
+        ({"medication_id": 1, "name": "코푸정"}, "허가 보험코드"),
+        ({"medication_id": 1, "name": "코푸", "item_seq": "199604977"}, "허가 보험코드"),  # 코푸정 품목기준코드
+        ({"medication_id": 1, "name": "코푸", "insurance_code": KOPU_TABLET_EDI}, "보험코드"),
+    ):
+        assert dur.codes(med, table) == (dur.FOUND, frozenset({KOPU_X}), how), med
+        assert dur.judge(med, dompe, table).verdict == dur.TABOO
+    syrup = {"medication_id": 1, "name": "코푸시럽"}
+    assert dur.codes(syrup, table)[0] == dur.NOT_LISTED  # 코드는 확인, DUR 표에 없음
+    assert dur.judge(syrup, dompe, table).verdict == dur.NONE
+
+
+def test_name_with_same_ingredient_candidates_keeps_dur(use_table):
+    """'클래리시드' → 정·건조시럽 등 4품목, 성분이 모두 같으면 후보 보험코드로 그대로 찾는다."""
+    a, b = _clari_dompe(use_table)
+    clari = {"medication_id": 1, "name": "클래리시드"}
+    ingredients, items, _ = drug_reference._default_index().permit.lookup(clari)
+    assert ingredients is not None and len(items) > 1
+    assert dur.codes(clari, dur.default_table())[:2] == (dur.FOUND, frozenset({CLARI}))
+    assert dur.judge(clari, b, dur.default_table()).verdict == dur.TABOO
+
+
+def test_unknown_keeps_existing_permit_judgement(use_table, permit_texts, monkeypatch: pytest.MonkeyPatch):
+    """DUR 모름(NO_CODE)은 '함께 써도 됨'이 아니다: DUR 문장만 없고 허가 원문 금기 판단은 DUR을 끈 것과 같다."""
+    itra, dompe = _med(1, "이트라정"), _med(2, "하미돈현탁액")
+    table = use_table([_row((ITRA, _edi(itra)), (DOMPE, _edi(dompe)))])
+    real_codes = dur.codes
+
+    def codes_unknown_itra(med: dict[str, Any], t: dur.DurTable) -> tuple[str, frozenset[str], str]:
+        return (dur.UNKNOWN, frozenset(), "허가 후보 성분 다름") if med is itra else real_codes(med, t)
+
+    monkeypatch.setattr(dur, "codes", codes_unknown_itra)
+    assert dur.judge(itra, dompe, table).verdict == dur.NO_CODE
+    on = cn.combinations([itra, dompe])
+    monkeypatch.setattr(dur, "default_table", lambda: None)
+    off = cn.combinations([itra, dompe])
+    assert on == off  # 모름이면 DUR을 끈 것과 같다 (금기를 지우지도, 새로 만들지도 않음)
+    assert "돔페리돈" in " ".join(on[1][0]) and "DUR" not in " ".join(on[1][0])  # 허가 원문 금기는 그대로
 
 
 def test_combination_product_uses_its_registered_code_only(use_table):

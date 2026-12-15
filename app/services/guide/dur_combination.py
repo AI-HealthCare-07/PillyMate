@@ -9,7 +9,8 @@ CSV로 만든다. 공공누리 제2유형: 출처표시, 상업적 이용금지)
 
 약 → DUR 주성분코드(9자리: 성분 4 + 함량 2 + 경로 1 + 제형 2):
   1. 처방 보험코드가 DUR 제품코드에 있으면 그 코드 (앞자리 0을 보존한다)
-  2. 허가 품목(품목기준코드·이름으로 찾음)의 보험코드가 DUR 제품코드에 있으면 그 코드
+  2. 허가 품목(품목기준코드·이름으로 찾음)의 보험코드가 DUR 제품코드에 있으면 그 코드.
+     이름으로 찾은 후보끼리 성분이 다르면(보험코드 없는 '코푸' → 코푸시럽·코푸정) 후보 코드를 쓰지 않는다 → UNKNOWN
   3. 소아 처방 순위표의 품목 주성분코드가 표에 있으면 그 코드
   코드를 찾았는데 표에 없으면 NOT_LISTED(DUR 병용금기 대상 아님), 아무 코드도 못 찾으면 UNKNOWN(모름 — 금기 없음이 아니다).
   복합제는 DUR에 공식 등록된 복합제 코드로만 판단한다(성분을 쪼개 추정하지 않는다).
@@ -20,7 +21,8 @@ CSV로 만든다. 공공누리 제2유형: 출처표시, 상업적 이용금지)
     (같은 처방에 들었다고 48시간 이내 투약이라고 정하지 않는다)
   - 연령(75세 이상 등) → 아이 나이로 판단. 불충족이면 이 DUR 규칙만 적용하지 않는다(기존 판단은 그대로)
   - 위급상황 제외(에피네프린 등 응급약) → DUR 금기 문장을 새로 만들지 않는다(EMERGENCY). 허가 원문 금기 문장이 이미 나가면
-    그 문장에 DUR 원문 조건('소생 등의 위급상황 제외')을 붙여 예외가 사라지지 않게 하고, 약사 확인 근거를 남긴다.
+    그 문장에 DUR 원문 조건('소생 등의 위급상황 제외')을 붙여 예외가 사라지지 않게 한다. 이 조합은 약사 확인 칸
+    (보호자 화면·챗봇에 나감)에 넣지 않고 서버 로그에만 남긴다(combination_notice.emergency_exceptions, #173 리뷰).
     응급 사용을 어떻게 안내할지(최종 보호자 문구)는 약사 검토 항목이다.
 """
 
@@ -170,14 +172,23 @@ def _ranking_codes() -> dict[str, frozenset[str]]:
     return {k: frozenset(v) for k, v in out.items()}
 
 
-def _permit_items(med: Mapping[str, Any]) -> list[Any]:
+def _permit_items(med: Mapping[str, Any]) -> tuple[list[Any], bool]:
+    """(허가 품목, 후보가 있었지만 성분이 정해지지 않았나).
+
+    permit.lookup은 (후보 모두의 성분이 같을 때만 그 성분, 아니면 None · 후보 품목 · 찾은 방법)을 돌려준다.
+    성분이 None이면 후보끼리 다른 약이다(보험코드 없는 '코푸' → 코푸시럽·코푸정). 어느 후보가 처방 약인지 모르므로
+    후보의 보험코드·품목기준코드로 DUR 코드를 찾지 않는다 (#173 리뷰). 성분이 같은 후보들(함량만 다름 등)은 그대로 쓴다.
+    """
     permit = drug_reference._default_index().permit
     if permit is None:
-        return []
+        return [], False
     seq = str(med.get("item_seq") or "")
     if seq and seq in permit.by_seq:
-        return [permit.by_seq[seq]]
-    return list(permit.lookup(med)[1])
+        return [permit.by_seq[seq]], False
+    ingredients, items, _how = permit.lookup(med)
+    if ingredients is None:
+        return [], bool(items)
+    return list(items), False
 
 
 def codes(med: Mapping[str, Any], table: DurTable) -> tuple[str, frozenset[str], str]:
@@ -187,7 +198,7 @@ def codes(med: Mapping[str, Any], table: DurTable) -> tuple[str, frozenset[str],
     own = [e for e in (edi(x) for x in str(med.get("insurance_code") or "").split(",")) if e]
     if got := frozenset(table.products[e] for e in own if e in table.products):
         return FOUND, got, "보험코드"
-    items = _permit_items(med)
+    items, unsettled = _permit_items(med)
     permit_edis = [e for it in items for e in (edi(x) for x in it.edi_codes) if e]
     if got := frozenset(table.products[e] for e in permit_edis if e in table.products):
         return FOUND, got, "허가 보험코드"
@@ -197,6 +208,8 @@ def codes(med: Mapping[str, Any], table: DurTable) -> tuple[str, frozenset[str],
         return FOUND, got, "순위표"
     if own or permit_edis or ranked:
         return NOT_LISTED, frozenset(), "DUR에 없음"
+    if unsettled:  # 성분이 다른 허가 후보만 있음: 'DUR에 없음'이 아니라 모름
+        return UNKNOWN, frozenset(), "허가 후보 성분 다름"
     return UNKNOWN, frozenset(), "코드 없음"
 
 
