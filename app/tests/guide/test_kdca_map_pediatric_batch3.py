@@ -30,7 +30,8 @@ LINKED = {
 BLOCKED = (
     "S83 S830 S831 S832 S833 S837 "  # 무릎 탈구·반달연골·관절연골 찢김·다발 손상
     "S8342 S8343 S8352 S8353 "  # 염좌 4자리 아래의 인대 파열
-    "B35 B350 B351 B354"  # 두피·손발톱·몸 백선 (맞는 문서 없음)
+    "B35 B350 B351 B354 "  # 두피·손발톱·몸 백선 (맞는 문서 없음)
+    "B303"  # 급성 유행성 출혈성 결막염: 원인이 5270과 달라 기간 문장을 확인할 수 없음 (#172 리뷰)
 ).split()
 
 # 제외 20개 + 보류였다가 제외로 정한 P07
@@ -96,6 +97,14 @@ def test_chatbot_name_lookup_uses_the_same_filter(sn, monkeypatch):
         texts = [p.text for p in rag.kdca_passages([], age * 12, False, "진단")]
         assert texts, (sn, age)
         assert [w for t in texts for w in NEVER_SHOWN if w in t] == [], (sn, age)
+
+
+def test_acute_hemorrhagic_conjunctivitis_gets_no_document_even_by_name():
+    # B303은 none이라 챗봇이 공식 병명 글자로 문서를 다시 찾지도 않는다 (#172 리뷰: 5270의 기간 문장)
+    from app.services.chat import rag
+
+    for age in AGES:
+        assert rag.kdca_passages(["B303"], age * 12, False, "급성 유행성 출혈성 결막염") == [], age
 
 
 def test_knee_sprain_uses_the_same_rest_ice_lines_as_ankle():
