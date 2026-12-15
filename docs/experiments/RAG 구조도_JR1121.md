@@ -79,21 +79,21 @@ flowchart TD
     P2 -->|"없음"| API["식약처 API<br/>(키 있을 때, 6초 안)"] --> S
     API -->|"실패·없음"| N["참고자료 없음<br/>→ 약사 확인 켜짐"]
 
-    S --> RULE["기존: 규칙 요약 (운영)<br/>문장 종류·중요도로 800자"]
+    S --> RULE["기존: 규칙 요약 (운영)<br/>문장 종류·중요도로 약 800자<br/>(안전 문장이 길면 넘음)"]
     S -.->|"비교 API만 (PR 175)"| VEC["ChromaDB: 원문 문단 임베딩<br/>질문과 가까운 3개 800자"]
     S -.->|"비교 API만 (PR 175)"| HYB["섞기: 규칙 요약 + 남는 자리에 벡터 문단"]
 
-    R0 --> L["가이드 LLM 입력 reference"]
-    R1 --> L
-    RULE --> L
-    VEC -.-> L
-    HYB -.-> L
-    K["질병관리청 문서<br/>kcd_kdca_map → 생활 안내 후보"] --> L
+    R0 -->|"reference"| L["가이드 LLM 입력"]
+    R1 -->|"reference"| L
+    RULE -->|"reference"| L
+    VEC -.->|"reference"| L
+    HYB -.->|"reference"| L
+    K["질병관리청 문서<br/>kcd_kdca_map → 생활 안내 후보<br/>(생활 안내 템플릿이 없는 병만)"] -->|"home_care_candidates"| L
 ```
 
 | 방식 | 고르는 법 | 상태 | 근거 |
 |---|---|---|---|
-| 기존 (규칙) | 원문을 문장으로 나눠 종류(금기·즉시 조치·사용 주의 등)를 정하고 중요도 순으로 800자 | **운영** | `unreviewed_summary`, `important_info_selection` |
+| 기존 (규칙) | 원문을 문장으로 나눠 종류(금기·즉시 조치·사용 주의 등)를 정하고 중요도 순으로 약 800자(안전 문장이 길면 넘음) | **운영** | `unreviewed_summary`, `important_info_selection` |
 | ChromaDB (벡터) | 그 품목 원문 문단만 후보로, 질문 "아이가 먹으면 안 되는 경우"와 가까운 3개 | 로컬 비교 API | `reference_compare.py` (#175) |
 | 섞기 | 규칙 요약을 그대로 두고 800자까지 남는 자리에 벡터 문단 | 로컬 비교 API | `reference_compare.hybrid_text` (#175) |
 
@@ -104,16 +104,17 @@ flowchart TD
 ```mermaid
 flowchart TD
     RX["지금 처방<br/>질병분류기호·진단명·약"] --> C1["질병관리청 문단<br/>kcd_kdca_map + 미리 받은 문서<br/>나이에 안 맞는 문장 뺌"]
-    RX --> C2["식약처 문단<br/>미리 받은 원문만 (API 안 부름)<br/>용량·성인 문장 뺌"]
+    RX --> C2["식약처 문단<br/>미리 받은 원문만 (API 안 부름)<br/>용량·성인 문장 뺌<br/>금기는 가이드 금기 규칙(taboo_notice)으로 고름"]
     C1 --> POOL["후보 문단 (지금 처방 것만)"]
     C2 --> POOL
 
     Q["질문 + 바로 앞 보호자 말"] --> MODE{"CHAT_RAG_MODE"}
     POOL --> MODE
-    MODE -->|"bm25 (기본)"| B["BM25<br/>글자 두 개씩 비교<br/>점수 1.0 이상"]
+    MODE -->|"bm25 (기본)"| B["BM25<br/>CHAT_BM25_TOKENIZER: 글자 두 개씩(bigram, 기본) 또는 Kiwi<br/>점수 1.0 이상"]
     MODE -->|"vector"| V["ChromaDB<br/>e5(로컬) 또는 OpenAI 임베딩<br/>문단 해시 키로 저장·재사용"]
     MODE -->|"hybrid"| HY["BM25 순위 + 벡터 순위<br/>RRF로 합침"]
     V -->|"열기·검색 실패"| B
+    HY -->|"열기·검색 실패"| B
     B --> TOP["위에서 3개"]
     V --> TOP
     HY --> TOP
@@ -126,11 +127,11 @@ flowchart TD
 
 | 방식 | 좋은 점 | 약한 점 | 근거 |
 |---|---|---|---|
-| BM25 (기본) | 라이브러리·외부 API 없음, 같은 질문이면 같은 결과, 1ms 안 | 낱말이 다르면 못 찾음 (예: "따갑다" ↔ 원문 "국소자극") | `rag.py` |
+| BM25 (기본) | 자르기는 `CHAT_BM25_TOKENIZER`(bigram 기본, kiwi). 라이브러리·외부 API 없음, 같은 질문이면 같은 결과, 1ms 안 | 낱말이 다르면 못 찾음 (예: "따갑다" ↔ 원문 "국소자극") | `rag.py` |
 | 벡터 (ChromaDB) | 뜻이 같으면 낱말이 달라도 찾음 | 쓸모 적은 문단(보관 등)이 위로 오기도 함. OpenAI는 질문이 밖으로 나감 | `vector_store.py` (#146, #158) |
 | 섞기 (RRF) | 두 순위를 함께 봄 | 한쪽만 찾은 문단은 밀릴 수 있음 | `rag.rrf` |
 
-- 어느 방식을 기본으로 할지는 검색 평가 질문(#167, 24개)으로 비교해서 정해요.
+- #167에서 질문 61개로 비교한 결과 Kiwi + e5 섞기가 가장 좋았어요 (3등 안 정답: 지금 방식 30개 → 39개, 정답 있는 질문 42개 중). 기본값은 아직 BM25 + 글자 두 개씩(`CHAT_RAG_MODE=bm25`, `CHAT_BM25_TOKENIZER=bigram`)이고, 바꾸는 건 다음 PR에서 해요.
 
 ## 4. 데이터 파일
 
@@ -140,5 +141,5 @@ flowchart TD
 | `app/data/drug_refs.json` | 사람이 식약처 문서와 대조해 검수한 약 정보 | 가이드 (있으면 먼저) |
 | `app/data/mfds_sources_prefetched.json.gz` | 소아 다빈도 약의 식약처 허가 문서·DUR·e약은요 원문 5,172품목 | 가이드, 챗봇 |
 | `app/data/kcd_kdca_map.json`, `kdca_docs_prefetched.json` | 질병분류기호 → 질병관리청 국가건강정보포털 문서 | 가이드 생활 안내, 챗봇 |
-| `.chroma/` (저장소 밖) | 챗봇 벡터 DB (모델마다 컬렉션 하나) | 챗봇 vector·hybrid |
-| `.chroma-guide-compare/` (저장소 밖) | 가이드 비교 API 벡터 DB | #175 비교 API (로컬 전용) |
+| `.chroma/` (저장소 폴더 안, git에 올리지 않음) | 챗봇 벡터 DB (모델마다 컬렉션 하나) | 챗봇 vector·hybrid |
+| `.chroma-guide-compare/` (저장소 폴더 안, git에 올리지 않음. `.gitignore`는 #175에서 더함) | 가이드 비교 API 벡터 DB | #175 비교 API (로컬 전용) |
