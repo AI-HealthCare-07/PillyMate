@@ -23,6 +23,7 @@ from typing import Any
 
 from app.services.diagnosis_code_names import diagnosis_code_names
 from app.services.guide import sentence_guard as sg
+from app.services.guide import taboo_notice as tn
 from app.services.guide.allergy_class_label import CLASS_UNCHECKED_WHY, apply_label_followups
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.combination_notice import REASON as COMBINATION_REASON
@@ -1405,7 +1406,11 @@ def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_
         fixed = cautions.get(card.get("medication_id"))
         if not fixed:
             continue
-        others = sg.keep_safety_all(card.get("cautions") or [], lambda s: "알레르기" in s or any(a in s for a in words))
+        # 코드가 허가 원문으로 만든 금기 목록 문장은 남긴다 (LLM 알레르기 문장만 뺀다, GEN_1215 셀렉카정)
+        others = sg.keep_safety_all(
+            card.get("cautions") or [],
+            lambda s: not tn.CODE_LIST.match(s) and ("알레르기" in s or any(a in s for a in words)),
+        )
         card["cautions"] = _put_first(fixed, others)
     for sec in (guide.get("home_care") or {}).get("sections") or []:
         for item in sec.get("items") or []:

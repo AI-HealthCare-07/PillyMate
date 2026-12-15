@@ -564,14 +564,26 @@ def _fix_taboo(  # noqa: C901
         ):
             reserve.append("졸음 이동")
         room = MAX_CAUTIONS - len(reserve)
+        # 알레르기 규칙이 걸린 카드에서 apply_allergy_cautions가 문장을 지우는 낱말
+        allergy_hit: list[str] | None = None
         if "알레르기 규칙" in reserve and not error:
             # 운영 apply_allergy_cautions가 나중에 지울 LLM 알레르기 문장을 먼저 뺀다 (함께 이어 붙은 다른 경고가 같이 지워지지 않게)
             hit = [w for w in generator.allergy_hit_words(allergies, meds_filled) if w]
             keep = sg.keep_safety_all(keep, lambda s, hit=hit: "알레르기" in s or any(w in s for w in hit))
+            allergy_hit = hit
         keep = [x for c in keep if (x := _drop_storage_only(c))]
         p = tn.plan(keep, f"투여 금기: {full}" if full else ref, months, allergies, med.get("dosage_form") or "", oral)
         # 병용·투여 간격 금기는 LLM이 약 이름과 기간까지 모두 말했으면 그 쉬운 문장을 그대로 쓰고, 빠진 것이 있을 때만 코드가 붙인다
         rows = [r for r in p["items"] if r["class"] == "unknown" and not (r["combination"] and r["already_in_llm"])]
+        if allergy_hit:
+            # 알레르기 규칙이 붙는 카드: 그 알레르기 항목('아스피린 … 알레르기 반응의 병력')은 규칙 문장이 원문 그대로 알리므로
+            # 목록에 다시 넣지 않는다. 다른 알레르기 금기('설폰아미드 알레르기')와 병용 금기('아스피린 투여 중')는 남긴다.
+            # 코드 금기 목록은 apply_allergy_cautions가 지우지 않는다 (예전: 목록 문장째 지워져 간·신장애·궤양까지 사라짐)
+            rows = [
+                r
+                for r in rows
+                if not (any(w in r["condition"] for w in allergy_hit) and re.search(r"과민|알레르기", r["condition"]))
+            ]
         if not rows:
             card["cautions"] = keep
         else:
