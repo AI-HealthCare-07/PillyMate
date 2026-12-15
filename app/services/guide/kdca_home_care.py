@@ -74,7 +74,7 @@ MIN_LEN, MAX_LEN = 12, 150
 MAX_PER_DOC = 14
 MAX_TOTAL = 18
 
-# 코드 없이 병명 글자로 찾을 때(가이드만. 챗봇의 병명 찾기는 그대로):
+# 코드 없이 병명 글자로 찾을 때(가이드와 챗봇이 같이 쓴다, name_search_text):
 # 그 병이 아니라는 글, 접종 이야기면 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종')
 NOT_THIS_DISEASE = re.compile(r"아님|아니|없음|없어요|접종|백신|예방")
 # 병명 글자 안에 든 더 긴 다른 병 낱말은 지우고 찾는다. 문서 제목·DIAGNOSIS_WORDS가 글자 포함으로 맞춰서
@@ -157,15 +157,25 @@ def _name_position(sn: int, text: str, prefetched: dict[str, dict]) -> int:
     return min(hits) if hits else len(text)
 
 
+def name_search_text(diagnosis: str | None) -> str:
+    """병명 글자로 문서를 찾기 전에 거른 글. 그 병이 아니라는 글·접종 글이면 ''(찾지 않음), 더 긴 다른 병 낱말은 '|'로 지운다.
+
+    가이드(docs_by_name)와 챗봇(rag.kdca_passages)이 같이 쓴다. 같은 병명에 두 곳이 다른 문서를 보지 않게."""
+    text = (diagnosis or "").replace(" ", "")
+    if not text or NOT_THIS_DISEASE.search(text):
+        return ""
+    for word in OTHER_DISEASE_WORDS:
+        text = text.replace(word, "|")
+    return text
+
+
 def docs_by_name(
     diagnosis: str | None, age_years: int, allergy_hint: bool, prefetched: dict[str, dict]
 ) -> list[KdcaDoc]:
     """질병분류기호가 없는 처방: 보호자가 적은 병명 → 쓸 문서 (적은 순서). 다른 병·부정·접종 글이면 쓰지 않는다."""
-    text = (diagnosis or "").replace(" ", "")
-    if not text or NOT_THIS_DISEASE.search(text):
+    text = name_search_text(diagnosis)
+    if not text:
         return []
-    for word in OTHER_DISEASE_WORDS:
-        text = text.replace(word, "|")
     sns = sorted(docs_from_text(text, prefetched), key=lambda sn: _name_position(sn, text, prefetched))
     return docs_for_sns(sns, age_years, allergy_hint)
 
