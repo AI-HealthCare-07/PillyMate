@@ -9,6 +9,7 @@ GET  /prescriptions/{id}/guide    저장된 가이드를 돌려준다
 
 import logging
 from decimal import Decimal
+from time import perf_counter
 from typing import Any
 
 import anyio
@@ -16,6 +17,8 @@ from fastapi import HTTPException, status
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
+from app.core import config
+from app.core.config import Env
 from app.dtos.prescriptions import (
     EfficacyResponse,
     GuideResponse,
@@ -33,6 +36,7 @@ from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_lookup import efficacy_for, get_drug_index
 from app.services.drug_search import find_by_item_seq
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
+from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
 from app.services.guide.service import generate_guide
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
@@ -410,3 +414,74 @@ class PrescriptionService:
         if guide is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NO_GUIDE)
         return guide_response(guide)
+
+    # ------------------------------------------------------------------ 10. 가이드 chroma DB 넣어서 비교
+    async def compare_guide_references(
+        self, prescription_id: int, guardian_id: int, medication_id: int, query: str, embedding_model: str = "e5"
+    ) -> dict:
+        if config.ENV != Env.LOCAL:
+            raise HTTPException(status_code=404, detail="찾을 수 없습니다.")
+        p = await self._get(prescription_id, guardian_id)
+        if p.status not in (PrescriptionStatus.CONFIRMED, PrescriptionStatus.GUIDE_DONE):
+            raise HTTPException(status_code=409, detail="처방을 먼저 확정해 주세요.")
+        meds = await self.repo.get_medications(p.id)
+        _, _, meds_d = guide_inputs(p.child, p, meds)
+        med = next((m for m in meds_d if m["medication_id"] == medication_id), None)
+        if med is None:
+            raise HTTPException(status_code=404, detail="처방에 해당 약이 없습니다.")
+        try:
+            return await anyio.to_thread.run_sync(lambda: compare_reference(med, query, embedding_model))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except SearchUnavailableError as exc:  # 검색 패키지·키·동의 설정이 없는 환경 (500이 아니라 안내)
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    # ------------------------------------------------------------------ 11. 두 참고정보로 가이드까지 비교
+    async def compare_guides(
+        self,
+        prescription_id: int,
+        guardian_id: int,
+        medication_id: int,
+        query: str,
+        embedding_model: str = "e5",
+        mode: str = "vector",
+    ) -> dict:
+        """같은 처방 입력으로 generate_guide()를 두 번 부른다. 가이드 저장·처방 상태 변경은 하지 않는다."""
+        if config.ENV != Env.LOCAL:
+            raise HTTPException(status_code=404, detail="찾을 수 없습니다.")
+        p = await self._get(prescription_id, guardian_id)
+        if p.status not in (PrescriptionStatus.CONFIRMED, PrescriptionStatus.GUIDE_DONE):
+            raise HTTPException(status_code=409, detail="처방을 먼저 확정해 주세요.")
+        meds = await self.repo.get_medications(p.id)
+        # 기존 guide_inputs()로 같은 처방 입력을 한 번만 준비
+        child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)
+        try:
+            refs = await anyio.to_thread.run_sync(
+                lambda: build_compare_refs(child_d, prescription_d, meds_d, medication_id, query, embedding_model, mode)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except SearchUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        async def run(references: dict[int, str]) -> dict:
+            started = perf_counter()
+            guide = await anyio.to_thread.run_sync(
+                lambda: generate_guide(child_d, prescription_d, meds_d, references=references)
+            )
+            return {
+                "reference": references.get(medication_id),
+                "guide": guide,
+                "elapsed_ms": (perf_counter() - started) * 1000,
+            }
+
+        return {
+            "item_seq": refs["item_seq"],
+            "query": query,
+            "embedding_model": refs["embedding_model"],
+            "mode": refs["mode"],
+            "search_ms": refs["search_ms"],
+            "selected": refs["selected"],
+            "rules": await run(refs["rules_refs"]),
+            "vector": await run(refs["vector_refs"]),
+        }
