@@ -110,7 +110,7 @@ class Config(BaseSettings):
     KAKAO_CLIENT_SECRET: str = ""
     KAKAO_ADMIN_KEY: str = ""
     KAKAO_APP_ID: str = ""
-    KAKAO_REDIRECT_URI: str = ""
+    KAKAO_REDIRECT_URI: str = "http://localhost:5173/api/v1/auth/kakao/callback"
 
     # 데모 로그인(A1): 배포 환경에서 false로 끄면 404. 데모 보호자는 app/scripts/seed_guardians.py로 만든다.
     DEMO_LOGIN_ENABLED: bool = False
