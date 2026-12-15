@@ -28,7 +28,6 @@ from app.services.guide.combination_notice import REASON as COMBINATION_REASON
 from app.services.guide.combination_notice import REASON_CHECK as COMBINATION_CHECK_REASON
 from app.services.guide.combination_notice import REASON_DUR as COMBINATION_DUR_REASON
 from app.services.guide.combination_notice import REASON_DUR_CONDITION as COMBINATION_DUR_CONDITION_REASON
-from app.services.guide.combination_notice import REASON_DUR_EMERGENCY as COMBINATION_DUR_EMERGENCY_REASON
 from app.services.guide.combination_notice import apply_prescribed_combinations, emergency_exceptions
 from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.final_guards import apply_final_guards
@@ -546,8 +545,9 @@ def generate_guide(
         COMBINATION_CHECK_REASON,
     ):
         guide = require_pharmacist_check(guide, {m for m, r in combined.items() if r == reason}, reason)
-    # DUR '위급상황 제외' 조합: 보호자 금기 문장은 만들지 않지만 약사 확인 근거는 남긴다 (다른 이유가 있어도 함께 둔다)
-    guide = require_pharmacist_check(guide, emergency_exceptions(meds, age_months), COMBINATION_DUR_EMERGENCY_REASON)
+    # DUR '위급상황 제외' 조합: 보호자 화면(약사 확인 칸·챗봇)에는 내지 않고 서버 로그에만 남긴다 (#173 리뷰)
+    if emergency := emergency_exceptions(meds, age_months):
+        logger.info("DUR 위급상황 예외 조합 (보호자 화면에는 안 냄): medication_ids=%s", sorted(emergency))
     # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     guide = finalize_pharmacist_reasons(fix_internal_field_names(guide))
     guide = fix_external_wording(guide)

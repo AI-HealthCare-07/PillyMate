@@ -21,6 +21,7 @@ from app.services.guide import dur_combination as dur
 from app.services.guide import pharmacist_reasons as pr
 from app.services.guide import service
 from app.services.guide import unreviewed_drug_reference as udr
+from app.services.guide.view import to_view
 
 ORIGINAL_DEFAULT_TABLE = dur.default_table  # 루트 conftest가 바꾸기 전 함수 (표 없음·깨진 표 시험용)
 ROOT = Path(__file__).resolve().parents[3]
@@ -257,7 +258,7 @@ def test_adult_age_condition_does_not_apply_to_child_but_keeps_existing(use_tabl
     assert dur.judge(a, b, dur.default_table(), None).verdict == dur.CONDITION  # 나이를 모르면 확인
 
 
-def test_emergency_exception_has_no_guardian_sentence_but_keeps_pharmacist_basis(use_table):
+def test_emergency_exception_has_no_guardian_sentence(use_table):
     a, b = _med(1, "벤토린흡입액"), _med(2, "대한에피네프린주사액")
     use_table(
         [
@@ -274,9 +275,7 @@ def test_emergency_exception_has_no_guardian_sentence_but_keeps_pharmacist_basis
     assert not any(
         "DUR" in s or "위급" in s for said, _ in out.values() for s in said
     )  # 금기 문장을 새로 만들지 않는다
-    assert cn.emergency_exceptions([a, b]) == {1, 2}  # 약사 확인 근거는 남긴다
-    item = pr.classify(cn.REASON_DUR_EMERGENCY)
-    assert (item.status, item.kind, item.basis) == (pr.NEEDS_CHECK, "combination", "DUR")
+    assert cn.emergency_exceptions([a, b]) == {1, 2}  # 서버 로그용으로 찾는다 (보호자 화면에는 안 냄, #173 리뷰)
 
 
 @pytest.fixture
@@ -329,10 +328,9 @@ def test_emergency_guide_keeps_permit_text_exception_and_reason(use_table, permi
         assert "소생 등의 위급상황 제외" in text and "부정맥 또는 심정지" in text  # DUR 원문 예외·사유
         if card["medication_id"] == 2:  # 응급약(에피네프린) 카드: 쓰지 말라는 문장이 없다
             assert not any(w in text for w in ("쓰지 마", "사용하지 마", "맞지 마", "투여하지 마", "먹이지 마"))
-        assert (
-            "위급상황 예외(DUR)" in card["pharmacist_check"]["reason"]
-            or "응급 예외(DUR)" in card["pharmacist_check"]["reason"]
-        )
+        reason = card["pharmacist_check"]["reason"]
+        assert "함께 처방된 약 금기" in reason  # 허가 원문 금기의 약사 확인 근거는 그대로
+        assert "위급" not in reason and "응급" not in reason  # DUR 응급 예외는 약사 확인 칸에 내지 않는다 (#173 리뷰)
 
 
 # ------------------------------------------------------------ 약 연결·복합제·경로
@@ -482,3 +480,96 @@ def test_different_asks_on_one_card_are_both_kept(use_table):
     said = cn.combinations([dompe, clari, azithro])[1][0]
     text = " ".join(said)
     assert "적힌 조건에 해당하는지" in text and "48시간 이내" in text  # 조건 확인 권유는 금기 권유와 달라 둘 다 남긴다
+
+
+# ------------------------------------------------------------ PR #173 리뷰 (JR1121-oss)
+ITRA, MIDAZ_INJ = "179101ATB", "190001BIJ"  # 미다졸람 주사 코드는 시험용 (실제 DUR 표에는 바스캄주가 없다)
+ASK_WORDS = "처방한 의사나 약사에게 꼭 확인해 주세요"
+
+
+def _itra_dompe_midazolam(use_table) -> list[dict[str, Any]]:
+    """허가 원문 금기(이트라코나졸 원문에 돔페리돈) + 같은 조합의 DUR 금기 + DUR에만 있는 조합(미다졸람 주사)."""
+    itra, dompe, midaz = _med(1, "이트라정"), _med(2, "하미돈현탁액"), _med(3, "바스캄주", "INJECTION")
+    use_table(
+        [
+            _row((ITRA, _edi(itra)), (DOMPE, _edi(dompe)), "사유 하나: 심실성 부정맥"),
+            _row((ITRA, _edi(itra)), (MIDAZ_INJ, _edi(midaz)), "사유 둘: 진정 작용 증강"),
+        ]
+    )
+    return [itra, dompe, midaz]
+
+
+def test_permit_and_dur_taboo_on_one_card_ask_once(use_table, permit_texts, monkeypatch: pytest.MonkeyPatch):
+    meds = _itra_dompe_midazolam(use_table)
+    assert "돔페리돈" in cn.tn.full_contraindication(meds[0])  # 허가 원문 금기가 실제로 있다
+
+    def itra_card(on: bool) -> str:
+        if not on:
+            monkeypatch.setattr(dur, "default_table", lambda: None)
+        guide = {
+            "medications": [{"medication_id": m["medication_id"], "cautions": ["가", "나", "다", "라"]} for m in meds]
+        }
+        cn.apply_prescribed_combinations(guide, meds, set())
+        return " ".join(guide["medications"][0]["cautions"])
+
+    on = itra_card(True)
+    first = on.split(" 가 나 다 라")[0]
+    assert first.endswith("꼭 확인해 주세요.")  # 병용 문장 끝에 한 번
+    assert on.count(ASK_WORDS) == 1, on  # 리뷰: 켜면 2번이었다
+    assert "식약처 허가정보" in on and "돔페리돈" in on  # 허가 원문 인용
+    assert "사유 하나: 심실성 부정맥" in on and "사유 둘: 진정 작용 증강" in on  # DUR 근거 둘 다
+    assert on.index("식약처 DUR에도") < on.index(ASK_WORDS)  # DUR 근거는 확인 권유 앞
+    off = itra_card(False)
+    assert off.count(ASK_WORDS) == 1 and "DUR" not in off
+
+
+def test_permit_and_dur_condition_keep_different_asks(use_table, permit_texts):
+    itra, dompe, midaz = _med(1, "이트라정"), _med(2, "하미돈현탁액"), _med(3, "바스캄주", "INJECTION")
+    use_table(
+        [
+            _row((ITRA, _edi(itra)), (DOMPE, _edi(dompe))),
+            _row((ITRA, _edi(itra)), (MIDAZ_INJ, _edi(midaz)), note="48시간 이내 병용금기"),
+        ]
+    )
+    text = " ".join(cn.combinations([itra, dompe, midaz])[1][0])
+    assert "적힌 조건에 해당하는지" in text and "48시간 이내" in text  # 조건 확인 권유는 따로 남긴다
+    assert text.count("해당하는지 먹이기 전에") == 1  # 조건 확인 권유 1번
+    assert text.count(ASK_WORDS) == 2  # 금기 확인 권유 1번 + 조건 확인 권유 1번
+    assert text.index("식약처 DUR에도") < text.index("먹이기 전에")  # 허가 원문 문장 안에서 DUR 근거가 권유 앞
+
+
+def _ventolin_epinephrine(use_table) -> list[dict[str, Any]]:
+    a, b = _med(1, "벤토린흡입액"), _med(2, "대한에피네프린주사액", "INJECTION")
+    use_table(
+        [
+            _row(
+                ("225532CSI", _edi(a)),
+                ("152630BIJ", _edi(b)),
+                "부정맥 또는 심정지",
+                "(병용금기)소생 등의 위급상황 제외",
+            )
+        ]
+    )
+    return [a, b]
+
+
+EMERGENCY_WORDS = ("위급", "병용금기", "함께 사용 금기", "응급 예외", "(DUR)")
+
+
+def test_emergency_exception_is_not_shown_to_guardian(use_table):
+    meds = _ventolin_epinephrine(use_table)
+    assert dur.judge(*meds, dur.default_table()).verdict == dur.EMERGENCY
+    view = to_view(service.generate_guide(_CHILD, _RX, [_full(m) for m in meds], None, _quiet_llm))
+    for card in view["howTo"]:
+        shown = " ".join([card.get("pharmacistCheck") or "", card.get("note") or ""])
+        assert not any(w in shown for w in EMERGENCY_WORDS), shown  # 리뷰: 약사 확인 칸에 '병용금기'가 나왔다
+    epi = next(c for c in view["howTo"] if "에피네프린" in c["name"])
+    assert "공식 정보" in (epi["pharmacistCheck"] or "")  # 다른 약사 확인 이유(공식 정보 없음)는 그대로
+
+
+def test_emergency_off_and_on_show_the_same_guardian_view(use_table, monkeypatch: pytest.MonkeyPatch):
+    meds = _ventolin_epinephrine(use_table)
+    on = to_view(service.generate_guide(_CHILD, _RX, [_full(m) for m in meds], None, _quiet_llm))["howTo"]
+    monkeypatch.setattr(dur, "default_table", lambda: None)
+    off = to_view(service.generate_guide(_CHILD, _RX, [_full(m) for m in meds], None, _quiet_llm))["howTo"]
+    assert on == off  # 허가 원문 문장이 없는 응급 예외 조합은 DUR을 켜도 보호자 화면이 같다

@@ -54,8 +54,6 @@ ASK_CONDITION = "적힌 조건에 해당하는지 {before} 전에 처방한 의�
 # DUR 병용금기 (dur_combination). 사유·조건은 DUR 원문 그대로 둔다. 문구는 약사 검토 항목이다
 REASON_DUR = "함께 처방된 약과 함께 쓰면 안 되는 조합이 식약처 DUR에 있어요"
 REASON_DUR_CONDITION = "함께 처방된 약과 조건이 있는 금기 조합이 식약처 DUR에 있어요"
-# 위급상황 제외 조건이 붙은 DUR 조합 (에피네프린 등). 보호자 금기 문장은 만들지 않고 약사 확인 근거만 남긴다 (약사 검토 항목)
-REASON_DUR_EMERGENCY = "함께 처방된 약과 위급상황 예외가 있는 병용금기가 식약처 DUR에 있어요"
 DUR_TABOO = "함께 처방된 {other}{josa} 함께 쓰면 안 되는 조합(병용금기)으로 식약처 DUR에 등록돼 있어요(사유: {reason})."
 DUR_CONDITION = (
     "함께 처방된 {other}{josa} 조건이 있는 병용금기로 식약처 DUR에 등록돼 있어요(조건: {note}, 사유: {reason})."
@@ -349,10 +347,11 @@ def _add_dur(
     mine = [x for x in said if x.partner == pid]
     rest = [x for x in said if x.partner != pid]
     permit = [x for x in mine if x.kind == K_PERMIT]
-    if permit:  # 허가 원문 금기: 원문 인용·조건 그대로 두고 DUR 근거를 덧붙인다
+    if permit:  # 허가 원문 금기: 원문 인용·조건 그대로 두고 DUR 근거를 확인 권유 앞에 끼운다
         also, _ = _dur_text(rules, DUR_ALSO_TABOO, DUR_ALSO_CONDITION)
         head = permit[0]
-        return [*rest, _Said(pid, f"{head.text} {also}", K_PERMIT, head.quote, head.mine), *permit[1:]]
+        text = _before_ask(head.text, also, me)
+        return [*rest, _Said(pid, text, K_PERMIT, head.quote, head.mine), *permit[1:]]
     name = str(other.get("name") or "").strip()
     text, kind = _dur_text(rules, DUR_TABOO, DUR_CONDITION, other=name, josa=tn._josa(name, "과", "와"))
     parts = [text]
@@ -375,6 +374,13 @@ def _ask_of(text: str, med: dict[str, Any]) -> str:
     return next((a for a in _asks(med) if text.endswith(a)), "")
 
 
+def _before_ask(text: str, also: str, med: dict[str, Any]) -> str:
+    """문장 끝 확인 권유 앞에 also를 끼운다. 권유가 문장 끝에 있어야 _joined가 같은 권유를 한 번만 남긴다 (#173 리뷰)."""
+    ask = _ask_of(text, med)
+    body = text[: len(text) - len(ask)].rstrip()
+    return " ".join(x for x in (body, also, ask) if x)
+
+
 def _add_emergency(
     said: list[_Said], me: dict[str, Any], other: dict[str, Any], rules: tuple[dur.DurRule, ...]
 ) -> list[_Said]:
@@ -387,10 +393,7 @@ def _add_emergency(
     head = permit[0]
     note = ", ".join(dict.fromkeys(r.note for r in rules))
     reason = " / ".join(dict.fromkeys(r.reason.rstrip(" .") for r in rules))
-    also = DUR_ALSO_CONDITION.format(note=note, reason=reason)
-    ask = _ask_of(head.text, me)
-    body = head.text[: len(head.text) - len(ask)].rstrip()
-    text = " ".join(x for x in (body, also, ask) if x)
+    text = _before_ask(head.text, DUR_ALSO_CONDITION.format(note=note, reason=reason), me)
     return [x if x is not head else _Said(pid, text, K_PERMIT, head.quote, head.mine) for x in said]
 
 
@@ -411,7 +414,10 @@ def notices(medications: list[dict[str, Any]], age_months: int | None = None) ->
 
 
 def emergency_exceptions(medications: list[dict[str, Any]], age_months: int | None = None) -> set[Any]:
-    """DUR에 '위급상황 제외' 조건으로 등록된 조합이 걸린 약 (두 카드 모두). 약사 확인 근거(REASON_DUR_EMERGENCY)로 쓴다."""
+    """DUR에 '위급상황 제외' 조건으로 등록된 조합이 걸린 약 (두 카드 모두). 서버 로그에만 남긴다.
+
+    약사 확인 이유(pharmacist_check)는 보호자 화면·챗봇에 그대로 나가서, 응급약을 망설이게 할 수 있어 넣지 않는다(#173 리뷰).
+    보호자 안내 문구는 약사 검토 항목이다."""
     return {i for pair, r in dur.judge_all(medications, age_months).items() if r.emergency for i in pair}
 
 
