@@ -15,7 +15,8 @@ from app.services.diagnosis_code_names import (
 from app.services.kcd_master import load_master, parent_codes
 
 # 검수표(docs/references/쉬운병명_상속_검수표_2026-12-11.md)의 제외 22 + 보류 39
-NO_INHERIT_COUNT = 61
+# + 소아 다빈도 1묶음(docs/references/쉬운병명_추가_검수표_2026-12-14.md)의 제외 20 + 보류 2
+NO_INHERIT_COUNT = 83
 
 
 @pytest.fixture(autouse=True)
@@ -50,8 +51,8 @@ def test_easy_name_and_official_name():
 
 
 def test_official_name_when_no_easy_name():
-    n = diagnosis_code_names("N390")[0]
-    assert (n.easy_name, n.official_name, n.known) == (None, "부위가 명시되지 않은 요로감염", True)
+    n = diagnosis_code_names("N391")[0]  # N390 요로감염에만 이름이 있다 (N39 아래 다른 병)
+    assert (n.easy_name, n.official_name, n.known) == (None, "상세불명의 지속성 단백뇨", True)
 
 
 def test_parent_fallback_gives_parent_official_name_known_false():
