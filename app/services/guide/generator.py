@@ -176,6 +176,65 @@ def narrow_template(tpl: dict, conditions: set[str]) -> dict:
     return {**tpl, "sections": sections, "extra_warning_signs": warnings}
 
 
+def _merge_sections(tpls: list[dict]) -> list[dict]:
+    sections: dict[str, dict] = {}
+    seen_ids: set[str] = set()
+    seen_texts: set[str] = set()
+    for tpl in tpls:
+        for sec in tpl.get("sections", []):
+            target = sections.setdefault(
+                sec["key"],
+                {k: v for k, v in sec.items() if k != "items"} | {"items": []},
+            )
+            if sec.get("course_note"):
+                target["course_note"] = True
+            for it in sec.get("items", []):
+                norm = re.sub(r"\s+", "", it["text"])
+                if it["id"] not in seen_ids and norm not in seen_texts:
+                    seen_ids.add(it["id"])
+                    seen_texts.add(norm)
+                    target["items"].append(it)
+    return list(sections.values())
+
+
+def _merge_extra_warnings(tpls: list[dict]) -> dict[str, list[dict]]:
+    extra_warnings: dict[str, list[dict]] = {"go_to_er": [], "see_doctor": []}
+    for k in extra_warnings:
+        w_seen: set[str] = set()
+        for tpl in tpls:
+            for w in tpl.get("extra_warning_signs", {}).get(k, []):
+                if w["id"] not in w_seen:
+                    w_seen.add(w["id"])
+                    extra_warnings[k].append(w)
+    return extra_warnings
+
+
+def merge_home_care_templates(groups: list[str], prescription: dict) -> dict:
+    """여러 질환군(예: 감기 + 중이염)의 생활 안내 템플릿을 병합하고 중복 문장을 뺀다."""
+    conds = conditions_of(prescription)
+    tpls = [
+        narrow_template(load(f"DATA-REF-006_{g}.json"), conds)
+        for g in groups
+        if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
+    ]
+    if not tpls:
+        return {"template_id": "none", "sections": []}
+    if len(tpls) == 1:
+        return tpls[0]
+
+    sources: dict[str, dict] = {}
+    for tpl in tpls:
+        sources.update(tpl.get("sources", {}))
+
+    return {
+        "template_id": "+".join(t["template_id"] for t in tpls),
+        "review_status": tpls[0].get("review_status"),
+        "sections": _merge_sections(tpls),
+        "extra_warning_signs": _merge_extra_warnings(tpls),
+        "sources": sources,
+    }
+
+
 def age_text(m: int) -> str:
     return f"생후 {m}개월" if m < 24 else (f"{m // 12}세" + (f" {m % 12}개월" if m % 12 else ""))
 
@@ -407,7 +466,7 @@ class AllergyRule(NamedTuple):
 
 # 약 성분 알레르기 → 약 확인 규칙. LLM이 판단하지 않고, 여기 적힌 짝에 맞을 때만 코드가 약사 확인을 켜고 주의 문장을 넣는다.
 # 음식·첨가제 알레르기와 불내성(계란·페닐케톤뇨증·과당불내성 등)은 식약처 허가정보로 확인한다 (allergy_label_rules).
-# 의료진·약사 검수 전 초안. 짝을 늘릴 때는 출처를 함께 적는다.
+# 식약처 허가정보 기준 초안. 짝을 늘릴 때는 출처를 함께 적는다.
 ALLERGY_RULES: list[AllergyRule] = [
     # 식약처 허가(아목시실린·클라불란산 제제): 베타락탐계(페니실린계, 세펨계)에 과민반응 병력이 있으면 투여하지 말 것
     AllergyRule(
@@ -681,6 +740,7 @@ DISEASE_GROUPS = {
     "asthma_rhinitis",
     "hfmd",
     "tooth_extraction",
+    "dental_trauma",
     "dental_care",
 }
 GROUP_KO = {
@@ -692,6 +752,7 @@ GROUP_KO = {
     "asthma_rhinitis": "천식·알레르기비염",
     "hfmd": "수족구병",
     "tooth_extraction": "발치 후",
+    "dental_trauma": "치아 외상 뒤",
     "dental_care": "치과 치료 후",
     "other": "기타",
 }
@@ -772,7 +833,7 @@ def as_check(action: str) -> str:
 
 
 def pick_focus_points(
-    group: str,
+    group: str | list[str],
     age_m: int,
     med_classes: dict[str, list[str]],
     symptoms: str,
@@ -787,9 +848,16 @@ def pick_focus_points(
     질병관리청 원문 생활 안내가 있는 병(다래끼 등)에 열 자료의 관찰 문장('축 늘어지는지')이 끼던 문제 (앱 테스트 12-02).
     conditions: conditions_of(처방). 생활 안내처럼 only_for가 맞지 않는 포인트는 뺀다 (충치만인데 신경치료 포인트, #165 리뷰).
     """
-    groups = focus_tpl.get("groups", {})
-    own = [(it, False) for it in groups.get(group, [])]
-    common = [(it, True) for it in groups.get("common", [])]
+    groups_map = focus_tpl.get("groups", {})
+    target_groups = [group] if isinstance(group, str) else group
+    own: list[tuple[dict, bool]] = []
+    seen_own: set[str] = set()
+    for g in target_groups:
+        for it in groups_map.get(g, []):
+            if it["id"] not in seen_own:
+                seen_own.add(it["id"])
+                own.append((it, False))
+    common = [(it, True) for it in groups_map.get("common", [])]
     scored = []
     for idx, (it, is_common) in enumerate(own + common):
         if not usable(it, age_m) or not for_conditions(it, conditions or set()):
@@ -807,10 +875,11 @@ def pick_focus_points(
         if not reasons:
             if is_common and common_only_if_relevant:
                 continue
+            primary_group = target_groups[0] if target_groups else "other"
             reasons.append(
                 "모든 아이에게 공통으로 안내하는 항목이에요"
                 if is_common
-                else f"{GROUP_KO.get(group, group)} 관리 수칙에 있는 항목이에요"
+                else f"{GROUP_KO.get(primary_group, primary_group)} 관리 수칙에 있는 항목이에요"
             )
         scored.append((score, it, " · ".join(reasons)))
     scored.sort(key=lambda x: -x[0])
@@ -847,6 +916,76 @@ TEEN_CHECK_WORDS = [
     ("해 줬나요", "했나요"),
 ]
 TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보호자에게 알리기"
+# 생활 안내·관리 포인트·약 팁도 청소년 본인 말투로 바꾼다 (view.build_life·build_med_tips). 위에서부터 차례로 바꾼다.
+# 체크리스트(TEEN_CHECK_WORDS)와 같이 '먹다'로 맞춘다 ('먹었나요' ↔ '먹으세요'). 질병관리청 원문 인용(kdca.*)은
+# 공공누리 제4유형(변경금지)이라 view에서 바꾸지 않는다.
+# 아이 행동을 시키는 말('만지지 않게 하세요')은 본인에게 하는 말('만지지 마세요')로 바꾼다 (#171 리뷰).
+# 사실을 말하는 문장('어린이 부비동염의 위험 요인')과 주어가 사람이 아닌 문장('온도가 바뀌지 않게 하세요')은 그대로 둔다.
+TEEN_GUIDE_WORDS = [
+    # 먹다
+    ("먹이는 걸", "먹는 걸"),
+    ("물을 많이 먹이고 가벼운 식사를 주세요", "물을 많이 마시고 가벼운 식사를 하세요"),
+    ("먹이지 마세요", "먹지 마세요"),
+    ("먹이지 않아요", "먹지 않아요"),
+    ("먹여 주세요", "먹으세요"),
+    ("먹이세요", "먹으세요"),
+    ("먹여서", "먹어서"),
+    ("먹여야", "먹어야"),
+    ("먹이기 ", "먹기 "),
+    ("먹일 ", "먹을 "),
+    ("굶긴다고", "굶는다고"),
+    ("물을 평소보다 자주 조금씩 주세요", "물을 평소보다 자주 조금씩 마시세요"),
+    ("물을 주세요", "물을 마시세요"),
+    ("물이나 음료를 주세요", "물이나 음료를 마시세요"),
+    ("차가운 음식을 주세요", "차가운 음식을 드세요"),
+    ("쉬는 시간을 충분히 주세요", "충분히 쉬세요"),
+    # 본인 행동
+    ("조심하게 해 주세요", "조심하세요"),
+    ("아이 혼자 쓰게 해 주세요", "혼자 쓰세요"),
+    ("따로 쓰게 해 주세요", "따로 쓰세요"),
+    ("씻게 해 주세요", "씻으세요"),
+    ("쉬게 해 주세요", "쉬세요"),
+    ("안정을 취하게 해 주세요", "안정을 취하세요"),
+    ("아이를 혼자 두지 마세요", "혼자 있지 마세요"),
+    ("아픈 아이와 입을 맞추는", "다른 사람과 입을 맞추는"),
+    ("아이가 쓴 장난감과 물건은", "쓰던 물건은"),
+    ("챙겨 주세요", "챙기세요"),
+    ("입혀 주세요", "입으세요"),
+    ("발라 주세요", "바르세요"),
+    ("씻겨 주세요", "씻으세요"),
+    ("씻어 주세요", "씻으세요"),
+    ("채워 주세요", "채우세요"),
+    ("지켜 주세요", "지키세요"),
+    ("닦아 주세요", "닦으세요"),
+    ("깎아 주세요", "깎으세요"),
+    ("줄여 주세요", "줄이세요"),
+    ("받아 주세요", "받으세요"),
+    ("눌러 주세요", "누르세요"),
+    ("물어봐 주세요", "물어보세요"),
+    ("빨아 주세요", "빨아야 해요"),
+    ("써 주세요", "쓰세요"),
+    ("해 주세요", "하세요"),
+    # 아이 행동을 시키는 말 → 본인에게 하는 말 ('해 주세요 → 하세요' 뒤에 본다)
+    ("만지지 않게 하세요", "만지지 마세요"),
+    ("비비지 않게 하세요", "비비지 마세요"),
+    ("씹지 않게 하세요", "씹지 마세요"),
+    ("보지 않게 하세요", "보지 마세요"),
+    ("타지 않게 하세요", "타지 마세요"),
+    ("쓰지 않게 하세요", "쓰지 마세요"),
+    ("하지 않게 하세요", "하지 마세요"),
+    ("풀지 않게 하세요", "풀지 마세요"),
+    ("따로 쓰게 하세요", "따로 쓰세요"),
+    ("취하게 하세요", "취하세요"),
+]
+
+
+def for_teen_guide(text: str) -> str:
+    """보호자 말투 → 청소년 본인 말투 (생활 안내·관리 포인트·약 팁)."""
+    for a, b in TEEN_GUIDE_WORDS:
+        text = text.replace(a, b)
+    return text
+
+
 # 오늘 확인할 것은 4개까지 (요구사항 REQ-GUIDE-002: 3~4개). 관찰 1개는 늘 남기고, 생활은 복약이 있으면 1개까지.
 # 복약 자리가 모자라면 마지막 자리를 '그 밖의 약 N가지' 한 줄로 묶는다 (약은 시간표에 모두 있다).
 # 필요할 때 먹는 약은 정해진 시간에 먹는 약과 같은 줄로 묶지 않는다 ('시간표대로'로 읽히면 안 된다).
@@ -957,6 +1096,7 @@ def assemble(  # noqa: C901
     rule_flags: dict[int, str] | None = None,
     record: dict | None = None,
     llm_label: str = "LLM",
+    disease_groups: list[str] | None = None,
 ) -> dict:
     """LLM 결과와 DB·템플릿을 합쳐 guide_content(JSON Schema v0.3)를 만든다. llm=None이면 fallback."""
     common, tips = load("DATA-REF-006_common.json"), load("DATA-REF-007_med_tips.json")
@@ -1030,10 +1170,11 @@ def assemble(  # noqa: C901
     def add_tip(item: dict, src_purpose: str = "약 계열 팁") -> None:
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
+
         # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만
         if item["id"] in seen or item["text"] in seen:
             return
-        if item.get("source") != "TODO_SOURCE" and not item.get("disabled"):
+        if usable(item, age_m):
             seen.update((item["id"], item["text"]))
             with_med.append({"template_item_id": item["id"], "text": item["text"]})
             use(item["source"], src_purpose, item.get("needs_review", False))
@@ -1083,8 +1224,14 @@ def assemble(  # noqa: C901
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
     kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
-    focus = pick_focus_points(
-        disease_group, age_m, med_classes, symptoms, focus_tpl, kdca_quotes, conditions_of(prescription)
+    focus = pick_focus_points(  # 여러 질환군이면 모두에서 고른다 (#171 리뷰: 대표 하나만 넘겨 감기 것만 나왔다)
+        disease_groups or disease_group,
+        age_m,
+        med_classes,
+        symptoms,
+        focus_tpl,
+        kdca_quotes,
+        conditions_of(prescription),
     )
     for f in focus:
         use(f["source"], "관리 포인트", f.pop("_needs_review"))
@@ -1330,6 +1477,7 @@ def generate(
     record: dict | None = None,
     llm_label: str = "LLM",
     addons: tuple[str, ...] = (),
+    disease_groups: list[str] | None = None,
 ) -> dict:
     """가이드 1건 생성. 동기 함수이므로 FastAPI에서는 anyio.to_thread.run_sync로 부른다.
 
@@ -1342,13 +1490,17 @@ def generate(
     addons: 주 템플릿 위에 덧붙일 템플릿 이름 (service.decide_group, 예: dental_sedation). 주 질환군이 other면 쓰지 않는다.
     """
     child = prepare_child(child, prescription.get("prescription_date"))
-    if disease_group not in DISEASE_GROUPS or not (TEMPLATE_DIR / f"DATA-REF-006_{disease_group}.json").exists():
+    active_groups = [
+        g
+        for g in (disease_groups or [disease_group])
+        if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
+    ]
+    if not active_groups:
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
-    if disease_group == "other":
-        # 템플릿이 없으면 처방 질병분류기호로 질병관리청 원문 생활 안내 후보를 만든다. 문서가 없으면 공통 안내만 쓴다.
         tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
     else:
-        tpl = narrow_template(load(f"DATA-REF-006_{disease_group}.json"), conditions_of(prescription))
+        disease_group = active_groups[0]
+        tpl = merge_home_care_templates(active_groups, prescription)
         for name in addons:
             tpl = with_addon(tpl, narrow_template(load(f"DATA-REF-006_{name}.json"), conditions_of(prescription)))
     user = build_context(child, prescription, medications, references, tpl)
@@ -1368,7 +1520,16 @@ def generate(
     if out is None:
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
         if str(tpl.get("template_id") or "").startswith("KDCA-"):
-            # 질병관리청 원문 후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있다 (구내염 니스타틴, 독감 코데인).
-            # LLM이 고르지 않으면 후보를 앞에서부터 그대로 쓰게 되므로, fallback에서는 원문을 빼고 공통 안내만 쓴다 (PR #78 리뷰).
             tpl = {"template_id": "none", "sections": []}
-    return assemble(child, prescription, medications, out, disease_group, tpl, rule_flags, record, llm_label)
+    return assemble(
+        child,
+        prescription,
+        medications,
+        out,
+        disease_group,
+        tpl,
+        rule_flags,
+        record,
+        llm_label,
+        disease_groups=active_groups or None,
+    )

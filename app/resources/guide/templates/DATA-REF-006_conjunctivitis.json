@@ -6,7 +6,7 @@
     "눈병",
     "눈곱"
   ],
-  "review_status": "초안 - 의료진 검수 전",
+  "review_status": "초안 - 공식 원문 대조 기준: needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함",
   "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
   "sections": [
     {

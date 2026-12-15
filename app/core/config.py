@@ -61,6 +61,9 @@ class Config(BaseSettings):
     # 챗봇 문단 찾는 방법 (rag.retrieve): bm25(글자 비교, 기본) / vector(뜻 비교) / hybrid(둘을 RRF로 합침).
     # vector·hybrid는 벡터 DB가 필요하다. 벡터 DB를 열 수 없으면 bm25로 답한다. 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
     CHAT_RAG_MODE: Literal["bm25", "vector", "hybrid"] = "bm25"
+    # BM25에 넣을 조각을 자르는 방법 (bm25·hybrid 둘 다): bigram(글자 두 개씩, 설치 없음) / kiwi(형태소, 노션 가이드 방식).
+    # kiwi는 rag 의존성 그룹(kiwipiepy)이 필요하다. 어느 쪽을 쓸지는 비교 실험(evals/chat/compare_methods.py) 뒤 정한다.
+    CHAT_BM25_TOKENIZER: Literal["bigram", "kiwi"] = "bigram"
     # 벡터 검색에서 이 유사도(코사인, -1~1) 미만인 문단은 주지 않는다. 0이면 거르지 않는다. 값은 비교 실험 뒤 정한다.
     CHAT_VECTOR_MIN_SIMILARITY: float = 0.0
     # 챗봇 벡터 DB (app/services/chat/vector_store.py, 12/8 멘토링). rag 의존성 그룹이 필요하다 (uv sync --group rag)
@@ -82,6 +85,11 @@ class Config(BaseSettings):
     MFDS_PERMIT_URL: str = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08"
     # DUR: 연령금기·효능군중복·병용금기 (2차)
     MFDS_DUR_URL: str = "https://apis.data.go.kr/1471000/DURPrdlstInfoService03"
+    # 식약처 DUR 병용금기 표 (app/services/guide/dur_combination.py, scripts/build_dur_combination.py로 만든다).
+    # 기본 꺼짐. 켜는 기준(라이선스·문구 원문 대조·약품 식별·회귀 확인 등)은 팀이 정한 뒤 켠다
+    # (docs/troubleshooting.md '남아 있는 문제'의 #173 항목). 켜도 표가 없거나 깨지면 기존 판단만 쓴다.
+    DUR_COMBINATION_ENABLED: bool = False
+    DUR_COMBINATION_PATH: str = os.path.join(Path(__file__).resolve().parent.parent, "data", "dur_combination.json.gz")
     # 의약품개요정보(e약은요): 일반의약품 쉬운 말 설명. 활용신청한 키가 MFDS_API_KEY와 다르면 여기에 (Decoding 키)
     DATA_GO_KR_KEY: str = ""
     MFDS_EASY_DRUG_URL: str = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService"

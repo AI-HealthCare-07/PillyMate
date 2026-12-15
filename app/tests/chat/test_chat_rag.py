@@ -263,7 +263,74 @@ def test_no_codes_still_find_document_by_name():
 
 
 def test_unlinked_code_still_falls_back_to_name():
-    assert kdca_doc_sns(["K219"], "수두") == {"K6679"}  # 연결 없는 코드(none·표에 없음)는 지금과 같음
+    assert kdca_doc_sns(["E669"], "수두") == {"K6679"}  # 연결표에 줄이 없는 코드는 지금과 같음
+
+
+# ---- 연결표에서 사람이 none(맞는 문서 없음)으로 정한 코드도 병명 글자로 다시 찾지 않는다
+
+
+@pytest.mark.parametrize(
+    ("codes", "diagnosis"),
+    [
+        (["S930"], "발목 탈구 및 염좌"),  # 탈구는 염좌 문서(얼음·올리기)를 받으면 안 된다
+        (["S93"], "발목 염좌"),
+        (["S632"], "손가락 탈구 및 염좌"),
+        (["L032"], "얼굴 연조직염"),  # 눈 주위로 번지면 응급
+        (["K52"], "위장염"),  # 비감염성: 바이러스 위장관염 문서가 아님 (12-02)
+        (["K29"], "위염 및 십이지장염"),  # '장염' 낱말에 걸려 위장관염 문서로 가던 것
+        (["S01"], "머리의 열린상처"),  # '열' 낱말에 걸려 발열 문서로 가던 것
+        (["s93.0"], "발목 탈구 및 염좌"),
+    ],
+)
+def test_reviewed_none_code_does_not_fall_back_to_typed_name(codes, diagnosis):
+    assert kdca_doc_sns(codes, diagnosis) == set()
+
+
+def test_none_code_with_linked_code_uses_linked_document():
+    assert kdca_doc_sns(["S930", "S934"], "발목 탈구 및 염좌") == {"K5441"}
+
+
+# ---- 막은 코드·none 코드가 있어도 연결표에 줄이 없는 다른 코드의 병은 병명 글자로 찾는다 (#164 리뷰)
+# 막은 코드·none 코드 자기 병명(위 코드 병명 포함)으로 걸리는 문서와 막기 전에 물려받던 문서만 뺀다
+
+
+@pytest.mark.parametrize(
+    ("codes", "diagnosis"),
+    [
+        (["B010", "J13"], "수두수막염, 폐렴"),  # 수두 문서(B01에서 물려받던 것)는 빼고 폐렴만
+        (["J20", "J13"], "급성 기관지염, 폐렴"),  # J20은 none
+        (["R10", "J13"], "복통, 폐렴"),
+        (["S930", "J13"], "발목 탈구 및 염좌, 폐렴"),  # 염좌 문서는 S93 병명('…탈구, 염좌 및 긴장')으로 걸려 뺀다
+        (["J051", "J13"], "급성 후두개염 크룹, 폐렴"),  # 크룹 문서는 J05에서 물려받던 것이라 뺀다
+    ],
+)
+def test_unlinked_code_beside_blocked_or_none_code_still_finds_its_document(codes, diagnosis):
+    assert kdca_doc_sns(codes, diagnosis) == {"K5474"}
+
+
+def test_blocked_and_none_codes_alone_still_find_nothing_by_name():
+    # 줄 없는 코드가 없으면 지금처럼 병명 글자로 찾지 않는다 (보호자가 다른 병 이름을 같이 적어도)
+    assert kdca_doc_sns(["B010", "S930"], "수두수막염, 발목 탈구, 폐렴") == set()
+
+
+# ---- 병명으로 찾은 문서에도 연결표에서 그 문서에 정한 넣을 말·뺄 말을 건다
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "age_months", "sn", "never"),
+    [
+        ("충치", 24, 6891, ("가글", "껌", "아말감")),
+        ("사시", 60, 6772, ("공막", "부족교정")),
+        ("연조직염", 60, 5238, ("림프부종",)),
+        ("굴절이상", 180, 5217, ("각막교정", "특수한 디자인")),
+    ],
+)
+def test_name_found_document_uses_map_focus(diagnosis, age_months, sn, never):
+    from app.services.chat import rag
+
+    passages = rag.kdca_passages([], age_months, False, diagnosis)
+    assert {p.id.split("-")[0] for p in passages} == {f"K{sn}"}
+    assert [w for p in passages for w in never if w in p.text] == []
 
 
 def test_blocked_code_with_linked_code_uses_linked_document():

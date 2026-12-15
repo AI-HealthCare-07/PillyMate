@@ -21,6 +21,9 @@ focus (broader 문서에서 그 병 문장만 고를 때, 없어도 됨)
 쉬운 병명 상속을 막은 코드(app/data/kcd_easy_names.json의 no_inherit)와 그 아래 코드는 위 코드 문서를 받지 않는다
 (J051 급성 후두개염이 J05 크룹 문서를 받지 않게). 그런 코드도 문서가 맞으면 연결표에 그 코드 줄을 따로 둔다.
 
+none으로 정한 코드는 챗봇도 병명 글자로 문서를 다시 찾지 않는다(reviewed_none). 병명으로 찾은 문서에도
+연결표에서 그 문서에 정한 focus를 건다(doc_for_sn).
+
 status가 done인 줄만 쓴다. 이 모듈은 문서 번호만 고른다. 원문을 불러오고 문장을 고르는 일은 하지 않는다.
 """
 
@@ -32,7 +35,7 @@ from functools import cache
 from pathlib import Path
 
 from app.services.diagnosis_code_names import inherited_key, load_no_inherit_codes
-from app.services.kcd_master import normalize_code
+from app.services.kcd_master import normalize_code, parent_codes
 
 MAP_PATH = Path(__file__).resolve().parents[2] / "data" / "kcd_kdca_map.json"
 
@@ -86,17 +89,62 @@ def docs_for(
         entry = _entry_for(code, table, blocked)
         if not entry or entry["match"] == "none":
             continue
-        focus = entry.get("focus") or {}
         for doc in entry["docs"]:
             if _when_ok(doc.get("when"), age_years, allergy_hint) and all(d.sn != doc["sn"] for d in out):
-                out.append(
-                    KdcaDoc(
-                        code=entry["code"],
-                        sn=doc["sn"],
-                        match=entry["match"],
-                        include=tuple(focus.get("include", ())),
-                        exclude=tuple(focus.get("exclude", ())),
-                        extra_sections=tuple(focus.get("sections", ())),
-                    )
-                )
+                out.append(_kdca_doc(entry, doc["sn"]))
     return out
+
+
+def _kdca_doc(entry: dict, sn: int) -> KdcaDoc:
+    focus = entry.get("focus") or {}
+    return KdcaDoc(
+        code=entry["code"],
+        sn=sn,
+        match=entry["match"],
+        include=tuple(focus.get("include", ())),
+        exclude=tuple(focus.get("exclude", ())),
+        extra_sections=tuple(focus.get("sections", ())),
+    )
+
+
+def reviewed_none(code: str, table: dict[str, dict] | None = None, blocked: frozenset[str] | None = None) -> bool:
+    """사람이 연결표에서 '맞는 문서 없음(none)'으로 정한 코드인가 (자기 줄, 없으면 물려받는 위 코드 줄).
+
+    챗봇은 이런 코드가 있으면 보호자가 쓴 병명 글자로 문서를 다시 찾지 않는다 (S930 발목 탈구 + '발목 탈구 및 염좌'가
+    염좌 문서를 받지 않게). 연결표에 줄이 없는 코드(E669 비만)는 none으로 정한 게 아니라 False.
+    """
+    table = load_map() if table is None else table
+    blocked = (load_no_inherit_codes() or frozenset()) if blocked is None else blocked
+    entry = _entry_for(code, table, blocked)
+    return bool(entry) and entry["match"] == "none"
+
+
+def unlinked(code: str, table: dict[str, dict] | None = None, blocked: frozenset[str] | None = None) -> bool:
+    """연결표에 자기 줄도 물려받을 위 코드 줄도 없고, 상속을 막은 코드도 아닌 코드 (E669 비만, J13 폐렴연쇄알균 폐렴).
+
+    챗봇은 이런 코드의 병을 보호자가 쓴 병명 글자로 찾는다. 같은 처방에 막은 코드·none 코드가 있어도 그렇다 (#164 리뷰)."""
+    table = load_map() if table is None else table
+    blocked = (load_no_inherit_codes() or frozenset()) if blocked is None else blocked
+    c = normalize_code(code)
+    if not c or c in blocked or any(p in blocked for p in parent_codes(c)):
+        return False
+    return _entry_for(c, table, blocked) is None
+
+
+def inherited_sns(code: str, table: dict[str, dict] | None = None) -> set[int]:
+    """상속을 막지 않았다면 물려받았을 줄의 문서 번호 (B010 수두수막염 → B01 줄의 수두 문서). 줄이 없으면 빈 집합."""
+    table = load_map() if table is None else table
+    entry = _entry_for(code, table, frozenset())
+    return {d["sn"] for d in entry["docs"]} if entry else set()
+
+
+def doc_for_sn(sn: int, table: dict[str, dict] | None = None) -> KdcaDoc | None:
+    """병명 글자로 찾은 문서 번호 → 그 문서를 거는 연결표 줄의 넣을 말·뺄 말을 담은 KdcaDoc. 거는 줄이 없으면 None.
+
+    여러 줄이 한 문서를 걸면 focus가 같다 (test_each_document_has_one_focus). 나이·알레르기 조건(when)은 보지 않는다.
+    """
+    table = load_map() if table is None else table
+    for entry in table.values():
+        if any(d["sn"] == sn for d in entry["docs"]):
+            return _kdca_doc(entry, sn)
+    return None
