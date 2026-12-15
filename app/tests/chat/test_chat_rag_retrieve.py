@@ -14,7 +14,7 @@ from app.services.chat import bot, rag, vector_store
 from app.services.chat.rag import Passage, all_passages, collect_passages, retrieve, rrf, search
 from app.services.chat.vector_store import passage_key
 from app.services.guide import unreviewed_drug_reference as udr
-from app.services.guide.kdca_doc_map import load_map
+from app.services.guide.kdca_doc_map import DIAGNOSIS_WORDS, load_map
 from app.tests.chat.test_chat_bot import GUIDE, RX
 
 NOSE = Passage("K1101-1", "kdca", "비부비동염", "치료", "생리식염수 코 세척은 비부비동염 치료에 중요합니다.")
@@ -163,7 +163,7 @@ def test_all_passages_cover_every_kdca_passage_the_chatbot_makes(indexed_keys):
                 for p in collect_passages([code], age, diagnosis, []):
                     if passage_key(p) not in indexed_keys:
                         missing.append((code, age, p.id))
-    for diagnosis in [*rag.DIAGNOSIS_WORDS, "중이염", "천식"]:  # 질병분류기호 없이 진단명 글자로 찾을 때
+    for diagnosis in [*DIAGNOSIS_WORDS, "중이염", "천식"]:  # 질병분류기호 없이 진단명 글자로 찾을 때
         for age in AGES:
             for p in collect_passages([], age, diagnosis, []):
                 if passage_key(p) not in indexed_keys:

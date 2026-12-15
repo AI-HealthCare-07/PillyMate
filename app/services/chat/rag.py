@@ -34,6 +34,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from app.core import config
+from app.services.guide.kdca_doc_map import docs_from_text
 from app.services.guide.kdca_home_care import LEAN_ON_PREV, unsuitable_for_child
 
 if TYPE_CHECKING:
@@ -148,50 +149,6 @@ def split_passages(
 
 
 # ---------------------------------------------------------------- 지금 처방 관련 문단 모으기
-# 처방전에 질병분류기호가 없을 때(약봉투·직접 입력) 보호자가 쓴 진단명 → 질병관리청 문서 번호.
-# 문서 제목이 진단명에 그대로 들어 있으면(천식, 중이염, 수족구병 …) 따로 적지 않아도 찾는다. 여기는 말이 다른 것만.
-# 뜻이 여러 개라 틀릴 수 있는 말(눈병, 결막염, 기관지염, 피부염)은 넣지 않는다.
-DIAGNOSIS_WORDS: dict[str, int] = {
-    "축농증": 1101,
-    "부비동염": 1101,
-    "장염": 6756,
-    "위장염": 6756,
-    "장관염": 6756,
-    "코감기": 5423,
-    "기침감기": 5423,
-    "목감기": 5423,
-    "편도염": 5726,
-    "인두염": 5726,
-    "후두염": 5727,
-    "크루프": 5727,
-    "독감": 5232,
-    "아토피": 6582,
-    "접촉성 피부염": 5689,
-    "접촉피부염": 5689,
-    "기저귀 발진": 6480,
-    "수족구": 6768,
-    "수두": 6679,
-    "다래끼": 5265,
-    "열": 6951,
-}
-
-
-def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[int]:
-    """진단명 글자 → 문서 번호 (질병분류기호가 없을 때). 긴 말부터 보고, 같은 문서는 한 번만."""
-    text = (diagnosis or "").replace(" ", "")
-    if not text:
-        return []
-    found: list[int] = []
-    for sn, raw in prefetched.items():
-        title = re.sub(r"\(.*?\)", "", raw.get("title") or "").replace(" ", "")
-        if len(title) >= 2 and title in text:
-            found.append(int(sn))
-    for word, sn in sorted(DIAGNOSIS_WORDS.items(), key=lambda kv: -len(kv[0])):
-        if word.replace(" ", "") in text and sn not in found and (word != "열" or not found):
-            found.append(sn)
-    return found
-
-
 def name_docs_owned_by(codes: list[str], prefetched: dict[str, dict]) -> set[int]:
     """막은 코드·none 코드 몫이라 병명 글자로 찾아도 쓰지 않을 문서 번호.
 
