@@ -20,11 +20,14 @@ from ocr.text_layout_utils import (
 MONEY = re.compile(r"([\d,]+)\s*원")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
+# 1회 양의 숫자. CLOVA가 '0.67포씩'을 '0.'과 '67포씩' 두 상자로 나누거나 0을 알파벳 O로 읽어도 숫자 전체를
+# 잡는다. 빠뜨리면 양이 100배가 된다 (2차 bag2_11·bag2_15).
+AMOUNT = r"((?:[\dOo]+\s*\.\s*|\.)?[\dOo]*\d)\.?"
 # '6.25mL씩1회7일분', '적당량씩3회7일분'(연고·로션), '5mL씩필요시'
 # 외용제는 '적당량' 뒤에도 '씩'이 붙어서, 빠뜨리면 하루 횟수·일수를 못 읽는다.
-DOSE = re.compile(r"(?:([\d.]+)\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
+DOSE = re.compile(rf"(?:{AMOUNT}\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
 # '필요시 2.5mL씩'처럼 필요시가 양 앞에 오는 약봉투 (3차 세트). 일수는 다음 줄의 'N일분'에서 읽는다.
-AS_NEEDED_FIRST_DOSE = re.compile(r"필요시\s*(?:([\d.]+)\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)")
+AS_NEEDED_FIRST_DOSE = re.compile(rf"필요시\s*(?:{AMOUNT}\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)")
 DOSE_DAYS = re.compile(r"(\d+)\s*일분")
 # 복약안내 칸 둘째 줄 이후 중 복용법이 이어지는 줄 ('1일최대4회 3일분'). 보관 칸에 넣지 않는다.
 DOSE_CONTINUATION = re.compile(r"1\s*일\s*최대\s*\d+\s*회|\d+\s*일분")
@@ -200,13 +203,18 @@ def first_cell(rows, label):
     return None
 
 
+def amount_number(text):
+    """AMOUNT로 찾은 글자 → 숫자 ('O. 25' → 0.25)."""
+    return to_number(compact(text).replace("O", "0").replace("o", "0"))
+
+
 def parse_dose(text):
     found = DOSE.search(text or "")
     if not found:
         return parse_as_needed_first_dose(text)
     amount, unit, times, days, as_needed = found.groups()
     return {
-        "1회용량": to_number(amount) if amount else "적당량",
+        "1회용량": amount_number(amount) if amount else "적당량",
         "단위": unit,
         "1일횟수": int(times) if times else None,
         "일수": int(days) if days else None,
@@ -222,7 +230,7 @@ def parse_as_needed_first_dose(text):
     amount, unit = found.groups()
     days = DOSE_DAYS.search(text[found.end() :])
     return {
-        "1회용량": to_number(amount) if amount else "적당량",
+        "1회용량": amount_number(amount) if amount else "적당량",
         "단위": unit,
         "1일횟수": None,
         "일수": int(days.group(1)) if days else None,

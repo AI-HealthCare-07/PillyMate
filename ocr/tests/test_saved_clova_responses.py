@@ -76,7 +76,7 @@ def wrong_fields(actual, expected):
     return wrong
 
 
-# 2차 약봉투에서 아직 틀리는 칸 (CLOVA가 못 읽은 체크 표시·소수점, 필요시 약의 일수). 좋아지면 지운다.
+# 2차 약봉투에서 아직 틀리는 칸 (CLOVA가 못 읽은 체크 표시, 필요시 약의 일수). 좋아지면 지운다.
 BAG_2ND_KNOWN_WRONG = {
     "bag2_04_scan": [
         "세토펜현탁액 total_days: None != 3",
@@ -90,9 +90,6 @@ BAG_2ND_KNOWN_WRONG = {
     "bag2_10_scan": [
         "세토펜현탁액 total_days: None != 3",
     ],
-    "bag2_11_photo": [
-        "레보세티리진정5mg dose_per_time: 25.0 != 0.25",
-    ],
     "bag2_13_photo": [
         "페니라민시럽 usage: None != '식후 30분'",
         "레보세티리진정5mg usage: None != '식후 30분'",
@@ -103,7 +100,6 @@ BAG_2ND_KNOWN_WRONG = {
         "레보세티리진정5mg usage: None != '식후 30분'",
     ],
     "bag2_15_photo": [
-        "락토엔큐산 dose_per_time: 67.0 != 0.67",
         "락토엔큐산 usage: None != '식후 30분'",
     ],
     "bag2_16_photo": [
