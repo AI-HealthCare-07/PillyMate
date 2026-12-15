@@ -114,6 +114,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: `app/tests/conftest.py`에 모든 테스트에 적용되는 fixture를 두어 `SMTP_HOST`를 비우고 `mailer._send`도 막았다. 메일 내용을 보는 테스트는 그대로 `send_mail`을 patch한다.
 - thgPwls98 · #140
 
+**DUR 표 테스트가 가끔 실패함 (가이드 두 개의 만든 시각이 1초 차이)**
+- 원인: `test_on_but_missing_or_broken_table_falls_back`은 DUR을 켰을 때와 끈 때 가이드를 한 번씩 만들어 통째로 같은지 본다. 가이드의 `generated_at`은 초 단위 현재 시각이라, 두 번 만드는 사이 초가 바뀌면 그 칸만 달라 실패한다. #175 CI에서 `15:11:04` 대 `15:11:05`로 실패했고, 같은 코드의 바로 앞 커밋은 통과했다.
+- 해결: 비교할 때 `generated_at`만 빼고 본다.
+- JR1121-oss · #175
+
 ---
 
 ## 2. OCR
