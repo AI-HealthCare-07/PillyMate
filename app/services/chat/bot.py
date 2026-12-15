@@ -34,7 +34,7 @@ from app.services.guide.generator import age_band, age_months_on, age_text, alle
 CallChatLLM = Callable[[list[str], list[dict[str, Any]]], dict[str, Any]]
 
 TOOL_NAME = "submit_answer"
-MAX_TOKENS = 800
+MAX_TOKENS = 512  # 가이드 권장(챗봇 256~512). 평가 58문항에서 출력 최대 331·평균 229토큰, 잘린 답 0 (2026-12-15)
 MAX_HISTORY = CHAT_HISTORY_MAX  # 화면이 보낸 대화를 모두 쓴다 (전에는 6개만 써서 앞 대화를 잊었다)
 
 # 지금 응급 증상이 있다는 확실한 표현 → LLM 없이 바로 응급 안내
