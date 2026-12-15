@@ -263,13 +263,39 @@ def category_boxes(row):
     return []
 
 
+def guide_header_index(rows):
+    """복약안내 표 머리글('주의사항' 칸이 있는 행)의 번호. 없으면 None."""
+    return next((r for r, row in enumerate(rows) if any(compact(b.text) == "주의사항" for b in row)), None)
+
+
+def category_left(rows):
+    """표 머리글 아래에서 처음 나오는 [분류] 글자의 왼쪽 끝 x. 분류가 하나도 없으면 None.
+
+    표 위나 아래 왼쪽에 '[안내]' 같은 글자가 있어도 기준이 밀리지 않게, 머리글 아래의 첫 번째만 본다.
+    """
+    table_rows = rows[guide_header_index(rows) or 0 :]
+    return next((parts[0].x0 for row in table_rows if (parts := category_boxes(row))), None)
+
+
+def is_taking_row(row, category_x):
+    """맨 아래 '1일 ( )회 ( )일분' 손글씨 칸의 행인지.
+
+    복용법·주의사항 칸의 '1일 최대 4회'도 한 줄로 따로 읽히면 '1일'로 시작한다. 문구는 약국마다 달라서 위치로 가른다:
+    맨 아래 칸의 '1일'은 [분류] 칸보다 왼쪽, 복용법·주의사항의 '1일'은 오른쪽에 있다.
+    """
+    if not row or compact(row[0].text) != "1일":
+        return False
+    return category_x is None or row[0].x0 < category_x
+
+
 def guide_drugs(rows):
-    """복약안내 표: 약품마다 [분류] 글자가 있는 행에서 시작하는 카드로 읽는다."""
-    header = next((row for row in rows if any(compact(b.text) == "주의사항" for b in row)), None)
-    if not header:
+    """복약안내 표: 약품마다 [분류] 글자가 있는 행에서 시작하는 카드로 읽는다. 맨 아래 손글씨 칸(is_taking_row) 앞에서 끝난다."""
+    header_index = guide_header_index(rows)
+    if header_index is None:
         return []
-    warning_x = next(b for b in header if compact(b.text) == "주의사항").x0 - 30
-    bottom = next((r for r, row in enumerate(rows) if row and compact(row[0].text) == "1일"), len(rows))
+    warning_x = next(b for b in rows[header_index] if compact(b.text) == "주의사항").x0 - 30
+    category_x = category_left(rows)
+    bottom = next((r for r, row in enumerate(rows) if is_taking_row(row, category_x)), len(rows))
 
     starts = [r for r, row in enumerate(rows[:bottom]) if category_boxes(row)]
     if not starts:
@@ -342,8 +368,9 @@ def taking_box(rows):
     손글씨 숫자는 '3' '0일분'처럼 쪼개져 읽히기도 해서 공백을 없앤 글자로 찾는다.
     체크 표시는 OCR이 '☑식후'처럼 읽어낸 경우에만 알 수 있다.
     """
+    category_x = category_left(rows)
     for row in rows:
-        if not row or compact(row[0].text) != "1일":
+        if not is_taking_row(row, category_x):
             continue
         text = compact(row_text(row))
         times = re.search(r"1일(\d+)회", text)

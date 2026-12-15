@@ -219,10 +219,11 @@ uv run --env-file ~/ocr/.env python -m ocr.tools.save_clova_responses --source-t
 
 ```bash
 uv run python -m ocr.tools.check_parser_accuracy --details
+uv run python -m ocr.tools.check_parser_accuracy --all-sets  # 기존·3차·5차·2차 약봉투
 ```
 
 저장한 응답을 정리한 결과를 `tests/expected_results/`의 정답과 비교해 항목별 정확도를 보여 줍니다.
-응답을 저장하고 나면 `uv run pytest ocr`도 사진별로 정답과 비교합니다.
+응답을 저장하고 나면 `uv run pytest ocr`도 사진별로 정답과 비교합니다. 2차 약봉투 20장은 알려진 틀린 칸 목록(`BAG_2ND_KNOWN_WRONG`)과 같은지 봅니다.
 
 > `expected_results/`는 `~/ocr`의 `*_OCR결과.md`(기존 파서 결과)를 명세 형식으로 옮긴 뒤,
 > 사진과 대조해 틀린 값(rx_14 질병분류기호, 약 이름 OCR 오타 8개)을 고친 것입니다.
@@ -231,7 +232,7 @@ uv run python -m ocr.tools.check_parser_accuracy --details
 2026-11-24 샘플 30장 기준 결과: 약 이름을 뺀 모든 항목 100%,
 약 이름은 처방전 45/52(86.5%)·약봉투 51/52(98.1%). 2026-11-30 오타 교정 후 처방전 48/52(92.3%)·약봉투 52/52(100%). 틀린 이름은 모두 CLOVA가 글자 한두 개를 잘못 읽은 경우입니다
 (`밀리그램 → 밀리그림`, `사카로마이세스 → 사카로아이세스`, `돔페리돈 → 동페리돈`, `건조시럽 → 건조사립` 등).
-`uv run pytest ocr`는 이런 이름 오타(유사도 85% 이상)는 통과시키고 나머지 항목은 정확히 비교합니다.
+`uv run pytest ocr`는 이런 이름 오타(유사도 85% 이상)는 통과시키고 나머지 항목은 정확히 비교합니다. 2차 약봉투는 이름도 정확히 비교합니다.
 
 ## 파일 구성
 
