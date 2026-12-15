@@ -18,7 +18,14 @@ from functools import cache
 from pathlib import Path
 
 from app.services.diagnosis_code_names import load_easy_names
-from app.services.guide.kdca_doc_map import DIAGNOSIS_WORDS, KdcaDoc, docs_for, docs_for_sns, docs_from_text
+from app.services.guide.kdca_doc_map import (
+    DIAGNOSIS_WORDS,
+    FEVERLESS_DOCS,
+    KdcaDoc,
+    docs_for,
+    docs_for_sns,
+    docs_from_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,13 +82,19 @@ MIN_LEN, MAX_LEN = 12, 150
 MAX_PER_DOC = 14
 MAX_TOTAL = 18
 
-# 코드 없이 병명 글자로 찾을 때(가이드만. 챗봇의 병명 찾기는 그대로):
+# 코드 없이 병명 글자로 찾을 때(가이드와 챗봇이 같이 쓴다, docs_by_name·allergy_hint_from):
 # 그 병이 아니라는 글, 접종 이야기인 조각은 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종').
 # 병명 글 전체가 아니라 쉼표·괄호로 나눈 조각마다 본다 ('중이염(고막 천공 아님)'은 중이염을 찾는다, #179 리뷰)
 NOT_THIS_DISEASE = re.compile(r"아님|아니|없음|없어요|접종|백신|예방")
 # 병 하나씩 나누는 자리(괄호 밖)와, 쉬운 병명이 아닌 글을 더 잘게 나누는 자리
 PIECE_SEPARATORS = ",，;/"
-FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/]")
+FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/·・]")
+# 병을 잇는 말도 쉼표처럼 나눈다: '및'·'그리고'·'&', 띄어 쓰기 전 낱말 끝의 '와'·'과' ('중이염과 발열 없음' → 중이염 / 발열 없음,
+# #181 리뷰). 나누면 부정·접종 말이 닿는 범위만 좁아지고 찾는 글자는 같다. 띄어쓰기를 지우기 전에 본다
+AND_WORD = re.compile(r"\s*(?:및|그리고|&)\s*|(?<=[가-힣])[와과]\s+")
+# '알레르기' 바로 뒤(5글자 안)에 부정·접종 말이 붙을 때만 알레르기가 아니라고 본다 ('알레르기 없음', '알레르기 결막염 아님').
+# 조각 안 다른 말의 부정('알레르기 결막염인데 유행성은 아니에요')은 알레르기를 끄지 않는다 (#181 리뷰)
+NOT_ALLERGY = re.compile(r"알레르기[가-힣]{0,5}?(아님|아니|없음|없어요|접종|백신|예방)")
 # 병명 글자 안에 든 더 긴 다른 병 낱말은 지우고 찾는다. 문서 제목·DIAGNOSIS_WORDS가 글자 포함으로 맞춰서
 # '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다
 OTHER_DISEASE_WORDS = ("수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열")
@@ -187,8 +200,21 @@ def _easy_name_codes() -> dict[str, list[str]]:
     return out
 
 
+def allergy_hint_from(diagnosis: str | None) -> bool:
+    """보호자가 적은 병명에 알레르기라고 적었는가 (연결표 when의 allergy_hint). 쉼표·괄호로 나눈 조각 중 부정·접종 조각
+    ('알레르기 없음', '알레르기 아님')은 보지 않는다. 가이드와 챗봇이 코드로 찾을 때도 병명으로 찾을 때도 같이 쓴다
+    (#181 리뷰: '유행각결막염, 알레르기 없음'이 5270을 빼고, 'H10 + 결막염, 알레르기 없음'이 알레르기결막염 문서를 받았다)."""
+    text = _name_text(diagnosis)
+    return any("알레르기" in f and not NOT_ALLERGY.search(f) for f in FRAGMENT_SPLIT.split(text))
+
+
+def _name_text(diagnosis: str | None) -> str:
+    """병명 글 → 띄어쓰기를 지운 글. 병을 잇는 말('및'·'그리고'·'&'·'와'·'과')은 쉼표로 바꿔 병을 나눈다."""
+    return AND_WORD.sub(",", diagnosis or "").replace(" ", "")
+
+
 def docs_by_name(
-    diagnosis: str | None, age_years: int, allergy_hint: bool, prefetched: dict[str, dict]
+    diagnosis: str | None, age_years: int | None, allergy_hint: bool, prefetched: dict[str, dict]
 ) -> list[KdcaDoc]:
     """질병분류기호가 없는 처방: 보호자가 적은 병명 → 쓸 문서 (적은 순서).
 
@@ -196,7 +222,7 @@ def docs_by_name(
     문서가 없고, 코드와 다른 문서가 붙지 않는다 (#179 리뷰: 전에는 '위장염' 낱말로 6756이 붙었다). 이름에 쉼표가 들 수
     있어('굴절이상(근시, 원시, 난시)') 잘게 나누기 전에 맞춘다. 나머지 글은 쉼표·괄호로 나눈 조각마다 부정·접종 글을
     빼고, 다른 병 낱말을 지운 뒤 병명 글자로 찾는다(docs_from_text → docs_for_sns)."""
-    text = (diagnosis or "").replace(" ", "")
+    text = _name_text(diagnosis)
     if not text:
         return []
     easy = _easy_name_codes()
@@ -215,8 +241,9 @@ def docs_by_name(
                 frag = frag.replace(word, "|")
             parts.append(frag)
     search = "|".join(parts)
-    # 쉬운 병명으로 병을 찾았으면(none이어도) '열'만으로 발열 문서를 붙이지 않는다 (글 전체로 찾던 때와 같게)
-    found = docs_from_text(search, prefetched, other_disease=bool(code_hits))
+    # 쉬운 병명으로 찾은 병이 열이 날 수 있는 병이면(none이어도) '열'은 그 병의 증상으로 본다. 변비(5722)만이면 열도 찾는다
+    fever_disease = any(not docs or any(d.sn not in FEVERLESS_DOCS for d in docs) for _, docs in code_hits)
+    found = docs_from_text(search, prefetched, other_disease=fever_disease)
     text_hits = [(_name_position(sn, search, prefetched), sn) for sn in found]
     out: list[KdcaDoc] = []
     for _, hit in sorted([*code_hits, *text_hits], key=lambda x: x[0]):
@@ -237,7 +264,7 @@ def kdca_home_care_template(
     diagnosis = prescription.get("diagnosis_user_input") or ""
     if not codes and not diagnosis.strip():
         return None
-    allergy_hint = "알레르기" in diagnosis
+    allergy_hint = allergy_hint_from(diagnosis)
     prefetched = load_prefetched() if prefetched is None else prefetched
     docs = (
         docs_for(codes, age_months // 12, allergy_hint)

@@ -104,8 +104,10 @@ def test_chatbot_passages_have_no_unsafe_words(code):
 def test_chatbot_name_lookup_uses_the_same_filter(sn, monkeypatch):
     # 처방에 코드가 없으면 챗봇은 병명 글자로 문서를 찾는다. 그때도 연결표의 넣을 말·뺄 말이 걸려야 한다
     from app.services.chat import rag
+    from app.services.guide import kdca_home_care
 
-    monkeypatch.setattr(rag, "docs_from_text", lambda *_a: [sn])
+    # 챗봇은 병명 찾기를 가이드(kdca_home_care.docs_by_name)와 같이 쓴다 (#181)
+    monkeypatch.setattr(kdca_home_care, "docs_from_text", lambda *_a, **_k: [sn])
     for age in AGES:
         texts = [p.text for p in rag.kdca_passages([], age * 12, False, "진단")]
         assert texts, (sn, age)
