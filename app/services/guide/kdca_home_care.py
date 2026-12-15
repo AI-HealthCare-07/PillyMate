@@ -79,6 +79,8 @@ MAX_TOTAL = 18
 NOT_THIS_DISEASE = re.compile(r"아님|아니|없음|없어요|접종|백신|예방")
 # 병명 글자 안에 든 더 긴 다른 병 낱말은 지우고 찾는다. 문서 제목·DIAGNOSIS_WORDS가 글자 포함으로 맞춰서
 # '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다
+# 병명 글을 나누는 곳 (보호자가 여러 병을 적을 때): 쉼표·빗금·가운뎃점·쌍반점·줄바꿈·괄호 밖 '및'
+_NAME_PARTS = re.compile(r"[,，/·;\n]|\s및\s")
 OTHER_DISEASE_WORDS = ("수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열")
 BY_NAME_STATUS = "질병관리청 원문 인용 (질병분류기호 없이 보호자가 적은 병명으로 찾음, 문장은 고치지 않음)"
 
@@ -158,12 +160,13 @@ def _name_position(sn: int, text: str, prefetched: dict[str, dict]) -> int:
 
 
 def name_search_text(diagnosis: str | None) -> str:
-    """병명 글자로 문서를 찾기 전에 거른 글. 그 병이 아니라는 글·접종 글이면 ''(찾지 않음), 더 긴 다른 병 낱말은 '|'로 지운다.
+    """병명 글자로 문서를 찾기 전에 거른 글. 쉼표·빗금·'및' 등으로 나눈 조각마다 보고, 그 병이 아니라는 조각·접종 조각은
+    버린다('중이염, 발열 없음' → '중이염'). 더 긴 다른 병 낱말은 '|'로 지운다. 남는 조각이 없으면 ''(찾지 않음).
 
-    가이드(docs_by_name)와 챗봇(rag.kdca_passages)이 같이 쓴다. 같은 병명에 두 곳이 다른 문서를 보지 않게."""
-    text = (diagnosis or "").replace(" ", "")
-    if not text or NOT_THIS_DISEASE.search(text):
-        return ""
+    가이드(docs_by_name)와 챗봇(rag.kdca_passages)이 같이 쓴다. 같은 병명에 두 곳이 다른 문서를 보지 않게.
+    챗봇은 연결표에 줄 없는 코드와 같이 처방된 병도 병명으로 찾아서, 글 전체를 버리면 'J13 + 폐렴, 열 없음'의 폐렴도 빠진다."""
+    parts = (p.replace(" ", "") for p in _NAME_PARTS.split(diagnosis or ""))
+    text = "|".join(p for p in parts if p and not NOT_THIS_DISEASE.search(p))
     for word in OTHER_DISEASE_WORDS:
         text = text.replace(word, "|")
     return text

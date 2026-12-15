@@ -34,6 +34,8 @@ def test_other_disease_negation_and_vaccine_words_find_nothing(diagnosis):
         "열성경련, 중이염",
         "중이염 아님",
         "물사마귀",
+        "중이염, 발열 없음",
+        "수두 예방접종, 열",
     ],
 )
 @pytest.mark.parametrize("age_years", [1, 3, 5, 8, 15])
@@ -59,3 +61,27 @@ def test_blocked_code_with_own_none_row_does_not_reopen_parent_document():
     found = chat_docs("헤르페스감염증(단순포진), 폐렴", 60, ["B000", "J13"])
     assert 5286 not in found
     assert 5474 in found  # 줄 없는 J13(폐렴)의 병은 그대로 찾는다
+
+
+@pytest.mark.parametrize(
+    ("codes", "diagnosis", "expected"),
+    [
+        ([], "중이염, 발열 없음", {3568}),  # 부정 조각만 버린다 (전에는 글 전체를 버려 중이염도 빠짐)
+        (["J13"], "폐렴, 열 없음", {5474}),  # 줄 없는 코드의 병
+        ([], "중이염 아님, 감기", {5423}),
+        ([], "감기 아니고 비염", set()),  # 한 조각 안의 부정은 그 조각을 버린다
+    ],
+)
+def test_negation_drops_only_its_part(codes, diagnosis, expected):
+    assert chat_docs(diagnosis, 60, codes) == expected
+
+
+def test_blocked_codes_skip_only_parent_documents_of_own_none_rows():
+    """위 코드 문서를 건너뛰게 된 코드는 자기 none 줄이 있고 위 코드에 문서가 걸린 코드뿐이다 (B00x·B303·H524·H525·L020)."""
+    from app.services.chat.rag import name_docs_owned_by
+
+    pre = load_prefetched()
+    assert name_docs_owned_by(["B000"], pre) >= {5286}
+    assert 5270 in name_docs_owned_by(["B303"], pre)
+    assert 5217 in name_docs_owned_by(["H524"], pre)
+    assert 5779 in name_docs_owned_by(["L020"], pre)
