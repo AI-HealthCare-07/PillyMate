@@ -1,0 +1,72 @@
+{
+  "prescription_date": "2026-11-05",
+  "hospital_name": "맑은숨이비인후과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "페니라민시럽",
+      "insurance_code": null,
+      "dose_per_time": 6.0,
+      "unit": "mL",
+      "daily_count": 1,
+      "total_days": 14,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "락토엔큐산",
+      "insurance_code": null,
+      "dose_per_time": 0.67,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "POWDER"
+    },
+    {
+      "name": "몬테루카스트츄정5mg",
+      "insurance_code": null,
+      "dose_per_time": 1.0,
+      "unit": "정",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "TABLET"
+    },
+    {
+      "name": "코대원에스시럽",
+      "insurance_code": null,
+      "dose_per_time": 3.25,
+      "unit": "mL",
+      "daily_count": 1,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "비오플250산",
+      "insurance_code": null,
+      "dose_per_time": 1.5,
+      "unit": "포",
+      "daily_count": 1,
+      "total_days": 14,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "POWDER"
+    }
+  ]
+}

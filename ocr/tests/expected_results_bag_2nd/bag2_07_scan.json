@@ -1,0 +1,33 @@
+{
+  "prescription_date": "2026-11-05",
+  "hospital_name": "하늘빛안과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "뮤코펙트시럽",
+      "insurance_code": null,
+      "dose_per_time": 0.75,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "페니라민시럽",
+      "insurance_code": null,
+      "dose_per_time": 3.25,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 4,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

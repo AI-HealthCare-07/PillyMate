@@ -1,0 +1,72 @@
+{
+  "prescription_date": "2026-11-09",
+  "hospital_name": "아이숲소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "코대원에스시럽",
+      "insurance_code": null,
+      "dose_per_time": 4.5,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 10,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "돔페리돈현탁액",
+      "insurance_code": null,
+      "dose_per_time": 7.5,
+      "unit": "mL",
+      "daily_count": 1,
+      "total_days": 14,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "페니라민시럽",
+      "insurance_code": null,
+      "dose_per_time": 3.75,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "세토펜현탁액",
+      "insurance_code": null,
+      "dose_per_time": 0.75,
+      "unit": "mL",
+      "daily_count": 1,
+      "total_days": 2,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "아모크라캡슐250mg",
+      "insurance_code": null,
+      "dose_per_time": 1.0,
+      "unit": "캡슐",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "CAPSULE"
+    }
+  ]
+}
