@@ -5,12 +5,11 @@ import pytest
 pytest.importorskip("chromadb")
 pytest.importorskip("kiwipiepy")
 
-from evals.chat import compare_methods as cm  # noqa: E402
-from evals.chat.run import _passages  # noqa: E402
-
 from app.services.chat import vector_store  # noqa: E402
 from app.services.guide import unreviewed_drug_reference as udr  # noqa: E402
 from app.tests.chat.test_chat_vector_store import GramEmbedder, memory_store  # noqa: E402
+from evals.chat import compare_methods as cm  # noqa: E402
+from evals.chat.run import _passages  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
