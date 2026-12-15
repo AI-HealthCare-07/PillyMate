@@ -1,5 +1,11 @@
 """가이드 → 프론트 화면 형식(view.to_view) 변환 테스트. DB·LLM 없이 돈다."""
 
+import json
+import re
+
+import pytest
+
+from app.services.guide.generator import TEMPLATE_DIR, for_teen, for_teen_guide, usable
 from app.services.guide.service import generate_guide
 from app.services.guide.view import short_name, to_view
 
@@ -237,3 +243,107 @@ def test_checklist_shows_printed_interval_range():
 def test_checklist_without_range_is_unchanged():
     texts = [c["text"] for c in _guide_with_fever_usage("필요시 간격 4시간")["today_checklist"]]
     assert any("(4시간 이상 간격)" in t for t in texts)
+
+
+# ------------------------------------------------------------ 청소년 말투 (#171 리뷰: view.py 안에 있어 pytest가 돌리지 않았다)
+def test_teen_guide_uses_self_care_tone_and_keeps_kdca_quote() -> None:
+    guide = {
+        "child": {"age_band": "청소년"},
+        "home_care": {
+            "sections": [
+                {
+                    "key": "home_environment",
+                    "items": [
+                        {"template_item_id": "cold.humidity", "text": "실내가 건조하지 않게 습도를 조절해 주세요."},
+                        {"template_item_id": "kdca.123.1", "text": "충분히 쉬게 해 주세요."},
+                    ],
+                }
+            ]
+        },
+        "focus_points": [],
+        "with_this_medicine": [
+            {
+                "template_item_id": "abx.finish",
+                "text": "증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹이세요.",
+            }
+        ],
+    }
+    view = to_view(guide)
+    assert view["life"] == ["실내가 건조하지 않게 습도를 조절하세요.", "충분히 쉬게 해 주세요."]
+    assert view["medTips"] == ["증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹으세요."]
+
+
+TEEN_MONTHS = (156, 180, 227)  # 만 13세, 15세, 18세 직전
+# 바꾼 뒤에도 남으면 안 되는 보호자 말투. 아이 행동을 시키는 말('만지지 않게 하세요')도 본인에게 하는 말로 바꾼다
+GUARDIAN_TONE = re.compile(
+    r"주세요|먹여|먹이|먹일|굶긴|해 줘|게 해|(만지|비비|씹|보|타|쓰|하|풀)지 않게 하세요|쓰게 하세요|취하게 하세요|아이를|아이와|아이가"
+)
+
+
+def _teen_ok(it: dict) -> bool:
+    return not it.get("disabled") and any(usable(it, m) for m in TEEN_MONTHS)
+
+
+def _walk_tips(o: object, out: dict[str, str]) -> None:
+    if isinstance(o, dict):
+        if "text" in o and "id" in o and _teen_ok(o):
+            out[o["text"]] = o["id"]
+        for v in o.values():
+            _walk_tips(v, out)
+    elif isinstance(o, list):
+        for v in o:
+            _walk_tips(v, out)
+
+
+def _teen_reachable_sentences() -> dict[str, str]:
+    """청소년에게 나갈 수 있는 템플릿 문장 (생활 안내·관리 포인트·약 팁). 문장 → id."""
+    out: dict[str, str] = {}
+    for path in sorted(TEMPLATE_DIR.glob("DATA-REF-006_*.json")):
+        d = json.loads(path.read_text(encoding="utf-8"))
+        if path.name.endswith("focus.json"):
+            out.update(
+                {a: it["id"] for items in d["groups"].values() for it in items if _teen_ok(it) for a in it["actions"]}
+            )
+        else:
+            out.update(
+                {it["text"]: it["id"] for s in d.get("sections", []) for it in s.get("items", []) if _teen_ok(it)}
+            )
+    _walk_tips(json.loads((TEMPLATE_DIR / "DATA-REF-007_med_tips.json").read_text(encoding="utf-8")), out)
+    return out
+
+
+def test_every_teen_sentence_is_in_self_care_tone():
+    """#171 리뷰: 일부만 바뀌어 한 화면에 '손을 씻어 주세요'와 '하세요'가 섞였다."""
+    texts = _teen_reachable_sentences()
+    assert len(texts) > 100
+    left = {i: for_teen_guide(t) for t, i in texts.items() if GUARDIAN_TONE.search(for_teen_guide(t))}
+    assert left == {}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("손으로 눈을 비비거나 만지지 않게 해 주세요.", "손으로 눈을 비비거나 만지지 마세요."),
+        ("수건, 세면도구, 침구는 따로 쓰게 해 주세요.", "수건, 세면도구, 침구는 따로 쓰세요."),
+        (
+            "처방받은 경구수액이 있으면 먹여서 잃은 수분을 채워 주세요.",
+            "처방받은 경구수액이 있으면 먹어서 잃은 수분을 채우세요.",
+        ),
+        ("쉬는 시간을 충분히 주세요.", "충분히 쉬세요."),
+        (
+            "실내 온도가 갑자기 바뀌지 않게 해 주세요.",
+            "실내 온도가 갑자기 바뀌지 않게 하세요.",
+        ),  # 주어가 사람이 아니면 그대로
+    ],
+)
+def test_teen_tone_examples(before: str, after: str):
+    assert for_teen_guide(before) == after
+
+
+def test_teen_guide_and_checklist_words_live_together():
+    """체크리스트(for_teen)와 생활 안내(for_teen_guide)가 같은 곳에서 같은 '먹다'로 바꾼다 ('먹었나요' ↔ '먹으세요')."""
+    assert (
+        for_teen("경구수액을 처방받았다면 먹여서 수분을 채워 줬나요?")
+        == "경구수액을 처방받았다면 먹어서 수분을 채웠나요?"
+    )
+    assert for_teen_guide("끝까지 먹이세요.") == "끝까지 먹으세요."

@@ -32,6 +32,28 @@ EXCLUDED = "M76 L60 R42 S43 S430 L73 F32 N94".split()
 # 어느 나이에도 나가면 안 되는 말: 약 이름·피임·시술
 NEVER_SHOWN = ("트립탄", "mg", "경구피임", "자궁내", "페놀", "전기소작", "콘돔", "생식기")
 
+# G43 뺄 말 (#172 리뷰): 어른 대상 문장('직업, 가사, 학업 능률', '명상, 요가'), 그 자리를 채우던 유발 요인 문장('와인, 맥주'),
+# 챗봇 문단의 '에스트로겐 용량'
+G43_EXCLUDE = ("직업", "명상", "와인", "에스트로겐")
+
+# G43 가이드에 나가는 14문장 (만 1·3·5·8·15세 모두 같음)
+G43_GUIDE = [
+    "두통 일기를 기록합니다.",
+    "언제 두통이 시작되었으며 얼마간 지속되었는지, 어떻게 두통이 완화되었는지를 기록합니다.",
+    "편두통 발작이 시작되기 24시간 전부터의 음식 섭취, 스트레스, 하루 중 기분, 두통이 시작될 때 어떤 일을 하고 있었는지도 기록합니다.",
+    "매일 30분 이상 긴장을 완화하는 활동을 합니다.",
+    "충분한 수면을 취합니다.",
+    "수면이 부족해도, 과해도 두통이 생길 수 있습니다.",
+    "낮에 피곤하지 않도록 충분하고 적절한 수면을 취하는 것이 중요합니다.",
+    "충분한 휴식을 취합니다.",
+    "편두통이 시작되면 가급적 조용한 곳에서 휴식을 취합니다.",
+    "통증이 느껴지는 부위의 두피를 부드럽게 마사지합니다.",
+    "예방 치료제의 사용 여부와 상관없이 생활 습관을 관리하면 도움이 됩니다.",
+    "편두통 유발요인을 제거합니다.",
+    "과거에 편두통 발작을 일으켰던 음식을 피하고, 다른 원인이 편두통 발생과 관련이 있었다면 역시 피하는 것이 좋습니다.",
+    "두통 일기를 쓰면 유발 요인을 파악할 수 있어 도움이 됩니다.",
+]
+
 
 def sns(code, age):
     return [d.sn for d in docs_for([code], age)]
@@ -85,3 +107,18 @@ def test_migraine_sends_headache_diary_and_sleep():
     texts = guide_sentences("G43", 15)
     assert any("두통 일기" in t for t in texts)
     assert any("충분한 수면" in t for t in texts)
+
+
+@pytest.mark.parametrize("age", AGES)
+def test_migraine_guide_sentences_are_fixed_for_every_age(age):
+    assert guide_sentences("G43", age) == G43_GUIDE
+
+
+@pytest.mark.parametrize("code", LINKED)
+def test_migraine_chatbot_passages_have_no_excluded_words(code):
+    pre = load_prefetched()
+    for age in AGES:
+        for d in docs_for([code], age):
+            texts = [p.text for p in kdca_doc_passages(d.sn, pre[str(d.sn)], d, age * 12)]
+            assert texts, (code, age)
+            assert [w for t in texts for w in G43_EXCLUDE if w in t] == [], (code, age)

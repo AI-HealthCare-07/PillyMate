@@ -133,6 +133,7 @@
     {"code": "S06", "docs": [], "match": "none", "status": "done"},
     {"code": "E34", "docs": [], "match": "none", "status": "done"},
     {"code": "B30", "docs": [{"sn": 5270}], "match": "exact", "status": "done"},
+    {"code": "B303", "docs": [], "match": "none", "status": "done"},
     {"code": "R04", "docs": [], "match": "none", "status": "done"},
     {"code": "S80", "docs": [], "match": "none", "status": "done"},
     {"code": "M25", "docs": [], "match": "none", "status": "done"},
@@ -160,7 +161,7 @@
     {"code": "S43", "docs": [], "match": "none", "status": "done"},
     {"code": "L73", "docs": [], "match": "none", "status": "done"},
     {"code": "F32", "docs": [], "match": "none", "status": "done"},
-    {"code": "G43", "docs": [{"sn": 6557}], "match": "exact", "status": "done"},
+    {"code": "G43", "docs": [{"sn": 6557}], "focus": {"exclude": ["직업", "명상", "와인", "에스트로겐"]}, "match": "exact", "status": "done"},
     {"code": "G432", "docs": [], "match": "none", "status": "done"},
     {"code": "G433", "docs": [], "match": "none", "status": "done"},
     {"code": "N94", "docs": [], "match": "none", "status": "done"}
