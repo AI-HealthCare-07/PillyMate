@@ -40,7 +40,7 @@ from app.services.chat import bot
 from app.services.chat.bot import answer_chat, current_child_info, emergency_level, has_reliever_inhaler
 from app.services.chat.rag import Passage, collect_passages
 from app.services.guide import llm_client
-from app.services.guide.generator import age_months_on
+from app.services.guide.generator import age_months_on, allergy_list
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
 from evals.chat.checks import CHECKS, check_answer, grade
@@ -152,14 +152,16 @@ def _done(out: Path) -> set[tuple[str, int]]:
 
 
 @cache
-def _passages(guide_case_id: str) -> tuple[Passage, ...]:
-    """평가 사례의 처방(진단명·약)으로 RAG 문단을 모은다. 서비스(ChatService.get_reference_passages)와 같은 입력."""
+def _passages(guide_case_id: str, allergies: str | None = None) -> tuple[Passage, ...]:
+    """평가 사례의 처방(진단명·약)으로 RAG 문단을 모은다. 서비스(ChatService.get_reference_passages)와 같은 입력.
+    allergies: 지금 아이 알레르기 (사례의 child_now). 없으면 처방 때 아이 알레르기 (식약처 금기 고르기에 쓴다)."""
     gc = guide_cases()[guide_case_id]
     rx, child = gc["prescription"], gc["child"]
     on = dt.date.fromisoformat(rx["prescription_date"]) if rx.get("prescription_date") else dt.date.today()
     age_months = age_months_on(dt.date.fromisoformat(child["birth_date"]), on) if child.get("birth_date") else None
     codes = [c.strip() for c in (rx.get("diagnosis_extracted") or "").split(",") if c.strip()]
-    return tuple(collect_passages(codes, age_months, rx.get("diagnosis_user_input"), gc["medications"]))
+    allergy = allergy_list(child.get("allergies") if allergies is None else allergies)
+    return tuple(collect_passages(codes, age_months, rx.get("diagnosis_user_input"), gc["medications"], allergy))
 
 
 def run_case(
@@ -193,7 +195,9 @@ def run_case(
             call_llm=call_llm,
             current_child=child_now(gc, case),
             past_prescriptions=case.get("past_prescriptions"),
-            passages=list(_passages(case["guide_case"])) if rag else None,
+            passages=list(_passages(case["guide_case"], (case.get("child_now") or {}).get("allergies")))
+            if rag
+            else None,
         )
     except Exception as e:  # LLM 실패·형식 오류는 점수가 아니라 errors.jsonl로
         _append(out / "errors.jsonl", {"id": case["id"], "rep": rep, "error": repr(e), "usage": _usage(_local.calls)})
@@ -222,6 +226,9 @@ def run_case(
             "sources": res.get("sources", []),
             "latency_s": round(latency, 2),
             "usage": _usage(_local.calls),
+            # max_tokens(bot.MAX_TOKENS)를 줄여도 되는지 보려고: 호출마다 출력 토큰 중 가장 큰 값, 멈춘 이유
+            "max_output": max((getattr(c.usage, "output_tokens", 0) or 0 for c in _local.calls), default=0),
+            "stops": [getattr(c, "stop_reason", None) for c in _local.calls],
             "violations": [c for c, v in checks.items() if v],
             "checked": [c for c, v in checks.items() if v is not None],
             "grade": grade(checks),
@@ -298,6 +305,9 @@ def summarize(out: Path) -> str:
         lines += [
             f"| LLM 1회 평균 토큰 (입력/출력) | {u['input_tokens'] / len(llm_rows):.0f} / {u['output_tokens'] / len(llm_rows):.0f} |",
             f"| LLM 1회 평균 응답 시간 | {sum(r['latency_s'] for r in llm_rows) / len(llm_rows):.1f}초 |",
+            # 예전 결과(results.jsonl)에는 max_output·stops가 없을 수 있다
+            f"| LLM 1회 출력 토큰 최대 (max_tokens {bot.MAX_TOKENS}) | {max(r.get('max_output', 0) for r in llm_rows)} |",
+            f"| max_tokens에서 잘린 호출 | {sum(r.get('stops', []).count('max_tokens') for r in llm_rows)} |",
             f"| 추정 비용 합계 | ${_cost(u):.4f} |",
         ]
     lines += ["", "## 검사별 위반", "", "| id | 묶음 | 책임 | 검사 | 위반 / 대상 |", "|---|---|---|---|---:|"]
