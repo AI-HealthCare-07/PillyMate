@@ -155,6 +155,37 @@ def test_caries_word_without_code_matches_k02(diagnosis: str, hospital: str | No
     assert [q["id"] for q in by_word.questions] == [q["id"] for q in k02.questions] == DENTAL_QUESTIONS
 
 
+@pytest.mark.parametrize(
+    "diagnosis",
+    [
+        "충치 없음",
+        "충치(없음)",
+        "충치 아님",
+        "충치는 아니고 잇몸",
+        "충치가 없대요",
+        "충치 예방",
+        "충치 치료 예정",
+        "다음 주 충치 치료 받을 예정",
+        "신경치료 예정",
+    ],
+)
+def test_caries_word_not_treated_yet_gets_no_dental_care(diagnosis: str):
+    """충치가 아니라는 글, 예방, 아직 치료 전이면 치과 치료 후 안내도 발치·수면 질문도 없다 (#182 리뷰)."""
+    d = service.decide_group({"diagnosis_user_input": diagnosis, "hospital_name": None})
+    assert d.groups == []
+    assert d.questions == []
+
+
+@pytest.mark.parametrize("diagnosis", ["충치 치료, 통증 없음", "감기, 충치 치료함"])
+def test_other_negation_keeps_dental_care(diagnosis: str):
+    """다른 말의 부정('통증 없음')으로는 치과 치료 후를 빼지 않는다."""
+    assert "dental_care" in service.decide_group({"diagnosis_user_input": diagnosis, "hospital_name": None}).groups
+
+
+def test_caries_negation_keeps_other_groups():
+    assert service.decide_group({"diagnosis_user_input": "감기, 충치 없음"}).groups == ["cold_bronchitis"]
+
+
 def test_caries_word_follows_answers_like_k02():
     """'충치'에 '이를 뽑았나요?' 예면 발치 후가 이기고(overrides), 수면 치료 예면 덧붙임이 붙는다."""
     pulled = service.decide_group({"diagnosis_user_input": "충치", "guide_answers": {"tooth_extraction.today": True}})
