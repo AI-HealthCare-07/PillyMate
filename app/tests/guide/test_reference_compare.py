@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 from typing import Any
 
-import openai
 import pytest
 
 from app.services.chat.rag import Passage
@@ -222,16 +221,17 @@ def test_unknown_mode_rejected() -> None:
 class FailingStore(FakeStore):
     """키가 틀렸거나 시간 초과: 저장소는 열리고 ensure·search에서 OpenAI 오류가 난다 (#175 리뷰)."""
 
-    def __init__(self, fail_at: str) -> None:
+    def __init__(self, fail_at: str, error: type[Exception]) -> None:
         self.fail_at = fail_at
+        self.error = error
 
     def ensure(self, passages: list[Passage]) -> None:
         if self.fail_at == "ensure":
-            raise openai.OpenAIError("Incorrect API key provided")
+            raise self.error("Incorrect API key provided")
 
     def search(self, query: str, passages: list[Passage]) -> list[tuple[float, Passage]]:
         if self.fail_at == "search":
-            raise openai.OpenAIError("Request timed out.")
+            raise self.error("Request timed out.")
         return super().search(query, passages)
 
 
@@ -242,7 +242,8 @@ def test_openai_request_errors_become_search_unavailable(
     monkeypatch: pytest.MonkeyPatch, fail_at: str, mode: str
 ) -> None:
     """두 API(비교·가이드 생성)와 두 방식 모두 500 대신 SearchUnavailableError(→ 503)."""
-    monkeypatch.setattr(rc, "comparison_store", lambda *_: FailingStore(fail_at))
+    openai = pytest.importorskip("openai")  # rag 그룹이 없으면 이 테스트만 건너뛴다 (다른 테스트 수집은 막지 않음)
+    monkeypatch.setattr(rc, "comparison_store", lambda *_: FailingStore(fail_at, openai.OpenAIError))
     monkeypatch.setattr(rc, "sources_to_dict", lambda src: {})
     monkeypatch.setattr(rc, "summarize_unreviewed", lambda *a, **k: RULES_TEXT)
     meds = [{"medication_id": MID, "name": "테스트시럽"}, {"medication_id": 8, "name": "다른약"}]

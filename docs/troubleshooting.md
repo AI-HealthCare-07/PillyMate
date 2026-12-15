@@ -1627,6 +1627,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: 벡터·섞기 쪽 모두 문단마다 칸 이름을 붙인다('먹이면 안 되는 경우: 3) 소아'. 섞기는 칸 이름까지 800자 안에서 잰다). 검색 준비가 안 됐거나 동의 설정이 false면 `SearchUnavailableError` → 503과 준비 안내를 준다. 로컬이 아니면 처방을 읽기 전에 404, `/full`은 저장소에서 약 목록만 읽는지를 테스트(`test_reference_compare_api.py` 9개)로 지킨다.
 - 결과: 칸 이름을 붙여도 5,172품목 × 만 1·3·5·8·15세 DUR 연령 금기 판정은 규칙 쪽과 같다(다른 것 0건). 404 줄을 지우면 새 테스트 4개가 실패한다.
 - 이어서(두 번째 리뷰): e5 모델을 처음 받다가 실패하면 fastembed가 `ValueError`를 던져 서비스가 422('요청이 잘못됨')로 받았고, OpenAI 키가 틀리거나 시간이 초과되면 저장소는 열린 뒤 `ensure`·`search`에서 오류가 나 500이 났다. 저장소를 열 때 `ValueError`도 잡고, `ensure`·`search`의 `openai.OpenAIError`도 `SearchUnavailableError`(503)로 바꾼다. 테스트 6개를 더했다(두 API·두 방식 × `ensure`·`search`).
+- 이어서(세 번째 리뷰): 그 테스트 파일이 맨 위에서 `openai`를 불러와, `rag` 그룹이 없는 환경에서는 guide·chat 테스트 전체가 수집 단계에서 멈췄다(CI는 `rag`를 깔아 통과). 맨 위 import를 지우고 OpenAI 오류 테스트 안에서 `pytest.importorskip("openai")`로 불러온다.
 - thgPwls98 → JR1121-oss · #175
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
