@@ -104,10 +104,24 @@ def test_codes_not_blocked_still_inherit(code, sn):
 REOPENED = {"H669": 3568, "H6690": 3568, "H6691": 3568, "J042": 5727, "L011": 2087}
 
 
+# 연결표에서 none으로 막은 뒤, 위 코드에 쉬운 병명이 붙어 no_inherit에도 넣은 코드 (쉬운 병명 소아 다빈도 1묶음).
+# 이 밖의 막은 코드에 none 줄이 생기면 챗봇이 병명으로 위 코드 문서를 다시 연다(H600 + '외이도염' → 6873)
+BLOCKED_NONE_ROWS = {
+    "B000", "B003", "B004", "B005", "B007", "B008",
+    "H524", "H525",
+    "L020", "L032", "L0332",
+    "S8342", "S8343", "S8352", "S8353",
+    "B303",  # #172 리뷰로 none 줄을 둔 급성 유행성 출혈성 결막염
+}  # fmt: skip
+
+
 def test_only_reviewed_blocked_codes_have_own_rows():
     # 막은 코드 아래 코드(B0100 등)에 줄을 두어도 위 코드 문서가 다시 열리니 함께 본다
     assert load_no_inherit_codes()
-    assert {code for code in load_map() if inherit_blocked(code)} == set(REOPENED)
+    table = load_map()
+    own_rows = {code for code in table if inherit_blocked(code)}
+    assert own_rows - BLOCKED_NONE_ROWS == set(REOPENED)
+    assert own_rows & BLOCKED_NONE_ROWS <= {code for code, e in table.items() if e["match"] == "none"}
 
 
 @pytest.mark.parametrize(("code", "sn"), REOPENED.items())
