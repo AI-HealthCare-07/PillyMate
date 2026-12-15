@@ -36,7 +36,7 @@ from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_lookup import efficacy_for, get_drug_index
 from app.services.drug_search import find_by_item_seq
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
-from app.services.guide.reference_compare import build_compare_refs, compare_reference
+from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
 from app.services.guide.service import generate_guide
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
@@ -433,6 +433,8 @@ class PrescriptionService:
             return await anyio.to_thread.run_sync(lambda: compare_reference(med, query, embedding_model))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except SearchUnavailableError as exc:  # 검색 패키지·키·동의 설정이 없는 환경 (500이 아니라 안내)
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     # ------------------------------------------------------------------ 11. 두 참고정보로 가이드까지 비교
     async def compare_guides(
@@ -459,6 +461,8 @@ class PrescriptionService:
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except SearchUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
         async def run(references: dict[int, str]) -> dict:
             started = perf_counter()

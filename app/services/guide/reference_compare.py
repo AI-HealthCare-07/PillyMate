@@ -7,8 +7,16 @@ from hashlib import sha256
 from time import perf_counter
 
 from app.core import config
-from app.services.chat.rag import EASY_SKIP, MFDS_SECTION_NAMES, Passage, split_passages, unsafe_sentence
-from app.services.chat.vector_store import E5_SMALL, make_embedder, open_store
+from app.services.chat.rag import (
+    _HEADING_ONLY,
+    _LIST_ITEM,
+    EASY_SKIP,
+    MFDS_SECTION_NAMES,
+    Passage,
+    split_passages,
+    unsafe_sentence,
+)
+from app.services.chat.vector_store import E5_SMALL, OPENAI_PREFIX, make_embedder, open_store
 from app.services.guide.permit_ingredient_index import default_permit_index
 from app.services.guide.service import _child_info, normalize_medication, references_and_guessed_ids
 from app.services.guide.unreviewed_drug_reference import (
@@ -28,33 +36,38 @@ VECTOR_FIELD = "사용 주의"
 EMBEDDING_MODELS = {"e5": E5_SMALL, "openai": "text-embedding-3-small"}
 # 비교 방식: vector = 설명 부분을 벡터 상위 문단으로 바꾸기, hybrid = 규칙 요약은 그대로 두고 남는 자리만 벡터 문단으로 채우기
 COMPARE_MODES = ("vector", "hybrid")
-# 제목만 있는 문단 ('5. 일반적 주의:'). 내용이 없어 자리만 차지한다
-_HEADING_ONLY = re.compile(r"^\s*\d{1,2}\.\s*[^:：]{1,30}[:：]\s*$")
+
+
+SETUP_HINT = "벡터 검색 준비가 안 됐어요. `uv sync --group rag`와 OpenAI 모델이면 OPENAI_API_KEY를 확인해 주세요."
+CONSENT_HINT = (
+    "OpenAI 임베딩은 질문 글을 OpenAI로 보내요. CHAT_OPENAI_QUESTIONS_CONSENTED가 false라 쓰지 않아요 "
+    "(챗봇과 같은 기준). 가상 데이터로만 실험할 때 로컬 .env에서 true로 바꿔 주세요."
+)
+
+
+class SearchUnavailableError(RuntimeError):
+    """벡터 검색을 쓸 수 없는 환경 (rag 그룹 미설치, OpenAI 키 없음·질문 전송 동의 안 함). API는 503으로 알린다."""
 
 
 @lru_cache(maxsize=2)
 def comparison_store(embedding_model: str = "e5"):
-    # 실험 자료는 별도 경로에 저장. 모델마다 컬렉션이 따로라 e5와 OpenAI 벡터가 섞이지 않는다
-    return open_store(make_embedder(EMBEDDING_MODELS[embedding_model]), path=str(config.CHROMA_DIR) + "-guide-compare")
-
-
-# 식약처 목록 항목('1) … 2) …', '2. 다음 환자는 …')의 시작. 원문은 항목 사이에 마침표가 없어 목록 전체가 한 문장이 된다
-_LIST_ITEM = re.compile(r"\s+(?=\d{1,2}(?:\)|\.\s))")
-# 앞말에 붙은 '성인'은 어른이 아니다 ('과민성인 환자', '만성인두염')
-_JOINED_ADULT = re.compile(r"(?<=[가-힣])성인")
-
-
-def _unsafe_item(sentence: str) -> bool:
-    """챗봇과 같은 거르기(용량 숫자·어른 대상 말). 다만 앞말에 붙은 '성인'으로는 거르지 않는다."""
-    return unsafe_sentence(_JOINED_ADULT.sub("성 인", sentence))
+    # 챗봇 get_store()처럼 동의 설정이 false면 질문 글을 OpenAI로 보내지 않는다 (#175 리뷰)
+    if EMBEDDING_MODELS[embedding_model].startswith(OPENAI_PREFIX) and not config.CHAT_OPENAI_QUESTIONS_CONSENTED:
+        raise SearchUnavailableError(CONSENT_HINT)
+    try:
+        # 실험 자료는 별도 경로에 저장. 모델마다 컬렉션이 따로라 e5와 OpenAI 벡터가 섞이지 않는다
+        embedder = make_embedder(EMBEDDING_MODELS[embedding_model])
+        return open_store(embedder, path=str(config.CHROMA_DIR) + "-guide-compare")
+    except (ImportError, RuntimeError) as exc:  # fastembed·chromadb 없음, OPENAI_API_KEY 없음 (예외는 캐시되지 않는다)
+        raise SearchUnavailableError(SETUP_HINT) from exc
 
 
 def compare_passages(item_seq: str, src: UnreviewedSources, title: str) -> list[Passage]:
-    """비교 실험의 벡터 후보 문단. 챗봇 문단(rag.mfds_item_passages)과 칸·거르기는 같고, 두 가지만 다르다.
+    """비교 실험의 벡터 후보 문단. 모든 칸을 번호 목록 항목마다 나눠, 걸리는 항목(용량 숫자·어른 대상 말)만 뺀다.
 
-    - 목록 항목마다 나눠서 거른다. 챗봇은 금기 목록 전체를 한 문장으로 보고, 어른 대상 항목('4) 수유부') 하나 때문에
-      '12세 미만의 소아' 같은 항목까지 목록째 버린다.
-    - '과민성인'처럼 앞말에 붙은 '성인'으로는 거르지 않는다.
+    챗봇 문단(rag.mfds_item_passages)과 나누기·거르기 규칙(_LIST_ITEM, unsafe_sentence)은 같다. 다만 챗봇은 #176부터
+    '먹이면 안 되는 경우'를 가이드 금기 규칙(taboo_notice)으로 골라 아이 정보로 확인할 수 없는 금기만 남기고,
+    이 실험은 아이 정보 없이 원문 항목을 모두 후보로 둔다 (실험 A·B·C 결과가 이 기준이다).
     남는 글자는 원문 그대로이고, 뺀 항목 자리에서 문단을 끊는다 (한 문단은 원문에서 이어진 구간).
     """
     sections: list[tuple[str, str]] = [("효능", src.doc.efficacy)]
@@ -65,7 +78,7 @@ def compare_passages(item_seq: str, src: UnreviewedSources, title: str) -> list[
     out: list[Passage] = []
     for name, text in sections:
         # 보관 칸의 '1~30℃'는 용량이 아니라 거르지 않는다 (챗봇과 같음)
-        drop = None if name == "보관" else _unsafe_item
+        drop = None if name == "보관" else unsafe_sentence
         for chunk in split_passages(_LIST_ITEM.sub("\n", text or ""), drop=drop):
             out.append(Passage(f"M{item_seq}-{len(out) + 1}", "mfds", title, name, chunk))
     return out
@@ -171,7 +184,8 @@ def build_compare_refs(
             : rules_text.index("]") + 1
         ]  # '[식약처 원문 발췌…, 품목 ○○]' (가이드 출처가 이 머리글로 붙는다)
         dur = f" 연령 금기(DUR): {src.age_taboo}" if src.age_taboo else ""
-        body = " ".join(p.text for _, p in ranked)
+        # 문단마다 칸 이름을 붙인다. 없으면 금기 항목('3) 소아')이 '먹이면 안 되는 경우' 없이 들어간다 (#175 리뷰)
+        body = " ".join(_with_section(p.section, p.text) for _, p in ranked)
         vector_text = f"{head}{dur} {VECTOR_FIELD}: {body}"[:UNREVIEWED_MAX_CHARS]
 
     vector_refs = dict(rules_refs)
@@ -188,6 +202,11 @@ def build_compare_refs(
         # vector: 상위 문단, hybrid: 규칙 요약 뒤에 실제로 더한 문단
         "selected": [{"similarity": score, **asdict(p)} for score, p in ranked],
     }
+
+
+def _with_section(section: str, text: str) -> str:
+    """'먹이면 안 되는 경우: 3) 소아'. 칸 이름이 없으면 '3) 소아'가 무엇의 항목인지 알 수 없다."""
+    return f"{section}: {text}"
 
 
 def _squash(text: str) -> str:
@@ -236,9 +255,10 @@ def hybrid_text(rules_text: str, ranked: list[tuple[float, Passage]]) -> tuple[s
         if p.section == "보관" or (p.section == "효능" and "효능:" in rules_text) or _HEADING_ONLY.match(p.text):
             continue
         text = new_items(p.text, shown)
-        if not text or len(out) + 1 + len(text) > UNREVIEWED_MAX_CHARS:
+        # 칸 이름도 자리를 차지하니 붙인 글로 길이를 잰다 (vector 쪽과 같음)
+        if not text or len(out) + 1 + len(_with_section(p.section, text)) > UNREVIEWED_MAX_CHARS:
             continue
-        out += f" {text}"
+        out += f" {_with_section(p.section, text)}"
         shown += _squash(text)
         added.append((score, replace(p, text=text)))
     return (out if added else rules_text), added

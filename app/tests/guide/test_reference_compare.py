@@ -74,6 +74,18 @@ def test_vector_passage_ages_not_read_as_dur() -> None:
 
 
 @pytest.mark.usefixtures("patched")
+def test_vector_passages_keep_section_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """칸 이름 없이 이어 붙이면 '3) 소아'가 금기인지 알 수 없다. 문단마다 칸 이름을 붙인다 (#175 리뷰)."""
+    passages = [
+        Passage("M200000001-1", "mfds", "테스트시럽", "먹이면 안 되는 경우", "3) 소아"),
+        Passage("M200000001-2", "mfds", "테스트시럽", "보관", "습기를 피해 실온에서 보관하십시오."),
+    ]
+    monkeypatch.setattr(rc, "compare_passages", lambda seq, s, title: passages)
+    vector = _build()["vector_refs"][MID]
+    assert vector.endswith(f"{rc.VECTOR_FIELD}: 먹이면 안 되는 경우: 3) 소아 보관: 습기를 피해 실온에서 보관하십시오.")
+
+
+@pytest.mark.usefixtures("patched")
 def test_reviewed_reference_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         rc, "references_and_guessed_ids", lambda meds, child: ({MID: "[출처: 검수 문서, 품목기준코드 1]"}, set())
@@ -83,7 +95,8 @@ def test_reviewed_reference_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_embedding_model_choice(monkeypatch: pytest.MonkeyPatch) -> None:
-    """요청의 embedding_model 값마다 맞는 임베딩 모델로 벡터 DB를 연다."""
+    """요청의 embedding_model 값마다 맞는 임베딩 모델로 벡터 DB를 연다 (OpenAI는 질문 전송 동의가 켜져 있을 때)."""
+    monkeypatch.setattr(rc.config, "CHAT_OPENAI_QUESTIONS_CONSENTED", True)
     monkeypatch.setattr(rc, "make_embedder", lambda name: name)
     monkeypatch.setattr(rc, "open_store", lambda embedder, path: embedder)
     rc.comparison_store.cache_clear()
@@ -147,7 +160,7 @@ def test_hybrid_keeps_rules_text_and_fills_room() -> None:
         _p(6, "일반 주의", "과량투여 하지 않는다."),
     ]
     text, added = rc.hybrid_text(RULES_TEXT, ranked)
-    assert text == f"{RULES_TEXT} {rc.VECTOR_FIELD}: 졸음이 올 수 있다. 과량투여 하지 않는다."
+    assert text == f"{RULES_TEXT} {rc.VECTOR_FIELD}: 부작용: 졸음이 올 수 있다. 일반 주의: 과량투여 하지 않는다."
     assert [p.id for _, p in added] == ["M200000001-5", "M200000001-6"]
     assert len(text) <= rc.UNREVIEWED_MAX_CHARS
 
@@ -162,7 +175,7 @@ def test_hybrid_adds_only_new_items() -> None:
         _p(3, "먹이면 안 되는 경우", "2. 다음 환자에는 투여하지 말 것.: 1) 과민반응 환자 5) 녹내장 환자"),
     ]
     text, added = rc.hybrid_text(rules, ranked)
-    assert text == f"{rules} {rc.VECTOR_FIELD}: 2. 다음 환자에는 투여하지 말 것.: 5) 녹내장 환자"
+    assert text == f"{rules} {rc.VECTOR_FIELD}: 먹이면 안 되는 경우: 2. 다음 환자에는 투여하지 말 것.: 5) 녹내장 환자"
     assert [(p.id, p.text) for _, p in added] == [("M200000001-3", "2. 다음 환자에는 투여하지 말 것.: 5) 녹내장 환자")]
 
 
@@ -170,6 +183,15 @@ def test_hybrid_without_room_is_rules_text() -> None:
     full = RULES_TEXT + "가" * (rc.UNREVIEWED_MAX_CHARS - len(RULES_TEXT))
     text, added = rc.hybrid_text(full, [_p(1, "부작용", "졸음이 올 수 있다.")])
     assert text == full and added == []
+
+
+def test_hybrid_counts_section_name_in_room() -> None:
+    """칸 이름도 800자 안에 들어가야 한다. 글만 들어가고 칸 이름까지는 안 들어가면 건너뛴다."""
+    text = "졸음이 올 수 있다."
+    room = rc.UNREVIEWED_MAX_CHARS - len(f"{RULES_TEXT} {rc.VECTOR_FIELD}:") - 1 - len(text)
+    full = RULES_TEXT + "가" * room  # 글만이면 꼭 맞고, '부작용: '을 붙이면 넘친다
+    out, added = rc.hybrid_text(full, [_p(1, "부작용", text)])
+    assert out == full and added == []
 
 
 @pytest.mark.usefixtures("patched")
@@ -182,7 +204,9 @@ def test_hybrid_mode_refs() -> None:
     assert out["mode"] == "hybrid"
     assert hybrid[8] == rules[8]
     assert hybrid[MID].startswith(rules[MID])  # 규칙 참고정보를 한 글자도 바꾸지 않음
-    assert hybrid[MID].endswith("6세 미만은 신중히 투여한다. 졸음이 올 수 있다. 물과 함께 먹는다. 네 번째")
+    assert hybrid[MID].endswith(
+        "주의: 6세 미만은 신중히 투여한다. 주의: 졸음이 올 수 있다. 주의: 물과 함께 먹는다. 주의: 네 번째"
+    )
     assert len(out["selected"]) == 4
     assert dur_age_alerts(out["rules_refs"], age_months=60) == dur_age_alerts(out["vector_refs"], age_months=60) == {}
 
