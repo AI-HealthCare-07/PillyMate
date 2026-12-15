@@ -16,16 +16,24 @@
 세티리진 원문의 테오필린은 '복용하는 동안 복용하지 말 것' 칸의 약동학 연구 결과다). '함께 먹으면 알려요'(알리기),
 '간격을 두고'(복용법), 알레르기 문장, 다른 약 이야기가 아닌 '열과 함께'는 확인 대상으로도 보지 않는다.
 특정 약 이름은 쓰지 않는다.
+
+식약처 DUR 병용금기 표(dur_combination)가 있으면 보완한다. 기존 판단은 그대로 두고, 같은 약 쌍에는 카드마다 문장 하나만 둔다:
+  - 허가 원문 금기 문장이 있으면 그 문장 뒤에 DUR 사유·조건을 덧붙인다 (원문 인용·조건 그대로)
+  - 검수 문서 '확인' 문장뿐이면 DUR 문장으로 바꾸고 검수 문서 인용을 함께 둔다
+  - 아무 문장도 없으면 DUR 문장을 넣는다
+DUR에 조건(시간·용량·질환)이 있으면 확인 필요로, 위급상황 제외(응급약)는 보호자 문장을 만들지 않는다 (dur_combination).
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from app.services.drug_lookup import ingredient_combo
 from app.services.guide import drug_reference
+from app.services.guide import dur_combination as dur
 from app.services.guide import permit_ingredient_index as pi
 from app.services.guide import taboo_notice as tn
 
@@ -43,6 +51,17 @@ CAUTION_OTHER = "이 약{own}과 관련된 금기가 함께 처방된 {other}의
 ASK = "{before} 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 ASK_ROUTE = "먹는 약인지 바르거나 넣는 약인지는 적혀 있지 않으니, 해당하는지 {before} 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 ASK_CONDITION = "적힌 조건에 해당하는지 {before} 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+# DUR 병용금기 (dur_combination). 사유·조건은 DUR 원문 그대로 둔다. 문구는 약사 검토 항목이다
+REASON_DUR = "함께 처방된 약과 함께 쓰면 안 되는 조합이 식약처 DUR에 있어요"
+REASON_DUR_CONDITION = "함께 처방된 약과 조건이 있는 금기 조합이 식약처 DUR에 있어요"
+DUR_TABOO = "함께 처방된 {other}{josa} 함께 쓰면 안 되는 조합(병용금기)으로 식약처 DUR에 등록돼 있어요(사유: {reason})."
+DUR_CONDITION = (
+    "함께 처방된 {other}{josa} 조건이 있는 병용금기로 식약처 DUR에 등록돼 있어요(조건: {note}, 사유: {reason})."
+)
+DUR_ALSO_TABOO = "식약처 DUR에도 병용금기로 등록돼 있어요(사유: {reason})."
+DUR_ALSO_CONDITION = "식약처 DUR에도 조건이 있는 병용금기로 등록돼 있어요(조건: {note}, 사유: {reason})."
+REVIEWED_ALSO_MINE = "이 약의 설명에도 관련 내용이 있어요: “{quote}”."
+REVIEWED_ALSO_OTHER = "{other}의 설명에도 관련 내용이 있어요: “{quote}”."
 
 _TOGETHER = re.compile(r"병용|함께|동시|(?:투여|복용|사용|투약)\s?(?:중|받|하고)")
 _SENSITIVE = re.compile(r"과민|알레르기|알러지")
@@ -250,11 +269,31 @@ def _found(a: dict[str, Any], b: dict[str, Any], partner: set[str]) -> tuple[str
     return (found[0], ASK_TOGETHER, False, found[2]) if found else None
 
 
-def combinations(medications: list[dict[str, Any]]) -> dict[Any, tuple[list[str], bool]]:
-    """{medication_id: ([주의 문장], 금기인지)}. 근거가 적힌 약과 상대 약 두 카드에 모두 넣는다.
-    한 약에 금기 근거와 확인 근거가 함께 걸리면 금기로 본다."""
-    names = {m["medication_id"]: _ingredients(m) for m in medications}
-    out: dict[Any, tuple[list[str], bool]] = {}
+@dataclass
+class _Said:
+    """카드 하나에 넣을 상대 약 한 개에 대한 문장."""
+
+    partner: Any
+    text: str
+    kind: str  # K_PERMIT(허가 원문 금기) · K_CHECK(검수 문서 확인) · K_DUR_TABOO · K_DUR_CONDITION
+    quote: str = ""
+    mine: bool = True  # 인용이 이 카드 약의 원문·문서에서 왔는지
+
+
+K_PERMIT, K_CHECK, K_DUR_TABOO, K_DUR_CONDITION = "permit", "check", "dur_taboo", "dur_condition"
+_TABOO_KINDS = {K_PERMIT, K_DUR_TABOO}
+# 카드 하나의 약사 확인 이유: 앞에 있는 것이 먼저 (허가 원문 금기 → DUR 금기 → DUR 조건 → 검수 문서 확인)
+_REASON_OF = {K_PERMIT: REASON, K_DUR_TABOO: REASON_DUR, K_DUR_CONDITION: REASON_DUR_CONDITION, K_CHECK: REASON_CHECK}
+
+
+def _ask(template: str, med: dict[str, Any]) -> str:
+    oral = _route(med) == "ORAL"
+    return template.format(before=tn._verbs(oral)[1], verb="먹여" if oral else "써")
+
+
+def _text_notices(medications: list[dict[str, Any]], names: dict[Any, set[str]]) -> dict[Any, list[_Said]]:
+    """허가 원문·검수 문서로 찾은 조합 (DUR 없이도 예전과 같은 문장)."""
+    out: dict[Any, list[_Said]] = {}
     for a in medications:
         mine = names[a["medication_id"]]
         for b in [b for b in medications if b is not a and names[b["medication_id"]] - mine] if mine else []:
@@ -263,20 +302,144 @@ def combinations(medications: list[dict[str, Any]]) -> dict[Any, tuple[list[str]
                 continue
             quote, ask, taboo, hit = found
             la, lb = _label(a, mine), _label(b, hit, hit=True) if hit else _label(b, partner)
-            ask_a, ask_b = (
-                ask.format(before=tn._verbs(_route(m) == "ORAL")[1], verb="먹여" if _route(m) == "ORAL" else "써")
-                for m in (a, b)
-            )
             josa = tn._josa(re.sub(r"\([^()]*\)$", "", lb), "과", "와")
             own = lb[len(str(b.get("name") or "").strip()) :]
             mine_text, other_text = (CAUTION, CAUTION_OTHER) if taboo else (CHECK, CHECK_OTHER)
-            for mid, sentence in (
-                (a["medication_id"], mine_text.format(other=lb, josa=josa, quote=quote, ask=ask_a)),
-                (b["medication_id"], other_text.format(own=own, other=la, quote=quote, ask=ask_b)),
-            ):
-                said, was_taboo = out.get(mid, ([], False))
-                out[mid] = ([*said, sentence], was_taboo or taboo)
+            kind = K_PERMIT if taboo else K_CHECK
+            out.setdefault(a["medication_id"], []).append(
+                _Said(
+                    b["medication_id"],
+                    mine_text.format(other=lb, josa=josa, quote=quote, ask=_ask(ask, a)),
+                    kind,
+                    quote,
+                )
+            )
+            out.setdefault(b["medication_id"], []).append(
+                _Said(
+                    a["medication_id"],
+                    other_text.format(own=own, other=la, quote=quote, ask=_ask(ask, b)),
+                    kind,
+                    quote,
+                    mine=False,
+                )
+            )
     return out
+
+
+def _dur_text(
+    rules: tuple[dur.DurRule, ...], template_taboo: str, template_condition: str, **kw: str
+) -> tuple[str, str]:
+    """(DUR 문장, 종류). 금기 규칙이 있으면 금기로, 조건 규칙만 있으면 조건 확인으로. 사유가 여럿이면 다른 것만 잇는다."""
+    taboo = [r for r in rules if r.verdict == dur.TABOO]
+    picked = taboo or [r for r in rules if r.verdict == dur.CONDITION]
+    reason = " / ".join(dict.fromkeys(r.reason.rstrip(" .") for r in picked))
+    if taboo:
+        return template_taboo.format(reason=reason, **kw), K_DUR_TABOO
+    note = ", ".join(dict.fromkeys(r.note for r in picked))
+    return template_condition.format(reason=reason, note=note, **kw), K_DUR_CONDITION
+
+
+def _add_dur(
+    said: list[_Said], me: dict[str, Any], other: dict[str, Any], rules: tuple[dur.DurRule, ...]
+) -> list[_Said]:
+    """한 카드의 상대 약(other) 문장에 DUR을 합친다. 그 상대 약 문장은 하나만 남긴다 (중복 경고 없음)."""
+    pid = other["medication_id"]
+    mine = [x for x in said if x.partner == pid]
+    rest = [x for x in said if x.partner != pid]
+    permit = [x for x in mine if x.kind == K_PERMIT]
+    if permit:  # 허가 원문 금기: 원문 인용·조건 그대로 두고 DUR 근거를 확인 권유 앞에 끼운다
+        also, _ = _dur_text(rules, DUR_ALSO_TABOO, DUR_ALSO_CONDITION)
+        head = permit[0]
+        text = _before_ask(head.text, also, me)
+        return [*rest, _Said(pid, text, K_PERMIT, head.quote, head.mine), *permit[1:]]
+    name = str(other.get("name") or "").strip()
+    text, kind = _dur_text(rules, DUR_TABOO, DUR_CONDITION, other=name, josa=tn._josa(name, "과", "와"))
+    parts = [text]
+    for x in mine:  # 검수 문서 '확인' 문장은 인용만 남긴다
+        parts.append(
+            REVIEWED_ALSO_MINE.format(quote=x.quote)
+            if x.mine
+            else REVIEWED_ALSO_OTHER.format(other=name, quote=x.quote)
+        )
+    parts.append(_ask(ASK_CONDITION if kind == K_DUR_CONDITION else ASK, me))
+    return [*rest, _Said(pid, " ".join(dict.fromkeys(parts)), kind)]
+
+
+def _asks(med: dict[str, Any]) -> list[str]:
+    """이 카드 문장 끝에 붙는 확인 권유 문장들 (긴 것 먼저: ASK는 ASK_CONDITION·ASK_ROUTE의 끝과 같다)."""
+    return sorted({_ask(t, med) for t in (ASK, ASK_CONDITION, ASK_ROUTE, ASK_TOGETHER)}, key=len, reverse=True)
+
+
+def _ask_of(text: str, med: dict[str, Any]) -> str:
+    return next((a for a in _asks(med) if text.endswith(a)), "")
+
+
+def _before_ask(text: str, also: str, med: dict[str, Any]) -> str:
+    """문장 끝 확인 권유 앞에 also를 끼운다. 권유가 문장 끝에 있어야 _joined가 같은 권유를 한 번만 남긴다 (#173 리뷰)."""
+    ask = _ask_of(text, med)
+    body = text[: len(text) - len(ask)].rstrip()
+    return " ".join(x for x in (body, also, ask) if x)
+
+
+def _add_emergency(
+    said: list[_Said], me: dict[str, Any], other: dict[str, Any], rules: tuple[dur.DurRule, ...]
+) -> list[_Said]:
+    """DUR '위급상황 제외' 조합. 허가 원문 금기 문장이 있으면 확인 권유 앞에 DUR 원문 조건·사유를 그대로 붙인다
+    (허가 원문만 나가면 예외가 사라져 응급약을 쓰지 말라는 뜻으로 읽힌다). 허가 원문 문장이 없으면 새 문장을 만들지 않는다."""
+    pid = other["medication_id"]
+    permit = [x for x in said if x.partner == pid and x.kind == K_PERMIT]
+    if not permit:
+        return said
+    head = permit[0]
+    note = ", ".join(dict.fromkeys(r.note for r in rules))
+    reason = " / ".join(dict.fromkeys(r.reason.rstrip(" .") for r in rules))
+    text = _before_ask(head.text, DUR_ALSO_CONDITION.format(note=note, reason=reason), me)
+    return [x if x is not head else _Said(pid, text, K_PERMIT, head.quote, head.mine) for x in said]
+
+
+def notices(medications: list[dict[str, Any]], age_months: int | None = None) -> dict[Any, list[_Said]]:
+    """{medication_id: [상대 약별 문장]}. 허가 원문·검수 문서 판단에 DUR 병용금기를 더한다."""
+    names = {m["medication_id"]: _ingredients(m) for m in medications}
+    out = _text_notices(medications, names)
+    by_id = {m["medication_id"]: m for m in medications}
+    for pair, result in dur.judge_all(medications, age_months).items():
+        a, b = (by_id[i] for i in pair)
+        for me, other in ((a, b), (b, a)):
+            mid = me["medication_id"]
+            if rules := result.shown:  # 금기 없음·코드 모름·조건 불충족은 기존 판단만
+                out[mid] = _add_dur(out.get(mid, []), me, other, rules)
+            if result.emergency and out.get(mid):
+                out[mid] = _add_emergency(out[mid], me, other, result.emergency)
+    return out
+
+
+def emergency_exceptions(medications: list[dict[str, Any]], age_months: int | None = None) -> set[Any]:
+    """DUR에 '위급상황 제외' 조건으로 등록된 조합이 걸린 약 (두 카드 모두). 서버 로그에만 남긴다.
+
+    약사 확인 이유(pharmacist_check)는 보호자 화면·챗봇에 그대로 나가서, 응급약을 망설이게 할 수 있어 넣지 않는다(#173 리뷰).
+    보호자 안내 문구는 약사 검토 항목이다."""
+    return {i for pair, r in dur.judge_all(medications, age_months).items() if r.emergency for i in pair}
+
+
+def _joined(said: list[_Said], med: dict[str, Any]) -> str:
+    """한 카드의 상대 약 문장들을 잇는다. 같은 확인 권유 문장이 뒤에 또 나오면 앞의 것은 뺀다 (사유·조건·인용은 그대로)."""
+    texts = list(dict.fromkeys(x.text for x in said))
+    out = []
+    for i, text in enumerate(texts):
+        ask = _ask_of(text, med)
+        if ask and any(_ask_of(t, med) == ask for t in texts[i + 1 :]):
+            text = text[: len(text) - len(ask)].rstrip()
+        out.append(text)
+    return " ".join(out)
+
+
+def combinations(medications: list[dict[str, Any]], age_months: int | None = None) -> dict[Any, tuple[list[str], bool]]:
+    """{medication_id: ([주의 문장], 금기인지)}. 근거가 적힌 약과 상대 약 두 카드에 모두 넣는다.
+    한 약에 금기 근거와 확인 근거가 함께 걸리면 금기로 본다."""
+    return {
+        mid: ([x.text for x in said], any(x.kind in _TABOO_KINDS for x in said))
+        for mid, said in notices(medications, age_months).items()
+    }
 
 
 def combination_cautions(medications: list[dict[str, Any]]) -> dict[Any, list[str]]:
@@ -285,18 +448,20 @@ def combination_cautions(medications: list[dict[str, Any]]) -> dict[Any, list[st
 
 
 def apply_prescribed_combinations(
-    guide: dict[str, Any], medications: list[dict[str, Any]], keep_first: set[Any]
+    guide: dict[str, Any], medications: list[dict[str, Any]], keep_first: set[Any], age_months: int | None = None
 ) -> dict[Any, str]:
     """주의 칸 맨 앞에 넣는다. keep_first(등록 알레르기·나이 금기가 첫 칸인 약)는 그 바로 뒤. 4칸을 넘으면 끝을 이어 붙인다.
-    돌려주는 값: {medication_id: 약사 확인 이유} (금기 근거면 REASON, 금기인지 모르면 REASON_CHECK)."""
-    both = combinations(medications)
-    found = {mid: said for mid, (said, _) in both.items()}
+    돌려주는 값: {medication_id: 약사 확인 이유} (허가 원문 금기 REASON → DUR 금기 REASON_DUR → DUR 조건
+    REASON_DUR_CONDITION → 금기인지 모름 REASON_CHECK 순서로 하나)."""
+    found = notices(medications, age_months)
+    by_id = {m["medication_id"]: m for m in medications}
     for card in guide.get("medications") or []:
         mid = card.get("medication_id")
         if not (said := found.get(mid)):
             continue
         cau = list(card.get("cautions") or [])
         head = cau[:1] if mid in keep_first else []
-        rest = tn.fit(cau[len(head) :], " ".join(dict.fromkeys(said)), MAX_CAUTIONS - len(head))[0]
+        rest = tn.fit(cau[len(head) :], _joined(said, by_id.get(mid, {})), MAX_CAUTIONS - len(head))[0]
         card["cautions"] = head + rest
-    return {mid: REASON if taboo else REASON_CHECK for mid, (_, taboo) in both.items()}
+    order = list(_REASON_OF)
+    return {mid: _REASON_OF[min((x.kind for x in said), key=order.index)] for mid, said in found.items() if said}

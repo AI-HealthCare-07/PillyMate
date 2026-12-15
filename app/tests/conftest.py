@@ -66,3 +66,14 @@ def no_prefetched_mfds_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services.guide import unreviewed_drug_reference
 
     monkeypatch.setattr(unreviewed_drug_reference, "default_prefetched", unreviewed_drug_reference.PrefetchedSources)
+
+
+@pytest.fixture(autouse=True)
+def no_dur_combination_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """app/data의 DUR 병용금기 표(Git에 넣지 않음)가 로컬에 있어도 테스트가 그 파일에 따라 바뀌지 않게, 기본은 표 없음으로 본다.
+
+    DUR을 시험하는 테스트는 작은 표를 dur_combination.load_table(path)로 만들어 default_table에 직접 넣는다.
+    """
+    from app.services.guide import dur_combination
+
+    monkeypatch.setattr(dur_combination, "default_table", lambda: None)
