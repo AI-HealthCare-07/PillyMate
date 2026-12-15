@@ -54,9 +54,8 @@ def test_harness_files_skip_pycache(tmp_path: Path) -> None:
     """바이트코드 폴더(__pycache__)가 있어도 하네스 해시는 파일만 읽는다 (#105 리뷰)."""
     from evals.guide.run import HARNESS_FILES, few_shot_files
 
-    (tmp_path / "__init__.py").write_text("")
     (tmp_path / "ex1.json").write_text("{}")
     (tmp_path / "__pycache__").mkdir()
-    (tmp_path / "__pycache__" / "__init__.cpython-313.pyc").write_bytes(b"x")
-    assert [p.name for p in few_shot_files(tmp_path)] == ["__init__.py", "ex1.json"]
+    (tmp_path / "__pycache__" / "few_shot.cpython-313.pyc").write_bytes(b"x")
+    assert [p.name for p in few_shot_files(tmp_path)] == ["few_shot.py", "ex1.json"]
     assert all(p.is_file() for p in HARNESS_FILES)

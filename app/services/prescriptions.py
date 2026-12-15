@@ -9,6 +9,7 @@ GET  /prescriptions/{id}/guide    저장된 가이드를 돌려준다
 
 import logging
 from decimal import Decimal
+from time import perf_counter
 from typing import Any
 
 import anyio
@@ -16,6 +17,8 @@ from fastapi import HTTPException, status
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
+from app.core import config
+from app.core.config import Env
 from app.dtos.prescriptions import (
     EfficacyResponse,
     GuideResponse,
@@ -32,6 +35,7 @@ from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_lookup import efficacy_for, get_drug_index
 from app.services.drug_search import find_by_item_seq
+from app.services.guide.few_shot import copied_sentences, load_examples, with_examples
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
 from app.services.guide.service import generate_guide
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
@@ -410,3 +414,44 @@ class PrescriptionService:
         if guide is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NO_GUIDE)
         return guide_response(guide)
+
+    # ------------------------------------------------------------------ 10. few-shot 예시 전후 가이드 비교 (로컬 전용)
+    async def compare_few_shot(self, prescription_id: int, guardian_id: int) -> dict[str, Any]:
+        """같은 처방 입력으로 generate_guide()를 두 번 부른다: 예시 없음(서비스 그대로)과 좋은 답 예시를 붙인 것.
+
+        가이드 저장·처방 상태 변경은 하지 않는다. Haiku를 2번 부른다 (평가 evals/guide/run.py --few-shot과 같은 방식).
+        """
+        if config.ENV != Env.LOCAL:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="찾을 수 없습니다.")
+        p = await self._get(prescription_id, guardian_id)
+        if p.status not in (PrescriptionStatus.CONFIRMED, PrescriptionStatus.GUIDE_DONE):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="처방을 먼저 확정해 주세요.")
+        meds = await self.repo.get_medications(p.id)
+        child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)
+        from app.services.guide.llm_client import call_haiku  # 키가 필요할 때만 불러온다
+
+        out: dict[str, dict[str, Any]] = {}
+
+        def run(name: str, few_shot: bool) -> None:
+            answers: list[dict[str, Any]] = []
+
+            def call_llm(system: str, user: str) -> dict[str, Any]:
+                answer = call_haiku(with_examples(system) if few_shot else system, user)
+                answers.append(answer)
+                return answer
+
+            started = perf_counter()
+            guide = generate_guide(child_d, prescription_d, meds_d, call_llm=call_llm)
+            out[name] = {
+                "guide": guide,
+                "llm_answer": answers[-1]
+                if answers
+                else None,  # 후처리 전 LLM 답 (실패해 기본 가이드가 나오면 마지막 시도)
+                "copied_example_sentences": copied_sentences(answers[-1]) if answers else [],
+                "elapsed_ms": (perf_counter() - started) * 1000,
+            }
+
+        async with anyio.create_task_group() as tg:  # 두 번을 동시에 불러 기다리는 시간을 줄인다
+            tg.start_soon(anyio.to_thread.run_sync, lambda: run("base", False))
+            tg.start_soon(anyio.to_thread.run_sync, lambda: run("few_shot", True))
+        return {"examples": [ex["title"] for ex in load_examples()], "base": out["base"], "few_shot": out["few_shot"]}
