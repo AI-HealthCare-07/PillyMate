@@ -111,7 +111,7 @@ def reviewed_none(code: str, table: dict[str, dict] | None = None, blocked: froz
     """사람이 연결표에서 '맞는 문서 없음(none)'으로 정한 코드인가 (자기 줄, 없으면 물려받는 위 코드 줄).
 
     챗봇은 이런 코드가 있으면 보호자가 쓴 병명 글자로 문서를 다시 찾지 않는다 (S930 발목 탈구 + '발목 탈구 및 염좌'가
-    염좌 문서를 받지 않게). 연결표에 줄이 없는 코드(K219)는 none으로 정한 게 아니라 False.
+    염좌 문서를 받지 않게). 연결표에 줄이 없는 코드(E669 비만)는 none으로 정한 게 아니라 False.
     """
     table = load_map() if table is None else table
     blocked = (load_no_inherit_codes() or frozenset()) if blocked is None else blocked
@@ -120,7 +120,7 @@ def reviewed_none(code: str, table: dict[str, dict] | None = None, blocked: froz
 
 
 def unlinked(code: str, table: dict[str, dict] | None = None, blocked: frozenset[str] | None = None) -> bool:
-    """연결표에 자기 줄도 물려받을 위 코드 줄도 없고, 상속을 막은 코드도 아닌 코드 (K219 위-식도역류병, J13 폐렴연쇄알균 폐렴).
+    """연결표에 자기 줄도 물려받을 위 코드 줄도 없고, 상속을 막은 코드도 아닌 코드 (E669 비만, J13 폐렴연쇄알균 폐렴).
 
     챗봇은 이런 코드의 병을 보호자가 쓴 병명 글자로 찾는다. 같은 처방에 막은 코드·none 코드가 있어도 그렇다 (#164 리뷰)."""
     table = load_map() if table is None else table
