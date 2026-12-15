@@ -15,11 +15,15 @@
      (official_name_with_source)
   2) 국가건강정보포털 공개 목록(673개) 문서 본문을 질병관리청 건강정보 API(키가 없으면 공개 웹 페이지)로 받는다
   3) 후보: 제목에 공식 병명·쉬운 병명의 낱말이 든 문서 + 요약문·정의·개요에 그 병을 설명하는 문장('변비는 …')이 있는 문서
+     + 붙여 쓴 공식 병명('보통여드름'·'칸디다구내염')과 끝 낱말(머리말)이 같은 제목의 문서 (compound_head)
   4) 검수 질문 4개를 공식 자료로 답해 판정 초안을 만든다 (judge). 답마다 근거가 된 원문을 검수 시트에 적는다
      ① 같은 병인가: 문서 제목(괄호 속 다른 이름 포함)에 병명이 한 낱말로 있는가, 없으면 요약문·정의·개요에
         그 병명으로 시작하는 문장('부비동염은 …')이 있는가
         ('수두증'의 '수두'처럼 더 긴 낱말의 일부, '지루 피부염'의 '지루'처럼 병명에 없는 꾸밈말이 붙으면 다른 병.
          문서 제목은 만성인데 공식 병명은 아니면 다른 병)
+        붙여 쓴 병명은 머리말로 본다: 제목이 머리말 그대로면(보통여드름 → 「여드름」) 그 병 문서, 원문이
+        꾸밈말을 종류로 들면(칸디다구내염 → 「구내염」의 '구강 칸디다증') 그 종류 문장만, 아니면 다른 병
+        (아토피결막염 → 「유행각결막염」)
      ② 아이에게 맞는가: 제목의 '(성인)'·'(소아)', 같은 병의 소아 문서가 따로 있는가,
         요약문·정의·개요·대상별 맞춤 정보·역학 및 통계의 아이 언급 ('원인' 목록 속 '유아'는 세지 않는다)
         아이 언급이 없으면 나이 근거가 없으므로 쓰지 않는다 (12-11: 전에는 그 병 하나만 다루는 문서면 썼다)
@@ -214,10 +218,47 @@ def modifiers(text: str) -> set[str]:
     return set(re.findall(r"(급성|만성)(?!인지)", text))
 
 
+def compound_tokens(*names: str | None) -> set[str]:
+    """띄어 쓰지 않고 꾸밈말을 붙인 병명 낱말 ('보통여드름', '아토피결막염', '칸디다구내염'). '급성'·'만성'은 뗀다.
+    공식 병명은 이렇게 붙여 써서 국가건강정보포털 제목(「여드름」)과 낱말이 맞지 않는다."""
+    out: set[str] = set()
+    for name in names:
+        for w in re.split(r"[^가-힣]+", name or ""):
+            w = re.sub(r"^(급성|만성)", "", w)
+            if len(w) >= 4 and w not in STOP_WORDS:
+                out.add(w)
+    return out
+
+
+def compound_head(token: str, part: str) -> str | None:
+    """붙여 쓴 병명과 제목 조각이 같이 끝나는 머리말. 우리말 병명은 끝 낱말이 병이고 앞은 종류다
+    ('보통여드름'은 여드름의 한 종류). 제목 조각 전체가 병명 끝이면 두 글자도 되고, 둘 다 꾸밈말이 붙어
+    끝만 같으면('아토피결막염'·'알레르기결막염') 세 글자부터 센다 ('결막염'·'각막염'의 '막염'은 머리말이 아니다).
+    꾸밈말(앞부분)이 두 글자보다 짧으면 머리말로 보지 않는다."""
+    part = part.replace(" ", "")
+    if token == part:
+        return None
+    if token.endswith(part) and len(part) >= 2:
+        head = part
+    else:
+        n = 0
+        while n < min(len(token), len(part)) and token[-1 - n] == part[-1 - n]:
+            n += 1
+        head = token[len(token) - n :] if n >= 3 else ""
+    if not head or head in STOP_WORDS or head in GENERIC_HEADS or len(token) - len(head) < 2:
+        return None
+    return head
+
+
 def candidates(names: tuple[str | None, ...], docs: dict[int, str]) -> list[tuple[int, str]]:
-    """제목에 병명 낱말이 든 문서 (짧은 제목부터)."""
-    ws = words(*names)
-    hits = [(sn, t) for sn, t in docs.items() if any(w in t.replace(" ", "") for w in ws)]
+    """제목에 병명 낱말이 든 문서, 붙여 쓴 병명과 머리말이 같은 제목의 문서 (짧은 제목부터)."""
+    ws, compounds = words(*names), compound_tokens(*names)
+    hits = [
+        (sn, t)
+        for sn, t in docs.items()
+        if any(w in t.replace(" ", "") for w in ws)
+        or any(compound_head(c, p) for c in compounds for p in split_title(t)[0])
+    ]
     return sorted(hits, key=lambda x: len(x[1]))[:MAX_CANDIDATES]
 
 
@@ -371,6 +412,8 @@ def _same_disease(
         if found:
             hit, evidence = (w, 1), f"{found[0]}: {found[1]}"
             break
+    if not hit and (found := _compound_hit(r, official, sections, parts)):
+        hit, evidence = found
     if not hit:
         longer = next((p for w in by_len for p in [*parts, alias] if p and w in p), "")
         if longer:
@@ -386,6 +429,33 @@ def _same_disease(
         )
     r.checks.append(Check(q, f"예 ('{r.hit_word}')", evidence))
     return True
+
+
+def _compound_hit(
+    r: DocReview, official: str | None, sections: list[dict], parts: list[str]
+) -> tuple[tuple[str, int], str] | None:
+    """① 붙여 쓴 공식 병명('보통여드름')과 제목이 머리말로만 맞을 때. ((낱말, 병명 위치), 근거) 또는 None.
+
+    - 원문 요약문·정의·개요·종류가 그 꾸밈말을 병 이름으로 든다('아토피각결막염', '구강 칸디다증'): 넓은 문서라
+      그 꾸밈말이 든 문장만 쓴다 (위치 1, 넣을 말 = 꾸밈말).
+    - 제목이 머리말 그대로이고(「여드름」) 원문이 그 종류를 따로 들지 않는다: 그 병 전체 문서다 (위치 3).
+    - 제목에 다른 꾸밈말이 붙었는데(「유행각결막염」) 원문이 우리 꾸밈말을 들지 않으면 다른 병이다.
+    띄어 쓴 병명은 이 규칙을 타지 않는다 (위의 낱말 규칙이 본다)."""
+    for token in sorted(compound_tokens(official), key=len, reverse=True):
+        for part in parts:
+            head = compound_head(token, part)
+            if not head:
+                continue
+            kind = token[: -len(head)]
+            # 꾸밈말 + 병 이름 끝('…증'·'…염'·'…병')이 한 낱말로 붙은 경우만 종류로 센다 ('보통 4~10일'의 '보통'은 아니다)
+            named = re.compile(re.escape(kind) + r"[가-힣]*(?:증|염|병)")
+            listed = first_sentence(sections, (*NAME_SECTIONS, "종류"), lambda s, p=named: bool(p.search(s)))
+            if listed:
+                why = f"제목 「{r.title}」의 '{head}' 종류로 '{kind}'{eun(kind)} 든 문장 — {listed[0]}: {listed[1]}"
+                return (kind, 1), why
+            if part.replace(" ", "") == head:
+                return (head, 3), f"제목 「{r.title}」: 병명 '{token}'의 끝 낱말 '{head}' (그 병의 한 종류)"
+    return None
 
 
 def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:

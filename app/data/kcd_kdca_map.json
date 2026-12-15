@@ -164,6 +164,9 @@
     {"code": "G43", "docs": [{"sn": 6557}], "focus": {"exclude": ["직업", "명상", "와인", "에스트로겐"]}, "match": "exact", "status": "done"},
     {"code": "G432", "docs": [], "match": "none", "status": "done"},
     {"code": "G433", "docs": [], "match": "none", "status": "done"},
-    {"code": "N94", "docs": [], "match": "none", "status": "done"}
+    {"code": "N94", "docs": [], "match": "none", "status": "done"},
+    {"code": "L700", "docs": [{"sn": 6969}], "match": "exact", "status": "done"},
+    {"code": "H101", "docs": [{"sn": 5266}], "match": "exact", "status": "done"},
+    {"code": "B370", "docs": [], "match": "none", "status": "done"}
   ]
 }

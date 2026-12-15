@@ -484,3 +484,80 @@ def test_main_runs_without_hira_key(monkeypatch, tmp_path):
 )
 def test_child_word_counts_only_whole_words(sentence: str, child: bool):
     assert bool(b.CHILD_WORD.search(sentence)) is child
+
+
+# ── 붙여 쓴 공식 병명 ('보통여드름'·'칸디다구내염'·'급성 아토피결막염') ──────────────
+# 공식 병명은 꾸밈말을 붙여 써서 국가건강정보포털 제목과 낱말이 맞지 않았다 (12-16: L700·B370·H101 후보 0개)
+
+
+@pytest.mark.parametrize(
+    ("token", "part", "expected"),
+    [
+        ("보통여드름", "여드름", "여드름"),  # 제목이 병명 끝 그대로
+        ("칸디다구내염", "구내염", "구내염"),
+        ("아토피결막염", "알레르기결막염", "결막염"),  # 둘 다 꾸밈말: 세 글자부터
+        ("아토피결막염", "유행각결막염", "결막염"),  # 머리말은 같다 (다른 병인지는 ①이 본다)
+        ("결막염", "각막염", None),  # '막염'은 머리말이 아니다
+        ("수두증", "수두", None),  # 끝이 다르다
+        ("감기", "감기", None),  # 같은 낱말은 원래 규칙이 본다
+        ("급여드름", "여드름", None),  # 꾸밈말이 한 글자
+    ],
+)
+def test_compound_head(token, part, expected):
+    assert b.compound_head(token, part) == expected
+
+
+def test_compound_tokens_drop_acute_and_spaced_words():
+    assert b.compound_tokens("급성 아토피결막염", "보통여드름", "감기") == {"아토피결막염", "보통여드름"}
+
+
+def test_candidates_find_doc_by_compound_head():
+    docs = {6969: "여드름", 5485: "구내염", 5266: "알레르기결막염", 5270: "유행각결막염", 5423: "감기"}
+    assert b.candidates(("", "보통여드름"), docs) == [(6969, "여드름")]
+    assert b.candidates(("", "칸디다구내염"), docs) == [(5485, "구내염")]
+    assert {sn for sn, _ in b.candidates(("", "급성 아토피결막염"), docs)} == {5266, 5270}
+
+
+def test_compound_name_uses_whole_doc_when_title_is_the_head():
+    """보통여드름 → 「여드름」: 원문이 '보통'을 종류로 들지 않으니 여드름 전체 문서 (부사 '보통 …'은 종류가 아니다)."""
+    bodies = {"6969": body("여드름", 요약문="청소년기에 가장 흔합니다. 보통 사춘기에 시작됩니다.", 자가_관리=HOME)}
+    d = b.judge("L700", "", "보통여드름", [(6969, "여드름")], bodies)
+
+    assert d.entry == {"code": "L700", "docs": [{"sn": 6969}], "match": "exact", "status": "todo"}
+    assert "끝 낱말 '여드름'" in d.chosen.checks[0].evidence
+
+
+def test_compound_name_listed_as_a_kind_reads_only_that_kind():
+    """칸디다구내염 → 「구내염」: 요약문이 '구강 칸디다증'을 종류로 든다. 넓은 문서라 칸디다 문장만."""
+    bodies = {
+        "5485": body(
+            "구내염",
+            요약문="감염성 구내염은 단순포진 구내염, 구강 칸디다증이 있습니다.",
+            자가_관리="칸디다증은 입안을 깨끗이 닦아 주세요.\n아프타 구내염은 자극적인 음식을 피하세요.",
+            역학_및_통계=KID,
+        )
+    }
+    d = b.judge("B370", "", "칸디다구내염", [(5485, "구내염")], bodies)
+
+    assert d.entry == {
+        "code": "B370",
+        "docs": [{"sn": 5485}],
+        "focus": {"include": ["칸디다"]},
+        "match": "broader",
+        "status": "todo",
+    }
+    assert "칸디다증은 입안을 깨끗이 닦아 주세요." in d.chosen.lines
+    assert not any("아프타" in line for line in d.chosen.lines)
+
+
+def test_compound_name_with_other_modifier_needs_the_kind_in_the_doc():
+    """아토피결막염: 「알레르기결막염」은 '아토피각결막염'을 종류로 들어 통과, 「유행각결막염」은 들지 않아 다른 병."""
+    bodies = {
+        "5266": body("알레르기결막염", 요약문="계절성, 아토피각결막염 등 유형이 있습니다. " + KID, 자가_관리=HOME),
+        "5270": body("유행각결막염", 요약문="바이러스로 생기는 눈병입니다. " + KID, 자가_관리=HOME),
+    }
+    d = b.judge("H101", "", "급성 아토피결막염", [(5266, "알레르기결막염"), (5270, "유행각결막염")], bodies)
+
+    assert d.entry["docs"] == [{"sn": 5266}]
+    assert d.entry["focus"] == {"include": ["아토피"]}
+    assert "병명이 없어요" in next(r for r in d.reviews if r.sn == 5270).reject
