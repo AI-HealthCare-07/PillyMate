@@ -1,0 +1,8 @@
+# app/Dockerfile 전용 제외 목록 (빌드 컨텍스트는 프로젝트 루트라 경로도 루트 기준이다).
+# Docker는 컨텍스트 루트의 .dockerignore나 Dockerfile 옆의 <Dockerfile 이름>.dockerignore만 읽는다.
+#
+# DUR 병용금기 표: 공공누리 제2유형(출처표시, 상업적 이용금지). 라이선스 확인 전에는 이미지에 넣어 배포하지 않는다.
+# 로컬 app/data에 만들어 둔 표가 scripts/deployment.sh의 이미지 빌드(COPY ./app ./app)에 섞여 들어가지 않게 뺀다.
+# 이미지에 표가 없으면 가이드는 DUR 확인을 건너뛰고 기존 판단만 쓴다(dur_combination.status()).
+app/data/dur_combination.json.gz
+app/data/dur_combination.manifest.json

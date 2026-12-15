@@ -27,7 +27,9 @@ from app.services.guide.allergy_class_label import CLASS_UNCHECKED_WHY, apply_la
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.combination_notice import REASON as COMBINATION_REASON
 from app.services.guide.combination_notice import REASON_CHECK as COMBINATION_CHECK_REASON
-from app.services.guide.combination_notice import apply_prescribed_combinations
+from app.services.guide.combination_notice import REASON_DUR as COMBINATION_DUR_REASON
+from app.services.guide.combination_notice import REASON_DUR_CONDITION as COMBINATION_DUR_CONDITION_REASON
+from app.services.guide.combination_notice import apply_prescribed_combinations, emergency_exceptions
 from app.services.guide.drug_reference import build_references_with_report
 from app.services.guide.final_guards import apply_final_guards
 from app.services.guide.generator import (
@@ -530,8 +532,11 @@ def generate_guide(
         prescription=prescription,
         medications=meds,
         references=references,
-        disease_group=decision.group,  # 1차: 처음 나온 질환군 1개. 여러 개 함께 보여 주기는 다음 단계
+        disease_group=decision.group,  # 대표 질환군 (스키마 disease_group, 첫 번째)
         addons=decision.addons,
+        # 생활 안내·관리 포인트를 합칠 질환군. decide_group이 보호자 답('아니요')과 overrides를 반영한 목록을 그대로 쓴다.
+        # 병명으로 다시 구하면 '아니요'로 뺀 질환군이 돌아오고, 기호로만 잡힌 질환군은 빠진다 (#171 리뷰)
+        disease_groups=list(decision.groups),
         rule_flags=rule_flags,
         record=record if record is not None else record_of(prescription),
         llm_label=llm_label,
@@ -578,9 +583,21 @@ def generate_guide(
     # 계열 알레르기 규칙이 안 건 약: 판단할 수 없는 알레르기 LLM 문장 정리, 처방 메모 기저질환의 허가 문장 연결
     guide = apply_label_followups(guide, set(code_cautions), allergies, meds, prescription)
     # 함께 처방된 약이 허가 원문의 병용 금기에 적혀 있으면 어떤 조합인지 두 카드에 알린다 (combination_notice)
-    combined = apply_prescribed_combinations(guide, meds, set(code_cautions) | set(dur_alerts) | set(label_taboos))
-    for reason in (COMBINATION_REASON, COMBINATION_CHECK_REASON):  # 금기 근거 / 같이 먹여도 되는지 확인
+    # 식약처 DUR 병용금기 표가 있으면 보완한다 (조건의 나이는 아이 나이로 판단)
+    combined = apply_prescribed_combinations(
+        guide, meds, set(code_cautions) | set(dur_alerts) | set(label_taboos), age_months
+    )
+    # 허가 원문 금기 / DUR 금기 / DUR 조건 확인 / 같이 먹여도 되는지 확인
+    for reason in (
+        COMBINATION_REASON,
+        COMBINATION_DUR_REASON,
+        COMBINATION_DUR_CONDITION_REASON,
+        COMBINATION_CHECK_REASON,
+    ):
         guide = require_pharmacist_check(guide, {m for m, r in combined.items() if r == reason}, reason)
+    # DUR '위급상황 제외' 조합: 보호자 화면(약사 확인 칸·챗봇)에는 내지 않고 서버 로그에만 남긴다 (#173 리뷰)
+    if emergency := emergency_exceptions(meds, age_months):
+        logger.info("DUR 위급상황 예외 조합 (보호자 화면에는 안 냄): medication_ids=%s", sorted(emergency))
     # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     guide = finalize_pharmacist_reasons(fix_internal_field_names(guide))
     guide = fix_external_wording(guide)

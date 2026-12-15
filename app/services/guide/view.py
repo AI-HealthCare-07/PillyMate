@@ -28,6 +28,7 @@ from typing import Any
 from app.services.guide.generator import (
     SLOT_ORDER,
     UNCHECKED_ALLERGY_NOTICE,
+    for_teen_guide,
     limit_checklist,
     load,
     unchecked_allergies,
@@ -146,20 +147,23 @@ def _unique(texts: list[str]) -> list[str]:
     return out
 
 
-def build_life(guide: dict) -> list[str]:
-    """생활 습관: 집에서 돌보기 → 관리 포인트 행동 순서로, 겹치지 않게 MAX_LIFE개까지.
+def _is_teen(guide: dict) -> bool:
+    return (guide.get("child") or {}).get("age_band") == "청소년"
 
-    집에서 돌보기는 병명(질환군)·나이로 걸러진 템플릿에서 LLM이 이 아이에게 맞게 고른 문장이라 먼저 둔다.
-    LLM이 붙인 personal_note가 있으면 문장 뒤 괄호에 붙인다.
-    약 계열 팁(with_this_medicine)은 넣지 않는다 → medTips (복약/생활 경계).
-    """
+
+def build_life(guide: dict) -> list[str]:
+    """생활 습관: 집에서 돌보기 → 관리 포인트 행동 순서로, 겹치지 않게 MAX_LIFE개까지."""
+    teen = _is_teen(guide)
     texts: list[str] = []
     for sec in (guide.get("home_care") or {}).get("sections") or []:
         for i in sec.get("items") or []:
             note = (i.get("personal_note") or "").strip()
-            texts.append(f"{i['text']} ({note})" if note else i["text"])
+            item_id = str(i.get("template_item_id") or "")
+            base = i["text"] if (not teen or item_id.startswith("kdca.")) else for_teen_guide(i["text"])
+            texts.append(f"{base} ({note})" if note else base)
     for f in guide.get("focus_points") or []:
-        texts.extend(f.get("actions") or [])
+        actions = f.get("actions") or []
+        texts.extend(for_teen_guide(a) if teen else a for a in actions)
     kept: list[str] = []
     for t in texts:
         if t and not any(_similar(t, k) for k in kept):
@@ -191,7 +195,8 @@ def _similar(a: str, b: str) -> bool:
 
 def build_med_tips(guide: dict) -> list[str]:
     """이번 약과 함께 챙길 것: 약 계열·제형 팁. 처방 약에 따라 정해진다."""
-    return _unique([t["text"] for t in guide.get("with_this_medicine") or []])
+    teen = _is_teen(guide)
+    return _unique([for_teen_guide(t["text"]) if teen else t["text"] for t in guide.get("with_this_medicine") or []])
 
 
 def build_allergy_notice(guide: dict) -> str:
