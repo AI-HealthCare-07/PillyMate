@@ -1,0 +1,227 @@
+{
+  "template_id": "DATA-REF-006/dental_trauma@0.1",
+  "disease_group": "dental_trauma",
+  "match_codes": [
+    "S025",
+    "S032",
+    "S0152"
+  ],
+  "match_user_input": [
+    "치아외상",
+    "치아손상",
+    "치아파절",
+    "치아탈구",
+    "이가깨져",
+    "이가깨졌",
+    "이가깨짐",
+    "이깨졌",
+    "이깨짐",
+    "이가부러져",
+    "이가부러졌",
+    "이가부러짐",
+    "이부러졌",
+    "이부러짐",
+    "앞니가깨",
+    "앞니깨",
+    "앞니가부러",
+    "앞니부러",
+    "이빨이깨",
+    "이빨깨",
+    "이빨이부러",
+    "이빨부러",
+    "이를다쳐",
+    "이를다쳤",
+    "치아를다쳐",
+    "치아를다쳤",
+    "치아다쳐",
+    "치아다쳤",
+    "앞니를다쳐",
+    "앞니를다쳤",
+    "앞니다쳐",
+    "앞니다쳤"
+  ],
+  "ask": {
+    "id": "dental_trauma.injured",
+    "question": "이(치아)를 다쳤나요? (깨짐·흔들림·빠짐)",
+    "when_codes": [
+      "K081"
+    ],
+    "when_place_codes": {
+      "places": [
+        "dental",
+        "unknown"
+      ],
+      "prefixes": [
+        "S005",
+        "S015",
+        "S014",
+        "S024",
+        "S026",
+        "S030",
+        "S034"
+      ],
+      "exact": [
+        "S00",
+        "S01",
+        "S02",
+        "S03"
+      ]
+    }
+  },
+  "overrides": [
+    "dental_care"
+  ],
+  "review_status": "공식 원문 대조 (2026-12-14). 근거는 「치아외상(치아손상)」 하나. needs_review true = 원문의 영구치·유치 구분이 없어 아이 이에 맞는지 임상 판단 필요, 또는 원문을 행동 문장으로 우리가 바꿈. 검수 시트: docs/references/치아외상 템플릿 원문 대조_2026-12-14.md",
+  "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
+  "sections": [
+    {
+      "key": "recovery_course",
+      "title": "다친 이는 이렇게 지켜봐요",
+      "course_note": true,
+      "items": [
+        {
+          "id": "trauma.course.later",
+          "text": "치아 외상 뒤에는 시간이 지나서 이의 신경이 죽거나(치수괴사) 뿌리가 녹는(흡수) 문제가 생길 수 있어요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.course.baby_tooth",
+          "text": "젖니(유치)가 다치면 그 아래에서 자라는 영구치가 모양이 이상하게 자라거나 제대로 나오지 못할 수 있어요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.course.sensitive",
+          "text": "이가 깨져 깨진 면이 드러나면 시릴 수 있어요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.course.splint",
+          "text": "이를 고정했다면 보통 완전히 빠졌던 이는 약 2주, 옆으로 틀어지거나 안으로 들어간 이, 뿌리가 부러진 이는 약 4주 고정해요. 정확한 기간은 치과에서 정해요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": true,
+          "source_check": "revised",
+          "basis": "자주하는 질문 '치아 지지조직의 손상 후 고정 기간은 얼마나 되나요?': '일반적으로 완전탈구는 약 2주, 측방탈구, 함입, 치근파절은 약 4주 정도 고정이 필요합니다.' 원문은 영구치·유치를 나누지 않고, 완전탈구 재식은 영구치만 한다('단, 유치는 재식 하지 않습니다'). 아이 이에 맞는지 임상 판단 필요"
+        }
+      ]
+    },
+    {
+      "key": "checkup",
+      "title": "치과 검진 이어 가기",
+      "items": [
+        {
+          "id": "trauma.checkup.follow",
+          "text": "치아 외상 뒤 추적 검사는 꼭 필요해요. 문제를 일찍 찾아 관리하면 치아를 더 잘 지킬 수 있어요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.checkup.regular",
+          "text": "다친 뒤에도 주기적으로 치과에 가서 검진을 받아요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.checkup.nerve_test",
+          "text": "다친 이의 신경 상태를 보는 검사는 처음뿐 아니라 시간이 지난 뒤에도 다시 해요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.checkup.xray",
+          "text": "아이는 방사선을 덜 쬐도록 진단과 치료에 꼭 필요한 사진만 찍어요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    },
+    {
+      "key": "wound",
+      "title": "다친 곳 살피기",
+      "items": [
+        {
+          "id": "trauma.tetanus",
+          "text": "다친 곳이 더러워졌다면 파상풍 예방 주사가 필요할 수 있어요. 맞아야 하는지 치과나 병원에 물어봐 주세요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": true,
+          "source_check": "revised",
+          "basis": "자주하는 질문 '아기가 치아외상을 받은 경우 항생제를 무조건 복용해야 하나요?': '외상 부위가 오염된 경우에는 파상풍 예방 주사가 필요할 수 있습니다.' '물어봐 주세요'는 우리가 행동 문장으로 바꿈"
+        }
+      ]
+    },
+    {
+      "key": "next_time",
+      "title": "또 다치면",
+      "items": [
+        {
+          "id": "trauma.again.fragment",
+          "text": "이가 깨졌을 때 깨진 조각을 찾으면 가지고 되도록 빨리 치과에 가요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.again.storage",
+          "text": "이가 통째로 빠지면 뿌리가 마르지 않게 우유, 침(그릇에 뱉어서), 식염수 같은 보관액에 바로 담아 치과에 가요. 물은 권하지 않지만 공기 중에 두는 것보다는 나아요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.again.baby_tooth",
+          "text": "빠진 이가 젖니(유치)라면 다시 끼우지 않아요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "trauma.again.moved",
+          "text": "이가 안으로 들어가거나 위치가 틀어졌다면 바로 치과에 가요.",
+          "source": "KDCA_DENTAL_TRAUMA",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    }
+  ],
+  "extra_warning_signs": {
+    "see_doctor": [
+      {
+        "id": "trauma.gray",
+        "text": "다친 이의 색이 회색빛으로 변할 때",
+        "source": "KDCA_DENTAL_TRAUMA",
+        "needs_review": true,
+        "source_check": "revised",
+        "basis": "자주하는 질문 '외상을 입은 치아는 무조건 근관치료를 해야 하나요?': '치수가 괴사된 것이 확인된 경우(예: 치근단 병소 발견 또는 치아 색의 회색빛 변화)에는 근관치료가 필요합니다.' 원문은 치과의 판단 기준이고, 보호자가 보고 치과에 가는 신호로 쓰는 것은 우리가 정함"
+      },
+      {
+        "id": "trauma.sensitive_go",
+        "text": "깨진 이가 시릴 때",
+        "source": "KDCA_DENTAL_TRAUMA",
+        "needs_review": false,
+        "source_check": "revised",
+        "basis": "예방 및 대처 1) 치아가 파절된 경우: '치아가 파절되어 파절면이 노출될 경우 시린 증상이 있을 수 있으므로, 가급적 빠른 시일 내 치과를 방문하는 것이 권장됩니다'"
+      }
+    ]
+  },
+  "sources": {
+    "KDCA_DENTAL_TRAUMA": {
+      "title": "질병관리청 국가건강정보포털 「치아외상(치아손상)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6704"
+    }
+  },
+  "notes": "넘어지거나 부딪혀 이가 깨지거나 흔들리거나 빠져 치과에서 치료받은 뒤의 관리. 처방 기호 S025x(치아 파절)·S032x(치아 탈구)·S0152(잇몸 상처)는 이를 다친 것이 확실해 바로 붙인다. 입술·입 안(S005, S015x)·볼(S014)·광대뼈와 위턱뼈(S024x)·아래턱뼈(S026x)·턱(S030, S034)과 3자리만 적힌 S00·S01·S02·S03은 이비인후과·성형외과도 쓰는 기호라 바로 붙이지 않는다. 병원 이름에 '치과'가 있거나 병원 이름이 없거나 과 이름이 없을 때(OO병원)만 화면에서 '이(치아)를 다쳤나요?'라고 묻고, 다른 과 병원이면 묻지 않는다. K081(사고·발치·치주병에 의한 치아 상실)은 원인을 알 수 없어 병원과 상관없이 묻는다. 「치아외상」 원문에는 식사·양치 안내가 없어 그 칸은 두지 않았다. 사고 현장에서 영구치를 다시 끼우는 순서(①-⑤)는 진료를 받은 뒤라 필요 없고 유치에는 하면 안 돼 넣지 않았다. 자주하는 질문의 항생제 답('전신적 항생제 사용은 일반적으로 권장되지 않습니다')은 처방받은 항생제와 부딪쳐 넣지 않았다. 근관치료가 필요한지는 치과의 판단이라 넣지 않았다. 발치 후(tooth_extraction)가 이 템플릿을 이기고, 이 템플릿이 치과 치료 후(dental_care)를 이긴다.",
+  "source_review": {
+    "date": "2026-12-14",
+    "rule": "공식 원문(질병관리청·식약처 등)만 출처로 씀. 원문과 대조 결과는 각 문장의 source_check에 표시. removed는 출처를 찾을 때까지 가이드에 나오지 않음."
+  }
+}
