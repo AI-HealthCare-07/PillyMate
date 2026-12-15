@@ -93,7 +93,8 @@ class Config(BaseSettings):
     # 의약품개요정보(e약은요): 일반의약품 쉬운 말 설명. 활용신청한 키가 MFDS_API_KEY와 다르면 여기에 (Decoding 키)
     DATA_GO_KR_KEY: str = ""
     MFDS_EASY_DRUG_URL: str = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService"
-    # 심평원 질병정보서비스: 질병분류기호(KCD) → 공식 질병명 (Decoding 키)
+    # 심평원 질병정보서비스: 질병분류기호별 나이대·성별 환자 수 (Decoding 키). 소아 다빈도 순위표를 만들 때만 쓴다
+    # (scripts/rag/rank_pediatric_diseases.py). 공식 병명은 상병마스터(app/data/kcd_master.csv)에서 찾는다
     HIRA_DISEASE_API_KEY: str = ""
     HIRA_DISEASE_URL: str = "https://apis.data.go.kr/B551182/diseaseInfoService1"
     # 질병관리청 국가건강정보포털 건강정보 API (국가건강정보포털에서 신청한 키)
