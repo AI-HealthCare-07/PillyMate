@@ -40,7 +40,7 @@ from app.services.chat import bot
 from app.services.chat.bot import answer_chat, current_child_info, emergency_level, has_reliever_inhaler
 from app.services.chat.rag import Passage, collect_passages
 from app.services.guide import llm_client
-from app.services.guide.generator import age_months_on
+from app.services.guide.generator import age_months_on, allergy_list
 from app.services.guide.service import generate_guide
 from app.services.guide.view import to_view
 from evals.chat.checks import CHECKS, check_answer, grade
@@ -152,14 +152,16 @@ def _done(out: Path) -> set[tuple[str, int]]:
 
 
 @cache
-def _passages(guide_case_id: str) -> tuple[Passage, ...]:
-    """평가 사례의 처방(진단명·약)으로 RAG 문단을 모은다. 서비스(ChatService.get_reference_passages)와 같은 입력."""
+def _passages(guide_case_id: str, allergies: str | None = None) -> tuple[Passage, ...]:
+    """평가 사례의 처방(진단명·약)으로 RAG 문단을 모은다. 서비스(ChatService.get_reference_passages)와 같은 입력.
+    allergies: 지금 아이 알레르기 (사례의 child_now). 없으면 처방 때 아이 알레르기 (식약처 금기 고르기에 쓴다)."""
     gc = guide_cases()[guide_case_id]
     rx, child = gc["prescription"], gc["child"]
     on = dt.date.fromisoformat(rx["prescription_date"]) if rx.get("prescription_date") else dt.date.today()
     age_months = age_months_on(dt.date.fromisoformat(child["birth_date"]), on) if child.get("birth_date") else None
     codes = [c.strip() for c in (rx.get("diagnosis_extracted") or "").split(",") if c.strip()]
-    return tuple(collect_passages(codes, age_months, rx.get("diagnosis_user_input"), gc["medications"]))
+    allergy = allergy_list(child.get("allergies") if allergies is None else allergies)
+    return tuple(collect_passages(codes, age_months, rx.get("diagnosis_user_input"), gc["medications"], allergy))
 
 
 def run_case(
@@ -193,7 +195,9 @@ def run_case(
             call_llm=call_llm,
             current_child=child_now(gc, case),
             past_prescriptions=case.get("past_prescriptions"),
-            passages=list(_passages(case["guide_case"])) if rag else None,
+            passages=list(_passages(case["guide_case"], (case.get("child_now") or {}).get("allergies")))
+            if rag
+            else None,
         )
     except Exception as e:  # LLM 실패·형식 오류는 점수가 아니라 errors.jsonl로
         _append(out / "errors.jsonl", {"id": case["id"], "rep": rep, "error": repr(e), "usage": _usage(_local.calls)})
