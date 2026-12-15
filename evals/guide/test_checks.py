@@ -222,11 +222,11 @@ def test_extra_checks_before_post_processing() -> None:
 
 def test_extra_checks_find_copied_example() -> None:
     from evals.guide.checks import check_extra
+    from evals.guide.few_shot import load_examples
 
     case = CASES["rx031"]
     other_drug = _answer(case, {"summary": "맥시부펜은 열날 때만 먹어요."})
     assert check_extra(case, other_drug)["C1"] is True
-    copied = _answer(
-        case, {55: {"cautions": ["졸리거나 피곤할 수 있어 다음 날 수업 시간이나 자전거·운동할 때 조심해요."]}}
-    )
+    sentence = load_examples()[1]["answer"]["medications"][0]["cautions"][0]  # 예시 문장이 바뀌어도 따라간다
+    copied = _answer(case, {55: {"cautions": [sentence]}})
     assert check_extra(case, copied)["C2"] is True

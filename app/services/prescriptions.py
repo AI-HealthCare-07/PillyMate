@@ -523,7 +523,11 @@ class PrescriptionService:
                 "elapsed_ms": (perf_counter() - started) * 1000,
             }
 
-        async with anyio.create_task_group() as tg:  # 두 번을 동시에 불러 기다리는 시간을 줄인다
-            tg.start_soon(anyio.to_thread.run_sync, lambda: run("base", False))
-            tg.start_soon(anyio.to_thread.run_sync, lambda: run("few_shot", True))
+        try:
+            async with anyio.create_task_group() as tg:  # 두 번을 동시에 불러 기다리는 시간을 줄인다
+                tg.start_soon(anyio.to_thread.run_sync, lambda: run("base", False))
+                tg.start_soon(anyio.to_thread.run_sync, lambda: run("few_shot", True))
+        except Exception as e:  # API 키가 없거나 Haiku 호출이 실패하면 500 대신 가이드 만들기와 같은 502
+            logger.exception("few-shot 비교 실패: prescription_id=%s", p.id)
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=MSG_GUIDE_FAILED) from e
         return {"examples": [ex["title"] for ex in load_examples()], "base": out["base"], "few_shot": out["few_shot"]}

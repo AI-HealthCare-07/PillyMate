@@ -94,6 +94,26 @@ async def test_only_few_shot_gets_examples_and_nothing_is_saved(monkeypatch: pyt
     assert svc.repo.called == ["get_medications"]  # type: ignore[attr-defined]
 
 
+async def test_llm_failure_is_502_not_500(monkeypatch: pytest.MonkeyPatch) -> None:
+    # ANTHROPIC_API_KEY가 없으면 call_haiku가 예외를 던진다. 두 번을 같이 부르는 task group이 ExceptionGroup으로 묶어 500이 났다.
+    svc = _service(monkeypatch, PrescriptionStatus.CONFIRMED)
+    monkeypatch.setattr(config, "ENV", Env.LOCAL)
+
+    def fail_haiku(system: str, user: str) -> dict[str, Any]:
+        raise RuntimeError("ANTHROPIC_API_KEY 없음")
+
+    def fake_generate(child: Any, prescription: Any, medications: Any, call_llm: Any) -> dict[str, Any]:
+        return call_llm("규칙", "입력")
+
+    monkeypatch.setattr(llm_client, "call_haiku", fail_haiku)
+    monkeypatch.setattr(ps, "generate_guide", fake_generate)
+    with pytest.raises(HTTPException) as exc:
+        await svc.compare_few_shot(1, 2)
+    assert exc.value.status_code == 502
+    assert exc.value.detail == ps.MSG_GUIDE_FAILED
+    assert svc.repo.called == ["get_medications"]  # type: ignore[attr-defined]
+
+
 def test_copied_sentences_ignore_spaces_and_keep_original_text() -> None:
     assert copied_sentences({"purpose": "열이 날 때  열을 내려 주는 해열제예요."}) == [COPIED]
     assert copied_sentences("이 약은 열을 내려요.") == []
