@@ -8,9 +8,9 @@ import json
 from pathlib import Path
 
 import pytest
+from evals.chat.run import _passages
 
 from app.services.guide import unreviewed_drug_reference as udr
-from evals.chat.run import _passages
 
 CASES = json.loads((Path(__file__).parents[3] / "evals" / "chat" / "retrieval_cases.json").read_text(encoding="utf-8"))
 
