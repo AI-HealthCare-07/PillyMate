@@ -112,6 +112,7 @@ async def kakao_login_callback(request: Request) -> RedirectResponse:
             )
 
             ticket = secrets.token_urlsafe(32)
+            ticket_ttl = 300 if account else 1800
 
             async with from_url(
                 config.REDIS_URL,
@@ -120,7 +121,7 @@ async def kakao_login_callback(request: Request) -> RedirectResponse:
                 await redis.set(
                     f"kakao:ticket:{ticket}",
                     kakao_user_id,
-                    ex=300,
+                    ex=ticket_ttl,
                 )
 
             result = "linked" if account else "signup_required"
@@ -132,7 +133,7 @@ async def kakao_login_callback(request: Request) -> RedirectResponse:
             response.set_cookie(
                 key="kakao_login_ticket",
                 value=ticket,
-                max_age=300,
+                max_age=ticket_ttl,
                 httponly=True,
                 secure=config.KAKAO_REDIRECT_URI.startswith("https://"),
                 samesite="lax",
@@ -354,18 +355,12 @@ async def kakao_signup(
                 detail="이미 연결된 카카오 계정입니다.",
             )
 
-        consumed = await redis.getdel(key)
-
-        if consumed != kakao_user_id:
-            raise HTTPException(
-                status_code=401,
-                detail="이미 사용되었거나 만료된 인증입니다.",
-            )
-
         guardian = await auth_service.signup(
             data,
             kakao_user_id=kakao_user_id,
         )
+
+        await redis.delete(key)
 
     login_result = await auth_service.login(guardian)
 

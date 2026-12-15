@@ -308,8 +308,8 @@ export function LoginScreen({ go }) {
         return '오늘 이후 날짜는 생년월일로 입력할 수 없어요.';
       }
 
-      if (age < 14) {
-        return '가입 가능한 연령인지 확인해 주세요.';
+      if (age < 19) {
+        return '만 19세 이상만 가입할 수 있어요.';
       }
 
 
