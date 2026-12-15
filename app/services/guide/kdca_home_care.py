@@ -187,6 +187,14 @@ def _easy_name_codes() -> dict[str, list[str]]:
     return out
 
 
+def allergy_hint_from(diagnosis: str | None) -> bool:
+    """보호자가 적은 병명에 알레르기라고 적었는가 (연결표 when의 allergy_hint). 쉼표·괄호로 나눈 조각 중 부정·접종 조각
+    ('알레르기 없음', '알레르기 아님')은 보지 않는다. 가이드와 챗봇이 코드로 찾을 때도 병명으로 찾을 때도 같이 쓴다
+    (#181 리뷰: '유행각결막염, 알레르기 없음'이 5270을 빼고, 'H10 + 결막염, 알레르기 없음'이 알레르기결막염 문서를 받았다)."""
+    text = (diagnosis or "").replace(" ", "")
+    return any("알레르기" in f and not NOT_THIS_DISEASE.search(f) for f in FRAGMENT_SPLIT.split(text))
+
+
 def docs_by_name(
     diagnosis: str | None, age_years: int, allergy_hint: bool, prefetched: dict[str, dict]
 ) -> list[KdcaDoc]:
@@ -237,7 +245,7 @@ def kdca_home_care_template(
     diagnosis = prescription.get("diagnosis_user_input") or ""
     if not codes and not diagnosis.strip():
         return None
-    allergy_hint = "알레르기" in diagnosis
+    allergy_hint = allergy_hint_from(diagnosis)
     prefetched = load_prefetched() if prefetched is None else prefetched
     docs = (
         docs_for(codes, age_months // 12, allergy_hint)
