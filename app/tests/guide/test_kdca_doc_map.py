@@ -5,7 +5,7 @@ import json
 import pytest
 
 from app.services.diagnosis_code_names import inherit_blocked, load_no_inherit_codes
-from app.services.guide.kdca_doc_map import MAP_PATH, doc_for_sn, docs_for, load_map, reviewed_none
+from app.services.guide.kdca_doc_map import MAP_PATH, doc_for_sn, docs_for, docs_for_sns, load_map, reviewed_none
 
 
 def sns(codes, age=9, allergy=False):
@@ -104,10 +104,24 @@ def test_codes_not_blocked_still_inherit(code, sn):
 REOPENED = {"H669": 3568, "H6690": 3568, "H6691": 3568, "J042": 5727, "L011": 2087}
 
 
+# 연결표에서 none으로 막은 뒤, 위 코드에 쉬운 병명이 붙어 no_inherit에도 넣은 코드 (쉬운 병명 소아 다빈도 1묶음).
+# 이 밖의 막은 코드에 none 줄이 생기면 챗봇이 병명으로 위 코드 문서를 다시 연다(H600 + '외이도염' → 6873)
+BLOCKED_NONE_ROWS = {
+    "B000", "B003", "B004", "B005", "B007", "B008",
+    "H524", "H525",
+    "L020", "L032", "L0332",
+    "S8342", "S8343", "S8352", "S8353",
+    "B303",  # #172 리뷰로 none 줄을 둔 급성 유행성 출혈성 결막염
+}  # fmt: skip
+
+
 def test_only_reviewed_blocked_codes_have_own_rows():
     # 막은 코드 아래 코드(B0100 등)에 줄을 두어도 위 코드 문서가 다시 열리니 함께 본다
     assert load_no_inherit_codes()
-    assert {code for code in load_map() if inherit_blocked(code)} == set(REOPENED)
+    table = load_map()
+    own_rows = {code for code in table if inherit_blocked(code)}
+    assert own_rows - BLOCKED_NONE_ROWS == set(REOPENED)
+    assert own_rows & BLOCKED_NONE_ROWS <= {code for code, e in table.items() if e["match"] == "none"}
 
 
 @pytest.mark.parametrize(("code", "sn"), REOPENED.items())
@@ -181,3 +195,28 @@ def test_doc_for_sn_carries_map_focus():
 def test_doc_for_sn_without_row_is_none():
     assert doc_for_sn(999999) is None
     assert doc_for_sn(1, table={"X": {"code": "X", "match": "exact", "docs": [{"sn": 1}], "focus": {}}}).exclude == ()
+
+
+# ---- 병명 글자로 찾은 문서 번호 → 쓸 문서 (Task 5c: 코드 없는 처방의 가이드)
+
+NAME_TABLE = {
+    "A01": {"code": "A01", "docs": [{"sn": 1}], "match": "exact"},
+    "A02": {"code": "A02", "docs": [{"sn": 1, "when": {"max_age_years": 6}}], "match": "conditional"},
+    "A03": {"code": "A03", "docs": [{"sn": 2}], "match": "broader", "focus": {"include": ["수두"]}},
+}
+
+
+def test_docs_for_sns_uses_the_rows_focus():
+    docs = docs_for_sns([2], 3, table=NAME_TABLE)
+    assert [(d.sn, d.include) for d in docs] == [(2, ("수두",))]
+
+
+def test_docs_for_sns_needs_every_row_to_pass_when():
+    # 문서 1을 거는 줄 둘 중 하나가 만 6세 이하 조건이면, 7세에는 병명으로 붙이지 않는다 (어느 병인지 모르니 보수적으로)
+    assert [d.sn for d in docs_for_sns([1], 6, table=NAME_TABLE)] == [1]
+    assert docs_for_sns([1], 7, table=NAME_TABLE) == []
+    assert docs_for_sns([1], None, table=NAME_TABLE) == []
+
+
+def test_docs_for_sns_skips_unlinked_documents_and_keeps_order():
+    assert [d.sn for d in docs_for_sns([9, 2, 1, 2], 3, table=NAME_TABLE)] == [2, 1]

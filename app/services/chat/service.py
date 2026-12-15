@@ -12,7 +12,7 @@ from app.models.prescriptions import Prescription
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.chat.bot import answer_chat, current_child_info
 from app.services.chat.rag import Passage, collect_passages
-from app.services.guide.generator import age_months_on
+from app.services.guide.generator import age_months_on, allergy_list
 from app.services.ocr_snapshot import insurance_code_for_lookup
 
 logger = logging.getLogger(__name__)
@@ -59,11 +59,18 @@ class ChatService:
         age_months = age_months_on(current.child.birth_date, on) if current.child.birth_date else None
         meds = [
             # 보험코드는 이름과 다른 제품을 가리킬 수 있어 insurance_code_for_lookup으로 (가이드·약효 조회와 같음)
-            {"name": m.name, "insurance_code": insurance_code_for_lookup(m), "item_seq": m.item_seq, "route": m.route}
+            {
+                "name": m.name,
+                "insurance_code": insurance_code_for_lookup(m),
+                "item_seq": m.item_seq,
+                "route": m.route,
+                "dosage_form": m.dosage_form,  # 식약처 금기의 '(주사제에 한함)' 같은 제형 한정 (가이드와 같음)
+            }
             for m in current.medications
         ]
+        allergies = allergy_list(current.child.allergies)  # 지금 값 (가이드를 만든 뒤 바뀌었어도)
         return await anyio.to_thread.run_sync(
-            lambda: collect_passages(codes, age_months, current.diagnosis_user_input, meds)
+            lambda: collect_passages(codes, age_months, current.diagnosis_user_input, meds, allergies)
         )
 
     async def ask(self, prescription_id: int, guardian_id: int, request: ChatRequest) -> ChatResponse:
