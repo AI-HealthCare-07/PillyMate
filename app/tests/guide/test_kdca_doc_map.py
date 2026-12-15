@@ -169,9 +169,9 @@ def test_reviewed_none_codes(code):
     assert reviewed_none(code)
 
 
-@pytest.mark.parametrize("code", ["S934", "S9340", "K02", "H669", "K219", "Z99", "", "J00R509"])
+@pytest.mark.parametrize("code", ["S934", "S9340", "K02", "H669", "E669", "Z99", "", "J00R509"])
 def test_linked_or_unknown_codes_are_not_reviewed_none(code):
-    # 문서가 걸렸거나(S934·K02·H669), 연결표에 줄이 없는 코드(K219·Z99)는 none으로 정한 게 아니다
+    # 문서가 걸렸거나(S934·K02·H669), 연결표에 줄이 없는 코드(E669·Z99)는 none으로 정한 게 아니다
     assert not reviewed_none(code)
 
 
