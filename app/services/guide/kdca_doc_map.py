@@ -181,11 +181,16 @@ DIAGNOSIS_WORDS: dict[str, int] = {
 }
 
 
+# 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다 (5722 대변 이상)
+FEVERLESS_DOCS = frozenset({5722})
+
+
 def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_disease: bool = False) -> list[int]:
     """진단명 글자 → 문서 번호 (질병분류기호가 없을 때). 긴 말부터 보고, 같은 문서는 한 번만.
 
-    '열'은 다른 병이 없을 때만 발열 문서로 본다. other_disease: 이 글 밖에서 이미 병을 찾았다
-    (가이드가 쉬운 병명을 코드로 바꿔 찾은 경우, kdca_home_care.docs_by_name)."""
+    '열'은 다른 병이 없을 때만 발열 문서로 본다('수두, 열'의 열은 수두 증상). 열이 나는 병이 아닌 문서(FEVERLESS_DOCS, 변비)만
+    찾았으면 '열'도 쓴다('미열과 변비' → 대변 이상 + 발열, #181 리뷰). other_disease: 이 글 밖에서 이미 열이 날 수 있는 병을
+    찾았다 (가이드가 쉬운 병명을 코드로 바꿔 찾은 경우, kdca_home_care.docs_by_name)."""
     text = (diagnosis or "").replace(" ", "")
     if not text:
         return []
@@ -195,7 +200,8 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_dis
         if len(title) >= 2 and title in text:
             found.append(int(sn))
     for word, sn in sorted(DIAGNOSIS_WORDS.items(), key=lambda kv: -len(kv[0])):
-        if word.replace(" ", "") in text and sn not in found and (word != "열" or not (found or other_disease)):
+        fever_disease = any(s not in FEVERLESS_DOCS for s in found)
+        if word.replace(" ", "") in text and sn not in found and (word != "열" or not (fever_disease or other_disease)):
             found.append(sn)
     return found
 

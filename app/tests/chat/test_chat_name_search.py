@@ -117,3 +117,55 @@ def test_blocked_codes_skip_only_parent_documents_of_own_none_rows():
     assert 5270 in rag.name_docs_owned_by(["B303"], pre)
     assert 5217 in rag.name_docs_owned_by(["H524"], pre)
     assert 5779 in rag.name_docs_owned_by(["L020"], pre)
+
+
+# 챗봇과 가이드가 같은 함수를 써서 같이 틀려도 위 비교는 통과한다. 주요 병명은 기대 문서 번호를 적는다 (만 3세, #181 리뷰)
+EXPECTED = {
+    "중이염": {3568},
+    "중이염(고막 천공 아님)": {3568},
+    "중이염, 발열 없음": {3568},
+    "중이염 및 고막 천공 없음": {3568},  # 띄어 쓴 '및'도 병을 나눈다
+    "중이염·발열 없음": {3568},  # 가운뎃점도
+    "중이염과 발열 없음": {3568},  # '와'·'과'·'그리고'·'&'도
+    "장염 그리고 구토 없음": {6756},
+    "중이염 & 열 없음": {3568},
+    "소아과 진료, 중이염": {3568},  # 낱말 끝 '과'로 나눠도 찾는 글자는 같다
+    "장염(구토 없음)": {6756},
+    "수족구": {6768},
+    "수두, 열": {6679},  # 열은 수두 증상이라 발열 문서를 붙이지 않는다
+    "열": {6951},
+    "변비": {5722},
+    "미열과 변비": {5722, 6951},  # 변비는 열이 나는 병이 아니라 발열 문서도 붙인다
+    "변비와 열": {5722, 6951},
+    "발열, 변비": {5722, 6951},
+    "크룹": {5727},
+    "유행각결막염, 알레르기 없음": {5270},
+    "접촉성 피부염": set(),  # L25 none
+    "위장염(비감염성)": set(),  # K52 none
+    "열성경련": set(),
+    "물사마귀": set(),
+    "수두 예방접종": set(),
+    "예방접종 후 발열": set(),  # 접종 조각은 통째로 버린다 (접종 뒤 열은 질병관리청 발열 문서의 대상이 아님)
+    "중이염인데 열은 없어요": set(),  # 나누는 자리가 없는 한 조각 안의 부정은 그 조각을 버린다 ('감기 아니고 비염'과 같음)
+}
+
+
+@pytest.mark.parametrize(("diagnosis", "expected"), EXPECTED.items())
+def test_expected_documents_by_name(diagnosis, expected):
+    assert chat_docs(diagnosis, 36) == expected
+    assert guide_docs(diagnosis, 3) == expected
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "expected"),
+    [
+        ("알레르기 결막염인데 유행성은 아니에요", 5266),  # 다른 말의 부정은 알레르기를 끄지 않는다
+        ("알레르기 결막염", 5266),
+        ("결막염, 알레르기 없음", 5270),
+        ("알레르기 결막염 아님", 5270),  # '알레르기' 바로 뒤의 부정
+    ],
+)
+def test_allergy_hint_on_code_path(diagnosis, expected):
+    found = {int(p.id[1:].split("-")[0]) for p in rag.collect_passages(["H10"], 36, diagnosis, [])}
+    assert expected in found
+    assert ({5266, 5270} - {expected}).isdisjoint(found)
