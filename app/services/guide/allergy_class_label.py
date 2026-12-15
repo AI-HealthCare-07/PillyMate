@@ -362,6 +362,7 @@ def apply_label_followups(  # noqa: C901
 ) -> dict[str, Any]:
     """apply_allergy_cautions 뒤: 무관 알레르기 LLM 문장 정리 + 기저질환 허가 문장 연결."""
     from app.services.guide import generator as gen
+    from app.services.guide import sentence_guard as sg  # sentence_guard가 이 모듈을 불러 함수 안에서 부른다
     from app.services.guide import service
 
     by = {m["medication_id"]: m for m in medications}
@@ -371,13 +372,13 @@ def apply_label_followups(  # noqa: C901
             continue
         mm = by.get(mid)
         unrel = [a for a in allergies if mm is not None and label_items(mm) and not related(a, mm)]
-        keep = []
-        for c in card.get("cautions") or []:
-            if ALLERGY_CTX.search(c) and any(
-                re.sub(r"\s+", "", a) and re.sub(r"\s+", "", a) in re.sub(r"\s+", "", c) for a in unrel
-            ):
-                continue
-            keep.append(c)
+        # 무관 알레르기 문장만 문장 단위로 뺀다. 칸째 빼면 칸 수를 맞추느라 같은 칸에 이어 붙은 진료 안내·부작용 목록까지
+        # 사라졌다 (푸로스판시럽 + 우유 알레르기, PR #184 리뷰)
+        keep = sg.keep_safety_all(
+            card.get("cautions") or [],
+            lambda s, unrel=unrel: bool(ALLERGY_CTX.search(s))
+            and any(re.sub(r"\s+", "", a) and re.sub(r"\s+", "", a) in re.sub(r"\s+", "", s) for a in unrel),
+        )
         if keep or not card.get("cautions"):
             card["cautions"] = keep
     for dz in diseases(prescription):

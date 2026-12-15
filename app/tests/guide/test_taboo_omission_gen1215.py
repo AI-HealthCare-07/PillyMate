@@ -4,6 +4,9 @@
   지워 간·신장애·궤양 같은 다른 금기까지 사라졌다 → 코드 금기 목록은 지우지 않고, 규칙 문장이 알리는 그 알레르기 항목만 목록에서 뺀다.
 2 '중증 간장애'의 확인 낱말이 '중증'이라 LLM이 다른 '중증' 금기만 말해도 이미 말한 것으로 보았다 → 병 이름으로 확인.
 3 예시 괄호 '(예: …)'의 쌍점 때문에 조건구로 바꾸지 못해 빠지던 항목 → 쌍점만 쉼표로 바꿔 다시 본다.
+4 (PR #184 리뷰) 병 이름이 맞는 LLM 문장을 통째로 빼서 같은 문장의 다른 경고가 사라짐 → 모든 마디가 중복일 때만 뺀다.
+5 (PR #184 리뷰) 등록 알레르기 낱말이 든 금기가 규칙 문장 없이도 목록에서 빠짐 → 규칙 문장이 알리는 항목만 뺀다.
+생성 전체 테스트는 LLM 답 경로를 타야 한다 (필수 칸이 빠지면 기본 가이드로 넘어가 확인이 늘 통과한다, PR #184 리뷰).
 """
 
 import json
@@ -12,6 +15,8 @@ from typing import Any
 
 import pytest
 
+from app.services.guide import generator
+from app.services.guide import llm_answer_fixes as laf
 from app.services.guide import taboo_notice as tn
 from app.services.guide import unreviewed_drug_reference as udr
 from app.services.guide.service import generate_guide
@@ -26,6 +31,11 @@ def _permit_texts() -> udr.PrefetchedSources:
 def permit_texts(monkeypatch: pytest.MonkeyPatch) -> None:
     """저장소에 든 허가 원문 파일을 쓴다 (루트 conftest는 기본으로 빈 파일로 본다)."""
     monkeypatch.setattr(udr, "default_prefetched", _permit_texts)
+
+
+def _assert_llm_path(guide: dict) -> None:
+    """기본 가이드(fallback)가 아니라 LLM 답으로 만든 가이드인지."""
+    assert guide["verification"]["generated_by"] == "LLM", guide["verification"]["generated_by"]
 
 
 # ------------------------------------------------------------ 2. 확인 낱말
@@ -99,6 +109,7 @@ def _celecoxib_case() -> tuple[dict, dict, list[dict], str]:
                 "pharmacist_check_reason": "아스피린 알레르기가 있어 확인해 주세요.",
             }
         ],
+        "home_care_picks": [],
     }
     return child, prescription, [med], json.dumps(answer, ensure_ascii=False)
 
@@ -106,6 +117,7 @@ def _celecoxib_case() -> tuple[dict, dict, list[dict], str]:
 def test_allergy_rule_keeps_other_taboos(permit_texts):
     child, prescription, meds, answer = _celecoxib_case()
     guide = generate_guide(child, prescription, meds, call_llm=lambda s, u: answer)
+    _assert_llm_path(guide)
     text = " ".join(guide["medications"][0]["cautions"])
     # 알레르기 규칙 문장은 그대로 있고
     assert "등록한 아스피린 알레르기" in text
@@ -165,3 +177,208 @@ def test_single_condition_shape_without_code_tail_is_not_protected():
 def test_code_tail_does_not_protect_other_llm_allergy_sentences():
     one = tn.render(["중증 간장애가 있는 경우"], True)
     assert _allergy_pass([one, LLM_ALLERGY]) == ["규칙 문장.", one]
+
+
+# ------------------------------------------------------------ 4. 금기와 다른 경고가 한 문장에 있을 때 (PR #184 리뷰)
+_LIVER_KIDNEY_HEART = "투여 금기: 1) 중증 간장애 환자 2) 중증 신장애 환자 3) 중증 심부전 환자"
+
+
+_PLAIN = "투여 금기: 1) 간장애 환자 2) 신장애 환자 3) 심부전 환자"
+
+
+def _drop(sentence: str, reference: str = _LIVER_KIDNEY_HEART) -> str:
+    """fix_llm_answer와 같게 코드 금기 항목의 확인 낱말과 조건 문구를 넘긴다."""
+    rows = [r for r in tn.plan([], reference, 96, [], "정", True)["items"] if r["class"] == "unknown"]
+    rows = [r for r in rows if not r["combination"]]
+    return laf._drop_restated_taboo(sentence, [r["keys"] for r in rows], [r["condition"] for r in rows])
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "아세트아미노펜이 든 다른 감기약과 함께 먹이지 말고, 간장애가 있으면 약사에게 먼저 알려 주세요.",
+        "간장애가 있거나 열이 사흘 넘게 이어지면 더 먹이지 말고 진료를 받아요.",
+        "신장애가 있거나 소변량이 줄면 먹이지 말고 바로 진료를 받아요.",
+        "심부전이 있으면 먹이지 말고, 숨이 차거나 몸이 부으면 바로 진료를 받아요.",
+        "간장애가 있거나 천식이 있으면 이 약을 먹이지 마세요.",
+        "간장애가 있으면 먹이지 말고, 5일 넘게 먹여도 열이 내리지 않으면 진료를 받아요.",
+    ],
+)
+def test_compound_caution_keeps_other_warning(sentence):
+    # 코드 목록에 없는 경고(병용·발열·진료·천식·기간)가 함께 있으면 문장째 빼지 않는다
+    assert _drop(sentence) == sentence
+    assert _drop(sentence, _PLAIN) == sentence
+
+
+@pytest.mark.parametrize(
+    ("sentence", "reference"),
+    [
+        ("간장애가 있으면 이 약을 먹이지 마세요.", _PLAIN),
+        ("간장애가 있거나 신장애가 있으면 이 약을 먹이지 마세요.", _PLAIN),
+        ("간장애, 신장애, 심부전이 있으면, 이 약을 먹이지 마세요.", _PLAIN),
+        ("심한 간장애가 있으면 이 약을 먹이지 마세요.", _LIVER_KIDNEY_HEART),
+        ("중증 간장애가 있거나 중증 신장애가 있으면 이 약을 먹이지 마세요.", _LIVER_KIDNEY_HEART),
+    ],
+)
+def test_fully_restated_caution_is_still_dropped(sentence, reference):
+    # 모든 마디가 코드 목록의 금기이고 정도·조건도 같으면 예전처럼 뺀다
+    assert _drop(sentence, reference) == ""
+
+
+@pytest.mark.parametrize(
+    ("sentence", "reference"),
+    [
+        # 코드는 중증만 금기, LLM은 정도 없이 말함
+        ("간장애가 있으면 이 약을 먹이지 마세요.", _LIVER_KIDNEY_HEART),
+        # LLM만 용량·횟수·기간·나이·병용 조건을 붙임 (코드 금기는 조건 없음)
+        ("간장애가 있으면 하루 2번 넘게 먹이지 마세요.", _PLAIN),
+        ("간장애가 있으면 3일 넘게 먹이지 마세요.", _PLAIN),
+        ("간장애가 있으면 하루 2번까지만 먹이고 그 이상 먹이지 마세요.", _PLAIN),
+        ("간장애가 있는 2세 미만 아이에게는 먹이지 마세요.", _PLAIN),
+        ("간장애가 있으면 다른 해열제와 함께 먹이지 마세요.", _PLAIN),
+        ("신장애가 있으면 이뇨제를 먹고 있을 때 먹이지 마세요.", _PLAIN),
+    ],
+)
+def test_same_disease_with_different_condition_is_kept(sentence, reference):
+    # 병 이름이 같아도 정도·조건이 다르면 같은 뜻인지 모르므로 빼지 않는다 (남긴다고 근거가 확인된 것은 아님)
+    assert _drop(sentence, reference) == sentence
+
+
+def test_compound_caution_kept_in_generated_guide(permit_texts):
+    child = {"birth_date": "2018-06-15", "weight_kg": 25, "allergies": None}
+    prescription = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-15",
+        "diagnosis_user_input": "감기",
+        "source_type": "PRESCRIPTION",
+    }
+    med = {
+        "medication_id": 1,
+        "name": "동화록소닌정",
+        "name_on_prescription": "동화록소닌정",
+        "insurance_code": "642700370",
+        "dose_per_time": 1,
+        "unit": "정",
+        "daily_count": 3,
+        "total_days": 3,
+        "as_needed": False,
+        "usage": "식후 30분",
+        "route": "ORAL",
+        "dosage_form": "TABLET",
+    }
+    mixed = "아세트아미노펜이 든 다른 감기약과 함께 먹이지 말고, 간장애가 있으면 약사에게 먼저 알려 주세요."
+    answer = _answer([mixed])
+    guide = generate_guide(child, prescription, [med], call_llm=lambda s, u: answer)
+    _assert_llm_path(guide)
+    text = " ".join(guide["medications"][0]["cautions"])
+    assert "다른 감기약과 함께 먹이지 말고" in text
+    assert "심한 간 기능 이상" in text  # 코드 금기 목록도 그대로
+
+
+# ------------------------------------------------------------ 5. 등록 알레르기와 관련된 금기 (PR #184 리뷰)
+def _answer(cautions: list[str]) -> str:
+    return json.dumps(
+        {
+            "summary": "오늘 처방 약 1가지예요.",
+            "medications": [
+                {
+                    "medication_id": 1,
+                    "purpose": "증상을 줄이는 약이에요.",
+                    "how_to_give": ["식후 30분에 먹어요."],
+                    "cautions": cautions,
+                    "common_side_effects": ["소화불량"],
+                    "storage": "실온에 보관해요.",
+                    "pharmacist_check_needed": True,
+                    "pharmacist_check_reason": "확인해 주세요.",
+                }
+            ],
+            "home_care_picks": [],
+        },
+        ensure_ascii=False,
+    )
+
+
+def _allergy_guide(name: str, code: str, form: str, age: int, allergies: str) -> dict:
+    child = {"birth_date": f"{2026 - age}-06-15", "weight_kg": 10 + 3 * age, "allergies": allergies}
+    prescription = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-15",
+        "diagnosis_user_input": "감기",
+        "source_type": "PRESCRIPTION",
+    }
+    med = {
+        "medication_id": 1,
+        "name": name,
+        "name_on_prescription": name,
+        "insurance_code": code,
+        "dose_per_time": 1,
+        "unit": "정",
+        "daily_count": 1,
+        "total_days": 3,
+        "as_needed": False,
+        "usage": "식후 30분",
+        "route": "ORAL",
+        "dosage_form": form,
+    }
+    guide = generate_guide(child, prescription, [med], call_llm=lambda s, u: _answer(["졸음이 올 수 있어요."]))
+    _assert_llm_path(guide)
+    return guide
+
+
+@pytest.mark.parametrize("age", [1, 3, 5, 8, 15])
+def test_registered_allergy_taboo_without_rule_sentence_is_kept(permit_texts, age):
+    # 에리스로마이신 알레르기를 등록해도 규칙 문장이 없으면 허가 원문 금기(마크로라이드계 과민반응)를 목록에 남긴다
+    guide = _allergy_guide("지스로맥스건조시럽", "648900871", "SYRUP", age, "에리스로마이신")
+    text = " ".join(guide["medications"][0]["cautions"])
+    assert "마크로라이드계" in text and "에리스로마이신" in text
+
+
+@pytest.mark.parametrize("age", [1, 3, 5, 8, 15])
+def test_registered_allergy_taboo_not_quoted_by_rule_is_kept(permit_texts, age):
+    # 규칙 문장은 아스피린만 말한다: 함께 등록한 설폰아미드 금기는 목록에 남고, 아스피린 항목은 목록에 다시 넣지 않는다
+    guide = _allergy_guide("셀렉카정200밀리그램", "648103540", "TABLET", age, "아스피린, 설폰아미드")
+    cautions = guide["medications"][0]["cautions"]
+    assert sum("등록한 아스피린 알레르기" in c for c in cautions) == 1
+    lists = [c for c in cautions if c.startswith("다음 경우")]
+    assert any("설폰아미드" in c for c in lists)
+    assert not any("아스피린" in c for c in lists)
+
+
+def test_registered_allergy_taboo_kept_for_ultramet(permit_texts):
+    guide = _allergy_guide("울트라메트세미정", "642801070", "TABLET", 15, "아스피린")
+    assert "아스피린 천식" in " ".join(guide["medications"][0]["cautions"])
+
+
+def test_registered_allergy_taboo_kept_when_rule_calc_fails(permit_texts, monkeypatch):
+    # 앞 단계(fix_llm_answer)의 알레르기 규칙 계산이 실패하면 공식 금기를 빼지 않는다
+    def boom(*_a, **_k):
+        raise RuntimeError("rule failed")
+
+    monkeypatch.setattr(generator, "allergy_cautions", boom)
+    guide = _allergy_guide("셀렉카정200밀리그램", "648103540", "TABLET", 15, "아스피린, 설폰아미드")
+    lists = [c for c in guide["medications"][0]["cautions"] if c.startswith("다음 경우")]
+    # 어느 항목을 규칙 문장이 알리는지 모르므로 아스피린·설폰아미드 금기를 모두 목록에 남긴다
+    assert any("설폰아미드" in c for c in lists)
+    assert any("아스피린" in c for c in lists)
+
+
+# ------------------------------------------------------------ 6. 무관 알레르기 문장 정리 (PR #184 리뷰)
+def test_unrelated_allergy_cleanup_keeps_other_sentences_in_same_slot(monkeypatch):
+    # 칸 수를 맞추느라 한 칸에 이어 붙은 진료 안내·부작용 목록은 남기고 무관 알레르기 문장만 뺀다 (푸로스판시럽 + 우유)
+    from app.services.guide import allergy_class_label as acl
+
+    monkeypatch.setattr(acl, "label_items", lambda m: [{"text": "x", "kind": "금기", "source": "허가 원문"}])
+    monkeypatch.setattr(acl, "related", lambda a, m: False)
+    monkeypatch.setattr(acl, "diseases", lambda p: [])
+    joined = (
+        "1주일 정도 먹여도 증상이 나아지지 않으면 다시 진료를 받아 주세요. "
+        "우유 알레르기가 있으니 약 성분과 함께 적힌 첨가물을 약사에게 확인해 주세요. "
+        "드물게 나타날 수 있는 증상: 설사, 구역, 구토"
+    )
+    only = "우유 알레르기가 있으면 약사에게 알려 주세요."
+    guide = {"medications": [{"medication_id": 1, "cautions": ["설사가 나면 진료를 받아요.", joined, only]}]}
+    out = acl.apply_label_followups(guide, set(), ["우유"], [{"medication_id": 1}], {})
+    assert out["medications"][0]["cautions"] == [
+        "설사가 나면 진료를 받아요.",
+        "1주일 정도 먹여도 증상이 나아지지 않으면 다시 진료를 받아 주세요. 드물게 나타날 수 있는 증상: 설사, 구역, 구토",
+    ]
