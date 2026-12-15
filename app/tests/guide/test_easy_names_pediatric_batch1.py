@@ -9,6 +9,7 @@ import pytest
 from app.services.diagnosis_code_names import easy_name_of, load_easy_names, load_no_inherit_codes
 from app.services.guide.disease_warnings import diseases_of
 from app.services.guide.generator import conditions_of
+from app.services.guide.kdca_home_care import kdca_home_care_template
 from app.services.guide.service import decide_group, disease_groups_of
 
 BATCH1 = {
@@ -45,6 +46,7 @@ BATCH1 = {
 }
 NO_INHERIT_BATCH1 = {
     "B000", "B003", "B004", "B005", "B007", "B008",  # 헤르페스습진·수막염·뇌염·눈병·파종성·기타 (연결표 none)
+    "B303",  # 급성 유행성 출혈성 결막염 (연결표 none, #172 리뷰: 5270의 기간·잠복기 문장을 확인할 수 없음)
     "H524", "H525",  # 노년시, 조절의 장애 (연결표 none)
     "K298", "K299",  # 십이지장염, 위십이지장염 ('위염'이 아님)
     "K290", "K292",  # 급성 출혈성 위염(응급도가 가려짐), 알코올성 위염(원인 맥락이 다름) — 보류
@@ -170,3 +172,13 @@ def test_viral_conjunctivitis_code_gets_conjunctivitis_template():
     assert decide_group({"diagnosis_extracted": "B30"}).groups == ["conjunctivitis"]
     # 다른 병과 같이 처방되면 적힌 기호 순서로 합친다 (H10 결막염과 같음)
     assert decide_group({"diagnosis_extracted": "J00, B30"}).groups == ["cold_bronchitis", "conjunctivitis"]
+
+
+@pytest.mark.parametrize("age", [1, 3, 5, 8, 15])
+def test_acute_hemorrhagic_conjunctivitis_gets_no_conjunctivitis_template(age):
+    # B303은 막아서 '바이러스 결막염'을 물려받지 않는다: 결막염 질환군·템플릿('2주' 문장)도, 질병관리청 5270 문장도 없다 (#172 리뷰)
+    assert easy_name_of("B303") is None
+    rx = {"diagnosis_extracted": "B303", "diagnosis_user_input": ""}
+    assert decide_group(rx).groups == []
+    assert kdca_home_care_template(rx, age * 12) is None
+    assert decide_group({"diagnosis_extracted": "J00, B303"}).groups == ["cold_bronchitis"]

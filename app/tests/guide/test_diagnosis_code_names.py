@@ -15,8 +15,8 @@ from app.services.diagnosis_code_names import (
 from app.services.kcd_master import load_master, parent_codes
 
 # 검수표(docs/references/쉬운병명_상속_검수표_2026-12-11.md)의 제외 22 + 보류 39
-# + 소아 다빈도 1묶음(docs/references/쉬운병명_추가_검수표_2026-12-14.md)의 제외 19 + 보류 2
-NO_INHERIT_COUNT = 82
+# + 소아 다빈도 1묶음(docs/references/쉬운병명_추가_검수표_2026-12-14.md)의 제외 20 + 보류 2
+NO_INHERIT_COUNT = 83
 
 
 @pytest.fixture(autouse=True)
