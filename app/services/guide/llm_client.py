@@ -56,7 +56,8 @@ def call_tool(
     # 캐시는 앞에서부터 글자가 똑같아야 맞으므로, 모두에게 같은 규칙을 첫 블록에 둔다.
     # system을 목록으로 주면 블록마다 캐시 표시를 한다 (최대 3개). 챗봇은 [규칙, 이 처방의 정보]로 넘겨서
     # 같은 처방으로 5분 안에 이어 묻는 질문은 처방 정보까지 캐시에서 읽는다.
-    # Haiku 5.5는 512토큰 이상이어야 캐시된다. 맞았는지는 아래 로그의 cache_write·cache_read로 확인.
+    # 너무 짧으면 캐시되지 않는다(모델마다 최소 길이, 과정 가이드 기준 약 1,024~4,096토큰). 맞았는지는 아래 로그의
+    # cache_write·cache_read로 확인한다. 챗봇은 규칙 블록 3,996토큰이 캐시에서 읽힌다 (평가 로그, 2026-12-15).
     texts = [system] if isinstance(system, str) else system
     if not 1 <= len(texts) <= 3:
         raise ValueError("system 블록은 1~3개여야 해요")
