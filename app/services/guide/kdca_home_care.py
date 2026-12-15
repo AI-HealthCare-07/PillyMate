@@ -17,6 +17,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+from app.services.diagnosis_code_names import load_easy_names
 from app.services.guide.kdca_doc_map import DIAGNOSIS_WORDS, KdcaDoc, docs_for, docs_for_sns, docs_from_text
 
 logger = logging.getLogger(__name__)
@@ -74,13 +75,15 @@ MIN_LEN, MAX_LEN = 12, 150
 MAX_PER_DOC = 14
 MAX_TOTAL = 18
 
-# 코드 없이 병명 글자로 찾을 때(가이드와 챗봇이 같이 쓴다, name_search_text):
-# 그 병이 아니라는 글, 접종 이야기면 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종')
+# 코드 없이 병명 글자로 찾을 때(가이드만. 챗봇의 병명 찾기는 그대로):
+# 그 병이 아니라는 글, 접종 이야기인 조각은 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종').
+# 병명 글 전체가 아니라 쉼표·괄호로 나눈 조각마다 본다 ('중이염(고막 천공 아님)'은 중이염을 찾는다, #179 리뷰)
 NOT_THIS_DISEASE = re.compile(r"아님|아니|없음|없어요|접종|백신|예방")
+# 병 하나씩 나누는 자리(괄호 밖)와, 쉬운 병명이 아닌 글을 더 잘게 나누는 자리
+PIECE_SEPARATORS = ",，;/"
+FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/]")
 # 병명 글자 안에 든 더 긴 다른 병 낱말은 지우고 찾는다. 문서 제목·DIAGNOSIS_WORDS가 글자 포함으로 맞춰서
 # '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다
-# 병명 글을 나누는 곳 (보호자가 여러 병을 적을 때): 쉼표·빗금·가운뎃점·쌍반점·줄바꿈·괄호 밖 '및'
-_NAME_PARTS = re.compile(r"[,，/·;\n]|\s및\s")
 OTHER_DISEASE_WORDS = ("수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열")
 BY_NAME_STATUS = "질병관리청 원문 인용 (질병분류기호 없이 보호자가 적은 병명으로 찾음, 문장은 고치지 않음)"
 
@@ -159,28 +162,68 @@ def _name_position(sn: int, text: str, prefetched: dict[str, dict]) -> int:
     return min(hits) if hits else len(text)
 
 
-def name_search_text(diagnosis: str | None) -> str:
-    """병명 글자로 문서를 찾기 전에 거른 글. 쉼표·빗금·'및' 등으로 나눈 조각마다 보고, 그 병이 아니라는 조각·접종 조각은
-    버린다('중이염, 발열 없음' → '중이염'). 더 긴 다른 병 낱말은 '|'로 지운다. 남는 조각이 없으면 ''(찾지 않음).
+def _split_outside_brackets(text: str) -> list[str]:
+    """괄호 밖의 쉼표·세미콜론·빗금에서 나눈다 ('굴절이상(근시,원시,난시),수두' → 2개)."""
+    pieces, buf, depth = [], [], 0
+    for ch in text:
+        if ch in "([（":
+            depth += 1
+        elif ch in ")]）":
+            depth = max(depth - 1, 0)
+        if ch in PIECE_SEPARATORS and depth == 0:
+            pieces.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    pieces.append("".join(buf))
+    return [p for p in pieces if p]
 
-    가이드(docs_by_name)와 챗봇(rag.kdca_passages)이 같이 쓴다. 같은 병명에 두 곳이 다른 문서를 보지 않게.
-    챗봇은 연결표에 줄 없는 코드와 같이 처방된 병도 병명으로 찾아서, 글 전체를 버리면 'J13 + 폐렴, 열 없음'의 폐렴도 빠진다."""
-    parts = (p.replace(" ", "") for p in _NAME_PARTS.split(diagnosis or ""))
-    text = "|".join(p for p in parts if p and not NOT_THIS_DISEASE.search(p))
-    for word in OTHER_DISEASE_WORDS:
-        text = text.replace(word, "|")
-    return text
+
+def _easy_name_codes() -> dict[str, list[str]]:
+    """쉬운 병명(띄어쓰기 뺀 글) → 그 이름을 쓰는 코드들 ('독감(인플루엔자)' → J10, J11)."""
+    out: dict[str, list[str]] = {}
+    for code, name in (load_easy_names() or {}).items():
+        out.setdefault(name.replace(" ", ""), []).append(code)
+    return out
 
 
 def docs_by_name(
     diagnosis: str | None, age_years: int, allergy_hint: bool, prefetched: dict[str, dict]
 ) -> list[KdcaDoc]:
-    """질병분류기호가 없는 처방: 보호자가 적은 병명 → 쓸 문서 (적은 순서). 다른 병·부정·접종 글이면 쓰지 않는다."""
-    text = name_search_text(diagnosis)
+    """질병분류기호가 없는 처방: 보호자가 적은 병명 → 쓸 문서 (적은 순서).
+
+    쉬운 병명 표의 이름을 그대로 적은 병은 그 코드로 찾는다(docs_for). 연결표에서 none으로 정한 병(K52 '위장염(비감염성)')은
+    문서가 없고, 코드와 다른 문서가 붙지 않는다 (#179 리뷰: 전에는 '위장염' 낱말로 6756이 붙었다). 이름에 쉼표가 들 수
+    있어('굴절이상(근시, 원시, 난시)') 잘게 나누기 전에 맞춘다. 나머지 글은 쉼표·괄호로 나눈 조각마다 부정·접종 글을
+    빼고, 다른 병 낱말을 지운 뒤 병명 글자로 찾는다(docs_from_text → docs_for_sns)."""
+    text = (diagnosis or "").replace(" ", "")
     if not text:
         return []
-    sns = sorted(docs_from_text(text, prefetched), key=lambda sn: _name_position(sn, text, prefetched))
-    return docs_for_sns(sns, age_years, allergy_hint)
+    easy = _easy_name_codes()
+    code_hits: list[tuple[int, list[KdcaDoc]]] = []  # (글자 찾기 글에서의 자리, 그 코드로 찾은 문서)
+    parts: list[str] = []
+    for piece in _split_outside_brackets(text):
+        fragments = [piece] if piece in easy else FRAGMENT_SPLIT.split(piece)
+        for frag in fragments:
+            if not frag or (frag not in easy and NOT_THIS_DISEASE.search(frag)):
+                continue
+            at = len("|".join(parts))
+            if frag in easy:
+                code_hits.append((at, docs_for(easy[frag], age_years, allergy_hint)))
+                continue
+            for word in OTHER_DISEASE_WORDS:
+                frag = frag.replace(word, "|")
+            parts.append(frag)
+    search = "|".join(parts)
+    # 쉬운 병명으로 병을 찾았으면(none이어도) '열'만으로 발열 문서를 붙이지 않는다 (글 전체로 찾던 때와 같게)
+    found = docs_from_text(search, prefetched, other_disease=bool(code_hits))
+    text_hits = [(_name_position(sn, search, prefetched), sn) for sn in found]
+    out: list[KdcaDoc] = []
+    for _, hit in sorted([*code_hits, *text_hits], key=lambda x: x[0]):
+        for doc in hit if isinstance(hit, list) else docs_for_sns([hit], age_years, allergy_hint):
+            if all(d.sn != doc.sn for d in out):
+                out.append(doc)
+    return out
 
 
 def kdca_home_care_template(

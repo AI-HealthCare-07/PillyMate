@@ -167,7 +167,6 @@ DIAGNOSIS_WORDS: dict[str, int] = {
     "인두염": 5726,
     "후두염": 5727,
     "크루프": 5727,
-    "크룹": 5727,
     "독감": 5232,
     "아토피": 6582,
     "접촉성 피부염": 5689,
@@ -176,13 +175,15 @@ DIAGNOSIS_WORDS: dict[str, int] = {
     "수족구": 6768,
     "수두": 6679,
     "다래끼": 5265,
-    "변비": 5722,
     "열": 6951,
 }
 
 
-def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[int]:
-    """진단명 글자 → 문서 번호 (질병분류기호가 없을 때). 긴 말부터 보고, 같은 문서는 한 번만."""
+def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_disease: bool = False) -> list[int]:
+    """진단명 글자 → 문서 번호 (질병분류기호가 없을 때). 긴 말부터 보고, 같은 문서는 한 번만.
+
+    '열'은 다른 병이 없을 때만 발열 문서로 본다. other_disease: 이 글 밖에서 이미 병을 찾았다
+    (가이드가 쉬운 병명을 코드로 바꿔 찾은 경우, kdca_home_care.docs_by_name)."""
     text = (diagnosis or "").replace(" ", "")
     if not text:
         return []
@@ -192,7 +193,7 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict]) -> list[i
         if len(title) >= 2 and title in text:
             found.append(int(sn))
     for word, sn in sorted(DIAGNOSIS_WORDS.items(), key=lambda kv: -len(kv[0])):
-        if word.replace(" ", "") in text and sn not in found and (word != "열" or not found):
+        if word.replace(" ", "") in text and sn not in found and (word != "열" or not (found or other_disease)):
             found.append(sn)
     return found
 
