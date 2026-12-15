@@ -23,6 +23,7 @@ node_modules/
 
 # 챗봇 RAG 벡터 DB(Chroma)와 임베딩 모델 캐시 (app/services/chat/vector_store.py)
 .chroma/
+.chroma-guide-compare/
 .cache/
 
 # 개인 소장 문서 (공개하지 않음)
