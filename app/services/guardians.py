@@ -21,7 +21,9 @@ from app.core.utils.security import verify_password
 from app.models.guardians import Guardian
 from app.models.prescriptions import Prescription
 from app.models.signup_email_codes import SignupEmailCode
+from app.models.social_accounts import SocialAccount
 from app.services.children import delete_images_quietly
+from app.services.kakao_auth import KakaoAuthService
 
 WRONG_PASSWORD_MESSAGE = "비밀번호가 맞지 않아요."
 DEMO_ACCOUNT_MESSAGE = "데모 계정은 탈퇴할 수 없어요."
@@ -33,6 +35,13 @@ async def withdraw_guardian(guardian: Guardian, password: str) -> None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_PASSWORD_MESSAGE)
     if guardian.email == config.DEMO_GUARDIAN_EMAIL.lower():
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DEMO_ACCOUNT_MESSAGE)
+
+    social_account = await SocialAccount.get_or_none(
+        guardian_id=guardian.id,
+        provider="kakao",
+    )
+    if social_account is not None:
+        await KakaoAuthService().unlink_user(social_account.provider_user_id)
 
     async with in_transaction():
         image_keys: list[str] = await Prescription.filter(

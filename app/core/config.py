@@ -107,6 +107,8 @@ class Config(BaseSettings):
     # 카카오 로그인 (OAuth 2.0)
     KAKAO_REST_API_KEY: str = ""
     KAKAO_CLIENT_SECRET: str = ""
+    KAKAO_ADMIN_KEY: str = ""
+    KAKAO_APP_ID: str = ""
     KAKAO_REDIRECT_URI: str = ""
 
     # 데모 로그인(A1): 배포 환경에서 false로 끄면 404. 데모 보호자는 app/scripts/seed_guardians.py로 만든다.

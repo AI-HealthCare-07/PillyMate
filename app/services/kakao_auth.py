@@ -111,3 +111,30 @@ class KakaoAuthService:
                 status_code=502,
                 detail="카카오 인증에 실패했습니다. 다시 시도해주세요.",
             ) from exc
+
+    async def unlink_user(self, kakao_user_id: str) -> None:
+        """회원 탈퇴 시 카카오 서비스 연결을 해제한다."""
+        if not config.KAKAO_ADMIN_KEY:
+            raise HTTPException(
+                status_code=503,
+                detail="카카오 연결 해제 설정을 확인해주세요.",
+            )
+
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.post(
+                    "https://kapi.kakao.com/v1/user/unlink",
+                    headers={
+                        "Authorization": f"KakaoAK {config.KAKAO_ADMIN_KEY}",
+                    },
+                    data={
+                        "target_id_type": "user_id",
+                        "target_id": kakao_user_id,
+                    },
+                )
+                response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="카카오 연결 해제에 실패했어요. 다시 시도해주세요.",
+            ) from exc
