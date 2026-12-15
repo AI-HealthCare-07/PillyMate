@@ -85,17 +85,23 @@ _SENTENCE_END = re.compile(r"(?<=[다요음함됨]\.)\s+|\s+(?=•)")
 
 def unsafe_sentence(sentence: str) -> bool:
     """용량 숫자("1회 200 mL")나 성인 대상 문장. 식약처 글에도 쓰는 기본 거르기.
-    앞말에 붙은 '성인'("과민성인 환자", "만성인")은 성인 대상이 아니라 거르지 않는다 (#175와 같은 기준)."""
-    return bool(_DOSE.search(sentence) or _ADULT_ONLY.search(_JOINED_ADULT.sub("성 인", sentence)))
+    앞말에 붙은 '성인'("과민성인 환자", "만성인")은 성인 대상이 아니라 거르지 않는다 (#175와 같은 기준).
+    '소아'·'청소년'·'어린이'가 같이 있으면 아이에게도 해당하는 문장이라 '성인'으로는 거르지 않는다
+    ("성인 및 소아 강박장애의 치료", "소아, 청소년 및 성인의 행동장애". #176 리뷰: 효능 목록에서 아이 효능만 빠졌다)."""
+    s = _JOINED_ADULT.sub("성 인", sentence)
+    if _CHILD.search(s):
+        s = s.replace("성인", "성 인")
+    return bool(_DOSE.search(sentence) or _ADULT_ONLY.search(s))
 
 
 # 앞말에 붙은 '성인' ("과민성인", "만성인") — 성인 대상이라는 뜻이 아니다
 _JOINED_ADULT = re.compile(r"(?<=[가-힣])성인")
+_CHILD = re.compile(r"소아|청소년|어린이")
 # 식약처 번호 목록 항목('1) … 2) …', '2. 다음 환자는 …')의 시작. 원문은 항목 사이에 마침표가 없어 목록 전체가 한 문장이 되고,
 # 한 항목에만 '수유부'가 있어도 목록 전체가 버려졌다 (#175). 항목 앞에서 줄을 바꿔 걸리는 항목만 버린다
 _LIST_ITEM = re.compile(r"\s+(?=\d{1,2}(?:\)|\.\s))")
 # 목록 앞에서 나눈 뒤 머리말만 남은 조각 ('1. 경고:') — 내용이 없어 문단으로 두지 않는다 (#175와 같음)
-_HEADING_ONLY = re.compile(r"^\s*\d{1,2}\.\s*[^:：]{1,30}[:：]\s*$")
+_HEADING_ONLY = re.compile(r"^\s*\d{1,2}\.\s*[^:：]{1,60}[:：]\s*$")
 
 
 def _kept_sentences(text: str, drop: Callable[[str], bool] | None) -> list[str | None]:
@@ -292,6 +298,9 @@ def mfds_passages(
     return out
 
 
+TABOO_UNPARSED_MIN = 15
+
+
 def taboo_passages(
     text: str, med: dict[str, Any] | None, age_months: int | None, allergies: list[str] | None
 ) -> list[str]:
@@ -299,7 +308,7 @@ def taboo_passages(
 
     가이드의 taboo_notice(split_items·classify)를 그대로 쓴다. 그래서 가이드와 챗봇이 같은 항목을 본다:
     아이 정보로 확인할 수 없는 금기(unknown)만 남기고, 나이가 안 맞는 것·임부·수유부·병용 단락·제형이 다른 것·
-    모양을 못 바꾼 항목은 뺀다. 문장은 원문 그대로 두고 "해당하는지 모르면 약사 확인"은 규칙 15가 맡는다
+    모양을 못 바꾼 짧은 조각은 뺀다. 문장은 원문 그대로 두고 "해당하는지 모르면 약사 확인"은 규칙 15가 맡는다
     (가이드처럼 "…이 약을 먹이지 마세요"로 바꾸면 '먹이' 낱말이 문단마다 들어가 "먹으면 …?" 질문의 검색 위를 차지했다).
     나이·알레르기에 해당하는 금기(applies·registered)는 가이드가 약사 확인 이유로 이미 처방 정보에 넣는다.
     챗봇은 금기를 직접 판단하지 않는다 (규칙 8·16). 식약처 문단은 보호자에게 원문 인용으로 보여 주지 않는다."""
@@ -309,10 +318,13 @@ def taboo_passages(
     med = med or {}
     # DB 코드값(SYRUP)은 가이드처럼 한글 제형으로 바꿔 '(주사제에 한함)' 같은 제형 한정을 본다
     form = DOSAGE_FORM_KO.get(str(med.get("dosage_form") or ""), med.get("dosage_form") or "")
+    # unparsed(가이드가 문장으로 못 바꾼 항목)도 15자 이상이면 남긴다. 챗봇은 원문 그대로 넣어 지어낼 일이 없다
+    # ('출혈성 대장염 환자', '어린이 및 유ㆍ소아'). 15자 미만은 '일반적주의 항 참조)' 같은 조각이 대부분이다 (#176 리뷰)
     keep = [
         it["text"]
         for it in tn.split_items(text or "")
-        if tn.classify(it, age_months, allergies or [], form)["class"] == "unknown"
+        if (c := tn.classify(it, age_months, allergies or [], form)["class"]) == "unknown"
+        or (c == "unparsed" and len(it["text"].strip()) >= TABOO_UNPARSED_MIN)
     ]
     # 항목마다 문단을 따로 두면 짧은 문단 여러 개가 칸 이름('먹이면 안 되는 경우')만으로 "먹으면 …?" 질문의 위를 차지한다.
     # 원래 원문처럼 한 목록으로 묶고(항목은 '; '로), 길면 PASSAGE_MAX_CHARS에서 나눈다

@@ -98,3 +98,47 @@ def test_collect_passages_passes_child_to_taboo(monkeypatch):
     meds = [{"name": "테스트시럽", "route": "ORAL", "dosage_form": "SYRUP"}]
     collect_passages([], 30, "감기", meds, ["땅콩"])
     assert seen == {"meds": meds, "age": 30, "allergies": ["땅콩"]}
+
+
+def test_adult_with_child_words_is_kept():
+    """'성인 및 소아 강박장애의 치료'처럼 아이도 대상인 문장은 '성인'으로 거르지 않는다 (#176 리뷰: 셀트라정·리페리돈정 효능)."""
+    assert not unsafe_sentence("2. 성인 및 소아 강박장애의 치료")
+    assert not unsafe_sentence("4. 소아, 청소년 및 성인의 행동장애의 치료")
+    assert unsafe_sentence("성인 및 소아: 1회 10 mL")  # 용량 숫자는 그대로 거른다
+    assert unsafe_sentence("소아 및 임부에게 신중히 투여")  # 임부는 그대로 거른다
+    src = _src(contra="", general="")
+    src.doc.efficacy = "1. 우울증 2. 성인 및 소아 강박장애의 치료 3. 공황장애의 치료"
+    joined = " ".join(p.text for p in mfds_item_passages("1", src, "t"))
+    assert "강박장애" in joined and "우울증" in joined
+
+
+def test_long_heading_only_chunk_is_not_a_passage():
+    """뒤 항목('음주하지 말 것')이 빠지고 31자 넘는 머리말만 남은 조각 (#176 리뷰: 펙소페나딘 17품목에서 검색 1위)."""
+    src = _src(
+        contra="", general="3. 이 약을 복용(사용)하는 동안 다음의 행위를 하지 말 것: 1) 복용 전후 음주하지 말 것"
+    )
+    assert [p.text for p in mfds_item_passages("1", src, "t")] == []
+
+
+def test_long_unparsed_taboo_items_are_kept_short_fragments_dropped():
+    """가이드가 문장으로 못 바꾼 금기(unparsed)도 15자 이상이면 원문 그대로 남긴다 (#176 리뷰: '출혈성 대장염 환자 […]')."""
+    contra = (
+        "1) 출혈성 대장염 환자 [장관출혈성대장균(O-157)이나 이질균 등의 위독한 세균성 설사환자의 증상악화] "
+        "2) 일반적주의 항 참조)"
+    )
+    item = tn.split_items(contra)[0]
+    assert tn.classify(item, 60, [], "")["class"] == "unparsed"
+    joined = " ".join(_taboo(mfds_item_passages("1", _src(contra), "t", age_months=60)))
+    assert "출혈성 대장염" in joined
+    assert "일반적주의 항 참조" not in joined
+
+
+def test_real_allergy_changes_taboo_passage():
+    """지금 알레르기로 금기 항목을 고른다: 대웅세파록실캡슐 + '세팔로스포린'이면 그 과민반응 항목은 가이드 몫이라 빠진다."""
+    from app.services.guide.unreviewed_drug_reference import PREFETCHED_PATH, load_prefetched
+
+    _, src = load_prefetched(PREFETCHED_PATH).lookup("198100123")  # 테스트는 기본 원문 파일을 비워 두니 직접 읽는다
+    before = " ".join(_taboo(mfds_item_passages("198100123", src, "t", age_months=60)))
+    after = " ".join(_taboo(mfds_item_passages("198100123", src, "t", age_months=60, allergies=["세팔로스포린"])))
+    assert "세팔로스포린계 항생물질에 과민반응" in before
+    assert "세팔로스포린" not in after and "전염단핵구증" in after
