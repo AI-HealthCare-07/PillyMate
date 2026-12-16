@@ -49,7 +49,12 @@ from app.services.guide.generator import (
     prepare_child,
 )
 from app.services.guide.important_info_selection import ChildInfo
-from app.services.guide.llm_answer_fixes import fallback_safety_cautions, fix_llm_answer, keep_reference_sentences
+from app.services.guide.llm_answer_fixes import (
+    fallback_safety_cautions,
+    fix_llm_answer,
+    keep_reference_sentences,
+    only_this_age_limit,
+)
 from app.services.guide.merge import INGREDIENT_RULES, NAME_PREFIX_ONLY_WORDS, ingredient_of
 from app.services.guide.permit_ingredient_index import (
     default_permit_index,
@@ -1652,7 +1657,9 @@ def apply_dur_age_alerts(guide: dict[str, Any], alerts: dict[int, DurAgeAlert]) 
         if not alert:
             continue
         same_limit = re.compile(rf"{re.escape(alert.limit)}\s*미만")
-        others = [c for c in card.get("cautions") or [] if not same_limit.search(c)]
+        num, unit = re.fullmatch(r"(\d+)(개월|세)", alert.limit).groups()  # type: ignore[union-attr]
+        # 다른 나이 금기('1세 미만')가 함께 든 문장은 남긴다 (llm_answer_fixes.only_this_age_limit)
+        others = [c for c in card.get("cautions") or [] if not only_this_age_limit(c, num, unit)]
         card["cautions"] = _put_first(alert.caution, others)
         check = card.get("pharmacist_check") or {}
         reasons = _reason_parts(check.get("reason")) if check.get("needed") else []

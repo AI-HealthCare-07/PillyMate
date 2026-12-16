@@ -227,6 +227,31 @@ def test_dur_age_alert_puts_official_caution_first_and_drops_soft_one():
     assert card["pharmacist_check"] == {"needed": True, "reason": f"{alert.short_reason}; LLM 이유"}
 
 
+def test_dur_age_alert_keeps_sentence_with_other_age_taboo():
+    """DUR '6세 미만'과 겹쳐도 '1세 미만' 금기가 함께 든 문장은 남긴다 (씨잘액 + 생후 10개월에서 1세 미만 금기가 빠졌다)."""
+    both = "1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요."
+    guide = {"medications": [{"medication_id": 1, "cautions": [both, "6세 미만은 액제로 먹여요.", "졸릴 수 있어요."]}]}
+    alert = service.DurAgeAlert("6세", "(정제) 6세 미만의 유아에게는 정제가 아닌 액제를 투여할 것.")
+    cautions = service.apply_dur_age_alerts(guide, {1: alert})["medications"][0]["cautions"]
+    assert both in cautions
+    assert "6세 미만은 액제로 먹여요." not in cautions
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        ("6세 미만은 액제로 먹여요.", True),
+        ("1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요.", False),
+        ("6세 이하는 먹이지 않아요.", False),
+        ("졸릴 수 있어요.", False),
+    ],
+)
+def test_only_this_age_limit(sentence, expected):
+    from app.services.guide.llm_answer_fixes import only_this_age_limit
+
+    assert only_this_age_limit(sentence, "6", "세") is expected
+
+
 @pytest.mark.parametrize(
     "reason",
     [

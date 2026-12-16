@@ -157,6 +157,16 @@ def _has_age(sentence: str) -> bool:
     return bool(RE_AGE_NUM.search(sentence)) or any(w in sentence for w in AGE_WORDS)
 
 
+def only_this_age_limit(sentence: str, num: str, unit: str) -> bool:
+    """문장의 나이 조건이 모두 'num unit 미만' 하나뿐인가. DUR 연령 금기와 겹친다고 문장을 뺄 때 쓴다.
+
+    '1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요'처럼 다른 나이 금기가 함께 든 문장은
+    DUR '6세 미만' 문장과 겹친다고 빼면 '1세 미만' 금기까지 사라진다 (씨잘액 + 생후 10개월, 소아 6차 안전 변형).
+    """
+    ages = [(m.group(2), m.group(3), m.group(4) or "미만") for m in RE_AGE_NUM.finditer(sentence)]
+    return bool(ages) and all(a == (num, unit, "미만") for a in ages)
+
+
 def _age_applies(sentence: str, months: int) -> bool | None:
     """나이 조건이 이 아이에게 해당하는지. 여러 개면 하나라도 해당하면 True. 해석 못 하면 None(넣음)."""
     hits = []
@@ -242,7 +252,7 @@ def _reserve_slots(cautions: list[str], d: dict[str, Any], card: dict[str, Any],
     if dur and _age_applies(dur, months):
         reserve += 1
         if lim:
-            cau = [c for c in cau if not re.search(rf"{lim.group(2)}\s*{lim.group(3)}\s*미만", c)]
+            cau = [c for c in cau if not only_this_age_limit(c, lim.group(2), lim.group(3))]
     if any(service.DROWSY.search(t) for t in (card.get("how_to_give") or [])) and not any(
         service.DROWSY.search(c) for c in cau
     ):
