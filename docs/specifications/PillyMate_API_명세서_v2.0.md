@@ -478,7 +478,7 @@ image: (파일, jpg·png, 10MB 이하)
 - 약봉투 약을 처방전 약과 **확실히 같은 약일 때만** 짝짓습니다. 이름이 같거나, 두 이름이 같은 식약처 허가 품목이거나, 함량만 빠진 경우입니다. 함량이 둘 다 있는데 다르거나 제형이 다르면 다른 약입니다. 1회 양·일수는 같은 약 후보 사이의 순서만 정합니다. 확실한 짝이 하나도 없으면 422입니다.
 - 짝이 된 약에 하는 일 (약 줄의 `ocr_value_snapshot`에 더함, DB 칸 추가 없음):
   - 약국이 인쇄한 분류·효능·성상·주의·보관(`pharmacy_info`)을 붙입니다. 가이드는 약봉투로 올린 처방과 똑같이 이것을 약국 안내로 씁니다.
-  - 처방전에서 **비어 있던 칸만** 약봉투 값으로 채웁니다(`filled`): `dose_per_time`·`daily_count`·`total_days`·`max_daily_count`·`usage`. 처방전 단위는 늘 짐작한 값이라, 약봉투 단위 칸에서 읽은 단위가 있으면 그것을 씁니다(`unit`).
+  - 처방전에서 **비어 있던 칸만** 약봉투 값으로 채웁니다(`filled`): `dose_per_time`·`daily_count`·`total_days`·`max_daily_count`·`usage`. 단위(`unit`)는 처방전에서 비었거나 짐작한 경우에만 약봉투 단위 칸에서 읽은 값으로 채웁니다. 처방전에서 직접 읽은 단위는 바꾸지 않고, 약봉투와 다르면 아래처럼 `mismatched`로 알려 줍니다.
   - 처방전과 약봉투 값이 둘 다 있는데 다르면 **바꾸지 않고** `mismatched`로 알려 줍니다(`dose_per_time`·`unit`·`daily_count`·`total_days`·`as_needed`).
 - 약 항목(5·6번 `medications[]`)에 `pill_bag_checked`(약봉투와 맞춰 봤는지), `pill_bag_filled`, `pill_bag_mismatches`가 붙습니다. 다른 칸은 지금 값으로 다시 계산하므로 보호자가 약봉투 값으로 고치면 사라집니다.
 - 확정한 값이 약봉투와 계속 다르면 8번 가이드에서 그 약의 약사 확인을 켜고(`처방전과 약봉투의 1회 용량이 달라요` 같은 이유), 생성 근거에 두 문서와 교차 확인 결과를 적습니다.
@@ -989,7 +989,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | `daily_count` | 필요시 약은 `null` |
 | `confidence` | 약 한 줄 신뢰도. 이름을 고쳤으면 0.79 이하, 영수증 표는 0.59 이하로 낮춤 |
 | `confidence_before_correction` | 이름 보정으로 낮추기 전 값. 안 고쳤으면 `confidence`와 같음 |
-| `field_confidence` | 칸별 신뢰도. 8개 키가 항상 있음. 값이 없는 칸과 짐작한 단위는 `null`. 약봉투에서 영수증과 다른 숫자 칸은 0.79 이하 |
+| `field_confidence` | 칸별 신뢰도. 8개 키가 항상 있음. 값이 없는 칸과 짐작한 단위는 `null`. 약봉투에서 영수증과 다른 숫자 칸은 0.79 이하. 처방전 총량이 1회량×횟수×일수와 다르면 `dose_per_time`·`daily_count`·`total_days`를 0.79 이하로 낮춤(값은 그대로. 차이가 1% 이내이거나 곱을 정수로 올린 총량이면 낮추지 않음) |
 | `pharmacy_info` | 약봉투 약에만 있음. 약국이 인쇄한 `{category, efficacy, looks, caution, storage}` (분류 오타를 고쳤으면 `category_before_correction` 추가). 읽은 칸이 없으면 `null` |
 
 - 모르는 값은 `null`입니다. `diagnosis_extracted`는 기호가 여러 개면 쉼표로 잇습니다.
