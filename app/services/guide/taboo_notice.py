@@ -46,8 +46,11 @@ TABOO_FORM = re.compile(
 )
 STOP_FORM = re.compile(r"(생기|나타나|보이|일어나|심해지|나빠지)(면|거나|는)")
 ADULT = re.compile(r"임부|임신|수유부|수유 중|고령자|(?<![가-힣])노인")
+# 나이 + 소아 대상 낱말 묶음 ('18세 미만의 소아 및 청소년'). 가운뎃점 낱말('영·유아')과 항목 앞 번호('1)6세 이하의 유아')도 받는다.
+_PED_WORD = r"(?:소아|청소년|영아|유아|신생아|어린이|환자|아이|영\s*[·ㆍ・]\s*유아|유\s*[·ㆍ・]\s*소아)"
 AGE_ONLY = re.compile(
-    r"^\s*(?:만\s*)?(\d+)\s*(세|개월|주)\s*(미만|이하)(?:의)?\s*(?:소아|영아|유아|신생아|어린이|환자|아이)?\s*$"
+    r"^\s*(?:\d+\)\s*)?(?:(?:소아|신생아|영아|유아|어린이)\s*(?:및|또는|,)\s*)?(?:만\s*)?(\d+)\s*(세|개월|주)\s*(미만|이하)(?:의)?\s*"
+    rf"(?:{_PED_WORD}(?:\s*(?:및|또는|,|와|과)\s*{_PED_WORD})*)?\s*\.?\s*$"
 )
 CO_MED = re.compile(r"다음의?\s*약(?:을|과)?\s*(?:함께\s*)?(?:사용|복용|투여)하지\s*말|병용")
 SECTION_HEAD = re.compile(
@@ -240,7 +243,10 @@ POPULATION_ITEM = re.compile(
 #  쓰는 상황: '관상동맥 우회로술 전후에 발생하는 통증의 치료', '…소아에서 수술 후 관리' → '…에는 이 약을 먹이지 마세요'
 #  병 이름만: '항이뇨호르몬 분비과잉 증후군 (SIADH)' → '…이 있는 경우'
 SITUATION_ITEM = re.compile(r"^[^.:]{4,80}(?:의\s*치료|수술\s*후\s*관리)\.?$")
-DISEASE_ITEM = re.compile(r"^[^.:,]{2,40}(?:증후군|질환|[가-힣]{2}(?:증|병))(?:\s*\([A-Za-z0-9 -]{2,12}\))?\.?$")
+# 병 이름 끝말: …증후군·…질환·…증·…병, 그리고 …감염·…염 ('치료되지 않은 기생충 안과 감염', '단순포진 각막염')
+DISEASE_ITEM = re.compile(
+    r"^[^.:,]{2,40}(?:증후군|질환|감염|[가-힣]{2}(?:증|병|염))(?:\s*\([A-Za-z0-9 -]{2,12}\))?\.?$"
+)
 # '…환자에게(는) 이 약을 투여하면 안 됩니다', '…환자에는 금기입니다. 반응은 …' → '…환자' (금지하는 말은 render가 붙인다)
 _LEAD = re.compile(
     r"^(?:이\s*약은\s*(?=이\s*약)|(?:이\s*약은\s*)?[^,.]{1,15}(?:함유|포함)하고\s*있(?:으\s*므로|어)\s*,?\s*)?(?:드물게\s*(?:일어나는\s*)?)?"
@@ -423,11 +429,23 @@ def _condition_once(text: str, form: str) -> str | None:  # noqa: C901
     return _literal(core)
 
 
+_PED_GROUP_WORD = r"(?:어린이|소아|청소년|유아|영아|신생아|영\s*[·ㆍ・]\s*유아|유\s*[·ㆍ・]\s*소아)"
+_PED_GROUP_ONLY = re.compile(
+    rf"^\s*(?:\d+\)\s*)?({_PED_GROUP_WORD}(?:\s*(?:및|또는|,|와|과)\s*{_PED_GROUP_WORD})*)\s*\.?\s*$"
+)
+
+
+def _ped_group_only(text: str) -> str | None:
+    """괄호(이유 설명)를 뺀 항목이 소아 집단 낱말만이면 그 대상 원문, 아니면 None."""
+    m = _PED_GROUP_ONLY.match(re.sub(r"\([^()]*\)", "", text))
+    return m.group(1).strip() if m else None
+
+
 def classify(item: dict[str, Any], age_months: int | None, allergies: list[str], form: str) -> dict[str, Any]:
     t = item["text"]
     if item["co_medication"]:
         return {"class": "co_medication"}
-    if ADULT.search(t):
+    if ADULT.search(re.sub(r"\([^()]*\)", "", t)):  # 괄호 안 한정어('(고령자나 허약한 환자의)')는 주어가 아니다
         return {"class": "out_of_scope"}
     m = AGE_ONLY.match(re.sub(r"\([^()]*\)", "", t))
     if m:
@@ -444,10 +462,87 @@ def classify(item: dict[str, Any], age_months: int | None, allergies: list[str],
         return {"class": "not_applicable_form"}
     if cond := _combination(t):
         return {"class": "unknown", "condition": cond, "combination": True}
-    cond = _condition(t, form)
+    if cond := _condition(t, form):
+        return {"class": "unknown", "condition": cond, "combination": False}
+    return _classify_verbatim(t, age_months)
+
+
+def _classify_verbatim(text: str, age_months: int | None) -> dict[str, Any]:
+    """_condition이 못 바꾼 항목의 분류. 원문 그대로 목록에 넣을 수 있으면 unknown(verbatim), 아니면 전처럼 unparsed."""
+    cond = _fallback_condition(text, age_months)
+    if cond == _NOT_APPLICABLE:
+        return {"class": "not_applicable"}
     if not cond:
         return {"class": "unparsed"}
-    return {"class": "unknown", "condition": cond, "combination": False}
+    # verbatim: 원문 낱말 그대로 옮긴 항목. 확인 낱말(_keys)이 '소아'·'최근의'처럼 흔한 첫 낱말뿐일 수 있어
+    # LLM 문장을 '이미 목록에 있는 금기'로 보고 지우는 근거로 쓰지 않는다 (llm_answer_fixes._fix_taboo)
+    return {"class": "unknown", "condition": cond, "combination": False, "verbatim": True}
+
+
+# 신생아(생후 28일 미만)·미숙아만 가리키는 금기. 다른 소아 집단이 함께 적혀 있으면 해당하지 않는다
+_NEWBORN_ONLY = re.compile(r"^(?!.*(?:소아|영아|유아|어린이|청소년)).*(?:신생아|미숙아)\s*\.?\s*$")
+
+
+def _fallback_condition(text: str, age_months: int | None) -> str | None:
+    """_condition이 문장으로 바꾸지 못한 항목을 조용히 버리지 않고 원문 그대로 목록에 넣을 수 있는지 본다."""
+    if age_months is not None and age_months >= 12 and _NEWBORN_ONLY.match(re.sub(r"\([^()]*\)", "", text)):
+        return _NOT_APPLICABLE
+    if g := _ped_group_only(text):
+        # 숫자 나이 없이 소아 집단만 적힌 금기('어린이 및 유ㆍ소아')는 원문 대상 그대로 목록에 넣는다
+        return f"{g}인 경우"
+    return _plain_item_condition(text, age_months)
+
+
+# _condition이 못 바꾼 항목의 보수적 대체. 원문 낱말만 쓰고, 애매하면 넣지 않는다(unparsed 그대로).
+# 명사구 항목: 동사로 끝나지 않고 '다음'·병용·'이 약'이 없으며 설명 괄호를 뗀 길이 60자 이하 → 원문 그대로
+# 금지 문장: '… 환자에게 (이 약을) 투여해서는 안 된다' → '… 환자인 경우'
+_PLAIN_COMED = re.compile(r"병용|함께\s*투여|와\s*같이\s*투여")
+_PLAIN_EXPLAIN_PAREN = re.compile(r"\s*(?:\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])")
+_PLAIN_EXPLAIN_WORD = re.compile(r"있다|있으며|있음|수 있|때문|보고|함유하고|참조|참고|[다음]\.?\s*$")
+# 적용 범위를 정하는 괄호('(직장투여에 한함)', '(외용제 제외)')는 설명이 아니라 금기의 조건이라 지우지 않는다
+_PLAIN_SCOPE_WORD = re.compile(r"한함|한한다|한정|제외|에만")
+_PLAIN_ADULT = re.compile(r"^(?:임부|임산부|임신|수유|폐경|가임|여성|남성|고령|노인)")
+# '뇌전증의 치료 시'처럼 아래 금기가 어느 적응증의 것인지 알리는 제목. 금기로 옮기면 치료할 병에 쓰지 말라는 뜻이 된다
+_PLAIN_HEADING = re.compile(r"\s시\s*[.:：]?\s*$")
+_PLAIN_VERB_END = re.compile(r"(?:다|함|음|것|않음|하지\s*말\s*것)\s*\.?\s*$")
+_PLAIN_FORBID = re.compile(
+    r"^(?:이\s*약을\s*)?(?P<who>[^.:]{2,60}?\s*환자)에게(?:는)?\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:해서는|하여서는|하면)\s*안\s*된(?:다|며)"
+)
+_NOT_APPLICABLE = "__not_applicable__"
+
+
+def _drop_explanation(m: re.Match[str]) -> str:
+    """이유를 설명하는 괄호는 빼고, 적용 범위를 정하는 괄호와 병 이름 풀이 괄호는 그대로 둔다."""
+    inner = m.group(0).strip()[1:-1].strip()
+    return "" if _PLAIN_EXPLAIN_WORD.search(inner) and not _PLAIN_SCOPE_WORD.search(inner) else m.group(0)
+
+
+def _plain_item_condition(text: str, age_months: int | None = None) -> str | None:
+    """목록에 넣을 원문 조건. 이 아이 나이에 맞지 않으면 _NOT_APPLICABLE, 바꿀 수 없으면 None."""
+    t = re.sub(r"^\s*(?:\d+\)\s*|[•·\-－:]\s*)", "", text).strip()
+    if (
+        "다음" in t
+        or _PLAIN_COMED.search(t)
+        or re.search(r"투여받|투여\s*중|복용\s*중|억제제|저해제|(?:복용|투여)(?:하는|한)\s*(?:자|사람|환자)", t)
+    ):
+        return None
+    if _PLAIN_ADULT.search(t) or _PLAIN_HEADING.search(t):
+        return None
+    if m := _PLAIN_FORBID.match(t):
+        who = m.group("who").strip()
+        if "(" not in who:
+            return f"{who}인 경우"
+    if t.startswith("이 약") or re.search(r"환자\s+[^(\s]", t):
+        return None
+    t = _PLAIN_EXPLAIN_PAREN.sub(_drop_explanation, t).strip().rstrip(".").strip()
+    if (a := re.search(r"(?:만\s*)?(\d+)\s*세\s*(미만|이하)", t)) and age_months is not None:
+        if age_months >= int(a.group(1)) * 12 + (12 if a.group(2) == "이하" else 0):
+            return _NOT_APPLICABLE
+    if not t or _PLAIN_VERB_END.search(t) or t.count("(") != t.count(")") or "[" in t or len(t) > 60 or t.endswith(":"):
+        return None
+    if len(re.findall(r"[가-힣]", t)) < 3:
+        return None
+    return f"{t}인 경우" if re.search(r"(?:환자|환아)$", t) else t
 
 
 def _keys(cond: str, original: str) -> list[list[str]]:
@@ -496,7 +591,8 @@ def _verbs(oral: bool) -> tuple[str, str]:
     return ("먹이지", "먹이기") if oral else ("사용하지", "사용하기")
 
 
-def _short(c: str) -> str:
+def short_condition(c: str) -> str:
+    """금기 목록에 쓰는 짧은 표기 ('악성종양이 있는 경우' → '악성종양')."""
     return re.sub(r"\s*(?:이|가)\s*있는\s*경우$", "", c) if re.search(r"(?:이|가)\s*있는\s*경우$", c) else c
 
 
@@ -520,7 +616,7 @@ def render(conds: list[str], oral: bool) -> str:
     if len(conds) == 1:
         head = f"{conds[0]}에는 이 약을 {verb} 마세요."
     else:
-        head = f"다음 경우에는 이 약을 {verb} 마세요: " + ", ".join(_short(c) for c in conds) + "."
+        head = f"다음 경우에는 이 약을 {verb} 마세요: " + ", ".join(short_condition(c) for c in conds) + "."
     return f"{head} 아이가 해당하는지 모르면 {before} 전에 약사에게 확인해 주세요."
 
 
@@ -543,7 +639,7 @@ def render_chunks(conds: list[str], oral: bool, slots: int) -> list[str]:
             + " 이 약을 "
             + verb
             + " 마세요: "
-            + ", ".join(_short(c) for c in g)
+            + ", ".join(short_condition(c) for c in g)
             + "."
         )
         if k == len(groups) - 1:

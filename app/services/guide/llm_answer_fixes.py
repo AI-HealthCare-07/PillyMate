@@ -510,7 +510,20 @@ def _fix_pharmacist_check(
         card["pharmacist_check_needed"] = bool(hit)
         card["pharmacist_check_reason"] = reason
         if llm_reason and card["pharmacist_check_reason"] != llm_reason:
-            _demote_to_caution(card, llm_reason, ref)
+            # 바꿔 쓴 LLM 이유가 그 약 참고자료의 구체적인 내용이면 버리지 않고 코드 이유 뒤에 잇는다 (약사 확인이 켜진 경우만)
+            if (
+                card["pharmacist_check_needed"]
+                and card["pharmacist_check_reason"]
+                and _reason_in_reference(llm_reason, ref)
+            ):
+                code = (
+                    service.UNREVIEWED_REASON_SHORT
+                    if card["pharmacist_check_reason"] == UNREVIEWED_REASON
+                    else card["pharmacist_check_reason"]
+                )
+                card["pharmacist_check_reason"] = service._merge_reasons([code, llm_reason])
+            else:
+                _demote_to_caution(card, llm_reason, ref)
 
 
 # ---------------------------------------------------------------- 3) 확인할 수 없는 금기
@@ -554,7 +567,7 @@ def _fix_taboo(  # noqa: C901
             reserve.append("DUR 연령 금기")
         elif mid in label:
             key = re.sub(r"\s+", "", label[mid].key)
-            if not any(key in re.sub(r"\s+", "", c) for c in keep):
+            if not any(service.states_same_age_taboo(c, key) for c in keep):
                 reserve.append("원문 나이 금기")
         oral = (med.get("route") or "내복") in ("내복", "경구")
         full = tn.full_contraindication(med)
@@ -564,7 +577,7 @@ def _fix_taboo(  # noqa: C901
             else _permit_age_taboo(f"투여 금기: {full}" if full else ref, months, allergies, med, oral)
         )
         if age and not any(
-            re.search(rf"{age.limit}\s*(?:미만|이하)", c) for c in keep
+            service.states_same_age_taboo(c, re.sub(r"\s+", "", age.key)) for c in keep
         ):  # LLM이 이미 말했으면 칸을 비우지 않음
             reserve.append("허가 원문 나이 금기")
         if mid in allergy_fixed or error:
@@ -599,17 +612,22 @@ def _fix_taboo(  # noqa: C901
                 for r in rows
                 if not (any(w in r["condition"] for w in allergy_hit) and re.search(r"과민|알레르기", r["condition"]))
             ]
+        # 적응증마다 같은 금기를 되풀이한 원문('(2) 건선 환자 신부전 … (3) 아토피 피부염 … 신부전')은 한 번만 쓴다
+        rows = list({tn.short_condition(r["condition"]): r for r in reversed(rows)}.values())[::-1]
         if not rows:
             card["cautions"] = keep
         else:
+            # 원문 그대로 옮긴 항목(verbatim)은 LLM 문장을 지우는 근거로 쓰지 않는다: '소아 및 청소년' 항목 때문에
+            # LLM이 따로 쓴 '소아에게 쓰지 않도록 되어 있어요'가 지워지고 긴 목록 안에만 남았다
+            known = [r for r in rows if not r["combination"] and not r.get("verbatim")]
             keep = [
                 x
                 for c in keep
                 if (
                     x := _drop_restated_taboo(
                         c,
-                        [r["keys"] for r in rows if not r["combination"]],
-                        [r["condition"] for r in rows if not r["combination"]],
+                        [r["keys"] for r in known],
+                        [r["condition"] for r in known],
                     )
                 )
             ]
@@ -681,6 +699,12 @@ def _drop_restated_taboo(caution: str, keys: list[list[str]], conditions: list[s
                 if not part.strip(" .") or _TABOO_TAIL_ONLY.match(part):
                     continue
                 hit = [c for k, c in other if all(any(w in part for w in g) for g in k)]
+                # 알레르기 마디도 코드 목록의 알레르기 항목과 맞으면 목록에 있는 것으로 본다 (사용 제한 문장은 남김)
+                hit = hit or [
+                    c
+                    for k, c in pairs
+                    if k in allergy and not _USE_LIMIT.search(s) and all(any(w in part for w in g) for g in k)
+                ]
                 if not hit:
                     return False
                 matched += hit
@@ -1314,3 +1338,17 @@ def fallback_safety_cautions(
         if f.get("common_side_effects") and not card.get("common_side_effects"):
             card["common_side_effects"] = list(f["common_side_effects"])
     return out
+
+
+# 약사 확인 이유의 일반 낱말 (이것만 남으면 구체적인 근거가 없는 일반 질문)
+_REASON_GENERIC = re.compile(
+    r"^(?:약사|의사|확인|알려|물어|여쭤|상의|먹이|먹여|먹을|먹는|복용|사용|쓰기|써도|쓰는|바르|넣는|경우|있다면|있으면|있었다면|"
+    r"아이|이\s*약|약이|약을|약은|전에|지금|어떻게|할지|맞는지|괜찮|되는지|되나요|해도|필요|경험|정보|내용|주세요|해요|"
+    r"안전|유효|확립|소아|어린이|유아|영아|청소년|나이|연령|\d+세|\d+개월|만\s*\d+)"
+)
+
+
+def _reason_in_reference(reason: str, ref: str) -> bool:
+    """LLM 약사 확인 이유가 그 약 참고자료의 구체적인 내용인가: 일반 낱말을 뺀 내용어가 1개 이상이고, 모두(앞 두 글자) 참고자료에 있음."""
+    words = [w for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", reason) if not _REASON_GENERIC.match(w)]
+    return bool(words) and sg.grounded(reason, ref)
