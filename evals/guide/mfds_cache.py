@@ -62,7 +62,7 @@ def wanted_item_seqs(cases: list[dict[str, Any]]) -> list[str]:
         if seq not in seen:
             seen.append(seq)
 
-    def fake_sources(seq: str) -> None:
+    def fake_sources(seq: str, **_: Any) -> None:  # 서비스는 제한 시각·시도 횟수도 함께 넘긴다
         note(seq)
 
     def fake_facts(seq: str) -> None:
@@ -149,7 +149,7 @@ class _Swap:
         self,
         prefetched: ur.PrefetchedSources,
         api: bool = False,
-        fetch_sources: Callable[[str], Any] | None = None,
+        fetch_sources: Callable[..., Any] | None = None,
         fetch_facts: Callable[[str], Any] | None = None,
     ):
         self.prefetched, self.api = prefetched, api

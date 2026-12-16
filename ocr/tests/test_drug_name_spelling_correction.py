@@ -115,6 +115,15 @@ def test_prescription_code_of_other_drug_blocks_name_guess():
     assert not result.corrected
 
 
+def test_square_bracket_name_in_dictionary_is_not_changed_by_other_code():
+    # 허가 품목명 '명문아모클란듀오시럽[…(7:1)]'. 사전도 화면 이름처럼 '['에서 잘라야 '사전에 있는 이름'으로 지켜진다.
+    # 보험코드를 네오시럽(14:1, 649807541)으로 잘못 읽어도 다른 약 이름으로 바꾸지 않는다 (#192 리뷰)
+    result = correct_drug_name("명문아모클란듀오시럽", insurance_code="649807541")
+
+    assert result.name == "명문아모클란듀오시럽"
+    assert not result.corrected
+
+
 def test_unknown_prescription_code_falls_back_to_name():
     result = correct_drug_name("풀미코트레스풀0.5mg", insurance_code="999999999")
 

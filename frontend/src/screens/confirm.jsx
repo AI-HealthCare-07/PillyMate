@@ -10,7 +10,7 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
-import { confirmPrescription, toConfirmItem } from '../api/prescriptionConfirm.js';
+import { confirmPrescription, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
 import { suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
@@ -642,12 +642,13 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     }
 
     // 서버에 올린 처방이면 확정 API(7번)로 보호자가 고친 약 목록과 병명을 저장해요. 저장에 성공해야 가이드를 만들어요.
+    let confirmed = null;
     if (prescriptionId) {
       const items = meds.map(toConfirmItem);
       savingRef.current = true;
       setSaving(true);
       try {
-        await confirmPrescription(prescriptionId, {
+        confirmed = await confirmPrescription(prescriptionId, {
           // 처방일은 약봉투처럼 서버에 없을 때만 보내요. 병원 이름은 이 화면에서 고치지 않으니 서버 값을 그대로 둬요.
           prescription_date: needsDate ? pickedDate : null,
           hospital_name: null,
@@ -685,7 +686,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
         date,
         hospital: ocr.hospital,
         title: diseaseName,
-        meds,
+        meds: withConfirmedMeds(meds, confirmed),
         sourceType,
       });
     }

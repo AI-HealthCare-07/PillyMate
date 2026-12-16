@@ -18,13 +18,16 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
 from app.services.diagnosis_code_names import diagnosis_code_names
 from app.services.guide import sentence_guard as sg
 from app.services.guide import taboo_notice as tn
+from app.services.guide import unreviewed_drug_reference as udr
 from app.services.guide.allergy_class_label import CLASS_UNCHECKED_WHY, apply_label_followups
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.combination_notice import REASON as COMBINATION_REASON
@@ -1682,6 +1685,40 @@ def apply_dur_age_alerts(guide: dict[str, Any], alerts: dict[int, DurAgeAlert]) 
         reason = _merge_reasons([alert.short_reason, *reasons]) if reasons else alert.reason
         card["pharmacist_check"] = {"needed": True, "reason": reason}
     return guide
+
+
+WARM_BUDGET_SECONDS = 40.0
+
+
+def warm_references(medications: list[dict[str, Any]]) -> None:
+    """처방 등록 뒤 검수 문서도 미리 받은 원문도 없는 품목을 한 번씩 조회한다."""
+    if not udr.lookup_enabled():
+        return
+    deadline = time.monotonic() + WARM_BUDGET_SECONDS
+    meds = [normalize_medication(m) for m in medications]
+    refs, _ = build_references_with_report(meds)
+    missing = [m for m in meds if m["medication_id"] not in refs]
+    if not missing:
+        return
+    permit = default_permit_index()
+    prefetched = udr.default_prefetched()
+    seqs = set()
+    for med in missing:
+        item, _ = udr.target_item(med, permit)
+        if item and not prefetched.lookup(item.item_seq)[0]:
+            seqs.add(item.item_seq)
+
+    if not seqs:
+        return
+
+    def warm(seq: str) -> None:
+        try:
+            udr.fetch_sources(seq, attempts=3, timeout=10.0, retry_wait=2.0, deadline=deadline, remember_error=False)
+        except Exception as e:
+            logger.warning("식약처 원문 미리 조회 실패: %s", type(e).__name__)
+
+    with ThreadPoolExecutor(max_workers=udr.MAX_WORKERS) as pool:
+        list(pool.map(warm, seqs))
 
 
 def references_for(medications: list[dict[str, Any]]) -> dict[int, str]:

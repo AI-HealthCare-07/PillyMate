@@ -339,7 +339,7 @@ def permit_sources(seq: str) -> Any:
 
     known, src = ur.default_prefetched().lookup(seq)
     if not known and ur.lookup_enabled():  # 미리 받은 파일에 없으면 식약처 API (키가 있을 때만)
-        src = ur.fetch_sources(seq)
+        src = ur.fetch_sources(seq, attempts=1)
     return src
 
 

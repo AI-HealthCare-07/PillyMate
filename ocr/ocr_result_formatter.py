@@ -111,9 +111,9 @@ INHALED_OR_SPRAYED_PATTERN = re.compile(r"분무|흡입|흠입|네뷸|할러|헬
 AS_NEEDED_PATTERN = re.compile(
     r"필요\s*시|열\s*이?\s*날\s*(?:때|시)|아플\s*때|prn|발열\s*시|발열\s*·\s*통증\s*시|통증\s*시", re.IGNORECASE
 )
-# '숨찰 때'는 같은 용법에 '1일 최대 N회'가 있을 때만 필요시다.
+# '숨찰 때'·'숨이 찰 때'는 같은 용법에 '1일 최대 N회'가 있을 때만 필요시다.
 # '흡입, 숨찰 때 추가 가능'(기존 rx_10)은 하루 정해 쓰고 숨찰 때 더 쓰는 약이라 필요시가 아니다.
-SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*찰\s*때")
+SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*(?:이\s*)?찰\s*때")
 # 필요시일 수 있는 증상 표현 (값은 바꾸지 않고 S-04에서 묻는다, needs_as_needed_check).
 # 낱말 목록 대신 꼴로 본다: '가려울 때'·'속쓰릴 때'처럼 받침 ㄹ로 끝나는 말 + '때', '복통시'처럼 낱말 + '시'.
 # '즉시'(식후 즉시)·'취침 시'처럼 먹는 때를 뜻하는 '~시'는 뺀다. '잘 때'는 자기 전이라 뺀다.
@@ -159,8 +159,12 @@ DEFAULT_UNIT_BY_FORM = {
 
 
 def main_drug_name(name):
-    """'세파클러건조시럽(내복)/60(1)mL/병' → '세파클러건조시럽'. 괄호나 '/'가 처음 나오기 전까지만 남긴다."""
-    return re.split(r"[(/（／]", name or "", maxsplit=1)[0].strip()
+    """'세파클러건조시럽(내복)/60(1)mL/병' → '세파클러건조시럽'. 괄호나 '/'가 처음 나오기 전까지만 남긴다.
+
+    대괄호도 자른다: 허가 품목명 '듀오넥스건조시럽[(아목시실린.클라불란산칼륨(7:1)]'처럼 성분을 대괄호에 넣은 품목이 있고,
+    허가 품목명의 '['는 모두 이름 뒤 꼬리표(성분·[수출명: …])에만 나온다.
+    """
+    return re.split(r"[(\[/（［／]", name or "", maxsplit=1)[0].strip()
 
 
 def display_drug_name(name):
@@ -198,7 +202,8 @@ def infer_dosage_form(name, *hints):
     보조 글자는 '흰색 비강 분무 현탁액'처럼 뿌리는 약에도 '현탁액'이 들어가므로,
     뿌리기·흡입 같은 표현을 제형 낱말보다 먼저 본다.
     """
-    main_name = main_drug_name(name)
+    # '[급여]타이레놀시럽'·'(급여)타이레놀시럽'처럼 괄호로 시작하는 이름은 잘라 낸 뒤 남는 글자가 없으니 원래 이름으로 본다
+    main_name = display_drug_name(name)
     if main_name:
         if INHALED_OR_SPRAYED_PATTERN.search(main_name):
             return "ETC"
@@ -320,7 +325,9 @@ def is_as_needed(usage):
     text = usage or ""
     if AS_NEEDED_PATTERN.search(text):
         return True
-    return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text))
+    # '1일 2회 흡입, 숨이 찰 때 추가 1회, 1일 최대 8회'는 매일 쓰고 숨찰 때 더 쓰는 약이라 필요시가 아니다
+    # ('추가'가 있으면 정하지 않고, needs_as_needed_check가 S-04에서 묻게 둔다)
+    return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text) and "추가" not in text)
 
 
 def has_rieul_final(syllable):

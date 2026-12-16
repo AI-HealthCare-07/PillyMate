@@ -3,14 +3,19 @@
 식약처 API는 부르지 않는다. fetch에 가짜 함수를 넣는다.
 """
 
+import json
 import threading
-from unittest.mock import patch
+import time
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import Mock, call, patch
 
+import httpx
 import pytest
 
-from app.services.guide import service
+from app.services.guide import permit_storage, service
 from app.services.guide import unreviewed_drug_reference as udr
 from app.services.guide.easy_drug_info_fields import EasyDrugInfo
+from app.services.guide.mfds_drug_info_api import MfdsApiError, MfdsTemporaryError, get_items
 from app.services.guide.permit_document_sections import PermitDocument
 from app.services.guide.permit_ingredient_index import PermitIngredientIndex, PermitItem, ingredient_set
 from app.services.guide.unreviewed_drug_reference import (
@@ -148,6 +153,310 @@ def test_fetch_sources_caches_by_item_seq(monkeypatch):
     assert calls == ["77"]
 
 
+def _fake_api(monkeypatch, docs, easy=None):
+    """허가 문서 조회가 차례로 낼 결과(예외면 던진다)를 정하고, 부른 품목 목록을 돌려준다."""
+    calls = []
+
+    def permit(client, seq):
+        result = docs[len(calls)]
+        calls.append(seq)
+        if isinstance(result, Exception):
+            raise result
+        return result, {}
+
+    monkeypatch.setattr(udr, "fetch_permit_document", permit)
+    monkeypatch.setattr(udr, "fetch_dur_age_taboo", lambda c, s: "6세 미만 금기")
+    monkeypatch.setattr(udr, "fetch_easy_drug", easy or (lambda c, s: None))
+    monkeypatch.setattr(udr, "_cache", {})
+    return calls
+
+
+def _ttl_left(seq: str) -> float:
+    return udr._cache[seq][0] - time.monotonic()
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [(503, MfdsTemporaryError), (200, MfdsTemporaryError), (403, MfdsApiError)],
+)
+def test_get_items_classifies_http_and_html_errors(status, error, caplog):
+    transport = httpx.MockTransport(lambda req: httpx.Response(status, text="<html>오류</html>"))
+    with httpx.Client(transport=transport) as client, caplog.at_level("INFO"), pytest.raises(error) as exc:
+        get_items(client, "https://example.test/", "test-secret", {})
+    assert type(exc.value) is error
+    assert "test-secret" not in caplog.text
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("느림"), MfdsTemporaryError("503")])
+def test_temporary_failure_is_asked_again(monkeypatch, error):
+    calls = _fake_api(monkeypatch, [error, _doc("77")])
+    assert udr.fetch_sources("77").doc.item_seq == "77"
+    assert calls == ["77", "77"]
+
+
+@pytest.mark.parametrize(
+    ("docs", "ttl"),
+    [
+        ([httpx.ReadTimeout("느림")] * 2, udr.ERROR_TTL),
+        ([MfdsApiError("403")], udr.ERROR_TTL),
+        ([None], udr.MISS_TTL),
+        ([PermitDocument("77", "빈 문서")], udr.MISS_TTL),
+    ],
+)
+def test_failure_is_remembered_shorter_than_missing_document(monkeypatch, docs, ttl):
+    calls = _fake_api(monkeypatch, docs)
+    assert udr.fetch_sources("77") is None and udr.fetch_sources("77") is None
+    assert len(calls) == len(docs)
+    assert ttl - 5 < _ttl_left("77") <= ttl
+    assert udr.load_cached_source("77") is None
+
+
+def test_failed_warmup_does_not_block_guide_lookup(monkeypatch):
+    calls = _fake_api(monkeypatch, [MfdsApiError("403"), _doc("77")])
+    assert udr.fetch_sources("77", remember_error=False) is None
+    assert "77" not in udr._cache
+    assert udr.fetch_sources("77") is not None
+    assert calls == ["77", "77"]
+
+
+def test_dur_retries_keep_permit_and_refresh_timeout(monkeypatch):
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 100.0
+    monkeypatch.setattr(udr, "time", clock)
+    _fake_api(monkeypatch, [])
+    timeouts = []
+
+    def record(client):
+        timeouts.append(client.timeout.read)
+        clock.monotonic.return_value += 1
+
+    def permit(client, seq):
+        record(client)
+        return _doc(seq), {}
+
+    def dur(client, seq):
+        record(client)
+        if len(timeouts) == 2:
+            raise MfdsTemporaryError("503")
+        return "6세 미만 금기"
+
+    monkeypatch.setattr(udr, "fetch_permit_document", permit)
+    monkeypatch.setattr(udr, "fetch_dur_age_taboo", dur)
+    monkeypatch.setattr(udr, "fetch_easy_drug", lambda client, seq: record(client))
+    assert udr.fetch_sources("77", deadline=104.5).age_taboo == "6세 미만 금기"
+    assert timeouts == [3.0, 3.0, 2.5, 1.5]
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("느림"), MfdsApiError("403")])
+def test_missing_dur_never_returns_permit_alone(monkeypatch, error):
+    calls = _fake_api(monkeypatch, [_doc("77")])
+    dur = Mock(side_effect=error)
+    monkeypatch.setattr(udr, "fetch_dur_age_taboo", dur)
+    assert udr.fetch_sources("77") is None
+    assert calls == ["77"]
+    assert dur.call_count == (2 if isinstance(error, httpx.HTTPError) else 1)
+    assert udr.ERROR_TTL - 5 < _ttl_left("77") <= udr.ERROR_TTL
+
+
+@pytest.mark.parametrize(
+    ("result", "ttl"),
+    [
+        (None, udr.FOUND_TTL),  # 전문의약품은 정상 조회해도 없다
+        (EasyDrugInfo("77", "시험약", {"효능": "설명"}), udr.FOUND_TTL),
+        (httpx.ReadTimeout("느림"), udr.MISS_TTL),
+        (MfdsTemporaryError("503"), udr.MISS_TTL),
+    ],
+)
+def test_easy_drug_ttl_depends_on_success_not_presence(monkeypatch, result, ttl):
+    easy = Mock(side_effect=[result])
+    _fake_api(monkeypatch, [_doc("77")], easy=easy)
+    src = udr.fetch_sources("77")
+    assert src.age_taboo == "6세 미만 금기"
+    assert src.easy == (None if isinstance(result, Exception) else result)
+    easy.assert_called_once()
+    remaining, saved = udr.load_cached_source("77")
+    assert saved == src
+    assert ttl - 5 < remaining <= ttl
+    assert ttl - 5 < _ttl_left("77") <= ttl
+
+
+def test_easy_drug_is_skipped_when_time_is_short(monkeypatch):
+    easy = Mock()
+    _fake_api(monkeypatch, [_doc("77")], easy=easy)
+    dur = Mock(return_value="6세 미만 금기")
+    monkeypatch.setattr(udr, "fetch_dur_age_taboo", dur)
+    src = udr.fetch_sources("77", deadline=time.monotonic() + 0.5)
+    assert src.age_taboo == "6세 미만 금기"
+    assert dur.call_args.args[0].timeout.read == udr.MIN_CALL_SECONDS
+    easy.assert_not_called()
+    assert udr.MISS_TTL - 5 < _ttl_left("77") <= udr.MISS_TTL
+    assert udr.load_cached_source("77")[0] <= udr.MISS_TTL
+
+
+@pytest.mark.parametrize(("remaining", "retry_wait"), [(0.5, 0.0), (2.5, 2.0)])
+def test_no_retry_when_time_is_short(monkeypatch, remaining, retry_wait):
+    calls = _fake_api(monkeypatch, [httpx.ReadTimeout("느림")] * 2)
+    with patch.object(udr.time, "sleep") as sleep:
+        assert udr.fetch_sources("77", deadline=time.monotonic() + remaining, retry_wait=retry_wait) is None
+    sleep.assert_not_called()
+    assert calls == ["77"]
+
+
+def test_retry_wait_and_attempts(monkeypatch):
+    calls = _fake_api(monkeypatch, [httpx.ReadTimeout("느림")] * 2 + [_doc("77")])
+    with patch.object(udr.time, "sleep") as sleep:
+        assert udr.fetch_sources("77", attempts=3, retry_wait=2.0, deadline=time.monotonic() + 40) is not None
+    assert len(calls) == 3
+    assert sleep.call_args_list == [call(2.0), call(2.0)]
+
+
+def test_default_lookup_and_storage_use_different_limits(monkeypatch, permit):
+    fetch = Mock(return_value=UnreviewedSources(_doc()))
+    monkeypatch.setattr(udr, "lookup_enabled", lambda: True)
+    monkeypatch.setattr(udr, "fetch_sources", fetch)
+    start = time.monotonic()
+    refs = unreviewed_references([{"medication_id": 1, "name": "포리부틴드라이시럽"}], permit=permit, budget_seconds=4)
+    assert 1 in refs
+    assert start + 3.5 <= fetch.call_args.kwargs["deadline"] <= time.monotonic() + 3.5
+    permit_storage.permit_sources("1")
+    fetch.assert_called_with("1", attempts=1)
+
+
+# ------------------------------------------------------------------ 워커가 공유하는 원문 파일
+
+
+def test_source_saved_by_one_worker_is_used_by_another(monkeypatch):
+    calls = _fake_api(monkeypatch, [])
+    src = UnreviewedSources(_doc("77"), "6세 미만 금기")
+    udr.save_cached_source("77", src, ttl=60)
+    udr._cache["77"] = (time.monotonic() + udr.ERROR_TTL, None)
+    assert udr.fetch_sources("77") == src
+    assert 55 < _ttl_left("77") <= 60
+    (udr.SOURCE_CACHE_DIR / "77.json").unlink()
+    assert udr.fetch_sources("77") == src
+    assert calls == []
+
+
+def test_memory_success_precedes_saved_file(monkeypatch):
+    _fake_api(monkeypatch, [])
+    src = UnreviewedSources(_doc("77"))
+    udr._cache["77"] = (time.monotonic() + 60, src)
+    with patch.object(udr, "load_cached_source") as load:
+        assert udr.fetch_sources("77") is src
+    load.assert_not_called()
+
+
+@pytest.mark.parametrize("text", ["", "{", "null", '{"format_version": 0}'])
+def test_broken_saved_source_is_ignored(text):
+    udr.SOURCE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    (udr.SOURCE_CACHE_DIR / "77.json").write_text(text, encoding="utf-8")
+    assert udr.load_cached_source("77") is None
+
+
+@pytest.mark.parametrize("field", ["format_version", "expires_at", "doc", "age_taboo", "easy"])
+def test_incomplete_saved_source_is_ignored(field):
+    udr.save_cached_source("77", UnreviewedSources(_doc("77")))
+    path = udr.SOURCE_CACHE_DIR / "77.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data[field]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert udr.load_cached_source("77") is None
+
+
+def test_wrong_version_and_expired_source_are_ignored(monkeypatch):
+    udr.save_cached_source("77", UnreviewedSources(_doc("77")), ttl=60)
+    with monkeypatch.context() as m:
+        m.setattr(udr, "PREFETCHED_FORMAT_VERSION", 0)
+        assert udr.load_cached_source("77") is None
+    later = time.time() + 61
+    monkeypatch.setattr(udr.time, "time", lambda: later)
+    assert udr.load_cached_source("77") is None
+
+
+@pytest.mark.parametrize("seq", ["../77", "７７", "7a", ""])
+def test_unsafe_code_never_accesses_file(seq):
+    udr.save_cached_source(seq, UnreviewedSources(_doc(seq)))
+    assert not (udr.SOURCE_CACHE_DIR.parent / "77.json").exists()
+    assert not udr.SOURCE_CACHE_DIR.exists()
+    with patch.object(udr.Path, "open") as opened:
+        assert udr.load_cached_source(seq) is None
+    opened.assert_not_called()
+
+
+def test_saving_at_the_same_time_leaves_one_whole_file():
+    src = UnreviewedSources(_doc("77"))
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: udr.save_cached_source("77", src), range(40)))
+    assert udr.load_cached_source("77")[1] == src
+    assert [f.name for f in udr.SOURCE_CACHE_DIR.iterdir()] == ["77.json"]
+
+
+def test_failed_replace_cleans_up_and_keeps_previous_file():
+    src = UnreviewedSources(_doc("77"))
+    udr.save_cached_source("77", src)
+    with patch.object(udr.os, "replace", side_effect=OSError):
+        udr.save_cached_source("77", UnreviewedSources(_doc("77"), "새 문서"))
+    assert udr.load_cached_source("77")[1] == src
+    assert [f.name for f in udr.SOURCE_CACHE_DIR.iterdir()] == ["77.json"]
+
+
+def test_unavailable_cache_dir_does_not_block_lookup(monkeypatch):
+    _fake_api(monkeypatch, [_doc("77")])
+    udr.SOURCE_CACHE_DIR.write_text("폴더가 아님", encoding="utf-8")
+    assert udr.fetch_sources("77").doc.item_seq == "77"
+
+
+def test_warm_references_asks_only_drugs_without_any_document(monkeypatch):
+    asked = []
+    ready = udr.PrefetchedSources({"197400246": UnreviewedSources(_doc("197400246"))})
+    monkeypatch.setattr(udr, "default_prefetched", lambda: ready)
+    monkeypatch.setattr(udr, "lookup_enabled", lambda: True)
+    monkeypatch.setattr(udr, "fetch_sources", lambda seq, **kw: asked.append((seq, kw)))
+    names = [
+        ("모닝엘시럽", "670502541"),
+        ("모닝엘시럽", "670502541"),  # 같은 품목은 한 번만
+        ("챔프시럽", None),  # 검수 문서 있음
+        ("마그밀정", "653700240"),  # 미리 받은 원문 있음
+    ]
+    start = time.monotonic()
+    service.warm_references(
+        [{"medication_id": i, "name": n, "insurance_code": c, "route": "ORAL"} for i, (n, c) in enumerate(names, 1)]
+    )
+    [(seq, kw)] = asked
+    assert seq == "202500805"
+    assert start + 40 <= kw.pop("deadline") <= time.monotonic() + service.WARM_BUDGET_SECONDS
+    assert kw == {"attempts": 3, "timeout": 10.0, "retry_wait": 2.0, "remember_error": False}
+
+
+def test_warm_references_shares_deadline_across_concurrent_lookups(monkeypatch, permit):
+    barrier = threading.Barrier(2, timeout=2)
+    deadlines = {}
+
+    def fetch(seq, **kwargs):
+        barrier.wait()
+        deadlines[seq] = kwargs["deadline"]
+
+    monkeypatch.setattr(udr, "lookup_enabled", lambda: True)
+    monkeypatch.setattr(udr, "fetch_sources", fetch)
+    monkeypatch.setattr(service, "default_permit_index", lambda: permit)
+    monkeypatch.setattr(service, "build_references_with_report", lambda meds: ({}, []))
+    service.warm_references(
+        [
+            {"medication_id": 1, "name": "포리부틴드라이시럽", "route": "ORAL"},
+            {"medication_id": 2, "name": "에펙신이용액", "route": "EXTERNAL"},
+            {"medication_id": 3, "name": "트리메부틴정", "route": "EXTERNAL"},  # 투여 경로가 다름
+        ]
+    )
+    assert set(deadlines) == {"1", "3"}
+    assert deadlines["1"] == deadlines["3"]
+
+
+def test_warm_references_without_key_skips_lookup():
+    with patch.object(service, "build_references_with_report") as build:
+        service.warm_references([{"medication_id": 1, "name": "모닝엘시럽"}])
+    build.assert_not_called()
+
+
 # ------------------------------------------------------------------ 가이드에서 약사 확인 켜기
 
 
@@ -244,12 +553,25 @@ def test_dur_age_alert_keeps_sentence_with_other_age_taboo():
         ("1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요.", False),
         ("6세 이하는 먹이지 않아요.", False),
         ("졸릴 수 있어요.", False),
+        ("6세 미만 어린이(만 3세)는 조심해서 먹여요.", True),
+        ("만 3세 아이는 6세 이하라 먹이지 않아요.", False),
+        ("만 3세는 조심해서 먹여요.", False),
     ],
 )
 def test_only_this_age_limit(sentence, expected):
     from app.services.guide.llm_answer_fixes import only_this_age_limit
 
     assert only_this_age_limit(sentence, "6", "세") is expected
+
+
+def test_dur_age_alert_drops_sentence_with_child_age_beside_same_limit():
+    """'12세 미만 어린이(만 3세)'처럼 조건이 아닌 나이가 같이 적힌 문장도 DUR '12세 미만'과 겹치면 뺀다 (#189 리뷰)."""
+    dup = "12세 미만 어린이(만 3세)는 조심해서 먹여요."
+    guide = {"medications": [{"medication_id": 1, "cautions": [dup, "졸릴 수 있어요."]}]}
+    alert = service.DurAgeAlert("12세", "12세 미만의 소아에게는 투여하지 말 것.")
+    cautions = service.apply_dur_age_alerts(guide, {1: alert})["medications"][0]["cautions"]
+    assert dup not in cautions
+    assert "졸릴 수 있어요." in cautions
 
 
 @pytest.mark.parametrize(

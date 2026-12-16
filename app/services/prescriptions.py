@@ -38,7 +38,7 @@ from app.services.drug_search import find_by_item_seq
 from app.services.guide.few_shot import copied_sentences, load_examples, with_examples
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
 from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
-from app.services.guide.service import generate_guide
+from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
@@ -280,6 +280,14 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         for m in meds
     ]
     return child_d, prescription_d, meds_d
+
+
+def warm_guide_sources(child: Child, p: Prescription, meds: list[Medication]) -> None:
+    """등록 응답 뒤 별도 스레드에서 가이드 원문을 준비한다. 입력 변환 실패도 등록에 영향을 주지 않는다."""
+    try:
+        warm_references(guide_inputs(child, p, meds)[2])
+    except Exception as e:
+        logger.warning("가이드 원문 미리 조회 실패: %s", type(e).__name__)
 
 
 def current_view(content: dict[str, Any]) -> dict[str, Any]:
