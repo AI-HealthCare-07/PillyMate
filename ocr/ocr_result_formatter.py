@@ -22,6 +22,9 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   약 한 줄 confidence(평균)와 판정은 그대로다.
   처방전 용법에 '1일 최대 N회'가 있는데 필요시인지 모르는 약(needs_as_needed_check)은 daily_count·usage를
   UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
+  약봉투는 같은 약의 영수증 숫자와 다르면 dose_per_time·daily_count·total_days를 RECEIPT_MISMATCH_CONFIDENCE(0.79)
+  이하로 낮춘다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻이고, 값은 바꾸지 않는다 (bag_guide_receipt_comparison).
+  약봉투 1회 양을 일부만 읽었거나 번호와 구분하기 어려우면 값은 그대로 두고 dose_per_time만 UNSURE_DOSE_CONFIDENCE(0.79) 이하로 낮춘다.
 제형·경로·단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
@@ -40,11 +43,15 @@ OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절:
 import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
+from ocr.bag_guide_receipt_comparison import receipt_mismatched_fields
 from ocr.drug_name_spelling_correction import correct_drug_name, format_strength, official_forms_of
+from ocr.medicine_bag_parser import needs_dose_check
 from ocr.ocr_confidence_policy import (
     CORRECTED_NAME_CONFIDENCE,
+    RECEIPT_MISMATCH_CONFIDENCE,
     RECEIPT_TABLE_CONFIDENCE,
     UNSURE_AS_NEEDED_CONFIDENCE,
+    UNSURE_DOSE_CONFIDENCE,
 )
 from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
 
@@ -303,9 +310,9 @@ def needs_as_needed_check(usage):
     return bool(MAX_DAILY_COUNT_PATTERN.search(usage or "")) and not is_as_needed(usage)
 
 
-def unsure_confidence(value):
-    """칸 신뢰도에 UNSURE_AS_NEEDED_CONFIDENCE 상한을 건다. 모르면(None) 그 값."""
-    return UNSURE_AS_NEEDED_CONFIDENCE if value is None else min(value, UNSURE_AS_NEEDED_CONFIDENCE)
+def capped_confidence(value, limit):
+    """칸 신뢰도에 상한을 건다. 모르면(None) 상한 값."""
+    return limit if value is None else min(value, limit)
 
 
 def find_max_daily_count(*texts):
@@ -452,7 +459,7 @@ def format_prescription_medication(drug):
     }
     if needs_as_needed_check(usage):
         for key in ("daily_count", "usage"):
-            read_confidence[key] = unsure_confidence(read_confidence[key])
+            read_confidence[key] = capped_confidence(read_confidence[key], UNSURE_AS_NEEDED_CONFIDENCE)
     medication = build_medication(
         name=name,
         insurance_code=insurance_code,
@@ -486,8 +493,8 @@ def format_prescription_result(parsed):
     }
 
 
-def format_bag_guide_medication(drug, taking_time):
-    """약봉투 오른쪽 '복약안내' 표의 약 한 줄."""
+def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
+    """약봉투 오른쪽 '복약안내' 표의 약 한 줄. mismatched: 영수증과 숫자가 다른 칸 (receipt_mismatched_fields)."""
     name = drug.get("명칭")
     category, looks = drug.get("분류"), drug.get("성상")
     form_name = name_with_corrected_spelling(name)
@@ -529,6 +536,10 @@ def format_bag_guide_medication(drug, taking_time):
         "usage": min(known_usage_confidences) if known_usage_confidences else None,
         "max_daily_count": max_daily_count_confidence(dose_pieces, warning_pieces),
     }
+    if needs_dose_check(drug.get("복용법")):
+        read_confidence["dose_per_time"] = capped_confidence(read_confidence["dose_per_time"], UNSURE_DOSE_CONFIDENCE)
+    for field in mismatched:
+        read_confidence[field] = capped_confidence(read_confidence[field], RECEIPT_MISMATCH_CONFIDENCE)
     medication = build_medication(
         name=name,
         insurance_code=None,
@@ -618,10 +629,14 @@ def format_medicine_bag_result(parsed):
     receipt = parsed.get("영수증") or {}
     taking_time = (parsed.get("복용표시") or {}).get("복용시점")
     guide_drugs = parsed.get("약품") or []
+    receipt_drugs = receipt.get("약품내역") or []
     if guide_drugs:
-        medications = [format_bag_guide_medication(drug, taking_time) for drug in guide_drugs]
+        mismatched = receipt_mismatched_fields(guide_drugs, receipt_drugs)
+        medications = [
+            format_bag_guide_medication(drug, taking_time, fields)
+            for drug, fields in zip(guide_drugs, mismatched, strict=True)
+        ]
     else:
-        receipt_drugs = receipt.get("약품내역") or []
         medications = [format_bag_receipt_medication(drug) for drug in receipt_drugs]
     return {
         "prescription_date": guide.get("조제일자") or receipt.get("조제일자"),
