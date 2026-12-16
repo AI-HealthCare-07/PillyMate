@@ -303,7 +303,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 **식약처 조회가 한 번 시간 초과되면 1시간 동안 가이드에 약 설명과 약 종류가 나오지 않음 (모닝엘시럽 등)**
 - 원인: 미리 받아 둔 5,172품목에 없는 약을 가이드 생성 시 식약처에 실시간 조회하다 시간 초과(4초)가 나면, `unreviewed_drug_reference.fetch_sources`가 일시 오류도 '문서 없음'과 똑같이 1시간(`MISS_TTL`) 기억하고 다시 묻지 않았다. 공식 설명서가 없으면 `llm_answer_fixes._limit_without_official`이 '어떤 약인지' 칸도 약사 확인 문구로만 채웠다.
-- 해결: ① 처방전 등록 응답 뒤 `BackgroundTasks`로 `warm_guide_sources` → `service.warm_references`를 별도 스레드에서 돌려 미리 받지 않은 약 원문을 워커 공유 파일(`SOURCE_CACHE_DIR`, 원자적 교체)에 저장하고, `fetch_sources`가 메모리 실패 캐시보다 공유 파일을 먼저 읽게 했다. ② `fetch_sources`에서 요청 제한을 3초로 줄이고 일시 오류(`httpx.HTTPError`·5xx·비JSON `MfdsTemporaryError`)를 재시도하며, 남은 시간이 부족하면 부가 정보인 e약은요만 건너뛰고 오류 기억 시간은 2분(`ERROR_TTL`)으로 줄였다(`allergy_permit_facts.fetch_facts` 포함). ③ 끝내 설명서가 없어도 `mismatch` 약이 아니면 `drug_lookup.efficacy_for` 허가 데이터로 약 종류 문장을 채운다(`_drug_type_sentence`).
+- 해결: ① 처방전 등록 응답 뒤 `BackgroundTasks`로 `warm_guide_sources` → `service.warm_references`를 별도 스레드에서 돌려 미리 받지 않은 약 원문을 워커 공유 파일(`SOURCE_CACHE_DIR`, 원자적 교체)에 저장하고, `fetch_sources`가 메모리 실패 캐시보다 공유 파일을 먼저 읽게 했다. ② `fetch_sources`에서 요청 제한을 3초로 줄이고 일시 오류(`httpx.HTTPError`·5xx·비JSON `MfdsTemporaryError`)를 재시도하며, 남은 시간이 부족하면 부가 정보인 e약은요만 건너뛰고 오류 기억 시간은 2분(`ERROR_TTL`)으로 줄였다(`allergy_permit_facts.fetch_facts` 포함). ③ 끝내 설명서가 없어도 `mismatch` 약이 아니면 `drug_lookup.efficacy_for` 허가 데이터로 약 종류 문장을 채운다(`_drug_type_sentence`). 자세한 내용과 확인 순서는 [실험 문서](experiments/가이드_약종류_식약처_미리조회_및_홈_약효딱지_개선_2026-12-16.md)에 있다.
 - 결과: 오류 재시도 차단 시간 1시간 → 2분, 워커 공유 파일 적중 시 식약처 API 호출 0회, 설명서 미조회 시에도 허가 분류가 있는 약(4,801품목)은 약 종류 안내.
 - thgPwls98 · #PR번호
 
@@ -983,7 +983,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 **처방을 확정한 직후 홈 화면에 약효 딱지가 보이지 않음 (새로고침해야 보임)**
 - 원인: 확정 API(`PUT /prescriptions/{id}/confirm`) 응답의 `medications[]`에 `efficacy`가 이미 내려오지만, `confirm.jsx`가 응답을 버리고 약효가 없는 확인 화면 약 목록으로 `recordPrescription`을 호출해 브라우저 로컬 기록이 서버 기록을 가렸다.
-- 해결: `prescriptionConfirm.js`에 `withConfirmedMeds(meds, confirmed)`를 추가해 기존 약은 `medication_id`로, 보호자가 추가한 약은 남은 응답 항목과 순서대로 짝지어 `medicationId`와 `efficacy`를 반영하고 `confirm.jsx`에서 `recordPrescription`에 넘겼다.
+- 해결: `prescriptionConfirm.js`에 `withConfirmedMeds(meds, confirmed)`를 추가해 기존 약은 `medication_id`로, 보호자가 추가한 약은 남은 응답 항목과 순서대로 짝지어 `medicationId`와 `efficacy`를 반영하고 `confirm.jsx`에서 `recordPrescription`에 넘겼다. 자세한 내용은 [실험 문서](experiments/가이드_약종류_식약처_미리조회_및_홈_약효딱지_개선_2026-12-16.md)에 있다.
 - thgPwls98 · #PR번호
 
 ## 8. 코드 리뷰에서 잡은 문제
