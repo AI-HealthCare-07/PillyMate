@@ -1,0 +1,72 @@
+{
+  "prescription_date": "2026-10-15",
+  "hospital_name": "온누리가정의학과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "세파클러건조시럽",
+      "insurance_code": null,
+      "dose_per_time": 3.25,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식전 30분",
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "지르텍시럽",
+      "insurance_code": null,
+      "dose_per_time": 2.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식전 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "써스펜좌약125mg",
+      "insurance_code": null,
+      "dose_per_time": 1.0,
+      "unit": "개",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": "필요시",
+      "route": "EXTERNAL",
+      "dosage_form": "SUPPOSITORY"
+    },
+    {
+      "name": "세토펜현탁액",
+      "insurance_code": null,
+      "dose_per_time": 0.75,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 2,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식전 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "뮤코펙트시럽",
+      "insurance_code": null,
+      "dose_per_time": 6.25,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 14,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식전 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

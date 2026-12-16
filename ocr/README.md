@@ -133,6 +133,8 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 
 - **8개 키가 항상 있습니다.** 특히 `insurance_code`가 빠지면 백엔드 `code_is_reliable()`이 처방전 보험코드를 모두 믿지 않습니다. 약봉투는 코드가 없어 `null`.
 - 값은 그 칸을 만든 CLOVA 상자들의 **최솟값**입니다(평균이면 낮은 숫자 상자가 긴 글자에 묻힘). 반올림하지 않습니다(0.795가 0.8로 올라가 경고가 빠지지 않게).
+- 약봉투는 같은 약의 영수증 숫자와 다르면 1회 양·횟수·일수 칸을 0.79 이하로 낮춥니다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻입니다. 값은 바꾸지 않습니다(`bag_guide_receipt_comparison.py`).
+- 약봉투 1회 양을 일부만 읽었거나(`1/2정`·`0,25정`·`0 25정`·`4.mL`) 번호와 구분하기 어려우면(`1. 2정`) 값은 그대로 두고 `dose_per_time` 칸의 신뢰도만 0.79 이하로 낮춥니다.
 
 | 칸 | 어느 상자를 보는지 |
 | --- | --- |
@@ -219,10 +221,11 @@ uv run --env-file ~/ocr/.env python -m ocr.tools.save_clova_responses --source-t
 
 ```bash
 uv run python -m ocr.tools.check_parser_accuracy --details
+uv run python -m ocr.tools.check_parser_accuracy --all-sets  # 기존·3차·5차·2차 약봉투
 ```
 
 저장한 응답을 정리한 결과를 `tests/expected_results/`의 정답과 비교해 항목별 정확도를 보여 줍니다.
-응답을 저장하고 나면 `uv run pytest ocr`도 사진별로 정답과 비교합니다.
+응답을 저장하고 나면 `uv run pytest ocr`도 사진별로 정답과 비교합니다. 2차 약봉투 20장은 알려진 틀린 칸 목록(`BAG_2ND_KNOWN_WRONG`)과 같은지 봅니다.
 
 > `expected_results/`는 `~/ocr`의 `*_OCR결과.md`(기존 파서 결과)를 명세 형식으로 옮긴 뒤,
 > 사진과 대조해 틀린 값(rx_14 질병분류기호, 약 이름 OCR 오타 8개)을 고친 것입니다.
@@ -231,7 +234,7 @@ uv run python -m ocr.tools.check_parser_accuracy --details
 2026-11-24 샘플 30장 기준 결과: 약 이름을 뺀 모든 항목 100%,
 약 이름은 처방전 45/52(86.5%)·약봉투 51/52(98.1%). 2026-11-30 오타 교정 후 처방전 48/52(92.3%)·약봉투 52/52(100%). 틀린 이름은 모두 CLOVA가 글자 한두 개를 잘못 읽은 경우입니다
 (`밀리그램 → 밀리그림`, `사카로마이세스 → 사카로아이세스`, `돔페리돈 → 동페리돈`, `건조시럽 → 건조사립` 등).
-`uv run pytest ocr`는 이런 이름 오타(유사도 85% 이상)는 통과시키고 나머지 항목은 정확히 비교합니다.
+`uv run pytest ocr`는 이런 이름 오타(유사도 85% 이상)는 통과시키고 나머지 항목은 정확히 비교합니다. 2차 약봉투는 이름도 정확히 비교합니다.
 
 ## 파일 구성
 
@@ -244,6 +247,7 @@ uv run python -m ocr.tools.check_parser_accuracy --details
 | `text_layout_utils.py` | 기울기 보정, 좌표로 행 묶기, 신뢰도 평균 |
 | `prescription_parser.py` | 처방전 양식 → 항목(한글 키) |
 | `medicine_bag_parser.py` | 약봉투(영수증 + 복약안내) → 항목(한글 키) |
+| `bag_guide_receipt_comparison.py` | 약봉투 복약안내와 영수증의 숫자가 다른 칸 찾기 (한쪽을 잘못 읽었는지 확인용) |
 | `personal_info_masking.py` | 테스트용 CLOVA 응답을 저장할 때(`tools/save_clova_responses.py`) 이름·주민등록번호 등을 가림 |
 | `ocr_result_formatter.py` | 한글 키 → 명세 snake_case, 제형·경로·단위 추정 |
 | `tools/` | AI-1용 명령줄 도구 (위 테스트 방법 2~4) |

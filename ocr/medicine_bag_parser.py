@@ -20,11 +20,15 @@ from ocr.text_layout_utils import (
 MONEY = re.compile(r"([\d,]+)\s*원")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
+# 1회 양의 숫자. CLOVA가 '0.67포씩'을 '0.'과 '67포씩' 두 상자로 나누거나 0을 알파벳 O로 읽어도 숫자 전체를
+# 잡는다. 빠뜨리면 양이 100배가 된다 (2차 bag2_11·bag2_15).
+# 'No. 2정'의 o는 0이 아니다. 숫자는 '(1.5정'·'필요시2.5mL'처럼 앞 글자에 붙어도 읽는다.
+AMOUNT = r"((?:(?:\d|(?<![A-Za-z])[Oo])[\dOo]*\s*\.\s*|\.)?[\dOo]*\d)\.?"
 # '6.25mL씩1회7일분', '적당량씩3회7일분'(연고·로션), '5mL씩필요시'
 # 외용제는 '적당량' 뒤에도 '씩'이 붙어서, 빠뜨리면 하루 횟수·일수를 못 읽는다.
-DOSE = re.compile(r"(?:([\d.]+)\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
+DOSE = re.compile(rf"(?:{AMOUNT}\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
 # '필요시 2.5mL씩'처럼 필요시가 양 앞에 오는 약봉투 (3차 세트). 일수는 다음 줄의 'N일분'에서 읽는다.
-AS_NEEDED_FIRST_DOSE = re.compile(r"필요시\s*(?:([\d.]+)\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)")
+AS_NEEDED_FIRST_DOSE = re.compile(rf"필요시\s*(?:{AMOUNT}\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)")
 DOSE_DAYS = re.compile(r"(\d+)\s*일분")
 # 복약안내 칸 둘째 줄 이후 중 복용법이 이어지는 줄 ('1일최대4회 3일분'). 보관 칸에 넣지 않는다.
 DOSE_CONTINUATION = re.compile(r"1\s*일\s*최대\s*\d+\s*회|\d+\s*일분")
@@ -200,13 +204,18 @@ def first_cell(rows, label):
     return None
 
 
+def amount_number(text):
+    """AMOUNT로 찾은 글자 → 숫자 ('O. 25' → 0.25)."""
+    return to_number(compact(text).replace("O", "0").replace("o", "0"))
+
+
 def parse_dose(text):
     found = DOSE.search(text or "")
     if not found:
         return parse_as_needed_first_dose(text)
     amount, unit, times, days, as_needed = found.groups()
     return {
-        "1회용량": to_number(amount) if amount else "적당량",
+        "1회용량": amount_number(amount) if amount else "적당량",
         "단위": unit,
         "1일횟수": int(times) if times else None,
         "일수": int(days) if days else None,
@@ -222,12 +231,26 @@ def parse_as_needed_first_dose(text):
     amount, unit = found.groups()
     days = DOSE_DAYS.search(text[found.end() :])
     return {
-        "1회용량": to_number(amount) if amount else "적당량",
+        "1회용량": amount_number(amount) if amount else "적당량",
         "단위": unit,
         "1일횟수": None,
         "일수": int(days.group(1)) if days else None,
         "필요시": True,
     }
+
+
+def needs_dose_check(text):
+    """1회 양 글자를 일부만 읽었거나, 앞의 번호를 소수점 앞자리로 읽었을 수 있는지."""
+    found = DOSE.search(text or "") or AS_NEEDED_FIRST_DOSE.search(text or "")
+    if not found or not found.group(1):  # 읽지 못한 양·적당량
+        return False
+    start, end = found.span(1)
+    # '1/2정'·'0,25정'·'0 25정'은 숫자 앞에, '4.mL'는 뒤에 글자가 남는다.
+    if re.search(r"[/,]\s*$|\d\s+$", text[:start]) or text.startswith(".", end):
+        return True
+    # '1. 2정'은 번호인지 나뉜 1.2인지 모른다. '0. 25정'·'O. 67포'는 번호로 보지 않는다.
+    whole, _, fraction = found.group(1).partition(".")
+    return fraction[:1].isspace() and any(c in "123456789" for c in whole)
 
 
 def dose_confidences(pieces):
@@ -263,13 +286,39 @@ def category_boxes(row):
     return []
 
 
+def guide_header_index(rows):
+    """복약안내 표 머리글('주의사항' 칸이 있는 행)의 번호. 없으면 None."""
+    return next((r for r, row in enumerate(rows) if any(compact(b.text) == "주의사항" for b in row)), None)
+
+
+def category_left(rows):
+    """표 머리글 아래에서 처음 나오는 [분류] 글자의 왼쪽 끝 x. 분류가 하나도 없으면 None.
+
+    표 위나 아래 왼쪽에 '[안내]' 같은 글자가 있어도 기준이 밀리지 않게, 머리글 아래의 첫 번째만 본다.
+    """
+    table_rows = rows[guide_header_index(rows) or 0 :]
+    return next((parts[0].x0 for row in table_rows if (parts := category_boxes(row))), None)
+
+
+def is_taking_row(row, category_x):
+    """맨 아래 '1일 ( )회 ( )일분' 손글씨 칸의 행인지.
+
+    복용법·주의사항 칸의 '1일 최대 4회'도 한 줄로 따로 읽히면 '1일'로 시작한다. 문구는 약국마다 달라서 위치로 가른다:
+    맨 아래 칸의 '1일'은 [분류] 칸보다 왼쪽, 복용법·주의사항의 '1일'은 오른쪽에 있다.
+    """
+    if not row or compact(row[0].text) != "1일":
+        return False
+    return category_x is None or row[0].x0 < category_x
+
+
 def guide_drugs(rows):
-    """복약안내 표: 약품마다 [분류] 글자가 있는 행에서 시작하는 카드로 읽는다."""
-    header = next((row for row in rows if any(compact(b.text) == "주의사항" for b in row)), None)
-    if not header:
+    """복약안내 표: 약품마다 [분류] 글자가 있는 행에서 시작하는 카드로 읽는다. 맨 아래 손글씨 칸(is_taking_row) 앞에서 끝난다."""
+    header_index = guide_header_index(rows)
+    if header_index is None:
         return []
-    warning_x = next(b for b in header if compact(b.text) == "주의사항").x0 - 30
-    bottom = next((r for r, row in enumerate(rows) if row and compact(row[0].text) == "1일"), len(rows))
+    warning_x = next(b for b in rows[header_index] if compact(b.text) == "주의사항").x0 - 30
+    category_x = category_left(rows)
+    bottom = next((r for r, row in enumerate(rows) if is_taking_row(row, category_x)), len(rows))
 
     starts = [r for r, row in enumerate(rows[:bottom]) if category_boxes(row)]
     if not starts:
@@ -342,8 +391,9 @@ def taking_box(rows):
     손글씨 숫자는 '3' '0일분'처럼 쪼개져 읽히기도 해서 공백을 없앤 글자로 찾는다.
     체크 표시는 OCR이 '☑식후'처럼 읽어낸 경우에만 알 수 있다.
     """
+    category_x = category_left(rows)
     for row in rows:
-        if not row or compact(row[0].text) != "1일":
+        if not is_taking_row(row, category_x):
             continue
         text = compact(row_text(row))
         times = re.search(r"1일(\d+)회", text)

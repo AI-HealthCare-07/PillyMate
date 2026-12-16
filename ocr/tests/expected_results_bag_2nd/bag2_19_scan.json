@@ -1,0 +1,20 @@
+{
+  "prescription_date": "2026-11-09",
+  "hospital_name": "푸른하늘소아과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "뮤코펙트시럽",
+      "insurance_code": null,
+      "dose_per_time": 4.5,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

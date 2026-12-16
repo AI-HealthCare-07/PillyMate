@@ -1,7 +1,7 @@
 # 3차 소아청소년 세트 정답 (사본)
 
 `~/Downloads/PillyMate_OCR_테스트이미지_3차_소아청소년/expected_results/`의 정답 50개를 복사한 것입니다.
-CLOVA 응답은 `../clova_responses_pediatric_3rd/`에 있고, 비교는 아래처럼 합니다 (`pytest`에는 들어가지 않음).
+CLOVA 응답은 `../clova_responses_pediatric_3rd/`에 있고, 비교는 아래처럼 합니다 (`pytest`는 실행되는지만 보고 값이 맞는지는 검사하지 않음).
 
 ```bash
 uv run python -m ocr.tools.check_parser_accuracy --responses-dir ocr/tests/clova_responses_pediatric_3rd --expected-dir ocr/tests/expected_results_pediatric_3rd
