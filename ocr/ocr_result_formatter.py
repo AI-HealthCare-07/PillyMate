@@ -24,6 +24,7 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
   약봉투는 같은 약의 영수증 숫자와 다르면 dose_per_time·daily_count·total_days를 RECEIPT_MISMATCH_CONFIDENCE(0.79)
   이하로 낮춘다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻이고, 값은 바꾸지 않는다 (bag_guide_receipt_comparison).
+  약봉투 1회 양을 일부만 읽었거나 번호와 구분하기 어려우면 값은 그대로 두고 dose_per_time만 UNSURE_DOSE_CONFIDENCE(0.79) 이하로 낮춘다.
 제형·경로·단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
@@ -44,11 +45,13 @@ import re
 from ocr.bag_category_spelling_correction import correct_bag_category
 from ocr.bag_guide_receipt_comparison import receipt_mismatched_fields
 from ocr.drug_name_spelling_correction import correct_drug_name, format_strength, official_forms_of
+from ocr.medicine_bag_parser import needs_dose_check
 from ocr.ocr_confidence_policy import (
     CORRECTED_NAME_CONFIDENCE,
     RECEIPT_MISMATCH_CONFIDENCE,
     RECEIPT_TABLE_CONFIDENCE,
     UNSURE_AS_NEEDED_CONFIDENCE,
+    UNSURE_DOSE_CONFIDENCE,
 )
 from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
 
@@ -533,6 +536,8 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         "usage": min(known_usage_confidences) if known_usage_confidences else None,
         "max_daily_count": max_daily_count_confidence(dose_pieces, warning_pieces),
     }
+    if needs_dose_check(drug.get("복용법")):
+        read_confidence["dose_per_time"] = capped_confidence(read_confidence["dose_per_time"], UNSURE_DOSE_CONFIDENCE)
     for field in mismatched:
         read_confidence[field] = capped_confidence(read_confidence[field], RECEIPT_MISMATCH_CONFIDENCE)
     medication = build_medication(

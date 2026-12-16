@@ -397,6 +397,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 - 대상 칸: `name`·`dose_per_time`·`unit`·`daily_count`·`max_daily_count`·`total_days`·`usage`
 - 그 칸의 신뢰도가 0.8 미만이거나, 값은 읽었는데 신뢰도가 없으면 넣습니다(정확히 0.8은 정상).
 - 약봉투는 같은 약의 영수증 숫자와 다르면 1회 양·횟수·일수 칸을 0.79 이하로 낮춥니다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻입니다.
+- 약봉투 1회 양을 일부만 읽었거나(`1/2정`) 번호와 구분하기 어려우면(`1. 2정`) 값은 그대로 두고 `dose_per_time` 칸의 신뢰도만 0.79 이하로 낮춥니다.
 - 빼는 칸: 읽지 못한 칸(값 없음), 보호자가 고친 칸, 자동 보정한 이름(`name_review`가 맡음), 짐작한 단위, 신뢰도가 없는 용법(약봉투 체크 칸 글자로만 만든 용법).
 - 화면은 `low_fields`가 `null`일 때만 예전처럼 `low_confidence`로 약 한 줄에 경고합니다.
 
@@ -992,6 +993,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | `pharmacy_info` | 약봉투 약에만 있음. 약국이 인쇄한 `{category, efficacy, looks, caution, storage}` (분류 오타를 고쳤으면 `category_before_correction` 추가). 읽은 칸이 없으면 `null` |
 
 - 모르는 값은 `null`입니다. `diagnosis_extracted`는 기호가 여러 개면 쉼표로 잇습니다.
+- 약봉투 1회 양을 일부만 읽었거나 번호와 구분하기 어려우면 `field_confidence.dose_per_time`만 0.79 이하로 낮춥니다. 읽은 값과 약 한 줄의 `confidence`는 그대로입니다.
 - 약봉투: 처방일이 없어서 **조제일자(약 받은 날)를 `prescription_date`에 넣습니다**(11/26 결정, `ocr/ocr_result_formatter.py` `format_medicine_bag_result`). 복약안내 쪽 조제일자를 먼저 쓰고, 못 읽었으면 영수증 쪽을 씁니다. 질병분류기호는 항상 `null`, 병원명은 못 읽으면 `null`입니다.
 - OCR 원문(마스킹본 포함)과 식별정보는 돌려주지 않습니다 (NFR-SEC-007).
 - 실패하면 `OcrError` 하위 예외를 던집니다. `OcrInputError`(사진 형식)는 5번에서 `422`, 나머지는 `502`가 됩니다.

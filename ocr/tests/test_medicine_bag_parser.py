@@ -69,6 +69,8 @@ def test_bag_without_category_labels_has_no_guide_drugs():
         ("0.5.정씩 3회 5일분", {"1회용량": 0.5, "단위": "정", "1일횟수": 3, "일수": 5, "필요시": False}),
         # 앞 글자가 숫자가 아니면 마침표를 소수점으로 잇지 않는다
         ("식후. 5mL씩 3회 5일분", {"1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 5, "필요시": False}),
+        ("No. 2정씩 3회 5일분", {"1회용량": 2, "단위": "정", "1일횟수": 3, "일수": 5, "필요시": False}),
+        ("필요시 1/2정씩 3일분", {"1회용량": None, "단위": None, "1일횟수": None, "일수": None, "필요시": False}),
     ],
 )
 def test_parse_dose_text(dose_text, expected):
@@ -80,6 +82,19 @@ def test_split_decimal_point_lowers_the_dose_confidence_only():
     confidences = medicine_bag_parser.dose_confidences([("O.", 0.41), ("25정씩3회10일분", 0.99)])
 
     assert confidences == {"1회용량": 0.41, "단위": 0.99, "1일횟수": 0.99, "일수": 0.99}
+
+
+def test_number_label_is_not_part_of_the_dose():
+    confidences = medicine_bag_parser.dose_confidences([("No.", 0.41), ("2정씩3회5일분", 0.99)])
+
+    assert confidences["1회용량"] == 0.99
+
+
+@pytest.mark.parametrize(
+    "text", ["1/ 2정씩 필요시", "0, 25정씩 3회 5일분", "0 25정씩 3회 5일분", "필요시 4.mL씩", "1. 2정씩 3회 5일분"]
+)
+def test_incomplete_or_ambiguous_dose_needs_check(text):
+    assert medicine_bag_parser.needs_dose_check(text)
 
 
 def test_as_needed_card_keeps_dose_lines_out_of_storage():

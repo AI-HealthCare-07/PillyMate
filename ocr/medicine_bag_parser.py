@@ -22,7 +22,8 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 # 1회 양의 숫자. CLOVA가 '0.67포씩'을 '0.'과 '67포씩' 두 상자로 나누거나 0을 알파벳 O로 읽어도 숫자 전체를
 # 잡는다. 빠뜨리면 양이 100배가 된다 (2차 bag2_11·bag2_15).
-AMOUNT = r"((?:[\dOo]+\s*\.\s*|\.)?[\dOo]*\d)\.?"
+# 'No. 2정'의 o는 0이 아니다. 숫자는 '(1.5정'·'필요시2.5mL'처럼 앞 글자에 붙어도 읽는다.
+AMOUNT = r"((?:(?:\d|(?<![A-Za-z])[Oo])[\dOo]*\s*\.\s*|\.)?[\dOo]*\d)\.?"
 # '6.25mL씩1회7일분', '적당량씩3회7일분'(연고·로션), '5mL씩필요시'
 # 외용제는 '적당량' 뒤에도 '씩'이 붙어서, 빠뜨리면 하루 횟수·일수를 못 읽는다.
 DOSE = re.compile(rf"(?:{AMOUNT}\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
@@ -236,6 +237,20 @@ def parse_as_needed_first_dose(text):
         "일수": int(days.group(1)) if days else None,
         "필요시": True,
     }
+
+
+def needs_dose_check(text):
+    """1회 양 글자를 일부만 읽었거나, 앞의 번호를 소수점 앞자리로 읽었을 수 있는지."""
+    found = DOSE.search(text or "") or AS_NEEDED_FIRST_DOSE.search(text or "")
+    if not found or not found.group(1):  # 읽지 못한 양·적당량
+        return False
+    start, end = found.span(1)
+    # '1/2정'·'0,25정'·'0 25정'은 숫자 앞에, '4.mL'는 뒤에 글자가 남는다.
+    if re.search(r"[/,]\s*$|\d\s+$", text[:start]) or text.startswith(".", end):
+        return True
+    # '1. 2정'은 번호인지 나뉜 1.2인지 모른다. '0. 25정'·'O. 67포'는 번호로 보지 않는다.
+    whole, _, fraction = found.group(1).partition(".")
+    return fraction[:1].isspace() and any(c in "123456789" for c in whole)
 
 
 def dose_confidences(pieces):
