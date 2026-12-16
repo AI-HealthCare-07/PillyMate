@@ -39,6 +39,7 @@ from app.tests.prescription_registration_apis.test_prescription_registration_api
     PNG_BYTES,
     login,
     make_child,
+    retake_message,
     upload,
 )
 from ocr.ocr_pipeline import build_result_from_fields
@@ -361,7 +362,17 @@ class TestPillBagAttachAPI(TestCase):
         bag = _sample("bag_01", "PILL_BAG")
         for m in bag["medications"]:
             m["confidence"] = 0.4
-        response = await _attach(headers, pid, bag)
+        with patch(f"{REGISTRATION}.logger") as logger:
+            response = await _attach(headers, pid, bag)
+        assert "OCR 다시 찍기 (PILL_BAG): 신뢰도 낮음" in retake_message(logger)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
+
+    async def test_empty_bag_asks_for_retake(self) -> None:
+        headers, pid = await self._register("bag-empty@example.com")
+        with patch(f"{REGISTRATION}.logger") as logger:
+            response = await _attach(headers, pid, {"medications": []})
+        assert retake_message(logger) == "OCR 다시 찍기 (PILL_BAG): 약 표를 찾지 못함"
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
 

@@ -1,6 +1,7 @@
 from typing import Any
 from unittest.mock import Mock, patch
 
+import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from starlette import status
 from tortoise.contrib.test import TestCase
@@ -10,8 +11,9 @@ from app.main import app
 from app.models.children import Child
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
+from app.services.prescription_registration import log_retake
 from app.tests.auth_apis.helpers import BASE_URL, post, verified_signup_payload
-from ocr import OcrRequestError
+from ocr import OcrRequestError, judge_ocr_confidence
 
 SERVICE = "app.services.prescription_registration"
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"0" * 32
@@ -41,6 +43,29 @@ def ocr_result(*confidences: float | None) -> dict[str, Any]:
             for i, confidence in enumerate(confidences)
         ],
     }
+
+
+def retake_message(logger: Mock) -> str:
+    logger.warning.assert_called_once()
+    message, *args = logger.warning.call_args.args
+    return message % tuple(args)
+
+
+@pytest.mark.parametrize(
+    ("source_type", "confidences", "reason"),
+    [
+        ("PRESCRIPTION", (), "약 표를 찾지 못함"),
+        ("PILL_BAG", (), "약 표를 찾지 못함"),
+        ("PRESCRIPTION", (0.95, 0.59), "신뢰도 낮음 (약 2개, 최저 0.59)"),
+        ("PILL_BAG", (0.4,), "신뢰도 낮음 (약 1개, 최저 0.4)"),
+    ],
+)
+def test_log_retake(source_type, confidences, reason):
+    judgement = judge_ocr_confidence(ocr_result(*confidences))
+    with patch(f"{SERVICE}.logger") as logger:
+        log_retake(source_type, len(confidences), judgement)
+
+    assert retake_message(logger) == f"OCR 다시 찍기 ({source_type}): {reason}"
 
 
 async def login(email: str) -> dict[str, str]:
@@ -126,16 +151,24 @@ class TestPrescriptionRegistrationAPI(TestCase):
         assert [m["low_confidence"] for m in body["medications"]] == [False, True]
 
     async def test_low_confidence_asks_for_retake_and_saves_nothing(self) -> None:
-        response, child = await self.register("retake@example.com", ocr_result(0.95, 0.59))
+        result = ocr_result(0.95, 0.59)
+        with patch(f"{SERVICE}.logger") as logger:
+            response, child = await self.register("retake@example.com", result)
 
+        assert retake_message(logger) == "OCR 다시 찍기 (PRESCRIPTION): 신뢰도 낮음 (약 2개, 최저 0.59)"
+        logged = str(logger.mock_calls)
+        assert result["medications"][1]["name"] not in logged
+        assert result["hospital_name"] not in logged and child.name not in logged and IMAGE_KEY not in logged
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
         assert await Prescription.filter(child_id=child.id).count() == 0
         self.storage["delete_image"].assert_called_once_with(IMAGE_KEY)
 
     async def test_no_medications_asks_for_retake(self) -> None:
-        response, child = await self.register("empty@example.com", ocr_result())
+        with patch(f"{SERVICE}.logger") as logger:
+            response, child = await self.register("empty@example.com", ocr_result())
 
+        assert retake_message(logger) == "OCR 다시 찍기 (PRESCRIPTION): 약 표를 찾지 못함"
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
         assert await Prescription.filter(child_id=child.id).count() == 0

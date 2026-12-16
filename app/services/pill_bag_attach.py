@@ -40,6 +40,7 @@ from app.services.prescription_registration import (
     OcrFailedError,
     OcrLowConfidenceError,
     PrescriptionImageError,
+    log_retake,
     medication_fields_from_ocr,
     validate_image,
 )
@@ -351,6 +352,7 @@ async def _read_pill_bag(image: bytes) -> dict[str, Any]:
         raise OcrFailedError(OCR_FAILED_MESSAGE) from error
     judgement = judge_ocr_confidence(result)
     if judgement["level"] == RETAKE:
+        log_retake(SourceType.PILL_BAG.value, len(result.get("medications") or []), judgement)
         raise OcrLowConfidenceError(judgement)
     return result
 
