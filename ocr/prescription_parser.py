@@ -7,6 +7,7 @@
 
 import math
 import re
+from dataclasses import dataclass
 from statistics import median
 
 from ocr.text_layout_utils import average_confidence, build_rows, compact, pieces_of, to_boxes, to_number
@@ -114,7 +115,7 @@ def disease_code_area(rows):
     """질병분류기호 칸의 (x_min, x_max, y_min, y_max).
 
     '질병'/'기호' 라벨은 OCR이 다른 글자로 읽기도 해서(질병 → 볼륨) 위아래 줄을 먼저 쓴다.
-    위: '주민등록번호' 줄 아래 / 아래: '*환자의 요구가 …' 안내문 위 / 오른쪽: '의료인의' 칸 왼쪽.
+    위: '주민등록번호' 줄 아래 / 아래: '*환자의 요구가 …' 안내문 위 / 오른쪽: '의료인의' 또는 '처방의' 칸 왼쪽.
     """
     boxes = all_boxes(rows)
     resident = first_box(rows, "주민등록번호")
@@ -129,6 +130,9 @@ def disease_code_area(rows):
         y_max = max(b.y1 for b in labels) + max(b.h for b in labels)
     else:
         return None
+    if not doctor:
+        # 약 표 아래의 '처방의 변경·수정…'은 질병분류기호 칸의 경계가 아니다.
+        doctor = next((b for b in boxes if b.text == "처방의" and y_min < b.cy < y_max), None)
     # 왼쪽 라벨 칸 글자는 한글이라 글자 종류 검사에서 걸러지지만, 찾았으면 그 오른쪽만 본다.
     x_min = max((b.x1 for b in labels), default=-math.inf)
     x_max = doctor.x0 if doctor else math.inf
@@ -206,20 +210,97 @@ def number_text(text, column):
     return None
 
 
+HEADER_PATTERNS = {
+    "1회투약량": re.compile(r"(?:1회)?(?:투약|투여|복용)량"),
+    "1일투여횟수": re.compile(r"(?:1일)?(?:투약|투여|복용)?횟수"),
+    "총투약일수": re.compile(r"(?:총)?(?:투약|투여|복용)?일수"),
+    "구분": re.compile(r"(?:본인부담률?)?구분(?:기호|코드)"),
+    "총량": re.compile(r"총(?:투약|투여)?량"),
+}
+
+
+@dataclass(frozen=True)
+class Header:
+    x0: float
+    x1: float
+    cy: float
+
+    @property
+    def cx(self):
+        return (self.x0 + self.x1) / 2
+
+
+def header_labels(rows, y_min, y_max):
+    """같은 행에서 한 상자 또는 이웃한 두 상자의 글자와 위치를 묶는다."""
+    for row in rows:
+        for i, left in enumerate(row):
+            text = ""
+            for right in row[i : i + 2]:
+                if not y_min < right.cy < y_max:
+                    break
+                text += compact(right.text)
+                yield LABEL_EDGE_PUNCTUATION.sub("", text), Header(left.x0, right.x1, (left.cy + right.cy) / 2)
+
+
+def header_candidates(rows, y_min, y_max):
+    candidates = {key: [] for key in HEADER_PATTERNS}
+    for label, header in header_labels(rows, y_min, y_max):
+        for key, pattern in HEADER_PATTERNS.items():
+            if pattern.fullmatch(label):
+                candidates[key].append(header)
+        # '총'과 '투약량'(투여량)이 위아래로 나뉘면 열 위치로 1회량과 구별한다.
+        if HEADER_PATTERNS["1회투약량"].fullmatch(label):
+            candidates["총량"].append(header)
+    for headers in candidates.values():
+        headers.sort(key=lambda h: h.cy, reverse=True)
+    return candidates
+
+
+def ordered_headers(candidates):
+    """횟수 왼쪽에 1회량, 오른쪽에 일수가 있는 머리글 중 약 코드와 가장 가까운 것을 쓴다."""
+    for count in candidates["1일투여횟수"]:
+        dose = next((h for h in candidates["1회투약량"] if h.cx < count.cx), None)
+        days = next((h for h in candidates["총투약일수"] if h.cx > count.cx), None)
+        if not dose or not days:
+            continue
+        headers = {"1회투약량": dose, "1일투여횟수": count, "총투약일수": days}
+        if candidates["구분"]:
+            headers["구분"] = candidates["구분"][0]
+        total = next((h for h in candidates["총량"] if h.cx > days.cx), None)
+        if total:
+            headers["총량"] = total
+        return headers
+    return {}
+
+
+def drug_table_headers(rows) -> dict[str, Header]:
+    """긴 교부번호도 약 코드와 닮아서 위에 숫자 칸 머리글이 모두 있는 첫 코드로 표를 찾는다."""
+    boxes = all_boxes(rows)
+    notice = next((b for b in boxes if "환자의" in b.text), None)
+    codes = sorted((b for b in boxes if DRUG.match(b.text)), key=lambda b: b.cy)
+    for code in codes:
+        y_min = notice.cy if notice and notice.cy < code.cy else code.cy - 8 * code.h
+        headers = ordered_headers(header_candidates(rows, y_min, code.cy))
+        if headers:
+            return headers
+    return {}
+
+
 def drugs(rows):
-    columns = {key: first_box(rows, key) for key in ("투약량", "투여횟수", "투약일수", "구분기호")}
-    if not all(columns[key] for key in ("투약량", "투여횟수", "투약일수")):
+    columns = drug_table_headers(rows)
+    if not columns:
         return []
-    usage_from = (columns["구분기호"] or columns["투약일수"]).x1
-    numeric = {"1회투약량": columns["투약량"], "1일투여횟수": columns["투여횟수"], "총투약일수": columns["투약일수"]}
-    name_until = columns["투약량"].x0
-    half_width = 0.5 * (columns["투여횟수"].cx - columns["투약량"].cx)
+    header_y = max(h.cy for h in columns.values())
+    usage_from = max(columns[key].x1 for key in ("구분", "총량", "총투약일수") if key in columns)
+    numeric = {key: columns[key] for key in ("1회투약량", "1일투여횟수", "총투약일수")}
+    name_until = columns["1회투약량"].x0
+    half_width = 0.5 * (columns["1일투여횟수"].cx - columns["1회투약량"].cx)
 
     items = []
     for row in rows:
         for i, box in enumerate(row):
             match = DRUG.match(box.text)
-            if not match:
+            if not match or box.cy <= header_y:
                 continue
             rest = row[i + 1 :]
             name_boxes = [b for b in rest if b.x1 <= name_until]
