@@ -90,6 +90,28 @@ KEY_GROUPS = [
     (re.compile(r"손상|상처"), ["손상", "상처", "다친", "헐"]),
 ]
 _STOP_WORDS = {"있는", "환자", "경우", "이약", "다음", "투여", "말것"}
+# 정도·시기만 말하는 앞 낱말. '중증 간장애'의 같은 금기 확인 낱말을 '중증'으로 잡으면, '중증'만 들어간 LLM 금기 문장
+# ('중증 천식이 있으면 먹지 않아요')을 간장애 금기를 다시 말한 중복으로 보고 뺐다 (llm_answer_fixes._drop_restated_taboo).
+# 병용이 아닌 금기 항목은 LLM이 말했는지와 상관없이 코드가 늘 목록에 넣는다. 이런 낱말은 건너뛰고 병·상태 이름을 확인 낱말로 쓴다
+_MODIFIER_WORDS = {
+    "중증",
+    "중증의",
+    "심한",
+    "급성",
+    "만성",
+    "활동성",
+    "확립된",
+    "선천성",
+    "중등도",
+    "고도의",
+    "현저한",
+    "심각한",
+    "기타",
+    "다른",
+    "최근",
+    "또는",
+    "및",
+}
 LONG = 110  # (예전 기준, 동등성 확인용) 조건이 여럿이고 이보다 길면 여러 문장으로 나눴다
 # 금기 목록은 한 블록으로 쓰고, 이보다 길 때만 나눈다. 110자에서 나누면 같은 '다음 경우에는 …' 머리말이 두 번 나오고
 # 주의 칸을 하나 더 차지해 LLM 안내 문장들이 한 칸에 몰렸다.
@@ -304,8 +326,22 @@ def _detailed_condition(m: re.Match[str]) -> str | None:
     return f"{head}{detail}{_josa(head, '이', '가')} 있는 경우"
 
 
-def _condition(text: str, form: str) -> str | None:  # noqa: C901
-    """항목 원문 → '…인 경우' 조건구. 못 바꾸면 None (지어내지 않음)."""
+def _condition(text: str, form: str) -> str | None:
+    """항목 원문 → '…인 경우' 조건구. 못 바꾸면 None (지어내지 않음).
+
+    못 바꾼 항목 중 예시 괄호 '(예: 심한 우울증으로 입원 환자)'의 쌍점 때문에 '머리말: 본문' 꼴로 보고 버린 것은
+    쌍점만 쉼표로 바꿔 한 번 더 본다 (뜻은 같다). 원래 바뀌던 항목('(예 : 혈우병)')은 그대로 둔다.
+    """
+    got = _condition_once(text, form)
+    if got is None and _EXAMPLE_COLON.search(text):
+        got = _condition_once(_EXAMPLE_COLON.sub(r"(\1, ", text), form)
+    return got
+
+
+_EXAMPLE_COLON = re.compile(r"\((예|예시)\s*[:：]\s*")
+
+
+def _condition_once(text: str, form: str) -> str | None:  # noqa: C901
     text = _CUT_XREF.sub("", text)
     # '크롬 친화 세포종 환자: 심각한 고혈압을 유발할 수 있으므로 …' → 콜론 뒤가 이유 설명일 때만 빼고 '…환자'까지.
     # 'MAO 저해제를 투여 중인 환자 : … 중단 후 14일 이내에 …'처럼 콜론 뒤가 조건을 더 말하면 자르지 않는다 (조건 손실)
@@ -430,7 +466,11 @@ def _keys(cond: str, original: str) -> list[list[str]]:
             k = groups
         else:
             words = [w for w in re.findall(r"[가-힣]{2,}", re.sub(r"\([^()]*\)", "", original)) if w not in _STOP_WORDS]
-            k = [[w] for w in words[:1]] or [[cond]]
+            named = [re.sub(r"(?<=[가-힣]{2})환자$", "", w) for w in words if w not in _MODIFIER_WORDS]
+            pick = named or words
+            # 두 글자 낱말 하나('수면')는 다른 낱말('수면제')의 앞부분이기도 해서, 바로 뒤가 병 이름이면 함께 확인한다 ('수면 무호흡증')
+            two = len(pick) > 1 and len(pick[0]) <= 2 and re.search(r"(?:증|병|염|장애|질환|부전|증후군)$", pick[1])
+            k = [[w] for w in pick[: 2 if two else 1]] or [[cond]]
     if THRESH.search(original):
         k = k + [[n] for n in re.findall(r"\d+(?:\.\d+)?", original)]
     return k
@@ -454,6 +494,21 @@ def _verbs(oral: bool) -> tuple[str, str]:
 
 def _short(c: str) -> str:
     return re.sub(r"\s*(?:이|가)\s*있는\s*경우$", "", c) if re.search(r"(?:이|가)\s*있는\s*경우$", c) else c
+
+
+# render·render_chunks가 만든 금기 목록 문장 (허가 원문 항목을 옮긴 것). 'LLM 알레르기 문장 지우기'의 대상이 아니다
+CODE_LIST = re.compile(r"^다음 경우에[는도] 이 약을 (?:먹이지|사용하지) 마세요: ")
+# 조건이 하나면 '…경우에는 이 약을 먹이지 마세요.'가 된다. LLM도 쓸 수 있는 꼴이라 이것만으로는 코드 문장으로 보지 않고,
+# 같은 카드에 코드가 금기 블록 끝에 붙이는 확인 권유(CODE_TAIL)가 있을 때만 코드 문장으로 본다 (PR #184 리뷰)
+CODE_ONE = re.compile(r"^\S.*경우에는 이 약을 (?:먹이지|사용하지) 마세요\.$")
+CODE_TAIL = re.compile(r"^아이가 해당하는지 모르면 (?:먹이기|사용하기) 전에 약사에게 확인해 주세요\.$")
+
+
+def code_taboo_sentences(cautions: list[str]) -> set[str]:
+    """주의 칸들에서 코드(render·render_chunks)가 만든 금기 문장. 여러 조건 목록은 머리말로, 조건 하나는 확인 권유로 알아본다."""
+    sents = [s for c in cautions for s in sentences(c)]
+    tail = any(CODE_TAIL.match(s) for s in sents)
+    return {s for s in sents if CODE_LIST.match(s) or (tail and CODE_ONE.match(s))}
 
 
 def render(conds: list[str], oral: bool) -> str:

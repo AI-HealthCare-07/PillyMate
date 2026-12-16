@@ -513,12 +513,10 @@ def _fix_taboo(  # noqa: C901
     from app.services.guide import generator, service
 
     allergies = generator.allergy_list(child.get("allergies"))
+    attached: list[dict[str, Any]] = []
     try:
-        allergy_fixed: dict[Any, Any] = (
-            generator.allergy_cautions(allergies, service.attach_allergy_facts(copy.deepcopy(meds_filled), allergies))
-            if allergies
-            else {}
-        )
+        attached = service.attach_allergy_facts(copy.deepcopy(meds_filled), allergies) if allergies else []
+        allergy_fixed: dict[Any, Any] = generator.allergy_cautions(allergies, attached) if allergies else {}
         error = False
     except Exception:  # 자리 계산은 보수적으로 1칸 비움
         allergy_fixed, error = {}, True
@@ -564,19 +562,44 @@ def _fix_taboo(  # noqa: C901
         ):
             reserve.append("졸음 이동")
         room = MAX_CAUTIONS - len(reserve)
+        # 알레르기 규칙이 걸린 카드에서 apply_allergy_cautions가 문장을 지우는 낱말
+        allergy_hit: list[str] | None = None
         if "알레르기 규칙" in reserve and not error:
             # 운영 apply_allergy_cautions가 나중에 지울 LLM 알레르기 문장을 먼저 뺀다 (함께 이어 붙은 다른 경고가 같이 지워지지 않게)
             hit = [w for w in generator.allergy_hit_words(allergies, meds_filled) if w]
             keep = sg.keep_safety_all(keep, lambda s, hit=hit: "알레르기" in s or any(w in s for w in hit))
+            # 목록에서 뺄 알레르기 항목은 이 약의 규칙 문장이 알리는 알레르기만 (다른 약에 걸린 알레르기 금기는 남긴다)
+            mine = [m for m in attached if m.get("medication_id") == mid]
+            allergy_hit = [w for w in generator.allergy_hit_words(allergies, mine) if w]
         keep = [x for c in keep if (x := _drop_storage_only(c))]
-        p = tn.plan(keep, f"투여 금기: {full}" if full else ref, months, allergies, med.get("dosage_form") or "", oral)
+        # 등록 알레르기 항목도 목록 후보로 둔다: classify는 등록 알레르기 낱말이 든 항목을 registered로 따로 빼는데, 규칙 문장이
+        # 없는 카드(지스로맥스+에리스로마이신)나 규칙이 다른 알레르기만 말하는 카드(셀렉카정+설폰아미드)에서 금기가 사라졌다.
+        # 규칙 문장이 실제로 알리는 항목만 아래 allergy_hit 거르기가 뺀다 (PR #184 리뷰)
+        p = tn.plan(keep, f"투여 금기: {full}" if full else ref, months, [], med.get("dosage_form") or "", oral)
         # 병용·투여 간격 금기는 LLM이 약 이름과 기간까지 모두 말했으면 그 쉬운 문장을 그대로 쓰고, 빠진 것이 있을 때만 코드가 붙인다
         rows = [r for r in p["items"] if r["class"] == "unknown" and not (r["combination"] and r["already_in_llm"])]
+        if allergy_hit:
+            # 알레르기 규칙이 붙는 카드: 그 알레르기 항목('아스피린 … 알레르기 반응의 병력')은 규칙 문장이 원문 그대로 알리므로
+            # 목록에 다시 넣지 않는다. 다른 알레르기 금기('설폰아미드 알레르기')와 병용 금기('아스피린 투여 중')는 남긴다.
+            # 코드 금기 목록은 apply_allergy_cautions가 지우지 않는다 (예전: 목록 문장째 지워져 간·신장애·궤양까지 사라짐)
+            rows = [
+                r
+                for r in rows
+                if not (any(w in r["condition"] for w in allergy_hit) and re.search(r"과민|알레르기", r["condition"]))
+            ]
         if not rows:
             card["cautions"] = keep
         else:
             keep = [
-                x for c in keep if (x := _drop_restated_taboo(c, [r["keys"] for r in rows if not r["combination"]]))
+                x
+                for c in keep
+                if (
+                    x := _drop_restated_taboo(
+                        c,
+                        [r["keys"] for r in rows if not r["combination"]],
+                        [r["condition"] for r in rows if not r["combination"]],
+                    )
+                )
             ]
             chunks = tn.render_chunks([r["condition"] for r in rows], oral, min(TABOO_SLOTS, room))
             card["cautions"] = _fit_after(chunks, keep, room)
@@ -612,14 +635,31 @@ def _drop_storage_only(caution: str) -> str:
     return " ".join(s for s in tn.sentences(caution) if not (STORAGE_ONLY.search(s) and not NOT_ONLY_STORAGE.search(s)))
 
 
-def _drop_restated_taboo(caution: str, keys: list[list[str]]) -> str:
-    """금기 항목을 다시 말하기만 하는 문장(금기 꼴, 멈춤 조건 아님, 한 항목의 낱말을 모두 포함)을 뺀 나머지."""
+def _drop_restated_taboo(caution: str, keys: list[list[str]], conditions: list[str] | None = None) -> str:
+    """금기 항목을 다시 말하기만 하는 문장(금기 꼴, 멈춤 조건 아님, 한 항목의 낱말을 모두 포함)을 뺀 나머지.
+
+    conditions: keys와 같은 순서의 코드 금기 조건 문구. 같은 병이라도 정도·용량·기간·나이·병용 조건이 다르면 빼지 않는 데 쓴다.
+    """
+    conds = list(conditions) if conditions is not None else [""] * len(keys)
+    pairs = list(zip(keys, conds, strict=True))
     allergy = [k for k in keys if k and k[0] == ["과민", "알레르기"]]
-    other = [k for k in keys if not (k and k[0] == ["과민", "알레르기"])]
+    other = [(k, c) for k, c in pairs if not (k and k[0] == ["과민", "알레르기"])]
 
     def restated(s: str) -> bool:
-        if any(tn.covered([s], k) for k in other):
-            return True  # 기존 동작 그대로
+        if any(tn.covered([s], k) for k, _ in other):
+            # 한 문장에 금기와 다른 경고('다른 감기약과 함께 먹이지 말고, 간장애가 있으면 …')가 함께 있으면 문장째 빼지 않는다.
+            # '거나'·'말고'·쉼표로 나눈 모든 마디가 코드 목록의 금기이거나 '이 약을 먹이지 마세요' 같은 금기 말끝일 때만 뺀다 (PR #184 리뷰)
+            matched: list[str] = []
+            for part in _CLAUSE_SPLIT.split(s):
+                if not part.strip(" .") or _TABOO_TAIL_ONLY.match(part):
+                    continue
+                hit = [c for k, c in other if all(any(w in part for w in g) for g in k)]
+                if not hit:
+                    return False
+                matched += hit
+            # 같은 병이라도 뜻이 다르면 남긴다: 코드는 '중증'만 금기인데 LLM은 정도 없이 말하거나, LLM만 용량·횟수·기간·
+            # 나이·병용 조건을 붙인 문장 ('간장애가 있으면 하루 2번 넘게 먹이지 마세요'). 같은 뜻인지 모르면 빼지 않는다 (PR #184 리뷰)
+            return not _differs_from_code(s, matched)
         if not any(tn.covered([s], k) for k in allergy) or _USE_LIMIT.search(s):
             return False
         # 알레르기 금기로만 맞은 문장이 '…이 있거나 …'로 다른 조건을 묶고 있으면, 묶인 조건도 알레르기일 때만 뺀다
@@ -633,6 +673,35 @@ def _drop_restated_taboo(caution: str, keys: list[list[str]]) -> str:
         for s, after in zip(sents, [*sents[1:], ""], strict=True)
         if not restated(s) or (sg.REFERS_BACK.match(after) and sg.SAFETY_ACTION.search(after))
     )
+
+
+# 코드 금기 조건의 정도 낱말과, LLM이 정도를 말할 때 쓰는 낱말
+_SEVERE_CODE = re.compile(r"중증|심한|심하|중등도|고도|말기|심각")
+_SEVERE_LLM = re.compile(r"중증|심한|심하|중등도|고도|말기|심각|많이|매우|아주|크게")
+# LLM 문장에만 있으면 코드 금기와 다른 조건으로 보는 낱말 (용량·횟수 / 기간 / 나이 / 병용)
+_QUALIFIERS = (
+    re.compile(r"\d|하루|[한두세네]\s*번|넘게|초과|까지만|용량|분량"),
+    re.compile(r"동안|오래|장기|며칠"),
+    re.compile(r"개월|(?<![가-힣])[한두세네]\s*살|(?<![가-힣])세\s*(?:미만|이하|이상|부터)|영아|신생아|미숙아|유아"),
+    re.compile(r"함께|같이|병용|동시에|먹고\s*있|복용\s*중|투여\s*중|사용\s*중|쓰고\s*있"),
+)
+
+
+def _differs_from_code(sentence: str, conditions: list[str]) -> bool:
+    """LLM 금기 문장이 맞은 코드 금기 조건과 정도·조건이 다를 수 있는가 (다르면 중복으로 빼지 않는다)."""
+    if any(_SEVERE_CODE.search(c) for c in conditions) and not _SEVERE_LLM.search(sentence):
+        return True
+    return any(p.search(sentence) and not any(p.search(c) for c in conditions) for p in _QUALIFIERS)
+
+
+# 금기 문장을 마디로 나누는 곳: 이어진 다른 조건('…거나 열이 사흘 넘게 이어지면')이나 다른 지시('…말고 진료를 받아요',
+# '…먹이지 않고 소변이 줄면 바로 진료를 받아요')가 붙는 자리 (PR #184 리뷰). 병 이름으로 금기를 맞추면서 dev에서는 안 맞던
+# 문장도 맞게 되어, 금기 말 뒤에 흔히 붙는 연결('마시고'·'말며'·'안 되며'·'않도록 하고' 등)도 나눈다. 더 잘게 나누면 남는 문장만 는다
+_CLAUSE_SPLIT = re.compile(r"거나|말고|않고|않으며|마시고|마시며|말며|되며|되고|되니|않도록\s*하고|[,，]")
+# 금기 조건 없이 금기 말끝만 있는 마디 ('간장애가 있거나 신장애가 있으면, 이 약을 먹이지 마세요'의 뒷마디)
+_TABOO_TAIL_ONLY = re.compile(
+    r"^\s*(?:이\s*약을?\s*)?(?:먹이|먹|쓰|사용하|바르|복용하)(?:지|시지)\s*(?:마세요|마십시오|말아요|않아요|않습니다)\.?\s*$"
+)
 
 
 # 알레르기 병력이 아니라 이 약을 쓰지 않을 상황을 말하는 문장 ('응급한 알레르기 반응에는 쓰지 않아요'). 과민증 금기와 다른 안내다
