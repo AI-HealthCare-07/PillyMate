@@ -1609,3 +1609,45 @@ def test_enteritis_age_conditions_also_apply_to_focus_points(birth: str, young: 
     assert ("이온음료" in shown) is (birth != "2026-07-10")  # 6개월부터
     assert ("자극적" in shown) is not young  # 12개월부터
     assert any("경구수액" in a for a in focus)
+
+
+@pytest.mark.parametrize(
+    ("med", "expected"),
+    [
+        ({"name": "모닝엘시럽", "insurance_code": "670502541"}, "변비약이에요."),
+        ({"name": "모닝엘시럽", "insurance_code": None}, "변비약이에요."),
+        ({"name": "조제시럽", "insurance_code": None}, None),
+    ],
+)
+def test_drug_type_sentence_uses_permit_data_only(med, expected):
+    assert lf._drug_type_sentence(med) == expected
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [("항생제", "항생제예요."), ("가래약(거담제)", "가래약이에요."), ("코 막힘약", "코 막힘약이에요.")],
+)
+def test_drug_type_sentence_wording(monkeypatch, label, expected):
+    from app.services import drug_lookup
+
+    found = drug_lookup.Efficacy(label, "name_lookup", "exact")
+    monkeypatch.setattr(drug_lookup, "efficacy_for", lambda *_: found)
+    assert lf._drug_type_sentence({"name": "가"}) == expected
+
+
+def _purpose(ref="", mismatch=None):
+    out = {"medications": [{"medication_id": 1, "purpose": "LLM이 쓴 말"}]}
+    med = {"medication_id": 1, "name": "모닝엘시럽", "insurance_code": "670502541"}
+    lf._limit_without_official(out, {1: ref}, {}, mismatch, {1: med})
+    return out["medications"][0]
+
+
+def test_no_official_reference_still_tells_drug_type():
+    card = _purpose()
+    assert card["purpose"] == "변비약이에요."
+    assert card["cautions"][0] == lf.NO_OFFICIAL_CAUTION
+
+
+def test_drug_type_gives_way_to_pharmacy_text_and_mismatch():
+    assert _purpose("약국 안내(약봉투): [하제] 변을 부드럽게 해요")["purpose"] == "변을 부드럽게 해요"
+    assert _purpose(mismatch={1})["purpose"] == lf.NO_OFFICIAL_PURPOSE

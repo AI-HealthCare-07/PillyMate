@@ -1042,8 +1042,38 @@ def _how_supported(sentence: str, support: str) -> bool:
     return all(re.search(back, support) for word, back in _HOW_SPECIFIC if re.search(word, sentence))
 
 
+def _drug_type_sentence(med: dict[str, Any]) -> str | None:
+    """허가 데이터(drug_lookup)에서 찾은 약 종류 낱말로 한 문장('변비약이에요.'). 못 찾거나 읽지 못하면 None."""
+    from app.services import drug_lookup
+    from app.services.guide import final_guards as fg
+
+    unit = med.get("unit")
+    try:
+        found = drug_lookup.efficacy_for(
+            {
+                "name": med.get("name"),
+                "insurance_code": med.get("insurance_code"),
+                "unit": str(unit) if unit else None,
+            },
+            drug_lookup.get_drug_index(),
+        )
+    except Exception as e:
+        logger.warning("허가 데이터 약 종류 조회 실패: %s", type(e).__name__)
+        return None
+    if not found or not found.label:
+        return None
+    word = re.sub(r"\s*\([^)]*\)\s*$", "", found.label).strip()
+    if not word:
+        return None
+    return f"{word}{fg._josa_for(word, '이에요')}."
+
+
 def _limit_without_official(
-    out: dict[str, Any], refs: dict[int, str], usage: dict[int, str] | None = None, mismatch: set[int] | None = None
+    out: dict[str, Any],
+    refs: dict[int, str],
+    usage: dict[int, str] | None = None,
+    mismatch: set[int] | None = None,
+    meds: dict[int, dict[str, Any]] | None = None,
 ) -> None:
     """공식 정보가 없는 약(조회 실패·타임아웃·검색 결과 없음·미리 받은 원문 없음·약봉투 안내뿐): LLM이 자기 지식으로 쓴
     주의·부작용은 쓰지 않는다. 약봉투 약국 안내를 옮긴 주의 문장만 남기고, 맨 앞에 공식 정보가 없다는 코드 문장을 둔다.
@@ -1051,25 +1081,31 @@ def _limit_without_official(
     from app.services.guide import service
 
     for card in out.get("medications") or []:
-        ref = refs.get(card.get("medication_id"))
+        mid = card.get("medication_id")
+        ref = refs.get(mid)
         if service.has_official_reference(ref):
             continue
+        is_mismatch = mid in (mismatch or set())
         pharmacy = [m.group(1).strip() for m in _PHARMACY_CAUTION.finditer(ref or "")]
         kept = [s for c in card.get("cautions") or [] for s in _split(c) if _from_pharmacy(s, pharmacy)]
-        head = CODE_NAME_MISMATCH_CAUTION if card.get("medication_id") in (mismatch or set()) else NO_OFFICIAL_CAUTION
+        head = CODE_NAME_MISMATCH_CAUTION if is_mismatch else NO_OFFICIAL_CAUTION
         card["cautions"] = _fit_after([head, no_official_common_safety()], kept, MAX_CAUTIONS)
         card["common_side_effects"] = [x for x in card.get("common_side_effects") or [] if ref and in_text(ref, x)]
         # 졸음 같은 약 성질은 먹이는 방법 칸에 쓰여도 근거가 없다 (이 칸의 졸음 문장은 나중에 주의 칸으로 옮겨진다)
         how = [s for t in card.get("how_to_give") or [] for s in _split(t)]
         how = [s for s in how if not service.DROWSY.search(s) or _from_pharmacy(s, pharmacy)]
         # 약별 사용 요령(흔들기·입 헹구기·코 풀기 등)은 처방 용법·약봉투 글에 있을 때만 (LLM 자체 지식 제한)
-        support = f"{(usage or {}).get(card.get('medication_id')) or ''} {ref or ''}"
+        support = f"{(usage or {}).get(mid) or ''} {ref or ''}"
         how = [s for s in how if _how_supported(s, support)]
         card["how_to_give"] = how or [NO_OFFICIAL_HOW]
-        # 어떤 약인지: 약봉투 효능 글이 있으면 그 글, 없으면 약사 확인 (LLM이 아는 효능을 쓰지 않음)
+        # 어떤 약인지: 약봉투 효능 글 → 허가 데이터 약 종류 → 약사 확인 (LLM이 아는 효능은 쓰지 않음, mismatch 제외)
         eff = _PHARMACY_EFFICACY.search(ref or "")
         text = eff.group(1).strip() if eff else ""
-        card["purpose"] = text if text and len(text) <= 60 else NO_OFFICIAL_PURPOSE
+        if text and len(text) <= 60:
+            card["purpose"] = text
+        else:
+            med = None if is_mismatch else (meds or {}).get(mid)
+            card["purpose"] = (_drug_type_sentence(med) if med else None) or NO_OFFICIAL_PURPOSE
 
 
 def _split(text: str) -> list[str]:
@@ -1116,7 +1152,9 @@ def fix_llm_answer(
             card[field] = [sg.as_condition(x, patient) if isinstance(x, str) else x for x in card.get(field) or []]
         if isinstance(card.get("pharmacist_check_reason"), str):
             card["pharmacist_check_reason"] = sg.as_condition(card["pharmacist_check_reason"], patient)
-    _limit_without_official(out, references, {k: str(m.get("usage") or "") for k, m in raw_meds.items()}, mismatch)
+    _limit_without_official(
+        out, references, {k: str(m.get("usage") or "") for k, m in raw_meds.items()}, mismatch, raw_meds
+    )
     reviewed = _fix_core(out, norm, months, references)
     _fix_pharmacist_check(out, raw_meds, references, child, meds_filled, months, prescription)
     _fix_taboo(out, child, months, norm, meds_filled, references)
