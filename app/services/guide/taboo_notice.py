@@ -5,6 +5,8 @@
   unknown        아이 정보로 확인할 수 없음(알레르기·체질·부위 손상·질환) → 금기 문장으로
   not_applicable 나이 조건이 아이에게 해당하지 않음 → 넣지 않음
   applies        나이 조건이 해당 → 운영 나이 금기 규칙(DUR·원문 나이 금기)이 처리
+                 'N세 이하'는 만 N세까지 포함한다 ('1세 이하'에 22개월도 해당, 2026-12-16 소아 6차 더마톱크림)
+  unknown_age    아이 나이를 모름 → 넣지 않음
   registered     아이 알레르기 칸에 그 낱말이 있음 → 운영 알레르기 규칙이 처리
   out_of_scope   임부·수유부·고령자 → 넣지 않음
   co_medication  '다음의 약을 사용하지 말 것' 병용 단락 → 넣지 않음
@@ -431,9 +433,11 @@ def classify(item: dict[str, Any], age_months: int | None, allergies: list[str],
     if m:
         lo = _age_months(int(m.group(1)), m.group(2))
         hi = lo + (12 if m.group(2) == "세" else 1) if m.group(3) == "이하" else lo
-        if age_months is None or lo <= age_months < hi:
+        if age_months is None:
             return {"class": "unknown_age", "limit_months": [lo, hi]}
-        return {"class": "applies" if age_months < lo else "not_applicable", "limit_months": [lo, hi]}
+        # '1세 이하'(hi=24개월)는 만 1세인 22개월에게도 금기다. 예전에는 lo~hi를 unknown_age로 두었는데
+        # 그 분류를 안내하는 코드가 없어 금기가 조용히 빠졌다 (소아 6차 train 18번, 6번 생성 모두)
+        return {"class": "applies" if age_months < hi else "not_applicable", "limit_months": [lo, hi]}
     if any(a and a in t for a in allergies):
         return {"class": "registered"}
     if form_restriction(t, form) == "other":

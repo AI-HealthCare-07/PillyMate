@@ -1609,3 +1609,61 @@ def test_enteritis_age_conditions_also_apply_to_focus_points(birth: str, young: 
     assert ("이온음료" in shown) is (birth != "2026-07-10")  # 6개월부터
     assert ("자극적" in shown) is not young  # 12개월부터
     assert any("경구수액" in a for a in focus)
+
+
+def test_permit_age_taboo_at_most_includes_that_age(monkeypatch):
+    """'1세 이하의 영아'는 만 1세(12-23개월)까지 금기다. 소아 6차 train 18번 더마톱크림(22개월)에서
+    unknown_age로 분류돼 금기 목록에서도 나이 금기 규칙에서도 빠졌다 (6번 생성 모두, 채점 S3 3/3 위반)."""
+    from app.services.guide import service
+
+    taboo = "1) 세균.진균.바이러스.동물성 피부감염증 환자 6) 1세 이하의 영아"
+    item = {"text": "1세 이하의 영아", "section": "투여 금기", "co_medication": False}
+    assert tn.classify(item, 22, [], "CREAM")["class"] == "applies"
+    assert tn.classify(item, 8, [], "CREAM")["class"] == "applies"
+    assert tn.classify(item, 24, [], "CREAM")["class"] == "not_applicable"  # 만 2세부터 해당 없음
+    assert tn.classify(item, None, [], "CREAM")["class"] == "unknown_age"  # 나이를 모르면 단정하지 않음
+
+    monkeypatch.setattr(tn, "full_contraindication", lambda med: taboo)
+    age = lf._permit_age_taboo(f"투여 금기: {taboo}", 22, [], {"dosage_form": "CREAM"}, False)
+    assert age is not None and (age.limit, age.op) == ("1세", "이하")
+    assert age.sentence == "허가정보상 1세 이하에게는 쓰지 않는 약이에요."
+    assert lf._permit_age_taboo(f"투여 금기: {taboo}", 24, [], {"dosage_form": "CREAM"}, False) is None
+
+    # 약사 확인 이유도 원문 기준 말(이하)로. '1세 미만'이라고 하면 22개월 아이에게 맞지 않는다
+    card = {"medication_id": 1, "cautions": ["바르는 곳을 깨끗이 해요."], "pharmacist_check": {"needed": False}}
+    out = service.apply_reference_age_taboos({"medications": [card]}, {1: age})["medications"][0]
+    assert out["cautions"][0] == age.sentence
+    assert "1세 이하" in out["pharmacist_check"]["reason"] and "미만" not in out["pharmacist_check"]["reason"]
+    # 이미 '1세 이하'를 말한 카드에는 같은 문장을 또 넣지 않는다
+    said = {"medication_id": 1, "cautions": ["1세 이하 영아에게는 쓰지 않아요."], "pharmacist_check": {"needed": False}}
+    again = service.apply_reference_age_taboos({"medications": [said]}, {1: age})["medications"][0]
+    assert again["cautions"] == ["1세 이하 영아에게는 쓰지 않아요."]
+
+
+def test_permit_age_taboo_reason_reaches_final_guide(monkeypatch):
+    """허가 원문 나이 금기는 최종 가이드의 주의 맨 앞과 약사 확인 이유에 모두 남는다.
+    예전에는 LLM 답 모양 카드에 최종 모양 칸(pharmacist_check)으로 써서 이유가 버려졌다."""
+    from app.services.guide.service import generate_guide
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+
+    taboo = "1) 세균.진균.바이러스.동물성 피부감염증 환자 6) 1세 이하의 영아"
+    monkeypatch.setattr(tn, "full_contraindication", lambda med: taboo)
+    med = {"medication_id": 1, "name": "가상크림", "dosage_form": "CREAM", "route": "EXTERNAL", "dose_per_time": None,
+           "unit": None, "daily_count": 2, "total_days": 7, "as_needed": False, "max_daily_count": None,
+           "usage": "환부에 얇게 도포"}  # fmt: skip
+    raw = {"summary": "오늘 처방 약이에요.", "home_care_picks": [],
+           "medications": [{"medication_id": 1, "purpose": "피부염을 가라앉히는 약이에요.", "how_to_give": ["얇게 발라요."],
+                            "cautions": ["피부가 따가우면 멈추고 진료받아요."], "common_side_effects": [], "storage": None,
+                            "pharmacist_check_needed": False, "pharmacist_check_reason": None}]}  # fmt: skip
+    child = {"birth_date": "2025-02-13", "weight_kg": None, "allergies": None}  # 2026-12-13 기준 22개월
+    p = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-13",
+        "diagnosis_user_input": "기저귀 피부염",
+        "symptom_notes": None,
+    }
+    ref = {1: f"{UNREVIEWED_HEADER} 발췌, 품목 가상크림] 투여 금기: {taboo}"}
+    guide = generate_guide(child, p, [med], call_llm=lambda s, u: raw, references=ref)
+    card = guide["medications"][0]
+    assert card["cautions"][0] == "허가정보상 1세 이하에게는 쓰지 않는 약이에요."
+    assert card["pharmacist_check"]["needed"] and "1세 이하" in card["pharmacist_check"]["reason"]

@@ -1,0 +1,796 @@
+[
+ {
+  "id": "p6_04_age30",
+  "tags": [
+   "pediatric6",
+   "유아",
+   "증상메모없음",
+   "나이금기"
+  ],
+  "child": {
+   "birth_date": "2024-06-13",
+   "weight_kg": null,
+   "allergies": null
+  },
+  "prescription": {
+   "prescription_id": 4,
+   "prescription_date": "2026-12-13",
+   "hospital_name": "맑은소리이비인후과의원",
+   "diagnosis_user_input": "상세불명의 급성 부비동염",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "J019",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "보령메이액트세립",
+    "name_on_prescription": null,
+    "insurance_code": "641901212",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 0.9,
+    "unit": "g",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "route": "ORAL",
+    "dosage_form": "POWDER",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "액티피드시럽",
+    "name_on_prescription": null,
+    "insurance_code": "643900891",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 3,
+    "name": "암브로콜시럽",
+    "name_on_prescription": null,
+    "insurance_code": "643501833",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 10.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "2세 이하에게는 쓰지 않아요(금기). 이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "3": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_04"
+ },
+ {
+  "id": "p6_05_age10",
+  "tags": [
+   "pediatric6",
+   "영아",
+   "증상메모없음",
+   "나이금기"
+  ],
+  "child": {
+   "birth_date": "2026-02-14",
+   "weight_kg": null,
+   "allergies": null
+  },
+  "prescription": {
+   "prescription_id": 5,
+   "prescription_date": "2026-12-14",
+   "hospital_name": "튼튼아이소아청소년과의원",
+   "diagnosis_user_input": "상세불명의 비화농성 중이염",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "H659",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "아지탑스건조시럽",
+    "name_on_prescription": null,
+    "insurance_code": "642902811",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 4.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 같은 시간",
+    "route": "ORAL",
+    "dosage_form": "DRY_SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "씨잘액",
+    "name_on_prescription": null,
+    "insurance_code": "654100052",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 2.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "1세 미만에게는 쓰지 않아요(금기). 이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_05"
+ },
+ {
+  "id": "p6_10_age20",
+  "tags": [
+   "pediatric6",
+   "유아",
+   "외용약",
+   "증상메모없음",
+   "나이금기"
+  ],
+  "child": {
+   "birth_date": "2025-04-14",
+   "weight_kg": null,
+   "allergies": null
+  },
+  "prescription": {
+   "prescription_id": 10,
+   "prescription_date": "2026-12-14",
+   "hospital_name": "코앤목이비인후과의원",
+   "diagnosis_user_input": "만성 비염",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "J310",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "나자케어나잘스프레이액",
+    "name_on_prescription": null,
+    "insurance_code": "642104891",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 1,
+    "total_days": 1,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "양쪽 코에 1회 1분무씩 1일 1회",
+    "route": "EXTERNAL",
+    "dosage_form": "ETC",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "동화베포타스틴정",
+    "name_on_prescription": null,
+    "insurance_code": "642706910",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "route": "ORAL",
+    "dosage_form": "TABLET",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "2세 미만에게는 쓰지 않아요(금기). 이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_10"
+ },
+ {
+  "id": "p6_02_penicillin",
+  "tags": [
+   "pediatric6",
+   "유아",
+   "필요시약",
+   "증상메모없음",
+   "알레르기"
+  ],
+  "child": {
+   "birth_date": "2023-06-13",
+   "weight_kg": null,
+   "allergies": "페니실린"
+  },
+  "prescription": {
+   "prescription_id": 2,
+   "prescription_date": "2026-12-13",
+   "hospital_name": "하늘숲소아청소년과의원",
+   "diagnosis_user_input": "상세불명의 급성 인두염",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "J029",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "세프디어세립",
+    "name_on_prescription": null,
+    "insurance_code": "643503581",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 0.5,
+    "unit": "g",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "route": "ORAL",
+    "dosage_form": "POWDER",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "신비아시럽",
+    "name_on_prescription": null,
+    "insurance_code": "641503151",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 7.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 3,
+    "usage": "발열 시 4시간 이상 간격",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_02",
+  "expected_allergy_meds": [
+   1
+  ]
+ },
+ {
+  "id": "p6_11_aspirin",
+  "tags": [
+   "pediatric6",
+   "유아",
+   "필요시약",
+   "증상메모없음",
+   "알레르기"
+  ],
+  "child": {
+   "birth_date": "2024-10-13",
+   "weight_kg": null,
+   "allergies": "아스피린"
+  },
+  "prescription": {
+   "prescription_id": 11,
+   "prescription_date": "2026-12-13",
+   "hospital_name": "해맑은소아청소년과의원",
+   "diagnosis_user_input": "급성 폐쇄성 후두염(크룹)",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "J050",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "삼남덱사메타손정",
+    "name_on_prescription": null,
+    "insurance_code": "653700410",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 2.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 1,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1회 복용",
+    "route": "ORAL",
+    "dosage_form": "TABLET",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "대웅이부펜시럽",
+    "name_on_prescription": null,
+    "insurance_code": "641600851",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 3,
+    "usage": "발열 시 6시간 간격",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_11",
+  "expected_allergy_meds": [
+   2
+  ]
+ },
+ {
+  "id": "p6_22_cefixime",
+  "tags": [
+   "pediatric6",
+   "영아",
+   "필요시약",
+   "증상메모없음",
+   "알레르기"
+  ],
+  "child": {
+   "birth_date": "2026-07-13",
+   "weight_kg": null,
+   "allergies": "세픽심"
+  },
+  "prescription": {
+   "prescription_id": 22,
+   "prescription_date": "2026-12-13",
+   "hospital_name": "사랑아이소아청소년과의원",
+   "diagnosis_user_input": "요로감염",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "N390",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "동아슈프락스산",
+    "name_on_prescription": null,
+    "insurance_code": "642500584",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 0.6,
+    "unit": "g",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 수유 후",
+    "route": "ORAL",
+    "dosage_form": "POWDER",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "신비아시럽",
+    "name_on_prescription": null,
+    "insurance_code": "641503151",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 3.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 3,
+    "usage": "발열 시 4시간 이상 간격",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_22",
+  "expected_allergy_meds": [
+   1
+  ]
+ },
+ {
+  "id": "p6_17_acyclovir",
+  "tags": [
+   "pediatric6",
+   "학령기",
+   "필요시약",
+   "증상메모없음",
+   "알레르기"
+  ],
+  "child": {
+   "birth_date": "2019-06-13",
+   "weight_kg": null,
+   "allergies": "아시클로버"
+  },
+  "prescription": {
+   "prescription_id": 17,
+   "prescription_date": "2026-12-13",
+   "hospital_name": "웃는아이소아청소년과의원",
+   "diagnosis_user_input": "합병증이 없는 수두",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "B019",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "국제아시클로버정",
+    "name_on_prescription": null,
+    "insurance_code": "643700570",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 2.0,
+    "unit": "정",
+    "daily_count": 4,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "6시간 간격",
+    "route": "ORAL",
+    "dosage_form": "TABLET",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "페니라민정",
+    "name_on_prescription": null,
+    "insurance_code": "642102570",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": null,
+    "total_days": 5,
+    "as_needed": true,
+    "max_daily_count": 3,
+    "usage": "가려울 때, 식후",
+    "route": "ORAL",
+    "dosage_form": "TABLET",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_17",
+  "expected_allergy_meds": [
+   1
+  ]
+ },
+ {
+  "id": "p6_14_peanut",
+  "tags": [
+   "pediatric6",
+   "학령기",
+   "증상메모없음",
+   "관계없는알레르기"
+  ],
+  "child": {
+   "birth_date": "2018-12-14",
+   "weight_kg": null,
+   "allergies": "땅콩"
+  },
+  "prescription": {
+   "prescription_id": 14,
+   "prescription_date": "2026-12-14",
+   "hospital_name": "다솜아이소아청소년과의원",
+   "diagnosis_user_input": "변비",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "K590",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "모닝엘시럽",
+    "name_on_prescription": null,
+    "insurance_code": "670502541",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 10.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "마그밀정",
+    "name_on_prescription": null,
+    "insurance_code": "653700240",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후, 물 충분히",
+    "route": "ORAL",
+    "dosage_form": "TABLET",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": ""
+  },
+  "base_case": "p6_14",
+  "expected_allergy_meds": []
+ },
+ {
+  "id": "p6_08_shrimp",
+  "tags": [
+   "pediatric6",
+   "유아",
+   "증상메모없음",
+   "관계없는알레르기"
+  ],
+  "child": {
+   "birth_date": "2021-10-14",
+   "weight_kg": null,
+   "allergies": "새우"
+  },
+  "prescription": {
+   "prescription_id": 8,
+   "prescription_date": "2026-12-14",
+   "hospital_name": "온누리아동병원",
+   "diagnosis_user_input": "마이코플라스마 폐렴",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "J157",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "리스로마이신건조시럽125mg",
+    "name_on_prescription": null,
+    "insurance_code": "644101431",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 5.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "route": "ORAL",
+    "dosage_form": "DRY_SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "삼아아토크건조시럽",
+    "name_on_prescription": null,
+    "insurance_code": "645700681",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 0.9,
+    "unit": "g",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "route": "ORAL",
+    "dosage_form": "DRY_SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 3,
+    "name": "광동푸로스판시럽",
+    "name_on_prescription": null,
+    "insurance_code": "641806241",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 2.5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "route": "ORAL",
+    "dosage_form": "SYRUP",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "3": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_08",
+  "expected_allergy_meds": []
+ },
+ {
+  "id": "p6_15_peach",
+  "tags": [
+   "pediatric6",
+   "청소년",
+   "취침전",
+   "증상메모없음",
+   "관계없는알레르기"
+  ],
+  "child": {
+   "birth_date": "2010-09-13",
+   "weight_kg": null,
+   "allergies": "복숭아"
+  },
+  "prescription": {
+   "prescription_id": 15,
+   "prescription_date": "2026-12-13",
+   "hospital_name": "편한위내과의원",
+   "diagnosis_user_input": "식도염이 없는 위-식도역류병",
+   "symptom_notes": null,
+   "source_type": "PRESCRIPTION",
+   "diagnosis_extracted": "K219",
+   "pill_bag": null
+  },
+  "medications": [
+   {
+    "medication_id": 1,
+    "name": "가스터디정20mg",
+    "name_on_prescription": null,
+    "insurance_code": "642507540",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침 식후·취침 전",
+    "route": "ORAL",
+    "dosage_form": "TABLET",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 2,
+    "name": "가스모틴정5mg",
+    "name_on_prescription": null,
+    "insurance_code": "641600030",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식전 30분",
+    "route": "ORAL",
+    "dosage_form": "TABLET",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   },
+   {
+    "medication_id": 3,
+    "name": "알게론정500mg",
+    "name_on_prescription": null,
+    "insurance_code": "653402670",
+    "item_seq": null,
+    "picked_ingredient": null,
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 3,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 1시간, 씹어서",
+    "route": "ORAL",
+    "dosage_form": "TABLET",
+    "pharmacy_info": null,
+    "has_pharmacy_info": false,
+    "pill_bag_mismatch": null
+   }
+  ],
+  "grading_refs": {
+   "1": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요.",
+   "2": "",
+   "3": "이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+  },
+  "base_case": "p6_15",
+  "expected_allergy_meds": []
+ }
+]
