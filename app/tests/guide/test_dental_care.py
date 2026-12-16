@@ -129,3 +129,86 @@ def test_toddler_toothpaste_amount_only_under_3(birth: str, shown: bool):
     guide = service.generate_guide({"birth_date": birth}, rx, MEDS, references={}, call_llm=_fail)
     home = " ".join(i["text"] for s in guide["home_care"]["sections"] for i in s["items"])
     assert ("쌀알 크기" in home) is shown
+
+
+DENTAL_QUESTIONS = ["tooth_extraction.today", "dental_sedation.today"]
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "hospital"),
+    [
+        ("충치", None),
+        ("충치", "튼튼치과의원"),
+        ("충치", "튼튼소아청소년과의원"),
+        ("충치, 신경치료", None),
+        ("신경치료", None),
+    ],
+)
+def test_caries_word_without_code_matches_k02(diagnosis: str, hospital: str | None):
+    """기호 없이 병명에 '충치'만 적어도 K02와 같게 치과 치료 후 + 발치·수면 질문 (#179 남은 일, 템플릿 담당 결정).
+
+    예전에는 '충치'가 병명 낱말에 없어 기타가 됐고, '충치, 신경치료'는 치과 치료 후인데 질문이 없었다
+    (발치·수면 질문이 when_codes로만 걸렸다). 병원 이름은 보지 않는다 (K02도 소아과에서 같은 질문을 받는다)."""
+    k02 = service.decide_group({"diagnosis_extracted": "K02", "hospital_name": hospital})
+    by_word = service.decide_group({"diagnosis_user_input": diagnosis, "hospital_name": hospital})
+    assert by_word.groups == k02.groups == ["dental_care"]
+    assert [q["id"] for q in by_word.questions] == [q["id"] for q in k02.questions] == DENTAL_QUESTIONS
+
+
+@pytest.mark.parametrize(
+    "diagnosis",
+    [
+        "충치 없음",
+        "충치(없음)",
+        "충치 아님",
+        "충치는 아니고 잇몸",
+        "충치가 없대요",
+        "충치 예방",
+        "충치 치료 예정",
+        "다음 주 충치 치료 받을 예정",
+        "신경치료 예정",
+    ],
+)
+def test_caries_word_not_treated_yet_gets_no_dental_care(diagnosis: str):
+    """충치가 아니라는 글, 예방, 아직 치료 전이면 치과 치료 후 안내도 발치·수면 질문도 없다 (#182 리뷰)."""
+    d = service.decide_group({"diagnosis_user_input": diagnosis, "hospital_name": None})
+    assert d.groups == []
+    assert d.questions == []
+
+
+@pytest.mark.parametrize("diagnosis", ["충치 치료, 통증 없음", "감기, 충치 치료함"])
+def test_other_negation_keeps_dental_care(diagnosis: str):
+    """다른 말의 부정('통증 없음')으로는 치과 치료 후를 빼지 않는다."""
+    assert "dental_care" in service.decide_group({"diagnosis_user_input": diagnosis, "hospital_name": None}).groups
+
+
+def test_caries_negation_keeps_other_groups():
+    assert service.decide_group({"diagnosis_user_input": "감기, 충치 없음"}).groups == ["cold_bronchitis"]
+
+
+def test_caries_word_follows_answers_like_k02():
+    """'충치'에 '이를 뽑았나요?' 예면 발치 후가 이기고(overrides), 수면 치료 예면 덧붙임이 붙는다."""
+    pulled = service.decide_group({"diagnosis_user_input": "충치", "guide_answers": {"tooth_extraction.today": True}})
+    assert pulled.groups == ["tooth_extraction"]
+    assert [q["id"] for q in pulled.questions] == ["dental_sedation.today"]
+    sedated = service.decide_group(
+        {
+            "diagnosis_user_input": "충치",
+            "guide_answers": {"tooth_extraction.today": False, "dental_sedation.today": True},
+        }
+    )
+    assert sedated.groups == ["dental_care"] and sedated.addons == ("dental_sedation",)
+    assert service.decide_group({"diagnosis_user_input": "충치 뽑음"}).groups == ["tooth_extraction"]
+
+
+def test_caries_word_gets_caries_sentences_only():
+    """'충치'만 적으면 K02처럼 충치 문장만 (신경치료 문장은 '신경치료'·K04일 때만)."""
+    guide = _guide("", "충치")
+    assert guide["disease_group"] == "dental_care"
+    assert _ids(guide) == _ids(_guide("K02"))
+
+
+def test_question_groups_stay_in_sync():
+    """발치·수면 질문의 when_groups는 치과 치료 후만. 두 템플릿이 어긋나지 않게."""
+    for name in ("DATA-REF-006_tooth_extraction.json", "DATA-REF-006_dental_sedation.json"):
+        assert generator.load(name)["ask"]["when_groups"] == ["dental_care"], name

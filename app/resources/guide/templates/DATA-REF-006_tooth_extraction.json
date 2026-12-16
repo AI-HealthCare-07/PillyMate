@@ -37,6 +37,9 @@
       "K04",
       "K05",
       "K07"
+    ],
+    "when_groups": [
+      "dental_care"
     ]
   },
   "overrides": [
