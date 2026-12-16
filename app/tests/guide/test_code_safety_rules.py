@@ -1,7 +1,7 @@
 """프롬프트로는 일정하게 지켜지지 않아 코드로 켜는 안전 규칙 (2026-12-01 평가 v1에서 확인).
 
 - 간격·하루 최대 횟수가 없는 필요시 약 → 약사 확인
-- 참고자료 주의 문장의 'N세 미만에게는 먹이지 않아요'에 아이 나이가 걸리면 → 주의 맨 앞 + 약사 확인
+- 참고자료 주의 문장의 'N세 미만(이하)에게는 먹이지(쓰지) 않아요'에 아이 나이가 걸리면 → 주의 맨 앞 + 약사 확인
 """
 
 from typing import Any
@@ -81,6 +81,44 @@ def test_apply_label_taboo_keeps_llm_wording_when_already_there():
     assert first["cautions"] == ["6세 미만에게는 먹이지 않는 정제예요."]
     assert first["pharmacist_check"]["reason"] == "6세 미만 정제라 4세가 먹어도 되는지 물어봐 주세요."
     assert second["pharmacist_check"]["reason"] == "허가사항상 6세 미만 금기예요; 알레르기 확인"
+
+
+# 검수 문서 데소덤크림0.05%의 주의 문장 (#189 리뷰: '이하'를 못 잡았다)
+CREAM_REF = "주의: 1세 이하 영아에게는 쓰지 않아요. 좋아지면 그만 바르고, 2주 안에 나아지지 않으면 다시 진료받아요."
+
+
+def test_label_age_taboo_at_most_includes_the_whole_year():
+    # '1세 이하'는 만 1세까지: 10개월·22개월은 금기, 24개월(만 2세)은 아니다
+    for months in (10, 22):
+        assert service.reference_age_taboos({1: CREAM_REF}, months)[1] == service.LabelAgeTaboo(
+            "1세", "1세 이하 영아에게는 쓰지 않아요.", op="이하", oral=False
+        )
+    assert service.reference_age_taboos({1: CREAM_REF}, 24) == {}
+
+
+def test_label_age_taboo_under_is_unchanged():
+    under = "주의: 1세 미만 영아에게는 먹이지 않아요."
+    assert service.reference_age_taboos({1: under}, 10)[1] == service.LabelAgeTaboo(
+        "1세", "1세 미만 영아에게는 먹이지 않아요."
+    )
+    assert service.reference_age_taboos({1: under}, 12) == {}
+    assert service.reference_age_taboos({1: under}, 22) == {}
+
+
+def test_label_age_reason_verb_follows_route():
+    # 바르는 약은 주의 문장('쓰지 않아요')과 같은 동사로, 먹는 약은 '먹이지'로 (#189 리뷰 더마톱크림)
+    cream = service.reference_age_taboos({1: CREAM_REF}, 22)
+    syrup = service.reference_age_taboos({2: "주의: 2세 미만에게는 먹이지 않아요."}, 22)
+    out = service.apply_reference_age_taboos({"medications": [_card(1), _card(2)]}, {**cream, **syrup})
+    cream_reason, syrup_reason = (c["pharmacist_check"]["reason"] for c in out["medications"])
+    assert cream_reason == "허가사항상 1세 이하에게는 쓰지 않는 약이에요. 사용하기 전에 약사에게 꼭 확인해 주세요."
+    assert syrup_reason == "허가사항상 2세 미만에게는 먹이지 않는 약이에요. 복용하기 전에 약사에게 꼭 확인해 주세요."
+    assert all(len(r) <= 80 for r in (cream_reason, syrup_reason))
+    # 다른 이유와 이었다가 혼자 남아 긴 문장으로 되살아나도 외용 카드에서는 '쓰지'로 맞춘다
+    card = {"medication_id": 1, "route": "외용", "cautions": [],
+            "pharmacist_check": {"needed": True, "reason": service.LABEL_AGE_REASON.format(limit="1세", op="이하")}}  # fmt: skip
+    fixed = service.fix_external_wording({"medications": [card]})["medications"][0]["pharmacist_check"]["reason"]
+    assert fixed == cream_reason
 
 
 def test_storage_sentences_are_dropped_from_cautions():

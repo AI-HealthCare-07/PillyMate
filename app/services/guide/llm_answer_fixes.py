@@ -644,7 +644,7 @@ def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: di
             limit = f"{m.group(1)}{m.group(2)}"
             verb = "먹이지" if oral else "쓰지"
             return service.LabelAgeTaboo(
-                limit, f"허가정보상 {limit} {m.group(3)}에게는 {verb} 않는 약이에요.", op=m.group(3)
+                limit, f"허가정보상 {limit} {m.group(3)}에게는 {verb} 않는 약이에요.", op=m.group(3), oral=oral
             )
     return None
 

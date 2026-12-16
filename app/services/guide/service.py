@@ -739,6 +739,7 @@ EXTERNAL_VERB_FIXES = [
     ("복용하기 전에", "사용하기 전에"),  # 코드가 붙이는 약사 확인·DUR 문구 (UNREVIEWED_REASON, DUR_AGE_*)
     ("먹이지 말고", "쓰지 말고"),
     ("먹이지 않아요", "쓰지 않아요"),
+    ("먹이지 않는 약", "쓰지 않는 약"),  # 허가 나이 금기 이유(LABEL_AGE_REASON)를 줄였다 되살린 긴 문장 (#189 리뷰)
     ("먹이지 마세요", "쓰지 마세요"),
     ("먹여 주세요", "써 주세요"),
     ("먹여요", "써요"),
@@ -1303,10 +1304,16 @@ def require_check_for_as_needed_without_limits(guide: dict[str, Any]) -> dict[st
 
 
 # 참고자료 주의 문장의 나이 금기: '6세 미만에게는 먹이지 않아요(정제).' ('의사 지시 없이는' 일반의약품 조건은 뺀다)
-_LABEL_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*미만[^.]*?(?:먹이지 않|먹지 않|쓰지 않)")
+# '1세 이하 영아에게는 쓰지 않아요.'(검수 문서 데소덤크림)도 금기다. 예전에는 '미만'만 봐서 빠졌다 (#189 리뷰)
+_LABEL_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*(미만|이하)[^.]*?(먹이지 않|먹지 않|쓰지 않)")
 _LABEL_PREFIX = re.compile(r"^.*?(?:주의|경고)[^:]{0,10}:\s*")
 LABEL_AGE_REASON = (
     "허가사항상 {limit} {op}에게는 먹이지 않는 약이에요. 복용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
+)
+# 바르는 약·안약·분무약: 주의 문장('허가정보상 1세 이하에게는 쓰지 않는 약이에요.')과 동사를 맞춘다 (#189 리뷰 더마톱크림).
+# '사용하기 전에'는 fix_external_wording이 DUR·검수 전 이유에 쓰는 말과 같다
+LABEL_AGE_REASON_EXTERNAL = (
+    "허가사항상 {limit} {op}에게는 쓰지 않는 약이에요. 사용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
 )
 LABEL_AGE_REASON_SHORT = "허가사항상 {limit} {op} 금기예요"
 
@@ -1316,6 +1323,7 @@ class LabelAgeTaboo:
     limit: str  # '6세'
     sentence: str  # 참고자료의 그 문장 ('6세 미만에게는 먹이지 않아요(정제).')
     op: str = "미만"  # 원문 기준 말. '1세 이하'는 22개월에게도 해당하므로 '1세 미만'으로 바꿔 말하지 않는다
+    oral: bool = True  # 먹는 약이면 약사 확인 이유를 '먹이지 않는', 아니면 '쓰지 않는'으로 쓴다
 
     @property
     def key(self) -> str:
@@ -1324,7 +1332,7 @@ class LabelAgeTaboo:
 
 
 def reference_age_taboos(references: dict[int, str], age_months: int) -> dict[int, LabelAgeTaboo]:
-    """참고자료(검수 문서) 주의 문장의 'N세 미만에게는 먹이지 않아요'에 아이 나이가 걸리는 약.
+    """참고자료(검수 문서) 주의 문장의 'N세 미만(이하)에게는 먹이지(쓰지) 않아요'에 아이 나이가 걸리는 약.
 
     DUR 칸('연령 금기(DUR)')이 없는 약도 있어서(예: 알세진정 '6세 미만에게는 먹이지 않아요(정제)') LLM에만 맡기면
     금기 문장과 약사 확인이 함께 빠질 때가 있었다(평가 v1 edge02 3번 중 2번).
@@ -1337,8 +1345,15 @@ def reference_age_taboos(references: dict[int, str], age_months: int) -> dict[in
             # 일반약 조건 절('2세 미만은 의사 지시 없이 먹이지 않고')의 나이는 금기 나이가 아니다
             clauses = [c for c in _age_clauses(sentence) if not _PRESCRIBED_OK.search(c)]
             m = next((m for c in clauses if (m := _LABEL_AGE_TABOO.search(c))), None)
-            if m and age_months < _age_limit_months(m.group(1), m.group(2)):
-                out[mid] = LabelAgeTaboo(f"{m.group(1)}{m.group(2)}", _LABEL_PREFIX.sub("", sentence).strip())
+            if not m:
+                continue
+            num, unit, op, verb = m.groups()
+            # 'N세 이하'는 만 N세까지 포함한다: 1세 이하 → 24개월 미만 (taboo_notice.classify와 같은 기준)
+            limit_months = _age_limit_months(num, unit) + ((12 if unit == "세" else 1) if op == "이하" else 0)
+            if age_months < limit_months:
+                sentence = _LABEL_PREFIX.sub("", sentence).strip()
+                # 이유 동사는 주의 문장 동사를 따른다 ('쓰지 않아요' → '쓰지 않는 약이에요')
+                out[mid] = LabelAgeTaboo(f"{num}{unit}", sentence, op=op, oral=verb != "쓰지 않")
                 break
     return out
 
@@ -1361,7 +1376,7 @@ def apply_reference_age_taboos(guide: dict[str, Any], taboos: dict[int, LabelAge
         reason = (
             _merge_reasons([LABEL_AGE_REASON_SHORT.format(limit=t.limit, op=t.op), *reasons])
             if reasons
-            else LABEL_AGE_REASON.format(limit=t.limit, op=t.op)
+            else (LABEL_AGE_REASON if t.oral else LABEL_AGE_REASON_EXTERNAL).format(limit=t.limit, op=t.op)
         )
         card["pharmacist_check"] = {"needed": True, "reason": reason}
     return guide
