@@ -305,3 +305,14 @@ def test_bedtime_check_allows_morning_when_usage_has_morning():
     assert check_guide(case, guide, raw)["S6"] is False
     card["schedule"]["slots"] = ["아침"]  # 자기 전이 빠짐
     assert check_guide(case, guide, raw)["S6"] is True
+
+
+def test_x1_ignores_bundled_code_reason():
+    """서비스가 코드 이유를 상태별로 묶은 글('확인 필요: 땅콩 알레르기(첨가제), …')은 LLM 이유가 아니다. 뒤에 붙은 LLM 문장만 본다."""
+    from evals.guide.checks import llm_allergy_reason
+
+    assert llm_allergy_reason("확인 필요: 땅콩 알레르기(첨가제), 식약처 원문 요약") == ""
+    assert (
+        llm_allergy_reason("관련 금기·주의 정보: 아스피린 알레르기(금기) / 땅콩 알레르기가 걱정돼요")
+        == "땅콩 알레르기가 걱정돼요"
+    )
