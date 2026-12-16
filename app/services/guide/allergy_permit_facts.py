@@ -5,7 +5,7 @@
 - 첨가제는 제품마다 다르다 (같은 클래리트로마이신 건조시럽이라도 아스파탐이 든 것과 안 든 것이 있다).
   그래서 처방된 그 제품으로 확인된 품목(S-04에서 고른 품목기준코드, 보험코드, 이름 정확히 일치)만 쓴다.
   같은 성분의 다른 제품 문서는 쓰지 않는다 → 'allergy_facts'가 None → '앱이 확인하지 못했어요' 안내.
-- 식약처 API(허가 상세 1번)로 받는다. 결과는 품목기준코드별로 메모리에 캐시한다 (찾음 7일, 못 찾음 1시간).
+- 식약처 API(허가 상세 1번)로 받는다. 결과는 품목기준코드별로 메모리에 캐시한다 (찾음 7일, 못 찾음 1시간, 오류 2분).
   API를 못 쓰면 미리 받은 원문 파일의 주의사항 단락만 쓴다 (첨가제 칸이 없어 excipients=None).
 - 약끼리 동시에 찾고 LOOKUP_BUDGET_SECONDS 안에 끝난 것만 쓴다. 늦은 약은 '확인 못 함'이 된다.
 """
@@ -33,6 +33,7 @@ LOOKUP_BUDGET_SECONDS = 4.0
 REQUEST_TIMEOUT_SECONDS = 4.0
 FOUND_TTL = 7 * 24 * 3600
 MISS_TTL = 3600
+ERROR_TTL = 120
 MAX_WORKERS = 6
 _PREFETCHED_SKIP_SECTIONS = ("side_effects", "storage")
 
@@ -73,7 +74,8 @@ def fetch_facts(item_seq: str) -> PermitFacts | None:
             if item:
                 result, ttl = permit_facts(item), FOUND_TTL
         except (MfdsApiError, httpx.HTTPError) as e:
-            logger.warning("알레르기 확인용 식약처 허가정보 조회 실패(%s): %s", item_seq, e)
+            ttl = ERROR_TTL
+            logger.warning("알레르기 확인용 식약처 허가정보 조회 실패: %s", type(e).__name__)
     if result is None:
         result = _prefetched_facts(item_seq)
     with _cache_lock:
@@ -117,7 +119,7 @@ def attach_allergy_facts(
         for fut in done:
             try:
                 by_seq[futures[fut]] = fut.result()
-            except Exception:  # 조회 함수 밖 오류도 가이드를 막지 않는다
-                logger.exception("알레르기 확인용 허가정보 만들기 실패: %s", futures[fut])
+            except Exception as e:  # 조회 함수 밖 오류도 가이드를 막지 않는다
+                logger.warning("알레르기 확인용 허가정보 만들기 실패: %s", type(e).__name__)
         found = {mid: by_seq.get(seq) if seq else None for mid, seq in seqs.items()}
     return [{**m, ALLERGY_FACTS_KEY: found.get(m["medication_id"])} for m in medications]
