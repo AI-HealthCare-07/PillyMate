@@ -136,6 +136,16 @@ def test_unsure_as_needed_from_ocr_is_asked():
     assert set(low) == {"daily_count", "usage"}
 
 
+def test_prescription_total_mismatch_asks_for_three_fields():
+    path = OCR_TESTS / "clova_responses_other_form" / "rx6_02_scan.json"
+    fields = json.loads(path.read_text(encoding="utf-8"))["fields"]
+    next(f for f in fields if f["inferText"] == "1T")["inferText"] = "17"
+    read = build_result_from_fields(fields, "PRESCRIPTION")["medications"][0]
+    med = SimpleNamespace(ocr_value_snapshot=read, **{key: read[key] for key in FIELD_KEYS})
+
+    assert field_checks(med)[0] == ["dose_per_time", "daily_count", "total_days"]
+
+
 def test_usage_without_confidence_is_not_asked():
     """약봉투 체크 칸 글자('식후 30분')로만 만든 용법은 OCR이 신뢰도를 주지 않는다 — 경고하지 않는다."""
     extra = {"field_confidence": {**ALL_GOOD, "usage": None}, "unit_source": "read"}

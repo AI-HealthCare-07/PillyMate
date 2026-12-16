@@ -4,7 +4,7 @@
 
     uv run python -m ocr.tools.check_parser_accuracy            # 전체 요약
     uv run python -m ocr.tools.check_parser_accuracy --details  # 틀린 값까지 출력
-    uv run python -m ocr.tools.check_parser_accuracy --all-sets # 기존·3차·5차·2차 약봉투 저장 응답을 모두
+    uv run python -m ocr.tools.check_parser_accuracy --all-sets # 다른 양식 처방전까지 모든 저장 응답
 
 - CLOVA 응답: ocr/tests/clova_responses/<사진 이름>.json (save_clova_responses로 만든다)
 - 정답:       ocr/tests/expected_results/<사진 이름>.json (API 명세 형식)
@@ -41,6 +41,7 @@ ALL_SETS = (
 )
 # 약봉투만 있는 세트. ALL_SETS를 쓰는 단계별 측정(measure_stage_outputs_by_set)의 세트 표를 바꾸지 않으려고 따로 둔다.
 BAG_ONLY_SETS = (("2차 약봉투", "clova_responses_bag_2nd", "expected_results_bag_2nd"),)
+OTHER_FORM_SETS = (("다른 양식 처방전", "clova_responses_other_form", "expected_results_other_form"),)
 
 DOCUMENT_FIELDS = ("prescription_date", "hospital_name", "diagnosis_extracted")
 MEDICATION_FIELDS = (
@@ -220,13 +221,13 @@ def main(argv=None):
     parser.add_argument("--responses-dir", type=Path, default=DEFAULT_RESPONSES_DIR)
     parser.add_argument("--expected-dir", type=Path, default=DEFAULT_EXPECTED_DIR)
     parser.add_argument("--details", action="store_true", help="틀린 값과 조용한 오류를 사진별로 출력")
-    parser.add_argument("--all-sets", action="store_true", help="기존·3차·5차·2차 약봉투 저장 응답을 차례로 확인")
+    parser.add_argument("--all-sets", action="store_true", help="다른 양식 처방전까지 모든 저장 응답을 차례로 확인")
     args = parser.parse_args(argv)
 
     if not args.all_sets:
         return 0 if check_set(args.responses_dir, args.expected_dir, args.details) else 1
     ok = True
-    for name, responses, expected in ALL_SETS + BAG_ONLY_SETS:
+    for name, responses, expected in ALL_SETS + BAG_ONLY_SETS + OTHER_FORM_SETS:
         print(f"\n===== {name} ({responses}) =====")
         ok = check_set(TESTS_DIR / responses, TESTS_DIR / expected, args.details) and ok
     return 0 if ok else 1

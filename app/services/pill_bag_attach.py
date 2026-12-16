@@ -10,7 +10,7 @@
   4. 짝이 된 처방전 약의 OCR 기록(ocr_value_snapshot)에 약봉투 값을 더한다. DB 칸은 더하지 않는다.
      - pharmacy_info: 약국이 인쇄한 분류·효능·성상·주의·보관 → 지금처럼 가이드가 약국 안내로 쓴다 (pharmacy_bag.py)
      - pill_bag: 약봉투에서 읽은 숫자 (교차 확인용)
-  5. 처방전에서 비어 있던 칸만 약봉투 값으로 채운다. 처방전 단위는 늘 짐작한 값이라, 약봉투에서 읽은 단위가 있으면 그것을 쓴다.
+  5. 처방전에서 비어 있던 칸을 약봉투 값으로 채운다. 단위는 비었거나 짐작한 경우에만 약봉투에서 읽은 값으로 채운다.
      처방전과 약봉투 값이 둘 다 있는데 다르면 바꾸지 않고 '다른 칸'으로 알려 준다(보호자가 확인 화면에서 고른다).
 
 처방전 OCR 값은 '최초 OCR 값'(ERD: 불변 스냅샷)이다. 약봉투로 채운 칸은 스냅샷에도 같은 값을 넣어
@@ -40,6 +40,7 @@ from app.services.prescription_registration import (
     OcrFailedError,
     OcrLowConfidenceError,
     PrescriptionImageError,
+    log_retake,
     medication_fields_from_ocr,
     validate_image,
 )
@@ -351,6 +352,7 @@ async def _read_pill_bag(image: bytes) -> dict[str, Any]:
         raise OcrFailedError(OCR_FAILED_MESSAGE) from error
     judgement = judge_ocr_confidence(result)
     if judgement["level"] == RETAKE:
+        log_retake(SourceType.PILL_BAG.value, len(result.get("medications") or []), judgement)
         raise OcrLowConfidenceError(judgement)
     return result
 

@@ -39,6 +39,7 @@ from app.tests.prescription_registration_apis.test_prescription_registration_api
     PNG_BYTES,
     login,
     make_child,
+    retake_message,
     upload,
 )
 from ocr.ocr_pipeline import build_result_from_fields
@@ -145,6 +146,14 @@ def test_regular_medicine_does_not_take_max_daily_count_from_bag():
     bag = {"name": "코푸시럽", "as_needed": True, "max_daily_count": 3}
     assert "max_daily_count" not in fill_plan(regular, bag)
     assert fill_plan(as_needed, {**bag, "name": "세토펜현탁액"})["max_daily_count"] == 3
+
+
+def test_read_prescription_unit_is_not_overwritten():
+    snapshot = {"unit": "정", "unit_source": "read"}
+    med = Medication(name="마그밀정", unit="정", ocr_value_snapshot=snapshot)
+    bag = {"name": "마그밀정", "unit": "포", "unit_source": "read"}
+    assert "unit" not in fill_plan(med, bag)
+    assert "unit" in mismatched_fields(snapshot, bag)
 
 
 def test_mismatch_reason_reads_naturally():
@@ -353,7 +362,17 @@ class TestPillBagAttachAPI(TestCase):
         bag = _sample("bag_01", "PILL_BAG")
         for m in bag["medications"]:
             m["confidence"] = 0.4
-        response = await _attach(headers, pid, bag)
+        with patch(f"{REGISTRATION}.logger") as logger:
+            response = await _attach(headers, pid, bag)
+        assert "OCR 다시 찍기 (PILL_BAG): 신뢰도 낮음" in retake_message(logger)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
+
+    async def test_empty_bag_asks_for_retake(self) -> None:
+        headers, pid = await self._register("bag-empty@example.com")
+        with patch(f"{REGISTRATION}.logger") as logger:
+            response = await _attach(headers, pid, {"medications": []})
+        assert retake_message(logger) == "OCR 다시 찍기 (PILL_BAG): 약 표를 찾지 못함"
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
 
