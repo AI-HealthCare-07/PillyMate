@@ -1,3 +1,4 @@
+import logging
 import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -28,6 +29,7 @@ from app.services.signup_verification import send_signup_code, verify_signup_cod
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
 
 AuthServiceDep = Annotated[AuthService, Depends(AuthService)]
+logger = logging.getLogger(__name__)
 
 
 @auth_router.post("/signup", response_model=SignUpResponse, status_code=status.HTTP_201_CREATED)
@@ -129,10 +131,18 @@ async def kakao_ticket_lock(redis, ticket: str):
 @auth_router.get("/kakao/start")
 async def kakao_login_start(request: Request) -> RedirectResponse:
     """카카오 로그인 시작."""
-    await clear_kakao_ticket(request)
-    browser_nonce = secrets.token_urlsafe(32)
-    service = KakaoAuthService()
-    url = await service.create_authorization_url(browser_nonce)
+    # 버튼이 화면을 통째로 이 주소로 옮기므로, 오류(카카오 키 없음, Redis 연결 실패 등)를 JSON으로 주면
+    # 브라우저에 글자만 보인다. 콜백처럼 /login?kakao=failed로 돌려보내 로그인 화면의 안내 문구를 쓴다.
+    try:
+        await clear_kakao_ticket(request)
+        browser_nonce = secrets.token_urlsafe(32)
+        service = KakaoAuthService()
+        url = await service.create_authorization_url(browser_nonce)
+    except Exception:
+        logger.exception("카카오 로그인을 시작하지 못했어요")
+        failed = RedirectResponse(url="/login?kakao=failed", status_code=303)
+        failed.headers["Cache-Control"] = "no-store"
+        return failed
 
     response = RedirectResponse(url=url, status_code=302)
     delete_kakao_ticket_cookie(response)
@@ -208,8 +218,14 @@ async def kakao_login_callback(request: Request) -> RedirectResponse:
 
     except HTTPException:
         result = "failed"
+    except Exception:  # Redis 연결 실패 등도 JSON 대신 로그인 화면 안내로 보낸다
+        logger.exception("카카오 콜백을 처리하지 못했어요")
+        result = "failed"
 
-    await clear_kakao_ticket(request)
+    try:
+        await clear_kakao_ticket(request)
+    except Exception:  # 티켓은 만료 시간이 지나면 Redis에서 사라진다
+        logger.warning("카카오 티켓을 지우지 못했어요")
 
     response = RedirectResponse(
         url=f"/login?kakao={result}",
@@ -423,18 +439,11 @@ async def kakao_signup(
                     detail="이미 연결된 카카오 계정입니다.",
                 )
 
-            try:
-                guardian = await auth_service.signup(
-                    data,
-                    kakao_user_id=kakao_user_id,
-                )
-            except IntegrityError as exc:
-                # 같은 카카오 계정으로 동시에 가입하면 위 exists()를 둘 다 지나고 늦은 쪽이 unique에 걸린다.
-                # signup은 트랜잭션이라 늦은 쪽의 보호자 행도 남지 않는다. 이메일 중복도 같은 오류라 문구를 넓게 쓴다.
-                raise HTTPException(
-                    status_code=409,
-                    detail="이미 가입되었거나 연결된 계정입니다.",
-                ) from exc
+            # 동시에 같은 카카오 계정으로 가입해 위 확인을 둘 다 지나면 signup이 409(KAKAO_LINKED_MESSAGE)를 준다
+            guardian = await auth_service.signup(
+                data,
+                kakao_user_id=kakao_user_id,
+            )
 
             await redis.delete(key)
 

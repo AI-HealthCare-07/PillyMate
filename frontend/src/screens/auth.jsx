@@ -334,6 +334,8 @@ export function LoginScreen({ go }) {
     if (isSignup) {
       setIsSignup(false);
       setShowConsent(false);
+      // 카카오 가입 중 뒤로 가면 가입 방식 선택 화면으로 (signup으로 남으면 로그인이 /kakao/signup으로 가요)
+      if (kakaoMode === 'signup') setKakaoMode('choose');
     } else {
       setShowConsent(true);
     }
@@ -467,6 +469,11 @@ export function LoginScreen({ go }) {
   function renderButtons() {
     return (
       <>
+        {kakaoMode === 'link' && (
+          <p className="text-14 text-muted">
+            연결하면 카카오 회원번호를 저장해서, 다음부터 카카오로 바로 로그인할 수 있어요.
+          </p>
+        )}
         <Button
           type="submit"
           form="auth-form"
@@ -693,7 +700,8 @@ export function LoginScreen({ go }) {
               <div className="mt-1 flex flex-col gap-3 rounded-lg bg-paper p-3 leading-relaxed">
                 <p>
                   수집 항목: 이메일, 비밀번호, 이름,
-                  생년월일, 휴대폰 번호, 성별(선택)
+                  생년월일, 휴대폰 번호, 성별(선택),
+                  카카오 회원번호(카카오 로그인 이용 시)
                 </p>
                 <p>
                   이용 목적: 회원 식별, 연령 확인,
@@ -729,6 +737,7 @@ export function LoginScreen({ go }) {
               className="w-full"
               onClick={() => {
                 setShowConsent(false);
+                setKakaoMode('');
                 setTermsAgreed(false);
                 setPrivacyAgreed(false);
               }}

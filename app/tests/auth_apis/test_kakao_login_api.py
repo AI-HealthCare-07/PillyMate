@@ -5,12 +5,15 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
+from httpx import ASGITransport, AsyncClient
 from tortoise.contrib.test import TestCase
-from tortoise.exceptions import IntegrityError
 
 from app.core import config
+from app.dtos.auth import SignUpRequest
+from app.main import app
+from app.models.guardians import Guardian
 from app.models.social_accounts import SocialAccount
-from app.services.auth import AuthService
+from app.services.auth import KAKAO_LINKED_MESSAGE, AuthService
 from app.services.kakao_auth import KakaoAuthService
 from app.tests.auth_apis.helpers import (
     birth_date_years_ago,
@@ -171,22 +174,36 @@ class TestKakaoLoginAPI(TestCase):
             )
             assert response.status_code == 409
 
-    async def test_concurrent_kakao_signup_is_409_not_500(self):
-        """같은 카카오 계정으로 동시에 가입해 늦은 쪽이 unique에 걸려도 500이 아니라 409다."""
+    async def test_concurrent_kakao_signup_says_kakao_not_email(self):
+        """같은 카카오 계정으로 동시에 가입해 늦은 쪽이 unique에 걸리면 이메일이 아니라 카카오 중복 문구로 409다.
+        라우터의 exists() 확인을 둘 다 지난 상황이라 signup을 바로 부른다. 늦은 쪽 보호자는 남지 않는다."""
         redis = FakeRedis()
-        redis.data["kakao:ticket:race"] = "10006"
-
-        with (
-            patch("app.apis.v1.auth_routers.from_url", return_value=redis),
-            patch.object(AuthService, "signup", side_effect=IntegrityError("duplicate")),
-        ):
+        redis.data["kakao:ticket:first"] = "10006"
+        with patch("app.apis.v1.auth_routers.from_url", return_value=redis):
             response = await post(
                 "/auth/kakao/signup",
-                json=await verified_signup_payload(email="race@example.com"),
-                headers=kakao_headers("race"),
+                json=await verified_signup_payload(email="first@example.com"),
+                headers=kakao_headers("first"),
             )
+        assert response.status_code == 201
 
-        assert response.status_code == 409
+        late = SignUpRequest(**await verified_signup_payload(email="late@example.com"))
+        try:
+            await AuthService().signup(late, kakao_user_id="10006")
+        except HTTPException as exc:
+            assert exc.status_code == 409
+            assert exc.detail == KAKAO_LINKED_MESSAGE
+        else:
+            raise AssertionError("409가 나야 해요")
+        assert not await Guardian.filter(email="late@example.com").exists()
+
+    async def test_kakao_start_error_goes_back_to_login(self):
+        """카카오 키가 없으면 JSON 대신 로그인 화면 안내(/login?kakao=failed)로 돌려보낸다."""
+        with patch.object(config, "KAKAO_REST_API_KEY", ""):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.get("/api/v1/auth/kakao/start")
+        assert response.status_code == 303
+        assert response.headers["location"] == "/login?kakao=failed"
 
     async def test_invalid_origin(self):
         response = await post(
