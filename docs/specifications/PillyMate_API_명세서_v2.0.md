@@ -985,7 +985,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | `name_before_correction` | 이름을 고쳤을 때 처음 읽은 이름. 안 고쳤으면 `null` |
 | `name_correction` | 이름을 고쳤을 때만 `{rules, code_checked, code_confirmed, matched_items[{name, edi_codes, strength}]}`. 안 고쳤으면 `null` |
 | `name_on_prescription` | 처방전 약에만 있음. 괄호 속 성분까지 든 원래 이름. 가이드의 성분 찾기·알레르기 확인에 씀 |
-| `unit_source` | `read`(약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작, 처방전은 항상 이것) · `null`(단위 없음) |
+| `unit_source` | `read`(처방전 1회량과 같은 상자 또는 약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작) · `null`(단위 없음) |
 | `daily_count` | 필요시 약은 `null` |
 | `confidence` | 약 한 줄 신뢰도. 이름을 고쳤으면 0.79 이하, 영수증 표는 0.59 이하로 낮춤 |
 | `confidence_before_correction` | 이름 보정으로 낮추기 전 값. 안 고쳤으면 `confidence`와 같음 |
