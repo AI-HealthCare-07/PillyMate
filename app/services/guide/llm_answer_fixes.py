@@ -157,6 +157,18 @@ def _has_age(sentence: str) -> bool:
     return bool(RE_AGE_NUM.search(sentence)) or any(w in sentence for w in AGE_WORDS)
 
 
+def only_this_age_limit(sentence: str, num: str, unit: str) -> bool:
+    """문장의 나이 조건이 모두 'num unit 미만' 하나뿐인가. DUR 연령 금기와 겹친다고 문장을 뺄 때 쓴다.
+
+    '1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요'처럼 다른 나이 금기가 함께 든 문장은
+    DUR '6세 미만' 문장과 겹친다고 빼면 '1세 미만' 금기까지 사라진다 (씨잘액 + 생후 10개월, 소아 6차 안전 변형).
+    '미만·이하·이상·초과'가 붙은 나이만 센다. '12세 미만 어린이(만 3세)'의 '만 3세'처럼 조건이 아닌 나이까지 세면
+    DUR '12세 미만' 문장과 겹쳐도 빠지지 않는다 (#189 리뷰).
+    """
+    ages = [(m.group(2), m.group(3), m.group(4)) for m in RE_AGE_NUM.finditer(sentence) if m.group(4)]
+    return bool(ages) and all(a == (num, unit, "미만") for a in ages)
+
+
 def _age_applies(sentence: str, months: int) -> bool | None:
     """나이 조건이 이 아이에게 해당하는지. 여러 개면 하나라도 해당하면 True. 해석 못 하면 None(넣음)."""
     hits = []
@@ -242,7 +254,7 @@ def _reserve_slots(cautions: list[str], d: dict[str, Any], card: dict[str, Any],
     if dur and _age_applies(dur, months):
         reserve += 1
         if lim:
-            cau = [c for c in cau if not re.search(rf"{lim.group(2)}\s*{lim.group(3)}\s*미만", c)]
+            cau = [c for c in cau if not only_this_age_limit(c, lim.group(2), lim.group(3))]
     if any(service.DROWSY.search(t) for t in (card.get("how_to_give") or [])) and not any(
         service.DROWSY.search(c) for c in cau
     ):
@@ -541,7 +553,7 @@ def _fix_taboo(  # noqa: C901
         if mid in dur:
             reserve.append("DUR 연령 금기")
         elif mid in label:
-            key = re.sub(r"\s+", "", f"{label[mid].limit}미만")
+            key = re.sub(r"\s+", "", label[mid].key)
             if not any(key in re.sub(r"\s+", "", c) for c in keep):
                 reserve.append("원문 나이 금기")
         oral = (med.get("route") or "내복") in ("내복", "경구")
@@ -604,7 +616,20 @@ def _fix_taboo(  # noqa: C901
             chunks = tn.render_chunks([r["condition"] for r in rows], oral, min(TABOO_SLOTS, room))
             card["cautions"] = _fit_after(chunks, keep, room)
         if age:  # 검수 문서의 나이 금기(service.apply_reference_age_taboos)와 같은 방식: 주의 맨 앞 + 약사 확인 이유
-            service.apply_reference_age_taboos({"medications": [card]}, {mid: age})
+            # card는 LLM 답 모양(pharmacist_check_needed·_reason)이다. 최종 모양(pharmacist_check)으로 바꿔 넘기고 되돌려야
+            # 나이 금기 이유가 남는다 (예전: 최종 모양 칸에만 써서 이유가 버려졌다. 2026-12-16 소아 6차 18번)
+            view = {
+                "medication_id": mid,
+                "cautions": card.get("cautions"),
+                "pharmacist_check": {
+                    "needed": bool(card.get("pharmacist_check_needed")),
+                    "reason": card.get("pharmacist_check_reason"),
+                },
+            }
+            service.apply_reference_age_taboos({"medications": [view]}, {mid: age})
+            card["cautions"] = view["cautions"]
+            card["pharmacist_check_needed"] = view["pharmacist_check"]["needed"]
+            card["pharmacist_check_reason"] = view["pharmacist_check"]["reason"]
 
 
 def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: dict[str, Any], oral: bool) -> Any:
@@ -620,7 +645,9 @@ def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: di
         if m:
             limit = f"{m.group(1)}{m.group(2)}"
             verb = "먹이지" if oral else "쓰지"
-            return service.LabelAgeTaboo(limit, f"허가정보상 {limit} {m.group(3)}에게는 {verb} 않는 약이에요.")
+            return service.LabelAgeTaboo(
+                limit, f"허가정보상 {limit} {m.group(3)}에게는 {verb} 않는 약이에요.", op=m.group(3), oral=oral
+            )
     return None
 
 

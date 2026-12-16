@@ -105,6 +105,13 @@ class Config(BaseSettings):
     VAPID_PRIVATE_KEY: str = ""  # 비밀값: .env 에만 넣는다
     VAPID_SUBJECT: str = ""  # 푸시 서버가 연락할 주소. 예: "mailto:team@pillymate.com"
 
+    # 카카오 로그인 (OAuth 2.0)
+    KAKAO_REST_API_KEY: str = ""
+    KAKAO_CLIENT_SECRET: str = ""
+    KAKAO_ADMIN_KEY: str = ""
+    KAKAO_APP_ID: str = ""
+    KAKAO_REDIRECT_URI: str = "http://localhost:5173/api/v1/auth/kakao/callback"
+
     # 데모 로그인(A1): 배포 환경에서 false로 끄면 404. 데모 보호자는 app/scripts/seed_guardians.py로 만든다.
     DEMO_LOGIN_ENABLED: bool = False
     DEMO_GUARDIAN_EMAIL: str = "demo@pillymate.com"
@@ -129,7 +136,7 @@ class Config(BaseSettings):
     # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
     # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
-    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12b"
 
     # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.

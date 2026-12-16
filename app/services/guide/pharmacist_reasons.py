@@ -116,7 +116,7 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] = (
         "검수 문서",
     ),
     (re.compile(r"식약처 DUR에? ?(?P<l>\S+) 미만 연령 금기"), "age", CONFIRMED, "{l} 미만 연령 금기(DUR)", "DUR"),
-    (re.compile(r"허가사항상 (?P<l>\S+) 미만"), "age", CONFIRMED, "{l} 미만 연령 금기(허가)", "허가정보"),
+    (re.compile(r"허가사항상 (?P<l>\S+) (?P<op>미만|이하)"), "age", CONFIRMED, "{l} {op} 연령 금기(허가)", "허가정보"),
     (
         re.compile(r"^(?:필요할 때 먹이는 간격과 하루 최대 횟수를|먹이는 간격·하루 최대 횟수 확인$)"),
         "dosing",
