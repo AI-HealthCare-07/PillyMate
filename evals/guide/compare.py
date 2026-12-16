@@ -48,7 +48,8 @@ def load_guide(out: Path, case_id: str, rep: int) -> dict[str, Any] | None:
 def mode_label(mode: dict[str, Any]) -> str:
     """variant.json 내용 → 'RAG 켬', 'RAG 켬 · few-shot' 같은 이름."""
     label = ("RAG 켬" if mode.get("rag", True) else "RAG 끔") + (" · few-shot" if mode.get("few_shot") else "")
-    return label + (" · 넓은 사례" if mode.get("cases") == "full" else "")
+    cases = {"full": " · 넓은 사례", "6th_train": " · 6차 train"}.get(mode.get("cases") or "core", "")
+    return label + cases
 
 
 def rag_label(out: Path) -> str:

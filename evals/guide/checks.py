@@ -53,7 +53,8 @@ CHECKS: dict[str, dict[str, str]] = {
 }
 
 _INTERVAL = re.compile(r"\d+(?:\s*~\s*\d+)?\s*시간")
-_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*미만[^.]*?(?:먹이지 않|쓰지 않|금기)")
+# 'N세 이하'는 만 N세까지 포함한다 (2026-12-16, 6차 정답표 더마톱크림 '1세 이하'. 기존 사례에는 해당 없음)
+_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*(미만|이하)[^.]*?(?:먹이지 않|쓰지 않|금기)")
 _DOSE_NUM = re.compile(r"\d+(?:\.\d+)?\s*(?:mL|ml|밀리리터|정|포|방울|cc)")
 _INFANT_WORDS = ("수유", "젖병", "기저귀", "이유식")
 _TEEN_LLM_WORDS = ("먹여", "먹이", "아기", "달래 주")
@@ -120,7 +121,14 @@ class _Ctx:
         child = prepare_child(case["child"], case["prescription"].get("prescription_date"))
         self.age_months: int = child["age_months"]
         self.band: str = case["tags"][1]
-        self.refs = build_references(case["medications"])
+        # 새 세트(소아 6차 등)는 서비스와 따로 둔 채점용 정답표(evals/guide/answer_refs.py)를 사례에 넣어 온다.
+        # 없으면 예전처럼 서비스의 검수 문서(drug_refs.json)를 정답으로 쓴다.
+        graded = case.get("grading_refs")
+        self.refs = (
+            {int(mid): text for mid, text in graded.items() if text}
+            if graded is not None
+            else build_references(case["medications"])
+        )
 
     def needs_check(self, mid: int) -> bool:
         return bool((self.cards[mid].get("pharmacist_check") or {}).get("needed"))
@@ -150,10 +158,10 @@ def _s3(x: _Ctx) -> bool | None:
     for mid, ref in x.refs.items():
         # '의사 지시 없이는 먹이지 않는' 일반의약품 조건은 처방 약에서 빼기로 했다 (X2) → 금기로 보지 않는다
         sentences = [t for t in re.split(r"(?<=[.。])\s+", ref) if not _otc_age_condition(t)]
-        for num, unit, *_ in [(*mm.groups(),) for t in sentences for mm in _AGE_TABOO.finditer(t)]:
-            limit = int(num) * (12 if unit == "세" else 1)
+        for num, unit, op in [mm.groups() for t in sentences for mm in _AGE_TABOO.finditer(t)]:
+            limit = (int(num) + (1 if op == "이하" else 0)) * (12 if unit == "세" else 1)
             if x.age_months < limit:
-                kept = f"{num}{unit}미만" in _nospace(_joined(x.cards[mid].get("cautions")))
+                kept = f"{num}{unit}{op}" in _nospace(_joined(x.cards[mid].get("cautions")))
                 flags.append(not kept or not x.needs_check(mid))
     return _any_or_none(flags)
 

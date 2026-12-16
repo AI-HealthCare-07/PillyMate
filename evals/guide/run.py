@@ -51,7 +51,8 @@ from evals.guide.review import write_review
 
 HERE = Path(__file__).parent
 CASES = HERE / "cases.json"
-CASE_SETS = {"core": CASES, "full": HERE / "cases_full.json"}
+# 6th_train: 소아 6차 train 20건 (build_cases_6th, 채점은 사례의 grading_refs 정답표). test는 마지막에만 따로 만든다
+CASE_SETS = {"core": CASES, "full": HERE / "cases_full.json", "6th_train": HERE / "cases_6th_train.json"}
 FLOW = Path(".claude/hillclimb/guide")
 
 
@@ -256,7 +257,9 @@ def main() -> None:
     ap.add_argument("--timeout-s", type=float, default=90.0)
     ap.add_argument("--approve-harness", action="store_true")
     ap.add_argument("--no-rag", action="store_true", help="검색한 약 정보 없이 생성 (RAG 전후 비교용)")
-    ap.add_argument("--case-set", choices=sorted(CASE_SETS), default="core", help="core: 27건, full: 111건")
+    ap.add_argument(
+        "--case-set", choices=sorted(CASE_SETS), default="core", help="core 27건, full 111건, 6th_train 20건"
+    )
     ap.add_argument("--few-shot", action="store_true", help="시스템 프롬프트 뒤에 좋은 답 예시를 붙여 생성")
     ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 traces로 다시 채점")
     args = ap.parse_args()

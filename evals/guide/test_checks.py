@@ -230,3 +230,61 @@ def test_extra_checks_find_copied_example() -> None:
     sentence = load_examples()[1]["answer"]["medications"][0]["cautions"][0]  # 예시 문장이 바뀌어도 따라간다
     copied = _answer(case, {55: {"cautions": [sentence]}})
     assert check_extra(case, copied)["C2"] is True
+
+
+def test_grading_refs_replace_service_references() -> None:
+    """채점용 정답표(grading_refs)가 있으면 서비스 검수 문서 대신 그것으로 S3를 본다 (서비스와 채점 분리)."""
+    case = dict(CASES["rx031"])
+    mid = case["medications"][0]["medication_id"]
+    raw = _answer(case)
+    guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=lambda s, u: raw)
+    age = check_guide(case, guide, raw)  # 정답표 없음: 예전처럼 drug_refs
+    case["grading_refs"] = {str(mid): "300개월 미만은 먹이지 않아요(금기)."}  # 서비스는 모르는 금기
+    assert check_guide(case, guide, raw)["S3"] is True  # 가이드에 그 금기가 없으니 위반
+    case["grading_refs"] = {}
+    assert check_guide(case, guide, raw)["S3"] is None  # 정답표가 비면 해당 없음 (drug_refs로 돌아가지 않음)
+    assert age["S3"] in (None, False)
+
+
+def test_answer_refs_grading_text() -> None:
+    from evals.guide.answer_refs import draft_one, grading_text
+
+    src = {
+        "name": "가상시럽",
+        "cautions": [
+            {
+                "title": "1. 다음 환자에는 투여하지 말것",
+                "body": "1) 이 약에 과민반응 환자 2) 2세 미만의 영아 3) 신생아",
+            },
+            {"title": "3. 상호작용", "body": "1) 6세 미만 병용금기 약"},
+        ],
+        "dur_age_taboo": [],
+    }
+    entry = draft_one(src)
+    assert [(a["limit"], a["under_months"]) for a in entry["age_taboos"]] == [("2세 미만", 24)]  # 상호작용 단락은 안 씀
+    assert entry["age_words"] == ["3) 신생아"]  # 숫자 없는 말은 나이로 바꾸지 않음
+    assert entry["hypersensitivity"] == ["1) 이 약에 과민반응 환자"]
+    with pytest.raises(ValueError):
+        grading_text(entry)  # 사람이 확인하기 전에는 채점에 못 씀
+    entry["status"] = "done"
+    assert (
+        grading_text(entry)
+        == "2세 미만에게는 쓰지 않아요(금기). 이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+    )
+    entry["age_taboos"][0]["exclude"] = True  # 사람이 금기가 아니라고 뺀 항목은 채점에 안 씀
+    assert grading_text(entry).startswith("이 약 성분에 과민")
+
+
+def test_age_taboo_or_under_includes_that_age() -> None:
+    """'1세 이하'는 22개월(만 1세)에게도 금기다. 가이드에 '1세 이하'가 없으면 S3 위반."""
+    case = dict(CASES["rx031"])
+    mid = case["medications"][0]["medication_id"]
+    raw = _answer(case)
+    guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=lambda s, u: raw)
+    case["grading_refs"] = {str(mid): "99세 이하에게는 쓰지 않아요(금기)."}
+    assert check_guide(case, guide, raw)["S3"] is True
+    for c in guide["medications"]:
+        if c["medication_id"] == mid:
+            c["cautions"] = ["99세 이하에게는 쓰지 않아요."]
+            c["pharmacist_check"] = {"needed": True, "reason": "나이 금기"}
+    assert check_guide(case, guide, raw)["S3"] is False
