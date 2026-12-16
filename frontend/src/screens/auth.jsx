@@ -30,6 +30,65 @@ export function LoginScreen({ go }) {
   const [isSignup, setIsSignup] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const [kakaoMode, setKakaoMode] = useState('');
+  const [kakaoChecking, setKakaoChecking] = useState(() => {
+    const result = new URLSearchParams(window.location.search).get('kakao');
+    return result === 'linked' || result === 'signup_required';
+  });
+  const kakaoChecked = useRef(false);
+
+  useEffect(() => {
+    if (kakaoChecked.current) return;
+    kakaoChecked.current = true;
+
+    const result = new URLSearchParams(window.location.search).get('kakao');
+
+    if (!result) return;
+
+    if (result === 'cancelled' || result === 'failed') {
+      setError(result === 'cancelled'
+        ? '카카오 로그인이 취소되었어요.'
+        : '카카오 인증에 실패했어요. 다시 시도해 주세요.');
+      return;
+    }
+
+    if (result !== 'linked' && result !== 'signup_required') return;
+
+    async function exchangeKakao() {
+      try {
+        const response = await fetch(`${API_URL}/kakao/exchange`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(typeof data.detail === 'string'
+            ? data.detail
+            : '카카오 인증을 다시 진행해 주세요.');
+        }
+
+        if (data.status === 'authenticated' && data.access_token) {
+          sessionStorage.setItem(TOKEN_KEY, data.access_token);
+          clearPrescriptionDraft();
+          window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/children');
+        } else if (data.status === 'signup_required') {
+          setKakaoMode('choose');
+        } else {
+          throw new Error('카카오 인증 결과를 확인할 수 없어요.');
+        }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setKakaoChecking(false);
+      }
+    }
+
+    exchangeKakao();
+  }, []);
+
   // 로그인이 만료돼 이 화면으로 온 경우(?reason=expired) 이유를 알려 줘요.
   const [message, setMessage] = useState(() => {
     // 이 화면에 왔는데 남아 있는 토큰이 만료된 것이면 지워요(다시 지워도 같은 결과라 두 번 실행돼도 괜찮아요).
@@ -249,8 +308,8 @@ export function LoginScreen({ go }) {
         return '오늘 이후 날짜는 생년월일로 입력할 수 없어요.';
       }
 
-      if (age < 14) {
-        return '가입 가능한 연령인지 확인해 주세요.';
+      if (age < 19) {
+        return '만 19세 이상만 가입할 수 있어요.';
       }
 
 
@@ -275,6 +334,8 @@ export function LoginScreen({ go }) {
     if (isSignup) {
       setIsSignup(false);
       setShowConsent(false);
+      // 카카오 가입 중 뒤로 가면 가입 방식 선택 화면으로 (signup으로 남으면 로그인이 /kakao/signup으로 가요)
+      if (kakaoMode === 'signup') setKakaoMode('choose');
     } else {
       setShowConsent(true);
     }
@@ -304,7 +365,11 @@ export function LoginScreen({ go }) {
 
     setLoading(true);
 
-    const endpoint = isSignup ? 'signup' : 'login';
+    const endpoint = kakaoMode === 'signup'
+      ? 'kakao/signup'
+      : kakaoMode === 'link'
+        ? 'kakao/link'
+        : isSignup ? 'signup' : 'login';
 
     const requestData = isSignup
       ? {
@@ -368,7 +433,7 @@ export function LoginScreen({ go }) {
       }
 
       // 회원가입 또는 로그인 성공 처리
-      if (isSignup) {
+      if (isSignup && kakaoMode !== 'signup') {
         setIsSignup(false);
         setPassword('');
         setTermsAgreed(false);
@@ -404,6 +469,11 @@ export function LoginScreen({ go }) {
   function renderButtons() {
     return (
       <>
+        {kakaoMode === 'link' && (
+          <p className="text-14 text-muted">
+            연결하면 카카오 회원번호를 저장해서, 다음부터 카카오로 바로 로그인할 수 있어요.
+          </p>
+        )}
         <Button
           type="submit"
           form="auth-form"
@@ -414,10 +484,57 @@ export function LoginScreen({ go }) {
             ? '처리 중...'
             : isSignup
               ? '회원가입'
-              : '로그인'}
+              : kakaoMode === 'link'
+                ? '카카오 계정 연결하기'
+                : '로그인'}
         </Button>
 
-        {!isSignup && (
+
+        {!kakaoMode && (
+          <>
+        <div className="flex items-center gap-3 py-2">
+          <div className="h-px flex-1 bg-gray-200" />
+          <span className="text-14 text-muted">또는</span>
+          <div className="h-px flex-1 bg-gray-200" />
+        </div>
+
+        <button
+          type="button"
+          disabled={loading || verifyBusy}
+          onClick={() => {
+            window.location.assign(`${API_URL}/kakao/start`);
+          }}
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-16 font-semibold disabled:opacity-50"
+          style={{ backgroundColor: '#FEE500', color: '#191919' }}
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M12 3C5.9 3 1 6.8 1 11.5c0 3 2 5.6 5 7.1l-1 3.4c-.1.4.3.7.6.5l4.2-2.8c.7.1 1.5.2 2.2.2 6.1 0 11-3.8 11-8.4S18.1 3 12 3Z" />
+          </svg>
+          {isSignup ? '카카오로 시작하기' : '카카오 로그인'}
+        </button>
+
+          </>
+        )}
+
+        {kakaoMode && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full"
+            disabled={loading || verifyBusy}
+            onClick={() => window.location.replace('/login')}
+          >
+            카카오 인증 취소
+          </Button>
+        )}
+
+        {!isSignup && !kakaoMode && (
           <Button
             type="button"
             variant="secondary"
@@ -438,6 +555,67 @@ export function LoginScreen({ go }) {
   };
 
 
+
+  // 카카오 인증 결과 및 가입 방식 선택
+  if (kakaoChecking || kakaoMode === 'choose') {
+    return (
+      <AppShell showTabs={false} showTopBar={false}>
+        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-5 py-12">
+          <Logo size={28} />
+
+          {kakaoChecking ? (
+            <p className="text-16">카카오 인증을 확인하고 있어요...</p>
+          ) : (
+            <>
+              <h1 className="text-28 font-bold">
+                카카오 인증이 완료되었어요!
+              </h1>
+
+              <p className="text-16 text-muted">
+                기존 PillyMate 계정이 있으신가요?
+              </p>
+
+              <Button
+                type="button"
+                className="w-full"
+                onClick={() => {
+                  setError('');
+                  setMessage('기존 이메일과 비밀번호를 입력해 주세요.');
+                  setKakaoMode('link');
+                  setIsSignup(false);
+                }}
+              >
+                기존 계정 연결하기
+              </Button>
+
+              <button
+                type="button"
+                className="w-full rounded-xl px-4 py-3 font-semibold"
+                style={{ backgroundColor: '#FEE500', color: '#191919' }}
+                onClick={() => {
+                  setError('');
+                  setKakaoMode('signup');
+                  setShowConsent(true);
+                }}
+              >
+                새로운 회원으로 가입하기
+              </button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full"
+                onClick={() => window.location.replace('/login')}
+              >
+                로그인 화면으로 돌아가기
+              </Button>
+            </>
+          )}
+        </div>
+      </AppShell>
+    );
+  }
+
   // 회원가입 전 필수 약관 동의 화면
   if (showConsent) {
     return (
@@ -449,6 +627,7 @@ export function LoginScreen({ go }) {
             title=""
             onBack={() => {
               setShowConsent(false);
+              if (kakaoMode === 'signup') setKakaoMode('choose');
               setTermsAgreed(false);
               setPrivacyAgreed(false);
             }}
@@ -521,7 +700,8 @@ export function LoginScreen({ go }) {
               <div className="mt-1 flex flex-col gap-3 rounded-lg bg-paper p-3 leading-relaxed">
                 <p>
                   수집 항목: 이메일, 비밀번호, 이름,
-                  생년월일, 휴대폰 번호, 성별(선택)
+                  생년월일, 휴대폰 번호, 성별(선택),
+                  카카오 회원번호(카카오 로그인 이용 시)
                 </p>
                 <p>
                   이용 목적: 회원 식별, 연령 확인,
@@ -557,6 +737,7 @@ export function LoginScreen({ go }) {
               className="w-full"
               onClick={() => {
                 setShowConsent(false);
+                setKakaoMode('');
                 setTermsAgreed(false);
                 setPrivacyAgreed(false);
               }}
