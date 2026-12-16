@@ -62,7 +62,7 @@ AI-1은 OCR 모듈을 넘기고 빠집니다. 이 문서만 보고 화면을 연
       "route": "ORAL", "dosage_form": "POWDER", "confidence": 1.0 },
     { "name": "세토펜현탁액", "insurance_code": "649806731",
       "dose_per_time": 5.0, "unit": "mL", "daily_count": null, "total_days": 3,
-      "as_needed": true, "max_daily_count": null, "usage": "필요시 (5)mL씩복용(사용)하세요",
+      "as_needed": true, "max_daily_count": 3, "usage": "필요시 (5)mL씩복용(사용)하세요",
       "route": "ORAL", "dosage_form": "SYRUP", "confidence": 1.0 }
   ]
 }
@@ -110,7 +110,7 @@ AI-1은 OCR 모듈을 넘기고 빠집니다. 이 문서만 보고 화면을 연
 | `daily_count` | int \| null | 하루 복용 횟수 | **`as_needed: true`면 항상 null** (명세 규칙) |
 | `total_days` | int \| null | 복용 일수 | 약봉투의 필요시 약·바르는 약은 null인 경우가 많음 |
 | `as_needed` | boolean | 필요할 때만 먹는 약인지 ("필요시", "열날 때") | 항상 true/false |
-| `max_daily_count` | int \| null | 필요시 약의 하루 최대 횟수 | **샘플 30장에서는 전부 null** (처방전에 "1일 최대 n회"가 거의 안 적힘). `as_needed: true`면 확정 때 필수(없으면 400) → **S-04에서 입력받아야 함** |
+| `max_daily_count` | int \| null | 필요시 약의 하루 최대 횟수 | `1일 최대 n회` 글자가 있으면 그 값, 처방전에 없으면 **처방전 1일 투여횟수를 옮긴 값**(2026-12-16부터, 이때는 `field_confidence.max_daily_count`가 0.79 이하라 '확인 필요'). 둘 다 없으면 null. `as_needed: true`면 확정 때 필수(없으면 400) → 비어 있으면 **S-04에서 입력받아야 함** |
 | `usage` | string \| null | 용법 문구 ("식후 30분", "필요시", "적당량") | 약봉투는 52개 중 21개만 있음 |
 | `route` | `"ORAL"` \| `"EXTERNAL"` \| null | 먹는 약 / 바르거나 넣거나 뿌리는 약 | 확정 때 필수. `EXTERNAL`이면 "한 번에 바를 양"을 숫자로 안내하지 않음 (NFR-SAFE-004) |
 | `dosage_form` | 11절 코드 \| null | `SYRUP`, `DRY_SYRUP`, `POWDER`, `TABLET`, `CAPSULE`, `OINTMENT`, `CREAM`, `EYE_DROP`, `SUPPOSITORY`, `ETC` | 확정 때 필수. 화면에는 한글로 바꿔 표시 (아래 표) |

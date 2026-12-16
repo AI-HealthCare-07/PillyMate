@@ -20,8 +20,10 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   total_days, usage} → 0~1 또는 None. 8개 키가 항상 있다. 그 칸을 만든 CLOVA 상자들의 최솟값이고(반올림 안 함),
   이름은 화면 이름(괄호·'/' 앞) 상자만, 용법은 기호만 있는 상자를 빼고 본다. 값이 없는 칸과 짐작한 단위는 None.
   약 한 줄 confidence(평균)와 판정은 그대로다.
-  처방전 용법에 '1일 최대 N회'가 있는데 필요시인지 모르는 약(needs_as_needed_check)은 daily_count·usage를
-  UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
+  처방전 용법에 '1일 최대 N회'나 증상 표현('가려울 때'·'복통시')이 있는데 필요시인지 모르는 약(needs_as_needed_check)은
+  daily_count·usage를 UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
+  처방전 필요시 약에 '1일 최대 N회'가 없으면 1일 투여횟수를 max_daily_count로 옮기고 그 칸을 같은 상한으로 낮춘다
+  (docs/discussions/OCR_6차_정답규칙과_OCR규칙_차이_2026-12-16.md 1번·5번).
   처방전 총량이 1회량×횟수×일수와 다르면 세 칸의 신뢰도만 TOTAL_AMOUNT_MISMATCH_CONFIDENCE(0.79) 이하로 낮춘다.
   약봉투는 같은 약의 영수증 숫자와 다르면 dose_per_time·daily_count·total_days를 RECEIPT_MISMATCH_CONFIDENCE(0.79)
   이하로 낮춘다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻이고, 값은 바꾸지 않는다 (bag_guide_receipt_comparison).
@@ -112,6 +114,13 @@ AS_NEEDED_PATTERN = re.compile(
 # '숨찰 때'는 같은 용법에 '1일 최대 N회'가 있을 때만 필요시다.
 # '흡입, 숨찰 때 추가 가능'(기존 rx_10)은 하루 정해 쓰고 숨찰 때 더 쓰는 약이라 필요시가 아니다.
 SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*찰\s*때")
+# 필요시일 수 있는 증상 표현 (값은 바꾸지 않고 S-04에서 묻는다, needs_as_needed_check).
+# 낱말 목록 대신 꼴로 본다: '가려울 때'·'속쓰릴 때'처럼 받침 ㄹ로 끝나는 말 + '때', '복통시'처럼 낱말 + '시'.
+# '즉시'(식후 즉시)·'취침 시'처럼 먹는 때를 뜻하는 '~시'는 뺀다. '잘 때'는 자기 전이라 뺀다.
+WHEN_PATTERN = re.compile(r"([가-힣])\s*때")
+CONDITION_SI_PATTERN = re.compile(r"([가-힣]+)\s*시(?![가-힣])")
+TIMING_BEFORE_SI = re.compile(r"(?:즉|취침|식사|기상|아침|점심|저녁|등원|등교|하원|하교|외출|필요)$")
+TIMING_BEFORE_TTAE = ("잘",)
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
 # 필요시 약의 복용 간격: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격' → 적힌 가장 짧은 간격.
 # 필요시 약의 복용 간격 문구: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격'.
@@ -314,13 +323,35 @@ def is_as_needed(usage):
     return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text))
 
 
-def needs_as_needed_check(usage):
-    """처방전 용법에 '1일 최대 N회'가 있는데 필요시 약으로 알아보지 못했는지. 그러면 S-04에서 묻는다.
+def has_rieul_final(syllable):
+    code = ord(syllable) - 0xAC00
+    return 0 <= code < 11172 and code % 28 == 8  # 받침 ㄹ
 
-    '1일 최대'는 필요시 약에 흔한 말이라(소아 3·5차 18개 모두 필요시) 정기약으로 단정하지 않는다.
-    낱말을 AS_NEEDED_PATTERN에 더하는 대신 묻는다: '속쓰릴 때'·'복통시'처럼 새 표현이 세트마다 나온다.
+
+def has_condition_expression(usage):
+    """'가려울 때'·'복통시'처럼 증상이 있을 때만 먹는다는 뜻일 수 있는 표현이 있는지 (꼴로만 본다).
+
+    '숨찰 때'는 따로 정한 규칙(is_as_needed: '1일 최대'와 함께일 때만 필요시)이 있어 여기서 보지 않는다.
+    '흡입, 숨찰 때 추가 가능'(기존 rx_10)은 매일 쓰는 흡입기라 묻지 않는다.
     """
-    return bool(MAX_DAILY_COUNT_PATTERN.search(usage or "")) and not is_as_needed(usage)
+    text = SHORT_OF_BREATH_PATTERN.sub(" ", usage or "")
+    for found in WHEN_PATTERN.finditer(text):
+        word = re.split(r"[\s,·()]", text[: found.end(1)])[-1]
+        if has_rieul_final(found.group(1)) and word not in TIMING_BEFORE_TTAE:
+            return True
+    return any(not TIMING_BEFORE_SI.search(found.group(1)) for found in CONDITION_SI_PATTERN.finditer(text))
+
+
+def needs_as_needed_check(usage):
+    """처방전 용법으로 필요시 약인지 확실하지 않은지. 그러면 값은 그대로 두고 S-04에서 묻는다.
+
+    - '1일 최대 N회'가 있다: 필요시 약에 흔한 말이라(소아 3·5차 18개 모두 필요시) 정기약으로 단정하지 않는다.
+    - 증상 표현('가려울 때'·'속쓰릴 때'·'복통시')이 있다: 처방전에는 '1일 최대'가 없는 경우가 많아(6차 rx6_17) 따로 본다.
+    낱말을 AS_NEEDED_PATTERN에 더하는 대신 묻는다: 새 표현이 세트마다 나온다.
+    """
+    if is_as_needed(usage):
+        return False
+    return bool(MAX_DAILY_COUNT_PATTERN.search(usage or "")) or has_condition_expression(usage)
 
 
 def capped_confidence(value, limit):
@@ -488,6 +519,13 @@ def format_prescription_medication(drug):
     if needs_as_needed_check(usage):
         for key in ("daily_count", "usage"):
             read_confidence[key] = capped_confidence(read_confidence[key], UNSURE_AS_NEEDED_CONFIDENCE)
+    as_needed = is_as_needed(usage)
+    max_daily_count = find_max_daily_count(usage)
+    if as_needed and max_daily_count is None and to_int(drug.get("1일투여횟수")) is not None:
+        # 처방전에 '1일 최대 N회'가 없으면 1일 투여횟수를 하루 최대 횟수로 옮긴다(필요시 약은 daily_count를 비우므로
+        # 옮기지 않으면 처방전 숫자가 사라진다). 처방한 횟수가 '최대'인지는 확실하지 않아 S-04에서 묻는다.
+        max_daily_count = to_int(drug.get("1일투여횟수"))
+        read_confidence["max_daily_count"] = capped_confidence(cells.get("1일투여횟수"), UNSURE_AS_NEEDED_CONFIDENCE)
     medication = build_medication(
         name=name,
         insurance_code=insurance_code,
@@ -495,12 +533,12 @@ def format_prescription_medication(drug):
         unit_and_source=unit_and_source,
         daily_count=drug.get("1일투여횟수"),
         total_days=drug.get("총투약일수"),
-        as_needed=is_as_needed(usage),
+        as_needed=as_needed,
         usage=usage,
         dosage_form=dosage_form,
         route=infer_route(dosage_form, form_name, usage),
         confidence=drug.get("신뢰도"),
-        max_daily_count=find_max_daily_count(usage),
+        max_daily_count=max_daily_count,
         read_confidence=read_confidence,
     )
     # 화면용 name은 '(아세트아미노펜)' 같은 성분을 떼므로 원래 이름을 따로 남긴다 (가이드의 성분 찾기·알레르기 확인용).

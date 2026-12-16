@@ -403,10 +403,11 @@ def test_correct_spelling_of_respule_is_external_inhaler():
     [
         ("->발열시 6시간 간격, 1일 최대 4회", 4, True, None, 4),
         ("->발열·통증시 복용, 1일 최대 3회", 3, True, None, 3),
-        ("발열시 복용", 4, True, None, None),  # 최대 횟수가 없어도 열이 날 때만 먹는 약
-        ("열날시 복용", 4, True, None, None),  # '열 날 때'와 같은 뜻
-        ("열 날 시 복용", 4, True, None, None),
-        ("통증시 복용", 4, True, None, None),
+        # 최대 횟수가 없어도 열이 날 때만 먹는 약. 처방전 1일 투여횟수를 최대 횟수로 옮긴다(아래 test_prescription_count_moves_to_max)
+        ("발열시 복용", 4, True, None, 4),
+        ("열날시 복용", 4, True, None, 4),  # '열 날 때'와 같은 뜻
+        ("열 날 시 복용", 4, True, None, 4),
+        ("통증시 복용", 4, True, None, 4),
         ("->숨찰 때 2회 흡입, 1일 최대 4회", 4, True, None, 4),
         # 하루 4회 정해 쓰고 숨찰 때 더 쓰는 흡입기 (기존 rx_10). '숨찰 때'는 최대 횟수가 함께 있을 때만 필요시다.
         ("흡입, 숨찰 때 추가 가능", 4, False, 4, None),
@@ -511,6 +512,39 @@ def test_regular_drug_without_max_is_not_asked(usage, daily_count):
     assert medication["as_needed"] is False
     assert medication["field_confidence"]["daily_count"] == 0.98
     assert medication["field_confidence"]["usage"] == READ_USAGE
+
+
+def test_prescription_count_moves_to_max_and_is_asked():
+    """처방전에 '1일 최대'가 없는 필요시 약: 1일 투여횟수를 최대 횟수로 옮기고 그 칸을 묻는다 (6차 협의안 1번)."""
+    medication = format_prescription_medication(prescription_drug("발열 시 4시간 이상 간격", 3))
+
+    assert (medication["as_needed"], medication["daily_count"], medication["max_daily_count"]) == (True, None, 3)
+    assert medication["field_confidence"]["max_daily_count"] <= 0.79
+    assert medication["confidence"] == 0.98  # 약 한 줄 신뢰도는 그대로
+
+
+def test_printed_max_is_kept_over_count():
+    medication = format_prescription_medication(prescription_drug("발열시 6시간 간격, 1일 최대 4회", 3))
+
+    assert medication["max_daily_count"] == 4
+    assert medication["field_confidence"]["max_daily_count"] > 0.79
+
+
+@pytest.mark.parametrize("usage", ["가려울 때, 식후", "속쓰릴 때", "복통시 복용", "기침할 때", "설사 시"])
+def test_condition_expression_is_asked_but_values_kept(usage):
+    """목록에 없는 증상 표현은 필요시로 바꾸지 않고 묻는다 (6차 협의안 5번, rx6_17 '가려울 때')."""
+    medication = format_prescription_medication(prescription_drug(usage, 3))
+
+    assert (medication["as_needed"], medication["daily_count"]) == (False, 3)
+    assert medication["field_confidence"]["daily_count"] <= 0.79
+    assert medication["field_confidence"]["usage"] <= 0.79
+
+
+@pytest.mark.parametrize("usage", ["식후 즉시", "취침 시", "잘 때 1정", "아침·저녁 식후", "6시간 간격"])
+def test_timing_expression_is_not_asked(usage):
+    medication = format_prescription_medication(prescription_drug(usage, 2))
+
+    assert medication["field_confidence"]["daily_count"] == 0.98
 
 
 def test_bedtime_with_max_is_asked_but_values_kept():
