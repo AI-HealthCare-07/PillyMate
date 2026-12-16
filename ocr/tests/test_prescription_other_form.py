@@ -8,8 +8,11 @@ from pathlib import Path
 import pytest
 
 from ocr import prescription_parser
+from ocr.ocr_confidence_policy import judge_ocr_confidence
+from ocr.ocr_pipeline import build_result_from_fields
 from ocr.personal_info_masking import DUMMY_PATIENT_NAME, DUMMY_RESIDENT_NUMBER, RESIDENT_NUMBER
 from ocr.text_layout_utils import build_rows, to_boxes
+from ocr.tools.check_parser_accuracy import compare_result
 
 TESTS_DIR = Path(__file__).resolve().parent
 RESPONSES = TESTS_DIR / "clova_responses_other_form"
@@ -20,6 +23,10 @@ CODES = {
 USAGES = {
     "rx6_01_photo": ["아침·저녁 식후", "아침·저녁 식후, 물 충분히"],
     "rx6_02_scan": ["아침 식후·취침 전", "식전 30분", "식후 1시간, 씹어서"],
+}
+VALUES = {
+    "rx6_01_photo": [(10.0, "mL", 2, 14), (1.0, "정", 2, 14)],
+    "rx6_02_scan": [(1.0, "정", 2, 14), (1.0, "정", 3, 14), (1.0, "정", 3, 14)],
 }
 
 
@@ -53,18 +60,23 @@ def test_header_name_variants(name, old, new):
     assert [d["코드"] for d in drugs] == CODES[name]
 
 
-@pytest.mark.parametrize("name", CODES)
-def test_split_total_header_keeps_total_out_of_usage(name):
-    fields = load_fields(name)
-    index = next(i for i, f in enumerate(fields) if f["inferText"] == "총량")
+def split_box(fields, old, first, second):
+    index = next(i for i, f in enumerate(fields) if f["inferText"] == old)
     left, right = fields[index], deepcopy(fields[index])
-    left["inferText"], right["inferText"] = "총", "량"
+    left["inferText"], right["inferText"] = first, second
     left["lineBreak"] = False
     left_points = left["boundingPoly"]["vertices"]
     right_points = right["boundingPoly"]["vertices"]
     for a, b in ((0, 1), (3, 2)):
         left_points[b]["x"] = right_points[a]["x"] = (left_points[a]["x"] + right_points[b]["x"]) / 2
     fields.insert(index + 1, right)
+    return index
+
+
+@pytest.mark.parametrize("name", CODES)
+def test_split_total_header_keeps_total_out_of_usage(name):
+    fields = load_fields(name)
+    index = split_box(fields, "총량", "총", "량")
 
     drugs = prescription_parser.parse(fields)["처방의약품"]
     assert [d["용법"] for d in drugs] == USAGES[name]
@@ -125,3 +137,58 @@ def test_no_patient_info_in_saved_responses(name):
     text = (RESPONSES / f"{name}.json").read_text(encoding="utf-8")
     assert set(RESIDENT_NUMBER.findall(text)) <= {DUMMY_RESIDENT_NUMBER}
     assert DUMMY_PATIENT_NAME in text
+
+
+@pytest.mark.parametrize(
+    ("text", "column", "expected"),
+    [
+        ("10mL", "1회투약량", ("10", "mL")),
+        ("0.5T", "1회투약량", ("0.5", "T")),
+        ("2회", "1일투여횟수", ("2", "회")),
+        ("14일", "총투약일수", ("14", "일")),
+        ("5", "1회투약량", ("5", None)),
+        ("1P", "1회투약량", ("1P", None)),
+        ("500mg", "1회투약량", ("500mg", None)),
+        ("2회", "총투약일수", ("2회", None)),
+    ],
+)
+def test_split_unit(text, column, expected):
+    assert prescription_parser.split_unit(text, column) == expected
+
+
+@pytest.mark.parametrize("name", VALUES)
+def test_reads_amounts_and_units(name):
+    result = build_result_from_fields(load_fields(name), "PRESCRIPTION")
+    meds = result["medications"]
+    assert [(m["dose_per_time"], m["unit"], m["daily_count"], m["total_days"]) for m in meds] == VALUES[name]
+    assert {m["unit_source"] for m in meds} == {"read"}
+    assert all(m["field_confidence"]["unit"] == m["field_confidence"]["dose_per_time"] for m in meds)
+    assert judge_ocr_confidence(result)["level"] == "OK"
+
+
+@pytest.mark.parametrize("name", VALUES)
+def test_other_form_matches_expected_result_exactly(name):
+    expected = json.loads((TESTS_DIR / "expected_results_other_form" / f"{name}.json").read_text(encoding="utf-8"))
+    result = build_result_from_fields(load_fields(name), "PRESCRIPTION")
+    assert not [(field, a, e) for field, ok, a, e in compare_result(result, expected) if not ok]
+
+
+def test_separate_unit_box_falls_back_to_inferred():
+    fields = load_fields("rx6_01_photo")
+    split_box(fields, "10mL", "10", "mL")
+    med = build_result_from_fields(fields, "PRESCRIPTION")["medications"][0]
+    assert (med["dose_per_time"], med["unit"], med["unit_source"]) == (10.0, "mL", "inferred")
+    assert med["field_confidence"]["unit"] is None
+
+
+def test_unknown_unit_leaves_dose_empty():
+    fields = replace_text(load_fields("rx6_02_scan"), "1T", "1P")
+    med = build_result_from_fields(fields, "PRESCRIPTION")["medications"][0]
+    assert med["dose_per_time"] is None
+
+
+@pytest.mark.parametrize(("suffix", "unit"), [("Tab", "정"), ("C", "캡슐"), ("CAP", "캡슐"), ("G", "g")])
+def test_dose_unit_ignores_case(suffix, unit):
+    fields = replace_text(load_fields("rx6_02_scan"), "1T", f"1{suffix}")
+    med = build_result_from_fields(fields, "PRESCRIPTION")["medications"][0]
+    assert (med["dose_per_time"], med["unit"], med["unit_source"]) == (1.0, unit, "read")

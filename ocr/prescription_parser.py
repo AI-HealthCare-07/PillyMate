@@ -25,6 +25,8 @@ NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 # 1회투약량은 소수가 잘렸을 수 있어('4.2' → '4.') 그대로 NUMBER만 받는다(못 읽으면 S-04 '비어 있음').
 WHOLE_NUMBER_WITH_DOT = re.compile(r"^(\d+)\.$")
 WHOLE_NUMBER_COLUMNS = ("1일투여횟수", "총투약일수")
+DOSE_UNITS = ("ml", "mℓ", "cc", "g", "t", "tab", "정", "c", "cap", "캡슐", "포", "방울", "개")
+CELL_UNITS = {"1회투약량": DOSE_UNITS, "총량": DOSE_UNITS, "1일투여횟수": ("회",), "총투약일수": ("일",)}
 NAME = re.compile(r"^[가-힣]{2,5}$")
 CHECK_MARKS = {"V", "v", "√", "✓", "✔"}
 
@@ -210,6 +212,26 @@ def number_text(text, column):
     return None
 
 
+def split_unit(text: str, column: str) -> tuple[str, str | None]:
+    """'500mg'의 끝 글자 'g'만 떼지 않도록 단위 앞이 온전한 숫자인지 확인한다."""
+    lowered = text.lower()
+    for unit in CELL_UNITS.get(column, ()):
+        if lowered.endswith(unit) and (number := number_text(text[: -len(unit)], column)):
+            return number, text[-len(unit) :]
+    return text, None
+
+
+def numeric_cell(boxes, column, header, half_width):
+    """숫자 칸에서 한 상자에 함께 적힌 값·단위와 그 신뢰도를 읽는다."""
+    for box in boxes:
+        if abs(box.cx - header.cx) >= half_width:
+            continue
+        text, unit = split_unit(box.text, column)
+        if number := number_text(text, column):
+            return to_number(number), unit, box.confidence
+    return None, None, None
+
+
 HEADER_PATTERNS = {
     "1회투약량": re.compile(r"(?:1회)?(?:투약|투여|복용)량"),
     "1일투여횟수": re.compile(r"(?:1일)?(?:투약|투여|복용)?횟수"),
@@ -310,12 +332,9 @@ def drugs(rows):
             # 칸별 신뢰도 (formatter의 field_confidence). 코드와 이름이 한 상자에 붙어 읽혔으면 두 칸이 그 상자 값을 같이 쓴다.
             field_confidence = {"코드": box.confidence}
             for key, header in numeric.items():
-                value = next(
-                    (b for b in rest if number_text(b.text, key) and abs(b.cx - header.cx) < half_width),
-                    None,
-                )
-                item[key] = to_number(number_text(value.text, key)) if value else None
-                field_confidence[key] = value.confidence if value else None
+                item[key], unit, field_confidence[key] = numeric_cell(rest, key, header, half_width)
+                if key == "1회투약량":
+                    item["단위"] = unit
             usage_boxes = [b for b in rest if b.x0 >= usage_from]
             item["용법"] = " ".join(b.text for b in usage_boxes) or None
             item["신뢰도"] = average_confidence([box, *rest])

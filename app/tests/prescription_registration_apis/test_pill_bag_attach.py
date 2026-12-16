@@ -147,6 +147,14 @@ def test_regular_medicine_does_not_take_max_daily_count_from_bag():
     assert fill_plan(as_needed, {**bag, "name": "세토펜현탁액"})["max_daily_count"] == 3
 
 
+def test_read_prescription_unit_is_not_overwritten():
+    snapshot = {"unit": "정", "unit_source": "read"}
+    med = Medication(name="마그밀정", unit="정", ocr_value_snapshot=snapshot)
+    bag = {"name": "마그밀정", "unit": "포", "unit_source": "read"}
+    assert "unit" not in fill_plan(med, bag)
+    assert "unit" in mismatched_fields(snapshot, bag)
+
+
 def test_mismatch_reason_reads_naturally():
     assert mismatch_reason(["dose_per_time"]) == "처방전과 약봉투의 1회 용량이 달라요"
     assert mismatch_reason(["daily_count", "total_days"]) == "처방전과 약봉투의 하루 횟수·일수가 달라요"
