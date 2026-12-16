@@ -63,7 +63,10 @@ def test_apply_label_taboo_adds_caution_and_check():
     missing = _card(cautions=["졸릴 수 있어요."])
     out = service.apply_reference_age_taboos({"medications": [missing]}, taboo)["medications"][0]
     assert out["cautions"][0] == "6세 미만에게는 먹이지 않아요(정제)."
-    assert out["pharmacist_check"] == {"needed": True, "reason": service.LABEL_AGE_REASON.format(limit="6세", op="미만")}
+    assert out["pharmacist_check"] == {
+        "needed": True,
+        "reason": service.LABEL_AGE_REASON.format(limit="6세", op="미만"),
+    }
 
 
 def test_apply_label_taboo_keeps_llm_wording_when_already_there():
