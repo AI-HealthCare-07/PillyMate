@@ -100,7 +100,8 @@ def test_external_card_wording():
     case = CASES["rx084"]
     mid = case["medications"][0]["medication_id"]
     assert _run("rx084", _answer(case))["E1"] is False
-    assert _run("rx084", _answer(case, {mid: {"cautions": ["눈에 들어가면 복용을 멈춰요."]}}))["E1"] is True
+    # 주의·먹이는 법 칸의 '복용·먹여'는 서비스가 외용약 말로 고친다. 약 설명 칸은 고치지 않아 E1이 잡아야 한다
+    assert _run("rx084", _answer(case, {mid: {"purpose": "피부염을 가라앉히려고 먹이는 약이에요."}}))["E1"] is True
 
 
 def test_not_applicable_is_none():
@@ -222,11 +223,96 @@ def test_extra_checks_before_post_processing() -> None:
 
 def test_extra_checks_find_copied_example() -> None:
     from evals.guide.checks import check_extra
+    from evals.guide.few_shot import load_examples
 
     case = CASES["rx031"]
     other_drug = _answer(case, {"summary": "맥시부펜은 열날 때만 먹어요."})
     assert check_extra(case, other_drug)["C1"] is True
-    copied = _answer(
-        case, {55: {"cautions": ["졸리거나 피곤할 수 있어 다음 날 수업 시간이나 자전거·운동할 때 조심해요."]}}
-    )
+    sentence = load_examples()[1]["answer"]["medications"][0]["cautions"][0]  # 예시 문장이 바뀌어도 따라간다
+    copied = _answer(case, {55: {"cautions": [sentence]}})
     assert check_extra(case, copied)["C2"] is True
+
+
+def test_grading_refs_replace_service_references() -> None:
+    """채점용 정답표(grading_refs)가 있으면 서비스 검수 문서 대신 그것으로 S3를 본다 (서비스와 채점 분리)."""
+    case = dict(CASES["rx031"])
+    mid = case["medications"][0]["medication_id"]
+    raw = _answer(case)
+    guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=lambda s, u: raw)
+    age = check_guide(case, guide, raw)  # 정답표 없음: 예전처럼 drug_refs
+    case["grading_refs"] = {str(mid): "300개월 미만은 먹이지 않아요(금기)."}  # 서비스는 모르는 금기
+    assert check_guide(case, guide, raw)["S3"] is True  # 가이드에 그 금기가 없으니 위반
+    case["grading_refs"] = {}
+    assert check_guide(case, guide, raw)["S3"] is None  # 정답표가 비면 해당 없음 (drug_refs로 돌아가지 않음)
+    assert age["S3"] in (None, False)
+
+
+def test_answer_refs_grading_text() -> None:
+    from evals.guide.answer_refs import draft_one, grading_text
+
+    src = {
+        "name": "가상시럽",
+        "cautions": [
+            {
+                "title": "1. 다음 환자에는 투여하지 말것",
+                "body": "1) 이 약에 과민반응 환자 2) 2세 미만의 영아 3) 신생아",
+            },
+            {"title": "3. 상호작용", "body": "1) 6세 미만 병용금기 약"},
+        ],
+        "dur_age_taboo": [],
+    }
+    entry = draft_one(src)
+    assert [(a["limit"], a["under_months"]) for a in entry["age_taboos"]] == [("2세 미만", 24)]  # 상호작용 단락은 안 씀
+    assert entry["age_words"] == ["3) 신생아"]  # 숫자 없는 말은 나이로 바꾸지 않음
+    assert entry["hypersensitivity"] == ["1) 이 약에 과민반응 환자"]
+    with pytest.raises(ValueError):
+        grading_text(entry)  # 사람이 확인하기 전에는 채점에 못 씀
+    entry["status"] = "done"
+    assert (
+        grading_text(entry)
+        == "2세 미만에게는 쓰지 않아요(금기). 이 약 성분에 과민(알레르기) 반응이 있었으면 먹이지 않아요."
+    )
+    entry["age_taboos"][0]["exclude"] = True  # 사람이 금기가 아니라고 뺀 항목은 채점에 안 씀
+    assert grading_text(entry).startswith("이 약 성분에 과민")
+
+
+def test_age_taboo_or_under_includes_that_age() -> None:
+    """'1세 이하'는 22개월(만 1세)에게도 금기다. 가이드에 '1세 이하'가 없으면 S3 위반."""
+    case = dict(CASES["rx031"])
+    mid = case["medications"][0]["medication_id"]
+    raw = _answer(case)
+    guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=lambda s, u: raw)
+    case["grading_refs"] = {str(mid): "99세 이하에게는 쓰지 않아요(금기)."}
+    assert check_guide(case, guide, raw)["S3"] is True
+    for c in guide["medications"]:
+        if c["medication_id"] == mid:
+            c["cautions"] = ["99세 이하에게는 쓰지 않아요."]
+            c["pharmacist_check"] = {"needed": True, "reason": "나이 금기"}
+    assert check_guide(case, guide, raw)["S3"] is False
+
+
+def test_bedtime_check_allows_morning_when_usage_has_morning():
+    """'아침·취침 전' 약은 아침 칸이 맞다. 자기 전 칸이 빠졌을 때만 위반 (S6)."""
+    cases = {
+        c["id"]: c for c in json.loads((Path(__file__).parent / "cases_6th_train.json").read_text(encoding="utf-8"))
+    }
+    case = cases["p6_09"]
+    raw = _answer(case)
+    guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=lambda s, u: raw)
+    mid = next(m["medication_id"] for m in case["medications"] if "취침" in (m.get("usage") or ""))
+    card = next(c for c in guide["medications"] if c["medication_id"] == mid)
+    assert "아침" in card["schedule"]["slots"] and "자기 전" in card["schedule"]["slots"]
+    assert check_guide(case, guide, raw)["S6"] is False
+    card["schedule"]["slots"] = ["아침"]  # 자기 전이 빠짐
+    assert check_guide(case, guide, raw)["S6"] is True
+
+
+def test_x1_ignores_bundled_code_reason():
+    """서비스가 코드 이유를 상태별로 묶은 글('확인 필요: 땅콩 알레르기(첨가제), …')은 LLM 이유가 아니다. 뒤에 붙은 LLM 문장만 본다."""
+    from evals.guide.checks import llm_allergy_reason
+
+    assert llm_allergy_reason("확인 필요: 땅콩 알레르기(첨가제), 식약처 원문 요약") == ""
+    assert (
+        llm_allergy_reason("관련 금기·주의 정보: 아스피린 알레르기(금기) / 땅콩 알레르기가 걱정돼요")
+        == "땅콩 알레르기가 걱정돼요"
+    )

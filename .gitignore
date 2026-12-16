@@ -23,7 +23,13 @@ node_modules/
 
 # 챗봇 RAG 벡터 DB(Chroma)와 임베딩 모델 캐시 (app/services/chat/vector_store.py)
 .chroma/
+.chroma-guide-compare/
 .cache/
 
 # 개인 소장 문서 (공개하지 않음)
 docs/private/
+
+# DUR 병용금기 표 (공공누리 제2유형: 상업적 이용금지). 라이선스 확인 전에는 Git에 넣지 않는다 (scripts/build_dur_combination.py로 만든다)
+app/data/dur_combination.json.gz
+app/data/dur_combination.manifest.json
+evals/chat/results/

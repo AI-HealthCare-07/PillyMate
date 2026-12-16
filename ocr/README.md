@@ -93,7 +93,7 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 - 코드 없이 이름만으로는 2개 차이를 고치지 않습니다(정상 이름 `토브렉스점안액`과 다른 약 `토브라덱스점안액`이 2개 차이).
 - 처방전은 보험코드가 사전에 있으면 그 품목과 먼저 비교합니다. 코드 품목과 상표가 3개 이상 다르면 고치지 않습니다.
 - 읽은 이름이 함량 숫자·단위를 빼면 이미 사전에 있는 약이면 상표(R1·R4)를 바꾸지 않습니다. 보험코드를 잘못 읽어 다른 품목을 가리킬 때를 막습니다(`토브렉스점안액` + 숫자 하나 틀린 코드 `653603001` = 토브라덱스 → 그대로).
-- 제형·경로·단위는 **고친 이름으로** 정합니다(토브렉스 `점인액` → 고친 뒤 `EYE_DROP`). `name_on_prescription`은 처방전 원래 글자 그대로입니다.
+- 제형·경로와 직접 읽지 못한 단위는 **고친 이름으로** 정합니다(토브렉스 `점인액` → 고친 뒤 `EYE_DROP`). `name_on_prescription`은 처방전 원래 글자 그대로입니다.
 - 3차 세트 50장 결과: 5개 고침(모두 정답과 같음), 잘못 고침 0개. 자세한 표는 `docs/experiments/처방전_약봉투_가이드_차이_2026-11-30/` M3 13절.
 - `name_before_correction`은 명세 7절에 없는 칸입니다. BE-2 코드는 이 칸을 DB 컬럼에 넣지 않고 `ocr_value_snapshot`에만 남깁니다(수정 필요 없음).
 
@@ -105,7 +105,7 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 | 칸 | 값 | 백엔드에서 |
 | --- | --- | --- |
 | `confidence_before_correction` | 이름 보정으로 0.79로 낮추기 **전** 신뢰도. 안 고쳤으면 `confidence`와 같음. 영수증 표 상한(0.59)은 건 뒤의 값 | `low_confidence_of()` — 이름만 고친 약의 칸 경고를 원래 신뢰도로 판단 |
-| `unit_source` | `read`(약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작) · `null`(단위 없음). **처방전은 단위 칸이 없어 항상 `inferred`** | API `unit_inferred` |
+| `unit_source` | `read`(처방전 1회량과 같은 상자 또는 약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작) · `null`(단위 없음) | API `unit_inferred` |
 | `name_correction` | 고쳤을 때만 `{rules, code_checked, code_confirmed, matched_items}`. 안 고쳤으면 `null` | 아직 읽지 않음(보정 당시 근거로 확인 단계를 고정하는 데 쓸 예정) |
 | `field_confidence` | 칸별 신뢰도 8개 키(아래). 0~1 또는 `null` | `field_checks()` → API `low_fields`(0.8 미만 칸만 확인 필요), `code_is_reliable()` |
 
@@ -133,12 +133,16 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 
 - **8개 키가 항상 있습니다.** 특히 `insurance_code`가 빠지면 백엔드 `code_is_reliable()`이 처방전 보험코드를 모두 믿지 않습니다. 약봉투는 코드가 없어 `null`.
 - 값은 그 칸을 만든 CLOVA 상자들의 **최솟값**입니다(평균이면 낮은 숫자 상자가 긴 글자에 묻힘). 반올림하지 않습니다(0.795가 0.8로 올라가 경고가 빠지지 않게).
+- 처방전 총량이 1회 양×횟수×일수와 다르면 세 칸의 신뢰도만 0.79 이하로 낮춥니다. 빈 칸이 있거나 차이가 1% 이내이거나 곱을 정수로 올린 총량이면 그대로 둡니다.
+- 처방전 1회량에 모르는 단위나 함량이 붙어 있으면(`1P`·`500mg`) 숫자만 떼지 않고 `dose_per_time`을 `null`로 둡니다.
+- 약봉투는 같은 약의 영수증 숫자와 다르면 1회 양·횟수·일수 칸을 0.79 이하로 낮춥니다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻입니다. 값은 바꾸지 않습니다(`bag_guide_receipt_comparison.py`).
+- 약봉투 1회 양을 일부만 읽었거나(`1/2정`·`0,25정`·`0 25정`·`4.mL`) 번호와 구분하기 어려우면(`1. 2정`) 값은 그대로 두고 `dose_per_time` 칸의 신뢰도만 0.79 이하로 낮춥니다.
 
 | 칸 | 어느 상자를 보는지 |
 | --- | --- |
 | `insurance_code`·`dose_per_time`·`daily_count`·`total_days` | 처방전·영수증 표: 그 열에서 고른 숫자 상자. 약봉투 복약안내: `4.2mL씩 3회 5일분`에서 그 숫자가 나온 상자 |
 | `name` | 화면에 보이는 이름(괄호·`/` 앞)을 만든 상자만. 괄호 속 성분·포장 표기 상자는 빼고 봅니다 |
-| `unit` | 약봉투 단위 칸을 직접 읽었을 때(`unit_source: "read"`)만 그 상자. 짐작한 단위는 `null` |
+| `unit` | 직접 읽었을 때(`unit_source: "read"`)만 처방전 1회량 상자 또는 약봉투 단위 상자의 신뢰도. 짐작한 단위는 `null` |
 | `usage` | 기호만 있는 상자(`->`, `·`, `:`)는 빼고. 약봉투 용법은 그 약 카드에서 읽은 글자(`적당량`·`필요시`·간격 문구)를 만든 상자들의 최솟값. 맨 아래 `☑식후 30분` 체크 칸은 넣지 않아서(체크 상자 신뢰도가 낮게 나와 봉투의 약 전부가 경고됨), **체크 칸 글자만으로 만든 용법은 `null`** |
 | `max_daily_count` | `1일 최대 N회` 글자를 만든 상자들(처방전 용법, 약봉투 복용법·주의사항) |
 
@@ -219,10 +223,12 @@ uv run --env-file ~/ocr/.env python -m ocr.tools.save_clova_responses --source-t
 
 ```bash
 uv run python -m ocr.tools.check_parser_accuracy --details
+uv run python -m ocr.tools.check_parser_accuracy --all-sets  # 기존·3차·5차·2차 약봉투·다른 양식 처방전
 ```
 
 저장한 응답을 정리한 결과를 `tests/expected_results/`의 정답과 비교해 항목별 정확도를 보여 줍니다.
-응답을 저장하고 나면 `uv run pytest ocr`도 사진별로 정답과 비교합니다.
+응답을 저장하고 나면 `uv run pytest ocr`도 사진별로 정답과 비교합니다. 2차 약봉투 20장은 알려진 틀린 칸 목록(`BAG_2ND_KNOWN_WRONG`)과 같은지 봅니다.
+다른 양식 처방전 2장(`clova_responses_other_form/`)은 `expected_results_other_form/`의 정답과 정확히 비교합니다.
 
 > `expected_results/`는 `~/ocr`의 `*_OCR결과.md`(기존 파서 결과)를 명세 형식으로 옮긴 뒤,
 > 사진과 대조해 틀린 값(rx_14 질병분류기호, 약 이름 OCR 오타 8개)을 고친 것입니다.
@@ -231,7 +237,7 @@ uv run python -m ocr.tools.check_parser_accuracy --details
 2026-11-24 샘플 30장 기준 결과: 약 이름을 뺀 모든 항목 100%,
 약 이름은 처방전 45/52(86.5%)·약봉투 51/52(98.1%). 2026-11-30 오타 교정 후 처방전 48/52(92.3%)·약봉투 52/52(100%). 틀린 이름은 모두 CLOVA가 글자 한두 개를 잘못 읽은 경우입니다
 (`밀리그램 → 밀리그림`, `사카로마이세스 → 사카로아이세스`, `돔페리돈 → 동페리돈`, `건조시럽 → 건조사립` 등).
-`uv run pytest ocr`는 이런 이름 오타(유사도 85% 이상)는 통과시키고 나머지 항목은 정확히 비교합니다.
+`uv run pytest ocr`는 이런 이름 오타(유사도 85% 이상)는 통과시키고 나머지 항목은 정확히 비교합니다. 2차 약봉투는 이름도 정확히 비교합니다.
 
 ## 파일 구성
 
@@ -242,8 +248,9 @@ uv run python -m ocr.tools.check_parser_accuracy --details
 | `clova_ocr_client.py` | CLOVA OCR(General V2) 동기 호출, 타임아웃, 오류 변환 |
 | `ocr_exceptions.py` | `OcrError`와 하위 예외 |
 | `text_layout_utils.py` | 기울기 보정, 좌표로 행 묶기, 신뢰도 평균 |
-| `prescription_parser.py` | 처방전 양식 → 항목(한글 키) |
+| `prescription_parser.py` | 처방전 양식 → 항목(한글 키). 약 표 머리글을 찾는 방법은 [다른 양식 처방전 문서](../docs/experiments/OCR_다른양식_처방전_약표_머리글_인식_개선_2026-12-16.md) |
 | `medicine_bag_parser.py` | 약봉투(영수증 + 복약안내) → 항목(한글 키) |
+| `bag_guide_receipt_comparison.py` | 약봉투 복약안내와 영수증의 숫자가 다른 칸 찾기 (한쪽을 잘못 읽었는지 확인용) |
 | `personal_info_masking.py` | 테스트용 CLOVA 응답을 저장할 때(`tools/save_clova_responses.py`) 이름·주민등록번호 등을 가림 |
 | `ocr_result_formatter.py` | 한글 키 → 명세 snake_case, 제형·경로·단위 추정 |
 | `tools/` | AI-1용 명령줄 도구 (위 테스트 방법 2~4) |

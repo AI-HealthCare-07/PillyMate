@@ -4,7 +4,10 @@
 조용한 오류 = 값이 있는데 틀렸고, 화면이 확인을 묻지 않는 칸 (5차 rx5_21 알마겔: 필요시 약을 하루 3번으로 확신).
 """
 
-from ocr.tools.check_parser_accuracy import classify_wrong
+import re
+
+from ocr.personal_info_masking import DUMMY_PATIENT_NAME, DUMMY_RESIDENT_NUMBER, PHONE_NUMBER, RESIDENT_NUMBER
+from ocr.tools.check_parser_accuracy import TESTS_DIR, classify_wrong, main
 
 READ = 0.95
 
@@ -116,3 +119,20 @@ def test_missing_medication_counts_as_empty():
     wrong = classify_wrong(actual, expected)
 
     assert wrong and {w.kind for w in wrong} == {"empty"}
+
+
+def test_all_sets_option_includes_second_bag_set(capsys):
+    assert main(["--all-sets"]) == 0
+    second_bag_output = capsys.readouterr().out.split("2차 약봉투")[1]
+    assert re.search(r"정리 성공\s+20/20", second_bag_output)
+
+
+def test_second_bag_set_has_twenty_answers_and_masks_name_resident_number_and_phone():
+    responses = sorted((TESTS_DIR / "clova_responses_bag_2nd").glob("*.json"))
+    assert len(responses) == 20
+    for path in responses:
+        assert (TESTS_DIR / "expected_results_bag_2nd" / path.name).exists()
+        saved = path.read_text(encoding="utf-8")
+        assert saved.count(DUMMY_PATIENT_NAME) == 2  # 환자 이름은 영수증과 복약안내에 한 번씩 있다
+        assert set(RESIDENT_NUMBER.findall(saved)) <= {DUMMY_RESIDENT_NUMBER}
+        assert not PHONE_NUMBER.search(saved)

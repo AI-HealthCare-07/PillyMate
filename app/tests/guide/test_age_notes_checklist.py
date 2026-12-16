@@ -205,7 +205,7 @@ def test_new_common_sentences_have_kdca_sources():
     for it in items:
         src = COMMON["sources"][it["source"]]
         assert src["url"].startswith("https://health.kdca.go.kr/"), it["id"]
-        assert it["needs_review"] is True  # 의료진 검수 전
+        assert it["needs_review"] is True  # 원문과 문장을 맞춰 보기 전 (#115)
 
 
 @pytest.mark.parametrize(("birth", "infant"), [("2026-11-01", True), ("2026-01-10", True), ("2025-11-01", False)])
@@ -274,7 +274,7 @@ def _daycare_section(guide: dict[str, Any]) -> dict[str, Any]:
         ("2013-06-01", "등교·외출", "학교", "어린이집"),  # 13세
     ],
 )
-@pytest.mark.parametrize("diagnosis", ["감기", "결막염"])
+@pytest.mark.parametrize("diagnosis", ["감기", "결막염", "장염", "수족구"])
 def test_daycare_section_speaks_to_the_childs_age(birth: str, title: str, place: str, not_place: str, diagnosis: str):
     section = _daycare_section(_guide(birth, diagnosis))
     assert section["title"] == title

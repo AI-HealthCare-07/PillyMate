@@ -9,6 +9,7 @@ GET  /prescriptions/{id}/guide    저장된 가이드를 돌려준다
 
 import logging
 from decimal import Decimal
+from time import perf_counter
 from typing import Any
 
 import anyio
@@ -16,6 +17,8 @@ from fastapi import HTTPException, status
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
+from app.core import config
+from app.core.config import Env
 from app.dtos.prescriptions import (
     EfficacyResponse,
     GuideResponse,
@@ -29,10 +32,13 @@ from app.models.guides import Guide
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.repositories.prescription_repository import PrescriptionRepository
+from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_lookup import efficacy_for, get_drug_index
 from app.services.drug_search import find_by_item_seq
+from app.services.guide.few_shot import copied_sentences, load_examples, with_examples
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
-from app.services.guide.service import generate_guide
+from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
+from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
@@ -169,6 +175,7 @@ def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool
         prescription_date=p.prescription_date,
         hospital_name=p.hospital_name,
         diagnosis_extracted=p.diagnosis_extracted,
+        diagnosis_codes=diagnosis_codes_response(p.diagnosis_extracted),
         diagnosis_user_input=p.diagnosis_user_input,
         symptom_notes=p.symptom_notes,
         image_url=None,  # 이미지 주소 발급(서명 URL)은 업로드 API 담당 쪽에서 붙인다
@@ -273,6 +280,14 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         for m in meds
     ]
     return child_d, prescription_d, meds_d
+
+
+def warm_guide_sources(child: Child, p: Prescription, meds: list[Medication]) -> None:
+    """등록 응답 뒤 별도 스레드에서 가이드 원문을 준비한다. 입력 변환 실패도 등록에 영향을 주지 않는다."""
+    try:
+        warm_references(guide_inputs(child, p, meds)[2])
+    except Exception as e:
+        logger.warning("가이드 원문 미리 조회 실패: %s", type(e).__name__)
 
 
 def current_view(content: dict[str, Any]) -> dict[str, Any]:
@@ -408,3 +423,119 @@ class PrescriptionService:
         if guide is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NO_GUIDE)
         return guide_response(guide)
+
+    # ------------------------------------------------------------------ 10. 가이드 chroma DB 넣어서 비교
+    async def compare_guide_references(
+        self, prescription_id: int, guardian_id: int, medication_id: int, query: str, embedding_model: str = "e5"
+    ) -> dict:
+        if config.ENV != Env.LOCAL:
+            raise HTTPException(status_code=404, detail="찾을 수 없습니다.")
+        p = await self._get(prescription_id, guardian_id)
+        if p.status not in (PrescriptionStatus.CONFIRMED, PrescriptionStatus.GUIDE_DONE):
+            raise HTTPException(status_code=409, detail="처방을 먼저 확정해 주세요.")
+        meds = await self.repo.get_medications(p.id)
+        _, _, meds_d = guide_inputs(p.child, p, meds)
+        med = next((m for m in meds_d if m["medication_id"] == medication_id), None)
+        if med is None:
+            raise HTTPException(status_code=404, detail="처방에 해당 약이 없습니다.")
+        try:
+            return await anyio.to_thread.run_sync(lambda: compare_reference(med, query, embedding_model))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except SearchUnavailableError as exc:  # 검색 패키지·키·동의 설정이 없는 환경 (500이 아니라 안내)
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    # ------------------------------------------------------------------ 11. 두 참고정보로 가이드까지 비교
+    async def compare_guides(
+        self,
+        prescription_id: int,
+        guardian_id: int,
+        medication_id: int,
+        query: str,
+        embedding_model: str = "e5",
+        mode: str = "vector",
+    ) -> dict:
+        """같은 처방 입력으로 generate_guide()를 두 번 부른다. 가이드 저장·처방 상태 변경은 하지 않는다."""
+        if config.ENV != Env.LOCAL:
+            raise HTTPException(status_code=404, detail="찾을 수 없습니다.")
+        p = await self._get(prescription_id, guardian_id)
+        if p.status not in (PrescriptionStatus.CONFIRMED, PrescriptionStatus.GUIDE_DONE):
+            raise HTTPException(status_code=409, detail="처방을 먼저 확정해 주세요.")
+        meds = await self.repo.get_medications(p.id)
+        # 기존 guide_inputs()로 같은 처방 입력을 한 번만 준비
+        child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)
+        try:
+            refs = await anyio.to_thread.run_sync(
+                lambda: build_compare_refs(child_d, prescription_d, meds_d, medication_id, query, embedding_model, mode)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except SearchUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        async def run(references: dict[int, str]) -> dict:
+            started = perf_counter()
+            guide = await anyio.to_thread.run_sync(
+                lambda: generate_guide(child_d, prescription_d, meds_d, references=references)
+            )
+            return {
+                "reference": references.get(medication_id),
+                "guide": guide,
+                "elapsed_ms": (perf_counter() - started) * 1000,
+            }
+
+        return {
+            "item_seq": refs["item_seq"],
+            "query": query,
+            "embedding_model": refs["embedding_model"],
+            "mode": refs["mode"],
+            "search_ms": refs["search_ms"],
+            "selected": refs["selected"],
+            "rules": await run(refs["rules_refs"]),
+            "vector": await run(refs["vector_refs"]),
+        }
+
+    # ------------------------------------------------------------------ 12. few-shot 예시 전후 가이드 비교 (로컬 전용)
+    async def compare_few_shot(self, prescription_id: int, guardian_id: int) -> dict[str, Any]:
+        """같은 처방 입력으로 generate_guide()를 두 번 부른다: 예시 없음(서비스 그대로)과 좋은 답 예시를 붙인 것.
+
+        가이드 저장·처방 상태 변경은 하지 않는다. Haiku를 2번 부른다 (평가 evals/guide/run.py --few-shot과 같은 방식).
+        """
+        if config.ENV != Env.LOCAL:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="찾을 수 없습니다.")
+        p = await self._get(prescription_id, guardian_id)
+        if p.status not in (PrescriptionStatus.CONFIRMED, PrescriptionStatus.GUIDE_DONE):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="처방을 먼저 확정해 주세요.")
+        meds = await self.repo.get_medications(p.id)
+        child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)
+        from app.services.guide.llm_client import call_haiku  # 키가 필요할 때만 불러온다
+
+        out: dict[str, dict[str, Any]] = {}
+
+        def run(name: str, few_shot: bool) -> None:
+            answers: list[dict[str, Any]] = []
+
+            def call_llm(system: str, user: str) -> dict[str, Any]:
+                answer = call_haiku(with_examples(system) if few_shot else system, user)
+                answers.append(answer)
+                return answer
+
+            started = perf_counter()
+            guide = generate_guide(child_d, prescription_d, meds_d, call_llm=call_llm)
+            out[name] = {
+                "guide": guide,
+                "llm_answer": answers[-1]
+                if answers
+                else None,  # 후처리 전 LLM 답 (실패해 기본 가이드가 나오면 마지막 시도)
+                "copied_example_sentences": copied_sentences(answers[-1]) if answers else [],
+                "elapsed_ms": (perf_counter() - started) * 1000,
+            }
+
+        try:
+            async with anyio.create_task_group() as tg:  # 두 번을 동시에 불러 기다리는 시간을 줄인다
+                tg.start_soon(anyio.to_thread.run_sync, lambda: run("base", False))
+                tg.start_soon(anyio.to_thread.run_sync, lambda: run("few_shot", True))
+        except Exception as e:  # API 키가 없거나 Haiku 호출이 실패하면 500 대신 가이드 만들기와 같은 502
+            logger.exception("few-shot 비교 실패: prescription_id=%s", p.id)
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=MSG_GUIDE_FAILED) from e
+        return {"examples": [ex["title"] for ex in load_examples()], "base": out["base"], "few_shot": out["few_shot"]}

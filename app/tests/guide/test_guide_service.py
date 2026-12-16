@@ -307,7 +307,8 @@ def test_storage_conflict_reason_follows_pill_bag_mismatch() -> None:
     fields = pharmacy_fields({"storage": "냉장보관", "caution": "냉장 금지"})
     meds = [_rx_med("식후 30분", pill_bag_mismatch="하루 횟수가 약봉투와 달라요", **fields)]
     card = _card(meds, {41: CEFACLOR_REF}, child={**CHILD, "allergies": None})
-    assert card["pharmacist_check"]["reason"] == f"하루 횟수가 약봉투와 달라요; {STORAGE_CONFLICT_REASON}"
+    assert STORAGE_CONFLICT_REASON  # 처방전·약봉투 차이와 보관 안내 차이가 모두 '확인 필요'로 남는다  # S11 후속 3차: 이유가 둘 이상이면 상태별 묶음('관련 금기·주의 정보: … / 확인 필요: …')
+    assert card["pharmacist_check"]["reason"] == "확인 필요: 하루 횟수가 약봉투와 달라요, 보관 방법"
 
 
 def test_pharmacy_bag_storage_comes_before_printed_usage() -> None:
@@ -363,3 +364,60 @@ def test_guide_without_weight() -> None:
     assert guide["status"] == "ok"
     weight = next(p for p in guide["basis"]["personalization"] if p["factor"] == "체중")
     assert weight["value"] == "입력 안 됨"
+
+
+def test_multiple_disease_groups_merge_home_care_sections() -> None:
+    child = {"birth_date": "2022-05-01", "weight_kg": 16.0, "allergies": ""}
+    rx = {
+        "prescription_id": 99,
+        "prescription_date": "2026-12-01",
+        "diagnosis_user_input": "감기, 중이염",
+        "symptom_notes": "기침, 귀 통증",
+    }
+    meds = [{"medication_id": 1, "name": "아목시실린시럽", "route": "ORAL", "dosage_form": "SYRUP"}]
+
+    guide = generate_guide(child, rx, meds, references={1: "효능: 세균 감염 치료"}, call_llm=lambda s, u: "{}")
+    item_ids = {i["template_item_id"] for sec in guide["home_care"]["sections"] for i in sec["items"]}
+
+    assert guide["disease_group"] == "cold_bronchitis"
+    assert any(i.startswith("cold.") for i in item_ids)
+    assert any(i.startswith("om.") for i in item_ids)
+
+
+# ------------------------------------------------------------ 여러 질환군 합치기는 decide_group 결과대로 (#171 리뷰)
+def _fail(system: str, user: str) -> str:
+    return "{}"  # 형식에 맞지 않는 답 → fallback 가이드
+
+
+def _merged_ids(
+    diagnosis: str, codes: str = "", answers: dict | None = None, notes: str = ""
+) -> tuple[set[str], list[str]]:
+    child = {"birth_date": "2021-05-01", "weight_kg": 18.0, "allergies": ""}
+    rx = {"prescription_id": 1, "prescription_date": "2026-12-14", "diagnosis_user_input": diagnosis,
+          "diagnosis_extracted": codes, "guide_answers": answers or {}, "symptom_notes": notes}  # fmt: skip
+    meds = [{"medication_id": 1, "name": "아목시실린시럽", "route": "ORAL", "dosage_form": "SYRUP"}]
+    guide = generate_guide(child, rx, meds, references={1: "효능: 세균 감염 치료"}, call_llm=_fail)
+    items = {i["template_item_id"] for sec in guide["home_care"]["sections"] for i in sec["items"]}
+    return items, [f["id"] for f in guide["focus_points"]]
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "codes", "answers", "must", "must_not"),
+    [
+        ("감기, 이 뽑았어요", "", {"tooth_extraction.today": False}, "cold.", "extract."),  # '아니요' 답을 지킨다
+        ("신경치료, 발치", "", None, "extract.", "dental."),  # 발치 후가 치과 치료 후를 이긴다 (overrides)
+        ("", "J00, H660", None, "om.", None),  # 기호로만 잡힌 복합 질환도 합친다
+    ],
+)
+def test_merged_groups_follow_decide_group(diagnosis, codes, answers, must, must_not):
+    items, _ = _merged_ids(diagnosis, codes, answers)
+    assert any(i.startswith(must) for i in items)
+    if must_not:
+        assert not any(i.startswith(must_not) for i in items)
+
+
+def test_focus_points_come_from_every_merged_group():
+    """관리 포인트도 합친 질환군 모두에서 고른다. 대표 질환군 하나만 넘기면 증상에 '귀 통증'이 있어도 감기 것만 나왔다."""
+    _, focus = _merged_ids("감기, 중이염", notes="기침, 귀 통증")
+    assert any(f.startswith("cold.") for f in focus)
+    assert any(f.startswith("om.") for f in focus)

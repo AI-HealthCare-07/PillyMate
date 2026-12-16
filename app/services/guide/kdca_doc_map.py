@@ -17,22 +17,33 @@ focus (broader 문서에서 그 병 문장만 고를 때, 없어도 됨)
 - include: 이 말 중 하나가 든 문장만 / exclude: 이 말이 든 문장은 빼기 (예: 수두와 대상포진 문서에서 수두만)
 - sections: 생활 안내 절 말고도 쓸 절 (예: 본문이 '개요' 한 절뿐인 「대변 이상」). 분류는 '집에서 돌보기'
 
+상속: 처방 코드에 자기 줄이 없으면 가장 가까운 위 코드 줄을 쓴다 (H109 → H10, K5900 → K590).
+쉬운 병명 상속을 막은 코드(app/data/kcd_easy_names.json의 no_inherit)와 그 아래 코드는 위 코드 문서를 받지 않는다
+(J051 급성 후두개염이 J05 크룹 문서를 받지 않게). 그런 코드도 문서가 맞으면 연결표에 그 코드 줄을 따로 둔다.
+
+none으로 정한 코드는 챗봇도 병명 글자로 문서를 다시 찾지 않는다(reviewed_none). 병명으로 찾은 문서에도
+연결표에서 그 문서에 정한 focus를 건다(doc_for_sn).
+
 status가 done인 줄만 쓴다. 이 모듈은 문서 번호만 고른다. 원문을 불러오고 문장을 고르는 일은 하지 않는다.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+
+from app.services.diagnosis_code_names import inherited_key, load_no_inherit_codes
+from app.services.kcd_master import normalize_code, parent_codes
 
 MAP_PATH = Path(__file__).resolve().parents[2] / "data" / "kcd_kdca_map.json"
 
 
 @dataclass(frozen=True)
 class KdcaDoc:
-    code: str  # 연결표에서 걸린 코드 (예: 처방 'H101' → 'H10')
+    code: str  # 연결표에서 걸린 코드 (예: 처방 'H109' → 'H10')
     sn: int
     match: str
     include: tuple[str, ...] = ()
@@ -46,13 +57,10 @@ def load_map(path: Path = MAP_PATH) -> dict[str, dict]:
     return {e["code"]: e for e in entries if e.get("status") == "done"}
 
 
-def _entry_for(code: str, table: dict[str, dict]) -> dict | None:
-    """가장 긴 앞자리로 찾는다: 'K5900' → 'K590', 'H101' → 'H10'."""
-    c = "".join(ch for ch in code.upper() if ch.isalnum())
-    for n in range(len(c), 2, -1):
-        if c[:n] in table:
-            return table[c[:n]]
-    return None
+def _entry_for(code: str, table: dict[str, dict], blocked: frozenset[str]) -> dict | None:
+    """자기 줄, 없으면 가장 가까운 위 코드 줄: 'K5900' → 'K590', 'H109' → 'H10'. 막은 코드에서 멈춘다."""
+    key = inherited_key(normalize_code(code), table, blocked)
+    return table[key] if key else None
 
 
 def _when_ok(when: dict | None, age_years: int | None, allergy_hint: bool) -> bool:
@@ -64,26 +72,156 @@ def _when_ok(when: dict | None, age_years: int | None, allergy_hint: bool) -> bo
 
 
 def docs_for(
-    codes: list[str], age_years: int | None, allergy_hint: bool = False, table: dict[str, dict] | None = None
+    codes: list[str],
+    age_years: int | None,
+    allergy_hint: bool = False,
+    table: dict[str, dict] | None = None,
+    blocked: frozenset[str] | None = None,
 ) -> list[KdcaDoc]:
-    """처방 질병분류기호들 → 쓸 문서 (코드 순서대로, 같은 문서는 한 번만). 나이를 모르면 나이 조건 문서는 쓰지 않는다."""
+    """처방 질병분류기호들 → 쓸 문서 (코드 순서대로, 같은 문서는 한 번만). 나이를 모르면 나이 조건 문서는 쓰지 않는다.
+
+    blocked: 위 코드 문서를 받지 않을 코드. 기본은 no_inherit 목록이고, 목록을 못 읽으면 지금처럼 물려받는다
+    (안 물려받으면 거의 모든 처방의 문서가 빠지고 챗봇이 나이·focus 조건 없는 병명 찾기로 떨어진다).
+    """
     table = load_map() if table is None else table
+    blocked = (load_no_inherit_codes() or frozenset()) if blocked is None else blocked
     out: list[KdcaDoc] = []
     for code in codes:
-        entry = _entry_for(code, table)
+        entry = _entry_for(code, table, blocked)
         if not entry or entry["match"] == "none":
             continue
-        focus = entry.get("focus") or {}
         for doc in entry["docs"]:
             if _when_ok(doc.get("when"), age_years, allergy_hint) and all(d.sn != doc["sn"] for d in out):
-                out.append(
-                    KdcaDoc(
-                        code=entry["code"],
-                        sn=doc["sn"],
-                        match=entry["match"],
-                        include=tuple(focus.get("include", ())),
-                        exclude=tuple(focus.get("exclude", ())),
-                        extra_sections=tuple(focus.get("sections", ())),
-                    )
-                )
+                out.append(_kdca_doc(entry, doc["sn"]))
+    return out
+
+
+def _kdca_doc(entry: dict, sn: int) -> KdcaDoc:
+    focus = entry.get("focus") or {}
+    return KdcaDoc(
+        code=entry["code"],
+        sn=sn,
+        match=entry["match"],
+        include=tuple(focus.get("include", ())),
+        exclude=tuple(focus.get("exclude", ())),
+        extra_sections=tuple(focus.get("sections", ())),
+    )
+
+
+def reviewed_none(code: str, table: dict[str, dict] | None = None, blocked: frozenset[str] | None = None) -> bool:
+    """사람이 연결표에서 '맞는 문서 없음(none)'으로 정한 코드인가 (자기 줄, 없으면 물려받는 위 코드 줄).
+
+    챗봇은 이런 코드가 있으면 보호자가 쓴 병명 글자로 문서를 다시 찾지 않는다 (S930 발목 탈구 + '발목 탈구 및 염좌'가
+    염좌 문서를 받지 않게). 연결표에 줄이 없는 코드(E669 비만)는 none으로 정한 게 아니라 False.
+    """
+    table = load_map() if table is None else table
+    blocked = (load_no_inherit_codes() or frozenset()) if blocked is None else blocked
+    entry = _entry_for(code, table, blocked)
+    return bool(entry) and entry["match"] == "none"
+
+
+def unlinked(code: str, table: dict[str, dict] | None = None, blocked: frozenset[str] | None = None) -> bool:
+    """연결표에 자기 줄도 물려받을 위 코드 줄도 없고, 상속을 막은 코드도 아닌 코드 (E669 비만, J13 폐렴연쇄알균 폐렴).
+
+    챗봇은 이런 코드의 병을 보호자가 쓴 병명 글자로 찾는다. 같은 처방에 막은 코드·none 코드가 있어도 그렇다 (#164 리뷰)."""
+    table = load_map() if table is None else table
+    blocked = (load_no_inherit_codes() or frozenset()) if blocked is None else blocked
+    c = normalize_code(code)
+    if not c or c in blocked or any(p in blocked for p in parent_codes(c)):
+        return False
+    return _entry_for(c, table, blocked) is None
+
+
+def inherited_sns(code: str, table: dict[str, dict] | None = None) -> set[int]:
+    """상속을 막지 않았다면 물려받았을 줄의 문서 번호 (B010 수두수막염 → B01 줄의 수두 문서). 줄이 없으면 빈 집합."""
+    table = load_map() if table is None else table
+    entry = _entry_for(code, table, frozenset())
+    return {d["sn"] for d in entry["docs"]} if entry else set()
+
+
+def doc_for_sn(sn: int, table: dict[str, dict] | None = None) -> KdcaDoc | None:
+    """병명 글자로 찾은 문서 번호 → 그 문서를 거는 연결표 줄의 넣을 말·뺄 말을 담은 KdcaDoc. 거는 줄이 없으면 None.
+
+    여러 줄이 한 문서를 걸면 focus가 같다 (test_each_document_has_one_focus). 나이·알레르기 조건(when)은 보지 않는다.
+    """
+    table = load_map() if table is None else table
+    for entry in table.values():
+        if any(d["sn"] == sn for d in entry["docs"]):
+            return _kdca_doc(entry, sn)
+    return None
+
+
+# 처방전에 질병분류기호가 없을 때(약봉투·직접 입력) 보호자가 쓴 진단명 → 질병관리청 문서 번호. 가이드와 챗봇이 같이 쓴다.
+# 문서 제목이 진단명에 그대로 들어 있으면(천식, 중이염, 수족구병 …) 따로 적지 않아도 찾는다. 여기는 말이 다른 것만.
+# 뜻이 여러 개라 틀릴 수 있는 말(눈병, 결막염, 기관지염, 피부염)은 넣지 않는다.
+DIAGNOSIS_WORDS: dict[str, int] = {
+    "축농증": 1101,
+    "부비동염": 1101,
+    "장염": 6756,
+    "위장염": 6756,
+    "장관염": 6756,
+    "코감기": 5423,
+    "기침감기": 5423,
+    "목감기": 5423,
+    "편도염": 5726,
+    "인두염": 5726,
+    "후두염": 5727,
+    "크루프": 5727,
+    "크룹": 5727,
+    "독감": 5232,
+    "아토피": 6582,
+    "접촉성 피부염": 5689,
+    "접촉피부염": 5689,
+    "기저귀 발진": 6480,
+    "수족구": 6768,
+    "수두": 6679,
+    "다래끼": 5265,
+    "변비": 5722,
+    "열": 6951,
+}
+
+
+# 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다 (5722 대변 이상)
+FEVERLESS_DOCS = frozenset({5722})
+
+
+def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_disease: bool = False) -> list[int]:
+    """진단명 글자 → 문서 번호 (질병분류기호가 없을 때). 긴 말부터 보고, 같은 문서는 한 번만.
+
+    '열'은 다른 병이 없을 때만 발열 문서로 본다('수두, 열'의 열은 수두 증상). 열이 나는 병이 아닌 문서(FEVERLESS_DOCS, 변비)만
+    찾았으면 '열'도 쓴다('미열과 변비' → 대변 이상 + 발열, #181 리뷰). other_disease: 이 글 밖에서 이미 열이 날 수 있는 병을
+    찾았다 (가이드가 쉬운 병명을 코드로 바꿔 찾은 경우, kdca_home_care.docs_by_name)."""
+    text = (diagnosis or "").replace(" ", "")
+    if not text:
+        return []
+    found: list[int] = []
+    for sn, raw in prefetched.items():
+        title = re.sub(r"\(.*?\)", "", raw.get("title") or "").replace(" ", "")
+        if len(title) >= 2 and title in text:
+            found.append(int(sn))
+    for word, sn in sorted(DIAGNOSIS_WORDS.items(), key=lambda kv: -len(kv[0])):
+        fever_disease = any(s not in FEVERLESS_DOCS for s in found)
+        if word.replace(" ", "") in text and sn not in found and (word != "열" or not (fever_disease or other_disease)):
+            found.append(sn)
+    return found
+
+
+def docs_for_sns(
+    sns: list[int], age_years: int | None, allergy_hint: bool = False, table: dict[str, dict] | None = None
+) -> list[KdcaDoc]:
+    """병명 글자로 찾은 문서 번호 → 쓸 문서 (주어진 순서, 같은 문서는 한 번만).
+
+    문서를 거는 연결표 줄의 넣을 말·뺄 말을 건다(doc_for_sn). 문서 번호만으로는 어느 병인지 모르니, 그 문서를 거는 줄이
+    모두 나이·알레르기 조건(when)을 통과할 때만 쓴다 (5727 크루프 문서는 J04 줄이 만 6세 이하라 7세부터는 병명으로 붙이지 않음).
+    연결표가 걸지 않은 문서는 쓰지 않는다.
+    """
+    table = load_map() if table is None else table
+    out: list[KdcaDoc] = []
+    for sn in sns:
+        rows = [d for e in table.values() for d in e["docs"] if d["sn"] == sn]
+        if not rows or any(not _when_ok(d.get("when"), age_years, allergy_hint) for d in rows):
+            continue
+        doc = doc_for_sn(sn, table)
+        if doc and all(d.sn != sn for d in out):
+            out.append(doc)
     return out

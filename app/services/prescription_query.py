@@ -16,6 +16,7 @@ from app.models.children import Child
 from app.models.guides import Guide
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
+from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_efficacy import Efficacy, efficacy_for_medications
 from app.services.drug_lookup import clean_printed_class
 from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
@@ -122,6 +123,7 @@ async def get_prescription_detail(prescription: Prescription, include_image: boo
         prescription_date=prescription.prescription_date,
         hospital_name=prescription.hospital_name,
         diagnosis_extracted=prescription.diagnosis_extracted,
+        diagnosis_codes=diagnosis_codes_response(prescription.diagnosis_extracted),
         diagnosis_user_input=prescription.diagnosis_user_input,
         symptom_notes=prescription.symptom_notes,
         image_url=await retained_image_url_of(prescription) if include_image else None,

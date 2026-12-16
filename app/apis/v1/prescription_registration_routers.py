@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -14,6 +14,7 @@ from app.dtos.prescription_registration import (
 from app.models.children import Child
 from app.models.prescriptions import SourceType
 from app.services.child_consents import ensure_can_register_prescription
+from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.pill_bag_attach import PillBagConflictError, PillBagNoMatchError, attach_pill_bag
 from app.services.prescription_query import get_prescription_detail, to_registered_medication
 from app.services.prescription_registration import (
@@ -23,6 +24,7 @@ from app.services.prescription_registration import (
     image_url_of,
     register_prescription,
 )
+from app.services.prescriptions import warm_guide_sources
 
 prescription_registration_router = APIRouter(prefix="/prescriptions", tags=["prescriptions"])
 
@@ -40,6 +42,7 @@ OCR_LOW_CONFIDENCE_CODE = "OCR_LOW_CONFIDENCE"
     },
 )
 async def create_prescription(
+    background: BackgroundTasks,
     guardian: CurrentGuardian,
     child_id: Annotated[int, Form()],
     source_type: Annotated[SourceType, Form()],
@@ -76,7 +79,7 @@ async def create_prescription(
     except OcrFailedError as error:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
 
-    return PrescriptionRegistrationResponse(
+    response = PrescriptionRegistrationResponse(
         prescription_id=prescription.id,
         child_id=child.id,
         source_type=prescription.source_type,
@@ -84,6 +87,7 @@ async def create_prescription(
         prescription_date=prescription.prescription_date,
         hospital_name=prescription.hospital_name,
         diagnosis_extracted=prescription.diagnosis_extracted,
+        diagnosis_codes=diagnosis_codes_response(prescription.diagnosis_extracted),
         diagnosis_user_input=prescription.diagnosis_user_input,
         symptom_notes=prescription.symptom_notes,
         image_url=await run_in_threadpool(image_url_of, prescription),
@@ -92,6 +96,8 @@ async def create_prescription(
         ocr_confidence=OcrConfidenceJudgement(**judgement),
         medications=[to_registered_medication(medication) for medication in medications],
     )
+    background.add_task(warm_guide_sources, child, prescription, medications)
+    return response
 
 
 @prescription_registration_router.post(

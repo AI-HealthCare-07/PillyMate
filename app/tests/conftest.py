@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -66,3 +67,30 @@ def no_prefetched_mfds_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services.guide import unreviewed_drug_reference
 
     monkeypatch.setattr(unreviewed_drug_reference, "default_prefetched", unreviewed_drug_reference.PrefetchedSources)
+
+
+@pytest.fixture(autouse=True)
+def no_dur_combination_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """app/data의 DUR 병용금기 표(Git에 넣지 않음)가 로컬에 있어도 테스트가 그 파일에 따라 바뀌지 않게, 기본은 표 없음으로 본다.
+
+    DUR을 시험하는 테스트는 작은 표를 dur_combination.load_table(path)로 만들어 default_table에 직접 넣는다.
+    """
+    from app.services.guide import dur_combination
+
+    monkeypatch.setattr(dur_combination, "default_table", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_mfds_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """config가 .env를 읽어 MFDS_API_KEY가 있어도, 테스트에서는 식약처 API를 부르지 않는다."""
+    from app.services.guide import unreviewed_drug_reference
+
+    monkeypatch.setattr(unreviewed_drug_reference, "lookup_enabled", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def isolated_mfds_source_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """워커가 공유하는 식약처 원문 파일을 테스트마다 따로 둔다."""
+    from app.services.guide import unreviewed_drug_reference
+
+    monkeypatch.setattr(unreviewed_drug_reference, "SOURCE_CACHE_DIR", tmp_path / "pillymate_mfds_sources")

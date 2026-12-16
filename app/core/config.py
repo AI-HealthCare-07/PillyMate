@@ -58,11 +58,23 @@ class Config(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     # 챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문에서 문단을 찾아 LLM에 함께 준다. 끄려면 .env에 false
     CHAT_RAG_ENABLED: bool = True
+    # 챗봇 문단 찾는 방법 (rag.retrieve): bm25(글자 비교, 기본) / vector(뜻 비교) / hybrid(둘을 RRF로 합침).
+    # vector·hybrid는 벡터 DB가 필요하다. 벡터 DB를 열 수 없으면 bm25로 답한다. 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
+    CHAT_RAG_MODE: Literal["bm25", "vector", "hybrid"] = "bm25"
+    # BM25에 넣을 조각을 자르는 방법 (bm25·hybrid 둘 다): bigram(글자 두 개씩, 설치 없음) / kiwi(형태소, 노션 가이드 방식).
+    # kiwi는 rag 의존성 그룹(kiwipiepy)이 필요하다. 어느 쪽을 쓸지는 비교 실험(evals/chat/compare_methods.py) 뒤 정한다.
+    CHAT_BM25_TOKENIZER: Literal["bigram", "kiwi"] = "bigram"
+    # 벡터 검색에서 이 유사도(코사인, -1~1) 미만인 문단은 주지 않는다. 0이면 거르지 않는다. 값은 비교 실험 뒤 정한다.
+    CHAT_VECTOR_MIN_SIMILARITY: float = 0.0
     # 챗봇 벡터 DB (app/services/chat/vector_store.py, 12/8 멘토링). rag 의존성 그룹이 필요하다 (uv sync --group rag)
-    # 아직 챗봇에 연결하지 않았다. 지금은 벡터 DB를 열고 문단을 저장·검색하는 부분만 있다.
+    # 미리 채우기: scripts/rag/build_chat_vector_index.py (안 채워도 처음 보는 문단은 질문할 때 계산한다)
     # 임베딩 모델: 'text-embedding-'으로 시작하면 OpenAI API(OPENAI_API_KEY 필요, 질문이 OpenAI로 나감),
     # 그 밖에는 내 컴퓨터에서 계산하는 fastembed 모델. 기본은 키 없이 도는 로컬 모델이고, 어느 쪽을 쓸지는 비교 실험 뒤 정한다.
     CHAT_EMBEDDING_MODEL: str = "intfloat/multilingual-e5-small"
+    # 보호자 질문을 OpenAI로 보내도 되는지. 동의 화면의 국외 이전 안내(AddChildConsent.jsx, childConsent.jsx)에는
+    # 지금 Anthropic만 있어서 false다. OpenAI 모델을 서비스에서 쓰려면 동의 문구·버전을 먼저 바꾸고 true로 한다.
+    # false면 OpenAI 모델을 골라도 챗봇은 BM25로 답한다 (미리 채우기 스크립트는 공공 원문만 보내므로 상관없다).
+    CHAT_OPENAI_QUESTIONS_CONSENTED: bool = False
     OPENAI_API_KEY: str = ""  # 비밀값: .env 에만 넣는다
     CHROMA_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".chroma")
     FASTEMBED_CACHE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".cache", "fastembed")
@@ -73,10 +85,16 @@ class Config(BaseSettings):
     MFDS_PERMIT_URL: str = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08"
     # DUR: 연령금기·효능군중복·병용금기 (2차)
     MFDS_DUR_URL: str = "https://apis.data.go.kr/1471000/DURPrdlstInfoService03"
+    # 식약처 DUR 병용금기 표 (app/services/guide/dur_combination.py, scripts/build_dur_combination.py로 만든다).
+    # 기본 꺼짐. 켜는 기준(라이선스·문구 원문 대조·약품 식별·회귀 확인 등)은 팀이 정한 뒤 켠다
+    # (docs/troubleshooting.md '남아 있는 문제'의 #173 항목). 켜도 표가 없거나 깨지면 기존 판단만 쓴다.
+    DUR_COMBINATION_ENABLED: bool = False
+    DUR_COMBINATION_PATH: str = os.path.join(Path(__file__).resolve().parent.parent, "data", "dur_combination.json.gz")
     # 의약품개요정보(e약은요): 일반의약품 쉬운 말 설명. 활용신청한 키가 MFDS_API_KEY와 다르면 여기에 (Decoding 키)
     DATA_GO_KR_KEY: str = ""
     MFDS_EASY_DRUG_URL: str = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService"
-    # 심평원 질병정보서비스: 질병분류기호(KCD) → 공식 질병명 (Decoding 키)
+    # 심평원 질병정보서비스: 질병분류기호별 나이대·성별 환자 수 (Decoding 키). 소아 다빈도 순위표를 만들 때만 쓴다
+    # (scripts/rag/rank_pediatric_diseases.py). 공식 병명은 상병마스터(app/data/kcd_master.csv)에서 찾는다
     HIRA_DISEASE_API_KEY: str = ""
     HIRA_DISEASE_URL: str = "https://apis.data.go.kr/B551182/diseaseInfoService1"
     # 질병관리청 국가건강정보포털 건강정보 API (국가건강정보포털에서 신청한 키)
@@ -86,6 +104,13 @@ class Config(BaseSettings):
     VAPID_PUBLIC_KEY: str = ""  # 프론트가 구독할 때 쓰는 공개 키 (노출돼도 됨)
     VAPID_PRIVATE_KEY: str = ""  # 비밀값: .env 에만 넣는다
     VAPID_SUBJECT: str = ""  # 푸시 서버가 연락할 주소. 예: "mailto:team@pillymate.com"
+
+    # 카카오 로그인 (OAuth 2.0)
+    KAKAO_REST_API_KEY: str = ""
+    KAKAO_CLIENT_SECRET: str = ""
+    KAKAO_ADMIN_KEY: str = ""
+    KAKAO_APP_ID: str = ""
+    KAKAO_REDIRECT_URI: str = "http://localhost:5173/api/v1/auth/kakao/callback"
 
     # 데모 로그인(A1): 배포 환경에서 false로 끄면 404. 데모 보호자는 app/scripts/seed_guardians.py로 만든다.
     DEMO_LOGIN_ENABLED: bool = False
@@ -111,7 +136,7 @@ class Config(BaseSettings):
     # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
     # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
-    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12b"
 
     # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.

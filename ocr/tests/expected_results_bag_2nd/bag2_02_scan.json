@@ -1,0 +1,33 @@
+{
+  "prescription_date": "2026-11-19",
+  "hospital_name": "숨편한이비인후과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "클래리시드건조시럽",
+      "insurance_code": null,
+      "dose_per_time": 6.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 10,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "세토펜현탁액",
+      "insurance_code": null,
+      "dose_per_time": 7.5,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

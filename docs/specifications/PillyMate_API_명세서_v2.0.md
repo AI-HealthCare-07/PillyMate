@@ -396,6 +396,8 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 
 - 대상 칸: `name`·`dose_per_time`·`unit`·`daily_count`·`max_daily_count`·`total_days`·`usage`
 - 그 칸의 신뢰도가 0.8 미만이거나, 값은 읽었는데 신뢰도가 없으면 넣습니다(정확히 0.8은 정상).
+- 약봉투는 같은 약의 영수증 숫자와 다르면 1회 양·횟수·일수 칸을 0.79 이하로 낮춥니다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻입니다.
+- 약봉투 1회 양을 일부만 읽었거나(`1/2정`) 번호와 구분하기 어려우면(`1. 2정`) 값은 그대로 두고 `dose_per_time` 칸의 신뢰도만 0.79 이하로 낮춥니다.
 - 빼는 칸: 읽지 못한 칸(값 없음), 보호자가 고친 칸, 자동 보정한 이름(`name_review`가 맡음), 짐작한 단위, 신뢰도가 없는 용법(약봉투 체크 칸 글자로만 만든 용법).
 - 화면은 `low_fields`가 `null`일 때만 예전처럼 `low_confidence`로 약 한 줄에 경고합니다.
 
@@ -433,6 +435,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 {
   "prescription_id": 12, "child_id": 3, "source_type": "PRESCRIPTION", "status": "OCR_DONE",
   "prescription_date": "2026-11-19", "hospital_name": "행복소아과의원", "diagnosis_extracted": "J06",
+  "diagnosis_codes": [ { "code": "J06", "easy_name": "감기(급성 상기도 감염)", "official_name": "다발성 및 상세불명 부위의 급성 상기도감염", "official_name_code": "J06", "known": true } ],
   "diagnosis_user_input": null, "symptom_notes": null,
   "image_url": "https://...", "has_guide": false, "created_at": "2026-11-20T10:30:00+09:00",
   "ocr_confidence": { "level": "REVIEW", "min_confidence": 0.78, "low_confidence_count": 1 },
@@ -475,7 +478,7 @@ image: (파일, jpg·png, 10MB 이하)
 - 약봉투 약을 처방전 약과 **확실히 같은 약일 때만** 짝짓습니다. 이름이 같거나, 두 이름이 같은 식약처 허가 품목이거나, 함량만 빠진 경우입니다. 함량이 둘 다 있는데 다르거나 제형이 다르면 다른 약입니다. 1회 양·일수는 같은 약 후보 사이의 순서만 정합니다. 확실한 짝이 하나도 없으면 422입니다.
 - 짝이 된 약에 하는 일 (약 줄의 `ocr_value_snapshot`에 더함, DB 칸 추가 없음):
   - 약국이 인쇄한 분류·효능·성상·주의·보관(`pharmacy_info`)을 붙입니다. 가이드는 약봉투로 올린 처방과 똑같이 이것을 약국 안내로 씁니다.
-  - 처방전에서 **비어 있던 칸만** 약봉투 값으로 채웁니다(`filled`): `dose_per_time`·`daily_count`·`total_days`·`max_daily_count`·`usage`. 처방전 단위는 늘 짐작한 값이라, 약봉투 단위 칸에서 읽은 단위가 있으면 그것을 씁니다(`unit`).
+  - 처방전에서 **비어 있던 칸만** 약봉투 값으로 채웁니다(`filled`): `dose_per_time`·`daily_count`·`total_days`·`max_daily_count`·`usage`. 단위(`unit`)는 처방전에서 비었거나 짐작한 경우에만 약봉투 단위 칸에서 읽은 값으로 채웁니다. 처방전에서 직접 읽은 단위는 바꾸지 않고, 약봉투와 다르면 아래처럼 `mismatched`로 알려 줍니다.
   - 처방전과 약봉투 값이 둘 다 있는데 다르면 **바꾸지 않고** `mismatched`로 알려 줍니다(`dose_per_time`·`unit`·`daily_count`·`total_days`·`as_needed`).
 - 약 항목(5·6번 `medications[]`)에 `pill_bag_checked`(약봉투와 맞춰 봤는지), `pill_bag_filled`, `pill_bag_mismatches`가 붙습니다. 다른 칸은 지금 값으로 다시 계산하므로 보호자가 약봉투 값으로 고치면 사라집니다.
 - 확정한 값이 약봉투와 계속 다르면 8번 가이드에서 그 약의 약사 확인을 켜고(`처방전과 약봉투의 1회 용량이 달라요` 같은 이유), 생성 근거에 두 문서와 교차 확인 결과를 적습니다.
@@ -500,6 +503,9 @@ image: (파일, jpg·png, 10MB 이하)
   "prescription_date": "2026-11-19",
   "hospital_name": "행복소아과의원",
   "diagnosis_extracted": "J06",
+  "diagnosis_codes": [
+    { "code": "J06", "easy_name": "감기(급성 상기도 감염)", "official_name": "다발성 및 상세불명 부위의 급성 상기도감염", "official_name_code": "J06", "known": true }
+  ],
   "diagnosis_user_input": null,
   "symptom_notes": null,
   "image_url": "https://...(S3면 presigned URL, 10분 유효)",
@@ -513,7 +519,14 @@ image: (파일, jpg·png, 10MB 이하)
 
 - 약은 `medication_id` 순서입니다.
 - `pill_bag_attached`: 21번으로 약봉투를 더했으면 `true`, `pill_bag_dispensed_date`는 그 약봉투의 조제일(못 읽었으면 `null`).
-- `diagnosis_extracted`는 처방전의 질병분류기호(여러 개면 쉼표로 이음)이며 **참고용**입니다. 병명으로 쓰지 않습니다.
+- `diagnosis_extracted`는 처방전의 질병분류기호(여러 개면 쉼표로 이음)이며 **참고용**입니다. 기호 그대로를 병명으로 보여 주지 않습니다.
+- `diagnosis_codes`: `diagnosis_extracted`의 기호마다 병명입니다. 처음 나온 순서이고 같은 기호는 한 번만 나옵니다. 기호가 없으면(약봉투로 올린 처방 포함) `[]`입니다. 5·7번 응답에도 같은 칸이 있습니다.
+  - `code`: 다듬은 기호(대문자, 영문·숫자만)
+  - `easy_name`: 보호자용 쉬운 병명. 확인 화면 병명 칸(`diagnosis_user_input`)에 **미리 채우는 값**입니다. 모르면 `null`이고, 그때는 칸을 비워 둡니다. 기호가 여럿이면 `null`이 아닌 이름을 순서대로 `, `로 잇고 같은 이름은 한 번만 씁니다(예: `감기(급성 비인두염), 급성 기관지염`). `diagnosis_user_input`에 이미 값이 있으면(처방 올리기에서 적은 병명, 확정한 처방) 그 값을 그대로 두고 채우지 않습니다.
+  - `official_name`: 공식 병명(건강보험심사평가원 상병마스터 대표 병명). 병명 칸에 미리 채우지 않습니다. 지금 확인 화면은 보호자에게 보여 주지 않습니다(진료받을 때 들은 병명만 확인하면 되므로). 화면에 보여 줄 때는 아래 출처를 함께 적습니다. 코드표에 없는 기호도 위 기호로 찾으면 줍니다(예: `S8000` → `S800` 무릎의 타박상).
+  - `official_name_code`: 공식 병명을 가져온 기호. 코드표에 그대로 있으면 `code`와 같습니다. **`code`와 다르면 위 분류의 이름**이라 정확한 병명이 아니니, 보여 줄 때는 "S800(위 분류) 무릎의 타박상"처럼 밝혀 주세요. 공식 병명이 없으면 `null`.
+  - `known`: `true` 코드표에 있는 기호 / `false` 코드표에 없음(OCR 오독일 수 있음) / `null` 서버가 코드표를 읽지 못해 알 수 없음
+  - 출처: 건강보험심사평가원 상병마스터(공공데이터포털, 공공누리 제1유형). 쉬운 병명은 PillyMate가 붙인 이름입니다(`app/data/kcd_easy_names.json`).
 - `image_url`은 아래를 모두 만족할 때만 주고, 아니면 `null`입니다.
   - 상태가 `OCR_DONE` (확정하면 원본 사진을 지우므로)
   - `created_at`으로부터 7일이 지나지 않음
@@ -972,14 +985,15 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | `name_before_correction` | 이름을 고쳤을 때 처음 읽은 이름. 안 고쳤으면 `null` |
 | `name_correction` | 이름을 고쳤을 때만 `{rules, code_checked, code_confirmed, matched_items[{name, edi_codes, strength}]}`. 안 고쳤으면 `null` |
 | `name_on_prescription` | 처방전 약에만 있음. 괄호 속 성분까지 든 원래 이름. 가이드의 성분 찾기·알레르기 확인에 씀 |
-| `unit_source` | `read`(약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작, 처방전은 항상 이것) · `null`(단위 없음) |
+| `unit_source` | `read`(처방전 1회량과 같은 상자 또는 약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작) · `null`(단위 없음) |
 | `daily_count` | 필요시 약은 `null` |
 | `confidence` | 약 한 줄 신뢰도. 이름을 고쳤으면 0.79 이하, 영수증 표는 0.59 이하로 낮춤 |
 | `confidence_before_correction` | 이름 보정으로 낮추기 전 값. 안 고쳤으면 `confidence`와 같음 |
-| `field_confidence` | 칸별 신뢰도. 8개 키가 항상 있음. 값이 없는 칸과 짐작한 단위는 `null` |
+| `field_confidence` | 칸별 신뢰도. 8개 키가 항상 있음. 값이 없는 칸과 짐작한 단위는 `null`. 약봉투에서 영수증과 다른 숫자 칸은 0.79 이하. 처방전 총량이 1회량×횟수×일수와 다르면 `dose_per_time`·`daily_count`·`total_days`를 0.79 이하로 낮춤(값은 그대로. 차이가 1% 이내이거나 곱을 정수로 올린 총량이면 낮추지 않음) |
 | `pharmacy_info` | 약봉투 약에만 있음. 약국이 인쇄한 `{category, efficacy, looks, caution, storage}` (분류 오타를 고쳤으면 `category_before_correction` 추가). 읽은 칸이 없으면 `null` |
 
 - 모르는 값은 `null`입니다. `diagnosis_extracted`는 기호가 여러 개면 쉼표로 잇습니다.
+- 약봉투 1회 양을 일부만 읽었거나 번호와 구분하기 어려우면 `field_confidence.dose_per_time`만 0.79 이하로 낮춥니다. 읽은 값과 약 한 줄의 `confidence`는 그대로입니다.
 - 약봉투: 처방일이 없어서 **조제일자(약 받은 날)를 `prescription_date`에 넣습니다**(11/26 결정, `ocr/ocr_result_formatter.py` `format_medicine_bag_result`). 복약안내 쪽 조제일자를 먼저 쓰고, 못 읽었으면 영수증 쪽을 씁니다. 질병분류기호는 항상 `null`, 병원명은 못 읽으면 `null`입니다.
 - OCR 원문(마스킹본 포함)과 식별정보는 돌려주지 않습니다 (NFR-SEC-007).
 - 실패하면 `OcrError` 하위 예외를 던집니다. `OcrInputError`(사진 형식)는 5번에서 `422`, 나머지는 `502`가 됩니다.
@@ -1170,6 +1184,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 7 | `max_daily_count` | 필요시 약이면 필수(400) | 서버는 검사하지 않음 (13절 6번) |
 | 8 | `guide_content` | 최상위 키 5개 고정 | `fe-4` 화면 형식 + `detail`(원래 결과) |
 | 8 | 처리 순서 | 가이드 저장 후 사진 삭제 | 생성 전에 남은 사진을 지움 (보통 확정 때 이미 지워짐) |
+| 5, 6, 7 | 응답 | 질병분류기호는 `diagnosis_extracted` 문자열만 | `diagnosis_codes`(기호마다 쉬운 병명·공식 병명·이름을 가져온 기호·`known`) 추가. 21번 응답도 6번 형식이라 함께 받음 |
 | 10 | 목록 | | `source_type` 추가 |
 | 11절 | `run_ocr()` | 기본 필드 | `name_correction`, `unit_source`, `confidence_before_correction`, `field_confidence`, `pharmacy_info` 추가 |
 | 11절 | `generate_guide()` 입력 | child `{age_months, weight_kg, allergies, notes}` | child `{birth_date, weight_kg, allergies}`, prescription에 처방일·병원·근거 필드 추가 |

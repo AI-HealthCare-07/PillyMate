@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, field_serializer
 
 from app.core import config
+from app.dtos.diagnosis_codes import DiagnosisCodeResponse
 from app.models.prescriptions import PrescriptionStatus, SourceType
 
 
@@ -79,6 +80,7 @@ class PrescriptionRegistrationResponse(BaseModel):
     prescription_date: date | None
     hospital_name: str | None
     diagnosis_extracted: str | None
+    diagnosis_codes: list[DiagnosisCodeResponse]  # diagnosis_extracted의 코드마다 쉬운 병명·공식 병명
     diagnosis_user_input: str | None
     symptom_notes: str | None
     image_url: str | None

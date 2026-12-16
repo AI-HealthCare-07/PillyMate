@@ -8,7 +8,7 @@
     "피부염",
     "두드러기"
   ],
-  "review_status": "초안 - 의료진 검수 전",
+  "review_status": "초안 - 공식 원문 대조 기준: needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함",
   "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
   "sections": [
     {
@@ -39,7 +39,7 @@
           "id": "derm.bath.warm",
           "text": "뜨거운 물 대신 미지근한 물로, 목욕은 10분 정도로 짧게 해 주세요.",
           "source": "KDCA_AD",
-          "needs_review": true,
+          "needs_review": false,
           "source_check": "verified"
         },
         {
@@ -54,14 +54,14 @@
           "id": "derm.moist.3min",
           "text": "목욕 직후에 보습제를 발라 주세요.",
           "source": "KDCA_AD",
-          "needs_review": true,
+          "needs_review": false,
           "source_check": "revised"
         },
         {
           "id": "derm.moist.twice",
           "text": "보습제는 하루에 적어도 두 번 이상 발라 주세요.",
           "source": "KDCA_AD",
-          "needs_review": true,
+          "needs_review": false,
           "source_check": "verified"
         },
         {

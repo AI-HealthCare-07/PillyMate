@@ -203,3 +203,93 @@ class TestWithdrawApi(PrescriptionApiBase):
 
         assert res.status_code == status.HTTP_403_FORBIDDEN
         assert await Guardian.filter(email=config.DEMO_GUARDIAN_EMAIL.lower()).exists()
+
+    async def test_kakao_withdraw_success(self):
+        from unittest.mock import AsyncMock
+
+        from app.models.social_accounts import SocialAccount
+
+        async with client() as c:
+            headers, me, _, _ = await self.full_account(c, "kakao-leave@example.com")
+            await SocialAccount.create(
+                guardian=me,
+                provider="kakao",
+                provider_user_id="90001",
+            )
+
+            with patch(
+                "app.services.guardians.KakaoAuthService.unlink_user",
+                new_callable=AsyncMock,
+            ) as unlink:
+                with patch(DELETE_IMAGE, self.storage.delete_image):
+                    res = await c.request(
+                        "DELETE",
+                        "/api/v1/me",
+                        json={"password": PASSWORD},
+                        headers=headers,
+                    )
+                unlink.assert_awaited_once_with("90001")
+
+            assert res.status_code == 204
+            assert not await Guardian.filter(id=me.id).exists()
+            assert not await SocialAccount.filter(provider_user_id="90001").exists()
+
+    async def test_kakao_withdraw_failure(self):
+        from unittest.mock import AsyncMock
+
+        from fastapi import HTTPException
+
+        from app.models.social_accounts import SocialAccount
+
+        async with client() as c:
+            headers, me, _, _ = await self.full_account(c, "kakao-fail@example.com")
+            await SocialAccount.create(
+                guardian=me,
+                provider="kakao",
+                provider_user_id="90002",
+            )
+
+            with patch(
+                "app.services.guardians.KakaoAuthService.unlink_user",
+                new_callable=AsyncMock,
+            ) as unlink:
+                unlink.side_effect = HTTPException(status_code=502)
+                res = await c.request(
+                    "DELETE",
+                    "/api/v1/me",
+                    json={"password": PASSWORD},
+                    headers=headers,
+                )
+
+            assert res.status_code == 502
+            assert await Guardian.filter(id=me.id).exists()
+            assert await SocialAccount.filter(provider_user_id="90002").exists()
+
+    async def test_kakao_withdraw_wrong_password(self):
+        from unittest.mock import AsyncMock
+
+        from app.models.social_accounts import SocialAccount
+
+        async with client() as c:
+            headers, me, _, _ = await self.full_account(c, "kakao-wrong@example.com")
+            await SocialAccount.create(
+                guardian=me,
+                provider="kakao",
+                provider_user_id="90003",
+            )
+
+            with patch(
+                "app.services.guardians.KakaoAuthService.unlink_user",
+                new_callable=AsyncMock,
+            ) as unlink:
+                res = await c.request(
+                    "DELETE",
+                    "/api/v1/me",
+                    json={"password": "wrong-password"},
+                    headers=headers,
+                )
+                unlink.assert_not_awaited()
+
+            assert res.status_code == 400
+            assert await Guardian.filter(id=me.id).exists()
+            assert await SocialAccount.filter(provider_user_id="90003").exists()

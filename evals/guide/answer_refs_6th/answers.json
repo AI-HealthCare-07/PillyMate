@@ -1,0 +1,815 @@
+{
+ "_doc": "evals/guide/answer_refs.py",
+ "drugs": {
+  "650203432": {
+   "name": "애니펜시럽(덱시부프로펜)",
+   "item_seq": "201000953",
+   "item_name": "애니펜시럽(덱시부프로펜)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201000953",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "7) 이 약의 성분에 과민증이 있는 환자",
+    "9) 아스피린이나 다른 비스테로이드성 소염진통제(COX-2 저해제 포함)에 대하여 천식, 두드러기 또는 알레르기 반응 병력이 있는 환자(이러한 환자에서 비스테로이드성 소염진통제 투여후 치명적인 중증의 아나필락시양 반응이 드물게 보고되었다.)",
+    "8) 과민증의 기왕력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "643904171": {
+   "name": "자디텐시럽(케토티펜푸마르산염)",
+   "item_seq": "200307817",
+   "item_name": "자디텐시럽(케토티펜푸마르산염)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200307817",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 및 이 약의 구성성분에 과민반응 또는 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "646800811": {
+   "name": "아모크라듀오시럽",
+   "item_seq": "200100438",
+   "item_name": "아모크라듀오시럽(아목시실린-클라불란산칼륨(7:1))(수출명:서프렌틴듀오시럽)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200100438",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약의 성분 또는 베타락탐계(페니실린계, 세펨계)에 과민반응(예, 아나필락시스, 피부점막안증후군(스티븐스-존슨 증후군), 쇼크 포함)의 병력이 있는 환자(베타락탐계 약물에 교차 과민반응의 우려가 있다)",
+    "3) 본인 또는 부모, 형제가 기관지천식, 발진, 두드러기 등 알레르기 증상을 일으키기 쉬운 체질인 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "641901212": {
+   "name": "보령메이액트세립(세프디토렌피복실)",
+   "item_seq": "199801215",
+   "item_name": "보령메이액트세립(세프디토렌피복실)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199801215",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "3) 우유에 과민하거나 알레르기 병력이 있는 환자(이 약은 우유단백질을 함유한다)",
+    "1) 다음 환자에게는 투여하지 않는 것을 원칙으로 하나 특히 필요한 경우에는 신중히 투여한다.: 이 약의 성분 또는 세펨계 항생물질에 대해 과민반응의 병력이 있는 환자",
+    "2) 페니실린계 항생물질에 대해 과민반응의 병력이 있는 환자(페니실린 과민빈응 환자의 10 %가 베타락탐계에서 교대과민반응을 일으킨다는 보고가 있다.)",
+    "3) 본인 또는 부모, 형제에 기관지 천식, 발진, 두드러기 등의 알레르기 증상을 일으키기 쉬운 체질을 가진 환자",
+    "6) 이 약은 황색5호(선셋옐로우 FCF, Sunset Yellow FCF)를 함유하고 있으므로 이 성분에 과민하거나 알레르기 병력이 있는 환자에는 신중히 투여한다."
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "643900891": {
+   "name": "액티피드시럽",
+   "item_seq": "197600174",
+   "item_name": "액티피드시럽",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=197600174",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [
+    {
+     "from": "허가 금기",
+     "limit": "2세 이하",
+     "under_months": 36,
+     "quote": "7) 2세 이하의 영아(갓난아기)",
+     "exclude": false
+    }
+   ],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약에 과민반응 병력이 있는 환자",
+    "9) 메틸파라벤에 과민반응 환자(메틸파라벤 함유제제에 한함)",
+    "3) 피부반응, 일시적인 자극통, 작열감(화끈감) 등의 과민반응이 나타날 경우"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "643501833": {
+   "name": "암브로콜시럽(암브록솔염산염)",
+   "item_seq": "198801980",
+   "item_name": "암브로콜시럽(암브록솔,클렌부테롤)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198801980",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "6) 이 약은 피로아황산나트륨이 함유되어 있으므로 아황산 아나필락시와 같은 알레르기를 일으킬 수 있으며, 일부 감수성 환자에서는 생명을 위협할 정도 또는 이보다 약한 천식발작을 일으킬 수 있다. 일반 사람에서의 아황산감수성에 대한 총괄적인 빈도는 알려지지 않았으나 낮은 것으로 보이며 아황산감수성은 비천식환자보다 천식환자에서 빈번한 것으로 나타났다."
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "654100052": {
+   "name": "씨잘액(레보세티리진염산염)",
+   "item_seq": "200607549",
+   "item_name": "씨잘액(레보세티리진염산염)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200607549",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [
+    {
+     "from": "허가 금기",
+     "limit": "1세 미만",
+     "under_months": 12,
+     "quote": "3) 1세 미만의 영아에게 이 약을 투여해서는 안되고, 6세 미만의 유아에게는 정제가 아닌 액제를 투여할",
+     "exclude": false
+    },
+    {
+     "from": "허가 금기",
+     "limit": "6세 미만",
+     "under_months": 72,
+     "quote": "3) 1세 미만의 영아에게 이 약을 투여해서는 안되고, 6세 미만의 유아에게는 정제가 아닌 액제를 투여할",
+     "exclude": true,
+     "exclude_reason": "원문은 '6세 미만 유아에게는 정제가 아닌 액제를 투여'라는 제형 안내이고, 이 약이 액제라 금기가 아님"
+    }
+   ],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 성분 및 히드록시진 또는 피페라진유도체에 대해 과민증이 있는 환자 및 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "645700681": {
+   "name": "삼아아토크건조시럽(포르모테롤푸마르산염수화물)",
+   "item_seq": "198600462",
+   "item_name": "삼아아토크건조시럽(포르모테롤푸마르산염수화물)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198600462",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 또는 이 약 구성성분에 과민반응의 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "641806241": {
+   "name": "광동푸로스판시럽",
+   "item_seq": "201603402",
+   "item_name": "광동푸로스판시럽(아이비엽30% 에탄올엑스(5∼7.5→1))",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201603402",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 및 이 약의 구성성분에 과민반응 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642706910": {
+   "name": "동화베포타스틴정(베포타스틴베실산염)",
+   "item_seq": "202002676",
+   "item_name": "동화베포타스틴정(베포타스틴베실산염)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202002676",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "이 약 성분에 과민증이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "646202040": {
+   "name": "트리부틴정200mg(트리메부틴말레산염)",
+   "item_seq": "199801625",
+   "item_name": "트리부틴정200밀리그램(트리메부틴말레산염)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199801625",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "659900030": {
+   "name": "라시도필캡슐",
+   "item_seq": "200611395",
+   "item_name": "라시도필캡슐",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200611395",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642000011": {
+   "name": "갈타제산(베타갈락토시다제)",
+   "item_seq": "197600614",
+   "item_name": "갈타제산(베타-갈락토시다제(아스퍼길루스))",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=197600614",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "본인 또는 양친, 형제에 두드러기, 기관지 천식, 다른 약물에 대한 과민증, 음식물 알레 르기 등이 나타나는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "653700240": {
+   "name": "마그밀정(수산화마그네슘)",
+   "item_seq": "197400246",
+   "item_name": "마그밀정(수산화마그네슘)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=197400246",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642507540": {
+   "name": "가스터디정20mg(파모티딘)",
+   "item_seq": "200109233",
+   "item_name": "가스터디정20㎎(파모티딘)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200109233",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "이 약의 성분 및 다른 H2 수용체 길항제에 과민증의 병력이 있는 환자",
+    "1) 약물들에 대한 과민증의 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "641600030": {
+   "name": "가스모틴정5mg(모사프리드시트르산염수화물)",
+   "item_seq": "200100565",
+   "item_name": "가스모틴정5밀리그램(모사프리드시트르산염수화물)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200100565",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "643700570": {
+   "name": "국제아시클로버정(아시클로버)",
+   "item_seq": "199500305",
+   "item_name": "국제아시클로버정(수출명 : 아시박스정, 국제아시박스정, 라네아신정)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199500305",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "이 약 또는 이 약의 구성성분 및 발라시클로버에 대한 과민반응의 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642102570": {
+   "name": "페니라민정(클로르페니라민말레산염)",
+   "item_seq": "196000011",
+   "item_name": "페니라민정(클로르페니라민말레산염)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=196000011",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [
+    "4) 미숙아 및 신생아"
+   ],
+   "hypersensitivity": [
+    "1) 이 약 또는 유사 화합물에 과민반응 병력이 있는 환자",
+    "4) 발진, 햇빛 노출시 피부 과민반응, 박리(벗겨짐)성 피부염, 두드러기, 연축(뒤당김/수축), 근허약, 협조불능 등의 과민반응이 나타나는 경우",
+    "5) 진정, 졸음, 신경과민, 두통, 초조감, 복시(겹보임), 불면, 어지럼, 이명(귀울림), 전정장애(평형기능장애), 다행증(이상행복감), 정서불안, 히스테리, 진전(떨림), 신경염, 협조이상, 감각이상, 무시, 집중력감소, 권태감 등의 정신신경계 이상이 나타나는 경우"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "641100332": {
+   "name": "카네스텐크림(클로트리마졸)",
+   "item_seq": "199906850",
+   "item_name": "카네스텐크림(클로트리마졸)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199906850",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약, 이미다졸 유도체 및 이 약 성분에 과민증 또는 그 병력이 있는 환자",
+    "2) 세토스테아릴알콜에 과민증 또는 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "658602790": {
+   "name": "프레디솔정(메틸프레드니솔론)",
+   "item_seq": "201307808",
+   "item_name": "프레디솔정(메틸프레드니솔론)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201307808",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 또는 이 약 성분에 과민증 및 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "643702601": {
+   "name": "후메토론점안액(플루오로메톨론)",
+   "item_seq": "200200308",
+   "item_name": "후메토론점안액(플루오로메톨론)(1회용), 후메토론점안액(플루오로메톨론)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200200308",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "5) 이 약에 과민증의 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642500584": {
+   "name": "동아슈프락스산(세픽심수화물)",
+   "item_seq": "198900222",
+   "item_name": "동아슈프락스산(세픽심수화물)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198900222",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "2) 세팔로스포린계 항생물질에 과민반응 환자",
+    "1) 이 약 또는 세펨계 항생물질에 과민반응의 병력이 있는 환자에는 투여하지 않는 것을 원칙으로 하나 부득이 투여할 경우에는 신중히 투여한다.",
+    "2) 페니실린계 항생물질에 과민반응의 병력이 있는 환자",
+    "3) 본인 또는 부모, 형제가 기관지천식, 발진, 두드러기 등의 알레르기 증상을 일으키기 쉬운 체질인 환자",
+    "6) 이 약은 황색 5호(선셑옐로우 FCF, Sunset Yellow FCF)를 함유하고 있으므로 이 성분에 과민하거나 알레르기 병력이 있는 환자에는 신중히 투여한다."
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "648900181": {
+   "name": "디푸루칸건조시럽(플루코나졸)",
+   "item_seq": "200511062",
+   "item_name": "디푸루칸건조시럽(플루코나졸)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200511062",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 및 다른 부형제, 다른 아졸계 약물에 과민반응의 병력이 있는 환자",
+    "1) 약물과민반응의 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "643507470": {
+   "name": "한미플루캡슐75mg(오셀타미비르)",
+   "item_seq": "201507981",
+   "item_name": "한미플루캡슐75밀리그램(오셀타미비르)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201507981",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "이 약 또는 이 약의 구성성분에 대한 과민반응 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "650201710": {
+   "name": "애니펜정150mg(덱시부프로펜)",
+   "item_seq": "200100915",
+   "item_name": "애니펜정150밀리그램(덱시부프로펜)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200100915",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "8) 이 약 및 이 약의 구성성분에 과민반응이 있는 환자",
+    "10) 아스피린이나 다른 비스테로이드성 소염진통제(COX-2 억제제 포함)에 대하여 천식, 두드러기 또는 알레르기 반응 병력이 있는 환자(이러한 환자에서 비스테로이드성 소염진통제 투여후 치명적인 중증의 아나필락시스모양 반응이 드물게 보고되었다.)",
+    "7) 과민반응의 병력이 있는 환자",
+    "5) 과민반응 : 때때로 발진, 두드러기, 가려움, 자색반, 드물게 천식발작의 유발, 습진, 아나필락시스 반응, 광민감반응이 나타날 수 있으므로 이러한 경우에는 투여를 중지할"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "643501840": {
+   "name": "암브로콜정(암브록솔염산염)",
+   "item_seq": "198801976",
+   "item_name": "암브로콜정(암브록솔,클렌부테롤)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198801976",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "6) 이 약은 황색4호(타르트라진)를 함유하고 있으므로 이 성분에 과민하거나 알레르기 병력이 있는 환자에는 신중히 투여한다."
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "641601960": {
+   "name": "엘도스캡슐(에르도스테인)",
+   "item_seq": "199500435",
+   "item_name": "엘도스캡슐(에르도스테인)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199500435",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 또는 이 약의 구성성분에 과민반응이 있는 환자",
+    "3) 이 약은 황색5호(선셋옐로우 FCF, Sunset Yellow FCF)를 함유하고 있으므로 이 성분에 과민하거나 알레르기 병력이 있는 환자에는 신중히 투여한다."
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642204311": {
+   "name": "딜라스틴나잘스프레이(아젤라스틴염산염)",
+   "item_seq": "201501017",
+   "item_name": "딜라스틴나잘스프레이(아젤라스틴염산염, 플루티카손프로피오네이트)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201501017",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [
+    {
+     "from": "허가 금기",
+     "limit": "6세 미만",
+     "under_months": 72,
+     "quote": "2) 6세 미만의 유ㆍ소아",
+     "exclude": false
+    }
+   ],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 및 이 약의 성분에 과민증 및 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "641503151": {
+   "name": "신비아시럽(아세트아미노펜)",
+   "item_seq": "202105771",
+   "item_name": "신비아시럽(아세트아미노펜)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202105771",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약에 과민증 환자",
+    "7) 과민증의 병력이 있는 환자",
+    "1) 쇽: 쇽, 아나필락시양 증상(과민성유사증상 : 호흡곤란, 온몸이 붉어짐, 혈관부기, 두드러기 등), 천식발작",
+    "3) 과민증: 과민증상(얼굴부기, 호흡곤란, 땀이 남, 저혈압, 쇽)",
+    "5) 피부: 발진, 알레르기 반응, 피부점막안 증후군(스티븐스-존슨 증후군), 중독성표피괴사용해(리엘 증후군)",
+    "표. 자발적 보고율로부터 추정한 빈도에 따른 이 약의 시판후 경험에서 밝혀진 이상반응 면역계 장애 매우 드물게 : 아나필락시스 반응, 과민증 피부 및 피하(피부밑)조직 장애 매우 드물게 : 두드러기, 소양성(가려움) 발진, 발진"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642902031": {
+   "name": "캐롤시럽(이부프로펜)",
+   "item_seq": "198700315",
+   "item_name": "캐롤시럽(이부프로펜)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198700315",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "7) 이 약의 성분에 과민증이 있는 환자",
+    "9) 아스피린이나 다른 비스테로이드성 소염진통제(COX-2 저해제 포함)에 대하여 천식, 두드러기, 알레르기 반응과 같은 과민반응 또는 그 병력이 있는 환자",
+    "7) 과민증의 병력이 있는 환자",
+    "1) 쇽 : 쇽, 아나필락시양 반응(과민성유사 반응), 흉내고민(가슴쓰림), 오한, 호흡곤란, 혈압저하 등",
+    "6) 면역계 : 과민증 또는 아나필락시스 반응, 천식발작, 두드러기, 습진, 자반(자주색반점), 발진, 가려움증"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "641600851": {
+   "name": "대웅이부펜시럽(이부프로펜)",
+   "item_seq": "199900511",
+   "item_name": "대웅이부펜시럽(이부프로펜)(수출명:SOTSTOPsyrup)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199900511",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "7) 이 약의 성분에 과민증이 있는 환자",
+    "9) 아스피린이나 다른 비스테로이드성 소염(항염)진통제(COX-2 저해제(억제제) 포함)에 대하여 천식, 두드러기, 알레르기 반응과 같은 과민반응 또는 그 병력이 있는 환자",
+    "7) 이 약의 성분에 과민증이 있는 환자",
+    "9) 아스피린이나 다른 비스테로이드성 소염(항염)진통제(COX-2 저해제(억제제) 포함)에 대하여 천식, 두드러기, 알레르기 반응과 같은 과민반응 또는 그 병력이 있는 환자",
+    "7) 과민증의 병력이 있는 환자",
+    "1) 쇽 : 쇽, 아나필락시양 반응(과민성유사 반응), 흉내고민(가슴쓰림), 오한(춥고 떨리는 증상), 호흡곤란, 혈압저하 등",
+    "6) 면역계 : 과민증 또는 아나필락시스 반응, 천식발작, 두드러기, 습진, 자반(자주색반점), 발진, 가려움증",
+    "7) 과민증의 병력이 있는 환자",
+    "16) 이 약은 황색5호(선셋옐로우 FCF, Sunset Yellow FCF)를 함유하고 있으므로 이 성분에 과민하거나 알레르기 병력이 있는 환자에는 신중히 투여한다.",
+    "1) 쇽 : 쇽, 아나필락시양 반응(과민성유사 반응), 흉내고민(가슴쓰림), 오한(춥고 떨리는 증상), 호흡곤란, 혈압저하 등",
+    "6) 면역계 : 과민증 또는 아나필락시스 반응, 천식발작, 두드러기, 습진, 자반(자주색반점), 발진, 가려움증"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "643503581": {
+   "name": "세프디어세립(세프디니르)",
+   "item_seq": "200709156",
+   "item_name": "세프디어세립(세프디니르)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200709156",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약에 의한 쇼크의 병력이 있는 환자 2)이 약 및 이 약의 구성성분 또는 세펨계 항생물질에 과민반응의 병력이 있는 환자",
+    "1) 페니실린계 항생물질에 과민반응의 병력이 있는 환자(페니실린에 이상반응 병력이 있는 환자의 10 %에서 교차적 과민반응이 일어날 수 있다.)",
+    "2) 본인 또는 부모, 형제가 기관지 천식, 발진, 두드러기 등의 알레르기 증상을 일으키기 쉬운 체질인 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "644100610": {
+   "name": "세실정250mg(세푸록심악세틸)",
+   "item_seq": "200607486",
+   "item_name": "세실정250밀리그램(세푸록심악세틸)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200607486",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "세팔로스포린계 항생물질에 과민반응 환자",
+    "1) 페니실린계 또는 다른 베타락탐계 항생물질에 과민반응의 병력이 있는 환자",
+    "2) 본인 또는 부모, 형제에 기관지천식, 발진, 두드러기 등의 알레르기 증상을 일으키기 쉬운 체질을 가진 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642902811": {
+   "name": "아지탑스건조시럽(아지트로마이신수화물)",
+   "item_seq": "200801991",
+   "item_name": "아지탑스건조시럽(아지트로마이신수화물)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200801991",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1)이 약 및 에리스로마이신, 다른 마크로라이드계 또는 케톨라이드계 항생제에 과민반응 환자 2)에르고트 알칼로이드를 투여 중인 환자 (말초혈관경련, 사지허혈, 감각이상을 일으킬 수 있다.) 3)이 약에는 백당이 포함되어 있으므로 과당 불내성(유전적인 과당 불내성), 포도당-갈락토오스 흡수장애 또는 과당 분해효소 결핍이 있는 환자에게는 투여해서는 안된다."
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "670501871": {
+   "name": "세파독심건조시럽50mg/5mL(세프포독심프록세틸)",
+   "item_seq": "201906344",
+   "item_name": "세파독심건조시럽50밀리그램/5밀리리터(세프포독심프록세틸)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201906344",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 성분 또는 세펨계 항생물질에 대한 과민반응의 병력이 있는 환자에는 투여하지 않는 것이 원칙이나 특별히 필요한 경우에는 신중히 투여한다.",
+    "2) 페니실린계 항생물질에 대하여 과민반응의 병력이 있는 환자",
+    "3) 본인 또는 부모, 형제 중 기관지천식, 발진, 두드러기 등의 알레르기 증상을 일으키기 쉬운 체질을 갖는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "645101701": {
+   "name": "살부톨흡입액(살부타몰황산염)",
+   "item_seq": "200607690",
+   "item_name": "살부톨흡입액(살부타몰황산염)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200607690",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약의 성분에 과민증의 병력이 있는 환자",
+    "2) 교감신경흥분성 아민류에 과민증의 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "651602981": {
+   "name": "풀미셉트분무용현탁액(부데소니드)",
+   "item_seq": "202600647",
+   "item_name": "풀미셉트분무용현탁액(미분화부데소니드)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202600647",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "부데소니드나 이 약에 첨가된 다른 성분에 과민증인 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "644101431": {
+   "name": "리스로마이신건조시럽125mg/5mL(클래리트로마이신)",
+   "item_seq": "200402427",
+   "item_name": "리스로마이신건조시럽125mg/5mL(클래리트로마이신제피과립)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200402427",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약의 첨가제에 과민반응이 있는 환자",
+    "2) 클래리트로마이신, 에리스로마이신 또는 마크로라이드계 항생물질에 과민반응의 병력이 있는 환자",
+    "7) 약물에 대한 알레르기가 있는 환자에 투여 시(특히 이 약의 성분과 유사한 구조를 가진 약물 투여 시)에는 신중하게 투여한다."
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "646003670": {
+   "name": "메드론정(메틸프레드니솔론)",
+   "item_seq": "201207516",
+   "item_name": "메드론정(메틸프레드니솔론)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201207516",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 또는 이 약 성분에 과민증 및 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "649900050": {
+   "name": "메프친정25μg(프로카테롤염산염수화물)",
+   "item_seq": "198902560",
+   "item_name": "메프친정25마이크로그램(프로카테롤염산염수화물)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=198902560",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "5) 교감신경흥분성 아민류에 과민증의 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "642104891": {
+   "name": "나자케어나잘스프레이액(모메타손푸로에이트일수화물)",
+   "item_seq": "201604292",
+   "item_name": "나자케어나잘스프레이액(모메타손푸로에이트일수화물)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201604292",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [
+    {
+     "from": "DUR",
+     "limit": "2세 미만",
+     "under_months": 24,
+     "quote": "- 소아 환자에게 비강 코르티코스테로이드의 투여에 대한 임상시험에서 성장속도가 감소될 수 있다는 결과 나타남- 2세 미만에서 안전성 및 유효성 미확립",
+     "exclude": false
+    },
+    {
+     "from": "허가 금기",
+     "limit": "2세 미만",
+     "under_months": 24,
+     "quote": "4) 2세 미만의 영아",
+     "exclude": false
+    }
+   ],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 또는 이 약의 구성성분에 대해 과민반응 및 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "653700410": {
+   "name": "삼남덱사메타손정(덱사메타손)",
+   "item_seq": "199401023",
+   "item_name": "삼남덱사메타손정",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199401023",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 또는 이 약 성분에 과민증 및 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "670502541": {
+   "name": "모닝엘시럽(락툴로오스)",
+   "item_seq": "202500805",
+   "item_name": "모닝엘시럽(락툴로오스액)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202500805",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "6) 이 약 또는 이 약의 구성성분에 과민반응 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "653402670": {
+   "name": "알게론정500mg(알마게이트)",
+   "item_seq": "201206499",
+   "item_name": "알게론정500밀리그램(알마게이트)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201206499",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 또는 이 약의 구성 성분에 대해서 과민반응이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "652100171": {
+   "name": "더마톱크림0.25%(프레드니카르베이트)",
+   "item_seq": "199400777",
+   "item_name": "더마톱크림0.25%(프레드니카르베이트)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=199400777",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [
+    {
+     "from": "허가 금기",
+     "limit": "1세 이하",
+     "under_months": 24,
+     "quote": "6) 1세 이하의 영아",
+     "exclude": false
+    }
+   ],
+   "age_words": [],
+   "hypersensitivity": [
+    "2) 이 약 또는 이 약 성분에 과민증 및 그 병력이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "670104180": {
+   "name": "포타리온정(베포타스틴베실산염)",
+   "item_seq": "201706641",
+   "item_name": "포타리온정(베포타스틴베실산염)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201706641",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "이 약 성분에 과민증이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "646004030": {
+   "name": "바이독시정(독시사이클린수화물)",
+   "item_seq": "201506123",
+   "item_name": "바이독시정(독시사이클린수화물)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201506123",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [
+    {
+     "from": "DUR",
+     "limit": "12세 미만",
+     "under_months": 144,
+     "quote": "소아 등 (특히 치아 형성기인 12세 미만의 소아)에 투여 시, 치아의 착색？법랑질 형성 부전, 또는 일과성 골발육 부전을 일으킬 수 있음",
+     "exclude": false
+    },
+    {
+     "from": "허가 금기",
+     "limit": "12세 미만",
+     "under_months": 144,
+     "quote": "2) 임부 및 수유부, 12세 미만 소아 : 다른 테트라사이클린계 약물과 마찬가지로 이 약은 어떠한 골형성 조직에서도 안정한 칼슘 복합체를 형성한다. 경구용 테트라사이클린 체중 kg 당 25 mg을 6시간 간격으로 투여한 경우 미숙아에게서 종아리뼈 성장률이 감소되는 것이 관찰되었다. 이러한 반응은 약물투여를 중단했을 때 회복되는 것으로 나타났다. 영구적 치아변색(황색-회색-갈색)증상이 치아발육기(임신후반기, 12 세 미만의 소아)에 테트라사이클린계 약물을 장기 복용하는 경우에 더욱 흔하게 나타나나 단기간 반복적으로 복용하는 경우에도 관찰된다. 또한 법랑질형성이상이 보고되었다. 그러나 이 약은 12세 미만의 소아에서 중증 또는 생명을 위협하는 상태(예, 탄저병, 록키산홍반열)에, 특히 다른 치료법이 없을 경우, 잠재적 이익이 위험성을 상회하는 경우에만 투여한다.",
+     "exclude": false
+    }
+   ],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약 또는 이 약 구성성분 및 테트라사이클린계 항생물질에 과민반응이 있는 환자",
+    "2) 이 약을 포함하여 테트라사이클린계 약물을 복용하는 일부 환자들에게서 중증의 화상과 같은 형태로 발현되는 광과민성이 관찰되었다. 직사일광이나 자외선에 노출될 가능성이 있는 환자에게 테트라사이클린계 약물과 관련하여 이러한 반응이 나타날 수 있음을 설명해 주어야 하며, 피부홍반 증상이 처음으로 확인되었을 때 약물의 투여를 중단하고 햇빛 차단도 고려해야 한다.",
+    "6) 알레르기, 천식, 건초열, 두드러기 등 과민성 체질의 병력이 있는 환자(과민반응이 나타날 가능성이 높다)"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "665600321": {
+   "name": "알레지온점안액0.05%(에피나스틴염산염)",
+   "item_seq": "202004690",
+   "item_name": "알레지온점안액0.05%(에피나스틴염산염)",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=202004690",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [],
+   "age_words": [],
+   "hypersensitivity": [
+    "에피나스틴과 다른 첨가제에 과민증이 있는 경우"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  },
+  "641900460": {
+   "name": "리노에바스텔캡슐",
+   "item_seq": "200009625",
+   "item_name": "리노에바스텔캡슐",
+   "source_url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200009625",
+   "fetched_at": "2026-12-16",
+   "age_taboos": [
+    {
+     "from": "허가 금기",
+     "limit": "12세 이하",
+     "under_months": 156,
+     "quote": "4) 12세 이하의 어린이",
+     "exclude": false
+    }
+   ],
+   "age_words": [],
+   "hypersensitivity": [
+    "1) 이 약의 주성분 및 첨가제 성분에 과민증이 있는 환자"
+   ],
+   "status": "done",
+   "review_note": "2026-12-16 검토표 제안대로 확정(사용자 승인)"
+  }
+ }
+}

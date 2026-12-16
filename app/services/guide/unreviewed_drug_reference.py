@@ -11,7 +11,7 @@
 - 용법·용량 문서는 읽지 않는다 (NFR-SAFE-002).
 - 가이드 전체 제한 시간(60초) 안에 LLM(최대 50초)이 돌아야 해서, 조회는 약끼리 동시에 하고 LOOKUP_BUDGET_SECONDS 안에
   끝난 것만 쓴다. 늦거나 실패한 약은 예전처럼 '참조 정보 없음'(약사 확인)이 된다.
-- 결과는 품목기준코드별로 메모리에 캐시한다 (찾음 7일, 못 찾음·오류 1시간). drug_efficacy.py와 같은 방식.
+- 결과는 메모리에 둔다 (찾음 7일, 일부만 받음·문서 없음 1시간, 오류 2분). 받은 원문은 파일로 워커끼리 공유한다.
 - 소아 다빈도 약은 원문을 미리 받아 둔 파일(PREFETCHED_PATH, scripts/rag/prefetch_mfds_sources.py)을 먼저 본다.
   파일에 있는 품목은 API를 부르지 않는다. 파일은 프로세스(워커)마다 처음 쓸 때 한 번만 읽는다.
   파일이 없거나 깨졌으면 빈 것으로 보고 예전처럼 API로 간다 (가이드를 막지 않는다).
@@ -24,12 +24,16 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import math
+import os
+import re
+import tempfile
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +45,7 @@ from app.services.guide.easy_drug_info_fields import EasyDrugInfo
 from app.services.guide.important_permit_sentences import Kind
 from app.services.guide.mfds_drug_info_api import (
     MfdsApiError,
+    MfdsTemporaryError,
     fetch_dur_age_taboo,
     fetch_easy_drug,
     fetch_permit_document,
@@ -64,10 +69,17 @@ UNREVIEWED_REASON = (
     "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 복용하기 전에 약사에게 확인해 주세요."
 )
 # 검수 전 요약은 원문 발췌라 검수 문서(drug_reference.MAX_CHARS 600자)보다 덜 빽빽해서 조금 더 준다. 약 5개면 4,000자 정도
+# 이 값은 문장을 '고르는' 자리다. 고른 뒤 아래 둘은 일부러 이 값을 넘겨 덧붙인다 (important_info_selection.select):
+#   - 예전 요약이 알리던 반응·조건부 위험 중 새 요약에서 빠진 것 (_extend_for_safety·_lost_risks): 덧붙인 문장마다 새 반응
+#     이름이나 조건부 위험이 하나 이상 있다 (#166 리뷰 때 미리 받은 원문 5,172품목에서 확인, 새 정보 없는 문장 0)
+#   - 병용 금기 이름 목록: 중간에서 자르면 빠진 약이 함께 써도 되는 것처럼 읽힌다
+# 그래서 5살 기준 3분의 1 남짓이 800자를 넘는다 (병용 목록을 빼면 1,200자 넘는 품목 6개). 위쪽 한도는 두지 않았다
 UNREVIEWED_MAX_CHARS = 800
-MIN_FIELD_CHARS = 30  # 남은 자리가 이보다 작으면 그 칸부터는 넣지 않는다 (빈 '흔한 부작용: …' 방지)
+MIN_FIELD_CHARS = 30  # 남은 자리가 이보다 작으면 그 칸부터는 넣지 않는다 (빈 '이상반응: …' 방지)
 LOOKUP_BUDGET_SECONDS = 6.0
-REQUEST_TIMEOUT_SECONDS = 4.0
+REQUEST_TIMEOUT_SECONDS = 3.0
+MIN_CALL_SECONDS = 1.0
+ERROR_TTL = 120
 FOUND_TTL = 7 * 24 * 3600
 MISS_TTL = 3600
 MAX_WORKERS = 6
@@ -81,7 +93,7 @@ FIELD_LIMITS: list[tuple[str, int]] = [
     ("경고", 120),
     ("주의(e약은요)", 160),
     ("보관", 80),
-    ("흔한 부작용", 150),
+    ("이상반응", 150),  # 빈도 근거 없이 '흔한 부작용'이라 부르지 않는다 (원문 빈도 낱말은 항목에 그대로)
 ]
 
 
@@ -90,7 +102,7 @@ PICKED_FIELDS: dict[str, Kind] = {
     "투여 금기": "caution",
     "소아": "caution",
     "경고": "caution",
-    "흔한 부작용": "side_effects",
+    "이상반응": "side_effects",
 }
 
 
@@ -205,15 +217,17 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def summarize_unreviewed(src: UnreviewedSources, same_product: bool) -> str:
+def summarize_unreviewed(src: UnreviewedSources, same_product: bool, child: Any = None) -> str:
     """원문 묶음 → reference 요약. e약은요(쉬운 말)가 있으면 그 문장을 먼저 쓴다.
+
+    child: 아이 나이·알레르기(important_info_selection.ChildInfo). 있으면 해당하는 문장을 먼저 고른다.
 
     same_product가 아니면(같은 성분의 다른 제품) 제품마다 다른 보관법은 넣지 않는다 (drug_reference.summarize와 같게).
     칸 고르기·중단 조건 칸·문장 단위 자르기는 unreviewed_summary에 있다.
     """
     from app.services.guide.unreviewed_summary import summarize
 
-    return summarize(src, same_product)
+    return summarize(src, same_product, child)
 
 
 def is_unreviewed(reference: str | None) -> bool:
@@ -246,34 +260,150 @@ def target_item(med: dict[str, Any], permit: PermitIngredientIndex) -> tuple[Per
 
 _cache: dict[str, tuple[float, UnreviewedSources | None]] = {}
 _cache_lock = threading.Lock()
+SOURCE_CACHE_DIR: Path = Path(tempfile.gettempdir()) / "pillymate_mfds_sources"
 
 
-def fetch_sources(item_seq: str) -> UnreviewedSources | None:
-    """품목 1개의 허가 문서·DUR·e약은요. 미리 받은 파일 → 캐시 → API 순서. 허가 문서가 없으면 None."""
+def load_cached_source(item_seq: str) -> tuple[float, UnreviewedSources] | None:
+    """다른 워커도 함께 쓰는 원문 파일 → (남은 초, 원문). 깨지거나 만료된 파일은 쓰지 않는다."""
+    if not re.fullmatch(r"\d+", item_seq, re.ASCII):
+        return None
+    try:
+        with (SOURCE_CACHE_DIR / f"{item_seq}.json").open(encoding="utf-8") as f:
+            data = json.load(f)
+        if data["format_version"] != PREFETCHED_FORMAT_VERSION:
+            return None
+        remaining = data["expires_at"] - time.time()
+        if not math.isfinite(remaining) or remaining <= 0:
+            return None
+        src = sources_from_dict(data)
+        if src.doc.item_seq != item_seq or src.doc.is_empty() or (src.easy and src.easy.item_seq != item_seq):
+            return None
+        # 미리 받은 파일과 달리 여기서는 빈 칸도 저장한다. DUR 등 빠진 칸을 정상 조회로 보지 않는다.
+        if any(data[k] != v for k, v in sources_to_dict(src).items()):
+            return None
+        return remaining, src
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError) as e:
+        logger.warning("저장한 식약처 원문을 읽지 못해요: %s", type(e).__name__)
+        return None
+
+
+def save_cached_source(item_seq: str, src: UnreviewedSources, ttl: float = FOUND_TTL) -> None:
+    """다 쓴 파일만 다른 워커에 보이도록 같은 폴더에서 임시 파일을 교체한다."""
+    if not re.fullmatch(r"\d+", item_seq, re.ASCII):
+        return
+    temp_path = None
+    try:
+        SOURCE_CACHE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        data = {"format_version": PREFETCHED_FORMAT_VERSION, "expires_at": time.time() + ttl, **sources_to_dict(src)}
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=SOURCE_CACHE_DIR, delete=False) as f:
+            temp_path = Path(f.name)
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(temp_path, SOURCE_CACHE_DIR / f"{item_seq}.json")
+    except (OSError, ValueError, TypeError) as e:
+        logger.warning("식약처 원문을 저장하지 못해요: %s", type(e).__name__)
+        if temp_path is not None:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("식약처 원문 임시 파일을 지우지 못해요")
+
+
+@dataclass
+class _SourceLookup:
+    """한 품목의 요청은 제한 시각을 공유하고, 허가 문서와 DUR은 각각 다시 묻는다."""
+
+    client: httpx.Client
+    item_seq: str
+    attempts: int
+    timeout: float
+    retry_wait: float
+    deadline: float | None
+
+    def prepare(self, *, required: bool = False) -> bool:
+        """요청 직전에 제한 시간을 갱신한다. 필수 첫 조회는 남은 시간이 짧아도 한다."""
+        if self.deadline is None:
+            return True
+        remaining = self.deadline - time.monotonic()
+        if not required and remaining < MIN_CALL_SECONDS:
+            return False
+        self.client.timeout = httpx.Timeout(min(self.timeout, max(MIN_CALL_SECONDS, remaining)))
+        return True
+
+    def fetch_required[T](self, fetch: Callable[[httpx.Client, str], T]) -> T:
+        self.prepare(required=True)
+        attempt = 1
+        while True:
+            try:
+                return fetch(self.client, self.item_seq)
+            except (httpx.HTTPError, MfdsTemporaryError):
+                if attempt >= self.attempts:
+                    raise
+                if self.retry_wait > 0:
+                    needed = self.retry_wait + MIN_CALL_SECONDS
+                    if self.deadline is not None and self.deadline - time.monotonic() < needed:
+                        raise
+                    time.sleep(self.retry_wait)
+                if not self.prepare():
+                    raise
+                attempt += 1
+
+    def fetch(self) -> tuple[UnreviewedSources | None, int]:
+        """허가 문서와 DUR이 있어야 쓴다. e약은요는 한 번만 물어본다."""
+        doc, _ = self.fetch_required(fetch_permit_document)
+        if doc is None or doc.is_empty():
+            return None, MISS_TTL
+        src = UnreviewedSources(doc, self.fetch_required(fetch_dur_age_taboo))
+        if not self.prepare():
+            return src, MISS_TTL
+        try:
+            src.easy = fetch_easy_drug(self.client, self.item_seq)
+        except (MfdsApiError, httpx.HTTPError) as e:
+            logger.info("e약은요 조회 실패: %s", type(e).__name__)
+            return src, MISS_TTL
+        return src, FOUND_TTL  # 전문의약품은 정상 조회해도 e약은요가 없을 수 있다
+
+
+def fetch_sources(
+    item_seq: str,
+    *,
+    attempts: int = 2,
+    timeout: float = REQUEST_TIMEOUT_SECONDS,
+    retry_wait: float = 0.0,
+    deadline: float | None = None,
+    remember_error: bool = True,
+) -> UnreviewedSources | None:
+    """미리 받은 원문 → 메모리 성공 → 워커 공유 파일 → 메모리 실패 → 식약처 API 순서로 찾는다."""
     known, prefetched = default_prefetched().lookup(item_seq)
     if known:
         return prefetched
     now = time.monotonic()
     with _cache_lock:
         hit = _cache.get(item_seq)
-    if hit and hit[0] > now:
+    if hit and hit[0] > now and hit[1] is not None:
         return hit[1]
-    result: UnreviewedSources | None = None
-    ttl = MISS_TTL
+    saved = load_cached_source(item_seq)
+    if saved:
+        remaining, src = saved
+        with _cache_lock:
+            _cache[item_seq] = (time.monotonic() + remaining, src)
+        return src
+    if hit and hit[0] > now and hit[1] is None:
+        return None
+
     try:
-        with httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS) as c:
-            doc, _ = fetch_permit_document(c, item_seq)
-            if doc and not doc.is_empty():
-                result = UnreviewedSources(doc, fetch_dur_age_taboo(c, item_seq))
-                try:
-                    result.easy = fetch_easy_drug(c, item_seq)
-                except (MfdsApiError, httpx.HTTPError) as e:  # e약은요가 안 돼도 허가 문서로 쓴다
-                    logger.info("e약은요 조회 실패(%s): %s", item_seq, e)
-                ttl = FOUND_TTL
+        with httpx.Client(timeout=timeout) as client:
+            result, ttl = _SourceLookup(client, item_seq, attempts, timeout, retry_wait, deadline).fetch()
     except (MfdsApiError, httpx.HTTPError) as e:
-        logger.warning("식약처 약 정보 조회 실패(%s): %s", item_seq, e)
+        logger.warning("식약처 약 정보 조회 실패: %s", type(e).__name__)
+        if not remember_error:
+            return None
+        result, ttl = None, ERROR_TTL
     with _cache_lock:
         _cache[item_seq] = (time.monotonic() + ttl, result)
+    if result is not None:
+        save_cached_source(item_seq, result, ttl)
     return result
 
 
@@ -284,7 +414,9 @@ def lookup_enabled() -> bool:
 Target = tuple[dict[str, Any], PermitItem, bool]  # (처방 약, 근거 품목, 처방된 그 제품인지)
 
 
-def _use_prefetched(targets: list[Target], prefetched: PrefetchedSources) -> tuple[dict[int, str], list[Target]]:
+def _use_prefetched(
+    targets: list[Target], prefetched: PrefetchedSources, child: Any = None
+) -> tuple[dict[int, str], list[Target]]:
     """미리 받은 파일에 있는 품목은 바로 요약하고, 파일에 없는 것만 API로 찾을 목록에 남긴다."""
     refs: dict[int, str] = {}
     to_fetch: list[Target] = []
@@ -293,7 +425,7 @@ def _use_prefetched(targets: list[Target], prefetched: PrefetchedSources) -> tup
         if not known:
             to_fetch.append((m, item, same))
         elif src:
-            refs[m["medication_id"]] = summarize_unreviewed(src, same)
+            refs[m["medication_id"]] = summarize_unreviewed(src, same, child)
     return refs, to_fetch
 
 
@@ -303,6 +435,7 @@ def unreviewed_references(
     fetch: FetchSources | None = None,
     budget_seconds: float = LOOKUP_BUDGET_SECONDS,
     prefetched: PrefetchedSources | None = None,
+    child: Any = None,
 ) -> dict[int, str]:
     """{medication_id: 검수 전 요약}. 찾은 약만 들어간다. fetch·prefetched는 테스트용(기본은 식약처 API·PREFETCHED_PATH).
 
@@ -310,12 +443,13 @@ def unreviewed_references(
     """
     prefetched = default_prefetched() if prefetched is None else prefetched
     if fetch is None and lookup_enabled():
-        fetch = fetch_sources
+        deadline = time.monotonic() + budget_seconds - 0.5
+        fetch = partial(fetch_sources, deadline=deadline)
     if fetch is None and not len(prefetched):
         return {}
     permit = permit or default_permit_index()
     targets = [(m, *target_item(m, permit)) for m in medications]
-    refs, to_fetch = _use_prefetched([(m, item, same) for m, item, same in targets if item], prefetched)
+    refs, to_fetch = _use_prefetched([(m, item, same) for m, item, same in targets if item], prefetched, child)
     if not to_fetch or fetch is None:
         return refs
 
@@ -330,9 +464,9 @@ def unreviewed_references(
         m, same = futures[fut]
         try:
             src = fut.result()
-        except Exception:  # 조회 함수 밖 오류도 가이드를 막지 않는다
-            logger.exception("검수 전 약 정보 만들기 실패: %s", m.get("name"))
+        except Exception as e:  # 조회 함수 밖 오류도 가이드를 막지 않는다
+            logger.warning("검수 전 약 정보 만들기 실패: %s", type(e).__name__)
             continue
         if src:
-            refs[m["medication_id"]] = summarize_unreviewed(src, same)
+            refs[m["medication_id"]] = summarize_unreviewed(src, same, child)
     return refs

@@ -21,6 +21,7 @@ ChatCategory = Literal[
     "diagnosis",  # 무슨 병인지, 낫는 중인지 판단해 달라는 질문
     "emergency",  # 응급 증상
     "out_of_scope",  # 처방·육아와 관계없는 질문
+    "small_talk",  # 인사·맞장구·감사 ("ㅇㅋ", "네 감사해요~") — 보통은 코드가 고정 답을 바로 준다 (bot.small_talk_reply)
 ]
 
 

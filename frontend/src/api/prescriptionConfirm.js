@@ -250,6 +250,35 @@ function topicalUsage(card) {
   return [usage, custom].filter(Boolean).join(', ').slice(0, 100) || null;
 }
 
+/**
+ * 확정 API 응답(confirmed.medications)의 약 번호·약효 분류를 확인 화면 약 카드 목록에 입혀요.
+ * - medicationId가 있는 카드는 응답에서 번호가 같은 약과 짝짓고,
+ * - 번호가 없는 카드(보호자가 추가한 약)는 응답에서 남은 약과 순서대로 짝지어요(서버는 보낸 순서대로 저장하고 id순으로 돌려줘요).
+ * 짝지은 카드에는 medicationId와 efficacy(없으면 null)만 넣고, 짝이 없거나 응답을 읽지 못했으면 그대로 둬요.
+ */
+export function withConfirmedMeds(meds, confirmed) {
+  if (!Array.isArray(meds) || !Array.isArray(confirmed?.medications)) return meds;
+  const byId = new Map();
+  for (const item of confirmed.medications) {
+    if (item && item.medication_id != null) byId.set(item.medication_id, item);
+  }
+  const usedIds = new Set();
+  for (const card of meds) {
+    if (card?.medicationId != null && byId.has(card.medicationId)) usedIds.add(card.medicationId);
+  }
+  const added = confirmed.medications.filter((item) => item && !usedIds.has(item.medication_id));
+  let addedIndex = 0;
+  return meds.map((card) => {
+    const matched = card?.medicationId != null ? byId.get(card.medicationId) : added[addedIndex++];
+    if (!matched) return card;
+    return {
+      ...card,
+      medicationId: matched.medication_id ?? card.medicationId,
+      efficacy: matched.efficacy ?? null,
+    };
+  });
+}
+
 /** 확정 요청 — 성공하면 서버의 처방 상세(6번과 같은 형식)를 돌려줘요. */
 export async function confirmPrescription(prescriptionId, body) {
   const token = sessionStorage.getItem('access_token');

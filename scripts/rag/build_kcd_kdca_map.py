@@ -1,13 +1,18 @@
 """질병분류기호(KCD) → 질병관리청 국가건강정보포털 문서 연결표의 판정 초안 만들기.
 
     uv run --no-sync --env-file .env python scripts/rag/build_kcd_kdca_map.py --out /tmp/kcd_kdca_review.md
-    ... --codes J20,J21          # 이 코드만 (기본: 프론트 병명 표의 코드)
+    ... --codes J20,J21          # 이 코드만 (기본: 쉬운 병명 표 app/data/kcd_easy_names.json의 코드)
     ... --write-map              # 연결표에 없는 코드를 status "todo"로 넣는다 (있는 줄은 건드리지 않음)
     ... --compare                # 연결표에 이미 done인 코드와 초안을 나란히 본다 (연결표는 쓰지 않음)
-    ... --cache /tmp/kdca.json   # 받은 공식 병명·문서 본문을 저장해 두고 다시 쓴다 (심평원 API가 느릴 때)
+    ... --cache /tmp/kdca.json   # 받은 문서 본문을 저장해 두고 다시 쓴다 (처음 한 번 수 분 걸림)
+
+    새로 연결할 코드는 소아 다빈도 순위표(app/data/pediatric_disease_ranking_2025.csv)에서 연결표에 아직 없는
+    코드를 골라 --codes로 넣는다. --env-file .env는 질병관리청 건강정보 API 키를 읽을 때만 필요하다.
 
 흐름
-  1) 심평원 질병정보서비스(질병명칭/코드조회)로 코드마다 공식 질병명을 받는다 (HIRA_DISEASE_API_KEY)
+  1) 코드마다 공식 질병명: 심평원 상병마스터(app/data/kcd_master.csv)의 대표 병명. 그 코드가 없으면 위 코드 이름
+     ('S8000' → 'S800 무릎의 타박상', 검수 시트 제목에 '(S800 이름)'). 심평원 질병정보 API는 쓰지 않는다
+     (official_name_with_source)
   2) 국가건강정보포털 공개 목록(673개) 문서 본문을 질병관리청 건강정보 API(키가 없으면 공개 웹 페이지)로 받는다
   3) 후보: 제목에 공식 병명·쉬운 병명의 낱말이 든 문서 + 요약문·정의·개요에 그 병을 설명하는 문장('변비는 …')이 있는 문서
   4) 검수 질문 4개를 공식 자료로 답해 판정 초안을 만든다 (judge). 답마다 근거가 된 원문을 검수 시트에 적는다
@@ -17,8 +22,9 @@
          문서 제목은 만성인데 공식 병명은 아니면 다른 병)
      ② 아이에게 맞는가: 제목의 '(성인)'·'(소아)', 같은 병의 소아 문서가 따로 있는가,
         요약문·정의·개요·대상별 맞춤 정보·역학 및 통계의 아이 언급 ('원인' 목록 속 '유아'는 세지 않는다)
-        (증상 코드 R은 원인 질환을 폭넓게 다루므로 아이 언급이 없으면 쓰지 않는다)
-     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 만 5세 보호자에게 나갈 문장 수
+        아이 언급이 없으면 나이 근거가 없으므로 쓰지 않는다 (12-11: 전에는 그 병 하나만 다루는 문서면 썼다)
+     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 나갈 문장 수.
+        만 5세는 문장을 세려고 정한 예시 나이다 (그 나이에 맞는다는 근거가 아니다. 나이 근거는 ②)
      ④ 범위·나이: 제목에 다른 병이 같이 있으면 broader(그 병 문장만). 병명이 제목 괄호·본문에만 있고
         원문에 'N개월~M세 어린이에게 주로' 같은 말이 있으면 conditional(만 M세 이하)
   → 사람은 판정을 새로 하지 않는다. 검수 시트의 근거가 판정과 맞는지 확인하고 연결표의 status를 done으로 바꾼다.
@@ -37,7 +43,7 @@ import re
 import sys
 import time
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import httpx
@@ -47,16 +53,17 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prefetch_kdca_docs import fetch  # noqa: E402
 
-from app.core import config  # noqa: E402
+from app.services.diagnosis_code_names import load_easy_names  # noqa: E402
 from app.services.guide.kdca_doc_map import MAP_PATH, KdcaDoc  # noqa: E402
 from app.services.guide.kdca_home_care import KDCA_VIEW_URL, doc_items, sentences  # noqa: E402
-from app.services.guide.mfds_drug_info_api import decoded  # noqa: E402
+from app.services.kcd_master import find_name, load_master, normalize_code  # noqa: E402
 
-CODE_TABLE = ROOT / "frontend/src/data/diseaseCodes.js"
 KDCA_LIST_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoMain.do"
-NAME_LOOKUP = "getDissNameCodeList1"
 # 후보를 고를 때 무시하는 낱말 (어느 병명에나 붙어서 후보를 흐린다)
 STOP_WORDS = {"급성", "만성", "기타", "상세불명", "상세불명의", "및", "또는", "의", "성", "감염", "질환", "병"}
+# 어느 병에나 붙는 머리말. 혼자서는 병명이 아니다: '눈꺼풀의 기타 염증'을 '염증'으로 찾으면 「질염」 개요의
+# '염증은 …' 문장이 같은 병의 근거가 된다 (12-11 소아 다빈도 83개 초안에서 확인). 붙여 쓴 전체('눈꺼풀의기타염증')는 그대로 쓴다.
+GENERIC_HEADS = {"장애", "손상", "염증", "증상", "징후", "통증", "병변", "병태", "이상", "피부", "질병", "감염증"}
 MAX_CANDIDATES = 8
 MAX_BODY_CANDIDATES = 4
 
@@ -65,7 +72,15 @@ NAME_SECTIONS = ("요약문", "정의", "개요")  # ① 병명이 본문에 있
 CHILD_SECTIONS = (*NAME_SECTIONS, "대상별 맞춤 정보", "역학 및 통계")
 # 제목에 병명과 같이 있어도 다른 병을 뜻하지 않는 말 ('소아 발열 대처법')
 NEUTRAL_TITLE_WORDS = ("대처법",)
-CHILD_WORDS = ("소아", "어린이", "아이", "영아", "유아", "아기", "신생아")
+# ② 아이 언급 낱말. 서비스 대상이 만 19세 미만이라 청소년·사춘기도 센다 (#165 리뷰).
+# '아이'·'아기'는 홀로 쓰인 낱말만 센다: '아이스크림'(「시린이」)·'아이젠멩거'(「심실중격결손증」)는 아이 언급이 아니다.
+# 띄어 쓰지 않은 '우리아이'와 '아이였을'·'아이일'·'아기용'도 센다. 붙는 말을 목록으로 정해서 목록 밖의 말은 놓칠 수 있다
+# (형태소 분석기 Kiwi로 바꾸는 것은 서비스에서도 낱말 나누기가 필요해질 때 함께 본다).
+# 산모 사례 속 '아기'처럼 문맥으로만 가릴 수 있는 것은 판정 시트에서 사람이 본다
+CHILD_WORD = re.compile(
+    r"소아|어린이|어린아이|영유아|영아|유아|신생아|아동|청소년|사춘기"
+    r"|(?:(?<![가-힣])|(?<=우리))(?:아이|아기)(?:들)?(?=$|[^가-힣]|[은는이가을를의와과도로에께랑처마한만보였일용])"
+)
 CHILD_MARKERS = ("소아", "어린이", "영유아", "영아", "유아")  # 제목에 있으면 소아 문서
 ADULT_MARKERS = ("성인",)
 # 병명 바로 뒤에 붙어도 같은 낱말로 보는 조사 ('수두와', '중이염은'). 다른 글자가 붙으면 다른 낱말 ('수두증')
@@ -81,54 +96,41 @@ CHECK_AGE_MONTHS = 60  # ③ 나갈 문장은 만 5세 기준으로 센다
 # ── 공식 자료 받기 ─────────────────────────────────────────────
 
 
-def codes_from_table(path: Path = CODE_TABLE) -> dict[str, str]:
-    """프론트 표의 {코드: 쉬운 병명}."""
-    return dict(re.findall(r"^\s*([A-Z]\d{2,3}):\s*'([^']+)'", path.read_text(encoding="utf-8"), re.M))
+def codes_from_table() -> dict[str, str]:
+    """쉬운 병명 표의 {코드: 쉬운 병명} (app/data/kcd_easy_names.json). 프론트 표는 서버로 옮겨 지웠다.
+
+    표를 못 읽으면 멈춘다 (빈 표로 문서 673개를 받고 빈 시트를 쓰지 않게).
+    """
+    table = load_easy_names()
+    if not table:
+        sys.exit("쉬운 병명 표(app/data/kcd_easy_names.json)를 읽지 못했어요.")
+    return table
 
 
-def parse_hira(xml_text: str, code: str) -> tuple[str, str | None]:
-    """심평원 응답 → (resultCode, 공식 병명). 정상인데 그 코드가 없으면 ('00', None)."""
-    root = ET.fromstring(xml_text)
-    result = (root.findtext(".//resultCode") or "").strip() or "00"
-    for item in root.iter("item"):
-        if (item.findtext("sickCd") or "").strip() == code:
-            return result, (item.findtext("sickNm") or "").strip() or None
-    return result, None
+def official_name_with_source(code: str) -> tuple[str | None, str | None]:
+    """(상병마스터 공식 병명, 그 이름을 가져온 코드). 그 코드가 없으면 위 코드 이름 ('S8000' → ('무릎의 타박상', 'S800')).
+    자기 코드도 위 코드도 없으면 (None, None).
+
+    전에는 상병마스터에 없는 코드를 심평원 질병정보 API로 물었다. 소아 다빈도 순위표·연결표·쉬운 병명 표의
+    코드가 모두 상병마스터에 있어 API를 뺐다."""
+    master = load_master()
+    _, name_code = find_name(normalize_code(code), master)
+    return (master[name_code].name_ko, name_code) if name_code else (None, None)
 
 
-def hira_name(client: httpx.Client, code: str) -> str | None:
-    """심평원 공식 질병명. 3자리는 sickType=1, 4자리는 2.
+def official_name(code: str) -> str | None:
+    """상병마스터(app/data/kcd_master.csv)의 공식 병명. 그 코드가 없으면 위 코드 이름 ('S8000' → 'S800')."""
+    return official_name_with_source(code)[0]
 
-    심평원 API는 붐빌 때 HTTP 200에 resultCode 99(연결 풀 부족)를 준다 (12-10 확인). 그때는 다시 묻고,
-    끝내 안 되면 '병명 없음'으로 넘기지 않고 멈춘다 (병명 없이 후보를 고르면 판정이 틀어진다)."""
-    key = decoded(config.HIRA_DISEASE_API_KEY)
-    params = {
-        "serviceKey": key,
-        "numOfRows": 5,
-        "pageNo": 1,
-        "sickType": 1 if len(code) == 3 else 2,
-        "medTp": 2,
-        "diseaseType": "SICK_CD",
-        "searchText": code,
-    }
-    reason = ""
-    for attempt in range(6):
-        try:
-            res = client.get(f"{config.HIRA_DISEASE_URL}/{NAME_LOOKUP}", params=params, timeout=60)
-        except httpx.TimeoutException:
-            reason = "시간 초과"
-        else:
-            if res.status_code == 200:
-                result, name = parse_hira(res.text, code)
-                if result == "00":
-                    return name
-                reason = f"resultCode {result}"
-            elif res.status_code == 503:  # SERVICETIMEOUT
-                reason = "HTTP 503"
-            else:
-                raise RuntimeError(f"심평원 API {res.status_code}: {res.text[:120].replace(key, '***')}")
-        time.sleep(3 * 2**attempt)  # 3, 6, 12, 24, 48초
-    raise RuntimeError(f"심평원 API {code}: {reason} (6번 시도)")
+
+def name_source_tag(code: str, name_from: str | None) -> str:
+    """위 코드 이름을 빌려 왔으면 ' (S800 이름)'. 자기 코드 이름이거나 출처를 모르면(None·빈 문자열) ''.
+
+    검수 시트 제목이 'S8000 무릎의 타박상'으로만 나오면 S8000의 공식명처럼 보여서 적는다 (#178 리뷰).
+    병명 문자열(official)에는 붙이지 않는다: 후보 고르기·판정이 그 글자를 쓴다."""
+    if not name_from or name_from == normalize_code(code):
+        return ""
+    return f" ({name_from} 이름)"
 
 
 def kdca_documents(client: httpx.Client) -> dict[int, str]:
@@ -171,10 +173,10 @@ def words(*names: str | None) -> set[str]:
     out: set[str] = set()
     for name in names:
         for w in re.split(r"[^가-힣A-Za-z0-9]+", name or ""):
-            if len(w) >= 2 and w not in STOP_WORDS:
+            if len(w) >= 2 and w not in STOP_WORDS and w not in GENERIC_HEADS:
                 out.add(w)
                 out.add(re.sub(r"^(급성|만성)", "", w))  # '급성부비동염' → '부비동염'
-    return {w for w in out if len(w) >= 2}
+    return {w for w in out if len(w) >= 2 and w not in GENERIC_HEADS}
 
 
 def name_words(*names: str | None) -> set[str]:
@@ -202,7 +204,7 @@ def _heads(segs: list[list[str]]) -> set[str]:
         if not tokens or tokens[-1].endswith("성") or tokens[-1] in STOP_WORDS:
             continue
         for w in (tokens[-1], re.sub(r"^(급성|만성)", "", "".join(tokens))):
-            if len(w) >= 2 and w not in STOP_WORDS:
+            if len(w) >= 2 and w not in STOP_WORDS and w not in GENERIC_HEADS:
                 out.add(w)
     return out
 
@@ -277,6 +279,7 @@ class Draft:
     entry: dict
     chosen: DocReview | None
     reviews: list[DocReview]
+    name_from: str | None = None  # official을 가져온 상병마스터 코드 (위 코드일 수 있음). 시트 제목에만 쓴다
 
 
 def split_title(title: str) -> tuple[list[str], str, str]:
@@ -390,8 +393,8 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
     q = "② 아이에게 맞나요?"
     if split_title(r.title)[2] in ADULT_MARKERS:
         return _no(r, q, f"제목 「{r.title}」: 성인 문서예요")
-    child_line = first_sentence(sections, CHILD_SECTIONS, lambda s: any(w in s for w in CHILD_WORDS))
-    summary_child = first_sentence(sections, ("요약문",), lambda s: any(w in s for w in CHILD_WORDS))
+    child_line = first_sentence(sections, CHILD_SECTIONS, lambda s: bool(CHILD_WORD.search(s)))
+    summary_child = first_sentence(sections, ("요약문",), lambda s: bool(CHILD_WORD.search(s)))
     r.child_doc = any(m in r.title for m in CHILD_MARKERS) or bool(summary_child)
     r.child_mention = r.child_doc or bool(child_line)
     if any(m in r.title for m in CHILD_MARKERS):
@@ -400,16 +403,9 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
         r.checks.append(Check(q, "예 (요약문이 아이 이야기)", f"요약문: {summary_child[1]}"))
     elif child_line:
         r.checks.append(Check(q, "예 (본문에 아이 언급)", f"{child_line[0]}: {child_line[1]}"))
-    elif code.startswith("R"):
-        return _no(r, q, "증상 코드(R)는 원인 질환을 폭넓게 다루는데, 본문에 아이 언급이 없어요")
     else:
-        r.checks.append(
-            Check(
-                q,
-                "아이 언급 없음 (그 병 하나만 다루면 써요)",
-                f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·아이 언급이 없어요",
-            )
-        )
+        # 아이 언급이 없으면 나이 근거가 없다. 성인 치료 문장(치주 시술 등)이 아이 보호자에게 나갈 수 있어 쓰지 않는다
+        return _no(r, q, f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·청소년·아이 언급이 없어요 (나이 근거 없음)")
     return True
 
 
@@ -524,18 +520,19 @@ def sheet(drafts: list[Draft]) -> str:
     out = [
         f"# 질병관리청 문서 연결 판정 초안 ({len(drafts)}개 코드)",
         "",
-        "판정은 공식 자료(심평원 공식 병명, 질병관리청 원문)로 정했어요. 근거 글은 원문을 그대로 옮겼어요.",
+        "판정은 공식 자료(심평원 상병마스터 병명, 질병관리청 원문)로 정했어요. 근거 글은 원문을 그대로 옮겼어요.",
         "근거가 판정과 맞으면 연결표(app/data/kcd_kdca_map.json) 그 코드 줄의 status를 done으로 바꿔요.",
         "",
     ]
     for d in drafts:
-        out += [f"## {d.code} {d.official or '(심평원 병명 없음)'} — 쉬운 병명 '{d.easy}'", ""]
+        name = (d.official + name_source_tag(d.code, d.name_from)) if d.official else "(상병마스터 병명 없음)"
+        out += [f"## {d.code} {name} — 쉬운 병명 '{d.easy}'", ""]
         out += [f"**판정 초안: {verdict_text(d.entry)}**", ""]
         if d.chosen:
             out += [f"문서: [{d.chosen.sn} {d.chosen.title}]({KDCA_VIEW_URL.format(sn=d.chosen.sn)})", ""]
             out += ["| 질문 | 답 | 근거 (공식 자료 원문) |", "|---|---|---|"]
             out += [f"| {c.question} | {c.answer} | {c.evidence.replace('|', '/')} |" for c in d.chosen.checks]
-            out += ["", f"만 5세 보호자에게 나갈 문장 {len(d.chosen.lines)}개:", ""]
+            out += ["", f"나갈 문장 {len(d.chosen.lines)}개 (예시 나이 만 5세로 거른 것. 나이 근거는 ②):", ""]
             out += [f"- {line}" for line in d.chosen.lines]
             out += [""]
         rejected = [r for r in d.reviews if r.reject]
@@ -585,42 +582,35 @@ def compare(drafts: list[Draft], path: Path = MAP_PATH) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, help="검수 시트(또는 --compare 표) 위치. 기본: 표준 출력")
-    ap.add_argument("--codes", help="쉼표로 나눈 코드. 기본: 프론트 병명 표의 코드")
+    ap.add_argument("--codes", help="쉼표로 나눈 코드. 기본: 쉬운 병명 표의 코드")
     ap.add_argument("--write-map", action="store_true", help="연결표에 없는 코드를 status todo로 넣는다")
     ap.add_argument("--compare", action="store_true", help="이미 done인 줄과 초안을 비교한다")
-    ap.add_argument("--cache", type=Path, help="받은 공식 병명·문서 본문 저장 파일 (다시 돌릴 때 재사용)")
+    ap.add_argument("--cache", type=Path, help="받은 문서 본문 저장 파일 (다시 돌릴 때 재사용)")
     args = ap.parse_args()
-    if not config.HIRA_DISEASE_API_KEY:
-        sys.exit("HIRA_DISEASE_API_KEY가 없어요 (.env).")
     table = codes_from_table()
     if args.codes:
         table = {c: table.get(c, "") for c in (x.strip().upper() for x in args.codes.split(",")) if c}
-    cache: dict[str, dict] = {"names": {}, "docs": {}}
-    if args.cache and args.cache.exists():
-        cache |= json.loads(args.cache.read_text(encoding="utf-8"))
+    bodies: dict[str, dict] = {}
+    if args.cache and args.cache.exists():  # 예전 캐시의 "names"(심평원 병명)는 읽지 않는다
+        bodies = json.loads(args.cache.read_text(encoding="utf-8")).get("docs", {})
     drafts = []
     try:
         with httpx.Client(timeout=30) as client:
             docs = kdca_documents(client)
             # 요약문으로 후보를 찾으려면 모든 문서 본문이 있어야 한다 (처음 한 번 수 분, 다음부터 --cache)
-            print(f"문서 본문 받기: {len(docs) - len(cache['docs'])}개", file=sys.stderr)
-            fetch_bodies(client, list(docs), cache["docs"])
+            print(f"문서 본문 받기: {len(docs) - len(bodies)}개", file=sys.stderr)
+            fetch_bodies(client, list(docs), bodies)
             for code, easy in table.items():
-                if code not in cache["names"]:
-                    cache["names"][code] = hira_name(client, code)
-                official = cache["names"][code]
+                official, name_from = official_name_with_source(code)
                 cands = candidates((easy, official), docs)
-                fetch_bodies(client, [sn for sn, _ in cands], cache["docs"])
-                cands += body_candidates((easy, official), cache["docs"], {sn for sn, _ in cands})
-                drafts.append(judge(code, easy, official, cands, cache["docs"]))
-                print(f"{code} {official}: {verdict_text(drafts[-1].entry)}", file=sys.stderr)
-    except RuntimeError as e:
-        sys.exit(
-            f"{e}{' — 받은 것까지 --cache에 저장했어요. 같은 명령으로 다시 돌리면 이어서 받아요' if args.cache else ''}"
-        )
+                fetch_bodies(client, [sn for sn, _ in cands], bodies)
+                cands += body_candidates((easy, official), bodies, {sn for sn, _ in cands})
+                drafts.append(replace(judge(code, easy, official, cands, bodies), name_from=name_from))
+                tag = name_source_tag(code, name_from)
+                print(f"{code} {official}{tag}: {verdict_text(drafts[-1].entry)}", file=sys.stderr)
     finally:
-        if args.cache:  # 중간에 멈춰도 받은 것까지 남긴다 (심평원 API가 붐비면 자주 멈춘다)
-            args.cache.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        if args.cache:  # 중간에 멈춰도(네트워크 오류·Ctrl+C) 받은 본문까지 남긴다
+            args.cache.write_text(json.dumps({"docs": bodies}, ensure_ascii=False), encoding="utf-8")
     text = compare(drafts) if args.compare else sheet(drafts)
     if args.out:
         args.out.write_text(text, encoding="utf-8")

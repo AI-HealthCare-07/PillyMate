@@ -21,6 +21,9 @@ spec.loader.exec_module(b)
 HOME = "물을 자주 마시게 하고 집에서 충분히 쉬게 해 주세요."
 
 
+KID = "어린이도 걸릴 수 있습니다."  # ② 아이 언급 (나이 근거). ②가 아닌 단계를 보는 테스트에 넣는다
+
+
 def body(title: str, **sections: str) -> dict:
     return {"title": title, "sections": [{"name": k.replace("_", " "), "text": v} for k, v in sections.items()]}
 
@@ -94,7 +97,7 @@ def test_child_doc_beats_general_doc_of_same_disease():
     d = b.judge("J18", "폐렴", "폐렴", [(1, "폐렴"), (2, "폐렴(소아)")], bodies)
 
     assert d.entry["docs"] == [{"sn": 2}]
-    assert "소아 문서가 따로 있어요" in next(r for r in d.reviews if r.sn == 1).reject
+    assert "아이 언급이 없어요" in next(r for r in d.reviews if r.sn == 1).reject
 
 
 def test_name_only_in_title_parenthesis_with_age_sentence_is_conditional():
@@ -121,16 +124,26 @@ def test_symptom_code_without_child_mention_is_none():
     d = b.judge("R10", "복통", "복부 및 골반 통증", [(1081, "복통")], bodies)
 
     assert d.entry == {"code": "R10", "docs": [], "match": "none", "status": "todo"}
-    assert "증상 코드" in d.reviews[0].reject
+    assert "아이 언급이 없어요" in d.reviews[0].reject
 
 
-def test_non_symptom_code_without_child_mention_is_kept():
-    """그 병 하나만 다루는 문서는 아이 언급이 없어도 쓴다 (다래끼 5265)."""
-    bodies = {"5265": body("다래끼와 콩다래끼", 자가_관리=HOME)}
+def test_doc_without_child_mention_is_rejected():
+    """아이 언급이 없으면 나이 근거가 없어 쓰지 않는다 (12-11. 전에는 그 병 하나만 다루면 썼다).
+
+    「잇몸병(치주질환)」은 아이 이야기 없이 성인 치주 시술 문장 14개가 만 5세 보호자 몫으로 나갔다."""
+    bodies = {"5716": body("잇몸병(치주질환)", 자가_관리=HOME)}
+    d = b.judge("K05", "", "치은염 및 치주질환", [(5716, "잇몸병(치주질환)")], bodies)
+
+    assert d.entry == {"code": "K05", "docs": [], "match": "none", "status": "todo"}
+    assert "나이 근거 없음" in d.reviews[0].reject
+
+
+def test_doc_with_child_mention_is_kept():
+    bodies = {"5265": body("다래끼와 콩다래끼", 개요="다래끼는 어린이에게 흔합니다.", 자가_관리=HOME)}
     d = b.judge("H00", "다래끼", "맥립종 및 콩다래끼", [(5265, "다래끼와 콩다래끼")], bodies)
 
     assert (d.entry["match"], d.entry["docs"]) == ("exact", [{"sn": 5265}])
-    assert "focus" not in d.entry
+    assert d.chosen.checks[1].answer == "예 (본문에 아이 언급)"
 
 
 def test_acute_code_rejects_chronic_doc():
@@ -142,7 +155,11 @@ def test_acute_code_rejects_chronic_doc():
 
 
 def test_doc_without_lines_for_caregiver_is_rejected():
-    bodies = {"5707": body("편도염", 치료="편도 절제 수술을 고려합니다.", 자가_관리="항생제를 끝까지 복용합니다.")}
+    bodies = {
+        "5707": body(
+            "편도염", 대상별_맞춤_정보=KID, 치료="편도 절제 수술을 고려합니다.", 자가_관리="항생제를 끝까지 복용합니다."
+        )
+    }
     d = b.judge("J03", "편도염", "급성 편도염", [(5707, "편도염")], bodies)
 
     assert d.entry["match"] == "none"
@@ -153,6 +170,7 @@ def test_name_only_in_body_is_broader():
     bodies = {
         "5806": body(
             "알레르기",
+            대상별_맞춤_정보=KID,
             정의="알레르기 비염은 코의 알레르기 반응입니다.",
             자가_관리=f"{HOME}\n알레르기 비염이 있으면 집 안을 자주 환기해 주세요.",
         )
@@ -175,7 +193,8 @@ def test_name_only_in_body_is_broader():
             {"폐렴", "바이러스폐렴", "달리분류되지않은바이러스폐렴"},
         ),
         (("아토피 피부염",), {"피부염", "아토피피부염"}),
-        (("복부 및 골반 통증",), {"복부통증", "골반통증", "통증"}),  # '복부'만 떼지 않는다
+        (("복부 및 골반 통증",), {"복부통증", "골반통증"}),  # '복부'만 떼지 않고, '통증'만으로도 찾지 않는다
+        (("눈꺼풀의 기타 염증",), {"눈꺼풀의기타염증"}),  # '염증'은 어느 병에나 붙는 머리말
         (("구역 및 구토",), {"구역", "구토"}),
         (("감기(급성 상기도 감염)",), {"감기"}),  # 괄호 너머로 잇지 않는다 ("감염"은 STOP_WORDS)
     ],
@@ -186,7 +205,7 @@ def test_name_words_are_head_nouns(names, expected):
 
 def test_chronic_doc_is_not_used_for_code_without_chronic():
     """알레르기 비염(J30)에 「만성비염」을 쓰지 않는다. 공식 병명이 만성이면 쓴다(J31)."""
-    bodies = {"5703": body("만성비염", 자가_관리=HOME)}
+    bodies = {"5703": body("만성비염", 대상별_맞춤_정보=KID, 자가_관리=HOME)}
 
     assert (
         b.judge("J30", "알레르기 비염", "혈관운동성 및 알레르기성 비염", [(5703, "만성비염")], bodies).entry["match"]
@@ -211,7 +230,15 @@ def test_title_with_other_body_part_is_other_disease():
     d = b.judge("R10", "복통", "복부 및 골반 통증", [(5708, "귀의 통증 및 분비물")], bodies)
 
     assert d.entry["match"] == "none"
-    assert "'귀의'" in d.reviews[0].reject
+    assert "병명이 없어요" in d.reviews[0].reject  # '통증'만으로는 같은 병을 찾지 않는다
+
+
+def test_generic_head_word_does_not_make_the_same_disease():
+    # 12-11 소아 다빈도 초안: H01 '눈꺼풀의 기타 염증'이 「질염」 개요의 '염증은 …' 문장으로 같은 병이 됐다
+    bodies = {"5960": body("질염", 개요="염증은 몸을 보호하는 과정입니다. 아기에게도 생길 수 있습니다.", 요약문=HOME)}
+    assert b.candidates(("", "눈꺼풀의 기타 염증"), {5960: "질염"}) == []
+    d = b.judge("H01", "", "눈꺼풀의 기타 염증", [(5960, "질염")], bodies)
+    assert d.entry["match"] == "none"
 
 
 @pytest.mark.parametrize(
@@ -233,7 +260,8 @@ def test_child_mention_in_cause_list_does_not_count():
     bodies = {"5827": body("변비", 원인="유아의 항문폐쇄증이 원인일 수 있습니다.", 자가_관리=HOME)}
     d = b.judge("K590", "변비", "변비", [(5827, "변비")], bodies)
 
-    assert d.chosen.checks[1].answer.startswith("아이 언급 없음")
+    assert d.entry["match"] == "none"
+    assert "아이 언급이 없어요" in d.reviews[0].reject
 
 
 def test_body_hit_needs_a_sentence_about_that_disease():
@@ -243,6 +271,7 @@ def test_body_hit_needs_a_sentence_about_that_disease():
     )
     defining = body(
         "비부비동염",
+        대상별_맞춤_정보=KID,
         정의="부비동염은 부비동 점막의 염증입니다.",
         자가_관리="부비동염이 있으면 코를 세게 풀지 않게 해 주세요.",
     )
@@ -299,7 +328,7 @@ def test_child_doc_by_summary_beats_title_doc_without_child_mention():
         "match": "broader",
         "status": "todo",
     }
-    assert "소아 문서가 따로 있어요" in next(r for r in d.reviews if r.sn == 5827).reject
+    assert "아이 언급이 없어요" in next(r for r in d.reviews if r.sn == 5827).reject
 
 
 @pytest.mark.parametrize(
@@ -346,42 +375,112 @@ def test_rewriting_real_map_keeps_bytes(tmp_path):
     assert path.read_text(encoding="utf-8") == b.MAP_PATH.read_text(encoding="utf-8")
 
 
-HIRA_OK = (
-    "<response><header><resultCode>00</resultCode></header><body><items>"
-    "<item><sickCd>B01</sickCd><sickNm>수두</sickNm></item></items></body></response>"
+def test_official_name_from_master():
+    assert b.official_name("J00") == "급성 비인두염[감기]"
+
+
+def test_official_name_uses_parent_code_not_in_master():
+    """상병마스터에 없는 하위 코드는 위 코드 이름을 쓴다 (전에는 심평원 질병정보 API에 물었다)."""
+    assert b.official_name("S8000") == "무릎의 타박상"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("J00", ("급성 비인두염[감기]", "J00")),  # 자기 코드 이름
+        ("S8000", ("무릎의 타박상", "S800")),  # 위 코드 이름을 빌려 옴
+        ("ZZ00", (None, None)),  # 자기 코드도 위 코드도 상병마스터에 없음
+    ],
 )
-HIRA_BUSY = "<response><header><resultCode>99</resultCode><resultMsg>No resources</resultMsg></header></response>"
+def test_official_name_with_source(code, expected):
+    assert b.official_name_with_source(code) == expected
 
 
-def test_parse_hira():
-    assert b.parse_hira(HIRA_OK, "B01") == ("00", "수두")
-    assert b.parse_hira(HIRA_OK, "B02") == ("00", None)
-    assert b.parse_hira(HIRA_BUSY, "B01") == ("99", None)
+def _draft(code: str, official: str | None, name_from: str | None) -> "b.Draft":
+    return b.Draft(
+        code=code,
+        easy="",
+        official=official,
+        entry={"match": "none", "docs": []},
+        chosen=None,
+        reviews=[],
+        name_from=name_from,
+    )
 
 
-class FakeClient:
-    def __init__(self, texts):
-        self.texts = list(texts)
-        self.calls = 0
+def test_sheet_tags_a_name_borrowed_from_the_parent_code():
+    """위 코드 이름을 쓴 코드만 제목에 '(S800 이름)'을 붙인다. 출처가 없으면(None·빈 문자열) 붙이지 않는다 (#178 리뷰)."""
+    drafts = [
+        _draft("J00", "급성 비인두염[감기]", "J00"),
+        _draft("S8000", "무릎의 타박상", "S800"),
+        _draft("ZZ00", None, None),
+        _draft("ZZ01", None, ""),
+        _draft("J01", "급성 부비동염", None),  # 출처를 모르는 옛 초안: 꼬리표 없이 예전 모양
+    ]
+    heads = [line for line in b.sheet(drafts).splitlines() if line.startswith("## ")]
+    assert heads == [
+        "## J00 급성 비인두염[감기] — 쉬운 병명 ''",
+        "## S8000 무릎의 타박상 (S800 이름) — 쉬운 병명 ''",
+        "## ZZ00 (상병마스터 병명 없음) — 쉬운 병명 ''",
+        "## ZZ01 (상병마스터 병명 없음) — 쉬운 병명 ''",
+        "## J01 급성 부비동염 — 쉬운 병명 ''",
+    ]
 
-    def get(self, *_, **__):
-        self.calls += 1
-        return type("Res", (), {"status_code": 200, "text": self.texts.pop(0)})()
+
+def test_no_hira_api_left():
+    for name in ("hira_name", "parse_hira", "NAME_LOOKUP", "config"):
+        assert not hasattr(b, name), name
+    assert callable(b.codes_from_table)  # 기본 대상(쉬운 병명 표)은 남긴다
 
 
-def test_hira_busy_is_retried_not_read_as_missing(monkeypatch):
-    """resultCode 99를 '병명 없음'으로 넘기면 후보가 쉬운 병명만으로 골라진다 (12-10 45개 중 다수)."""
-    monkeypatch.setattr(b.time, "sleep", lambda _: None)
-    monkeypatch.setattr(b.config, "HIRA_DISEASE_API_KEY", "k")
-    client = FakeClient([HIRA_BUSY, HIRA_OK])
-
-    assert b.hira_name(client, "B01") == "수두"
-    assert client.calls == 2
+def test_candidates_use_easy_and_official_names():
+    docs = {5423: "감기", 7001: "비인두암"}
+    assert b.candidates(("감기(급성 비인두염)", "급성 비인두염[감기]"), docs) == [(5423, "감기")]
 
 
-def test_hira_still_busy_stops(monkeypatch):
-    monkeypatch.setattr(b.time, "sleep", lambda _: None)
-    monkeypatch.setattr(b.config, "HIRA_DISEASE_API_KEY", "k")
+def test_main_runs_without_hira_key(monkeypatch, tmp_path):
+    """심평원 API 키가 없어도 상병마스터 병명으로 시트를 쓴다 (전에는 쓰지 않는 키 확인에서 멈췄다)."""
+    from app.core import config
 
-    with pytest.raises(RuntimeError, match="resultCode 99"):
-        b.hira_name(FakeClient([HIRA_BUSY] * 6), "B01")
+    def fake_bodies(_client, sns, cache):
+        cache.update({str(sn): body("감기", 요약문=f"감기는 코와 목에 생기는 병이에요. {KID}") for sn in sns})
+        return cache
+
+    monkeypatch.setattr(config, "HIRA_DISEASE_API_KEY", "")
+    monkeypatch.setattr(b, "kdca_documents", lambda _client: {5423: "감기"})
+    monkeypatch.setattr(b, "fetch_bodies", fake_bodies)
+    out = tmp_path / "sheet.md"
+    monkeypatch.setattr(sys, "argv", ["build_kcd_kdca_map.py", "--codes", "J00,S8000,ZZ00", "--out", str(out)])
+
+    b.main()
+
+    # 제목 줄 전체로 본다: J00·ZZ00에는 꼬리표가 없고, S8000만 위 코드(S800) 이름이라고 적는다 (#178 리뷰)
+    heads = [line for line in out.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+    assert heads == [
+        "## J00 급성 비인두염[감기] — 쉬운 병명 '감기(급성 비인두염)'",
+        "## S8000 무릎의 타박상 (S800 이름) — 쉬운 병명 ''",
+        "## ZZ00 (상병마스터 병명 없음) — 쉬운 병명 ''",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "child"),
+    [
+        ("아이가 열이 나요.", True),
+        ("아이들은 잘 넘어져요.", True),
+        ("어린아이에게 흔해요.", True),
+        ("청소년기에 많이 생겨요.", True),  # 서비스 대상이 만 19세 미만 (#165 리뷰)
+        ("사춘기에 시작되는 경우가 많아요.", True),
+        ("차가운 아이스크림을 먹을 때 시려요.", False),  # 「시린이」: 아이 언급이 아니다
+        ("아이젠멩거 증후군이 생길 수 있어요.", False),
+        ("아이디어", False),
+        ("아이콘을 누르세요.", False),
+        ("아이였을 때 앓았다.", True),
+        ("아이일 경우 병원에 가요.", True),
+        ("아기용 로션을 발라요.", True),
+        ("우리아이가 열이 나요.", True),
+        ("산모와 아기 모두 건강해요.", True),  # 문맥으로만 가릴 수 있어 시트에서 사람이 본다
+    ],
+)
+def test_child_word_counts_only_whole_words(sentence: str, child: bool):
+    assert bool(b.CHILD_WORD.search(sentence)) is child
