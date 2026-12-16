@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "도담이비인후과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "타미비어캡슐45밀리그램",
+      "insurance_code": null,
+      "item_seq": "200908497",
+      "dose_per_time": 1.0,
+      "unit": "캡슐",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "CAPSULE"
+    },
+    {
+      "name": "이부날시럽",
+      "insurance_code": null,
+      "item_seq": "198901710",
+      "dose_per_time": 4.5,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "새봄가정의학과의원",
+  "diagnosis_extracted": "L509",
+  "medications": [
+    {
+      "name": "카이잘액",
+      "insurance_code": "649602911",
+      "item_seq": "200806671",
+      "dose_per_time": 4.5,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "아침·저녁",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "브롱티펜시럽",
+      "insurance_code": "645200961",
+      "item_seq": "199701092",
+      "dose_per_time": 3.5,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "아침·저녁 식후",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

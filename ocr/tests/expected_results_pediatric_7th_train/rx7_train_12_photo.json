@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "푸르미소아청소년과의원",
+  "diagnosis_extracted": "J00",
+  "medications": [
+    {
+      "name": "지미아이30%시럽",
+      "insurance_code": "694004051",
+      "item_seq": "202301042",
+      "dose_per_time": 4.0,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식후 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "레보세티린액",
+      "insurance_code": "665505392",
+      "item_seq": "200806919",
+      "dose_per_time": 4.0,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "아침·저녁",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "신비아시럽",
+      "insurance_code": "641503151",
+      "item_seq": "202105771",
+      "dose_per_time": 7.5,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

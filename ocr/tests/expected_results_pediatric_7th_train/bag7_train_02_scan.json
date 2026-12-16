@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "솔바람소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "피알디현탁시럽0.1%",
+      "insurance_code": null,
+      "item_seq": "200202872",
+      "dose_per_time": 2.0,
+      "unit": "mL",
+      "daily_count": 1,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "세토펜건조시럽",
+      "insurance_code": null,
+      "item_seq": "201308957",
+      "dose_per_time": 4.5,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    }
+  ]
+}

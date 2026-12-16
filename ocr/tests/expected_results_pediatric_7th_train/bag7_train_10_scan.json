@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "하늘빛이비인후과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "아목타심듀오건조시럽",
+      "insurance_code": null,
+      "item_seq": "200200334",
+      "dose_per_time": 3.5,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "캐롤시럽",
+      "insurance_code": null,
+      "item_seq": "198700315",
+      "dose_per_time": 4.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "열매소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "에스로반연고",
+      "insurance_code": null,
+      "item_seq": "199902738",
+      "dose_per_time": null,
+      "unit": null,
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "EXTERNAL",
+      "dosage_form": "OINTMENT"
+    },
+    {
+      "name": "옴니세프세립소아용",
+      "insurance_code": null,
+      "item_seq": "199800687",
+      "dose_per_time": 1.0,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "POWDER"
+    }
+  ]
+}

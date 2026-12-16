@@ -1,0 +1,21 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "열매소아청소년과의원",
+  "diagnosis_extracted": "B084",
+  "medications": [
+    {
+      "name": "대웅이부펜시럽",
+      "insurance_code": "641600851",
+      "item_seq": "199900511",
+      "dose_per_time": 2.5,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": "발열·통증 시 6시간 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

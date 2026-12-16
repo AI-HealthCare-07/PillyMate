@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "가온가정의학과의원",
+  "diagnosis_extracted": "J111",
+  "medications": [
+    {
+      "name": "하나플루캡슐75밀리그램",
+      "insurance_code": "657806570",
+      "item_seq": "201903319",
+      "dose_per_time": 1.0,
+      "unit": "캡슐",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "12시간 간격, 5일간 빠짐없이",
+      "route": "ORAL",
+      "dosage_form": "CAPSULE"
+    },
+    {
+      "name": "세토펜건조시럽",
+      "insurance_code": "645702601",
+      "item_seq": "201308957",
+      "dose_per_time": 12.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    }
+  ]
+}

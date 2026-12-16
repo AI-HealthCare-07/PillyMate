@@ -1,0 +1,827 @@
+[
+  {
+    "no": "01",
+    "split": "train",
+    "age_months": 47,
+    "sex": "여",
+    "diagnosis": "급성 아토피성(알레르기) 결막염",
+    "kcd": "H101",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "온새미소아청소년과의원",
+    "pharmacy_name": "참좋은약국",
+    "patient_name": "권민재",
+    "kcd_printed": [
+      "H101"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_01_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.55
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_01_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "02",
+    "split": "train",
+    "age_months": 17,
+    "sex": "남",
+    "diagnosis": "급성 폐쇄성 후두염(크룹)",
+    "kcd": null,
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "솔바람소아청소년과의원",
+    "pharmacy_name": "온누리약국",
+    "patient_name": "오서아",
+    "kcd_printed": [],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_02_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_02_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": -0.51
+      }
+    }
+  },
+  {
+    "no": "03",
+    "split": "train",
+    "age_months": 136,
+    "sex": "남",
+    "diagnosis": "급성 부비동염",
+    "kcd": "J019",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "열매가정의학과의원",
+    "pharmacy_name": "늘봄약국",
+    "patient_name": "임지유",
+    "kcd_printed": [
+      "J019"
+    ],
+    "n_meds": 3,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_03_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": -0.52
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_03_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "04",
+    "split": "train",
+    "age_months": 185,
+    "sex": "여",
+    "diagnosis": "천식",
+    "kcd": "J459",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-14",
+    "hospital_name": "가온소아청소년과의원",
+    "pharmacy_name": "바른약국",
+    "patient_name": "한서준",
+    "kcd_printed": [
+      "J459"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_04_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_04_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": -0.08
+      }
+    }
+  },
+  {
+    "no": "05",
+    "split": "train",
+    "age_months": 9,
+    "sex": "여",
+    "diagnosis": "수족구병",
+    "kcd": "B084",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "열매소아청소년과의원",
+    "pharmacy_name": "새날약국",
+    "patient_name": "권소율",
+    "kcd_printed": [
+      "B084"
+    ],
+    "n_meds": 1,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_05_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.33
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_05_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "06",
+    "split": "train",
+    "age_months": 6,
+    "sex": "여",
+    "diagnosis": "아토피 피부염",
+    "kcd": "L209",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-14",
+    "hospital_name": "다온소아청소년과의원",
+    "pharmacy_name": "다솜약국",
+    "patient_name": "안하은",
+    "kcd_printed": [
+      "L209"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_06_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_06_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": -0.29
+      }
+    }
+  },
+  {
+    "no": "07",
+    "split": "train",
+    "age_months": 6,
+    "sex": "여",
+    "diagnosis": "급성 화농성 중이염",
+    "kcd": "H660",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "하늘빛소아청소년과의원",
+    "pharmacy_name": "미소약국",
+    "patient_name": "정이준",
+    "kcd_printed": [
+      "H660",
+      "R509"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_07_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.54
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_07_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "08",
+    "split": "train",
+    "age_months": 172,
+    "sex": "남",
+    "diagnosis": "급성 인두염",
+    "kcd": "J029",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-14",
+    "hospital_name": "늘해랑소아청소년과의원",
+    "pharmacy_name": "바른약국",
+    "patient_name": "송지안",
+    "kcd_printed": [
+      "J029",
+      "R509"
+    ],
+    "n_meds": 3,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_08_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_08_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": 0.06
+      }
+    }
+  },
+  {
+    "no": "09",
+    "split": "train",
+    "age_months": 93,
+    "sex": "남",
+    "diagnosis": "두드러기",
+    "kcd": "L509",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "의료급여",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "새봄가정의학과의원",
+    "pharmacy_name": "하나약국",
+    "patient_name": "안하은",
+    "kcd_printed": [
+      "L509"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_09_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": -0.17
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_09_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "10",
+    "split": "train",
+    "age_months": 36,
+    "sex": "남",
+    "diagnosis": "급성 편도염",
+    "kcd": "J039",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "하늘빛이비인후과의원",
+    "pharmacy_name": "바른약국",
+    "patient_name": "안하린",
+    "kcd_printed": [
+      "J039",
+      "R509"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_10_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_10_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": -0.17
+      }
+    }
+  },
+  {
+    "no": "11",
+    "split": "train",
+    "age_months": 45,
+    "sex": "여",
+    "diagnosis": "인플루엔자(바이러스 미확인)",
+    "kcd": "J111",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "도담이비인후과의원",
+    "pharmacy_name": "참좋은약국",
+    "patient_name": "오서준",
+    "kcd_printed": [
+      "J111"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_11_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": -0.05
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_11_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "12",
+    "split": "train",
+    "age_months": 66,
+    "sex": "여",
+    "diagnosis": "급성 비인두염(감기)",
+    "kcd": "J00",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "푸르미소아청소년과의원",
+    "pharmacy_name": "햇살약국",
+    "patient_name": "홍하린",
+    "kcd_printed": [
+      "J00"
+    ],
+    "n_meds": 3,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_12_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_12_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": -0.71
+      }
+    }
+  },
+  {
+    "no": "13",
+    "split": "train",
+    "age_months": 177,
+    "sex": "남",
+    "diagnosis": "천식",
+    "kcd": "J459",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "가온소아청소년과의원",
+    "pharmacy_name": "하나약국",
+    "patient_name": "홍하은",
+    "kcd_printed": [
+      "J459"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_13_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": -0.17
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_13_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "14",
+    "split": "train",
+    "age_months": 81,
+    "sex": "남",
+    "diagnosis": "농가진",
+    "kcd": "L010",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "열매소아청소년과의원",
+    "pharmacy_name": "온누리약국",
+    "patient_name": "김시우",
+    "kcd_printed": [
+      "L010"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_14_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_14_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": -0.25
+      }
+    }
+  },
+  {
+    "no": "15",
+    "split": "train",
+    "age_months": 84,
+    "sex": "남",
+    "diagnosis": "수족구병",
+    "kcd": "B084",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "푸르미이비인후과의원",
+    "pharmacy_name": "참좋은약국",
+    "patient_name": "권서준",
+    "kcd_printed": [
+      "B084"
+    ],
+    "n_meds": 1,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_15_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.72
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_15_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "16",
+    "split": "train",
+    "age_months": 10,
+    "sex": "여",
+    "diagnosis": "급성 화농성 중이염",
+    "kcd": "H660",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "도담소아청소년과의원",
+    "pharmacy_name": "늘봄약국",
+    "patient_name": "윤수아",
+    "kcd_printed": [
+      "H660"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_16_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_16_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": 0.44
+      }
+    }
+  },
+  {
+    "no": "17",
+    "split": "train",
+    "age_months": 7,
+    "sex": "여",
+    "diagnosis": "급성 폐쇄성 후두염(크룹)",
+    "kcd": "J050",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-14",
+    "hospital_name": "하늘빛소아청소년과의원",
+    "pharmacy_name": "다솜약국",
+    "patient_name": "권지유",
+    "kcd_printed": [
+      "J050"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_17_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.61
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_17_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "18",
+    "split": "train",
+    "age_months": 35,
+    "sex": "여",
+    "diagnosis": "급성 비인두염(감기)",
+    "kcd": null,
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-14",
+    "hospital_name": "온새미이비인후과의원",
+    "pharmacy_name": "늘봄약국",
+    "patient_name": "조민재",
+    "kcd_printed": [],
+    "n_meds": 3,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_18_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_18_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": 0.29
+      }
+    }
+  },
+  {
+    "no": "19",
+    "split": "train",
+    "age_months": 138,
+    "sex": "남",
+    "diagnosis": "두드러기",
+    "kcd": "L509",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-14",
+    "hospital_name": "온새미소아청소년과의원",
+    "pharmacy_name": "하나약국",
+    "patient_name": "홍건우",
+    "kcd_printed": [
+      "L509"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_19_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.54
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_19_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "20",
+    "split": "train",
+    "age_months": 87,
+    "sex": "여",
+    "diagnosis": "아토피 피부염",
+    "kcd": "L209",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "열매가정의학과의원",
+    "pharmacy_name": "바른약국",
+    "patient_name": "강지우",
+    "kcd_printed": [
+      "L209"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_20_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_20_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": -0.55
+      }
+    }
+  },
+  {
+    "no": "21",
+    "split": "train",
+    "age_months": 11,
+    "sex": "남",
+    "diagnosis": "급성 폐쇄성 후두염(크룹)",
+    "kcd": "J050",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-14",
+    "hospital_name": "솔바람소아청소년과의원",
+    "pharmacy_name": "보람약국",
+    "patient_name": "임지유",
+    "kcd_printed": [
+      "J050"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_21_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.64
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_21_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "22",
+    "split": "train",
+    "age_months": 135,
+    "sex": "남",
+    "diagnosis": "급성 인두염",
+    "kcd": "J029",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "의료급여",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "온새미소아청소년과의원",
+    "pharmacy_name": "새날약국",
+    "patient_name": "최채원",
+    "kcd_printed": [
+      "J029"
+    ],
+    "n_meds": 3,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_22_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_22_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": 0.15
+      }
+    }
+  },
+  {
+    "no": "23",
+    "split": "train",
+    "age_months": 131,
+    "sex": "남",
+    "diagnosis": "인플루엔자(바이러스 미확인)",
+    "kcd": "J111",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "가온가정의학과의원",
+    "pharmacy_name": "보람약국",
+    "patient_name": "권우진",
+    "kcd_printed": [
+      "J111"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_23_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.3
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_23_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  },
+  {
+    "no": "24",
+    "split": "train",
+    "age_months": 192,
+    "sex": "여",
+    "diagnosis": "급성 편도염",
+    "kcd": "J039",
+    "dx_in_train": true,
+    "dx_in_dev_sets": false,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-14",
+    "hospital_name": "도담이비인후과의원",
+    "pharmacy_name": "바른약국",
+    "patient_name": "오도윤",
+    "kcd_printed": [
+      "J039",
+      "R509"
+    ],
+    "n_meds": 2,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_24_photo.jpg",
+        "template": "form9",
+        "mode": "photo",
+        "perspective": true
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_24_scan.jpg",
+        "template": "bag_train",
+        "mode": "scan",
+        "rotate_deg": 0.19
+      }
+    }
+  },
+  {
+    "no": "25",
+    "split": "train",
+    "age_months": 10,
+    "sex": "남",
+    "diagnosis": "수족구병",
+    "kcd": "B084",
+    "dx_in_train": true,
+    "dx_in_dev_sets": true,
+    "insurance": "건강보험",
+    "prescription_date": "2026-12-13",
+    "hospital_name": "푸르미소아청소년과의원",
+    "pharmacy_name": "보람약국",
+    "patient_name": "류주원",
+    "kcd_printed": [
+      "B084"
+    ],
+    "n_meds": 1,
+    "images": {
+      "rx": {
+        "file": "images/처방전/rx7_train_25_scan.jpg",
+        "template": "form9",
+        "mode": "scan",
+        "rotate_deg": 0.22
+      },
+      "bag": {
+        "file": "images/약봉투/bag7_train_25_photo.jpg",
+        "template": "bag_train",
+        "mode": "photo",
+        "perspective": true
+      }
+    }
+  }
+]

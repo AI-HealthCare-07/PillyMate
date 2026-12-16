@@ -1,0 +1,21 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "푸르미이비인후과의원",
+  "diagnosis_extracted": "B084",
+  "medications": [
+    {
+      "name": "세토펜건조시럽",
+      "insurance_code": "645702601",
+      "item_seq": "201308957",
+      "dose_per_time": 9.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    }
+  ]
+}

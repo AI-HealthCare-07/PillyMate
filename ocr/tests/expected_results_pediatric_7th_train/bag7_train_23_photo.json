@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-13",
+  "hospital_name": "가온가정의학과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "하나플루캡슐75밀리그램",
+      "insurance_code": null,
+      "item_seq": "201903319",
+      "dose_per_time": 1.0,
+      "unit": "캡슐",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "CAPSULE"
+    },
+    {
+      "name": "세토펜건조시럽",
+      "insurance_code": null,
+      "item_seq": "201308957",
+      "dose_per_time": 12.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 4,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    }
+  ]
+}
