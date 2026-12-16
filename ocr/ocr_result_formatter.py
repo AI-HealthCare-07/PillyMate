@@ -22,6 +22,7 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   약 한 줄 confidence(평균)와 판정은 그대로다.
   처방전 용법에 '1일 최대 N회'가 있는데 필요시인지 모르는 약(needs_as_needed_check)은 daily_count·usage를
   UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
+  처방전 총량이 1회량×횟수×일수와 다르면 세 칸의 신뢰도만 TOTAL_AMOUNT_MISMATCH_CONFIDENCE(0.79) 이하로 낮춘다.
   약봉투는 같은 약의 영수증 숫자와 다르면 dose_per_time·daily_count·total_days를 RECEIPT_MISMATCH_CONFIDENCE(0.79)
   이하로 낮춘다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻이고, 값은 바꾸지 않는다 (bag_guide_receipt_comparison).
   약봉투 1회 양을 일부만 읽었거나 번호와 구분하기 어려우면 값은 그대로 두고 dose_per_time만 UNSURE_DOSE_CONFIDENCE(0.79) 이하로 낮춘다.
@@ -40,6 +41,7 @@ OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절:
 - as_needed가 True이면 daily_count는 None (복용 횟수 대신 max_daily_count로 안내)
 """
 
+import math
 import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
@@ -50,6 +52,7 @@ from ocr.ocr_confidence_policy import (
     CORRECTED_NAME_CONFIDENCE,
     RECEIPT_MISMATCH_CONFIDENCE,
     RECEIPT_TABLE_CONFIDENCE,
+    TOTAL_AMOUNT_MISMATCH_CONFIDENCE,
     UNSURE_AS_NEEDED_CONFIDENCE,
     UNSURE_DOSE_CONFIDENCE,
 )
@@ -446,6 +449,15 @@ def name_correction_evidence(correction):
     }
 
 
+def total_amount_mismatched(drug: dict) -> bool:
+    """필요시 약도 처방전에 적힌 횟수로 검산하고, 총량을 정수로 올려 적은 경우는 허용한다."""
+    dose, count, days, total = (drug.get(key) for key in ("1회투약량", "1일투여횟수", "총투약일수", "총량"))
+    if None in (dose, count, days, total):
+        return False
+    product = round(dose * count * days, 6)
+    return not math.isclose(product, total, rel_tol=0.01) and total != math.ceil(product)
+
+
 def format_prescription_medication(drug):
     name = drug.get("명칭") or None
     usage = clean_usage(drug.get("용법"))
@@ -470,6 +482,9 @@ def format_prescription_medication(drug):
     }
     if unit_and_source[1] == READ:
         read_confidence["unit"] = cells.get("1회투약량")
+    if total_amount_mismatched(drug):
+        for key in ("dose_per_time", "daily_count", "total_days"):
+            read_confidence[key] = capped_confidence(read_confidence[key], TOTAL_AMOUNT_MISMATCH_CONFIDENCE)
     if needs_as_needed_check(usage):
         for key in ("daily_count", "usage"):
             read_confidence[key] = capped_confidence(read_confidence[key], UNSURE_AS_NEEDED_CONFIDENCE)

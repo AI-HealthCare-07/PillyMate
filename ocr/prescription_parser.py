@@ -221,10 +221,10 @@ def split_unit(text: str, column: str) -> tuple[str, str | None]:
     return text, None
 
 
-def numeric_cell(boxes, column, header, half_width):
+def numeric_cell(boxes, column, left, right):
     """숫자 칸에서 한 상자에 함께 적힌 값·단위와 그 신뢰도를 읽는다."""
     for box in boxes:
-        if abs(box.cx - header.cx) >= half_width:
+        if not left < box.cx < right:
             continue
         text, unit = split_unit(box.text, column)
         if number := number_text(text, column):
@@ -308,15 +308,27 @@ def drug_table_headers(rows) -> dict[str, Header]:
     return {}
 
 
+def numeric_ranges(columns):
+    half_width = 0.5 * (columns["1일투여횟수"].cx - columns["1회투약량"].cx)
+    ranges = {key: (h.cx - half_width, h.cx + half_width) for key, h in columns.items() if key in CELL_UNITS}
+    if "총량" in columns:
+        # 일수와 총량이 가까우면 한 숫자를 두 번 읽지 않도록 겹치는 구간을 중간에서 나눈다.
+        middle = (columns["총투약일수"].cx + columns["총량"].cx) / 2
+        left, right = ranges["총투약일수"]
+        ranges["총투약일수"] = (left, min(right, middle))
+        left, right = ranges["총량"]
+        ranges["총량"] = (max(left, middle), right)
+    return ranges
+
+
 def drugs(rows):
     columns = drug_table_headers(rows)
     if not columns:
         return []
     header_y = max(h.cy for h in columns.values())
     usage_from = max(columns[key].x1 for key in ("구분", "총량", "총투약일수") if key in columns)
-    numeric = {key: columns[key] for key in ("1회투약량", "1일투여횟수", "총투약일수")}
+    numeric = numeric_ranges(columns)
     name_until = columns["1회투약량"].x0
-    half_width = 0.5 * (columns["1일투여횟수"].cx - columns["1회투약량"].cx)
 
     items = []
     for row in rows:
@@ -328,11 +340,11 @@ def drugs(rows):
             name_boxes = [b for b in rest if b.x1 <= name_until]
             name = " ".join([match.group(2)] + [b.text for b in name_boxes])
             name = re.sub(r"^[^\w가-힣]+", "", name.strip())  # 앞에 붙은 ':' 같은 잡글자 제거
-            item = {"코드": match.group(1), "명칭": name}
+            item = {"코드": match.group(1), "명칭": name, "총량": None}
             # 칸별 신뢰도 (formatter의 field_confidence). 코드와 이름이 한 상자에 붙어 읽혔으면 두 칸이 그 상자 값을 같이 쓴다.
             field_confidence = {"코드": box.confidence}
-            for key, header in numeric.items():
-                item[key], unit, field_confidence[key] = numeric_cell(rest, key, header, half_width)
+            for key, (left, right) in numeric.items():
+                item[key], unit, field_confidence[key] = numeric_cell(rest, key, left, right)
                 if key == "1회투약량":
                     item["단위"] = unit
             usage_boxes = [b for b in rest if b.x0 >= usage_from]

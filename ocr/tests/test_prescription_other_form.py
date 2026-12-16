@@ -10,6 +10,7 @@ import pytest
 from ocr import prescription_parser
 from ocr.ocr_confidence_policy import judge_ocr_confidence
 from ocr.ocr_pipeline import build_result_from_fields
+from ocr.ocr_result_formatter import format_prescription_medication, total_amount_mismatched
 from ocr.personal_info_masking import DUMMY_PATIENT_NAME, DUMMY_RESIDENT_NUMBER, RESIDENT_NUMBER
 from ocr.text_layout_utils import build_rows, to_boxes
 from ocr.tools.check_parser_accuracy import compare_result
@@ -192,3 +193,70 @@ def test_dose_unit_ignores_case(suffix, unit):
     fields = replace_text(load_fields("rx6_02_scan"), "1T", f"1{suffix}")
     med = build_result_from_fields(fields, "PRESCRIPTION")["medications"][0]
     assert (med["dose_per_time"], med["unit"], med["unit_source"]) == (1.0, unit, "read")
+
+
+@pytest.mark.parametrize(
+    ("dose", "count", "days", "total", "expected"),
+    [
+        (10, 2, 14, 280, False),
+        (17, 2, 14, 28, True),
+        (3.3, 3, 3, 29.7, False),
+        (0.3, 3, 5, 5, False),
+        (0.3, 3, 5, 6, True),
+        (10, 2, 14, 282, False),
+        (1, 2, 14, None, False),
+        (None, 2, 14, 28, False),
+        (1, None, 14, 28, False),
+        (1, 2, None, 28, False),
+    ],
+)
+def test_total_amount_mismatched(dose, count, days, total, expected):
+    drug = {"1회투약량": dose, "1일투여횟수": count, "총투약일수": days, "총량": total}
+    assert total_amount_mismatched(drug) is expected
+
+
+def test_misread_dose_is_flagged_but_not_changed():
+    fields = load_fields("rx6_02_scan")
+    original = build_result_from_fields(fields, "PRESCRIPTION")
+    result = build_result_from_fields(replace_text(fields, "1T", "17"), "PRESCRIPTION")
+    first, second, _ = result["medications"]
+    assert first["dose_per_time"] == 17.0
+    assert [first["field_confidence"][k] for k in ("dose_per_time", "daily_count", "total_days")] == [0.79] * 3
+    assert second["field_confidence"]["dose_per_time"] > 0.8
+    assert first["confidence"] == original["medications"][0]["confidence"]
+    assert judge_ocr_confidence(result)["level"] == judge_ocr_confidence(original)["level"]
+
+
+def test_total_only_used_to_cap_three_fields():
+    drug = prescription_parser.parse(load_fields("rx6_01_photo"))["처방의약품"][0]
+    assert drug["총량"] == 280
+    drug["칸신뢰도"]["1일투여횟수"] = 0.61
+    original = format_prescription_medication(drug)
+    assert "총량" not in original and "total_amount" not in original
+    original["field_confidence"].update(dose_per_time=0.79, total_days=0.79)
+    assert format_prescription_medication({**drug, "총량": 28}) == original
+
+
+def test_as_needed_uses_count_on_prescription_for_total():
+    drug = prescription_parser.parse(load_fields("rx6_02_scan"))["처방의약품"][0]
+    med = format_prescription_medication({**drug, "용법": "필요시", "총량": 17})
+    assert med["daily_count"] is None
+    assert med["field_confidence"]["daily_count"] is None
+    assert med["field_confidence"]["dose_per_time"] == med["field_confidence"]["total_days"] == 0.79
+
+
+@pytest.mark.parametrize(("days", "total"), [(14, 28), (None, 28), (14, None)])
+def test_close_days_and_total_columns_do_not_share_numbers(days, total):
+    fields = load_fields("rx6_02_scan")
+    for text, value, dx in (("총량", "총량", -50), ("14일", days, 0), ("28T", total, -70)):
+        field = next(f for f in fields if f["inferText"] == text)
+        field["inferText"] = str(value) if value is not None else ""
+        for point in field["boundingPoly"]["vertices"]:
+            point["x"] += dx
+    drug = prescription_parser.parse(fields)["처방의약품"][0]
+    assert (drug["총투약일수"], drug["총량"]) == (days, total)
+
+
+def test_total_is_empty_without_header():
+    fields = replace_text(load_fields("rx6_02_scan"), "총량", "")
+    assert prescription_parser.parse(fields)["처방의약품"][0]["총량"] is None
