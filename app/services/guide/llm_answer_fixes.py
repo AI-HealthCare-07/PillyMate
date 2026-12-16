@@ -541,7 +541,7 @@ def _fix_taboo(  # noqa: C901
         if mid in dur:
             reserve.append("DUR 연령 금기")
         elif mid in label:
-            key = re.sub(r"\s+", "", f"{label[mid].limit}미만")
+            key = re.sub(r"\s+", "", label[mid].key)
             if not any(key in re.sub(r"\s+", "", c) for c in keep):
                 reserve.append("원문 나이 금기")
         oral = (med.get("route") or "내복") in ("내복", "경구")
@@ -604,7 +604,20 @@ def _fix_taboo(  # noqa: C901
             chunks = tn.render_chunks([r["condition"] for r in rows], oral, min(TABOO_SLOTS, room))
             card["cautions"] = _fit_after(chunks, keep, room)
         if age:  # 검수 문서의 나이 금기(service.apply_reference_age_taboos)와 같은 방식: 주의 맨 앞 + 약사 확인 이유
-            service.apply_reference_age_taboos({"medications": [card]}, {mid: age})
+            # card는 LLM 답 모양(pharmacist_check_needed·_reason)이다. 최종 모양(pharmacist_check)으로 바꿔 넘기고 되돌려야
+            # 나이 금기 이유가 남는다 (예전: 최종 모양 칸에만 써서 이유가 버려졌다. 2026-12-16 소아 6차 18번)
+            view = {
+                "medication_id": mid,
+                "cautions": card.get("cautions"),
+                "pharmacist_check": {
+                    "needed": bool(card.get("pharmacist_check_needed")),
+                    "reason": card.get("pharmacist_check_reason"),
+                },
+            }
+            service.apply_reference_age_taboos({"medications": [view]}, {mid: age})
+            card["cautions"] = view["cautions"]
+            card["pharmacist_check_needed"] = view["pharmacist_check"]["needed"]
+            card["pharmacist_check_reason"] = view["pharmacist_check"]["reason"]
 
 
 def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: dict[str, Any], oral: bool) -> Any:
@@ -620,7 +633,9 @@ def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: di
         if m:
             limit = f"{m.group(1)}{m.group(2)}"
             verb = "먹이지" if oral else "쓰지"
-            return service.LabelAgeTaboo(limit, f"허가정보상 {limit} {m.group(3)}에게는 {verb} 않는 약이에요.")
+            return service.LabelAgeTaboo(
+                limit, f"허가정보상 {limit} {m.group(3)}에게는 {verb} 않는 약이에요.", op=m.group(3)
+            )
     return None
 
 

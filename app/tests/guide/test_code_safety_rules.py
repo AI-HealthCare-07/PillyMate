@@ -63,7 +63,7 @@ def test_apply_label_taboo_adds_caution_and_check():
     missing = _card(cautions=["졸릴 수 있어요."])
     out = service.apply_reference_age_taboos({"medications": [missing]}, taboo)["medications"][0]
     assert out["cautions"][0] == "6세 미만에게는 먹이지 않아요(정제)."
-    assert out["pharmacist_check"] == {"needed": True, "reason": service.LABEL_AGE_REASON.format(limit="6세")}
+    assert out["pharmacist_check"] == {"needed": True, "reason": service.LABEL_AGE_REASON.format(limit="6세", op="미만")}
 
 
 def test_apply_label_taboo_keeps_llm_wording_when_already_there():
@@ -223,3 +223,38 @@ def test_unsure_fridge_sentence_is_dropped_for_printed_fridge():
     meds = [{"medication_id": 1, "storage": "냉장보관", "storage_from_usage": True}]
     out = service.drop_storage_sentences_unlike_usage({"medications": [card]}, meds)
     assert out["medications"][0]["how_to_give"] == ["식후에 먹여요.", "냉장고에 보관해요."]
+
+
+def test_otc_condition_wording_supervision_is_dropped():
+    """6차 train 18번 카네스텐크림 원문 '의사의 지시와 감독을 받지 않고 2세 이하의 영아에…'도 일반약 조건이다."""
+    for text in [
+        "의사의 지시와 감독을 받지 않고 2세 이하의 영아에 투여하지 않습니다.",
+        "2세 이하 영아에게는 의사의 지시·감독 없이 쓰지 않아요.",
+        "만 2세 미만은 의사의 감독 없이 쓰지 않아요.",
+    ]:
+        assert service._otc_age_condition(text), text
+        card = _card(cautions=[text, "눈에 닿지 않게 해 주세요."])
+        out = service.drop_prescribed_conditions({"medications": [card]})["medications"][0]
+        assert out["cautions"] == ["눈에 닿지 않게 해 주세요."], text
+
+
+def test_absolute_age_taboo_in_same_sentence_as_otc_condition_is_kept():
+    """한 문장에 그냥 금기와 일반약 조건이 같이 있으면 문장째 빼지 않는다 (그냥 금기까지 사라지던 문제)."""
+    for text in [
+        "1세 미만은 먹이지 않고, 2세 미만은 의사 지시 없이 먹이지 않아요.",
+        "1세 미만은 먹이지 않고 2세 미만은 의사 지시 없이 먹이지 않아요.",
+        "2세 미만은 의사 지시 없이 먹이지 않고, 1세 미만에게는 쓰지 않아요.",
+    ]:
+        assert not service._otc_age_condition(text), text
+        card = _card(cautions=[text])
+        out = service.drop_prescribed_conditions({"medications": [card]})["medications"][0]
+        assert out["cautions"] == [text], text
+    # 나이만 늘어놓은 앞 절은 그냥 금기가 아니다 → 예전처럼 일반약 조건으로 뺀다
+    assert service._otc_age_condition("만 2세 미만의 영아, 만 7세 미만은 의사 지시 없이 먹이지 않아요.")
+
+
+def test_reference_age_taboo_reads_absolute_clause_of_mixed_sentence():
+    """섞인 문장에서 참고자료 나이 금기는 그냥 금기 쪽 나이(1세)로 잡는다. 일반약 조건 쪽(2세)이 아니다."""
+    ref = "2세 미만은 의사 지시 없이 먹이지 않고, 1세 미만에게는 먹이지 않아요."
+    assert service.reference_age_taboos({1: ref}, age_months=8)[1].limit == "1세"
+    assert service.reference_age_taboos({1: ref}, age_months=18) == {}
