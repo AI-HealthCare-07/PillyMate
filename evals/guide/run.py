@@ -17,7 +17,7 @@
   한 버전 폴더에는 한 방식만 쓴다 (variant.json에 적어 두고 섞이면 멈춘다).
 - --case-set full: cases.json(27건) 대신 cases_full.json(가상 처방 100건 전부 + 위험 사례 3건 + 직접 만든 영아 8건)으로 돌린다.
   27건은 111건에 그대로 들어 있어서, 27건으로 돌린 폴더를 복사해 full로 이어 돌릴 수 있다 (variant.json의 cases를 full로).
-- --few-shot: 시스템 프롬프트 뒤에 evals/guide/few_shot/의 좋은 답 예시를 붙인다 (서비스 코드는 그대로).
+- --few-shot: 시스템 프롬프트 뒤에 app/resources/guide/few_shot/의 좋은 답 예시를 붙인다 (서비스 가이드는 그대로).
   traces에는 실제로 보낸 시스템 프롬프트를 남긴다. 예시를 베꼈는지는 기록용 검사(checks.EXTRA_CHECKS)로 센다.
 - 이 파일이나 checks.py가 바뀌면 --approve-harness로 한 번 승인해야 돌아간다 (점수 비교가 흔들리지 않게).
 """
@@ -39,14 +39,14 @@ from typing import Any
 import anthropic
 from pydantic import ValidationError
 
-from app.services.guide import llm_client
+from app.services.guide import few_shot, llm_client
+from app.services.guide.few_shot import EXAMPLES_DIR, example_files, with_examples
 from app.services.guide.generator import parse_llm_output
 from app.services.guide.pharmacy_bag import with_pharmacy_references
 from app.services.guide.prompts import SYSTEM_PROMPT
 from app.services.guide.service import generate_guide
 from evals.guide.checks import CHECKS, EXTRA_CHECKS, check_extra, check_guide, grade
 from evals.guide.compare import mode_label
-from evals.guide.few_shot import with_examples
 from evals.guide.review import write_review
 
 HERE = Path(__file__).parent
@@ -55,12 +55,12 @@ CASE_SETS = {"core": CASES, "full": HERE / "cases_full.json"}
 FLOW = Path(".claude/hillclimb/guide")
 
 
-def few_shot_files(folder: Path = HERE / "few_shot") -> list[Path]:
-    """하네스 해시에 넣을 few-shot 파일: 예시 답(ex*.json)과 불러오는 코드(__init__.py)만.
+def few_shot_files(folder: Path = EXAMPLES_DIR) -> list[Path]:
+    """하네스 해시에 넣을 few-shot 파일: 불러오는 코드(app/services/guide/few_shot.py)와 예시 답(ex*.json)만.
 
     glob("*")로 모으면 바이트코드를 쓰는 환경에서 생기는 __pycache__ 폴더까지 들어가 _harness_sha()가 멈춘다 (#105 리뷰).
     """
-    return [folder / "__init__.py", *sorted(folder.glob("ex*.json"))]
+    return [Path(few_shot.__file__), *example_files(folder)]
 
 
 HARNESS_FILES = [HERE / "run.py", HERE / "checks.py", *CASE_SETS.values(), *few_shot_files()]

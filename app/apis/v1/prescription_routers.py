@@ -90,3 +90,16 @@ async def compare_guide_full(
     return await service.compare_guides(
         prescription_id, guardian.id, body.medication_id, body.query, body.embedding_model, body.mode
     )
+
+
+@prescription_router.post("/{prescription_id}/guide-compare/few-shot")
+async def compare_guide_few_shot(
+    prescription_id: PrescriptionId,
+    guardian: CurrentGuardian,
+    service: Annotated[PrescriptionService, Depends(PrescriptionService)],
+) -> dict:
+    """(로컬 전용) 같은 처방으로 예시 없는 가이드와 few-shot 예시를 붙인 가이드를 만들어 나란히 돌려준다. 저장하지 않는다.
+
+    Haiku를 2번 부른다. copied_example_sentences는 LLM 답에 예시 문장이 그대로 들어간 것이다.
+    """
+    return await service.compare_few_shot(prescription_id, guardian.id)
