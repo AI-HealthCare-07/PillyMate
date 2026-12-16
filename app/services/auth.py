@@ -10,6 +10,7 @@ from app.dtos.auth import GuardianSummary, LoginRequest, LoginResponse, SignUpRe
 from app.models.guardian_consents import GuardianConsent, GuardianConsentItem
 from app.models.guardians import Guardian
 from app.models.signup_email_codes import SignupEmailCode
+from app.models.social_accounts import SocialAccount
 from app.repositories.guardian_repository import GuardianRepository
 from app.services.jwt import JwtService
 from app.services.signup_verification import EMAIL_TAKEN_MESSAGE, TERMS_CHANGED_MESSAGE, use_signup_token
@@ -19,6 +20,7 @@ PASSWORD_LENGTH_MESSAGE = "비밀번호는 8~64자로 입력해 주세요."
 UNDER_AGE_MESSAGE = "만 19세 이상만 가입할 수 있어요."
 LOGIN_FAILED_MESSAGE = "이메일 또는 비밀번호가 맞지 않아요."
 DEMO_LOGIN_UNAVAILABLE_MESSAGE = "데모 로그인을 사용할 수 없어요."
+KAKAO_LINKED_MESSAGE = "이미 연결된 카카오 계정입니다."
 
 
 class AuthService:
@@ -26,7 +28,12 @@ class AuthService:
         self.repo = GuardianRepository()
         self.jwt_service = JwtService()
 
-    async def signup(self, data: SignUpRequest) -> Guardian:
+    async def signup(
+        self,
+        data: SignUpRequest,
+        *,
+        kakao_user_id: str | None = None,
+    ) -> Guardian:
         if not is_valid_password_length(data.password):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=PASSWORD_LENGTH_MESSAGE)
         if not is_adult_guardian(data.birth_date):
@@ -61,6 +68,17 @@ class AuthService:
                     gender=data.gender,
                     phone_number=data.phone_number,
                 )
+                if kakao_user_id is not None:
+                    try:
+                        await SocialAccount.create(
+                            guardian=guardian,
+                            provider="kakao",
+                            provider_user_id=kakao_user_id,
+                        )
+                    except IntegrityError as err:
+                        # 같은 카카오 계정으로 동시에 가입한 경우. 아래 except가 잡으면 이메일 중복 문구가 나가서 따로 잡는다.
+                        # 트랜잭션 안에서 올리므로 보호자·토큰 사용도 함께 되돌린다.
+                        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=KAKAO_LINKED_MESSAGE) from err
                 agreed_at = now()
                 for item, version in versions.items():
                     await GuardianConsent.create(guardian=guardian, item=item, version=version, agreed_at=agreed_at)
