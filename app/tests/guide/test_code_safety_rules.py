@@ -1,7 +1,7 @@
 """프롬프트로는 일정하게 지켜지지 않아 코드로 켜는 안전 규칙 (2026-12-01 평가 v1에서 확인).
 
 - 간격·하루 최대 횟수가 없는 필요시 약 → 약사 확인
-- 참고자료 주의 문장의 'N세 미만에게는 먹이지 않아요'에 아이 나이가 걸리면 → 주의 맨 앞 + 약사 확인
+- 참고자료 주의 문장의 'N세 미만(이하)에게는 먹이지(쓰지) 않아요'에 아이 나이가 걸리면 → 주의 맨 앞 + 약사 확인
 """
 
 from typing import Any
@@ -63,7 +63,10 @@ def test_apply_label_taboo_adds_caution_and_check():
     missing = _card(cautions=["졸릴 수 있어요."])
     out = service.apply_reference_age_taboos({"medications": [missing]}, taboo)["medications"][0]
     assert out["cautions"][0] == "6세 미만에게는 먹이지 않아요(정제)."
-    assert out["pharmacist_check"] == {"needed": True, "reason": service.LABEL_AGE_REASON.format(limit="6세")}
+    assert out["pharmacist_check"] == {
+        "needed": True,
+        "reason": service.LABEL_AGE_REASON.format(limit="6세", op="미만"),
+    }
 
 
 def test_apply_label_taboo_keeps_llm_wording_when_already_there():
@@ -78,6 +81,44 @@ def test_apply_label_taboo_keeps_llm_wording_when_already_there():
     assert first["cautions"] == ["6세 미만에게는 먹이지 않는 정제예요."]
     assert first["pharmacist_check"]["reason"] == "6세 미만 정제라 4세가 먹어도 되는지 물어봐 주세요."
     assert second["pharmacist_check"]["reason"] == "허가사항상 6세 미만 금기예요; 알레르기 확인"
+
+
+# 검수 문서 데소덤크림0.05%의 주의 문장 (#189 리뷰: '이하'를 못 잡았다)
+CREAM_REF = "주의: 1세 이하 영아에게는 쓰지 않아요. 좋아지면 그만 바르고, 2주 안에 나아지지 않으면 다시 진료받아요."
+
+
+def test_label_age_taboo_at_most_includes_the_whole_year():
+    # '1세 이하'는 만 1세까지: 10개월·22개월은 금기, 24개월(만 2세)은 아니다
+    for months in (10, 22):
+        assert service.reference_age_taboos({1: CREAM_REF}, months)[1] == service.LabelAgeTaboo(
+            "1세", "1세 이하 영아에게는 쓰지 않아요.", op="이하", oral=False
+        )
+    assert service.reference_age_taboos({1: CREAM_REF}, 24) == {}
+
+
+def test_label_age_taboo_under_is_unchanged():
+    under = "주의: 1세 미만 영아에게는 먹이지 않아요."
+    assert service.reference_age_taboos({1: under}, 10)[1] == service.LabelAgeTaboo(
+        "1세", "1세 미만 영아에게는 먹이지 않아요."
+    )
+    assert service.reference_age_taboos({1: under}, 12) == {}
+    assert service.reference_age_taboos({1: under}, 22) == {}
+
+
+def test_label_age_reason_verb_follows_route():
+    # 바르는 약은 주의 문장('쓰지 않아요')과 같은 동사로, 먹는 약은 '먹이지'로 (#189 리뷰 더마톱크림)
+    cream = service.reference_age_taboos({1: CREAM_REF}, 22)
+    syrup = service.reference_age_taboos({2: "주의: 2세 미만에게는 먹이지 않아요."}, 22)
+    out = service.apply_reference_age_taboos({"medications": [_card(1), _card(2)]}, {**cream, **syrup})
+    cream_reason, syrup_reason = (c["pharmacist_check"]["reason"] for c in out["medications"])
+    assert cream_reason == "허가사항상 1세 이하에게는 쓰지 않는 약이에요. 사용하기 전에 약사에게 꼭 확인해 주세요."
+    assert syrup_reason == "허가사항상 2세 미만에게는 먹이지 않는 약이에요. 복용하기 전에 약사에게 꼭 확인해 주세요."
+    assert all(len(r) <= 80 for r in (cream_reason, syrup_reason))
+    # 다른 이유와 이었다가 혼자 남아 긴 문장으로 되살아나도 외용 카드에서는 '쓰지'로 맞춘다
+    card = {"medication_id": 1, "route": "외용", "cautions": [],
+            "pharmacist_check": {"needed": True, "reason": service.LABEL_AGE_REASON.format(limit="1세", op="이하")}}  # fmt: skip
+    fixed = service.fix_external_wording({"medications": [card]})["medications"][0]["pharmacist_check"]["reason"]
+    assert fixed == cream_reason
 
 
 def test_storage_sentences_are_dropped_from_cautions():
@@ -223,3 +264,38 @@ def test_unsure_fridge_sentence_is_dropped_for_printed_fridge():
     meds = [{"medication_id": 1, "storage": "냉장보관", "storage_from_usage": True}]
     out = service.drop_storage_sentences_unlike_usage({"medications": [card]}, meds)
     assert out["medications"][0]["how_to_give"] == ["식후에 먹여요.", "냉장고에 보관해요."]
+
+
+def test_otc_condition_wording_supervision_is_dropped():
+    """6차 train 18번 카네스텐크림 원문 '의사의 지시와 감독을 받지 않고 2세 이하의 영아에…'도 일반약 조건이다."""
+    for text in [
+        "의사의 지시와 감독을 받지 않고 2세 이하의 영아에 투여하지 않습니다.",
+        "2세 이하 영아에게는 의사의 지시·감독 없이 쓰지 않아요.",
+        "만 2세 미만은 의사의 감독 없이 쓰지 않아요.",
+    ]:
+        assert service._otc_age_condition(text), text
+        card = _card(cautions=[text, "눈에 닿지 않게 해 주세요."])
+        out = service.drop_prescribed_conditions({"medications": [card]})["medications"][0]
+        assert out["cautions"] == ["눈에 닿지 않게 해 주세요."], text
+
+
+def test_absolute_age_taboo_in_same_sentence_as_otc_condition_is_kept():
+    """한 문장에 그냥 금기와 일반약 조건이 같이 있으면 문장째 빼지 않는다 (그냥 금기까지 사라지던 문제)."""
+    for text in [
+        "1세 미만은 먹이지 않고, 2세 미만은 의사 지시 없이 먹이지 않아요.",
+        "1세 미만은 먹이지 않고 2세 미만은 의사 지시 없이 먹이지 않아요.",
+        "2세 미만은 의사 지시 없이 먹이지 않고, 1세 미만에게는 쓰지 않아요.",
+    ]:
+        assert not service._otc_age_condition(text), text
+        card = _card(cautions=[text])
+        out = service.drop_prescribed_conditions({"medications": [card]})["medications"][0]
+        assert out["cautions"] == [text], text
+    # 나이만 늘어놓은 앞 절은 그냥 금기가 아니다 → 예전처럼 일반약 조건으로 뺀다
+    assert service._otc_age_condition("만 2세 미만의 영아, 만 7세 미만은 의사 지시 없이 먹이지 않아요.")
+
+
+def test_reference_age_taboo_reads_absolute_clause_of_mixed_sentence():
+    """섞인 문장에서 참고자료 나이 금기는 그냥 금기 쪽 나이(1세)로 잡는다. 일반약 조건 쪽(2세)이 아니다."""
+    ref = "2세 미만은 의사 지시 없이 먹이지 않고, 1세 미만에게는 먹이지 않아요."
+    assert service.reference_age_taboos({1: ref}, age_months=8)[1].limit == "1세"
+    assert service.reference_age_taboos({1: ref}, age_months=18) == {}
