@@ -225,6 +225,74 @@ def test_fully_restated_caution_is_still_dropped(sentence, reference):
     assert _drop(sentence, reference) == ""
 
 
+_ULCER = "투여 금기: 1) 중증 간장애 환자 2) 중증 신장애 환자 3) 소화성 궤양 환자"
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "심한 간장애가 있으면 먹이지 않고 소변이 줄면 바로 진료를 받아요.",
+        "소화성 궤양이 있으면 먹이지 않고 검은 변을 보면 바로 병원에 가요.",
+        "심한 간장애가 있으면 먹이지 않으며 소변이 줄면 바로 진료를 받아요.",
+        "소화성 궤양이 있으면 먹이지 않으며 검은 변을 보면 바로 병원에 가요.",
+    ],
+)
+def test_taboo_joined_by_not_keeps_other_warning(sentence):
+    # '않고'·'않으며' 뒤에 붙은 다른 안전 안내(증상이 생기면 진료)가 있으면 문장째 빼지 않는다 (PR #184 리뷰)
+    assert _drop(sentence, _ULCER) == sentence
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "먹이지 마시고",
+        "먹이지 마시며",
+        "먹이지 말며",
+        "먹이면 안 되며",
+        "먹이면 안 되고",
+        "먹이면 안 되니",
+        "먹이지 않도록 하고",
+    ],
+)
+@pytest.mark.parametrize(
+    "head, tail",
+    [
+        ("심한 간장애가 있으면", "소변이 줄면 바로 진료를 받아요."),
+        ("소화성 궤양이 있으면", "검은 변을 보면 바로 병원에 가요."),
+    ],
+)
+def test_taboo_joined_by_other_link_keeps_other_warning(link, head, tail):
+    # 병 이름으로 금기를 맞추면서 새로 맞게 된 문장도, 다른 연결 뒤의 안전 안내가 있으면 문장째 빼지 않는다 (PR #184 리뷰)
+    sentence = f"{head} {link} {tail}"
+    assert _drop(sentence, _ULCER) == sentence
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "심한 간장애가 있으면 이 약을 먹이지 마세요.",
+        "소화성 궤양이 있으면 먹이면 안 돼요.",
+        "심한 간장애가 있으면 이 약을 먹이지 마시고, 쓰지 마세요.",
+    ],
+)
+def test_taboo_other_link_pure_restatement_is_dropped(sentence):
+    # 연결 표현을 더 나눠도 모든 마디가 코드 금기이거나 금기 말끝이면 예전처럼 뺀다
+    assert _drop(sentence, _ULCER) == ""
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "심한 간장애가 있으면 이 약을 먹이지 않고 쓰지 않아요.",
+        "심한 간장애가 있거나 소화성 궤양이 있으면 먹이지 않으며, 이 약을 쓰지 마세요.",
+        "소화성 궤양이 있으면 먹이지 않아요.",
+    ],
+)
+def test_taboo_joined_by_not_pure_restatement_is_dropped(sentence):
+    # '않고'·'않으며'로 이어도 모든 마디가 코드 금기이거나 금기 말끝이면 예전처럼 뺀다
+    assert _drop(sentence, _ULCER) == ""
+
+
 @pytest.mark.parametrize(
     ("sentence", "reference"),
     [
