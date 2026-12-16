@@ -301,6 +301,12 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: 표를 DATA-REF-007의 `ingredient_labels`(22개)에 두고 서버와 프론트가 이 파일을 읽는다. 프론트는 JSON을 import하고 `vite.config.js`의 `server.fs.allow`에 템플릿 폴더를 더했다.
 - JR1121-oss · #159
 
+**식약처 조회가 한 번 시간 초과되면 1시간 동안 가이드에 약 설명과 약 종류가 나오지 않음 (모닝엘시럽 등)**
+- 원인: 미리 받아 둔 5,172품목에 없는 약을 가이드 생성 시 식약처에 실시간 조회하다 시간 초과(4초)가 나면, `unreviewed_drug_reference.fetch_sources`가 일시 오류도 '문서 없음'과 똑같이 1시간(`MISS_TTL`) 기억하고 다시 묻지 않았다. 공식 설명서가 없으면 `llm_answer_fixes._limit_without_official`이 '어떤 약인지' 칸도 약사 확인 문구로만 채웠다.
+- 해결: ① 처방전 등록 응답 뒤 `BackgroundTasks`로 `warm_guide_sources` → `service.warm_references`를 별도 스레드에서 돌려 미리 받지 않은 약 원문을 워커 공유 파일(`SOURCE_CACHE_DIR`, 원자적 교체)에 저장하고, `fetch_sources`가 메모리 실패 캐시보다 공유 파일을 먼저 읽게 했다. ② `fetch_sources`에서 요청 제한을 3초로 줄이고 일시 오류(`httpx.HTTPError`·5xx·비JSON `MfdsTemporaryError`)를 재시도하며, 남은 시간이 부족하면 부가 정보인 e약은요만 건너뛰고 오류 기억 시간은 2분(`ERROR_TTL`)으로 줄였다(`allergy_permit_facts.fetch_facts` 포함). ③ 끝내 설명서가 없어도 `mismatch` 약이 아니면 `drug_lookup.efficacy_for` 허가 데이터로 약 종류 문장을 채운다(`_drug_type_sentence`).
+- 결과: 오류 재시도 차단 시간 1시간 → 2분, 워커 공유 파일 적중 시 식약처 API 호출 0회, 설명서 미조회 시에도 허가 분류가 있는 약(4,801품목)은 약 종류 안내.
+- thgPwls98 · #PR번호
+
 ## 4. 복약 가이드 — 안전 장치
 
 **다른 제품 문서의 보관법이 나감 (냉장 약이 '실온 보관'으로 안내됨)**
@@ -974,6 +980,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 이어서(#172 리뷰 반영): 연결표에서 `none`으로 막은 B303 급성 유행성 출혈성 결막염을 `no_inherit`에도 넣었다. 넣지 않으면 '바이러스 결막염'을 물려받아 결막염 템플릿의 '2주' 문장이 나간다. 허용 목록도 15개 → 16개.
 - 결과: 쉬운 병명 45 → 75개, `no_inherit` 61 → 83개, 쉬운 병명이 붙는 코드표 코드 315 → 494개, 순위표 0~9세 환자 수 중 3자리 코드에 이름이 있는 묶음의 비율 61.3% → 71.5%(10~19세 47.0% → 63.5%)
 - thgPwls98 · #177
+
+**처방을 확정한 직후 홈 화면에 약효 딱지가 보이지 않음 (새로고침해야 보임)**
+- 원인: 확정 API(`PUT /prescriptions/{id}/confirm`) 응답의 `medications[]`에 `efficacy`가 이미 내려오지만, `confirm.jsx`가 응답을 버리고 약효가 없는 확인 화면 약 목록으로 `recordPrescription`을 호출해 브라우저 로컬 기록이 서버 기록을 가렸다.
+- 해결: `prescriptionConfirm.js`에 `withConfirmedMeds(meds, confirmed)`를 추가해 기존 약은 `medication_id`로, 보호자가 추가한 약은 남은 응답 항목과 순서대로 짝지어 `medicationId`와 `efficacy`를 반영하고 `confirm.jsx`에서 `recordPrescription`에 넘겼다.
+- thgPwls98 · #PR번호
 
 ## 8. 코드 리뷰에서 잡은 문제
 
