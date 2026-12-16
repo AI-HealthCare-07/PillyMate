@@ -12,8 +12,8 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
 확인 화면 근거 칸 (2026-12-03, docs/discussions/OCR_항목별_신뢰도_연동_협의안_2026-12-02.md 1절·3절):
 - confidence_before_correction: 이름 보정으로 낮추기 전 신뢰도. 보정하지 않았으면 confidence와 같다.
   영수증 표 상한(RECEIPT_TABLE_CONFIDENCE)은 이름 보정이 아니라서 건 뒤의 값이다.
-- unit_source: "read"(약봉투 단위 칸에서 읽음) · "inferred"(약 이름·제형으로 짐작) · None(단위 없음).
-  처방전에는 단위 칸이 없어서 단위가 있으면 항상 "inferred"다.
+- unit_source: "read"(처방전 1회량 칸이나 약봉투 단위 칸에서 읽음) · "inferred"(약 이름·제형으로 짐작) · None(단위 없음).
+  처방전은 1회량과 같은 상자에 적힌 단위만 직접 읽는다.
 - name_correction: 이름을 고쳤을 때만 {"rules", "code_checked", "code_confirmed", "matched_items"}. 안 고쳤으면 None.
   matched_items는 고친 이름에 맞은 OCR 사전 품목 [{"name", "edi_codes", "strength"}]이다.
 - field_confidence: 칸별 신뢰도 {name, insurance_code, dose_per_time, unit, daily_count, max_daily_count,
@@ -22,10 +22,11 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   약 한 줄 confidence(평균)와 판정은 그대로다.
   처방전 용법에 '1일 최대 N회'가 있는데 필요시인지 모르는 약(needs_as_needed_check)은 daily_count·usage를
   UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
+  처방전 총량이 1회량×횟수×일수와 다르면 세 칸의 신뢰도만 TOTAL_AMOUNT_MISMATCH_CONFIDENCE(0.79) 이하로 낮춘다.
   약봉투는 같은 약의 영수증 숫자와 다르면 dose_per_time·daily_count·total_days를 RECEIPT_MISMATCH_CONFIDENCE(0.79)
   이하로 낮춘다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻이고, 값은 바꾸지 않는다 (bag_guide_receipt_comparison).
   약봉투 1회 양을 일부만 읽었거나 번호와 구분하기 어려우면 값은 그대로 두고 dose_per_time만 UNSURE_DOSE_CONFIDENCE(0.79) 이하로 낮춘다.
-제형·경로·단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
+제형·경로와 직접 읽지 못한 단위는 고친 이름으로 짐작한다 ('토브렉스0.3%점인액' → '점안액'으로 고친 뒤 EYE_DROP).
 약봉투 약에는 "pharmacy_info"가 더 붙는다: 약국이 인쇄한 {category, efficacy, looks, caution, storage}
 (분류·효능·성상·주의 아이콘 글자·보관). 처방 등록 때 ocr_value_snapshot에 그대로 남고, 가이드가 약국 안내로 쓴다.
 처방전 약에는 "name_on_prescription"이 더 붙는다: 괄호 속 성분까지 든 처방전 원래 이름.
@@ -40,6 +41,7 @@ OCR 원문(마스킹본 포함)도 돌려주지 않는다 (11/24 멘토링 4절:
 - as_needed가 True이면 daily_count는 None (복용 횟수 대신 max_daily_count로 안내)
 """
 
+import math
 import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
@@ -50,13 +52,24 @@ from ocr.ocr_confidence_policy import (
     CORRECTED_NAME_CONFIDENCE,
     RECEIPT_MISMATCH_CONFIDENCE,
     RECEIPT_TABLE_CONFIDENCE,
+    TOTAL_AMOUNT_MISMATCH_CONFIDENCE,
     UNSURE_AS_NEEDED_CONFIDENCE,
     UNSURE_DOSE_CONFIDENCE,
 )
 from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
-UNIT_ALIASES = {"ml": "mL", "mℓ": "mL", "cc": "mL", "캅셀": "캡슐"}
+UNIT_ALIASES = {
+    "ml": "mL",
+    "mℓ": "mL",
+    "cc": "mL",
+    "g": "g",
+    "t": "정",
+    "tab": "정",
+    "c": "캡슐",
+    "cap": "캡슐",
+    "캅셀": "캡슐",
+}
 
 ORAL = "ORAL"
 EXTERNAL = "EXTERNAL"
@@ -233,7 +246,7 @@ def normalize_unit(unit):
 
 
 def infer_prescription_unit(name, dosage_form):
-    """처방전에는 단위 칸이 없어서 약 이름의 포장 표기나 제형으로 짐작한다.
+    """단위를 직접 읽지 못했을 때 약 이름의 포장 표기나 제형으로 짐작한다.
 
     안약·귀약은 '/5mL/병'처럼 병 용량이 적혀 있어도 1회 투약량은 방울 수다.
     """
@@ -259,11 +272,11 @@ def bag_unit(raw_unit, name, dosage_form):
     짐작(약 이름의 포장 표기·제형)은 약봉투에 단위가 아예 없을 때만 한다.
     예: '1앰플씩'을 이름의 '/2mL'로 바꾸면 1앰플(2mL)이 1mL로 보여 양이 달라진다.
     """
-    return bag_unit_and_source(raw_unit, name, dosage_form)[0]
+    return unit_and_source_of(raw_unit, name, dosage_form)[0]
 
 
-def bag_unit_and_source(raw_unit, name, dosage_form):
-    """(약봉투 단위, unit_source). 단위가 None이면 출처도 None."""
+def unit_and_source_of(raw_unit, name, dosage_form):
+    """처방전·약봉투의 단위와 그 출처. 단위가 None이면 출처도 None."""
     if raw_unit and str(raw_unit).strip():
         unit = normalize_unit(raw_unit)
         return unit, READ if unit else None
@@ -436,6 +449,15 @@ def name_correction_evidence(correction):
     }
 
 
+def total_amount_mismatched(drug: dict) -> bool:
+    """필요시 약도 처방전에 적힌 횟수로 검산하고, 총량을 정수로 올려 적은 경우는 허용한다."""
+    dose, count, days, total = (drug.get(key) for key in ("1회투약량", "1일투여횟수", "총투약일수", "총량"))
+    if None in (dose, count, days, total):
+        return False
+    product = round(dose * count * days, 6)
+    return not math.isclose(product, total, rel_tol=0.01) and total != math.ceil(product)
+
+
 def format_prescription_medication(drug):
     name = drug.get("명칭") or None
     usage = clean_usage(drug.get("용법"))
@@ -448,6 +470,7 @@ def format_prescription_medication(drug):
     if dosage_form is None and usage and EXTERNAL_ETC_PATTERN.search(usage):
         dosage_form = "ETC"
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
+    unit_and_source = unit_and_source_of(drug.get("단위"), form_name, dosage_form)
     read_confidence = {
         "name": name_confidence(pieces.get("명칭"), display_drug_name(name)),
         "insurance_code": cells.get("코드"),
@@ -457,6 +480,11 @@ def format_prescription_medication(drug):
         "usage": min_confidence(pieces.get("용법") or [], skip_symbols=True),
         "max_daily_count": max_daily_count_confidence(pieces.get("용법")),
     }
+    if unit_and_source[1] == READ:
+        read_confidence["unit"] = cells.get("1회투약량")
+    if total_amount_mismatched(drug):
+        for key in ("dose_per_time", "daily_count", "total_days"):
+            read_confidence[key] = capped_confidence(read_confidence[key], TOTAL_AMOUNT_MISMATCH_CONFIDENCE)
     if needs_as_needed_check(usage):
         for key in ("daily_count", "usage"):
             read_confidence[key] = capped_confidence(read_confidence[key], UNSURE_AS_NEEDED_CONFIDENCE)
@@ -464,8 +492,7 @@ def format_prescription_medication(drug):
         name=name,
         insurance_code=insurance_code,
         dose_per_time=drug.get("1회투약량"),
-        # 처방전에는 단위 칸이 없어서 약 이름의 포장 표기·제형으로 짐작한다
-        unit_and_source=inferred_unit_and_source(infer_prescription_unit(form_name, dosage_form)),
+        unit_and_source=unit_and_source,
         daily_count=drug.get("1일투여횟수"),
         total_days=drug.get("총투약일수"),
         as_needed=is_as_needed(usage),
@@ -545,7 +572,7 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         insurance_code=None,
         dose_per_time=amount,
         # 약봉투 표에 단위가 없거나 흐릿하면 처방전처럼 약 이름·제형으로 짐작한다.
-        unit_and_source=bag_unit_and_source(drug.get("단위"), form_name, dosage_form),
+        unit_and_source=unit_and_source_of(drug.get("단위"), form_name, dosage_form),
         daily_count=drug.get("1일횟수"),
         total_days=drug.get("일수"),
         as_needed=as_needed,

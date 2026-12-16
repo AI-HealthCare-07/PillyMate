@@ -53,6 +53,16 @@ class OcrLowConfidenceError(Exception):
         self.judgement = judgement
 
 
+def log_retake(source_type: str, medication_count: int, judgement: dict[str, Any]) -> None:
+    """약 표를 못 찾은 것과 글자가 흐린 것을 로그로 구분한다. 약·병원·아이 정보와 사진 키는 남기지 않는다."""
+    if medication_count == 0:
+        logger.warning("OCR 다시 찍기 (%s): 약 표를 찾지 못함", source_type)
+        return
+    logger.warning(
+        "OCR 다시 찍기 (%s): 신뢰도 낮음 (약 %d개, 최저 %s)", source_type, medication_count, judgement["min_confidence"]
+    )
+
+
 def validate_image(data: bytes, content_type: str | None) -> None:
     if not data:
         raise PrescriptionImageError(IMAGE_TYPE_MESSAGE)
@@ -146,6 +156,7 @@ async def register_prescription(
 
     judgement = judge_ocr_confidence(result)
     if judgement["level"] == RETAKE:
+        log_retake(source_type.value, len(result.get("medications") or []), judgement)
         await _delete_image_quietly(image_key)
         raise OcrLowConfidenceError(judgement)
 
