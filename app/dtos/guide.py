@@ -2,7 +2,23 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
+
+REASON_PROMPT_MAX = 50  # 프롬프트 규칙 "pharmacist_check_reason(50자 이내)"와 같은 숫자
+
+
+def _reason_schema(schema: dict[str, Any]) -> None:
+    """LLM이 보는 양식에는 프롬프트와 같은 50자를 적는다. 검증은 80자 그대로 둔다.
+
+    예전에는 양식이 80자, 프롬프트가 50자라 LLM이 51-62자 이유를 자주 썼다.
+    검증까지 50자로 하면 넘친 답을 _fix_length가 문장 중간에서 자르므로, 화면 한도(80자)는 그대로 둔다.
+    """
+    for option in schema.get("anyOf", []):
+        if option.get("type") == "string":
+            option["maxLength"] = REASON_PROMPT_MAX
+    schema["description"] = f"약사에게 물어볼 것 한 가지, 한 문장, {REASON_PROMPT_MAX}자 이내"
 
 
 class LLMMedication(BaseModel):
@@ -13,7 +29,7 @@ class LLMMedication(BaseModel):
     common_side_effects: list[str] = Field(max_length=3)
     storage: str | None = Field(default=None, max_length=80)
     pharmacist_check_needed: bool
-    pharmacist_check_reason: str | None = Field(default=None, max_length=80)
+    pharmacist_check_reason: str | None = Field(default=None, max_length=80, json_schema_extra=_reason_schema)
 
 
 class LLMHomeCarePick(BaseModel):
