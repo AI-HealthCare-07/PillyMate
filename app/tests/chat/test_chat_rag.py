@@ -76,10 +76,11 @@ def test_split_cuts_where_sentence_dropped():
 def _all_kdca_passages(age_months: int) -> list:
     """질병관리청 문서마다 RAG 문단 (질병분류기호 없이 문서 번호로)."""
     import app.services.chat.rag as rag
+    from app.services.guide import kdca_home_care
 
     out = []
     for sn in load_prefetched():
-        with patch.object(rag, "docs_from_text", lambda *_a, sn=sn: [int(sn)]):
+        with patch.object(kdca_home_care, "docs_from_text", lambda *_a, sn=sn, **_k: [int(sn)]):
             out += rag.kdca_passages([], age_months, False, "진단")
     return out
 

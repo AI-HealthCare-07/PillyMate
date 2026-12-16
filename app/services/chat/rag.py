@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.core import config
 from app.services.guide.kdca_doc_map import docs_from_text
-from app.services.guide.kdca_home_care import LEAN_ON_PREV, unsuitable_for_child
+from app.services.guide.kdca_home_care import LEAN_ON_PREV, allergy_hint_from, unsuitable_for_child
 
 if TYPE_CHECKING:
     from app.services.guide.kdca_doc_map import KdcaDoc
@@ -152,7 +152,7 @@ def split_passages(
 def name_docs_owned_by(codes: list[str], prefetched: dict[str, dict]) -> set[int]:
     """막은 코드·none 코드 몫이라 병명 글자로 찾아도 쓰지 않을 문서 번호.
 
-    상속을 막기 전에 물려받던 문서(B010 → 수두)와, 그 코드·위 코드의 공식 병명이 걸리는 문서
+    상속을 막기 전에 물려받던 문서(B010 → 수두, 자기 none 줄이 있는 B000 → 위 코드 B00의 단순포진)와, 그 코드·위 코드의 공식 병명이 걸리는 문서
     (S930의 위 코드 S93 '…탈구, 염좌 및 긴장' → 염좌, K29 '위염 및 십이지장염' → 위장관염)."""
     from app.services.guide.kdca_doc_map import inherited_sns
     from app.services.kcd_master import load_master, normalize_code, parent_codes
@@ -161,8 +161,9 @@ def name_docs_owned_by(codes: list[str], prefetched: dict[str, dict]) -> set[int
     out: set[int] = set()
     for code in codes:
         c = normalize_code(code)
-        out |= inherited_sns(c)
+        # 자기 none 줄이 있는 코드(B000 헤르페스습진)는 inherited_sns(c)가 빈 집합이라 위 코드 줄(B00 → 5286)도 본다 (#177)
         for key in (c, *parent_codes(c)):
+            out |= inherited_sns(key)
             if key in master:
                 out.update(docs_from_text(master[key].name_ko, prefetched))
     return out
@@ -172,8 +173,8 @@ def kdca_passages(
     codes: list[str], age_months: int | None, allergy_hint: bool, diagnosis: str | None = None
 ) -> list[Passage]:
     from app.services.diagnosis_code_names import inherit_blocked
-    from app.services.guide.kdca_doc_map import doc_for_sn, docs_for, reviewed_none, unlinked
-    from app.services.guide.kdca_home_care import load_prefetched
+    from app.services.guide.kdca_doc_map import docs_for, reviewed_none, unlinked
+    from app.services.guide.kdca_home_care import docs_by_name, load_prefetched
 
     prefetched = load_prefetched()
     age_years = age_months // 12 if age_months is not None else None
@@ -183,11 +184,15 @@ def kdca_passages(
     # 쉬운 병명 상속을 막은 코드(J051 급성 후두개염 등)나 연결표에서 none으로 정한 코드(S930 발목 탈구 등)가 있으면
     # 그 병 이름으로 문서를 다시 찾지 않는다. 같은 처방에 연결표에 줄이 없는 코드(J13 등)가 있으면 그 병은 병명 글자로
     # 찾되, 막은·none 코드 몫의 문서는 뺀다 (#164 리뷰: J20 + J13 '급성 기관지염, 폐렴'에서 폐렴 문서까지 빠졌다).
-    # 병명으로 찾은 문서에도 연결표의 넣을 말·뺄 말을 건다
+    # 병명으로 찾는 길은 약봉투 가이드(docs_by_name)를 그대로 쓴다: 쉬운 병명은 그 코드로(none이면 문서 없음), 나머지 글은
+    # 쉼표·괄호 조각마다 부정·접종 조각을 빼고 다른 병 낱말을 지운 뒤 찾고, 연결표의 넣을 말·뺄 말과 나이·알레르기 조건을 건다.
+    # 같은 병명에 가이드와 챗봇이 다른 문서를 보지 않게 (#179 남은 일, #181 리뷰)
     quiet = [c for c in codes if inherit_blocked(c) or reviewed_none(c)]
     if not docs and (not quiet or any(unlinked(c) for c in codes)):
         skip = name_docs_owned_by(quiet, prefetched)
-        docs = [(sn, doc_for_sn(sn)) for sn in docs_from_text(diagnosis, prefetched) if sn not in skip]
+        docs = [
+            (doc.sn, doc) for doc in docs_by_name(diagnosis, age_years, allergy_hint, prefetched) if doc.sn not in skip
+        ]
     out: list[Passage] = []
     for doc_sn, doc in docs:
         raw = prefetched.get(str(doc_sn))
@@ -337,7 +342,7 @@ def collect_passages(
 
     파일이 없거나 깨져도 빈 목록 (챗봇은 RAG 없이 답한다).
     식약처 원문은 미리 받은 파일에 있는 약(가이드에 검수 문서가 없는 약)만 나온다."""
-    allergy_hint = "알레르기" in (diagnosis or "")
+    allergy_hint = allergy_hint_from(diagnosis)
     try:
         return kdca_passages(codes, age_months, allergy_hint, diagnosis) + mfds_passages(
             medications, age_months, allergies
