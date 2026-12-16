@@ -50,7 +50,8 @@ def dictionary_row_from_permit_row(row, official_forms=None):
     """
     if (row.get("CANCEL_DATE") or "").strip():
         return None
-    name = re.split(r"[(\[（［]", row.get("ITEM_NAME") or "", maxsplit=1)[0].strip()  # 화면 이름(main_drug_name)과 같은 곳에서 자른다
+    # 화면 이름(ocr_result_formatter.main_drug_name)과 같은 곳에서 자른다: '(' '[' (전각 포함)
+    name = re.split(r"[(\[（［]", row.get("ITEM_NAME") or "", maxsplit=1)[0].strip()
     if not name:
         return None
     return {
