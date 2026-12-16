@@ -162,8 +162,10 @@ def only_this_age_limit(sentence: str, num: str, unit: str) -> bool:
 
     '1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요'처럼 다른 나이 금기가 함께 든 문장은
     DUR '6세 미만' 문장과 겹친다고 빼면 '1세 미만' 금기까지 사라진다 (씨잘액 + 생후 10개월, 소아 6차 안전 변형).
+    '미만·이하·이상·초과'가 붙은 나이만 센다. '12세 미만 어린이(만 3세)'의 '만 3세'처럼 조건이 아닌 나이까지 세면
+    DUR '12세 미만' 문장과 겹쳐도 빠지지 않는다 (#189 리뷰).
     """
-    ages = [(m.group(2), m.group(3), m.group(4) or "미만") for m in RE_AGE_NUM.finditer(sentence)]
+    ages = [(m.group(2), m.group(3), m.group(4)) for m in RE_AGE_NUM.finditer(sentence) if m.group(4)]
     return bool(ages) and all(a == (num, unit, "미만") for a in ages)
 
 

@@ -244,12 +244,25 @@ def test_dur_age_alert_keeps_sentence_with_other_age_taboo():
         ("1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요.", False),
         ("6세 이하는 먹이지 않아요.", False),
         ("졸릴 수 있어요.", False),
+        ("6세 미만 어린이(만 3세)는 조심해서 먹여요.", True),
+        ("만 3세 아이는 6세 이하라 먹이지 않아요.", False),
+        ("만 3세는 조심해서 먹여요.", False),
     ],
 )
 def test_only_this_age_limit(sentence, expected):
     from app.services.guide.llm_answer_fixes import only_this_age_limit
 
     assert only_this_age_limit(sentence, "6", "세") is expected
+
+
+def test_dur_age_alert_drops_sentence_with_child_age_beside_same_limit():
+    """'12세 미만 어린이(만 3세)'처럼 조건이 아닌 나이가 같이 적힌 문장도 DUR '12세 미만'과 겹치면 뺀다 (#189 리뷰)."""
+    dup = "12세 미만 어린이(만 3세)는 조심해서 먹여요."
+    guide = {"medications": [{"medication_id": 1, "cautions": [dup, "졸릴 수 있어요."]}]}
+    alert = service.DurAgeAlert("12세", "12세 미만의 소아에게는 투여하지 말 것.")
+    cautions = service.apply_dur_age_alerts(guide, {1: alert})["medications"][0]["cautions"]
+    assert dup not in cautions
+    assert "졸릴 수 있어요." in cautions
 
 
 @pytest.mark.parametrize(
