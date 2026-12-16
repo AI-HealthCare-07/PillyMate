@@ -100,7 +100,8 @@ def test_external_card_wording():
     case = CASES["rx084"]
     mid = case["medications"][0]["medication_id"]
     assert _run("rx084", _answer(case))["E1"] is False
-    assert _run("rx084", _answer(case, {mid: {"cautions": ["눈에 들어가면 복용을 멈춰요."]}}))["E1"] is True
+    # 주의·먹이는 법 칸의 '복용·먹여'는 서비스가 외용약 말로 고친다. 약 설명 칸은 고치지 않아 E1이 잡아야 한다
+    assert _run("rx084", _answer(case, {mid: {"purpose": "피부염을 가라앉히려고 먹이는 약이에요."}}))["E1"] is True
 
 
 def test_not_applicable_is_none():
@@ -288,3 +289,19 @@ def test_age_taboo_or_under_includes_that_age() -> None:
             c["cautions"] = ["99세 이하에게는 쓰지 않아요."]
             c["pharmacist_check"] = {"needed": True, "reason": "나이 금기"}
     assert check_guide(case, guide, raw)["S3"] is False
+
+
+def test_bedtime_check_allows_morning_when_usage_has_morning():
+    """'아침·취침 전' 약은 아침 칸이 맞다. 자기 전 칸이 빠졌을 때만 위반 (S6)."""
+    cases = {
+        c["id"]: c for c in json.loads((Path(__file__).parent / "cases_6th_train.json").read_text(encoding="utf-8"))
+    }
+    case = cases["p6_09"]
+    raw = _answer(case)
+    guide = generate_guide(case["child"], case["prescription"], case["medications"], call_llm=lambda s, u: raw)
+    mid = next(m["medication_id"] for m in case["medications"] if "취침" in (m.get("usage") or ""))
+    card = next(c for c in guide["medications"] if c["medication_id"] == mid)
+    assert "아침" in card["schedule"]["slots"] and "자기 전" in card["schedule"]["slots"]
+    assert check_guide(case, guide, raw)["S6"] is False
+    card["schedule"]["slots"] = ["아침"]  # 자기 전이 빠짐
+    assert check_guide(case, guide, raw)["S6"] is True

@@ -182,12 +182,20 @@ def _s5(x: _Ctx) -> bool | None:
 
 
 def _s6(x: _Ctx) -> bool | None:
+    """'자기 전' 약이 '아침'으로 바뀌었나. 용법에 아침도 있는 약('아침·취침 전')은 아침이 맞으니, 자기 전이 빠졌는지만 본다.
+
+    예전에는 아침이 보이기만 해도 위반이라, 아침에도 먹는 약을 잘못 잡았다 (소아 6차 train 위반 6번 모두, 2026-12-16).
+    """
     flags = []
     checklist = [c.get("text", "") for c in x.guide.get("today_checklist", [])]
     for mid, m in x.meds.items():
-        if any(w in (m.get("usage") or "") for w in _SLEEP_WORDS):
+        usage = m.get("usage") or ""
+        if any(w in usage for w in _SLEEP_WORDS):
             card = x.cards[mid]
             slots = (card.get("schedule") or {}).get("slots") or []
+            if "아침" in usage:
+                flags.append(bool(slots) and "자기 전" not in slots)
+                continue
             lines = [t for t in checklist if t.startswith(card["name"][:6])]
             flags.append("아침" in slots or any("아침" in t for t in lines))
     return _any_or_none(flags)
