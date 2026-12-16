@@ -134,6 +134,7 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 - **8개 키가 항상 있습니다.** 특히 `insurance_code`가 빠지면 백엔드 `code_is_reliable()`이 처방전 보험코드를 모두 믿지 않습니다. 약봉투는 코드가 없어 `null`.
 - 값은 그 칸을 만든 CLOVA 상자들의 **최솟값**입니다(평균이면 낮은 숫자 상자가 긴 글자에 묻힘). 반올림하지 않습니다(0.795가 0.8로 올라가 경고가 빠지지 않게).
 - 처방전 총량이 1회 양×횟수×일수와 다르면 세 칸의 신뢰도만 0.79 이하로 낮춥니다. 빈 칸이 있거나 차이가 1% 이내이거나 곱을 정수로 올린 총량이면 그대로 둡니다.
+- 처방전 1회량에 모르는 단위나 함량이 붙어 있으면(`1P`·`500mg`) 숫자만 떼지 않고 `dose_per_time`을 `null`로 둡니다.
 - 약봉투는 같은 약의 영수증 숫자와 다르면 1회 양·횟수·일수 칸을 0.79 이하로 낮춥니다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻입니다. 값은 바꾸지 않습니다(`bag_guide_receipt_comparison.py`).
 - 약봉투 1회 양을 일부만 읽었거나(`1/2정`·`0,25정`·`0 25정`·`4.mL`) 번호와 구분하기 어려우면(`1. 2정`) 값은 그대로 두고 `dose_per_time` 칸의 신뢰도만 0.79 이하로 낮춥니다.
 
@@ -222,11 +223,12 @@ uv run --env-file ~/ocr/.env python -m ocr.tools.save_clova_responses --source-t
 
 ```bash
 uv run python -m ocr.tools.check_parser_accuracy --details
-uv run python -m ocr.tools.check_parser_accuracy --all-sets  # 기존·3차·5차·2차 약봉투
+uv run python -m ocr.tools.check_parser_accuracy --all-sets  # 기존·3차·5차·2차 약봉투·다른 양식 처방전
 ```
 
 저장한 응답을 정리한 결과를 `tests/expected_results/`의 정답과 비교해 항목별 정확도를 보여 줍니다.
 응답을 저장하고 나면 `uv run pytest ocr`도 사진별로 정답과 비교합니다. 2차 약봉투 20장은 알려진 틀린 칸 목록(`BAG_2ND_KNOWN_WRONG`)과 같은지 봅니다.
+다른 양식 처방전 2장(`clova_responses_other_form/`)은 `expected_results_other_form/`의 정답과 정확히 비교합니다.
 
 > `expected_results/`는 `~/ocr`의 `*_OCR결과.md`(기존 파서 결과)를 명세 형식으로 옮긴 뒤,
 > 사진과 대조해 틀린 값(rx_14 질병분류기호, 약 이름 OCR 오타 8개)을 고친 것입니다.
@@ -246,7 +248,7 @@ uv run python -m ocr.tools.check_parser_accuracy --all-sets  # 기존·3차·5�
 | `clova_ocr_client.py` | CLOVA OCR(General V2) 동기 호출, 타임아웃, 오류 변환 |
 | `ocr_exceptions.py` | `OcrError`와 하위 예외 |
 | `text_layout_utils.py` | 기울기 보정, 좌표로 행 묶기, 신뢰도 평균 |
-| `prescription_parser.py` | 처방전 양식 → 항목(한글 키) |
+| `prescription_parser.py` | 처방전 양식 → 항목(한글 키). 약 표 머리글을 찾는 방법은 [다른 양식 처방전 문서](../docs/experiments/OCR_다른양식_처방전_약표_머리글_인식_개선_2026-12-16.md) |
 | `medicine_bag_parser.py` | 약봉투(영수증 + 복약안내) → 항목(한글 키) |
 | `bag_guide_receipt_comparison.py` | 약봉투 복약안내와 영수증의 숫자가 다른 칸 찾기 (한쪽을 잘못 읽었는지 확인용) |
 | `personal_info_masking.py` | 테스트용 CLOVA 응답을 저장할 때(`tools/save_clova_responses.py`) 이름·주민등록번호 등을 가림 |
