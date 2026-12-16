@@ -193,7 +193,8 @@ def infer_dosage_form(name, *hints):
     보조 글자는 '흰색 비강 분무 현탁액'처럼 뿌리는 약에도 '현탁액'이 들어가므로,
     뿌리기·흡입 같은 표현을 제형 낱말보다 먼저 본다.
     """
-    main_name = main_drug_name(name)
+    # '[급여]타이레놀시럽'·'(급여)타이레놀시럽'처럼 괄호로 시작하는 이름은 잘라 낸 뒤 남는 글자가 없으니 원래 이름으로 본다
+    main_name = display_drug_name(name)
     if main_name:
         if INHALED_OR_SPRAYED_PATTERN.search(main_name):
             return "ETC"
@@ -315,7 +316,9 @@ def is_as_needed(usage):
     text = usage or ""
     if AS_NEEDED_PATTERN.search(text):
         return True
-    return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text))
+    # '1일 2회 흡입, 숨이 찰 때 추가 1회, 1일 최대 8회'는 매일 쓰고 숨찰 때 더 쓰는 약이라 필요시가 아니다
+    # ('추가'가 있으면 정하지 않고, needs_as_needed_check가 S-04에서 묻게 둔다)
+    return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text) and "추가" not in text)
 
 
 def needs_as_needed_check(usage):

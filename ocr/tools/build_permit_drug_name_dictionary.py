@@ -4,7 +4,7 @@
     uv run python -m ocr.tools.build_permit_drug_name_dictionary --permit-csv 다른/경로.csv
 
 ocr 패키지는 app 코드를 import하지 않으므로, 허가정보에서 필요한 칸만 뽑아 ocr/ 안에 파일로 둔다.
-- name:       품목명 괄호 앞 ('풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드(미분화))' → '풀미코트레스퓰분무용현탁액0.5mg/2ml')
+- name:       품목명 괄호·대괄호 앞 ('풀미코트레스퓰분무용현탁액0.5mg/2ml(부데소니드(미분화))' → '풀미코트레스퓰분무용현탁액0.5mg/2ml')
 - strength:   이름에 적힌 첫 함량 ('0.5mg'). 없으면 빈칸
 - edi_codes:  보험코드(EDI) 공백으로 구분. 없으면 빈칸
 - class_name: 약효 분류 ('[01310]부신호르몬제'). 약봉투 분류 교정(O3)에 쓴다
@@ -50,7 +50,7 @@ def dictionary_row_from_permit_row(row, official_forms=None):
     """
     if (row.get("CANCEL_DATE") or "").strip():
         return None
-    name = re.split(r"[(（]", row.get("ITEM_NAME") or "", maxsplit=1)[0].strip()
+    name = re.split(r"[(\[（［]", row.get("ITEM_NAME") or "", maxsplit=1)[0].strip()  # 화면 이름(main_drug_name)과 같은 곳에서 자른다
     if not name:
         return None
     return {
