@@ -423,10 +423,18 @@ async def kakao_signup(
                     detail="이미 연결된 카카오 계정입니다.",
                 )
 
-            guardian = await auth_service.signup(
-                data,
-                kakao_user_id=kakao_user_id,
-            )
+            try:
+                guardian = await auth_service.signup(
+                    data,
+                    kakao_user_id=kakao_user_id,
+                )
+            except IntegrityError as exc:
+                # 같은 카카오 계정으로 동시에 가입하면 위 exists()를 둘 다 지나고 늦은 쪽이 unique에 걸린다.
+                # signup은 트랜잭션이라 늦은 쪽의 보호자 행도 남지 않는다. 이메일 중복도 같은 오류라 문구를 넓게 쓴다.
+                raise HTTPException(
+                    status_code=409,
+                    detail="이미 가입되었거나 연결된 계정입니다.",
+                ) from exc
 
             await redis.delete(key)
 

@@ -14,6 +14,16 @@ KAKAO_TOKEN_URL = "https://kauth.kakao.com/oauth/token"
 KAKAO_USER_INFO_URL = "https://kapi.kakao.com/v2/user/me"
 
 STATE_TTL = 600
+KAKAO_NOT_REGISTERED_USER = -101  # 앱과 연결되지 않은 사용자
+
+
+def _already_unlinked(response: httpx.Response) -> bool:
+    if response.status_code != 400:
+        return False
+    try:
+        return response.json().get("code") == KAKAO_NOT_REGISTERED_USER
+    except ValueError:
+        return False
 
 
 class KakaoAuthService:
@@ -132,6 +142,10 @@ class KakaoAuthService:
                         "target_id": kakao_user_id,
                     },
                 )
+                if _already_unlinked(response):
+                    # 카카오 쪽에서 이미 끊긴 사용자(-101). 웹훅을 놓쳤거나, 해제 뒤 DB 삭제가 실패해
+                    # 다시 탈퇴하는 경우라서 성공으로 본다. 실패로 보면 탈퇴를 영영 못 한다.
+                    return
                 response.raise_for_status()
         except httpx.HTTPError as exc:
             raise HTTPException(

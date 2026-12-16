@@ -3,10 +3,15 @@
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+import httpx
+from fastapi import HTTPException
 from tortoise.contrib.test import TestCase
+from tortoise.exceptions import IntegrityError
 
 from app.core import config
 from app.models.social_accounts import SocialAccount
+from app.services.auth import AuthService
+from app.services.kakao_auth import KakaoAuthService
 from app.tests.auth_apis.helpers import (
     birth_date_years_ago,
     post,
@@ -166,6 +171,23 @@ class TestKakaoLoginAPI(TestCase):
             )
             assert response.status_code == 409
 
+    async def test_concurrent_kakao_signup_is_409_not_500(self):
+        """같은 카카오 계정으로 동시에 가입해 늦은 쪽이 unique에 걸려도 500이 아니라 409다."""
+        redis = FakeRedis()
+        redis.data["kakao:ticket:race"] = "10006"
+
+        with (
+            patch("app.apis.v1.auth_routers.from_url", return_value=redis),
+            patch.object(AuthService, "signup", side_effect=IntegrityError("duplicate")),
+        ):
+            response = await post(
+                "/auth/kakao/signup",
+                json=await verified_signup_payload(email="race@example.com"),
+                headers=kakao_headers("race"),
+            )
+
+        assert response.status_code == 409
+
     async def test_invalid_origin(self):
         response = await post(
             "/auth/kakao/exchange",
@@ -199,3 +221,39 @@ class TestKakaoLoginAPI(TestCase):
             assert response.status_code == 200
             assert response.json()["status"] == "signup_required"
             assert not redis.locks
+
+
+def kakao_unlink_client(status_code, body):
+    """카카오 unlink API 대신 정해진 응답을 돌려주는 httpx 클라이언트."""
+    real_client = httpx.AsyncClient
+
+    def handler(request):
+        return httpx.Response(status_code, json=body)
+
+    return lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)
+
+
+class TestKakaoUnlink(TestCase):
+    async def test_already_unlinked_user_counts_as_success(self):
+        """카카오에서 이미 끊긴 사용자(-101)는 성공으로 본다. 웹훅을 놓쳐도 탈퇴할 수 있어야 한다."""
+        client = kakao_unlink_client(400, {"code": -101, "msg": "NotRegisteredUserException"})
+
+        with (
+            patch.object(config, "KAKAO_ADMIN_KEY", "test-admin-key"),
+            patch("app.services.kakao_auth.httpx.AsyncClient", client),
+        ):
+            await KakaoAuthService().unlink_user("10007")
+
+    async def test_other_kakao_error_is_still_502(self):
+        client = kakao_unlink_client(400, {"code": -2, "msg": "invalid argument"})
+
+        with (
+            patch.object(config, "KAKAO_ADMIN_KEY", "test-admin-key"),
+            patch("app.services.kakao_auth.httpx.AsyncClient", client),
+        ):
+            try:
+                await KakaoAuthService().unlink_user("10008")
+            except HTTPException as exc:
+                assert exc.status_code == 502
+            else:
+                raise AssertionError("502가 나야 해요")
