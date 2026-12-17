@@ -16,7 +16,6 @@
     "home_care",
     "warning_signs",
     "age_notes",
-    "today_checklist",
     "disclaimer",
     "sources",
     "focus_points",
@@ -275,34 +274,6 @@
         "properties": {
           "label": {"type": "string"},
           "url": {"type": "string"}
-        }
-      }
-    },
-    "today_checklist": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 4,
-      "x-filled-by": "rule",
-      "description": "오늘의 행동 목표. 약 시간표(복약)·관리 포인트(생활)·위험 신호(관찰)에서 코드가 만든다",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "text",
-          "category"
-        ],
-        "properties": {
-          "text": {
-            "type": "string",
-            "maxLength": 60
-          },
-          "category": {
-            "enum": [
-              "복약",
-              "생활",
-              "관찰"
-            ]
-          }
         }
       }
     },

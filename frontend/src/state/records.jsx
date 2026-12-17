@@ -205,7 +205,6 @@ function guideFromServer(visit, guideResponse) {
     // 밤·주말·공휴일 진료 안내 — 위험 신호 카드 아래에 보여요.
     careAccess: content.careAccess ?? [],
     careLinks: content.careLinks ?? [],
-    checklist: content.checklist ?? [],
     // 참고한 자료 — [{ id, title, url, used_for }]. 질병관리청 원문은 title에 공공누리 제4유형 표시가 들어 있어요.
     sources: content.sources ?? [],
     disclaimer: content.disclaimer ?? '',

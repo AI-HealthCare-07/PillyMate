@@ -731,7 +731,7 @@ image: (파일, jpg·png, 10MB 이하)
 
 | 키 | 타입 | 내용 |
 | --- | --- | --- |
-| `schema_version` | 문자열 | `"fe-4"` (fe-4: `ageNotes`·`careAccess`·`careLinks` 추가, `checklist` 4개까지) |
+| `schema_version` | 문자열 | `"fe-5"` (fe-4: `ageNotes`·`careAccess`·`careLinks` 추가, fe-5: `checklist`(오늘 체크리스트) 뺌) |
 | `status` | 문자열 | `ok`(LLM 사용) · `fallback`(LLM 실패, 기본 가이드) |
 | `title` | 문자열 | 병명(`diagnosis_user_input`) |
 | `summary` | 문자열 | 이번 처방 요약 |
@@ -745,7 +745,6 @@ image: (파일, jpg·png, 10MB 이하)
 | `ageNotes` | 문자열 목록 | 아이 나이에 맞는 공통 주의(해열제 양은 몸무게 기준, 생후 12개월 전 꿀·수면 자세 등). `danger`와 같은 문장(생후 3개월 미만 38℃ 등)은 빼고 보냄. 해열제 몸무게 문장은 처방에 해열제(아세트아미노펜·이부프로펜·덱시부프로펜)가 있을 때만 붙음 |
 | `careAccess` | 문자열 목록 | 밤·주말·공휴일 진료 경로 안내(달빛어린이병원·응급의료포털·119). 위험 신호 카드 아래에 보임. 예전 가이드는 `[]` |
 | `careLinks` | 객체 목록 `{label, url}` | 진료 안내 밑 바깥 링크. 지금은 응급의료포털 E-Gen(`https://www.e-gen.or.kr/`) 1개(질병관리청 「소아 발열 대처법」이 안내하는 곳). 새 창으로 열고 앱은 위치를 받지 않음. 예전 가이드는 `[]` |
-| `checklist` | 문자열 목록 | 오늘 체크리스트, 4개까지 (관찰 1개는 늘 포함, 정해진 시간에 먹는 약이 많으면 "그 밖의 약 N가지도 시간표대로 챙겼나요?" 한 줄로 묶음. 정해진 약이 따로 하나도 안 보이고 필요할 때 먹는 약 줄만 있으면 "정해진 시간에 먹는 약 N가지를 시간표대로 챙겼나요?". 필요할 때 먹는 약은 그 줄에 넣지 않고 약마다 간격과 함께 앞에 두며, 많으면 "그 밖에 필요할 때 먹는 약 N가지도 …" 줄로 따로 묶음). 예전 가이드도 조회할 때 4개로 줄임 |
 | `disclaimer` | 문자열 | "의료진의 진단·처방을 대신하지 않습니다" 안내 |
 | `sources` | 목록 | 근거 `[{"id", "title", "url", "used_for"}]` |
 | `detail` | 객체 | 가이드 모듈 원래 결과 전체 (챗봇·근거 화면용) |
@@ -758,7 +757,7 @@ image: (파일, jpg·png, 10MB 이하)
 | `dose`, `perDay`, `days`, `timing`, `asNeeded` | 약별 복용법 표 |
 | `purpose`, `steps`, `cautions`, `sideEffects`, `storage`, `pharmacistCheck`, `form`, `route` | 약 카드 자세히 보기 |
 
-**`detail` (가이드 모듈 v0.3 결과)의 주요 키**: `schema_version`(`"0.3"`), `prescription_id`, `generated_at`, `status`, `child`(`age_text`·`age_months`·`age_band`·`weight_kg`·`allergies`), `diagnosis_label`, `disease_group`, `symptom_notes`, `summary`, `focus_points`, `medications`, `with_this_medicine`, `home_care`, `warning_signs`(`go_to_er`·`see_doctor`), `age_notes`, `care_access`, `care_links`, `today_checklist`, `basis`, `verification`, `disclaimer`, `sources`
+**`detail` (가이드 모듈 v0.3 결과)의 주요 키**: `schema_version`(`"0.3"`), `prescription_id`, `generated_at`, `status`, `child`(`age_text`·`age_months`·`age_band`·`weight_kg`·`allergies`), `diagnosis_label`, `disease_group`, `symptom_notes`, `summary`, `focus_points`, `medications`, `with_this_medicine`, `home_care`, `warning_signs`(`go_to_er`·`see_doctor`), `age_notes`, `care_access`, `care_links`, `basis`, `verification`, `disclaimer`, `sources` (예전에 저장된 가이드에는 `today_checklist`가 남아 있을 수 있지만 화면 형식에는 쓰지 않음)
 
 - FE는 `danger`와 `disclaimer`를 항상 보이도록 표시합니다 (NFR-SAFE-001).
 - 용량은 처방 확정값만 씁니다. 체중으로 용량을 계산해 안내하지 않습니다 (NFR-SAFE-002).

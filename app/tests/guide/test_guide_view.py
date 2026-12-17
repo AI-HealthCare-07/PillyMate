@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from app.services.guide.generator import TEMPLATE_DIR, for_teen, for_teen_guide, usable
+from app.services.guide.generator import TEMPLATE_DIR, for_teen_guide, usable
 from app.services.guide.service import generate_guide
 from app.services.guide.view import short_name, to_view
 
@@ -144,7 +144,7 @@ def test_old_view_is_rebuilt_from_detail():
 def test_life_has_no_medicine_tips():
     """생활 습관(life)에는 집에서 돌보기·관리 포인트만, 약 계열 팁은 medTips로 따로 나간다."""
     v = view()
-    assert v["schema_version"] == "fe-4"
+    assert v["schema_version"] == "fe-5"
     assert v["life"] and v["medTips"]
     assert not set(v["life"]) & set(v["medTips"])
 
@@ -234,15 +234,11 @@ def test_as_needed_line_without_range_is_unchanged():
     assert "다음 번까지 4시간 넘게 띄워 주세요." in line
 
 
-def test_checklist_shows_printed_interval_range():
-    texts = [c["text"] for c in _guide_with_fever_usage("필요시 4~6시간 간격")["today_checklist"]]
-    assert any("(4~6시간 간격)" in t for t in texts)
-    assert not any("4시간 이상 간격" in t for t in texts)
-
-
-def test_checklist_without_range_is_unchanged():
-    texts = [c["text"] for c in _guide_with_fever_usage("필요시 간격 4시간")["today_checklist"]]
-    assert any("(4시간 이상 간격)" in t for t in texts)
+def test_new_guide_has_no_today_checklist():
+    """오늘 체크리스트는 뺐다: 새 가이드에도 화면 형식에도 없다."""
+    guide = _guide_with_fever_usage("필요시 4~6시간 간격")
+    assert "today_checklist" not in guide
+    assert "checklist" not in to_view(guide)
 
 
 # ------------------------------------------------------------ 청소년 말투 (#171 리뷰: view.py 안에 있어 pytest가 돌리지 않았다)
@@ -340,10 +336,5 @@ def test_teen_tone_examples(before: str, after: str):
     assert for_teen_guide(before) == after
 
 
-def test_teen_guide_and_checklist_words_live_together():
-    """체크리스트(for_teen)와 생활 안내(for_teen_guide)가 같은 곳에서 같은 '먹다'로 바꾼다 ('먹었나요' ↔ '먹으세요')."""
-    assert (
-        for_teen("경구수액을 처방받았다면 먹여서 수분을 채워 줬나요?")
-        == "경구수액을 처방받았다면 먹어서 수분을 채웠나요?"
-    )
+def test_teen_guide_eat_word():
     assert for_teen_guide("끝까지 먹이세요.") == "끝까지 먹으세요."
