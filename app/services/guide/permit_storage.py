@@ -35,11 +35,15 @@ SECTION_HEAD = re.compile(r"^\s*\d+\.\s*보관\s*및\s*취급상의\s*주의사�
 
 # 기준 시점 (순서 중요: 먼저 맞는 것)
 ANCHORS = [
-    ("diluted", re.compile(r"희석|(주스|우유)[^.]{0,15}(섞|타)")),
+    ("diluted_food", re.compile(r"(주스|우유)[^.]{0,15}(섞|타|희석)")),
+    ("diluted", re.compile(r"희석")),
     (
         "made",
         re.compile(
-            r"현탁(?!액을)|현탁액|재구성|용해|물을\s*(넣|가하|부어)|물에\s*(타|녹|섞)|녹인|조제된[^.]{0,8}(현탁|액|시럽)"
+            # '용해'는 낱말 첫머리일 때만 ('사용해야'·'복용해'의 '용해'는 아님: 원문 '첫 개봉 후 45일 안에 사용해야 한다'가
+            # '물을 넣어 약을 만든 뒤'로 바뀌었다, H3 과립)
+            r"현탁(?!액을)|현탁액|재구성|(?<![가-힣])용해|[에로]\s*용해|물을\s*(넣|가하|부어)|물에\s*(타|녹|섞)|녹인"
+            r"|조제된[^.]{0,8}(현탁|액|시럽)"
         ),
     ),
     ("opened", re.compile(r"개봉|마개를\s*(연|열|처음)|처음\s*(사용|열)|첫\s*사용")),
@@ -50,7 +54,9 @@ AMBIGUOUS_ANCHOR = re.compile(r"조제\s*(한\s*)?(후|뒤)")  # 약국 조제�
 TERMS = {  # 검증된 용어표 (전문가 검토 대상). 키 = 시점 종류
     "made": "물을 넣어 약을 만든 뒤에는",
     "opened": "처음 뚜껑을 연 뒤에는",
-    "diluted": "주스나 우유 등에 더 섞었다면",
+    "diluted_food": "주스나 우유 등에 더 섞었다면",
+    # 원문이 '희석'만 말하면(주사제 희석 등) 무엇에 섞는지 정하지 않는다 (H3 주사제 카드에 '주스나 우유'가 붙었다)
+    "diluted": "희석한 뒤에는",
     "single_use": "한 번 쓰고 남은 약은",
     "after_treatment": "치료가 끝나고 남은 약은",
 }
@@ -58,22 +64,60 @@ QUALITY = re.compile(
     r"(색이\s*변|변색|혼탁|침전)[^.]{0,30}(사용하지|쓰지|복용하지|버리)"
 )  # 쓰지 말라는 지시가 있을 때만 (메디키넷 '변색의 원인' 설명은 아님)
 STORAGE_WORD = re.compile(
-    r"현탁|개봉|희석|용해|재구성|즉시|암소|방습|˚C|℃|°C|실온|상온|냉장|냉동|얼리|얼지|서늘|건조|건소|습기|차광|빛|직사광선|기밀|밀폐|밀봉|용기|보관|보존|폐기|버리|사용하지|복용|이내|일간|개월"
+    r"흔들지|흔들어서는|흔들어\s*섞지|진탕|현탁|개봉|희석|용해|재구성|즉시|암소|방습|˚C|℃|°C|실온|상온|냉장|냉동|얼리|얼지|서늘|건조|건소|습기|차광|빛|직사광선|기밀|밀폐|밀봉|용기|보관|보존|폐기|버리|사용하지|복용|이내|일간|개월"
 )
+# 흔들지 말라는 금지 표현만 ('흔들지 않는다·않도록·말 것·마십시오', '흔들어서는 안 된다', '진탕하지 말 것').
+# '흔들지 않으면·않고·않을 경우·않는 경우'는 흔들라는 뜻의 조건이라 금지가 아니다 (#198 리뷰: '사용 전 잘 흔들어 주십시오.
+# 흔들지 않으면 …'이 '흔들지 마세요'가 됐다). 그래서 '않' 뒤에 끝맺는 꼴이 올 때만 본다
+_NEG_END = r"(?:않(?:는다|습니다|도록|아야|음(?![가-힣]))|말(?:\s*것|고|아야|아\s*주)|마(?:십시오|시오|세요|라))"
+NO_SHAKE = re.compile(rf"(?:흔들지|흔들어\s*섞지|진탕(?:하지|시키지))\s*{_NEG_END}|흔들어서는\s*안")
 INJECTION = re.compile(r"주사|정맥|근육\s*내|점적")
 NOT_STORAGE = re.compile(
-    r"팁이|눈에\s*닿|이상반응|드물게|어린이의?\s*손|흔들|사고\s*원인|사고원인|오용|품질\s*(저하|유지)|투약\s*전|주의할\s*것|주의한다"
+    r"팁이|눈에\s*닿|이상반응|드물게|어린이의?\s*손|흔들|진탕|사고\s*원인|사고원인|오용|품질\s*(저하|유지)|투약\s*전|주의할\s*것|주의한다"
 )
+
+
+# 보관 칸 밖(일반적 주의·적용상의 주의)에 적힌 개봉 후 사용 기간 ('개봉 후 4주 이내에 사용한다',
+# '개봉 후 1개월이상 경과된 것은 사용하지 않는다'). 보관 칸만 보면 이 기간이 빠지고, LLM이 옮겨 쓴 기간까지
+# 보관 칸을 다시 쓰며 지워졌다 (신규 성분 평가 점안제 2품목). 기간 숫자와 사용·폐기 말이 있는 절만 가져온다
+OPENED_PERIOD = re.compile(
+    r"개봉\s*(?:후|한\s*(?:뒤|후))[^.:;]{0,30}?\d+\s*(?:일|주|개월)[^.:;]{0,30}?(?:사용|버리|폐기|경과)[^.:;]{0,20}"
+)
+
+
+# 개봉 뒤 곧바로 쓰고 버리라는 안내('개봉한 후에는 1회만 즉시 사용하고')가 함께 있으면 1회용·다회용이 한 허가에 섞인 것이라
+# 어느 기간이 이 약의 것인지 정할 수 없다
+OPENED_AT_ONCE = re.compile(r"개봉[^.:;]{0,20}?(?:즉시|1회만|한\s*번만)")
+
+
+def _opened_period_clauses(sections: dict[str, str], skip: tuple[str, ...]) -> list[str]:
+    """다른 칸의 개봉 후 사용 기간 절. 기간이 둘 이상이거나 즉시 사용 안내가 함께 있으면 [] (어느 것인지 모름)."""
+    texts = [t or "" for k, t in (sections or {}).items() if k not in skip]
+    found = [m.group(0).strip() for t in texts for m in OPENED_PERIOD.finditer(t)]
+    if not found or any(OPENED_AT_ONCE.search(t) for t in texts):
+        return []
+    if len({re.sub(r"\s+", "", _dur(c) or "") for c in found}) > 1:
+        return []
+    return found[:1]
 
 
 def sources_text(src) -> list[str]:
-    """운영 UnreviewedSources(또는 미리 받은 원문 dict) → 보관 글 3곳 (e약은요 보관, 저장방법, 보관 및 취급상의 주의사항)."""
+    """운영 UnreviewedSources(또는 미리 받은 원문 dict) → 보관 글 3곳 (e약은요 보관, 저장방법, 보관 및 취급상의 주의사항)
+    + 다른 칸의 개봉 후 사용 기간 절."""
     if isinstance(src, dict):
         d = src.get("doc") or {}
-        easy = ((src.get("easy") or {}).get("sections") or {}).get("보관", "")
-        return [t for t in (easy, d.get("storage_method") or "", (d.get("sections") or {}).get("storage", "")) if t]
-    easy = src.easy.sections.get("보관", "") if src.easy else ""
-    return [t for t in (easy, src.doc.storage_method, src.doc.sections.get("storage", "")) if t]
+        easy_secs = (src.get("easy") or {}).get("sections") or {}
+        secs = d.get("sections") or {}
+        base = [easy_secs.get("보관", ""), d.get("storage_method") or "", secs.get("storage", "")]
+    else:
+        easy_secs = src.easy.sections if src.easy else {}
+        secs = src.doc.sections
+        base = [easy_secs.get("보관", ""), src.doc.storage_method, secs.get("storage", "")]
+    texts = [t for t in base if t]
+    if not any(OPENED_PERIOD.search(t) for t in texts):
+        # 허가 원문 칸을 먼저 보고, 없을 때만 e약은요 칸 (같은 기간이 두 곳에 있어 두 번 붙지 않게)
+        texts += _opened_period_clauses(secs, ("storage",)) or _opened_period_clauses(easy_secs, ("보관",))
+    return texts
 
 
 def clauses(texts: list[str]) -> list[str]:
@@ -138,11 +182,14 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
         "original": False,
         "events": [],
         "quality": False,
+        "no_shake": False,
         "verbatim": [],
         "clauses": [],
     }
     for c in clauses(texts):
         s["clauses"].append(c)
+        if NO_SHAKE.search(c):
+            s["no_shake"] = True
         kind = next((k for k, rx in ANCHORS if rx.search(c)), None)
         if kind is None and AMBIGUOUS_ANCHOR.search(c):
             s["verbatim"].append(c)
@@ -152,7 +199,8 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
             ev = {
                 "kind": kind,
                 "dur": _dur(c),
-                "fridge": bool(re.search(r"냉장|2\s*" + TILDE + r"\s*8", c)) and not nf,
+                "fridge": bool(re.search(r"냉장", c) or any((a, b) == ("2", "8") for a, b in RANGE.findall(c)))
+                and not nf,
                 "temps": _temp(c),
                 "immediate": "즉시" in c,
                 "max": "최대" in c,
@@ -160,11 +208,14 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
                 if "복용" in c
                 else ("써요" if "사용" in c else ("USE" if "유효기간" in c else "보관해요")),
                 "room": bool(re.search(r"실온|상온", c)),
+                "light": bool(re.search(r"차광|빛|직사광선", c)),
+                "store": bool(re.search(r"보관|보존", c)),
+                "n_dur": len(DUR.findall(c)),
                 "multi": "다회용" in c,
                 "rel": "after_bad"
-                if re.search(r"지나면|지났을|경과", c)
+                if re.search(r"지나면|지났을|경과|초과", c)
                 else ("within" if re.search(r"이내|안에|까지|동안|간\b|일간|최대", c) else None),
-                "discard": bool(re.search(r"버리|폐기|재사용하지", c)),
+                "discard": bool(re.search(r"버리|버린|폐기|재사용하지", c)),
                 "src": c,
             }
             ok = (
@@ -173,8 +224,18 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
                 or ev["immediate"]
                 or ev["fridge"]
             )
-            if ok:
+            if ok and ev["n_dur"] > 1 and ev["kind"] != "opened":
+                # '희석 후 2~8℃에서 최대 24시간, 실온에서 최대 4시간'처럼 조건마다 기간이 다르면 틀로 줄이지 않고 원문 그대로 둔다
+                s["verbatim"].append(c)
+            elif ok and not any(_same_event(ev, e) for e in s["events"]):
                 s["events"].append(ev)
+            elif ok:
+                # 같은 뜻 되풀이 ('개봉 후 1개월이 지났을 경우 … 사용하지 않는다' + '개봉 후 1개월이 초과하는 경우 사용하지 않는다').
+                # 뒤 문장에만 있는 보관 장소·차광은 앞 조건에 더한다 (#198 리뷰: 순서가 바뀌면 '실온에서 빛을 피해 보관'이 빠졌다).
+                # 냉장 여부는 같은 조건의 열쇠라 실온과 냉장이 섞이지 않는다
+                same = next(e for e in s["events"] if _same_event(ev, e))
+                for k in ("room", "light", "store"):
+                    same[k] = same.get(k, False) or ev[k]
             else:
                 s["verbatim"].append(c)
             continue
@@ -217,6 +278,12 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
         if not known:
             s["verbatim"].append(c)
     return s
+
+
+def _same_event(a: dict, b: dict) -> bool:
+    """같은 시점·기간·관계·보관 장소의 시점 조건 (원문 두 곳에 같은 뜻이 적힌 것)."""
+    keys = ("kind", "dur", "rel", "fridge", "immediate")
+    return all(a[k] == b[k] for k in keys)
 
 
 def _temps_dedup(temps: list[str]) -> list[str]:
@@ -275,11 +342,15 @@ def render(s: dict, route_oral: bool = True) -> str:  # noqa: C901
         if ev["kind"] in ("single_use", "after_treatment"):
             parts.append(f"{head} 버려요.")
             continue
-        if ev["kind"] == "diluted":
-            parts.append(f"{head} {'바로 먹여요' if ev['immediate'] else '원문대로 다뤄요'}.")
-            continue
         dur = ev["dur"]
         verb = ev["verb"] if ev["verb"] != "USE" else ("먹여요" if route_oral else "써요")
+        if ev["kind"] == "diluted" and verb == "보관해요" and not dur:
+            verb = "먹여요" if route_oral and "복용" in ev.get("src", "") else "써요"
+        # 시점 뒤 보관 장소가 바뀌는 원문('개봉한 후에는 실온에서 차광보관하고 1개월이 지나면 사용하지 않는다')은
+        # 장소를 먼저 말한다 (예전: 기간만 남고 '실온 보관'이 빠져 냉장 보관만 보였다, H3 점안액)
+        place = ""
+        if ev.get("store") and not ev["fridge"] and (ev.get("room") or ev.get("light")) and verb != "보관해요":
+            place = ("실온에서 " if ev.get("room") else "") + ("빛을 피해 " if ev.get("light") else "") + "보관하고, "
         neg = "먹이지" if verb == "먹여요" else "쓰지"
         if ev.get("multi"):
             head = "여러 번 쓰는 용기는 " + head
@@ -294,11 +365,11 @@ def render(s: dict, route_oral: bool = True) -> str:  # noqa: C901
                 )
             )
         elif ev["rel"] == "after_bad" and dur:
-            body = f"{dur}{_josa(dur, '이', '가')} 지나면 {neg} 마세요"  # 14일이·4주가 (받침으로 고름)
+            body = place + f"{dur}{_josa(dur, '이', '가')} 지나면 {neg} 마세요"  # 14일이·4주가 (받침으로 고름)
         elif dur and verb == "보관해요":
             body = ("실온에서 " if ev.get("room") else "") + f"{dur} 동안 보관해요"
         elif dur:
-            body = f"{dur} 안에 {verb}"
+            body = place + f"{dur} 안에 {verb}"
         elif ev["immediate"]:
             body = (
                 "바로 " + ("먹이고" if verb == "먹여요" else "쓰고") + (", 남은 약은 버려요" if ev["discard"] else "")
@@ -308,6 +379,8 @@ def render(s: dict, route_oral: bool = True) -> str:  # noqa: C901
         else:
             body = "원문대로 다뤄요"
         parts.append(f"{head} {body}.")
+    if s.get("no_shake"):
+        parts.append("흔들지 마세요.")
     if s["quality"]:
         parts.append("색이 변하거나 뿌옇게 된 약은 쓰지 마세요.")
     for v in s["verbatim"]:

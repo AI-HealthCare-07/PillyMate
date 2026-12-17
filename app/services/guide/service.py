@@ -55,6 +55,7 @@ from app.services.guide.important_info_selection import ChildInfo
 from app.services.guide.llm_answer_fixes import (
     fallback_safety_cautions,
     fix_llm_answer,
+    keep_dropped_reasons,
     keep_reference_sentences,
     only_this_age_limit,
 )
@@ -634,7 +635,10 @@ def generate_guide(
     if emergency := emergency_exceptions(meds, age_months):
         logger.info("DUR 위급상황 예외 조합 (보호자 화면에는 안 냄): medication_ids=%s", sorted(emergency))
     # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
-    guide = finalize_pharmacist_reasons(fix_internal_field_names(guide))
+    guide = fix_internal_field_names(guide)
+    joined = {c["medication_id"]: (c.get("pharmacist_check") or {}).get("reason") for c in guide["medications"]}
+    guide = finalize_pharmacist_reasons(guide)
+    guide = keep_dropped_reasons(guide, joined, references)
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
     return apply_final_guards(guide, meds, references, predecessors)
@@ -1012,6 +1016,10 @@ def _long_reason(part: str) -> str:
         return DUR_AGE_REASON.format(limit=m.group(1))
     if m := re.fullmatch(r"허가사항상 (\S+) (미만|이하) 금기예요", part):
         return LABEL_AGE_REASON.format(limit=m.group(1), op=m.group(2))
+    if part == UNREVIEWED_REASON_SHORT:  # LLM 이유 없이 혼자 남으면 원래 문장
+        from app.services.guide.unreviewed_drug_reference import UNREVIEWED_REASON
+
+        return UNREVIEWED_REASON
     return part
 
 
@@ -1379,6 +1387,41 @@ def reference_age_taboos(references: dict[int, str], age_months: int) -> dict[in
     return out
 
 
+# 이미 같은 나이 금기가 있는지: 같은 나이 + 금지 강도 + 다른 조건 없음일 때만 같은 것으로 본다.
+# '12세 이하 소아 안전성 미확립'(약함)이나 '12세 이하 … 수술 뒤 숨이 느려지면 진료'(조건·다른 내용)는 금지 문장을 대신하지 못한다.
+_AGE_FORBID = re.compile(
+    r"(?:먹이|먹|쓰|사용하|사용되|투여하|투여되|복용하|바르|넣)지\s*(?:마|말|않)|금기|금지"
+    # '먹으면 안 돼요'·'복용하면 안 되는'·'투여해서는 안 된다'. '먹으면 안전한지'·'쓰면 안 좋은'은 금지가 아니라서 '안 되-'까지 본다
+    r"|(?:(?:먹|먹이|쓰|바르|넣|(?:사용|투여|복용)하)(?:으)?면|(?:먹여|써|발라|넣어|(?:사용|투여|복용)해)(?:서는|선))\s*안\s*(?:돼|되|된|됩)"
+    r"|(?:먹을|먹일|쓸|(?:사용|투여|복용)할)\s*수\s*없"
+)
+_AGE_WEAK = re.compile(r"권장|바람직|확립|확실하지|경험|주의|신중|확인되지")
+_AGE_OTHER_CONDITION = re.compile(r"수술|병용|함께|동시|장기|고용량|과량|목적|경우에만|제외|외에는")
+# 문장 끝: 마침표·물음표·느낌표, 또는 마침표 없이 끝난 해요체 종결어미('해요'·'세요'·'돼요'·'있어요' 등).
+# '요' 뒤 공백마다 끊으면 '필요 시'·'주요 성분'·'중요'처럼 '요'로 끝나는 명사에서 문장이 잘렸다 (#197 리뷰)
+_AGE_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|(?<=[아어여에예해세돼봐줘워와져네죠래대까나지데게라러써]요)\s+")
+
+
+def _mentions_age(text: str, key: str) -> bool:
+    """text에 나이 열쇠('2세미만')가 그대로 있는가. '12세 미만'은 '2세 미만'과 다른 나이다."""
+    return bool(re.search(rf"(?<!\d){re.escape(key)}", re.sub(r"\s+", "", text)))
+
+
+def states_same_age_taboo(text: str, key: str) -> bool:
+    """text(주의 한 칸 또는 이유 한 조각)에 key('12세이하') 금지를 그대로 말하는 문장이 있는가."""
+    for s in _AGE_SENTENCE_SPLIT.split(text or ""):
+        if not _mentions_age(s, key):
+            continue
+        if _AGE_OTHER_CONDITION.search(s):
+            continue
+        last_strong = max((m.end() for m in _AGE_FORBID.finditer(s)), default=-1)
+        last_weak = max((m.end() for m in _AGE_WEAK.finditer(s)), default=-1)
+        # '확립되지 않아 쓰지 않도록 정해져 있어요'처럼 약한 말이 이유로 앞에 오고 금지 말로 끝나면 금지로 본다
+        if last_strong > last_weak:
+            return True
+    return False
+
+
 def apply_reference_age_taboos(guide: dict[str, Any], taboos: dict[int, LabelAgeTaboo]) -> dict[str, Any]:
     """나이 금기에 걸리는 약: 주의에 그 문장이 없으면 맨 앞에 넣고, 약사 확인 이유에 금기를 둔다 (DUR 처리와 같은 방식)."""
     for card in guide.get("medications", []):
@@ -1387,11 +1430,16 @@ def apply_reference_age_taboos(guide: dict[str, Any], taboos: dict[int, LabelAge
             continue
         limit_key = re.sub(r"\s+", "", t.key)
         cautions = card.get("cautions") or []
-        if not any(limit_key in re.sub(r"\s+", "", c) for c in cautions):
+        llm_stated = any(states_same_age_taboo(c, limit_key) for c in cautions)
+        if not llm_stated:
             card["cautions"] = _put_first(t.sentence, cautions)
         check = card.get("pharmacist_check") or {}
         reasons = _reason_parts(check.get("reason")) if check.get("needed") else []
-        if any(limit_key in re.sub(r"\s+", "", r) for r in reasons):
+        # 주의 칸에 LLM이 이미 금지로 쓴 카드는 같은 나이를 말하는 LLM 이유('6세 미만 정제라 … 물어봐 주세요')를 그대로 둔다.
+        # 단, 그 이유가 약한 말(권장·확립·경험 등)이면 코드 금기 이유를 함께 둔다 (이유 칸에서 금기가 미확립으로 약해지지 않게)
+        if any(states_same_age_taboo(r, limit_key) for r in reasons) or (
+            llm_stated and any(_mentions_age(r, limit_key) and not _AGE_WEAK.search(r) for r in reasons)
+        ):
             card["pharmacist_check"] = {"needed": True, "reason": check["reason"]}
             continue
         reason = (
@@ -1537,6 +1585,8 @@ NO_OFFICIAL_REFERENCE_REASON = (
 # 다른 이유(알레르기 등)와 함께 80자 안에 넣을 때 (DUR_AGE_REASON_SHORT와 같은 방식). 긴 문구 뒤에는 25자밖에 안 남는다
 NO_OFFICIAL_REFERENCE_REASON_SHORT = "공식 정보(연령 금기 등)를 못 찾았어요"
 NO_OFFICIAL_REFERENCE_REASON_TINY = "공식 정보 확인 필요"  # 다른 코드 이유와 함께 80자에 넣을 때 (_shorter_forms)
+# 검수 전 요약 이유(UNREVIEWED_REASON)를 근거 있는 LLM 이유와 함께 80자에 넣을 때
+UNREVIEWED_REASON_SHORT = "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요"
 
 
 # 참고자료 머리말: '[출처: 식약처 허가 사용상의 주의사항 (...), 품목기준코드 200404621]' (drug_reference.summarize)
