@@ -46,9 +46,15 @@ DZ = {
 CLASS_CAUTION = "등록한 {a} 알레르기와 관련된 금기가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 # 검수 문서(사람이 허가 문서를 보고 쉬운 말로 옮긴 성분 공통 주의) 문장으로 확인한 경우. 원문 인용이 아니므로 출처를 다르게 적는다
 CLASS_CAUTION_REVIEWED = "등록한 {a} 알레르기와 관련된 금기가 이 약 성분 정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+# 금기가 아닌 주의(허가 '신중히 투여할 것', 검수 문서 '…이면 꼭 알려요')로 걸린 경우. '금기'라고 쓰지 않는다
+CLASS_CAUTION_CAREFUL = "등록한 {a} 알레르기와 관련된 주의가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+CLASS_CAUTION_REVIEWED_CAREFUL = "등록한 {a} 알레르기와 관련된 주의가 이 약 성분 정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 REVIEWED_WHY = "성분 정보에 금기로 적혀 있어요"  # 약사 확인 이유 (검수 문서로 확인한 경우)
 DZ_REVIEWED_WHY = "성분 정보에 주의 문장이 있어요"  # 기저질환이 검수 문서 문장에 걸린 경우
 REVIEWED_TABOO = re.compile(r"먹이지\s*않|쓰지\s*않|사용하지\s*않|투여하지\s*말|금기")
+# 검수 문서의 '먹이기 전에 알려 달라'는 주의 문장 (허가 '신중히 투여할 것'을 옮긴 것). 금기는 아니지만 약사 확인을 켠다
+REVIEWED_CAREFUL = re.compile(r"꼭\s*알려|알려\s*주세요|상의해|먹이기\s*전에\s*(?:꼭\s*)?확인")
+REVIEWED_CAREFUL_WHY = "성분 정보에 주의 문장이 있어요"
 DZ_TAIL = "{src}: “{q}” — 아이의 {dz}이 이 경우에 해당하는지 먹이기 전에 약사에게 확인해 주세요."
 PATIENT = re.compile(r"환자|있으면|있었거나|있는\s*경우|병력|사람")
 SALT = ("염산염", "말레산염", "황산염", "수화물", "나트륨", "칼륨", "악세틸", "무수물")
@@ -196,10 +202,12 @@ def class_hit(entry: str, m: dict[str, Any]) -> dict[str, Any] | None:
             continue
         src = str(it.get("source", ""))
         reviewed = src.startswith("검수 문서")
-        if not (src.startswith("허가 원문") or (reviewed and REVIEWED_TABOO.search(t))):
+        if not (src.startswith("허가 원문") or (reviewed and (REVIEWED_TABOO.search(t) or REVIEWED_CAREFUL.search(t)))):
             continue
         if any(w in t for w in ws) and ALLERGY_CTX.search(t) and "병용" not in re.sub(r"\s+", "", t):
-            return {**it, "kind": "금기"} if reviewed else it
+            if reviewed:  # 세파클러 '페니실린 알레르기나 … 꼭 알려요'는 금기가 아니라 주의 (소아 6차 안전 변형 S4)
+                return {**it, "kind": "금기" if REVIEWED_TABOO.search(t) else "주의"}
+            return it
     return None
 
 
@@ -328,11 +336,19 @@ def _class_rule(a: str, it: dict[str, Any], allergies: list[str], m: dict[str, A
 
     # 같은 문장에 걸리는 다른 계열 입력도 함께 ('세팔로스포린, 베타락탐' → 베타락탐만 '확인 못 함'으로 남던 것)
     same = [b for b in allergies if b == a or (class_hit(b, m) or {}).get("text") == it["text"]]
-    quote = cut(tn.SECTION_HEAD.sub("", HEAD_RE.sub("", it["text"])))
+    # 따옴표 뒤에 마침표가 오므로 인용 끝 마침표는 뺀다 ('…꼭 알려요.”.' → '…꼭 알려요”.')
+    quote = cut(tn.SECTION_HEAD.sub("", HEAD_RE.sub("", it["text"]))).rstrip(".")
     reviewed = str(it.get("source", "")).startswith("검수 문서")
-    sent = (CLASS_CAUTION_REVIEWED if reviewed else CLASS_CAUTION).format(a=", ".join(same), quote=quote)
+    taboo = it["kind"] == "금기"
+    template = {
+        (True, True): CLASS_CAUTION_REVIEWED,
+        (True, False): CLASS_CAUTION_REVIEWED_CAREFUL,
+        (False, True): CLASS_CAUTION,
+        (False, False): CLASS_CAUTION_CAREFUL,
+    }[(reviewed, taboo)]
+    sent = template.format(a=", ".join(same), quote=quote)
     if reviewed:
-        why = REVIEWED_WHY
+        why = REVIEWED_WHY if taboo else REVIEWED_CAREFUL_WHY
     else:
         why = gen.LABEL_WHY if it["kind"] == "금기" else "식약처 허가정보에 주의로 적혀 있어요"
     return same, gen.AllergyRule((), frozenset(), (), why, _esc(sent))

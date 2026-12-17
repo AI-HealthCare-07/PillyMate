@@ -285,8 +285,25 @@ def test_fix_llm_answer_passes_malformed_answer_through(raw):
 
 
 def test_reviewed_doc_sentence_is_not_quoted_as_permit_label(monkeypatch):
-    """검수 문서 문장을 '식약처 허가정보'로 인용하지 않는다 (1203 표: 페니실린 → 세파클러는 이번 범위 밖)."""
+    """검수 문서 문장을 '식약처 허가정보'로 인용하지 않고, '꼭 알려요'(허가 '신중히 투여할 것')는 금기라고 쓰지 않는다.
+
+    전에는 이 문장을 쓰지 않아 페니실린 알레르기 + 세파클러·세프디니르에 약사 확인이 켜지지 않았다 (소아 6차 안전 변형 S4).
+    계열 짝 규칙(약 문장 없이 계열만으로 거는 것)을 더한 것이 아니라, 그 약 문서에 적힌 문장으로만 건다.
+    """
     items = [{"text": "페니실린 알레르기나 알레르기 체질이면 꼭 알려요.", "kind": "주의", "source": "검수 문서 x"}]
+    monkeypatch.setattr(acl, "label_items", lambda m: items)
+    it = acl.class_hit("페니실린", {})
+    assert it is not None and it["kind"] == "주의"
+    hit, rule = acl._class_rule("페니실린", it, ["페니실린"], {})
+    assert rule.caution.startswith("등록한 페니실린 알레르기와 관련된 주의가 이 약 성분 정보에 있어요")
+    assert "식약처 허가정보" not in rule.caution and "금기" not in rule.caution
+    assert "꼭 알려요”." in rule.caution  # 인용 끝 마침표를 겹쳐 쓰지 않는다
+    assert rule.why == acl.REVIEWED_CAREFUL_WHY
+
+
+def test_reviewed_doc_unrelated_careful_sentence_does_not_hit(monkeypatch):
+    """계열 낱말이 없는 '꼭 알려요' 문장(체질 안내만)은 계열 알레르기에 걸지 않는다."""
+    items = [{"text": "천식·두드러기 같은 알레르기 체질이면 꼭 알려요.", "kind": "주의", "source": "검수 문서 x"}]
     monkeypatch.setattr(acl, "label_items", lambda m: items)
     assert acl.class_hit("페니실린", {}) is None
 
