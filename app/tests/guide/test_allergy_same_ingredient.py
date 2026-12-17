@@ -63,7 +63,9 @@ def test_no_guess_without_ingredient_or_known_allergy():
 def test_same_ingredient_is_whole_component_not_substring():
     """성분 key 글자 포함이 아니라 성분 단위로 비교한다. 'ibuprofen'은 'dexibuprofen' 안에 글자로 있지만 다른 성분이다.
 
-    이부프로펜↔덱시부프로펜 같은 계열 짝은 약사 검수·출처가 필요해 이번에 넣지 않는다 (2026-12-03).
+    이부프로펜↔덱시부프로펜은 같은 성분이 아니다. 대신 2026-12-17부터 '이부프로펜'을 식약처 허가 데이터 ATC(M01A)로
+    소염진통제 계열로 읽고, 맥시부펜시럽 문서의 '아스피린 등 소염진통제로 … 알레르기가 생긴 적이 있으면 먹이지 않아요'
+    문장으로 금기를 건다 (같은 성분 규칙이 아니라 그 약 문장 근거).
     """
     assert generator.has_allergy_ingredient("ibuprofen", "ibuprofen")
     assert generator.has_allergy_ingredient("amoxicillin/clavulanate", "amoxicillin")
@@ -73,7 +75,8 @@ def test_same_ingredient_is_whole_component_not_substring():
     assert not generator.has_allergy_ingredient("hydrocortisone butyrate", "hydrocortisone")
     assert not generator.has_allergy_ingredient(None, "ibuprofen")
     assert not generator.has_allergy_ingredient("ibuprofen", None)
-    assert generator.allergy_flags(["이부프로펜"], [MAXIBUFEN]) == {}
+    flags = generator.allergy_flags(["이부프로펜"], [MAXIBUFEN])
+    assert flags == {6: "이부프로펜 알레르기: 성분 정보에 금기로 적혀 있어요"}  # 같은 성분 문구가 아님
 
 
 BIOFLOR = {"medication_id": 7, "name": "비오플250산", "ingredient": "saccharomyces boulardii"}
@@ -100,3 +103,21 @@ def test_drug_name_prefix_word_is_not_used_for_allergy_text():
     assert allergy_ingredients("사카로스") == set()
     assert generator.allergy_flags(["사카로스"], [BIOFLOR]) == {}
     assert ingredient_of("사카로마이세스보울라디") == "saccharomyces boulardii"  # 약 이름 쪽은 그대로
+
+
+def test_ingredient_allergy_is_read_as_atc_class_only_from_permit_data():
+    """성분·상품 이름 입력의 계열은 식약처 허가 데이터 ATC로만 읽는다. 짐작하지 않는다."""
+    from app.services.guide import allergy_class_label as acl
+
+    assert acl.atc_classes("이부프로펜") == ("소염진통제",)
+    assert acl.atc_classes("부루펜") == ("소염진통제",)  # 상품 이름 → 허가 품목 성분
+    assert acl.atc_classes("아목시실린") == ("페니실린",)
+    assert acl.atc_classes("세프디니르") == ("세팔로스포린",)
+    assert acl.atc_classes("타이레놀") == ()  # 아세트아미노펜(N02BE)은 소염진통제가 아님
+    assert acl.atc_classes("우유") == ()
+    assert acl.class_words("이부프로펜") == ()  # '확인 못 함' 안내는 계열 이름 입력에만 붙는다
+
+
+def test_ingredient_class_needs_the_drug_sentence():
+    """계열이 같아도 그 약 문장에 계열 낱말이 없으면 걸지 않는다 (이부프로펜 → 아세트아미노펜 약은 무관)."""
+    assert generator.allergy_flags(["이부프로펜"], [CHAMP]) == {}

@@ -2,7 +2,7 @@
 
 generator._allergy_hits 끝에서 add_label_hits를 부른다 (운영 규칙 → 같은 성분 → 허가정보 첨가제 → [여기]).
   - 같은 성분: 허가 품목 성분 이름(한글)과 알레르기 입력이 염 낱말을 뺀 뒤 같을 때만 (포함 아님 — 레보세티리진 ≠ 세티리진).
-  - 계열: 낱말표 CLASS_WORDS(보호자 입력 → 허가 문장에서 찾을 낱말, 약사 검토 대상)의 낱말과 과민·알레르기 낱말이 함께 든
+  - 계열: 낱말표 CLASS_WORDS(보호자 입력 → 허가 문장에서 찾을 낱말. 성분·상품 이름 입력은 식약처 허가 데이터의 ATC 계열로 읽음, ATC_CLASS)의 낱말과 과민·알레르기 낱말이 함께 든
     허가 금기·경고 항목이 있을 때만. '…와 병용 시' 조건 항목은 이 약 단독 금기가 아니라 쓰지 않는다.
     문장은 허가 원문 인용 + '먹이기 전에 확인'.
 service.generate_guide는 apply_allergy_cautions 뒤에 apply_label_followups를 부른다.
@@ -19,7 +19,7 @@ from typing import Any
 
 from app.services.guide import taboo_notice as tn
 
-CLASS_WORDS = {  # 입력 낱말 → 허가 문장에서 찾을 계열 낱말 (약사 검토 전 초안)
+CLASS_WORDS = {  # 입력 낱말 → 허가 문장에서 찾을 계열 낱말. 그 약 문장에 낱말이 있을 때만 건다 (계열만으로는 걸지 않음)
     "세팔로스포린": ("세팔로스포린", "세펨"),
     "세펨": ("세팔로스포린", "세펨"),
     "페니실린": ("페니실린",),
@@ -35,6 +35,24 @@ CLASS_WORDS = {  # 입력 낱말 → 허가 문장에서 찾을 계열 낱말 (�
     "아졸": ("아졸계",),
     "테트라사이클린": ("테트라사이클린",),
 }
+# 성분 이름으로 적은 알레르기('이부프로펜', '부루펜')를 계열로 읽는 표: 식약처 허가 데이터(drug_permit.csv)의 ATC 코드 앞자리
+# → CLASS_WORDS 입력 낱말. 같은 데이터의 식약처 분류번호(CLASS_NO)는 비어 있고, 분류번호 618은 페니실린·세팔로스포린을
+# 한 묶음으로 두어 계열을 가를 수 없다. 앞자리가 긴 것부터 맞춘다
+ATC_CLASS: tuple[tuple[str, str], ...] = (
+    ("J01C", "페니실린"),  # 베타락탐계 페니실린 (아목시실린, 아목시실린·클라불란산)
+    ("J01DB", "세팔로스포린"),  # 1세대 세팔로스포린
+    ("J01DC", "세팔로스포린"),  # 2세대 (세파클러)
+    ("J01DD", "세팔로스포린"),  # 3세대 (세프디니르, 세픽심)
+    ("J01DE", "세팔로스포린"),  # 4세대
+    ("J01FA", "마크로라이드"),  # 클래리트로마이신, 아지트로마이신
+    ("J01MA", "퀴놀론"),  # 플루오로퀴놀론
+    ("J01E", "설파"),  # 설폰아미드·트리메토프림
+    ("J01AA", "테트라사이클린"),
+    ("N02BA", "아스피린"),  # 살리실산 해열진통제
+    ("B01AC06", "아스피린"),  # 아스피린 (항혈소판)
+    ("M01A", "소염진통제"),  # 비스테로이드 소염진통제 (이부프로펜, 덱시부프로펜)
+    ("M02AA", "소염진통제"),  # 바르는 비스테로이드 소염진통제
+)
 ALLERGY_CTX = re.compile(r"과민|알레르기|알러지|쇽|쇼크|아나필락시스|두드러기")
 DZ = {
     "천식": r"천식",
@@ -83,12 +101,92 @@ def cut(q: str, n: int = 120) -> str:
 
 
 def class_words(entry: str) -> tuple[str, ...]:
+    """보호자가 계열 이름('세팔로스포린')으로 적은 입력의 계열 낱말. '확인 못 함' 안내는 이 입력에만 붙인다."""
     e = re.sub(r"\s+", "", entry or "")
     out: list[str] = []
     for k, ws in CLASS_WORDS.items():
         if k in e:
             out += ws
     return tuple(dict.fromkeys(out))
+
+
+def all_class_words(entry: str) -> tuple[str, ...]:
+    """계열 이름 입력의 낱말 + 성분·상품 이름 입력을 ATC 계열로 읽은 낱말 ('이부프로펜' → 소염진통제 낱말)."""
+    out = list(class_words(entry))
+    for k in atc_classes(entry):
+        out += CLASS_WORDS[k]
+    return tuple(dict.fromkeys(out))
+
+
+def atc_classes(entry: str) -> tuple[str, ...]:
+    """알레르기 입력에 든 성분(성분 이름 또는 상품 이름)의 ATC 계열 → CLASS_WORDS 키. 허가 데이터로 확인한 것만."""
+    by_ing = _atc_class_by_ingredient()
+    out: list[str] = []
+    for ing in _entry_ingredients(entry):
+        out += by_ing.get(ing, ())
+    return tuple(dict.fromkeys(out))
+
+
+def _entry_ingredients(entry: str) -> list[str]:
+    """입력 조각마다: 허가 성분 이름이 들어 있으면 그 이름(긴 것부터, '덱시부프로펜'이 '이부프로펜'을 덮음),
+    없으면 상품 이름으로 허가 품목을 찾아 그 성분 ('부루펜' → 이부프로펜). 못 찾으면 빈 목록 (짐작하지 않음)."""
+    from app.services.guide import drug_reference as dr
+
+    permit = dr._default_index().permit
+    if permit is None:
+        return []
+    names = _ingredient_names_longest_first()
+    out: list[str] = []
+    for piece in re.split(r"[\s,·/]+|및", entry or ""):
+        rest = _bare(piece)
+        if len(rest) < 2:
+            continue
+        found = []
+        for n in names:
+            if n in rest:
+                found.append(n)
+                rest = rest.replace(n, " ")
+        if not found:
+            ing, _, how = permit.lookup({"name": piece})
+            found = sorted(ing) if ing and how != "none" else []
+        out += found
+    return list(dict.fromkeys(out))
+
+
+@lru_cache(maxsize=1)
+def _ingredient_names_longest_first() -> tuple[str, ...]:
+    by_ing = _atc_class_by_ingredient()
+    return tuple(sorted((n for n in by_ing if len(n) >= 3), key=len, reverse=True))
+
+
+@lru_cache(maxsize=1)
+def _atc_class_by_ingredient() -> dict[str, tuple[str, ...]]:
+    """허가 성분 이름 → ATC 계열. 단일 성분 품목만 보고, ATC가 있는 품목의 절반 넘게 같은 계열일 때만 넣는다
+    (이부프로펜피코놀처럼 다른 ATC가 대부분인 성분은 소염진통제로 보지 않는다)."""
+    import csv
+    from collections import Counter, defaultdict
+
+    from app.services.drug_lookup import DRUG_DATA_PATH
+    from app.services.guide import drug_reference as dr
+
+    permit = dr._default_index().permit
+    if permit is None or not DRUG_DATA_PATH.exists():
+        return {}
+    with DRUG_DATA_PATH.open(encoding="utf-8-sig") as f:
+        atc = {r["ITEM_SEQ"]: (r.get("ATC_CODE") or "").strip() for r in csv.DictReader(f)}
+    total: Counter[str] = Counter()
+    hits: dict[str, Counter[str]] = defaultdict(Counter)
+    for items in permit.by_ingredients.values():
+        for it in items:
+            code = atc.get(it.item_seq, "")
+            if len(it.ingredients) != 1 or not code:
+                continue
+            (ing,) = it.ingredients
+            total[ing] += 1
+            k = next((k for pre, k in sorted(ATC_CLASS, key=lambda x: -len(x[0])) if code.startswith(pre)), None)
+            if k:
+                hits[ing][k] += 1
+    return {ing: tuple(k for k, n in c.items() if n * 2 > total[ing]) for ing, c in hits.items() if c}
 
 
 def label_items(m: dict[str, Any]) -> list[dict[str, Any]]:
@@ -180,7 +278,7 @@ def related(entry: str, m: dict[str, Any]) -> bool:
     from app.services.guide.allergy_label_rules import categories_of
     from app.services.guide.merge import allergy_ingredients
 
-    if allergy_ingredients(entry) or class_words(entry) or categories_of(entry) or same_ingredient_hit(entry, m):
+    if allergy_ingredients(entry) or all_class_words(entry) or categories_of(entry) or same_ingredient_hit(entry, m):
         return True
     w = _bare(entry)
     return any(w and w in _bare(it["text"]) for it in label_items(m))
@@ -193,7 +291,7 @@ def class_hit(entry: str, m: dict[str, Any]) -> dict[str, Any] | None:
     '허가 문장을 확인하지 못했어요'가 나오는데, 같은 카드 주의에는 검수 문서의 '세팔로스포린계 … 먹이지 않아요'가 들어가
     서로 모순됐다. 검수 문서는 성분 공통 주의(cautions)만 쓰고(제품별 주의는 같은 제품일 때만, label_items), 금기 문장만 잡는다.
     """
-    ws = class_words(entry)
+    ws = all_class_words(entry)
     if not ws:
         return None
     for it in label_items(m):
