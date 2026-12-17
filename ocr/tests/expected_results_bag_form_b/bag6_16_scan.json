@@ -1,0 +1,35 @@
+{
+  "prescription_date": "2026-12-14",
+  "hospital_name": "초록별소아청소년과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "애니펜시럽",
+      "insurance_code": null,
+      "item_seq": null,
+      "dose_per_time": 5.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 3,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "신비아시럽",
+      "insurance_code": null,
+      "item_seq": null,
+      "dose_per_time": 6.0,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 3,
+      "as_needed": true,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}
