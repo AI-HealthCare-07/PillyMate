@@ -15,7 +15,6 @@ import { getPrescriptionDraft } from './screens/fe2Draft.js';
 import { PrescriptionConsentGate } from './components/child/ConsentRequired.jsx';
 import { GuideErrorScreen, GuideLoadingScreen, GuideScreen } from './screens/guide.jsx';
 import { HistoryScreen } from './screens/history.jsx';
-import { GuidesScreen } from './screens/guides.jsx';
 import { ChatScreen } from './screens/chat.jsx';
 import { HomeScreen } from './screens/home.jsx';
 import { WithdrawScreen } from './screens/withdraw.jsx';
@@ -60,7 +59,7 @@ export const ROUTES = {
   guide: { path: '/guide', Screen: GuideScreen },
   'guide-error': { path: '/guide/error', Screen: GuideErrorScreen },
   history: { path: '/history', Screen: HistoryScreen },
-  guides: { path: '/guides', Screen: GuidesScreen },
+  guides: { path: '/guides', Screen: () => <Navigate to="/history?tab=guides" replace /> },
   chat: { path: '/chat', Screen: ChatScreen },
   withdraw: { path: '/account/withdraw', Screen: WithdrawScreen },
   'medication-request': { path: '/medication-request', Screen: MedicationRequestScreen },

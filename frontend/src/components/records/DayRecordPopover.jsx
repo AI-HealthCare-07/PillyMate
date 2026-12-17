@@ -1,0 +1,296 @@
+import { useEffect, useId, useState } from 'react';
+import { X } from 'lucide-react';
+import { dateParts, groupBySlot, medKey } from '../../state/records.jsx';
+import { MED_COLOR_STYLES, MED_PALETTE, courseHeadings, courseLabels } from '../../data/medicationSpans.js';
+import { DayDoseNotices, byCourse } from '../../screens/doseSlots.jsx';
+import { useDayPopoverPosition } from './useDayPopoverPosition.js';
+
+const STATUS_SUMMARY = {
+  done: '다 먹였어요',
+  partial: '일부 빼먹었어요',
+  inprogress: '일부 먹였어요',
+  missed: '못 먹였어요',
+  upcoming: '먹일 예정',
+  unknown: '기록 없음',
+};
+
+const KST_DATE_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** 체크 시각(ISO)의 한국 날짜({ key: 'YYYY-MM-DD', month, day }) */
+function checkedKstDate(iso) {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  const parts = Object.fromEntries(KST_DATE_FMT.formatToParts(dt).map((p) => [p.type, p.value]));
+  return {
+    key: `${parts.year}-${parts.month}-${parts.day}`,
+    month: Number(parts.month),
+    day: Number(parts.day),
+  };
+}
+
+/** 체크 시각(ISO) → '오후 5:49' (한국 시간) */
+function formatCheckedTime(iso) {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleTimeString('ko-KR', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Seoul',
+  });
+}
+
+function doseStatusInfo(d, { date, today, status }) {
+  if (d.given) {
+    const checked = checkedKstDate(d.checkedAt);
+    const when = checked
+      ? checked.key === date
+        ? formatCheckedTime(d.checkedAt)
+        : `${checked.month}월 ${checked.day}일에 체크`
+      : '';
+    const text = ['먹였어요', d.checkedByLabel, when].filter(Boolean).join(' · ');
+    return { text, tone: 'text-ok' };
+  }
+  if (date >= today) {
+    // 그날 전체가 '먹일 예정'이면 머리 줄에 이미 나오므로 약마다 되풀이하지 않아요.
+    if (status === 'upcoming') return null;
+    return { text: '먹일 예정', tone: 'text-muted' };
+  }
+  if (!d.recorded) return { text: '기록 없음', tone: 'text-faint' };
+  return { text: '안 먹였어요', tone: 'text-danger' };
+}
+
+/**
+ * 선택한 날짜 칸 위나 아래에 복약 기록을 띄워요. 머리에는 그날 먹는 처방(병명·병원)을 달력 막대와 같은 색으로 보여요.
+ * 기본은 읽기 목록이고, 지난 날짜에서만 '기록 고치기'로 먹는 때·처방 묶음 단위 체크를 바꿀 수 있어요.
+ */
+export function DayRecordPopover({
+  rootRef,
+  cellRefs,
+  cellTopHeight,
+  popoverRef,
+  id,
+  date,
+  today,
+  doses,
+  status,
+  dotClass,
+  colorMap,
+  onToggleSlot,
+  onClose,
+}) {
+  const position = useDayPopoverPosition(rootRef, cellRefs, popoverRef, date, cellTopHeight);
+  const titleId = useId();
+  const [editing, setEditing] = useState(false);
+  const [busyKey, setBusyKey] = useState(null);
+
+  const isPast = date < today;
+  const isToday = date === today;
+  const canEdit = isPast && doses.length > 0;
+
+  // 고칠 약이 없어지면 읽기 모드로 돌려놔요.
+  useEffect(() => {
+    if (!canEdit) setEditing(false);
+  }, [canEdit]);
+
+  if (!position) return null;
+  const { below, offset, maxHeight, width, left, tailLeft } = position;
+
+  const sel = dateParts(date);
+  const todayParts = dateParts(today);
+  const yearPrefix = sel.year !== todayParts.year ? `${sel.year}년 ` : '';
+  const slots = groupBySlot(doses);
+  const dayCourses = byCourse(doses).map((group) => group.course);
+  const dayMulti = dayCourses.length > 1;
+  const headings = dayMulti ? courseHeadings(dayCourses, medKey) : null;
+
+  // 머리의 처방 띠 — 달력 막대처럼 먼저 시작한 처방부터. 이름이 같은 처방끼리는 시작일까지 붙여 구분해요.
+  const bands = [...dayCourses]
+    .sort((a, b) => a.start.localeCompare(b.start) || String(a.id).localeCompare(String(b.id), 'ko', { numeric: true }))
+    .map((course) => ({ course, label: courseLabels(course, medKey).label }))
+    .map((band, _, all) => (
+      all.filter((x) => x.label === band.label).length > 1 ? { ...band, label: headings.get(band.course.id) } : band
+    ));
+  const bandList = bands.length > 0 && (
+    <ul className="flex flex-col gap-1" aria-label="이 날 먹는 처방">
+      {bands.map(({ course, label }) => {
+        const tone = MED_COLOR_STYLES[colorMap[course.id]] ?? MED_COLOR_STYLES.olive;
+        return (
+          <li key={course.id} className={`break-words rounded-[4px] border-l-[3px] border-solid px-2 py-1 text-13 font-semibold ${tone.bg} ${tone.text} ${tone.border}`}>
+            {label}
+          </li>
+        );
+      })}
+    </ul>
+  );
+  // 처방이 많거나 화면이 낮으면 목록 자리가 모자라서 띠도 목록과 함께 스크롤해요.
+  const pinBands = bands.length <= 4 && maxHeight >= 360;
+
+  const handleToggle = async (groupKey, group) => {
+    if (busyKey) return;
+    setBusyKey(groupKey);
+    try {
+      // 안 먹인 약만 먹임 처리해 이미 체크한 약의 시각·보호자 기록을 유지해요(홈과 같은 방식).
+      const targetDoses = group.done ? group.doses : group.doses.filter((d) => !d.given);
+      await onToggleSlot({ doses: targetDoses, done: group.done });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const renderEditAction = (slot, group) => {
+    const groupKey = `${slot}|${group.course.id}`;
+    const labelPrefix = dayMulti ? `${slot} ${headings.get(group.course.id)}` : slot;
+    const busy = busyKey === groupKey;
+    return (
+      <button
+        type="button"
+        disabled={Boolean(busyKey)}
+        onClick={() => handleToggle(groupKey, group)}
+        aria-label={`${labelPrefix} ${group.done ? '체크 취소' : '먹였어요로 바꾸기'}`}
+        className="relative -my-1 inline-flex h-9 min-w-11 shrink-0 items-center justify-center rounded-pill border border-line bg-surface px-3 text-13 font-semibold text-brand transition-colors before:absolute before:-inset-y-[5px] before:inset-x-0 before:content-[''] hover:bg-brand-soft disabled:opacity-50"
+      >
+        {busy ? '저장 중…' : group.done ? '체크 취소' : '먹였어요로 바꾸기'}
+      </button>
+    );
+  };
+
+  const renderMeds = (list) => (
+    <ul className="flex flex-col gap-2">
+      {list.map((d) => {
+        const color = colorMap[d.course.id] ?? MED_PALETTE[0];
+        const tone = MED_COLOR_STYLES[color] ?? MED_COLOR_STYLES.olive;
+        const info = doseStatusInfo(d, { date, today, status });
+        return (
+          <li key={d.key} className="flex items-start gap-2.5">
+            <span
+              className={`mt-[3.5px] h-[14px] w-3 shrink-0 rounded-[3px] border-l-[3px] border-solid ${tone.bg} ${tone.border}`}
+              aria-hidden
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="break-words text-14 font-medium text-ink">{d.name}</span>
+              {info && <span className={`text-12 ${info.tone}`}>{info.text}</span>}
+            </div>
+            {d.dose && (
+              <span className="max-w-[38%] shrink-0 break-words text-right text-13 text-muted">{d.dose}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  return (
+    <section
+      ref={popoverRef}
+      id={id}
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby={titleId}
+      className="absolute z-20 flex flex-col rounded-2xl border border-edge/50 bg-surface shadow-popover"
+      style={{ left, width, maxHeight, [below ? 'top' : 'bottom']: offset }}
+    >
+      <span
+        aria-hidden
+        className={`absolute size-3 -translate-x-1/2 rotate-45 border-edge/50 bg-surface ${
+          below ? '-top-px -translate-y-1/2 border-l border-t' : '-bottom-px translate-y-1/2 border-b border-r'
+        }`}
+        style={{ left: tailLeft - 1 }}
+      />
+      {/* 팝오버가 페이지 맨 끝이 돼도 아래에 여백이 남게 해요 */}
+      {below && <span aria-hidden className="absolute top-full h-3 w-px" />}
+      {/* relative — 꼬리 안쪽 절반이 목록 글자를 덮지 않게 위에 그려요 */}
+      <div className="relative flex min-h-0 flex-col overflow-hidden rounded-[inherit]">
+        {/* 머리 — 날짜 제목, 그날 상태, 지난 날 '기록 고치기', 닫기 버튼, 그날 먹는 처방 띠 */}
+        <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-4 py-3">
+          <div className="flex items-start gap-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5">
+              <h3 id={titleId} className="text-16 font-bold text-ink">
+                {yearPrefix}{sel.month}월 {sel.day}일 ({sel.weekday}){isToday && ' · 오늘'}
+              </h3>
+              {status !== 'none' && (
+                <p className="flex items-center gap-1.5 text-13 text-muted">
+                  <span className={`size-2 shrink-0 rounded-full ${dotClass}`} aria-hidden />
+                  <span>{STATUS_SUMMARY[status]}</span>
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setEditing((v) => !v)}
+                  className={`relative inline-flex h-9 min-w-11 shrink-0 items-center justify-center rounded-pill border border-line px-3 text-13 font-semibold text-brand transition-colors before:absolute before:-inset-y-[5px] before:inset-x-0 before:content-[''] ${
+                    editing ? 'bg-brand-soft' : 'bg-surface hover:bg-brand-soft'
+                  }`}
+                >
+                  {editing ? '완료' : '기록 고치기'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="복약 기록 닫기"
+                className="-mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink"
+              >
+                <X size={20} aria-hidden />
+              </button>
+            </div>
+          </div>
+          {pinBands && bandList}
+        </div>
+
+        {/* 본문 — 최대 높이 안에서 안쪽만 스크롤해요 */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+          {!pinBands && bandList && <div className="mb-3">{bandList}</div>}
+          {doses.length > 0 && (
+            <DayDoseNotices doses={doses} className="mb-3 rounded-lg bg-paper px-3 py-2" />
+          )}
+          {doses.length === 0 ? (
+            <p className="py-5 text-center text-14 text-muted">이 날은 먹일 약이 없어요.</p>
+          ) : (
+            <ul className="flex flex-col" aria-label="이 날 복약 기록">
+              {slots.map((g, idx) => {
+                const courses = byCourse(g.doses);
+                const slotMulti = courses.length > 1;
+                return (
+                  <li key={g.slot} className={`flex flex-col gap-2.5 ${idx ? 'mt-3 border-t border-line pt-3' : ''}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-14 font-bold text-brand">{g.slot}</span>
+                      {editing && !slotMulti && renderEditAction(g.slot, courses[0])}
+                    </div>
+
+                    {dayMulti ? (
+                      <div className="flex flex-col gap-3">
+                        {courses.map((c) => {
+                          const caption = headings.get(c.course.id);
+                          return (
+                            <div key={c.course.id} className="flex flex-col gap-2 rounded-xl bg-paper px-3 py-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="min-w-0 flex-1 break-words text-12 font-semibold text-muted">{caption}</span>
+                                {editing && slotMulti && renderEditAction(g.slot, c)}
+                              </div>
+                              {renderMeds(c.doses)}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      renderMeds(g.doses)
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
