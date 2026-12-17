@@ -7,6 +7,7 @@
 
 import datetime as dt
 import re
+from statistics import median
 
 from ocr.bag_missing_drug_check import missing_drug_names, printed_drug_names
 from ocr.text_layout_utils import (
@@ -135,10 +136,35 @@ def _collect_date_tokens(row, end_idx, tail):
     return " ".join(parts)
 
 
+def _date_below_label(rows, r, start, end_idx):
+    """라벨(rows[r][start..end_idx]) 바로 아래 행에서 라벨 열 근처에 적힌 날짜. 다른 한글 라벨이 나오면 멈춘다."""
+    if r + 1 >= len(rows):
+        return None
+    row, below = rows[r], rows[r + 1]
+    label_h = max(b.h for b in row[start : end_idx + 1])
+    if median(b.cy for b in below) - row[start].cy > 2.5 * label_h:
+        return None
+    left, right = row[start].x0 - label_h, row[end_idx].x1 + 6 * label_h
+    parts = []
+    for box in sorted(below, key=lambda b: b.x0):
+        if box.x1 < left or box.x0 > right:
+            continue
+        if re.search(r"[가-힣]", box.text):
+            if parts:
+                break
+            continue
+        parts.append(box.text.strip())
+    return parse_bag_date(" ".join(parts))
+
+
 def date_after_labels(rows, labels):
-    """행 안의 labels('조제일자'·'조제일' 등) 뒤에 나오는 날짜를 찾는다(점으로 쪼개진 상자·한 상자 합침 모두 대응)."""
+    """행 안의 labels('조제일자'·'조제일' 등) 뒤에 나오는 날짜를 찾는다(점으로 쪼개진 상자·한 상자 합침 모두 대응).
+
+    같은 행에서 못 찾으면 라벨 바로 아래 행(라벨 열 근처)에 적힌 날짜를 본다.
+    """
     ordered = sorted(labels, key=len, reverse=True)
-    for row in rows:
+    below_candidates = []
+    for r, row in enumerate(rows):
         for i in range(len(row)):
             matched = _match_date_label(row, i, ordered)
             if matched is None:
@@ -146,6 +172,11 @@ def date_after_labels(rows, labels):
             found = parse_bag_date(_collect_date_tokens(row, *matched))
             if found:
                 return found
+            below_candidates.append((r, i, matched[0]))
+    for r, start, end_idx in below_candidates:
+        found = _date_below_label(rows, r, start, end_idx)
+        if found:
+            return found
     return None
 
 
@@ -491,7 +522,7 @@ def parse(fields):
     boxes = to_boxes(fields)
     left, right = split_panels(boxes)
     left_rows, right_rows = build_rows(left), build_rows(right)
-    printed = printed_drug_names([b.text for b in boxes])
+    printed = sorted(printed_drug_names(boxes))
     primary = {
         "복약안내": guide(right_rows),
         "약품": guide_drugs(right_rows),

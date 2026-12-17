@@ -12,6 +12,7 @@
      - pill_bag: 약봉투에서 읽은 숫자 (교차 확인용)
   5. 처방전에서 비어 있던 칸을 약봉투 값으로 채운다. 단위는 비었거나 짐작한 경우에만 약봉투에서 읽은 값으로 채운다.
      처방전과 약봉투 값이 둘 다 있는데 다르면 바꾸지 않고 '다른 칸'으로 알려 준다(보호자가 확인 화면에서 고른다).
+     처방전에서 1일 투여횟수를 옮긴 하루 최대 횟수는 약봉투 값과 같을 때만 신뢰도를 확정한다(pill_bag.confirmed).
 
 처방전 OCR 값은 '최초 OCR 값'(ERD: 불변 스냅샷)이다. 약봉투로 채운 칸은 스냅샷에도 같은 값을 넣어
 보호자가 고치지 않은 칸이 '고친 칸'(is_user_edited)으로 잡히지 않게 하고, 무엇을 채웠는지 pill_bag.filled에 남긴다.
@@ -274,15 +275,24 @@ def is_moved_max_daily_count(med: Medication) -> bool:
     return find_max_daily_count(snapshot.get("usage")) is None
 
 
+def confirm_plan(med: Medication, bag_med: dict[str, Any]) -> list[str]:
+    """값은 그대로 두고 신뢰도만 약봉투 값으로 확정할 칸.
+
+    처방전에서 1일 투여횟수를 옮긴 하루 최대 횟수가 약봉투에 인쇄된 값과 같으면 '확인 필요'를 푼다.
+    다르면 덮어쓰지 않는다 — 처방전 값은 그대로 남고 mismatched_fields가 '다른 칸'으로 알려 약사 확인이 켜진다.
+    """
+    bag = _clean_bag_med(bag_med)
+    if is_moved_max_daily_count(med) and _same_number(med.max_daily_count, bag.get("max_daily_count")):
+        return ["max_daily_count"]
+    return []
+
+
 def fill_plan(med: Medication, bag_med: dict[str, Any]) -> dict[str, Any]:
-    """처방전에서 비어 있던 칸(과 옮긴 하루 최대 횟수·짐작한 단위) 중 약봉투 값으로 채울 칸 {칸: 값}."""
+    """처방전에서 비어 있던 칸(과 짐작한 단위) 중 약봉투 값으로 채울 칸 {칸: 값}."""
     bag = _clean_bag_med(bag_med)
     plan: dict[str, Any] = {}
     for key in FILLABLE:
-        if bag.get(key) in (None, ""):
-            continue
-        can_replace = key == "max_daily_count" and is_moved_max_daily_count(med)
-        if getattr(med, key) not in (None, "") and not can_replace:
+        if getattr(med, key) not in (None, "") or bag.get(key) in (None, ""):
             continue
         if key == "daily_count" and med.as_needed:
             continue  # 필요시 약은 하루 횟수 대신 하루 최대 횟수 (확정 규칙)
@@ -382,7 +392,13 @@ def _check_can_attach(prescription: Prescription, medications: list[Medication])
         raise PillBagConflictError(MSG_ALREADY)
 
 
-def _updated_snapshot(med: Medication, bag_med: dict[str, Any], plan: dict[str, Any], dispensed: str | None) -> dict:
+def _updated_snapshot(
+    med: Medication,
+    bag_med: dict[str, Any],
+    plan: dict[str, Any],
+    dispensed: str | None,
+    confirmed: list[str] | None = None,
+) -> dict:
     snapshot = dict(med.ocr_value_snapshot) if isinstance(med.ocr_value_snapshot, dict) else {"name": med.name}
     # 채운 칸의 신뢰도는 약봉투에서 읽은 신뢰도로 바꾼다 → 확인 화면의 '확인 필요'(low_fields)가 약봉투 값 기준이 된다
     keeps_confidence = isinstance(snapshot.get("field_confidence"), dict) or isinstance(
@@ -393,6 +409,9 @@ def _updated_snapshot(med: Medication, bag_med: dict[str, Any], plan: dict[str, 
     for key, value in plan.items():
         snapshot[key] = value
         confidence[key] = bag_confidence.get(key)
+    # 값이 같아 신뢰도만 확정한 칸 (채운 칸 filled와 따로 남긴다)
+    for key in confirmed or []:
+        confidence[key] = bag_confidence.get(key)
     if "unit" in plan:
         snapshot["unit_source"] = "read"
     if keeps_confidence:
@@ -400,6 +419,8 @@ def _updated_snapshot(med: Medication, bag_med: dict[str, Any], plan: dict[str, 
     if bag_med.get("pharmacy_info"):
         snapshot["pharmacy_info"] = bag_med["pharmacy_info"]
     snapshot["pill_bag"] = {**bag_values(bag_med), "dispensed_date": dispensed, "filled": sorted(plan)}
+    if confirmed:
+        snapshot["pill_bag"]["confirmed"] = sorted(confirmed)
     return snapshot
 
 
@@ -424,10 +445,11 @@ async def attach_pill_bag(prescription: Prescription, image: bytes, content_type
         for i, j in sorted(pairs.items()):
             med, bag_med = medications[i], bag_meds[j]
             plan = fill_plan(med, bag_med)
+            confirmed = confirm_plan(med, bag_med)
             db_values = medication_fields_from_ocr(bag_med)  # DB 칸 형식 (Decimal·열거형)
             for key in plan:
                 setattr(med, key, db_values[key])
-            med.ocr_value_snapshot = _updated_snapshot(med, bag_med, plan, dispensed)
+            med.ocr_value_snapshot = _updated_snapshot(med, bag_med, plan, dispensed, confirmed)
             await med.save(update_fields=[*plan, "ocr_value_snapshot"])
             result.matched.append(
                 {

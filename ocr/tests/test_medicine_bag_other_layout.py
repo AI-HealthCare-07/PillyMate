@@ -400,3 +400,131 @@ def test_spaced_as_needed_keeps_usage_confidence():
     as_needed_med = result["medications"][1]
     assert as_needed_med["as_needed"] is True
     assert as_needed_med["field_confidence"]["usage"] == 0.72
+
+
+# ------------------------------------------------------------------ 코드 리뷰 반영: 필요시 문맥·카드 끝·나뉜 소수·총투·다른 상표
+def _replace(fields, text, *new_fields):
+    """inferText가 text인 첫 상자를 new_fields로 바꾼다."""
+    idx = next(i for i, f in enumerate(fields) if f["inferText"] == text)
+    return [*fields[:idx], *new_fields, *fields[idx + 1 :]]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("※ 필요시 복용 (1일 최대 3회)", True),
+        ("필요시 복용·1일 최대 3회", True),
+        ("필요시 1포 먹이세요", True),
+        ("※ 필요시", True),
+        ("이상반응 필요시 의사와 상담하세요", False),
+        ("증상이 계속되면 필요시 병원에 내원하세요", False),
+        ("필요시 복용을 중단하고 상담하세요", False),
+        ("□식후 □필요시", False),
+    ],
+)
+def test_as_needed_instruction_only_for_dose_directions(text, expected):
+    from ocr.medicine_bag_other_layout_parser import _is_as_needed_instruction
+
+    assert _is_as_needed_instruction(text) is expected
+
+
+def test_guidance_sentence_with_as_needed_word_keeps_regular_drug():
+    """정기약 효능 칸의 '이상반응 필요시 의사와 상담하세요'로 필요시 약이 되지 않는다 (하루 횟수가 지워지지 않는다)."""
+    fields = _fake_form_b_fields() + [
+        fake_field("이상반응", 730, 320, width=60),
+        fake_field("필요시", 795, 320, width=45),
+        fake_field("의사와", 845, 320, width=45),
+        fake_field("상담하세요.", 895, 320, width=80),
+    ]
+    first = build_result_from_fields(fields, "PILL_BAG")["medications"][0]
+    assert (first["name"], first["as_needed"], first["daily_count"], first["max_daily_count"]) == (
+        "보령메이액트세립",
+        False,
+        3,
+        None,
+    )
+
+
+def test_card_bottom_checkbox_row_does_not_make_as_needed():
+    """카드형 정기약 카드 아래 '□식후 □필요시' 복용표시 칸은 카드 내용이 아니다 (필요시 약이 되지 않는다)."""
+    fields = _fake_form_c_fields() + [
+        fake_field("□식후", 130, 332, width=45),
+        fake_field("□필요시", 185, 332, width=55),
+    ]
+    meds = build_result_from_fields(fields, "PILL_BAG")["medications"]
+    assert meds[0]["name"] == "아지탑스건조시럽"
+    assert (meds[0]["as_needed"], meds[0]["daily_count"]) == (False, 1)
+    assert "필요시" not in (meds[0]["pharmacy_info"].get("efficacy") or "")
+
+
+@pytest.mark.parametrize(
+    ("original", "head", "tail", "expected"),
+    [("0.90", "0.", "90", 0.9), ("4.00", "4.", "00", 4.0)],
+)
+def test_split_decimal_boxes_are_joined_not_read_as_100x(original, head, tail, expected):
+    """영수증 숫자 칸의 '0.' + '90', '4.' + '00'을 한 숫자로 합친다 ('90'·'00'만 남아 용량이 바뀌지 않게)."""
+    x = 265
+    fields = _replace(
+        _fake_form_b_fields(),
+        original,
+        fake_field(head, x, 490 if original == "0.90" else 525, width=14),
+        fake_field(tail, x + 16, 490 if original == "0.90" else 525, width=18),
+    )
+    r_boxes, _ = detect_panels(to_boxes(fields))
+    items = read_receipt_drugs_flexible(r_boxes)
+    doses = [i["투약량"] for i in items]
+    assert expected in doses
+    assert 90 not in doses and 0 not in doses
+
+
+def test_broken_decimal_without_partner_is_kept_but_flagged():
+    """짝이 없는 '4.'은 버리지 않고 4로 읽되 칸 신뢰도를 0.79 이하로 낮춘다."""
+    fields = _replace(_fake_form_b_fields(), "4.00", fake_field("4.", 265, 525, width=16))
+    r_boxes, _ = detect_panels(to_boxes(fields))
+    item = read_receipt_drugs_flexible(r_boxes)[1]
+    assert item["투약량"] == 4
+    assert item["칸신뢰도"]["투약량"] <= 0.79
+
+
+def _form_c_with_total_column(totals):
+    fields = _fake_form_c_fields() + [fake_field("총투", 1240, 455, width=30)]
+    for y, total in zip((490, 522, 554), totals, strict=True):
+        fields.append(fake_field(total, 1245, y, width=22))
+    return fields
+
+
+def test_total_amount_mismatch_flags_numbers_of_regular_drug_only():
+    """총투가 '투약량 × 횟수 × 일수'와 크게 다른 정기약만 숫자 칸을 확인 필요(0.79 이하)로 둔다.
+
+    1번 4×1×3=12인데 총투 30 → 확인. 2번은 필요시 약이라 보지 않는다. 3번 2.5×3×7=52.5 → 총투 53(반올림)은 정상.
+    """
+    result = build_result_from_fields(_form_c_with_total_column(("30", "5", "53")), "PILL_BAG")
+    first, second, third = result["medications"]
+    for key in ("dose_per_time", "daily_count", "total_days"):
+        assert first["field_confidence"][key] <= 0.79, key
+    assert second["as_needed"] is True
+    assert second["field_confidence"]["dose_per_time"] > 0.8
+    for key in ("dose_per_time", "daily_count", "total_days"):
+        assert third["field_confidence"][key] > 0.8, key
+
+
+def test_total_amount_matching_value_or_pack_count_is_not_flagged():
+    """총투가 '투약량 × 횟수 × 일수'(12) 또는 포장 수 '횟수 × 일수'(21)와 맞으면 헛경고가 없다."""
+    result = build_result_from_fields(_form_c_with_total_column(("12", "63", "21")), "PILL_BAG")
+    first, _second, third = result["medications"]
+    assert first["field_confidence"]["daily_count"] > 0.8
+    assert third["field_confidence"]["daily_count"] > 0.8
+    assert judge_ocr_confidence(result)["level"] == OK
+
+
+def test_other_brand_in_caution_sentence_is_not_missing_drug():
+    """카드 안내 문장 '타이레놀 등과 함께 복용금지' 속 다른 상표 때문에 정상 약봉투가 RETAKE되지 않는다."""
+    fields = _fake_form_c_fields() + [
+        fake_field("타이레놀", 520, 332, width=60),
+        fake_field("등과", 585, 332, width=30),
+        fake_field("함께", 620, 332, width=30),
+        fake_field("복용금지", 655, 332, width=60),
+    ]
+    result = build_result_from_fields(fields, "PILL_BAG")
+    assert len(result["medications"]) == 3
+    assert judge_ocr_confidence(result)["level"] == OK

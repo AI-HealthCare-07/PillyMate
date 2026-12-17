@@ -108,3 +108,68 @@ def test_long_number_is_not_date():
         {**f, "inferText": "2026111200231"} if f["inferText"] == "2026-11-12" else f for f in _consistent_bag_fields()
     ]
     assert build_result_from_fields(fields, "PILL_BAG")["prescription_date"] is None
+
+
+def test_other_brand_in_caution_sentence_keeps_normal_bag_ok():
+    """주의사항 칸의 '타이레놀 등과 함께 복용금지' 속 다른 상표는 빠진 약이 아니다 (정상 약봉투가 RETAKE되지 않는다)."""
+    fields = _consistent_bag_fields() + [
+        fake_field("타이레놀", 1250, 360),
+        fake_field("등과", 1320, 360),
+        fake_field("함께", 1355, 360),
+        fake_field("복용금지", 1390, 360),
+    ]
+    result = build_result_from_fields(fields, "PILL_BAG")
+    assert len(result["medications"]) == 3
+    assert judge_ocr_confidence(result)["level"] == "OK"
+    assert "타이레놀" not in parse(fields)["인쇄된약이름"]
+
+
+def test_printed_names_skip_mentions_but_keep_standalone_names():
+    """글자 상자로 보면 문장 속에서 예로 든 상표는 빼고, 이름 칸·영수증에 따로 인쇄된 약 이름은 그대로 잡는다."""
+    from ocr.text_layout_utils import to_boxes
+
+    boxes = to_boxes(
+        [
+            # 복약안내 이름 칸: 분류는 표의 다른 열(멀리 떨어짐)
+            fake_field("세토펜현탁액", 40, 40, width=120),
+            fake_field("[해열진통제]", 300, 40),
+            # 영수증 약 줄: 이름 뒤에 숫자
+            fake_field("챔프시럽", 40, 100, width=80),
+            fake_field("5", 300, 100),
+            fake_field("3", 340, 100),
+            # 주의 문장 속 다른 상표
+            fake_field("타이레놀", 40, 160),
+            fake_field("등과", 110, 160),
+            fake_field("함께", 145, 160),
+            fake_field("복용금지", 180, 160),
+            fake_field("타이레놀정", 40, 220),
+            fake_field("복용", 110, 220),
+            fake_field("중이면", 145, 220),
+            fake_field("상담하세요", 190, 220),
+        ]
+    )
+    assert printed_drug_names(boxes) == {"세토펜현탁액", "챔프시럽"}
+
+
+def test_parse_returns_printed_names_as_sorted_list():
+    printed = parse(_consistent_bag_fields())["인쇄된약이름"]
+    assert isinstance(printed, list)
+    assert printed == sorted(printed)
+
+
+def test_date_on_row_below_label_is_read():
+    """'조제일자' 라벨만 있고 날짜가 바로 아래 줄(라벨 열)에 적혀 있어도 읽는다."""
+    from ocr.medicine_bag_parser import date_after_labels
+    from ocr.text_layout_utils import build_rows, to_boxes
+
+    rows = build_rows(
+        to_boxes(
+            [
+                fake_field("조제일자", 40, 100),
+                fake_field("교부번호", 300, 100),
+                fake_field("2026.12.13", 40, 122),
+                fake_field("00231", 300, 122),
+            ]
+        )
+    )
+    assert date_after_labels(rows, ("조제일자", "조제일")) == "2026-12-13"

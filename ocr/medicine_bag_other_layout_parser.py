@@ -15,6 +15,7 @@ from statistics import median
 from typing import Any
 
 from ocr.bag_missing_drug_check import brand_key, printed_drug_names
+from ocr.ocr_confidence_policy import UNSURE_DOSE_CONFIDENCE
 from ocr.text_layout_utils import (
     average_confidence,
     build_rows,
@@ -24,7 +25,23 @@ from ocr.text_layout_utils import (
 )
 
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
+# CLOVA가 '0.90'을 '0.'과 '90' 두 상자로 나누거나 '4. 00'처럼 띄어 읽은 숫자 (기존 파서 DOSE_NUMBER 방어와 같은 문제)
+BROKEN_DECIMAL_HEAD = re.compile(r"^\d+\.$")
+DIGITS = re.compile(r"^\d+$")
+SPACED_DECIMAL = re.compile(r"^(\d+)\.\s+(\d+)$")
+# 영수증 '총투'(총투약량)가 '투약량 × 횟수 × 일수'(또는 포장 수 '횟수 × 일수')와 이만큼 넘게 다르면 숫자를 다시 보게 한다.
+# 반올림(0.9 × 3 × 7 = 18.9 → 19)은 허용한다.
+TOTAL_TOLERANCE_RATIO = 0.1
+TOTAL_TOLERANCE_ABS = 1.0
 AS_NEEDED_WORD = re.compile(r"필요\s*시")
+# '필요시' 뒤에 이 말이 오면 복용 지시가 아니라 안내 문구다 ('이상반응 필요시 의사와 상담하세요')
+AS_NEEDED_GUIDANCE_AFTER = re.compile(r"^\s*(?:에는?\s*)?(?:의사|약사|상담|병원|중단|내원|진료|문의|연락)")
+# '필요시' 뒤 같은 마디에 이 말이 있어도 안내 문구다 ('필요시 복용을 중단하고 상담하세요')
+AS_NEEDED_GUIDANCE_IN_CLAUSE = re.compile(r"중단|상담|의사|약사|병원|내원|진료|문의")
+# '필요시' 뒤에 이 말이 오면 복용 지시다 ('필요시 복용', '필요시 1포 먹이세요')
+AS_NEEDED_DOSE_AFTER = re.compile(r"^[^.。!?]{0,12}?(?:복용|투여|투약|사용|먹)")
+# '※ 필요시'처럼 지시 표지로 시작하는 문구
+AS_NEEDED_MARK_BEFORE = re.compile(r"[※*]\s*$")
 MAX_DAILY_WORD = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*\d+\s*\)?\s*(?:회|번)")
 
 RECEIPT_ANCHORS = (
@@ -75,6 +92,10 @@ CAUTION_BADGE_RE = re.compile(r"주의|흔들어|물\s*충분히|졸음|손떨�
 FOOTNOTE_RE = re.compile(
     r"테스트용|가상\s*[약악]봉투|실제\s*인물|본인의\s*약은|처방조제된\s*약은|이\s*계산서|세부내역을\s*요구"
 )
+CHECKBOX_MARKS = ("□", "☐", "☑", "✓", "✔", "■", "▢")
+# 카드형에서 열의 마지막 카드는 아래 끝이 없다. [분류] 줄 아래로 이 배수(글자 높이)까지만 카드로 본다.
+# (샘플 카드 내용은 [분류] 아래 5배 안쪽, 같은 열 카드 간격은 약 10배)
+CARD_MAX_BELOW_ANCHOR = 9.0
 PATIENT_NIM_RE = re.compile(r"^([가-힣]{2,5})\s*님$")
 NAME_HEAD_RE = re.compile(r"[(\[/（［／]")
 LOOKS_SUFFIX_RE = re.compile(r"_\s*\((.*)$")
@@ -114,6 +135,14 @@ def _find_vertical_gutter(boxes: list[Any], search_lo: float, search_hi: float) 
         return None
     best_lo, best_hi = max(gaps, key=lambda g: g[1] - g[0])
     return (best_lo + best_hi) / 2 if best_hi - best_lo >= 5.0 else None
+
+
+def _receipt_table_right(boxes: list[Any], limit_x: float) -> float:
+    """limit_x 왼쪽 영수증 약품표 머리글(투약량·횟수·일수·총투) 중 가장 오른쪽 끝 x. 못 찾으면 -inf."""
+    found = _find_receipt_headers(build_rows([b for b in boxes if b.x1 < limit_x]))
+    if not found:
+        return float("-inf")
+    return max(cell.x1 for cell in found[1].values())
 
 
 def detect_panels(boxes: list[Any]) -> tuple[list[Any], list[Any]]:
@@ -157,7 +186,9 @@ def detect_panels(boxes: list[Any]) -> tuple[list[Any], list[Any]]:
         # 복약안내 상단 앵커(처방전·환자정보 등)보다 왼쪽에서 영수증~복약안내 사이의 가장 넓은 수직 빈틈을 찾는다.
         # (상단 메타가 들여쓰기돼 있어도 표 본문 약품명이 영수증 쪽으로 잘리지 않는다.)
         g_left = min(b.x0 for b in g_anchors)
-        gutter = _find_vertical_gutter(boxes, r_left_max, g_left)
+        # 영수증 약품표 숫자 열(일수·총투)의 오른쪽부터 찾는다. 라벨 오른쪽 끝부터 찾으면 표 안쪽 공백을 분할선으로 잡는다.
+        search_lo = max(r_left_max, _receipt_table_right(boxes, g_left))
+        gutter = _find_vertical_gutter(boxes, search_lo if search_lo < g_left else r_left_max, g_left)
         split_x = gutter if gutter is not None else g_left - max(18.0, 1.0 * med_h)
         receipt = [b for b in boxes if b.cx < split_x]
         guide = [b for b in boxes if b.cx >= split_x]
@@ -272,13 +303,77 @@ def _receipt_column_geometry(cols: list[tuple[str, _HeaderCell]]) -> tuple[list[
     return [left_edge, *mids, right_edge], gap_01, tilt
 
 
+class _NumberBox:
+    """둘로 나뉜 소수('0.' + '90')를 합치거나 깨진 소수('4.')를 고친 숫자 상자. unsure면 칸 신뢰도를 낮춘다."""
+
+    def __init__(self, text: str, parts: list[Any], *, unsure: bool = False):
+        self.text = text
+        self.parts = parts
+        self.unsure = unsure
+        self.x0 = min(b.x0 for b in parts)
+        self.x1 = max(b.x1 for b in parts)
+        self.y0 = min(b.y0 for b in parts)
+        self.y1 = max(b.y1 for b in parts)
+        self.cx = (self.x0 + self.x1) / 2
+        self.cy = (self.y0 + self.y1) / 2
+        self.h = max(self.y1 - self.y0, 1.0)
+        confs = [b.confidence for b in parts if isinstance(b.confidence, int | float)]
+        self.confidence = min(confs) if confs else None
+
+
+def _column_index(x: float, bounds: list[float]) -> int | None:
+    for idx in range(len(bounds) - 1):
+        if bounds[idx] <= x <= bounds[idx + 1]:
+            return idx
+    return None
+
+
+def _repair_split_numbers(data_boxes: list[Any], bounds: list[float]) -> list[Any]:
+    """숫자 열 안의 '0.' + '90'처럼 나뉜 소수를 같은 행·같은 열에서 하나로 합친다.
+
+    합칠 짝이 없는 '4.'은 버리지 않고 '4'로 읽되 그 칸을 확인 필요(unsure)로 남긴다.
+    버리면 옆 상자('90')만 남아 1회 용량이 100배로 조용히 바뀐다.
+    """
+    out: list[Any] = []
+    used: set[int] = set()
+    for box in sorted(data_boxes, key=lambda b: b.x0):
+        if id(box) in used:
+            continue
+        text = box.text.strip()
+        spaced = SPACED_DECIMAL.fullmatch(text)
+        if spaced:
+            out.append(_NumberBox(f"{spaced.group(1)}.{spaced.group(2)}", [box]))
+            continue
+        if not BROKEN_DECIMAL_HEAD.fullmatch(text) or _column_index(box.cx, bounds) is None:
+            out.append(box)
+            continue
+        col = _column_index(box.cx, bounds)
+        partner = next(
+            (
+                b
+                for b in sorted(data_boxes, key=lambda b: b.x0)
+                if id(b) not in used
+                and b is not box
+                and DIGITS.fullmatch(b.text.strip())
+                and abs(b.cy - box.cy) < 0.5 * min(b.h, box.h)
+                and -0.3 * box.h <= b.x0 - box.x1 <= 0.8 * box.h
+                and _column_index((box.x0 + b.x1) / 2, bounds) == col
+            ),
+            None,
+        )
+        if partner is not None:
+            used.add(id(partner))
+            out.append(_NumberBox(text + partner.text.strip(), [box, partner]))
+        else:
+            out.append(_NumberBox(text.rstrip("."), [box], unsure=True))
+    return out
+
+
 def _column_of_number(box: Any, cols: list[tuple[str, _HeaderCell]], bounds: list[float]) -> str | None:
     if not NUMBER.match(box.text):
         return None
-    for idx, (key, _) in enumerate(cols):
-        if bounds[idx] <= box.cx <= bounds[idx + 1]:
-            return key
-    return None
+    idx = _column_index(box.cx, bounds)
+    return cols[idx][0] if idx is not None else None
 
 
 def _extract_receipt_name_rows(
@@ -319,8 +414,12 @@ def _build_receipt_item(
         boxes_in_cell = by_col[key]
         # 한 칸에 숫자가 둘 이상이면 겹침/오독으로 보고 그 칸을 비운다
         if len(boxes_in_cell) == 1:
-            values[key] = to_number(boxes_in_cell[0].text)
-            cell_conf[key] = boxes_in_cell[0].confidence
+            cell = boxes_in_cell[0]
+            values[key] = to_number(cell.text)
+            cell_conf[key] = cell.confidence
+            # 깨진 소수점을 고친 칸이나 0 이하 숫자는 다시 보게 한다
+            if getattr(cell, "unsure", False) or values[key] <= 0:
+                cell_conf[key] = _capped(cell_conf[key], UNSURE_DOSE_CONFIDENCE)
         else:
             values[key] = None
             cell_conf[key] = None
@@ -333,6 +432,20 @@ def _build_receipt_item(
         "칸신뢰도": cell_conf,
         "글자상자": {"명칭": pieces_of(parts)},
     }
+
+
+def _capped(confidence: Any, cap: float) -> float:
+    return cap if not isinstance(confidence, int | float) else min(confidence, cap)
+
+
+def _total_mismatch(item: dict[str, Any]) -> bool:
+    """영수증 '총투'가 '투약량 × 횟수 × 일수'와도, 포장 수 '횟수 × 일수'와도 크게 다른지. 빈칸·0 이하는 보지 않는다."""
+    values = [item.get(k) for k in ("투약량", "횟수", "일수", "총투")]
+    if not all(isinstance(v, int | float) and not isinstance(v, bool) and v > 0 for v in values):
+        return False
+    dose, count, days, total = values
+    candidates = (dose * count * days, count * days)
+    return all(abs(total - c) > max(TOTAL_TOLERANCE_ABS, TOTAL_TOLERANCE_RATIO * c) for c in candidates)
 
 
 def _pair_receipt_rows(
@@ -379,6 +492,7 @@ def read_receipt_drugs_flexible(receipt_boxes: list[Any]) -> list[dict[str, Any]
     bounds, gap_01, tilt = _receipt_column_geometry(cols)
     origin_x = cols[0][1].cx
     level = lambda box: box.cy - tilt * (box.cx - origin_x)  # noqa: E731
+    data_boxes = _repair_split_numbers(data_boxes, bounds)
 
     med_h = median(b.h for b in data_boxes)
     row_tol = max(0.55 * med_h, 6.0)
@@ -403,12 +517,39 @@ def read_receipt_drugs_flexible(receipt_boxes: list[Any]) -> list[dict[str, Any]
 
 
 # ------------------------------------------------------------------ 3. 일반화 복약안내 블록 (표형 / 카드형)
+def _is_as_needed_instruction(text: str | None) -> bool:
+    """'필요시'가 복용 지시인지. 주의·효능 문장 속 안내('필요시 의사와 상담')나 빈 체크 칸('□필요시')은 아니다.
+
+    '필요시 복용/투여/사용/먹…', '1일 최대 N회'와 함께 나온 '필요시', '※ 필요시'만 인정한다.
+    """
+    text = text or ""
+    has_max = bool(MAX_DAILY_WORD.search(text))
+    for found in AS_NEEDED_WORD.finditer(text):
+        after, before = text[found.end() :], text[: found.start()]
+        clause = re.split(r"[.。!?·(]", after, maxsplit=1)[0][:15]
+        if AS_NEEDED_GUIDANCE_AFTER.match(after) or AS_NEEDED_GUIDANCE_IN_CLAUSE.search(clause):
+            continue
+        if AS_NEEDED_DOSE_AFTER.match(after) or has_max or AS_NEEDED_MARK_BEFORE.search(before):
+            return True
+    return False
+
+
+def _is_dose_text(text: str) -> bool:
+    """복용법 칸으로 모을 문구: 필요시 복용 지시이거나 '1일 최대 N회'."""
+    return _is_as_needed_instruction(text) or bool(MAX_DAILY_WORD.search(text))
+
+
 def _is_handwriting_box_row(row: list[Any]) -> bool:
-    """하단 '1일 ( )회 ...' 손글씨 복용표시 박스 시작인지."""
+    """하단 '1일 ( )회 ...' 손글씨 복용표시 칸이나 '□식후 □필요시' 체크 칸 시작인지.
+
+    '1일 최대 3회'는 인쇄된 복용 지시라 멈추지 않는다.
+    """
     if not row:
         return False
     joined = compact("".join(b.text for b in row))
-    if not joined.startswith("1일"):
+    if joined.startswith(CHECKBOX_MARKS) or sum(joined.count(mark) for mark in CHECKBOX_MARKS) >= 2:
+        return True
+    if not joined.startswith("1일") or MAX_DAILY_WORD.search(joined):
         return False
     return any(tok in joined for tok in ("회", "일분", "포/정", "시간마다"))
 
@@ -481,7 +622,7 @@ def _build_tabular_block(
         mid_text = " ".join(b.text for b in mid_part).strip()
         if r == start and category is None and (found_cat := _extract_category_from_text(mid_text)):
             category = found_cat
-        elif AS_NEEDED_WORD.search(mid_text) or MAX_DAILY_WORD.search(mid_text):
+        elif _is_dose_text(mid_text):
             dose_boxes.extend(mid_part)
         elif STORAGE_BADGE_RE.search(mid_text) and len(mid_text) <= 20:
             storage_parts.append(mid_text)
@@ -496,7 +637,7 @@ def _build_tabular_block(
         "분류": category,
         "효능": " ".join(effect_lines).strip() or None,
         "복용법": dose_text or None,
-        "필요시": bool(AS_NEEDED_WORD.search(dose_text)),
+        "필요시": _is_as_needed_instruction(dose_text),
         "보관": " ".join(storage_parts).strip() or None,
         "주의사항": None,
         "신뢰도": average_confidence(all_boxes),
@@ -611,10 +752,13 @@ def _build_card_block(card_boxes: list[Any], cat_parts: list[Any]) -> dict[str, 
     dose_boxes, warning_boxes, storage_parts, effect_lines = [], [], [], []
 
     for row in card_rows[cat_row_idx + 1 :]:
+        # 표형과 같이 카드 아래 손글씨 복용표시 칸('1일 ( )회', '□식후 □필요시')에서 멈춘다
+        if _is_handwriting_box_row(row):
+            break
         non_badge_texts: list[str] = []
         for chunk in _split_badge_chunks(row):
             text = " ".join(b.text for b in chunk).strip()
-            if AS_NEEDED_WORD.search(text) or MAX_DAILY_WORD.search(text):
+            if _is_dose_text(text):
                 dose_boxes.extend(chunk)
             elif STORAGE_BADGE_RE.search(text) and not CAUTION_BADGE_RE.search(text) and len(text) <= 15:
                 storage_parts.append(text)
@@ -632,7 +776,7 @@ def _build_card_block(card_boxes: list[Any], cat_parts: list[Any]) -> dict[str, 
         "분류": category,
         "효능": " ".join(effect_lines).strip() or None,
         "복용법": dose_text or None,
-        "필요시": bool(AS_NEEDED_WORD.search(dose_text)),
+        "필요시": _is_as_needed_instruction(dose_text),
         "보관": " ".join(storage_parts).strip() or None,
         "주의사항": " ".join(b.text for b in warning_boxes).strip() or None,
         "신뢰도": average_confidence(card_boxes),
@@ -664,9 +808,10 @@ def _parse_card_grid_guide_blocks(guide_boxes: list[Any]) -> list[dict[str, Any]
             max((b.cy for b in col_boxes if a.cy - 2.8 * a.h <= b.cy < a.cy - 0.35 * a.h), default=a.cy) - 0.6 * med_h
             for a, _ in col_cats
         ]
-        for idx, (_anchor, cat_parts) in enumerate(col_cats):
+        for idx, (anchor, cat_parts) in enumerate(col_cats):
             y_lo = card_tops[idx]
             y_hi = card_tops[idx + 1] if idx + 1 < len(card_tops) else float("inf")
+            y_hi = min(y_hi, anchor.cy + CARD_MAX_BELOW_ANCHOR * med_h)
             block = _build_card_block([b for b in col_boxes if y_lo <= b.cy < y_hi], cat_parts)
             if block is not None:
                 raw_cards.append((y_lo, col_idx, block))
@@ -706,6 +851,55 @@ def _name_match_score(guide_name: str | None, receipt_name: str | None) -> int:
     return 0
 
 
+def _merged_drug(g: dict[str, Any], r: dict[str, Any]) -> dict[str, Any]:
+    """1:1로 짝지은 복약안내 블록(g)과 영수증 약(r)을 약 한 줄로 합친다."""
+    g_name, r_name = g.get("명칭") or "", r.get("명칭") or ""
+    # 본명이 더 온전한('…'가 없거나 긴) 쪽 이름과 상자를 선택
+    g_clean, r_clean = _norm_drug_name(g_name), _norm_drug_name(r_name)
+    use_guide_name = (len(g_clean) > len(r_clean)) or (len(g_clean) == len(r_clean) and "…" not in g_name)
+    chosen_name = g_name if use_guide_name else r_name
+    chosen_name_pieces = (
+        (g.get("글자상자") or {}).get("명칭") if use_guide_name else (r.get("글자상자") or {}).get("명칭")
+    )
+
+    as_needed = bool(g.get("필요시"))
+    r_cells = dict(r.get("칸신뢰도") or {})
+    if not as_needed and _total_mismatch(r):
+        # 총투가 맞지 않으면 숫자 중 하나를 잘못 읽은 것이다. 어느 칸인지 몰라 세 칸 모두 확인 필요로 둔다.
+        for key in ("투약량", "횟수", "일수"):
+            r_cells[key] = _capped(r_cells.get(key), UNSURE_DOSE_CONFIDENCE)
+    confs = [c for c in (g.get("신뢰도"), r.get("신뢰도")) if isinstance(c, int | float)]
+    avg_conf = round(sum(confs) / len(confs), 2) if confs else None
+
+    return {
+        "명칭": chosen_name,
+        "성상": g.get("성상"),
+        "분류": g.get("분류"),
+        "효능": g.get("효능"),
+        "복용법": g.get("복용법"),
+        "1회용량": r.get("투약량"),
+        "단위": None,
+        "단위미인쇄": True,
+        "1일횟수": None if as_needed else r.get("횟수"),
+        "일수": r.get("일수"),
+        "필요시": as_needed,
+        "보관": g.get("보관"),
+        "주의사항": g.get("주의사항"),
+        "신뢰도": avg_conf,
+        "칸신뢰도": {
+            "1회용량": r_cells.get("투약량"),
+            "단위": None,
+            "1일횟수": None if as_needed else r_cells.get("횟수"),
+            "일수": r_cells.get("일수"),
+        },
+        "글자상자": {
+            "명칭": chosen_name_pieces or [],
+            "복용법": (g.get("글자상자") or {}).get("복용법") or [],
+            "주의사항": (g.get("글자상자") or {}).get("주의사항") or [],
+        },
+    }
+
+
 def merge_guide_and_receipt(
     guide_blocks: list[dict[str, Any]], receipt_items: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -740,53 +934,7 @@ def merge_guide_and_receipt(
     if len(mapping) != n:
         return []
 
-    merged: list[dict[str, Any]] = []
-    for r_idx, r in enumerate(receipt_items):
-        g = guide_blocks[mapping[r_idx]]
-        g_name, r_name = g.get("명칭") or "", r.get("명칭") or ""
-        # 본명이 더 온전한('…'가 없거나 긴) 쪽 이름과 상자를 선택
-        g_clean, r_clean = _norm_drug_name(g_name), _norm_drug_name(r_name)
-        use_guide_name = (len(g_clean) > len(r_clean)) or (len(g_clean) == len(r_clean) and "…" not in g_name)
-        chosen_name = g_name if use_guide_name else r_name
-        chosen_name_pieces = (
-            (g.get("글자상자") or {}).get("명칭") if use_guide_name else (r.get("글자상자") or {}).get("명칭")
-        )
-
-        as_needed = bool(g.get("필요시"))
-        r_cells = r.get("칸신뢰도") or {}
-        confs = [c for c in (g.get("신뢰도"), r.get("신뢰도")) if isinstance(c, int | float)]
-        avg_conf = round(sum(confs) / len(confs), 2) if confs else None
-
-        merged.append(
-            {
-                "명칭": chosen_name,
-                "성상": g.get("성상"),
-                "분류": g.get("분류"),
-                "효능": g.get("효능"),
-                "복용법": g.get("복용법"),
-                "1회용량": r.get("투약량"),
-                "단위": None,
-                "단위미인쇄": True,
-                "1일횟수": None if as_needed else r.get("횟수"),
-                "일수": r.get("일수"),
-                "필요시": as_needed,
-                "보관": g.get("보관"),
-                "주의사항": g.get("주의사항"),
-                "신뢰도": avg_conf,
-                "칸신뢰도": {
-                    "1회용량": r_cells.get("투약량"),
-                    "단위": None,
-                    "1일횟수": None if as_needed else r_cells.get("횟수"),
-                    "일수": r_cells.get("일수"),
-                },
-                "글자상자": {
-                    "명칭": chosen_name_pieces or [],
-                    "복용법": (g.get("글자상자") or {}).get("복용법") or [],
-                    "주의사항": (g.get("글자상자") or {}).get("주의사항") or [],
-                },
-            }
-        )
-    return merged
+    return [_merged_drug(guide_blocks[mapping[r_idx]], r) for r_idx, r in enumerate(receipt_items)]
 
 
 # ------------------------------------------------------------------ 5. 메타정보 추출 & 전체 진입점
@@ -881,5 +1029,5 @@ def parse_other_layout(boxes: list[Any]) -> dict[str, Any]:
         "약품": merged_drugs,
         "복용표시": taking_box(guide_rows),
         "영수증": receipt_info,
-        "인쇄된약이름": printed_drug_names([b.text for b in boxes]),
+        "인쇄된약이름": sorted(printed_drug_names(boxes)),
     }

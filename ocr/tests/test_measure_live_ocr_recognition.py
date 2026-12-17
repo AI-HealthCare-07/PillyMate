@@ -112,3 +112,51 @@ def test_failed_images_stay_in_denominator(tmp_path):
     summary = summarize([failed_call, failed_parse, ok_item], "all")
     assert summary["line_correct"] == {"correct": 1, "total": 5}
     assert summary["fields"]["medications.name"] == {"correct": 1, "total": 5}
+
+
+def test_all_failed_group_still_counts_field_denominators(tmp_path, capsys):
+    """묶음의 사진이 전부 CLOVA 호출에 실패해도 칸별 분모(0/N)와 약 한 줄 분모가 요약·출력에 남는다."""
+    import json
+    from unittest.mock import patch
+
+    from ocr import OcrError
+    from ocr.tools.measure_live_ocr_recognition import measure_image, print_summary, summarize
+
+    expected = {
+        "prescription_date": "2026-12-16",
+        "hospital_name": "테스트의원",
+        "diagnosis_extracted": None,
+        "medications": [
+            {
+                "name": "코푸시럽",
+                "insurance_code": None,
+                "dose_per_time": 5.0,
+                "unit": "mL",
+                "daily_count": 3,
+                "total_days": 3,
+                "max_daily_count": None,
+                "as_needed": False,
+                "usage": None,
+                "route": "ORAL",
+                "dosage_form": "SYRUP",
+            }
+        ],
+    }
+    exp_dir = tmp_path / "exp"
+    exp_dir.mkdir()
+    results = []
+    for stem in ("rx_01_photo", "rx_02_scan"):
+        img = tmp_path / f"{stem}.jpg"
+        img.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+        (exp_dir / f"{stem}.json").write_text(json.dumps(expected), encoding="utf-8")
+        with patch("ocr.tools.measure_live_ocr_recognition.request_clova_ocr", side_effect=OcrError("timeout")):
+            results.append(
+                measure_image(img, "PRESCRIPTION", credentials=None, save_fields_dir=None, expected_dir=exp_dir)
+            )
+
+    summary = summarize(results, "all")
+    assert summary["called"] == 0
+    assert summary["fields"]["medications.name"] == {"correct": 0, "total": 2}
+    assert summary["line_correct"] == {"correct": 0, "total": 2}
+    print_summary("all", summary)
+    assert "medications.name" in capsys.readouterr().out

@@ -18,6 +18,8 @@ TESTS_DIR = Path(__file__).resolve().parent
 RESP_DIR = TESTS_DIR / "clova_responses_bag_form_c"
 EXP_DIR = TESTS_DIR / "expected_results_bag_form_c"
 DEV_STEMS = ("bag6_02_scan", "bag6_05_photo", "bag6_08_scan", "bag6_17_photo")
+# 일수 칸이 비어 나오는 것을 알고 있는 (사진, 약 순서): bag6_02_scan 첫 약은 영수증 일수 숫자가 인식되지 않았다
+BLANK_TOTAL_DAYS = {("bag6_02_scan", 0)}
 
 
 def _load(stem: str):
@@ -37,10 +39,14 @@ def test_form_c_dev_images_match_expected_without_silent_errors(stem: str):
     assert len(result["medications"]) == len(expected["medications"])
     assert [w for w in classify_wrong(result, expected) if w.kind == "silent"] == []
 
-    for actual_med, exp_med in zip(result["medications"], expected["medications"], strict=True):
+    for idx, (actual_med, exp_med) in enumerate(zip(result["medications"], expected["medications"], strict=True)):
         assert actual_med["name"] == exp_med["name"]
         assert actual_med["dose_per_time"] == exp_med["dose_per_time"]
         assert actual_med["daily_count"] == exp_med["daily_count"]
+        if (stem, idx) in BLANK_TOTAL_DAYS:
+            assert actual_med["total_days"] is None  # 영수증 일수 칸을 CLOVA가 못 읽음 → 비워 둔다 (지어내지 않는다)
+        else:
+            assert actual_med["total_days"] == exp_med["total_days"]
         assert actual_med["max_daily_count"] == exp_med["max_daily_count"]
         assert actual_med["as_needed"] == exp_med["as_needed"]
         assert actual_med["dosage_form"] == exp_med["dosage_form"]

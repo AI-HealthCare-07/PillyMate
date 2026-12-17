@@ -215,6 +215,15 @@ def summarize(results, group):
     """group: 같은 묶음의 결과 목록 → 요약 dict."""
     called = [r for r in results if r["called"]]
     summary = {"images": len(results), "called": len(called)}
+    # 칸별 정답 분모는 호출·정리에 실패한 사진도 넣는다 (전부 실패한 묶음도 0/N으로 보이게)
+    fields = defaultdict(lambda: [0, 0])
+    for r in results:
+        for check in (r.get("pipeline") or {}).get("checks") or []:
+            fields[check["field"]][0] += check["ok"]
+            fields[check["field"]][1] += 1
+    summary["fields"] = {k: {"correct": c, "total": t} for k, (c, t) in fields.items()}
+    lines = [ok for r in results for ok in (r.get("pipeline") or {}).get("line_correct") or []]
+    summary["line_correct"] = {"correct": sum(lines), "total": len(lines)}
     if not called:
         return summary
     summary["latency_mean"] = statistics.mean(r["latency_seconds"] for r in called)
@@ -239,14 +248,6 @@ def summarize(results, group):
     summary["similarity_to_saved_min"] = min(sims) if sims else None
     parsed = [r for r in called if r["pipeline"]["parsed"]]
     summary["parsed"] = len(parsed)
-    fields = defaultdict(lambda: [0, 0])
-    for r in results:
-        for check in (r.get("pipeline") or {}).get("checks") or []:
-            fields[check["field"]][0] += check["ok"]
-            fields[check["field"]][1] += 1
-    summary["fields"] = {k: {"correct": c, "total": t} for k, (c, t) in fields.items()}
-    lines = [ok for r in results for ok in (r.get("pipeline") or {}).get("line_correct") or []]
-    summary["line_correct"] = {"correct": sum(lines), "total": len(lines)}
     summary["wrong_kinds"] = {
         k: sum(r["pipeline"]["wrong_kinds"][k] for r in parsed) for k in ("empty", "flagged", "silent")
     }
@@ -261,6 +262,10 @@ def summarize(results, group):
 def print_summary(name, s):
     print(f"\n[{name}] 사진 {s['images']}장 / 호출 성공 {s['called']} / 정리 성공 {s.get('parsed', 0)}")
     if not s["called"]:
+        for field, v in s.get("fields", {}).items():
+            print(f"  {field:28} {ratio(v['correct'], v['total'])}")
+        if s.get("line_correct", {}).get("total"):
+            print(f"  약 한 줄 전체 정답 {ratio(s['line_correct']['correct'], s['line_correct']['total'])}")
         return
     print(
         f"  응답 시간 평균 {s['latency_mean']:.2f}s (최대 {s['latency_max']:.2f}s), 상자 평균 {s['boxes_mean']:.0f}개"
