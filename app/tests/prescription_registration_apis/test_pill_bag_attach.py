@@ -170,6 +170,117 @@ def test_mismatch_only_when_both_documents_have_a_value():
     assert mismatched_fields(rx, other) == ["dose_per_time", "as_needed"]
 
 
+# ------------------------------------------------------------------ 커밋 2: 약봉투 하루 최대 횟수 채우기·불일치
+def test_bag_max_count_replaces_moved_value():
+    """처방전에서 1일 투여횟수를 옮긴 최대 횟수(3, 신뢰도 0.79)는 약봉투 값(4, 신뢰도 0.98)으로 채우고 스냅샷도 갱신한다."""
+    from app.services.ocr_snapshot import field_checks
+    from app.services.pill_bag_attach import _updated_snapshot, is_moved_max_daily_count
+
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79, "usage": 0.99},
+    }
+    med = Medication(
+        name="신비아시럽",
+        as_needed=True,
+        daily_count=None,
+        max_daily_count=3,
+        usage="발열 시 4시간 이상 간격",
+        ocr_value_snapshot=snapshot,
+    )
+    bag = {
+        "name": "신비아시럽",
+        "as_needed": True,
+        "max_daily_count": 4,
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.98},
+    }
+    assert is_moved_max_daily_count(med) is True
+    plan = fill_plan(med, bag)
+    assert plan["max_daily_count"] == 4
+    med.max_daily_count = plan["max_daily_count"]
+    med.ocr_value_snapshot = _updated_snapshot(med, bag, plan, "2026-12-16")
+    assert med.ocr_value_snapshot["max_daily_count"] == 4
+    assert med.ocr_value_snapshot["field_confidence"]["max_daily_count"] == 0.98
+    assert "max_daily_count" not in (field_checks(med)[0] or [])
+
+
+def test_printed_max_count_is_reported_not_replaced():
+    """처방전에 '1일 최대 3회'가 찍혔으면 신뢰도가 낮아도(0.7) 약봉투 값(2)으로 덮지 않고 불일치로 알린다."""
+    from app.services.pill_bag_attach import is_moved_max_daily_count
+
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "필요시 1일 최대 3회",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.7, "usage": 0.99},
+    }
+    med = Medication(
+        name="신비아시럽",
+        as_needed=True,
+        daily_count=None,
+        max_daily_count=3,
+        usage="필요시 1일 최대 3회",
+        ocr_value_snapshot=snapshot,
+    )
+    bag = {
+        "name": "신비아시럽",
+        "as_needed": True,
+        "max_daily_count": 2,
+        "field_confidence": {"max_daily_count": 0.99},
+    }
+    assert is_moved_max_daily_count(med) is False
+    assert "max_daily_count" not in fill_plan(med, bag)
+    assert "max_daily_count" in mismatched_fields({"as_needed": True, "max_daily_count": 3}, bag)
+
+
+def test_edited_max_count_is_not_replaced():
+    """보호자가 이미 4로 고친 최대 횟수는 옮긴 값으로 보지 않아 약봉투 값으로 덮지 않는다."""
+    from app.services.pill_bag_attach import is_moved_max_daily_count
+
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79},
+    }
+    med = Medication(
+        name="신비아시럽",
+        as_needed=True,
+        daily_count=None,
+        max_daily_count=4,
+        usage="발열 시 4시간 이상 간격",
+        ocr_value_snapshot=snapshot,
+    )
+    bag = {"name": "신비아시럽", "as_needed": True, "max_daily_count": 5}
+    assert is_moved_max_daily_count(med) is False
+    assert "max_daily_count" not in fill_plan(med, bag)
+
+
+def test_bag_without_max_count_keeps_moved_value():
+    """약봉투에 하루 최대 횟수가 없으면 처방전의 옮긴 값과 '확인 필요'가 그대로 남는다."""
+    from app.services.ocr_snapshot import field_checks
+
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79},
+    }
+    med = Medication(
+        name="신비아시럽",
+        as_needed=True,
+        daily_count=None,
+        max_daily_count=3,
+        usage="발열 시 4시간 이상 간격",
+        ocr_value_snapshot=snapshot,
+    )
+    bag = {"name": "신비아시럽", "as_needed": True, "max_daily_count": None}
+    assert "max_daily_count" not in fill_plan(med, bag)
+    assert "max_daily_count" in (field_checks(med)[0] or [])
+
+
 # ------------------------------------------------------------------ API
 async def _attach(headers: dict[str, str], prescription_id: int, bag_result: Any) -> Response:
     run_ocr = Mock(side_effect=bag_result) if isinstance(bag_result, Exception) else Mock(return_value=bag_result)

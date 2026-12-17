@@ -34,6 +34,7 @@ from tortoise.transactions import in_transaction
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
 from app.services.guide.merge import _norm_name
+from app.services.ocr_snapshot import field_checks
 from app.services.prescription_registration import (
     IMAGE_TYPE_MESSAGE,
     OCR_FAILED_MESSAGE,
@@ -46,6 +47,7 @@ from app.services.prescription_registration import (
 )
 from ocr import RETAKE, OcrError, OcrInputError, judge_ocr_confidence, run_ocr
 from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, forms_agree, parse_strength
+from ocr.ocr_result_formatter import find_max_daily_count
 
 MSG_NOT_PRESCRIPTION = "약봉투로 올린 처방에는 약봉투를 더할 수 없어요. 처방전으로 올린 처방에서 더해 주세요."
 MSG_NOT_OCR_DONE = "확인을 마친 처방에는 약봉투를 더할 수 없어요."
@@ -53,7 +55,7 @@ MSG_ALREADY = "이 처방에는 약봉투를 이미 더했어요."
 MSG_NO_MATCH = "약봉투의 약을 처방전에서 하나도 찾지 못했어요. 같은 처방으로 받은 약봉투인지 확인해 주세요."
 
 # 처방전·약봉투에서 함께 읽는 숫자 칸. 둘 다 있는데 다르면 보호자에게 알린다.
-COMPARED = ("dose_per_time", "daily_count", "total_days", "as_needed")
+COMPARED = ("dose_per_time", "daily_count", "total_days", "as_needed", "max_daily_count")
 # 처방전에서 비어 있으면 약봉투 값으로 채우는 칸
 FILLABLE = ("dose_per_time", "daily_count", "total_days", "max_daily_count", "usage")
 FIELD_LABELS = {
@@ -261,12 +263,26 @@ def _clean_bag_med(bag_med: dict[str, Any]) -> dict[str, Any]:
     return {**bag_med, **{k: _plain(cleaned.get(k)) for k in (*FILLABLE, "unit")}}
 
 
+def is_moved_max_daily_count(med: Medication) -> bool:
+    """처방전 용법에 '1일 최대 N회'가 없어 1일 투여횟수를 옮겨 놓은 값이고, 보호자가 아직 고치지 않았는지."""
+    if not getattr(med, "as_needed", False):
+        return False
+    low, _ = field_checks(med)
+    if "max_daily_count" not in (low or []):
+        return False
+    snapshot = med.ocr_value_snapshot if isinstance(med.ocr_value_snapshot, dict) else {}
+    return find_max_daily_count(snapshot.get("usage")) is None
+
+
 def fill_plan(med: Medication, bag_med: dict[str, Any]) -> dict[str, Any]:
-    """처방전에서 비어 있던 칸(과 짐작한 단위) 중 약봉투 값으로 채울 칸 {칸: 값}."""
+    """처방전에서 비어 있던 칸(과 옮긴 하루 최대 횟수·짐작한 단위) 중 약봉투 값으로 채울 칸 {칸: 값}."""
     bag = _clean_bag_med(bag_med)
     plan: dict[str, Any] = {}
     for key in FILLABLE:
-        if getattr(med, key) not in (None, "") or bag.get(key) in (None, ""):
+        if bag.get(key) in (None, ""):
+            continue
+        can_replace = key == "max_daily_count" and is_moved_max_daily_count(med)
+        if getattr(med, key) not in (None, "") and not can_replace:
             continue
         if key == "daily_count" and med.as_needed:
             continue  # 필요시 약은 하루 횟수 대신 하루 최대 횟수 (확정 규칙)
