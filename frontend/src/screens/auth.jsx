@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { TOKEN_KEY, clearToken, hasValidToken } from '../api/authSession.js';
 import { INVITE_PAGE_PATH, hasPendingInvite } from '../api/childShares.js';
 import { clearPrescriptionDraft } from './fe2Draft.js';
+import { Welcome } from '../components/auth/Welcome.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DateField } from '../components/ui/DateField.jsx';
@@ -16,6 +17,27 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VERIFICATION_REQUIRED_MESSAGE = '이메일 인증을 다시 해 주세요.';
 
 const API_URL = '/api/v1/auth';
+const HAS_LOGGED_IN = 'pillymate.hasLoggedIn';
+
+function shouldShowWelcome() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('reason') || params.has('kakao')) return false;
+  try {
+    return !hasPendingInvite() && localStorage.getItem(HAS_LOGGED_IN) !== '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberLogin() {
+  try {
+    localStorage.setItem(HAS_LOGGED_IN, '1');
+  } catch {
+    // 기기에 로그인한 적이 있다는 표시를 남기지 못해도 로그인은 이어 가요.
+  }
+}
+
+const startKakao = () => window.location.assign(`${API_URL}/kakao/start`);
 
 /** 오늘 날짜 'YYYY-MM-DD'(기기 시간 기준) — 생년월일 달력의 마지막 날 */
 function todayText() {
@@ -27,6 +49,7 @@ function todayText() {
 export function LoginScreen({ go }) {
 
   // 1. 화면 상태 관리
+  const [showWelcome, setShowWelcome] = useState(shouldShowWelcome);
   const [isSignup, setIsSignup] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -72,8 +95,9 @@ export function LoginScreen({ go }) {
 
         if (data.status === 'authenticated' && data.access_token) {
           sessionStorage.setItem(TOKEN_KEY, data.access_token);
+          rememberLogin();
           clearPrescriptionDraft();
-          window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/children');
+          window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/home');
         } else if (data.status === 'signup_required') {
           setKakaoMode('choose');
         } else {
@@ -446,12 +470,13 @@ export function LoginScreen({ go }) {
         }
 
         sessionStorage.setItem(TOKEN_KEY, data.access_token);
+        rememberLogin();
 
         // 이전 계정(또는 만료 전)의 화면 메모리 — 처방 올리기 사진·병명, 아이 목록, 기록 캐시 — 가
-        // 새 계정에 보이지 않도록, 임시 데이터를 지우고 앱을 새로 불러와 아이 화면으로 가요.
+        // 새 계정에 보이지 않도록, 임시 데이터를 지우고 앱을 새로 불러와 홈으로 가요.
         clearPrescriptionDraft();
         // 부보호자 초대 링크를 열고 로그인하러 왔으면 초대 화면으로 돌아가요(토큰은 그 화면이 이 탭에 저장해 둠).
-        window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/children');
+        window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/home');
       }
 
     } catch (err) {
@@ -501,9 +526,7 @@ export function LoginScreen({ go }) {
         <button
           type="button"
           disabled={loading || verifyBusy}
-          onClick={() => {
-            window.location.assign(`${API_URL}/kakao/start`);
-          }}
+          onClick={startKakao}
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-16 font-semibold disabled:opacity-50"
           style={{ backgroundColor: '#FEE500', color: '#191919' }}
         >
@@ -546,6 +569,19 @@ export function LoginScreen({ go }) {
           </Button>
         )}
       </>
+    );
+  }
+
+  if (showWelcome) {
+    return (
+      <Welcome
+        onEmail={() => {
+          setShowWelcome(false);
+          changeMode();
+        }}
+        onKakao={startKakao}
+        onLogin={() => setShowWelcome(false)}
+      />
     );
   }
 
