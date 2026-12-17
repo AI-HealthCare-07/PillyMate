@@ -744,6 +744,7 @@ _DECAY_OTHER = 2.0
 _SAME_TOPIC = 4.5  # 이미 담은 종류의 반응(간·피부 등)만 다시 말하면 뺀다
 _NEW_TOPIC = 2.5  # 아직 조치를 담지 않은 종류의 반응을 먼저 담는다
 MIN_VALUE = 2.0
+_DIRECTIVE_KINDS = ("사용 주의", "보관·취급")
 NO_LIMIT = 10**6
 _NEXT_HEADING = re.compile(r"\s\d{1,2}\.\s[^.]{5,60}말\s?것\.?\s?:?$")  # 마지막 금기 뒤에 붙은 다음 항목 제목
 TIGHT_CHARS = 45  # 있던 안전 문장을 다 담을 때까지 효능·흔한 부작용이 먼저 차지하는 자리
@@ -820,6 +821,10 @@ class _Picker:
     def worth(self, u: Unit) -> float:
         v = u.value - _DECAY.get(u.kind, _DECAY_OTHER) * self.count.get(u.kind, 0)
         if u.kind == "금기" or not u.topics:
+            return v
+        if u.kind in _DIRECTIVE_KINDS and _DONT.search(u.text):
+            # '용기 끝이 눈에 닿지 않도록 한다'는 반응이 아니라 사용 지시다. '눈' 낱말로 '눈·귀' 반응을 이미 담았다고 깎으면
+            # 자리가 남아도 빠졌다 (H3 점안액). 같은 반응 되풀이 감점은 반응을 말하는 문장에만 쓴다
             return v
         if u.kind == "즉시 조치":  # 경고에서 이름만 나온 반응은 조치를 말한 것이 아니다
             return v + _NEW_TOPIC if u.topics - self.acted else v - _SAME_TOPIC

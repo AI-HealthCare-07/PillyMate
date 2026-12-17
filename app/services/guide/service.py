@@ -655,12 +655,127 @@ FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]]
     (("계량",), ("계량",), frozenset()),  # 계량컵·계량스푼·계량 도구
     (("흔들어", "흔든", "흔들지"), ("흔들", "흔든"), frozenset()),
     (("닿지 않",), ("닿지",), frozenset({"점안액"})),  # 안약의 '용기 끝이 눈에 닿지 않게'만 기본 요령
-    (("눌러", "누르"), ("눌러", "누르", "누른"), frozenset()),  # 귀약을 넣고 귀 입구 누르기 등
+    (
+        ("눌러", "누르"),
+        ("눌러", "누르", "누른", "압박", "누점"),
+        frozenset(),
+    ),  # 귀약을 넣고 귀 입구 누르기, 눈구석(누낭) 누르기 등
     (("당겨", "당기"), ("당겨", "당기"), frozenset()),  # 귓바퀴 당기기
     (("기울", "옆으로 눕", "눕혀", "누워", "위로 향하게"), ("기울", "눕", "누워", "향하게"), frozenset()),
     # '먹인 뒤 바로 눕히지 말고 앉혀 두세요' (안약을 넣을 때 눕히는 자세는 아님)
     (("눕히지", "눕히기보다", "눕지", "앉아 있", "앉혀"), ("눕", "누워", "앉"), frozenset()),
 ]
+
+
+# 허가 원문 문장이 말하는 투여 경로. 요령 낱말이 같아도 다른 경로의 문장('점안시 용기 입구가 닿지 않도록')은 먹는 약의 근거가 아니다.
+# 주사는 집에서 하는 투여가 아니라 어느 카드의 근거도 되지 않는다
+_TIP_ROUTES = (
+    ("주사", re.compile(r"주사|정맥|근육\s?내|피하|점적\s?주입|수액")),
+    ("눈", re.compile(r"점안|안연고|결막|눈에\s?(?:넣|바르)")),
+    ("귀", re.compile(r"점이|귀에\s?넣|외이도")),
+    ("코", re.compile(r"비강|코에\s?(?:넣|뿌)|분무")),
+    ("피부", re.compile(r"바르|도포|피부에|붙이")),
+    ("먹는", re.compile(r"복용|경구|먹|마시|삼키|내복")),
+)
+_TIP_NEG = re.compile(r"지\s?(?:않|말|마)|서는\s?안|면\s?안|금지|금한다")
+# 언제 하는 일인가: '사용 전 흔들어'와 '사용 후 흔들어'는 같은 근거가 아니다
+_TIP_TIME = re.compile(
+    r"(?:사용|복용|투여|먹이기|넣기|바르기|점안|투약)\s?(전|후)|(?:먹인|넣은|바른|사용한|복용한|점안한)\s?(?:뒤|후)"
+)
+
+
+_TIP_STORE = re.compile(r"보관|보존")
+# 언제 하는지 말하는 말: 이 말이 든 절만 빠지면 남은 절은 때를 잃는다 ('먹은 뒤 바로 눕히지 말고 잠시 앉아 있게' → '잠시 앉아 있게')
+_TIP_ANCHOR = re.compile(
+    r"(?:먹인|먹은|넣은|바른|붙인|사용한|복용한|점안한)\s?(?:뒤|후)|(?:사용|복용|투여|먹이기|넣기|바르기|점안|투약)\s?(?:전|후)"
+)
+# 무엇에 닿거나 무엇을 누르는가: '손이 닿지 않는 곳'과 '눈 및 점막에 닿지 않게'는 같은 요령이 아니다
+_TIP_TARGETS = (
+    ("눈", re.compile(r"눈(?!물주머니)|안구|결막|속눈썹|안각|누낭|누점|눈물주머니")),
+    ("손", re.compile(r"손(?!가락으로)|손이")),
+    ("얼굴", re.compile(r"얼굴|안면")),
+    ("입·점막", re.compile(r"점막|입\s|입안|구강")),
+    ("상처·피부", re.compile(r"상처|피부|환부")),
+    ("귀·코", re.compile(r"귀|외이도|코|비강")),
+)
+
+
+# 무엇을 누르는가: 허가 원문은 눈 안쪽 구석(누낭·눈물주머니)을 누르라 하고, 눈(눈알)을 누르라 하지 않는다
+_PRESS_VERB = re.compile(r"눌러|누르|누른|압박")
+_OBJECT = re.compile(r"([가-힣]+?)(?:부를|을|를)(?![가-힣])")
+_CORNER = re.compile(r"구석|모서리|머리|안각|누낭|누점|눈물주머니|콧등|코\s?쪽")
+
+
+def _press_objects(text: str) -> set[str]:
+    """누르는 말마다 바로 앞의 목적어 하나 ('눈을 감고 눈물주머니를 압박' → 눈물주머니)."""
+    out = set()
+    for v in _PRESS_VERB.finditer(text):
+        objs = _OBJECT.findall(text[: v.start()])
+        if objs:
+            out.add("눈구석" if _CORNER.search(objs[-1]) else objs[-1])
+    return out
+
+
+def _tip_targets(text: str) -> set[str]:
+    return {name for name, rx in _TIP_TARGETS if rx.search(text)}
+
+
+_TIP_KEEP = re.compile(r"보관|두고|두어|둬|두세요|놓")
+
+# LLM이 한글 낱말 자리에 섞어 쓴 한자('눈头')는 원문에 없는 글자다. 읽는 소리로 바꿔도 뜻이 되지 않아('눈두') 기계로 고칠 수 없으므로
+# 아래 새 근거 확인으로 살리지 않고 전과 같은 낱말 대조로만 판단한다. 허가 원문이 함께 적은 한자('어린선(魚鱗癬)')는 원문 글자라 해당 없다
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+
+
+def _foreign_han(text: str, official: str) -> bool:
+    return any(ch not in official for ch in _HAN.findall(text))
+
+
+def _card_route(form: Any, route: Any, name: Any = "") -> str:
+    # 제형 칸이 '연고'뿐이어도 품목명이 '안연고'·'점안겔'이면 눈에 쓰는 약이다
+    f = f"{form or ''} {re.sub(r'[(（].*', '', str(name or ''))}"
+    if re.search(r"점안|안연고|눈", f):
+        return "눈"
+    if re.search(r"점이|귀", f):
+        return "귀"
+    if re.search(r"점비|비강|코", f):
+        return "코"
+    return "피부" if re.search(r"외용|EXTERNAL|연고|크림|로션|겔|패취|패치", f + str(route or "")) else "먹는"
+
+
+def _tip_times(text: str) -> set[str]:
+    return {"전" if m.group(1) == "전" else "후" for m in _TIP_TIME.finditer(text)}
+
+
+def _permit_tip_support(clause: str, proof: tuple[str, ...], permit: str, card_route: str) -> bool | None:
+    """허가 원문 한 문장이 이 요령을 같은 뜻으로 말하는가: 같은 요령 낱말, 같은 긍정·부정(흔들어 ↔ 흔들지 말 것),
+    같은 때(사용 전 ↔ 사용 후), 이 약의 경로와 맞는 문장. 참고자료(800자)에 문장이 빠지거나 '투여한다'를 '먹여요'로
+    바꿔 써서 낱말 대조(sentence_guard.grounded)가 맞지 않아도 원문 근거가 있으면 남기기 위함이다.
+    True: 같은 뜻 문장이 있다 · False: 같은 요령 낱말은 있지만 뜻이 다르다(반대·다른 경로·다른 때·보관) · None: 낱말이 없다."""
+    neg = bool(_TIP_NEG.search(clause))
+    times = _tip_times(clause)
+    seen = False
+    for s in re.split(r"(?<=[다요])\.\s*|\.\s+|\n|\s(?=\d{1,2}\)\s)", permit):  # '…주세요.'·'보관: 실온.'도 문장 끝
+        if not any(e in s for e in proof):
+            continue
+        seen = True
+        if bool(_TIP_NEG.search(s)) != neg:
+            continue
+        if bool(_TIP_STORE.search(s)) != bool(_TIP_KEEP.search(clause)):
+            # 보관 문장('손이 닿지 않는 곳에 보관')은 두는 곳 안내의 근거이고, 두는 곳 안내('닿지 않게 두고')는
+            # 붙이는 곳·먹이는 곳 문장('손이 닿지 않는 부위에 붙인다')을 근거로 삼지 않는다
+            continue  # '손이 닿지 않는 곳에 보관한다'는 보관 문장이라 '손이 닿지 않는 곳에서 먹여요'의 근거가 아니다
+        routes = {name for name, rx in _TIP_ROUTES if rx.search(s)}
+        if "주사" in routes or (routes and card_route not in routes):
+            continue
+        if times and _tip_times(s) and not times & _tip_times(s):
+            continue
+        if _tip_targets(clause) and _tip_targets(s) and not _tip_targets(clause) & _tip_targets(s):
+            continue
+        if _press_objects(clause) and _press_objects(s) and not _press_objects(clause) & _press_objects(s):
+            continue
+        return True
+    return False if seen else None
 
 
 def drop_unsupported_form_tips(
@@ -678,15 +793,52 @@ def drop_unsupported_form_tips(
         permit = " ".join(v for k, v in permit_sections(by_id.get(mid, {})).items() if k != "_seq" and v)
         official = f"{evidence} {permit}"
         form = card.get("dosage_form")
+        route = _card_route(form, by_id.get(mid, {}).get("route"), by_id.get(mid, {}).get("name"))
 
-        def unsupported(s: str, evidence: str = evidence, permit: str = permit, form: Any = form) -> bool:
-            return any(
-                any(w in s for w in words) and not any(e in evidence for e in proof) and form not in forms
+        def unsupported(
+            s: str,
+            evidence: str = evidence,
+            permit: str = permit,
+            official: str = official,
+            form: Any = form,
+            route: str = route,
+        ) -> bool:
+            if _foreign_han(s, official):  # 원문에 없는 한자가 든 문장: 새 근거 확인 전 규칙 그대로
+                return any(
+                    any(w in s for w in words) and not any(e in evidence for e in proof) and form not in forms
+                    for words, proof, forms in FORM_TIP_EVIDENCE
+                ) and not sg.grounded(s, permit)
+            # 참고자료·약국 안내·허가 원문 어디든 같은 뜻 문장이 있으면 근거가 있다. 같은 요령 낱말이 반대 뜻
+            # ('흔들지 않는다')이나 다른 경로·때·보관 문장에만 있으면 낱말 대조(grounded)로 살리지 않는다
+            verdicts = [
+                (_permit_tip_support(s, proof, evidence, route), _permit_tip_support(s, proof, permit, route))
                 for words, proof, forms in FORM_TIP_EVIDENCE
-            ) and not sg.grounded(s, permit)
+                # 점안액에 근거 없이 허용하던 요령('용기 끝이 닿지 않게')은 같은 경로인 안연고·점안겔에도 허용한다
+                if any(w in s for w in words) and form not in forms and not (route == "눈" and "점안액" in forms)
+            ]
+            if all(True in v for v in verdicts):
+                return False
+            return any(False in v and True not in v for v in verdicts) or not sg.grounded(s, permit)
 
         # 근거 없는 요령이 든 절만 뺀다. 같은 문장에 이어 쓴 공식 안내('물을 충분히 마시고')는 남긴다 (sentence_guard)
-        kept = [x for s in card.get("how_to_give") or [] if (x := sg.keep_clauses(s, unsupported, official))]
+        def backed(p: str, permit: str = permit, official: str = official, route: str = route) -> bool:
+            hits = [proof for words, proof, _forms in FORM_TIP_EVIDENCE if any(w in p for w in words)]
+            return (
+                bool(hits)
+                and not _foreign_han(p, official)
+                and all(_permit_tip_support(p, proof, permit, route) is True for proof in hits)
+            )
+
+        def keep(s: str, unsupported: Any = unsupported, official: str = official, backed: Any = backed) -> str:
+            x = sg.keep_clauses(s, unsupported, official, backed)
+            if not x or x == s or _TIP_ANCHOR.search(x):
+                return x
+            # 빠진 절의 '먹은 뒤'가 남은 절보다 앞에 있으면 남은 절도 그때의 일이었다: 때를 잃은 절은 남기지 않는다
+            head = x.split(",")[0][:6]
+            at = s.find(head) if head else -1
+            return "" if any(m.start() < at for m in _TIP_ANCHOR.finditer(s)) else x
+
+        kept = [x for s in card.get("how_to_give") or [] if (x := keep(s))]
         if kept:
             card["how_to_give"] = kept
     return guide
