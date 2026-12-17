@@ -151,6 +151,39 @@ def test_combination_reason_alone_keeps_full_sentence():
     assert _final(cn.REASON_CHECK) == cn.REASON_CHECK
 
 
+# 44자가 넘는 LLM 질문과 병용 금기 이유가 함께 있으면, 예전에는 LLM 질문만 남고 코드가 찾은 금기가 사라졌다
+LONG_ASK = (
+    "이 약을 먹이는 동안 아이가 평소와 다르게 졸려 하거나 기운이 없으면 어떻게 해야 하는지 약사에게 확인해 주세요."
+)
+
+
+@pytest.mark.parametrize("n", [44, 52, 60, len(LONG_ASK)])
+@pytest.mark.parametrize(
+    ("code", "kept"),
+    [
+        (cn.REASON, "병용 금기"),
+        (cn.REASON_DUR, "병용 금기(DUR)"),
+        (cn.REASON_DUR_CONDITION, "병용 조건(DUR)"),
+        (cn.REASON_CHECK, "함께 먹는 약"),
+    ],
+)
+@pytest.mark.parametrize("llm_first", [True, False])
+def test_code_reason_is_not_dropped_for_long_llm_question(n, code, kept, llm_first):
+    ask = LONG_ASK[:n]
+    reason = _final(ask, code) if llm_first else _final(code, ask)
+    assert len(reason) <= pr.REASON_MAX
+    assert code in reason or kept in reason  # 코드가 찾은 이유는 긴 문장이든 짧은 근거든 남는다
+
+
+def test_long_llm_question_is_kept_with_short_code_reason_when_it_fits():
+    reason = _final(LONG_ASK[:52], cn.REASON)
+    assert reason == f"{pr.CONFIRMED}: 병용 금기 / {LONG_ASK[:52]}"
+
+
+def test_llm_question_is_dropped_before_code_reason_when_nothing_fits():
+    assert _final(LONG_ASK, cn.REASON) == cn.REASON
+
+
 def test_combination_check_reason_is_needs_check_not_taboo():
     item = pr.classify(cn.REASON_CHECK)
     assert (item.kind, item.status) == ("combination", pr.NEEDS_CHECK)

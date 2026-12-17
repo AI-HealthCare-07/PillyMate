@@ -126,11 +126,18 @@ def _how_fallback(c: dict[str, Any], med: dict[str, Any]) -> str:
 def skip_guard(guide: dict[str, Any], meds: dict[int, dict[str, Any]]) -> None:
     for c in guide.get("medications") or []:
         med = meds.get(c.get("medication_id")) or {}
+        # 코드가 만든 금기 목록 문장('다음 경우에는 이 약을 먹이지 마세요: …정상범위 상한치의 2배…')은
+        # 먹이는 양 안내가 아니라 금지 목록이라 두 배·건너뛰기 규칙을 적용하지 않는다
+        taboo = tn.code_taboo_sentences(c.get("cautions") or [])
         as_needed = bool(med.get("as_needed"))  # 필요할 때 먹는 약의 '열이 없으면 먹이지 않아도 돼요'는 그대로
         for fld in ("how_to_give", "cautions"):
             items, out = c.get(fld) or [], []
             for it in items:
-                keep = [s for s in _sentences(it) if not _double_advice(s) and (as_needed or not _skip_advice(s))]
+                keep = [
+                    s
+                    for s in _sentences(it)
+                    if s in taboo or (not _double_advice(s) and (as_needed or not _skip_advice(s)))
+                ]
                 if keep:
                     out.append(" ".join(keep))
             if out != items:
