@@ -232,12 +232,14 @@ def numeric_cell(boxes, column, left, right):
     return None, None, None
 
 
+# OCR은 '투'를 '두'로 자주 읽는다('두여량', '두여횟수'). 머리글을 못 찾으면 약 표 전체를 놓치므로 둘 다 받는다.
+DOSE_WORD = r"(?:[투두](?:약|여)|복용)"
 HEADER_PATTERNS = {
-    "1회투약량": re.compile(r"(?:1회)?(?:투약|투여|복용)량"),
-    "1일투여횟수": re.compile(r"(?:1일)?(?:투약|투여|복용)?횟수"),
-    "총투약일수": re.compile(r"(?:총)?(?:투약|투여|복용)?일수"),
+    "1회투약량": re.compile(rf"(?:1회)?{DOSE_WORD}량"),
+    "1일투여횟수": re.compile(rf"(?:1일)?{DOSE_WORD}?횟수"),
+    "총투약일수": re.compile(rf"(?:총)?{DOSE_WORD}?일수"),
     "구분": re.compile(r"(?:본인부담률?)?구분(?:기호|코드)"),
-    "총량": re.compile(r"총(?:투약|투여)?량"),
+    "총량": re.compile(r"총(?:[투두](?:약|여))?량"),
 }
 
 

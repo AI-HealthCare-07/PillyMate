@@ -1,9 +1,9 @@
-"""few-shot 좋은 답 예시 (실험용). 서비스 가이드(POST /guide)는 쓰지 않는다.
+"""few-shot 좋은 답 예시. 서비스 가이드(POST /guide)는 config.GUIDE_FEW_SHOT_ENABLED(기본 켬)면 붙인다 (service._service_llm).
 
 - 예시 파일: app/resources/guide/few_shot/ex*.json. 하나가 예시 1개로, case(처방 입력, evals/guide/cases.json과 같은 모양)와
   answer(submit_guide 답, LLMGuideOutput 모양)가 들어 있다.
-- 쓰는 곳: 평가(evals/guide/run.py --few-shot)와 로컬 전용 비교 API(POST /prescriptions/{id}/guide-compare/few-shot).
-  도커 이미지에는 app/만 들어가서, 비교 API가 읽을 수 있게 예시를 app/resources에 둔다.
+- 쓰는 곳: 서비스 가이드, 평가(evals/guide/run.py --few-shot), 로컬 전용 비교 API(POST /prescriptions/{id}/guide-compare/few-shot).
+  도커 이미지에는 app/만 들어가서, 서비스가 읽을 수 있게 예시를 app/resources에 둔다.
 - 예시의 LLM 입력은 저장하지 않고 실제 서비스 입구 generate_guide()로 그때그때 만든다.
   그래서 build_context·약 정보가 바뀌어도 예시 입력이 서비스와 어긋나지 않는다.
 - 평가 사례에 나오는 약은 예시에 쓰지 않는다. 예시 문장을 그대로 옮겨 점수가 부풀지 않게 하기 위해서다

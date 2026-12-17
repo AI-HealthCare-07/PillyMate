@@ -49,7 +49,7 @@
       "unit": "개",
       "daily_count": null,
       "total_days": 2,
-      "max_daily_count": null,
+      "max_daily_count": 2,
       "as_needed": true,
       "usage": "필요시 (1)개씩복용(사용)하세요",
       "route": "EXTERNAL",
