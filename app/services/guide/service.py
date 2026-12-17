@@ -466,6 +466,23 @@ def disease_groups_for(prescription: dict[str, Any]) -> list[str]:
     return decide_group(prescription).groups
 
 
+def _service_llm(call_haiku: CallLLM) -> CallLLM:
+    """서비스 가이드의 LLM 부르기: GUIDE_FEW_SHOT_ENABLED면 시스템 프롬프트 뒤에 좋은 답 예시를 붙인다.
+
+    call_llm을 넘기는 곳(평가 run.py, few-shot 비교 API, 테스트)은 예시를 붙일지 스스로 정하므로 여기를 지나지 않는다.
+    """
+    from app.core import config
+    from app.services.guide.few_shot import with_examples
+
+    if not config.GUIDE_FEW_SHOT_ENABLED:
+        return call_haiku
+
+    def call(system: str, user: str) -> dict[str, Any]:
+        return call_haiku(with_examples(system), user)
+
+    return call
+
+
 def generate_guide(
     child: dict[str, Any],
     prescription: dict[str, Any],
@@ -496,7 +513,7 @@ def generate_guide(
     if call_llm is None:
         from app.services.guide.llm_client import LLM_LABEL, call_haiku  # 키가 필요할 때만 불러온다
 
-        call_llm, llm_label = call_haiku, LLM_LABEL
+        call_llm, llm_label = _service_llm(call_haiku), LLM_LABEL
     # 코드가 켜는 약사 확인 (prescriptions.guide_inputs가 채운 칸):
     # 처방전에 더한 약봉투와 확정 값이 다름(pill_bag_mismatch), 약봉투 보관 칸과 주의 칸이 냉장을 반대로 말함(pharmacy_storage_conflict)
     # 약봉투 보관 칸이 처방 제품의 허가 보관 조건과 반대일 때도 같은 이유로 켠다 (permit_storage, 약봉투 주의 칸과 충돌이 없을 때만)

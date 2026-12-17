@@ -497,7 +497,7 @@ class PrescriptionService:
 
     # ------------------------------------------------------------------ 12. few-shot 예시 전후 가이드 비교 (로컬 전용)
     async def compare_few_shot(self, prescription_id: int, guardian_id: int) -> dict[str, Any]:
-        """같은 처방 입력으로 generate_guide()를 두 번 부른다: 예시 없음(서비스 그대로)과 좋은 답 예시를 붙인 것.
+        """같은 처방 입력으로 generate_guide()를 두 번 부른다: 예시 없음과 좋은 답 예시를 붙인 것 (서비스는 GUIDE_FEW_SHOT_ENABLED면 예시를 붙인다).
 
         가이드 저장·처방 상태 변경은 하지 않는다. Haiku를 2번 부른다 (평가 evals/guide/run.py --few-shot과 같은 방식).
         """

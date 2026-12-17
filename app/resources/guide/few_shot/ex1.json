@@ -43,7 +43,7 @@
     "daily_count": null,
     "total_days": 3,
     "as_needed": true,
-    "max_daily_count": null,
+    "max_daily_count": 4,
     "usage": "열날 때 4mL씩, 4~6시간 간격"
    }
   ]
@@ -90,8 +90,8 @@
      "구토"
     ],
     "storage": "빛을 피해 상온(15~25℃)에 보관하고, 어린이 손이 닿지 않게 둬요.",
-    "pharmacist_check_needed": true,
-    "pharmacist_check_reason": "하루 최대 몇 번까지 먹여도 되는지 약사에게 물어봐 주세요."
+    "pharmacist_check_needed": false,
+    "pharmacist_check_reason": null
    }
   ],
   "home_care_picks": [
