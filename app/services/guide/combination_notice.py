@@ -96,9 +96,10 @@ _GROUP = re.compile(r"기타\s*[:：]\s|[가-힣]+(?:(?:,| 및)\s[가-힣]+)*(?:
 
 
 def _spellings(name: str) -> set[str]:
-    """허가 원문과 성분 표의 표기 차이: '피모지드'·'피모짓', '메칠'·'메틸'."""
+    """허가 원문과 성분 표의 표기 차이: '피모지드'·'피모짓', '메칠'·'메틸', '사이클로'·'시클로'(cyclo-)."""
     out = {name, pi._final_d_to_s(name)}
-    return out | {n.replace("메틸", "메칠") for n in out} | {n.replace("메칠", "메틸") for n in out}
+    out |= {n.replace("메틸", "메칠") for n in out} | {n.replace("메칠", "메틸") for n in out}
+    return out | {n.replace("사이클로", "시클로") for n in out} | {n.replace("시클로", "사이클로") for n in out}
 
 
 def _ingredients(med: dict[str, Any]) -> set[str]:

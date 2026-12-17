@@ -48,10 +48,12 @@ import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
 from ocr.bag_guide_receipt_comparison import receipt_mismatched_fields
+from ocr.bag_missing_drug_check import missing_drug_names
 from ocr.drug_name_spelling_correction import correct_drug_name, format_strength, official_forms_of
 from ocr.medicine_bag_parser import needs_dose_check
 from ocr.ocr_confidence_policy import (
     CORRECTED_NAME_CONFIDENCE,
+    MISSING_DRUG_CONFIDENCE,
     RECEIPT_MISMATCH_CONFIDENCE,
     RECEIPT_TABLE_CONFIDENCE,
     TOTAL_AMOUNT_MISMATCH_CONFIDENCE,
@@ -118,9 +120,12 @@ SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*(?:이\s*)?찰\s*때")
 # 낱말 목록 대신 꼴로 본다: '가려울 때'·'속쓰릴 때'처럼 받침 ㄹ로 끝나는 말 + '때', '복통시'처럼 낱말 + '시'.
 # '즉시'(식후 즉시)·'취침 시'처럼 먹는 때를 뜻하는 '~시'는 뺀다. '잘 때'는 자기 전이라 뺀다.
 WHEN_PATTERN = re.compile(r"([가-힣])\s*때")
-CONDITION_SI_PATTERN = re.compile(r"([가-힣]+)\s*시(?![가-힣])")
-TIMING_BEFORE_SI = re.compile(r"(?:즉|취침|식사|기상|아침|점심|저녁|등원|등교|하원|하교|외출|필요)$")
-TIMING_BEFORE_TTAE = ("잘",)
+CONDITION_SI_PATTERN = re.compile(r"([가-힣]+)\s*시(?:에만|에|만)?(?![가-힣])")
+USAGE_ACTION_WORDS = r"복용|사용|투여|투약|흡입|분사|점안|도포|보관|개봉"
+TIMING_BEFORE_SI = re.compile(
+    rf"(?:^(?:지|동|잠|일|표)$|(?:즉|취침|수면|공복|식사|기상|아침|점심|저녁|등원|등교|하원|하교|외출|필요|{USAGE_ACTION_WORDS})$)"
+)
+TIMING_BEFORE_TTAE = re.compile(rf"(?:잘|먹을|(?:외출|식사|{USAGE_ACTION_WORDS})(?:할|하실))$")
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
 # 필요시 약의 복용 간격: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격' → 적힌 가장 짧은 간격.
 # 필요시 약의 복용 간격 문구: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격'.
@@ -344,7 +349,7 @@ def has_condition_expression(usage):
     text = SHORT_OF_BREATH_PATTERN.sub(" ", usage or "")
     for found in WHEN_PATTERN.finditer(text):
         word = re.split(r"[\s,·()]", text[: found.end(1)])[-1]
-        if has_rieul_final(found.group(1)) and word not in TIMING_BEFORE_TTAE:
+        if has_rieul_final(found.group(1)) and not TIMING_BEFORE_TTAE.search(word):
             return True
     return any(not TIMING_BEFORE_SI.search(found.group(1)) for found in CONDITION_SI_PATTERN.finditer(text))
 
@@ -565,6 +570,18 @@ def format_prescription_result(parsed):
     }
 
 
+def as_needed_confidence(dose_pieces, warning_pieces):
+    """'필요시' 또는 공백/2상자로 나뉜 '필요 시' 글자의 신뢰도 최솟값."""
+    direct = text_confidence(dose_pieces, "필요시")
+    if direct is not None:
+        return direct
+    for src_pieces in (dose_pieces, warning_pieces):
+        found = re.search(r"필요\s*시", " ".join(t for t, _ in src_pieces))
+        if found:
+            return span_confidence(src_pieces, *found.span(), skip_symbols=True)
+    return None
+
+
 def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
     """약봉투 오른쪽 '복약안내' 표의 약 한 줄. mismatched: 영수증과 숫자가 다른 칸 (receipt_mismatched_fields)."""
     name = drug.get("명칭")
@@ -586,7 +603,7 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         usage_confidences.append(text_confidence(dose_pieces, "적당량"))
     if as_needed:
         usage_parts.append("필요시")
-        usage_confidences.append(text_confidence(dose_pieces, "필요시"))
+        usage_confidences.append(as_needed_confidence(dose_pieces, warning_pieces))
         # 가이드는 용법 글자에서 복용 간격을 읽는다(merge.interval_hours). 약봉투에 인쇄된 간격 문구를 그대로 용법에 남겨 둔다.
         # 샘플 약봉투는 '간격 4시간'이 주의사항 칸에 있어서 복용법과 주의사항을 본다. 효능 칸은 보지 않는다.
         interval = find_interval_text(drug.get("복용법"), drug.get("주의사항"))
@@ -608,7 +625,12 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         "usage": min(known_usage_confidences) if known_usage_confidences else None,
         "max_daily_count": max_daily_count_confidence(dose_pieces, warning_pieces),
     }
+    unit_and_source = unit_and_source_of(drug.get("단위"), form_name, dosage_form)
     if needs_dose_check(drug.get("복용법")):
+        read_confidence["dose_per_time"] = capped_confidence(read_confidence["dose_per_time"], UNSURE_DOSE_CONFIDENCE)
+    # 단위가 안 찍힌 분리형 약봉투의 세립(POWDER)·건조시럽(DRY_SYRUP)은 g/포/mL가 혼재한다.
+    # 프론트 guessDoseUnit과의 정합을 위해 제형 짐작(inferred)은 유지하되, 카드에 '복용량 확인' 경고도 띄운다.
+    if drug.get("단위미인쇄") and unit_and_source[1] != READ and dosage_form in ("POWDER", "DRY_SYRUP"):
         read_confidence["dose_per_time"] = capped_confidence(read_confidence["dose_per_time"], UNSURE_DOSE_CONFIDENCE)
     for field in mismatched:
         read_confidence[field] = capped_confidence(read_confidence[field], RECEIPT_MISMATCH_CONFIDENCE)
@@ -617,7 +639,7 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         insurance_code=None,
         dose_per_time=amount,
         # 약봉투 표에 단위가 없거나 흐릿하면 처방전처럼 약 이름·제형으로 짐작한다.
-        unit_and_source=unit_and_source_of(drug.get("단위"), form_name, dosage_form),
+        unit_and_source=unit_and_source,
         daily_count=drug.get("1일횟수"),
         total_days=drug.get("일수"),
         as_needed=as_needed,
@@ -710,6 +732,13 @@ def format_medicine_bag_result(parsed):
         ]
     else:
         medications = [format_bag_receipt_medication(drug) for drug in receipt_drugs]
+    printed = parsed.get("인쇄된약이름") or set()
+    if medications and printed and missing_drug_names(printed, medications):
+        for med in medications:
+            med["confidence"] = capped_confidence(med.get("confidence"), MISSING_DRUG_CONFIDENCE)
+            med["confidence_before_correction"] = capped_confidence(
+                med.get("confidence_before_correction"), MISSING_DRUG_CONFIDENCE
+            )
     return {
         "prescription_date": guide.get("조제일자") or receipt.get("조제일자"),
         "hospital_name": guide.get("병원"),

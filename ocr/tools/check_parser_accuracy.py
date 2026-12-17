@@ -41,7 +41,11 @@ ALL_SETS = (
 )
 # 약봉투만 있는 세트. ALL_SETS를 쓰는 단계별 측정(measure_stage_outputs_by_set)의 세트 표를 바꾸지 않으려고 따로 둔다.
 BAG_ONLY_SETS = (("2차 약봉투", "clova_responses_bag_2nd", "expected_results_bag_2nd"),)
-OTHER_FORM_SETS = (("다른 양식 처방전", "clova_responses_other_form", "expected_results_other_form"),)
+OTHER_FORM_SETS = (
+    ("다른 양식 처방전", "clova_responses_other_form", "expected_results_other_form"),
+    ("다른 양식 약봉투 b", "clova_responses_bag_form_b", "expected_results_bag_form_b"),
+    ("다른 양식 약봉투 c", "clova_responses_bag_form_c", "expected_results_bag_form_c"),
+)
 
 DOCUMENT_FIELDS = ("prescription_date", "hospital_name", "diagnosis_extracted")
 MEDICATION_FIELDS = (

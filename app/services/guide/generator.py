@@ -1153,7 +1153,14 @@ def assemble(  # noqa: C901
         else:
             llm_reason = x.pharmacist_check_reason if x.pharmacist_check_needed else None
         llm_reason = _drop_repeated_allergy_reason(rule_flags.get(m["medication_id"]), llm_reason)
-        reason = "; ".join(dict.fromkeys(r for r in (rule_flags.get(m["medication_id"]), llm_reason) if r))
+        reason_parts = [
+            part.strip()
+            for chunk in (rule_flags.get(m["medication_id"]), llm_reason)
+            if chunk
+            for part in chunk.split(";")
+            if part.strip()
+        ]
+        reason = "; ".join(dict.fromkeys(reason_parts))
         cautions = x.cautions if x else ([m["pharmacy_caution"]] if m.get("pharmacy_caution") else [])
         meds_out.append(
             {
