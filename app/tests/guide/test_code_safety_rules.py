@@ -299,3 +299,141 @@ def test_reference_age_taboo_reads_absolute_clause_of_mixed_sentence():
     ref = "2세 미만은 의사 지시 없이 먹이지 않고, 1세 미만에게는 먹이지 않아요."
     assert service.reference_age_taboos({1: ref}, age_months=8)[1].limit == "1세"
     assert service.reference_age_taboos({1: ref}, age_months=18) == {}
+
+
+# ------------------------------------------------------------------ 커밋 1: 옮긴 최대 횟수의 약사 확인 유지
+def _fake_llm_for_as_needed(mid: int = 1, *, check_needed: bool = False, reason: str | None = None):
+    def call_llm(_system: str, _user: str) -> dict[str, Any]:
+        return {
+            "summary": "열이 날 때만 먹이는 해열제예요.",
+            "medications": [
+                {
+                    "medication_id": mid,
+                    "purpose": "열을 내려 주는 해열제예요.",
+                    "how_to_give": ["열이 날 때 4시간 이상 간격을 두고 먹여요."],
+                    "cautions": [],
+                    "common_side_effects": [],
+                    "storage": "실온에 보관해요.",
+                    "pharmacist_check_needed": check_needed,
+                    "pharmacist_check_reason": reason,
+                }
+            ],
+            "home_care_picks": [],
+        }
+
+    return call_llm
+
+
+def _guide_inputs_med(
+    *,
+    as_needed: bool = True,
+    max_daily_count: int | None = 3,
+    snapshot: dict[str, Any] | None = None,
+    usage: str = "발열 시 4시간 이상 간격",
+):
+    from datetime import date
+    from types import SimpleNamespace
+
+    from app.services.prescriptions import guide_inputs
+
+    child = SimpleNamespace(birth_date=date(2022, 1, 1), weight_kg=15.0, allergies=[])
+    prescription = SimpleNamespace(
+        id=1,
+        prescription_date=date(2026, 12, 16),
+        hospital_name="테스트소아과",
+        diagnosis_user_input="감기",
+        symptom_notes=None,
+        source_type="PRESCRIPTION",
+        diagnosis_extracted=None,
+    )
+    med = SimpleNamespace(
+        id=1,
+        name="신비아시럽",
+        insurance_code=None,
+        item_seq=None,
+        ingredient="아세트아미노펜",
+        dose_per_time=5.0,
+        unit="mL",
+        daily_count=None if as_needed else 3,
+        total_days=3,
+        as_needed=as_needed,
+        max_daily_count=max_daily_count,
+        usage=usage,
+        route=SimpleNamespace(value="ORAL"),
+        dosage_form=SimpleNamespace(value="SYRUP"),
+        ocr_value_snapshot=snapshot,
+    )
+    return guide_inputs(child, prescription, [med])
+
+
+def test_unchecked_moved_max_count_keeps_pharmacist_check():
+    """옮긴 최대 횟수(신뢰도 0.79)를 고치지 않고 확정하면 간격이 있어도 약사 확인 이유가 남는다."""
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79, "usage": 0.99},
+    }
+    child, rx, meds = _guide_inputs_med(as_needed=True, max_daily_count=3, snapshot=snapshot)
+    assert meds[0]["max_count_unsure"] is True
+    ref = "[출처: 식약처 허가 사용상의 주의사항] 성분: acetaminophen 효능: 열을 내려요. 보관: 실온 보관해요."
+    guide = service.generate_guide(child, rx, meds, references={1: ref}, call_llm=_fake_llm_for_as_needed())
+    check = guide["medications"][0]["pharmacist_check"]
+    assert check["needed"] is True
+    assert check["reason"] == service.AS_NEEDED_LIMIT_REASON
+
+
+def test_unchecked_moved_max_count_does_not_duplicate_reason_or_add_unreviewed():
+    """식약처 원문 약 + 약봉투 불일치가 겹쳐도 간격·최대 횟수 이유가 두 번 나오거나 원문 이유가 불필요하게 섞이지 않는다."""
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79, "usage": 0.99},
+        "pill_bag": {"name": "신비아시럽", "dose_per_time": 6.0, "total_days": 3, "as_needed": True},
+    }
+    child, rx, meds = _guide_inputs_med(as_needed=True, max_daily_count=3, snapshot=snapshot)
+    ref = f"{service.UNREVIEWED_HEADER}] 성분: acetaminophen 효능: 열을 내려요. 보관: 실온 보관해요."
+    guide = service.generate_guide(child, rx, meds, references={1: ref}, call_llm=_fake_llm_for_as_needed())
+    reason = guide["medications"][0]["pharmacist_check"]["reason"]
+    assert reason.count("먹이는 간격") + reason.count(service.AS_NEEDED_LIMIT_REASON) == 1
+    assert service.UNREVIEWED_REASON not in reason
+    assert "원문 요약" not in reason
+
+
+def test_edited_max_count_does_not_add_reason():
+    """보호자가 옮긴 최대 횟수 3을 4로 고쳐 확정하면 max_count_unsure가 꺼지고 이유도 붙지 않는다."""
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79, "usage": 0.99},
+    }
+    child, rx, meds = _guide_inputs_med(as_needed=True, max_daily_count=4, snapshot=snapshot)
+    assert meds[0]["max_count_unsure"] is False
+    ref = "[출처: 식약처 허가 사용상의 주의사항] 성분: acetaminophen 효능: 열을 내려요. 보관: 실온 보관해요."
+    guide = service.generate_guide(child, rx, meds, references={1: ref}, call_llm=_fake_llm_for_as_needed())
+    assert guide["medications"][0]["pharmacist_check"] == {"needed": False, "reason": None}
+
+
+def test_old_snapshot_without_field_confidence():
+    """field_confidence가 없는 예전 스냅샷은 기존과 같다."""
+    snapshot = {"name": "신비아시럽", "max_daily_count": 3, "usage": "발열 시 4시간 이상 간격"}
+    child, rx, meds = _guide_inputs_med(as_needed=True, max_daily_count=3, snapshot=snapshot)
+    assert meds[0]["max_count_unsure"] is False
+
+
+def test_regular_medicine_is_not_flagged():
+    """정기약은 max_daily_count 신뢰도가 낮아도 max_count_unsure가 켜지지 않는다."""
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79},
+    }
+    child, rx, meds = _guide_inputs_med(as_needed=False, max_daily_count=3, snapshot=snapshot, usage="식후 30분")
+    assert meds[0]["max_count_unsure"] is False
+    # rule_flags 자체에도 정기약 방어가 걸리는지 확인
+    meds[0]["max_count_unsure"] = True
+    ref = "[출처: 식약처 허가 사용상의 주의사항] 성분: acetaminophen 효능: 열을 내려요. 보관: 실온 보관해요."
+    guide = service.generate_guide(child, rx, meds, references={1: ref}, call_llm=_fake_llm_for_as_needed())
+    assert guide["medications"][0]["pharmacist_check"] == {"needed": False, "reason": None}

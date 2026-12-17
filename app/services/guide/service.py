@@ -528,6 +528,7 @@ def generate_guide(
                     m.get("pill_bag_mismatch"),
                     m.get("pharmacy_storage_conflict")
                     or (bag_storage_conflict_reason(normalize_medication(dict(m))) if m.get("storage") else None),
+                    AS_NEEDED_LIMIT_REASON if m.get("as_needed") and m.get("max_count_unsure") else None,
                 )
                 if r
             )

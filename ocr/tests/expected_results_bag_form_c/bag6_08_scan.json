@@ -1,0 +1,49 @@
+{
+  "prescription_date": "2026-12-14",
+  "hospital_name": "온누리아동병원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "리스로마이신건조시럽125mg",
+      "insurance_code": null,
+      "item_seq": null,
+      "dose_per_time": 5.5,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "삼아아토크건조시럽",
+      "insurance_code": null,
+      "item_seq": null,
+      "dose_per_time": 0.9,
+      "unit": "g",
+      "daily_count": 2,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "광동푸로스판시럽",
+      "insurance_code": null,
+      "item_seq": null,
+      "dose_per_time": 2.5,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 7,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": null,
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}
