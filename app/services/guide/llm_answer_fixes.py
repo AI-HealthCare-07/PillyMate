@@ -486,8 +486,12 @@ def _fix_pharmacist_check(
                 bool(med.get("as_needed"))
                 # 일정 칸과 같은 기준: 간격은 min_interval_h 또는 용법 글('4~6시간 간격')에서 (generator.build_schedule).
                 # 예전에는 없는 키 min_interval_hours를 봐서 간격이 적힌 해열제도 늘 '간격 확인'으로 켜졌다.
-                and not (
-                    med.get("max_daily_count") and (med.get("min_interval_h") or interval_hours(med.get("usage")))
+                # 처방전에서 1일 투여횟수를 옮긴 최대 횟수를 고치지 않은 경우(max_count_unsure)도 확인이 필요하다.
+                and (
+                    bool(med.get("max_count_unsure"))
+                    or not (
+                        med.get("max_daily_count") and (med.get("min_interval_h") or interval_hours(med.get("usage")))
+                    )
                 ),
                 service.AS_NEEDED_LIMIT_REASON,
             ),
