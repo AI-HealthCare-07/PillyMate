@@ -38,7 +38,8 @@ from app.services.guide.merge import interval_range_text
 # 화면 형식을 바꾸면 올린다. 저장된 가이드가 예전 버전이면 조회할 때 detail로 다시 만든다(prescriptions.guide_response).
 # fe-3: life에서 약 팁을 빼고 medTips로 나눔, allergyNotice 추가
 # fe-4: ageNotes·careAccess·careLinks 추가, checklist 4개까지
-VIEW_SCHEMA_VERSION = "fe-4"
+# fe-5: 청소년 가이드 약 카드(howTo)도 본인 말투로 (모양은 같고 글만 바뀜, 저장된 예전 화면을 다시 만들게 올림)
+VIEW_SCHEMA_VERSION = "fe-5"
 MAX_LIFE = 8
 
 
@@ -107,9 +108,29 @@ def how_to_facts(m: dict) -> dict[str, Any]:
     return {"dose": dose, "perDay": per_day, "days": _days(s) or "", "timing": timing, "asNeeded": as_needed}
 
 
-def build_how_to(medications: list[dict]) -> list[dict]:
+def _teen_card(m: dict) -> dict:
+    """청소년 가이드 약 카드의 보호자 말투('먹이지 않아요')를 본인 말투로. 저장된 가이드(detail)는 그대로 둔다.
+
+    검수 문서·코드 금기 문장은 보호자용이라, 생활 안내만 바꾸던 때는 한 화면에 두 말투가 섞였다
+    (111건 평가 청소년 가이드 145개 중 95개). 처방 숫자(dose_text·schedule)는 바꾸지 않는다.
+    """
+    check = m.get("pharmacist_check") or {}
+    return {
+        **m,
+        "purpose": for_teen_guide(m["purpose"]) if m.get("purpose") else m.get("purpose"),
+        "how_to_give": [for_teen_guide(t) for t in m.get("how_to_give") or []],
+        "cautions": [for_teen_guide(t) for t in m.get("cautions") or []],
+        "common_side_effects": [for_teen_guide(t) for t in m.get("common_side_effects") or []],
+        "storage": for_teen_guide(m["storage"]) if m.get("storage") else m.get("storage"),
+        "pharmacist_check": {**check, "reason": for_teen_guide(check["reason"])} if check.get("reason") else check,
+    }
+
+
+def build_how_to(medications: list[dict], teen: bool = False) -> list[dict]:
     out = []
     for m in medications:
+        if teen:
+            m = _teen_card(m)
         how = " ".join([m["purpose"].rstrip(".") + "."] + list(m.get("how_to_give") or []))
         notes = list(m.get("cautions") or [])
         check = m.get("pharmacist_check") or {}
@@ -254,7 +275,7 @@ def to_view(guide: dict[str, Any]) -> dict[str, Any]:
         "summary": guide.get("summary"),
         "schedule": build_schedule(meds),
         "asNeeded": build_as_needed(meds),
-        "howTo": build_how_to(meds),
+        "howTo": build_how_to(meds, teen=_is_teen(guide)),
         "life": build_life(guide),
         "medTips": build_med_tips(guide),
         "allergyNotice": build_allergy_notice(guide),
