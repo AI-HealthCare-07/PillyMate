@@ -64,27 +64,57 @@ def _phrase(row: list[Any], index: int, step: int) -> str:
     return " ".join(parts if step > 0 else reversed(parts))
 
 
-def _is_mention(row: list[Any], index: int) -> bool:
-    """인쇄된 상표가 약 이름 칸이 아니라 주의·효능 문장 속에서 예로 든 다른 약인지."""
-    after = compact(_phrase(row, index, +1))
-    before = compact(_phrase(row, index, -1))
+def _is_mention(row: list[Any], start: int, end: int) -> bool:
+    """인쇄된 상표(row[start..end])가 약 이름 칸이 아니라 주의·효능 문장 속에서 예로 든 다른 약인지."""
+    after = compact(_phrase(row, end, +1))
+    before = compact(_phrase(row, start, -1))
     return bool(_MENTION_FOLLOWERS.match(after) or _MENTION_CONTEXT.search(after) or _MENTION_PRECEDERS.search(before))
+
+
+def _adjacent_brand(row: list[Any], start: int) -> tuple[str, int] | None:
+    """row[start]부터 같은 행에 바로 붙어 있는 상자(최대 3개)를 이어 가장 긴 허가 상표를 찾는다.
+
+    예: '세토펜' | '현탁액'이 두 상자로 나뉘어 읽혀도 합쳐서 '세토펜현탁액'으로 잡는다.
+    """
+    best: tuple[str, int] | None = None
+    joined = row[start].text.strip()
+    if key := _known_brand(joined):
+        best = (key, start)
+    current = row[start]
+    for end in range(start + 1, min(len(row), start + 3)):
+        nxt = row[end]
+        if nxt.x0 - current.x1 > _PHRASE_GAP_RATIO * max(current.h, nxt.h):
+            break
+        nxt_text = nxt.text.strip()
+        if not nxt_text or _NAME_HEAD.match(nxt_text) or _FIRST_DIGIT.match(nxt_text):
+            break
+        joined += nxt_text
+        if (key := _known_brand(joined)) and (best is None or len(key) > len(best[0])):
+            best = (key, end)
+        current = nxt
+    return best
 
 
 def printed_drug_names(items: list[Any]) -> set[str]:
     """글자 상자 중 허가 사전의 3글자 이상 상표와 일치하는 상표 키 집합.
 
-    items가 좌표 있는 글자 상자면 같은 행의 붙은 문구를 보고, '타이레놀 등과 함께 복용금지'처럼
-    주의·효능 문장 속에서 예로 든 다른 약 상표는 뺀다 (정상 약봉투가 빠진 약으로 RETAKE되지 않게).
+    items가 좌표 있는 글자 상자면 같은 행의 붙은 상자를 이어 상표를 찾고,
+    '타이레놀 등과 함께 복용금지'처럼 주의·효능 문장 속에서 예로 든 다른 약 상표는 뺀다.
     문자열 목록이면 문구를 볼 수 없어 상자 글자만 본다.
     """
     found: set[str] = set()
     if items and all(hasattr(item, "x0") for item in items):
         for row in build_rows(items):
-            for i, box in enumerate(row):
-                key = _known_brand(box.text)
-                if key and not _is_mention(row, i):
-                    found.add(key)
+            i = 0
+            while i < len(row):
+                match = _adjacent_brand(row, i)
+                if match:
+                    key, end = match
+                    if not _is_mention(row, i, end):
+                        found.add(key)
+                    i = end + 1
+                else:
+                    i += 1
         return found
     for text in items:
         key = _known_brand(text)
@@ -94,7 +124,11 @@ def printed_drug_names(items: list[Any]) -> set[str]:
 
 
 def missing_drug_names(printed: set[str] | list[str], medications: list[dict[str, Any]]) -> set[str]:
-    """인쇄된 상표 중 파싱/정리 결과(name, name_before_correction, 명칭)에 없는 상표 키 집합."""
+    """인쇄된 상표 중 파싱/정리 결과(name, name_before_correction, 명칭)에 없는 상표 키 집합.
+
+    이름이 여러 상자로 쪼개지거나 영수증에서 말줄임표로 잘려 앞부분 상표(3글자 이상)만 잡힌 경우
+    결과 약 이름 상표의 접두사(`ext.startswith(p)`)이면 찾은 것으로 본다.
+    """
     if not printed:
         return set()
     extracted: set[str] = set()
@@ -103,4 +137,6 @@ def missing_drug_names(printed: set[str] | list[str], medications: list[dict[str
             key = brand_key(med.get(field))
             if key:
                 extracted.add(key)
-    return set(printed) - extracted
+    return {
+        p for p in printed if not any(ext == p or (len(p) >= MIN_BRAND_LEN and ext.startswith(p)) for ext in extracted)
+    }

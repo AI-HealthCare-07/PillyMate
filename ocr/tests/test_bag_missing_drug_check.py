@@ -173,3 +173,75 @@ def test_date_on_row_below_label_is_read():
         )
     )
     assert date_after_labels(rows, ("조제일자", "조제일")) == "2026-12-13"
+
+
+def _split_prefix_field(fields: list[dict], prefix: str) -> list[dict]:
+    """prefix로 시작하는 약 이름 상자를 prefix와 나머지 두 상자로 나눈다."""
+    out: list[dict] = []
+    for f in fields:
+        text = f["inferText"]
+        if text.startswith(prefix) and len(text) > len(prefix):
+            v = f["boundingPoly"]["vertices"]
+            x0, x1 = v[0]["x"], v[1]["x"]
+            mid = x0 + int((x1 - x0) * len(prefix) / len(text))
+            out.append(
+                {
+                    **f,
+                    "inferText": text[: len(prefix)],
+                    "boundingPoly": {
+                        "vertices": [v[0], {"x": mid - 1, "y": v[1]["y"]}, {"x": mid - 1, "y": v[2]["y"]}, v[3]]
+                    },
+                }
+            )
+            out.append(
+                {
+                    **f,
+                    "inferText": text[len(prefix) :],
+                    "boundingPoly": {
+                        "vertices": [{"x": mid + 1, "y": v[0]["y"]}, v[1], v[2], {"x": mid + 1, "y": v[3]["y"]}]
+                    },
+                }
+            )
+        else:
+            out.append(f)
+    return out
+
+
+def test_split_drug_name_box_keeps_saved_bags_ok():
+    """'세토펜' | '현탁액'처럼 약 이름 상자가 둘로 나뉘어도 기존 약봉투 9장 모두 OK를 유지한다."""
+    paths = [
+        *(p for n in ("01", "07", "09", "11") for p in sorted((TESTS_DIR / "clova_responses").glob(f"bag_{n}*.json"))),
+        *(
+            p
+            for n in ("02", "04", "10", "18", "20")
+            for p in sorted((TESTS_DIR / "clova_responses_bag_2nd").glob(f"bag2_{n}*.json"))
+        ),
+    ]
+    assert len(paths) == 9
+    for path in paths:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        split_fields = _split_prefix_field(saved["fields"], "세토펜")
+        result = build_result_from_fields(split_fields, "PILL_BAG")
+        assert judge_ocr_confidence(result)["level"] == "OK", path.name
+
+
+def test_split_brand_in_caution_sentence_is_still_ignored():
+    """두 상자로 나뉜 약 이름('세토펜' | '현탁액')이 주의 문장 속 예시여도 여전히 제외한다."""
+    from ocr.text_layout_utils import to_boxes
+
+    boxes = to_boxes(
+        [
+            fake_field("세토펜", 40, 40, width=60),
+            fake_field("현탁액", 104, 40, width=60),
+            fake_field("등과", 170, 40, width=40),
+            fake_field("함께", 214, 40, width=40),
+            fake_field("복용금지", 258, 40, width=80),
+        ]
+    )
+    assert printed_drug_names(boxes) == set()
+
+
+def test_missing_drug_prefix_and_distinct_same_brand_form():
+    """잘린 앞부분 상표('세토펜')는 '세토펜 현탁액'에 매칭되고, 다른 제형('세토펜정') 누락은 계속 잡는다."""
+    assert missing_drug_names({"세토펜"}, [{"name": "세토펜 현탁액"}]) == set()
+    assert missing_drug_names({"세토펜정", "세토펜현탁액"}, [{"name": "세토펜현탁액"}]) == {"세토펜정"}

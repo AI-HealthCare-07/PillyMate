@@ -2072,6 +2072,12 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: 옮긴 값은 덮어쓰지 않는다. 같으면 `confirm_plan`이 스냅샷 신뢰도만 약봉투 값으로 확정하고 `pill_bag.confirmed`에 남긴다(`filled`에는 넣지 않음). 다르면 처방전 값·'확인 필요'를 그대로 두어 `mismatched`에 `max_daily_count`가 나오고 가이드 약사 확인(`max_count_unsure`·`pill_bag_mismatch`)이 유지된다.
 - thgPwls98 → thgPwls98 · #200
 
+**약 이름이 두 상자로 나뉘면('세토펜' | '현탁액') 멀쩡한 약봉투가 빠진 약으로 RETAKE됨**
+- 원인: `printed_drug_names`가 상자 하나씩만 허가 사전과 대조하고 `missing_drug_names`가 정확히 같은 상표 키만 찾은 것으로 봐서, `'세토펜 현탁액'`이 `'세토펜'`과 `'현탁액'`으로 나뉘면 인쇄 상표 `세토펜`이 결과 상표 `세토펜현탁액`과 다르다고 판정해 기존 9장(`bag_01·07·09·11`, `bag2_02·04·10·18·20`) 변형에서 모두 `RETAKE`가 됐다.
+- 해결: `_adjacent_brand`가 같은 행에 붙은 상자(최대 3개)를 이어 가장 긴 허가 상표를 찾도록 하고, `missing_drug_names`도 3글자 이상 인쇄 상표가 결과 약 이름 상표의 앞부분(`ext.startswith(p)`)이면 찾은 것으로 본다.
+- 결과: 세토펜 상자를 나눈 9장 모두 `OK` 유지, 기존 약봉투 85장 결과 변화 0, 대괄호 누락 가짜 약봉투 `RETAKE` 유지.
+- JR1121-oss → thgPwls98 · #200
+
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
 - S-04 약 검색(`app/services/drug_search.py`)은 아직 '('에서만 잘라서 대괄호 품목이 '듀오넥스건조시럽['처럼 나온다. 화면 이름(`main_drug_name`)과 같은 곳에서 자르면 된다. (#192 리뷰, thgPwls98)
