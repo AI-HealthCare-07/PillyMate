@@ -471,7 +471,23 @@ def _condition_once(text: str, form: str) -> str | None:  # noqa: C901
         each = [_condition(x + " 환자", form) for x in parts]
         if all(each):
             return _join_or([c for c in each if c])
-    return _literal(core)
+    return _age_then_condition(core) or _literal(core)
+
+
+# 대상이 '질환 조건 + 나이'로 끝나는 금기('중증 간장애가 있는 18세 미만 환자')는 나이를 앞에 두고 조건을 잇는다.
+# 예전 '중증 간장애가 있는 18세 미만이 있는 경우'는 뜻은 맞지만 읽기 어려웠다 (#198 리뷰 뒤 확인). 나이로 끝나는 대상에만 쓴다
+_AGE_LAST = re.compile(
+    r"^(?P<cond>.+?(?:있는|없는|인|된|받은|받는))\s+(?P<age>(?:만\s*)?\d+\s*(?:세|개월)\s*(?:미만|이하))(?:의)?"
+    r"(?:\s*(?P<who>소아|어린이|청소년|영아|유아|환아))?$"
+)
+
+
+def _age_then_condition(core: str) -> str | None:
+    m = _AGE_LAST.match(core.strip())
+    if not m:
+        return None
+    who = f" {m.group('who')}" if m.group("who") else ""
+    return f"{m.group('age')}{who}이고 {m.group('cond')} 경우"
 
 
 _PED_GROUP_WORD = r"(?:어린이|소아|청소년|유아|영아|신생아|영\s*[·ㆍ・]\s*유아|유\s*[·ㆍ・]\s*소아)"
@@ -510,9 +526,13 @@ def _josa_join(words: list[str]) -> str:
 
 
 # 문장으로 쓴 나이 금기: 나이가 하나이고, 그 나이의 소아 집단에게 쓰지 말라는 금지 동사로 끝난다.
-# 병용·용량·경우처럼 다른 조건이 있으면 보지 않는다 (그건 나이만의 금기가 아니다)
+# 병용·용량·경우처럼 다른 조건이 있으면 보지 않는다 (그건 나이만의 금기가 아니다).
+# 마지막 문장의 주어가 나이 + 소아 집단 낱말로 시작해야 한다: '중증 간장애가 있는 18세 미만 환자에게는 …'처럼 앞에 다른 조건이
+# 붙으면 그 나이 전체가 금기인 것이 아니다 (#198 리뷰). 질환 낱말 목록으로 거르면 목록에 없는 병('천식이 있는 …')을 놓치므로
+# 낱말이 아니라 문장 꼴로 본다. 앞 문장('… 연구가 충분하지 않다. 따라서 이 약은 18세 미만의 …')과 이음말·이유 절은 받는다
+_AGE_SENTENCE_LEAD = re.compile(r"^(?:\d+\)\s*)?(?:(?:따라서|그러므로|그러나|또한)\s*,?\s*)?(?:이\s*약은\s*)?")
 _AGE_SENTENCE = re.compile(
-    rf"(?:만\s*)?(\d+)\s*(세|개월)\s*(미만|이하)(?:의)?\s*{_PED_WORD}(?:\s*(?:및|또는|,|와|과)\s*{_PED_WORD})*"
+    rf"^(?:만\s*)?(\d+)\s*(세|개월)\s*(미만|이하)(?:의)?\s*{_PED_WORD}(?:\s*(?:및|또는|,|와|과)\s*{_PED_WORD})*"
     r"(?:에게(?:는)?|에는|은|는)\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:해서는|하여서는|하면)\s*안\s*된다\.?\s*$"
 )
 _AGE_SENTENCE_OTHER = re.compile(r"병용|함께|경우|용량|mg|제외|외에는|수술")
@@ -523,7 +543,11 @@ def _age_sentence_limit(text: str) -> tuple[int, int, list[str]] | None:
     bare = re.sub(r"\([^()]*\)", "", text).strip()
     if len(re.findall(r"\d+\s*(?:세|개월)", bare)) != 1 or _AGE_SENTENCE_OTHER.search(bare):
         return None
-    m = _AGE_SENTENCE.search(bare)
+    last = re.split(r"(?<=다)\.\s+", bare)[-1].strip()
+    last = _AGE_SENTENCE_LEAD.sub("", last, count=1)
+    if lead := _REASON_LEAD.match(last):  # '성장에 영향을 줄 수 있으므로, 18세 미만의 …'
+        last = _AGE_SENTENCE_LEAD.sub("", last[lead.end() :], count=1)
+    m = _AGE_SENTENCE.match(last)
     if not m:
         return None
     lo = _age_months(int(m.group(1)), m.group(2))
@@ -576,7 +600,12 @@ def classify(item: dict[str, Any], age_months: int | None, allergies: list[str],
         return {"class": "co_medication"}
     if ped := _ped_in_group_list(t):
         # '임산부와 소아'처럼 성인 집단과 소아 집단을 함께 적은 금기는 소아 집단만 옮긴다. 예전에는 성인 낱말 때문에
-        # 통째로 빠졌다(소아에게 금기인 가글액)
+        # 통째로 빠졌다(소아에게 금기인 가글액). 소아 집단만 적힌 항목과 같은 제형 한정·신생아 거르기를 거친다
+        # (#198 리뷰: '임산부 및 신생아'가 6세에게, '임부 및 소아(주사제에 한함)'가 정제에 나왔다)
+        if form_restriction(t, form) == "other":
+            return {"class": "not_applicable_form"}
+        if age_months is not None and age_months >= 12 and _newborn_only(ped.removesuffix("인 경우")):
+            return {"class": "not_applicable"}
         return {"class": "unknown", "condition": ped, "combination": False, "verbatim": True}
     if ADULT.search(re.sub(r"\([^()]*\)", "", t)):  # 괄호 안 한정어('(고령자나 허약한 환자의)')는 주어가 아니다
         return {"class": "out_of_scope"}
@@ -669,7 +698,7 @@ _PLAIN_ADULT = re.compile(r"^(?:임부|임산부|임신|수유|폐경|가임|여
 _PLAIN_HEADING = re.compile(r"\s시\s*[.:：]?\s*$")
 _PLAIN_VERB_END = re.compile(r"(?:다|함|음|것|않음|하지\s*말\s*것)\s*\.?\s*$")
 _PLAIN_FORBID = re.compile(
-    r"^(?:이\s*약을\s*)?(?P<who>[^.:]{2,60}?\s*환자)에게(?:는)?\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:해서는|하여서는|하면)\s*안\s*된(?:다|며)"
+    r"^(?:이\s*약을\s*)?(?P<who>[^.:]{2,60}?\s*(?:환자|환아|소아|어린이|청소년|영아|유아))에게(?:는)?\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:해서는|하여서는|하면)\s*안\s*된(?:다|며)"
 )
 # '이 약은 유당을 함유하고 있으므로, … 유전적인 문제가 있는 환자에게는 투여하면 안 된다'처럼 이유 절이 앞에 붙은 금지 문장.
 # 대상의 영문 풀이 괄호('(galactose intolerance)')는 뜻이 같아 뺀다
@@ -708,6 +737,14 @@ def _plain_excluded(t: str) -> bool:
     )
 
 
+def _age_passed(text: str, age_months: int | None) -> bool:
+    """글 속 'N세 미만·이하' 기준을 이 아이가 이미 지났는가 (나이를 모르면 False)."""
+    a = re.search(r"(?:만\s*)?(\d+)\s*세\s*(미만|이하)", text)
+    return bool(
+        a and age_months is not None and age_months >= int(a.group(1)) * 12 + (12 if a.group(2) == "이하" else 0)
+    )
+
+
 def _plain_item_condition(text: str, age_months: int | None = None) -> str | None:
     """목록에 넣을 원문 조건. 이 아이 나이에 맞지 않으면 _NOT_APPLICABLE, 바꿀 수 없으면 None."""
     t = re.sub(r"^\s*(?:\d+\)\s*|[•·\-－:]\s*)", "", text).strip()
@@ -716,7 +753,9 @@ def _plain_item_condition(text: str, age_months: int | None = None) -> str | Non
     if m := _PLAIN_FORBID.match(t):
         who = m.group("who").strip()
         if "(" not in who:
-            return f"{who}인 경우"
+            # '활동성 결핵 감염이 있는 12세 미만 소아에게 …'처럼 다른 조건과 나이가 함께 든 대상은 둘 다 남긴다 (#198 리뷰).
+            # 아이가 그 나이를 지났으면 해당 없음
+            return _NOT_APPLICABLE if _age_passed(who, age_months) else (_age_then_condition(who) or f"{who}인 경우")
     if who := _reason_lead_target(t):
         return who
     if t.startswith("이 약") or re.search(r"환자\s+(?!및\s|또는\s)[^(\s]", t):
