@@ -8,8 +8,11 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
+from app.services.guide import combination_notice as cn
 from app.services.guide import final_guards as fg
 from app.services.guide import llm_answer_fixes as lf
 from app.services.guide import service
@@ -246,3 +249,77 @@ def test_indication_heading_is_not_listed_as_taboo():
     conditions = [r["condition"] for r in items if r["class"] == "unknown"]
     assert not any("뇌전증" in c for c in conditions)
     assert "포르피린증이 있는 경우" in conditions
+
+
+# ------------------------------------------------------------ 9. 병용 머리말 아래 번호 항목 (#197 리뷰)
+def _classified(text, months=30):
+    items = tn.plan([], f"투여 금기: {text}", months, [], "캡슐", True)["items"]
+    return [(r["text"], r["class"], r.get("condition"), r.get("combination")) for r in items]
+
+
+# 플루코나졸 허가 원문(200511060)의 투여 금기: 같은 글이 다른 품목(199700389)에는 '(1)' 대신 '- '로 적혀 있다
+NUMBERED_DRUG_LIST = (
+    "1. 다음 환자에는 투여하지 말 것: 1) 이 약에 과민반응의 병력이 있는 환자 2) 임부 "
+    "3) 다음의 약을 투여받고 있는 환자{colon} (1) 이 약을 1일 당 400 mg 또는 그 이상 용량을 반복 투여 받고 있는 환자에게 "
+    "테르페나딘과의 병용 (2) 피모짓, 퀴니딘과의 병용 (3) 에르고타민, 디히드로에르고타민 4) 갈락토오스 불내성 환자"
+)
+
+
+@pytest.mark.parametrize("colon", [":", ""])
+def test_drug_names_under_comedication_header_are_listed_as_comedication(colon):
+    rows = _classified(NUMBERED_DRUG_LIST.format(colon=colon))
+    conditions = [c for _, cls, c, _ in rows if cls == "unknown"]
+    assert (
+        conditions
+        == [
+            "이 약에 과민반응의 병력이 있는 경우",
+            "이 약을 1일 당 400 mg 또는 그 이상 용량을 반복 투여 받고 있는 환자에게 테르페나딘과 병용하는 경우",  # 조건부 병용 금기 유지
+            "피모짓, 퀴니딘과 병용하는 경우",
+            "에르고타민, 디히드로에르고타민을 투여받고 있는 경우",  # 예전: '에르고타민, 디히드로에르고타민'만 남아 일반 금기로 보임
+            "갈락토오스 불내성이 있는 경우",  # 4)는 3)의 하위가 아니다
+        ]
+    )
+    assert [comb for _, cls, _, comb in rows if cls == "unknown"] == [False, True, True, True, False]
+
+
+def test_numbered_and_dashed_drug_lists_read_the_same():
+    numbered = NUMBERED_DRUG_LIST.format(colon=":")
+    dashed = re.sub(r"\(\d\) ", "- ", numbered)
+    joined = [", ".join(c for _, cls, c, _ in _classified(t) if cls == "unknown") for t in (numbered, dashed)]
+    assert joined[0] == joined[1]
+
+
+def test_item_without_drug_use_under_comedication_header_is_not_a_disease_taboo():
+    """'리튬염'은 '…염'으로 끝나도 병 이름이 아니다. 스스로 병용 조건을 말하는 항목은 그대로 읽는다."""
+    text = "1) 다음의 약을 투여받고 있는 환자: (1) 리튬염 (2) MAO 억제제를 투여 중인 환자 (3) 아스피린(고용량) 2) 단순포진 각막염"
+    rows = {t.removeprefix("다음의 약을 투여받고 있는 환자: "): (cls, c) for t, cls, c, _ in _classified(text)}
+    assert rows["리튬염"] == ("unknown", "리튬염을 투여받고 있는 경우")
+    assert rows["MAO 억제제를 투여 중인 환자"] == ("unknown", "MAO 억제제를 투여 중인 경우")
+    assert rows["아스피린(고용량)"][0] == "unparsed"
+    assert rows["단순포진 각막염"][1] == "단순포진 각막염이 있는 경우"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1) 다음 부위: (1) 눈 및 점막 (2) 무좀, 백선 등 2) 협우각성 녹내장",
+        "1) 다음의 약을 투여받고 있는 환자 2) 눈 및 점막 3) 무좀, 백선 등 4) 협우각성 녹내장",  # 하위 항목이 없는 머리말
+        "1) 다음의 약을 투여받고 있는 환자: (1) 피모짓 2) 눈 및 점막 3) 무좀, 백선 등 4) 협우각성 녹내장",
+    ],
+)
+def test_plain_items_outside_comedication_list_are_still_listed(text):
+    conditions = [c for _, cls, c, _ in _classified(text) if cls == "unknown"]
+    assert {"눈 및 점막", "무좀, 백선 등", "협우각성 녹내장"} <= set(conditions)
+
+
+def test_comedication_notice_still_finds_numbered_items():
+    text = NUMBERED_DRUG_LIST.format(colon=":")
+    quote, ask, hit = cn.find(text, {"테르페나딘"}, "ORAL")
+    assert "400 mg" in quote and ask == cn.ASK_CONDITION and hit == ("테르페나딘",)
+    quote, ask, _ = cn.find(text, {"퀴니딘"}, "ORAL")
+    assert quote == "피모짓, 퀴니딘과의 병용" and ask == cn.ASK
+    quote, ask, _ = cn.find(
+        text, {"에르고타민"}, "ORAL"
+    )  # 예전: 머리말이 없어 못 찾음. '- '로 적힌 품목(#166)과 같은 안내
+    assert quote == "다음의 약을 투여받고 있는 환자: 에르고타민, 디히드로에르고타민" and ask == cn.ASK
+    assert cn.find(text, {"갈락토오스"}, "ORAL") is None

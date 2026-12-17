@@ -55,6 +55,7 @@ from app.services.guide.important_info_selection import ChildInfo
 from app.services.guide.llm_answer_fixes import (
     fallback_safety_cautions,
     fix_llm_answer,
+    keep_dropped_reasons,
     keep_reference_sentences,
     only_this_age_limit,
 )
@@ -616,7 +617,10 @@ def generate_guide(
     if emergency := emergency_exceptions(meds, age_months):
         logger.info("DUR 위급상황 예외 조합 (보호자 화면에는 안 냄): medication_ids=%s", sorted(emergency))
     # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
-    guide = finalize_pharmacist_reasons(fix_internal_field_names(guide))
+    guide = fix_internal_field_names(guide)
+    joined = {c["medication_id"]: (c.get("pharmacist_check") or {}).get("reason") for c in guide["medications"]}
+    guide = finalize_pharmacist_reasons(guide)
+    guide = keep_dropped_reasons(guide, joined, references)
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
     return apply_final_guards(guide, meds, references, predecessors)
@@ -1368,7 +1372,10 @@ def reference_age_taboos(references: dict[int, str], age_months: int) -> dict[in
 # 이미 같은 나이 금기가 있는지: 같은 나이 + 금지 강도 + 다른 조건 없음일 때만 같은 것으로 본다.
 # '12세 이하 소아 안전성 미확립'(약함)이나 '12세 이하 … 수술 뒤 숨이 느려지면 진료'(조건·다른 내용)는 금지 문장을 대신하지 못한다.
 _AGE_FORBID = re.compile(
-    r"(?:먹이|먹|쓰|사용하|사용되|투여하|투여되|복용하|바르|넣)지\s*(?:마|말|않)|금기|금지|먹이면\s*안|쓰면\s*안|사용할\s*수\s*없"
+    r"(?:먹이|먹|쓰|사용하|사용되|투여하|투여되|복용하|바르|넣)지\s*(?:마|말|않)|금기|금지"
+    # '먹으면 안 돼요'·'복용하면 안 되는'·'투여해서는 안 된다'. '먹으면 안전한지'·'쓰면 안 좋은'은 금지가 아니라서 '안 되-'까지 본다
+    r"|(?:(?:먹|먹이|쓰|바르|넣|(?:사용|투여|복용)하)(?:으)?면|(?:먹여|써|발라|넣어|(?:사용|투여|복용)해)(?:서는|선))\s*안\s*(?:돼|되|된|됩)"
+    r"|(?:먹을|먹일|쓸|(?:사용|투여|복용)할)\s*수\s*없"
 )
 _AGE_WEAK = re.compile(r"권장|바람직|확립|확실하지|경험|주의|신중|확인되지")
 _AGE_OTHER_CONDITION = re.compile(r"수술|병용|함께|동시|장기|고용량|과량|목적|경우에만|제외|외에는")

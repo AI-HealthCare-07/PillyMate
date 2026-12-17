@@ -144,6 +144,51 @@ def taboo_field(reference: str) -> str:
     return (rest[: n.start()] if n else rest).strip()
 
 
+# 병용 목록을 여는 머리말만 있는 항목: '3) 다음의 약을 투여받고 있는 환자:' (약 이름은 아래 '(1) … (2) …'에 있음)
+_DRUG_LIST_HEAD = re.compile(
+    r"^다음의?\s*(?:약|약물|약제|의약품)(?:을|를)?\s*(?:투여|복용|사용)\s*(?:받고\s*있는|하고\s*있는|중인)\s*(?:환자|사람|경우)\s*[:：]?\s*$"
+)
+# 하위 항목이 스스로 함께 쓰는 조건을 말하면('…테르페나딘과의 병용') 머리말을 붙이지 않는다
+_SAYS_TOGETHER = re.compile(r"병용|함께|동시|(?:투여|복용|사용)\s*(?:받|중|하고)")
+
+
+def _numbered(split: re.Pattern[str], body: str) -> list[tuple[str, str]]:
+    """항목 번호로 나눈 (번호 꼴, 글). 번호 꼴: '1)' → ')', '(1)' → '()', '①' → '①', 번호 없는 첫 글 → ''."""
+    body = " " + body
+    marks = list(split.finditer(body))
+    starts = [(0, 0, "")] + [(m.start(), m.end(), re.sub(r"[\d\s]", "", m[0])[:2]) for m in marks]
+    ends = [m.start() for m in marks] + [len(body)]
+    out = [
+        ("①" if "①" <= kind <= "⑳" else kind, body[a:z].strip()) for (_, a, kind), z in zip(starts, ends, strict=True)
+    ]
+    return [(kind, t) for kind, t in out if t]
+
+
+def _keep_drug_list_head(items: list[tuple[str, str]]) -> list[str]:
+    """병용 머리말 아래 번호 항목에 머리말을 다시 붙인 글 목록. 하위 항목만 떼어 놓으면 '에르고타민, 디히드로에르고타민'처럼
+    약 이름만 남아 일반 금기로 보인다. 붙이면 '머리말: - …'로 이어 적은 다른 품목과 같은 글이라 _combination이 그대로 읽는다.
+
+    번호 꼴이 바뀌면 한 단계 안으로 들어간 것이고, 앞에 나온 꼴이 다시 나오면 그 단계로 돌아온 것이다:
+    '3) 머리말 (1) A (2) B 4) C' → (1)·(2)는 3)의 하위, 4)는 아니다. 하위 항목이 없는 머리말은 그대로 둔다."""
+    levels: list[str] = []
+    depths = []
+    for kind, _ in items:
+        levels = levels[: levels.index(kind) + 1] if kind in levels else [*levels, kind]
+        depths.append(len(levels))
+    out = []
+    head, at = "", 0  # 지금 열려 있는 병용 머리말과 그 깊이
+    for i, (_, t) in enumerate(items):
+        if head and depths[i] > at:
+            out.append(t if _SAYS_TOGETHER.search(t) else f"{head} {t}")
+            continue
+        head = ""
+        if _DRUG_LIST_HEAD.match(t) and depths[i + 1 : i + 2] > [depths[i]]:
+            head, at = t.rstrip(" :：") + ":", depths[i]  # 내용은 하위 항목에 실리므로 머리말만 따로 두지 않는다
+        else:
+            out.append(t)
+    return out
+
+
 def split_items(field: str) -> list[dict[str, Any]]:
     """'1. 다음 환자에는 투여하지 말 것: 1) … 2) … 2. 다음의 약을 사용하지 말 것: …' → 항목 목록 (머리말만 남은 항목은 버림)."""
     split = ITEM_SPLIT if FIX_PAREN_NUMBERS else _OLD_ITEM_SPLIT
@@ -153,8 +198,8 @@ def split_items(field: str) -> list[dict[str, Any]]:
         sec = sec.strip()
         co = bool(CO_MED.search(sec.split(":")[0])) if ":" in sec else False
         body = SECTION_HEAD.sub("", sec) if SECTION_HEAD.match(sec) else sec
-        items = [t.strip() for t in split.split(" " + body) if t.strip()]
-        for t in items or [body]:
+        items = _numbered(split, body) or [("", body)]
+        for t in _keep_drug_list_head(items):
             t = HEAD.sub("", t).strip()
             if not t or re.fullmatch(r"[\s.:：]*", t) or (FIX_PAREN_NUMBERS and HEAD_ONLY.match(t)):
                 continue
@@ -460,6 +505,8 @@ def classify(item: dict[str, Any], age_months: int | None, allergies: list[str],
         return {"class": "registered"}
     if form_restriction(t, form) == "other":
         return {"class": "not_applicable_form"}
+    if age_months is not None and age_months >= 12 and _newborn_only(t):
+        return {"class": "not_applicable"}
     if cond := _combination(t):
         return {"class": "unknown", "condition": cond, "combination": True}
     if cond := _condition(t, form):
@@ -479,14 +526,17 @@ def _classify_verbatim(text: str, age_months: int | None) -> dict[str, Any]:
     return {"class": "unknown", "condition": cond, "combination": False, "verbatim": True}
 
 
-# 신생아(생후 28일 미만)·미숙아만 가리키는 금기. 다른 소아 집단이 함께 적혀 있으면 해당하지 않는다
-_NEWBORN_ONLY = re.compile(r"^(?!.*(?:소아|영아|유아|어린이|청소년)).*(?:신생아|미숙아)\s*\.?\s*$")
+def _newborn_only(text: str) -> bool:
+    """신생아(생후 28일 미만)·미숙아만 가리키는 금기인가. 다른 소아 집단이나 환자·병이 나란히 적혀 있으면 아니다
+    ('핵황달 환자 또는 신생아'). 괄호 안에만 신생아가 있는 항목도 아니다."""
+    t = re.sub(r"\([^()]*\)", "", text).strip(" .")
+    if re.search(r"소아|영아|유아|어린이|청소년|환자", t):
+        return False
+    return all(re.search(r"(?:신생아|미숙아)$", p) for p in re.split(r"\s*(?:,|·|ㆍ|및|또는)\s*", t))
 
 
 def _fallback_condition(text: str, age_months: int | None) -> str | None:
     """_condition이 문장으로 바꾸지 못한 항목을 조용히 버리지 않고 원문 그대로 목록에 넣을 수 있는지 본다."""
-    if age_months is not None and age_months >= 12 and _NEWBORN_ONLY.match(re.sub(r"\([^()]*\)", "", text)):
-        return _NOT_APPLICABLE
     if g := _ped_group_only(text):
         # 숫자 나이 없이 소아 집단만 적힌 금기('어린이 및 유ㆍ소아')는 원문 대상 그대로 목록에 넣는다
         return f"{g}인 경우"

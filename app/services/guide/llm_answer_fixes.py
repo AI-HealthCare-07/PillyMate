@@ -441,16 +441,79 @@ PEDIATRIC_LIMIT = re.compile(
 AGE_CONDITION = re.compile(r"[^.]{0,40}\d+\s*(?:세|개월)\s*(?:미만|이하)[^.]{0,60}")
 
 
-def _demote_to_caution(card: dict[str, Any], llm_reason: str, ref: str) -> None:
-    """약사 확인에서 뺀 LLM 이유가 참고자료 근거가 있는 주제(성장·철분 간격 등)인데 주의 칸에 없으면 주의 칸 끝에 남긴다."""
-    if not llm_reason:
-        return
+def _demote_to_caution(card: dict[str, Any], llm_reason: str, ref: str) -> bool:
+    """약사 확인에서 뺀 LLM 이유가 참고자료 근거가 있는 주제(성장·철분 간격 등)인데 주의 칸에 없으면 주의 칸 끝에 남긴다.
+    옮겼으면 True. 참고자료에 없는 병 이름이 든 이유는 옮기지 않는다."""
+    if not llm_reason or _unsupported_diseases(llm_reason, ref):
+        return False
     cau = card.get("cautions") or []
     joined = " ".join(cau)
     for r, t in DEMOTE_TOPICS:
         if r.search(llm_reason) and t.search(ref) and not r.search(joined):
             card["cautions"] = _fit_after(cau, [llm_reason], MAX_CAUTIONS)
-            return
+            return True
+    return False
+
+
+def _keep_grounded_reason(card: dict[str, Any], llm_reason: str, ref: str) -> None:
+    """코드 이유로 바꿔 쓴 LLM 이유가 그 약 참고자료의 구체적인 내용이면 코드 이유 뒤에 잇는다 (약사 확인이 켜진 경우만).
+
+    이 답은 바로 뒤 LLMMedication 검증(80자)에서 넘친 글자가 잘린다(generator._shorten). finalize가 묶기 전에 문장이
+    '…약사에게…'로 끊기므로 여기서 80자를 넘기지 않는다. 넘으면 뒤 단계가 조건을 다시 보고 붙이는 코드 이유(원문 요약 안내,
+    필요할 때 먹는 약의 간격·최대 횟수)는 비켜 두고 LLM 이유만 온전히 둔다. 그 밖의 코드 이유는 LLM 이유보다 먼저라 그대로 둔다."""
+    from app.services.guide import service
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_REASON
+
+    code = card["pharmacist_check_reason"]
+    if not (card["pharmacist_check_needed"] and code and _reason_in_reference(llm_reason, ref)):
+        return
+    if code == UNREVIEWED_REASON:
+        code = service.UNREVIEWED_REASON_SHORT
+    merged = service._merge_reasons([code, llm_reason])
+    if len(merged) <= service.REASON_MAX:
+        card["pharmacist_check_reason"] = merged
+    elif (
+        code in (service.UNREVIEWED_REASON_SHORT, service.AS_NEEDED_LIMIT_REASON)
+        and len(llm_reason) <= service.REASON_MAX
+    ):
+        card["pharmacist_check_reason"] = llm_reason
+    else:
+        _reason_to_caution(card, llm_reason)
+
+
+def _reason_to_caution(card: dict[str, Any], llm_reason: str) -> None:
+    """이유 칸에 들어가지 못한 LLM 이유를 주의 칸 끝에 온전히 남긴다. 내용이 이미 주의 칸에 다 있으면(금기 목록의
+    '갈락토오스 불내성') 되풀이하지 않는다. 칸이 다 찼으면 마지막 칸에 이어 붙여 다른 주의를 밀어내지 않는다."""
+    cau = card.get("cautions") or []
+    if _unsupported_words(llm_reason, " ".join(cau)):
+        card["cautions"] = _fit_after(cau, [llm_reason], max(MAX_CAUTIONS, len(cau)))
+
+
+def keep_dropped_reasons(guide: dict[str, Any], joined: dict[int, str | None], refs: dict[int, str]) -> dict[str, Any]:
+    """마지막에 이유를 80자로 묶으면서(finalize) 빠진 LLM 이유 중 그 약 참고자료에 있는 내용은 주의 칸에 남긴다.
+    joined는 묶기 전 이유 {medication_id: 이유}. 필요할 때 먹는 약의 간격 확인처럼 코드 이유가 나중에 붙어 자리를 차지한다."""
+    from app.services.guide import pharmacist_reasons, service
+
+    for card in guide.get("medications", []):
+        mid = card["medication_id"]
+        ref = refs.get(mid) or ""
+        check = card.get("pharmacist_check") or {}
+        parts = service._reason_parts(joined.get(mid))
+        asks = [p for p in parts if pharmacist_reasons.classify(p).status == pharmacist_reasons.ASK]
+        dropped = [p for p in asks if p.rstrip(".") not in (check.get("reason") or "")]
+        for part in dropped:
+            if _reason_in_reference(part, ref):
+                _reason_to_caution(card, part)
+        # LLM 이유를 온전히 두려고 비켜 둔 원문 요약 안내(_keep_grounded_reason): 그 LLM 이유가 빠졌으면 자리가 났으므로 다시 넣는다
+        note = service.UNREVIEWED_REASON_SHORT
+        rest = [p for p in parts if p not in dropped]
+        if dropped and rest and "[식약처 원문" in ref and not any(note in p for p in parts):
+            if not service._has_as_needed_reason(
+                joined.get(mid) or ""
+            ):  # 간격 확인이 먼저인 약은 원래 이 안내를 함께 쓰지 않는다
+                check["reason"] = service._merge_reasons([*rest, note])
+                service.finalize_pharmacist_reasons({"medications": [card]})
+    return guide
 
 
 def _fix_pharmacist_check(
@@ -507,23 +570,15 @@ def _fix_pharmacist_check(
         if not grounded and llm_reason and DOSE_CONCERN.search(llm_reason):
             reason = service._merge_reasons([reason, DOSE_CHECK_REASON]) if reason else DOSE_CHECK_REASON
             hit = hit or [(True, reason)]
+            if len(reason) > service.REASON_MAX:  # 47자 + 33자 = 82자라 1회 용량 확인이 검증 단계(80자)에서 잘려 나갔다
+                reason = reason.replace(UNREVIEWED_REASON, service.UNREVIEWED_REASON_SHORT)
         card["pharmacist_check_needed"] = bool(hit)
         card["pharmacist_check_reason"] = reason
         if llm_reason and card["pharmacist_check_reason"] != llm_reason:
-            # 바꿔 쓴 LLM 이유가 그 약 참고자료의 구체적인 내용이면 버리지 않고 코드 이유 뒤에 잇는다 (약사 확인이 켜진 경우만)
-            if (
-                card["pharmacist_check_needed"]
-                and card["pharmacist_check_reason"]
-                and _reason_in_reference(llm_reason, ref)
-            ):
-                code = (
-                    service.UNREVIEWED_REASON_SHORT
-                    if card["pharmacist_check_reason"] == UNREVIEWED_REASON
-                    else card["pharmacist_check_reason"]
-                )
-                card["pharmacist_check_reason"] = service._merge_reasons([code, llm_reason])
-            else:
-                _demote_to_caution(card, llm_reason, ref)
+            # 성장·철분 간격 같은 주제는 먼저 주의 칸에 남긴다: 이유 칸은 80자라 뒤 단계의 코드 이유가 더 붙으면 LLM 이유가
+            # 통째로 빠지는데(finalize), 그때는 주의 칸으로 옮길 기회가 없어 두 칸 모두에서 사라졌다 (#197 리뷰)
+            if not _demote_to_caution(card, llm_reason, ref):
+                _keep_grounded_reason(card, llm_reason, ref)
 
 
 # ---------------------------------------------------------------- 3) 확인할 수 없는 금기
@@ -1348,7 +1403,56 @@ _REASON_GENERIC = re.compile(
 )
 
 
+# 문법 낱말과 넓은 말: 참고자료에 그대로 없어도 새로운 의학 정보가 아니다 ('확립되지 않은', '아스파탐 여부와', '유전 질환')
+_REASON_FUNCTION = re.compile(
+    r"^(?:않|있|없|맞|약(?:인|에|의|과|도)|하니|하고|대한|대해|여부|함께|같은|같이|이유|처방|때문|또는|그리고|혹시|관련|문제|먹기|먹어|먹었|"
+    r"(?:질환|장애|증상)(?:이나|이|가|을|를|은|는)?$)"
+)
+_REASON_JOSA = re.compile(
+    r"(?:이나|거나|이라|이며|으로|에서|에게|부터|까지|하고|이|가|은|는|을|를|의|과|와|도|로|나|에|인|중)$"
+)
+# 병·상태 이름으로 끝나는 낱말. 앞 두 글자만 보면 '고혈압'과 '고혈당', '간질환'과 '간질'이 같아져 이름 전체를 본다
+_DISEASE_END = re.compile(
+    r"(?:증|병|염|암|장애|질환|부전|궤양|천식|녹내장|종양|출혈|경련|발작|불내성|결핍|알레르기|과민|중독|마비|폐색|저하|항진|"
+    r"손상|비대|감염)$"
+)
+
+
+def _organ_flat(text: str) -> str:
+    """공백을 빼고, 허가 문서가 줄여 쓴 장기 이름을 편다: '심기능 장애'·'신장애' → '심장기능장애'·'신장장애'."""
+    return re.sub(r"(심|간|신)장?(?=기능|질환|장애|부전)", r"\1장", re.sub(r"\s+", "", text))
+
+
+def _unsupported_words(reason: str, ref: str) -> list[str]:
+    """LLM 이유의 내용어 중 참고자료에 없는 것. 병 이름은 낱말 전체, 그 밖은 앞 두 글자로 본다 (활용·조사 차이)."""
+    flat = _organ_flat(ref)
+    out = []
+    for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", reason):
+        if _REASON_GENERIC.match(w) or _REASON_FUNCTION.match(w):
+            continue
+        stem = _REASON_JOSA.sub("", w) if len(w) > 2 else w
+        if (_organ_flat(stem) if _DISEASE_END.search(stem) else w[:2]) not in flat:
+            out.append(w)
+    return out
+
+
+def _unsupported_diseases(reason: str, ref: str) -> list[str]:
+    """LLM 이유에 든 병·상태 이름 중 참고자료에 없는 것."""
+    flat = _organ_flat(ref)
+    known = [m.group(0) for m in PATIENT_DZ_WORDS.finditer(reason) if _organ_flat(m.group(0)) not in flat]
+    return known + [w for w in _unsupported_words(reason, ref) if _DISEASE_END.search(_REASON_JOSA.sub("", w))]
+
+
 def _reason_in_reference(reason: str, ref: str) -> bool:
-    """LLM 약사 확인 이유가 그 약 참고자료의 구체적인 내용인가: 일반 낱말을 뺀 내용어가 1개 이상이고, 모두(앞 두 글자) 참고자료에 있음."""
+    """LLM 약사 확인 이유가 그 약 참고자료의 구체적인 내용인가.
+
+    ① 일반 낱말을 뺀 내용어가 1개 이상 있고 ② 내용어의 3분의 2 이상이 참고자료 한 문장에 있으며(sg.grounded)
+    ③ 문법 낱말이 아닌 내용어는 하나도 빠짐없이 참고자료에 있다. ②만 보면 '갈락토오스 불내성, 유당분해효소 결핍증,
+    뇌전증이 있는지'처럼 근거 있는 낱말 사이에 낀 근거 없는 병 이름이 통과한다 (#197 리뷰)."""
     words = [w for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", reason) if not _REASON_GENERIC.match(w)]
-    return bool(words) and sg.grounded(reason, ref)
+    return (
+        bool(words)
+        and sg.grounded(reason, ref)
+        and not _unsupported_words(reason, ref)
+        and not _unsupported_diseases(reason, ref)  # '고혈압'처럼 끝말로 알 수 없는 병 이름 (PATIENT_DZ_WORDS)
+    )
