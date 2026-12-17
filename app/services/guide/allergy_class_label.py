@@ -53,6 +53,14 @@ ATC_CLASS: tuple[tuple[str, str], ...] = (
     ("M01A", "소염진통제"),  # 비스테로이드 소염진통제 (이부프로펜, 덱시부프로펜)
     ("M02AA", "소염진통제"),  # 바르는 비스테로이드 소염진통제
 )
+# M01A(비스테로이드 소염·항류마티스제)의 '기타'(M01AX)에 든 비-소염진통제. 소염진통제로 읽으면 글루코사민 알레르기에
+# 맥시부펜시럽 '소염진통제 … 알레르기' 금기가 걸린다 (#202 리뷰). 나부메톤(M01AX01)·니메술리드(M01AX17)는 소염진통제라 둔다
+ATC_NOT_CLASS = (
+    "M01AX05",  # 글루코사민
+    "M01AX21",  # 디아세레인
+    "M01AX25",  # 콘드로이틴
+    "M01AX26",  # 아보카도·대두 불검화물
+)
 ALLERGY_CTX = re.compile(r"과민|알레르기|알러지|쇽|쇼크|아나필락시스|두드러기")
 DZ = {
     "천식": r"천식",
@@ -183,7 +191,11 @@ def _atc_class_by_ingredient() -> dict[str, tuple[str, ...]]:
                 continue
             (ing,) = it.ingredients
             total[ing] += 1
-            k = next((k for pre, k in sorted(ATC_CLASS, key=lambda x: -len(x[0])) if code.startswith(pre)), None)
+            k = (
+                None
+                if code.startswith(ATC_NOT_CLASS)
+                else next((k for pre, k in sorted(ATC_CLASS, key=lambda x: -len(x[0])) if code.startswith(pre)), None)
+            )
             if k:
                 hits[ing][k] += 1
     return {ing: tuple(k for k, n in c.items() if n * 2 > total[ing]) for ing, c in hits.items() if c}

@@ -121,3 +121,15 @@ def test_ingredient_allergy_is_read_as_atc_class_only_from_permit_data():
 def test_ingredient_class_needs_the_drug_sentence():
     """계열이 같아도 그 약 문장에 계열 낱말이 없으면 걸지 않는다 (이부프로펜 → 아세트아미노펜 약은 무관)."""
     assert generator.allergy_flags(["이부프로펜"], [CHAMP]) == {}
+
+
+def test_non_nsaid_m01ax_is_not_read_as_nsaid_class():
+    """#202 리뷰: ATC M01AX(기타)에 든 글루코사민·콘드로이틴·디아세레인은 소염진통제가 아니다.
+    전에는 글루코사민 알레르기에 맥시부펜시럽 '소염진통제 … 알레르기' 금기가 걸렸다. 같은 M01AX라도 니메술리드는 소염진통제."""
+    from app.services.guide import allergy_class_label as acl
+
+    for name in ("글루코사민", "콘드로이친", "디아세레인"):
+        assert acl.atc_classes(name) == ()
+        assert generator.allergy_flags([name], [MAXIBUFEN]) == {}
+    assert acl.atc_classes("니메술리드") == ("소염진통제",)
+    assert acl.atc_classes("트리메토프림") == ()  # 단일 성분 품목에 J01E가 없어 설파로 읽지 않는다
