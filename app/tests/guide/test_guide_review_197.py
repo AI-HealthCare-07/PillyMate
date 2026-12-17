@@ -313,3 +313,73 @@ def test_organ_names_match_permit_abbreviations(reason, missing):
 )
 def test_every_medical_word_needs_reference(reason, grounded):
     assert lf._reason_in_reference(reason, REF) is grounded
+
+
+# ------------------------------------------------------------ 6. 2차 리뷰 (bf31946)
+@pytest.mark.parametrize(
+    ("text", "same"),
+    [
+        ("12세 이하 소아는 필요 시에도 먹이지 마세요.", True),  # '필요' 뒤에서 끊으면 나이와 금지 말이 갈라졌다
+        ("12세 이하 소아에게는 주요 성분 때문에 먹이면 안 돼요.", True),
+        ("12세 이하 소아는 치료 중 먹이지 마세요.", True),
+        ("12세 이하 소아는 필요 시 수술 뒤에 먹이지 마세요.", False),  # 다른 조건은 전처럼 금지를 대신하지 못한다
+        ("12세 이하 소아는 필요 시 안전성이 확립되지 않았어요.", False),
+    ],
+)
+def test_noun_ending_in_yo_does_not_split_age_sentence(text, same):
+    assert service.states_same_age_taboo(text, "12세이하") is same
+
+
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        ("12세 이하 소아에게는 먹이지 마세요. 열이 나면 쉬어요.", 2),
+        ("열이 나면 먹여요 12세 이하 소아는 확립되지 않았어요.", 2),  # 마침표 없이 끝난 해요체는 전처럼 끊는다
+        ("12세 이하에게는 먹이지 않아요 수술 뒤에는 바로 진료받으세요.", 2),
+        ("필요 시 주요 성분과 중요 정보를 확인해요.", 1),
+    ],
+)
+def test_age_sentence_split_keeps_sentence_endings(text, parts):
+    assert len(service._AGE_SENTENCE_SPLIT.split(text)) == parts
+
+
+def test_label_age_taboo_not_added_twice_after_noun_ending_in_yo():
+    taboo = {1: service.LabelAgeTaboo("12세", "허가정보상 12세 이하에게는 먹이지 않는 약이에요.", op="이하")}
+    card = {
+        "medication_id": 1,
+        "cautions": ["12세 이하 소아는 필요 시에도 먹이지 마세요."],
+        "pharmacist_check": {"needed": False, "reason": None},
+    }
+    out = service.apply_reference_age_taboos({"medications": [card]}, taboo)["medications"][0]
+    assert out["cautions"] == ["12세 이하 소아는 필요 시에도 먹이지 마세요."]
+
+
+GROWTH_REF = "주의: 소아의 성장 지연이 보고됐어요."
+
+
+def test_growth_reason_already_in_cautions_counts_as_handled():
+    """같은 주제가 이미 주의 칸에 있으면 True: 호출부가 이 이유를 이유 칸에 다시 잇지 않는다."""
+    card = {"cautions": ["오래 쓰면 성장을 살펴봐요."]}
+    assert lf._demote_to_caution(card, "키 성장이 느려질 수 있어 약사에게 물어보세요.", GROWTH_REF) is True
+    assert card["cautions"] == ["오래 쓰면 성장을 살펴봐요."]
+    other = {"cautions": ["코피가 나면 쉬어요."]}
+    assert lf._demote_to_caution(other, "열이 나면 약사에게 물어보세요.", GROWTH_REF) is False  # 주제가 아니면 그대로
+    assert other["cautions"] == ["코피가 나면 쉬어요."]
+
+
+@pytest.mark.parametrize("as_needed", [True, False])
+def test_growth_advice_already_in_cautions_is_not_repeated(as_needed):
+    caution = "오래 먹으면 키 성장이 늦어질 수 있어 성장을 살펴 주세요."
+    card = _guide([_med("메치론정", as_needed=as_needed)], GROWTH, cautions=(caution,))[0]
+    text = " ".join(card["cautions"])
+    assert caution in text and GROWTH not in text
+    assert GROWTH not in _reason(card)
+    assert ("간격" in _reason(card)) == as_needed
+
+
+def test_duplicate_taboo_items_keep_first_position():
+    """원문에 두 번 나온 금기('이 약 … 과민반응')는 한 번만 쓰되 첫 자리에 둔다 (예전: 목록 맨 뒤로 밀림)."""
+    card = _guide([_med("뮤코세린캅셀(아세틸시스테인)", form="CAPSULE", item_seq="199600087")], None)[0]
+    text = " ".join(card["cautions"])
+    assert text.count("과민반응") == 1
+    assert text.index("과민반응") < text.index("십이지장궤양") < text.index("갈락토오스")

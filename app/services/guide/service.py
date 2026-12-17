@@ -1379,7 +1379,9 @@ _AGE_FORBID = re.compile(
 )
 _AGE_WEAK = re.compile(r"권장|바람직|확립|확실하지|경험|주의|신중|확인되지")
 _AGE_OTHER_CONDITION = re.compile(r"수술|병용|함께|동시|장기|고용량|과량|목적|경우에만|제외|외에는")
-_AGE_SENTENCE_SPLIT = re.compile(r"(?<=[.!?요])\s+")
+# 문장 끝: 마침표·물음표·느낌표, 또는 마침표 없이 끝난 해요체 종결어미('해요'·'세요'·'돼요'·'있어요' 등).
+# '요' 뒤 공백마다 끊으면 '필요 시'·'주요 성분'·'중요'처럼 '요'로 끝나는 명사에서 문장이 잘렸다 (#197 리뷰)
+_AGE_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|(?<=[아어여에예해세돼봐줘워와져네죠래대까나지데게라러써]요)\s+")
 
 
 def _mentions_age(text: str, key: str) -> bool:

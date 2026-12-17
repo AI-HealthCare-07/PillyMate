@@ -443,16 +443,18 @@ AGE_CONDITION = re.compile(r"[^.]{0,40}\d+\s*(?:세|개월)\s*(?:미만|이하)[
 
 def _demote_to_caution(card: dict[str, Any], llm_reason: str, ref: str) -> bool:
     """약사 확인에서 뺀 LLM 이유가 참고자료 근거가 있는 주제(성장·철분 간격 등)인데 주의 칸에 없으면 주의 칸 끝에 남긴다.
-    옮겼으면 True. 참고자료에 없는 병 이름이 든 이유는 옮기지 않는다."""
+    옮겼거나 같은 주제가 이미 주의 칸에 있으면 True (호출부가 이 이유를 이유 칸·주의 칸에 다시 붙이지 않는다, #197 리뷰).
+    참고자료에 없는 병 이름이 든 이유는 옮기지 않는다."""
     if not llm_reason or _unsupported_diseases(llm_reason, ref):
         return False
     cau = card.get("cautions") or []
     joined = " ".join(cau)
-    for r, t in DEMOTE_TOPICS:
-        if r.search(llm_reason) and t.search(ref) and not r.search(joined):
-            card["cautions"] = _fit_after(cau, [llm_reason], MAX_CAUTIONS)
-            return True
-    return False
+    topics = [r for r, t in DEMOTE_TOPICS if r.search(llm_reason) and t.search(ref)]
+    if not topics:
+        return False
+    if any(not r.search(joined) for r in topics):
+        card["cautions"] = _fit_after(cau, [llm_reason], MAX_CAUTIONS)
+    return True
 
 
 def _keep_grounded_reason(card: dict[str, Any], llm_reason: str, ref: str) -> None:
@@ -668,7 +670,15 @@ def _fix_taboo(  # noqa: C901
                 if not (any(w in r["condition"] for w in allergy_hit) and re.search(r"과민|알레르기", r["condition"]))
             ]
         # 적응증마다 같은 금기를 되풀이한 원문('(2) 건선 환자 신부전 … (3) 아토피 피부염 … 신부전')은 한 번만 쓴다
-        rows = list({tn.short_condition(r["condition"]): r for r in reversed(rows)}.values())[::-1]
+        # 같은 짧은 표기는 첫 항목만 원래 자리에 남긴다 (dict로 뒤집어 거르면 남은 항목이 뒤로 밀렸다, #197 리뷰)
+        seen: set[str] = set()
+        unique = []
+        for r in rows:
+            short = tn.short_condition(r["condition"])
+            if short not in seen:
+                seen.add(short)
+                unique.append(r)
+        rows = unique
         if not rows:
             card["cautions"] = keep
         else:
