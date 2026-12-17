@@ -725,11 +725,13 @@ def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: di
 
     for r in tn.plan([], reference, months, allergies, med.get("dosage_form") or "", oral)["items"]:
         m = tn.AGE_ONLY.match(re.sub(r"\([^()]*\)", "", r["text"])) if r["class"] == "applies" else None
-        if m:
-            limit = f"{m.group(1)}{m.group(2)}"
+        # 문장 꼴 나이 금기('… 18세 미만의 어린이와 청소년에게 사용해서는 안 된다')는 classify가 나이를 따로 준다
+        label = [m.group(1), m.group(2), m.group(3)] if m else (r.get("age_label") if r["class"] == "applies" else None)
+        if label:
+            limit = f"{label[0]}{label[1]}"
             verb = "먹이지" if oral else "쓰지"
             return service.LabelAgeTaboo(
-                limit, f"허가정보상 {limit} {m.group(3)}에게는 {verb} 않는 약이에요.", op=m.group(3), oral=oral
+                limit, f"허가정보상 {limit} {label[2]}에게는 {verb} 않는 약이에요.", op=label[2], oral=oral
             )
     return None
 
@@ -1276,7 +1278,57 @@ def fix_llm_answer(
     _fix_taboo(out, child, months, norm, meds_filled, references)
     _fix_side_effects(out, references, norm, reviewed)
     _fix_how_to_give(out, references, norm)
+    _drop_other_route(out, norm)
+    _fit_reason_before_validation(out, references)
     return out
+
+
+def _fit_reason_before_validation(out: dict[str, Any], refs: dict[int, str]) -> None:
+    """이 답은 바로 뒤 LLMMedication 검증(80자)에서 넘친 글자가 잘린다(generator._shorten, 끝에 '…').
+    여러 단계가 이은 이유('허가사항상 18세 이하 금기예요; <LLM 이유>')가 80자를 넘으면 이유를 통째로 넣을 수 있는 만큼만
+    두고(코드 이유 먼저, service._join_reasons), 빠진 LLM 이유는 참고자료 근거가 있을 때 주의 칸에 온전히 남긴다.
+    예전: 허가 나이 금기(_fix_taboo → apply_reference_age_taboos)가 이유 앞에 붙은 뒤 '…확인해…'로 잘렸다 (H3 독립 평가).
+    #197 리뷰의 80자 처리(_keep_grounded_reason·1회 용량 확인)는 그 두 경로만 막았다."""
+    from app.services.guide import pharmacist_reasons, service
+
+    for card in out.get("medications", []):
+        reason = card.get("pharmacist_check_reason")
+        if not isinstance(reason, str) or len(reason) <= service.REASON_MAX:
+            continue
+        parts = service._reason_parts(reason)
+        if len(parts) < 2:
+            continue
+        fit = service._join_reasons(parts)
+        if (
+            service.REASON_SEP not in fit
+        ):  # 코드 이유 하나만 남으면 혼자 쓸 때의 원래 문장 ('… 먹이지 않는 약이에요. … 확인해 주세요.')
+            long = service._long_reason(fit)
+            fit = long if len(long) <= service.REASON_MAX else fit
+        card["pharmacist_check_reason"] = fit
+        ref = refs.get(card.get("medication_id")) or ""
+        for part in parts:
+            if part in fit or pharmacist_reasons.classify(part).status != pharmacist_reasons.ASK:
+                continue
+            if _reason_in_reference(part, ref):
+                _reason_to_caution(card, part)
+
+
+# 먹는 약·바르는 약 허가 원문에 섞인 주사 투여 문장('이 약의 근육주사시 … 아나필락시스')을 LLM이 옮겨 쓰면 이 약과 맞지 않는다.
+# 주사제가 아닌 약 카드의 주의에서 '근육·정맥·피하 주사할 때/뒤' 꼴의 문장만 뺀다 (같은 칸의 다른 문장은 둔다)
+_OTHER_ROUTE = re.compile(r"(?:근육|정맥|피하)\s*(?:내\s*)?주사(?:\s*시|할\s*때|하면|한\s*(?:뒤|후)|\s*뒤|\s*후)")
+
+
+def _drop_other_route(out: dict[str, Any], norm: dict[int, dict[str, Any]]) -> None:
+    for card in out.get("medications", []):
+        route = str((norm.get(card["medication_id"]) or {}).get("route") or "내복")
+        if "주사" in route:
+            continue
+        kept = []
+        for c in card.get("cautions") or []:
+            rest = [s for s in tn.sentences(c) if not _OTHER_ROUTE.search(s)]
+            if rest:
+                kept.append(c if len(rest) == len(tn.sentences(c)) else tn.join_sentences(rest))
+        card["cautions"] = kept
 
 
 _PERIOD_ITEM = re.compile(
