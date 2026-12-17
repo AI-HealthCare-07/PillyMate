@@ -269,6 +269,14 @@ def test_teen_guide_uses_self_care_tone_and_keeps_kdca_quote() -> None:
     assert view["medTips"] == ["증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹으세요."]
 
 
+def test_teen_guide_age_notes_use_self_care_tone() -> None:
+    """#201 리뷰: 해열제 몸무게 문장은 227개월까지 나가는데 나이별 주의만 보호자 말투('먹여 주세요')로 남았다."""
+    text = "해열제 양은 몸무게에 맞춰 정해요. 처방받은 양대로 먹여 주세요."
+    teen = {"child": {"age_band": "청소년"}, "age_notes": [text]}
+    assert to_view(teen)["ageNotes"] == ["해열제 양은 몸무게에 맞춰 정해요. 처방받은 양대로 먹으세요."]
+    assert to_view({"child": {"age_band": "학령기"}, "age_notes": [text]})["ageNotes"] == [text]
+
+
 TEEN_MONTHS = (156, 180, 227)  # 만 13세, 15세, 18세 직전
 # 바꾼 뒤에도 남으면 안 되는 보호자 말투. 아이 행동을 시키는 말('만지지 않게 하세요')도 본인에게 하는 말로 바꾼다
 GUARDIAN_TONE = re.compile(
@@ -292,7 +300,7 @@ def _walk_tips(o: object, out: dict[str, str]) -> None:
 
 
 def _teen_reachable_sentences() -> dict[str, str]:
-    """청소년에게 나갈 수 있는 템플릿 문장 (생활 안내·관리 포인트·약 팁). 문장 → id."""
+    """청소년에게 나갈 수 있는 템플릿 문장 (생활 안내·관리 포인트·나이별 주의·약 팁). 문장 → id."""
     out: dict[str, str] = {}
     for path in sorted(TEMPLATE_DIR.glob("DATA-REF-006_*.json")):
         d = json.loads(path.read_text(encoding="utf-8"))
@@ -304,6 +312,7 @@ def _teen_reachable_sentences() -> dict[str, str]:
             out.update(
                 {it["text"]: it["id"] for s in d.get("sections", []) for it in s.get("items", []) if _teen_ok(it)}
             )
+            out.update({a["text"]: a["id"] for a in d.get("age_notes", []) if _teen_ok(a)})  # 나이별 주의 (#201 리뷰)
     _walk_tips(json.loads((TEMPLATE_DIR / "DATA-REF-007_med_tips.json").read_text(encoding="utf-8")), out)
     return out
 

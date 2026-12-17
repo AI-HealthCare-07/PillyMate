@@ -235,7 +235,8 @@ def build_age_notes(guide: dict) -> list[str]:
     가이드에는 문장 글자만 저장돼 있어서 공통 템플릿에서 글자로 찾는다.
     """
     repeated = _repeated_age_notes()
-    return _unique([t for t in guide.get("age_notes") or [] if t not in repeated])
+    teen = _is_teen(guide)  # 해열제 몸무게 문장은 227개월까지 나간다 ('먹여 주세요' → '먹으세요', #201 리뷰)
+    return _unique([for_teen_guide(t) if teen else t for t in guide.get("age_notes") or [] if t not in repeated])
 
 
 @functools.cache
