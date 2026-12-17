@@ -8,7 +8,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { hasValidToken, readToken, guardianIdOf } from './api/authSession.js';
 import { syncPushSubscription } from './api/webPush.js';
 import { LoginScreen } from './screens/auth.jsx';
-import { ChildAddScreen, ChildEditScreen, ChildListScreen } from './screens/children.jsx';
+import { ChildAddScreen, ChildEditScreen } from './screens/children.jsx';
 import { ReadingScreen, UploadScreen } from './screens/upload.jsx';
 import { ConfirmScreen } from './screens/confirm.jsx';
 import { getPrescriptionDraft } from './screens/fe2Draft.js';
@@ -17,6 +17,9 @@ import { GuideErrorScreen, GuideLoadingScreen, GuideScreen } from './screens/gui
 import { HistoryScreen } from './screens/history.jsx';
 import { ChatScreen } from './screens/chat.jsx';
 import { HomeScreen } from './screens/home.jsx';
+import { MyScreen } from './screens/my.jsx';
+import { MyAlarmsScreen } from './screens/myAlarms.jsx';
+import { MyPrivacyScreen } from './screens/myPrivacy.jsx';
 import { WithdrawScreen } from './screens/withdraw.jsx';
 import {
   MedicationRequestResultScreen, MedicationRequestScreen, MedicationRequestSentScreen, MedicationRequestTeacherScreen,
@@ -48,8 +51,12 @@ function GatedConfirmScreen(props) {
 export const ROUTES = {
   login: { path: '/login', Screen: LoginScreen },
   home: { path: '/home', Screen: HomeScreen },
+  my: { path: '/my', Screen: MyScreen },
+  'my-alarms': { path: '/my/alarms', Screen: MyAlarmsScreen },
+  'my-privacy': { path: '/my/privacy', Screen: MyPrivacyScreen },
   share: { path: '/share', Screen: ShareScreen },
-  children: { path: '/children', Screen: ChildListScreen },
+  // 예전 아이 목록 주소 — 아이 관리는 MY에서 해요.
+  children: { path: '/children', Screen: () => <Navigate to="/my" replace /> },
   'child-add': { path: '/children/new', Screen: ChildAddScreen },
   'child-edit': { path: '/children/edit', Screen: ChildEditScreen },
   upload: { path: '/upload', Screen: UploadScreen },

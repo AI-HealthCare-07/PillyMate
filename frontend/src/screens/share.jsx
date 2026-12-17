@@ -7,7 +7,7 @@ import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { SelectChip } from '../components/ui/misc.jsx';
 import { hasValidToken } from '../api/authSession.js';
-import { useSelectedChild } from '../state/selectedChild.jsx';
+import { rememberChild, useSelectedChild } from '../state/selectedChild.jsx';
 import {
   MAX_CAREGIVERS, acceptInvite, clearPendingInvite, createInvite, fetchCaregivers, fetchPendingInvites,
   previewInvite, readInviteToken, reissueInvite, removeCaregiver, renewInvitePin, revokeInvite, setCaregiverChildren,
@@ -504,7 +504,7 @@ export function InviteScreen() {
   // 오류·잠김 화면에도 앱으로 돌아갈 길이 있어야 해요. 이 화면은 탭·위 막대가 없어서 버튼으로 둬요 (#130 리뷰).
   const leave = () => {
     clearPendingInvite();
-    window.location.replace(loggedIn ? '/children' : '/login');
+    window.location.replace(loggedIn ? '/home' : '/login');
   };
   const leaveButton = (
     <Button variant="secondary" onClick={leave}>
@@ -546,7 +546,15 @@ export function InviteScreen() {
     return shell(
       <>
         {banner(CheckCircle, '초대 수락 완료!', `${done.inviter_name} 님이 공유한 ${namesOf(done.children)}의 복약 일정을 함께 볼 수 있어요.`)}
-        <Button onClick={() => window.location.replace('/children')}>복약 일정 보러 가기</Button>
+        <Button
+          onClick={() => {
+            // 보던 아이가 따로 있어도 방금 공유받은 아이의 일정을 열어요.
+            if (done.children[0]) rememberChild(String(done.children[0].child_id));
+            window.location.replace('/home');
+          }}
+        >
+          복약 일정 보러 가기
+        </Button>
       </>,
     );
   }
