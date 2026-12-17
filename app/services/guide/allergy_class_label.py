@@ -58,7 +58,7 @@ DZ = {
     "천식": r"천식",
     "간 질환": r"간\s*(?:질환|장애|기능\s*(?:장애|이상))|(?:중증의?|심한)\s*간(?=\s*[·,]|\s*질환|\s*장애)",
     "신장 질환": r"신\s*(?:장애|부전|기능\s*(?:장애|저하))|신장\s*(?:질환|장애)",
-    "경련": r"경련|뇌전증|간질(?!성)",  # 간질성 폐렴·방광염은 경련이 아님
+    "경련": r"경련|뇌전증|간질(?!성|환)",  # 간질성 폐렴·방광염, 간질환(간 질환)은 경련이 아님
     "심장 질환": r"심장\s*(?:질환|장애)|부정맥|심부전",
 }
 CLASS_CAUTION = "등록한 {a} 알레르기와 관련된 금기가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
@@ -78,7 +78,7 @@ PATIENT = re.compile(r"환자|있으면|있었거나|있는\s*경우|병력|사�
 SALT = ("염산염", "말레산염", "황산염", "수화물", "나트륨", "칼륨", "악세틸", "무수물")
 # code_name_mismatch는 보험코드 품목과 이름 품목의 성분이 같을 때만 성분이 나온다
 SAME_INGREDIENT_HOWS = ("seq", "code", "code_name_mismatch", "name", "name_strength_unknown", "bracket")
-HEAD_RE = re.compile(r"^\s*다음[^:]*말\s*것\.?\s*:\s*")
+HEAD_RE = re.compile(r"^\s*다음[^:]*(?:말|투여할|복용할|사용할|상의할)\s*것\.?\s*:\s*")  # 단락 머리말 (인용에서 뺀다)
 MAX_CAUTIONS = 4
 
 
@@ -244,6 +244,12 @@ def _label_items(med_key: tuple[tuple[str, str], ...]) -> tuple[dict[str, Any], 
                         "source": f"허가 원문 {seq}",
                     }
                 )
+            # 신중 투여 단락 ('페니실린계 항생물질에 과민반응의 병력이 있는 환자'): 금기가 아니라 주의로 건다
+            careful = secs.get("careful") or ""
+            for it in tn.split_items(careful) if careful else []:
+                if it["text"].rstrip().endswith(":"):  # '다음 환자에는 신중히 투여할 것.:' 머리말만 있는 줄
+                    continue
+                items.append({"text": it["text"], "kind": "주의", "source": f"허가 원문 {seq}"})
             for fld in ("warning", "general"):
                 for s in re.split(r"(?<=[.다])\s+", secs.get(fld) or ""):
                     if s.strip():
