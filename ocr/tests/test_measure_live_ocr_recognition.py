@@ -27,3 +27,88 @@ def test_measure_raw_text_counts_exact_and_cer():
     assert not found["drug_name"][0]["exact"]
     assert found["drug_name"][0]["cer"] == 2 / 8  # 시→사, 럽→립
     assert found["prescription_date"][0]["exact"]
+
+
+def test_failed_images_stay_in_denominator(tmp_path):
+    from unittest.mock import patch
+
+    from ocr import OcrError
+    from ocr.tools.measure_live_ocr_recognition import measure_image, measure_pipeline, summarize
+
+    expected = {
+        "prescription_date": "2026-12-16",
+        "hospital_name": "테스트의원",
+        "diagnosis_extracted": None,
+        "medications": [
+            {
+                "name": "세토펜현탁액",
+                "insurance_code": None,
+                "dose_per_time": 5.0,
+                "unit": "mL",
+                "daily_count": 3,
+                "total_days": 3,
+                "max_daily_count": None,
+                "as_needed": False,
+                "usage": None,
+                "route": "ORAL",
+                "dosage_form": "SYRUP",
+            },
+            {
+                "name": "코푸시럽",
+                "insurance_code": None,
+                "dose_per_time": 5.0,
+                "unit": "mL",
+                "daily_count": 3,
+                "total_days": 3,
+                "max_daily_count": None,
+                "as_needed": False,
+                "usage": None,
+                "route": "ORAL",
+                "dosage_form": "SYRUP",
+            },
+        ],
+    }
+    img = tmp_path / "rx_01_photo.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+    exp_dir = tmp_path / "exp"
+    exp_dir.mkdir()
+    (exp_dir / "rx_01_photo.json").write_text(__import__("json").dumps(expected), encoding="utf-8")
+
+    with patch("ocr.tools.measure_live_ocr_recognition.request_clova_ocr", side_effect=OcrError("timeout")):
+        failed_call = measure_image(img, "PRESCRIPTION", credentials=None, save_fields_dir=None, expected_dir=exp_dir)
+    assert failed_call["capture"] == "photo"
+
+    with patch("ocr.tools.measure_live_ocr_recognition.build_result_from_fields", side_effect=OcrError("bad")):
+        failed_parse = {
+            "image": "rx_02_scan.jpg",
+            "source_type": "PRESCRIPTION",
+            "capture": "scan",
+            "called": True,
+            "latency_seconds": 1.0,
+            "clova": {"mean_confidence": 0.9, "low_box_ratio": 0.0, "boxes": 10},
+            "raw_text": {},
+            "similarity_to_saved": None,
+            "pipeline": measure_pipeline([], expected, "PRESCRIPTION"),
+        }
+
+    ok_item = {
+        "image": "rx_03_scan.jpg",
+        "source_type": "PRESCRIPTION",
+        "capture": "scan",
+        "called": True,
+        "latency_seconds": 1.0,
+        "clova": {"mean_confidence": 0.9, "low_box_ratio": 0.0, "boxes": 10},
+        "raw_text": {},
+        "similarity_to_saved": None,
+        "pipeline": {
+            "parsed": True,
+            "checks": [{"field": "medications.name", "ok": True, "actual": "A", "expected": "A"}],
+            "line_correct": [True],
+            "wrong_kinds": {"empty": 0, "flagged": 0, "silent": 0},
+            "verdict": "OK",
+            "med_confidences": [0.95],
+        },
+    }
+    summary = summarize([failed_call, failed_parse, ok_item], "all")
+    assert summary["line_correct"] == {"correct": 1, "total": 5}
+    assert summary["fields"]["medications.name"] == {"correct": 1, "total": 5}

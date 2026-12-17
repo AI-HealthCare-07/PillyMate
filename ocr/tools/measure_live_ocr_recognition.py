@@ -126,11 +126,24 @@ def similarity_to_saved(fields, image_stem):
     return SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
+def _failed_pipeline_result(expected, error_name):
+    checks = [
+        {"field": field, "ok": False, "actual": None, "expected": expected_value}
+        for field, _ok, _actual, expected_value in compare_result({}, expected)
+    ]
+    return {
+        "parsed": False,
+        "error": error_name,
+        "checks": checks,
+        "line_correct": [False] * len(expected.get("medications") or []),
+    }
+
+
 def measure_pipeline(fields, expected, source_type):
     try:
         actual = build_result_from_fields(fields, source_type)
     except OcrError as error:
-        return {"parsed": False, "error": type(error).__name__}
+        return _failed_pipeline_result(expected, type(error).__name__)
     checks = [
         {"field": field, "ok": ok, "actual": actual_value, "expected": expected_value}
         for field, ok, actual_value, expected_value in compare_result(actual, expected)
@@ -163,7 +176,14 @@ def measure_image(image_path, source_type, credentials, save_fields_dir, expecte
     try:
         fields = request_clova_ocr(image_bytes, detect_image_format(image_bytes), credentials)
     except OcrError as error:
-        return {"image": image_path.name, "source_type": source_type, "called": False, "error": type(error).__name__}
+        return {
+            "image": image_path.name,
+            "source_type": source_type,
+            "capture": "scan" if "_scan" in image_path.stem else "photo",
+            "called": False,
+            "error": type(error).__name__,
+            "pipeline": _failed_pipeline_result(expected, type(error).__name__),
+        }
     latency = time.perf_counter() - started
     masked = remove_patient_info(fields, source_type)
     if save_fields_dir:
@@ -220,12 +240,12 @@ def summarize(results, group):
     parsed = [r for r in called if r["pipeline"]["parsed"]]
     summary["parsed"] = len(parsed)
     fields = defaultdict(lambda: [0, 0])
-    for r in parsed:
-        for check in r["pipeline"]["checks"]:
+    for r in results:
+        for check in (r.get("pipeline") or {}).get("checks") or []:
             fields[check["field"]][0] += check["ok"]
             fields[check["field"]][1] += 1
     summary["fields"] = {k: {"correct": c, "total": t} for k, (c, t) in fields.items()}
-    lines = [ok for r in parsed for ok in r["pipeline"]["line_correct"]]
+    lines = [ok for r in results for ok in (r.get("pipeline") or {}).get("line_correct") or []]
     summary["line_correct"] = {"correct": sum(lines), "total": len(lines)}
     summary["wrong_kinds"] = {
         k: sum(r["pipeline"]["wrong_kinds"][k] for r in parsed) for k in ("empty", "flagged", "silent")
