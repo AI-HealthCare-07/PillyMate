@@ -486,12 +486,125 @@ def _ped_group_only(text: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+# 성인 집단 낱말과 소아 집단 낱말만 나열한 항목('임산부와 소아', '임부 및 소아')
+_ADULT_GROUP_WORD = r"(?:임부|임산부|임신부|수유부|고령자|노인)"
+_GROUP_LIST = re.compile(
+    rf"^\s*(?:\d+\)\s*)?(?:{_ADULT_GROUP_WORD}|{_PED_GROUP_WORD})(?:\s*(?:및|또는|,|와|과)\s*(?:{_ADULT_GROUP_WORD}|{_PED_GROUP_WORD}))+\s*\.?\s*$"
+)
+
+
+def _ped_in_group_list(text: str) -> str | None:
+    """성인·소아 집단 낱말만 나열한 항목이면 소아 집단 + 적용 범위 괄호('(해당제제에 한함)')로 만든 조건, 아니면 None."""
+    bare = re.sub(r"\([^()]*\)", "", text)
+    if not _GROUP_LIST.match(bare) or not re.search(_ADULT_GROUP_WORD, bare):
+        return None
+    peds = re.findall(_PED_GROUP_WORD, bare)
+    if not peds:
+        return None
+    scope = "".join(p for p in re.findall(r"\([^()]*\)", text) if _PLAIN_SCOPE_WORD.search(p))
+    return f"{_josa_join(peds)}{scope}인 경우"
+
+
+def _josa_join(words: list[str]) -> str:
+    return " 및 ".join(dict.fromkeys(w.strip() for w in words))
+
+
+# 문장으로 쓴 나이 금기: 나이가 하나이고, 그 나이의 소아 집단에게 쓰지 말라는 금지 동사로 끝난다.
+# 병용·용량·경우처럼 다른 조건이 있으면 보지 않는다 (그건 나이만의 금기가 아니다)
+_AGE_SENTENCE = re.compile(
+    rf"(?:만\s*)?(\d+)\s*(세|개월)\s*(미만|이하)(?:의)?\s*{_PED_WORD}(?:\s*(?:및|또는|,|와|과)\s*{_PED_WORD})*"
+    r"(?:에게(?:는)?|에는|은|는)\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:해서는|하여서는|하면)\s*안\s*된다\.?\s*$"
+)
+_AGE_SENTENCE_OTHER = re.compile(r"병용|함께|경우|용량|mg|제외|외에는|수술")
+
+
+def _age_sentence_limit(text: str) -> tuple[int, int, list[str]] | None:
+    """문장 꼴 나이 금기의 (하한 개월, 상한 개월, [숫자, 단위, 미만·이하]), 아니면 None."""
+    bare = re.sub(r"\([^()]*\)", "", text).strip()
+    if len(re.findall(r"\d+\s*(?:세|개월)", bare)) != 1 or _AGE_SENTENCE_OTHER.search(bare):
+        return None
+    m = _AGE_SENTENCE.search(bare)
+    if not m:
+        return None
+    lo = _age_months(int(m.group(1)), m.group(2))
+    hi = lo + (12 if m.group(2) == "세" else 1) if m.group(3) == "이하" else lo
+    return lo, hi, [m.group(1), m.group(2), m.group(3)]
+
+
+# '대상: 이유', '대상 [이유]', '대상 이유 문장.' 꼴. 대상은 '환자'로 끝나고, 뒤는 이유 설명(문장 끝 '다')이어야 한다.
+# 병용 대상('… 투여받고 있는 환자: …')은 병용 금기 경로가 따로 보므로 여기서 다루지 않는다
+_HEAD_COMED = re.compile(r"병용|함께|투여받|투여\s*중|복용\s*중|복용하는|복용\s*환자|억제제|저해제|유도제")
+_SENTENCE_TAIL = re.compile(r"(?:다|않음|없음)\s*\.?\s*$")
+_REST_NOT_EXPLANATION = re.compile(
+    r"^(?:혹은|또는|및|이나|그리고|,)|병용|투여하지|투여해서는|투여하면|사용하지|사용해서는|복용하지|복용해서는|금기|금지"
+)
+
+
+def _head_before_explanation(text: str) -> str | None:
+    t = re.sub(r"^\s*(?:\d+\)\s*|[•·\-－:]\s*)", "", text).strip()
+    depth = 0
+    for i, ch in enumerate(t):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(depth - 1, 0)
+        elif depth:
+            continue
+        elif ch in ":：[" or (ch in " ." and t[i - 2 : i] == "환자"):
+            head, rest = t[:i].strip(), t[i:].lstrip(" .:：").strip()
+            if (
+                not re.search(r"(?:환자|환아)(?:\s*\([^()]*\))?$", head)
+                or len(_ENGLISH_GLOSS.sub("", head)) > 80
+                or _HEAD_COMED.search(head)
+                or "다음" in head
+            ):
+                return None
+            # 뒤가 대상을 더 늘어놓거나('… 환자 혹은 …', '… 환자 및 …') 금지 서술을 이어 가면 이유 설명이 아니다
+            if _REST_NOT_EXPLANATION.search(rest):
+                return None
+            if rest.startswith("["):
+                # 대괄호 이유('출혈성 대장염 환자 [… 우려가 있다]')는 바꾸지 않는다: 팀 테스트가 이 꼴을 unparsed 원문 보존
+                # 예시로 쓴다 (test_long_unparsed_taboo_items_are_kept_short_fragments_dropped, 팀 결정 대기)
+                return None
+            return head if rest and _SENTENCE_TAIL.search(rest) else None
+    return None
+
+
 def classify(item: dict[str, Any], age_months: int | None, allergies: list[str], form: str) -> dict[str, Any]:
     t = item["text"]
     if item["co_medication"]:
         return {"class": "co_medication"}
+    if ped := _ped_in_group_list(t):
+        # '임산부와 소아'처럼 성인 집단과 소아 집단을 함께 적은 금기는 소아 집단만 옮긴다. 예전에는 성인 낱말 때문에
+        # 통째로 빠졌다(소아에게 금기인 가글액)
+        return {"class": "unknown", "condition": ped, "combination": False, "verbatim": True}
     if ADULT.search(re.sub(r"\([^()]*\)", "", t)):  # 괄호 안 한정어('(고령자나 허약한 환자의)')는 주어가 아니다
         return {"class": "out_of_scope"}
+    if age := _classify_age(t, age_months):
+        return age
+    if any(a and a in t for a in allergies):
+        return {"class": "registered"}
+    if form_restriction(t, form) == "other":
+        return {"class": "not_applicable_form"}
+    if age_months is not None and age_months >= 12 and _newborn_only(t):
+        return {"class": "not_applicable"}
+    return _classify_condition(t, age_months, form)
+
+
+def _classify_condition(t: str, age_months: int | None, form: str) -> dict[str, Any]:
+    """나이·알레르기·제형으로 정해지지 않은 항목: 병용 조건 → 조건구 → '대상: 이유'의 대상 → 원문 그대로."""
+    if cond := _combination(t):
+        return {"class": "unknown", "condition": cond, "combination": True}
+    if cond := _condition(t, form):
+        return {"class": "unknown", "condition": cond, "combination": False}
+    if (head := _head_before_explanation(t)) and (cond := _condition(head, form)):
+        # '… 환자: (이유 설명)'·'… 환자 [이유]'·'… 환자 (이유 문장)'은 앞의 대상만 본다
+        return {"class": "unknown", "condition": cond, "combination": False}
+    return _classify_verbatim(head or t, age_months)
+
+
+def _classify_age(t: str, age_months: int | None) -> dict[str, Any] | None:
+    """나이만으로 정해지는 금기 항목의 분류 ('2세 미만', 문장 꼴 '18세 미만의 어린이와 청소년에게 사용해서는 안 된다'), 아니면 None."""
     m = AGE_ONLY.match(re.sub(r"\([^()]*\)", "", t))
     if m:
         lo = _age_months(int(m.group(1)), m.group(2))
@@ -501,17 +614,17 @@ def classify(item: dict[str, Any], age_months: int | None, allergies: list[str],
         # '1세 이하'(hi=24개월)는 만 1세인 22개월에게도 금기다. 예전에는 lo~hi를 unknown_age로 두었는데
         # 그 분류를 안내하는 코드가 없어 금기가 조용히 빠졌다 (소아 6차 train 18번, 6번 생성 모두)
         return {"class": "applies" if age_months < hi else "not_applicable", "limit_months": [lo, hi]}
-    if any(a and a in t for a in allergies):
-        return {"class": "registered"}
-    if form_restriction(t, form) == "other":
-        return {"class": "not_applicable_form"}
-    if age_months is not None and age_months >= 12 and _newborn_only(t):
-        return {"class": "not_applicable"}
-    if cond := _combination(t):
-        return {"class": "unknown", "condition": cond, "combination": True}
-    if cond := _condition(t, form):
-        return {"class": "unknown", "condition": cond, "combination": False}
-    return _classify_verbatim(t, age_months)
+    if lim := _age_sentence_limit(t):
+        # '… 18세 미만의 어린이와 청소년에게 사용해서는 안 된다'처럼 문장으로 쓴 나이 금기도 나이만 있는 항목과 같이 본다
+        lo, hi, label = lim
+        if age_months is None:
+            return {"class": "unknown_age", "limit_months": [lo, hi], "age_label": label}
+        return {
+            "class": "applies" if age_months < hi else "not_applicable",
+            "limit_months": [lo, hi],
+            "age_label": label,
+        }
+    return None
 
 
 def _classify_verbatim(text: str, age_months: int | None) -> dict[str, Any]:
@@ -558,6 +671,10 @@ _PLAIN_VERB_END = re.compile(r"(?:다|함|음|것|않음|하지\s*말\s*것)\s*\
 _PLAIN_FORBID = re.compile(
     r"^(?:이\s*약을\s*)?(?P<who>[^.:]{2,60}?\s*환자)에게(?:는)?\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:해서는|하여서는|하면)\s*안\s*된(?:다|며)"
 )
+# '이 약은 유당을 함유하고 있으므로, … 유전적인 문제가 있는 환자에게는 투여하면 안 된다'처럼 이유 절이 앞에 붙은 금지 문장.
+# 대상의 영문 풀이 괄호('(galactose intolerance)')는 뜻이 같아 뺀다
+_REASON_LEAD = re.compile(r"^[^,，]{2,60}(?:므로|때문에)\s*[,，]\s*")
+_ENGLISH_GLOSS = re.compile(r"\s*\([A-Za-z][A-Za-z0-9 ,.'\-/]*\)")
 _NOT_APPLICABLE = "__not_applicable__"
 
 
@@ -567,27 +684,54 @@ def _drop_explanation(m: re.Match[str]) -> str:
     return "" if _PLAIN_EXPLAIN_WORD.search(inner) and not _PLAIN_SCOPE_WORD.search(inner) else m.group(0)
 
 
-def _plain_item_condition(text: str, age_months: int | None = None) -> str | None:
-    """목록에 넣을 원문 조건. 이 아이 나이에 맞지 않으면 _NOT_APPLICABLE, 바꿀 수 없으면 None."""
-    t = re.sub(r"^\s*(?:\d+\)\s*|[•·\-－:]\s*)", "", text).strip()
-    if (
+def _reason_lead_target(t: str) -> str | None:
+    """'이 약은 유당을 함유하고 있으므로, … 환자에게는 투여하면 안 된다' → '… 환자인 경우', 아니면 None."""
+    lead = _REASON_LEAD.match(t)
+    if not lead:
+        return None
+    rest = _ENGLISH_GLOSS.sub("", re.sub(r"투\s+여", "투여", t[lead.end() :]))
+    m = re.match(
+        r"^(?P<who>[^.:]{2,120}?\s*환자)에(?:게)?(?:는)?\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:(?:해서는|하여서는|하면)\s*안\s*된다|하지\s*않아야\s*한다)\.?\s*$",
+        rest,
+    )
+    return f"{m.group('who').strip()}인 경우" if m and "(" not in m.group("who") else None
+
+
+def _plain_excluded(t: str) -> bool:
+    """원문 그대로 목록에 넣지 않는 항목: '다음' 머리말·병용·복용 중인 약·성인 대상·제목."""
+    return bool(
         "다음" in t
         or _PLAIN_COMED.search(t)
         or re.search(r"투여받|투여\s*중|복용\s*중|억제제|저해제|(?:복용|투여)(?:하는|한)\s*(?:자|사람|환자)", t)
-    ):
-        return None
-    if _PLAIN_ADULT.search(t) or _PLAIN_HEADING.search(t):
+        or _PLAIN_ADULT.search(t)
+        or _PLAIN_HEADING.search(t)
+    )
+
+
+def _plain_item_condition(text: str, age_months: int | None = None) -> str | None:
+    """목록에 넣을 원문 조건. 이 아이 나이에 맞지 않으면 _NOT_APPLICABLE, 바꿀 수 없으면 None."""
+    t = re.sub(r"^\s*(?:\d+\)\s*|[•·\-－:]\s*)", "", text).strip()
+    if _plain_excluded(t):
         return None
     if m := _PLAIN_FORBID.match(t):
         who = m.group("who").strip()
         if "(" not in who:
             return f"{who}인 경우"
-    if t.startswith("이 약") or re.search(r"환자\s+[^(\s]", t):
+    if who := _reason_lead_target(t):
+        return who
+    if t.startswith("이 약") or re.search(r"환자\s+(?!및\s|또는\s)[^(\s]", t):
         return None
     t = _PLAIN_EXPLAIN_PAREN.sub(_drop_explanation, t).strip().rstrip(".").strip()
     if (a := re.search(r"(?:만\s*)?(\d+)\s*세\s*(미만|이하)", t)) and age_months is not None:
         if age_months >= int(a.group(1)) * 12 + (12 if a.group(2) == "이하" else 0):
-            return _NOT_APPLICABLE
+            # 'A 환자 또는 2세 미만 소아'는 나이가 지나도 A가 남는다: 해당 없음으로 보지 않고 그대로 둔다(unparsed).
+            # 나머지가 모두 소아 집단 낱말('소아 및 12세 미만의 어린이')이면 그 나이 기준의 같은 대상이라 해당 없음으로 본다
+            rest = [
+                p
+                for p in re.split(r"\s*(?:또는|및|혹은|,)\s*", t)
+                if p and not re.search(r"\d+\s*세\s*(?:미만|이하)", p)
+            ]
+            return _NOT_APPLICABLE if all(re.fullmatch(_PED_GROUP_WORD, p.strip()) for p in rest) else None
     if not t or _PLAIN_VERB_END.search(t) or t.count("(") != t.count(")") or "[" in t or len(t) > 60 or t.endswith(":"):
         return None
     if len(re.findall(r"[가-힣]", t)) < 3:
