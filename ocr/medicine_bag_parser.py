@@ -5,8 +5,10 @@
 결과의 한글 키는 ocr_result_formatter가 API 명세 형식(snake_case)으로 바꾼다.
 """
 
+import datetime as dt
 import re
 
+from ocr.bag_missing_drug_check import missing_drug_names, printed_drug_names
 from ocr.text_layout_utils import (
     average_confidence,
     build_rows,
@@ -19,6 +21,9 @@ from ocr.text_layout_utils import (
 
 MONEY = re.compile(r"([\d,]+)\s*원")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+DATE_SEPARATED = re.compile(r"(?<!\d)(\d{4})\s*[-.]\s*(\d{2})\s*[-.]\s*(\d{2})(?!\d)")
+DATE_COMPACT = re.compile(r"(?<![\d-])(\d{4})(\d{2})(\d{2})(?![\d-])")
+DATE_YEAR_RANGE = (2000, 2100)
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 # 1회 양의 숫자. CLOVA가 '0.67포씩'을 '0.'과 '67포씩' 두 상자로 나누거나 0을 알파벳 O로 읽어도 숫자 전체를
 # 잡는다. 빠뜨리면 양이 100배가 된다 (2차 bag2_11·bag2_15).
@@ -85,6 +90,63 @@ def money(text):
 def pattern(text, regex):
     found = regex.search(text or "")
     return found.group() if found else None
+
+
+def parse_bag_date(text):
+    """'2026-11-12', '2026.12.13', '2026. 12. 13', '20261112' → 'YYYY-MM-DD'. 실존 날짜가 아니면 None."""
+    if not text:
+        return None
+    for regex in (DATE_SEPARATED, DATE_COMPACT):
+        for match in regex.finditer(text):
+            year, month, day = (int(g) for g in match.groups())
+            if not (DATE_YEAR_RANGE[0] <= year <= DATE_YEAR_RANGE[1]):
+                continue
+            try:
+                return dt.date(year, month, day).isoformat()
+            except ValueError:
+                continue
+    return None
+
+
+def _match_date_label(row, start, ordered):
+    joined = ""
+    for j in range(start, len(row)):
+        joined += compact(row[j].text).lstrip("·•")
+        for lbl in ordered:
+            if joined == lbl or (joined.startswith(lbl) and joined[len(lbl) : len(lbl) + 1] in ":0123456789"):
+                return j, joined[len(lbl) :].lstrip(":")
+        if not any(lbl.startswith(joined) for lbl in ordered):
+            break
+    return None
+
+
+def _collect_date_tokens(row, end_idx, tail):
+    parts = [tail] if tail else []
+    previous = row[end_idx]
+    for following in row[end_idx + 1 :]:
+        if parts and following.x0 - previous.x1 > 3 * following.h:
+            break
+        text = following.text.strip()
+        if parts and (text.endswith(":") or re.search(r"[가-힣]", text)):
+            break
+        previous = following
+        if text not in (":", "·"):
+            parts.append(text)
+    return " ".join(parts)
+
+
+def date_after_labels(rows, labels):
+    """행 안의 labels('조제일자'·'조제일' 등) 뒤에 나오는 날짜를 찾는다(점으로 쪼개진 상자·한 상자 합침 모두 대응)."""
+    ordered = sorted(labels, key=len, reverse=True)
+    for row in rows:
+        for i in range(len(row)):
+            matched = _match_date_label(row, i, ordered)
+            if matched is None:
+                continue
+            found = parse_bag_date(_collect_date_tokens(row, *matched))
+            if found:
+                return found
+    return None
 
 
 def split_panels(boxes):
@@ -176,7 +238,7 @@ def receipt(rows):
         if (found := pattern(after_label(rows, "영수증번호"), re.compile(r"(?<=투약일수 )\d+")))
         else None,
         "환자성명": after_label(rows, "환자성명"),
-        "조제일자": pattern(after_label(rows, "조제일자"), DATE),
+        "조제일자": date_after_labels(rows, ("조제일자", "조제일")),
         "약제비총액": money(after_label(rows, "약제비총액")),
         "본인부담금": money(after_label(rows, "본인부담금")),
         "보험자부담금": money(after_label(rows, "보험자부담금")),
@@ -186,7 +248,7 @@ def receipt(rows):
         "사업장소재지": after_label(rows, "사업장소재지"),
         "상호": first_cell(rows, "상호"),
         "약사성명": first_cell(rows, "성명"),
-        "발행일": pattern(after_label(rows, "발행일"), DATE),
+        "발행일": date_after_labels(rows, ("발행일",)),
         "약품내역": receipt_drugs(rows),
     }
 
@@ -410,7 +472,6 @@ def taking_box(rows):
 def guide(rows):
     patient = after_colon(rows, "환자정보") or ""
     age = AGE.search(patient)
-    next_visit = after_colon(rows, "(다음내방일")
     return {
         "환자": {
             "성명": re.sub(r"\(.*", "", patient).strip() or None,
@@ -419,19 +480,44 @@ def guide(rows):
         "교부번호": pattern(after_colon(rows, "교부번호"), re.compile(r"\d+")),
         "병원": after_colon(rows, "병원정보"),
         "조제약사": after_colon(rows, "조제약사"),
-        "조제일자": pattern(after_colon(rows, "조제일자"), DATE),
-        "다음내방일": pattern(next_visit, DATE),
+        "조제일자": date_after_labels(rows, ("조제일자", "조제일")),
+        "다음내방일": date_after_labels(rows, ("(다음내방일", "다음내방일")),
     }
 
 
 def parse(fields):
     if not fields:
         return None
-    left, right = split_panels(to_boxes(fields))
+    boxes = to_boxes(fields)
+    left, right = split_panels(boxes)
     left_rows, right_rows = build_rows(left), build_rows(right)
-    return {
+    printed = printed_drug_names([b.text for b in boxes])
+    primary = {
         "복약안내": guide(right_rows),
         "약품": guide_drugs(right_rows),
         "복용표시": taking_box(right_rows),
         "영수증": receipt(left_rows),
+        "인쇄된약이름": printed,
     }
+    if primary["약품"] and not missing_drug_names(printed, primary["약품"]):
+        return primary
+
+    from ocr.medicine_bag_other_layout_parser import parse_other_layout
+
+    other = parse_other_layout(boxes)
+    # 새 파서가 복약안내 약을 더 많이 찾았거나, 같은 수에서 누락 상표가 줄었을 때 채택한다.
+    primary_missing = len(missing_drug_names(printed, primary["약품"]))
+    other_missing = len(missing_drug_names(printed, other["약품"]))
+    if len(other["약품"]) > len(primary["약품"]) or (
+        other["약품"] and len(other["약품"]) == len(primary["약품"]) and other_missing < primary_missing
+    ):
+        return other
+    # 둘 다 복약안내 약을 못 찾았어도 영수증 약·조제일·환자명을 더 잘 읽었으면 채택한다(영수증 단독 0.59 RETAKE 유지).
+    if not primary["약품"] and not other["약품"]:
+        better_receipt = len(other["영수증"]["약품내역"]) > len(primary["영수증"]["약품내역"])
+        better_meta = (not primary["복약안내"]["조제일자"] and bool(other["복약안내"]["조제일자"])) or (
+            not primary["영수증"]["조제일자"] and bool(other["영수증"]["조제일자"])
+        )
+        if better_receipt or better_meta:
+            return other
+    return primary

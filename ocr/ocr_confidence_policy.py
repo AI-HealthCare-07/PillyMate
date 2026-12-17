@@ -38,6 +38,8 @@ UNSURE_DOSE_CONFIDENCE = 0.79
 # 영수증 표에는 필요시·용법·약국 안내가 없어 글자를 잘 읽어도 정보가 빠진다. 저장하지 않고 다시 찍기(RETAKE)로 막는다.
 # 판정은 'min_confidence < RETAKE_BELOW'(엄격한 미만)라서 RETAKE_BELOW 바로 아래 값을 쓴다. 원래 신뢰도가 더 낮으면 그 값 그대로.
 RECEIPT_TABLE_CONFIDENCE = 0.59
+# 약봉투에 인쇄된 약 이름이 결과 목록에서 빠졌다고 감지되면, 빠진 약을 모른 채 저장하지 않게 RETAKE로 막는다.
+MISSING_DRUG_CONFIDENCE = 0.59
 
 
 def is_low_confidence(confidence):
