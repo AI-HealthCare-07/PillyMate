@@ -176,6 +176,7 @@ def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool
         hospital_name=p.hospital_name,
         diagnosis_extracted=p.diagnosis_extracted,
         diagnosis_codes=diagnosis_codes_response(p.diagnosis_extracted),
+        diagnosis_codes_checked=bool(getattr(p, "diagnosis_codes_checked", False)),
         diagnosis_user_input=p.diagnosis_user_input,
         symptom_notes=p.symptom_notes,
         image_url=None,  # 이미지 주소 발급(서명 URL)은 업로드 API 담당 쪽에서 붙인다
@@ -231,6 +232,11 @@ def pill_bag_record(meds: list[Medication]) -> dict[str, Any] | None:
     }
 
 
+def codes_for_guide(p: Prescription) -> str | None:
+    """가이드·챗봇이 쓸 질병분류기호. 보호자가 확인 화면에서 맞다고 확인한 처방만 기호를 돌려준다."""
+    return getattr(p, "diagnosis_extracted", None) if getattr(p, "diagnosis_codes_checked", False) else None
+
+
 def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple[dict, dict, list[dict]]:
     """DB 행 → 가이드 모듈(generate_guide)이 받는 dict 3개."""
     child_d = {
@@ -249,7 +255,11 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         "source_type": getattr(source_type, "value", source_type)
         if (source_type := getattr(p, "source_type", None))
         else None,
-        "diagnosis_extracted": getattr(p, "diagnosis_extracted", None),
+        # 질병분류기호는 보호자가 맞다고 확인했을 때만 가이드에 넘긴다 (질환군·위험 신호·질병관리청 원문·덧붙임 질문).
+        # OCR이 잘못 읽었거나 진료받은 병과 다른 청구용 기호(부상병 등)가 적혀 있을 수 있어서다 (NFR-SAFE-002).
+        # 확인하지 않은 기호는 '생성 근거'에 보여 주기만 한다 (guide.service.record_of).
+        "diagnosis_extracted": codes_for_guide(p),
+        "diagnosis_extracted_unchecked": None if codes_for_guide(p) else getattr(p, "diagnosis_extracted", None),
         # 처방전에 약봉투를 더했으면 생성 근거에 두 문서와 교차 확인 결과를 적는다 (guide.service.record_of)
         "pill_bag": pill_bag_record(meds),
     }
@@ -358,6 +368,8 @@ class PrescriptionService:
                     "prescription_date": request.prescription_date or p.prescription_date,
                     "hospital_name": request.hospital_name or p.hospital_name,
                     "diagnosis_user_input": (request.diagnosis_user_input or "").strip(),
+                    # 기호가 없는 처방(약봉투 등)은 확인할 것이 없으므로 true를 받아도 false로 둔다
+                    "diagnosis_codes_checked": bool(request.diagnosis_codes_checked and p.diagnosis_extracted),
                     "symptom_notes": request.symptom_notes if request.symptom_notes is not None else p.symptom_notes,
                     "status": PrescriptionStatus.CONFIRMED,
                 },

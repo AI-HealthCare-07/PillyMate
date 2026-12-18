@@ -4,7 +4,7 @@ import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import { AlertTriangle, Camera, ChevronLeft, Eye } from 'lucide-react';
 import { Button, SmallButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
-import { Panel } from '../components/ui/misc.jsx';
+import { Panel, SelectChip } from '../components/ui/misc.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
@@ -13,7 +13,7 @@ import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceO
 import { confirmPrescription, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
-import { suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
+import { COMMON_DISEASE_NAMES, addDiseaseName, suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
 // 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
 import {
   clearConfirmEdits, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, setPrescriptionDraft,
@@ -42,16 +42,8 @@ export function BackLink({ children, onClick }) {
   );
 }
 
-/** 병명 칸 아래 안내 — 어디서 채운 값인지 알려 줘서 보호자가 맞는지 확인하게 해요. */
-function diseaseHelperText({ typed, suggestion, current }) {
-  const codes = suggestion.codes.join(', ');
-  if (typed || !codes) return '진료받을 때 들은 병명을 적어 주세요. 병에 맞는 돌봄 방법을 고를 때 써요.';
-  if (suggestion.name && current === suggestion.name) {
-    return `처방전 질병분류기호(${codes})로 채운 병명이에요. 맞는지 확인하고, 다르면 고쳐 주세요.`;
-  }
-  if (!suggestion.name) return `처방전 질병분류기호는 ${codes}예요. 진료받을 때 들은 병명을 적어 주세요.`;
-  return `처방전 질병분류기호: ${codes}`;
-}
+/** 병명 칸 아래 안내. 칸은 미리 채우지 않으니 진료받을 때 들은 병명을 적거나 아래 버튼으로 고르게 해요. */
+const DISEASE_HELPER = '진료받을 때 들은 병명을 적거나 아래에서 골라 주세요. 병에 맞는 돌봄 방법을 고를 때 써요.';
 
 /**
  * S-04 처방 내용 확인
@@ -450,22 +442,27 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       ? { ...med, nameCheck: { ...med.nameCheck, choice: med.nameCheck.conflict ? 'confirmed' : nameChoiceOf(med.nameCheck, med.name) } }
       : med;
   }));
-  // 병명 — 보호자가 처방 올리기에서 적은 값이 먼저예요. 없으면 처방전 질병분류기호로 병명을 제안해요(보호자가 확인·수정).
+  // 병명 — 보호자가 처방 올리기에서 적은 값만 미리 넣어요. 처방전 질병분류기호의 병명은 버튼으로만 보여 주고 칸을 채우지 않아요.
+  // 미리 채우면 확인하지 않고 넘어가기 쉬워서, 기호 병명이 '보호자가 적은 병명'으로 저장됐어요.
   const suggestion = suggestDiseaseName(ocr.diagnosisCodeNames);
+  const hasCodes = suggestion.codes.length > 0;
   // 처방 올리기에서 적은 병명은 등록 때 서버에 저장돼 상세의 병명(ocr.disease)으로 와요.
   const typedDisease = (ocr.disease || '').trim();
-  const [disease, setDisease] = useState(() => edits?.disease ?? (typedDisease || suggestion.name));
+  const [disease, setDisease] = useState(() => edits?.disease ?? typedDisease);
+  // 처방전 질병분류기호가 이번 진료와 맞는지 — 보호자가 체크해야 가이드·챗봇이 기호를 써요. 다시 고칠 때는 지난번 확정 값으로 시작해요.
+  const [codesChecked, setCodesChecked] = useState(() => edits?.codesChecked ?? Boolean(ocr.diagnosisCodesChecked));
   const restored = Boolean(edits);
   // 고친 값은 처방 번호별로 바로 남겨요(확정 전 다른 화면에 다녀와도 그대로).
   // 처음 값(OCR 결과 또는 이어서 보여 준 값)과 달라졌을 때만 저장해요. 화면을 열기만 해도 '고친 내용'으로 남지 않게요.
   const initialEdits = useRef(null);
   useEffect(() => {
-    const snapshot = JSON.stringify({ meds, disease, pickedDate });
+    const snapshot = JSON.stringify({ meds, disease, codesChecked, pickedDate });
     if (initialEdits.current === null) initialEdits.current = snapshot;
-    if (snapshot !== initialEdits.current || restored) saveConfirmEdits(prescriptionId, childId, { meds, disease, pickedDate });
-  }, [prescriptionId, childId, meds, disease, pickedDate, restored]);
+    if (snapshot !== initialEdits.current || restored) saveConfirmEdits(prescriptionId, childId, { meds, disease, codesChecked, pickedDate });
+  }, [prescriptionId, childId, meds, disease, codesChecked, pickedDate, restored]);
   const [diseaseError, setDiseaseError] = useState('');
-  const diseaseHelper = diseaseHelperText({ typed: Boolean(typedDisease), suggestion, current: disease });
+  const pickDisease = (name) => { setDisease((current) => addDiseaseName(current, name)); setDiseaseError(''); };
+  const otherDiseaseNames = COMMON_DISEASE_NAMES.filter((name) => !suggestion.names.includes(name));
   const [saving, setSaving] = useState(false);
   // 같은 순간 여러 번 눌러도 확정 요청은 한 번만 — state는 다음 렌더 전까지 바뀌지 않아서 ref로 잠가요.
   const savingRef = useRef(false);
@@ -653,6 +650,8 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           prescription_date: needsDate ? pickedDate : null,
           hospital_name: null,
           diagnosis_user_input: diseaseName,
+          // 기호가 있는 처방에서 보호자가 '맞아요'에 체크했을 때만 true. 서버는 true일 때만 가이드·챗봇에 기호를 써요.
+          diagnosis_codes_checked: hasCodes && codesChecked,
           // 특이사항은 이 화면에서 고치지 않아요. null이면 서버가 등록 때 저장한 값을 그대로 둬요.
           symptom_notes: null,
           medications: items,
@@ -814,9 +813,41 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
               onChange={(e) => { setDisease(e.target.value); setDiseaseError(''); }}
               placeholder="예: 중이염"
               maxLength={200}
-              helper={diseaseHelper}
+              helper={DISEASE_HELPER}
               error={diseaseError}
             />
+            <div className="-mt-2 flex flex-col gap-2">
+              {suggestion.names.length > 0 && (
+                <>
+                  <p className="text-13 text-muted">처방전 질병분류기호로 찾은 병명</p>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="처방전 질병분류기호로 찾은 병명">
+                    {suggestion.names.map((name) => (
+                      <SelectChip key={name} add onClick={() => pickDisease(name)}>{name}</SelectChip>
+                    ))}
+                  </div>
+                </>
+              )}
+              <p className="text-13 text-muted">자주 쓰는 병명</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="자주 쓰는 병명">
+                {otherDiseaseNames.map((name) => (
+                  <SelectChip key={name} add onClick={() => pickDisease(name)}>{name}</SelectChip>
+                ))}
+              </div>
+            </div>
+            {hasCodes && (
+              <label className="flex items-start gap-2.5 rounded-lg bg-sunk px-3.5 py-3 text-14">
+                <input
+                  type="checkbox"
+                  checked={codesChecked}
+                  onChange={(e) => setCodesChecked(e.target.checked)}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-brand"
+                />
+                <span>
+                  처방전에 적힌 병({suggestion.labels.join(', ')})이 이번 진료와 맞아요.
+                  <span className="mt-0.5 block text-13 text-muted">체크하면 이 기호로 병에 맞는 위험 신호와 생활 안내를 더 찾아요. 잘 모르겠으면 비워 두세요.</span>
+                </span>
+              </label>
+            )}
 
             {/* 모바일 원본 요약 */}
             <Panel className="flex items-center gap-3 py-3 pl-3 pr-3 lg:hidden">

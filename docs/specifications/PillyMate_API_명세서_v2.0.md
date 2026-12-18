@@ -522,11 +522,12 @@ image: (파일, jpg·png, 10MB 이하)
 - `diagnosis_extracted`는 처방전의 질병분류기호(여러 개면 쉼표로 이음)이며 **참고용**입니다. 기호 그대로를 병명으로 보여 주지 않습니다.
 - `diagnosis_codes`: `diagnosis_extracted`의 기호마다 병명입니다. 처음 나온 순서이고 같은 기호는 한 번만 나옵니다. 기호가 없으면(약봉투로 올린 처방 포함) `[]`입니다. 5·7번 응답에도 같은 칸이 있습니다.
   - `code`: 다듬은 기호(대문자, 영문·숫자만)
-  - `easy_name`: 보호자용 쉬운 병명. 확인 화면 병명 칸(`diagnosis_user_input`)에 **미리 채우는 값**입니다. 모르면 `null`이고, 그때는 칸을 비워 둡니다. 기호가 여럿이면 `null`이 아닌 이름을 순서대로 `, `로 잇고 같은 이름은 한 번만 씁니다(예: `감기(급성 비인두염), 급성 기관지염`). `diagnosis_user_input`에 이미 값이 있으면(처방 올리기에서 적은 병명, 확정한 처방) 그 값을 그대로 두고 채우지 않습니다.
-  - `official_name`: 공식 병명(건강보험심사평가원 상병마스터 대표 병명). 병명 칸에 미리 채우지 않습니다. 지금 확인 화면은 보호자에게 보여 주지 않습니다(진료받을 때 들은 병명만 확인하면 되므로). 화면에 보여 줄 때는 아래 출처를 함께 적습니다. 코드표에 없는 기호도 위 기호로 찾으면 줍니다(예: `S8000` → `S800` 무릎의 타박상).
+  - `easy_name`: 보호자용 쉬운 병명. 확인 화면 병명 칸(`diagnosis_user_input`)에 **미리 채우지 않고** 버튼으로만 보여 줍니다. 보호자가 눌러야 칸에 들어갑니다(같은 이름은 한 번만). 모르면 `null`이고 버튼도 없습니다. 칸은 처방 올리기에서 적은 병명(확정한 처방은 확정한 병명)만 미리 넣습니다.
+  - `official_name`: 공식 병명(건강보험심사평가원 상병마스터 대표 병명). 병명 칸에 미리 채우지 않습니다. 확인 화면은 쉬운 병명이 없는 기호의 확인 문구('처방전에 적힌 병(…)이 이번 진료와 맞아요')에만 씁니다. 화면에 보여 줄 때는 아래 출처를 함께 적습니다. 코드표에 없는 기호도 위 기호로 찾으면 줍니다(예: `S8000` → `S800` 무릎의 타박상).
   - `official_name_code`: 공식 병명을 가져온 기호. 코드표에 그대로 있으면 `code`와 같습니다. **`code`와 다르면 위 분류의 이름**이라 정확한 병명이 아니니, 보여 줄 때는 "S800(위 분류) 무릎의 타박상"처럼 밝혀 주세요. 공식 병명이 없으면 `null`.
   - `known`: `true` 코드표에 있는 기호 / `false` 코드표에 없음(OCR 오독일 수 있음) / `null` 서버가 코드표를 읽지 못해 알 수 없음
   - 출처: 건강보험심사평가원 상병마스터(공공데이터포털, 공공누리 제1유형). 쉬운 병명은 PillyMate가 붙인 이름입니다(`app/data/kcd_easy_names.json`).
+- `diagnosis_codes_checked`: 보호자가 7번 확정 때 기호가 맞다고 확인했으면 `true`. 확정 전이거나 기호가 없으면 `false`. 5·7번 응답에도 같은 칸이 있습니다.
 - `image_url`은 아래를 모두 만족할 때만 주고, 아니면 `null`입니다.
   - 상태가 `OCR_DONE` (확정하면 원본 사진을 지우므로)
   - `created_at`으로부터 7일이 지나지 않음
@@ -547,6 +548,7 @@ image: (파일, jpg·png, 10MB 이하)
   "prescription_date": "2026-11-19",
   "hospital_name": "행복소아과의원",
   "diagnosis_user_input": "목감기, 접촉성 피부염",
+  "diagnosis_codes_checked": true,
   "symptom_notes": "밤에 기침이 심함",
   "medications": [
     { "medication_id": 41, "name": "타이레놀현탁액", "dose_per_time": 5.0, "unit": "mL",
@@ -566,6 +568,7 @@ image: (파일, jpg·png, 10MB 이하)
 | 필드 | 규칙 |
 | --- | --- |
 | `diagnosis_user_input` | 필수, 200자 이하. 없거나 공백이면 `400` |
+| `diagnosis_codes_checked` | 선택, 기본 `false`. 보호자가 처방전 질병분류기호(`diagnosis_codes`)가 이번 진료와 맞다고 체크했으면 `true`. **`true`일 때만** 가이드(질환군·병마다 다른 위험 신호·질병관리청 원문·덧붙임 질문)와 챗봇 원문 검색이 기호를 씁니다. `false`면 `diagnosis_user_input` 병명만 씁니다. 기호가 없는 처방은 `true`를 보내도 `false`로 저장합니다 |
 | `prescription_date` | `null`이면 기존 값을 그대로 둠 |
 | `hospital_name` | 100자 이하. `null`이나 빈 문자열이면 기존 값을 그대로 둠 |
 | `symptom_notes` | `null`이면 기존 값을 그대로 둠 |
@@ -1007,7 +1010,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 인자 | 서버가 넘기는 값 |
 | --- | --- |
 | `child` | `{birth_date, weight_kg, allergies}` (이름은 넘기지 않음. 나이는 모듈이 처방일 기준으로 계산) |
-| `prescription` | `{prescription_id, prescription_date, hospital_name, diagnosis_user_input, symptom_notes, source_type, diagnosis_extracted}` (`source_type`·`diagnosis_extracted`는 생성 근거 표시용, LLM에 보내지 않음) |
+| `prescription` | `{prescription_id, prescription_date, hospital_name, diagnosis_user_input, symptom_notes, source_type, diagnosis_extracted, diagnosis_extracted_unchecked}` (`diagnosis_extracted`는 보호자가 확인한 기호만, 확인하지 않았으면 `null`이고 기호는 `diagnosis_extracted_unchecked`에 있음. 둘 다 LLM에 보내지 않음. 생성 근거에는 둘 중 있는 값을 보여 줌) |
 | `medications` | 확정된 약 목록. 약마다 `medication_id`, `name`, `name_on_prescription`, `insurance_code`(조회용, 위 7번 규칙), `item_seq`, `picked_ingredient`, 용법·용량 필드, `route`, `dosage_form`, 약봉투 약국 안내 |
 
 - 반환값은 6절 `detail` 형식이고, 서버가 `to_view()`로 `fe-5` 형식으로 바꿔 저장합니다.

@@ -54,6 +54,11 @@ class PrescriptionConfirmRequest(BaseModel):
     prescription_date: date | None = None
     hospital_name: Annotated[str | None, Field(None, max_length=100)]
     diagnosis_user_input: Annotated[str | None, Field(None, max_length=200)]
+    diagnosis_codes_checked: bool = Field(
+        False,
+        description="보호자가 S-04에서 처방전 질병분류기호(diagnosis_codes)가 맞다고 확인했는지. "
+        "true일 때만 가이드(질환군·위험 신호·질병관리청 원문)와 챗봇 근거 검색이 기호를 쓴다. 기호가 없는 처방은 false로 저장한다.",
+    )
     symptom_notes: str | None = None
     medications: list[MedicationConfirmItem] = Field(default_factory=list)
 
@@ -95,6 +100,7 @@ class PrescriptionDetailResponse(BaseSerializerModel):
     hospital_name: str | None
     diagnosis_extracted: str | None
     diagnosis_codes: list[DiagnosisCodeResponse]  # diagnosis_extracted의 코드마다 쉬운 병명·공식 병명
+    diagnosis_codes_checked: bool  # 보호자가 기호가 맞다고 확인했는지 (확정 요청 값)
     diagnosis_user_input: str | None
     symptom_notes: str | None
     image_url: str | None

@@ -283,7 +283,9 @@ def record_of(prescription: dict[str, Any]) -> dict[str, Any]:
     질병분류기호는 OCR이 읽은 참고 값 그대로 보여 주기만 하고, LLM에는 보내지 않는다.
     """
     kind = SOURCE_KO.get(str(prescription.get("source_type") or ""), "처방전")
-    codes = [c.strip() for c in (prescription.get("diagnosis_extracted") or "").split(",") if c.strip()]
+    # 보호자가 확인하지 않은 기호(diagnosis_extracted_unchecked)도 근거에는 OCR이 읽은 값 그대로 보여 준다
+    raw = prescription.get("diagnosis_extracted") or prescription.get("diagnosis_extracted_unchecked") or ""
+    codes = [c.strip() for c in raw.split(",") if c.strip()]
     documents = [
         {"type": kind, "date": prescription.get("prescription_date"), "place": prescription.get("hospital_name")}
     ]
