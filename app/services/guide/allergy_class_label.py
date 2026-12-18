@@ -126,8 +126,10 @@ def all_class_words(entry: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(out))
 
 
+@lru_cache(maxsize=1024)
 def atc_classes(entry: str) -> tuple[str, ...]:
-    """알레르기 입력에 든 성분(성분 이름 또는 상품 이름)의 ATC 계열 → CLASS_WORDS 키. 허가 데이터로 확인한 것만."""
+    """알레르기 입력에 든 성분(성분 이름 또는 상품 이름)의 ATC 계열 → CLASS_WORDS 키. 허가 데이터로 확인한 것만.
+    약·카드마다 여러 번 부르고, 성분 이름 2천여 개를 훑으므로 입력별로 기억한다."""
     by_ing = _atc_class_by_ingredient()
     out: list[str] = []
     for ing in _entry_ingredients(entry):
@@ -163,8 +165,20 @@ def _entry_ingredients(entry: str) -> list[str]:
 
 @lru_cache(maxsize=1)
 def _ingredient_names_longest_first() -> tuple[str, ...]:
-    by_ing = _atc_class_by_ingredient()
-    return tuple(sorted((n for n in by_ing if len(n) >= 3), key=len, reverse=True))
+    """단일 성분 품목의 성분 이름 전체 (계열이 없는 것도). 계열 있는 이름만 모으면 '이부프로펜피코놀'처럼 계열이 없는
+    긴 이름이 빠져 안에 든 '이부프로펜'으로 읽혔다 (#202 리뷰)."""
+    from app.services.guide import drug_reference as dr
+
+    permit = dr._default_index().permit
+    if permit is None:
+        return ()
+    names = {
+        next(iter(it.ingredients))
+        for items in permit.by_ingredients.values()
+        for it in items
+        if len(it.ingredients) == 1
+    }
+    return tuple(sorted((n for n in names if len(n) >= 3), key=len, reverse=True))
 
 
 @lru_cache(maxsize=1)

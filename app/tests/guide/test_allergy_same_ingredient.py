@@ -133,3 +133,15 @@ def test_non_nsaid_m01ax_is_not_read_as_nsaid_class():
         assert generator.allergy_flags([name], [MAXIBUFEN]) == {}
     assert acl.atc_classes("니메술리드") == ("소염진통제",)
     assert acl.atc_classes("트리메토프림") == ()  # 단일 성분 품목에 J01E가 없어 설파로 읽지 않는다
+
+
+def test_longer_non_class_ingredient_is_not_read_as_inner_name():
+    """#202 리뷰: 계열이 없는 긴 성분 이름('이부프로펜피코놀', 외용 크림)은 안에 든 '이부프로펜'으로 읽지 않는다.
+    전에는 긴 이름 목록을 계열 있는 성분으로만 만들어 이부프로펜피코놀이 빠졌고, 소염진통제로 읽혔다."""
+    from app.services.guide import allergy_class_label as acl
+
+    for entry in ("이부프로펜피코놀", "이부프로펜피코놀 연고", "이부톡톡크림(이부프로펜피코놀)"):
+        assert acl.atc_classes(entry) == ()
+        assert generator.allergy_flags([entry], [MAXIBUFEN]) == {}
+    assert acl.atc_classes("이부프로펜") == ("소염진통제",)
+    assert acl.atc_classes("덱시부프로펜") == ("소염진통제",)
