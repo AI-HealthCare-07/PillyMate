@@ -913,6 +913,7 @@ TEEN_GUIDE_WORDS = [
     ("줄여 주세요", "줄이세요"),
     ("받아 주세요", "받으세요"),
     ("눌러 주세요", "누르세요"),
+    ("흔들어 주세요", "흔들어서 쓰세요"),
     ("물어봐 주세요", "물어보세요"),
     ("빨아 주세요", "빨아야 해요"),
     ("써 주세요", "쓰세요"),
@@ -931,10 +932,24 @@ TEEN_GUIDE_WORDS = [
 ]
 
 
+# 목록에 없는 '먹이다' 꼴: 검수 문서(drug_refs.json)·코드 금기 문장은 보호자 말투라 약 카드에 '먹이지 않아요'가 남았다.
+# 모음으로 시작하는 어미 앞은 '먹으-'('먹이면' → '먹으면'), 나머지는 '먹-'으로 바꾼다. 위 목록을 먼저 본 뒤에 쓴다.
+TEEN_FEED = [
+    (re.compile(r"먹여"), "먹어"),  # 먹여요·먹여도·먹여야·먹여서
+    (re.compile(r"먹였"), "먹었"),
+    (re.compile(r"먹이(?=[면세시라니])"), "먹으"),  # 먹이면·먹이세요·먹이라는
+    (re.compile(r"먹인(?=[\s.,·)]|$)"), "먹은"),
+    (re.compile(r"먹일(?=[\s.,·)]|$)"), "먹을"),
+    (re.compile(r"먹이(?=[지는기거고다])"), "먹"),  # 먹이지·먹이는·먹이기·먹이거나·먹이고·먹이다
+]
+
+
 def for_teen_guide(text: str) -> str:
-    """보호자 말투 → 청소년 본인 말투 (생활 안내·관리 포인트·약 팁)."""
+    """보호자 말투 → 청소년 본인 말투 (생활 안내·관리 포인트·약 팁·약 카드)."""
     for a, b in TEEN_GUIDE_WORDS:
         text = text.replace(a, b)
+    for pattern, repl in TEEN_FEED:
+        text = pattern.sub(repl, text)
     return text
 
 
@@ -990,7 +1005,14 @@ def assemble(  # noqa: C901
         else:
             llm_reason = x.pharmacist_check_reason if x.pharmacist_check_needed else None
         llm_reason = _drop_repeated_allergy_reason(rule_flags.get(m["medication_id"]), llm_reason)
-        reason = "; ".join(dict.fromkeys(r for r in (rule_flags.get(m["medication_id"]), llm_reason) if r))
+        reason_parts = [
+            part.strip()
+            for chunk in (rule_flags.get(m["medication_id"]), llm_reason)
+            if chunk
+            for part in chunk.split(";")
+            if part.strip()
+        ]
+        reason = "; ".join(dict.fromkeys(reason_parts))
         cautions = x.cautions if x else ([m["pharmacy_caution"]] if m.get("pharmacy_caution") else [])
         meds_out.append(
             {
@@ -1131,7 +1153,7 @@ def assemble(  # noqa: C901
         {
             "factor": "체중",
             "value": f"{weight}kg" if weight else "입력 안 됨",
-            "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 체중 기준이라, 체중이 바뀌면 약사에게 확인하세요.",
+            "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 몸무게에 맞춰 정해요.",
         },
         {
             "factor": "알레르기",
