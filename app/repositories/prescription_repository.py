@@ -103,3 +103,8 @@ class PrescriptionRepository:
 
     async def create_guide(self, prescription_id: int, guide_content: dict[str, Any]) -> Guide:
         return await Guide.create(prescription_id=prescription_id, guide_content=guide_content)
+
+    async def update_guide_content(self, guide: Guide, guide_content: dict[str, Any]) -> Guide:
+        guide.guide_content = guide_content
+        await guide.save(update_fields=["guide_content"])
+        return guide

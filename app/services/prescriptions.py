@@ -314,6 +314,11 @@ def guide_response(guide: Guide) -> GuideResponse:
     )
 
 
+def is_fallback_guide(guide: Any) -> bool:
+    """LLM 답 없이 코드만으로 만든 기본 가이드(generate_guide status='fallback')인지. to_view가 status를 그대로 옮긴다."""
+    return isinstance(guide.guide_content, dict) and guide.guide_content.get("status") == "fallback"
+
+
 class PrescriptionService:
     def __init__(self) -> None:
         self.repo = PrescriptionRepository()
@@ -381,12 +386,17 @@ class PrescriptionService:
 
     # ------------------------------------------------------------------ 8. 가이드 생성
     async def create_guide(self, prescription_id: int, guardian_id: int) -> tuple[GuideResponse, bool]:
-        """(가이드, 새로 만들었는지). 이미 있으면 다시 만들지 않고 그대로 돌려준다(LLM 비용 아끼기)."""
+        """(가이드, 새로 만들었는지). 이미 있으면 다시 만들지 않고 그대로 돌려준다(LLM 비용 아끼기).
+
+        단, 저장된 가이드가 기본 가이드(LLM 실패 때 코드만으로 만든 status='fallback')면 다시 만든다.
+        이번에도 LLM이 실패하면 이전 기본 가이드를 그대로 두고(False), 성공하면 같은 가이드를 고쳐 쓴다(True).
+        """
         p = await self._get(prescription_id, guardian_id)
         guide = await self.repo.get_guide(p.id)
-        if guide:
+        # 저장된 가이드가 기본 가이드(LLM 실패 때 코드만으로 만든 것)면 다시 만들 수 있게 한다. 그 밖에는 그대로 돌려준다(LLM 비용 아끼기).
+        if guide and not is_fallback_guide(guide):
             return guide_response(guide), False
-        if p.status != PrescriptionStatus.CONFIRMED:
+        if guide is None and p.status != PrescriptionStatus.CONFIRMED:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_NOT_CONFIRMED)
         # 확정 때 사진 삭제가 실패해 키가 남아 있으면 다시 지운다. 가이드는 사진을 쓰지 않으므로 실패해도 그대로 만든다.
         await discard_prescription_image(p)
@@ -404,6 +414,11 @@ class PrescriptionService:
             # 상태는 CONFIRMED 그대로 둔다 → 보호자가 같은 버튼으로 다시 시도할 수 있다
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=MSG_GUIDE_FAILED) from e
 
+        if guide is not None:  # 기본 가이드를 다시 만드는 중
+            if content.get("status") == "fallback":
+                return guide_response(guide), False  # 이번에도 LLM 실패: 이전 기본 가이드를 그대로 둔다
+            await self.repo.update_guide_content(guide, content)
+            return guide_response(guide), True
         try:
             async with in_transaction():
                 guide = await self.repo.create_guide(p.id, content)
