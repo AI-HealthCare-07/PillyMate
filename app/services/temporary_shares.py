@@ -198,6 +198,7 @@ async def revoke_share(
 
 
 MAX_PIN_ATTEMPTS = 5
+NOT_MY_CHECK_MESSAGE = "다른 분이 먹였다고 남긴 기록은 취소할 수 없어요."
 
 
 def validate_active_share(share):
@@ -340,6 +341,18 @@ async def update_shared_dose(data):
         if medication is None:
             raise HTTPException(404, "약을 찾을 수 없어요.")
 
+        # 돌보미는 자기가 먹였다고 남긴 기록만 취소할 수 있다. 보호자나 다른 링크가 남긴 기록은 그대로 둔다.
+        if not data.is_taken:
+            from app.models.medication_dose_logs import MedicationDoseLog
+
+            log = await MedicationDoseLog.filter(
+                medication_id=medication.id,
+                dose_date=share.share_date,
+                slot=data.slot,
+            ).first()
+            if log and log.is_taken and log.checked_by_share_id != share.id:  # type: ignore[attr-defined]
+                raise HTTPException(403, NOT_MY_CHECK_MESSAGE)
+
         request = DoseCheckRequest(
             dose_date=share.share_date,
             items=[
@@ -370,6 +383,7 @@ async def get_shared_detail(session_token: str, share_id: int):
         TemporaryShareMedicationResponse,
     )
     from app.models.medication_dose_logs import MedicationDoseLog
+    from app.services.prescriptions import efficacy_of
 
     share = await TemporaryShare.filter(id=share_id).first()
     validate_active_share(share)
@@ -432,6 +446,8 @@ async def get_shared_detail(session_token: str, share_id: int):
                 is_taken=log.is_taken if log else False,
                 checked_at=log.checked_at if log and log.is_taken else None,
                 checked_by_label=actor,
+                checked_by_me=bool(log and log.is_taken and log.checked_by_share_id == share.id),  # type: ignore[attr-defined]
+                efficacy=efficacy_of(medication),
             )
         )
 

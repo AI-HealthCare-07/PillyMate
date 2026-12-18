@@ -1,5 +1,5 @@
-/** 회원 탈퇴 API (DELETE /api/v1/me). 지금 비밀번호로 본인을 다시 확인해요. */
-import { handleUnauthorized } from './authSession.js';
+/** 내 정보 조회·회원 탈퇴 API (/api/v1/me) */
+import { handleUnauthorized, readToken } from './authSession.js';
 
 export class AccountApiError extends Error {
   constructor(message, status = 0) {
@@ -7,6 +7,23 @@ export class AccountApiError extends Error {
     this.name = 'AccountApiError';
     this.status = status;
   }
+}
+
+/** MY에 보여 줄 보호자 정보를 받아요. */
+export async function fetchMe() {
+  const token = readToken();
+  let response;
+  try {
+    response = await fetch('/api/v1/me', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch {
+    throw new AccountApiError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  if (response.status === 401) handleUnauthorized();
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new AccountApiError('내 정보를 불러오지 못했어요', response.status);
+  return data;
 }
 
 /**

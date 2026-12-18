@@ -1,17 +1,26 @@
 import { TemporaryShareManage, TemporaryShareCreate } from './temporaryShare.jsx';
 import { useRecords } from '../state/records.jsx';
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle, Copy, KeyRound, Mail, UserRound, Users } from 'lucide-react';
+import { CheckCircle, ClipboardCheck, Copy, KeyRound, Mail, Users } from 'lucide-react';
 import QRCode from 'qrcode';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { AlertDialog } from '../components/ui/AlertDialog.jsx';
+import { Modal } from '../components/ui/Modal.jsx';
+import { ConnectedPeople, ConnectedPersonRow } from '../components/share/ConnectedPeople.jsx';
 import { SelectChip } from '../components/ui/misc.jsx';
 import { hasValidToken } from '../api/authSession.js';
-import { useSelectedChild } from '../state/selectedChild.jsx';
+import { rememberChild, useSelectedChild } from '../state/selectedChild.jsx';
 import {
   MAX_CAREGIVERS, acceptInvite, clearPendingInvite, createInvite, fetchCaregivers, fetchPendingInvites,
   previewInvite, readInviteToken, reissueInvite, removeCaregiver, renewInvitePin, revokeInvite, setCaregiverChildren,
 } from '../api/childShares.js';
+
+/** 맨 위 안내 카드 — 공유 방법 두 가지 */
+const SHARE_KINDS = [
+  { Icon: Users, title: '부보호자', who: '부모님, 조부모님 등', text: '로그인 후 복약 일정과 기록을 함께 관리해요.', how: '초대 링크 + 인증 PIN' },
+  { Icon: ClipboardCheck, title: '복약 돌보미', who: '돌봄 선생님, 베이비시터 등', text: '공유 링크로 그날의 복약 정보를 확인하고, 먹인 기록을 남길 수 있어요.', how: '복약 정보 공유 링크' },
+];
 
 const card = 'flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5';
 
@@ -186,29 +195,29 @@ export function ShareScreen({ back, onTab }) {
   const pickedChanged = live && [...selected].map(String).sort().join() !== invite.children.map((c) => String(c.child_id)).sort().join();
 
   return (
-    <AppShell tab="home" onTab={onTab} header={<Header title="복약 일정 공유" onBack={() => back('home')} />}>
+    // 홈과 MY의 '함께 돌보기'에서 들어오는 화면이라 아래 탭도 MY에 불을 켜요.
+    <AppShell tab="my" onTab={onTab} header={<Header title="함께 돌보기" onBack={() => back('my')} />}>
       <Body className="gap-5">
-        <section className="rounded-2xl bg-brand-soft p-5">
-          <Users size={30} className="mb-3 text-brand" aria-hidden />
-          <h2 className="text-18 font-bold text-brand">함께 돌보는 보호자</h2>
-          <p className="mt-2 text-14 text-muted">아이를 함께 돌보는 사람에게 필요한 정보를 공유해 보세요.</p>
-        </section>
-
-        <section className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-2xl border border-line bg-surface p-5">
-            <span className="text-24" aria-hidden>👨‍👩‍👧</span>
-            <h2 className="mt-2 text-17 font-bold text-brand">부보호자</h2>
-            <p className="mt-1 text-13 text-muted">부모님, 조부모님 등</p>
-            <p className="mt-3 text-14">로그인 후 복약 일정과 기록을 함께 관리해요.</p>
-            <p className="mt-3 text-13 font-semibold text-brand">초대 링크 + 인증 PIN</p>
+        <section className="flex flex-col gap-5 rounded-2xl bg-brand-soft p-5">
+          <div>
+            <h2 className="text-18 font-bold text-brand">복약 일정 공유</h2>
+            <p className="mt-1 text-14 text-muted">아이를 함께 돌보는 사람에게 필요한 정보를 공유해 보세요.</p>
           </div>
-          <div className="rounded-2xl border border-line bg-surface p-5">
-            <span className="text-24" aria-hidden>📋</span>
-            <h2 className="mt-2 text-17 font-bold text-brand">복약 돌보미</h2>
-            <p className="mt-1 text-13 text-muted">돌봄 선생님, 베이비시터 등</p>
-            <p className="mt-3 text-14">공유 링크로 그날의 복약 정보를 확인하고, 먹인 기록을 남길 수 있어요.</p>
-            <p className="mt-3 text-13 font-semibold text-brand">복약 정보 공유 링크</p>
-          </div>
+          <ul className="grid gap-5 sm:grid-cols-2">
+            {SHARE_KINDS.map(({ Icon, title, who, text, how }) => (
+              <li key={title} className="flex items-start gap-3">
+                <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-md bg-surface text-brand">
+                  <Icon size={20} aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-16 font-bold text-brand">{title}</h3>
+                  <p className="text-13 text-muted">{who}</p>
+                  <p className="mt-1.5 break-keep text-14">{text}</p>
+                  <p className="mt-1.5 text-13 font-semibold text-brand">{how}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
 
         {myChildren.length === 0 ? (
@@ -311,115 +320,107 @@ export function ShareScreen({ back, onTab }) {
           </section>
         )}
 
-        <section className={card}>
-          <div className="flex items-center justify-between">
-            <h2 className="text-17 font-bold">연결된 부보호자</h2>
-            <span className="text-14 text-muted">{caregivers.length}/{MAX_CAREGIVERS}명</span>
-          </div>
-          {caregivers.length === 0 && <p className="py-3 text-center text-14 text-muted">연결된 부보호자가 없어요.</p>}
+        <ConnectedPeople title="연결된 부보호자" count={caregivers.length} max={MAX_CAREGIVERS} emptyText="연결된 부보호자가 없어요.">
           {caregivers.map((person) => (
-            <CaregiverRow key={person.guardian_id} person={person} myChildren={myChildren} busy={busy} run={run} reload={reload} setMessage={setMessage} />
+            <CaregiverRow key={person.guardian_id} person={person} myChildren={myChildren} busy={busy} error={error} run={run} reload={reload} setMessage={setMessage} />
           ))}
-        </section>
-        {myChildren.length > 0 && (
+        </ConnectedPeople>
+
+        {myChildren.length > 0 && (temporaryCreating ? (
           <section className={card}>
-            <h2 className="text-17 font-bold text-brand">
-              복약 돌보미
-            </h2>
-
-            {temporaryCreating ? (
-              <>
-                <Button
-                  variant="secondary"
-                  onClick={() => setTemporaryCreating(false)}
-                >
-                  관리 화면으로 돌아가기
-                </Button>
-                <TemporaryShareCreate
-                  children={myChildren}
-                  records={records}
-                  initialChildId={temporaryChildId || myChildren[0]?.id}
-                />
-              </>
-            ) : (
-              <>
-                <label className="text-14 font-semibold">
-                  공유할 아이
-                  <select
-                    value={temporaryChildId || myChildren[0]?.id || ''}
-                    onChange={(e) => setTemporaryChildId(e.target.value)}
-                    className="mt-2 min-h-11 w-full rounded-xl border border-line bg-surface p-3"
-                  >
-                    {myChildren.map((child) => (
-                      <option key={child.id} value={child.id}>
-                        {child.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <TemporaryShareManage
-                  childName={myChildren.find(c => String(c.id) === String(temporaryChildId || myChildren[0]?.id))?.name}
-                  childId={temporaryChildId || myChildren[0]?.id}
-                  onCreate={() => setTemporaryCreating(true)}
-                />
-              </>
-            )}
+            <Button
+              variant="secondary"
+              onClick={() => setTemporaryCreating(false)}
+            >
+              관리 화면으로 돌아가기
+            </Button>
+            <TemporaryShareCreate
+              children={myChildren}
+              records={records}
+              initialChildId={temporaryChildId || myChildren[0].id}
+            />
           </section>
-        )}
+        ) : (
+          <TemporaryShareManage
+            items={myChildren}
+            childId={temporaryChildId || myChildren[0].id}
+            onPickChild={setTemporaryChildId}
+            onCreate={() => setTemporaryCreating(true)}
+          />
+        ))}
       </Body>
     </AppShell>
   );
 }
 
-/** 부보호자 한 명 — 보여 주는 아이, 아이 바꾸기, 연결 해제(한 번 더 눌러 확인) */
-function CaregiverRow({ person, myChildren, busy, run, reload, setMessage }) {
-  const [editing, setEditing] = useState(false);
-  const [picked, setPicked] = useState(person.children.map((c) => String(c.child_id)));
+/** 부보호자 한 명 — 줄을 누르면 보여 줄 아이 바꾸기·연결 해제 창이 열려요. */
+function CaregiverRow({ person, myChildren, busy, error, run, reload, setMessage }) {
+  const current = person.children.map((c) => String(c.child_id));
+  const [opened, setOpened] = useState(false);
+  const [picked, setPicked] = useState(current);
+  const [tried, setTried] = useState(false); // 이 창에서 저장을 눌렀을 때만 오류를 창 안에 보여요
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const changed = [...picked].sort().join() !== [...current].sort().join();
 
-  const save = () => run(async () => {
-    await setCaregiverChildren(person.guardian_id, picked);
-    setEditing(false);
-    setMessage(`${person.name} 님에게 보여 줄 아이를 바꿨어요.`);
-    await reload();
-  });
+  const open = () => {
+    setPicked(current);
+    setTried(false);
+    setOpened(true);
+  };
+  const save = () => {
+    setTried(true);
+    run(async () => {
+      await setCaregiverChildren(person.guardian_id, picked);
+      setOpened(false);
+      setMessage(`${person.name} 님에게 보여 줄 아이를 바꿨어요.`);
+      await reload();
+    });
+  };
   const remove = () => run(async () => {
+    setConfirmRemove(false);
     await removeCaregiver(person.guardian_id);
     setMessage(`${person.name} 님과 연결을 해제했어요.`);
     await reload();
   });
 
   return (
-    <div className="flex flex-col gap-3 border-t border-line pt-3">
-      <div className="flex items-center gap-3">
-        <UserRound size={22} className="text-brand" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold">{person.name}</p>
-          <p className="text-13 text-muted">{namesOf(person.children)}</p>
+    <>
+      <ConnectedPersonRow name={person.name} status={['연결됨', namesOf(person.children)].filter(Boolean).join(' · ')} disabled={busy} onClick={open} />
+      <Modal open={opened} onClose={() => setOpened(false)} title={`${person.name} 님`} description="부보호자">
+        <div className="flex flex-col gap-4 p-5">
+          <div className="flex flex-col gap-2">
+            <p className="text-14 font-semibold">보여 줄 아이</p>
+            <ChildPicker items={myChildren} selected={picked} onChange={setPicked} label={`${person.name} 님에게 보여 줄 아이`} />
+            {picked.length === 0 && <p className="text-13 text-muted">모두 빼려면 연결 해제를 눌러 주세요.</p>}
+          </div>
+          {tried && error && <p role="alert" className="text-14 text-danger">{error}</p>}
+          <div className="flex flex-col gap-2">
+            <Button className="w-full" onClick={save} disabled={busy || !changed || picked.length === 0}>저장</Button>
+            <Button
+              variant="secondary"
+              className="w-full !text-danger"
+              disabled={busy}
+              onClick={() => {
+                setOpened(false);
+                setConfirmRemove(true);
+              }}
+            >
+              연결 해제
+            </Button>
+          </div>
         </div>
-        <button type="button" className="min-h-11 px-1 text-14 text-brand" aria-label={`${person.name} 님에게 보여 줄 아이 바꾸기`} aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
-          {editing ? '닫기' : '볼 아이 바꾸기'}
-        </button>
-        <button
-          type="button"
-          className="min-h-11 px-1 text-14 text-danger"
-          aria-label={confirmRemove ? `${person.name} 님 연결 해제 확인` : `${person.name} 님 연결 해제`}
-          onClick={() => (confirmRemove ? remove() : setConfirmRemove(true))}
-          onBlur={() => setConfirmRemove(false)}
-          disabled={busy}
-        >
-          {confirmRemove ? '한 번 더 누르면 해제' : '연결 해제'}
-        </button>
-      </div>
-      {editing && (
-        <div className="flex flex-col gap-3 rounded-xl bg-paper p-3">
-          <ChildPicker items={myChildren} selected={picked} onChange={setPicked} label={`${person.name} 님에게 보여 줄 아이`} />
-          <Button className="h-11" onClick={save} disabled={busy || picked.length === 0}>저장</Button>
-          {picked.length === 0 && <p className="text-13 text-muted">모두 빼려면 연결 해제를 눌러 주세요.</p>}
+      </Modal>
+      <AlertDialog
+        open={confirmRemove}
+        title={`${person.name} 님과 연결을 해제할까요?`}
+        description={`해제하면 ${person.name} 님은 ${namesOf(person.children) || '아이'}의 복약 일정과 기록을 더 이상 볼 수 없어요. 다시 함께하려면 새로 초대해야 해요.`}
+      >
+        <div className="flex flex-col gap-2">
+          <Button variant="danger" className="w-full" onClick={remove} disabled={busy}>연결 해제하기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => setConfirmRemove(false)} disabled={busy}>그대로 두기</Button>
         </div>
-      )}
-    </div>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -504,7 +505,7 @@ export function InviteScreen() {
   // 오류·잠김 화면에도 앱으로 돌아갈 길이 있어야 해요. 이 화면은 탭·위 막대가 없어서 버튼으로 둬요 (#130 리뷰).
   const leave = () => {
     clearPendingInvite();
-    window.location.replace(loggedIn ? '/children' : '/login');
+    window.location.replace(loggedIn ? '/home' : '/login');
   };
   const leaveButton = (
     <Button variant="secondary" onClick={leave}>
@@ -546,7 +547,15 @@ export function InviteScreen() {
     return shell(
       <>
         {banner(CheckCircle, '초대 수락 완료!', `${done.inviter_name} 님이 공유한 ${namesOf(done.children)}의 복약 일정을 함께 볼 수 있어요.`)}
-        <Button onClick={() => window.location.replace('/children')}>복약 일정 보러 가기</Button>
+        <Button
+          onClick={() => {
+            // 보던 아이가 따로 있어도 방금 공유받은 아이의 일정을 열어요.
+            if (done.children[0]) rememberChild(String(done.children[0].child_id));
+            window.location.replace('/home');
+          }}
+        >
+          복약 일정 보러 가기
+        </Button>
       </>,
     );
   }
