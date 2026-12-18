@@ -391,6 +391,23 @@ def test_context_hides_guide_llm_failure_reason():
     assert out[1]["pharmacist_check"] == "처방전과 약봉투 용량이 달라요"
 
 
+def test_context_drops_permit_summary_source_reason_like_screen():
+    """#206 리뷰: 식약처 허가 원문 요약이라는 이유는 화면처럼 챗봇에서도 약사 확인 이유로 말하지 않는다.
+    다른 이유(알레르기 등)는 그대로 남긴다."""
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_REASON
+
+    guide = copy.deepcopy(GUIDE)
+    meds = guide["detail"]["medications"]
+    meds[0]["pharmacist_check"] = {"needed": True, "reason": UNREVIEWED_REASON}
+    meds[1]["pharmacist_check"] = {
+        "needed": True,
+        "reason": f"페니실린 알레르기: 페니실린 계열이에요; {UNREVIEWED_REASON}",
+    }
+    out = chat_context(guide, RX)["medications"]
+    assert out[0]["pharmacist_check"] is None
+    assert out[1]["pharmacist_check"] == "페니실린 알레르기: 페니실린 계열이에요"
+
+
 def test_guide_llm_failed_reason_matches_guide_generator():
     """가이드 쪽 실패 문구가 바뀌면 챗봇 필터도 같이 바꾸게 알려 준다."""
     import inspect
