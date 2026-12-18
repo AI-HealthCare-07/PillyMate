@@ -169,7 +169,7 @@ erDiagram
 | `prescription_date` | `DATE` | - | Y | 처방일. 처방전은 교부일, 약봉투는 처방일이 없어 **조제일자(약 받은 날)**를 OCR이 이 칸에 넣어 줌 (`ocr/ocr_result_formatter.py`). 복약 알림·복약 체크의 복용 시작일로도 씀. 둘 다 없으면 `NULL` |
 | `hospital_name` | `VARCHAR(100)` | - | Y | 병원명 |
 | `diagnosis_extracted` | `VARCHAR(50)` | - | Y | OCR 추출 질병분류기호 (참고용, 병명 대체 불가). 여러 개면 쉼표로 연결 (예: `J00,J209`). 약봉투는 항상 `NULL` |
-| `diagnosis_codes_checked` | `BOOLEAN` | `DEFAULT FALSE` | N | 보호자가 확인 화면에서 기호가 이번 진료와 맞다고 확인했는지. `false`면 가이드·챗봇이 기호를 쓰지 않음 |
+| `diagnosis_codes_checked` | `BOOLEAN` | `DEFAULT FALSE` | N | 보호자가 확인 화면에서 기호가 이번 처방과 맞다고('맞아요') 골랐는지. '달라요'면 `false`. `false`면 가이드·챗봇이 기호를 쓰지 않음 |
 | `diagnosis_user_input` | `VARCHAR(200)` | `CHECK` | Y | 보호자 입력 병명 (`CONFIRMED`, `GUIDE_DONE` 시 필수·비공백) |
 | `symptom_notes` | `TEXT` | - | Y | 증상·특이사항 |
 | `image_storage_key` | `VARCHAR(512)` | - | Y | 원본 사진 저장 키. 저장소는 `STORAGE_BACKEND`로 정함(`local` 기본 / `s3`). **처방 확정(7번) 직후** 사진을 지우고 `NULL`로 바꿈 (`app/services/prescription_image.py`) |

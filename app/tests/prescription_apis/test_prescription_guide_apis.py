@@ -325,17 +325,25 @@ class TestGuideApi(PrescriptionApiBase):
         assert basis["cross_check"]["done"] is False
 
     async def test_confirm_saves_whether_guardian_checked_codes(self):
-        """확정 요청의 diagnosis_codes_checked를 저장하고 상세로 돌려준다. 보내지 않으면 false."""
+        """기호가 있는 처방은 맞아요(true)/달라요(false) 답을 저장하고 상세로 돌려준다. 답이 없으면 422."""
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            headers, p, meds = await self.prepare(client)
+            headers, p, meds = await self.prepare(client)  # 시드 처방: J00,J209
             base = f"/api/v1/prescriptions/{p.id}"
-            unchecked = await client.put(f"{base}/confirm", json=confirm_body_example(meds), headers=headers)
-            checked = await client.put(
-                f"{base}/confirm", json=confirm_body_example(meds) | {"diagnosis_codes_checked": True}, headers=headers
+            body = confirm_body_example(meds)
+            unanswered = await client.put(
+                f"{base}/confirm",
+                json={k: v for k, v in body.items() if k != "diagnosis_codes_checked"},
+                headers=headers,
             )
+            differ = await client.put(
+                f"{base}/confirm", json=body | {"diagnosis_codes_checked": False}, headers=headers
+            )
+            match = await client.put(f"{base}/confirm", json=body | {"diagnosis_codes_checked": True}, headers=headers)
 
-        assert unchecked.json()["diagnosis_codes_checked"] is False
-        assert checked.json()["diagnosis_codes_checked"] is True
+        assert unanswered.status_code == 422, unanswered.text
+        assert "맞는지 골라 주세요" in unanswered.json()["detail"]
+        assert differ.json()["diagnosis_codes_checked"] is False
+        assert match.json()["diagnosis_codes_checked"] is True
         assert (await Prescription.get(id=p.id)).diagnosis_codes_checked is True
 
 

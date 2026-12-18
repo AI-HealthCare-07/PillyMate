@@ -75,6 +75,7 @@ MSG_AS_NEEDED = "필요할 때 먹는 약은 하루 복용 횟수를 비워 주�
 MSG_UNKNOWN_MED = "이 처방에 없는 약이 포함돼 있어요."
 MSG_UNKNOWN_DRUG = "목록에 없는 약이 있어요. 약을 다시 골라 주세요."
 MSG_NAME_UNCHECKED = "약 이름을 확인해 주세요"
+MSG_CODES_UNANSWERED = "처방전에 적힌 병이 이번 처방과 맞는지 골라 주세요."
 MSG_NOT_CONFIRMED = "처방을 먼저 확정해 주세요."
 MSG_GUIDE_FAILED = "가이드를 만들지 못했어요. 다시 시도해 주세요."
 MSG_NO_GUIDE = "아직 만든 가이드가 없어요."
@@ -232,6 +233,14 @@ def pill_bag_record(meds: list[Medication]) -> dict[str, Any] | None:
     }
 
 
+def require_codes_answer(p: Prescription, request: PrescriptionConfirmRequest) -> bool:
+    """처방전에 질병분류기호가 있는지. 있으면 보호자가 맞아요/달라요 중 하나를 골라야 확정한다(NFR-SAFE-002), 안 골랐으면 422."""
+    has_codes = bool(diagnosis_codes_response(p.diagnosis_extracted))
+    if has_codes and request.diagnosis_codes_checked is None:
+        raise HTTPException(status_code=HTTP_422, detail=MSG_CODES_UNANSWERED)
+    return has_codes
+
+
 def codes_for_guide(p: Prescription) -> str | None:
     """가이드·챗봇이 쓸 질병분류기호. 보호자가 확인 화면에서 맞다고 확인한 처방만 기호를 돌려준다."""
     return getattr(p, "diagnosis_extracted", None) if getattr(p, "diagnosis_codes_checked", False) else None
@@ -360,6 +369,7 @@ class PrescriptionService:
         unchecked = unchecked_corrected_names(p, existing, request)
         if unchecked:
             raise HTTPException(status_code=HTTP_422, detail=f"{MSG_NAME_UNCHECKED}: {', '.join(unchecked)}")
+        has_codes = require_codes_answer(p, request)
 
         async with in_transaction():
             await self.repo.update_prescription(
@@ -369,7 +379,7 @@ class PrescriptionService:
                     "hospital_name": request.hospital_name or p.hospital_name,
                     "diagnosis_user_input": (request.diagnosis_user_input or "").strip(),
                     # 기호가 없는 처방(약봉투 등)은 확인할 것이 없으므로 true를 받아도 false로 둔다
-                    "diagnosis_codes_checked": bool(request.diagnosis_codes_checked and p.diagnosis_extracted),
+                    "diagnosis_codes_checked": bool(request.diagnosis_codes_checked and has_codes),
                     "symptom_notes": request.symptom_notes if request.symptom_notes is not None else p.symptom_notes,
                     "status": PrescriptionStatus.CONFIRMED,
                 },

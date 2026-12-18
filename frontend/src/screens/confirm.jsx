@@ -13,7 +13,7 @@ import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceO
 import { confirmPrescription, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
-import { COMMON_DISEASE_NAMES, addDiseaseName, suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
+import { suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
 // 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
 import {
   clearConfirmEdits, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, setPrescriptionDraft,
@@ -43,7 +43,7 @@ export function BackLink({ children, onClick }) {
 }
 
 /** 병명 칸 아래 안내. 칸은 미리 채우지 않으니 진료받을 때 들은 병명을 적거나 아래 버튼으로 고르게 해요. */
-const DISEASE_HELPER = '진료받을 때 들은 병명을 적거나 아래에서 골라 주세요. 병에 맞는 돌봄 방법을 고를 때 써요.';
+const DISEASE_HELPER = '진료받을 때 들은 병명과 같은지 보고, 다르면 고쳐 주세요. 병에 맞는 돌봄 방법을 고를 때 써요.';
 
 /**
  * S-04 처방 내용 확인
@@ -442,27 +442,36 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       ? { ...med, nameCheck: { ...med.nameCheck, choice: med.nameCheck.conflict ? 'confirmed' : nameChoiceOf(med.nameCheck, med.name) } }
       : med;
   }));
-  // 병명 — 보호자가 처방 올리기에서 적은 값만 미리 넣어요. 처방전 질병분류기호의 병명은 버튼으로만 보여 주고 칸을 채우지 않아요.
-  // 미리 채우면 확인하지 않고 넘어가기 쉬워서, 기호 병명이 '보호자가 적은 병명'으로 저장됐어요.
+  // 병명 — 처방 올리기에서 적은 값이 있으면 그 값, 없으면 처방전 질병분류기호의 쉬운 병명으로 미리 채워요.
+  // 대신 기호가 있으면 보호자가 '맞아요/달라요' 중 하나를 골라야 등록할 수 있어요(NFR-SAFE-002). 확인 없이 넘어가지 않게요.
   const suggestion = suggestDiseaseName(ocr.diagnosisCodeNames);
   const hasCodes = suggestion.codes.length > 0;
   // 처방 올리기에서 적은 병명은 등록 때 서버에 저장돼 상세의 병명(ocr.disease)으로 와요.
   const typedDisease = (ocr.disease || '').trim();
-  const [disease, setDisease] = useState(() => edits?.disease ?? typedDisease);
-  // 처방전 질병분류기호가 이번 진료와 맞는지 — 보호자가 체크해야 가이드·챗봇이 기호를 써요. 다시 고칠 때는 지난번 확정 값으로 시작해요.
-  const [codesChecked, setCodesChecked] = useState(() => edits?.codesChecked ?? Boolean(ocr.diagnosisCodesChecked));
+  const codesDisease = suggestion.names.join(', ');
+  const [disease, setDisease] = useState(() => edits?.disease ?? (typedDisease || codesDisease));
+  // 처방전 질병분류기호가 이번 처방과 맞는지 — 'match'(맞아요) / 'differ'(달라요) / null(아직 안 고름).
+  // '맞아요'일 때만 가이드·챗봇이 기호를 써요. 다시 고칠 때 지난번에 '맞아요'였으면 그대로 시작해요.
+  const [codesAnswer, setCodesAnswer] = useState(() => edits?.codesAnswer ?? (ocr.diagnosisCodesChecked ? 'match' : null));
+  const codesUnanswered = hasCodes && !codesAnswer;
+  const codesQuestionRef = useRef(null);
+  const answerCodes = (answer) => {
+    setCodesAnswer(answer);
+    // 달라요: 기호로 채운 병명이 그대로면 지워서 직접 적게 해요. 맞아요: 칸이 비었으면 기호 병명으로 채워요.
+    if (answer === 'differ' && disease.trim() === codesDisease) setDisease('');
+    if (answer === 'match' && !disease.trim()) setDisease(codesDisease);
+    setDiseaseError('');
+  };
   const restored = Boolean(edits);
   // 고친 값은 처방 번호별로 바로 남겨요(확정 전 다른 화면에 다녀와도 그대로).
   // 처음 값(OCR 결과 또는 이어서 보여 준 값)과 달라졌을 때만 저장해요. 화면을 열기만 해도 '고친 내용'으로 남지 않게요.
   const initialEdits = useRef(null);
   useEffect(() => {
-    const snapshot = JSON.stringify({ meds, disease, codesChecked, pickedDate });
+    const snapshot = JSON.stringify({ meds, disease, codesAnswer, pickedDate });
     if (initialEdits.current === null) initialEdits.current = snapshot;
-    if (snapshot !== initialEdits.current || restored) saveConfirmEdits(prescriptionId, childId, { meds, disease, codesChecked, pickedDate });
-  }, [prescriptionId, childId, meds, disease, codesChecked, pickedDate, restored]);
+    if (snapshot !== initialEdits.current || restored) saveConfirmEdits(prescriptionId, childId, { meds, disease, codesAnswer, pickedDate });
+  }, [prescriptionId, childId, meds, disease, codesAnswer, pickedDate, restored]);
   const [diseaseError, setDiseaseError] = useState('');
-  const pickDisease = (name) => { setDisease((current) => addDiseaseName(current, name)); setDiseaseError(''); };
-  const otherDiseaseNames = COMMON_DISEASE_NAMES.filter((name) => !suggestion.names.includes(name));
   const [saving, setSaving] = useState(false);
   // 같은 순간 여러 번 눌러도 확정 요청은 한 번만 — state는 다음 렌더 전까지 바뀌지 않아서 ref로 잠가요.
   const savingRef = useRef(false);
@@ -591,6 +600,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
 
   // 가이드를 못 만드는 이유는 알림창 대신 버튼 바로 위에 보여요. 앱 안 브라우저처럼 알림창이 안 뜨는 곳에서도 보이게요.
   const fail = (message) => setFormError(message);
+  const showCodesQuestion = () => codesQuestionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   const make = async ({ skipOverlapCheck = false } = {}) => {
     if (saving || savingRef.current) return;
     setFormError('');
@@ -604,6 +614,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     }
     if (meds.length === 0) {
       fail('확인할 약이 없습니다. 약을 추가한 후 가이드를 만들어 주세요.');
+      return;
+    }
+    if (codesUnanswered) {
+      showCodesQuestion();
       return;
     }
     if (needsDate && !pickedDate) {
@@ -650,8 +664,8 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           prescription_date: needsDate ? pickedDate : null,
           hospital_name: null,
           diagnosis_user_input: diseaseName,
-          // 기호가 있는 처방에서 보호자가 '맞아요'에 체크했을 때만 true. 서버는 true일 때만 가이드·챗봇에 기호를 써요.
-          diagnosis_codes_checked: hasCodes && codesChecked,
+          // 기호가 있는 처방은 맞아요(true)/달라요(false)를 꼭 보내요(비우면 서버가 422). 기호가 없으면 null.
+          diagnosis_codes_checked: hasCodes ? codesAnswer === 'match' : null,
           // 특이사항은 이 화면에서 고치지 않아요. null이면 서버가 등록 때 저장한 값을 그대로 둬요.
           symptom_notes: null,
           medications: items,
@@ -733,7 +747,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       <>
         {errorNote && <div className="lg:hidden">{errorNote}</div>}
         {nameNote && <div className="lg:hidden">{nameNote}</div>}
-        <Button className="w-full" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+        <Button className="w-full" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
         <Button variant="secondary" className="w-full" onClick={retake} disabled={saving}>다시 찍기</Button>
       </>
     ),
@@ -816,37 +830,17 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
               helper={DISEASE_HELPER}
               error={diseaseError}
             />
-            <div className="-mt-2 flex flex-col gap-2">
-              {suggestion.names.length > 0 && (
-                <>
-                  <p className="text-13 text-muted">처방전 질병분류기호로 찾은 병명</p>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="처방전 질병분류기호로 찾은 병명">
-                    {suggestion.names.map((name) => (
-                      <SelectChip key={name} add onClick={() => pickDisease(name)}>{name}</SelectChip>
-                    ))}
-                  </div>
-                </>
-              )}
-              <p className="text-13 text-muted">자주 쓰는 병명</p>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="자주 쓰는 병명">
-                {otherDiseaseNames.map((name) => (
-                  <SelectChip key={name} add onClick={() => pickDisease(name)}>{name}</SelectChip>
-                ))}
-              </div>
-            </div>
             {hasCodes && (
-              <label className="flex items-start gap-2.5 rounded-lg bg-sunk px-3.5 py-3 text-14">
-                <input
-                  type="checkbox"
-                  checked={codesChecked}
-                  onChange={(e) => setCodesChecked(e.target.checked)}
-                  className="mt-0.5 h-5 w-5 shrink-0 accent-brand"
-                />
-                <span>
-                  처방전에 적힌 병({suggestion.labels.join(', ')})이 이번 진료와 맞아요.
-                  <span className="mt-0.5 block text-13 text-muted">체크하면 이 기호로 병에 맞는 위험 신호와 생활 안내를 더 찾아요. 잘 모르겠으면 비워 두세요.</span>
-                </span>
-              </label>
+              <div ref={codesQuestionRef} role="group" aria-labelledby="codes-question" className={`flex flex-col gap-3 rounded-lg px-3.5 py-3 text-14 ${codesUnanswered ? 'border border-mark bg-mark-soft' : 'bg-sunk'}`}>
+                <p id="codes-question">
+                  처방전에 적힌 병({suggestion.labels.join(', ')})이 이번 처방과 맞나요?
+                  <span className="mt-0.5 block text-13 text-muted">맞아요를 고르면 이 기호로 병에 맞는 위험 신호와 생활 안내를 더 찾아요. 다르거나 잘 모르겠으면 달라요를 골라 주세요.</span>
+                </p>
+                <div className="flex gap-2">
+                  <SelectChip selected={codesAnswer === 'match'} onClick={() => answerCodes('match')}>맞아요</SelectChip>
+                  <SelectChip selected={codesAnswer === 'differ'} onClick={() => answerCodes('differ')}>달라요</SelectChip>
+                </div>
+              </div>
             )}
 
             {/* 모바일 원본 요약 */}
@@ -880,7 +874,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
             {nameNote && <div className="hidden lg:block">{nameNote}</div>}
             <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
               <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
-              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
             </div>
           </div>
         </div>
