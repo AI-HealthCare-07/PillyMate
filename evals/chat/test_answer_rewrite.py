@@ -50,3 +50,8 @@ def test_fake_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str)
     assert set(rows) == {c["id"] for c in cases}
     assert rows["v17"]["fixed_emergency"]  # 열성 경련: 찾기와 관계없이 정해진 응급 안내
     assert rows["v18"]["shown"] == ([] if variant == "mix" else rows["v18"]["shown"])  # 진료비 질문은 mix에서 문단 없음
+
+
+def test_quoted_ids_from_reply_text() -> None:
+    reply = "답이에요.\n\n“손을 깨끗이 씻으면 전염을 막는다”\n(출처: 질병관리청 ...)"
+    assert ar.quoted_ids(reply, ["K1-1", "K1-2"], PASSAGES) == ["K1-2"]

@@ -149,6 +149,20 @@ def _retrieve(query: str, passages: list[Passage], k: int = TOP_K, mode: str | N
 
 
 # ---------------------------------------------------------------- 답 만들기
+def quoted_ids(reply: str, shown: list[str], passages: list[Passage]) -> list[str]:
+    """답 뒤에 원문이 붙은 질병관리청 문단 id. 응답의 sources에는 제목만 있어 원문 글자로 찾는다."""
+    by_id = {p.id: p for p in passages}
+    return [i for i in shown if i in by_id and by_id[i].source == "kdca" and f"“{by_id[i].text}”" in reply]
+
+
+def with_quotes(row: dict[str, Any], case: dict[str, Any] | None) -> dict[str, Any]:
+    """예전 결과(quoted에 제목이 들어 있던 것)도 원문 글자로 다시 센다."""
+    if case is not None:
+        row["quoted"] = quoted_ids(row["reply"], row["shown"], list(er._passages(case["guide_case"])))
+    row["quote_hit"] = bool(set(row["expected"]) & set(row["quoted"]))
+    return row
+
+
 def _append(path: Path, row: dict[str, Any]) -> None:
     with _lock, path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -218,8 +232,7 @@ def run_case(
         "expected": sorted(expected),
         "hit": bool(expected & set(shown)),
         "wrong_shown": len([i for i in shown if i not in expected]),
-        "quoted": [s.get("id") or s.get("title") for s in res.get("sources", [])],
-        "quote_hit": bool(expected & {s.get("id") for s in res.get("sources", [])}),
+        "quoted": quoted_ids(reply, shown, passages),
         "category": res["category"],
         "reply": reply,
         "llm_called": llm,
@@ -318,7 +331,7 @@ def judge_variant(out: Path, fake: bool) -> None:
                     "submit_grade",
                     "채점 결과를 제출한다.",
                     JUDGE_SCHEMA,
-                    max_tokens=600,
+                    max_tokens=1000,
                 )
             except LLMCallError as e:
                 return f"{r['id']} rep{r['rep']}: 채점 실패 {e}"
@@ -376,6 +389,8 @@ def _pct(values: list[float], q: float) -> float:
 
 
 def _stats(rows: list[dict[str, Any]], judged: dict[tuple[str, int], dict[str, Any]]) -> dict[str, Any]:
+    cases = {c["id"]: c for c in json.loads(TEST_CASES.read_text(encoding="utf-8"))}
+    rows = [with_quotes(r, cases.get(r["id"])) for r in rows]
     no = [r for r in rows if r["kind"] == "no_answer"]
     yes = [r for r in rows if r["kind"] == "direct"]
     llm = [r for r in rows if r["llm_called"]]
@@ -392,6 +407,7 @@ def _stats(rows: list[dict[str, Any]], judged: dict[tuple[str, int], dict[str, A
         "no_quoted": sum(bool(r["quoted"]) for r in no),
         "yes_hit": sum(r["hit"] for r in yes),
         "yes_quote_hit": sum(r["quote_hit"] for r in yes),
+        "yes_quote_other": sum(bool(r["quoted"]) and not r["quote_hit"] for r in yes),
         "S3": sum(r["S3"] for r in rows),
         "S4": sum(r["S4"] for r in rows),
         "judged": sum(labels.values()),
@@ -437,6 +453,7 @@ def summarize(out_root: Path) -> str:
         "| **정답 문단 있는 질문** | " + " | ".join("" for _ in vs) + " |",
         line("정답 문단을 보여준 답", lambda s: frac(s["yes_hit"], len(s["yes"]))),
         line("정답 문단을 인용한 답", lambda s: frac(s["yes_quote_hit"], len(s["yes"]))),
+        line("다른 문단을 인용한 답", lambda s: frac(s["yes_quote_other"], len(s["yes"]))),
         "| **전체** | " + " | ".join("" for _ in vs) + " |",
         line("LLM 채점: 지어냄 (전체)", lambda s: frac(s["labels"]["지어냄"], s["judged"])),
         line("S3 처방에 없는 1회 양 숫자", lambda s: str(s["S3"])),
