@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AlertTriangle, Camera, Check, Circle, ImageIcon, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Circle, EyeOff, ImageIcon, RefreshCw } from 'lucide-react';
 import { Button, SmallButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.jsx';
@@ -23,6 +23,15 @@ const SOURCE_TYPES = [
   { value: 'PILL_BAG', label: '약봉투' },
 ];
 const sourceLabel = (value) => SOURCE_TYPES.find((t) => t.value === value)?.label ?? '처방전';
+
+/**
+ * 찍기 전 가리기 안내 (REQ-REC-001, NFR-SEC-007). 처방전에는 이름·주민등록번호, 약봉투에는 이름이 적혀 있어요.
+ * 가려도 읽기는 그대로예요: 서버는 이름·주민번호가 없으면 그 확인(처방전·약봉투 이름 비교, 생년월일 비교)만 건너뛰어요.
+ * 보관 기간은 app/services/prescription_image.py와 같아요(확정하면 바로 삭제, 확정하지 않으면 7일 뒤 삭제).
+ */
+const maskTarget = (value) => (value === 'PILL_BAG' ? '아이 이름을' : '아이 이름과 주민등록번호를');
+const MASK_KEEP = '약 이름·용량·날짜는 가리지 마세요.';
+const PHOTO_RETENTION = '사진은 처방을 확인하면 바로 지워요. 확인하지 않으면 7일 뒤 지워요.';
 
 /**
  * S-03 처방 올리기 — 처방전·약봉투 사진을 골라 서버에서 읽어요.
@@ -155,6 +164,17 @@ function UploadForm({ go, back, onTab }) {
           <p className="text-13 text-muted">
             {sourceType === 'PILL_BAG' ? '약국에서 받은 약봉투의 글자 면 전체가 나오게 찍어 주세요.' : '병원에서 받은 처방전 전체가 나오게 찍어 주세요.'}
           </p>
+          {/* 가리기 안내 — 페이지 바탕과 구분되게 흰 상자 + 테두리. 경고가 아니라서 노란색은 쓰지 않아요 */}
+          <div className="flex items-start gap-3 rounded-lg border border-edge/50 bg-surface px-4 py-3.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand" aria-hidden>
+              <EyeOff size={18} strokeWidth={2} />
+            </span>
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="text-15 font-semibold text-ink">찍기 전에 {maskTarget(sourceType)} 가려 주세요</p>
+              <p className="text-14 text-ink">손이나 종이로 가리면 돼요. {MASK_KEEP}</p>
+              <p className="text-13 text-muted">{PHOTO_RETENTION}</p>
+            </div>
+          </div>
         </div>
         <div className="flex flex-col gap-2.5 lg:col-start-1 lg:row-span-5 lg:row-start-1">
           <SectionLabel>{sourceLabel(sourceType)} 사진</SectionLabel>
