@@ -2195,6 +2195,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: '가족·선생님과 함께 돌보고 투약의뢰서까지' 한 줄을 더하고, 버튼 구성이 거의 같은 첫 화면을 없애 소개 글을 로그인 화면으로 옮겼다(`LoginIntro`). 홈 카드는 밝은 바탕으로 바꾸고 고른 탭과 '먹였어요' 버튼만 진한 초록으로 둔다.
 - JR1121-oss → thgPwls98 · #204
 
+**#204·#207이 둘 다 마이그레이션 21번(`21_20261218120000_`)을 추가함**
+- 원인: 두 PR이 같은 날 각자 21번을 만들었다. 먼저 머지된 #204(`as_needed_log`)가 21번을 썼다.
+- 해결: #207의 질병분류기호 확인 칸을 22번(`22_20261218192002_prescription_diagnosis_codes_checked.py`)으로 다시 만들었다. SQL은 그대로이고, `MODELS_STATE`는 #204의 21번 상태에 `prescription.diagnosis_codes_checked`만 더한 것이다(DB 없이 `aerich migrate --offline`으로 만듦).
+- kangkiwi → JR1121-oss · #207
+
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
 - S-04 약 검색(`app/services/drug_search.py`)은 아직 '('에서만 잘라서 대괄호 품목이 '듀오넥스건조시럽['처럼 나온다. 화면 이름(`main_drug_name`)과 같은 곳에서 자르면 된다. (#192 리뷰, thgPwls98)
