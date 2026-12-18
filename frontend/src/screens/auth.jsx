@@ -762,7 +762,7 @@ export function LoginScreen({ go }) {
     >
       <div className="flex flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:items-start lg:gap-16 lg:py-12 xl:gap-24">
         <section className={`flex flex-col px-5 ${isSignup ? 'gap-8 pt-10' : 'gap-4 pt-6'} lg:sticky lg:top-12 lg:min-h-[min(640px,calc(100dvh-96px))] lg:justify-between lg:rounded-2xl lg:bg-brand-soft lg:p-12`}>
-          <Logo size={28} />
+          <Logo size={36} />
 
           <div className="flex flex-col gap-3 lg:max-w-[440px] lg:gap-4">
             {isSignup ? (

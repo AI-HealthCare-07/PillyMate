@@ -1,4 +1,5 @@
 import { Check, Plus, ChevronDown } from 'lucide-react';
+import logoUrl from '../../assets/pillymate-logo.svg';
 import { avatarTone } from '../child/gender.jsx';
 
 /** 아이 프로필 원 — 이름 첫 글자. gender('MALE'|'FEMALE')가 있으면 성별 색, 없으면 기존 중립 색이에요. */
@@ -100,17 +101,10 @@ export function SectionLabel({ children, className = '' }) {
   return <p className={`text-14 font-medium text-muted ${className}`}>{children}</p>;
 }
 
-export function Logo({ size = 28 }) {
+/** 풀네임 로고. size는 높이(px)이고 y 꼬리까지 포함해요. 너비는 약 4.35배. 원본은 docs/logo/pillymate-logo.svg */
+export function Logo({ size = 28, className = '' }) {
   return (
-    <span className="inline-flex items-center gap-2">
-      <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden>
-        <g transform="rotate(-38 14 14)">
-          <path d="M14 9H9a5 5 0 0 0 0 10h5z" className="fill-brand" />
-          <path d="M14 9h5a5 5 0 0 1 0 10h-5z" className="fill-mark stroke-brand" strokeWidth={1.2} />
-        </g>
-      </svg>
-      <span className="font-bold tracking-[-0.02em] text-brand" style={{ fontSize: size * 0.7 }}>PillyMate</span>
-    </span>
+    <img src={logoUrl} alt="PillyMate" width={Math.round((size * 1722.1) / 396)} height={size} className={`block shrink-0 ${className}`} />
   );
 }
 
