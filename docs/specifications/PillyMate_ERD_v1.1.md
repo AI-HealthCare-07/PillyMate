@@ -1,5 +1,7 @@
 # PillyMate 1차 MVP ERD 설계서 v1.1
 
+작성: thgPwls98
+
 - **기준 문서:** `PillyMate_API_명세서_v1.0.md` (2026-11-24 제출본)
 - **반영 코드:** OCR 모듈 `run_ocr()` (`feat/ocr` 브랜치 `7d495da`, 샘플 사진 30장 실측) — 변경 내용은 5절 참고
 - **대상 DBMS / ORM:** MySQL 8.0 · Tortoise ORM (`asyncmy`) · `aerich` 마이그레이션

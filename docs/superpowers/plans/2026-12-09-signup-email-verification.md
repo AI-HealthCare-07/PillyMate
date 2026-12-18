@@ -1,5 +1,7 @@
 # 회원가입 이메일 인증 + 약관 동의 기록 Implementation Plan
 
+작성: thgPwls98
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 가입 전에 이메일 인증번호를 확인한 사람만 가입하게 하고, 가입할 때 필수 약관 2개의 동의 버전·시각을 저장한다.
