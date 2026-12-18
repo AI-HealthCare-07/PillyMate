@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, FileText, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
 import { Avatar, Switch } from '../ui/misc.jsx';
 import { GenderMark } from '../child/gender.jsx';
 import { NO_ALARM_SLOTS, dateParts, fromKey, hhmm, todayKey } from '../../state/records.jsx';
@@ -206,7 +206,16 @@ export function HowTo({ items, schedule = [], asNeeded, visitMeds }) {
             <li key={m.name}>
               <article className="flex flex-col gap-3 px-4 py-4 lg:px-5">
                 <div className="flex flex-col gap-2">
-                  <h3 className="break-words text-16 font-bold">{m.name}</h3>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <h3 className="break-words text-16 font-bold">{m.name}</h3>
+                    {/* 출처 안내 — 식약처 허가 원문 요약으로 설명한 약. 경고가 아니라서 테두리만 있는 작은 회색 배지 */}
+                    {m.sourceNote && (
+                      <span title={m.sourceNote} className="inline-flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 text-12 text-muted">
+                        <FileText size={12} strokeWidth={2} aria-hidden />
+                        식약처 허가정보<span className="sr-only">: {m.sourceNote}</span>
+                      </span>
+                    )}
+                  </div>
                   {(f.asNeeded || f.timing) && (
                     <p className="flex flex-wrap gap-1.5">
                       {f.asNeeded && (

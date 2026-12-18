@@ -7,7 +7,7 @@
                 기존 화면용: name·how·note
                 약별 복용법 표: dose·perDay·days·timing·asNeeded (없으면 화면이 일정표에서 찾아서 필요시 약이 비었다)
                 카드 윗부분: shortName·purpose·dose·when·keyPoint
-                자세히 보기: steps·cautions·sideEffects·storage·pharmacistCheck·form
+                자세히 보기: steps·cautions·sideEffects·storage·pharmacistCheck·sourceNote·form
     life      : [문장, ...]  생활 습관만 (집에서 돌보기 + 관리 포인트). 약 이야기는 없음      → LifeTips
     medTips   : [문장, ...]  이번 약과 함께 챙길 것 (약 계열 팁)                          → 새 칸 (FE에서 추가)
     allergyNotice : "약을 받을 때 약사에게 계란 알레르기가 있다고 알려 주세요." (없으면 "") → 약 카드 위 (FE에서 추가)
@@ -38,7 +38,16 @@ from app.services.guide.merge import interval_range_text
 # fe-4: ageNotes·careAccess·careLinks 추가, checklist 4개까지
 # fe-5: 오늘 체크리스트(checklist)를 뺌
 # fe-6: 청소년 가이드 약 카드(howTo)도 본인 말투로 (모양은 같고 글만 바뀜, 저장된 예전 화면을 다시 만들게 올림)
-VIEW_SCHEMA_VERSION = "fe-6"
+# fe-7: 식약처 허가 원문 요약으로 설명한 약은 '약사 확인' 경고 대신 출처 안내(sourceNote)로 보여 줌
+VIEW_SCHEMA_VERSION = "fe-7"
+
+# 식약처 허가 원문 요약(검수 문서 없음)으로 설명한 약에 생성 단계가 붙이는 약사 확인 이유.
+# 원문(unreviewed_drug_reference.UNREVIEWED_REASON)·짧은 모양(service.UNREVIEWED_REASON_SHORT)·묶음 글의 근거
+# ('확인 필요: 식약처 원문 요약', 짧으면 '원문 요약')를 모두 알아본다. 생성·저장 값(detail)은 그대로 둔다.
+SOURCE_NOTE = "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요."
+_SOURCE_REASON = re.compile(r"^식약처 허가 문서를 쉽게 풀어 쓴")
+_SOURCE_DETAILS = {"식약처 원문 요약", "원문 요약"}
+_NEEDS_CHECK_HEAD = "확인 필요: "
 MAX_LIFE = 8
 
 
@@ -125,6 +134,38 @@ def _teen_card(m: dict) -> dict:
     }
 
 
+def split_source_note(reason: str | None) -> tuple[str | None, str | None]:
+    """약사 확인 이유 → (경고로 보여 줄 나머지 이유, 출처 안내).
+
+    식약처 허가 원문 요약으로 설명했다는 이유는 확인할 문제가 아니라 출처라서 경고 상자에서 빼고 출처 안내로 옮긴다.
+    알레르기·연령 금기 같은 다른 이유는 그대로 경고로 남긴다. 다른 이유가 없으면 나머지는 None.
+    """
+    if not reason:
+        return reason, None
+    found = False
+    groups = []
+    for group in reason.split(" / "):
+        kept = []
+        for part in group.split("; "):
+            if _SOURCE_REASON.match(part.strip()):
+                found = True
+                continue
+            if part.startswith(_NEEDS_CHECK_HEAD):
+                items = part.removeprefix(_NEEDS_CHECK_HEAD).split(", ")
+                rest = [i for i in items if i.strip() not in _SOURCE_DETAILS]
+                if len(rest) != len(items):
+                    found = True
+                    if not rest:
+                        continue
+                    part = _NEEDS_CHECK_HEAD + ", ".join(rest)
+            kept.append(part)
+        if kept:
+            groups.append("; ".join(kept))
+    if not found:
+        return reason, None
+    return (" / ".join(groups) or None), SOURCE_NOTE
+
+
 def build_how_to(medications: list[dict], teen: bool = False) -> list[dict]:
     out = []
     for m in medications:
@@ -133,8 +174,9 @@ def build_how_to(medications: list[dict], teen: bool = False) -> list[dict]:
         how = " ".join([m["purpose"].rstrip(".") + "."] + list(m.get("how_to_give") or []))
         notes = list(m.get("cautions") or [])
         check = m.get("pharmacist_check") or {}
-        if check.get("needed") and check.get("reason"):
-            notes.append(f"약사 확인 필요: {check['reason']}")
+        reason, source_note = split_source_note(check.get("reason") if check.get("needed") else None)
+        if reason:
+            notes.append(f"약사 확인 필요: {reason}")
         out.append(
             {
                 # 예전 화면용 (그대로 둠)
@@ -149,7 +191,9 @@ def build_how_to(medications: list[dict], teen: bool = False) -> list[dict]:
                 "cautions": list(m.get("cautions") or []),
                 "sideEffects": list(m.get("common_side_effects") or []),
                 "storage": m.get("storage"),
-                "pharmacistCheck": check.get("reason") if check.get("needed") else None,
+                "pharmacistCheck": reason,
+                # 식약처 허가 원문 요약으로 설명한 약의 출처 안내. 경고가 아닌 일반 문구로 보여 줘요 (없으면 None)
+                "sourceNote": source_note,
                 "form": m.get("dosage_form"),
                 "route": m.get("route"),
             }
