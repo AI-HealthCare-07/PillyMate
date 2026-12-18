@@ -2,7 +2,7 @@
 
 역할 분리 원칙
 - LLM이 쓰는 것: 요약, 약별 설명(목적·먹이는 법·주의·부작용·보관), 생활 템플릿 문장 고르기 + 한 줄 보충
-- 코드가 채우는 것: 용량·횟수·일수, 위험 신호, 나이별 주의, 약 계열 팁, 오늘 체크리스트, 면책 문구, 출처
+- 코드가 채우는 것: 용량·횟수·일수, 위험 신호, 나이별 주의, 약 계열 팁, 면책 문구, 출처
 → 숫자와 안전 문구는 LLM이 바꿀 수 없다 (NFR-SAFE-001·002).
 
 v0.1 → v0.2 (1순위 안전 수정, 2026-11-19)
@@ -60,7 +60,7 @@ from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.kdca_home_care import kdca_home_care_template
-from app.services.guide.merge import allergy_ingredients, interval_hours, interval_range_text
+from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
 
@@ -756,16 +756,6 @@ GROUP_KO = {
     "dental_care": "치과 치료 후",
     "other": "기타",
 }
-VERB_BY_FORM = {
-    "크림": "발랐나요",
-    "연고": "발랐나요",
-    "로션": "발랐나요",
-    "흡입제": "흡입했나요",
-    "비강분무제": "뿌렸나요",
-    "점안액": "넣었나요",
-    "점이액": "넣었나요",
-    "좌제": "넣었나요",
-}
 
 
 def section_title(section: dict, age_m: int) -> str:
@@ -807,29 +797,10 @@ def _short(name: str, n: int = 18) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
-# 관리 포인트의 행동 문장 → 체크하는 문장 ("~주세요." → "~줬나요?")
-_ASK = [
-    ("주세요.", "줬나요?"),
-    ("보세요.", "봤나요?"),
-    ("받으세요.", "받았나요?"),
-    ("씻으세요.", "씻었나요?"),
-    ("하세요.", "했나요?"),
-    ("마세요.", "않았나요?"),
-    ("먹이세요.", "먹였나요?"),
-]
-
-
 def _i_ga(word: str) -> str:
     """받침이 있으면 '이', 없으면 '가'."""
     c = word[-1]
     return "이" if "가" <= c <= "힣" and (ord(c) - 0xAC00) % 28 else "가"
-
-
-def as_check(action: str) -> str:
-    for a, b in _ASK:
-        if action.endswith(a):
-            return action[: -len(a)] + b
-    return action
 
 
 def pick_focus_points(
@@ -892,32 +863,13 @@ def pick_focus_points(
             "reason_for_child": why_child,
             "source": it["source"],
             "_needs_review": it.get("needs_review", False),
-            "_check": it.get("check"),  # 체크리스트용 문장. 없으면 첫 행동 문장을 as_check로 바꾼다
         }
         for _, it, why_child in scored[:3]
     ]
 
 
-OBSERVE_CHECK = "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?"
-OBSERVE_FOCUS_ID = "common.focus.observe"  # 같은 관찰 문장이라 체크리스트에는 OBSERVE_CHECK 하나만 둔다
-# 청소년은 본인이 읽는다 (평가 A3, v2 사람 채점 rx060). 위에서부터 차례로 바꾼다
-TEEN_CHECK_WORDS = [
-    ("먹여서", "먹어서"),
-    ("먹여 줬나요", "먹었나요"),
-    ("먹였", "먹었"),
-    ("씻게 해 줬나요", "씻었나요"),
-    ("쓰게 해 줬나요", "썼나요"),
-    ("씻겨 줬나요", "씻었나요"),
-    ("입혀 줬나요", "입었나요"),
-    ("발라 줬나요", "발랐나요"),
-    ("챙겨 줬나요", "챙겼나요"),
-    ("채워 줬나요", "채웠나요"),
-    ("충분히 줬나요", "충분히 가졌나요"),
-    ("해 줬나요", "했나요"),
-]
-TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보호자에게 알리기"
 # 생활 안내·관리 포인트·약 팁도 청소년 본인 말투로 바꾼다 (view.build_life·build_med_tips). 위에서부터 차례로 바꾼다.
-# 체크리스트(TEEN_CHECK_WORDS)와 같이 '먹다'로 맞춘다 ('먹었나요' ↔ '먹으세요'). 질병관리청 원문 인용(kdca.*)은
+# '먹다'로 맞춘다 ('먹이세요' → '먹으세요'). 질병관리청 원문 인용(kdca.*)은
 # 공공누리 제4유형(변경금지)이라 view에서 바꾸지 않는다.
 # 아이 행동을 시키는 말('만지지 않게 하세요')은 본인에게 하는 말('만지지 마세요')로 바꾼다 (#171 리뷰).
 # 사실을 말하는 문장('어린이 부비동염의 위험 요인')과 주어가 사람이 아닌 문장('온도가 바뀌지 않게 하세요')은 그대로 둔다.
@@ -999,106 +951,6 @@ def for_teen_guide(text: str) -> str:
     for pattern, repl in TEEN_FEED:
         text = pattern.sub(repl, text)
     return text
-
-
-# 오늘 확인할 것은 4개까지 (요구사항 REQ-GUIDE-002: 3~4개). 관찰 1개는 늘 남기고, 생활은 복약이 있으면 1개까지.
-# 복약 자리가 모자라면 마지막 자리를 '그 밖의 약 N가지' 한 줄로 묶는다 (약은 시간표에 모두 있다).
-# 필요할 때 먹는 약은 정해진 시간에 먹는 약과 같은 줄로 묶지 않는다 ('시간표대로'로 읽히면 안 된다).
-MAX_CHECKLIST = 4
-REST_MEDS_CHECK = "그 밖의 약 {n}가지도 시간표대로 챙겼나요?"
-ALL_MEDS_CHECK = "약 {n}가지를 시간표대로 챙겼나요?"
-# 필요할 때 먹는 약 줄만 앞에 보이고 정해진 약은 묶음 줄뿐일 때: '그 밖의 약'은 무엇을 가리키는지 애매하다
-REGULAR_MEDS_CHECK = "정해진 시간에 먹는 약 {n}가지를 시간표대로 챙겼나요?"
-# 필요할 때 먹는 약 줄의 표시. 처음부터 같은 글자라 저장된 예전 가이드에서도 이 글자로 찾는다 (청소년 말투도 같음)
-AS_NEEDED_MARK = "시각 적어 두기"
-REST_AS_NEEDED_CHECK = "그 밖에 필요할 때 먹는 약 {n}가지도 {verb} 시각 적어 두기 (약마다 간격 지키기)"
-ALL_AS_NEEDED_CHECK = "필요할 때 먹는 약 {n}가지: {verb} 시각 적어 두기 (약마다 간격 지키기)"
-
-
-def for_teen(text: str) -> str:
-    """보호자가 하는 체크 문장('먹였나요', '챙겨 줬나요')을 청소년 본인 말투로."""
-    for a, b in TEEN_CHECK_WORDS:
-        text = text.replace(a, b)
-    return text
-
-
-def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> list[dict]:
-    """오늘 체크리스트: 막연한 문장 대신 '무엇을 몇 번' 했는지 확인하는 행동 목표. 숫자는 처방 그대로.
-
-    청소년(band)은 본인이 읽으므로 본인 말투로 바꾸고, 관찰 문장은 '보호자에게 알리기'로 둔다.
-    """
-    items = []
-    # 필요할 때 먹는 약을 앞에 둔다: 먹인 시각을 적어 둬야 다음 간격을 지킬 수 있어 묶음 줄로 숨기지 않는다
-    for m in sorted(meds_out, key=lambda m: m["schedule"]["type"] != "as_needed"):
-        s, name = m["schedule"], _short(m["name"])
-        if s["type"] == "as_needed":
-            interval_range = interval_range_text(s.get("usage_original"))  # '4~6시간'을 '4시간'으로 줄이지 않는다
-            if s.get("min_interval_hours") and interval_range:
-                gap = f" ({interval_range}시간 간격)"
-            else:
-                gap = f" ({s['min_interval_hours']}시간 이상 간격)" if s.get("min_interval_hours") else ""
-            text = f"{name}: 먹였다면 시각 적어 두기{gap}"
-        else:
-            verb = VERB_BY_FORM.get(m["dosage_form"], "먹였나요")
-            slots = "·".join(x for x in s["slots"] if x != "필요할 때")
-            count = f"{s['daily_count']}번 " if s.get("daily_count") else ""
-            text = f"{name}: {slots + ' ' if slots else ''}{count}{verb}?"
-        items.append({"text": text[:60], "category": "복약"})
-    for f in [f for f in focus if f["id"] != OBSERVE_FOCUS_ID][:2]:
-        items.append({"text": (f.get("_check") or as_check(f["actions"][0]))[:60], "category": "생활"})
-    if band == "청소년":
-        items = [{**it, "text": for_teen(it["text"])} for it in items]
-        items.append({"text": TEEN_OBSERVE_CHECK, "category": "관찰"})
-    else:
-        items.append({"text": OBSERVE_CHECK, "category": "관찰"})
-    return limit_checklist(items)
-
-
-def limit_checklist(items: list[dict], limit: int = MAX_CHECKLIST) -> list[dict]:
-    """오늘 확인할 것을 limit개로 줄인다. 저장된 예전 가이드(최대 8개)를 보여 줄 때도 쓴다 (view.to_view).
-
-    남기는 순서: 관찰 1개 → 필요할 때 먹는 약 → 정해진 시간에 먹는 약 → 생활.
-    - 필요할 때 먹는 약은 약마다 한 줄(간격 포함). 정해진 시간에 먹는 약 자리 1개를 남기고도 모자라면
-      나머지를 '그 밖에 필요할 때 먹는 약 N가지' 한 줄로 묶는다. '시간표대로' 줄에는 넣지 않는다.
-    - 정해진 시간에 먹는 약이 자리보다 많으면 앞의 것을 두고 나머지를 '그 밖의 약 N가지도 시간표대로' 한 줄로 묶는다.
-      정해진 약이 하나도 따로 보이지 않으면 '정해진 시간에 먹는 약 N가지'(필요할 때 먹는 약 줄이 있을 때)
-      또는 '약 N가지'(복약이 그 줄뿐일 때)로 쓴다.
-    - 생활은 복약이 있으면 1개(자리가 남을 때), 복약 자리가 남으면 그만큼 더.
-    필요할 때 먹는 약 줄은 글자(AS_NEEDED_MARK)로 찾는다. 저장된 예전 가이드에는 글자와 분류만 있다.
-    """
-    meds = [i for i in items if i.get("category") == "복약"]
-    as_needed = [i for i in meds if AS_NEEDED_MARK in i.get("text", "")]
-    regular = [i for i in meds if AS_NEEDED_MARK not in i.get("text", "")]
-    life = [i for i in items if i.get("category") == "생활"]
-    observe = [i for i in items if i.get("category") == "관찰"][:1]
-    room = max(limit - len(observe), 0)
-
-    regular_min = 1 if regular else 0
-    as_needed_n = min(len(as_needed), max(room - regular_min, 1 if as_needed else 0), room)
-    shown = as_needed[:as_needed_n]
-    if len(as_needed) > as_needed_n > 0:
-        verb = "먹었다면" if any("먹었다면" in i["text"] for i in as_needed) else "먹였다면"  # 청소년 말투
-        rest = len(as_needed) - (as_needed_n - 1)
-        template = REST_AS_NEEDED_CHECK if as_needed_n > 1 else ALL_AS_NEEDED_CHECK
-        shown = [*as_needed[: as_needed_n - 1], {"text": template.format(n=rest, verb=verb), "category": "복약"}]
-
-    left = room - as_needed_n
-    life_n = min(len(life), 1 if left - regular_min >= 1 else 0) if meds else min(len(life), left)
-    regular_n = left - life_n
-    if len(regular) < regular_n:  # 복약이 적으면 남는 자리를 생활에 준다
-        life_n = min(len(life), left - len(regular))
-        regular_n = len(regular)
-    if len(regular) > regular_n > 0:
-        rest = len(regular) - (regular_n - 1)
-        if regular_n > 1:
-            template = REST_MEDS_CHECK
-        else:
-            template = REGULAR_MEDS_CHECK if shown else ALL_MEDS_CHECK
-        text = template.format(n=rest)
-        shown += [*regular[: regular_n - 1], {"text": text, "category": "복약"}]
-    else:
-        shown += regular[:regular_n]
-    return [*shown, *life[:life_n], *observe]
 
 
 def assemble(  # noqa: C901
@@ -1288,10 +1140,6 @@ def assemble(  # noqa: C901
     for c in care_access:
         use(c["source"], "진료 안내", c.get("needs_review", False))
 
-    checklist = build_checklist(meds_out, focus, age_band(age_m))
-    for f in focus:
-        f.pop("_check", None)
-
     # ---------- 생성 근거: 아이 정보가 가이드에 어떻게 쓰였는지 (모두 코드가 사실대로 적음)
     weight = child.get("weight_kg")
     allergies = child.get("allergies") or []
@@ -1305,7 +1153,7 @@ def assemble(  # noqa: C901
         {
             "factor": "체중",
             "value": f"{weight}kg" if weight else "입력 안 됨",
-            "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 체중 기준이라, 체중이 바뀌면 약사에게 확인하세요.",
+            "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 몸무게에 맞춰 정해요.",
         },
         {
             "factor": "알레르기",
@@ -1393,7 +1241,6 @@ def assemble(  # noqa: C901
         "care_access": [c["text"] for c in care_access],
         # 진료 안내에 붙은 바깥 링크 (질병관리청 원문이 안내하는 응급의료포털 E-Gen). 앱은 위치를 받지 않는다
         "care_links": [c["link"] for c in care_access if c.get("link")],
-        "today_checklist": checklist,
         "basis": basis,
         "verification": verification,
         "disclaimer": DISCLAIMER,

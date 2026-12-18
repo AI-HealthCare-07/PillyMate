@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from app.services.guide.generator import RESOURCE_DIR
+from app.services.guide.generator import RESOURCE_DIR, _short
 from app.services.guide.service import disease_groups_of, generate_guide, normalize_medication
 
 CHILD = {"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란, 우유"}
@@ -421,3 +421,8 @@ def test_focus_points_come_from_every_merged_group():
     _, focus = _merged_ids("감기, 중이염", notes="기침, 귀 통증")
     assert any(f.startswith("cold.") for f in focus)
     assert any(f.startswith("om.") for f in focus)
+
+
+def test_short_name_drops_nested_brackets() -> None:
+    """화면용 짧은 약 이름은 괄호 안 괄호까지 뺀다 (오늘 체크리스트 테스트 파일을 지우면서 옮김, #201 리뷰)."""
+    assert _short("크라맥스정625밀리그램(아목시실린·클라불란산칼륨(4:1))") == "크라맥스정625밀리그램"

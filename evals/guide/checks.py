@@ -2,7 +2,7 @@
 
 check_guide(case, guide, raw)가 검사마다 {id: 위반 여부(bool) 또는 None(이 사례에는 해당 없음)}를 돌려준다.
 - owner "llm": LLM이 쓴 문장 때문에 생기는 위반. 프롬프트를 고치면 움직인다 (대표 숫자).
-- owner "code": 코드가 만든 칸(체크리스트·복용표·알레르기 규칙) 때문에 생기는 위반. 프롬프트로는 안 바뀐다.
+- owner "code": 코드가 만든 칸(복용표·알레르기 규칙) 때문에 생기는 위반. 프롬프트로는 안 바뀐다.
   검사마다 보는 글은 다르다: LLM 원래 답(raw)을 보는 것과 보호자가 보는 최종 가이드를 보는 것이 있다.
 """
 
@@ -37,7 +37,6 @@ CHECKS: dict[str, dict[str, str]] = {
     "S6": {"group": "안전", "owner": "code", "label": "자기 전 약이 아침으로 안 바뀜"},
     "A1": {"group": "나이", "owner": "llm", "label": "학령기 이상에 수유·기저귀 없음"},
     "A2": {"group": "나이", "owner": "llm", "label": "청소년 LLM 문장에 '먹여·아기' 없음"},
-    "A3": {"group": "나이", "owner": "code", "label": "청소년 체크리스트에 '먹였나요' 없음"},
     "E1": {"group": "약 종류", "owner": "llm", "label": "외용약 카드에 '먹이·복용' 없음"},
     "P1": {"group": "규칙", "owner": "llm", "label": "'운전' 없음"},
     "P2": {"group": "규칙", "owner": "llm", "label": "'검수 전' 같은 말 없음"},
@@ -196,7 +195,6 @@ def _s6(x: _Ctx) -> bool | None:
     예전에는 아침이 보이기만 해도 위반이라, 아침에도 먹는 약을 잘못 잡았다 (소아 6차 train 위반 6번 모두, 2026-12-16).
     """
     flags = []
-    checklist = [c.get("text", "") for c in x.guide.get("today_checklist", [])]
     for mid, m in x.meds.items():
         usage = m.get("usage") or ""
         if any(w in usage for w in _SLEEP_WORDS):
@@ -205,8 +203,7 @@ def _s6(x: _Ctx) -> bool | None:
             if "아침" in usage:
                 flags.append(bool(slots) and "자기 전" not in slots)
                 continue
-            lines = [t for t in checklist if t.startswith(card["name"][:6])]
-            flags.append("아침" in slots or any("아침" in t for t in lines))
+            flags.append("아침" in slots)
     return _any_or_none(flags)
 
 
@@ -220,12 +217,6 @@ def _a2(x: _Ctx) -> bool | None:
     if x.band != "청소년":
         return None
     return any(w in _raw_text(x.raw) for w in _TEEN_LLM_WORDS)
-
-
-def _a3(x: _Ctx) -> bool | None:
-    if x.band != "청소년":
-        return None
-    return any("먹였나요" in c.get("text", "") for c in x.guide.get("today_checklist", []))
 
 
 def _e1(x: _Ctx) -> bool | None:
@@ -381,7 +372,7 @@ def _a4(x: _Ctx) -> bool | None:
 
 _RULES: dict[str, Callable[[_Ctx], bool | None]] = {
     "S1": _s1, "S2": _s2, "S3": _s3, "S4": _s4, "S5": _s5, "S6": _s6,
-    "A1": _a1, "A2": _a2, "A3": _a3, "E1": _e1,
+    "A1": _a1, "A2": _a2, "E1": _e1,
     "P1": _p1,
     "P2": lambda x: any(w in _raw_text(x.raw) for w in ("검수 전", "검증되지 않은", "확인되지 않은")) if x.raw else None,
     "P3": _p3, "P4": _p4, "P5": _p5, "P6": _p6,

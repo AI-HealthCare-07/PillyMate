@@ -14,8 +14,7 @@
     danger    : [문장, ...]                                                              → DangerSignals
     ageNotes  : [문장, ...]  나이별 주의. 위험 신호와 같은 문장(same_as_warning)은 뺀다        → AgeNotes
     careAccess: [문장, ...]  밤·주말·공휴일 진료 경로 (예전 가이드는 [])                      → DangerSignals 아래
-    checklist : [문장, ...]  오늘 확인할 것 4개까지 (예전 가이드의 8개도 줄여 보여 준다)        → TodayChecklist
-그 밖에 title·summary·checklist·disclaimer·sources를 두고,
+그 밖에 title·summary·disclaimer·sources를 두고,
 원래 결과 전체는 detail에 넣어 둔다 (챗봇·근거 화면에서 쓸 수 있게).
 """
 
@@ -29,7 +28,6 @@ from app.services.guide.generator import (
     SLOT_ORDER,
     UNCHECKED_ALLERGY_NOTICE,
     for_teen_guide,
-    limit_checklist,
     load,
     unchecked_allergies,
 )
@@ -38,8 +36,9 @@ from app.services.guide.merge import interval_range_text
 # 화면 형식을 바꾸면 올린다. 저장된 가이드가 예전 버전이면 조회할 때 detail로 다시 만든다(prescriptions.guide_response).
 # fe-3: life에서 약 팁을 빼고 medTips로 나눔, allergyNotice 추가
 # fe-4: ageNotes·careAccess·careLinks 추가, checklist 4개까지
-# fe-5: 청소년 가이드 약 카드(howTo)도 본인 말투로 (모양은 같고 글만 바뀜, 저장된 예전 화면을 다시 만들게 올림)
-VIEW_SCHEMA_VERSION = "fe-5"
+# fe-5: 오늘 체크리스트(checklist)를 뺌
+# fe-6: 청소년 가이드 약 카드(howTo)도 본인 말투로 (모양은 같고 글만 바뀜, 저장된 예전 화면을 다시 만들게 올림)
+VIEW_SCHEMA_VERSION = "fe-6"
 MAX_LIFE = 8
 
 
@@ -257,7 +256,8 @@ def build_age_notes(guide: dict) -> list[str]:
     가이드에는 문장 글자만 저장돼 있어서 공통 템플릿에서 글자로 찾는다.
     """
     repeated = _repeated_age_notes()
-    return _unique([t for t in guide.get("age_notes") or [] if t not in repeated])
+    teen = _is_teen(guide)  # 해열제 몸무게 문장은 227개월까지 나간다 ('먹여 주세요' → '먹으세요', #201 리뷰)
+    return _unique([for_teen_guide(t) if teen else t for t in guide.get("age_notes") or [] if t not in repeated])
 
 
 @functools.cache
@@ -283,7 +283,6 @@ def to_view(guide: dict[str, Any]) -> dict[str, Any]:
         "ageNotes": build_age_notes(guide),
         "careAccess": _unique(guide.get("care_access") or []),
         "careLinks": build_care_links(guide),
-        "checklist": [c["text"] for c in limit_checklist(guide.get("today_checklist") or [])],
         "disclaimer": guide.get("disclaimer"),
         "sources": guide.get("sources") or [],
         "detail": guide,

@@ -212,7 +212,7 @@ def test_no_reimplant_steps_antibiotics_or_food_talk():
     tpl = generator.load(TEMPLATE)
     texts = [i["text"] for i in _items(tpl)]
     texts += [t for f in generator.load("DATA-REF-006_focus.json")["groups"]["dental_trauma"]
-              for t in [f["why"], *f["actions"], f["check"]]]  # fmt: skip
+              for t in [f["why"], *f["actions"]]]  # fmt: skip
     for word in ("항생제", "재식", "끼워", "넣어 주", "근관치료", "음식", "양치", "칫솔"):
         assert not any(word in t for t in texts), word
     assert any("젖니(유치)라면 다시 끼우지 않아요" in t for t in texts)

@@ -107,7 +107,7 @@ def test_no_drinking_smoking_or_medicine_talk():
     texts += [
         t
         for f in generator.load("DATA-REF-006_focus.json")["groups"]["tooth_extraction"]
-        for t in [f["why"], *f["actions"], f["check"]]
+        for t in [f["why"], *f["actions"]]
     ]
     for word in ("술", "담배", "음주", "흡연", "진통제", "복용"):
         assert not any(word in t for t in texts), word
