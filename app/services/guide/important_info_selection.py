@@ -22,7 +22,7 @@ from typing import Any
 
 from app.services.guide import important_permit_sentences as ips
 from app.services.guide import unreviewed_summary as us
-from app.services.guide.permit_document_sections import SKIP_WORDS, category_of
+from app.services.guide.permit_document_sections import CAREFUL, SKIP_WORDS, category_of
 
 USE_FIELD = "사용 주의"
 FIELD_ORDER = (
@@ -227,6 +227,8 @@ def articles_of(sections: dict[str, str], item_name: str) -> list[tuple[str, str
     """[(분류, 글)]. 한 단락 안에 이어 붙은 다른 단락('… 7. 소아에 대한 투여 …')을 제목으로 다시 나눈다."""
     out: list[tuple[str, str]] = []
     for cat, text in sections.items():
+        if cat == CAREFUL:  # 신중 투여 단락은 LLM 요약에 아직 넣지 않는다 (permit_document_sections.PICK 주석)
+            continue
         heads = list(_HEADING.finditer(text or ""))
         starts = [0, *(h.start() for h in heads)]
         for i, a in enumerate(starts):
@@ -237,6 +239,7 @@ def articles_of(sections: dict[str, str], item_name: str) -> list[tuple[str, str
                 if any(w in title for w in SKIP_WORDS) or not form_applies(h.group("form") or "", item_name):
                     continue
                 kind = category_of(title) or "general"
+                kind = "general" if kind == CAREFUL else kind  # 예전처럼 (신중 투여 분류가 생기기 전에는 general)
                 body = text[h.end() : a + len(body) + 1].strip()
             else:
                 kind = cat

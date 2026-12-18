@@ -124,6 +124,7 @@ _DOSE_LIKE = re.compile(r"\d+(\.\d+)?\s*(mg|㎎|ml|㎖|mcg|g|정|포|캡슐|회|
 SECTION_LABELS = {
     "warning": "경고",
     "contraindication": "투여 금기",
+    "careful": "신중 투여",  # 없으면 검수 문서에 '페니실린 알레르기면 알려요' 같은 신중 투여 문장이 빠진다 (애니세프세립, 12-17)
     "child": "소아 투여",
     "stop_signs": "중지하고 상담할 때",
     "side_effects": "이상반응",

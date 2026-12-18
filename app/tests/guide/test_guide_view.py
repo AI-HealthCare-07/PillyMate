@@ -144,7 +144,7 @@ def test_old_view_is_rebuilt_from_detail():
 def test_life_has_no_medicine_tips():
     """생활 습관(life)에는 집에서 돌보기·관리 포인트만, 약 계열 팁은 medTips로 따로 나간다."""
     v = view()
-    assert v["schema_version"] == "fe-5"
+    assert v["schema_version"] == "fe-6"
     assert v["life"] and v["medTips"]
     assert not set(v["life"]) & set(v["medTips"])
 
@@ -347,3 +347,86 @@ def test_teen_tone_examples(before: str, after: str):
 
 def test_teen_guide_eat_word():
     assert for_teen_guide("끝까지 먹이세요.") == "끝까지 먹으세요."
+
+
+# ------------------------------------------------------------ 청소년 약 카드 말투
+# 검수 문서·코드 금기 문장은 보호자 말투('먹이지 않아요')라, 생활 안내만 바꾸던 때는 약 카드에 그대로 남았다
+FEED_TONE = re.compile(r"먹여|먹였|먹이|먹일|먹인(?![가-힣])")
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("이 약에 알레르기가 있었으면 먹이지 않아요.", "이 약에 알레르기가 있었으면 먹지 않아요."),
+        ("좋아져도 처방 기간 동안 끝까지 먹여요.", "좋아져도 처방 기간 동안 끝까지 먹어요."),
+        ("다른 해열제와 함께 먹이면 안 돼요.", "다른 해열제와 함께 먹으면 안 돼요."),
+        ("먹이기 전에 약사에게 물어봐 주세요.", "먹기 전에 약사에게 물어보세요."),
+        ("먹이는 동안 술은 피해요.", "먹는 동안 술은 피해요."),
+        ("먹이거나 바르기 전에 확인해요.", "먹거나 바르기 전에 확인해요."),
+        ("이미 먹인 약이 있으면 알려요.", "이미 먹은 약이 있으면 알려요."),
+        ("먹일 때는 물과 함께요.", "먹을 때는 물과 함께요."),
+        ("먹였다면 바로 병원에 가요.", "먹었다면 바로 병원에 가요."),
+        ("잘 흔들어 주세요.", "잘 흔들어서 쓰세요."),
+    ],
+)
+def test_teen_feed_conjugations(before: str, after: str):
+    assert for_teen_guide(before) == after
+
+
+def _strings(o: object) -> list[str]:
+    if isinstance(o, str):
+        return [o]
+    if isinstance(o, dict):
+        return [s for v in o.values() for s in _strings(v)]
+    if isinstance(o, list):
+        return [s for v in o for s in _strings(v)]
+    return []
+
+
+def test_every_reviewed_drug_sentence_drops_feed_tone():
+    """검수 문서(drug_refs.json)의 모든 문장을 바꿔도 '먹이·먹여'가 남지 않는다 (약 카드 주의·부작용 칸에 그대로 들어간다)."""
+    from app.services.guide.drug_reference import DEFAULT_PATH
+
+    drugs = json.loads(DEFAULT_PATH.read_text(encoding="utf-8"))["drugs"]
+    texts = {t for t in _strings(drugs) if FEED_TONE.search(t)}
+    assert len(texts) >= 40  # 문장 수가 줄면 검사 범위가 줄었는지 본다
+    assert {t: for_teen_guide(t) for t in texts if FEED_TONE.search(for_teen_guide(t))} == {}
+
+
+def _card_guide(age_band: str) -> dict:
+    return {
+        "child": {"age_band": age_band},
+        "medications": [
+            {
+                "medication_id": 1,
+                "name": "어린이타이레놀현탁액",
+                "dosage_form": "현탁액",
+                "route": "내복",
+                "dose_text": "10mL",
+                "schedule": {"type": "regular", "daily_count": 3, "slots": ["아침", "점심", "저녁"], "total_days": 3},
+                "purpose": "열을 내리는 약이에요.",
+                "how_to_give": ["잘 흔들어 주세요.", "식후에 먹여요."],
+                "cautions": ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요."],
+                "common_side_effects": ["드물게 발진이 생기면 먹이기를 멈춰요."],
+                "storage": "실온에 보관해 주세요.",
+                "pharmacist_check": {"needed": True, "reason": "다른 해열제를 먹이고 있는지 약사에게 물어봐 주세요."},
+            }
+        ],
+    }
+
+
+def test_teen_medication_card_uses_self_tone_and_keeps_saved_guide():
+    guide = _card_guide("청소년")
+    card = to_view(guide)["howTo"][0]
+    shown = [card["purpose"], *card["steps"], *card["cautions"], *card["sideEffects"], card["storage"]]
+    shown.append(card["pharmacistCheck"])
+    assert not [t for t in shown if FEED_TONE.search(t) or "주세요" in t]
+    assert card["cautions"] == ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹지 않아요."]
+    assert not FEED_TONE.search(card["note"])  # 예전 화면용 note도 같은 글
+    assert guide["medications"][0]["cautions"] == ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요."]
+    assert card["dose"] == "10mL"  # 처방 숫자는 그대로
+
+
+def test_child_medication_card_keeps_guardian_tone():
+    card = to_view(_card_guide("학령기"))["howTo"][0]
+    assert card["cautions"] == ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요."]
