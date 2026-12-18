@@ -124,6 +124,110 @@ SPLIT_LONG = 300
 
 FIX_CONDITION_PAREN = True  # 제안 36 (동등성 확인 때만 끔)
 FIX_PAREN_NUMBERS = True  # 제안 37 (동등성 확인 때만 끔)
+# 금기가 성립하는 기간('심근경색(3개월 이내)', 'MAO억제제 중단 후 2주 이내', '중지 후 최소 14일이 경과한 후'). 이 말이 빠지면
+# 금기 범위가 넓어지거나('3개월 이내 심근경색' → 모든 심근경색) 좁아진다('끊은 지 2주 안 됨'이 빠짐). 괄호·뒤 문장이어도 원문 그대로 둔다
+PERIOD = re.compile(r"\d+\s*(?:주|일|개월|시간|년)\s*(?:이\s*)?(?:이내|이상|이전|동안|미만|전|후|경과|지나)")
+FIX_PERIOD = True  # n015 후속 (동등성 확인 때만 끔)
+# 기간의 길이·방향·무엇을 기준으로 하는지. LLM 금기 문장이 원문 기간 금기를 같은 뜻으로 말했는지 볼 때만 쓰고, 카드 글은 원문 그대로 둔다.
+# '14일'과 '2주'는 같은 길이다. 방향은 금기가 걸리는 쪽: 안쪽('이내'·'미만'·'중단 후 14일이 지나야 투여 가능'·'투여 2주 전에 중지')과
+# 바깥쪽('이상'·'넘게'·'지나면'). 기준은 끊은(중단한) 때인지 아닌지. 셋 중 하나라도 다르면 같은 금기가 아니다
+_AMOUNT = re.compile(r"(\d+)\s*(주|일|개월|달|시간|년)")
+_HOURS = {"시간": 1, "일": 24, "주": 168, "개월": 720, "달": 720, "년": 8760}
+_WITHIN = re.compile(
+    r"^\s*(?:이|가)?\s*(?:이내|미만|안에|안\s*(?:됐|되|지났|지난)|지나지\s*않|경과하지\s*않|되지\s*않)"
+)
+_BEYOND = re.compile(r"^\s*(?:이|가)?\s*(?:이상|초과|넘)")
+_BEYOND_LLM = re.compile(r"^\s*(?:이|가)?\s*(?:지나면|지난\s*(?:뒤|후)|경과하면|후에?는?|뒤에?는?|이후)")
+# 원문의 허용 꼴: '…14일이 경과한 후 이 약을 투여할 수 있다'·'…2 주 전에 … 중지되어야 한다' → 그 안쪽이 금기
+_AFTER_PERMIT = re.compile(
+    r"^\s*(?:이|가)?\s*(?:경과한|지난)?\s*(?:후|뒤)[^.]{0,40}?(?:투여|사용|복용)(?:할\s*수|해야|\s*가능)"
+)
+_BEFORE_STOP = re.compile(r"^\s*전에?[^.]{0,60}?(?:중지|중단)(?:되어야|해야|하여야)")
+_STOP_WORD = re.compile(r"끊|중단|중지|멈|그만|휴약")
+# 약 이름 한 덩어리: 'XYZ 억제제'·'MAO저해제'·'리튬제'·영문 이름
+_DRUG_TOKEN = re.compile(r"(?:[A-Z][A-Z0-9-]*\s?)?[가-힣A-Z]+제(?=와|과|의|를|을|나|이|가|는|\s|$)|[A-Z][A-Z0-9-]{1,}")
+
+
+def _stopped(text: str, start: int, end: int) -> str | None:
+    """기간 가까이의 '끊다·중단' 말과 그 대상: 'this'(이 약)·약 이름·''(대상을 모름). 끊는 말이 없으면 None."""
+    near = text[max(0, start - 30) : end + 60]
+    m = _STOP_WORD.search(near)
+    if not m:
+        return None
+    head = near[: m.start()][-30:]
+    drugs = list(_DRUG_TOKEN.finditer(head))
+    this = list(re.finditer(r"이\s*약", head))
+    if this and (not drugs or this[-1].start() > drugs[-1].start()):
+        return "this"
+    return drugs[-1].group(0) if drugs else ""
+
+
+def _periods(text: str, permit: bool) -> list[tuple[int, str | None, str | None, int]]:
+    """(시간 단위 길이, 방향 'in'·'out'·None, 끊은 약('this'·약 이름·''·None=끊은 때 기준 아님), 위치)."""
+    out = []
+    for m in _AMOUNT.finditer(text):
+        after = text[m.end() : m.end() + 80]
+        if _WITHIN.match(after) or (permit and (_AFTER_PERMIT.match(after) or _BEFORE_STOP.match(after))):
+            way: str | None = "in"
+        elif _BEYOND.match(after) or (not permit and _BEYOND_LLM.match(after)):
+            way = "out"
+        else:
+            way = None
+        out.append((int(m[1]) * _HOURS[m[2]], way, _stopped(text, m.start(), m.end()), m.start()))
+    return out
+
+
+def _same_stop(a: str | None, b: str | None) -> bool:
+    """끊은 때 기준인지, 끊은 약이 같은지 ('이 약 중단 후 14일'과 'MAO 억제제를 끊은 지 14일'은 다르다). 대상을 모르면 같다고 보지 않는다."""
+    if a is None or b is None:
+        return a is b
+    if not a or not b:
+        return False
+    return a == b or (a != "this" and b != "this" and (a in b or b in a or a[-3:] == b[-3:]))
+
+
+def _bound(sentence: str, pos: int, anchors: list[str]) -> bool:
+    """이 기간이 금기 대상(약 이름·병 이름)에 걸린 말인가: 기간 앞 가장 가까운 약 이름이 대상 이름이거나, 앞에 다른 약 이름이 없다."""
+    if not any(a and a in sentence for a in anchors):
+        return False
+    before = _DRUG_TOKEN.findall(sentence[:pos])
+    return not before or any(a in before[-1] or before[-1] in a for a in anchors if a)
+
+
+def period_agrees(sentence: str, cond: str, anchors: list[str]) -> bool:
+    """LLM 문장이 원문 금기의 기간을 모두 같은 길이·같은 방향·같은 기준으로 말했나. 원문 기간의 방향을 알 수 없으면 아니라고 본다."""
+    want = _periods(cond, True)
+    if not want or any(w[1] is None for w in want):
+        return False
+    got = [g for g in _periods(sentence, False) if g[1] and _bound(sentence, g[3], anchors)]
+    return all(any(g[:2] == w[:2] and _same_stop(g[2], w[2]) for g in got) for w in want)
+
+
+def period_conflict(sentence: str, cond: str, anchors: list[str]) -> bool:
+    """같은 대상의 금기를 원문과 다른 기간(길이·방향·기준)으로 말하는 LLM 문장인가 ('끊고 14일이 지나면 먹이지 마세요' ↔ 원문 14일 이내)."""
+    want = [w for w in _periods(cond, True) if w[1]]
+    if not want or not TABOO_FORM.search(sentence):
+        return False
+    got = [g for g in _periods(sentence, False) if g[1] and _bound(sentence, g[3], anchors)]
+    # 길이나 방향이 원문의 어느 기간과도 맞지 않을 때만 모순으로 본다 (끊은 약만 다른 문장은 원문에 없는 다른 안내일 뿐 반대 뜻은 아니다)
+    return any(not any(g[:2] == w[:2] for w in want) for g in got)
+
+
+def period_anchors(row: dict[str, Any]) -> list[str]:
+    """금기 항목의 대상 이름: 확인 낱말, 조건 속 영문 약 이름과 '…제' 낱말."""
+    words = [w for g in row.get("keys") or [] for w in g if not re.fullmatch(r"\d+", w)]
+    cond = row.get("condition") or ""
+    return list(dict.fromkeys(words + re.findall(r"[A-Z][A-Z0-9-]{1,}", cond) + _DRUG_TOKEN.findall(cond)))
+
+
+def drop_period_conflicts(caution: str, rows: list[dict[str, Any]]) -> str:
+    """코드가 원문 기간 금기를 붙일 때, 같은 금기를 다른 기간으로 말한 LLM 문장은 뺀다 (원문 문장과 모순되는 안내가 함께 남지 않게)."""
+    timed = [(r["condition"], period_anchors(r)) for r in rows if PERIOD.search(r.get("condition") or "")]
+    if not FIX_PERIOD or not timed:
+        return caution
+    return " ".join(s for s in sentences(caution) if not any(period_conflict(s, c, a) for c, a in timed))
+
+
 _OLD_ITEM_SPLIT = re.compile(r"(?:^|\s)\d+\)\s")
 
 
@@ -249,6 +353,8 @@ def _paren(m: re.Match[str]) -> str:
     c = m.group(0)[1:-1]
     if THRESH.search(m.group(0)):
         return m.group(0)
+    if FIX_PERIOD and PERIOD.search(c):
+        return "(" + c.strip().rstrip(".").strip() + ")"
     if len(c) <= 12 and not re.search(r"한함|한한다|참조|제외|있다|수\s*있|\d|,|\.", c):
         return m.group(0)
     if SPEC_PAREN_TAIL.search(c) and not re.search(r"한함|한한다|참조|제외|있다|된다|수\s*있|[()]", c):
@@ -336,7 +442,8 @@ def _combination(text: str) -> str | None:
     if m := _WITH_TABOO.match(text):
         groups = list(dict.fromkeys(_DRUG_GROUP.findall(text[m.end() :])))
         # 이름이 수십 개인 목록은 원문 분류 이름으로 줄이고, 그 분류의 모든 약이 아니라는 것을 밝힌다
-        return m[1] + (f"({', '.join(groups)} 등 허가정보에 적힌 약)" if len(groups) >= 3 else "")
+        cond = m[1] + (f"({', '.join(groups)} 등 허가정보에 적힌 약)" if len(groups) >= 3 else "")
+        return cond + _washout(m[1], text[m.end() :])
     found = _WITH_LIST.match(text)
     out = []
     for part in re.split(r"\s-\s", found[1]) if found else [text]:
@@ -350,14 +457,28 @@ def _combination(text: str) -> str | None:
     return ", ".join(re.sub(r"(과|와)의\s*병용$", r"\1 병용하는 경우", x) for x in out)
 
 
+def _washout(cond: str, rest: str) -> str:
+    """병용 금기 뒤 문장이 같은 약을 끊고 기다릴 기간을 말하면('… 최소 2 주 전에 MAO 억제제 사용이 중지되어야 한다') 원문 그대로 괄호로 붙인다.
+    같은 약인지는 조건구의 영문 약 이름·'…제' 낱말이 뒤 문장에도 있는지로 본다."""
+    if not FIX_PERIOD:
+        return ""
+    names = set(re.findall(r"[A-Z][A-Z0-9-]{1,}", cond)) | set(
+        re.findall(r"[가-힣]{2,}제(?=와|과|의|를|을|\s|$)", cond)
+    )
+    for s in re.split(r"(?<=다)\.\s*", rest):
+        s = s.strip().rstrip(".").strip()
+        if s and PERIOD.search(s) and any(n in s for n in names) and len(s) <= 120:
+            return f"({s})"
+    return ""
+
+
 def _combination_keys(cond: str) -> list[list[str]]:
     """LLM이 이 병용 금기를 빠짐없이 말했는지 볼 낱말: 영문 이름(MAO), 쉼표로 이은 약 이름, 기간 숫자."""
     names = re.findall(r"[A-Z][A-Z0-9]{2,}", cond) + re.findall(
         r"([가-힣]{4,}?)(?=\s*,|(?:과|와) 병용하는|[을를] 투여받)", cond
     )
-    return [[x] for x in dict.fromkeys(names)] + [
-        [n] for n in re.findall(r"\d+(?=\s*(?:주|일|개월|시간)\s*(?:이내|동안))", cond)
-    ]
+    nums = re.findall(r"\d+(?=\s*(?:주|일|개월|시간)\s*(?:이내|동안))", cond)
+    return [[x] for x in dict.fromkeys(names)] + [[n] for n in nums]
 
 
 # '중증 심혈관계 질환 환자 : 중증 고혈압, 심부전, … 환자(… 환자는 금기되지 않는다.)': 콜론 뒤가 어떤 병인지 풀어 쓴 목록
@@ -421,12 +542,15 @@ def _condition_once(text: str, form: str) -> str | None:  # noqa: C901
         (tail := TAIL_PAREN.search(text))
         and (EXPLANATION.search(tail.group(1)) or "참조" in tail.group(1))
         and not CONDITION_PAREN.search(tail.group(0))
+        and not (FIX_PERIOD and PERIOD.search(tail.group(1)))
     ):
         text = text[: tail.start()]
     m = re.search(r"\s*환자\s*(\([^()]*\))\s*\.?$", text)
     if m and THRESH.search(m.group(1)):  # '…환자(사구체 여과율 <10 mL/분)' → 숫자 괄호를 앞으로
         text = text[: m.start()] + m.group(1) + " 환자"
-    elif m and not (FIX_CONDITION_PAREN and CONDITION_PAREN.search(m.group(1))):
+    elif m and (
+        not (FIX_CONDITION_PAREN and CONDITION_PAREN.search(m.group(1))) or (FIX_PERIOD and PERIOD.search(m.group(1)))
+    ):
         # '…위험한 환자(위장관출혈 … 환자)'·'울혈성 심부전 환자 (NYHA II - IV)' → 조건구 뒤에 (남길 괄호만). 제안 36 조건 괄호는 아래에서
         kept = _paren(re.match(r".*", m.group(1)))
         base = _condition(text[: m.start()] + " 환자", form)
@@ -891,6 +1015,15 @@ def plan(
         if c["class"] == "unknown":
             row["keys"] = _combination_keys(c["condition"]) if c["combination"] else _keys(c["condition"], it["text"])
             row["already_in_llm"] = covered(cautions, row["keys"])
+            if FIX_PERIOD and c["combination"] and PERIOD.search(c["condition"]):
+                # 병용 금기는 LLM이 말했으면 코드가 붙이지 않으므로, 기간까지 같은 뜻으로 말한 문장이 있을 때만 '말함'으로 본다
+                anchors = period_anchors(row)
+                names = [g for g in row["keys"] if not all(re.fullmatch(r"\d+", w) for w in g)]
+                row["already_in_llm"] = bool(names) and any(
+                    covered([s], names) and period_agrees(s, c["condition"], anchors)
+                    for x in cautions
+                    for s in sentences(x)
+                )
         rows.append(row)
     add = [r["condition"] for r in rows if r["class"] == "unknown" and not r["already_in_llm"]]
     return {"items": rows, "add": add, "sentence": render(add, oral) if add else None}

@@ -130,3 +130,48 @@ def with_pharmacy_references(references: dict[int, str], medications: list[dict[
         mid = m["medication_id"]
         out[mid] = f"{bag}{SEPARATOR}{out[mid]}" if out.get(mid) else bag
     return out
+
+
+# 처방 용법이 약 모양(제형)과 맞지 않음: OCR·입력 실수로 점안액에 '복용', 패취에 '바름', 질정에 '식후 30분'이
+# 들어오면 LLM·후처리가 어느 쪽을 따를지 정할 수 없다. 문장을 고치지 않고 약사 확인 이유만 켠다 (pill_bag_mismatch와 같은 자리)
+USAGE_FORM_REASON = "처방 용법이 약의 모양과 맞지 않아 보여요"
+_U_RUB = re.compile(r"바름|바르|도포")
+_U_STICK = re.compile(r"붙임|붙이|부착")
+_U_INGEST = re.compile(r"복용|먹|마시|씹|삼키|(?:물|음식|분유|우유|주스)[^,\s]{0,4}\s*(?:에\s*)?(?:섞|타)")
+_U_OTHER_ROUTE = re.compile(r"점안|눈에|콧구멍|코에|분무|항문|질내|삽입")  # 먹는 약에 이 경로 낱말이면 어긋남
+
+
+def _med_kind(m: dict[str, Any]) -> str | None:
+    n = f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}"
+    if re.search(r"점안|안연고|눈연고", n) or m.get("dosage_form") == "EYE_DROP":
+        return "eye"
+    if re.search(r"패취|패치|첩부|플라스타|카타플라스마", n):
+        return "patch"
+    if re.search(r"질정|좌제|좌약|관장", n):
+        return "insert"
+    if re.search(r"크림|연고|겔|로션|외용액|스프레이|에어로솔", n):
+        return "rub"
+    if m.get("route") == "ORAL" or m.get("dosage_form") in ("TABLET", "CAPSULE", "SYRUP", "POWDER", "GRANULE"):
+        return "oral"
+    return None
+
+
+def usage_form_conflict_reason(m: dict[str, Any]) -> str | None:
+    """약 이름·제형으로 본 쓰는 방법과 처방 용법의 낱말이 서로 다른 경로를 말하면 약사 확인 이유. 모르면 None."""
+    # 처방전 양식의 두루 쓰는 말 '복용(사용)'은 먹는 약이라는 뜻이 아니다
+    u = re.sub(r"복용\s*\(\s*사용\s*\)", "사용", m.get("usage") or "")
+    # 식후·식전·공복처럼 때만 말하는 낱말은 먹는 길의 증거로 보지 않는다(약국이 모든 약에 찍기도 함)
+    oral = _U_INGEST.search(u)
+    kind = _med_kind(m)
+    eye_ointment = bool(
+        re.search(r"안연고|눈연고|안약연고", f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}")
+    )
+    eye_word = re.search(r"눈|점안", u)
+    bad = (
+        (kind == "eye" and ((oral and not eye_word) or (_U_RUB.search(u) and not (eye_ointment and eye_word))))
+        or (kind == "patch" and _U_RUB.search(u))
+        or (kind == "insert" and (oral or _U_RUB.search(u)))
+        or (kind == "rub" and oral and not _U_RUB.search(u))
+        or (kind == "oral" and (_U_RUB.search(u) or _U_STICK.search(u) or _U_OTHER_ROUTE.search(u)))
+    )
+    return USAGE_FORM_REASON if bad else None
