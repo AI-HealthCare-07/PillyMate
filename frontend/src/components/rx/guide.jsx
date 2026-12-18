@@ -607,40 +607,6 @@ export function LifeSections({ sections, items }) {
 }
 
 /**
- * 오늘 체크리스트 — 서버 checklist. 체크는 이 화면에서만 표시해요(의료 정보라 브라우저 저장소에 남기지 않아요).
- */
-export function TodayChecklist({ items }) {
-  const [done, setDone] = useState(() => new Set());
-  if (!items?.length) return null;
-  const toggle = (t) => setDone((prev) => {
-    const next = new Set(prev);
-    if (next.has(t)) next.delete(t);
-    else next.add(t);
-    return next;
-  });
-  return (
-    <section className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-4">
-      <H2>오늘 챙길 것</H2>
-      <ul className="flex flex-col">
-        {items.map((t) => {
-          const on = done.has(t);
-          return (
-            <li key={t}>
-              <button type="button" aria-pressed={on} onClick={() => toggle(t)} className="flex min-h-11 w-full items-start gap-3 rounded-md py-2 text-left">
-                <span className={`mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-md border-[1.5px] ${on ? 'border-brand bg-brand text-on-brand' : 'border-edge bg-surface'}`} aria-hidden>
-                  {on && <Check size={15} strokeWidth={3} />}
-                </span>
-                <span className={`text-15 ${on ? 'text-muted line-through' : ''}`}>{t}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-/**
  * 참고한 자료 — 서버 sources 그대로(제목·주소). 질병관리청 원문은 제목에 '공공누리 제4유형, 원문 인용'이 들어 있어요.
  * 가이드 탭과 상관없이 늘 있어요(출처 표시 의무). 화면이 길어지지 않게 평소엔 접어 두고 '출처 보기'를 누르면 펼쳐져요.
  */
