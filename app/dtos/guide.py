@@ -41,4 +41,3 @@ class LLMGuideOutput(BaseModel):
     summary: str = Field(max_length=200)
     medications: list[LLMMedication]
     home_care_picks: list[LLMHomeCarePick] = Field(max_length=10)
-    # v0.3: 오늘 체크리스트는 LLM이 쓰지 않는다. 약 시간표·관리 포인트에서 코드가 구체적인 행동으로 만든다.

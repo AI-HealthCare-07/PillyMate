@@ -143,9 +143,11 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "age.3to6m": {"status": R, "source": "KDCA_FEVER", "text": "생후 3~6개월 아기가 39℃ 이상이면 진료를 받으세요."},
     "age.under12m_honey": {"status": X},
     "age.measure_by_weight": {
+        # 질병관리청 「소아 발열 대처법」 요약 '아세트아미노펜이나 이부프로펜을 체중에 맞춰 사용합니다' + 용량은 처방을 따름(NFR-SAFE-002).
+        # 전 문장의 '나이보다'·'몸무게가 바뀌면 약사에게 다시 확인'은 원문에 없었다 (어린이부루펜시럽 허가 용량은 나이별 표만, 2026-12-17)
         "status": R,
         "source": "KDCA_FEVER",
-        "text": "해열제 양은 나이보다 몸무게를 기준으로 정해요. 몸무게가 바뀌면 약사에게 다시 확인하세요.",
+        "text": "해열제 양은 몸무게에 맞춰 정해요. 처방받은 양대로 먹여 주세요.",
     },
     # --- 감기·기관지염
     "cold.course.peak": {"status": V, "source": "KDCA_COLD"},
