@@ -2,6 +2,7 @@
  * 복약 가이드 API — 8번 POST /prescriptions/{id}/guide (만들기), 9번 GET /prescriptions/{id}/guide (조회).
  * 서버는 guide_content를 화면 형식(schedule·asNeeded·howTo·life·danger·summary·disclaimer)으로 저장해 둬요.
  */
+import { handleUnauthorized } from './authSession.js';
 
 export class PrescriptionGuideError extends Error {
   constructor(message, status = 0) {
@@ -32,6 +33,8 @@ async function request(path, { method = 'GET', timeoutMs = 0, fallback }) {
   } finally {
     if (timer) clearTimeout(timer);
   }
+  // 로그인 만료·잘못된 토큰이면 로그인 화면으로 보내요(다른 API 모듈과 같아요).
+  if (response.status === 401) handleUnauthorized();
   const data = await response.json().catch(() => null);
   if (response.ok) return data;
   const message = typeof data?.detail === 'string' ? data.detail : fallback;
