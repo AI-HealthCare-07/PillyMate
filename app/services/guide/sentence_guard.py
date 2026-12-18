@@ -93,12 +93,15 @@ def _polite(stem: str) -> str | None:
     return polite(stem)
 
 
-def keep_clauses(sentence: str, bad: Callable[[str], bool], official: str) -> str:
-    """bad인 절만 빼고 공식 글에 근거가 있는 절을 남긴다. 나눌 수 없거나 남는 절에 근거가 없으면 ''."""
+def keep_clauses(
+    sentence: str, bad: Callable[[str], bool], official: str, backed: Callable[[str], bool] | None = None
+) -> str:
+    """bad인 절만 빼고 공식 글에 근거가 있는 절을 남긴다. 나눌 수 없거나 남는 절에 근거가 없으면 ''.
+    backed: 낱말 대조(grounded) 대신 뜻으로 근거를 확인하는 함수 (예: 허가 원문이 같은 요령을 말하는가)."""
     if not bad(sentence):
         return sentence
     parts = _CLAUSE.split(sentence.strip())
-    good = [p for p in parts if not bad(p) and grounded(p, official)]
+    good = [p for p in parts if not bad(p) and (grounded(p, official) or (backed is not None and backed(p)))]
     if len(parts) < 2 or not good:
         return ""
     if good[-1] is not parts[-1]:

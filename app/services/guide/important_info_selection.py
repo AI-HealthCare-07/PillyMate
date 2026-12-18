@@ -22,7 +22,7 @@ from typing import Any
 
 from app.services.guide import important_permit_sentences as ips
 from app.services.guide import unreviewed_summary as us
-from app.services.guide.permit_document_sections import SKIP_WORDS, category_of
+from app.services.guide.permit_document_sections import CAREFUL, SKIP_WORDS, category_of
 
 USE_FIELD = "사용 주의"
 FIELD_ORDER = (
@@ -227,6 +227,8 @@ def articles_of(sections: dict[str, str], item_name: str) -> list[tuple[str, str
     """[(분류, 글)]. 한 단락 안에 이어 붙은 다른 단락('… 7. 소아에 대한 투여 …')을 제목으로 다시 나눈다."""
     out: list[tuple[str, str]] = []
     for cat, text in sections.items():
+        if cat == CAREFUL:  # 신중 투여 단락은 LLM 요약에 아직 넣지 않는다 (permit_document_sections.PICK 주석)
+            continue
         heads = list(_HEADING.finditer(text or ""))
         starts = [0, *(h.start() for h in heads)]
         for i, a in enumerate(starts):
@@ -237,6 +239,7 @@ def articles_of(sections: dict[str, str], item_name: str) -> list[tuple[str, str
                 if any(w in title for w in SKIP_WORDS) or not form_applies(h.group("form") or "", item_name):
                     continue
                 kind = category_of(title) or "general"
+                kind = "general" if kind == CAREFUL else kind  # 예전처럼 (신중 투여 분류가 생기기 전에는 general)
                 body = text[h.end() : a + len(body) + 1].strip()
             else:
                 kind = cat
@@ -744,6 +747,7 @@ _DECAY_OTHER = 2.0
 _SAME_TOPIC = 4.5  # 이미 담은 종류의 반응(간·피부 등)만 다시 말하면 뺀다
 _NEW_TOPIC = 2.5  # 아직 조치를 담지 않은 종류의 반응을 먼저 담는다
 MIN_VALUE = 2.0
+_DIRECTIVE_KINDS = ("사용 주의", "보관·취급")
 NO_LIMIT = 10**6
 _NEXT_HEADING = re.compile(r"\s\d{1,2}\.\s[^.]{5,60}말\s?것\.?\s?:?$")  # 마지막 금기 뒤에 붙은 다음 항목 제목
 TIGHT_CHARS = 45  # 있던 안전 문장을 다 담을 때까지 효능·흔한 부작용이 먼저 차지하는 자리
@@ -820,6 +824,10 @@ class _Picker:
     def worth(self, u: Unit) -> float:
         v = u.value - _DECAY.get(u.kind, _DECAY_OTHER) * self.count.get(u.kind, 0)
         if u.kind == "금기" or not u.topics:
+            return v
+        if u.kind in _DIRECTIVE_KINDS and _DONT.search(u.text):
+            # '용기 끝이 눈에 닿지 않도록 한다'는 반응이 아니라 사용 지시다. '눈' 낱말로 '눈·귀' 반응을 이미 담았다고 깎으면
+            # 자리가 남아도 빠졌다 (H3 점안액). 같은 반응 되풀이 감점은 반응을 말하는 문장에만 쓴다
             return v
         if u.kind == "즉시 조치":  # 경고에서 이름만 나온 반응은 조치를 말한 것이 아니다
             return v + _NEW_TOPIC if u.topics - self.acted else v - _SAME_TOPIC

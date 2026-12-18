@@ -1,51 +1,28 @@
-import { useEffect, useState, useRef, useId } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, ArrowRight, Check, ChevronLeft, ChevronRight, Clock, FileText, ScanLine, UserPlus } from 'lucide-react';
-import { MedicationRequestHomeStatus, requestableDays } from './medicationRequest.jsx';
+import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, Check, Clock, ScanLine, UserPlus, Users, FileText, ChevronRight } from 'lucide-react';
+import { DuplicatePrescriptionModal } from '../components/home/DuplicatePrescriptionModal.jsx';
+import { UncheckedPrescriptionPopup } from '../components/home/UncheckedPrescriptionPopup.jsx';
 import { AppShell } from '../components/ui/layout.jsx';
-import { SLOT_TIME, dateParts, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
+import { StackCarousel } from '../components/ui/StackCarousel.jsx';
+import { FirstPrescriptionGuide } from '../components/home/FirstPrescriptionGuide.jsx';
+import { SLOT_TIME, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
-import { DayDoseNotices, byCourse } from './doseSlots.jsx';
-import { startGuideFor } from './fe2Draft.js';
+import { DayDoseNotices, byCourse, getDayDoseNotices } from './doseSlots.jsx';
 import { isTopical } from '../api/prescriptionConfirm.js';
-import { efficacyOf } from '../data/efficacy.js';
+import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
+import { givenSummary } from '../components/rx/givenSummary.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { GenderMark, avatarTone } from '../components/child/gender.jsx';
-import { AsNeededCards } from '../components/rx/guide.jsx';
-
-const DOC_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
+import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
 
 /**
- * 약 이름 아래 약효 분류 배지 (해열진통제, 항생제 등).
- * 분류는 식약처 허가 정보로 검수한 약 데이터(drug_refs.json)에서 제품 이름 → 성분 순으로 찾아요.
- * 찾지 못한 약은 짐작하지 않고 배지를 그리지 않아요.
- * 마우스를 올리면(title) 효능 한 줄 설명이 보여요.
- * inline-flex라서 먹인 약의 취소선이 배지까지 내려오지 않아요.
- */
-const EfficacyBadge = ({ med, dim }) => {
-  const info = efficacyOf(med);
-  if (!info) return null;
-  const tone = dim ? 'border-line bg-surface text-muted' : 'border-transparent bg-lav text-lav-ink';
-  return (
-    <span
-      title={info.summary ?? undefined}
-      className={`inline-flex max-w-full items-center rounded-pill border px-2 py-px text-12 font-semibold ${tone}`}
-    >
-      <span className="sr-only">약효 분류: </span>
-      <span className="break-keep">{info.label}</span>
-    </span>
-  );
-};
-
-
-/**
- * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약, 확인할 처방, 최근 기록을 한눈에 보여요.
+ * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
  * 먹였어요 체크는 기록 탭의 복약 달력과 같은 데이터를 써요.
  */
 export function HomeScreen({ go, onTab }) {
   const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
-  const records = useRecords();
-  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = records;
+  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = useRecords();
   const navigate = useNavigate();
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
@@ -53,35 +30,12 @@ export function HomeScreen({ go, onTab }) {
   const today = useToday();
   const now = useNow();
   const care = childId ? activeCourse(childId, today) : null;
-  const rows = childId
-    ? visitsOf(childId).map((v) => {
-        const p = dateParts(v.date);
-        return { ...v, month: `${p.month}월`, day: p.day, medCount: v.meds.length };
-      })
-    : [];
-  const pending = rows.filter((r) => r.status);
+  const visits = childId ? visitsOf(childId) : [];
+  const pending = visits.filter((v) => v.status);
   const doses = childId ? dosesOn(childId, today) : [];
-  // 투약의뢰서는 주보호자만 써요. 오늘이 아니어도 처방 복용 기간 안에 정해진 때에 아직 안 먹인 약이 있는 날이 있으면 만들 수 있어요.
-  const isOwner = child?.role !== 'CAREGIVER';
-  const canRequest = isOwner && requestableDays(records, childId, today).length > 0;
-  const requestButton = (
-    <button
-      type="button"
-      onClick={() => go('medication-request')}
-      className="flex min-h-14 w-full items-center gap-3 border-t border-line px-5 py-3.5 text-left transition-colors hover:bg-paper xl:px-6"
-    >
-      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
-        <FileText size={18} strokeWidth={2} aria-hidden />
-      </span>
-      <span className="flex-1 text-15 font-semibold text-ink">투약의뢰서 만들기</span>
-      <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
-    </button>
-  );
-  const careGuide = care ? guidesOf(childId).find((g) => g.visitId === care.visitId) : null;
-  const dayOf = (course) => Math.round((fromKey(today) - fromKey(course.start)) / 86400000) + 1;
-  // 오늘 먹을 약이 나온 처방들(목록과 같은 순서). 약이 없으면 지금 먹는 처방 하나만 보여요.
-  const todayCourses = [...new Map(doses.map((d) => [d.course.id, d.course])).values()];
-  const headerCourses = todayCourses.length ? todayCourses : care ? [care] : [];
+  const notices = getDayDoseNotices(doses);
+  const guides = childId ? guidesOf(childId) : [];
+  const careGuide = care && guides.find((g) => g.visitId === care.visitId);
   const todayLabel = fromKey(today).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
 
   // 아이 목록을 아직 받는 중이거나 받지 못했으면 '아이 없음'으로 보이지 않게 따로 보여요.
@@ -124,29 +78,22 @@ export function HomeScreen({ go, onTab }) {
   const dosePlan = doseTarget(slots, alarmTimeOf, now);
   const nextSlot = dosePlan?.target.group.slot;
 
-  // 처방 올리기는 약이 없을 때 빈 카드에 이미 버튼이 있어서 그땐 빼요.
-  const shortcuts = [
-    care && { key: 'upload', label: '처방 올리기', icon: ScanLine, tile: 'bg-mark', chip: 'bg-mark text-ink', onClick: () => go('upload') },
-    // 가이드·챗봇은 하단 탭(모바일)·왼쪽 메뉴(PC)에 같은 곳이 있어서 바로가기에서 뺐어요.
-  ].filter(Boolean);
-
   return (
     <AppShell tab="home" onTab={onTab} width="wide">
       <div className="flex flex-col gap-4 px-4 pb-6 pt-1 min-[390px]:px-5 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-x-8 xl:gap-y-6 xl:px-0 xl:pb-14 xl:pt-6">
-        {/* ── 인사: 모바일은 크림 옐로 카드 + 일러스트, 데스크톱은 바탕 위 텍스트로 절제 ── */}
-        <section className="relative overflow-hidden rounded-2xl bg-mark-soft px-4 py-3 xl:col-span-2 xl:flex xl:items-end xl:justify-between xl:rounded-none xl:bg-transparent xl:p-0">
+        {/* 모바일과 데스크톱 모두 바탕 위에 인사를 보여요. */}
+        <section className="xl:col-span-2">
           <div className="flex flex-col gap-1">
             <p className="text-14 font-semibold text-terra-ink">{todayLabel}</p>
-            <h1 className="flex items-center gap-1.5 text-22 font-bold leading-[1.3] tracking-[-0.02em] xl:text-32">
+            <h1 className="flex items-center gap-1.5 break-words text-22 font-bold leading-[1.3] tracking-[-0.02em] xl:text-32">
               {child.name}의 하루
               <GenderMark gender={child.gender} size={20} />
             </h1>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5 xl:hidden">
-            <span className="rounded-pill bg-surface px-3 py-1.5 text-13 font-semibold">{[child.age, child.weight].filter(Boolean).join(' · ')}</span>
+            <span className="rounded-pill bg-surface px-3 py-1.5 text-13 font-semibold ring-1 ring-inset ring-line">{[child.age, child.weight].filter(Boolean).join(' · ')}</span>
             <AllergyBadge allergy={child.allergy} />
           </div>
-
         </section>
 
         {/* ── 왼쪽(모바일은 전체) 단 ── */}
@@ -158,10 +105,10 @@ export function HomeScreen({ go, onTab }) {
             </div>
           )}
 
-
           {/* 오늘 먹을 약 — 화면의 핵심. 세이지 계열 */}
           {care ? (
-            <section aria-labelledby="today-meds" className="overflow-hidden rounded-2xl border border-line bg-surface">
+            <>
+              <DayDoseNotices notices={notices} className="rounded-xl border border-line bg-surface px-4 py-3" />
               <DoseCarousel
                 key={`${childId}|${today}`}
                 slots={slots}
@@ -170,62 +117,17 @@ export function HomeScreen({ go, onTab }) {
                 alarmTimeOf={alarmTimeOf}
                 toggleSlot={toggleSlot}
               />
-              <DayDoseNotices doses={doses} className="border-t border-line px-4 py-3" />
-              <div className="flex flex-col gap-3 border-t border-line px-4 py-4">
-                <h3 className="text-15 font-bold">복용 중인 처방</h3>
-                <ul className="flex flex-col gap-1" aria-label="복용 중인 처방">
-                  {headerCourses.map((c) => {
-                    const p = dateParts(c.start);
-                    const guide = guidesOf(childId).find((g) => g.visitId === c.visitId);
-                    const prescriptionId = Number(String(c.visitId).replace(/^rx/, '')) || null;
-                    const sameHospital = new Set(headerCourses.map((x) => x.hospital)).size === 1;
-                    return (
-                      <li key={c.id} className="flex items-start gap-2">
-                        {/* 모바일에서 말줄임으로 잘리지 않게 줄바꿈해요. */}
-                        <span className="min-w-0 flex-1 break-keep py-1 text-13 text-ok">
-                          {[`${p.month}월 ${p.day}일`, DOC_NAME[c.sourceType], c.title, !sameHospital && c.hospital, `${c.days}일 중 ${dayOf(c)}일째`].filter(Boolean).join(' · ')}
-                        </span>
-                        {guide ? (
-                          <button type="button" onClick={() => go('guide', { guideId: guide.id })} className="-my-1.5 inline-flex min-h-11 shrink-0 items-center rounded-pill px-2 text-13 font-semibold text-brand underline-offset-2 hover:underline">
-                            가이드 보기
-                          </button>
-                        ) : prescriptionId ? (
-                          <button type="button" onClick={() => startGuideFor({ prescriptionId, childId }, go)} className="-my-1.5 inline-flex min-h-11 shrink-0 items-center rounded-pill px-2 text-13 font-semibold text-terra-ink underline-offset-2 hover:underline">
-                            가이드 만들기
-                          </button>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-                <button type="button" onClick={() => go('share')}
-                  className="min-h-11 rounded-lg border border-line bg-surface px-3 text-14 font-semibold text-brand">
-                  복약 일정 공유하기
-                </button>
-              </div>
-
-              {careGuide?.asNeededMeds?.length > 0 ? (
-                <div className="flex flex-col gap-2.5 border-t border-line bg-paper/50 px-5 py-4">
-                  <h3 className="text-15 font-bold">필요할 때 먹는 약</h3>
-                  <AsNeededCards meds={careGuide.asNeededMeds} compact />
-                </div>
-              ) : careGuide?.asNeeded && (
-                <p className="flex items-start gap-2.5 border-t border-line bg-paper/50 px-5 py-3.5 text-14">
-                  <Clock size={18} strokeWidth={1.75} className="mt-0.5 shrink-0 text-muted" aria-hidden />
-                  {careGuide.asNeeded}
-                </p>
-              )}
-              {/* 투약의뢰서 만들기 — 어린이집에 약을 맡길 때. 나이와 상관없이, 정해진 때에 아직 안 먹인 약이 있는 날이 있을 때만(필요할 때 먹는 약만 있으면 맡길 약이 없어요). 주보호자만 */}
-              {canRequest && requestButton}
-            </section>
+            </>
           ) : !serverLoaded ? (
             // 기록을 아직 받는 중이면 '약이 없어요'로 보이지 않게 해요(새로고침 직후 깜빡임).
             <section role="status" className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-5 text-15 text-muted xl:p-6">
               오늘 먹을 약을 불러오고 있어요.
             </section>
+          ) : !serverError && visits.length === 0 ? (
+            <FirstPrescriptionGuide name={child.name} onUpload={() => go('upload')} />
           ) : (
             <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5 xl:flex-row xl:items-center xl:p-6">
-              <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-mark" aria-hidden>
+              <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand" aria-hidden>
                 <ScanLine size={26} strokeWidth={1.75} />
               </span>
               <span className="flex flex-1 flex-col gap-1">
@@ -236,109 +138,41 @@ export function HomeScreen({ go, onTab }) {
             </section>
           )}
 
-          {/* 확인 전 처방 — 가장 최근 것만 카드로 보여 주고, 나머지는 건강기록에서 확인해요. */}
-          {pending.slice(0, 1).map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => {
-                go('confirm', { prescriptionId: r.prescriptionId });
-              }}
-              className="flex items-center gap-3.5 rounded-xl bg-mark px-4 py-3.5 text-left"
-            >
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-pill bg-surface" aria-hidden>
-                <ScanLine size={21} strokeWidth={1.9} />
-              </span>
-              <span className="flex flex-1 flex-col gap-0.5">
-                <span className="text-15 font-bold">확인하지 않은 처방이 있어요</span>
-                <span className="text-14">{r.month} {r.day}일 {r.title}{r.sourceType ? ` (${DOC_NAME[r.sourceType]})` : ''}, 약 {r.medCount}개. 약 내용을 확인하면 가이드를 만들어요.</span>
-              </span>
-              <ChevronRight size={20} className="shrink-0" aria-hidden />
-            </button>
-          ))}
-          {pending.length > 1 && (
-            <button type="button" onClick={openHealthLog} className="-mt-2 inline-flex min-h-11 items-center gap-0.5 self-end rounded-md px-2 text-14 font-semibold text-mark-ink hover:bg-mark-soft">
-              확인하지 않은 처방 {pending.length - 1}개 더 보기<ChevronRight size={16} aria-hidden />
-            </button>
+          {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요 */}
+          {serverLoaded && (
+            <AsNeededLog
+              childId={childId}
+              visits={visits}
+              guides={guides}
+              today={today}
+              now={now}
+              fallbackText={careGuide?.asNeeded}
+            />
           )}
 
-
-          {/* 어린이집 투약 요청·결과 상태 */}
-          {/* 오늘 먹는 처방이 없어 위 카드가 안 보여도, 앞으로 먹을 처방이 있으면 미리 쓸 수 있게 같은 버튼을 따로 보여요. */}
-          {!care && canRequest && <section className="overflow-hidden rounded-2xl border border-line bg-surface [&>button]:border-t-0">{requestButton}</section>}
-          {isOwner && <MedicationRequestHomeStatus childId={childId} />}
-
-          {/* 바로가기 — 모바일: 첫 칸은 넓게, 나머지는 반 칸 */}
-          {shortcuts.length > 0 && <nav aria-label="바로가기" className="grid grid-cols-2 gap-2.5 xl:hidden">
-            {shortcuts.map((s, i) => {
-              const wide = s.key === 'upload';
-              return (
-                <button
-                  key={s.key}
-                  type="button"
-                  onClick={s.onClick}
-                  className={`flex gap-3 rounded-xl px-4 text-left ${s.tile} ${wide ? 'col-span-2 min-h-[64px] items-center' : 'min-h-[88px] flex-col items-start justify-between py-3.5'}`}
-                >
-                  <span className={`flex size-9 items-center justify-center rounded-pill bg-surface/80 ${s.key === 'chat' ? 'text-lav-ink' : 'text-brand'}`} aria-hidden>
-                    <s.icon size={19} strokeWidth={1.9} />
-                  </span>
-                  <span className="flex flex-1 items-center justify-between self-stretch">
-                    <span className="text-15 font-bold">{s.label}</span>
-                    <ArrowRight size={17} className="text-muted" aria-hidden />
-                  </span>
-                </button>
-              );
-            })}
-          </nav>}
-
-          {/* 최근 병원 기록 — 카드 대신 줄로 나눈 목록 */}
-          <section className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <h2 className="text-17 font-bold">최근 병원 기록</h2>
-              <button type="button" onClick={openHealthLog} className="flex min-h-11 items-center gap-0.5 pl-2 text-14 font-semibold text-muted hover:text-ink">
-                전체 보기<ChevronRight size={16} aria-hidden />
-              </button>
+          {/* 함께 돌보기·어린이집 투약의뢰서 — MY의 돌봄 메뉴와 같은 곳으로 가요. 내가 등록한 아이에서만 보여요. */}
+          {child.role === 'OWNER' && (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <ShortcutCard
+                icon={Users}
+                title="함께 돌보기"
+                sub="가족이나 돌봄 선생님과 복약 일정을 나눠요"
+                onClick={() => go('share')}
+              />
+              <ShortcutCard
+                icon={FileText}
+                title="어린이집 투약의뢰서"
+                sub="어린이집에 보낼 투약의뢰서를 만들어요"
+                onClick={() => navigate('/history?tab=daycare')}
+              />
             </div>
-            {rows.length ? (
-              <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-                {rows.slice(0, 3).map((r) => (
-                  <li key={r.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const guideId = guidesOf(childId).find((g) => g.visitId === r.id)?.id;
-                        if (r.status) {
-                          go('confirm', { prescriptionId: r.prescriptionId });
-                        }
-                        else if (guideId) go('guide', { guideId });
-                        else openHealthLog();
-                      }}
-                      className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left hover:bg-paper/60"
-                    >
-                      <span className="flex w-11 shrink-0 flex-col items-center rounded-xl bg-sunk py-1.5">
-                        <span className="text-12 font-semibold leading-tight text-muted">{r.month}</span>
-                        <span className="text-18 font-bold leading-tight">{r.day}<span className="text-12 font-semibold">일</span></span>
-                      </span>
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate text-15 font-semibold">{r.title}</span>
-                        <span className="truncate text-13 text-muted">{r.hospital}{r.sourceType ? ` · ${DOC_NAME[r.sourceType]}` : ''}{r.medCount ? ` · 약 ${r.medCount}개` : ''}</span>
-                      </span>
-                      {r.status && <span className="shrink-0 rounded-pill bg-mark px-2.5 py-1 text-12 font-semibold">{r.status}</span>}
-                      <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p role="status" className="rounded-xl border border-line bg-surface px-4 py-6 text-center text-15 text-muted">{serverLoaded ? '아직 올린 처방이 없어요.' : '병원 기록을 불러오고 있어요.'}</p>
-            )}
-          </section>
+          )}
         </div>
 
-        {/* ── 데스크톱 오른쪽 단: 아이 정보 + 바로가기 (색 사용 절제) ── */}
+        {/* ── 데스크톱 오른쪽 단: 아이 정보 (색 사용 절제) ── */}
         <aside className="hidden flex-col gap-4 xl:flex">
-          <section aria-label="아이 정보" className="flex flex-col gap-4 overflow-hidden rounded-2xl border border-line bg-surface">
-            <div className="flex items-center gap-3.5 bg-mark-soft px-5 pb-4 pt-5">
+          <section aria-label="아이 정보" className="flex flex-col gap-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-lift">
+            <div className="flex items-center gap-3.5 px-5 pb-4 pt-5">
               <span className={`flex size-12 items-center justify-center rounded-pill text-20 font-bold ${child.gender ? avatarTone(child.gender) : 'bg-surface text-terra-ink'}`} aria-hidden>{child.name[0]}</span>
               <span className="flex flex-1 flex-col">
                 <span className="flex items-center gap-1 text-17 font-bold">{child.name}<GenderMark gender={child.gender} size={15} /></span>
@@ -350,25 +184,39 @@ export function HomeScreen({ go, onTab }) {
               <AllergyBadge allergy={child.allergy} block />
             </div>
           </section>
-
-          {shortcuts.length > 0 && <nav aria-label="바로가기" className="divide-y divide-line rounded-2xl border border-line bg-surface">
-            {shortcuts.map((s) => (
-              <button key={s.key} type="button" onClick={s.onClick} className="flex min-h-[60px] w-full items-center gap-3 px-4 text-left first:rounded-t-2xl last:rounded-b-2xl hover:bg-paper/60">
-                <span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${s.chip}`} aria-hidden>
-                  <s.icon size={18} strokeWidth={1.9} />
-                </span>
-                <span className="flex-1 text-15 font-semibold">{s.label}</span>
-                <ChevronRight size={18} className="text-muted" aria-hidden />
-              </button>
-            ))}
-          </nav>}
         </aside>
       </div>
+      {serverLoaded && (
+        <DuplicatePrescriptionModal childId={childId} groups={notices.duplicates} onReview={openHealthLog}>
+          {pending.length > 0 && (
+            <UncheckedPrescriptionPopup childId={childId} pending={pending} go={go} />
+          )}
+        </DuplicatePrescriptionModal>
+      )}
     </AppShell>
   );
 }
 
-/** 알레르기 — 의료 안전 정보라 팔레트와 별도의 위험 색 + 아이콘으로 구분해요. */
+/** 홈 아래 바로 가기 카드 — 카드마다 따로, 누르면 그 화면으로 가요. */
+function ShortcutCard({ icon: Icon, title, sub, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[76px] w-full items-center gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-lift transition-colors hover:bg-paper"
+    >
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand" aria-hidden>
+        <Icon size={22} strokeWidth={1.75} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-16 font-bold">{title}</span>
+        <span className="text-13 text-muted">{sub}</span>
+      </span>
+      <ChevronRight size={20} className="shrink-0 text-muted" aria-hidden />
+    </button>
+  );
+}
+
 /** 1분마다 지금 시각을 새로 받아요(남은 시간 표시용). */
 function useNow() {
   const [now, setNow] = useState(() => new Date());
@@ -378,7 +226,6 @@ function useNow() {
   }, []);
   return now;
 }
-
 
 /** 복약 예정 시각을 판단하는 기준 */
 const DUE_WINDOW_MIN = 60;
@@ -406,6 +253,7 @@ function doseTarget(slots, timeOf, now) {
   return { nowMin, due, upcoming, target, missed };
 }
 
+/** 알레르기 — 의료 안전 정보라 팔레트와 별도의 위험 색 + 아이콘으로 구분해요. */
 function AllergyBadge({ allergy, block }) {
   if (!allergy) {
     return <span className={`w-fit rounded-pill bg-sunk px-3 py-1.5 text-13 font-semibold text-muted ${block ? 'block' : ''}`}>알레르기 없음</span>;
@@ -434,118 +282,118 @@ function Illustration({ className = '' }) {
   );
 }
 
-
+const courseName = (course) => [course.hospital, course.title].filter(Boolean).join(' · ');
 const SLOT_ICON = { '아침': Sun, '점심': Utensils, '저녁': Sunset, '자기 전': Moon };
 const hhmm = ([h, m]) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
-/** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양 */
-function CardMedRows({ doses, dark, dim }) {
+/** 먹인 사람·시각 한 줄 — 약마다 적지 않고 약 묶음 아래에 한 번만 적어요. */
+function GivenLine({ doses }) {
+  const text = givenSummary(
+    doses.filter((d) => d.given).map((d) => ({ at: d.checkedAt, who: d.checkedByLabel })),
+    doses.length,
+  );
+  if (!text) return null;
+  return <p className="text-13 text-muted">{text}</p>;
+}
+
+/** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양. 먹인 사람·시각은 묶음 아래 한 줄(GivenLine)로 */
+function CardMedRows({ doses, dim }) {
   return (
+    <>
     <ul className={`flex flex-col gap-2 ${dim ? 'opacity-60' : ''}`}>
       {doses.map((d) => (
-        <li key={d.key} className="flex items-center gap-2">
-          <Pill size={16} className={`shrink-0 ${dark ? 'text-brand-soft' : 'text-muted'}`} aria-hidden />
+        <li key={d.key} className="flex items-start gap-2">
+          <Pill size={16} className="mt-[3px] shrink-0 text-muted" aria-hidden />
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
             <span className={`break-words text-15 font-medium ${d.given ? 'line-through' : ''}`}>{d.name}</span>
             {isTopical(d) && <span className="rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">바르는 약</span>}
-            <EfficacyBadge med={d} dim={false} />
-            {d.given && d.checkedAt && d.checkedByLabel && (
-              <span className={`basis-full text-13 font-normal ${dark ? 'text-on-brand' : 'text-muted'}`}>
-                {d.checkedByLabel} · {new Date(d.checkedAt).toLocaleTimeString('ko-KR', {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                  timeZone: 'Asia/Seoul',
-                })}
-              </span>
-            )}
+            <EfficacyBadge med={d} />
           </span>
-          <span className={`max-w-[40%] shrink-0 break-words text-right text-14 font-semibold ${dark ? 'text-on-brand' : 'text-ink'}`}>{d.dose}</span>
+          <span className="max-w-[40%] shrink-0 break-words text-right text-14 font-semibold text-ink">{d.dose}</span>
         </li>
       ))}
     </ul>
+    <GivenLine doses={doses} />
+    </>
   );
 }
 
 /** 약 박스 — 처방 1건이면 약 줄만, 여러 건이면 처방마다 작은 제목과 작은 체크 */
-function CardMedBox({ g, dark, toggleSlot, saving }) {
+function CardMedBox({ g, toggleSlot, saving }) {
   const courses = byCourse(g.doses);
-  const box = dark ? 'bg-brand-active/45 text-on-brand' : 'bg-paper text-ink';
+  const box = 'rounded-xl border border-line bg-paper px-4 py-3 text-ink';
   if (courses.length === 1) {
-    return <div className={`rounded-xl px-4 py-3.5 ${box}`}><CardMedRows doses={g.doses} dark={dark} /></div>;
+    return <div className={`flex flex-col gap-2 ${box}`}><CardMedRows doses={g.doses} /></div>;
   }
   return (
-    <div className={`flex flex-col rounded-xl px-4 py-1 ${box}`}>
-      {courses.map((c, i) => (
-        <div key={c.course.id} className={`flex flex-col gap-2 py-3 ${i ? `border-t ${dark ? 'border-on-brand/15' : 'border-line'}` : ''}`}>
+    <div className="flex flex-col gap-2.5">
+      {courses.map((c) => (
+        <div key={c.course.id} className={`flex flex-col gap-2 ${box}`}>
           <div className="flex items-center gap-2">
-            <span className={`min-w-0 flex-1 truncate text-12 font-semibold ${dark ? 'text-brand-soft' : 'text-muted'}`}>
-              {[c.course.hospital, c.course.title].filter(Boolean).join(' · ')}
+            <span className="min-w-0 flex-1 break-words text-12 font-semibold text-muted">
+              {courseName(c.course)}
             </span>
             <button
               type="button"
-              aria-label={`${c.course.hospital} 처방 ${c.done ? '체크 취소' : '먹였어요'}`}
+              aria-label={`${courseName(c.course)} 처방 ${c.done ? '체크 취소' : '먹였어요'}`}
               disabled={saving}
               aria-pressed={c.done}
               onClick={() => toggleSlot({ doses: c.done ? c.doses : c.doses.filter((d) => !d.given), done: c.done })}
               className="-m-2.5 flex size-11 shrink-0 items-center justify-center rounded-full"
             >
               <span className={`flex size-6 items-center justify-center rounded-full border-2 ${
-                c.done ? (dark ? 'border-on-brand bg-on-brand text-brand' : 'border-ok bg-ok text-on-brand')
-                  : dark ? 'border-on-brand/60' : 'border-edge'}`}>
+                c.done ? 'border-ok bg-ok text-on-brand' : 'border-edge'}`}>
                 {c.done && <Check size={14} strokeWidth={3} aria-hidden />}
               </span>
             </button>
           </div>
-          <CardMedRows doses={c.doses} dark={dark} dim={c.done} />
+          <CardMedRows doses={c.doses} dim={c.done} />
         </div>
       ))}
     </div>
   );
 }
 
-/* 순환 스택 — 시안 B1 v5와 같은 값(11px·0.95배씩, 뒤로 넣기 0.5초, 올라오기 0.32초, 스와이프 40px) */
 /** 카드 한 장의 내용 */
 function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving }) {
   const courses = byCourse(g.doses);
   const multi = courses.length > 1;
   const dayMulti = new Set(slots.flatMap((x) => x.doses.map((d) => d.course.id))).size > 1;
-  const source = !multi && dayMulti ? [courses[0].course.hospital, courses[0].course.title].filter(Boolean).join(' · ') : null;
+  const source = !multi && dayMulti ? courseName(courses[0].course) : null;
   const now = g.slot === nextSlot && !g.done;
   const late = missed.includes(g.slot) && !g.done;
   const hm = earliestSlotTime(g, alarmTimeOf);
   const i = slots.indexOf(g);
   const after = [...slots.slice(i + 1), ...slots.slice(0, i)].find((x) => !x.done && x !== g);
   const afterHm = after && earliestSlotTime(after, alarmTimeOf);
-  const dark = now;
   return (
-    <article className={`flex flex-col gap-3 rounded-2xl p-5 shadow-paper ${
-      dark ? 'bg-brand text-on-brand' : late ? 'bg-mark-soft text-ink' : 'bg-surface text-ink'}`}>
+    <article className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-5 text-ink shadow-lift">
       {g.done ? (
         <>
           <div className="flex items-center gap-2">
             <span className="flex size-9 items-center justify-center rounded-full bg-ok text-on-brand"><Check size={20} strokeWidth={3} aria-hidden /></span>
             <h3 className="text-20 font-bold">{g.slot} 약 다 먹였어요</h3>
           </div>
-          <CardMedBox g={g} dark={false} toggleSlot={toggleSlot} saving={saving} />
+          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
           <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: g.doses, done: true })}
             className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">전체 체크 취소</button>
         </>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span className={`rounded-pill px-2.5 py-0.5 text-12 font-bold ${dark ? 'bg-mark text-mark-ink' : late ? 'bg-surface text-mark-ink' : 'bg-sunk text-muted'}`}>
+            <span className={`rounded-pill px-2.5 py-0.5 text-12 font-bold ${now ? 'bg-mark text-mark-ink' : late ? 'bg-mark-soft text-mark-ink' : 'bg-sunk text-muted'}`}>
               {now ? '지금' : late ? '체크 전' : '예정'}{hm ? ` · ${hhmm(hm)}` : ''}
             </span>
-            {after && <span className={`text-12 ${dark ? 'text-brand-soft' : 'text-muted'}`}>다음 · {after.slot}{afterHm ? ` ${hhmm(afterHm)}` : ''}</span>}
+            {after && <span className="text-12 text-muted">다음 · {after.slot}{afterHm ? ` ${hhmm(afterHm)}` : ''}</span>}
           </div>
           <h3 className="text-[22px] font-extrabold leading-tight tracking-[-0.02em]">
             {now ? `${g.slot} 약 먹일 시간이에요` : late ? `${g.slot} 약, 먹였나요?` : `${g.slot} 약`}
           </h3>
-          {source && <p className={`-mb-1 truncate text-12 font-semibold ${dark ? 'text-brand-soft' : 'text-muted'}`}>{source}</p>}
-          <CardMedBox g={g} dark={dark} toggleSlot={toggleSlot} saving={saving} />
+          {source && <p className="-mb-1 break-words text-12 font-semibold text-muted">{source}</p>}
+          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
           <button type="button" disabled={saving} onClick={() => onGiven(g)}
             className={`mt-auto flex min-h-12 items-center justify-center gap-1.5 rounded-xl text-16 font-bold ${
-              dark ? 'bg-surface text-brand' : late ? 'bg-brand text-on-brand' : 'text-brand ring-1 ring-inset ring-line'}`}>
+              now || late ? 'bg-brand text-on-brand' : 'text-brand ring-1 ring-inset ring-line'}`}>
             <Check size={18} strokeWidth={3} aria-hidden />
             {!now && !late ? (multi ? '미리 다 먹였어요' : '미리 먹였어요') : multi ? '다 먹였어요' : '먹였어요'}
           </button>
@@ -557,117 +405,47 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
 
 function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
   const n = slots.length;
-  const [cur, setCur] = useState(() => Math.max(0, slots.findIndex((x) => x.slot === nextSlot)));
-  const [fly, setFly] = useState(null); // { slot, dir } — 옆으로 빠졌다 들어가는 카드
-  const x0 = useRef(null);
-  const lock = useRef(false);
-  const [saving, setSaving] = useState(false);
-  const timer = useRef(null);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const uid = useId();
-  if (!n) return <h2 id="today-meds" className="px-4 pt-4 text-18 font-bold text-brand">오늘 먹을 약</h2>;
-  const index = ((cur % n) + n) % n;
-  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  // dir: 1 = 다음(맨 앞 카드가 맨 뒤로), -1 = 이전(맨 뒤 카드가 맨 앞으로), 0 = 탭·점으로 바로 가기
-  const go = (to, dir = 0, afterSave = false) => {
-    if (n < 2 || fly || (lock.current && !afterSave)) return;
-    const next = ((to % n) + n) % n;
-    if (next === index) return;
-    if (dir && !reduce) setFly({ slot: slots[dir === 1 ? index : next].slot, dir, key: Date.now() });
-    else setFly(null);
-    setCur(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setFly(null), 550);
-  };
-  const save = async (group, advance = false) => {
-    if (lock.current || fly) return false;
-    lock.current = true;
-    setSaving(true);
-    try {
-      const ok = await toggleSlot(group);
-      if (ok === true && advance) go(index + 1, 1, true);
-      return ok;
-    } finally {
-      lock.current = false;
-      setSaving(false);
-    }
-  };
+  if (!n) return <h2 className="text-18 font-bold text-brand">오늘 먹을 약</h2>;
   const doneCount = slots.filter((x) => x.done).length;
-  const sub = (x) => (x.done ? '✓ 먹였어요' : x.slot === nextSlot ? '지금' : missed.includes(x.slot) ? '체크 전' : (earliestSlotTime(x, alarmTimeOf) ? hhmm(earliestSlotTime(x, alarmTimeOf)) : ''));
+  const items = slots.map((x) => {
+    const Icon = SLOT_ICON[x.slot] ?? Clock;
+    const sub = x.done ? '✓ 먹였어요' : x.slot === nextSlot ? '지금' : missed.includes(x.slot) ? '체크 전' : hhmm(earliestSlotTime(x, alarmTimeOf));
+    // 지금 먹일 때인 탭은 골랐을 때 진한 녹색으로 강조해요(아래 카드의 '먹였어요' 버튼과 같은 색).
+    const strong = x.slot === nextSlot && !x.done;
+    return {
+      key: x.slot,
+      label: `${x.slot}, ${sub}`,
+      strong,
+      tab: ({ on }) => {
+        const lit = strong && on;
+        return (
+          <>
+            <Icon size={18} className={lit ? 'text-on-brand' : x.done ? 'text-ok' : 'text-ink'} aria-hidden />
+            <b className="text-13">{x.slot}</b>
+            <span className={`text-12 ${lit ? 'font-bold text-mark' : x.done ? 'text-ok' : x.slot === nextSlot ? 'font-bold text-terra-ink' : missed.includes(x.slot) ? 'font-semibold text-mark-ink' : 'text-muted'}`}>{sub}</span>
+          </>
+        );
+      },
+      renderCard: ({ save, busy }) => (
+        <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy}
+          onGiven={(g) => save({ doses: g.doses.filter((d) => !d.given), done: false }, true)} />
+      ),
+    };
+  });
 
   return (
-    <section aria-label="먹는 때별 약" aria-roledescription="carousel" className="flex flex-col gap-3 overflow-hidden px-4 pb-4 pt-3">
-      <div className="flex items-center gap-2">
+    <StackCarousel
+      items={items}
+      label="먹는 때별 약"
+      itemLabel="먹는 때"
+      initialIndex={Math.max(0, slots.findIndex((x) => x.slot === nextSlot))}
+      onSave={toggleSlot}
+      renderHeading={() => (
         <p className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-          <span id="today-meds" role="heading" aria-level={2} className="whitespace-nowrap text-18 font-bold text-brand">오늘 먹을 약</span>
+          <span role="heading" aria-level={2} className="whitespace-nowrap text-18 font-bold text-brand">오늘 먹을 약</span>
           <span className="whitespace-nowrap text-13 font-semibold text-muted">{doneCount} / {n} 먹였어요</span>
         </p>
-        <button type="button" aria-label="이전 먹는 때" aria-disabled={n < 2 || saving || Boolean(fly)} onClick={() => go(index - 1, -1)}
-          className="flex size-11 items-center justify-center rounded-full bg-surface text-ink ring-1 ring-inset ring-line"><ChevronLeft size={20} aria-hidden /></button>
-        <button type="button" aria-label="다음 먹는 때" aria-disabled={n < 2 || saving || Boolean(fly)} onClick={() => go(index + 1, 1)}
-          className="flex size-11 items-center justify-center rounded-full bg-surface text-ink ring-1 ring-inset ring-line"><ChevronRight size={20} aria-hidden /></button>
-      </div>
-
-      <div className="grid gap-1.5" role="tablist" aria-label="먹는 때" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
-        onKeyDown={(e) => {
-          const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-          if (!step) return;
-          e.preventDefault();
-          if (lock.current || fly) return;
-          const to = (index + step + n) % n;
-          go(to, step);
-          requestAnimationFrame(() => document.getElementById(`${uid}-tab-${to}`)?.focus());
-        }}>
-        {slots.map((x, i) => {
-          const Icon = SLOT_ICON[x.slot] ?? Clock;
-          const on = i === index;
-          return (
-            <button key={x.slot} type="button" role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel-${i}`} tabIndex={on ? 0 : -1}
-              aria-selected={on} aria-label={`${x.slot}, ${sub(x)}`} onClick={() => go(i)}
-              className={`flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 transition-colors ${on ? 'bg-surface ring-2 ring-inset ring-brand' : 'bg-sunk/70'}`}>
-              <Icon size={18} className={x.done ? 'text-ok' : 'text-ink'} aria-hidden />
-              <b className="text-13">{x.slot}</b>
-              <span className={`text-12 ${x.done ? 'text-ok' : x.slot === nextSlot ? 'font-bold text-terra-ink' : missed.includes(x.slot) ? 'font-semibold text-mark-ink' : 'text-muted'}`}>{sub(x)}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div
-        className="select-none"
-        style={{ touchAction: 'pan-y', paddingBottom: Math.min(n - 1, 3) * 11 + 1 }}
-        onPointerDown={(e) => { x0.current = e.clientX; }}
-        onPointerUp={(e) => {
-          if (x0.current === null) return;
-          const dx = e.clientX - x0.current;
-          x0.current = null;
-          if (Math.abs(dx) > 40) go(index + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
-        }}
-        onPointerCancel={() => { x0.current = null; }}
-      >
-        <div className="relative">
-        {slots.map((x, k) => {
-          const d = (k - index + n) % n;
-          const anim = fly && fly.slot === x.slot ? (fly.dir === 1 ? 'tuck' : 'untuck') : '';
-          return (
-            <div key={x.slot} className={`hs-card ${anim}`} data-pos={d < 4 ? String(d) : 'far'}
-              id={`${uid}-panel-${k}`} role="tabpanel" aria-labelledby={`${uid}-tab-${k}`}
-              inert={d !== 0 ? '' : undefined}
-              onAnimationEnd={(e) => { if (e.target === e.currentTarget) setFly(null); }}>
-              <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={saving || Boolean(fly)}
-                onGiven={(g) => save({ doses: g.doses.filter((d) => !d.given), done: false }, true)} />
-            </div>
-          );
-        })}
-        </div>
-      </div>
-
-      <div className="-mt-1.5 flex justify-center gap-1.5" aria-hidden>
-        {slots.map((x, i) => (
-          <i key={x.slot} className={`block h-1.5 rounded-full transition-all ${i === index ? 'w-[18px] bg-brand' : 'w-1.5 bg-line'}`} />
-        ))}
-      </div>
-    </section>
+      )}
+    />
   );
 }
