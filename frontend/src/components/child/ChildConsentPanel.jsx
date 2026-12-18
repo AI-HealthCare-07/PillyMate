@@ -37,9 +37,11 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
   if (child.role !== 'OWNER' || !state) return null;
 
   const needsChild = state.child_consent_required && !state.child_agreed;
-  const confirmed = async () => {
+  const confirmed = async (next) => {
     await onChanged();
-    setNotice('법정대리인 확인을 마쳤어요. 이제 처방을 올릴 수 있어요.');
+    setNotice(next?.health_agreed === false
+      ? '법정대리인 확인을 마쳤어요. 건강정보 처리에도 동의해야 처방을 올릴 수 있어요.'
+      : '법정대리인 확인을 마쳤어요. 이제 처방을 올릴 수 있어요.');
   };
   const withdraw = async () => {
     setBusy(true);
@@ -90,7 +92,7 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
       {state.guardian_confirm_required && (
         <>
           <p className="rounded-lg bg-mark-soft px-3.5 py-3 text-14 text-mark-ink">
-            {state.can_register_prescription ? '지금은 처방을 올릴 수 있지만, 법정대리인 확인을 해 두세요.' : <b>확인 전에는 새 처방을 올릴 수 없어요.</b>}
+            <b>확인 전에는 새 처방을 올릴 수 없어요.</b>
           </p>
           <GuardianCodeForm child={child} onConfirmed={confirmed} />
         </>

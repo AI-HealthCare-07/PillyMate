@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { useOverscrollBounce } from './useOverscrollBounce.js';
 import { IconButton } from './Button.jsx';
@@ -18,7 +18,7 @@ export function Header({ title, onBack, right, className = '' }) {
   );
 }
 
-/** 모바일 하단 탭 바 — 칸마다 56px 이상. 지금 화면은 라이트 세이지 알약, 처방 올리기는 버터 옐로 원으로 늘 눈에 띄게 */
+/** 모바일 하단 탭 바 — 칸마다 56px 이상. 지금 화면은 라이트 세이지 알약, 처방 올리기는 브랜드 색 원으로 늘 눈에 띄게 */
 export function TabBar({ active, onChange }) {
   return (
     <nav aria-label="주요 메뉴" className="border-t border-line bg-surface pb-[max(6px,env(safe-area-inset-bottom))] pt-1 lg:hidden">
@@ -34,7 +34,7 @@ export function TabBar({ active, onChange }) {
                 onClick={() => onChange?.(key)}
                 className={`flex min-h-[56px] w-full flex-col items-center justify-center gap-1 text-12 ${on ? 'font-semibold text-brand' : 'font-medium text-muted'}`}
               >
-                <span className={`flex items-center justify-center rounded-pill transition-colors ${center ? `size-9 bg-mark text-ink ${on ? 'ring-2 ring-brand' : ''}` : on ? 'h-7 w-12 bg-brand-soft' : 'h-7 w-12'}`}>
+                <span className={`flex items-center justify-center rounded-pill transition-colors ${center ? `-mt-2 size-9 bg-brand text-on-brand ${on ? 'ring-2 ring-brand ring-offset-2 ring-offset-surface' : ''}` : on ? 'h-7 w-12 bg-brand-soft' : 'h-7 w-12'}`}>
                   <Icon size={center ? 20 : 21} strokeWidth={on || center ? 2 : 1.75} aria-hidden />
                 </span>
                 {label}
@@ -81,14 +81,30 @@ function SideNav({ active, onChange }) {
 const WIDTHS = {
   form: 'lg:max-w-form',      // 입력·확인 화면 — 한 단
   reading: 'lg:max-w-reading', // 읽는 화면(가이드, 챗봇)
+  record: 'lg:max-w-[840px]',  // 기록 — 탭·달력·목록이 같은 폭
   wide: 'lg:max-w-content',    // 목록·대시보드
 };
+
+/** 본문 스크롤 막대가 차지하는 폭(px). 휴대폰처럼 막대가 본문 위에 떠 있으면 0이에요. */
+function useScrollbarWidth(scrollRef, contentRef) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const measure = () => setWidth(scroller.offsetWidth - scroller.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [scrollRef, contentRef]);
+  return width;
+}
 
 /**
  * 화면 틀 — 모든 화면이 같이 써요.
  * 모바일: 위 NavBar(로고·알림·아이 칩) + 본문 + 아래 고정 영역(주요 버튼, 탭 바)
- * 데스크톱(lg): 왼쪽 사이드 메뉴 + 오른쪽 위 알림·아이 칩 + 본문(화면 성격에 맞는 최대 폭, 왼쪽 정렬)
- * width: 'form'(560) · 'reading'(720) · 'wide'(1120)
+ * 데스크톱(lg): 왼쪽 사이드 메뉴 + 오른쪽 위 알림·아이 칩 + 본문(화면 성격에 맞는 최대 폭, 사이드 메뉴를 뺀 영역의 가운데)
+ * width: 'form'(560) · 'reading'(720) · 'record'(840) · 'wide'(1120)
  * actionsBar: false면 모바일 아래 버튼 영역의 흰 바탕과 윗줄을 빼고 버튼만 띄워요.
  *
  * 높이·스크롤: 틀 전체를 실제 화면 높이(.app-viewport, 100dvh)에 고정하고, 가운데 본문 영역만 스크롤해요.
@@ -102,16 +118,17 @@ export function AppShell({ tab, onTab, header, actions, actionsBar = true, showT
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
   useOverscrollBounce(scrollRef, contentRef);
+  const scrollbar = useScrollbarWidth(scrollRef, contentRef);
   return (
     <div className="app-viewport flex overflow-hidden bg-paper">
       {showTopBar && <SideNav active={tab} onChange={onTab} />}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* 본문 스크롤 영역 — relative라서 안쪽 absolute 요소(sr-only 등)도 이 영역 기준으로 잘려요. */}
         <div ref={scrollRef} data-app-scroll className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain">
-        {showTopBar && <NavBar active={tab} onNavigate={onTab} />}
+        {showTopBar && <NavBar onNavigate={onTab} />}
         {/* 화면에 들어올 때 본문만 은은하게 나타나요(180ms, 움직임 없음). 기다릴 필요 없이 바로 누를 수 있어요. */}
         <div ref={contentRef} className="flex w-full flex-1 animate-page flex-col lg:px-10 xl:px-14">
-          <div className={`mx-auto flex w-full max-w-[560px] flex-1 flex-col ${showTopBar ? 'lg:mx-0' : ''} ${inner}`}>
+          <div className={`mx-auto flex w-full max-w-[560px] flex-1 flex-col ${inner}`}>
             {header}
             <main className="flex flex-1 flex-col">{children}</main>
             {actions && ('desktop' in actions ? actions.desktop : actions.mobile) && (
@@ -124,7 +141,10 @@ export function AppShell({ tab, onTab, header, actions, actionsBar = true, showT
           <div className="z-10 shrink-0 lg:hidden">
             {actions && (
               <div className={`px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 ${actionsBar ? 'border-t border-line bg-surface' : ''} ${showTabs ? 'pb-3' : ''}`}>
-                <div className="mx-auto flex max-w-[520px] flex-col gap-2">{actions.mobile}</div>
+                {/* 스크롤 막대가 자리를 차지하는 브라우저에서도 본문과 가운데를 맞춰요. */}
+                <div style={{ paddingRight: scrollbar }}>
+                  <div className="mx-auto flex max-w-[520px] flex-col gap-2">{actions.mobile}</div>
+                </div>
               </div>
             )}
             {showTabs && <TabBar active={tab} onChange={onTab} />}

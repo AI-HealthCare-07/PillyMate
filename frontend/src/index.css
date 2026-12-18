@@ -41,6 +41,7 @@
 .hs-card[data-pos="3"]{z-index:1;transform:translateY(33px) scale(.85)}
 .hs-card[data-pos="far"]{z-index:0;transform:translateY(33px) scale(.85);opacity:0}
 .hs-card:not([data-pos="0"]){pointer-events:none}
+:not(.hs-tall)>.hs-card:not([data-pos="0"]):not(.tuck)>*{border-color:theme(colors.line)}
 .hs-card[data-pos="1"]:not(.tuck)>*{background:theme(colors.stack.first)!important;box-shadow:theme(boxShadow.card)!important}
 .hs-card[data-pos="2"]:not(.tuck)>*{background:theme(colors.stack.second)!important;box-shadow:none!important}
 .hs-card[data-pos="3"]:not(.tuck)>*{background:theme(colors.stack.third)!important;box-shadow:none!important}
@@ -50,3 +51,18 @@
 @keyframes hs-tuck{0%{transform:none;opacity:1;z-index:6}45%{transform:translateX(-62%) rotate(-6deg);opacity:1;z-index:6}55%{transform:translateX(-58%) rotate(-5deg);opacity:1;z-index:0}}
 @keyframes hs-untuck{0%{transform:translateY(33px) scale(.85);z-index:0}45%{transform:translateX(-62%) rotate(-6deg);z-index:0}55%{transform:translateX(-58%) rotate(-5deg);z-index:6}100%{transform:none;z-index:6}}
 @media (prefers-reduced-motion:reduce){.hs-card{transition:none}.hs-card.tuck,.hs-card.untuck{animation:none}}
+
+/* 긴 가이드 카드는 가로만 줄여요. 이전 카드는 맨 뒤에 있던 자리에서 꺼내요. */
+.hs-tall{--hs-first:translateY(11px) scaleX(.95);--hs-second:translateY(22px) scaleX(.9);--hs-third:translateY(33px) scaleX(.85);--hs-back:var(--hs-third)}
+.hs-tall[data-count="2"]{--hs-back:var(--hs-first)}
+.hs-tall[data-count="3"]{--hs-back:var(--hs-second)}
+.hs-tall>.hs-card[data-pos="1"]{transform:var(--hs-first)}
+.hs-tall>.hs-card[data-pos="2"]{transform:var(--hs-second)}
+.hs-tall>.hs-card[data-pos="3"],.hs-tall>.hs-card[data-pos="far"]{transform:var(--hs-third)}
+@media (prefers-reduced-motion:no-preference){.hs-tall>.hs-card.untuck{animation-name:hs-tall-untuck}.hs-tall>.hs-card.tuck{animation-name:hs-tall-tuck}}
+/* 가이드 카드 끌기 — 끄는 동안 앞 카드가 따라오고, 놓으면 그 자리에서 뒤로 들어가거나 제자리로 돌아와요. */
+.hs-drag{cursor:grab}
+.hs-drag[data-drag]{cursor:grabbing;user-select:none;-webkit-user-select:none}
+.hs-drag[data-drag] .hs-card[data-pos="0"]{transform:translateX(var(--hs-drag,0px));transition:none}
+@keyframes hs-tall-tuck{0%{transform:translateX(var(--hs-drag,0px));opacity:1;z-index:6}45%{transform:translateX(-62%) rotate(-6deg);opacity:1;z-index:6}55%{transform:translateX(-58%) rotate(-5deg);opacity:1;z-index:0}}
+@keyframes hs-tall-untuck{0%{transform:var(--hs-back);z-index:0}45%{transform:translateX(-62%) rotate(-6deg);z-index:0}55%{transform:translateX(-58%) rotate(-5deg);z-index:6}100%{transform:none;z-index:6}}
