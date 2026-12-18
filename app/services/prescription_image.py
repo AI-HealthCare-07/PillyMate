@@ -20,7 +20,8 @@
   (업로드하고 OCR·처방 저장 중인 사진은 몇 초~몇 분이면 DB에 키가 생기므로 지우지 않는다).
 - 후보마다 지우기 직전에 DB에서 그 키를 가리키는 처방이 있는지 다시 본다. DB 조회가 실패하면 이번 차례는 지우지 않는다.
 - 삭제가 실패한 파일은 그대로 남으므로 다음 차례(24시간 뒤)에 다시 후보가 된다.
-- 지금은 로컬 저장소만 정리한다. S3는 목록 조회 권한 등 배포 준비 때 함께 정하므로, 목록 기능이 없는 저장소는 건너뛴다.
+- 로컬 저장소와 S3 모두 정리한다(list_images). S3는 IAM에 s3:ListBucket(prefix prescriptions/)이 있어야 하고,
+  없으면 목록 조회가 실패해 이번 차례는 로그만 남긴다. 목록 기능이 없는 저장소는 건너뛴다.
 """
 
 import asyncio
@@ -89,7 +90,7 @@ async def cleanup_orphan_images(current: datetime | None = None) -> int:
     """DB 어느 처방도 가리키지 않고 저장한 지 24시간이 지난 사진 파일을 지운다. 지운 파일 수."""
     storage = get_image_storage()
     list_images = getattr(storage, "list_images", None)
-    if list_images is None:  # S3 등 목록 기능이 없는 저장소는 배포 준비 때 정한다
+    if list_images is None:  # 목록 기능이 없는 저장소는 건너뛴다
         return 0
     current = current or now()
     candidates: list[str] = await run_in_threadpool(list_images, current - ORPHAN_MIN_AGE)

@@ -1146,7 +1146,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 6 | 필요시 약의 `max_daily_count` 필수 여부 | v1.0은 "`as_needed: true`면 `max_daily_count` 필수(없으면 400)"였지만, 서버는 검사하지 않음 (FE만 검사) |
 | 7 | 확정에서 처방일·병원명을 비울 수 없음 | 처방일(`null`)·병원명(`null` 또는 빈 문자열)은 기존 값을 그대로 둠. 증상(`symptom_notes`)은 `null`이면 유지, 빈 문자열이면 빈 문자열로 저장됨 |
 | 8 | 서버에 있지만 FE가 쓰지 않는 API | `POST /auth/demo-login`, `GET /me`, P1~P4 |
-| 9 | 원본 사진 고아 정리 | 로컬 저장소만 정리. S3는 배포 준비 때 정함 |
+| 9 | 원본 사진 고아 정리 | 로컬 저장소와 S3 모두 24시간마다 정리. S3는 IAM에 `s3:ListBucket`(prefix `prescriptions/`)이 있어야 하고, 없으면 그 차례는 로그만 남김 |
 | 10 | 가이드를 만든 뒤 아이 정보를 고치면 가이드와 챗봇이 다른 말을 할 수 있음 | 가이드는 한 번 만들면 다시 만들지 않고 기존 것을 돌려줌(8번, `app/services/prescriptions.py:346`). 챗봇(14번)은 가이드가 아니라 지금 DB의 아이 정보(체중·알레르기·생년월일)를 씀(`app/services/chat/service.py:59`). 가이드 생성 후 처방 수정 불가(`409`)는 v1.0 부록 A 14번의 팀 결정이라 현행 정책으로 유지. **논의 거리: 아이 정보가 바뀌었을 때 가이드 재생성을 허용할지** |
 | 11 | 배포 nginx의 업로드 크기·대기 시간이 서버 규칙과 맞지 않음 | `infra/nginx/`의 `default.conf`·`prod_http.conf`·`prod_https.conf`에 `client_max_body_size`와 `proxy_read_timeout`이 없어 nginx 기본값(1MB, 60초)이 적용됨. 1MB를 넘는 사진은 5번의 10MB 검사(`422`)까지 가지 못하고 nginx가 `413`(JSON 아님)으로 막고, FE는 일반 오류 문구만 보여 줌. 가이드가 60초 가까이 걸리면 8번의 `502` 대신 nginx `504`가 날 수 있음. v1.0의 "BE-1: nginx 대기 시간 90초 이상" 할 일이 아직 반영되지 않음. 제안: `location /api/`에 `client_max_body_size 12M;`(10MB + multipart 여유)·`proxy_read_timeout 90s;`, FE는 `413`을 "사진이 너무 커요"로 안내. 실제 서버 설정도 확인 필요 |
 

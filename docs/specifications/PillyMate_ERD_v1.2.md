@@ -298,7 +298,7 @@ ALTER TABLE medication_alarm
 ## 4. 운영 및 삭제 정책 메모
 
 1. **연쇄 삭제 (`ON DELETE CASCADE`):** 보호자 또는 자녀 삭제 시 하위 처방전·약품·가이드·알림·복약 체크 기록이 DB에서 함께 삭제되고, 보호자 삭제 시 푸시 구독도 함께 삭제됩니다. v1.2 기준 회원 탈퇴(`DELETE /me`)·자녀 삭제(`DELETE /children/{id}`)·처방 삭제(`DELETE /prescriptions/{id}`)가 이 규칙을 씁니다. 단, S3에 남아 있는 원본 이미지는 DB CASCADE로 지워지지 않으므로 애플리케이션 레벨의 S3 삭제 로직을 반드시 병행해야 합니다.
-2. **원본 이미지 수명주기 (v1.2 갱신):** 처방 확정이 저장된 직후 사진을 지우고 `image_storage_key = NULL`로 바꿉니다 (v1.1의 "가이드 생성 시 삭제"에서 바뀜). 확정하지 않은 처방(`OCR_DONE`)은 올린 지 7일이 지나면 서버의 자동 정리 작업이 사진만 지웁니다. 처방·자녀 삭제 뒤 남은 사진(고아 사진)은 24시간마다 정리합니다. 지금 자동 정리는 로컬 저장소만 하고, S3는 배포 준비 때 정합니다 (`app/services/prescription_image.py`).
+2. **원본 이미지 수명주기 (v1.2 갱신):** 처방 확정이 저장된 직후 사진을 지우고 `image_storage_key = NULL`로 바꿉니다 (v1.1의 "가이드 생성 시 삭제"에서 바뀜). 확정하지 않은 처방(`OCR_DONE`)은 올린 지 7일이 지나면 서버의 자동 정리 작업이 사진만 지웁니다. 처방·자녀 삭제 뒤 남은 사진(고아 사진)은 24시간마다 정리합니다. 로컬 저장소와 S3 모두 정리하고, S3는 IAM에 `s3:ListBucket`(prefix `prescriptions/`) 권한이 필요합니다 (`app/services/prescription_image.py`).
 3. **Tortoise ORM / `aerich` 주의:** MySQL `ENUM` 대신 `VARCHAR` + `CHECK` 제약을 사용하여 추후 코드값 추가 시 마이그레이션 충돌을 최소화했습니다.
 4. **확정(`CONFIRMED`) 시 앱에서 검증할 항목:** DB CHECK로 걸 수 없는 "확정 시 필수" 규칙은 확정 API에서 검사합니다.
    - 모든 약품의 `route`, `dosage_form`이 `NULL`이 아님
