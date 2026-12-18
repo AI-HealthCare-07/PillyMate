@@ -1,5 +1,7 @@
 # PillyMate 1차 MVP ERD 설계서 v1.2
 
+작성: thgPwls98
+
 - **기준 문서:** `PillyMate_API_명세서_v1.0.md` (2026-11-24 제출본). 제출본 이후 추가된 API는 코드(`app/apis/v1/`) 기준
 - **기준 코드:** `main` `d867dbd` (PR #98로 dev를 합친 것, `dev` `0c4d605`와 코드 같음) — 모델 `app/models/`, 마이그레이션 `app/core/db/migrations/models/` 0~8번 (v1.2 변경은 5절)
 - **반영 코드:** OCR 모듈 `run_ocr()` (`feat/ocr` 브랜치 `7d495da`, 샘플 사진 30장 실측) — 변경 내용은 5절 참고

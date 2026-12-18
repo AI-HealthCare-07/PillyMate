@@ -1,6 +1,7 @@
 # PillyMate 디렉터리 구조 및 개발 시 주의사항
 
 > 작성일: 2026-11-20
+> 작성: thgPwls98
 > 대상: PillyMate 백엔드·AI 개발 팀원
 > 기준: 현재 `main` 브랜치의 템플릿 코드(FastAPI + AI Worker)
 

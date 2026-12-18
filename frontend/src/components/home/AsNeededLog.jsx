@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, ChevronDown, Clock, Pill } from 'lucide-react';
+import { fetchPrescriptionDetail } from '../../api/prescriptionRecords.js';
+import { deleteAsNeededDose, fetchAsNeededDoses, recordAsNeededDose } from '../../api/asNeededDoses.js';
+import { isTopical } from '../../api/prescriptionConfirm.js';
+import { medKey, shiftDays } from '../../state/records.jsx';
+import { AlertDialog } from '../ui/AlertDialog.jsx';
+import { Button } from '../ui/Button.jsx';
+import { EfficacyBadge } from '../rx/EfficacyBadge.jsx';
+import { efficacyOf } from '../../data/efficacy.js';
+
+const firstNumber = (text) => Number(String(text ?? '').match(/\d+/)?.[0] ?? 0);
+
+/** 처방이 오늘 먹는 기간 안인지 — 처방일부터 가장 긴 약의 날짜 수만큼(날짜 수가 없으면 처방일 하루). */
+function coversToday(visit, today) {
+  const days = Math.max(1, ...visit.meds.map((m) => firstNumber(m.days)));
+  return visit.date <= today && today < shiftDays(visit.date, days);
+}
+
+/** ISO 시각 → '오후 3:20' (한국 시간) */
+const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Seoul' });
+
+/** 지난 시간(분) → '2시간 10분' */
+function elapsedText(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m}분`;
+  return m ? `${h}시간 ${m}분` : `${h}시간`;
+}
+
+/** 먹는 약이 아닌 것(바르는 약·패치·좌약·안약·귀약·흡입약 등) — '사용했어요'로 남겨요. */
+const USED_FORMS = new Set(['OINTMENT', 'CREAM', 'EYE_DROP', 'SUPPOSITORY']);
+const USED_NAME = /패치|파스|좌약|좌제|점안|안약|점이|귀약|흡입|스프레이|네뷸/;
+const isUsedMed = (m) =>
+  m.route === 'EXTERNAL' || USED_FORMS.has(m.dosage_form) || USED_NAME.test(m.name ?? '') || isTopical({ name: m.name, dosageForm: m.dosage_form });
+
+const VERB = {
+  take: { done: '먹였어요', ask: '먹였나요?', since: '먹인', notYet: '아직 안 먹였어요' },
+  use: { done: '사용했어요', ask: '사용했나요?', since: '사용한', notYet: '아직 안 썼어요' },
+};
+
+/** 처방의 하루 최대 횟수·간격과 오늘 기록(오래된 것부터)을 비교한 안내. 막지는 않고 알려만 줘요. */
+function cautionOf(med, logs, now) {
+  const last = logs.at(-1);
+  const verb = VERB[med.verb];
+  if (med.maxDaily && logs.length >= med.maxDaily) {
+    return `오늘 처방의 하루 최대 횟수(${med.maxDaily}번)만큼 ${verb.done}.`;
+  }
+  if (last && med.minIntervalHours) {
+    const minutes = Math.max(0, Math.floor((now - new Date(last.taken_at)) / 60_000));
+    if (minutes < med.minIntervalHours * 60) {
+      return `마지막으로 ${verb.since} 지 ${elapsedText(minutes)} 지났어요. 처방 간격은 ${med.interval}이에요.`;
+    }
+  }
+  return '';
+}
+
+/**
+ * 같은 이름의 약이 여러 처방에 있으면 처방 이름을 짧게(tag) 붙여 고를 수 있게 해요. 그래도 같으면 순서를 붙여요.
+ * label은 드롭다운·확인 창에 쓰는 글자('어린이타이레놀현탁액 (독감)'), tag는 기록 줄의 딱지예요.
+ */
+function withLabels(meds) {
+  const byName = new Map();
+  meds.forEach((m) => byName.set(medKey(m.name), [...(byName.get(medKey(m.name)) ?? []), m]));
+  const tagged = meds.map((m) => {
+    if (byName.get(medKey(m.name)).length < 2) return { ...m, tag: '' };
+    const short = String(m.title ?? '').replace(/\s*기록$/, '').trim();
+    return { ...m, tag: short.length > 8 ? `${short.slice(0, 8)}…` : short };
+  });
+  const seen = new Map();
+  return tagged.map((m) => {
+    const id = `${medKey(m.name)}|${m.tag}`;
+    const same = tagged.filter((x) => `${medKey(x.name)}|${x.tag}` === id);
+    if (same.length < 2) return m;
+    const n = (seen.get(id) ?? 0) + 1;
+    seen.set(id, n);
+    return { ...m, tag: m.tag ? `${m.tag} ${n}` : `${n}` };
+  }).map((m) => ({ ...m, label: m.tag ? `${m.name} (${m.tag})` : m.name }));
+}
+
+/** 약 이름 + 처방 딱지 — 딱지는 이름 옆에 붙어 다니고 중간에서 끊기지 않아요. */
+function MedName({ med, fallback, className = '' }) {
+  return (
+    <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 ${className}`}>
+      <span className="min-w-0 truncate">{med?.name ?? fallback}</span>
+      {med?.tag && (
+        <span className="shrink-0 whitespace-nowrap rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">{med.tag}</span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * 홈 — 필요할 때 먹는 약(필요시 약)을 먹인 기록. 오늘 먹는 기간인 처방의 필요시 약을 한 카드에서 골라 남겨요.
+ * 약을 고르고 '먹였어요'(바르는 약 등은 '사용했어요')를 누르면 창으로 한 번 더 묻고 지금 시각으로 남겨요.
+ * 아래에 오늘 기록을 최근 것부터 보여 주고, 줄마다 취소할 수 있어요. 하루 최대 횟수·간격은 처방 내용으로 알려만 줘요.
+ * 필요시 약을 찾지 못했지만 가이드에 필요시 안내 글이 있으면 그 글만 보여요(fallbackText).
+ */
+export function AsNeededLog({ childId, visits, guides, today, now, fallbackText }) {
+  const [meds, setMeds] = useState([]);
+  const [selectedKey, setSelectedKey] = useState('');
+  const [logs, setLogs] = useState([]);
+  const [asking, setAsking] = useState(null); // { action: 'take' | 'undo', med?, log? }
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const current = useMemo(
+    () => visits.filter((v) => !v.status && v.prescriptionId && coversToday(v, today)),
+    [visits, today],
+  );
+  const currentKey = current.map((v) => v.prescriptionId).join(',');
+
+  // 오늘 먹는 처방의 상세에서 필요시 약(약 번호·하루 최대 횟수)을 골라요. 간격은 가이드의 처방 표기를 써요.
+  useEffect(() => {
+    let cancelled = false;
+    if (!current.length) {
+      setMeds([]);
+      return undefined;
+    }
+    Promise.all(current.map((visit) => fetchPrescriptionDetail(visit.prescriptionId).then((detail) => ({ visit, detail }))))
+      .then((rows) => {
+        if (cancelled) return;
+        setMeds(withLabels(rows.flatMap(({ visit, detail }) => {
+          const guide = guides.find((g) => g.visitId === visit.id);
+          return (detail.medications ?? []).filter((m) => m.as_needed).map((m) => {
+            const info = guide?.asNeededMeds?.find((x) => medKey(x.name) === medKey(m.name));
+            return {
+              key: `${detail.prescription_id}-${m.medication_id}`,
+              prescriptionId: detail.prescription_id,
+              medicationId: m.medication_id,
+              name: m.name,
+              efficacy: m.efficacy ?? null,
+              dose: m.dose_per_time != null ? `${Number(m.dose_per_time)}${m.unit ?? ''}` : '',
+              maxDaily: m.max_daily_count ?? null,
+              interval: info?.interval ?? '',
+              minIntervalHours: firstNumber(info?.interval) || null,
+              title: visit.title,
+              verb: isUsedMed(m) ? 'use' : 'take',
+            };
+          });
+        })));
+      })
+      .catch(() => { if (!cancelled) setMeds([]); });
+    return () => { cancelled = true; };
+    // guides는 처방이 같으면 내용이 같아서 처방 목록이 바뀔 때만 다시 받아요.
+  }, [currentKey]);
+
+  const loadLogs = useCallback(async () => {
+    const rows = await fetchAsNeededDoses(childId, { from: today, to: today });
+    setLogs(rows ?? []);
+  }, [childId, today]);
+
+  useEffect(() => {
+    if (!meds.length) return;
+    loadLogs().catch((e) => setError(e.message));
+  }, [meds.length, loadLogs]);
+
+  if (!meds.length) {
+    if (!fallbackText) return null;
+    return (
+      <section className="flex flex-col gap-2.5">
+        <h2 className="text-17 font-bold">필요할 때 먹는 약</h2>
+        <p className="flex items-start gap-2.5 rounded-2xl border border-line bg-surface px-4 py-3.5 text-14 shadow-lift">
+          <Clock size={18} strokeWidth={1.75} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+          {fallbackText}
+        </p>
+      </section>
+    );
+  }
+
+  const selected = meds.find((m) => m.key === selectedKey) ?? meds[0];
+  const medOf = (log) => meds.find((m) => m.prescriptionId === log.prescription_id && m.medicationId === log.medication_id);
+  // 오래된 것부터 — 간격·횟수 안내는 마지막 기록과 비교해요.
+  const logsOf = (med) => logs
+    .filter((l) => l.prescription_id === med.prescriptionId && l.medication_id === med.medicationId)
+    .sort((a, b) => new Date(a.taken_at) - new Date(b.taken_at));
+  const newestFirst = [...logs].sort((a, b) => new Date(b.taken_at) - new Date(a.taken_at));
+  const summaries = meds.map((med) => ({ med, count: logsOf(med).length, caution: cautionOf(med, logsOf(med), now) }))
+    .filter((s) => s.count > 0);
+
+  const rule = [selected.dose && `1회 ${selected.dose}`, selected.interval && `${selected.interval} 간격`, selected.maxDaily && `하루 ${selected.maxDaily}번까지`]
+    .filter(Boolean)
+    .join(' · ');
+  const verb = VERB[selected.verb];
+
+  const confirm = async () => {
+    if (!asking || busy) return;
+    const { action, med, log } = asking;
+    setBusy(true);
+    setError('');
+    try {
+      if (action === 'take') await recordAsNeededDose(med.prescriptionId, med.medicationId);
+      else await deleteAsNeededDose(log.log_id);
+      setAsking(null);
+      await loadLogs();
+    } catch (e) {
+      setAsking(null);
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const askingVerb = VERB[asking?.med?.verb ?? 'take'];
+  const askingCaution = asking?.action === 'take' ? cautionOf(asking.med, logsOf(asking.med), now) : '';
+  const undoName = asking?.action === 'undo' ? (medOf(asking.log)?.label ?? asking.log.medication_name) : '';
+
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 shadow-lift xl:p-5" aria-labelledby="as-needed-title">
+      <div className="flex items-center gap-3.5">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand" aria-hidden>
+          <Pill size={22} strokeWidth={1.75} />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h2 id="as-needed-title" className="text-16 font-bold">필요할 때 먹는 약</h2>
+          <p className="text-13 text-muted">열이 나거나 아플 때 먹인 시각을 남겨 두면 다음에 참고할 수 있어요.</p>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          {meds.length > 1 ? (
+            <label className="relative min-w-0 flex-1">
+              <span className="sr-only">약 고르기</span>
+              <select
+                value={selected.key}
+                onChange={(e) => setSelectedKey(e.target.value)}
+                disabled={busy}
+                className="h-12 w-full min-w-0 appearance-none truncate rounded-lg border border-line bg-paper pl-3.5 pr-10 text-15 font-semibold text-ink focus:border-brand focus:outline-none"
+              >
+                {meds.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+              </select>
+              <ChevronDown size={18} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+            </label>
+          ) : (
+            <p className="flex h-12 min-w-0 flex-1 items-center rounded-lg bg-paper px-3.5 text-15 font-semibold">
+              <span className="truncate">{selected.label}</span>
+            </p>
+          )}
+          <Button className="h-12 shrink-0 gap-1.5 sm:w-36" disabled={busy} onClick={() => setAsking({ action: 'take', med: selected })}>
+            <Check size={18} aria-hidden />{verb.done}
+          </Button>
+        </div>
+        {(rule || efficacyOf(selected)) && (
+          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-13 text-muted">
+            <EfficacyBadge med={selected} />
+            {rule && <span>{rule}</span>}
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2.5 rounded-xl bg-paper p-3.5">
+        <h3 className="text-14 font-semibold">오늘 기록</h3>
+        {newestFirst.length === 0 ? (
+          <p className="text-14 text-muted">오늘은 아직 기록이 없어요.</p>
+        ) : (
+          <>
+            {summaries.length > 0 && (
+              <ul className="flex flex-col gap-1">
+                {summaries.map(({ med, count, caution }) => (
+                  <li key={med.key} className="flex flex-col text-14">
+                    <span className="flex flex-wrap items-center gap-x-1.5">
+                      <MedName med={med} className="font-semibold" />
+                      <span className="whitespace-nowrap">오늘 {count}번 {VERB[med.verb].done}</span>
+                    </span>
+                    {caution && <span className="text-13 font-medium text-terra-ink">{caution}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ul className="flex flex-col gap-1.5" aria-label="오늘 기록 목록">
+              {newestFirst.map((log) => (
+                <li key={log.log_id} className="flex items-center gap-2 rounded-lg bg-surface py-0.5 pl-3 pr-1 text-14">
+                  {/* 좁은 화면: 1줄 약 이름+딱지, 2줄 시각·누가 / 넓은 화면: 시각 · 약 · 누가 한 줄 */}
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 py-1.5">
+                    <MedName med={medOf(log)} fallback={log.medication_name} className="order-1 basis-full sm:order-2 sm:basis-auto" />
+                    <span className="order-2 whitespace-nowrap font-semibold tabular-nums sm:order-1">
+                      {clock(log.taken_at)}<span className="hidden font-normal text-muted sm:inline" aria-hidden> ·</span>
+                    </span>
+                    {log.checked_by_label && <span className="order-3 whitespace-nowrap text-muted">· {log.checked_by_label}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setAsking({ action: 'undo', log })}
+                    className="min-h-11 shrink-0 rounded-md px-3 text-13 font-medium text-muted underline-offset-2 hover:text-danger hover:underline disabled:opacity-50"
+                  >
+                    취소
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+      {error && <p role="alert" className="text-14 text-danger">{error}</p>}
+
+      <AlertDialog
+        open={Boolean(asking)}
+        title={asking?.action === 'undo' ? '이 기록을 취소할까요?' : `${asking?.med?.label ?? ''} ${askingVerb.ask}`}
+        description={asking?.action === 'undo'
+          ? `${clock(asking.log.taken_at)}에 ${undoName} 기록을 지워요.`
+          : `지금 시각(${clock(now.toISOString())})으로 기록해요. 함께 돌보는 보호자에게도 보여요.`}
+      >
+        {askingCaution && (
+          <p className="rounded-xl bg-med-terra-soft px-4 py-3 text-14 text-med-terra-ink">
+            {askingCaution} 더 {asking.med.verb === 'use' ? '써도' : '먹여도'} 될지 헷갈리면 병원이나 약국에 물어봐 주세요.
+          </p>
+        )}
+        <div className="flex flex-col gap-2">
+          {asking?.action === 'undo' ? (
+            <Button variant="danger" className="w-full" disabled={busy} onClick={confirm}>기록 취소하기</Button>
+          ) : (
+            <Button className="w-full gap-1.5" disabled={busy} onClick={confirm}><Check size={18} aria-hidden />{askingVerb.done}</Button>
+          )}
+          <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setAsking(null)}>
+            {asking?.action === 'undo' ? '그대로 두기' : askingVerb.notYet}
+          </Button>
+        </div>
+      </AlertDialog>
+    </section>
+  );
+}
