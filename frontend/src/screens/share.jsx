@@ -5,6 +5,7 @@ import { CheckCircle, Copy, KeyRound, Mail, UserRound, Users } from 'lucide-reac
 import QRCode from 'qrcode';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { SelectChip } from '../components/ui/misc.jsx';
 import { hasValidToken } from '../api/authSession.js';
 import { rememberChild, useSelectedChild } from '../state/selectedChild.jsx';
@@ -186,7 +187,8 @@ export function ShareScreen({ back, onTab }) {
   const pickedChanged = live && [...selected].map(String).sort().join() !== invite.children.map((c) => String(c.child_id)).sort().join();
 
   return (
-    <AppShell tab="home" onTab={onTab} header={<Header title="복약 일정 공유" onBack={() => back('home')} />}>
+    // MY의 '복약 일정 공유'에서 들어오는 화면이라 아래 탭도 MY에 불을 켜요.
+    <AppShell tab="my" onTab={onTab} header={<Header title="복약 일정 공유" onBack={() => back('my')} />}>
       <Body className="gap-5">
         <section className="rounded-2xl bg-brand-soft p-5">
           <Users size={30} className="mb-3 text-brand" aria-hidden />
@@ -385,6 +387,7 @@ function CaregiverRow({ person, myChildren, busy, run, reload, setMessage }) {
     await reload();
   });
   const remove = () => run(async () => {
+    setConfirmRemove(false);
     await removeCaregiver(person.guardian_id);
     setMessage(`${person.name} 님과 연결을 해제했어요.`);
     await reload();
@@ -404,14 +407,23 @@ function CaregiverRow({ person, myChildren, busy, run, reload, setMessage }) {
         <button
           type="button"
           className="min-h-11 px-1 text-14 text-danger"
-          aria-label={confirmRemove ? `${person.name} 님 연결 해제 확인` : `${person.name} 님 연결 해제`}
-          onClick={() => (confirmRemove ? remove() : setConfirmRemove(true))}
-          onBlur={() => setConfirmRemove(false)}
+          aria-label={`${person.name} 님 연결 해제`}
+          onClick={() => setConfirmRemove(true)}
           disabled={busy}
         >
-          {confirmRemove ? '한 번 더 누르면 해제' : '연결 해제'}
+          연결 해제
         </button>
       </div>
+      <AlertDialog
+        open={confirmRemove}
+        title={`${person.name} 님과 연결을 해제할까요?`}
+        description={`해제하면 ${person.name} 님은 ${namesOf(person.children) || '아이'}의 복약 일정과 기록을 더 이상 볼 수 없어요. 다시 함께하려면 새로 초대해야 해요.`}
+      >
+        <div className="flex flex-col gap-2">
+          <Button variant="danger" className="w-full" onClick={remove} disabled={busy}>연결 해제하기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => setConfirmRemove(false)} disabled={busy}>그대로 두기</Button>
+        </div>
+      </AlertDialog>
       {editing && (
         <div className="flex flex-col gap-3 rounded-xl bg-paper p-3">
           <ChildPicker items={myChildren} selected={picked} onChange={setPicked} label={`${person.name} 님에게 보여 줄 아이`} />
