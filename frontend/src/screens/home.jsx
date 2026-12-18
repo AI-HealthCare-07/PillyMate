@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, Check, Clock, ScanLine, UserPlus } from 'lucide-react';
+import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, Check, Clock, ScanLine, UserPlus, Users, FileText, ChevronRight } from 'lucide-react';
 import { DuplicatePrescriptionModal } from '../components/home/DuplicatePrescriptionModal.jsx';
 import { UncheckedPrescriptionPopup } from '../components/home/UncheckedPrescriptionPopup.jsx';
 import { AppShell } from '../components/ui/layout.jsx';
@@ -10,31 +10,11 @@ import { SLOT_TIME, fromKey, groupBySlot, useRecords, useToday } from '../state/
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { DayDoseNotices, byCourse, getDayDoseNotices } from './doseSlots.jsx';
 import { isTopical } from '../api/prescriptionConfirm.js';
-import { efficacyOf } from '../data/efficacy.js';
+import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
+import { givenSummary } from '../components/rx/givenSummary.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { GenderMark, avatarTone } from '../components/child/gender.jsx';
-import { AsNeededCards } from '../components/rx/guide.jsx';
-
-/**
- * 약 이름 아래 약효 분류 배지 (해열진통제, 항생제 등).
- * 분류는 식약처 허가 정보로 검수한 약 데이터(drug_refs.json)에서 제품 이름 → 성분 순으로 찾아요.
- * 찾지 못한 약은 짐작하지 않고 배지를 그리지 않아요.
- * 마우스를 올리면(title) 효능 한 줄 설명이 보여요.
- * inline-flex라서 먹인 약의 취소선이 배지까지 내려오지 않아요.
- */
-const EfficacyBadge = ({ med }) => {
-  const info = efficacyOf(med);
-  if (!info) return null;
-  return (
-    <span
-      title={info.summary ?? undefined}
-      className="inline-flex max-w-full items-center rounded-pill border border-transparent bg-lav px-2 py-px text-12 font-semibold text-lav-ink"
-    >
-      <span className="sr-only">약효 분류: </span>
-      <span className="break-keep">{info.label}</span>
-    </span>
-  );
-};
+import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
@@ -137,19 +117,6 @@ export function HomeScreen({ go, onTab }) {
                 alarmTimeOf={alarmTimeOf}
                 toggleSlot={toggleSlot}
               />
-              {(careGuide?.asNeededMeds?.length > 0 || careGuide?.asNeeded) && (
-                <section className="flex flex-col gap-2.5">
-                  <h2 className="text-17 font-bold">필요할 때 먹는 약</h2>
-                  {careGuide.asNeededMeds?.length > 0 ? (
-                    <AsNeededCards meds={careGuide.asNeededMeds} compact />
-                  ) : (
-                    <p className="flex items-start gap-2.5 rounded-2xl border border-line bg-surface px-4 py-3.5 text-14 shadow-lift">
-                      <Clock size={18} strokeWidth={1.75} className="mt-0.5 shrink-0 text-muted" aria-hidden />
-                      {careGuide.asNeeded}
-                    </p>
-                  )}
-                </section>
-              )}
             </>
           ) : !serverLoaded ? (
             // 기록을 아직 받는 중이면 '약이 없어요'로 보이지 않게 해요(새로고침 직후 깜빡임).
@@ -169,6 +136,36 @@ export function HomeScreen({ go, onTab }) {
               </span>
               <button type="button" onClick={() => go('upload')} className="h-13 shrink-0 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">처방 올리기</button>
             </section>
+          )}
+
+          {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요 */}
+          {serverLoaded && (
+            <AsNeededLog
+              childId={childId}
+              visits={visits}
+              guides={guides}
+              today={today}
+              now={now}
+              fallbackText={careGuide?.asNeeded}
+            />
+          )}
+
+          {/* 함께 돌보기·어린이집 투약의뢰서 — MY의 돌봄 메뉴와 같은 곳으로 가요. 내가 등록한 아이에서만 보여요. */}
+          {child.role === 'OWNER' && (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <ShortcutCard
+                icon={Users}
+                title="함께 돌보기"
+                sub="가족이나 돌봄 선생님과 복약 일정을 나눠요"
+                onClick={() => go('share')}
+              />
+              <ShortcutCard
+                icon={FileText}
+                title="어린이집 투약의뢰서"
+                sub="어린이집에 보낼 투약의뢰서를 만들어요"
+                onClick={() => navigate('/history?tab=daycare')}
+              />
+            </div>
           )}
         </div>
 
@@ -197,6 +194,26 @@ export function HomeScreen({ go, onTab }) {
         </DuplicatePrescriptionModal>
       )}
     </AppShell>
+  );
+}
+
+/** 홈 아래 바로 가기 카드 — 카드마다 따로, 누르면 그 화면으로 가요. */
+function ShortcutCard({ icon: Icon, title, sub, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[76px] w-full items-center gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left shadow-lift transition-colors hover:bg-paper"
+    >
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand" aria-hidden>
+        <Icon size={22} strokeWidth={1.75} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-16 font-bold">{title}</span>
+        <span className="text-13 text-muted">{sub}</span>
+      </span>
+      <ChevronRight size={20} className="shrink-0 text-muted" aria-hidden />
+    </button>
   );
 }
 
@@ -269,9 +286,20 @@ const courseName = (course) => [course.hospital, course.title].filter(Boolean).j
 const SLOT_ICON = { '아침': Sun, '점심': Utensils, '저녁': Sunset, '자기 전': Moon };
 const hhmm = ([h, m]) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
-/** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양 */
+/** 먹인 사람·시각 한 줄 — 약마다 적지 않고 약 묶음 아래에 한 번만 적어요. */
+function GivenLine({ doses, dark }) {
+  const text = givenSummary(
+    doses.filter((d) => d.given).map((d) => ({ at: d.checkedAt, who: d.checkedByLabel })),
+    doses.length,
+  );
+  if (!text) return null;
+  return <p className={`text-13 ${dark ? 'text-brand-soft' : 'text-muted'}`}>{text}</p>;
+}
+
+/** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양. 먹인 사람·시각은 묶음 아래 한 줄(GivenLine)로 */
 function CardMedRows({ doses, dark, dim }) {
   return (
+    <>
     <ul className={`flex flex-col gap-2 ${dim ? 'opacity-60' : ''}`}>
       {doses.map((d) => (
         <li key={d.key} className="flex items-start gap-2">
@@ -280,20 +308,13 @@ function CardMedRows({ doses, dark, dim }) {
             <span className={`break-words text-15 font-medium ${d.given ? 'line-through' : ''}`}>{d.name}</span>
             {isTopical(d) && <span className="rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">바르는 약</span>}
             <EfficacyBadge med={d} />
-            {d.given && d.checkedAt && d.checkedByLabel && (
-              <span className={`basis-full text-13 font-normal ${dark ? 'text-on-brand' : 'text-muted'}`}>
-                {d.checkedByLabel} · {new Date(d.checkedAt).toLocaleTimeString('ko-KR', {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                  timeZone: 'Asia/Seoul',
-                })}
-              </span>
-            )}
           </span>
           <span className={`max-w-[40%] shrink-0 break-words text-right text-14 font-semibold ${dark ? 'text-on-brand' : 'text-ink'}`}>{d.dose}</span>
         </li>
       ))}
     </ul>
+    <GivenLine doses={doses} dark={dark} />
+    </>
   );
 }
 
@@ -304,7 +325,7 @@ function CardMedBox({ g, dark, toggleSlot, saving }) {
     : 'border-line bg-paper text-ink';
   const box = `rounded-xl border px-4 py-3 ${tone}`;
   if (courses.length === 1) {
-    return <div className={box}><CardMedRows doses={g.doses} dark={dark} /></div>;
+    return <div className={`flex flex-col gap-2 ${box}`}><CardMedRows doses={g.doses} dark={dark} /></div>;
   }
   return (
     <div className="flex flex-col gap-2.5">
@@ -394,16 +415,22 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
   const items = slots.map((x) => {
     const Icon = SLOT_ICON[x.slot] ?? Clock;
     const sub = x.done ? '✓ 먹였어요' : x.slot === nextSlot ? '지금' : missed.includes(x.slot) ? '체크 전' : hhmm(earliestSlotTime(x, alarmTimeOf));
+    // 지금 먹일 때(아래 카드가 진한 녹색)인 탭은 골랐을 때 같은 녹색으로 강조해요.
+    const strong = x.slot === nextSlot && !x.done;
     return {
       key: x.slot,
       label: `${x.slot}, ${sub}`,
-      tab: (
-        <>
-          <Icon size={18} className={x.done ? 'text-ok' : 'text-ink'} aria-hidden />
-          <b className="text-13">{x.slot}</b>
-          <span className={`text-12 ${x.done ? 'text-ok' : x.slot === nextSlot ? 'font-bold text-terra-ink' : missed.includes(x.slot) ? 'font-semibold text-mark-ink' : 'text-muted'}`}>{sub}</span>
-        </>
-      ),
+      strong,
+      tab: ({ on }) => {
+        const lit = strong && on;
+        return (
+          <>
+            <Icon size={18} className={lit ? 'text-on-brand' : x.done ? 'text-ok' : 'text-ink'} aria-hidden />
+            <b className="text-13">{x.slot}</b>
+            <span className={`text-12 ${lit ? 'font-bold text-mark' : x.done ? 'text-ok' : x.slot === nextSlot ? 'font-bold text-terra-ink' : missed.includes(x.slot) ? 'font-semibold text-mark-ink' : 'text-muted'}`}>{sub}</span>
+          </>
+        );
+      },
       renderCard: ({ save, busy }) => (
         <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy}
           onGiven={(g) => save({ doses: g.doses.filter((d) => !d.given), done: false }, true)} />

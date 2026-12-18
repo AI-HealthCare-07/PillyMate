@@ -4,6 +4,8 @@ import { dateParts, groupBySlot, medKey } from '../../state/records.jsx';
 import { MED_COLOR_STYLES, MED_PALETTE, courseHeadings, courseLabels } from '../../data/medicationSpans.js';
 import { DayDoseNotices, byCourse } from '../../screens/doseSlots.jsx';
 import { useDayPopoverPosition } from './useDayPopoverPosition.js';
+import { EfficacyBadge } from '../rx/EfficacyBadge.jsx';
+import { givenSummary } from '../rx/givenSummary.js';
 
 const STATUS_SUMMARY = {
   done: '다 먹였어요',
@@ -46,17 +48,16 @@ function formatCheckedTime(iso) {
   });
 }
 
+/** 체크한 때 — 그날 체크했으면 시각, 다른 날 체크했으면 'M월 D일에 체크' */
+function checkedWhen(d, date) {
+  const checked = checkedKstDate(d.checkedAt);
+  if (!checked) return '';
+  return checked.key === date ? formatCheckedTime(d.checkedAt) : `${checked.month}월 ${checked.day}일에 체크`;
+}
+
+/** 안 먹인 약의 상태. 먹인 약은 약마다 적지 않고 묶음 아래 한 줄(givenSummary)로 적어요. */
 function doseStatusInfo(d, { date, today, status }) {
-  if (d.given) {
-    const checked = checkedKstDate(d.checkedAt);
-    const when = checked
-      ? checked.key === date
-        ? formatCheckedTime(d.checkedAt)
-        : `${checked.month}월 ${checked.day}일에 체크`
-      : '';
-    const text = ['먹였어요', d.checkedByLabel, when].filter(Boolean).join(' · ');
-    return { text, tone: 'text-ok' };
-  }
+  if (d.given) return null;
   if (date >= today) {
     // 그날 전체가 '먹일 예정'이면 머리 줄에 이미 나오므로 약마다 되풀이하지 않아요.
     if (status === 'upcoming') return null;
@@ -161,7 +162,13 @@ export function DayRecordPopover({
     );
   };
 
-  const renderMeds = (list) => (
+  const renderMeds = (list) => {
+    const given = givenSummary(
+      list.filter((d) => d.given).map((d) => ({ at: d.checkedAt, who: d.checkedByLabel, when: checkedWhen(d, date) || undefined })),
+      list.length,
+    );
+    return (
+    <>
     <ul className="flex flex-col gap-2">
       {list.map((d) => {
         const color = colorMap[d.course.id] ?? MED_PALETTE[0];
@@ -174,7 +181,10 @@ export function DayRecordPopover({
               aria-hidden
             />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="break-words text-14 font-medium text-ink">{d.name}</span>
+              <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <span className="min-w-0 break-words text-14 font-medium text-ink">{d.name}</span>
+                <EfficacyBadge med={d} />
+              </span>
               {info && <span className={`text-12 ${info.tone}`}>{info.text}</span>}
             </div>
             {d.dose && (
@@ -184,7 +194,10 @@ export function DayRecordPopover({
         );
       })}
     </ul>
-  );
+    {given && <p className="text-12 text-ok">{given}</p>}
+    </>
+    );
+  };
 
   return (
     <section

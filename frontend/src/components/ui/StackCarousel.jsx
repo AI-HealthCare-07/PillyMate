@@ -133,8 +133,11 @@ export function StackCarousel({ items, label, itemLabel, initialIndex = 0, rende
           return (
             <button key={item.key} type="button" role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel-${i}`} tabIndex={on ? 0 : -1}
               aria-selected={on} aria-label={item.label} onClick={() => go(i)}
-              className={`${tabClass} transition-colors ${on ? 'bg-surface ring-2 ring-inset ring-brand' : guide ? 'bg-sunk/70' : 'bg-surface ring-1 ring-inset ring-line'}`}>
-              {item.tab}
+              className={`${tabClass} transition-colors ${on
+                ? item.strong ? 'bg-brand text-on-brand ring-2 ring-inset ring-brand-active' : 'bg-surface ring-2 ring-inset ring-brand'
+                : guide ? 'bg-sunk/70' : 'bg-surface ring-1 ring-inset ring-line'}`}>
+              {/* tab이 함수면 선택 여부를 넘겨요 — strong(진한 녹색 카드) 탭이 선택되면 글자색을 밝게 바꿔요. */}
+              {typeof item.tab === 'function' ? item.tab({ on }) : item.tab}
             </button>
           );
         })}
