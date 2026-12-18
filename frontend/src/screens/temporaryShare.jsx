@@ -1,8 +1,10 @@
-import { UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Check, Clock, Copy, Pill, ShieldCheck } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
+import { Modal } from '../components/ui/Modal.jsx';
+import { SingleChildPicker } from '../components/child/SingleChildPicker.jsx';
+import { ConnectedPeople, ConnectedPersonRow } from '../components/share/ConnectedPeople.jsx';
 import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
 import { givenSummary } from '../components/rx/givenSummary.js';
 import {
@@ -109,26 +111,17 @@ export function TemporaryShareCreate({ children, records, initialChildId }) {
 
       {!created ? (
         <>
-          <label className="flex flex-col gap-2 text-14 font-semibold">
-            공유할 아이
-            <select
-              value={childId}
-              disabled={busy}
-              onChange={(e) => {
-                setChildId(e.target.value);
-                setSlots(['아침', '점심', '저녁', '자기 전']);
-                setError('');
-              }}
-              className="min-h-11 rounded-lg border border-line bg-surface p-3"
-            >
-              <option value="">아이를 선택해 주세요</option>
-              {children.map((c) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SingleChildPicker
+            label="공유할 아이"
+            items={children}
+            value={childId}
+            disabled={busy}
+            onChange={(id) => {
+              setChildId(id);
+              setSlots(['아침', '점심', '저녁', '자기 전']);
+              setError('');
+            }}
+          />
 
           <label className="flex flex-col gap-2 text-14 font-semibold">
             복약 돌보미 이름표
@@ -682,13 +675,17 @@ export function TemporarySharePublic() {
 
 
 
-export function TemporaryShareManage({ childId, childName, onCreate }) {
+const MAX_SHARES = 5; // 서버 제한과 같아요
+
+/** 복약 돌보미 — 아이 고르기·링크 만들기 카드와 연결된 돌보미 목록 */
+export function TemporaryShareManage({ items, childId, onPickChild, onCreate }) {
   const [shares, setShares] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // 해제할지 묻는 중인 돌보미. window.confirm은 일부 브라우저(앱 안 미리보기 등)에서 바로 '취소'로 답해 해제가 안 됐어요.
   const [revoking, setRevoking] = useState(null);
+  const [opened, setOpened] = useState(null); // 목록에서 눌러 연 돌보미
 
   useEffect(() => {
     let cancelled = false;
@@ -729,58 +726,64 @@ export function TemporaryShareManage({ childId, childName, onCreate }) {
     }
   };
 
+  const childName = items.find((c) => String(c.id) === String(childId))?.name;
+
   return (
-    <section className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-17 font-bold">연결된 복약 돌보미</h2>
-        <span className="text-13 text-muted">{active.length}/5명</span>
-      </div>
-
-      {loading && (
-        <p className="py-3 text-center text-14 text-muted">
-          불러오는 중이에요.
-        </p>
-      )}
-
-      {!loading && !error && active.length === 0 && (
-        <p className="py-3 text-center text-14 text-muted">
-          연결된 복약 돌보미가 없어요.
-        </p>
-      )}
-
-      {active.map(share => (
-        <div
-          key={share.share_id}
-          className="flex items-center gap-3 border-t border-line py-3"
+    <>
+      <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5">
+        <h2 className="text-17 font-bold">복약 돌보미 초대</h2>
+        <SingleChildPicker label="공유할 아이" items={items} value={childId} onChange={onPickChild} disabled={busy} />
+        <Button
+          disabled={loading || busy || !!error || active.length >= MAX_SHARES}
+          onClick={onCreate}
         >
-          <UserRound size={22} className="shrink-0 text-brand" />
-          <div className="min-w-0 flex-1">
-            <p className="text-14 font-semibold">{share.label}</p>
-            <p className="text-13 text-muted">{childName}</p>
-            {share.pin_locked && (
-              <p className="mt-1 text-13 text-danger">
-                PIN 인증 잠김 · 연결 해제 후 새 링크를 만들어 주세요.
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
+          복약 돌보미 링크 만들기
+        </Button>
+        {error && (
+          <p role="alert" className="text-13 text-danger">{error}</p>
+        )}
+      </section>
+
+      <ConnectedPeople
+        title="연결된 복약 돌보미"
+        count={active.length}
+        max={MAX_SHARES}
+        emptyText={loading ? '불러오는 중이에요.' : error ? '목록을 불러오지 못했어요.' : '연결된 복약 돌보미가 없어요.'}
+      >
+        {active.map((share) => (
+          <ConnectedPersonRow
+            key={share.share_id}
+            name={share.label}
+            status={`연결됨 · ${childName}`}
+            warning={share.pin_locked ? 'PIN 인증 잠김' : ''}
             disabled={busy}
-            onClick={() => setRevoking(share)}
-            className="min-h-11 shrink-0 px-1 text-14 text-danger"
+            onClick={() => setOpened(share)}
+          />
+        ))}
+      </ConnectedPeople>
+
+      <Modal open={Boolean(opened)} onClose={() => setOpened(null)} title={opened?.label ?? ''} description="복약 돌보미">
+        <div className="flex flex-col gap-4 p-5">
+          <p className="text-15">오늘 {childName}의 복약 정보를 보고, 먹인 기록을 남길 수 있어요.</p>
+          {opened?.pin_locked && (
+            <p className="text-14 text-danger">PIN 인증이 잠겼어요. 연결을 해제한 뒤 새 링크를 만들어 주세요.</p>
+          )}
+          <Button
+            variant="secondary"
+            className="w-full !text-danger"
+            onClick={() => {
+              setRevoking(opened);
+              setOpened(null);
+            }}
           >
             연결 해제
-          </button>
+          </Button>
         </div>
-      ))}
-
-      {error && (
-        <p role="alert" className="text-13 text-danger">{error}</p>
-      )}
+      </Modal>
 
       <AlertDialog
         open={Boolean(revoking)}
-        title={`${revoking?.label ?? ''}님과 연결을 해제할까요?`}
+        title={`'${revoking?.label ?? ''}' 연결을 해제할까요?`}
         description="해제하면 보낸 공유 링크로 더 이상 복약 정보를 보거나 기록할 수 없어요. 다시 맡기려면 새 링크를 만들어 주세요."
       >
         <div className="flex flex-col gap-2">
@@ -788,14 +791,6 @@ export function TemporaryShareManage({ childId, childName, onCreate }) {
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setRevoking(null)}>그대로 두기</Button>
         </div>
       </AlertDialog>
-
-      <Button
-        variant="secondary"
-        disabled={loading || busy || !!error || active.length >= 5}
-        onClick={onCreate}
-      >
-        + 복약 돌보미 링크 만들기
-      </Button>
-    </section>
+    </>
   );
 }
