@@ -16,7 +16,6 @@ def _guide(text: str) -> dict:
         "summary": text,
         "medications": [],
         "home_care": {"sections": []},
-        "today_checklist": [],
     }
 
 

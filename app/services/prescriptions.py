@@ -40,7 +40,7 @@ from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_
 from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
 from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
-from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
+from app.services.ocr_snapshot import field_checks, insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
     dispensed_date_of,
     has_pill_bag,
@@ -276,6 +276,9 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
             **pharmacy_fields(pharmacy_info_from_snapshot(getattr(m, "ocr_value_snapshot", None), m.name)),
             # 확정한 값이 약봉투와 다르면 약사 확인을 켠다 (generate_guide가 rule_flags로 넘긴다)
             "pill_bag_mismatch": mismatch_reason(medication_mismatches(m)),
+            # 필요시 약의 하루 최대 횟수 신뢰도가 0.8 미만(field_checks의 확인 필요 칸)인데 보호자가 고치지 않은 경우.
+            # 처방전에서 1일 투여횟수를 옮긴 값이나 약봉투와 달라 확정하지 못한 값이 여기에 걸린다
+            "max_count_unsure": bool(m.as_needed and "max_daily_count" in (field_checks(m)[0] or [])),
         }
         for m in meds
     ]

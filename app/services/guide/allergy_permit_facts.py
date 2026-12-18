@@ -35,7 +35,7 @@ FOUND_TTL = 7 * 24 * 3600
 MISS_TTL = 3600
 ERROR_TTL = 120
 MAX_WORKERS = 6
-_PREFETCHED_SKIP_SECTIONS = ("side_effects", "storage")
+_PREFETCHED_SKIP_SECTIONS = ("side_effects", "storage", "careful")  # 신중 투여는 첨가제 분류 확인에 아직 쓰지 않음
 
 FetchFacts = Callable[[str], "PermitFacts | None"]  # 품목기준코드 → 허가정보 (없으면 None)
 

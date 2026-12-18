@@ -571,3 +571,52 @@ def test_unsure_as_needed_without_read_confidence_is_still_asked():
 
     assert medication["field_confidence"]["daily_count"] <= 0.79
     assert medication["field_confidence"]["usage"] <= 0.79
+
+
+# ------------------------------------------------------------------ 커밋 3: 증상 표현 구분 보강
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "공복 시",
+        "수면 시",
+        "사용 시 흔들기",
+        "흡입 시 천천히",
+        "투약 시",
+        "보관 시 차광",
+        "개봉 시",
+        "잠잘 때",
+        "먹을 때",
+        "외출할 때",
+        "복용할 때 물과 함께",
+        "사용할 때 흔들기",
+        "의사 지시에 따라",
+        "식사와 동시에",
+        "잠시만 기다림",
+        "눈금 표시에 맞춰",
+    ],
+)
+def test_non_symptom_timing_and_action_expressions_are_not_asked(usage):
+    medication = format_prescription_medication(prescription_drug(usage, 2))
+
+    assert medication["field_confidence"]["daily_count"] == 0.98
+    assert medication["field_confidence"]["usage"] == READ_USAGE
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "복통시에만",
+        "복통 시에",
+        "복통시",
+        "가려울 때",
+        "생리 시",
+        "운동 시",
+        "운동할 때",
+        "공복 시 복용, 복통 시 추가 복용",
+    ],
+)
+def test_symptom_expressions_with_particles_are_asked(usage):
+    medication = format_prescription_medication(prescription_drug(usage, 3))
+
+    assert medication["field_confidence"]["daily_count"] <= 0.79
+    assert medication["field_confidence"]["usage"] <= 0.79

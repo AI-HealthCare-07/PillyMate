@@ -101,7 +101,7 @@
       "id": "age.measure_by_weight",
       "min_months": 0,
       "max_months": 227,
-      "text": "해열제 양은 나이보다 몸무게를 기준으로 정해요. 몸무게가 바뀌면 약사에게 다시 확인하세요.",
+      "text": "해열제 양은 몸무게에 맞춰 정해요. 처방받은 양대로 먹여 주세요.",
       "source": "KDCA_FEVER",
       "needs_review": false,
       "source_check": "revised",

@@ -36,6 +36,11 @@
    - 받은 결과는 --state 폴더에 한 줄씩 쌓는다. 끊겨도 같은 명령이면 받은 품목은 건너뛴다. 실패한 품목은 다음 실행에서 다시 받는다
    - 한도 초과 응답(HTTP 429, LIMITED_NUMBER_OF_SERVICE_REQUESTS…)이 오면 바로 멈춘다
    - 멈추든 끝나든 그때까지 받은 것으로 결과 파일을 다시 쓴다. 실패한 품목은 파일의 failed 목록에 남는다
+3) 허가 문서만 다시 받기 (단락 고르기 규칙 permit_document_sections.PICK이 바뀌었을 때. DUR·e약은요는 파일 것 그대로)
+    uv run --env-file envs/.local.env python scripts/rag/prefetch_mfds_sources.py refresh-permit --workers 6
+    ... --atc J01 M01 N02B  # ATC 앞자리가 맞는 품목만 (허가 데이터 drug_permit.csv의 ATC_CODE)
+   - 결과 파일의 품목마다 허가 상세 1번. 받은 허가 문서는 --state 폴더 permit_refresh.jsonl에 쌓아, 끊겨도 이어 받는다
+   - 다시 받지 못한 품목은 예전 허가 문서를 그대로 둔다. 파일의 permit_refresh에 받은 수·실패 수를 적는다
 """
 
 from __future__ import annotations
@@ -487,6 +492,99 @@ def run_fetch(args: argparse.Namespace) -> None:
         raise SystemExit(2)
 
 
+def run_refresh_permit(args: argparse.Namespace) -> None:  # noqa: C901
+    """결과 파일의 허가 문서(doc)만 다시 받아 바꾼다. DUR 연령 금기·e약은요는 그대로."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    with gzip.open(args.out, "rt", encoding="utf-8") as fh:
+        data = json.load(fh)
+    seqs = sorted(data["items"])
+    if args.atc:
+        with (ROOT / "app" / "data" / "drug_permit.csv").open(encoding="utf-8-sig") as fh:
+            atc = {r["ITEM_SEQ"]: (r.get("ATC_CODE") or "") for r in csv.DictReader(fh)}
+        seqs = [q for q in seqs if atc.get(q, "").startswith(tuple(args.atc))]
+    args.state.mkdir(parents=True, exist_ok=True)
+    log_path = args.state / "permit_refresh.jsonl"
+    hash_now = module_hash(permit_document_sections)
+    done: dict[str, dict[str, Any]] = {}
+    if log_path.exists():
+        for line in log_path.read_text(encoding="utf-8").splitlines():
+            e = json.loads(line) if line.strip() else None
+            if e and e.get("parser") == hash_now:
+                done[e["item_seq"]] = e
+    todo = [q for q in seqs if q not in done or done[q]["status"] == "failed"]
+    if args.limit:
+        todo = todo[: args.limit]
+    print(f"허가 문서 다시 받을 품목 {len(seqs)}개 / 이번에 받을 것 {len(todo)}개 (동시에 {args.workers}개)")
+    if args.dry_run:
+        return
+    if not lookup_enabled():
+        raise SystemExit("MFDS_API_KEY가 없어요 (--env-file로 넘겨 주세요)")
+    book = CallBook(args.state / "calls.json", {"permit": args.max_calls, "dur": 0, "easy": 0})
+    hooks = {"request": [book.before_request], "response": [check_quota]}
+    today = dt.datetime.now(KST).date().isoformat()
+    stopped = ""
+
+    def one(client: httpx.Client, seq: str) -> dict[str, Any]:
+        try:
+            doc, _ = fetch_permit_document(client, seq)
+        except (MfdsApiError, httpx.HTTPError) as e:
+            return {"item_seq": seq, "status": "failed", "error": str(e)[:200]}
+        if not doc or doc.is_empty():
+            return {"item_seq": seq, "status": "failed", "error": "허가 문서가 비어 있음 (예전 것 유지)"}
+        return {"item_seq": seq, "status": "ok", "doc": sources_to_dict(UnreviewedSources(doc, ""))["doc"]}
+
+    n = 0
+    with (
+        httpx.Client(timeout=args.timeout, event_hooks=hooks) as client,
+        log_path.open("a", encoding="utf-8") as log,
+        ThreadPoolExecutor(max_workers=args.workers) as pool,
+    ):
+        futures = [pool.submit(one, client, q) for q in todo]
+        try:
+            for fut in as_completed(futures):
+                e = {**fut.result(), "fetched_at": today, "parser": hash_now}
+                log.write(json.dumps(e, ensure_ascii=False) + "\n")
+                log.flush()
+                done[e["item_seq"]] = e
+                n += 1
+                if n % 100 == 0:
+                    ok = sum(1 for x in done.values() if x["status"] == "ok")
+                    print(f"  {n}/{len(todo)} 받음 {ok} / 오늘 허가 호출 {book.calls['permit']}", flush=True)
+        except (QuotaExceededError, DailyLimitError) as e:
+            stopped = str(e)
+            for f_ in futures:
+                f_.cancel()
+    ok = [q for q in seqs if done.get(q, {}).get("status") == "ok"]
+    for q in ok:
+        data["items"][q]["doc"] = done[q]["doc"]
+        data["items"][q]["permit_fetched_at"] = done[q]["fetched_at"]
+    failed = [q for q in seqs if done.get(q, {}).get("status") == "failed"]
+    data["permit_refresh"] = {
+        "at": dt.datetime.now(KST).isoformat(timespec="seconds"),
+        "parser": hash_now,
+        "atc": args.atc or [],
+        "refreshed": len(ok),
+        "failed": len(failed),
+        "not_yet": len(seqs) - len(ok) - len(failed),
+        "total_items": len(data["items"]),
+    }
+    if len(ok) == len(data["items"]):  # 모든 품목을 새 규칙으로 받았을 때만 파서 기록을 바꾼다
+        data["parser"]["permit_document_sections"] = hash_now
+    tmp = args.out.with_suffix(args.out.suffix + ".tmp")
+    with gzip.open(tmp, "wt", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    tmp.replace(args.out)
+    print(f"결과 파일 {args.out}: {data['permit_refresh']}")
+    if failed:
+        print(
+            f"실패 {len(failed)}개 (같은 명령으로 다시 받아요): {' '.join(failed[:20])}{' …' if len(failed) > 20 else ''}"
+        )
+    if stopped:
+        print(f"멈춤: {stopped}")
+        raise SystemExit(2)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -511,6 +609,15 @@ def main() -> None:
     f.add_argument("--limit", type=int, default=0, help="이번 실행에서 받을 품목 수 (0이면 전부)")
     f.add_argument("--refetch", action="store_true", help="받은 기록을 무시하고 처음부터 (파싱 규칙이 바뀌었을 때)")
     f.add_argument("--dry-run", action="store_true")
+    g = sub.add_parser("refresh-permit", help="결과 파일의 허가 문서만 다시 받기 (단락 고르기 규칙이 바뀌었을 때)")
+    g.add_argument("--out", type=Path, default=PREFETCHED_PATH)
+    g.add_argument("--state", type=Path, default=DEFAULT_STATE)
+    g.add_argument("--atc", nargs="*", default=[], help="ATC 앞자리가 맞는 품목만 (예: J01 M01)")
+    g.add_argument("--workers", type=int, default=4, help="동시에 부르는 수")
+    g.add_argument("--max-calls", type=int, default=10000, help="허가 API 하루 최대 호출 수")
+    g.add_argument("--timeout", type=float, default=60.0)
+    g.add_argument("--limit", type=int, default=0)
+    g.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     if args.cmd == "rank":
@@ -524,6 +631,8 @@ def main() -> None:
         codes = {r["주성분코드4"] for r in rows}
         items = {s for r in rows for s in r["품목기준코드"].split()}
         print(f"{args.out}: {len(rows)}줄, 성분 {len(codes)}개, 이어진 품목 {len(items)}개")
+    elif args.cmd == "refresh-permit":
+        run_refresh_permit(args)
     else:
         run_fetch(args)
 

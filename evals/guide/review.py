@@ -51,7 +51,6 @@ def _guide_md(guide: dict[str, Any], band: str) -> list[str]:
         for it in sec.get("items", []):
             note = f" — _{it['personal_note']}_" if it.get("personal_note") else ""
             out.append(f"- {it.get('text')}{note}")
-    out += ["", "**오늘 체크리스트**"] + [f"- {t.get('text')}" for t in guide.get("today_checklist", [])]
     return out
 
 
