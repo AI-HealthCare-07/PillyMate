@@ -3,6 +3,7 @@ import { Check, Clock, Copy, Pill, ShieldCheck } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
+import { Logo } from '../components/ui/misc.jsx';
 import { SingleChildPicker } from '../components/child/SingleChildPicker.jsx';
 import { ConnectedPeople, ConnectedPersonRow } from '../components/share/ConnectedPeople.jsx';
 import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
@@ -444,8 +445,8 @@ export function TemporarySharePublic() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col gap-5 bg-paper p-5">
-      <h1 className="text-center text-24 font-bold text-brand">
-        PillyMate
+      <h1 className="flex justify-center">
+        <Logo size={32} />
       </h1>
 
       {checkingSession ? (

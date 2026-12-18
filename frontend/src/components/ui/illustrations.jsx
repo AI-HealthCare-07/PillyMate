@@ -1,19 +1,30 @@
+// 그림에만 쓰는 색 — 토큰보다 밝은 초록·살구색이라 여기에 모아 둬요.
+const PILL = { line: '#293B30', cream: '#FAE6B6', green: '#3B5F47', pink: '#FCE1D4', orange: '#EF9D74', cheek: '#ED9D84' };
+
+/** 큰 알약(보호자)과 기댄 작은 알약(아이) */
 export function MascotIllustration({ className }) {
   return (
-    <svg viewBox="0 0 88 88" className={className} aria-hidden>
-      <ellipse cx="44" cy="84.5" rx="13" ry="1.8" opacity=".12" className="fill-brand-active" />
-      <path d="M26 42V22a18 18 0 0 1 36 0v20z" className="fill-brand" />
-      <path d="M26 42h36v20a18 18 0 0 1-36 0z" className="fill-mark" />
-      <path d="M26 42h36" strokeWidth="2" className="fill-none stroke-brand-active" />
-      <rect x="26" y="4" width="36" height="76" rx="18" strokeWidth="2.5" className="fill-none stroke-brand-active" />
-      <path d="M32.5 14.5c-1.6 2.4-2.4 5.4-2.4 9" strokeWidth="2.6" strokeLinecap="round" opacity=".35" className="fill-none stroke-surface" />
-      <ellipse cx="38.5" cy="52" rx="2.4" ry="3" className="fill-ink" />
-      <ellipse cx="49.5" cy="52" rx="2.4" ry="3" className="fill-ink" />
-      <circle cx="39.3" cy="50.9" r=".8" className="fill-surface" />
-      <circle cx="50.3" cy="50.9" r=".8" className="fill-surface" />
-      <ellipse cx="33.5" cy="58.5" rx="3.2" ry="2" opacity=".45" className="fill-terra" />
-      <ellipse cx="54.5" cy="58.5" rx="3.2" ry="2" opacity=".45" className="fill-terra" />
-      <path d="M40.5 58.5c1.6 2.6 5.4 2.6 7 0" strokeWidth="2" strokeLinecap="round" className="fill-none stroke-ink" />
+    <svg viewBox="-56 4 1980 1980" className={className} aria-hidden>
+      <g transform="translate(580.5 961.5) rotate(5)">
+        <path d="M-502.5 68.5V-420a502.5 502.5 0 0 1 1005 0V68.5Z" fill={PILL.cream} />
+        <path d="M-502.5 68.5H502.5V420a502.5 502.5 0 0 1-1005 0Z" fill={PILL.green} />
+        <path d="M-502.5 68.5H502.5M-502.5-420a502.5 502.5 0 0 1 1005 0V420a502.5 502.5 0 0 1-1005 0Z" fill="none" stroke={PILL.line} strokeWidth="29" />
+        <ellipse cx="-315" cy="-281" rx="79" ry="53" fill={PILL.cheek} />
+        <ellipse cx="315" cy="-281" rx="79" ry="53" fill={PILL.cheek} />
+        <circle cx="-175" cy="-386.5" r="56" fill={PILL.line} />
+        <circle cx="175" cy="-386.5" r="56" fill={PILL.line} />
+        <path d="M-70-299Q0-229 70-299" fill="none" stroke={PILL.line} strokeWidth="42" strokeLinecap="round" />
+      </g>
+      <g transform="translate(1459.5 1465) rotate(-9)">
+        <path d="M-343 50V-142a343 343 0 0 1 686 0V50Z" fill={PILL.pink} />
+        <path d="M-343 50H343V142a343 343 0 0 1-686 0Z" fill={PILL.orange} />
+        <path d="M-343 50H343M-343-142a343 343 0 0 1 686 0V142a343 343 0 0 1-686 0Z" fill="none" stroke={PILL.line} strokeWidth="29" />
+        <ellipse cx="-215" cy="-141.5" rx="54" ry="36" fill={PILL.cheek} />
+        <ellipse cx="215" cy="-141.5" rx="54" ry="36" fill={PILL.cheek} />
+        <circle cx="-119.5" cy="-213" r="38" fill={PILL.line} />
+        <circle cx="119.5" cy="-213" r="38" fill={PILL.line} />
+        <path d="M-49-155Q0-103 49-155" fill="none" stroke={PILL.line} strokeWidth="28" strokeLinecap="round" />
+      </g>
     </svg>
   );
 }
