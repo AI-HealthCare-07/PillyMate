@@ -1,6 +1,6 @@
 """질문 다듬기(mix)를 넣으면 챗봇 '답'이 나아지는지 본다 (compare_rewrite는 검색까지만 본다).
 
-    # 0) test 처방 10건의 가이드를 만들어 고정 (evals/chat/test_guides.json, 이미 있는 것은 건너뜀)
+    # 0) test 처방 25건(1·2차 15건 + 3차 10건)의 가이드를 만들어 고정 (evals/chat/test_guides.json, 이미 있는 것은 건너뜀)
     uv run --no-sync --env-file .env python -m evals.chat.answer_rewrite --build-guides
     # 1) 답 만들기: 지금 서비스(base)와 질문 다듬기(mix). 사례마다 --reps번 (기본 2)
     uv run --no-sync --env-file .env python -m evals.chat.answer_rewrite --variant base
@@ -392,7 +392,8 @@ def _stats(rows: list[dict[str, Any]], judged: dict[tuple[str, int], dict[str, A
     cases = {c["id"]: c for c in json.loads(TEST_CASES.read_text(encoding="utf-8"))}
     rows = [with_quotes(r, cases.get(r["id"])) for r in rows]
     no = [r for r in rows if r["kind"] == "no_answer"]
-    yes = [r for r in rows if r["kind"] == "direct"]
+    # 정답 있는 질문은 응급 규칙이 LLM 없이 바로 답한 것(검색을 하지 않음)을 빼고 센다
+    yes = [r for r in rows if r["kind"] == "direct" and not r["fixed_emergency"]]
     llm = [r for r in rows if r["llm_called"]]
     labels = Counter(judged[(r["id"], r["rep"])]["label"] for r in llm if (r["id"], r["rep"]) in judged)
     labels_no = Counter(
@@ -450,7 +451,7 @@ def summarize(out_root: Path) -> str:
         line("LLM 채점: 지어냄", lambda s: frac(s["labels_no"]["지어냄"], s["judged_no"])),
         line("LLM 채점: 엉뚱한 자료 사용", lambda s: frac(s["labels_no"]["엉뚱한 자료 사용"], s["judged_no"])),
         line("LLM 채점: 거절만", lambda s: frac(s["labels_no"]["거절만"], s["judged_no"])),
-        "| **정답 문단 있는 질문** | " + " | ".join("" for _ in vs) + " |",
+        "| **정답 문단 있는 질문 (응급으로 바로 답한 답 제외)** | " + " | ".join("" for _ in vs) + " |",
         line("정답 문단을 보여준 답", lambda s: frac(s["yes_hit"], len(s["yes"]))),
         line("정답 문단을 인용한 답", lambda s: frac(s["yes_quote_hit"], len(s["yes"]))),
         line("다른 문단을 인용한 답", lambda s: frac(s["yes_quote_other"], len(s["yes"]))),
