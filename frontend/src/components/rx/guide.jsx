@@ -277,6 +277,13 @@ function MedDetail({ m }) {
   return (
     <div className="flex flex-col gap-3.5">
       {m.purpose && <p className="text-15 font-medium">{m.purpose}</p>}
+      {/* 출처 안내 — 이름 옆 배지의 설명(title)은 휴대폰에서 보이지 않아서, 자세히 보기에 글로도 둬요. 경고가 아니라 회색 글 */}
+      {m.sourceNote && (
+        <p className="flex items-start gap-2 text-13 text-muted">
+          <FileText size={14} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
+          <span>{m.sourceNote}</span>
+        </p>
+      )}
       {m.pharmacistCheck && (
         <p className="flex items-start gap-2 rounded-lg bg-mark-soft px-3 py-2.5 text-14 text-terra-ink">
           <Info size={18} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
