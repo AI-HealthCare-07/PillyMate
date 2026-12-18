@@ -101,7 +101,7 @@ export function findUploadByPrescription(prescriptionId) {
 
 /* ── 확인 화면에서 확정 전에 고친 값 (처방 번호별) ── */
 export const getConfirmEdits = (prescriptionId) => (prescriptionId ? confirmEdits.get(String(prescriptionId)) ?? null : null);
-/** edits: { meds, disease, pickedDate }. childId는 아이를 지울 때 함께 지우려고 같이 둬요. */
+/** edits: { meds, disease, codesChecked, pickedDate }. childId는 아이를 지울 때 함께 지우려고 같이 둬요. */
 export function saveConfirmEdits(prescriptionId, childId, edits) {
   if (prescriptionId) confirmEdits.set(String(prescriptionId), { ...edits, childId: childId ? String(childId) : null });
 }

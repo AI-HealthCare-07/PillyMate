@@ -1,22 +1,26 @@
 /**
- * 처방전 질병분류기호별 병명(서버 처방 상세의 diagnosis_codes) → 확인 화면 병명 칸 제안.
+ * 처방전 질병분류기호별 병명(서버 처방 상세의 diagnosis_codes) → 확인 화면 병명 미리 채우기·기호 확인 질문.
  *
- * 쉬운 병명은 서버가 정해서 줘요(app/data/kcd_easy_names.json). 병명은 짐작으로 채우지 않아요.
- * 공식 병명·known 같은 나머지 값은 보호자에게 보여 주지 않아요. 보호자는 진료받을 때 들은 병명만 확인하면 돼요.
+ * 쉬운 병명은 서버가 정해서 줘요(app/data/kcd_easy_names.json). 확인 화면은 이 병명(없으면 심평원 공식 병명)으로 칸을 미리 채우되,
+ * 보호자가 기호가 맞는지 '맞아요/달라요'를 골라야 등록할 수 있어요(NFR-SAFE-002).
  */
 
 /**
- * codeNames: [{ code, easy_name, ... }]
+ * codeNames: [{ code, easy_name, official_name, ... }]
  * 결과:
- * - codes: 서버 순서의 기호 (칸 아래 안내에 '처방전 질병분류기호(J00, H66)'로 보여요)
- * - name: 쉬운 병명을 같은 이름은 한 번만 ', '로 이은 값 (병명 칸 기본값). 없으면 ''
+ * - codes: 서버 순서의 기호
+ * - names: 병명 칸을 미리 채울 병명. 쉬운 병명, 없으면 심평원 공식 병명 (같은 이름은 한 번만)
+ * - labels: 기호 확인 문구에 쓸 '기호 병명' (쉬운 병명, 없으면 심평원 공식 병명, 둘 다 없으면 기호만)
  */
 export function suggestDiseaseName(codeNames = []) {
   const codes = [];
   const names = [];
+  const labels = [];
   for (const item of codeNames) {
     codes.push(item.code);
-    if (item.easy_name && !names.includes(item.easy_name)) names.push(item.easy_name);
+    const name = item.easy_name || item.official_name;
+    if (name && !names.includes(name)) names.push(name);
+    labels.push(name ? `${item.code} ${name}` : item.code);
   }
-  return { codes, name: names.join(', ') };
+  return { codes, names, labels };
 }
