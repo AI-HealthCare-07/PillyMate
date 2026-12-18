@@ -1,6 +1,7 @@
-"""Claude Haiku 호출 (가이드 생성·챗봇 공용).
+"""Claude 호출 (가이드 생성·챗봇 공용).
 
 - API 키: 환경변수 ANTHROPIC_API_KEY (루트 .env → docker compose env_file로 컨테이너에 전달됨)
+- 모델: 환경변수 LLM_MODEL (기본 claude-haiku-5-5). 서버를 다시 켜야 바뀐다.
 - 1회 호출 25초 제한, SDK 자체 재시도는 끈다. 재시도는 generator.generate()가 1번만 한다.
   → 최악의 경우 25초 × 2회 = 50초로, 서버 가이드 타임아웃(60초) 안에 끝난다.
 - 답은 tool 호출로 받아 LLMGuideOutput 모양을 강제한다 (Structured Output).
@@ -15,12 +16,22 @@ from typing import Any, cast
 import anthropic
 from anthropic.types import MessageParam, TextBlockParam, ToolChoiceToolParam, ToolParam
 
+from app.core import config
 from app.dtos.guide import LLMGuideOutput
 
 logger = logging.getLogger(__name__)
 
-MODEL = "claude-haiku-5-5"
-LLM_LABEL = f"Claude Haiku ({MODEL})"  # generate(llm_label=...)에 넘겨 가이드 '검증 정보'에 표시
+MODEL_FAMILIES = {"haiku": "Claude Haiku", "sonnet": "Claude Sonnet", "opus": "Claude Opus"}
+
+
+def llm_label(model: str) -> str:
+    """가이드 '검증 정보'에 적을 이름. 'claude-haiku-5-5' → 'Claude Haiku (claude-haiku-5-5)'"""
+    family = next((name for key, name in MODEL_FAMILIES.items() if key in model.lower()), "Claude")
+    return f"{family} ({model})"
+
+
+MODEL = config.LLM_MODEL
+LLM_LABEL = llm_label(MODEL)  # generate(llm_label=...)에 넘겨 가이드 '검증 정보'에 표시
 TIMEOUT_SECONDS = 25.0
 MAX_TOKENS = 3000
 TOOL_NAME = "submit_guide"
@@ -49,7 +60,7 @@ def call_tool(
     input_schema: dict[str, Any],
     max_tokens: int = MAX_TOKENS,
 ) -> dict[str, Any]:
-    """Haiku를 1번 불러 tool 입력(dict)을 받는다. 가이드·챗봇이 함께 쓴다. 실패하면 LLMCallError."""
+    """LLM(MODEL)을 1번 불러 tool 입력(dict)을 받는다. 가이드·챗봇이 함께 쓴다. 실패하면 LLMCallError."""
     tool: ToolParam = {"name": tool_name, "description": description, "input_schema": input_schema}
     tool_choice: ToolChoiceToolParam = {"type": "tool", "name": tool_name}
     # 프롬프트 캐싱: 도구 정의 + 시스템 프롬프트(요청마다 같은 앞부분)를 5분 동안 캐시한다.
