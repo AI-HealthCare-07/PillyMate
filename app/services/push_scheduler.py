@@ -8,7 +8,9 @@
   CATCH_UP 안이고, 오늘 아직 안 보낸(last_sent_on이 오늘이 아님) 알림.
   · '지금 시각과 같은 알림'으로 찾으면 서버 재시작·몇 초 지연만으로 그 분의 알림이 빠진다 → '지났는데 안 보낸 것'
   · CATCH_UP을 두는 이유: 서버가 저녁에 다시 켜졌을 때 아침 알림이 뒤늦게 가지 않게
-- 묶음: 같은 처방의 같은 시각 알림(약 여러 개)은 푸시 한 번으로 보낸다. "💊 지우 아침 약 먹일 시간이에요 (챔프시럽 외 1개)"
+- 묶음: 같은 처방의 같은 시각 알림(약 여러 개)은 푸시 한 번으로 보낸다. "💊 지우 아침 약 먹일 시간이에요 (챔프시럽 5mL 외 1개)"
+- 문구(제형별): 바르는 약만 있으면 '바를', 먹는 약만 있으면 '먹일', 안약·좌약·흡입제 등이나 섞여 있으면 '챙길'.
+  먹는 약은 첫 약 이름 뒤에 1회 양(5mL, 1포)을 붙인다. 바르는 약·외용제는 양을 숫자로 안내하지 않는다(NFR-SAFE-004).
 - 중복 방지: 보내기 전에 last_sent_on을 오늘로 바꾸는 UPDATE를 '아직 안 보낸 행만' 조건으로 한 번에 한다(찜하기).
   찜한 행이 하나라도 있을 때만 보낸다 → 스케줄러가 실수로 두 개 떠 있어도 한쪽만 보낸다.
   구독이 없거나 발송이 실패해도 찜은 유지한다 (매분 다시 시도해 같은 알림이 여러 번 가는 것보다 한 번 놓치는 게 낫다).
@@ -19,15 +21,17 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from tortoise.expressions import Q
 
 from app.core import config
 from app.models.medication_alarms import MedicationAlarm
-from app.models.medications import Medication
+from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription
 from app.services import push
 from app.services.child_consents import notify_turned_fourteen
@@ -142,16 +146,52 @@ def short_name(name: str) -> str:
     return name.split("(")[0].strip() or name
 
 
+# 바르는 약: 확인 화면·상단 알림(frontend/src/api/prescriptionConfirm.js isTopical)과 같은 기준. 겔포스(먹는 위장약)는 뺀다.
+TOPICAL_FORMS = {DosageForm.OINTMENT, DosageForm.CREAM}
+TOPICAL_NAME = re.compile(r"연고|크림|로션|겔(?!포스)|외용액|바르는")
+
+
+def is_topical(m: Medication) -> bool:
+    return m.dosage_form in TOPICAL_FORMS or bool(TOPICAL_NAME.search(m.name or ""))
+
+
+def is_oral(m: Medication) -> bool:
+    """먹는 약. 경로가 비어 있으면(예전 데이터) 바르는 약이 아닐 때 먹는 약으로 본다."""
+    return m.route != Route.EXTERNAL and not is_topical(m)
+
+
+def care_verb(meds: list[Medication]) -> str:
+    """'바를'(바르는 약만) · '먹일'(먹는 약만) · '챙길'(안약·좌약·흡입제 등이나 섞임)."""
+    if all(is_topical(m) for m in meds):
+        return "바를"
+    if all(is_oral(m) for m in meds):
+        return "먹일"
+    return "챙길"
+
+
+def dose_text(m: Medication) -> str:
+    """먹는 약의 1회 양 '5mL'·'1포'·'0.5정'. 양이나 단위가 없거나 먹는 약이 아니면 빈 글자."""
+    if not is_oral(m) or m.dose_per_time is None or not m.unit:
+        return ""
+    amount = Decimal(str(m.dose_per_time)).normalize()
+    return f"{amount:f}{m.unit}"
+
+
+def med_label(m: Medication) -> str:
+    """'세토펜현탁액 5mL' (양이 없으면 이름만)"""
+    return " ".join(part for part in (short_name(m.name), dose_text(m)) if part)
+
+
 async def message_for(alarms: list[MedicationAlarm]) -> str:
-    """'💊 지우 아침 약 먹일 시간이에요 (챔프시럽 외 1개)'"""
+    """'💊 지우 아침 약 먹일 시간이에요 (챔프시럽 5mL 외 1개)' — 동사는 제형별(care_verb)."""
     first: Medication = alarms[0].medication  # type: ignore[assignment]
     prescription = await Prescription.get(id=first.prescription_id).prefetch_related("child")  # type: ignore[attr-defined]
     child = prescription.child.name if prescription.child else "아이"
     slot = await slot_name(alarms[0])
-    names = list(dict.fromkeys(short_name(a.medication.name) for a in alarms))  # type: ignore[attr-defined]
-    meds = names[0] + (f" 외 {len(names) - 1}개" if len(names) > 1 else "")
+    meds: list[Medication] = list({short_name(a.medication.name): a.medication for a in alarms}.values())  # type: ignore[attr-defined]
+    listed = med_label(meds[0]) + (f" 외 {len(meds) - 1}개" if len(meds) > 1 else "")
     when = f"{slot} " if slot else ""
-    return f"💊 {child} {when}약 먹일 시간이에요 ({meds})"
+    return f"💊 {child} {when}약 {care_verb(meds)} 시간이에요 ({listed})"
 
 
 async def run_once(now: datetime | None = None, sync: bool | None = None) -> TickResult:
