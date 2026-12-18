@@ -287,52 +287,50 @@ const SLOT_ICON = { '아침': Sun, '점심': Utensils, '저녁': Sunset, '자기
 const hhmm = ([h, m]) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
 /** 먹인 사람·시각 한 줄 — 약마다 적지 않고 약 묶음 아래에 한 번만 적어요. */
-function GivenLine({ doses, dark }) {
+function GivenLine({ doses }) {
   const text = givenSummary(
     doses.filter((d) => d.given).map((d) => ({ at: d.checkedAt, who: d.checkedByLabel })),
     doses.length,
   );
   if (!text) return null;
-  return <p className={`text-13 ${dark ? 'text-brand-soft' : 'text-muted'}`}>{text}</p>;
+  return <p className="text-13 text-muted">{text}</p>;
 }
 
 /** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양. 먹인 사람·시각은 묶음 아래 한 줄(GivenLine)로 */
-function CardMedRows({ doses, dark, dim }) {
+function CardMedRows({ doses, dim }) {
   return (
     <>
     <ul className={`flex flex-col gap-2 ${dim ? 'opacity-60' : ''}`}>
       {doses.map((d) => (
         <li key={d.key} className="flex items-start gap-2">
-          <Pill size={16} className={`mt-[3px] shrink-0 ${dark ? 'text-brand-soft' : 'text-muted'}`} aria-hidden />
+          <Pill size={16} className="mt-[3px] shrink-0 text-muted" aria-hidden />
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
             <span className={`break-words text-15 font-medium ${d.given ? 'line-through' : ''}`}>{d.name}</span>
             {isTopical(d) && <span className="rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">바르는 약</span>}
             <EfficacyBadge med={d} />
           </span>
-          <span className={`max-w-[40%] shrink-0 break-words text-right text-14 font-semibold ${dark ? 'text-on-brand' : 'text-ink'}`}>{d.dose}</span>
+          <span className="max-w-[40%] shrink-0 break-words text-right text-14 font-semibold text-ink">{d.dose}</span>
         </li>
       ))}
     </ul>
-    <GivenLine doses={doses} dark={dark} />
+    <GivenLine doses={doses} />
     </>
   );
 }
 
 /** 약 박스 — 처방 1건이면 약 줄만, 여러 건이면 처방마다 작은 제목과 작은 체크 */
-function CardMedBox({ g, dark, toggleSlot, saving }) {
+function CardMedBox({ g, toggleSlot, saving }) {
   const courses = byCourse(g.doses);
-  const tone = dark ? 'border-on-brand/15 bg-brand-active/45 text-on-brand'
-    : 'border-line bg-paper text-ink';
-  const box = `rounded-xl border px-4 py-3 ${tone}`;
+  const box = 'rounded-xl border border-line bg-paper px-4 py-3 text-ink';
   if (courses.length === 1) {
-    return <div className={`flex flex-col gap-2 ${box}`}><CardMedRows doses={g.doses} dark={dark} /></div>;
+    return <div className={`flex flex-col gap-2 ${box}`}><CardMedRows doses={g.doses} /></div>;
   }
   return (
     <div className="flex flex-col gap-2.5">
       {courses.map((c) => (
         <div key={c.course.id} className={`flex flex-col gap-2 ${box}`}>
           <div className="flex items-center gap-2">
-            <span className={`min-w-0 flex-1 break-words text-12 font-semibold ${dark ? 'text-brand-soft' : 'text-muted'}`}>
+            <span className="min-w-0 flex-1 break-words text-12 font-semibold text-muted">
               {courseName(c.course)}
             </span>
             <button
@@ -344,13 +342,12 @@ function CardMedBox({ g, dark, toggleSlot, saving }) {
               className="-m-2.5 flex size-11 shrink-0 items-center justify-center rounded-full"
             >
               <span className={`flex size-6 items-center justify-center rounded-full border-2 ${
-                c.done ? (dark ? 'border-on-brand bg-on-brand text-brand' : 'border-ok bg-ok text-on-brand')
-                  : dark ? 'border-on-brand/60' : 'border-edge'}`}>
+                c.done ? 'border-ok bg-ok text-on-brand' : 'border-edge'}`}>
                 {c.done && <Check size={14} strokeWidth={3} aria-hidden />}
               </span>
             </button>
           </div>
-          <CardMedRows doses={c.doses} dark={dark} dim={c.done} />
+          <CardMedRows doses={c.doses} dim={c.done} />
         </div>
       ))}
     </div>
@@ -369,36 +366,34 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
   const i = slots.indexOf(g);
   const after = [...slots.slice(i + 1), ...slots.slice(0, i)].find((x) => !x.done && x !== g);
   const afterHm = after && earliestSlotTime(after, alarmTimeOf);
-  const dark = now;
   return (
-    <article className={`flex flex-col gap-3 rounded-2xl border p-5 shadow-lift ${
-      dark ? 'border-brand-active bg-brand text-on-brand' : 'border-line bg-surface text-ink'}`}>
+    <article className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-5 text-ink shadow-lift">
       {g.done ? (
         <>
           <div className="flex items-center gap-2">
             <span className="flex size-9 items-center justify-center rounded-full bg-ok text-on-brand"><Check size={20} strokeWidth={3} aria-hidden /></span>
             <h3 className="text-20 font-bold">{g.slot} 약 다 먹였어요</h3>
           </div>
-          <CardMedBox g={g} dark={false} toggleSlot={toggleSlot} saving={saving} />
+          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
           <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: g.doses, done: true })}
             className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">전체 체크 취소</button>
         </>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span className={`rounded-pill px-2.5 py-0.5 text-12 font-bold ${dark ? 'bg-mark text-mark-ink' : late ? 'bg-mark-soft text-mark-ink' : 'bg-sunk text-muted'}`}>
+            <span className={`rounded-pill px-2.5 py-0.5 text-12 font-bold ${now ? 'bg-mark text-mark-ink' : late ? 'bg-mark-soft text-mark-ink' : 'bg-sunk text-muted'}`}>
               {now ? '지금' : late ? '체크 전' : '예정'}{hm ? ` · ${hhmm(hm)}` : ''}
             </span>
-            {after && <span className={`text-12 ${dark ? 'text-brand-soft' : 'text-muted'}`}>다음 · {after.slot}{afterHm ? ` ${hhmm(afterHm)}` : ''}</span>}
+            {after && <span className="text-12 text-muted">다음 · {after.slot}{afterHm ? ` ${hhmm(afterHm)}` : ''}</span>}
           </div>
           <h3 className="text-[22px] font-extrabold leading-tight tracking-[-0.02em]">
             {now ? `${g.slot} 약 먹일 시간이에요` : late ? `${g.slot} 약, 먹였나요?` : `${g.slot} 약`}
           </h3>
-          {source && <p className={`-mb-1 break-words text-12 font-semibold ${dark ? 'text-brand-soft' : 'text-muted'}`}>{source}</p>}
-          <CardMedBox g={g} dark={dark} toggleSlot={toggleSlot} saving={saving} />
+          {source && <p className="-mb-1 break-words text-12 font-semibold text-muted">{source}</p>}
+          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
           <button type="button" disabled={saving} onClick={() => onGiven(g)}
             className={`mt-auto flex min-h-12 items-center justify-center gap-1.5 rounded-xl text-16 font-bold ${
-              dark ? 'bg-surface text-brand' : late ? 'bg-brand text-on-brand' : 'text-brand ring-1 ring-inset ring-line'}`}>
+              now || late ? 'bg-brand text-on-brand' : 'text-brand ring-1 ring-inset ring-line'}`}>
             <Check size={18} strokeWidth={3} aria-hidden />
             {!now && !late ? (multi ? '미리 다 먹였어요' : '미리 먹였어요') : multi ? '다 먹였어요' : '먹였어요'}
           </button>
@@ -415,7 +410,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
   const items = slots.map((x) => {
     const Icon = SLOT_ICON[x.slot] ?? Clock;
     const sub = x.done ? '✓ 먹였어요' : x.slot === nextSlot ? '지금' : missed.includes(x.slot) ? '체크 전' : hhmm(earliestSlotTime(x, alarmTimeOf));
-    // 지금 먹일 때(아래 카드가 진한 녹색)인 탭은 골랐을 때 같은 녹색으로 강조해요.
+    // 지금 먹일 때인 탭은 골랐을 때 진한 녹색으로 강조해요(아래 카드의 '먹였어요' 버튼과 같은 색).
     const strong = x.slot === nextSlot && !x.done;
     return {
       key: x.slot,

@@ -136,7 +136,7 @@ export function StackCarousel({ items, label, itemLabel, initialIndex = 0, rende
               className={`${tabClass} transition-colors ${on
                 ? item.strong ? 'bg-brand text-on-brand ring-2 ring-inset ring-brand-active' : 'bg-surface ring-2 ring-inset ring-brand'
                 : guide ? 'bg-sunk/70' : 'bg-surface ring-1 ring-inset ring-line'}`}>
-              {/* tab이 함수면 선택 여부를 넘겨요 — strong(진한 녹색 카드) 탭이 선택되면 글자색을 밝게 바꿔요. */}
+              {/* tab이 함수면 선택 여부를 넘겨요 — strong(지금 먹일 때) 탭이 선택되면 글자색을 밝게 바꿔요. */}
               {typeof item.tab === 'function' ? item.tab({ on }) : item.tab}
             </button>
           );
