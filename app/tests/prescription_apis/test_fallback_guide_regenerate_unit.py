@@ -22,6 +22,9 @@ class FakeRepo:
     async def get_guide(self, pid: int) -> Any:
         return self.guide
 
+    async def get_guide_for_update(self, pid: int) -> Any:
+        return self.guide
+
     async def get_medications(self, pid: int) -> list:
         return []
 

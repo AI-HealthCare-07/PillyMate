@@ -78,7 +78,7 @@ class TestFallbackGuideRegenerate(PrescriptionApiBase):
         assert res.json()["guide_content"]["status"] == "fallback"
         assert (await Guide.get(prescription_id=p.id)).guide_content == before
 
-    async def test_unexpected_error_during_regeneration_is_502_and_keeps_fallback(self):
+    async def test_unexpected_error_during_regeneration_returns_saved_fallback(self):
         def boom(*a: Any, **k: Any) -> dict:
             raise RuntimeError("예상 못 한 오류")
 
@@ -87,17 +87,93 @@ class TestFallbackGuideRegenerate(PrescriptionApiBase):
             with patch(TARGET, boom):
                 res = await client.post(f"{base}/guide", headers=headers)
             got = await client.get(f"{base}/guide", headers=headers)
-        assert res.status_code == status.HTTP_502_BAD_GATEWAY
+        assert res.status_code == status.HTTP_200_OK
+        assert res.json()["guide_content"]["status"] == "fallback"
         assert got.json()["guide_content"]["status"] == "fallback"
         assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.GUIDE_DONE
 
-    async def test_repeated_and_concurrent_requests_keep_one_guide(self):
+    async def test_unexpected_error_without_any_guide_is_still_502(self):
+        def boom(*a: Any, **k: Any) -> dict:
+            raise RuntimeError("예상 못 한 오류")
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            base = f"/api/v1/prescriptions/{p.id}"
+            await client.put(f"{base}/confirm", json=confirm_body_example(meds), headers=headers)
+            with patch(TARGET, boom):
+                res = await client.post(f"{base}/guide", headers=headers)
+        assert res.status_code == status.HTTP_502_BAD_GATEWAY
+        assert await Guide.filter(prescription_id=p.id).count() == 0
+        assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.CONFIRMED
+
+    async def test_repeated_requests_keep_one_guide(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers, p, base = await self._fallback_saved(client)
             with patch(TARGET, ok_generate_guide):
-                r = await asyncio.gather(*(client.post(f"{base}/guide", headers=headers) for _ in range(3)))
+                r = [await client.post(f"{base}/guide", headers=headers) for _ in range(3)]
             with patch(TARGET, must_not_call):
                 after = await client.post(f"{base}/guide", headers=headers)
-        assert all(x.status_code in (status.HTTP_200_OK, status.HTTP_201_CREATED) for x in r), [x.text for x in r]
+        assert [x.status_code for x in r] == [status.HTTP_201_CREATED, status.HTTP_200_OK, status.HTTP_200_OK]
         assert await Guide.filter(prescription_id=p.id).count() == 1
         assert after.status_code == status.HTTP_200_OK and after.json()["guide_content"]["status"] == "ok"
+
+
+class TestOverlappingGuideRequests(PrescriptionApiBase):
+    """LLM을 기다리는 동안 다른 요청이 먼저 저장한 경우 (#211 리뷰). generate_guide 안에서 저장해 순서를 정한다.
+
+    TestCase는 모든 요청을 트랜잭션 하나(연결 하나)로 묶어 asyncio.gather로는 실제 동시 요청을 흉내 낼 수 없다.
+    """
+
+    async def _run(self, saved_before: str | None, saved_meanwhile: str, late: str):
+        loop = asyncio.get_running_loop()
+
+        def content(state: str, who: str) -> dict:
+            return {"status": state, "summary": who}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            base = f"/api/v1/prescriptions/{p.id}"
+            await client.put(f"{base}/confirm", json=confirm_body_example(meds), headers=headers)
+            if saved_before:
+                await Guide.create(prescription_id=p.id, guide_content=content(saved_before, "처음"))
+
+            async def other_request_saves() -> None:
+                if await Guide.filter(prescription_id=p.id).exists():
+                    g = await Guide.get(prescription_id=p.id)
+                    g.guide_content = content(saved_meanwhile, "먼저")
+                    await g.save()
+                else:
+                    await Guide.create(prescription_id=p.id, guide_content=content(saved_meanwhile, "먼저"))
+
+            def slow(*a: Any, **k: Any) -> dict:
+                asyncio.run_coroutine_threadsafe(other_request_saves(), loop).result(timeout=10)
+                if late == "error":
+                    raise RuntimeError("예상 못 한 오류")
+                return content(late, "늦음")
+
+            with patch(TARGET, slow), patch("app.services.prescriptions.to_view", lambda g: g):
+                res = await client.post(f"{base}/guide", headers=headers)
+        assert await Guide.filter(prescription_id=p.id).count() == 1
+        return res, (await Guide.get(prescription_id=p.id)).guide_content
+
+    async def test_late_ok_guide_replaces_fallback_saved_first(self):
+        res, saved = await self._run(None, "fallback", "ok")
+        assert saved["summary"] == "늦음"
+        assert res.status_code == status.HTTP_201_CREATED and res.json()["guide_content"]["summary"] == "늦음"
+
+    async def test_late_fallback_returns_ok_guide_saved_first(self):
+        for before in (None, "fallback"):
+            res, saved = await self._run(before, "ok", "fallback")
+            assert saved["summary"] == "먼저"
+            assert res.status_code == status.HTTP_200_OK and res.json()["guide_content"]["summary"] == "먼저"
+
+    async def test_late_ok_guide_does_not_overwrite_ok_guide(self):
+        for before in (None, "fallback"):
+            res, saved = await self._run(before, "ok", "ok")
+            assert saved["summary"] == "먼저"
+            assert res.status_code == status.HTTP_200_OK and res.json()["guide_content"]["summary"] == "먼저"
+
+    async def test_late_error_returns_ok_guide_saved_first(self):
+        res, saved = await self._run("fallback", "ok", "error")
+        assert saved["summary"] == "먼저"
+        assert res.status_code == status.HTTP_200_OK and res.json()["guide_content"]["summary"] == "먼저"

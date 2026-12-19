@@ -389,7 +389,7 @@ class PrescriptionService:
         """(가이드, 새로 만들었는지). 이미 있으면 다시 만들지 않고 그대로 돌려준다(LLM 비용 아끼기).
 
         단, 저장된 가이드가 기본 가이드(LLM 실패 때 코드만으로 만든 status='fallback')면 다시 만든다.
-        이번에도 LLM이 실패하면 이전 기본 가이드를 그대로 두고(False), 성공하면 같은 가이드를 고쳐 쓴다(True).
+        이번에도 실패하면 저장된 가이드를 그대로 돌려주고(False), 성공하면 같은 가이드를 고쳐 쓴다(True).
         """
         p = await self._get(prescription_id, guardian_id)
         guide = await self.repo.get_guide(p.id)
@@ -411,25 +411,35 @@ class PrescriptionService:
             content = to_view(raw)
         except Exception as e:  # LLM 실패는 모듈 안에서 fallback으로 처리되므로, 여기 오는 건 예상 못 한 오류
             logger.exception("가이드 생성 실패: prescription_id=%s", p.id)
+            # 저장된 가이드(다시 만들던 기본 가이드, 기다리는 동안 다른 요청이 저장한 것)가 있으면 오류 대신 그것을 보여 준다
+            if saved := await self.repo.get_guide(p.id):
+                return guide_response(saved), False
             # 상태는 CONFIRMED 그대로 둔다 → 보호자가 같은 버튼으로 다시 시도할 수 있다
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=MSG_GUIDE_FAILED) from e
 
-        if guide is not None:  # 기본 가이드를 다시 만드는 중
-            if content.get("status") == "fallback":
-                return guide_response(guide), False  # 이번에도 LLM 실패: 이전 기본 가이드를 그대로 둔다
-            await self.repo.update_guide_content(guide, content)
-            return guide_response(guide), True
-        try:
-            async with in_transaction():
-                guide = await self.repo.create_guide(p.id, content)
-                await self.repo.update_prescription(p, {"status": PrescriptionStatus.GUIDE_DONE})
-        except IntegrityError:
-            # 버튼을 두 번 눌러 동시에 만들어진 경우: 먼저 저장된 것을 돌려준다
-            existing = await self.repo.get_guide(p.id)
-            if existing is None:
-                raise
-            return guide_response(existing), False
-        return guide_response(guide), True
+        if guide is None:
+            try:
+                async with in_transaction():
+                    guide = await self.repo.create_guide(p.id, content)
+                    await self.repo.update_prescription(p, {"status": PrescriptionStatus.GUIDE_DONE})
+                return guide_response(guide), True
+            except IntegrityError:
+                # 버튼을 두 번 눌러 동시에 만들어진 경우: 먼저 저장된 것과 견준다
+                if await self.repo.get_guide(p.id) is None:
+                    raise
+        return await self._replace_fallback(p.id, content)
+
+    async def _replace_fallback(self, prescription_id: int, content: dict) -> tuple[GuideResponse, bool]:
+        """저장된 가이드가 아직 기본 가이드이고 새 것이 정상일 때만 고쳐 쓴다. LLM을 기다리는 동안 다른 요청이 저장했을 수
+        있으므로 행을 잠그고 다시 읽는다 (늦게 끝난 요청이 정상 가이드를 덮거나 예전 기본 가이드를 돌려주지 않게)."""
+        async with in_transaction():
+            saved = await self.repo.get_guide_for_update(prescription_id)
+            if saved is None:  # 기다리는 동안 처방이 지워짐
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+            replace = is_fallback_guide(saved) and content.get("status") != "fallback"
+            if replace:
+                await self.repo.update_guide_content(saved, content)
+        return guide_response(saved), replace
 
     # ------------------------------------------------------------------ 9. 가이드 조회
     async def get_guide(self, prescription_id: int, guardian_id: int) -> GuideResponse:
