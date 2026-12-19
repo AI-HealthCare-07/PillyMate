@@ -314,6 +314,11 @@ def guide_response(guide: Guide) -> GuideResponse:
     )
 
 
+def is_fallback_guide(guide: Any) -> bool:
+    """LLM 답 없이 코드만으로 만든 기본 가이드(generate_guide status='fallback')인지. to_view가 status를 그대로 옮긴다."""
+    return isinstance(guide.guide_content, dict) and guide.guide_content.get("status") == "fallback"
+
+
 class PrescriptionService:
     def __init__(self) -> None:
         self.repo = PrescriptionRepository()
@@ -381,12 +386,17 @@ class PrescriptionService:
 
     # ------------------------------------------------------------------ 8. 가이드 생성
     async def create_guide(self, prescription_id: int, guardian_id: int) -> tuple[GuideResponse, bool]:
-        """(가이드, 새로 만들었는지). 이미 있으면 다시 만들지 않고 그대로 돌려준다(LLM 비용 아끼기)."""
+        """(가이드, 새로 만들었는지). 이미 있으면 다시 만들지 않고 그대로 돌려준다(LLM 비용 아끼기).
+
+        단, 저장된 가이드가 기본 가이드(LLM 실패 때 코드만으로 만든 status='fallback')면 다시 만든다.
+        이번에도 실패하면 저장된 가이드를 그대로 돌려주고(False), 성공하면 같은 가이드를 고쳐 쓴다(True).
+        """
         p = await self._get(prescription_id, guardian_id)
         guide = await self.repo.get_guide(p.id)
-        if guide:
+        # 저장된 가이드가 기본 가이드(LLM 실패 때 코드만으로 만든 것)면 다시 만들 수 있게 한다. 그 밖에는 그대로 돌려준다(LLM 비용 아끼기).
+        if guide and not is_fallback_guide(guide):
             return guide_response(guide), False
-        if p.status != PrescriptionStatus.CONFIRMED:
+        if guide is None and p.status != PrescriptionStatus.CONFIRMED:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_NOT_CONFIRMED)
         # 확정 때 사진 삭제가 실패해 키가 남아 있으면 다시 지운다. 가이드는 사진을 쓰지 않으므로 실패해도 그대로 만든다.
         await discard_prescription_image(p)
@@ -401,20 +411,35 @@ class PrescriptionService:
             content = to_view(raw)
         except Exception as e:  # LLM 실패는 모듈 안에서 fallback으로 처리되므로, 여기 오는 건 예상 못 한 오류
             logger.exception("가이드 생성 실패: prescription_id=%s", p.id)
+            # 저장된 가이드(다시 만들던 기본 가이드, 기다리는 동안 다른 요청이 저장한 것)가 있으면 오류 대신 그것을 보여 준다
+            if saved := await self.repo.get_guide(p.id):
+                return guide_response(saved), False
             # 상태는 CONFIRMED 그대로 둔다 → 보호자가 같은 버튼으로 다시 시도할 수 있다
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=MSG_GUIDE_FAILED) from e
 
-        try:
-            async with in_transaction():
-                guide = await self.repo.create_guide(p.id, content)
-                await self.repo.update_prescription(p, {"status": PrescriptionStatus.GUIDE_DONE})
-        except IntegrityError:
-            # 버튼을 두 번 눌러 동시에 만들어진 경우: 먼저 저장된 것을 돌려준다
-            existing = await self.repo.get_guide(p.id)
-            if existing is None:
-                raise
-            return guide_response(existing), False
-        return guide_response(guide), True
+        if guide is None:
+            try:
+                async with in_transaction():
+                    guide = await self.repo.create_guide(p.id, content)
+                    await self.repo.update_prescription(p, {"status": PrescriptionStatus.GUIDE_DONE})
+                return guide_response(guide), True
+            except IntegrityError:
+                # 버튼을 두 번 눌러 동시에 만들어진 경우: 먼저 저장된 것과 견준다
+                if await self.repo.get_guide(p.id) is None:
+                    raise
+        return await self._replace_fallback(p.id, content)
+
+    async def _replace_fallback(self, prescription_id: int, content: dict) -> tuple[GuideResponse, bool]:
+        """저장된 가이드가 아직 기본 가이드이고 새 것이 정상일 때만 고쳐 쓴다. LLM을 기다리는 동안 다른 요청이 저장했을 수
+        있으므로 행을 잠그고 다시 읽는다 (늦게 끝난 요청이 정상 가이드를 덮거나 예전 기본 가이드를 돌려주지 않게)."""
+        async with in_transaction():
+            saved = await self.repo.get_guide_for_update(prescription_id)
+            if saved is None:  # 기다리는 동안 처방이 지워짐
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+            replace = is_fallback_guide(saved) and content.get("status") != "fallback"
+            if replace:
+                await self.repo.update_guide_content(saved, content)
+        return guide_response(saved), replace
 
     # ------------------------------------------------------------------ 9. 가이드 조회
     async def get_guide(self, prescription_id: int, guardian_id: int) -> GuideResponse:
