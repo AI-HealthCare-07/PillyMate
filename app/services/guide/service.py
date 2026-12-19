@@ -68,7 +68,12 @@ from app.services.guide.permit_ingredient_index import (
     is_same_product_lookup,
 )
 from app.services.guide.permit_storage import apply_permit_storage, bag_storage_conflict_reason
-from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
+from app.services.guide.pharmacy_bag import (
+    PHARMACY_PREFIX,
+    SEPARATOR,
+    usage_form_conflict_reason,
+    with_pharmacy_references,
+)
 from app.services.guide.storage_wording import guide_sentence_storage_words, storage_printed_in_usage
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
@@ -529,6 +534,7 @@ def generate_guide(
                     m.get("pharmacy_storage_conflict")
                     or (bag_storage_conflict_reason(normalize_medication(dict(m))) if m.get("storage") else None),
                     AS_NEEDED_LIMIT_REASON if m.get("as_needed") and m.get("max_count_unsure") else None,
+                    usage_form_conflict_reason(m),  # 처방 용법이 약 모양과 다른 경로를 말함
                 )
                 if r
             )
