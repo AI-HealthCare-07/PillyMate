@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.services.drug_lookup import get_drug_index, parse_name
 from app.services.guide.storage_wording import bag_storage_words
 
 PHARMACY_PREFIX = "약국 안내(약봉투): "  # prompts.py·merge.py와 같은 머리말
@@ -141,19 +142,47 @@ _U_INGEST = re.compile(r"복용|먹|마시|씹|삼키|(?:물|음식|분유|우�
 _U_OTHER_ROUTE = re.compile(r"점안|눈에|콧구멍|코에|분무|항문|질내|삽입")  # 먹는 약에 이 경로 낱말이면 어긋남
 
 
-def _med_kind(m: dict[str, Any]) -> str | None:
+_ORAL_DOSAGE_FORMS = ("TABLET", "CAPSULE", "SYRUP", "DRY_SYRUP", "POWDER")
+# 이름에서 제형으로 읽는 '겔'은 이름 끝의 것만 ('케프겔', '디비겔0.1%겔'). '겔포스'·'알마겔정'·'겔현탁액'·'사포겔SR정'의 겔은 상표·성분 글자다
+_GEL_FORM = re.compile(r"겔(?![가-힣])(?!.*(?:정|캡슐|현탁))")
+
+
+def _permit_atc(names: list[str]) -> set[str]:
+    """같은 상표의 허가 품목(app/data/drug_permit.csv)이 가진 ATC 코드들. 이름을 찾지 못하면 빈 집합."""
+    index = get_drug_index()
+    for n in names if index else []:
+        if records := index.by_stem.get(parse_name(n).stem or ""):
+            return {r.atc_code or "" for r in records}
+    return set()
+
+
+def _med_kind(m: dict[str, Any]) -> str | None:  # noqa: C901
+    """쓰는 길: eye·patch·insert·rub·oral. 이름 글자만으로 정할 수 없으면 None (경고를 켜지 않는다, #210 리뷰)."""
     n = f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}"
-    if re.search(r"점안|안연고|눈연고", n) or m.get("dosage_form") == "EYE_DROP":
+    # 괄호 속 '겔'은 성분 이름이라 제형으로 읽지 않는다 ('겔포스현탁액(인산알루미늄겔)')
+    names = [s for k in ("name", "name_on_prescription") if (s := re.split(r"[(\[（［]", m.get(k) or "")[0].strip())]
+    brand = " ".join(names)
+    is_oral = m.get("route") == "ORAL" or m.get("dosage_form") in _ORAL_DOSAGE_FORMS
+    if re.search(r"점안|눈연고", n) or m.get("dosage_form") == "EYE_DROP":
         return "eye"
+    if "안연고" in n:  # '박트리안연고'처럼 상표 끝 글자가 겹친 피부약(ATC D)은 바르는 약이다
+        atc = _permit_atc(names)
+        return "rub" if atc and all(a.startswith("D") for a in atc) else "eye"
     if re.search(r"패취|패치|첩부|플라스타|카타플라스마", n):
         return "patch"
-    if re.search(r"질정|좌제|좌약|관장", n):
+    if re.search(r"좌제|좌약|관장", n):
         return "insert"
-    if re.search(r"크림|연고|겔|로션|외용액|스프레이|에어로솔", n):
+    if "질정" in brand:
+        # '세프프로질정'·'도네페질정'은 성분 이름 끝 글자가 겹친 먹는 정제다. OCR은 진짜 질정도 ORAL·TABLET으로 넣으므로
+        # 처방 경로로는 가릴 수 없어 허가 품목의 ATC 코드(G: 비뇨생식기)로 정하고, 찾지 못하면 판단하지 않는다
+        atc = _permit_atc(names)
+        if atc and all(a.startswith("G") for a in atc):
+            return "insert"
+        if not atc or any(a.startswith("G") or not a for a in atc):
+            return None
+    if re.search(r"크림|연고|로션|외용액|스프레이|에어로솔", n) or (_GEL_FORM.search(brand) and not is_oral):
         return "rub"
-    if m.get("route") == "ORAL" or m.get("dosage_form") in ("TABLET", "CAPSULE", "SYRUP", "POWDER", "GRANULE"):
-        return "oral"
-    return None
+    return "oral" if is_oral else None
 
 
 def usage_form_conflict_reason(m: dict[str, Any]) -> str | None:

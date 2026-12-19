@@ -194,23 +194,70 @@ def _bound(sentence: str, pos: int, anchors: list[str]) -> bool:
     return not before or any(a in before[-1] or before[-1] in a for a in anchors if a)
 
 
+# 한 문장 안에서 금기와 다른 안내가 갈리는 자리: '…먹이지 말고, '·'…진료를 받고, '. 뒤 안내의 '3일 넘게 두통이 이어지면'은 금기 기간이 아니다
+_ADVICE_END = re.compile(
+    r"지\s*(?:말고|않고|않으며|마시고|마시며|말며|않도록\s*하고)[,，]?\s*"
+    r"|(?:진료|상담|문의|병원|응급실|119)[^.,，]{0,15}고(?:[,，]\s*|\s+)"
+)
+
+
+def _advice_parts(sentence: str) -> list[tuple[int, int]]:
+    """문장을 안내 단위로 나눈 (시작, 끝) 위치. 나눌 자리가 없으면 문장 전체 하나."""
+    cuts = [0, *(m.end() for m in _ADVICE_END.finditer(sentence) if m.end() < len(sentence)), len(sentence)]
+    return list(zip(cuts, cuts[1:], strict=False))
+
+
+def _taboo_periods(sentence: str, anchors: list[str]) -> list[tuple[tuple[int, int], tuple[Any, ...]]]:
+    """LLM 문장의 기간 중 금기를 말하는 안내 안에 있고 금기 대상에 걸린 것: (그 안내의 위치, 기간)."""
+    return [
+        (part, g)
+        for g in _periods(sentence, False)
+        for part in _advice_parts(sentence)
+        if part[0] <= g[3] < part[1]
+        and g[1]
+        and TABOO_FORM.search(sentence[part[0] : part[1]])
+        and _bound(sentence, g[3], anchors)
+    ]
+
+
 def period_agrees(sentence: str, cond: str, anchors: list[str]) -> bool:
     """LLM 문장이 원문 금기의 기간을 모두 같은 길이·같은 방향·같은 기준으로 말했나. 원문 기간의 방향을 알 수 없으면 아니라고 본다."""
     want = _periods(cond, True)
     if not want or any(w[1] is None for w in want):
         return False
-    got = [g for g in _periods(sentence, False) if g[1] and _bound(sentence, g[3], anchors)]
+    got = [g for _, g in _taboo_periods(sentence, anchors)]
     return all(any(g[:2] == w[:2] and _same_stop(g[2], w[2]) for g in got) for w in want)
 
 
-def period_conflict(sentence: str, cond: str, anchors: list[str]) -> bool:
-    """같은 대상의 금기를 원문과 다른 기간(길이·방향·기준)으로 말하는 LLM 문장인가 ('끊고 14일이 지나면 먹이지 마세요' ↔ 원문 14일 이내)."""
+def _conflict_parts(sentence: str, cond: str, anchors: list[str]) -> set[tuple[int, int]]:
+    """같은 대상의 금기를 원문과 다른 기간(길이·방향·기준)으로 말하는 안내의 위치 ('끊고 14일이 지나면 먹이지 마세요' ↔ 원문 14일 이내)."""
     want = [w for w in _periods(cond, True) if w[1]]
-    if not want or not TABOO_FORM.search(sentence):
-        return False
-    got = [g for g in _periods(sentence, False) if g[1] and _bound(sentence, g[3], anchors)]
-    # 길이나 방향이 원문의 어느 기간과도 맞지 않을 때만 모순으로 본다 (끊은 약만 다른 문장은 원문에 없는 다른 안내일 뿐 반대 뜻은 아니다)
-    return any(not any(g[:2] == w[:2] for w in want) for g in got)
+    if not want:
+        return set()
+    # 길이나 방향이 원문의 어느 기간과도 맞지 않을 때만 모순으로 본다 (끊은 약만 다른 문장은 원문에 없는 다른 안내일 뿐 반대 뜻은 아니다).
+    # 대상 이름도 '끊다'도 없는 안내('…, 이 약은 3일 넘게 먹이지 마세요')의 기간은 그 금기의 기간이 아니다
+    return {
+        (a, b)
+        for (a, b), g in _taboo_periods(sentence, anchors)
+        if not any(g[:2] == w[:2] for w in want)
+        and (any(x and x in sentence[a:b] for x in anchors) or _STOP_WORD.search(sentence[a:b]))
+    }
+
+
+def period_conflict(sentence: str, cond: str, anchors: list[str]) -> bool:
+    return bool(_conflict_parts(sentence, cond, anchors))
+
+
+def _without_conflict(sentence: str, timed: list[tuple[str, list[str]]]) -> str:
+    """원문 기간과 모순되는 금기만 뺀 문장. 다른 안내가 섞여 있으면 그 안내는 남긴다 (#210 리뷰)."""
+    bad = {p for c, a in timed for p in _conflict_parts(sentence, c, a)}
+    if not bad:
+        return sentence
+    parts = _advice_parts(sentence)
+    # 다른 금기가 '거나'로 묶였거나('…지났거나 녹내장이 있으면'), 모순되는 금기가 문장 끝이라 떼면 앞말이 끝나지 않으면 그대로 둔다
+    if any("거나" in sentence[a:b] for a, b in bad) or (parts[-1] in bad and len(bad) < len(parts)):
+        return sentence
+    return "".join(sentence[a:b] for a, b in parts if (a, b) not in bad)
 
 
 def period_anchors(row: dict[str, Any]) -> list[str]:
@@ -221,11 +268,11 @@ def period_anchors(row: dict[str, Any]) -> list[str]:
 
 
 def drop_period_conflicts(caution: str, rows: list[dict[str, Any]]) -> str:
-    """코드가 원문 기간 금기를 붙일 때, 같은 금기를 다른 기간으로 말한 LLM 문장은 뺀다 (원문 문장과 모순되는 안내가 함께 남지 않게)."""
+    """코드가 원문 기간 금기를 붙일 때, 같은 금기를 다른 기간으로 말한 LLM 안내는 뺀다 (원문 문장과 모순되는 안내가 함께 남지 않게)."""
     timed = [(r["condition"], period_anchors(r)) for r in rows if PERIOD.search(r.get("condition") or "")]
     if not FIX_PERIOD or not timed:
         return caution
-    return " ".join(s for s in sentences(caution) if not any(period_conflict(s, c, a) for c, a in timed))
+    return " ".join(x for s in sentences(caution) if (x := _without_conflict(s, timed)))
 
 
 _OLD_ITEM_SPLIT = re.compile(r"(?:^|\s)\d+\)\s")
