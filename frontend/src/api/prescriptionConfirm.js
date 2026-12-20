@@ -151,8 +151,8 @@ const FORM_BY_NAME = [
   [/연고/, 'OINTMENT', 'EXTERNAL'],
   [/크림/, 'CREAM', 'EXTERNAL'],
   // 바르거나 뿌리거나 들이마시는 약 — 서버 제형 목록에 없어서 기타(ETC)예요. '외용액'이 아래 '액'(시럽)보다 먼저 와야 해요.
-  // ocr/ocr_result_formatter.py의 EXTERNAL_ETC_PATTERN과 같은 낱말이에요. 겔포스(먹는 위장약)는 빼요.
-  [/로션|겔(?!포스)|스프레이|분무|흡입|흠입|네뷸|할러|레스[풀플]|점이|이용액|귀약|외용|가글/, 'ETC', 'EXTERNAL'],
+  // ocr/ocr_result_formatter.py의 EXTERNAL_ETC_PATTERN과 같은 낱말이에요. '겔'은 아래 먹는 약 낱말 뒤에서 봐요.
+  [/로션|스프레이|분무|흡입|흠입|네뷸|할러|레스[풀플]|점이|이용액|귀약|외용|가글/, 'ETC', 'EXTERNAL'],
   [/건조\s*시럽|건조\s*현탁/, 'DRY_SYRUP', 'ORAL'],
   // 가루약은 시럽보다 먼저 봐요 — '메이액트세립'의 '액'을 시럽으로 읽지 않게요.
   // '어린이타이레놀산', '비오플250산(…)/1포'처럼 주 이름이 '산'으로 끝나면 가루약이에요(OCR의 POWDER 규칙과 같아요).
@@ -160,6 +160,8 @@ const FORM_BY_NAME = [
   [/시럽|현탁|액/, 'SYRUP', 'ORAL'],
   [/캡슐/, 'CAPSULE', 'ORAL'],
   [/정제|정(?![가-힣])/, 'TABLET', 'ORAL'],
+  // 바르는 겔. 먹는 약 낱말(현탁·시럽·정 등)이 없을 때만이에요: 포타겔현탁액(설사약)·알마겔현탁액(위장약)은 먹는 약이에요.
+  [/겔(?!포스)/, 'ETC', 'EXTERNAL'],
 ];
 const FORM_BY_UNIT = { mL: 'SYRUP', 포: 'POWDER', 정: 'TABLET', 캡슐: 'CAPSULE' };
 
@@ -204,7 +206,17 @@ export function withDoseUnit(doseText, unit) {
  */
 const TOPICAL_FORMS = new Set(['OINTMENT', 'CREAM']);
 const TOPICAL_NAME = /연고|크림|로션|겔(?!포스)|외용액|바르는/; // 겔포스(먹는 위장약)는 빼요
-export const isTopical = (card) => TOPICAL_FORMS.has(card.dosageForm) || TOPICAL_NAME.test(card.name ?? '');
+// 먹는 약이면 이름의 '겔'을 보지 않아요: 포타겔현탁액(설사약)·알마겔현탁액(위장약)이 '바르는 약'이 되던 문제.
+// 경로·제형을 모르는 곳(홈·알림의 약은 이름만 있어요)도 이름에 먹는 약 낱말이 있으면 먹는 약으로 봐요 (FORM_BY_NAME과 같은 낱말).
+const ORAL_FORMS = new Set(['SYRUP', 'DRY_SYRUP', 'POWDER', 'TABLET', 'CAPSULE']);
+const ORAL_NAME = /시럽|현탁|캡슐|가루|과립|세립|츄어블|정제|정(?![가-힣])/;
+export const isTopical = (card) => {
+  if (TOPICAL_FORMS.has(card.dosageForm)) return true;
+  const name = card.name ?? '';
+  if (card.route === 'ORAL' || ORAL_FORMS.has(card.dosageForm)) return false;
+  if (card.route !== 'EXTERNAL' && ORAL_NAME.test(name)) return false;
+  return TOPICAL_NAME.test(name);
+};
 export const TOPICAL_DOSE_DEFAULT = '적당량(얇게)';
 
 /** 카드에 단위가 없을 때 쓸 단위 — OCR 단위가 먼저, 없으면 약 이름·제형으로 짐작해요. */

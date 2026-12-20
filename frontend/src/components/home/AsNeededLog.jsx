@@ -32,7 +32,7 @@ function elapsedText(minutes) {
 const USED_FORMS = new Set(['OINTMENT', 'CREAM', 'EYE_DROP', 'SUPPOSITORY']);
 const USED_NAME = /패치|파스|좌약|좌제|점안|안약|점이|귀약|흡입|스프레이|네뷸/;
 const isUsedMed = (m) =>
-  m.route === 'EXTERNAL' || USED_FORMS.has(m.dosage_form) || USED_NAME.test(m.name ?? '') || isTopical({ name: m.name, dosageForm: m.dosage_form });
+  m.route === 'EXTERNAL' || USED_FORMS.has(m.dosage_form) || USED_NAME.test(m.name ?? '') || isTopical({ name: m.name, dosageForm: m.dosage_form, route: m.route });
 
 const VERB = {
   take: { done: '먹였어요', ask: '먹였나요?', since: '먹인', notYet: '아직 안 먹였어요' },
