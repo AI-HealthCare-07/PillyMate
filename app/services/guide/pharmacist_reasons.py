@@ -115,6 +115,14 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] = (
         "함께 처방된 약 같이 먹여도 되는지",
         "검수 문서",
     ),
+    # 다른 약과 성분이 겹치는데 LLM이 이유를 쓰지 않았을 때 코드가 넣는 이유 (llm_answer_fixes.DUPLICATE_REASON, #206 리뷰)
+    (
+        re.compile(r"^(?:함께 처방된 약과 같은 성분이 들어 있어요|같은 성분 약 함께 처방$)"),
+        "combination",
+        NEEDS_CHECK,
+        "같은 성분 약 함께 처방",
+        "처방",
+    ),
     (re.compile(r"식약처 DUR에? ?(?P<l>\S+) 미만 연령 금기"), "age", CONFIRMED, "{l} 미만 연령 금기(DUR)", "DUR"),
     (re.compile(r"허가사항상 (?P<l>\S+) (?P<op>미만|이하)"), "age", CONFIRMED, "{l} {op} 연령 금기(허가)", "허가정보"),
     (
@@ -165,6 +173,7 @@ _SHORT_DETAIL = {
     "함께 처방된 약 금기(DUR)": "병용 금기(DUR)",
     "함께 처방된 약 조건 확인(DUR)": "병용 조건(DUR)",
     "함께 처방된 약 같이 먹여도 되는지": "함께 먹는 약",
+    "같은 성분 약 함께 처방": "같은 성분 약",
 }
 SEP_GROUP = " / "
 GUIDE_LLM_FAILED_REASON = "자동 설명을 만들지 못했어요"  # chat.bot.GUIDE_LLM_FAILED_REASON과 같은 글자
