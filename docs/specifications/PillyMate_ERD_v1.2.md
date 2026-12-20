@@ -1,5 +1,7 @@
 # PillyMate 1차 MVP ERD 설계서 v1.2
 
+작성: thgPwls98
+
 - **기준 문서:** `PillyMate_API_명세서_v1.0.md` (2026-11-24 제출본). 제출본 이후 추가된 API는 코드(`app/apis/v1/`) 기준
 - **기준 코드:** `main` `d867dbd` (PR #98로 dev를 합친 것, `dev` `0c4d605`와 코드 같음) — 모델 `app/models/`, 마이그레이션 `app/core/db/migrations/models/` 0~8번 (v1.2 변경은 5절)
 - **반영 코드:** OCR 모듈 `run_ocr()` (`feat/ocr` 브랜치 `7d495da`, 샘플 사진 30장 실측) — 변경 내용은 5절 참고
@@ -57,6 +59,7 @@ erDiagram
         date prescription_date "처방전 교부일 / 약봉투 조제일자, NULL"
         varchar(100) hospital_name "NULL"
         varchar(50) diagnosis_extracted "질병분류기호 쉼표 연결(참고용), NULL"
+        boolean diagnosis_codes_checked "보호자가 기호를 확인했는지, 기본 false"
         varchar(200) diagnosis_user_input "CHECK(확정/가이드완료 시 NOT NULL & 비공백)"
         text symptom_notes "NULL"
         varchar(512) image_storage_key "저장소 키(처방 확정 후 NULL)"
@@ -168,6 +171,7 @@ erDiagram
 | `prescription_date` | `DATE` | - | Y | 처방일. 처방전은 교부일, 약봉투는 처방일이 없어 **조제일자(약 받은 날)**를 OCR이 이 칸에 넣어 줌 (`ocr/ocr_result_formatter.py`). 복약 알림·복약 체크의 복용 시작일로도 씀. 둘 다 없으면 `NULL` |
 | `hospital_name` | `VARCHAR(100)` | - | Y | 병원명 |
 | `diagnosis_extracted` | `VARCHAR(50)` | - | Y | OCR 추출 질병분류기호 (참고용, 병명 대체 불가). 여러 개면 쉼표로 연결 (예: `J00,J209`). 약봉투는 항상 `NULL` |
+| `diagnosis_codes_checked` | `BOOLEAN` | `DEFAULT FALSE` | N | 보호자가 확인 화면에서 기호가 이번 처방과 맞다고('맞아요') 골랐는지. '달라요'면 `false`. `false`면 가이드·챗봇이 기호를 쓰지 않음 |
 | `diagnosis_user_input` | `VARCHAR(200)` | `CHECK` | Y | 보호자 입력 병명 (`CONFIRMED`, `GUIDE_DONE` 시 필수·비공백) |
 | `symptom_notes` | `TEXT` | - | Y | 증상·특이사항 |
 | `image_storage_key` | `VARCHAR(512)` | - | Y | 원본 사진 저장 키. 저장소는 `STORAGE_BACKEND`로 정함(`local` 기본 / `s3`). **처방 확정(7번) 직후** 사진을 지우고 `NULL`로 바꿈 (`app/services/prescription_image.py`) |

@@ -1,44 +1,47 @@
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Pill, Plus, ScanLine, Trash2 } from 'lucide-react';
+import { ChevronRight, Pill, Plus, ScanLine, Trash2 } from 'lucide-react';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { useLastOpen } from '../components/ui/usePresence.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
-import { Panel, Segmented, Switch, Tag } from '../components/ui/misc.jsx';
+import { Panel, Segmented, Tag } from '../components/ui/misc.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { GenderMark } from '../components/child/gender.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
-import { alarmSlots, dateParts, fromKey, groupBySlot, hhmm, shiftDays, todayKey, useRecords, useToday } from '../state/records.jsx';
-import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
+import { dateParts, todayKey, useRecords, useToday } from '../state/records.jsx';
+import { MedicationCalendar } from '../components/records/MedicationCalendar.jsx';
 import { forgetPrescriptionDrafts, startGuideFor } from './fe2Draft.js';
-import { DayDoseNotices, SlotDoses, defaultOpenSlots } from './doseSlots.jsx';
-import { MedicationRequestList } from './medicationRequest.jsx';
-
-/** 그 날짜가 들어 있는 주의 일요일 */
-const weekStart = (key) => shiftDays(key, -fromKey(key).getDay());
+import { GuidesPanel } from './guides.jsx';
+import { MedicationRequestList, requestableDays } from './medicationRequest.jsx';
 
 const TABS = [
-  { value: 'meds', label: '복약기록' },
-  { value: 'health', label: '건강기록' },
+  { value: 'meds', label: '복약' },
+  { value: 'guides', label: '가이드' },
+  { value: 'health', label: '건강' },
 ];
-// 어린이집 투약(보낸 투약의뢰서)은 주보호자에게만 보여요.
-const OWNER_TABS = [...TABS, { value: 'daycare', label: '어린이집 투약' }];
+// 어린이집 투약(투약의뢰서 작성·목록)은 주보호자에게만 보여요.
+const OWNER_TABS = [...TABS, { value: 'daycare', label: '어린이집' }];
 
-/** S-07 기록 — 고른 아이의 복약기록(달력)과 건강기록(병원 방문 로그)을 탭으로 나눠 보여요. */
+/** S-07 기록 — 고른 아이의 복약기록(달력), 가이드, 건강기록(병원 방문 로그), 어린이집 투약을 탭으로 나눠 보여요. */
 export function HistoryScreen({ go, onTab }) {
   const { child } = useSelectedChild();
-  // 탭은 주소(?tab=health·?tab=daycare)에 남겨서, 가이드를 보고 뒤로 와도 보던 탭이 그대로 열려요.
+  // 탭은 주소(?tab=guides·?tab=health·?tab=daycare)에 남겨서, 가이드를 보고 뒤로 와도 보던 탭이 그대로 열려요.
   const [params, setParams] = useSearchParams();
-  const isOwner = child?.role !== 'CAREGIVER';
+  const isOwner = child?.role === 'OWNER';
   const tabs = isOwner ? OWNER_TABS : TABS;
   // 부보호자가 ?tab=daycare로 들어오면 복약기록을 보여요.
   const asked = params.get('tab');
   const tab = tabs.some((t) => t.value === asked) ? asked : 'meds';
-  const setTab = (next) => setParams(next === 'meds' ? {} : { tab: next }, { replace: true });
+  const { reloadServer } = useRecords();
+  const setTab = (next) => {
+    setParams(next === 'meds' ? {} : { tab: next }, { replace: true });
+    // 다른 기기에서 만든 가이드도 보이게, 가이드 탭을 열 때 서버 기록을 다시 받아요(같은 주소라 저절로 받지 않아요).
+    if (next === 'guides') reloadServer();
+  };
 
   return (
-    <AppShell tab="history" onTab={onTab} width="wide" header={
+    <AppShell tab="history" onTab={onTab} width="record" header={
         <Header
           title={
             child ? (
@@ -52,50 +55,44 @@ export function HistoryScreen({ go, onTab }) {
           }
         />
       }>
-      <Body className="gap-5 pt-1 lg:gap-8">
-        <div className="lg:max-w-[480px]">
-          <Segmented label="기록 종류" value={tab} onChange={setTab} options={tabs} />
-        </div>
+      <Body className="gap-5 !pb-5 pt-1 lg:gap-8 lg:!pb-10">
+        <Segmented label="기록 종류" value={tab} onChange={setTab} options={tabs} />
+        {/* 아이를 바꾸면 달력 월과 열린 복약 기록 팝오버를 초기화해요. */}
+        {child && tab === 'meds' && <MedicationCalendar key={child.id} childId={child.id} />}
+        {child && tab === 'guides' && <GuidesPanel key={child.id} child={child} go={go} />}
         {/* 아이를 바꾸면 건강기록을 새로 그려요 — 직접 입력하던 병원 기록 폼의 값이 다른 아이에게 넘어가지 않게요. */}
-        {child && (tab === 'meds' ? <MedCalendar childId={child.id} /> : tab === 'daycare' ? <MedicationRequestList key={child.id} childId={child.id} /> : <HealthLog key={child.id} childId={child.id} go={go} />)}
+        {child && tab === 'health' && <HealthLog key={child.id} childId={child.id} go={go} />}
+        {isOwner && tab === 'daycare' && <DaycarePanel key={child.id} childId={child.id} go={go} />}
       </Body>
     </AppShell>
   );
 }
 
-/* ───────────────────────── 복약기록: 달력 ───────────────────────── */
+function DaycarePanel({ childId, go }) {
+  const records = useRecords();
+  const today = useToday();
+  // 투약의뢰서는 주보호자만 써요. 오늘이 아니어도 처방 복용 기간 안에 정해진 때에 아직 안 먹인 약이 있는 날이 있으면 만들 수 있어요.
+  const canRequest = requestableDays(records, childId, today).length > 0;
 
-const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-
-/** 하루 상태 — 모두 먹임 / 일부 / 빼먹음 / 앞으로 / 기록 없음 / 없음 */
-function dayStatus(doses, date, today) {
-  if (!doses.length) return 'none';
-  const n = doses.filter((d) => d.given).length;
-  if (n === doses.length) return 'done';
-  // 오늘은 하루가 끝나지 않았으니 '빼먹었어요'로 보지 않아요. 일부라도 먹였으면 '일부 먹였어요', 아직 없으면 '먹일 예정'.
-  if (date >= today) return n ? 'inprogress' : 'upcoming';
-  // 지난날인데 체크도 취소도 한 적이 없으면 못 먹인 게 아니라 '기록 없음'이에요.
-  if (!doses.some((d) => d.recorded)) return 'unknown';
-  return n ? 'partial' : 'missed';
+  return (
+    <div className="flex flex-col gap-4">
+      {/* 투약의뢰서 만들기 — 어린이집에 약을 맡길 때. 나이와 상관없이, 정해진 때에 아직 안 먹인 약이 있는 날이 있을 때만(필요할 때 먹는 약만 있으면 맡길 약이 없어요). 주보호자만 */}
+      {canRequest ? (
+        <Button onClick={() => go('medication-request')}>투약의뢰서 만들기</Button>
+      ) : records.serverError ? (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-14 text-danger">복약 기록을 불러오지 못했어요.</p>
+          <Button variant="secondary" className="h-11" onClick={records.reloadServer}>다시 불러오기</Button>
+        </div>
+      ) : !records.serverLoaded ? (
+        <p role="status" className="text-14 text-muted">복약 기록을 불러오고 있어요.</p>
+      ) : (
+        <p className="text-14 text-muted">정해진 때에 먹일 약이 남아 있을 때 만들 수 있어요.</p>
+      )}
+      <MedicationRequestList childId={childId} />
+    </div>
+  );
 }
-
-const DOT = {
-  done: 'bg-ok',
-  partial: 'bg-warn',
-  // 오늘 일부 먹임 — 반만 채운 동그라미(지난 날 '일부 빼먹었어요'와 구분)
-  inprogress: 'border-[1.5px] border-brand bg-[linear-gradient(90deg,#34482E_50%,transparent_50%)]',
-  missed: 'bg-danger',
-  upcoming: 'border-[1.5px] border-brand bg-surface',
-  unknown: 'bg-edge',
-};
-const LEGEND = [
-  ['done', '다 먹였어요'],
-  ['partial', '일부 빼먹었어요'],
-  ['inprogress', '일부 먹였어요(오늘)'],
-  ['missed', '못 먹였어요'],
-  ['upcoming', '먹일 예정'],
-  ['unknown', '기록 없음'],
-];
 
 const DOC_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
 
@@ -108,167 +105,17 @@ export function uploadedLabel(iso) {
 /** 건강기록 카드 꼬리표 — 확인 전이면 상태, 아니면 어떤 문서로 만든 기록인지 */
 const visitTag = (v) => (v.status ? v.status : v.source === 'ocr' ? `${DOC_NAME[v.sourceType] ?? '처방전'} 자동 기록` : '직접 기록');
 
-function MedCalendar({ childId }) {
-  const { dosesOn, toggleSlot } = useRecords();
-  // 자정이 지나면 '오늘'이 바뀌어요.
-  const today = useToday();
-  const [selected, setSelected] = useState(today);
-  // 한 주(일~토)씩 보여요. 화살표로 넘기면 같은 요일이 선택돼요.
-  const thisWeek = weekStart(today);
-  const [week, setWeek] = useState(thisWeek);
-  const cells = Array.from({ length: 7 }, (_, i) => shiftDays(week, i));
-  const move = (delta) => {
-    setWeek((w) => shiftDays(w, delta * 7));
-    setSelected((d) => shiftDays(d, delta * 7));
-  };
-  const goToday = () => {
-    setWeek(thisWeek);
-    setSelected(today);
-  };
-
-  // 이번 주 요약: 오늘까지 먹일 횟수 중 먹인 횟수
-  // 먹는 때 단위로 세요(아침에 약 3개를 먹어도 1번).
-  const weekDoses = cells.filter((d) => d <= today).flatMap((d) => groupBySlot(dosesOn(childId, d)));
-  const givenCount = weekDoses.filter((g) => g.done).length;
-  const a = dateParts(cells[0]);
-  const b = dateParts(cells[6]);
-  const range = `${a.month}월 ${a.day}일 – ${b.month === a.month ? '' : `${b.month}월 `}${b.day}일`;
-  const yearLabel = b.year !== dateParts(today).year ? `${b.year}년 ` : '';
-
-  const sel = dateParts(selected);
-  const selDoses = dosesOn(childId, selected);
-  const selSlots = groupBySlot(selDoses);
-  const future = selected > today;
-  // 처음 펼칠 시간대 — 그날 상태에 맞게(다 먹인 때는 접고, 일부만 먹인 때는 펼쳐요).
-  const openSlots = defaultOpenSlots(selSlots, { past: selected < today, future });
-  const courseNames = [...new Set(selDoses.map((d) => `${d.course.title}, ${d.course.hospital}`))];
-
-  return (
-    <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-x-10">
-      <div className="flex flex-col gap-3 lg:sticky lg:top-6">
-      <Panel className="flex flex-col gap-2 px-2 pb-4 pt-2 min-[390px]:px-3">
-        <div className="flex items-center justify-between gap-1">
-          <button type="button" onClick={() => move(-1)} aria-label="이전 주" className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink">
-            <ChevronLeft size={20} aria-hidden />
-          </button>
-          <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-1">
-            <h2 className="text-16 font-bold tabular-nums min-[390px]:text-17" aria-live="polite">{yearLabel}{range}</h2>
-            {week !== thisWeek && (
-              <button type="button" onClick={goToday} className="inline-flex h-11 items-center rounded-md px-2.5 text-13 font-semibold text-brand hover:bg-brand-soft">
-                오늘
-              </button>
-            )}
-          </div>
-          <button type="button" onClick={() => move(1)} aria-label="다음 주" className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink">
-            <ChevronRight size={20} aria-hidden />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-7 text-center" role="grid" aria-label={`${range} 복약 달력`}>
-          {WEEK.map((w, i) => (
-            <span key={w} className={`pb-2 text-12 font-semibold ${i === 0 ? 'text-danger' : 'text-muted'}`}>{w}</span>
-          ))}
-          {cells.map((date) => {
-            const status = dayStatus(dosesOn(childId, date), date, today);
-            const on = date === selected;
-            const isToday = date === today;
-            const { month, day } = dateParts(date);
-            return (
-              <button
-                key={date}
-                type="button"
-                onClick={() => setSelected(date)}
-                aria-pressed={on}
-                aria-label={`${month}월 ${day}일${isToday ? ', 오늘' : ''}${status !== 'none' ? `, ${LEGEND.find(([k]) => k === status)[1]}` : ''}`}
-                className={`flex h-[60px] flex-col items-center justify-center gap-1.5 rounded-lg transition-colors ${on ? 'bg-brand-soft' : 'hover:bg-paper'}`}
-              >
-                <span
-                  className={`flex size-8 items-center justify-center rounded-full text-15 tabular-nums ${
-                    isToday ? 'bg-ink font-bold text-on-brand' : on ? 'font-bold text-brand' : 'font-medium'
-                  }`}
-                >
-                  {day}
-                </span>
-                <span className={`size-1.5 rounded-full ${DOT[status] ?? ''}`} aria-hidden />
-              </button>
-            );
-          })}
-        </div>
-
-        <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-line px-2 pt-3">
-          {LEGEND.map(([k, label]) => (
-            <li key={k} className="flex items-center gap-1.5 text-12 text-muted">
-              <span className={`size-2 rounded-full ${DOT[k]}`} aria-hidden />{label}
-            </li>
-          ))}
-        </ul>
-      </Panel>
-
-      {weekDoses.length > 0 && (
-        <p className="px-1 text-14 text-muted lg:px-0">
-          {week === thisWeek ? '이번 주' : '이 주에'} 먹일 약 <span className="font-semibold text-ink">{weekDoses.length}번</span> 중{' '}
-          <span className="font-semibold text-brand">{givenCount}번</span> 먹였어요.
-        </p>
-      )}
-      </div>
-
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-col gap-0.5 px-1 lg:px-0">
-          <h3 className="text-18 font-bold lg:text-22">{sel.month}월 {sel.day}일 ({sel.weekday}){selected === today && ' · 오늘'}</h3>
-          {courseNames.length > 0 && <p className="text-13 text-muted">{courseNames.join(' / ')}</p>}
-        </div>
-        <DayDoseNotices doses={selDoses} className="px-1 lg:px-0" />
-        {selDoses.length ? (
-          <Panel as="ul" aria-label="이 날 먹일 약">
-            {selSlots.map((g, j) => {
-              // 지난 때인데 체크 기록이 하나도 없으면 '안 먹였어요' 대신 '기록 없음'으로 읽어 줘요.
-              const unrecorded = !future && !g.done && !g.doses.some((d) => d.recorded) && selected < today;
-              return (
-                <li key={`${childId}|${selected}|${g.slot}`} className={j ? 'border-t border-line' : ''}>
-                  <SlotDoses
-                    group={g}
-                    defaultOpen={openSlots.has(g.slot)}
-                    future={future}
-                    unrecorded={unrecorded}
-                    rowClass="px-4 py-2.5 lg:px-5"
-                    onToggle={(ds, done) => toggleSlot({ doses: ds, done })}
-                    renderDoses={(ds, { dim }) => (
-                      <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
-                        {ds.map((d) => (
-                          <li key={d.key} className={`flex items-baseline justify-between gap-2 ${!future && (dim || d.given) ? 'text-faint' : ''}`}>
-                            <span className="min-w-0 text-15 font-medium">{d.name}</span>
-                            <span className={`shrink-0 text-13 ${!future && (dim || d.given) ? '' : 'text-muted'}`}>{d.dose}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  />
-                </li>
-              );
-            })}
-          </Panel>
-        ) : (
-          <Panel className="px-4 py-8 text-center text-15 text-muted">이 날은 먹일 약이 없어요.</Panel>
-        )}
-        {!future && selDoses.length > 0 && <p className="px-1 text-13 text-muted lg:px-0">먹는 때를 누르면 그때 먹을 약을 한 번에 고쳐요. 처방이 여러 건이면 처방마다 따로 체크할 수 있어요.</p>}
-      </section>
-    </div>
-  );
-}
-
 /* ───────────────────────── 건강기록: 병원 방문 로그 ───────────────────────── */
 
 function HealthLog({ childId, go }) {
   const { visitsOf, addVisit, removeVisit } = useRecords();
   const [adding, setAdding] = useState(false);
-  // 알림 시각을 바꾸는 처방(건강기록) — 가이드가 없어도 알림을 바꿀 수 있어요.
-  const [editingAlarm, setEditingAlarm] = useState(null);
   // 지울지 묻는 중인 서버 처방 기록. 지우면 되돌릴 수 없어서 한 번 더 물어요.
   const [deleting, setDeleting] = useState(null);
   const list = visitsOf(childId);
 
   return (
-    <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-x-10">
+    <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-x-8">
       <div className="flex flex-col gap-4 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1">
       <div className="flex items-start gap-3 rounded-xl bg-sunk px-4 py-3.5">
         <ScanLine size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-brand" aria-hidden />
@@ -341,7 +188,7 @@ function HealthLog({ childId, go }) {
                     <p className="text-13 text-faint">처방받은 약 없음</p>
                   )}
                   {v.note && <p className="text-14 text-muted">{v.note}</p>}
-                  {v.prescriptionId && !v.status && <PrescriptionCare visit={v} go={go} onEditTimes={setEditingAlarm} />}
+                  {v.prescriptionId && !v.status && <MakeGuide visit={v} go={go} />}
                   <VisitActions
                     visit={v}
                     onConfirm={() => {
@@ -357,65 +204,30 @@ function HealthLog({ childId, go }) {
       </ol>
       </div>
       <DeletePrescriptionDialog visit={deleting} onClose={() => setDeleting(null)} />
-      <AlarmTimeModal
-        open={Boolean(editingAlarm)}
-        onClose={() => setEditingAlarm(null)}
-        visitId={editingAlarm?.visitId}
-        slots={editingAlarm?.slots ?? []}
-        title={editingAlarm?.title}
-      />
     </div>
   );
 }
 
 /**
- * 확정한 서버 처방의 가이드·알림 — 가이드가 있으면 '가이드 보기', 없으면 '가이드 만들기'(실제 처방 번호로 서버 가이드 생성).
- * 복약 알림은 가이드와 상관없이 켜고 끄고 시각을 바꿀 수 있어요(기존 알림 API, 서버 저장). 복용이 끝난 처방은 알림을 숨겨요.
+ * 확정했지만 아직 가이드가 없는 서버 처방 — '가이드 만들기'(실제 처방 번호로 서버 가이드 생성).
+ * 만든 가이드와 복약 알림은 가이드 탭에서 봐요. 가이드가 없는 처방의 알림은 MY > 복약 알림에서 바꿔요.
  */
-function PrescriptionCare({ visit: v, go, onEditTimes }) {
-  const { guidesOf, courseOf, courseStatus, isAlarmOn, setAlarm, alarmTimeOf } = useRecords();
-  const guide = guidesOf(v.childId).find((g) => g.visitId === v.id);
-  const course = courseOf(v.id);
-  const { ended } = courseStatus(v.id, v.date);
-  const slots = course ? alarmSlots(course.schedule) : [];
-  const on = isAlarmOn(v.id);
+function MakeGuide({ visit: v, go }) {
+  const { guidesOf } = useRecords();
+  if (guidesOf(v.childId).some((g) => g.visitId === v.id)) return null;
   return (
-    <div className="flex flex-col gap-2 rounded-lg bg-paper px-3 py-2">
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 text-13 text-muted">{guide ? '복약 가이드가 있어요' : '아직 복약 가이드가 없어요'}</span>
-        {guide ? (
-          <button type="button" onClick={() => go('guide', { guideId: guide.id })} className="-my-1.5 inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-14 font-semibold text-brand hover:underline">
-            가이드 보기
-          </button>
-        ) : (
-          <button type="button" onClick={() => startGuideFor({ prescriptionId: v.prescriptionId, childId: v.childId }, go)} className="-my-1.5 inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-14 font-semibold text-terra-ink hover:underline">
-            가이드 만들기
-          </button>
-        )}
-      </div>
-      {slots.length > 0 && !ended && (
-        <div className="flex items-center gap-2 border-t border-line pt-2">
-          <span className="min-w-0 flex-1 text-13 text-muted">
-            복약 알림 {on ? '켜짐' : '꺼짐'}
-            <span className="ml-1 tabular-nums">{slots.map((slot) => hhmm(alarmTimeOf(v.id, slot))).join(' · ')}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => onEditTimes({ visitId: v.id, slots, title: `${v.title} · ${v.hospital}` })}
-            className="-my-1.5 inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-13 font-semibold text-brand hover:underline"
-          >
-            시간
-          </button>
-          <Switch checked={on} onChange={(next) => setAlarm(v.id, next)} aria-label={`${v.title} 복약 알림`} />
-        </div>
-      )}
+    <div className="flex items-center gap-2 rounded-lg bg-paper px-3 py-2">
+      <span className="min-w-0 flex-1 text-13 text-muted">아직 복약 가이드가 없어요</span>
+      <button type="button" onClick={() => startGuideFor({ prescriptionId: v.prescriptionId, childId: v.childId }, go)} className="-my-1.5 inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-14 font-semibold text-terra-ink hover:underline">
+        가이드 만들기
+      </button>
     </div>
   );
 }
 
 /**
  * 건강기록 카드 아래 버튼.
- * - 확인 전 처방: 처방 확인하기 (복약 가이드는 가이드 탭에서 봐요)
+ * - 확인 전 처방: 처방 확인하기 (복약 가이드는 기록의 가이드 탭에서 봐요)
  * - 서버에 올린 처방: 지우기 (서버에서 지워요)
  * - 직접 남긴 기록: 지우기 (이번 방문에서만 있는 기록이라 바로 지워요).
  */

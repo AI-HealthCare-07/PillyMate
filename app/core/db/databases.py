@@ -14,6 +14,7 @@ TORTOISE_APP_MODELS = [
     "app.models.push_tokens",
     "app.models.medication_alarms",
     "app.models.medication_dose_logs",
+    "app.models.medication_as_needed_logs",
     "app.models.child_shares",
     "app.models.child_consents",
     "app.models.medication_requests",

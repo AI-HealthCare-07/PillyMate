@@ -1,5 +1,7 @@
 # 회원가입 이메일 인증 + 약관 동의 기록 설계
 
+작성: thgPwls98
+
 - 날짜: 2026-12-09
 - 브랜치: `feat/signup-email-duplicate-check`
 - 담당: thgPwls98

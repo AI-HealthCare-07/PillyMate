@@ -7,6 +7,8 @@ import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.j
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { RxPaper } from '../components/rx/RxPaper.jsx';
+import { ConsentRequiredCard, isConsentBlocked } from '../components/child/ConsentRequired.jsx';
+import { ChildSwitchSheet } from '../components/child/ChildSwitchSheet.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import {
   getUploadSourceType, getUploadTypeDraft, getUploadTypeDrafts, saveUploadSourceType, saveUploadTypeDraft, setPrescriptionDraft,
@@ -40,11 +42,18 @@ const PHOTO_RETENTION = '사진은 처방을 확인하면 바로 지워요. 확�
  */
 export function UploadScreen(props) {
   const { childId } = useSelectedChild();
-  return <UploadForm key={childId ?? 'none'} {...props} />;
+  // 아이를 바꾸면 폼을 새로 그려서, 고르는 창은 폼 밖에 둬요.
+  const [switching, setSwitching] = useState(false);
+  return (
+    <>
+      <UploadForm key={childId ?? 'none'} {...props} onSwitchChild={() => setSwitching(true)} />
+      <ChildSwitchSheet open={switching} onClose={() => setSwitching(false)} go={props.go} />
+    </>
+  );
 }
 
-function UploadForm({ go, back, onTab }) {
-  // 처방은 항상 아이 화면에서 고른 아이의 약으로 올려요. 바꾸려면 아이 화면에서 다시 골라요.
+function UploadForm({ go, back, onTab, onSwitchChild }) {
+  // 처방은 항상 지금 고른 아이의 약으로 올려요. '아이 바꾸기'를 누르면 이 화면에서 바로 바꿔요.
   const { childId: child, child: childInfo } = useSelectedChild();
   const [sourceType, setSourceTypeState] = useState(() => getUploadSourceType(child));
   // 종류별 작성 값 { PRESCRIPTION: { disease, note, file, previewUrl, registeredPrescriptionId }, PILL_BAG: … }
@@ -86,19 +95,9 @@ function UploadForm({ go, back, onTab }) {
   // 읽는 중 화면에는 아이 번호와 종류만 넘기고, 사진·병명·특이사항은 그 화면이 작성 값에서 꺼내요.
   const read = () => go('reading', { childId: child, sourceType });
   // 동의가 없으면(건강정보 동의 철회, 법정대리인 확인 인증번호 미입력, 만 14세 이상 아이 본인 동의 없음) 새 처방을 올릴 수 없어요. 서버도 403으로 막아요.
-  const consent = childInfo?.consent;
-  const consentBlock = consent && !consent.can_register_prescription
-    ? !consent.health_agreed
-      ? `${childInfo.name}의 건강정보 처리 동의를 철회해서 처방을 올릴 수 없어요. 아이 정보 편집의 '동의 관리'에서 다시 동의해 주세요.`
-      : consent.guardian_confirm_required
-        ? `가입한 이메일로 받은 인증번호를 입력해야 ${childInfo.name}의 처방을 올릴 수 있어요. 아이 정보 편집의 '동의 관리'에서 입력하거나 다시 받아 주세요.`
-        : `${childInfo.name}는(은) 만 14세 이상이라 아이 본인의 동의가 필요해요. 아이 정보 편집의 '동의 관리'에서 '아이 동의 받기'를 눌러 주세요.`
-    : '';
+  const consentBlocked = isConsentBlocked(childInfo);
   const startReading = () => {
-    if (consentBlock) {
-      setError(consentBlock);
-      return;
-    }
+    if (consentBlocked) return;
     if (!file || !previewUrl) {
       setError(`${sourceLabel(sourceType)} 사진을 먼저 선택해 주세요.`);
       return;
@@ -118,7 +117,7 @@ function UploadForm({ go, back, onTab }) {
     setRereadAsk(false);
     go('confirm', { prescriptionId: current.registeredPrescriptionId });
   };
-  const readButton = <Button className="w-full" onClick={startReading}>처방 내용 읽기</Button>;
+  const readButton = <Button className="w-full" disabled={consentBlocked} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>;
   return (
     <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
       <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:grid-rows-[auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-12 lg:gap-y-7 lg:pt-6 xl:gap-x-16">
@@ -136,23 +135,14 @@ function UploadForm({ go, back, onTab }) {
                   </p>
                 )}
               </div>
-              <button type="button" onClick={() => go('children')} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-3 text-14 font-semibold text-brand hover:bg-paper">
+              <button type="button" aria-haspopup="dialog" onClick={onSwitchChild} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-3 text-14 font-semibold text-brand hover:bg-paper">
                 아이 바꾸기
               </button>
             </Panel>
           ) : (
-            <Button variant="secondary" className="w-full" onClick={() => go('children')}>아이 먼저 고르기</Button>
+            <Button variant="secondary" className="w-full" onClick={onSwitchChild}>아이 먼저 고르기</Button>
           )}
-          {consentBlock && (
-            <div role="alert" className="flex flex-col gap-2 rounded-lg border border-mark/30 bg-mark-soft px-4 py-3 text-14 text-mark-ink">
-              <p className="font-medium">{consentBlock}</p>
-              {childInfo.role === 'OWNER' && (
-                <button type="button" onClick={() => go('child-edit', { childId: child })} className="inline-flex min-h-11 items-center self-start rounded-md text-14 font-semibold underline">
-                  동의 관리로 가기
-                </button>
-              )}
-            </div>
-          )}
+          {consentBlocked && <ConsentRequiredCard child={childInfo} go={go} />}
         </div>
         <div className="flex flex-col gap-2.5 lg:col-start-2">
           <SectionLabel>어떤 사진인가요?</SectionLabel>
@@ -287,6 +277,8 @@ export function ReadingScreen({ go, back, onTab }) {
   const { state } = useLocation();
   const childId = state?.childId ?? null;
   const sourceType = state?.sourceType ?? 'PRESCRIPTION';
+  const { childList } = useSelectedChild();
+  const consentBlocked = isConsentBlocked(childList.find((c) => c.id === childId));
   const [attempt, setAttempt] = useState(0);
   const [retakeMessage, setRetakeMessage] = useState('');
   const [failure, setFailure] = useState('');
@@ -304,6 +296,8 @@ export function ReadingScreen({ go, back, onTab }) {
     const current = getUploadTypeDraft(childId, sourceType);
     if (!childId || !current.file) { go('upload', undefined, { replace: true }); return undefined; }
     if (startedAttempt.current === attempt) return undefined;
+    // 동의가 빠진 아이의 사진은 보내지 않아요. 이미 보낸 요청은 멈추지 않아요.
+    if (consentBlocked) { go('upload', undefined, { replace: true }); return undefined; }
     startedAttempt.current = attempt;
     // 취소하면 브라우저 요청을 멈춰요(abort). 서버가 이미 받은 요청은 계속 처리될 수 있어서, 그 결과는 '확인 전' 기록으로 남아요.
     const controller = new AbortController();
@@ -325,7 +319,7 @@ export function ReadingScreen({ go, back, onTab }) {
         else setFailure(error.message);
       });
     return undefined;
-  }, [go, attempt, childId, sourceType]);
+  }, [go, attempt, childId, sourceType, consentBlocked]);
 
   const retakeWith = useCallback((file) => {
     // 다시 고른 사진을 그 아이·그 종류의 작성 값에 넣어요(처방 올리기로 돌아가도 새 사진이 보여요).
