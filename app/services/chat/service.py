@@ -54,7 +54,10 @@ class ChatService:
     async def get_reference_passages(self, current: Prescription) -> list[Passage]:
         """RAG에 쓸 지금 처방 관련 공공 원문 문단 (질병분류기호·진단명·약). 파일 읽기는 스레드에서."""
         await current.fetch_related("medications")
-        codes = [c.strip() for c in (current.diagnosis_extracted or "").split(",") if c.strip()]
+        # 보호자가 확인 화면에서 맞다고 확인한 기호만 쓴다 (가이드와 같은 규칙, prescriptions.codes_for_guide).
+        # 확인하지 않았으면 보호자가 적은 병명(diagnosis_user_input)으로만 원문을 찾는다
+        raw = current.diagnosis_extracted if current.diagnosis_codes_checked else None
+        codes = [c.strip() for c in (raw or "").split(",") if c.strip()]
         on = current.prescription_date or dt.date.today()
         age_months = age_months_on(current.child.birth_date, on) if current.child.birth_date else None
         meds = [
