@@ -14,6 +14,7 @@ import { confirmPrescription, toConfirmItem, withConfirmedMeds } from '../api/pr
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
 import { suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
+import { readToken } from '../api/authSession.js';
 // 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
 import {
   clearConfirmEdits, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, setPrescriptionDraft,
@@ -556,6 +557,9 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   useEffect(() => {
     if (!editing) return undefined;
     const warn = (e) => {
+      // 로그인이 만료돼 로그인 화면으로 보낼 때(토큰을 지운 뒤)는 '나가시겠어요?' 창을 띄우지 않아요.
+      // 창에서 취소하면 만료 안내 없이 다음 요청에서 튕기고 고친 내용도 사라졌어요 (#215 리뷰)
+      if (!readToken()) return;
       e.preventDefault();
       e.returnValue = '';
     };
