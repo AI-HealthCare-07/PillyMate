@@ -13,7 +13,7 @@ import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceO
 import { confirmPrescription, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
-import { suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
+import { OFFICIAL_NAME_SOURCE, suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
 // 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
 import {
   clearConfirmEdits, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, setPrescriptionDraft,
@@ -600,7 +600,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
 
   // 가이드를 못 만드는 이유는 알림창 대신 버튼 바로 위에 보여요. 앱 안 브라우저처럼 알림창이 안 뜨는 곳에서도 보이게요.
   const fail = (message) => setFormError(message);
-  const showCodesQuestion = () => codesQuestionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const showCodesQuestion = () => {
+    codesQuestionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    codesQuestionRef.current?.querySelector('button')?.focus({ preventScroll: true });
+  };
   const make = async ({ skipOverlapCheck = false } = {}) => {
     if (saving || savingRef.current) return;
     setFormError('');
@@ -739,6 +742,13 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       <button type="button" onClick={showPendingName} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold underline hover:bg-mark">확인하기</button>
     </p>
   );
+  // 맞아요/달라요를 안 골라 버튼이 꺼진 이유를 버튼 위에 보여요. 질문은 약 목록보다 위라 놓치기 쉬워요 (#207 리뷰)
+  const codesNote = codesUnanswered && (
+    <p role="status" className="flex items-center justify-between gap-3 rounded-lg border border-mark bg-mark-soft py-1 pl-3.5 pr-1 text-14 text-mark-ink">
+      <span className="min-w-0 py-1.5">처방전에 적힌 병이 맞는지 아직 고르지 않았어요.</span>
+      <button type="button" onClick={showCodesQuestion} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold underline hover:bg-mark">확인하기</button>
+    </p>
+  );
   const errorNote = formError && (
     <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-3 text-14 text-danger">{formError}</p>
   );
@@ -747,6 +757,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       <>
         {errorNote && <div className="lg:hidden">{errorNote}</div>}
         {nameNote && <div className="lg:hidden">{nameNote}</div>}
+        {codesNote && <div className="lg:hidden">{codesNote}</div>}
         <Button className="w-full" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
         <Button variant="secondary" className="w-full" onClick={retake} disabled={saving}>다시 찍기</Button>
       </>
@@ -840,6 +851,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
                   <SelectChip selected={codesAnswer === 'match'} onClick={() => answerCodes('match')}>맞아요</SelectChip>
                   <SelectChip selected={codesAnswer === 'differ'} onClick={() => answerCodes('differ')}>달라요</SelectChip>
                 </div>
+                {suggestion.officialSource && <p className="text-12 text-muted">{OFFICIAL_NAME_SOURCE}</p>}
               </div>
             )}
 
@@ -872,6 +884,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
 
             {errorNote && <div className="hidden lg:block">{errorNote}</div>}
             {nameNote && <div className="hidden lg:block">{nameNote}</div>}
+            {codesNote && <div className="hidden lg:block">{codesNote}</div>}
             <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
               <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
               <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
