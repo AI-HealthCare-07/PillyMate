@@ -26,7 +26,7 @@ const sourceLabel = (value) => SOURCE_TYPES.find((t) => t.value === value)?.labe
 
 /**
  * 찍기 전 가리기 안내 (REQ-REC-001, NFR-SEC-007). 처방전에는 이름·주민등록번호, 약봉투에는 이름이 적혀 있어요.
- * 가려도 읽기는 그대로예요: 서버는 이름·주민번호가 없으면 그 확인(처방전·약봉투 이름 비교, 생년월일 비교)만 건너뛰어요.
+ * 가려도 읽기는 그대로예요: 이름·주민등록번호는 약을 읽는 데 쓰지 않아요.
  * 보관 기간은 app/services/prescription_image.py와 같아요(확정하면 바로 삭제, 확정하지 않으면 7일 뒤 삭제).
  */
 const maskTarget = (value) => (value === 'PILL_BAG' ? '아이 이름을' : '아이 이름과 주민등록번호를');
