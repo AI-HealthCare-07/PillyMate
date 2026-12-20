@@ -420,10 +420,16 @@ def _pharmacist_reason(check: dict[str, Any] | None) -> str | None:
     예) "처방전과 약봉투 용량이 달라요; 자동 설명을 만들지 못했어요" → "처방전과 약봉투 용량이 달라요"
         "자동 설명을 만들지 못했어요" → "약사에게 확인해 주세요"
     """
+    from app.services.guide.view import split_source_note
+
     check = check or {}
     if not check.get("needed"):
         return None
-    parts = [r.strip() for r in (check.get("reason") or "").split(";")]
+    # 식약처 허가 원문 요약이라는 이유는 확인할 문제가 아니라 출처라서, 화면(view.build_how_to)처럼 빼고 남는 이유만 말한다
+    reason, source_note = split_source_note(check.get("reason"))
+    if source_note and not reason:
+        return None
+    parts = [r.strip() for r in (reason or "").split(";")]
     return "; ".join(r for r in parts if r and r != GUIDE_LLM_FAILED_REASON) or PHARMACIST_CHECK_DEFAULT
 
 
