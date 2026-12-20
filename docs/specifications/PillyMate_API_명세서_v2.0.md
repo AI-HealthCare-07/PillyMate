@@ -522,11 +522,12 @@ image: (파일, jpg·png, 10MB 이하)
 - `diagnosis_extracted`는 처방전의 질병분류기호(여러 개면 쉼표로 이음)이며 **참고용**입니다. 기호 그대로를 병명으로 보여 주지 않습니다.
 - `diagnosis_codes`: `diagnosis_extracted`의 기호마다 병명입니다. 처음 나온 순서이고 같은 기호는 한 번만 나옵니다. 기호가 없으면(약봉투로 올린 처방 포함) `[]`입니다. 5·7번 응답에도 같은 칸이 있습니다.
   - `code`: 다듬은 기호(대문자, 영문·숫자만)
-  - `easy_name`: 보호자용 쉬운 병명. 확인 화면 병명 칸(`diagnosis_user_input`)에 **미리 채우는 값**입니다. 모르면 `null`이고, 그때는 칸을 비워 둡니다. 기호가 여럿이면 `null`이 아닌 이름을 순서대로 `, `로 잇고 같은 이름은 한 번만 씁니다(예: `감기(급성 비인두염), 급성 기관지염`). `diagnosis_user_input`에 이미 값이 있으면(처방 올리기에서 적은 병명, 확정한 처방) 그 값을 그대로 두고 채우지 않습니다.
-  - `official_name`: 공식 병명(건강보험심사평가원 상병마스터 대표 병명). 병명 칸에 미리 채우지 않습니다. 지금 확인 화면은 보호자에게 보여 주지 않습니다(진료받을 때 들은 병명만 확인하면 되므로). 화면에 보여 줄 때는 아래 출처를 함께 적습니다. 코드표에 없는 기호도 위 기호로 찾으면 줍니다(예: `S8000` → `S800` 무릎의 타박상).
+  - `easy_name`: 보호자용 쉬운 병명. 확인 화면 병명 칸(`diagnosis_user_input`)은 처방 올리기에서 적은 병명(확정한 처방은 확정한 병명)이 있으면 그 값, 없으면 이 쉬운 병명으로 미리 채웁니다. 대신 보호자가 '맞아요/달라요' 중 하나를 골라야 확정할 수 있습니다(아래 `diagnosis_codes_checked`). '달라요'를 고르면 미리 채운 병명을 지웁니다. 모르면 `null`이고 아래 `official_name`으로 채웁니다.
+  - `official_name`: 공식 병명(건강보험심사평가원 상병마스터 대표 병명). 확인 화면은 쉬운 병명이 없는 기호일 때 병명 칸을 미리 채우고 확인 질문('처방전에 적힌 병(…)이 이번 처방과 맞나요?')에 씁니다. 화면에 보여 줄 때는 아래 출처를 함께 적습니다. 코드표에 없는 기호도 위 기호로 찾으면 줍니다(예: `S8000` → `S800` 무릎의 타박상).
   - `official_name_code`: 공식 병명을 가져온 기호. 코드표에 그대로 있으면 `code`와 같습니다. **`code`와 다르면 위 분류의 이름**이라 정확한 병명이 아니니, 보여 줄 때는 "S800(위 분류) 무릎의 타박상"처럼 밝혀 주세요. 공식 병명이 없으면 `null`.
   - `known`: `true` 코드표에 있는 기호 / `false` 코드표에 없음(OCR 오독일 수 있음) / `null` 서버가 코드표를 읽지 못해 알 수 없음
   - 출처: 건강보험심사평가원 상병마스터(공공데이터포털, 공공누리 제1유형). 쉬운 병명은 PillyMate가 붙인 이름입니다(`app/data/kcd_easy_names.json`).
+- `diagnosis_codes_checked`: 보호자가 7번 확정 때 기호가 맞다고('맞아요') 골랐으면 `true`. '달라요'를 골랐거나, 확정 전이거나, 기호가 없으면 `false`. 5·7번 응답에도 같은 칸이 있습니다.
 - `image_url`은 아래를 모두 만족할 때만 주고, 아니면 `null`입니다.
   - 상태가 `OCR_DONE` (확정하면 원본 사진을 지우므로)
   - `created_at`으로부터 7일이 지나지 않음
@@ -547,6 +548,7 @@ image: (파일, jpg·png, 10MB 이하)
   "prescription_date": "2026-11-19",
   "hospital_name": "행복소아과의원",
   "diagnosis_user_input": "목감기, 접촉성 피부염",
+  "diagnosis_codes_checked": true,
   "symptom_notes": "밤에 기침이 심함",
   "medications": [
     { "medication_id": 41, "name": "타이레놀현탁액", "dose_per_time": 5.0, "unit": "mL",
@@ -566,6 +568,7 @@ image: (파일, jpg·png, 10MB 이하)
 | 필드 | 규칙 |
 | --- | --- |
 | `diagnosis_user_input` | 필수, 200자 이하. 없거나 공백이면 `400` |
+| `diagnosis_codes_checked` | 처방에 질병분류기호(`diagnosis_codes`)가 있으면 **필수**: 보호자가 이번 처방과 맞다고('맞아요') 골랐으면 `true`, 다르다고('달라요') 골랐으면 `false`. 비우면 `422` `"처방전에 적힌 병이 이번 처방과 맞는지 골라 주세요."`. 기호가 없으면 비워도 됩니다. **`true`일 때만** 가이드(질환군·병마다 다른 위험 신호·질병관리청 원문·덧붙임 질문)와 챗봇 원문 검색이 기호를 씁니다. `false`면 `diagnosis_user_input` 병명만 씁니다. 기호가 없는 처방은 `true`를 보내도 `false`로 저장합니다 |
 | `prescription_date` | `null`이면 기존 값을 그대로 둠 |
 | `hospital_name` | 100자 이하. `null`이나 빈 문자열이면 기존 값을 그대로 둠 |
 | `symptom_notes` | `null`이면 기존 값을 그대로 둠 |
@@ -606,6 +609,7 @@ image: (파일, jpg·png, 10MB 이하)
 6. 이 처방에 없는 `medication_id`, 중복 ID → `422`
 7. 허가정보에 없는 `item_seq` → `422`
 8. 이름 확인이 안 된 약 → `422`
+9. 질병분류기호가 있는데 `diagnosis_codes_checked`를 비움 → `422`
 
 **저장**
 
@@ -685,7 +689,7 @@ image: (파일, jpg·png, 10MB 이하)
 
 ### 9. `GET /prescriptions/{prescription_id}/guide` 가이드 조회
 
-응답 `200`은 8번과 같은 형식입니다. 예전 화면 형식으로 저장된 가이드는 `detail`로 지금 형식(`fe-6`)을 다시 만들어 돌려줍니다(LLM을 다시 부르지 않고 DB도 바꾸지 않음).
+응답 `200`은 8번과 같은 형식입니다. 예전 화면 형식으로 저장된 가이드는 `detail`로 지금 형식(`fe-7`)을 다시 만들어 돌려줍니다(LLM을 다시 부르지 않고 DB도 바꾸지 않음).
 
 에러: `401`, `404` 처방전 없음 또는 `"아직 만든 가이드가 없어요."`
 
@@ -725,13 +729,13 @@ image: (파일, jpg·png, 10MB 이하)
 
 에러: `401`, `404` 없거나 남의 처방, `409` 확정 전 처방 (`"처방을 먼저 확정해 주세요."`), `422` 날짜 형식
 
-### `guide_content` 형식 (`schema_version: "fe-6"`)
+### `guide_content` 형식 (`schema_version: "fe-7"`)
 
 가이드 모듈 결과(v0.3)를 화면이 바로 읽는 형식으로 바꾼 것입니다(`app/services/guide/view.py`). 형식을 바꾸면 `schema_version`을 올립니다.
 
 | 키 | 타입 | 내용 |
 | --- | --- | --- |
-| `schema_version` | 문자열 | `"fe-6"` (fe-4: `ageNotes`·`careAccess`·`careLinks` 추가, fe-5: `checklist`(오늘 체크리스트) 뺌, fe-6: 청소년 가이드 약 카드(`howTo`)도 본인 말투, 모양은 같음) |
+| `schema_version` | 문자열 | `"fe-7"` (fe-4: `ageNotes`·`careAccess`·`careLinks` 추가, fe-5: `checklist`(오늘 체크리스트) 뺌, fe-6: 청소년 가이드 약 카드(`howTo`)도 본인 말투, 모양은 같음, fe-7: 약 카드 `sourceNote` 추가) |
 | `status` | 문자열 | `ok`(LLM 사용) · `fallback`(LLM 실패, 기본 가이드) |
 | `title` | 문자열 | 병명(`diagnosis_user_input`) |
 | `summary` | 문자열 | 이번 처방 요약 |
@@ -756,6 +760,7 @@ image: (파일, jpg·png, 10MB 이하)
 | `name`, `how`, `note` | 예전 화면용 (약 이름, 목적+먹이는 법, 주의·약사 확인) |
 | `dose`, `perDay`, `days`, `timing`, `asNeeded` | 약별 복용법 표 |
 | `purpose`, `steps`, `cautions`, `sideEffects`, `storage`, `pharmacistCheck`, `form`, `route` | 약 카드 자세히 보기 |
+| `sourceNote` | 출처 안내. 검수 문서가 없어 식약처 허가 원문 요약으로 설명한 약이면 `"식약처 허가 문서를 쉽게 풀어 쓴 내용이에요."`, 아니면 `null`. 이 이유는 `pharmacistCheck`(경고)에서 빼고 여기로 옮깁니다. 알레르기·연령 금기 같은 다른 이유는 `pharmacistCheck`에 그대로 남습니다. `detail`의 `pharmacist_check`는 바꾸지 않습니다 |
 
 **`detail` (가이드 모듈 v0.3 결과)의 주요 키**: `schema_version`(`"0.3"`), `prescription_id`, `generated_at`, `status`, `child`(`age_text`·`age_months`·`age_band`·`weight_kg`·`allergies`), `diagnosis_label`, `disease_group`, `symptom_notes`, `summary`, `focus_points`, `medications`, `with_this_medicine`, `home_care`, `warning_signs`(`go_to_er`·`see_doctor`), `age_notes`, `care_access`, `care_links`, `basis`, `verification`, `disclaimer`, `sources` (예전에 저장된 가이드에는 `today_checklist`가 남아 있을 수 있지만 화면 형식에는 쓰지 않음)
 
@@ -1007,10 +1012,10 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 인자 | 서버가 넘기는 값 |
 | --- | --- |
 | `child` | `{birth_date, weight_kg, allergies}` (이름은 넘기지 않음. 나이는 모듈이 처방일 기준으로 계산) |
-| `prescription` | `{prescription_id, prescription_date, hospital_name, diagnosis_user_input, symptom_notes, source_type, diagnosis_extracted}` (`source_type`·`diagnosis_extracted`는 생성 근거 표시용, LLM에 보내지 않음) |
+| `prescription` | `{prescription_id, prescription_date, hospital_name, diagnosis_user_input, symptom_notes, source_type, diagnosis_extracted, diagnosis_extracted_unchecked}` (`diagnosis_extracted`는 보호자가 확인한 기호만, 확인하지 않았으면 `null`이고 기호는 `diagnosis_extracted_unchecked`에 있음. 둘 다 LLM에 보내지 않음. 생성 근거에는 둘 중 있는 값을 보여 줌) |
 | `medications` | 확정된 약 목록. 약마다 `medication_id`, `name`, `name_on_prescription`, `insurance_code`(조회용, 위 7번 규칙), `item_seq`, `picked_ingredient`, 용법·용량 필드, `route`, `dosage_form`, 약봉투 약국 안내 |
 
-- 반환값은 6절 `detail` 형식이고, 서버가 `to_view()`로 `fe-6` 형식으로 바꿔 저장합니다.
+- 반환값은 6절 `detail` 형식이고, 서버가 `to_view()`로 `fe-7` 형식으로 바꿔 저장합니다.
 - LLM은 Claude Haiku이고 호출당 25초 제한입니다. 호출이 실패하거나 답 형식이 틀리면(약 목록이 처방과 다름 포함) 1번 더 시도하고, 그래도 안 되면 기본 가이드(`status: "fallback"`)를 만듭니다. SDK 자체 재시도는 끕니다(`max_retries=0`).
 - LLM 키는 환경변수 `ANTHROPIC_API_KEY`입니다.
 
@@ -1181,7 +1186,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 7 | 에러 | | `422` 중복 `medication_id`, 없는 `item_seq`, 이름 미확인 추가 |
 | 7 | 응답 | "6번과 같은 형식" | 약 항목 형식이 다름 (13절 1번) |
 | 7 | `max_daily_count` | 필요시 약이면 필수(400) | 서버는 검사하지 않음 (13절 6번) |
-| 8 | `guide_content` | 최상위 키 5개 고정 | `fe-6` 화면 형식 + `detail`(원래 결과) |
+| 8 | `guide_content` | 최상위 키 5개 고정 | `fe-7` 화면 형식 + `detail`(원래 결과) |
 | 8 | 처리 순서 | 가이드 저장 후 사진 삭제 | 생성 전에 남은 사진을 지움 (보통 확정 때 이미 지워짐) |
 | 5, 6, 7 | 응답 | 질병분류기호는 `diagnosis_extracted` 문자열만 | `diagnosis_codes`(기호마다 쉬운 병명·공식 병명·이름을 가져온 기호·`known`) 추가. 21번 응답도 6번 형식이라 함께 받음 |
 | 10 | 목록 | | `source_type` 추가 |

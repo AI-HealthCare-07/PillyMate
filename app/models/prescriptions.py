@@ -40,6 +40,10 @@ class Prescription(models.Model):
     diagnosis_extracted = fields.CharField(
         max_length=50, null=True, description="OCR 질병분류기호 쉼표 연결 (참고용). 약봉투는 항상 NULL"
     )
+    diagnosis_codes_checked = fields.BooleanField(
+        default=False,
+        description="보호자가 확인 화면에서 처방전 질병분류기호가 맞다고 확인했는지. false면 가이드·챗봇이 기호를 쓰지 않는다",
+    )
     diagnosis_user_input = fields.CharField(
         max_length=200, null=True, description="보호자 입력 병명. CONFIRMED/GUIDE_DONE 시 필수·비공백"
     )

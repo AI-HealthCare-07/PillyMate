@@ -124,6 +124,7 @@ async def get_prescription_detail(prescription: Prescription, include_image: boo
         hospital_name=prescription.hospital_name,
         diagnosis_extracted=prescription.diagnosis_extracted,
         diagnosis_codes=diagnosis_codes_response(prescription.diagnosis_extracted),
+        diagnosis_codes_checked=prescription.diagnosis_codes_checked,
         diagnosis_user_input=prescription.diagnosis_user_input,
         symptom_notes=prescription.symptom_notes,
         image_url=await retained_image_url_of(prescription) if include_image else None,

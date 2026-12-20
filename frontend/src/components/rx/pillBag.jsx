@@ -121,14 +121,18 @@ export function PillBagPanel({ prescriptionId, canAttach, summary, blocked, onBu
       {busy ? (
         <p role="status" className="text-14 font-medium text-brand">약봉투를 읽고 있어요. 최대 30초쯤 걸려요.</p>
       ) : (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => cameraInput.current?.click()}>
-            <Camera size={18} className="mr-1.5" aria-hidden />약봉투 찍기
-          </Button>
-          <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => fileInput.current?.click()}>
-            <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범에서 고르기
-          </Button>
-        </div>
+        <>
+          {/* 찍기 전 가리기 안내 (처방 올리기 upload.jsx와 같은 뜻). 이 사진은 저장하지 않아 보관 기간 문구는 없어요 (#208 리뷰) */}
+          <p className="text-14 font-medium text-ink">찍기 전에 아이 이름을 가려 주세요.</p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => cameraInput.current?.click()}>
+              <Camera size={18} className="mr-1.5" aria-hidden />약봉투 찍기
+            </Button>
+            <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => fileInput.current?.click()}>
+              <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범에서 고르기
+            </Button>
+          </div>
+        </>
       )}
       {blocked && !busy && <p className="text-13 text-muted">고치던 약 카드를 먼저 저장하면 약봉투를 더할 수 있어요.</p>}
       {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
