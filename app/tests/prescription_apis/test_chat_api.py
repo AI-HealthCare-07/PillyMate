@@ -192,7 +192,7 @@ class TestChatApi(PrescriptionApiBase):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers, base = await self.make_guide(client)
             await Prescription.filter(id=int(base.rsplit("/", 1)[1])).update(
-                diagnosis_extracted="J01", diagnosis_user_input="부비동염"
+                diagnosis_extracted="J01", diagnosis_user_input="부비동염", diagnosis_codes_checked=True
             )
             with patch("app.services.chat.bot.default_call_llm", recording_llm):
                 res = await client.post(f"{base}/chat", json={"message": "코 세척은 어떻게 해요?"}, headers=headers)

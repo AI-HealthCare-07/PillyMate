@@ -8,14 +8,18 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { hasValidToken, readToken, guardianIdOf } from './api/authSession.js';
 import { syncPushSubscription } from './api/webPush.js';
 import { LoginScreen } from './screens/auth.jsx';
-import { ChildAddScreen, ChildEditScreen, ChildListScreen } from './screens/children.jsx';
+import { ChildAddScreen, ChildEditScreen } from './screens/children.jsx';
 import { ReadingScreen, UploadScreen } from './screens/upload.jsx';
 import { ConfirmScreen } from './screens/confirm.jsx';
+import { getPrescriptionDraft } from './screens/fe2Draft.js';
+import { PrescriptionConsentGate } from './components/child/ConsentRequired.jsx';
 import { GuideErrorScreen, GuideLoadingScreen, GuideScreen } from './screens/guide.jsx';
 import { HistoryScreen } from './screens/history.jsx';
-import { GuidesScreen } from './screens/guides.jsx';
 import { ChatScreen } from './screens/chat.jsx';
 import { HomeScreen } from './screens/home.jsx';
+import { MyScreen } from './screens/my.jsx';
+import { MyAlarmsScreen } from './screens/myAlarms.jsx';
+import { MyPrivacyScreen } from './screens/myPrivacy.jsx';
 import { WithdrawScreen } from './screens/withdraw.jsx';
 import {
   MedicationRequestResultScreen, MedicationRequestScreen, MedicationRequestSentScreen, MedicationRequestTeacherScreen,
@@ -33,21 +37,36 @@ import { RecordsProvider } from './state/records.jsx';
  * 방문 기록을 바꿔치기해서, 뒤로가기를 눌렀을 때 그 화면으로 다시 돌아가지 않게 해요.
  */
 
+/** 동의가 빠진 아이의 '확인 전' 처방은 확정 화면 대신 필요한 동의를 안내해요. */
+function GatedConfirmScreen(props) {
+  const { state } = useLocation();
+  const prescriptionId = state?.prescriptionId ?? getPrescriptionDraft()?.prescriptionId;
+  return (
+    <PrescriptionConsentGate prescriptionId={prescriptionId} {...props}>
+      <ConfirmScreen {...props} />
+    </PrescriptionConsentGate>
+  );
+}
+
 export const ROUTES = {
   login: { path: '/login', Screen: LoginScreen },
   home: { path: '/home', Screen: HomeScreen },
+  my: { path: '/my', Screen: MyScreen },
+  'my-alarms': { path: '/my/alarms', Screen: MyAlarmsScreen },
+  'my-privacy': { path: '/my/privacy', Screen: MyPrivacyScreen },
   share: { path: '/share', Screen: ShareScreen },
-  children: { path: '/children', Screen: ChildListScreen },
+  // 예전 아이 목록 주소 — 아이 관리는 MY에서 해요.
+  children: { path: '/children', Screen: () => <Navigate to="/my" replace /> },
   'child-add': { path: '/children/new', Screen: ChildAddScreen },
   'child-edit': { path: '/children/edit', Screen: ChildEditScreen },
   upload: { path: '/upload', Screen: UploadScreen },
   reading: { path: '/upload/reading', Screen: ReadingScreen },
-  confirm: { path: '/prescriptions/confirm', Screen: ConfirmScreen },
+  confirm: { path: '/prescriptions/confirm', Screen: GatedConfirmScreen },
   'guide-loading': { path: '/guide/loading', Screen: GuideLoadingScreen },
   guide: { path: '/guide', Screen: GuideScreen },
   'guide-error': { path: '/guide/error', Screen: GuideErrorScreen },
   history: { path: '/history', Screen: HistoryScreen },
-  guides: { path: '/guides', Screen: GuidesScreen },
+  guides: { path: '/guides', Screen: () => <Navigate to="/history?tab=guides" replace /> },
   chat: { path: '/chat', Screen: ChatScreen },
   withdraw: { path: '/account/withdraw', Screen: WithdrawScreen },
   'medication-request': { path: '/medication-request', Screen: MedicationRequestScreen },

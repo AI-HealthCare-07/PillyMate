@@ -172,9 +172,11 @@ export function draftFieldsFromRegistration(data) {
       hospital: data.hospital_name ?? '병원 이름을 읽지 못했어요',
       // 약봉투는 처방일 대신 조제일자(약 받은 날)가 와요. 못 읽었으면 null이라 확인 화면에서 직접 고르게 해요.
       date: data.prescription_date ?? null,
-      // 질병분류기호(J00 등)는 참고용이라 병명으로 바로 쓰지 않아요. 확인 화면에서 서버가 붙인 쉬운 병명으로 제안해요.
+      // 질병분류기호(J00 등)는 참고용이라 병명으로 바로 쓰지 않아요. 확인 화면에서 쉬운 병명을 버튼으로만 보여 줘요.
       disease: data.diagnosis_user_input || '',
       diagnosisCodeNames: diagnosisCodeNamesOf(data),
+      // 보호자가 확인 화면에서 기호가 맞다고 확인했는지 (다시 고칠 때 체크 상태로 시작해요)
+      diagnosisCodesChecked: Boolean(data.diagnosis_codes_checked),
     },
     ocrMeds: data.medications.map(toConfirmMed),
   };

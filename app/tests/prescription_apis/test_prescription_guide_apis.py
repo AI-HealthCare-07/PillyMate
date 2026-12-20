@@ -324,9 +324,31 @@ class TestGuideApi(PrescriptionApiBase):
         assert basis["diagnosis_codes"] == ["J00", "J209"]
         assert basis["cross_check"]["done"] is False
 
+    async def test_confirm_saves_whether_guardian_checked_codes(self):
+        """기호가 있는 처방은 맞아요(true)/달라요(false) 답을 저장하고 상세로 돌려준다. 답이 없으면 422."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)  # 시드 처방: J00,J209
+            base = f"/api/v1/prescriptions/{p.id}"
+            body = confirm_body_example(meds)
+            unanswered = await client.put(
+                f"{base}/confirm",
+                json={k: v for k, v in body.items() if k != "diagnosis_codes_checked"},
+                headers=headers,
+            )
+            differ = await client.put(
+                f"{base}/confirm", json=body | {"diagnosis_codes_checked": False}, headers=headers
+            )
+            match = await client.put(f"{base}/confirm", json=body | {"diagnosis_codes_checked": True}, headers=headers)
+
+        assert unanswered.status_code == 422, unanswered.text
+        assert "맞는지 골라 주세요" in unanswered.json()["detail"]
+        assert differ.json()["diagnosis_codes_checked"] is False
+        assert match.json()["diagnosis_codes_checked"] is True
+        assert (await Prescription.get(id=p.id)).diagnosis_codes_checked is True
+
 
 # ---------------------------------------------------------------------- DB 없이 도는 단위 테스트
-def _fake_rows(med_name: str, snapshot: dict | None) -> tuple[Any, Any, list[Any]]:
+def _fake_rows(med_name: str, snapshot: dict | None, codes_checked: bool = True) -> tuple[Any, Any, list[Any]]:
     child = SimpleNamespace(birth_date=date(2023, 4, 2), weight_kg=None, allergies=None)
     p = SimpleNamespace(
         id=1,
@@ -336,6 +358,7 @@ def _fake_rows(med_name: str, snapshot: dict | None) -> tuple[Any, Any, list[Any
         symptom_notes=None,
         source_type=SourceType("PRESCRIPTION"),
         diagnosis_extracted="J00",
+        diagnosis_codes_checked=codes_checked,
     )
     med = SimpleNamespace(
         id=10,
@@ -360,6 +383,26 @@ def test_guide_inputs_passes_name_on_prescription_when_name_unchanged():
     _, p_d, meds_d = guide_inputs(*_fake_rows("가나시럽", snapshot))
     assert meds_d[0]["name_on_prescription"] == "가나시럽(아세트아미노펜)/100(1)mL/병"
     assert (p_d["source_type"], p_d["diagnosis_extracted"]) == ("PRESCRIPTION", "J00")
+
+
+def test_guide_inputs_hides_codes_guardian_did_not_check():
+    """보호자가 기호가 맞다고 확인하지 않았으면 가이드(질환군·위험 신호·질병관리청 원문)에 기호를 넘기지 않는다.
+    생성 근거에는 OCR이 읽은 값 그대로 보여 준다."""
+    _, p_d, _ = guide_inputs(*_fake_rows("가나시럽", None, codes_checked=False))
+    assert p_d["diagnosis_extracted"] is None
+    assert p_d["diagnosis_extracted_unchecked"] == "J00"
+    assert guide_service.record_of(p_d)["diagnosis_codes"] == ["J00"]
+
+
+def test_unchecked_codes_do_not_pick_disease_group():
+    """병명 칸이 비어 있는 처방(직접 API 호출)에서 확인 안 된 기호 J00으로 감기 템플릿을 고르지 않는다."""
+    child, p, meds = _fake_rows("가나시럽", None, codes_checked=False)
+    p.diagnosis_user_input = ""
+    _, p_d, _ = guide_inputs(child, p, meds)
+    assert guide_service.decide_group(p_d).group == "other"
+    p.diagnosis_codes_checked = True
+    _, p_d, _ = guide_inputs(child, p, meds)
+    assert guide_service.decide_group(p_d).group == "cold_bronchitis"
 
 
 def test_guide_inputs_drops_name_on_prescription_when_guardian_renamed():

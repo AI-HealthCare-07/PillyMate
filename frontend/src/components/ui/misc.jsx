@@ -41,24 +41,10 @@ export function SelectChip({ selected, add, children, ...props }) {
   );
 }
 
-/** 기록 화면 필터 칩 — 선택 시 잉크 배경 */
-export function FilterChip({ selected, children, ...props }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      className={`min-h-11 rounded-pill px-4 py-2 text-14 font-semibold ${selected ? 'bg-brand text-on-brand' : 'border border-line bg-surface text-ink hover:bg-paper'}`}
-      {...props}
-    >
-      {children}
-    </button>
-  );
-}
-
 /** 아이 선택 세그먼트 — 바깥 패딩 4 / 모서리 12, 안쪽 모서리 9 */
 export function Segmented({ options, value, onChange, label }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-lg bg-sunk p-1">
+    <div role="radiogroup" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-sunk p-1">
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -68,7 +54,7 @@ export function Segmented({ options, value, onChange, label }) {
             role="radio"
             aria-checked={on}
             onClick={() => onChange?.(o.value)}
-            className={`min-h-11 flex-1 rounded-sm py-2 text-15 ${on ? 'bg-surface font-semibold text-ink shadow-card' : 'font-medium text-muted hover:text-ink'}`}
+            className={`h-11 min-w-0 truncate whitespace-nowrap rounded-sm px-1 text-15 ${on ? 'bg-surface font-semibold text-ink shadow-card' : 'font-medium text-muted hover:text-ink'}`}
           >
             {o.label}
           </button>
