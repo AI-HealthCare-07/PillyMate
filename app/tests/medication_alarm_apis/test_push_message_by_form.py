@@ -24,6 +24,11 @@ OINTMENT = med("리도멕스크림", DosageForm.CREAM, Route.EXTERNAL)
 LOTION = med("세타필로션", DosageForm.ETC, Route.EXTERNAL)
 EYE = med("크라비트점안액", DosageForm.EYE_DROP, Route.EXTERNAL, "1", "방울")
 GELFOS = med("겔포스엠현탁액", DosageForm.SYRUP, Route.ORAL, "10", "mL")
+POTAGEL = med("포타겔현탁액", DosageForm.SYRUP, Route.ORAL, "10", "mL")  # 이름에 '겔'이 든 먹는 설사약
+ALMAGEL = med("알마겔현탁액", DosageForm.ETC, Route.ORAL, "10", "mL")  # 제형을 모르는데 경로가 먹는 약
+POTAGEL_OLD = med("포타겔현탁액", DosageForm.SYRUP, None, "10", "mL")  # 경로가 비어 있는 예전 데이터
+GEL = med("디페린겔", DosageForm.ETC, Route.EXTERNAL)  # 바르는 겔
+GEL_NO_ROUTE = med("디페린겔", DosageForm.ETC, None)
 
 
 @pytest.mark.parametrize(
@@ -32,6 +37,11 @@ GELFOS = med("겔포스엠현탁액", DosageForm.SYRUP, Route.ORAL, "10", "mL")
         ([SYRUP], "먹일"),
         ([SYRUP, POWDER], "먹일"),
         ([GELFOS], "먹일"),  # 겔포스는 먹는 위장약
+        ([POTAGEL], "먹일"),  # 먹는 약은 이름의 '겔'을 보지 않는다 (#212 리뷰)
+        ([ALMAGEL], "먹일"),
+        ([POTAGEL_OLD], "먹일"),
+        ([GEL], "바를"),
+        ([GEL_NO_ROUTE], "바를"),
         ([OINTMENT], "바를"),
         ([OINTMENT, LOTION], "바를"),
         ([EYE], "챙길"),  # 안약은 먹이지도 바르지도 않는다

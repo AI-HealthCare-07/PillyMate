@@ -146,13 +146,20 @@ def short_name(name: str) -> str:
     return name.split("(")[0].strip() or name
 
 
-# 바르는 약: 확인 화면·상단 알림(frontend/src/api/prescriptionConfirm.js isTopical)과 같은 기준. 겔포스(먹는 위장약)는 뺀다.
+# 바르는 약: 확인 화면·상단 알림(frontend/src/api/prescriptionConfirm.js isTopical)의 기준에서, 먹는 약은 이름을 보지 않는다.
+# 이름의 '겔'만 보면 포타겔현탁액(설사약)·알마겔현탁액(위장약)이 '바를'로 나갔다 (#212 리뷰). 겔포스(먹는 위장약)도 뺀다.
 TOPICAL_FORMS = {DosageForm.OINTMENT, DosageForm.CREAM}
 TOPICAL_NAME = re.compile(r"연고|크림|로션|겔(?!포스)|외용액|바르는")
+# 먹는 제형: 경로가 비어 있는 예전 데이터도 제형이 먹는 약이면 이름으로 바르는 약이라 하지 않는다
+ORAL_FORMS = {DosageForm.SYRUP, DosageForm.DRY_SYRUP, DosageForm.POWDER, DosageForm.TABLET, DosageForm.CAPSULE}
 
 
 def is_topical(m: Medication) -> bool:
-    return m.dosage_form in TOPICAL_FORMS or bool(TOPICAL_NAME.search(m.name or ""))
+    if m.dosage_form in TOPICAL_FORMS:
+        return True
+    if m.route == Route.ORAL or m.dosage_form in ORAL_FORMS:
+        return False
+    return bool(TOPICAL_NAME.search(m.name or ""))
 
 
 def is_oral(m: Medication) -> bool:
