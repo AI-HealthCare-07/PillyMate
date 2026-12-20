@@ -1,7 +1,10 @@
 """Claude 호출 (가이드 생성·챗봇 공용).
 
 - API 키: 환경변수 ANTHROPIC_API_KEY (루트 .env → docker compose env_file로 컨테이너에 전달됨)
-- 모델: 환경변수 LLM_MODEL (기본 claude-haiku-5-5). 서버를 다시 켜야 바뀐다.
+- 모델: 환경변수 LLM_MODEL (기본 claude-haiku-5-5). 서버를 다시 켜야 바뀐다. 확인한 모델은 Haiku 5.5·Sonnet 5.5뿐이다.
+  Sonnet 5.5는 도구 강제 호출(tool_choice type=tool)을 400으로 거절해서, auto로 보내고 시스템 프롬프트 끝에 제출 규칙을 붙인다.
+  생각은 between_tools로 꺼서(Sonnet 5.5에서 생각을 끄는 방법) 25초·3000토큰 안에 둔다 (#214 리뷰).
+  Opus 5.5도 강제 호출을 거절하는데 생각을 끌 수 없어 아직 쓰지 않는다 (켜면 경고 로그).
 - 1회 호출 25초 제한, SDK 자체 재시도는 끈다. 재시도는 generator.generate()가 1번만 한다.
   → 최악의 경우 25초 × 2회 = 50초로, 서버 가이드 타임아웃(60초) 안에 끝난다.
 - 답은 tool 호출로 받아 LLMGuideOutput 모양을 강제한다 (Structured Output).
@@ -14,7 +17,15 @@ import logging
 from typing import Any, cast
 
 import anthropic
-from anthropic.types import MessageParam, TextBlockParam, ToolChoiceToolParam, ToolParam
+from anthropic.types import (
+    MessageParam,
+    TextBlockParam,
+    ThinkingConfigBetweenToolsParam,
+    ToolChoiceAutoParam,
+    ToolChoiceParam,
+    ToolChoiceToolParam,
+    ToolParam,
+)
 
 from app.core import config
 from app.dtos.guide import LLMGuideOutput
@@ -30,7 +41,19 @@ def llm_label(model: str) -> str:
     return f"{family} ({model})"
 
 
+# 확인한 모델. 그 밖의 모델은 경고 로그를 남기고 그대로 부른다 (실패하면 지금처럼 기본 가이드로 넘어간다)
+SUPPORTED_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5")
+# 도구 강제 호출을 거절해서 auto + 제출 규칙 + between_tools로 부르는 모델
+NO_FORCED_TOOL_MODELS = ("claude-sonnet-5-5",)
+SUBMIT_RULE = "답은 글로 쓰지 말고, 반드시 {tool} 도구를 한 번 불러서 제출해."
+
 MODEL = config.LLM_MODEL
+if MODEL not in SUPPORTED_MODELS:
+    logger.warning(
+        "LLM_MODEL=%s는 확인하지 않은 모델이에요 (확인한 모델: %s). Opus 5.5는 아직 안 돼요.",
+        MODEL,
+        ", ".join(SUPPORTED_MODELS),
+    )
 LLM_LABEL = llm_label(MODEL)  # generate(llm_label=...)에 넘겨 가이드 '검증 정보'에 표시
 TIMEOUT_SECONDS = 25.0
 MAX_TOKENS = 3000
@@ -62,7 +85,10 @@ def call_tool(
 ) -> dict[str, Any]:
     """LLM(MODEL)을 1번 불러 tool 입력(dict)을 받는다. 가이드·챗봇이 함께 쓴다. 실패하면 LLMCallError."""
     tool: ToolParam = {"name": tool_name, "description": description, "input_schema": input_schema}
-    tool_choice: ToolChoiceToolParam = {"type": "tool", "name": tool_name}
+    forced = MODEL not in NO_FORCED_TOOL_MODELS
+    tool_choice: ToolChoiceParam = (
+        ToolChoiceToolParam(type="tool", name=tool_name) if forced else ToolChoiceAutoParam(type="auto")
+    )
     # 프롬프트 캐싱: 도구 정의 + 시스템 프롬프트(요청마다 같은 앞부분)를 5분 동안 캐시한다.
     # 캐시는 앞에서부터 글자가 똑같아야 맞으므로, 모두에게 같은 규칙을 첫 블록에 둔다.
     # system을 목록으로 주면 블록마다 캐시 표시를 한다 (최대 3개). 챗봇은 [규칙, 이 처방의 정보]로 넘겨서
@@ -75,6 +101,11 @@ def call_tool(
     system_blocks: list[TextBlockParam] = [
         {"type": "text", "text": t, "cache_control": {"type": "ephemeral"}} for t in texts
     ]
+    extra: dict[str, Any] = {}
+    if not forced:
+        # 캐시 표시 없이 맨 뒤에 둬서, 캐시되는 규칙 블록은 그대로다
+        system_blocks.append({"type": "text", "text": SUBMIT_RULE.format(tool=tool_name)})
+        extra["thinking"] = ThinkingConfigBetweenToolsParam(type="between_tools")
     try:
         res = _get_client().messages.create(
             model=MODEL,
@@ -83,6 +114,7 @@ def call_tool(
             messages=cast(list[MessageParam], messages),
             tools=[tool],
             tool_choice=tool_choice,
+            **extra,
         )
     except anthropic.APIError as e:  # 타임아웃·연결 오류·4xx/5xx 모두 포함
         raise LLMCallError(f"LLM 호출 실패: {type(e).__name__}") from e

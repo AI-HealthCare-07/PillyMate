@@ -55,3 +55,47 @@ def test_api_call_uses_module_model() -> None:
         answer = llm_client.call_tool("규칙", [{"role": "user", "content": "q"}], "t", "d", {"type": "object"})
     assert answer == {"ok": True}
     assert client.messages.create.call_args.kwargs["model"] == "claude-x"
+
+
+def _call(model: str, content: list[SimpleNamespace] | None = None) -> tuple[MagicMock, dict | Exception]:
+    block = SimpleNamespace(type="tool_use", name="t", input={"ok": True})
+    usage = SimpleNamespace(input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0)
+    client = MagicMock()
+    client.messages.create.return_value = SimpleNamespace(
+        content=[block] if content is None else content, usage=usage, stop_reason="tool_use"
+    )
+    with patch.object(llm_client, "_get_client", return_value=client), patch.object(llm_client, "MODEL", model):
+        try:
+            answer: dict | Exception = llm_client.call_tool(
+                "규칙", [{"role": "user", "content": "q"}], "t", "d", {"type": "object"}
+            )
+        except llm_client.LLMCallError as e:
+            answer = e
+    return client, answer
+
+
+def test_haiku_keeps_forced_tool_call() -> None:
+    client, answer = _call("claude-haiku-5-5")
+    kwargs = client.messages.create.call_args.kwargs
+    assert answer == {"ok": True}
+    assert kwargs["tool_choice"] == {"type": "tool", "name": "t"}
+    assert "thinking" not in kwargs
+    assert len(kwargs["system"]) == 1
+
+
+def test_sonnet_55_uses_auto_tool_choice_and_between_tools() -> None:
+    """Sonnet 5.5는 도구 강제 호출을 400으로 거절한다 (#214 리뷰). auto + 제출 규칙 + 생각 끄기(between_tools)로 부른다."""
+    client, answer = _call("claude-sonnet-5-5")
+    kwargs = client.messages.create.call_args.kwargs
+    assert answer == {"ok": True}
+    assert kwargs["tool_choice"] == {"type": "auto"}
+    assert kwargs["thinking"] == {"type": "between_tools"}
+    rule = kwargs["system"][-1]
+    assert rule == {"type": "text", "text": llm_client.SUBMIT_RULE.format(tool="t")}  # 캐시 표시 없이 맨 뒤
+    assert kwargs["system"][0]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_sonnet_55_without_tool_call_is_llm_error() -> None:
+    """auto는 도구 호출을 보장하지 않는다. 글로만 답하면 LLMCallError → generate()가 1번 다시 부르고, 안 되면 기본 가이드."""
+    _, answer = _call("claude-sonnet-5-5", [SimpleNamespace(type="text", text="답이에요")])
+    assert isinstance(answer, llm_client.LLMCallError)
