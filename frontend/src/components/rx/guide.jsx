@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, FileText, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
 import { Avatar, Switch } from '../ui/misc.jsx';
 import { StackCarousel } from '../ui/StackCarousel.jsx';
 import { GenderMark } from '../child/gender.jsx';
@@ -250,7 +250,16 @@ function HowToCard({ m, facts: f }) {
   return (
     <article className="flex min-w-0 flex-col gap-3 rounded-2xl bg-surface p-5 shadow-lift ring-1 ring-inset ring-line [overflow-wrap:anywhere]">
       <div className="flex flex-col gap-2">
-        <h3 className="break-words text-16 font-bold">{m.name}</h3>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="break-words text-16 font-bold">{m.name}</h3>
+          {/* 출처 안내 — 식약처 허가 원문 요약으로 설명한 약. 경고가 아니라서 테두리만 있는 작은 회색 배지 */}
+          {m.sourceNote && (
+            <span title={m.sourceNote} className="inline-flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 text-12 text-muted">
+              <FileText size={12} strokeWidth={2} aria-hidden />
+              식약처 허가정보<span className="sr-only">: {m.sourceNote}</span>
+            </span>
+          )}
+        </div>
         {(f.asNeeded || f.timing) && (
           <p className="flex flex-wrap gap-1.5">
             {f.asNeeded && (
@@ -307,6 +316,13 @@ function MedDetail({ m }) {
   return (
     <div className="flex flex-col gap-3.5">
       {m.purpose && <p className="text-15 font-medium">{m.purpose}</p>}
+      {/* 출처 안내 — 이름 옆 배지의 설명(title)은 휴대폰에서 보이지 않아서, 자세히 보기에 글로도 둬요. 경고가 아니라 회색 글 */}
+      {m.sourceNote && (
+        <p className="flex items-start gap-2 text-13 text-muted">
+          <FileText size={14} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
+          <span>{m.sourceNote}</span>
+        </p>
+      )}
       {m.pharmacistCheck && (
         <p className="flex items-start gap-2 rounded-lg bg-mark-soft px-3 py-2.5 text-14 text-terra-ink">
           <Info size={18} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />

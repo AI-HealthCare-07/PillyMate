@@ -300,6 +300,9 @@ def _fix_core(out: dict[str, Any], norm: dict[int, dict[str, Any]], months: int,
 
 # ---------------------------------------------------------------- 2) 약사 확인 조건
 DUPLICATE_WORDS = re.compile(r"같은\s*성분|성분이\s*같|중복|겹치")
+# 다른 약과 성분이 겹치는데 LLM이 이유를 쓰지 않았을 때 코드가 넣는 이유. 원문 요약 안내만 남으면 화면(view.split_source_note)과
+# 챗봇이 그 안내를 출처 배지로 빼서 약사 확인이 통째로 사라졌다 (#206 리뷰: 에이씰린캡슐 + 맥시썰탐정, 둘 다 아목시실린)
+DUPLICATE_REASON = "함께 처방된 약과 같은 성분이 들어 있어요"
 
 
 def _ingredient_parts(med: dict[str, Any]) -> set[str]:
@@ -578,6 +581,10 @@ def _fix_pharmacist_check(
             hit = hit or [(True, reason)]
             if len(reason) > service.REASON_MAX:  # 47자 + 33자 = 82자라 1회 용량 확인이 검증 단계(80자)에서 잘려 나갔다
                 reason = reason.replace(UNREVIEWED_REASON, service.UNREVIEWED_REASON_SHORT)
+        if mid in dup and not DUPLICATE_WORDS.search(reason or ""):
+            # 정해진 코드 이유(간격·원문 요약)보다는 앞, 알레르기·아이 질환 같은 LLM 이유보다는 뒤
+            code_first = reason in (None, service.AS_NEEDED_LIMIT_REASON, UNREVIEWED_REASON)
+            reason = service._merge_reasons([DUPLICATE_REASON, reason] if code_first else [reason, DUPLICATE_REASON])
         card["pharmacist_check_needed"] = bool(hit)
         card["pharmacist_check_reason"] = reason
         if llm_reason and card["pharmacist_check_reason"] != llm_reason:
@@ -683,6 +690,8 @@ def _fix_taboo(  # noqa: C901
                 seen.add(short)
                 unique.append(r)
         rows = unique
+        # 원문 기간 금기와 다른 기간을 말한 LLM 금기 문장은 뺀다: 코드가 원문 기간을 붙이므로 둘이 함께 남으면 서로 모순된다
+        keep = [x for c in keep if (x := tn.drop_period_conflicts(c, rows))]
         if not rows:
             card["cautions"] = keep
         else:
@@ -743,7 +752,11 @@ def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: di
 TABOO_SLOTS = 2  # 긴 금기 문장을 나누는 칸 수 (LLM 문장 수와 상관없이 같게)
 STORAGE_ONLY = re.compile(r"보관|손이?\s*닿지\s*않는\s*곳")
 # 보관 문장이라도 사용 기한·폐기·금지 같은 다른 안내가 있으면 남긴다 ('개봉 후 4주가 지나면 사용하지 말고 …보관')
-NOT_ONLY_STORAGE = re.compile(r"개봉|지나면|기한|버리|버려|폐기|하지\s*말|지\s*마|않아요|멈추|중단|진료|상담")
+# 다 쓴 약(사용한 패취 등)을 어디에 둘지는 쓰지 않은 약의 보관이 아니라 사고 노출을 막는 안내라 남긴다.
+# '사용한 뒤·후'는 때를 말하는 말이라 일반 보관 문장('사용한 뒤 뚜껑을 닫아 보관')은 전처럼 뺀다
+NOT_ONLY_STORAGE = re.compile(
+    r"개봉|지나면|기한|버리|버려|폐기|하지\s*말|지\s*마|않아요|멈추|중단|진료|상담|사용한(?!\s*(?:뒤|후|다음))|떼어\s*낸"
+)
 
 
 def _drop_storage_only(caution: str) -> str:

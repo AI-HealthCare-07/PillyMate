@@ -7,7 +7,7 @@ import pytest
 
 from app.services.guide.generator import TEMPLATE_DIR, for_teen_guide, usable
 from app.services.guide.service import generate_guide
-from app.services.guide.view import short_name, to_view
+from app.services.guide.view import SOURCE_NOTE, build_how_to, short_name, split_source_note, to_view
 
 CHILD = {"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란"}
 PRESCRIPTION = {
@@ -144,7 +144,7 @@ def test_old_view_is_rebuilt_from_detail():
 def test_life_has_no_medicine_tips():
     """생활 습관(life)에는 집에서 돌보기·관리 포인트만, 약 계열 팁은 medTips로 따로 나간다."""
     v = view()
-    assert v["schema_version"] == "fe-6"
+    assert v["schema_version"] == "fe-7"
     assert v["life"] and v["medTips"]
     assert not set(v["life"]) & set(v["medTips"])
 
@@ -430,3 +430,45 @@ def test_teen_medication_card_uses_self_tone_and_keeps_saved_guide():
 def test_child_medication_card_keeps_guardian_tone():
     card = to_view(_card_guide("학령기"))["howTo"][0]
     assert card["cautions"] == ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요."]
+
+
+UNREVIEWED = "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 복용하기 전에 약사에게 확인해 주세요."
+
+
+@pytest.mark.parametrize(
+    ("reason", "rest"),
+    [
+        (UNREVIEWED, None),  # 원문 요약 이유뿐이면 경고 없음
+        (UNREVIEWED.replace("복용하기", "사용하기"), None),  # 외용약 문구
+        ("세팔로스포린 알레르기: 금기; 식약처 허가 문서를 쉽게 풀어 쓴 내용이에요", "세팔로스포린 알레르기: 금기"),
+        (
+            "관련 금기·주의 정보: 페니실린 알레르기(금기) / 확인 필요: 식약처 원문 요약, 계란(첨가제)",
+            "관련 금기·주의 정보: 페니실린 알레르기(금기) / 확인 필요: 계란(첨가제)",
+        ),
+        ("확인 필요: 원문 요약 / 열이 계속 나면 물어보세요", "열이 계속 나면 물어보세요"),
+    ],
+)
+def test_source_reason_moves_to_source_note(reason, rest):
+    """식약처 원문 요약 이유는 경고(pharmacistCheck)에서 빼고 출처 안내(sourceNote)로. 다른 이유는 경고에 남는다."""
+    assert split_source_note(reason) == (rest, SOURCE_NOTE)
+
+
+def test_other_reasons_stay_as_warning():
+    reason = "이 약의 공식 정보(연령 금기 등)를 찾지 못했어요. 복용하기 전에 약사에게 꼭 확인해 주세요."
+    assert split_source_note(reason) == (reason, None)
+    assert split_source_note(None) == (None, None)
+
+
+def test_how_to_card_shows_source_note_instead_of_warning():
+    card = {
+        "medication_id": 1,
+        "name": "디푸루칸건조시럽",
+        "purpose": "곰팡이 감염을 치료하는 약이에요",
+        "how_to_give": [],
+        "pharmacist_check": {"needed": True, "reason": UNREVIEWED},
+        "schedule": {"type": "regular", "daily_count": 1, "total_days": 7, "slots": ["아침"]},
+        "dose_text": "1회 3mL",
+    }
+    h = build_how_to([card])[0]
+    assert (h["pharmacistCheck"], h["sourceNote"]) == (None, SOURCE_NOTE)
+    assert "약사 확인 필요" not in h["note"]
