@@ -105,7 +105,11 @@ async def efficacies_of(medications: list[Medication]) -> dict[int, Efficacy]:
     found = {m.id: e for m in medications if (e := printed_bag_efficacy(m) or csv_efficacy(m))}
     rest = [m for m in medications if m.id not in found]
     if rest:
-        found |= await efficacy_for_medications(rest)
+        # 확정·상세·돌보미 화면이 모두 이 함수를 써서, 낯선 응답 모양 등 예상 못 한 오류도 여기서 막는다 (#219 리뷰)
+        try:
+            found |= await efficacy_for_medications(rest)
+        except Exception:  # noqa: BLE001 — 약효는 배지일 뿐이라 확정·조회 응답을 막지 않는다
+            logger.exception("식약처 약효 조회 실패 (약 %d개)", len(rest))
     return found
 
 

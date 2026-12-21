@@ -375,6 +375,8 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 - `mfds_atc`: 식약처 허가정보 ATC 코드로 찾음
 - `mfds_ingredient`: ATC가 없어 주성분으로 찾음
 - `pharmacy_bag`: 약봉투에 약국이 인쇄한 분류. `atc_code`는 `null`이고 식약처 조회를 하지 않음. 보호자가 약 이름을 바꾼 약은 쓰지 않음
+- `insurance_code`: 내부 허가정보 CSV에서 보험코드로 찾음. `atc_code`는 `null`이고 식약처 조회를 하지 않음
+- `name_lookup`: 내부 허가정보 CSV에서 약 이름으로 찾음. `atc_code`는 `null`이고 식약처 조회를 하지 않음
 
 약국마다 분류 낱말이 달라 같은 약도 처방전(`mfds_atc`)과 약봉투(`pharmacy_bag`)의 `label`이 다를 수 있습니다.
 
