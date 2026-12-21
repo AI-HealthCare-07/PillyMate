@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
+import { PushPrimer } from '../components/ui/PushPrimer.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
   AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule,
@@ -16,23 +17,25 @@ import { BackLink } from './confirm.jsx';
 /**
  * S-05 복약 가이드 — 방금 만든 가이드(또는 가이드 탭에서 고른 가이드)를 그 아이 이름으로 보여 줘요.
  * 어떤 가이드인지는 이동할 때 넘긴 guideId → 처방 올리기 임시 데이터의 guideId 순서로 찾아요.
- * 맨 위 처방 정보·복약 알림 카드는 가이드 탭(/guides) 카드와 같은 컴포넌트예요. 알림 설정도 처방(visitId)별로 같이 써요.
- * 모바일: 한 단 (처방·알림 카드 → 하루 복약 일정 → 위험 신호 → 복용법 → 생활 습관 → 면책)
- * 데스크톱: 본문 672px + 오른쪽 단(위험 신호, 알림, 처방 다시 보기)
+ * 맨 위 처방 정보·복약 알림 카드는 기록의 가이드 탭 카드와 같은 컴포넌트예요. 알림 설정도 처방(visitId)별로 같이 써요.
+ * 모바일: 한 단 (처방·알림 카드 → 복약 안내·생활 안내 → 위험 신호 → 출처 → 면책)
+ * 데스크톱: 본문 + 오른쪽 단(320px)(위험 신호, 저장된 가이드 모두 보기)
  */
-
 export function GuideScreen({ go, back, onTab }) {
   const { state } = useLocation();
   const navigate = useNavigate();
   const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseStatus, visitsOf } = useRecords();
   const [editingTimes, setEditingTimes] = useState(false);
-  // 휴대폰·브라우저의 뒤로가기도 홈으로 보내요. 그대로 두면 처방 확인 화면으로 돌아가요.
+  // 가이드 탭에서 들어왔으면 뒤로 갈 때 가이드 탭으로 돌아가요.
+  const fromGuides = state?.from === 'guides';
+  // 그 밖에는 휴대폰·브라우저의 뒤로가기도 홈으로 보내요. 그대로 두면 처방 확인 화면으로 돌아가요.
   useEffect(() => {
+    if (fromGuides) return undefined;
     const onPop = () => navigate('/home', { replace: true });
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [navigate]);
-  const { childList } = useSelectedChild();
+  }, [navigate, fromGuides]);
+  const { childList, childId, selectChild } = useSelectedChild();
   const guide = guideById(state?.guideId ?? getPrescriptionDraft()?.guideId);
   const child = guide && childList.find((c) => c.id === guide.childId);
   // 찾을 가이드가 없으면(주소로 바로 들어온 경우 등) 가이드 목록으로 보내요.
@@ -43,8 +46,13 @@ export function GuideScreen({ go, back, onTab }) {
   const slots = alarmSlots(guide.schedule);
   const alarmOn = isAlarmOn(guide.visitId);
   const timeOf = (slot) => alarmTimeOf(guide.visitId, slot);
+  const times = slots.map((slot) => hhmm(timeOf(slot)));
   const visitMeds = visitsOf(guide.childId).find((v) => v.id === guide.visitId)?.meds;
-  // 처방 정보 + 복약 알림 — /guides의 가이드 카드 머리와 같은 모양(펼치기 버튼만 없어요)
+  const openGuides = () => {
+    if (childId !== guide.childId) selectChild(guide.childId);
+    go('guides');
+  };
+  // 처방 정보 + 복약 알림 — 기록의 가이드 카드 머리와 같은 모양('가이드 보기'만 없어요)
   const summary = (
     <article className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex min-h-[72px] items-center gap-3.5 px-4 py-4 lg:gap-4 lg:px-6 lg:py-5">
@@ -57,15 +65,15 @@ export function GuideScreen({ go, back, onTab }) {
         <AlarmBar
           on={alarmOn}
           onChange={(on) => setAlarm(guide.visitId, on)}
-          times={slots.map((slot) => hhmm(timeOf(slot)))}
+          times={times}
           onEditTimes={() => setEditingTimes(true)}
           label={`${child.name} ${guide.title}`}
         />
       )}
     </article>
   );
-  // 가이드에서 뒤로 가면 항상 홈으로 가요(만드는 중·확인 화면으로 되돌아가지 않게).
-  const toHome = () => go('home', undefined, { replace: true });
+  // 가이드 탭에서 왔으면 그 탭으로, 아니면 홈으로 가요(만드는 중·확인 화면으로 되돌아가지 않게).
+  const goBack = () => (fromGuides ? back('guides') : go('home', undefined, { replace: true }));
   const asNeededMeds = guide.asNeededMeds ?? [];
   const hasLife = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0
     || (guide.ageNotes?.length ?? 0) > 0;
@@ -92,15 +100,14 @@ export function GuideScreen({ go, back, onTab }) {
     </>
   );
   return (
-    <AppShell tab="guides" onTab={onTab} width="wide"
-      header={<Header title="" onBack={toHome} className="lg:hidden" />}>
+    <AppShell tab="history" onTab={onTab} width="wide"
+      header={<Header title="" onBack={goBack} className="lg:hidden" />}>
       <div className="flex flex-col gap-8 px-5 pb-10 pt-1 lg:gap-4 lg:px-0 lg:pb-[72px] lg:pt-6">
-        <BackLink onClick={toHome}>홈으로</BackLink>
-        <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-12 xl:grid-cols-[minmax(0,680px)_320px] xl:gap-16">
+        <BackLink onClick={goBack}>{fromGuides ? '가이드 목록으로' : '홈으로'}</BackLink>
+        <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-12 xl:grid-cols-[minmax(0,1fr)_320px] xl:gap-16">
           <div className="flex w-full min-w-0 flex-col gap-6 lg:gap-8">
             {summary}
             <AllergyNotice text={guide.allergyNotice} />
-            {guide.danger.length > 0 && <div className="lg:hidden"><DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} /></div>}
             {hasLife ? (
               <GuideTabs
                 tabs={[
@@ -111,15 +118,20 @@ export function GuideScreen({ go, back, onTab }) {
             ) : (
               <div className="flex flex-col gap-8">{medPanel}</div>
             )}
+            {/* 데스크톱에선 오른쪽 단에 있어요. */}
+            {guide.danger.length > 0 && <div className="lg:hidden"><DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} /></div>}
             <GuideSources sources={guide.sources} />
             <Disclaimer />
           </div>
           <aside className="hidden min-w-0 flex-col gap-4 lg:sticky lg:top-[88px] lg:flex">
-            {guide.danger.length > 0 && <DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} stacked />}
-            <Button variant="secondary" className="w-full" onClick={() => go('guides')}>저장된 가이드 모두 보기</Button>
+            {guide.danger.length > 0 && <DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} />}
+            <Button variant="secondary" className="w-full" onClick={openGuides}>저장된 가이드 모두 보기</Button>
           </aside>
         </div>
       </div>
+      {state?.justCreated && slots.length > 0 && !ended && alarmOn && (
+        <PushPrimer times={times} />
+      )}
       <AlarmTimeModal
         open={editingTimes}
         onClose={() => setEditingTimes(false)}
@@ -138,7 +150,7 @@ const Sk = ({ className }) => <div className={`animate-pulse rounded-md bg-sunk 
  * 서버에 올린 처방은 가이드 만들기 API(8번)를 불러서, 받은 가이드를 저장하고 가이드 화면으로 가요. 실패하면 실패 화면으로 가요.
  * 예시 처방(서버 없음)은 확인 화면에서 만든 가이드로 2.5초 뒤 넘어가요.
  */
-export function GuideLoadingScreen({ go, back, onTab }) {
+export function GuideLoadingScreen({ go }) {
   const draft = getPrescriptionDraft();
   const { saveServerGuide } = useRecords();
   const { childList } = useSelectedChild();
@@ -174,7 +186,7 @@ export function GuideLoadingScreen({ go, back, onTab }) {
         if (cancelled) return;
         const guideId = saveServerGuide(prescriptionId, response);
         setPrescriptionDraft({ ...getPrescriptionDraft(), guideId });
-        go('guide', { guideId }, { replace: true });
+        go('guide', { guideId, justCreated: true }, { replace: true });
       })
       .catch(() => {
         if (!cancelled) go('guide-error', undefined, { replace: true });

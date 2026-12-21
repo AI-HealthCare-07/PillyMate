@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { guardianIdOf } from '../api/authSession.js';
 import { forgetChildDrafts } from '../screens/fe2Draft.js';
 import { createChild, deleteChild, fetchChildren, hasLoginToken, updateChild as patchChild } from '../api/children.js';
+import { canRegisterPrescription } from '../data/consents.js';
 
 const LEGACY_STORAGE_KEY = 'pillymate.selectedChildId';
 const SelectedChildContext = createContext(null);
@@ -25,7 +26,8 @@ function readStored() {
   }
 }
 
-function store(id) {
+/** 고른 아이를 이 계정 몫으로 기억해요. 목록 Provider 밖(초대 수락 화면)에서는 이것만 불러도 다음 화면이 그 아이로 열려요. */
+export function rememberChild(id) {
   try {
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     const key = storageKey();
@@ -121,12 +123,13 @@ function fromServerChild(c) {
     role: c.role === 'CAREGIVER' ? 'CAREGIVER' : 'OWNER',
     // 서버 동의 상태 { health_agreed, child_consent_required, child_agreed, grace_until, can_register_prescription }.
     // 예전 서버라 없으면 null — 처방 올리기를 막지 않아요(서버가 다시 확인해요).
-    consent: c.consent ?? null,
+    // can_register_prescription은 필요한 동의가 모두 끝났는지까지 본 값이에요(data/consents.js).
+    consent: c.consent ? { ...c.consent, can_register_prescription: canRegisterPrescription(c.consent) } : null,
   };
 }
 
 /**
- * 아이 목록과 지금 보는 아이. 아이 화면에서 고르면 기록·처방 올리기·메뉴가 모두 이 아이 기준으로 바뀌어요.
+ * 아이 목록과 지금 보는 아이. 상단 아이 칩이나 '아이 바꾸기'에서 고르면 기록·처방 올리기·메뉴가 모두 이 아이 기준으로 바뀌어요.
  * 목록은 로그인한 보호자의 자녀를 서버(GET /children)에서 받아 와요. 아이 추가는 POST /children,
  * 수정은 PATCH /children/{id}, 삭제는 DELETE /children/{id}로 서버에 저장해서 새로고침·재로그인 뒤에도 그대로예요.
  * 새로고침해도 유지되도록 브라우저에는 고른 아이 id만 저장해요. 아이 정보(의료 정보)는 브라우저 저장소에 남기지 않아요.
@@ -137,15 +140,15 @@ export function SelectedChildProvider({ children: content }) {
   // idle: 아직 안 불러옴(로그인 전) · loading · ready · error
   const [status, setStatus] = useState('idle');
   const [loadError, setLoadError] = useState('');
-  // 앱 시작과 아이 화면 진입이 겹치면 같은 요청이 동시에 나가요. 진행 중인 요청이 있으면 그걸 같이 기다려요.
+  // 앱 시작과 MY 진입이 겹치면 같은 요청이 동시에 나가요. 진행 중인 요청이 있으면 그걸 같이 기다려요.
   const inflight = useRef(null);
 
   const selectChild = useCallback((id) => {
     setChildId(id);
-    store(id);
+    rememberChild(id);
   }, []);
 
-  /** 서버에서 내 자녀 목록을 다시 받아요. 로그인 직후(아이 화면 진입)와 앱을 열 때 불러요. */
+  /** 서버에서 내 자녀 목록을 다시 받아요. 앱을 열 때(로그인 직후 포함)와 MY에 들어올 때 불러요. */
   const refreshChildren = useCallback(async () => {
     if (!hasLoginToken()) {
       setChildList([]);
@@ -164,7 +167,7 @@ export function SelectedChildProvider({ children: content }) {
       setChildList(list);
       setChildId((current) => {
         const next = list.some((c) => c.id === current) ? current : (list[0]?.id ?? null);
-        store(next);
+        rememberChild(next);
         return next;
       });
       setStatus('ready');

@@ -1,4 +1,5 @@
 import { Check, Plus, ChevronDown } from 'lucide-react';
+import logoUrl from '../../assets/pillymate-logo.svg';
 import { avatarTone } from '../child/gender.jsx';
 
 /** 아이 프로필 원 — 이름 첫 글자. gender('MALE'|'FEMALE')가 있으면 성별 색, 없으면 기존 중립 색이에요. */
@@ -41,24 +42,10 @@ export function SelectChip({ selected, add, children, ...props }) {
   );
 }
 
-/** 기록 화면 필터 칩 — 선택 시 잉크 배경 */
-export function FilterChip({ selected, children, ...props }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      className={`min-h-11 rounded-pill px-4 py-2 text-14 font-semibold ${selected ? 'bg-brand text-on-brand' : 'border border-line bg-surface text-ink hover:bg-paper'}`}
-      {...props}
-    >
-      {children}
-    </button>
-  );
-}
-
 /** 아이 선택 세그먼트 — 바깥 패딩 4 / 모서리 12, 안쪽 모서리 9 */
 export function Segmented({ options, value, onChange, label }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-lg bg-sunk p-1">
+    <div role="radiogroup" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-sunk p-1">
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -68,7 +55,7 @@ export function Segmented({ options, value, onChange, label }) {
             role="radio"
             aria-checked={on}
             onClick={() => onChange?.(o.value)}
-            className={`min-h-11 flex-1 rounded-sm py-2 text-15 ${on ? 'bg-surface font-semibold text-ink shadow-card' : 'font-medium text-muted hover:text-ink'}`}
+            className={`h-11 min-w-0 truncate whitespace-nowrap rounded-sm px-1 text-15 ${on ? 'bg-surface font-semibold text-ink shadow-card' : 'font-medium text-muted hover:text-ink'}`}
           >
             {o.label}
           </button>
@@ -114,17 +101,10 @@ export function SectionLabel({ children, className = '' }) {
   return <p className={`text-14 font-medium text-muted ${className}`}>{children}</p>;
 }
 
-export function Logo({ size = 28 }) {
+/** 풀네임 로고. size는 높이(px)이고 y 꼬리까지 포함해요. 너비는 약 4.35배. 원본은 docs/logo/pillymate-logo.svg */
+export function Logo({ size = 28, className = '' }) {
   return (
-    <span className="inline-flex items-center gap-2">
-      <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden>
-        <g transform="rotate(-38 14 14)">
-          <path d="M14 9H9a5 5 0 0 0 0 10h5z" className="fill-brand" />
-          <path d="M14 9h5a5 5 0 0 1 0 10h-5z" className="fill-mark stroke-brand" strokeWidth={1.2} />
-        </g>
-      </svg>
-      <span className="font-bold tracking-[-0.02em] text-brand" style={{ fontSize: size * 0.7 }}>PillyMate</span>
-    </span>
+    <img src={logoUrl} alt="PillyMate" width={Math.round((size * 1722.1) / 396)} height={size} className={`block shrink-0 ${className}`} />
   );
 }
 

@@ -24,6 +24,16 @@ export default {
         mark: { DEFAULT: '#F9E5BB', soft: '#FAF0DE', ink: '#7A5214' }, // 버터·크림 옐로 — 처방 등록, 확인 필요
         terra: { DEFAULT: '#AB6B50', ink: '#96593F' },                 // 감성 안내 문구
         lav: { DEFAULT: '#EBE2EF', plum: '#95819F', ink: '#6B5878' },  // AI 상담
+        med: {
+          olive: { soft: '#DCE4C3', ink: '#46552B' },
+          terra: { soft: '#F2D7C8', ink: '#86452C' },
+          plum: { soft: '#E4D8EC', ink: '#5F4B6E' },
+          pine: { soft: '#CDE2DA', ink: '#2C574C' },
+          rose: { soft: '#F1D0D6', ink: '#883A4A' },
+          cocoa: { soft: '#DFD1BF', ink: '#59442F' },
+          berry: { soft: '#E5C9DC', ink: '#74335F' },
+          stone: { soft: '#DCDAD3', ink: '#4D4A43' },
+        },
         ok: '#52654C',        // 상태: 복약 완료
         warn: '#98651E',      // 상태: 확인 필요 (surface/paper 위)
         danger: { DEFAULT: '#A3332C', hover: '#862821', soft: '#F8E5E0' }, // 상태: 의료 경고
@@ -63,6 +73,7 @@ export default {
       // 움직임 — 화면 전환 은은한 페이드, 모달 바탕 페이드, 모바일 바텀시트 올라오기, 가운데 모달 살짝 커지기.
       // 크게 움직이지 않게 거리는 12px 이하, 시간은 140~200ms로 맞췄어요.
       keyframes: {
+        'notice-in': { from: { opacity: '0', transform: 'translateY(-12px)' }, to: { opacity: '1', transform: 'translateY(0)' } },
         'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
         'fade-out': { from: { opacity: '1' }, to: { opacity: '0' } },
         'sheet-in': { from: { opacity: '0.6', transform: 'translateY(24px)' }, to: { opacity: '1', transform: 'translateY(0)' } },
@@ -71,6 +82,7 @@ export default {
         'pop-out': { from: { opacity: '1', transform: 'scale(1)' }, to: { opacity: '0', transform: 'scale(0.97)' } },
       },
       animation: {
+        'notice-in': 'notice-in 200ms ease-out',
         page: 'fade-in 180ms ease-out backwards',
         'fade-in': 'fade-in 200ms ease-out',
         'fade-out': 'fade-out 180ms ease-in forwards',
@@ -85,8 +97,11 @@ export default {
         DEFAULT: 'color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, scale',
       },
       boxShadow: {
+        // 홈의 주요 카드와 가이드 캐러셀에 써요.
+        lift: '0 2px 4px rgba(48, 41, 35, 0.06), 0 8px 20px rgba(48, 41, 35, 0.12)',
         paper: '0 4px 14px rgba(48, 41, 35, 0.10)',
         card: '0 1px 2px rgba(48, 41, 35, 0.05)',
+        popover: '0 2px 6px rgba(48, 41, 35, 0.10), 0 16px 40px rgba(48, 41, 35, 0.26)',
         raised: '0 12px 32px rgba(48, 41, 35, 0.14)',
       },
     },
