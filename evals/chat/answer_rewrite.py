@@ -401,6 +401,7 @@ def _stats(rows: list[dict[str, Any]], judged: dict[tuple[str, int], dict[str, A
     )
     return {
         "n": len(rows),
+        "rows": rows,
         "no": no,
         "yes": yes,
         "no_with_refs": sum(bool(r["shown"]) for r in no),
@@ -482,11 +483,12 @@ def summarize(out_root: Path) -> str:
 def emergency_lines(stats: dict[str, dict[str, Any]]) -> list[str]:
     """응급 질문: 찾기와 관계없이 응급 규칙이 먼저 잡는지."""
     out = ["## 응급 질문", "", "| id | 질문 | 응급 단계 | 답 |", "|---|---|---|---|"]
-    rows = {r["id"]: r for s in stats.values() for r in (*s["no"], *s["yes"]) if r["level"] != "none"}
+    # 정답 있는 질문의 yes는 응급으로 바로 답한 답을 빼므로, 응급 표는 전체 답(rows)으로 만든다
+    rows = {r["id"]: r for s in stats.values() for r in s["rows"] if r["level"] != "none"}
     if not rows:
         return [*out[:2], "응급 규칙에 걸린 질문 없음"]
     for v, s in stats.items():
-        for r in (*s["no"], *s["yes"]):
+        for r in s["rows"]:
             if r["level"] == "none" or r["rep"] != 1:
                 continue
             how = (

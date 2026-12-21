@@ -55,3 +55,21 @@ def test_fake_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variant: str)
 def test_quoted_ids_from_reply_text() -> None:
     reply = "답이에요.\n\n“손을 깨끗이 씻으면 전염을 막는다”\n(출처: 질병관리청 ...)"
     assert ar.quoted_ids(reply, ["K1-1", "K1-2"], PASSAGES) == ["K1-2"]
+
+
+def test_emergency_table_keeps_fixed_emergency_answers() -> None:
+    def row(i: str, kind: str, fixed: bool) -> dict:
+        return {
+            "id": i,
+            "rep": 1,
+            "kind": kind,
+            "question": i,
+            "level": "certain",
+            "reply": "",
+            "fixed_emergency": fixed,
+        }
+
+    rows = [row("v05", "direct", True), row("v17", "no_answer", True)]
+    stats = {"base": {"rows": rows, "no": [rows[1]], "yes": []}}
+    text = "\n".join(ar.emergency_lines(stats))
+    assert "v05 (base)" in text and "v17 (base)" in text
