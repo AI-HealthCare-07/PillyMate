@@ -370,3 +370,19 @@ def test_check_quote_keeps_passage_a_long_answer_paraphrases():
         "하루에 여러 번 해도 괜찮고, 아이가 힘들어하면 쉬었다가 다시 해 주세요. 끝나면 코를 살살 풀게 해 주세요."
     )
     assert check_quote_ids(["K1101-13"], answer, "코 세척은 어떻게 해요?", [K1, K3]) == ["K1101-13"]
+
+
+def test_check_quote_keeps_quote_the_answer_points_to():
+    # 답의 대부분이 다른 이야기(약)라 겹침이 적어도, '아래 안내'를 가리키면 원문을 남긴다 (#221 리뷰)
+    answer = (
+        "두 시럽은 처방 내용에 적힌 대로 각각 정해진 시간에 따로 먹여 주세요. 한 컵에 섞어 먹이는 것은 처방 내용에 "
+        "따로 나와 있지 않으니 약사에게 먼저 물어봐 주세요. 유치원에 보내도 되는지는 아래 질병관리청 안내를 참고해 주세요."
+    )
+    assert check_quote_ids(["K1101-1"], answer, "약 두 개 섞어 먹여도 돼요? 유치원은요?", [K1]) == ["K1101-1"]
+
+
+def test_check_quote_keeps_quote_found_in_reference():
+    # '참고 자료에 따르면 … 없는'은 자료에서 찾은 말이라 '자료에 없다'로 보지 않는다 (#221 리뷰)
+    answer = "참고 자료에 따르면 열이 없는 상태가 24시간 이상 이어진 뒤에 등원하는 것이 좋아요."
+    assert check_quote_ids(["K1101-1"], answer, "언제 유치원 보내요?", [K1]) == ["K1101-1"]
+    assert check_quote_ids(["K1101-1"], "전염 기간은 참고 자료에 나와 있지 않아요.", "언제까지 옮아요?", [K1]) == []
