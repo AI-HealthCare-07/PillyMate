@@ -2266,6 +2266,12 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: '가족·선생님과 함께 돌보고 투약의뢰서까지' 한 줄을 더하고, 버튼 구성이 거의 같은 첫 화면을 없애 소개 글을 로그인 화면으로 옮겼다(`LoginIntro`). 홈 카드는 밝은 바탕으로 바꾸고 고른 탭과 '먹였어요' 버튼만 진한 초록으로 둔다.
 - JR1121-oss → thgPwls98 · #204
 
+**LLM_MODEL을 claude-sonnet-5-5로 바꾸면 가이드는 모두 기본 가이드, 챗봇은 502가 됨**
+- 원인: `llm_client.call_tool`이 답을 받으려고 도구 강제 호출(`tool_choice: {"type": "tool"}`)을 쓰는데, Sonnet 5.5·Opus 5.5는 이를 400으로 거절한다. 리뷰에서 문서대로 답하는 가짜 서버로 확인했다.
+- 해결 1차: Sonnet 5.5는 도구를 `auto`로 주고 '반드시 도구로 제출' 규칙을 붙였다. 실제 API로 돌려 보니 가이드는 도구 입력 모양이 깨지고(약 목록을 문자열로 보냄, edge01), 챗봇은 도구를 안 부르거나(글로만 답함) 도구 앞에 글을 써서 `max_tokens` 512에 잘렸다.
+- 해결 2차: Sonnet 5.5는 도구 없이 structured outputs(`output_config.format`, 스키마는 `anthropic.transform_schema`로 strict용 변환)로 같은 모양의 JSON을 받는다. 생각은 `thinking: {"type": "between_tools"}`로 끈다. 잘림·거절·JSON 아님은 `LLMCallError`(가이드는 1번 다시 부르고 기본 가이드, 챗봇은 502). Haiku 요청은 그대로다. Opus 5.5는 생각을 끌 수 없어 지원하지 않고, 확인하지 않은 모델이면 서버가 켜질 때 경고 로그를 남긴다.
+- 결과(Sonnet 5.5 실제 API, 2026-12-21): 챗봇 61건 오류 12건 → 0건, 위반 0개 비율 96% → 98%, 출력 최대 512 → 299토큰. 가이드 27건×2번 기본 가이드 0건·위반 0건, 응답 최대 16.2초(제한 25초). 비용은 Haiku의 약 18배(가이드 1건 약 $0.016, 챗봇 1번 약 $0.005).
+- thgPwls98 → JR1121-oss · #214
 **#204·#207이 둘 다 마이그레이션 21번(`21_20261218120000_`)을 추가함**
 - 원인: 두 PR이 같은 날 각자 21번을 만들었다. 먼저 머지된 #204(`as_needed_log`)가 21번을 썼다.
 - 해결: #207의 질병분류기호 확인 칸을 22번(`22_20261218192002_prescription_diagnosis_codes_checked.py`)으로 다시 만들었다. SQL은 그대로이고, `MODELS_STATE`는 #204의 21번 상태에 `prescription.diagnosis_codes_checked`만 더한 것이다(DB 없이 `aerich migrate --offline`으로 만듦).
