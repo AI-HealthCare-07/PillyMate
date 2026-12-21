@@ -50,6 +50,10 @@ MAX_QUOTES = 2  # 답에 붙일 질병관리청 원문 수
 # LLM이 quote_ids를 빠뜨렸을 때 서버가 대신 고르는 기준 (auto_quote_ids). 질문에 있던 말·흔한 말은 빼고 센다
 AUTO_QUOTE_MIN_SHARED = 6  # 답과 문단이 함께 가진 글자 두 개 묶음이 이만큼 이상
 AUTO_QUOTE_MIN_RATIO = 0.2  # 그리고 답의 글자 묶음 중 이 비율 이상이 그 문단에 있음
+# LLM이 고른 인용 확인: 답이 자기 말로 길게 설명했는데(글자 묶음 LONG_ANSWER개 이상) 문단과 겹치는 게 MIN_SHARED개 미만이면
+# 그 문단은 답의 근거가 아니다. "아래 안내를 참고해 주세요"처럼 짧게 안내만 한 답은 원문이 답이라 그대로 둔다.
+LLM_QUOTE_LONG_ANSWER = 40
+LLM_QUOTE_MIN_SHARED = 10
 
 # 식약처 허가 정보 중 쓸 단락 (permit_document_sections.PICK의 분류). 용법·용량은 PICK에도 없다
 MFDS_SECTION_NAMES = {
@@ -533,6 +537,25 @@ _COMMON_GRAMS = frozenset(
 _NO_ANSWER = re.compile(r"나와 있지 않|나와있지 않|없어서|찾을 수 없|확인할 수 없")
 
 
+def _answer_words(answer: str, question: str) -> set[str]:
+    return set(_grams(answer)) - set(_grams(question)) - _COMMON_GRAMS
+
+
+def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: list[Passage]) -> list[str]:
+    """LLM이 고른 인용 중 답의 근거가 아닌 문단을 뺀다.
+
+    평가(test 3차)에서 정답 없는 질문에 붙은 원문 인용은 모두 LLM이 고른 것이었다. 같은 병의 다른 문단(요약문·예방)을
+    골라, 답은 '자료에 없어요'라고 하면서 원문은 붙거나(공기청정기 브랜드, 인두염 전염 기간), 답과 거의 겹치지 않는
+    문단이 붙었다(비염약 기간 질문에 면역요법 3~5년). 그래서 자동 인용과 같은 '답 못 찾음' 기준과, 긴 답의 겹침 기준을 쓴다."""
+    if not quote_ids or _NO_ANSWER.search(answer):
+        return []
+    words = _answer_words(answer, question)
+    if len(words) < LLM_QUOTE_LONG_ANSWER:
+        return list(quote_ids)
+    by_id = {p.id: p for p in shown}
+    return [i for i in quote_ids if i in by_id and len(words & set(_grams(by_id[i].text))) >= LLM_QUOTE_MIN_SHARED]
+
+
 def auto_quote_ids(answer: str, question: str, shown: list[Passage]) -> list[str]:
     """LLM이 질병관리청 문단을 쓰고도 quote_ids를 비워 둔 경우, 답과 가장 많이 겹치는 문단 하나를 고른다.
 
@@ -540,7 +563,7 @@ def auto_quote_ids(answer: str, question: str, shown: list[Passage]) -> list[str
     질문에 있던 말(병 이름 등)과 흔한 말은 빼고 세서, 주제만 같고 내용은 다른 문단은 고르지 않는다."""
     if _NO_ANSWER.search(answer):
         return []
-    words = set(_grams(answer)) - set(_grams(question)) - _COMMON_GRAMS
+    words = _answer_words(answer, question)
     if not words:
         return []
     best: tuple[int, Passage] | None = None
@@ -552,6 +575,13 @@ def auto_quote_ids(answer: str, question: str, shown: list[Passage]) -> list[str
             if best is None or shared > best[0]:
                 best = (shared, p)
     return [best[1].id] if best else []
+
+
+def pick_quote_ids(llm_ids: list[str], answer: str, question: str, shown: list[Passage]) -> list[str]:
+    """답 뒤에 붙일 질병관리청 문단: LLM이 고른 것은 확인해서 남기고, 안 골랐으면 서버가 고른다."""
+    if llm_ids:
+        return check_quote_ids(llm_ids, answer, question, shown)
+    return auto_quote_ids(answer, question, shown)
 
 
 # ---------------------------------------------------------------- LLM에 줄 모양, 답에 붙일 인용

@@ -11,6 +11,7 @@ from app.services.chat.bot import answer_chat, plain_terms
 from app.services.chat.rag import (
     Passage,
     auto_quote_ids,
+    check_quote_ids,
     collect_passages,
     docs_from_text,
     quotes_text,
@@ -336,3 +337,30 @@ def test_name_found_document_uses_map_focus(diagnosis, age_months, sn, never):
 
 def test_blocked_code_with_linked_code_uses_linked_document():
     assert kdca_doc_sns(["B010", "J069"], "수두수막염") == {"K5423"}
+
+
+# ---------------------------------------------------------------- LLM이 고른 인용 확인 (#209 평가에서 정답 없는 질문에 붙은 인용)
+def test_check_quote_drops_quote_when_answer_says_no_answer():
+    answer = "공기청정기 브랜드는 참고 자료에 없어서 추천드리기 어려워요. 침구는 세탁이 가능한 것으로 관리해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "공기청정기 어떤 브랜드가 좋아요?", [K1]) == []
+
+
+def test_check_quote_keeps_short_pointer_answer():
+    answer = "코 세척 방법은 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "코 세척은 어떻게 해요?", [K1]) == ["K1101-1"]
+
+
+def test_check_quote_drops_passage_a_long_answer_does_not_use():
+    answer = (
+        "처방 내용에 적힌 사용 기간은 14일이에요. 잘티진액과 애스몬테츄정, 나조맥스나잘스프레이 모두 14일 기준으로 "
+        "처방되었어요. 몇 달씩 계속 먹일지는 진료받은 곳에서 다음 진료 때 상의해 주세요."
+    )
+    assert check_quote_ids(["K1101-1"], answer, "비염약 몇 달 먹어도 돼요?", [K1]) == []
+
+
+def test_check_quote_keeps_passage_a_long_answer_paraphrases():
+    answer = (
+        "미지근한 생리식염수를 만들어 고개를 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 해 주세요. "
+        "하루에 여러 번 해도 괜찮고, 아이가 힘들어하면 쉬었다가 다시 해 주세요. 끝나면 코를 살살 풀게 해 주세요."
+    )
+    assert check_quote_ids(["K1101-13"], answer, "코 세척은 어떻게 해요?", [K1, K3]) == ["K1101-13"]
