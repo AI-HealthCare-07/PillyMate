@@ -142,7 +142,8 @@ def inherited_sns(code: str, table: dict[str, dict] | None = None) -> set[int]:
 def doc_for_sn(sn: int, table: dict[str, dict] | None = None) -> KdcaDoc | None:
     """병명 글자로 찾은 문서 번호 → 그 문서를 거는 연결표 줄의 넣을 말·뺄 말을 담은 KdcaDoc. 거는 줄이 없으면 None.
 
-    여러 줄이 한 문서를 걸면 focus가 같다 (test_each_document_has_one_focus). 나이·알레르기 조건(when)은 보지 않는다.
+    여러 줄이 한 문서를 걸면 focus가 같다 (test_each_document_has_one_focus). 더 좁게 거는 줄(S335 허리 염좌)은 표에서
+    뒤에 있어 여기서는 앞의 넓은 줄이 걸린다(NARROWER_ROWS). 나이·알레르기 조건(when)은 보지 않는다.
     """
     table = load_map() if table is None else table
     for entry in table.values():
