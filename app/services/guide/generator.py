@@ -167,7 +167,7 @@ OTHER_RHINITIS = "rhinitis_other"
 # 아토피인지 모르는 피부염(기저귀·접촉성·지루 피부염·습진·두드러기). 아토피 전용 문장(only_for atopic)은 쓰지 않는다
 OTHER_DERMATITIS = "dermatitis_other"
 DERMATITIS_WORDS = ("피부염", "습진", "두드러기")
-DERMATITIS_OTHER_CODES = ("L22", "L23", "L24", "L25", "L30", "L50")
+DERMATITIS_OTHER_CODES = ("L21", "L22", "L23", "L24", "L25", "L30", "L50")  # L21 지루 피부염은 템플릿 대신 6880
 CONDITION_FAMILIES = (
     {"otitis", "sinusitis"},
     {"asthma", "rhinitis", OTHER_RHINITIS},

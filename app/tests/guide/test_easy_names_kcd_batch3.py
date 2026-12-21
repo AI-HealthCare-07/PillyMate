@@ -37,7 +37,10 @@ def test_back_sprain_gets_sprain_doc_by_code_and_name(age):
 @pytest.mark.parametrize("age", AGES)
 def test_back_sprain_row_skips_limb_sentences(age):
     back = texts("S335", age)
+    assert len(back) == 5  # 안정기간·얼음 직접 닿지 않게·온열치료 하지 않기·재활·얼음찜질 (PR 전 diff 검토)
     assert any("안정기간" in t for t in back)
+    by_name = kdca_home_care_template({"diagnosis_user_input": "허리 염좌"}, age * 12, PF) or {}
+    assert [i["text"] for s in by_name.get("sections", []) for i in s["items"]] == back
     assert not any(w in t for t in back for w in LIMB_WORDS)
     assert len(texts("S934", age)) == 8  # 발목 염좌 줄은 그대로
 

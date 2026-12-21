@@ -67,3 +67,26 @@ def test_every_template_word_still_picks_its_group():
 def test_comma_less_negation_drops_the_whole_fragment():
     # docs_by_name처럼 쉼표 없이 '중이염 아니고 감기'면 한 조각이라 둘 다 뺀다.
     assert conditions_of({"diagnosis_user_input": "중이염 아니고 감기"}) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "groups"),
+    [
+        ("감기(급성 비인두염) 아님", []),  # 닫는 괄호 뒤 부정은 괄호 앞 병명까지 (PR 전 diff 검토)
+        ("접촉성 피부염(알레르기성) 아님", []),
+        ("충치(없음.)", []),  # 치과 치료 후 뺄 말 '충치(없'은 괄호 포함 조각에서 본다
+        ("충치(없음, 검진)", []),
+        ("중이염·발열 없음", ["otitis_sinusitis"]),  # 부정은 가까운 조각만 (#181과 같음)
+        ("중이염(고막 천공 없음)", ["otitis_sinusitis"]),
+    ],
+)
+def test_bracket_negation_and_piece_exclusion(text, groups):
+    assert disease_groups_of(text) == groups
+
+
+@pytest.mark.parametrize("text", ["감기(급성 비인두염) 아님", "접촉성 피부염(알레르기성) 아님"])
+def test_bracket_negation_finds_no_kdca_doc(text):
+    # 질환군이 없으면 질병관리청 문서 찾기로 가므로 같은 규칙이어야 한다 (PR 전 diff 검토)
+    from app.services.guide.kdca_home_care import docs_by_name, load_prefetched
+
+    assert docs_by_name(text, 3, False, load_prefetched()) == []

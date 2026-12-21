@@ -61,7 +61,37 @@ def test_dermatitis_other_codes_match_the_table():
     picked = {
         c for c, n in load_easy_names().items() if "dermatitis" in disease_groups_of(n) and not c.startswith("L20")
     }
-    assert picked == set(generator.DERMATITIS_OTHER_CODES)
+    # L21 지루 피부염은 이름이 피부염 템플릿을 고르지 않지만(6880 원문) 아토피가 아닌 피부염이다 (PR 전 diff 검토)
+    assert picked | {"L21"} == set(generator.DERMATITIS_OTHER_CODES)
+
+
+@pytest.mark.parametrize("age", AGES)
+def test_seborrheic_common_spelling_gets_kdca_doc(age):
+    # '지루성 피부염'은 '지루'로 템플릿에서 빠지므로 6880을 찾아야 안내가 남는다 (PR 전 diff 검토)
+    assert disease_groups_of("지루성 피부염") == []
+    assert [d.sn for d in docs_by_name("지루성 피부염", age, False, PF)] == [6880]
+
+
+def test_every_only_for_value_has_a_family():
+    # 새 only_for 값이 갈래에 없으면 for_conditions가 늘 문장을 남긴다 (PR 전 diff 검토)
+    import json
+
+    families = set().union(*generator.CONDITION_FAMILIES)
+    values: set[str] = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            if "only_for" in x:
+                values.update([x["only_for"]] if isinstance(x["only_for"], str) else x["only_for"])
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    for path in generator.TEMPLATE_DIR.glob("DATA-REF-006_*.json"):
+        walk(json.loads(path.read_text(encoding="utf-8")))
+    assert values and values <= families
 
 
 @pytest.mark.parametrize(
