@@ -414,6 +414,9 @@ function ChoiceField({ label, name, value, mode, options, onChange, helper, maxL
   );
 }
 
+// 약학정보원 의약품 식별 검색 — 바로가기만 걸어요(데이터는 가져오지 않아요). 주소로 검색어를 미리 넣을 수는 없어요.
+const KPIC_IDENTIFY_URL = 'https://www.health.kr/searchIdentify';
+
 const SEARCH_DELAY_MS = 300; // 글자를 칠 때마다가 아니라, 손을 멈춘 뒤 한 번만 검색해요
 
 /**
@@ -482,6 +485,20 @@ function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
       ) : searched ? (
         <p className="text-13 text-muted">목록에서 찾지 못했어요. 적은 이름 그대로 저장돼요.</p>
       ) : null}
+      {!picked && (
+        <p className="text-13 text-muted">
+          약 이름을 모르겠으면 알약의 모양·색·새겨진 글자로{' '}
+          <a
+            href={KPIC_IDENTIFY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-ink underline underline-offset-2 hover:text-brand"
+          >
+            약학정보원 낱알 식별<span className="sr-only"> (새 창)</span>
+          </a>
+          에서 찾아볼 수 있어요.
+        </p>
+      )}
     </div>
   );
 }
