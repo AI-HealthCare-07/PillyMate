@@ -690,6 +690,8 @@ def _fix_taboo(  # noqa: C901
                 seen.add(short)
                 unique.append(r)
         rows = unique
+        # 원문 기간 금기와 다른 기간을 말한 LLM 금기 문장은 뺀다: 코드가 원문 기간을 붙이므로 둘이 함께 남으면 서로 모순된다
+        keep = [x for c in keep if (x := tn.drop_period_conflicts(c, rows))]
         if not rows:
             card["cautions"] = keep
         else:
@@ -750,7 +752,11 @@ def _permit_age_taboo(reference: str, months: int, allergies: list[str], med: di
 TABOO_SLOTS = 2  # 긴 금기 문장을 나누는 칸 수 (LLM 문장 수와 상관없이 같게)
 STORAGE_ONLY = re.compile(r"보관|손이?\s*닿지\s*않는\s*곳")
 # 보관 문장이라도 사용 기한·폐기·금지 같은 다른 안내가 있으면 남긴다 ('개봉 후 4주가 지나면 사용하지 말고 …보관')
-NOT_ONLY_STORAGE = re.compile(r"개봉|지나면|기한|버리|버려|폐기|하지\s*말|지\s*마|않아요|멈추|중단|진료|상담")
+# 다 쓴 약(사용한 패취 등)을 어디에 둘지는 쓰지 않은 약의 보관이 아니라 사고 노출을 막는 안내라 남긴다.
+# '사용한 뒤·후'는 때를 말하는 말이라 일반 보관 문장('사용한 뒤 뚜껑을 닫아 보관')은 전처럼 뺀다
+NOT_ONLY_STORAGE = re.compile(
+    r"개봉|지나면|기한|버리|버려|폐기|하지\s*말|지\s*마|않아요|멈추|중단|진료|상담|사용한(?!\s*(?:뒤|후|다음))|떼어\s*낸"
+)
 
 
 def _drop_storage_only(caution: str) -> str:
