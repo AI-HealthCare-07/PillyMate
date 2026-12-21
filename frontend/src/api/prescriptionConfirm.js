@@ -214,10 +214,15 @@ const ORAL_FORMS = new Set(['SYRUP', 'DRY_SYRUP', 'POWDER', 'TABLET', 'CAPSULE']
 const ORAL_NAME = /시럽|현탁|캡슐|가루|과립|세립|츄어블|정제|정(?![가-힣])/;
 // 이름만으로 바르는 약이 분명한 낱말. 먹는 약 카드의 이름을 '리도멕스크림'으로 고쳐도 경로는 ORAL로 남아서 먼저 봐요 (#216 리뷰)
 const SURE_TOPICAL_NAME = /연고|크림|로션|외용액|바르는/;
+// 이름이 '겔'로 끝나고 먹는 약 낱말이 없으면 바르는 겔이에요(디페린겔). 시럽 카드의 이름을 '디페린겔'로 고쳐도 바르는 약이 돼요 (#216 리뷰).
+// 이름만 '포타겔'처럼 짧게 적힌 먹는 겔은 경로가 ORAL이면 먹는 약 그대로예요. 저장소에서 먹는 약으로 확인한 이름만 적어요.
+const OUTER_GEL_NAME = /겔(?=\s*(?:$|[(\d]))/;
+const ORAL_GEL_NAME = /포타겔|알마겔|겔포스/;
 export const isTopical = (card) => {
   if (TOPICAL_FORMS.has(card.dosageForm)) return true;
   const name = card.name ?? '';
   if (SURE_TOPICAL_NAME.test(name)) return true;
+  if (OUTER_GEL_NAME.test(name) && !ORAL_NAME.test(name) && !ORAL_GEL_NAME.test(name)) return true;
   if (card.route === 'ORAL' || ORAL_FORMS.has(card.dosageForm)) return false;
   if (card.route !== 'EXTERNAL' && ORAL_NAME.test(name)) return false;
   return TOPICAL_NAME.test(name);
