@@ -15,6 +15,7 @@ import { givenSummary } from '../components/rx/givenSummary.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { GenderMark, avatarTone } from '../components/child/gender.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
+import { SurveyCard } from '../components/home/SurveyCard.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
@@ -149,6 +150,9 @@ export function HomeScreen({ go, onTab }) {
               fallbackText={careGuide?.asNeeded}
             />
           )}
+
+          {/* 사용자 설문 — VITE_SURVEY_URL이 있을 때만, 닫으면 이 기기에서 다시 안 보여요 */}
+          {serverLoaded && <SurveyCard />}
 
           {/* 함께 돌보기·어린이집 투약의뢰서 — MY의 돌봄 메뉴와 같은 곳으로 가요. 내가 등록한 아이에서만 보여요. */}
           {child.role === 'OWNER' && (
