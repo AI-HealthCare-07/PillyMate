@@ -1726,3 +1726,47 @@ def test_permit_age_taboo_reason_reaches_final_guide(monkeypatch):
     card = guide["medications"][0]
     assert card["cautions"][0] == "허가정보상 1세 이하에게는 쓰지 않는 약이에요."
     assert card["pharmacist_check"]["needed"] and "1세 이하" in card["pharmacist_check"]["reason"]
+
+
+@pytest.mark.parametrize("llm_reason", [None, ""])
+def test_duplicate_ingredient_without_llm_reason_keeps_pharmacist_check(monkeypatch, llm_reason):
+    """같은 성분 약 둘(에이씰린캡슐 + 맥시썰탐정, 둘 다 아목시실린)에 LLM이 이유를 쓰지 않아도, 원문 요약 안내를
+    출처 배지로 뺀 뒤 '함께 처방된 약과 같은 성분' 이유가 경고로 남는다 (#206 리뷰)."""
+    from app.services.guide import service
+    from app.services.guide.view import SOURCE_NOTE, split_source_note
+
+    monkeypatch.setattr(service, "dur_age_alerts", lambda refs, months: {})
+    out = {"medications": [_card(1, check=True, reason=llm_reason), _card(2, check=False, reason=llm_reason)]}
+    meds = [
+        {"medication_id": 1, "name": "에이씰린캡슐", "ingredient": "amoxicillin"},
+        {"medication_id": 2, "name": "맥시썰탐정", "ingredient": "amoxicillin/sulbactam"},
+    ]
+    refs = {i: "[식약처 원문 요약]" for i in (1, 2)}
+    lf._fix_pharmacist_check(out, {m["medication_id"]: m for m in meds}, refs, {"allergies": None}, meds, 36)
+    guide = {
+        "medications": [
+            {
+                "medication_id": c["medication_id"],
+                "pharmacist_check": {"needed": True, "reason": c["pharmacist_check_reason"]},
+            }
+            for c in out["medications"]
+        ]
+    }
+    service.finalize_pharmacist_reasons(guide)
+    for card in guide["medications"]:
+        rest, note = split_source_note(card["pharmacist_check"]["reason"])
+        assert note == SOURCE_NOTE
+        assert rest and "같은 성분" in rest
+
+
+def test_duplicate_reason_is_not_added_when_llm_already_wrote_one(monkeypatch):
+    from app.services.guide import service
+
+    monkeypatch.setattr(service, "dur_age_alerts", lambda refs, months: {})
+    reason = "함께 처방된 해열제와 같은 성분이 겹쳐요."
+    out = {"medications": [_card(1, check=True, reason=reason), _card(2, check=True, reason=reason)]}
+    meds = [{"medication_id": i, "ingredient": "acetaminophen"} for i in (1, 2)]
+    refs = {i: "[출처: 검수 문서]" for i in (1, 2)}
+    lf._fix_pharmacist_check(out, {m["medication_id"]: m for m in meds}, refs, {"allergies": None}, meds, 36)
+    assert [c["pharmacist_check_reason"] for c in out["medications"]] == [reason, reason]
+    assert lf.DUPLICATE_REASON not in out["medications"][0]["pharmacist_check_reason"]

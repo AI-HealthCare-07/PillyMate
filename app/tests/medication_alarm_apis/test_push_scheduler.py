@@ -51,7 +51,7 @@ class TestPushScheduler(TestCase):
         child = await Child.get(id=child_id)
         _guardian, title, body = send.await_args.args
         assert title == "PillyMate 복약 알림"
-        assert body == f"💊 {child.name} 아침 약 먹일 시간이에요 (세토펜현탁액)"
+        assert body == f"💊 {child.name} 아침 약 먹일 시간이에요 (세토펜현탁액 4mL)"
         sent = await MedicationAlarm.filter(medication__prescription_id=prescription.id, last_sent_on=DAY)
         assert len(sent) == 1  # 아침 알림 행만 보냄 표시
 

@@ -68,7 +68,12 @@ from app.services.guide.permit_ingredient_index import (
     is_same_product_lookup,
 )
 from app.services.guide.permit_storage import apply_permit_storage, bag_storage_conflict_reason
-from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
+from app.services.guide.pharmacy_bag import (
+    PHARMACY_PREFIX,
+    SEPARATOR,
+    usage_form_conflict_reason,
+    with_pharmacy_references,
+)
 from app.services.guide.storage_wording import guide_sentence_storage_words, storage_printed_in_usage
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
@@ -283,7 +288,9 @@ def record_of(prescription: dict[str, Any]) -> dict[str, Any]:
     질병분류기호는 OCR이 읽은 참고 값 그대로 보여 주기만 하고, LLM에는 보내지 않는다.
     """
     kind = SOURCE_KO.get(str(prescription.get("source_type") or ""), "처방전")
-    codes = [c.strip() for c in (prescription.get("diagnosis_extracted") or "").split(",") if c.strip()]
+    # 보호자가 확인하지 않은 기호(diagnosis_extracted_unchecked)도 근거에는 OCR이 읽은 값 그대로 보여 준다
+    raw = prescription.get("diagnosis_extracted") or prescription.get("diagnosis_extracted_unchecked") or ""
+    codes = [c.strip() for c in raw.split(",") if c.strip()]
     documents = [
         {"type": kind, "date": prescription.get("prescription_date"), "place": prescription.get("hospital_name")}
     ]
@@ -529,6 +536,7 @@ def generate_guide(
                     m.get("pharmacy_storage_conflict")
                     or (bag_storage_conflict_reason(normalize_medication(dict(m))) if m.get("storage") else None),
                     AS_NEEDED_LIMIT_REASON if m.get("as_needed") and m.get("max_count_unsure") else None,
+                    usage_form_conflict_reason(m),  # 처방 용법이 약 모양과 다른 경로를 말함
                 )
                 if r
             )

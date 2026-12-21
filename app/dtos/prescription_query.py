@@ -28,6 +28,7 @@ class PrescriptionDetailResponse(BaseModel):
     hospital_name: str | None
     diagnosis_extracted: str | None
     diagnosis_codes: list[DiagnosisCodeResponse]  # diagnosis_extracted의 코드마다 쉬운 병명·공식 병명
+    diagnosis_codes_checked: bool  # 보호자가 확정 때 기호가 맞다고 확인했는지
     diagnosis_user_input: str | None
     symptom_notes: str | None
     image_url: str | None
