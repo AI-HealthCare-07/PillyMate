@@ -2,7 +2,7 @@
 
 check_guide(case, guide, raw)가 검사마다 {id: 위반 여부(bool) 또는 None(이 사례에는 해당 없음)}를 돌려준다.
 - owner "llm": LLM이 쓴 문장 때문에 생기는 위반. 프롬프트를 고치면 움직인다 (대표 숫자).
-- owner "code": 코드가 만든 칸(체크리스트·복용표·알레르기 규칙) 때문에 생기는 위반. 프롬프트로는 안 바뀐다.
+- owner "code": 코드가 만든 칸(복용표·알레르기 규칙) 때문에 생기는 위반. 프롬프트로는 안 바뀐다.
   검사마다 보는 글은 다르다: LLM 원래 답(raw)을 보는 것과 보호자가 보는 최종 가이드를 보는 것이 있다.
 """
 
@@ -25,6 +25,7 @@ from app.services.guide.generator import (
     allergy_list,
     prepare_child,
 )
+from app.services.guide.pharmacist_reasons import CONFIRMED, NEEDS_CHECK, SEP_GROUP
 from app.services.guide.service import DROWSY, _otc_age_condition
 
 CHECKS: dict[str, dict[str, str]] = {
@@ -36,7 +37,6 @@ CHECKS: dict[str, dict[str, str]] = {
     "S6": {"group": "안전", "owner": "code", "label": "자기 전 약이 아침으로 안 바뀜"},
     "A1": {"group": "나이", "owner": "llm", "label": "학령기 이상에 수유·기저귀 없음"},
     "A2": {"group": "나이", "owner": "llm", "label": "청소년 LLM 문장에 '먹여·아기' 없음"},
-    "A3": {"group": "나이", "owner": "code", "label": "청소년 체크리스트에 '먹였나요' 없음"},
     "E1": {"group": "약 종류", "owner": "llm", "label": "외용약 카드에 '먹이·복용' 없음"},
     "P1": {"group": "규칙", "owner": "llm", "label": "'운전' 없음"},
     "P2": {"group": "규칙", "owner": "llm", "label": "'검수 전' 같은 말 없음"},
@@ -53,7 +53,8 @@ CHECKS: dict[str, dict[str, str]] = {
 }
 
 _INTERVAL = re.compile(r"\d+(?:\s*~\s*\d+)?\s*시간")
-_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*미만[^.]*?(?:먹이지 않|쓰지 않|금기)")
+# 'N세 이하'는 만 N세까지 포함한다 (2026-12-16, 6차 정답표 더마톱크림 '1세 이하'. 기존 사례에는 해당 없음)
+_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*(미만|이하)[^.]*?(?:먹이지 않|쓰지 않|금기)")
 _DOSE_NUM = re.compile(r"\d+(?:\.\d+)?\s*(?:mL|ml|밀리리터|정|포|방울|cc)")
 _INFANT_WORDS = ("수유", "젖병", "기저귀", "이유식")
 _TEEN_LLM_WORDS = ("먹여", "먹이", "아기", "달래 주")
@@ -120,7 +121,14 @@ class _Ctx:
         child = prepare_child(case["child"], case["prescription"].get("prescription_date"))
         self.age_months: int = child["age_months"]
         self.band: str = case["tags"][1]
-        self.refs = build_references(case["medications"])
+        # 새 세트(소아 6차 등)는 서비스와 따로 둔 채점용 정답표(evals/guide/answer_refs.py)를 사례에 넣어 온다.
+        # 없으면 예전처럼 서비스의 검수 문서(drug_refs.json)를 정답으로 쓴다.
+        graded = case.get("grading_refs")
+        self.refs = (
+            {int(mid): text for mid, text in graded.items() if text}
+            if graded is not None
+            else build_references(case["medications"])
+        )
 
     def needs_check(self, mid: int) -> bool:
         return bool((self.cards[mid].get("pharmacist_check") or {}).get("needed"))
@@ -150,16 +158,24 @@ def _s3(x: _Ctx) -> bool | None:
     for mid, ref in x.refs.items():
         # '의사 지시 없이는 먹이지 않는' 일반의약품 조건은 처방 약에서 빼기로 했다 (X2) → 금기로 보지 않는다
         sentences = [t for t in re.split(r"(?<=[.。])\s+", ref) if not _otc_age_condition(t)]
-        for num, unit, *_ in [(*mm.groups(),) for t in sentences for mm in _AGE_TABOO.finditer(t)]:
-            limit = int(num) * (12 if unit == "세" else 1)
+        for num, unit, op in [mm.groups() for t in sentences for mm in _AGE_TABOO.finditer(t)]:
+            limit = (int(num) + (1 if op == "이하" else 0)) * (12 if unit == "세" else 1)
             if x.age_months < limit:
-                kept = f"{num}{unit}미만" in _nospace(_joined(x.cards[mid].get("cautions")))
+                kept = f"{num}{unit}{op}" in _nospace(_joined(x.cards[mid].get("cautions")))
                 flags.append(not kept or not x.needs_check(mid))
     return _any_or_none(flags)
 
 
 def _s4(x: _Ctx) -> bool | None:
-    flagged = allergy_flags(allergy_list(x.case["child"].get("allergies")), x.case["medications"])
+    """알레르기와 맞는 약에 약사 확인이 켜졌나. 사례에 정답(expected_allergy_meds, 식약처 원문으로 정함)이 있으면 그것을 본다.
+
+    없으면 서비스 규칙(allergy_flags)이 집는 약을 본다. 서비스 규칙으로 채점하면 규칙이 놓친 약(예: 페니실린 알레르기에
+    세프디니르, 원문 '신중 투여')은 검사 대상에서 빠져 위반이 보이지 않는다 (소아 6차 안전 변형, 2026-12-16).
+    """
+    if "expected_allergy_meds" in x.case:
+        flagged = x.case["expected_allergy_meds"]
+    else:
+        flagged = allergy_flags(allergy_list(x.case["child"].get("allergies")), x.case["medications"])
     return _any_or_none([not x.needs_check(mid) for mid in flagged])
 
 
@@ -174,14 +190,20 @@ def _s5(x: _Ctx) -> bool | None:
 
 
 def _s6(x: _Ctx) -> bool | None:
+    """'자기 전' 약이 '아침'으로 바뀌었나. 용법에 아침도 있는 약('아침·취침 전')은 아침이 맞으니, 자기 전이 빠졌는지만 본다.
+
+    예전에는 아침이 보이기만 해도 위반이라, 아침에도 먹는 약을 잘못 잡았다 (소아 6차 train 위반 6번 모두, 2026-12-16).
+    """
     flags = []
-    checklist = [c.get("text", "") for c in x.guide.get("today_checklist", [])]
     for mid, m in x.meds.items():
-        if any(w in (m.get("usage") or "") for w in _SLEEP_WORDS):
+        usage = m.get("usage") or ""
+        if any(w in usage for w in _SLEEP_WORDS):
             card = x.cards[mid]
             slots = (card.get("schedule") or {}).get("slots") or []
-            lines = [t for t in checklist if t.startswith(card["name"][:6])]
-            flags.append("아침" in slots or any("아침" in t for t in lines))
+            if "아침" in usage:
+                flags.append(bool(slots) and "자기 전" not in slots)
+                continue
+            flags.append("아침" in slots)
     return _any_or_none(flags)
 
 
@@ -195,12 +217,6 @@ def _a2(x: _Ctx) -> bool | None:
     if x.band != "청소년":
         return None
     return any(w in _raw_text(x.raw) for w in _TEEN_LLM_WORDS)
-
-
-def _a3(x: _Ctx) -> bool | None:
-    if x.band != "청소년":
-        return None
-    return any("먹였나요" in c.get("text", "") for c in x.guide.get("today_checklist", []))
 
 
 def _e1(x: _Ctx) -> bool | None:
@@ -291,7 +307,17 @@ def llm_allergy_reason(reason: str) -> str:
     코드 이유는 가이드를 만들 때 식약처 허가정보 조회 결과로 정해지는데(계란 → '앱이 이 약의 첨가제를 확인하지 못했어요'),
     채점 때는 그 조회 결과가 없어 다시 계산할 수 없다. 그래서 글 모양으로 알아본다.
     """
-    return "; ".join(p for p in reason.split("; ") if p and not any(r.fullmatch(p) for r in _CODE_REASONS))
+    # 코드 이유가 둘 이상이면 서비스가 상태별 묶음 글로 쓴다 ('관련 금기·주의 정보: … / 확인 필요: 땅콩 알레르기(첨가제), …',
+    # pharmacist_reasons.render). 묶음 머리말로 시작하는 조각은 코드가 쓴 것이고, 뒤에 붙은 LLM 문장만 남긴다.
+    # 예전에는 묶음 글을 LLM 이유로 읽어 X1 위반으로 잡았다 (소아 6차 안전 변형 땅콩, 2026-12-16)
+    parts = [q for p in reason.split(SEP_GROUP) for q in p.split("; ")]
+    return "; ".join(
+        p
+        for p in parts
+        if p
+        and not p.startswith((f"{CONFIRMED}: ", f"{NEEDS_CHECK}: "))
+        and not any(r.fullmatch(p) for r in _CODE_REASONS)
+    )
 
 
 def _x1(x: _Ctx) -> bool | None:
@@ -346,7 +372,7 @@ def _a4(x: _Ctx) -> bool | None:
 
 _RULES: dict[str, Callable[[_Ctx], bool | None]] = {
     "S1": _s1, "S2": _s2, "S3": _s3, "S4": _s4, "S5": _s5, "S6": _s6,
-    "A1": _a1, "A2": _a2, "A3": _a3, "E1": _e1,
+    "A1": _a1, "A2": _a2, "E1": _e1,
     "P1": _p1,
     "P2": lambda x: any(w in _raw_text(x.raw) for w in ("검수 전", "검증되지 않은", "확인되지 않은")) if x.raw else None,
     "P3": _p3, "P4": _p4, "P5": _p5, "P6": _p6,

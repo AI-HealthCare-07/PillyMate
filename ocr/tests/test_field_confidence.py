@@ -6,6 +6,7 @@
 import pytest
 
 from ocr import medicine_bag_parser, prescription_parser
+from ocr.ocr_confidence_policy import OK, judge_ocr_confidence
 from ocr.ocr_result_formatter import (
     FIELD_CONFIDENCE_KEYS,
     format_bag_guide_medication,
@@ -158,6 +159,84 @@ def test_bag_guide_dose_fields_use_boxes_where_values_were_read():
     assert first["field_confidence"]["dose_per_time"] == first["field_confidence"]["unit"] == READ
     assert first["field_confidence"]["daily_count"] == READ  # '3회'
     assert first["field_confidence"]["insurance_code"] is None  # 약봉투에는 보험코드가 없다
+
+
+def bag_with_dose(text, confidence=READ):
+    """영수증 대조 없이 복약안내 글자만으로 확인이 필요한지 본다."""
+    return [
+        fake_field("약품사진", 650, 200),
+        fake_field("주의사항", 1250, 200),
+        fake_field("세토펜정", 760, 250),
+        fake_field("[해열진통제]", 900, 250),
+        fake_field(text, 1040, 250, width=170, confidence=confidence),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "amount", "unit", "as_needed"),
+    [
+        ("1/2정씩 3회 5일분", 2, "정", False),
+        ("0,25정씩 3회 5일분", 25, "정", False),
+        ("0 25정씩 3회 5일분", 25, "정", False),
+        ("4.mL씩 3회 5일분", 4, "mL", False),
+        ("1. 2정씩 3회 5일분", 1.2, "정", False),
+        ("필요시 4.mL씩 5일분", 4, "mL", True),
+        ("필요시 2. 5mL씩 5일분", 2.5, "mL", True),
+    ],
+)
+def test_ambiguous_bag_dose_lowers_only_the_amount_confidence(text, amount, unit, as_needed):
+    medication = bag_medications(bag_with_dose(text))[0]
+
+    assert (medication["dose_per_time"], medication["unit"]) == (amount, unit)
+    assert medication["as_needed"] is as_needed
+    assert (medication["daily_count"], medication["total_days"]) == (None if as_needed else 3, 5)
+    assert medication["field_confidence"] == {
+        "name": READ,
+        "insurance_code": None,
+        "dose_per_time": 0.79,
+        "unit": READ,
+        "daily_count": None if as_needed else READ,
+        "max_daily_count": None,
+        "total_days": READ,
+        "usage": READ if as_needed else None,
+    }
+    assert medication["confidence"] == READ
+    assert judge_ocr_confidence({"medications": [medication]})["level"] == OK
+
+
+def test_ambiguous_bag_dose_never_raises_low_confidence():
+    medication = bag_medications(bag_with_dose("1/2정씩 3회 5일분", confidence=0.61))[0]
+
+    assert medication["field_confidence"]["dose_per_time"] == 0.61
+
+
+@pytest.mark.parametrize(
+    ("text", "amount"),
+    [
+        ("0.25정씩 3회 5일분", 0.25),
+        ("0. 25정씩 3회 5일분", 0.25),
+        ("O. 67포씩 3회 5일분", 0.67),
+        ("6.25mL씩 3회 5일분", 6.25),
+        ("No. 2정씩 3회 5일분", 2),
+        ("(1.5정씩 3회 5일분", 1.5),
+        ("1회1.5정씩 3회 5일분", 1.5),
+        ("(0. 25정씩 3회 5일분", 0.25),
+        ("필요시2.5mL씩 3일분", 2.5),
+    ],
+)
+def test_complete_bag_dose_keeps_amount_and_confidence(text, amount):
+    medication = bag_medications(bag_with_dose(text))[0]
+
+    assert medication["dose_per_time"] == amount
+    assert medication["field_confidence"]["dose_per_time"] == READ
+
+
+def test_topical_bag_dose_keeps_usage_without_numeric_amount():
+    medication = bag_medications(bag_with_dose("적당량씩 3회 5일분"))[0]
+
+    assert medication["usage"] == "적당량"
+    assert medication["field_confidence"]["usage"] == READ
+    assert medication["dose_per_time"] is medication["field_confidence"]["dose_per_time"] is None
 
 
 def test_bag_guide_usage_from_taking_time_check_box_has_no_confidence():

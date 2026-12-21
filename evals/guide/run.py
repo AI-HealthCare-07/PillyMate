@@ -6,6 +6,7 @@
     uv run --env-file .env python -m evals.guide.run --variant v3 --no-rag --reps 5   # RAG 끄고 (전후 비교)
     uv run --env-file .env python -m evals.guide.run --variant v6 --few-shot --reps 5   # 좋은 답 예시 2개를 붙여서
     uv run --env-file .env python -m evals.guide.run --variant v7 --case-set full --reps 5   # 넓은 사례 111건으로
+    uv run --env-file .env python -m evals.guide.run --variant v16 --case-set 6th_train --mfds-cache 6th_train   # 식약처 응답 저장본으로
     uv run python -m evals.guide.compare v3 v4   # 두 버전 정확도·일관성 비교 (LLM 안 부름)
 
 - 실제 서비스 입구 service.generate_guide()를 그대로 부른다 (약 정보 찾기·후처리 포함).
@@ -17,8 +18,10 @@
   한 버전 폴더에는 한 방식만 쓴다 (variant.json에 적어 두고 섞이면 멈춘다).
 - --case-set full: cases.json(27건) 대신 cases_full.json(가상 처방 100건 전부 + 위험 사례 3건 + 직접 만든 영아 8건)으로 돌린다.
   27건은 111건에 그대로 들어 있어서, 27건으로 돌린 폴더를 복사해 full로 이어 돌릴 수 있다 (variant.json의 cases를 full로).
-- --few-shot: 시스템 프롬프트 뒤에 app/resources/guide/few_shot/의 좋은 답 예시를 붙인다 (서비스 가이드는 그대로).
+- --few-shot: 시스템 프롬프트 뒤에 app/resources/guide/few_shot/의 좋은 답 예시를 붙인다. 평가는 call_llm을 넘기므로 서비스 설정(GUIDE_FEW_SHOT_ENABLED)과 상관없이 이 옵션으로만 정한다.
   traces에는 실제로 보낸 시스템 프롬프트를 남긴다. 예시를 베꼈는지는 기록용 검사(checks.EXTRA_CHECKS)로 센다.
+- --mfds-cache 6th_train: 식약처 API를 끄고 evals/guide/mfds_cache/<이름>.json.gz(미리 받은 응답)만 본다.
+  API 시간 초과로 실행마다 원문이 들어가고 빠지던 흔들림 없이 전후를 비교한다. 받기는 evals/guide/mfds_cache.py.
 - 이 파일이나 checks.py가 바뀌면 --approve-harness로 한 번 승인해야 돌아간다 (점수 비교가 흔들리지 않게).
 """
 
@@ -45,13 +48,20 @@ from app.services.guide.generator import parse_llm_output
 from app.services.guide.pharmacy_bag import with_pharmacy_references
 from app.services.guide.prompts import SYSTEM_PROMPT
 from app.services.guide.service import generate_guide
+from evals.guide import mfds_cache
 from evals.guide.checks import CHECKS, EXTRA_CHECKS, check_extra, check_guide, grade
 from evals.guide.compare import mode_label
 from evals.guide.review import write_review
 
 HERE = Path(__file__).parent
 CASES = HERE / "cases.json"
-CASE_SETS = {"core": CASES, "full": HERE / "cases_full.json"}
+# 6th_train: 소아 6차 train 20건 (build_cases_6th, 채점은 사례의 grading_refs 정답표). test는 마지막에만 따로 만든다
+CASE_SETS = {
+    "core": CASES,
+    "full": HERE / "cases_full.json",
+    "6th_train": HERE / "cases_6th_train.json",
+    "6th_safety": HERE / "cases_6th_safety.json",
+}  # 6th_safety: 6차 train의 나이·알레르기만 바꾼 안전 변형 10건
 FLOW = Path(".claude/hillclimb/guide")
 
 
@@ -171,18 +181,21 @@ def load_cases(out: Path) -> list[dict[str, Any]]:
     return json.loads(CASE_SETS[case_set].read_text(encoding="utf-8"))
 
 
-def _check_variant_mode(out: Path, rag: bool, few_shot: bool = False, case_set: str = "core") -> None:
+def _check_variant_mode(
+    out: Path, rag: bool, few_shot: bool = False, case_set: str = "core", mfds_cache: str | None = None
+) -> None:
     """한 버전 폴더에 RAG 켬·끔, few-shot 있음·없음, 사례 묶음이 다른 결과가 섞이지 않게 한다."""
     path = out / "variant.json"
     saved = json.loads(path.read_text()) if path.exists() else None
     if saved is None and (out / "results.jsonl").exists():
         saved = {"rag": True}  # --no-rag 전에 만든 폴더는 모두 RAG 켬
-    mode = {"rag": rag, "few_shot": few_shot, "cases": case_set}
+    mode = {"rag": rag, "few_shot": few_shot, "cases": case_set, "mfds_cache": mfds_cache}
     if saved is not None:
         saved = {
             "rag": saved.get("rag", True),
             "few_shot": saved.get("few_shot", False),  # --few-shot 전 폴더는 예시 없음
             "cases": saved.get("cases", "core"),  # --case-set 전 폴더는 27건
+            "mfds_cache": saved.get("mfds_cache"),  # --mfds-cache 전 폴더는 식약처 API를 그때그때 부름
         }
         if saved != mode:
             sys.exit(f"{out.name} 폴더는 '{mode_label(saved)}'으로 돌린 결과예요. 다른 버전 이름(v숫자)을 쓰세요.")
@@ -256,9 +269,15 @@ def main() -> None:
     ap.add_argument("--timeout-s", type=float, default=90.0)
     ap.add_argument("--approve-harness", action="store_true")
     ap.add_argument("--no-rag", action="store_true", help="검색한 약 정보 없이 생성 (RAG 전후 비교용)")
-    ap.add_argument("--case-set", choices=sorted(CASE_SETS), default="core", help="core: 27건, full: 111건")
+    ap.add_argument(
+        "--case-set",
+        choices=sorted(CASE_SETS),
+        default="core",
+        help="core 27건, full 111건, 6th_train 20건, 6th_safety 10건",
+    )
     ap.add_argument("--few-shot", action="store_true", help="시스템 프롬프트 뒤에 좋은 답 예시를 붙여 생성")
     ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 traces로 다시 채점")
+    ap.add_argument("--mfds-cache", default="", help="식약처 API 대신 볼 응답 저장본 이름 (evals/guide/mfds_cache/)")
     args = ap.parse_args()
     if args.variant != "baseline" and not (args.variant[0] == "v" and args.variant[1:].isdigit()):
         sys.exit("--variant는 baseline 또는 v1, v2 … 형식이어야 해요")
@@ -276,10 +295,15 @@ def main() -> None:
     out = FLOW / args.variant
     out.mkdir(parents=True, exist_ok=True)
     rag, few_shot = not args.no_rag, args.few_shot
-    _check_variant_mode(out, rag, few_shot, args.case_set)
+    mfds = None
+    if args.mfds_cache:
+        swap, sha = mfds_cache.use_cache(args.mfds_cache)
+        swap.__enter__()  # 이 실행 동안 계속 (프로세스가 끝나면 사라진다)
+        mfds = f"{args.mfds_cache}@{sha}"
+    _check_variant_mode(out, rag, few_shot, args.case_set, mfds)
     done = _done(out)
     jobs = [(c, r) for r in range(args.reps) for c in cases if (c["id"], r) not in done]
-    label = mode_label({"rag": rag, "few_shot": few_shot, "cases": args.case_set})
+    label = mode_label({"rag": rag, "few_shot": few_shot, "cases": args.case_set, "mfds_cache": mfds})
     print(f"{args.variant} ({label}): {len(jobs)}개 실행 ({len(done)}개는 이미 끝남)")
     if jobs:  # 첫 1개를 먼저 돌려 프롬프트 캐시를 만든 뒤 나머지를 동시에 (동시에 시작하면 모두 캐시 쓰기로 비용이 남)
         print(" ", _run_case(*jobs[0], out, args.timeout_s, rag, few_shot))

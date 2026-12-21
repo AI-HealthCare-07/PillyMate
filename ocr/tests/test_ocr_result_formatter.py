@@ -44,6 +44,9 @@ from ocr.ocr_result_formatter import (
         ("호쿠테롤패취0.5밀리그램(툴로부테롤)/1매", (), "ETC", "EXTERNAL"),
         ("호쿠날린패치0.5mg", (), "ETC", "EXTERNAL"),
         ("세노바액", (), None, None),  # '~액'으로만 끝나면 먹는 약인지 짐작하지 않는다
+        # 괄호로 시작하는 이름은 잘라 낸 뒤 남는 글자가 없으니 원래 이름으로 제형을 본다 (#192 리뷰)
+        ("[급여]타이레놀시럽", (), "SYRUP", "ORAL"),
+        ("(급여)타이레놀시럽", (), "SYRUP", "ORAL"),
     ],
 )
 def test_infer_dosage_form_and_route(name, hints, dosage_form, route):
@@ -138,6 +141,8 @@ def test_bag_prescription_date_is_dispensing_date(guide_date, receipt_date, expe
         ("돔페리돈현탁액1mg/mL/100(1)mL/병", "돔페리돈현탁액1mg"),
         ("세파클러건조시럽 (내복)", "세파클러건조시럽"),
         ("오논드라이시럽（프란루카스트수화물）", "오논드라이시럽"),  # 전각 괄호
+        # 허가 품목명의 대괄호 (7차 rx7_train_07)
+        ("듀오넥스건조시럽[(아목시실린.클라불란산칼륨(7:1)]/1mL", "듀오넥스건조시럽"),
         ("옴니세프세립", "옴니세프세립"),
         ("(급여)타이레놀", "(급여)타이레놀"),  # 앞에 남는 글자가 없으면 원래 이름
     ],
@@ -403,11 +408,16 @@ def test_correct_spelling_of_respule_is_external_inhaler():
     [
         ("->발열시 6시간 간격, 1일 최대 4회", 4, True, None, 4),
         ("->발열·통증시 복용, 1일 최대 3회", 3, True, None, 3),
-        ("발열시 복용", 4, True, None, None),  # 최대 횟수가 없어도 열이 날 때만 먹는 약
-        ("열날시 복용", 4, True, None, None),  # '열 날 때'와 같은 뜻
-        ("열 날 시 복용", 4, True, None, None),
-        ("통증시 복용", 4, True, None, None),
+        # 최대 횟수가 없어도 열이 날 때만 먹는 약. 처방전 1일 투여횟수를 최대 횟수로 옮긴다(아래 test_prescription_count_moves_to_max)
+        ("발열시 복용", 4, True, None, 4),
+        ("열날시 복용", 4, True, None, 4),  # '열 날 때'와 같은 뜻
+        ("열 날 시 복용", 4, True, None, 4),
+        ("통증시 복용", 4, True, None, 4),
         ("->숨찰 때 2회 흡입, 1일 최대 4회", 4, True, None, 4),
+        ("숨이 찰 때 1회 2번 흡입, 1일 최대 4회", 4, True, None, 4),  # 7차 rx7_train_04·13
+        ("숨이찰때1회2번흡입, 1일 최대 4회", 4, True, None, 4),  # CLOVA가 띄어쓰기를 붙여 읽은 것
+        # 매일 쓰고 숨찰 때 더 쓰는 흡입기. '추가'가 있으면 필요시로 정하지 않는다 (#192 리뷰)
+        ("1일 2회 흡입, 숨이 찰 때 추가 1회, 1일 최대 8회", 2, False, 2, 8),
         # 하루 4회 정해 쓰고 숨찰 때 더 쓰는 흡입기 (기존 rx_10). '숨찰 때'는 최대 횟수가 함께 있을 때만 필요시다.
         ("흡입, 숨찰 때 추가 가능", 4, False, 4, None),
         ("취침 시", 1, False, 1, None),
@@ -513,6 +523,39 @@ def test_regular_drug_without_max_is_not_asked(usage, daily_count):
     assert medication["field_confidence"]["usage"] == READ_USAGE
 
 
+def test_prescription_count_moves_to_max_and_is_asked():
+    """처방전에 '1일 최대'가 없는 필요시 약: 1일 투여횟수를 최대 횟수로 옮기고 그 칸을 묻는다 (6차 협의안 1번)."""
+    medication = format_prescription_medication(prescription_drug("발열 시 4시간 이상 간격", 3))
+
+    assert (medication["as_needed"], medication["daily_count"], medication["max_daily_count"]) == (True, None, 3)
+    assert medication["field_confidence"]["max_daily_count"] <= 0.79
+    assert medication["confidence"] == 0.98  # 약 한 줄 신뢰도는 그대로
+
+
+def test_printed_max_is_kept_over_count():
+    medication = format_prescription_medication(prescription_drug("발열시 6시간 간격, 1일 최대 4회", 3))
+
+    assert medication["max_daily_count"] == 4
+    assert medication["field_confidence"]["max_daily_count"] > 0.79
+
+
+@pytest.mark.parametrize("usage", ["가려울 때, 식후", "속쓰릴 때", "복통시 복용", "기침할 때", "설사 시"])
+def test_condition_expression_is_asked_but_values_kept(usage):
+    """목록에 없는 증상 표현은 필요시로 바꾸지 않고 묻는다 (6차 협의안 5번, rx6_17 '가려울 때')."""
+    medication = format_prescription_medication(prescription_drug(usage, 3))
+
+    assert (medication["as_needed"], medication["daily_count"]) == (False, 3)
+    assert medication["field_confidence"]["daily_count"] <= 0.79
+    assert medication["field_confidence"]["usage"] <= 0.79
+
+
+@pytest.mark.parametrize("usage", ["식후 즉시", "취침 시", "잘 때 1정", "아침·저녁 식후", "6시간 간격"])
+def test_timing_expression_is_not_asked(usage):
+    medication = format_prescription_medication(prescription_drug(usage, 2))
+
+    assert medication["field_confidence"]["daily_count"] == 0.98
+
+
 def test_bedtime_with_max_is_asked_but_values_kept():
     medication = format_prescription_medication(prescription_drug("취침 시 1일 최대 1회", 1))
 
@@ -525,6 +568,55 @@ def test_unsure_as_needed_without_read_confidence_is_still_asked():
     drug = {**prescription_drug("속쓰릴 때 1포, 1일 최대 3회", 3), "칸신뢰도": {}, "글자상자": {}}
 
     medication = format_prescription_medication(drug)
+
+    assert medication["field_confidence"]["daily_count"] <= 0.79
+    assert medication["field_confidence"]["usage"] <= 0.79
+
+
+# ------------------------------------------------------------------ 커밋 3: 증상 표현 구분 보강
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "공복 시",
+        "수면 시",
+        "사용 시 흔들기",
+        "흡입 시 천천히",
+        "투약 시",
+        "보관 시 차광",
+        "개봉 시",
+        "잠잘 때",
+        "먹을 때",
+        "외출할 때",
+        "복용할 때 물과 함께",
+        "사용할 때 흔들기",
+        "의사 지시에 따라",
+        "식사와 동시에",
+        "잠시만 기다림",
+        "눈금 표시에 맞춰",
+    ],
+)
+def test_non_symptom_timing_and_action_expressions_are_not_asked(usage):
+    medication = format_prescription_medication(prescription_drug(usage, 2))
+
+    assert medication["field_confidence"]["daily_count"] == 0.98
+    assert medication["field_confidence"]["usage"] == READ_USAGE
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "복통시에만",
+        "복통 시에",
+        "복통시",
+        "가려울 때",
+        "생리 시",
+        "운동 시",
+        "운동할 때",
+        "공복 시 복용, 복통 시 추가 복용",
+    ],
+)
+def test_symptom_expressions_with_particles_are_asked(usage):
+    medication = format_prescription_medication(prescription_drug(usage, 3))
 
     assert medication["field_confidence"]["daily_count"] <= 0.79
     assert medication["field_confidence"]["usage"] <= 0.79

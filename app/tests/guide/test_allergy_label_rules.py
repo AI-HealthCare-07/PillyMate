@@ -11,9 +11,12 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
+import httpx
 import pytest
 
 from app.services.guide import allergy_permit_facts, generator, unreviewed_drug_reference
@@ -26,6 +29,7 @@ from app.services.guide.allergy_label_rules import (
     scope_applies,
 )
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY, attach_allergy_facts, fetch_facts
+from app.services.guide.mfds_drug_info_api import MfdsApiError
 from app.services.guide.permit_document_sections import PermitDocument
 from app.services.guide.service import generate_guide
 from app.services.guide.view import build_allergy_notice
@@ -306,6 +310,18 @@ def test_attach_uses_only_same_product() -> None:
     assert out[0][ALLERGY_FACTS_KEY] == facts(BIOFLOR)
     assert out[1][ALLERGY_FACTS_KEY] is None  # 같은 제품을 못 찾음 → '확인 못 함'
     assert ALLERGY_FACTS_KEY not in meds[0]  # 원래 목록은 바꾸지 않는다
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("느림"), MfdsApiError("403")])
+def test_fetch_facts_remembers_error_for_two_minutes(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    fetch = Mock(side_effect=error)
+    monkeypatch.setattr(unreviewed_drug_reference, "lookup_enabled", lambda: True)
+    monkeypatch.setattr(allergy_permit_facts, "_cache", {})
+    monkeypatch.setattr(allergy_permit_facts, "fetch_permit_document", fetch)
+    assert fetch_facts("77") is None and fetch_facts("77") is None
+    fetch.assert_called_once()
+    remaining = allergy_permit_facts._cache["77"][0] - time.monotonic()
+    assert 115 < remaining <= allergy_permit_facts.ERROR_TTL == 120
 
 
 def test_fetch_facts_without_api_uses_prefetched_label_only(monkeypatch: pytest.MonkeyPatch) -> None:

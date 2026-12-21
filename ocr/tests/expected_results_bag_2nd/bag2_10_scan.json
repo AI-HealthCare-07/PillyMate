@@ -1,0 +1,72 @@
+{
+  "prescription_date": "2026-10-22",
+  "hospital_name": "온누리가정의학과의원",
+  "diagnosis_extracted": null,
+  "medications": [
+    {
+      "name": "뮤코펙트시럽",
+      "insurance_code": null,
+      "dose_per_time": 3.25,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식전 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "비오플250산",
+      "insurance_code": null,
+      "dose_per_time": 1.0,
+      "unit": "포",
+      "daily_count": 3,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식전 30분",
+      "route": "ORAL",
+      "dosage_form": "POWDER"
+    },
+    {
+      "name": "페니라민시럽",
+      "insurance_code": null,
+      "dose_per_time": 4.5,
+      "unit": "mL",
+      "daily_count": 2,
+      "total_days": 5,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식전 30분",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    },
+    {
+      "name": "클래리시드건조시럽",
+      "insurance_code": null,
+      "dose_per_time": 5.5,
+      "unit": "mL",
+      "daily_count": 3,
+      "total_days": 3,
+      "max_daily_count": null,
+      "as_needed": false,
+      "usage": "식전 30분",
+      "route": "ORAL",
+      "dosage_form": "DRY_SYRUP"
+    },
+    {
+      "name": "세토펜현탁액",
+      "insurance_code": null,
+      "dose_per_time": 2.75,
+      "unit": "mL",
+      "daily_count": null,
+      "total_days": 3,
+      "max_daily_count": 3,
+      "as_needed": true,
+      "usage": "필요시",
+      "route": "ORAL",
+      "dosage_form": "SYRUP"
+    }
+  ]
+}

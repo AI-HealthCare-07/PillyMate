@@ -285,8 +285,25 @@ def test_fix_llm_answer_passes_malformed_answer_through(raw):
 
 
 def test_reviewed_doc_sentence_is_not_quoted_as_permit_label(monkeypatch):
-    """검수 문서 문장을 '식약처 허가정보'로 인용하지 않는다 (1203 표: 페니실린 → 세파클러는 이번 범위 밖)."""
+    """검수 문서 문장을 '식약처 허가정보'로 인용하지 않고, '꼭 알려요'(허가 '신중히 투여할 것')는 금기라고 쓰지 않는다.
+
+    전에는 이 문장을 쓰지 않아 페니실린 알레르기 + 세파클러·세프디니르에 약사 확인이 켜지지 않았다 (소아 6차 안전 변형 S4).
+    계열 짝 규칙(약 문장 없이 계열만으로 거는 것)을 더한 것이 아니라, 그 약 문서에 적힌 문장으로만 건다.
+    """
     items = [{"text": "페니실린 알레르기나 알레르기 체질이면 꼭 알려요.", "kind": "주의", "source": "검수 문서 x"}]
+    monkeypatch.setattr(acl, "label_items", lambda m: items)
+    it = acl.class_hit("페니실린", {})
+    assert it is not None and it["kind"] == "주의"
+    hit, rule = acl._class_rule("페니실린", it, ["페니실린"], {})
+    assert rule.caution.startswith("등록한 페니실린 알레르기와 관련된 주의가 이 약 성분 정보에 있어요")
+    assert "식약처 허가정보" not in rule.caution and "금기" not in rule.caution
+    assert "꼭 알려요”." in rule.caution  # 인용 끝 마침표를 겹쳐 쓰지 않는다
+    assert rule.why == acl.REVIEWED_CAREFUL_WHY
+
+
+def test_reviewed_doc_unrelated_careful_sentence_does_not_hit(monkeypatch):
+    """계열 낱말이 없는 '꼭 알려요' 문장(체질 안내만)은 계열 알레르기에 걸지 않는다."""
+    items = [{"text": "천식·두드러기 같은 알레르기 체질이면 꼭 알려요.", "kind": "주의", "source": "검수 문서 x"}]
     monkeypatch.setattr(acl, "label_items", lambda m: items)
     assert acl.class_hit("페니실린", {}) is None
 
@@ -1609,3 +1626,147 @@ def test_enteritis_age_conditions_also_apply_to_focus_points(birth: str, young: 
     assert ("이온음료" in shown) is (birth != "2026-07-10")  # 6개월부터
     assert ("자극적" in shown) is not young  # 12개월부터
     assert any("경구수액" in a for a in focus)
+
+
+@pytest.mark.parametrize(
+    ("med", "expected"),
+    [
+        ({"name": "모닝엘시럽", "insurance_code": "670502541"}, "변비약이에요."),
+        ({"name": "모닝엘시럽", "insurance_code": None}, "변비약이에요."),
+        ({"name": "조제시럽", "insurance_code": None}, None),
+    ],
+)
+def test_drug_type_sentence_uses_permit_data_only(med, expected):
+    assert lf._drug_type_sentence(med) == expected
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [("항생제", "항생제예요."), ("가래약(거담제)", "가래약이에요."), ("코 막힘약", "코 막힘약이에요.")],
+)
+def test_drug_type_sentence_wording(monkeypatch, label, expected):
+    from app.services import drug_lookup
+
+    found = drug_lookup.Efficacy(label, "name_lookup", "exact")
+    monkeypatch.setattr(drug_lookup, "efficacy_for", lambda *_: found)
+    assert lf._drug_type_sentence({"name": "가"}) == expected
+
+
+def _purpose(ref="", mismatch=None):
+    out = {"medications": [{"medication_id": 1, "purpose": "LLM이 쓴 말"}]}
+    med = {"medication_id": 1, "name": "모닝엘시럽", "insurance_code": "670502541"}
+    lf._limit_without_official(out, {1: ref}, {}, mismatch, {1: med})
+    return out["medications"][0]
+
+
+def test_no_official_reference_still_tells_drug_type():
+    card = _purpose()
+    assert card["purpose"] == "변비약이에요."
+    assert card["cautions"][0] == lf.NO_OFFICIAL_CAUTION
+
+
+def test_drug_type_gives_way_to_pharmacy_text_and_mismatch():
+    assert _purpose("약국 안내(약봉투): [하제] 변을 부드럽게 해요")["purpose"] == "변을 부드럽게 해요"
+    assert _purpose(mismatch={1})["purpose"] == lf.NO_OFFICIAL_PURPOSE
+
+
+def test_permit_age_taboo_at_most_includes_that_age(monkeypatch):
+    """'1세 이하의 영아'는 만 1세(12-23개월)까지 금기다. 소아 6차 train 18번 더마톱크림(22개월)에서
+    unknown_age로 분류돼 금기 목록에서도 나이 금기 규칙에서도 빠졌다 (6번 생성 모두, 채점 S3 3/3 위반)."""
+    from app.services.guide import service
+
+    taboo = "1) 세균.진균.바이러스.동물성 피부감염증 환자 6) 1세 이하의 영아"
+    item = {"text": "1세 이하의 영아", "section": "투여 금기", "co_medication": False}
+    assert tn.classify(item, 22, [], "CREAM")["class"] == "applies"
+    assert tn.classify(item, 8, [], "CREAM")["class"] == "applies"
+    assert tn.classify(item, 24, [], "CREAM")["class"] == "not_applicable"  # 만 2세부터 해당 없음
+    assert tn.classify(item, None, [], "CREAM")["class"] == "unknown_age"  # 나이를 모르면 단정하지 않음
+
+    monkeypatch.setattr(tn, "full_contraindication", lambda med: taboo)
+    age = lf._permit_age_taboo(f"투여 금기: {taboo}", 22, [], {"dosage_form": "CREAM"}, False)
+    assert age is not None and (age.limit, age.op) == ("1세", "이하")
+    assert age.sentence == "허가정보상 1세 이하에게는 쓰지 않는 약이에요."
+    assert lf._permit_age_taboo(f"투여 금기: {taboo}", 24, [], {"dosage_form": "CREAM"}, False) is None
+
+    # 약사 확인 이유도 원문 기준 말(이하)로. '1세 미만'이라고 하면 22개월 아이에게 맞지 않는다
+    card = {"medication_id": 1, "cautions": ["바르는 곳을 깨끗이 해요."], "pharmacist_check": {"needed": False}}
+    out = service.apply_reference_age_taboos({"medications": [card]}, {1: age})["medications"][0]
+    assert out["cautions"][0] == age.sentence
+    assert "1세 이하" in out["pharmacist_check"]["reason"] and "미만" not in out["pharmacist_check"]["reason"]
+    # 이미 '1세 이하'를 말한 카드에는 같은 문장을 또 넣지 않는다
+    said = {"medication_id": 1, "cautions": ["1세 이하 영아에게는 쓰지 않아요."], "pharmacist_check": {"needed": False}}
+    again = service.apply_reference_age_taboos({"medications": [said]}, {1: age})["medications"][0]
+    assert again["cautions"] == ["1세 이하 영아에게는 쓰지 않아요."]
+
+
+def test_permit_age_taboo_reason_reaches_final_guide(monkeypatch):
+    """허가 원문 나이 금기는 최종 가이드의 주의 맨 앞과 약사 확인 이유에 모두 남는다.
+    예전에는 LLM 답 모양 카드에 최종 모양 칸(pharmacist_check)으로 써서 이유가 버려졌다."""
+    from app.services.guide.service import generate_guide
+    from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER
+
+    taboo = "1) 세균.진균.바이러스.동물성 피부감염증 환자 6) 1세 이하의 영아"
+    monkeypatch.setattr(tn, "full_contraindication", lambda med: taboo)
+    med = {"medication_id": 1, "name": "가상크림", "dosage_form": "CREAM", "route": "EXTERNAL", "dose_per_time": None,
+           "unit": None, "daily_count": 2, "total_days": 7, "as_needed": False, "max_daily_count": None,
+           "usage": "환부에 얇게 도포"}  # fmt: skip
+    raw = {"summary": "오늘 처방 약이에요.", "home_care_picks": [],
+           "medications": [{"medication_id": 1, "purpose": "피부염을 가라앉히는 약이에요.", "how_to_give": ["얇게 발라요."],
+                            "cautions": ["피부가 따가우면 멈추고 진료받아요."], "common_side_effects": [], "storage": None,
+                            "pharmacist_check_needed": False, "pharmacist_check_reason": None}]}  # fmt: skip
+    child = {"birth_date": "2025-02-13", "weight_kg": None, "allergies": None}  # 2026-12-13 기준 22개월
+    p = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-13",
+        "diagnosis_user_input": "기저귀 피부염",
+        "symptom_notes": None,
+    }
+    ref = {1: f"{UNREVIEWED_HEADER} 발췌, 품목 가상크림] 투여 금기: {taboo}"}
+    guide = generate_guide(child, p, [med], call_llm=lambda s, u: raw, references=ref)
+    card = guide["medications"][0]
+    assert card["cautions"][0] == "허가정보상 1세 이하에게는 쓰지 않는 약이에요."
+    assert card["pharmacist_check"]["needed"] and "1세 이하" in card["pharmacist_check"]["reason"]
+
+
+@pytest.mark.parametrize("llm_reason", [None, ""])
+def test_duplicate_ingredient_without_llm_reason_keeps_pharmacist_check(monkeypatch, llm_reason):
+    """같은 성분 약 둘(에이씰린캡슐 + 맥시썰탐정, 둘 다 아목시실린)에 LLM이 이유를 쓰지 않아도, 원문 요약 안내를
+    출처 배지로 뺀 뒤 '함께 처방된 약과 같은 성분' 이유가 경고로 남는다 (#206 리뷰)."""
+    from app.services.guide import service
+    from app.services.guide.view import SOURCE_NOTE, split_source_note
+
+    monkeypatch.setattr(service, "dur_age_alerts", lambda refs, months: {})
+    out = {"medications": [_card(1, check=True, reason=llm_reason), _card(2, check=False, reason=llm_reason)]}
+    meds = [
+        {"medication_id": 1, "name": "에이씰린캡슐", "ingredient": "amoxicillin"},
+        {"medication_id": 2, "name": "맥시썰탐정", "ingredient": "amoxicillin/sulbactam"},
+    ]
+    refs = {i: "[식약처 원문 요약]" for i in (1, 2)}
+    lf._fix_pharmacist_check(out, {m["medication_id"]: m for m in meds}, refs, {"allergies": None}, meds, 36)
+    guide = {
+        "medications": [
+            {
+                "medication_id": c["medication_id"],
+                "pharmacist_check": {"needed": True, "reason": c["pharmacist_check_reason"]},
+            }
+            for c in out["medications"]
+        ]
+    }
+    service.finalize_pharmacist_reasons(guide)
+    for card in guide["medications"]:
+        rest, note = split_source_note(card["pharmacist_check"]["reason"])
+        assert note == SOURCE_NOTE
+        assert rest and "같은 성분" in rest
+
+
+def test_duplicate_reason_is_not_added_when_llm_already_wrote_one(monkeypatch):
+    from app.services.guide import service
+
+    monkeypatch.setattr(service, "dur_age_alerts", lambda refs, months: {})
+    reason = "함께 처방된 해열제와 같은 성분이 겹쳐요."
+    out = {"medications": [_card(1, check=True, reason=reason), _card(2, check=True, reason=reason)]}
+    meds = [{"medication_id": i, "ingredient": "acetaminophen"} for i in (1, 2)]
+    refs = {i: "[출처: 검수 문서]" for i in (1, 2)}
+    lf._fix_pharmacist_check(out, {m["medication_id"]: m for m in meds}, refs, {"allergies": None}, meds, 36)
+    assert [c["pharmacist_check_reason"] for c in out["medications"]] == [reason, reason]
+    assert lf.DUPLICATE_REASON not in out["medications"][0]["pharmacist_check_reason"]

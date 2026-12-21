@@ -27,6 +27,7 @@ from app.services.pill_bag_attach import (
     check_pairs,
     fill_plan,
     match_kind,
+    medication_mismatches,
     mismatch_reason,
     mismatched_fields,
     pair_medications,
@@ -39,6 +40,7 @@ from app.tests.prescription_registration_apis.test_prescription_registration_api
     PNG_BYTES,
     login,
     make_child,
+    retake_message,
     upload,
 )
 from ocr.ocr_pipeline import build_result_from_fields
@@ -147,6 +149,14 @@ def test_regular_medicine_does_not_take_max_daily_count_from_bag():
     assert fill_plan(as_needed, {**bag, "name": "세토펜현탁액"})["max_daily_count"] == 3
 
 
+def test_read_prescription_unit_is_not_overwritten():
+    snapshot = {"unit": "정", "unit_source": "read"}
+    med = Medication(name="마그밀정", unit="정", ocr_value_snapshot=snapshot)
+    bag = {"name": "마그밀정", "unit": "포", "unit_source": "read"}
+    assert "unit" not in fill_plan(med, bag)
+    assert "unit" in mismatched_fields(snapshot, bag)
+
+
 def test_mismatch_reason_reads_naturally():
     assert mismatch_reason(["dose_per_time"]) == "처방전과 약봉투의 1회 용량이 달라요"
     assert mismatch_reason(["daily_count", "total_days"]) == "처방전과 약봉투의 하루 횟수·일수가 달라요"
@@ -159,6 +169,151 @@ def test_mismatch_only_when_both_documents_have_a_value():
     assert mismatched_fields(rx, same) == []
     other = {**same, "dose_per_time": 4.0, "as_needed": True, "unit": "mL"}
     assert mismatched_fields(rx, other) == ["dose_per_time", "as_needed"]
+
+
+# ------------------------------------------------------------------ 커밋 2: 약봉투 하루 최대 횟수 채우기·불일치
+def _moved_max_count_med():
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79, "usage": 0.99},
+    }
+    return Medication(
+        name="신비아시럽",
+        as_needed=True,
+        daily_count=None,
+        max_daily_count=3,
+        usage="발열 시 4시간 이상 간격",
+        ocr_value_snapshot=snapshot,
+    )
+
+
+def test_bag_max_count_same_as_moved_value_only_confirms():
+    """옮긴 최대 횟수(3, 신뢰도 0.79)가 약봉투 값(3)과 같으면 값은 두고 신뢰도만 확정한다. 채운 칸(filled)에는 넣지 않는다."""
+    from app.services.ocr_snapshot import field_checks
+    from app.services.pill_bag_attach import _updated_snapshot, confirm_plan, is_moved_max_daily_count
+
+    med = _moved_max_count_med()
+    bag = {
+        "name": "신비아시럽",
+        "as_needed": True,
+        "max_daily_count": 3,
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.98},
+    }
+    assert is_moved_max_daily_count(med) is True
+    plan = fill_plan(med, bag)
+    confirmed = confirm_plan(med, bag)
+    assert "max_daily_count" not in plan
+    assert confirmed == ["max_daily_count"]
+    med.ocr_value_snapshot = _updated_snapshot(med, bag, plan, "2026-12-16", confirmed)
+    assert med.ocr_value_snapshot["max_daily_count"] == 3
+    assert med.ocr_value_snapshot["field_confidence"]["max_daily_count"] == 0.98
+    assert "max_daily_count" not in med.ocr_value_snapshot["pill_bag"]["filled"]
+    assert med.ocr_value_snapshot["pill_bag"]["confirmed"] == ["max_daily_count"]
+    assert "max_daily_count" not in (field_checks(med)[0] or [])
+    assert "max_daily_count" not in medication_mismatches(med)
+
+
+def test_bag_max_count_different_from_moved_value_is_reported_not_replaced():
+    """옮긴 최대 횟수(3)와 약봉투 값(4)이 다르면 덮어쓰지 않는다. 처방전 값과 '확인 필요'가 남고 불일치로 알린다."""
+    from app.services.ocr_snapshot import field_checks
+    from app.services.pill_bag_attach import _updated_snapshot, confirm_plan
+
+    med = _moved_max_count_med()
+    bag = {
+        "name": "신비아시럽",
+        "as_needed": True,
+        "max_daily_count": 4,
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.98},
+    }
+    plan = fill_plan(med, bag)
+    confirmed = confirm_plan(med, bag)
+    assert "max_daily_count" not in plan
+    assert confirmed == []
+    med.ocr_value_snapshot = _updated_snapshot(med, bag, plan, "2026-12-16", confirmed)
+    assert med.max_daily_count == 3
+    assert med.ocr_value_snapshot["max_daily_count"] == 3
+    assert med.ocr_value_snapshot["field_confidence"]["max_daily_count"] == 0.79
+    assert med.ocr_value_snapshot["pill_bag"]["max_daily_count"] == 4
+    assert "confirmed" not in med.ocr_value_snapshot["pill_bag"]
+    assert "max_daily_count" in (field_checks(med)[0] or [])
+    assert "max_daily_count" in medication_mismatches(med)
+
+
+def test_printed_max_count_is_reported_not_replaced():
+    """처방전에 '1일 최대 3회'가 찍혔으면 신뢰도가 낮아도(0.7) 약봉투 값(2)으로 덮지 않고 불일치로 알린다."""
+    from app.services.pill_bag_attach import is_moved_max_daily_count
+
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "필요시 1일 최대 3회",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.7, "usage": 0.99},
+    }
+    med = Medication(
+        name="신비아시럽",
+        as_needed=True,
+        daily_count=None,
+        max_daily_count=3,
+        usage="필요시 1일 최대 3회",
+        ocr_value_snapshot=snapshot,
+    )
+    bag = {
+        "name": "신비아시럽",
+        "as_needed": True,
+        "max_daily_count": 2,
+        "field_confidence": {"max_daily_count": 0.99},
+    }
+    assert is_moved_max_daily_count(med) is False
+    assert "max_daily_count" not in fill_plan(med, bag)
+    assert "max_daily_count" in mismatched_fields({"as_needed": True, "max_daily_count": 3}, bag)
+
+
+def test_edited_max_count_is_not_replaced():
+    """보호자가 이미 4로 고친 최대 횟수는 옮긴 값으로 보지 않아 약봉투 값으로 덮지 않는다."""
+    from app.services.pill_bag_attach import is_moved_max_daily_count
+
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79},
+    }
+    med = Medication(
+        name="신비아시럽",
+        as_needed=True,
+        daily_count=None,
+        max_daily_count=4,
+        usage="발열 시 4시간 이상 간격",
+        ocr_value_snapshot=snapshot,
+    )
+    bag = {"name": "신비아시럽", "as_needed": True, "max_daily_count": 5}
+    assert is_moved_max_daily_count(med) is False
+    assert "max_daily_count" not in fill_plan(med, bag)
+
+
+def test_bag_without_max_count_keeps_moved_value():
+    """약봉투에 하루 최대 횟수가 없으면 처방전의 옮긴 값과 '확인 필요'가 그대로 남는다."""
+    from app.services.ocr_snapshot import field_checks
+
+    snapshot = {
+        "name": "신비아시럽",
+        "max_daily_count": 3,
+        "usage": "발열 시 4시간 이상 간격",
+        "field_confidence": {"name": 0.99, "max_daily_count": 0.79},
+    }
+    med = Medication(
+        name="신비아시럽",
+        as_needed=True,
+        daily_count=None,
+        max_daily_count=3,
+        usage="발열 시 4시간 이상 간격",
+        ocr_value_snapshot=snapshot,
+    )
+    bag = {"name": "신비아시럽", "as_needed": True, "max_daily_count": None}
+    assert "max_daily_count" not in fill_plan(med, bag)
+    assert "max_daily_count" in (field_checks(med)[0] or [])
 
 
 # ------------------------------------------------------------------ API
@@ -353,7 +508,17 @@ class TestPillBagAttachAPI(TestCase):
         bag = _sample("bag_01", "PILL_BAG")
         for m in bag["medications"]:
             m["confidence"] = 0.4
-        response = await _attach(headers, pid, bag)
+        with patch(f"{REGISTRATION}.logger") as logger:
+            response = await _attach(headers, pid, bag)
+        assert "OCR 다시 찍기 (PILL_BAG): 신뢰도 낮음" in retake_message(logger)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
+
+    async def test_empty_bag_asks_for_retake(self) -> None:
+        headers, pid = await self._register("bag-empty@example.com")
+        with patch(f"{REGISTRATION}.logger") as logger:
+            response = await _attach(headers, pid, {"medications": []})
+        assert retake_message(logger) == "OCR 다시 찍기 (PILL_BAG): 약 표를 찾지 못함"
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "OCR_LOW_CONFIDENCE"
 

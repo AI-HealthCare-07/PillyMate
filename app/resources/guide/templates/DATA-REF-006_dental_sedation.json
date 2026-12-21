@@ -23,6 +23,9 @@
       "K05",
       "K07"
     ],
+    "when_groups": [
+      "dental_care"
+    ],
     "when_place_codes": {
       "places": [
         "dental",

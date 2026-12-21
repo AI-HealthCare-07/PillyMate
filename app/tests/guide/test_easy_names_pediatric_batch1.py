@@ -56,7 +56,8 @@ NO_INHERIT_BATCH1 = {
 }  # fmt: skip
 
 # 이름이 고르는 것: 질환군(병명 낱말), 세부 병 조건, 위험 신호. 여기 없는 이름은 셋 다 없다
-GROUPS = {"B30": ["conjunctivitis"]}
+# K02 '충치'는 이름만 적어도 치과 치료 후 질환군이 된다 (#182: 병명 낱말에 '충치')
+GROUPS = {"B30": ["conjunctivitis"], "K02": ["dental_care"]}
 CONDITIONS = {"K02": {"caries"}}
 WARNINGS = {"B30": ["conjunctivitis"]}
 

@@ -38,9 +38,9 @@ from app.services.drug_search import find_by_item_seq
 from app.services.guide.few_shot import copied_sentences, load_examples, with_examples
 from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_snapshot
 from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
-from app.services.guide.service import generate_guide
+from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
-from app.services.ocr_snapshot import insurance_code_for_lookup, name_review
+from app.services.ocr_snapshot import field_checks, insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
     dispensed_date_of,
     has_pill_bag,
@@ -75,6 +75,7 @@ MSG_AS_NEEDED = "필요할 때 먹는 약은 하루 복용 횟수를 비워 주�
 MSG_UNKNOWN_MED = "이 처방에 없는 약이 포함돼 있어요."
 MSG_UNKNOWN_DRUG = "목록에 없는 약이 있어요. 약을 다시 골라 주세요."
 MSG_NAME_UNCHECKED = "약 이름을 확인해 주세요"
+MSG_CODES_UNANSWERED = "처방전에 적힌 병이 이번 처방과 맞는지 골라 주세요."
 MSG_NOT_CONFIRMED = "처방을 먼저 확정해 주세요."
 MSG_GUIDE_FAILED = "가이드를 만들지 못했어요. 다시 시도해 주세요."
 MSG_NO_GUIDE = "아직 만든 가이드가 없어요."
@@ -176,6 +177,7 @@ def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool
         hospital_name=p.hospital_name,
         diagnosis_extracted=p.diagnosis_extracted,
         diagnosis_codes=diagnosis_codes_response(p.diagnosis_extracted),
+        diagnosis_codes_checked=bool(getattr(p, "diagnosis_codes_checked", False)),
         diagnosis_user_input=p.diagnosis_user_input,
         symptom_notes=p.symptom_notes,
         image_url=None,  # 이미지 주소 발급(서명 URL)은 업로드 API 담당 쪽에서 붙인다
@@ -231,6 +233,19 @@ def pill_bag_record(meds: list[Medication]) -> dict[str, Any] | None:
     }
 
 
+def require_codes_answer(p: Prescription, request: PrescriptionConfirmRequest) -> bool:
+    """처방전에 질병분류기호가 있는지. 있으면 보호자가 맞아요/달라요 중 하나를 골라야 확정한다(NFR-SAFE-002), 안 골랐으면 422."""
+    has_codes = bool(diagnosis_codes_response(p.diagnosis_extracted))
+    if has_codes and request.diagnosis_codes_checked is None:
+        raise HTTPException(status_code=HTTP_422, detail=MSG_CODES_UNANSWERED)
+    return has_codes
+
+
+def codes_for_guide(p: Prescription) -> str | None:
+    """가이드·챗봇이 쓸 질병분류기호. 보호자가 확인 화면에서 맞다고 확인한 처방만 기호를 돌려준다."""
+    return getattr(p, "diagnosis_extracted", None) if getattr(p, "diagnosis_codes_checked", False) else None
+
+
 def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple[dict, dict, list[dict]]:
     """DB 행 → 가이드 모듈(generate_guide)이 받는 dict 3개."""
     child_d = {
@@ -249,7 +264,11 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         "source_type": getattr(source_type, "value", source_type)
         if (source_type := getattr(p, "source_type", None))
         else None,
-        "diagnosis_extracted": getattr(p, "diagnosis_extracted", None),
+        # 질병분류기호는 보호자가 맞다고 확인했을 때만 가이드에 넘긴다 (질환군·위험 신호·질병관리청 원문·덧붙임 질문).
+        # OCR이 잘못 읽었거나 진료받은 병과 다른 청구용 기호(부상병 등)가 적혀 있을 수 있어서다 (NFR-SAFE-002).
+        # 확인하지 않은 기호는 '생성 근거'에 보여 주기만 한다 (guide.service.record_of).
+        "diagnosis_extracted": codes_for_guide(p),
+        "diagnosis_extracted_unchecked": None if codes_for_guide(p) else getattr(p, "diagnosis_extracted", None),
         # 처방전에 약봉투를 더했으면 생성 근거에 두 문서와 교차 확인 결과를 적는다 (guide.service.record_of)
         "pill_bag": pill_bag_record(meds),
     }
@@ -276,10 +295,21 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
             **pharmacy_fields(pharmacy_info_from_snapshot(getattr(m, "ocr_value_snapshot", None), m.name)),
             # 확정한 값이 약봉투와 다르면 약사 확인을 켠다 (generate_guide가 rule_flags로 넘긴다)
             "pill_bag_mismatch": mismatch_reason(medication_mismatches(m)),
+            # 필요시 약의 하루 최대 횟수 신뢰도가 0.8 미만(field_checks의 확인 필요 칸)인데 보호자가 고치지 않은 경우.
+            # 처방전에서 1일 투여횟수를 옮긴 값이나 약봉투와 달라 확정하지 못한 값이 여기에 걸린다
+            "max_count_unsure": bool(m.as_needed and "max_daily_count" in (field_checks(m)[0] or [])),
         }
         for m in meds
     ]
     return child_d, prescription_d, meds_d
+
+
+def warm_guide_sources(child: Child, p: Prescription, meds: list[Medication]) -> None:
+    """등록 응답 뒤 별도 스레드에서 가이드 원문을 준비한다. 입력 변환 실패도 등록에 영향을 주지 않는다."""
+    try:
+        warm_references(guide_inputs(child, p, meds)[2])
+    except Exception as e:
+        logger.warning("가이드 원문 미리 조회 실패: %s", type(e).__name__)
 
 
 def current_view(content: dict[str, Any]) -> dict[str, Any]:
@@ -301,6 +331,11 @@ def guide_response(guide: Guide) -> GuideResponse:
         created_at=guide.created_at,
         guide_content=current_view(guide.guide_content),  # type: ignore[arg-type]
     )
+
+
+def is_fallback_guide(guide: Any) -> bool:
+    """LLM 답 없이 코드만으로 만든 기본 가이드(generate_guide status='fallback')인지. to_view가 status를 그대로 옮긴다."""
+    return isinstance(guide.guide_content, dict) and guide.guide_content.get("status") == "fallback"
 
 
 class PrescriptionService:
@@ -339,6 +374,7 @@ class PrescriptionService:
         unchecked = unchecked_corrected_names(p, existing, request)
         if unchecked:
             raise HTTPException(status_code=HTTP_422, detail=f"{MSG_NAME_UNCHECKED}: {', '.join(unchecked)}")
+        has_codes = require_codes_answer(p, request)
 
         async with in_transaction():
             await self.repo.update_prescription(
@@ -347,6 +383,8 @@ class PrescriptionService:
                     "prescription_date": request.prescription_date or p.prescription_date,
                     "hospital_name": request.hospital_name or p.hospital_name,
                     "diagnosis_user_input": (request.diagnosis_user_input or "").strip(),
+                    # 기호가 없는 처방(약봉투 등)은 확인할 것이 없으므로 true를 받아도 false로 둔다
+                    "diagnosis_codes_checked": bool(request.diagnosis_codes_checked and has_codes),
                     "symptom_notes": request.symptom_notes if request.symptom_notes is not None else p.symptom_notes,
                     "status": PrescriptionStatus.CONFIRMED,
                 },
@@ -370,12 +408,17 @@ class PrescriptionService:
 
     # ------------------------------------------------------------------ 8. 가이드 생성
     async def create_guide(self, prescription_id: int, guardian_id: int) -> tuple[GuideResponse, bool]:
-        """(가이드, 새로 만들었는지). 이미 있으면 다시 만들지 않고 그대로 돌려준다(LLM 비용 아끼기)."""
+        """(가이드, 새로 만들었는지). 이미 있으면 다시 만들지 않고 그대로 돌려준다(LLM 비용 아끼기).
+
+        단, 저장된 가이드가 기본 가이드(LLM 실패 때 코드만으로 만든 status='fallback')면 다시 만든다.
+        이번에도 실패하면 저장된 가이드를 그대로 돌려주고(False), 성공하면 같은 가이드를 고쳐 쓴다(True).
+        """
         p = await self._get(prescription_id, guardian_id)
         guide = await self.repo.get_guide(p.id)
-        if guide:
+        # 저장된 가이드가 기본 가이드(LLM 실패 때 코드만으로 만든 것)면 다시 만들 수 있게 한다. 그 밖에는 그대로 돌려준다(LLM 비용 아끼기).
+        if guide and not is_fallback_guide(guide):
             return guide_response(guide), False
-        if p.status != PrescriptionStatus.CONFIRMED:
+        if guide is None and p.status != PrescriptionStatus.CONFIRMED:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_NOT_CONFIRMED)
         # 확정 때 사진 삭제가 실패해 키가 남아 있으면 다시 지운다. 가이드는 사진을 쓰지 않으므로 실패해도 그대로 만든다.
         await discard_prescription_image(p)
@@ -390,20 +433,35 @@ class PrescriptionService:
             content = to_view(raw)
         except Exception as e:  # LLM 실패는 모듈 안에서 fallback으로 처리되므로, 여기 오는 건 예상 못 한 오류
             logger.exception("가이드 생성 실패: prescription_id=%s", p.id)
+            # 저장된 가이드(다시 만들던 기본 가이드, 기다리는 동안 다른 요청이 저장한 것)가 있으면 오류 대신 그것을 보여 준다
+            if saved := await self.repo.get_guide(p.id):
+                return guide_response(saved), False
             # 상태는 CONFIRMED 그대로 둔다 → 보호자가 같은 버튼으로 다시 시도할 수 있다
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=MSG_GUIDE_FAILED) from e
 
-        try:
-            async with in_transaction():
-                guide = await self.repo.create_guide(p.id, content)
-                await self.repo.update_prescription(p, {"status": PrescriptionStatus.GUIDE_DONE})
-        except IntegrityError:
-            # 버튼을 두 번 눌러 동시에 만들어진 경우: 먼저 저장된 것을 돌려준다
-            existing = await self.repo.get_guide(p.id)
-            if existing is None:
-                raise
-            return guide_response(existing), False
-        return guide_response(guide), True
+        if guide is None:
+            try:
+                async with in_transaction():
+                    guide = await self.repo.create_guide(p.id, content)
+                    await self.repo.update_prescription(p, {"status": PrescriptionStatus.GUIDE_DONE})
+                return guide_response(guide), True
+            except IntegrityError:
+                # 버튼을 두 번 눌러 동시에 만들어진 경우: 먼저 저장된 것과 견준다
+                if await self.repo.get_guide(p.id) is None:
+                    raise
+        return await self._replace_fallback(p.id, content)
+
+    async def _replace_fallback(self, prescription_id: int, content: dict) -> tuple[GuideResponse, bool]:
+        """저장된 가이드가 아직 기본 가이드이고 새 것이 정상일 때만 고쳐 쓴다. LLM을 기다리는 동안 다른 요청이 저장했을 수
+        있으므로 행을 잠그고 다시 읽는다 (늦게 끝난 요청이 정상 가이드를 덮거나 예전 기본 가이드를 돌려주지 않게)."""
+        async with in_transaction():
+            saved = await self.repo.get_guide_for_update(prescription_id)
+            if saved is None:  # 기다리는 동안 처방이 지워짐
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+            replace = is_fallback_guide(saved) and content.get("status") != "fallback"
+            if replace:
+                await self.repo.update_guide_content(saved, content)
+        return guide_response(saved), replace
 
     # ------------------------------------------------------------------ 9. 가이드 조회
     async def get_guide(self, prescription_id: int, guardian_id: int) -> GuideResponse:
@@ -489,7 +547,7 @@ class PrescriptionService:
 
     # ------------------------------------------------------------------ 12. few-shot 예시 전후 가이드 비교 (로컬 전용)
     async def compare_few_shot(self, prescription_id: int, guardian_id: int) -> dict[str, Any]:
-        """같은 처방 입력으로 generate_guide()를 두 번 부른다: 예시 없음(서비스 그대로)과 좋은 답 예시를 붙인 것.
+        """같은 처방 입력으로 generate_guide()를 두 번 부른다: 예시 없음과 좋은 답 예시를 붙인 것 (서비스는 GUIDE_FEW_SHOT_ENABLED면 예시를 붙인다).
 
         가이드 저장·처방 상태 변경은 하지 않는다. Haiku를 2번 부른다 (평가 evals/guide/run.py --few-shot과 같은 방식).
         """

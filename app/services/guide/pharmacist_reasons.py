@@ -115,8 +115,16 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] = (
         "함께 처방된 약 같이 먹여도 되는지",
         "검수 문서",
     ),
+    # 다른 약과 성분이 겹치는데 LLM이 이유를 쓰지 않았을 때 코드가 넣는 이유 (llm_answer_fixes.DUPLICATE_REASON, #206 리뷰)
+    (
+        re.compile(r"^(?:함께 처방된 약과 같은 성분이 들어 있어요|같은 성분 약 함께 처방$)"),
+        "combination",
+        NEEDS_CHECK,
+        "같은 성분 약 함께 처방",
+        "처방",
+    ),
     (re.compile(r"식약처 DUR에? ?(?P<l>\S+) 미만 연령 금기"), "age", CONFIRMED, "{l} 미만 연령 금기(DUR)", "DUR"),
-    (re.compile(r"허가사항상 (?P<l>\S+) 미만"), "age", CONFIRMED, "{l} 미만 연령 금기(허가)", "허가정보"),
+    (re.compile(r"허가사항상 (?P<l>\S+) (?P<op>미만|이하)"), "age", CONFIRMED, "{l} {op} 연령 금기(허가)", "허가정보"),
     (
         re.compile(r"^(?:필요할 때 먹이는 간격과 하루 최대 횟수를|먹이는 간격·하루 최대 횟수 확인$)"),
         "dosing",
@@ -165,6 +173,7 @@ _SHORT_DETAIL = {
     "함께 처방된 약 금기(DUR)": "병용 금기(DUR)",
     "함께 처방된 약 조건 확인(DUR)": "병용 조건(DUR)",
     "함께 처방된 약 같이 먹여도 되는지": "함께 먹는 약",
+    "같은 성분 약 함께 처방": "같은 성분 약",
 }
 SEP_GROUP = " / "
 GUIDE_LLM_FAILED_REASON = "자동 설명을 만들지 못했어요"  # chat.bot.GUIDE_LLM_FAILED_REASON과 같은 글자
@@ -227,8 +236,19 @@ def render(items: list[ReasonItem], limit: int = REASON_MAX, long_form=None) -> 
     code = confirmed + needs
     if len(code) == 1 and long_form is not None:
         full = long_form(code[0].text)
-        # LLM 문장을 지우지 않는 것이 먼저: 긴 문장 + LLM → 짧은 코드 문구 + LLM → 긴 문장 혼자
-        for head, extra in ((full, asks), (code[0].text, asks), (full, asks[:1]), (code[0].text, asks[:1]), (full, [])):
+        # LLM 문장을 지우지 않는 것이 먼저: 긴 문장 + LLM → 짧은 코드 문구 + LLM → 머리말 묶음(짧은 근거) + LLM → 긴 문장 혼자.
+        # 머리말 묶음('관련 금기·주의 정보: 병용 금기 / 질문')이 없으면 44자 넘는 LLM 질문과 병용 금기 이유가 함께 80자에
+        # 들어가지 못해, finalize가 LLM 질문만 남긴 예전 이음을 골라 코드가 찾은 금기가 사라졌다
+        short = f"{code[0].status}: {_group_text(code, True)}"
+        for head, extra in (
+            (full, asks),
+            (code[0].text, asks),
+            (short, asks),
+            (full, asks[:1]),
+            (code[0].text, asks[:1]),
+            (short, asks[:1]),
+            (full, []),
+        ):
             text = SEP_GROUP.join([head, *extra])
             if len(text) <= limit:
                 return text
@@ -260,9 +280,20 @@ def finalize(reason: str | None, parts: list[str], join_fallback, long_form=None
     grouped = render(items, long_form=long_form)
     fallback = join_fallback(parts)
     asks = [i.text for i in items if i.status == ASK]
+
     # 코드 이유가 하나뿐일 때: 묶음 글이 LLM 문장을 뺐는데 예전 이음(코드 문구를 짧게)은 그 문장까지 담으면 예전 이음을 쓴다
-    # (정보를 덜 버리는 쪽). 코드 이유가 둘 이상이면 상태 구분(관련 금기·주의 정보 / 확인 필요)을 먼저 지킨다
-    if sum(i.status != ASK for i in items) == 1 and grouped and fallback and len(fallback) <= REASON_MAX:
+    # (정보를 덜 버리는 쪽). 코드 이유가 둘 이상이면 상태 구분(관련 금기·주의 정보 / 확인 필요)을 먼저 지킨다.
+    # 단 예전 이음이 코드 이유를 잘라 냈으면 쓰지 않는다: LLM 질문 하나를 더 남기려고 코드가 찾은 금기를 버리지 않는다
+    def code_kept(text: str) -> bool:
+        return all(i.text in text or (":" in i.text and i.text.split(":")[0] in text) for i in items if i.status != ASK)
+
+    if (
+        sum(i.status != ASK for i in items) == 1
+        and grouped
+        and fallback
+        and len(fallback) <= REASON_MAX
+        and code_kept(fallback)
+    ):
         kept = lambda text: sum(a.rstrip(".") in text for a in asks)  # noqa: E731
         if kept(fallback) > kept(grouped):
             slashed = fallback.replace("; ", SEP_GROUP)

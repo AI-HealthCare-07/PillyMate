@@ -150,6 +150,7 @@ def confirm_body_example(meds: list[Medication]) -> dict[str, Any]:
         "prescription_date": "2026-11-12",
         "hospital_name": "해솔소아청소년과의원",
         "diagnosis_user_input": "감기, 급성 기관지염",
+        "diagnosis_codes_checked": True,  # 시드 처방의 질병분류기호(J00,J209)가 맞다고 고름
         "symptom_notes": "기침이 심하고 밤에 열이 나요",
         "medications": items,
     }

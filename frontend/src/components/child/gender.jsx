@@ -50,18 +50,6 @@ export function GenderMark({ gender, size = 14, className = '' }) {
   return <g.Icon size={size} role="img" aria-label={g.label} className={`shrink-0 ${g.ink} ${className}`} />;
 }
 
-/** 아이 관리 화면의 성별 배지 — 기호 + 남아/여아 */
-export function GenderBadge({ gender, className = '' }) {
-  const g = genderOf(gender);
-  if (!g) return null;
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-12 font-semibold text-ink ${g.soft} ${className}`}>
-      <g.Icon size={13} className={g.ink} aria-hidden />
-      {g.label}
-    </span>
-  );
-}
-
 /**
  * 아이 추가·편집 폼의 성별 선택 — 남아·여아 두 칸 중 하나만 골라요(라디오 그룹).
  * 선택 항목이라 처음엔 아무것도 고르지 않은 상태이고, 고른 칸을 다시 누르면 선택을 해제해요(null).

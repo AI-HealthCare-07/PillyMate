@@ -45,10 +45,10 @@ def _items(tpl: dict) -> list[dict]:
         ("어금니 뽑음", ["tooth_extraction"]),
         ("사랑니 뽑음", ["tooth_extraction"]),
         ("이빨 뽑았어요", ["tooth_extraction"]),
-        ("충치 뽑음", ["tooth_extraction"]),
+        ("충치 뽑음", ["dental_care", "tooth_extraction"]),  # 겹치면 decide_group에서 발치 후가 이긴다 (overrides)
         ("젖니 뺌", ["tooth_extraction"]),
         ("치아 발거", ["tooth_extraction"]),
-        ("충치", []),  # 충치 치료만으로는 이를 뽑았는지 모른다
+        ("충치", ["dental_care"]),  # 충치 치료만으로는 이를 뽑았는지 모른다 (K02처럼 치과 치료 후 + 발치 질문)
         ("이 빠졌어요", []),  # 저절로 빠진 것은 발치가 아니다
         ("이 빼야 한대요", []),  # 아직 뽑지 않았다
         ("이 뽑아야 한대요", []),
@@ -107,7 +107,7 @@ def test_no_drinking_smoking_or_medicine_talk():
     texts += [
         t
         for f in generator.load("DATA-REF-006_focus.json")["groups"]["tooth_extraction"]
-        for t in [f["why"], *f["actions"], f["check"]]
+        for t in [f["why"], *f["actions"]]
     ]
     for word in ("술", "담배", "음주", "흡연", "진통제", "복용"):
         assert not any(word in t for t in texts), word

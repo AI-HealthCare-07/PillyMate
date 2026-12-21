@@ -7,6 +7,7 @@
 
 import math
 import re
+from dataclasses import dataclass
 from statistics import median
 
 from ocr.text_layout_utils import average_confidence, build_rows, compact, pieces_of, to_boxes, to_number
@@ -24,6 +25,8 @@ NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 # 1회투약량은 소수가 잘렸을 수 있어('4.2' → '4.') 그대로 NUMBER만 받는다(못 읽으면 S-04 '비어 있음').
 WHOLE_NUMBER_WITH_DOT = re.compile(r"^(\d+)\.$")
 WHOLE_NUMBER_COLUMNS = ("1일투여횟수", "총투약일수")
+DOSE_UNITS = ("ml", "mℓ", "cc", "g", "t", "tab", "정", "c", "cap", "캡슐", "포", "방울", "개")
+CELL_UNITS = {"1회투약량": DOSE_UNITS, "총량": DOSE_UNITS, "1일투여횟수": ("회",), "총투약일수": ("일",)}
 NAME = re.compile(r"^[가-힣]{2,5}$")
 CHECK_MARKS = {"V", "v", "√", "✓", "✔"}
 
@@ -114,7 +117,7 @@ def disease_code_area(rows):
     """질병분류기호 칸의 (x_min, x_max, y_min, y_max).
 
     '질병'/'기호' 라벨은 OCR이 다른 글자로 읽기도 해서(질병 → 볼륨) 위아래 줄을 먼저 쓴다.
-    위: '주민등록번호' 줄 아래 / 아래: '*환자의 요구가 …' 안내문 위 / 오른쪽: '의료인의' 칸 왼쪽.
+    위: '주민등록번호' 줄 아래 / 아래: '*환자의 요구가 …' 안내문 위 / 오른쪽: '의료인의' 또는 '처방의' 칸 왼쪽.
     """
     boxes = all_boxes(rows)
     resident = first_box(rows, "주민등록번호")
@@ -129,6 +132,9 @@ def disease_code_area(rows):
         y_max = max(b.y1 for b in labels) + max(b.h for b in labels)
     else:
         return None
+    if not doctor:
+        # 약 표 아래의 '처방의 변경·수정…'은 질병분류기호 칸의 경계가 아니다.
+        doctor = next((b for b in boxes if b.text == "처방의" and y_min < b.cy < y_max), None)
     # 왼쪽 라벨 칸 글자는 한글이라 글자 종류 검사에서 걸러지지만, 찾았으면 그 오른쪽만 본다.
     x_min = max((b.x1 for b in labels), default=-math.inf)
     x_max = doctor.x0 if doctor else math.inf
@@ -206,35 +212,143 @@ def number_text(text, column):
     return None
 
 
+def split_unit(text: str, column: str) -> tuple[str, str | None]:
+    """'500mg'의 끝 글자 'g'만 떼지 않도록 단위 앞이 온전한 숫자인지 확인한다."""
+    lowered = text.lower()
+    for unit in CELL_UNITS.get(column, ()):
+        if lowered.endswith(unit) and (number := number_text(text[: -len(unit)], column)):
+            return number, text[-len(unit) :]
+    return text, None
+
+
+def numeric_cell(boxes, column, left, right):
+    """숫자 칸에서 한 상자에 함께 적힌 값·단위와 그 신뢰도를 읽는다."""
+    for box in boxes:
+        if not left < box.cx < right:
+            continue
+        text, unit = split_unit(box.text, column)
+        if number := number_text(text, column):
+            return to_number(number), unit, box.confidence
+    return None, None, None
+
+
+# OCR은 '투'를 '두'로 자주 읽는다('두여량', '두여횟수'). 머리글을 못 찾으면 약 표 전체를 놓치므로 둘 다 받는다.
+DOSE_WORD = r"(?:[투두](?:약|여)|복용)"
+HEADER_PATTERNS = {
+    "1회투약량": re.compile(rf"(?:1회)?{DOSE_WORD}량"),
+    "1일투여횟수": re.compile(rf"(?:1일)?{DOSE_WORD}?횟수"),
+    "총투약일수": re.compile(rf"(?:총)?{DOSE_WORD}?일수"),
+    "구분": re.compile(r"(?:본인부담률?)?구분(?:기호|코드)"),
+    "총량": re.compile(r"총(?:[투두](?:약|여))?량"),
+}
+
+
+@dataclass(frozen=True)
+class Header:
+    x0: float
+    x1: float
+    cy: float
+
+    @property
+    def cx(self):
+        return (self.x0 + self.x1) / 2
+
+
+def header_labels(rows, y_min, y_max):
+    """같은 행에서 한 상자 또는 이웃한 두 상자의 글자와 위치를 묶는다."""
+    for row in rows:
+        for i, left in enumerate(row):
+            text = ""
+            for right in row[i : i + 2]:
+                if not y_min < right.cy < y_max:
+                    break
+                text += compact(right.text)
+                yield LABEL_EDGE_PUNCTUATION.sub("", text), Header(left.x0, right.x1, (left.cy + right.cy) / 2)
+
+
+def header_candidates(rows, y_min, y_max):
+    candidates = {key: [] for key in HEADER_PATTERNS}
+    for label, header in header_labels(rows, y_min, y_max):
+        for key, pattern in HEADER_PATTERNS.items():
+            if pattern.fullmatch(label):
+                candidates[key].append(header)
+        # '총'과 '투약량'(투여량)이 위아래로 나뉘면 열 위치로 1회량과 구별한다.
+        if HEADER_PATTERNS["1회투약량"].fullmatch(label):
+            candidates["총량"].append(header)
+    for headers in candidates.values():
+        headers.sort(key=lambda h: h.cy, reverse=True)
+    return candidates
+
+
+def ordered_headers(candidates):
+    """횟수 왼쪽에 1회량, 오른쪽에 일수가 있는 머리글 중 약 코드와 가장 가까운 것을 쓴다."""
+    for count in candidates["1일투여횟수"]:
+        dose = next((h for h in candidates["1회투약량"] if h.cx < count.cx), None)
+        days = next((h for h in candidates["총투약일수"] if h.cx > count.cx), None)
+        if not dose or not days:
+            continue
+        headers = {"1회투약량": dose, "1일투여횟수": count, "총투약일수": days}
+        if candidates["구분"]:
+            headers["구분"] = candidates["구분"][0]
+        total = next((h for h in candidates["총량"] if h.cx > days.cx), None)
+        if total:
+            headers["총량"] = total
+        return headers
+    return {}
+
+
+def drug_table_headers(rows) -> dict[str, Header]:
+    """긴 교부번호도 약 코드와 닮아서 위에 숫자 칸 머리글이 모두 있는 첫 코드로 표를 찾는다."""
+    boxes = all_boxes(rows)
+    notice = next((b for b in boxes if "환자의" in b.text), None)
+    codes = sorted((b for b in boxes if DRUG.match(b.text)), key=lambda b: b.cy)
+    for code in codes:
+        y_min = notice.cy if notice and notice.cy < code.cy else code.cy - 8 * code.h
+        headers = ordered_headers(header_candidates(rows, y_min, code.cy))
+        if headers:
+            return headers
+    return {}
+
+
+def numeric_ranges(columns):
+    half_width = 0.5 * (columns["1일투여횟수"].cx - columns["1회투약량"].cx)
+    ranges = {key: (h.cx - half_width, h.cx + half_width) for key, h in columns.items() if key in CELL_UNITS}
+    if "총량" in columns:
+        # 일수와 총량이 가까우면 한 숫자를 두 번 읽지 않도록 겹치는 구간을 중간에서 나눈다.
+        middle = (columns["총투약일수"].cx + columns["총량"].cx) / 2
+        left, right = ranges["총투약일수"]
+        ranges["총투약일수"] = (left, min(right, middle))
+        left, right = ranges["총량"]
+        ranges["총량"] = (max(left, middle), right)
+    return ranges
+
+
 def drugs(rows):
-    columns = {key: first_box(rows, key) for key in ("투약량", "투여횟수", "투약일수", "구분기호")}
-    if not all(columns[key] for key in ("투약량", "투여횟수", "투약일수")):
+    columns = drug_table_headers(rows)
+    if not columns:
         return []
-    usage_from = (columns["구분기호"] or columns["투약일수"]).x1
-    numeric = {"1회투약량": columns["투약량"], "1일투여횟수": columns["투여횟수"], "총투약일수": columns["투약일수"]}
-    name_until = columns["투약량"].x0
-    half_width = 0.5 * (columns["투여횟수"].cx - columns["투약량"].cx)
+    header_y = max(h.cy for h in columns.values())
+    usage_from = max(columns[key].x1 for key in ("구분", "총량", "총투약일수") if key in columns)
+    numeric = numeric_ranges(columns)
+    name_until = columns["1회투약량"].x0
 
     items = []
     for row in rows:
         for i, box in enumerate(row):
             match = DRUG.match(box.text)
-            if not match:
+            if not match or box.cy <= header_y:
                 continue
             rest = row[i + 1 :]
             name_boxes = [b for b in rest if b.x1 <= name_until]
             name = " ".join([match.group(2)] + [b.text for b in name_boxes])
             name = re.sub(r"^[^\w가-힣]+", "", name.strip())  # 앞에 붙은 ':' 같은 잡글자 제거
-            item = {"코드": match.group(1), "명칭": name}
+            item = {"코드": match.group(1), "명칭": name, "총량": None}
             # 칸별 신뢰도 (formatter의 field_confidence). 코드와 이름이 한 상자에 붙어 읽혔으면 두 칸이 그 상자 값을 같이 쓴다.
             field_confidence = {"코드": box.confidence}
-            for key, header in numeric.items():
-                value = next(
-                    (b for b in rest if number_text(b.text, key) and abs(b.cx - header.cx) < half_width),
-                    None,
-                )
-                item[key] = to_number(number_text(value.text, key)) if value else None
-                field_confidence[key] = value.confidence if value else None
+            for key, (left, right) in numeric.items():
+                item[key], unit, field_confidence[key] = numeric_cell(rest, key, left, right)
+                if key == "1회투약량":
+                    item["단위"] = unit
             usage_boxes = [b for b in rest if b.x0 >= usage_from]
             item["용법"] = " ".join(b.text for b in usage_boxes) or None
             item["신뢰도"] = average_confidence([box, *rest])

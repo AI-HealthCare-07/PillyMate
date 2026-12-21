@@ -9,7 +9,8 @@ BE-2는 확정 API(PUT /prescriptions/{id}/confirm)로 저장한 값을 DB 모�
 - disease_group(질환군): decide_group 한 곳에서 정한다. 보호자 답(guide_answers) → 병명 낱말(match_user_input,
   exclude_user_input) → 처방 기호(match_codes) → 기호의 쉬운 병명(diagnosis_code_names, 검수한 쉬운 병명 표) 순서.
   겹치면 overrides로 하나만 남기고, 아직 답이 없는 질문(ask)을 함께 돌려준다.
-  질문 조건에는 처방 기호(when_codes)와, 병원 이름(hospital_name)으로 가르는 기호(when_place_codes)가 있다.
+  질문 조건에는 처방 기호(when_codes)와, 병원 이름(hospital_name)으로 가르는 기호(when_place_codes),
+  정해진 질환군(when_groups: 기호 없이 병명 낱말로 정해져도 같은 질문을 받게)이 있다.
 - record(생성 근거): 처방의 문서 종류·날짜·기관·질병분류기호로 만든다 (record_of). LLM에는 보내지 않는다.
 """
 
@@ -17,12 +18,16 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
 from app.services.diagnosis_code_names import diagnosis_code_names
 from app.services.guide import sentence_guard as sg
+from app.services.guide import taboo_notice as tn
+from app.services.guide import unreviewed_drug_reference as udr
 from app.services.guide.allergy_class_label import CLASS_UNCHECKED_WHY, apply_label_followups
 from app.services.guide.allergy_permit_facts import attach_allergy_facts
 from app.services.guide.combination_notice import REASON as COMBINATION_REASON
@@ -30,7 +35,7 @@ from app.services.guide.combination_notice import REASON_CHECK as COMBINATION_CH
 from app.services.guide.combination_notice import REASON_DUR as COMBINATION_DUR_REASON
 from app.services.guide.combination_notice import REASON_DUR_CONDITION as COMBINATION_DUR_CONDITION_REASON
 from app.services.guide.combination_notice import apply_prescribed_combinations, emergency_exceptions
-from app.services.guide.drug_reference import build_references_with_report
+from app.services.guide.drug_reference import build_references_with_report, route_of_form, site_of
 from app.services.guide.final_guards import apply_final_guards
 from app.services.guide.generator import (
     TEMPLATE_DIR,
@@ -47,7 +52,13 @@ from app.services.guide.generator import (
     prepare_child,
 )
 from app.services.guide.important_info_selection import ChildInfo
-from app.services.guide.llm_answer_fixes import fallback_safety_cautions, fix_llm_answer, keep_reference_sentences
+from app.services.guide.llm_answer_fixes import (
+    fallback_safety_cautions,
+    fix_llm_answer,
+    keep_dropped_reasons,
+    keep_reference_sentences,
+    only_this_age_limit,
+)
 from app.services.guide.merge import INGREDIENT_RULES, NAME_PREFIX_ONLY_WORDS, ingredient_of
 from app.services.guide.permit_ingredient_index import (
     default_permit_index,
@@ -57,7 +68,12 @@ from app.services.guide.permit_ingredient_index import (
     is_same_product_lookup,
 )
 from app.services.guide.permit_storage import apply_permit_storage, bag_storage_conflict_reason
-from app.services.guide.pharmacy_bag import PHARMACY_PREFIX, SEPARATOR, with_pharmacy_references
+from app.services.guide.pharmacy_bag import (
+    PHARMACY_PREFIX,
+    SEPARATOR,
+    usage_form_conflict_reason,
+    with_pharmacy_references,
+)
 from app.services.guide.storage_wording import guide_sentence_storage_words, storage_printed_in_usage
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
@@ -272,7 +288,9 @@ def record_of(prescription: dict[str, Any]) -> dict[str, Any]:
     질병분류기호는 OCR이 읽은 참고 값 그대로 보여 주기만 하고, LLM에는 보내지 않는다.
     """
     kind = SOURCE_KO.get(str(prescription.get("source_type") or ""), "처방전")
-    codes = [c.strip() for c in (prescription.get("diagnosis_extracted") or "").split(",") if c.strip()]
+    # 보호자가 확인하지 않은 기호(diagnosis_extracted_unchecked)도 근거에는 OCR이 읽은 값 그대로 보여 준다
+    raw = prescription.get("diagnosis_extracted") or prescription.get("diagnosis_extracted_unchecked") or ""
+    codes = [c.strip() for c in raw.split(",") if c.strip()]
     documents = [
         {"type": kind, "date": prescription.get("prescription_date"), "place": prescription.get("hospital_name")}
     ]
@@ -370,9 +388,14 @@ def place_kind(hospital_name: str | None) -> str:
     return "other" if any(w in name for w in NON_DENTAL_WORDS) else "unknown"
 
 
-def _ask_applies(ask: dict[str, Any], codes: list[str], place: str) -> bool:
-    """⑥ 질문 조건: when_codes(앞자리)에 맞거나, 병원이 when_place_codes.places일 때 그 기호(prefixes 앞자리, exact 같은 기호)."""
+def _ask_applies(ask: dict[str, Any], codes: list[str], place: str, groups: Iterable[str] = ()) -> bool:
+    """⑥ 질문 조건: when_codes(앞자리)에 맞거나, 정해진 질환군(groups)이 when_groups에 있거나,
+    병원이 when_place_codes.places일 때 그 기호(prefixes 앞자리, exact 같은 기호).
+
+    when_groups: 기호 없이 병명에 '충치'만 적어도 K02와 같게 발치·수면 질문을 받게 한다."""
     if any(c.startswith(p) for c in codes for p in ask.get("when_codes", [])):
+        return True
+    if any(g in groups for g in ask.get("when_groups", [])):
         return True
     by_place = ask.get("when_place_codes")
     if not by_place or place not in by_place.get("places", []):
@@ -393,7 +416,9 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
        ③과 ④는 같은 단계라 처방에 적힌 기호 순서로 고른다. 'J00, K021'은 감기·기관지염, 'K021, J00'은 치과 치료 후.
        예전에는 ③에 맞으면 ④를 보지 않아, match_codes가 있는 치과 치료 후가 기호 순서와 상관없이 이겼다 (#165 리뷰)
     ⑤ 겹치면 overrides가 진 쪽을 뺀다 (발치 후가 치과 치료 후를 이긴다)
-    ⑥ ask 조건(when_codes)에 맞고 아직 답도 결정도 없는 질문은 questions로 돌려준다 (화면이 예/아니요로 묻는다).
+    ⑥ ask 조건(when_codes, when_groups)에 맞고 아직 답도 결정도 없는 질문은 questions로 돌려준다 (화면이 예/아니요로 묻는다).
+       when_groups는 ①-④에서 고른 질환군(overrides 전)을 본다. 예: 병명 '충치'만 → 치과 치료 후 → K02와 같게
+       '오늘 이를 뽑았나요?'·'수면(진정) 치료를 받았나요?'를 묻는다
        when_place_codes는 병원 이름(place_kind)이 places에 있을 때만 본다. 예: 입술 상처 S0150은 치과·병원 이름 모름이면
        '이(치아)를 다쳤나요?'를 묻고, 이비인후과·성형외과면 묻지 않는다 (치아 외상 뒤 템플릿)
     ⑦ 덧붙임(ADDON_ORDER): 주 질환군이 attach_to에 있으면 보호자 답이나 병명·특이사항(symptom_notes) 낱말로 붙인다.
@@ -419,7 +444,7 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     questions = [
         {"id": q["id"], "question": q["question"], "group": g}
         for g, t in templates
-        if (q := t.get("ask")) and q["id"] not in answers and g not in seen and _ask_applies(q, codes, place)
+        if (q := t.get("ask")) and q["id"] not in answers and g not in seen and _ask_applies(q, codes, place, seen)
     ]
     reason = seen[groups[0]] if groups else "맞는 질환군 없음"
     main = groups[0] if groups else "other"
@@ -439,7 +464,7 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
             continue
         if answer is True or any(w and _squash(w) in notes for w in tpl.get("match_user_input", [])):
             addons.append(name)
-        elif q and q["id"] not in answers and _ask_applies(q, codes, place):
+        elif q and q["id"] not in answers and _ask_applies(q, codes, place, seen):
             questions.append({"id": q["id"], "question": q["question"], "group": name})
     return GroupDecision(groups, reason, questions, tuple(addons))
 
@@ -447,6 +472,23 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
 def disease_groups_for(prescription: dict[str, Any]) -> list[str]:
     """질환군 목록 (decide_group의 groups). #159 리뷰: 처방전에 B084만 있고 병명 칸이 비면 '기타'가 됐다."""
     return decide_group(prescription).groups
+
+
+def _service_llm(call_haiku: CallLLM) -> CallLLM:
+    """서비스 가이드의 LLM 부르기: GUIDE_FEW_SHOT_ENABLED면 시스템 프롬프트 뒤에 좋은 답 예시를 붙인다.
+
+    call_llm을 넘기는 곳(평가 run.py, few-shot 비교 API, 테스트)은 예시를 붙일지 스스로 정하므로 여기를 지나지 않는다.
+    """
+    from app.core import config
+    from app.services.guide.few_shot import with_examples
+
+    if not config.GUIDE_FEW_SHOT_ENABLED:
+        return call_haiku
+
+    def call(system: str, user: str) -> dict[str, Any]:
+        return call_haiku(with_examples(system), user)
+
+    return call
 
 
 def generate_guide(
@@ -479,7 +521,7 @@ def generate_guide(
     if call_llm is None:
         from app.services.guide.llm_client import LLM_LABEL, call_haiku  # 키가 필요할 때만 불러온다
 
-        call_llm, llm_label = call_haiku, LLM_LABEL
+        call_llm, llm_label = _service_llm(call_haiku), LLM_LABEL
     # 코드가 켜는 약사 확인 (prescriptions.guide_inputs가 채운 칸):
     # 처방전에 더한 약봉투와 확정 값이 다름(pill_bag_mismatch), 약봉투 보관 칸과 주의 칸이 냉장을 반대로 말함(pharmacy_storage_conflict)
     # 약봉투 보관 칸이 처방 제품의 허가 보관 조건과 반대일 때도 같은 이유로 켠다 (permit_storage, 약봉투 주의 칸과 충돌이 없을 때만)
@@ -493,6 +535,8 @@ def generate_guide(
                     m.get("pill_bag_mismatch"),
                     m.get("pharmacy_storage_conflict")
                     or (bag_storage_conflict_reason(normalize_medication(dict(m))) if m.get("storage") else None),
+                    AS_NEEDED_LIMIT_REASON if m.get("as_needed") and m.get("max_count_unsure") else None,
+                    usage_form_conflict_reason(m),  # 처방 용법이 약 모양과 다른 경로를 말함
                 )
                 if r
             )
@@ -599,7 +643,10 @@ def generate_guide(
     if emergency := emergency_exceptions(meds, age_months):
         logger.info("DUR 위급상황 예외 조합 (보호자 화면에는 안 냄): medication_ids=%s", sorted(emergency))
     # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
-    guide = finalize_pharmacist_reasons(fix_internal_field_names(guide))
+    guide = fix_internal_field_names(guide)
+    joined = {c["medication_id"]: (c.get("pharmacist_check") or {}).get("reason") for c in guide["medications"]}
+    guide = finalize_pharmacist_reasons(guide)
+    guide = keep_dropped_reasons(guide, joined, references)
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
     return apply_final_guards(guide, meds, references, predecessors)
@@ -616,12 +663,221 @@ FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]]
     (("계량",), ("계량",), frozenset()),  # 계량컵·계량스푼·계량 도구
     (("흔들어", "흔든", "흔들지"), ("흔들", "흔든"), frozenset()),
     (("닿지 않",), ("닿지",), frozenset({"점안액"})),  # 안약의 '용기 끝이 눈에 닿지 않게'만 기본 요령
-    (("눌러", "누르"), ("눌러", "누르", "누른"), frozenset()),  # 귀약을 넣고 귀 입구 누르기 등
+    (
+        ("눌러", "누르"),
+        ("눌러", "누르", "누른", "압박", "누점"),
+        frozenset(),
+    ),  # 귀약을 넣고 귀 입구 누르기, 눈구석(누낭) 누르기 등
     (("당겨", "당기"), ("당겨", "당기"), frozenset()),  # 귓바퀴 당기기
     (("기울", "옆으로 눕", "눕혀", "누워", "위로 향하게"), ("기울", "눕", "누워", "향하게"), frozenset()),
     # '먹인 뒤 바로 눕히지 말고 앉혀 두세요' (안약을 넣을 때 눕히는 자세는 아님)
     (("눕히지", "눕히기보다", "눕지", "앉아 있", "앉혀"), ("눕", "누워", "앉"), frozenset()),
 ]
+
+
+# 허가 원문 문장이 말하는 투여 경로. 요령 낱말이 같아도 다른 경로의 문장('점안시 용기 입구가 닿지 않도록')은 먹는 약의 근거가 아니다.
+# 주사는 집에서 하는 투여가 아니라 어느 카드의 근거도 되지 않는다.
+# '피하'는 주사 말이 이어질 때만 주사다 ('직사광선을 피하여'·'눈 접촉을 피하고'의 동사 '피하다'는 아님, #203 리뷰)
+_TIP_ROUTES = (
+    ("주사", re.compile(r"주사|정맥|근육\s?내|피하\s?(?:주사|투여|주입|조직)|피하에|점적\s?주입|수액")),
+    ("눈", re.compile(r"점안|안연고|결막|눈에\s?(?:넣|바르)")),
+    ("귀", re.compile(r"점이|귀에\s?넣|외이도")),
+    ("코", re.compile(r"비강|코에\s?(?:넣|뿌)|분무")),
+    # '올바르게'·'바르게'(곧게)의 '바르'는 바르는 경로가 아니다
+    ("피부", re.compile(r"(?<!올)바르(?!게)|도포|피부에|붙이")),
+    ("먹는", re.compile(r"복용|경구|먹|마시|삼키|내복")),
+)
+_TIP_NEG = re.compile(
+    r"지\s?(?:않|말|마)|서는\s?안|면\s?안|금지|금한다"
+    # '…하면 해로운 결과'도 하지 말라는 뜻이다 ('씹거나 녹이거나 부수면 … 치명적일 수 있다', '홍차와 섞으면 침전이 생길 수 있다')
+    r"|면\s[^,.]*?(?:치명|위험|사망|중독|침전|손상|파괴|변질|남용|효과가\s?(?:없|떨어|감소|줄))"
+)
+# 부정이 미치는 범위의 끝: 쉼표, 이어 주는 말('…하고 ', '…하며 ', '…하되 '). '흔들거나 냉동하지 않는다'의 '거나'는 뒤의 부정을
+# 함께 받으므로 끝으로 보지 않는다
+_TIP_SCOPE_END = re.compile(r"[,;]|(?:고|며|되|면서)\s")
+
+
+# 근거 낱말은 낱말 첫머리로 쓰인 곳만 센다. 허가 원문 전체를 찾으면 다른 낱말 속 글자('사용해야'·'괴사용해'의 '용해',
+# '상당기간'의 '당기', '흉부압박감'의 '압박')가 '물에 녹여'·'귓바퀴를 당겨'의 근거로 잡힌다 (#203 리뷰 확인 중 발견).
+# '주의를 기울여야 한다'처럼 마음을 쓰는 관용 표현의 '기울'은 고개·몸을 기울이는 요령이 아니다
+_NOT_TIP_USE = re.compile(r"(?:주의|관심|노력|신경)[을를]?\s?기울")
+
+
+# 한자어 동작 낱말은 동사로 쓰일 때만 요령이다 ('용해하여·용해시켜', '압박시킨'). 병 이름·증상('독성 표피 괴사 용해(TEN)',
+# '전신의 압박감')은 아니다
+_ACTION_NOUNS = ("용해", "압박")
+_AS_VERB = r"(?=하|시|해|한|할|된|되|돼)"
+
+
+def _proof_in(text: str, words: tuple[str, ...]) -> bool:
+    text = _NOT_TIP_USE.sub(" ", text)
+    return any(re.search(rf"(?<![가-힣]){re.escape(w)}{_AS_VERB if w in _ACTION_NOUNS else ''}", text) for w in words)
+
+
+def _tip_marks(text: str, words: tuple[str, ...]) -> set[tuple[bool, frozenset[str]]]:
+    """요령 낱말마다 (그 낱말이 든 마디가 부정인가, 그 낱말이 든 절의 때). '사용 전 잘 흔들어 복용하되, 냉동하지 않는다'의
+    흔들기는 긍정이다. 낱말의 첫머리로 쓰인 곳만 본다('사용해야'의 '용해'는 아님). 그런 곳이 없으면 전처럼 문장 전체로 본다."""
+    out = set()
+    for w in words:
+        for m in re.finditer(rf"(?<![가-힣]){re.escape(w)}", text):
+            rest = text[m.start() :]
+            end = _TIP_SCOPE_END.search(rest, len(w))
+            starts = [e.end() for e in _TIP_SCOPE_END.finditer(text[: m.start()])]
+            clause = text[starts[-1] if starts else 0 : m.start() + (end.end() if end else len(rest))]
+            out.add((bool(_TIP_NEG.search(rest[: end.end() if end else len(rest)])), frozenset(_tip_times(clause))))
+    return out or {(bool(_TIP_NEG.search(text)), frozenset(_tip_times(text)))}
+
+
+def _tip_negations(text: str, words: tuple[str, ...]) -> set[bool]:
+    return {neg for neg, _times in _tip_marks(text, words)}
+
+
+# 언제 하는 일인가: '사용 전 흔들어'와 '사용 후 흔들어'는 같은 근거가 아니다
+_TIP_TIME = re.compile(
+    r"(?:사용|복용|투여|먹이기|넣기|바르기|점안|투약)\s?(전|후)|(?:먹인|넣은|바른|사용한|복용한|점안한)\s?(?:뒤|후)"
+)
+
+
+_TIP_STORE = re.compile(r"보관|보존")
+# 물약을 처음 만들 때(조제) 하는 일: '표선까지 물을 부어 잘 섞은 다음', '일단 용해시에는 5일 안에', '물 24 mL에 용해시킨 후'.
+# 먹일 때마다 하는 요령('물에 녹여 먹여 주세요')의 근거가 아니다
+_TIP_PREP = re.compile(r"조제|표선|현탁한|일단\s?(?:용해|현탁|조제)|용해시(?:에는|킨\s?후)")
+# 언제 하는지 말하는 말: 이 말이 든 절만 빠지면 남은 절은 때를 잃는다 ('먹은 뒤 바로 눕히지 말고 잠시 앉아 있게' → '잠시 앉아 있게')
+_TIP_ANCHOR = re.compile(
+    r"(?:먹인|먹은|넣은|바른|붙인|사용한|복용한|점안한)\s?(?:뒤|후)|(?:사용|복용|투여|먹이기|넣기|바르기|점안|투약)\s?(?:전|후)"
+)
+# 무엇에 닿거나 무엇을 누르는가: '손이 닿지 않는 곳'과 '눈 및 점막에 닿지 않게'는 같은 요령이 아니다
+_TIP_TARGETS = (
+    ("눈", re.compile(r"눈(?!물주머니)|안구|결막|속눈썹|안각|누낭|누점|눈물주머니")),
+    ("손", re.compile(r"손(?!가락으로)|손이")),
+    ("얼굴", re.compile(r"얼굴|안면")),
+    ("입·점막", re.compile(r"점막|입\s|입안|구강|혀")),
+    # 무엇에 타는가: '물에 녹여'와 '혀 밑에 용해시켜'(설하정)·'물 없이 혀 위에서 녹여'는 같은 요령이 아니다
+    ("물·음료", re.compile(r"(?<![가-힣])물(?:에|과|을|로|이나|\s?또는)|음료|우유|주스|용액")),
+    ("상처·피부", re.compile(r"상처|피부|환부")),
+    ("귀·코", re.compile(r"귀|외이도|코|비강")),
+)
+
+
+# 무엇을 누르는가: 허가 원문은 눈 안쪽 구석(누낭·눈물주머니)을 누르라 하고, 눈(눈알)을 누르라 하지 않는다
+_PRESS_VERB = re.compile(r"눌러|누르|누른|압박")
+_OBJECT = re.compile(r"([가-힣]+?)(?:부를|을|를)(?![가-힣])")
+_CORNER = re.compile(r"구석|모서리|머리|안각|누낭|누점|눈물주머니|콧등|코\s?쪽")
+
+
+def _press_objects(text: str) -> set[str]:
+    """누르는 말마다 바로 앞의 목적어 하나 ('눈을 감고 눈물주머니를 압박' → 눈물주머니)."""
+    out = set()
+    for v in _PRESS_VERB.finditer(text):
+        objs = _OBJECT.findall(text[: v.start()])
+        if objs:
+            out.add("눈구석" if _CORNER.search(objs[-1]) else objs[-1])
+    return out
+
+
+def _tip_targets(text: str) -> set[str]:
+    return {name for name, rx in _TIP_TARGETS if rx.search(text)}
+
+
+# 두는 곳 안내: 보관·보존, '…곳에 두세요', '닿지 않게 두세요'. '앉혀 두세요'·'1분간 눌러 두세요'·'시간을 정해 두세요'처럼
+# 앞 동작을 이어 가는 '두다'는 보관이 아니다 (#203 리뷰)
+_TIP_KEEP = re.compile(r"보관|보존|(?:에|않게)\s?(?:두|둬|놓)")
+
+# LLM이 한글 낱말 자리에 섞어 쓴 한자('눈头')는 원문에 없는 글자다. 읽는 소리로 바꿔도 뜻이 되지 않아('눈두') 기계로 고칠 수 없으므로
+# 아래 새 근거 확인으로 살리지 않고 전과 같은 낱말 대조로만 판단한다. 허가 원문이 함께 적은 한자('어린선(魚鱗癬)')는 원문 글자라 해당 없다
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+
+
+def _foreign_han(text: str, official: str) -> bool:
+    return any(ch not in official for ch in _HAN.findall(text))
+
+
+_ORAL_ROUTES = ("내복", "경구", "ORAL")
+_EXTERNAL_ROUTES = ("외용", "EXTERNAL")
+_ORAL_FORM = re.compile(r"정|캡슐|시럽|산|과립|현탁|환|츄어블|내용액")
+_EYE_WORDS = re.compile(r"점안|안연고")
+
+
+def _card_route(form: Any, route: Any, name: Any = "") -> str:
+    """약 카드의 투여 경로(먹는·눈·귀·코·피부). 모르면 ''이고, 그때는 허가 문장을 경로로 거르지 않는다.
+
+    처방 투여 경로(내복·외용)를 먼저 따른다. 눈·귀·코는 제형 칸과 품목명에서 경로를 분명히 말하는 낱말만 본다:
+    귀·코는 `drug_reference.site_of`(점이·이용액, 점비·비강·제형 말 '나잘'), 눈은 '점안'·'안연고'만(site_of의 '안겔'은 티눈약
+    '계안겔'도 잡는다). 품목명의 글자 일부('코대원'·'뮤코'의 코, '겔포스'의 겔, '당귀'의 귀, '티눈'의 눈)로 경로를 정하지 않는다
+    (#203 리뷰). 연고 제형의 안연고·점안겔은 품목명으로 눈이 된다.
+    내복인데 제형·품목명이 바르거나 넣는 약을 말하면 처방 정보가 서로 맞지 않으므로 ''로 둔다."""
+    form_text = str(form or "")
+    text = f"{form_text} {re.sub(r'[(（].*', '', str(name or ''))}"
+    site = site_of(text)
+    if site == "눈" and not _EYE_WORDS.search(text):
+        site = None
+    external_form = route_of_form(form_text) == "외용"
+    r = str(route or "").strip()
+    if r.upper() in _ORAL_ROUTES or r in _ORAL_ROUTES:
+        return "" if site or external_form else "먹는"
+    if site == "폐":  # 흡입제는 먹는·바르는 경로 어디에도 맞지 않는다
+        return ""
+    if site:
+        return site
+    if r.upper() in _EXTERNAL_ROUTES or r in _EXTERNAL_ROUTES or external_form:
+        return "피부"
+    # 처방 경로가 비었을 때: 먹는 제형이면 먹는 약, 제형도 모르면('기타') 경로로 거르지 않는다
+    return "먹는" if _ORAL_FORM.search(form_text) else ""
+
+
+def _tip_times(text: str) -> set[str]:
+    return {"전" if m.group(1) == "전" else "후" for m in _TIP_TIME.finditer(text)}
+
+
+def _other_kind(s: str, clause: str) -> bool:
+    """허가 문장과 안내가 다른 때·다른 종류의 일인가. 조제 때 문장('표선까지 물을 부어 섞은 다음')은 먹일 때 요령의 근거가
+    아니다. 보관 문장('손이 닿지 않는 곳에 보관')은 두는 곳 안내의 근거이고, 두는 곳 안내('닿지 않게 두고')는 붙이는 곳·먹이는 곳
+    문장('손이 닿지 않는 부위에 붙인다')을 근거로 삼지 않는다 ('…곳에 보관한다'는 '…곳에서 먹여요'의 근거가 아니다)."""
+    if _TIP_PREP.search(s) and not _TIP_PREP.search(clause):
+        return True
+    return bool(_TIP_STORE.search(s)) != bool(_TIP_KEEP.search(clause))
+
+
+def _permit_tip_support(clause: str, proof: tuple[str, ...], permit: str, card_route: str) -> bool | None:
+    """허가 원문 한 문장이 이 요령을 같은 뜻으로 말하는가: 같은 요령 낱말, 같은 긍정·부정(흔들어 ↔ 흔들지 말 것),
+    같은 때(사용 전 ↔ 사용 후), 이 약의 경로와 맞는 문장. 참고자료(800자)에 문장이 빠지거나 '투여한다'를 '먹여요'로
+    바꿔 써서 낱말 대조(sentence_guard.grounded)가 맞지 않아도 원문 근거가 있으면 남기기 위함이다.
+    True: 같은 뜻 문장이 있다 · False: 같은 요령 낱말은 있지만 뜻이 다르다(반대·다른 경로·다른 때·보관) · None: 낱말이 없다."""
+    marks = _tip_marks(clause, proof)
+    want = any(neg for neg, _t in marks)  # 안내에 부정 마디가 있으면 부정, 없으면 긍정
+    want_times = set().union(*(t for neg, t in marks if neg == want))
+    times = _tip_times(clause)
+    seen = False
+    for s in re.split(r"(?<=[다요])\.\s*|\.\s+|\n|\s(?=\d{1,2}\)\s)", permit):  # '…주세요.'·'보관: 실온.'도 문장 끝
+        if not _proof_in(s, proof):
+            continue
+        seen = True
+        # 안내에 부정 마디('흔들지 말고', '눕지 않도록')가 있으면 원문에도 부정 마디가, 긍정만 있으면 원문에도 긍정 마디가 있어야 한다
+        if want not in (pols := _tip_negations(s, proof)):
+            continue
+        # 한 문장이 같은 행동을 하라고도 하지 말라고도 하면('사용 전에는 흔들고, 보관 중에는 흔들지 않는다') 때가 맞는
+        # 같은 쪽 마디만 근거다: 조건 없는 '흔들지 마세요'·'사용 후 흔들어'는 이 문장의 근거를 얻지 못한다
+        if len(pols) == 2 and not any(neg == want and t and want_times & t for neg, t in _tip_marks(s, proof)):
+            continue
+        if _other_kind(s, clause):
+            continue
+        routes = {name for name, rx in _TIP_ROUTES if rx.search(s)}
+        if "주사" in routes or (routes and card_route and card_route not in routes):
+            continue
+        if times and _tip_times(s) and not times & _tip_times(s):
+            continue
+        if _tip_targets(clause) and _tip_targets(s) and not _tip_targets(clause) & _tip_targets(s):
+            continue
+        if _press_objects(clause) and _press_objects(s) and not _press_objects(clause) & _press_objects(s):
+            continue
+        return True
+    return False if seen else None
+
+
+def _tip_allowed(forms: frozenset[str], form: Any, route: str) -> bool:
+    """근거 없이도 되는 요령인가 (FORM_TIP_EVIDENCE의 제형). 점안액에 허용하던 요령('용기 끝이 닿지 않게')은 같은 경로인
+    안연고·점안겔에도 허용한다."""
+    return form in forms or (route == "눈" and "점안액" in forms)
 
 
 def drop_unsupported_form_tips(
@@ -636,18 +892,77 @@ def drop_unsupported_form_tips(
         mid = card.get("medication_id")
         evidence = f"{references.get(mid, '')} {usage.get(mid, '')}"
         # 참고자료는 허가 원문을 줄인 글이라, 줄이면서 빠진 안내는 원문에서 한 번 더 찾는다
-        permit = " ".join(v for k, v in permit_sections(by_id.get(mid, {})).items() if k != "_seq" and v)
+        sections = permit_sections(by_id.get(mid, {}))
+        permit = " ".join(v for k, v in sections.items() if k != "_seq" and v)
+        # 같은 뜻 요령 문장은 이상반응 칸에서 찾지 않는다: 이상반응 목록은 먹이는 방법을 말하지 않고, 병 이름 속 낱말
+        # ('독성 표피 괴사 용해'의 '용해', '시야의 흔들림')이 '물에 녹여'·'흔들어'의 근거로 잡힌다. 이 칸에 잘못 들어간
+        # 보관 문장('보관 및 취급상의 주의사항 1) 소아의 손이 닿지 않는 곳에 보관한다')은 쓴다. 낱말 대조(grounded)는 전처럼 원문 전체
+        side = re.split(r"(?<=[다요])\.\s*|\.\s+|\n", str(sections.get("side_effects") or ""))
+        tip_permit = " ".join(
+            [v for k, v in sections.items() if k not in ("_seq", "side_effects") and v]
+            + [s.strip() + "." for s in side if _TIP_STORE.search(s)]
+        )
         official = f"{evidence} {permit}"
         form = card.get("dosage_form")
+        route = _card_route(form, by_id.get(mid, {}).get("route"), by_id.get(mid, {}).get("name"))
 
-        def unsupported(s: str, evidence: str = evidence, permit: str = permit, form: Any = form) -> bool:
-            return any(
-                any(w in s for w in words) and not any(e in evidence for e in proof) and form not in forms
+        def unsupported(
+            s: str,
+            evidence: str = evidence,
+            permit: str = permit,
+            tip_permit: str = tip_permit,
+            official: str = official,
+            form: Any = form,
+            route: str = route,
+        ) -> bool:
+            if _foreign_han(s, official):  # 원문에 없는 한자가 든 문장: 새 근거 확인 전 규칙 그대로
+                return any(
+                    any(w in s for w in words) and not any(e in evidence for e in proof) and form not in forms
+                    for words, proof, forms in FORM_TIP_EVIDENCE
+                ) and not sg.grounded(s, permit)
+            # 참고자료·약국 안내·허가 원문 어디든 같은 뜻 문장이 있으면 근거가 있다. 같은 요령 낱말이 반대 뜻
+            # ('흔들지 않는다')이나 다른 경로·때·보관 문장에만 있으면 낱말 대조(grounded)로 살리지 않는다
+            verdicts = [
+                (_permit_tip_support(s, proof, evidence, route), _permit_tip_support(s, proof, tip_permit, route))
                 for words, proof, forms in FORM_TIP_EVIDENCE
-            ) and not sg.grounded(s, permit)
+                if any(w in s for w in words) and not _tip_allowed(forms, form, route)
+            ]
+            if all(True in v for v in verdicts):
+                return False
+            return any(False in v and True not in v for v in verdicts) or not sg.grounded(s, permit)
 
         # 근거 없는 요령이 든 절만 뺀다. 같은 문장에 이어 쓴 공식 안내('물을 충분히 마시고')는 남긴다 (sentence_guard)
-        kept = [x for s in card.get("how_to_give") or [] if (x := sg.keep_clauses(s, unsupported, official))]
+        # unsupported와 같은 기준: 참고자료·약국 안내(evidence)나 허가 원문에 같은 뜻 문장이 있거나, 근거 없이도 되는 요령이다 (#203 리뷰)
+        def backed(
+            p: str,
+            evidence: str = evidence,
+            tip_permit: str = tip_permit,
+            official: str = official,
+            form: Any = form,
+            route: str = route,
+        ) -> bool:
+            hits = [(proof, forms) for words, proof, forms in FORM_TIP_EVIDENCE if any(w in p for w in words)]
+            return (
+                bool(hits)
+                and not _foreign_han(p, official)
+                and all(
+                    _tip_allowed(forms, form, route)
+                    or _permit_tip_support(p, proof, evidence, route) is True
+                    or _permit_tip_support(p, proof, tip_permit, route) is True
+                    for proof, forms in hits
+                )
+            )
+
+        def keep(s: str, unsupported: Any = unsupported, official: str = official, backed: Any = backed) -> str:
+            x = sg.keep_clauses(s, unsupported, official, backed)
+            if not x or x == s or _TIP_ANCHOR.search(x):
+                return x
+            # 빠진 절의 '먹은 뒤'가 남은 절보다 앞에 있으면 남은 절도 그때의 일이었다: 때를 잃은 절은 남기지 않는다
+            head = x.split(",")[0][:6]
+            at = s.find(head) if head else -1
+            return "" if any(m.start() < at for m in _TIP_ANCHOR.finditer(s)) else x
+
+        kept = [x for s in card.get("how_to_give") or [] if (x := keep(s))]
         if kept:
             card["how_to_give"] = kept
     return guide
@@ -725,6 +1040,7 @@ EXTERNAL_VERB_FIXES = [
     ("복용하기 전에", "사용하기 전에"),  # 코드가 붙이는 약사 확인·DUR 문구 (UNREVIEWED_REASON, DUR_AGE_*)
     ("먹이지 말고", "쓰지 말고"),
     ("먹이지 않아요", "쓰지 않아요"),
+    ("먹이지 않는 약", "쓰지 않는 약"),  # 허가 나이 금기 이유(LABEL_AGE_REASON)를 줄였다 되살린 긴 문장 (#189 리뷰)
     ("먹이지 마세요", "쓰지 마세요"),
     ("먹여 주세요", "써 주세요"),
     ("먹여요", "써요"),
@@ -974,8 +1290,12 @@ def _long_reason(part: str) -> str:
         return longs[part]
     if m := re.fullmatch(r"식약처 DUR (\S+) 미만 연령 금기예요", part):
         return DUR_AGE_REASON.format(limit=m.group(1))
-    if m := re.fullmatch(r"허가사항상 (\S+) 미만 금기예요", part):
-        return LABEL_AGE_REASON.format(limit=m.group(1))
+    if m := re.fullmatch(r"허가사항상 (\S+) (미만|이하) 금기예요", part):
+        return LABEL_AGE_REASON.format(limit=m.group(1), op=m.group(2))
+    if part == UNREVIEWED_REASON_SHORT:  # LLM 이유 없이 혼자 남으면 원래 문장
+        from app.services.guide.unreviewed_drug_reference import UNREVIEWED_REASON
+
+        return UNREVIEWED_REASON
     return part
 
 
@@ -1037,7 +1357,7 @@ def _fit_every(parts: list[str]) -> str | None:
 
 # 코드가 붙이는 이유의 시작 (간격·최대 횟수, 공식 정보 없음, 허가·DUR 연령 금기)
 _CODE_REASON_START = re.compile(
-    r"(?:필요할 때 먹이는 간격|먹이는 간격·하루 최대 횟수|(?:이 약의 )?공식 정보\(연령 금기 등\)|허가사항상 \S+ 미만|식약처 DUR"
+    r"(?:필요할 때 먹이는 간격|먹이는 간격·하루 최대 횟수|(?:이 약의 )?공식 정보\(연령 금기 등\)|허가사항상 \S+ (?:미만|이하)|식약처 DUR"
     r"|(?:처방전의 )?약 이름과 보험코드가 서로 다른)"
 )
 
@@ -1096,15 +1416,37 @@ def _filter_reasons(card: dict[str, Any], keep: Callable[[str], bool]) -> None:
 
 # 일반의약품 허가 문구의 '의사 지시 없이는 먹이지 않는다', '의사·약사와 상의'. 처방받은 약은 이미 의사 지시가 있어 충족된다.
 # '의사 지시가 있어야 하는 약'도 같은 조건이다 (평가 v2 rx090 약사 확인 이유에 남음)
+# '의사의 지시와 감독을 받지 않고'·'의사의 감독 없이'도 같은 조건이다 (2026-12-16, 6차 train 18번 카네스텐크림 원문)
 _PRESCRIBED_OK = re.compile(
-    r"의사(?:의)?\s*지시\s*(?:없이|가\s*있어야|가\s*필요)|의사\s*[·,]?\s*약사(?:와|에게)?\s*상의|의사와\s*상의"
+    r"의사(?:의)?\s*(?:지시|감독)(?:\s*(?:와|과|및|·|,)\s*(?:지시|감독))?\s*(?:을|를)?\s*(?:받지\s*않고|없이|가\s*있어야|가\s*필요)"
+    r"|의사\s*[·,]?\s*약사(?:와|에게)?\s*상의|의사와\s*상의"
 )
+# 한 문장 안의 절 나누기: 쉼표, 그리고 '먹이지 않고'·'쓰지 않고'처럼 금지로 끝나는 절 뒤 ('받지 않고'는 조건이라 나누지 않는다)
+_TABOO_CLAUSE_END = re.compile(r"((?:먹이|먹|쓰|바르|투여하|복용하|사용하)지\s*않고),?\s+|,\s*")
+_TABOO_VERB = re.compile(r"(?:먹이|먹|쓰|바르|투여하|복용하|사용하)지\s*(?:않|말|마)|금기")
+
+
+def _age_clauses(sentence: str) -> list[str]:
+    """문장 → 절. '1세 미만은 먹이지 않고, 2세 미만은 의사 지시 없이 …' → 두 절."""
+    marked = _TABOO_CLAUSE_END.sub(lambda m: (m.group(1) or "") + "\x00", sentence)
+    return [c.strip() for c in marked.split("\x00") if c.strip()]
+
+
+def _is_absolute_age_taboo(clause: str) -> bool:
+    """조건 없이 나이로 막는 절 ('1세 미만은 먹이지 않고'). 일반약 조건이 붙은 절이나 나이만 늘어놓은 절은 아니다."""
+    has_age = _AGE_UNDER.search(clause) or _AGE_AT_MOST.search(clause)
+    return bool(has_age and _TABOO_VERB.search(clause) and not _PRESCRIBED_OK.search(clause))
 
 
 def _otc_age_condition(text: str) -> bool:
-    """나이 조건과 '의사 지시 없이/의사·약사와 상의'가 한 문장에 함께 있으면 True (일반 판매용 조건)."""
+    """나이 조건과 '의사 지시 없이/의사·약사와 상의'가 한 문장에 함께 있으면 True (일반 판매용 조건).
+
+    같은 문장에 조건 없는 나이 금기 절도 있으면 False: 문장째 빼면 그 금기까지 사라진다 (2026-12-16).
+    """
     return any(
-        _PRESCRIBED_OK.search(s) and (_AGE_UNDER.search(s) or _AGE_OVER.search(s) or _AGE_AT_MOST.search(s))
+        _PRESCRIBED_OK.search(s)
+        and (_AGE_UNDER.search(s) or _AGE_OVER.search(s) or _AGE_AT_MOST.search(s))
+        and not any(_is_absolute_age_taboo(c) for c in _age_clauses(s))
         for s in _SENTENCE_END.split(text.strip())
         if s
     )
@@ -1267,22 +1609,35 @@ def require_check_for_as_needed_without_limits(guide: dict[str, Any]) -> dict[st
 
 
 # 참고자료 주의 문장의 나이 금기: '6세 미만에게는 먹이지 않아요(정제).' ('의사 지시 없이는' 일반의약품 조건은 뺀다)
-_LABEL_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*미만[^.]*?(?:먹이지 않|먹지 않|쓰지 않)")
+# '1세 이하 영아에게는 쓰지 않아요.'(검수 문서 데소덤크림)도 금기다. 예전에는 '미만'만 봐서 빠졌다 (#189 리뷰)
+_LABEL_AGE_TABOO = re.compile(r"(\d+)\s*(세|개월)\s*(미만|이하)[^.]*?(먹이지 않|먹지 않|쓰지 않)")
 _LABEL_PREFIX = re.compile(r"^.*?(?:주의|경고)[^:]{0,10}:\s*")
 LABEL_AGE_REASON = (
-    "허가사항상 {limit} 미만에게는 먹이지 않는 약이에요. 복용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
+    "허가사항상 {limit} {op}에게는 먹이지 않는 약이에요. 복용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
 )
-LABEL_AGE_REASON_SHORT = "허가사항상 {limit} 미만 금기예요"
+# 바르는 약·안약·분무약: 주의 문장('허가정보상 1세 이하에게는 쓰지 않는 약이에요.')과 동사를 맞춘다 (#189 리뷰 더마톱크림).
+# '사용하기 전에'는 fix_external_wording이 DUR·검수 전 이유에 쓰는 말과 같다
+LABEL_AGE_REASON_EXTERNAL = (
+    "허가사항상 {limit} {op}에게는 쓰지 않는 약이에요. 사용하기 전에 약사에게 꼭 확인해 주세요."  # 80자 이내
+)
+LABEL_AGE_REASON_SHORT = "허가사항상 {limit} {op} 금기예요"
 
 
 @dataclass(frozen=True)
 class LabelAgeTaboo:
     limit: str  # '6세'
     sentence: str  # 참고자료의 그 문장 ('6세 미만에게는 먹이지 않아요(정제).')
+    op: str = "미만"  # 원문 기준 말. '1세 이하'는 22개월에게도 해당하므로 '1세 미만'으로 바꿔 말하지 않는다
+    oral: bool = True  # 먹는 약이면 약사 확인 이유를 '먹이지 않는', 아니면 '쓰지 않는'으로 쓴다
+
+    @property
+    def key(self) -> str:
+        """카드에 이미 같은 금기가 있는지 볼 말 ('1세이하')."""
+        return f"{self.limit}{self.op}"
 
 
 def reference_age_taboos(references: dict[int, str], age_months: int) -> dict[int, LabelAgeTaboo]:
-    """참고자료(검수 문서) 주의 문장의 'N세 미만에게는 먹이지 않아요'에 아이 나이가 걸리는 약.
+    """참고자료(검수 문서) 주의 문장의 'N세 미만(이하)에게는 먹이지(쓰지) 않아요'에 아이 나이가 걸리는 약.
 
     DUR 칸('연령 금기(DUR)')이 없는 약도 있어서(예: 알세진정 '6세 미만에게는 먹이지 않아요(정제)') LLM에만 맡기면
     금기 문장과 약사 확인이 함께 빠질 때가 있었다(평가 v1 edge02 3번 중 2번).
@@ -1292,11 +1647,55 @@ def reference_age_taboos(references: dict[int, str], age_months: int) -> dict[in
         for sentence in _SENTENCE_END.split(ref or ""):
             if _otc_age_condition(sentence):
                 continue
-            m = _LABEL_AGE_TABOO.search(sentence)
-            if m and age_months < _age_limit_months(m.group(1), m.group(2)):
-                out[mid] = LabelAgeTaboo(f"{m.group(1)}{m.group(2)}", _LABEL_PREFIX.sub("", sentence).strip())
+            # 일반약 조건 절('2세 미만은 의사 지시 없이 먹이지 않고')의 나이는 금기 나이가 아니다
+            clauses = [c for c in _age_clauses(sentence) if not _PRESCRIBED_OK.search(c)]
+            m = next((m for c in clauses if (m := _LABEL_AGE_TABOO.search(c))), None)
+            if not m:
+                continue
+            num, unit, op, verb = m.groups()
+            # 'N세 이하'는 만 N세까지 포함한다: 1세 이하 → 24개월 미만 (taboo_notice.classify와 같은 기준)
+            limit_months = _age_limit_months(num, unit) + ((12 if unit == "세" else 1) if op == "이하" else 0)
+            if age_months < limit_months:
+                sentence = _LABEL_PREFIX.sub("", sentence).strip()
+                # 이유 동사는 주의 문장 동사를 따른다 ('쓰지 않아요' → '쓰지 않는 약이에요')
+                out[mid] = LabelAgeTaboo(f"{num}{unit}", sentence, op=op, oral=verb != "쓰지 않")
                 break
     return out
+
+
+# 이미 같은 나이 금기가 있는지: 같은 나이 + 금지 강도 + 다른 조건 없음일 때만 같은 것으로 본다.
+# '12세 이하 소아 안전성 미확립'(약함)이나 '12세 이하 … 수술 뒤 숨이 느려지면 진료'(조건·다른 내용)는 금지 문장을 대신하지 못한다.
+_AGE_FORBID = re.compile(
+    r"(?:먹이|먹|쓰|사용하|사용되|투여하|투여되|복용하|바르|넣)지\s*(?:마|말|않)|금기|금지"
+    # '먹으면 안 돼요'·'복용하면 안 되는'·'투여해서는 안 된다'. '먹으면 안전한지'·'쓰면 안 좋은'은 금지가 아니라서 '안 되-'까지 본다
+    r"|(?:(?:먹|먹이|쓰|바르|넣|(?:사용|투여|복용)하)(?:으)?면|(?:먹여|써|발라|넣어|(?:사용|투여|복용)해)(?:서는|선))\s*안\s*(?:돼|되|된|됩)"
+    r"|(?:먹을|먹일|쓸|(?:사용|투여|복용)할)\s*수\s*없"
+)
+_AGE_WEAK = re.compile(r"권장|바람직|확립|확실하지|경험|주의|신중|확인되지")
+_AGE_OTHER_CONDITION = re.compile(r"수술|병용|함께|동시|장기|고용량|과량|목적|경우에만|제외|외에는")
+# 문장 끝: 마침표·물음표·느낌표, 또는 마침표 없이 끝난 해요체 종결어미('해요'·'세요'·'돼요'·'있어요' 등).
+# '요' 뒤 공백마다 끊으면 '필요 시'·'주요 성분'·'중요'처럼 '요'로 끝나는 명사에서 문장이 잘렸다 (#197 리뷰)
+_AGE_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|(?<=[아어여에예해세돼봐줘워와져네죠래대까나지데게라러써]요)\s+")
+
+
+def _mentions_age(text: str, key: str) -> bool:
+    """text에 나이 열쇠('2세미만')가 그대로 있는가. '12세 미만'은 '2세 미만'과 다른 나이다."""
+    return bool(re.search(rf"(?<!\d){re.escape(key)}", re.sub(r"\s+", "", text)))
+
+
+def states_same_age_taboo(text: str, key: str) -> bool:
+    """text(주의 한 칸 또는 이유 한 조각)에 key('12세이하') 금지를 그대로 말하는 문장이 있는가."""
+    for s in _AGE_SENTENCE_SPLIT.split(text or ""):
+        if not _mentions_age(s, key):
+            continue
+        if _AGE_OTHER_CONDITION.search(s):
+            continue
+        last_strong = max((m.end() for m in _AGE_FORBID.finditer(s)), default=-1)
+        last_weak = max((m.end() for m in _AGE_WEAK.finditer(s)), default=-1)
+        # '확립되지 않아 쓰지 않도록 정해져 있어요'처럼 약한 말이 이유로 앞에 오고 금지 말로 끝나면 금지로 본다
+        if last_strong > last_weak:
+            return True
+    return False
 
 
 def apply_reference_age_taboos(guide: dict[str, Any], taboos: dict[int, LabelAgeTaboo]) -> dict[str, Any]:
@@ -1305,19 +1704,24 @@ def apply_reference_age_taboos(guide: dict[str, Any], taboos: dict[int, LabelAge
         t = taboos.get(card.get("medication_id"))
         if not t:
             continue
-        limit_key = re.sub(r"\s+", "", f"{t.limit}미만")
+        limit_key = re.sub(r"\s+", "", t.key)
         cautions = card.get("cautions") or []
-        if not any(limit_key in re.sub(r"\s+", "", c) for c in cautions):
+        llm_stated = any(states_same_age_taboo(c, limit_key) for c in cautions)
+        if not llm_stated:
             card["cautions"] = _put_first(t.sentence, cautions)
         check = card.get("pharmacist_check") or {}
         reasons = _reason_parts(check.get("reason")) if check.get("needed") else []
-        if any(limit_key in re.sub(r"\s+", "", r) for r in reasons):
+        # 주의 칸에 LLM이 이미 금지로 쓴 카드는 같은 나이를 말하는 LLM 이유('6세 미만 정제라 … 물어봐 주세요')를 그대로 둔다.
+        # 단, 그 이유가 약한 말(권장·확립·경험 등)이면 코드 금기 이유를 함께 둔다 (이유 칸에서 금기가 미확립으로 약해지지 않게)
+        if any(states_same_age_taboo(r, limit_key) for r in reasons) or (
+            llm_stated and any(_mentions_age(r, limit_key) and not _AGE_WEAK.search(r) for r in reasons)
+        ):
             card["pharmacist_check"] = {"needed": True, "reason": check["reason"]}
             continue
         reason = (
-            _merge_reasons([LABEL_AGE_REASON_SHORT.format(limit=t.limit), *reasons])
+            _merge_reasons([LABEL_AGE_REASON_SHORT.format(limit=t.limit, op=t.op), *reasons])
             if reasons
-            else LABEL_AGE_REASON.format(limit=t.limit)
+            else (LABEL_AGE_REASON if t.oral else LABEL_AGE_REASON_EXTERNAL).format(limit=t.limit, op=t.op)
         )
         card["pharmacist_check"] = {"needed": True, "reason": reason}
     return guide
@@ -1405,7 +1809,12 @@ def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_
         fixed = cautions.get(card.get("medication_id"))
         if not fixed:
             continue
-        others = sg.keep_safety_all(card.get("cautions") or [], lambda s: "알레르기" in s or any(a in s for a in words))
+        # 코드가 허가 원문으로 만든 금기 문장(조건 여럿·하나 모두)은 남긴다 (LLM 알레르기 문장만 뺀다, GEN_1215 셀렉카정·#184 리뷰)
+        code = tn.code_taboo_sentences(card.get("cautions") or [])
+        others = sg.keep_safety_all(
+            card.get("cautions") or [],
+            lambda s, code=code: s not in code and ("알레르기" in s or any(a in s for a in words)),
+        )
         card["cautions"] = _put_first(fixed, others)
     for sec in (guide.get("home_care") or {}).get("sections") or []:
         for item in sec.get("items") or []:
@@ -1452,6 +1861,8 @@ NO_OFFICIAL_REFERENCE_REASON = (
 # 다른 이유(알레르기 등)와 함께 80자 안에 넣을 때 (DUR_AGE_REASON_SHORT와 같은 방식). 긴 문구 뒤에는 25자밖에 안 남는다
 NO_OFFICIAL_REFERENCE_REASON_SHORT = "공식 정보(연령 금기 등)를 못 찾았어요"
 NO_OFFICIAL_REFERENCE_REASON_TINY = "공식 정보 확인 필요"  # 다른 코드 이유와 함께 80자에 넣을 때 (_shorter_forms)
+# 검수 전 요약 이유(UNREVIEWED_REASON)를 근거 있는 LLM 이유와 함께 80자에 넣을 때
+UNREVIEWED_REASON_SHORT = "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요"
 
 
 # 참고자료 머리말: '[출처: 식약처 허가 사용상의 주의사항 (...), 품목기준코드 200404621]' (drug_reference.summarize)
@@ -1608,7 +2019,9 @@ def apply_dur_age_alerts(guide: dict[str, Any], alerts: dict[int, DurAgeAlert]) 
         if not alert:
             continue
         same_limit = re.compile(rf"{re.escape(alert.limit)}\s*미만")
-        others = [c for c in card.get("cautions") or [] if not same_limit.search(c)]
+        num, unit = re.fullmatch(r"(\d+)(개월|세)", alert.limit).groups()  # type: ignore[union-attr]
+        # 다른 나이 금기('1세 미만')가 함께 든 문장은 남긴다 (llm_answer_fixes.only_this_age_limit)
+        others = [c for c in card.get("cautions") or [] if not only_this_age_limit(c, num, unit)]
         card["cautions"] = _put_first(alert.caution, others)
         check = card.get("pharmacist_check") or {}
         reasons = _reason_parts(check.get("reason")) if check.get("needed") else []
@@ -1616,6 +2029,40 @@ def apply_dur_age_alerts(guide: dict[str, Any], alerts: dict[int, DurAgeAlert]) 
         reason = _merge_reasons([alert.short_reason, *reasons]) if reasons else alert.reason
         card["pharmacist_check"] = {"needed": True, "reason": reason}
     return guide
+
+
+WARM_BUDGET_SECONDS = 40.0
+
+
+def warm_references(medications: list[dict[str, Any]]) -> None:
+    """처방 등록 뒤 검수 문서도 미리 받은 원문도 없는 품목을 한 번씩 조회한다."""
+    if not udr.lookup_enabled():
+        return
+    deadline = time.monotonic() + WARM_BUDGET_SECONDS
+    meds = [normalize_medication(m) for m in medications]
+    refs, _ = build_references_with_report(meds)
+    missing = [m for m in meds if m["medication_id"] not in refs]
+    if not missing:
+        return
+    permit = default_permit_index()
+    prefetched = udr.default_prefetched()
+    seqs = set()
+    for med in missing:
+        item, _ = udr.target_item(med, permit)
+        if item and not prefetched.lookup(item.item_seq)[0]:
+            seqs.add(item.item_seq)
+
+    if not seqs:
+        return
+
+    def warm(seq: str) -> None:
+        try:
+            udr.fetch_sources(seq, attempts=3, timeout=10.0, retry_wait=2.0, deadline=deadline, remember_error=False)
+        except Exception as e:
+            logger.warning("식약처 원문 미리 조회 실패: %s", type(e).__name__)
+
+    with ThreadPoolExecutor(max_workers=udr.MAX_WORKERS) as pool:
+        list(pool.map(warm, seqs))
 
 
 def references_for(medications: list[dict[str, Any]]) -> dict[int, str]:

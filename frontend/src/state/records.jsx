@@ -131,7 +131,7 @@ function buildPrescriptionRecord({ prescriptionId, childId, date, hospital, titl
 }
 
 /**
- * 서버가 만든 가이드(명세 8·9번 응답의 guide_content) → 가이드 탭 형식.
+ * 서버가 만든 가이드(명세 8·9번 응답의 guide_content) → 기록의 가이드 탭 형식.
  * 서버가 이미 화면 형식(schedule·asNeeded·howTo·life·danger)으로 저장해 둬서 이름만 맞춰요.
  * visit은 그 처방의 건강기록이에요. 가이드 id는 g{건강기록 id}라서 처방마다 하나예요.
  */
@@ -205,7 +205,6 @@ function guideFromServer(visit, guideResponse) {
     // 밤·주말·공휴일 진료 안내 — 위험 신호 카드 아래에 보여요.
     careAccess: content.careAccess ?? [],
     careLinks: content.careLinks ?? [],
-    checklist: content.checklist ?? [],
     // 참고한 자료 — [{ id, title, url, used_for }]. 질병관리청 원문은 title에 공공누리 제4유형 표시가 들어 있어요.
     sources: content.sources ?? [],
     disclaimer: content.disclaimer ?? '',
@@ -271,7 +270,7 @@ const prescriptionIdOf = (visitId) => Number(String(visitId).match(/^rx(\d+)$/)?
  * 서버 기록을 다시 불러오는 화면 — 들어올 때마다 새 처방이 있는지 봐요.
  * 처방 확인 화면도 넣어요. 로그인 직후 바로 올리거나 새로고침해도 이미 확정한 처방과 겹치는지 비교할 수 있게요.
  */
-const RECORD_PATHS = ['/home', '/history', '/guides', '/chat', '/prescriptions/confirm', '/medication-request', '/share'];
+const RECORD_PATHS = ['/home', '/my', '/my/alarms', '/history', '/chat', '/prescriptions/confirm', '/medication-request', '/share'];
 
 /**
  * 로그인한 보호자의 모든 아이 처방을 서버에서 불러와요(목록 → 상세 → 가이드가 있으면 가이드).
@@ -602,6 +601,8 @@ export function RecordsProvider({ children }) {
       guideById: (id) => allGuides.find((g) => g.id === id) ?? null,
       /** 처방(건강기록 id) 하나의 복약 일정(없으면 null) — 가이드가 없어도 알림 설정에 써요. */
       courseOf: courseOfVisit,
+      /** 아이의 전체 복약 일정 — 달력 약 색 배정 등 읽기 전용으로 써요. */
+      coursesOf: (childId) => allCourses.filter((c) => c.childId === childId),
       /** 그날 먹일 약 + 먹였는지(given) + 체크 기록이 있는지(recorded — 없으면 '기록 없음') */
       dosesOn: (childId, date) =>
         scheduledOn(allCourses, childId, date).map((d) => ({ ...d, given: isGiven(d.key),

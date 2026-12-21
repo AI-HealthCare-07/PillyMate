@@ -50,6 +50,23 @@ def test_reads_drug_table_when_header_has_stray_punctuation():
     ]
 
 
+@pytest.mark.parametrize(
+    "misread",
+    [{"투약량": "두여량"}, {"투여횟수": "두여횟수"}, {"투약일수": "두약일수"}],
+)
+def test_reads_drug_table_when_ocr_reads_tu_as_du_in_header(misread):
+    """CLOVA가 머리글 '투'를 '두'로 읽어도('두여량', '두여횟수') 약 표를 읽는다 (6차 rx6_08·rx6_18은 약 0개였다)."""
+    fields = [{**f, "inferText": misread.get(f["inferText"], f["inferText"])} for f in fake_prescription_fields()]
+    assert {f["inferText"] for f in fields} >= set(misread.values())
+
+    drugs = prescription_parser.parse(fields)["처방의약품"]
+
+    assert [(d["코드"], d["1회투약량"], d["1일투여횟수"], d["총투약일수"]) for d in drugs] == [
+        ("643901230", 4.2, 3, 5),
+        ("652600871", 5, 4, 3),
+    ]
+
+
 def _misread_at(fields, y, misread):
     """y줄에 있는 상자 중 misread의 글자를 CLOVA가 잘못 읽은 글자로 바꾼다."""
     return [

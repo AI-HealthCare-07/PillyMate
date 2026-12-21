@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import urllib.parse
 from collections.abc import Iterable
@@ -22,8 +23,16 @@ DUR_AGE_TABOO = "getSpcifyAgrdeTabooInfoList03"
 EASY_DRUG_LIST = "getDrbEasyDrugList"
 
 
+# httpx는 INFO 로그에 serviceKey가 든 요청 주소를 그대로 남긴다.
+logging.getLogger("httpx").addFilter(lambda record: "serviceKey=" not in record.getMessage())
+
+
 class MfdsApiError(RuntimeError):
     """식약처 API가 200이 아니거나 JSON이 아닐 때. 문장에 키는 들어가지 않는다."""
+
+
+class MfdsTemporaryError(MfdsApiError):
+    """잠시 뒤 다시 물어볼 수 있는 식약처 서버 오류·잘못된 응답."""
 
 
 def decoded(key: str | None) -> str:
@@ -42,11 +51,17 @@ def easy_key() -> str:
 def get_items(client: httpx.Client, url: str, key: str, params: dict[str, str]) -> list[dict]:
     res = client.get(url, params={"serviceKey": key, "type": "json", "pageNo": 1, "numOfRows": 10, **params})
     if res.status_code != 200:
-        raise MfdsApiError(f"식약처 API {res.status_code}: {res.text[:120].replace(key, '***')}")
+        error = MfdsTemporaryError if res.is_server_error else MfdsApiError
+        raise error(f"식약처 API {res.status_code}")
     try:
-        body = res.json().get("body") or {}
+        payload = res.json()
     except ValueError as e:
-        raise MfdsApiError("식약처 API 응답이 JSON이 아니에요") from e
+        raise MfdsTemporaryError("식약처 API 응답이 JSON이 아니에요") from e
+    if not isinstance(payload, dict):
+        raise MfdsTemporaryError("식약처 API 응답이 JSON이 아니에요")
+    body = payload.get("body") or {}
+    if not isinstance(body, dict):
+        raise MfdsTemporaryError("식약처 API 응답이 JSON이 아니에요")
     items = body.get("items") or []
     if isinstance(items, dict):  # 결과가 1건이면 dict로 올 때가 있다
         items = items.get("item") or []

@@ -1,0 +1,1372 @@
+[
+ {
+  "id": "t7rx01",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2022-06-28",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97001,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "A090",
+   "diagnosis_user_input": "감염성 위장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97010,
+    "name": "이니바실루스산(바실루스리케니포르미스균)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후",
+    "insurance_code": "658204031",
+    "item_seq": "201801116"
+   },
+   {
+    "medication_id": 97011,
+    "name": "슈멕톤현탁액(디옥타헤드랄스멕타이트)(수출명:DOSMECTINE)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식간(식사 사이)",
+    "insurance_code": "641700821",
+    "item_seq": "200401293"
+   }
+  ]
+ },
+ {
+  "id": "t7rx02",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2025-05-23",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97002,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "H659",
+   "diagnosis_user_input": "비화농성 중이염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97020,
+    "name": "세포독심건조시럽(세프포독심프록세틸)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후 30분",
+    "insurance_code": "643506541",
+    "item_seq": "201306378"
+   },
+   {
+    "medication_id": 97021,
+    "name": "대웅이부펜시럽(이부프로펜)(수출명:SOTSTOPsyrup)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열·통증 시 6시간 간격, 1일 최대 4회",
+    "insurance_code": "641600851",
+    "item_seq": "199900511"
+   }
+  ]
+ },
+ {
+  "id": "t7rx03",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2026-06-15",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97003,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "H100",
+   "diagnosis_user_input": "점액화농성(세균성) 결막염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97030,
+    "name": "토이신점안액(토브라마이신)",
+    "dosage_form": "점안액",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": "방울",
+    "daily_count": 4,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아픈 눈에 1방울씩 점안",
+    "insurance_code": "628801201",
+    "item_seq": "201900032"
+   }
+  ]
+ },
+ {
+  "id": "t7rx04",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2015-06-22",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97004,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J029",
+   "diagnosis_user_input": "급성 인두염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97040,
+    "name": "오구틴정375밀리그램(아목시실린수화물·묽은클라불란산칼륨)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "insurance_code": "658602740",
+    "item_seq": "201309919"
+   },
+   {
+    "medication_id": 97041,
+    "name": "디프로펜시럽(덱시부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 9.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 6시간 간격, 식후, 1일 최대 4회",
+    "insurance_code": "665506361",
+    "item_seq": "201305834"
+   },
+   {
+    "medication_id": 97042,
+    "name": "펠람시럽(펠라고니움시도이데스11%에탄올추출물(1→8~10)·글리세린혼합액(8:2))",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 6.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후",
+    "insurance_code": "649805481",
+    "item_seq": "201109840"
+   }
+  ]
+ },
+ {
+  "id": "t7rx05",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2022-11-18",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97005,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J459",
+   "diagnosis_user_input": "천식",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97050,
+    "name": "싱규루카세립4mg(몬테루카스트나트륨)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "자기 전",
+    "insurance_code": "671806211",
+    "item_seq": "201603975"
+   },
+   {
+    "medication_id": 97051,
+    "name": "벤토린에보할러(살부타몰황산염)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 2.0,
+    "unit": null,
+    "daily_count": null,
+    "total_days": 14,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "숨이 찰 때 1회 2번 흡입, 1일 최대 4회",
+    "insurance_code": "650000471",
+    "item_seq": "199906869"
+   }
+  ]
+ },
+ {
+  "id": "t7rx06",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2019-09-28",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97006,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "J304",
+   "diagnosis_user_input": "알레르기 비염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97060,
+    "name": "잘티진액(레보세티리진염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 4.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁",
+    "insurance_code": "646004331",
+    "item_seq": "201702469"
+   },
+   {
+    "medication_id": 97061,
+    "name": "애스몬테츄정5밀리그램(몬테루카스트나트륨)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "자기 전",
+    "insurance_code": "670304770",
+    "item_seq": "201906288"
+   },
+   {
+    "medication_id": 97062,
+    "name": "나조맥스나잘스프레이(모메타손푸로에이트)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "양쪽 코에 1회 2분무씩",
+    "insurance_code": "057001851",
+    "item_seq": "201005237"
+   }
+  ]
+ },
+ {
+  "id": "t7rx07",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2022-12-28",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97007,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J00",
+   "diagnosis_user_input": "급성 비인두염(감기)",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97070,
+    "name": "페셔날시럽(아이비엽70%에탄올유동엑스)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "insurance_code": "644100863",
+    "item_seq": "200301844"
+   },
+   {
+    "medication_id": 97071,
+    "name": "레세티잘액(레보세티리진염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁",
+    "insurance_code": "643304852",
+    "item_seq": "200807018"
+   },
+   {
+    "medication_id": 97072,
+    "name": "이부날시럽(이부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 4.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열·통증 시 6시간 간격, 1일 최대 4회",
+    "insurance_code": "670101712",
+    "item_seq": "198901710"
+   }
+  ]
+ },
+ {
+  "id": "t7rx08",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2026-03-14",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97008,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "L22",
+   "diagnosis_user_input": "기저귀 피부염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97080,
+    "name": "더마크린에취씨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "환부에 얇게 도포",
+    "insurance_code": "642800272",
+    "item_seq": "200201778"
+   }
+  ]
+ },
+ {
+  "id": "t7rx09",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2026-01-11",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97009,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J050",
+   "diagnosis_user_input": "급성 폐쇄성 후두염(크룹)",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97090,
+    "name": "피알디현탁시럽0.1%(프레드니솔론)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침 식후",
+    "insurance_code": "645302211",
+    "item_seq": "200202872"
+   },
+   {
+    "medication_id": 97091,
+    "name": "신비아시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 4.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+    "insurance_code": "641503151",
+    "item_seq": "202105771"
+   }
+  ]
+ },
+ {
+  "id": "t7rx10",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2012-07-22",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97010,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J111",
+   "diagnosis_user_input": "인플루엔자(바이러스 미확인)",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97100,
+    "name": "비셀플루캡슐75mg(오셀타미비르인산염)",
+    "dosage_form": "캡슐",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "캡슐",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "12시간 간격, 5일간 빠짐없이",
+    "insurance_code": "670104150",
+    "item_seq": "201706363"
+   },
+   {
+    "medication_id": 97101,
+    "name": "세토펜건조시럽(아세트아미노펜)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 15.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+    "insurance_code": "645702601",
+    "item_seq": "201308957"
+   }
+  ]
+ },
+ {
+  "id": "t7rx11",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2025-12-21",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97011,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": null,
+   "diagnosis_user_input": "세기관지염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97110,
+    "name": "이테란과립(아세틸시스테인)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 0.5,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "insurance_code": "628901141",
+    "item_seq": "201805119"
+   },
+   {
+    "medication_id": 97111,
+    "name": "노테몬패취0.5밀리그램(툴로부테롤)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 등·가슴에 붙이고 매일 교체",
+    "insurance_code": "645702190",
+    "item_seq": "201003179"
+   },
+   {
+    "medication_id": 97112,
+    "name": "렙티진액(레보세티리진염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 2.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁",
+    "insurance_code": "651601032",
+    "item_seq": "200806782"
+   }
+  ]
+ },
+ {
+  "id": "t7rx12",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2016-07-20",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97012,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J209",
+   "diagnosis_user_input": "급성 기관지염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97120,
+    "name": "세브론과립(아세틸시스테인)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "insurance_code": "652903791",
+    "item_seq": "201504721"
+   },
+   {
+    "medication_id": 97121,
+    "name": "씨투스건조시럽(프란루카스트수화물)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 4.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "insurance_code": "645702221",
+    "item_seq": "201004767"
+   },
+   {
+    "medication_id": 97122,
+    "name": "호쿠라바패취2밀리그램(툴로부테롤)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 등·가슴에 붙이고 매일 교체",
+    "insurance_code": "652603180",
+    "item_seq": "201301608"
+   },
+   {
+    "medication_id": 97123,
+    "name": "신비아시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 11.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+    "insurance_code": "641503151",
+    "item_seq": "202105771"
+   }
+  ]
+ },
+ {
+  "id": "t7rx13",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2009-01-07",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97013,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": null,
+   "diagnosis_user_input": "여드름",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97130,
+    "name": "독시크정50밀리그램(독시사이클린수화물)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 28,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "저녁 식후, 물 충분히",
+    "insurance_code": "643105630",
+    "item_seq": "202202687"
+   }
+  ]
+ },
+ {
+  "id": "t7rx14",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2025-07-10",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97014,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "K590",
+   "diagnosis_user_input": "변비",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97140,
+    "name": "레보락시럽(락툴로오스액)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.5,
+    "unit": "mL",
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침 식후, 물 충분히",
+    "insurance_code": "673100103",
+    "item_seq": "201309770"
+   }
+  ]
+ },
+ {
+  "id": "t7rx15",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2026-05-24",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97015,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "A080",
+   "diagnosis_user_input": "로타바이러스 장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97150,
+    "name": "비스칸비산",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 0.5,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후",
+    "insurance_code": "643105811",
+    "item_seq": "202302766"
+   },
+   {
+    "medication_id": 97151,
+    "name": "포타겔현탁액(디옥타헤드랄스멕타이트)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식간(식사 사이)",
+    "insurance_code": "671803431",
+    "item_seq": "200201403"
+   },
+   {
+    "medication_id": 97152,
+    "name": "세토펜건조시럽(아세트아미노펜)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+    "insurance_code": "645702601",
+    "item_seq": "201308957"
+   }
+  ]
+ },
+ {
+  "id": "t7rx16",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2015-05-24",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97016,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "B019",
+   "diagnosis_user_input": "수두",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97160,
+    "name": "아클레어정200밀리그램(아시클로버)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 5,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간 간격 하루 5번",
+    "insurance_code": "058801280",
+    "item_seq": "201800308"
+   },
+   {
+    "medication_id": 97161,
+    "name": "레보루카정(몬테루카스트나트륨,레보세티리진염산염)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "자기 전",
+    "insurance_code": "698004620",
+    "item_seq": "202302490"
+   },
+   {
+    "medication_id": 97162,
+    "name": "신비아시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 12.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+    "insurance_code": "641503151",
+    "item_seq": "202105771"
+   }
+  ]
+ },
+ {
+  "id": "t7rx17",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2019-06-04",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97017,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "H660",
+   "diagnosis_user_input": "급성 화농성 중이염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97170,
+    "name": "크목실린건조시럽4:1(아목시실린:클라불란산칼륨)[수출명: 클루목스건조시럽(CLUMOX DRY SYRUP)]",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 6.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후, 냉장보관",
+    "insurance_code": "643303561",
+    "item_seq": "199700180"
+   },
+   {
+    "medication_id": 97171,
+    "name": "맥시펜시럽(덱시부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 7.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 6시간 간격, 식후, 1일 최대 4회",
+    "insurance_code": "650302721",
+    "item_seq": "201005753"
+   }
+  ]
+ },
+ {
+  "id": "t7rx18",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2026-03-21",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97018,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": null,
+   "diagnosis_user_input": "감염성 위장염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97180,
+    "name": "람노스과립 (수출명1: Allbio granules, 수출명2: Antibio Forte granules) (락토바실루스카제이변종람노수스)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 0.5,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후",
+    "insurance_code": "651600111",
+    "item_seq": "200604265"
+   },
+   {
+    "medication_id": 97181,
+    "name": "슈멕톤현탁액(디옥타헤드랄스멕타이트)(수출명:DOSMECTINE)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 1.5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 3,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식간(식사 사이)",
+    "insurance_code": "641700821",
+    "item_seq": "200401293"
+   }
+  ]
+ },
+ {
+  "id": "t7rx19",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2008-12-09",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97019,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": null,
+   "diagnosis_user_input": "역류성 식도염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97190,
+    "name": "넥시메졸캡슐20mg(에스오메프라졸마그네슘이수화물)",
+    "dosage_form": "캡슐",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "캡슐",
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침 식전 30분",
+    "insurance_code": "649102740",
+    "item_seq": "201503030"
+   }
+  ]
+ },
+ {
+  "id": "t7rx20",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2025-08-10",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97020,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "L22",
+   "diagnosis_user_input": "기저귀 피부염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97200,
+    "name": "케어스킨로션1%(히드로코르티손)",
+    "dosage_form": "로션",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 2,
+    "total_days": 7,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "환부에 얇게 도포",
+    "insurance_code": "653802351",
+    "item_seq": "200003008"
+   }
+  ]
+ },
+ {
+  "id": "t7rx21",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2020-02-01",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97021,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "J209",
+   "diagnosis_user_input": "급성 기관지염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97210,
+    "name": "엘스테인시럽(에르도스테인)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 4.5,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "insurance_code": "671806391",
+    "item_seq": "201606321"
+   },
+   {
+    "medication_id": 97211,
+    "name": "씨투스건조시럽(프란루카스트수화물)",
+    "dosage_form": "건조시럽",
+    "route": "내복",
+    "dose_per_time": 3.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "insurance_code": "645702221",
+    "item_seq": "201004767"
+   },
+   {
+    "medication_id": 97212,
+    "name": "레스날린패취1밀리그램(툴로부테롤)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 등·가슴에 붙이고 매일 교체",
+    "insurance_code": "645603860",
+    "item_seq": "201003161"
+   },
+   {
+    "medication_id": 97213,
+    "name": "신비아시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 8.5,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+    "insurance_code": "641503151",
+    "item_seq": "202105771"
+   }
+  ]
+ },
+ {
+  "id": "t7rx22",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2008-12-10",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97022,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "J029",
+   "diagnosis_user_input": "급성 인두염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97220,
+    "name": "아모시클정625밀리그램(아목시실린-클라불란산칼륨(4:1))",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁 식후",
+    "insurance_code": "657202620",
+    "item_seq": "201309814"
+   },
+   {
+    "medication_id": 97221,
+    "name": "덱시부시럽(덱시부프로펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 15.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 6시간 간격, 식후, 1일 최대 4회",
+    "insurance_code": "670103171",
+    "item_seq": "201006494"
+   },
+   {
+    "medication_id": 97222,
+    "name": "뮤카민시럽(펠라고니움시도이데스11%에탄올추출물(1→8~10)·글리세린혼합액(8:2))",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 12.0,
+    "unit": "mL",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후",
+    "insurance_code": "646003661",
+    "item_seq": "201109837"
+   }
+  ]
+ },
+ {
+  "id": "t7rx23",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2018-06-04",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97023,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J304",
+   "diagnosis_user_input": "알레르기 비염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97230,
+    "name": "세틴잘액(레보세티리진염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 5.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁",
+    "insurance_code": "670102321",
+    "item_seq": "200807005"
+   },
+   {
+    "medication_id": 97231,
+    "name": "유니몬스트츄정5밀리그램(몬테루카스트나트륨)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "자기 전",
+    "insurance_code": "665507400",
+    "item_seq": "201903383"
+   },
+   {
+    "medication_id": 97232,
+    "name": "아라넥스나잘스프레이액(모메타손푸로에이트)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 1,
+    "total_days": 14,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "양쪽 코에 1회 2분무씩",
+    "insurance_code": "647804891",
+    "item_seq": "201904734"
+   }
+  ]
+ },
+ {
+  "id": "t7rx24",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2026-09-21",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97024,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J219",
+   "diagnosis_user_input": "급성 세기관지염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97240,
+    "name": "이테란과립(아세틸시스테인)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 0.5,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "insurance_code": "628901141",
+    "item_seq": "201805119"
+   },
+   {
+    "medication_id": 97241,
+    "name": "키즈날린패취0.5밀리그램(툴로부테롤)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 등·가슴에 붙이고 매일 교체",
+    "insurance_code": "658602660",
+    "item_seq": "201306392"
+   },
+   {
+    "medication_id": 97242,
+    "name": "씨펜액(레보세티리진염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁",
+    "insurance_code": "663602857",
+    "item_seq": "200806751"
+   }
+  ]
+ },
+ {
+  "id": "t7rx25",
+  "tags": [
+   "챗봇test전용",
+   "소아 7차 test"
+  ],
+  "child": {
+   "birth_date": "2019-07-08",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 97025,
+   "prescription_date": "2026-12-14",
+   "diagnosis_extracted": "B019",
+   "diagnosis_user_input": "수두",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97250,
+    "name": "하피스정(아시클로버)",
+    "dosage_form": "정제",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "정",
+    "daily_count": 5,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "4시간 간격 하루 5번",
+    "insurance_code": "663602640",
+    "item_seq": "199603458"
+   },
+   {
+    "medication_id": 97251,
+    "name": "엘티리진액(레보세티리진염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 4.5,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁",
+    "insurance_code": "643504612",
+    "item_seq": "200806738"
+   },
+   {
+    "medication_id": 97252,
+    "name": "신비아시럽(아세트아미노펜)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 9.0,
+    "unit": "mL",
+    "daily_count": null,
+    "total_days": 3,
+    "as_needed": true,
+    "max_daily_count": 4,
+    "usage": "발열 시 4시간 이상 간격, 1일 최대 4회",
+    "insurance_code": "641503151",
+    "item_seq": "202105771"
+   }
+  ]
+ }
+]

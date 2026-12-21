@@ -26,10 +26,20 @@ CORRECTED_NAME_CONFIDENCE = 0.79
 # 필요시 약인지 짐작하지 않고(낱말 목록은 세트마다 새 표현이 나와 끝나지 않는다) S-04에서 보호자에게 묻는다.
 # 0.8 미만이라 BE field_checks가 '확인 필요'로 표시한다. 약 한 줄 신뢰도·판정은 그대로다 (2026-12-08, 소아 5차 알마겔·부스코판).
 UNSURE_AS_NEEDED_CONFIDENCE = 0.79
+# 처방전 총량과 곱이 다르면 어느 칸을 잘못 읽었는지 몰라 1회량·횟수·일수를 모두 확인한다.
+TOTAL_AMOUNT_MISMATCH_CONFIDENCE = 0.79
+# 약봉투 복약안내와 영수증의 숫자가 다른 칸(1회 양·하루 횟수·일수)의 신뢰도 상한.
+# 한쪽을 잘못 읽어도 글자 신뢰도가 높으면 표시가 없다. 어느 쪽이 맞는지 모르므로 값은 그대로 두고 S-04에서 보호자에게 묻는다.
+# 약 한 줄 신뢰도·판정은 그대로다.
+RECEIPT_MISMATCH_CONFIDENCE = 0.79
+# 약봉투 1회 양을 일부만 읽었거나 번호와 구분하기 어려울 때 그 칸의 신뢰도 상한. 값은 그대로 두고 보호자에게 묻는다.
+UNSURE_DOSE_CONFIDENCE = 0.79
 # 약봉투 복약안내 표를 못 읽고 왼쪽 영수증 표로 대신 읽은 약의 신뢰도 상한 (O4 C안, 2026-12-01 팀 결정).
 # 영수증 표에는 필요시·용법·약국 안내가 없어 글자를 잘 읽어도 정보가 빠진다. 저장하지 않고 다시 찍기(RETAKE)로 막는다.
 # 판정은 'min_confidence < RETAKE_BELOW'(엄격한 미만)라서 RETAKE_BELOW 바로 아래 값을 쓴다. 원래 신뢰도가 더 낮으면 그 값 그대로.
 RECEIPT_TABLE_CONFIDENCE = 0.59
+# 약봉투에 인쇄된 약 이름이 결과 목록에서 빠졌다고 감지되면, 빠진 약을 모른 채 저장하지 않게 RETAKE로 막는다.
+MISSING_DRUG_CONFIDENCE = 0.59
 
 
 def is_low_confidence(confidence):

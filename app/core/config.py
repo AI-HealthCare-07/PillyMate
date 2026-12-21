@@ -56,6 +56,13 @@ class Config(BaseSettings):
     CLOVA_OCR_URL: str = ""
     CLOVA_OCR_SECRET: str = ""
     ANTHROPIC_API_KEY: str = ""
+    # 가이드·챗봇이 함께 쓰는 Claude 모델 (app/services/guide/llm_client.py). 기본은 Haiku.
+    # 확인한 모델은 claude-haiku-5-5·claude-sonnet-5-5뿐이다. Opus 5.5는 아직 안 된다(도구 강제 호출 거절·생각을 끌 수 없음).
+    # 바꾸면 가이드 평가(evals/guide)로 전후를 비교한다. 1회 호출 25초 제한은 그대로다.
+    LLM_MODEL: str = "claude-haiku-5-5"
+    # 가이드 LLM에 좋은 답 예시 2개(app/resources/guide/few_shot/ex*.json)를 시스템 프롬프트 뒤에 붙인다 (services/guide/few_shot).
+    # 111건 평가 위반 0개 비율 86% → 95% (docs/experiments/few-shot_6차·111건_재평가_및_약사확인이유_양식_2026-12-17.md). 끄려면 .env에 false
+    GUIDE_FEW_SHOT_ENABLED: bool = True
     # 챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문에서 문단을 찾아 LLM에 함께 준다. 끄려면 .env에 false
     CHAT_RAG_ENABLED: bool = True
     # 챗봇 문단 찾는 방법 (rag.retrieve): bm25(글자 비교, 기본) / vector(뜻 비교) / hybrid(둘을 RRF로 합침).
@@ -105,6 +112,13 @@ class Config(BaseSettings):
     VAPID_PRIVATE_KEY: str = ""  # 비밀값: .env 에만 넣는다
     VAPID_SUBJECT: str = ""  # 푸시 서버가 연락할 주소. 예: "mailto:team@pillymate.com"
 
+    # 카카오 로그인 (OAuth 2.0)
+    KAKAO_REST_API_KEY: str = ""
+    KAKAO_CLIENT_SECRET: str = ""
+    KAKAO_ADMIN_KEY: str = ""
+    KAKAO_APP_ID: str = ""
+    KAKAO_REDIRECT_URI: str = "http://localhost:5173/api/v1/auth/kakao/callback"
+
     # 데모 로그인(A1): 배포 환경에서 false로 끄면 404. 데모 보호자는 app/scripts/seed_guardians.py로 만든다.
     DEMO_LOGIN_ENABLED: bool = False
     DEMO_GUARDIAN_EMAIL: str = "demo@pillymate.com"
@@ -129,7 +143,7 @@ class Config(BaseSettings):
     # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
     # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
-    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12b"
 
     # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.
