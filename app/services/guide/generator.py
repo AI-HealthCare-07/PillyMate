@@ -129,6 +129,27 @@ CONDITION_WORDS = {
     "caries": ("충치",),
     "root_canal": ("신경치료", "근관치료"),
 }
+# '귀'는 한 글자라 '귀'가 든 다른 말도 잡는다. 낱말을 맞추기 전에 아래 말을 지운다 (1묶음 검수표 '남은 일').
+# 상병마스터 공식 병명에서 '귀'가 든 말을 모두 보고 정했다: 귀(ear)가 아닌 말(사마귀·기저귀·귀두·재귀열·회귀성·잎사귀)과
+# 귀 병이지만 중이염이 아닌 말(귀지·귀밑샘·귀먹음·귀인두관·귀경화증·귀독성·귀뚫기·귀구더기증).
+# 띄어쓰기를 지우기 전 글에서 지운다: 지운 뒤면 '현재 귀 통증'·'귀 두쪽'이 '재귀'·'귀두'가 된다 (최종 diff 검토)
+EAR_LOOKALIKE_WORDS = (
+    "사마귀",
+    "기저귀",
+    "귀지",
+    "귀두",
+    "재귀열",
+    "회귀성",
+    "잎사귀",
+    "입사귀",  # 상병마스터 표기 ('입사귀와 줄기')
+    "귀밑샘",
+    "귀먹음",
+    "귀인두관",
+    "귀경화",
+    "귀독성",
+    "귀뚫기",
+    "귀구더기",
+)
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
@@ -146,9 +167,13 @@ OTHER_RHINITIS = "rhinitis_other"
 def conditions_of(prescription: dict) -> set[str]:
     """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal).
     모르면 빈 집합."""
-    text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
+    raw = prescription.get("diagnosis_user_input") or ""
+    text = raw.replace(" ", "")
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
-    by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
+    for w in EAR_LOOKALIKE_WORDS:  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
+        raw = raw.replace(w, "|")
+    words_text = raw.replace(" ", "")
+    by_word = {k for k, words in CONDITION_WORDS.items() if any(w in words_text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
     if "급성비염" in text and "rhinitis" not in by_word:
