@@ -15,6 +15,7 @@ import { givenSummary } from '../components/rx/givenSummary.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { GenderMark, avatarTone } from '../components/child/gender.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
+import { MedicationInteractions } from '../components/home/MedicationInteractions.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
@@ -136,6 +137,11 @@ export function HomeScreen({ go, onTab }) {
               </span>
               <button type="button" onClick={() => go('upload')} className="h-13 shrink-0 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">처방 올리기</button>
             </section>
+          )}
+
+          {/* 함께 먹는 약 확인 — 다른 처방끼리 같은 성분·식약처 DUR 병용금기·효능군 중복. 없으면 보이지 않아요 */}
+          {serverLoaded && (
+            <MedicationInteractions childId={childId} refreshKey={`${today}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`} />
           )}
 
           {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요 */}

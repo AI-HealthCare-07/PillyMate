@@ -191,6 +191,11 @@ def _permit_items(med: Mapping[str, Any]) -> tuple[list[Any], bool]:
     return list(items), False
 
 
+def permit_items(med: Mapping[str, Any]) -> tuple[list[Any], bool]:
+    """약 → 허가 품목 후보(성분이 같은 것만)와 '후보는 있었지만 성분이 정해지지 않았나'. DUR API 확인(medication_interactions)도 쓴다."""
+    return _permit_items(med)
+
+
 def codes(med: Mapping[str, Any], table: DurTable) -> tuple[str, frozenset[str], str]:
     """(FOUND·NOT_LISTED·UNKNOWN, DUR 주성분코드, 찾은 방법)."""
     if pi.is_code_name_mismatch(med):

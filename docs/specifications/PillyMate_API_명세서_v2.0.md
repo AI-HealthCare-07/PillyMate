@@ -105,6 +105,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 16 | PATCH | `/prescriptions/{prescription_id}/alarms` | 처방의 복약 알림 설정 변경 | 필요 | 알림 |
 | 17 | GET | `/children/{child_id}/doses` | 복약 체크 기록 조회 | 필요 | 홈, 달력 |
 | 18 | PUT | `/prescriptions/{prescription_id}/doses` | 복약 체크 저장 | 필요 | 홈 |
+| 22 | GET | `/children/{child_id}/medication-interactions` | 지금 먹는 처방끼리 같은 성분·DUR 병용금기·효능군 중복 확인 | 필요 | 홈 |
 | P1 | GET | `/push/vapid-public-key` | 웹 푸시 공개 키 | 불필요 | 알림 |
 | P2 | POST | `/push/subscriptions` | 웹 푸시 구독 저장 | 필요 | 알림 |
 | P3 | DELETE | `/push/subscriptions` | 웹 푸시 구독 해제 | 필요 | 알림 |
@@ -897,6 +898,39 @@ image: (파일, jpg·png, 10MB 이하)
   - `"이 처방에 없는 약이 포함돼 있어요."`
   - `"이 약을 먹이는 때가 아니에요: {약 이름} {먹는 때}"`
   - `"복용 기간이 아닌 날이에요: {약 이름}"`
+
+### 22. `GET /children/{child_id}/medication-interactions` 함께 먹는 약 확인 (12/21 추가)
+
+아이가 지금 먹는 처방끼리 같은 성분, 식약처 DUR 병용금기, DUR 효능군 중복을 확인합니다. 함께 돌보는 보호자도 볼 수 있습니다.
+
+```json
+// 응답 200
+{
+  "interactions": [
+    {
+      "kind": "dur_taboo",
+      "a": { "prescription_id": 12, "medication_id": 41, "name": "클래리시드건조시럽", "hospital_name": "○○소아과", "title": "중이염" },
+      "b": { "prescription_id": 15, "medication_id": 50, "name": "돔페리돈정", "hospital_name": "○○내과", "title": "장염" },
+      "reason": "QTc 연장 효과 증대로 심각한 위험…", "condition": null, "ingredients": [], "effect_name": null
+    }
+  ],
+  "unchecked": [],
+  "dur_checked": true,
+  "checked_count": 2
+}
+```
+
+| 키 | 설명 |
+| --- | --- |
+| `kind` | `dur_taboo` 식약처 DUR 병용금기 / `same_ingredient` 두 처방에 같은 성분(`ingredients`) / `efficacy_duplicate` DUR 효능군(`effect_name`)이 같음. 같은 성분이면 효능군 중복은 따로 주지 않습니다 |
+| `reason`·`condition` | DUR 원문 금기 사유·조건. `condition`이 있으면 앱이 판단하지 못한 조건(시간·용량·질환)입니다 |
+| `unchecked` | 어떤 약인지 정하지 못해 확인하지 못한 약. '문제없음'이 아닙니다 |
+| `dur_checked` | 식약처 DUR API 확인을 마쳤는지. `false`면 같은 성분만 확인한 결과입니다 |
+
+- 대상: 확정한 처방 중 오늘이 복용 기간(복약 알림과 같은 기간) 안인 처방. 필요할 때 먹는 약도 넣습니다.
+- 서로 다른 처방의 약끼리만 봅니다. 같은 처방 안 약끼리는 가이드가 봅니다.
+- DUR은 공공데이터포털 '의약품안전사용서비스(DUR)품목정보' API(이용허락범위 제한 없음)를 품목별로 묻고 24시간 저장합니다. 아이 나이에 해당하지 않는 조건(75세 이상 등)과 위급상황 제외 조건은 빼고, 가이드와 같은 규칙입니다.
+- 에러: `401`, `404`
 
 ## 9. 웹 푸시
 
