@@ -11,7 +11,7 @@ from tortoise.functions import Count
 from tortoise.timezone import now
 
 from app.dtos.prescription_query import PrescriptionDetailResponse, PrescriptionSummaryResponse
-from app.dtos.prescription_registration import MedicationEfficacy, RegisteredMedication
+from app.dtos.prescription_registration import RegisteredMedication
 from app.models.children import Child
 from app.models.guides import Guide
 from app.models.medications import Medication
@@ -23,7 +23,7 @@ from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
 from app.services.ocr_snapshot import corrected_names, field_checks, name_review
 from app.services.pill_bag_attach import dispensed_date_of, has_pill_bag, medication_mismatches, pill_bag_of
 from app.services.prescription_registration import image_url_of, low_confidence_of
-from app.services.prescriptions import efficacy_of
+from app.services.prescriptions import efficacy_of, to_efficacy_response
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +62,7 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
         confidence=None if medication.confidence is None else float(medication.confidence),
         low_confidence=low_confidence_of(medication),
         is_user_edited=medication.is_user_edited,
-        efficacy=None
-        if efficacy is None
-        else MedicationEfficacy(label=efficacy.label, atc_code=efficacy.atc_code, source=efficacy.source),
+        efficacy=to_efficacy_response(efficacy),
     )
 
 

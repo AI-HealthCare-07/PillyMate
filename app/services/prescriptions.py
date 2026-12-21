@@ -8,6 +8,7 @@ GET  /prescriptions/{id}/guide    저장된 가이드를 돌려준다
 """
 
 import logging
+from collections.abc import Mapping
 from decimal import Decimal
 from time import perf_counter
 from typing import Any
@@ -19,6 +20,7 @@ from tortoise.transactions import in_transaction
 
 from app.core import config
 from app.core.config import Env
+from app.dtos.prescription_registration import MedicationEfficacy
 from app.dtos.prescriptions import (
     EfficacyResponse,
     GuideResponse,
@@ -33,6 +35,7 @@ from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.diagnosis_code_names import diagnosis_codes_response
+from app.services.drug_efficacy import Efficacy
 from app.services.drug_lookup import efficacy_for, get_drug_index
 from app.services.drug_search import find_by_item_seq
 from app.services.guide.few_shot import copied_sentences, load_examples, with_examples
@@ -167,7 +170,21 @@ def efficacy_of(m: Medication) -> EfficacyResponse | None:
     return EfficacyResponse(**found.as_dict()) if found else None
 
 
-def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool) -> PrescriptionDetailResponse:
+def to_efficacy_response(found: Efficacy | None) -> MedicationEfficacy | None:
+    """약효 분류 → 응답 모양 { label, atc_code, source }. 확정(7번)·상세(6번)·돌보미 화면이 같이 쓴다."""
+    if found is None:
+        return None
+    return MedicationEfficacy(label=found.label, atc_code=found.atc_code, source=found.source)
+
+
+def prescription_detail(
+    p: Prescription,
+    meds: list[Medication],
+    has_guide: bool,
+    efficacies: Mapping[int, Efficacy] | None = None,
+) -> PrescriptionDetailResponse:
+    """efficacies: { medication_id: 약효 } (prescription_query.efficacies_of). 없는 약은 efficacy가 null."""
+    efficacies = efficacies or {}
     return PrescriptionDetailResponse(
         prescription_id=p.id,
         child_id=p.child_id,  # type: ignore[attr-defined]
@@ -201,7 +218,7 @@ def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool
                 is_user_edited=m.is_user_edited,
                 item_seq=m.item_seq,
                 ingredient=m.ingredient,
-                efficacy=efficacy_of(m),
+                efficacy=to_efficacy_response(efficacies.get(m.id)),
             )
             for m in meds
         ],
@@ -404,7 +421,11 @@ class PrescriptionService:
         # 확정이 저장된 뒤에만 원본 사진을 지운다(확인 단계까지만 보관). 삭제가 실패해도 확정은 그대로 성공이고,
         # 키가 남아 다시 확정하거나 가이드를 만들 때 다시 지운다.
         await discard_prescription_image(p)
-        return prescription_detail(p, await self.repo.get_medications(p.id), has_guide=False)
+        # 약효는 6번 상세·돌보미 화면과 같은 순서(약봉투 인쇄 → 내부 CSV → 식약처 API)로 찾는다
+        from app.services.prescription_query import efficacies_of
+
+        meds = await self.repo.get_medications(p.id)
+        return prescription_detail(p, meds, has_guide=False, efficacies=await efficacies_of(meds))
 
     # ------------------------------------------------------------------ 8. 가이드 생성
     async def create_guide(self, prescription_id: int, guardian_id: int) -> tuple[GuideResponse, bool]:

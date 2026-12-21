@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.dtos.base import BaseSerializerModel
 from app.dtos.diagnosis_codes import DiagnosisCodeResponse
+from app.dtos.prescription_registration import MedicationEfficacy
 from app.models.medications import DosageForm, Route
 from app.models.prescriptions import PrescriptionStatus, SourceType
 
@@ -65,7 +66,7 @@ class PrescriptionConfirmRequest(BaseModel):
 
 
 class EfficacyResponse(BaseSerializerModel):
-    """약효 분류 (홈 '오늘 먹을 약' 배지). 확실하지 않으면 응답에서 null."""
+    """내부 허가정보 CSV로 찾은 약효 분류(services/prescriptions.efficacy_of). 응답에는 MedicationEfficacy로 바꿔 내보낸다."""
 
     label: str  # 예: 항생제
     source: str  # pharmacy_bag(약봉투 인쇄) | insurance_code(보험코드) | name_lookup(약 이름)
@@ -89,7 +90,8 @@ class MedicationResponse(BaseSerializerModel):
     is_user_edited: bool
     item_seq: str | None = None
     ingredient: str | None = None
-    efficacy: EfficacyResponse | None = None
+    # 6번 상세·돌보미 화면과 같은 값(찾는 순서: services/prescription_query.efficacies_of). 확실하지 않으면 null
+    efficacy: MedicationEfficacy | None = None
 
 
 class PrescriptionDetailResponse(BaseSerializerModel):

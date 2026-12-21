@@ -630,13 +630,13 @@ image: (파일, jpg·png, 10MB 이하)
   "as_needed": true, "max_daily_count": 4, "usage": "열날 때",
   "route": "ORAL", "dosage_form": "SYRUP", "confidence": 0.93, "is_user_edited": true,
   "item_seq": null, "ingredient": null,
-  "efficacy": { "label": "해열진통제", "source": "insurance_code", "match": "..." }
+  "efficacy": { "label": "해열진통제", "atc_code": null, "source": "insurance_code" }
 }
 ```
 
 - `low_confidence`·`ocr_corrected_name`·`name_before_correction`·`name_review`·`name_review_reason`·`low_fields`·`unit_inferred`가 없습니다.
 - `item_seq`·`ingredient`가 있습니다(6번에는 없음).
-- `efficacy`는 `{label, source, match}`이고 `source`는 `pharmacy_bag`(약봉투 인쇄)·`insurance_code`(보험코드)·`name_lookup`(약 이름) 중 하나입니다.
+- `efficacy`는 6번 상세와 같은 값입니다(`{label, atc_code, source}`, 찾는 순서: 약봉투 인쇄 분류 → 내부 허가정보 CSV → 식약처 API). 복약 돌보미 화면의 약효 딱지도 같은 값입니다.
 - 에러: `400` 병명·약 필수 필드 누락, `401`, `404`, `409` 가이드를 만든 처방, `422` 약 목록 비어 있음·값 규칙 위반·다른 처방의 `medication_id`·없는 `item_seq`·이름 미확인
 
 ### 10. `GET /children/{child_id}/prescriptions` 처방전 목록
@@ -1143,7 +1143,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 
 | # | 내용 | 현재 코드 |
 | --- | --- | --- |
-| 1 | 7번 확정 응답의 약 형식이 6번 상세와 다름 | 확정은 `dtos/prescriptions.MedicationResponse`(`item_seq`·`ingredient`, `efficacy {label, source, match}`), 상세는 `dtos/prescription_registration.RegisteredMedication`(`low_confidence`·`name_review` 등, `efficacy {label, atc_code, source}`). 약효 분류도 `drug_lookup`과 `drug_efficacy` 두 가지로 따로 계산 |
+| 1 | 7번 확정 응답의 약 형식이 6번 상세와 다름 | 확정은 `dtos/prescriptions.MedicationResponse`(`item_seq`·`ingredient`), 상세는 `dtos/prescription_registration.RegisteredMedication`(`low_confidence`·`name_review` 등). 약효(`efficacy {label, atc_code, source}`)는 두 응답과 복약 돌보미 화면이 같은 함수(`prescription_query.efficacies_of`)로 찾는다 |
 | 2 | 6번 상세에 `item_seq`·`ingredient`가 없음 | DB에는 저장되지만 상세 응답에 넣지 않음. 확정한 처방을 다시 열면 고른 제품 정보가 보이지 않음 |
 | 3 | 알림 시각에 맞춘 웹 푸시 자동 발송이 없음 | 구독 저장(P2)·테스트 발송(P4)만 있고, `medication_alarm` 시각에 보내는 코드가 없음. FE는 `/push` API를 아직 부르지 않고 앱 안 알림만 보여 줌 |
 | 4 | 가이드 내용의 키가 camelCase | `guide_content`의 화면용 키(`asNeeded`, `howTo`, `medTips`, `allergyNotice`, `ageNotes`, `careAccess`, `careLinks`)만 camelCase. 공통 규칙(`snake_case`)과 다름 |
