@@ -414,7 +414,10 @@ function ChoiceField({ label, name, value, mode, options, onChange, helper, maxL
   );
 }
 
-// 약학정보원 의약품 식별 검색 — 바로가기만 걸어요(데이터는 가져오지 않아요). 주소로 검색어를 미리 넣을 수는 없어요.
+// 약학정보원 의약품 식별 검색 — 새 창 바로가기만 걸어요. 주소로 검색어를 미리 넣을 수는 없어요.
+// 이용약관(health.kr/notice/terms)에 따라 화면을 앱 안에 넣거나(iframe) 결과를 가져와 저장·가공하지 않아요
+// (제12조 ⑦ 2호·제17조 2호·제32조 ② 14호: 사전 승낙 없는 복제·제3자 제공·상업적 이용 금지).
+// 제20조 ①(정보로 의사의 처방을 무시하면 안 됨)에 맞춰 결과는 참고만 하라고 함께 적어요.
 const KPIC_IDENTIFY_URL = 'https://www.health.kr/searchIdentify';
 
 const SEARCH_DELAY_MS = 300; // 글자를 칠 때마다가 아니라, 손을 멈춘 뒤 한 번만 검색해요
@@ -496,7 +499,7 @@ function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
           >
             약학정보원 낱알 식별<span className="sr-only"> (새 창)</span>
           </a>
-          에서 찾아볼 수 있어요.
+          에서 찾아볼 수 있어요. 찾은 결과는 참고만 하고, 처방과 다르면 약국에 물어봐 주세요.
         </p>
       )}
     </div>
