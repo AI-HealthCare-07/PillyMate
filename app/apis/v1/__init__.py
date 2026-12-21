@@ -6,6 +6,7 @@ from app.apis.v1.child_consent_routers import child_consent_router
 from app.apis.v1.child_routers import child_router
 from app.apis.v1.child_share_routers import child_share_router
 from app.apis.v1.drug_routers import drug_router
+from app.apis.v1.home_medication_routers import home_medication_router
 from app.apis.v1.me_routers import me_router
 from app.apis.v1.medication_alarm_routers import medication_alarm_router
 from app.apis.v1.medication_as_needed_routers import medication_as_needed_router
@@ -36,6 +37,7 @@ v1_routers.include_router(medication_alarm_router)
 v1_routers.include_router(medication_dose_router)
 v1_routers.include_router(medication_as_needed_router)
 v1_routers.include_router(medication_interaction_router)
+v1_routers.include_router(home_medication_router)
 v1_routers.include_router(push_router)
 v1_routers.include_router(drug_router)
 v1_routers.include_router(temporary_share_router)

@@ -6,11 +6,13 @@ from pydantic import BaseModel
 
 
 class InteractionMedication(BaseModel):
-    prescription_id: int
-    medication_id: int
+    source: Literal["prescription", "home"] = "prescription"  # 처방 약 / 집에서 함께 먹이는 약
+    prescription_id: int | None = None  # 처방 약만
+    medication_id: int | None = None  # 처방 약만
+    home_medication_id: int | None = None  # 집 약만
     name: str
-    hospital_name: str | None
-    title: str | None  # 보호자가 적은 병명 (처방 이름표)
+    hospital_name: str | None = None
+    title: str | None = None  # 보호자가 적은 병명 (처방 이름표)
 
 
 class MedicationInteraction(BaseModel):
