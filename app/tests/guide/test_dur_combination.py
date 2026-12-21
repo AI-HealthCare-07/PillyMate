@@ -144,9 +144,10 @@ def test_without_table_guide_uses_existing_judgement_only():
     assert not any("DUR" in s for said, _ in out.values() for s in said)
 
 
-def _settings(monkeypatch: pytest.MonkeyPatch, enabled: bool, path: Path) -> None:
-    """설정(DUR_COMBINATION_ENABLED·DUR_COMBINATION_PATH)으로 루트 conftest가 바꾸기 전 default_table을 시험한다."""
+def _settings(monkeypatch: pytest.MonkeyPatch, enabled: bool, path: Path, source: str = "table") -> None:
+    """설정(DUR_COMBINATION_ENABLED·_SOURCE·_PATH)으로 루트 conftest가 바꾸기 전 default_table을 시험한다."""
     monkeypatch.setattr(config, "DUR_COMBINATION_ENABLED", enabled)
+    monkeypatch.setattr(config, "DUR_COMBINATION_SOURCE", source)
     monkeypatch.setattr(config, "DUR_COMBINATION_PATH", str(path))
     monkeypatch.setattr(dur, "default_table", ORIGINAL_DEFAULT_TABLE)
     dur._table_at.cache_clear()
@@ -162,6 +163,7 @@ def _valid_table(tmp_path: Path) -> Path:
 
 def test_default_setting_is_off():
     assert type(config).model_fields["DUR_COMBINATION_ENABLED"].default is False
+    assert type(config).model_fields["DUR_COMBINATION_SOURCE"].default == "api"  # 켜면 API (라이선스 제한 없음)
     assert type(config).model_fields["DUR_COMBINATION_PATH"].default.endswith("dur_combination.json.gz")
 
 
@@ -201,6 +203,63 @@ def test_on_but_missing_or_broken_table_falls_back(tmp_path: Path, monkeypatch: 
 
     assert _without_time(on) == _without_time(off)
     dur._table_at.cache_clear()
+
+
+# ------------------------------------------------------------ 출처: 식약처 DUR API (12/22)
+def _fake_dur(fail: bool = False):
+    """클래리트로마이신(D000373) ↔ 돔페리돈(D000297) 금기만 있는 가짜 DUR API."""
+    from app.services import dur_api
+    from app.services.guide.mfds_drug_info_api import MfdsTemporaryError
+
+    clari = dur_api.DurItemInfo(
+        "clari", frozenset({"D000373"}), (dur_api.TabooRule("D000297", "돔페리돈", "", "QTc 연장", ""),), frozenset()
+    )
+    dompe = dur_api.DurItemInfo("dompe", frozenset({"D000297"}), (), frozenset())
+
+    def fetch(seqs: set[str]) -> dict:
+        if fail:
+            raise MfdsTemporaryError("식약처 DUR API에 연결하지 못했어요")
+        return {s: clari if s == CLARI_SEQ else dompe for s in seqs}
+
+    return fetch
+
+
+CLARI_SEQ = "200008815"
+
+
+def test_on_with_api_source_uses_dur_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from app.services import dur_api
+
+    _settings(monkeypatch, True, tmp_path / "없는표.json.gz", source="api")
+    monkeypatch.setattr(dur_api, "fetch_items", _fake_dur())
+    assert dur.default_table() is None  # 표는 쓰지 않는다
+    st = dur.status()
+    assert st["enabled"] is True and st["source"] == "api"
+    a = {**_med(1, "클래리시드건조시럽"), "item_seq": CLARI_SEQ}
+    b = _med(2, "하미돈현탁액")
+    unknown = {"medication_id": 3, "name": "아무도모르는약물", "insurance_code": "", "item_seq": ""}
+
+    got = dur.judge_all([a, b, unknown], 60)
+
+    assert got[frozenset((1, 2))].verdict == dur.TABOO
+    assert [r.reason for r in got[frozenset((1, 2))].rules] == ["QTc 연장"]
+    assert got[frozenset((1, 3))].verdict == dur.NO_CODE  # 허가 품목을 못 찾으면 모름 (금기 없음이 아니다)
+    out = cn.combinations([a, b])
+    assert all(taboo for _, taboo in out.values())
+
+
+def test_on_with_api_failure_falls_back_to_existing_judgement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from app.services import dur_api
+
+    _settings(monkeypatch, True, tmp_path / "없는표.json.gz", source="api")
+    monkeypatch.setattr(dur_api, "fetch_items", _fake_dur(fail=True))
+    meds = [_full({**_med(1, "클래리시드건조시럽"), "item_seq": CLARI_SEQ}), _full(_med(2, "하미돈현탁액"))]
+
+    assert dur.judge_all(meds, 60) == {}
+    on = service.generate_guide(_CHILD, _RX, meds, None, _quiet_llm)
+    monkeypatch.setattr(config, "DUR_COMBINATION_ENABLED", False)
+    off = service.generate_guide(_CHILD, _RX, meds, None, _quiet_llm)
+    assert {k: v for k, v in on.items() if k != "generated_at"} == {k: v for k, v in off.items() if k != "generated_at"}
 
 
 # ------------------------------------------------------------ 대표 사례

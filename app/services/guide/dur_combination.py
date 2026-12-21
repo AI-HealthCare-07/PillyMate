@@ -1,4 +1,11 @@
-"""식약처 DUR 병용금기 표(미리 받아 로컬에서 찾음)로 함께 처방된 약의 금기 조합을 찾는다.
+"""식약처 DUR 병용금기로 함께 처방된 약의 금기 조합을 찾는다.
+
+출처(설정 DUR_COMBINATION_SOURCE):
+  - api(기본, 12/22): 식약처 DUR 품목정보 API(app/services/dur_api.py, 이용허락범위 제한 없음)를 품목별로 묻는다.
+    약 → 허가 품목(permit_items) → 그 품목의 DUR 성분코드·병용금기 상대 성분코드. 두 약 중 하나의 금기 목록에
+    상대 약의 DUR 성분코드가 있으면 금기 쌍이다. 허가 품목을 정하지 못한 약은 UNKNOWN(NO_CODE),
+    API가 실패하면 표가 없을 때와 같이 DUR 확인을 건너뛴다({}).
+  - table: 아래 로컬 표. 라이선스(공공누리 제2유형) 때문에 Git·이미지에 넣지 않는다.
 
 허가 원문·검수 문서 판단(combination_notice)을 대체하지 않고 보완한다. 허가 원문에 상대 약 이름이 없거나
 (계열 이름만 적힌 경우 등) 원문이 없는 약도 DUR에 공식 등록된 성분 코드 쌍이면 찾는다.
@@ -119,10 +126,15 @@ def load_table(path: Path) -> DurTable:
     return DurTable(dict(data["products"]), dict(data["ingredients"]), pairs, manifest)
 
 
+def uses_api() -> bool:
+    """DUR을 켰고 출처가 API인지 (기본 출처는 api)."""
+    return bool(config.DUR_COMBINATION_ENABLED) and config.DUR_COMBINATION_SOURCE != "table"
+
+
 def default_table() -> DurTable | None:
-    """DUR 표. 설정(DUR_COMBINATION_ENABLED)이 꺼져 있으면 표가 있어도 None, 켜져 있어도 표가 없거나 읽지 못하면 None
-    (어느 쪽이든 DUR 확인을 건너뛰고 기존 판단만 쓴다)."""
-    if not config.DUR_COMBINATION_ENABLED:
+    """DUR 표. 설정(DUR_COMBINATION_ENABLED)이 꺼져 있거나 출처가 API면 None, 켜져 있어도 표가 없거나 읽지 못하면 None
+    (어느 쪽이든 표로는 DUR 확인을 하지 않는다)."""
+    if not config.DUR_COMBINATION_ENABLED or uses_api():
         return None
     return _table_at(config.DUR_COMBINATION_PATH)
 
@@ -145,6 +157,8 @@ def status() -> dict[str, Any]:
     name = Path(config.DUR_COMBINATION_PATH).name
     if not config.DUR_COMBINATION_ENABLED:
         return {"enabled": False, "off_reason": "설정 꺼짐 (DUR_COMBINATION_ENABLED)", "path": name}
+    if uses_api():
+        return {"enabled": True, "source": "api", "url": config.MFDS_DUR_URL, "key_set": bool(config.MFDS_API_KEY)}
     table = default_table()
     if table is None:
         return {"enabled": False, "off_reason": "표 없음 또는 읽기 실패", "path": name}
@@ -242,24 +256,68 @@ def judge(a: Mapping[str, Any], b: Mapping[str, Any], table: DurTable, age_month
     if sa == UNKNOWN or sb == UNKNOWN:
         return DurResult(NO_CODE, how=how)
     found = {rule for x in ca for y in cb if x != y for rule in table.pairs.get(frozenset((x, y)), ())}
-    if not found:
-        return DurResult(NONE, how=how)
+    result = _rules(found, age_months)
+    return DurResult(result.verdict, result.rules, how)
+
+
+def _rules(found: Iterable[tuple[str, str]], age_months: int | None) -> DurResult:
     rules = tuple(
         sorted(
             {DurRule(r, n, rule_verdict(n, age_months)) for r, n in found},
             key=lambda r: (_ORDER.index(r.verdict), r.reason, r.note),
         )
     )
-    return DurResult(rules[0].verdict, rules, how)
+    return DurResult(rules[0].verdict, rules) if rules else DurResult(NONE)
+
+
+def api_item(med: Mapping[str, Any]) -> tuple[str, str]:
+    """(DUR API로 물을 품목기준코드 또는 '', 찾은 방법). 품목을 정하지 못하면 ''."""
+    if pi.is_code_name_mismatch(med):
+        return "", "이름·보험코드 불일치"
+    items, unsettled = _permit_items(med)
+    if not items:
+        return "", "허가 후보 성분 다름" if unsettled else "허가 품목 없음"
+    seq = str(med.get("item_seq") or "")
+    if seq and any(it.item_seq == seq for it in items):
+        return seq, "품목기준코드"
+    return items[0].item_seq, "허가 품목"
+
+
+def judge_all_api(
+    medications: Iterable[Mapping[str, Any]], age_months: int | None = None
+) -> dict[frozenset[Any], DurResult]:
+    """judge_all의 API 판. 식약처 DUR API가 실패하면 {} (DUR 미사용과 같음)."""
+    from app.services import dur_api  # 순환 import를 피한다 (dur_api → mfds_drug_info_api)
+    from app.services.guide.mfds_drug_info_api import MfdsApiError
+
+    meds = list(medications)
+    seqs = {id(m): api_item(m) for m in meds}
+    try:
+        infos = dur_api.fetch_items({s for s, _ in seqs.values() if s})
+    except MfdsApiError as e:
+        logger.warning("식약처 DUR API를 쓰지 못해 DUR 확인을 건너뛰어요: %s", e)
+        return {}
+    out = {}
+    for i, a in enumerate(meds):
+        for b in meds[i + 1 :]:
+            (sa, ha), (sb, hb) = seqs[id(a)], seqs[id(b)]
+            key = frozenset((a["medication_id"], b["medication_id"]))
+            if not sa or not sb:
+                out[key] = DurResult(NO_CODE, how=(ha, hb))
+                continue
+            found = [(t.reason, t.condition) for t in dur_api.taboo_between(infos[sa], infos[sb])]
+            result = _rules(found, age_months)
+            out[key] = DurResult(result.verdict, result.rules, (ha, hb))
+    return out
 
 
 def judge_all(
     medications: Iterable[Mapping[str, Any]], age_months: int | None = None, table: DurTable | None = None
 ) -> dict[frozenset[Any], DurResult]:
-    """같은 처방의 약 쌍마다 판단. 표가 없으면 {} (DUR 미사용)."""
+    """같은 처방의 약 쌍마다 판단. 표를 주면 그 표로, 아니면 설정의 출처(api·table)로. 쓰지 않으면 {} (DUR 미사용)."""
     table = table or default_table()
     if table is None:
-        return {}
+        return judge_all_api(medications, age_months) if uses_api() else {}
     meds = list(medications)
     out = {}
     for i, a in enumerate(meds):

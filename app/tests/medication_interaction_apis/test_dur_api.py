@@ -81,3 +81,23 @@ def test_taboo_between_matches_by_ingredient_code_either_way() -> None:
 
     assert [t.reason for t in dur_api.taboo_between(a, b)] == ["사유"]  # 양쪽 목록에 같은 사유는 한 번
     assert dur_api.taboo_between(a, c) == ()
+
+
+def test_failure_cooldown_skips_new_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """실패한 뒤 잠시는 새 품목을 묻지 않고 바로 실패로 본다 (가이드·홈이 시간 초과를 거듭 기다리지 않게)."""
+    calls: list[str] = []
+
+    def failing(seq: str, client=None):
+        calls.append(seq)
+        raise MfdsTemporaryError("연결 실패")
+
+    monkeypatch.setattr(dur_api, "fetch_item", failing)
+    with pytest.raises(MfdsTemporaryError):
+        dur_api.fetch_items({"1"})
+    with pytest.raises(MfdsTemporaryError):
+        dur_api.fetch_items({"2"})
+    assert calls == ["1"]
+    monkeypatch.setattr(dur_api, "FAILURE_COOLDOWN_SECONDS", 0)
+    with pytest.raises(MfdsTemporaryError):
+        dur_api.fetch_items({"2"})
+    assert calls == ["1", "2"]
