@@ -1,0 +1,177 @@
+/**
+ * 가이드 생활 안내 탭의 범위 안내 + 확정한 처방의 병명·증상 고치기 (2026-12-21).
+ *
+ * - LifeScopeNotice: 병명 확인 전(unknown), 병명은 있으나 자료 없음(no_data), 증상 문서만(symptom)을 서로 다르게 알려요.
+ *   질환별 생활 안내가 있으면(disease) 아무것도 보이지 않아요.
+ * - DiagnosisEditDialog: 주보호자만 열어요. 저장하면 서버가 같은 가이드를 새 병명으로 다시 만들어요(약·일정·알림은 그대로).
+ */
+import { useEffect, useState } from 'react';
+import { Info } from 'lucide-react';
+import { Modal } from '../ui/Modal.jsx';
+import { Button } from '../ui/Button.jsx';
+import { SelectChip } from '../ui/misc.jsx';
+import { DiagnosisPicker, SymptomPicker } from './DiagnosisInput.jsx';
+import { cleanDiagnosis, cleanSymptoms } from '../../data/diagnosisChoices.js';
+import { OFFICIAL_NAME_SOURCE } from '../../data/diseaseNameSuggestion.js';
+import { fetchDiagnosis, updateDiagnosis } from '../../api/prescriptionDiagnosis.js';
+
+// 보호자 요청 문구 그대로 (병명 확인 전)
+export const UNKNOWN_LIFE_TEXT =
+  '아직 아이의 병명이 확인되지 않아 질환별 생활 안내가 제한되어 있어요. 진료 시 확인한 병명이나 질병분류기호가 포함된 처방전을 통해 더 구체적인 생활 안내를 받을 수 있어요.';
+
+function scopeText(scope, diagnosis, symptoms) {
+  if (scope === 'unknown') return { heading: '병명 확인 전이에요', body: UNKNOWN_LIFE_TEXT };
+  if (scope === 'symptom') {
+    return {
+      heading: '병명 확인 전이에요',
+      body: `${UNKNOWN_LIFE_TEXT} 지금은 고르신 증상(${symptoms.join(', ')}) 중 질병관리청 안내가 있는 증상의 원문만 보여 드려요.`,
+    };
+  }
+  if (scope === 'no_data') {
+    return {
+      heading: '이 병명에 맞는 생활 안내 자료가 아직 없어요',
+      body: `적어 주신 병명(${diagnosis ?? ''})에 맞는 검토된 생활 안내 자료를 찾지 못해 질환별 안내는 보여 드리지 않아요. 아래 공통 안내와 위험 신호를 참고하고, 궁금한 점은 진료한 의사나 약사에게 물어봐 주세요.`,
+    };
+  }
+  return null;
+}
+
+export function LifeScopeNotice({ scope, diagnosis, symptoms = [], canEdit, onEdit }) {
+  const text = scopeText(scope, diagnosis, symptoms);
+  if (!text) return null;
+  const known = scope === 'no_data';
+  return (
+    <section className="flex flex-col gap-3 rounded-xl bg-sunk px-4 py-4" aria-labelledby="life-scope-heading">
+      <p className="flex items-start gap-2.5 text-15 text-ink">
+        <Info size={20} strokeWidth={2} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+        <span className="flex flex-col gap-1">
+          <strong id="life-scope-heading" className="font-semibold">{text.heading}</strong>
+          <span>{text.body}</span>
+        </span>
+      </p>
+      {canEdit ? (
+        <button
+          type="button"
+          onClick={onEdit}
+          className="inline-flex min-h-11 w-fit items-center rounded-lg border border-edge/60 bg-surface px-4 text-15 font-semibold text-ink hover:bg-paper"
+        >
+          {known ? '병명 고치기' : '병명 추가하기'}
+        </button>
+      ) : (
+        <p className="text-13 text-muted">병명은 주보호자가 추가하거나 고칠 수 있어요.</p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * open이 되면 지금 저장된 병명·증상·처방전 기호를 서버에서 다시 받아요(다른 화면에서 고쳤어도 최신 값으로 시작).
+ * onSaved({ prescription, guide }) — 화면이 가이드와 기록 제목을 바꿔요.
+ */
+export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) {
+  const [form, setForm] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    setForm(null);
+    setLoadError('');
+    setError('');
+    fetchDiagnosis(prescriptionId)
+      .then((d) => {
+        if (!alive) return;
+        const hasCodes = d.codes.codes.length > 0;
+        setForm({
+          disease: d.disease,
+          unknown: !d.disease,
+          symptoms: cleanSymptoms(d.symptoms),
+          codes: d.codes,
+          codesAnswer: hasCodes ? (d.codesChecked ? 'match' : 'differ') : null,
+        });
+      })
+      .catch((e) => alive && setLoadError(e.message || '처방 정보를 불러오지 못했어요.'));
+    return () => { alive = false; };
+  }, [open, prescriptionId]);
+
+  const hasCodes = Boolean(form?.codes.codes.length);
+  const codesDisease = form?.codes.names.join(', ') ?? '';
+  const patch = (p) => setForm((f) => ({ ...f, ...p }));
+  const changeDisease = ({ value, unknown }) => {
+    // '잘 모르겠어요'를 고르면 처방전 기호도 확인하지 않은 것으로 돌려요(기호로 질환 안내가 남지 않게)
+    patch({ disease: value, unknown, ...(unknown && form.codesAnswer === 'match' ? { codesAnswer: 'differ' } : {}) });
+  };
+  const answerCodes = (answer) => {
+    const next = { codesAnswer: answer };
+    if (answer === 'differ' && form.disease.trim() === codesDisease) next.disease = '';
+    if (answer === 'match' && !form.disease.trim()) Object.assign(next, { disease: codesDisease, unknown: false });
+    patch(next);
+  };
+
+  const save = async () => {
+    if (busy || !form) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await updateDiagnosis(prescriptionId, {
+        diagnosis_user_input: form.unknown ? null : cleanDiagnosis(form.disease) || null,
+        diagnosis_codes_checked: hasCodes ? form.codesAnswer === 'match' : null,
+        symptoms: cleanSymptoms(form.symptoms),
+      });
+      setBusy(false);
+      onSaved(response);
+    } catch (e) {
+      setBusy(false);
+      setError(e.message || '병명을 저장하지 못했어요. 다시 시도해 주세요.');
+    }
+  };
+  const close = () => { if (!busy) onClose(); };
+
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      title="병명·증상 고치기"
+    >
+      <div className="flex flex-col gap-5 px-5 pb-5 pt-4">
+        <p className="text-14 text-muted">저장하면 이 처방의 가이드를 새 병명으로 다시 만들어요. 약과 복약 일정·알림은 바뀌지 않아요.</p>
+        {loadError && <p role="alert" className="text-14 font-medium text-danger">{loadError}</p>}
+        {!form && !loadError && <p className="text-14 text-muted" role="status">불러오는 중…</p>}
+        {form && (
+          <div className="flex flex-col gap-5">
+            {hasCodes && (
+              <div role="group" aria-labelledby="edit-codes-question" className="flex flex-col gap-3 rounded-lg bg-sunk px-3.5 py-3 text-14">
+                <p id="edit-codes-question">
+                  <span className="mb-1 block text-13 font-semibold text-muted">참고: 처방전에서 읽은 질병분류기호</span>
+                  {form.codes.labels.join(', ')}
+                  <span className="mt-1 block">이 병이 이번 진료에서 들은 병과 맞나요?</span>
+                </p>
+                <div className="flex gap-2">
+                  <SelectChip selected={form.codesAnswer === 'match'} onClick={() => answerCodes('match')}>맞아요</SelectChip>
+                  <SelectChip selected={form.codesAnswer === 'differ'} onClick={() => answerCodes('differ')}>달라요</SelectChip>
+                </div>
+                {form.codes.officialSource && <p className="text-12 text-muted">{OFFICIAL_NAME_SOURCE}</p>}
+              </div>
+            )}
+            <DiagnosisPicker
+              value={form.disease}
+              unknown={form.unknown}
+              onChange={changeDisease}
+              unknownNote="병명 없이 저장하면 질환별 생활 안내 없이 복약 안내와 공통 안내로 다시 만들어요."
+            />
+            <SymptomPicker value={form.symptoms} onChange={(symptoms) => patch({ symptoms })} />
+            {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
+            <div className="flex flex-col gap-2">
+              <Button className="w-full" onClick={save} disabled={busy} aria-busy={busy}>
+                {busy ? '저장하고 가이드를 다시 만드는 중… (10~20초)' : '저장하고 가이드 다시 만들기'}
+              </Button>
+              <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>취소</Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}

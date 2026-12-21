@@ -5,7 +5,13 @@ from fastapi.responses import JSONResponse as Response
 from pydantic import BaseModel, Field
 
 from app.dependencies.security import CurrentGuardian
-from app.dtos.prescriptions import GuideResponse, PrescriptionConfirmRequest, PrescriptionDetailResponse
+from app.dtos.prescriptions import (
+    DiagnosisUpdateRequest,
+    DiagnosisUpdateResponse,
+    GuideResponse,
+    PrescriptionConfirmRequest,
+    PrescriptionDetailResponse,
+)
 from app.services.prescriptions import PrescriptionService
 
 prescription_router = APIRouter(prefix="/prescriptions", tags=["prescriptions"])
@@ -25,6 +31,31 @@ async def confirm_prescription(
     """S-04 확인 화면에서 보호자가 고친 진단명·약 목록으로 처방을 확정한다."""
     detail = await service.confirm(prescription_id, guardian.id, request)
     return Response(detail.model_dump(mode="json"), status_code=status.HTTP_200_OK)
+
+
+@prescription_router.put(
+    "/{prescription_id}/diagnosis",
+    response_model=DiagnosisUpdateResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        404: {"description": "내 처방이 아님 (부보호자 포함)"},
+        409: {"description": "아직 확정하지 않은 처방 (확인 화면에서 확정)"},
+        502: {"description": "가이드를 다시 만들다 예상 못 한 오류. 병명도 바꾸지 않음"},
+    },
+)
+async def update_diagnosis(
+    prescription_id: PrescriptionId,
+    request: DiagnosisUpdateRequest,
+    guardian: CurrentGuardian,
+    service: Annotated[PrescriptionService, Depends(PrescriptionService)],
+) -> Response:
+    """확정한 처방의 병명·질병분류기호 확인·증상을 고친다 (주보호자만). 약·복용 일정·알림은 바꾸지 않는다.
+
+    가이드가 있으면 새 병명으로 바로 다시 만든다(LLM 1회). LLM이 실패하면 새 병명으로 만든 기본 가이드가 저장된다.
+    """
+    detail, guide = await service.update_diagnosis(prescription_id, guardian.id, request)
+    body = DiagnosisUpdateResponse(prescription=detail, guide=guide)
+    return Response(body.model_dump(mode="json"), status_code=status.HTTP_200_OK)
 
 
 @prescription_router.post(

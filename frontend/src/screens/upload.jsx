@@ -3,12 +3,15 @@ import { useLocation } from 'react-router-dom';
 import { AlertTriangle, Camera, Check, Circle, EyeOff, ImageIcon, RefreshCw } from 'lucide-react';
 import { Button, SmallButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
+import { DiagnosisPicker, SymptomPicker } from '../components/rx/DiagnosisInput.jsx';
+import { cleanDiagnosis } from '../data/diagnosisChoices.js';
 import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { RxPaper } from '../components/rx/RxPaper.jsx';
 import { ConsentRequiredCard, isConsentBlocked } from '../components/child/ConsentRequired.jsx';
 import { ChildSwitchSheet } from '../components/child/ChildSwitchSheet.jsx';
+import { CheckRow } from '../components/child/AddChildConsent.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import {
   getUploadSourceType, getUploadTypeDraft, getUploadTypeDrafts, saveUploadSourceType, saveUploadTypeDraft, setPrescriptionDraft,
@@ -32,6 +35,12 @@ const sourceLabel = (value) => SOURCE_TYPES.find((t) => t.value === value)?.labe
  * 보관 기간은 app/services/prescription_image.py와 같아요(확정하면 바로 삭제, 확정하지 않으면 7일 뒤 삭제).
  */
 const maskTarget = (value) => (value === 'PILL_BAG' ? '아이 이름을' : '아이 이름과 주민등록번호를');
+/**
+ * 가리기 전에 사진 속 환자 이름과 지금 고른 아이를 보호자가 직접 맞춰 봐요(형제자매 처방을 다른 아이에게 올리지 않게).
+ * 서버는 이름을 읽어도 결과에 넣지 않아서(NFR-SEC-007) 자동으로 견줄 수 없어요. 확인 표시는 이 화면에만 두고 저장하지 않아요:
+ * 아이·사진 종류를 바꾸면 다시 확인해요.
+ */
+const NAME_CHECK_MSG = (name, type) => `${sourceLabel(type)}의 환자 이름이 ${name}인지 먼저 확인해 주세요.`;
 const MASK_KEEP = '약 이름·용량·날짜는 가리지 마세요.';
 const PHOTO_RETENTION = '사진은 처방을 확인하면 바로 지워요. 확인하지 않으면 7일 뒤 지워요.';
 
@@ -56,17 +65,21 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   // 처방은 항상 지금 고른 아이의 약으로 올려요. '아이 바꾸기'를 누르면 이 화면에서 바로 바꿔요.
   const { childId: child, child: childInfo } = useSelectedChild();
   const [sourceType, setSourceTypeState] = useState(() => getUploadSourceType(child));
-  // 종류별 작성 값 { PRESCRIPTION: { disease, note, file, previewUrl, registeredPrescriptionId }, PILL_BAG: … }
+  // 종류별 작성 값 { PRESCRIPTION: { disease, diseaseUnknown, symptoms, note, file, previewUrl, registeredPrescriptionId }, PILL_BAG: … }
   const [types, setTypes] = useState(() => getUploadTypeDrafts(child));
   const current = types[sourceType];
-  const { disease, note, file, previewUrl } = current;
+  const { disease, diseaseUnknown, symptoms, note, file, previewUrl } = current;
   const [error, setError] = useState('');
   const [rereadAsk, setRereadAsk] = useState(false);
+  // 사진 속 이름이 고른 아이인지 확인했는지. 아이를 바꾸면 폼을 새로 그려서(key) 저절로 처음으로 돌아가요.
+  const [nameChecked, setNameChecked] = useState(false);
+  const nameCheckRef = useRef(null);
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
 
   // 바꿀 때마다 그 아이·그 종류의 작성 중 값에 남겨서, 다른 화면에 다녀와도 그대로예요.
   const setSourceType = (value) => {
+    if (value !== sourceType) setNameChecked(false);
     setSourceTypeState(value);
     saveUploadSourceType(child, value);
     setError('');
@@ -75,7 +88,8 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     saveUploadTypeDraft(child, sourceType, patch);
     setTypes((prev) => ({ ...prev, [sourceType]: { ...prev[sourceType], ...patch } }));
   };
-  const setDisease = (value) => patchCurrent({ disease: value });
+  const setDisease = ({ value, unknown }) => patchCurrent({ disease: value, diseaseUnknown: unknown });
+  const setSymptoms = (value) => patchCurrent({ symptoms: value });
   const setNote = (value) => patchCurrent({ note: value });
 
   const chooseFile = (event) => {
@@ -106,6 +120,11 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
       setError('아이를 먼저 선택해 주세요.');
       return;
     }
+    if (!nameChecked) {
+      setError(NAME_CHECK_MSG(childInfo?.name ?? '고른 아이', sourceType));
+      nameCheckRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     // 이미 읽어서 '확인 전' 처방이 생긴 사진이면, 같은 처방이 또 생기지 않게 먼저 물어봐요.
     if (current.registeredPrescriptionId) {
       setRereadAsk(true);
@@ -120,7 +139,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   const readButton = <Button className="w-full" disabled={consentBlocked} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>;
   return (
     <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
-      <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:grid-rows-[auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-12 lg:gap-y-7 lg:pt-6 xl:gap-x-16">
+      <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:grid-rows-[auto_auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-12 lg:gap-y-7 lg:pt-6 xl:gap-x-16">
         <div className="flex flex-col gap-2.5 lg:col-start-2 lg:row-start-1">
           <SectionLabel>누구의 약인가요?</SectionLabel>
           {childInfo ? (
@@ -159,14 +178,24 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand" aria-hidden>
               <EyeOff size={18} strokeWidth={2} />
             </span>
-            <div className="flex min-w-0 flex-col gap-1">
-              <p className="text-15 font-semibold text-ink">찍기 전에 {maskTarget(sourceType)} 가려 주세요</p>
-              <p className="text-14 text-ink">손이나 종이로 가리면 돼요. {MASK_KEEP}</p>
+            <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+              <p className="text-15 font-semibold text-ink">찍기 전에 두 가지를 해 주세요</p>
+              <div ref={nameCheckRef} className="flex flex-col gap-1.5">
+                <p className="text-14 text-ink">
+                  <b className="font-semibold">1. 이름 확인</b> · {sourceLabel(sourceType)}의 환자 이름이 <b className="font-semibold">{childInfo?.name ?? '고른 아이'}</b>인지 봐 주세요.
+                </p>
+                <CheckRow checked={nameChecked} onChange={(v) => { setNameChecked(v); if (v) setError(''); }} className="min-h-11 rounded-md bg-paper px-3">
+                  <span className="text-14 font-medium text-ink">{childInfo?.name ?? '고른 아이'}의 {sourceType === 'PILL_BAG' ? '약봉투가' : '처방전이'} 맞아요</span>
+                </CheckRow>
+              </div>
+              <p className="text-14 text-ink">
+                <b className="font-semibold">2. 가리고 찍기</b> · 확인한 뒤 {maskTarget(sourceType)} 손이나 종이로 가려 주세요. {MASK_KEEP}
+              </p>
               <p className="text-13 text-muted">{PHOTO_RETENTION}</p>
             </div>
           </div>
         </div>
-        <div className="flex flex-col gap-2.5 lg:col-start-1 lg:row-span-5 lg:row-start-1">
+        <div className="flex flex-col gap-2.5 lg:col-start-1 lg:row-span-6 lg:row-start-1">
           <SectionLabel>{sourceLabel(sourceType)} 사진</SectionLabel>
           <Panel className="flex items-center gap-4 p-3 pr-4 lg:flex-col lg:items-stretch lg:gap-0 lg:p-0">
             <div className="flex shrink-0 lg:min-h-[400px] lg:items-center lg:justify-center lg:border-b lg:border-line lg:bg-paper lg:p-8">
@@ -196,7 +225,15 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
           )}
           {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
         </div>
-        <Field label="병명 (아는 경우)" placeholder="예: 중이염" value={disease} onChange={(e) => setDisease(e.target.value)} className="lg:col-start-2" />
+        {/* 병명은 빈칸으로 시작해요. 처방전의 질병분류기호는 읽은 뒤 확인 화면에서 참고 정보로 따로 보여 줘요 */}
+        <DiagnosisPicker
+          label="병명 (아는 경우)"
+          value={disease}
+          unknown={diseaseUnknown}
+          onChange={setDisease}
+          className="lg:col-start-2"
+        />
+        <SymptomPicker value={symptoms} onChange={setSymptoms} className="lg:col-start-2" />
         <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="lg:col-start-2" />
         <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton}</div>
       </Body>
@@ -302,7 +339,15 @@ export function ReadingScreen({ go, back, onTab }) {
     // 취소하면 브라우저 요청을 멈춰요(abort). 서버가 이미 받은 요청은 계속 처리될 수 있어서, 그 결과는 '확인 전' 기록으로 남아요.
     const controller = new AbortController();
     aborter.current = controller;
-    registerPrescription({ childId, sourceType, file: current.file, disease: current.disease.trim(), note: current.note.trim(), signal: controller.signal })
+    registerPrescription({
+      childId,
+      sourceType,
+      file: current.file,
+      disease: current.diseaseUnknown ? '' : cleanDiagnosis(current.disease),
+      symptoms: current.symptoms,
+      note: current.note.trim(),
+      signal: controller.signal,
+    })
       .then((data) => {
         // 화면을 떠났어도 이 사진으로 처방이 생겼다는 건 기억해요 — 같은 사진을 다시 읽을 때 물어보려고요(중복 등록 방지).
         if (getUploadTypeDraft(childId, sourceType).file === current.file) {
