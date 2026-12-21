@@ -59,6 +59,7 @@ from app.dtos.child_consents import (
 from app.models.child_consents import ChildConsent, ChildConsentLink, ConsentItem, ConsentSubject, GuardianConfirmCode
 from app.models.children import Child
 from app.models.guardians import Guardian
+from app.models.health_records import HealthRecord
 from app.models.medication_requests import MedicationRequest
 from app.models.prescriptions import Prescription
 from app.services.child_shares import hash_token
@@ -252,7 +253,7 @@ async def withdraw_health_consent(child: Child) -> ChildConsentState:
     """건강정보 동의 철회 (제37조). child는 주보호자 확인을 마친 내 아이.
 
     철회하면 건강정보를 지체 없이 파기한다(제37조 제3항): 처방(약·가이드·복약 알림·복약 기록은 CASCADE),
-    투약의뢰서, 처방전 원본 사진, 아이의 알레르기·특이사항. 이름·생년월일 등 아이 기본 정보와 부보호자 연결은 남긴다.
+    투약의뢰서, 직접 남긴 건강기록, 처방전 원본 사진, 아이의 알레르기·특이사항. 이름·생년월일 등 아이 기본 정보와 부보호자 연결은 남긴다.
     아이 본인 동의(CHILD)도 같이 철회하고, 아직 쓰지 않은 아이 동의 링크는 만료시킨다
     (철회 전에 만든 링크로 아이가 동의해 처리가 다시 시작되지 않게).
     """
@@ -271,6 +272,7 @@ async def withdraw_health_consent(child: Child) -> ChildConsentState:
         ).values_list("image_storage_key", flat=True)  # type: ignore[assignment]
         await Prescription.filter(child_id=child.id).delete()
         await MedicationRequest.filter(child_id=child.id).delete()
+        await HealthRecord.filter(child_id=child.id).delete()
         await Child.filter(id=child.id).update(allergies=None, notes=None)
         child.allergies = None
         child.notes = None

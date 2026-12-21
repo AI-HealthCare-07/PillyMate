@@ -61,7 +61,7 @@ export function HistoryScreen({ go, onTab }) {
         {child && tab === 'meds' && <MedicationCalendar key={child.id} childId={child.id} />}
         {child && tab === 'guides' && <GuidesPanel key={child.id} child={child} go={go} />}
         {/* 아이를 바꾸면 건강기록을 새로 그려요 — 직접 입력하던 병원 기록 폼의 값이 다른 아이에게 넘어가지 않게요. */}
-        {child && tab === 'health' && <HealthLog key={child.id} childId={child.id} go={go} />}
+        {child && tab === 'health' && <HealthLog key={child.id} childId={child.id} canWrite={isOwner} go={go} />}
         {isOwner && tab === 'daycare' && <DaycarePanel key={child.id} childId={child.id} go={go} />}
       </Body>
     </AppShell>
@@ -107,11 +107,14 @@ const visitTag = (v) => (v.status ? v.status : v.source === 'ocr' ? `${DOC_NAME[
 
 /* ───────────────────────── 건강기록: 병원 방문 로그 ───────────────────────── */
 
-function HealthLog({ childId, go }) {
-  const { visitsOf, addVisit, removeVisit } = useRecords();
+/** canWrite: 주보호자만 직접 기록을 남기고 지워요(서버도 주보호자만 받아요). 부보호자는 보기만 해요. */
+function HealthLog({ childId, canWrite, go }) {
+  const { visitsOf, addVisit } = useRecords();
   const [adding, setAdding] = useState(false);
   // 지울지 묻는 중인 서버 처방 기록. 지우면 되돌릴 수 없어서 한 번 더 물어요.
   const [deleting, setDeleting] = useState(null);
+  // 지울지 묻는 중인 직접 남긴 기록
+  const [deletingManual, setDeletingManual] = useState(null);
   const list = visitsOf(childId);
 
   return (
@@ -123,23 +126,20 @@ function HealthLog({ childId, go }) {
           처방 올리기에서 처방전을 확인하면 <span className="font-semibold">병원, 날짜, 병명, 약과 며칠분</span>이 여기에 자동으로 남아요.
         </p>
       </div>
-      {adding ? (
+      {canWrite && (adding ? (
         <VisitForm
           onCancel={() => setAdding(false)}
-          onSave={(v) => {
-            addVisit({ ...v, childId });
+          onSave={async (v) => {
+            // 서버에 저장한 뒤에만 닫아요. 실패하면 VisitForm이 문구를 보여 주고 적은 값은 그대로 둬요.
+            await addVisit({ ...v, childId });
             setAdding(false);
           }}
         />
       ) : (
-        <div className="flex flex-col gap-1.5">
-          <Button variant="secondary" className="w-full gap-1.5" onClick={() => setAdding(true)}>
-            <Plus size={18} strokeWidth={2} aria-hidden />직접 기록 남기기
-          </Button>
-          {/* 직접 기록은 아직 서버에 저장하지 않아요(저장 API 없음). 새로고침하면 사라진다는 걸 미리 알려요. */}
-          <p className="text-center text-13 text-muted">직접 남긴 기록은 아직 서버에 저장되지 않아요. 새로고침하거나 다시 로그인하면 사라져요.</p>
-        </div>
-      )}
+        <Button variant="secondary" className="w-full gap-1.5" onClick={() => setAdding(true)}>
+          <Plus size={18} strokeWidth={2} aria-hidden />직접 기록 남기기
+        </Button>
+      ))}
       </div>
 
       <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-start-1">
@@ -191,10 +191,11 @@ function HealthLog({ childId, go }) {
                   {v.prescriptionId && !v.status && <MakeGuide visit={v} go={go} />}
                   <VisitActions
                     visit={v}
+                    canRemove={canWrite}
                     onConfirm={() => {
                       go('confirm', { prescriptionId: v.prescriptionId });
                     }}
-                    onRemove={() => (v.prescriptionId ? setDeleting(v) : removeVisit(v.id))}
+                    onRemove={() => (v.prescriptionId ? setDeleting(v) : setDeletingManual(v))}
                   />
                 </Panel>
               </div>
@@ -204,6 +205,7 @@ function HealthLog({ childId, go }) {
       </ol>
       </div>
       <DeletePrescriptionDialog visit={deleting} onClose={() => setDeleting(null)} />
+      <DeleteHealthRecordDialog visit={deletingManual} onClose={() => setDeletingManual(null)} />
     </div>
   );
 }
@@ -229,11 +231,12 @@ function MakeGuide({ visit: v, go }) {
  * 건강기록 카드 아래 버튼.
  * - 확인 전 처방: 처방 확인하기 (복약 가이드는 기록의 가이드 탭에서 봐요)
  * - 서버에 올린 처방: 지우기 (서버에서 지워요)
- * - 직접 남긴 기록: 지우기 (이번 방문에서만 있는 기록이라 바로 지워요).
+ * - 직접 남긴 기록: 지우기 (서버에서 지워요. 한 번 더 물어요).
+ * 부보호자(canRemove=false)는 지우기 버튼이 없어요.
  */
-function VisitActions({ visit: v, onConfirm, onRemove }) {
+function VisitActions({ visit: v, canRemove: allowed, onConfirm, onRemove }) {
   const canConfirm = v.source === 'ocr' && Boolean(v.status);
-  const canRemove = Boolean(v.prescriptionId) || v.source === 'manual';
+  const canRemove = allowed && (Boolean(v.prescriptionId) || v.source === 'manual');
   if (!canConfirm && !canRemove) return null;
 
   return (
@@ -329,6 +332,57 @@ function DeletePrescriptionDialog({ visit: current, onClose }) {
   );
 }
 
+/** 직접 남긴 건강기록 지우기 확인 — 서버에서 지우고 되돌릴 수 없어요. */
+function DeleteHealthRecordDialog({ visit: current, onClose }) {
+  const { removeVisit } = useRecords();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const open = Boolean(current);
+  const visit = useLastOpen(open, current);
+  const busyRef = useRef(false);
+  if (!visit) return null;
+
+  const { month, day } = dateParts(visit.date);
+  const close = () => {
+    setError('');
+    onClose();
+  };
+  const confirm = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await removeVisit(visit);
+      close();
+    } catch (e) {
+      setError(e.message || '건강기록을 지우지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AlertDialog open={open} title="이 건강기록을 지울까요?" description={`${month}월 ${day}일 ${visit.hospital} — ${visit.title}. 지우면 되돌릴 수 없어요.`}>
+      {error && <p role="alert" className="text-13 text-danger">{error}</p>}
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={confirm}
+          disabled={busy}
+          className="inline-flex h-13 w-full items-center justify-center rounded-lg bg-danger px-5 text-16 font-semibold text-white transition-opacity disabled:opacity-60"
+        >
+          {busy ? '지우는 중…' : '지우기'}
+        </button>
+        <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>
+          취소
+        </Button>
+      </div>
+    </AlertDialog>
+  );
+}
+
 /** 병원 기록 남기기 — 날짜, 병원, 이유, 처방받은 약(칩으로 하나씩 추가), 메모 */
 function VisitForm({ onSave, onCancel }) {
   const [date, setDate] = useState(todayKey());
@@ -338,25 +392,35 @@ function VisitForm({ onSave, onCancel }) {
   const [meds, setMeds] = useState([]);
   const [med, setMed] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const addMed = () => {
     const name = med.trim();
-    if (name && !meds.includes(name)) setMeds((prev) => [...prev, name]);
+    // 서버는 약을 20개까지 받아요.
+    if (name && !meds.includes(name) && meds.length < 20) setMeds((prev) => [...prev, name]);
     setMed('');
   };
-  const submit = () => {
+  const submit = async () => {
+    if (saving) return;
     if (!hospital.trim() || !title.trim()) {
       setError('병원과 진료 이유를 적어 주세요.');
       return;
     }
     const pending = med.trim();
-    onSave({
-      date,
-      hospital: hospital.trim(),
-      title: title.trim(),
-      note: note.trim(),
-      meds: (pending && !meds.includes(pending) ? [...meds, pending] : meds).map((name) => ({ name })),
-    });
+    setSaving(true);
+    setError('');
+    try {
+      await onSave({
+        date,
+        hospital: hospital.trim(),
+        title: title.trim(),
+        note: note.trim(),
+        meds: (pending && !meds.includes(pending) ? [...meds, pending] : meds).map((name) => ({ name })),
+      });
+    } catch (e) {
+      setError(e.message || '건강기록을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      setSaving(false);
+    }
   };
 
   return (
@@ -366,8 +430,8 @@ function VisitForm({ onSave, onCancel }) {
         <p className="text-13 text-muted">처방전이 없는 진료(예방접종, 검진 등)를 적어 두세요.</p>
       </div>
       <Field label="다녀온 날" type="date" value={date} max={todayKey()} onChange={(e) => setDate(e.target.value)} />
-      <Field label="병원" placeholder="예: 튼튼소아청소년과" value={hospital} onChange={(e) => setHospital(e.target.value)} />
-      <Field label="진료 이유" placeholder="예: 감기, 예방접종, 정기 검진" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <Field label="병원" placeholder="예: 튼튼소아청소년과" maxLength={100} value={hospital} onChange={(e) => setHospital(e.target.value)} />
+      <Field label="진료 이유" placeholder="예: 감기, 예방접종, 정기 검진" maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />
       <div className="flex flex-col gap-2">
         <label htmlFor="visit-med" className="text-14 font-semibold text-ink">처방받은 약</label>
         {meds.length > 0 && (
@@ -389,6 +453,7 @@ function VisitForm({ onSave, onCancel }) {
         <div className="flex gap-2">
           <input
             id="visit-med"
+            maxLength={100}
             value={med}
             onChange={(e) => setMed(e.target.value)}
             onKeyDown={(e) => {
@@ -402,11 +467,11 @@ function VisitForm({ onSave, onCancel }) {
           </button>
         </div>
       </div>
-      <Field label="메모" multiline placeholder="예: 열 38.5도, 일주일 뒤 다시 오래요" value={note} onChange={(e) => setNote(e.target.value)} />
+      <Field label="메모" multiline placeholder="예: 열 38.5도, 일주일 뒤 다시 오래요" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       {error && <p role="alert" className="text-13 text-danger">{error}</p>}
       <div className="flex gap-2 pt-1">
-        <Button variant="secondary" className="flex-1" onClick={onCancel}>취소</Button>
-        <Button className="flex-1" onClick={submit}>저장하기</Button>
+        <Button variant="secondary" className="flex-1" onClick={onCancel} disabled={saving}>취소</Button>
+        <Button className="flex-1" onClick={submit} disabled={saving}>{saving ? '저장하는 중…' : '저장하기'}</Button>
       </div>
     </Panel>
   );
