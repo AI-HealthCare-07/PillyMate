@@ -24,6 +24,7 @@ import functools
 import re
 from typing import Any
 
+from app.services.diagnosis_input import clean_diagnosis
 from app.services.guide.generator import (
     CLASS_KO,
     SLOT_ORDER,
@@ -41,7 +42,8 @@ from app.services.guide.merge import interval_range_text
 # fe-6: 청소년 가이드 약 카드(howTo)도 본인 말투로 (모양은 같고 글만 바뀜, 저장된 예전 화면을 다시 만들게 올림)
 # fe-7: 식약처 허가 원문 요약으로 설명한 약은 '약사 확인' 경고 대신 출처 안내(sourceNote)로 보여 줌
 # fe-8: medTipGroups 추가 — 함께 챙길 것을 약 계열·제형별로 묶어 어느 약 이야기인지 보여 줌 (웹 검증 A7)
-VIEW_SCHEMA_VERSION = "fe-8"
+# fe-9: lifeScope 추가(병명 미확인·자료 부족 구분), 병명 모름이면 title null, 생활 안내에서 위험 신호와 같은 문장을 뺌
+VIEW_SCHEMA_VERSION = "fe-9"
 
 # 식약처 허가 원문 요약(검수 문서 없음)으로 설명한 약에 생성 단계가 붙이는 약사 확인 이유.
 # 원문(unreviewed_drug_reference.UNREVIEWED_REASON)·짧은 모양(service.UNREVIEWED_REASON_SHORT)·묶음 글의 근거
@@ -359,17 +361,48 @@ def _repeated_age_notes() -> frozenset[str]:
     return frozenset(a["text"] for a in load("DATA-REF-006_common.json")["age_notes"] if a.get("same_as_warning"))
 
 
+def life_scope_of(guide: dict[str, Any]) -> str:
+    """생활 안내 범위: disease / no_data / symptom / unknown (generator가 정한 값, 없으면 예전 가이드라 짐작한다).
+
+    예전 가이드에는 값이 없다. 그때는 병명(diagnosis_label)이 없거나 '모름'이면 unknown, 생활 안내 칸이 있으면 disease,
+    병명은 있는데 칸이 없으면 no_data로 본다 (예전에는 병명이 필수였다). 단 기본 가이드(fallback)는 질병관리청 원문을
+    빼고 저장해서 칸이 비어도 자료가 없는 것인지 알 수 없다. 이때는 '자료 없음'이라 하지 않고 disease로 둔다
+    (화면은 기본 가이드 안내와 다시 만들기 버튼을 보여 준다)."""
+    scope = guide.get("life_scope")
+    if scope in ("disease", "no_data", "symptom", "unknown"):
+        return scope
+    if not clean_diagnosis(guide.get("diagnosis_label")):
+        return "unknown"
+    if (guide.get("home_care") or {}).get("sections") or guide.get("status") == "fallback":
+        return "disease"
+    return "no_data"
+
+
+def _in_danger(text: str, guide: dict[str, Any]) -> bool:
+    """생활 안내 문장이 위험 신호(응급실·진료 필요)와 같은 말인지. 같은 안내를 두 곳에 보이지 않게 위험 신호 쪽에만 둔다
+    ('잘 깨지 않거나 축 늘어지는지 살펴보세요' ↔ '잘 깨지 않거나 축 늘어질 때')."""
+    warning = guide.get("warning_signs") or {}
+    signs = [
+        w if isinstance(w, str) else (w or {}).get("text") or ""
+        for key in ("go_to_er", "see_doctor")
+        for w in warning.get(key) or []
+    ]
+    return any(_similar(text, s) for s in signs if s)
+
+
 def to_view(guide: dict[str, Any]) -> dict[str, Any]:
     meds = guide.get("medications") or []
     return {
         "schema_version": VIEW_SCHEMA_VERSION,
         "status": guide.get("status"),
-        "title": guide.get("diagnosis_label"),
+        # 병명을 모르면 null ('모름'·'없음'으로 저장된 예전 가이드도). 화면이 '병명 확인 전'으로 보여 준다
+        "title": clean_diagnosis(guide.get("diagnosis_label")),
         "summary": guide.get("summary"),
         "schedule": build_schedule(meds),
         "asNeeded": build_as_needed(meds),
         "howTo": build_how_to(meds, teen=_is_teen(guide)),
-        "life": build_life(guide),
+        "life": [t for t in build_life(guide) if not _in_danger(t, guide)],
+        "lifeScope": life_scope_of(guide),
         "medTips": build_med_tips(guide),
         "medTipGroups": build_med_tip_groups(guide),
         "allergyNotice": build_allergy_notice(guide),

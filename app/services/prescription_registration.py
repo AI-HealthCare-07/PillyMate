@@ -22,6 +22,7 @@ from app.core.storage import delete_image, get_presigned_url, upload_image
 from app.models.children import Child
 from app.models.medications import DosageForm, Medication, MedicationUnit, Route
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
+from app.services.diagnosis_input import clean_diagnosis, clean_symptoms
 from app.services.ocr_snapshot import corrected_names
 from ocr import RETAKE, OcrError, OcrInputError, is_low_confidence, judge_ocr_confidence, run_ocr
 
@@ -139,6 +140,7 @@ async def register_prescription(
     content_type: str,
     diagnosis_user_input: str | None,
     symptom_notes: str | None,
+    symptoms: list[str] | None = None,
 ) -> tuple[Prescription, list[Medication], dict[str, Any]]:
     """저장한 처방, 약 목록, 신뢰도 판정을 돌려준다. 실패하면 처방 행을 만들지 않고 사진도 지운다."""
     validate_image(image, content_type)
@@ -169,8 +171,10 @@ async def register_prescription(
                 prescription_date=_parse_date(result.get("prescription_date")),
                 hospital_name=_clip(result.get("hospital_name"), 100),
                 diagnosis_extracted=_clip(result.get("diagnosis_extracted"), 50),
-                diagnosis_user_input=_clip((diagnosis_user_input or "").strip(), 200),
+                # '모름'·'없음'·'잘 모르겠어요'는 병명으로 저장하지 않는다 (diagnosis_input.clean_diagnosis)
+                diagnosis_user_input=_clip(clean_diagnosis(diagnosis_user_input), 200),
                 symptom_notes=(symptom_notes or "").strip() or None,
+                symptoms=clean_symptoms(symptoms) or None,
                 image_storage_key=image_key,
             )
             medications = [

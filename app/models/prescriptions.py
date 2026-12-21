@@ -20,7 +20,8 @@ class Prescription(models.Model):
     """처방전 (ERD v1.1 2.3 PRESCRIPTION).
 
     마이그레이션에서 직접 추가하는 것 (Tortoise가 표현하지 못함):
-    - CHECK chk_prescription_source_type, chk_prescription_status, chk_prescription_diagnosis
+    - CHECK chk_prescription_source_type, chk_prescription_status
+      (chk_prescription_diagnosis는 24번에서 지웠다: 병명을 몰라도 확정·가이드를 만들 수 있게)
     - INDEX idx_prescription_child_created (child_id, created_at DESC)
 
     OCR 원문·마스킹 원문은 저장하지 않는다 (11/24 멘토링 4절). 정리된 항목만 이 표와 medication에 남는다.
@@ -45,9 +46,15 @@ class Prescription(models.Model):
         description="보호자가 확인 화면에서 처방전 질병분류기호가 맞다고 확인했는지. false면 가이드·챗봇이 기호를 쓰지 않는다",
     )
     diagnosis_user_input = fields.CharField(
-        max_length=200, null=True, description="보호자 입력 병명. CONFIRMED/GUIDE_DONE 시 필수·비공백"
+        max_length=200,
+        null=True,
+        description="보호자 입력 병명. NULL이면 병명 모름 (모름·없음·잘 모르겠어요 같은 말은 저장하지 않고 NULL)",
     )
     symptom_notes = fields.TextField(null=True)
+    symptoms = fields.JSONField(
+        null=True,
+        description="보호자가 고른 증상 버튼 값 목록 (예: [\"열\", \"기침\"]). 병명을 추측하는 데 쓰지 않는다",
+    )
     image_storage_key = fields.CharField(max_length=512, null=True, description="S3 키. 가이드 생성 후 NULL")
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)

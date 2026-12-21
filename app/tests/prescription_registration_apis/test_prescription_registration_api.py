@@ -202,3 +202,47 @@ class TestPrescriptionRegistrationAPI(TestCase):
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
         assert response.json() == {"detail": "자녀 정보를 찾을 수 없어요."}
+
+
+class TestRegistrationDiagnosisAndSymptoms(TestCase):
+    """처방 올리기의 병명·증상 버튼 (2026-12-21): '잘 모르겠어요'는 병명으로 저장하지 않고, 증상은 버튼 값만 저장한다."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        storage = {
+            "upload_image": Mock(return_value=IMAGE_KEY),
+            "delete_image": Mock(),
+            "get_presigned_url": Mock(return_value="https://example.com/rx.png"),
+        }
+        self.patches = [patch(f"{SERVICE}.{name}", mock) for name, mock in storage.items()]
+        for patcher in self.patches:
+            patcher.start()
+
+    async def asyncTearDown(self) -> None:
+        for patcher in self.patches:
+            patcher.stop()
+        await super().asyncTearDown()
+
+    async def test_unknown_word_and_symptom_buttons(self) -> None:
+        headers = await login("dx-buttons@example.com")
+        child = await make_child("dx-buttons@example.com")
+        with patch(f"{SERVICE}.run_ocr", Mock(return_value=ocr_result(0.95))):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+                response = await client.post(
+                    "/api/v1/prescriptions",
+                    headers=headers,
+                    data={
+                        "child_id": str(child.id),
+                        "source_type": "PILL_BAG",
+                        "diagnosis_user_input": "잘 모르겠어요",
+                        "symptoms": ["구토", "열", "장염"],
+                    },
+                    files={"image": ("rx.png", PNG_BYTES, "image/png")},
+                )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.text
+        body = response.json()
+        assert body["diagnosis_user_input"] is None
+        assert body["symptoms"] == ["열", "구토"]
+        stored = await Prescription.get(id=body["prescription_id"])
+        assert stored.diagnosis_user_input is None and stored.symptoms == ["열", "구토"]
