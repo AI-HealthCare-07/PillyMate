@@ -2,6 +2,7 @@
 
 - 대상: 확정한 처방(CONFIRMED·GUIDE_DONE) 중 오늘이 복용 기간 안인 것. 기간은 복약 알림과 같다
   (시작 = medication_alarms.course_start, 길이 = 그 처방 약 중 가장 긴 total_days, 없으면 1일). 필요할 때 먹는 약도 넣는다.
+- 집에서 함께 먹이는 약(home_medications)도 오늘 먹이는 중이면 넣는다. 집 약은 하나하나가 따로라 처방 약·다른 집 약과 모두 비교한다.
 - 서로 다른 처방의 약끼리만 본다. 같은 처방 안 약끼리는 처방할 때 확인하고, 가이드가 따로 본다(combination_notice).
 - 약 → 허가 품목: 가이드 DUR과 같은 규칙(dur_combination.permit_items: 고른 품목 → 보험코드 → 이름).
   성분이 정해지지 않은 약(이름만으로 후보가 갈림 등)은 확인하지 못한 약(unchecked)으로 돌려준다. '문제없음'으로 보지 않는다.
@@ -33,6 +34,7 @@ from app.models.prescriptions import Prescription
 from app.services import dur_api
 from app.services.guide import dur_combination as dur
 from app.services.guide.mfds_drug_info_api import MfdsApiError
+from app.services.home_medications import active_home_medications
 from app.services.medication_alarms import ALARM_STATUSES, course_start
 from app.services.ocr_snapshot import insurance_code_for_lookup
 
@@ -72,22 +74,35 @@ async def _active_prescriptions(child: Child, today: date) -> list[tuple[Prescri
     return out
 
 
-def _identify(p: Prescription, m: Medication) -> tuple[InteractionMedication, _Med | None]:
-    """(화면에 보일 약, 확인할 수 있으면 비교용 약). 허가 품목을 정하지 못하면 비교용 약은 None."""
-    ref = InteractionMedication(
-        prescription_id=p.id,
-        medication_id=m.id,
-        name=m.name,
-        hospital_name=p.hospital_name,
-        title=p.diagnosis_user_input,
-    )
-    items, _unsettled = dur.permit_items(
-        {"item_seq": m.item_seq, "insurance_code": insurance_code_for_lookup(m), "name": m.name}
-    )
+def _identify(ref: InteractionMedication, group: str, med: dict) -> _Med | None:
+    """허가 품목을 정하면 비교용 약, 정하지 못하면 None. med: item_seq·insurance_code·name."""
+    items, _unsettled = dur.permit_items(med)
     if not items:
-        return ref, None
-    seq = str(m.item_seq) if m.item_seq and any(it.item_seq == m.item_seq for it in items) else items[0].item_seq
-    return ref, _Med(ref=ref, group=f"rx{p.id}", ingredients=frozenset(items[0].ingredients), item_seq=seq)
+        return None
+    seq = str(med.get("item_seq") or "")
+    seq = seq if seq and any(it.item_seq == seq for it in items) else items[0].item_seq
+    return _Med(ref=ref, group=group, ingredients=frozenset(items[0].ingredients), item_seq=seq)
+
+
+async def _current_medicines(child: Child, today: date) -> list[tuple[InteractionMedication, str, dict]]:
+    """(화면에 보일 약, 비교 묶음, 허가 품목을 찾을 정보). 처방 약 다음에 집 약."""
+    out = []
+    for p, rows in await _active_prescriptions(child, today):
+        for m in rows:
+            ref = InteractionMedication(
+                source="prescription",
+                prescription_id=p.id,
+                medication_id=m.id,
+                name=m.name,
+                hospital_name=p.hospital_name,
+                title=p.diagnosis_user_input,
+            )
+            med = {"item_seq": m.item_seq, "insurance_code": insurance_code_for_lookup(m), "name": m.name}
+            out.append((ref, f"rx{p.id}", med))
+    for h in await active_home_medications(child.id, today):
+        ref = InteractionMedication(source="home", home_medication_id=h.id, name=h.name)
+        out.append((ref, f"home{h.id}", {"item_seq": h.item_seq, "insurance_code": None, "name": h.name}))
+    return out
 
 
 def _fetch_dur(seqs: set[str]) -> dict[str, dur_api.DurItemInfo] | None:
@@ -127,17 +142,23 @@ def _pair_findings(
     return out
 
 
+def _order(m: InteractionMedication) -> tuple[int, int, int]:
+    """처방 약(처방·약 순서) 다음에 집 약."""
+    if m.source == "home":
+        return (1, m.home_medication_id or 0, 0)
+    return (0, m.prescription_id or 0, m.medication_id or 0)
+
+
 async def check_child_interactions(child: Child, today: date | None = None) -> MedicationInteractionsResponse:
     today = today or datetime.now(tz=config.TIMEZONE).date()
     meds: list[_Med] = []
     unchecked: list[InteractionMedication] = []
-    for p, rows in await _active_prescriptions(child, today):
-        for m in rows:
-            ref, med = _identify(p, m)
-            if med is None:
-                unchecked.append(ref)
-            else:
-                meds.append(med)
+    for ref, group, info in await _current_medicines(child, today):
+        med = _identify(ref, group, info)
+        if med is None:
+            unchecked.append(ref)
+        else:
+            meds.append(med)
 
     groups = {m.group for m in meds}
     pairs = [(a, b) for i, a in enumerate(meds) for b in meds[i + 1 :] if a.group != b.group]
@@ -145,7 +166,7 @@ async def check_child_interactions(child: Child, today: date | None = None) -> M
     age = _age_months(child.birth_date, today) if child.birth_date else None
 
     found = [x for a, b in pairs for x in _pair_findings(a, b, infos, age)]
-    found.sort(key=lambda x: (_KIND_ORDER.index(x.kind), x.a.prescription_id, x.a.medication_id, x.b.medication_id))
+    found.sort(key=lambda x: (_KIND_ORDER.index(x.kind), _order(x.a), _order(x.b)))
     return MedicationInteractionsResponse(
         interactions=found,
         unchecked=unchecked,
