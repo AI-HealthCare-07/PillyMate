@@ -306,11 +306,14 @@ export function withConfirmedMeds(meds, confirmed) {
   let addedIndex = 0;
   return meds.map((card) => {
     const matched = card?.medicationId != null ? byId.get(card.medicationId) : added[addedIndex++];
-    if (!matched) return card;
+    // 확정 응답에 없는 카드는 먹는 때를 모르니 비워요(고치기 전 값이 일정에 남지 않게). 서버에서 다시 받으면 채워져요.
+    if (!matched) return { ...card, slots: null };
     return {
       ...card,
       medicationId: matched.medication_id ?? card.medicationId,
       efficacy: matched.efficacy ?? null,
+      // 확정한 값으로 서버가 다시 정한 먹는 때
+      slots: Array.isArray(matched.slots) ? matched.slots : null,
     };
   });
 }
