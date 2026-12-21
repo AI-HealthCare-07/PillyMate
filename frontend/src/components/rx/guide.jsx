@@ -568,7 +568,7 @@ export function AllergyNotice({ text }) {
  * 다시 만들기는 같은 가이드 만들기 API를 부르면 서버가 기본 가이드일 때만 새로 만들어요(#211).
  * state: 'idle' | 'busy' | 'still' (다시 만들었지만 또 기본 가이드) | 'error'
  */
-export function FallbackGuideNotice({ state = 'idle', error = '', onRetry }) {
+export function FallbackGuideNotice({ state = 'idle', error = '', onRetry, canRetry = true }) {
   const busy = state === 'busy';
   const message = state === 'still'
     ? '이번에도 자세한 설명을 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'
@@ -579,11 +579,15 @@ export function FallbackGuideNotice({ state = 'idle', error = '', onRetry }) {
         <Info size={20} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
         <span className="flex flex-col gap-1">
           <strong id="fallback-guide-heading" className="font-semibold">자세한 설명을 아직 만들지 못했어요</strong>
-          <span>지금은 처방 내용과 약 정보의 기본 주의만 보여 드려요. 다시 만들면 약별 설명이 채워져요.</span>
+          <span>
+            지금은 처방 내용과 약 정보의 기본 주의만 보여 드려요.{' '}
+            {/* 가이드 만들기는 주보호자만 할 수 있어요(서버도 주보호자만 받아요). 부보호자에게는 버튼 대신 안내만 보여요. */}
+            {canRetry ? '다시 만들면 약별 설명이 채워져요.' : '주보호자가 가이드를 다시 만들면 약별 설명이 채워져요.'}
+          </span>
         </span>
       </p>
       {message && <p role="status" className="text-14 font-semibold">{message}</p>}
-      <button
+      {canRetry && <button
         type="button"
         onClick={onRetry}
         disabled={busy}
@@ -591,7 +595,7 @@ export function FallbackGuideNotice({ state = 'idle', error = '', onRetry }) {
         className="inline-flex min-h-11 w-fit items-center rounded-lg border border-edge/60 bg-surface px-4 text-15 font-semibold text-ink hover:bg-paper disabled:cursor-not-allowed disabled:text-muted"
       >
         {busy ? '다시 만드는 중… (10~20초)' : '가이드 다시 만들기'}
-      </button>
+      </button>}
     </section>
   );
 }

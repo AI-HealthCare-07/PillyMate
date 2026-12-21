@@ -994,6 +994,7 @@ def assemble(  # noqa: C901
     meds_out: list[dict] = []
     med_classes: dict[str, list[str]] = {}
     class_med_names: dict[str, list[str]] = {}
+    class_as_needed_names: dict[str, list[str]] = {}  # 계열별 필요할 때 먹는 약 이름 (하루 최대 횟수 팁 묶음용)
     rx_interval: dict[str, bool] = {}  # 약 계열 → 그 계열 약 모두 처방 용법에 간격이 있는지
     rx_as_needed: dict[str, bool] = {}  # 약 계열 → 그 계열 약 중 필요할 때 먹는 처방이 있는지
     for m in medications:
@@ -1035,6 +1036,8 @@ def assemble(  # noqa: C901
         for cls in ingredient_classes(m.get("ingredient"), tips["ingredient_to_class"]):
             med_classes.setdefault(cls, []).append(_short(m["name"], 12))
             class_med_names.setdefault(cls, []).append(m["name"])  # 함께 챙길 것 묶음용 원래 이름(화면이 줄인다)
+            if m.get("as_needed"):
+                class_as_needed_names.setdefault(cls, []).append(m["name"])
             rx_interval[cls] = rx_interval.get(cls, True) and has_gap
             rx_as_needed[cls] = rx_as_needed.get(cls, False) or bool(m.get("as_needed"))
         if m.get("has_pharmacy_info"):
@@ -1070,7 +1073,10 @@ def assemble(  # noqa: C901
             # 정해진 처방은 복용법 칸의 처방 숫자를 따른다.
             if item.get("only_as_needed") and not rx_as_needed.get(cls):
                 continue
-            add_tip(item, medicines=class_med_names[cls])
+            # 같은 계열에 정해진 횟수로 먹는 약이 함께 있어도, 하루 최대 횟수 문장에는 필요할 때 먹는 약 이름만 붙인다
+            # (타이레놀 하루 3번 + 세토펜 열날 때 → '하루 5회'가 타이레놀에도 해당하는 것처럼 보이지 않게, #222 리뷰).
+            names = class_as_needed_names[cls] if item.get("only_as_needed") else class_med_names[cls]
+            add_tip(item, medicines=names)
     liquid_meds = [m["name"] for m in medications if m.get("dosage_form") in FORM_IS_LIQUID]
     if liquid_meds:
         for item in tips["dosage_form_tips"]["liquid"]:

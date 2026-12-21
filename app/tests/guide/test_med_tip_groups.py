@@ -112,6 +112,29 @@ def test_two_antipyretics_do_not_share_a_header():
             assert not any("이부프로펜" in t for t in g["items"])
 
 
+def test_daily_max_tip_names_only_the_as_needed_drug():
+    """타이레놀(하루 3번)+세토펜(열날 때): '하루 5회' 문장에는 세토펜만 붙는다. 타이레놀도 5번까지로 읽히지 않게 (#222 리뷰)."""
+    meds = [
+        {
+            **MEDS[2],
+            "medication_id": 31,
+            "name": "타이레놀현탁액",
+            "as_needed": False,
+            "daily_count": 3,
+            "max_daily_count": None,
+            "usage": "1일 3회 식후 30분",
+        },
+        # 처방에 최대 횟수가 적혀 있으면 rx_tips가 '하루 5회' 문장을 숨기므로, 리뷰 예시처럼 '열날 때'만 적힌 처방
+        {**MEDS[2], "medication_id": 32, "max_daily_count": None, "usage": "열날 때"},
+    ]
+    guide = generate_guide(CHILD, PRESCRIPTION, meds, call_llm=no_llm)
+    daily_max = next(t for t in guide["with_this_medicine"] if t["template_item_id"] == "apap.interval")
+    assert daily_max["medicines"] == ["세토펜현탁액(아세트아미노펜)"]
+    groups = to_view(guide)["medTipGroups"]
+    regular = [g for g in groups if "타이레놀현탁액" in g["medicines"]]
+    assert regular and not any("하루 5회" in t for g in regular for t in g["items"])
+
+
 def test_every_header_names_only_the_drugs_of_its_sentences():
     """묶음 머리의 약 이름 = 그 묶음 모든 문장의 해당 약 (생성 값과 같다)."""
     guide = _guide()

@@ -129,7 +129,9 @@ export function GuideScreen({ go, back, onTab }) {
         <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-12 xl:grid-cols-[minmax(0,1fr)_320px] xl:gap-16">
           <div className="flex w-full min-w-0 flex-col gap-6 lg:gap-8">
             {summary}
-            {isFallback && <FallbackGuideNotice state={regen.state} error={regen.error} onRetry={regenerate} />}
+            {isFallback && (
+              <FallbackGuideNotice state={regen.state} error={regen.error} onRetry={regenerate} canRetry={child.role === 'OWNER'} />
+            )}
             <AllergyNotice text={guide.allergyNotice} />
             {hasLife ? (
               <GuideTabs
