@@ -286,7 +286,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: 처방 조회도 약봉투 인쇄 분류 → 내부 CSV(확정 응답과 같은 함수) → 식약처 API 순서로 찾는다(`prescription_query.efficacies_of`). 식약처 API는 CSV에서 못 찾은 약만 묻는다. 응답 `source`에 `insurance_code`·`name_lookup`이 더해지고, 이때 `atc_code`는 null이다. 내부 CSV를 읽거나 찾다가 실패하면 그 약은 식약처 API로 넘기고 조회 응답은 그대로 내보낸다(`csv_efficacy`).
 - 결과: 데모 처방 2건(약 8개)에서 식약처 API를 묻는 약 8 → 4. 배지 4/8 → 5/8. API가 시간 초과일 때도 CSV로 4/8은 나온다(전에는 0/8).
 - 이어서: 확정 응답(`PUT /prescriptions/{id}/confirm`)과 복약 돌보미 화면은 여전히 내부 CSV만 봐서, CSV에 없고 식약처 API로만 찾는 약은 홈에는 딱지가 있고 확정 직후·돌보미 화면에는 없었다. 응답 모양도 `{label, source, match}`로 상세의 `{label, atc_code, source}`와 달랐다. 두 곳도 `efficacies_of`로 찾고 같은 모양(`MedicationEfficacy`)으로 내보낸다. 화면은 `label`만 읽어 바꾸지 않았다.
-- thgPwls98 · #150, JR1121-oss · #PR번호
+- thgPwls98 · #150, JR1121-oss · #219
 
 **처방전으로 올린 약 5개의 약효가 '모름' (아스피린프로텍트정·케프라액·미니린멜트·콘서타·씬지로이드)**
 - 원인: 보험코드로 제품은 찾았지만, 그 약의 ATC 코드가 ATC → 약효 이름 표(`ATC_LABELS`)에 없었다. 같은 약을 약봉투로 올리면 약국이 인쇄한 분류가 있어 처방전으로 올렸을 때만 비었다.
