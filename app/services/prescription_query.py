@@ -20,6 +20,7 @@ from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_efficacy import Efficacy, efficacy_for_medications
 from app.services.drug_lookup import clean_printed_class
 from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
+from app.services.medication_alarms import scheduled_slots
 from app.services.ocr_snapshot import corrected_names, field_checks, name_review
 from app.services.pill_bag_attach import dispensed_date_of, has_pill_bag, medication_mismatches, pill_bag_of
 from app.services.prescription_registration import image_url_of, low_confidence_of
@@ -62,6 +63,7 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
         confidence=None if medication.confidence is None else float(medication.confidence),
         low_confidence=low_confidence_of(medication),
         is_user_edited=medication.is_user_edited,
+        slots=scheduled_slots(medication),
         efficacy=to_efficacy_response(efficacy),
     )
 

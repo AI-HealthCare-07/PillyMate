@@ -350,7 +350,8 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "unit_inferred": true,
   "pill_bag_checked": false,
   "pill_bag_filled": [],
-  "pill_bag_mismatches": []
+  "pill_bag_mismatches": [],
+  "slots": ["아침", "점심", "저녁"]
 }
 ```
 
@@ -369,6 +370,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `name_review_reason` | `code_confirmed`·`product_confirmed`·`name_only`·`code_conflict`. `none`이면 `null` |
 | `low_fields` | 항목별 신뢰도가 0.8 미만인 칸 이름 목록. 항목별 신뢰도가 없는 예전 데이터는 `null` |
 | `unit_inferred` | 단위를 처방전·약봉투에서 읽지 않고 약 이름·제형으로 짐작했으면 `true`. 모르면 `null` |
+| `slots` | 이 약을 먹이는 때(`아침`·`점심`·`저녁`·`자기 전`). 복약 알림·복약 체크·투약의뢰서와 같은 규칙(`medication_alarms.scheduled_slots`)이고, 화면의 복약 달력·홈은 이 값을 그대로 씀. 필요시 약, 하루 횟수나 기간이 없는 약은 `[]` (12/21 추가) |
 
 **`efficacy.source`**
 
@@ -632,12 +634,14 @@ image: (파일, jpg·png, 10MB 이하)
   "as_needed": true, "max_daily_count": 4, "usage": "열날 때",
   "route": "ORAL", "dosage_form": "SYRUP", "confidence": 0.93, "is_user_edited": true,
   "item_seq": null, "ingredient": null,
-  "efficacy": { "label": "해열진통제", "atc_code": null, "source": "insurance_code" }
+  "efficacy": { "label": "해열진통제", "atc_code": null, "source": "insurance_code" },
+  "slots": []
 }
 ```
 
 - `low_confidence`·`ocr_corrected_name`·`name_before_correction`·`name_review`·`name_review_reason`·`low_fields`·`unit_inferred`가 없습니다.
 - `item_seq`·`ingredient`가 있습니다(6번에는 없음).
+- `slots`는 6번과 같습니다. 확정한 값으로 다시 정하므로 화면은 확정 직후 이 값으로 복약 일정을 만듭니다.
 - `efficacy`는 6번 상세와 같은 값입니다(`{label, atc_code, source}`, 찾는 순서: 약봉투 인쇄 분류 → 내부 허가정보 CSV → 식약처 API). 복약 돌보미 화면의 약효 딱지도 같은 값입니다.
 - 에러: `400` 병명·약 필수 필드 누락, `401`, `404`, `409` 가이드를 만든 처방, `422` 약 목록 비어 있음·값 규칙 위반·다른 처방의 `medication_id`·없는 `item_seq`·이름 미확인
 

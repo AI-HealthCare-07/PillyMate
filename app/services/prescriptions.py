@@ -43,6 +43,7 @@ from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_
 from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
 from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
+from app.services.medication_alarms import scheduled_slots
 from app.services.ocr_snapshot import field_checks, insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
     dispensed_date_of,
@@ -219,6 +220,7 @@ def prescription_detail(
                 item_seq=m.item_seq,
                 ingredient=m.ingredient,
                 efficacy=to_efficacy_response(efficacies.get(m.id)),
+                slots=scheduled_slots(m),
             )
             for m in meds
         ],

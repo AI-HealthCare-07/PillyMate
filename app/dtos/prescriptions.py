@@ -92,6 +92,9 @@ class MedicationResponse(BaseSerializerModel):
     ingredient: str | None = None
     # 6번 상세·돌보미 화면과 같은 값(찾는 순서: services/prescription_query.efficacies_of). 확실하지 않으면 null
     efficacy: MedicationEfficacy | None = None
+    # 이 약을 먹이는 때 (아침·점심·저녁·자기 전). 복약 알림·복약 체크·투약의뢰서와 같은 규칙
+    # (medication_alarms.scheduled_slots)이고, 화면의 복약 달력·홈도 이 값을 그대로 쓴다. 정해진 때가 없는 약(필요시 등)은 [].
+    slots: list[str] = []
 
 
 class PrescriptionDetailResponse(BaseSerializerModel):
