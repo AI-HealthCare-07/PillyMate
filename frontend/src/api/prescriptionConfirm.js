@@ -165,10 +165,20 @@ const FORM_BY_NAME = [
   // 바르는 겔. 먹는 약 낱말(현탁·시럽·정 등)이 없을 때만이에요: 포타겔현탁액(설사약)·알마겔현탁액(위장약)은 먹는 약이에요.
   [/겔(?!포스)/, 'ETC', 'EXTERNAL'],
 ];
+// 이름만 '포타겔'처럼 짧게 적힌 먹는 겔은 바르는 약으로 보지 않아요.
+const OUTER_GEL_NAME = /겔(?=\s*(?:$|[(\d]))/;
+// 먹는 겔 상표: 식약처 허가정보(app/data/drug_permit.csv)에서 이름에 '겔'이 들고 현탁액·정·액으로 허가된 먹는 약.
+// 바르는 '유트리겔'(티로트리신)이 '트리겔'을 품고 있어서 따로 빼요 (뒤돌아보기 정규식은 옛 Safari가 못 읽어서 안 써요).
+const ORAL_GEL_NAME =
+  /갈마겔|겔포스|더브루겔|마로겔|사포겔|신일겔|알리겔|알마겔|알미탄겔|윌로겔|노이겔|크로피겔|트리겔|파티겔|포리겔|포타겔|프리겔|피도겔|헤파겔/;
+const TOPICAL_LOOKALIKE_NAME = /유트리겔/;
+const isOralGelName = (name) => ORAL_GEL_NAME.test(name) && !TOPICAL_LOOKALIKE_NAME.test(name);
 const FORM_BY_UNIT = { mL: 'SYRUP', 포: 'POWDER', 정: 'TABLET', 캡슐: 'CAPSULE' };
 
 /** OCR이 제형·경로를 못 읽었을 때 약 이름과 단위로 추정해요. 모르면 먹는 약(ORAL)·기타(ETC). */
 export function inferForm(name, unit) {
+  // '트리겔'처럼 짧게 적힌 먹는 겔: 먹는 약이지만 시럽인지 정제인지는 이름으로 몰라서 단위로 정해요
+  if (OUTER_GEL_NAME.test(name ?? '') && isOralGelName(name)) return { dosageForm: FORM_BY_UNIT[unit] ?? 'ETC', route: 'ORAL' };
   const hit = FORM_BY_NAME.find(([pattern]) => pattern.test(name ?? ''));
   if (hit) return { dosageForm: hit[1], route: hit[2] };
   return { dosageForm: FORM_BY_UNIT[unit] ?? 'ETC', route: 'ORAL' };
@@ -215,16 +225,15 @@ const ORAL_NAME = /시럽|현탁|캡슐|가루|과립|세립|츄어블|정제|�
 // 이름만으로 바르는 약이 분명한 낱말. 먹는 약 카드의 이름을 '리도멕스크림'으로 고쳐도 경로는 ORAL로 남아서 먼저 봐요 (#216 리뷰)
 const SURE_TOPICAL_NAME = /연고|크림|로션|외용액|바르는/;
 // 이름이 '겔'로 끝나고 먹는 약 낱말이 없으면 바르는 겔이에요(디페린겔). 시럽 카드의 이름을 '디페린겔'로 고쳐도 바르는 약이 돼요 (#216 리뷰).
-// 이름만 '포타겔'처럼 짧게 적힌 먹는 겔은 경로가 ORAL이면 먹는 약 그대로예요. 저장소에서 먹는 약으로 확인한 이름만 적어요.
-const OUTER_GEL_NAME = /겔(?=\s*(?:$|[(\d]))/;
-const ORAL_GEL_NAME = /포타겔|알마겔|겔포스/;
 export const isTopical = (card) => {
   if (TOPICAL_FORMS.has(card.dosageForm)) return true;
   const name = card.name ?? '';
   if (SURE_TOPICAL_NAME.test(name)) return true;
-  if (OUTER_GEL_NAME.test(name) && !ORAL_NAME.test(name) && !ORAL_GEL_NAME.test(name)) return true;
+  const oralGel = isOralGelName(name);
+  if (OUTER_GEL_NAME.test(name) && !ORAL_NAME.test(name) && !oralGel) return true;
   if (card.route === 'ORAL' || ORAL_FORMS.has(card.dosageForm)) return false;
-  if (card.route !== 'EXTERNAL' && ORAL_NAME.test(name)) return false;
+  // 경로를 모르는 카드(직접 추가·홈 약)는 짧은 먹는 겔 이름('트리겔')도 먹는 약으로 봐요
+  if (card.route !== 'EXTERNAL' && (ORAL_NAME.test(name) || oralGel)) return false;
   return TOPICAL_NAME.test(name);
 };
 export const TOPICAL_DOSE_DEFAULT = '적당량(얇게)';
