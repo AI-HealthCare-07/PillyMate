@@ -143,16 +143,19 @@ const maxCountOf = (text) => {
 };
 
 /* 약 이름에 보이는 낱말 → [제형, 경로]. 위에서부터 먼저 맞는 것을 써요(건조시럽을 시럽보다 먼저). */
+// '파스'는 붙이는 약이지만 상표 속에 든 먹는 정제가 있어요(데파스정·듀파스톤정·에파스틴정 등, 식약처 허가정보).
+// 이름에 정·정제·캡슐이 있으면 '파스'로 보지 않아요. '액'이 든 바르는 파스(안티푸라민액티브롤파스)가 있어서 순서는 그대로 앞에 둬요.
+const PATCH_NAME = /패취|패치|^(?!.*(?:정(?![가-힣])|정제|캡슐)).*파스/;
 const FORM_BY_NAME = [
   // 붙이는 약(호쿠날린패취 등)은 서버 제형 목록에 따로 없어서 기타(ETC)로 보내요.
-  [/패취|패치|파스/, 'ETC', 'EXTERNAL'],
+  [PATCH_NAME, 'ETC', 'EXTERNAL'],
   [/점안|안약|눈약/, 'EYE_DROP', 'EXTERNAL'],
   [/좌약|좌제|좌정/, 'SUPPOSITORY', 'EXTERNAL'],
   [/연고/, 'OINTMENT', 'EXTERNAL'],
   [/크림/, 'CREAM', 'EXTERNAL'],
   // 바르거나 뿌리거나 들이마시는 약 — 서버 제형 목록에 없어서 기타(ETC)예요. '외용액'이 아래 '액'(시럽)보다 먼저 와야 해요.
   // ocr/ocr_result_formatter.py의 EXTERNAL_ETC_PATTERN과 같은 낱말이에요. '겔'은 아래 먹는 약 낱말 뒤에서 봐요.
-  [/로션|스프레이|분무|흡입|흠입|네뷸|할러|레스[풀플]|점이|이용액|귀약|외용|가글/, 'ETC', 'EXTERNAL'],
+  [/로션|스프레이|분무|흡입|흠입|네뷸|할러|레스[풀플]|점비|점이|이용액|귀약|외용|가글/, 'ETC', 'EXTERNAL'],
   // 이름이 '겔'로 끝나는 바르는 겔은 '액'(시럽)보다 먼저 봐요: 액티브피록시캄겔·터비뉴더블액션겔 (#216 리뷰)
   [/겔(?=\s*(?:$|[(\d]))/, 'ETC', 'EXTERNAL'],
   [/건조\s*시럽|건조\s*현탁/, 'DRY_SYRUP', 'ORAL'],
@@ -199,7 +202,7 @@ export function guessDoseUnit(name, dosageForm = null) {
   const packageUnit = [...text.matchAll(PACKAGE_UNIT)].at(-1)?.[1];
   const fromPackage = packageUnit && (UNITS[packageUnit.toLowerCase()] ?? UNITS[packageUnit]);
   if (fromPackage) return fromPackage;
-  if (/패취|패치|파스/.test(text)) return '개';
+  if (PATCH_NAME.test(text)) return '개';
   if (/ml/i.test(text)) return 'mL';
   const form = dosageForm && dosageForm !== 'ETC' ? dosageForm : FORM_BY_NAME.find(([pattern]) => pattern.test(text))?.[1];
   return UNIT_BY_FORM[form] ?? null;
