@@ -1,7 +1,7 @@
 """직접 남긴 건강기록 저장·조회·삭제 — HEALTH_RECORD.
 
 - 보기는 주보호자와 부보호자, 남기기·지우기는 주보호자만 한다(처방 등록·삭제와 같다).
-- 건강정보 동의를 철회한 동안에는 새로 남기지 않는다(알레르기·특이사항과 같다). 철회하면 기록도 지운다(child_consents).
+- 처방 올리기와 같은 동의 조건을 마쳐야 남긴다(건강정보 동의·법정대리인 확인·만 14세 이상 본인 동의). 철회하면 기록도 지운다(child_consents).
 - 같은 약 이름은 한 번만 남긴다(적은 순서 유지).
 """
 
@@ -14,7 +14,7 @@ from app.dtos.health_records import HealthRecordCreateRequest, HealthRecordRespo
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.health_records import HealthRecord
-from app.services.child_consents import ensure_health_agreed
+from app.services.child_consents import ensure_can_save_health_record
 
 FUTURE_DATE_MESSAGE = "다녀온 날은 오늘이거나 지난 날이어야 해요."
 RECORD_NOT_FOUND_MESSAGE = "건강기록을 찾을 수 없어요."
@@ -42,8 +42,8 @@ async def list_health_records(child: Child) -> list[HealthRecordResponse]:
 async def create_health_record(
     child: Child, data: HealthRecordCreateRequest, guardian: Guardian
 ) -> HealthRecordResponse:
-    """child는 주보호자 확인을 마친 내 아이. 건강정보 동의 철회 중이면 403, 앞으로의 날이면 422."""
-    await ensure_health_agreed(child)
+    """child는 주보호자 확인을 마친 내 아이. 동의 절차가 끝나지 않았으면 403, 앞으로의 날이면 422."""
+    await ensure_can_save_health_record(child)
     if data.visit_date > datetime.now(tz=config.TIMEZONE).date():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=FUTURE_DATE_MESSAGE)
     record = await HealthRecord.create(

@@ -92,6 +92,13 @@ GUARDIAN_CONFIRM_NOT_NEEDED_MESSAGE = "법정대리인 확인이 필요하지 �
 HEALTH_FIELDS_LOCKED_MESSAGE = (
     "건강정보 처리 동의가 없어 알레르기·특이사항을 저장할 수 없어요. 아이 정보에서 다시 동의해 주세요."
 )
+HEALTH_RECORD_CONSENT_REQUIRED_MESSAGE = (
+    "건강정보 처리 동의가 없어 건강기록을 남길 수 없어요. 아이 정보에서 다시 동의해 주세요."
+)
+HEALTH_RECORD_GUARDIAN_CONFIRM_MESSAGE = (
+    "법정대리인 확인이 끝나지 않아 건강기록을 남길 수 없어요. "
+    "가입한 이메일로 받은 인증번호를 아이 정보의 '동의 관리'에 입력해 주세요."
+)
 CHILD_CONSENT_REQUIRED_MESSAGE = (
     "만 14세 이상 아이는 본인 동의가 필요해요. 아이 정보에서 '아이 동의 받기'를 눌러 주세요."
 )
@@ -184,18 +191,30 @@ async def consent_state(child: Child, today: date | None = None) -> ChildConsent
     return state_of(child, await ChildConsent.filter(child_id=child.id), today)
 
 
-async def ensure_can_register_prescription(child: Child) -> None:
-    """처방 올리기(5번) 전에 부른다. 기존 처방·가이드·복약 기록 보기는 막지 않는다."""
+async def _ensure_consents_done(child: Child, no_health: str, no_guardian_confirm: str) -> None:
     state = await consent_state(child)
     if state.can_register_prescription:
         return
     if not state.health_agreed:
-        message = HEALTH_CONSENT_REQUIRED_MESSAGE
+        message = no_health
     elif state.guardian_confirm_required:
-        message = GUARDIAN_CONFIRM_REQUIRED_MESSAGE
+        message = no_guardian_confirm
     else:
         message = CHILD_CONSENT_REQUIRED_MESSAGE
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=message)
+
+
+async def ensure_can_register_prescription(child: Child) -> None:
+    """처방 올리기(5번) 전에 부른다. 기존 처방·가이드·복약 기록 보기는 막지 않는다."""
+    await _ensure_consents_done(child, HEALTH_CONSENT_REQUIRED_MESSAGE, GUARDIAN_CONFIRM_REQUIRED_MESSAGE)
+
+
+async def ensure_can_save_health_record(child: Child) -> None:
+    """직접 남긴 건강기록을 저장하기 전에 부른다. 처방 올리기와 같은 동의 조건이다(건강정보라서, #220 리뷰).
+
+    메일 확인 전인 만 14세 미만, 본인 동의 전인 만 14세 이상(유예 기간 밖)은 저장하지 못한다. 보기·지우기는 막지 않는다.
+    """
+    await _ensure_consents_done(child, HEALTH_RECORD_CONSENT_REQUIRED_MESSAGE, HEALTH_RECORD_GUARDIAN_CONFIRM_MESSAGE)
 
 
 async def ensure_health_agreed(child: Child) -> None:
