@@ -13,6 +13,7 @@ from app.models.medications import Medication
 from app.models.prescriptions import Prescription
 from app.services.prescription_registration import log_retake
 from app.tests.auth_apis.helpers import BASE_URL, post, verified_signup_payload
+from app.tests.prescription_registration_apis.test_pdf_first_page_to_jpeg import make_pdf
 from ocr import OcrRequestError, judge_ocr_confidence
 
 SERVICE = "app.services.prescription_registration"
@@ -189,7 +190,53 @@ class TestPrescriptionRegistrationAPI(TestCase):
             response = await upload(headers, child.id, image=b"GIF89a", content_type="image/gif")
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        assert response.json() == {"detail": "jpg 또는 png 사진만 올릴 수 있어요."}
+        assert response.json() == {"detail": "jpg, png 사진이나 PDF만 올릴 수 있어요."}
+        run_ocr.assert_not_called()
+        self.storage["upload_image"].assert_not_called()
+
+    async def test_pdf_is_read_as_jpeg(self) -> None:
+        headers = await login("pdf@example.com")
+        child = await make_child("pdf@example.com")
+        with patch(f"{SERVICE}.run_ocr", return_value=ocr_result(0.95)) as run_ocr:
+            response = await upload(headers, child.id, image=make_pdf((595, 842)), content_type="application/pdf")
+
+        assert response.status_code == status.HTTP_201_CREATED
+        jpeg = run_ocr.call_args.args[0]
+        assert jpeg.startswith(b"\xff\xd8\xff")
+        self.storage["upload_image"].assert_called_once_with(child_id=child.id, data=jpeg, content_type="image/jpeg")
+
+    async def test_fake_pdf_is_422_before_ocr(self) -> None:
+        headers = await login("fake-pdf@example.com")
+        child = await make_child("fake-pdf@example.com")
+        with patch(f"{SERVICE}.run_ocr") as run_ocr:
+            response = await upload(headers, child.id, image=b"not a pdf", content_type="application/pdf")
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json() == {"detail": "jpg, png 사진이나 PDF만 올릴 수 있어요."}
+        run_ocr.assert_not_called()
+        self.storage["upload_image"].assert_not_called()
+
+    async def test_unreadable_pdf_is_422(self) -> None:
+        headers = await login("broken-pdf@example.com")
+        child = await make_child("broken-pdf@example.com")
+        with patch(f"{SERVICE}.run_ocr") as run_ocr:
+            response = await upload(headers, child.id, image=b"%PDF-1.7 garbage", content_type="application/pdf")
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json() == {"detail": "PDF를 열지 못했어요. 비밀번호가 없는 PDF인지 확인해 주세요."}
+        run_ocr.assert_not_called()
+        self.storage["upload_image"].assert_not_called()
+
+    async def test_oversized_pdf_is_rejected_before_conversion(self) -> None:
+        headers = await login("large-pdf@example.com")
+        child = await make_child("large-pdf@example.com")
+        data = b"%PDF-" + bytes(10 * 1024 * 1024 - 4)
+        with patch(f"{SERVICE}.first_page_jpeg") as convert, patch(f"{SERVICE}.run_ocr") as run_ocr:
+            response = await upload(headers, child.id, image=data, content_type="application/pdf")
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        assert response.json() == {"detail": "10MB 이하 파일만 올릴 수 있어요."}
+        convert.assert_not_called()
         run_ocr.assert_not_called()
         self.storage["upload_image"].assert_not_called()
 
