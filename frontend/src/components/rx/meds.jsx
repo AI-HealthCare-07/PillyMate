@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Info, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, IconButton } from '../ui/Button.jsx';
 import { Field, SelectField } from '../ui/Field.jsx';
@@ -419,11 +419,13 @@ function ChoiceField({ label, name, value, mode, options, onChange, helper, maxL
 // - 낱알 식별: 주소로 조건을 미리 넣을 수 없어 첫 화면만 열어요.
 // 이용약관(health.kr/notice/terms)에 따라 화면을 앱 안에 넣거나(iframe) 결과를 가져와 저장·가공하지 않아요
 // (제12조 ⑦ 2호·제17조 2호·제32조 ② 14호: 사전 승낙 없는 복제·제3자 제공·상업적 이용 금지).
-// 제20조 ①(정보로 의사의 처방을 무시하면 안 됨)에 맞춰 결과는 참고만 하라고 함께 적어요.
+// 제20조 ①(정보로 의사의 처방을 무시하면 안 됨)에 맞춰 결과는 참고만 하라고 적어요.
+// 이 문구는 약 카드마다 되풀이하지 않고, 고치는 카드가 있을 때 약 목록 위에 한 번만 보여 줘요(MedList).
 const KPIC_IDENTIFY_URL = 'https://www.health.kr/searchIdentify';
 const kpicSearchUrl = (name) =>
   `https://www.health.kr/searchResult?search_word=${encodeURIComponent(name)}&search_flag=all`;
 const KPIC_LINK_CLASS = 'font-medium text-ink underline underline-offset-2 hover:text-brand';
+const KPIC_NOTICE = '약학정보원에서 찾은 내용은 참고만 하고, 처방과 다르면 약국에 물어봐 주세요.';
 
 const SEARCH_DELAY_MS = 300; // 글자를 칠 때마다가 아니라, 손을 멈춘 뒤 한 번만 검색해요
 
@@ -510,7 +512,6 @@ function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
             에서 찾아볼 수 있어요.
           </p>
         )}
-        <p>약학정보원에서 찾은 내용은 참고만 하고, 처방과 다르면 약국에 물어봐 주세요.</p>
       </div>
     </div>
   );
@@ -813,11 +814,27 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, docWithAnd =
 
 /** 약 카드 목록 + 빠진 약 추가 버튼. 모바일·데스크톱 같은 모양이고, 값 칸만 폭에 따라 2칸/4칸 */
 export function MedList({ meds, onChange, onAdd, onRemove, onEditingChange, docWithAnd, docName }) {
+  // 고치는 중인 카드(약학정보원 바로가기가 보이는 곳)가 있을 때만 '참고만' 문구를 목록 위에 한 번 보여 줘요.
+  const [editingIds, setEditingIds] = useState(() => new Set());
+  const trackEditing = useCallback(
+    (id, editing) => {
+      setEditingIds((previous) => {
+        if (previous.has(id) === editing) return previous;
+        const next = new Set(previous);
+        if (editing) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+      onEditingChange?.(id, editing);
+    },
+    [onEditingChange],
+  );
   return (
     <section aria-label="약 목록" className="flex flex-col gap-3">
+      {editingIds.size > 0 && <p className="text-13 text-muted">{KPIC_NOTICE}</p>}
       <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface empty:hidden">
         {meds.map((m) => (
-          <MedCard key={m.id} med={m} onChange={onChange} onRemove={() => onRemove(m.id)} onEditingChange={onEditingChange} docWithAnd={docWithAnd} docName={docName} />
+          <MedCard key={m.id} med={m} onChange={onChange} onRemove={() => onRemove(m.id)} onEditingChange={trackEditing} docWithAnd={docWithAnd} docName={docName} />
         ))}
       </ul>
       <button
