@@ -96,6 +96,12 @@ def test_wart_names_and_docs(age):
     assert [d.sn for d in docs_by_name("발 백선(무좀)", age, False, prefetched)] == [5693]
 
 
+@pytest.mark.parametrize("name", ["발목 염좌", "발가락 염좌", "손목 염좌", "팔꿈치 염좌", "무릎 염좌"])
+def test_sprain_names_keep_their_doc(name):
+    # 1묶음 염좌 이름은 FEVERLESS_DOCS에 5441을 더해도 그대로 염좌 문서만 받는다
+    assert [d.sn for d in docs_by_name(name, 8, False, load_prefetched())] == [5441]
+
+
 def test_feverless_lists_match_the_review():
     # 문서가 있는 열 안 나는 병(B07 사마귀 6537, B353 발 백선 5693)은 문서로, 나머지는 코드로 적는다
     assert {6537, 5693} <= FEVERLESS_DOCS
@@ -119,6 +125,9 @@ def test_fever_disease_names_take_fever_as_their_symptom(code):
         ("손에 사마귀, 열", True),  # 쉬운 병명 그대로가 아니라 글자로 찾는 경로 (FEVERLESS_DOCS 6537)
         ("어지럼증, 요통, 열", True),  # 열 안 나는 병끼리
         ("어지럼증, 세균성 장감염, 열", False),  # 열이 날 수 있는 병이 하나라도 있으면 '열'은 그 병의 증상
+        ("발목 염좌, 열", True),  # 염좌 5441은 열이 나는 병이 아니다 (FEVERLESS_DOCS)
+        ("손목 염좌, 미열", True),
+        ("염좌, 열", True),  # 쉬운 병명이 아닌 글자로 찾는 경로
     ],
 )
 def test_fever_doc_with_text_and_mixed_names(diagnosis, has_fever_doc):

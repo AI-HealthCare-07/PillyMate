@@ -103,10 +103,12 @@ def _focus_reason(group: str, item_id: str, symptoms: str) -> str:
         ("hfmd", "hfmd.focus.water", "기침, 콧물, 미열", "침"),  # 실제 가이드 눈 확인에서 나온 문장
         ("tooth_extraction", "extract.focus.swelling", "어제부터 피부가 가렵고 뽑은 부위가 아파요", "부"),
         ("tooth_extraction", "extract.focus.bleeding", "피곤해해요, 피부가 가려워요", "피"),
+        ("dental_trauma", "trauma.focus.checkup", "노란색 콧물이 나요", "색"),
+        ("dental_trauma", "trauma.focus.checkup", "초록색 가래, 안색이 안 좋아요", "색"),
     ],
 )
 def test_one_letter_symptom_word_ignores_longer_symptom_words(group: str, item_id: str, symptoms: str, word: str):
-    """'기침'의 '침', '어제부터'의 '부', '피곤'의 '피'를 증상으로 잡지 않는다."""
+    """'기침'의 '침', '어제부터'의 '부', '피곤'의 '피', '노란색 콧물'의 '색'을 증상으로 잡지 않는다."""
     assert f"증상({word})" not in _focus_reason(group, item_id, symptoms)
 
 
@@ -117,6 +119,8 @@ def test_one_letter_symptom_word_ignores_longer_symptom_words(group: str, item_i
         ("hfmd", "hfmd.focus.water", "기침, 침 흘림", "침"),
         ("tooth_extraction", "extract.focus.swelling", "볼이 부었어요", "부"),
         ("tooth_extraction", "extract.focus.bleeding", "피가 나요", "피"),
+        ("dental_trauma", "trauma.focus.checkup", "다친 이 색이 변했어요", "색"),
+        ("dental_trauma", "trauma.focus.checkup", "노란색 콧물, 앞니 색이 까매졌어요", "색"),
     ],
 )
 def test_real_one_letter_symptom_still_matches(group: str, item_id: str, symptoms: str, word: str):

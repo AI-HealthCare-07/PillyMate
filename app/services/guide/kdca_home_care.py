@@ -95,7 +95,9 @@ MAX_TOTAL = 18
 # 코드 없이 병명 글자로 찾을 때(가이드와 챗봇이 같이 쓴다, docs_by_name·allergy_hint_from):
 # 그 병이 아니라는 글, 접종 이야기인 조각은 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종').
 # 병명 글 전체가 아니라 쉼표·괄호로 나눈 조각마다 본다 ('중이염(고막 천공 아님)'은 중이염을 찾는다, #179 리뷰)
-NOT_THIS_DISEASE = re.compile(r"아님|아니|없음|없어요|접종|백신|예방")
+# '아닙니다'·'없습니다'·'없대요'도 부정 말이다 (#181 리뷰: '중이염 아닙니다'가 중이염 문서를 찾았다)
+NEGATION = r"아님|아니|아닙니|없음|없어요|없습니|없대요|접종|백신|예방"
+NOT_THIS_DISEASE = re.compile(NEGATION)
 # 병 하나씩 나누는 자리(괄호 밖)와, 쉬운 병명이 아닌 글을 더 잘게 나누는 자리
 PIECE_SEPARATORS = ",，;/"
 FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/·・]")
@@ -104,10 +106,16 @@ FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/·・]")
 AND_WORD = re.compile(r"\s*(?:및|그리고|&)\s*|(?<=[가-힣])[와과]\s+")
 # '알레르기' 바로 뒤(5글자 안)에 부정·접종 말이 붙을 때만 알레르기가 아니라고 본다 ('알레르기 없음', '알레르기 결막염 아님').
 # 조각 안 다른 말의 부정('알레르기 결막염인데 유행성은 아니에요')은 알레르기를 끄지 않는다 (#181 리뷰)
-NOT_ALLERGY = re.compile(r"알레르기[가-힣]{0,5}?(아님|아니|없음|없어요|접종|백신|예방)")
+NOT_ALLERGY = re.compile(rf"알레르기[가-힣]{{0,5}}?({NEGATION})")
 # 병명 글자 안에 든 더 긴 다른 병 낱말은 지우고 찾는다. 문서 제목·DIAGNOSIS_WORDS가 글자 포함으로 맞춰서
-# '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다
-OTHER_DISEASE_WORDS = ("수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열")
+# '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다.
+# #181 리뷰: '급성 인후두염' → 크루프(후두염), '맹장염'·'대장염' → 위장관염(장염), '이마 열상'·'구개열' → 발열.
+# 정규식 조각이다: '열상'은 '발열 상태'·'열 상승'의 글자(띄어쓰기를 지운 '발열상태')는 지우지 않는다
+OTHER_DISEASE_WORDS = (
+    "수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열",
+    "인후두염", "맹장염", "대장염", "열상(?![태승])", "구개열",
+)  # fmt: skip
+OTHER_DISEASE = re.compile("|".join(OTHER_DISEASE_WORDS))
 BY_NAME_STATUS = "질병관리청 원문 인용 (질병분류기호 없이 보호자가 적은 병명으로 찾음, 문장은 고치지 않음)"
 
 
@@ -259,9 +267,7 @@ def docs_by_name(
                 code_hits.append((at, docs))
                 fever_disease = fever_disease or _fever_disease(easy[frag], docs)
                 continue
-            for word in OTHER_DISEASE_WORDS:
-                frag = frag.replace(word, "|")
-            parts.append(frag)
+            parts.append(OTHER_DISEASE.sub("|", frag))
     search = "|".join(parts)
     found = docs_from_text(search, prefetched, other_disease=fever_disease)
     text_hits = [(_name_position(sn, search, prefetched), sn) for sn in found]
