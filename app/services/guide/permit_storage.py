@@ -71,6 +71,8 @@ STORAGE_WORD = re.compile(
 # 흔들지 않으면 …'이 '흔들지 마세요'가 됐다). 그래서 '않' 뒤에 끝맺는 꼴이 올 때만 본다
 _NEG_END = r"(?:않(?:는다|습니다|도록|아야|음(?![가-힣]))|말(?:\s*것|고|아야|아\s*주)|마(?:십시오|시오|세요|라))"
 NO_SHAKE = re.compile(rf"(?:흔들지|흔들어\s*섞지|진탕(?:하지|시키지))\s*{_NEG_END}|흔들어서는\s*안")
+# 금지의 세기를 원문 그대로 남긴다('격렬하게 흔들지 않는다' ≠ '흔들지 않는다'). 같은 약에 세기 없는 금지가 하나라도 있으면 넓은 쪽(세기 없음)을 쓴다
+NO_SHAKE_DEGREE = re.compile(r"(격렬(?:히|하게)|세게|심하게|강하게|과도하게|지나치게)\s*(?=흔들|진탕)")
 INJECTION = re.compile(r"주사|정맥|근육\s*내|점적")
 NOT_STORAGE = re.compile(
     r"팁이|눈에\s*닿|이상반응|드물게|어린이의?\s*손|흔들|진탕|사고\s*원인|사고원인|오용|품질\s*(저하|유지)|투약\s*전|주의할\s*것|주의한다"
@@ -183,6 +185,7 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
         "events": [],
         "quality": False,
         "no_shake": False,
+        "no_shake_degrees": [],
         "verbatim": [],
         "clauses": [],
     }
@@ -190,6 +193,8 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
         s["clauses"].append(c)
         if NO_SHAKE.search(c):
             s["no_shake"] = True
+            deg = NO_SHAKE_DEGREE.search(c)
+            s["no_shake_degrees"].append(deg.group(1) if deg else "")
         kind = next((k for k, rx in ANCHORS if rx.search(c)), None)
         if kind is None and AMBIGUOUS_ANCHOR.search(c):
             s["verbatim"].append(c)
@@ -380,7 +385,9 @@ def render(s: dict, route_oral: bool = True) -> str:  # noqa: C901
             body = "원문대로 다뤄요"
         parts.append(f"{head} {body}.")
     if s.get("no_shake"):
-        parts.append("흔들지 마세요.")
+        degrees = s.get("no_shake_degrees") or [""]
+        degree = "" if "" in degrees else degrees[0]
+        parts.append(f"{degree} 흔들지 마세요." if degree else "흔들지 마세요.")
     if s["quality"]:
         parts.append("색이 변하거나 뿌옇게 된 약은 쓰지 마세요.")
     for v in s["verbatim"]:

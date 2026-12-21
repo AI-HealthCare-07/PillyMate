@@ -56,6 +56,10 @@ class Config(BaseSettings):
     CLOVA_OCR_URL: str = ""
     CLOVA_OCR_SECRET: str = ""
     ANTHROPIC_API_KEY: str = ""
+    # 가이드·챗봇이 함께 쓰는 Claude 모델 (app/services/guide/llm_client.py). 기본은 Haiku.
+    # 확인한 모델은 claude-haiku-5-5·claude-sonnet-5-5뿐이다. Opus 5.5는 아직 안 된다(도구 강제 호출 거절·생각을 끌 수 없음).
+    # 바꾸면 가이드 평가(evals/guide)로 전후를 비교한다. 1회 호출 25초 제한은 그대로다.
+    LLM_MODEL: str = "claude-haiku-5-5"
     # 가이드 LLM에 좋은 답 예시 2개(app/resources/guide/few_shot/ex*.json)를 시스템 프롬프트 뒤에 붙인다 (services/guide/few_shot).
     # 111건 평가 위반 0개 비율 86% → 95% (docs/experiments/few-shot_6차·111건_재평가_및_약사확인이유_양식_2026-12-17.md). 끄려면 .env에 false
     GUIDE_FEW_SHOT_ENABLED: bool = True
