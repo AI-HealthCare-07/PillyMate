@@ -181,8 +181,9 @@ DIAGNOSIS_WORDS: dict[str, int] = {
 }
 
 
-# 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다 (5722 대변 이상)
-FEVERLESS_DOCS = frozenset({5722})
+# 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다
+# (5722 대변 이상, 6537 사마귀·5693 발 백선(무좀): 소아 다빈도 2묶음 검수표)
+FEVERLESS_DOCS = frozenset({5722, 6537, 5693})
 
 
 def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_disease: bool = False) -> list[int]:

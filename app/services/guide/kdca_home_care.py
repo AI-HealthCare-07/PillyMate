@@ -29,6 +29,16 @@ from app.services.guide.kdca_doc_map import (
 
 logger = logging.getLogger(__name__)
 
+# 열이 나는 병이 아니고 질병관리청 문서도 없는 쉬운 병명의 코드 (소아 다빈도 2묶음 검수표 '열이 나는 병인지').
+# 쉬운 병명으로 찾은 병은 문서가 없으면 '열'을 그 병의 증상으로 보는데, 이 코드들은 '어지럼증, 열'처럼 적으면 발열 문서도 쓴다.
+# 문서가 있는 열 안 나는 병은 문서 쪽(kdca_doc_map.FEVERLESS_DOCS)에 둔다
+FEVERLESS_EASY_CODES = frozenset(
+    {
+        "K01", "K074", "K076", "H16", "K58", "B35", "R42", "S62", "S92", "H612", "H010", "J342", "J343",
+        "H045", "H0452", "M545", "M542", "M796", "M791", "N944", "N946",
+    }
+)  # fmt: skip
+
 PREFETCHED_PATH = Path(__file__).resolve().parents[2] / "data" / "kdca_docs_prefetched.json"
 KDCA_VIEW_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn={sn}"
 
@@ -192,6 +202,15 @@ def _split_outside_brackets(text: str) -> list[str]:
     return [p for p in pieces if p]
 
 
+def _fever_disease(codes: list[str], docs: list[KdcaDoc]) -> bool:
+    """쉬운 병명으로 찾은 병이 열이 날 수 있는 병인지. 그렇다면(none이어도) '열'은 그 병의 증상으로 본다.
+
+    문서가 있으면 문서로(변비 5722·사마귀 6537처럼 FEVERLESS_DOCS만이면 아님), 없으면 FEVERLESS_EASY_CODES로 본다."""
+    if docs:
+        return any(d.sn not in FEVERLESS_DOCS for d in docs)
+    return not all(code in FEVERLESS_EASY_CODES for code in codes)
+
+
 def _easy_name_codes() -> dict[str, list[str]]:
     """쉬운 병명(띄어쓰기 뺀 글) → 그 이름을 쓰는 코드들 ('독감(인플루엔자)' → J10, J11)."""
     out: dict[str, list[str]] = {}
@@ -227,6 +246,7 @@ def docs_by_name(
         return []
     easy = _easy_name_codes()
     code_hits: list[tuple[int, list[KdcaDoc]]] = []  # (글자 찾기 글에서의 자리, 그 코드로 찾은 문서)
+    fever_disease = False  # 쉬운 병명으로 찾은 병 중 열이 날 수 있는 병이 있다
     parts: list[str] = []
     for piece in _split_outside_brackets(text):
         fragments = [piece] if piece in easy else FRAGMENT_SPLIT.split(piece)
@@ -235,14 +255,14 @@ def docs_by_name(
                 continue
             at = len("|".join(parts))
             if frag in easy:
-                code_hits.append((at, docs_for(easy[frag], age_years, allergy_hint)))
+                docs = docs_for(easy[frag], age_years, allergy_hint)
+                code_hits.append((at, docs))
+                fever_disease = fever_disease or _fever_disease(easy[frag], docs)
                 continue
             for word in OTHER_DISEASE_WORDS:
                 frag = frag.replace(word, "|")
             parts.append(frag)
     search = "|".join(parts)
-    # 쉬운 병명으로 찾은 병이 열이 날 수 있는 병이면(none이어도) '열'은 그 병의 증상으로 본다. 변비(5722)만이면 열도 찾는다
-    fever_disease = any(not docs or any(d.sn not in FEVERLESS_DOCS for d in docs) for _, docs in code_hits)
     found = docs_from_text(search, prefetched, other_disease=fever_disease)
     text_hits = [(_name_position(sn, search, prefetched), sn) for sn in found]
     out: list[KdcaDoc] = []
