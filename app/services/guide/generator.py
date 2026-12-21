@@ -822,6 +822,22 @@ def _short(name: str, n: int = 18) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
+# 한 글자 증상 낱말(focus symptom_keywords)이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
+# 수족구병 '침'이 특이사항 '기침'에 걸려 '증상(침)과 관련 있어요'가 나왔다 (실제 가이드 눈 확인).
+SYMPTOM_LOOKALIKE_WORDS = {
+    "침": ("기침",),
+    "부": ("부터", "피부", "부위"),  # '어제부터'·'피부'·'뽑은 부위'
+    "피": ("피곤", "피부"),
+    "귀": EAR_LOOKALIKE_WORDS,
+}
+
+
+def _symptom_hit(word: str, symptoms: str) -> bool:
+    for w in SYMPTOM_LOOKALIKE_WORDS.get(word, ()):
+        symptoms = symptoms.replace(w, "|")
+    return word in symptoms
+
+
 def _i_ga(word: str) -> str:
     """받침이 있으면 '이', 없으면 '가'."""
     c = word[-1]
@@ -859,7 +875,7 @@ def pick_focus_points(
         if not usable(it, age_m) or not for_conditions(it, conditions or set()):
             continue
         score, reasons = -idx * 0.01, []
-        hit_sym = [k for k in it.get("symptom_keywords", []) if k in symptoms]
+        hit_sym = [k for k in it.get("symptom_keywords", []) if _symptom_hit(k, symptoms)]
         if hit_sym:
             score += 3
             reasons.append(f"보호자가 입력한 증상({', '.join(hit_sym)})과 관련 있어요")
