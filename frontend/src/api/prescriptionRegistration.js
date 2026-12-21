@@ -1,5 +1,5 @@
 /**
- * 5번 POST /prescriptions (처방전 사진 등록 + OCR) 호출과 응답 변환.
+ * 5번 POST /prescriptions (처방전 사진·PDF 등록 + OCR) 호출과 응답 변환.
  *
  * 서버 신뢰도 판정 (ocr/ocr_confidence_policy.py, 11/24 멘토링 3절):
  * - 가장 낮은 약 신뢰도 0.6 미만 또는 약을 못 읽음 → 422 { code: 'OCR_LOW_CONFIDENCE' }, 저장 안 됨 → 다시 찍기
@@ -12,14 +12,21 @@ import { countDoseText } from './doseCount.js';
 
 const ENDPOINT = '/api/v1/prescriptions';
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-// 서버(OCR)가 읽을 수 있는 형식만 받아요 (명세 5번: jpg·png).
-export const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png'];
+export const PDF_TYPE = 'application/pdf';
+const PHOTO_TYPES = ['image/jpeg', 'image/png'];
+export const ACCEPTED_IMAGE_TYPES = [...PHOTO_TYPES, PDF_TYPE];
 export const ACCEPT_ATTRIBUTE = ACCEPTED_IMAGE_TYPES.join(',');
+// 모바일에서 카메라 대신 파일 선택 창이 열리지 않도록 PDF는 빼요.
+export const CAMERA_ACCEPT_ATTRIBUTE = PHOTO_TYPES.join(',');
 
-/** 고른 사진이 서버 규칙에 맞는지 봐요. 맞으면 '', 아니면 보여 줄 문구. */
+export function isPdfFile(file) {
+  return file?.type === PDF_TYPE;
+}
+
+/** 고른 파일이 서버 규칙에 맞는지 봐요. 맞으면 '', 아니면 보여 줄 문구. */
 export function imageFileProblem(file) {
-  if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) return 'JPG, PNG 사진만 올릴 수 있어요.';
-  if (file.size > MAX_IMAGE_BYTES) return '사진은 10MB 이하로 선택해 주세요.';
+  if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) return 'JPG, PNG 사진이나 PDF만 올릴 수 있어요.';
+  if (file.size > MAX_IMAGE_BYTES) return '파일은 10MB 이하로 선택해 주세요.';
   if (!file.size) return '비어 있는 파일은 올릴 수 없어요.';
   return '';
 }
