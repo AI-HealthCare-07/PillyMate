@@ -167,13 +167,14 @@ OTHER_RHINITIS = "rhinitis_other"
 def conditions_of(prescription: dict) -> set[str]:
     """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal).
     모르면 빈 집합."""
+    from app.services.guide.kdca_home_care import affirmed_fragments
+
     raw = prescription.get("diagnosis_user_input") or ""
-    text = raw.replace(" ", "")
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
     for w in EAR_LOOKALIKE_WORDS:  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
         raw = raw.replace(w, "|")
-    words_text = raw.replace(" ", "")
-    by_word = {k for k, words in CONDITION_WORDS.items() if any(w in words_text for w in words)}
+    text = "|".join(frag.replace(" ", "") for frag in affirmed_fragments(raw))
+    by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
     if "급성비염" in text and "rhinitis" not in by_word:

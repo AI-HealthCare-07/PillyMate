@@ -240,6 +240,25 @@ def _name_text(diagnosis: str | None) -> str:
     return AND_WORD.sub(",", diagnosis or "").replace(" ", "")
 
 
+def affirmed_fragments(diagnosis: str | None) -> list[str]:
+    """'중이염 아님'이 조건·질환군을 켜지 않도록 docs_by_name처럼 쉬운 병명 외에는 부정 조각을 뺀다."""
+    if not diagnosis:
+        return []
+    easy = _easy_name_codes()
+    parts = []
+    for piece in _split_outside_brackets(AND_WORD.sub(",", diagnosis)):
+        if piece.replace(" ", "") in easy:
+            parts.append(piece)
+            continue
+        # '충치(없음)'은 앞 병명의 부정이지만 '중이염(고막 천공 없음)'은 중이염을 남긴다.
+        piece = re.sub(rf"[(\[（](?=\s*(?:{NEGATION})\s*[)\]）])", " ", piece)
+        for frag in FRAGMENT_SPLIT.split(piece):
+            name = frag.replace(" ", "")
+            if name and (name in easy or not NOT_THIS_DISEASE.search(name)):
+                parts.append(frag)
+    return parts
+
+
 def docs_by_name(
     diagnosis: str | None, age_years: int | None, allergy_hint: bool, prefetched: dict[str, dict]
 ) -> list[KdcaDoc]:

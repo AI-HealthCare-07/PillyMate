@@ -52,6 +52,7 @@ from app.services.guide.generator import (
     prepare_child,
 )
 from app.services.guide.important_info_selection import ChildInfo
+from app.services.guide.kdca_home_care import affirmed_fragments
 from app.services.guide.llm_answer_fixes import (
     fallback_safety_cautions,
     fix_llm_answer,
@@ -332,16 +333,20 @@ def _squash(text: str | None) -> str:
 def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
     """보호자 입력 병명 → 질환군 목록 (입력에 먼저 나온 순서). 약 이름으로 병명을 추측하지 않는다 (NFR-SAFE-002).
 
-    템플릿의 exclude_user_input이 병명에 있으면 그 질환군은 고르지 않는다 ('이 뽑아야 한대요'는 아직 뽑지 않았다)."""
-    text = _squash(diagnosis_user_input)
+    템플릿의 exclude_user_input에 걸린 조각만 그 질환군의 낱말 찾기에서 뺀다."""
+    fragments = [_squash(frag) for frag in affirmed_fragments(diagnosis_user_input)]
     found: list[tuple[int, str]] = []
     for group, tpl in _group_templates():
-        if any(w and _squash(w) in text for w in tpl.get("exclude_user_input", [])):
-            continue
+        excluded = [_squash(w) for w in tpl.get("exclude_user_input", [])]
         words = [_squash(w) for w in tpl.get("match_user_input", [])]
-        hits = [text.find(w) for w in words if w and w in text]
-        if hits:
-            found.append((min(hits), group))
+        offset = 0
+        for frag in fragments:
+            if not any(w and w in frag for w in excluded):
+                hits = [frag.find(w) for w in words if w and w in frag]
+                if hits:
+                    found.append((offset + min(hits), group))
+                    break
+            offset += len(frag) + 1  # 제외한 조각도 '|'로 이은 글에서의 자리는 유지한다.
     return [g for _, g in sorted(found)]
 
 
