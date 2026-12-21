@@ -38,11 +38,24 @@ def _tip_ids(name: str) -> set[str]:
         "철분시럽(수산화제이철폴리말토오스복합체)",
         "황산제일철서방정",
         "페라틴과립(황산콘드로이틴철)",
+        "헤모니아에프시럽(폴리사카리드철착염)",
+        "헤모니아에프시럽",
+        "아크루퍼캡슐30밀리그램(제이철말톨)",
     ],
 )
 def test_iron_names_get_iron_tips(name: str) -> None:
     assert merge.ingredient_of(name) == "iron"
     assert IRON_TIPS <= _tip_ids(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    # 투석 환자의 인 결합제(ATC V03AE). 이름에 '제이철'이 있지만 철분제가 아니다 (식약처 허가정보)
+    ["벨포로츄어블정(수크로제이철옥시수산화물)", "네폭실캡슐500mg(구연산제이철수화물)"],
+)
+def test_phosphate_binders_are_not_iron(name: str) -> None:
+    assert merge.ingredient_of(name) is None
+    assert not IRON_TIPS & _tip_ids(name)
 
 
 def test_other_medicine_does_not_get_iron_tips() -> None:
