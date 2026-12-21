@@ -53,7 +53,7 @@ AUTO_QUOTE_MIN_RATIO = 0.2  # 그리고 답의 글자 묶음 중 이 비율 이�
 # LLM이 고른 인용 확인: 답이 자기 말로 길게 설명했는데(글자 묶음 LONG_ANSWER개 이상) 문단과 겹치는 게 MIN_SHARED개 미만이면
 # 그 문단은 답의 근거가 아니다. "아래 안내를 참고해 주세요"처럼 짧게 안내만 한 답은 원문이 답이라 그대로 둔다.
 LLM_QUOTE_LONG_ANSWER = 40
-LLM_QUOTE_MIN_SHARED = 10
+LLM_QUOTE_MIN_SHARED = 7
 
 # 식약처 허가 정보 중 쓸 단락 (permit_document_sections.PICK의 분류). 용법·용량은 PICK에도 없다
 MFDS_SECTION_NAMES = {
@@ -535,6 +535,9 @@ _COMMON_GRAMS = frozenset(
 )
 # "자료에 없어요"처럼 답을 못 찾았다고 말한 답에는 인용을 붙이지 않는다
 _NO_ANSWER = re.compile(r"나와 있지 않|나와있지 않|없어서|찾을 수 없|확인할 수 없")
+# LLM이 고른 인용은 '참고 자료에 없다'고 콕 집어 말할 때만 뺀다. 질문이 두 가지인 답('목욕은 처방 내용에 없어서 …,
+# 어린이집은 참고 자료에 나와 있어요')이나 '내일 미세먼지는 제가 확인할 수 없으니'처럼 다른 것을 못 찾은 답도 있어서다
+_REFERENCE_HAS_NO_ANSWER = re.compile(r"참고 ?자료(?:에|에도|에는)?[^.\n]{0,12}?(?:없|나와 있지 않|나와있지 않)")
 
 
 def _answer_words(answer: str, question: str) -> set[str]:
@@ -544,10 +547,10 @@ def _answer_words(answer: str, question: str) -> set[str]:
 def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: list[Passage]) -> list[str]:
     """LLM이 고른 인용 중 답의 근거가 아닌 문단을 뺀다.
 
-    평가(test 3차)에서 정답 없는 질문에 붙은 원문 인용은 모두 LLM이 고른 것이었다. 같은 병의 다른 문단(요약문·예방)을
-    골라, 답은 '자료에 없어요'라고 하면서 원문은 붙거나(공기청정기 브랜드, 인두염 전염 기간), 답과 거의 겹치지 않는
-    문단이 붙었다(비염약 기간 질문에 면역요법 3~5년). 그래서 자동 인용과 같은 '답 못 찾음' 기준과, 긴 답의 겹침 기준을 쓴다."""
-    if not quote_ids or _NO_ANSWER.search(answer):
+    #209 평가에서 정답 없는 질문에 붙은 원문 인용은 모두 LLM이 고른 것이었다. 같은 병의 다른 문단(요약문·예방)을
+    골라, 답은 '참고 자료에 없어서 추천드리기 어려워요'라고 하면서 원문이 붙거나, 답과 거의 겹치지 않는 문단이
+    붙었다(비염약 기간 질문에 '면역요법은 3~5년 유지'). 그래서 '참고 자료에 없다'는 말과, 긴 답의 겹침을 본다."""
+    if not quote_ids or _REFERENCE_HAS_NO_ANSWER.search(answer):
         return []
     words = _answer_words(answer, question)
     if len(words) < LLM_QUOTE_LONG_ANSWER:

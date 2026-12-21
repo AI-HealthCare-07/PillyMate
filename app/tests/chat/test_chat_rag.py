@@ -345,6 +345,12 @@ def test_check_quote_drops_quote_when_answer_says_no_answer():
     assert check_quote_ids(["K1101-1"], answer, "공기청정기 어떤 브랜드가 좋아요?", [K1]) == []
 
 
+def test_check_quote_keeps_quote_when_only_another_part_is_missing():
+    # 질문 두 개 중 하나만 처방 내용에 없거나, 자료와 관계없는 것(내일 날씨)을 못 찾은 답은 인용을 남긴다
+    answer = "목욕은 처방 내용에 없어서 약사에게 물어봐 주세요. 코 세척 방법은 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "목욕해도 돼요? 코 세척은요?", [K1]) == ["K1101-1"]
+
+
 def test_check_quote_keeps_short_pointer_answer():
     answer = "코 세척 방법은 아래 질병관리청 안내를 참고해 주세요."
     assert check_quote_ids(["K1101-1"], answer, "코 세척은 어떻게 해요?", [K1]) == ["K1101-1"]
