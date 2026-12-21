@@ -128,6 +128,7 @@ CONDITION_WORDS = {
     "rhinitis": ("알레르기비염", "알레르기성비염"),  # 알레르기비염만. '비염'만 있으면 OTHER_RHINITIS
     "caries": ("충치",),
     "root_canal": ("신경치료", "근관치료"),
+    "atopic": ("아토피",),
 }
 # '귀'는 한 글자라 '귀'가 든 다른 말도 잡는다. 낱말을 맞추기 전에 아래 말을 지운다 (1묶음 검수표 '남은 일').
 # 상병마스터 공식 병명에서 '귀'가 든 말을 모두 보고 정했다: 귀(ear)가 아닌 말(사마귀·기저귀·귀두·재귀열·회귀성·잎사귀)과
@@ -158,15 +159,26 @@ CONDITION_CODES = {
     # 치과 치료 후: 신경치료 문장(only_for root_canal)은 K04나 '신경치료'를 적었을 때만. K02만 있으면 caries라 빠진다 (#165 리뷰)
     "caries": ("K02",),
     "root_canal": ("K04",),
+    "atopic": ("L20",),
 }
 # 알레르기인지 모르는 비염('비염'·'만성 비염'만 입력, '급성 비염'). 알레르기 전용 문장(only_for rhinitis·asthma)은 쓰지 않고
 # 공통 문장만 쓴다. 급성 비염은 감기인 경우가 많다 (PR #72 리뷰). '부비동염'에는 '비염'이 들어 있지 않다.
 OTHER_RHINITIS = "rhinitis_other"
+# 아토피인지 모르는 피부염(기저귀·접촉성·지루 피부염·습진·두드러기). 아토피 전용 문장(only_for atopic)은 쓰지 않는다
+OTHER_DERMATITIS = "dermatitis_other"
+DERMATITIS_WORDS = ("피부염", "습진", "두드러기")
+DERMATITIS_OTHER_CODES = ("L22", "L23", "L24", "L25", "L30", "L50")
+CONDITION_FAMILIES = (
+    {"otitis", "sinusitis"},
+    {"asthma", "rhinitis", OTHER_RHINITIS},
+    {"caries", "root_canal"},
+    {"atopic", OTHER_DERMATITIS},
+)
 
 
 def conditions_of(prescription: dict) -> set[str]:
-    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal).
-    모르면 빈 집합."""
+    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal·
+    atopic·dermatitis_other). 모르면 빈 집합."""
     from app.services.guide.kdca_home_care import affirmed_fragments
 
     raw = prescription.get("diagnosis_user_input") or ""
@@ -181,6 +193,10 @@ def conditions_of(prescription: dict) -> set[str]:
         out.discard("rhinitis")  # 보호자가 '급성 비염'이라고 적었으면 OCR 기호(J30)보다 그 말을 따른다
     if "비염" in text and "rhinitis" not in out:
         out.add(OTHER_RHINITIS)
+    if "atopic" not in out and (
+        any(w in text for w in DERMATITIS_WORDS) or any(c.startswith(DERMATITIS_OTHER_CODES) for c in codes)
+    ):
+        out.add(OTHER_DERMATITIS)
     return out
 
 
@@ -188,7 +204,11 @@ def for_conditions(item: dict, conditions: set[str]) -> bool:
     only = item.get("only_for")
     if not only or not conditions:
         return True
-    return bool(conditions & ({only} if isinstance(only, str) else set(only)))
+    allowed = {only} if isinstance(only, str) else set(only)
+    # 다른 갈래 조건 하나로 전용 문장이 빠지지 않도록 같은 갈래의 병을 모르면 문장을 남긴다.
+    if not any(family & allowed and family & conditions for family in CONDITION_FAMILIES):
+        return True
+    return bool(conditions & allowed)
 
 
 def narrow_template(tpl: dict, conditions: set[str]) -> dict:

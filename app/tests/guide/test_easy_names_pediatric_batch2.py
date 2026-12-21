@@ -103,8 +103,8 @@ def test_sprain_names_keep_their_doc(name):
 
 
 def test_feverless_lists_match_the_review():
-    # 문서가 있는 열 안 나는 병(B07 사마귀 6537, B353 발 백선 5693)은 문서로, 나머지는 코드로 적는다
-    assert {6537, 5693} <= FEVERLESS_DOCS
+    # 문서가 있는 열 안 나는 병(B07 사마귀 6537, B353 발 백선 5693, L21 지루 피부염 6880)은 문서로, 나머지는 코드로 적는다
+    assert {6537, 5693, 6880} <= FEVERLESS_DOCS
     assert FEVERLESS_EASY_CODES == set(BATCH2) - FEVER_DISEASES - {"B07", "B353"}
 
 
