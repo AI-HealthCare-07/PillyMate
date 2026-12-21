@@ -64,12 +64,24 @@ export function LifeScopeNotice({ scope, diagnosis, symptoms = [], canEdit, onEd
   );
 }
 
+/** 서버로 보낼 값 (서버도 같은 규칙으로 정리해요). 처음 값과 견줘 바뀐 게 없으면 저장 버튼을 막아요. */
+function requestBody(form, hasCodes) {
+  return {
+    diagnosis_user_input: form.unknown ? null : cleanDiagnosis(form.disease) || null,
+    diagnosis_codes_checked: hasCodes ? form.codesAnswer === 'match' : null,
+    symptoms: cleanSymptoms(form.symptoms),
+  };
+}
+const bodyKey = (body) => JSON.stringify([body.diagnosis_user_input, body.diagnosis_codes_checked, body.symptoms]);
+
 /**
  * open이 되면 지금 저장된 병명·증상·처방전 기호를 서버에서 다시 받아요(다른 화면에서 고쳤어도 최신 값으로 시작).
  * onSaved({ prescription, guide }) — 화면이 가이드와 기록 제목을 바꿔요.
  */
 export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) {
   const [form, setForm] = useState(null);
+  // 처음 불러온 값 (requestBody 모양). 지금 값과 같으면 저장할 게 없어요
+  const [initialKey, setInitialKey] = useState('');
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -84,13 +96,15 @@ export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) 
       .then((d) => {
         if (!alive) return;
         const hasCodes = d.codes.codes.length > 0;
-        setForm({
+        const loaded = {
           disease: d.disease,
           unknown: !d.disease,
           symptoms: cleanSymptoms(d.symptoms),
           codes: d.codes,
           codesAnswer: hasCodes ? (d.codesChecked ? 'match' : 'differ') : null,
-        });
+        };
+        setForm(loaded);
+        setInitialKey(bodyKey(requestBody(loaded, hasCodes)));
       })
       .catch((e) => alive && setLoadError(e.message || '처방 정보를 불러오지 못했어요.'));
     return () => { alive = false; };
@@ -98,6 +112,8 @@ export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) 
 
   const hasCodes = Boolean(form?.codes.codes.length);
   const codesDisease = form?.codes.names.join(', ') ?? '';
+  // 병명·기호 확인·증상 중 하나라도 처음과 다를 때만 저장할 수 있어요(되돌리면 다시 막혀요). 서버도 같으면 다시 만들지 않아요.
+  const changed = Boolean(form) && bodyKey(requestBody(form, hasCodes)) !== initialKey;
   const patch = (p) => setForm((f) => ({ ...f, ...p }));
   const changeDisease = ({ value, unknown }) => {
     // '잘 모르겠어요'를 고르면 처방전 기호도 확인하지 않은 것으로 돌려요(기호로 질환 안내가 남지 않게)
@@ -111,15 +127,11 @@ export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) 
   };
 
   const save = async () => {
-    if (busy || !form) return;
+    if (busy || !form || !changed) return;
     setBusy(true);
     setError('');
     try {
-      const response = await updateDiagnosis(prescriptionId, {
-        diagnosis_user_input: form.unknown ? null : cleanDiagnosis(form.disease) || null,
-        diagnosis_codes_checked: hasCodes ? form.codesAnswer === 'match' : null,
-        symptoms: cleanSymptoms(form.symptoms),
-      });
+      const response = await updateDiagnosis(prescriptionId, requestBody(form, hasCodes));
       setBusy(false);
       onSaved(response);
     } catch (e) {
@@ -164,7 +176,14 @@ export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) 
             <SymptomPicker value={form.symptoms} onChange={(symptoms) => patch({ symptoms })} />
             {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
             <div className="flex flex-col gap-2">
-              <Button className="w-full" onClick={save} disabled={busy} aria-busy={busy}>
+              {!changed && !busy && <p id="edit-diagnosis-unchanged" className="text-13 text-muted">바꾼 내용이 없어요. 병명·증상을 고치면 저장할 수 있어요.</p>}
+              <Button
+                className="w-full"
+                onClick={save}
+                disabled={busy || !changed}
+                aria-busy={busy}
+                aria-describedby={!changed && !busy ? 'edit-diagnosis-unchanged' : undefined}
+              >
                 {busy ? '저장하고 가이드를 다시 만드는 중… (10~20초)' : '저장하고 가이드 다시 만들기'}
               </Button>
               <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>취소</Button>

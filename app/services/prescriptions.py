@@ -487,6 +487,7 @@ class PrescriptionService:
         가이드가 이미 있으면 새 병명으로 바로 다시 만들어 같은 가이드 행을 고쳐 쓴다(이전 병명의 가이드가 남지 않게).
         LLM이 실패하면 새 병명으로 만든 기본 가이드가 저장되고, 가이드 만들기(`POST /guide`)를 다시 부르면 다시 시도한다.
         가이드를 만드는 중 예상 못 한 오류가 나면 병명도 바꾸지 않는다(502) — 병명과 가이드가 어긋나지 않게.
+        정리한 병명·기호 확인·증상이 지금 값과 같으면 아무것도 저장하지 않고 지금 처방·가이드를 그대로 돌려준다.
         금기·용량·약사 확인 같은 안전 문장은 LLM이 아니라 코드가 약 정보로 다시 붙이므로 새 가이드에도 그대로 있다.
         """
         p = await self._get(prescription_id, guardian_id)
@@ -498,10 +499,16 @@ class PrescriptionService:
             values["diagnosis_codes_checked"] = bool(request.diagnosis_codes_checked)
         if request.symptoms is not None:
             values["symptoms"] = diagnosis_input.clean_symptoms(request.symptoms) or None
+        before = diagnosis_key(p)
         for key, value in values.items():  # 새 값으로 가이드를 만들기 위해 행에만 먼저 넣는다 (저장은 아래에서)
             setattr(p, key, value)
 
-        guide = await self._save_diagnosis(p, values)
+        if diagnosis_key(p) == before:
+            # 정리한 값이 지금과 같으면(병명·기호 확인·증상 모두 그대로) 저장도 LLM 호출도 하지 않는다.
+            # 다시 만들면 LLM이 실패했을 때 멀쩡한 가이드가 기본 가이드로 바뀔 수 있다 (#227 리뷰). 가이드가 없으면 null.
+            guide = await self.repo.get_guide(p.id)
+        else:
+            guide = await self._save_diagnosis(p, values)
         meds = await self.repo.get_medications(p.id)
         return prescription_detail(p, meds, has_guide=guide is not None or await self.repo.has_guide(p.id)), (
             guide_response(guide) if guide else None

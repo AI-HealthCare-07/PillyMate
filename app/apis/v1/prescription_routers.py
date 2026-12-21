@@ -52,6 +52,7 @@ async def update_diagnosis(
     """확정한 처방의 병명·질병분류기호 확인·증상을 고친다 (주보호자만). 약·복용 일정·알림은 바꾸지 않는다.
 
     가이드가 있으면 새 병명으로 바로 다시 만든다(LLM 1회). LLM이 실패하면 새 병명으로 만든 기본 가이드가 저장된다.
+    병명·기호 확인·증상이 지금과 같으면 저장도 다시 만들기도 하지 않고 지금 값을 돌려준다.
     """
     detail, guide = await service.update_diagnosis(prescription_id, guardian.id, request)
     body = DiagnosisUpdateResponse(prescription=detail, guide=guide)

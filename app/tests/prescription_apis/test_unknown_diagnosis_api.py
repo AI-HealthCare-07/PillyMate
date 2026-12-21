@@ -19,6 +19,7 @@ from app.repositories.prescription_repository import PrescriptionRepository
 from app.scripts.seed_prescription import confirm_body_example
 from app.services.chat.bot import chat_context
 from app.services.prescriptions import PrescriptionService
+from app.tests.prescription_apis.test_fallback_guide_regenerate_api import ok_generate_guide
 from app.tests.prescription_apis.test_prescription_guide_apis import PrescriptionApiBase, offline_generate_guide
 
 GENERATE = "app.services.prescriptions.generate_guide"
@@ -211,6 +212,122 @@ class TestUnknownDiagnosis(PrescriptionApiBase):
                 f"/api/v1/prescriptions/{p.id}/diagnosis", json={"diagnosis_user_input": "장염"}, headers=other
             )
         assert res.status_code == status.HTTP_404_NOT_FOUND
+
+
+class TestUnchangedDiagnosisEdit(PrescriptionApiBase):
+    """병명·기호 확인·증상이 그대로인 저장은 LLM을 부르지 않고 지금 가이드를 그대로 돌려준다 (#227 리뷰).
+
+    다시 만들면 LLM이 실패했을 때 멀쩡한 정상 가이드가 기본 가이드로 덮일 수 있었다.
+    """
+
+    SEED_DX = "감기, 급성 기관지염"  # 시드 처방 확정 값 (기호 J00·J209 확인함, 증상 없음)
+
+    async def _confirmed(self, c: AsyncClient, email: str, guide: str | None) -> tuple[dict, Prescription]:
+        headers, p, meds = await self.prepare(c, email)
+        res = await c.put(f"/api/v1/prescriptions/{p.id}/confirm", json=confirm_body_example(meds), headers=headers)
+        assert res.status_code == status.HTTP_200_OK, res.text
+        if guide is not None:
+            make = ok_generate_guide if guide == "ok" else offline_generate_guide
+            with patch(GENERATE, make):
+                res = await c.post(f"/api/v1/prescriptions/{p.id}/guide", headers=headers)
+            assert res.status_code == status.HTTP_201_CREATED, res.text
+            assert res.json()["guide_content"]["status"] == guide
+        return headers, await Prescription.get(id=p.id)
+
+    async def _put_without_llm(self, c: AsyncClient, headers: dict, p: Prescription, body: dict) -> dict:
+        with patch(GENERATE, side_effect=AssertionError("바뀐 게 없으면 가이드를 다시 만들면 안 된다")) as gen:
+            res = await c.put(f"/api/v1/prescriptions/{p.id}/diagnosis", json=body, headers=headers)
+        assert res.status_code == status.HTTP_200_OK, (body, res.text)
+        assert gen.call_count == 0
+        return res.json()
+
+    # 같은 값을 모양만 다르게 보내도 정리하면 지금 값과 같다
+    SAME_BODIES = (
+        {"diagnosis_user_input": SEED_DX, "diagnosis_codes_checked": True, "symptoms": []},
+        {"diagnosis_user_input": f"  {SEED_DX} "},  # 기호 확인·증상을 보내지 않으면 그대로 둔다
+        {"diagnosis_user_input": SEED_DX, "symptoms": ["장염"]},  # 버튼에 없는 증상은 버려져 '없음'과 같다
+    )
+
+    async def test_unchanged_edit_keeps_ok_guide_without_llm(self) -> None:
+        async with client() as c:
+            headers, p = await self._confirmed(c, "same-dx-ok@example.com", guide="ok")
+            before = await Guide.get(prescription_id=p.id)
+            for body in self.SAME_BODIES:
+                data = await self._put_without_llm(c, headers, p, body)
+                assert data["guide"]["guide_id"] == before.id
+                assert data["guide"]["guide_content"] == before.guide_content
+                assert data["prescription"]["diagnosis_user_input"] == self.SEED_DX
+                assert data["prescription"]["has_guide"] is True
+        after = await Guide.get(prescription_id=p.id)
+        assert after.guide_content == before.guide_content and after.guide_content["status"] == "ok"
+        stored = await Prescription.get(id=p.id)
+        assert stored.updated_at == p.updated_at  # 처방 행도 저장하지 않았다
+        assert (stored.diagnosis_user_input, stored.diagnosis_codes_checked, stored.symptoms) == (
+            p.diagnosis_user_input,
+            p.diagnosis_codes_checked,
+            p.symptoms,
+        )
+
+    async def test_unchanged_edit_keeps_fallback_guide(self) -> None:
+        """기본 가이드도 그대로 둔다(다시 만들기는 가이드 만들기 API의 일이다)."""
+        async with client() as c:
+            headers, p = await self._confirmed(c, "same-dx-fallback@example.com", guide="fallback")
+            before = await Guide.get(prescription_id=p.id)
+            data = await self._put_without_llm(c, headers, p, self.SAME_BODIES[0])
+        assert data["guide"]["guide_content"]["status"] == "fallback"
+        assert (await Guide.get(prescription_id=p.id)).guide_content == before.guide_content
+        assert (await Prescription.get(id=p.id)).updated_at == p.updated_at
+
+    async def test_unchanged_edit_without_guide_makes_no_guide(self) -> None:
+        async with client() as c:
+            headers, p = await self._confirmed(c, "same-dx-noguide@example.com", guide=None)
+            data = await self._put_without_llm(c, headers, p, self.SAME_BODIES[0])
+        assert data["guide"] is None and data["prescription"]["has_guide"] is False
+        assert not await Guide.exists(prescription_id=p.id)
+        assert (await Prescription.get(id=p.id)).updated_at == p.updated_at
+
+    async def test_unknown_words_equal_saved_unknown(self) -> None:
+        """병명이 비어 있는 처방에 '잘 모르겠어요'를 보내도 정리하면 같은 값(NULL)이라 다시 만들지 않는다."""
+        async with client() as c:
+            headers, p, meds = await self.prepare(c, "same-unknown@example.com")
+            body = confirm_body_example(meds) | {"diagnosis_user_input": "", "diagnosis_codes_checked": False}
+            res = await c.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
+            assert res.status_code == status.HTTP_200_OK, res.text
+            with patch(GENERATE, ok_generate_guide):
+                assert (await c.post(f"/api/v1/prescriptions/{p.id}/guide", headers=headers)).status_code == 201
+            p = await Prescription.get(id=p.id)
+            for dx in ("잘 모르겠어요", "모름", "", None):
+                await self._put_without_llm(
+                    c, headers, p, {"diagnosis_user_input": dx, "diagnosis_codes_checked": False}
+                )
+        assert (await Guide.get(prescription_id=p.id)).guide_content["status"] == "ok"
+
+    async def test_each_changed_value_regenerates_once(self) -> None:
+        """병명만, 증상만, 기호 확인만 바꿔도 각각 한 번씩 다시 만든다."""
+        calls = {"n": 0}
+
+        def counting(*args: Any, **kwargs: Any) -> dict:
+            calls["n"] += 1
+            return ok_generate_guide(*args, **kwargs)
+
+        changes = (
+            ({"diagnosis_user_input": "중이염"}, ("중이염", True, None)),
+            ({"diagnosis_user_input": "중이염", "symptoms": ["열"]}, ("중이염", True, ["열"])),
+            ({"diagnosis_user_input": "중이염", "diagnosis_codes_checked": False}, ("중이염", False, ["열"])),
+        )
+        async with client() as c:
+            headers, p = await self._confirmed(c, "changed-dx@example.com", guide="ok")
+            guide_id = (await Guide.get(prescription_id=p.id)).id
+            for body, expected in changes:
+                before = calls["n"]
+                with patch(GENERATE, counting):
+                    res = await c.put(f"/api/v1/prescriptions/{p.id}/diagnosis", json=body, headers=headers)
+                assert res.status_code == status.HTTP_200_OK, res.text
+                assert calls["n"] == before + 1, body
+                assert res.json()["guide"]["guide_id"] == guide_id
+                stored = await Prescription.get(id=p.id)
+                assert (stored.diagnosis_user_input, stored.diagnosis_codes_checked, stored.symptoms) == expected
+        assert calls["n"] == 3
 
 
 class TestDiagnosisEditRaces(PrescriptionApiBase):
