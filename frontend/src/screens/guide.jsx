@@ -6,7 +6,7 @@ import { AppShell, Header } from '../components/ui/layout.jsx';
 import { PushPrimer } from '../components/ui/PushPrimer.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
-  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule,
+  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, FallbackGuideNotice, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule,
 } from '../components/rx/guide.jsx';
 import { createGuide } from '../api/prescriptionGuide.js';
 import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
@@ -24,8 +24,10 @@ import { BackLink } from './confirm.jsx';
 export function GuideScreen({ go, back, onTab }) {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseStatus, visitsOf } = useRecords();
+  const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseStatus, visitsOf, saveServerGuide } = useRecords();
   const [editingTimes, setEditingTimes] = useState(false);
+  // 기본 가이드 다시 만들기 — { state: 'idle'|'busy'|'still'|'error', error }
+  const [regen, setRegen] = useState({ state: 'idle', error: '' });
   // 가이드 탭에서 들어왔으면 뒤로 갈 때 가이드 탭으로 돌아가요.
   const fromGuides = state?.from === 'guides';
   // 그 밖에는 휴대폰·브라우저의 뒤로가기도 홈으로 보내요. 그대로 두면 처방 확인 화면으로 돌아가요.
@@ -48,6 +50,22 @@ export function GuideScreen({ go, back, onTab }) {
   const timeOf = (slot) => alarmTimeOf(guide.visitId, slot);
   const times = slots.map((slot) => hhmm(timeOf(slot)));
   const visitMeds = visitsOf(guide.childId).find((v) => v.id === guide.visitId)?.meds;
+  // 서버에 올린 처방(visitId 'rx{번호}')의 기본 가이드만 다시 만들 수 있어요.
+  const prescriptionId = Number(String(guide.visitId).match(/^rx(\d+)$/)?.[1]) || null;
+  const isFallback = guide.serverStatus === 'fallback' && !!prescriptionId;
+  // 같은 가이드 만들기 API를 다시 불러요. 서버는 저장된 가이드가 기본 가이드일 때만 새로 만들고(201),
+  // 또 기본 가이드가 나오면 저장된 것을 그대로 돌려줘요(200). 화면은 응답의 status로 판단해요.
+  const regenerate = async () => {
+    if (regen.state === 'busy') return;
+    setRegen({ state: 'busy', error: '' });
+    try {
+      const response = await createGuide(prescriptionId);
+      saveServerGuide(prescriptionId, response);
+      setRegen({ state: response?.guide_content?.status === 'fallback' ? 'still' : 'idle', error: '' });
+    } catch (error) {
+      setRegen({ state: 'error', error: error?.message ?? '' });
+    }
+  };
   const openGuides = () => {
     if (childId !== guide.childId) selectChild(guide.childId);
     go('guides');
@@ -89,7 +107,11 @@ export function GuideScreen({ go, back, onTab }) {
         </section>
       ) : null}
       {guide.howTo.length > 0 && <HowTo items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
-      <MedTips items={guide.medTips} />
+      <MedTips
+        items={guide.medTips}
+        groups={guide.medTipGroups}
+        hasTopical={guide.howTo.some((m) => m.route === '외용' || m.route === 'EXTERNAL')}
+      />
     </>
   );
   // 생활 안내 탭 — 서버가 나눈 칸별 카드(문장 그대로) → 나이별 주의
@@ -107,6 +129,7 @@ export function GuideScreen({ go, back, onTab }) {
         <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-12 xl:grid-cols-[minmax(0,1fr)_320px] xl:gap-16">
           <div className="flex w-full min-w-0 flex-col gap-6 lg:gap-8">
             {summary}
+            {isFallback && <FallbackGuideNotice state={regen.state} error={regen.error} onRetry={regenerate} />}
             <AllergyNotice text={guide.allergyNotice} />
             {hasLife ? (
               <GuideTabs
