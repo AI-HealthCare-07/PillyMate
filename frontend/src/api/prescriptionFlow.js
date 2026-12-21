@@ -12,8 +12,8 @@
  * 실패하면 ApiError를 던져요. error.status(HTTP 코드)와 error.message(화면에 보여 줄 한국어 문구)를 쓰면 돼요.
  */
 
-// 토큰 보관 위치는 기존 guide.jsx와 같게 맞췄어요. api/children.js와 다르면 그쪽에 맞춰 주세요.
-const TOKEN_KEY = 'access_token';
+import { TOKEN_KEY, handleUnauthorized } from './authSession.js';
+
 const BASE = '/api/v1';
 
 const GUIDE_TIMEOUT_MS = 90_000; // 서버 가이드 제한 60초 + 여유 (명세서: FE 90초 이상)
@@ -56,7 +56,8 @@ async function request(path, { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT
 
     const data = await res.json().catch(() => null);
     if (res.status === 401) {
-      sessionStorage.removeItem(TOKEN_KEY);
+      // 로그인 만료·잘못된 토큰이면 로그인 화면으로 보내요(다른 API 모듈과 같아요).
+      handleUnauthorized();
       throw new ApiError(401, '로그인이 만료됐어요. 다시 로그인해 주세요.');
     }
     if (!res.ok) throw new ApiError(res.status, messageOf(data, fallback ?? '요청에 실패했어요.'));
