@@ -3,6 +3,7 @@
 문장 내용은 바꾸지 않고, 어느 약 이야기인지만 붙는지 본다.
 """
 
+from app.services.guide.generator import CLASS_KO, load
 from app.services.guide.service import generate_guide
 from app.services.guide.view import build_med_tip_groups, build_med_tips, short_name, to_view
 from app.tests.guide.test_guide_view import CHILD, MEDS, PRESCRIPTION, no_llm
@@ -142,3 +143,11 @@ def test_every_header_names_only_the_drugs_of_its_sentences():
     for g in to_view(guide)["medTipGroups"]:
         for text in g["items"]:
             assert {short_name(n) for n in by_text[text]} == set(g["medicines"])
+
+
+def test_every_tip_class_has_a_group_label():
+    """DATA-REF-007에 새 약 계열을 더하면 CLASS_KO에도 이름이 있어야 한다.
+
+    없으면 그 계열 팁이 '그 밖에 챙길 것'으로 '모든 약' 아래에 묶인다(#223 철분제에서 확인)."""
+    classes = set(load("DATA-REF-007_med_tips.json")["classes"]) - {"common"}
+    assert classes <= set(CLASS_KO), sorted(classes - set(CLASS_KO))

@@ -785,6 +785,8 @@ CLASS_KO = {
     "cough_expectorant": "기침·가래약",
     "topical_steroid": "스테로이드 연고",
     "eye_drop": "안약",
+    # 아직 DATA-REF-007에 없는 계열이어도 미리 둔다(#223 철분제). 없으면 '챙길 것' 묶음이 '그 밖에 챙길 것'으로 맨 아래에 간다
+    "iron": "철분제",
 }
 
 
