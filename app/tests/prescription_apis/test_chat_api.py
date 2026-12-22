@@ -262,7 +262,7 @@ class TestChatApi(PrescriptionApiBase):
         dur_api.clear_cache()
         child = SimpleNamespace(id=987654, birth_date=kst_today().replace(year=kst_today().year - 4, day=1))
         rows = [HomeMedication(name="비판텐연고", item_seq="200510975", started_on=kst_today())]
-        clean = SimpleNamespace(interactions=[], unchecked=[], dur_checked=False)
+        clean = SimpleNamespace(interactions=[], unchecked=[], dur_checked=True)
         rx = [{"name": "세토펜현탁액", "ingredients": ["아세트아미노펜"]}, {"name": "모르는약", "ingredients": []}]
         for compared, expected in ((rx, "겹치는 성분을 찾지 못함"), (rx[1:], "비교하지 못함")):
             with (
@@ -272,4 +272,6 @@ class TestChatApi(PrescriptionApiBase):
                 got = await chat_service.home_medication_context(child, rows)
             assert got["same_ingredient_check"]["result"] == expected
             assert got["same_ingredient_check"]["compared_with"] == [m for m in compared if m["ingredients"]]
+            # 비교하지 못했으면 DUR도 조회하지 않은 것이라 '확인함'으로 넘기지 않는다 (#241 리뷰)
+            assert got["dur_checked"] is (expected != "비교하지 못함")
             assert got["medications"][0]["ingredients"] == ["덱스판테놀"]

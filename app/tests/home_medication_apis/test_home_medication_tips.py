@@ -6,7 +6,7 @@ from tortoise.contrib.test import TestCase
 
 from app.services.guide.generator import load
 from app.services.guide.rx_tips import nums
-from app.services.home_medication_tips import home_medication_tips
+from app.services.home_medication_tips import _route, home_medication_tips
 from app.tests.home_medication_apis.test_home_medication_api import login, make_child, make_ready_child, path, send
 
 COLDAEWON, BEPANTHEN = "201702784", "200510975"
@@ -38,6 +38,39 @@ def test_bepanthen_uses_its_own_permit_sentences_only():
 def test_other_products_fall_back_to_the_leaflet(name: str):
     found = home_medication_tips(name, None, AGE_5)
     assert found.tips == [] and not found.has_ingredient_tips
+
+
+@pytest.mark.parametrize("name", ["풀미코트레스퓰분무용현탁액", "벤토린네뷸", "박스터세보플루란흡입액"])
+def test_inhaled_medicine_gets_no_liquid_tips(name: str):
+    """'현탁액'이어도 들이마시는 약이면 계량컵·시럽 문장이 나가지 않는다 (#241 리뷰)."""
+    assert _route(name) == "inhaled" and not any("계량컵" in t or "시럽" in t for t in texts(name))
+
+
+def test_oral_gel_products_keep_oral_tips():
+    """이름에 '겔'이 든 먹는 약을 바르는 약으로 보지 않는다 (#241 리뷰)."""
+    advil = home_medication_tips("애드빌리퀴겔연질캡슐", None, AGE_5)
+    assert advil.has_ingredient_tips and any("해열제" in t.text for t in advil.tips)
+    for name in ("알마겔현탁액", "포타겔현탁액"):
+        assert any("계량컵" in t for t in texts(name)), name
+
+
+@pytest.mark.parametrize(
+    ("name", "route"),
+    [
+        ("겔포스더블액션정", "oral"),
+        ("애드빌리퀴겔연질캡슐", "oral"),
+        ("콜대원키즈펜시럽", "oral"),
+        ("스피리바흡입용캡슐", "inhaled"),
+        ("나조넥스나잘스프레이", "other"),
+        ("나리스타점비액", "other"),
+        ("한국노바티스시프로바이점이현탁액", "other"),
+        ("엘라좁점안현탁액", "eye"),
+        ("비판텐연고", "skin"),
+        ("경남피록시캄겔", "skin"),
+    ],
+)
+def test_route_by_product_name(name: str, route: str):
+    assert _route(name) == route
 
 
 def test_sentences_only_for_prescriptions_are_left_out():

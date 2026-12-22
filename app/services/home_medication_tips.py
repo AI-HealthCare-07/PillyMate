@@ -9,9 +9,11 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.services.guide.drug_reference import site_of
 from app.services.guide.dur_combination import permit_items
 from app.services.guide.generator import age_band, for_teen_guide, ingredient_classes, load, usable
 from app.services.guide.merge import ingredient_of
@@ -19,7 +21,12 @@ from app.services.guide.rx_tips import nums
 from app.services.guide.service import ENGLISH_KEY_BY_PERMIT_INGREDIENT
 
 # 같은 성분이라도 바르는 약에 '먹이세요' 문장이, 먹는 약에 '바르세요' 문장이 붙지 않게 제품 이름의 제형 낱말로 가른다
-EYE_WORDS = ("점안", "안연고")
+EYE_WORDS = ("점안", "안연고", "안겔")
+# 들이마시는 약. '풀미코트레스퓰분무용현탁액'은 '현탁액'이어도 먹는 물약이 아니고, '흡입용캡슐'도 먹는 캡슐이 아니다 (#241 리뷰)
+INHALED = re.compile(r"분무용|흡입|네뷸|레스퓰|레스풀|할러|헬러|디스커스|엘립타|에어로[솔졸]")
+# 먹는 제형. '애드빌리퀴겔연질캡슐'·'알마겔현탁액'·'겔포스더블액션정'의 '겔'을 바르는 약으로 보지 않게 먼저 본다 (#241 리뷰)
+ORAL_FORM = re.compile(r"캡슐|시럽|현탁액|내복|경구|과립|세립|정(?=$|[\s\d.])")
+NOT_ORAL = re.compile(r"외용|(?<![연경])질(?:정|캡슐|연질|좌)|관장|직장|가글")
 SKIN_WORDS = ("연고", "크림", "로션", "겔", "외용", "파스", "카타플라스마", "플라스타", "패취", "첩부", "스프레이")
 LIQUID_WORDS = ("시럽", "현탁액", "내복액", "세립시럽")
 CLASS_ROUTE = {"topical_steroid": "skin", "eye_drop": "eye"}  # 나머지 계열은 먹는 약
@@ -40,8 +47,15 @@ class HomeMedicationTips:
 
 
 def _route(product: str) -> str:
+    """제품 이름으로 정한 쓰는 곳: eye·inhaled·other(귀·코)·oral·skin."""
     if any(w in product for w in EYE_WORDS):
         return "eye"
+    if INHALED.search(product):
+        return "inhaled"
+    if site_of(product) in ("귀", "코"):  # 코 스프레이에 바르는 스테로이드 문장이, 귀약에 먹는 약 문장이 붙지 않게
+        return "other"
+    if ORAL_FORM.search(product) and not NOT_ORAL.search(product):
+        return "oral"
     return "skin" if any(w in product for w in SKIN_WORDS) else "oral"
 
 

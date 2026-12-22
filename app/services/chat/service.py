@@ -63,12 +63,17 @@ async def home_medication_context(child: Child, rows: list[HomeMedication]) -> d
                 "cautions": [t.text for t in tips.tips],
             }
         )
+    # 집 약과 오늘 먹는 처방 약을 정말로 비교했는지. 비교할 짝이 없으면 DUR도 조회하지 않는다 (#241 리뷰)
+    unknown = {m.home_medication_id for m in found.unchecked if m.source == "home"}
+    did_compare = bool(compared) and any(
+        m["ingredients"] and r.id not in unknown for r, m in zip(rows, medications, strict=True)
+    )
     overlap = any(
         x.kind == SAME_INGREDIENT and {"home", "prescription"} == {x.a.source, x.b.source} for x in found.interactions
     )
     if overlap:
         same_ingredient = "겹치는 성분이 있음"
-    elif compared and any(m["ingredients"] for m in medications):
+    elif did_compare:
         same_ingredient = "겹치는 성분을 찾지 못함"
     else:  # 오늘 먹는 처방이 없거나 성분을 알 수 없는 약뿐
         same_ingredient = "비교하지 못함"
@@ -88,7 +93,7 @@ async def home_medication_context(child: Child, rows: list[HomeMedication]) -> d
             if "home" in (x.a.source, x.b.source)
         ],
         "unchecked": [m.name for m in found.unchecked],
-        "dur_checked": found.dur_checked,
+        "dur_checked": found.dur_checked and did_compare,
     }
 
 

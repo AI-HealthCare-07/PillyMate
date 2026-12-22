@@ -85,7 +85,8 @@ export function GuideHomeMeds({ childId, prescriptionId, onEdit }) {
   if (failed) return <p className="text-14 text-muted">집에서 함께 쓰는 약을 불러오지 못했어요. 홈에서 확인해 주세요.</p>;
   if (!meds.length) return null;
   const { state, result } = check;
-  const clear = state === 'done' && result.dur_checked && !result.interactions.length && !result.unchecked.length;
+  // 비교할 약이 둘은 있어야 '찾지 못했어요'라고 말해요(견줄 약이 없으면 서버는 DUR을 조회하지 않아요).
+  const clear = state === 'done' && result.dur_checked && result.checked_count > 1 && !result.interactions.length && !result.unchecked.length;
   return (
     <section className="flex flex-col gap-3" aria-labelledby="guide-home-meds">
       <div className="flex items-center justify-between gap-3">
