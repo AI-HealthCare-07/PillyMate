@@ -68,6 +68,9 @@ class RegisteredMedication(BaseModel):
     pill_bag_checked: bool = False
     pill_bag_filled: list[str] = []
     pill_bag_mismatches: list[str] = []
+    # 이 약을 먹이는 때 (아침·점심·저녁·자기 전). 복약 알림·복약 체크·투약의뢰서와 같은 규칙
+    # (medication_alarms.scheduled_slots)이고, 화면의 복약 달력·홈도 이 값을 그대로 쓴다. 정해진 때가 없는 약(필요시 등)은 [].
+    slots: list[str] = []
 
 
 class PrescriptionRegistrationResponse(BaseModel):
@@ -84,6 +87,7 @@ class PrescriptionRegistrationResponse(BaseModel):
     diagnosis_codes_checked: bool  # 보호자가 확정 때 기호가 맞다고 확인했는지
     diagnosis_user_input: str | None
     symptom_notes: str | None
+    symptoms: list[str] = []  # 보호자가 고른 증상 버튼 값 (diagnosis_input.SYMPTOM_CHOICES 순서)
     image_url: str | None
     has_guide: bool
     created_at: datetime

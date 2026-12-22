@@ -59,7 +59,7 @@ from app.services.guide.allergy_label_rules import (
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
-from app.services.guide.kdca_home_care import kdca_home_care_template
+from app.services.guide.kdca_home_care import kdca_home_care_template, kdca_symptom_template
 from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
@@ -302,6 +302,8 @@ def build_context(
         },
         "diagnosis_label_from_guardian": prescription["diagnosis_user_input"],
         "symptom_notes": prescription.get("symptom_notes"),
+        # 보호자가 고른 증상 버튼 값. 병명이 없어도 증상으로 병을 짐작하지 않는다(프롬프트 규칙 그대로)
+        "symptoms_picked_by_guardian": prescription.get("symptoms") or [],
         "medications": meds,
         "home_care_candidates": items,
     }
@@ -785,6 +787,8 @@ CLASS_KO = {
     "cough_expectorant": "기침·가래약",
     "topical_steroid": "스테로이드 연고",
     "eye_drop": "안약",
+    # 아직 DATA-REF-007에 없는 계열이어도 미리 둔다(#223 철분제). 없으면 '챙길 것' 묶음이 '그 밖에 챙길 것'으로 맨 아래에 간다
+    "iron": "철분제",
 }
 
 
@@ -980,7 +984,9 @@ def assemble(  # noqa: C901
     for mid, why in allergy_flags(child.get("allergies") or [], medications).items():
         rule_flags[mid] = "; ".join(r for r in (why, rule_flags.get(mid)) if r)
     age_m = child["age_months"]
-    symptoms = (prescription.get("symptom_notes") or "").strip()
+    # 증상 버튼 값 + 특이사항 글. 관리 포인트 순서·생성 근거에만 쓰고 병을 짐작하지 않는다
+    symptom_picks = list(prescription.get("symptoms") or [])
+    symptoms = ", ".join([*symptom_picks, *filter(None, [(prescription.get("symptom_notes") or "").strip()])])
     used: dict[str, set] = {}  # 출처 id → 어디에 쓰였는지
     review_count = 0
 
@@ -993,6 +999,8 @@ def assemble(  # noqa: C901
     by_id = {x.medication_id: x for x in (llm.medications if llm else [])}
     meds_out: list[dict] = []
     med_classes: dict[str, list[str]] = {}
+    class_med_names: dict[str, list[str]] = {}
+    class_as_needed_names: dict[str, list[str]] = {}  # 계열별 필요할 때 먹는 약 이름 (하루 최대 횟수 팁 묶음용)
     rx_interval: dict[str, bool] = {}  # 약 계열 → 그 계열 약 모두 처방 용법에 간격이 있는지
     rx_as_needed: dict[str, bool] = {}  # 약 계열 → 그 계열 약 중 필요할 때 먹는 처방이 있는지
     for m in medications:
@@ -1033,6 +1041,9 @@ def assemble(  # noqa: C901
         has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))
         for cls in ingredient_classes(m.get("ingredient"), tips["ingredient_to_class"]):
             med_classes.setdefault(cls, []).append(_short(m["name"], 12))
+            class_med_names.setdefault(cls, []).append(m["name"])  # 함께 챙길 것 묶음용 원래 이름(화면이 줄인다)
+            if m.get("as_needed"):
+                class_as_needed_names.setdefault(cls, []).append(m["name"])
             rx_interval[cls] = rx_interval.get(cls, True) and has_gap
             rx_as_needed[cls] = rx_as_needed.get(cls, False) or bool(m.get("as_needed"))
         if m.get("has_pharmacy_info"):
@@ -1041,16 +1052,24 @@ def assemble(  # noqa: C901
     # ---------- 이번 약과 함께 챙길 것 (약 이야기는 모두 여기로: 복약/생활 경계)
     with_med, seen = [], set()
 
-    def add_tip(item: dict, src_purpose: str = "약 계열 팁") -> None:
+    def add_tip(item: dict, src_purpose: str = "약 계열 팁", medicines: list[str] | None = None) -> None:
+        """medicines: 이 팁이 해당하는 이번 처방 약 이름(계열·제형 팁). 화면이 '어느 약 이야기인지' 묶어 보인다 (웹 검증 A7)."""
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
 
-        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만
+        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만.
+        # 이미 넣은 문장이면 해당 약 이름만 더한다.
         if item["id"] in seen or item["text"] in seen:
+            for t in with_med:
+                if medicines and t["text"] == item["text"] and "medicines" in t:
+                    t["medicines"] = list(dict.fromkeys([*t["medicines"], *medicines]))
             return
         if usable(item, age_m):
             seen.update((item["id"], item["text"]))
-            with_med.append({"template_item_id": item["id"], "text": item["text"]})
+            tip = {"template_item_id": item["id"], "text": item["text"]}
+            if medicines:
+                tip["medicines"] = list(dict.fromkeys(medicines))
+            with_med.append(tip)
             use(item["source"], src_purpose, item.get("needs_review", False))
 
     for cls in med_classes:
@@ -1060,10 +1079,14 @@ def assemble(  # noqa: C901
             # 정해진 처방은 복용법 칸의 처방 숫자를 따른다.
             if item.get("only_as_needed") and not rx_as_needed.get(cls):
                 continue
-            add_tip(item)
-    if any(m.get("dosage_form") in FORM_IS_LIQUID for m in medications):
+            # 같은 계열에 정해진 횟수로 먹는 약이 함께 있어도, 하루 최대 횟수 문장에는 필요할 때 먹는 약 이름만 붙인다
+            # (타이레놀 하루 3번 + 세토펜 열날 때 → '하루 5회'가 타이레놀에도 해당하는 것처럼 보이지 않게, #222 리뷰).
+            names = class_as_needed_names[cls] if item.get("only_as_needed") else class_med_names[cls]
+            add_tip(item, medicines=names)
+    liquid_meds = [m["name"] for m in medications if m.get("dosage_form") in FORM_IS_LIQUID]
+    if liquid_meds:
         for item in tips["dosage_form_tips"]["liquid"]:
-            add_tip(item)
+            add_tip(item, medicines=liquid_meds)
     for item in tips["classes"]["common"]:
         add_tip(item)
 
@@ -1225,7 +1248,8 @@ def assemble(  # noqa: C901
         },
         "diagnosis_label": prescription["diagnosis_user_input"],
         "disease_group": disease_group,
-        "symptom_notes": symptoms or None,
+        "symptom_notes": (prescription.get("symptom_notes") or "").strip() or None,
+        "symptoms": symptom_picks,
         "summary": llm.summary
         if llm
         else f"{age_text(age_m)} 아이의 오늘 처방 약 {len(medications)}가지와 집에서 챙길 것을 정리했어요.",
@@ -1364,10 +1388,23 @@ def generate(
         for g in (disease_groups or [disease_group])
         if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
     ]
+    # 생활 안내 범위 (화면 lifeScope): 병명·확인한 기호가 있는지, 그에 맞는 자료가 있는지 (2026-12-21)
+    has_diagnosis = bool(
+        (prescription.get("diagnosis_user_input") or "").strip() or prescription.get("diagnosis_extracted")
+    )
     if not active_groups:
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
-        tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
+        tpl = kdca_home_care_template(prescription, child["age_months"])
+        if tpl is None and not has_diagnosis:
+            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·변비)만. 증상으로 병을 짐작하지 않는다
+            tpl = kdca_symptom_template(prescription.get("symptoms"), child["age_months"])
+        if has_diagnosis:
+            life_scope = "disease" if tpl else "no_data"
+        else:
+            life_scope = "symptom" if tpl else "unknown"
+        tpl = tpl or {"template_id": "none", "sections": []}
     else:
+        life_scope = "disease"
         disease_group = active_groups[0]
         tpl = merge_home_care_templates(active_groups, prescription)
         for name in addons:
@@ -1390,7 +1427,7 @@ def generate(
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
         if str(tpl.get("template_id") or "").startswith("KDCA-"):
             tpl = {"template_id": "none", "sections": []}
-    return assemble(
+    guide = assemble(
         child,
         prescription,
         medications,
@@ -1402,3 +1439,7 @@ def generate(
         llm_label,
         disease_groups=active_groups or None,
     )
+    # disease: 질환 템플릿·질병관리청 병 문서 / no_data: 병명은 있으나 맞는 자료 없음 / symptom: 병명 없이 증상 문서만 /
+    # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용을 뺐어도 범위는 그대로 둔다(다시 만들면 채워짐)
+    guide["life_scope"] = life_scope
+    return guide

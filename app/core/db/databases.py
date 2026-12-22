@@ -15,6 +15,7 @@ TORTOISE_APP_MODELS = [
     "app.models.medication_alarms",
     "app.models.medication_dose_logs",
     "app.models.medication_as_needed_logs",
+    "app.models.home_medications",
     "app.models.child_shares",
     "app.models.child_consents",
     "app.models.medication_requests",
@@ -22,6 +23,7 @@ TORTOISE_APP_MODELS = [
     "app.models.guardian_consents",
     "app.models.temporary_shares",
     "app.models.social_accounts",
+    "app.models.health_records",
 ]
 
 TORTOISE_ORM = {

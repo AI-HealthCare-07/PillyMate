@@ -6,15 +6,7 @@ import { DayDoseNotices, byCourse } from '../../screens/doseSlots.jsx';
 import { useDayPopoverPosition } from './useDayPopoverPosition.js';
 import { EfficacyBadge } from '../rx/EfficacyBadge.jsx';
 import { givenSummary } from '../rx/givenSummary.js';
-
-const STATUS_SUMMARY = {
-  done: '다 먹였어요',
-  partial: '일부 빼먹었어요',
-  inprogress: '일부 먹였어요',
-  missed: '못 먹였어요',
-  upcoming: '먹일 예정',
-  unknown: '기록 없음',
-};
+import { careVerb, dayStatusWords } from '../rx/careVerb.js';
 
 const KST_DATE_FMT = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Seoul',
@@ -55,16 +47,17 @@ function checkedWhen(d, date) {
   return checked.key === date ? formatCheckedTime(d.checkedAt) : `${checked.month}월 ${checked.day}일에 체크`;
 }
 
-/** 안 먹인 약의 상태. 먹인 약은 약마다 적지 않고 묶음 아래 한 줄(givenSummary)로 적어요. */
+/** 안 먹인 약의 상태. 먹인 약은 약마다 적지 않고 묶음 아래 한 줄(givenSummary)로 적어요. 말은 약 종류에 맞춰요(바르는 약 '안 발랐어요'). */
 function doseStatusInfo(d, { date, today, status }) {
   if (d.given) return null;
+  const v = careVerb([d]);
   if (date >= today) {
     // 그날 전체가 '먹일 예정'이면 머리 줄에 이미 나오므로 약마다 되풀이하지 않아요.
     if (status === 'upcoming') return null;
-    return { text: '먹일 예정', tone: 'text-muted' };
+    return { text: `${v.will} 예정`, tone: 'text-muted' };
   }
   if (!d.recorded) return { text: '기록 없음', tone: 'text-faint' };
-  return { text: '안 먹였어요', tone: 'text-danger' };
+  return { text: v.notYet.replace('아직 ', ''), tone: 'text-danger' };
 }
 
 /**
@@ -154,10 +147,10 @@ export function DayRecordPopover({
         type="button"
         disabled={Boolean(busyKey)}
         onClick={() => handleToggle(groupKey, group)}
-        aria-label={`${labelPrefix} ${group.done ? '체크 취소' : '먹였어요로 바꾸기'}`}
+        aria-label={`${labelPrefix} ${group.done ? '체크 취소' : `${careVerb(group.doses).done}로 바꾸기`}`}
         className="relative -my-1 inline-flex h-9 min-w-11 shrink-0 items-center justify-center rounded-pill border border-line bg-surface px-3 text-13 font-semibold text-brand transition-colors before:absolute before:-inset-y-[5px] before:inset-x-0 before:content-[''] hover:bg-brand-soft disabled:opacity-50"
       >
-        {busy ? '저장 중…' : group.done ? '체크 취소' : '먹였어요로 바꾸기'}
+        {busy ? '저장 중…' : group.done ? '체크 취소' : `${careVerb(group.doses).done}로 바꾸기`}
       </button>
     );
   };
@@ -166,6 +159,7 @@ export function DayRecordPopover({
     const given = givenSummary(
       list.filter((d) => d.given).map((d) => ({ at: d.checkedAt, who: d.checkedByLabel, when: checkedWhen(d, date) || undefined })),
       list.length,
+      { done: careVerb(list.filter((d) => d.given)).done },
     );
     return (
     <>
@@ -230,7 +224,7 @@ export function DayRecordPopover({
               {status !== 'none' && (
                 <p className="flex items-center gap-1.5 text-13 text-muted">
                   <span className={`size-2 shrink-0 rounded-full ${dotClass}`} aria-hidden />
-                  <span>{STATUS_SUMMARY[status]}</span>
+                  <span>{dayStatusWords(doses)[status]}</span>
                 </p>
               )}
             </div>

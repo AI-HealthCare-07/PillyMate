@@ -81,11 +81,10 @@ class TestPrescriptionImageCleanup(PhotoTestBase):
             headers, p, meds = await self.prepare(c, "img-fail@example.com")
             key, path = await self.with_photo(p)
             with patch(DELETE, self.storage.delete_image):
-                missing = await c.put(
-                    f"/api/v1/prescriptions/{p.id}/confirm",
-                    json=confirm_body_example(meds) | {"diagnosis_user_input": " "},
-                    headers=headers,
-                )
+                # 병명은 필수가 아니라서(2026-12-21) 약 이름을 비워 400을 낸다
+                no_name = confirm_body_example(meds)
+                no_name["medications"] = [{**no_name["medications"][0], "name": " "}, *no_name["medications"][1:]]
+                missing = await c.put(f"/api/v1/prescriptions/{p.id}/confirm", json=no_name, headers=headers)
                 empty = await c.put(
                     f"/api/v1/prescriptions/{p.id}/confirm",
                     json=confirm_body_example(meds) | {"medications": []},
