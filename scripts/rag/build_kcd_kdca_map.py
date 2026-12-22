@@ -26,9 +26,12 @@
         (아토피결막염 → 「유행각결막염」)
      ② 아이에게 맞는가: 제목의 '(성인)'·'(소아)', 같은 병의 소아 문서가 따로 있는가,
         요약문·정의·개요·대상별 맞춤 정보·역학 및 통계의 아이 언급 ('원인' 목록 속 '유아'는 세지 않는다)
-        아이 언급이 없으면 나이 근거가 없으므로 쓰지 않는다 (12-11: 전에는 그 병 하나만 다루는 문서면 썼다)
-     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 나갈 문장 수.
-        만 5세는 문장을 세려고 정한 예시 나이다 (그 나이에 맞는다는 근거가 아니다. 나이 근거는 ②)
+        아이 언급이 없어도 소아 다빈도 순위표에 0~9세 환자가 있는 코드면 '문장 검토'로 넘긴다 (12-21).
+        뇌전증·화상처럼 아이도 걸리는 병의 일반 문서를 다 버리지 않으려는 것이다. 대신 사람이 만 1·5·12세에
+        나갈 문장을 하나씩 보고 성인 이야기(술·시술·임신 등)는 focus.exclude로 뺀다. 같은 병의 소아 문서가
+        있으면 그 문서를 쓴다 (12-11에는 아이 언급이 없으면 버렸다: K29 위염의 PPI·술 문장)
+     ③ 집에서 할 일이 있는가: 가이드와 같은 거르기(kdca_home_care.doc_items)로 만 1·5·12세에 나갈 문장 수.
+        이 나이들은 문장을 보려고 정한 예시 나이다 (그 나이에 맞는다는 근거가 아니다. 나이 근거는 ②)
      ④ 범위·나이: 제목에 다른 병이 같이 있으면 broader(그 병 문장만). 병명이 제목 괄호·본문에만 있고
         원문에 'N개월~M세 어린이에게 주로' 같은 말이 있으면 conditional(만 M세 이하)
   → 사람은 판정을 새로 하지 않는다. 검수 시트의 근거가 판정과 맞는지 확인하고 연결표의 status를 done으로 바꾼다.
@@ -94,7 +97,8 @@ AGE_RANGE = re.compile(
     r"(?:\d+\s*(?:개월|세)?\s*[~∼-]\s*)?(\d+)\s*세\s*(?:이하|미만|사이)?\s*(?:의\s*)?(?:어린이|소아|아이|영유아)[^.]{0,15}(?:주로|흔)"
 )
 CHILD_MAX_AGE = 12  # 이보다 큰 나이 조건은 아이 모두에게 맞으니 조건으로 두지 않는다
-CHECK_AGE_MONTHS = 60  # ③ 나갈 문장은 만 5세 기준으로 센다
+CHECK_AGE_MONTHS = (12, 60, 144)  # ③ 나갈 문장은 만 1·5·12세에 나가는 것을 모두 본다
+RANKING_PATH = ROOT / "app/data/pediatric_disease_ranking_2025.csv"
 
 
 # ── 공식 자료 받기 ─────────────────────────────────────────────
@@ -309,7 +313,7 @@ class DocReview:
     focus_word: str = ""  # 넣을 말: 원문이 띄어 쓴 경우에도 맞게 hit_word의 가장 짧은 머리말 ('알레르기비염' → '비염')
     uncovered: list[str] = field(default_factory=list)  # 제목에 같이 있는 다른 병
     max_age: int | None = None
-    lines: list[str] = field(default_factory=list)  # 만 5세 보호자에게 나갈 문장
+    lines: list[str] = field(default_factory=list)  # 만 1·5·12세 보호자에게 나갈 문장 (중복 없이)
 
 
 @dataclass
@@ -474,9 +478,39 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
     elif child_line:
         r.checks.append(Check(q, "예 (본문에 아이 언급)", f"{child_line[0]}: {child_line[1]}"))
     else:
-        # 아이 언급이 없으면 나이 근거가 없다. 성인 치료 문장(치주 시술 등)이 아이 보호자에게 나갈 수 있어 쓰지 않는다
-        return _no(r, q, f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·청소년·아이 언급이 없어요 (나이 근거 없음)")
+        # 아이 언급이 없으면 순위표의 0~9세 환자 수를 나이 근거로 쓴다. 성인 문장(치주 시술 등)이 섞일 수 있어
+        # 사람이 나갈 문장을 하나씩 본다
+        kids = child_patients(code)
+        no_mention = f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·청소년·아이 언급이 없어요"
+        if not kids:
+            return _no(r, q, f"{no_mention}. 소아 다빈도 순위표에도 0~9세 환자가 없어요 (나이 근거 없음)")
+        r.checks.append(
+            Check(q, "문장 검토 (아이 언급 없음)", f"{no_mention}. 소아 다빈도 순위표 {kids[0]}: 0~9세 {kids[1]:,}명")
+        )
     return True
+
+
+def child_patients(code: str, path: Path = RANKING_PATH) -> tuple[str, int] | None:
+    """소아 다빈도 순위표에서 (그 코드 또는 위 코드, 0~9세 환자 수). 없거나 0명이면 None."""
+    table = _ranking(path)
+    for c in (code, code[:4], code[:3]):
+        if table.get(c):
+            return c, table[c]
+    return None
+
+
+_RANKING: dict[Path, dict[str, int]] = {}
+
+
+def _ranking(path: Path) -> dict[str, int]:
+    if path not in _RANKING:
+        import csv
+
+        with path.open(encoding="utf-8") as f:
+            _RANKING[path] = {
+                row["코드"]: int(row["0~9세_환자수"] or 0) for row in csv.DictReader(f) if row.get("코드")
+            }
+    return _RANKING[path]
 
 
 def _scope(r: DocReview, cover_words: set[str], sections: list[dict]) -> None:
@@ -499,13 +533,14 @@ def _scope(r: DocReview, cover_words: set[str], sections: list[dict]) -> None:
 
 
 def _home_lines(r: DocReview, code: str, body: dict) -> bool:
-    """③ 집에서 할 일: 가이드와 같은 거르기로 만 5세 보호자에게 나갈 문장."""
+    """③ 집에서 할 일: 가이드와 같은 거르기로 만 1·5·12세 보호자에게 나갈 문장 (중복 없이 모은다)."""
     q = "③ 집에서 할 일이 있나요?"
     include = (r.focus_word,) if r.uncovered or r.level == 1 else ()  # 넓은 문서는 그 병이 든 문장만
     focus = KdcaDoc(code=code, sn=r.sn, match="", include=include, exclude=tuple(r.uncovered))
-    r.lines = [item["text"] for _, _, item in doc_items(focus, body, CHECK_AGE_MONTHS)]
+    lines = [item["text"] for months in CHECK_AGE_MONTHS for _, _, item in doc_items(focus, body, months)]
+    r.lines = list(dict.fromkeys(lines))
     if not r.lines:
-        return _no(r, q, "만 5세 보호자에게 나갈 문장이 없어요 (생활 안내 절이 없거나 모두 약·수술·성인 이야기)")
+        return _no(r, q, "만 1·5·12세 보호자에게 나갈 문장이 없어요 (생활 안내 절이 없거나 모두 약·수술·성인 이야기)")
     used = [s["name"] for s in body.get("sections") or [] if any(line in s["text"] for line in r.lines)]
     r.checks.append(Check(q, f"예 (문장 {len(r.lines)}개)", "절: " + ", ".join(dict.fromkeys(used))))
     return True
@@ -602,7 +637,7 @@ def sheet(drafts: list[Draft]) -> str:
             out += [f"문서: [{d.chosen.sn} {d.chosen.title}]({KDCA_VIEW_URL.format(sn=d.chosen.sn)})", ""]
             out += ["| 질문 | 답 | 근거 (공식 자료 원문) |", "|---|---|---|"]
             out += [f"| {c.question} | {c.answer} | {c.evidence.replace('|', '/')} |" for c in d.chosen.checks]
-            out += ["", f"나갈 문장 {len(d.chosen.lines)}개 (예시 나이 만 5세로 거른 것. 나이 근거는 ②):", ""]
+            out += ["", f"나갈 문장 {len(d.chosen.lines)}개 (예시 나이 만 1·5·12세로 거른 것. 나이 근거는 ②):", ""]
             out += [f"- {line}" for line in d.chosen.lines]
             out += [""]
         rejected = [r for r in d.reviews if r.reject]

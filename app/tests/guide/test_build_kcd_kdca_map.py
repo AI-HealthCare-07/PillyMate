@@ -97,7 +97,7 @@ def test_child_doc_beats_general_doc_of_same_disease():
     d = b.judge("J18", "폐렴", "폐렴", [(1, "폐렴"), (2, "폐렴(소아)")], bodies)
 
     assert d.entry["docs"] == [{"sn": 2}]
-    assert "아이 언급이 없어요" in next(r for r in d.reviews if r.sn == 1).reject
+    assert "소아 문서가 따로 있어요" in next(r for r in d.reviews if r.sn == 1).reject
 
 
 def test_name_only_in_title_parenthesis_with_age_sentence_is_conditional():
@@ -119,23 +119,37 @@ def test_age_sentence_is_ignored_when_name_is_the_title():
     assert (d.entry["match"], d.entry["docs"]) == ("exact", [{"sn": 1}])
 
 
-def test_symptom_code_without_child_mention_is_none():
-    bodies = {"1081": body("복통", 개요="복통은 배가 아픈 것을 말합니다.", 자가_관리=HOME)}
-    d = b.judge("R10", "복통", "복부 및 골반 통증", [(1081, "복통")], bodies)
-
-    assert d.entry == {"code": "R10", "docs": [], "match": "none", "status": "todo"}
-    assert "아이 언급이 없어요" in d.reviews[0].reject
-
-
-def test_doc_without_child_mention_is_rejected():
-    """아이 언급이 없으면 나이 근거가 없어 쓰지 않는다 (12-11. 전에는 그 병 하나만 다루면 썼다).
-
-    「잇몸병(치주질환)」은 아이 이야기 없이 성인 치주 시술 문장 14개가 만 5세 보호자 몫으로 나갔다."""
+def test_doc_without_child_mention_and_no_child_patients_is_rejected(monkeypatch):
+    """아이 언급도 없고 소아 다빈도 순위표에 0~9세 환자도 없으면 나이 근거가 없어 쓰지 않는다."""
+    monkeypatch.setattr(b, "child_patients", lambda code: None)
     bodies = {"5716": body("잇몸병(치주질환)", 자가_관리=HOME)}
     d = b.judge("K05", "", "치은염 및 치주질환", [(5716, "잇몸병(치주질환)")], bodies)
 
     assert d.entry == {"code": "K05", "docs": [], "match": "none", "status": "todo"}
     assert "나이 근거 없음" in d.reviews[0].reject
+
+
+def test_doc_without_child_mention_goes_to_sentence_review_when_children_get_it(monkeypatch):
+    """아이도 걸리는 병(뇌전증·화상 등)의 일반 문서는 버리지 않고 '문장 검토'로 넘긴다 (12-21).
+    12-11에는 버렸다: 「잇몸병(치주질환)」의 성인 치주 시술 문장이 아이 보호자에게 나갈 수 있어서.
+    이제 그런 문장은 사람이 나갈 문장을 보고 focus.exclude로 뺀다."""
+    monkeypatch.setattr(b, "child_patients", lambda code: ("G40", 1234))
+    bodies = {"5961": body("뇌전증", 개요="뇌전증은 발작이 되풀이되는 병입니다.", 자가_관리=HOME)}
+    d = b.judge("G40", "뇌전증", "뇌전증", [(5961, "뇌전증")], bodies)
+
+    assert (d.entry["match"], d.entry["docs"], d.entry["status"]) == ("exact", [{"sn": 5961}], "todo")
+    assert d.chosen.checks[1].answer == "문장 검토 (아이 언급 없음)"
+    assert "0~9세 1,234명" in d.chosen.checks[1].evidence
+
+
+def test_child_patients_reads_ranking_with_parent_code(tmp_path):
+    csv = tmp_path / "rank.csv"
+    csv.write_text("0~9세_순위,코드,병명,0~9세_환자수\n1,J20,급성 기관지염,100\n2,Z00,검사,\n", encoding="utf-8")
+
+    assert b.child_patients("J20", csv) == ("J20", 100)
+    assert b.child_patients("J209", csv) == ("J20", 100)  # 순위표에 없으면 위 코드
+    assert b.child_patients("Z00", csv) is None  # 0~9세 환자 수가 비어 있으면 없음
+    assert b.child_patients("K29", csv) is None
 
 
 def test_doc_with_child_mention_is_kept():
@@ -255,8 +269,9 @@ def test_other_words(part, word, expected):
     assert b.other_words(part, word, cover) == expected
 
 
-def test_child_mention_in_cause_list_does_not_count():
+def test_child_mention_in_cause_list_does_not_count(monkeypatch):
     """「변비」 원인 목록의 '유아의 항문폐쇄증'은 아이 이야기가 아니다. 요약문·정의·개요 등에서만 센다."""
+    monkeypatch.setattr(b, "child_patients", lambda code: None)
     bodies = {"5827": body("변비", 원인="유아의 항문폐쇄증이 원인일 수 있습니다.", 자가_관리=HOME)}
     d = b.judge("K590", "변비", "변비", [(5827, "변비")], bodies)
 
@@ -328,7 +343,7 @@ def test_child_doc_by_summary_beats_title_doc_without_child_mention():
         "match": "broader",
         "status": "todo",
     }
-    assert "아이 언급이 없어요" in next(r for r in d.reviews if r.sn == 5827).reject
+    assert "소아 문서가 따로 있어요" in next(r for r in d.reviews if r.sn == 5827).reject
 
 
 @pytest.mark.parametrize(
