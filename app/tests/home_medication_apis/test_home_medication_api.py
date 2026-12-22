@@ -5,13 +5,22 @@ from unittest.mock import patch
 
 from starlette import status
 from tortoise.contrib.test import TestCase
+from tortoise.timezone import now
 
+from app.models.child_consents import ChildConsent, ConsentItem
 from app.models.children import Child
+from app.models.home_medications import HomeMedication
 from app.services import dur_api
+from app.services.child_consents import (
+    CHILD_CONSENT_REQUIRED_MESSAGE,
+    HOME_MEDICATION_CONSENT_REQUIRED_MESSAGE,
+    HOME_MEDICATION_GUARDIAN_CONFIRM_MESSAGE,
+)
 from app.services.home_medications import kst_today
 from app.services.medication_interactions import check_child_interactions
-from app.tests.child_apis.test_child_api import login
+from app.tests.child_apis.test_child_api import child_payload, login
 from app.tests.child_share_apis.test_child_invite_api import link_caregiver
+from app.tests.health_record_apis.test_health_record_api import make_ready_child
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
 from app.tests.medication_interaction_apis.test_medication_interaction_api import (
     CHAMP,
@@ -31,7 +40,7 @@ def path(child_id: int, hid: int | None = None) -> str:
 class TestHomeMedicationAPI(TestCase):
     async def test_add_list_end_and_delete(self) -> None:
         owner = await login("home-owner@example.com")
-        child_id = await make_child(owner)
+        child_id = await make_ready_child(owner)
         today = kst_today()
 
         added = await send(
@@ -67,7 +76,7 @@ class TestHomeMedicationAPI(TestCase):
 
     async def test_rejects_bad_input(self) -> None:
         owner = await login("home-bad@example.com")
-        child_id = await make_child(owner)
+        child_id = await make_ready_child(owner)
         tomorrow = (kst_today() + timedelta(days=1)).isoformat()
 
         assert (await send("POST", path(child_id), json={"name": "  "}, headers=owner)).status_code == 422
@@ -86,7 +95,7 @@ class TestHomeMedicationAPI(TestCase):
         owner = await login("home-own2@example.com")
         helper = await login("home-helper@example.com")
         stranger = await login("home-stranger@example.com")
-        child_id = await make_child(owner)
+        child_id = await make_ready_child(owner)
         other_child = await make_child(stranger)  # 남의 아이 경로
         await link_caregiver(child_id, owner, helper)
 
@@ -99,6 +108,39 @@ class TestHomeMedicationAPI(TestCase):
         # 다른 아이 경로로는 이 약을 지울 수 없다
         assert (await send("DELETE", path(other_child, hid), headers=stranger)).status_code == 404
         assert (await send("DELETE", path(child_id, hid), headers=owner)).status_code == 204
+
+    async def test_withdrawing_health_consent_deletes_and_blocks(self) -> None:
+        owner = await login("home-withdraw@example.com")
+        child_id = await make_ready_child(owner)
+        await send("POST", path(child_id), json={"name": "유산균"}, headers=owner)
+
+        withdrawn = await send("POST", f"/children/{child_id}/consents/health/withdraw", headers=owner)
+        assert withdrawn.status_code == status.HTTP_200_OK, withdrawn.text
+        assert not await HomeMedication.filter(child_id=child_id).exists()
+
+        blocked = await send("POST", path(child_id), json={"name": "유산균"}, headers=owner)
+        assert blocked.status_code == status.HTTP_403_FORBIDDEN
+        assert blocked.json()["detail"] == HOME_MEDICATION_CONSENT_REQUIRED_MESSAGE
+
+    async def test_blocked_until_consent_steps_are_done(self) -> None:
+        # 처방 올리기·건강기록과 같은 조건: 메일 인증 전인 만 14세 미만, 본인 동의 전인 만 15세는 적지 못한다
+        owner = await login("home-consent-steps@example.com")
+        young = await make_child(owner)
+        blocked = await send("POST", path(young), json={"name": "유산균"}, headers=owner)
+        assert blocked.status_code == status.HTTP_403_FORBIDDEN
+        assert blocked.json()["detail"] == HOME_MEDICATION_GUARDIAN_CONFIRM_MESSAGE
+
+        today = kst_today()
+        fifteen = today.replace(year=today.year - 15, day=min(today.day, 28)).isoformat()
+        teen = await send("POST", "/children", json=child_payload(birth_date=fifteen), headers=owner)
+        blocked = await send("POST", path(teen.json()["child_id"]), json={"name": "유산균"}, headers=owner)
+        assert blocked.status_code == status.HTTP_403_FORBIDDEN
+        assert blocked.json()["detail"] == CHILD_CONSENT_REQUIRED_MESSAGE
+
+        # 확인을 마치면 적을 수 있다
+        await ChildConsent.filter(child_id=young, item=ConsentItem.GUARDIAN).update(confirmed_at=now())
+        added = await send("POST", path(young), json={"name": "유산균"}, headers=owner)
+        assert added.status_code == status.HTTP_201_CREATED, added.text
 
 
 class TestHomeMedicationInInteractions(TestCase):
@@ -114,7 +156,7 @@ class TestHomeMedicationInInteractions(TestCase):
 
     async def test_home_medicine_is_checked_against_prescription_and_each_other(self) -> None:
         owner = await login("home-dur@example.com")
-        child_id = await make_child(owner)
+        child_id = await make_ready_child(owner)
         today = kst_today()
         await rx(child_id, "소아과", [("클래리시드건조시럽", CLARITH)], start=today)
         for body in (
@@ -147,7 +189,7 @@ class TestHomeMedicationInInteractions(TestCase):
 
     async def test_api_response_has_home_source(self) -> None:
         owner = await login("home-dur-api@example.com")
-        child_id = await make_child(owner)
+        child_id = await make_ready_child(owner)
         await rx(child_id, "소아과", [("클래리시드건조시럽", CLARITH)], start=date.today())
         await send("POST", path(child_id), json={"name": "돔페리돈정", "item_seq": DOMPERIDONE}, headers=owner)
 

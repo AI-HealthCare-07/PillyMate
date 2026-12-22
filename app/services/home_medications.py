@@ -1,6 +1,7 @@
 """집에서 함께 먹이는 약 — 보호자가 적고, 함께 먹는 약 확인(medication_interactions)에 넣는다.
 
 주보호자와 함께 돌보는 보호자 모두 적고 고칠 수 있다(필요시 약 기록과 같음). 집에서 약을 먹이는 사람이 적는다.
+처방 올리기와 같은 동의 조건을 마쳐야 적는다(건강정보 동의·법정대리인 확인·만 14세 이상 본인 동의). 철회하면 지운다(child_consents).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from app.dtos.home_medications import HomeMedicationCreateRequest, HomeMedicatio
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.home_medications import HomeMedication
+from app.services.child_consents import ensure_can_save_home_medication
 
 NOT_FOUND_MESSAGE = "집에서 먹이는 약을 찾을 수 없어요."
 FUTURE_START_MESSAGE = "먹이기 시작한 날은 오늘이나 그 전이어야 해요."
@@ -55,6 +57,8 @@ async def list_home_medications(child: Child) -> list[HomeMedicationResponse]:
 async def create_home_medication(
     child: Child, data: HomeMedicationCreateRequest, guardian: Guardian
 ) -> HomeMedicationResponse:
+    """동의 절차가 끝나지 않았으면 403, 시작일이 오늘보다 뒤면 422."""
+    await ensure_can_save_home_medication(child)
     today = kst_today()
     started = data.started_on or today
     if started > today:

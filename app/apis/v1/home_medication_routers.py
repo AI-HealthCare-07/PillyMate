@@ -24,7 +24,7 @@ async def get_home_medications(child: SharedChild) -> list[HomeMedicationRespons
 async def post_home_medication(
     child: SharedChild, data: HomeMedicationCreateRequest, guardian: CurrentGuardian
 ) -> HomeMedicationResponse:
-    """집에서 먹이는 약 적기. 시작일이 오늘보다 뒤면 422."""
+    """집에서 먹이는 약 적기. 동의 절차가 끝나지 않은 아이는 403, 시작일이 오늘보다 뒤면 422."""
     return await create_home_medication(child, data, guardian)
 
 
