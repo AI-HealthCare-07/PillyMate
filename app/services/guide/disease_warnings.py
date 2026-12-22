@@ -18,6 +18,7 @@ from typing import Any
 
 from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.kdca_home_care import affirmed_fragments
+from app.services.kcd_master import normalize_code
 
 TEMPLATE_PATH = (
     Path(__file__).resolve().parents[2]
@@ -36,7 +37,7 @@ def load_table() -> dict[str, Any]:
 
 def _codes(prescription: dict) -> list[str]:
     raw = str(prescription.get("diagnosis_extracted") or "")
-    return ["".join(ch for ch in c.upper() if ch.isalnum()) for c in raw.split(",") if c.strip()]
+    return [code for c in raw.split(",") if (code := normalize_code(c))]
 
 
 def _hit(entry: dict, text: str, codes: list[str], age_months: int) -> bool:

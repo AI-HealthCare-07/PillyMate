@@ -150,6 +150,7 @@ def _live_texts(disease: str, kind: str) -> list[str]:
         (None, "J05.1"),
         (None, "J0510"),
         (None, "J0511"),
+        (None, "J0５1"),  # OCR이 전각 숫자로 읽은 코드
         ("급성 후두개염", "J051"),
         ("크룹", "J051"),  # 병명을 크룹으로 적어도 처방 코드가 후두개염이면 뺀다
         (None, "J050,J051"),
