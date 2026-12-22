@@ -16,6 +16,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from app.services.guide.kdca_home_care import affirmed_fragments
+
 TEMPLATE_PATH = (
     Path(__file__).resolve().parents[2]
     / "resources"
@@ -49,7 +51,8 @@ def _hit(entry: dict, text: str, codes: list[str], age_months: int) -> bool:
 def diseases_of(prescription: dict, age_months: int, table: dict | None = None) -> list[str]:
     """위험 신호를 붙일 병 (표 순서). 보호자 입력 병명의 낱말 또는 처방전 질병분류기호로 찾는다."""
     table = load_table() if table is None else table
-    text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
+    # 부정한 병('폐렴 없이 기관지염'의 폐렴)은 빼고 본다. 질환군·문서 찾기와 같은 함수를 쓴다
+    text = "|".join(f.replace(" ", "") for f in affirmed_fragments(prescription.get("diagnosis_user_input")))
     codes = _codes(prescription)
     return [key for key, entry in table["diseases"].items() if _hit(entry, text, codes, age_months)]
 

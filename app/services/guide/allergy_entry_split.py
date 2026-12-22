@@ -1,0 +1,89 @@
+"""보호자가 '우유랑 계란'처럼 이음말로 이어 적은 알레르기를 하나씩 나눈다 (generator.allergy_list가 쓴다).
+
+나누지 않으면 한 입력 안에서 앱이 아는 알레르기('계란') 하나만 맞아도 전체를 확인한 것으로 봐서,
+'우유'의 '앱이 확인하지 못한 알레르기예요' 안내가 빠진다. '사과'·'견과'·'고양이'·'파랑'처럼 이음말로 끝나는 낱말은
+나누지 않고, 증상('두드러기와 발진')을 이은 말도 나누지 않는다. 애매하면 나누지 않고 입력을 그대로 둔다.
+"""
+
+from __future__ import annotations
+
+import re
+
+# 붙여 쓴 '우유랑계란'·'우유와계란'은 뒤가 이 낱말로 시작할 때만 나눈다 ('사과일'·'키위와인'을 쪼개지 않게)
+KNOWN_ALLERGENS = (
+    "계란", "달걀", "난백", "우유", "유제품", "땅콩", "견과", "호두", "잣", "아몬드", "대두", "콩", "두유", "메밀", "밀가루",
+    "새우", "조개", "오징어", "고등어", "생선", "갑각류", "돼지고기", "소고기", "쇠고기", "닭고기", "복숭아", "토마토", "사과",
+    "키위", "참깨", "꽃가루", "집먼지", "진드기", "고양이", "강아지", "세파", "세팔로스포린", "페니실린", "아목시실린",
+    "아스피린", "이부프로펜", "부루펜", "타이레놀", "아세트아미노펜", "설파", "소염진통제", "항생제",
+)  # fmt: skip
+# 한 글자라도 알레르기 이름인 말. 다른 한 글자 앞에서는 나누지 않는다 ('심하고'·'파랑'·'한과')
+ONE_LETTER = frozenset("콩밀게굴잣깨팥귤감배개")
+# '이'까지가 낱말인 말: '고양이랑'은 '고양+이랑'이 아니라 '고양이+랑'
+ENDS_WITH_I = ("고양이", "곰팡이", "송이", "냉이", "우렁이", "달팽이", "팽이", "원숭이", "지렁이")
+# 이음말로 끝나지만 한 낱말인 말. '파랑'은 '세파랑'·'대파랑'의 끝 글자와 같아 낱말 전체가 같을 때만 본다
+NOT_JOINED = re.compile(r".*(?:견과|한과|약과|청과|핵과|건과|치와와)|노랑|파랑|호랑|사랑")
+# 음식·약 이름이 아니라 증상·동작을 이은 말 ('두드러기와 발진', '가려워하고')
+REACTION = re.compile(
+    r"두드러기|발진|구토|설사|가려|가렵|기침|호흡|복통|부종|붓|부어|쇼크|쇽|아나필락시스|콧물|재채기|발열|과민|알레르기|알러지"
+    r"|답답|예민|민감|심|주의|조심|피하|확인|복용|섭취|투여|사용|접종"
+)
+# 뒤가 새 이름이 아니라 앞말을 꾸미는 말 ('우유와 비슷한 음식', '콩과 식물')
+NOT_NEW_NAME = re.compile(r"(?:관련|비슷|유사|같은|같이|함께|동일|닿|접촉|식물|나무)")
+JOIN_WORDS = frozenset({"이랑", "랑", "하고", "와", "과", "및", "그리고"})
+_GLUED = re.compile(rf"([가-힣]{{2,}}?)(?:이랑|랑|하고|와|과|및)(?=(?:{'|'.join(KNOWN_ALLERGENS)}))")
+
+
+def _ends_in_consonant(word: str) -> bool:
+    return "가" <= word[-1] <= "힣" and (ord(word[-1]) - 0xAC00) % 28 != 0
+
+
+def _stem(token: str) -> str | None:
+    """'우유랑' → '우유'. 이음말로 끝나지 않거나 그 자체가 한 낱말이면 None."""
+    if NOT_JOINED.fullmatch(token):
+        return None
+    if token.endswith("이랑"):
+        stem = (
+            token[:-1] if token[:-1].endswith(ENDS_WITH_I) or not _ends_in_consonant("가" + token[:-2]) else token[:-2]
+        )
+        # '우유이랑'처럼 받침 없는 말에 '이랑'을 붙인 표기
+        stem = token[:-2] if token[:-2].endswith(KNOWN_ALLERGENS) else stem
+    elif token.endswith("하고"):
+        stem = token[:-2]
+    elif token.endswith(("랑", "와")):
+        stem = token[:-1]
+    elif token.endswith("과") and (_ends_in_consonant("가" + token[:-1]) or token[:-1].endswith(KNOWN_ALLERGENS)):
+        stem = token[:-1]  # '과'는 받침 뒤에만 온다: '사과'·'모과'의 '과'는 이음말이 아니다
+    else:
+        return None
+    return stem if len(stem) >= 2 or stem in ONE_LETTER else None
+
+
+def _split_glued(piece: str) -> str:
+    def cut(m: re.Match[str]) -> str:
+        stem = m.group(1)
+        return m.group(0) if REACTION.search(stem) or NOT_JOINED.fullmatch(m.group(0)) else f"{stem}, "
+
+    return _GLUED.sub(cut, piece)
+
+
+def split_joined(piece: str) -> list[str]:
+    """알레르기 입력 하나 → 이음말로 나눈 입력들. 나눌 곳이 없으면 그대로 하나."""
+    out: list[str] = []
+    for part in _split_glued(piece).split(","):
+        tokens = part.split()
+        buf: list[str] = []
+        for i, token in enumerate(tokens):
+            following = tokens[i + 1] if i + 1 < len(tokens) else ""
+            alone = token in JOIN_WORDS
+            stem = (buf[-1] if buf else "") if alone else _stem(token)
+            if not (stem and following) or REACTION.search(stem) or REACTION.match(following):
+                buf.append(token)
+            elif NOT_NEW_NAME.match(following):
+                buf.append(token)
+            else:
+                out.append(" ".join(buf if alone else [*buf, stem]))
+                buf = []
+        if buf:
+            out.append(" ".join(buf))
+    # 나누지 않았으면 띄어쓰기까지 입력 그대로 둔다
+    return out if len(out) > 1 else [piece]
