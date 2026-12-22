@@ -433,6 +433,20 @@ def _pharmacist_reason(check: dict[str, Any] | None) -> str | None:
     return "; ".join(r for r in parts if r and r != GUIDE_LLM_FAILED_REASON) or PHARMACIST_CHECK_DEFAULT
 
 
+def _home_care_for_chat(guide_content: dict[str, Any]) -> list[str]:
+    """화면의 생활 안내(life) + 아이 상태 살펴보기(lifeObserve) + 진료가 필요할 때(lifeSafety) 문장. 같은 문장은 한 번만.
+
+    fe-10·fe-11부터 관찰·진료 문장이 life 밖으로 나가서, life만 읽으면 '호흡곤란이 있다면 즉시 병원 …'이 챗봇에 빠진다
+    (#243 리뷰). 예전에 저장된 가이드에는 두 칸이 없고 그 문장이 life 안에 있다."""
+    observe = guide_content.get("lifeObserve") or {}
+    texts = [
+        *(guide_content.get("life") or []),
+        *(observe.get("actions") or []),
+        *(guide_content.get("lifeSafety") or []),
+    ]
+    return list(dict.fromkeys(texts))
+
+
 def chat_context(
     guide_content: dict[str, Any],
     prescription: dict[str, Any],
@@ -480,7 +494,7 @@ def chat_context(
         "child": _child_for_chat(child, current_child),
         "medications": meds or guide_content.get("howTo") or [],
         "as_needed": guide_content.get("asNeeded"),
-        "home_care": guide_content.get("life") or [],
+        "home_care": _home_care_for_chat(guide_content),
         "warning_signs": d.get("warning_signs") or guide_content.get("danger") or [],
     }
     if past_prescriptions:

@@ -129,7 +129,7 @@ CATEGORY_TITLES = {
 }
 MIN_LEN, MAX_LEN = 12, 150
 MAX_PER_DOC = 14
-MAX_TOTAL = 18
+MAX_TOTAL = 18  # 여러 문서를 합친 일반 생활 안내 상한. 진료·관찰 문장(RESERVED)은 세지 않는다 (_template_from_docs)
 # 자리를 먼저 잡는 갈래: 진료가 필요한 때·아이 상태 살피기. 상한(MAX_PER_DOC) 때문에 안전 문장이 밀려나지 않게 한다
 # (발열 문서의 탈수 관찰·진료 문장, 폐렴 문서의 '전문의 진료' 문장이 옷차림·위생 문장에 밀려 빠졌다)
 RESERVED = ("see_doctor", "observe")
@@ -493,28 +493,33 @@ def kdca_symptom_template(
 def _template_from_docs(
     docs: list[KdcaDoc], age_months: int, prefetched: dict[str, dict], review_status: str
 ) -> dict | None:
-    """문서 목록 → 생활 안내 템플릿 (칸 순서대로, 문장은 고치지 않음). 쓸 문장이 없으면 None."""
+    """문서 목록 → 생활 안내 템플릿 (칸 순서대로, 문장은 고치지 않음). 쓸 문장이 없으면 None.
+
+    일반 생활 안내는 앞 문서부터 합쳐 MAX_TOTAL개까지. 진료·관찰 문장(RESERVED)은 문서마다 doc_items가 확보한 것을 모두 넣는다
+    (수두+발열이면 앞 문서가 상한을 거의 채워 발열 문서의 탈수 진료 문장이 잘렸다, #243 리뷰)."""
     sections: dict[str, dict] = {}
     sources: dict[str, dict] = {}
     excluded: list[dict] = []
-    total = 0
+    general = 0  # 지금까지 넣은 일반 생활 안내 수
     for doc in docs:
         raw = prefetched.get(str(doc.sn))
         if not raw:
             continue
-        items = doc_items(doc, raw, age_months, excluded)[: MAX_TOTAL - total]
-        for key, title, item in items:
+        used = False
+        for key, title, item in doc_items(doc, raw, age_months, excluded):
+            if key not in RESERVED:
+                if general >= MAX_TOTAL:
+                    continue
+                general += 1
+            used = True
             # 회복 과정 칸에는 generator가 '보통의 경우라 아이에 따라 다를 수 있어요' 문장을 붙인다 (course_note)
             section = {"key": key, "title": title, "items": [], **({"course_note": True} if key == "course" else {})}
             sections.setdefault(key, section)["items"].append(item)
-        if items:
-            total += len(items)
+        if used:
             sources[f"KDCA-{doc.sn}"] = {
                 "title": f"질병관리청 국가건강정보포털 「{raw.get('title') or doc.sn}」 (공공누리 제4유형, 원문 인용)",
                 "url": KDCA_VIEW_URL.format(sn=doc.sn),
             }
-        if total >= MAX_TOTAL:
-            break
     if not sections:
         return None
     return {

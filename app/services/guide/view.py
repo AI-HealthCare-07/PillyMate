@@ -231,11 +231,14 @@ OBSERVE_FOCUS_ID = "common.focus.observe"
 
 # 질병관리청 원문 인용 문장 중 생활 안내에 보이지 않는 것 (원문은 고칠 수 없어 문장째 뺀다. 팀이 검토한 템플릿 문장은 그대로)
 # - 근거가 확실하지 않다고 원문 스스로 말하거나, 다른 지침과 다를 수 있는 돌봄(크루프 찬 공기·증기, 폐렴 '논란이 있으나 … 두드리는 것')
-#   → 전문가 검토 대상. 검토 뒤 보이게 하려면 여기서 뺀다
+#   → 생활 안내에 보이지 않는다. 생활 안내는 '하면 좋은 일' 목록이라 원문을 그대로 실으면 권하는 말로 읽힌다.
+#   크루프 찬 공기 문장은 권하는 말과 주의('심한 경우 … 기도 수축을 유발할 수 있으므로 주의')가 한 문장이라 주의만 떼어
+#   실을 수 없고(공공누리 제4유형 변경금지), 그 주의는 찬 공기를 쐴 때만 필요한 말이다. 진료 조건은 lifeSafety·위험 신호에 남는다 (#243 리뷰)
 #   하지 말라·효과가 없다고 알려 주는 문장은 남긴다 (기저귀피부염 '베이비 파우더는 … 흡입할 위험이 있으므로 권하지 않습니다',
 #   감기 '식염수로 코를 세척하는 것은 효과가 없거나 근거가 불명확하며 …')
+#   '근거 없이 …하면 위험하다'도 돌봄의 근거가 없다는 말이 아니라 함부로 하지 말라는 주의라 남긴다 (아토피 '정확한 근거 없이 제한하면 영양 결핍 …')
 UNCERTAIN_CARE = re.compile(
-    r"근거(는|가)? ?(없|부족|불명확|불충분|확실하지)|증거(는|가)? (없|부족)|도움이 된다고 하나|논란|입증되지|확실하지 않|증기|차가운 공기|찬 공기"
+    r"근거(는|가)? ?(없(?!이)|부족|불명확|불충분|확실하지)|증거(는|가)? (없|부족)|도움이 된다고 하나|논란|입증되지|확실하지 않|증기|차가운 공기|찬 공기"
 )
 ADVISES_AGAINST = re.compile(r"권하지 않|하지 마|하지 않는 것이 좋|효과가 없")
 # - 회복 경과·입원 비율 설명(kdca_home_care.PROGNOSIS, 예전 가이드에는 진료 칸으로 저장됨)
@@ -244,14 +247,14 @@ ADVISES_AGAINST = re.compile(r"권하지 않|하지 마|하지 않는 것이 좋
 
 
 def curate(text: str, item_id: str, safety: bool = False) -> str:
-    """질병관리청 원문 문장을 보일지: 'show' | 'review'(전문가 검토 대상, 보이지 않음).
+    """질병관리청 원문 문장을 보일지: 'show' | 'hide'(가이드 자료에는 남고 화면에는 보이지 않음).
     safety: 진료·관찰 칸 문장. 진료 조건은 뺄 수 없으므로 회복 경과·입원 비율 설명만 뺀다."""
     if not item_id.startswith("kdca."):
         return "show"
     if PROGNOSIS.search(text) and not SEE_DOCTOR_DO.search(text):
-        return "review"
+        return "hide"
     if not safety and UNCERTAIN_CARE.search(text) and not ADVISES_AGAINST.search(text):
-        return "review"
+        return "hide"
     return "show"
 
 
@@ -300,13 +303,25 @@ def build_life(guide: dict, skip_focus: frozenset[str] = frozenset()) -> list[st
     return kept[:MAX_LIFE]
 
 
+def _quotes_on_screen(guide: dict[str, Any], sn: int | None) -> bool:
+    """질병관리청 문서 sn의 원문 문장이 화면(life·lifeSafety)에 하나라도 나가는지."""
+    shown = {*build_life(guide, _observe_skip(guide)), *build_life_safety(guide)}
+    return any(
+        i["text"] in shown
+        for sec in (guide.get("home_care") or {}).get("sections") or []
+        for i in sec.get("items") or []
+        if sn and str(i.get("template_item_id") or "").startswith(f"kdca.{sn}.")
+    )
+
+
 def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> dict[str, Any] | None:
     """병명이 확인되지 않았거나 자료가 없을 때 생활 안내 위에 보여 줄 '지금 확인된 정보' (모두 저장된 사실만, 새 안내 문장 없음).
 
     known: [{label, value}] — 나이·처방 약 수·병명(no_data)·고른 증상. unknown: 확인되지 않은 것 이름.
     symptoms: [{symptom, hasGuide, hasDoc}] — hasGuide: 이 가이드에 그 증상의 질병관리청 증상 문서 안내가 들어갔는지
     (generator.symptom_coverage). hasDoc: 그 증상의 검토된 증상 문서가 있는지(kdca_doc_map.SYMPTOM_DOCS).
-    기본 가이드(fallback)는 원문을 넣지 않고 저장되므로 hasGuide가 없어도 '자료가 없다'가 아니다 (화면이 hasDoc으로 나눠 말한다)."""
+    기본 가이드(fallback)는 원문이 빠질 수 있어, 그 문서의 문장이 실제로 화면에 나갈 때만 hasGuide다. hasGuide가 없어도
+    '자료가 없다'가 아니다 (화면이 hasDoc으로 나눠 말한다)."""
     if scope == "disease":
         return None
     child = guide.get("child") or {}
@@ -326,10 +341,10 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
     fallback = guide.get("status") == "fallback"
 
     def has_guide(s: str) -> bool:
-        if fallback:
-            return False
         if "life_symptoms" in guide:
-            return coverage.get(s, False)
+            return coverage.get(s, False) and (not fallback or _quotes_on_screen(guide, SYMPTOM_DOCS.get(s)))
+        if fallback:
+            return _quotes_on_screen(guide, SYMPTOM_DOCS.get(s))
         # life_symptoms가 생기기 전(#227) 가이드: 증상 범위(symptom)면 고른 증상의 증상 문서를 넣었다
         return scope == "symptom" and s in SYMPTOM_DOCS
 

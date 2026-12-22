@@ -3,7 +3,7 @@
 - 크루프: 회복 경과·입원 비율 문장('대부분 48시간 내 호전 … 입원 치료가 필요')이 진료 칸 자리를 차지해
   '호흡곤란이 있다면 즉시 병원을 방문하여 …'가 LLM 선택에 따라 빠졌다.
 - 진료·관찰 문장은 LLM 후보에서 빼고, LLM 선택·기본 가이드와 상관없이 넣는다. 위험 신호와 같은 말은 위험 신호 쪽에만.
-- 근거가 불확실하다고 원문 스스로 말하는 돌봄과 회복 경과·입원 비율 설명은 보이지 않는다(전문가 검토 대상).
+- 근거가 불확실하다고 원문 스스로 말하는 돌봄과 회복 경과·입원 비율 설명은 보이지 않는다.
 - 기본 가이드(LLM 실패)는 지금처럼 원문을 넣지 않는다 (PR #78 리뷰).
 """
 
@@ -114,10 +114,8 @@ def test_no_document_has_more_see_doctor_sentences_than_reserved_slots(monkeypat
 
 def test_curate_only_touches_kdca_quotes():
     cold = "증상이 경미한 경우는 차가운 공기를 흡입하면 … 경험적 치료로서 확실한 근거는 없으며 …"
-    assert curate(cold, "kdca.5727.7") == "review"
-    assert (
-        curate("소아에서 효과에 대해 논란이 있으나, … 두드리는 것이 도움이 될 수 있습니다.", "kdca.5474.9") == "review"
-    )
+    assert curate(cold, "kdca.5727.7") == "hide"
+    assert curate("소아에서 효과에 대해 논란이 있으나, … 두드리는 것이 도움이 될 수 있습니다.", "kdca.5474.9") == "hide"
     # 말끝으로 '할 일 없는 설명'을 거르지 않는다 (다래끼 더운 찜질 안내까지 빠졌다)
     stye = "다래끼는 시간이 지나면서 저절로 좋아지지만 더운 찜질이 효과적이고 자주 사용되는 치료 방법입니다."
     assert curate(stye, "kdca.5265.1") == "show"
@@ -126,9 +124,7 @@ def test_curate_only_touches_kdca_quotes():
         curate("이러한 대증치료에도 증상이 호전되지 않으면 즉시 병원을 방문해야 합니다.", "kdca.5727.10", safety=True)
         == "show"
     )
-    assert (
-        curate("대부분 48시간 내에 호전되나 심한 경우 입원 치료가 필요합니다.", "kdca.5727.1", safety=True) == "review"
-    )
+    assert curate("대부분 48시간 내에 호전되나 심한 경우 입원 치료가 필요합니다.", "kdca.5727.1", safety=True) == "hide"
     # 하지 말라·효과가 없다고 알려 주는 원문은 남긴다 (안전 정보)
     powder = "베이비 파우더(활석 분말)는 항균 효과가 없고 유아가 가루 입자를 흡입할 위험이 있으므로 권하지 않습니다."
     assert curate(powder, "kdca.6514.9") == "show"
