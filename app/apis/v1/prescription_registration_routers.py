@@ -52,6 +52,8 @@ async def create_prescription(
     image: Annotated[UploadFile, File()],
     diagnosis_user_input: Annotated[str | None, Form()] = None,
     symptom_notes: Annotated[str | None, Form()] = None,
+    # 증상 버튼 값. 여러 개면 같은 이름(symptoms)으로 여러 번 보낸다. 버튼에 없는 값은 버린다 (diagnosis_input.SYMPTOM_CHOICES)
+    symptoms: Annotated[list[str] | None, Form()] = None,
 ) -> PrescriptionRegistrationResponse | JSONResponse:
     """5. 처방전 등록 + OCR
 
@@ -72,6 +74,7 @@ async def create_prescription(
             content_type=image.content_type or "",
             diagnosis_user_input=diagnosis_user_input,
             symptom_notes=symptom_notes,
+            symptoms=symptoms,
         )
     except PrescriptionImageError as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
@@ -95,6 +98,7 @@ async def create_prescription(
         diagnosis_codes_checked=prescription.diagnosis_codes_checked,
         diagnosis_user_input=prescription.diagnosis_user_input,
         symptom_notes=prescription.symptom_notes,
+        symptoms=prescription.symptoms or [],
         image_url=await run_in_threadpool(image_url_of, prescription),
         has_guide=False,
         created_at=prescription.created_at,
