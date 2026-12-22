@@ -129,6 +129,28 @@ CONDITION_WORDS = {
     "caries": ("충치",),
     "root_canal": ("신경치료", "근관치료"),
 }
+# '귀'는 한 글자라 '귀'가 든 다른 말도 잡는다. 낱말을 맞추기 전에 아래 말을 지운다 (1묶음 검수표 '남은 일').
+# 상병마스터 공식 병명에서 '귀'가 든 말을 모두 보고 정했다: 귀(ear)가 아닌 말(사마귀·기저귀·귀두·재귀열·회귀성·잎사귀)과
+# 귀 병이지만 중이염이 아닌 말(귀지·귀밑샘·귀먹음·귀인두관·귀경화증·귀독성·귀뚫기·귀구더기증).
+# 띄어쓰기를 지우기 전 글에서 지운다: 지운 뒤면 '현재 귀 통증'·'귀 두쪽'이 '재귀'·'귀두'가 된다 (최종 diff 검토)
+EAR_LOOKALIKE_WORDS = (
+    "사마귀",
+    "기저귀",
+    "귀지",
+    "귀두",
+    "재귀열",
+    "회귀성",
+    "잎사귀",
+    "입사귀",  # 상병마스터 표기 ('입사귀와 줄기')
+    "귀밑샘",
+    "귀먹음",
+    "귀인두관",
+    "귀경화",
+    "귀독성",
+    "귀뚫기",
+    "귀구더기",
+    "방귀",  # 병명 칸에 보호자가 적는 말 ('과민대장증후군, 방귀'). 상병마스터 병명이 아니다 (#231 리뷰)
+)
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
@@ -146,9 +168,13 @@ OTHER_RHINITIS = "rhinitis_other"
 def conditions_of(prescription: dict) -> set[str]:
     """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal).
     모르면 빈 집합."""
-    text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
+    raw = prescription.get("diagnosis_user_input") or ""
+    text = raw.replace(" ", "")
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
-    by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
+    for w in EAR_LOOKALIKE_WORDS:  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
+        raw = raw.replace(w, "|")
+    words_text = raw.replace(" ", "")
+    by_word = {k for k, words in CONDITION_WORDS.items() if any(w in words_text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
     if "급성비염" in text and "rhinitis" not in by_word:
@@ -801,6 +827,25 @@ def _short(name: str, n: int = 18) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
+# 한 글자 증상 낱말(focus symptom_keywords)이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
+# 수족구병 '침'이 특이사항 '기침'에 걸려 '증상(침)과 관련 있어요'가 나왔다 (실제 가이드 눈 확인).
+SYMPTOM_LOOKALIKE_WORDS = {
+    "침": ("기침", "아침", "침대"),  # '어제 아침부터'·'침대에서' (#231 리뷰)
+    "부": ("부터", "피부", "부위", "전부", "복부"),  # '어제부터'·'피부'·'뽑은 부위'·'전부 토했어요'·'복부 통증'
+    "피": ("피곤", "피부", "피로"),
+    # 치아 외상 '색'(이 색이 변했어요)이 '노란색 콧물'·'안색'에 걸리지 않게. 이 색 변화를 색 이름으로 적은 말
+    # ('이가 노란색으로 변했어요')도 같이 빠진다
+    "색": ("노란색", "누런색", "초록색", "녹색", "연두색", "빨간색", "흰색", "갈색", "안색", "혈색"),
+    "귀": EAR_LOOKALIKE_WORDS,
+}
+
+
+def _symptom_hit(word: str, symptoms: str) -> bool:
+    for w in SYMPTOM_LOOKALIKE_WORDS.get(word, ()):
+        symptoms = symptoms.replace(w, "|")
+    return word in symptoms
+
+
 def _i_ga(word: str) -> str:
     """받침이 있으면 '이', 없으면 '가'."""
     c = word[-1]
@@ -838,7 +883,7 @@ def pick_focus_points(
         if not usable(it, age_m) or not for_conditions(it, conditions or set()):
             continue
         score, reasons = -idx * 0.01, []
-        hit_sym = [k for k in it.get("symptom_keywords", []) if k in symptoms]
+        hit_sym = [k for k in it.get("symptom_keywords", []) if _symptom_hit(k, symptoms)]
         if hit_sym:
             score += 3
             reasons.append(f"보호자가 입력한 증상({', '.join(hit_sym)})과 관련 있어요")
