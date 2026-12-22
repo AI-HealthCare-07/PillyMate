@@ -15,6 +15,7 @@ import { givenSummary } from '../components/rx/givenSummary.js';
 import { careVerb } from '../components/rx/careVerb.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { GenderMark, avatarTone } from '../components/child/gender.jsx';
+import { SurveyCard } from '../components/home/SurveyCard.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
 import { MedicationInteractions } from '../components/home/MedicationInteractions.jsx';
 import { HomeMedications } from '../components/home/HomeMedications.jsx';
@@ -166,6 +167,9 @@ export function HomeScreen({ go, onTab }) {
           {serverLoaded && (
             <HomeMedications childId={childId} today={today} onChange={() => setHomeMedsVersion((n) => n + 1)} />
           )}
+
+          {/* 보호자 설문 — 처방을 올려 본 뒤에만, 약 카드 아래에 작게 보여요. 닫으면 이 기기에서는 다시 안 나와요. */}
+          {serverLoaded && visits.length > 0 && <SurveyCard />}
 
           {/* 함께 돌보기·어린이집 투약의뢰서 — MY의 돌봄 메뉴와 같은 곳으로 가요. 내가 등록한 아이에서만 보여요. */}
           {child.role === 'OWNER' && (
