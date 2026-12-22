@@ -17,8 +17,12 @@ class PdfOpenError(ValueError):
     """PDF를 열거나 첫 페이지를 그릴 수 없다."""
 
 
+# PDF 규격은 머리글 `%PDF-`이 맨 앞 1024바이트 안에만 있으면 된다. 앞에 다른 데이터가 붙은 PDF도 PDFium이 연다 (#226 리뷰).
+_HEADER_SEARCH_BYTES = 1024
+
+
 def is_pdf(data: bytes) -> bool:
-    return data.startswith(b"%PDF-")
+    return b"%PDF-" in data[:_HEADER_SEARCH_BYTES]
 
 
 def first_page_jpeg(pdf_bytes: bytes) -> bytes:

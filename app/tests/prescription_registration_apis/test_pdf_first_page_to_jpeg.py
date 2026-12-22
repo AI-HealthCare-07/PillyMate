@@ -63,3 +63,13 @@ def test_encrypted_pdf_is_rejected() -> None:
 def test_is_pdf() -> None:
     assert is_pdf(b"%PDF-1.4") is True
     assert is_pdf(b"\x89PNG\r\n\x1a\n") is False
+
+
+def test_pdf_with_leading_bytes_is_read() -> None:
+    pdf = b"\x00" * 512 + make_pdf((595, 842))
+    assert is_pdf(pdf) is True
+    assert first_page_jpeg(pdf).startswith(b"\xff\xd8\xff")
+
+
+def test_header_after_first_1024_bytes_is_not_pdf() -> None:
+    assert is_pdf(b"\x00" * 1024 + b"%PDF-1.7") is False
