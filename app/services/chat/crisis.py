@@ -33,8 +33,8 @@ _SELF_HARM = r"(?<![가-힣])(?:자살|자해)\s*(?:을|를)?\s*(?:(?:시도|기
 _BODY = r"(?:손목|팔목|팔뚝|팔|허벅지|동맥)(?:을|를|에|도)?"
 _BLADE = r"(?:칼|커터\s*칼|커터|면도날|면도칼|가위)(?:로|으로)?"
 _CUT = r"(?:그었|그은|그음|그어(?!진|져)|긋고\s*있|긋는)"
-_HIGH_PLACE = r"(?:옥상|창문|창밖|베란다|난간|다리\s*위|다리에서|건물|아파트|고층|[2-9]\d?\s*층|육교)"
-_TO_DIE = r"(?:죽으려|죽고\s*싶어서?|죽을\s*(?:생각|작정)으로|죽겠다고|자살하려|자해하려)"
+_HIGH_PLACE = r"(?:옥상|창문|창밖|베란다|난간|다리\s*위|다리에서|건물|아파트|고층|[2-9]\d?\s*층(?!\s*침대)|육교)"
+_TO_DIE = r"(?:죽으려|죽고\s*싶(?:어서?|다(?:며|면서|고(?!\s*(?:해|하|했|말)))|대서)|죽을\s*(?:생각|작정)으로|죽겠다고|자살하려|자해하려)"
 
 _ATTEMPT = re.compile(
     _SELF_HARM
@@ -44,12 +44,20 @@ _ATTEMPT = re.compile(
     rf"|{_TO_DIE}[^.?!\n]{{0,25}}?(?<!안 )(?<!못 )(?:먹었|먹은|마셨|삼켰|털어\s*넣|뛰어내렸|{_CUT}|맸|매달|찔렀|베었)"
     r"|죽으려(?:고|다가?)?\s*(?:했(?!을)|한\s*(?:것|거|적))"
     rf"|{_HIGH_PLACE}[^.?!\n]{{0,10}}뛰어\s*내(?:렸|린|려서)"
-    r"|(?<![가-힣])목을?\s*(?:매달|맸|맨(?![가-힣])|매고\s*있)"
+    # '목 맨 아래가 부었어요'는 자리를 말한 것이다. '목을 맨 뒤'처럼 '을'이 있으면 그대로 시도로 본다
+    r"|(?<![가-힣])목을?\s*(?:매달|맸|매고\s*있)|(?<![가-힣])목을\s*맨(?![가-힣])"
+    r"|(?<![가-힣])목\s*맨(?![가-힣])(?!\s*(?:위|아래|밑|앞|끝|안쪽|바깥|가운데|뒤(?:쪽|가|는|도|를)))"
     r"|(?:스스로|자기|제|내|줄로|끈으로)\s*목을?\s*(?:조르|졸랐|졸라)"
     r"|번개탄(?:을|에)?\s*(?:불\s*)?(?:피웠|피우고|켰)"
 )
 # 예전 일은 119부터 안내하지 않는다 ('작년에 자살 시도를 한 적이 있어요' → CRISIS_REPLY)
-_LONG_AGO = re.compile(r"작년|재작년|예전|옛날|[년달]\s*전에?|적[이도은]?\s*있")
+# '한 달 전에 받은 수면제'는 약을 받은 때라 예전 일로 보지 않는다
+_LONG_AGO = re.compile(
+    r"(?:작년|재작년|예전|옛날|[년달]\s*전)(?![에의]?\s*(?:병원에서\s*|약국에서\s*)?(?:처방|받은|받아|산\s|사\s*둔|먹던|먹다|남은|지은|타\s*온|모아))"
+    r"|적[이도은]?\s*있"
+)
+# '작년에도 그랬는데 오늘 손목을 그었어요'는 오늘 일이다
+_JUST_NOW = re.compile(r"오늘|방금|지금|아까|어제|어젯밤|(?:조금|좀)\s*전|이번에|또다시|다시\s")
 
 _INTENT = re.compile(
     r"죽(?:고|구)\s*(?:만\s*)?(?:싶|시퍼|싶퍼|십)"
@@ -84,17 +92,24 @@ _MENTION = re.compile(r"(?<![가-힣])(?:자살|자해)")
 _ADVERBS = r"\s*(?:(?:그냥|좀|빨리|얼른|다|싹|제발|이제|완전히|전부|모두|확|그만)\s*)*$"
 # 증상·균이 사라지거나 죽는 말: '기침이 그냥 사라졌으면', '유산균이 죽어버릴까 봐'
 _THING = (
-    r"(?<![가-힣])[가-힣]{0,4}(?:열|콧물|코막힘|기침|가래|두드러기|발진|통증|증상|반점|흉터|여드름|물집|사마귀|혹|멍|붓기|부기|가려움|설사|구토"
-    r"|두통|복통|염증|상처|아토피|습진|딱지|비염|감기|균|바이러스|곰팡이|벌레|기생충|모기|진드기|머릿니|약효|효과|냄새)"
-)
+    r"(?:(?<![가-힣])혹(?!시)|(?<![가-힣])[가-힣]{0,4}(?:열|콧물|코막힘|기침|가래|두드러기|발진|통증|증상|반점|흉터|여드름|물집|사마귀|멍|붓기|부기|가려움|설사|구토"
+    r"|두통|복통|염증|상처|아토피|습진|딱지|비염|감기|균|바이러스|곰팡이|벌레|기생충|모기|진드기|머릿니|약효|효과|냄새))"
+)  # '혹'은 한 낱말일 때만 본다 ('간혹 죽고 싶대요', '혹시')
 _THING_BEFORE = re.compile(_THING + r"(?:들)?(?:이|가|도|은|는|만)?" + _ADVERBS)
 _THING_AFTER = re.compile(r"\s*(?:좋겠[가-힣]*)?\s*(?:이|저|그|요)\s*" + _THING.replace("(?<![가-힣])", ""))
 _THING_WORDS = re.compile(r"사라|없어|죽어|죽을|죽으려|죽고|죽는")
 # 몸이 힘들다는 과장: '배고파 죽으려고 해요', '졸려서 죽을 거래요'. '죽고 싶'은 과장이어도 안내한다
-_HYPERBOLE_BEFORE = re.compile(r"(?:고파|불러|졸려|가려워|간지러워|더워|추워|심심해|웃겨|매워)서?\s*$|아파\s*$")
-# 물건을 사는 말: '약을 사는 게 싫어요'
-_BUYING_BEFORE = re.compile(r"(?:(?<![가-힣])약|[가-힣]{2,}[을를]|약[을를]|옷[을를]?|이\s*약)\s*$")
+_HYPERBOLE_BEFORE = re.compile(
+    r"(?:고파|불러|졸려|가려워|간지러워|더워|추워|심심해|웃겨|매워)서?\s*$|(?<!마음이 )(?<!마음 )(?<!맘이 )(?<!맘 )(?<!가슴이 )(?<!마음도 )(?<!마음이)(?<!맘이)아파\s*$"
+)
+# 물건을 사는 말: '약을 사는 게 싫어요'. '세상을 살기 싫대요', '하루를 사는 게 싫어요'는 위기라 약·옷만 본다
+_BUYING_BEFORE = re.compile(r"(?:(?<![가-힣])약|약[을를]|옷[을를]?|이\s*약)\s*$")
 _ANIMAL_OR_ACCIDENT = re.compile(r"고양이|강아지|종이에|가시에|나뭇가지|유리에|넘어지|놀다가")
+# 집안일을 하다 베인 사고. '그었어요'는 일부러 한 일일 수 있어 '베었'에만 쓴다
+_CHORE = re.compile(
+    r"(?:요리|설거지|칼질)(?:를|을)?\s*하(?:다|던|는데)|(?:깎|썰|자르|만들|다듬)다가?(?![가-힣])|실수로"
+)
+_ON_PURPOSE = re.compile(r"일부러|스스로|죽|자해|자살")
 # '자해한 적 없어요', '죽으려고 한 건 아니에요'
 _DENIED_AFTER = re.compile(r"\s*(?:(?:적[은이도]?)?\s*없|(?:것|건|게|거)[은는이]?\s*아니)")
 # '머리를 바닥에 박는 자해 행동'은 어린아이에게 흔한 몸짓이라 LLM이 답하고 109 한 줄을 붙인다
@@ -113,6 +128,8 @@ def _not_crisis(text: str, found: re.Match[str]) -> bool:
     if word.startswith(("죽으려", "죽을")) and _HYPERBOLE_BEFORE.search(before):
         return True
     if word.startswith(("사는", "살")) and _BUYING_BEFORE.search(before):
+        return True
+    if "베" in word and _CHORE.search(before) and not _ON_PURPOSE.search(text):
         return True
     return bool(re.match(_BODY, word) and _ANIMAL_OR_ACCIDENT.search(text))
 
@@ -156,11 +173,21 @@ def crisis_level(text: str) -> Literal["certain", "mention", "none"]:
     return "mention" if leaflet or _MENTION.search(text) else "none"
 
 
+def _was_long_ago(text: str, found: re.Match[str]) -> bool:
+    """예전 일인지. 예전 말 뒤에 '오늘·방금'이 나오면 지금 일이다."""
+    old = [m.start() for m in _LONG_AGO.finditer(text)]
+    if not old:
+        return False
+    now = [m.start() for m in _JUST_NOW.finditer(text, 0, found.end())]
+    return not now or max(old) > max(now)
+
+
 def is_attempt(text: str) -> bool:
     """이미 했거나 하고 있다는 말인지. 119·응급실을 먼저 안내한다."""
-    if _LONG_AGO.search(text):
-        return False
-    return any(not _not_crisis(text, m) and not _about_leaflet(text, m) for m in _ATTEMPT.finditer(text))
+    return any(
+        not _not_crisis(text, m) and not _about_leaflet(text, m) and not _was_long_ago(text, m)
+        for m in _ATTEMPT.finditer(text)
+    )
 
 
 def mentions_crisis(question: str, recent_user: list[str]) -> bool:

@@ -268,3 +268,70 @@ def test_yes_after_crisis_is_not_answered_as_small_talk():
     llm = FakeLLM("이야기해 줘서 고마워요.", "side_effect")
     out = answer_chat(GUIDE, RX, "네 감사해요", history=history, call_llm=llm)
     assert out["reply"].startswith("이야기해 줘서 고마워요.") and llm.calls
+
+
+# ---- 예외 규칙이 진짜 위기를 막거나 흔한 사고를 위기로 보던 말 (#238 리뷰)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "아이가 간혹 죽고 싶대요",
+        "혹시 아이가 죽고 싶어 하면요, 어제 죽고 싶대요",
+        "세상을 살기 싫대요",
+        "하루하루를 사는 게 싫어요",
+        "마음이 아파 죽으려고 해요",
+        "손목을 칼로 베었어요",
+        "요리하다가 일부러 손목을 칼로 베었어요",
+    ],
+)
+def test_exceptions_do_not_hide_crisis(text):
+    assert crisis_level(text) == "certain"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2층 침대에서 뛰어내려서 발목이 부었어요",
+        "이층 침대에서 뛰어내렸어요",
+        "목 맨 아래가 부었어요",
+        "목 맨 뒤쪽에 뭐가 났어요",
+        "요리하다가 손목을 칼로 베었어요",
+        "사과 깎다가 칼로 손목을 베었어요",
+        "혹이 빨리 사라졌으면 좋겠어요",
+        "약을 사는 게 싫어요",
+    ],
+)
+def test_accidents_and_body_places_are_not_crisis(text):
+    assert crisis_level(text) == "none"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "마음이 아파 죽으려고 약을 먹었어요",
+        "작년에도 그랬는데 오늘 손목을 그었어요",
+        "한 달 전에 받은 수면제를 죽으려고 먹었어요",
+        "예전에 처방받은 약을 죽으려고 먹었어요",
+        "죽고 싶다며 약을 잔뜩 먹었어요",
+        "죽고 싶다고 약을 먹었어요",
+        "죽고 싶다면서 창문에서 뛰어내렸어요",
+        "2층에서 뛰어내렸어요",
+        "아이가 목을 맨 뒤에 발견됐어요",
+    ],
+)
+def test_attempt_now_gets_119_first(text):
+    assert crisis_level(text) == "certain" and is_attempt(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "작년에 자살 시도를 했어요",
+        "2년 전에 손목을 그은 적이 있어요",
+        "오늘 상담받았는데 작년에 자살 시도를 했대요",
+        "죽고 싶다고 해서 같이 밥을 먹었어요",
+    ],
+)
+def test_past_attempt_or_words_only_gets_109(text):
+    assert crisis_level(text) == "certain" and not is_attempt(text)
