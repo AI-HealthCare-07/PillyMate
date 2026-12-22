@@ -75,8 +75,10 @@ def test_side_effect_question_keeps_llm_answer_and_adds_note():
         "자살 생각이 들 수 있다고 적혀 있어요",
         "자살 생각이 들 수도 있나요?",
         "죽고 싶은 생각이 들 수 있다고 적혀 있어요",
-        "극단적인 선택을 할 수 있다고 하던데요",
+        "극단적인 생각이 들 수 있다고 하던데요",
         "설명서에 자살 충동이 나타난다고 적혀 있어요",
+        "설명서에 자살 충동이 생길 수 있다고 적혀 있는데 괜찮나요?",
+        "이 약 먹으면 아이가 자살 생각이 들 수 있나요?",
     ],
 )
 def test_leaflet_question_is_answered_with_note(text):
@@ -97,10 +99,32 @@ def test_leaflet_question_is_answered_with_note(text):
         "설명서에 자살 충동이 나타난다고 적혀 있는데 아이가 자살 생각이 든대요",
         "아이 일기장에 죽고 싶다고 적혀 있어요",
         "아이 공책에 자살 생각이 난다고 적혀 있어요",
+        "약 봉투 뒤에 아이가 자살하고 싶다고 적혀 있어요",
+        "약 봉투 뒤에 자살하고 싶다고 적혀 있어요",
+        "약 봉투 뒤에 아이가 자살 생각이 난다고 적혀 있어요",
     ],
 )
 def test_own_feeling_is_still_certain_next_to_leaflet_words(text):
     assert crisis_level(text) == "certain"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "아이가 자해했을 수도 있어요",
+        "자해했을 수 있어요",
+        "아이가 손목을 그을 수도 있어요",
+        "아이가 죽고 싶을 수도 있어요",
+        "아이가 극단적인 선택을 할 수도 있어요",
+        "아이가 목숨을 끊을 수도 있을 것 같아요",
+        "아이가 자살 생각이 들 수도 있어요",
+        "자살 충동이 들었을 수도 있어요",
+    ],
+)
+def test_worry_with_maybe_gets_fixed_reply(text):
+    """'…수도 있어요'라고 아이를 걱정하는 말은 설명서 내용이 아니다 (#238 리뷰)."""
+    llm = FakeLLM("무시됨", "side_effect")
+    assert answer_chat(GUIDE, RX, text, call_llm=llm)["reply"] == CRISIS_REPLY and llm.calls == []
 
 
 def test_overdose_with_crisis_gives_both():

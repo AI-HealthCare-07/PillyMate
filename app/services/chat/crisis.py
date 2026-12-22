@@ -34,24 +34,35 @@ _CERTAIN = re.compile(
 _MENTION = re.compile(r"(?<![가-힣])(?:자살|자해)")
 
 
-# 본인 마음이 아니라 약 설명서 내용을 옮긴 말 (#238 리뷰). 위기 표현 바로 뒤만 본다.
-# '…들 수 있다', '죽고 싶은 생각이 들 수 있다'
-_POSSIBLE = re.compile(
-    r"(?:[가-힣]{0,4}|은\s*(?:생각|충동|마음)[이가]?\s*[가-힣]{1,4}|[을를]\s*[가-힣]{1,3})\s*수(?:도|는)?\s*있"
-)
-# '설명서에 … 나타난다고 적혀 있어요'. '일기장에 죽고 싶다고 적혀 있어요'는 진짜 위기라 약 설명서라는 말이 앞에 있을 때만
+# 본인 마음이 아니라 약 설명서 내용을 옮긴 말 (#238 리뷰). 생각·충동을 말하는 표현('자살 충동이 나', '죽고 싶은 생각')만 본다.
+# '자해했을 수도 있어요', '손목을 그을 수도 있어요', '죽고 싶을 수도 있어요'는 아이를 걱정하는 말이라 그대로 확실한 위기다.
+_THOUGHT = re.compile(r"생각|충동")
+_THOUGHT_NEXT = re.compile(r"은\s*(?:생각|충동|마음)[이가]?\s*")  # '죽고 싶' 뒤의 '은 생각이'
+# 표현 바로 뒤의 '…ㄹ 수 있다'. '들었을 수도 있어요'처럼 지난 일은 설명서 말이 아니다
+_POSSIBLE = re.compile(r"(?:[이가을를]\s*)?(?![가-힣]*[았었했]을)[가-힣]{0,4}\s*수(?:도|는)?\s*있")
+# '설명서에 … 나타난다고 적혀 있어요'. '공책에 자살 생각이 난다고 적혀 있어요'는 진짜 위기라 약 설명서라는 말이 앞에 있을 때만
 _LEAFLET = re.compile(r"설명서|부작용|주의\s*사항|약\s*(?:봉투|정보)")
 _WRITTEN = re.compile(r"[가-힣]{0,4}다(?:고|는\s*(?:말|문구|내용)[이가])\s*(?:적혀|적힌|쓰여|써\s*있|나와)")
+# 누구의 마음인지 말한 경우('아이가 자살 생각이 들 수도 있어요')는 약 이야기가 앞에 있을 때만 설명서 말로 본다
+_PERSON = re.compile(
+    r"(?<![가-힣])(?:(?:우리\s*)?(?:아이|애|딸|아들)(?:가|이|는|은|도)?|얘가|제가|내가|저는|나는|저도|나도|난|전)(?![가-힣])"
+)
+_MEDICINE = re.compile(r"(?<![가-힣])약(?!간|속|\d)|설명서|부작용|주의\s*사항|복용")
 
 
 def _about_leaflet(text: str, found: re.Match[str]) -> bool:
-    if _POSSIBLE.match(text, found.end()):
-        return True
-    return bool(
-        found.group().startswith(("자살", "자해"))
-        and _LEAFLET.search(text, 0, found.start())
-        and _WRITTEN.match(text, found.end())
-    )
+    end = found.end()
+    if not _THOUGHT.search(found.group()):
+        after = _THOUGHT_NEXT.match(text, end)
+        if not after:
+            return False
+        end = after.end()
+    before = text[: found.start()]
+    if _POSSIBLE.match(text, end):
+        return not _PERSON.search(before) or bool(_MEDICINE.search(before))
+    leaflets = list(_LEAFLET.finditer(before))
+    # '약 봉투 뒤에 아이가 자살 생각이 난다고 적혀 있어요'는 아이가 쓴 말일 수 있다
+    return bool(leaflets and _WRITTEN.match(text, end) and not _PERSON.search(before, leaflets[-1].end()))
 
 
 def crisis_level(text: str) -> Literal["certain", "mention", "none"]:
