@@ -254,6 +254,9 @@ SAFETY_NOTES = {
     "dose_change": "약 양을 바꾸거나 끊는 것, 다른 약을 더 먹이는 것은 꼭 처방한 의사나 약사와 먼저 상의해 주세요.",
     "diagnosis": "챗봇은 진단을 할 수 없어요. 증상이 걱정되면 진료를 받아 주세요.",
 }
+# 처방받은 기간이 모두 끝난 처방일 때 답 앞에 한 번 붙이는 안내의 첫머리 (course_ended_note)
+COURSE_ENDED_HEAD = "이 처방의 복용·사용 기간은"
+NO_COURSE_NOTE = {"emergency", "small_talk", "out_of_scope"}  # 급하거나 약과 관계없는 답에는 붙이지 않는다
 NEEDS_PROFESSIONAL = {"dose_change", "diagnosis", "emergency"}
 
 SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처방을 받은 아이의 보호자(청소년이면 아이 본인일 수 있어) 질문에 답해.
@@ -304,6 +307,9 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     보호자가 이전 처방을 물었는데 이전 처방 정보가 없으면 확인 가능한 이전 처방 기록이 없다고 명확히 답해.
     현재 처방을 이전 처방인 것처럼 설명하지 마.
     이전 병명은 보호자가 입력한 기록으로 설명하고 확정 진단으로 단정하지 마.
+    medications의 약에 ended_on이 있으면 처방받은 기간이 그날로 끝난 약이야(오늘은 today). 지금 먹이는 약처럼 "먹여 주세요"라고 하지 말고,
+    "처방받은 기간에는 …"처럼 말해. 남은 약을 다시 먹여도 된다고 하지 말고, 의사나 약사에게 먼저 확인하라고 해.
+    증상이 남아 있거나 다시 생겼다면 진료를 받으라고 해. ended_on이 없는 약은 지금 처방대로 답해.
 12. 처방이나 아이 돌보기와 관계없는 질문(out_of_scope)은 도와줄 수 없다고 짧게 말해.
     인사·맞장구·감사(small_talk, 예: "넵 알겠습니당")에는 "네, 궁금한 게 있으면 또 물어봐 주세요."처럼 한 문장으로 답하고 참고 자료는 쓰지 마.
 13. 해요체로, 보호자 눈높이에 맞춰 4문장 이내로 답해. 어려운 의학 용어는 풀어서 써.
@@ -518,6 +524,29 @@ def _pharmacist_reason(check: dict[str, Any] | None) -> str | None:
     return "; ".join(r for r in parts if r and r != GUIDE_LLM_FAILED_REASON) or PHARMACIST_CHECK_DEFAULT
 
 
+def _ended_on(schedule: dict[str, Any], prescription: dict[str, Any]) -> str | None:
+    """처방받은 기간이 오늘보다 먼저 끝난 약이면 마지막 날(YYYY-MM-DD), 아니면 None.
+
+    마지막 날 = 복용 시작일 + 일수 - 1 (알림·달력과 같음, medication_alarms). 필요시 약(하루 횟수 없음)과 일수를 모르는 약은 None."""
+    start, today = prescription.get("course_start"), prescription.get("today")
+    days = schedule.get("total_days")
+    if not (start and today and days and schedule.get("daily_count")):
+        return None
+    last = dt.date.fromisoformat(start) + dt.timedelta(days=int(days) - 1)
+    return last.isoformat() if last < dt.date.fromisoformat(today) else None
+
+
+def course_ended_note(context: dict[str, Any], history: list[ChatTurn], category: str) -> str:
+    """날마다 먹는 약의 기간이 모두 끝났으면 답 앞에 붙일 안내. 끝나지 않았거나 이 대화에서 이미 말했으면 빈 글자."""
+    ended = context.get("course_ended_on")
+    if not ended or category in NO_COURSE_NOTE:
+        return ""
+    if any(t.role == "assistant" and COURSE_ENDED_HEAD in t.text for t in history):
+        return ""
+    last = dt.date.fromisoformat(ended)
+    return f"{COURSE_ENDED_HEAD} {last.month}월 {last.day}일까지였어요. 남은 약을 다시 쓰려면 먼저 의사나 약사에게 확인해 주세요."
+
+
 def chat_context(
     guide_content: dict[str, Any],
     prescription: dict[str, Any],
@@ -552,6 +581,8 @@ def chat_context(
             "storage": m.get("storage"),
             # 가이드가 켠 약사 확인 이유 (알레르기 규칙·나이 금기 등). 챗봇도 같은 내용으로 답하게 넘긴다
             "pharmacist_check": _pharmacist_reason(m.get("pharmacist_check")),
+            # 처방받은 기간이 끝난 약에만 넣는다 (규칙 11). 먹이는 중인 처방은 전과 같은 내용이 나간다
+            **({"ended_on": ended} if (ended := _ended_on(m.get("schedule") or {}, prescription)) else {}),
         }
         for m in d.get("medications") or []
     ]
@@ -568,6 +599,12 @@ def chat_context(
         "home_care": guide_content.get("life") or [],
         "warning_signs": d.get("warning_signs") or guide_content.get("danger") or [],
     }
+    ended_days = [m["ended_on"] for m in meds if "ended_on" in m]
+    if ended_days:
+        context["today"] = prescription["today"]
+        # 날마다 먹는 약이 모두 끝났을 때만 (필요시 약은 일정이 없어 세지 않는다. 가이드 화면의 '복용 끝'과 같음)
+        if all("ended_on" in m for m in meds if m["how_often"]["daily_count"]):
+            context["course_ended_on"] = max(ended_days)
     if past_prescriptions:
         context["past_prescriptions"] = [
             {k: p.get(k) for k in PAST_PRESCRIPTION_FIELDS} for p in past_prescriptions[:MAX_PAST_PRESCRIPTIONS]
@@ -809,8 +846,7 @@ def answer_chat(
     # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
     quote_ids = pick_quote_ids(out.quote_ids, reply, question, shown)
     quote, sources = quotes_text(quote_ids, shown)
-    if quote:
-        reply = f"{reply}\n\n{quote}"
+    reply = "\n\n".join(x for x in (course_ended_note(context, history, out.category), reply, quote) if x)
     note = SAFETY_NOTES.get(out.category)
     if note and note not in reply:
         reply = f"{reply}\n\n{note}"
