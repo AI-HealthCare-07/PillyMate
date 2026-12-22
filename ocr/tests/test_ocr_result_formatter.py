@@ -37,6 +37,17 @@ from ocr.ocr_result_formatter import (
         # '겔'이 든 먹는 제산제는 바르는 약으로 바뀌면 안 된다.
         ("알마겔현탁액", (), "SYRUP", "ORAL"),
         ("겔포스현탁액", (), "SYRUP", "ORAL"),
+        ("포타겔현탁액", (), "SYRUP", "ORAL"),
+        # 짧게 적힌 먹는 겔 상표: 제형은 몰라도 먹는 약이다. 성상·분류 글자가 있으면 그것으로 제형을 정한다.
+        ("포타겔", (), None, "ORAL"),
+        ("알마겔(알마게이트)/1포", (), None, "ORAL"),
+        ("트리겔", ("제산제", "백색의 겔상 현탁액"), "SYRUP", "ORAL"),
+        ("알마겔", ("제산제",), None, "ORAL"),  # 분류 '제산제'의 '산제'는 가루약이 아니다
+        ("모르는약", ("산제",), "POWDER", "ORAL"),
+        # 바르는 겔은 그대로다. '유트리겔'(티로트리신)은 '트리겔'을 품고 있다.
+        ("유트리겔", (), "ETC", "EXTERNAL"),
+        ("액티브피록시캄겔", (), "ETC", "EXTERNAL"),
+        ("디페린겔0.1%", (), "ETC", "EXTERNAL"),
         ("모르는약", (), None, None),
         ("판콜에이내복액", (), "SYRUP", "ORAL"),
         ("나리타점비액", (), "ETC", "EXTERNAL"),
@@ -472,6 +483,26 @@ def _as_needed_syrup(**columns):
 )
 def test_bag_as_needed_interval_is_printed_text(columns, usage):
     assert format_bag_guide_medication(_as_needed_syrup(**columns), None)["usage"] == usage
+
+
+@pytest.mark.parametrize(
+    ("name", "unit", "dosage_form"),
+    [
+        ("포타겔", "mL", "SYRUP"),
+        ("포타겔(디옥타헤드랄스멕타이트)/100(1)mL/병", None, "SYRUP"),
+        ("트리겔", "정", "TABLET"),
+        ("포타겔", "포", None),  # 현탁액 1포일 수 있어 가루약으로 보지 않는다
+        ("포타겔", None, None),
+    ],
+)
+def test_short_oral_gel_name_is_oral_and_form_follows_unit(name, unit, dosage_form):
+    """'포타겔'처럼 '현탁액' 없이 적힌 먹는 겔은 처방전·약봉투 모두 먹는 약이고, 제형은 단위로만 정한다."""
+    prescription = {**prescription_drug("1일 3회 식후 30분", 3), "명칭": name, "단위": unit}
+    bag = {"명칭": name, "1회용량": 5, "단위": unit, "1일횟수": 3, "일수": 3}
+
+    for medication in (format_prescription_medication(prescription), format_bag_guide_medication(bag, "식후 30분")):
+        assert (medication["dosage_form"], medication["route"]) == (dosage_form, "ORAL")
+        assert medication["usage"].endswith("식후 30분")
 
 
 # ------------------------------------------------------------------ 필요시인지 모르면 묻기 (P3, 2026-12-08)
