@@ -420,7 +420,8 @@ function ChoiceField({ label, name, value, mode, options, onChange, helper, maxL
 // 이용약관(health.kr/notice/terms)에 따라 화면을 앱 안에 넣거나(iframe) 결과를 가져와 저장·가공하지 않아요
 // (제12조 ⑦ 2호·제17조 2호·제32조 ② 14호: 사전 승낙 없는 복제·제3자 제공·상업적 이용 금지).
 // 제20조 ①(정보로 의사의 처방을 무시하면 안 됨)에 맞춰 결과는 참고만 하라고 적어요.
-// 이 문구는 약 카드마다 되풀이하지 않고, 고치는 카드가 있을 때 약 목록 위에 한 번만 보여 줘요(MedList).
+// 이 문구는 약 카드마다 되풀이하지 않고, 바로가기가 보이는 카드가 있을 때 약 목록 위에 한 번만 보여 줘요(MedList).
+// 목록이 길면 그 문구가 화면 밖으로 밀리므로 바로가기 글자에도 '(참고용)'을 붙여요.
 const KPIC_IDENTIFY_URL = 'https://www.health.kr/searchIdentify';
 const kpicSearchUrl = (name) =>
   `https://www.health.kr/searchResult?search_word=${encodeURIComponent(name)}&search_flag=all`;
@@ -434,7 +435,7 @@ const SEARCH_DELAY_MS = 300; // 글자를 칠 때마다가 아니라, 손을 멈
  * 적은 이름으로 허가 품목을 찾아 보여 주고, 보호자가 고르면 그 제품(item_seq)으로 정해요.
  * 고르지 않아도 저장할 수 있어요 — 그때는 이름만 저장되고 가이드는 이름으로 약 정보를 찾아요.
  */
-function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
+function DrugNameField({ cardId, value, picked, onType, onPick, onUnpick, onKpicLink, error }) {
   const [found, setFound] = useState({ query: '', items: [] }); // 어떤 검색어로 찾은 결과인지 함께 기억해요
   const query = value.trim();
 
@@ -455,6 +456,14 @@ function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
   // 지금 칸에 적힌 글자로 찾은 결과만 보여 줘요 (예전 검색어의 결과가 남아 보이지 않게)
   const searched = !picked && query.length >= MIN_QUERY_LENGTH && found.query === query;
   const candidates = searched ? found.items : [];
+  // 약학정보원 바로가기는 필요할 때만: 이름 칸이 비었으면 낱알 식별, 목록에서 찾지 못했으면 이름으로 찾아보기.
+  const showIdentify = !picked && !query;
+  const showSearch = searched && candidates.length === 0;
+  const kpicShown = showIdentify || showSearch;
+  useEffect(() => {
+    onKpicLink?.(cardId, kpicShown);
+    return () => onKpicLink?.(cardId, false);
+  }, [cardId, kpicShown, onKpicLink]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -495,24 +504,22 @@ function DrugNameField({ value, picked, onType, onPick, onUnpick, error }) {
       ) : searched ? (
         <p className="text-13 text-muted">목록에서 찾지 못했어요. 적은 이름 그대로 저장돼요.</p>
       ) : null}
-      <div className="flex flex-col gap-1 text-13 text-muted">
-        {query.length >= MIN_QUERY_LENGTH && (
-          <p>
-            <a href={kpicSearchUrl(query)} target="_blank" rel="noopener noreferrer" className={KPIC_LINK_CLASS}>
-              약학정보원에서 ‘{query}’ 찾아보기<span className="sr-only"> (새 창)</span>
-            </a>
-          </p>
-        )}
-        {!picked && (
-          <p>
-            약 이름을 모르겠으면 알약의 모양·색·새겨진 글자로{' '}
-            <a href={KPIC_IDENTIFY_URL} target="_blank" rel="noopener noreferrer" className={KPIC_LINK_CLASS}>
-              약학정보원 낱알 식별<span className="sr-only"> (새 창)</span>
-            </a>
-            에서 찾아볼 수 있어요.
-          </p>
-        )}
-      </div>
+      {showSearch && (
+        <p className="text-13 text-muted">
+          <a href={kpicSearchUrl(query)} target="_blank" rel="noopener noreferrer" className={KPIC_LINK_CLASS}>
+            약학정보원에서 ‘{query}’ 찾아보기 (참고용)<span className="sr-only"> (새 창)</span>
+          </a>
+        </p>
+      )}
+      {showIdentify && (
+        <p className="text-13 text-muted">
+          약 이름을 모르겠으면 알약의 모양·색·새겨진 글자로{' '}
+          <a href={KPIC_IDENTIFY_URL} target="_blank" rel="noopener noreferrer" className={KPIC_LINK_CLASS}>
+            약학정보원 낱알 식별 (참고용)<span className="sr-only"> (새 창)</span>
+          </a>
+          에서 찾아볼 수 있어요.
+        </p>
+      )}
     </div>
   );
 }
@@ -552,7 +559,7 @@ function ValueConfirm({ checked, onChange, label }) {
  * 흐릿하게 읽힌 칸의 경고는 그 칸을 고쳐 저장했거나 '값이 맞아요'로 확인했을 때만 풀려요.
  * 아무것도 바꾸지 않고 저장하거나 취소하면 경고는 그대로예요. 최초 OCR 신뢰도(low)는 바꾸지 않아요.
  */
-function MedEdit({ med, onSave, onCancel, onDelete }) {
+function MedEdit({ med, onSave, onCancel, onDelete, onKpicLink }) {
   const [draft, setDraft] = useState(() => ({
     name: med.name,
     ...Object.fromEntries(medFields.map(([k]) => [k, med[k].value])),
@@ -711,6 +718,8 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
   return (
     <form ref={formRef} onSubmit={submit} className="flex flex-col gap-4 py-1" aria-label={med.isNew ? '새 약 추가' : `${med.name} 고치기`}>
       <DrugNameField
+        cardId={med.id}
+        onKpicLink={onKpicLink}
         value={draft.name}
         picked={picked}
         onType={typeName}
@@ -753,7 +762,7 @@ function MedEdit({ med, onSave, onCancel, onDelete }) {
 }
 
 /** 약 카드 — 바탕 surface, 테두리, 모서리 14. 고치는 중에는 브랜드 테두리 */
-export function MedCard({ med, onChange, onRemove, onEditingChange, docWithAnd = '처방전과', docName = '처방전' }) {
+export function MedCard({ med, onChange, onRemove, onEditingChange, onKpicLink, docWithAnd = '처방전과', docName = '처방전' }) {
   const [editing, setEditing] = useState(!!med.isNew);
   const cardRef = useRef(null);
   const editRef = useRef(null);
@@ -797,7 +806,7 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, docWithAnd =
       }`}
     >
       {editing ? (
-        <MedEdit med={med} onSave={save} onCancel={cancel} onDelete={med.isNew ? undefined : onRemove} />
+        <MedEdit med={med} onSave={save} onCancel={cancel} onDelete={med.isNew ? undefined : onRemove} onKpicLink={onKpicLink} />
       ) : (
         <MedView
           med={med}
@@ -814,27 +823,23 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, docWithAnd =
 
 /** 약 카드 목록 + 빠진 약 추가 버튼. 모바일·데스크톱 같은 모양이고, 값 칸만 폭에 따라 2칸/4칸 */
 export function MedList({ meds, onChange, onAdd, onRemove, onEditingChange, docWithAnd, docName }) {
-  // 고치는 중인 카드(약학정보원 바로가기가 보이는 곳)가 있을 때만 '참고만' 문구를 목록 위에 한 번 보여 줘요.
-  const [editingIds, setEditingIds] = useState(() => new Set());
-  const trackEditing = useCallback(
-    (id, editing) => {
-      setEditingIds((previous) => {
-        if (previous.has(id) === editing) return previous;
-        const next = new Set(previous);
-        if (editing) next.add(id);
-        else next.delete(id);
-        return next;
-      });
-      onEditingChange?.(id, editing);
-    },
-    [onEditingChange],
-  );
+  // 약학정보원 바로가기가 보이는 카드가 있을 때만 '참고만' 문구를 목록 위에 한 번 보여 줘요.
+  const [kpicIds, setKpicIds] = useState(() => new Set());
+  const trackKpicLink = useCallback((id, shown) => {
+    setKpicIds((previous) => {
+      if (previous.has(id) === shown) return previous;
+      const next = new Set(previous);
+      if (shown) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   return (
     <section aria-label="약 목록" className="flex flex-col gap-3">
-      {editingIds.size > 0 && <p className="text-13 text-muted">{KPIC_NOTICE}</p>}
+      {kpicIds.size > 0 && <p className="text-13 text-muted">{KPIC_NOTICE}</p>}
       <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface empty:hidden">
         {meds.map((m) => (
-          <MedCard key={m.id} med={m} onChange={onChange} onRemove={() => onRemove(m.id)} onEditingChange={trackEditing} docWithAnd={docWithAnd} docName={docName} />
+          <MedCard key={m.id} med={m} onChange={onChange} onRemove={() => onRemove(m.id)} onEditingChange={onEditingChange} onKpicLink={trackKpicLink} docWithAnd={docWithAnd} docName={docName} />
         ))}
       </ul>
       <button
