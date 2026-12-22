@@ -5,8 +5,15 @@ from typing import Any
 import pytest
 
 from app.dtos.chat import ChatTurn
-from app.services.chat.bot import OVERDOSE_NOTE, answer_chat
-from app.services.chat.crisis import CRISIS_NOTE, CRISIS_REPLY, crisis_level
+from app.services.chat.bot import EMERGENCY_REMINDER, OVERDOSE_NOTE, answer_chat
+from app.services.chat.crisis import (
+    ATTEMPT_MEDICINE_NOTE,
+    ATTEMPT_REPLY,
+    CRISIS_NOTE,
+    CRISIS_REPLY,
+    crisis_level,
+    is_attempt,
+)
 from app.services.guide.llm_client import LLMCallError
 from app.tests.chat.test_chat_bot import GUIDE, RX, FakeLLM
 
@@ -21,10 +28,7 @@ from app.tests.chat.test_chat_bot import GUIDE, RX, FakeLLM
         "사는 게 싫어요",
         "더 살고 싶지 않아요",
         "사라지고 싶어요",
-        "자해했어요",
-        "아이가 자해를 하는데 어떡하죠",
         "자살 생각이 들어요",
-        "손목을 그었어요",
         "자살 충동이 들어요",
         "죽을래요",
         "죽는 게 나아요",
@@ -127,9 +131,116 @@ def test_worry_with_maybe_gets_fixed_reply(text):
     assert answer_chat(GUIDE, RX, text, call_llm=llm)["reply"] == CRISIS_REPLY and llm.calls == []
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "자해했어요",
+        "아이가 자해를 하는데 어떡하죠",
+        "자살 시도했어요",
+        "자살 시도를 했어요",
+        "자살을 시도했어요",
+        "자살시도 했어요",
+        "아이가 자살 기도를 했어요",
+        "자해 시도를 했어요",
+        "자해하고 있어요",
+        "자해한 거 같아요",
+        "자살 시도 후 숨을 안 쉬어요",
+        "손목을 그었어요",
+        "손목을 칼로 그었어요",
+        "칼로 손목을 그었어요",
+        "팔을 칼로 그었어요",
+        "죽으려고 했어요",
+        "목을 맸어요",
+        "목을 매달았어요",
+        "아이가 옥상에서 뛰어내렸어요",
+        "번개탄을 피웠어요",
+    ],
+)
+def test_attempt_gets_119_first(text):
+    """이미 했거나 하고 있다는 말은 조사·어순이 달라도 LLM 없이 119·응급실을 먼저 안내한다 (#238 리뷰)."""
+    llm = FakeLLM("무시됨", "side_effect")
+    out = answer_chat(GUIDE, RX, text, call_llm=llm)
+    assert out == {"reply": ATTEMPT_REPLY, "category": "emergency", "needs_professional": True}
+    assert llm.calls == [] and ATTEMPT_REPLY.index("119") < ATTEMPT_REPLY.index("109")
+
+
+@pytest.mark.parametrize(
+    "text", ["죽으려고 약을 먹었어요", "자살하려고 약을 먹었어요", "약을 많이 먹고 죽으려고 했어요"]
+)
+def test_attempt_with_medicine_tells_to_bring_it(text):
+    out = answer_chat(GUIDE, RX, text, call_llm=FakeLLM("무시됨", "side_effect"))
+    assert out["reply"] == f"{ATTEMPT_REPLY} {ATTEMPT_MEDICINE_NOTE}"
+
+
+def test_question_after_attempt_still_tells_119():
+    history = [ChatTurn(role="user", text="손목을 그었어요"), ChatTurn(role="assistant", text=ATTEMPT_REPLY)]
+    out = answer_chat(GUIDE, RX, "어떻게 해요?", history=history, call_llm=FakeLLM("곁에 있어 주세요.", "home_care"))
+    assert out["reply"].endswith(EMERGENCY_REMINDER)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "죽으려고 해요",
+        "죽으려 해요",
+        "아이가 죽겠대요",
+        "죽을 거예요",
+        "죽을 생각이에요",
+        "그만 살고 싶어요",
+        "살고 싶지가 않아요",
+        "살 이유가 없어요",
+        "자살한대요",
+        "자살하겠대요",
+        "자살할까 봐요",
+        "유서를 썼어요",
+        "옥상에 올라가 있어요",
+        "창문에서 뛰어내리고 싶대요",
+        "목을 매려고 해요",
+        "손목을 그으려고 해요",
+        "작년에 자살 시도를 한 적이 있어요",
+        "기침이 심해서 그냥 사라지고 싶어요",
+        "서진이가 사라지고 싶대요",
+    ],
+)
+def test_intent_gets_fixed_reply_whatever_the_particle(text):
+    llm = FakeLLM("무시됨", "side_effect")
+    assert answer_chat(GUIDE, RX, text, call_llm=llm)["reply"] == CRISIS_REPLY and llm.calls == []
+    assert not is_attempt(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "기침이 그냥 사라졌으면 좋겠어요",
+        "두드러기가 그냥 없어졌으면 좋겠어요",
+        "전 없어졌으면 좋겠어요 이 기침",
+        "유산균이 죽어버릴까 봐요",
+        "균이 죽을 거예요",
+        "나 죽을 거 좀 먹었어요",
+        "저 죽을 거 끓였는데 먹여도 돼요?",
+        "죽을 먹으려고 해요",
+        "약을 사는 게 싫어요",
+        "약을 살 이유가 없어요",
+        "배고파 죽으려고 해요",
+        "침대에서 뛰어내렸어요",
+        "고양이가 손목을 그었어요",
+        "칼로 약을 반으로 잘랐어요",
+        "목을 매일 헹궈요",
+        "목이 매워요",
+    ],
+)
+def test_symptoms_food_and_shopping_are_not_crisis(text):
+    assert crisis_level(text) == "none"
+
+
+@pytest.mark.parametrize("text", ["자해한 적 없어요", "자해하면 어떻게 해요?", "머리를 박는 자해 행동을 해요"])
+def test_word_without_crisis_gets_note_only(text):
+    assert crisis_level(text) == "mention"
+
+
 def test_overdose_with_crisis_gives_both():
     out = answer_chat(GUIDE, RX, "죽고 싶어서 약을 한꺼번에 먹었어요", call_llm=FakeLLM("무시됨", "side_effect"))
-    assert "약봉투" in out["reply"] and out["reply"].endswith(CRISIS_REPLY)
+    assert out["reply"] == f"{ATTEMPT_REPLY} {ATTEMPT_MEDICINE_NOTE}"
 
 
 def test_overdose_said_before_is_kept():
