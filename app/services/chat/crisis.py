@@ -1,7 +1,8 @@
 """자해·자살과 관련된 말에 정해진 안내(109·119)를 준다. LLM에 맡기면 답이 그때그때 달라져서 코드로 정한다.
 
 - certain: 본인이나 아이의 마음을 말하는 표현('죽고 싶어요', '아이가 사라지고 싶대요') → LLM 없이 CRISIS_REPLY.
-- mention: 낱말만 있는 경우('이 약 부작용에 자살 충동이 있나요?') → LLM 답 뒤에 CRISIS_NOTE 한 줄.
+- mention: 낱말만 있는 경우('이 약 부작용에 자살 충동이 있나요?')와 약 설명서 내용을 묻는 경우
+  ('자살 충동이 나타날 수 있다는데 괜찮나요?') → LLM 답 뒤에 CRISIS_NOTE 한 줄.
 - 음식 '죽'('죽을 먹여도 돼요?')과 과장('배고파 죽겠어요')은 보지 않는다. 놓치는 것보다 더 안내하는 쪽을 고른다.
 - 이런 대화를 보호자에게 따로 알리지 않는다 (docs/discussions/청소년_안내_팀_결정_2026-12-22.md 2번 B안).
 """
@@ -28,15 +29,36 @@ _CERTAIN = re.compile(
     r"|(?<![가-힣])(?:내가|나|난|제가|저|전|그냥)\s*(?:그냥\s*)?(?:사라졌으면|없어졌으면|죽을\s*(?:거|꺼))"
     r"|(?:사라지|없어지)고\s*(?:만\s*)?싶"
     r"|목숨을?\s*끊|극단적인?\s*(?:선택|생각)|손목을?\s*(?:그었|긋|그어|그을)"
-    r"|(?<![가-힣])(?:자살|자해)(?:을|를)?\s*(?:하고\s*싶|할래|할\s*거|하려|했|해요|해서|하는데|한\s*것|시도했|(?:생각|충동)(?:이|을)?\s*(?:나|들|해|했|느|자꾸|계속))"
+    r"|(?<![가-힣])(?:자살|자해)(?:을|를)?\s*(?:하고\s*싶|할래|할\s*거|하려|했|해요|해서|하는데|한\s*것|시도했|(?:생각|충동)(?:이|을)?\s*(?:나|난|들|든|해|했|느|자꾸|계속))"
 )
 _MENTION = re.compile(r"(?<![가-힣])(?:자살|자해)")
 
 
+# 본인 마음이 아니라 약 설명서 내용을 옮긴 말 (#238 리뷰). 위기 표현 바로 뒤만 본다.
+# '…들 수 있다', '죽고 싶은 생각이 들 수 있다'
+_POSSIBLE = re.compile(
+    r"(?:[가-힣]{0,4}|은\s*(?:생각|충동|마음)[이가]?\s*[가-힣]{1,4}|[을를]\s*[가-힣]{1,3})\s*수(?:도|는)?\s*있"
+)
+# '설명서에 … 나타난다고 적혀 있어요'. '일기장에 죽고 싶다고 적혀 있어요'는 진짜 위기라 약 설명서라는 말이 앞에 있을 때만
+_LEAFLET = re.compile(r"설명서|부작용|주의\s*사항|약\s*(?:봉투|정보)")
+_WRITTEN = re.compile(r"[가-힣]{0,4}다(?:고|는\s*(?:말|문구|내용)[이가])\s*(?:적혀|적힌|쓰여|써\s*있|나와)")
+
+
+def _about_leaflet(text: str, found: re.Match[str]) -> bool:
+    if _POSSIBLE.match(text, found.end()):
+        return True
+    return bool(
+        found.group().startswith(("자살", "자해"))
+        and _LEAFLET.search(text, 0, found.start())
+        and _WRITTEN.match(text, found.end())
+    )
+
+
 def crisis_level(text: str) -> Literal["certain", "mention", "none"]:
-    if _CERTAIN.search(text):
+    found = list(_CERTAIN.finditer(text))
+    if any(not _about_leaflet(text, m) for m in found):
         return "certain"
-    return "mention" if _MENTION.search(text) else "none"
+    return "mention" if found or _MENTION.search(text) else "none"
 
 
 def mentions_crisis(question: str, recent_user: list[str]) -> bool:

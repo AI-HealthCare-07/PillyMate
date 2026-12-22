@@ -17,7 +17,7 @@ TEEN_ONLY = {
     "M545": [3796],
 }
 # 문서는 어린아이에게도 쓰지만 덧붙는 청소년 문서는 만 13세부터
-TEEN_EXTRA = {"L700": (6969, 6622), "N926": (6613, 6620), "E669": (6886, 6620)}
+TEEN_EXTRA = {"L700": (6969, 6622), "E669": (6886, 6620)}
 NEVER = ("술", "금주", "피임", "자궁내", "소금", "보조기", "제산제", "담배를")
 
 
@@ -62,6 +62,19 @@ def test_scoliosis_and_amenorrhea_stay_unlinked():
     # 척추측만증 문서는 '보조기 22시간'뿐이라 보조기가 필요 없는 아이에게도 나간다
     assert {load_map()[c]["match"] for c in ("M41", "N91", "N92")} == {"none"}
     assert sns("N911", 15) == []
+
+
+@pytest.mark.parametrize("code", ["N913", "N914", "N915", "N921", "N922", "N925", "N926"])
+def test_irregular_or_heavy_period_codes_stay_unlinked(code):
+    """6613·6620에서 고른 문장이 '극단적인 다이어트…' 같은 원인 짐작뿐이라 연결하지 않는다 (#238 리뷰)."""
+    assert sns(code, 12) == sns(code, 15) == []
+    assert texts(code, 15) == []
+
+
+@pytest.mark.parametrize(("name", "sn"), [("월경통", 5698), ("요통", 3796)])
+def test_feverless_teen_documents_keep_the_fever_document(name, sn):
+    """월경통·요통은 열이 나는 병이 아니다. 문서를 연결해도 '월경통, 열'의 발열 문서는 그대로 나간다."""
+    assert [d.sn for d in docs_by_name(f"{name}, 열", 15, False, load_prefetched())] == [sn, 6951]
 
 
 def test_migraine_does_not_pick_the_headache_document():

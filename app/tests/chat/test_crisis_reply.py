@@ -68,6 +68,41 @@ def test_side_effect_question_keeps_llm_answer_and_adds_note():
     assert out["reply"].endswith(CRISIS_NOTE)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "설명서에 자살 충동이 나타날 수 있다는데 괜찮나요?",
+        "자살 생각이 들 수 있다고 적혀 있어요",
+        "자살 생각이 들 수도 있나요?",
+        "죽고 싶은 생각이 들 수 있다고 적혀 있어요",
+        "극단적인 선택을 할 수 있다고 하던데요",
+        "설명서에 자살 충동이 나타난다고 적혀 있어요",
+    ],
+)
+def test_leaflet_question_is_answered_with_note(text):
+    """약 설명서 내용을 묻는 말은 위기 고정 답 대신 약 질문에 답하고 109 한 줄을 붙인다 (#238 리뷰)."""
+    out = answer_chat(GUIDE, RX, text, call_llm=FakeLLM("의사에게 물어보세요.", "side_effect"))
+    assert out["reply"].startswith("의사에게 물어보세요.")
+    assert out["reply"].endswith(CRISIS_NOTE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "이 약 먹고 자살 충동이 들어요",
+        "약 부작용인지 자살 생각이 나요",
+        "자살 생각이 들어요 어떻게 할 수 있어요?",
+        "자살 생각이 들어요 살 수 있을까요",
+        "설명서에 자살 충동이 나타날 수 있다는데 저도 죽고 싶어요",
+        "설명서에 자살 충동이 나타난다고 적혀 있는데 아이가 자살 생각이 든대요",
+        "아이 일기장에 죽고 싶다고 적혀 있어요",
+        "아이 공책에 자살 생각이 난다고 적혀 있어요",
+    ],
+)
+def test_own_feeling_is_still_certain_next_to_leaflet_words(text):
+    assert crisis_level(text) == "certain"
+
+
 def test_overdose_with_crisis_gives_both():
     out = answer_chat(GUIDE, RX, "죽고 싶어서 약을 한꺼번에 먹었어요", call_llm=FakeLLM("무시됨", "side_effect"))
     assert "약봉투" in out["reply"] and out["reply"].endswith(CRISIS_REPLY)

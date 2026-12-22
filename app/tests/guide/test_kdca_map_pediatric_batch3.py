@@ -39,7 +39,9 @@ BLOCKED = (
 
 # R51·K21은 만 13세부터 고른 문장만 연결해서 뺐다 (test_teen_guide_content.py)
 # 제외 20개 + 보류였다가 제외로 정한 P07. S335는 12-22 다음 묶음에서 좁은 focus로 다시 열었다(LINKED)
-EXCLUDED = "P07 S06 E34 E343 R04 S80 M25 S61 M65 S92 S62 K07 K01 S13 S134 M54 R07 K58 S33 S330 S331 S336 S337 M77 R68".split()
+EXCLUDED = (
+    "P07 S06 E34 E343 R04 S80 M25 S61 M65 S92 S62 K07 K01 S13 S134 M54 R07 K58 S33 S330 S331 S336 S337 M77 R68".split()
+)
 
 # 어느 나이에도 나가면 안 되는 말: 약 용량·항진균제·약용 샴푸·면역 조절 연고·성인 기저질환·생식기
 NEVER_SHOWN = (
