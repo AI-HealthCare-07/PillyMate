@@ -97,6 +97,17 @@ MIN_LEN, MAX_LEN = 12, 150
 MAX_PER_DOC = 14
 MAX_TOTAL = 18
 
+# 기본 가이드(LLM 실패)는 문장을 고를 LLM이 없어 후보를 앞에서부터 쓴다. 후보는 문장 단위로 검수하지 않았으므로
+# 약·병원 처치 말이 든 문장을 한 번 더 뺀다. LLM 후보와 챗봇에는 걸지 않는다 (DROP_WORDS와 다른 점).
+FALLBACK_DROP_WORDS = (
+    "니스타틴", "클로트리마졸", "질락틴", "콜킨", "클로나제팜", "항진균", "면역글로불린", "호르몬", "수축제", "질병조절제",
+    "방사선", "산소 공급", "인공호흡", "중환자실", "환기관", "거짓막", "거즈", "스펀지", "산성 용액", "바르는 약",
+)  # fmt: skip
+# 「중이염」의 집에서 돌보기 절은 환기관 수술 설명이라, 거르면 '중이염이 다시 발생할 수 있는 가능성이 감소한다.'처럼
+# 앞뒤가 빠진 문장만 남는다. 기본 가이드에는 쓰지 않는다
+FALLBACK_SKIP_DOCS = (3568,)
+MAX_FALLBACK = 4
+
 # 코드 없이 병명 글자로 찾을 때(가이드와 챗봇이 같이 쓴다, docs_by_name·allergy_hint_from):
 # 그 병이 아니라는 글, 접종 이야기인 조각은 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종').
 # 병명 글 전체가 아니라 쉼표·괄호로 나눈 조각마다 본다 ('중이염(고막 천공 아님)'은 중이염을 찾는다, #179 리뷰)
@@ -380,6 +391,33 @@ def kdca_symptom_template(
     return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS)
 
 
+def fallback_template(template: dict | None) -> dict | None:
+    """기본 가이드(LLM 실패)에 쓸 원문: '집에서 돌보기' 칸에서 약·병원 처치 문장을 뺀 앞 MAX_FALLBACK개. 없으면 None."""
+    skipped = {f"KDCA-{sn}" for sn in FALLBACK_SKIP_DOCS}
+    for section in (template or {}).get("sections", []):
+        if section["key"] != "home":
+            continue
+        items = [
+            i
+            for i in section["items"]
+            if i["source"] not in skipped and not any(w in i["text"] for w in FALLBACK_DROP_WORDS)
+        ][:MAX_FALLBACK]
+        if not items:
+            return None
+        sources = {k: v for k, v in template["sources"].items() if any(i["source"] == k for i in items)}
+        return {
+            **template,
+            "template_id": _template_id(sources),
+            "sections": [{**section, "items": items}],
+            "sources": sources,
+        }
+    return None
+
+
+def _template_id(sources: dict[str, dict]) -> str:
+    return "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources)
+
+
 def _template_from_docs(
     docs: list[KdcaDoc], age_months: int, prefetched: dict[str, dict], review_status: str
 ) -> dict | None:
@@ -407,7 +445,7 @@ def _template_from_docs(
     if not sections:
         return None
     return {
-        "template_id": "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources),
+        "template_id": _template_id(sources),
         "review_status": review_status,
         "sections": sorted(sections.values(), key=lambda s: SECTION_ORDER.index(s["key"])),
         "sources": sources,

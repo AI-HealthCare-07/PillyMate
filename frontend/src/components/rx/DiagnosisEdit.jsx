@@ -19,14 +19,14 @@ import { fetchDiagnosis, updateDiagnosis } from '../../api/prescriptionDiagnosis
 export const UNKNOWN_LIFE_TEXT =
   '아직 아이의 병명이 확인되지 않아 질환별 생활 안내가 제한되어 있어요. 진료 시 확인한 병명이나 질병분류기호가 포함된 처방전을 통해 더 구체적인 생활 안내를 받을 수 있어요.';
 
-// fallback: LLM이 실패해 만든 기본 가이드. 질병관리청 원문을 넣지 않고 저장되므로 '원문을 보여 드려요'라고 하지 않아요.
-function scopeText(scope, diagnosis, symptoms, fallback) {
+// missingQuotes: 기본 가이드(LLM 실패)인데 질병관리청 원문이 없는 경우. 이때는 '원문을 보여 드려요'라고 하지 않아요.
+function scopeText(scope, diagnosis, symptoms, missingQuotes) {
   if (scope === 'unknown') return { heading: '병명 확인 전이에요', body: UNKNOWN_LIFE_TEXT };
   if (scope === 'symptom') {
     const picked = symptoms.join(', ');
     return {
       heading: '병명 확인 전이에요',
-      body: fallback
+      body: missingQuotes
         ? `${UNKNOWN_LIFE_TEXT} 기본 안내라 고르신 증상(${picked})의 질병관리청 안내를 아직 넣지 못했어요. 위험 신호를 함께 확인해 주세요.`
         : `${UNKNOWN_LIFE_TEXT} 지금은 고르신 증상(${picked}) 중 질병관리청 안내가 있는 증상의 원문만 보여 드려요.`,
     };
@@ -42,8 +42,8 @@ function scopeText(scope, diagnosis, symptoms, fallback) {
   return null;
 }
 
-export function LifeScopeNotice({ scope, diagnosis, symptoms = [], fallback = false, canEdit, onEdit }) {
-  const text = scopeText(scope, diagnosis, symptoms, fallback);
+export function LifeScopeNotice({ scope, diagnosis, symptoms = [], missingQuotes = false, canEdit, onEdit }) {
+  const text = scopeText(scope, diagnosis, symptoms, missingQuotes);
   if (!text) return null;
   const known = scope === 'no_data';
   return (

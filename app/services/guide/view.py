@@ -220,7 +220,10 @@ def _is_teen(guide: dict) -> bool:
 
 
 def build_life(guide: dict) -> list[str]:
-    """생활 습관: 집에서 돌보기 → 관리 포인트 행동 순서로, 겹치지 않게 MAX_LIFE개까지."""
+    """생활 습관: 집에서 돌보기 → 관리 포인트 행동 순서로, 겹치지 않게 MAX_LIFE개까지.
+
+    기본 가이드(LLM 실패)에 질병관리청 원문이 있으면 관리 포인트의 관찰 문장이 먼저다. 원문은 LLM이 고른 것이 아니라
+    앞에서부터 넣은 문장이라, '축 늘어지는지' 같은 관찰 문장이 뒤로 밀리지 않게 한다."""
     teen = _is_teen(guide)
     texts: list[str] = []
     for sec in (guide.get("home_care") or {}).get("sections") or []:
@@ -229,9 +232,10 @@ def build_life(guide: dict) -> list[str]:
             item_id = str(i.get("template_item_id") or "")
             base = i["text"] if (not teen or item_id.startswith("kdca.")) else for_teen_guide(i["text"])
             texts.append(f"{base} ({note})" if note else base)
-    for f in guide.get("focus_points") or []:
-        actions = f.get("actions") or []
-        texts.extend(for_teen_guide(a) if teen else a for a in actions)
+    focus = [for_teen_guide(a) if teen else a for f in guide.get("focus_points") or [] for a in f.get("actions") or []]
+    template_id = str((guide.get("home_care") or {}).get("template_id") or "")
+    focus_first = guide.get("status") == "fallback" and template_id.startswith("KDCA-")
+    texts = [*focus, *texts] if focus_first else [*texts, *focus]
     kept: list[str] = []
     for t in texts:
         if t and not any(_similar(t, k) for k in kept):
@@ -365,7 +369,7 @@ def life_scope_of(guide: dict[str, Any]) -> str:
     """생활 안내 범위: disease / no_data / symptom / unknown (generator가 정한 값, 없으면 예전 가이드라 짐작한다).
 
     예전 가이드에는 값이 없다. 그때는 병명(diagnosis_label)이 없거나 '모름'이면 unknown, 생활 안내 칸이 있으면 disease,
-    병명은 있는데 칸이 없으면 no_data로 본다 (예전에는 병명이 필수였다). 단 기본 가이드(fallback)는 질병관리청 원문을
+    병명은 있는데 칸이 없으면 no_data로 본다 (예전에는 병명이 필수였다). 단 예전 기본 가이드(fallback)는 질병관리청 원문을
     빼고 저장해서 칸이 비어도 자료가 없는 것인지 알 수 없다. 이때는 '자료 없음'이라 하지 않고 disease로 둔다
     (다시 만들면 채워진다)."""
     scope = guide.get("life_scope")
