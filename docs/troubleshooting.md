@@ -285,7 +285,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 원인: 약효를 찾는 길이 둘이었다. 처방 확정 응답은 내부 허가정보 CSV(`drug_lookup.efficacy_for`)로 찾지만, 홈이 쓰는 처방 조회(`GET /prescriptions/{id}`)는 조회할 때마다 약마다 식약처 API를 불렀다(5초 제한). 로컬에서 `약효 조회 실패 … ReadTimeout`이 38건 쌓였고, 그동안 홈 배지가 비었다.
 - 해결: 처방 조회도 약봉투 인쇄 분류 → 내부 CSV(확정 응답과 같은 함수) → 식약처 API 순서로 찾는다(`prescription_query.efficacies_of`). 식약처 API는 CSV에서 못 찾은 약만 묻는다. 응답 `source`에 `insurance_code`·`name_lookup`이 더해지고, 이때 `atc_code`는 null이다. 내부 CSV를 읽거나 찾다가 실패하면 그 약은 식약처 API로 넘기고 조회 응답은 그대로 내보낸다(`csv_efficacy`).
 - 결과: 데모 처방 2건(약 8개)에서 식약처 API를 묻는 약 8 → 4. 배지 4/8 → 5/8. API가 시간 초과일 때도 CSV로 4/8은 나온다(전에는 0/8).
-- thgPwls98 · #150
+- 이어서: 확정 응답(`PUT /prescriptions/{id}/confirm`)과 복약 돌보미 화면은 여전히 내부 CSV만 봐서, CSV에 없고 식약처 API로만 찾는 약은 홈에는 딱지가 있고 확정 직후·돌보미 화면에는 없었다. 응답 모양도 `{label, source, match}`로 상세의 `{label, atc_code, source}`와 달랐다. 두 곳도 `efficacies_of`로 찾고 같은 모양(`MedicationEfficacy`)으로 내보낸다. 화면은 `label`만 읽어 바꾸지 않았다.
+- thgPwls98 · #150, JR1121-oss · #219
 
 **처방전으로 올린 약 5개의 약효가 '모름' (아스피린프로텍트정·케프라액·미니린멜트·콘서타·씬지로이드)**
 - 원인: 보험코드로 제품은 찾았지만, 그 약의 ATC 코드가 ATC → 약효 이름 표(`ATC_LABELS`)에 없었다. 같은 약을 약봉투로 올리면 약국이 인쇄한 분류가 있어 처방전으로 올렸을 때만 비었다.
@@ -2308,6 +2309,15 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: 맨 앞 1024바이트 안에서 `%PDF-`를 찾는다. 1024바이트보다 뒤에 있으면 PDF로 보지 않는다.
 - 결과: 앞에 512바이트가 붙은 PDF가 422 → 첫 장을 JPG로 읽음. 테스트 `test_pdf_first_page_to_jpeg.py`
 - egod8514-hash → thgPwls98 · #226
+**식약처가 200으로 모양이 다른 응답(`{"body": "SERVICE ERROR"}`)을 주면 처방 확정·상세·돌보미 화면이 500**
+- 원인: 약효 조회의 응답 읽기(`drug_efficacy._items_of`)가 `body`를 dict로만 보고 `.get`을 불러 `AttributeError`가 났다. 실패 처리는 `httpx.HTTPError`·`ValueError`만 잡았다. 확정은 처방을 저장한 뒤라 저장은 됐는데 응답만 실패했다.
+- 해결: 응답 모양이 다르면 빈 목록(못 찾음)으로 본다. 세 화면이 같이 쓰는 `prescription_query.efficacies_of`에서 식약처 조회를 `try/except`로 감싸, 예상 못 한 오류에도 그 약 딱지만 빠지고 응답은 나간다. API 명세서 6번 `efficacy.source`에 `insurance_code`·`name_lookup`을 더했다.
+- thgPwls98, egod8514-hash → JR1121-oss · #219
+
+**먹는 때를 서버가 내려 주게 바꿨는데 명세서와 함수 설명은 예전 그대로임**
+- 원인: 약 응답에 `slots`를 넣으면서 명세서 8절 "먹는 때 규칙"(화면과 같은 규칙), 부록 B-2(화면이 각자 계산함), `withConfirmedMeds` 설명을 함께 고치지 않았다.
+- 해결: 8절은 서버가 정해 `slots`로 내려 준다고 고치고, 중복이 없어진 부록 B-2를 뺐다. 함수 설명에는 `slots`를 넣고 짝이 없는 카드는 비운다고 적었다.
+- thgPwls98 → JR1121-oss · #219
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

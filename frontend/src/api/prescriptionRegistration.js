@@ -156,6 +156,9 @@ export function toConfirmMed(med) {
     // OCR이 약 이름을 자동 보정했거나 보험코드와 이름이 다른 약 — 서버가 정한 확인 단계와, 처음 인식한 이름·자동 보정된 이름.
     // name(지금 적용된 이름)은 보호자가 고르거나 고치면 바뀌지만, 이 두 이름은 덮어쓰지 않아요. choice: 보호자가 고른 것(처음엔 null).
     nameCheck: nameCheckOf(med),
+    // 서버가 정한 먹는 때(아침·점심·저녁·자기 전) — 복약 달력·홈은 이 값만 써요(알림·복약 체크와 같은 규칙).
+    // 칸을 고치면 맞지 않으니, 확정 응답의 값으로 다시 받아요(withConfirmedMeds).
+    slots: Array.isArray(med.slots) ? med.slots : null,
     ...fields,
   };
 }
