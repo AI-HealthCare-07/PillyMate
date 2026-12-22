@@ -242,6 +242,58 @@ def _name_text(diagnosis: str | None) -> str:
     return AND_WORD.sub(",", diagnosis or "").replace(" ", "")
 
 
+def _negated_after_bracket(piece: str) -> bool:
+    """닫는 괄호 바로 뒤의 부정 말('감기(급성 비인두염) 아님')은 괄호 앞 병명까지 부정한다. 괄호 안 부정은 그 조각만."""
+    after = re.search(r"[)\]）]([^(\[（)\]）,，;/·・]*)$", piece)
+    return bool(after and NOT_THIS_DISEASE.search(after.group(1).replace(" ", "")))
+
+
+def diagnosis_pieces(diagnosis: str | None) -> list[str]:
+    """병명 글 → 괄호 밖 쉼표·'및'·'와/과'로 나눈 병 단위 조각 (띄어쓰기·괄호는 그대로)."""
+    return _split_outside_brackets(AND_WORD.sub(",", diagnosis or ""))
+
+
+def affirmed_fragments(diagnosis: str | None) -> list[str]:
+    """'중이염 아님'이 조건·질환군을 켜지 않도록 docs_by_name처럼 쉬운 병명 외에는 부정 조각을 뺀다."""
+    if not diagnosis:
+        return []
+    easy = _easy_name_codes()
+    parts = []
+    for piece in diagnosis_pieces(diagnosis):
+        if piece.replace(" ", "") in easy:
+            parts.append(piece)
+            continue
+        if _negated_after_bracket(piece):
+            continue
+        # '충치(없음)'은 앞 병명의 부정이지만 '중이염(고막 천공 없음)'은 중이염을 남긴다.
+        piece = re.sub(rf"[(\[（](?=\s*(?:{NEGATION})\s*[)\]）])", " ", piece)
+        for frag in FRAGMENT_SPLIT.split(piece):
+            name = frag.replace(" ", "")
+            if not name:
+                continue
+            if name in easy or not NOT_THIS_DISEASE.search(name):
+                parts.append(frag)
+                continue
+            # '충치 통증 없음'은 통증만 없다는 말이라 충치는 남긴다 (#233 리뷰)
+            kept = _without_negated_words(frag)
+            if kept:
+                parts.append(kept)
+    return parts
+
+
+def _without_negated_words(frag: str) -> str:
+    """부정 말이 든 낱말과 그 바로 앞 낱말만 뺀 글 ('충치 통증 없음' → '충치', '중이염 아님' → '').
+
+    띄어쓰기가 없으면 낱말을 나눌 수 없어 조각 전체가 빠진다. '중이염 의심 아님'처럼 병명과 부정 말 사이에 낱말이
+    끼면 병명이 남는다 (알려진 한계)."""
+    words = frag.split()
+    drop: set[int] = set()
+    for i, word in enumerate(words):
+        if NOT_THIS_DISEASE.search(word):
+            drop.update({i, i - 1} if i else {i})
+    return " ".join(w for i, w in enumerate(words) if i not in drop)
+
+
 def docs_by_name(
     diagnosis: str | None, age_years: int | None, allergy_hint: bool, prefetched: dict[str, dict]
 ) -> list[KdcaDoc]:
@@ -259,6 +311,8 @@ def docs_by_name(
     fever_disease = False  # 쉬운 병명으로 찾은 병 중 열이 날 수 있는 병이 있다
     parts: list[str] = []
     for piece in _split_outside_brackets(text):
+        if piece not in easy and _negated_after_bracket(piece):
+            continue
         fragments = [piece] if piece in easy else FRAGMENT_SPLIT.split(piece)
         for frag in fragments:
             if not frag or (frag not in easy and NOT_THIS_DISEASE.search(frag)):

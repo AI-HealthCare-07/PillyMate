@@ -103,8 +103,8 @@ def test_sprain_names_keep_their_doc(name):
 
 
 def test_feverless_lists_match_the_review():
-    # 문서가 있는 열 안 나는 병(B07 사마귀 6537, B353 발 백선 5693)은 문서로, 나머지는 코드로 적는다
-    assert {6537, 5693} <= FEVERLESS_DOCS
+    # 문서가 있는 열 안 나는 병(B07 사마귀 6537, B353 발 백선 5693, L21 지루 피부염 6880)은 문서로, 나머지는 코드로 적는다
+    assert {6537, 5693, 6880} <= FEVERLESS_DOCS
     assert FEVERLESS_EASY_CODES == set(BATCH2) - FEVER_DISEASES - {"B07", "B353"}
 
 
@@ -192,8 +192,7 @@ def test_blocked_codes_get_no_easy_name(code):
         "R07", "R074",  # 흉통
         "N94", "N940", "N945",  # 배란통, 이차성 월경통
         "L08", "L081",
-        "M65", "S02", "S33", "S13", "E22", "K03", "K04", "J39",  # 뺀 후보
-        "L21", "L211",  # 지루 피부염: 피부염 템플릿(아토피 문장) 때문에 이번에 뺐다
+        "M65", "S02", "S33", "S13", "E22", "K03", "K04", "J39",  # 뺀 후보 (L21·S335는 다음 묶음에서 넣음)
     ],
 )  # fmt: skip
 def test_codes_beside_four_digit_names_stay_blank(code):

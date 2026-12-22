@@ -90,7 +90,7 @@ def test_not_utf8_gives_empty_table(tmp_path):
 
 def test_real_file_has_current_easy_and_map_codes():
     table = load_master()
-    assert len(load_easy_names()) == 101  # 45 + 소아 다빈도 1묶음 30 + 2묶음 26
+    assert len(load_easy_names()) == 103  # 45 + 소아 다빈도 1묶음 30 + 2묶음 26 + 허리 염좌·지루 피부염 2
     assert len(load_map()) >= 45  # 표를 못 읽어 빈 집합으로 통과하지 않게 (연결표는 검수 묶음마다 늘어난다)
     codes = set(load_easy_names()) | set(load_map())
     missing = {c for c in codes if find_name(c, table)[0] is None}

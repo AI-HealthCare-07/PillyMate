@@ -29,13 +29,31 @@ def test_exact_and_prefix_lookup():
     assert sns(["K5900"]) == [5722]  # 변비는 성인 문서 대신 아기·소아 대변 문서
 
 
+# 같은 문서를 더 좁게 거는 줄 → 병명 글자로 찾을 때 쓰는 줄(표에서 먼저 나옴). 좁은 줄은 코드·쉬운 병명으로만 쓰인다.
+# S335 허리 염좌: 5441의 팔다리 문장(압박·심장보다 높게·'주로 발목이나 무릎')을 뺀다 (12-22 다음 묶음)
+NARROWER_ROWS = {"S335": "S934"}
+
+
 def test_each_document_has_one_focus():
     # 여러 줄이 한 문서를 걸면 넣을 말·뺄 말이 같아야 한다 (병명으로 찾은 문서는 문서 번호로만 focus를 고른다)
     focus_by_sn: dict[int, set[str]] = {}
     for e in load_map().values():
+        if e["code"] in NARROWER_ROWS:
+            continue
         for d in e["docs"]:
             focus_by_sn.setdefault(d["sn"], set()).add(json.dumps(e.get("focus"), sort_keys=True, ensure_ascii=False))
     assert {sn: f for sn, f in focus_by_sn.items() if len(f) > 1} == {}
+
+
+@pytest.mark.parametrize(("narrow", "wide"), NARROWER_ROWS.items())
+def test_narrower_rows_only_drop_words(narrow, wide):
+    # 좁은 줄은 넓은 줄의 넣을 말 중 일부만 쓰고, 병명 글자로 찾으면 넓은 줄 focus가 걸린다
+    table = load_map()
+    n, w = table[narrow], table[wide]
+    assert n["docs"] == w["docs"]
+    assert set(n["focus"]["include"]) < set(w["focus"]["include"])
+    assert n["focus"]["exclude"] == w["focus"]["exclude"]
+    assert doc_for_sn(w["docs"][0]["sn"]).code == wide
 
 
 def test_prefetched_documents_are_exactly_the_linked_ones():
