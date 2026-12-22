@@ -4,7 +4,8 @@
 DB는 약마다 알림 행을 둔다(MEDICATION_ALARM). 그래서 아래 규칙으로 둘을 잇는다.
 
 - 알림 행은 확정된 처방(CONFIRMED·GUIDE_DONE)을 처음 조회할 때 만든다. 처방 확정 API(7번)는 고치지 않는다.
-- 약의 먹는 때는 화면(frontend/src/state/records.jsx scheduleFromMeds)과 같은 규칙으로 정한다.
+- 약의 먹는 때는 scheduled_slots 한 곳에서 정한다. 처방 상세·확정 응답(MedicationResponse.slots)으로 내려 주고
+  화면(frontend/src/state/records.jsx scheduleFromMeds)은 그 값을 그대로 쓴다 (12/21, 화면에서 따로 계산하지 않음).
   하루 1~4번 → 아침 / 아침·저녁 / 아침·점심·저녁 / +자기 전, 하루 1번이면서 용법에 '자기 전·취침'이 있으면 자기 전.
   필요시 약, 하루 횟수나 기간이 없는 약은 알림을 만들지 않는다 (명세 7절 자동 생성 기준).
 - 자기 전은 화면에서 알림을 보내지 않는 때라(NO_ALARM_SLOTS) 알림 행을 만들지 않는다.

@@ -84,7 +84,6 @@ export function groupBySlot(doses) {
 }
 
 /* ── 처방전 약 목록 → 하루 먹는 때 ── */
-const SLOTS_BY_COUNT = { 1: ['아침'], 2: ['아침', '저녁'], 3: ['아침', '점심', '저녁'], 4: ['아침', '점심', '저녁', '자기 전'] };
 const SLOT_ORDER = ['아침', '점심', '저녁', '자기 전'];
 const firstNumber = (text) => Number(String(text ?? '').match(/\d+/)?.[0] ?? 0);
 /** 약 이름 비교용 키 — 괄호·슬래시 뒤 포장 표기와 띄어쓰기를 빼요(처방전 '세파클러건조시럽(내복)/60mL/병' = 약봉투 '세파클러건조시럽'). */
@@ -94,19 +93,17 @@ export const medKey = (name) => String(name ?? '').split(/[(/]/)[0].replace(/\s/
 export const isAsNeeded = (m) => /열|필요|아플|통증/.test(`${m.perDay?.value ?? ''} ${m.days?.value ?? ''} ${m.timing?.value ?? ''}`);
 
 /**
- * 확인한 약 목록(OCR 결과)으로 복약 일정을 만들어요.
- * 하루 N번 → 아침/점심/저녁/자기 전에 나눠 넣고, "자기 전"이라고 적힌 약은 자기 전에 넣어요.
- * 열날 때·필요할 때 먹는 약은 정해진 때가 없으니 달력에서 빼요.
- * TODO(API): 서버가 복약 시간표를 내려주면 이 추정 대신 그 값을 써요.
+ * 확정한 약 목록으로 복약 일정을 만들어요.
+ * 먹는 때는 서버가 정한 값(약마다 slots)을 그대로 써요. 복약 알림·복약 체크·투약의뢰서와 같은 규칙
+ * (서버 medication_alarms.scheduled_slots)이라 화면에서 따로 계산하지 않아요.
+ * 필요할 때 먹는 약처럼 정해진 때가 없는 약은 slots가 []라서 달력에서 빠져요. slots를 모르는 약(null)도 빼요.
  */
 export function scheduleFromMeds(meds) {
   const bySlot = new Map(SLOT_ORDER.map((s) => [s, []]));
   for (const m of meds) {
-    if (isAsNeeded(m)) continue;
-    const count = Math.min(firstNumber(m.perDay?.value), 4);
+    const slots = (m.slots ?? []).filter((slot) => bySlot.has(slot));
     const days = firstNumber(m.days?.value);
-    if (!count || !days) continue;
-    const slots = count === 1 && /자기\s*전|취침/.test(m.timing?.value ?? '') ? ['자기 전'] : SLOTS_BY_COUNT[count];
+    if (!slots.length || !days) continue;
     // 네 번째 값은 서버 약 번호(복약 체크 저장용), 다섯 번째 값은 서버가 찾은 약효 분류(홈 배지용).
     // 화면은 [이름, 양, 기간]만 써요.
     for (const slot of slots) bySlot.get(slot).push([m.name, m.dose?.value ?? '', days, m.medicationId ?? null, m.efficacy ?? null]);
