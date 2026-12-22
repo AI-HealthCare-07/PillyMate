@@ -35,6 +35,7 @@ from app.services.pill_bag_attach import (
 )
 from app.services.prescriptions import guide_inputs
 from app.tests.auth_apis.helpers import BASE_URL
+from app.tests.prescription_registration_apis.test_pdf_first_page_to_jpeg import make_pdf
 from app.tests.prescription_registration_apis.test_prescription_registration_api import (
     IMAGE_KEY,
     PNG_BYTES,
@@ -317,14 +318,22 @@ def test_bag_without_max_count_keeps_moved_value():
 
 
 # ------------------------------------------------------------------ API
-async def _attach(headers: dict[str, str], prescription_id: int, bag_result: Any) -> Response:
-    run_ocr = Mock(side_effect=bag_result) if isinstance(bag_result, Exception) else Mock(return_value=bag_result)
+async def _attach(
+    headers: dict[str, str],
+    prescription_id: int,
+    bag_result: Any,
+    image: bytes = PNG_BYTES,
+    content_type: str = "image/png",
+) -> Response:
+    run_ocr = bag_result if isinstance(bag_result, Mock) else Mock(return_value=bag_result)
+    if isinstance(bag_result, Exception):
+        run_ocr.side_effect = bag_result
     with patch(f"{ATTACH}.run_ocr", run_ocr):
         async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
             return await client.post(
                 f"/api/v1/prescriptions/{prescription_id}/pill-bag",
                 headers=headers,
-                files={"image": ("bag.png", PNG_BYTES, "image/png")},
+                files={"image": ("bag.png", image, content_type)},
             )
 
 
@@ -363,6 +372,15 @@ class TestPillBagAttachAPI(TestCase):
         assert response.status_code == status.HTTP_201_CREATED, response.text
         self.storage["upload_image"].reset_mock()
         return headers, response.json()["prescription_id"]
+
+    async def test_pill_bag_pdf_is_read_as_jpeg(self) -> None:
+        headers, pid = await self._register("bag-pdf@example.com", "rx_05")
+        run_ocr = Mock(return_value=_sample("bag_05", "PILL_BAG"))
+        response = await _attach(headers, pid, run_ocr, image=make_pdf((595, 842)), content_type="application/pdf")
+
+        assert response.status_code == status.HTTP_200_OK
+        assert run_ocr.call_args.args[0].startswith(b"\xff\xd8\xff")
+        self.storage["upload_image"].assert_not_called()
 
     async def test_pill_bag_adds_pharmacy_info_and_fills_blank_cells(self) -> None:
         headers, pid = await self._register("bag-ok@example.com", "rx_05")

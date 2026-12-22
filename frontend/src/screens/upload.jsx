@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AlertTriangle, Camera, Check, Circle, EyeOff, ImageIcon, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Circle, EyeOff, FileText, ImageIcon, RefreshCw } from 'lucide-react';
 import { Button, SmallButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DiagnosisPicker, SymptomPicker } from '../components/rx/DiagnosisInput.jsx';
@@ -18,7 +18,10 @@ import {
 } from './fe2Draft.js';
 import {
   ACCEPT_ATTRIBUTE,
+  CAMERA_ACCEPT_ATTRIBUTE,
   imageFileProblem,
+  isPdfFile,
+  PDF_MASK,
   registerPrescription,
 } from '../api/prescriptionRegistration.js';
 
@@ -33,6 +36,7 @@ const sourceLabel = (value) => SOURCE_TYPES.find((t) => t.value === value)?.labe
  * 찍기 전 가리기 안내 (REQ-REC-001, NFR-SEC-007). 처방전에는 이름·주민등록번호, 약봉투에는 이름이 적혀 있어요.
  * 가려도 읽기는 그대로예요: 이름·주민등록번호는 약을 읽는 데 쓰지 않아요.
  * 보관 기간은 app/services/prescription_image.py와 같아요(확정하면 바로 삭제, 확정하지 않으면 7일 뒤 삭제).
+ * PDF는 손으로 가릴 수 없어서 따로 안내해요 (#226 리뷰).
  */
 const maskTarget = (value) => (value === 'PILL_BAG' ? '아이 이름을' : '아이 이름과 주민등록번호를');
 /**
@@ -69,6 +73,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   const [types, setTypes] = useState(() => getUploadTypeDrafts(child));
   const current = types[sourceType];
   const { disease, diseaseUnknown, symptoms, note, file, previewUrl } = current;
+  const isPdf = isPdfFile(file);
   const [error, setError] = useState('');
   const [rereadAsk, setRereadAsk] = useState(false);
   // 사진 속 이름이 고른 아이인지 확인했는지. 아이를 바꾸면 폼을 새로 그려서(key) 저절로 처음으로 돌아가요.
@@ -113,7 +118,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   const startReading = () => {
     if (consentBlocked) return;
     if (!file || !previewUrl) {
-      setError(`${sourceLabel(sourceType)} 사진을 먼저 선택해 주세요.`);
+      setError(`${sourceLabel(sourceType)} 사진이나 PDF를 먼저 선택해 주세요.`);
       return;
     }
     if (!child) {
@@ -164,8 +169,8 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
           {consentBlocked && <ConsentRequiredCard child={childInfo} go={go} />}
         </div>
         <div className="flex flex-col gap-2.5 lg:col-start-2">
-          <SectionLabel>어떤 사진인가요?</SectionLabel>
-          <div className="flex gap-2" role="group" aria-label="사진 종류">
+          <SectionLabel>어떤 문서인가요?</SectionLabel>
+          <div className="flex gap-2" role="group" aria-label="문서 종류">
             {SOURCE_TYPES.map((t) => (
               <SelectChip key={t.value} selected={sourceType === t.value} onClick={() => setSourceType(t.value)}>{t.label}</SelectChip>
             ))}
@@ -191,15 +196,21 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
               <p className="text-14 text-ink">
                 <b className="font-semibold">2. 가리고 찍기</b> · 확인한 뒤 {maskTarget(sourceType)} 손이나 종이로 가려 주세요. {MASK_KEEP}
               </p>
+              <p className="text-14 text-ink">{PDF_MASK}</p>
               <p className="text-13 text-muted">{PHOTO_RETENTION}</p>
             </div>
           </div>
         </div>
         <div className="flex flex-col gap-2.5 lg:col-start-1 lg:row-span-6 lg:row-start-1">
-          <SectionLabel>{sourceLabel(sourceType)} 사진</SectionLabel>
+          <SectionLabel>{sourceLabel(sourceType)} 사진·PDF</SectionLabel>
           <Panel className="flex items-center gap-4 p-3 pr-4 lg:flex-col lg:items-stretch lg:gap-0 lg:p-0">
             <div className="flex shrink-0 lg:min-h-[400px] lg:items-center lg:justify-center lg:border-b lg:border-line lg:bg-paper lg:p-8">
-              {previewUrl ? (
+              {isPdf ? (
+                <div className="flex h-24 w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-line bg-surface text-brand lg:h-[280px] lg:w-[220px] lg:gap-3">
+                  <FileText className="size-8 lg:size-16" strokeWidth={1.5} aria-hidden />
+                  <span className="text-13 font-semibold lg:text-16">PDF</span>
+                </div>
+              ) : previewUrl ? (
                 <img src={previewUrl} alt={`선택한 ${sourceLabel(sourceType)} 미리보기`} className="h-24 w-[72px] shrink-0 rounded-md border border-line object-cover lg:h-auto lg:max-h-[440px] lg:w-auto lg:max-w-full lg:object-contain" />
               ) : (
                 <RxPaper width={72} marks={[[140, 186, 30]]} className="lg:h-auto lg:w-[220px]" />
@@ -207,8 +218,12 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-3 lg:gap-4 lg:px-5 lg:py-4 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-col gap-0.5">
-                <p className="break-all text-16 font-semibold">{file ? file.name : `${sourceLabel(sourceType)} 사진을 선택해 주세요`}</p>
-                <p className="text-13 text-muted">{file ? `${(file.size / 1024 / 1024).toFixed(2)}MB` : 'JPG, PNG · 최대 10MB'}</p>
+                <p className="break-all text-16 font-semibold">{file ? file.name : `${sourceLabel(sourceType)} 사진이나 PDF를 선택해 주세요`}</p>
+                <p className="text-13 text-muted">
+                  {file ? `${(file.size / 1024 / 1024).toFixed(2)}MB` : 'JPG, PNG, PDF · 최대 10MB'}
+                  {isPdf && ' · PDF는 첫 장만 읽어요.'}
+                </p>
+                {isPdf && <p role="note" className="text-13 font-medium text-ink">{PDF_MASK}</p>}
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
                 <SmallButton icon={Camera} onClick={() => cameraInput.current?.click()}>사진 찍기</SmallButton>
@@ -216,11 +231,11 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
               </div>
             </div>
           </Panel>
-          <input ref={cameraInput} type="file" accept={ACCEPT_ATTRIBUTE} capture="environment" className="hidden" onChange={chooseFile} aria-label="카메라로 처방전 촬영" />
-          <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" onChange={chooseFile} aria-label="처방전 이미지 선택" />
+          <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" onChange={chooseFile} aria-label="카메라로 처방전 촬영" />
+          <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" onChange={chooseFile} aria-label="처방전 사진·PDF 선택" />
           {!file && Object.entries(types).some(([type, t]) => type !== sourceType && t.file) && (
             <p className="text-13 text-muted">
-              {sourceType === 'PILL_BAG' ? '처방전으로' : '약봉투로'} 고른 사진은 따로 보관돼요. 종류를 다시 바꾸면 그 사진이 보여요.
+              {sourceType === 'PILL_BAG' ? '처방전으로' : '약봉투로'} 고른 파일은 따로 보관돼요. 종류를 다시 바꾸면 그 파일이 보여요.
             </p>
           )}
           {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
@@ -237,7 +252,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
         <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="lg:col-start-2" />
         <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton}</div>
       </Body>
-      <AlertDialog open={rereadAsk} title="이미 읽은 사진이에요" description="이 사진으로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
+      <AlertDialog open={rereadAsk} title="이미 읽은 파일이에요" description="이 파일로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
         <div className="flex flex-col gap-2">
           <Button className="w-full" onClick={openRegistered}>읽은 결과 확인하기</Button>
           <Button variant="secondary" className="w-full" onClick={() => { setRereadAsk(false); read(); }}>그래도 다시 읽기</Button>
@@ -250,7 +265,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
 
 
 const STEPS = [
-  { label: '사진 올리기', state: 'done' },
+  { label: '파일 올리기', state: 'done' },
   { label: '글자 읽기', state: 'active' },
   { label: '약 정보 정리하기', state: 'next' },
 ];
@@ -294,7 +309,7 @@ function RetakeAlert({ open, message, onPick, onGiveUp }) {
             <Camera size={18} className="mr-1.5" aria-hidden />사진 다시 찍기
           </Button>
           <Button variant="secondary" className="w-full" onClick={() => fileInput.current?.click()}>
-            <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범에서 고르기
+            <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범/파일
           </Button>
           <button type="button" onClick={onGiveUp} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">
             처방 올리기로 돌아가기
@@ -302,8 +317,8 @@ function RetakeAlert({ open, message, onPick, onGiveUp }) {
         </div>
       </AlertDialog>
       {/* 숨긴 input은 다이얼로그 밖에 둬요. 안에 있으면 Tab 가두기가 보이지 않는 칸에서 끊겨요. */}
-      <input ref={cameraInput} type="file" accept={ACCEPT_ATTRIBUTE} capture="environment" className="hidden" tabIndex={-1} onChange={choose} aria-label="카메라로 처방전 다시 촬영" />
-      <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" tabIndex={-1} onChange={choose} aria-label="처방전 이미지 다시 선택" />
+      <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" tabIndex={-1} onChange={choose} aria-label="카메라로 처방전 다시 촬영" />
+      <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" tabIndex={-1} onChange={choose} aria-label="처방전 사진·PDF 다시 선택" />
     </>
   );
 }
@@ -381,7 +396,7 @@ export function ReadingScreen({ go, back, onTab }) {
   const cancel = (
     <div className="flex w-full flex-col gap-2 lg:w-auto">
       <Button variant="secondary" className="w-full lg:w-auto lg:min-w-[160px]" onClick={stop}>취소</Button>
-      {!failure && !retakeMessage && <p className="text-center text-13 text-muted lg:text-left">이미 보낸 사진은 취소해도 '확인 전' 기록에 남을 수 있어요.</p>}
+      {!failure && !retakeMessage && <p className="text-center text-13 text-muted lg:text-left">이미 보낸 파일은 취소해도 '확인 전' 기록에 남을 수 있어요.</p>}
     </div>
   );
   return (

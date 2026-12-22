@@ -11,7 +11,7 @@ import { AppShell, Header } from '../components/ui/layout.jsx';
 import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
 import { confirmPrescription, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
-import { draftFieldsFromRegistration, toConfirmMed } from '../api/prescriptionRegistration.js';
+import { draftFieldsFromRegistration, isPdfFile, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
 import { OFFICIAL_NAME_SOURCE, suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
 import { cleanDiagnosis, cleanSymptoms } from '../data/diagnosisChoices.js';
@@ -402,12 +402,13 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const prescriptionId = rx.prescriptionId;
   const childId = String(detail.child_id);
   const sourceType = rx.sourceType;
-  // 원본 사진 — 이 처방을 만든 사진이 처방 올리기 작성 값에 있으면 그 사진(업로드 직후), 없으면 서버 사진 주소.
-  // 브라우저가 열 수 있는 주소(http·https)만 써요. 개발 서버의 로컬 저장 경로(file://)는 깨진 그림 대신 기본 그림을 보여 줘요.
-  // 확정에 성공하면 서버가 원본 사진을 지우므로 화면에서도 비워요.
-  const [previewUrl, setPreviewUrl] = useState(
-    () => findUploadByPrescription(prescriptionId)?.entry.previewUrl || (/^https?:\/\//.test(detail.image_url ?? '') ? detail.image_url : ''),
-  );
+  // 사진은 업로드 직후의 미리보기를 쓰고, PDF는 서버가 첫 장을 변환한 JPG를 보여 줘요.
+  // 브라우저에서 열 수 없는 로컬 저장 경로(file://)는 제외해요.
+  const [previewUrl, setPreviewUrl] = useState(() => {
+    const entry = findUploadByPrescription(prescriptionId)?.entry;
+    if (entry?.previewUrl && !isPdfFile(entry.file)) return entry.previewUrl;
+    return /^https?:\/\//.test(detail.image_url ?? '') ? detail.image_url : '';
+  });
   const [photoDiscarded, setPhotoDiscarded] = useState(false);
   // 사진이 없을 때 이유 — 확정한 처방은 원본 사진을 보여 주지 않고, 확인 전이면 사진을 불러오지 못한 것이에요.
   // 서버의 사진 삭제가 실패해 다시 지우는 중일 수 있어서 '지웠어요(삭제 완료)'라고 단정하지 않아요.
