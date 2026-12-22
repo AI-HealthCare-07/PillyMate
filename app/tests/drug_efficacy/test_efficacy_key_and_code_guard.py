@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+import pytest
 
 from app.services import drug_efficacy
 
@@ -51,6 +52,37 @@ async def test_failure_log_does_not_contain_key_or_url():
     text = warning.call_args.args[0] % warning.call_args.args[1:]
     assert text.endswith("HTTP 403")
     assert "serviceKey" not in text and "abc" not in text and "example.test" not in text
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"body": "SERVICE ERROR"},
+        {"header": {"resultCode": "99"}},
+        {"body": {"items": "없음"}},
+        {"body": {"items": {"item": "없음"}}},
+        ["목록"],
+    ],
+)
+async def test_odd_200_response_is_not_found_not_error(body):
+    """200인데 모양이 다른 응답은 '못 찾음'으로 끝나고 오류를 내지 않는다 (#219 리뷰: AttributeError로 확정이 500)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    drug_efficacy._cache.clear()
+    with (
+        patch.object(drug_efficacy.config, "MFDS_API_KEY", ENCODED_KEY),
+        patch.object(drug_efficacy.config, "MFDS_PERMIT_URL", "https://example.test/svc"),
+    ):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            assert await drug_efficacy.find_efficacy(client, asyncio.Semaphore(1), "모양다른응답시럽", None) is None
+
+
+def test_single_item_dict_is_still_read():
+    item = {"ITEM_NAME": "한알"}
+    assert drug_efficacy._items_of({"body": {"items": {"item": item}}}) == [item]
+    assert drug_efficacy._items_of({"body": {"items": [item]}}) == [item]
 
 
 def test_insurance_code_is_read_directly_only_in_api_responses():

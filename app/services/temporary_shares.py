@@ -383,7 +383,8 @@ async def get_shared_detail(session_token: str, share_id: int):
         TemporaryShareMedicationResponse,
     )
     from app.models.medication_dose_logs import MedicationDoseLog
-    from app.services.prescriptions import efficacy_of
+    from app.services.prescription_query import efficacies_of
+    from app.services.prescriptions import to_efficacy_response
 
     share = await TemporaryShare.filter(id=share_id).first()
     validate_active_share(share)
@@ -395,7 +396,7 @@ async def get_shared_detail(session_token: str, share_id: int):
     if share.share_date != now().date():
         raise HTTPException(410, "오늘의 복약 공유 링크를 다시 받아 주세요.")
 
-    items = []
+    rows: list[tuple[Medication, dict]] = []
 
     for item in share.items:
         medication = (
@@ -435,21 +436,31 @@ async def get_shared_detail(session_token: str, share_id: int):
             if not actor and log.checked_by_guardian_id:
                 actor = "보호자"
 
-        items.append(
-            TemporaryShareMedicationResponse(
-                medication_id=medication.id,
-                prescription_id=medication.prescription_id,
-                medication_name=medication.name,
-                dose_per_time=medication.dose_per_time,
-                unit=medication.unit,
-                slot=item["slot"],
-                is_taken=log.is_taken if log else False,
-                checked_at=log.checked_at if log and log.is_taken else None,
-                checked_by_label=actor,
-                checked_by_me=bool(log and log.is_taken and log.checked_by_share_id == share.id),  # type: ignore[attr-defined]
-                efficacy=efficacy_of(medication),
+        rows.append(
+            (
+                medication,
+                dict(
+                    medication_id=medication.id,
+                    prescription_id=medication.prescription_id,
+                    medication_name=medication.name,
+                    dose_per_time=medication.dose_per_time,
+                    unit=medication.unit,
+                    slot=item["slot"],
+                    is_taken=log.is_taken if log else False,
+                    checked_at=log.checked_at if log and log.is_taken else None,
+                    checked_by_label=actor,
+                    checked_by_me=bool(log and log.is_taken and log.checked_by_share_id == share.id),  # type: ignore[attr-defined]
+                ),
             )
         )
+
+    # 약효 딱지는 홈(6번 상세)과 같은 순서(약봉투 인쇄 → 내부 CSV → 식약처 API)로, 같은 약은 한 번만 찾는다
+    medications = list({medication.id: medication for medication, _ in rows}.values())
+    efficacies = await efficacies_of(medications)
+    items = [
+        TemporaryShareMedicationResponse(**values, efficacy=to_efficacy_response(efficacies.get(medication.id)))
+        for medication, values in rows
+    ]
 
     return TemporaryShareDetailResponse(
         child_name="아이",
