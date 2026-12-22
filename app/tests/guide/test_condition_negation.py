@@ -64,9 +64,33 @@ def test_every_template_word_still_picks_its_group():
             assert group in disease_groups_of(w), (group, w)
 
 
-def test_comma_less_negation_drops_the_whole_fragment():
-    # docs_by_name처럼 쉼표 없이 '중이염 아니고 감기'면 한 조각이라 둘 다 뺀다.
+def test_comma_less_negation_keeps_the_other_disease():
+    # '중이염 아니고 감기'는 부정 말이 든 낱말과 그 앞 낱말('중이염')만 빠지고 감기는 남는다.
+    # (질병관리청 문서 찾기 docs_by_name은 아직 조각 전체를 뺀다)
     assert conditions_of({"diagnosis_user_input": "중이염 아니고 감기"}) == set()
+    assert disease_groups_of("중이염 아니고 감기") == ["cold_bronchitis"]
+
+
+@pytest.mark.parametrize(
+    ("text", "groups", "cond"),
+    [
+        ("감기인데 열은 없어요", ["cold_bronchitis"], None),
+        ("장염 구토는 없어요", ["enteritis"], None),
+        ("충치 통증 없음", ["dental_care"], "caries"),
+        ("중이염 재발 예방", ["otitis_sinusitis"], "otitis"),
+        ("중이염 열 없음", ["otitis_sinusitis"], "otitis"),
+        (
+            "중이염 의심 아님",
+            ["otitis_sinusitis"],
+            "otitis",
+        ),  # 알려진 한계: 병명과 부정 말 사이에 낱말이 끼면 병명이 남는다
+    ],
+)
+def test_negated_symptom_word_keeps_the_disease(text, groups, cond):
+    # 증상만 부정한 글은 부정 말이 든 낱말과 그 바로 앞 낱말만 빠지고 병명은 남는다 (#233 리뷰)
+    assert disease_groups_of(text) == groups
+    if cond:
+        assert cond in conditions_of({"diagnosis_user_input": text})
 
 
 @pytest.mark.parametrize(

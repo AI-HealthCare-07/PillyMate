@@ -267,9 +267,29 @@ def affirmed_fragments(diagnosis: str | None) -> list[str]:
         piece = re.sub(rf"[(\[（](?=\s*(?:{NEGATION})\s*[)\]）])", " ", piece)
         for frag in FRAGMENT_SPLIT.split(piece):
             name = frag.replace(" ", "")
-            if name and (name in easy or not NOT_THIS_DISEASE.search(name)):
+            if not name:
+                continue
+            if name in easy or not NOT_THIS_DISEASE.search(name):
                 parts.append(frag)
+                continue
+            # '충치 통증 없음'은 통증만 없다는 말이라 충치는 남긴다 (#233 리뷰)
+            kept = _without_negated_words(frag)
+            if kept:
+                parts.append(kept)
     return parts
+
+
+def _without_negated_words(frag: str) -> str:
+    """부정 말이 든 낱말과 그 바로 앞 낱말만 뺀 글 ('충치 통증 없음' → '충치', '중이염 아님' → '').
+
+    띄어쓰기가 없으면 낱말을 나눌 수 없어 조각 전체가 빠진다. '중이염 의심 아님'처럼 병명과 부정 말 사이에 낱말이
+    끼면 병명이 남는다 (알려진 한계)."""
+    words = frag.split()
+    drop: set[int] = set()
+    for i, word in enumerate(words):
+        if NOT_THIS_DISEASE.search(word):
+            drop.update({i, i - 1} if i else {i})
+    return " ".join(w for i, w in enumerate(words) if i not in drop)
 
 
 def docs_by_name(
