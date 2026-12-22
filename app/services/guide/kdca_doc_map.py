@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-from app.services.diagnosis_code_names import inherited_key, load_no_inherit_codes
+from app.services.diagnosis_code_names import inherited_key, load_easy_names, load_no_inherit_codes
 from app.services.kcd_master import normalize_code, parent_codes
 
 MAP_PATH = Path(__file__).resolve().parents[2] / "data" / "kcd_kdca_map.json"
@@ -139,17 +139,51 @@ def inherited_sns(code: str, table: dict[str, dict] | None = None) -> set[int]:
     return {d["sn"] for d in entry["docs"]} if entry else set()
 
 
-def doc_for_sn(sn: int, table: dict[str, dict] | None = None) -> KdcaDoc | None:
+# '요추'는 질병분류기호 S335의 공식 병명 '요추의 염좌 및 긴장'에서 가져왔다.
+NARROW_ROW_WORDS: dict[str, tuple[str, ...]] = {"S335": ("허리", "요추")}
+
+
+# 부위 낱말 뒤에 붙는 조사 ('허리와 무릎의 염좌')
+_PARTICLES = ("", "의", "와", "과", "이", "가", "은", "는", "을", "를", "에", "도", "랑")
+
+
+def _names_body_part(easy_name: str, text: str) -> bool:
+    """쉬운 병명('발 염좌')의 첫 낱말(부위)을 글이 낱말로 적었는가. '발열'의 '발'은 아니다 (PR 전 diff 검토)."""
+    part, _, rest = easy_name.partition(" ")
+    rest = rest.replace(" ", "")
+    for token in re.findall(r"[가-힣]+", text):
+        if token.startswith(part):
+            tail = token[len(part) :]
+            if tail in _PARTICLES or (rest and tail.startswith(rest)):
+                return True
+    return False
+
+
+def doc_for_sn(sn: int, table: dict[str, dict] | None = None, text: str = "") -> KdcaDoc | None:
     """병명 글자로 찾은 문서 번호 → 그 문서를 거는 연결표 줄의 넣을 말·뺄 말을 담은 KdcaDoc. 거는 줄이 없으면 None.
 
-    여러 줄이 한 문서를 걸면 focus가 같다 (test_each_document_has_one_focus). 더 좁게 거는 줄(S335 허리 염좌)은 표에서
-    뒤에 있어 여기서는 앞의 넓은 줄이 걸린다(NARROWER_ROWS). 나이·알레르기 조건(when)은 보지 않는다.
+    병명 글(부정 조각을 뺀 것)에 좁은 줄의 낱말이 있고 같은 문서의 다른 줄에 해당하는 쉬운 병명의 부위 낱말이 없으면
+    좁은 줄을 쓴다. 병명 글이 없거나 이 조건에 맞지 않으면 표의 첫 줄을 쓴다. 나이·알레르기 조건(when)은 보지 않는다.
     """
     table = load_map() if table is None else table
+    rows = []
     for entry in table.values():
         if any(d["sn"] == sn for d in entry["docs"]):
+            if not text:
+                return _kdca_doc(entry, sn)
+            rows.append(entry)
+
+    names = load_easy_names()
+    for entry in rows:
+        # 부위 낱말과 병명('염좌')이 한 조각에 있어야 한다: '허리 염좌 아님, 염좌'는 부정을 빼면 '허리'만 남는다
+        disease = (names.get(entry["code"]) or "").partition(" ")[2].replace(" ", "")
+        narrow = NARROW_ROW_WORDS.get(entry["code"], ())
+        if not any(w in f and disease in f.replace(" ", "") for f in text.split("|") for w in narrow):
+            continue
+        other_names = [names.get(row["code"]) for row in rows if row["code"] != entry["code"]]
+        if not any(_names_body_part(name, text) for name in other_names if name):
             return _kdca_doc(entry, sn)
-    return None
+    return _kdca_doc(rows[0], sn) if rows else None
 
 
 # 처방전에 질병분류기호가 없을 때(약봉투·직접 입력) 보호자가 쓴 진단명 → 질병관리청 문서 번호. 가이드와 챗봇이 같이 쓴다.
@@ -216,7 +250,11 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_dis
 
 
 def docs_for_sns(
-    sns: list[int], age_years: int | None, allergy_hint: bool = False, table: dict[str, dict] | None = None
+    sns: list[int],
+    age_years: int | None,
+    allergy_hint: bool = False,
+    table: dict[str, dict] | None = None,
+    text: str = "",
 ) -> list[KdcaDoc]:
     """병명 글자로 찾은 문서 번호 → 쓸 문서 (주어진 순서, 같은 문서는 한 번만).
 
@@ -230,7 +268,7 @@ def docs_for_sns(
         rows = [d for e in table.values() for d in e["docs"] if d["sn"] == sn]
         if not rows or any(not _when_ok(d.get("when"), age_years, allergy_hint) for d in rows):
             continue
-        doc = doc_for_sn(sn, table)
+        doc = doc_for_sn(sn, table, text=text)
         if doc and all(d.sn != sn for d in out):
             out.append(doc)
     return out

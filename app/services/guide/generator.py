@@ -57,6 +57,7 @@ from app.services.guide.allergy_label_rules import (
     facts_fully_known,
 )
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
+from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.kdca_home_care import kdca_home_care_template, kdca_symptom_template
@@ -186,7 +187,7 @@ def conditions_of(prescription: dict) -> set[str]:
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
     for w in EAR_LOOKALIKE_WORDS:  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
         raw = raw.replace(w, "|")
-    text = "|".join(frag.replace(" ", "") for frag in affirmed_fragments(raw))
+    text = "|".join(drop_other_disease_words(frag) for frag in affirmed_fragments(raw))
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
