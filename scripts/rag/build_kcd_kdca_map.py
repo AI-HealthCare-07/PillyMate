@@ -26,7 +26,7 @@
         (아토피결막염 → 「유행각결막염」)
      ② 아이에게 맞는가: 제목의 '(성인)'·'(소아)', 같은 병의 소아 문서가 따로 있는가,
         요약문·정의·개요·대상별 맞춤 정보·역학 및 통계의 아이 언급 ('원인' 목록 속 '유아'는 세지 않는다)
-        아이 언급이 없어도 소아 다빈도 순위표에 0~9세 환자가 있는 코드면 '문장 검토'로 넘긴다 (12-21).
+        아이 언급이 없어도 소아 다빈도 순위표에 0~9세 환자가 MIN_CHILD_PATIENTS명 이상이면 '문장 검토'로 넘긴다 (12-21).
         뇌전증·화상처럼 아이도 걸리는 병의 일반 문서를 다 버리지 않으려는 것이다. 대신 사람이 만 1·5·12세에
         나갈 문장을 하나씩 보고 성인 이야기(술·시술·임신 등)는 focus.exclude로 뺀다. 같은 병의 소아 문서가
         있으면 그 문서를 쓴다 (12-11에는 아이 언급이 없으면 버렸다: K29 위염의 PPI·술 문장)
@@ -99,6 +99,9 @@ AGE_RANGE = re.compile(
 CHILD_MAX_AGE = 12  # 이보다 큰 나이 조건은 아이 모두에게 맞으니 조건으로 두지 않는다
 CHECK_AGE_MONTHS = (12, 60, 144)  # ③ 나갈 문장은 만 1·5·12세에 나가는 것을 모두 본다
 RANKING_PATH = ROOT / "app/data/pediatric_disease_ranking_2025.csv"
+# ② 아이 언급이 없는 문서를 '문장 검토'로 넘길 0~9세 환자 수. 1명만 있어도 넘기면 순위표 1,599개 중 1,467개가 통과해
+# 고혈압(I10 252명)·전립선염(N41 51명)도 걸러지지 않는다 (#237 리뷰). 이 수면 255개다
+MIN_CHILD_PATIENTS = 5000
 
 
 # ── 공식 자료 받기 ─────────────────────────────────────────────
@@ -234,15 +237,17 @@ def compound_tokens(*names: str | None) -> set[str]:
     return out
 
 
-def compound_head(token: str, part: str) -> str | None:
+def compound_head(token: str, part: str, *, whole: bool = True) -> str | None:
     """붙여 쓴 병명과 제목 조각이 같이 끝나는 머리말. 우리말 병명은 끝 낱말이 병이고 앞은 종류다
-    ('보통여드름'은 여드름의 한 종류). 제목 조각 전체가 병명 끝이면 두 글자도 되고, 둘 다 꾸밈말이 붙어
+    ('보통여드름'은 여드름의 한 종류). 제목 전체가 병명 끝이면 두 글자도 되고(whole), 둘 다 꾸밈말이 붙어
     끝만 같으면('아토피결막염'·'알레르기결막염') 세 글자부터 센다 ('결막염'·'각막염'의 '막염'은 머리말이 아니다).
+    '및'·'와'로 나눈 조각(whole=False)은 두 글자를 인정하지 않는다: '다발탈구'(손가락)가 「발달성 고관절 이형성증 및
+    탈구」에 걸린다 (#237 리뷰). '…주위염'(치관주위염)은 '주위'의 염증이라 '위염'의 종류가 아니다.
     꾸밈말(앞부분)이 두 글자보다 짧으면 머리말로 보지 않는다."""
     part = part.replace(" ", "")
     if token == part:
         return None
-    if token.endswith(part) and len(part) >= 2:
+    if token.endswith(part) and len(part) >= (2 if whole else 3):
         head = part
     else:
         n = 0
@@ -250,6 +255,8 @@ def compound_head(token: str, part: str) -> str | None:
             n += 1
         head = token[len(token) - n :] if n >= 3 else ""
     if not head or head in STOP_WORDS or head in GENERIC_HEADS or len(token) - len(head) < 2:
+        return None
+    if head == "위염" and token.endswith("주위염"):
         return None
     return head
 
@@ -261,7 +268,12 @@ def candidates(names: tuple[str | None, ...], docs: dict[int, str]) -> list[tupl
         (sn, t)
         for sn, t in docs.items()
         if any(w in t.replace(" ", "") for w in ws)
-        or any(compound_head(c, p) for c in compounds for p in split_title(t)[0])
+        or any(
+            compound_head(c, p, whole=len(parts) == 1)
+            for parts in [split_title(t)[0]]
+            for c in compounds
+            for p in parts
+        )
     ]
     return sorted(hits, key=lambda x: len(x[1]))[:MAX_CANDIDATES]
 
@@ -447,7 +459,7 @@ def _compound_hit(
     띄어 쓴 병명은 이 규칙을 타지 않는다 (위의 낱말 규칙이 본다)."""
     for token in sorted(compound_tokens(official), key=len, reverse=True):
         for part in parts:
-            head = compound_head(token, part)
+            head = compound_head(token, part, whole=len(parts) == 1)
             if not head:
                 continue
             kind = token[: -len(head)]
@@ -482,8 +494,10 @@ def _for_child(r: DocReview, code: str, sections: list[dict]) -> bool:
         # 사람이 나갈 문장을 하나씩 본다
         kids = child_patients(code)
         no_mention = f"{'·'.join(CHILD_SECTIONS)}에 소아·어린이·청소년·아이 언급이 없어요"
-        if not kids:
-            return _no(r, q, f"{no_mention}. 소아 다빈도 순위표에도 0~9세 환자가 없어요 (나이 근거 없음)")
+        if not kids or kids[1] < MIN_CHILD_PATIENTS:
+            count = f"{kids[0]}: 0~9세 {kids[1]:,}명으로 기준({MIN_CHILD_PATIENTS:,}명)보다 적어요" if kids else ""
+            why = f"소아 다빈도 순위표 {count}" if count else "소아 다빈도 순위표에도 0~9세 환자가 없어요"
+            return _no(r, q, f"{no_mention}. {why} (나이 근거 없음)")
         r.checks.append(
             Check(q, "문장 검토 (아이 언급 없음)", f"{no_mention}. 소아 다빈도 순위표 {kids[0]}: 0~9세 {kids[1]:,}명")
         )

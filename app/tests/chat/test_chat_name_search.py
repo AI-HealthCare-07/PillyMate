@@ -92,6 +92,11 @@ def test_allergy_hint_ignores_negated_piece():
     assert allergy_hint_from("알레르기 결막염")
     assert allergy_hint_from("접촉성 피부염(알레르기성)")
     assert chat_docs("유행각결막염, 알레르기 없음", 36) == {5270}  # 5270은 H10 줄 allergy_hint: false (전에는 빠짐)
+    # '없습니다'·'없대요'·'아닙니다'도 부정 말
+    assert not allergy_hint_from("유행각결막염, 알레르기 없습니다")
+    assert not allergy_hint_from("결막염, 알레르기는 없대요")
+    assert not allergy_hint_from("결막염(알레르기 아닙니다)")
+    assert chat_docs("유행각결막염, 알레르기 없습니다", 36) == {5270}
 
 
 def test_code_path_uses_the_same_allergy_hint():

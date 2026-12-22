@@ -59,7 +59,7 @@ from app.services.guide.allergy_label_rules import (
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
-from app.services.guide.kdca_home_care import kdca_home_care_template
+from app.services.guide.kdca_home_care import kdca_home_care_template, kdca_symptom_template
 from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
@@ -128,7 +128,30 @@ CONDITION_WORDS = {
     "rhinitis": ("알레르기비염", "알레르기성비염"),  # 알레르기비염만. '비염'만 있으면 OTHER_RHINITIS
     "caries": ("충치",),
     "root_canal": ("신경치료", "근관치료"),
+    "atopic": ("아토피",),
 }
+# '귀'는 한 글자라 '귀'가 든 다른 말도 잡는다. 낱말을 맞추기 전에 아래 말을 지운다 (1묶음 검수표 '남은 일').
+# 상병마스터 공식 병명에서 '귀'가 든 말을 모두 보고 정했다: 귀(ear)가 아닌 말(사마귀·기저귀·귀두·재귀열·회귀성·잎사귀)과
+# 귀 병이지만 중이염이 아닌 말(귀지·귀밑샘·귀먹음·귀인두관·귀경화증·귀독성·귀뚫기·귀구더기증).
+# 띄어쓰기를 지우기 전 글에서 지운다: 지운 뒤면 '현재 귀 통증'·'귀 두쪽'이 '재귀'·'귀두'가 된다 (최종 diff 검토)
+EAR_LOOKALIKE_WORDS = (
+    "사마귀",
+    "기저귀",
+    "귀지",
+    "귀두",
+    "재귀열",
+    "회귀성",
+    "잎사귀",
+    "입사귀",  # 상병마스터 표기 ('입사귀와 줄기')
+    "귀밑샘",
+    "귀먹음",
+    "귀인두관",
+    "귀경화",
+    "귀독성",
+    "귀뚫기",
+    "귀구더기",
+    "방귀",  # 병명 칸에 보호자가 적는 말 ('과민대장증후군, 방귀'). 상병마스터 병명이 아니다 (#231 리뷰)
+)
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
@@ -137,17 +160,33 @@ CONDITION_CODES = {
     # 치과 치료 후: 신경치료 문장(only_for root_canal)은 K04나 '신경치료'를 적었을 때만. K02만 있으면 caries라 빠진다 (#165 리뷰)
     "caries": ("K02",),
     "root_canal": ("K04",),
+    "atopic": ("L20",),
 }
 # 알레르기인지 모르는 비염('비염'·'만성 비염'만 입력, '급성 비염'). 알레르기 전용 문장(only_for rhinitis·asthma)은 쓰지 않고
 # 공통 문장만 쓴다. 급성 비염은 감기인 경우가 많다 (PR #72 리뷰). '부비동염'에는 '비염'이 들어 있지 않다.
 OTHER_RHINITIS = "rhinitis_other"
+# 아토피인지 모르는 피부염(기저귀·접촉성·지루 피부염·습진·두드러기). 아토피 전용 문장(only_for atopic)은 쓰지 않는다
+OTHER_DERMATITIS = "dermatitis_other"
+DERMATITIS_WORDS = ("피부염", "습진", "두드러기")
+DERMATITIS_OTHER_CODES = ("L21", "L22", "L23", "L24", "L25", "L30", "L50")  # L21 지루 피부염은 템플릿 대신 6880
+CONDITION_FAMILIES = (
+    {"otitis", "sinusitis"},
+    {"asthma", "rhinitis", OTHER_RHINITIS},
+    {"caries", "root_canal"},
+    {"atopic", OTHER_DERMATITIS},
+)
 
 
 def conditions_of(prescription: dict) -> set[str]:
-    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal).
-    모르면 빈 집합."""
-    text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
+    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal·
+    atopic·dermatitis_other). 모르면 빈 집합."""
+    from app.services.guide.kdca_home_care import affirmed_fragments
+
+    raw = prescription.get("diagnosis_user_input") or ""
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
+    for w in EAR_LOOKALIKE_WORDS:  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
+        raw = raw.replace(w, "|")
+    text = "|".join(frag.replace(" ", "") for frag in affirmed_fragments(raw))
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
@@ -155,6 +194,10 @@ def conditions_of(prescription: dict) -> set[str]:
         out.discard("rhinitis")  # 보호자가 '급성 비염'이라고 적었으면 OCR 기호(J30)보다 그 말을 따른다
     if "비염" in text and "rhinitis" not in out:
         out.add(OTHER_RHINITIS)
+    if "atopic" not in out and (
+        any(w in text for w in DERMATITIS_WORDS) or any(c.startswith(DERMATITIS_OTHER_CODES) for c in codes)
+    ):
+        out.add(OTHER_DERMATITIS)
     return out
 
 
@@ -162,7 +205,11 @@ def for_conditions(item: dict, conditions: set[str]) -> bool:
     only = item.get("only_for")
     if not only or not conditions:
         return True
-    return bool(conditions & ({only} if isinstance(only, str) else set(only)))
+    allowed = {only} if isinstance(only, str) else set(only)
+    # 다른 갈래 조건 하나로 전용 문장이 빠지지 않도록 같은 갈래의 병을 모르면 문장을 남긴다.
+    if not any(family & allowed and family & conditions for family in CONDITION_FAMILIES):
+        return True
+    return bool(conditions & allowed)
 
 
 def narrow_template(tpl: dict, conditions: set[str]) -> dict:
@@ -302,6 +349,8 @@ def build_context(
         },
         "diagnosis_label_from_guardian": prescription["diagnosis_user_input"],
         "symptom_notes": prescription.get("symptom_notes"),
+        # 보호자가 고른 증상 버튼 값. 병명이 없어도 증상으로 병을 짐작하지 않는다(프롬프트 규칙 그대로)
+        "symptoms_picked_by_guardian": prescription.get("symptoms") or [],
         "medications": meds,
         "home_care_candidates": items,
     }
@@ -799,6 +848,25 @@ def _short(name: str, n: int = 18) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
+# 한 글자 증상 낱말(focus symptom_keywords)이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
+# 수족구병 '침'이 특이사항 '기침'에 걸려 '증상(침)과 관련 있어요'가 나왔다 (실제 가이드 눈 확인).
+SYMPTOM_LOOKALIKE_WORDS = {
+    "침": ("기침", "아침", "침대"),  # '어제 아침부터'·'침대에서' (#231 리뷰)
+    "부": ("부터", "피부", "부위", "전부", "복부"),  # '어제부터'·'피부'·'뽑은 부위'·'전부 토했어요'·'복부 통증'
+    "피": ("피곤", "피부", "피로"),
+    # 치아 외상 '색'(이 색이 변했어요)이 '노란색 콧물'·'안색'에 걸리지 않게. 이 색 변화를 색 이름으로 적은 말
+    # ('이가 노란색으로 변했어요')도 같이 빠진다
+    "색": ("노란색", "누런색", "초록색", "녹색", "연두색", "빨간색", "흰색", "갈색", "안색", "혈색"),
+    "귀": EAR_LOOKALIKE_WORDS,
+}
+
+
+def _symptom_hit(word: str, symptoms: str) -> bool:
+    for w in SYMPTOM_LOOKALIKE_WORDS.get(word, ()):
+        symptoms = symptoms.replace(w, "|")
+    return word in symptoms
+
+
 def _i_ga(word: str) -> str:
     """받침이 있으면 '이', 없으면 '가'."""
     c = word[-1]
@@ -836,7 +904,7 @@ def pick_focus_points(
         if not usable(it, age_m) or not for_conditions(it, conditions or set()):
             continue
         score, reasons = -idx * 0.01, []
-        hit_sym = [k for k in it.get("symptom_keywords", []) if k in symptoms]
+        hit_sym = [k for k in it.get("symptom_keywords", []) if _symptom_hit(k, symptoms)]
         if hit_sym:
             score += 3
             reasons.append(f"보호자가 입력한 증상({', '.join(hit_sym)})과 관련 있어요")
@@ -982,7 +1050,9 @@ def assemble(  # noqa: C901
     for mid, why in allergy_flags(child.get("allergies") or [], medications).items():
         rule_flags[mid] = "; ".join(r for r in (why, rule_flags.get(mid)) if r)
     age_m = child["age_months"]
-    symptoms = (prescription.get("symptom_notes") or "").strip()
+    # 증상 버튼 값 + 특이사항 글. 관리 포인트 순서·생성 근거에만 쓰고 병을 짐작하지 않는다
+    symptom_picks = list(prescription.get("symptoms") or [])
+    symptoms = ", ".join([*symptom_picks, *filter(None, [(prescription.get("symptom_notes") or "").strip()])])
     used: dict[str, set] = {}  # 출처 id → 어디에 쓰였는지
     review_count = 0
 
@@ -1244,7 +1314,8 @@ def assemble(  # noqa: C901
         },
         "diagnosis_label": prescription["diagnosis_user_input"],
         "disease_group": disease_group,
-        "symptom_notes": symptoms or None,
+        "symptom_notes": (prescription.get("symptom_notes") or "").strip() or None,
+        "symptoms": symptom_picks,
         "summary": llm.summary
         if llm
         else f"{age_text(age_m)} 아이의 오늘 처방 약 {len(medications)}가지와 집에서 챙길 것을 정리했어요.",
@@ -1383,10 +1454,23 @@ def generate(
         for g in (disease_groups or [disease_group])
         if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
     ]
+    # 생활 안내 범위 (화면 lifeScope): 병명·확인한 기호가 있는지, 그에 맞는 자료가 있는지 (2026-12-21)
+    has_diagnosis = bool(
+        (prescription.get("diagnosis_user_input") or "").strip() or prescription.get("diagnosis_extracted")
+    )
     if not active_groups:
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
-        tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
+        tpl = kdca_home_care_template(prescription, child["age_months"])
+        if tpl is None and not has_diagnosis:
+            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·변비)만. 증상으로 병을 짐작하지 않는다
+            tpl = kdca_symptom_template(prescription.get("symptoms"), child["age_months"])
+        if has_diagnosis:
+            life_scope = "disease" if tpl else "no_data"
+        else:
+            life_scope = "symptom" if tpl else "unknown"
+        tpl = tpl or {"template_id": "none", "sections": []}
     else:
+        life_scope = "disease"
         disease_group = active_groups[0]
         tpl = merge_home_care_templates(active_groups, prescription)
         for name in addons:
@@ -1409,7 +1493,7 @@ def generate(
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
         if str(tpl.get("template_id") or "").startswith("KDCA-"):
             tpl = {"template_id": "none", "sections": []}
-    return assemble(
+    guide = assemble(
         child,
         prescription,
         medications,
@@ -1421,3 +1505,7 @@ def generate(
         llm_label,
         disease_groups=active_groups or None,
     )
+    # disease: 질환 템플릿·질병관리청 병 문서 / no_data: 병명은 있으나 맞는 자료 없음 / symptom: 병명 없이 증상 문서만 /
+    # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용을 뺐어도 범위는 그대로 둔다(다시 만들면 채워짐)
+    guide["life_scope"] = life_scope
+    return guide

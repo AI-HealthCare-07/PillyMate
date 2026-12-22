@@ -45,7 +45,9 @@ export function startGuideFor({ prescriptionId, childId }, go) {
 }
 
 /* ── 처방 올리기 작성 중 값 (아이별 → 문서 종류별) ── */
-const emptyType = () => ({ disease: '', note: '', file: null, previewUrl: '', registeredPrescriptionId: null });
+const emptyType = () => ({
+  disease: '', diseaseUnknown: false, symptoms: [], note: '', file: null, previewUrl: '', registeredPrescriptionId: null,
+});
 
 /** 그 아이가 마지막으로 고른 문서 종류. 없으면 처방전. */
 export function getUploadSourceType(childId) {
@@ -101,7 +103,7 @@ export function findUploadByPrescription(prescriptionId) {
 
 /* ── 확인 화면에서 확정 전에 고친 값 (처방 번호별) ── */
 export const getConfirmEdits = (prescriptionId) => (prescriptionId ? confirmEdits.get(String(prescriptionId)) ?? null : null);
-/** edits: { meds, disease, codesChecked, pickedDate }. childId는 아이를 지울 때 함께 지우려고 같이 둬요. */
+/** edits: { meds, disease, diseaseUnknown, symptoms, codesAnswer, pickedDate }. childId는 아이를 지울 때 함께 지우려고 같이 둬요. */
 export function saveConfirmEdits(prescriptionId, childId, edits) {
   if (prescriptionId) confirmEdits.set(String(prescriptionId), { ...edits, childId: childId ? String(childId) : null });
 }

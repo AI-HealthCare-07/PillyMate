@@ -52,6 +52,7 @@ from app.services.guide.generator import (
     prepare_child,
 )
 from app.services.guide.important_info_selection import ChildInfo
+from app.services.guide.kdca_home_care import affirmed_fragments, diagnosis_pieces
 from app.services.guide.llm_answer_fixes import (
     fallback_safety_cautions,
     fix_llm_answer,
@@ -333,16 +334,25 @@ def _squash(text: str | None) -> str:
 def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
     """보호자 입력 병명 → 질환군 목록 (입력에 먼저 나온 순서). 약 이름으로 병명을 추측하지 않는다 (NFR-SAFE-002).
 
-    템플릿의 exclude_user_input이 병명에 있으면 그 질환군은 고르지 않는다 ('이 뽑아야 한대요'는 아직 뽑지 않았다)."""
-    text = _squash(diagnosis_user_input)
+    부정 조각('중이염 아님')은 보지 않는다(kdca_home_care.affirmed_fragments). 템플릿의 exclude_user_input은 그 말이 든
+    병 조각(쉼표로 나눈 괄호 포함 원문)에만 적용한다: '이 뽑아야 한대요'는 아직 뽑지 않았고, '충치(없음.)'는 충치가 아니며,
+    '지루 피부염, 습진'의 습진은 피부염 질환군을 켠다."""
+    pieces = [(_squash(p), [_squash(f) for f in affirmed_fragments(p)]) for p in diagnosis_pieces(diagnosis_user_input)]
     found: list[tuple[int, str]] = []
     for group, tpl in _group_templates():
-        if any(w and _squash(w) in text for w in tpl.get("exclude_user_input", [])):
-            continue
+        excluded = [_squash(w) for w in tpl.get("exclude_user_input", [])]
         words = [_squash(w) for w in tpl.get("match_user_input", [])]
-        hits = [text.find(w) for w in words if w and w in text]
-        if hits:
-            found.append((min(hits), group))
+        offset = 0  # 조각을 '|'로 이은 글에서의 자리 (입력 순서)
+        hit_at: int | None = None
+        for whole, frags in pieces:
+            skip = any(w and w in whole for w in excluded)
+            for frag in frags:
+                hits = [frag.find(w) for w in words if w and w in frag]
+                if hits and not skip and hit_at is None:
+                    hit_at = offset + min(hits)
+                offset += len(frag) + 1
+        if hit_at is not None:
+            found.append((hit_at, group))
     return [g for _, g in sorted(found)]
 
 

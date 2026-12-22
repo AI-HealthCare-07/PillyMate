@@ -152,7 +152,8 @@ def inherited_sns(code: str, table: dict[str, dict] | None = None) -> set[int]:
 def doc_for_sn(sn: int, table: dict[str, dict] | None = None) -> KdcaDoc | None:
     """병명 글자로 찾은 문서 번호 → 그 문서를 거는 연결표 줄의 넣을 말·뺄 말을 담은 KdcaDoc. 거는 줄이 없으면 None.
 
-    여러 줄이 한 문서를 걸면 focus가 같다 (test_each_document_has_one_focus). 나이·알레르기 조건(when)은 보지 않는다.
+    여러 줄이 한 문서를 걸면 focus가 같다 (test_each_document_has_one_focus). 더 좁게 거는 줄(S335 허리 염좌)은 표에서
+    뒤에 있어 여기서는 앞의 넓은 줄이 걸린다(NARROWER_ROWS). 나이·알레르기 조건(when)은 보지 않는다.
     """
     table = load_map() if table is None else table
     for entry in table.values():
@@ -182,6 +183,7 @@ DIAGNOSIS_WORDS: dict[str, int] = {
     "아토피": 6582,
     "접촉성 피부염": 5689,
     "접촉피부염": 5689,
+    "지루성 피부염": 6880,  # 문서 제목은 '지루 피부염'. 피부염 템플릿이 '지루'를 고르지 않아 이 말이 빠지면 안내가 없다
     "기저귀 발진": 6480,
     "수족구": 6768,
     "수두": 6679,
@@ -191,8 +193,15 @@ DIAGNOSIS_WORDS: dict[str, int] = {
 }
 
 
-# 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다 (5722 대변 이상)
-FEVERLESS_DOCS = frozenset({5722})
+# 병명 없이 증상 버튼만 고른 처방에 붙이는 질병관리청 증상 문서 (2026-12-21). 증상 자체를 다룬 문서만 둔다:
+# 발열(6951)·변비(5722). 기침·콧물·설사·구토·발진·귀 아픔은 병별 문서 안에만 있어, 병명 없이 그 병 문서를 붙이면
+# 증상으로 병을 짐작하는 셈이라 쓰지 않는다. 문서 문장은 고치지 않고 인용한다(DIAGNOSIS_WORDS와 같은 문서 번호).
+SYMPTOM_DOCS: dict[str, int] = {"열": DIAGNOSIS_WORDS["열"], "변비": DIAGNOSIS_WORDS["변비"]}
+
+
+# 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다
+# (5722 대변 이상, 6537 사마귀·5693 발 백선(무좀): 소아 다빈도 2묶음 검수표, 5441 염좌: '발목 염좌, 열'에 발열 문서가 빠졌다, 6880 지루 피부염)
+FEVERLESS_DOCS = frozenset({5722, 6537, 5693, 5441, 6880})
 
 
 def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_disease: bool = False) -> list[int]:

@@ -1,4 +1,4 @@
-"""5번 처방전 등록: 사진 저장 → run_ocr() → 신뢰도 판정 → 정리된 결과만 DB 저장.
+"""5번 처방전 등록: PDF면 첫 장을 JPG로 바꾼 뒤 사진 저장 → run_ocr() → 신뢰도 판정 → 정리된 결과만 DB 저장.
 
 신뢰도 판정 (ocr/ocr_confidence_policy.py, 11/24 멘토링 3절):
 - RETAKE (가장 낮은 약 신뢰도 0.6 미만, 또는 약을 하나도 못 읽음): 처방 행을 만들지 않고 사진을 지운 뒤
@@ -22,15 +22,18 @@ from app.core.storage import delete_image, get_presigned_url, upload_image
 from app.models.children import Child
 from app.models.medications import DosageForm, Medication, MedicationUnit, Route
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
+from app.services.diagnosis_input import clean_diagnosis, clean_symptoms
 from app.services.ocr_snapshot import corrected_names
+from app.services.pdf_first_page_to_jpeg import PdfOpenError, first_page_jpeg, is_pdf
 from ocr import RETAKE, OcrError, OcrInputError, is_low_confidence, judge_ocr_confidence, run_ocr
 
 logger = logging.getLogger(__name__)
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 명세 5번: 10MB 이하
 
-IMAGE_TYPE_MESSAGE = "jpg 또는 png 사진만 올릴 수 있어요."
-IMAGE_SIZE_MESSAGE = "10MB 이하 사진만 올릴 수 있어요."
+IMAGE_TYPE_MESSAGE = "jpg, png 사진이나 PDF만 올릴 수 있어요."
+IMAGE_SIZE_MESSAGE = "10MB 이하 파일만 올릴 수 있어요."
+PDF_OPEN_MESSAGE = "PDF를 열지 못했어요. 비밀번호가 없는 PDF인지 확인해 주세요."
 OCR_FAILED_MESSAGE = "처방전을 읽지 못했어요. 다시 찍어 주세요."
 OCR_LOW_CONFIDENCE_MESSAGE = (
     "사진이 흐릿해서 약 정보를 정확히 읽지 못했어요. 밝은 곳에서 처방전이나 약봉투 전체가 나오게 다시 찍어 주세요."
@@ -38,7 +41,7 @@ OCR_LOW_CONFIDENCE_MESSAGE = (
 
 
 class PrescriptionImageError(Exception):
-    """422: 사진 형식·용량 오류"""
+    """422: 파일 형식·용량 오류 또는 PDF 열기 실패"""
 
 
 class OcrFailedError(Exception):
@@ -63,13 +66,27 @@ def log_retake(source_type: str, medication_count: int, judgement: dict[str, Any
     )
 
 
-def validate_image(data: bytes, content_type: str | None) -> None:
+def validate_image(data: bytes, content_type: str | None) -> str:
     if not data:
         raise PrescriptionImageError(IMAGE_TYPE_MESSAGE)
     if len(data) > MAX_IMAGE_BYTES:
         raise PrescriptionImageError(IMAGE_SIZE_MESSAGE)
-    if content_type not in ("image/jpeg", "image/png"):
+    if content_type not in ("image/jpeg", "image/png", "application/pdf"):
         raise PrescriptionImageError(IMAGE_TYPE_MESSAGE)
+    return content_type
+
+
+async def prepare_upload(data: bytes, content_type: str | None) -> tuple[bytes, str]:
+    """원본 용량을 먼저 확인하고 PDF만 첫 장 JPG로 바꾼다."""
+    content_type = validate_image(data, content_type)
+    if content_type != "application/pdf":
+        return data, content_type
+    if not is_pdf(data):
+        raise PrescriptionImageError(IMAGE_TYPE_MESSAGE)
+    try:
+        return await run_in_threadpool(first_page_jpeg, data), "image/jpeg"
+    except PdfOpenError as error:
+        raise PrescriptionImageError(PDF_OPEN_MESSAGE) from error
 
 
 def _clip(text: str | None, max_length: int) -> str | None:
@@ -139,9 +156,10 @@ async def register_prescription(
     content_type: str,
     diagnosis_user_input: str | None,
     symptom_notes: str | None,
+    symptoms: list[str] | None = None,
 ) -> tuple[Prescription, list[Medication], dict[str, Any]]:
     """저장한 처방, 약 목록, 신뢰도 판정을 돌려준다. 실패하면 처방 행을 만들지 않고 사진도 지운다."""
-    validate_image(image, content_type)
+    image, content_type = await prepare_upload(image, content_type)
     image_key = await run_in_threadpool(upload_image, child_id=child.id, data=image, content_type=content_type)
 
     try:
@@ -169,8 +187,10 @@ async def register_prescription(
                 prescription_date=_parse_date(result.get("prescription_date")),
                 hospital_name=_clip(result.get("hospital_name"), 100),
                 diagnosis_extracted=_clip(result.get("diagnosis_extracted"), 50),
-                diagnosis_user_input=_clip((diagnosis_user_input or "").strip(), 200),
+                # '모름'·'없음'·'잘 모르겠어요'는 병명으로 저장하지 않는다 (diagnosis_input.clean_diagnosis)
+                diagnosis_user_input=_clip(clean_diagnosis(diagnosis_user_input), 200),
                 symptom_notes=(symptom_notes or "").strip() or None,
+                symptoms=clean_symptoms(symptoms) or None,
                 image_storage_key=image_key,
             )
             medications = [

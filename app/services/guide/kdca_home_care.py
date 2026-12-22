@@ -21,6 +21,7 @@ from app.services.diagnosis_code_names import load_easy_names
 from app.services.guide.kdca_doc_map import (
     DIAGNOSIS_WORDS,
     FEVERLESS_DOCS,
+    SYMPTOM_DOCS,
     KdcaDoc,
     docs_for,
     docs_for_sns,
@@ -28,6 +29,16 @@ from app.services.guide.kdca_doc_map import (
 )
 
 logger = logging.getLogger(__name__)
+
+# 열이 나는 병이 아니고 질병관리청 문서도 없는 쉬운 병명의 코드 (소아 다빈도 2묶음 검수표 '열이 나는 병인지').
+# 쉬운 병명으로 찾은 병은 문서가 없으면 '열'을 그 병의 증상으로 보는데, 이 코드들은 '어지럼증, 열'처럼 적으면 발열 문서도 쓴다.
+# 문서가 있는 열 안 나는 병은 문서 쪽(kdca_doc_map.FEVERLESS_DOCS)에 둔다
+FEVERLESS_EASY_CODES = frozenset(
+    {
+        "K01", "K074", "K076", "H16", "K58", "B35", "R42", "S62", "S92", "H612", "H010", "J342", "J343",
+        "H045", "H0452", "M545", "M542", "M796", "M791", "N944", "N946",
+    }
+)  # fmt: skip
 
 PREFETCHED_PATH = Path(__file__).resolve().parents[2] / "data" / "kdca_docs_prefetched.json"
 KDCA_VIEW_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn={sn}"
@@ -87,7 +98,9 @@ MAX_TOTAL = 18
 # 코드 없이 병명 글자로 찾을 때(가이드와 챗봇이 같이 쓴다, docs_by_name·allergy_hint_from):
 # 그 병이 아니라는 글, 접종 이야기인 조각은 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종').
 # 병명 글 전체가 아니라 쉼표·괄호로 나눈 조각마다 본다 ('중이염(고막 천공 아님)'은 중이염을 찾는다, #179 리뷰)
-NOT_THIS_DISEASE = re.compile(r"아님|아니|없음|없어요|접종|백신|예방")
+# '아닙니다'·'없습니다'·'없대요'도 부정 말이다 (#181 리뷰: '중이염 아닙니다'가 중이염 문서를 찾았다)
+NEGATION = r"아님|아니|아닙니|없음|없어요|없습니|없대요|접종|백신|예방"
+NOT_THIS_DISEASE = re.compile(NEGATION)
 # 병 하나씩 나누는 자리(괄호 밖)와, 쉬운 병명이 아닌 글을 더 잘게 나누는 자리
 PIECE_SEPARATORS = ",，;/"
 FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/·・]")
@@ -96,11 +109,18 @@ FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/·・]")
 AND_WORD = re.compile(r"\s*(?:및|그리고|&)\s*|(?<=[가-힣])[와과]\s+")
 # '알레르기' 바로 뒤(5글자 안)에 부정·접종 말이 붙을 때만 알레르기가 아니라고 본다 ('알레르기 없음', '알레르기 결막염 아님').
 # 조각 안 다른 말의 부정('알레르기 결막염인데 유행성은 아니에요')은 알레르기를 끄지 않는다 (#181 리뷰)
-NOT_ALLERGY = re.compile(r"알레르기[가-힣]{0,5}?(아님|아니|없음|없어요|접종|백신|예방)")
+NOT_ALLERGY = re.compile(rf"알레르기[가-힣]{{0,5}}?({NEGATION})")
 # 병명 글자 안에 든 더 긴 다른 병 낱말은 지우고 찾는다. 문서 제목·DIAGNOSIS_WORDS가 글자 포함으로 맞춰서
-# '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다
-OTHER_DISEASE_WORDS = ("수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열")
+# '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다.
+# #181 리뷰: '급성 인후두염' → 크루프(후두염), '맹장염'·'대장염' → 위장관염(장염), '이마 열상'·'구개열' → 발열.
+# 정규식 조각이다: '열상'은 '발열 상태'·'열 상승'의 글자(띄어쓰기를 지운 '발열상태')는 지우지 않는다
+OTHER_DISEASE_WORDS = (
+    "수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열",
+    "인후두염", "맹장염", "대장염", "열상(?![태승])", "구개열",
+)  # fmt: skip
+OTHER_DISEASE = re.compile("|".join(OTHER_DISEASE_WORDS))
 BY_NAME_STATUS = "질병관리청 원문 인용 (질병분류기호 없이 보호자가 적은 병명으로 찾음, 문장은 고치지 않음)"
+BY_SYMPTOM_STATUS = "질병관리청 증상 문서 원문 인용 (병명 없이 보호자가 고른 증상으로 찾음, 문장은 고치지 않음)"
 
 
 @cache
@@ -194,6 +214,15 @@ def _split_outside_brackets(text: str) -> list[str]:
     return [p for p in pieces if p]
 
 
+def _fever_disease(codes: list[str], docs: list[KdcaDoc]) -> bool:
+    """쉬운 병명으로 찾은 병이 열이 날 수 있는 병인지. 그렇다면(none이어도) '열'은 그 병의 증상으로 본다.
+
+    문서가 있으면 문서로(변비 5722·사마귀 6537처럼 FEVERLESS_DOCS만이면 아님), 없으면 FEVERLESS_EASY_CODES로 본다."""
+    if docs:
+        return any(d.sn not in FEVERLESS_DOCS for d in docs)
+    return not all(code in FEVERLESS_EASY_CODES for code in codes)
+
+
 def _easy_name_codes() -> dict[str, list[str]]:
     """쉬운 병명(띄어쓰기 뺀 글) → 그 이름을 쓰는 코드들 ('독감(인플루엔자)' → J10, J11)."""
     out: dict[str, list[str]] = {}
@@ -215,6 +244,58 @@ def _name_text(diagnosis: str | None) -> str:
     return AND_WORD.sub(",", diagnosis or "").replace(" ", "")
 
 
+def _negated_after_bracket(piece: str) -> bool:
+    """닫는 괄호 바로 뒤의 부정 말('감기(급성 비인두염) 아님')은 괄호 앞 병명까지 부정한다. 괄호 안 부정은 그 조각만."""
+    after = re.search(r"[)\]）]([^(\[（)\]）,，;/·・]*)$", piece)
+    return bool(after and NOT_THIS_DISEASE.search(after.group(1).replace(" ", "")))
+
+
+def diagnosis_pieces(diagnosis: str | None) -> list[str]:
+    """병명 글 → 괄호 밖 쉼표·'및'·'와/과'로 나눈 병 단위 조각 (띄어쓰기·괄호는 그대로)."""
+    return _split_outside_brackets(AND_WORD.sub(",", diagnosis or ""))
+
+
+def affirmed_fragments(diagnosis: str | None) -> list[str]:
+    """'중이염 아님'이 조건·질환군을 켜지 않도록 docs_by_name처럼 쉬운 병명 외에는 부정 조각을 뺀다."""
+    if not diagnosis:
+        return []
+    easy = _easy_name_codes()
+    parts = []
+    for piece in diagnosis_pieces(diagnosis):
+        if piece.replace(" ", "") in easy:
+            parts.append(piece)
+            continue
+        if _negated_after_bracket(piece):
+            continue
+        # '충치(없음)'은 앞 병명의 부정이지만 '중이염(고막 천공 없음)'은 중이염을 남긴다.
+        piece = re.sub(rf"[(\[（](?=\s*(?:{NEGATION})\s*[)\]）])", " ", piece)
+        for frag in FRAGMENT_SPLIT.split(piece):
+            name = frag.replace(" ", "")
+            if not name:
+                continue
+            if name in easy or not NOT_THIS_DISEASE.search(name):
+                parts.append(frag)
+                continue
+            # '충치 통증 없음'은 통증만 없다는 말이라 충치는 남긴다 (#233 리뷰)
+            kept = _without_negated_words(frag)
+            if kept:
+                parts.append(kept)
+    return parts
+
+
+def _without_negated_words(frag: str) -> str:
+    """부정 말이 든 낱말과 그 바로 앞 낱말만 뺀 글 ('충치 통증 없음' → '충치', '중이염 아님' → '').
+
+    띄어쓰기가 없으면 낱말을 나눌 수 없어 조각 전체가 빠진다. '중이염 의심 아님'처럼 병명과 부정 말 사이에 낱말이
+    끼면 병명이 남는다 (알려진 한계)."""
+    words = frag.split()
+    drop: set[int] = set()
+    for i, word in enumerate(words):
+        if NOT_THIS_DISEASE.search(word):
+            drop.update({i, i - 1} if i else {i})
+    return " ".join(w for i, w in enumerate(words) if i not in drop)
+
+
 def docs_by_name(
     diagnosis: str | None, age_years: int | None, allergy_hint: bool, prefetched: dict[str, dict]
 ) -> list[KdcaDoc]:
@@ -229,22 +310,23 @@ def docs_by_name(
         return []
     easy = _easy_name_codes()
     code_hits: list[tuple[int, list[KdcaDoc]]] = []  # (글자 찾기 글에서의 자리, 그 코드로 찾은 문서)
+    fever_disease = False  # 쉬운 병명으로 찾은 병 중 열이 날 수 있는 병이 있다
     parts: list[str] = []
     for piece in _split_outside_brackets(text):
+        if piece not in easy and _negated_after_bracket(piece):
+            continue
         fragments = [piece] if piece in easy else FRAGMENT_SPLIT.split(piece)
         for frag in fragments:
             if not frag or (frag not in easy and NOT_THIS_DISEASE.search(frag)):
                 continue
             at = len("|".join(parts))
             if frag in easy:
-                code_hits.append((at, docs_for(easy[frag], age_years, allergy_hint)))
+                docs = docs_for(easy[frag], age_years, allergy_hint)
+                code_hits.append((at, docs))
+                fever_disease = fever_disease or _fever_disease(easy[frag], docs)
                 continue
-            for word in OTHER_DISEASE_WORDS:
-                frag = frag.replace(word, "|")
-            parts.append(frag)
+            parts.append(OTHER_DISEASE.sub("|", frag))
     search = "|".join(parts)
-    # 쉬운 병명으로 찾은 병이 열이 날 수 있는 병이면(none이어도) '열'은 그 병의 증상으로 본다. 변비(5722)만이면 열도 찾는다
-    fever_disease = any(not docs or any(d.sn not in FEVERLESS_DOCS for d in docs) for _, docs in code_hits)
     found = docs_from_text(search, prefetched, other_disease=fever_disease)
     text_hits = [(_name_position(sn, search, prefetched), sn) for sn in found]
     out: list[KdcaDoc] = []
@@ -273,6 +355,32 @@ def kdca_home_care_template(
         if codes
         else docs_by_name(diagnosis, age_months // 12, allergy_hint, prefetched)
     )
+    return _template_from_docs(
+        docs,
+        age_months,
+        prefetched,
+        "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,
+    )
+
+
+def kdca_symptom_template(
+    symptoms: list[str] | None, age_months: int, prefetched: dict[str, dict] | None = None
+) -> dict | None:
+    """병명도 확인한 질병분류기호도 없는 처방: 보호자가 고른 증상 중 질병관리청 증상 문서가 있는 것(열·변비)만 원문을 인용한다.
+
+    증상으로 병을 짐작하지 않으므로 병별 문서(장염·감기 등)는 붙이지 않는다 (kdca_doc_map.SYMPTOM_DOCS). 쓸 문서가 없으면 None."""
+    sns = [SYMPTOM_DOCS[s] for s in symptoms or [] if s in SYMPTOM_DOCS]
+    if not sns:
+        return None
+    prefetched = load_prefetched() if prefetched is None else prefetched
+    docs = docs_for_sns(list(dict.fromkeys(sns)), age_months // 12)
+    return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS)
+
+
+def _template_from_docs(
+    docs: list[KdcaDoc], age_months: int, prefetched: dict[str, dict], review_status: str
+) -> dict | None:
+    """문서 목록 → 생활 안내 템플릿 (칸 순서대로, 문장은 고치지 않음). 쓸 문장이 없으면 None."""
     sections: dict[str, dict] = {}
     sources: dict[str, dict] = {}
     total = 0
@@ -297,7 +405,7 @@ def kdca_home_care_template(
         return None
     return {
         "template_id": "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources),
-        "review_status": "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,
+        "review_status": review_status,
         "sections": sorted(sections.values(), key=lambda s: SECTION_ORDER.index(s["key"])),
         "sources": sources,
     }

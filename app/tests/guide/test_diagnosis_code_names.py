@@ -16,7 +16,8 @@ from app.services.kcd_master import load_master, parent_codes
 
 # 검수표(docs/references/쉬운병명_상속_검수표_2026-12-11.md)의 제외 22 + 보류 39
 # + 소아 다빈도 1묶음(docs/references/쉬운병명_추가_검수표_2026-12-14.md)의 제외 20 + 보류 2
-NO_INHERIT_COUNT = 83
+# + 2묶음(docs/references/쉬운병명_추가_검수표_2묶음_2026-12-22.md)의 제외 46 + 보류 12
+NO_INHERIT_COUNT = 141
 
 
 @pytest.fixture(autouse=True)
@@ -29,8 +30,8 @@ def fresh_cache():
 
 
 def test_easy_name_keys_are_normalized_codes():
-    # 손으로 'J06.9' 같은 키를 넣으면 조용히 안 맞는다
-    assert all(re.fullmatch(r"[A-Z][0-9]{2,3}", code) for code in load_easy_names())
+    # 손으로 'J06.9' 같은 키를 넣으면 조용히 안 맞는다. 5자리도 쓴다 (2묶음 H0452 신생아 비루관 폐색)
+    assert all(re.fullmatch(r"[A-Z][0-9]{2,4}", code) for code in load_easy_names())
 
 
 def test_easy_name_of_falls_back_only_for_code_shape():

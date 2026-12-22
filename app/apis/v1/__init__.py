@@ -7,10 +7,12 @@ from app.apis.v1.child_routers import child_router
 from app.apis.v1.child_share_routers import child_share_router
 from app.apis.v1.drug_routers import drug_router
 from app.apis.v1.health_record_routers import health_record_router
+from app.apis.v1.home_medication_routers import home_medication_router
 from app.apis.v1.me_routers import me_router
 from app.apis.v1.medication_alarm_routers import medication_alarm_router
 from app.apis.v1.medication_as_needed_routers import medication_as_needed_router
 from app.apis.v1.medication_dose_routers import medication_dose_router
+from app.apis.v1.medication_interaction_routers import medication_interaction_router
 from app.apis.v1.medication_request_routers import medication_request_router, shared_medication_request_router
 from app.apis.v1.prescription_deletion_routers import prescription_deletion_router
 from app.apis.v1.prescription_query_routers import prescription_query_router
@@ -35,6 +37,8 @@ v1_routers.include_router(chat_router)
 v1_routers.include_router(medication_alarm_router)
 v1_routers.include_router(medication_dose_router)
 v1_routers.include_router(medication_as_needed_router)
+v1_routers.include_router(medication_interaction_router)
+v1_routers.include_router(home_medication_router)
 v1_routers.include_router(health_record_router)
 v1_routers.include_router(push_router)
 v1_routers.include_router(drug_router)

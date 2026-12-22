@@ -8,6 +8,7 @@ import { SingleChildPicker } from '../components/child/SingleChildPicker.jsx';
 import { ConnectedPeople, ConnectedPersonRow } from '../components/share/ConnectedPeople.jsx';
 import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
 import { givenSummary } from '../components/rx/givenSummary.js';
+import { careVerb } from '../components/rx/careVerb.js';
 import {
   createTemporaryShare,
   fetchTemporaryShares,
@@ -442,6 +443,7 @@ export function TemporarySharePublic() {
     ? detail.items.filter((d) => d.slot === asking.slot && (asking.action === 'take' ? !d.is_taken : isMine(d)))
     : [];
   const askingNames = askingItems.map((d) => d.medication_name).join(', ');
+  const askingVerb = careVerb(askingItems);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col gap-5 bg-paper p-5">
@@ -542,6 +544,7 @@ export function TemporarySharePublic() {
             if (!items.length) return null;
 
             const taken = items.filter((d) => d.is_taken).length;
+            const verb = careVerb(items);
             const left = items.length - taken;
             const mine = items.filter(isMine).length;
 
@@ -553,7 +556,7 @@ export function TemporarySharePublic() {
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-17 font-bold text-brand">{slot} 약</h3>
                   <span className="shrink-0 text-13 text-muted">
-                    {taken}/{items.length} 먹였어요
+                    {taken}/{items.length} 완료
                   </span>
                 </div>
 
@@ -563,17 +566,20 @@ export function TemporarySharePublic() {
                       key={`${item.medication_id}-${item.slot}`}
                       className="flex items-start gap-2.5"
                     >
-                      {/* 먹인 약은 체크 표시와 취소선으로만 보여 줘요. 누가·언제는 아래에 한 번만 적어요. */}
+                      {/* 끝낸 약은 체크 표시와 '완료' 배지로 보여 줘요(취소선 없이 이름을 그대로 읽게). 누가·언제는 아래에 한 번만 적어요. */}
                       {item.is_taken ? (
                         <Check size={16} strokeWidth={2.5} className="mt-[3px] shrink-0 text-ok" aria-hidden />
                       ) : (
                         <Pill size={16} className="mt-[3px] shrink-0 text-muted" aria-hidden />
                       )}
                       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
-                        <span className={`min-w-0 break-words text-15 font-medium ${item.is_taken ? 'text-muted line-through' : ''}`}>
-                          {item.is_taken && <span className="sr-only">먹임: </span>}
+                        <span className="min-w-0 break-words text-15 font-medium">
+                          {item.is_taken && <span className="sr-only">완료: </span>}
                           {item.medication_name}
                         </span>
+                        {item.is_taken && (
+                          <span className="rounded-pill bg-brand-soft px-1.5 text-12 font-semibold text-brand" aria-hidden>완료</span>
+                        )}
                         <EfficacyBadge med={item} />
                       </span>
                       {item.dose_per_time != null && (
@@ -589,20 +595,20 @@ export function TemporarySharePublic() {
                   <div className="flex items-start gap-2 rounded-xl bg-brand-soft px-4 py-3 text-brand">
                     <Check size={18} className="mt-px shrink-0" aria-hidden />
                     <p className="flex flex-col gap-0.5">
-                      <span className="text-14 font-semibold">{slot} 약을 다 먹였어요</span>
-                      <span className="text-13">{givenOf(items, { bare: true })}</span>
+                      <span className="text-14 font-semibold">{slot} 약을 다 {verb.done}</span>
+                      <span className="text-13">{givenOf(items, { bare: true, done: verb.done })}</span>
                     </p>
                   </div>
                 ) : (
                   <>
-                  {taken > 0 && <p className="-mt-1 text-13 text-muted">{givenOf(items)}</p>}
+                  {taken > 0 && <p className="-mt-1 text-13 text-muted">{givenOf(items, { done: careVerb(items.filter((d) => d.is_taken)).done })}</p>}
                   <Button
                     className="gap-1.5"
                     disabled={busy}
                     onClick={() => setAsking({ slot, action: 'take' })}
                   >
                     <Check size={18} aria-hidden />
-                    {taken > 0 ? `남은 ${left}개 먹였어요` : `${slot} 약 먹였어요`}
+                    {taken > 0 ? `남은 ${left}개 ${careVerb(items.filter((d) => !d.is_taken)).done}` : `${slot} 약 ${verb.done}`}
                   </Button>
                   </>
                 )}
@@ -650,10 +656,10 @@ export function TemporarySharePublic() {
         open={Boolean(asking)}
         title={asking?.action === 'undo'
           ? `${asking?.slot} 약 체크를 취소할까요?`
-          : `${asking?.slot} 약을 먹였나요?`}
+          : `${asking?.slot} 약을 ${askingVerb.ask}`}
         description={asking?.action === 'undo'
           ? `약 ${askingItems.length}개(${askingNames})의 먹인 기록을 취소해요. 보호자 화면에도 바로 반영돼요.`
-          : `약 ${askingItems.length}개(${askingNames})를 먹였다고 기록해요. 보호자 화면에도 바로 보여요.`}
+          : `약 ${askingItems.length}개(${askingNames})를 ${askingVerb.said} 기록해요. 보호자 화면에도 바로 보여요.`}
       >
         <div className="flex flex-col gap-2">
           {asking?.action === 'undo' ? (
@@ -662,11 +668,11 @@ export function TemporarySharePublic() {
             </Button>
           ) : (
             <Button className="w-full gap-1.5" disabled={busy} onClick={() => applySlot(asking)}>
-              <Check size={18} aria-hidden />먹였어요
+              <Check size={18} aria-hidden />{askingVerb.done}
             </Button>
           )}
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setAsking(null)}>
-            {asking?.action === 'undo' ? '그대로 두기' : '아직 안 먹였어요'}
+            {asking?.action === 'undo' ? '그대로 두기' : askingVerb.notYet}
           </Button>
         </div>
       </AlertDialog>

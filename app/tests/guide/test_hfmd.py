@@ -89,3 +89,51 @@ def test_warning_signs_follow_portal_summary():
     common = {w["id"]: w["text"] for w in generator.load("DATA-REF-006_common.json")["warning_signs"]["go_to_er"]}
     assert common["er.lethargy"] in guide["warning_signs"]["go_to_er"]
     assert common["er.breathing"] in guide["warning_signs"]["go_to_er"]
+
+
+def _focus_reason(group: str, item_id: str, symptoms: str) -> str:
+    focus_tpl = generator.load("DATA-REF-006_focus.json")
+    points = generator.pick_focus_points(group, 43, {}, symptoms, focus_tpl)
+    return next(p["reason_for_child"] for p in points if p["id"] == item_id)
+
+
+@pytest.mark.parametrize(
+    ("group", "item_id", "symptoms", "word"),
+    [
+        ("hfmd", "hfmd.focus.water", "기침, 콧물, 미열", "침"),  # 실제 가이드 눈 확인에서 나온 문장
+        ("tooth_extraction", "extract.focus.swelling", "어제부터 피부가 가렵고 뽑은 부위가 아파요", "부"),
+        ("tooth_extraction", "extract.focus.bleeding", "피곤해해요, 피부가 가려워요", "피"),
+        ("dental_trauma", "trauma.focus.checkup", "노란색 콧물이 나요", "색"),
+        ("dental_trauma", "trauma.focus.checkup", "초록색 가래, 안색이 안 좋아요", "색"),
+        # #231 리뷰: 같은 종류로 남아 있던 말
+        ("hfmd", "hfmd.focus.water", "어제 아침부터 열이 나요", "침"),
+        ("hfmd", "hfmd.focus.water", "침대에서 잠을 못 자요", "침"),
+        ("tooth_extraction", "extract.focus.bleeding", "피로해해요", "피"),
+        ("tooth_extraction", "extract.focus.swelling", "전부 토했어요", "부"),
+        ("tooth_extraction", "extract.focus.swelling", "복부 통증", "부"),
+        ("dental_trauma", "trauma.focus.checkup", "흰색 콧물", "색"),
+        ("dental_trauma", "trauma.focus.checkup", "갈색 가래", "색"),
+    ],
+)
+def test_one_letter_symptom_word_ignores_longer_symptom_words(group: str, item_id: str, symptoms: str, word: str):
+    """'기침'의 '침', '어제부터'의 '부', '피곤'의 '피', '노란색 콧물'의 '색'을 증상으로 잡지 않는다."""
+    assert f"증상({word})" not in _focus_reason(group, item_id, symptoms)
+
+
+@pytest.mark.parametrize(
+    ("group", "item_id", "symptoms", "word"),
+    [
+        ("hfmd", "hfmd.focus.water", "침을 흘려요", "침"),
+        ("hfmd", "hfmd.focus.water", "기침, 침 흘림", "침"),
+        ("tooth_extraction", "extract.focus.swelling", "볼이 부었어요", "부"),
+        ("tooth_extraction", "extract.focus.bleeding", "피가 나요", "피"),
+        ("dental_trauma", "trauma.focus.checkup", "다친 이 색이 변했어요", "색"),
+        ("dental_trauma", "trauma.focus.checkup", "노란색 콧물, 앞니 색이 까매졌어요", "색"),
+        ("hfmd", "hfmd.focus.water", "아침부터 침을 흘려요", "침"),
+        ("tooth_extraction", "extract.focus.swelling", "전부 토했고 볼이 부었어요", "부"),
+        ("tooth_extraction", "extract.focus.bleeding", "피로해하고 피가 나요", "피"),
+        ("dental_trauma", "trauma.focus.checkup", "흰색 콧물, 앞니 색이 변했어요", "색"),
+    ],
+)
+def test_real_one_letter_symptom_still_matches(group: str, item_id: str, symptoms: str, word: str):
+    assert f"증상({word})" in _focus_reason(group, item_id, symptoms)

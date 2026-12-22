@@ -133,13 +133,28 @@ def test_doc_without_child_mention_goes_to_sentence_review_when_children_get_it(
     """아이도 걸리는 병(뇌전증·화상 등)의 일반 문서는 버리지 않고 '문장 검토'로 넘긴다 (12-21).
     12-11에는 버렸다: 「잇몸병(치주질환)」의 성인 치주 시술 문장이 아이 보호자에게 나갈 수 있어서.
     이제 그런 문장은 사람이 나갈 문장을 보고 focus.exclude로 뺀다."""
-    monkeypatch.setattr(b, "child_patients", lambda code: ("G40", 1234))
+    monkeypatch.setattr(b, "child_patients", lambda code: ("G40", 10229))
     bodies = {"5961": body("뇌전증", 개요="뇌전증은 발작이 되풀이되는 병입니다.", 자가_관리=HOME)}
     d = b.judge("G40", "뇌전증", "뇌전증", [(5961, "뇌전증")], bodies)
 
     assert (d.entry["match"], d.entry["docs"], d.entry["status"]) == ("exact", [{"sn": 5961}], "todo")
     assert d.chosen.checks[1].answer == "문장 검토 (아이 언급 없음)"
-    assert "0~9세 1,234명" in d.chosen.checks[1].evidence
+    assert "0~9세 10,229명" in d.chosen.checks[1].evidence
+
+
+def test_doc_without_child_mention_needs_enough_child_patients(monkeypatch):
+    """0~9세 환자가 몇 명뿐인 어른 병(고혈압 252명)은 '문장 검토'로도 넘기지 않는다 (#237 리뷰)."""
+    bodies = {"1": body("고혈압", 개요="고혈압은 혈압이 높은 상태입니다.", 자가_관리=HOME)}
+
+    def verdict(n: int) -> b.Draft:
+        monkeypatch.setattr(b, "child_patients", lambda code: ("I10", n))
+        return b.judge("I10", "고혈압", "고혈압", [(1, "고혈압")], bodies)
+
+    few = verdict(252)
+    assert few.entry["match"] == "none"
+    assert "0~9세 252명으로 기준(5,000명)보다 적어요" in few.reviews[0].reject
+    assert verdict(b.MIN_CHILD_PATIENTS - 1).entry["match"] == "none"
+    assert verdict(b.MIN_CHILD_PATIENTS).entry["match"] == "exact"
 
 
 def test_child_patients_reads_ranking_with_parent_code(tmp_path):
@@ -516,10 +531,24 @@ def test_child_word_counts_only_whole_words(sentence: str, child: bool):
         ("수두증", "수두", None),  # 끝이 다르다
         ("감기", "감기", None),  # 같은 낱말은 원래 규칙이 본다
         ("급여드름", "여드름", None),  # 꾸밈말이 한 글자
+        ("철결핍빈혈", "빈혈", "빈혈"),  # 제목 전체면 두 글자도 된다
+        ("알코올위염", "위염", "위염"),
+        ("치관주위염", "위염", None),  # '주위'의 염증이다 (#237 리뷰)
+        ("관절주위염", "위염", None),
     ],
 )
 def test_compound_head(token, part, expected):
     assert b.compound_head(token, part) == expected
+
+
+@pytest.mark.parametrize("name", ["치아의 박리(완전탈구)", "손가락의 다발탈구", "목의 다발탈구"])
+def test_two_letter_piece_of_a_joined_title_is_not_a_head(name):
+    """'및'으로 나눈 두 글자 조각은 머리말이 아니다: 손가락·목·치아 탈구는 고관절 문서와 다른 병이다 (#237 리뷰)."""
+    title = "발달성 고관절 이형성증 및 탈구"
+    bodies = {"1": body(title, 요약문="영아에게 생기는 고관절 탈구입니다.", 자가_관리=HOME)}
+
+    assert b.candidates((name, None), {1: title}) == []
+    assert b.judge("S632", "", name, [(1, title)], bodies).entry["match"] == "none"
 
 
 def test_compound_tokens_drop_acute_and_spaced_words():
