@@ -164,12 +164,27 @@ INGREDIENT_RULES = [
     ("크라비트", "levofloxacin"),  # [상품명] 크라비트점안액 = 레보플록사신
     ("플루오로메톨론", "fluorometholone"),  # [성분명] 플루오로메톨론 · 스테로이드 점안제
     ("플루메토론", "fluorometholone"),  # [상품명] 플루메토론점안액 = 플루오로메톨론
+    # 철분제 (12/21 추가) — 성분명 일부. 염 종류가 달라도 같은 철분제 팁을 받는다
+    ("제일철", "iron"),  # [성분명 일부] 황산제일철·푸마르산제일철 · 철분제
+    ("제이철", "iron"),  # [성분명 일부] 수산화제이철(폴리말토오스) 등 · 철분제
+    ("트랜스페린", "iron"),  # [성분명 일부] 철아세틸트랜스페린 · 철분제
+    ("볼그레", "iron"),  # [상품명] 볼그레액 = 철아세틸트랜스페린
+    ("콘드로이틴철", "iron"),  # [성분명] 황산콘드로이틴철 · 철분제
+    ("철단백", "iron"),  # [성분명 일부] 철단백숙시닐레이트·철단백추출물 · 철분제
+    ("철착염", "iron"),  # [성분명 일부] 폴리사카리드철착염·폴리말토오스수산화제이철착염 · 철분제 (#223 허가정보 확인)
+    ("헤모니아", "iron"),  # [상품명] 헤모니아에프시럽·헤모니아캡슐 = 폴리사카리드철착염
 ]
+
+# 성분 낱말이 들어 있지만 그 성분이 아닌 약. 찾기 전에 지운다.
+# 수크로제이철옥시수산화물(벨포로)·구연산제이철(네폭실)은 투석 환자의 인 결합제(ATC V03AE)라 철분제가 아니다 (#223)
+NOT_INGREDIENT_WORDS = ("수크로제이철옥시수산화물", "구연산제이철")
 
 
 def ingredient_of(*names: str | None) -> str | None:
     """처방전 이름(괄호 속 성분 포함)과 약봉투 이름에서 성분을 찾는다. 모르면 None (추측하지 않음)."""
     text = unicodedata.normalize("NFC", " ".join(n for n in names if n))
+    for word in NOT_INGREDIENT_WORDS:
+        text = text.replace(word, " ")
     return next((key for word, key in INGREDIENT_RULES if word in text), None)
 
 

@@ -23,6 +23,7 @@ TORTOISE_APP_MODELS = [
     "app.models.guardian_consents",
     "app.models.temporary_shares",
     "app.models.social_accounts",
+    "app.models.health_records",
 ]
 
 TORTOISE_ORM = {
