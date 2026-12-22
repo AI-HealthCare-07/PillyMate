@@ -84,7 +84,9 @@ class TestHomeMedicationAPI(TestCase):
             await send("POST", path(child_id), json={"name": "약", "item_seq": "abc"}, headers=owner)
         ).status_code == 422
         future = await send("POST", path(child_id), json={"name": "약", "started_on": tomorrow}, headers=owner)
-        assert future.status_code == 422 and future.json()["detail"] == "먹이기 시작한 날은 오늘이나 그 전이어야 해요."
+        assert (
+            future.status_code == 422 and future.json()["detail"] == "사용하기 시작한 날은 오늘이나 그 전이어야 해요."
+        )
         hid = (
             await send("POST", path(child_id), json={"name": "약", "started_on": "2026-12-10"}, headers=owner)
         ).json()["home_medication_id"]

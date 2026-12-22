@@ -8,6 +8,7 @@ import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
   AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, FallbackGuideNotice, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule,
 } from '../components/rx/guide.jsx';
+import { GuideHomeMeds } from '../components/rx/GuideHomeMeds.jsx';
 import { createGuide } from '../api/prescriptionGuide.js';
 import { DiagnosisEditDialog, LifeScopeNotice } from '../components/rx/DiagnosisEdit.jsx';
 import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
@@ -120,6 +121,16 @@ export function GuideScreen({ go, back, onTab }) {
         </section>
       ) : null}
       {guide.howTo.length > 0 && <HowTo items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
+      {active && prescriptionId && (
+        <GuideHomeMeds
+          childId={guide.childId}
+          prescriptionId={prescriptionId}
+          onEdit={() => {
+            if (childId !== guide.childId) selectChild(guide.childId);
+            go('home');
+          }}
+        />
+      )}
       <MedTips
         items={guide.medTips}
         groups={guide.medTipGroups}

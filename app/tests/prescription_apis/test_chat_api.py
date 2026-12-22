@@ -1,7 +1,7 @@
 """챗봇 API 테스트 (테스트용 MySQL DB). LLM은 가짜 함수로 바꿔 비용 없이 돈다."""
 
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from httpx import ASGITransport, AsyncClient
 from starlette import status
@@ -206,3 +206,70 @@ class TestChatApi(PrescriptionApiBase):
         assert body["sources"] and body["sources"][0]["title"] == "비부비동염"
         # RAG를 끄면 질문만 간다
         assert off.status_code == status.HTTP_200_OK and seen[1] == "코 세척은 어떻게 해요?"
+
+    async def test_chat_uses_home_medications_added_after_guide(self):
+        """가이드를 만든 뒤 적은 집 약도 다음 질문부터 챗봇에 들어간다. DUR API는 기다리지 않는다."""
+        from datetime import timedelta
+
+        from app.models.home_medications import HomeMedication
+        from app.models.prescriptions import Prescription
+        from app.services import dur_api
+        from app.services.home_medications import kst_today
+
+        dur_api.clear_cache()
+        seen: list[str] = []
+
+        def recording_llm(system, messages):
+            seen.append(system[1])
+            return {"answer": "집에서 먹이는 약도 있어요.", "category": "medication_use"}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, base = await self.make_guide(client)
+            child_id = (await Prescription.get(id=int(base.rsplit("/", 1)[1]))).child_id
+            body = {"message": "지금 먹는 약이 뭐예요?"}
+            with (
+                patch("app.services.chat.bot.default_call_llm", recording_llm),
+                patch("app.services.dur_api.fetch_items", side_effect=AssertionError("챗봇이 DUR API를 불렀어요")),
+            ):
+                before = await client.post(f"{base}/chat", json=body, headers=headers)
+                today = kst_today()
+                await HomeMedication.create(
+                    child_id=child_id, name="콜대원키즈펜시럽", item_seq="201702784", started_on=today
+                )
+                await HomeMedication.create(
+                    child_id=child_id,
+                    name="그만먹인시험약",
+                    started_on=today - timedelta(days=9),
+                    ended_on=today - timedelta(days=5),
+                )
+                after = await client.post(f"{base}/chat", json=body, headers=headers)
+
+        assert before.status_code == after.status_code == status.HTTP_200_OK, after.text
+        assert "home_medications" not in seen[0]
+        assert "콜대원키즈펜시럽" in seen[1] and "아세트아미노펜" in seen[1]
+        assert "그만먹인시험약" not in seen[1]
+        assert "처방받은 약에 해열제 성분이 들어 있는지" in seen[1]  # 집 약의 주의점
+
+    async def test_chat_says_what_was_compared_for_shared_ingredients(self):
+        """'겹치는 성분 있어?'에 답할 수 있게, 비교한 처방 약·성분과 결과를 함께 넘긴다 (빈 checks만으로는 답하지 못했다)."""
+        from types import SimpleNamespace
+
+        from app.models.home_medications import HomeMedication
+        from app.services import dur_api
+        from app.services.chat import service as chat_service
+        from app.services.home_medications import kst_today
+
+        dur_api.clear_cache()
+        child = SimpleNamespace(id=987654, birth_date=kst_today().replace(year=kst_today().year - 4, day=1))
+        rows = [HomeMedication(name="비판텐연고", item_seq="200510975", started_on=kst_today())]
+        clean = SimpleNamespace(interactions=[], unchecked=[], dur_checked=False)
+        rx = [{"name": "세토펜현탁액", "ingredients": ["아세트아미노펜"]}, {"name": "모르는약", "ingredients": []}]
+        for compared, expected in ((rx, "겹치는 성분을 찾지 못함"), (rx[1:], "비교하지 못함")):
+            with (
+                patch.object(chat_service, "check_child_interactions", AsyncMock(return_value=clean)),
+                patch.object(chat_service, "prescription_medicine_ingredients", AsyncMock(return_value=compared)),
+            ):
+                got = await chat_service.home_medication_context(child, rows)
+            assert got["same_ingredient_check"]["result"] == expected
+            assert got["same_ingredient_check"]["compared_with"] == [m for m in compared if m["ingredients"]]
+            assert got["medications"][0]["ingredients"] == ["덱스판테놀"]

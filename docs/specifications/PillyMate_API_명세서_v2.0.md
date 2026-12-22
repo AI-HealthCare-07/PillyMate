@@ -112,6 +112,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 22 | GET | `/children/{child_id}/medication-interactions` | 지금 먹는 처방·집 약끼리 같은 성분·DUR 병용금기·효능군 중복 확인 | 필요 | 홈 |
 | 23 | GET·POST | `/children/{child_id}/home-medications` | 집에서 함께 먹이는 약 목록·적기 | 필요 | 홈 |
 | 23-1 | PATCH·DELETE | `/children/{child_id}/home-medications/{home_medication_id}` | 그만 먹인 날 적기·지우기 | 필요 | 홈 |
+| 23-2 | GET | `/children/{child_id}/home-medications/tips` | 집에서 쓰는 약의 주의점 | 필요 | 가이드 |
 | P1 | GET | `/push/vapid-public-key` | 웹 푸시 공개 키 | 불필요 | 알림 |
 | P2 | POST | `/push/subscriptions` | 웹 푸시 구독 저장 | 필요 | 알림 |
 | P3 | DELETE | `/push/subscriptions` | 웹 푸시 구독 해제 | 필요 | 알림 |
@@ -1024,11 +1025,12 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 ```
 
 - `PATCH …/{home_medication_id}` `{ "ended_on": "2026-12-22" }`: 그만 먹인 날(포함). `null`이면 다시 먹이는 중입니다.
+- `GET …/tips`: 오늘 쓰는 중인 집 약의 주의점(가이드 화면). `[{ "home_medication_id", "name", "tips": [{ "text", "source_title", "source_url" }], "has_ingredient_tips" }]`. 저장하지 않고 부를 때마다 만들며, 집에서 얼마나 자주 쓰는지 앱이 몰라 횟수·간격 문장은 넣지 않습니다. `has_ingredient_tips`가 `false`면 그 성분의 안내가 없으니 화면이 제품 설명서를 보라고 합니다.
 - `DELETE …/{home_medication_id}`: 잘못 적은 약 지우기, `204`.
 - `item_seq`가 없으면 이름으로 허가 품목을 찾고, 못 찾으면 22번 `unchecked`에 들어갑니다.
 - 에러: `401`, `403`(`POST`만. 건강정보 동의 철회, 만 14세 미만 법정대리인 확인 전, 만 14세 이상 본인 동의 전), `404`(남의 아이, 이 아이의 약이 아님), `422`:
   - 이름이 비었거나 200자 초과, `item_seq`에 숫자가 아닌 글자
-  - `"먹이기 시작한 날은 오늘이나 그 전이어야 해요."`
+  - `"사용하기 시작한 날은 오늘이나 그 전이어야 해요."`
   - `"그만 먹인 날은 시작한 날과 같거나 그 뒤여야 해요."`
 
 ## 9. 웹 푸시
