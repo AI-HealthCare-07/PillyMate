@@ -5,6 +5,8 @@
 
 import json
 
+import pytest
+
 from app.services.guide import service
 from app.services.guide.kdca_doc_map import KdcaDoc, docs_for
 from app.services.guide.kdca_home_care import (
@@ -236,6 +238,18 @@ def test_fallback_guide_does_not_quote_kdca_sentences():
         assert life, diagnosis  # 공통 관찰 문장은 남는다 (생활 습관이 비지 않음)
         assert not any(w in t for t in life for w in words), (diagnosis, life)
         assert not any(s["id"].startswith("KDCA-") for s in guide.get("sources") or [])
+
+
+@pytest.mark.parametrize("code", ["J12", "J13", "J15", "J18", "J189"])
+@pytest.mark.parametrize("age_months", [12, 60, 180])
+def test_pneumonia_candidates_have_no_hospital_treatment(code, age_months):
+    """폐렴 문서(5474) 「비약물 치료」 절의 산소 공급·인공호흡기 문장은 집에서 할 일이 아니다. LLM 후보에서도 뺀다."""
+    template = kdca_home_care_template({"diagnosis_extracted": code}, age_months)
+    texts = [i["text"] for s in template["sections"] for i in s["items"]]
+
+    assert not [t for t in texts if any(w in t for w in ("산소", "호흡을 보조", "인공호흡기", "중환자실", "에크모"))]
+    assert any("수분을 충분히" in t for t in texts)
+    assert any("손과 얼굴을 깨끗이" in t for t in texts)
 
 
 def test_hospital_procedure_sentences_are_dropped():
