@@ -193,6 +193,8 @@ function guideFromServer(visit, guideResponse) {
     life,
     lifeSections: lifeSectionsOf(life, content.detail),
     medTips: content.medTips ?? [],
+    // 같은 팁을 약 계열·제형별로 묶은 것 — [{ label, medicines, items }]. 예전 서버 응답이면 비어 있고 medTips를 그대로 보여요.
+    medTipGroups: content.medTipGroups ?? [],
     allergyNotice: content.allergyNotice ?? '',
     asNeededMeds: asNeededMedsOf(content.detail),
     // 오늘의 관리 포인트 제목(템플릿의 짧은 이름, 예: '탈수 막기') — 한눈에 보기 칸에 써요.
@@ -207,6 +209,11 @@ function guideFromServer(visit, guideResponse) {
     sources: content.sources ?? [],
     disclaimer: content.disclaimer ?? '',
     serverStatus: content.status ?? null, // 'ok'(AI가 씀) | 'fallback'(AI 없이 템플릿만)
+    // 생활 안내 범위 — 'disease' | 'no_data'(병명은 있으나 자료 없음) | 'symptom'(증상 문서만) | 'unknown'(병명 확인 전).
+    // 예전 서버 응답이면 null이라 안내 문구 없이 예전처럼 보여요.
+    lifeScope: content.lifeScope ?? null,
+    diagnosis: content.title ?? null, // 서버가 정리한 병명. 병명을 모르면 null
+    symptoms: content.detail?.symptoms ?? [],
     fromServer: true,
   };
 }
@@ -669,15 +676,21 @@ export function RecordsProvider({ children }) {
        * 서버가 만든 가이드(명세 8번 응답)를 그 처방의 건강기록에 붙여요. 돌려주는 값은 가이드 id(g rx{번호})예요.
        * recordPrescription으로 건강기록을 먼저 남긴 다음에 불러요.
        */
-      saveServerGuide: (prescriptionId, guideResponse) => {
+      saveServerGuide: (prescriptionId, guideResponse, { title } = {}) => {
         const visitId = `rx${prescriptionId}`;
         // 이번 방문에 확정한 처방뿐 아니라, 서버에서 불러온 확정 처방(홈·건강기록에서 '가이드 만들기')에도 붙여요.
         const serverVisit = server.visits.find((v) => v.id === visitId);
         setState((prev) => {
-          const visit = prev.visits.find((v) => v.id === visitId) ?? serverVisit;
-          if (!visit) return prev;
+          const before = prev.visits.find((v) => v.id === visitId) ?? serverVisit;
+          if (!before) return prev;
+          // 병명을 고쳤으면(title) 기록 제목도 같이 바꿔서 이전 병명이 남지 않게 해요.
+          const visit = title ? { ...before, title } : before;
+          const visits = title && prev.visits.some((v) => v.id === visitId)
+            ? prev.visits.map((v) => (v.id === visitId ? visit : v))
+            : prev.visits;
+          const courses = title ? prev.courses.map((c) => (c.visitId === visitId ? { ...c, title } : c)) : prev.courses;
           const guide = guideFromServer(visit, guideResponse);
-          return { ...prev, guides: [guide, ...prev.guides.filter((g) => g.id !== guide.id)] };
+          return { ...prev, visits, courses, guides: [guide, ...prev.guides.filter((g) => g.id !== guide.id)] };
         });
         return `g${visitId}`;
       },

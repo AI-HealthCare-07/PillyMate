@@ -6,9 +6,10 @@ import { AppShell, Header } from '../components/ui/layout.jsx';
 import { PushPrimer } from '../components/ui/PushPrimer.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
-  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule,
+  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, FallbackGuideNotice, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule,
 } from '../components/rx/guide.jsx';
 import { createGuide } from '../api/prescriptionGuide.js';
+import { DiagnosisEditDialog, LifeScopeNotice } from '../components/rx/DiagnosisEdit.jsx';
 import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
 import { alarmSlots, hhmm, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -24,8 +25,12 @@ import { BackLink } from './confirm.jsx';
 export function GuideScreen({ go, back, onTab }) {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseStatus, visitsOf } = useRecords();
+  const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseStatus, visitsOf, saveServerGuide, reloadServer } = useRecords();
   const [editingTimes, setEditingTimes] = useState(false);
+  // 병명·증상 고치기 창 (주보호자만)
+  const [editingDiagnosis, setEditingDiagnosis] = useState(false);
+  // 기본 가이드 다시 만들기 — { state: 'idle'|'busy'|'still'|'error', error }
+  const [regen, setRegen] = useState({ state: 'idle', error: '' });
   // 가이드 탭에서 들어왔으면 뒤로 갈 때 가이드 탭으로 돌아가요.
   const fromGuides = state?.from === 'guides';
   // 그 밖에는 휴대폰·브라우저의 뒤로가기도 홈으로 보내요. 그대로 두면 처방 확인 화면으로 돌아가요.
@@ -48,6 +53,32 @@ export function GuideScreen({ go, back, onTab }) {
   const timeOf = (slot) => alarmTimeOf(guide.visitId, slot);
   const times = slots.map((slot) => hhmm(timeOf(slot)));
   const visitMeds = visitsOf(guide.childId).find((v) => v.id === guide.visitId)?.meds;
+  // 서버에 올린 처방(visitId 'rx{번호}')만 병명을 고치거나 기본 가이드를 다시 만들 수 있어요.
+  const prescriptionId = Number(String(guide.visitId).match(/^rx(\d+)$/)?.[1]) || null;
+  // 병명 추가·고치기는 서버 처방의 주보호자만 (서버도 주보호자만 받아요)
+  const canEditDiagnosis = child.role === 'OWNER' && !!prescriptionId;
+  const diagnosisSaved = ({ prescription, guide: guideResponse }) => {
+    setEditingDiagnosis(false);
+    const sourceLabel = prescription?.source_type === 'PILL_BAG' ? '약봉투' : '처방전';
+    const title = prescription?.diagnosis_user_input || `${sourceLabel} 기록`;
+    if (guideResponse) saveServerGuide(prescriptionId, guideResponse, { title });
+    // 건강기록·홈의 처방 제목도 서버 값으로 다시 받아요
+    reloadServer();
+  };
+  const isFallback = guide.serverStatus === 'fallback' && !!prescriptionId;
+  // 같은 가이드 만들기 API를 다시 불러요. 서버는 저장된 가이드가 기본 가이드일 때만 새로 만들고(201),
+  // 또 기본 가이드가 나오면 저장된 것을 그대로 돌려줘요(200). 화면은 응답의 status로 판단해요.
+  const regenerate = async () => {
+    if (regen.state === 'busy') return;
+    setRegen({ state: 'busy', error: '' });
+    try {
+      const response = await createGuide(prescriptionId);
+      saveServerGuide(prescriptionId, response);
+      setRegen({ state: response?.guide_content?.status === 'fallback' ? 'still' : 'idle', error: '' });
+    } catch (error) {
+      setRegen({ state: 'error', error: error?.message ?? '' });
+    }
+  };
   const openGuides = () => {
     if (childId !== guide.childId) selectChild(guide.childId);
     go('guides');
@@ -75,8 +106,8 @@ export function GuideScreen({ go, back, onTab }) {
   // 가이드 탭에서 왔으면 그 탭으로, 아니면 홈으로 가요(만드는 중·확인 화면으로 되돌아가지 않게).
   const goBack = () => (fromGuides ? back('guides') : go('home', undefined, { replace: true }));
   const asNeededMeds = guide.asNeededMeds ?? [];
-  const hasLife = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0
-    || (guide.ageNotes?.length ?? 0) > 0;
+  const hasLifeItems = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0;
+  const scopeNotice = guide.lifeScope && guide.lifeScope !== 'disease';
   // 복약 안내 탭 — 하루 일정(필요할 때 먹는 약 포함) → 약별 복용법 → 함께 챙길 것
   const medPanel = (
     <>
@@ -89,14 +120,45 @@ export function GuideScreen({ go, back, onTab }) {
         </section>
       ) : null}
       {guide.howTo.length > 0 && <HowTo items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
-      <MedTips items={guide.medTips} />
+      <MedTips
+        items={guide.medTips}
+        groups={guide.medTipGroups}
+        hasTopical={guide.howTo.some((m) => m.route === '외용' || m.route === 'EXTERNAL')}
+      />
     </>
   );
-  // 생활 안내 탭 — 서버가 나눈 칸별 카드(문장 그대로) → 나이별 주의
+  // 생활 안내 탭 — 병명 확인 전·자료 없음 안내 → 서버가 나눈 칸별 카드(문장 그대로) → 나이별 주의.
+  // 병명을 몰라도 탭은 늘 보여요(공통 안내·나이별 주의·위험 신호는 그대로 있어요).
   const lifePanel = (
     <>
+      {scopeNotice && (
+        <LifeScopeNotice
+          scope={guide.lifeScope}
+          diagnosis={guide.diagnosis}
+          symptoms={guide.symptoms}
+          fallback={guide.serverStatus === 'fallback'}
+          canEdit={canEditDiagnosis}
+          onEdit={() => setEditingDiagnosis(true)}
+        />
+      )}
       <LifeSections sections={guide.lifeSections} items={guide.life} />
       <AgeNotes items={guide.ageNotes} />
+      {!scopeNotice && !hasLifeItems && !(guide.ageNotes?.length > 0) && (
+        <p className="text-15 text-muted">
+          {guide.serverStatus === 'fallback'
+            ? '기본 안내라 질환별 생활 안내를 아직 넣지 못했어요. 위험 신호를 함께 확인해 주세요.'
+            : '이 처방에는 따로 정리된 생활 안내가 없어요. 위험 신호를 함께 확인해 주세요.'}
+        </p>
+      )}
+      {!scopeNotice && canEditDiagnosis && (
+        <button
+          type="button"
+          onClick={() => setEditingDiagnosis(true)}
+          className="inline-flex min-h-11 w-fit items-center rounded-md px-1 text-14 font-semibold text-brand hover:underline"
+        >
+          병명·증상 고치기
+        </button>
+      )}
     </>
   );
   return (
@@ -107,17 +169,16 @@ export function GuideScreen({ go, back, onTab }) {
         <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-12 xl:grid-cols-[minmax(0,1fr)_320px] xl:gap-16">
           <div className="flex w-full min-w-0 flex-col gap-6 lg:gap-8">
             {summary}
-            <AllergyNotice text={guide.allergyNotice} />
-            {hasLife ? (
-              <GuideTabs
-                tabs={[
-                  { key: 'med', label: '복약 안내', panel: medPanel },
-                  { key: 'life', label: '생활 안내', panel: lifePanel },
-                ]}
-              />
-            ) : (
-              <div className="flex flex-col gap-8">{medPanel}</div>
+            {isFallback && (
+              <FallbackGuideNotice state={regen.state} error={regen.error} onRetry={regenerate} canRetry={child.role === 'OWNER'} />
             )}
+            <AllergyNotice text={guide.allergyNotice} />
+            <GuideTabs
+              tabs={[
+                { key: 'med', label: '복약 안내', panel: medPanel },
+                { key: 'life', label: '생활 안내', panel: lifePanel },
+              ]}
+            />
             {/* 데스크톱에선 오른쪽 단에 있어요. */}
             {guide.danger.length > 0 && <div className="lg:hidden"><DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} /></div>}
             <GuideSources sources={guide.sources} />
@@ -131,6 +192,14 @@ export function GuideScreen({ go, back, onTab }) {
       </div>
       {state?.justCreated && slots.length > 0 && !ended && alarmOn && (
         <PushPrimer times={times} />
+      )}
+      {canEditDiagnosis && (
+        <DiagnosisEditDialog
+          open={editingDiagnosis}
+          prescriptionId={prescriptionId}
+          onClose={() => setEditingDiagnosis(false)}
+          onSaved={diagnosisSaved}
+        />
       )}
       <AlarmTimeModal
         open={editingTimes}
