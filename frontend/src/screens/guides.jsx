@@ -1,18 +1,36 @@
 import { useState } from 'react';
-import { BookOpen, ChevronRight } from 'lucide-react';
+import { BookOpen, ChevronRight, Trash2 } from 'lucide-react';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import { AlarmBar, Disclaimer, GuideSummary } from '../components/rx/guide.jsx';
-import { alarmSlots, hhmm, useRecords } from '../state/records.jsx';
+import { DeletePrescriptionDialog } from '../components/records/DeletePrescriptionDialog.jsx';
+import { alarmSlots, dateParts, hhmm, useRecords } from '../state/records.jsx';
 import { PushOptIn } from '../components/ui/PushOptIn.jsx';
 
+/** 최근 날짜부터 정렬된 가이드 → [{ key: '2026-12', label: '2026년 12월', guides }] (달마다 한 묶음) */
+export function groupByMonth(guides) {
+  const groups = [];
+  guides.forEach((g) => {
+    const { year, month } = dateParts(g.date);
+    const key = `${year}-${String(month).padStart(2, '0')}`;
+    if (groups.at(-1)?.key !== key) groups.push({ key, label: `${year}년 ${month}월`, guides: [] });
+    groups.at(-1).guides.push(g);
+  });
+  return groups;
+}
+
 /**
- * 가이드 탭 — 저장된 복약 가이드를 카드로 쭉 늘어놓고, 누르면 가이드 화면으로 가요.
+ * 가이드 탭 — 저장된 복약 가이드를 달마다 묶어 카드로 늘어놓고, 누르면 가이드 화면으로 가요.
  * 상단 칩에서 고른 아이의 가이드만 보여요.
+ * 주보호자는 카드에서 처방 기록을 지울 수 있어요(처방 삭제 API — 가이드·복약 일정·알림도 함께 지워져요).
  */
 export function GuidesPanel({ child, go }) {
-  const { guidesOf, courseStatus, isAlarmOn, setAlarm, alarmTimeOf } = useRecords();
+  const { guidesOf, visitsOf, courseStatus, isAlarmOn, setAlarm, alarmTimeOf } = useRecords();
   const [editing, setEditing] = useState(null); // 알림 시간을 바꾸는 가이드
+  const [deleting, setDeleting] = useState(null); // 지울지 묻는 중인 처방 기록
   const list = guidesOf(child.id);
+  // 처방 삭제는 주보호자만 할 수 있어요(서버도 주보호자만 받아요).
+  const canDelete = child.role === 'OWNER';
+  const visitOf = (g) => visitsOf(child.id).find((v) => v.id === g.visitId);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5 lg:gap-6">
@@ -31,27 +49,38 @@ export function GuidesPanel({ child, go }) {
           </button>
         </div>
       ) : (
-        <ul className="flex flex-col gap-3 lg:gap-4">
-          {list.map((g) => {
-            // 이 처방의 복용 기간으로 판단해요(홈 '오늘 먹을 약'·알림과 같은 기준).
-            const { active, ended } = courseStatus(g.visitId, g.date);
-            return (
-              <li key={g.id}>
-                <GuideCard
-                  guide={g}
-                  child={child}
-                  active={active}
-                  ended={ended}
-                  onOpen={() => go('guide', { guideId: g.id, from: 'guides' })}
-                  alarmOn={isAlarmOn(g.visitId)}
-                  onAlarmChange={(on) => setAlarm(g.visitId, on)}
-                  alarmTimes={alarmSlots(g.schedule).map((slot) => hhmm(alarmTimeOf(g.visitId, slot)))}
-                  onEditTimes={() => setEditing(g)}
-                />
-              </li>
-            );
-          })}
-        </ul>
+        <div className="flex flex-col gap-5 lg:gap-6">
+          {groupByMonth(list).map((group) => (
+            <section key={group.key} aria-labelledby={`guides-${group.key}`} className="flex flex-col gap-3 lg:gap-4">
+              <h3 id={`guides-${group.key}`} className="text-14 font-semibold text-muted">
+                {group.label} <span className="font-normal">· {group.guides.length}개</span>
+              </h3>
+              <ul className="flex flex-col gap-3 lg:gap-4">
+                {group.guides.map((g) => {
+                  // 이 처방의 복용 기간으로 판단해요(홈 '오늘 먹을 약'·알림과 같은 기준).
+                  const { active, ended } = courseStatus(g.visitId, g.date);
+                  const visit = canDelete ? visitOf(g) : null;
+                  return (
+                    <li key={g.id}>
+                      <GuideCard
+                        guide={g}
+                        child={child}
+                        active={active}
+                        ended={ended}
+                        onOpen={() => go('guide', { guideId: g.id, from: 'guides' })}
+                        alarmOn={isAlarmOn(g.visitId)}
+                        onAlarmChange={(on) => setAlarm(g.visitId, on)}
+                        alarmTimes={alarmSlots(g.schedule).map((slot) => hhmm(alarmTimeOf(g.visitId, slot)))}
+                        onEditTimes={() => setEditing(g)}
+                        onDelete={visit?.prescriptionId ? () => setDeleting(visit) : null}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
 
       {list.length > 0 && <Disclaimer />}
@@ -62,12 +91,14 @@ export function GuidesPanel({ child, go }) {
         slots={editing ? alarmSlots(editing.schedule) : []}
         title={editing ? `${child.name} · ${editing.title}` : ''}
       />
+      <DeletePrescriptionDialog visit={deleting} onClose={() => setDeleting(null)} />
     </div>
   );
 }
 
-/** 가이드 카드 — 병명·날짜·병원을 보여 주고, 누르면 가이드 화면으로 가요. */
-function GuideCard({ guide: g, child, active, ended, onOpen, alarmOn, onAlarmChange, alarmTimes, onEditTimes }) {
+/** 가이드 카드 — 병명·날짜·병원을 보여 주고, 누르면 가이드 화면으로 가요. onDelete가 있으면 아래에 지우기 버튼. */
+function GuideCard({ guide: g, child, active, ended, onOpen, alarmOn, onAlarmChange, alarmTimes, onEditTimes, onDelete }) {
+  const { month, day } = dateParts(g.date);
   return (
     <article className="overflow-hidden rounded-xl border border-line bg-surface">
       <h2>
@@ -89,6 +120,19 @@ function GuideCard({ guide: g, child, active, ended, onOpen, alarmOn, onAlarmCha
       {/* 복약 알림 — 가이드를 열지 않아도 켜고 끌 수 있어요. 아직 먹는 중인 처방에만 보여요(끝난 처방은 알릴 약이 없어요). */}
       {alarmTimes.length > 0 && !ended && (
         <AlarmBar on={alarmOn} onChange={onAlarmChange} times={alarmTimes} onEditTimes={onEditTimes} label={`${child.name} ${g.title}`} />
+      )}
+
+      {onDelete && (
+        <div className="flex justify-end border-t border-line px-3 lg:px-5">
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label={`${month}월 ${day}일 ${g.hospital} ${g.title} 처방 기록 지우기`}
+            className="flex min-h-11 items-center gap-1 rounded-md px-1 text-13 font-medium text-muted hover:text-danger"
+          >
+            <Trash2 size={14} aria-hidden />지우기
+          </button>
+        </div>
       )}
     </article>
   );
