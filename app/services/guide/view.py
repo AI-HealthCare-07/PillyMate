@@ -25,6 +25,7 @@ import re
 from typing import Any
 
 from app.services.guide.generator import (
+    CLASS_KO,
     SLOT_ORDER,
     UNCHECKED_ALLERGY_NOTICE,
     for_teen_guide,
@@ -39,7 +40,8 @@ from app.services.guide.merge import interval_range_text
 # fe-5: 오늘 체크리스트(checklist)를 뺌
 # fe-6: 청소년 가이드 약 카드(howTo)도 본인 말투로 (모양은 같고 글만 바뀜, 저장된 예전 화면을 다시 만들게 올림)
 # fe-7: 식약처 허가 원문 요약으로 설명한 약은 '약사 확인' 경고 대신 출처 안내(sourceNote)로 보여 줌
-VIEW_SCHEMA_VERSION = "fe-7"
+# fe-8: medTipGroups 추가 — 함께 챙길 것을 약 계열·제형별로 묶어 어느 약 이야기인지 보여 줌 (웹 검증 A7)
+VIEW_SCHEMA_VERSION = "fe-8"
 
 # 식약처 허가 원문 요약(검수 문서 없음)으로 설명한 약에 생성 단계가 붙이는 약사 확인 이유.
 # 원문(unreviewed_drug_reference.UNREVIEWED_REASON)·짧은 모양(service.UNREVIEWED_REASON_SHORT)·묶음 글의 근거
@@ -263,6 +265,53 @@ def build_med_tips(guide: dict) -> list[str]:
     return _unique([for_teen_guide(t["text"]) if teen else t["text"] for t in guide.get("with_this_medicine") or []])
 
 
+# 묶음 이름. 문장 내용은 바꾸지 않고 '어느 약 이야기인지'만 붙인다 (웹 검증 A7).
+TIP_GROUP_LABEL = {**CLASS_KO, "liquid": "시럽·물약", "common": "모든 약"}
+
+
+@functools.cache
+def _tip_group_of() -> dict[str, str]:
+    """DATA-REF-007 팁 id → 묶음 키(약 계열 키, 'liquid', 'common')."""
+    tips = load("DATA-REF-007_med_tips.json")
+    out = {it["id"]: cls for cls, items in tips["classes"].items() for it in items}
+    out.update({it["id"]: form for form, items in tips["dosage_form_tips"].items() for it in items})
+    return out
+
+
+def build_med_tip_groups(guide: dict) -> list[dict[str, Any]]:
+    """medTips를 약 계열·제형별로 묶는다: [{label, medicines, items}].
+
+    - label: '항생제', '해열제', '시럽·물약', '모든 약'. 템플릿에 없는 id(질환 템플릿의 약 문장 등)는 label None.
+    - medicines: 그 팁이 해당하는 이번 처방 약 이름. 예전 가이드(이름을 저장하기 전)는 빈 목록.
+    - items: build_med_tips와 같은 문장(청소년 말투 포함), 같은 순서. 계열 묶음 → 시럽·물약 → 모든 약 → 그 밖 순서.
+
+    묶음은 (이름, 해당 약) 쌍으로 나눈다. 묶음 머리의 약 이름은 그 아래 모든 문장에 해당하는 약만 된다:
+    세토펜(아세트아미노펜)과 부루펜(이부프로펜)이 함께 처방되면 '해열제 · 세토펜현탁액'과 '해열제 · 부루펜시럽'으로
+    나뉘어, 이부프로펜 문장이 세토펜 이름 아래 보이지 않는다. 약 이름이 없는 예전 가이드는 이름(label)만으로 묶는다.
+    """
+    teen = _is_teen(guide)
+    group_of = _tip_group_of()
+    groups: dict[tuple[str | None, tuple[str, ...]], dict[str, Any]] = {}
+    seen: set[str] = set()
+    for t in guide.get("with_this_medicine") or []:
+        text = for_teen_guide(t["text"]) if teen else t["text"]
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        key = group_of.get(str(t.get("template_item_id") or ""))
+        label = TIP_GROUP_LABEL.get(key) if key else None
+        names = tuple(dict.fromkeys(short_name(n) for n in t.get("medicines") or []))  # 약 카드(howTo)와 같은 짧은 이름
+        g = groups.setdefault((label, names), {"key": key, "label": label, "medicines": list(names), "items": []})
+        g["items"].append(text)
+
+    def order(g: dict[str, Any]) -> int:
+        if g["label"] is None:
+            return 3
+        return {"liquid": 1, "common": 2}.get(g["key"], 0)
+
+    return [{k: g[k] for k in ("label", "medicines", "items")} for g in sorted(groups.values(), key=order)]
+
+
 def build_allergy_notice(guide: dict) -> str:
     """알레르기가 입력된 아이면 약 카드 위에 한 번만 보이는 안내. 규칙에 없는 조합은 보호자가 약사에게 직접 확인한다.
 
@@ -322,6 +371,7 @@ def to_view(guide: dict[str, Any]) -> dict[str, Any]:
         "howTo": build_how_to(meds, teen=_is_teen(guide)),
         "life": build_life(guide),
         "medTips": build_med_tips(guide),
+        "medTipGroups": build_med_tip_groups(guide),
         "allergyNotice": build_allergy_notice(guide),
         "danger": build_danger(guide),
         "ageNotes": build_age_notes(guide),

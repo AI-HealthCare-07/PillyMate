@@ -97,6 +97,9 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 7 | PUT | `/prescriptions/{prescription_id}/confirm` | 처방 확정 | 필요 | S-04 |
 | 10 | GET | `/children/{child_id}/prescriptions` | 자녀별 처방전 목록 | 필요 | S-07 |
 | 13 | DELETE | `/prescriptions/{prescription_id}` | 처방 기록 삭제 | 필요 | S-07 |
+| H1 | GET | `/children/{child_id}/health-records` | 직접 남긴 건강기록 목록 | 필요 | S-07 |
+| H2 | POST | `/children/{child_id}/health-records` | 건강기록 직접 남기기 | 필요 | S-07 |
+| H3 | DELETE | `/health-records/{health_record_id}` | 직접 남긴 건강기록 삭제 | 필요 | S-07 |
 | 8 | POST | `/prescriptions/{prescription_id}/guide` | 가이드 생성 | 필요 | S-05 |
 | 9 | GET | `/prescriptions/{prescription_id}/guide` | 가이드 조회 | 필요 | S-05 |
 | 20 | GET | `/prescriptions/{prescription_id}/medication-request` | 투약의뢰서 칸 채우기 | 필요 | S-05 |
@@ -308,7 +311,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `guardian_confirmed` | 메일로 받은 인증번호를 넣어 법정대리인 확인을 마침 |
 
 - **C1 `GET /children/{child_id}/consents`** — `200` `{ "state": 동의 상태, "records": [{ "item", "subject": "GUARDIAN"|"CHILD", "version", "agreed_at", "withdrawn_at" }] }`. 주보호자만(공유받은 보호자는 `404`).
-- **C2 `POST .../consents/health/withdraw`** — `200` 동의 상태. 처방(약·가이드·복약 알림·복약 기록)·투약의뢰서·원본 사진·알레르기·특이사항을 바로 지웁니다. 이름·생년월일·부보호자 연결은 남깁니다. 아이 본인 동의도 함께 철회되고, 아직 쓰지 않은 아이 동의 링크(C4)는 바로 만료됩니다. 철회할 동의가 없으면 `409`.
+- **C2 `POST .../consents/health/withdraw`** — `200` 동의 상태. 처방(약·가이드·복약 알림·복약 기록)·투약의뢰서·직접 남긴 건강기록(H1-H3)·원본 사진·알레르기·특이사항을 바로 지웁니다. 이름·생년월일·부보호자 연결은 남깁니다. 아이 본인 동의도 함께 철회되고, 아직 쓰지 않은 아이 동의 링크(C4)는 바로 만료됩니다. 철회할 동의가 없으면 `409`.
 - **C3 `POST .../consents/health`** — 요청 `{ "version": "draft-2026-12" }`, `200` 동의 상태. 이미 동의 중이면 `409`. 만 14세 이상이면 아이 본인 동의를 다시 받아야 합니다.
 - **C4 `POST .../consent-links`** — `201` `{ "token", "consent_url": "https://…/child-consent#토큰", "expires_at" }`. 72시간, 1회용. 새로 만들면 쓰지 않은 예전 링크는 바로 만료됩니다. 토큰은 SHA-256 해시만 저장합니다. 만 14세 미만이거나 이미 동의했으면 `409`.
 - **C5 `POST /child-consents/preview`** — 로그인 없이. 요청 `{ "token" }`, `200` `{ "child_name", "guardian_name", "expires_at" }`. 생년월일·건강정보는 내려 주지 않습니다.
@@ -350,7 +353,8 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "unit_inferred": true,
   "pill_bag_checked": false,
   "pill_bag_filled": [],
-  "pill_bag_mismatches": []
+  "pill_bag_mismatches": [],
+  "slots": ["아침", "점심", "저녁"]
 }
 ```
 
@@ -369,12 +373,15 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `name_review_reason` | `code_confirmed`·`product_confirmed`·`name_only`·`code_conflict`. `none`이면 `null` |
 | `low_fields` | 항목별 신뢰도가 0.8 미만인 칸 이름 목록. 항목별 신뢰도가 없는 예전 데이터는 `null` |
 | `unit_inferred` | 단위를 처방전·약봉투에서 읽지 않고 약 이름·제형으로 짐작했으면 `true`. 모르면 `null` |
+| `slots` | 이 약을 먹이는 때(`아침`·`점심`·`저녁`·`자기 전`). 복약 알림·복약 체크·투약의뢰서와 같은 규칙(`medication_alarms.scheduled_slots`)이고, 화면의 복약 달력·홈은 이 값을 그대로 씀. 필요시 약, 하루 횟수나 기간이 없는 약은 `[]` (12/21 추가) |
 
 **`efficacy.source`**
 
 - `mfds_atc`: 식약처 허가정보 ATC 코드로 찾음
 - `mfds_ingredient`: ATC가 없어 주성분으로 찾음
 - `pharmacy_bag`: 약봉투에 약국이 인쇄한 분류. `atc_code`는 `null`이고 식약처 조회를 하지 않음. 보호자가 약 이름을 바꾼 약은 쓰지 않음
+- `insurance_code`: 내부 허가정보 CSV에서 보험코드로 찾음. `atc_code`는 `null`이고 식약처 조회를 하지 않음
+- `name_lookup`: 내부 허가정보 CSV에서 약 이름으로 찾음. `atc_code`는 `null`이고 식약처 조회를 하지 않음
 
 약국마다 분류 낱말이 달라 같은 약도 처방전(`mfds_atc`)과 약봉투(`pharmacy_bag`)의 `label`이 다를 수 있습니다.
 
@@ -630,13 +637,15 @@ image: (파일, jpg·png, 10MB 이하)
   "as_needed": true, "max_daily_count": 4, "usage": "열날 때",
   "route": "ORAL", "dosage_form": "SYRUP", "confidence": 0.93, "is_user_edited": true,
   "item_seq": null, "ingredient": null,
-  "efficacy": { "label": "해열진통제", "source": "insurance_code", "match": "..." }
+  "efficacy": { "label": "해열진통제", "atc_code": null, "source": "insurance_code" },
+  "slots": []
 }
 ```
 
 - `low_confidence`·`ocr_corrected_name`·`name_before_correction`·`name_review`·`name_review_reason`·`low_fields`·`unit_inferred`가 없습니다.
 - `item_seq`·`ingredient`가 있습니다(6번에는 없음).
-- `efficacy`는 `{label, source, match}`이고 `source`는 `pharmacy_bag`(약봉투 인쇄)·`insurance_code`(보험코드)·`name_lookup`(약 이름) 중 하나입니다.
+- `slots`는 6번과 같습니다. 확정한 값으로 다시 정하므로 화면은 확정 직후 이 값으로 복약 일정을 만듭니다.
+- `efficacy`는 6번 상세와 같은 값입니다(`{label, atc_code, source}`, 찾는 순서: 약봉투 인쇄 분류 → 내부 허가정보 CSV → 식약처 API). 복약 돌보미 화면의 약효 딱지도 같은 값입니다.
 - 에러: `400` 병명·약 필수 필드 누락, `401`, `404`, `409` 가이드를 만든 처방, `422` 약 목록 비어 있음·값 규칙 위반·다른 처방의 `medication_id`·없는 `item_seq`·이름 미확인
 
 ### 10. `GET /children/{child_id}/prescriptions` 처방전 목록
@@ -657,6 +666,37 @@ image: (파일, jpg·png, 10MB 이하)
 ### 13. `DELETE /prescriptions/{prescription_id}` 처방 기록 삭제
 
 성공하면 `204`. 상태와 관계없이 지울 수 있습니다. 약·가이드·복약 알림·복약 기록이 DB `ON DELETE CASCADE`로 함께 지워지고, 남아 있던 원본 사진도 지웁니다. 사진 삭제가 실패해도 처방 삭제는 성공입니다. 에러: `401`, `404`
+
+### 건강기록 직접 남기기 (H1-H3, 12/21 추가)
+
+처방전 없이 다녀온 진료(예방접종, 검진 등)를 보호자가 직접 적은 기록입니다(`health_record` 테이블). 처방전으로 만든 건강기록은 처방(10·6번)에서 화면이 만들고, 여기에는 직접 적은 기록만 둡니다. 약은 이름만 남기고 복약 일정·알림은 만들지 않습니다.
+
+- 권한: H1 보기는 주보호자·부보호자, H2 남기기·H3 지우기는 주보호자만. 부보호자나 남의 아이·기록은 `404`.
+- 아이를 지우면(12번) 함께 지워지고(CASCADE), 건강정보 동의를 철회하면(C2) 바로 지웁니다.
+
+**H1 `GET /children/{child_id}/health-records`** — 다녀온 날 최근 것부터(같은 날이면 나중에 남긴 것부터).
+
+```json
+// 응답 200
+[
+  { "health_record_id": 3, "child_id": 1, "visit_date": "2026-12-20", "hospital": "튼튼소아청소년과",
+    "title": "예방접종", "medication_names": ["타이레놀현탁액"], "note": "열 38.5도",
+    "created_at": "2026-12-20T10:12:00+09:00" }
+]
+```
+
+**H2 `POST /children/{child_id}/health-records`** — `201`, H1 형식의 한 건.
+
+```json
+// 요청
+{ "visit_date": "2026-12-20", "hospital": "튼튼소아청소년과", "title": "예방접종",
+  "medication_names": ["타이레놀현탁액"], "note": "열 38.5도" }
+```
+
+- `hospital`·`title`은 꼭 적습니다(앞뒤 공백은 지우고 1-100자). `medication_names`는 선택, 20개까지, 같은 이름은 한 번만 남깁니다. `note`는 선택, 500자까지.
+- 에러: `401`, `403` 건강정보 동의를 철회한 동안, `404`, `422` 빈 값·길이 초과·`"다녀온 날은 오늘이거나 지난 날이어야 해요."` (오늘 KST보다 뒤)
+
+**H3 `DELETE /health-records/{health_record_id}`** — `204`. 에러: `401`, `404`
 
 ## 6. 가이드
 
@@ -808,7 +848,7 @@ image: (파일, jpg·png, 10MB 이하)
 
 ### 먹는 때 규칙 (15~18번 공통)
 
-`app/services/medication_alarms.scheduled_slots`가 정하고, 화면(`frontend/src/state/records.jsx`)과 같은 규칙입니다.
+서버의 `app/services/medication_alarms.scheduled_slots` 한 곳에서 정합니다. 처방 응답(5·6·7번 등)의 약마다 `slots`로 내려 주고, 화면(`frontend/src/state/records.jsx`)은 따로 계산하지 않고 그 값을 그대로 씁니다.
 
 | 하루 횟수(`daily_count`) | 먹는 때 |
 | --- | --- |
@@ -1143,7 +1183,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 
 | # | 내용 | 현재 코드 |
 | --- | --- | --- |
-| 1 | 7번 확정 응답의 약 형식이 6번 상세와 다름 | 확정은 `dtos/prescriptions.MedicationResponse`(`item_seq`·`ingredient`, `efficacy {label, source, match}`), 상세는 `dtos/prescription_registration.RegisteredMedication`(`low_confidence`·`name_review` 등, `efficacy {label, atc_code, source}`). 약효 분류도 `drug_lookup`과 `drug_efficacy` 두 가지로 따로 계산 |
+| 1 | 7번 확정 응답의 약 형식이 6번 상세와 다름 | 확정은 `dtos/prescriptions.MedicationResponse`(`item_seq`·`ingredient`), 상세는 `dtos/prescription_registration.RegisteredMedication`(`low_confidence`·`name_review` 등). 약효(`efficacy {label, atc_code, source}`)는 두 응답과 복약 돌보미 화면이 같은 함수(`prescription_query.efficacies_of`)로 찾는다 |
 | 2 | 6번 상세에 `item_seq`·`ingredient`가 없음 | DB에는 저장되지만 상세 응답에 넣지 않음. 확정한 처방을 다시 열면 고른 제품 정보가 보이지 않음 |
 | 3 | 알림 시각에 맞춘 웹 푸시 자동 발송이 없음 | 구독 저장(P2)·테스트 발송(P4)만 있고, `medication_alarm` 시각에 보내는 코드가 없음. FE는 `/push` API를 아직 부르지 않고 앱 안 알림만 보여 줌 |
 | 4 | 가이드 내용의 키가 camelCase | `guide_content`의 화면용 키(`asNeeded`, `howTo`, `medTips`, `allergyNotice`, `ageNotes`, `careAccess`, `careLinks`)만 camelCase. 공통 규칙(`snake_case`)과 다름 |
@@ -1170,6 +1210,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | P1~P4 | 웹 푸시 공개 키·구독·해제·테스트 | `/push/tokens` 외 (상세 없음) → 실제 경로로 정리 |
 | 19 | `GET /drugs/search` | 없음 |
 | 21 | `POST /prescriptions/{prescription_id}/pill-bag` 처방전에 약봉투 더하기 | 없음 (처방 1건 = 문서 1장이었음) |
+| H1-H3 | 직접 남긴 건강기록 목록·남기기·삭제 | 없음 (화면에만 있었음) |
 
 ### 기존 API에서 바뀐 것
 
@@ -1195,7 +1236,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 
 ## 부록 B. 아직 없는 기능
 
-성격에 따라 세 가지로 나눴습니다. 근거의 줄 번호는 `main`(`d867dbd`) 기준입니다.
+성격에 따라 두 가지로 나눴습니다. 근거의 줄 번호는 `main`(`d867dbd`) 기준입니다.
 
 ### B-1. 실제 미구현
 
@@ -1203,19 +1244,10 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 
 | 기능 | 지금 동작 | 근거 |
 | --- | --- | --- |
-| 건강기록 직접 남기기 저장 | 보호자가 직접 남긴 기록을 서버에 저장하지 않음. 새로고침하거나 다시 로그인하면 사라짐 | `frontend/src/screens/history.jsx:285` |
 | 필요시 약 먹인 기록 | 복약 체크(18번)는 정해진 먹는 때만 받음. 필요시 약은 먹는 때가 없어 기록할 수 없음 | `docs/troubleshooting.md:545` (#87), `app/services/medication_doses.py:59` |
 | 알림 시각 자동 웹 푸시 발송 | 발송 함수는 테스트 발송(P4)에서만 불림. 알림 시각에 보내는 서버 작업이 없음 (13절 3번) | `app/services/push.py:92` |
 
-### B-2. 규칙 중복
-
-기능은 동작하지만 같은 규칙이 서버와 화면에 따로 있어, 한쪽만 고치면 서로 달라질 수 있는 것입니다.
-
-| 기능 | 지금 동작 | 근거 |
-| --- | --- | --- |
-| 복약 시간표 (먹는 때 정하기) | 서버는 알림·복약 체크를 검사할 때 `scheduled_slots`로, 화면은 `scheduleFromMeds`로 같은 규칙(8절 "먹는 때 규칙")을 각자 계산함. 서버가 시간표를 내려 주는 API는 없음 | `app/services/medication_alarms.py:51`, `frontend/src/state/records.jsx:99` |
-
-### B-3. 설계·정책상 보류
+### B-2. 설계·정책상 보류
 
 만들지 않기로 했거나, 만들려면 먼저 정책·설계를 정해야 하는 것입니다.
 

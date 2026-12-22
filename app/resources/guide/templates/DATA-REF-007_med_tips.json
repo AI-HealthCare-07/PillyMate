@@ -21,7 +21,8 @@
     "dexibuprofen": "antipyretic_dexibu",
     "cefdinir": "antibiotic",
     "levocetirizine": "antihistamine",
-    "hydroxyzine": "antihistamine"
+    "hydroxyzine": "antihistamine",
+    "iron": "iron"
   },
   "ingredient_labels_note": "성분 → 약효 배지 낱말. 서버(app/services/drug_efficacy.py, ATC 코드가 없을 때)와 화면(frontend/src/data/efficacy.js)이 이 표를 그대로 읽는다. 낱말은 drug_efficacy.ATC_LABELS와 같은 말만 쓴다. 약 팁 계열(ingredient_to_class)과는 따로라서 한쪽에만 있는 성분이 있어도 된다.",
   "ingredient_labels": {
@@ -46,7 +47,8 @@
     "hydroxyzine": "항히스타민제",
     "hydrocortisone butyrate": "피부 스테로이드제",
     "levofloxacin": "항생제",
-    "fluorometholone": "안약"
+    "fluorometholone": "안약",
+    "iron": "철분제"
   },
   "dosage_form_tips": {
     "liquid": [
@@ -221,6 +223,29 @@
         "needs_review": false,
         "source_check": "revised"
       }
+    ],
+    "iron": [
+      {
+        "id": "iron.stool",
+        "text": "철분제를 먹으면 대변이 검게 변할 수 있어요. 정상적인 변화라 걱정하지 않아도 돼요. 다만 혈변이 보이거나 몸무게가 줄면 진료를 받으세요.",
+        "source": "KDCA_ANEMIA",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "iron.milk_tea",
+        "text": "녹차·홍차 같은 차나 우유와 함께 먹이지 마세요. 철분이 잘 흡수되지 않아요.",
+        "source": "MFDS_IRON_OTC",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "iron.reach",
+        "text": "철분제는 어린이가 실수로 많이 먹으면 위험해요. 손이 닿지 않는 곳에 두고, 많이 먹었으면 바로 의사나 응급센터에 연락하세요.",
+        "source": "MFDS_IRON_OTC",
+        "needs_review": false,
+        "source_check": "revised"
+      }
     ]
   },
   "sources": {
@@ -231,6 +256,10 @@
     "KDCA_ABX_FAQ": {
       "title": "질병관리청 「항생제에 흔히 묻는 질문」",
       "url": "https://kdca.go.kr/gallery.es?act=view&bid=0002&list_no=144960&mid=a20108070000"
+    },
+    "KDCA_ANEMIA": {
+      "title": "질병관리청 국가건강정보포털 「빈혈」 (철분제 복용 가이드, 2026.10.6 업데이트)",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=1104"
     },
     "KDCA_COLD": {
       "title": "질병관리청 국가건강정보포털 「감기」",
@@ -259,6 +288,10 @@
     "MFDS_GUIDE_9": {
       "title": "식약처 「소아·청소년에 대한 의약품 적정사용 정보집」(2022.12 개정) 9. Desonide (46~47쪽)",
       "url": "https://www.mfds.go.kr/brd/m_218/view.do?seq=33514"
+    },
+    "MFDS_IRON_OTC": {
+      "title": "의약품안전나라 「많이 사용되는 일반의약품 정보 - 빈혈약(철분제)」",
+      "url": "https://nedrug.mfds.go.kr/pbp/CCBBX01/getDetail?totalPages=4&limit=10&page=2&gnrlmdcinSeq=42&grpNo=35&countryCode=KR"
     },
     "MFDS_MANUAL_25": {
       "title": "식약처 의약품 안전사용 매뉴얼 ㉕ 「환절기, 어린이 감기약 올바르게 먹이세요!」",
