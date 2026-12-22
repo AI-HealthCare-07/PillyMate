@@ -116,10 +116,10 @@ export function scheduleFromMeds(meds) {
  * 서버 처방과 같은 id(rx{번호})를 써서, 서버에서 다시 불러와도 한 기록으로 보여요.
  * 가이드는 서버가 만든 것만 써요(여기서 지어내지 않아요).
  */
-function buildPrescriptionRecord({ prescriptionId, childId, date, hospital, title, meds }) {
+function buildPrescriptionRecord({ prescriptionId, childId, date, hospital, title, note, meds }) {
   const id = `rx${prescriptionId}`;
   const visit = {
-    id, prescriptionId, childId, date, hospital, title, note: '', source: 'ocr',
+    id, prescriptionId, childId, date, hospital, title, note: note ?? '', source: 'ocr',
     meds: meds.map((m) => ({ name: m.name, days: m.days?.value ?? '' })),
   };
   const schedule = scheduleFromMeds(meds);
@@ -239,6 +239,8 @@ function recordFromServerPrescription(detail, guideResponse) {
     title: detail.diagnosis_user_input || `${SOURCE_LABEL[detail.source_type] ?? '처방'} 기록`,
     // 올린 시각 — 같은 날·같은 병원 처방이 여러 건일 때 서로 구분하는 데 써요.
     uploadedAt: detail.created_at ?? null,
+    // 처방 올리기에서 적은 증상 메모 — 확인 전·확정한 기록 모두 보여요.
+    note: detail.symptom_notes ?? '',
   };
   if (CONFIRMED_STATUSES.includes(detail.status)) {
     const record = buildPrescriptionRecord({ ...base, meds: ocrMeds });
@@ -249,7 +251,7 @@ function recordFromServerPrescription(detail, guideResponse) {
   }
   return {
     visit: {
-      id: `rx${detail.prescription_id}`, ...base, note: detail.symptom_notes ?? '', source: 'ocr', status: '확인 전',
+      id: `rx${detail.prescription_id}`, ...base, source: 'ocr', status: '확인 전',
       // 날짜를 못 읽었으면(null) 확인 화면에서 약 받은 날을 다시 고르게 해요.
       sourceType: detail.source_type, prescriptionDate: detail.prescription_date, disease: detail.diagnosis_user_input ?? '',
       diagnosisCodes: detail.diagnosis_extracted ?? '', ocrMeds,
@@ -650,8 +652,8 @@ export function RecordsProvider({ children }) {
        * 서버에 올린 처방(prescriptionId)은 가이드를 서버가 만들어요. 그래서 여기서는 가이드를 짐작해 만들지 않고
        * 가이드가 오면 saveServerGuide로 넣어요. prescriptionId는 꼭 있어야 해요(서버에 올린 처방만 확정해요).
        */
-      recordPrescription: ({ prescriptionId, childId, date, hospital, title, meds, sourceType }) => {
-        const record = buildPrescriptionRecord({ prescriptionId, childId, date, hospital, title, meds });
+      recordPrescription: ({ prescriptionId, childId, date, hospital, title, note, meds, sourceType }) => {
+        const record = buildPrescriptionRecord({ prescriptionId, childId, date, hospital, title, note, meds });
         // 문서 종류·올린 시각은 서버 기록에서 이어받아요(같은 날·병원 처방을 구분하는 표시용).
         const serverVisit = server.visits.find((v) => v.id === record.visit.id);
         const visit = { ...record.visit, sourceType: sourceType ?? serverVisit?.sourceType, uploadedAt: serverVisit?.uploadedAt ?? null };
