@@ -131,3 +131,46 @@ def test_pulled_rotten_tooth_is_still_an_extraction():
 def test_easy_names_are_not_rewritten():
     # 쉬운 병명은 글자가 그대로여야 그 코드의 문서를 찾는다
     assert [n for n in load_easy_names().values() if normalize_diagnosis(n) != n] == []
+
+
+# ---- 병이 있는데 부정으로 읽거나, 부정한 삠·충치를 병명으로 바꾸던 글 (#245 리뷰)
+
+
+@pytest.mark.parametrize(
+    ("text", "same_as"),
+    [
+        ("중이염 진단받고 기운 없어요", "중이염"),
+        ("폐렴 확진인데 기운이 없어요", "폐렴"),
+        ("천식 말고는 없어요", "천식"),
+        ("감기 없었는데 어제 걸렸대요", "감기"),
+        ("중이염 없다가 다시 생겼어요", "중이염"),
+    ],
+)
+def test_disease_the_child_has_is_not_dropped(text, same_as):
+    assert found(text) == found(same_as) != ([], set(), [], [])
+
+
+@pytest.mark.parametrize("text", ["폐렴 소견없음", "폐렴 소견은 없어요", "폐렴 진단은 아니래요", "폐렴 없었어요"])
+def test_denied_with_hedge_word_still_finds_nothing(text):
+    assert found(text) == ([], set(), [], [])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "발목을 삔 적 없어요",
+        "발목을 접질린 적은 없어요",
+        "발목을 삔 것 같진 않아요",
+        "발목을 삔 건 아니에요",
+        "이가 썩은 것 같진 않아요",
+        "이가 썩은 적 없어요",
+        "이가 썩은 건 아니에요",
+    ],
+)
+def test_denied_sprain_or_cavity_finds_nothing(text):
+    assert found(text) == ([], set(), [], [])
+
+
+@pytest.mark.parametrize(("text", "sn"), [("발목을 삔 것 같아요", 5441), ("이가 썩은 것 같아요", 6891)])
+def test_guessed_sprain_or_cavity_is_kept(text, sn):
+    assert sn in found(text)[3]

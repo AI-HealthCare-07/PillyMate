@@ -111,3 +111,23 @@ def test_old_guide_with_unsplit_allergy_is_not_reported_as_changed():
     now = {"allergies": allergy_list("우유랑 계란")}
     assert "changed_since_guide" not in _child_for_chat({"allergies": ["우유랑 계란"]}, now)
     assert _child_for_chat({"allergies": ["우유"]}, now)["changed_since_guide"] == ["allergies"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "계란 먹으면 입술과 눈이 부어요",
+        "계란 먹으면 얼굴과 목이 빨개져요",
+        "약 먹고 배와 다리에 발진",
+        "주사 맞고 팔과 다리가 빨개졌어요",
+        "우유 마시면 얼굴이랑 목이 빨개져요",
+    ],
+)
+def test_reaction_after_eating_is_not_split(text):
+    # 몸 부위의 '과'에서 나누면 "앱이 확인하지 못한 알레르기예요(눈이 부어요)"가 떴다 (#245 리뷰)
+    assert allergy_list(text) == [text]
+
+
+def test_known_allergens_after_eating_are_still_split():
+    assert allergy_list("먹으면 붓는 것은 우유랑 계란") == ["먹으면 붓는 것은 우유", "계란"]
+    assert allergy_list("우유랑 계란 먹으면 얼굴과 목이 빨개져요") == ["우유", "계란 먹으면 얼굴과 목이 빨개져요"]

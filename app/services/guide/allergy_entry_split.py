@@ -29,6 +29,8 @@ REACTION = re.compile(
 )
 # 뒤가 새 이름이 아니라 앞말을 꾸미는 말 ('우유와 비슷한 음식', '콩과 식물')
 NOT_NEW_NAME = re.compile(r"(?:관련|비슷|유사|같은|같이|함께|동일|닿|접촉|식물|나무)")
+# 이 말 뒤는 반응 이야기라 아는 알레르기 이름만 나눈다 ('계란 먹으면 얼굴과 목이 빨개져요', #245 리뷰)
+AFTER_EATING = re.compile(r"[가-힣]*(?:먹|마시|마신|맞|바르|발라|닿)(?:[가-힣]*(?:면|고|니|서|자|후|뒤|때)|은|는|을)$")
 JOIN_WORDS = frozenset({"이랑", "랑", "하고", "와", "과", "및", "그리고"})
 _GLUED = re.compile(rf"([가-힣]{{2,}}?)(?:이랑|랑|하고|와|과|및)(?=(?:{'|'.join(KNOWN_ALLERGENS)}))")
 
@@ -72,11 +74,15 @@ def split_joined(piece: str) -> list[str]:
     for part in _split_glued(piece).split(","):
         tokens = part.split()
         buf: list[str] = []
+        ate = False
         for i, token in enumerate(tokens):
             following = tokens[i + 1] if i + 1 < len(tokens) else ""
             alone = token in JOIN_WORDS
             stem = (buf[-1] if buf else "") if alone else _stem(token)
-            if not (stem and following) or REACTION.search(stem) or REACTION.match(following):
+            ate = ate or bool(AFTER_EATING.match(token))
+            if ate and stem and not stem.endswith(KNOWN_ALLERGENS):
+                buf.append(token)
+            elif not (stem and following) or REACTION.search(stem) or REACTION.match(following):
                 buf.append(token)
             elif NOT_NEW_NAME.match(following):
                 buf.append(token)
