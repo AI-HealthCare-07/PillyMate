@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, FileText, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, FileText, Info, Moon, Stethoscope, Sun, Sunrise, Sunset } from 'lucide-react';
 import { Avatar, Switch } from '../ui/misc.jsx';
 import { StackCarousel } from '../ui/StackCarousel.jsx';
 import { GenderMark } from '../child/gender.jsx';
@@ -698,6 +698,57 @@ export function AsNeededCards({ meds, compact = false }) {
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * 아이 상태 살펴보기 — 병명을 모르거나 자료가 없을 때(서버 lifeObserve, fe-10). 공통 관리 포인트(출처 있는 템플릿)의
+ * 제목·이유·행동을 한 카드로 보여 줘요. 위험 신호와 같은 행동은 서버가 빼고 보내요. 새 문장은 없어요.
+ */
+export function LifeObserve({ observe }) {
+  if (!observe) return null;
+  return (
+    <section className="flex flex-col gap-2.5">
+      <H2>{observe.title}</H2>
+      <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-4">
+        {observe.why && <p className="text-15 text-ink">{observe.why}</p>}
+        {observe.actions?.length > 0 && (
+          <ul className="flex flex-col gap-2">
+            {observe.actions.map((t) => (
+              <li key={t} className="flex items-start gap-2.5 text-15">
+                <Check size={18} strokeWidth={2.25} className="mt-[3px] shrink-0 text-brand" aria-hidden />
+                {t}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-13 text-muted">처지거나 숨쉬기가 힘들어 보이면 &lsquo;이럴 땐 바로 병원에 가세요&rsquo;를 확인해 주세요.</p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 진료가 필요할 때 — 질병관리청 원문의 진료·관찰 문장(서버 lifeSafety). 원문 인용이라 글자를 고치거나 자르지 않아요.
+ * 위험 신호 카드와 같은 말은 서버가 빼고 보내요. 생활 안내 8칸과 따로라 집에서 돌보는 문장을 밀어내지 않아요.
+ */
+export function LifeSafety({ items }) {
+  if (!items?.length) return null;
+  return (
+    <section className="flex flex-col gap-2.5">
+      <H2>진료가 필요할 때</H2>
+      <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-4">
+        <ul className="flex flex-col gap-2">
+          {items.map((t) => (
+            <li key={t} className="flex items-start gap-2.5 text-15">
+              <Stethoscope size={18} strokeWidth={2} className="mt-[3px] shrink-0 text-mark-ink" aria-hidden />
+              {t}
+            </li>
+          ))}
+        </ul>
+        <p className="text-13 text-muted">질병관리청 안내 원문이에요. 급한 신호는 &lsquo;이럴 땐 바로 병원에 가세요&rsquo;를 확인해 주세요.</p>
+      </div>
+    </section>
   );
 }
 

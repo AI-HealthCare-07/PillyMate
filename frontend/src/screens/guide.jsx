@@ -6,7 +6,7 @@ import { AppShell, Header } from '../components/ui/layout.jsx';
 import { PushPrimer } from '../components/ui/PushPrimer.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
-  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, FallbackGuideNotice, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule,
+  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, FallbackGuideNotice, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeObserve, LifeSafety, LifeSections, MedTips, Schedule,
 } from '../components/rx/guide.jsx';
 import { createGuide } from '../api/prescriptionGuide.js';
 import { DiagnosisEditDialog, LifeScopeNotice } from '../components/rx/DiagnosisEdit.jsx';
@@ -106,7 +106,7 @@ export function GuideScreen({ go, back, onTab }) {
   // 가이드 탭에서 왔으면 그 탭으로, 아니면 홈으로 가요(만드는 중·확인 화면으로 되돌아가지 않게).
   const goBack = () => (fromGuides ? back('guides') : go('home', undefined, { replace: true }));
   const asNeededMeds = guide.asNeededMeds ?? [];
-  const hasLifeItems = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0;
+  const hasLifeItems = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0 || (guide.lifeSafety?.length ?? 0) > 0;
   const scopeNotice = guide.lifeScope && guide.lifeScope !== 'disease';
   // 복약 안내 탭 — 하루 일정(필요할 때 먹는 약 포함) → 약별 복용법 → 함께 챙길 것
   const medPanel = (
@@ -137,13 +137,16 @@ export function GuideScreen({ go, back, onTab }) {
           diagnosis={guide.diagnosis}
           symptoms={guide.symptoms}
           fallback={guide.serverStatus === 'fallback'}
+          context={guide.lifeContext}
           canEdit={canEditDiagnosis}
           onEdit={() => setEditingDiagnosis(true)}
         />
       )}
       <LifeSections sections={guide.lifeSections} items={guide.life} />
+      <LifeSafety items={guide.lifeSafety} />
+      <LifeObserve observe={guide.lifeObserve} />
       <AgeNotes items={guide.ageNotes} />
-      {!scopeNotice && !hasLifeItems && !(guide.ageNotes?.length > 0) && (
+      {!scopeNotice && !hasLifeItems && !guide.lifeObserve && !(guide.ageNotes?.length > 0) && (
         <p className="text-15 text-muted">
           {guide.serverStatus === 'fallback'
             ? '기본 안내라 질환별 생활 안내를 아직 넣지 못했어요. 위험 신호를 함께 확인해 주세요.'

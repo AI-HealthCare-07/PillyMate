@@ -212,6 +212,11 @@ function guideFromServer(visit, guideResponse) {
     // 생활 안내 범위 — 'disease' | 'no_data'(병명은 있으나 자료 없음) | 'symptom'(증상 문서만) | 'unknown'(병명 확인 전).
     // 예전 서버 응답이면 null이라 안내 문구 없이 예전처럼 보여요.
     lifeScope: content.lifeScope ?? null,
+    // 생활 안내 위 '확인된 정보·아직 모르는 것·증상별 안내 범위'와 병명 모를 때 '아이 상태 살펴보기' 카드 (fe-10, 예전 응답이면 null)
+    lifeContext: content.lifeContext ?? null,
+    lifeObserve: content.lifeObserve ?? null,
+    // 질병관리청 원문의 '진료가 필요할 때' 문장 — 생활 안내와 따로 보여요 (fe-11, 예전 응답이면 빈 배열이고 생활 안내 안에 섞여 와요)
+    lifeSafety: content.lifeSafety ?? [],
     diagnosis: content.title ?? null, // 서버가 정리한 병명. 병명을 모르면 null
     symptoms: content.detail?.symptoms ?? [],
     fromServer: true,

@@ -290,6 +290,8 @@ def test_warning_signs_do_not_depend_on_llm_picks_or_symptoms(name: str | None, 
 def test_kdca_see_doctor_pick_is_extra_not_the_warning_card(monkeypatch):
     # 병명 없이 질병분류기호만 있으면(J30) 질병관리청 원문 후보를 쓰고, 그 후보(5806 알레르기)에 see_doctor가 있다.
     # LLM이 1개를 골라도 생활 안내에만 들어가고, 위험 신호 카드는 고르지 않았을 때와 같다.
+    # 질병관리청 원문의 병원에 가야 할 때(see_doctor)는 LLM이 고르지 않아도 최대 3개까지 생활 안내에 남는다
+    # (생활 안내 품질 개선 12-21: 안전 문장이 LLM 선택에 따라 빠지지 않게).
     # J30은 쉬운 병명('알레르기 비염')으로 천식·비염 템플릿을 쓰므로 쉬운 병명 표를 비워 원문 길을 본다.
     # (J300은 상속을 막은 코드라 위 코드 J30의 문서를 받지 않는다: 질병관리청 문서 연결표 검수 12-11)
     monkeypatch.setattr("app.services.diagnosis_code_names.load_easy_names", lambda: {})
@@ -297,6 +299,7 @@ def test_kdca_see_doctor_pick_is_extra_not_the_warning_card(monkeypatch):
     none = _guide_with(None, "J30", "콧물이 나요", _llm_picks(False), "2023-06-01")
     assert picked["home_care"]["template_id"].startswith("KDCA-")
     life = {s["key"]: s["items"] for s in picked["home_care"]["sections"]}
-    assert len(life.get("see_doctor", [])) == 1
-    assert "see_doctor" not in {s["key"] for s in none["home_care"]["sections"]}
+    life_none = {s["key"]: s["items"] for s in none["home_care"]["sections"]}
+    assert 1 <= len(life.get("see_doctor", [])) <= 3
+    assert life_none.get("see_doctor") == life["see_doctor"]
     assert picked["warning_signs"] == none["warning_signs"]
