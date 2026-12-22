@@ -290,7 +290,7 @@ function topicalUsage(card) {
  * 확정 API 응답(confirmed.medications)의 약 번호·약효 분류·먹는 때를 확인 화면 약 카드 목록에 입혀요.
  * - medicationId가 있는 카드는 응답에서 번호가 같은 약과 짝짓고,
  * - 번호가 없는 카드(보호자가 추가한 약)는 응답에서 남은 약과 순서대로 짝지어요(서버는 보낸 순서대로 저장하고 id순으로 돌려줘요).
- * 짝지은 카드에는 medicationId·efficacy·slots(없으면 null)를 넣고, 짝이 없는 카드는 slots만 비워요. 응답을 읽지 못했으면 그대로 둬요.
+ * 짝지은 카드에는 medicationId·efficacy·slots(없으면 null)와 확정한 제형·경로를 넣고, 짝이 없는 카드는 slots만 비워요. 응답을 읽지 못했으면 그대로 둬요.
  */
 export function withConfirmedMeds(meds, confirmed) {
   if (!Array.isArray(meds) || !Array.isArray(confirmed?.medications)) return meds;
@@ -312,6 +312,9 @@ export function withConfirmedMeds(meds, confirmed) {
       ...card,
       medicationId: matched.medication_id ?? card.medicationId,
       efficacy: matched.efficacy ?? null,
+      // 새로 넣은 약·이름을 고친 약은 카드의 제형·경로가 비었거나 예전 값이에요
+      dosageForm: matched.dosage_form ?? card.dosageForm,
+      route: matched.route ?? card.route,
       // 확정한 값으로 서버가 다시 정한 먹는 때
       slots: Array.isArray(matched.slots) ? matched.slots : null,
     };

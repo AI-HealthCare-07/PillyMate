@@ -445,6 +445,8 @@ async def get_shared_detail(session_token: str, share_id: int):
                     medication_name=medication.name,
                     dose_per_time=medication.dose_per_time,
                     unit=medication.unit,
+                    dosage_form=medication.dosage_form,
+                    route=medication.route,
                     slot=item["slot"],
                     is_taken=log.is_taken if log else False,
                     checked_at=log.checked_at if log and log.is_taken else None,

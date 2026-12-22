@@ -104,9 +104,10 @@ export function scheduleFromMeds(meds) {
     const slots = (m.slots ?? []).filter((slot) => bySlot.has(slot));
     const days = firstNumber(m.days?.value);
     if (!slots.length || !days) continue;
-    // 네 번째 값은 서버 약 번호(복약 체크 저장용), 다섯 번째 값은 서버가 찾은 약효 분류(홈 배지용).
-    // 화면은 [이름, 양, 기간]만 써요.
-    for (const slot of slots) bySlot.get(slot).push([m.name, m.dose?.value ?? '', days, m.medicationId ?? null, m.efficacy ?? null]);
+    // 네 번째 값은 서버 약 번호(복약 체크 저장용), 다섯 번째 값은 서버가 찾은 약효 분류(홈 배지용),
+    // 여섯·일곱 번째 값은 제형·경로('먹였어요/발랐어요' 고르기용). 화면은 [이름, 양, 기간]만 써요.
+    const item = [m.name, m.dose?.value ?? '', days, m.medicationId ?? null, m.efficacy ?? null, m.dosageForm ?? null, m.route ?? null];
+    for (const slot of slots) bySlot.get(slot).push(item);
   }
   return [...bySlot].filter(([, items]) => items.length).map(([slot, items]) => ({ slot, items }));
 }
@@ -423,7 +424,7 @@ function scheduledOn(courseList, childId, date) {
       c.schedule.flatMap(({ slot, items }) =>
         items
           .filter(([, , days]) => !days || date < shiftDays(c.start, days))
-          .map(([name, dose, , medicationId, efficacy]) => ({ key: doseKey(childId, date, slot, name, c.visitId), date, slot, name, dose, medicationId, efficacy, course: c })),
+          .map(([name, dose, , medicationId, efficacy, dosageForm, route]) => ({ key: doseKey(childId, date, slot, name, c.visitId), date, slot, name, dose, medicationId, efficacy, dosageForm, route, course: c })),
       ),
     );
 }
