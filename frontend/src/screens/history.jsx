@@ -309,6 +309,10 @@ function DeleteHealthRecordDialog({ visit: current, onClose }) {
   );
 }
 
+// 서버가 받는 약 개수 (app/dtos/health_records.py MAX_MEDICATIONS)
+const MAX_VISIT_MEDS = 20;
+const TOO_MANY_MEDS = `약은 ${MAX_VISIT_MEDS}개까지 남길 수 있어요.`;
+
 /** 병원 기록 남기기 — 날짜, 병원, 이유, 처방받은 약(칩으로 하나씩 추가), 메모 */
 function VisitForm({ onSave, onCancel }) {
   const [date, setDate] = useState(todayKey());
@@ -322,17 +326,34 @@ function VisitForm({ onSave, onCancel }) {
 
   const addMed = () => {
     const name = med.trim();
-    // 서버는 약을 20개까지 받아요.
-    if (name && !meds.includes(name) && meds.length < 20) setMeds((prev) => [...prev, name]);
+    if (name && !meds.includes(name)) {
+      // 적은 이름이 말없이 사라지지 않게 입력칸에 그대로 두고 알려요.
+      if (meds.length >= MAX_VISIT_MEDS) {
+        setError(TOO_MANY_MEDS);
+        return;
+      }
+      setMeds((prev) => [...prev, name]);
+    }
+    setError('');
     setMed('');
   };
   const submit = async () => {
     if (saving) return;
+    if (!date) {
+      setError('다녀온 날을 골라 주세요.');
+      return;
+    }
     if (!hospital.trim() || !title.trim()) {
       setError('병원과 진료 이유를 적어 주세요.');
       return;
     }
+    // 입력칸에 적어 두고 '추가'를 누르지 않은 약도 함께 저장해요.
     const pending = med.trim();
+    const names = pending && !meds.includes(pending) ? [...meds, pending] : meds;
+    if (names.length > MAX_VISIT_MEDS) {
+      setError(TOO_MANY_MEDS);
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -341,7 +362,7 @@ function VisitForm({ onSave, onCancel }) {
         hospital: hospital.trim(),
         title: title.trim(),
         note: note.trim(),
-        meds: (pending && !meds.includes(pending) ? [...meds, pending] : meds).map((name) => ({ name })),
+        meds: names.map((name) => ({ name })),
       });
     } catch (e) {
       setError(e.message || '건강기록을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
