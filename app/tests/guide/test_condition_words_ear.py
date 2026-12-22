@@ -40,12 +40,18 @@ def test_lookalike_words_are_not_otitis(name):
     assert "otitis" not in conditions_of({"diagnosis_user_input": name})
 
 
+@pytest.mark.parametrize("text", ["귀찮아요", "귀가 후 열이 나요", "귀가후 열이 나요", "귀가했어요"])
+def test_ear_lookalike_not_otitis(text):
+    assert "otitis" not in conditions_of({"diagnosis_user_input": text})
+
+
 @pytest.mark.parametrize(
     "name",
     [
         "중이염",
         "귀 통증",
         "귀가 아파요",
+        "귀 아픔",
         "사마귀, 중이염",
         "기저귀 피부염, 귀 통증",
         # 띄어쓰기를 지운 뒤 낱말을 지우면 앞뒤 글자와 붙어 '재귀'·'사귀'·'귀두'·'귀지'가 되던 글 (최종 diff 검토)
