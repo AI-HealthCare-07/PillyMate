@@ -11,6 +11,7 @@ from app.services.chat.bot import answer_chat, plain_terms
 from app.services.chat.rag import (
     Passage,
     auto_quote_ids,
+    check_quote_ids,
     collect_passages,
     docs_from_text,
     quotes_text,
@@ -336,3 +337,92 @@ def test_name_found_document_uses_map_focus(diagnosis, age_months, sn, never):
 
 def test_blocked_code_with_linked_code_uses_linked_document():
     assert kdca_doc_sns(["B010", "J069"], "수두수막염") == {"K5423"}
+
+
+# ---------------------------------------------------------------- LLM이 고른 인용 확인 (#209 평가에서 정답 없는 질문에 붙은 인용)
+def test_check_quote_drops_quote_when_answer_says_no_answer():
+    answer = "공기청정기 브랜드는 참고 자료에 없어서 추천드리기 어려워요. 침구는 세탁이 가능한 것으로 관리해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "공기청정기 어떤 브랜드가 좋아요?", [K1]) == []
+
+
+def test_check_quote_keeps_quote_when_only_another_part_is_missing():
+    # 질문 두 개 중 하나만 처방 내용에 없거나, 자료와 관계없는 것(내일 날씨)을 못 찾은 답은 인용을 남긴다
+    answer = "목욕은 처방 내용에 없어서 약사에게 물어봐 주세요. 코 세척 방법은 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "목욕해도 돼요? 코 세척은요?", [K1]) == ["K1101-1"]
+
+
+def test_check_quote_keeps_short_pointer_answer():
+    answer = "코 세척 방법은 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "코 세척은 어떻게 해요?", [K1]) == ["K1101-1"]
+
+
+def test_check_quote_drops_passage_a_long_answer_does_not_use():
+    answer = (
+        "처방 내용에 적힌 사용 기간은 14일이에요. 잘티진액과 애스몬테츄정, 나조맥스나잘스프레이 모두 14일 기준으로 "
+        "처방되었어요. 몇 달씩 계속 먹일지는 진료받은 곳에서 다음 진료 때 상의해 주세요."
+    )
+    assert check_quote_ids(["K1101-1"], answer, "비염약 몇 달 먹어도 돼요?", [K1]) == []
+
+
+def test_check_quote_keeps_passage_a_long_answer_paraphrases():
+    answer = (
+        "미지근한 생리식염수를 만들어 고개를 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 해 주세요. "
+        "하루에 여러 번 해도 괜찮고, 아이가 힘들어하면 쉬었다가 다시 해 주세요. 끝나면 코를 살살 풀게 해 주세요."
+    )
+    assert check_quote_ids(["K1101-13"], answer, "코 세척은 어떻게 해요?", [K1, K3]) == ["K1101-13"]
+
+
+# 리뷰에서 나온 표현들 (#221 thgPwls98·JR1121-oss·egod8514-hash). 정상 인용은 남기고, 자료에 없다고 한 답만 뺀다.
+LONG_DRUG_TALK = (
+    "두 시럽은 처방 내용에 적힌 대로 각각 정해진 시간에 따로 먹여 주세요. 한 컵에 섞어 먹이는 것은 처방 내용에 "
+    "따로 적혀 있지 않으니 약사에게 먼저 물어봐 주세요. "
+)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        LONG_DRUG_TALK + "유치원에 보내도 되는지는 아래 질병관리청 안내를 참고해 주세요.",
+        "목욕은 자료에 없어요. 등원은 아래 안내를 보세요.",
+        "목욕은 참고 자료에 없어요. 등원은 아래 안내를 보세요.",
+        "참고 자료에 따르면 열이 없는 상태가 24시간 이상 이어진 뒤에 등원하는 것이 좋아요.",
+        "자료에는 열이 없으면 등원해도 돼요.",
+        "참고 자료에는 열이 없으면 등원해도 돼요.",
+        "참고 자료에서는 부작용이 없는지 잘 살펴보라고 해요.",
+        "참고 자료 외에 걱정되는 점이 없으면 지켜봐 주세요.",
+        "참고 자료에 따르면 열이 없다면 등원해도 돼요.",
+        "참고 자료에서는 부작용이 없다고 해요.",
+        "참고 자료에 따르면 열이 없어서 등원해도 된다고 해요.",
+        "참고 자료에 의하면 열이 없어요. 그러면 등원해도 돼요.",
+    ],
+)
+def test_check_quote_keeps_normal_quotes(answer):
+    assert check_quote_ids(["K1101-1"], answer, "유치원 보내도 돼요?", [K1]) == ["K1101-1"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "전염 기간은 참고 자료에 나와 있지 않아요.",
+        "자료를 보면 전염 기간은 나와 있지 않아요.",
+        "참고 자료를 보면 전염 기간은 나와 있지 않아요.",
+        "공기청정기 브랜드는 처방 내용과 참고 자료에 없어서 추천드리기 어려워요.",
+        "참고 자료에 기간이 나와 있지 않아 정확히 알려 드리기 어려워요.",
+        "참고 자료에서 찾지 못했어요.",
+        "전염 기간은 참고 자료에서 찾지 못해서 정확히 말씀드리기 어려워요.",
+        "참고 자료에서 확인되지 않아요.",
+        "전염 기간은 자료에서 확인되지 않았어요.",
+        "참고 자료에 따르면 전염 기간은 나와 있지 않아요.",
+    ],
+)
+def test_check_quote_drops_quote_when_reference_lacks_answer(answer):
+    assert check_quote_ids(["K1101-1"], answer, "언제까지 옮아요?", [K1]) == []
+
+
+def test_check_quote_checks_overlap_when_below_means_answer_list():
+    # '아래 내용'은 답 속 목록을 가리키므로 원문을 가리킨 것으로 보지 않고 겹침을 본다
+    answer = (
+        "아래 내용을 지켜 주세요. 1. 손을 비누로 30초 이상 씻어 주세요. 2. 수건과 컵은 따로 써 주세요. "
+        "3. 장난감은 자주 닦아 주세요. 4. 기침할 때는 옷소매로 입을 가리게 해 주세요."
+    )
+    assert check_quote_ids(["K1101-1"], answer, "동생한테 안 옮게 하려면요?", [K1]) == []
