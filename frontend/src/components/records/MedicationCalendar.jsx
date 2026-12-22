@@ -11,6 +11,7 @@ import {
   shiftMonth,
 } from '../../data/medicationSpans.js';
 import { DayRecordPopover } from './DayRecordPopover.jsx';
+import { careVerb, dayStatusWords } from '../rx/careVerb.js';
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const DATE_HELPERS = { toKey, fromKey, shiftDays, medKey };
@@ -42,16 +43,13 @@ export const DOT = {
   unknown: 'bg-edge',
 };
 
-const LEGEND = [
-  ['done', '다 먹였어요'],
-  ['partial', '일부 빼먹었어요'],
-  ['inprogress', '일부 먹였어요(오늘)'],
-  ['missed', '못 먹였어요'],
-  ['upcoming', '먹일 예정'],
-  ['unknown', '기록 없음'],
-];
+const LEGEND_ORDER = ['done', 'partial', 'inprogress', 'missed', 'upcoming', 'unknown'];
 
-const STATUS_LABEL = Object.fromEntries(LEGEND);
+/** 범례·날짜 상태 이름 — 이 달 약 종류에 맞춰요(바르는 약만 있으면 '다 발랐어요'). */
+function legendOf(meds) {
+  const words = dayStatusWords(meds);
+  return LEGEND_ORDER.map((k) => [k, k === 'inprogress' ? `${words[k]}(오늘)` : words[k]]);
+}
 
 /**
  * 기록 > 복약 탭의 월간 달력.
@@ -118,6 +116,10 @@ export function MedicationCalendar({ childId }) {
   const isThisYear = view.year === todayParts.year;
   const isThisMonth = isThisYear && view.month === todayParts.month;
   const monthTitle = isThisYear ? `${view.month}월` : `${view.year}년 ${view.month}월`;
+  const monthMeds = monthDates.flatMap((d) => visibleDoses.get(d) ?? dosesOn(childId, d));
+  const LEGEND = legendOf(monthMeds);
+  const STATUS_LABEL = Object.fromEntries(LEGEND);
+  const monthVerb = careVerb(monthMeds);
   const visibleLegend = LEGEND.filter(([k]) => presentStatuses.has(k));
 
   const moveMonth = (delta) => {
@@ -236,7 +238,7 @@ export function MedicationCalendar({ childId }) {
                     const status = visibleStatus.get(date) ?? 'none';
                     const courseCount = week.courseCounts[col];
                     const medCount = week.medCounts[col];
-                    const statusText = status !== 'none' ? STATUS_LABEL[status] : '먹일 약 없음';
+                    const statusText = status !== 'none' ? STATUS_LABEL[status] : `${monthVerb.will} 약 없음`;
                     const medText = courseCount > 0 ? `, 처방 ${courseCount}건, 약 ${medCount}개` : '';
 
                     return (
@@ -362,8 +364,8 @@ export function MedicationCalendar({ childId }) {
 
       {monthDoses.length > 0 && (
         <p className="px-1 text-14 text-muted lg:px-0">
-          {isThisMonth ? '이번 달' : '이 달에'} 먹일 약 <span className="font-semibold text-ink">{monthDoses.length}번</span> 중{' '}
-          <span className="font-semibold text-brand">{givenCount}번</span> 먹였어요.
+          {isThisMonth ? '이번 달' : '이 달에'} {monthVerb.will} 약 <span className="font-semibold text-ink">{monthDoses.length}번</span> 중{' '}
+          <span className="font-semibold text-brand">{givenCount}번</span> {monthVerb.done}.
         </p>
       )}
     </div>

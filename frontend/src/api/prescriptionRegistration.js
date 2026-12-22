@@ -43,12 +43,14 @@ export class PrescriptionRegistrationError extends Error {
   }
 }
 
-export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, disease, note, signal }) {
+export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, disease, symptoms = [], note, signal }) {
   const form = new FormData();
   form.append('child_id', String(childId));
   form.append('source_type', sourceType);
   form.append('image', file);
   if (disease) form.append('diagnosis_user_input', disease);
+  // 증상 버튼 값은 같은 이름(symptoms)으로 여러 번 보내요 (명세 5번)
+  for (const s of symptoms ?? []) form.append('symptoms', s);
   if (note) form.append('symptom_notes', note);
 
   const token = sessionStorage.getItem('access_token');
@@ -190,6 +192,8 @@ export function draftFieldsFromRegistration(data) {
       diagnosisCodeNames: diagnosisCodeNamesOf(data),
       // 보호자가 확인 화면에서 기호가 맞다고 확인했는지 (다시 고칠 때 체크 상태로 시작해요)
       diagnosisCodesChecked: Boolean(data.diagnosis_codes_checked),
+      // 보호자가 고른 증상 버튼 값 (병명과 따로 저장해요)
+      symptoms: data.symptoms ?? [],
     },
     ocrMeds: data.medications.map(toConfirmMed),
   };

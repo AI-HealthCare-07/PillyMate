@@ -39,6 +39,10 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
           ) : (
             ended && <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">복용 끝</span>
           )}
+          {/* 병명 없이 만든 가이드 — 제목이 '처방전 기록'·'약봉투 기록'이라 병명을 모르는 상태인지 따로 보여요 */}
+          {(g.lifeScope === 'unknown' || g.lifeScope === 'symptom') && (
+            <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">병명 확인 전</span>
+          )}
           {/* AI 설명 없이 처방 내용과 기본 주의만 담은 가이드(서버 status 'fallback'). 목록과 가이드 화면이 같이 써요. */}
           {g.serverStatus === 'fallback' && (
             <span className="rounded-pill bg-mark-soft px-2 py-0.5 text-12 font-semibold text-mark-ink">기본 안내</span>

@@ -91,13 +91,17 @@ class TestConfirmApi(PrescriptionApiBase):
         assert "지르텍시럽" in names and removed["name"] not in names
         assert not await Medication.exists(id=removed["medication_id"])
 
-    async def test_confirm_missing_diagnosis_400(self):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            headers, p, meds = await self.prepare(client)
-            body = confirm_body_example(meds) | {"diagnosis_user_input": " "}
-            res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
-        assert res.status_code == status.HTTP_400_BAD_REQUEST
-        assert res.json()["detail"] == "필수 항목을 입력해 주세요: diagnosis_user_input"
+    async def test_confirm_without_diagnosis_saves_unknown(self):
+        """병명은 필수가 아니다(2026-12-21). 비었거나 '잘 모르겠어요'면 병명 모름(NULL)으로 확정하고, 그 말을 병명으로 저장하지 않는다."""
+        for said in (" ", "잘 모르겠어요", "모름"):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                headers, p, meds = await self.prepare(client)
+                body = confirm_body_example(meds) | {"diagnosis_user_input": said}
+                res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
+            assert res.status_code == status.HTTP_200_OK, res.text
+            assert res.json()["diagnosis_user_input"] is None
+            stored = await Prescription.get(id=p.id)
+            assert stored.status == PrescriptionStatus.CONFIRMED and stored.diagnosis_user_input is None
 
     async def test_confirm_as_needed_without_max_is_ok(self):
         """처방전·약봉투에 하루 최대 횟수가 없는 필요시 약도 많아서, 비워도 확정한다."""
