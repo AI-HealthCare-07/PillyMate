@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.dtos.base import BaseSerializerModel
 from app.dtos.diagnosis_codes import DiagnosisCodeResponse
+from app.dtos.prescription_registration import MedicationEfficacy
 from app.models.medications import DosageForm, Route
 from app.models.prescriptions import PrescriptionStatus, SourceType
 
@@ -65,7 +66,7 @@ class PrescriptionConfirmRequest(BaseModel):
 
 
 class EfficacyResponse(BaseSerializerModel):
-    """약효 분류 (홈 '오늘 먹을 약' 배지). 확실하지 않으면 응답에서 null."""
+    """내부 허가정보 CSV로 찾은 약효 분류(services/prescriptions.efficacy_of). 응답에는 MedicationEfficacy로 바꿔 내보낸다."""
 
     label: str  # 예: 항생제
     source: str  # pharmacy_bag(약봉투 인쇄) | insurance_code(보험코드) | name_lookup(약 이름)
@@ -89,7 +90,11 @@ class MedicationResponse(BaseSerializerModel):
     is_user_edited: bool
     item_seq: str | None = None
     ingredient: str | None = None
-    efficacy: EfficacyResponse | None = None
+    # 6번 상세·돌보미 화면과 같은 값(찾는 순서: services/prescription_query.efficacies_of). 확실하지 않으면 null
+    efficacy: MedicationEfficacy | None = None
+    # 이 약을 먹이는 때 (아침·점심·저녁·자기 전). 복약 알림·복약 체크·투약의뢰서와 같은 규칙
+    # (medication_alarms.scheduled_slots)이고, 화면의 복약 달력·홈도 이 값을 그대로 쓴다. 정해진 때가 없는 약(필요시 등)은 [].
+    slots: list[str] = []
 
 
 class PrescriptionDetailResponse(BaseSerializerModel):

@@ -195,11 +195,14 @@ _cache: dict[str, tuple[float, Efficacy | None]] = {}
 
 
 def _items_of(data: Any) -> list[dict[str, Any]]:
-    body = (data or {}).get("body") or {}
-    items = body.get("items") or []
+    """응답에서 품목 목록만 꺼낸다. 200인데 {"body": "SERVICE ERROR"}처럼 모양이 다르면 빈 목록 (#219 리뷰)."""
+    body = data.get("body") if isinstance(data, dict) else None
+    items = body.get("items") if isinstance(body, dict) else None
     if isinstance(items, dict):  # 결과가 1건이면 dict로 올 때가 있다
-        items = items.get("item") or []
-    return items if isinstance(items, list) else [items]
+        items = items.get("item")
+    if isinstance(items, dict):
+        items = [items]
+    return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
 
 
 async def _fetch_items(client: httpx.AsyncClient, query: str, limit: asyncio.Semaphore) -> list[dict[str, Any]]:
