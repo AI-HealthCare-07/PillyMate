@@ -353,7 +353,8 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "unit_inferred": true,
   "pill_bag_checked": false,
   "pill_bag_filled": [],
-  "pill_bag_mismatches": []
+  "pill_bag_mismatches": [],
+  "slots": ["아침", "점심", "저녁"]
 }
 ```
 
@@ -372,12 +373,15 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `name_review_reason` | `code_confirmed`·`product_confirmed`·`name_only`·`code_conflict`. `none`이면 `null` |
 | `low_fields` | 항목별 신뢰도가 0.8 미만인 칸 이름 목록. 항목별 신뢰도가 없는 예전 데이터는 `null` |
 | `unit_inferred` | 단위를 처방전·약봉투에서 읽지 않고 약 이름·제형으로 짐작했으면 `true`. 모르면 `null` |
+| `slots` | 이 약을 먹이는 때(`아침`·`점심`·`저녁`·`자기 전`). 복약 알림·복약 체크·투약의뢰서와 같은 규칙(`medication_alarms.scheduled_slots`)이고, 화면의 복약 달력·홈은 이 값을 그대로 씀. 필요시 약, 하루 횟수나 기간이 없는 약은 `[]` (12/21 추가) |
 
 **`efficacy.source`**
 
 - `mfds_atc`: 식약처 허가정보 ATC 코드로 찾음
 - `mfds_ingredient`: ATC가 없어 주성분으로 찾음
 - `pharmacy_bag`: 약봉투에 약국이 인쇄한 분류. `atc_code`는 `null`이고 식약처 조회를 하지 않음. 보호자가 약 이름을 바꾼 약은 쓰지 않음
+- `insurance_code`: 내부 허가정보 CSV에서 보험코드로 찾음. `atc_code`는 `null`이고 식약처 조회를 하지 않음
+- `name_lookup`: 내부 허가정보 CSV에서 약 이름으로 찾음. `atc_code`는 `null`이고 식약처 조회를 하지 않음
 
 약국마다 분류 낱말이 달라 같은 약도 처방전(`mfds_atc`)과 약봉투(`pharmacy_bag`)의 `label`이 다를 수 있습니다.
 
@@ -633,13 +637,15 @@ image: (파일, jpg·png, 10MB 이하)
   "as_needed": true, "max_daily_count": 4, "usage": "열날 때",
   "route": "ORAL", "dosage_form": "SYRUP", "confidence": 0.93, "is_user_edited": true,
   "item_seq": null, "ingredient": null,
-  "efficacy": { "label": "해열진통제", "source": "insurance_code", "match": "..." }
+  "efficacy": { "label": "해열진통제", "atc_code": null, "source": "insurance_code" },
+  "slots": []
 }
 ```
 
 - `low_confidence`·`ocr_corrected_name`·`name_before_correction`·`name_review`·`name_review_reason`·`low_fields`·`unit_inferred`가 없습니다.
 - `item_seq`·`ingredient`가 있습니다(6번에는 없음).
-- `efficacy`는 `{label, source, match}`이고 `source`는 `pharmacy_bag`(약봉투 인쇄)·`insurance_code`(보험코드)·`name_lookup`(약 이름) 중 하나입니다.
+- `slots`는 6번과 같습니다. 확정한 값으로 다시 정하므로 화면은 확정 직후 이 값으로 복약 일정을 만듭니다.
+- `efficacy`는 6번 상세와 같은 값입니다(`{label, atc_code, source}`, 찾는 순서: 약봉투 인쇄 분류 → 내부 허가정보 CSV → 식약처 API). 복약 돌보미 화면의 약효 딱지도 같은 값입니다.
 - 에러: `400` 병명·약 필수 필드 누락, `401`, `404`, `409` 가이드를 만든 처방, `422` 약 목록 비어 있음·값 규칙 위반·다른 처방의 `medication_id`·없는 `item_seq`·이름 미확인
 
 ### 10. `GET /children/{child_id}/prescriptions` 처방전 목록
@@ -811,7 +817,7 @@ image: (파일, jpg·png, 10MB 이하)
 
 ### 먹는 때 규칙 (15~18번 공통)
 
-`app/services/medication_alarms.scheduled_slots`가 정하고, 화면(`frontend/src/state/records.jsx`)과 같은 규칙입니다.
+서버의 `app/services/medication_alarms.scheduled_slots` 한 곳에서 정합니다. 처방 응답(5·6·7번 등)의 약마다 `slots`로 내려 주고, 화면(`frontend/src/state/records.jsx`)은 따로 계산하지 않고 그 값을 그대로 씁니다.
 
 | 하루 횟수(`daily_count`) | 먹는 때 |
 | --- | --- |
@@ -1203,7 +1209,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 
 | # | 내용 | 현재 코드 |
 | --- | --- | --- |
-| 1 | 7번 확정 응답의 약 형식이 6번 상세와 다름 | 확정은 `dtos/prescriptions.MedicationResponse`(`item_seq`·`ingredient`, `efficacy {label, source, match}`), 상세는 `dtos/prescription_registration.RegisteredMedication`(`low_confidence`·`name_review` 등, `efficacy {label, atc_code, source}`). 약효 분류도 `drug_lookup`과 `drug_efficacy` 두 가지로 따로 계산 |
+| 1 | 7번 확정 응답의 약 형식이 6번 상세와 다름 | 확정은 `dtos/prescriptions.MedicationResponse`(`item_seq`·`ingredient`), 상세는 `dtos/prescription_registration.RegisteredMedication`(`low_confidence`·`name_review` 등). 약효(`efficacy {label, atc_code, source}`)는 두 응답과 복약 돌보미 화면이 같은 함수(`prescription_query.efficacies_of`)로 찾는다 |
 | 2 | 6번 상세에 `item_seq`·`ingredient`가 없음 | DB에는 저장되지만 상세 응답에 넣지 않음. 확정한 처방을 다시 열면 고른 제품 정보가 보이지 않음 |
 | 3 | 알림 시각에 맞춘 웹 푸시 자동 발송이 없음 | 구독 저장(P2)·테스트 발송(P4)만 있고, `medication_alarm` 시각에 보내는 코드가 없음. FE는 `/push` API를 아직 부르지 않고 앱 안 알림만 보여 줌 |
 | 4 | 가이드 내용의 키가 camelCase | `guide_content`의 화면용 키(`asNeeded`, `howTo`, `medTips`, `allergyNotice`, `ageNotes`, `careAccess`, `careLinks`)만 camelCase. 공통 규칙(`snake_case`)과 다름 |
@@ -1255,7 +1261,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 
 ## 부록 B. 아직 없는 기능
 
-성격에 따라 세 가지로 나눴습니다. 근거의 줄 번호는 `main`(`d867dbd`) 기준입니다.
+성격에 따라 두 가지로 나눴습니다. 근거의 줄 번호는 `main`(`d867dbd`) 기준입니다.
 
 ### B-1. 실제 미구현
 
@@ -1267,15 +1273,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 필요시 약 먹인 기록 | 복약 체크(18번)는 정해진 먹는 때만 받음. 필요시 약은 먹는 때가 없어 기록할 수 없음 | `docs/troubleshooting.md:545` (#87), `app/services/medication_doses.py:59` |
 | 알림 시각 자동 웹 푸시 발송 | 발송 함수는 테스트 발송(P4)에서만 불림. 알림 시각에 보내는 서버 작업이 없음 (13절 3번) | `app/services/push.py:92` |
 
-### B-2. 규칙 중복
-
-기능은 동작하지만 같은 규칙이 서버와 화면에 따로 있어, 한쪽만 고치면 서로 달라질 수 있는 것입니다.
-
-| 기능 | 지금 동작 | 근거 |
-| --- | --- | --- |
-| 복약 시간표 (먹는 때 정하기) | 서버는 알림·복약 체크를 검사할 때 `scheduled_slots`로, 화면은 `scheduleFromMeds`로 같은 규칙(8절 "먹는 때 규칙")을 각자 계산함. 서버가 시간표를 내려 주는 API는 없음 | `app/services/medication_alarms.py:51`, `frontend/src/state/records.jsx:99` |
-
-### B-3. 설계·정책상 보류
+### B-2. 설계·정책상 보류
 
 만들지 않기로 했거나, 만들려면 먼저 정책·설계를 정해야 하는 것입니다.
 
