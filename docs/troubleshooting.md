@@ -2517,6 +2517,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: 일정이 없는 처방은 끝나지 않았으면(처방 당일) 보인다(`guide.jsx`).
 - thgPwls98 → JR1121-oss · #241
 
+**새로 넣은 챗봇 테스트 하나 때문에 뒤에 도는 DB 테스트 303건이 실패함**
+- 원인: 동기 테스트에서 `asyncio.run()`을 불렀다. `asyncio.run()`은 끝나면서 현재 이벤트 루프를 비워서, 뒤의 DB 테스트가 `There is no current event loop`로 실패했다.
+- 해결: 테스트를 `async def`로 바꾸고 `await`로 부른다(`test_home_medication_context.py`).
+- thgPwls98 → JR1121-oss · #241
+
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
 - 화면의 이름 규칙(`frontend/src/api/prescriptionConfirm.inferForm`)은 '카네스텐질정' 같은 질정을 '정' 때문에 먹는 정제로 본다. '질정' 낱말로 막으면 세프프로질정(세프로질)이 걸려서 두었다. OCR이 경로를 읽지 못한 카드에만 해당한다.
