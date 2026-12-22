@@ -193,6 +193,8 @@ function guideFromServer(visit, guideResponse) {
     life,
     lifeSections: lifeSectionsOf(life, content.detail),
     medTips: content.medTips ?? [],
+    // 같은 팁을 약 계열·제형별로 묶은 것 — [{ label, medicines, items }]. 예전 서버 응답이면 비어 있고 medTips를 그대로 보여요.
+    medTipGroups: content.medTipGroups ?? [],
     allergyNotice: content.allergyNotice ?? '',
     asNeededMeds: asNeededMedsOf(content.detail),
     // 오늘의 관리 포인트 제목(템플릿의 짧은 이름, 예: '탈수 막기') — 한눈에 보기 칸에 써요.
