@@ -71,3 +71,13 @@ def test_csv_lookup_error_falls_back_to_mfds_api():
 
     assert [m.name for m in api.call_args.args[0]] == ["어린이타이레놀현탁액"]
     assert (found[1].label, found[1].source) == ("해열진통제", "mfds_atc")
+
+
+def test_unexpected_api_error_keeps_csv_badges():
+    # 식약처 쪽에서 예상 못 한 오류가 나도 확정·상세·돌보미 응답은 나가고, CSV로 찾은 약 딱지는 남는다 (#219 리뷰)
+    api = AsyncMock(side_effect=AttributeError("'str' object has no attribute 'get'"))
+    with patch.object(pq, "efficacy_for_medications", api):
+        found = _run(pq.efficacies_of([med(1, "코대원시럽"), med(2, NOT_IN_CSV)]))
+
+    assert list(found) == [1]
+    assert found[1].source == "name_lookup"
