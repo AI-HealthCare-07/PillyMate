@@ -814,7 +814,7 @@ image: (파일, jpg·png, 10MB 이하)
 
 ### 먹는 때 규칙 (15~18번 공통)
 
-`app/services/medication_alarms.scheduled_slots`가 정하고, 화면(`frontend/src/state/records.jsx`)과 같은 규칙입니다.
+서버의 `app/services/medication_alarms.scheduled_slots` 한 곳에서 정합니다. 처방 응답(5·6·7번 등)의 약마다 `slots`로 내려 주고, 화면(`frontend/src/state/records.jsx`)은 따로 계산하지 않고 그 값을 그대로 씁니다.
 
 | 하루 횟수(`daily_count`) | 먹는 때 |
 | --- | --- |
@@ -1201,7 +1201,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 
 ## 부록 B. 아직 없는 기능
 
-성격에 따라 세 가지로 나눴습니다. 근거의 줄 번호는 `main`(`d867dbd`) 기준입니다.
+성격에 따라 두 가지로 나눴습니다. 근거의 줄 번호는 `main`(`d867dbd`) 기준입니다.
 
 ### B-1. 실제 미구현
 
@@ -1213,15 +1213,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 필요시 약 먹인 기록 | 복약 체크(18번)는 정해진 먹는 때만 받음. 필요시 약은 먹는 때가 없어 기록할 수 없음 | `docs/troubleshooting.md:545` (#87), `app/services/medication_doses.py:59` |
 | 알림 시각 자동 웹 푸시 발송 | 발송 함수는 테스트 발송(P4)에서만 불림. 알림 시각에 보내는 서버 작업이 없음 (13절 3번) | `app/services/push.py:92` |
 
-### B-2. 규칙 중복
-
-기능은 동작하지만 같은 규칙이 서버와 화면에 따로 있어, 한쪽만 고치면 서로 달라질 수 있는 것입니다.
-
-| 기능 | 지금 동작 | 근거 |
-| --- | --- | --- |
-| 복약 시간표 (먹는 때 정하기) | 서버는 알림·복약 체크를 검사할 때 `scheduled_slots`로, 화면은 `scheduleFromMeds`로 같은 규칙(8절 "먹는 때 규칙")을 각자 계산함. 서버가 시간표를 내려 주는 API는 없음 | `app/services/medication_alarms.py:51`, `frontend/src/state/records.jsx:99` |
-
-### B-3. 설계·정책상 보류
+### B-2. 설계·정책상 보류
 
 만들지 않기로 했거나, 만들려면 먼저 정책·설계를 정해야 하는 것입니다.
 

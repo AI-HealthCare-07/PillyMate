@@ -2294,6 +2294,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - 해결: 응답 모양이 다르면 빈 목록(못 찾음)으로 본다. 세 화면이 같이 쓰는 `prescription_query.efficacies_of`에서 식약처 조회를 `try/except`로 감싸, 예상 못 한 오류에도 그 약 딱지만 빠지고 응답은 나간다. API 명세서 6번 `efficacy.source`에 `insurance_code`·`name_lookup`을 더했다.
 - thgPwls98, egod8514-hash → JR1121-oss · #219
 
+**먹는 때를 서버가 내려 주게 바꿨는데 명세서와 함수 설명은 예전 그대로임**
+- 원인: 약 응답에 `slots`를 넣으면서 명세서 8절 "먹는 때 규칙"(화면과 같은 규칙), 부록 B-2(화면이 각자 계산함), `withConfirmedMeds` 설명을 함께 고치지 않았다.
+- 해결: 8절은 서버가 정해 `slots`로 내려 준다고 고치고, 중복이 없어진 부록 B-2를 뺐다. 함수 설명에는 `slots`를 넣고 짝이 없는 카드는 비운다고 적었다.
+- thgPwls98 → JR1121-oss · #219
+
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
 - 챗봇(`frontend/src/api/prescriptionFlow.js`)은 401이어도 로그인 화면으로 가지 않고 화면이 그대로다. 가이드·약 검색처럼 `handleUnauthorized()`를 부르면 된다. (#215 리뷰, thgPwls98)
