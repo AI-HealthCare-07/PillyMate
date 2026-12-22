@@ -218,6 +218,13 @@
           },
           "text": {
             "type": "string"
+          },
+          "medicines": {
+            "type": "array",
+            "description": "이 팁이 해당하는 이번 처방 약 이름(약 계열·제형 팁만). 모든 약 공통 팁에는 없다",
+            "items": {
+              "type": "string"
+            }
           }
         }
       }

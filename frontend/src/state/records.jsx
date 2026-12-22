@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { hasLoginToken } from '../api/children.js';
 import { fetchChildAlarms, updatePrescriptionAlarms } from '../api/medicationAlarms.js';
 import { fetchChildDoses, saveDoses } from '../api/medicationDoses.js';
+import { createHealthRecord, deleteHealthRecord, fetchHealthRecords, visitFromHealthRecord } from '../api/healthRecords.js';
 import { fetchGuide } from '../api/prescriptionGuide.js';
 import { deletePrescription, fetchChildPrescriptions, fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import { toConfirmMed } from '../api/prescriptionRegistration.js';
@@ -83,7 +84,6 @@ export function groupBySlot(doses) {
 }
 
 /* ── 처방전 약 목록 → 하루 먹는 때 ── */
-const SLOTS_BY_COUNT = { 1: ['아침'], 2: ['아침', '저녁'], 3: ['아침', '점심', '저녁'], 4: ['아침', '점심', '저녁', '자기 전'] };
 const SLOT_ORDER = ['아침', '점심', '저녁', '자기 전'];
 const firstNumber = (text) => Number(String(text ?? '').match(/\d+/)?.[0] ?? 0);
 /** 약 이름 비교용 키 — 괄호·슬래시 뒤 포장 표기와 띄어쓰기를 빼요(처방전 '세파클러건조시럽(내복)/60mL/병' = 약봉투 '세파클러건조시럽'). */
@@ -93,19 +93,17 @@ export const medKey = (name) => String(name ?? '').split(/[(/]/)[0].replace(/\s/
 export const isAsNeeded = (m) => /열|필요|아플|통증/.test(`${m.perDay?.value ?? ''} ${m.days?.value ?? ''} ${m.timing?.value ?? ''}`);
 
 /**
- * 확인한 약 목록(OCR 결과)으로 복약 일정을 만들어요.
- * 하루 N번 → 아침/점심/저녁/자기 전에 나눠 넣고, "자기 전"이라고 적힌 약은 자기 전에 넣어요.
- * 열날 때·필요할 때 먹는 약은 정해진 때가 없으니 달력에서 빼요.
- * TODO(API): 서버가 복약 시간표를 내려주면 이 추정 대신 그 값을 써요.
+ * 확정한 약 목록으로 복약 일정을 만들어요.
+ * 먹는 때는 서버가 정한 값(약마다 slots)을 그대로 써요. 복약 알림·복약 체크·투약의뢰서와 같은 규칙
+ * (서버 medication_alarms.scheduled_slots)이라 화면에서 따로 계산하지 않아요.
+ * 필요할 때 먹는 약처럼 정해진 때가 없는 약은 slots가 []라서 달력에서 빠져요. slots를 모르는 약(null)도 빼요.
  */
 export function scheduleFromMeds(meds) {
   const bySlot = new Map(SLOT_ORDER.map((s) => [s, []]));
   for (const m of meds) {
-    if (isAsNeeded(m)) continue;
-    const count = Math.min(firstNumber(m.perDay?.value), 4);
+    const slots = (m.slots ?? []).filter((slot) => bySlot.has(slot));
     const days = firstNumber(m.days?.value);
-    if (!count || !days) continue;
-    const slots = count === 1 && /자기\s*전|취침/.test(m.timing?.value ?? '') ? ['자기 전'] : SLOTS_BY_COUNT[count];
+    if (!slots.length || !days) continue;
     // 네 번째 값은 서버 약 번호(복약 체크 저장용), 다섯 번째 값은 서버가 찾은 약효 분류(홈 배지용).
     // 화면은 [이름, 양, 기간]만 써요.
     for (const slot of slots) bySlot.get(slot).push([m.name, m.dose?.value ?? '', days, m.medicationId ?? null, m.efficacy ?? null]);
@@ -195,6 +193,8 @@ function guideFromServer(visit, guideResponse) {
     life,
     lifeSections: lifeSectionsOf(life, content.detail),
     medTips: content.medTips ?? [],
+    // 같은 팁을 약 계열·제형별로 묶은 것 — [{ label, medicines, items }]. 예전 서버 응답이면 비어 있고 medTips를 그대로 보여요.
+    medTipGroups: content.medTipGroups ?? [],
     allergyNotice: content.allergyNotice ?? '',
     asNeededMeds: asNeededMedsOf(content.detail),
     // 오늘의 관리 포인트 제목(템플릿의 짧은 이름, 예: '탈수 막기') — 한눈에 보기 칸에 써요.
@@ -308,6 +308,8 @@ function useServerPrescriptionRecords() {
         const alarmLists = Promise.all(childIds.split(',').map((id) => fetchChildAlarms(id).catch(() => null)));
         // 복약 체크 기록도 따로 받아요. 실패하면 그 아이만 직전 기록을 그대로 둬요.
         const doseLists = Promise.all(childIds.split(',').map((id) => fetchChildDoses(id).catch(() => null)));
+        // 직접 남긴 건강기록도 따로 받아요. 실패하면 그 아이만 직전 기록을 그대로 둬요.
+        const healthLists = Promise.all(childIds.split(',').map((id) => fetchHealthRecords(id).catch(() => null)));
         const lists = await Promise.all(childIds.split(',').map(fetchChildPrescriptions));
         const details = await Promise.all(
           lists.flat().map(async (summary) => {
@@ -336,12 +338,20 @@ function useServerPrescriptionRecords() {
         );
         const alarms = await alarmLists;
         const doseLogs = await doseLists;
+        const healthRecords = await healthLists;
         if (cancelled) return;
         const built = details.map((detail, i) => recordFromServerPrescription(detail, guides[i]));
         const ids = childIds.split(',');
         const visitsOfChild = (childId) => built.filter((r) => r.visit.childId === childId).map((r) => r.visit.id);
         setRecords((prev) => ({
-          visits: built.map((r) => r.visit),
+          visits: [
+            ...built.map((r) => r.visit),
+            ...ids.flatMap((childId, i) =>
+              healthRecords[i]
+                ? healthRecords[i].map(visitFromHealthRecord)
+                : prev.visits.filter((v) => v.source === 'manual' && v.childId === childId),
+            ),
+          ],
           courses: built.map((r) => r.course).filter(Boolean),
           guides: built.map((r) => r.guide).filter(Boolean),
           alarms: Object.fromEntries(
@@ -360,7 +370,7 @@ function useServerPrescriptionRecords() {
             ),
           ),
           loaded: true,
-          error: alarms.some((a) => !a) || doseLogs.some((d) => !d),
+          error: alarms.some((a) => !a) || doseLogs.some((d) => !d) || healthRecords.some((h) => !h),
         }));
       } catch {
         // 서버에 닿지 않으면 직전 기록을 그대로 보여 주고, '다시 불러오기'를 안내해요.
@@ -437,7 +447,7 @@ function readAlarmSince() {
  * 서버 처방의 복약 체크(먹였어요·취소)도 서버(MEDICATION_DOSE_LOG)에 저장해요. 체크 기록이 없는 지난 때는 '기록 없음'이에요.
  */
 export function RecordsProvider({ children }) {
-  const [state, setState] = useState(() => ({ doses: {}, visits: [], courses: [], guides: [], alarmEnabled: {}, alarmSince: readAlarmSince(), alarmTimes: {}, removedChildIds: [], deletedPrescriptionIds: [] }));
+  const [state, setState] = useState(() => ({ doses: {}, visits: [], courses: [], guides: [], alarmEnabled: {}, alarmSince: readAlarmSince(), alarmTimes: {}, removedChildIds: [], deletedPrescriptionIds: [], deletedHealthRecordIds: [] }));
   // 알림을 켠 시각(처방 번호별 숫자만, 의료 정보 아님)은 이 탭에 남겨서, 새로고침해도 이미 지난 때의 알림이 다시 뜨지 않게 해요.
   useEffect(() => {
     try {
@@ -461,8 +471,9 @@ export function RecordsProvider({ children }) {
     const localIds = new Set(state.visits.map((v) => v.id));
     // 지운 처방은 서버 기록을 다시 불러오기 전에도 바로 숨겨요.
     const deleted = new Set(state.deletedPrescriptionIds);
+    const deletedHealth = new Set(state.deletedHealthRecordIds);
     const serverVisits = server.visits.filter(
-      (v) => !deleted.has(v.prescriptionId) && !localIds.has(v.id),
+      (v) => !deleted.has(v.prescriptionId) && !deletedHealth.has(v.healthRecordId) && !localIds.has(v.id),
     );
     const shownServerIds = new Set(serverVisits.map((v) => v.id));
     const removed = new Set(state.removedChildIds);
@@ -683,10 +694,28 @@ export function RecordsProvider({ children }) {
         });
         return `g${visitId}`;
       },
-      /** 처방전 없이 다녀온 진료(예방접종, 검진 등)를 직접 남겨요. */
-      addVisit: (visit) =>
-        setState((prev) => ({ ...prev, visits: [{ id: `u${Date.now()}`, source: 'manual', ...visit }, ...prev.visits] })),
-      removeVisit: (id) => setState((prev) => ({ ...prev, visits: prev.visits.filter((v) => v.id !== id) })),
+      /**
+       * 처방전 없이 다녀온 진료(예방접종, 검진 등)를 직접 남겨요. 서버(HEALTH_RECORD)에 저장한 뒤에만 화면에 넣어요.
+       * 실패하면 HealthRecord API 오류를 그대로 던져요(화면이 문구를 보여 줘요).
+       */
+      addVisit: async ({ childId, ...visit }) => {
+        const saved = visitFromHealthRecord(await createHealthRecord(childId, visit));
+        setState((prev) => ({ ...prev, visits: [saved, ...prev.visits.filter((v) => v.id !== saved.id)] }));
+        return saved;
+      },
+      /** 직접 남긴 건강기록을 서버에서 지워요. 이미 지워진 기록(404)도 지운 것으로 봐요. */
+      removeVisit: async (visit) => {
+        try {
+          await deleteHealthRecord(visit.healthRecordId);
+        } catch (error) {
+          if (error.status !== 404) throw error;
+        }
+        setState((prev) => ({
+          ...prev,
+          visits: prev.visits.filter((v) => v.id !== visit.id),
+          deletedHealthRecordIds: [...prev.deletedHealthRecordIds, visit.healthRecordId],
+        }));
+      },
       /**
        * 서버에 올린 처방을 지워요(9절 DELETE). 성공하면 그 처방의 건강기록·복약 일정·가이드를 화면에서도 지워요.
        * 이미 지워진 처방(404)도 지운 것으로 봐요. 그 밖의 실패는 PrescriptionRecordsError를 그대로 던져요.

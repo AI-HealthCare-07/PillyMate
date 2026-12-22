@@ -19,25 +19,31 @@ import { fetchDiagnosis, updateDiagnosis } from '../../api/prescriptionDiagnosis
 export const UNKNOWN_LIFE_TEXT =
   '아직 아이의 병명이 확인되지 않아 질환별 생활 안내가 제한되어 있어요. 진료 시 확인한 병명이나 질병분류기호가 포함된 처방전을 통해 더 구체적인 생활 안내를 받을 수 있어요.';
 
-function scopeText(scope, diagnosis, symptoms) {
+// fallback: LLM이 실패해 만든 기본 가이드. 질병관리청 원문을 넣지 않고 저장되므로 '원문을 보여 드려요'라고 하지 않아요.
+function scopeText(scope, diagnosis, symptoms, fallback) {
   if (scope === 'unknown') return { heading: '병명 확인 전이에요', body: UNKNOWN_LIFE_TEXT };
   if (scope === 'symptom') {
+    const picked = symptoms.join(', ');
     return {
       heading: '병명 확인 전이에요',
-      body: `${UNKNOWN_LIFE_TEXT} 지금은 고르신 증상(${symptoms.join(', ')}) 중 질병관리청 안내가 있는 증상의 원문만 보여 드려요.`,
+      body: fallback
+        ? `${UNKNOWN_LIFE_TEXT} 기본 안내라 고르신 증상(${picked})의 질병관리청 안내를 아직 넣지 못했어요. 위험 신호를 함께 확인해 주세요.`
+        : `${UNKNOWN_LIFE_TEXT} 지금은 고르신 증상(${picked}) 중 질병관리청 안내가 있는 증상의 원문만 보여 드려요.`,
     };
   }
   if (scope === 'no_data') {
+    // 병명 칸이 비어 있고 처방전 기호만 '맞아요'로 확인한 처방이면 병명이 없어요 — 빈 괄호 대신 기호라고 말해요.
+    const target = diagnosis ? `적어 주신 병명(${diagnosis})` : '확인해 주신 질병분류기호';
     return {
-      heading: '이 병명에 맞는 생활 안내 자료가 아직 없어요',
-      body: `적어 주신 병명(${diagnosis ?? ''})에 맞는 검토된 생활 안내 자료를 찾지 못해 질환별 안내는 보여 드리지 않아요. 아래 공통 안내와 위험 신호를 참고하고, 궁금한 점은 진료한 의사나 약사에게 물어봐 주세요.`,
+      heading: diagnosis ? '이 병명에 맞는 생활 안내 자료가 아직 없어요' : '이 질병분류기호에 맞는 생활 안내 자료가 아직 없어요',
+      body: `${target}에 맞는 검토된 생활 안내 자료를 찾지 못해 질환별 안내는 보여 드리지 않아요. 아래 공통 안내와 위험 신호를 참고하고, 궁금한 점은 진료한 의사나 약사에게 물어봐 주세요.`,
     };
   }
   return null;
 }
 
-export function LifeScopeNotice({ scope, diagnosis, symptoms = [], canEdit, onEdit }) {
-  const text = scopeText(scope, diagnosis, symptoms);
+export function LifeScopeNotice({ scope, diagnosis, symptoms = [], fallback = false, canEdit, onEdit }) {
+  const text = scopeText(scope, diagnosis, symptoms, fallback);
   if (!text) return null;
   const known = scope === 'no_data';
   return (

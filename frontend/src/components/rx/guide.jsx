@@ -43,6 +43,10 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
           {(g.lifeScope === 'unknown' || g.lifeScope === 'symptom') && (
             <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">병명 확인 전</span>
           )}
+          {/* AI 설명 없이 처방 내용과 기본 주의만 담은 가이드(서버 status 'fallback'). 목록과 가이드 화면이 같이 써요. */}
+          {g.serverStatus === 'fallback' && (
+            <span className="rounded-pill bg-mark-soft px-2 py-0.5 text-12 font-semibold text-mark-ink">기본 안내</span>
+          )}
         </span>
         <span className="text-13 text-muted lg:text-14">
           {child.name}
@@ -563,20 +567,84 @@ export function AllergyNotice({ text }) {
   );
 }
 
-/** 이번 약과 함께 챙길 것 — 서버 medTips(약 계열·제형 팁) */
-export function MedTips({ items }) {
+/**
+ * 기본 가이드 안내 — AI 설명을 만들지 못해 처방 내용과 기본 주의만 담긴 가이드(서버 status 'fallback')일 때.
+ * 다시 만들기는 같은 가이드 만들기 API를 부르면 서버가 기본 가이드일 때만 새로 만들어요(#211).
+ * state: 'idle' | 'busy' | 'still' (다시 만들었지만 또 기본 가이드) | 'error'
+ */
+export function FallbackGuideNotice({ state = 'idle', error = '', onRetry, canRetry = true }) {
+  const busy = state === 'busy';
+  const message = state === 'still'
+    ? '이번에도 자세한 설명을 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'
+    : state === 'error' ? error || '가이드를 다시 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.' : '';
+  return (
+    <section className="flex flex-col gap-3 rounded-xl bg-mark-soft px-4 py-4 text-mark-ink" aria-labelledby="fallback-guide-heading">
+      <p className="flex items-start gap-2.5 text-15">
+        <Info size={20} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
+        <span className="flex flex-col gap-1">
+          <strong id="fallback-guide-heading" className="font-semibold">자세한 설명을 아직 만들지 못했어요</strong>
+          <span>
+            지금은 처방 내용과 약 정보의 기본 주의만 보여 드려요.{' '}
+            {/* 가이드 만들기는 주보호자만 할 수 있어요(서버도 주보호자만 받아요). 부보호자에게는 버튼 대신 안내만 보여요. */}
+            {canRetry ? '다시 만들면 약별 설명이 채워져요.' : '주보호자가 가이드를 다시 만들면 약별 설명이 채워져요.'}
+          </span>
+        </span>
+      </p>
+      {message && <p role="status" className="text-14 font-semibold">{message}</p>}
+      {canRetry && <button
+        type="button"
+        onClick={onRetry}
+        disabled={busy}
+        aria-busy={busy}
+        className="inline-flex min-h-11 w-fit items-center rounded-lg border border-edge/60 bg-surface px-4 text-15 font-semibold text-ink hover:bg-paper disabled:cursor-not-allowed disabled:text-muted"
+      >
+        {busy ? '다시 만드는 중… (10~20초)' : '가이드 다시 만들기'}
+      </button>}
+    </section>
+  );
+}
+
+const TipList = ({ items }) => (
+  <ul className="flex flex-col gap-2.5">
+    {items.map((t) => (
+      <li key={t} className="flex items-start gap-2.5 text-15">
+        <span aria-hidden className="mt-[9px] size-[5px] shrink-0 rounded-full bg-brand" />
+        {t}
+      </li>
+    ))}
+  </ul>
+);
+
+/**
+ * 이번 약과 함께 챙길 것 — 서버 medTips(약 계열·제형 팁).
+ * groups(서버 medTipGroups)가 있으면 '항생제 · 오구멘틴듀오시럽'처럼 어느 약 이야기인지 묶어 보여요. 문장은 서버 그대로예요.
+ * 바르는 약이 하나라도 있으면 제목을 '약 쓸 때'로 해요(크림에 '먹일 때'라고 하지 않게).
+ */
+export function MedTips({ items, groups = [], hasTopical = false }) {
   if (!items?.length) return null;
+  const title = hasTopical ? '약 쓸 때 챙길 것' : '약 먹일 때 챙길 것';
+  if (!groups.length) {
+    return (
+      <section className="flex flex-col gap-2.5">
+        <H2>{title}</H2>
+        <div className="rounded-xl border border-line bg-surface px-4 py-4"><TipList items={items} /></div>
+      </section>
+    );
+  }
   return (
     <section className="flex flex-col gap-2.5">
-      <H2>약 먹일 때 챙길 것</H2>
-      <ul className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-4 py-4">
-        {items.map((t) => (
-          <li key={t} className="flex items-start gap-2.5 text-15">
-            <span aria-hidden className="mt-[9px] size-[5px] shrink-0 rounded-full bg-brand" />
-            {t}
-          </li>
+      <H2>{title}</H2>
+      <div className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
+        {groups.map((g) => (
+          <div key={`${g.label ?? 'etc'}|${g.items[0]}`} className="flex flex-col gap-2.5 px-4 py-4">
+            <h3 className="text-14 font-semibold text-muted">
+              {g.label ?? '그 밖에 챙길 것'}
+              {g.medicines?.length > 0 && <span className="font-normal"> · {g.medicines.join(', ')}</span>}
+            </h3>
+            <TipList items={g.items} />
+          </div>
         ))}
-      </ul>
+      </div>
     </section>
   );
 }

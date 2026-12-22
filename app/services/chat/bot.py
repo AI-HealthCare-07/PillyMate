@@ -27,7 +27,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
-from app.services.chat.rag import Passage, auto_quote_ids, quotes_text, references_block, retrieve
+from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
 # (시스템 블록 [규칙, 처방 정보], 대화 메시지) → tool 입력
@@ -712,8 +712,8 @@ def answer_chat(
         reply = _fixed_emergency(overdose, last_bot)
         return {"reply": reply, "category": "emergency", "needs_professional": True}
     # 질병관리청 원문 인용: LLM은 id만 고르고, 서버가 원문을 그대로 붙인다 (공공누리 제4유형 변경 금지)
-    # LLM이 원문을 풀어 쓰고도 id를 빠뜨렸으면 서버가 답과 가장 많이 겹치는 문단을 고른다
-    quote_ids = out.quote_ids or auto_quote_ids(reply, question, shown)
+    # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
+    quote_ids = pick_quote_ids(out.quote_ids, reply, question, shown)
     quote, sources = quotes_text(quote_ids, shown)
     if quote:
         reply = f"{reply}\n\n{quote}"

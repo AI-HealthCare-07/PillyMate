@@ -21,7 +21,7 @@ class Prescription(models.Model):
 
     마이그레이션에서 직접 추가하는 것 (Tortoise가 표현하지 못함):
     - CHECK chk_prescription_source_type, chk_prescription_status
-      (chk_prescription_diagnosis는 23번에서 지웠다: 병명을 몰라도 확정·가이드를 만들 수 있게)
+      (chk_prescription_diagnosis는 24번에서 지웠다: 병명을 몰라도 확정·가이드를 만들 수 있게)
     - INDEX idx_prescription_child_created (child_id, created_at DESC)
 
     OCR 원문·마스킹 원문은 저장하지 않는다 (11/24 멘토링 4절). 정리된 항목만 이 표와 medication에 남는다.

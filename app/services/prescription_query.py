@@ -11,7 +11,7 @@ from tortoise.functions import Count
 from tortoise.timezone import now
 
 from app.dtos.prescription_query import PrescriptionDetailResponse, PrescriptionSummaryResponse
-from app.dtos.prescription_registration import MedicationEfficacy, RegisteredMedication
+from app.dtos.prescription_registration import RegisteredMedication
 from app.models.children import Child
 from app.models.guides import Guide
 from app.models.medications import Medication
@@ -20,10 +20,11 @@ from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_efficacy import Efficacy, efficacy_for_medications
 from app.services.drug_lookup import clean_printed_class
 from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
+from app.services.medication_alarms import scheduled_slots
 from app.services.ocr_snapshot import corrected_names, field_checks, name_review
 from app.services.pill_bag_attach import dispensed_date_of, has_pill_bag, medication_mismatches, pill_bag_of
 from app.services.prescription_registration import image_url_of, low_confidence_of
-from app.services.prescriptions import efficacy_of
+from app.services.prescriptions import efficacy_of, to_efficacy_response
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +63,8 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
         confidence=None if medication.confidence is None else float(medication.confidence),
         low_confidence=low_confidence_of(medication),
         is_user_edited=medication.is_user_edited,
-        efficacy=None
-        if efficacy is None
-        else MedicationEfficacy(label=efficacy.label, atc_code=efficacy.atc_code, source=efficacy.source),
+        slots=scheduled_slots(medication),
+        efficacy=to_efficacy_response(efficacy),
     )
 
 
@@ -107,7 +107,11 @@ async def efficacies_of(medications: list[Medication]) -> dict[int, Efficacy]:
     found = {m.id: e for m in medications if (e := printed_bag_efficacy(m) or csv_efficacy(m))}
     rest = [m for m in medications if m.id not in found]
     if rest:
-        found |= await efficacy_for_medications(rest)
+        # 확정·상세·돌보미 화면이 모두 이 함수를 써서, 낯선 응답 모양 등 예상 못 한 오류도 여기서 막는다 (#219 리뷰)
+        try:
+            found |= await efficacy_for_medications(rest)
+        except Exception:  # noqa: BLE001 — 약효는 배지일 뿐이라 확정·조회 응답을 막지 않는다
+            logger.exception("식약처 약효 조회 실패 (약 %d개)", len(rest))
     return found
 
 
