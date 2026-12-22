@@ -536,13 +536,38 @@ _COMMON_GRAMS = frozenset(
 # "자료에 없어요"처럼 답을 못 찾았다고 말한 답에는 인용을 붙이지 않는다
 _NO_ANSWER = re.compile(r"나와 있지 않|나와있지 않|없어서|찾을 수 없|확인할 수 없")
 # LLM이 고른 인용은 답이 '(참고) 자료에 없다'고 문장을 맺을 때만 뺀다 (#221 리뷰).
-# - '없'이 아니라 문장 끝(없어요·없습니다·없어서·나와 있지 않아요 …)을 본다. '자료에는 열이 없으면 등원해도 돼요',
-#   '부작용이 없는지 살펴보라고 해요', '열이 없는 상태가'처럼 자료에서 찾은 말은 걸리지 않고,
+# - '없'이 아니라 문장 끝(없어요·없습니다·없어서·나와 있지 않아요·찾지 못했어요·확인되지 않아요 …)을 본다.
+#   '없다'·'않다'는 뒤에 띄어쓰기·문장부호가 올 때만 본다. 그래서 '자료에는 열이 없으면 등원해도 돼요',
+#   '부작용이 없는지 살펴보라고 해요', '부작용이 없다고 해요', '열이 없다면'처럼 자료에서 찾은 말은 걸리지 않고,
 #   '자료를 보면 전염 기간은 나와 있지 않아요'는 걸린다.
+# - '참고 자료에 따르면·의하면 열이 없어서 …'는 자료에서 찾은 말이라 '없' 끝은 보지 않는다.
+#   '나와 있지 않·찾지 못했·확인되지 않'은 자료에 없다는 뜻이 분명해 '따르면' 뒤에 와도 뺀다.
 # - 질문이 두 가지인 답('목욕은 처방 내용에 없어서 …')이나 '내일 미세먼지는 제가 확인할 수 없으니'처럼
 #   자료와 관계없는 것을 못 찾은 답은 '자료' 말이 없어 걸리지 않는다.
-_LACK_ENDING = r"(?:없(?:어요|습니다|어서|으니|네요|다|어(?=[\s.,!?]|$))|나와 ?있지 ?않(?:아요|습니다|아서|으니|네요|다|아(?=[\s.,!?]|$)))"
-_REFERENCE_LACKS = re.compile(r"(?:참고 ?)?자료[^.?!\n]{0,20}?" + _LACK_ENDING)
+_END = r"(?=[\s.,!?]|$)"
+_LACK_WEAK = r"없(?:어요|습니다|어서|으니|네요|다" + _END + r"|어" + _END + r")"
+_NOT_END = r"(?:아요|습니다|아서|으니|네요|았어요|았습니다|았어서|다" + _END + r"|아" + _END + r"|았다" + _END + r")"
+_LACK_STRONG = (
+    r"(?:(?:나와 ?있지|확인되지|확인이 ?되지) ?않"
+    + _NOT_END
+    + r"|찾지 ?못(?:했(?:어요|습니다|어서|으니|네요|다"
+    + _END
+    + r"|어"
+    + _END
+    + r")|해요|합니다|해서|하니))"
+)
+_REFERENCE = r"(?:참고 ?)?자료([^.?!\n]{0,20}?)"
+_REFERENCE_LACKS_STRONG = re.compile(_REFERENCE + _LACK_STRONG)
+_REFERENCE_LACKS_WEAK = re.compile(_REFERENCE + _LACK_WEAK)
+_FOUND_IN_REFERENCE = re.compile(r"따르면|의하면")
+
+
+def _reference_lacks(answer: str) -> bool:
+    if _REFERENCE_LACKS_STRONG.search(answer):
+        return True
+    return any(not _FOUND_IN_REFERENCE.search(m.group(1)) for m in _REFERENCE_LACKS_WEAK.finditer(answer))
+
+
 # '아래 안내를 참고해 주세요'처럼 답이 원문을 가리키면 원문을 남긴다. 다른 질문에 '자료에 없어요'라고 해도,
 # 답의 다른 부분이 길어 겹침이 적어도 남긴다. '아래 내용·설명'은 답 속 목록을 가리킬 때가 많아 넣지 않는다 (#221 리뷰)
 _POINTS_TO_QUOTE = re.compile(r"아래(?:의)?\s*(?:질병관리청\s*)?(?:안내|원문|참고 ?자료|자료)")
@@ -563,7 +588,7 @@ def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: lis
         return []
     if _POINTS_TO_QUOTE.search(answer):
         return list(quote_ids)
-    if _REFERENCE_LACKS.search(answer):
+    if _reference_lacks(answer):
         return []
     words = _answer_words(answer, question)
     if len(words) < LLM_QUOTE_LONG_ANSWER:
