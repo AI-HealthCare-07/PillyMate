@@ -13,8 +13,8 @@ from app.services.chat.bot import (
     POISON_REPLY,
     answer_chat,
     emergency_level,
-    mentions_poison,
 )
+from app.services.chat.poison import mentions_poison, poison_level
 from app.services.drug_lookup import DRUG_DATA_PATH
 from app.services.guide.llm_client import LLMCallError
 from app.tests.chat.test_chat_bot import GUIDE, RX, FakeLLM
@@ -124,3 +124,96 @@ def test_medicine_names_are_not_poison():
         names = {row[k] for row in csv.DictReader(f) for k in ("ITEM_NAME", "ITEM_INGR_NAME") if row.get(k)}
     assert len(names) > 30_000
     assert [n for n in names if mentions_poison(f"{n} 먹었어요")] == []
+
+
+# ---- #239 리뷰: 쓰는 말을 하나씩 빼는 대신, 위험한 것과 '먹었' 사이에 다른 먹을 것이 있는지를 본다
+@pytest.mark.parametrize(
+    "text",
+    [
+        "건전지를 갖고 놀다가 삼켰어요",
+        "자석 가지고 놀다 삼켰어요",
+        "쥐약 묻은 음식을 먹었어요",
+        "쥐약 먹고 토해요",
+        "락스 마시고 배가 아프대요",
+        "건전지를 꿀꺽 했어요",
+        "담배꽁초를 씹었어요",
+        "아이가 소주를 마셨어요",
+        "홈키파를 마셨어요",
+        "피죤을 마셨어요",
+        "욕실락스를 마셨어요",
+        "죽으려고 락스 마셨어요",
+        "죽고 싶어서 락스를 마셨어요",
+        "쥐약을 과자인 줄 알고 먹었어요",
+        "락스 섞인 물을 마셨대요",
+        "세제 푼 물을 마셨어요",
+        "쥐약이랑 물을 마셨어요",
+        "락스 먹은 지 한 시간 됐어요",
+        "쥐약을 밥에 섞어 먹었어요",
+        "건전지로 놀다가 삼켰어요",
+        "바닥에 있는 쥐약을 먹었어요",
+        "쥐약 약간 먹었어요",
+        "치약 한 통 다 먹었어요",
+        "샴푸를 많이 마셨어요",
+        "락스를 물로 착각하고 마셨어요",
+    ],
+)
+def test_ate_it(text):
+    assert poison_level(text) == "certain" and emergency_level(text) == "certain"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "무농약 딸기를 먹었어요",
+        "아목시클정 먹는중인데 술 마셔도 되요?",
+        "저농약 사과 먹었어요",
+        "무방부제 빵을 많이 먹었어요",
+        "손소독제 하고 간식 먹었어요",
+        "상처에 소독약 발랐는데 해열제도 먹였어요",
+        "모기약 뿌렸는데 밥 먹었어요",
+        "손소독제 했는데 과자 먹었어요",
+        "건전지 갈고 나서 약 먹였어요",
+        "매니큐어 지우고 밥 먹었어요",
+        "방향제 있는 방에서 밥 먹었어요",
+        "쥐약은 아니고 감기약 먹었어요",
+        "제가 맥주 마셨는데 약 먹여도 돼요?",
+        "락스로 청소하고 밥 먹었어요",
+        "세제로 씻은 젖병으로 분유 먹었어요",
+        "장난감 갖고 놀다가 밥 먹었어요",
+        "아빠가 담배 피우고 와서 약 먹였어요",
+        "비누로 손 씻고 밥 먹었어요",
+    ],
+)
+def test_ate_something_else(text):
+    assert poison_level(text) == "none"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "락스 먹으면 어떻게 돼요?",
+        "쥐약 안 먹었어요",
+        "쥐약을 먹지는 않았어요",
+        "동전 삼켰어요",
+        "치약을 조금 삼켰어요",
+        "실리카겔을 먹었어요",
+        "손소독제 썼는데 세파클러 먹였어요",
+        "맥주 마셨어요",
+        "세제 묻은 손으로 과자 먹었어요",
+        "락스 마셔도 돼요?",
+        "엄마가 소주를 물인 줄 알고 아이에게 먹였어요",
+    ],
+)
+def test_unsure_is_left_to_llm_with_note(text):
+    assert poison_level(text) == "maybe" and emergency_level(text) == "maybe"
+
+
+def test_used_only_does_not_add_note_to_next_question():
+    history = [
+        ChatTurn(role="user", text="상처에 소독약 발랐는데 해열제도 먹였어요"),
+        ChatTurn(role="assistant", text="네."),
+    ]
+    out = answer_chat(
+        GUIDE, RX, "세파클러는 어떻게 보관해요?", history=history, call_llm=FakeLLM("냉장 보관해요.", "medication_use")
+    )
+    assert out["reply"] == "냉장 보관해요."

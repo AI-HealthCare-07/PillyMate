@@ -102,11 +102,15 @@ export function ChatScreen({ onTab }) {
   const { child } = useSelectedChild();
   const { guidesOf, courseOf, courseStatus } = useRecords();
   const guides = child ? guidesOf(child.id) : [];
-  // 서버에 올린 처방의 가이드 중 지금 먹이는 처방을 먼저 골라요. 없으면 가장 최근 것, 그것도 없으면 null
+  // 서버에 올린 처방의 가이드 중 가장 최근 것을 골라요. 그 처방의 기간이 끝났으면 아직 먹이는 처방을 찾고, 없으면 그대로 써요.
   const serverGuides = guides.filter((g) => prescriptionIdOf(g.visitId));
-  const guide = serverGuides.find((g) => courseStatus(g.visitId, g.date).active) ?? serverGuides[0] ?? null;
   // 복용 기간이 끝난 처방인지 (일정이 없는 필요시 약 처방은 끝났다고 보지 않아요)
-  const ended = Boolean(guide && courseOf(guide.visitId) && courseStatus(guide.visitId, guide.date).ended);
+  const isEnded = (g) => Boolean(courseOf(g.visitId)) && courseStatus(g.visitId, g.date).ended;
+  const latest = serverGuides[0] ?? null;
+  const guide = latest && isEnded(latest)
+    ? serverGuides.find((g) => courseStatus(g.visitId, g.date).active) ?? latest
+    : latest;
+  const ended = Boolean(guide) && isEnded(guide);
   const prescriptionId = prescriptionIdOf(guide?.visitId);
   const childName = child?.name ?? '자녀';
   const context = guide?.title ?? '복약 가이드';

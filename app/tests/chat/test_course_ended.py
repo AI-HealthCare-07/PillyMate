@@ -90,3 +90,18 @@ def test_note_is_not_added_to_urgent_or_unrelated_answers(category):
 
 def test_prompt_tells_how_to_answer_about_ended_medicine():
     assert "ended_on이 있으면" in SYSTEM_PROMPT and "남은 약을 다시 먹여도 된다고 하지 말고" in SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize("question", ["동전 삼켰어요", "아이가 열이 39도예요"])
+def test_note_does_not_come_before_urgent_answer(question):
+    # LLM이 응급으로 고르지 않아도, 급할 수 있는 말이면 119 안내보다 앞에 기간 안내가 오지 않는다 (#239 리뷰)
+    llm = FakeLLM("지켜봐 주세요.", "home_care")
+    out = answer_chat(GUIDE, rx("2026-11-17"), question, call_llm=llm)
+    assert COURSE_ENDED_HEAD not in out["reply"] and "119" in out["reply"]
+    assert '"server_note"' not in llm.calls[0][0][1]
+
+
+def test_llm_is_told_that_server_adds_the_note():
+    llm = FakeLLM("처방받은 기간에는 식후에 먹이는 약이었어요.", "medication_use")
+    answer_chat(GUIDE, rx("2026-11-17"), "세파클러 어떻게 먹여요?", call_llm=llm)
+    assert NOTE in llm.calls[0][0][1] and '"server_note"' in llm.calls[0][0][1]

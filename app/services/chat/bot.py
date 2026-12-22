@@ -27,6 +27,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
+from app.services.chat.poison import mentions_poison, poison_level
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
@@ -117,48 +118,6 @@ OVERDOSE_PATTERNS = [
     r"(약|시럽|알약|해열제).{0,8}(몰래|혼자).{0,8}" + _CHILD_ATE,
 ]
 
-# 약이 아닌 위험한 것(쥐약·락스·세제·건전지 …)을 먹음 → 바로 응급 안내. 과다복용 안내(약봉투를 챙겨 병원·약국에 연락)는
-# 맞지 않아 전용 안내(POISON_REPLY)를 준다. 증상이 늦게 나타나는 것도 있어 지난 일("어제")이어도 낮추지 않는다.
-# 약 이름에 든 글자("세티리진염산염", "카바지탁셀아세톤용매화물")는 걸리지 않게 한다 (허가 품목·성분 이름 전체로 확인).
-_POISON = (
-    r"(?:쥐약|(?<![가-힣])(?:유한)?락스(?!타)|표백제|(?<!정)세제|(?<!미)세정제|세척제|농약|제초제|살충제|비료|(?:바퀴벌레|바퀴|개미|모기|벌레|파리)\s*약|좀약|나프탈렌"
-    r"|(?:손\s*)?소독제|소독약|소독액|방향제|탈취제|제습제|습기\s*제거제|곰팡이\s*제거제|섬유\s*유연제|뚫어뻥|빙초산|(?<![가-힣])염산(?=\s|을|도|$)|양잿물"
-    r"|부동액|워셔액|(?<![가-힣])시너(?=\s|를|도|$)|(?<![가-힣])신나(?=\s*(?:를|통))|휘발유|등유|석유|(?<![가-힣])아세톤|리무버|매니큐어|향수|염색약|파마약|(?<![가-힣])본드|접착제|페인트"
-    r"|담배|꽁초|(?<![가-힣])니코틴(?=\s|을|도|액|$)|건전지|배터리|(?:수은|코인|단추|버튼|동전)\s*전지|수은|자석)"
-)
-# 조금 먹으면 대개 크게 위험하지 않거나 물건마다 다른 것 → LLM이 판단하고 119 한 줄을 붙인다.
-# 치약은 양치하다 조금 삼키는 일이 흔해, 많이 먹었을 때만 바로 응급 안내한다.
-_LESS_TOXIC = r"(?:치약|비누(?!투)|샴푸|(?<![가-힣])린스|바디\s*워시|화장품|립스틱|물감|크레파스|(?<![가-힣])클레이(?!트)|슬라임(?!캡슐)|실리카\s*겔|방부제|핫팩)"
-_SMALL_OBJECT = r"(?:(?<![가-힣])동전(?!\s*파)|단추|구슬|장난감|레고(?![가-힣]*(?:닙|정))|나사못|압정)"
-# '세제로 씻은 젖병으로 먹었어요', '모기약 바르고 밥 먹었어요'처럼 쓰기만 한 것은 뺀다
-_NOT_JUST_USED = (
-    r"(?!으?로)(?:(?!씻|닦|바르|바른|발라|뿌리|뿌린|쓰고|쓴|청소|소독하|묻|냄새|맡|피우|피는|놀)[^.?!\n]){0,15}?"
-)
-POISON_PATTERNS = [
-    _POISON
-    + _NOT_JUST_USED
-    + _NOT_SKIPPED
-    + r"(?:먹었|먹였|마셨|삼켰|(?:먹어|마셔|삼켜)\s*버렸|입에\s*넣었|핥았|빨았|들이켰|먹음|마심|삼킴|(?:먹은|마신|삼킨|핥은|빤)\s*(?:것|거|게|듯|애|아이|아기))",
-    # "락스도 한 사발 했대"
-    _POISON
-    + _NOT_JUST_USED
-    + r"(?:한|두|세|몇|반)\s*(?:사발|컵|잔|병|모금|입|숟갈|숟가락|스푼|알)\s*(?:을|를)?\s*(?:정도\s*)?했",
-]
-_A_LOT = r"(?:많이|통째|다\s|전부|반\s*통|한\s*통|(?:한|두|세|몇)\s*(?:사발|컵|병|튜브))"
-POISON_PATTERNS.append(
-    _LESS_TOXIC
-    + _NOT_JUST_USED
-    + _A_LOT
-    + r"[^.?!\n]{0,8}?"
-    + _NOT_SKIPPED
-    + r"(?:먹었|마셨|삼켰|(?:먹어|마셔|삼켜)\s*버렸|짜\s*먹|먹은\s*(?:것|거))"
-)
-# 먹었는지 확실하지 않은 말 ("락스 먹으면 어떻게 돼요?", "세제를 입에 넣었어요") → LLM이 판단
-POISON_MAYBE = (
-    rf"(?:{_POISON}|{_LESS_TOXIC})" + _NOT_JUST_USED + r"(?:먹|마시|마셔|마셨|마신|삼키|삼킨|삼켜|삼켰|핥|빨아|입에)"
-    rf"|{_SMALL_OBJECT}" + _NOT_JUST_USED + r"(?:삼키|삼킨|삼켜|삼켰|먹었|먹은|입에)"
-)
-
 # 처방대로 먹인 횟수 ("하루 두 번", "1일 3번", "매일 두 번")
 _ROUTINE_TIMES = re.compile(r"(하루|1\s*일|매일)\s*(에|에는)?\s*(한|두|세|네|[1-4])\s*번")
 
@@ -194,7 +153,6 @@ MAYBE_EMERGENCY_PATTERNS = [
     # 높은 열 (39도 이상, 고열). 열만으로 응급은 아니지만 응급 신호를 함께 안내한다
     r"(39|4[0-3])(\.\d)?\s*(도|℃)|고열",
     *OVERDOSE_MAYBE_PATTERNS,
-    POISON_MAYBE,
 ]
 
 # 확실한 표현 바로 뒤에 부정 어미·조사와 함께 부정이 오면("숨쉬기 힘들진 않아요", "호흡 곤란은 없어요") 확실하지 않다.
@@ -307,9 +265,10 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     보호자가 이전 처방을 물었는데 이전 처방 정보가 없으면 확인 가능한 이전 처방 기록이 없다고 명확히 답해.
     현재 처방을 이전 처방인 것처럼 설명하지 마.
     이전 병명은 보호자가 입력한 기록으로 설명하고 확정 진단으로 단정하지 마.
-    medications의 약에 ended_on이 있으면 처방받은 기간이 그날로 끝난 약이야. 지금 먹이는 약처럼 "먹여 주세요"라고 하지 말고,
-    "처방받은 기간에는 …"처럼 말해. 남은 약을 다시 먹여도 된다고 하지 말고, 의사나 약사에게 먼저 확인하라고 해.
+    medications의 약에 ended_on이 있으면 처방받은 기간이 그날로 끝난 약이야. 용법은 지난 일로만 말해
+    (예: "처방받은 기간에는 하루 3번 식후에 먹이는 약이었어요"). "먹여 주세요", "발라 주세요"라고 하지 마. 남은 약을 다시 먹여도 된다고 하지 말고, 의사나 약사에게 먼저 확인하라고 해.
     증상이 남아 있거나 다시 생겼다면 진료를 받으라고 해. ended_on이 없는 약은 지금 처방대로 답해.
+    server_note가 있으면 서버가 그 문장을 네 답 바로 앞에 붙여. 기간이 끝났다는 말과 남은 약을 확인하라는 말을 answer에 또 쓰지 마.
     오늘은 today야. 오늘 날짜·요일, 며칠째 먹이는지, 언제까지 먹이는지 물으면 거절하지 말고 today와 약의 period
     (first_day 시작한 날, last_day 마지막 날, day_today 오늘이 며칠째인지)에 적힌 대로 답해. 직접 계산하지 말고,
     period가 없는 약은 기간을 모른다고 하고 약봉투를 확인하라고 해.
@@ -371,32 +330,12 @@ def small_talk_reply(text: str) -> str | None:
     return SMALL_TALK_HELLO_REPLY if hello else SMALL_TALK_ACK_REPLY
 
 
-def _any_real_match(patterns: list[str], text: str) -> bool:
-    """패턴에 걸리고, 그 표현이 부정·질문·조건이 아닌 곳이 하나라도 있는지."""
-    for p in patterns:
-        for m in re.finditer(p, text):
-            after, before = text[m.end() :], text[: m.start()]
-            if not (
-                _NEGATION_AFTER.search(after)
-                or _QUESTION_AFTER.search(after)
-                or _CONDITION_AFTER.search(after)
-                or _CONDITION_BEFORE.search(before)
-            ):
-                return True
-    return False
-
-
 def _certain_match(text: str, has_inhaler: bool = False) -> Literal["certain", "filtered", "none"]:
     """확실한 표현이 있으면 certain, 있었지만 부정·질문·조건이라 걸러졌으면 filtered.
     has_inhaler면 쌕쌕거림은 확실한 표현으로 보지 않는다 (애매 단어로 남는다)."""
     found = False
     past = bool(_PAST_TIME.search(text)) and not _STILL_NOW.search(text)
-    groups = [
-        (EMERGENCY_PATTERNS, False),
-        (POISON_PATTERNS, False),
-        (ALLERGY_PATTERNS, True),
-        (OVERDOSE_PATTERNS, True),
-    ]
+    groups = [(EMERGENCY_PATTERNS, False), (ALLERGY_PATTERNS, True), (OVERDOSE_PATTERNS, True)]
     if not has_inhaler:
         groups.append((WHEEZE_PATTERNS, False))
     for patterns, past_lowers in groups:
@@ -420,13 +359,17 @@ def emergency_level(text: str, has_inhaler: bool = False) -> Literal["certain", 
     """certain: 바로 응급 안내 / maybe: LLM이 판단하고 119 안내 한 줄 추가 / none: 보통 질문.
     has_inhaler: 지금 처방에 증상 완화용 흡입기가 있는지 (쌕쌕거림을 애매로 본다, WHEEZE_PATTERNS 참고)."""
     t = text.strip()
-    certain = _certain_match(t, has_inhaler)
-    if certain == "certain":
+    certain, poison = _certain_match(t, has_inhaler), poison_level(t)
+    if "certain" in (certain, poison):
         return "certain"
     # 걸러진 확실한 표현("기침하면 피를 토해요")은 애매 단어 목록에 없어도 최소 애매로 본다
     # "하루 두 번 먹였는데 열이 안 내려요"는 정상 복용이라 '두 번 먹였' 애매 단어에 걸리지 않게 뺀다
     routine_removed = _ROUTINE_TIMES.sub("", t)
-    if certain == "filtered" or any(re.search(p, routine_removed) for p in MAYBE_EMERGENCY_PATTERNS):
+    if (
+        certain == "filtered"
+        or poison == "maybe"
+        or any(re.search(p, routine_removed) for p in MAYBE_EMERGENCY_PATTERNS)
+    ):
         return "maybe"
     return "none"
 
@@ -435,11 +378,6 @@ def mentions_overdose(text: str) -> bool:
     """약을 정해진 양보다 많이·다른 사람 약을 먹었다는 말이 있는지 (확실·애매 모두). 정상 복용 횟수는 뺀다."""
     t = _ROUTINE_TIMES.sub("", text.strip())
     return any(re.search(p, t) for p in (*OVERDOSE_PATTERNS, *OVERDOSE_MAYBE_PATTERNS))
-
-
-def mentions_poison(text: str) -> bool:
-    """약이 아닌 위험한 것(쥐약·락스·건전지 …)을 먹었다는 말이 있는지. 묻는 말·가정·부정은 뺀다."""
-    return _any_real_match(POISON_PATTERNS, text.strip())
 
 
 def has_reliever_inhaler(medications: list[dict[str, Any]]) -> bool:
@@ -566,10 +504,10 @@ def _period(schedule: dict[str, Any], prescription: dict[str, Any]) -> dict[str,
     return {"period": period}
 
 
-def course_ended_note(context: dict[str, Any], history: list[ChatTurn], category: str) -> str:
+def course_ended_note(context: dict[str, Any], history: list[ChatTurn]) -> str:
     """날마다 먹는 약의 기간이 모두 끝났으면 답 앞에 붙일 안내. 끝나지 않았거나 이 대화에서 이미 말했으면 빈 글자."""
     ended = context.get("course_ended_on")
-    if not ended or category in NO_COURSE_NOTE:
+    if not ended:
         return ""
     if any(t.role == "assistant" and COURSE_ENDED_HEAD in t.text for t in history):
         return ""
@@ -817,6 +755,22 @@ def _early_reply(question: str, level: str, overdose: bool, last_bot: str) -> di
     return None
 
 
+def _llm_failed_notes(level: str, overdose: bool, poison: bool) -> list[str]:
+    """LLM이 실패해도 꼭 보낼 안내. 응급일 수 있는 말이 없으면 빈 목록."""
+    if poison:
+        return [POISON_NOTE]
+    return [OVERDOSE_NOTE] if overdose else [MAYBE_EMERGENCY_NOTE] if level == "maybe" else []
+
+
+def _ended_note_for(context: dict[str, Any], history: list[ChatTurn], urgent: bool) -> str:
+    """답 앞에 붙일 '기간이 끝났다' 안내. LLM이 같은 말을 되풀이하지 않게 context에도 넣는다.
+    급할 수 있는 말에는 119 안내가 먼저 보여야 해서 붙이지 않는다."""
+    note = "" if urgent else course_ended_note(context, history)
+    if note:
+        context["server_note"] = note
+    return note
+
+
 def answer_chat(
     guide_content: dict[str, Any],
     prescription: dict[str, Any],
@@ -853,6 +807,7 @@ def answer_chat(
         return early
 
     context = chat_context(guide_content, prescription, current_child, past_prescriptions)
+    ended_note = _ended_note_for(context, history, urgent=level == "maybe" or overdose or poison)
     # RAG: 지금 질문(+바로 앞 보호자 말)과 비슷한 문단을 찾아 마지막 질문 메시지 앞에 붙인다 (질문마다 달라 캐시하지 않는 쪽)
     # 찾는 방법은 CHAT_RAG_MODE (bm25 / vector / hybrid, rag.retrieve)
     shown = retrieve(" ".join([*recent_user[-1:], question]), passages) if passages else []
@@ -864,11 +819,11 @@ def answer_chat(
         out = LLMChatOutput.model_validate(raw)  # 형식이 틀리면 ValidationError(ValueError)
     except ValueError:
         # LLM이 실패해도 응급일 수 있는 질문이면 오류 대신 응급 안내는 꼭 보낸다
-        if level == "maybe" or overdose or poison:
-            note = POISON_NOTE if poison else OVERDOSE_NOTE if overdose else MAYBE_EMERGENCY_NOTE
-            reply = f"{LLM_FAILED_EMERGENCY_PREFIX} {note}"
-            return {"reply": reply, "category": "emergency", "needs_professional": True}
-        raise
+        notes = _llm_failed_notes(level, overdose, poison)
+        if not notes:
+            raise
+        reply = " ".join([LLM_FAILED_EMERGENCY_PREFIX, *notes])
+        return {"reply": reply, "category": "emergency", "needs_professional": True}
 
     said = [question, *(t.text for t in history if t.role == "user")]
     reply = hide_echoed_doses(plain_terms(out.answer.strip()), said, context["medications"])
@@ -879,7 +834,7 @@ def answer_chat(
     # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
     quote_ids = pick_quote_ids(out.quote_ids, reply, question, shown)
     quote, sources = quotes_text(quote_ids, shown)
-    reply = "\n\n".join(x for x in (course_ended_note(context, history, out.category), reply, quote) if x)
+    reply = "\n\n".join(x for x in ("" if out.category in NO_COURSE_NOTE else ended_note, reply, quote) if x)
     note = SAFETY_NOTES.get(out.category)
     if note and note not in reply:
         reply = f"{reply}\n\n{note}"
