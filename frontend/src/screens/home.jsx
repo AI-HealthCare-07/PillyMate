@@ -16,6 +16,8 @@ import { careVerb } from '../components/rx/careVerb.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { GenderMark, avatarTone } from '../components/child/gender.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
+import { MedicationInteractions } from '../components/home/MedicationInteractions.jsx';
+import { HomeMedications } from '../components/home/HomeMedications.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
@@ -25,6 +27,7 @@ export function HomeScreen({ go, onTab }) {
   const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
   const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = useRecords();
   const navigate = useNavigate();
+  const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
@@ -139,6 +142,14 @@ export function HomeScreen({ go, onTab }) {
             </section>
           )}
 
+          {/* 함께 먹는 약 확인 — 다른 처방끼리 같은 성분·식약처 DUR 병용금기·효능군 중복. 없으면 보이지 않아요 */}
+          {serverLoaded && (
+            <MedicationInteractions
+              childId={childId}
+              refreshKey={`${today}|${homeMedsVersion}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`}
+            />
+          )}
+
           {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요 */}
           {serverLoaded && (
             <AsNeededLog
@@ -149,6 +160,11 @@ export function HomeScreen({ go, onTab }) {
               now={now}
               fallbackText={careGuide?.asNeeded}
             />
+          )}
+
+          {/* 집에서 함께 먹이는 약 — 처방전 없이 먹이는 약을 적으면 함께 먹는 약 확인에 들어가요 */}
+          {serverLoaded && (
+            <HomeMedications childId={childId} today={today} onChange={() => setHomeMedsVersion((n) => n + 1)} />
           )}
 
           {/* 함께 돌보기·어린이집 투약의뢰서 — MY의 돌봄 메뉴와 같은 곳으로 가요. 내가 등록한 아이에서만 보여요. */}

@@ -109,6 +109,9 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 16 | PATCH | `/prescriptions/{prescription_id}/alarms` | 처방의 복약 알림 설정 변경 | 필요 | 알림 |
 | 17 | GET | `/children/{child_id}/doses` | 복약 체크 기록 조회 | 필요 | 홈, 달력 |
 | 18 | PUT | `/prescriptions/{prescription_id}/doses` | 복약 체크 저장 | 필요 | 홈 |
+| 22 | GET | `/children/{child_id}/medication-interactions` | 지금 먹는 처방·집 약끼리 같은 성분·DUR 병용금기·효능군 중복 확인 | 필요 | 홈 |
+| 23 | GET·POST | `/children/{child_id}/home-medications` | 집에서 함께 먹이는 약 목록·적기 | 필요 | 홈 |
+| 23-1 | PATCH·DELETE | `/children/{child_id}/home-medications/{home_medication_id}` | 그만 먹인 날 적기·지우기 | 필요 | 홈 |
 | P1 | GET | `/push/vapid-public-key` | 웹 푸시 공개 키 | 불필요 | 알림 |
 | P2 | POST | `/push/subscriptions` | 웹 푸시 구독 저장 | 필요 | 알림 |
 | P3 | DELETE | `/push/subscriptions` | 웹 푸시 구독 해제 | 필요 | 알림 |
@@ -312,7 +315,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `guardian_confirmed` | 메일로 받은 인증번호를 넣어 법정대리인 확인을 마침 |
 
 - **C1 `GET /children/{child_id}/consents`** — `200` `{ "state": 동의 상태, "records": [{ "item", "subject": "GUARDIAN"|"CHILD", "version", "agreed_at", "withdrawn_at" }] }`. 주보호자만(공유받은 보호자는 `404`).
-- **C2 `POST .../consents/health/withdraw`** — `200` 동의 상태. 처방(약·가이드·복약 알림·복약 기록)·투약의뢰서·직접 남긴 건강기록(H1-H3)·원본 사진·알레르기·특이사항을 바로 지웁니다. 이름·생년월일·부보호자 연결은 남깁니다. 아이 본인 동의도 함께 철회되고, 아직 쓰지 않은 아이 동의 링크(C4)는 바로 만료됩니다. 철회할 동의가 없으면 `409`.
+- **C2 `POST .../consents/health/withdraw`** — `200` 동의 상태. 처방(약·가이드·복약 알림·복약 기록)·투약의뢰서·직접 남긴 건강기록(H1-H3)·집에서 먹이는 약(23번)·원본 사진·알레르기·특이사항을 바로 지웁니다. 이름·생년월일·부보호자 연결은 남깁니다. 아이 본인 동의도 함께 철회되고, 아직 쓰지 않은 아이 동의 링크(C4)는 바로 만료됩니다. 철회할 동의가 없으면 `409`.
 - **C3 `POST .../consents/health`** — 요청 `{ "version": "draft-2026-12" }`, `200` 동의 상태. 이미 동의 중이면 `409`. 만 14세 이상이면 아이 본인 동의를 다시 받아야 합니다.
 - **C4 `POST .../consent-links`** — `201` `{ "token", "consent_url": "https://…/child-consent#토큰", "expires_at" }`. 72시간, 1회용. 새로 만들면 쓰지 않은 예전 링크는 바로 만료됩니다. 토큰은 SHA-256 해시만 저장합니다. 만 14세 미만이거나 이미 동의했으면 `409`.
 - **C5 `POST /child-consents/preview`** — 로그인 없이. 요청 `{ "token" }`, `200` `{ "child_name", "guardian_name", "expires_at" }`. 생년월일·건강정보는 내려 주지 않습니다.
@@ -970,6 +973,63 @@ image: (파일, jpg·png·pdf, 10MB 이하)
   - `"이 처방에 없는 약이 포함돼 있어요."`
   - `"이 약을 먹이는 때가 아니에요: {약 이름} {먹는 때}"`
   - `"복용 기간이 아닌 날이에요: {약 이름}"`
+
+### 22. `GET /children/{child_id}/medication-interactions` 함께 먹는 약 확인 (12/21 추가)
+
+아이가 지금 먹는 처방끼리 같은 성분, 식약처 DUR 병용금기, DUR 효능군 중복을 확인합니다. 함께 돌보는 보호자도 볼 수 있습니다.
+
+```json
+// 응답 200
+{
+  "interactions": [
+    {
+      "kind": "dur_taboo",
+      "a": { "prescription_id": 12, "medication_id": 41, "name": "클래리시드건조시럽", "hospital_name": "○○소아과", "title": "중이염" },
+      "b": { "prescription_id": 15, "medication_id": 50, "name": "돔페리돈정", "hospital_name": "○○내과", "title": "장염" },
+      "reason": "QTc 연장 효과 증대로 심각한 위험…", "condition": null, "ingredients": [], "effect_name": null
+    }
+  ],
+  "unchecked": [],
+  "dur_checked": true,
+  "checked_count": 2
+}
+```
+
+| 키 | 설명 |
+| --- | --- |
+| `kind` | `dur_taboo` 식약처 DUR 병용금기 / `same_ingredient` 두 처방에 같은 성분(`ingredients`) / `efficacy_duplicate` DUR 효능군(`effect_name`)이 같음. 같은 성분이면 효능군 중복은 따로 주지 않습니다 |
+| `reason`·`condition` | DUR 원문 금기 사유·조건. `condition`이 있으면 앱이 판단하지 못한 조건(시간·용량·질환)입니다 |
+| `unchecked` | 어떤 약인지 정하지 못해 확인하지 못한 약. '문제없음'이 아닙니다. 비교할 다른 처방·집 약이 없으면 `[]` |
+| `dur_checked` | 식약처 DUR API 확인을 마쳤는지. `false`면 같은 성분만 확인한 결과입니다 |
+
+- 대상: 확정한 처방 중 오늘이 복용 기간(복약 알림과 같은 기간) 안인 처방. 필요할 때 먹는 약도 넣습니다.
+- 서로 다른 처방의 약끼리만 봅니다. 같은 처방 안 약끼리는 가이드가 봅니다.
+- 23번 집에서 함께 먹이는 약도 오늘 먹이는 중이면 넣습니다(12/22). 집 약은 처방 약·다른 집 약과 모두 비교합니다. 약 항목에 `source`(`prescription`·`home`)가 있고, 집 약은 `prescription_id`·`medication_id`·`hospital_name`·`title`이 `null`, `home_medication_id`가 있습니다.
+- DUR은 공공데이터포털 '의약품안전사용서비스(DUR)품목정보' API(이용허락범위 제한 없음)를 품목별로 묻고 24시간 저장합니다. 아이 나이에 해당하지 않는 조건(75세 이상 등)과 위급상황 제외 조건은 빼고, 가이드와 같은 규칙입니다.
+- 에러: `401`, `404`
+
+### 23. `/children/{child_id}/home-medications` 집에서 함께 먹이는 약 (12/22 추가)
+
+처방전 없이 집에서 먹이는 약(영양제·상비약·다른 병원 약)을 적어 22번 확인에 넣습니다. 주보호자와 함께 돌보는 보호자 모두 적고 고칠 수 있습니다. 적기(`POST`)는 처방 등록(5번)과 같은 동의 조건을 마쳐야 하고, 건강정보 동의를 철회하면(C2) 모두 지웁니다.
+
+```json
+// POST 요청 (started_on은 선택, 없으면 오늘 KST. item_seq는 19번 약 검색에서 고른 품목기준코드, 선택)
+{ "name": "어린이타이레놀현탁액", "item_seq": "199800888", "started_on": "2026-12-20" }
+
+// GET 응답 200 (먹이는 중인 약 먼저) · POST 응답 201 · PATCH 응답 200은 항목 하나
+[
+  { "home_medication_id": 3, "name": "어린이타이레놀현탁액", "item_seq": "199800888",
+    "started_on": "2026-12-20", "ended_on": null, "active": true }
+]
+```
+
+- `PATCH …/{home_medication_id}` `{ "ended_on": "2026-12-22" }`: 그만 먹인 날(포함). `null`이면 다시 먹이는 중입니다.
+- `DELETE …/{home_medication_id}`: 잘못 적은 약 지우기, `204`.
+- `item_seq`가 없으면 이름으로 허가 품목을 찾고, 못 찾으면 22번 `unchecked`에 들어갑니다.
+- 에러: `401`, `403`(`POST`만. 건강정보 동의 철회, 만 14세 미만 법정대리인 확인 전, 만 14세 이상 본인 동의 전), `404`(남의 아이, 이 아이의 약이 아님), `422`:
+  - 이름이 비었거나 200자 초과, `item_seq`에 숫자가 아닌 글자
+  - `"먹이기 시작한 날은 오늘이나 그 전이어야 해요."`
+  - `"그만 먹인 날은 시작한 날과 같거나 그 뒤여야 해요."`
 
 ## 9. 웹 푸시
 
