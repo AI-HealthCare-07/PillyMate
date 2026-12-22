@@ -12,6 +12,7 @@ from app.models.prescriptions import Prescription
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.chat.bot import answer_chat, current_child_info
 from app.services.chat.rag import Passage, collect_passages
+from app.services.diagnosis_input import clean_diagnosis
 from app.services.guide.generator import age_months_on, allergy_list
 from app.services.ocr_snapshot import insurance_code_for_lookup
 
@@ -39,7 +40,7 @@ class ChatService:
         return [
             {
                 "prescription_date": (p.prescription_date.isoformat() if p.prescription_date else None),
-                "diagnosis": p.diagnosis_user_input,
+                "diagnosis": clean_diagnosis(p.diagnosis_user_input),  # '모름'·'없음'은 병명이 아님
                 "medications": [
                     {
                         "name": m.name,
@@ -73,7 +74,8 @@ class ChatService:
         ]
         allergies = allergy_list(current.child.allergies)  # 지금 값 (가이드를 만든 뒤 바뀌었어도)
         return await anyio.to_thread.run_sync(
-            lambda: collect_passages(codes, age_months, current.diagnosis_user_input, meds, allergies)
+            # '모름'·'없음'으로 저장된 예전 병명으로 원문을 찾지 않는다 (diagnosis_input.clean_diagnosis)
+            lambda: collect_passages(codes, age_months, clean_diagnosis(current.diagnosis_user_input), meds, allergies)
         )
 
     async def ask(self, prescription_id: int, guardian_id: int, request: ChatRequest) -> ChatResponse:

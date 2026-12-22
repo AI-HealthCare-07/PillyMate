@@ -444,6 +444,9 @@ def chat_context(
     current_child(current_child_info 결과)를 주면 아이 정보는 가이드 시점 값 대신 지금 값을 쓴다.
     past_prescriptions: 같은 아이의 지난 처방 요약 (챗봇 문제 목록 3번). 형식은 아래 PAST_PRESCRIPTION_FIELDS.
     주면 그대로 넣고, 없으면 칸을 만들지 않는다."""
+    # 함수 안에서 불러온다: 파일 위 import 줄은 #221이 바로 옆 줄을 고쳐 머지 충돌이 나서
+    from app.services.diagnosis_input import clean_diagnosis
+
     d = guide_content.get("detail") or {}
     meds = [
         {
@@ -470,8 +473,10 @@ def chat_context(
     child = d.get("child") or {}
     context = {
         "prescription_date": prescription.get("prescription_date"),
-        "diagnosis": d.get("diagnosis_label") or guide_content.get("title"),
+        # 병명을 모르면 None ('모름'·'없음'으로 저장된 예전 가이드도). 증상 버튼 값은 병을 짐작하는 데 쓰지 않는다
+        "diagnosis": clean_diagnosis(d.get("diagnosis_label") or guide_content.get("title")),
         "symptom_notes": d.get("symptom_notes"),
+        "symptoms": d.get("symptoms") or [],
         "child": _child_for_chat(child, current_child),
         "medications": meds or guide_content.get("howTo") or [],
         "as_needed": guide_content.get("asNeeded"),

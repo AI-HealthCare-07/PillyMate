@@ -93,8 +93,8 @@
       }
     },
     "diagnosis_label": {
-      "type": "string",
-      "description": "보호자가 입력한 병명 그대로 (prescription.diagnosis_user_input). LLM이 바꾸거나 추측하지 않는다 (NFR-SAFE-002)",
+      "type": ["string", "null"],
+      "description": "보호자가 입력한 병명 그대로 (prescription.diagnosis_user_input). 병명을 모르면 null ('모름'·'없음'은 병명으로 쓰지 않음). LLM이 바꾸거나 추측하지 않는다 (NFR-SAFE-002)",
       "x-filled-by": "server"
     },
     "disease_group": {
@@ -327,6 +327,17 @@
       ],
       "description": "보호자가 입력한 증상 그대로. 없으면 null. LLM이 만들지 않는다",
       "x-filled-by": "server"
+    },
+    "symptoms": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "보호자가 고른 증상 버튼 값 (diagnosis_input.SYMPTOM_CHOICES). 병을 짐작하는 데 쓰지 않는다. 예전 가이드에는 없음",
+      "x-filled-by": "server"
+    },
+    "life_scope": {
+      "enum": ["disease", "no_data", "symptom", "unknown"],
+      "description": "생활 안내 범위. disease: 질환 템플릿·질병관리청 병 문서, no_data: 병명은 있으나 맞는 자료 없음, symptom: 병명 없이 질병관리청 증상 문서(열·변비)만, unknown: 병명·확인한 기호 모두 없음. 예전 가이드에는 없음(화면이 diagnosis_label로 짐작)",
+      "x-filled-by": "rule"
     },
     "focus_points": {
       "type": "array",

@@ -21,6 +21,7 @@ from app.services.diagnosis_code_names import load_easy_names
 from app.services.guide.kdca_doc_map import (
     DIAGNOSIS_WORDS,
     FEVERLESS_DOCS,
+    SYMPTOM_DOCS,
     KdcaDoc,
     docs_for,
     docs_for_sns,
@@ -117,6 +118,7 @@ OTHER_DISEASE_WORDS = (
 )  # fmt: skip
 OTHER_DISEASE = re.compile("|".join(OTHER_DISEASE_WORDS))
 BY_NAME_STATUS = "질병관리청 원문 인용 (질병분류기호 없이 보호자가 적은 병명으로 찾음, 문장은 고치지 않음)"
+BY_SYMPTOM_STATUS = "질병관리청 증상 문서 원문 인용 (병명 없이 보호자가 고른 증상으로 찾음, 문장은 고치지 않음)"
 
 
 @cache
@@ -297,6 +299,32 @@ def kdca_home_care_template(
         if codes
         else docs_by_name(diagnosis, age_months // 12, allergy_hint, prefetched)
     )
+    return _template_from_docs(
+        docs,
+        age_months,
+        prefetched,
+        "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,
+    )
+
+
+def kdca_symptom_template(
+    symptoms: list[str] | None, age_months: int, prefetched: dict[str, dict] | None = None
+) -> dict | None:
+    """병명도 확인한 질병분류기호도 없는 처방: 보호자가 고른 증상 중 질병관리청 증상 문서가 있는 것(열·변비)만 원문을 인용한다.
+
+    증상으로 병을 짐작하지 않으므로 병별 문서(장염·감기 등)는 붙이지 않는다 (kdca_doc_map.SYMPTOM_DOCS). 쓸 문서가 없으면 None."""
+    sns = [SYMPTOM_DOCS[s] for s in symptoms or [] if s in SYMPTOM_DOCS]
+    if not sns:
+        return None
+    prefetched = load_prefetched() if prefetched is None else prefetched
+    docs = docs_for_sns(list(dict.fromkeys(sns)), age_months // 12)
+    return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS)
+
+
+def _template_from_docs(
+    docs: list[KdcaDoc], age_months: int, prefetched: dict[str, dict], review_status: str
+) -> dict | None:
+    """문서 목록 → 생활 안내 템플릿 (칸 순서대로, 문장은 고치지 않음). 쓸 문장이 없으면 None."""
     sections: dict[str, dict] = {}
     sources: dict[str, dict] = {}
     total = 0
@@ -321,7 +349,7 @@ def kdca_home_care_template(
         return None
     return {
         "template_id": "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources),
-        "review_status": "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,
+        "review_status": review_status,
         "sections": sorted(sections.values(), key=lambda s: SECTION_ORDER.index(s["key"])),
         "sources": sources,
     }

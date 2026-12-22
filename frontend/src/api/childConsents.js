@@ -40,7 +40,7 @@ const childPath = (childId) => `/children/${encodeURIComponent(childId)}`;
 /** 동의 상태와 기록 { state, records } — 주보호자만 */
 export const fetchChildConsents = (childId) => request(`${childPath(childId)}/consents`, { fallback: '동의 기록을 불러오지 못했어요.' });
 
-/** 건강정보 동의 철회 — 처방·가이드·복약 기록·직접 남긴 건강기록·투약의뢰서·알레르기·특이사항이 바로 지워져요. 새 동의 상태를 돌려받아요. */
+/** 건강정보 동의 철회 — 처방·가이드·복약 기록·직접 남긴 건강기록·집에서 먹이는 약·투약의뢰서·알레르기·특이사항이 바로 지워져요. 새 동의 상태를 돌려받아요. */
 export const withdrawHealthConsent = (childId) =>
   request(`${childPath(childId)}/consents/health/withdraw`, { method: 'POST', fallback: '동의를 철회하지 못했어요. 다시 시도해 주세요.' });
 

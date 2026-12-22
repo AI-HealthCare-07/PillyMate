@@ -59,7 +59,7 @@ from app.services.guide.allergy_label_rules import (
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
-from app.services.guide.kdca_home_care import kdca_home_care_template
+from app.services.guide.kdca_home_care import kdca_home_care_template, kdca_symptom_template
 from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
@@ -328,6 +328,8 @@ def build_context(
         },
         "diagnosis_label_from_guardian": prescription["diagnosis_user_input"],
         "symptom_notes": prescription.get("symptom_notes"),
+        # 보호자가 고른 증상 버튼 값. 병명이 없어도 증상으로 병을 짐작하지 않는다(프롬프트 규칙 그대로)
+        "symptoms_picked_by_guardian": prescription.get("symptoms") or [],
         "medications": meds,
         "home_care_candidates": items,
     }
@@ -1027,7 +1029,9 @@ def assemble(  # noqa: C901
     for mid, why in allergy_flags(child.get("allergies") or [], medications).items():
         rule_flags[mid] = "; ".join(r for r in (why, rule_flags.get(mid)) if r)
     age_m = child["age_months"]
-    symptoms = (prescription.get("symptom_notes") or "").strip()
+    # 증상 버튼 값 + 특이사항 글. 관리 포인트 순서·생성 근거에만 쓰고 병을 짐작하지 않는다
+    symptom_picks = list(prescription.get("symptoms") or [])
+    symptoms = ", ".join([*symptom_picks, *filter(None, [(prescription.get("symptom_notes") or "").strip()])])
     used: dict[str, set] = {}  # 출처 id → 어디에 쓰였는지
     review_count = 0
 
@@ -1289,7 +1293,8 @@ def assemble(  # noqa: C901
         },
         "diagnosis_label": prescription["diagnosis_user_input"],
         "disease_group": disease_group,
-        "symptom_notes": symptoms or None,
+        "symptom_notes": (prescription.get("symptom_notes") or "").strip() or None,
+        "symptoms": symptom_picks,
         "summary": llm.summary
         if llm
         else f"{age_text(age_m)} 아이의 오늘 처방 약 {len(medications)}가지와 집에서 챙길 것을 정리했어요.",
@@ -1428,10 +1433,23 @@ def generate(
         for g in (disease_groups or [disease_group])
         if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
     ]
+    # 생활 안내 범위 (화면 lifeScope): 병명·확인한 기호가 있는지, 그에 맞는 자료가 있는지 (2026-12-21)
+    has_diagnosis = bool(
+        (prescription.get("diagnosis_user_input") or "").strip() or prescription.get("diagnosis_extracted")
+    )
     if not active_groups:
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
-        tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
+        tpl = kdca_home_care_template(prescription, child["age_months"])
+        if tpl is None and not has_diagnosis:
+            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·변비)만. 증상으로 병을 짐작하지 않는다
+            tpl = kdca_symptom_template(prescription.get("symptoms"), child["age_months"])
+        if has_diagnosis:
+            life_scope = "disease" if tpl else "no_data"
+        else:
+            life_scope = "symptom" if tpl else "unknown"
+        tpl = tpl or {"template_id": "none", "sections": []}
     else:
+        life_scope = "disease"
         disease_group = active_groups[0]
         tpl = merge_home_care_templates(active_groups, prescription)
         for name in addons:
@@ -1454,7 +1472,7 @@ def generate(
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
         if str(tpl.get("template_id") or "").startswith("KDCA-"):
             tpl = {"template_id": "none", "sections": []}
-    return assemble(
+    guide = assemble(
         child,
         prescription,
         medications,
@@ -1466,3 +1484,7 @@ def generate(
         llm_label,
         disease_groups=active_groups or None,
     )
+    # disease: 질환 템플릿·질병관리청 병 문서 / no_data: 병명은 있으나 맞는 자료 없음 / symptom: 병명 없이 증상 문서만 /
+    # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용을 뺐어도 범위는 그대로 둔다(다시 만들면 채워짐)
+    guide["life_scope"] = life_scope
+    return guide

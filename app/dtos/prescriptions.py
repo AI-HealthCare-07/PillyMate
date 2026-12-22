@@ -10,7 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.dtos.base import BaseSerializerModel
 from app.dtos.diagnosis_codes import DiagnosisCodeResponse
@@ -62,7 +62,27 @@ class PrescriptionConfirmRequest(BaseModel):
         "기호가 있는 처방은 true나 false 중 하나를 꼭 보내야 하고, 비우면 422. 기호가 없는 처방은 비워도 되고 false로 저장한다.",
     )
     symptom_notes: str | None = None
+    symptoms: list[str] | None = Field(
+        None,
+        description="증상 버튼 값 목록. 비우면(null) 등록 때 값을 그대로 두고, []이면 지운다. 버튼에 없는 값은 버린다.",
+    )
     medications: list[MedicationConfirmItem] = Field(default_factory=list)
+
+
+class DiagnosisUpdateRequest(BaseModel):
+    """가이드를 만든 뒤 병명·증상 고치기 (주보호자). 약·복용 일정·알림은 바꾸지 않는다.
+
+    diagnosis_user_input: 꼭 보낸다. null·빈칸·'모름'·'잘 모르겠어요'면 병명 모름(NULL)으로 저장한다.
+      키가 없으면 400('필수 항목'), 모르는 키가 있으면 422 — 'diagnosis'처럼 잘못 쓴 요청이 기존 병명을 NULL로 지우지 않게.
+    diagnosis_codes_checked: 처방전 질병분류기호가 맞는지 다시 고른 답. 기호가 없는 처방은 무시하고, 비우면 지금 값을 그대로 둔다.
+    symptoms: 증상 버튼 값. 비우면(null) 지금 값을 그대로 두고, []이면 지운다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    diagnosis_user_input: Annotated[str | None, Field(max_length=200)]
+    diagnosis_codes_checked: bool | None = None
+    symptoms: list[str] | None = None
 
 
 class EfficacyResponse(BaseSerializerModel):
@@ -109,6 +129,7 @@ class PrescriptionDetailResponse(BaseSerializerModel):
     diagnosis_codes_checked: bool  # 보호자가 기호가 맞다고 확인했는지 (확정 요청 값)
     diagnosis_user_input: str | None
     symptom_notes: str | None
+    symptoms: list[str] = []  # 보호자가 고른 증상 버튼 값 (diagnosis_input.SYMPTOM_CHOICES 순서)
     image_url: str | None
     has_guide: bool
     created_at: datetime
@@ -120,3 +141,11 @@ class GuideResponse(BaseSerializerModel):
     prescription_id: int
     created_at: datetime
     guide_content: dict[str, Any]
+
+
+class DiagnosisUpdateResponse(BaseSerializerModel):
+    """병명·증상 고치기 응답. 가이드가 있었으면 새 병명으로 다시 만든 가이드(guide_content.status가 'fallback'이면
+    LLM이 실패해 기본 가이드로 저장된 것), 아직 가이드가 없으면 null."""
+
+    prescription: PrescriptionDetailResponse
+    guide: GuideResponse | None
