@@ -142,6 +142,14 @@ class TestMedicationInteractions(TestCase):
         assert [m.name for m in result.unchecked] == ["아무도모르는약물"]
         assert result.checked_count == 1
 
+    async def test_unknown_medicine_is_not_reported_without_other_prescription(self) -> None:
+        _, child_id, child = await self._child("dur-unknown-one@example.com")
+        await rx(child_id, "소아과", [("세토펜현탁액", SETOPEN), ("아무도모르는약물", None)])
+
+        result = await check_child_interactions(child, TODAY)
+
+        assert result.unchecked == []  # 처방이 하나뿐이면 비교할 약이 없다
+
     async def test_api_owner_and_caregiver_can_read_stranger_gets_404(self) -> None:
         owner, child_id, _ = await self._child("dur-owner@example.com")
         helper = await login("dur-helper@example.com")

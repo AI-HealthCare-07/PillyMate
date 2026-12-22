@@ -42,6 +42,7 @@ function bodyOf(x) {
 /**
  * 홈: 지금 먹는 처방끼리 같은 성분·DUR 병용금기·효능군 중복을 알려요.
  * 서로 다른 병원·처방의 약과 집에서 먹이는 약끼리 봐요(같은 처방 안은 처방할 때 확인해요). 확인할 것이 없으면 아무것도 보이지 않아요.
+ * 확인하지 못한 약이 있으면 찾은 조합이 없어도 '문제없음'과 구별되게 카드를 보여요.
  * refreshKey가 바뀌면(처방이 늘거나 줄면) 다시 물어봐요.
  */
 export function MedicationInteractions({ childId, refreshKey }) {
@@ -61,7 +62,7 @@ export function MedicationInteractions({ childId, refreshKey }) {
   const findings = groupFindings(result.interactions ?? []);
   const unchecked = result.unchecked ?? [];
   const durMissed = result.dur_checked === false && result.checked_count > 1;
-  if (!findings.length && !durMissed) return null;
+  if (!findings.length && !durMissed && !unchecked.length) return null;
 
   const taboo = findings.some((x) => x.kind === 'dur_taboo');
   return (
@@ -83,7 +84,7 @@ export function MedicationInteractions({ childId, refreshKey }) {
               <span className="text-14 text-ink">{bodyOf(x)}</span>
               {x.reasons.length > 0 && <span className="text-13 text-muted">식약처 금기 사유: {x.reasons.join(' / ')}</span>}
               {x.conditions.length > 0 && (
-                <span className="text-13 text-muted">이런 경우에 해당해요: {x.conditions.join(' / ')}</span>
+                <span className="text-13 text-muted">조건: {x.conditions.join(' / ')}. 적힌 조건에 해당하는지 의사나 약사에게 확인해 주세요.</span>
               )}
             </li>
           ))}
@@ -96,7 +97,12 @@ export function MedicationInteractions({ childId, refreshKey }) {
         </p>
       )}
       {unchecked.length > 0 && (
-        <p className="text-13 text-muted">어떤 약인지 정하지 못해 확인하지 못한 약: {unchecked.map((m) => m.name).join(', ')}</p>
+        <p className="flex items-start gap-2 text-14">
+          <Info size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
+          <span>
+            어떤 약인지 정하지 못해 확인하지 못한 약이 있어요: {unchecked.map(medLabel).join(', ')}. 문제가 없다는 뜻이 아니니, 다른 약과 함께 먹여도 되는지 약사에게 확인해 주세요.
+          </span>
+        </p>
       )}
       <p className="text-12 text-muted">식약처 의약품안전사용서비스(DUR) 정보를 바탕으로 한 안내예요. 약을 끊거나 바꾸기 전에 의사·약사와 상의해 주세요.</p>
     </section>

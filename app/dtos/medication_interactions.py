@@ -28,6 +28,7 @@ class MedicationInteraction(BaseModel):
 
 class MedicationInteractionsResponse(BaseModel):
     interactions: list[MedicationInteraction]
-    unchecked: list[InteractionMedication]  # 어떤 약인지 정하지 못해 확인하지 못한 약 ('문제없음'이 아니다)
+    # 어떤 약인지 정하지 못해 확인하지 못한 약 ('문제없음'이 아니다). 비교할 다른 처방·집 약이 없으면 []
+    unchecked: list[InteractionMedication]
     dur_checked: bool  # 식약처 DUR 확인을 마쳤는지. false면 같은 성분만 확인한 결과다
     checked_count: int  # 확인한 약 수

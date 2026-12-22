@@ -926,7 +926,7 @@ image: (파일, jpg·png, 10MB 이하)
 | --- | --- |
 | `kind` | `dur_taboo` 식약처 DUR 병용금기 / `same_ingredient` 두 처방에 같은 성분(`ingredients`) / `efficacy_duplicate` DUR 효능군(`effect_name`)이 같음. 같은 성분이면 효능군 중복은 따로 주지 않습니다 |
 | `reason`·`condition` | DUR 원문 금기 사유·조건. `condition`이 있으면 앱이 판단하지 못한 조건(시간·용량·질환)입니다 |
-| `unchecked` | 어떤 약인지 정하지 못해 확인하지 못한 약. '문제없음'이 아닙니다 |
+| `unchecked` | 어떤 약인지 정하지 못해 확인하지 못한 약. '문제없음'이 아닙니다. 비교할 다른 처방·집 약이 없으면 `[]` |
 | `dur_checked` | 식약처 DUR API 확인을 마쳤는지. `false`면 같은 성분만 확인한 결과입니다 |
 
 - 대상: 확정한 처방 중 오늘이 복용 기간(복약 알림과 같은 기간) 안인 처방. 필요할 때 먹는 약도 넣습니다.

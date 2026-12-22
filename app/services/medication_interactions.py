@@ -6,6 +6,7 @@
 - 서로 다른 처방의 약끼리만 본다. 같은 처방 안 약끼리는 처방할 때 확인하고, 가이드가 따로 본다(combination_notice).
 - 약 → 허가 품목: 가이드 DUR과 같은 규칙(dur_combination.permit_items: 고른 품목 → 보험코드 → 이름).
   성분이 정해지지 않은 약(이름만으로 후보가 갈림 등)은 확인하지 못한 약(unchecked)으로 돌려준다. '문제없음'으로 보지 않는다.
+  비교할 다른 처방·집 약이 없으면 확인할 것도 없으므로 unchecked를 비운다.
 - 같은 성분: 허가 성분 집합이 하나라도 겹치면 (복합 감기약 + 해열제의 아세트아미노펜 등).
 - DUR 병용금기: 식약처 DUR API(dur_api). 조건(REMARK)은 가이드와 같은 규칙(dur_combination.rule_verdict)으로 본다.
   아이 나이에 해당하지 않는 조건은 빼고, 위급상황 제외 조건(응급약)은 보호자 안내를 만들지 않고 로그만 남긴다.
@@ -153,13 +154,16 @@ async def check_child_interactions(child: Child, today: date | None = None) -> M
     today = today or datetime.now(tz=config.TIMEZONE).date()
     meds: list[_Med] = []
     unchecked: list[InteractionMedication] = []
-    for ref, group, info in await _current_medicines(child, today):
+    current = await _current_medicines(child, today)
+    for ref, group, info in current:
         med = _identify(ref, group, info)
         if med is None:
             unchecked.append(ref)
         else:
             meds.append(med)
 
+    if len({group for _ref, group, _info in current}) < 2:  # 처방 하나(또는 집 약 하나)뿐이면 비교할 약이 없다
+        unchecked = []
     groups = {m.group for m in meds}
     pairs = [(a, b) for i, a in enumerate(meds) for b in meds[i + 1 :] if a.group != b.group]
     infos = await run_in_threadpool(_fetch_dur, {m.item_seq for m in meds}) if pairs and len(groups) > 1 else {}
