@@ -18,6 +18,7 @@ import {
   CAMERA_ACCEPT_ATTRIBUTE,
   imageFileProblem,
   isPdfFile,
+  PDF_MASK,
   registerPrescription,
 } from '../api/prescriptionRegistration.js';
 
@@ -32,6 +33,7 @@ const sourceLabel = (value) => SOURCE_TYPES.find((t) => t.value === value)?.labe
  * 찍기 전 가리기 안내 (REQ-REC-001, NFR-SEC-007). 처방전에는 이름·주민등록번호, 약봉투에는 이름이 적혀 있어요.
  * 가려도 읽기는 그대로예요: 이름·주민등록번호는 약을 읽는 데 쓰지 않아요.
  * 보관 기간은 app/services/prescription_image.py와 같아요(확정하면 바로 삭제, 확정하지 않으면 7일 뒤 삭제).
+ * PDF는 손으로 가릴 수 없어서 따로 안내해요 (#226 리뷰).
  */
 const maskTarget = (value) => (value === 'PILL_BAG' ? '아이 이름을' : '아이 이름과 주민등록번호를');
 const MASK_KEEP = '약 이름·용량·날짜는 가리지 마세요.';
@@ -165,6 +167,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             <div className="flex min-w-0 flex-col gap-1">
               <p className="text-15 font-semibold text-ink">찍기 전에 {maskTarget(sourceType)} 가려 주세요</p>
               <p className="text-14 text-ink">손이나 종이로 가리면 돼요. {MASK_KEEP}</p>
+              <p className="text-14 text-ink">{PDF_MASK}</p>
               <p className="text-13 text-muted">{PHOTO_RETENTION}</p>
             </div>
           </div>
@@ -191,6 +194,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
                   {file ? `${(file.size / 1024 / 1024).toFixed(2)}MB` : 'JPG, PNG, PDF · 최대 10MB'}
                   {isPdf && ' · PDF는 첫 장만 읽어요.'}
                 </p>
+                {isPdf && <p role="note" className="text-13 font-medium text-ink">{PDF_MASK}</p>}
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
                 <SmallButton icon={Camera} onClick={() => cameraInput.current?.click()}>사진 찍기</SmallButton>

@@ -23,6 +23,9 @@ export function isPdfFile(file) {
   return file?.type === PDF_TYPE;
 }
 
+// PDF는 손으로 가릴 수 없어서 따로 안내해요 (#226 리뷰). 처방 올리기와 약봉투 더하기가 같이 써요.
+export const PDF_MASK = 'PDF는 손으로 가릴 수 없어요. 이름을 가린 PDF만 올려 주세요. 가리기 어려우면 화면을 캡처해 가린 뒤 사진으로 올려 주세요.';
+
 /** 고른 파일이 서버 규칙에 맞는지 봐요. 맞으면 '', 아니면 보여 줄 문구. */
 export function imageFileProblem(file) {
   if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) return 'JPG, PNG 사진이나 PDF만 올릴 수 있어요.';
