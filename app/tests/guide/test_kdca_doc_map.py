@@ -5,7 +5,15 @@ import json
 import pytest
 
 from app.services.diagnosis_code_names import inherit_blocked, load_no_inherit_codes
-from app.services.guide.kdca_doc_map import MAP_PATH, doc_for_sn, docs_for, docs_for_sns, load_map, reviewed_none
+from app.services.guide.kdca_doc_map import (
+    MAP_PATH,
+    doc_for_sn,
+    docs_for,
+    docs_for_sns,
+    focus_of,
+    load_map,
+    reviewed_none,
+)
 
 
 def sns(codes, age=9, allergy=False):
@@ -34,7 +42,9 @@ def test_each_document_has_one_focus():
     focus_by_sn: dict[int, set[str]] = {}
     for e in load_map().values():
         for d in e["docs"]:
-            focus_by_sn.setdefault(d["sn"], set()).add(json.dumps(e.get("focus"), sort_keys=True, ensure_ascii=False))
+            focus_by_sn.setdefault(d["sn"], set()).add(
+                json.dumps(focus_of(e, d["sn"]), sort_keys=True, ensure_ascii=False)
+            )
     assert {sn: f for sn, f in focus_by_sn.items() if len(f) > 1} == {}
 
 

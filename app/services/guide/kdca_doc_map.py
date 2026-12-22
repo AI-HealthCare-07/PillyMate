@@ -11,10 +11,12 @@ match 값
 
 when 조건
 - max_age_years: 아이 나이(만)가 이 값 이하일 때만
+- min_age_years: 아이 나이(만)가 이 값 이상일 때만 (청소년에게만 맞는 문서, 만 13세부터)
 - allergy_hint: True면 알레르기 단서(세부 코드·보호자 입력 병명)가 있을 때만, False면 없을 때만
 
 focus (broader 문서에서 그 병 문장만 고를 때, 없어도 됨)
 - include: 이 말 중 하나가 든 문장만 / exclude: 이 말이 든 문장은 빼기 (예: 수두와 대상포진 문서에서 수두만)
+- 문서마다 다르게 고르려면 docs[] 안에 focus를 둔다. 그 문서에는 줄의 focus 대신 이것만 쓴다 (두통 문서 + 카페인 문서)
 - sections: 생활 안내 절 말고도 쓸 절 (예: 본문이 '개요' 한 절뿐인 「대변 이상」). 분류는 '집에서 돌보기'
 
 상속: 처방 코드에 자기 줄이 없으면 가장 가까운 위 코드 줄을 쓴다 (H109 → H10, K5900 → K590).
@@ -68,6 +70,8 @@ def _when_ok(when: dict | None, age_years: int | None, allergy_hint: bool) -> bo
         return True
     if "max_age_years" in when and (age_years is None or age_years > when["max_age_years"]):
         return False
+    if "min_age_years" in when and (age_years is None or age_years < when["min_age_years"]):
+        return False
     return not ("allergy_hint" in when and bool(when["allergy_hint"]) != allergy_hint)
 
 
@@ -96,8 +100,14 @@ def docs_for(
     return out
 
 
+def focus_of(entry: dict, sn: int) -> dict:
+    """이 줄에서 그 문서에 거는 focus. 문서 칸(docs[].focus)에 있으면 그것, 없으면 줄의 focus."""
+    doc = next((d for d in entry["docs"] if d["sn"] == sn), {})
+    return doc.get("focus") or entry.get("focus") or {}
+
+
 def _kdca_doc(entry: dict, sn: int) -> KdcaDoc:
-    focus = entry.get("focus") or {}
+    focus = focus_of(entry, sn)
     return KdcaDoc(
         code=entry["code"],
         sn=sn,
@@ -195,10 +205,19 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_dis
     if not text:
         return []
     found: list[int] = []
+    titles: dict[int, str] = {}
     for sn, raw in prefetched.items():
         title = re.sub(r"\(.*?\)", "", raw.get("title") or "").replace(" ", "")
         if len(title) >= 2 and title in text:
-            found.append(int(sn))
+            titles[int(sn)] = title
+    # 더 긴 병명 안에만 든 제목은 다른 병이다 ('편두통' 글이 「편두통」과 「두통」 둘 다 찾지 않게)
+    for sn, title in titles.items():
+        rest = text
+        for longer in titles.values():
+            if title != longer and title in longer:
+                rest = rest.replace(longer, "|")
+        if title in rest:
+            found.append(sn)
     for word, sn in sorted(DIAGNOSIS_WORDS.items(), key=lambda kv: -len(kv[0])):
         fever_disease = any(s not in FEVERLESS_DOCS for s in found)
         if word.replace(" ", "") in text and sn not in found and (word != "열" or not (fever_disease or other_disease)):

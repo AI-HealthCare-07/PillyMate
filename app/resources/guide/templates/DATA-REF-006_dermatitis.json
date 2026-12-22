@@ -70,6 +70,24 @@
           "source": "PILLYMATE_RULE",
           "needs_review": false,
           "source_check": "internal"
+        },
+        {
+          "id": "derm.teen.cosmetics_share",
+          "text": "화장품은 친구와 함께 쓰지 마세요. 세균에 감염될 위험이 있어요.",
+          "source": "KDCA_COSMETICS",
+          "needs_review": false,
+          "min_months": 156,
+          "max_months": 227,
+          "source_check": "verified"
+        },
+        {
+          "id": "derm.teen.cosmetics_stop",
+          "text": "화장한 뒤 피부가 빨개지거나 붓거나 가려우면 바로 그만 쓰고 진료를 받으세요.",
+          "source": "KDCA_COSMETICS",
+          "needs_review": false,
+          "min_months": 156,
+          "max_months": 227,
+          "source_check": "verified"
         }
       ]
     },
@@ -126,6 +144,10 @@
     "TODO_SOURCE": {
       "title": "출처 확보 필요 - 출처를 찾기 전에는 가이드에 넣지 않음",
       "url": null
+    },
+    "KDCA_COSMETICS": {
+      "title": "질병관리청 국가건강정보포털 「청소년의 안전한 화장품 사용」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6622"
     }
   },
   "notes": "접촉피부염(L23)은 '원인 물질 피하기' 문장이 필요하지만 출처 확보 전. 실내 습도 수치(45~55%)는 월령·수면 환경에 따라 다르다는 단서가 있어 문장에 숫자를 넣지 않음.",
