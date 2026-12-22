@@ -39,6 +39,7 @@
 - [PillyMate_ERD_v1.2.md](specifications/PillyMate_ERD_v1.2.md) — **최신** ERD 설계서 v1.2 (12/4 main 코드, 마이그레이션 5~8번 반영)
 - [PillyMate_ERD_v1.1.md](specifications/PillyMate_ERD_v1.1.md) — 1차 MVP ERD 설계서 v1.1 (보관용)
 - [API_명세서_반영_예정사항_2026-12-02.md](specifications/API_명세서_반영_예정사항_2026-12-02.md) — 개발 완료 후 API 명세서에 일괄 반영할 내용
+- [PillyMate_요구사항_정의서_최종_2026-12-17.md](specifications/PillyMate_요구사항_정의서_최종_2026-12-17.md) — 최종 요구사항 정의서 v2.0 (main #259 기준)과 12-04 개선사항 처리 결과
 - [PillyMate_요구사항_정의서_1차_MVP_구현기준_2026-12-04.md](specifications/PillyMate_요구사항_정의서_1차_MVP_구현기준_2026-12-04.md) — 요구사항 정의서 v1.4를 1차 MVP 실제 구현 기준으로 다시 쓴 정의서
 - [프론트_백엔드_연결_점검_2026-12-18.md](specifications/프론트_백엔드_연결_점검_2026-12-18.md) — 화면이 부르는 API와 서버·DB가 어디까지 연결됐는지, 빠진 것과 안 쓰는 것
 
