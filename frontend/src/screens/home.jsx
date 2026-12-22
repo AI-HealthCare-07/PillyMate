@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, Check, Clock, ScanLine, UserPlus, Users, FileText, ChevronRight } from 'lucide-react';
+import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, Check, CircleCheck, Clock, ScanLine, UserPlus, Users, FileText, ChevronRight } from 'lucide-react';
 import { DuplicatePrescriptionModal } from '../components/home/DuplicatePrescriptionModal.jsx';
 import { UncheckedPrescriptionPopup } from '../components/home/UncheckedPrescriptionPopup.jsx';
 import { AppShell } from '../components/ui/layout.jsx';
@@ -12,10 +12,13 @@ import { DayDoseNotices, byCourse, getDayDoseNotices } from './doseSlots.jsx';
 import { isTopical } from '../api/prescriptionConfirm.js';
 import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
 import { givenSummary } from '../components/rx/givenSummary.js';
+import { careVerb } from '../components/rx/careVerb.js';
 import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { GenderMark, avatarTone } from '../components/child/gender.jsx';
 import { SurveyCard } from '../components/home/SurveyCard.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
+import { MedicationInteractions } from '../components/home/MedicationInteractions.jsx';
+import { HomeMedications } from '../components/home/HomeMedications.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
@@ -25,6 +28,7 @@ export function HomeScreen({ go, onTab }) {
   const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
   const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = useRecords();
   const navigate = useNavigate();
+  const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
@@ -139,6 +143,14 @@ export function HomeScreen({ go, onTab }) {
             </section>
           )}
 
+          {/* 함께 먹는 약 확인 — 다른 처방끼리 같은 성분·식약처 DUR 병용금기·효능군 중복. 없으면 보이지 않아요 */}
+          {serverLoaded && (
+            <MedicationInteractions
+              childId={childId}
+              refreshKey={`${today}|${homeMedsVersion}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`}
+            />
+          )}
+
           {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요 */}
           {serverLoaded && (
             <AsNeededLog
@@ -149,6 +161,11 @@ export function HomeScreen({ go, onTab }) {
               now={now}
               fallbackText={careGuide?.asNeeded}
             />
+          )}
+
+          {/* 집에서 함께 먹이는 약 — 처방전 없이 먹이는 약을 적으면 함께 먹는 약 확인에 들어가요 */}
+          {serverLoaded && (
+            <HomeMedications childId={childId} today={today} onChange={() => setHomeMedsVersion((n) => n + 1)} />
           )}
 
           {/* 보호자 설문 — 처방을 올려 본 뒤에만, 약 카드 아래에 작게 보여요. 닫으면 이 기기에서는 다시 안 나와요. */}
@@ -295,21 +312,28 @@ function GivenLine({ doses }) {
   const text = givenSummary(
     doses.filter((d) => d.given).map((d) => ({ at: d.checkedAt, who: d.checkedByLabel })),
     doses.length,
+    { done: careVerb(doses.filter((d) => d.given)).done },
   );
   if (!text) return null;
   return <p className="text-13 text-muted">{text}</p>;
 }
 
-/** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양. 먹인 사람·시각은 묶음 아래 한 줄(GivenLine)로 */
-function CardMedRows({ doses, dim }) {
+/** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양. 먹인 사람·시각은 묶음 아래 한 줄(GivenLine)로.
+ * 끝낸 약은 이름을 지우지 않고(취소선 없음) 앞 아이콘을 초록 체크로, '완료' 배지를 붙여 구분해요. */
+function CardMedRows({ doses }) {
   return (
     <>
-    <ul className={`flex flex-col gap-2 ${dim ? 'opacity-60' : ''}`}>
+    <ul className="flex flex-col gap-2">
       {doses.map((d) => (
         <li key={d.key} className="flex items-start gap-2">
-          <Pill size={16} className="mt-[3px] shrink-0 text-muted" aria-hidden />
+          {d.given ? (
+            <CircleCheck size={16} strokeWidth={2.5} className="mt-[3px] shrink-0 text-ok" aria-hidden />
+          ) : (
+            <Pill size={16} className="mt-[3px] shrink-0 text-muted" aria-hidden />
+          )}
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
-            <span className={`break-words text-15 font-medium ${d.given ? 'line-through' : ''}`}>{d.name}</span>
+            <span className="break-words text-15 font-medium">{d.name}</span>
+            {d.given && <span className="rounded-pill bg-brand-soft px-1.5 text-12 font-semibold text-brand">완료</span>}
             {isTopical(d) && <span className="rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">바르는 약</span>}
             <EfficacyBadge med={d} />
           </span>
@@ -326,20 +350,22 @@ function CardMedRows({ doses, dim }) {
 function CardMedBox({ g, toggleSlot, saving }) {
   const courses = byCourse(g.doses);
   const box = 'rounded-xl border border-line bg-paper px-4 py-3 text-ink';
+  // 다 끝낸 처방은 은은한 세이지 배경으로 (흐리게 하지 않아 이름·약효를 그대로 읽을 수 있어요)
+  const doneBox = 'rounded-xl border border-brand/20 bg-brand-soft/60 px-4 py-3 text-ink';
   if (courses.length === 1) {
-    return <div className={`flex flex-col gap-2 ${box}`}><CardMedRows doses={g.doses} /></div>;
+    return <div className={`flex flex-col gap-2 ${g.done ? doneBox : box}`}><CardMedRows doses={g.doses} /></div>;
   }
   return (
     <div className="flex flex-col gap-2.5">
       {courses.map((c) => (
-        <div key={c.course.id} className={`flex flex-col gap-2 ${box}`}>
+        <div key={c.course.id} className={`flex flex-col gap-2 ${c.done ? doneBox : box}`}>
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 break-words text-12 font-semibold text-muted">
               {courseName(c.course)}
             </span>
             <button
               type="button"
-              aria-label={`${courseName(c.course)} 처방 ${c.done ? '체크 취소' : '먹였어요'}`}
+              aria-label={`${courseName(c.course)} 처방 ${c.done ? '체크 취소' : careVerb(c.doses).done}`}
               disabled={saving}
               aria-pressed={c.done}
               onClick={() => toggleSlot({ doses: c.done ? c.doses : c.doses.filter((d) => !d.given), done: c.done })}
@@ -351,7 +377,7 @@ function CardMedBox({ g, toggleSlot, saving }) {
               </span>
             </button>
           </div>
-          <CardMedRows doses={c.doses} dim={c.done} />
+          <CardMedRows doses={c.doses} />
         </div>
       ))}
     </div>
@@ -370,13 +396,14 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
   const i = slots.indexOf(g);
   const after = [...slots.slice(i + 1), ...slots.slice(0, i)].find((x) => !x.done && x !== g);
   const afterHm = after && earliestSlotTime(after, alarmTimeOf);
+  const verb = careVerb(g.doses);
   return (
     <article className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-5 text-ink shadow-lift">
       {g.done ? (
         <>
           <div className="flex items-center gap-2">
             <span className="flex size-9 items-center justify-center rounded-full bg-ok text-on-brand"><Check size={20} strokeWidth={3} aria-hidden /></span>
-            <h3 className="text-20 font-bold">{g.slot} 약 다 먹였어요</h3>
+            <h3 className="text-20 font-bold">{g.slot} 약 다 {verb.done}</h3>
           </div>
           <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
           <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: g.doses, done: true })}
@@ -391,7 +418,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             {after && <span className="text-12 text-muted">다음 · {after.slot}{afterHm ? ` ${hhmm(afterHm)}` : ''}</span>}
           </div>
           <h3 className="text-[22px] font-extrabold leading-tight tracking-[-0.02em]">
-            {now ? `${g.slot} 약 먹일 시간이에요` : late ? `${g.slot} 약, 먹였나요?` : `${g.slot} 약`}
+            {now ? `${g.slot} 약 ${verb.time}` : late ? `${g.slot} 약, ${verb.ask}` : `${g.slot} 약`}
           </h3>
           {source && <p className="-mb-1 break-words text-12 font-semibold text-muted">{source}</p>}
           <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
@@ -399,7 +426,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             className={`mt-auto flex min-h-12 items-center justify-center gap-1.5 rounded-xl text-16 font-bold ${
               now || late ? 'bg-brand text-on-brand' : 'text-brand ring-1 ring-inset ring-line'}`}>
             <Check size={18} strokeWidth={3} aria-hidden />
-            {!now && !late ? (multi ? '미리 다 먹였어요' : '미리 먹였어요') : multi ? '다 먹였어요' : '먹였어요'}
+            {!now && !late ? `미리 ${multi ? '다 ' : ''}${verb.done}` : `${multi ? '다 ' : ''}${verb.done}`}
           </button>
         </>
       )}
@@ -413,7 +440,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
   const doneCount = slots.filter((x) => x.done).length;
   const items = slots.map((x) => {
     const Icon = SLOT_ICON[x.slot] ?? Clock;
-    const sub = x.done ? '✓ 먹였어요' : x.slot === nextSlot ? '지금' : missed.includes(x.slot) ? '체크 전' : hhmm(earliestSlotTime(x, alarmTimeOf));
+    const sub = x.done ? `✓ ${careVerb(x.doses).done}` : x.slot === nextSlot ? '지금' : missed.includes(x.slot) ? '체크 전' : hhmm(earliestSlotTime(x, alarmTimeOf));
     // 지금 먹일 때인 탭은 골랐을 때 진한 녹색으로 강조해요(아래 카드의 '먹였어요' 버튼과 같은 색).
     const strong = x.slot === nextSlot && !x.done;
     return {
@@ -447,7 +474,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
       renderHeading={() => (
         <p className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
           <span role="heading" aria-level={2} className="whitespace-nowrap text-18 font-bold text-brand">오늘 먹을 약</span>
-          <span className="whitespace-nowrap text-13 font-semibold text-muted">{doneCount} / {n} 먹였어요</span>
+          <span className="whitespace-nowrap text-13 font-semibold text-muted">{doneCount} / {n} 완료</span>
         </p>
       )}
     />

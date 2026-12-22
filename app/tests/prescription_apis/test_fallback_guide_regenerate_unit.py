@@ -16,6 +16,7 @@ from app.services import prescriptions as ps
 class FakeRepo:
     def __init__(self, guide: Any = None) -> None:
         self.guide = guide
+        self.prescription: Any = None  # _service가 채운다 (저장 직전 병명 비교용 잠금 읽기)
         self.created = 0
         self.updated = 0
 
@@ -24,6 +25,9 @@ class FakeRepo:
 
     async def get_guide_for_update(self, pid: int) -> Any:
         return self.guide
+
+    async def lock_prescription(self, pid: int) -> Any:
+        return self.prescription
 
     async def get_medications(self, pid: int) -> list:
         return []
@@ -45,7 +49,10 @@ class FakeRepo:
 def _service(repo: FakeRepo, status: PrescriptionStatus) -> tuple[ps.PrescriptionService, Any]:
     svc = ps.PrescriptionService.__new__(ps.PrescriptionService)
     svc.repo = repo
-    p = SimpleNamespace(id=1, status=status, child=None)
+    p = SimpleNamespace(
+        id=1, status=status, child=None, diagnosis_user_input="감기", diagnosis_codes_checked=False, symptoms=None
+    )
+    repo.prescription = p
 
     async def _get(pid: int, gid: int) -> Any:
         return p

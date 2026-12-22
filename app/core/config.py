@@ -92,10 +92,13 @@ class Config(BaseSettings):
     MFDS_PERMIT_URL: str = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08"
     # DUR: 연령금기·효능군중복·병용금기 (2차)
     MFDS_DUR_URL: str = "https://apis.data.go.kr/1471000/DURPrdlstInfoService03"
-    # 식약처 DUR 병용금기 표 (app/services/guide/dur_combination.py, scripts/build_dur_combination.py로 만든다).
-    # 기본 꺼짐. 켜는 기준(라이선스·문구 원문 대조·약품 식별·회귀 확인 등)은 팀이 정한 뒤 켠다
-    # (docs/troubleshooting.md '남아 있는 문제'의 #173 항목). 켜도 표가 없거나 깨지면 기존 판단만 쓴다.
+    # 가이드의 식약처 DUR 병용금기 확인 (app/services/guide/dur_combination.py).
+    # 기본 꺼짐. 켜는 기준(문구 원문 대조·약품 식별·회귀 확인 등)은 팀이 정한 뒤 켠다
+    # (docs/troubleshooting.md '남아 있는 문제'의 #173 항목).
+    # 출처: api(기본) = 식약처 DUR 품목정보 API(이용허락범위 제한 없음, MFDS_API_KEY) / table = 로컬 CSV 표
+    # (공공누리 제2유형·상업적 이용금지라 Git·이미지에 넣지 않음). 켜도 API가 실패하거나 표가 없·깨지면 기존 판단만 쓴다.
     DUR_COMBINATION_ENABLED: bool = False
+    DUR_COMBINATION_SOURCE: str = "api"
     DUR_COMBINATION_PATH: str = os.path.join(Path(__file__).resolve().parent.parent, "data", "dur_combination.json.gz")
     # 의약품개요정보(e약은요): 일반의약품 쉬운 말 설명. 활용신청한 키가 MFDS_API_KEY와 다르면 여기에 (Decoding 키)
     DATA_GO_KR_KEY: str = ""
