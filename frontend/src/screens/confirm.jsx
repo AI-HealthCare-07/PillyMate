@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
-import { AlertTriangle, Camera, ChevronLeft, Eye } from 'lucide-react';
+import { AlertTriangle, Camera, ChevronLeft, Eye, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button, SmallButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
-import { Panel, SelectChip } from '../components/ui/misc.jsx';
+import { Panel, SelectChip, SlowOnly } from '../components/ui/misc.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
@@ -65,12 +65,26 @@ function NoOriginalPhoto({ text }) {
   );
 }
 
-/** 원본 사진 모달 — 업로드한 사진이 있을 때만 열어요 */
+/**
+ * 원본 사진 모달 — 업로드한 사진이 있을 때만 열어요.
+ * 작은 글자를 읽을 수 있게 창 폭에 맞춰 크게 보여 주고(세로는 스크롤), '더 크게'를 누르면 2배로 키워 가로로도 움직여요.
+ */
 function OriginalModal({ open, onClose, previewUrl, head, words, noPhotoText }) {
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => { if (open) setZoomed(false); }, [open]);
   return (
-    <Modal open={open} onClose={onClose} title={`${words.name} 원본`} description={`${head.hospital}, ${head.date}`}>
-      <div className="flex flex-col gap-3 bg-paper p-4">
-        {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[70vh] w-full rounded-md object-contain" /> : <NoOriginalPhoto text={noPhotoText} />}
+    <Modal open={open} onClose={onClose} title={`${words.name} 원본`} description={`${head.hospital}, ${head.date}`} className="sm:!max-w-[min(1100px,94vw)]">
+      <div className="flex flex-col gap-3 bg-paper p-3 sm:p-4">
+        {previewUrl ? (
+          <>
+            <div className="sticky top-3 z-10 self-end rounded-md bg-surface shadow-popover">
+              <SmallButton icon={zoomed ? ZoomOut : ZoomIn} onClick={() => setZoomed((z) => !z)}>{zoomed ? '창에 맞추기' : '더 크게'}</SmallButton>
+            </div>
+            <div className="overflow-x-auto" tabIndex={zoomed ? 0 : undefined} role={zoomed ? 'region' : undefined} aria-label={zoomed ? `확대한 ${words.name}` : undefined}>
+              <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className={`h-auto rounded-md ${zoomed ? 'w-[200%] max-w-none' : 'w-full'}`} />
+            </div>
+          </>
+        ) : <NoOriginalPhoto text={noPhotoText} />}
       </div>
     </Modal>
   );
@@ -142,6 +156,11 @@ export function ConfirmScreen(props) {
   }
 
   if (state !== 'allowed') {
+    const goHome = (
+      <Button variant="secondary" onClick={() => props.go('home', undefined, { replace: true })}>
+        홈으로 돌아가기
+      </Button>
+    );
     return (
       <AppShell
         tab="upload"
@@ -171,11 +190,12 @@ export function ConfirmScreen(props) {
               </Button>
             </>
           ) : (
-            <p role="status">처방 상태를 확인하고 있어요…</p>
+            <SlowOnly>
+              <p role="status">처방 상태를 확인하고 있어요…</p>
+              {goHome}
+            </SlowOnly>
           )}
-          <Button variant="secondary" onClick={() => props.go('home', undefined, { replace: true })}>
-            홈으로 돌아가기
-          </Button>
+          {state && goHome}
         </div>
       </AppShell>
     );
