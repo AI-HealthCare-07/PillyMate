@@ -105,6 +105,14 @@ def _focus_reason(group: str, item_id: str, symptoms: str) -> str:
         ("tooth_extraction", "extract.focus.bleeding", "피곤해해요, 피부가 가려워요", "피"),
         ("dental_trauma", "trauma.focus.checkup", "노란색 콧물이 나요", "색"),
         ("dental_trauma", "trauma.focus.checkup", "초록색 가래, 안색이 안 좋아요", "색"),
+        # #231 리뷰: 같은 종류로 남아 있던 말
+        ("hfmd", "hfmd.focus.water", "어제 아침부터 열이 나요", "침"),
+        ("hfmd", "hfmd.focus.water", "침대에서 잠을 못 자요", "침"),
+        ("tooth_extraction", "extract.focus.bleeding", "피로해해요", "피"),
+        ("tooth_extraction", "extract.focus.swelling", "전부 토했어요", "부"),
+        ("tooth_extraction", "extract.focus.swelling", "복부 통증", "부"),
+        ("dental_trauma", "trauma.focus.checkup", "흰색 콧물", "색"),
+        ("dental_trauma", "trauma.focus.checkup", "갈색 가래", "색"),
     ],
 )
 def test_one_letter_symptom_word_ignores_longer_symptom_words(group: str, item_id: str, symptoms: str, word: str):
@@ -121,6 +129,10 @@ def test_one_letter_symptom_word_ignores_longer_symptom_words(group: str, item_i
         ("tooth_extraction", "extract.focus.bleeding", "피가 나요", "피"),
         ("dental_trauma", "trauma.focus.checkup", "다친 이 색이 변했어요", "색"),
         ("dental_trauma", "trauma.focus.checkup", "노란색 콧물, 앞니 색이 까매졌어요", "색"),
+        ("hfmd", "hfmd.focus.water", "아침부터 침을 흘려요", "침"),
+        ("tooth_extraction", "extract.focus.swelling", "전부 토했고 볼이 부었어요", "부"),
+        ("tooth_extraction", "extract.focus.bleeding", "피로해하고 피가 나요", "피"),
+        ("dental_trauma", "trauma.focus.checkup", "흰색 콧물, 앞니 색이 변했어요", "색"),
     ],
 )
 def test_real_one_letter_symptom_still_matches(group: str, item_id: str, symptoms: str, word: str):

@@ -22,7 +22,19 @@ def kcd_official_names() -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "name", ["사마귀", "귀지", "기저귀 피부염", "물사마귀", "귀지떡", "귀두염", "재귀열", "귀밑샘염", "귀먹음"]
+    "name",
+    [
+        "사마귀",
+        "귀지",
+        "기저귀 피부염",
+        "물사마귀",
+        "귀지떡",
+        "귀두염",
+        "재귀열",
+        "귀밑샘염",
+        "귀먹음",
+        "과민대장증후군, 방귀",
+    ],
 )
 def test_lookalike_words_are_not_otitis(name):
     assert "otitis" not in conditions_of({"diagnosis_user_input": name})
@@ -41,6 +53,7 @@ def test_lookalike_words_are_not_otitis(name):
         "설사 귀 통증",
         "귀 두쪽 아파요",
         "귀 지끈거려요",
+        "중이염, 방귀",
     ],
 )
 def test_real_ear_words_stay_otitis(name):

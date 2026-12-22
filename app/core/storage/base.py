@@ -1,7 +1,7 @@
 import uuid
 from typing import Protocol
 
-# 명세서 5번: jpg·png만 허용
+# 명세서 5번: jpg·png만 저장 (PDF는 서비스에서 JPG로 바꿔 넘김)
 ALLOWED_CONTENT_TYPES: dict[str, str] = {
     "image/jpeg": "jpg",
     "image/png": "png",
