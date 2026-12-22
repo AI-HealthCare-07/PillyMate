@@ -2,7 +2,7 @@
 
 흐름 (POST /prescriptions/{id}/pill-bag)
   1. 처방전으로 올린, 아직 확인 전(OCR_DONE)인 처방이고 약봉투를 더한 적이 없어야 한다.
-  2. 약봉투 사진을 run_ocr(PILL_BAG)로 읽는다. 사진은 저장하지 않는다(읽고 버린다). 신뢰도가 낮으면 다시 찍기.
+  2. PDF면 첫 장을 JPG로 바꿔 run_ocr(PILL_BAG)로 읽는다. 약봉투 파일은 저장하지 않는다. 신뢰도가 낮으면 다시 찍기.
   3. 약봉투 약을 처방전 약과 확실히 같은 약끼리만 짝짓는다(pair_medications, match_kind). 확실한 짝이 하나도 없으면
      같은 처방이 아니라고 보고 거절한다.
      - OCR 오독일 수도 있는 짝(한 글자 다름·앞부분만 같음)은 값을 채우지 않고 '확인 필요'(needs_check)로만 알린다.
@@ -44,7 +44,7 @@ from app.services.prescription_registration import (
     PrescriptionImageError,
     log_retake,
     medication_fields_from_ocr,
-    validate_image,
+    prepare_upload,
 )
 from ocr import RETAKE, OcrError, OcrInputError, judge_ocr_confidence, run_ocr
 from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, forms_agree, parse_strength
@@ -425,8 +425,8 @@ def _updated_snapshot(
 
 
 async def attach_pill_bag(prescription: Prescription, image: bytes, content_type: str) -> AttachResult:
-    """약봉투 사진을 읽어 처방전 약에 더한다. 실패하면 아무것도 바꾸지 않는다."""
-    validate_image(image, content_type)
+    """약봉투 사진·PDF를 읽어 처방전 약에 더한다. 실패하면 아무것도 바꾸지 않는다."""
+    image, _ = await prepare_upload(image, content_type)
     _check_can_attach(prescription, await Medication.filter(prescription_id=prescription.id).order_by("id"))
     bag = await _read_pill_bag(image)
 
