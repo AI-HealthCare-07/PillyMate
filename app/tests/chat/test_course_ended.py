@@ -1,11 +1,11 @@
-"""처방받은 기간이 끝난 약을 지금 먹이는 약처럼 답하지 않도록, 끝난 날을 LLM에 넘기고 안내를 붙이는지."""
+"""처방받은 기간이 끝난 약을 지금 먹이는 약처럼 답하지 않도록, 끝난 날을 LLM에 넘기고 안내를 붙이는지. 오늘 날짜 질문에 답하는지."""
 
 import copy
 
 import pytest
 
 from app.dtos.chat import ChatTurn
-from app.services.chat.bot import COURSE_ENDED_HEAD, SYSTEM_PROMPT, answer_chat, chat_context
+from app.services.chat.bot import COURSE_ENDED_HEAD, SYSTEM_PROMPT, answer_chat, chat_context, date_reply
 from app.tests.chat.test_chat_bot import GUIDE, FakeLLM
 
 # GUIDE: 세파클러 하루 3번 5일(날마다), 세토펜 필요할 때. 11월 12일에 시작하면 마지막 날은 11월 16일
@@ -25,15 +25,47 @@ def test_ended_course_is_told_to_llm_and_noted_first():
     context = chat_context(GUIDE, rx("2026-11-17"))
     daily, as_needed = context["medications"]
     assert daily["ended_on"] == "2026-11-16" and "ended_on" not in as_needed
-    assert context["today"] == "2026-11-17" and context["course_ended_on"] == "2026-11-16"
+    assert context["today"] == "2026년 11월 17일 화요일" and context["course_ended_on"] == "2026-11-16"
     assert ask("2026-11-17") == f"{NOTE}\n\n식후에 드려요."
 
 
-@pytest.mark.parametrize("today", ["2026-11-12", "2026-11-16"])
-def test_ongoing_course_is_unchanged(today):
-    # 마지막 날까지는 먹이는 중이다. LLM에 넘기는 내용도 전과 같다
-    assert chat_context(GUIDE, rx(today)) == chat_context(GUIDE, {"prescription_date": "2026-11-12"})
-    assert ask(today) == "식후에 드려요."
+@pytest.mark.parametrize(("today", "nth"), [("2026-11-12", 1), ("2026-11-14", 3), ("2026-11-16", 5)])
+def test_ongoing_course_tells_period_without_note(today, nth):
+    context = chat_context(GUIDE, rx(today))
+    daily, as_needed = context["medications"]
+    want = {"first_day": "2026-11-12", "last_day": "2026-11-16", "day_today": f"5일 중 {nth}일째"}
+    assert daily["period"] == want and "ended_on" not in daily and "period" not in as_needed
+    assert ask(today) == "식후에 드려요."  # 마지막 날까지는 먹이는 중이다
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "오늘 며칠이야?",
+        "오늘 몇월 며칠이에요?",
+        "지금 날짜 알려줘",
+        "오늘 날짜가 뭐야",
+        "오늘 무슨 요일이에요?",
+        "오늘 몇일이지",
+    ],
+)
+def test_date_question_is_answered_without_llm(question):
+    llm = FakeLLM("무시됨", "out_of_scope")
+    out = answer_chat(GUIDE, rx("2026-12-22"), question, call_llm=llm)
+    assert out["reply"] == "오늘은 2026년 12월 22일 화요일이에요." and llm.calls == []
+
+
+@pytest.mark.parametrize(
+    "question", ["오늘 며칠째야?", "며칠 먹여요?", "오늘 며칠째 먹이는 거예요?", "며칠이에요?", "오늘 약 먹여야 해요?"]
+)
+def test_other_day_questions_go_to_llm(question):
+    assert date_reply(question, "2026-12-22") is None
+
+
+def test_llm_gets_today_even_when_course_is_ongoing():
+    llm = FakeLLM("3일째예요.", "medication_use")
+    answer_chat(GUIDE, rx("2026-11-14"), "오늘 며칠째야?", call_llm=llm)
+    assert "2026년 11월 14일 토요일" in llm.calls[0][0][1] and "5일 중 3일째" in llm.calls[0][0][1]
 
 
 def test_only_some_medicines_ended():

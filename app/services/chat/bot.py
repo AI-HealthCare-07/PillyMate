@@ -307,9 +307,12 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     보호자가 이전 처방을 물었는데 이전 처방 정보가 없으면 확인 가능한 이전 처방 기록이 없다고 명확히 답해.
     현재 처방을 이전 처방인 것처럼 설명하지 마.
     이전 병명은 보호자가 입력한 기록으로 설명하고 확정 진단으로 단정하지 마.
-    medications의 약에 ended_on이 있으면 처방받은 기간이 그날로 끝난 약이야(오늘은 today). 지금 먹이는 약처럼 "먹여 주세요"라고 하지 말고,
+    medications의 약에 ended_on이 있으면 처방받은 기간이 그날로 끝난 약이야. 지금 먹이는 약처럼 "먹여 주세요"라고 하지 말고,
     "처방받은 기간에는 …"처럼 말해. 남은 약을 다시 먹여도 된다고 하지 말고, 의사나 약사에게 먼저 확인하라고 해.
     증상이 남아 있거나 다시 생겼다면 진료를 받으라고 해. ended_on이 없는 약은 지금 처방대로 답해.
+    오늘은 today야. 오늘 날짜·요일, 며칠째 먹이는지, 언제까지 먹이는지 물으면 거절하지 말고 today와 약의 period
+    (first_day 시작한 날, last_day 마지막 날, day_today 오늘이 며칠째인지)에 적힌 대로 답해. 직접 계산하지 말고,
+    period가 없는 약은 기간을 모른다고 하고 약봉투를 확인하라고 해.
 12. 처방이나 아이 돌보기와 관계없는 질문(out_of_scope)은 도와줄 수 없다고 짧게 말해.
     인사·맞장구·감사(small_talk, 예: "넵 알겠습니당")에는 "네, 궁금한 게 있으면 또 물어봐 주세요."처럼 한 문장으로 답하고 참고 자료는 쓰지 마.
 13. 해요체로, 보호자 눈높이에 맞춰 4문장 이내로 답해. 어려운 의학 용어는 풀어서 써.
@@ -524,16 +527,43 @@ def _pharmacist_reason(check: dict[str, Any] | None) -> str | None:
     return "; ".join(r for r in parts if r and r != GUIDE_LLM_FAILED_REASON) or PHARMACIST_CHECK_DEFAULT
 
 
-def _ended_on(schedule: dict[str, Any], prescription: dict[str, Any]) -> str | None:
-    """처방받은 기간이 오늘보다 먼저 끝난 약이면 마지막 날(YYYY-MM-DD), 아니면 None.
+_WEEKDAYS = "월화수목금토일"
+# "오늘 며칠이야?", "지금 날짜 알려줘", "오늘 무슨 요일이에요"만 있는 질문. "오늘 며칠째야?"는 LLM이 약의 period로 답한다
+_ASKS_DATE = re.compile(
+    r"\s*(?:(?:오늘|지금|현재)\s*(?:이|은|의)?\s*)?(?:날짜|(?:몇\s*월\s*)?(?:며칠|몇\s*일)|무슨\s*요일|요일)(?!\s*째)\s*(?:이|가|은|는|을|를|좀)?\s*"
+    r"(?:이?야|이?지|이?죠|이?에요|예요|인가요?|이?냐|이?니|이?래|인데|뭐야|뭐예요|뭐지|알려\s*(?:줘|주세요|줘요|줄래)|말해\s*(?:줘|주세요))?요?\s*[?？!.~]*\s*"
+)
 
-    마지막 날 = 복용 시작일 + 일수 - 1 (알림·달력과 같음, medication_alarms). 필요시 약(하루 횟수 없음)과 일수를 모르는 약은 None."""
+
+def _date_text(day: str) -> str:
+    """'2026-12-22' → '2026년 12월 22일 화요일'"""
+    d = dt.date.fromisoformat(day)
+    return f"{d.year}년 {d.month}월 {d.day}일 {_WEEKDAYS[d.weekday()]}요일"
+
+
+def date_reply(question: str, today: str | None) -> str | None:
+    """오늘 날짜·요일만 묻는 질문이면 답, 아니면 None. LLM은 오늘 날짜를 모르므로 서버 날짜(KST)로 바로 답한다."""
+    if not today or not re.search(r"오늘|지금|현재|날짜", question) or not _ASKS_DATE.fullmatch(question):
+        return None
+    return f"오늘은 {_date_text(today)}이에요."
+
+
+def _period(schedule: dict[str, Any], prescription: dict[str, Any]) -> dict[str, Any]:
+    """날마다 먹는 약의 기간 {"period": …}과, 이미 끝났으면 {"ended_on": 마지막 날}. LLM이 날짜를 직접 세지 않게 계산해 넘긴다.
+
+    마지막 날 = 복용 시작일 + 일수 - 1 (알림·달력과 같음, medication_alarms). 필요시 약(하루 횟수 없음)과 일수를 모르는 약은 {}."""
     start, today = prescription.get("course_start"), prescription.get("today")
     days = schedule.get("total_days")
     if not (start and today and days and schedule.get("daily_count")):
-        return None
-    last = dt.date.fromisoformat(start) + dt.timedelta(days=int(days) - 1)
-    return last.isoformat() if last < dt.date.fromisoformat(today) else None
+        return {}
+    first, now = dt.date.fromisoformat(start), dt.date.fromisoformat(today)
+    last = first + dt.timedelta(days=int(days) - 1)
+    period: dict[str, Any] = {"first_day": first.isoformat(), "last_day": last.isoformat()}
+    if last < now:
+        return {"period": period, "ended_on": last.isoformat()}
+    if first <= now:
+        period["day_today"] = f"{days}일 중 {(now - first).days + 1}일째"
+    return {"period": period}
 
 
 def course_ended_note(context: dict[str, Any], history: list[ChatTurn], category: str) -> str:
@@ -581,8 +611,8 @@ def chat_context(
             "storage": m.get("storage"),
             # 가이드가 켠 약사 확인 이유 (알레르기 규칙·나이 금기 등). 챗봇도 같은 내용으로 답하게 넘긴다
             "pharmacist_check": _pharmacist_reason(m.get("pharmacist_check")),
-            # 처방받은 기간이 끝난 약에만 넣는다 (규칙 11). 먹이는 중인 처방은 전과 같은 내용이 나간다
-            **({"ended_on": ended} if (ended := _ended_on(m.get("schedule") or {}, prescription)) else {}),
+            # 먹이는 기간, 끝난 약이면 끝난 날 (규칙 11)
+            **_period(m.get("schedule") or {}, prescription),
         }
         for m in d.get("medications") or []
     ]
@@ -599,9 +629,10 @@ def chat_context(
         "home_care": guide_content.get("life") or [],
         "warning_signs": d.get("warning_signs") or guide_content.get("danger") or [],
     }
+    if prescription.get("today"):
+        context["today"] = _date_text(prescription["today"])
     ended_days = [m["ended_on"] for m in meds if "ended_on" in m]
     if ended_days:
-        context["today"] = prescription["today"]
         # 날마다 먹는 약이 모두 끝났을 때만 (필요시 약은 일정이 없어 세지 않는다. 가이드 화면의 '복용 끝'과 같음)
         if all("ended_on" in m for m in meds if m["how_often"]["daily_count"]):
             context["course_ended_on"] = max(ended_days)
@@ -816,6 +847,8 @@ def answer_chat(
     last_bot = next((t.text for t in reversed(history) if t.role == "assistant"), "")
 
     early = _early_reply(question, level, overdose or poison, last_bot)
+    if not early and (date := date_reply(question, prescription.get("today"))):
+        early = {"reply": date, "category": "small_talk", "needs_professional": False}
     if early:
         return early
 

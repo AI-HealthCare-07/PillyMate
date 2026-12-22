@@ -90,7 +90,7 @@ class ChatService:
         content: dict = guide.guide_content  # type: ignore[assignment]
         prescription = {
             "prescription_date": p.prescription_date.isoformat() if p.prescription_date else None,
-            # 처방받은 기간이 끝났는지 볼 때 쓴다. 시작일은 알림·달력과 같은 기준(처방일, 없으면 올린 날)
+            # 오늘 날짜 질문과, 며칠째인지·처방받은 기간이 끝났는지 볼 때 쓴다. 시작일은 알림·달력과 같은 기준(처방일, 없으면 올린 날)
             "course_start": course_start(p).isoformat(),
             "today": dt.datetime.now(config.TIMEZONE).date().isoformat(),
         }
