@@ -535,17 +535,17 @@ _COMMON_GRAMS = frozenset(
 )
 # "자료에 없어요"처럼 답을 못 찾았다고 말한 답에는 인용을 붙이지 않는다
 _NO_ANSWER = re.compile(r"나와 있지 않|나와있지 않|없어서|찾을 수 없|확인할 수 없")
-# LLM이 고른 인용은 '참고 자료에 없다'고 콕 집어 말할 때만 뺀다. 질문이 두 가지인 답('목욕은 처방 내용에 없어서 …,
-# 어린이집은 참고 자료에 나와 있어요')이나 '내일 미세먼지는 제가 확인할 수 없으니'처럼 다른 것을 못 찾은 답도 있어서다.
-# '참고 자료에 따르면 열이 없는 상태가 …'처럼 자료에서 찾은 말은 걸리지 않게, 사이에 '따르면·보면' 같은 말이 있으면 넘긴다 (#221 리뷰)
-_REFERENCE_LACKS = re.compile(r"참고 ?자료(?:에|에도|에는|에서는?)?([^.\n]{0,12}?)(?:없|나와 있지 않|나와있지 않)")
-_FOUND_IN_REFERENCE = re.compile(r"따르|보면|의하|나온 대로|나와 있듯|처럼")
-# '아래 안내를 참고해 주세요'처럼 답이 원문을 가리키면, 답의 다른 부분이 길어 겹침이 적어도 원문을 남긴다 (#221 리뷰)
-_POINTS_TO_QUOTE = re.compile(r"아래(?:의)?\s*(?:질병관리청\s*)?(?:안내|원문|내용|설명|참고 ?자료|자료)")
-
-
-def _says_reference_lacks(answer: str) -> bool:
-    return any(not _FOUND_IN_REFERENCE.search(m.group(1)) for m in _REFERENCE_LACKS.finditer(answer))
+# LLM이 고른 인용은 답이 '(참고) 자료에 없다'고 문장을 맺을 때만 뺀다 (#221 리뷰).
+# - '없'이 아니라 문장 끝(없어요·없습니다·없어서·나와 있지 않아요 …)을 본다. '자료에는 열이 없으면 등원해도 돼요',
+#   '부작용이 없는지 살펴보라고 해요', '열이 없는 상태가'처럼 자료에서 찾은 말은 걸리지 않고,
+#   '자료를 보면 전염 기간은 나와 있지 않아요'는 걸린다.
+# - 질문이 두 가지인 답('목욕은 처방 내용에 없어서 …')이나 '내일 미세먼지는 제가 확인할 수 없으니'처럼
+#   자료와 관계없는 것을 못 찾은 답은 '자료' 말이 없어 걸리지 않는다.
+_LACK_ENDING = r"(?:없(?:어요|습니다|어서|으니|네요|다|어(?=[\s.,!?]|$))|나와 ?있지 ?않(?:아요|습니다|아서|으니|네요|다|아(?=[\s.,!?]|$)))"
+_REFERENCE_LACKS = re.compile(r"(?:참고 ?)?자료[^.?!\n]{0,20}?" + _LACK_ENDING)
+# '아래 안내를 참고해 주세요'처럼 답이 원문을 가리키면 원문을 남긴다. 다른 질문에 '자료에 없어요'라고 해도,
+# 답의 다른 부분이 길어 겹침이 적어도 남긴다. '아래 내용·설명'은 답 속 목록을 가리킬 때가 많아 넣지 않는다 (#221 리뷰)
+_POINTS_TO_QUOTE = re.compile(r"아래(?:의)?\s*(?:질병관리청\s*)?(?:안내|원문|참고 ?자료|자료)")
 
 
 def _answer_words(answer: str, question: str) -> set[str]:
@@ -558,11 +558,15 @@ def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: lis
     #209 평가에서 정답 없는 질문에 붙은 원문 인용은 모두 LLM이 고른 것이었다. 같은 병의 다른 문단(요약문·예방)을
     골라, 답은 '참고 자료에 없어서 추천드리기 어려워요'라고 하면서 원문이 붙거나, 답과 거의 겹치지 않는 문단이
     붙었다(비염약 기간 질문에 '면역요법은 3~5년 유지'). 그래서 '참고 자료에 없다'는 말과, 긴 답의 겹침을 본다.
-    답이 '아래 안내를 참고해 주세요'처럼 원문을 가리키면 겹침은 보지 않는다."""
-    if not quote_ids or _says_reference_lacks(answer):
+    답이 '아래 안내를 참고해 주세요'처럼 원문을 가리키면 두 가지 다 보지 않고 남긴다."""
+    if not quote_ids:
+        return []
+    if _POINTS_TO_QUOTE.search(answer):
+        return list(quote_ids)
+    if _REFERENCE_LACKS.search(answer):
         return []
     words = _answer_words(answer, question)
-    if len(words) < LLM_QUOTE_LONG_ANSWER or _POINTS_TO_QUOTE.search(answer):
+    if len(words) < LLM_QUOTE_LONG_ANSWER:
         return list(quote_ids)
     by_id = {p.id: p for p in shown}
     return [i for i in quote_ids if i in by_id and len(words & set(_grams(by_id[i].text))) >= LLM_QUOTE_MIN_SHARED]
