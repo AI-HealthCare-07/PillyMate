@@ -126,7 +126,7 @@ def is_young_infant_fever(text: str, months: int | None = None) -> bool:
 # ---- 변·소변
 _STOOL_WORD = r"(?<![가-힣])(?:대변|변(?!비약)|똥|응가|설사|기저귀)"
 _STOOL_PATTERNS = [
-    _STOOL_WORD + r"[^.?!\n]{0,12}?(?<![가-힣])(?:피(?=가|를|도|는|만|랑|와|같|처럼|덩|똥|\s|$|[.,!?~ㅠㅜ])|핏)",
+    _STOOL_WORD + r"[^.?!\n]{0,12}?(?<![가-힣])(?:피(?!부|곤|해|했|하|검|자|지|로|아|식|임|에로|망|우|어|클|드)|핏)",
     r"(?<![가-힣])(?:피|핏물|핏덩이)(?:가|이)?\s*(?:섞인|섞여\s*나온|묻은|나오는|보이는|같은)?\s*(?:대변|변(?![가-힣]*기)|똥|응가|설사)",
     _STOOL_WORD + r"(?:\s*색\S{0,2}|이|가|은|는|도)?\s*(?:(?:너무|좀|약간|계속|엄청|아주|자꾸)\s*)?"
     r"(?:까매|까맣|까만|까맸|검은|검정|검어|검게|거매|시커|시꺼|새까|꺼매|꺼멓|검붉|짜장)",
@@ -143,9 +143,19 @@ _URINE_PATTERNS = [
     r"기저귀(?:가|를|도|는)?\s*(?P<gap>[^.?!\n]{0,14}?)(?:안\s*(?:젖|적)|젖지\s*않|말라\s*있)",
 ]
 # 소변 검사·소변 볼 때 아픔·밤 기저귀 떼기처럼 양이 준 것이 아닌 이야기
-_URINE_OTHER = re.compile(
-    r"검사|때|아프|가리|냄새|색|밤에(?!도)|이불|참|정상|괜찮|잘\s|^(?!.*(?:야\s*하|시간)).*(?:인데|는데)"
-)
+_URINE_OTHER = re.compile(r"검사|때|아프|가리|냄새|색|밤에(?!도)|이불|참|정상|괜찮|잘\s+(?=\S)")
+# "소변은 보는데 변을 안 봐요"처럼 '는데' 뒤에 다른 것을 안 한다는 말. "아침에 봤는데 그 뒤로 안 봐요"는 소변 이야기다 (#251 리뷰)
+_OTHER_THING = re.compile(r"(?<!소)변|밥|약|잠|똥|응가|이유식|분유|기침|대답|(?<!소변)(?<!오줌)(?<!쉬)(?:을|를)\s*$")
+
+
+def _about_other(gap: str) -> bool:
+    """소변과 '안 봐요' 사이의 말로, 소변이 준 이야기가 아닌지."""
+    *before, last = re.split(r"[은는한인]데\s", gap)
+    if before:  # '…는데'가 있으면 그 뒤에 무엇을 안 했는지로 본다
+        return "검사" in gap or bool(_OTHER_THING.search(last))
+    return bool(_URINE_OTHER.search(gap))
+
+
 # 뒤에 오는 부정("변에 피는 없어요")과 '약 먹으면 변이 까매지나요' 같은 일반 질문
 _DENIED = re.compile(
     r"^[가-힣]{0,3}\s*(?:없|않|안\s*(?:섞|나|보|묻)|아니)"
@@ -162,7 +172,7 @@ def visit_note(text: str) -> str | None:
                 return STOOL_NOTE
     for p in _URINE_PATTERNS:
         for m in re.finditer(p, text):
-            if not _URINE_OTHER.search(m["gap"]):
+            if not _about_other(m["gap"]):
                 return URINE_NOTE
     return None
 

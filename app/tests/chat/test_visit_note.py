@@ -447,3 +447,75 @@ def test_dose_change_note_stays_when_reassurance_is_replaced():
 def test_young_infant_fever_keeps_overdose_note():
     out = ask("생후 2개월인데 해열제를 두 번 먹였고 열이 38도예요", FakeLLM())
     assert out["reply"].startswith(YOUNG_INFANT_FEVER_REPLY) and bot.OVERDOSE_NOTE in out["reply"]
+
+
+# ---- #251 세 번째 리뷰: 붙여 쓴 '피나요', '잘 안 봐요', '봤는데 그 뒤로 안 봐요'를 다시 잡는다
+@pytest.mark.parametrize(
+    "text",
+    [
+        "변에서 피나요",
+        "변에 피섞여 나와요",
+        "응가에 피묻었어요",
+        "변에 피나와요",
+        "변볼 때 피났어요",
+        "똥에 피같은 게 있어요",
+        "기저귀에 피비쳐요",
+    ],
+)
+def test_blood_written_without_space(text):
+    assert visit_note(text) == STOOL_NOTE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "설사하는데 피자 먹여도 돼요?",
+        "기저귀 발진에 피지오겔 발라도 돼요?",
+        "설사해서 피로해 보여요",
+        "설사하는데 피망 먹여도 돼요?",
+        "설사 때문에 피부가 빨개요",
+        "설사하고 피곤해해요",
+        "변을 보고 피아노를 쳐요",
+        "설사할 때 피해야 할 음식 있어요?",
+        "설사할 땐 우유를 피하는 게 좋아요?",
+        "기저귀 갈고 담배 피우면 안 돼요?",
+    ],
+)
+def test_other_words_starting_with_pi(text):
+    assert visit_note(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "소변을 잘 안 봐요",
+        "소변을 아침에 봤는데 그 뒤로 안 봐요",
+        "소변을 잘 못 봐요",
+        "쉬를 잘 안 해요",
+        "아까 소변은 조금 봤는데 지금까지 안 봐요",
+        "소변을 봐야 하는데 안 봐요",
+        "소변을 어제는 잘 봤는데 오늘은 안 봐요",
+        "기저귀가 잘 안 젖어요",
+        "소변이 잘 안 나와요",
+        "소변량이 줄었는데 괜찮아요?",
+    ],
+)
+def test_urine_decrease_in_longer_sentences(text):
+    assert visit_note(text) == URINE_NOTE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "소변은 정상인데 밥을 적게 먹어요",
+        "소변은 괜찮은데 변을 안 봐요",
+        "소변은 보는데 변을 안 봐요",
+        "소변은 잘 보는데 변을 안 봐요",
+        "소변은 보는데 목욕을 안 해요",
+        "소변은 안 줄었어요. 약은 언제 먹여요?",
+        "소변은 잘 보고 밥은 안 먹어요",
+        "소변 냄새가 나는데 목욕을 안 했어요",
+    ],
+)
+def test_urine_is_fine_but_something_else_is_not(text):
+    assert visit_note(text) is None
