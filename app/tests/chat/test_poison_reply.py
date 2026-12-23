@@ -277,3 +277,55 @@ def test_moved_on_to_other_food_is_not_poison(text):
 )
 def test_unclear_food_still_gets_119_note(text):
     assert poison_level(text) == "maybe"
+
+
+# ---- #239 세 번째 리뷰: '평소처럼 밥', '담긴 통 치우고 밥', '아이 재우고 맥주'는 위험한 것을 먹은 말이 아니다
+@pytest.mark.parametrize(
+    "text",
+    [
+        "손소독제 하고 평소처럼 밥 먹었어요",
+        "향수 뿌리고 어제처럼 밥 먹었어요",
+        "세제 담긴 통 치우고 밥 먹었어요",
+        "모기향 피워 놓은 거 치우고 밥 먹었어요",
+        "아이 재우고 맥주 마셨어요",
+        "애 재우고 소주 마셨어요",
+        "아이가 자는 동안 맥주 마셨어요",
+        "아이 아빠가 맥주 마셨는데 약 먹여도 돼요?",
+        "3살 아이 재우고 와인을 마셨어요",
+        "쥐약 놓은 거 버리고 밥 먹었어요",
+    ],
+)
+def test_other_meal_or_adult_drinking_is_not_poison(text):
+    assert poison_level(text) == "none"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "아이 아빠 맥주 마셨는데 약 먹여도 돼요?",
+        "쥐약 놓은 거 보고 밥 먹었어요",
+    ],
+)
+def test_ambiguous_story_gets_119_note_only(text):
+    assert poison_level(text) == "maybe"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "락스를 물처럼 마셨어요",
+        "쥐약 놓은 밥을 먹었어요",
+        "담배꽁초 담긴 물을 마셨어요",
+        "쥐약을 섞어서 밥을 먹었어요",
+        "쥐약 묻은 줄 모르고 밥을 먹었어요",
+        "락스 담긴 컵인지 모르고 물을 마셨어요",
+        "아이가 아빠 소주를 마셨어요",
+        "아이가 아빠가 마시던 맥주를 마셨어요",
+        "아이 재우고 나왔는데 아이가 소주를 마셨어요",
+        "아이가 자다가 일어나서 소주를 마셨어요",
+        "락스를 음료수처럼 마셨어요",
+        "딸이 엄마 와인을 마셨어요",
+    ],
+)
+def test_still_certain_after_narrowing(text):
+    assert poison_level(text) == "certain"
