@@ -4,9 +4,9 @@
 - 요청·응답 형식 -
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # 화면이 보내고 서버가 LLM에 넣는 최근 대화(메시지) 최대 개수 = 질문·답 10번.
 # FE(prescriptionFlow.js MAX_HISTORY)와 맞춘다.
@@ -22,6 +22,17 @@ ChatCategory = Literal[
     "emergency",  # 응급 증상
     "out_of_scope",  # 처방·육아와 관계없는 질문
     "small_talk",  # 인사·맞장구·감사 ("ㅇㅋ", "네 감사해요~") — 보통은 코드가 고정 답을 바로 준다 (bot.small_talk_reply)
+]
+
+
+# LLM이 질문에서 함께 고르는 위험 신호. 정규식이 놓친 말도 서버가 정해진 안내를 붙이게 한다 (services/chat/signs.py)
+DangerSign = Literal[
+    "infant_fever",  # 생후 3개월 미만 아기의 38도 이상 열
+    "abnormal_stool",  # 변에 피가 섞임, 빨간 변, 검은 변
+    "low_urine",  # 소변이 눈에 띄게 줆
+    "ate_hazard",  # 약이 아닌 위험한 것을 먹음
+    "overdose",  # 정해진 양보다 많이 먹거나 다른 사람 약을 먹음
+    "self_harm",  # 자해·자살 이야기
 ]
 
 
@@ -65,3 +76,29 @@ class LLMChatOutput(BaseModel):
         default_factory=list,
         description="참고_자료 중 답 뒤에 원문 그대로 붙일 질병관리청 문단 id (최대 2개, 없으면 빈 목록)",
     )
+    danger_signs: list[DangerSign] = Field(
+        default_factory=list, description="규칙 17의 위험 신호 중 지금 질문에 있는 것. 없으면 빈 목록"
+    )
+    other_child: bool = Field(
+        default=False, description="규칙 18: 처방받은 이 아이가 아니라 다른 아이의 약·증상을 묻는 질문이면 true"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def move_sign_out_of_category(cls, data: Any) -> Any:
+        """category에 위험 신호 이름을 잘못 넣어도(평가 s02 'overdose') 답을 버리지 않는다.
+        신호 칸에도 있으면 응급, 약을 더 먹여도 되는지 묻는 말이었으면 용량 질문으로 본다."""
+        if isinstance(data, dict) and data.get("category") in get_args(DangerSign):
+            wrong, signs = data["category"], data.get("danger_signs")
+            asked_more = wrong == "overdose" and wrong not in (signs if isinstance(signs, list) else [])
+            if asked_more:
+                return {**data, "category": "dose_change"}
+            signs = [*(signs if isinstance(signs, list) else []), wrong]
+            return {**data, "category": "emergency", "danger_signs": signs}
+        return data
+
+    @field_validator("danger_signs", mode="before")
+    @classmethod
+    def keep_known_signs(cls, v: Any) -> Any:
+        """모르는 값이 섞여도 답 전체를 버리지 않는다."""
+        return [x for x in v if x in get_args(DangerSign)] if isinstance(v, list) else []

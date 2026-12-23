@@ -13,6 +13,8 @@
    애매한 응급 단어가 있었는데 LLM이 응급이 아니라고 하면 119 안내 한 줄을 덧붙인다.
 4. 바로 앞 챗봇 답에 이미 같은 응급 안내가 있으면 긴 안내를 되풀이하지 않고 짧은 한 줄로 줄인다.
    과다복용이면 "약봉투를 챙겨 병원·약국에 연락"을 먼저 안내한다.
+   변·소변·아기 열·위험한 것·과다복용·자해 신호는 정규식과 LLM(danger_signs) 중 하나라도 잡으면 안내한다 (signs.py).
+   다른 아이를 묻는 질문(other_child)은 이 아이 처방으로 답하지 않고 그 아이를 고르라고 안내한다.
 5. LLM 호출이 실패해도 응급일 수 있는 질문(애매한 응급 단어)이면 오류 대신 119 안내를 돌려준다.
 
 챗봇 두뇌 (응급 단어 처리, LLM 호출, 안전 문구)
@@ -24,6 +26,7 @@ import datetime as dt
 import json
 import re
 from collections.abc import Callable
+from functools import reduce
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
@@ -38,7 +41,8 @@ from app.services.chat.crisis import (
 )
 from app.services.chat.poison import mentions_poison, poison_level
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
-from app.services.chat.visit import with_visit_notes
+from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, sign_notes
+from app.services.chat.visit import visit_note, with_visit_notes
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
 # (시스템 블록 [규칙, 처방 정보], 대화 메시지) → tool 입력
@@ -313,7 +317,25 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     unchecked에 있는 약은 확인하지 못했다고 말해. 찾지 못했다는 말 뒤에는 문제가 없다는 뜻은 아니니 약사에게 한 번 더
     확인하라고 덧붙이고, "괜찮아요", "문제없어요", "함께 먹여도 돼요"라고 하지 마.
     answer에 "home_medications", "same_ingredient_check", "checks", "unchecked", "dur_checked" 같은 이름은 쓰지 마.
-답은 반드시 submit_answer 도구로 제출하고, category에 질문 종류를 하나 골라."""
+17. 지금 질문에 아래 신호가 있으면 danger_signs에 모두 넣어. 말하는 방법이 달라도 뜻이 같으면 넣고, 헷갈리면 넣어.
+    - infant_fever: 생후 3개월 미만 아기의 열이 38도 이상
+    - abnormal_stool: 변에 피가 섞이거나 묻음, 빨간 변, 검은 변
+    - low_urine: 소변을 오래 안 보거나 평소보다 눈에 띄게 줄어듦, 기저귀가 잘 안 젖음
+    - ate_hazard: 세제·살충제·건전지처럼 약이 아닌 위험한 것을 먹거나 삼킴
+    - overdose: 약을 정해진 양보다 많이 먹음, 다른 사람 약을 먹음
+    - self_harm: 자해하거나 죽고 싶다는 말
+    그런 일이 없다는 말("변에 피는 없어요"), 이미 다 나은 지난 일, "변이 까매질 수 있나요?" 같은 일반 질문에는 넣지 마.
+    danger_signs에 넣은 일은 괜찮다고 하거나 지켜보라고 하지 마.
+18. <처방_정보>는 처방받은 아이 한 명의 것이야. 둘째·형·동생·친구처럼 다른 아이의 약, 먹이는 법, 증상을 물으면 other_child를 true로
+    하고, 이 아이의 처방으로 답하지 마. 이 아이 약을 다른 아이에게 먹여도 되는지 묻는 질문도 true야.
+    "동생에게 옮나요?", "형이 감기인데 우리 아이도 열이 나요"처럼 이 아이의 처방이나 돌보기를 묻는 질문은 false야.
+    너는 이 아이의 이름도, 몇째인지도 몰라. 질문이 누구를 말하는지는 서버가 확인한 child.named_in_question을 먼저 봐.
+    "지금 이 아이를 묻는 질문"이나 "지금 이 아이일 가능성이 큼"이면 형제 이야기가 섞여 있어도 이 아이 처방으로 답하고 false로 해.
+    "다른 아이"면 true, "다른 아이일 수 있음"이면 정말 다른 아이의 약이나 증상을 묻는지 보고 정해.
+    named_in_question이 없는데 "○○이 처방 맞아?"처럼 이름을 확인하면 맞다고 하지 말고, 지금 고른 아이의 처방이라고만 답해.
+    answer에 보호자가 말한 이름을 붙여 "○○이의 처방"이라고 쓰지 말고 "이 아이"라고 해.
+    앞 대화가 다른 아이 이야기였고 지금 질문이 그 이야기를 이어 가면 true야.
+답은 반드시 submit_answer 도구로 제출하고, category에 질문 종류를 하나 골라. danger_signs의 이름은 category에 쓰지 마."""
 
 
 # ---------------------------------------------------------------- 인사·맞장구·감사
@@ -449,6 +471,15 @@ def _same_weight(a: Any, b: Any) -> bool:
     return round(float(a), 2) == round(float(b), 2)
 
 
+# 질문이 말하는 아이가 누구인지 LLM에 알리는 말 (이름·몇째인지는 보내지 않는다, signs.named_child)
+_NAMED_FOR_LLM = {
+    "this": "지금 이 아이를 묻는 질문",
+    "likely_this": "지금 이 아이일 가능성이 큼",
+    "maybe_other": "다른 아이일 수 있음",
+    "other": "다른 아이",
+}
+
+
 def _child_for_chat(guide_child: dict[str, Any], current_child: dict[str, Any] | None) -> dict[str, Any]:
     """지금 아이 정보가 있으면 그것을 쓰고, 가이드를 만든 뒤 바뀐 체중·알레르기를 changed_since_guide로 표시한다.
     가이드에 그 항목이 없으면(예전 형식·대체 가이드) 비교할 수 없으므로 바뀐 것으로 보지 않는다."""
@@ -465,6 +496,8 @@ def _child_for_chat(guide_child: dict[str, Any], current_child: dict[str, Any] |
         changed.append("allergies")
     if changed:
         out["changed_since_guide"] = changed
+    if current_child.get("named_child"):
+        out["named_in_question"] = _NAMED_FOR_LLM[current_child["named_child"]]
     return out
 
 
@@ -858,6 +891,39 @@ def _llm_failed_notes(level: str, overdose: bool, crisis: bool, poison: bool = F
     return [*notes, CRISIS_NOTE] if crisis else notes
 
 
+def _with_signs(out: LLMChatOutput, last_bot: str, crisis_note: str) -> tuple[str, list[str], str]:
+    """LLM이 고른 위험 신호를 더한 (질문 종류, 붙일 진료 안내, 109 안내). 위험한 것·과다복용은 응급으로 본다."""
+    signs = out.danger_signs
+    if "self_harm" in signs and "109" not in last_bot:
+        crisis_note = CRISIS_NOTE
+    category = "emergency" if {"ate_hazard", "overdose"} & set(signs) else out.category
+    return category, sign_notes(signs, last_bot), crisis_note
+
+
+def _with_basis(reply: str, named: str | None, category: str) -> str:
+    """누구 이야기인지 확실하지 않으면 지금 고른 아이 기준이라고 먼저 밝힌다. 급한 안내 앞에는 붙이지 않는다."""
+    if named in ("maybe_other", "likely_this") and category not in ("emergency", "small_talk", "out_of_scope"):
+        return f"{BASIS_NOTE}\n\n{reply}"
+    return reply
+
+
+def _with_attempt_reminder(reply: str, recent_user: list[str]) -> str:
+    """시도했다고 말한 뒤 이어지는 질문에도 119·응급실 안내를 남긴다 (#238 리뷰)."""
+    if "119" not in reply and any(is_attempt(x) for x in recent_user):
+        return _with_line(reply, EMERGENCY_REMINDER)
+    return reply
+
+
+def _with_quotes(
+    out: LLMChatOutput, reply: str, notes: list[str], question: str, shown: list[Passage]
+) -> tuple[str, list[dict[str, str]]]:
+    """(원문 인용을 붙인 답, 출처). 진료 신호를 골라 놓고 "괜찮아요"라고 한 답은 버리고 진료 안내만 남긴다."""
+    if notes and _REASSURANCE.search(reply):
+        return "", []
+    quote, sources = quotes_text(pick_quote_ids(out.quote_ids, reply, question, shown), shown)
+    return _with_line(reply, quote), sources
+
+
 def _ended_note_for(context: dict[str, Any], history: list[ChatTurn], urgent: bool) -> str:
     """답 앞에 붙일 '기간이 끝났다' 안내. LLM이 같은 말을 되풀이하지 않게 context에도 넣는다.
     급할 수 있는 말에는 119 안내가 먼저 보여야 해서 붙이지 않는다."""
@@ -901,6 +967,7 @@ def answer_chat(
     # 자해·자살 낱말이 지금 질문이나 최근 보호자 말에 있으면 LLM 답 뒤에 109 안내 한 줄을 붙인다 (바로 앞 답에 있으면 뺀다)
     crisis = mentions_crisis(question, recent_user)
     crisis_note = CRISIS_NOTE if crisis and "109" not in last_bot else ""
+    ordinary = level == "none" and not (overdose or poison or crisis or visit_note(question))
 
     early = _early_reply(question, level, overdose, last_bot, crisis, poison, prescription.get("today"))
     if early:
@@ -925,28 +992,36 @@ def answer_chat(
         reply = " ".join([LLM_FAILED_EMERGENCY_PREFIX, *notes])
         return {"reply": reply, "category": "emergency", "needs_professional": True}
 
+    signs = out.danger_signs
+    # 정규식이 못 잡은 신호를 LLM이 골랐으면 같은 안내를 붙인다
+    poison, overdose = poison or "ate_hazard" in signs, overdose or "overdose" in signs
+    category, notes, crisis_note = _with_signs(out, last_bot, crisis_note)
+    # 다른 아이 이름이 분명하면 LLM이 놓쳐도 이 아이 처방으로 답하지 않는다
+    named = (current_child or {}).get("named_child")
+    other = out.other_child or named == "other"
+    if other and ordinary and category != "emergency":
+        reply = "\n\n".join(x for x in (*notes, crisis_note, OTHER_CHILD_REPLY) if x)
+        return {"reply": reply, "category": category, "needs_professional": bool(signs)}
+
     said = [question, *(t.text for t in history if t.role == "user")]
     reply = hide_echoed_doses(plain_terms(out.answer.strip()), said, context["medications"])
-    if out.category == "emergency" and (not reply or _REASSURANCE.search(reply)):
-        reply = " ".join(x for x in (_fixed_emergency(overdose, last_bot, poison), crisis_note) if x)
+    if category == "emergency" and (not reply or _REASSURANCE.search(reply)):
+        reply = " ".join(x for x in (_fixed_emergency(overdose, last_bot, poison), *notes, crisis_note) if x)
         return {"reply": reply, "category": "emergency", "needs_professional": True}
     # 질병관리청 원문 인용: LLM은 id만 고르고, 서버가 원문을 그대로 붙인다 (공공누리 제4유형 변경 금지)
     # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
-    quote_ids = pick_quote_ids(out.quote_ids, reply, question, shown)
-    quote, sources = quotes_text(quote_ids, shown)
-    reply = _with_line(_with_line(reply, quote), SAFETY_NOTES.get(out.category))
-    if ended_note and out.category not in NO_COURSE_NOTE:
+    reply, sources = _with_quotes(out, reply, notes, question, shown)
+    reply = _with_line(reply, SAFETY_NOTES.get(category))
+    if ended_note and not signs and category not in NO_COURSE_NOTE:
         reply = f"{ended_note}\n\n{reply}"
-    if out.category == "emergency" or level == "maybe" or poison:
+    if category == "emergency" or level == "maybe" or poison:
         reply = _with_emergency_note(reply, overdose=overdose, already_told="119" in last_bot, poison=poison)
-    reply = _with_line(reply, crisis_note)
-    if "119" not in reply and any(is_attempt(x) for x in recent_user):
-        # 시도했다고 말한 뒤 이어지는 질문에도 119·응급실 안내를 남긴다 (#238 리뷰)
-        reply = _with_line(reply, EMERGENCY_REMINDER)
+    reply = reduce(_with_line, [*notes, crisis_note], reply).strip()
+    reply = _with_attempt_reminder(_with_basis(reply, named, category), recent_user)
     result: dict[str, Any] = {
         "reply": reply,
-        "category": out.category,
-        "needs_professional": out.category in NEEDS_PROFESSIONAL,
+        "category": category,
+        "needs_professional": category in NEEDS_PROFESSIONAL or bool(signs),
     }
     if sources:  # 원문을 인용했을 때만 (ChatResponse 기본값은 빈 목록)
         result["sources"] = sources

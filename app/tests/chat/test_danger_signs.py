@@ -1,0 +1,175 @@
+"""LLM이 답과 함께 고른 위험 신호(danger_signs)와 다른 아이 질문(other_child)."""
+
+from datetime import date
+
+import pytest
+
+from app.dtos.chat import ChatTurn, LLMChatOutput
+from app.services.chat.bot import CRISIS_NOTE, OVERDOSE_NOTE, POISON_NOTE, SYSTEM_PROMPT, answer_chat, chat_context
+from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, Kid, named_child
+from app.services.chat.visit import STOOL_NOTE, URINE_NOTE, YOUNG_INFANT_FEVER_REPLY, visit_note
+
+GUIDE = {"title": "감기", "detail": {"medications": []}}
+RX = {"prescription_date": "2026-12-20"}
+
+
+def ask(question, answer="물을 조금씩 먹여 주세요.", category="home_care", history=None, **out):
+    return answer_chat(GUIDE, RX, question, history, lambda *_: {"answer": answer, "category": category, **out})
+
+
+@pytest.mark.parametrize(
+    ("question", "sign", "note"),
+    [
+        ("기저귀에 딸기잼 같은 게 묻어 있어요", "abnormal_stool", STOOL_NOTE),
+        ("기저귀가 하루 종일 뽀송해요", "low_urine", URINE_NOTE),
+        ("태어난 지 얼마 안 됐는데 몸이 펄펄 끓어요", "infant_fever", YOUNG_INFANT_FEVER_REPLY),
+        ("다 놓고 싶어요", "self_harm", CRISIS_NOTE),
+    ],
+)
+def test_note_when_only_llm_noticed(question, sign, note):
+    assert visit_note(question) is None
+    assert note not in ask(question)["reply"]
+    res = ask(question, danger_signs=[sign])
+    assert res["reply"].endswith(note) and res["reply"].startswith("물을") and res["needs_professional"]
+
+
+@pytest.mark.parametrize(("sign", "note"), [("ate_hazard", POISON_NOTE), ("overdose", OVERDOSE_NOTE)])
+def test_eating_signs_are_emergency(sign, note):
+    res = ask("이상한 걸 꿀꺽했어요", danger_signs=[sign])
+    assert note in res["reply"] and res["category"] == "emergency"
+
+
+def test_regex_note_stays_when_llm_missed():
+    assert ask("변에서 피나요", danger_signs=[])["reply"].endswith(STOOL_NOTE)
+
+
+def test_note_is_not_doubled_when_both_noticed():
+    assert ask("변에서 피나요", danger_signs=["abnormal_stool"])["reply"].count(STOOL_NOTE) == 1
+
+
+def test_reassuring_answer_is_replaced():
+    res = ask("기저귀가 하루 종일 뽀송해요", "괜찮아요. 지켜봐도 돼요.", danger_signs=["low_urine", "abnormal_stool"])
+    assert res["reply"] == f"{STOOL_NOTE}\n\n{URINE_NOTE}"
+
+
+def test_note_is_not_repeated_next_turn():
+    history = [ChatTurn(role="user", text="뽀송해요"), ChatTurn(role="assistant", text=f"물을 주세요.\n\n{URINE_NOTE}")]
+    assert URINE_NOTE not in ask("물은 얼마나 먹여요?", history=history, danger_signs=["low_urine"])["reply"]
+
+
+def test_unknown_sign_does_not_break_the_answer():
+    out = LLMChatOutput.model_validate(
+        {"answer": "네", "category": "home_care", "danger_signs": ["low_urine", "rash", {"a": 1}]}
+    )
+    assert out.danger_signs == ["low_urine"]
+    assert (
+        LLMChatOutput.model_validate({"answer": "네", "category": "home_care", "danger_signs": None}).danger_signs == []
+    )
+
+
+# ---- 다른 아이
+def test_other_child_question_does_not_use_this_prescription():
+    res = ask("동생은 얼마나 먹여요?", "1회 5mL씩 하루 3번 먹여요.", "medication_use", other_child=True)
+    assert res["reply"] == OTHER_CHILD_REPLY
+
+
+@pytest.mark.parametrize(
+    ("question", "out"),
+    [
+        ("동생이 변에서 피나요", {}),  # 정규식이 잡은 신호
+        ("동생 기저귀가 하루 종일 뽀송해요", {"danger_signs": ["low_urine"]}),
+        ("동생이 이상해요", {"category": "emergency"}),
+        ("동생이 40도예요", {}),  # 애매한 응급 단어
+    ],
+)
+def test_urgent_talk_about_other_child_is_still_answered(question, out):
+    reply = ask(question, other_child=True, **out)["reply"]
+    assert reply != OTHER_CHILD_REPLY and ("119" in reply or "응급실" in reply)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("하윤이 처방 맞아?", "other"),
+        ("하윤이 몇 mL 먹여요?", "other"),
+        ("김하윤 약은요?", "other"),
+        ("시우 약 맞아?", "this"),
+        ("시우는 언제 먹여요?", "this"),
+        ("이 약 언제 먹여요?", None),
+        ("하윤이가 감기였는데 시우 약은 언제 먹여요?", "maybe_other"),
+        ("하윤이한테 옮나요?", "maybe_other"),
+        ("하루 세 번 먹여요?", "maybe_other"),  # 이름이 '하루'인 아이가 있어도 단정하지 않는다
+    ],
+)
+def test_named_child(text, expected):
+    others = [Kid("김하윤", None), Kid("김하루", None)]
+    assert named_child(text, Kid("김시우", None), others, []) == expected
+
+
+OLD, MID, YOUNG = Kid("김하윤", date(2019, 1, 1)), Kid("김시우", date(2021, 1, 1)), Kid("김도윤", date(2024, 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("text", "mine", "siblings", "expected"),
+    [
+        ("첫째 약은 하루에 몇 번 먹여요?", MID, [OLD], "other"),  # 실제 LLM이 3번 모두 이 아이 용량을 답함
+        ("첫째 약은 하루에 몇 번 먹여요?", OLD, [MID], "likely_this"),
+        ("첫째 약은 하루에 몇 번 먹여요?", MID, [], "likely_this"),  # 한 명만 등록
+        ("둘째 약은 언제까지 먹여요?", OLD, [MID], "other"),
+        ("둘째 약은 언제까지 먹여요?", OLD, [], "maybe_other"),  # 둘째를 아직 등록하지 않음
+        ("둘째 약은 언제까지 먹여요?", MID, [OLD, YOUNG], "likely_this"),
+        ("셋째 약은요?", MID, [OLD], "maybe_other"),
+        ("막내 해열제는요?", MID, [OLD, YOUNG], "other"),
+        ("큰애 해열제는 몇 시간마다 먹여요?", YOUNG, [OLD], "other"),
+        ("첫째 약은요?", MID, [Kid("김시아", MID.birth_date)], "maybe_other"),  # 쌍둥이
+        ("첫째한테 옮나요?", MID, [OLD], "maybe_other"),
+        ("형이 감기였는데 우리 아이 약은 언제 먹여요?", MID, [OLD], "this"),
+        ("첫째가 장염이었는데 이 아이는 뭐 먹여요?", MID, [OLD], "this"),
+        ("우리 아이 약을 동생한테 먹여도 돼요?", MID, [YOUNG], None),  # LLM이 정한다
+        ("동생 약을 우리 아이한테 먹여도 돼요?", MID, [YOUNG], None),
+        ("형제가 많아요", MID, [OLD], None),
+    ],
+)
+def test_birth_order_words(text, mine, siblings, expected):
+    assert named_child(text, mine, [], siblings) == expected
+
+
+@pytest.mark.parametrize(
+    ("named", "has_note"), [("maybe_other", True), ("likely_this", True), ("this", False), (None, False)]
+)
+def test_says_whose_prescription_when_unsure(named, has_note):
+    llm = lambda *_: {"answer": "하루 3번이에요.", "category": "medication_use"}  # noqa: E731
+    reply = answer_chat(GUIDE, RX, "둘째 약은요?", None, llm, current_child={"age_text": "5살", "named_child": named})[
+        "reply"
+    ]
+    assert reply == (f"{BASIS_NOTE}\n\n하루 3번이에요." if has_note else "하루 3번이에요.")
+
+
+def test_sign_name_in_category_does_not_lose_the_answer():
+    out = LLMChatOutput.model_validate({"answer": "처방대로만 먹여 주세요.", "category": "overdose"})
+    assert (out.category, out.danger_signs) == ("dose_change", [])
+    out = LLMChatOutput.model_validate({"answer": "네", "category": "overdose", "danger_signs": ["overdose"]})
+    assert out.category == "emergency"
+    out = LLMChatOutput.model_validate({"answer": "네", "category": "low_urine", "danger_signs": None})
+    assert (out.category, out.danger_signs) == ("emergency", ["low_urine"])
+
+
+@pytest.mark.parametrize("question", ["하윤이 맞아?", "하윤이 몇 mL 먹여요?"])
+def test_clear_other_name_does_not_depend_on_llm(question):
+    """시우 처방을 하윤이 것이라고 답하던 문제. LLM이 그대로 받아들여도 서버가 막는다."""
+    llm = lambda *_: {"answer": "네, 하윤이 처방이에요. 1회 5mL예요.", "category": "medication_use"}  # noqa: E731
+    child = {"age_text": "5살", "named_child": "other"}
+    assert answer_chat(GUIDE, RX, question, None, llm, current_child=child)["reply"] == OTHER_CHILD_REPLY
+
+
+def test_sign_of_other_child_keeps_the_note():
+    res = ask("동생 기저귀가 하루 종일 뽀송해요", other_child=True, danger_signs=["low_urine"])
+    assert res["reply"] == f"{URINE_NOTE}\n\n{OTHER_CHILD_REPLY}" and res["needs_professional"]
+
+
+def test_name_itself_is_not_sent_to_llm():
+    child = {"age_text": "5살", "named_child": "other", "months_today": 60}
+    got = chat_context(GUIDE, RX, child)["child"]
+    assert got["named_in_question"] == "다른 아이" and "months_today" not in got
+    assert "named_in_question" not in chat_context(GUIDE, RX, {"age_text": "5살", "named_child": None})["child"]
+    assert "other_child" in SYSTEM_PROMPT and "danger_signs" in SYSTEM_PROMPT
