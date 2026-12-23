@@ -148,9 +148,11 @@ function lifeSectionsOf(life, detail) {
       if (note) titleOf.set(`${item.text} (${note})`, sec.title);
     }
   }
+  // 서버가 문장 앞부분만 뺀 경우('위 기간은 …')도 원래 칸 제목을 찾아요
+  const trimmedTitle = (text) => [...titleOf].find(([full]) => full.endsWith(` ${text}`))?.[1];
   const sections = [];
   for (const text of life) {
-    const title = titleOf.get(text) ?? '관리 포인트';
+    const title = titleOf.get(text) ?? trimmedTitle(text) ?? '관리 포인트';
     let sec = sections.find((s) => s.title === title);
     if (!sec) sections.push((sec = { title, items: [] }));
     sec.items.push(text);

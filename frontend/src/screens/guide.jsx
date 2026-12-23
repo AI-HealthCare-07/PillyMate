@@ -110,7 +110,9 @@ export function GuideScreen({ go, back, onTab }) {
   const goBack = () => (fromGuides ? back('guides') : go('home', undefined, { replace: true }));
   const asNeededMeds = guide.asNeededMeds ?? [];
   const hasLifeItems = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0 || (guide.lifeSafety?.length ?? 0) > 0;
-  const scopeNotice = guide.lifeScope && guide.lifeScope !== 'disease';
+  const lifeLimited = guide.lifeScope && guide.lifeScope !== 'disease';
+  // 질환별 안내라도 병명 없이 질병분류기호만 확인했으면(서버 lifeContext) 무엇을 근거로 했는지 알려요
+  const scopeNotice = lifeLimited || Boolean(guide.lifeContext);
   // 복약 안내 탭 — 하루 일정(필요할 때 먹는 약 포함) → 약별 복용법 → 함께 챙길 것
   const medPanel = (
     <>
@@ -159,7 +161,7 @@ export function GuideScreen({ go, back, onTab }) {
       <LifeSafety items={guide.lifeSafety} />
       <LifeObserve observe={guide.lifeObserve} />
       <AgeNotes items={guide.ageNotes} />
-      {!scopeNotice && !hasLifeItems && !guide.lifeObserve && !(guide.ageNotes?.length > 0) && (
+      {!lifeLimited && !hasLifeItems && !guide.lifeObserve && !(guide.ageNotes?.length > 0) && (
         <p className="text-15 text-muted">
           {guide.serverStatus === 'fallback'
             ? '기본 안내라 질환별 생활 안내를 아직 넣지 못했어요. 위험 신호를 함께 확인해 주세요.'

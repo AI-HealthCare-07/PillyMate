@@ -65,5 +65,5 @@ def test_stored_fe9_guide_is_rebuilt_with_the_new_order():
 
     view = current_view(old)
 
-    assert view["schema_version"] == VIEW_SCHEMA_VERSION == "fe-11"
+    assert view["schema_version"] == VIEW_SCHEMA_VERSION == "fe-12"
     assert len(view["life"]) == MAX_LIFE

@@ -808,13 +808,13 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 
 에러: `401`, `404` 없거나 남의 처방, `409` 확정 전 처방 (`"처방을 먼저 확정해 주세요."`), `422` 날짜 형식
 
-### `guide_content` 형식 (`schema_version: "fe-11"`)
+### `guide_content` 형식 (`schema_version: "fe-12"`)
 
 가이드 모듈 결과(v0.3)를 화면이 바로 읽는 형식으로 바꾼 것입니다(`app/services/guide/view.py`). 형식을 바꾸면 `schema_version`을 올립니다.
 
 | 키 | 타입 | 내용 |
 | --- | --- | --- |
-| `schema_version` | 문자열 | `"fe-11"` (fe-4: `ageNotes`·`careAccess`·`careLinks` 추가, fe-5: `checklist`(오늘 체크리스트) 뺌, fe-6: 청소년 가이드 약 카드(`howTo`)도 본인 말투, 모양은 같음, fe-7: 약 카드 `sourceNote` 추가, fe-8: `medTipGroups` 추가, fe-9: `lifeScope` 추가, 병명 모름이면 `title`이 `null`, 위험 신호와 같은 말은 `life`에서 뺌, fe-10: `lifeContext`·`lifeObserve` 추가, fe-11: `lifeSafety` 추가, 질병관리청 원문의 진료·관찰 문장을 `life`에서 `lifeSafety`로 옮김) |
+| `schema_version` | 문자열 | `"fe-12"` (fe-4: `ageNotes`·`careAccess`·`careLinks` 추가, fe-5: `checklist`(오늘 체크리스트) 뺌, fe-6: 청소년 가이드 약 카드(`howTo`)도 본인 말투, 모양은 같음, fe-7: 약 카드 `sourceNote` 추가, fe-8: `medTipGroups` 추가, fe-9: `lifeScope` 추가, 병명 모름이면 `title`이 `null`, 위험 신호와 같은 말은 `life`에서 뺌, fe-10: `lifeContext`·`lifeObserve` 추가, fe-11: `lifeSafety` 추가, 질병관리청 원문의 진료·관찰 문장을 `life`에서 `lifeSafety`로 옮김, fe-12: `lifeContext`에 `written`·질병분류기호 추가) |
 | `status` | 문자열 | `ok`(LLM 사용) · `fallback`(LLM 실패, 기본 가이드) |
 | `title` | 문자열 또는 `null` | 병명(`diagnosis_user_input`). 병명 모름이면 `null`(예전에 '모름'으로 저장된 가이드도 `null`) |
 | `lifeScope` | 문자열 | 생활 안내 범위. `disease` 질환 템플릿·질병관리청 병 문서 / `no_data` 병명은 있으나 맞는 검토 자료 없음 / `symptom` 병명 없이 고른 증상 중 질병관리청 증상 문서(열·변비)만 / `unknown` 병명·확인한 기호 모두 없음. 예전 가이드는 저장된 값으로 짐작(기본 가이드는 `no_data`라 하지 않음) |
@@ -823,7 +823,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 | `asNeeded` | 문자열 | 필요시 약 안내 한 줄. 없으면 `""` |
 | `howTo` | 목록 | 약별 카드. 아래 표 |
 | `life` | 문자열 목록 | 생활 관리 (집에서 돌보기 + 관리 포인트), 최대 8개. 약 이야기는 없음. `danger`와 같은 말은 뺌. 질병관리청 원문의 진료·관찰 문장은 `lifeSafety`에, `lifeObserve`로 보여 주는 관리 포인트는 그쪽에만 있음. 근거가 불확실하다고 원문이 말하는 돌봄과 회복 경과·입원 비율 설명은 넣지 않음 |
-| `lifeContext` | 객체 또는 `null` | `lifeScope`가 `disease`가 아닐 때 생활 안내 위에 보이는 '지금 확인된 정보'. 아래 표. `disease`면 `null` |
+| `lifeContext` | 객체 또는 `null` | `lifeScope`가 `disease`가 아닐 때 생활 안내 위에 보이는 '지금 확인된 정보'. 아래 표. `disease`면 병명 없이 질병분류기호만 확인한 처방일 때만 있고 나머지는 `null` |
 | `lifeObserve` | 객체 또는 `null` | '아이 상태 살펴보기' 카드 `{title, why, actions}`. 병명을 모르거나 자료가 없거나(`unknown`·`no_data`) 일반 생활 안내 칸이 비었을 때만. `why`는 보호자가 '열'을 고른 때만 있고 아니면 `null`. `actions`는 문자열 목록이고 `danger`와 같은 말은 뺌 |
 | `lifeSafety` | 문자열 목록 | '진료가 필요할 때'. 질병관리청 원문의 진료·관찰 문장 그대로(LLM 선택과 상관없이 넣음). `life` 8개와 따로 세고 개수를 자르지 않음(문서당 최대 3개). `danger`와 같은 말은 뺌. 없으면 `[]` |
 | `medTips` | 문자열 목록 | 이번 약과 함께 챙길 것 (약 계열·제형 팁) |
@@ -841,8 +841,9 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 
 | 키 | 내용 |
 | --- | --- |
-| `known` | 확인된 정보 `[{"label": "나이", "value": "3세 7개월"}]`. `label`은 `나이`·`처방 약`·`병명`·`고른 증상` 중 있는 것만 |
-| `unknown` | 확인되지 않은 것의 이름 목록 (`"병명"`, `"증상"`). 없으면 `[]` |
+| `known` | 확인된 정보 `[{"label": "나이", "value": "3세 7개월"}]`. `label`은 `나이`·`처방 약`·`병명`·`질병분류기호`(병명 없이 기호만 확인한 처방, 기호와 공식 병명)·`고른 증상` 중 있는 것만 |
+| `unknown` | 확인되지 않은 것의 이름 목록 (`"병명"`, `"증상"`). 특이사항을 적었으면 `"증상"`은 넣지 않음. 없으면 `[]` |
+| `written` | 보호자가 특이사항에 적은 글 그대로(`symptom_notes`). 확인된 정보가 아니며 이 글로 병명·증상을 판단하지 않음. 없으면 `null` |
 | `symptoms` | 고른 증상마다 `{"symptom", "hasGuide", "hasDoc"}`. `hasGuide`: 그 증상의 질병관리청 문서 안내가 이 가이드에 들어갔는지(기본 가이드는 그 문서의 문장이 실제로 화면에 나갈 때만 `true`). `hasDoc`: 그 증상의 검토된 문서가 있는지(열·변비) |
 
 예전 형식으로 저장된 가이드도 `detail`이 있으면 세 필드를 다시 만들어 보냅니다.

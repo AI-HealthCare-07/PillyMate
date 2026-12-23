@@ -24,6 +24,7 @@ import functools
 import re
 from typing import Any
 
+from app.services.diagnosis_code_names import diagnosis_code_names
 from app.services.diagnosis_input import clean_diagnosis
 from app.services.guide.generator import (
     CLASS_KO,
@@ -49,7 +50,9 @@ from app.services.guide.merge import interval_range_text
 #        lifeObserve(병명 모를 때 아이 상태 살펴보기 카드), 생활 안내 8칸 안에 진료·관찰 문장 자리를 먼저 둠 (생활 안내 품질 개선)
 # fe-11: 질병관리청 원문의 진료·관찰 문장을 생활 안내에서 빼 lifeSafety로 따로, 근거가 불확실하거나 할 일이 없는 원문 문장은
 #        생활 안내에 보이지 않음(curate), 관찰 카드 이유는 열을 고른 때만 (생활 안내 품질 개선 ⑧S)
-VIEW_SCHEMA_VERSION = "fe-11"
+# fe-12: lifeContext에 확인한 질병분류기호와 보호자가 적은 글(written)을 따로 보여 줌, 기호만 확인한 질환 안내도 lifeContext를 줌,
+#        기간 문장이 없으면 회복 경과의 '위 기간은 …'을 뺌
+VIEW_SCHEMA_VERSION = "fe-12"
 
 # 식약처 허가 원문 요약(검수 문서 없음)으로 설명한 약에 생성 단계가 붙이는 약사 확인 이유.
 # 원문(unreviewed_drug_reference.UNREVIEWED_REASON)·짧은 모양(service.UNREVIEWED_REASON_SHORT)·묶음 글의 근거
@@ -274,6 +277,32 @@ def build_life_safety(guide: dict) -> list[str]:
     return out
 
 
+# 회복 경과 칸에 붙는 공통 문장(DATA-REF-006_common course_note)의 첫 문장과, 그 문장이 가리키는 '기간'. 나이('6개월 미만')는 기간이 아니다
+COURSE_NOTE_ID = "common.course.varies"
+_PERIOD_LEAD = re.compile(r"^위 기간은[^.!?]*[.!?]\s*")
+_PERIOD = re.compile(
+    r"\d+\s*(?:~\s*\d+\s*)?(?:시간|일|주|개월|달|년)(?!\s*(?:미만|이하|이상\s*(?:아이|아기|어린이)))|며칠|일주일|하루\s*정도|[한두세]\s*(?:달|주)"
+)
+
+
+def _life_text(item: dict[str, Any], teen: bool) -> str:
+    kdca = str(item.get("template_item_id") or "").startswith("kdca.")
+    return item["text"] if (not teen or kdca) else for_teen_guide(item["text"])
+
+
+def _drop_orphan_period(shown: list[str], guide: dict[str, Any], teen: bool) -> list[str]:
+    """같은 칸에 기간 문장이 화면에 없으면 '위 기간은 보통의 경우라 …'만 뺀다. 뒤의 '나아지지 않거나 … 다시 진료를 받으세요'는 남긴다."""
+    for sec in (guide.get("home_care") or {}).get("sections") or []:
+        items = sec.get("items") or []
+        note = next((_life_text(i, teen) for i in items if i.get("template_item_id") == COURSE_NOTE_ID), None)
+        if note not in shown:
+            continue
+        others = [_life_text(i, teen) for i in items if i.get("template_item_id") != COURSE_NOTE_ID]
+        if not any(_PERIOD.search(t) and any(s.startswith(t) for s in shown) for t in others):
+            shown = [t for s in shown if (t := _PERIOD_LEAD.sub("", s) if s == note else s)]
+    return shown
+
+
 def build_life(guide: dict, skip_focus: frozenset[str] = frozenset()) -> list[str]:
     """생활 습관: 집에서 돌보기 → 관리 포인트 행동 순서로, 겹치지 않게 MAX_LIFE개까지.
 
@@ -289,7 +318,7 @@ def build_life(guide: dict, skip_focus: frozenset[str] = frozenset()) -> list[st
             item_id = str(i.get("template_item_id") or "")
             if curate(i["text"], item_id) != "show":
                 continue
-            base = i["text"] if (not teen or item_id.startswith("kdca.")) else for_teen_guide(i["text"])
+            base = _life_text(i, teen)
             texts.append(f"{base} ({note})" if note else base)
     for f in guide.get("focus_points") or []:
         if f.get("id") in skip_focus:
@@ -300,7 +329,7 @@ def build_life(guide: dict, skip_focus: frozenset[str] = frozenset()) -> list[st
         # 위험 신호와 같은 말은 자르기 전에 뺀다 (잘린 뒤에 빼면 8칸이 비어 남는다)
         if t and not _in_danger(t, guide) and not any(_similar(t, k) for k in kept):
             kept.append(t)
-    return kept[:MAX_LIFE]
+    return _drop_orphan_period(kept[:MAX_LIFE], guide, teen)
 
 
 def _quotes_on_screen(guide: dict[str, Any], sn: int | None) -> bool:
@@ -314,16 +343,30 @@ def _quotes_on_screen(guide: dict[str, Any], sn: int | None) -> bool:
     )
 
 
+def _confirmed_codes(guide: dict[str, Any]) -> str:
+    """'S0253 치아의 파절'. 가까운 위 분류의 이름이면 그 기호를 함께 쓴다. basis의 기호는 확인하지 않은 것도 있어, 병명 없이
+    질환·자료 없음 범위로 정해진 가이드(기호를 확인해야만 그렇게 된다)에서만 부른다."""
+    out = []
+    for n in diagnosis_code_names(",".join((guide.get("basis") or {}).get("diagnosis_codes") or [])):
+        via = f"{n.official_name_code} " if n.official_name_code not in (None, n.code) else ""
+        out.append(f"{n.code} ({via}{n.official_name})" if n.official_name else n.code)
+    return ", ".join(out)
+
+
 def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> dict[str, Any] | None:
     """병명이 확인되지 않았거나 자료가 없을 때 생활 안내 위에 보여 줄 '지금 확인된 정보' (모두 저장된 사실만, 새 안내 문장 없음).
 
-    known: [{label, value}] — 나이·처방 약 수·병명(no_data)·고른 증상. unknown: 확인되지 않은 것 이름.
+    known: [{label, value}] — 나이·처방 약 수·병명(no_data)·확인한 질병분류기호·고른 증상. unknown: 확인되지 않은 것 이름.
+    written: 보호자가 특이사항에 적은 글 그대로(없으면 None). 이 글로 병명·증상을 판단하지 않으므로 known에 넣지 않는다.
+    적은 글이 있으면 '증상을 모른다'고도 하지 않는다. 질환 안내(disease)는 병명 없이 기호만 확인했을 때만 준다.
     symptoms: [{symptom, hasGuide, hasDoc}] — hasGuide: 이 가이드에 그 증상의 질병관리청 증상 문서 안내가 들어갔는지
     (generator.symptom_coverage). hasDoc: 그 증상의 검토된 증상 문서가 있는지(kdca_doc_map.SYMPTOM_DOCS).
     기본 가이드(fallback)는 원문이 빠질 수 있어, 그 문서의 문장이 실제로 화면에 나갈 때만 hasGuide다. hasGuide가 없어도
     '자료가 없다'가 아니다 (화면이 hasDoc으로 나눠 말한다)."""
-    if scope == "disease":
+    codes = _confirmed_codes(guide) if not title and scope in ("disease", "no_data") else ""
+    if scope == "disease" and not codes:
         return None
+    written = (guide.get("symptom_notes") or "").strip() or None
     child = guide.get("child") or {}
     meds = guide.get("medications") or []
     picked = guide.get("symptoms") or []
@@ -332,10 +375,12 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
         known.append({"label": "처방 약", "value": f"{len(meds)}가지"})
     if title:
         known.append({"label": "병명", "value": title})
+    if codes:
+        known.append({"label": "질병분류기호", "value": codes})
     if picked:
         known.append({"label": "고른 증상", "value": ", ".join(picked)})
     unknown = [] if title else ["병명"]
-    if not picked and not title:
+    if not picked and not title and not written and scope != "disease":
         unknown.append("증상")
     coverage = {c.get("symptom"): bool(c.get("source")) for c in guide.get("life_symptoms") or []}
     fallback = guide.get("status") == "fallback"
@@ -351,6 +396,7 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
     return {
         "known": known,
         "unknown": unknown,
+        "written": written,
         "symptoms": [{"symptom": s, "hasGuide": has_guide(s), "hasDoc": s in SYMPTOM_DOCS} for s in picked],
     }
 
