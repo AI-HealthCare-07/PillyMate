@@ -334,3 +334,116 @@ def test_urine_is_fine_or_other_talk(text):
 def test_answer_is_kept_when_urine_is_fine():
     out = ask("소변은 안 줄었어요. 약은 언제 먹여요?", FakeLLM("아침 식사 뒤에 먹이면 괜찮아요."))
     assert out["reply"] == "아침 식사 뒤에 먹이면 괜찮아요."
+
+
+# ---- #251 두 번째 리뷰: '3개월 미만', 물 온도 질문, 지워지던 안전 문구, '피자'·'피로', 마침표로 끝난 체온
+@pytest.mark.parametrize(
+    "text",
+    [
+        "아직 3개월도 안 된 아기인데 열이 38도예요",
+        "3개월 미만인데 열이 38.2도예요",
+        "3개월이 안 됐는데 38.5도예요",
+        "백일도 안 된 아기가 열이 38도예요",
+        "100일도 안 된 아기 열이 38.3도예요",
+        "3개월 안 된 애가 체온이 38.4예요",
+        "열이 38.5.",
+        "체온 38.4.",
+        "언니가 감기인데 아기도 열이 38도예요",
+        "찬물로 닦았는데 38.5도예요",
+        "분유 먹였는데 38.5도예요",
+        "물 먹이고 재니까 38.4도예요",
+        "열이 38도인데 물도 안 마셔요",
+        "열이 38도인데 분유도 안 먹어요",
+        "열이 38도 물수건으로 닦아줘도 돼요?",
+        "방이 더운지 아기가 38.2도예요",
+    ],
+)
+def test_under_three_months_and_body_temperature(text):
+    assert is_young_infant_fever(text, 2)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "목욕물이 38도면 뜨거워요?",
+        "분유물 40도면 너무 뜨거운가요?",
+        "목욕물 온도는 38도가 좋아요?",
+        "분유를 40도로 타면 뜨거워요?",
+        "방이 38도예요",
+        "욕조 물 재보니 39도예요",
+        "물이 지금 40도예요 뜨거워요?",
+        "40도 물에 분유 타도 돼요?",
+        "이유식이 40도면 뜨거워요?",
+        "분유물은 몇 도예요? 40도예요?",
+    ],
+)
+def test_water_or_room_temperature_is_not_fever(text):
+    assert not is_young_infant_fever(text, 2)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "5개월 미만인데 열이 38도예요",
+        "열난 지 3일도 안 됐는데 38.5도예요",
+    ],
+)
+def test_under_other_period_is_not_young_infant(text):
+    assert not is_young_infant_fever(text, 60)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "설사하는데 피자 먹여도 돼요?",
+        "기저귀 발진에 피지오겔 발라도 돼요?",
+        "설사해서 피로해 보여요",
+        "변이 까맣지는 않아요",
+        "변에 피가 섞이진 않았어요",
+        "변에 피가 보이지는 않아요",
+        "변이 까맣지 않아요",
+        "설사하는데 피망 먹여도 돼요?",
+        "변에 피는 안 나와요",
+    ],
+)
+def test_words_with_pi_and_denied_stool(text):
+    assert visit_note(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "변이 검붉어요",
+        "똥이 시꺼매요",
+        "변에 피가 멈추지 않아요",
+        "변에 피 나요",
+        "변에 피.",
+        "변이 까매서 걱정이에요",
+        "응가에 피 같은 게 보여요",
+        "설사에 피가 나요 없어지지 않아요",
+    ],
+)
+def test_more_stool_words(text):
+    assert visit_note(text) == STOOL_NOTE
+
+
+@pytest.mark.parametrize("text", ["열이 39.5.", "체온 39.5.", "열이 39."])
+def test_temperature_ending_with_period(text):
+    assert emergency_level(text) == "maybe"
+
+
+def test_overdose_note_stays_when_reassurance_is_replaced():
+    out = ask("해열제를 두 번 먹였는데 소변을 안 봐요", FakeLLM("한 번 더 먹인 건 괜찮아요.", "medication_use"))
+    assert "괜찮아요" not in out["reply"] and URINE_NOTE in out["reply"] and bot.OVERDOSE_NOTE in out["reply"]
+    failed = ask("해열제를 두 번 먹였는데 소변을 안 봐요", FakeLLM(fail=True))
+    assert URINE_NOTE in failed["reply"] and bot.OVERDOSE_NOTE in failed["reply"]
+
+
+def test_dose_change_note_stays_when_reassurance_is_replaced():
+    out = ask("변이 까만데 이 약 계속 먹여도 돼요?", FakeLLM("계속 먹여도 괜찮아요.", "dose_change"))
+    assert out["reply"] == f"{STOOL_NOTE}\n\n{bot.SAFETY_NOTES['dose_change']}"
+
+
+def test_young_infant_fever_keeps_overdose_note():
+    out = ask("생후 2개월인데 해열제를 두 번 먹였고 열이 38도예요", FakeLLM())
+    assert out["reply"].startswith(YOUNG_INFANT_FEVER_REPLY) and bot.OVERDOSE_NOTE in out["reply"]
