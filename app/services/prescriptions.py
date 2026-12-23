@@ -45,6 +45,7 @@ from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_
 from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
 from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
+from app.services.guide_turn import guide_turn
 from app.services.medication_alarms import scheduled_slots
 from app.services.ocr_snapshot import field_checks, insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
@@ -459,6 +460,19 @@ class PrescriptionService:
             return guide_response(guide), False
         if guide is None and p.status != PrescriptionStatus.CONFIRMED:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_NOT_CONFIRMED)
+        async with guide_turn(p.id) as mine:
+            if mine:
+                # 차례를 잡기 직전에 다른 요청이 끝냈을 수 있어 다시 본다
+                guide = await self.repo.get_guide(p.id)
+                if guide is None or is_fallback_guide(guide):
+                    return await self._make_guide(p, guide)
+            # 다른 요청이 만들었다: 저장된 것을 그대로 돌려준다. 저장된 것이 없으면 그 요청이 실패한 것이다 (LLM을 줄줄이 다시 부르지 않는다)
+            if saved := await self.repo.get_guide(p.id):
+                return guide_response(saved), False
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=MSG_GUIDE_FAILED)
+
+    async def _make_guide(self, p: Prescription, guide: Guide | None) -> tuple[GuideResponse, bool]:
+        """가이드를 만들어 저장한다. guide는 다시 만들 기본 가이드(없으면 None). 같은 처방은 한 번에 한 요청만 부른다."""
         # 확정 때 사진 삭제가 실패해 키가 남아 있으면 다시 지운다. 가이드는 사진을 쓰지 않으므로 실패해도 그대로 만든다.
         await discard_prescription_image(p)
 

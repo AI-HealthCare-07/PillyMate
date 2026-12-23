@@ -1243,6 +1243,54 @@ def _limit_without_official(
             card["purpose"] = (_drug_type_sentence(med) if med else None) or NO_OFFICIAL_PURPOSE
 
 
+# 효능 문장에서 '예방'과 '치료'를 한데 묶은 말. '이식 거부 반응을 막는 약'처럼 막는 것만 말하는 문장은 건드리지 않는다
+# (원문이 '방지·억제'로 적은 효능을 쉽게 쓴 맞는 말이 많다).
+_PREVENT_AND_TREAT = (
+    (re.compile(r"(?:막|예방하|방지하)(?:고|며|거나)\s*(?=치료)"), ""),
+    (re.compile(r"(?:예방|방지)\s*(?:및|과|와|·|,)\s*(?=치료)"), ""),
+    (re.compile(r"치료하(?:고|며|거나)\s*(?:막|예방하|방지하)는"), "치료하는"),
+    (re.compile(r"치료\s*(?:및|과|와|·|,)\s*(?:예방|방지)(?!\s*접종)"), "치료"),
+)
+_PREVENTION_IN_SOURCE = re.compile(r"예방|방지|재발|차단|억제|막[는고아기을]")
+
+
+def _permit_efficacy(med: dict[str, Any] | None) -> str:
+    """허가 원문 효능 전체 (LLM 참고자료는 길이 때문에 잘려 있다). 미리 받은 원문이 없으면 ''."""
+    if not med:
+        return ""
+    from app.services.guide import unreviewed_drug_reference as unreviewed
+
+    src = unreviewed.default_prefetched().items.get(str(tn.permit_sections(med).get("_seq") or ""))
+    if not src:
+        return ""
+    return f"{src.doc.efficacy or ''} {src.easy.sections.get('효능', '') if src.easy else ''}".strip()
+
+
+def _drop_ungrounded_prevention(out: dict[str, Any], norm: dict[int, dict[str, Any]], refs: dict[int, str]) -> None:
+    """원문 효능에 예방이 없는데 '막고 치료하는'이라고 쓴 효능에서 예방 주장만 뺀다. 원문 효능을 모르면 그대로 둔다."""
+    for card in out.get("medications") or []:
+        purpose = card.get("purpose")
+        if not isinstance(purpose, str) or not any(p.search(purpose) for p, _ in _PREVENT_AND_TREAT):
+            continue
+        mid = card.get("medication_id")
+        source = _permit_efficacy(norm.get(mid))
+        if not source or _PREVENTION_IN_SOURCE.search(f"{source} {_reference_efficacy(refs.get(mid) or '')}"):
+            continue
+        for pattern, fixed in _PREVENT_AND_TREAT:
+            purpose = pattern.sub(fixed, purpose)
+        card["purpose"] = purpose
+
+
+def _reference_efficacy(ref: str) -> str:
+    """LLM이 받은 참고자료의 효능 칸 (검수 문서의 효능도 근거로 본다)."""
+    found = re.search(
+        r"효능:\s*(.*?)(?=\s(?:연령 금기|투여 금기|소아|중단 조건|경고|주의|보관|사용 주의|이상반응)[^:]{0,12}:|$)",
+        ref,
+        re.S,
+    )
+    return found.group(1) if found else ""
+
+
 def _split(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+", text or "") if s.strip()]
 
@@ -1290,6 +1338,7 @@ def fix_llm_answer(
     _limit_without_official(
         out, references, {k: str(m.get("usage") or "") for k, m in raw_meds.items()}, mismatch, raw_meds
     )
+    _drop_ungrounded_prevention(out, norm, references)
     reviewed = _fix_core(out, norm, months, references)
     _fix_pharmacist_check(out, raw_meds, references, child, meds_filled, months, prescription)
     _fix_taboo(out, child, months, norm, meds_filled, references)
