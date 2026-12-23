@@ -16,6 +16,9 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from app.services.guide.disease_lookalike_words import drop_other_disease_words
+from app.services.guide.kdca_home_care import affirmed_fragments
+
 TEMPLATE_PATH = (
     Path(__file__).resolve().parents[2]
     / "resources"
@@ -49,7 +52,8 @@ def _hit(entry: dict, text: str, codes: list[str], age_months: int) -> bool:
 def diseases_of(prescription: dict, age_months: int, table: dict | None = None) -> list[str]:
     """위험 신호를 붙일 병 (표 순서). 보호자 입력 병명의 낱말 또는 처방전 질병분류기호로 찾는다."""
     table = load_table() if table is None else table
-    text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
+    raw = prescription.get("diagnosis_user_input")
+    text = "|".join(drop_other_disease_words(f) for f in affirmed_fragments(raw))
     codes = _codes(prescription)
     return [key for key, entry in table["diseases"].items() if _hit(entry, text, codes, age_months)]
 
