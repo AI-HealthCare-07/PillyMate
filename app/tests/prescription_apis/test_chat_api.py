@@ -7,6 +7,8 @@ from httpx import ASGITransport, AsyncClient
 from starlette import status
 
 from app.main import app
+from app.models.child_shares import ChildCaregiver
+from app.models.guardians import Guardian
 from app.scripts.seed_prescription import confirm_body_example
 from app.services.chat.bot import EMERGENCY_REPLY, SAFETY_NOTES
 from app.services.guide.llm_client import LLMCallError
@@ -80,6 +82,43 @@ class TestChatApi(PrescriptionApiBase):
         assert res_anon.status_code == status.HTTP_401_UNAUTHORIZED
         assert res_fail.status_code == status.HTTP_502_BAD_GATEWAY
         assert res_fail.json()["detail"] == "답변을 만들지 못했어요. 잠시 후 다시 물어봐 주세요."
+
+    async def test_caregiver_can_ask_like_owner(self):
+        """함께 돌보는 부보호자도 물을 수 있고, 지난 처방까지 주보호자와 같은 정보로 답한다. 연결을 끊으면 404."""
+        from datetime import timedelta
+
+        from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
+
+        seen: list[str] = []
+
+        def recording_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
+            seen.append(system[1])
+            return {"answer": "세토펜은 열이 날 때만 먹여요.", "category": "medication_use"}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            owner, base = await self.make_guide(client)
+            current = await Prescription.get(id=int(base.rsplit("/", 1)[1]))
+            await Prescription.create(
+                child_id=current.child_id,
+                source_type=SourceType.PRESCRIPTION,
+                status=PrescriptionStatus.CONFIRMED,
+                prescription_date=current.prescription_date - timedelta(days=9),
+                diagnosis_user_input="이전감기",
+            )
+            helper = await self.login(client, "chat-helper@example.com")
+            body = {"message": "해열제는 언제 먹여요?"}
+            before = await client.post(f"{base}/chat", json=body, headers=helper)
+            helper_guardian = await Guardian.get(email="chat-helper@example.com")
+            link = await ChildCaregiver.create(child_id=current.child_id, guardian=helper_guardian)
+            with patch("app.services.chat.bot.default_call_llm", recording_llm):
+                by_owner = await client.post(f"{base}/chat", json=body, headers=owner)
+                by_helper = await client.post(f"{base}/chat", json=body, headers=helper)
+            await link.delete()
+            after = await client.post(f"{base}/chat", json=body, headers=helper)
+        assert before.status_code == after.status_code == status.HTTP_404_NOT_FOUND
+        assert by_helper.status_code == status.HTTP_200_OK, by_helper.text
+        assert by_helper.json() == by_owner.json()
+        assert "이전감기" in seen[1] and seen[0] == seen[1]
 
     async def test_chat_uses_current_child_info(self):
         """가이드를 만든 뒤 아이 체중·알레르기를 고치면 챗봇은 고친 값을 쓴다 (챗봇 문제 목록 7번)."""

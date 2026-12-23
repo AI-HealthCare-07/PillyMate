@@ -158,9 +158,11 @@ class ChatService:
         )
 
     async def ask(self, prescription_id: int, guardian_id: int, request: ChatRequest) -> ChatResponse:
-        p = await self.repo.get_for_guardian(prescription_id, guardian_id)
+        """가이드 보기와 같이 주보호자와 부보호자 모두 물을 수 있다 (REQ-UX-001)."""
+        p = await self.repo.get_shared_for_guardian(prescription_id, guardian_id)
         if p is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+        guardian_id = p.child.guardian_id  # 부보호자가 물어도 이 아이의 지난 처방을 찾게 주보호자 기준으로 본다
         guide = await self.repo.get_guide(p.id)
         if guide is None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_NO_GUIDE)
