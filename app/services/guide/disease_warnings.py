@@ -52,6 +52,7 @@ def _hit(entry: dict, text: str, codes: list[str], age_months: int) -> bool:
 def diseases_of(prescription: dict, age_months: int, table: dict | None = None) -> list[str]:
     """위험 신호를 붙일 병 (표 순서). 보호자 입력 병명의 낱말 또는 처방전 질병분류기호로 찾는다."""
     table = load_table() if table is None else table
+    # 부정한 병('폐렴 없이 기관지염'의 폐렴)과 다른 병 낱말은 빼고 본다. 질환군·문서 찾기와 같은 함수를 쓴다
     raw = prescription.get("diagnosis_user_input")
     text = "|".join(drop_other_disease_words(f) for f in affirmed_fragments(raw))
     codes = _codes(prescription)
