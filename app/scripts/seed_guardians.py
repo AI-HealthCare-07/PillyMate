@@ -8,7 +8,7 @@
 - 새로 만들 때만 약관 동의(TERMS·PRIVACY) 기록을 버전 "seed"로 넣어요. 이미 있던 데모 계정의 동의 기록은 건드리지 않아요.
 - 비밀번호는 SEED_DEMO_PASSWORD 환경변수로 바꿀 수 있어요. 데모 로그인은 비밀번호 없이 들어가요.
 - 시연을 운영 서버에서 해야 하면 ENV=prod에서도 실행돼요. 그때는 DEMO_LOGIN_ENABLED로 켜고 꺼요.
-- 데모 자녀·처방 예시 데이터는 BE-2가 따로 넣어요.
+- 데모 아이와 처방은 python -m app.scripts.seed_demo_data 로 다시 만들어요.
 """
 
 import asyncio

@@ -10,6 +10,7 @@ import pytest
 from app.services.chat.bot import answer_chat, plain_terms
 from app.services.chat.rag import (
     Passage,
+    all_passages,
     auto_quote_ids,
     check_quote_ids,
     collect_passages,
@@ -265,7 +266,7 @@ def test_no_codes_still_find_document_by_name():
 
 
 def test_unlinked_code_still_falls_back_to_name():
-    assert kdca_doc_sns(["E669"], "수두") == {"K6679"}  # 연결표에 줄이 없는 코드는 지금과 같음
+    assert kdca_doc_sns(["E661"], "수두") == {"K6679"}  # 연결표에 줄이 없는 코드는 지금과 같음
 
 
 # ---- 연결표에서 사람이 none(맞는 문서 없음)으로 정한 코드도 병명 글자로 다시 찾지 않는다
@@ -426,3 +427,69 @@ def test_check_quote_checks_overlap_when_below_means_answer_list():
         "3. 장난감은 자주 닦아 주세요. 4. 기침할 때는 옷소매로 입을 가리게 해 주세요."
     )
     assert check_quote_ids(["K1101-1"], answer, "동생한테 안 옮게 하려면요?", [K1]) == []
+
+
+def test_every_kdca_source_can_be_linked_by_the_screen():
+    """화면(frontend chat.jsx withSourceLinks)은 마지막 "(출처: " 줄의 「제목」을 sources의 https 주소로 링크한다."""
+    passages = [p for p in all_passages() if p.source == "kdca"]
+    kdca = {p.title: p for p in passages}
+    assert kdca
+    assert len(kdca) == len({p.url for p in passages})  # 제목이 겹치면 링크가 한쪽 원문으로만 간다 (#250 리뷰)
+    for p in kdca.values():
+        text, sources = quotes_text([p.id], [p])
+        line = text[text.rindex("\n(출처: ") :]
+        assert f"「{p.title}」" in line and "「" not in p.title and "」" not in p.title
+        assert sources == [{"title": p.title, "url": p.url}] and p.url.startswith("https://health.kdca.go.kr/")
+
+
+SUMMARY = Passage(
+    id="K6756-1",
+    source="kdca",
+    title="급성 바이러스 위장관염",
+    section="요약문",
+    text="'이것만은 꼭 기억하세요' • 급성 감염성 위장관염은 위장관에 염증이 생기는 질환으로, 대부분 바이러스가 원인입니다. "
+    "• 구토, 설사, 메스꺼움, 복통 등의 소화기 증상이 나타날 수 있습니다.",
+)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "설사가 계속되는 동안에는 유치원에 보내지 않는 것이 좋아요. 노로바이러스 장염은 증상이 없어진 뒤에도 적어도 2일은 옮길 수 "
+        "있어서, 구토·설사 같은 증상이 없어지고 48시간이 지난 뒤에 보내 주세요.",
+        "증상이 없어지고 48시간이 지난 뒤에 보내 주세요.",  # 짧은 답이어도 뺀다
+    ],
+)
+def test_check_quote_drops_summary_that_only_introduces_the_disease(answer):
+    assert check_quote_ids(["K6756-1"], answer, "설사하는데 유치원 보내도 돼요?", [SUMMARY]) == []
+
+
+def test_check_quote_keeps_summary_the_answer_paraphrases():
+    answer = "위장관에 염증이 생기는 병이고 대부분 바이러스가 원인이에요. 구토, 메스꺼움, 복통 같은 소화기 증상이 나타날 수 있어요."
+    assert check_quote_ids(["K6756-1"], answer, "장염이 뭐예요?", [SUMMARY]) == ["K6756-1"]
+
+
+@pytest.mark.parametrize(
+    ("question", "answer", "text"),
+    [
+        (
+            "아기가 열이 나요. 지켜봐도 돼요?",
+            "잘 놀고 잘 먹으면 지켜보셔도 돼요.",
+            "'이것만은 꼭 기억하세요' • 생후 3개월 미만 아기가 38℃ 이상의 열이 나면 즉시 응급실을 방문합니다.",
+        ),
+        (
+            "이가 빠졌는데 어떻게 해요?",
+            "빠진 이는 씻지 말고 우유에 담가 바로 치과로 가져가 주세요.",
+            "'이것만은 꼭 기억하세요' • 치아가 빠지면 신속히 치과를 방문합니다.",
+        ),
+    ],
+)
+def test_check_quote_keeps_summary_with_urgent_action(question, answer, text):
+    # 요약 문단이라도 응급 행동이 있으면 거르지 않는다 (#256 리뷰)
+    urgent = Passage(id="K1-1", source="kdca", title="요약", section="요약문", text=text)
+    assert check_quote_ids(["K1-1"], answer, question, [urgent]) == ["K1-1"]
+
+
+def test_check_quote_keeps_summary_when_answer_points_to_it():
+    answer = "장염이 어떤 병인지는 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K6756-1"], answer, "장염이 뭐예요?", [SUMMARY]) == ["K6756-1"]

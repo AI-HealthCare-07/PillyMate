@@ -1,12 +1,14 @@
 """집에서 쓰는 약의 주의점: 공식 자료 문장만, 횟수·간격 없이, 제형에 맞게."""
 
+import csv
+
 import pytest
 from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.services.guide.generator import load
 from app.services.guide.rx_tips import nums
-from app.services.home_medication_tips import _route, home_medication_tips
+from app.services.home_medication_tips import LIQUID_WORDS, _route, home_medication_tips
 from app.tests.home_medication_apis.test_home_medication_api import login, make_child, make_ready_child, path, send
 
 COLDAEWON, BEPANTHEN = "201702784", "200510975"
@@ -22,7 +24,10 @@ def test_fever_medicine_gets_class_and_liquid_tips_without_counts():
     joined = " ".join(t.text for t in found.tips)
     assert found.ingredients == ["아세트아미노펜"] and found.has_ingredient_tips
     assert "처방받은 약에 해열제 성분이 들어 있는지" in joined
-    assert "번갈아 먹이는 방법은 일반적으로 권하지 않아요" in joined and "계량컵" in joined
+    # 문장마다 그 문장의 출처를 보여 준다: 의사가 번갈아 먹이라고 한 경우는 식약처 안내 (#253 리뷰)
+    rx = next(t for t in found.tips if "의사가 해열제를 번갈아 먹이라고 했으면" in t.text)
+    assert "식품의약품안전처" in (rx.source_title or "")
+    assert "마음대로 다른 해열제를 번갈아 먹이지 마세요" in joined and "계량컵" in joined
     assert "하루 5회" not in joined and not nums(joined)
     assert all(t.source_title and (t.source_url or "").startswith("https://") for t in found.tips)
 
@@ -52,6 +57,20 @@ def test_oral_gel_products_keep_oral_tips():
     assert advil.has_ingredient_tips and any("해열제" in t.text for t in advil.tips)
     for name in ("알마겔현탁액", "포타겔현탁액"):
         assert any("계량컵" in t for t in texts(name)), name
+
+
+def test_no_permitted_skin_liquid_gets_drinking_tips():
+    """피부·두피에 쓰는 허가 품목(ATC D)은 이름이 '현탁액'이어도 계량컵·시럽 문장이 나가지 않는다 (#241 검수)."""
+    with open("app/data/drug_permit.csv", encoding="utf-8-sig") as f:
+        rows = [
+            (r["ITEM_NAME"], r["ITEM_SEQ"])
+            for r in csv.DictReader(f)
+            if r["ATC_CODE"].startswith("D") and any(w in r["ITEM_NAME"].split("(")[0] for w in LIQUID_WORDS)
+        ]
+    assert rows  # 락티손에이취씨현탁액, 진크피현탁액, 아치온현탁액
+    for name, seq in [*rows, ("락티손에이취씨현탁액", None)]:
+        found = texts(name, seq)
+        assert not any("계량컵" in t or "시럽" in t or "먹이" in t for t in found), (name, found)
 
 
 @pytest.mark.parametrize(

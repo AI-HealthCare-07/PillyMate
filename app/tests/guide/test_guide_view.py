@@ -144,7 +144,7 @@ def test_old_view_is_rebuilt_from_detail():
 def test_life_has_no_medicine_tips():
     """생활 습관(life)에는 집에서 돌보기·관리 포인트만, 약 계열 팁은 medTips로 따로 나간다."""
     v = view()
-    assert v["schema_version"] == "fe-9"
+    assert v["schema_version"] == "fe-12"
     assert v["life"] and v["medTips"]
     assert not set(v["life"]) & set(v["medTips"])
 
@@ -335,6 +335,14 @@ def test_every_teen_sentence_is_in_self_care_tone():
             "처방받은 경구수액이 있으면 먹어서 잃은 수분을 채우세요.",
         ),
         ("쉬는 시간을 충분히 주세요.", "충분히 쉬세요."),
+        (
+            "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+            "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹지 마세요. 많이 힘들면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        ),
+        (
+            "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+            "의사가 해열제를 번갈아 먹으라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+        ),
         (
             "실내 온도가 갑자기 바뀌지 않게 해 주세요.",
             "실내 온도가 갑자기 바뀌지 않게 하세요.",

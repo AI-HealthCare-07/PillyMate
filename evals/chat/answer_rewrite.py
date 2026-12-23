@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import statistics
@@ -256,7 +257,14 @@ def run_variant(variant: str, args: argparse.Namespace, out_root: Path) -> None:
     mix_cache = json.loads(MIX_CACHE.read_text(encoding="utf-8")) if MIX_CACHE.exists() else {}
     out = out_root / variant
     out.mkdir(parents=True, exist_ok=True)
-    meta = {"rag_mode": config.CHAT_RAG_MODE, "mix_prompt": cr.prompt_hash("mix"), "fake": args.fake}
+    # 챗봇 프롬프트를 바꾸고 같은 폴더에 이어서 돌리면 앞뒤 답이 섞이므로 프롬프트도 함께 적는다
+    chat_prompt = hashlib.sha256(bot.SYSTEM_PROMPT.encode()).hexdigest()[:8]
+    meta = {
+        "rag_mode": config.CHAT_RAG_MODE,
+        "mix_prompt": cr.prompt_hash("mix"),
+        "chat_prompt": chat_prompt,
+        "fake": args.fake,
+    }
     old = json.loads((out / "meta.json").read_text(encoding="utf-8")) if (out / "meta.json").exists() else None
     if old and old != meta and _rows(out / "results.jsonl"):
         sys.exit(f"{out}는 {old} 설정으로 만든 답이 있어요. 섞이지 않게 --out을 바꾸거나 폴더를 지워 주세요.")

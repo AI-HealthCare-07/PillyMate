@@ -20,5 +20,5 @@ async def chat(
     guardian: CurrentGuardian,
     service: Annotated[ChatService, Depends(ChatService)],
 ) -> ChatResponse:
-    """S-06 챗봇. 이 처방의 가이드를 근거로 보호자 질문에 답한다 (대화는 1차에서 저장하지 않음)."""
+    """S-06 챗봇. 이 처방의 가이드를 근거로 보호자 질문에 답한다. 주보호자·부보호자 모두 쓴다 (대화는 1차에서 저장하지 않음)."""
     return await service.ask(prescription_id, guardian.id, request)

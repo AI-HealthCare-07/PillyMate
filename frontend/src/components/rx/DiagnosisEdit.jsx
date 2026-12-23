@@ -2,11 +2,11 @@
  * 가이드 생활 안내 탭의 범위 안내 + 확정한 처방의 병명·증상 고치기 (2026-12-21).
  *
  * - LifeScopeNotice: 병명 확인 전(unknown), 병명은 있으나 자료 없음(no_data), 증상 문서만(symptom)을 서로 다르게 알려요.
- *   질환별 생활 안내가 있으면(disease) 아무것도 보이지 않아요.
+ *   질환별 생활 안내가 있으면(disease) 보이지 않고, 병명 없이 질병분류기호만 확인한 처방이면 그 기호를 근거로 밝혀요.
  * - DiagnosisEditDialog: 주보호자만 열어요. 저장하면 서버가 같은 가이드를 새 병명으로 다시 만들어요(약·일정·알림은 그대로).
  */
 import { useEffect, useState } from 'react';
-import { Info } from 'lucide-react';
+import { Check, Info, Minus } from 'lucide-react';
 import { Modal } from '../ui/Modal.jsx';
 import { Button } from '../ui/Button.jsx';
 import { SelectChip } from '../ui/misc.jsx';
@@ -20,8 +20,9 @@ export const UNKNOWN_LIFE_TEXT =
   '아직 아이의 병명이 확인되지 않아 질환별 생활 안내가 제한되어 있어요. 진료 시 확인한 병명이나 질병분류기호가 포함된 처방전을 통해 더 구체적인 생활 안내를 받을 수 있어요.';
 
 // fallback: LLM이 실패해 만든 기본 가이드. 질병관리청 원문을 넣지 않고 저장되므로 '원문을 보여 드려요'라고 하지 않아요.
-function scopeText(scope, diagnosis, symptoms, fallback) {
-  if (scope === 'unknown') return { heading: '병명 확인 전이에요', body: UNKNOWN_LIFE_TEXT };
+// context(서버 lifeContext)가 있으면 증상별 자료 범위를 ScopeFacts가 따로 보여 주므로, 증상만 고른 경우도 병명 확인 전 안내만 써요.
+function scopeText(scope, diagnosis, symptoms, fallback, context) {
+  if (scope === 'unknown' || (scope === 'symptom' && context)) return { heading: '병명 확인 전이에요', body: UNKNOWN_LIFE_TEXT };
   if (scope === 'symptom') {
     const picked = symptoms.join(', ');
     return {
@@ -39,11 +40,79 @@ function scopeText(scope, diagnosis, symptoms, fallback) {
       body: `${target}에 맞는 검토된 생활 안내 자료를 찾지 못해 질환별 안내는 보여 드리지 않아요. 아래 공통 안내와 위험 신호를 참고하고, 궁금한 점은 진료한 의사나 약사에게 물어봐 주세요.`,
     };
   }
+  if (scope === 'disease' && context) {
+    return {
+      heading: '확인해 주신 질병분류기호를 기준으로 안내해요',
+      body: '병명은 적지 않으셔서, 처방전에서 맞다고 확인해 주신 기호에 맞는 생활 안내를 골랐어요.',
+    };
+  }
   return null;
 }
 
-export function LifeScopeNotice({ scope, diagnosis, symptoms = [], fallback = false, canEdit, onEdit }) {
-  const text = scopeText(scope, diagnosis, symptoms, fallback);
+/**
+ * context(서버 lifeContext, fe-10) — { known: [{label, value}], unknown: [이름], written, symptoms: [{symptom, hasGuide, hasDoc}] }.
+ * written은 보호자가 특이사항에 적은 글 그대로예요. 확인된 정보와 나눠 보여 주고, 그 글로 병명이나 증상을 판단하지 않아요.
+ * 모두 저장된 사실이에요(나이·처방 약 수·고른 증상·병명 유무). 새 안내 문장을 만들지 않아요. 예전 서버 응답이면 없어서 예전처럼 보여요.
+ * fallback(기본 가이드)이면 질병관리청 원문을 넣지 않고 저장되므로, 자료가 있는 증상도 '원문을 보여 드려요'라고 하지 않아요 (#227 리뷰).
+ */
+function ScopeFacts({ context, fallback = false }) {
+  if (!context) return null;
+  const { known = [], unknown = [], written = null, symptoms = [] } = context;
+  return (
+    <div className="flex flex-col gap-2.5 rounded-lg bg-surface px-3.5 py-3">
+      {known.length > 0 && (
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-14">
+          <span className="shrink-0 font-semibold text-muted">확인된 정보</span>
+          <span className="text-ink">{known.map((k) => `${k.label} ${k.value}`).join(' · ')}</span>
+        </p>
+      )}
+      {written && (
+        <div className="flex flex-col gap-0.5 text-14">
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="shrink-0 font-semibold text-muted">적어 주신 특이사항</span>
+            <span className="min-w-0 whitespace-pre-line break-words text-ink">{written}</span>
+          </p>
+          <p className="text-13 text-muted">적어 주신 글만으로 병명이나 증상을 정하지 않아요.</p>
+        </div>
+      )}
+      {unknown.length > 0 && (
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-14">
+          <span className="shrink-0 font-semibold text-muted">아직 모르는 것</span>
+          <span className="text-ink">{unknown.join(' · ')}</span>
+        </p>
+      )}
+      {symptoms.length > 0 && (
+        <div className="flex flex-col gap-1.5 border-t border-line pt-2.5">
+          <span className="text-13 font-semibold text-muted">증상별 생활 안내</span>
+          <ul className="flex flex-col gap-1.5">
+            {symptoms.map((s) => (
+              <li key={s.symptom} className="flex items-start gap-2 text-14">
+                {s.hasGuide ? (
+                  <Check size={17} strokeWidth={2.25} className="mt-[2px] shrink-0 text-brand" aria-hidden />
+                ) : (
+                  <Minus size={17} strokeWidth={2.25} className="mt-[2px] shrink-0 text-faint" aria-hidden />
+                )}
+                <span>
+                  <strong className="font-semibold">{s.symptom}</strong>
+                  {s.hasGuide
+                    ? ' — 질병관리청 안내를 아래에 원문 그대로 보여 드려요.'
+                    : (s.hasDoc ?? false) && fallback
+                      ? ' — 기본 안내라 질병관리청 안내를 아직 넣지 못했어요. 가이드를 다시 만들면 보여 드려요.'
+                      : (s.hasDoc ?? false)
+                        ? ' — 이번 가이드에는 질병관리청 안내가 들어가지 않았어요. 위험 신호를 함께 확인해 주세요.'
+                        : ' — 검토된 공식 자료가 없어 따로 안내하지 않아요. 위험 신호를 함께 확인해 주세요.'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function LifeScopeNotice({ scope, diagnosis, symptoms = [], fallback = false, context, canEdit, onEdit }) {
+  const text = scopeText(scope, diagnosis, symptoms, fallback, context);
   if (!text) return null;
   const known = scope === 'no_data';
   return (
@@ -55,14 +124,26 @@ export function LifeScopeNotice({ scope, diagnosis, symptoms = [], fallback = fa
           <span>{text.body}</span>
         </span>
       </p>
+      <ScopeFacts context={context} fallback={fallback} />
       {canEdit ? (
-        <button
-          type="button"
-          onClick={onEdit}
-          className="inline-flex min-h-11 w-fit items-center rounded-lg border border-edge/60 bg-surface px-4 text-15 font-semibold text-ink hover:bg-paper"
-        >
-          {known ? '병명 고치기' : '병명 추가하기'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onEdit}
+            className="inline-flex min-h-11 w-fit items-center rounded-lg border border-edge/60 bg-surface px-4 text-15 font-semibold text-ink hover:bg-paper"
+          >
+            {known ? '병명 고치기' : '병명 추가하기'}
+          </button>
+          {context && !known && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex min-h-11 w-fit items-center rounded-lg px-3 text-15 font-semibold text-brand hover:underline"
+            >
+              {symptoms.length ? '증상 고치기' : '증상 추가하기'}
+            </button>
+          )}
+        </div>
       ) : (
         <p className="text-13 text-muted">병명은 주보호자가 추가하거나 고칠 수 있어요.</p>
       )}

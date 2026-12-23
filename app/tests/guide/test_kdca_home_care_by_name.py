@@ -42,7 +42,7 @@ def test_name_with_no_document_gives_nothing():
 @pytest.mark.parametrize(
     ("codes", "name"),
     [
-        ("E669", "수두"),  # 연결표에 줄이 없는 코드
+        ("E661", "수두"),  # 연결표에 줄이 없는 코드
         ("K219", "위식도역류"),  # 연결표 none
         ("J051", "급성 후두개염"),  # 쉬운 병명 상속을 막은 코드
     ],

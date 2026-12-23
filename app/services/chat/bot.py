@@ -27,7 +27,18 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
+from app.services.chat.crisis import (
+    ATTEMPT_MEDICINE_NOTE,
+    ATTEMPT_REPLY,
+    CRISIS_NOTE,
+    CRISIS_REPLY,
+    crisis_level,
+    is_attempt,
+    mentions_crisis,
+)
+from app.services.chat.poison import mentions_poison, poison_level
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
+from app.services.chat.visit import with_visit_notes
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
 # (시스템 블록 [규칙, 처방 정보], 대화 메시지) → tool 입력
@@ -150,7 +161,10 @@ MAYBE_EMERGENCY_PATTERNS = [
     r"(빨갛|빨개|붉|발진|가려|오돌|부어|부었|붓|두드러기)",
     r"목\s*(이|가)?\s*(막혀|막히|막힌)|목소리\s*(가)?\s*(안\s*나|이상|변했)",
     # 높은 열 (39도 이상, 고열). 열만으로 응급은 아니지만 응급 신호를 함께 안내한다
-    r"(39|4[0-3])(\.\d)?\s*(도|℃)|고열",
+    r"(39|4[0-3])(\.\d+)?\s*(도|℃|°)|고열",
+    # 단위 없이 말한 열 ("체온이 39.5예요"). 뒤에 분·mL·kg 등이 오면 열이 아니다
+    r"(열|체온)\s*(이|은|는|가|도)?\s*((지금|아직|계속|갑자기|벌써|거의|또)\s*)?(39|4[0-3])(\.\d+)?"
+    r"(?!\.?\d|\s*(분|개|번|일|시간|초|주|살|kg|킬로|ml|mL|cc|mg|%))",
     *OVERDOSE_MAYBE_PATTERNS,
 ]
 
@@ -177,18 +191,35 @@ OVERDOSE_REPLY = (
     "아이가 숨쉬기 힘들어하거나, 축 늘어지거나, 경련을 하면 지금 바로 119에 전화하거나 가까운 응급실로 가세요. "
     "챗봇은 응급 상황을 판단할 수 없어요."
 )
-EMERGENCY_REPLIES = (EMERGENCY_REPLY, OVERDOSE_REPLY)
+# 약이 아닌 위험한 것을 먹었을 때. 억지로 토하게 하지 않기는 질병관리청 '가정 내 아동안전' 안내
+POISON_REPLY = (
+    "먹으면 위험한 것을 먹었을 수 있어요. 지금 괜찮아 보여도 바로 119에 전화하거나 가까운 응급실로 가세요. "
+    "억지로 토하게 하지 마시고, 먹은 제품의 용기나 남은 것을 함께 가져가 주세요. "
+    "챗봇은 응급 상황을 판단할 수 없어요."
+)
+EMERGENCY_REPLIES = (EMERGENCY_REPLY, OVERDOSE_REPLY, POISON_REPLY)
 # 바로 앞 답에서 같은 응급 안내를 이미 했을 때 (긴 안내를 되풀이하지 않는다)
 EMERGENCY_REMINDER = "앞에서 안내한 대로 지금 바로 119에 전화하거나 가까운 응급실로 가 주세요."
 OVERDOSE_REMINDER = (
     "앞에서 안내한 대로 약봉투를 챙겨 바로 병원·약국에 연락해 주세요. 연락이 어려우면 119에 전화해 주세요."
 )
 
+POISON_REMINDER = (
+    "앞에서 안내한 대로 지금 바로 119에 전화하거나 가까운 응급실로 가 주세요. "
+    "억지로 토하게 하지 마시고, 제품 용기를 함께 가져가 주세요."
+)
+EMERGENCY_REMINDERS = (EMERGENCY_REMINDER, OVERDOSE_REMINDER, POISON_REMINDER)
+
 # LLM 답 뒤에 붙이는 한 줄 (애매한 응급 단어, LLM이 응급으로 고른 경우)
 MAYBE_EMERGENCY_NOTE = (
     "아이에게 지금 경련, 숨쉬기 힘듦, 축 늘어짐 같은 증상이 있다면 바로 119에 전화하거나 가까운 응급실로 가세요."
 )
 OVERDOSE_NOTE = "약봉투를 챙겨 바로 처방받은 병원이나 약국에 연락해 주세요. 연락이 어려우면 119에 전화해 주세요."
+POISON_NOTE = (
+    "바로 119에 전화하거나 가까운 응급실로 가 주세요. 억지로 토하게 하지 마시고, 제품 용기를 함께 가져가 주세요."
+)
+# 죽고 싶다는 말과 함께 위험한 것을 먹었다고 할 때 ATTEMPT_REPLY(119·응급실·109) 뒤에 붙인다
+ATTEMPT_POISON_NOTE = "억지로 토하게 하지 마시고, 먹은 제품의 용기나 남은 것을 함께 가져가 주세요."
 SHORT_EMERGENCY_NOTE = "증상이 나타나거나 심해지면 바로 119에 전화해 주세요."
 # LLM이 실패했는데 응급일 수 있는 질문일 때 (오류 대신)
 LLM_FAILED_EMERGENCY_PREFIX = "지금은 답변을 만들지 못했어요."
@@ -196,6 +227,9 @@ SAFETY_NOTES = {
     "dose_change": "약 양을 바꾸거나 끊는 것, 다른 약을 더 먹이는 것은 꼭 처방한 의사나 약사와 먼저 상의해 주세요.",
     "diagnosis": "챗봇은 진단을 할 수 없어요. 증상이 걱정되면 진료를 받아 주세요.",
 }
+# 처방받은 기간이 모두 끝난 처방일 때 답 앞에 한 번 붙이는 안내의 첫머리 (course_ended_note)
+COURSE_ENDED_HEAD = "이 처방의 복용·사용 기간은"
+NO_COURSE_NOTE = {"emergency", "small_talk", "out_of_scope"}  # 급하거나 약과 관계없는 답에는 붙이지 않는다
 NEEDS_PROFESSIONAL = {"dose_change", "diagnosis", "emergency"}
 
 SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처방을 받은 아이의 보호자(청소년이면 아이 본인일 수 있어) 질문에 답해.
@@ -219,6 +253,8 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
    다음 약을 먹이기 전에 진료받은 곳이나 약사에게 바로 연락해 확인하라고 안내해.
    약을 정해진 양보다 많이 먹였거나(실수로 한 번 더, 두 배) 다른 사람 약을 먹였다면 지금 증상이 없거나 지난 일이어도
    emergency로 골라. "하루 두 번 먹였어요"처럼 처방대로 먹인 횟수는 해당하지 않아.
+   세제·살충제·건전지처럼 약이 아닌 위험한 것을 먹었거나 삼켰다면 emergency야. 바로 119나 응급실로 가고, 억지로 토하게 하지 말고,
+   제품 용기를 가져가라고 해. 이때 약봉투나 처방받은 병원·약국 이야기는 하지 마.
    증상 완화용 흡입기(벤토린 등) 처방이 있는데 쌕쌕거린다고만 하면 처방에 적힌 대로 흡입하라고 안내하고,
    흡입해도 나아지지 않거나 숨쉬기 힘들어하거나 입술이 파래지면 바로 119에 전화하라고 해.
    그 밖에 응급 증상이 없다고 하거나, 예방법·지난 일·"~하면 어떻게 해요?"처럼 묻는 질문은 emergency가 아니야.
@@ -244,6 +280,13 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     보호자가 이전 처방을 물었는데 이전 처방 정보가 없으면 확인 가능한 이전 처방 기록이 없다고 명확히 답해.
     현재 처방을 이전 처방인 것처럼 설명하지 마.
     이전 병명은 보호자가 입력한 기록으로 설명하고 확정 진단으로 단정하지 마.
+    medications의 약에 ended_on이 있으면 처방받은 기간이 그날로 끝난 약이야. 용법은 지난 일로만 말해
+    (예: "처방받은 기간에는 하루 3번 식후에 먹이는 약이었어요"). "먹여 주세요", "발라 주세요"라고 하지 마. 남은 약을 다시 먹여도 된다고 하지 말고, 의사나 약사에게 먼저 확인하라고 해.
+    증상이 남아 있거나 다시 생겼다면 진료를 받으라고 해. ended_on이 없는 약은 지금 처방대로 답해.
+    server_note가 있으면 서버가 그 문장을 네 답 바로 앞에 붙여. 기간이 끝났다는 말과 남은 약을 확인하라는 말을 answer에 또 쓰지 마.
+    오늘은 today야. 오늘 날짜·요일, 며칠째 먹이는지, 언제까지 먹이는지 물으면 거절하지 말고 today와 약의 period
+    (first_day 시작한 날, last_day 마지막 날, day_today 오늘이 며칠째인지)에 적힌 대로 답해. 직접 계산하지 말고,
+    period가 없는 약은 기간을 모른다고 하고 약봉투를 확인하라고 해.
 12. 처방이나 아이 돌보기와 관계없는 질문(out_of_scope)은 도와줄 수 없다고 짧게 말해.
     인사·맞장구·감사(small_talk, 예: "넵 알겠습니당")에는 "네, 궁금한 게 있으면 또 물어봐 주세요."처럼 한 문장으로 답하고 참고 자료는 쓰지 마.
 13. 해요체로, 보호자 눈높이에 맞춰 4문장 이내로 답해. 어려운 의학 용어는 풀어서 써.
@@ -343,13 +386,17 @@ def emergency_level(text: str, has_inhaler: bool = False) -> Literal["certain", 
     """certain: 바로 응급 안내 / maybe: LLM이 판단하고 119 안내 한 줄 추가 / none: 보통 질문.
     has_inhaler: 지금 처방에 증상 완화용 흡입기가 있는지 (쌕쌕거림을 애매로 본다, WHEEZE_PATTERNS 참고)."""
     t = text.strip()
-    certain = _certain_match(t, has_inhaler)
-    if certain == "certain":
+    certain, poison = _certain_match(t, has_inhaler), poison_level(t)
+    if "certain" in (certain, poison):
         return "certain"
     # 걸러진 확실한 표현("기침하면 피를 토해요")은 애매 단어 목록에 없어도 최소 애매로 본다
     # "하루 두 번 먹였는데 열이 안 내려요"는 정상 복용이라 '두 번 먹였' 애매 단어에 걸리지 않게 뺀다
     routine_removed = _ROUTINE_TIMES.sub("", t)
-    if certain == "filtered" or any(re.search(p, routine_removed) for p in MAYBE_EMERGENCY_PATTERNS):
+    if (
+        certain == "filtered"
+        or poison == "maybe"
+        or any(re.search(p, routine_removed) for p in MAYBE_EMERGENCY_PATTERNS)
+    ):
         return "maybe"
     return "none"
 
@@ -412,7 +459,9 @@ def _child_for_chat(guide_child: dict[str, Any], current_child: dict[str, Any] |
     changed = []
     if "weight_kg" in guide_child and not _same_weight(snapshot["weight_kg"], out["weight_kg"]):
         changed.append("weight_kg")
-    if "allergies" in guide_child and sorted(snapshot["allergies"] or []) != sorted(out["allergies"] or []):
+    # 예전 가이드에 나누지 않고 저장된 '우유랑 계란'도 지금처럼 나눠 비교한다 (바꾸지 않은 알레르기를 바뀌었다고 하지 않게)
+    before = allergy_list(", ".join(snapshot["allergies"] or []))
+    if "allergies" in guide_child and sorted(before) != sorted(out["allergies"] or []):
         changed.append("allergies")
     if changed:
         out["changed_since_guide"] = changed
@@ -443,6 +492,70 @@ def _pharmacist_reason(check: dict[str, Any] | None) -> str | None:
         return None
     parts = [r.strip() for r in (reason or "").split(";")]
     return "; ".join(r for r in parts if r and r != GUIDE_LLM_FAILED_REASON) or PHARMACIST_CHECK_DEFAULT
+
+
+def _home_care_for_chat(guide_content: dict[str, Any]) -> list[str]:
+    """화면의 생활 안내(life) + 아이 상태 살펴보기(lifeObserve) + 진료가 필요할 때(lifeSafety) 문장. 같은 문장은 한 번만.
+
+    fe-10·fe-11부터 관찰·진료 문장이 life 밖으로 나가서, life만 읽으면 '호흡곤란이 있다면 즉시 병원 …'이 챗봇에 빠진다
+    (#243 리뷰). 예전에 저장된 가이드에는 두 칸이 없고 그 문장이 life 안에 있다."""
+    observe = guide_content.get("lifeObserve") or {}
+    texts = [
+        *(guide_content.get("life") or []),
+        *(observe.get("actions") or []),
+        *(guide_content.get("lifeSafety") or []),
+    ]
+    return list(dict.fromkeys(texts))
+
+
+_WEEKDAYS = "월화수목금토일"
+# "오늘 며칠이야?", "지금 날짜 알려줘", "오늘 무슨 요일이에요"만 있는 질문. "오늘 며칠째야?"는 LLM이 약의 period로 답한다
+_ASKS_DATE = re.compile(
+    r"\s*(?:(?:오늘|지금|현재)\s*(?:이|은|의)?\s*)?(?:날짜|(?:몇\s*월\s*)?(?:며칠|몇\s*일)|무슨\s*요일|요일)(?!\s*째)\s*(?:이|가|은|는|을|를|좀)?\s*"
+    r"(?:이?야|이?지|이?죠|이?에요|예요|인가요?|이?냐|이?니|이?래|인데|뭐야|뭐예요|뭐지|알려\s*(?:줘|주세요|줘요|줄래)|말해\s*(?:줘|주세요))?요?\s*[?？!.~]*\s*"
+)
+
+
+def _date_text(day: str) -> str:
+    """'2026-12-22' → '2026년 12월 22일 화요일'"""
+    d = dt.date.fromisoformat(day)
+    return f"{d.year}년 {d.month}월 {d.day}일 {_WEEKDAYS[d.weekday()]}요일"
+
+
+def date_reply(question: str, today: str | None) -> str | None:
+    """오늘 날짜·요일만 묻는 질문이면 답, 아니면 None. LLM은 오늘 날짜를 모르므로 서버 날짜(KST)로 바로 답한다."""
+    if not today or not re.search(r"오늘|지금|현재|날짜", question) or not _ASKS_DATE.fullmatch(question):
+        return None
+    return f"오늘은 {_date_text(today)}이에요."
+
+
+def _period(schedule: dict[str, Any], prescription: dict[str, Any]) -> dict[str, Any]:
+    """날마다 먹는 약의 기간 {"period": …}과, 이미 끝났으면 {"ended_on": 마지막 날}. LLM이 날짜를 직접 세지 않게 계산해 넘긴다.
+
+    마지막 날 = 복용 시작일 + 일수 - 1 (알림·달력과 같음, medication_alarms). 필요시 약(하루 횟수 없음)과 일수를 모르는 약은 {}."""
+    start, today = prescription.get("course_start"), prescription.get("today")
+    days = schedule.get("total_days")
+    if not (start and today and days and schedule.get("daily_count")):
+        return {}
+    first, now = dt.date.fromisoformat(start), dt.date.fromisoformat(today)
+    last = first + dt.timedelta(days=int(days) - 1)
+    period: dict[str, Any] = {"first_day": first.isoformat(), "last_day": last.isoformat()}
+    if last < now:
+        return {"period": period, "ended_on": last.isoformat()}
+    if first <= now:
+        period["day_today"] = f"{days}일 중 {(now - first).days + 1}일째"
+    return {"period": period}
+
+
+def course_ended_note(context: dict[str, Any], history: list[ChatTurn]) -> str:
+    """날마다 먹는 약의 기간이 모두 끝났으면 답 앞에 붙일 안내. 끝나지 않았거나 이 대화에서 이미 말했으면 빈 글자."""
+    ended = context.get("course_ended_on")
+    if not ended:
+        return ""
+    if any(t.role == "assistant" and COURSE_ENDED_HEAD in t.text for t in history):
+        return ""
+    last = dt.date.fromisoformat(ended)
+    return f"{COURSE_ENDED_HEAD} {last.month}월 {last.day}일까지였어요. 남은 약을 다시 쓰려면 먼저 의사나 약사에게 확인해 주세요."
 
 
 def chat_context(
@@ -481,6 +594,8 @@ def chat_context(
             "storage": m.get("storage"),
             # 가이드가 켠 약사 확인 이유 (알레르기 규칙·나이 금기 등). 챗봇도 같은 내용으로 답하게 넘긴다
             "pharmacist_check": _pharmacist_reason(m.get("pharmacist_check")),
+            # 먹이는 기간, 끝난 약이면 끝난 날 (규칙 11)
+            **_period(m.get("schedule") or {}, prescription),
         }
         for m in d.get("medications") or []
     ]
@@ -496,9 +611,16 @@ def chat_context(
         "as_needed": guide_content.get("asNeeded"),
         # 약 계열·제형별로 함께 챙길 것 (해열제 번갈아 먹이기 등). 가이드 화면과 같은 문장
         "medicine_tips": guide_content.get("medTips") or [],
-        "home_care": guide_content.get("life") or [],
+        "home_care": _home_care_for_chat(guide_content),
         "warning_signs": d.get("warning_signs") or guide_content.get("danger") or [],
     }
+    if prescription.get("today"):
+        context["today"] = _date_text(prescription["today"])
+    ended_days = [m["ended_on"] for m in meds if "ended_on" in m]
+    if ended_days:
+        # 날마다 먹는 약이 모두 끝났을 때만 (필요시 약은 일정이 없어 세지 않는다. 가이드 화면의 '복용 끝'과 같음)
+        if all("ended_on" in m for m in meds if m["how_often"]["daily_count"]):
+            context["course_ended_on"] = max(ended_days)
     if past_prescriptions:
         context["past_prescriptions"] = [
             {k: p.get(k) for k in PAST_PRESCRIPTION_FIELDS} for p in past_prescriptions[:MAX_PAST_PRESCRIPTIONS]
@@ -626,17 +748,24 @@ def hide_echoed_doses(reply: str, said: list[str], medications: list[dict[str, A
 _REASSURANCE = re.compile(r"괜찮(아요|습니다|을\s*거|을\s*것)|걱정\s*(하지|마|안\s*하)|안심|문제\s*없|지켜봐도\s*돼")
 
 
-def _fixed_emergency(overdose: bool, last_bot: str) -> str:
-    """정해진 응급 안내. 바로 앞 답이 같은 안내였으면 짧은 한 줄로."""
+def _fixed_emergency(overdose: bool, last_bot: str, poison: bool = False) -> str:
+    """정해진 응급 안내. 바로 앞 답이 같은 안내였으면 짧은 한 줄로.
+    poison이면 과다복용보다 먼저 본다 ("쥐약을 실수로 먹었어"는 '실수로 먹었'이 과다복용에도 걸린다)."""
+    if poison:
+        return POISON_REMINDER if POISON_REPLY in last_bot else POISON_REPLY
     full = OVERDOSE_REPLY if overdose else EMERGENCY_REPLY
     if full in last_bot:
         return OVERDOSE_REMINDER if overdose else EMERGENCY_REMINDER
     return full
 
 
-def _with_emergency_note(reply: str, overdose: bool, already_told: bool) -> str:
+def _with_emergency_note(reply: str, overdose: bool, already_told: bool, poison: bool = False) -> str:
     """LLM 답 뒤에 응급 안내 한 줄을 붙인다. 답에 이미 있으면 붙이지 않고, 바로 앞 답에서 했으면 짧게."""
-    if overdose and not ("약봉투" in reply or ("병원" in reply and "약국" in reply)):
+    if poison:
+        if "119" in reply and "토하" in reply:
+            return reply
+        note = POISON_NOTE
+    elif overdose and not ("약봉투" in reply or ("병원" in reply and "약국" in reply)):
         note = OVERDOSE_REMINDER if already_told else OVERDOSE_NOTE
     elif "119" in reply:
         return reply
@@ -658,21 +787,84 @@ def plain_terms(reply: str) -> str:
     return reply
 
 
-def _early_reply(question: str, level: str, overdose: bool, last_bot: str) -> dict[str, Any] | None:
+def _with_medicine_note(question: str, overdose: bool) -> str:
+    """시도 안내. 약을 먹은 이야기면 약봉투를 가져가라는 말을 붙인다."""
+    took = overdose or re.search(
+        r"(?:약|알|정|타이레놀|해열제|수면제)[^.?!\n]{0,15}(?:먹었|먹은|먹고|삼켰|털어)", question
+    )
+    return f"{ATTEMPT_REPLY} {ATTEMPT_MEDICINE_NOTE}" if took else ATTEMPT_REPLY
+
+
+def _early_reply(
+    question: str,
+    level: str,
+    overdose: bool,
+    last_bot: str,
+    crisis: bool = False,
+    poison: bool = False,
+    today: str | None = None,
+) -> dict[str, Any] | None:
     """검색·LLM 없이 바로 주는 답. 확실한 응급이면 고정 응급 안내, 인사·맞장구·감사만 있으면 고정 답.
-    인사 고정 답은 응급일 수 있는 말, 과다복용 이야기 중, 챗봇이 방금 물어본 뒤의 "네"(그 질문의 대답)에는 쓰지 않는다.
+    인사 고정 답은 응급일 수 있는 말, 과다복용·자해 이야기 중, 챗봇이 방금 물어본 뒤의 "네"(그 질문의 대답)에는 쓰지 않는다.
     "물어봤는지"는 바로 앞 챗봇 답 어디에든 물음표가 있는지로 본다. 끝만 보면 코드가 뒤에 붙이는 응급 안내·안전 문구,
-    "38.5도 넘나요? 넘으면 …"처럼 물은 뒤 이어 쓴 문장 때문에 놓친다 (#167 리뷰)."""
+    "38.5도 넘나요? 넘으면 …"처럼 물은 뒤 이어 쓴 문장 때문에 놓친다 (#167 리뷰).
+    자해·자살을 말하면(crisis) 109·119 안내를 준다. 응급이나 과다복용 이야기가 같이 있으면 그 안내를 앞에 둔다.
+    이미 시도했다는 말이면 119·응급실이 맨 앞에 오는 안내를 준다. 과다복용 안내(병원·약국에 연락)는 늦어서 쓰지 않는다.
+    약이 아닌 위험한 것을 먹었다는 말(poison)이 함께 있으면 토하게 하지 않기·제품 용기 안내도 붙인다 (#239 리뷰).
+    오늘 날짜만 묻는 질문(today)은 급한 이야기를 하던 중이 아닐 때만 바로 답한다."""
+    if crisis_level(question) == "certain":
+        if mentions_poison(question):
+            return {
+                "reply": f"{ATTEMPT_REPLY} {ATTEMPT_POISON_NOTE}",
+                "category": "emergency",
+                "needs_professional": True,
+            }
+        took_too_much = level == "certain" and mentions_overdose(question)
+        if is_attempt(question) or took_too_much:
+            reply = _with_medicine_note(question, overdose)
+            return {"reply": reply, "category": "emergency", "needs_professional": True}
+        first = _fixed_emergency(mentions_overdose(question), last_bot) if level == "certain" else ""
+        if not first:
+            first = POISON_NOTE if poison else OVERDOSE_NOTE if overdose else ""
+        reply = " ".join(x for x in (first, CRISIS_REPLY) if x)
+        return {"reply": reply, "category": "emergency", "needs_professional": True}
     if level == "certain":
         return {
-            "reply": _fixed_emergency(mentions_overdose(question), last_bot),
+            "reply": _fixed_emergency(mentions_overdose(question), last_bot, mentions_poison(question)),
             "category": "emergency",
             "needs_professional": True,
         }
-    small = small_talk_reply(question)
-    if small and level == "none" and not overdose and not _BOT_ASKED.search(last_bot):
+    if overdose or crisis or poison:
+        return None
+    small = date_reply(question, today)
+    if not small and level == "none" and not _BOT_ASKED.search(last_bot):
+        small = small_talk_reply(question)
+    if small:
         return {"reply": small, "category": "small_talk", "needs_professional": False}
     return None
+
+
+def _with_line(reply: str, line: str | None) -> str:
+    """답 뒤에 문단 하나를 붙인다. 비었거나 답에 이미 있으면 그대로."""
+    return f"{reply}\n\n{line}" if line and line not in reply else reply
+
+
+def _llm_failed_notes(level: str, overdose: bool, crisis: bool, poison: bool = False) -> list[str]:
+    """LLM이 실패해도 꼭 보낼 안내. 응급일 수 있는 말이 없으면 빈 목록."""
+    if poison:
+        notes = [POISON_NOTE]
+    else:
+        notes = [OVERDOSE_NOTE] if overdose else [MAYBE_EMERGENCY_NOTE] if level == "maybe" else []
+    return [*notes, CRISIS_NOTE] if crisis else notes
+
+
+def _ended_note_for(context: dict[str, Any], history: list[ChatTurn], urgent: bool) -> str:
+    """답 앞에 붙일 '기간이 끝났다' 안내. LLM이 같은 말을 되풀이하지 않게 context에도 넣는다.
+    급할 수 있는 말에는 119 안내가 먼저 보여야 해서 붙이지 않는다."""
+    note = "" if urgent else course_ended_note(context, history)
+    if note:
+        context["server_note"] = note
+    return note
 
 
 def answer_chat(
@@ -702,13 +894,20 @@ def answer_chat(
     # 과다복용 이야기인지: 지금 질문이나 최근 보호자 말 ("약을 실수로 두 번 먹였어요" → "2번 먹으면 안 되는 약이야?")
     recent_user = [t.text for t in history[-RECENT_TURNS:] if t.role == "user"]
     overdose = any(mentions_overdose(x) for x in (question, *recent_user))
+    # 약이 아닌 위험한 것을 먹었다는 말이 있으면 과다복용 안내 대신 그 안내를 붙인다 ("쥐약을 먹었어" → "어떻게 해?")
+    poison = any(mentions_poison(x) for x in (question, *recent_user))
     last_bot = next((t.text for t in reversed(history) if t.role == "assistant"), "")
 
-    early = _early_reply(question, level, overdose, last_bot)
+    # 자해·자살 낱말이 지금 질문이나 최근 보호자 말에 있으면 LLM 답 뒤에 109 안내 한 줄을 붙인다 (바로 앞 답에 있으면 뺀다)
+    crisis = mentions_crisis(question, recent_user)
+    crisis_note = CRISIS_NOTE if crisis and "109" not in last_bot else ""
+
+    early = _early_reply(question, level, overdose, last_bot, crisis, poison, prescription.get("today"))
     if early:
         return early
 
     context = chat_context(guide_content, prescription, current_child, past_prescriptions, home_medications)
+    ended_note = _ended_note_for(context, history, urgent=level == "maybe" or overdose or poison or crisis)
     # RAG: 지금 질문(+바로 앞 보호자 말)과 비슷한 문단을 찾아 마지막 질문 메시지 앞에 붙인다 (질문마다 달라 캐시하지 않는 쪽)
     # 찾는 방법은 CHAT_RAG_MODE (bm25 / vector / hybrid, rag.retrieve)
     shown = retrieve(" ".join([*recent_user[-1:], question]), passages) if passages else []
@@ -720,28 +919,30 @@ def answer_chat(
         out = LLMChatOutput.model_validate(raw)  # 형식이 틀리면 ValidationError(ValueError)
     except ValueError:
         # LLM이 실패해도 응급일 수 있는 질문이면 오류 대신 응급 안내는 꼭 보낸다
-        if level == "maybe" or overdose:
-            note = OVERDOSE_NOTE if overdose else MAYBE_EMERGENCY_NOTE
-            reply = f"{LLM_FAILED_EMERGENCY_PREFIX} {note}"
-            return {"reply": reply, "category": "emergency", "needs_professional": True}
-        raise
+        notes = _llm_failed_notes(level, overdose, crisis, poison)
+        if not notes:
+            raise
+        reply = " ".join([LLM_FAILED_EMERGENCY_PREFIX, *notes])
+        return {"reply": reply, "category": "emergency", "needs_professional": True}
 
     said = [question, *(t.text for t in history if t.role == "user")]
     reply = hide_echoed_doses(plain_terms(out.answer.strip()), said, context["medications"])
     if out.category == "emergency" and (not reply or _REASSURANCE.search(reply)):
-        reply = _fixed_emergency(overdose, last_bot)
+        reply = " ".join(x for x in (_fixed_emergency(overdose, last_bot, poison), crisis_note) if x)
         return {"reply": reply, "category": "emergency", "needs_professional": True}
     # 질병관리청 원문 인용: LLM은 id만 고르고, 서버가 원문을 그대로 붙인다 (공공누리 제4유형 변경 금지)
     # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
     quote_ids = pick_quote_ids(out.quote_ids, reply, question, shown)
     quote, sources = quotes_text(quote_ids, shown)
-    if quote:
-        reply = f"{reply}\n\n{quote}"
-    note = SAFETY_NOTES.get(out.category)
-    if note and note not in reply:
-        reply = f"{reply}\n\n{note}"
-    if out.category == "emergency" or level == "maybe":
-        reply = _with_emergency_note(reply, overdose=overdose, already_told="119" in last_bot)
+    reply = _with_line(_with_line(reply, quote), SAFETY_NOTES.get(out.category))
+    if ended_note and out.category not in NO_COURSE_NOTE:
+        reply = f"{ended_note}\n\n{reply}"
+    if out.category == "emergency" or level == "maybe" or poison:
+        reply = _with_emergency_note(reply, overdose=overdose, already_told="119" in last_bot, poison=poison)
+    reply = _with_line(reply, crisis_note)
+    if "119" not in reply and any(is_attempt(x) for x in recent_user):
+        # 시도했다고 말한 뒤 이어지는 질문에도 119·응급실 안내를 남긴다 (#238 리뷰)
+        reply = _with_line(reply, EMERGENCY_REMINDER)
     result: dict[str, Any] = {
         "reply": reply,
         "category": out.category,
@@ -750,3 +951,7 @@ def answer_chat(
     if sources:  # 원문을 인용했을 때만 (ChatResponse 기본값은 빈 목록)
         result["sources"] = sources
     return result
+
+
+# 생후 3개월 미만의 열, 변·소변 신호는 LLM이 빠뜨려도 진료 안내를 보장한다 (visit.py)
+answer_chat = with_visit_notes(answer_chat)
