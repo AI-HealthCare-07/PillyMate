@@ -148,7 +148,8 @@ async def _cleanup_loop(interval: int) -> None:
                         logger.info("처방이 없는 사진 파일 %s개를 정리했어요", orphans)
             except Exception as error:
                 # AWS 오류 문장에는 계정 ID·버킷 이름이 들어 있어서 종류와 코드(AccessDenied 등)만 남긴다.
-                code = getattr(error, "response", {}).get("Error", {}).get("Code", "")
+                # 연결 끊김·시간 초과 오류는 response가 None이라, 빈 값으로 바꿔 읽어야 정리 루프가 멈추지 않는다.
+                code = (getattr(error, "response", None) or {}).get("Error", {}).get("Code", "")
                 logger.warning("고아 사진 정리 실패, 다음 차례에 다시 해요: %s %s", type(error).__name__, code)
         await asyncio.sleep(interval)
 
