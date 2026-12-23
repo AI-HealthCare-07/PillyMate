@@ -1,6 +1,7 @@
 /**
  * 집에서 함께 먹이는 약 API — 처방전 없이 먹이는 약(영양제·상비약·다른 병원 약)을 적어 두면 함께 먹는 약 확인에 들어가요.
  * GET    /children/{id}/home-medications: [{ home_medication_id, name, item_seq, started_on, ended_on, active }]
+ * GET    /children/{id}/home-medications/tips: 쓰는 중인 약의 주의점 [{ home_medication_id, name, tips: [{ text, source_title, source_url }], has_ingredient_tips }]
  * POST   /children/{id}/home-medications: { name, item_seq?, started_on? }
  * PATCH  /children/{id}/home-medications/{hid}: { ended_on } — 그만 먹인 날 (null이면 다시 먹이는 중)
  * DELETE /children/{id}/home-medications/{hid}
@@ -10,7 +11,10 @@ import { request } from './medicationAlarms.js';
 const base = (childId) => `/children/${encodeURIComponent(childId)}/home-medications`;
 
 export const fetchHomeMedications = (childId) =>
-  request(base(childId), { fallback: '집에서 먹이는 약을 불러오지 못했어요.' });
+  request(base(childId), { fallback: '집에서 쓰는 약을 불러오지 못했어요.' });
+
+export const fetchHomeMedicationTips = (childId) =>
+  request(`${base(childId)}/tips`, { fallback: '집에서 쓰는 약의 주의점을 불러오지 못했어요.' });
 
 export const addHomeMedication = (childId, { name, itemSeq, startedOn }) =>
   request(base(childId), {
