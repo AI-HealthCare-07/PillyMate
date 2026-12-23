@@ -258,6 +258,18 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     ("이 아이는 먹으면 안 돼요", "이 아이는 괜찮아요"처럼 단정하지 마).
     처방_정보와 참고_자료 어디에도 없는 기간(며칠·몇 주)이나 숫자(횟수·온도·나이)는 만들어 말하지 마.
     answer에 "처방_정보", "참고_자료" 같은 이름은 쓰지 말고 "처방 내용", "참고 자료"처럼 말해.
+16. home_medications는 보호자가 앱에 적은, 처방전 없이 집에서 함께 쓰는 약이야(먹는 약일 수도, 바르는 약일 수도 있어). 지금 먹는 약을 물으면 처방 약과 함께
+    "집에서 쓰는 약"이라고 구분해 알려 줘. home_medications가 없는데 집에서 먹이는 약을 물으면 적힌 약이 없다고 말해.
+    이 약의 용량·횟수·간격은 적혀 있지 않으니 말하지 말고 제품 설명서나 약사에게 확인하라고 해.
+    각 약의 cautions는 공식 자료로 확인한 주의할 점이야. 이 약을 쓸 때 조심할 점을 물으면 그 내용으로 답해.
+    처방 약과 겹치는 성분이 있는지 물으면 same_ingredient_check의 result를 먼저 답해. 어떤 약과 비교했는지는 compared_with의
+    약 이름과 성분으로 알려 줘. result가 "겹치는 성분을 찾지 못함"이면 "성분을 비교했더니 겹치는 성분은 찾지 못했어요"라고
+    분명히 말하고, 확인한 내용이 없다고 하지 마. result가 "비교하지 못함"이면 비교하지 못했다고 말해.
+    처방 약과 함께 써도 되는지는 checks에 적힌 내용과 dur_checked로 답해. checks가 비어 있고 dur_checked가 true면
+    "식약처 DUR 병용금기와 효능군 중복에서도 찾지 못했어요"라고 말하고, false면 식약처 DUR은 아직 확인하지 못했다고 말해.
+    unchecked에 있는 약은 확인하지 못했다고 말해. 찾지 못했다는 말 뒤에는 문제가 없다는 뜻은 아니니 약사에게 한 번 더
+    확인하라고 덧붙이고, "괜찮아요", "문제없어요", "함께 먹여도 돼요"라고 하지 마.
+    answer에 "home_medications", "same_ingredient_check", "checks", "unchecked", "dur_checked" 같은 이름은 쓰지 마.
 답은 반드시 submit_answer 도구로 제출하고, category에 질문 종류를 하나 골라."""
 
 
@@ -438,12 +450,14 @@ def chat_context(
     prescription: dict[str, Any],
     current_child: dict[str, Any] | None = None,
     past_prescriptions: list[dict[str, Any]] | None = None,
+    home_medications: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """저장된 가이드(guide_content)에서 챗봇이 근거로 쓸 부분만 뽑는다. 이름·생년월일 같은 개인정보는 넣지 않는다.
 
     current_child(current_child_info 결과)를 주면 아이 정보는 가이드 시점 값 대신 지금 값을 쓴다.
     past_prescriptions: 같은 아이의 지난 처방 요약 (챗봇 문제 목록 3번). 형식은 아래 PAST_PRESCRIPTION_FIELDS.
-    주면 그대로 넣고, 없으면 칸을 만들지 않는다."""
+    주면 그대로 넣고, 없으면 칸을 만들지 않는다.
+    home_medications: 집에서 함께 먹이는 약과 함께 먹는 약 확인 결과 (service.home_medication_context). 없으면 칸을 만들지 않는다."""
     # 함수 안에서 불러온다: 파일 위 import 줄은 #221이 바로 옆 줄을 고쳐 머지 충돌이 나서
     from app.services.diagnosis_input import clean_diagnosis
 
@@ -480,6 +494,8 @@ def chat_context(
         "child": _child_for_chat(child, current_child),
         "medications": meds or guide_content.get("howTo") or [],
         "as_needed": guide_content.get("asNeeded"),
+        # 약 계열·제형별로 함께 챙길 것 (해열제 번갈아 먹이기 등). 가이드 화면과 같은 문장
+        "medicine_tips": guide_content.get("medTips") or [],
         "home_care": guide_content.get("life") or [],
         "warning_signs": d.get("warning_signs") or guide_content.get("danger") or [],
     }
@@ -487,6 +503,8 @@ def chat_context(
         context["past_prescriptions"] = [
             {k: p.get(k) for k in PAST_PRESCRIPTION_FIELDS} for p in past_prescriptions[:MAX_PAST_PRESCRIPTIONS]
         ]
+    if home_medications:
+        context["home_medications"] = home_medications
     return context
 
 
@@ -666,6 +684,7 @@ def answer_chat(
     current_child: dict[str, Any] | None = None,
     past_prescriptions: list[dict[str, Any]] | None = None,
     passages: list[Passage] | None = None,
+    home_medications: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """{"reply", "category", "needs_professional"}를 돌려준다. 원문을 인용했으면 "sources"도.
 
@@ -673,6 +692,7 @@ def answer_chat(
 
     current_child: 지금 아이 정보(current_child_info 결과). 없으면 가이드를 만들 때의 아이 정보를 쓴다.
     past_prescriptions: 같은 아이의 지난 처방 요약 (chat_context 참고).
+    home_medications: 집에서 함께 먹이는 약 (chat_context 참고).
     passages: 지금 처방 관련 공공 원문 문단 (rag.collect_passages). 주면 질문과 비슷한 문단을 찾아 질문 앞에 붙인다 (RAG).
 
     LLM에는 시스템 = [규칙, 처방 정보], 대화 = 최근 대화 메시지 + 지금 질문으로 보낸다 (12/1 멘토링: 역할 분리)."""
@@ -688,7 +708,7 @@ def answer_chat(
     if early:
         return early
 
-    context = chat_context(guide_content, prescription, current_child, past_prescriptions)
+    context = chat_context(guide_content, prescription, current_child, past_prescriptions, home_medications)
     # RAG: 지금 질문(+바로 앞 보호자 말)과 비슷한 문단을 찾아 마지막 질문 메시지 앞에 붙인다 (질문마다 달라 캐시하지 않는 쪽)
     # 찾는 방법은 CHAT_RAG_MODE (bm25 / vector / hybrid, rag.retrieve)
     shown = retrieve(" ".join([*recent_user[-1:], question]), passages) if passages else []

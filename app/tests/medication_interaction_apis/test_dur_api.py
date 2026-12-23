@@ -1,7 +1,11 @@
 """식약처 DUR API 응답 읽기 (dur_api) — 실제 API는 부르지 않고 httpx.MockTransport로 응답을 만든다."""
 
+import threading
+import time
+
 import httpx
 import pytest
+import redis
 
 from app.services import dur_api
 from app.services.guide.mfds_drug_info_api import MfdsApiError, MfdsTemporaryError
@@ -101,3 +105,61 @@ def test_failure_cooldown_skips_new_calls(monkeypatch: pytest.MonkeyPatch) -> No
     with pytest.raises(MfdsTemporaryError):
         dur_api.fetch_items({"2"})
     assert calls == ["1", "2"]
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.data: dict[str, str] = {}
+
+    def mget(self, keys: list[str]) -> list[str | None]:
+        return [self.data.get(k) for k in keys]
+
+    def set(self, key: str, value: str, ex: int) -> None:
+        self.data[key] = value
+
+
+def test_result_is_shared_through_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """다른 서버 프로세스(메모리가 빈 상태)도 Redis에 있는 결과를 쓰고 API를 다시 부르지 않는다."""
+    store = FakeRedis()
+    monkeypatch.setattr(dur_api, "_redis", lambda: store)
+    info = dur_api.fetch_item(
+        SEQ, client_for([taboo_row("D1", "가", "나", "조건")], [{"ITEM_SEQ": SEQ, "EFFECT_NAME": "다"}])
+    )
+    dur_api.clear_cache()
+    monkeypatch.setattr(dur_api, "_request_item", lambda *a: pytest.fail("API를 다시 불렀어요"))
+
+    assert dur_api.cached_items({SEQ}) == {SEQ: info}
+    dur_api.clear_cache()
+    assert dur_api.fetch_items({SEQ}) == {SEQ: info}
+
+
+def test_redis_failure_falls_back_to_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Broken:
+        def mget(self, keys):
+            raise redis.ConnectionError("닿지 않음")
+
+        def set(self, *a, **k):
+            raise redis.ConnectionError("닿지 않음")
+
+    monkeypatch.setattr(dur_api, "_redis", lambda: Broken())
+    monkeypatch.setattr(dur_api, "_redis_down", [])
+    empty = dur_api.DurItemInfo(SEQ, frozenset(), (), frozenset())
+    monkeypatch.setattr(dur_api, "_request_item", lambda seq, client: empty)
+    assert dur_api.fetch_items({SEQ}) == {SEQ: empty}
+
+
+def test_same_item_asked_at_once_is_requested_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def slow(seq: str, client) -> dur_api.DurItemInfo:
+        calls.append(seq)
+        time.sleep(0.2)
+        return dur_api.DurItemInfo(seq, frozenset(), (), frozenset())
+
+    monkeypatch.setattr(dur_api, "_request_item", slow)
+    threads = [threading.Thread(target=dur_api.fetch_items, args=({SEQ},)) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert calls == [SEQ]

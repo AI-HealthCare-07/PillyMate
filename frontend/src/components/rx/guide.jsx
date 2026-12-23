@@ -604,7 +604,7 @@ export function FallbackGuideNotice({ state = 'idle', error = '', onRetry, canRe
   );
 }
 
-const TipList = ({ items }) => (
+export const TipList = ({ items }) => (
   <ul className="flex flex-col gap-2.5">
     {items.map((t) => (
       <li key={t} className="flex items-start gap-2.5 text-15">

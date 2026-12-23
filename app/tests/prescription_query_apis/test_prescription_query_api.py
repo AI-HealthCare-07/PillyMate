@@ -16,6 +16,7 @@ from app.tests.auth_apis.helpers import BASE_URL
 from app.tests.prescription_registration_apis.test_prescription_registration_api import login, make_child
 
 PRESIGNED_URL = "https://example.com/rx.png"
+PICKED_ITEM_SEQ = "199604977"  # 허가정보에 있는 품목(코푸정)
 
 
 async def get(path: str, headers: dict[str, str]) -> Response:
@@ -76,6 +77,19 @@ class TestPrescriptionQueryAPI(TestCase):
         assert [m["name"] for m in body["medications"]] == ["세토펜현탁액", "코대원시럽"]
         assert [m["low_confidence"] for m in body["medications"]] == [False, True]
         assert body["medications"][0]["dose_per_time"] == 4.2
+
+    async def test_detail_returns_picked_product_so_reconfirm_keeps_it(self) -> None:
+        headers = await login("picked@example.com")
+        prescription = await make_prescription(await make_child("picked@example.com"))
+        picked, plain = await Medication.filter(prescription_id=prescription.id).order_by("id")
+        await Medication.filter(id=picked.id).update(item_seq=PICKED_ITEM_SEQ, ingredient="성분")
+        # 허가정보에서 빠진 품목은 null: 그대로 돌려보내면 확정이 422로 막힌다
+        await Medication.filter(id=plain.id).update(item_seq="000000000", ingredient="성분")
+
+        response = await get(f"/prescriptions/{prescription.id}", headers)
+
+        meds = response.json()["medications"]
+        assert [(m["item_seq"], m["ingredient"]) for m in meds] == [(PICKED_ITEM_SEQ, "성분"), (None, None)]
 
     async def test_detail_uses_printed_bag_category_without_mfds_lookup(self) -> None:
         """약봉투에 약국이 인쇄한 분류가 있으면 그 분류를 배지로 쓴다. 나머지 약은 내부 허가정보 CSV로 먼저 찾고,
