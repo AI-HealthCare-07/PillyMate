@@ -223,7 +223,8 @@ def _fallback_guide(diagnosis: str, code: str) -> dict:
 
 FALLBACK_NEVER = (
     "니스타틴", "클로트리마졸", "질락틴", "코데인", "접종", "산소 공급", "인공호흡기", "에크모", "보건소",
-    "환기관", "스펀지", "산성 용액",
+    "환기관", "스펀지", "산성 용액", "먹는 약",
+    "차가운 공기", "구강 작열감", "시력이 좋은 눈을 가려", "바이러스폐렴", "3세를 넘지", "논란이 있으나",
 )  # fmt: skip
 
 
@@ -231,7 +232,7 @@ FALLBACK_NEVER = (
     ("diagnosis", "code", "expected"),
     [
         ("폐렴", "J18", "휴식을 충분히 취하는 것이 좋습니다"),
-        ("구내염", "K12", "대개 1주일 전후에 자연 치유됩니다"),
+        ("여드름", "L700", "치료 효과가 나타나기까지"),
         ("외이도염", "H60", "외이도를 청결히"),
         ("수두", "B01", "수포를 긁으면"),
     ],
@@ -277,6 +278,52 @@ def test_fallback_guide_of_every_linked_code_has_no_drug_or_procedure_sentence()
                 assert len(section["items"]) <= 4
                 for item in section["items"]:
                     assert not any(w in item["text"] for w in FALLBACK_NEVER), (code, item["text"])
+
+
+def test_fallback_guide_of_croup_has_no_unproven_cold_air_sentence():
+    """찬 공기는 원문이 '확실한 근거는 없다'고 적은 방법이다 (#242 리뷰)."""
+    guide = _fallback_guide("크루프", "J05")
+    quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
+
+    assert any("즉시 병원을 방문" in t for t in quotes), quotes
+    assert not [t for t in quotes if "차가운 공기" in t]
+
+
+@pytest.mark.parametrize(("diagnosis", "code"), [("", "H530"), ("", "K12"), ("약시", ""), ("구내염", "")])
+def test_fallback_guide_skips_documents_that_leave_only_fragments(diagnosis, code):
+    """약시(6279)는 가림 치료 설명, 구내염(5485)은 다른 질환 문장이 섞여 앞 몇 문장만 떼면 뜻이 달라진다 (#242 리뷰)."""
+    guide = _fallback_guide(diagnosis, code)
+
+    assert guide["home_care"]["template_id"] == "none"
+    assert not any(s["id"].startswith("KDCA-") for s in guide["sources"])
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "code"),
+    [("", "J12"), ("", "J13"), ("", "J15"), ("", "J159"), ("", "J18"), ("세균성 폐렴", ""), ("폐렴", "")],
+)
+@pytest.mark.parametrize("age_months", [12, 60, 180])
+def test_pneumonia_candidates_have_no_viral_sentence(diagnosis, code, age_months):
+    """바이러스폐렴 설명만 남으면 항생제가 필요 없다고 읽힐 수 있다. 바로 이어지는 세균폐렴 문장은 약 이야기라
+    빠지기 때문이다 (#242 리뷰). 병명으로 찾으면 문서 번호로만 뺄 말을 고르므로 폐렴 줄 모두에 건다."""
+    rx = {"diagnosis_extracted": code, "diagnosis_user_input": diagnosis}
+    template = kdca_home_care_template(rx, age_months)
+    texts = [i["text"] for s in template["sections"] for i in s["items"]]
+
+    assert not [t for t in texts if "바이러스폐렴" in t or "바이러스 감염이 가장" in t]
+    assert any("수분을 충분히" in t for t in texts)
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "code"), [("폐렴", "J12"), ("폐렴", "J13"), ("폐렴", "J15"), ("폐렴", "J18"), ("세균성 폐렴", "")]
+)
+def test_fallback_guide_of_pneumonia_has_no_viral_recovery_sentence(diagnosis, code):
+    """원인균을 모르는 J18과 기호 없이 병명으로 찾는 처방도 있어, 기본 가이드는 어느 폐렴이든 이 문장을 넣지 않는다."""
+    guide = _fallback_guide(diagnosis, code)
+    quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
+
+    assert quotes
+    assert not [t for t in quotes if "바이러스폐렴" in t]
 
 
 @pytest.mark.parametrize("code", ["J12", "J13", "J15", "J18", "J189"])
