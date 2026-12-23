@@ -12,7 +12,7 @@ from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.prescriptions import Prescription
 from app.tests.auth_apis.helpers import BASE_URL
 from app.tests.child_apis.test_child_api import login
-from app.tests.child_share_apis.test_child_invite_api import link_caregiver
+from app.tests.child_share_apis.test_child_invite_api import add_child, link_caregiver
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
 from app.tests.medication_dose_apis.test_medication_dose_api import TODAY, make_prescription, med_id
 from app.tests.temporary_share_apis.test_temporary_share_api import PUBLIC, authenticate, create_link
@@ -113,6 +113,20 @@ class TestDoseCheckerLabel(TestCase):
         await Guardian.filter(id=self.helper_id).delete()
         assert await labels(self.child_id, self.owner) == ["보호자"]
         assert await labels(self.child_id, self.owner, "as-needed-doses") == ["보호자"]
+
+    async def test_unlinked_from_one_child_only(self) -> None:
+        # 두 아이를 함께 보다가 한 아이에서만 해제하면, 그 아이 기록에서만 이름이 빠진다 (#254 리뷰)
+        other_child = await add_child(self.owner, "둘째")
+        await link_caregiver(other_child, self.owner, self.helper)
+        other = await make_prescription(other_child)
+        other_syrup = await med_id(other, "세토펜현탁액")
+        for prescription, medication_id in ((self.prescription, self.syrup), (other, other_syrup)):
+            assert await check(prescription, medication_id, "아침", self.helper) == f"부보호자 {HELPER}"
+
+        removed = await send("DELETE", f"/children/{other_child}/caregivers/{self.helper_id}", headers=self.owner)
+        assert removed.status_code == 204, removed.text
+        assert await labels(other_child, self.owner) == ["보호자"]
+        assert await labels(self.child_id, self.owner) == [f"부보호자 {HELPER}"]
 
     async def test_as_needed(self) -> None:
         path = f"/prescriptions/{self.prescription.id}/as-needed-doses"
