@@ -10,6 +10,7 @@ import pytest
 from app.services.chat.bot import answer_chat, plain_terms
 from app.services.chat.rag import (
     Passage,
+    all_passages,
     auto_quote_ids,
     check_quote_ids,
     collect_passages,
@@ -426,3 +427,14 @@ def test_check_quote_checks_overlap_when_below_means_answer_list():
         "3. 장난감은 자주 닦아 주세요. 4. 기침할 때는 옷소매로 입을 가리게 해 주세요."
     )
     assert check_quote_ids(["K1101-1"], answer, "동생한테 안 옮게 하려면요?", [K1]) == []
+
+
+def test_every_kdca_source_can_be_linked_by_the_screen():
+    """화면(frontend chat.jsx withSourceLinks)은 마지막 "(출처: " 줄의 「제목」을 sources의 https 주소로 링크한다."""
+    kdca = {p.title: p for p in all_passages() if p.source == "kdca"}
+    assert kdca
+    for p in kdca.values():
+        text, sources = quotes_text([p.id], [p])
+        line = text[text.rindex("\n(출처: ") :]
+        assert f"「{p.title}」" in line and "「" not in p.title and "」" not in p.title
+        assert sources == [{"title": p.title, "url": p.url}] and p.url.startswith("https://health.kdca.go.kr/")

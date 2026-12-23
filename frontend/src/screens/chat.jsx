@@ -1,6 +1,6 @@
 import { useChatHistory } from '../state/chat.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, ExternalLink } from 'lucide-react';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { askChat } from '../api/prescriptionFlow.js';
 import { medKey, useRecords } from '../state/records.jsx';
@@ -22,6 +22,31 @@ function BotAvatar() {
       </svg>
     </span>
   );
+}
+
+/**
+ * 답 끝의 "(출처: … 「문서 제목」 …)" 줄에서 문서 제목을 원문 링크로 바꿔요. 주소는 서버 sources 그대로 써요.
+ * 원문은 공공누리 제4유형이라 글은 고치지 않아요. 주소가 없거나 https가 아니면 글자로 남겨요.
+ */
+function withSourceLinks(text, sources) {
+  const start = text.lastIndexOf('\n(출처: ');
+  if (start < 0 || !sources?.length) return text;
+  const urlOf = new Map(sources.filter((s) => s.url?.startsWith('https://')).map((s) => [`「${s.title}」`, s.url]));
+  const parts = text.slice(start).split(/(「[^」]*」)/);
+  return [
+    text.slice(0, start),
+    ...parts.map((part, i) => {
+      const url = urlOf.get(part);
+      if (!url) return part;
+      return (
+        <a key={i} href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-brand underline underline-offset-2 hover:text-brand-hover">
+          {part}
+          <ExternalLink size={12} className="ml-0.5 inline-block align-[-1px]" aria-hidden />
+          <span className="sr-only">(새 창)</span>
+        </a>
+      );
+    }),
+  ];
 }
 
 /** 말풍선 — 챗봇은 왼쪽 흰 바탕, 보호자는 오른쪽 브랜드 바탕. 최대 폭 80%, 모서리 14(꼬리 쪽 4) */
@@ -155,7 +180,7 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, su
     setWaiting(true);
     try {
       const res = await askChat(prescriptionId, text, before);
-      setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: res.reply, warn: res.needs_professional }]);
+      setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: res.reply, sources: res.sources, warn: res.needs_professional }]);
     } catch (error) {
       setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: error.message, error: true }]);
     } finally {
@@ -174,7 +199,7 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, su
         </p>
 
         <ol className="flex flex-col gap-4" aria-label="대화" aria-live="polite">
-          {messages.map((m) => <Bubble key={m.id} from={m.from} warn={m.warn}>{m.text}</Bubble>)}
+          {messages.map((m) => <Bubble key={m.id} from={m.from} warn={m.warn}>{withSourceLinks(m.text, m.sources)}</Bubble>)}
           {waiting && <Typing />}
         </ol>
 

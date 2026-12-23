@@ -117,7 +117,7 @@ export function getGuide(prescriptionId) {
 /**
  * 챗봇 질문.
  * messages: 화면의 대화 목록 [{ from: 'me' | 'bot', text }]. 최근 MAX_HISTORY(20)개만 history로 보내요.
- * 반환: { reply, category, needs_professional }
+ * 반환: { reply, category, needs_professional, sources: [{ title, url }] } — sources는 원문을 인용한 답에만 들어 있어요(없으면 빈 목록)
  */
 export function askChat(prescriptionId, question, messages = []) {
   const history = messages

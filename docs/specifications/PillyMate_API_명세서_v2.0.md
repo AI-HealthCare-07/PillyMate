@@ -864,7 +864,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 }
 
 // 응답 200
-{ "reply": "...", "category": "medication_use", "needs_professional": false }
+{ "reply": "...", "category": "medication_use", "needs_professional": false, "sources": [] }
 ```
 
 | 필드 | 규칙 |
@@ -873,6 +873,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 | `history` | 선택, 최대 20개(질문·답 10번), 오래된 것부터. 각 항목 `role`은 `user`·`assistant`, `text`는 1~1000자 |
 | `category` | `medication_use`(먹이는 법·시간·보관) · `side_effect` · `home_care` · `dose_change`(양 변경·중단·다른 약 추가) · `diagnosis` · `emergency` · `out_of_scope` |
 | `needs_professional` | `true`면 화면에서 '의사·약사 상담'을 강조 |
+| `sources` | 답에 질병관리청 원문을 인용했을 때 그 문서 `[{"title", "url"}]`, 없으면 빈 목록. 화면은 `reply` 끝 "(출처: … 「제목」 …)"의 제목을 이 주소로 링크함 |
 
 - 확실한 응급 표현이면 LLM을 부르지 않고 정해진 응급 안내를 돌려줍니다 (`app/services/chat/bot.py`).
   - 응급 증상: 경련 중, 숨을 못 쉼, 깨워도 안 깸, 입술이 파래짐 등 → 119·응급실 안내
