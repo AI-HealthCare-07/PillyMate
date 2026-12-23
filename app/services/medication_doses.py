@@ -17,6 +17,7 @@ from app.models.children import Child
 from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
+from app.services.dose_checkers import checker_label, checker_names
 from app.services.medication_alarms import ALARM_STATUSES, course_start, scheduled_slots
 
 NOT_CONFIRMED_MESSAGE = "처방을 먼저 확정해 주세요."
@@ -31,7 +32,7 @@ def _unprocessable(message: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=message)
 
 
-def _to_response(log: MedicationDoseLog, medication: Medication) -> DoseLogResponse:
+def _to_response(log: MedicationDoseLog, medication: Medication, names: dict[int, str]) -> DoseLogResponse:
     return DoseLogResponse(
         prescription_id=medication.prescription_id,  # type: ignore[attr-defined]
         medication_id=medication.id,
@@ -40,9 +41,7 @@ def _to_response(log: MedicationDoseLog, medication: Medication) -> DoseLogRespo
         slot=log.slot,
         is_taken=log.is_taken,
         checked_at=log.checked_at if log.is_taken else None,
-        checked_by_label=(log.checked_by_label or ("보호자" if log.checked_by_guardian_id else None))
-        if log.is_taken
-        else None,
+        checked_by_label=checker_label(log, names) if log.is_taken else None,
     )
 
 
@@ -54,7 +53,8 @@ async def list_child_doses(child: Child, date_from: date | None, date_to: date |
     if date_to:
         query = query.filter(dose_date__lte=date_to)
     logs = await query.order_by("dose_date", "id").prefetch_related("medication")
-    return [_to_response(log, log.medication) for log in logs]
+    names = await checker_names(child.id, logs)
+    return [_to_response(log, log.medication, names) for log in logs]
 
 
 def _validate_item(medication: Medication | None, slot: str, dose_date: date, start: date) -> Medication:
@@ -156,9 +156,11 @@ async def save_doses(
                     )
                     for medication, item in checked
                 ]
-            return [_to_response(log, medication) for log, medication in saved]
         except IntegrityError:
             # 동시 저장 충돌 시 다시 조회하고 기존 완료 기록을 유지한다.
             if attempt:
                 raise
+            continue
+        names = await checker_names(prescription.child_id, [log for log, _ in saved])  # type: ignore[attr-defined]
+        return [_to_response(log, medication, names) for log, medication in saved]
     return []

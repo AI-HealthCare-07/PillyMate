@@ -17,6 +17,7 @@ from app.models.guardians import Guardian
 from app.models.medication_as_needed_logs import MedicationAsNeededLog
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
+from app.services.dose_checkers import checker_label, checker_names
 from app.services.medication_alarms import ALARM_STATUSES
 from app.services.medication_doses import NOT_CONFIRMED_MESSAGE, UNKNOWN_MEDICATION_MESSAGE
 
@@ -24,14 +25,14 @@ NOT_AS_NEEDED_MESSAGE = "필요할 때 먹는 약만 이렇게 기록할 수 있
 LOG_NOT_FOUND_MESSAGE = "복용 기록을 찾을 수 없어요."
 
 
-def _to_response(log: MedicationAsNeededLog, medication: Medication) -> AsNeededDoseResponse:
+def _to_response(log: MedicationAsNeededLog, medication: Medication, names: dict[int, str]) -> AsNeededDoseResponse:
     return AsNeededDoseResponse(
         log_id=log.id,
         prescription_id=medication.prescription_id,  # type: ignore[attr-defined]
         medication_id=medication.id,
         medication_name=medication.name,
         taken_at=log.taken_at,
-        checked_by_label=log.checked_by_label or ("보호자" if log.checked_by_guardian_id else None),  # type: ignore[attr-defined]
+        checked_by_label=checker_label(log, names),
     )
 
 
@@ -49,7 +50,8 @@ async def list_child_as_needed(
     if date_to:
         query = query.filter(taken_at__lt=_day_start(date_to + timedelta(days=1)))
     logs = await query.order_by("taken_at", "id").prefetch_related("medication")
-    return [_to_response(log, log.medication) for log in logs]
+    names = await checker_names(child.id, logs)
+    return [_to_response(log, log.medication, names) for log in logs]
 
 
 async def record_as_needed(
@@ -71,7 +73,8 @@ async def record_as_needed(
         taken_at=datetime.now(tz=config.TIMEZONE),
         checked_by_guardian_id=guardian.id,
     )
-    return _to_response(log, medication)
+    names = await checker_names(prescription.child_id, [log])  # type: ignore[attr-defined]
+    return _to_response(log, medication, names)
 
 
 async def delete_as_needed(log_id: int, guardian: Guardian) -> None:
