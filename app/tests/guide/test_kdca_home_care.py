@@ -225,6 +225,7 @@ FALLBACK_NEVER = (
     "니스타틴", "클로트리마졸", "질락틴", "코데인", "접종", "산소 공급", "인공호흡기", "에크모", "보건소",
     "환기관", "스펀지", "산성 용액", "먹는 약",
     "차가운 공기", "구강 작열감", "시력이 좋은 눈을 가려", "바이러스폐렴", "3세를 넘지", "논란이 있으나",
+    "착용 시간을 점차", "기능적 심잡음", "예외는 있지만",
 )  # fmt: skip
 
 
@@ -289,9 +290,22 @@ def test_fallback_guide_of_croup_has_no_unproven_cold_air_sentence():
     assert not [t for t in quotes if "차가운 공기" in t]
 
 
-@pytest.mark.parametrize(("diagnosis", "code"), [("", "H530"), ("", "K12"), ("약시", ""), ("구내염", "")])
+def test_fallback_guide_does_not_tell_to_wean_hip_brace():
+    """'정상이 되더라도 … 착용 시간을 점차 줄이며'는 앞의 '정상이 될 때까지 착용'이 없어 보호자가 스스로 줄여도
+    된다고 읽힌다 (#242 리뷰)."""
+    guide = _fallback_guide("", "Q65")
+    quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
+
+    assert any("속옷" in t for t in quotes), quotes
+    assert not [t for t in quotes if "착용 시간" in t]
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "code"), [("", "H530"), ("", "K12"), ("", "R01"), ("약시", ""), ("구내염", ""), ("심잡음", "")]
+)
 def test_fallback_guide_skips_documents_that_leave_only_fragments(diagnosis, code):
-    """약시(6279)는 가림 치료 설명, 구내염(5485)은 다른 질환 문장이 섞여 앞 몇 문장만 떼면 뜻이 달라진다 (#242 리뷰)."""
+    """약시(6279)는 가림 치료 설명, 구내염(5485)은 다른 질환 문장이 섞여 앞 몇 문장만 떼면 뜻이 달라진다.
+    심잡음(6307)은 종류를 모르는데 '치료할 필요가 없습니다'가 첫 문장이다 (#242 리뷰)."""
     guide = _fallback_guide(diagnosis, code)
 
     assert guide["home_care"]["template_id"] == "none"
