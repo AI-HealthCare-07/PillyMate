@@ -121,6 +121,12 @@ def test_old_guide_with_unsplit_allergy_is_not_reported_as_changed():
         "약 먹고 배와 다리에 발진",
         "주사 맞고 팔과 다리가 빨개졌어요",
         "우유 마시면 얼굴이랑 목이 빨개져요",
+        # 지난 일로 적은 말 (#245 두 번째 리뷰)
+        "계란 먹었는데 입술과 눈이 부음",
+        "우유 마셨더니 얼굴과 목이 빨개",
+        "계란 먹었을 때 얼굴과 목 발진",
+        "우유 마신 뒤 얼굴과 목이 빨개짐",
+        "약 먹인 뒤 배와 다리 발진",
     ],
 )
 def test_reaction_after_eating_is_not_split(text):
@@ -130,4 +136,5 @@ def test_reaction_after_eating_is_not_split(text):
 
 def test_known_allergens_after_eating_are_still_split():
     assert allergy_list("먹으면 붓는 것은 우유랑 계란") == ["먹으면 붓는 것은 우유", "계란"]
+    assert allergy_list("계란 먹었는데 붓고 우유랑 땅콩도 부음") == ["계란 먹었는데 붓고 우유", "땅콩도 부음"]
     assert allergy_list("우유랑 계란 먹으면 얼굴과 목이 빨개져요") == ["우유", "계란 먹으면 얼굴과 목이 빨개져요"]

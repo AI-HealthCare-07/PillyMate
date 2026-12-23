@@ -141,6 +141,8 @@ def test_easy_names_are_not_rewritten():
     [
         ("중이염 진단받고 기운 없어요", "중이염"),
         ("폐렴 확진인데 기운이 없어요", "폐렴"),
+        ("중이염 의심으로 기운 없어요", "중이염"),
+        ("중이염 소견으로 약 받았는데 열은 없어요", "중이염"),
         ("천식 말고는 없어요", "천식"),
         ("감기 없었는데 어제 걸렸대요", "감기"),
         ("중이염 없다가 다시 생겼어요", "중이염"),
@@ -150,7 +152,19 @@ def test_disease_the_child_has_is_not_dropped(text, same_as):
     assert found(text) == found(same_as) != ([], set(), [], [])
 
 
-@pytest.mark.parametrize("text", ["폐렴 소견없음", "폐렴 소견은 없어요", "폐렴 진단은 아니래요", "폐렴 없었어요"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "폐렴 소견없음",
+        "폐렴 소견은 없어요",
+        "폐렴 진단은 아니래요",
+        "폐렴 없었어요",
+        # 조사가 겹친 말 (#245 두 번째 리뷰)
+        "중이염 소견으로는 없대요",
+        "중이염 의심까지는 아니래요",
+        "중이염 소견으로 보이지 않아요",
+    ],
+)
 def test_denied_with_hedge_word_still_finds_nothing(text):
     assert found(text) == ([], set(), [], [])
 
