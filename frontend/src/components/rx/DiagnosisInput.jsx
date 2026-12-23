@@ -7,8 +7,27 @@
  */
 import { useId } from 'react';
 import { Field } from '../ui/Field.jsx';
-import { SelectChip } from '../ui/misc.jsx';
 import { DIAGNOSIS_CHOICES, SYMPTOM_CHOICES, UNKNOWN_DIAGNOSIS_LABEL } from '../../data/diagnosisChoices.js';
+
+/** 칸이 좁으면 '부비동염(축농증)'은 괄호 앞에서, '콧물·코막힘'은 가운뎃점 뒤에서 줄을 바꿔요. */
+const breakable = (text) => text.replace(/·/g, '·|').replace(/\(/g, '|(').split('|').flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
+
+/** 같은 크기로 줄을 맞춘 선택 버튼. 고르면 테두리·바탕·굵기가 함께 바뀌어요(폭은 그대로라 줄이 흔들리지 않아요). */
+function ChoiceTile({ selected, quiet, children, ...props }) {
+  const look = selected
+    ? 'border-brand bg-brand-soft font-semibold text-brand ring-1 ring-inset ring-brand'
+    : `border-line font-medium hover:border-edge/50 ${quiet ? 'bg-paper text-muted' : 'bg-surface text-ink'}`;
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      className={`flex min-h-12 items-center justify-center rounded-lg border px-1.5 py-1.5 text-center text-14 leading-snug transition-colors [word-break:keep-all] ${look}`}
+      {...props}
+    >
+      <span>{typeof children === 'string' ? breakable(children) : children}</span>
+    </button>
+  );
+}
 
 /**
  * value: 병명 칸 글자, unknown: '잘 모르겠어요'를 골랐는지.
@@ -31,11 +50,12 @@ export function DiagnosisPicker({
         helper={helper}
         maxLength={200}
       />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="자주 쓰는 병명">
+      <p className="text-13 font-medium text-muted" aria-hidden>자주 쓰는 병명</p>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" role="group" aria-label="자주 쓰는 병명">
         {DIAGNOSIS_CHOICES.map((name) => (
-          <SelectChip key={name} selected={!unknown && text.trim() === name} onClick={() => pick(name)}>{name}</SelectChip>
+          <ChoiceTile key={name} selected={!unknown && text.trim() === name} onClick={() => pick(name)}>{name}</ChoiceTile>
         ))}
-        <SelectChip selected={unknown} onClick={() => onChange({ value: '', unknown: !unknown })}>{UNKNOWN_DIAGNOSIS_LABEL}</SelectChip>
+        <ChoiceTile quiet selected={unknown} onClick={() => onChange({ value: '', unknown: !unknown })}>{UNKNOWN_DIAGNOSIS_LABEL}</ChoiceTile>
       </div>
       {unknown && (
         <p className="text-13 text-muted">{unknownNote}</p>
@@ -52,9 +72,9 @@ export function SymptomPicker({ value = [], onChange, label = '지금 보이는 
   return (
     <div className={`flex flex-col gap-2.5 ${className}`}>
       <p className="text-14 font-semibold text-ink" id={labelId}>{label}</p>
-      <div className="flex flex-wrap gap-2" role="group" aria-labelledby={labelId}>
+      <div className="grid grid-cols-4 gap-2" role="group" aria-labelledby={labelId}>
         {SYMPTOM_CHOICES.map((s) => (
-          <SelectChip key={s} selected={picked.has(s)} onClick={() => toggle(s)}>{s}</SelectChip>
+          <ChoiceTile key={s} selected={picked.has(s)} onClick={() => toggle(s)}>{s}</ChoiceTile>
         ))}
       </div>
     </div>

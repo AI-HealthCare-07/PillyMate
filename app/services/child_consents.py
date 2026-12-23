@@ -101,10 +101,10 @@ HEALTH_RECORD_GUARDIAN_CONFIRM_MESSAGE = (
     "가입한 이메일로 받은 인증번호를 아이 정보의 '동의 관리'에 입력해 주세요."
 )
 HOME_MEDICATION_CONSENT_REQUIRED_MESSAGE = (
-    "건강정보 처리 동의가 없어 집에서 먹이는 약을 적을 수 없어요. 아이 정보에서 다시 동의해 주세요."
+    "건강정보 처리 동의가 없어 집에서 쓰는 약을 적을 수 없어요. 아이 정보에서 다시 동의해 주세요."
 )
 HOME_MEDICATION_GUARDIAN_CONFIRM_MESSAGE = (
-    "법정대리인 확인이 끝나지 않아 집에서 먹이는 약을 적을 수 없어요. "
+    "법정대리인 확인이 끝나지 않아 집에서 쓰는 약을 적을 수 없어요. "
     "가입한 이메일로 받은 인증번호를 아이 정보의 '동의 관리'에 입력해 주세요."
 )
 CHILD_CONSENT_REQUIRED_MESSAGE = (

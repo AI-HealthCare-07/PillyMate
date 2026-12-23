@@ -44,3 +44,18 @@ class HomeMedicationResponse(BaseModel):
     started_on: date
     ended_on: date | None
     active: bool  # 오늘(한국 날짜) 먹이는 중인지
+
+
+class HomeMedicationTip(BaseModel):
+    text: str
+    source_title: str
+    source_url: str | None
+
+
+class HomeMedicationTipsResponse(BaseModel):
+    """오늘 쓰는 중인 집 약 하나의 주의점. 횟수·간격은 넣지 않는다."""
+
+    home_medication_id: int
+    name: str
+    tips: list[HomeMedicationTip]
+    has_ingredient_tips: bool  # false면 이 약 성분의 안내가 없어 제품 설명서를 보라고 안내한다

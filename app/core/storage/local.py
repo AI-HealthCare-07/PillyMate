@@ -1,15 +1,9 @@
 """S3 없이 로컬 폴더에 저장하는 개발용 구현. 운영에서는 쓰지 않는다."""
 
-import re
 from datetime import datetime
 from pathlib import Path
 
-from app.core.storage.base import ALLOWED_CONTENT_TYPES, KEY_PREFIX, build_image_key
-
-# build_image_key가 만드는 키: prescriptions/{child_id}/{uuid hex}.{jpg|png}
-IMAGE_KEY_PATTERN = re.compile(
-    rf"{KEY_PREFIX}/\d+/[0-9a-f]{{32}}\.(?:{'|'.join(sorted(set(ALLOWED_CONTENT_TYPES.values())))})"
-)
+from app.core.storage.base import IMAGE_KEY_PATTERN, KEY_PREFIX, build_image_key
 
 
 class LocalImageStorage:
