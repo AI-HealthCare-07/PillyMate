@@ -78,15 +78,13 @@ async def _upsert(
     share_id: int | None = None,
     actor_label: str | None = None,
 ) -> MedicationDoseLog:
-    log = (
-        await MedicationDoseLog.filter(
-            medication_id=medication.id,
-            dose_date=dose_date,
-            slot=slot,
-        )
-        .select_for_update()
-        .first()
-    )
+    # save_doses(돌보미 링크는 update_shared_dose)가 약 행을 먼저 잠가 같은 약의 저장은 차례로 온다. 여기서 또 잠그지 않는다:
+    # 아직 없는 기록을 FOR UPDATE로 찾으면 MySQL이 빈 구간을 잠가, 다른 처방의 첫 체크와 서로 막힌다(교착 1213 → 500).
+    log = await MedicationDoseLog.filter(
+        medication_id=medication.id,
+        dose_date=dose_date,
+        slot=slot,
+    ).first()
 
     if log is not None and log.is_taken == is_taken:
         return log

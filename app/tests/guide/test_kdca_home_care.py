@@ -8,17 +8,18 @@ import json
 import pytest
 
 from app.services.guide import service
-from app.services.guide.kdca_doc_map import KdcaDoc, docs_for, load_map
+from app.services.guide.kdca_doc_map import SYMPTOM_DOCS, KdcaDoc, docs_for, load_map
 from app.services.guide.kdca_home_care import (
     PREFETCHED_PATH,
     doc_items,
     fallback_template,
     kdca_home_care_template,
+    kdca_symptom_template,
     keep,
     load_prefetched,
     sentences,
 )
-from app.services.guide.view import build_life
+from app.services.guide.view import build_life, curate, to_view
 
 DOC = KdcaDoc(code="H00", sn=1, match="exact")
 
@@ -240,20 +241,22 @@ FALLBACK_NEVER = (
 )
 def test_fallback_guide_quotes_first_home_sentences(diagnosis, code, expected):
     """LLM이 실패해도 생활 안내가 비지 않게 '집에서 돌보기' 앞 4문장까지 넣는다. 공통 관찰 문장이 먼저 나온다.
+    진료/관찰 칸은 따로 모두 넣고 lifeSafety에 보인다.
 
     후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있으므로 기본 가이드에서는 한 번 더 거른다 (PR #78 리뷰).
     """
     guide = _fallback_guide(diagnosis, code)
 
     assert guide["status"] == "fallback"
-    assert [s["key"] for s in guide["home_care"]["sections"]] == ["home"]
+    keys = [s["key"] for s in guide["home_care"]["sections"]]
+    assert keys[0] == "home" and set(keys[1:]) <= {"observe", "see_doctor"}, keys
     quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
     assert 1 <= len(quotes) <= 4
     assert any(expected in t for t in quotes), quotes
     life = build_life(guide)
-    assert "축 늘어지는지" in life[0]
+    assert life[0] in [a for f in guide["focus_points"] for a in f["actions"]]
     assert set(quotes) <= set(life)
-    assert not [t for t in life if any(w in t for w in FALLBACK_NEVER)]
+    assert not [t for t in life + to_view(guide)["lifeSafety"] if any(w in t for w in FALLBACK_NEVER)]
     assert any(s["id"].startswith("KDCA-") for s in guide["sources"])
 
 
@@ -265,19 +268,29 @@ def test_fallback_guide_skips_otitis_document(code):
     guide = _fallback_guide("", code)
 
     assert guide["home_care"]["template_id"] == "none"
-    assert "축 늘어지는지" in build_life(guide)[0]
+    assert any("축 늘어" in t for t in build_life(guide) + to_view(guide)["danger"])
     assert not any(s["id"].startswith("KDCA-") for s in guide["sources"])
 
 
 def test_fallback_guide_of_every_linked_code_has_no_drug_or_procedure_sentence():
-    """연결표의 모든 병에서, 나이마다 기본 가이드에 남는 원문 문장에 약·시술 말이 없다."""
-    for code in load_map():
+    """연결표의 모든 병과 증상 문서에서, 나이마다 기본 가이드에 남는 원문 문장에 약·시술 말이 없다."""
+    for code in [*load_map(), *SYMPTOM_DOCS]:
         for age_months in (12, 36, 60, 96, 180):
-            template = kdca_home_care_template({"diagnosis_extracted": code}, age_months)
-            for section in (fallback_template(template) or {"sections": []})["sections"]:
-                assert section["key"] == "home"
-                assert len(section["items"]) <= 4
+            template = (
+                kdca_symptom_template([code], age_months)
+                if code in SYMPTOM_DOCS
+                else kdca_home_care_template({"diagnosis_extracted": code}, age_months)
+            )
+            sections = (fallback_template(template) or {"sections": []})["sections"]
+            # 진료/관찰 문장은 하나도 빠지지 않는다
+            assert [s for s in sections if s["key"] != "home"] == [
+                s for s in (template or {"sections": []})["sections"] if s["key"] in ("observe", "see_doctor")
+            ], code
+            for section in sections:
+                assert section["key"] != "home" or len(section["items"]) <= 4
                 for item in section["items"]:
+                    # 화면이 숨길 문장이 '집에서 돌보기' 4칸을 차지하지 않는다
+                    assert section["key"] != "home" or curate(item["text"], item["id"]) == "show", (code, item["text"])
                     assert not any(w in item["text"] for w in FALLBACK_NEVER), (code, item["text"])
 
 
@@ -286,8 +299,19 @@ def test_fallback_guide_of_croup_has_no_unproven_cold_air_sentence():
     guide = _fallback_guide("크루프", "J05")
     quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
 
-    assert any("즉시 병원을 방문" in t for t in quotes), quotes
+    assert any("즉시 병원을 방문" in t for t in to_view(guide)["lifeSafety"])
     assert not [t for t in quotes if "차가운 공기" in t]
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [("J04", "즉시 병원을 방문"), ("B07", "병·의원을 방문"), ("R50", "수분 섭취 상태는"), ("R50", "진료를 받아야")],
+)
+def test_fallback_guide_keeps_see_doctor_and_observe_sentences(code, expected):
+    """'집에서 돌보기' 칸만 남기면 진료/관찰 문장이 빠진다 (#242 리뷰). 화면의 lifeSafety까지 본다."""
+    guide = _fallback_guide("", code)
+
+    assert any(expected in t for t in to_view(guide)["lifeSafety"]), to_view(guide)["lifeSafety"]
 
 
 def test_fallback_guide_does_not_tell_to_wean_hip_brace():

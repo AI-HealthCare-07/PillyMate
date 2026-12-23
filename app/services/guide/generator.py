@@ -61,6 +61,7 @@ from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
 from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
+from app.services.guide.kdca_doc_map import SYMPTOM_DOCS
 from app.services.guide.kdca_home_care import fallback_template, kdca_home_care_template, kdca_symptom_template
 from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
@@ -361,6 +362,8 @@ def build_context(
         for s in home_care_template.get("sections", [])
         for i in s["items"]
         if usable(i, child["age_months"])
+        # 질병관리청 문서의 진료·관찰 문장은 assemble이 LLM 선택과 상관없이 넣는다. LLM은 일반 생활 안내만 고른다
+        and not (str(home_care_template.get("template_id") or "").startswith("KDCA-") and s["key"] in KDCA_MUST_SHOW)
     ]
     ctx = {
         "child": {
@@ -1083,6 +1086,12 @@ def for_teen_guide(text: str) -> str:
     return text
 
 
+KDCA_MUST_SHOW = (
+    "see_doctor",
+    "observe",
+)  # kdca_home_care.RESERVED와 같은 칸 (문서당 RESERVED_MAX개까지는 후보 단계에서 정함)
+
+
 def assemble(  # noqa: C901
     child: dict,
     prescription: dict,
@@ -1236,6 +1245,22 @@ def assemble(  # noqa: C901
         note = None if i.get("quote") else p.personal_note
         sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": note})
         use(i["source"], "생활 안내", i.get("needs_review", False))
+    # 질병관리청 원문의 '병원에 가야 할 때'·'아이 상태 살펴보기' 칸 문장은 LLM이 고르지 않아도 넣는다 (2026-12-21 실험 D).
+    # 위험 신호처럼 코드가 보장한다: LLM은 10개만 고르는데 발열 문서의 탈수 진료 문장이 14번째 후보라 빠졌다. 문장은 원문 그대로
+    if str(home_care_template.get("template_id") or "").startswith("KDCA-"):
+        picked_ids = {x["template_item_id"] for sec in sections.values() for x in sec["items"]}
+        must = [
+            (s_, i)
+            for s_ in home_care_template.get("sections", [])
+            if s_["key"] in KDCA_MUST_SHOW
+            for i in s_["items"]
+            if i["id"] in item_index and i["id"] not in picked_ids
+        ]
+        # 이 칸은 LLM 후보에서 뺐으므로 모두 넣는다 (예전에는 LLM이 고른 진료 문장까지 3개를 채웠다: 크루프 경과 문장이 자리를 차지)
+        for s_, i in must:
+            sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": section_title(s_, age_m), "items": []})
+            sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": None})
+            use(i["source"], "생활 안내", i.get("needs_review", False))
     # 회복 경과 칸(course_note 표시)에는 '보통'의 기간이 아이마다 다를 수 있다는 것과 다시 진료받을 때를 코드가 붙인다
     course_note = common.get("course_note")
     for s_ in home_care_template.get("sections", []):
@@ -1569,4 +1594,18 @@ def generate(
     # disease: 질환 템플릿·질병관리청 병 문서 / no_data: 병명은 있으나 맞는 자료 없음 / symptom: 병명 없이 증상 문서만 /
     # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용이 적거나 없어도 범위는 그대로 둔다(다시 만들면 채워짐)
     guide["life_scope"] = life_scope
+    guide["life_symptoms"] = symptom_coverage(prescription.get("symptoms"), tpl) if not has_diagnosis else []
     return guide
+
+
+def symptom_coverage(symptoms: list[str] | None, tpl: dict) -> list[dict]:
+    """병명 없이 고른 증상마다 공식 생활 안내 자료가 있는지 (2026-12-21 실험 C). 화면이 증상별 안내 범위를 보여 준다.
+
+    source: 그 증상의 질병관리청 증상 문서가 이번 생활 안내 후보에 들어갔으면 'KDCA-<번호>', 아니면 None(자료 없음).
+    증상으로 병을 짐작하지 않으므로 병별 문서는 보지 않는다 (kdca_doc_map.SYMPTOM_DOCS만)."""
+    used = set((tpl.get("sources") or {}).keys())
+    out = []
+    for s in symptoms or []:
+        key = f"KDCA-{SYMPTOM_DOCS[s]}" if s in SYMPTOM_DOCS else None
+        out.append({"symptom": s, "source": key if key in used else None})
+    return out

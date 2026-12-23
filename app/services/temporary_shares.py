@@ -315,6 +315,10 @@ async def update_shared_dose(data):
 
         validate_active_share(share)
 
+        # 다른 읽기보다 먼저 약 행을 잠가, 보호자가 방금 저장한 기록을 보게 한다.
+        # 먼저 읽으면 MySQL이 그때의 옛 기록을 계속 보여 줘서 500이 나거나 보호자 기록을 덮어쓴다.
+        await Medication.filter(id=data.medication_id).select_for_update().first()
+
         if not share.session_token_hash or not hmac.compare_digest(
             share.session_token_hash, hash_token(data.session_token)
         ):
