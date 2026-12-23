@@ -14,6 +14,7 @@ import { DiagnosisEditDialog, LifeScopeNotice } from '../components/rx/Diagnosis
 import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
 import { alarmSlots, hhmm, todayKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { useUnsaved } from '../state/unsaved.js';
 import { BackLink } from './confirm.jsx';
 
 /**
@@ -26,7 +27,7 @@ import { BackLink } from './confirm.jsx';
 export function GuideScreen({ go, back, onTab }) {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseOf, courseStatus, visitsOf, saveServerGuide, reloadServer } = useRecords();
+  const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseOf, courseStatus, visitsOf, saveServerGuide, reloadServer, syncVersionOf, serverLoaded, serverError } = useRecords();
   const [editingTimes, setEditingTimes] = useState(false);
   // 병명·증상 고치기 창 (주보호자만)
   const [editingDiagnosis, setEditingDiagnosis] = useState(false);
@@ -41,9 +42,19 @@ export function GuideScreen({ go, back, onTab }) {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [navigate, fromGuides]);
-  const { childList, childId, selectChild } = useSelectedChild();
+  const { childList, childId, selectChild, status: childStatus } = useSelectedChild();
   const guide = guideById(state?.guideId ?? getPrescriptionDraft()?.guideId);
   const child = guide && childList.find((c) => c.id === guide.childId);
+  // 새로고침 직후에는 아이 목록과 기록을 아직 받는 중이라 가이드가 없어요. 다 받기 전에는 목록으로 보내지 않아요.
+  const receiving = childStatus === 'idle' || childStatus === 'loading'
+    || (childList.length > 0 && !serverLoaded && !serverError);
+  if ((!guide || !child) && receiving) {
+    return (
+      <AppShell tab="history" onTab={onTab} width="wide" scroll="document">
+        <p role="status" className="px-5 py-10 text-center text-15 text-muted lg:px-0">가이드를 불러오고 있어요.</p>
+      </AppShell>
+    );
+  }
   // 찾을 가이드가 없으면(주소로 바로 들어온 경우 등) 가이드 목록으로 보내요.
   if (!guide || !child) return <Navigate to="/guides" replace />;
 
@@ -130,6 +141,7 @@ export function GuideScreen({ go, back, onTab }) {
         <GuideHomeMeds
           childId={guide.childId}
           prescriptionId={prescriptionId}
+          version={syncVersionOf(guide.childId).homeMeds}
           onEdit={() => {
             if (childId !== guide.childId) selectChild(guide.childId);
             go('home');
@@ -182,7 +194,7 @@ export function GuideScreen({ go, back, onTab }) {
     </>
   );
   return (
-    <AppShell tab="history" onTab={onTab} width="wide"
+    <AppShell tab="history" onTab={onTab} width="wide" scroll="document"
       header={<Header title="" onBack={goBack} className="lg:hidden" />}>
       <div className="flex flex-col gap-8 px-5 pb-10 pt-1 lg:gap-4 lg:px-0 lg:pb-[72px] lg:pt-6">
         <BackLink onClick={goBack}>{fromGuides ? '가이드 목록으로' : '홈으로'}</BackLink>
@@ -245,6 +257,7 @@ export function GuideLoadingScreen({ go }) {
   const { childList } = useSelectedChild();
   const childName = childList.find((c) => c.id === draft?.childId)?.name ?? '아이';
   const prescriptionId = draft?.prescriptionId;
+  useUnsaved('진행 중인 가이드 만들기', Boolean(prescriptionId));
 
   // 가이드 생성 중 브라우저 뒤로 가기 제한
   useEffect(() => {
