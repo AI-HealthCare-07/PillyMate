@@ -23,10 +23,19 @@ def test_prod_rejects_weak_secret_key(key: str) -> None:
         make("prod", SECRET_KEY=key)
 
 
-def test_prod_rejects_missing_secret_key() -> None:
+def test_prod_rejects_missing_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """값을 안 넣으면 기본값(worker마다 다른 무작위 값)이 되는데, 운영에서는 로그인 토큰이 worker끼리 안 맞아 막는다."""
+    monkeypatch.delenv("SECRET_KEY", raising=False)
     with pytest.raises(ValidationError, match="SECRET_KEY"):
         make("prod")
+
+
+def test_startup_error_hides_secret_values() -> None:
+    """설정 오류로 서버가 안 켜질 때 로그에 SECRET_KEY·비밀번호·API 키가 찍히지 않는다 (#247 리뷰)."""
+    secret_values = {"SECRET_KEY": "FAKE-short", "DB_PASSWORD": "FAKE-db-pw", "ZZ_LAST_API_KEY": "FAKE-api-key"}
+    with pytest.raises(ValidationError) as caught:
+        make("prod", **secret_values)
+    assert "FAKE" not in str(caught.value)
 
 
 def test_prod_accepts_random_secret_key() -> None:

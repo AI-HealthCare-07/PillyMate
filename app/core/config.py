@@ -23,7 +23,10 @@ DEFAULT_SECRET_KEY_PREFIX = "default-secret-key"
 
 
 class Config(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="allow")
+    # hide_input_in_errors: 설정 오류로 켜지지 않을 때 로그에 입력값(비밀번호·키)이 찍히지 않게 한다.
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="allow", hide_input_in_errors=True
+    )
 
     ENV: Env = Env.LOCAL
     SECRET_KEY: str = f"{DEFAULT_SECRET_KEY_PREFIX}{uuid.uuid4().hex}"

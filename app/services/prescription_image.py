@@ -146,8 +146,10 @@ async def _cleanup_loop(interval: int) -> None:
                     orphans = await cleanup_orphan_images()
                     if orphans:
                         logger.info("처방이 없는 사진 파일 %s개를 정리했어요", orphans)
-            except Exception:
-                logger.exception("고아 사진 정리 실패, 다음 차례에 다시 해요")
+            except Exception as error:
+                # AWS 오류 문장에는 계정 ID·버킷 이름이 들어 있어서 종류와 코드(AccessDenied 등)만 남긴다.
+                code = getattr(error, "response", {}).get("Error", {}).get("Code", "")
+                logger.warning("고아 사진 정리 실패, 다음 차례에 다시 해요: %s %s", type(error).__name__, code)
         await asyncio.sleep(interval)
 
 
