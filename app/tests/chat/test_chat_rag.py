@@ -431,10 +431,44 @@ def test_check_quote_checks_overlap_when_below_means_answer_list():
 
 def test_every_kdca_source_can_be_linked_by_the_screen():
     """화면(frontend chat.jsx withSourceLinks)은 마지막 "(출처: " 줄의 「제목」을 sources의 https 주소로 링크한다."""
-    kdca = {p.title: p for p in all_passages() if p.source == "kdca"}
+    passages = [p for p in all_passages() if p.source == "kdca"]
+    kdca = {p.title: p for p in passages}
     assert kdca
+    assert len(kdca) == len({p.url for p in passages})  # 제목이 겹치면 링크가 한쪽 원문으로만 간다 (#250 리뷰)
     for p in kdca.values():
         text, sources = quotes_text([p.id], [p])
         line = text[text.rindex("\n(출처: ") :]
         assert f"「{p.title}」" in line and "「" not in p.title and "」" not in p.title
         assert sources == [{"title": p.title, "url": p.url}] and p.url.startswith("https://health.kdca.go.kr/")
+
+
+SUMMARY = Passage(
+    id="K6756-1",
+    source="kdca",
+    title="급성 바이러스 위장관염",
+    section="요약문",
+    text="'이것만은 꼭 기억하세요' • 급성 감염성 위장관염은 위장관에 염증이 생기는 질환으로, 대부분 바이러스가 원인입니다. "
+    "• 구토, 설사, 메스꺼움, 복통 등의 소화기 증상이 나타날 수 있습니다.",
+)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "설사가 계속되는 동안에는 유치원에 보내지 않는 것이 좋아요. 노로바이러스 장염은 증상이 없어진 뒤에도 적어도 2일은 옮길 수 "
+        "있어서, 구토·설사 같은 증상이 없어지고 48시간이 지난 뒤에 보내 주세요.",
+        "증상이 없어지고 48시간이 지난 뒤에 보내 주세요.",  # 짧은 답이어도 뺀다
+    ],
+)
+def test_check_quote_drops_summary_that_only_introduces_the_disease(answer):
+    assert check_quote_ids(["K6756-1"], answer, "설사하는데 유치원 보내도 돼요?", [SUMMARY]) == []
+
+
+def test_check_quote_keeps_summary_the_answer_paraphrases():
+    answer = "위장관에 염증이 생기는 병이고 대부분 바이러스가 원인이에요. 구토, 메스꺼움, 복통 같은 소화기 증상이 나타날 수 있어요."
+    assert check_quote_ids(["K6756-1"], answer, "장염이 뭐예요?", [SUMMARY]) == ["K6756-1"]
+
+
+def test_check_quote_keeps_summary_when_answer_points_to_it():
+    answer = "장염이 어떤 병인지는 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K6756-1"], answer, "장염이 뭐예요?", [SUMMARY]) == ["K6756-1"]

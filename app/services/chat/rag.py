@@ -577,13 +577,24 @@ def _answer_words(answer: str, question: str) -> set[str]:
     return set(_grams(answer)) - set(_grams(question)) - _COMMON_GRAMS
 
 
+# 질병관리청 문서의 맨 앞 요약 문단에 있는 제목. 병이 무엇인지 소개하는 내용이라 질문에 답하는 일이 드물다
+_SUMMARY_HEAD = "이것만은 꼭 기억하세요"
+
+
+def _paraphrases(words: set[str], passage: Passage) -> bool:
+    """답이 그 문단을 풀어 쓴 것으로 볼 만큼 겹치는지 (서버가 직접 고를 때와 같은 기준)."""
+    shared = len(words & set(_grams(passage.text)))
+    return bool(words) and shared >= AUTO_QUOTE_MIN_SHARED and shared / len(words) >= AUTO_QUOTE_MIN_RATIO
+
+
 def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: list[Passage]) -> list[str]:
     """LLM이 고른 인용 중 답의 근거가 아닌 문단을 뺀다.
 
     #209 평가에서 정답 없는 질문에 붙은 원문 인용은 모두 LLM이 고른 것이었다. 같은 병의 다른 문단(요약문·예방)을
     골라, 답은 '참고 자료에 없어서 추천드리기 어려워요'라고 하면서 원문이 붙거나, 답과 거의 겹치지 않는 문단이
     붙었다(비염약 기간 질문에 '면역요법은 3~5년 유지'). 그래서 '참고 자료에 없다'는 말과, 긴 답의 겹침을 본다.
-    답이 '아래 안내를 참고해 주세요'처럼 원문을 가리키면 두 가지 다 보지 않고 남긴다."""
+    문서 맨 앞 요약 문단은 답이 그 문단을 풀어 썼을 때만 남긴다(설사 중 등원 질문에 위장관염 소개가 붙음).
+    답이 '아래 안내를 참고해 주세요'처럼 원문을 가리키면 모두 보지 않고 남긴다."""
     if not quote_ids:
         return []
     if _POINTS_TO_QUOTE.search(answer):
@@ -591,9 +602,12 @@ def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: lis
     if _reference_lacks(answer):
         return []
     words = _answer_words(answer, question)
-    if len(words) < LLM_QUOTE_LONG_ANSWER:
-        return list(quote_ids)
     by_id = {p.id: p for p in shown}
+    quote_ids = [
+        i for i in quote_ids if i not in by_id or _SUMMARY_HEAD not in by_id[i].text or _paraphrases(words, by_id[i])
+    ]
+    if len(words) < LLM_QUOTE_LONG_ANSWER:
+        return quote_ids
     return [i for i in quote_ids if i in by_id and len(words & set(_grams(by_id[i].text))) >= LLM_QUOTE_MIN_SHARED]
 
 
