@@ -171,15 +171,21 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
   const greeting = () =>
     prescriptionId
       ? [{ id: 'hello', from: 'bot', text: `${childName}의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방에 대해 궁금한 걸 물어보세요. 먹이는 법, 보관, 부작용 같은 걸 알려 드릴게요.` }]
-      : [{ id: 'hello', from: 'bot', text: '아직 등록된 복약 가이드가 없어요. 처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.' }];
+      : [{ id: 'hello', from: 'bot', text: child?.role === 'CAREGIVER'
+          // 처방 등록과 가이드 만들기는 주보호자만 할 수 있어요
+          ? '아직 등록된 복약 가이드가 없어요. 주보호자가 처방전을 등록하고 복약 가이드를 만들면 물어볼 수 있어요.'
+          : '아직 등록된 복약 가이드가 없어요. 처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.' }];
   const conversationKey = JSON.stringify([child?.id ?? null, prescriptionId]);
   const { messages, setMessages, waiting, setWaiting } =
     useChatHistory(conversationKey, greeting);
   const endRef = useRef(null);
 
+  // 새 말풍선이 생겼을 때만 아래로 내려요. 첫 안내만 있을 때는 messages가 다시 그릴 때마다 새 배열이라,
+  // messages로 보면 복약 기록을 다시 받을 때마다 읽던 자리에서 내려가요.
+  const messageCount = messages.length;
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [messages, waiting]);
+  }, [messageCount, waiting]);
 
   const send = async (text) => {
     if (!prescriptionId || waiting) return;
