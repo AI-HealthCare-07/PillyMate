@@ -18,6 +18,7 @@ from app.services.diagnosis_input import clean_diagnosis
 from app.services.guide.generator import age_months_on, allergy_list
 from app.services.home_medication_tips import home_medication_tips
 from app.services.home_medications import active_home_medications, kst_today
+from app.services.medication_alarms import course_start
 from app.services.medication_interactions import (
     SAME_INGREDIENT,
     check_child_interactions,
@@ -166,7 +167,12 @@ class ChatService:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_NO_GUIDE)
 
         content: dict = guide.guide_content  # type: ignore[assignment]
-        prescription = {"prescription_date": p.prescription_date.isoformat() if p.prescription_date else None}
+        prescription = {
+            "prescription_date": p.prescription_date.isoformat() if p.prescription_date else None,
+            # 오늘 날짜 질문과, 며칠째인지·처방받은 기간이 끝났는지 볼 때 쓴다. 시작일은 알림·달력과 같은 기준(처방일, 없으면 올린 날)
+            "course_start": course_start(p).isoformat(),
+            "today": dt.datetime.now(config.TIMEZONE).date().isoformat(),
+        }
         # 가이드를 만든 뒤 아이 정보(체중·알레르기·생년월일)를 고쳤을 수 있어서, 챗봇은 지금 DB 값을 쓴다.
         # 나이는 가이드와 같은 처방일 기준 (처방일이 없으면 오늘)
         child = p.child

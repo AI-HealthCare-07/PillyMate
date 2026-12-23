@@ -100,10 +100,17 @@ function Composer({ onSend, disabled }) {
  */
 export function ChatScreen({ onTab }) {
   const { child } = useSelectedChild();
-  const { guidesOf } = useRecords();
+  const { guidesOf, courseOf, courseStatus } = useRecords();
   const guides = child ? guidesOf(child.id) : [];
-  // 서버에 올린 처방의 가이드를 먼저 골라요(최근 것부터). 없으면 null
-  const guide = guides.find((g) => prescriptionIdOf(g.visitId)) ?? null;
+  // 서버에 올린 처방의 가이드 중 가장 최근 것을 골라요. 그 처방의 기간이 끝났으면 아직 먹이는 처방을 찾고, 없으면 그대로 써요.
+  const serverGuides = guides.filter((g) => prescriptionIdOf(g.visitId));
+  // 복용 기간이 끝난 처방인지 (일정이 없는 필요시 약 처방은 끝났다고 보지 않아요)
+  const isEnded = (g) => Boolean(courseOf(g.visitId)) && courseStatus(g.visitId, g.date).ended;
+  const latest = serverGuides[0] ?? null;
+  const guide = latest && isEnded(latest)
+    ? serverGuides.find((g) => courseStatus(g.visitId, g.date).active) ?? latest
+    : latest;
+  const ended = Boolean(guide) && isEnded(guide);
   const prescriptionId = prescriptionIdOf(guide?.visitId);
   const childName = child?.name ?? '자녀';
   const context = guide?.title ?? '복약 가이드';
@@ -116,7 +123,7 @@ export function ChatScreen({ onTab }) {
   )].slice(0, 3);
 
   const suggestions = [
-    ...drugNames.map((name) => `${name} 사용법을 알려주세요.`),
+    ...(ended ? [] : drugNames).map((name) => `${name} 사용법을 알려주세요.`),
     '처방받은 약의 부작용은 무엇인가요?',
     '처방받은 약은 어떻게 보관하나요?',
   ];
@@ -129,15 +136,16 @@ export function ChatScreen({ onTab }) {
       childName={childName}
       context={context}
       prescriptionId={prescriptionId}
+      ended={ended}
       suggestions={suggestions}
     />
   );
 }
 
-function ChatConversation({ onTab, child, childName, context, prescriptionId, suggestions }) {
+function ChatConversation({ onTab, child, childName, context, prescriptionId, ended, suggestions }) {
   const greeting = () =>
     prescriptionId
-      ? [{ id: 'hello', from: 'bot', text: `${childName}의 ${context} 처방에 대해 궁금한 걸 물어보세요. 먹이는 법, 보관, 부작용 같은 걸 알려 드릴게요.` }]
+      ? [{ id: 'hello', from: 'bot', text: `${childName}의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방에 대해 궁금한 걸 물어보세요. 먹이는 법, 보관, 부작용 같은 걸 알려 드릴게요.` }]
       : [{ id: 'hello', from: 'bot', text: '아직 등록된 복약 가이드가 없어요. 처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.' }];
   const conversationKey = JSON.stringify([child?.id ?? null, prescriptionId]);
   const { messages, setMessages, waiting, setWaiting } =
@@ -170,7 +178,7 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, su
       <Body className="gap-5 pt-1 lg:gap-6">
         <p className="border-b border-line pb-4 text-13 text-muted">
           {childName}
-          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />{prescriptionId ? `의 ${context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.` : '의 등록된 복약 가이드가 없어요.'}
+          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />{prescriptionId ? `의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.` : '의 등록된 복약 가이드가 없어요.'}
         </p>
 
         <ol className="flex flex-col gap-4" aria-label="대화" aria-live="polite">

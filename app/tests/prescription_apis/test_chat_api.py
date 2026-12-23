@@ -8,7 +8,7 @@ from starlette import status
 
 from app.main import app
 from app.scripts.seed_prescription import confirm_body_example
-from app.services.chat.bot import EMERGENCY_REPLY, SAFETY_NOTES
+from app.services.chat.bot import COURSE_ENDED_HEAD, EMERGENCY_REPLY, SAFETY_NOTES
 from app.services.guide.llm_client import LLMCallError
 from app.tests.prescription_apis.test_prescription_guide_apis import PrescriptionApiBase, offline_generate_guide
 
@@ -43,8 +43,10 @@ class TestChatApi(PrescriptionApiBase):
             }
             res = await client.post(f"{base}/chat", json=body, headers=headers)
         assert res.status_code == status.HTTP_200_OK, res.text
+        # 테스트 처방(11월 12일, 5일)은 기간이 끝나서 안내가 앞에 붙는다
         assert res.json() == {
-            "reply": "세토펜은 열이 날 때만 먹여요.",
+            "reply": f"{COURSE_ENDED_HEAD} 11월 16일까지였어요. 남은 약을 다시 쓰려면 먼저 의사나 약사에게 확인해 주세요."
+            "\n\n세토펜은 열이 날 때만 먹여요.",
             "category": "medication_use",
             "needs_professional": False,
             "sources": [],  # RAG 원문 인용이 없으면 빈 목록
