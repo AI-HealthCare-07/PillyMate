@@ -188,7 +188,7 @@ export function DayRecordPopover({
         );
       })}
     </ul>
-    {given && <p className="text-12 text-ok">{given}</p>}
+    {given && <p className="break-words text-12 text-ok">{given}</p>}
     </>
     );
   };

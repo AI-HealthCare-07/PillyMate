@@ -277,7 +277,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, fallbackText 
                     <span className="order-2 whitespace-nowrap font-semibold tabular-nums sm:order-1">
                       {clock(log.taken_at)}<span className="hidden font-normal text-muted sm:inline" aria-hidden> ·</span>
                     </span>
-                    {log.checked_by_label && <span className="order-3 whitespace-nowrap text-muted">· {log.checked_by_label}</span>}
+                    {log.checked_by_label && <span className="order-3 min-w-0 break-words text-muted">· {log.checked_by_label}</span>}
                   </span>
                   <button
                     type="button"

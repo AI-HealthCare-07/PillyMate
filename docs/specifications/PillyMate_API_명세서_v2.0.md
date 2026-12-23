@@ -964,10 +964,13 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 // 응답 200 (날짜 순)
 [
   { "prescription_id": 12, "medication_id": 41, "medication_name": "타이레놀현탁액",
-    "dose_date": "2026-11-20", "slot": "아침", "is_taken": true }
+    "dose_date": "2026-11-20", "slot": "아침", "is_taken": true,
+    "checked_at": "2026-11-20T08:10:00+09:00", "checked_by_label": "부보호자 김OO" }
 ]
 ```
 
+- `checked_by_label`은 먹인 사람입니다. 로그인한 보호자는 `주보호자 이름` 또는 `부보호자 이름`, 복약 돌보미 링크로 체크한 기록은 링크 이름입니다. 연결을 끊었거나 탈퇴해 이름을 보여 줄 수 없으면 `보호자`입니다. 필요시 약 기록(`GET /children/{child_id}/as-needed-doses`)도 같습니다. 로그인하지 않는 복약 돌보미 화면에는 보호자 이름을 보내지 않고 `보호자`로 둡니다. (12/23 추가)
+- `is_taken: false`이면 `checked_at`과 `checked_by_label`은 `null`입니다.
 - 기록이 없는 먹는 때는 목록에 없습니다(= 기록 없음). `is_taken: false`는 '안 먹임'입니다.
 - 에러: `401`, `404`, `422` 날짜 형식
 
