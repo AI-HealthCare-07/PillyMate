@@ -62,7 +62,7 @@ from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.kdca_doc_map import SYMPTOM_DOCS
-from app.services.guide.kdca_home_care import kdca_home_care_template, kdca_symptom_template
+from app.services.guide.kdca_home_care import fallback_template, kdca_home_care_template, kdca_symptom_template
 from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
@@ -1271,7 +1271,8 @@ def assemble(  # noqa: C901
             use(course_note["source"], "생활 안내", course_note.get("needs_review", False))
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
-    kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
+    # 기본 가이드(LLM 실패)는 원문이 4문장뿐이라 공통 관찰 문장('축 늘어지는지')을 그대로 둔다
+    kdca_quotes = llm is not None and str(home_care_template.get("template_id") or "").startswith("KDCA-")
     focus = pick_focus_points(  # 여러 질환군이면 모두에서 고른다 (#171 리뷰: 대표 하나만 넘겨 감기 것만 나왔다)
         disease_groups or disease_group,
         age_m,
@@ -1577,7 +1578,7 @@ def generate(
     if out is None:
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
         if str(tpl.get("template_id") or "").startswith("KDCA-"):
-            tpl = {"template_id": "none", "sections": []}
+            tpl = fallback_template(tpl) or {"template_id": "none", "sections": []}
     guide = assemble(
         child,
         prescription,
@@ -1591,7 +1592,7 @@ def generate(
         disease_groups=active_groups or None,
     )
     # disease: 질환 템플릿·질병관리청 병 문서 / no_data: 병명은 있으나 맞는 자료 없음 / symptom: 병명 없이 증상 문서만 /
-    # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용을 뺐어도 범위는 그대로 둔다(다시 만들면 채워짐)
+    # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용이 적거나 없어도 범위는 그대로 둔다(다시 만들면 채워짐)
     guide["life_scope"] = life_scope
     guide["life_symptoms"] = symptom_coverage(prescription.get("symptoms"), tpl) if not has_diagnosis else []
     return guide

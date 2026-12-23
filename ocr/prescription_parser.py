@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 from statistics import median
 
+from ocr.ocr_confidence_policy import UNSURE_DOSE_CONFIDENCE
 from ocr.text_layout_utils import average_confidence, build_rows, compact, pieces_of, to_boxes, to_number
 
 PHONE = re.compile(r"\d{2,4}-\d{3,4}-\d{4}")
@@ -22,9 +23,11 @@ ISSUE_NO = re.compile(r"제\s*(\d+)")
 DRUG = re.compile(r"^(\d{9})\s*(.*)$")
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 # 하루 횟수·총 일수는 정수 칸이라 CLOVA가 숫자 뒤에 붙인 점('3' → '3.', 5차 rx5_10)을 떼고 읽는다.
-# 1회투약량은 소수가 잘렸을 수 있어('4.2' → '4.') 그대로 NUMBER만 받는다(못 읽으면 S-04 '비어 있음').
+# 1회투약량은 소수가 잘렸을 수 있어('4.2' → '4.') 점 앞 숫자를 쓰되 칸 신뢰도를 낮춰 S-04에서 묻는다(numeric_cell).
+# '0.'은 '0.5'가 잘린 것이고 1회 양이 0일 수는 없어 읽지 않는다(S-04 '비어 있음').
 WHOLE_NUMBER_WITH_DOT = re.compile(r"^(\d+)\.$")
 WHOLE_NUMBER_COLUMNS = ("1일투여횟수", "총투약일수")
+DOSE_COLUMN = "1회투약량"
 DOSE_UNITS = ("ml", "mℓ", "cc", "g", "t", "tab", "정", "c", "cap", "캡슐", "포", "방울", "개")
 CELL_UNITS = {"1회투약량": DOSE_UNITS, "총량": DOSE_UNITS, "1일투여횟수": ("회",), "총투약일수": ("일",)}
 NAME = re.compile(r"^[가-힣]{2,5}$")
@@ -203,21 +206,27 @@ def doctor_name(rows):
     return min(candidates, key=lambda b: b.x0).text if candidates else None
 
 
+def dose_with_cut_decimal(text, column):
+    """1회투약량이 '4.'처럼 점에서 끝나면 점 앞 숫자. 아니거나 0이면 None."""
+    found = WHOLE_NUMBER_WITH_DOT.match(text) if column == DOSE_COLUMN else None
+    return found.group(1) if found and int(found.group(1)) else None
+
+
 def number_text(text, column):
     """약 표 숫자 칸의 글자 → 숫자로 읽을 글자. 숫자가 아니면 None."""
     if NUMBER.match(text):
         return text
     if column in WHOLE_NUMBER_COLUMNS and (found := WHOLE_NUMBER_WITH_DOT.match(text)):
         return found.group(1)
-    return None
+    return dose_with_cut_decimal(text, column)
 
 
 def split_unit(text: str, column: str) -> tuple[str, str | None]:
     """'500mg'의 끝 글자 'g'만 떼지 않도록 단위 앞이 온전한 숫자인지 확인한다."""
     lowered = text.lower()
     for unit in CELL_UNITS.get(column, ()):
-        if lowered.endswith(unit) and (number := number_text(text[: -len(unit)], column)):
-            return number, text[-len(unit) :]
+        if lowered.endswith(unit) and number_text(text[: -len(unit)], column):
+            return text[: -len(unit)], text[-len(unit) :]
     return text, None
 
 
@@ -228,7 +237,10 @@ def numeric_cell(boxes, column, left, right):
             continue
         text, unit = split_unit(box.text, column)
         if number := number_text(text, column):
-            return to_number(number), unit, box.confidence
+            confidence = box.confidence
+            if dose_with_cut_decimal(text, column):
+                confidence = UNSURE_DOSE_CONFIDENCE if confidence is None else min(confidence, UNSURE_DOSE_CONFIDENCE)
+            return to_number(number), unit, confidence
     return None, None, None
 
 

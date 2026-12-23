@@ -18,6 +18,7 @@ from typing import Any
 
 from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.kdca_home_care import affirmed_fragments
+from app.services.kcd_master import normalize_code
 
 TEMPLATE_PATH = (
     Path(__file__).resolve().parents[2]
@@ -36,7 +37,7 @@ def load_table() -> dict[str, Any]:
 
 def _codes(prescription: dict) -> list[str]:
     raw = str(prescription.get("diagnosis_extracted") or "")
-    return ["".join(ch for ch in c.upper() if ch.isalnum()) for c in raw.split(",") if c.strip()]
+    return [code for c in raw.split(",") if (code := normalize_code(c))]
 
 
 def _hit(entry: dict, text: str, codes: list[str], age_months: int) -> bool:
@@ -59,6 +60,11 @@ def diseases_of(prescription: dict, age_months: int, table: dict | None = None) 
     return [key for key, entry in table["diseases"].items() if _hit(entry, text, codes, age_months)]
 
 
+def _excluded(item: dict, codes: list[str]) -> bool:
+    """처방 코드가 문장의 not_for_kcd 앞자리에 걸리는지 (J05로 크룹 신호를 받는 J051 급성 후두개염에는 '가습하고…'를 빼려고)."""
+    return any(c.startswith(p) for c in codes for p in item.get("not_for_kcd", []))
+
+
 def disease_warning_signs(prescription: dict, age_months: int, table: dict | None = None) -> dict[str, list[dict]]:
     """{go_to_er: [item], see_doctor: [item]}. 같은 id는 한 번만 (여러 병이 탈수 문장을 함께 쓴다).
 
@@ -67,10 +73,11 @@ def disease_warning_signs(prescription: dict, age_months: int, table: dict | Non
     table = load_table() if table is None else table
     out: dict[str, list[dict]] = {k: [] for k in KINDS}
     seen: set[str] = set()
+    codes = _codes(prescription)
     for key in diseases_of(prescription, age_months, table):
         for kind in KINDS:
             for item in table["diseases"][key]["warning_signs"].get(kind, []):
-                if item["id"] not in seen:
+                if item["id"] not in seen and not _excluded(item, codes):
                     seen.add(item["id"])
                     out[kind].append(item)
     return out
