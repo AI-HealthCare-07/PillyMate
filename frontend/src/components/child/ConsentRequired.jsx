@@ -1,7 +1,7 @@
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { AppShell, Body, Header } from '../ui/layout.jsx';
-import { Panel } from '../ui/misc.jsx';
+import { Panel, SlowOnly } from '../ui/misc.jsx';
 import { requiredConsents } from '../../data/consents.js';
 import { useRecords } from '../../state/records.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
@@ -45,18 +45,22 @@ export function PrescriptionConsentGate({ prescriptionId, go, back, onTab, child
   const { visitsOf, serverLoaded, serverError } = useRecords();
   const child = childList.find((c) => isConsentBlocked(c)
     && visitsOf(c.id).some((v) => v.status && v.prescriptionId === Number(prescriptionId)));
-  // 새로고침 직후에는 아이·처방을 받은 뒤에 판단해요. 불러오지 못했으면 확인 화면이 스스로 오류를 보여 줘요.
-  const waiting = !childList.length ? status === 'idle' || status === 'loading' : !serverLoaded && !serverError;
+  // 새로고침 직후에는 아이 목록을 받은 뒤에 판단해요. 불러오지 못했으면 확인 화면이 스스로 오류를 보여 줘요.
+  // 동의가 빠진 아이가 있을 때만 어느 아이의 처방인지 기록을 기다려요. 없으면 막을 처방도 없어서 바로 열어요
+  // (예전에는 모든 아이의 처방·가이드·알림을 다 받을 때까지 '불러오고 있어요'만 보였어요).
+  const waiting = !childList.length
+    ? status === 'idle' || status === 'loading'
+    : childList.some(isConsentBlocked) && !serverLoaded && !serverError;
   if (waiting) {
     return (
-      <AppShell tab="upload" onTab={onTab} header={<Header title="처방 확인" onBack={() => back('history')} />}>
-        <Body><p role="status" className="text-15 text-muted">처방을 불러오고 있어요.</p></Body>
+      <AppShell tab="upload" onTab={onTab} header={<Header title="처방 내용 확인" onBack={() => back('history')} />}>
+        <Body><SlowOnly><p role="status" className="text-15 text-muted">처방을 불러오고 있어요.</p></SlowOnly></Body>
       </AppShell>
     );
   }
   if (!child) return children;
   return (
-    <AppShell tab="upload" onTab={onTab} header={<Header title="처방 확인" onBack={() => back('history')} />}>
+    <AppShell tab="upload" onTab={onTab} header={<Header title="처방 내용 확인" onBack={() => back('history')} />}>
       <Body>
         <ConsentRequiredCard child={child} go={go} />
         <p className="text-14 text-muted">읽은 처방은 기록에 남아 있어요. 동의를 마치고 다시 열어 주세요.</p>

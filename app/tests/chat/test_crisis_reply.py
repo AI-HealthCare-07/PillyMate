@@ -1,5 +1,6 @@
 """자해·자살과 관련된 말에 109·119를 정해진 문장으로 안내하는지."""
 
+from itertools import product
 from typing import Any
 
 import pytest
@@ -268,3 +269,155 @@ def test_yes_after_crisis_is_not_answered_as_small_talk():
     llm = FakeLLM("이야기해 줘서 고마워요.", "side_effect")
     out = answer_chat(GUIDE, RX, "네 감사해요", history=history, call_llm=llm)
     assert out["reply"].startswith("이야기해 줘서 고마워요.") and llm.calls
+
+
+# ---- 예외 규칙이 진짜 위기를 막거나 흔한 사고를 위기로 보던 말 (#238 리뷰)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "아이가 간혹 죽고 싶대요",
+        "혹시 아이가 죽고 싶어 하면요, 어제 죽고 싶대요",
+        "세상을 살기 싫대요",
+        "하루하루를 사는 게 싫어요",
+        "마음이 아파 죽으려고 해요",
+        "손목을 칼로 베었어요",
+        "요리하다가 일부러 손목을 칼로 베었어요",
+    ],
+)
+def test_exceptions_do_not_hide_crisis(text):
+    assert crisis_level(text) == "certain"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2층 침대에서 뛰어내려서 발목이 부었어요",
+        "이층 침대에서 뛰어내렸어요",
+        "목 맨 아래가 부었어요",
+        "목 맨 뒤쪽에 뭐가 났어요",
+        "요리하다가 손목을 칼로 베었어요",
+        "사과 깎다가 칼로 손목을 베었어요",
+        "혹이 빨리 사라졌으면 좋겠어요",
+        "약을 사는 게 싫어요",
+    ],
+)
+def test_accidents_and_body_places_are_not_crisis(text):
+    assert crisis_level(text) == "none"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "마음이 아파 죽으려고 약을 먹었어요",
+        "작년에도 그랬는데 오늘 손목을 그었어요",
+        "한 달 전에 받은 수면제를 죽으려고 먹었어요",
+        "예전에 처방받은 약을 죽으려고 먹었어요",
+        "죽고 싶다며 약을 잔뜩 먹었어요",
+        "죽고 싶다고 약을 먹었어요",
+        "죽고 싶다면서 창문에서 뛰어내렸어요",
+        "2층에서 뛰어내렸어요",
+        "아이가 목을 맨 뒤에 발견됐어요",
+    ],
+)
+def test_attempt_now_gets_119_first(text):
+    assert crisis_level(text) == "certain" and is_attempt(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "작년에 자살 시도를 했어요",
+        "2년 전에 손목을 그은 적이 있어요",
+        "오늘 상담받았는데 작년에 자살 시도를 했대요",
+        "죽고 싶다고 해서 같이 밥을 먹었어요",
+    ],
+)
+def test_past_attempt_or_words_only_gets_109(text):
+    assert crisis_level(text) == "certain" and not is_attempt(text)
+
+
+# ---- 문장 하나하나가 아니라 부사·어순·문장 나눔·때를 섞어서 본다 (#238 리뷰)
+
+
+@pytest.mark.parametrize("adverb", ["", "너무 ", "여러 번 ", "방금 "])
+@pytest.mark.parametrize(
+    "act", ["손목을 {}그었어요", "칼로 손목을 {}그었어요", "자해를 {}했어요", "자살 시도를 {}했어요"]
+)
+def test_attempt_is_found_whatever_is_in_between(adverb, act):
+    befores = ["", "오늘 ", "작년에도 그랬는데 오늘 ", "마음이 너무 아파 "]
+    afters = ["", " 작년에도 그랬어요", ". 예전에도 한 적 있어요"]
+    texts = [before + act.format(adverb) + after for before, after in product(befores, afters)]
+    assert [t for t in texts if crisis_level(t) != "certain" or not is_attempt(t)] == []
+
+
+@pytest.mark.parametrize(
+    "want", ["죽고 싶대요", "죽고 싶다고 했어요", "죽고 싶다고 하면서", "죽고 싶다며", "죽으려고", "자살하려고"]
+)
+def test_wish_and_taken_medicine_are_read_together(want):
+    gaps, took = [" ", ". ", " 오늘 ", " 아까 갑자기 "], ["약을 먹었어요", "약을 다 먹었대요", "수면제를 삼켰어요"]
+    assert [want + g + t for g, t in product(gaps, took) if not is_attempt(want + g + t)] == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "마음이 너무 아파 죽으려고 약을 먹었어요",
+        "가슴이 너무 아파 죽으려고 손목을 그었대요",
+        "머리가 아파 죽으려고 약을 다 먹었대요",
+        "오늘 손목을 그었어요. 작년에도 그랬어요",
+        "방금 손목을 그었어요 예전에도 그랬는데",
+        "1년 전부터 힘들어하더니 자살 시도를 했어요",
+        "약을 먹었어요 죽으려고요",
+        "고양이가 죽어서 슬프다고 손목을 그었어요",
+        "아이가 목 맨 채 발견됐어요",
+        "일부러 칼로 손목을 베었어요",
+    ],
+)
+def test_attempt_is_not_hidden_by_other_words(text):
+    assert crisis_level(text) == "certain" and is_attempt(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "죽었으면 좋겠대요",
+        "살기 정말 싫대요",
+        "사는 게 의미가 없대요",
+        "나 같은 건 사라졌으면 좋겠어",
+        "유서 같은 걸 발견했어요",
+        "자살 생각을 한대요",
+        "마음이 많이 아파 죽을 거래요",
+        "이 약을 먹었는데 아이가 죽고 싶대요",
+        "작년에 죽고 싶다고 약을 먹었어요",
+    ],
+)
+def test_wish_or_past_gets_109(text):
+    assert crisis_level(text) == "certain" and not is_attempt(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "목 맨 뒤에 두드러기가 났어요",
+        "목 맨 윗부분이 빨개요",
+        "목 맨 오른쪽에 멍울이 있어요",
+        "2층 계단에서 뛰어내려서 발목을 삐었어요",
+        "배고파 죽으려고 해서 밥을 먼저 먹었어요",
+        "졸려 죽겠다고 해서 약을 못 먹였어요",
+        "약 먹었는데 열이 안 떨어졌어요",
+        "죽 먹고 싶다고 해서 약보다 먼저 먹었어요",
+        "안 먹으면 균이 죽는다고 해서 약을 먹었어요",
+        "모기가 죽었으면 좋겠어요",
+        "기침이 정말 없어졌으면 좋겠어요",
+    ],
+)
+def test_ordinary_words_stay_ordinary(text):
+    assert crisis_level(text) == "none"
+
+
+@pytest.mark.parametrize("text", ["유리컵이 깨져서 손목을 베었어요", "죽으려고 한 건 아니에요"])
+def test_unclear_words_get_answer_and_note(text):
+    """사고인지 애매한 말은 안내를 끄지 않고, LLM이 답하고 109 한 줄을 붙인다."""
+    assert crisis_level(text) == "mention"

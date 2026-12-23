@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import { fetchMedicationInteractions } from '../../api/medicationInteractions.js';
 
-/** 약 → '세토펜현탁액 (소아과)' — 어느 처방의 약인지(집 약이면 '집에서 먹이는 약') 함께 보여요. */
+/** 약 → '세토펜현탁액 (소아과)' — 어느 처방의 약인지(집 약이면 '집에서 쓰는 약') 함께 보여요. */
 const medKey = (m) => (m.source === 'home' ? `h${m.home_medication_id}` : `m${m.medication_id}`);
 
 const medLabel = (m) => {
-  const from = m.source === 'home' ? '집에서 먹이는 약' : m.title || m.hospital_name;
+  const from = m.source === 'home' ? '집에서 쓰는 약' : m.title || m.hospital_name;
   return from ? `${m.name} (${from})` : m.name;
 };
 
@@ -58,10 +58,18 @@ export function MedicationInteractions({ childId, refreshKey }) {
     return () => { cancelled = true; };
   }, [childId, refreshKey]);
 
+  return <InteractionCard result={result} />;
+}
+
+/**
+ * 확인 결과 카드 — 홈과 복약 가이드(집에서 함께 쓰는 약)가 같이 써요.
+ * checking: 아직 다 확인하기 전 결과라 '확인하지 못했어요' 안내를 빼요(부르는 쪽이 확인 중이라고 알려요).
+ */
+export function InteractionCard({ result, checking = false }) {
   if (!result) return null;
   const findings = groupFindings(result.interactions ?? []);
   const unchecked = result.unchecked ?? [];
-  const durMissed = result.dur_checked === false && result.checked_count > 1;
+  const durMissed = !checking && result.dur_checked === false && result.checked_count > 1;
   if (!findings.length && !durMissed && !unchecked.length) return null;
 
   const taboo = findings.some((x) => x.kind === 'dur_taboo');

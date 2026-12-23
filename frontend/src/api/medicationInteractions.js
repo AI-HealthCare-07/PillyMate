@@ -6,7 +6,8 @@
  */
 import { request } from './medicationAlarms.js';
 
-export const fetchMedicationInteractions = (childId) =>
-  request(`/children/${encodeURIComponent(childId)}/medication-interactions`, {
+/** cachedOnly: 식약처 DUR을 기다리지 않고 바로 받아요. DUR 결과가 아직 없으면 dur_checked가 false예요(같은 성분만 확인). */
+export const fetchMedicationInteractions = (childId, { cachedOnly = false } = {}) =>
+  request(`/children/${encodeURIComponent(childId)}/medication-interactions${cachedOnly ? '?dur=cached' : ''}`, {
     fallback: '함께 먹는 약 확인을 불러오지 못했어요.',
   });
