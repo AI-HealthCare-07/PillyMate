@@ -89,6 +89,16 @@ def test_same_family_sentence_shows_once_with_both_ibuprofen_and_dexibuprofen():
     assert texts.count(same) == 1
 
 
+def test_switching_fever_medicine_tips_show_once_with_official_sources():
+    guide = _guide("감기", [_med(1, "세토펜현탁액"), _med(2, "부루펜시럽")])
+    tips = [t for t in guide["with_this_medicine"] if "번갈아" in t["text"] or "계열로 바꾸려면" in t["text"]]
+    texts = [t["text"] for t in tips]
+    assert len(texts) == len(set(texts)) == 3  # 같은 계열 · 번갈아 먹이기 · 다른 계열로 바꿀 때
+    switch = next(t for t in tips if "바꾸려면" in t["text"])
+    assert "의사에게 확인" in switch["text"] and len(switch["medicines"]) == 2
+    assert "https://www.korea.kr/multi/visualNewsView.do?newsId=148957155" in {s["url"] for s in guide["sources"]}
+
+
 @pytest.mark.parametrize(
     ("name", "tip"),
     [("옴니세프세립", "abx.finish"), ("유시락스시럽", "ah.sleepy"), ("휴니즈레보세티리진염산염정", "ah.sleepy")],

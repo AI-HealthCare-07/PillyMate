@@ -58,7 +58,7 @@ def test_old_guide_without_medicine_names_still_groups():
             },
             {
                 "template_item_id": "ibu.same_family",
-                "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
+                "text": "이부프로펜과 덱시부프로펜은 이름은 달라도 같은 계열 해열제예요. 둘을 번갈아 먹이지 마세요.",
             },
             {"template_item_id": "common.storage", "text": "아이 손이 닿지 않는 곳에 두세요."},
             {"template_item_id": "om.course.abx", "text": "질환 템플릿의 약 문장"},
@@ -107,7 +107,9 @@ def test_two_antipyretics_do_not_share_a_header():
     ]
     groups = to_view(generate_guide(CHILD, PRESCRIPTION, meds, call_llm=no_llm))["medTipGroups"]
     fever = [g for g in groups if g["label"] == "해열제"]
-    assert {tuple(g["medicines"]) for g in fever} == {("세토펜현탁액",), ("부루펜시럽",)}
+    both = ("세토펜현탁액", "부루펜시럽")  # 번갈아 먹이기 안내처럼 두 약에 모두 해당하는 문장만 모인다
+    assert {tuple(g["medicines"]) for g in fever} == {("세토펜현탁액",), ("부루펜시럽",), both}
+    assert all("해열제" in t for g in fever if tuple(g["medicines"]) == both for t in g["items"])
     for g in fever:
         if g["medicines"] == ["세토펜현탁액"]:
             assert not any("이부프로펜" in t for t in g["items"])

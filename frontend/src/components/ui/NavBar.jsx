@@ -13,7 +13,7 @@ export const TABS = [
   { key: 'home', label: '홈', icon: House },
   { key: 'history', label: '기록', icon: FileText },
   { key: 'upload', label: '처방 올리기', icon: ScanLine },
-  { key: 'chat', label: '챗봇', icon: MessageCircle },
+  { key: 'chat', label: 'Pilly Chat', icon: MessageCircle },
   { key: 'my', label: 'MY', icon: UserRound },
 ];
 
