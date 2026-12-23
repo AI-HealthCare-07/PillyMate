@@ -1,12 +1,14 @@
 """집에서 쓰는 약의 주의점: 공식 자료 문장만, 횟수·간격 없이, 제형에 맞게."""
 
+import csv
+
 import pytest
 from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.services.guide.generator import load
 from app.services.guide.rx_tips import nums
-from app.services.home_medication_tips import _route, home_medication_tips
+from app.services.home_medication_tips import LIQUID_WORDS, _route, home_medication_tips
 from app.tests.home_medication_apis.test_home_medication_api import login, make_child, make_ready_child, path, send
 
 COLDAEWON, BEPANTHEN = "201702784", "200510975"
@@ -52,6 +54,20 @@ def test_oral_gel_products_keep_oral_tips():
     assert advil.has_ingredient_tips and any("해열제" in t.text for t in advil.tips)
     for name in ("알마겔현탁액", "포타겔현탁액"):
         assert any("계량컵" in t for t in texts(name)), name
+
+
+def test_no_permitted_skin_liquid_gets_drinking_tips():
+    """피부·두피에 쓰는 허가 품목(ATC D)은 이름이 '현탁액'이어도 계량컵·시럽 문장이 나가지 않는다 (#241 검수)."""
+    with open("app/data/drug_permit.csv", encoding="utf-8-sig") as f:
+        rows = [
+            (r["ITEM_NAME"], r["ITEM_SEQ"])
+            for r in csv.DictReader(f)
+            if r["ATC_CODE"].startswith("D") and any(w in r["ITEM_NAME"].split("(")[0] for w in LIQUID_WORDS)
+        ]
+    assert rows  # 락티손에이취씨현탁액, 진크피현탁액, 아치온현탁액
+    for name, seq in [*rows, ("락티손에이취씨현탁액", None)]:
+        found = texts(name, seq)
+        assert not any("계량컵" in t or "시럽" in t or "먹이" in t for t in found), (name, found)
 
 
 @pytest.mark.parametrize(

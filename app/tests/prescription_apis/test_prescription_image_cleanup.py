@@ -11,12 +11,20 @@
 로컬 저장소는 임시 폴더에 실제 파일을 만들어 지워지는지 보고, S3는 가짜 boto3 클라이언트로 delete_object 호출을 본다.
 """
 
+import asyncio
 import os
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import pytest
+from botocore.exceptions import (  # type: ignore[import-untyped]
+    ClientError,
+    ConnectionClosedError,
+    EndpointConnectionError,
+    ReadTimeoutError,
+)
 from httpx import ASGITransport, AsyncClient
 from starlette import status
 
@@ -350,3 +358,42 @@ async def test_lifespan_does_not_start_cleanup_when_interval_is_zero() -> None:
         async with image_module.image_cleanup_lifespan(None):
             pass
     loop.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionClosedError(endpoint_url="https://s3.test"),
+        ReadTimeoutError(endpoint_url="https://s3.test"),
+        EndpointConnectionError(endpoint_url="https://s3.test"),
+        ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2"),
+        RuntimeError("storage down"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+async def test_cleanup_loop_keeps_running_after_listing_error(error: Exception) -> None:
+    """S3 목록 조회가 어떤 오류로 실패해도 정리 루프는 다음 차례에 다시 돈다 (연결이 끊기면 멈추던 문제, #247 리뷰)."""
+    ran_again = asyncio.Event()
+    turns = 0
+
+    async def clean_photos() -> int:
+        nonlocal turns
+        turns += 1
+        if turns == 2:
+            ran_again.set()
+        return 0
+
+    orphans = AsyncMock(side_effect=error)
+    with (
+        patch.object(image_module, "FIRST_CLEANUP_DELAY_SECONDS", 0),
+        patch.object(image_module, "_take_turn", AsyncMock(return_value=True)),
+        patch.object(image_module, "cleanup_prescription_images", clean_photos),
+        patch.object(image_module, "cleanup_orphan_images", orphans),
+    ):
+        loop = asyncio.create_task(image_module._cleanup_loop(0))
+        try:
+            await asyncio.wait_for(ran_again.wait(), timeout=2)
+        finally:
+            loop.cancel()
+            await asyncio.gather(loop, return_exceptions=True)
+    orphans.assert_awaited_once()
