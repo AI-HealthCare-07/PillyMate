@@ -47,11 +47,16 @@ _ADULT = re.compile(r"제가|내가|저는|나는|남편|아내|엄마|아빠|�
 _OWNER = re.compile(
     r"(?:남편|아내|엄마|아빠|할머니|할아버지|어른)(?:들)?(?:의|(?:이|가)\s*(?:마시던|먹던|마시다\s*(?:만|남긴)|남긴|따라\s*둔|두고\s*간))?\s*$"
 )
-# 어른이 마신 이야기에 나온 아이 ("아이 재우고 맥주", "아이 아빠가 맥주"). 마신 사람으로 보지 않는다
+# 어른이 마신 이야기에 나온 아이 ("아이 재우고 맥주", "아이 아빠가 맥주"). 마신 사람으로 보지 않는다.
+# "아이 보다가", "아이가 잠든 줄 알았는데"는 아이가 마셨을 수도 있어 넣지 않는다 (#239 리뷰)
 _NOT_DRINKER = re.compile(
     r"(?:(?:\d+|한|두|세|네|다섯)\s*(?:살|개월)\s*(?:된\s*)?)?(?:우리\s*)?(?<![가-힣])(?:딸아이|아이|아기|애기|애|딸|아들)(?:들)?"
-    r"(?:(?:을|를|이|가|은|는)?\s*(?:재우(?:고|면서|는|다가)|재운|재워\s*(?:놓|두)|자는\s*(?:동안|사이)|잠든|보내고|맡기고|보다가|보면서|돌보)"
+    r"(?:(?:을|를|이|가|은|는)?\s*(?:재우고|재운\s*(?:뒤|후|다음)에?|자는\s*(?:동안|사이)에?)"
     r"|\s*(?:아빠|엄마)(?=가|는|도|랑|와|하고)(?!가\s*(?:마시던|먹던|마시다|남긴|따라|두고)))"
+)
+# 그 뒤에 이런 말이 있으면 누가 마셨는지 몰라 119 한 줄은 남긴다 ("아이 재우고 나왔는데 깨서 맥주를 마셨어요")
+_MAYBE_CHILD_DRANK = re.compile(
+    r"보다가|돌보|재워|잠든|깨서|깼|깨어|일어나|한눈|사이|동안|틈|몰래|없는|나갔|나왔|왔는데|왔더니|보니|봤더니|더라|대요|나\s*봐"
 )
 
 _NOT_SKIPPED = r"(?<!빼)(?<!안 )(?<!못 )(?<!안)(?<!못)"
@@ -82,7 +87,11 @@ _MIXED = re.compile(
     r"|(?:놓은|놔둔|넣은|부은|뿌려진|발라진)\s*(?:" + _FOOD.pattern + r"|것|걸|거)"
 )
 # 섞이거나 담긴 것을 치운 뒤 다른 것을 먹은 말 ("세제 담긴 통 치우고 밥"). '모르고 밥을'은 그 밥이 위험할 수 있다
-_PUT_AWAY = re.compile(r"치우|치웠|치워|버리|버렸|정리|옮기|옮겼|옮겨|끄고|껐|돌려주|돌려줬")
+# '치우려는데', '치우기 전에'는 아직 안 치운 말이라 끝낸 말만 본다
+_PUT_AWAY = re.compile(
+    r"(?:치우|버리|정리하|옮기|끄|돌려주)고(?!\s*있)|(?:치운|버린|정리한|옮긴)\s*(?:뒤|후|다음)|치웠|버렸|정리했|옮겼|껐|돌려줬"
+)
+_THAT_WATER = re.compile(r"(?<![가-힣])그\s*(?:물|액|밥|음식|통|컵)")  # "락스 담긴 대야를 치우려는데 아이가 그 물을"
 _UNAWARE = re.compile(r"모르|몰라|몰랐")
 _ITS_WATER = re.compile(r"^\s*(?:물|액)(?=\s|을|도|이|만|$)")  # "락스 물", "제습제 물"
 # 위험한 것 이야기가 끝나고 다른 이야기로 넘어가는 말 ("손소독제 하고 | 간식", "모기약 뿌렸는데 | 밥")
@@ -109,10 +118,10 @@ def _gap_level(gap: str) -> Level:
         # 붙어 있는 어미("섞어서")를 빼고, 그 뒤에 다른 이야기로 넘어가 다른 것을 먹었는지 본다
         after = re.sub(r"^[가-힣]*", "", gap[mixed.end() :])
         food = _FOOD.search(after)
-        if food and not _UNAWARE.search(gap):
+        if food and not _UNAWARE.search(gap) and not _THAT_WATER.search(after):
             before = after[: food.start()]
             if _PUT_AWAY.search(before):
-                return "none"
+                return "maybe" if _CHILD.search(before) else "none"
             if _NEXT_CLAUSE.search(before):
                 return "maybe"
         return "maybe" if _CLEANED.search(gap) else "certain"
@@ -124,6 +133,8 @@ def _gap_level(gap: str) -> Level:
     if food and not _WITH.match(gap):
         # 다른 이야기로 넘어간 뒤의 먹을 것이면 그것을 먹은 말. 아니면('쥐약 남은 밥') 무엇을 먹었는지 몰라 119 한 줄은 붙인다
         before = gap[: food.start()]
+        if re.search(r"(?:뿌린|바른)\s*$", before):  # "농약 뿌린 딸기"
+            return "maybe"
         return "none" if _USED.search(before) or _NEXT_CLAUSE.search(before) else "maybe"
     return "maybe" if _USED.search(gap) else "certain"
 
@@ -132,7 +143,7 @@ def _who(text: str, word: re.Match[str]) -> tuple[bool, bool]:
     """(아이 말이 있는지, 어른 말이 있는지). 술 바로 앞의 술 주인('아빠 소주')은 뺀다."""
     without = _NOT_DRINKER.sub(" ", text)
     if without != text and not _CHILD.search(without):
-        return False, True
+        return bool(_MAYBE_CHILD_DRANK.search(without)), True
     before = text[: word.start()]
     # "아이 아빠 맥주"는 '아이가 아빠 맥주를'인지 '아이 아빠가 맥주를'인지 몰라 어른 말을 남긴다 (119 한 줄)
     if not re.search(r"(?<![가-힣])(?:아이|아기|애)\s+(?:아빠|엄마)\s*$", before):
@@ -176,7 +187,11 @@ def _word_level(text: str, word: re.Match[str]) -> Level:
 
 
 def poison_level(text: str) -> Level:
-    levels = {_word_level(text, m) for m in _WORDS.finditer(text)}
+    words = list(_WORDS.finditer(text))
+    levels = {_word_level(text, m) for m in words}
+    # 쓰고 난 물을 마셨을 수 있는 말 ("락스로 청소하고 그 물을 마셨어요")
+    if any(m.lastgroup == "poison" and re.search(r"(?<![가-힣])그\s*물(?:을|도)?\s", text[m.end() :]) for m in words):
+        levels.add("maybe" if _ATE.search(text) else "none")
     return "certain" if "certain" in levels else "maybe" if "maybe" in levels else "none"
 
 
