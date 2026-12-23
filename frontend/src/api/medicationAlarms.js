@@ -13,7 +13,7 @@ export class AlarmApiError extends Error {
   }
 }
 
-export async function request(path, { method = 'GET', body, fallback = '알림 설정을 불러오지 못했어요.' } = {}) {
+export async function request(path, { method = 'GET', body, timeoutMs, fallback = '알림 설정을 불러오지 못했어요.' } = {}) {
   const token = sessionStorage.getItem('access_token');
   let response;
   try {
@@ -21,6 +21,7 @@ export async function request(path, { method = 'GET', body, fallback = '알림 �
       method,
       headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body ? JSON.stringify(body) : undefined,
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     });
   } catch {
     throw new AlarmApiError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');

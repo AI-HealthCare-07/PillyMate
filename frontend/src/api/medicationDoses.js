@@ -6,10 +6,13 @@
  */
 import { request } from './medicationAlarms.js';
 
+/** 응답을 기다리는 최대 시간. 끝없이 기다리면 5초 조회가 멈추고, 저장 중 잠금이 풀리지 않아 취소도 못 눌러요. */
+const TIMEOUT_MS = 10_000;
+
 /** 아이의 복약 체크 기록 전체 */
 export const fetchChildDoses = (childId) =>
-  request(`/children/${encodeURIComponent(childId)}/doses`, { fallback: '복약 기록을 불러오지 못했어요.' });
+  request(`/children/${encodeURIComponent(childId)}/doses`, { timeoutMs: TIMEOUT_MS, fallback: '복약 기록을 불러오지 못했어요.' });
 
 /** 그날 먹인 약 체크·취소 저장 */
 export const saveDoses = (prescriptionId, body) =>
-  request(`/prescriptions/${encodeURIComponent(prescriptionId)}/doses`, { method: 'PUT', body, fallback: '복약 체크를 저장하지 못했어요.' });
+  request(`/prescriptions/${encodeURIComponent(prescriptionId)}/doses`, { method: 'PUT', body, timeoutMs: TIMEOUT_MS, fallback: '복약 체크를 저장하지 못했어요.' });
