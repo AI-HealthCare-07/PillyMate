@@ -4,6 +4,8 @@
 - 여러 문서의 합계 상한(MAX_TOTAL)이 뒤 문서의 진료 문장을 잘랐다.
 - 기본 가이드면 원문이 보여도 hasGuide가 늘 False였다.
 - '정확한 근거 없이 제한하면 …'(함부로 하지 말라는 주의)을 근거가 불확실한 돌봄으로 보고 숨겼다.
+- '병의원을 방문'·'병·의원을 방문'·'의료진의 도움'·'병원 방문이 꼭 필요'·'치과를 방문해야'를 진료 문장으로 보지 못했다
+  (화상·열린 상처·사마귀·치아외상).
 """
 
 from itertools import permutations
@@ -16,6 +18,7 @@ from app.services.guide.kdca_home_care import (
     MAX_TOTAL,
     RESERVED,
     _template_from_docs,
+    category_of,
     doc_items,
     kdca_home_care_template,
     load_prefetched,
@@ -196,3 +199,55 @@ def test_croup_cold_air_stays_hidden_but_danger_and_see_doctor_stay():
     shown = view["life"] + view["lifeSafety"]
     assert not [t for t in shown if "찬 공기" in t or "차가운 공기" in t]
     assert any(BREATH in t for t in build_life_safety(view["detail"])) and view["danger"]
+
+
+# ---- 5. '병의원'·'병·의원'·'의료진의 도움'·'병원 방문이 꼭 필요'·'치과를 방문해야'도 진료 문장
+
+BURN = "2도 이상의 화상이 발생한 경우 전문적인 치료가 필요하므로 가까운 병의원을 방문해야 합니다."
+WOUND = "만약 감염이 의심되거나, 상처가 깊다면 반드시 빠르게 의료진의 도움을 받는 것이 가장 안전한 방법입니다."
+WART = "사마귀는 초기에 발견해 치료하면 비교적 쉽게 제거되므로, 의심되는 병변이 있을 때는 즉시 가까운 병·의원을 방문해야 합니다."
+
+BLEEDING = "상처가 깊거나, 감염이 의심되거나, 출혈이 멈추지 않을 경우 병원 방문이 꼭 필요합니다."
+TOOTH = "치아가 완전히 빠진 경우에는 치아 뿌리가 마르지 않도록 우유, 타액, 식염수 등 보관용액에 넣어 신속히 치과를 방문해야 합니다."
+
+
+@pytest.mark.parametrize("picks", [lambda c: c[:10], lambda c: []], ids=["first10", "none"])
+@pytest.mark.parametrize(
+    "code, sentence, already",
+    [
+        ("T23", BURN, "전기 화상은"),
+        ("S91", WOUND, "자상: 깊이 찔린 경우"),
+        ("S81", WOUND, "자상: 깊이 찔린 경우"),
+        ("B07", WART, None),
+        ("S91", BLEEDING, "자상: 깊이 찔린 경우"),
+        ("S81", BLEEDING, "자상: 깊이 찔린 경우"),
+    ],
+)
+def test_clinic_and_medical_staff_sentences_are_see_doctor(code, sentence, already, picks):
+    """LLM이 무엇을 고르든 '진료가 필요할 때'에 나오고, 생활 안내에는 겹쳐 나오지 않으며, 원래 있던 진료 문장도 남는다."""
+    view, ctx = chat_of({**UNKNOWN, "diagnosis_extracted": code}, answer(picks))
+    assert sentence in view["lifeSafety"] and sentence not in view["life"]
+    assert sentence in ctx["home_care"]
+    assert already is None or any(t.startswith(already) for t in view["lifeSafety"])
+
+
+def test_knocked_out_tooth_sentence_is_see_doctor_in_the_document():
+    """치아외상은 팀 검토 템플릿(dental_trauma)을 써서 화면에는 이 원문이 나오지 않는다. 문서를 쓸 때의 분류만 본다."""
+    tpl = kdca_home_care_template({**UNKNOWN, "diagnosis_extracted": "S032"}, 60)
+    assert [s["key"] for s in tpl["sections"] for i in s["items"] if i["text"] == TOOTH] == ["see_doctor"]
+    checkup = [s["key"] for s in tpl["sections"] for i in s["items"] if "주기적으로 치과를 방문" in i["text"]]
+    assert "see_doctor" not in checkup
+
+
+@pytest.mark.parametrize(
+    "sentence, expected",
+    [
+        ("다만 응급 상황에서 체온이 매우 높아 위험한 경우에는 의료진의 지시에 따라 시도할 수 있습니다.", "hospital"),
+        ("충치를 예방하고 효과적으로 관리하려면 정기적인 치과 방문이 중요합니다.", "home"),
+        ("충치 위험이 높은 경우에는 더 자주 치과를 방문하는 것이 좋습니다.", "home"),
+        ("일부 면포는 의료진이 적절한 기구를 이용하여 제거할 수 있습니다.", "home"),
+        ("충혈, 분비물, 통증 등이 있을 경우에는 다중이용시설 방문을 자제하는 것이 좋습니다.", "home"),
+    ],
+)
+def test_other_medical_staff_and_visit_words_keep_their_category(sentence, expected):
+    assert category_of(sentence, "home") == expected
