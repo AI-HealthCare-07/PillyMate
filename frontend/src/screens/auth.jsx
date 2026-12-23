@@ -468,6 +468,34 @@ export function LoginScreen({ go }) {
     }
   }
 
+  async function handleDemoLogin() {
+    if (loading) return;
+    setError('');
+    setMessage('');
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/demo-login`, { method: 'POST', credentials: 'include' });
+      const data = await response.json().catch(() => null);
+      if (!data) throw new Error('서버 응답을 확인할 수 없습니다.');
+      if (!response.ok) {
+        throw new Error(typeof data.detail === 'string' ? data.detail : '데모 로그인에 실패했어요.');
+      }
+      if (!data.access_token) throw new Error('로그인 토큰을 받지 못했습니다.');
+
+      sessionStorage.setItem(TOKEN_KEY, data.access_token);
+      clearPrescriptionDraft();
+      // 공용 데모 계정이 다른 사람의 초대를 받지 않도록 항상 홈으로 가요.
+      window.location.replace('/home');
+    } catch (err) {
+      setError(err instanceof TypeError
+        ? '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.'
+        : err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   // 6. 모바일 / 데스크톱 버튼
   function renderButtons() {
     return (
@@ -544,6 +572,12 @@ export function LoginScreen({ go }) {
             onClick={changeMode}
           >
             처음이에요, 가입할게요
+          </Button>
+        )}
+
+        {!isSignup && !kakaoMode && (import.meta.env.DEV || import.meta.env.VITE_DEMO_LOGIN === 'true') && (
+          <Button type="button" variant="secondary" className="w-full" disabled={loading} onClick={handleDemoLogin}>
+            데모로 둘러보기
           </Button>
         )}
       </>

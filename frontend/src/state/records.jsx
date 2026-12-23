@@ -300,7 +300,9 @@ function useServerPrescriptionRecords() {
   const detailCache = useRef(new Map());
   const guideCache = useRef(new Map());
   const childIds = childList.map((c) => c.id).join(',');
-  const watching = RECORD_PATHS.includes(pathname);
+  const onRecordPage = RECORD_PATHS.includes(pathname);
+  // 종 알림은 모든 화면에 있어서, 아직 한 번도 못 받았으면 어느 화면이든 불러와요. 실패하면 화면을 옮길 때 다시 해 봐요.
+  const watching = onRecordPage || !records.loaded;
 
   useEffect(() => {
     if (!hasLoginToken() || !childIds) {
@@ -395,13 +397,13 @@ function useServerPrescriptionRecords() {
   const reload = useCallback(() => setReloadKey((n) => n + 1), []);
   // 기록 화면을 보다가 다른 탭에 다녀오면(다른 탭에서 체크·삭제했을 수 있어요) 다시 받아요.
   useEffect(() => {
-    if (!watching) return undefined;
+    if (!onRecordPage) return undefined;
     const onVisible = () => {
       if (document.visibilityState === 'visible') reload();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [watching, reload]);
+  }, [onRecordPage, reload]);
   const applySavedDoses = useCallback((doses, items, saved) => {
     setRecords((prev) => {
       const next = { ...prev.doses };
