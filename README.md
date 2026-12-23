@@ -118,6 +118,19 @@ uv run python -m ai_worker.main
 docker compose up -d --build ai-worker
 ```
 
+#### 데모로 둘러보기 (개발용)
+
+서버에 `DEMO_LOGIN_ENABLED=true`를 설정하고 Docker Compose로 서비스를 띄운 뒤 아래 순서로 실행하세요.
+
+**주의** 두 번째 명령은 데모 보호자가 등록한 아이와 관련 기록, 처방전 사진을 모두 지우고 예시 아이와 처방을 다시 만듭니다. `ENV=prod`에서는 실행할 수 없습니다.
+
+```bash
+docker compose exec fastapi uv run python -m app.scripts.seed_guardians
+docker compose exec fastapi uv run python -m app.scripts.seed_demo_data
+```
+
+개발 서버에서는 로그인 화면에 **데모로 둘러보기** 버튼이 보입니다. 운영 빌드에서는 기본으로 숨기며, `VITE_DEMO_LOGIN=true`로 빌드할 때만 보입니다.
+
 ### 2. EC2 배포 환경 (Production)
 
 제공된 쉘 스크립트를 사용하여 AWS EC2 환경에 이미지를 빌드, 푸시 및 배포할 수 있습니다.
