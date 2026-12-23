@@ -28,6 +28,7 @@ from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
+from app.services.chat.visit import with_visit_notes
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
 # (시스템 블록 [규칙, 처방 정보], 대화 메시지) → tool 입력
@@ -150,7 +151,10 @@ MAYBE_EMERGENCY_PATTERNS = [
     r"(빨갛|빨개|붉|발진|가려|오돌|부어|부었|붓|두드러기)",
     r"목\s*(이|가)?\s*(막혀|막히|막힌)|목소리\s*(가)?\s*(안\s*나|이상|변했)",
     # 높은 열 (39도 이상, 고열). 열만으로 응급은 아니지만 응급 신호를 함께 안내한다
-    r"(39|4[0-3])(\.\d)?\s*(도|℃)|고열",
+    r"(39|4[0-3])(\.\d+)?\s*(도|℃|°)|고열",
+    # 단위 없이 말한 열 ("체온이 39.5예요"). 뒤에 분·mL·kg 등이 오면 열이 아니다
+    r"(열|체온)\s*(이|은|는|가|도)?\s*((지금|아직|계속|갑자기|벌써|거의|또)\s*)?(39|4[0-3])(\.\d+)?"
+    r"(?![\d.]|\s*(분|개|번|일|시간|초|주|살|kg|킬로|ml|mL|cc|mg|%))",
     *OVERDOSE_MAYBE_PATTERNS,
 ]
 
@@ -750,3 +754,7 @@ def answer_chat(
     if sources:  # 원문을 인용했을 때만 (ChatResponse 기본값은 빈 목록)
         result["sources"] = sources
     return result
+
+
+# 생후 3개월 미만의 열, 변·소변 신호는 LLM이 빠뜨려도 진료 안내를 보장한다 (visit.py)
+answer_chat = with_visit_notes(answer_chat)

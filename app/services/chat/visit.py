@@ -1,0 +1,164 @@
+"""진료가 꼭 필요한 신호를 보호자가 말하면, LLM이 빠뜨려도 진료 안내가 답에 남게 한다. DB·LLM 없이 도는 순수 함수.
+
+- 생후 3개월 미만 아기의 38도 이상 열 → LLM 없이 정해진 안내 (바로 응급실)
+- 변에 피가 섞임·검은 변, 소변이 크게 줄음 → LLM 답 뒤에 진료 안내 한 줄
+
+근거: 질병관리청 국가건강정보포털 '소아 발열 대처법'(cntnts_sn=6951: 생후 3개월 미만 38℃ 이상은 컨디션과 무관하게 즉시
+응급실, 소변량이 현저히 줄면 탈수일 수 있어 진료), '대변 이상'(5722: 혈변은 빠른 진료, 검고 양이 많으면 장 안 출혈 가능성).
+숨·경련·의식 같은 응급 표현은 bot.EMERGENCY_PATTERNS가 먼저 본다 ('혈변', '검은 변'이라는 낱말도 거기서 바로 응급).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from functools import wraps
+from typing import Any
+
+from app.dtos.chat import ChatTurn
+
+YOUNG_INFANT_MONTHS = 3
+YOUNG_INFANT_FEVER_REPLY = (
+    "생후 3개월 미만 아기가 38도 이상 열이 나면 지금 괜찮아 보여도 바로 응급실에서 진료를 받아야 해요. "
+    "아이가 숨쉬기 힘들어하거나, 축 늘어지거나, 경련을 하면 지금 바로 119에 전화하세요. "
+    "챗봇은 응급 상황을 판단할 수 없어요."
+)
+YOUNG_INFANT_FEVER_REMINDER = "앞에서 안내한 대로 지금 바로 응급실에서 진료를 받아 주세요."
+STOOL_NOTE = (
+    "변에 피가 섞이거나 변이 검으면 진료를 받아야 해요. "
+    "피가 많이 나오거나 아이가 축 처지면 바로 119에 전화하거나 가까운 응급실로 가세요."
+)
+URINE_NOTE = (
+    "소변이 눈에 띄게 줄면 탈수일 수 있어 진료를 받아야 해요. "
+    "아이가 축 처지거나 깨워도 반응이 약하면 바로 119에 전화하거나 가까운 응급실로 가세요."
+)
+LLM_FAILED_PREFIX = "지금은 답변을 만들지 못했어요."
+
+# ---- 생후 3개월 미만의 열
+_FEVER_WORD = re.compile(r"열(?!탕|심|어|흘|매|쇠)|체온|뜨거|뜨끈")
+_TEMP_38 = re.compile(r"(?<![\d.])(3[89]|4[0-3])(\.\d+)?\s*(도|℃|°)|고열")
+_FEVER_VALUE = re.compile(
+    r"(?:열|체온)\s*(?:이|은|는|가)?\s*(3[89]|4[0-3])(\.\d+)?(?![\d.]|\s*(?:분|개|번|일|시간|초|kg|ml|cc|%))"
+)
+_NO_FEVER = re.compile(
+    r"(도|℃|°C?)\s*(이상)?\s*(은|는|까지는|도)?\s*(아니|안\s*(넘|돼|되)|넘지\s*않)|열\s*(은|는|이)?\s*(없|안\s*나)"
+)
+_AGE = re.compile(
+    r"(?P<born>생후\s*)?(?P<n>\d+|한|두|세|네)\s*(?P<unit>개월|달|주|일)"
+    r"(?!\s*(?:전|동안|째|간|치|분|뒤|후|내내|이상|마다|에\s*한|연속|넘게))"
+)
+_KOREAN = {"한": 1, "두": 2, "세": 3, "네": 4}
+_DAYS = {"개월": 30.4, "달": 30.4, "주": 7, "일": 1}
+_OLDER = re.compile(r"\d+\s*(?:살|세(?!트))|(?:첫째|큰\s*애|큰\s*아이|언니|오빠|누나|형)(?:가|이|는)")
+
+
+def _said_days(text: str) -> float | None:
+    """질문에 적힌 아기 나이(일). '2개월 전', '3일째'는 나이가 아니다. '주'·'일'은 '생후'가 있을 때만 나이로 본다."""
+    if re.search(r"신생아|갓난", text):
+        return 0
+    for m in _AGE.finditer(text):
+        if m["born"] or (m["unit"] == "개월" and "임신" not in text[: m.start()]):
+            return (_KOREAN.get(m["n"]) or int(m["n"])) * _DAYS[m["unit"]]
+    return None
+
+
+def is_young_infant_fever(text: str, months: int | None = None) -> bool:
+    """생후 3개월 미만 아기의 38도 이상 열인지. 질문에 나이가 없으면 등록된 아이의 오늘 나이(months)로 본다."""
+    if not _FEVER_WORD.search(text) or _NO_FEVER.search(text):
+        return False
+    if not (_TEMP_38.search(text) or _FEVER_VALUE.search(text)):
+        return False
+    said = _said_days(text)
+    if said is not None:
+        return said < YOUNG_INFANT_MONTHS * _DAYS["개월"]
+    return months is not None and months < YOUNG_INFANT_MONTHS and not _OLDER.search(text)
+
+
+# ---- 변·소변
+_STOOL_WORD = r"(?<![가-힣])(?:대변|변(?!비약)|똥|응가|설사|기저귀)"
+_STOOL_PATTERNS = [
+    _STOOL_WORD + r"[^.?!\n]{0,12}?(?<![가-힣])(?:피(?!부|곤|해|검)|핏)",
+    r"(?<![가-힣])(?:피|핏물|핏덩이)(?:가|이)?\s*(?:섞인|섞여\s*나온|묻은|나오는|보이는|같은)?\s*(?:대변|변(?![가-힣]*기)|똥|응가|설사)",
+    _STOOL_WORD + r"(?:\s*색\S{0,2}|이|가|은|는|도)?\s*(?:(?:너무|좀|약간|계속|엄청|아주|자꾸)\s*)?"
+    r"(?:까매|까맣|까만|까맸|검은|검정|검어|검게|거매|시커|새까|짜장)",
+    r"(?:까만|검은|새까만|시커먼|검정|짜장)\s*색?\s*(?:같은\s*)?(?:대변|변(?![가-힣]*기)|똥|응가|설사)",
+]
+_URINE_PATTERNS = [
+    r"(?<![가-힣])(?:소변|오줌)(?:을|를|이|도|은|는|량이|양이)?\s*(?P<gap>[^.?!\n]{0,14}?)"
+    r"(?:(?:안|못)\s*(?:봐|봤|보|나와|나왔|나오|눠|눴|누|싸|쌌)|(?:보지|나오지|누지|싸지)\s*(?:않|못)"
+    r"|한\s*번도\s*(?:안|못|없)|거의\s*(?:안|없)|줄었|줄어|적어(?:요|졌)|적게)",
+    r"기저귀(?:가|를|도|는)?\s*(?P<gap>[^.?!\n]{0,14}?)(?:안\s*(?:젖|적)|젖지\s*않|말라\s*있)",
+]
+# 소변 검사·소변 볼 때 아픔·밤 기저귀 떼기처럼 양이 준 것이 아닌 이야기
+_URINE_OTHER = re.compile(r"검사|때|아프|가리|냄새|색|밤에(?!도)|이불|참")
+# 뒤에 오는 부정("변에 피는 없어요")과 '약 먹으면 변이 까매지나요' 같은 일반 질문
+_DENIED = re.compile(r"^[가-힣]{0,2}\s*(?:없|안\s*(?:섞|나|보|묻)|아니|섞이지\s*않|나오지\s*않|보이지\s*않)")
+_IF_BEFORE = re.compile(r"(?:먹|먹이|드시|바르)(?:면|으면)\s*$")
+
+
+def visit_note(text: str) -> str | None:
+    """변·소변이 진료가 필요한 신호면 답 뒤에 붙일 한 줄, 아니면 None."""
+    for p in _STOOL_PATTERNS:
+        for m in re.finditer(p, text):
+            if not _DENIED.search(text[m.end() :]) and not _IF_BEFORE.search(text[: m.start()]):
+                return STOOL_NOTE
+    for p in _URINE_PATTERNS:
+        for m in re.finditer(p, text):
+            if not _URINE_OTHER.search(m["gap"]):
+                return URINE_NOTE
+    return None
+
+
+# ---- answer_chat에 붙이기
+class _ReachedLLMError(Exception):
+    """정해진 답이 없어 LLM을 부르려는 순간 (생후 3개월 미만의 열은 여기서 멈추고 정해진 안내를 준다)."""
+
+
+def _stop_at_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
+    raise _ReachedLLMError
+
+
+# 진료가 필요한 신호에 "괜찮아요"라고 한 답은 버리고 진료 안내만 보낸다
+_REASSURANCE = re.compile(
+    r"괜찮(?:아요|습니다|을\s*거|을\s*것)|걱정\s*(?:하지|마|안\s*하)|안심|문제\s*없|지켜봐도\s*돼"
+)
+
+
+def with_visit_notes(answer: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    """answer_chat을 감싸 진료 안내를 보장한다. 숨·경련 같은 더 급한 정해진 안내가 있으면 그것을 먼저 쓴다."""
+
+    @wraps(answer)
+    def wrapped(
+        guide_content: dict[str, Any],
+        prescription: dict[str, Any],
+        question: str,
+        history: list[ChatTurn] | None = None,
+        call_llm: Any = None,
+        current_child: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        args = (guide_content, prescription, question, history)
+        last_bot = next((t.text for t in reversed(history or []) if t.role == "assistant"), "")
+        if is_young_infant_fever(question, (current_child or {}).get("months_today")):
+            try:
+                return answer(*args, _stop_at_llm, current_child, **{**kwargs, "passages": None})
+            except _ReachedLLMError:
+                told = YOUNG_INFANT_FEVER_REPLY in last_bot
+                reply = YOUNG_INFANT_FEVER_REMINDER if told else YOUNG_INFANT_FEVER_REPLY
+                return {"reply": reply, "category": "emergency", "needs_professional": True}
+        note = visit_note(question)
+        if not note:
+            return answer(*args, call_llm, current_child, **kwargs)
+        try:
+            result = answer(*args, call_llm, current_child, **kwargs)
+        except ValueError:  # LLM 실패 (LLMCallError 포함)
+            return {"reply": f"{LLM_FAILED_PREFIX} {note}", "category": "emergency", "needs_professional": True}
+        if result["category"] == "emergency" and "119" in result["reply"]:
+            return result  # 이미 119·응급실을 안내한 답
+        if _REASSURANCE.search(result["reply"]):
+            return {"reply": note, "category": result["category"], "needs_professional": True}
+        if note not in last_bot:
+            result["reply"] = f"{result['reply']}\n\n{note}"
+        return {**result, "needs_professional": True}
+
+    return wrapped

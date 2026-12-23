@@ -174,6 +174,8 @@ class ChatService:
             {"birth_date": child.birth_date.isoformat(), "weight_kg": child.weight_kg, "allergies": child.allergies},
             on=p.prescription_date,
         )
+        # 생후 3개월 미만의 열은 처방일이 아니라 오늘 나이로 본다 (visit.py). LLM에는 넘기지 않는다
+        current_child["months_today"] = age_months_on(child.birth_date, kst_today())
         past_prescriptions = await self.get_previous_prescription_context(p, guardian_id)
         home_rows = await active_home_medications(child.id, kst_today())
         home_medications = await home_medication_context(child, home_rows)
