@@ -93,7 +93,8 @@ DOSAGE_FORM_PATTERNS = (
     # '내복액'은 먹는 물약. '~액'으로만 끝나는 이름(세노바액·씨잘액)은 짐작하지 않고 None으로 둔다
     # (심평원 공식 제형이 내복 액제인 품목만 official_dosage_form이 SYRUP으로 정한다).
     ("SYRUP", re.compile(r"시[럽럼]|현탁|내용액|내복액")),
-    ("POWDER", re.compile(r"\d산$|산$|세립|과립|가루|산제")),
+    # 약봉투 분류 '제산제'는 제형이 아니라 위산을 줄이는 약이라는 뜻이다
+    ("POWDER", re.compile(r"\d산$|산$|세립|과립|가루|(?<!제)산제")),
     ("TABLET", re.compile(r"정(?:제|\d|$)")),
 )
 # 위 제형에 없지만 몸에 바르거나 뿌리거나 들이마시는 약 → dosage_form ETC, route EXTERNAL.
@@ -101,6 +102,15 @@ DOSAGE_FORM_PATTERNS = (
 EXTERNAL_ETC_PATTERN = re.compile(
     r"스프레이|분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|점비|점이|이용액|귀약|외용|패[치취]|로션|겔|가글"
 )
+# 먹는 겔 상표. '포타겔'·'알마겔'처럼 '현탁액'·'정' 없이 짧게 적혀도 바르는 약이 아니다.
+# 식약처 허가정보에서 이름에 '겔'이 들고 현탁액·정·액·캡슐로 허가된 먹는 약이다. 바르는 '유트리겔'(티로트리신)은 뺀다.
+# 화면(frontend/src/api/prescriptionConfirm.js ORAL_GEL_NAME)과 같은 목록이라 한쪽을 고치면 다른 쪽도 고친다.
+ORAL_GEL_NAME = re.compile(
+    r"갈마겔|겔포스|더브루겔|마로겔|사포겔|신일겔|알리겔|알마겔|알미탄겔|윌로겔|노이겔|크로피겔|(?<!유)트리겔"
+    r"|파티겔|포리겔|포타겔|프리겔|피도겔|헤파겔"
+)
+# 짧게 적힌 먹는 겔은 이름으로 현탁액인지 정제인지 몰라 단위로 정한다. '포'는 현탁액 1포(포타겔)일 수 있어 정하지 않는다.
+ORAL_GEL_FORM_BY_UNIT = {"mL": "SYRUP", "정": "TABLET", "캡슐": "CAPSULE"}
 # '패취'는 오타가 아니라 허가 제품명 표기다 (호쿠테롤패취·레스날린패취 등 툴로부테롤 패치 47품목이 모두 '패취').
 
 # 흡입·분무 약. 약 이름에 이 낱말이 있으면 '현탁'·'캡슐' 같은 제형 낱말보다 먼저 ETC로 본다.
@@ -201,6 +211,20 @@ def match_dosage_form(text):
     return None
 
 
+def is_oral_gel_name(name):
+    """'포타겔'·'알마겔'처럼 먹는 겔 상표인지. 상표를 뺀 나머지에 바르거나 뿌리는 말이 있으면 아니다."""
+    main_name = display_drug_name(name) or ""
+    rest = ORAL_GEL_NAME.sub("", main_name)
+    return rest != main_name and not EXTERNAL_ETC_PATTERN.search(rest)
+
+
+def oral_gel_dosage_form(name, raw_unit=None):
+    """짧게 적힌 먹는 겔의 제형을 단위로 정한다. 먹는 겔이 아니거나 단위로 알 수 없으면 None."""
+    if not is_oral_gel_name(name):
+        return None
+    return ORAL_GEL_FORM_BY_UNIT.get(unit_and_source_of(raw_unit, name, None)[0])
+
+
 def infer_dosage_form(name, *hints):
     """약 이름을 먼저 보고, 모르겠으면 분류·성상 같은 보조 글자를 본다. 알 수 없으면 None.
 
@@ -209,18 +233,19 @@ def infer_dosage_form(name, *hints):
     """
     # '[급여]타이레놀시럽'·'(급여)타이레놀시럽'처럼 괄호로 시작하는 이름은 잘라 낸 뒤 남는 글자가 없으니 원래 이름으로 본다
     main_name = display_drug_name(name)
+    oral_gel = is_oral_gel_name(name)
     if main_name:
         if INHALED_OR_SPRAYED_PATTERN.search(main_name):
             return "ETC"
         form = match_dosage_form(main_name)
         if form:
             return form
-        if EXTERNAL_ETC_PATTERN.search(main_name):
+        if not oral_gel and EXTERNAL_ETC_PATTERN.search(main_name):
             return "ETC"
     for hint in hints:
         if not hint:
             continue
-        if EXTERNAL_ETC_PATTERN.search(hint):
+        if not oral_gel and EXTERNAL_ETC_PATTERN.search(hint):
             return "ETC"
         form = match_dosage_form(hint)
         if form:
@@ -244,7 +269,7 @@ def official_dosage_form(name, insurance_code=None):
 
 
 def infer_route(dosage_form, *texts):
-    """제형으로 복용 경로를 정한다. ETC는 글자로 판단하고, 알 수 없으면 None."""
+    """제형으로 복용 경로를 정한다. ETC는 글자로 판단하고, 알 수 없으면 None. texts의 첫 글자는 약 이름이다."""
     if dosage_form in ORAL_FORMS:
         return ORAL
     if dosage_form in EXTERNAL_FORMS:
@@ -254,6 +279,8 @@ def infer_route(dosage_form, *texts):
             return EXTERNAL
         if any(text and "내복" in text for text in texts):
             return ORAL
+    if dosage_form is None and texts and is_oral_gel_name(texts[0]):
+        return ORAL
     return None
 
 
@@ -506,11 +533,15 @@ def format_prescription_medication(drug):
     usage = clean_usage(drug.get("용법"))
     insurance_code = drug.get("코드")
     form_name = name_with_corrected_spelling(name, insurance_code)
-    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name, insurance_code)
+    dosage_form = (
+        infer_dosage_form(form_name)
+        or official_dosage_form(form_name, insurance_code)
+        or oral_gel_dosage_form(form_name, drug.get("단위"))
+    )
     # 이름으로 못 정했는데 용법에 '가글·흡입·바르기' 같은 말이 있으면 바르거나 뿌리는 약(ETC)으로 본다.
     # 예: '헥사메딘액0.12%' + '양치 후 30초 가글 후 뱉음' → ETC, 경로는 아래 infer_route가 용법을 보고 EXTERNAL.
     # 용법 전체로 제형을 찾으면 '1정' 같은 글자가 정제로 잘못 잡히므로 외용 표현만 본다.
-    if dosage_form is None and usage and EXTERNAL_ETC_PATTERN.search(usage):
+    if dosage_form is None and not is_oral_gel_name(form_name) and usage and EXTERNAL_ETC_PATTERN.search(usage):
         dosage_form = "ETC"
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
     unit_and_source = unit_and_source_of(drug.get("단위"), form_name, dosage_form)
@@ -587,7 +618,11 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
     name = drug.get("명칭")
     category, looks = drug.get("분류"), drug.get("성상")
     form_name = name_with_corrected_spelling(name)
-    dosage_form = infer_dosage_form(form_name, category, looks) or official_dosage_form(form_name)
+    dosage_form = (
+        infer_dosage_form(form_name, category, looks)
+        or official_dosage_form(form_name)
+        or oral_gel_dosage_form(form_name, drug.get("단위"))
+    )
     route = infer_route(dosage_form, form_name, category, looks)
     amount = drug.get("1회용량")
     as_needed = bool(drug.get("필요시"))
@@ -685,7 +720,7 @@ def format_bag_receipt_medication(drug):
     """
     name = drug.get("명칭")
     form_name = name_with_corrected_spelling(name)
-    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name)
+    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name) or oral_gel_dosage_form(form_name)
     confidence = drug.get("신뢰도")
     confidence = RECEIPT_TABLE_CONFIDENCE if confidence is None else min(confidence, RECEIPT_TABLE_CONFIDENCE)
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}

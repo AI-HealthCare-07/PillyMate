@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 478건을 분야별로 분리했다. 파일명 날짜는 관련 PR의 Git 기록을 기준으로 한다.
+개별 사례 483건을 분야별로 분리했다. 파일명 날짜는 관련 PR의 Git 기록을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -74,6 +74,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [약 표 머리글이 다른 처방전이 계속 '다시 찍기'로 나옴](troubleshooting/ocr/2026-12-17_%EC%95%BD_%ED%91%9C_%EB%A8%B8%EB%A6%AC%EA%B8%80%EC%9D%B4_%EB%8B%A4%EB%A5%B8_%EC%B2%98%EB%B0%A9%EC%A0%84%EC%9D%B4_%EA%B3%84%EC%86%8D_%EB%8B%A4%EC%8B%9C_%EC%B0%8D%EA%B8%B0_%EB%A1%9C_%EB%82%98%EC%98%B4_PR195_JR1121-oss.md)
 - [약봉투 `〔분류〕` 대괄호가 빠지면 약이 조용히 누락되고 `OK`로 통과됨 · `-` 없는 조제일을 못 읽음](troubleshooting/ocr/2026-12-17_%EC%95%BD%EB%B4%89%ED%88%AC_%EB%B6%84%EB%A5%98_%EB%8C%80%EA%B4%84%ED%98%B8%EA%B0%80_%EB%B9%A0%EC%A7%80%EB%A9%B4_%EC%95%BD%EC%9D%B4_%EC%A1%B0%EC%9A%A9%ED%9E%88_%EB%88%84%EB%9D%BD%EB%90%98%EA%B3%A0_OK_%EB%A1%9C_%ED%86%B5%EA%B3%BC%EB%90%A8_-_%EC%97%86%EB%8A%94_PR200_thgPwls98.md)
 - [처방전 필요시 약의 하루 최대 횟수가 사라지고, 목록에 없는 증상 표현은 묻지 않음](troubleshooting/ocr/2026-12-17_%EC%B2%98%EB%B0%A9%EC%A0%84_%ED%95%84%EC%9A%94%EC%8B%9C_%EC%95%BD%EC%9D%98_%ED%95%98%EB%A3%A8_%EC%B5%9C%EB%8C%80_%ED%9A%9F%EC%88%98%EA%B0%80_%EC%82%AC%EB%9D%BC%EC%A7%80%EA%B3%A0_%EB%AA%A9%EB%A1%9D%EC%97%90_%EC%97%86%EB%8A%94_%EC%A6%9D%EC%83%81_%ED%91%9C%ED%98%84%EC%9D%80_%EB%AC%BB%EC%A7%80_PR200_thgPwls98.md)
+- [OCR이 '포타겔'·'알마겔'처럼 짧게 적힌 먹는 겔을 바르는 약으로 봄](troubleshooting/ocr/2026-12-23_OCR%EC%9D%B4_%ED%8F%AC%ED%83%80%EA%B2%94_%EC%95%8C%EB%A7%88%EA%B2%94_%EC%B2%98%EB%9F%BC_%EC%A7%A7%EA%B2%8C_%EC%A0%81%ED%9E%8C_%EB%A8%B9%EB%8A%94_%EA%B2%94%EC%9D%84_%EB%B0%94%EB%A5%B4%EB%8A%94_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%B4%84_PR242_thgPwls98.md)
 
 ## 3. 복약 가이드 — 약 정보 연결
 
@@ -146,6 +147,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [검수 문서에 계열 금기가 있는데 약사 확인 이유는 '허가 문장을 확인하지 못했어요'라고 나감 (크로세프 + 세팔로스포린 알레르기)](troubleshooting/medication-guide-safety/%EB%82%A0%EC%A7%9C%EB%AF%B8%ED%99%95%EC%9D%B8_%EA%B2%80%EC%88%98_%EB%AC%B8%EC%84%9C%EC%97%90_%EA%B3%84%EC%97%B4_%EA%B8%88%EA%B8%B0%EA%B0%80_%EC%9E%88%EB%8A%94%EB%8D%B0_%EC%95%BD%EC%82%AC_%ED%99%95%EC%9D%B8_%EC%9D%B4%EC%9C%A0%EB%8A%94_%ED%97%88%EA%B0%80_%EB%AC%B8%EC%9E%A5%EC%9D%84_%ED%99%95%EC%9D%B8%ED%95%98%EC%A7%80_%EB%AA%BB%ED%96%88_PR162_egod8514-hash.md)
 - [알레르기 규칙이 걸린 약에서 검수 문서의 금기 문장까지 빠짐](troubleshooting/medication-guide-safety/%EB%82%A0%EC%A7%9C%EB%AF%B8%ED%99%95%EC%9D%B8_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EA%B7%9C%EC%B9%99%EC%9D%B4_%EA%B1%B8%EB%A6%B0_%EC%95%BD%EC%97%90%EC%84%9C_%EA%B2%80%EC%88%98_%EB%AC%B8%EC%84%9C%EC%9D%98_%EA%B8%88%EA%B8%B0_%EB%AC%B8%EC%9E%A5%EA%B9%8C%EC%A7%80_%EB%B9%A0%EC%A7%90_PR162_egod8514-hash.md)
 - [약사 확인 이유가 세미콜론으로 이어지고 80자에서 잘려 일부 이유가 사라짐](troubleshooting/medication-guide-safety/%EB%82%A0%EC%A7%9C%EB%AF%B8%ED%99%95%EC%9D%B8_%EC%95%BD%EC%82%AC_%ED%99%95%EC%9D%B8_%EC%9D%B4%EC%9C%A0%EA%B0%80_%EC%84%B8%EB%AF%B8%EC%BD%9C%EB%A1%A0%EC%9C%BC%EB%A1%9C_%EC%9D%B4%EC%96%B4%EC%A7%80%EA%B3%A0_80%EC%9E%90%EC%97%90%EC%84%9C_%EC%9E%98%EB%A0%A4_%EC%9D%BC%EB%B6%80_%EC%9D%B4%EC%9C%A0%EA%B0%80_%EC%82%AC%EB%9D%BC%EC%A7%90_PR162_egod8514-hash.md)
+- [급성 후두개염(J051)에 '가습하고 안정시켜도 나아지지 않을 때' 응급실에 가라는 크룹 문장이 붙음](troubleshooting/medication-guide-safety/2026-12-23_%EA%B8%89%EC%84%B1_%ED%9B%84%EB%91%90%EA%B0%9C%EC%97%BC_J051_%EC%97%90_%EA%B0%80%EC%8A%B5%ED%95%98%EA%B3%A0_%EC%95%88%EC%A0%95%EC%8B%9C%EC%BC%9C%EB%8F%84_%EB%82%98%EC%95%84%EC%A7%80%EC%A7%80_%EC%95%8A%EC%9D%84_%EB%95%8C_%EC%9D%91%EA%B8%89%EC%8B%A4%EC%97%90_%EA%B0%80%EB%9D%BC%EB%8A%94__PR242_thgPwls98.md)
+- [전각 숫자가 섞인 질병분류기호 'J0５1'(후두개염)이 'J01'(부비동염)로 바뀜](troubleshooting/medication-guide-safety/2026-12-23_%EC%A0%84%EA%B0%81_%EC%88%AB%EC%9E%90%EA%B0%80_%EC%84%9E%EC%9D%B8_%EC%A7%88%EB%B3%91%EB%B6%84%EB%A5%98%EA%B8%B0%ED%98%B8_J0%EF%BC%951_%ED%9B%84%EB%91%90%EA%B0%9C%EC%97%BC_%EC%9D%B4_J01_%EB%B6%80%EB%B9%84%EB%8F%99%EC%97%BC_%EB%A1%9C_%EB%B0%94%EB%80%9C_PR242_thgPwls98.md)
 
 ## 5. 복약 가이드 — 내용 품질
 
@@ -208,6 +211,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [해열제 안내 문장이 서로 반대되는 말처럼 읽힘](troubleshooting/medication-guide-quality/2026-12-23_%ED%95%B4%EC%97%B4%EC%A0%9C_%EC%95%88%EB%82%B4_%EB%AC%B8%EC%9E%A5%EC%9D%B4_%EC%84%9C%EB%A1%9C_%EB%B0%98%EB%8C%80%EB%90%98%EB%8A%94_%EB%A7%90%EC%B2%98%EB%9F%BC_%EC%9D%BD%ED%9E%98_PR253_JR1121-oss.md)
 - [빈도 근거가 없거나 드문 부작용이 '흔한 부작용' 칸에 나오고, 같은 처방인데 칸 내용이 바뀜 (비오플250산·코미시럽)](troubleshooting/medication-guide-quality/%EB%82%A0%EC%A7%9C%EB%AF%B8%ED%99%95%EC%9D%B8_%EB%B9%88%EB%8F%84_%EA%B7%BC%EA%B1%B0%EA%B0%80_%EC%97%86%EA%B1%B0%EB%82%98_%EB%93%9C%EB%AC%B8_%EB%B6%80%EC%9E%91%EC%9A%A9%EC%9D%B4_%ED%9D%94%ED%95%9C_%EB%B6%80%EC%9E%91%EC%9A%A9_%EC%B9%B8%EC%97%90_%EB%82%98%EC%98%A4%EA%B3%A0_%EA%B0%99%EC%9D%80_%EC%B2%98%EB%B0%A9%EC%9D%B8%EB%8D%B0_%EC%B9%B8_PR162_egod8514-hash.md)
 - [어려운 의학 용어와 세미콜론, 중요한 주의가 일반 문장 뒤에 묻힘](troubleshooting/medication-guide-quality/%EB%82%A0%EC%A7%9C%EB%AF%B8%ED%99%95%EC%9D%B8_%EC%96%B4%EB%A0%A4%EC%9A%B4_%EC%9D%98%ED%95%99_%EC%9A%A9%EC%96%B4%EC%99%80_%EC%84%B8%EB%AF%B8%EC%BD%9C%EB%A1%A0_%EC%A4%91%EC%9A%94%ED%95%9C_%EC%A3%BC%EC%9D%98%EA%B0%80_%EC%9D%BC%EB%B0%98_%EB%AC%B8%EC%9E%A5_%EB%92%A4%EC%97%90_%EB%AC%BB%ED%9E%98_PR162_egod8514-hash.md)
+- [폐렴 생활 안내 후보에 산소 공급·인공호흡기 같은 병원 치료 문장이 오름](troubleshooting/medication-guide-quality/2026-12-23_%ED%8F%90%EB%A0%B4_%EC%83%9D%ED%99%9C_%EC%95%88%EB%82%B4_%ED%9B%84%EB%B3%B4%EC%97%90_%EC%82%B0%EC%86%8C_%EA%B3%B5%EA%B8%89_%EC%9D%B8%EA%B3%B5%ED%98%B8%ED%9D%A1%EA%B8%B0_%EA%B0%99%EC%9D%80_%EB%B3%91%EC%9B%90_%EC%B9%98%EB%A3%8C_%EB%AC%B8%EC%9E%A5%EC%9D%B4_%EC%98%A4%EB%A6%84_PR242_thgPwls98.md)
 
 ## 6. 챗봇
 
@@ -536,6 +540,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [화상·열린 상처의 진료 문장이 '진료가 필요할 때'에 나오지 않음](troubleshooting/code-review/2026-12-23_%ED%99%94%EC%83%81_%EC%97%B4%EB%A6%B0_%EC%83%81%EC%B2%98%EC%9D%98_%EC%A7%84%EB%A3%8C_%EB%AC%B8%EC%9E%A5%EC%9D%B4_%EC%A7%84%EB%A3%8C%EA%B0%80_%ED%95%84%EC%9A%94%ED%95%A0_%EB%95%8C_%EC%97%90_%EB%82%98%EC%98%A4%EC%A7%80_%EC%95%8A%EC%9D%8C_PR243_egod8514-hash.md)
 - [로컬·테스트 서버가 운영 S3 버킷을 함께 쓰면 운영 사진이 지워질 수 있음](troubleshooting/code-review/%EB%82%A0%EC%A7%9C%EB%AF%B8%ED%99%95%EC%9D%B8_%EB%A1%9C%EC%BB%AC_%ED%85%8C%EC%8A%A4%ED%8A%B8_%EC%84%9C%EB%B2%84%EA%B0%80_%EC%9A%B4%EC%98%81_S3_%EB%B2%84%ED%82%B7%EC%9D%84_%ED%95%A8%EA%BB%98_%EC%93%B0%EB%A9%B4_%EC%9A%B4%EC%98%81_%EC%82%AC%EC%A7%84%EC%9D%B4_%EC%A7%80%EC%9B%8C%EC%A7%88_%EC%88%98_%EC%9E%88%EC%9D%8C_PR247_JR1121-oss.md)
 - [설정 오류로 서버가 안 켜질 때 오류 로그에 비밀값이 찍힘](troubleshooting/code-review/%EB%82%A0%EC%A7%9C%EB%AF%B8%ED%99%95%EC%9D%B8_%EC%84%A4%EC%A0%95_%EC%98%A4%EB%A5%98%EB%A1%9C_%EC%84%9C%EB%B2%84%EA%B0%80_%EC%95%88_%EC%BC%9C%EC%A7%88_%EB%95%8C_%EC%98%A4%EB%A5%98_%EB%A1%9C%EA%B7%B8%EC%97%90_%EB%B9%84%EB%B0%80%EA%B0%92%EC%9D%B4_%EC%B0%8D%ED%9E%98_PR247_JR1121-oss.md)
+- [세균 폐렴(J13·J15)에 바이러스폐렴 설명이 생활 안내 첫 문장으로 나옴](troubleshooting/code-review/2026-12-23_%EC%84%B8%EA%B7%A0_%ED%8F%90%EB%A0%B4_J13_J15_%EC%97%90_%EB%B0%94%EC%9D%B4%EB%9F%AC%EC%8A%A4%ED%8F%90%EB%A0%B4_%EC%84%A4%EB%AA%85%EC%9D%B4_%EC%83%9D%ED%99%9C_%EC%95%88%EB%82%B4_%EC%B2%AB_%EB%AC%B8%EC%9E%A5%EC%9C%BC%EB%A1%9C_%EB%82%98%EC%98%B4_PR242_JR1121-oss%C2%B7thgPwls98.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

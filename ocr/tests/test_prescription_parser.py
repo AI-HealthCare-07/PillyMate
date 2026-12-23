@@ -3,6 +3,7 @@ import math
 import pytest
 
 from ocr import prescription_parser
+from ocr.ocr_confidence_policy import UNSURE_DOSE_CONFIDENCE
 from ocr.tests.fake_clova_fields import fake_prescription_fields, rotate_fields
 
 
@@ -91,14 +92,37 @@ def test_reads_whole_number_cells_when_ocr_puts_dot_after_number():
     first = prescription_parser.parse(fields)["처방의약품"][0]
 
     assert (first["1일투여횟수"], first["총투약일수"]) == (3, 5)
+    assert first["칸신뢰도"]["총투약일수"] > UNSURE_DOSE_CONFIDENCE
     assert isinstance(first["총투약일수"], int)
 
 
-def test_dose_with_dot_after_number_stays_empty():
-    """1회투약량은 소수가 잘렸을 수 있어('4.2' → '4.') 점 뒤가 비면 읽지 않는다 (S-04 '비어 있음')."""
-    fields = _misread_at(fake_prescription_fields(), 510, {"4.2": "4."})
+@pytest.mark.parametrize(("ocr_text", "unit"), [("4.", None), ("4.mL", "mL")])
+def test_dose_with_dot_after_number_is_read_but_asked(ocr_text, unit):
+    """1회투약량은 소수가 잘렸을 수 있어('4.2' → '4.') 점 앞 숫자를 쓰고 신뢰도를 낮춰 S-04에서 묻는다."""
+    fields = _misread_at(fake_prescription_fields(), 510, {"4.2": ocr_text})
+
+    first = prescription_parser.parse(fields)["처방의약품"][0]
+
+    assert (first["1회투약량"], first["단위"]) == (4, unit)
+    assert first["칸신뢰도"]["1회투약량"] <= UNSURE_DOSE_CONFIDENCE
+    assert first["칸신뢰도"]["1일투여횟수"] > UNSURE_DOSE_CONFIDENCE
+
+
+def test_zero_dose_with_dot_stays_empty():
+    """'0.5'가 '0.'으로 잘리면 1회 양이 0이 되므로 읽지 않는다 (S-04 '비어 있음')."""
+    fields = _misread_at(fake_prescription_fields(), 510, {"4.2": "0."})
 
     assert prescription_parser.parse(fields)["처방의약품"][0]["1회투약량"] is None
+
+
+@pytest.mark.parametrize(("ocr_text", "dose"), [("4.2", 4.2), ("4", 4)])
+def test_clean_dose_keeps_confidence(ocr_text, dose):
+    fields = _misread_at(fake_prescription_fields(), 510, {"4.2": ocr_text})
+
+    first = prescription_parser.parse(fields)["처방의약품"][0]
+
+    assert first["1회투약량"] == dose
+    assert first["칸신뢰도"]["1회투약량"] > UNSURE_DOSE_CONFIDENCE
 
 
 def test_empty_fields_give_none():

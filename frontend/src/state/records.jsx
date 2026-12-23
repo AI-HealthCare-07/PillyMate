@@ -195,6 +195,8 @@ function guideFromServer(visit, guideResponse) {
     howTo: content.howTo ?? [],
     life,
     lifeSections: lifeSectionsOf(life, content.detail),
+    // 집에서 돌보기 문장이 있는지. 기본 가이드도 질병관리청 원문 앞 몇 문장이 들어가요(예전에 저장된 기본 가이드는 비어 있어요).
+    hasHomeCare: (content.detail?.home_care?.sections?.length ?? 0) > 0,
     medTips: content.medTips ?? [],
     // 같은 팁을 약 계열·제형별로 묶은 것 — [{ label, medicines, items }]. 예전 서버 응답이면 비어 있고 medTips를 그대로 보여요.
     medTipGroups: content.medTipGroups ?? [],

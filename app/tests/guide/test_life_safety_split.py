@@ -77,13 +77,14 @@ def test_croup_see_doctor_condition_shown_whatever_the_llm_picks(picks):
     assert not [t for t in shown if "퍼센트" in t or "48시간 내" in t or "찬 공기" in t or "증기" in t]
 
 
-def test_fallback_still_quotes_no_kdca_sentences():
-    """기본 가이드(LLM 실패)는 지금처럼 질병관리청 원문을 넣지 않는다 (PR #78 리뷰: 문장 단위로 검수하지 않은 원문).
-    위험 신호 카드(팀 검토 템플릿)는 그대로 보인다."""
+def test_fallback_keeps_see_doctor_sentences_but_no_uncertain_care():
+    """기본 가이드(LLM 실패)도 질병관리청 진료 문장은 보여 준다. '집에서 돌보기'는 거른 앞 4문장만이라
+    근거가 불확실한 찬 공기/증기 돌봄은 들어가지 않는다 (#242)."""
     g = generate_guide(CHILD, CROUP_RX, MEDS, call_llm=fail)
-    assert g["status"] == "fallback" and g["home_care"]["template_id"] == "none"
+    assert g["status"] == "fallback" and g["home_care"]["template_id"] == "KDCA-5727"
     v = to_view(g)
-    assert v["lifeSafety"] == []
+    assert any("즉시 병원을 방문" in t for t in v["lifeSafety"])
+    assert not [t for t in v["life"] + v["lifeSafety"] if "찬 공기" in t or "차가운 공기" in t or "증기" in t]
     assert any("가습하고 안정시켜도" in d for d in v["danger"])
 
 

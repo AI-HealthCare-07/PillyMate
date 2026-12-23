@@ -153,6 +153,7 @@ export function GuideScreen({ go, back, onTab }) {
           diagnosis={guide.diagnosis}
           symptoms={guide.symptoms}
           fallback={guide.serverStatus === 'fallback'}
+          missingQuotes={guide.serverStatus === 'fallback' && !guide.hasHomeCare}
           context={guide.lifeContext}
           canEdit={canEditDiagnosis}
           onEdit={() => setEditingDiagnosis(true)}

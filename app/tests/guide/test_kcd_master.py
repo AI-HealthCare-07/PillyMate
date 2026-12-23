@@ -5,7 +5,7 @@ import pytest
 from app.services import kcd_master
 from app.services.diagnosis_code_names import load_easy_names
 from app.services.guide.kdca_doc_map import load_map
-from app.services.kcd_master import KcdEntry, find_name, load_master
+from app.services.kcd_master import KcdEntry, find_name, load_master, normalize_code
 
 HEADER = "code,name_ko,complete,main_dx_ok,sex,age_min,age_max\n"
 # 9차 코드표에 없는 지금의 쉬운 병명·연결표 코드. Task 0(2026-12-11)에서 45개 모두 있음을 확인했다.
@@ -38,6 +38,24 @@ def test_row_becomes_entry(table):
     )
     j00 = table["J00"]
     assert (j00.complete, j00.main_dx_ok, j00.sex, j00.age_min, j00.age_max) == (True, True, None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        (" j06.9 ", "J069"),
+        ("J0５1", "J051"),  # 전각 숫자를 지우면 J01(부비동염)이 된다
+        ("Ｊ０５．１", "J051"),
+        ("ｊ069", "J069"),
+        ("", ""),
+    ],
+)
+def test_normalize_code(text, code):
+    assert normalize_code(text) == code
+
+
+def test_normalize_code_keeps_every_code_in_the_table():
+    assert [c for c in load_master() if normalize_code(c) != c] == []
 
 
 def test_exact_code_found(table):

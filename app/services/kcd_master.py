@@ -25,6 +25,7 @@ from __future__ import annotations
 import csv
 import logging
 import re
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cache
@@ -42,8 +43,10 @@ _SHORTEST = 3  # 3자리(J06)가 가장 넓은 분류
 
 
 def normalize_code(text: str) -> str:
-    """질병분류기호 다듬기: 대문자로, 영문·숫자만 남긴다. ' j06.9 ' → 'J069'."""
-    return _NOT_CODE.sub("", text.upper())
+    """질병분류기호 다듬기: 대문자로, 영문·숫자만 남긴다. ' j06.9 ' → 'J069'.
+
+    전각 글자는 지우지 않고 반각으로 바꾼다 (OCR의 'J0５1'에서 '５'만 지우면 후두개염이 'J01' 부비동염이 된다)."""
+    return _NOT_CODE.sub("", unicodedata.normalize("NFKC", text).upper())
 
 
 @dataclass(frozen=True)

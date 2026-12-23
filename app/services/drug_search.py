@@ -9,10 +9,15 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from app.services.guide.permit_ingredient_index import PermitItem, default_permit_index, ingredient_key, name_key
 
+# 허가 품목명에서 이름 뒤 꼬리표(성분·수출명)가 시작하는 곳: '듀오넥스건조시럽[(아목시실린.클라불란산칼륨(7:1)]'.
+# OCR 화면 이름(ocr_result_formatter.main_drug_name)과 달리 '/'에서는 자르지 않는다. '글루코반스정500/2.5밀리그램'과
+# '500/5밀리그램'이 모두 '글루코반스정500'으로 보여 보호자가 고를 수 없다.
+NAME_TAIL = re.compile(r"[(\[（［]")
 MIN_QUERY_LEN = 2  # 한 글자로는 후보가 너무 많다
 DEFAULT_LIMIT = 10
 MAX_LIMIT = 20
@@ -21,7 +26,7 @@ MAX_LIMIT = 20
 @dataclass(frozen=True)
 class DrugCandidate:
     item_seq: str  # 품목기준코드 → medication.item_seq
-    name: str  # 화면용 짧은 이름 (괄호 앞까지)
+    name: str  # 화면용 짧은 이름 (괄호·대괄호 앞까지)
     official_name: str  # 허가 품목명 그대로
     ingredient: str  # 비교용 성분 이름. 여러 성분이면 '+'로 잇는다 → medication.ingredient
 
@@ -29,7 +34,7 @@ class DrugCandidate:
 def to_candidate(item: PermitItem) -> DrugCandidate:
     return DrugCandidate(
         item_seq=item.item_seq,
-        name=item.item_name.split("(")[0].strip() or item.item_name,
+        name=NAME_TAIL.split(item.item_name, maxsplit=1)[0].strip() or item.item_name,
         official_name=item.item_name,
         ingredient="+".join(sorted(item.ingredients)),
     )
