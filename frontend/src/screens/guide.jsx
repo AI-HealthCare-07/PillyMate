@@ -98,6 +98,7 @@ export function GuideScreen({ go, back, onTab }) {
       </div>
       {slots.length > 0 && !ended && (
         <AlarmBar
+          canEdit={child.role === 'OWNER'}
           on={alarmOn}
           onChange={(on) => setAlarm(guide.visitId, on)}
           times={times}

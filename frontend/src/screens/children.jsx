@@ -238,9 +238,11 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
  */
 export function ChildAddScreen(props) {
   const { state } = useLocation();
-  const { addChild, childList } = useSelectedChild();
+  const { addChild, childList, canAddChild, status } = useSelectedChild();
   const consent = state?.consent;
   if (!hasAllConsents(consent)) return <Navigate to="/my" replace />;
+  if (status === 'error' || (status === 'ready' && !canAddChild)) return <Navigate to="/my" replace />;
+  if (status !== 'ready') return <p role="status">아이 목록을 불러오고 있어요.</p>;
   const save = async (values) => {
     // 마지막 저장 때도 필수 동의를 한 번 더 확인해요. API로 보낼 본문(명세 3번)의 consent_agreed가 true여야 해요.
     const request = toChildCreateRequest(values, consent);

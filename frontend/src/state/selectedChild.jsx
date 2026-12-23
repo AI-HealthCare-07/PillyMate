@@ -262,6 +262,7 @@ export function SelectedChildProvider({ children: content }) {
   const value = useMemo(
     () => ({
       childList,
+      canAddChild: status === 'ready' && (!childList.length || childList.some((c) => c.role === 'OWNER')),
       childId,
       child: childList.find((c) => c.id === childId) ?? null,
       status,

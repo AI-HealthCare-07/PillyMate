@@ -25,7 +25,7 @@ import { HomeMedications } from '../components/home/HomeMedications.jsx';
  * 먹였어요 체크는 기록 탭의 복약 달력과 같은 데이터를 써요.
  */
 export function HomeScreen({ go, onTab }) {
-  const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
+  const { childId, child, status: childStatus, loadError, refreshChildren, canAddChild } = useSelectedChild();
   const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = useRecords();
   const navigate = useNavigate();
   const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
@@ -70,9 +70,11 @@ export function HomeScreen({ go, onTab }) {
         <div className="flex flex-1 flex-col items-center justify-center gap-5 px-5 py-16 text-center">
           <Illustration className="w-[150px]" />
           <p className="text-20 font-bold">먼저 아이를 등록해 주세요</p>
-          <button type="button" onClick={addFlow.start} className="inline-flex h-13 items-center gap-2 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">
-            <UserPlus size={19} aria-hidden />아이 추가하기
-          </button>
+          {canAddChild && (
+            <button type="button" onClick={addFlow.start} className="inline-flex h-13 items-center gap-2 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">
+              <UserPlus size={19} aria-hidden />아이 추가하기
+            </button>
+          )}
           {addFlow.modal}
         </div>
       </AppShell>
@@ -121,6 +123,7 @@ export function HomeScreen({ go, onTab }) {
                 missed={dosePlan?.missed ?? []}
                 alarmTimeOf={alarmTimeOf}
                 toggleSlot={toggleSlot}
+                canCancelAll={child.role === 'OWNER'}
               />
             </>
           ) : !serverLoaded ? (
@@ -385,7 +388,7 @@ function CardMedBox({ g, toggleSlot, saving }) {
 }
 
 /** 카드 한 장의 내용 */
-function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving }) {
+function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving, canCancelAll }) {
   const courses = byCourse(g.doses);
   const multi = courses.length > 1;
   const dayMulti = new Set(slots.flatMap((x) => x.doses.map((d) => d.course.id))).size > 1;
@@ -406,8 +409,10 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             <h3 className="text-20 font-bold">{g.slot} 약 다 {verb.done}</h3>
           </div>
           <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
-          <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: g.doses, done: true })}
-            className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">전체 체크 취소</button>
+          {canCancelAll && (
+            <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: g.doses, done: true })}
+              className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">전체 체크 취소</button>
+          )}
         </>
       ) : (
         <>
@@ -434,7 +439,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
   );
 }
 
-function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
+function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot, canCancelAll }) {
   const n = slots.length;
   if (!n) return <h2 className="text-18 font-bold text-brand">오늘 먹을 약</h2>;
   const doneCount = slots.filter((x) => x.done).length;
@@ -458,7 +463,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
         );
       },
       renderCard: ({ save, busy }) => (
-        <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy}
+        <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy} canCancelAll={canCancelAll}
           onGiven={(g) => save({ doses: g.doses.filter((d) => !d.given), done: false }, true)} />
       ),
     };

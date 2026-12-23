@@ -7,7 +7,9 @@ from tortoise.contrib.test import TestCase
 
 from app.core import config
 from app.dtos.push import PushSendResult
+from app.models.child_shares import ChildCaregiver
 from app.models.children import Child
+from app.models.guardians import Guardian
 from app.models.medication_alarms import MedicationAlarm
 from app.models.prescriptions import PrescriptionStatus
 from app.services import push_scheduler
@@ -140,3 +142,42 @@ class TestPushScheduler(TestCase):
         tags = [c.kwargs["tag"] for c in send.await_args_list]
         assert sorted(tags[:2]) == sorted([f"dose-{first.id}-0800", f"dose-{second.id}-0800"])
         assert len(set(tags)) == 4  # 08:00 두 아이 + 12:30 두 아이 모두 다른 tag
+
+    async def test_sends_to_owner_and_only_current_linked_caregivers(self) -> None:
+        prescription, child_id = await self.make()
+        child = await Child.get(id=child_id)
+        for email in ("helper@example.com", "other-helper@example.com", "revoked@example.com", "stranger@example.com"):
+            await login(email)
+        helpers = [await Guardian.get(email=email) for email in ("helper@example.com", "other-helper@example.com")]
+        revoked = await Guardian.get(email="revoked@example.com")
+        for guardian in [*helpers, revoked]:
+            await ChildCaregiver.create(child_id=child_id, guardian=guardian)
+        await ChildCaregiver.filter(child_id=child_id, guardian=revoked).delete()
+
+        send = ok()
+        with patch(SEND, send):
+            first = await run_once(kst(8, 1), sync=True)
+            again = await run_once(kst(8, 2))
+        assert first.sent == 1 and len(first.messages) == 1 and again.sent == 0
+        assert send.await_count == 3
+        assert {call.args[0].id for call in send.await_args_list} == {child.guardian_id, *(g.id for g in helpers)}
+        assert {call.kwargs["tag"] for call in send.await_args_list} == {f"dose-{prescription.id}-0800"}
+
+    async def test_one_guardian_failure_or_no_subscription_does_not_block_others(self) -> None:
+        _, child_id = await self.make()
+        for email in ("no-push@example.com", "active-push@example.com"):
+            await login(email)
+            await ChildCaregiver.create(child_id=child_id, guardian=await Guardian.get(email=email))
+        child = await Child.get(id=child_id)
+        active = await Guardian.get(email="active-push@example.com")
+
+        async def deliver(guardian, *_args, **_kwargs):
+            if guardian.id == child.guardian_id:
+                raise RuntimeError("owner push failed")
+            return PushSendResult(sent=int(guardian.id == active.id), expired=0, failed=0)
+
+        send = AsyncMock(side_effect=deliver)
+        with patch(SEND, send):
+            result = await run_once(kst(8, 1), sync=True)
+        assert result.sent == 1 and result.failed == 1 and result.skipped_no_subscription == 1
+        assert send.await_count == 3

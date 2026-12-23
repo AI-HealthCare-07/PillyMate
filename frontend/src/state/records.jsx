@@ -274,7 +274,7 @@ function recordFromServerPrescription(detail, guideResponse) {
 
 // loaded: 서버 기록을 한 번이라도 받았는지(받기 전에는 '약이 없어요' 대신 불러오는 중으로 보여요)
 // error: 마지막으로 받기에 실패했는지(직전 기록을 보여 주면서 '다시 불러오기'를 안내해요)
-const EMPTY_SERVER_RECORDS = { visits: [], courses: [], guides: [], alarms: {}, doses: {}, loaded: false, error: false };
+const EMPTY_SERVER_RECORDS = { visits: [], courses: [], guides: [], alarms: {}, doses: {}, loaded: false, error: false, alarmError: false };
 
 /** 서버 알림 설정 하나 → { enabled, times: { 아침: [8, 0] } }. 건강기록 id(rx{번호})로 찾아요. */
 const fromServerAlarm = (a) => ({
@@ -390,11 +390,12 @@ function useServerPrescriptionRecords() {
             ),
           ),
           loaded: true,
+          alarmError: alarms.some((a) => !a),
           error: alarms.some((a) => !a) || doseLogs.some((d) => !d) || healthRecords.some((h) => !h),
         }));
       } catch {
         // 서버에 닿지 않으면 직전 기록을 그대로 보여 주고, '다시 불러오기'를 안내해요.
-        if (!cancelled) setRecords((prev) => ({ ...prev, error: true }));
+        if (!cancelled) setRecords((prev) => ({ ...prev, error: true, alarmError: true }));
       }
     })();
     return () => {
@@ -667,6 +668,7 @@ export function RecordsProvider({ children }) {
       serverLoaded: server.loaded,
       /** 마지막으로 서버 기록 받기에 실패했는지(보이는 값은 직전 값일 수 있어요) */
       serverError: server.error,
+      serverAlarmError: server.alarmError,
       /** 서버 기록을 다시 받아요(다시 불러오기 버튼). */
       reloadServer: server.reload,
       guidesOf: (childId) => (childId ? allGuides.filter((g) => g.childId === childId) : allGuides),

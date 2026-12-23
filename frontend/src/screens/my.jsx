@@ -168,7 +168,7 @@ function CareSection({ ownerIds, onShare, onDaycare }) {
 }
 
 function alarmSummary(childList, records) {
-  if (!records.serverLoaded || records.serverError) return '';
+  if (!records.serverLoaded || records.serverAlarmError) return '';
   const courses = alarmGroups(childList, records).flatMap((group) => group.courses);
   if (!courses.length) return '먹는 중인 약 없음';
   const count = courses.filter((course) => records.isAlarmOn(course.visitId)).length;
@@ -177,7 +177,7 @@ function alarmSummary(childList, records) {
 
 /** MY — 내 정보, 아이 목록(누르면 정보·동의 편집), 돌봄, 알림, 개인정보, 계정. 아이를 추가·편집·삭제하면 이 화면으로 돌아와요. */
 export function MyScreen({ go, onTab }) {
-  const { childList, child, selectChild, status, refreshChildren } = useSelectedChild();
+  const { childList, child, selectChild, status, refreshChildren, canAddChild } = useSelectedChild();
   const records = useRecords();
   const addFlow = useAddChildConsent(go);
   const navigate = useNavigate();
@@ -218,7 +218,9 @@ export function MyScreen({ go, onTab }) {
             {(status === 'error' || (status === 'loading' && !childList.length)) && <ChildListStatus />}
             {status === 'ready' && !childList.length && <p className="p-4 text-15 text-muted">등록된 아이가 없어요.</p>}
             {childList.map((c) => <ChildRow key={c.id} child={c} go={go} />)}
-            <MyAction icon={UserPlus} onClick={addFlow.start}>아이 추가하기</MyAction>
+            {canAddChild && (
+              <MyAction icon={UserPlus} onClick={addFlow.start}>아이 추가하기</MyAction>
+            )}
           </Panel>
           {addFlow.modal}
           <GuardianCodeModal
@@ -236,7 +238,7 @@ export function MyScreen({ go, onTab }) {
         )}
         <MySection title="알림">
           <PushOptIn />
-          {firstOwned && (
+          {childList.length > 0 && (
             <Panel>
               <MyAction icon={Bell} onClick={() => go('my-alarms')} value={loaded ? alarmSummary(childList, records) : ''}>복약 알림</MyAction>
             </Panel>
