@@ -180,9 +180,12 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
     useChatHistory(conversationKey, greeting);
   const endRef = useRef(null);
 
+  // 새 말풍선이 생겼을 때만 아래로 내려요. 첫 안내만 있을 때는 messages가 다시 그릴 때마다 새 배열이라,
+  // messages로 보면 복약 기록을 다시 받을 때마다 읽던 자리에서 내려가요.
+  const messageCount = messages.length;
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [messages, waiting]);
+  }, [messageCount, waiting]);
 
   const send = async (text) => {
     if (!prescriptionId || waiting) return;
