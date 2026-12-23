@@ -367,14 +367,14 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "ibu.same_family": {
         "status": R,
         "source": "MFDS_FEVER_CARD",
-        "text": "이부프로펜과 덱시부프로펜은 이름은 달라도 같은 계열 해열제예요. 둘을 번갈아 먹이지 마세요.",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
     },
     # 덱시부프로펜: 식약처 「어린이 해열제 복용 방법은?」 '이부프로펜과 덱시부프로펜 시럽제: 1일 최대 4회'
     "dexibu.max": {"status": R, "source": "MFDS_FEVER", "needs_review": False},
     "dexibu.same_family": {
         "status": R,
         "source": "MFDS_FEVER_CARD",
-        "text": "이부프로펜과 덱시부프로펜은 이름은 달라도 같은 계열 해열제예요. 둘을 번갈아 먹이지 마세요.",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
     },
     "pro.with_abx": {"status": X},
     "diar.fluids": {

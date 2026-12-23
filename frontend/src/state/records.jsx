@@ -296,9 +296,12 @@ function useServerPrescriptionRecords() {
   const detailCache = useRef(new Map());
   const guideCache = useRef(new Map());
   const childIds = childList.map((c) => c.id).join(',');
-  const watching = RECORD_PATHS.includes(pathname);
+  const onRecordPage = RECORD_PATHS.includes(pathname);
+  // 종 알림은 모든 화면에 있어서, 아직 한 번도 못 받았으면 어느 화면이든 불러와요. 실패하면 화면을 옮길 때 다시 해 봐요.
+  const watching = onRecordPage || !records.loaded;
+  // 5초 조회는 기록을 보여 주는 화면에서만 해요(watching은 다른 화면에서도 켜질 수 있어서 쓰지 않아요).
   // 가이드 화면도 아이의 약 정보를 보여 줘서, 공유가 해제되면 알아채야 해요.
-  const polling = watching || pathname === '/guide';
+  const polling = onRecordPage || pathname === '/guide';
 
   useEffect(() => {
     if (!hasLoginToken() || !childIds) {
@@ -393,13 +396,13 @@ function useServerPrescriptionRecords() {
   const reload = useCallback(() => setReloadKey((n) => n + 1), []);
   // 기록 화면을 보다가 다른 탭에 다녀오면(다른 탭에서 체크·삭제했을 수 있어요) 다시 받아요.
   useEffect(() => {
-    if (!watching) return undefined;
+    if (!onRecordPage) return undefined;
     const onVisible = () => {
       if (document.visibilityState === 'visible') reload();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [watching, reload]);
+  }, [onRecordPage, reload]);
   // 화면을 켜 둔 동안 다른 보호자가 바꾼 복약 체크를 받아요(체크 기록만). 연결이 끊겼다 돌아와도 다음 차례에 최신 값이 돼요.
   const doseSaves = useRef(0);
   useEffect(() => {

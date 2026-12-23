@@ -76,7 +76,7 @@ def test_old_guide_without_medicine_names_still_groups():
 
 
 def test_same_sentence_from_two_classes_lists_both_medicines():
-    """이부프로펜·덱시부프로펜 '같은 계열' 문장은 한 번만, 해당 약 이름은 둘 다."""
+    """이부프로펜·덱시부프로펜 '같은 종류' 문장은 한 번만, 해당 약 이름은 둘 다."""
     meds = [
         {
             **MEDS[2],
@@ -94,7 +94,7 @@ def test_same_sentence_from_two_classes_lists_both_medicines():
         },
     ]
     guide = generate_guide(CHILD, PRESCRIPTION, meds, call_llm=no_llm)
-    same = [t for t in guide["with_this_medicine"] if "같은 계열" in t["text"]]
+    same = [t for t in guide["with_this_medicine"] if "같은 종류" in t["text"]]
     assert len(same) == 1
     assert len(same[0].get("medicines") or []) == 2
 
@@ -113,6 +113,16 @@ def test_two_antipyretics_do_not_share_a_header():
     for g in fever:
         if g["medicines"] == ["세토펜현탁액"]:
             assert not any("이부프로펜" in t for t in g["items"])
+
+
+def test_retired_switch_tip_in_a_saved_guide_stays_with_fever_medicine():
+    """템플릿에서 뺀 '다른 계열로 바꾸려면' 팁이 저장된 가이드에 있어도 '모든 약' 아래로 밀리지 않는다."""
+    old = {
+        "with_this_medicine": [
+            {"template_item_id": "ibu.switch", "text": "저장된 옛 문장", "medicines": ["부루펜시럽"]}
+        ]
+    }
+    assert build_med_tip_groups(old) == [{"label": "해열제", "medicines": ["부루펜시럽"], "items": ["저장된 옛 문장"]}]
 
 
 def test_daily_max_tip_names_only_the_as_needed_drug():
