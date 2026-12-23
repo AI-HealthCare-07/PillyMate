@@ -3,6 +3,7 @@ services:
   redis:
     image: redis:alpine
     container_name: redis
+    restart: always  # EC2를 재부팅해도 다시 켜지게
     networks:
       - ws
     ports:
@@ -94,6 +95,7 @@ services:
   # 5. Nginx (웹 서버 - 요청 리버스 프록시로 전달)
   nginx:
     container_name: nginx
+    restart: always
     image: nginx:latest
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
@@ -115,6 +117,7 @@ services:
   certbot:
     image: certbot/certbot
     container_name: auto-certbot
+    restart: always
     entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot; sleep 48h & wait $${!}; done;'"
     volumes:
       - certbot-conf:/etc/letsencrypt

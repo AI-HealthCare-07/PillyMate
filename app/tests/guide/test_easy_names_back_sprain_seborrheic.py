@@ -35,6 +35,39 @@ def test_back_sprain_gets_sprain_doc_by_code_and_name(age):
 
 
 @pytest.mark.parametrize("age", AGES)
+@pytest.mark.parametrize("name", ["요추 염좌", "급성 허리 염좌", "허리 염좌"])
+def test_back_sprain_words_pick_back_row(name, age):
+    assert [(d.code, d.sn) for d in docs_by_name(name, age, False, PF)] == [("S335", 5441)]
+
+
+@pytest.mark.parametrize("age", AGES)
+@pytest.mark.parametrize("name", ["허리 염좌, 발목 염좌", "발목 염좌, 허리 염좌", "급성 허리 염좌, 발목 염좌"])
+def test_back_and_ankle_sprain_keeps_limb_sentences(name, age):
+    assert [(d.code, d.sn) for d in docs_by_name(name, age, False, PF)] == [("S934", 5441)]
+
+
+@pytest.mark.parametrize("age", AGES)
+@pytest.mark.parametrize("name", ["발목 염좌", "염좌", "요추 염좌, 급성 손목 염좌", "허리와 무릎의 염좌"])
+def test_sprain_text_keeps_default_row(name, age):
+    assert [(d.code, d.sn) for d in docs_by_name(name, age, False, PF)] == [("S934", 5441)]
+
+
+@pytest.mark.parametrize("age", AGES)
+def test_back_sprain_row_reads_words_not_letters(age):
+    # '발열'의 '발'은 '발 염좌'(S936)가 아니고, 부정한 '허리'는 허리 줄을 고르지 않는다 (PR 전 diff 검토)
+    assert [(d.code, d.sn) for d in docs_by_name("허리 염좌, 발열", age, False, PF)] == [("S335", 5441), ("R50", 6951)]
+    assert [(d.code, d.sn) for d in docs_by_name("허리 염좌 아님, 염좌", age, False, PF)] == [("S934", 5441)]
+    assert [(d.code, d.sn) for d in docs_by_name("허리 염좌, 발 염좌", age, False, PF)] == [("S936", 5441)]
+
+
+@pytest.mark.parametrize("age", AGES)
+def test_wider_sprain_row_keeps_first_position(age):
+    docs = docs_by_name("허리 염좌, 열, 발목 염좌", age, False, PF)
+    assert [d.sn for d in docs] == [5441, 6951]
+    assert docs[0].code == "S934"
+
+
+@pytest.mark.parametrize("age", AGES)
 def test_back_sprain_row_skips_limb_sentences(age):
     back = texts("S335", age)
     assert len(back) == 5  # 안정기간·얼음 직접 닿지 않게·온열치료 하지 않기·재활·얼음찜질 (PR 전 diff 검토)

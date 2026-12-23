@@ -494,7 +494,7 @@ def all_passages() -> list[Passage]:
 
     처방마다 collect_passages가 만드는 문단은 모두 이 안에 있다 (나이·연결표의 넣을 말·뺄 말 경우를 다 돈다).
     식약처 제목은 품목 이름으로 둔다 (문단 열쇠에 제목이 들어가지 않아 처방전 약 이름과 달라도 같은 열쇠)."""
-    from app.services.guide.kdca_doc_map import KdcaDoc, load_map
+    from app.services.guide.kdca_doc_map import KdcaDoc, focus_of, load_map
     from app.services.guide.kdca_home_care import load_prefetched
     from app.services.guide.unreviewed_drug_reference import default_prefetched
 
@@ -503,8 +503,8 @@ def all_passages() -> list[Passage]:
     for entry in load_map().values():
         if entry["match"] == "none":
             continue
-        focus = entry.get("focus") or {}
         for d in entry["docs"]:
+            focus = focus_of(entry, d["sn"])
             variants.append(
                 (
                     d["sn"],

@@ -37,7 +37,7 @@ PAGE_SIZE = 500  # 이 API가 한 번에 주는 최대 개수
 MAX_PAGES = 4  # 품목 하나의 병용금기가 2,000건을 넘는 일은 없다고 보고 끊는다
 CACHE_SECONDS = 24 * 60 * 60  # DUR 고시는 자주 바뀌지 않는다
 # 응답이 3초에서 37초까지 걸렸다 (12-21 실측, 클래리시드 262건). 요청 하나의 제한이고, 넘으면 '확인하지 못함'으로 알린다.
-# nginx 대기 시간은 기본 60초라, 더 늘리면 안내 대신 504가 날 수 있다.
+# nginx 대기 시간이 90초(infra/nginx의 proxy_read_timeout)라, 더 늘리면 안내 대신 504가 날 수 있다.
 TIMEOUT_SECONDS = 30.0
 MAX_WORKERS = 6
 FAILURE_COOLDOWN_SECONDS = (
