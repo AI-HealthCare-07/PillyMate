@@ -531,6 +531,7 @@ export function InviteScreen() {
           <span className="text-15">{item}</span>
         </div>
       ))}
+      <p className="text-14 text-muted">약을 체크하면 함께 돌보는 사람에게 내 이름이 보여요.</p>
     </section>
   );
 

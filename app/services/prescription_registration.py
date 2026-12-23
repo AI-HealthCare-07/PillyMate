@@ -144,8 +144,9 @@ def medication_fields_from_ocr(medication: dict[str, Any]) -> dict[str, Any]:
 async def _delete_image_quietly(key: str) -> None:
     try:
         await run_in_threadpool(delete_image, key)
-    except Exception:
-        logger.exception("처방 사진 삭제 실패 (key=%s)", key)
+    except Exception as error:
+        # AWS 오류 문장에는 계정 ID·버킷 이름이 들어 있어서 종류만 남긴다
+        logger.warning("처방 사진 삭제 실패 (key=%s): %s", key, type(error).__name__)
 
 
 async def register_prescription(

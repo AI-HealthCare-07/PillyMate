@@ -76,6 +76,7 @@ from app.services.guide.pharmacy_bag import (
     usage_form_conflict_reason,
     with_pharmacy_references,
 )
+from app.services.guide.pregnancy_program_notice import add_pregnancy_program_notice
 from app.services.guide.storage_wording import guide_sentence_storage_words, storage_printed_in_usage
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
@@ -663,7 +664,9 @@ def generate_guide(
     guide = keep_dropped_reasons(guide, joined, references)
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
-    return apply_final_guards(guide, meds, references, predecessors)
+    guide = apply_final_guards(guide, meds, references, predecessors)
+    # 임신예방프로그램 약: 여자아이·만 13세(초경 평균 연령) 이상만. 성별은 여기서만 쓰고 LLM에는 보내지 않는다
+    return add_pregnancy_program_notice(guide, meds, child.get("gender"), age_months)
 
 
 # how_to_give에서 근거를 확인할 제형 요령: (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다)

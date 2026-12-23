@@ -49,6 +49,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
+from app.services.guide.allergy_entry_split import split_joined
 from app.services.guide.allergy_label_rules import (
     LabelHit,
     PermitFacts,
@@ -82,14 +83,14 @@ def age_months_on(birth: dt.date, on: dt.date) -> int:
 
 
 def allergy_list(value: Any) -> list[str]:
-    """알레르기를 목록으로. DB(CHILD.allergies)는 "계란, 우유" 같은 글자 하나라서 쉼표 등으로 나눈다.
+    """알레르기를 목록으로. DB(CHILD.allergies)는 "계란, 우유" 같은 글자 하나라서 쉼표와 이음말('우유랑 계란')로 나눈다.
 
     글자를 그대로 목록처럼 다루면 "계란"이 "계", "란"으로 쪼개진다.
     """
     if not value:
         return []
     if isinstance(value, str):
-        parts = re.split(r"[,，、/·;\n]+", value)
+        parts = [q for p in re.split(r"[,，、/·;\n]+", value) for q in split_joined(p.strip())]
     else:
         parts = [str(v) for v in value]
     return [p.strip() for p in parts if p and p.strip()]
@@ -1027,6 +1028,7 @@ TEEN_GUIDE_WORDS = [
     ("쉬게 해 주세요", "쉬세요"),
     ("안정을 취하게 해 주세요", "안정을 취하세요"),
     ("아이를 혼자 두지 마세요", "혼자 있지 마세요"),
+    ("아이가 많이 힘들어하면", "많이 힘들면"),
     ("아픈 아이와 입을 맞추는", "다른 사람과 입을 맞추는"),
     ("아이가 쓴 장난감과 물건은", "쓰던 물건은"),
     ("챙겨 주세요", "챙기세요"),
@@ -1181,7 +1183,7 @@ def assemble(  # noqa: C901
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
 
-        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만.
+        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 종류' 팁)은 한 번만.
         # 이미 넣은 문장이면 해당 약 이름만 더한다.
         if item["id"] in seen or item["text"] in seen:
             for t in with_med:
