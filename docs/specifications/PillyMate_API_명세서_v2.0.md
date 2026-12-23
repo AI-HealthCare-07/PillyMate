@@ -768,7 +768,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 
 ### 9. `GET /prescriptions/{prescription_id}/guide` 가이드 조회
 
-응답 `200`은 8번과 같은 형식입니다. 예전 화면 형식으로 저장된 가이드는 `detail`로 지금 형식(`fe-11`)을 다시 만들어 돌려줍니다(LLM을 다시 부르지 않고 DB도 바꾸지 않음).
+응답 `200`은 8번과 같은 형식입니다. 예전 화면 형식으로 저장된 가이드는 `detail`로 지금 형식(`fe-12`)을 다시 만들어 돌려줍니다(LLM을 다시 부르지 않고 DB도 바꾸지 않음).
 
 에러: `401`, `404` 처방전 없음 또는 `"아직 만든 가이드가 없어요."`
 
@@ -844,7 +844,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 | `known` | 확인된 정보 `[{"label": "나이", "value": "3세 7개월"}]`. `label`은 `나이`·`처방 약`·`병명`·`질병분류기호`(병명 없이 기호만 확인한 처방, 기호와 공식 병명)·`고른 증상` 중 있는 것만 |
 | `unknown` | 확인되지 않은 것의 이름 목록 (`"병명"`, `"증상"`). 특이사항을 적었으면 `"증상"`은 넣지 않음. 없으면 `[]` |
 | `written` | 보호자가 특이사항에 적은 글 그대로(`symptom_notes`). 확인된 정보가 아니며 이 글로 병명·증상을 판단하지 않음. 없으면 `null` |
-| `symptoms` | 고른 증상마다 `{"symptom", "hasGuide", "hasDoc"}`. `hasGuide`: 그 증상의 질병관리청 문서 안내가 이 가이드에 들어갔는지(기본 가이드는 그 문서의 문장이 실제로 화면에 나갈 때만 `true`). `hasDoc`: 그 증상의 검토된 문서가 있는지(열·변비) |
+| `symptoms` | 고른 증상마다 `{"symptom", "hasGuide", "hasDoc"}`. `hasGuide`: 그 증상의 질병관리청 문서 안내가 이 가이드에 들어갔는지(기본 가이드는 그 문서의 문장이 실제로 화면에 나갈 때만 `true`). `hasDoc`: 그 증상의 검토된 문서가 있는지(열·변비). `lifeScope`가 `disease`면 확인한 기호로 자료를 골랐으므로 `[]`(고른 증상은 `known`에 있음) |
 
 예전 형식으로 저장된 가이드도 `detail`이 있으면 세 필드를 다시 만들어 보냅니다.
 
@@ -1169,7 +1169,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | `prescription` | `{prescription_id, prescription_date, hospital_name, diagnosis_user_input, symptom_notes, source_type, diagnosis_extracted, diagnosis_extracted_unchecked}` (`diagnosis_extracted`는 보호자가 확인한 기호만, 확인하지 않았으면 `null`이고 기호는 `diagnosis_extracted_unchecked`에 있음. 둘 다 LLM에 보내지 않음. 생성 근거에는 둘 중 있는 값을 보여 줌) |
 | `medications` | 확정된 약 목록. 약마다 `medication_id`, `name`, `name_on_prescription`, `insurance_code`(조회용, 위 7번 규칙), `item_seq`, `picked_ingredient`, 용법·용량 필드, `route`, `dosage_form`, 약봉투 약국 안내 |
 
-- 반환값은 6절 `detail` 형식이고, 서버가 `to_view()`로 `fe-11` 형식으로 바꿔 저장합니다.
+- 반환값은 6절 `detail` 형식이고, 서버가 `to_view()`로 `fe-12` 형식으로 바꿔 저장합니다.
 - LLM은 Claude Haiku이고 호출당 25초 제한입니다. 호출이 실패하거나 답 형식이 틀리면(약 목록이 처방과 다름 포함) 1번 더 시도하고, 그래도 안 되면 기본 가이드(`status: "fallback"`)를 만듭니다. SDK 자체 재시도는 끕니다(`max_retries=0`).
 - LLM 키는 환경변수 `ANTHROPIC_API_KEY`입니다.
 
@@ -1342,7 +1342,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 7 | 에러 | | `422` 중복 `medication_id`, 없는 `item_seq`, 이름 미확인 추가 |
 | 7 | 응답 | "6번과 같은 형식" | 약 항목 형식이 다름 (13절 1번) |
 | 7 | `max_daily_count` | 필요시 약이면 필수(400) | 서버는 검사하지 않음 (13절 6번) |
-| 8 | `guide_content` | 최상위 키 5개 고정 | `fe-11` 화면 형식 + `detail`(원래 결과) |
+| 8 | `guide_content` | 최상위 키 5개 고정 | `fe-12` 화면 형식 + `detail`(원래 결과) |
 | 8 | 처리 순서 | 가이드 저장 후 사진 삭제 | 생성 전에 남은 사진을 지움 (보통 확정 때 이미 지워짐) |
 | 5, 6, 7 | 응답 | 질병분류기호는 `diagnosis_extracted` 문자열만 | `diagnosis_codes`(기호마다 쉬운 병명·공식 병명·이름을 가져온 기호·`known`) 추가. 21번 응답도 6번 형식이라 함께 받음 |
 | 10 | 목록 | | `source_type` 추가 |

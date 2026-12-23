@@ -362,7 +362,8 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
     symptoms: [{symptom, hasGuide, hasDoc}] — hasGuide: 이 가이드에 그 증상의 질병관리청 증상 문서 안내가 들어갔는지
     (generator.symptom_coverage). hasDoc: 그 증상의 검토된 증상 문서가 있는지(kdca_doc_map.SYMPTOM_DOCS).
     기본 가이드(fallback)는 원문이 빠질 수 있어, 그 문서의 문장이 실제로 화면에 나갈 때만 hasGuide다. hasGuide가 없어도
-    '자료가 없다'가 아니다 (화면이 hasDoc으로 나눠 말한다)."""
+    '자료가 없다'가 아니다 (화면이 hasDoc으로 나눠 말한다). 질환 안내(disease)는 증상 문서가 아니라 확인한 기호로 자료를 골라
+    증상별 자료 범위를 말할 것이 없으므로 빈 배열이다. 고른 증상은 known에 그대로 남는다 (#243 리뷰)."""
     codes = _confirmed_codes(guide) if not title and scope in ("disease", "no_data") else ""
     if scope == "disease" and not codes:
         return None
@@ -397,7 +398,9 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
         "known": known,
         "unknown": unknown,
         "written": written,
-        "symptoms": [{"symptom": s, "hasGuide": has_guide(s), "hasDoc": s in SYMPTOM_DOCS} for s in picked],
+        "symptoms": []
+        if scope == "disease"
+        else [{"symptom": s, "hasGuide": has_guide(s), "hasDoc": s in SYMPTOM_DOCS} for s in picked],
     }
 
 

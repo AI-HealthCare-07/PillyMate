@@ -5,6 +5,8 @@
 - 증상만 고른 처방은 증상마다 공식 자료가 있는지 나누어 보여 주고, 증상으로 병을 정하는 문장(기능성 변비입니다)은 쓰지 않는다.
 """
 
+import pytest
+
 from app.services.guide.kdca_doc_map import doc_for_sn
 from app.services.guide.kdca_home_care import category_of, doc_items, kdca_symptom_template, load_prefetched
 from app.services.guide.service import generate_guide
@@ -88,6 +90,26 @@ def test_symptom_coverage_marks_cough_without_data():
         {"symptom": "기침", "hasGuide": False, "hasDoc": False},
     ]
     assert v["lifeContext"]["unknown"] == ["병명"]
+
+
+@pytest.mark.parametrize(("code", "symptom", "source"), [("R50", "열", "KDCA-6951"), ("K590", "변비", "KDCA-5722")])
+def test_code_only_disease_guide_does_not_deny_the_kdca_text_it_shows(code, symptom, source):
+    """병명 없이 기호만 확인하면 질환 안내다. 질병관리청 원문이 보이는데 '이번 가이드에는 안내가 들어가지 않았어요'라고 하지 않는다 (#243 리뷰)."""
+    rx = {
+        **UNKNOWN,
+        "diagnosis_extracted": code,
+        "diagnosis_codes_checked": True,
+        "symptoms": [symptom],
+        "symptom_notes": "어제부터 힘들어해요",
+    }
+    v = to_view(generate_guide(CHILD, rx, MEDS, call_llm=pick_all))
+    ctx = v["lifeContext"]
+    assert v["lifeScope"] == "disease" and v["life"] and source in [s["id"] for s in v["sources"]]
+    assert ctx["symptoms"] == []
+    # 확인된 정보(기호·고른 증상)와 적은 특이사항은 그대로 보인다
+    known = {k["label"]: k["value"] for k in ctx["known"]}
+    assert known["질병분류기호"].startswith(code) and known["고른 증상"] == symptom
+    assert ctx["written"] == "어제부터 힘들어해요" and ctx["unknown"] == ["병명"]
 
 
 def test_unknown_scope_shows_observe_card_not_orphan_line():
