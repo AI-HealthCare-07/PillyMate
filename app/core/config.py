@@ -53,7 +53,7 @@ class Config(BaseSettings):
     # 이미지 저장소: "local"이면 S3 없이 로컬 폴더에 저장 (개발용), "s3"면 AWS S3 사용
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
     LOCAL_STORAGE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".local_storage")
-    AWS_REGION: str = "ap-northeast-2"
+    AWS_REGION: str = "ap-southeast-2"
     S3_BUCKET: str = ""
     S3_PRESIGNED_URL_EXPIRE_SECONDS: int = 600  # 명세 6번: presigned URL 10분 유효
     # 처방 원본 사진 자동 정리 간격(초) (services/prescription_image): 확정 뒤 삭제 실패 재시도 + 확정하지 않은 사진 7일 뒤 삭제.
