@@ -469,6 +469,27 @@ def test_check_quote_keeps_summary_the_answer_paraphrases():
     assert check_quote_ids(["K6756-1"], answer, "장염이 뭐예요?", [SUMMARY]) == ["K6756-1"]
 
 
+@pytest.mark.parametrize(
+    ("question", "answer", "text"),
+    [
+        (
+            "아기가 열이 나요. 지켜봐도 돼요?",
+            "잘 놀고 잘 먹으면 지켜보셔도 돼요.",
+            "'이것만은 꼭 기억하세요' • 생후 3개월 미만 아기가 38℃ 이상의 열이 나면 즉시 응급실을 방문합니다.",
+        ),
+        (
+            "이가 빠졌는데 어떻게 해요?",
+            "빠진 이는 씻지 말고 우유에 담가 바로 치과로 가져가 주세요.",
+            "'이것만은 꼭 기억하세요' • 치아가 빠지면 신속히 치과를 방문합니다.",
+        ),
+    ],
+)
+def test_check_quote_keeps_summary_with_urgent_action(question, answer, text):
+    # 요약 문단이라도 응급 행동이 있으면 거르지 않는다 (#256 리뷰)
+    urgent = Passage(id="K1-1", source="kdca", title="요약", section="요약문", text=text)
+    assert check_quote_ids(["K1-1"], answer, question, [urgent]) == ["K1-1"]
+
+
 def test_check_quote_keeps_summary_when_answer_points_to_it():
     answer = "장염이 어떤 병인지는 아래 질병관리청 안내를 참고해 주세요."
     assert check_quote_ids(["K6756-1"], answer, "장염이 뭐예요?", [SUMMARY]) == ["K6756-1"]

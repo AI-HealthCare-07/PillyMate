@@ -579,6 +579,12 @@ def _answer_words(answer: str, question: str) -> set[str]:
 
 # 질병관리청 문서의 맨 앞 요약 문단에 있는 제목. 병이 무엇인지 소개하는 내용이라 질문에 답하는 일이 드물다
 _SUMMARY_HEAD = "이것만은 꼭 기억하세요"
+# 요약 문단이라도 응급 행동이 있으면 거르지 않는다 ("생후 3개월 미만 … 즉시 응급실", "신속히 치과를 방문", #256 리뷰)
+_URGENT = re.compile(r"응급|신속히")
+
+
+def _is_plain_summary(passage: Passage) -> bool:
+    return _SUMMARY_HEAD in passage.text and not _URGENT.search(passage.text)
 
 
 def _paraphrases(words: set[str], passage: Passage) -> bool:
@@ -604,7 +610,7 @@ def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: lis
     words = _answer_words(answer, question)
     by_id = {p.id: p for p in shown}
     quote_ids = [
-        i for i in quote_ids if i not in by_id or _SUMMARY_HEAD not in by_id[i].text or _paraphrases(words, by_id[i])
+        i for i in quote_ids if i not in by_id or not _is_plain_summary(by_id[i]) or _paraphrases(words, by_id[i])
     ]
     if len(words) < LLM_QUOTE_LONG_ANSWER:
         return quote_ids
