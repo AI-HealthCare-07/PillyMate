@@ -6,6 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,11 +16,20 @@ class Env(StrEnum):
     PROD = "prod"
 
 
+# 운영(ENV=prod)에서 쓰면 안 되는 SECRET_KEY. 예전 envs/example.*.env에 들어 있던 예시 값이다 (NFR-SEC-002)
+EXAMPLE_SECRET_KEYS = frozenset({"oz-codingschool-AI-health260127!@"})
+MIN_PROD_SECRET_KEY_LENGTH = 32
+DEFAULT_SECRET_KEY_PREFIX = "default-secret-key"
+
+
 class Config(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="allow")
+    # hide_input_in_errors: 설정 오류로 켜지지 않을 때 로그에 입력값(비밀번호·키)이 찍히지 않게 한다.
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="allow", hide_input_in_errors=True
+    )
 
     ENV: Env = Env.LOCAL
-    SECRET_KEY: str = f"default-secret-key{uuid.uuid4().hex}"
+    SECRET_KEY: str = f"{DEFAULT_SECRET_KEY_PREFIX}{uuid.uuid4().hex}"
     TIMEZONE: zoneinfo.ZoneInfo = field(default_factory=lambda: zoneinfo.ZoneInfo("Asia/Seoul"))
     TEMPLATE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent, "templates")
 
@@ -43,7 +53,7 @@ class Config(BaseSettings):
     # 이미지 저장소: "local"이면 S3 없이 로컬 폴더에 저장 (개발용), "s3"면 AWS S3 사용
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
     LOCAL_STORAGE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".local_storage")
-    AWS_REGION: str = "ap-northeast-2"
+    AWS_REGION: str = "ap-southeast-2"
     S3_BUCKET: str = ""
     S3_PRESIGNED_URL_EXPIRE_SECONDS: int = 600  # 명세 6번: presigned URL 10분 유효
     # 처방 원본 사진 자동 정리 간격(초) (services/prescription_image): 확정 뒤 삭제 실패 재시도 + 확정하지 않은 사진 7일 뒤 삭제.
@@ -146,7 +156,7 @@ class Config(BaseSettings):
     # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
     # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
-    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12b"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12c"
 
     # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.
@@ -161,3 +171,21 @@ class Config(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @model_validator(mode="after")
+    def _check_prod_secret_key(self) -> "Config":
+        """운영에서는 SECRET_KEY가 비었거나, 짧거나, 예시 값이거나, 기본값(프로세스마다 바뀌는 무작위 값)이면 켜지지 않는다.
+        기본값은 worker마다 달라 로그인 토큰이 다른 worker에서 풀리지 않는다. 로컬·개발은 검사하지 않는다."""
+        if self.ENV != Env.PROD:
+            return self
+        key = self.SECRET_KEY
+        if (
+            len(key) < MIN_PROD_SECRET_KEY_LENGTH
+            or key in EXAMPLE_SECRET_KEYS
+            or key.startswith(DEFAULT_SECRET_KEY_PREFIX)
+        ):
+            raise ValueError(
+                f"ENV=prod에서는 SECRET_KEY에 {MIN_PROD_SECRET_KEY_LENGTH}자 이상 무작위 값을 넣어야 해요 "
+                '(python -c "import secrets; print(secrets.token_urlsafe(48))")'
+            )
+        return self

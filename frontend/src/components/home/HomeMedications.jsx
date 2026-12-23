@@ -68,7 +68,7 @@ function AddForm({ today, onSave, onCancel }) {
         error={error}
         placeholder="예: 어린이타이레놀현탁액, 비타민D"
         autoComplete="off"
-        helper={picked ? undefined : '목록에서 맞는 약을 고르면 함께 먹는 약을 더 정확히 확인해요'}
+        helper={picked ? undefined : '목록에서 맞는 약을 고르면 함께 쓰는 약을 더 정확히 확인해요'}
       />
       {picked ? (
         <div className="flex items-start justify-between gap-3 rounded-md bg-brand-soft px-3.5 py-3">
@@ -99,9 +99,9 @@ function AddForm({ today, onSave, onCancel }) {
           ))}
         </ul>
       ) : searched ? (
-        <p className="text-13 text-muted">목록에서 찾지 못했어요. 적은 이름 그대로 저장돼요. 이름만으로는 함께 먹는 약을 확인하지 못할 수 있어요.</p>
+        <p className="text-13 text-muted">목록에서 찾지 못했어요. 적은 이름 그대로 저장돼요. 이름만으로는 함께 쓰는 약을 확인하지 못할 수 있어요.</p>
       ) : null}
-      <Field label="먹이기 시작한 날" type="date" value={startedOn} max={today} onChange={(e) => setStartedOn(e.target.value || today)} />
+      <Field label="사용하기 시작한 날" type="date" value={startedOn} max={today} onChange={(e) => setStartedOn(e.target.value || today)} />
       <div className="flex gap-2">
         <Button variant="secondary" className="h-11 flex-1" onClick={onCancel} disabled={saving}>취소</Button>
         <Button className="h-11 flex-1" onClick={save} disabled={saving}>{saving ? '저장 중…' : '저장'}</Button>
@@ -111,7 +111,7 @@ function AddForm({ today, onSave, onCancel }) {
 }
 
 /**
- * 홈: 처방전 없이 집에서 함께 먹이는 약(영양제·상비약·다른 병원 약)을 적어요.
+ * 홈: 처방전 없이 집에서 함께 쓰는 약(영양제·상비약·다른 병원 약)을 적어요.
  * 적은 약은 '함께 먹는 약 확인'에 들어가요. 바뀌면 onChange로 알려 확인 카드를 다시 불러요.
  */
 export function HomeMedications({ childId, today, onChange }) {
@@ -165,8 +165,8 @@ export function HomeMedications({ childId, today, onChange }) {
           <Home size={22} strokeWidth={1.75} />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 id="home-meds-title" className="text-16 font-bold">집에서 함께 먹이는 약</h2>
-          <p className="text-13 text-muted">처방전 없이 먹이는 약(영양제·상비약·다른 병원 약)을 적으면 처방 약과 함께 먹어도 되는지 확인해요.</p>
+          <h2 id="home-meds-title" className="text-16 font-bold">집에서 함께 쓰는 약</h2>
+          <p className="text-13 text-muted">처방전 없이 먹이거나 바르는 약(영양제·상비약·다른 병원 약)을 적으면 처방 약과 함께 써도 되는지 확인해요. 지금 쓰는 처방의 가이드와 Pilly Chat에도 바로 반영돼요.</p>
         </div>
       </div>
 
@@ -176,12 +176,12 @@ export function HomeMedications({ childId, today, onChange }) {
             <li key={m.home_medication_id} className="flex items-center gap-3 rounded-xl bg-paper px-3.5 py-2.5">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="break-words text-15 font-semibold">{m.name}</span>
-                <span className="text-13 text-muted">{monthDay(m.started_on)}부터 먹이는 중</span>
+                <span className="text-13 text-muted">{monthDay(m.started_on)}부터 사용 중</span>
               </span>
               <button
                 type="button"
                 onClick={() => setRemoving(m)}
-                aria-label={`${m.name} 그만 먹이기 또는 지우기`}
+                aria-label={`${m.name} 그만 쓰기 또는 지우기`}
                 className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunk"
               >
                 <X size={18} aria-hidden />
@@ -197,17 +197,17 @@ export function HomeMedications({ childId, today, onChange }) {
       ) : (
         <Button variant="secondary" className="h-11" onClick={() => setAdding(true)}>
           <Plus size={18} aria-hidden className="mr-1.5" />
-          먹이는 약 더하기
+          쓰는 약 더하기
         </Button>
       )}
 
       <AlertDialog
         open={!!removing}
         title={removing ? `${removing.name}` : ''}
-        description="오늘까지 먹이고 그만 먹이나요, 아니면 잘못 적은 약인가요?"
+        description="오늘까지만 쓰나요, 아니면 잘못 적은 약인가요?"
       >
         <div className="flex flex-col gap-2">
-          <Button onClick={() => act('end')}>오늘까지 먹였어요</Button>
+          <Button onClick={() => act('end')}>오늘까지 썼어요</Button>
           <Button variant="danger" onClick={() => act('delete')}>잘못 적었어요 (지우기)</Button>
           <Button variant="secondary" onClick={() => setRemoving(null)}>취소</Button>
         </div>

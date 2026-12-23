@@ -60,7 +60,7 @@ def test_other_disease_negation_and_vaccine_words_find_nothing(diagnosis):
         ([], "중이염(고막 천공 아님)", {3568}),  # #181 리뷰: 괄호 안 부정은 그 조각만 뺀다
         ([], "중이염, 발열 없음", {3568}),
         (["J13"], "폐렴, 열 없음", {5474}),  # 연결표에 줄 없는 코드의 병은 병명으로 찾는다
-        ([], "감기 아니고 비염", set()),  # 한 조각 안의 부정은 그 조각을 버린다
+        ([], "감기 아니고 비염", set()),  # 감기는 빠지고 남은 '비염'만으로는 문서를 찾지 못한다
     ],
 )
 def test_negation_drops_only_its_piece(codes, diagnosis, expected):

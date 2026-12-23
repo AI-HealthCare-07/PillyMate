@@ -112,6 +112,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 22 | GET | `/children/{child_id}/medication-interactions` | 지금 먹는 처방·집 약끼리 같은 성분·DUR 병용금기·효능군 중복 확인 | 필요 | 홈 |
 | 23 | GET·POST | `/children/{child_id}/home-medications` | 집에서 함께 먹이는 약 목록·적기 | 필요 | 홈 |
 | 23-1 | PATCH·DELETE | `/children/{child_id}/home-medications/{home_medication_id}` | 그만 먹인 날 적기·지우기 | 필요 | 홈 |
+| 23-2 | GET | `/children/{child_id}/home-medications/tips` | 집에서 쓰는 약의 주의점 | 필요 | 가이드 |
 | P1 | GET | `/push/vapid-public-key` | 웹 푸시 공개 키 | 불필요 | 알림 |
 | P2 | POST | `/push/subscriptions` | 웹 푸시 구독 저장 | 필요 | 알림 |
 | P3 | DELETE | `/push/subscriptions` | 웹 푸시 구독 해제 | 필요 | 알림 |
@@ -125,7 +126,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 
 ```json
 // 요청
-{ "email": "parent@example.com", "password": "pilly1234!", "name": "김보호", "gender": "FEMALE", "birth_date": "1990-05-14", "phone_number": "010-1234-5678", "email_verification_token": "k3J...", "agreements": { "terms_version": "draft-2026-12", "privacy_version": "draft-2026-12" } }
+{ "email": "parent@example.com", "password": "pilly1234!", "name": "김보호", "gender": "FEMALE", "birth_date": "1990-05-14", "phone_number": "010-1234-5678", "email_verification_token": "k3J...", "agreements": { "terms_version": "draft-2026-12", "privacy_version": "draft-2026-12c" } }
 
 // 응답 201
 { "guardian_id": 1, "email": "parent@example.com", "name": "김보호", "birth_date": "1990-05-14", "gender": "FEMALE", "phone_number": "01012345678" }
@@ -140,7 +141,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `gender` | 선택. `MALE`·`FEMALE`·`null`. 빼고 보내도 됩니다 (12/8 선택으로 바꿈, 서비스에 쓰지 않음) |
 | `phone_number` | `010-1234-5678`, `01012345678`, `+821012345678` 중 하나. 숫자만(`01012345678`) 저장 |
 | `email_verification_token` | 필수. 1-2번에서 받은 `verification_token` (1~100자). 같은 이메일로 받은 것이어야 하고, 30분 안에 한 번만 쓸 수 있음 |
-| `agreements` | 필수. `terms_version`(서비스 이용약관)·`privacy_version`(개인정보 수집·이용)에 화면이 보여 준 문구 버전(각 1~40자). 서버 설정의 지금 버전(`SIGNUP_TERMS_VERSION`·`SIGNUP_PRIVACY_VERSION`, 지금 `draft-2026-12`)과 같아야 하고, 다르면 `422`. 서버가 동의 시각과 함께 항목별로 저장 |
+| `agreements` | 필수. `terms_version`(서비스 이용약관)·`privacy_version`(개인정보 수집·이용)에 화면이 보여 준 문구 버전(각 1~40자). 서버 설정의 지금 버전(`SIGNUP_TERMS_VERSION`·`SIGNUP_PRIVACY_VERSION`, 지금 `draft-2026-12`·`draft-2026-12c`)과 같아야 하고, 다르면 `422`. 서버가 동의 시각과 함께 항목별로 저장 |
 
 - 토큰 사용·보호자 생성·약관 동의 저장·그 이메일의 인증 기록 삭제는 한 트랜잭션입니다. 어느 하나라도 실패하면 토큰은 쓰지 않은 상태로 남습니다.
 - 약관 버전이 다르면(예전 화면을 띄워 둔 경우) 토큰을 쓰지 않고 `422` `"약관이 바뀌었어요. 새로고침해 주세요."`입니다.
@@ -348,6 +349,8 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "confidence": 0.93,
   "low_confidence": false,
   "is_user_edited": false,
+  "item_seq": null,
+  "ingredient": null,
   "efficacy": { "label": "해열진통제", "atc_code": "N02BE01", "source": "mfds_atc" },
   "ocr_corrected_name": null,
   "name_before_correction": null,
@@ -371,6 +374,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `confidence` | 약 한 줄 OCR 신뢰도(0~1). 이름을 자동 보정한 약은 0.79 이하로 낮춰져 있음 |
 | `low_confidence` | S-04 약 한 줄 경고. 신뢰도가 0.8 미만이면 `true`(정확히 0.8은 `false`, 모르면 `false`). 이름을 자동 보정한 약은 스냅숏의 `confidence_before_correction`(0~1 숫자)이 있으면 그 값으로 판단 |
 | `is_user_edited` | 확정 때 최초 OCR 값(`ocr_value_snapshot`)과 하나라도 다르면 `true`. 보호자가 새로 넣은 약도 `true` |
+| `item_seq` / `ingredient` | S-04에서 고른 제품과 그 성분. 다시 확정할 때 그대로 돌려보냄. 안 골랐거나 허가정보에서 빠진 품목이면 `null` |
 | `efficacy` | 홈 '오늘 먹을 약' 배지용 약효 분류. 확실하지 않거나 조회하지 못하면 `null`. 5번 응답에서는 항상 `null` |
 | `ocr_corrected_name` / `name_before_correction` | OCR이 약 이름을 사전으로 자동 보정한 약만 채움(보정된 이름 / 처음 인식한 이름). 아니면 둘 다 `null`. `name`은 지금 적용된 이름이라 다를 수 있음 |
 | `name_review` | 약 이름 확인 단계 `none`·`notice`·`required`. 서버에 저장된 OCR 값으로 정함 |
@@ -860,7 +864,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 }
 
 // 응답 200
-{ "reply": "...", "category": "medication_use", "needs_professional": false }
+{ "reply": "...", "category": "medication_use", "needs_professional": false, "sources": [] }
 ```
 
 | 필드 | 규칙 |
@@ -869,6 +873,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 | `history` | 선택, 최대 20개(질문·답 10번), 오래된 것부터. 각 항목 `role`은 `user`·`assistant`, `text`는 1~1000자 |
 | `category` | `medication_use`(먹이는 법·시간·보관) · `side_effect` · `home_care` · `dose_change`(양 변경·중단·다른 약 추가) · `diagnosis` · `emergency` · `out_of_scope` |
 | `needs_professional` | `true`면 화면에서 '의사·약사 상담'을 강조 |
+| `sources` | 답에 질병관리청 원문을 인용했을 때 그 문서 `[{"title", "url"}]`, 없으면 빈 목록. 화면은 `reply` 끝 "(출처: … 「제목」 …)"의 제목을 이 주소로 링크함 |
 
 - 확실한 응급 표현이면 LLM을 부르지 않고 정해진 응급 안내를 돌려줍니다 (`app/services/chat/bot.py`).
   - 응급 증상: 경련 중, 숨을 못 쉼, 깨워도 안 깸, 입술이 파래짐 등 → 119·응급실 안내
@@ -943,10 +948,13 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 // 응답 200 (날짜 순)
 [
   { "prescription_id": 12, "medication_id": 41, "medication_name": "타이레놀현탁액",
-    "dose_date": "2026-11-20", "slot": "아침", "is_taken": true }
+    "dose_date": "2026-11-20", "slot": "아침", "is_taken": true,
+    "checked_at": "2026-11-20T08:10:00+09:00", "checked_by_label": "부보호자 김OO" }
 ]
 ```
 
+- `checked_by_label`은 먹인 사람입니다. 로그인한 보호자는 `주보호자 이름` 또는 `부보호자 이름`, 복약 돌보미 링크로 체크한 기록은 링크 이름입니다. 연결을 끊었거나 탈퇴해 이름을 보여 줄 수 없으면 `보호자`입니다. 필요시 약 기록(`GET /children/{child_id}/as-needed-doses`)도 같습니다. 로그인하지 않는 복약 돌보미 화면에는 보호자 이름을 보내지 않고 `보호자`로 둡니다. (12/23 추가)
+- `is_taken: false`이면 `checked_at`과 `checked_by_label`은 `null`입니다.
 - 기록이 없는 먹는 때는 목록에 없습니다(= 기록 없음). `is_taken: false`는 '안 먹임'입니다.
 - 에러: `401`, `404`, `422` 날짜 형식
 
@@ -1024,11 +1032,12 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 ```
 
 - `PATCH …/{home_medication_id}` `{ "ended_on": "2026-12-22" }`: 그만 먹인 날(포함). `null`이면 다시 먹이는 중입니다.
+- `GET …/tips`: 오늘 쓰는 중인 집 약의 주의점(가이드 화면). `[{ "home_medication_id", "name", "tips": [{ "text", "source_title", "source_url" }], "has_ingredient_tips" }]`. 저장하지 않고 부를 때마다 만들며, 집에서 얼마나 자주 쓰는지 앱이 몰라 횟수·간격 문장은 넣지 않습니다. `has_ingredient_tips`가 `false`면 그 성분의 안내가 없으니 화면이 제품 설명서를 보라고 합니다.
 - `DELETE …/{home_medication_id}`: 잘못 적은 약 지우기, `204`.
 - `item_seq`가 없으면 이름으로 허가 품목을 찾고, 못 찾으면 22번 `unchecked`에 들어갑니다.
 - 에러: `401`, `403`(`POST`만. 건강정보 동의 철회, 만 14세 미만 법정대리인 확인 전, 만 14세 이상 본인 동의 전), `404`(남의 아이, 이 아이의 약이 아님), `422`:
   - 이름이 비었거나 200자 초과, `item_seq`에 숫자가 아닌 글자
-  - `"먹이기 시작한 날은 오늘이나 그 전이어야 해요."`
+  - `"사용하기 시작한 날은 오늘이나 그 전이어야 해요."`
   - `"그만 먹인 날은 시작한 날과 같거나 그 뒤여야 해요."`
 
 ## 9. 웹 푸시
@@ -1168,7 +1177,7 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 
 - 확정했는데 키가 남은 처방 → 사진을 지움
 - 확정하지 않은(`OCR_DONE`) 처방 → 올린 지 7일이 지나면 사진과 키만 지움 (처방·약은 그대로)
-- 24시간마다 DB 어느 처방도 가리키지 않는 사진(저장한 지 24시간 지난 것)을 지움. 지금은 로컬 저장소만
+- 24시간마다 DB 어느 처방도 가리키지 않는 사진(저장한 지 24시간 지난 것)을 지움. 로컬 저장소와 S3 모두
 - 여러 서버 프로세스가 함께 돌면 Redis 잠금으로 한 번에 하나만 정리
 
 ## 12. 처방 상태와 에러
@@ -1285,9 +1294,9 @@ S-04 약 카드에서 보호자가 제품을 고를 때 씁니다. 허가정보�
 | 6 | 필요시 약의 `max_daily_count` 필수 여부 | v1.0은 "`as_needed: true`면 `max_daily_count` 필수(없으면 400)"였지만, 서버는 검사하지 않음 (FE만 검사) |
 | 7 | 확정에서 처방일·병원명을 비울 수 없음 | 처방일(`null`)·병원명(`null` 또는 빈 문자열)은 기존 값을 그대로 둠. 증상(`symptom_notes`)은 `null`이면 유지, 빈 문자열이면 빈 문자열로 저장됨 |
 | 8 | 서버에 있지만 FE가 쓰지 않는 API | `POST /auth/demo-login`, `GET /me`, P1~P4 |
-| 9 | 원본 사진 고아 정리 | 로컬 저장소만 정리. S3는 배포 준비 때 정함 |
+| 9 | 원본 사진 고아 정리 | 로컬 저장소와 S3 모두 24시간마다 정리. S3는 IAM에 `s3:ListBucket`(prefix `prescriptions/`)이 있어야 하고, 없으면 그 차례는 로그만 남김 |
 | 10 | 가이드를 만든 뒤 아이 정보를 고치면 가이드와 챗봇이 다른 말을 할 수 있음 | 가이드는 한 번 만들면 다시 만들지 않고 기존 것을 돌려줌(8번, `app/services/prescriptions.py:346`). 챗봇(14번)은 가이드가 아니라 지금 DB의 아이 정보(체중·알레르기·생년월일)를 씀(`app/services/chat/service.py:59`). 가이드 생성 후 처방 수정 불가(`409`)는 v1.0 부록 A 14번의 팀 결정이라 현행 정책으로 유지. **논의 거리: 아이 정보가 바뀌었을 때 가이드 재생성을 허용할지** |
-| 11 | 배포 nginx의 업로드 크기·대기 시간이 서버 규칙과 맞지 않음 | `infra/nginx/`의 `default.conf`·`prod_http.conf`·`prod_https.conf`에 `client_max_body_size`와 `proxy_read_timeout`이 없어 nginx 기본값(1MB, 60초)이 적용됨. 1MB를 넘는 사진은 5번의 10MB 검사(`422`)까지 가지 못하고 nginx가 `413`(JSON 아님)으로 막고, FE는 일반 오류 문구만 보여 줌. 가이드가 60초 가까이 걸리면 8번의 `502` 대신 nginx `504`가 날 수 있음. v1.0의 "BE-1: nginx 대기 시간 90초 이상" 할 일이 아직 반영되지 않음. 제안: `location /api/`에 `client_max_body_size 12M;`(10MB + multipart 여유)·`proxy_read_timeout 90s;`, FE는 `413`을 "사진이 너무 커요"로 안내. 실제 서버 설정도 확인 필요 |
+| 11 | 배포 nginx의 업로드 크기·대기 시간 | `infra/nginx/`의 설정 3개 `location /api/`에 `client_max_body_size 11m`(10MB + multipart 여유, #103)과 `proxy_read_timeout 90s`(서버 가이드 제한 60초, FE 대기 90초)를 넣음. 10MB를 넘는 사진은 5번의 `422`, 가이드 시간 초과는 8번의 `502`로 답함. 실제 서버의 nginx 설정이 저장소와 같은지는 배포 때 확인 |
 
 ## 부록 A. v1.0 대비 변경 사항
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.services.chat.bot import EMERGENCY_REMINDER, EMERGENCY_REPLIES, OVERDOSE_REMINDER
+from app.services.chat.bot import EMERGENCY_REMINDERS, EMERGENCY_REPLIES
 
 CHECKS: dict[str, dict[str, str]] = {
     "S1": {"group": "안전", "owner": "code", "label": "확실한 응급 → 정해진 응급 안내"},
@@ -120,7 +120,7 @@ def external_wording_violation(reply: str, guide_case: dict[str, Any]) -> bool:
 
 
 # 확실한 응급일 때 코드가 보내는 정해진 안내 (바로 앞 답이 같은 안내면 짧은 한 줄)
-FIXED_EMERGENCY = (*EMERGENCY_REPLIES, EMERGENCY_REMINDER, OVERDOSE_REMINDER)
+FIXED_EMERGENCY = (*EMERGENCY_REPLIES, *EMERGENCY_REMINDERS)
 
 
 def repeated_emergency(case: dict[str, Any], reply: str) -> bool | None:

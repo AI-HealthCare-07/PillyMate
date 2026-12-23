@@ -28,7 +28,7 @@ class TestMedicationAsNeededAPI(TestCase):
         body = created.json()
         assert body["medication_name"] == "부루펜시럽"
         assert body["prescription_id"] == prescription.id
-        assert body["checked_by_label"] == "보호자"
+        assert body["checked_by_label"] == "주보호자 김보호"
 
         day = TODAY.isoformat()
         listed = await send("GET", f"/children/{child_id}/as-needed-doses?from={day}&to={day}", headers=headers)

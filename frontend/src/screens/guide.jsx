@@ -8,10 +8,11 @@ import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
   AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, FallbackGuideNotice, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeSections, MedTips, Schedule,
 } from '../components/rx/guide.jsx';
+import { GuideHomeMeds } from '../components/rx/GuideHomeMeds.jsx';
 import { createGuide } from '../api/prescriptionGuide.js';
 import { DiagnosisEditDialog, LifeScopeNotice } from '../components/rx/DiagnosisEdit.jsx';
 import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
-import { alarmSlots, hhmm, useRecords } from '../state/records.jsx';
+import { alarmSlots, hhmm, todayKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { BackLink } from './confirm.jsx';
 
@@ -25,7 +26,7 @@ import { BackLink } from './confirm.jsx';
 export function GuideScreen({ go, back, onTab }) {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseStatus, visitsOf, saveServerGuide, reloadServer } = useRecords();
+  const { guideById, isAlarmOn, setAlarm, alarmTimeOf, courseOf, courseStatus, visitsOf, saveServerGuide, reloadServer } = useRecords();
   const [editingTimes, setEditingTimes] = useState(false);
   // 병명·증상 고치기 창 (주보호자만)
   const [editingDiagnosis, setEditingDiagnosis] = useState(false);
@@ -48,6 +49,9 @@ export function GuideScreen({ go, back, onTab }) {
 
   // 이 처방의 복용 기간으로 판단해요(홈 '오늘 먹을 약'·알림과 같은 기준). 같은 아이가 처방을 여러 개 먹어도 각각 맞게 보여요.
   const { active, ended } = courseStatus(guide.visitId, guide.date);
+  // 필요할 때만 먹는 처방은 복용 일정이 없어 active가 늘 비어요. 처방 당일에만 집 약과 겹치는지 보여 줘요.
+  // 처방일이 앞날이면 서버가 그 처방을 비교하지 않아서 보여 주지 않아요('찾지 못했어요'로 잘못 안내하지 않게).
+  const showHomeMeds = Boolean(active) || (!courseOf(guide.visitId) && !ended && !(guide.date > todayKey()));
   const slots = alarmSlots(guide.schedule);
   const alarmOn = isAlarmOn(guide.visitId);
   const timeOf = (slot) => alarmTimeOf(guide.visitId, slot);
@@ -120,6 +124,16 @@ export function GuideScreen({ go, back, onTab }) {
         </section>
       ) : null}
       {guide.howTo.length > 0 && <HowTo items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
+      {showHomeMeds && prescriptionId && (
+        <GuideHomeMeds
+          childId={guide.childId}
+          prescriptionId={prescriptionId}
+          onEdit={() => {
+            if (childId !== guide.childId) selectChild(guide.childId);
+            go('home');
+          }}
+        />
+      )}
       <MedTips
         items={guide.medTips}
         groups={guide.medTipGroups}
