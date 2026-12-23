@@ -220,3 +220,117 @@ def test_llm_failure_still_gives_note():
 
 def test_shared_words_stay_the_same_as_bot():
     assert visit.LLM_FAILED_PREFIX == bot.LLM_FAILED_EMERGENCY_PREFIX
+
+
+# ---- #251 리뷰: 부정은 그 온도 바로 뒤만, 기간은 나이로 읽지 않고, 다른 말에 붙은 '적게'는 빼기
+@pytest.mark.parametrize(
+    "text",
+    [
+        "어제는 열이 없었는데 지금 38.5도예요",
+        "37도는 아니고 38도예요 열나요",
+        "열이 지금 38.5예요",
+        "체온 재니까 38.4예요",
+        "38.5도예요",
+        "오빠는 괜찮은데 아기가 열이 38도예요",
+        "열은 없는 줄 알았는데 재보니 38.2도예요",
+        "38.1℃ 나왔어요",
+        "해열제 먹였는데도 39도예요",
+        "언니한테 옮았는지 아기가 38.6도예요",
+        "열이 안 내려요 38.3도예요",
+        "38도 넘어요",
+        "어제 38도였고 오늘은 38.8도예요",
+    ],
+)
+def test_registered_two_month_old_with_fever(text):
+    assert is_young_infant_fever(text, 2)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "37.5도예요",
+        "38도는 안 넘어요",
+        "38도 아니에요 37.8도예요",
+        "분유를 40도 물에 타요",
+        "오빠가 열이 38도예요",
+        "5살 언니가 38.5도예요",
+        "목욕물 38도면 돼요?",
+        "물 온도는 40도로 맞춰요",
+        "열이 38도 미만이에요",
+        "몸무게가 38.5예요",
+        "열이 없어요",
+    ],
+)
+def test_registered_two_month_old_without_fever(text):
+    assert not is_young_infant_fever(text, 2)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "입원한 지 2개월 됐고 열이 38도예요",
+        "감기약 먹은 지 1개월인데 열이 38도예요",
+        "이사 온 지 2개월인데 열이 38도예요",
+        "약 1개월 먹었는데 열이 38도예요",
+    ],
+)
+def test_period_is_not_age(text):
+    assert not is_young_infant_fever(text, 60)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "태어난 지 2개월인데 열이 38도예요",
+        "태어난 지 50일 됐는데 38.5도예요",
+        "2개월 아기 입원한 지 3일 됐는데 열이 38도예요",
+    ],
+)
+def test_since_birth_is_age(text):
+    assert is_young_infant_fever(text, 60)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "쉬를 안 해요",
+        "소변을 안 해요",
+        "쉬를 하루 종일 안 했어요",
+        "쉬야를 안 해요",
+        "쉬 안 해요",
+        "소변이 평소보다 적어요",
+        "소변을 너무 적게 봐요",
+        "오줌을 안 했어요",
+        "쉬를 한 번도 안 했어요",
+        "소변량이 많이 줄었어요",
+        "소변을 봐야 하는데 안 봐요",
+        "소변 볼 시간인데 안 봐요",
+    ],
+)
+def test_urine_in_everyday_words(text):
+    assert visit_note(text) == URINE_NOTE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "소변은 안 줄었어요. 약은 언제 먹여요?",
+        "소변은 정상인데 밥을 적게 먹어요",
+        "소변은 잘 보는데 밥을 안 먹어요",
+        "소변량은 줄어들지 않았어요",
+        "쉬는 날에도 병원 해요?",
+        "푹 쉬고 있는데 약을 안 먹어요",
+        "쉬지 않고 울어요",
+        "소변은 괜찮은데 변을 안 봐요",
+        "소변은 보는데 잠을 안 자요",
+        "쉬운 방법 없어요?",
+        "아이가 쉬 할 때 아프대요",
+    ],
+)
+def test_urine_is_fine_or_other_talk(text):
+    assert visit_note(text) is None
+
+
+def test_answer_is_kept_when_urine_is_fine():
+    out = ask("소변은 안 줄었어요. 약은 언제 먹여요?", FakeLLM("아침 식사 뒤에 먹이면 괜찮아요."))
+    assert out["reply"] == "아침 식사 뒤에 먹이면 괜찮아요."
