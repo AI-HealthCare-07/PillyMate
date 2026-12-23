@@ -18,4 +18,5 @@ export const privacyContactText = () =>
  * 서버 설정(app/core/config.py의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION)도 같이 올려야 해요. 다르면 가입이 422로 막혀요. */
 export const SIGNUP_TERMS_VERSION = 'draft-2026-12';
 // 12/16: 수집 항목에 카카오 회원번호(카카오 로그인 이용 시) 추가 (draft-2026-12b)
-export const SIGNUP_PRIVACY_VERSION = 'draft-2026-12b';
+// 12/23: 저장 위치(호주 시드니) 추가 (draft-2026-12c)
+export const SIGNUP_PRIVACY_VERSION = 'draft-2026-12c';

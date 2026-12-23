@@ -156,7 +156,7 @@ class Config(BaseSettings):
     # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
     # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
-    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12b"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12c"
 
     # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.
