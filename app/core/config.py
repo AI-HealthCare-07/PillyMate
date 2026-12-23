@@ -6,6 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,11 +16,20 @@ class Env(StrEnum):
     PROD = "prod"
 
 
+# 운영(ENV=prod)에서 쓰면 안 되는 SECRET_KEY. 예전 envs/example.*.env에 들어 있던 예시 값이다 (NFR-SEC-002)
+EXAMPLE_SECRET_KEYS = frozenset({"oz-codingschool-AI-health260127!@"})
+MIN_PROD_SECRET_KEY_LENGTH = 32
+DEFAULT_SECRET_KEY_PREFIX = "default-secret-key"
+
+
 class Config(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="allow")
+    # hide_input_in_errors: 설정 오류로 켜지지 않을 때 로그에 입력값(비밀번호·키)이 찍히지 않게 한다.
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="allow", hide_input_in_errors=True
+    )
 
     ENV: Env = Env.LOCAL
-    SECRET_KEY: str = f"default-secret-key{uuid.uuid4().hex}"
+    SECRET_KEY: str = f"{DEFAULT_SECRET_KEY_PREFIX}{uuid.uuid4().hex}"
     TIMEZONE: zoneinfo.ZoneInfo = field(default_factory=lambda: zoneinfo.ZoneInfo("Asia/Seoul"))
     TEMPLATE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent, "templates")
 
@@ -161,3 +171,21 @@ class Config(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @model_validator(mode="after")
+    def _check_prod_secret_key(self) -> "Config":
+        """운영에서는 SECRET_KEY가 비었거나, 짧거나, 예시 값이거나, 기본값(프로세스마다 바뀌는 무작위 값)이면 켜지지 않는다.
+        기본값은 worker마다 달라 로그인 토큰이 다른 worker에서 풀리지 않는다. 로컬·개발은 검사하지 않는다."""
+        if self.ENV != Env.PROD:
+            return self
+        key = self.SECRET_KEY
+        if (
+            len(key) < MIN_PROD_SECRET_KEY_LENGTH
+            or key in EXAMPLE_SECRET_KEYS
+            or key.startswith(DEFAULT_SECRET_KEY_PREFIX)
+        ):
+            raise ValueError(
+                f"ENV=prod에서는 SECRET_KEY에 {MIN_PROD_SECRET_KEY_LENGTH}자 이상 무작위 값을 넣어야 해요 "
+                '(python -c "import secrets; print(secrets.token_urlsafe(48))")'
+            )
+        return self
