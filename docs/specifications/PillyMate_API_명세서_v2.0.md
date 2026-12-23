@@ -349,6 +349,8 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
   "confidence": 0.93,
   "low_confidence": false,
   "is_user_edited": false,
+  "item_seq": null,
+  "ingredient": null,
   "efficacy": { "label": "해열진통제", "atc_code": "N02BE01", "source": "mfds_atc" },
   "ocr_corrected_name": null,
   "name_before_correction": null,
@@ -372,6 +374,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `confidence` | 약 한 줄 OCR 신뢰도(0~1). 이름을 자동 보정한 약은 0.79 이하로 낮춰져 있음 |
 | `low_confidence` | S-04 약 한 줄 경고. 신뢰도가 0.8 미만이면 `true`(정확히 0.8은 `false`, 모르면 `false`). 이름을 자동 보정한 약은 스냅숏의 `confidence_before_correction`(0~1 숫자)이 있으면 그 값으로 판단 |
 | `is_user_edited` | 확정 때 최초 OCR 값(`ocr_value_snapshot`)과 하나라도 다르면 `true`. 보호자가 새로 넣은 약도 `true` |
+| `item_seq` / `ingredient` | S-04에서 고른 제품과 그 성분. 다시 확정할 때 그대로 돌려보냄. 안 골랐거나 허가정보에서 빠진 품목이면 `null` |
 | `efficacy` | 홈 '오늘 먹을 약' 배지용 약효 분류. 확실하지 않거나 조회하지 못하면 `null`. 5번 응답에서는 항상 `null` |
 | `ocr_corrected_name` / `name_before_correction` | OCR이 약 이름을 사전으로 자동 보정한 약만 채움(보정된 이름 / 처음 인식한 이름). 아니면 둘 다 `null`. `name`은 지금 적용된 이름이라 다를 수 있음 |
 | `name_review` | 약 이름 확인 단계 `none`·`notice`·`required`. 서버에 저장된 OCR 값으로 정함 |

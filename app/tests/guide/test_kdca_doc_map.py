@@ -106,7 +106,7 @@ def ages_sns(code: str) -> set[int]:
     return {d.sn for age in (0, 3, 9, 15) for allergy in (False, True) for d in docs_for([code], age, allergy)}
 
 
-@pytest.mark.parametrize("code", ["J051", "J0510", "B010", "J451", "A099", "J030", "H101", "j05.1", " b01.0 "])
+@pytest.mark.parametrize("code", ["J051", "J0510", "B010", "J451", "A099", "J030", "H1020", "j05.1", " b01.0 "])
 def test_no_inherit_code_and_its_children_get_no_parent_document(code):
     assert ages_sns(code) == set()
 
@@ -119,7 +119,7 @@ def test_codes_not_blocked_still_inherit(code, sn):
 
 
 # 질병관리청 문서 검수(연결표 검수 문서 "쉬운 병명 상속을 막은 코드" 절)에서 문서가 맞다고 본 코드만 자기 줄로 다시 연다
-REOPENED = {"H669": 3568, "H6690": 3568, "H6691": 3568, "J042": 5727, "L011": 2087}
+REOPENED = {"H669": 3568, "H6690": 3568, "H6691": 3568, "J042": 5727, "L011": 2087, "H101": 5266}
 
 
 # 연결표에서 none으로 막은 뒤, 위 코드에 쉬운 병명이 붙어 no_inherit에도 넣은 코드 (쉬운 병명 소아 다빈도 1묶음).

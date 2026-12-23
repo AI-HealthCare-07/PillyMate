@@ -58,6 +58,9 @@ class TemporaryShareMedicationResponse(BaseModel):
     dose_per_time: Decimal | None = None
     unit: str | None = None
     usage: str | None = None
+    # 화면이 '먹였어요/발랐어요/사용했어요'를 고를 때 쓴다 (careVerb.js)
+    dosage_form: str | None = None
+    route: str | None = None
     slot: str
     is_taken: bool
     checked_at: datetime | None = None

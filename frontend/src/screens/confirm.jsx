@@ -740,6 +740,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
         hospital: ocr.hospital,
         // 병명을 모르면 건강기록 제목은 서버 기록과 같게 '처방전 기록'·'약봉투 기록'으로 둬요
         title: diseaseName || `${sourceType === 'PILL_BAG' ? '약봉투' : '처방전'} 기록`,
+        note: detail.symptom_notes,
         meds: withConfirmedMeds(meds, confirmed),
         sourceType,
       });
