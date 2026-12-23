@@ -8,6 +8,7 @@ GET  /prescriptions/{id}/guide    저장된 가이드를 돌려준다
 """
 
 import logging
+from collections.abc import Mapping
 from decimal import Decimal
 from time import perf_counter
 from typing import Any
@@ -19,7 +20,9 @@ from tortoise.transactions import in_transaction
 
 from app.core import config
 from app.core.config import Env
+from app.dtos.prescription_registration import MedicationEfficacy
 from app.dtos.prescriptions import (
+    DiagnosisUpdateRequest,
     EfficacyResponse,
     GuideResponse,
     MedicationConfirmItem,
@@ -32,7 +35,9 @@ from app.models.guides import Guide
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.repositories.prescription_repository import PrescriptionRepository
+from app.services import diagnosis_input
 from app.services.diagnosis_code_names import diagnosis_codes_response
+from app.services.drug_efficacy import Efficacy
 from app.services.drug_lookup import efficacy_for, get_drug_index
 from app.services.drug_search import find_by_item_seq
 from app.services.guide.few_shot import copied_sentences, load_examples, with_examples
@@ -40,6 +45,7 @@ from app.services.guide.pharmacy_bag import pharmacy_fields, pharmacy_info_from_
 from app.services.guide.reference_compare import SearchUnavailableError, build_compare_refs, compare_reference
 from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
+from app.services.medication_alarms import scheduled_slots
 from app.services.ocr_snapshot import field_checks, insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
     dispensed_date_of,
@@ -79,6 +85,13 @@ MSG_CODES_UNANSWERED = "처방전에 적힌 병이 이번 처방과 맞는지 �
 MSG_NOT_CONFIRMED = "처방을 먼저 확정해 주세요."
 MSG_GUIDE_FAILED = "가이드를 만들지 못했어요. 다시 시도해 주세요."
 MSG_NO_GUIDE = "아직 만든 가이드가 없어요."
+MSG_DIAGNOSIS_NOT_CONFIRMED = "확정한 처방만 병명을 고칠 수 있어요. 처방 확인 화면에서 확정해 주세요."
+MSG_DIAGNOSIS_CHANGED = "가이드를 만드는 동안 병명이 바뀌었어요. 가이드를 다시 만들어 주세요."
+
+
+def diagnosis_key(p: Prescription) -> tuple:
+    """가이드에 들어가는 병명 입력(병명·기호 확인·증상). 가이드를 만드는 동안 이 값이 바뀌면 그 가이드는 저장하지 않는다."""
+    return (p.diagnosis_user_input, bool(p.diagnosis_codes_checked), tuple(p.symptoms or ()))
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -102,9 +115,8 @@ def is_user_edited(snapshot: dict | None, values: dict[str, Any]) -> bool:
 
 def missing_fields(request: PrescriptionConfirmRequest) -> list[str]:
     """비어 있으면 안 되는 칸 이름 목록 (400 문구에 그대로 넣는다)."""
+    # 병명은 필수가 아니다(2026-12-21): 병명을 몰라도 확정하고 가이드를 만든다. 가이드는 질환별 생활 안내만 줄인다.
     missing = []
-    if not (request.diagnosis_user_input or "").strip():
-        missing.append("diagnosis_user_input")
     for i, m in enumerate(request.medications):
         # 명세 7번: 약마다 이름·경로·제형만 필수다. 경로가 있어야 외용제에 '한 번에 바를 양'을 안내하지 않는다.
         # 1회 양·단위·하루 횟수·기간은 OCR이 못 읽은 채로 보호자가 넘어갈 수 있어서 비워도 확정한다(가이드는 빈 칸을 '—'로 보여 준다).
@@ -167,7 +179,21 @@ def efficacy_of(m: Medication) -> EfficacyResponse | None:
     return EfficacyResponse(**found.as_dict()) if found else None
 
 
-def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool) -> PrescriptionDetailResponse:
+def to_efficacy_response(found: Efficacy | None) -> MedicationEfficacy | None:
+    """약효 분류 → 응답 모양 { label, atc_code, source }. 확정(7번)·상세(6번)·돌보미 화면이 같이 쓴다."""
+    if found is None:
+        return None
+    return MedicationEfficacy(label=found.label, atc_code=found.atc_code, source=found.source)
+
+
+def prescription_detail(
+    p: Prescription,
+    meds: list[Medication],
+    has_guide: bool,
+    efficacies: Mapping[int, Efficacy] | None = None,
+) -> PrescriptionDetailResponse:
+    """efficacies: { medication_id: 약효 } (prescription_query.efficacies_of). 없는 약은 efficacy가 null."""
+    efficacies = efficacies or {}
     return PrescriptionDetailResponse(
         prescription_id=p.id,
         child_id=p.child_id,  # type: ignore[attr-defined]
@@ -180,6 +206,7 @@ def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool
         diagnosis_codes_checked=bool(getattr(p, "diagnosis_codes_checked", False)),
         diagnosis_user_input=p.diagnosis_user_input,
         symptom_notes=p.symptom_notes,
+        symptoms=getattr(p, "symptoms", None) or [],
         image_url=None,  # 이미지 주소 발급(서명 URL)은 업로드 API 담당 쪽에서 붙인다
         has_guide=has_guide,
         created_at=p.created_at,
@@ -201,7 +228,8 @@ def prescription_detail(p: Prescription, meds: list[Medication], has_guide: bool
                 is_user_edited=m.is_user_edited,
                 item_seq=m.item_seq,
                 ingredient=m.ingredient,
-                efficacy=efficacy_of(m),
+                efficacy=to_efficacy_response(efficacies.get(m.id)),
+                slots=scheduled_slots(m),
             )
             for m in meds
         ],
@@ -257,8 +285,11 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         "prescription_id": p.id,
         "prescription_date": p.prescription_date.isoformat() if p.prescription_date else None,
         "hospital_name": p.hospital_name,
-        "diagnosis_user_input": p.diagnosis_user_input,
+        # 예전에 '모름'·'없음'으로 저장된 병명도 병명으로 쓰지 않는다 (질환 템플릿·문서 검색·제목)
+        "diagnosis_user_input": diagnosis_input.clean_diagnosis(p.diagnosis_user_input),
         "symptom_notes": p.symptom_notes,
+        # 증상 버튼 값. 병명을 짐작하는 데 쓰지 않고, 공식 증상 문서(열·변비)와 관리 포인트 순서에만 쓴다
+        "symptoms": diagnosis_input.clean_symptoms(getattr(p, "symptoms", None)),
         # 아래 둘은 가이드 하단 '생성 근거'에만 쓴다 (guide.service.record_of). LLM에는 보내지 않는다.
         # 없어도 가이드는 만들어지므로 getattr로 읽는다 (칸이 없는 가짜 행을 쓰는 테스트도 그대로 돈다).
         "source_type": getattr(source_type, "value", source_type)
@@ -382,10 +413,14 @@ class PrescriptionService:
                 {
                     "prescription_date": request.prescription_date or p.prescription_date,
                     "hospital_name": request.hospital_name or p.hospital_name,
-                    "diagnosis_user_input": (request.diagnosis_user_input or "").strip(),
+                    # 비었거나 '모름'·'잘 모르겠어요'면 NULL(병명 모름). 그런 말을 병명으로 저장하지 않는다
+                    "diagnosis_user_input": diagnosis_input.clean_diagnosis(request.diagnosis_user_input),
                     # 기호가 없는 처방(약봉투 등)은 확인할 것이 없으므로 true를 받아도 false로 둔다
                     "diagnosis_codes_checked": bool(request.diagnosis_codes_checked and has_codes),
                     "symptom_notes": request.symptom_notes if request.symptom_notes is not None else p.symptom_notes,
+                    "symptoms": (diagnosis_input.clean_symptoms(request.symptoms) or None)
+                    if request.symptoms is not None
+                    else getattr(p, "symptoms", None),
                     "status": PrescriptionStatus.CONFIRMED,
                 },
             )
@@ -404,7 +439,11 @@ class PrescriptionService:
         # 확정이 저장된 뒤에만 원본 사진을 지운다(확인 단계까지만 보관). 삭제가 실패해도 확정은 그대로 성공이고,
         # 키가 남아 다시 확정하거나 가이드를 만들 때 다시 지운다.
         await discard_prescription_image(p)
-        return prescription_detail(p, await self.repo.get_medications(p.id), has_guide=False)
+        # 약효는 6번 상세·돌보미 화면과 같은 순서(약봉투 인쇄 → 내부 CSV → 식약처 API)로 찾는다
+        from app.services.prescription_query import efficacies_of
+
+        meds = await self.repo.get_medications(p.id)
+        return prescription_detail(p, meds, has_guide=False, efficacies=await efficacies_of(meds))
 
     # ------------------------------------------------------------------ 8. 가이드 생성
     async def create_guide(self, prescription_id: int, guardian_id: int) -> tuple[GuideResponse, bool]:
@@ -423,14 +462,9 @@ class PrescriptionService:
         # 확정 때 사진 삭제가 실패해 키가 남아 있으면 다시 지운다. 가이드는 사진을 쓰지 않으므로 실패해도 그대로 만든다.
         await discard_prescription_image(p)
 
-        meds = await self.repo.get_medications(p.id)
-        child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)
+        made_for = diagnosis_key(p)  # 어느 병명·증상으로 만든 가이드인지 (기다리는 동안 병명을 고치면 저장하지 않는다)
         try:
-            with anyio.fail_after(GUIDE_TIMEOUT_SECONDS):
-                raw = await anyio.to_thread.run_sync(
-                    lambda: generate_guide(child_d, prescription_d, meds_d), abandon_on_cancel=True
-                )
-            content = to_view(raw)
+            content = await self._generate_content(p)
         except Exception as e:  # LLM 실패는 모듈 안에서 fallback으로 처리되므로, 여기 오는 건 예상 못 한 오류
             logger.exception("가이드 생성 실패: prescription_id=%s", p.id)
             # 저장된 가이드(다시 만들던 기본 가이드, 기다리는 동안 다른 요청이 저장한 것)가 있으면 오류 대신 그것을 보여 준다
@@ -442,6 +476,12 @@ class PrescriptionService:
         if guide is None:
             try:
                 async with in_transaction():
+                    now = await self.repo.lock_prescription(p.id)
+                    if now is None:  # 기다리는 동안 처방이 지워짐
+                        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+                    if diagnosis_key(now) != made_for:
+                        # 만드는 동안 병명·증상이 바뀌었다: 이전 병명의 가이드를 저장하지 않는다
+                        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_DIAGNOSIS_CHANGED)
                     guide = await self.repo.create_guide(p.id, content)
                     await self.repo.update_prescription(p, {"status": PrescriptionStatus.GUIDE_DONE})
                 return guide_response(guide), True
@@ -449,16 +489,91 @@ class PrescriptionService:
                 # 버튼을 두 번 눌러 동시에 만들어진 경우: 먼저 저장된 것과 견준다
                 if await self.repo.get_guide(p.id) is None:
                     raise
-        return await self._replace_fallback(p.id, content)
+        return await self._replace_fallback(p.id, content, made_for)
 
-    async def _replace_fallback(self, prescription_id: int, content: dict) -> tuple[GuideResponse, bool]:
+    async def _generate_content(self, p: Prescription) -> dict[str, Any]:
+        """가이드 내용(화면 형식)을 새로 만든다. LLM 실패는 가이드 모듈이 기본 가이드(status 'fallback')로 처리한다."""
+        meds = await self.repo.get_medications(p.id)
+        child_d, prescription_d, meds_d = guide_inputs(p.child, p, meds)
+        with anyio.fail_after(GUIDE_TIMEOUT_SECONDS):
+            raw = await anyio.to_thread.run_sync(
+                lambda: generate_guide(child_d, prescription_d, meds_d), abandon_on_cancel=True
+            )
+        return to_view(raw)
+
+    # ------------------------------------------------------------------ 8-1. 병명·증상 고치기 (가이드를 만든 뒤에도)
+    async def update_diagnosis(
+        self, prescription_id: int, guardian_id: int, request: DiagnosisUpdateRequest
+    ) -> tuple[PrescriptionDetailResponse, GuideResponse | None]:
+        """확정한 처방의 병명·기호 확인·증상만 바꾼다. 약·복용 일정·알림은 그대로다(일정·알림은 약 줄에서 계산한다).
+
+        가이드가 이미 있으면 새 병명으로 바로 다시 만들어 같은 가이드 행을 고쳐 쓴다(이전 병명의 가이드가 남지 않게).
+        LLM이 실패하면 새 병명으로 만든 기본 가이드가 저장되고, 가이드 만들기(`POST /guide`)를 다시 부르면 다시 시도한다.
+        가이드를 만드는 중 예상 못 한 오류가 나면 병명도 바꾸지 않는다(502) — 병명과 가이드가 어긋나지 않게.
+        정리한 병명·기호 확인·증상이 지금 값과 같으면 아무것도 저장하지 않고 지금 처방·가이드를 그대로 돌려준다.
+        금기·용량·약사 확인 같은 안전 문장은 LLM이 아니라 코드가 약 정보로 다시 붙이므로 새 가이드에도 그대로 있다.
+        """
+        p = await self._get(prescription_id, guardian_id)
+        if p.status not in (PrescriptionStatus.CONFIRMED, PrescriptionStatus.GUIDE_DONE):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_DIAGNOSIS_NOT_CONFIRMED)
+        has_codes = bool(diagnosis_codes_response(p.diagnosis_extracted))
+        values: dict[str, Any] = {"diagnosis_user_input": diagnosis_input.clean_diagnosis(request.diagnosis_user_input)}
+        if has_codes and request.diagnosis_codes_checked is not None:
+            values["diagnosis_codes_checked"] = bool(request.diagnosis_codes_checked)
+        if request.symptoms is not None:
+            values["symptoms"] = diagnosis_input.clean_symptoms(request.symptoms) or None
+        before = diagnosis_key(p)
+        for key, value in values.items():  # 새 값으로 가이드를 만들기 위해 행에만 먼저 넣는다 (저장은 아래에서)
+            setattr(p, key, value)
+
+        if diagnosis_key(p) == before:
+            # 정리한 값이 지금과 같으면(병명·기호 확인·증상 모두 그대로) 저장도 LLM 호출도 하지 않는다.
+            # 다시 만들면 LLM이 실패했을 때 멀쩡한 가이드가 기본 가이드로 바뀔 수 있다 (#227 리뷰). 가이드가 없으면 null.
+            guide = await self.repo.get_guide(p.id)
+        else:
+            guide = await self._save_diagnosis(p, values)
+        meds = await self.repo.get_medications(p.id)
+        return prescription_detail(p, meds, has_guide=guide is not None or await self.repo.has_guide(p.id)), (
+            guide_response(guide) if guide else None
+        )
+
+    async def _save_diagnosis(self, p: Prescription, values: dict[str, Any]) -> Guide | None:
+        """병명 값을 저장하고, 가이드가 있으면 새 병명으로 다시 만든 내용을 같은 행에 저장한다(한 트랜잭션)."""
+        guide = None
+        # 두 번까지: 처음에 가이드가 없었는데 저장하는 사이 '가이드 만들기'가 이전 병명으로 저장했으면 새 병명으로 다시 만든다
+        for _ in range(2):
+            content = None
+            if await self.repo.has_guide(p.id):
+                try:
+                    content = await self._generate_content(p)
+                except Exception as e:
+                    logger.exception("병명 고친 뒤 가이드 다시 만들기 실패: prescription_id=%s", p.id)
+                    raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=MSG_GUIDE_FAILED) from e
+            async with in_transaction():
+                # 처방 행을 먼저 잠근다: 같은 처방의 가이드 만들기·다시 만들기가 저장 전에 병명을 견줄 때 이 저장을 기다린다
+                if await self.repo.lock_prescription(p.id) is None:
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+                await self.repo.update_prescription(p, values)
+                saved = await self.repo.get_guide_for_update(p.id)
+                if saved is not None and content is not None:
+                    guide = await self.repo.update_guide_content(saved, content)
+            if saved is None or content is not None:
+                break
+        return guide
+
+    async def _replace_fallback(
+        self, prescription_id: int, content: dict, made_for: tuple | None = None
+    ) -> tuple[GuideResponse, bool]:
         """저장된 가이드가 아직 기본 가이드이고 새 것이 정상일 때만 고쳐 쓴다. LLM을 기다리는 동안 다른 요청이 저장했을 수
-        있으므로 행을 잠그고 다시 읽는다 (늦게 끝난 요청이 정상 가이드를 덮거나 예전 기본 가이드를 돌려주지 않게)."""
+        있으므로 행을 잠그고 다시 읽는다 (늦게 끝난 요청이 정상 가이드를 덮거나 예전 기본 가이드를 돌려주지 않게).
+        made_for(만들 때의 병명·증상)가 지금 처방과 다르면 고쳐 쓰지 않는다: 그사이 병명 고치기가 새 병명으로 저장했다."""
         async with in_transaction():
+            now = await self.repo.lock_prescription(prescription_id)
             saved = await self.repo.get_guide_for_update(prescription_id)
-            if saved is None:  # 기다리는 동안 처방이 지워짐
+            if now is None or saved is None:  # 기다리는 동안 처방이 지워짐
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
-            replace = is_fallback_guide(saved) and content.get("status") != "fallback"
+            same_diagnosis = made_for is None or diagnosis_key(now) == made_for
+            replace = same_diagnosis and is_fallback_guide(saved) and content.get("status") != "fallback"
             if replace:
                 await self.repo.update_guide_content(saved, content)
         return guide_response(saved), replace

@@ -79,19 +79,11 @@ def test_name_picks_only_the_reviewed_group_condition_and_warning(code):
     assert diseases_of({"diagnosis_user_input": name}, 60) == WARNINGS.get(code, [])
 
 
-# CONDITION_WORDS의 '귀'는 한 글자라 '사마귀'·'귀지'·'기저귀'도 중이염으로 잡는다. 고칠 때까지 B07·H612는 넣지 않는다.
-# L22 '기저귀 피부염'은 이 묶음 전(프론트 표)부터 있던 이름이라 예외로 두고, 고칠 일로 남긴다 (검수표 '남은 일')
-EAR_WORD_KNOWN = {"L22": "기저귀 피부염"}
-
-
-def test_no_name_has_the_one_letter_ear_word():
-    with_ear = {code: name for code, name in load_easy_names().items() if "귀" in name}
-    assert with_ear == EAR_WORD_KNOWN
-
-
-def test_known_ear_word_name_still_turns_on_otitis():
-    # 위 예외가 실제로 중이염 조건을 켜는지 (CONDITION_WORDS를 고치면 이 테스트를 지우고 예외도 비운다)
-    assert conditions_of({"diagnosis_user_input": EAR_WORD_KNOWN["L22"]}) == {"otitis"}
+# '귀'가 든 쉬운 병명 중 중이염 조건(otitis)을 켜는 것은 중이염(H65·H66)뿐이다. '기저귀 피부염'(L22)·'사마귀'·'귀지'는
+# generator.EAR_LOOKALIKE_WORDS로 켜지 않는다 (test_condition_words_ear.py)
+def test_only_ear_disease_names_turn_on_otitis():
+    on = {c for c, n in load_easy_names().items() if "otitis" in conditions_of({"diagnosis_user_input": n})}
+    assert {"H65", "H66"} <= on and all(c.startswith(("H65", "H66")) for c in on)
 
 
 @pytest.mark.parametrize(
