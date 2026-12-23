@@ -519,3 +519,132 @@ def test_urine_decrease_in_longer_sentences(text):
 )
 def test_urine_is_fine_but_something_else_is_not(text):
     assert visit_note(text) is None
+
+
+# ---- #251 네 번째 리뷰: 빨간 변, 소변을 안 본 시간·'-습니다', 큰아이 이야기 뒤의 열, 기간을 나이로 읽던 말
+@pytest.mark.parametrize(
+    "text",
+    [
+        "변이 빨개요",
+        "변에 빨간 게 섞여 있어요",
+        "똥이 빨간색이에요",
+        "응가가 붉은색이에요",
+        "변 색이 빨개요",
+        "빨간 똥을 쌌어요",
+        "기저귀에 빨간 게 묻었어요",
+        "변이 좀 붉어요",
+        "변이 새빨개요",
+    ],
+)
+def test_red_stool(text):
+    assert visit_note(text) == STOOL_NOTE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "설사해서 엉덩이가 빨개요",
+        "기저귀 발진이 빨개요",
+        "기저귀에 빨간 발진이 있어요",
+        "변이 빨갛지는 않아요",
+        "변을 보고 나면 항문이 빨개요",
+        "빨간 설사약 먹어도 돼요?",
+        "볼이 빨개요",
+        "기저귀 찬 곳이 빨개요",
+    ],
+)
+def test_red_but_not_stool(text):
+    assert visit_note(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "소변을 안 본 지 8시간 됐어요",
+        "오줌 안 싼 지 10시간 됐어요",
+        "소변을 안 봅니다",
+        "소변이 안 나옵니다",
+        "쉬가 줄었어요",
+        "쉬가 안 나와요",
+        "소변을 못 본 지 반나절이에요",
+        "오줌을 안 눕니다",
+        "쉬를 안 한 지 9시간이에요",
+        "소변이 점점 줄고 있어요",
+    ],
+)
+def test_urine_hours_and_formal_endings(text):
+    assert visit_note(text) == URINE_NOTE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "소변 검사 안 했어요",
+        "소변 검사 안 한 지 오래됐어요",
+        "소변은 보는데 변을 안 본 지 3일 됐어요",
+        "소변은 잘 보고 약은 안 한 번 먹었어요",
+        "소변은 안 줄었습니다",
+    ],
+)
+def test_urine_not_decreased(text):
+    assert visit_note(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "형이 독감인데 38.5도예요",
+        "첫째가 감기였는데 지금 열이 38도예요",
+        "오빠는 괜찮은데 38.5도예요",
+        "언니가 열이 났는데 지금 열이 38도예요",
+        "큰애가 아팠는데 열이 39도까지 올라요",
+        "누나가 장염인데 열이 38.2도예요",
+    ],
+)
+def test_fever_after_older_sibling_clause(text):
+    assert is_young_infant_fever(text, 2)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "첫째가 열이 38도예요",
+        "첫째가 5살인데 열이 38도예요",
+        "첫째가 열이 나는데 38도예요",
+        "형이 열이 38.5도인데 약 먹여도 돼요?",
+        "언니가 지금 39도예요",
+        "5살인데 열이 38도예요",
+    ],
+)
+def test_older_sibling_fever(text):
+    assert not is_young_infant_fever(text, 2)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "약을 2개월 먹였는데 열이 38도예요",
+        "2개월 처방 받았는데 열이 38도예요",
+        "기침이 2개월 됐는데 열이 38도예요",
+        "비염약을 2개월 먹는데 열이 38도예요",
+        "콧물이 벌써 1개월 됐는데 열이 39도예요",
+        "1개월 치료 받았는데 열이 38도예요",
+    ],
+)
+def test_medicine_or_symptom_period_is_not_age(text):
+    assert not is_young_infant_fever(text, 60)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2개월 아기가 열이 38도예요",
+        "둘째가 2개월 됐는데 열이 38도예요",
+        "동생이 2개월인데 열이 38도예요",
+        "생후 2개월 먹는 약 있는데 열이 38도예요",
+        "2개월 됐는데 열이 38도예요",
+        "아기 약 때문에요. 2개월이고 열이 38도예요",
+    ],
+)
+def test_age_is_still_age(text):
+    assert is_young_infant_fever(text, 60)

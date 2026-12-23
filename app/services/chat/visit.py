@@ -69,13 +69,26 @@ _NOT_AGE_BEFORE = re.compile(r"(?:지|임신|약|처방|복용)\s*$")  # "입원
 _UNDER = re.compile(
     r"^\s*(?:미만|이하|(?:도|이|가)?\s*(?:채\s*)?(?:안|못)\s*(?:된|됐|되|돼|넘|찬))(?:\s*(?P<baby>아기|애기|아이|애|신생아))?"
 )
+# "약을 2개월 먹였는데", "2개월 처방 받았는데", "기침이 2개월 됐는데"는 기간이다. 등록된 아이가 3개월 이상일 때만 본다
+_PERIOD_BEFORE = re.compile(
+    r"(?:약|시럽|처방|복용|투약|치료|입원|기침|콧물|코막힘|가래|설사|변비|비염|천식|아토피|습진|감기|중이염|증상|발진)"
+    r"(?:을|를|이|가|은|는|도)?\s*(?:(?:벌써|거의|약|한|총)\s*)?$"
+)
+_PERIOD_AFTER = re.compile(r"^\s*(?:정도|쯤|가까이)?\s*(?:처방|먹|복용|투약|치료|입원|다녔|다니|썼|쓰고|발랐|바르)")
 _KOREAN = {"한": 1, "두": 2, "세": 3, "네": 4}
 _DAYS = {"개월": 30.4, "달": 30.4, "주": 7, "일": 1}
 _OLDER = re.compile(r"(?<!\d)\d+\s*(?:살|세(?!트))|첫째|큰\s*애|큰\s*아이|언니|오빠|누나|형(?=이|은|아|도|\s)")
 _BABY = re.compile(r"아기|애기|둘째|셋째|막내|동생|신생아")
 
 
-def _said_days(text: str) -> float | None:
+def _is_period(text: str, m: re.Match[str]) -> bool:
+    before = text[: m.start()]
+    if m["born"] or re.search(rf"(?:{_BABY.pattern})(?:가|이|는|은)?\s*$", before):
+        return False
+    return bool(_PERIOD_BEFORE.search(before) or _PERIOD_AFTER.search(text[m.end() :]))
+
+
+def _said_days(text: str, months: int | None = None) -> float | None:
     """질문에 적힌 아기 나이(일). '2개월 전', '3일째', '입원한 지 2개월'은 나이가 아니다.
     '달'·'주'·'일'은 '생후'나 '태어난 지'가 있을 때만 나이로 본다."""
     if re.search(r"신생아|갓난", text):
@@ -83,6 +96,8 @@ def _said_days(text: str) -> float | None:
     if re.search(r"(?:백|(?<!\d)100)\s*일\s*(?:도|이)?\s*(?:안|전|못|미만)", text):
         return 80
     for m in _AGE.finditer(text):
+        if months is not None and months >= YOUNG_INFANT_MONTHS and _is_period(text, m):
+            continue
         # "3개월 미만", "3개월도 안 된 아기"는 3개월보다 어리다. "3일도 안 됐는데"는 기간일 수 있어 '안 된 아기'일 때만
         if under := _UNDER.search(text[m.end() :]):
             if m["born"] or m["unit"] == "개월" or under["baby"]:
@@ -105,11 +120,22 @@ def _fever_at(text: str) -> list[int]:
     return found
 
 
+# "형이 독감인데 38.5도예요"처럼 큰아이 말이 '…는데'로 끝난 자리. "첫째가 5살인데"는 큰아이 소개라 끝난 것이 아니다
+_CLAUSE_END = re.compile(r"(?<!살인)(?<!세인)(?<!살이)(?<!세이)(?<=[가-힣])(?:데|데요|지만)[\s,]+")
+
+
 def _about_older(text: str, at: int) -> bool:
-    """그 온도가 큰아이 이야기인지. 온도 앞에서 가장 가까운 사람 말로 본다 ("오빠는 괜찮은데 아기가 열이 38도")."""
+    """그 온도가 큰아이 이야기인지. 온도 앞에서 가장 가까운 사람 말로 본다 ("오빠는 괜찮은데 아기가 열이 38도").
+    큰아이 말이 '…는데'로 끝난 뒤의 온도는 등록된 아이 것으로 본다. "첫째가 열이 나는데 38도예요"는 큰아이 열이다."""
     older = max((m.start() for m in _OLDER.finditer(text[:at])), default=-1)
     baby = max((m.start() for m in _BABY.finditer(text[:at])), default=-1)
-    return older > baby
+    if older <= baby:
+        return False
+    ends = list(_CLAUSE_END.finditer(text[:at], older))
+    if not ends:
+        return True
+    clause, rest = text[older : ends[-1].start()], text[ends[-1].end() : at]
+    return bool(_FEVER_WORD.search(clause)) and not re.search(r"열|체온|지금|오늘|이제", rest + text[at : at + 2])
 
 
 def is_young_infant_fever(text: str, months: int | None = None) -> bool:
@@ -117,7 +143,7 @@ def is_young_infant_fever(text: str, months: int | None = None) -> bool:
     at = _fever_at(text)
     if not at or (_WATER_TALK.search(text) and not re.search(r"열(?!탕)|체온|해열", text)):
         return False
-    said = _said_days(text)
+    said = _said_days(text, months)
     if said is not None:
         return said < YOUNG_INFANT_MONTHS * _DAYS["개월"]
     return months is not None and months < YOUNG_INFANT_MONTHS and any(not _about_older(text, i) for i in at)
@@ -130,14 +156,18 @@ _STOOL_PATTERNS = [
     r"(?<![가-힣])(?:피|핏물|핏덩이)(?:가|이)?\s*(?:섞인|섞여\s*나온|묻은|나오는|보이는|같은)?\s*(?:대변|변(?![가-힣]*기)|똥|응가|설사)",
     _STOOL_WORD + r"(?:\s*색\S{0,2}|이|가|은|는|도)?\s*(?:(?:너무|좀|약간|계속|엄청|아주|자꾸)\s*)?"
     r"(?:까매|까맣|까만|까맸|검은|검정|검어|검게|거매|시커|시꺼|새까|꺼매|꺼멓|검붉|짜장)",
+    # 빨간 변은 변 낱말 바로 뒤만 본다 ("설사해서 엉덩이가 빨개요", "기저귀에 빨간 발진"은 아니다)
+    _STOOL_WORD + r"(?:\s*색\S{0,2}|이|가|은|는|도|에)?\s*(?:(?:너무|좀|약간|계속|엄청|아주|자꾸)\s*)?"
+    r"(?:빨개|빨갛|빨가|빨간|새빨|시뻘|뻘건|뻘개|붉)(?!\S*\s*(?:발진|반점|점|두드러기|자국|줄무늬))",
+    r"(?:빨간|새빨간|시뻘건|붉은)\s*색?\s*(?:같은\s*)?(?:대변|변(?![가-힣]*기)|똥|응가|설사(?!약))",
     r"(?:까만|검은|새까만|시커먼|검정|짜장)\s*색?\s*(?:같은\s*)?(?:대변|변(?![가-힣]*기)|똥|응가|설사)",
 ]
 # '쉬'는 아이 말로 소변. '쉬는', '쉬고'(쉬다)와 섞이지 않게 뒤의 조사까지 본다
-_URINE_WORD = r"(?<![가-힣])(?:(?:소변|오줌)(?:량이|양이|을|를|이|도|은|는)?|(?:쉬야|쉬)(?:를|을|도)|쉬야?(?=\s*(?:안|못|한\s*번도|거의)\s))"
+_URINE_WORD = r"(?<![가-힣])(?:(?:소변|오줌)(?:량이|양이|을|를|이|도|은|는)?|(?:쉬야|쉬)(?:를|을|도|가)|쉬야?(?=\s*(?:안|못|한\s*번도|거의)\s))"
 _URINE_PATTERNS = [
     _URINE_WORD + r"\s*(?P<gap>[^.?!\n]{0,14}?)"
-    r"(?:(?:안|못)\s*(?:봐|봤|보|나와|나왔|나오|눠|눴|누|싸|쌌|해|했|하)|(?:보지|나오지|누지|싸지|하지)\s*(?:않|못)"
-    r"|한\s*번도\s*(?:안|못|없)|거의\s*(?:안|없)|(?<!안 )(?<!안)(?:줄었|줄어(?!들지\s*않)))",
+    r"(?:(?:안|못)\s*(?:봐|봤|보|본|봅|봄|나와|나왔|나오|나온|나옵|나옴|눠|눴|누|눈|눕|싸|쌌|싼|쌉|해|했|하|한|합)|(?:보지|나오지|누지|싸지|하지)\s*(?:않|못)"
+    r"|한\s*번도\s*(?:안|못|없)|거의\s*(?:안|없)|(?<!안 )(?<!안)(?:줄었|줄고|줄어(?!들지\s*않)))",
     # '적게'는 소변에 바로 붙은 것만 ("소변은 정상인데 밥을 적게 먹어요"는 아니다)
     _URINE_WORD + r"\s*(?P<gap>(?:(?:너무|좀|많이|평소보다|아주|훨씬)\s*){0,2})(?:적어(?:요|졌)|적게|적은)",
     r"기저귀(?:가|를|도|는)?\s*(?P<gap>[^.?!\n]{0,14}?)(?:안\s*(?:젖|적)|젖지\s*않|말라\s*있)",
