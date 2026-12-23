@@ -217,3 +217,63 @@ def test_used_only_does_not_add_note_to_next_question():
         GUIDE, RX, "세파클러는 어떻게 보관해요?", history=history, call_llm=FakeLLM("냉장 보관해요.", "medication_use")
     )
     assert out["reply"] == "냉장 보관해요."
+
+
+# ---- #239 두 번째 리뷰: '락스 물'의 물은 다른 먹을 것이 아니다. 무엇을 먹었는지 모르겠으면 119 한 줄은 붙인다
+@pytest.mark.parametrize(
+    "text",
+    [
+        "락스 물을 마셨어요",
+        "제습제 물을 마셨어요",
+        "담배꽁초 담긴 물을 마셨어요",
+        "락스를 우유병에 담아둔 걸 마셨어요",
+        "쥐약 놓은 밥을 먹었어요",
+        "락스 물 마셨어요",
+        "락스 물을 한 컵 마셨어요",
+        "세제 담근 물을 마셨어요",
+        "락스를 물처럼 마셨어요",
+        "락스를 컵에 덜어 놓은 걸 마셨어요",
+        "제습제에 고인 물을 마셨어요",
+        "쥐약을 밥에 넣어 먹었어요",
+        "아이가 아빠 소주를 마셨어요",
+        "3살이 소주 마셨어요",
+        "18개월 아기가 맥주를 마셨어요",
+        "아이가 아빠가 마시던 맥주를 마셨어요",
+        "두 살인데 할아버지 막걸리를 마셨어요",
+        "쥐약 넣은 밥을 먹었어요",
+    ],
+)
+def test_poison_in_water_or_food_is_certain(text):
+    assert emergency_level(text) == "certain" and poison_level(text) == "certain"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "손소독제 하고 물 마셨어요",
+        "락스 물 버리고 밥 먹었어요",
+        "세제 물에 손 씻고 밥 먹었어요",
+        "쥐약 놓은 방에서 밥 먹었어요",
+        "모기약 뿌려서 밥은 거실에서 먹었어요",
+        "향수 냄새 때문에 밥을 조금 먹었어요",
+        "제가 맥주 마셨는데 약 먹여도 돼요?",
+        "담배 끊고 약 먹었어요",
+        "세제를 통에 담아 두고 밥 먹었어요",
+    ],
+)
+def test_moved_on_to_other_food_is_not_poison(text):
+    assert poison_level(text) == "none"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "쥐약 남은 밥을 먹었어요",
+        "세제 남은 젖병으로 분유 먹었어요",
+        "제가 맥주 마시고 아이가 약 먹었어요",
+        "서진이가 소주 마셨어요",
+        "30살인데 맥주 마셨어요",
+    ],
+)
+def test_unclear_food_still_gets_119_note(text):
+    assert poison_level(text) == "maybe"
