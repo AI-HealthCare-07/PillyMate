@@ -84,9 +84,11 @@ class TestChatApi(PrescriptionApiBase):
         assert res_fail.json()["detail"] == "답변을 만들지 못했어요. 잠시 후 다시 물어봐 주세요."
 
     async def test_caregiver_can_ask_like_owner(self):
-        """함께 돌보는 부보호자도 물을 수 있고, 지난 처방까지 주보호자와 같은 정보로 답한다. 연결을 끊으면 404."""
+        """함께 돌보는 부보호자도 물을 수 있고, 지난 처방까지 주보호자와 같은 정보로 답한다. 공유받지 않은 아이와 연결을 끊은 뒤는 404."""
         from datetime import timedelta
 
+        from app.models.children import Child
+        from app.models.guides import Guide
         from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
 
         seen: list[str] = []
@@ -113,8 +115,28 @@ class TestChatApi(PrescriptionApiBase):
             with patch("app.services.chat.bot.default_call_llm", recording_llm):
                 by_owner = await client.post(f"{base}/chat", json=body, headers=owner)
                 by_helper = await client.post(f"{base}/chat", json=body, headers=helper)
+            # 같은 주보호자의 아이지만 공유받지 않은 둘째 (가이드가 있어 주보호자는 물을 수 있다)
+            first = await Child.get(id=current.child_id)
+            sibling = await Child.create(
+                guardian_id=first.guardian_id,  # type: ignore[attr-defined]
+                name="둘째",
+                birth_date=first.birth_date,
+                consent_agreed_at=first.consent_agreed_at,
+            )
+            other = await Prescription.create(
+                child=sibling,
+                source_type=SourceType.PRESCRIPTION,
+                status=PrescriptionStatus.GUIDE_DONE,
+                prescription_date=current.prescription_date,
+            )
+            await Guide.create(prescription=other, guide_content={})
+            other_url = f"/api/v1/prescriptions/{other.id}/chat"
+            sibling_by_owner = await client.post(other_url, json=body, headers=owner)
+            sibling_by_helper = await client.post(other_url, json=body, headers=helper)
             await link.delete()
             after = await client.post(f"{base}/chat", json=body, headers=helper)
+        assert sibling_by_owner.status_code == status.HTTP_200_OK, sibling_by_owner.text
+        assert sibling_by_helper.status_code == status.HTTP_404_NOT_FOUND
         assert before.status_code == after.status_code == status.HTTP_404_NOT_FOUND
         assert by_helper.status_code == status.HTTP_200_OK, by_helper.text
         assert by_helper.json() == by_owner.json()
