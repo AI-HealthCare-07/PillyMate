@@ -205,6 +205,12 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
           {childName}
           <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />{prescriptionId ? `의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.` : '의 등록된 복약 가이드가 없어요.'}
         </p>
+        {/* 아이 등록 때 동의 화면(국외 이전)을 보지 않는 부보호자도 질문이 어디로 가는지 알 수 있게 늘 보여 줘요 */}
+        {prescriptionId && (
+          <p className="-mt-1 text-13 text-muted">
+            Pilly Chat은 AI예요. 질문과 처방 정보를 미국 Anthropic에 보내 답을 만들어요. 이름이나 연락처는 적지 말아 주세요.
+          </p>
+        )}
 
         <ol className="flex flex-col gap-4" aria-label="대화" aria-live="polite">
           {messages.map((m) => <Bubble key={m.id} from={m.from} warn={m.warn}>{withSourceLinks(m.text, m.sources)}</Bubble>)}
