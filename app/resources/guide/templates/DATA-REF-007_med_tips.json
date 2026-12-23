@@ -50,6 +50,36 @@
     "fluorometholone": "안약",
     "iron": "철분제"
   },
+  "home_products_note": "처방전 없이 집에서 쓰는 약에만 붙이는 문장. 성분 하나만으로는 제형이 갈려(덱스판테놀: 연고·정제·코 스프레이·주사) 허가 성분이 ingredients와 똑같고 제품 이름에 name_words가 있을 때만 붙인다. 허가사항을 확인한 제품만 넣는다. 바르는 횟수는 넣지 않는다 (home_medication_tips)",
+  "home_products": [
+    {
+      "ingredients": ["덱스판테놀"],
+      "name_words": ["비판텐연고"],
+      "items": [
+        {
+          "id": "dexpanthenol.infected",
+          "text": "감염됐거나 진물이 나는 피부에는 바르지 마세요.",
+          "source": "LBL_BEPANTHEN",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "dexpanthenol.eye",
+          "text": "눈에 닿지 않게 하세요.",
+          "source": "LBL_BEPANTHEN",
+          "needs_review": false,
+          "source_check": "revised"
+        },
+        {
+          "id": "dexpanthenol.allergy",
+          "text": "이 약에 알레르기가 있었으면 쓰지 마세요. 가려움, 발진, 두드러기, 물집 같은 알레르기 반응이 보고된 적이 있어요.",
+          "source": "LBL_BEPANTHEN",
+          "needs_review": false,
+          "source_check": "revised"
+        }
+      ]
+    }
+  ],
   "dosage_form_tips": {
     "liquid": [
       {
@@ -95,6 +125,8 @@
     "antibiotic": [
       {
         "id": "abx.finish",
+        "home_use": false,
+        "home_use_note": "집에 남은 항생제에 '끝까지 먹이세요'로 읽히지 않게, 집에서 쓰는 약에는 붙이지 않는다 (home_medication_tips)",
         "text": "증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹이세요.",
         "source": "KDCA_ABX_FAQ",
         "needs_review": false,
@@ -131,6 +163,27 @@
         "source": "MFDS_FEVER",
         "needs_review": false,
         "source_check": "revised"
+      },
+      {
+        "id": "apap.one_at_a_time",
+        "text": "해열제는 한 번에 한 가지만 먹이세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "apap.alternate",
+        "text": "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        "source": "KDCA_FEVER",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "apap.alternate_rx",
+        "text": "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
+        "needs_review": false,
+        "source_check": "revised"
       }
     ],
     "antipyretic_ibu": [
@@ -144,9 +197,30 @@
         "only_as_needed_note": "필요할 때 먹는 처방에만 붙인다. 정해진 횟수(예: 하루 3번)로 먹는 처방에 붙으면 4번까지 먹여도 된다고 읽힐 수 있다. 처방 용법에 간격이 있으면 generator.INTERVAL_TIP_CLASS가 뺀다"
       },
       {
+        "id": "ibu.one_at_a_time",
+        "text": "해열제는 한 번에 한 가지만 먹이세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "ibu.alternate",
+        "text": "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        "source": "KDCA_FEVER",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "ibu.alternate_rx",
+        "text": "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
         "id": "ibu.same_family",
-        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
-        "source": "MFDS_FEVER",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
       }
@@ -162,9 +236,30 @@
         "only_as_needed_note": "필요할 때 먹는 처방에만 붙인다. 정해진 횟수(예: 하루 3번)로 먹는 처방에 붙으면 4번까지 먹여도 된다고 읽힐 수 있다 (#159 리뷰)"
       },
       {
+        "id": "dexibu.one_at_a_time",
+        "text": "해열제는 한 번에 한 가지만 먹이세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "dexibu.alternate",
+        "text": "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        "source": "KDCA_FEVER",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "dexibu.alternate_rx",
+        "text": "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
         "id": "dexibu.same_family",
-        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
-        "source": "MFDS_FEVER",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
       }
@@ -280,6 +375,14 @@
     "MFDS_FEVER": {
       "title": "식약처 컨슈머 뉴스레터 Issue.2 「어린이 해열제 복용 방법은?」 (2026.1.9)",
       "url": "https://www.mfds.go.kr/brd/m_61/view.do?seq=54388"
+    },
+    "MFDS_FEVER_CARD": {
+      "title": "식품의약품안전처 「어린이 해열제 언제 먹여야 할까요?」 (정책브리핑 카드뉴스, 2025.12.26)",
+      "url": "https://www.korea.kr/multi/visualNewsView.do?newsId=148957155"
+    },
+    "LBL_BEPANTHEN": {
+      "title": "의약품안전나라 비판텐연고(덱스판테놀) 허가정보 (품목기준코드 200510975)",
+      "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200510975"
     },
     "MFDS_GUIDE_186": {
       "title": "식약처 「소아·청소년에 대한 의약품 적정사용 정보집」(2022.12 개정) 186. Cetirizine (546~547쪽)",

@@ -139,6 +139,41 @@ def test_croup_er_card_has_stridor_and_retraction():
     assert "KDCA_CROUP" in {s["id"] for s in guide["sources"]}
 
 
+def _live_texts(disease: str, kind: str) -> list[str]:
+    return [i["text"] for i in TABLE["diseases"][disease]["warning_signs"].get(kind, []) if _live(i)]
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [
+        (None, "J051"),
+        (None, "J05.1"),
+        (None, "J0510"),
+        (None, "J0511"),
+        (None, "J0５1"),  # OCR이 전각 숫자로 읽은 코드
+        ("급성 후두개염", "J051"),
+        ("크룹", "J051"),  # 병명을 크룹으로 적어도 처방 코드가 후두개염이면 뺀다
+        (None, "J050,J051"),
+    ],
+)
+def test_epiglottitis_drops_only_the_try_at_home_first_sentence(name: str | None, codes: str):
+    # 질병관리청 「크루프」: 가습은 '증상이 가볍다면'의 집 관리이고, 후두개염은 의심만 돼도 입원이 필요한 경우다
+    er = _guide(name, codes)["warning_signs"]["go_to_er"]
+    no_improve = _text("croup", "croup.no_improve")
+    assert no_improve not in er
+    rest = [t for t in _live_texts("croup", "go_to_er") if t != no_improve]
+    assert len(rest) == 3  # 쇳소리, 가슴 들어감, 안절부절·처짐
+    assert [t for t in er if t in rest] == rest
+
+
+@pytest.mark.parametrize(("name", "codes"), [("크룹", None), (None, "J050"), (None, "J05"), ("목감기", "J040")])
+def test_croup_keeps_every_er_sentence(name: str | None, codes: str | None):
+    er = _guide(name, codes)["warning_signs"]["go_to_er"]
+    croup = _live_texts("croup", "go_to_er")
+    assert _text("croup", "croup.no_improve") in croup
+    assert [t for t in er if t in croup] == croup
+
+
 def test_bronchiolitis_apnea_only_for_young_infants():
     young = _guide("급성 모세기관지염", "J219", birth="2026-10-20")  # 생후 1개월
     older = _guide("급성 모세기관지염", "J219", birth="2026-04-01")  # 생후 8개월
@@ -290,6 +325,8 @@ def test_warning_signs_do_not_depend_on_llm_picks_or_symptoms(name: str | None, 
 def test_kdca_see_doctor_pick_is_extra_not_the_warning_card(monkeypatch):
     # 병명 없이 질병분류기호만 있으면(J30) 질병관리청 원문 후보를 쓰고, 그 후보(5806 알레르기)에 see_doctor가 있다.
     # LLM이 1개를 골라도 생활 안내에만 들어가고, 위험 신호 카드는 고르지 않았을 때와 같다.
+    # 질병관리청 원문의 병원에 가야 할 때(see_doctor)는 LLM이 고르지 않아도 최대 3개까지 생활 안내에 남는다
+    # (생활 안내 품질 개선 12-21: 안전 문장이 LLM 선택에 따라 빠지지 않게).
     # J30은 쉬운 병명('알레르기 비염')으로 천식·비염 템플릿을 쓰므로 쉬운 병명 표를 비워 원문 길을 본다.
     # (J300은 상속을 막은 코드라 위 코드 J30의 문서를 받지 않는다: 질병관리청 문서 연결표 검수 12-11)
     monkeypatch.setattr("app.services.diagnosis_code_names.load_easy_names", lambda: {})
@@ -297,6 +334,7 @@ def test_kdca_see_doctor_pick_is_extra_not_the_warning_card(monkeypatch):
     none = _guide_with(None, "J30", "콧물이 나요", _llm_picks(False), "2023-06-01")
     assert picked["home_care"]["template_id"].startswith("KDCA-")
     life = {s["key"]: s["items"] for s in picked["home_care"]["sections"]}
-    assert len(life.get("see_doctor", [])) == 1
-    assert "see_doctor" not in {s["key"] for s in none["home_care"]["sections"]}
+    life_none = {s["key"]: s["items"] for s in none["home_care"]["sections"]}
+    assert 1 <= len(life.get("see_doctor", [])) <= 3
+    assert life_none.get("see_doctor") == life["see_doctor"]
     assert picked["warning_signs"] == none["warning_signs"]

@@ -65,6 +65,60 @@ export function UploadScreen(props) {
   );
 }
 
+const hasFiles = (event) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+
+/**
+ * 파일을 끌어다 놓기. dropProps를 놓을 칸에 붙여요.
+ * 칸 밖에 놓으면 브라우저가 그 파일을 열면서 화면을 떠나므로(적던 내용이 사라져요), 이 화면에서는 막아요.
+ */
+function useFileDrop(onFiles) {
+  const [dragging, setDragging] = useState(false);
+  const depth = useRef(0); // 안쪽 요소를 지날 때마다 enter·leave가 와서 개수로 세요
+  useEffect(() => {
+    const block = (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.type === 'drop') {
+        depth.current = 0;
+        setDragging(false);
+      }
+    };
+    window.addEventListener('dragover', block);
+    window.addEventListener('drop', block);
+    return () => {
+      window.removeEventListener('dragover', block);
+      window.removeEventListener('drop', block);
+    };
+  }, []);
+  const dropProps = {
+    onDragEnter: (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth.current += 1;
+      setDragging(true);
+    },
+    onDragOver: (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    },
+    onDragLeave: (event) => {
+      if (!hasFiles(event)) return;
+      depth.current = Math.max(0, depth.current - 1);
+      if (!depth.current) setDragging(false);
+    },
+    onDrop: (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth.current = 0;
+      setDragging(false);
+      const files = Array.from(event.dataTransfer.files);
+      if (files.length) onFiles(files);
+    },
+  };
+  return { dragging, dropProps };
+}
+
 function UploadForm({ go, back, onTab, onSwitchChild }) {
   // 처방은 항상 지금 고른 아이의 약으로 올려요. '아이 바꾸기'를 누르면 이 화면에서 바로 바꿔요.
   const { childId: child, child: childInfo } = useSelectedChild();
@@ -97,9 +151,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   const setSymptoms = (value) => patchCurrent({ symptoms: value });
   const setNote = (value) => patchCurrent({ note: value });
 
-  const chooseFile = (event) => {
-    const selected = event.target.files?.[0];
-    event.target.value = '';
+  const acceptFile = (selected) => {
     if (!selected) return;
     const problem = imageFileProblem(selected);
     if (problem) {
@@ -110,6 +162,18 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     patchCurrent({ file: selected, previewUrl: URL.createObjectURL(selected), registeredPrescriptionId: null });
     setError('');
   };
+  const chooseFile = (event) => {
+    const selected = event.target.files?.[0];
+    event.target.value = '';
+    acceptFile(selected);
+  };
+  const { dragging, dropProps } = useFileDrop((files) => {
+    if (files.length > 1) {
+      setError('파일은 한 번에 하나만 올릴 수 있어요.');
+      return;
+    }
+    acceptFile(files[0]);
+  });
 
   // 읽는 중 화면에는 아이 번호와 종류만 넘기고, 사진·병명·특이사항은 그 화면이 작성 값에서 꺼내요.
   const read = () => go('reading', { childId: child, sourceType });
@@ -141,10 +205,17 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     setRereadAsk(false);
     go('confirm', { prescriptionId: current.registeredPrescriptionId });
   };
-  const readButton = <Button className="w-full" disabled={consentBlocked} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>;
+  // 이름 확인에 체크하기 전에는 누를 수 없어요. 왜 안 눌리는지 버튼 위에 적어 줘요.
+  const needsNameCheck = !consentBlocked && !nameChecked;
+  const readButton = (
+    <div className="flex w-full flex-col gap-2">
+      {needsNameCheck && <p className="text-center text-13 text-muted">위 &lsquo;1. 이름 확인&rsquo;에 체크하면 읽을 수 있어요.</p>}
+      <Button className="w-full" disabled={consentBlocked || needsNameCheck} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>
+    </div>
+  );
   return (
     <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
-      <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:grid-rows-[auto_auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-12 lg:gap-y-7 lg:pt-6 xl:gap-x-16">
+      <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] lg:grid-rows-[auto_auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-10 lg:gap-y-7 lg:pt-6 xl:gap-x-12">
         <div className="flex flex-col gap-2.5 lg:col-start-2 lg:row-start-1">
           <SectionLabel>누구의 약인가요?</SectionLabel>
           {childInfo ? (
@@ -201,28 +272,30 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             </div>
           </div>
         </div>
-        <div className="flex flex-col gap-2.5 lg:col-start-1 lg:row-span-6 lg:row-start-1">
+        <div className="flex flex-col gap-2.5 lg:sticky lg:top-20 lg:col-start-1 lg:row-span-6 lg:row-start-1">
           <SectionLabel>{sourceLabel(sourceType)} 사진·PDF</SectionLabel>
+          <div className="relative" {...dropProps}>
           <Panel className="flex items-center gap-4 p-3 pr-4 lg:flex-col lg:items-stretch lg:gap-0 lg:p-0">
-            <div className="flex shrink-0 lg:min-h-[400px] lg:items-center lg:justify-center lg:border-b lg:border-line lg:bg-paper lg:p-8">
+            <div className="flex shrink-0 lg:min-h-[260px] lg:items-center lg:justify-center lg:border-b lg:border-line lg:bg-paper lg:p-5">
               {isPdf ? (
-                <div className="flex h-24 w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-line bg-surface text-brand lg:h-[280px] lg:w-[220px] lg:gap-3">
+                <div className="flex h-24 w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-line bg-surface text-brand lg:h-[220px] lg:w-[170px] lg:gap-3">
                   <FileText className="size-8 lg:size-16" strokeWidth={1.5} aria-hidden />
                   <span className="text-13 font-semibold lg:text-16">PDF</span>
                 </div>
               ) : previewUrl ? (
-                <img src={previewUrl} alt={`선택한 ${sourceLabel(sourceType)} 미리보기`} className="h-24 w-[72px] shrink-0 rounded-md border border-line object-cover lg:h-auto lg:max-h-[440px] lg:w-auto lg:max-w-full lg:object-contain" />
+                <img src={previewUrl} alt={`선택한 ${sourceLabel(sourceType)} 미리보기`} className="h-24 w-[72px] shrink-0 rounded-md border border-line object-cover lg:h-auto lg:max-h-[380px] lg:w-auto lg:max-w-full lg:object-contain" />
               ) : (
-                <RxPaper width={72} marks={[[140, 186, 30]]} className="lg:h-auto lg:w-[220px]" />
+                <RxPaper width={72} marks={[[140, 186, 30]]} className="lg:h-auto lg:w-[160px]" />
               )}
             </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-3 lg:gap-4 lg:px-5 lg:py-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex min-w-0 flex-1 flex-col gap-3 lg:gap-3.5 lg:px-4 lg:py-4">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <p className="break-all text-16 font-semibold">{file ? file.name : `${sourceLabel(sourceType)} 사진이나 PDF를 선택해 주세요`}</p>
                 <p className="text-13 text-muted">
                   {file ? `${(file.size / 1024 / 1024).toFixed(2)}MB` : 'JPG, PNG, PDF · 최대 10MB'}
                   {isPdf && ' · PDF는 첫 장만 읽어요.'}
                 </p>
+                <p className="hidden text-13 text-muted lg:block">{file ? '다른 파일을 여기에 끌어다 놓으면 바뀌어요.' : '여기에 파일을 끌어다 놓아도 돼요.'}</p>
                 {isPdf && <p role="note" className="text-13 font-medium text-ink">{PDF_MASK}</p>}
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
@@ -231,6 +304,12 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
               </div>
             </div>
           </Panel>
+          {dragging && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl border-2 border-dashed border-brand bg-brand-soft/95 p-4" aria-hidden>
+              <p className="text-center text-16 font-semibold text-brand">여기에 놓으면 올라가요</p>
+            </div>
+          )}
+          </div>
           <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" onChange={chooseFile} aria-label="카메라로 처방전 촬영" />
           <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" onChange={chooseFile} aria-label="처방전 사진·PDF 선택" />
           {!file && Object.entries(types).some(([type, t]) => type !== sourceType && t.file) && (

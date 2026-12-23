@@ -1,8 +1,10 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from starlette import status
 from tortoise.contrib.test import TestCase
+from tortoise.queryset import QuerySet
 
 from app.core import config
 from app.models.medication_dose_logs import MedicationDoseLog
@@ -186,3 +188,27 @@ class TestMedicationDoseAPI(TestCase):
 
         assert (await send("DELETE", f"/children/{child_id}", headers=headers)).status_code == 204
         assert not await MedicationDoseLog.exists()
+
+    async def test_first_check_does_not_lock_missing_log(self) -> None:
+        """없는 기록을 FOR UPDATE로 찾으면 MySQL 구간 잠금으로 다른 처방의 첫 체크와 교착한다. 약 행만 잠근다."""
+        headers = await login("dose-lock@example.com")
+        prescription = await make_prescription(await make_child(headers))
+        syrup = await med_id(prescription, "세토펜현탁액")
+        locked = []
+        original = QuerySet.select_for_update
+
+        def spy(queryset, *args, **kwargs):
+            locked.append(queryset.model)
+            return original(queryset, *args, **kwargs)
+
+        with patch.object(QuerySet, "select_for_update", spy):
+            response = await send(
+                "PUT",
+                f"/prescriptions/{prescription.id}/doses",
+                {"dose_date": TODAY.isoformat(), "items": [{"medication_id": syrup, "slot": "아침", "is_taken": True}]},
+                headers,
+            )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert Medication in locked
+        assert MedicationDoseLog not in locked

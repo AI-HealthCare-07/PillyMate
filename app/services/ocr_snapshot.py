@@ -55,7 +55,6 @@ from ocr.drug_name_spelling_correction import (
     correct_drug_name,
     digits_of,
     forms_agree,
-    parse_strength,
     split_brand_and_rest,
 )
 
@@ -98,13 +97,15 @@ def _name_items(name: str | None) -> list[Any]:
 
 
 def _same_strength(name: str, item_name: str) -> bool:
-    read = parse_strength(name)
-    if read is None:
-        return True
-    listed = parse_strength(item_name)
-    return (
-        listed is not None and read[0] == listed[0] and (read[1] is None or listed[1] is None or read[1] == listed[1])
-    )
+    """약 이름과 허가 품목의 함량이 같은지. 이름에 함량이 없으면 True.
+
+    함량은 가이드와 같은 기준(name_strength, 단위가 붙은 숫자)으로 읽는다: '비유피-4정20밀리그램'은 4가 아니라 20mg.
+    단위 없는 숫자('타치온정50')는 name_key가 이름의 일부로 남겨 _name_items에서 이미 걸러진다.
+    """
+    from app.services.guide.permit_ingredient_index import name_strength
+
+    read = name_strength(name)
+    return read is None or read == name_strength(item_name)
 
 
 def product_matches(code: str | None, name: str | None) -> list[Any]:
@@ -148,6 +149,8 @@ def _reviewed_code(medication: Any) -> str | None:
 
 def same_product_without_code(original: str, corrected: str, ocr_code: str | None) -> bool:
     """코드 없이 고친 이름이 같은 제품을 가리킨다고 볼 근거가 충분한지 (상표만 같다고 되지 않는다)."""
+    from app.services.guide.permit_ingredient_index import name_strength
+
     same_brand = compare_key(split_brand_and_rest(original)[0]) == compare_key(split_brand_and_rest(corrected)[0])
     if not same_brand or digits_of(original) != digits_of(corrected):
         return False
@@ -162,7 +165,7 @@ def same_product_without_code(original: str, corrected: str, ocr_code: str | Non
     ]
     return (
         bool(items)
-        and len({parse_strength(item.item_name) for item in items}) == 1
+        and len({name_strength(item.item_name) for item in items}) == 1
         and len({item.ingredients for item in items}) == 1
     )
 

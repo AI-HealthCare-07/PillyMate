@@ -49,6 +49,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
+from app.services.guide.allergy_entry_split import split_joined
 from app.services.guide.allergy_label_rules import (
     LabelHit,
     PermitFacts,
@@ -57,9 +58,11 @@ from app.services.guide.allergy_label_rules import (
     facts_fully_known,
 )
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
+from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
-from app.services.guide.kdca_home_care import kdca_home_care_template, kdca_symptom_template
+from app.services.guide.kdca_doc_map import SYMPTOM_DOCS
+from app.services.guide.kdca_home_care import fallback_template, kdca_home_care_template, kdca_symptom_template
 from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
@@ -81,14 +84,14 @@ def age_months_on(birth: dt.date, on: dt.date) -> int:
 
 
 def allergy_list(value: Any) -> list[str]:
-    """알레르기를 목록으로. DB(CHILD.allergies)는 "계란, 우유" 같은 글자 하나라서 쉼표 등으로 나눈다.
+    """알레르기를 목록으로. DB(CHILD.allergies)는 "계란, 우유" 같은 글자 하나라서 쉼표와 이음말('우유랑 계란')로 나눈다.
 
     글자를 그대로 목록처럼 다루면 "계란"이 "계", "란"으로 쪼개진다.
     """
     if not value:
         return []
     if isinstance(value, str):
-        parts = re.split(r"[,，、/·;\n]+", value)
+        parts = [q for p in re.split(r"[,，、/·;\n]+", value) for q in split_joined(p.strip())]
     else:
         parts = [str(v) for v in value]
     return [p.strip() for p in parts if p and p.strip()]
@@ -151,7 +154,28 @@ EAR_LOOKALIKE_WORDS = (
     "귀뚫기",
     "귀구더기",
     "방귀",  # 병명 칸에 보호자가 적는 말 ('과민대장증후군, 방귀'). 상병마스터 병명이 아니다 (#231 리뷰)
+    "귀찮",
+    "귀국",
+    "귀엽",
+    "귀여",
+    "귀신",
+    # '귀가 아파요'는 남겨야 하므로 집에 돌아간다는 뜻이 분명할 때만 지운다. '귀가 후'는 아래 EAR_HOME_AFTER
+    "귀가해",
+    "귀가했",
+    "귀가한",
+    "귀가하",
 )
+# '귀가 후 열이 나요'의 '귀가 후'만 지운다. 뒤에 한글이 이어지는 '귀가 후끈거려요'·'귀가 후벼 파듯'은 귀 증상이다 (#240 리뷰)
+EAR_HOME_AFTER = re.compile(r"귀가 ?후(?:에|부터)?(?![가-힣])")
+
+
+def drop_ear_lookalikes(text: str) -> str:
+    """'사마귀'·'귀찮아요'·'귀가 후' 같은 말을 '|'로 지운 글 (띄어쓰기를 지우기 전에 쓴다)."""
+    for w in EAR_LOOKALIKE_WORDS:
+        text = text.replace(w, "|")
+    return EAR_HOME_AFTER.sub("|", text)
+
+
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
@@ -184,9 +208,8 @@ def conditions_of(prescription: dict) -> set[str]:
 
     raw = prescription.get("diagnosis_user_input") or ""
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
-    for w in EAR_LOOKALIKE_WORDS:  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
-        raw = raw.replace(w, "|")
-    text = "|".join(frag.replace(" ", "") for frag in affirmed_fragments(raw))
+    raw = drop_ear_lookalikes(raw)  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
+    text = "|".join(drop_other_disease_words(frag) for frag in affirmed_fragments(raw))
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
@@ -339,6 +362,8 @@ def build_context(
         for s in home_care_template.get("sections", [])
         for i in s["items"]
         if usable(i, child["age_months"])
+        # 질병관리청 문서의 진료·관찰 문장은 assemble이 LLM 선택과 상관없이 넣는다. LLM은 일반 생활 안내만 고른다
+        and not (str(home_care_template.get("template_id") or "").startswith("KDCA-") and s["key"] in KDCA_MUST_SHOW)
     ]
     ctx = {
         "child": {
@@ -848,15 +873,48 @@ def _short(name: str, n: int = 18) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
-# 한 글자 증상 낱말(focus symptom_keywords)이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
+# '토했'과 '토해'를 함께 적어도 이유에는 '구토'만 한 번 보이도록 이름과 찾을 말을 나눈다.
+# 붙여 쓴 말과 조사가 붙은 말을 적는다. 따로 쓴 '열'·'토'·'입'·'피'는 SYMPTOM_ALONE이 맞춘다.
+SYMPTOM_WORD_FORMS: dict[str, tuple[str, ...]] = {
+    "구토": ("구토", "토했", "토해", "토하", "토함", "토할", "토를", "토도", "토한", "토가", "토나", "토사물", "토합", "토많", "분수토"),
+    "입안": (
+        "입안", "입속", "입술", "입맛", "입이", "입에", "입을", "입만", "입도", "입아파", "입천장", "입가", "입주변", "입주위", "입병",
+    ),
+    "출혈": ("출혈", "피가", "피나", "피났", "코피", "피맛", "피도", "피를", "피만", "피까지", "피흘", "피섞", "피납", "피남", "피많"),
+    "부기": ("부기", "붓기", "붓", "부었", "부어", "부은", "부음", "부종", "부풀", "부웠", "부워", "부으", "부을"),
+    "이 색 변화": (
+        "변색", "색이 변", "색이 달라", "색이 바뀌", "색이 까매", "색이 까맣", "색이 검", "색이 누렇", "색이 누래", "색이 어두", "색이 어둡", "색이 이상",
+        "색깔이 변", "색깔이 이상", "색 변화", "색변화",
+    ),
+    "이 빠짐": ("빠졌", "빠졋", "빠지", "빠진", "빠져", "빠질", "빠집", "빠짐"),
+    "열": (
+        "열이", "열나", "열났", "열남", "열도", "열은", "열을", "열만", "열까지", "열인", "열같", "열있", "열올", "열안",
+        "열로", "열과", "열때", "열납", "열많", "발열", "고열", "미열", "해열", "열감", "열꽃", "열기운",
+    ),
+}  # fmt: skip
+
+# 따로 쓴 한 글자('밤에 열'·'피 조금 나요'·'토 많이 해요')는 낱말 모양으로 맞춘다. 긴 말만 적으면 뒤에 오는 말마다 빠진다
+# (#240 리뷰). '집에서 피부'·'피곤'처럼 다른 낱말의 첫 글자는 맞지 않는다. '열 살'·'열 번'은 수를 세는 말이다('열 살짝'·'열 시럽'은 아니다).
+SYMPTOM_ALONE: dict[str, re.Pattern[str]] = {
+    "열": re.compile(
+        r"(?:(?<![가-힣])|(?<=\d도))열(?![가-힣])(?! ?(?:살(?![짝살])|번(?!갈)|개|시(?![작럽트])|달(?![라아])|분(?!명)|방울))"
+    ),
+    "구토": re.compile(r"(?<![가-힣])토(?![가-힣])"),
+    "입안": re.compile(r"(?<![가-힣])입(?![가-힣])"),
+    "출혈": re.compile(r"(?<![가-힣])피(?![가-힣])(?! ?검사)"),
+}
+
+# 증상 낱말이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
 # 수족구병 '침'이 특이사항 '기침'에 걸려 '증상(침)과 관련 있어요'가 나왔다 (실제 가이드 눈 확인).
+# '아토피가'·'두피가'의 '피가', '흡입이'의 '입이', '고막 파열이'의 '열이'도 같은 문제다.
 SYMPTOM_LOOKALIKE_WORDS = {
     "침": ("기침", "아침", "침대"),  # '어제 아침부터'·'침대에서' (#231 리뷰)
-    "부": ("부터", "피부", "부위", "전부", "복부"),  # '어제부터'·'피부'·'뽑은 부위'·'전부 토했어요'·'복부 통증'
-    "피": ("피곤", "피부", "피로"),
-    # 치아 외상 '색'(이 색이 변했어요)이 '노란색 콧물'·'안색'에 걸리지 않게. 이 색 변화를 색 이름으로 적은 말
-    # ('이가 노란색으로 변했어요')도 같이 빠진다
-    "색": ("노란색", "누런색", "초록색", "녹색", "연두색", "빨간색", "흰색", "갈색", "안색", "혈색"),
+    "출혈": ("아토피", "두피", "표피", "커피"),
+    "입안": ("흡입", "주입", "투입", "삽입", "옷을 입", "옷 입"),
+    "구토": ("토마토", "토요일", "토끼", "(토)"),
+    # '노란색 콧물' 등을 빼기 위해 색 이름을 지우므로 '이가 노란색으로 변했어요'도 같이 빠진다.
+    "이 색 변화": ("노란색", "누런색", "초록색", "녹색", "연두색", "빨간색", "흰색", "갈색", "안색", "혈색", "피부색"),
+    "열": ("파열", "치열", "구개열", "균열", "계열"),
     "귀": EAR_LOOKALIKE_WORDS,
 }
 
@@ -864,7 +922,11 @@ SYMPTOM_LOOKALIKE_WORDS = {
 def _symptom_hit(word: str, symptoms: str) -> bool:
     for w in SYMPTOM_LOOKALIKE_WORDS.get(word, ()):
         symptoms = symptoms.replace(w, "|")
-    return word in symptoms
+    if word == "귀":
+        symptoms = EAR_HOME_AFTER.sub("|", symptoms)
+    if word in SYMPTOM_ALONE and SYMPTOM_ALONE[word].search(symptoms):
+        return True
+    return any(form in symptoms for form in SYMPTOM_WORD_FORMS.get(word, (word,)))
 
 
 def _i_ga(word: str) -> str:
@@ -969,6 +1031,7 @@ TEEN_GUIDE_WORDS = [
     ("쉬게 해 주세요", "쉬세요"),
     ("안정을 취하게 해 주세요", "안정을 취하세요"),
     ("아이를 혼자 두지 마세요", "혼자 있지 마세요"),
+    ("아이가 많이 힘들어하면", "많이 힘들면"),
     ("아픈 아이와 입을 맞추는", "다른 사람과 입을 맞추는"),
     ("아이가 쓴 장난감과 물건은", "쓰던 물건은"),
     ("챙겨 주세요", "챙기세요"),
@@ -1021,6 +1084,12 @@ def for_teen_guide(text: str) -> str:
     for pattern, repl in TEEN_FEED:
         text = pattern.sub(repl, text)
     return text
+
+
+KDCA_MUST_SHOW = (
+    "see_doctor",
+    "observe",
+)  # kdca_home_care.RESERVED와 같은 칸 (문서당 RESERVED_MAX개까지는 후보 단계에서 정함)
 
 
 def assemble(  # noqa: C901
@@ -1123,7 +1192,7 @@ def assemble(  # noqa: C901
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
 
-        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만.
+        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 종류' 팁)은 한 번만.
         # 이미 넣은 문장이면 해당 약 이름만 더한다.
         if item["id"] in seen or item["text"] in seen:
             for t in with_med:
@@ -1176,6 +1245,22 @@ def assemble(  # noqa: C901
         note = None if i.get("quote") else p.personal_note
         sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": note})
         use(i["source"], "생활 안내", i.get("needs_review", False))
+    # 질병관리청 원문의 '병원에 가야 할 때'·'아이 상태 살펴보기' 칸 문장은 LLM이 고르지 않아도 넣는다 (2026-12-21 실험 D).
+    # 위험 신호처럼 코드가 보장한다: LLM은 10개만 고르는데 발열 문서의 탈수 진료 문장이 14번째 후보라 빠졌다. 문장은 원문 그대로
+    if str(home_care_template.get("template_id") or "").startswith("KDCA-"):
+        picked_ids = {x["template_item_id"] for sec in sections.values() for x in sec["items"]}
+        must = [
+            (s_, i)
+            for s_ in home_care_template.get("sections", [])
+            if s_["key"] in KDCA_MUST_SHOW
+            for i in s_["items"]
+            if i["id"] in item_index and i["id"] not in picked_ids
+        ]
+        # 이 칸은 LLM 후보에서 뺐으므로 모두 넣는다 (예전에는 LLM이 고른 진료 문장까지 3개를 채웠다: 크루프 경과 문장이 자리를 차지)
+        for s_, i in must:
+            sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": section_title(s_, age_m), "items": []})
+            sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": None})
+            use(i["source"], "생활 안내", i.get("needs_review", False))
     # 회복 경과 칸(course_note 표시)에는 '보통'의 기간이 아이마다 다를 수 있다는 것과 다시 진료받을 때를 코드가 붙인다
     course_note = common.get("course_note")
     for s_ in home_care_template.get("sections", []):
@@ -1186,7 +1271,8 @@ def assemble(  # noqa: C901
             use(course_note["source"], "생활 안내", course_note.get("needs_review", False))
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
-    kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
+    # 기본 가이드(LLM 실패)는 원문이 4문장뿐이라 공통 관찰 문장('축 늘어지는지')을 그대로 둔다
+    kdca_quotes = llm is not None and str(home_care_template.get("template_id") or "").startswith("KDCA-")
     focus = pick_focus_points(  # 여러 질환군이면 모두에서 고른다 (#171 리뷰: 대표 하나만 넘겨 감기 것만 나왔다)
         disease_groups or disease_group,
         age_m,
@@ -1492,7 +1578,7 @@ def generate(
     if out is None:
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
         if str(tpl.get("template_id") or "").startswith("KDCA-"):
-            tpl = {"template_id": "none", "sections": []}
+            tpl = fallback_template(tpl) or {"template_id": "none", "sections": []}
     guide = assemble(
         child,
         prescription,
@@ -1506,6 +1592,20 @@ def generate(
         disease_groups=active_groups or None,
     )
     # disease: 질환 템플릿·질병관리청 병 문서 / no_data: 병명은 있으나 맞는 자료 없음 / symptom: 병명 없이 증상 문서만 /
-    # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용을 뺐어도 범위는 그대로 둔다(다시 만들면 채워짐)
+    # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용이 적거나 없어도 범위는 그대로 둔다(다시 만들면 채워짐)
     guide["life_scope"] = life_scope
+    guide["life_symptoms"] = symptom_coverage(prescription.get("symptoms"), tpl) if not has_diagnosis else []
     return guide
+
+
+def symptom_coverage(symptoms: list[str] | None, tpl: dict) -> list[dict]:
+    """병명 없이 고른 증상마다 공식 생활 안내 자료가 있는지 (2026-12-21 실험 C). 화면이 증상별 안내 범위를 보여 준다.
+
+    source: 그 증상의 질병관리청 증상 문서가 이번 생활 안내 후보에 들어갔으면 'KDCA-<번호>', 아니면 None(자료 없음).
+    증상으로 병을 짐작하지 않으므로 병별 문서는 보지 않는다 (kdca_doc_map.SYMPTOM_DOCS만)."""
+    used = set((tpl.get("sources") or {}).keys())
+    out = []
+    for s in symptoms or []:
+        key = f"KDCA-{SYMPTOM_DOCS[s]}" if s in SYMPTOM_DOCS else None
+        out.append({"symptom": s, "source": key if key in used else None})
+    return out

@@ -218,7 +218,7 @@ function PushPreviewSetting() {
       <p className="mt-2 rounded-lg bg-[#F4F5EA] p-3 text-13 text-ink">
         {enabled
           ? '예시: 아이의 아침 약 먹일 시간이에요.'
-          : '새로운 알림이 있어요. 앱에서 확인해 주세요.'}
+          : '예시: 💊 약 챙길 시간이에요'}
       </p>
       {error && <p role="alert">{error}</p>}
     </div>

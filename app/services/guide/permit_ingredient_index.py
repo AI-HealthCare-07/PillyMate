@@ -130,7 +130,7 @@ def name_strength(name: str | None) -> Strength | None:
     괄호 속·'/' 뒤 숫자는 보지 않는다. 단위 없는 숫자는 상표의 일부라 함량으로 읽지 않는다
     ('비유피-4정20밀리그램' → 20mg, '타세놀8시간이알서방정650mg' → 650mg, '타이레놀정500' → None).
     천 단위 쉼표는 지우고 읽는다 ('타이레놀정1,000mg' → 1000mg).
-    ocr의 parse_strength는 단위 없는 첫 숫자도 돌려주는데, 다른 곳(ocr_snapshot·pill_bag_attach)이 써서 바꾸지 않았다.
+    ocr의 parse_strength는 단위 없는 첫 숫자도 돌려주는데, 다른 곳(pill_bag_attach)이 써서 바꾸지 않았다.
     """
     text = _THOUSANDS_COMMA.sub("", unicodedata.normalize("NFKC", _name_part(name)))
     for found in STRENGTH_PATTERN.finditer(text):

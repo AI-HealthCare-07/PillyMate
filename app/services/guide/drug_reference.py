@@ -402,7 +402,23 @@ class DrugRefIndex:
         return None, Match(mid, name, "none", score=0.0)
 
 
-def summarize(d: dict, by_ingredient: bool = False) -> str:
+# '(정제) 6세 미만의 유아에게는 정제가 아닌 액제를 투여할 것' — 액제를 먹이라는 뜻이라 이미 액제인 약에는 해당하지 않는다.
+# 칸 전체가 이 한 문장일 때만 뺀다. 다른 금기가 함께 있으면 그대로 둔다
+_TABLET_ONLY_AGE_TABOO = re.compile(r"\(정제\)[^.]*정제가 아닌 액제[^.]*\.?")
+LIQUID_FORMS = frozenset({"시럽", "건조시럽", "현탁액", "액제"})
+
+
+def dur_age_taboo_for(d: dict, dosage_form: str | None) -> str:
+    """문서의 DUR 연령 금기 중 이 약의 제형에 해당하는 것. 제형을 모르면 그대로 둔다(안전한 쪽).
+
+    같은 성분의 정제 문서를 액제에 쓸 때 정제에만 해당하는 금기가 '연령 금기'로 잘못 나갔다 (씨잘액, 2026-12-22)."""
+    text = str(d.get("dur_age_taboo") or "").strip()
+    if dosage_form in LIQUID_FORMS and _TABLET_ONLY_AGE_TABOO.fullmatch(text):
+        return ""
+    return text
+
+
+def summarize(d: dict, by_ingredient: bool = False, dosage_form: str | None = None) -> str:
     """LLM에 넣을 요약. 용법·용량은 넣지 않는다 (NFR-SAFE-002).
 
     by_ingredient: 다른 제품 문서로 찾은 경우. 표시를 붙이고 제품마다 다른 보관법·제품별 주의(product_cautions)는 뺀다.
@@ -416,12 +432,13 @@ def summarize(d: dict, by_ingredient: bool = False) -> str:
         head += " (같은 성분의 다른 제품 정보 — 제품별 차이는 약사 확인)"
     product_cautions = [] if by_ingredient else [c["text"] for c in d.get("product_cautions", []) if c.get("text")]
     cautions = " ".join(c for c in (d.get("cautions"), *product_cautions) if c)
+    dur_age_taboo = dur_age_taboo_for(d, dosage_form)
     parts = [
         head,
         f"성분: {d['ingredient']}" if d.get("ingredient") else "",
         f"효능: {d['efficacy']}" if d.get("efficacy") else "",
         f"주의: {cautions}" if cautions else "",
-        f"연령 금기(DUR): {d['dur_age_taboo']}" if d.get("dur_age_taboo") else "",
+        f"연령 금기(DUR): {dur_age_taboo}" if dur_age_taboo else "",
         f"흔한 부작용: {d['side_effects']}" if d.get("side_effects") else "",
         f"보관: {d['storage']}" if d.get("storage") and not by_ingredient else "",
     ]
@@ -449,5 +466,7 @@ def build_references_with_report(
         d, m = index.find(med)
         report.append(m)
         if d:
-            refs[med["medication_id"]] = summarize(d, by_ingredient=not m.used_as_same_product)
+            refs[med["medication_id"]] = summarize(
+                d, by_ingredient=not m.used_as_same_product, dosage_form=med.get("dosage_form")
+            )
     return refs, report

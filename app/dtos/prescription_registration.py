@@ -46,6 +46,9 @@ class RegisteredMedication(BaseModel):
     confidence: float | None
     low_confidence: bool
     is_user_edited: bool
+    # S-04에서 고른 제품. 상세를 다시 확정할 때 화면이 그대로 돌려보낸다. 안 골랐거나 허가정보에서 빠진 품목이면 null
+    item_seq: str | None = None
+    ingredient: str | None = None
     # 6번 상세에서만 채운다. 찾지 못했거나 조회하지 않았으면 null
     efficacy: MedicationEfficacy | None = None
     # OCR이 약 이름을 자동 보정한 약만 채운다(ocr_value_snapshot). 보정하지 않았으면 둘 다 null.

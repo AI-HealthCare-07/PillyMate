@@ -89,6 +89,33 @@ def test_same_family_sentence_shows_once_with_both_ibuprofen_and_dexibuprofen():
     assert texts.count(same) == 1
 
 
+ONE_AT_A_TIME = "해열제는 한 번에 한 가지만 먹이세요. (식약처 안내)"
+ALTERNATE = "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)"
+ALTERNATE_RX = "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)"
+SAME_FAMILY = "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)"
+FEVER_TIPS = (ONE_AT_A_TIME, ALTERNATE, ALTERNATE_RX, SAME_FAMILY)
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["세토펜현탁액"], [ONE_AT_A_TIME, ALTERNATE, ALTERNATE_RX]),
+        (["부루펜시럽"], [ONE_AT_A_TIME, ALTERNATE, ALTERNATE_RX, SAME_FAMILY]),
+        (["맥시부펜시럽"], [ONE_AT_A_TIME, ALTERNATE, ALTERNATE_RX, SAME_FAMILY]),
+        (["세토펜현탁액", "부루펜시럽"], [ONE_AT_A_TIME, ALTERNATE, ALTERNATE_RX, SAME_FAMILY]),
+        (["부루펜시럽", "세토펜현탁액"], [ONE_AT_A_TIME, ALTERNATE, ALTERNATE_RX, SAME_FAMILY]),
+        (["부루펜시럽", "맥시부펜시럽"], [ONE_AT_A_TIME, ALTERNATE, ALTERNATE_RX, SAME_FAMILY]),
+    ],
+)
+def test_fever_medicine_tips_show_once_in_order(names: list[str], expected: list[str]):
+    guide = _guide("감기", [_med(i, name) for i, name in enumerate(names, 1)])
+    tips = [t for t in guide["with_this_medicine"] if t["text"] in FEVER_TIPS]
+    assert [t["text"] for t in tips] == expected
+    assert all(len(t["medicines"]) == len(names) for t in tips[:3])  # 두 계열이 함께면 약 이름은 둘 다
+    assert not any(t["template_item_id"].endswith(".switch") for t in guide["with_this_medicine"])
+    assert "https://www.korea.kr/multi/visualNewsView.do?newsId=148957155" in {s["url"] for s in guide["sources"]}
+
+
 @pytest.mark.parametrize(
     ("name", "tip"),
     [("옴니세프세립", "abx.finish"), ("유시락스시럽", "ah.sleepy"), ("휴니즈레보세티리진염산염정", "ah.sleepy")],

@@ -146,6 +146,8 @@ const maxCountOf = (text) => {
 // '파스'는 붙이는 약이지만 상표 속에 든 먹는 정제가 있어요(데파스정·듀파스톤정·에파스틴정 등, 식약처 허가정보).
 // 이름에 정·정제·캡슐이 있으면 '파스'로 보지 않아요. '액'이 든 바르는 파스(안티푸라민액티브롤파스)가 있어서 순서는 그대로 앞에 둬요.
 const PATCH_NAME = /패취|패치|^(?!.*(?:정(?![가-힣])|정제|캡슐)).*파스/;
+// 바르는 겔. 먹는 약 낱말(현탁·시럽·정 등)이 없을 때만 보도록 목록 맨 뒤에 둬요: 포타겔현탁액(설사약)·알마겔현탁액(위장약)은 먹는 약이에요.
+const GEL_RULE = [/겔(?!포스)/, 'ETC', 'EXTERNAL'];
 const FORM_BY_NAME = [
   // 붙이는 약(호쿠날린패취 등)은 서버 제형 목록에 따로 없어서 기타(ETC)로 보내요.
   [PATCH_NAME, 'ETC', 'EXTERNAL'],
@@ -155,7 +157,7 @@ const FORM_BY_NAME = [
   [/크림/, 'CREAM', 'EXTERNAL'],
   // 바르거나 뿌리거나 들이마시는 약 — 서버 제형 목록에 없어서 기타(ETC)예요. '외용액'이 아래 '액'(시럽)보다 먼저 와야 해요.
   // ocr/ocr_result_formatter.py의 EXTERNAL_ETC_PATTERN과 같은 낱말이에요. '겔'은 아래 먹는 약 낱말 뒤에서 봐요.
-  [/로션|스프레이|분무|흡입|흠입|네뷸|할러|레스[풀플]|점비|점이|이용액|귀약|외용|가글/, 'ETC', 'EXTERNAL'],
+  [/로션|스프레이|분무(?!\s*건조)|흡입|흠입|네뷸|할러|레스[풀플]|점비|점이|이용액|귀약|외용|가글/, 'ETC', 'EXTERNAL'],
   // 이름이 '겔'로 끝나는 바르는 겔은 '액'(시럽)보다 먼저 봐요: 액티브피록시캄겔·터비뉴더블액션겔 (#216 리뷰)
   [/겔(?=\s*(?:$|[(\d]))/, 'ETC', 'EXTERNAL'],
   [/건조\s*시럽|건조\s*현탁/, 'DRY_SYRUP', 'ORAL'],
@@ -165,8 +167,7 @@ const FORM_BY_NAME = [
   [/시럽|현탁|액/, 'SYRUP', 'ORAL'],
   [/캡슐/, 'CAPSULE', 'ORAL'],
   [/정제|정(?![가-힣])/, 'TABLET', 'ORAL'],
-  // 바르는 겔. 먹는 약 낱말(현탁·시럽·정 등)이 없을 때만이에요: 포타겔현탁액(설사약)·알마겔현탁액(위장약)은 먹는 약이에요.
-  [/겔(?!포스)/, 'ETC', 'EXTERNAL'],
+  GEL_RULE,
 ];
 // 이름만 '포타겔'처럼 짧게 적힌 먹는 겔은 바르는 약으로 보지 않아요.
 const OUTER_GEL_NAME = /겔(?=\s*(?:$|[(\d]))/;
@@ -183,7 +184,8 @@ export function inferForm(name, unit) {
   // '트리겔'처럼 짧게 적힌 먹는 겔: 먹는 약이지만 시럽인지 정제인지는 이름으로 몰라서 단위로 정해요
   if (OUTER_GEL_NAME.test(name ?? '') && isOralGelName(name)) return { dosageForm: FORM_BY_UNIT[unit] ?? 'ETC', route: 'ORAL' };
   const hit = FORM_BY_NAME.find(([pattern]) => pattern.test(name ?? ''));
-  if (hit) return { dosageForm: hit[1], route: hit[2] };
+  // '알마겔에프'처럼 뒤에 글자가 붙은 먹는 겔도 마지막 '겔' 규칙으로 바르는 약이 되지 않게 해요
+  if (hit && !(hit === GEL_RULE && isOralGelName(name))) return { dosageForm: hit[1], route: hit[2] };
   return { dosageForm: FORM_BY_UNIT[unit] ?? 'ETC', route: 'ORAL' };
 }
 
@@ -253,6 +255,9 @@ export function toConfirmItem(card) {
   const topical = isTopical(card);
   const { dose, unit } = topical ? { dose: null, unit: null } : parseDose(card.dose?.value, cardDoseUnit(card));
   const inferred = inferForm(card.name, unit);
+  const external = topical || (card.route === 'ORAL' && inferred.route === 'EXTERNAL');
+  // 이름을 고치기 전 제형 — 먹는 약 제형이거나, 먹는 약인데 제형을 몰라 기타로 둔 것
+  const staleForm = ORAL_FORMS.has(card.dosageForm) || (card.route === 'ORAL' && card.dosageForm === 'ETC');
   return {
     medication_id: card.medicationId ?? null,
     name: card.name.trim(),
@@ -264,10 +269,10 @@ export function toConfirmItem(card) {
     total_days: daysOf(card.days?.value),
     as_needed: asNeeded,
     usage: topical ? topicalUsage(card) : String(card.timing?.value ?? '').trim() || null,
-    // 먹는 약 카드의 이름을 '리도멕스크림'처럼 바르는 약으로 고치면 OCR 경로·제형(ORAL·SYRUP)이 남아 있어요.
-    // 그대로 보내면 서버 알림이 '먹일'로 나가서, 이때는 새 이름으로 추정한 값을 보내요 (#216 리뷰)
-    route: topical && card.route === 'ORAL' ? inferred.route : card.route ?? inferred.route,
-    dosage_form: topical && ORAL_FORMS.has(card.dosageForm) ? inferred.dosageForm : card.dosageForm ?? inferred.dosageForm,
+    // 먹는 약 카드의 이름을 '리도멕스크림'·'벤토린흡입액'·'점안액'처럼 외용약으로 고치면 OCR 경로·제형(ORAL·SYRUP)이 남아 있어요.
+    // 그대로 보내면 서버 알림이 '먹일'로 나가서, 이때는 새 이름으로 추정한 값을 보내요 (#216 리뷰, #246)
+    route: external && card.route === 'ORAL' ? inferred.route : card.route ?? inferred.route,
+    dosage_form: external && staleForm ? inferred.dosageForm : card.dosageForm ?? inferred.dosageForm,
     // S-04에서 고른 제품. 안 골랐으면 null — 서버는 이름만 저장하고, 가이드는 예전처럼 이름으로 약 정보를 찾아요
     item_seq: card.itemSeq ?? null,
     // 자동 보정된 약 이름을 보호자가 확인했는지(두 이름 중 고르거나 직접 고침). 서버도 확인하지 않은 보정 약은 확정하지 않아요.
@@ -290,7 +295,7 @@ function topicalUsage(card) {
  * 확정 API 응답(confirmed.medications)의 약 번호·약효 분류·먹는 때를 확인 화면 약 카드 목록에 입혀요.
  * - medicationId가 있는 카드는 응답에서 번호가 같은 약과 짝짓고,
  * - 번호가 없는 카드(보호자가 추가한 약)는 응답에서 남은 약과 순서대로 짝지어요(서버는 보낸 순서대로 저장하고 id순으로 돌려줘요).
- * 짝지은 카드에는 medicationId·efficacy·slots(없으면 null)를 넣고, 짝이 없는 카드는 slots만 비워요. 응답을 읽지 못했으면 그대로 둬요.
+ * 짝지은 카드에는 medicationId·efficacy·slots(없으면 null)와 확정한 제형·경로를 넣고, 짝이 없는 카드는 slots만 비워요. 응답을 읽지 못했으면 그대로 둬요.
  */
 export function withConfirmedMeds(meds, confirmed) {
   if (!Array.isArray(meds) || !Array.isArray(confirmed?.medications)) return meds;
@@ -312,6 +317,9 @@ export function withConfirmedMeds(meds, confirmed) {
       ...card,
       medicationId: matched.medication_id ?? card.medicationId,
       efficacy: matched.efficacy ?? null,
+      // 새로 넣은 약·이름을 고친 약은 카드의 제형·경로가 비었거나 예전 값이에요
+      dosageForm: matched.dosage_form ?? card.dosageForm,
+      route: matched.route ?? card.route,
       // 확정한 값으로 서버가 다시 정한 먹는 때
       slots: Array.isArray(matched.slots) ? matched.slots : null,
     };

@@ -7,16 +7,24 @@
 - 자동 정리: 삭제 실패 재시도, 확정하지 않은 사진 7일 뒤 삭제. 이 기능 전에 올린 기존 사진도 같은 기준으로 지우고,
   처방·약·가이드·복약 기록은 그대로 둔다.
 - 고아 사진 정리: DB가 가리키지 않고 저장한 지 24시간이 지난 처방 사진만 지운다(지우기 직전 DB 재확인,
-  DB 조회 실패 시 지우지 않음, 삭제 실패는 다음 정리에서 다시). 목록 기능이 없는 S3는 건너뛴다.
+  DB 조회 실패 시 지우지 않음, 삭제 실패는 다음 정리에서 다시). S3도 목록으로 정리하고, 목록 기능이 없는 저장소는 건너뛴다.
 로컬 저장소는 임시 폴더에 실제 파일을 만들어 지워지는지 보고, S3는 가짜 boto3 클라이언트로 delete_object 호출을 본다.
 """
 
+import asyncio
 import os
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import pytest
+from botocore.exceptions import (  # type: ignore[import-untyped]
+    ClientError,
+    ConnectionClosedError,
+    EndpointConnectionError,
+    ReadTimeoutError,
+)
 from httpx import ASGITransport, AsyncClient
 from starlette import status
 
@@ -312,13 +320,29 @@ class TestOrphanImageCleanup(PhotoTestBase):
         assert await self.run_orphan_cleanup() == 1  # 다음 정리에서 지움
         assert not orphan_path.exists()
 
-    async def test_storage_without_listing_is_skipped(self) -> None:
-        """S3는 목록 조회를 배포 준비 때 정하므로 아직 건드리지 않는다."""
+    async def test_s3_orphan_is_deleted_and_referenced_photo_kept(self) -> None:
+        """S3도 목록(list_objects_v2)으로 고아 사진을 찾아 지운다. 처방이 가리키는 사진은 그대로 둔다."""
+        async with client() as c:
+            _, p, _ = await self.prepare(c, "orphan-s3@example.com")
+        kept = "prescriptions/9/" + "a" * 32 + ".png"
+        orphan = "prescriptions/9/" + "b" * 32 + ".png"
+        await Prescription.filter(id=p.id).update(image_storage_key=kept)
+        old = NOW - timedelta(days=2)
         s3 = MagicMock()
+        s3.get_paginator.return_value.paginate.return_value = [
+            {"Contents": [{"Key": kept, "LastModified": old}, {"Key": orphan, "LastModified": old}]}
+        ]
         storage = S3ImageStorage(bucket="pillymate-test", region="ap-northeast-2", default_expires_in=600, client=s3)
         with patch("app.services.prescription_image.get_image_storage", return_value=storage):
+            assert await image_module.cleanup_orphan_images(NOW) == 1
+        s3.delete_object.assert_called_once_with(Bucket="pillymate-test", Key=orphan)
+
+    async def test_storage_without_listing_is_skipped(self) -> None:
+        """목록 기능이 없는 저장소는 건너뛴다."""
+        storage = MagicMock(spec=["upload_image", "get_presigned_url", "delete_image"])
+        with patch("app.services.prescription_image.get_image_storage", return_value=storage):
             assert await image_module.cleanup_orphan_images(NOW) == 0
-        s3.delete_object.assert_not_called()
+        storage.delete_image.assert_not_called()
 
 
 async def test_cleanup_runs_without_redis_lock_when_redis_is_unreachable() -> None:
@@ -334,3 +358,42 @@ async def test_lifespan_does_not_start_cleanup_when_interval_is_zero() -> None:
         async with image_module.image_cleanup_lifespan(None):
             pass
     loop.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionClosedError(endpoint_url="https://s3.test"),
+        ReadTimeoutError(endpoint_url="https://s3.test"),
+        EndpointConnectionError(endpoint_url="https://s3.test"),
+        ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2"),
+        RuntimeError("storage down"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+async def test_cleanup_loop_keeps_running_after_listing_error(error: Exception) -> None:
+    """S3 목록 조회가 어떤 오류로 실패해도 정리 루프는 다음 차례에 다시 돈다 (연결이 끊기면 멈추던 문제, #247 리뷰)."""
+    ran_again = asyncio.Event()
+    turns = 0
+
+    async def clean_photos() -> int:
+        nonlocal turns
+        turns += 1
+        if turns == 2:
+            ran_again.set()
+        return 0
+
+    orphans = AsyncMock(side_effect=error)
+    with (
+        patch.object(image_module, "FIRST_CLEANUP_DELAY_SECONDS", 0),
+        patch.object(image_module, "_take_turn", AsyncMock(return_value=True)),
+        patch.object(image_module, "cleanup_prescription_images", clean_photos),
+        patch.object(image_module, "cleanup_orphan_images", orphans),
+    ):
+        loop = asyncio.create_task(image_module._cleanup_loop(0))
+        try:
+            await asyncio.wait_for(ran_again.wait(), timeout=2)
+        finally:
+            loop.cancel()
+            await asyncio.gather(loop, return_exceptions=True)
+    orphans.assert_awaited_once()

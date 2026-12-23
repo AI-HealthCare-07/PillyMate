@@ -19,6 +19,7 @@ from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.drug_efficacy import Efficacy, efficacy_for_medications
 from app.services.drug_lookup import clean_printed_class
+from app.services.drug_search import find_by_item_seq
 from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
 from app.services.medication_alarms import scheduled_slots
 from app.services.ocr_snapshot import corrected_names, field_checks, name_review
@@ -38,7 +39,12 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
     review, reason = name_review(medication)
     low_fields, unit_inferred = field_checks(medication)
     bag = pill_bag_of(medication.ocr_value_snapshot, medication.name)
+    # 허가정보에서 빠진 품목을 그대로 주면 다시 확정할 때 422가 난다
+    seq = getattr(medication, "item_seq", None)  # 칸이 없는 가짜 행을 쓰는 테스트도 있다
+    picked = seq if seq and find_by_item_seq(seq) else None
     return RegisteredMedication(
+        item_seq=picked,
+        ingredient=medication.ingredient if picked else None,
         pill_bag_checked=bag is not None,
         pill_bag_filled=list(bag.get("filled") or []) if bag else [],
         pill_bag_mismatches=medication_mismatches(medication),

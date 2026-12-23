@@ -104,6 +104,14 @@ SOURCES: dict[str, dict[str, Any]] = {
         "title": "식약처 컨슈머 뉴스레터 Issue.2 「어린이 해열제 복용 방법은?」 (2026.1.9)",
         "url": "https://www.mfds.go.kr/brd/m_61/view.do?seq=54388",
     },
+    "MFDS_FEVER_CARD": {
+        "title": "식품의약품안전처 「어린이 해열제 언제 먹여야 할까요?」 (정책브리핑 카드뉴스, 2025.12.26)",
+        "url": "https://www.korea.kr/multi/visualNewsView.do?newsId=148957155",
+    },
+    "LBL_BEPANTHEN": {
+        "title": "의약품안전나라 비판텐연고(덱스판테놀) 허가정보 (품목기준코드 200510975)",
+        "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200510975",
+    },
     "LBL_RACE": {
         "title": "의약품안전나라 하이드라섹산10mg(라세카도트릴) 허가정보 (품목기준코드 201405412)",
         "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201405412",
@@ -358,15 +366,15 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "ibu.interval": {"status": V, "source": "KDCA_FEVER"},
     "ibu.same_family": {
         "status": R,
-        "source": "MFDS_FEVER",
-        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
+        "source": "MFDS_FEVER_CARD",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
     },
     # 덱시부프로펜: 식약처 「어린이 해열제 복용 방법은?」 '이부프로펜과 덱시부프로펜 시럽제: 1일 최대 4회'
     "dexibu.max": {"status": R, "source": "MFDS_FEVER", "needs_review": False},
     "dexibu.same_family": {
         "status": R,
-        "source": "MFDS_FEVER",
-        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
+        "source": "MFDS_FEVER_CARD",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
     },
     "pro.with_abx": {"status": X},
     "diar.fluids": {

@@ -16,6 +16,10 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from app.services.guide.disease_lookalike_words import drop_other_disease_words
+from app.services.guide.kdca_home_care import affirmed_fragments
+from app.services.kcd_master import normalize_code
+
 TEMPLATE_PATH = (
     Path(__file__).resolve().parents[2]
     / "resources"
@@ -33,7 +37,7 @@ def load_table() -> dict[str, Any]:
 
 def _codes(prescription: dict) -> list[str]:
     raw = str(prescription.get("diagnosis_extracted") or "")
-    return ["".join(ch for ch in c.upper() if ch.isalnum()) for c in raw.split(",") if c.strip()]
+    return [code for c in raw.split(",") if (code := normalize_code(c))]
 
 
 def _hit(entry: dict, text: str, codes: list[str], age_months: int) -> bool:
@@ -49,9 +53,16 @@ def _hit(entry: dict, text: str, codes: list[str], age_months: int) -> bool:
 def diseases_of(prescription: dict, age_months: int, table: dict | None = None) -> list[str]:
     """위험 신호를 붙일 병 (표 순서). 보호자 입력 병명의 낱말 또는 처방전 질병분류기호로 찾는다."""
     table = load_table() if table is None else table
-    text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
+    # 부정한 병('폐렴 없이 기관지염'의 폐렴)과 다른 병 낱말은 빼고 본다. 질환군·문서 찾기와 같은 함수를 쓴다
+    raw = prescription.get("diagnosis_user_input")
+    text = "|".join(drop_other_disease_words(f) for f in affirmed_fragments(raw))
     codes = _codes(prescription)
     return [key for key, entry in table["diseases"].items() if _hit(entry, text, codes, age_months)]
+
+
+def _excluded(item: dict, codes: list[str]) -> bool:
+    """처방 코드가 문장의 not_for_kcd 앞자리에 걸리는지 (J05로 크룹 신호를 받는 J051 급성 후두개염에는 '가습하고…'를 빼려고)."""
+    return any(c.startswith(p) for c in codes for p in item.get("not_for_kcd", []))
 
 
 def disease_warning_signs(prescription: dict, age_months: int, table: dict | None = None) -> dict[str, list[dict]]:
@@ -62,10 +73,11 @@ def disease_warning_signs(prescription: dict, age_months: int, table: dict | Non
     table = load_table() if table is None else table
     out: dict[str, list[dict]] = {k: [] for k in KINDS}
     seen: set[str] = set()
+    codes = _codes(prescription)
     for key in diseases_of(prescription, age_months, table):
         for kind in KINDS:
             for item in table["diseases"][key]["warning_signs"].get(kind, []):
-                if item["id"] not in seen:
+                if item["id"] not in seen and not _excluded(item, codes):
                     seen.add(item["id"])
                     out[kind].append(item)
     return out

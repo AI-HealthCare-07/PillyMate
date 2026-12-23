@@ -243,13 +243,15 @@ def core_points(d: dict[str, Any], same_product: bool, months: int) -> dict[str,
     return {"cautions": ordered, "common_side_effects": se, "rare_note": _note(RARE_NOTE, rare) if rare else None}
 
 
-def _reserve_slots(cautions: list[str], d: dict[str, Any], card: dict[str, Any], months: int) -> list[str]:
+def _reserve_slots(
+    cautions: list[str], d: dict[str, Any], card: dict[str, Any], months: int, dosage_form: str | None = None
+) -> list[str]:
     """운영 후처리가 넣을 DUR 연령 금기·졸음 문장 자리를 미리 비우고, 넘치면 마지막 칸에 합친다."""
-    from app.services.guide import service
+    from app.services.guide import drug_reference, service
 
     cau = list(cautions)
     reserve = 0
-    dur = d.get("dur_age_taboo") or ""
+    dur = drug_reference.dur_age_taboo_for(d, dosage_form)
     lim = RE_AGE_NUM.search(dur)
     if dur and _age_applies(dur, months):
         reserve += 1
@@ -289,7 +291,7 @@ def _fix_core(out: dict[str, Any], norm: dict[int, dict[str, Any]], months: int,
             continue  # LLM이 받은 참고자료가 이 검수 문서일 때만 (허가 원문·약봉투 참고자료 약은 건드리지 않음)
         same = match.method not in drug_reference.MAYBE_OTHER_PRODUCT_METHODS or match.same_product
         cp = core_points(d, same, months)
-        cau = _reserve_slots(cp["cautions"], d, card, months)
+        cau = _reserve_slots(cp["cautions"], d, card, months, med.get("dosage_form"))
         if cp["rare_note"]:  # 4칸이 차 있어도 버리지 않고 끝 문장에 이어 붙인다 (예전에는 '드물게' 안내가 사라졌다)
             cau = _fit_after(cau, [cp["rare_note"]], MAX_CAUTIONS)
         card["cautions"] = cau

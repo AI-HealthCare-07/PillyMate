@@ -2,6 +2,7 @@
 
 from urllib.parse import urlencode
 
+import pytest
 from starlette import status
 from tortoise.contrib.test import TestCase
 
@@ -18,6 +19,21 @@ async def login(email: str = "drug@example.com") -> dict[str, str]:
 def search_path(**params: object) -> str:
     """한글 검색어를 주소에 넣을 수 있게 바꾼다. q='에이씰린' → /drugs/search?q=%EC%97%90..."""
     return f"/drugs/search?{urlencode(params)}"
+
+
+@pytest.mark.parametrize(
+    ("query", "name"),
+    [
+        ("듀오넥스", "듀오넥스건조시럽"),  # '듀오넥스건조시럽[(아목시실린.클라불란산칼륨(7:1)]'
+        ("에이씰린", "에이씰린캡슐250밀리그램"),
+        ("글루코반스", "글루코반스정500/2.5밀리그램"),  # 복합제 함량은 자르지 않는다 (500/5와 구별)
+    ],
+)
+def test_candidate_name_stops_at_bracket(query: str, name: str) -> None:
+    names = [candidate.name for candidate in search_drugs(query)]
+
+    assert name in names
+    assert not [n for n in names if "[" in n or "(" in n]
 
 
 class TestDrugSearchApi(TestCase):

@@ -1,6 +1,6 @@
 import { useChatHistory } from '../state/chat.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, ExternalLink } from 'lucide-react';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { askChat } from '../api/prescriptionFlow.js';
 import { medKey, useRecords } from '../state/records.jsx';
@@ -22,6 +22,31 @@ function BotAvatar() {
       </svg>
     </span>
   );
+}
+
+/**
+ * 답 끝의 "(출처: … 「문서 제목」 …)" 줄에서 문서 제목을 원문 링크로 바꿔요. 주소는 서버 sources 그대로 써요.
+ * 원문은 공공누리 제4유형이라 글은 고치지 않아요. 주소가 없거나 https가 아니면 글자로 남겨요.
+ */
+function withSourceLinks(text, sources) {
+  const start = text.lastIndexOf('\n(출처: ');
+  if (start < 0 || !sources?.length) return text;
+  const urlOf = new Map(sources.filter((s) => s.url?.startsWith('https://')).map((s) => [`「${s.title}」`, s.url]));
+  const parts = text.slice(start).split(/(「[^」]*」)/);
+  return [
+    text.slice(0, start),
+    ...parts.map((part, i) => {
+      const url = urlOf.get(part);
+      if (!url) return part;
+      return (
+        <a key={i} href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-brand underline underline-offset-2 hover:text-brand-hover">
+          {part}
+          <ExternalLink size={12} className="ml-0.5 inline-block align-[-1px]" aria-hidden />
+          <span className="sr-only">(새 창)</span>
+        </a>
+      );
+    }),
+  ];
 }
 
 /** 말풍선 — 챗봇은 왼쪽 흰 바탕, 보호자는 오른쪽 브랜드 바탕. 최대 폭 80%, 모서리 14(꼬리 쪽 4) */
@@ -71,7 +96,7 @@ function Composer({ onSend, disabled }) {
   const empty = !text.trim();
   return (
     <form onSubmit={submit} className="flex w-full items-center gap-2 rounded-pill border border-edge/50 bg-surface py-1 pl-5 pr-1 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-soft">
-      <label htmlFor={inputId} className="sr-only">챗봇에게 물어보기</label>
+      <label htmlFor={inputId} className="sr-only">Pilly Chat에게 물어보기</label>
       <input
         id={inputId}
         value={text}
@@ -100,10 +125,17 @@ function Composer({ onSend, disabled }) {
  */
 export function ChatScreen({ onTab }) {
   const { child } = useSelectedChild();
-  const { guidesOf } = useRecords();
+  const { guidesOf, courseOf, courseStatus } = useRecords();
   const guides = child ? guidesOf(child.id) : [];
-  // 서버에 올린 처방의 가이드를 먼저 골라요(최근 것부터). 없으면 null
-  const guide = guides.find((g) => prescriptionIdOf(g.visitId)) ?? null;
+  // 서버에 올린 처방의 가이드 중 가장 최근 것을 골라요. 그 처방의 기간이 끝났으면 아직 먹이는 처방을 찾고, 없으면 그대로 써요.
+  const serverGuides = guides.filter((g) => prescriptionIdOf(g.visitId));
+  // 복용 기간이 끝난 처방인지 (일정이 없는 필요시 약 처방은 끝났다고 보지 않아요)
+  const isEnded = (g) => Boolean(courseOf(g.visitId)) && courseStatus(g.visitId, g.date).ended;
+  const latest = serverGuides[0] ?? null;
+  const guide = latest && isEnded(latest)
+    ? serverGuides.find((g) => courseStatus(g.visitId, g.date).active) ?? latest
+    : latest;
+  const ended = Boolean(guide) && isEnded(guide);
   const prescriptionId = prescriptionIdOf(guide?.visitId);
   const childName = child?.name ?? '자녀';
   const context = guide?.title ?? '복약 가이드';
@@ -116,7 +148,7 @@ export function ChatScreen({ onTab }) {
   )].slice(0, 3);
 
   const suggestions = [
-    ...drugNames.map((name) => `${name} 사용법을 알려주세요.`),
+    ...(ended ? [] : drugNames).map((name) => `${name} 사용법을 알려주세요.`),
     '처방받은 약의 부작용은 무엇인가요?',
     '처방받은 약은 어떻게 보관하나요?',
   ];
@@ -129,24 +161,31 @@ export function ChatScreen({ onTab }) {
       childName={childName}
       context={context}
       prescriptionId={prescriptionId}
+      ended={ended}
       suggestions={suggestions}
     />
   );
 }
 
-function ChatConversation({ onTab, child, childName, context, prescriptionId, suggestions }) {
+function ChatConversation({ onTab, child, childName, context, prescriptionId, ended, suggestions }) {
   const greeting = () =>
     prescriptionId
-      ? [{ id: 'hello', from: 'bot', text: `${childName}의 ${context} 처방에 대해 궁금한 걸 물어보세요. 먹이는 법, 보관, 부작용 같은 걸 알려 드릴게요.` }]
-      : [{ id: 'hello', from: 'bot', text: '아직 등록된 복약 가이드가 없어요. 처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.' }];
+      ? [{ id: 'hello', from: 'bot', text: `${childName}의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방에 대해 궁금한 걸 물어보세요. 먹이는 법, 보관, 부작용 같은 걸 알려 드릴게요.` }]
+      : [{ id: 'hello', from: 'bot', text: child?.role === 'CAREGIVER'
+          // 처방 등록과 가이드 만들기는 주보호자만 할 수 있어요
+          ? '아직 등록된 복약 가이드가 없어요. 주보호자가 처방전을 등록하고 복약 가이드를 만들면 물어볼 수 있어요.'
+          : '아직 등록된 복약 가이드가 없어요. 처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.' }];
   const conversationKey = JSON.stringify([child?.id ?? null, prescriptionId]);
   const { messages, setMessages, waiting, setWaiting } =
     useChatHistory(conversationKey, greeting);
   const endRef = useRef(null);
 
+  // 새 말풍선이 생겼을 때만 아래로 내려요. 첫 안내만 있을 때는 messages가 다시 그릴 때마다 새 배열이라,
+  // messages로 보면 복약 기록을 다시 받을 때마다 읽던 자리에서 내려가요.
+  const messageCount = messages.length;
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [messages, waiting]);
+  }, [messageCount, waiting]);
 
   const send = async (text) => {
     if (!prescriptionId || waiting) return;
@@ -155,7 +194,7 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, su
     setWaiting(true);
     try {
       const res = await askChat(prescriptionId, text, before);
-      setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: res.reply, warn: res.needs_professional }]);
+      setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: res.reply, sources: res.sources, warn: res.needs_professional }]);
     } catch (error) {
       setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: error.message, error: true }]);
     } finally {
@@ -166,15 +205,21 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, su
   const composer = <Composer onSend={send} disabled={waiting || !prescriptionId} />;
 
   return (
-    <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="챗봇" />} actions={{ mobile: composer }}>
+    <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="Pilly Chat에게 물어봐요" />} actions={{ mobile: composer }}>
       <Body className="gap-5 pt-1 lg:gap-6">
         <p className="border-b border-line pb-4 text-13 text-muted">
           {childName}
-          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />{prescriptionId ? `의 ${context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.` : '의 등록된 복약 가이드가 없어요.'}
+          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />{prescriptionId ? `의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.` : '의 등록된 복약 가이드가 없어요.'}
         </p>
+        {/* 아이 등록 때 동의 화면(국외 이전)을 보지 않는 부보호자도 질문이 어디로 가는지 알 수 있게 늘 보여 줘요 */}
+        {prescriptionId && (
+          <p className="-mt-1 text-13 text-muted">
+            Pilly Chat은 AI예요. 질문과 처방 정보를 미국 Anthropic에 보내 답을 만들어요. 이름이나 연락처는 적지 말아 주세요.
+          </p>
+        )}
 
         <ol className="flex flex-col gap-4" aria-label="대화" aria-live="polite">
-          {messages.map((m) => <Bubble key={m.id} from={m.from} warn={m.warn}>{m.text}</Bubble>)}
+          {messages.map((m) => <Bubble key={m.id} from={m.from} warn={m.warn}>{withSourceLinks(m.text, m.sources)}</Bubble>)}
           {waiting && <Typing />}
         </ol>
 
