@@ -265,7 +265,7 @@ def test_no_codes_still_find_document_by_name():
 
 
 def test_unlinked_code_still_falls_back_to_name():
-    assert kdca_doc_sns(["E669"], "수두") == {"K6679"}  # 연결표에 줄이 없는 코드는 지금과 같음
+    assert kdca_doc_sns(["E661"], "수두") == {"K6679"}  # 연결표에 줄이 없는 코드는 지금과 같음
 
 
 # ---- 연결표에서 사람이 none(맞는 문서 없음)으로 정한 코드도 병명 글자로 다시 찾지 않는다

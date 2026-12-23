@@ -27,6 +27,15 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
+from app.services.chat.crisis import (
+    ATTEMPT_MEDICINE_NOTE,
+    ATTEMPT_REPLY,
+    CRISIS_NOTE,
+    CRISIS_REPLY,
+    crisis_level,
+    is_attempt,
+    mentions_crisis,
+)
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
@@ -658,11 +667,33 @@ def plain_terms(reply: str) -> str:
     return reply
 
 
-def _early_reply(question: str, level: str, overdose: bool, last_bot: str) -> dict[str, Any] | None:
+def _with_medicine_note(question: str, overdose: bool) -> str:
+    """시도 안내. 약을 먹은 이야기면 약봉투를 가져가라는 말을 붙인다."""
+    took = overdose or re.search(
+        r"(?:약|알|정|타이레놀|해열제|수면제)[^.?!\n]{0,15}(?:먹었|먹은|먹고|삼켰|털어)", question
+    )
+    return f"{ATTEMPT_REPLY} {ATTEMPT_MEDICINE_NOTE}" if took else ATTEMPT_REPLY
+
+
+def _early_reply(
+    question: str, level: str, overdose: bool, last_bot: str, crisis: bool = False
+) -> dict[str, Any] | None:
     """검색·LLM 없이 바로 주는 답. 확실한 응급이면 고정 응급 안내, 인사·맞장구·감사만 있으면 고정 답.
-    인사 고정 답은 응급일 수 있는 말, 과다복용 이야기 중, 챗봇이 방금 물어본 뒤의 "네"(그 질문의 대답)에는 쓰지 않는다.
+    인사 고정 답은 응급일 수 있는 말, 과다복용·자해 이야기 중, 챗봇이 방금 물어본 뒤의 "네"(그 질문의 대답)에는 쓰지 않는다.
     "물어봤는지"는 바로 앞 챗봇 답 어디에든 물음표가 있는지로 본다. 끝만 보면 코드가 뒤에 붙이는 응급 안내·안전 문구,
-    "38.5도 넘나요? 넘으면 …"처럼 물은 뒤 이어 쓴 문장 때문에 놓친다 (#167 리뷰)."""
+    "38.5도 넘나요? 넘으면 …"처럼 물은 뒤 이어 쓴 문장 때문에 놓친다 (#167 리뷰).
+    자해·자살을 말하면(crisis) 109·119 안내를 준다. 응급이나 과다복용 이야기가 같이 있으면 그 안내를 앞에 둔다.
+    이미 시도했다는 말이면 119·응급실이 맨 앞에 오는 안내를 준다. 과다복용 안내(병원·약국에 연락)는 늦어서 쓰지 않는다."""
+    if crisis_level(question) == "certain":
+        took_too_much = level == "certain" and mentions_overdose(question)
+        if is_attempt(question) or took_too_much:
+            reply = _with_medicine_note(question, overdose)
+            return {"reply": reply, "category": "emergency", "needs_professional": True}
+        first = _fixed_emergency(mentions_overdose(question), last_bot) if level == "certain" else ""
+        if not first and overdose:
+            first = OVERDOSE_NOTE
+        reply = " ".join(x for x in (first, CRISIS_REPLY) if x)
+        return {"reply": reply, "category": "emergency", "needs_professional": True}
     if level == "certain":
         return {
             "reply": _fixed_emergency(mentions_overdose(question), last_bot),
@@ -670,9 +701,20 @@ def _early_reply(question: str, level: str, overdose: bool, last_bot: str) -> di
             "needs_professional": True,
         }
     small = small_talk_reply(question)
-    if small and level == "none" and not overdose and not _BOT_ASKED.search(last_bot):
+    if small and level == "none" and not overdose and not crisis and not _BOT_ASKED.search(last_bot):
         return {"reply": small, "category": "small_talk", "needs_professional": False}
     return None
+
+
+def _with_line(reply: str, line: str | None) -> str:
+    """답 뒤에 문단 하나를 붙인다. 비었거나 답에 이미 있으면 그대로."""
+    return f"{reply}\n\n{line}" if line and line not in reply else reply
+
+
+def _llm_failed_notes(level: str, overdose: bool, crisis: bool) -> list[str]:
+    """LLM이 실패해도 꼭 보낼 안내. 응급일 수 있는 말이 없으면 빈 목록."""
+    notes = [OVERDOSE_NOTE] if overdose else [MAYBE_EMERGENCY_NOTE] if level == "maybe" else []
+    return [*notes, CRISIS_NOTE] if crisis else notes
 
 
 def answer_chat(
@@ -704,7 +746,11 @@ def answer_chat(
     overdose = any(mentions_overdose(x) for x in (question, *recent_user))
     last_bot = next((t.text for t in reversed(history) if t.role == "assistant"), "")
 
-    early = _early_reply(question, level, overdose, last_bot)
+    # 자해·자살 낱말이 지금 질문이나 최근 보호자 말에 있으면 LLM 답 뒤에 109 안내 한 줄을 붙인다 (바로 앞 답에 있으면 뺀다)
+    crisis = mentions_crisis(question, recent_user)
+    crisis_note = CRISIS_NOTE if crisis and "109" not in last_bot else ""
+
+    early = _early_reply(question, level, overdose, last_bot, crisis)
     if early:
         return early
 
@@ -720,28 +766,28 @@ def answer_chat(
         out = LLMChatOutput.model_validate(raw)  # 형식이 틀리면 ValidationError(ValueError)
     except ValueError:
         # LLM이 실패해도 응급일 수 있는 질문이면 오류 대신 응급 안내는 꼭 보낸다
-        if level == "maybe" or overdose:
-            note = OVERDOSE_NOTE if overdose else MAYBE_EMERGENCY_NOTE
-            reply = f"{LLM_FAILED_EMERGENCY_PREFIX} {note}"
-            return {"reply": reply, "category": "emergency", "needs_professional": True}
-        raise
+        notes = _llm_failed_notes(level, overdose, crisis)
+        if not notes:
+            raise
+        reply = " ".join([LLM_FAILED_EMERGENCY_PREFIX, *notes])
+        return {"reply": reply, "category": "emergency", "needs_professional": True}
 
     said = [question, *(t.text for t in history if t.role == "user")]
     reply = hide_echoed_doses(plain_terms(out.answer.strip()), said, context["medications"])
     if out.category == "emergency" and (not reply or _REASSURANCE.search(reply)):
-        reply = _fixed_emergency(overdose, last_bot)
+        reply = " ".join(x for x in (_fixed_emergency(overdose, last_bot), crisis_note) if x)
         return {"reply": reply, "category": "emergency", "needs_professional": True}
     # 질병관리청 원문 인용: LLM은 id만 고르고, 서버가 원문을 그대로 붙인다 (공공누리 제4유형 변경 금지)
     # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
     quote_ids = pick_quote_ids(out.quote_ids, reply, question, shown)
     quote, sources = quotes_text(quote_ids, shown)
-    if quote:
-        reply = f"{reply}\n\n{quote}"
-    note = SAFETY_NOTES.get(out.category)
-    if note and note not in reply:
-        reply = f"{reply}\n\n{note}"
+    reply = _with_line(_with_line(reply, quote), SAFETY_NOTES.get(out.category))
     if out.category == "emergency" or level == "maybe":
         reply = _with_emergency_note(reply, overdose=overdose, already_told="119" in last_bot)
+    reply = _with_line(reply, crisis_note)
+    if "119" not in reply and any(is_attempt(x) for x in recent_user):
+        # 시도했다고 말한 뒤 이어지는 질문에도 119·응급실 안내를 남긴다 (#238 리뷰)
+        reply = _with_line(reply, EMERGENCY_REMINDER)
     result: dict[str, Any] = {
         "reply": reply,
         "category": out.category,
