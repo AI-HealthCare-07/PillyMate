@@ -9,16 +9,25 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from fastapi import HTTPException, status
+from starlette.concurrency import run_in_threadpool
 
 from app.core import config
-from app.dtos.home_medications import HomeMedicationCreateRequest, HomeMedicationResponse, HomeMedicationUpdateRequest
+from app.dtos.home_medications import (
+    HomeMedicationCreateRequest,
+    HomeMedicationResponse,
+    HomeMedicationTip,
+    HomeMedicationTipsResponse,
+    HomeMedicationUpdateRequest,
+)
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.home_medications import HomeMedication
 from app.services.child_consents import ensure_can_save_home_medication
+from app.services.guide.generator import age_months_on
+from app.services.home_medication_tips import home_medication_tips
 
-NOT_FOUND_MESSAGE = "집에서 먹이는 약을 찾을 수 없어요."
-FUTURE_START_MESSAGE = "먹이기 시작한 날은 오늘이나 그 전이어야 해요."
+NOT_FOUND_MESSAGE = "집에서 쓰는 약을 찾을 수 없어요."
+FUTURE_START_MESSAGE = "사용하기 시작한 날은 오늘이나 그 전이어야 해요."
 END_BEFORE_START_MESSAGE = "그만 먹인 날은 시작한 날과 같거나 그 뒤여야 해요."
 
 
@@ -52,6 +61,27 @@ async def list_home_medications(child: Child) -> list[HomeMedicationResponse]:
     rows = await HomeMedication.filter(child_id=child.id).order_by("-started_on", "-id")
     out = [to_response(r, today) for r in rows]
     return sorted(out, key=lambda r: not r.active)
+
+
+async def list_home_medication_tips(child: Child) -> list[HomeMedicationTipsResponse]:
+    """오늘 쓰는 중인 집 약의 주의점. 저장하지 않고 열 때마다 만들어, 가이드를 만든 뒤 적은 약도 바로 보인다."""
+    today = kst_today()
+    age_months = age_months_on(child.birth_date, today) if child.birth_date else None
+    out = []
+    for row in await active_home_medications(child.id, today):
+        found = await run_in_threadpool(home_medication_tips, row.name, row.item_seq, age_months)
+        out.append(
+            HomeMedicationTipsResponse(
+                home_medication_id=row.id,
+                name=row.name,
+                tips=[
+                    HomeMedicationTip(text=t.text, source_title=t.source_title, source_url=t.source_url)
+                    for t in found.tips
+                ],
+                has_ingredient_tips=found.has_ingredient_tips,
+            )
+        )
+    return out
 
 
 async def create_home_medication(

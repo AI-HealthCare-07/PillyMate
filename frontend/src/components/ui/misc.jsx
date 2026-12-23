@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Check, Plus, ChevronDown } from 'lucide-react';
 import logoUrl from '../../assets/pillymate-logo.svg';
 import { avatarTone } from '../child/gender.jsx';
@@ -13,6 +14,16 @@ export function Avatar({ name, gender = null, size = 28 }) {
       {name[0]}
     </span>
   );
+}
+
+/** 1초 안에 끝나는 불러오기에는 안내를 띄우지 않아요. 더 걸릴 때만 children을 보여요. */
+export function SlowOnly({ delay = 1000, children }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), delay);
+    return () => clearTimeout(timer);
+  }, [delay]);
+  return slow ? children : null;
 }
 
 /** 헤더 오른쪽 아이 전환 버튼 — 높이 44, 모서리 22 */

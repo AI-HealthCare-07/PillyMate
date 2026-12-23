@@ -71,7 +71,7 @@ function Composer({ onSend, disabled }) {
   const empty = !text.trim();
   return (
     <form onSubmit={submit} className="flex w-full items-center gap-2 rounded-pill border border-edge/50 bg-surface py-1 pl-5 pr-1 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-soft">
-      <label htmlFor={inputId} className="sr-only">챗봇에게 물어보기</label>
+      <label htmlFor={inputId} className="sr-only">Pilly Chat에게 물어보기</label>
       <input
         id={inputId}
         value={text}
@@ -166,7 +166,7 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, su
   const composer = <Composer onSend={send} disabled={waiting || !prescriptionId} />;
 
   return (
-    <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="챗봇" />} actions={{ mobile: composer }}>
+    <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="Pilly Chat에게 물어봐요" />} actions={{ mobile: composer }}>
       <Body className="gap-5 pt-1 lg:gap-6">
         <p className="border-b border-line pb-4 text-13 text-muted">
           {childName}

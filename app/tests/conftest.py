@@ -70,6 +70,14 @@ def no_prefetched_mfds_sources(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_dur_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DUR 결과를 로컬 Redis에 쓰거나 읽지 않는다. Redis를 시험하는 테스트는 _redis를 가짜로 바꾼다."""
+    from app.services import dur_api
+
+    monkeypatch.setattr(dur_api, "_redis", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def no_dur_combination_table(monkeypatch: pytest.MonkeyPatch) -> None:
     """app/data의 DUR 병용금기 표(Git에 넣지 않음)가 로컬에 있어도 테스트가 그 파일에 따라 바뀌지 않게, 기본은 표 없음으로 본다.
 
