@@ -104,6 +104,14 @@ SOURCES: dict[str, dict[str, Any]] = {
         "title": "식약처 컨슈머 뉴스레터 Issue.2 「어린이 해열제 복용 방법은?」 (2026.1.9)",
         "url": "https://www.mfds.go.kr/brd/m_61/view.do?seq=54388",
     },
+    "MFDS_FEVER_CARD": {
+        "title": "식품의약품안전처 「어린이 해열제 언제 먹여야 할까요?」 (정책브리핑 카드뉴스, 2025.12.26)",
+        "url": "https://www.korea.kr/multi/visualNewsView.do?newsId=148957155",
+    },
+    "LBL_BEPANTHEN": {
+        "title": "의약품안전나라 비판텐연고(덱스판테놀) 허가정보 (품목기준코드 200510975)",
+        "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=200510975",
+    },
     "LBL_RACE": {
         "title": "의약품안전나라 하이드라섹산10mg(라세카도트릴) 허가정보 (품목기준코드 201405412)",
         "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201405412",
@@ -143,9 +151,11 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "age.3to6m": {"status": R, "source": "KDCA_FEVER", "text": "생후 3~6개월 아기가 39℃ 이상이면 진료를 받으세요."},
     "age.under12m_honey": {"status": X},
     "age.measure_by_weight": {
+        # 질병관리청 「소아 발열 대처법」 요약 '아세트아미노펜이나 이부프로펜을 체중에 맞춰 사용합니다' + 용량은 처방을 따름(NFR-SAFE-002).
+        # 전 문장의 '나이보다'·'몸무게가 바뀌면 약사에게 다시 확인'은 원문에 없었다 (어린이부루펜시럽 허가 용량은 나이별 표만, 2026-12-17)
         "status": R,
         "source": "KDCA_FEVER",
-        "text": "해열제 양은 나이보다 몸무게를 기준으로 정해요. 몸무게가 바뀌면 약사에게 다시 확인하세요.",
+        "text": "해열제 양은 몸무게에 맞춰 정해요. 처방받은 양대로 먹여 주세요.",
     },
     # --- 감기·기관지염
     "cold.course.peak": {"status": V, "source": "KDCA_COLD"},
@@ -356,15 +366,15 @@ ITEM_FIXES: dict[str, dict[str, Any]] = {
     "ibu.interval": {"status": V, "source": "KDCA_FEVER"},
     "ibu.same_family": {
         "status": R,
-        "source": "MFDS_FEVER",
-        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
+        "source": "MFDS_FEVER_CARD",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
     },
     # 덱시부프로펜: 식약처 「어린이 해열제 복용 방법은?」 '이부프로펜과 덱시부프로펜 시럽제: 1일 최대 4회'
     "dexibu.max": {"status": R, "source": "MFDS_FEVER", "needs_review": False},
     "dexibu.same_family": {
         "status": R,
-        "source": "MFDS_FEVER",
-        "text": "이부프로펜과 덱시부프로펜은 같은 계열이에요. 번갈아 먹이지 마세요.",
+        "source": "MFDS_FEVER_CARD",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
     },
     "pro.with_abx": {"status": X},
     "diar.fluids": {

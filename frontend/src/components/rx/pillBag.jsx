@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Camera, CheckCircle2, ImageIcon } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Panel } from '../ui/misc.jsx';
-import { ACCEPT_ATTRIBUTE, attachPillBag, imageFileProblem } from '../../api/prescriptionRegistration.js';
+import { ACCEPT_ATTRIBUTE, CAMERA_ACCEPT_ATTRIBUTE, PDF_MASK, attachPillBag, imageFileProblem } from '../../api/prescriptionRegistration.js';
 
 // 서버 칸 이름 → 화면 말 (services/pill_bag_attach.FIELD_LABELS와 같아요)
 const FIELD_LABELS = {
@@ -115,25 +115,30 @@ export function PillBagPanel({ prescriptionId, canAttach, summary, blocked, onBu
         <p className="text-16 font-semibold">같은 처방으로 받은 약봉투도 있나요?</p>
         <p className="text-14 text-muted">
           약봉투를 더하면 약국이 적어 준 보관법·주의를 가이드에 넣고, 처방전과 1회 양·횟수·일수가 같은지 맞춰 봐요.
-          약봉투 사진은 읽기만 하고 저장하지 않아요.
+          약봉투 파일은 저장하지 않아요. PDF는 첫 장만 읽어요.
         </p>
       </div>
       {busy ? (
         <p role="status" className="text-14 font-medium text-brand">약봉투를 읽고 있어요. 최대 30초쯤 걸려요.</p>
       ) : (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => cameraInput.current?.click()}>
-            <Camera size={18} className="mr-1.5" aria-hidden />약봉투 찍기
-          </Button>
-          <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => fileInput.current?.click()}>
-            <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범에서 고르기
-          </Button>
-        </div>
+        <>
+          {/* 찍기 전 가리기 안내 (처방 올리기 upload.jsx와 같은 뜻). 이 사진은 저장하지 않아 보관 기간 문구는 없어요 (#208 리뷰) */}
+          <p className="text-14 font-medium text-ink">찍기 전에 아이 이름을 가려 주세요.</p>
+          <p className="text-14 text-ink">{PDF_MASK}</p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => cameraInput.current?.click()}>
+              <Camera size={18} className="mr-1.5" aria-hidden />약봉투 찍기
+            </Button>
+            <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => fileInput.current?.click()}>
+              <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범/파일
+            </Button>
+          </div>
+        </>
       )}
       {blocked && !busy && <p className="text-13 text-muted">고치던 약 카드를 먼저 저장하면 약봉투를 더할 수 있어요.</p>}
       {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
-      <input ref={cameraInput} type="file" accept={ACCEPT_ATTRIBUTE} capture="environment" className="hidden" tabIndex={-1} onChange={choose} aria-label="카메라로 약봉투 촬영" />
-      <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" tabIndex={-1} onChange={choose} aria-label="약봉투 사진 선택" />
+      <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" tabIndex={-1} onChange={choose} aria-label="카메라로 약봉투 촬영" />
+      <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" tabIndex={-1} onChange={choose} aria-label="약봉투 사진·PDF 선택" />
     </Panel>
   );
 }

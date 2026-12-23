@@ -8,7 +8,7 @@
 // - 병명은 문서에 넣지 않아요(증상은 보호자가 직접 적어요). 교사에게는 아이 이름과 의뢰서 내용만 보여요.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Smartphone } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Smartphone } from 'lucide-react';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
@@ -570,12 +570,15 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires, 
 
 /* ───────────────────────── 1) 보호자: 투약의뢰서 작성 ───────────────────────── */
 
+const DAYCARE_PATH = '/history?tab=daycare';
+
 export function MedicationRequestScreen(props) {
+  const navigate = useNavigate();
   const { child } = useSelectedChild();
   // 투약의뢰서는 주보호자만 써요. 주소로 바로 들어와도 화면을 열지 않아요(서버도 부보호자에게 404).
   if (child?.role === 'CAREGIVER') {
     return (
-      <AppShell tab="home" onTab={props.onTab} header={<Header title="투약의뢰서" onBack={() => props.go('home')} />}>
+      <AppShell tab="history" onTab={props.onTab} header={<Header title="투약의뢰서" onBack={() => navigate(DAYCARE_PATH)} />}>
         <p role="alert" className="px-5 py-10 text-center text-15 text-muted">투약의뢰서는 주보호자만 만들고 공유할 수 있어요.</p>
       </AppShell>
     );
@@ -585,6 +588,7 @@ export function MedicationRequestScreen(props) {
 }
 
 function MedicationRequestForm({ go, onTab }) {
+  const navigate = useNavigate();
   const { child } = useSelectedChild();
   const records = useRecords();
   const { dosesOn, alarmTimeOf, serverLoaded, serverError, reloadServer } = records;
@@ -756,7 +760,7 @@ function MedicationRequestForm({ go, onTab }) {
     // 새로고침 직후에는 처방 기록을 아직 받는 중이라 약이 없어 보여요. 받기 전에는 '불러오는 중'으로 보여요.
     const loading = !serverLoaded && !serverError;
     return (
-      <AppShell tab="home" onTab={onTab} header={<Header title="투약의뢰서" onBack={() => go('home')} />}>
+      <AppShell tab="history" onTab={onTab} header={<Header title="투약의뢰서" onBack={() => navigate(DAYCARE_PATH)} />}>
         {serverError && !serverLoaded ? (
           <div role="alert" className="flex flex-col items-center gap-3 px-5 py-10 text-center text-15 text-muted">
             처방 기록을 불러오지 못했어요.
@@ -798,7 +802,7 @@ function MedicationRequestForm({ go, onTab }) {
   if (mode === 'doc') {
     return (
       <AppShell
-        tab="home"
+        tab="history"
         onTab={onTab}
         showTabs={false}
         width="reading"
@@ -823,10 +827,10 @@ function MedicationRequestForm({ go, onTab }) {
 
   return (
     <AppShell
-      tab="home"
+      tab="history"
       onTab={onTab}
       showTabs={false}
-      header={<Header title="투약의뢰서 만들기" onBack={() => go('home')} />}
+      header={<Header title="투약의뢰서 만들기" onBack={() => navigate(DAYCARE_PATH)} />}
       actions={{ mobile: <Button onClick={() => (problems.length ? setTried(true) : setMode('doc'))} className="lg:min-w-[220px]"><FileText size={18} className="mr-1.5" aria-hidden />문서 미리보기</Button> }}
     >
       <div className="flex min-w-0 flex-col gap-4 px-4 pb-8 pt-1 min-[390px]:px-5 lg:px-0 lg:pt-4">
@@ -1003,15 +1007,15 @@ export function MedicationRequestSentScreen({ go, onTab }) {
   useEffect(() => {
     if (state?.created?.share_token) navigate(pathname, { replace: true, state: { ...state, created: { ...state.created, share_token: null } } });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!created) return <MedicationRequestResultScreen go={go} onTab={onTab} />;
+  if (!created) return <MedicationRequestResultScreen onTab={onTab} />;
   const req = fromServer(created);
   return (
-    <AppShell tab="home" onTab={onTab} width="reading" header={<Header title="투약의뢰서를 보냈어요" onBack={() => go('home')} />}>
+    <AppShell tab="history" onTab={onTab} width="reading" header={<Header title="투약의뢰서를 보냈어요" onBack={() => navigate(DAYCARE_PATH)} />}>
       <div className="flex min-w-0 flex-col gap-4 px-4 pb-8 pt-1 lg:px-0 lg:pt-4">
         <section className="flex flex-col items-start gap-2 rounded-2xl bg-brand-soft p-5">
           <span className="flex size-11 items-center justify-center rounded-pill bg-brand text-on-brand"><Check size={22} strokeWidth={3} aria-hidden /></span>
           <h2 className="text-20 font-bold text-brand">{req.daycare || '어린이집'}에 보낼 투약의뢰서를 만들었어요</h2>
-          <p className="text-15 text-ok">{shortDate(req.date)} · 약 {req.items.length}개 · 선생님이 투약확인서를 쓰면 홈에서 알려 드려요.</p>
+          <p className="text-15 text-ok">{shortDate(req.date)} · 약 {req.items.length}개 · 선생님이 작성한 투약확인서는 기록의 어린이집 탭에서 볼 수 있어요.</p>
         </section>
         <Card title="선생님께 전달하기">
           <ShareLink requestId={req.id} token={shareToken} expiresAt={created.share_expires_at} active={req.shareActive} />
@@ -1206,7 +1210,8 @@ export function MedicationRequestTeacherScreen() {
 
 /* ───────────────────────── 3) 보호자: 결과 보기 ───────────────────────── */
 
-export function MedicationRequestResultScreen({ go, onTab }) {
+export function MedicationRequestResultScreen({ onTab }) {
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const id = params.get('id');
   const [req, setReq] = useState(null);
@@ -1219,7 +1224,7 @@ export function MedicationRequestResultScreen({ go, onTab }) {
   }, [id]);
   const sum = resultSummary(req);
   return (
-    <AppShell tab="home" onTab={onTab} width="reading" header={<Header title="투약 결과" onBack={() => go('home')} />}>
+    <AppShell tab="history" onTab={onTab} width="reading" header={<Header title="투약 결과" onBack={() => navigate(DAYCARE_PATH)} />}>
       <div className="flex min-w-0 flex-col gap-4 px-4 pb-8 pt-1 lg:px-0 lg:pt-4">
         {error && <p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{error}</p>}
         {!error && !req && <p role="status" className="px-5 py-10 text-center text-15 text-muted">불러오고 있어요.</p>}
@@ -1267,7 +1272,7 @@ export function MedicationRequestResultScreen({ go, onTab }) {
 }
 
 /**
- * 의뢰서 하나의 전체 상태 — 홈 카드·전체 목록·상세가 모두 이걸로 보여요.
+ * 의뢰서 하나의 전체 상태 — 전체 목록·상세가 모두 이걸로 보여요.
  * 결과(counts) 없이 링크 마감이 지나면 '링크 만료', 마감 전에 보호자가 공유를 멈췄으면 '공유 중단' — 둘 다 미투약으로 세지 않아요.
  * 결과가 있으면 모두 먹임 → 투약 완료, 하나도 못 먹임 → 미투약, 그 밖(일부 투약이 있거나 섞임) → 일부 투약.
  */
@@ -1279,7 +1284,7 @@ export function overallStatus(counts, expiresAt, shareActive = true) {
   return 'partial';
 }
 
-/** 목록 한 줄 (홈 카드·기록 > 어린이집 투약 탭) */
+/** 목록 한 줄 (기록 > 어린이집 탭) */
 function RequestRow({ r }) {
   const navigate = useNavigate();
   const res = r.results;
@@ -1313,19 +1318,19 @@ const LIST_PAGE = 20;
  * 아이의 투약의뢰서 목록. 서버는 한 번에 20개씩 주니, '더 보기'로 이어 받아요(1개 더 받아 다음이 있는지 봐요).
  * 아이가 바뀌면 처음부터 다시 받아서, 다른 아이 목록이 잠깐이라도 보이지 않게 해요.
  */
-function useRequestList(childId, pageSize = LIST_PAGE) {
+function useRequestList(childId) {
   const [state, setState] = useState({ items: [], more: false, status: 'loading', error: '' });
   const alive = useRef(0);
   const load = useCallback((offset) => {
     const ticket = alive.current;
     setState((s) => ({ ...s, status: 'loading', error: '' }));
-    return fetchMedicationRequests(childId, { offset, limit: pageSize + 1 })
+    return fetchMedicationRequests(childId, { offset, limit: LIST_PAGE + 1 })
       .then((list) => {
         if (ticket !== alive.current) return;
-        setState((s) => ({ items: [...(offset ? s.items : []), ...list.slice(0, pageSize)], more: list.length > pageSize, status: 'ready', error: '' }));
+        setState((s) => ({ items: [...(offset ? s.items : []), ...list.slice(0, LIST_PAGE)], more: list.length > LIST_PAGE, status: 'ready', error: '' }));
       })
       .catch((e) => ticket === alive.current && setState((s) => ({ ...s, status: 'error', error: e.message || '투약의뢰서를 불러오지 못했어요.' })));
-  }, [childId, pageSize]);
+  }, [childId]);
   useEffect(() => {
     alive.current += 1;
     setState({ items: [], more: false, status: 'loading', error: '' });
@@ -1349,40 +1354,7 @@ function ConfirmedShareCard({ requestId, expiresAt }) {
   );
 }
 
-/* ───────────────────────── 홈 카드: 투약 요청 상태 ───────────────────────── */
-
-/** 최근 3개와 '전체 보기'. 주보호자에게만 보여요(부르는 쪽에서 막아요). */
-export function MedicationRequestHomeStatus({ childId }) {
-  const navigate = useNavigate();
-  const { items, status, retry } = useRequestList(childId, 3);
-  if (status === 'error' && !items.length) {
-    return (
-      <section aria-labelledby="medication-request-status" className="flex min-w-0 flex-col gap-2">
-        <h2 id="medication-request-status" className="text-17 font-bold">어린이집 투약</h2>
-        <p role="alert" className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-14 text-muted">
-          <span className="flex-1">투약의뢰서를 불러오지 못했어요.</span>
-          <button type="button" onClick={retry} className="font-semibold text-brand">다시 시도</button>
-        </p>
-      </section>
-    );
-  }
-  if (!items.length) return null; // 불러오는 중이거나 아직 보낸 의뢰서가 없으면 카드를 그리지 않아요
-  return (
-    <section aria-labelledby="medication-request-status" className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="medication-request-status" className="text-17 font-bold">어린이집 투약</h2>
-        <button type="button" onClick={() => navigate('/history?tab=daycare')} className="inline-flex items-center gap-0.5 text-14 font-semibold text-muted hover:text-ink">
-          전체 보기<ChevronRight size={16} aria-hidden />
-        </button>
-      </div>
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
-        {items.map((r) => <RequestRow key={r.request_id} r={r} />)}
-      </ul>
-    </section>
-  );
-}
-
-/* ───────────────────────── 기록 > 어린이집 투약 탭 ───────────────────────── */
+/* ───────────────────────── 기록 > 어린이집 탭 ───────────────────────── */
 
 /** 보낸 투약의뢰서 전체 — 투약일 최신순, 20개씩 더 보기. 불러오는 중·실패·정말 없음을 나눠 보여요. */
 export function MedicationRequestList({ childId }) {
@@ -1396,9 +1368,9 @@ export function MedicationRequestList({ childId }) {
       </div>
     );
   }
-  if (!items.length) return <p className="rounded-2xl border border-line bg-surface px-5 py-10 text-center text-15 text-muted">아직 보낸 투약의뢰서가 없어요. 홈의 '투약의뢰서 만들기'에서 만들 수 있어요.</p>;
+  if (!items.length) return <p className="rounded-2xl border border-line bg-surface px-5 py-10 text-center text-15 text-muted">아직 보낸 투약의뢰서가 없어요. 맡길 약이 있으면 이 탭 위쪽의 ‘투약의뢰서 만들기’를 눌러 주세요.</p>;
   return (
-    <section aria-label="보낸 투약의뢰서" className="flex min-w-0 flex-col gap-3 lg:max-w-[720px]">
+    <section aria-label="보낸 투약의뢰서" className="flex min-w-0 flex-col gap-3">
       <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
         {items.map((r) => <RequestRow key={r.request_id} r={r} />)}
       </ul>

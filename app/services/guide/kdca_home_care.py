@@ -18,9 +18,13 @@ from functools import cache
 from pathlib import Path
 
 from app.services.diagnosis_code_names import load_easy_names
+from app.services.guide.diagnosis_wording import normalize_diagnosis
+from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.kdca_doc_map import (
     DIAGNOSIS_WORDS,
     FEVERLESS_DOCS,
+    NARROW_ROW_WORDS,
+    SYMPTOM_DOCS,
     KdcaDoc,
     docs_for,
     docs_for_sns,
@@ -28,6 +32,16 @@ from app.services.guide.kdca_doc_map import (
 )
 
 logger = logging.getLogger(__name__)
+
+# 열이 나는 병이 아니고 질병관리청 문서도 없는 쉬운 병명의 코드 (소아 다빈도 2묶음 검수표 '열이 나는 병인지').
+# 쉬운 병명으로 찾은 병은 문서가 없으면 '열'을 그 병의 증상으로 보는데, 이 코드들은 '어지럼증, 열'처럼 적으면 발열 문서도 쓴다.
+# 문서가 있는 열 안 나는 병은 문서 쪽(kdca_doc_map.FEVERLESS_DOCS)에 둔다
+FEVERLESS_EASY_CODES = frozenset(
+    {
+        "K01", "K074", "K076", "H16", "K58", "B35", "R42", "S62", "S92", "H612", "H010", "J342", "J343",
+        "H045", "H0452", "M545", "M542", "M796", "M791", "N944", "N946",
+    }
+)  # fmt: skip
 
 PREFETCHED_PATH = Path(__file__).resolve().parents[2] / "data" / "kdca_docs_prefetched.json"
 KDCA_VIEW_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn={sn}"
@@ -52,11 +66,13 @@ USE_SECTIONS: dict[str, tuple[str, str]] = {
 # - 아이가 아닌 사람 이야기, 다른 병 이야기
 # - 약·시술 이야기 (생활 안내가 아니라 처방·진료의 몫. 약 안내는 약 카드가 한다)
 # - 통계·연구처럼 보호자가 할 일이 아닌 문장
+#   ('코데인'·'기침 억제제': 「인플루엔자」 원문이 기침이 심하면 코데인 약을 쓸 수 있다고 한다. 식약처 허가사항에서
+#   디히드로코데인 복합제는 12세 미만 소아 금기다. 약 안내는 약 카드 몫이라 문장째 뺀다)
 DROP_WORDS = (
     "성인", "임신", "임산부", "산모", "노인", "고령", "당뇨", "암종", "악성", "폐경",
     "항생제", "스테로이드", "약물", "약제", "연고", "안약", "복용", "투여", "처방", "주사", "백신", "예방접종",
     "아스피린", "아세트아미노펜", "아세타아미노펜", "이부프로펜", "해열제", "진통제", "항히스타민", "항바이러스", "인공눈물",
-    "벤조카인", "멘톨", "수액", "금연", "흡연", "음주", "알코올", "근무", "직장",
+    "벤조카인", "멘톨", "코데인", "기침 억제제", "수액", "금연", "흡연", "음주", "알코올", "근무", "직장",
     "수술", "절개", "시술", "마취", "조직검사", "검사",
     "통계", "연구", "%", "보고되",
     # 보호자가 읽기 어려운 전문 용어 (원문을 고칠 수 없으니 문장째 뺀다)
@@ -64,6 +80,7 @@ DROP_WORDS = (
 )  # fmt: skip
 INFANT_WORDS = ("신생아", "영아", "수유", "모유", "분유", "기저귀", "젖병")  # 만 2세가 넘으면 뺀다
 TEEN_WORDS = ("콘택트렌즈", "렌즈")  # 만 13세 아래면 뺀다
+SCHOOL_AGE_WORDS = ("학동기",)  # 만 6세 아래면 뺀다 ('학동기 아이는 발열이나 기침이 심한 경우에 진료를…')
 # 병원에서 하는 시술 이름('치근활택술', '치은 절제술', '골 이식술')과 '뽑아야': DROP_WORDS의 '수술'·'시술'로는 안 걸린다.
 # 앞에 두 글자 넘게 붙은 '…술'만 본다 ('예술'·'술을'은 그대로 둔다). 보호자가 집에서 할 일이 아니다.
 # '…입술'(윗입술·아랫입술)·'…기술'(의학기술·손기술)은 시술이 아니라 남긴다 (#165 리뷰).
@@ -72,20 +89,120 @@ PROCEDURE = re.compile(r"[가-힣]{2,}(?<!입)(?<!기)(?<!소생)술(?=$|[^가-�
 # 술·담배 이야기 ('술과 담배는 1주일 이상 삼가십시오'). '음주'·'흡연'은 DROP_WORDS에 있고, 이 말들은 '기술'·'담배 연기' 같은 말과
 # 섞이지 않게 둘이 같이 나오거나 '술을 마시'일 때만 본다. 아이 보호자 안내에 넣지 않는다
 DRINK_SMOKE = re.compile(r"술(과|이나|·|,)? ?담배|담배(와|나|·|,)? ?술|술을? ?(마시|드시)")
-# 병을 설명하는 정의 문장 ('…은 …염증입니다', '…을 말합니다'): 집에서 할 일이 아니다
-DEFINITION = re.compile(r"(질환|염증|상태|증상|질병)(이며|입니다|이고|으로)|말합니다\.$|나뉩니다\.$")
-# 앞 문장에 기대는 문장 ('또한 …', '과거에는 …'): 혼자 떼어 놓으면 뜻이 달라진다
+# 병을 설명하는 정의 문장 ('…은 …염증입니다', '…을 말합니다'): 집에서 할 일이 아니다.
+# '…기능성 변비입니다'·'…중이염입니다'처럼 병 이름으로 끝나는 문장도 정의·분류라 뺀다 (증상만 고른 처방에서 병을 정해 버린다)
+DEFINITION = re.compile(
+    r"(질환|염증|상태|증상|질병)(이며|입니다|이고|으로)|말합니다\.$|나뉩니다\.$|(변비|[가-힣]염|[가-힣]증|[가-힣]병)입니다\.$"
+)
+# 앞 문장에 기대는 문장 ('또한 …', '과거에는 …'): 혼자 떼어 놓으면 뜻이 달라진다 (챗봇 rag도 같이 쓴다)
 LEAN_ON_PREV = re.compile(r"(또한|그러나|하지만|따라서|그래서|이는|이때|이 때|이 경우|이런 경우|과거에는)[ ,]")
+# 생활 안내에서만 더 빼는 덧붙임 문장 (챗봇 rag에는 영향 없음): '…것이 목적입니다'(앞 목록의 목적),
+# '…것도 막을 수 있습니다'(앞 행동의 덤). '다만 …'은 빼지 않는다('다만, 심한 원시로 … 조기진단이 필요' 같은 안전 문장이 있다)
+# '절대 사용해서는 안 됩니다.'처럼 무엇을 하지 말라는지 없이 앞 제목(알코올 마사지)에 기대는 금지 문장도 뺀다
+TAIL_ONLY = re.compile(r"목적입니다\.$|것도 (막을|줄일) 수 있습니다\.$|^(절대|반드시) [가-힣]+(서는|면) 안 됩니다\.$")
+
+# ---- 생활 안내 후보 분류 (2026-12-21 실험 D). 원문 절 이름만으로는 '치료'·'비약물 치료' 절의 병원 치료(산소·중환자실)와
+# 집에서 할 일이 섞인다. 문장 글자로 다섯 갈래를 나눈다. 의학적 판단이 아니라 '누가 하는 일인가'로만 나눈다.
+# - see_doctor(위험 신호·진료): 진료·응급실을 말하는 문장. 병원 치료 말이 섞여도 이 갈래가 먼저다 (안전 정보를 빼지 않는다)
+# - hospital(의료기관의 전문 치료): 의료진이 병원에서 하는 일. 생활 안내 후보에서 뺀다 (excluded로 남겨 검토할 수 있게)
+# - observe(증상 관찰) / environment(생활 환경·위생) / home(가정 내 돌봄) / course(회복 과정) / summary
+# 진료하러 가라는 말만 본다 ('응급실보다 대기 시간이 짧고…'처럼 응급실을 설명하는 문장은 아니다)
+# '병의원'·'병·의원'(화상 '2도 이상 … 병의원을 방문해야', 사마귀)과 '의료진의 도움을 받'·'병원 방문이 꼭 필요'(열린 상처),
+# '치과를 방문해야'(빠진 치아)도 같은 말이다 (#243 리뷰).
+# '의료진의 지시'(병원 치료)·'정기적인 치과 방문'·'치과를 방문하는 것이 좋습니다'(검진)은 넣지 않는다
+SEE_DOCTOR_WORDS = re.compile(
+    r"진료를 받|진료가 필요|진료받|응급실(로|을|에)? ?(가|방문|진료)|병원을 방문|병·?의원을 방문|병원에 가|병원 진료가 필요|119에"
+    r"|입원 치료가 필요|의료진의 도움(을 받|이 필요)|병원 방문이 (꼭 )?필요|치과를 방문해야"
+)
+HOSPITAL_WORDS = re.compile(
+    r"(?<![저유])산소|인공호흡|중환자실|에크모|체외막|환기관|기계장비|호흡부전|활력징후|정맥 ?주사|입원 폐렴|입원 환자|의료진의 지시|기관 삽입|삽입 후"
+)
+# '관찰'은 넣지 않는다: '무엇을 관찰하고 무엇을 기록해야 할지 알면…' 같은 목록 도입문이 관찰 칸 자리를 차지했다
+OBSERVE_WORDS = re.compile(r"살펴|지켜보|확인해 보|판단합니다")
+ENVIRONMENT_WORDS = re.compile(
+    r"손을|손과|손 씻|씻도록|씻기|환기가 잘|마스크|소독|청소|사람이 (많|몰)|사람 많은|옷소매|보호장구|입을 맞추|따로 쓰"
+)
+COURSE_WORDS = re.compile(r"회복될 수|호전|좋아집니다|나아집니다|일 후|일 이내|주 이내")
 # 보호자가 할 일에 가까운 분류부터 둔다 (LLM 없이 만든 가이드는 이 순서대로 앞에서부터 쓴다)
-SECTION_ORDER = ("home", "prevention", "see_doctor", "course", "summary")
+SECTION_ORDER = ("home", "environment", "observe", "see_doctor", "prevention", "course", "summary")
+CATEGORY_TITLES = {
+    "home": "집에서 돌보기",
+    "observe": "아이 상태 살펴보기",
+    "see_doctor": "병원에 가야 할 때",
+    "environment": "생활 환경·위생",
+    "prevention": "예방",
+    "course": "회복 과정",
+    "summary": "꼭 기억할 것",
+}
 MIN_LEN, MAX_LEN = 12, 150
 MAX_PER_DOC = 14
-MAX_TOTAL = 18
+MAX_TOTAL = 18  # 여러 문서를 합친 일반 생활 안내 상한. 진료·관찰 문장(RESERVED)은 세지 않는다 (_template_from_docs)
+# 자리를 먼저 잡는 갈래: 진료가 필요한 때·아이 상태 살피기. 상한(MAX_PER_DOC) 때문에 안전 문장이 밀려나지 않게 한다
+# (발열 문서의 탈수 관찰·진료 문장, 폐렴 문서의 '전문의 진료' 문장이 옷차림·위생 문장에 밀려 빠졌다)
+RESERVED = ("see_doctor", "observe")
+# 진료 칸 낱말('입원 치료가 필요')이 있어도 회복 경과·입원 비율 설명이고 보호자에게 할 일을 말하지 않으면 진료 조건이 아니다.
+# 크루프 '대부분 48시간 내에 호전되나 심한 경우 입원 치료가 필요합니다'가 진료 칸 자리 3개 중 2개를 차지해
+# '호흡곤란이 있다면 즉시 병원을 방문하여 …'가 빠졌다 (생활 안내 품질 실험 ⑧S). view.curate도 같은 규칙을 쓴다
+PROGNOSIS = re.compile(r"대부분 .{0,20}(호전|좋아지|회복)|일 후 회복|주원인|퍼센트|%")
+SEE_DOCTOR_DO = re.compile(r"받아야|방문해야|받고|받으세요|가야|받도록")
+ENVIRONMENT_MAX = 4  # 위생 문장은 문서마다 비슷한 말이 되풀이된다 (폐렴 문서: 사람 많은 곳·마스크·손 씻기가 일곱 번)
+RESERVED_MAX = 3  # 보장 자리는 문서당 3개까지 (발열 문서의 진료 경로 절이 옷차림·수분·휴식 문장을 모두 밀어냈다). 요약문 문장은 보장하지 않는다
+# 원문의 다른 절·단계를 가리키는 문장 ('앞서 \'자가 진단\' 항목의 1단계 신호'): 그 절을 가이드에 싣지 않아 뜻이 끊긴다
+POINTS_ELSEWHERE = re.compile(r"앞서|[123]단계|자가 진단")
+# 아이 나이보다 어린 아기만의 이야기 ('단, 생후 3개월 미만 아기가 38℃ 이상…'): 그 나이가 지난 아이에게는 맞지 않는다
+YOUNGER_THAN = re.compile(r"생후 (\d+)개월 (?:미만|이내|이하|전)")
+NEAR_SAME = 0.8  # 같은 문서 안 거의 같은 문장 (폐렴 문서의 '사람 많은 곳 피하고 손 씻기'가 세 절에 되풀이됨)
+
+
+def category_of(sentence: str, section_key: str) -> str:
+    """원문 문장 → 생활 안내 갈래. section_key는 원문 절에서 온 기본 갈래(USE_SECTIONS)."""
+    if SEE_DOCTOR_WORDS.search(sentence):
+        return "see_doctor"
+    if HOSPITAL_WORDS.search(sentence):
+        return "hospital"
+    if section_key == "summary":
+        return section_key
+    if section_key == "see_doctor":
+        # '병원을 방문해야 하는 경우' 절인데 진료·응급실 말이 없는 문장('열이 나는 아이를 어디로 데려가야 할지는 … 다릅니다')은
+        # 진료 칸 자리를 차지하지 않게 가장 뒤 갈래로 둔다
+        return "summary"
+    if OBSERVE_WORDS.search(sentence):
+        return "observe"
+    if ENVIRONMENT_WORDS.search(sentence):
+        return "environment"
+    if section_key == "course" or COURSE_WORDS.search(sentence):
+        return "course"
+    if section_key == "prevention":
+        return "prevention"
+    return "home"
+
+
+# 기본 가이드(LLM 실패)는 문장을 고를 LLM이 없어 후보를 앞에서부터 쓴다. 후보는 문장 단위로 검수하지 않았으므로
+# 약·병원 처치 말이 든 문장과, 한 문장만 떼면 잘못 읽히는 문장을 한 번 더 뺀다. LLM 후보와 챗봇에는 걸지 않는다
+# (DROP_WORDS와 다른 점).
+FALLBACK_DROP_WORDS = (
+    "니스타틴", "클로트리마졸", "질락틴", "콜킨", "클로나제팜", "항진균", "면역글로불린", "호르몬", "수축제", "질병조절제",
+    "방사선", "산소 공급", "인공호흡", "중환자실", "환기관", "거짓막", "거즈", "스펀지", "산성 용액", "바르는 약",
+    "먹는 약",
+    # 원문이 근거가 불확실하다고 적은 방법 (크루프의 찬 공기, 폐렴의 가래 두드리기)
+    "차가운 공기", "논란이 있으나",
+    "3세를 넘지",  # 언어치료를 3세 전에 시작하라는 말인데, 더 큰 아이 보호자에게는 '이미 늦었다'로 읽힌다
+    "착용 시간을 점차",  # 고관절 보조기: 앞의 '정상이 될 때까지 착용'이 없어 보호자가 스스로 줄여도 된다고 읽힌다
+)  # fmt: skip
+# 「중이염」(3568)의 집에서 돌보기 절은 환기관 수술 설명이라, 거르면 '중이염이 다시 발생할 수 있는 가능성이 감소한다.'처럼
+# 앞뒤가 빠진 문장만 남는다. 「약시」(6279)는 '시력이 좋은 눈을 가려 …'가 무슨 치료인지 없이 나오고, 그 문장만 빼면
+# 굴절이상 교정 문장만 남아 가림 치료는 필요 없다고 읽힌다. 「구내염」(5485)은 다른 병(구강 작열감 증후군·수족구병) 절의
+# 문장이 섞여 나온다. 「심잡음」(6307)은 종류를 모르는데 '기능적 심잡음은 치료할 필요가 없습니다'가 먼저 나오고, 그
+# 문장만 빼면 '예외는 있지만 …'이 남는다. 네 문서의 '집에서 돌보기' 칸은 기본 가이드에 쓰지 않는다
+FALLBACK_SKIP_DOCS = (3568, 5485, 6279, 6307)
+MAX_FALLBACK = 4
 
 # 코드 없이 병명 글자로 찾을 때(가이드와 챗봇이 같이 쓴다, docs_by_name·allergy_hint_from):
 # 그 병이 아니라는 글, 접종 이야기인 조각은 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종').
 # 병명 글 전체가 아니라 쉼표·괄호로 나눈 조각마다 본다 ('중이염(고막 천공 아님)'은 중이염을 찾는다, #179 리뷰)
-NOT_THIS_DISEASE = re.compile(r"아님|아니|없음|없어요|접종|백신|예방")
+# '아닙니다'·'없습니다'·'없대요'도 부정 말이다 (#181 리뷰: '중이염 아닙니다'가 중이염 문서를 찾았다)
+NEGATION = r"아님|아니|아닙니|없음|없어요|없습니|없대요|접종|백신|예방"
+NOT_THIS_DISEASE = re.compile(NEGATION)
 # 병 하나씩 나누는 자리(괄호 밖)와, 쉬운 병명이 아닌 글을 더 잘게 나누는 자리
 PIECE_SEPARATORS = ",，;/"
 FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/·・]")
@@ -94,11 +211,9 @@ FRAGMENT_SPLIT = re.compile(r"[()\[\]（）,，;/·・]")
 AND_WORD = re.compile(r"\s*(?:및|그리고|&)\s*|(?<=[가-힣])[와과]\s+")
 # '알레르기' 바로 뒤(5글자 안)에 부정·접종 말이 붙을 때만 알레르기가 아니라고 본다 ('알레르기 없음', '알레르기 결막염 아님').
 # 조각 안 다른 말의 부정('알레르기 결막염인데 유행성은 아니에요')은 알레르기를 끄지 않는다 (#181 리뷰)
-NOT_ALLERGY = re.compile(r"알레르기[가-힣]{0,5}?(아님|아니|없음|없어요|접종|백신|예방)")
-# 병명 글자 안에 든 더 긴 다른 병 낱말은 지우고 찾는다. 문서 제목·DIAGNOSIS_WORDS가 글자 포함으로 맞춰서
-# '수두증' → 수두, '폐렴구균' → 폐렴, '열성경련'·'열린상처'·'치열'·'파열' → 발열('열'), '물사마귀'(전염성 물렁종) → 사마귀가 된다
-OTHER_DISEASE_WORDS = ("수두증", "폐렴구균", "열성경련", "물사마귀", "열린", "치열", "파열")
+NOT_ALLERGY = re.compile(rf"알레르기[가-힣]{{0,5}}?({NEGATION})")
 BY_NAME_STATUS = "질병관리청 원문 인용 (질병분류기호 없이 보호자가 적은 병명으로 찾음, 문장은 고치지 않음)"
+BY_SYMPTOM_STATUS = "질병관리청 증상 문서 원문 인용 (병명 없이 보호자가 고른 증상으로 찾음, 문장은 고치지 않음)"
 
 
 @cache
@@ -130,6 +245,8 @@ def unsuitable_for_child(sentence: str, age_months: int | None, doc: KdcaDoc | N
         return True
     if (age_months is None or age_months < 156) and any(w in sentence for w in TEEN_WORDS):
         return True
+    if age_months is not None and age_months < 72 and any(w in sentence for w in SCHOOL_AGE_WORDS):
+        return True
     if doc and doc.include and not any(w in sentence for w in doc.include):
         return True
     return bool(doc and any(w in sentence for w in doc.exclude))
@@ -140,31 +257,67 @@ def keep(sentence: str, age_months: int, doc: KdcaDoc) -> bool:
         return False
     if re.search(r"[A-Za-z]{3,}", sentence):
         return False  # 영어 의학 용어가 섞인 문장은 보호자에게 어렵다
-    if re.search(r"다음(과| 증상| 중|의)|아래(와|의)", sentence):
+    if re.search(r"다음(과| 증상| 중|의| 항목)|아래(와|의)", sentence):
         return False  # 원문의 목록·표를 가리키는 문장은 혼자 떼어 놓으면 뜻이 끊긴다
-    if DEFINITION.search(sentence) or LEAN_ON_PREV.match(sentence):
+    if DEFINITION.search(sentence) or LEAN_ON_PREV.match(sentence) or TAIL_ONLY.search(sentence):
+        return False
+    if POINTS_ELSEWHERE.search(sentence):
+        return False
+    if any(age_months >= int(m) for m in YOUNGER_THAN.findall(sentence)):
         return False
     return not unsuitable_for_child(sentence, age_months, doc)
 
 
-def doc_items(doc: KdcaDoc, raw: dict, age_months: int) -> list[tuple[str, str, dict]]:
+def doc_items(
+    doc: KdcaDoc, raw: dict, age_months: int, excluded: list[dict] | None = None
+) -> list[tuple[str, str, dict]]:
     """[(분류 key, 분류 이름, item)]. 같은 문장은 한 번만 (요약문과 본문이 같은 말을 할 때가 많다).
 
-    SECTION_ORDER 순서로 MAX_PER_DOC개까지 (요약문이 앞 절이라도 '집에서 돌보기'가 먼저 자리를 잡는다).
+    문장마다 갈래(category_of)를 붙이고, 의료기관의 전문 치료(hospital)는 후보에서 빼 excluded에 남긴다.
+    SECTION_ORDER 순서로 MAX_PER_DOC개까지 (갈래마다 개수를 나누면 천식·기저귀피부염의 집안 관리 문장이 밀려나 쓰지 않는다).
     """
     out, seen = [], set()
     for sec in raw.get("sections", []):
         if sec["name"] not in USE_SECTIONS and sec["name"] not in doc.extra_sections:
             continue
-        key, title = USE_SECTIONS.get(sec["name"], ("home", "집에서 돌보기"))
+        base_key, _ = USE_SECTIONS.get(sec["name"], ("home", "집에서 돌보기"))
         for s in sentences(sec["text"]):
             norm = re.sub(r"\s+", "", s)
             if norm in seen or not keep(s, age_months, doc):
                 continue
             seen.add(norm)
+            key = category_of(s, base_key)
+            if key in RESERVED and PROGNOSIS.search(s) and not SEE_DOCTOR_DO.search(s):
+                key = "course"
             item = {"id": f"kdca.{doc.sn}.{len(seen)}", "text": s, "source": f"KDCA-{doc.sn}", "quote": True}
-            out.append((key, title, item))
-    return sorted(out, key=lambda x: SECTION_ORDER.index(x[0]))[:MAX_PER_DOC]
+            if key == "hospital":
+                if excluded is not None:
+                    excluded.append({**item, "category": "hospital"})
+                continue
+            # 거의 같은 문장은 본문 것을 남긴다 (요약문은 맨 뒤라 상한에 잘리기 쉽다: 폐렴 '물을 많이 마시고 … 휴식')
+            if base_key != "summary" and any(_near_same(s, o["text"]) for _, _, o, b in out if b != "summary"):
+                continue
+            out.append((key, CATEGORY_TITLES[key], {**item, "category": key}, base_key))
+    body = [o["text"] for _, _, o, b in out if b != "summary"]
+    out = [x for x in out if x[3] != "summary" or not any(_near_same(x[2]["text"], t) for t in body)]
+    env = [x for x in out if x[0] == "environment"]
+    out = [x for x in out if x[0] != "environment" or x in env[:ENVIRONMENT_MAX]]
+    ordered = sorted(out, key=lambda x: SECTION_ORDER.index(x[0]))
+    reserved = [x for x in ordered if x[0] in RESERVED and x[3] != "summary"][:RESERVED_MAX]
+    rest = [x for x in ordered if x not in reserved][: MAX_PER_DOC - len(reserved)]
+    picked = {id(x) for x in reserved + rest}
+    return [x[:3] for x in ordered if id(x) in picked]
+
+
+def _near_same(a: str, b: str) -> bool:
+    """두 글자 묶음이 짧은 문장의 NEAR_SAME 이상 겹치면 같은 말 (view._similar와 같은 방식, 숫자가 다르면 다른 말)."""
+    a, b = (re.sub(r"[^0-9가-힣]", "", t) for t in (a, b))
+    if re.findall(r"\d+", a) != re.findall(r"\d+", b):
+        return False
+    short, long_ = sorted((a, b), key=len)
+    pairs = {short[i : i + 2] for i in range(len(short) - 1)}
+    other = {long_[i : i + 2] for i in range(len(long_) - 1)}
+    return bool(pairs) and len(pairs & other) / len(pairs) >= NEAR_SAME
 
 
 def _name_position(sn: int, text: str, prefetched: dict[str, dict]) -> int:
@@ -192,6 +345,15 @@ def _split_outside_brackets(text: str) -> list[str]:
     return [p for p in pieces if p]
 
 
+def _fever_disease(codes: list[str], docs: list[KdcaDoc]) -> bool:
+    """쉬운 병명으로 찾은 병이 열이 날 수 있는 병인지. 그렇다면(none이어도) '열'은 그 병의 증상으로 본다.
+
+    문서가 있으면 문서로(변비 5722·사마귀 6537처럼 FEVERLESS_DOCS만이면 아님), 없으면 FEVERLESS_EASY_CODES로 본다."""
+    if docs:
+        return any(d.sn not in FEVERLESS_DOCS for d in docs)
+    return not all(code in FEVERLESS_EASY_CODES for code in codes)
+
+
 def _easy_name_codes() -> dict[str, list[str]]:
     """쉬운 병명(띄어쓰기 뺀 글) → 그 이름을 쓰는 코드들 ('독감(인플루엔자)' → J10, J11)."""
     out: dict[str, list[str]] = {}
@@ -210,7 +372,71 @@ def allergy_hint_from(diagnosis: str | None) -> bool:
 
 def _name_text(diagnosis: str | None) -> str:
     """병명 글 → 띄어쓰기를 지운 글. 병을 잇는 말('및'·'그리고'·'&'·'와'·'과')은 쉼표로 바꿔 병을 나눈다."""
-    return AND_WORD.sub(",", diagnosis or "").replace(" ", "")
+    return AND_WORD.sub(",", normalize_diagnosis(diagnosis)).replace(" ", "")
+
+
+def _negated_after_bracket(piece: str) -> bool:
+    """닫는 괄호 바로 뒤의 부정 말('감기(급성 비인두염) 아님')은 괄호 앞 병명까지 부정한다. 괄호 안 부정은 그 조각만."""
+    after = re.search(r"[)\]）]([^(\[（)\]）,，;/·・]*)$", piece)
+    return bool(after and NOT_THIS_DISEASE.search(after.group(1).replace(" ", "")))
+
+
+def diagnosis_pieces(diagnosis: str | None) -> list[str]:
+    """병명 글 → 괄호 밖 쉼표·'및'·'와/과'로 나눈 병 단위 조각 (띄어쓰기·괄호는 그대로)."""
+    return _split_outside_brackets(AND_WORD.sub(",", normalize_diagnosis(diagnosis)))
+
+
+def affirmed_fragments(diagnosis: str | None, *, skip_vaccination: bool = False) -> list[str]:
+    """쉬운 병명은 통째로 두고, 나머지는 부정·접종 표현을 뺀 조각을 적은 순서대로 돌려준다."""
+    if not diagnosis:
+        return []
+    easy = _easy_name_codes()
+    parts = []
+    for piece in diagnosis_pieces(diagnosis):
+        if piece.replace(" ", "") in easy:
+            parts.append(piece)
+            continue
+        if _negated_after_bracket(piece):
+            continue
+        # '충치(없음)'은 앞 병명의 부정이지만 '중이염(고막 천공 없음)'은 중이염을 남긴다.
+        piece = re.sub(rf"[(\[（](?=\s*(?:{NEGATION})\s*[)\]）])", " ", piece)
+        for frag in FRAGMENT_SPLIT.split(piece):
+            name = frag.replace(" ", "")
+            if not name:
+                continue
+            if name in easy or not NOT_THIS_DISEASE.search(name):
+                parts.append(frag)
+                continue
+            # 문서를 찾을 때는 '예방접종 후 발열'에서 발열만 남지 않도록 접종 조각 전체를 뺀다.
+            if skip_vaccination and ("접종" in name or "백신" in name):
+                continue
+            # '충치 통증 없음'은 통증만 없다는 말이라 충치는 남긴다 (#233 리뷰)
+            kept = _without_negated_words(frag)
+            if kept:
+                parts.append(kept)
+    return parts
+
+
+# 병명과 부정 말 사이에 끼는 말. 이 말 앞의 병명이 부정된다
+HEDGE_WORDS = ("의심", "소견", "가능성", "진단")
+
+
+def _without_negated_words(frag: str) -> str:
+    """부정 말이 든 낱말과 그 바로 앞 낱말만 뺀 글 ('충치 통증 없음' → '충치', '중이염 아님' → '').
+
+    그 사이의 '의심'·'소견' 같은 말은 건너뛰고 그 앞 낱말을 뺀다. '중이염 의심 아님'·'중이염 아닌 감기'처럼 병명을 부정한 말은
+    대부분 그 전에 normalize_diagnosis가 뺀다. 띄어쓰기가 없으면 낱말을 나눌 수 없어 조각 전체가 빠진다."""
+    words = frag.split()
+    drop: set[int] = set()
+    for i, word in enumerate(words):
+        if NOT_THIS_DISEASE.search(word):
+            k = i - 1
+            while k >= 0 and words[k].startswith(HEDGE_WORDS):
+                k -= 1
+            drop.update(range(max(k, 0), i + 1))
+            # '알레르기 비염 아님'은 알레르기도 부정한다(NOT_ALLERGY). '알레르기'만 남으면 5806 「알레르기」 문서가 붙는다
+            drop.update(j for j in range(i) if "알레르기" in words[j] and NOT_ALLERGY.search("".join(words[j : i + 1])))
+    return " ".join(w for i, w in enumerate(words) if i not in drop)
 
 
 def docs_by_name(
@@ -218,39 +444,38 @@ def docs_by_name(
 ) -> list[KdcaDoc]:
     """질병분류기호가 없는 처방: 보호자가 적은 병명 → 쓸 문서 (적은 순서).
 
-    쉬운 병명 표의 이름을 그대로 적은 병은 그 코드로 찾는다(docs_for). 연결표에서 none으로 정한 병(K52 '위장염(비감염성)')은
-    문서가 없고, 코드와 다른 문서가 붙지 않는다 (#179 리뷰: 전에는 '위장염' 낱말로 6756이 붙었다). 이름에 쉼표가 들 수
-    있어('굴절이상(근시, 원시, 난시)') 잘게 나누기 전에 맞춘다. 나머지 글은 쉼표·괄호로 나눈 조각마다 부정·접종 글을
-    빼고, 다른 병 낱말을 지운 뒤 병명 글자로 찾는다(docs_from_text → docs_for_sns)."""
+    affirmed_fragments로 부정한 낱말과 접종 조각을 뺀 뒤 각 조각의 띄어쓰기를 지운다 ('중이염 아니고 감기' → '감기').
+    쉬운 병명은 그 코드로만 찾는다(docs_for). 연결표에서 none으로 정한 병(K52 '위장염(비감염성)')은 문서가 없다.
+    나머지 조각은 다른 병 낱말을 지운 뒤 병명 글자로 찾는다(docs_from_text → docs_for_sns)."""
     text = _name_text(diagnosis)
     if not text:
         return []
     easy = _easy_name_codes()
     code_hits: list[tuple[int, list[KdcaDoc]]] = []  # (글자 찾기 글에서의 자리, 그 코드로 찾은 문서)
+    fever_disease = False  # 쉬운 병명으로 찾은 병 중 열이 날 수 있는 병이 있다
     parts: list[str] = []
-    for piece in _split_outside_brackets(text):
-        fragments = [piece] if piece in easy else FRAGMENT_SPLIT.split(piece)
-        for frag in fragments:
-            if not frag or (frag not in easy and NOT_THIS_DISEASE.search(frag)):
-                continue
+    fragments = affirmed_fragments(diagnosis, skip_vaccination=True)
+    for fragment in fragments:
+        name = fragment.replace(" ", "")
+        if name in easy:
             at = len("|".join(parts))
-            if frag in easy:
-                code_hits.append((at, docs_for(easy[frag], age_years, allergy_hint)))
-                continue
-            for word in OTHER_DISEASE_WORDS:
-                frag = frag.replace(word, "|")
-            parts.append(frag)
+            docs = docs_for(easy[name], age_years, allergy_hint)
+            code_hits.append((at, docs))
+            fever_disease = fever_disease or _fever_disease(easy[name], docs)
+            continue
+        parts.append(drop_other_disease_words(fragment))
     search = "|".join(parts)
-    # 쉬운 병명으로 찾은 병이 열이 날 수 있는 병이면(none이어도) '열'은 그 병의 증상으로 본다. 변비(5722)만이면 열도 찾는다
-    fever_disease = any(not docs or any(d.sn not in FEVERLESS_DOCS for d in docs) for _, docs in code_hits)
     found = docs_from_text(search, prefetched, other_disease=fever_disease)
     text_hits = [(_name_position(sn, search, prefetched), sn) for sn in found]
-    out: list[KdcaDoc] = []
+    by_sn: dict[int, KdcaDoc] = {}
     for _, hit in sorted([*code_hits, *text_hits], key=lambda x: x[0]):
-        for doc in hit if isinstance(hit, list) else docs_for_sns([hit], age_years, allergy_hint):
-            if all(d.sn != doc.sn for d in out):
-                out.append(doc)
-    return out
+        docs = hit if isinstance(hit, list) else docs_for_sns([hit], age_years, allergy_hint, text="|".join(fragments))
+        for doc in docs:
+            # 허리와 발목을 함께 적으면 처음 나온 문서 자리에 팔다리 문장도 담은 넓은 줄을 둔다.
+            prev = by_sn.get(doc.sn)
+            if prev is None or (prev.code in NARROW_ROW_WORDS and doc.code not in NARROW_ROW_WORDS):
+                by_sn[doc.sn] = doc
+    return list(by_sn.values())
 
 
 def kdca_home_care_template(
@@ -271,31 +496,95 @@ def kdca_home_care_template(
         if codes
         else docs_by_name(diagnosis, age_months // 12, allergy_hint, prefetched)
     )
+    return _template_from_docs(
+        docs,
+        age_months,
+        prefetched,
+        "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,
+    )
+
+
+def kdca_symptom_template(
+    symptoms: list[str] | None, age_months: int, prefetched: dict[str, dict] | None = None
+) -> dict | None:
+    """병명도 확인한 질병분류기호도 없는 처방: 보호자가 고른 증상 중 질병관리청 증상 문서가 있는 것(열·변비)만 원문을 인용한다.
+
+    증상으로 병을 짐작하지 않으므로 병별 문서(장염·감기 등)는 붙이지 않는다 (kdca_doc_map.SYMPTOM_DOCS). 쓸 문서가 없으면 None."""
+    sns = [SYMPTOM_DOCS[s] for s in symptoms or [] if s in SYMPTOM_DOCS]
+    if not sns:
+        return None
+    prefetched = load_prefetched() if prefetched is None else prefetched
+    docs = docs_for_sns(list(dict.fromkeys(sns)), age_months // 12)
+    return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS)
+
+
+def fallback_template(template: dict | None) -> dict | None:
+    """기본 가이드(LLM 실패)에 쓸 원문. 남길 것이 없으면 None.
+
+    - 진료/관찰 칸(RESERVED): LLM 가이드처럼 모두 넣는다. 문서당 개수는 후보 단계에서 이미 정해졌다.
+    - '집에서 돌보기' 칸: 약/병원 처치 문장과 FALLBACK_SKIP_DOCS 문서를 뺀 앞 MAX_FALLBACK개.
+    - 그 밖의 칸은 넣지 않는다."""
+    skipped = {f"KDCA-{sn}" for sn in FALLBACK_SKIP_DOCS}
+    sections = []
+    for section in (template or {}).get("sections", []):
+        if section["key"] in RESERVED:
+            sections.append(section)
+        elif section["key"] == "home":
+            items = [
+                i
+                for i in section["items"]
+                if i["source"] not in skipped and not any(w in i["text"] for w in FALLBACK_DROP_WORDS)
+            ][:MAX_FALLBACK]
+            if items:
+                sections.append({**section, "items": items})
+    if not sections:
+        return None
+    used = {i["source"] for section in sections for i in section["items"]}
+    sources = {k: v for k, v in template["sources"].items() if k in used}
+    return {**template, "template_id": _template_id(sources), "sections": sections, "sources": sources}
+
+
+def _template_id(sources: dict[str, dict]) -> str:
+    return "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources)
+
+
+def _template_from_docs(
+    docs: list[KdcaDoc], age_months: int, prefetched: dict[str, dict], review_status: str
+) -> dict | None:
+    """문서 목록 → 생활 안내 템플릿 (칸 순서대로, 문장은 고치지 않음). 쓸 문장이 없으면 None.
+
+    일반 생활 안내는 앞 문서부터 합쳐 MAX_TOTAL개까지. 진료·관찰 문장(RESERVED)은 문서마다 doc_items가 확보한 것을 모두 넣는다
+    (수두+발열이면 앞 문서가 상한을 거의 채워 발열 문서의 탈수 진료 문장이 잘렸다, #243 리뷰)."""
     sections: dict[str, dict] = {}
     sources: dict[str, dict] = {}
-    total = 0
+    excluded: list[dict] = []
+    general = 0  # 지금까지 넣은 일반 생활 안내 수
     for doc in docs:
         raw = prefetched.get(str(doc.sn))
         if not raw:
             continue
-        items = doc_items(doc, raw, age_months)[: MAX_TOTAL - total]
-        for key, title, item in items:
+        used = False
+        for key, title, item in doc_items(doc, raw, age_months, excluded):
+            if key not in RESERVED:
+                if general >= MAX_TOTAL:
+                    continue
+                general += 1
+            used = True
             # 회복 과정 칸에는 generator가 '보통의 경우라 아이에 따라 다를 수 있어요' 문장을 붙인다 (course_note)
             section = {"key": key, "title": title, "items": [], **({"course_note": True} if key == "course" else {})}
             sections.setdefault(key, section)["items"].append(item)
-        if items:
-            total += len(items)
+        if used:
             sources[f"KDCA-{doc.sn}"] = {
                 "title": f"질병관리청 국가건강정보포털 「{raw.get('title') or doc.sn}」 (공공누리 제4유형, 원문 인용)",
                 "url": KDCA_VIEW_URL.format(sn=doc.sn),
             }
-        if total >= MAX_TOTAL:
-            break
     if not sections:
         return None
     return {
-        "template_id": "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources),
-        "review_status": "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,
+        "template_id": _template_id(sources),
+        "review_status": review_status,
         "sections": sorted(sections.values(), key=lambda s: SECTION_ORDER.index(s["key"])),
         "sources": sources,
+        # 의료기관의 전문 치료라 후보에서 뺀 원문 문장 (화면에는 안 나오고 검토용으로만 남긴다)
+        "excluded_hospital": excluded,
     }

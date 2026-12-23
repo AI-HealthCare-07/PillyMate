@@ -55,6 +55,15 @@
           "needs_review": false,
           "source_check": "removed",
           "disabled": true
+        },
+        {
+          "id": "conj.teen.lens",
+          "text": "콘택트렌즈를 끼면 세균에 또 감염될 수 있어요. 렌즈를 다시 껴도 되는 때는 안과에 물어보세요.",
+          "source": "KDCA_EYE",
+          "needs_review": true,
+          "min_months": 156,
+          "max_months": 227,
+          "source_check": "verified"
         }
       ]
     },

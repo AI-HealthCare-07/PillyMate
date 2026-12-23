@@ -18,6 +18,7 @@ from app.services.diagnosis_code_names import diagnosis_codes_response
 from app.services.pill_bag_attach import PillBagConflictError, PillBagNoMatchError, attach_pill_bag
 from app.services.prescription_query import get_prescription_detail, to_registered_medication
 from app.services.prescription_registration import (
+    MAX_IMAGE_BYTES,
     OcrFailedError,
     OcrLowConfidenceError,
     PrescriptionImageError,
@@ -37,7 +38,9 @@ OCR_LOW_CONFIDENCE_CODE = "OCR_LOW_CONFIDENCE"
     status_code=status.HTTP_201_CREATED,
     responses={
         403: {"description": "건강정보 동의 철회, 만 14세 이상 아이 본인 동의 없음"},
-        422: {"description": "사진 형식·용량 오류, 또는 신뢰도가 낮아 다시 찍어야 함 (code: OCR_LOW_CONFIDENCE)"},
+        422: {
+            "description": "사진·PDF 형식·용량 오류 또는 PDF 열기 실패, 또는 신뢰도가 낮아 다시 찍어야 함 (code: OCR_LOW_CONFIDENCE)"
+        },
         502: {"description": "OCR 실패·시간 초과"},
     },
 )
@@ -49,16 +52,19 @@ async def create_prescription(
     image: Annotated[UploadFile, File()],
     diagnosis_user_input: Annotated[str | None, Form()] = None,
     symptom_notes: Annotated[str | None, Form()] = None,
+    # 증상 버튼 값. 여러 개면 같은 이름(symptoms)으로 여러 번 보낸다. 버튼에 없는 값은 버린다 (diagnosis_input.SYMPTOM_CHOICES)
+    symptoms: Annotated[list[str] | None, Form()] = None,
 ) -> PrescriptionRegistrationResponse | JSONResponse:
     """5. 처방전 등록 + OCR
 
+    PDF는 첫 장만 JPG로 바꿔 저장하고 읽는다.
     가장 낮은 약 신뢰도가 0.6 미만이거나 약을 하나도 읽지 못하면 저장하지 않고
     `422 {"detail": ..., "code": "OCR_LOW_CONFIDENCE"}`로 다시 찍기를 요청한다.
     """
     child = await get_my_child_or_404(child_id, guardian)
     # 건강정보 동의(철회 안 함)와 만 14세 이상 아이 본인 동의가 있어야 새 처방을 올린다 — 사진을 읽기 전에 막는다
     await ensure_can_register_prescription(child)
-    data = await image.read()
+    data = await image.read(MAX_IMAGE_BYTES + 1)
 
     try:
         prescription, medications, judgement = await register_prescription(
@@ -68,6 +74,7 @@ async def create_prescription(
             content_type=image.content_type or "",
             diagnosis_user_input=diagnosis_user_input,
             symptom_notes=symptom_notes,
+            symptoms=symptoms,
         )
     except PrescriptionImageError as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
@@ -88,8 +95,10 @@ async def create_prescription(
         hospital_name=prescription.hospital_name,
         diagnosis_extracted=prescription.diagnosis_extracted,
         diagnosis_codes=diagnosis_codes_response(prescription.diagnosis_extracted),
+        diagnosis_codes_checked=prescription.diagnosis_codes_checked,
         diagnosis_user_input=prescription.diagnosis_user_input,
         symptom_notes=prescription.symptom_notes,
+        symptoms=prescription.symptoms or [],
         image_url=await run_in_threadpool(image_url_of, prescription),
         has_guide=False,
         created_at=prescription.created_at,
@@ -109,7 +118,7 @@ async def create_prescription(
         404: {"description": "없거나 내 처방전이 아님"},
         409: {"description": "약봉투로 올린 처방, 확인을 마친 처방, 약봉투를 이미 더한 처방"},
         422: {
-            "description": "사진 형식·용량 오류, 다시 찍기(code: OCR_LOW_CONFIDENCE), 처방전과 같은 약이 하나도 없음"
+            "description": "사진·PDF 형식·용량 오류 또는 PDF 열기 실패, 다시 찍기(code: OCR_LOW_CONFIDENCE), 처방전과 같은 약이 하나도 없음"
         },
         502: {"description": "OCR 실패·시간 초과"},
     },
@@ -119,14 +128,14 @@ async def add_pill_bag(
 ) -> PillBagAttachResponse | JSONResponse:
     """5-1. 처방전에 같은 처방의 약봉투 더하기 (처방 1건 = 처방전 최대 1장 + 약봉투 최대 1장)
 
-    처방전으로 올린 확인 전(OCR_DONE) 처방에만 한 번 더할 수 있다. 약봉투 사진은 읽고 저장하지 않는다.
+    처방전으로 올린 확인 전(OCR_DONE) 처방에만 한 번 더할 수 있다. 약봉투 파일은 읽고 저장하지 않는다. PDF는 첫 장만 읽는다.
     약봉투 약을 처방전 약과 확실히 같은 약끼리만 짝지어 약국 안내(보관·주의)를 붙이고, 처방전에서 비어 있던 칸을 채운다.
     1회 양·일수는 짝짓는 순서만 정한다. 두 문서 값이 다르면 바꾸지 않고 `matched[].mismatched`로 알려 준다.
     OCR 오독일 수도 있는 짝은 채우지 않고 `needs_check`로, 처방전에 없는 약은 `unmatched_bag_names`로 알려 준다.
     """
     # 약봉투도 새 건강정보라 처방 올리기와 같은 동의 확인을 한다
     await ensure_can_register_prescription(await Child.get(id=prescription.child_id))  # type: ignore[attr-defined]
-    data = await image.read()
+    data = await image.read(MAX_IMAGE_BYTES + 1)
     try:
         result = await attach_pill_bag(prescription, data, image.content_type or "")
     except PrescriptionImageError as error:

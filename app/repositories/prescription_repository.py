@@ -103,3 +103,17 @@ class PrescriptionRepository:
 
     async def create_guide(self, prescription_id: int, guide_content: dict[str, Any]) -> Guide:
         return await Guide.create(prescription_id=prescription_id, guide_content=guide_content)
+
+    async def lock_prescription(self, prescription_id: int) -> Prescription | None:
+        """처방 행을 잠그고 지금 저장된 값을 읽는다. in_transaction() 안에서만 쓴다.
+        병명 고치기와 가이드 만들기가 겹칠 때 어느 병명으로 만든 가이드인지 견주려고 쓴다."""
+        return await Prescription.filter(id=prescription_id).select_for_update().first()
+
+    async def get_guide_for_update(self, prescription_id: int) -> Guide | None:
+        """가이드 행을 잠그고 지금 저장된 값을 읽는다. in_transaction() 안에서만 쓴다."""
+        return await Guide.filter(prescription_id=prescription_id).select_for_update().first()
+
+    async def update_guide_content(self, guide: Guide, guide_content: dict[str, Any]) -> Guide:
+        guide.guide_content = guide_content
+        await guide.save(update_fields=["guide_content"])
+        return guide

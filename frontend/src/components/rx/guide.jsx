@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
-import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, Info, Moon, Sun, Sunrise, Sunset } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, Check, ChevronDown, Clock, ExternalLink, FileText, Info, Moon, Stethoscope, Sun, Sunrise, Sunset } from 'lucide-react';
 import { Avatar, Switch } from '../ui/misc.jsx';
+import { StackCarousel } from '../ui/StackCarousel.jsx';
 import { GenderMark } from '../child/gender.jsx';
 import { NO_ALARM_SLOTS, dateParts, fromKey, hhmm, todayKey } from '../../state/records.jsx';
 
@@ -20,7 +21,7 @@ export const courseDay = (active) => (active ? Math.round((fromKey(todayKey()) -
 
 /**
  * 처방 정보 — 아이, 병명, 복용 중·복용 끝, 날짜·병원·약 개수.
- * /guides의 접는 카드 머리와 /guide의 맨 위 카드가 같이 써요. 감싸는 요소(버튼·div)는 쓰는 쪽이 정해요.
+ * 기록의 가이드 탭 카드와 /guide의 맨 위 카드가 같이 써요. 감싸는 요소(버튼·div)는 쓰는 쪽이 정해요.
  * titleAs: 병명 글자의 태그(가이드 화면에서는 h1)
  */
 export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 'span' }) {
@@ -38,6 +39,14 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
           ) : (
             ended && <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">복용 끝</span>
           )}
+          {/* 병명 없이 만든 가이드 — 제목이 '처방전 기록'·'약봉투 기록'이라 병명을 모르는 상태인지 따로 보여요 */}
+          {(g.lifeScope === 'unknown' || g.lifeScope === 'symptom') && (
+            <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">병명 확인 전</span>
+          )}
+          {/* AI 설명 없이 처방 내용과 기본 주의만 담은 가이드(서버 status 'fallback'). 목록과 가이드 화면이 같이 써요. */}
+          {g.serverStatus === 'fallback' && (
+            <span className="rounded-pill bg-mark-soft px-2 py-0.5 text-12 font-semibold text-mark-ink">기본 안내</span>
+          )}
         </span>
         <span className="text-13 text-muted lg:text-14">
           {child.name}
@@ -50,7 +59,7 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
 
 /**
  * 복약 알림 줄 — 켜짐·꺼짐, 설정된 시간, 시간 바꾸기, 켜고 끄기.
- * /guides 카드와 /guide 맨 위 카드가 같이 써요. 끈 뒤에도 정해 둔 시간은 그대로 남아요.
+ * 기록의 가이드 카드와 /guide 맨 위 카드가 같이 써요. 끈 뒤에도 정해 둔 시간은 그대로 남아요.
  */
 export function AlarmBar({ on, onChange, times, onEditTimes, label }) {
   return (
@@ -192,54 +201,101 @@ function medFacts(m, schedule, asNeededText, visitMeds) {
 // 바르는 약 제형 (가이드 dosage_form). 이 약은 1회 양 대신 '바르는 양'이라고 불러요.
 const SKIN_FORMS = new Set(['크림', '연고', '로션']);
 
-/** 약별 복용법 — 약 이름, 1회 양·하루·기간을 같은 칸에 맞추고, 용법·필요할 때는 따로 표시. 아래에 가이드 설명과 주의사항 */
+/** 약별 복용법 — 약마다 한 장씩 복용량과 용법, 설명과 주의사항을 보여요. 약이 여러 개면 카드를 넘겨 볼 수 있어요. */
 export function HowTo({ items, schedule = [], asNeeded, visitMeds }) {
+  const card = (m) => <HowToCard m={m} facts={medFacts(m, schedule, asNeeded, visitMeds)} />;
+  if (items.length <= 1) {
+    return (
+      <section className="flex flex-col gap-3">
+        <H2>약별 복용법</H2>
+        {items.length === 1 && card(items[0])}
+      </section>
+    );
+  }
+
+  // 줄인 이름이 겹칠 때만 전체 이름을 보여요.
+  const names = items.map((m) => medShort(m.name));
+  const cards = items.map((m, i) => {
+    const short = names[i];
+    const full = names.indexOf(short) !== names.lastIndexOf(short);
+    return {
+      key: `${i}-${m.name}`,
+      label: m.pharmacistCheck ? `${m.name}, 약사 확인` : m.name,
+      tab: (
+        <>
+          <span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{full ? m.name : short}</span>
+          {m.pharmacistCheck && (
+            <span className="inline-flex items-center gap-1 text-12 text-mark-ink">
+              <Info size={15} aria-hidden />약사 확인
+            </span>
+          )}
+        </>
+      ),
+      renderCard: () => card(m),
+    };
+  });
   return (
-    <section className="flex flex-col gap-3">
-      <H2>약별 복용법</H2>
-      <ul className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
-        {items.map((m) => {
-          const f = medFacts(m, schedule, asNeeded, visitMeds);
-          // 칸 이름은 확인 화면(meds.jsx)과 같게: '1회 양', 바르는 약은 '바르는 양'
-          const cells = [[SKIN_FORMS.has(m.form) ? '바르는 양' : '1회 양', f.dose], ['하루', f.perDay], ['기간', f.days]];
-          return (
-            <li key={m.name}>
-              <article className="flex flex-col gap-3 px-4 py-4 lg:px-5">
-                <div className="flex flex-col gap-2">
-                  <h3 className="break-words text-16 font-bold">{m.name}</h3>
-                  {(f.asNeeded || f.timing) && (
-                    <p className="flex flex-wrap gap-1.5">
-                      {f.asNeeded && (
-                        <span className="rounded-pill bg-mark-soft px-2.5 py-0.5 text-12 font-semibold text-terra-ink">필요할 때</span>
-                      )}
-                      {f.timing && (
-                        <span className="rounded-pill bg-brand-soft px-2.5 py-0.5 text-12 font-semibold text-brand">
-                          <span className="sr-only">용법: </span>{f.timing}
-                        </span>
-                      )}
-                    </p>
-                  )}
-                </div>
-                <dl className="grid grid-cols-3 divide-x divide-line rounded-lg bg-paper py-2.5">
-                  {cells.map(([k, v]) => (
-                    <div key={k} className="flex min-w-0 flex-col gap-0.5 px-3">
-                      <dt className="text-12 text-muted">{k}</dt>
-                      <dd className="break-words text-15 font-semibold">{v || <><span className="text-muted" aria-hidden>—</span><span className="sr-only">정보 없음</span></>}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {m.steps?.length ? <MedDetail m={m} /> : (
-                  <>
-                    <p className="text-15">{m.how}</p>
-                    {m.note && <p className="text-14 text-muted">{m.note}</p>}
-                  </>
-                )}
-              </article>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <StackCarousel
+      variant="guide"
+      items={cards}
+      label="약별 복용법"
+      itemLabel="약"
+      renderHeading={(index) => (
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+          <H2>약별 복용법</H2>
+          <span aria-live="polite" aria-atomic="true" className="whitespace-nowrap text-13 font-semibold tabular-nums text-muted">
+            {index + 1} / {items.length}<span className="sr-only">, {items[index].name}</span>
+          </span>
+        </div>
+      )}
+    />
+  );
+}
+
+function HowToCard({ m, facts: f }) {
+  // 칸 이름은 확인 화면(meds.jsx)과 같게 '1회 양', 바르는 약은 '바르는 양'으로 써요.
+  const cells = [[SKIN_FORMS.has(m.form) ? '바르는 양' : '1회 양', f.dose], ['하루', f.perDay], ['기간', f.days]];
+  return (
+    <article className="flex min-w-0 flex-col gap-3 rounded-2xl bg-surface p-5 shadow-lift ring-1 ring-inset ring-line [overflow-wrap:anywhere]">
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="break-words text-16 font-bold">{m.name}</h3>
+          {/* 출처 안내 — 식약처 허가 원문 요약으로 설명한 약. 경고가 아니라서 테두리만 있는 작은 회색 배지 */}
+          {m.sourceNote && (
+            <span title={m.sourceNote} className="inline-flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 text-12 text-muted">
+              <FileText size={12} strokeWidth={2} aria-hidden />
+              식약처 허가정보<span className="sr-only">: {m.sourceNote}</span>
+            </span>
+          )}
+        </div>
+        {(f.asNeeded || f.timing) && (
+          <p className="flex flex-wrap gap-1.5">
+            {f.asNeeded && (
+              <span className="rounded-pill bg-mark-soft px-2.5 py-0.5 text-12 font-semibold text-terra-ink">필요할 때</span>
+            )}
+            {f.timing && (
+              <span className="rounded-pill bg-brand-soft px-2.5 py-0.5 text-12 font-semibold text-brand">
+                <span className="sr-only">용법: </span>{f.timing}
+              </span>
+            )}
+          </p>
+        )}
+      </div>
+      <dl className="grid grid-cols-3 divide-x divide-line rounded-lg bg-paper py-2.5">
+        {cells.map(([k, v]) => (
+          <div key={k} className="flex min-w-0 flex-col gap-0.5 px-3">
+            <dt className="text-12 text-muted">{k}</dt>
+            <dd className="break-words text-15 font-semibold">{v || <><span className="text-muted" aria-hidden>—</span><span className="sr-only">정보 없음</span></>}</dd>
+          </div>
+        ))}
+      </dl>
+      {m.steps?.length ? <MedDetail m={m} /> : (
+        <>
+          <p className="text-15">{m.how}</p>
+          {m.note && <p className="text-14 text-muted">{m.note}</p>}
+        </>
+      )}
+    </article>
   );
 }
 
@@ -268,6 +324,13 @@ function MedDetail({ m }) {
   return (
     <div className="flex flex-col gap-3.5">
       {m.purpose && <p className="text-15 font-medium">{m.purpose}</p>}
+      {/* 출처 안내 — 이름 옆 배지의 설명(title)은 휴대폰에서 보이지 않아서, 자세히 보기에 글로도 둬요. 경고가 아니라 회색 글 */}
+      {m.sourceNote && (
+        <p className="flex items-start gap-2 text-13 text-muted">
+          <FileText size={14} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
+          <span>{m.sourceNote}</span>
+        </p>
+      )}
       {m.pharmacistCheck && (
         <p className="flex items-start gap-2 rounded-lg bg-mark-soft px-3 py-2.5 text-14 text-terra-ink">
           <Info size={18} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
@@ -319,8 +382,8 @@ export function splitDanger(items) {
   return { groups: groups.filter((g) => g.items.length), rest };
 }
 
-/** 위험 신호 — '바로 응급실'과 '진료 필요'를 두 칸으로 나눠요(넓은 화면·데스크톱 오른쪽 단은 위아래로). */
-export function DangerSignals({ items, careAccess = [], careLinks = [], stacked = false }) {
+/** 위험 신호 — '바로 응급실'과 '진료 필요'를 두 카드로 나눠 위아래로 쌓아요. */
+export function DangerSignals({ items, careAccess = [], careLinks = [] }) {
   const titleId = useId();
   const { groups, rest } = splitDanger(items);
   const DotList = ({ list, dot }) => (
@@ -340,7 +403,7 @@ export function DangerSignals({ items, careAccess = [], careLinks = [], stacked 
         이럴 땐 바로 병원에 가세요
       </h2>
       {groups.length > 0 && (
-        <div className={`grid gap-2.5 ${stacked || groups.length === 1 ? 'grid-cols-1' : 'grid-cols-1 min-[420px]:grid-cols-2'}`}>
+        <div className="flex flex-col gap-2.5">
           {groups.map((g) => (
             <div key={g.prefix} className={`flex flex-col gap-2 rounded-xl border p-4 ${g.tone}`}>
               <h3 className="text-15 font-bold">{g.title}</h3>
@@ -383,9 +446,8 @@ export function DangerSignals({ items, careAccess = [], careLinks = [], stacked 
 /**
  * 가이드 탭 — [복약 안내] / [생활 안내]. 고른 탭의 내용만 보여요. 좌우 화살표·Home·End로도 옮겨 가요.
  * tabs: [{ key, label, panel }]
- * inCard: 가이드 목록의 펼친 카드 안에서 쓸 때 — 탭 줄이 화면 위에 붙지 않고 카드 안에만 있어요.
  */
-export function GuideTabs({ tabs, inCard = false }) {
+export function GuideTabs({ tabs }) {
   const baseId = useId();
   const [picked, setPicked] = useState(tabs[0]?.key);
   const refs = useRef({});
@@ -402,20 +464,16 @@ export function GuideTabs({ tabs, inCard = false }) {
   };
   const current = tabs[index];
   const panelRef = useRef(null);
-  const listRef = useRef(null);
   // 아래로 내려 읽다가 탭을 바꾸면 새 탭의 처음부터 보이게 올려요(이미 처음이 보이면 그대로).
-  // 카드 안에선 탭 줄이 붙어 있지 않으니 탭 줄이 보이는 곳까지 올려요.
   const pick = (key) => {
     setPicked(key);
-    const target = inCard ? listRef.current : panelRef.current;
-    if (target && target.getBoundingClientRect().top < (inCard ? 64 : 110)) target.scrollIntoView({ block: 'start' });
+    const target = panelRef.current;
+    if (target && target.getBoundingClientRect().top < 110) target.scrollIntoView({ block: 'start' });
   };
-  const listClass = inCard
-    ? 'flex scroll-mt-[72px] border-b border-line lg:scroll-mt-8'
-    : 'sticky top-14 z-20 -mx-5 flex border-b border-line bg-paper/95 px-5 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:backdrop-blur-none';
+  const listClass = 'sticky top-14 z-20 -mx-5 flex border-b border-line bg-paper/95 px-5 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:backdrop-blur-none';
   return (
     <div className="flex flex-col gap-6 lg:gap-8">
-      <div ref={listRef} role="tablist" aria-label="가이드 내용" onKeyDown={move} className={listClass}>
+      <div role="tablist" aria-label="가이드 내용" onKeyDown={move} className={listClass}>
         {tabs.map((t) => {
           const on = t.key === current.key;
           return (
@@ -436,7 +494,9 @@ export function GuideTabs({ tabs, inCard = false }) {
           );
         })}
       </div>
-      <div ref={panelRef} id={`${baseId}-panel`} role="tabpanel" aria-labelledby={`${baseId}-tab-${current.key}`} className="flex scroll-mt-[120px] flex-col gap-8 lg:scroll-mt-8 lg:gap-10">
+      {/* 탭이 위에 붙을 때는 상단 바와 탭 높이만큼 자리를 비워요. */}
+      <div ref={panelRef} id={`${baseId}-panel`} role="tabpanel" aria-labelledby={`${baseId}-tab-${current.key}`}
+        className="flex scroll-mt-[120px] flex-col gap-8 [--guide-top:104px] lg:scroll-mt-8 lg:gap-10">
         {current.panel}
       </div>
     </div>
@@ -507,20 +567,84 @@ export function AllergyNotice({ text }) {
   );
 }
 
-/** 이번 약과 함께 챙길 것 — 서버 medTips(약 계열·제형 팁) */
-export function MedTips({ items }) {
+/**
+ * 기본 가이드 안내 — AI 설명을 만들지 못해 처방 내용과 기본 주의만 담긴 가이드(서버 status 'fallback')일 때.
+ * 다시 만들기는 같은 가이드 만들기 API를 부르면 서버가 기본 가이드일 때만 새로 만들어요(#211).
+ * state: 'idle' | 'busy' | 'still' (다시 만들었지만 또 기본 가이드) | 'error'
+ */
+export function FallbackGuideNotice({ state = 'idle', error = '', onRetry, canRetry = true }) {
+  const busy = state === 'busy';
+  const message = state === 'still'
+    ? '이번에도 자세한 설명을 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'
+    : state === 'error' ? error || '가이드를 다시 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.' : '';
+  return (
+    <section className="flex flex-col gap-3 rounded-xl bg-mark-soft px-4 py-4 text-mark-ink" aria-labelledby="fallback-guide-heading">
+      <p className="flex items-start gap-2.5 text-15">
+        <Info size={20} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden />
+        <span className="flex flex-col gap-1">
+          <strong id="fallback-guide-heading" className="font-semibold">자세한 설명을 아직 만들지 못했어요</strong>
+          <span>
+            지금은 처방 내용과 약 정보의 기본 주의만 보여 드려요.{' '}
+            {/* 가이드 만들기는 주보호자만 할 수 있어요(서버도 주보호자만 받아요). 부보호자에게는 버튼 대신 안내만 보여요. */}
+            {canRetry ? '다시 만들면 약별 설명이 채워져요.' : '주보호자가 가이드를 다시 만들면 약별 설명이 채워져요.'}
+          </span>
+        </span>
+      </p>
+      {message && <p role="status" className="text-14 font-semibold">{message}</p>}
+      {canRetry && <button
+        type="button"
+        onClick={onRetry}
+        disabled={busy}
+        aria-busy={busy}
+        className="inline-flex min-h-11 w-fit items-center rounded-lg border border-edge/60 bg-surface px-4 text-15 font-semibold text-ink hover:bg-paper disabled:cursor-not-allowed disabled:text-muted"
+      >
+        {busy ? '다시 만드는 중… (10~20초)' : '가이드 다시 만들기'}
+      </button>}
+    </section>
+  );
+}
+
+export const TipList = ({ items }) => (
+  <ul className="flex flex-col gap-2.5">
+    {items.map((t) => (
+      <li key={t} className="flex items-start gap-2.5 text-15">
+        <span aria-hidden className="mt-[9px] size-[5px] shrink-0 rounded-full bg-brand" />
+        {t}
+      </li>
+    ))}
+  </ul>
+);
+
+/**
+ * 이번 약과 함께 챙길 것 — 서버 medTips(약 계열·제형 팁).
+ * groups(서버 medTipGroups)가 있으면 '항생제 · 오구멘틴듀오시럽'처럼 어느 약 이야기인지 묶어 보여요. 문장은 서버 그대로예요.
+ * 바르는 약이 하나라도 있으면 제목을 '약 쓸 때'로 해요(크림에 '먹일 때'라고 하지 않게).
+ */
+export function MedTips({ items, groups = [], hasTopical = false }) {
   if (!items?.length) return null;
+  const title = hasTopical ? '약 쓸 때 챙길 것' : '약 먹일 때 챙길 것';
+  if (!groups.length) {
+    return (
+      <section className="flex flex-col gap-2.5">
+        <H2>{title}</H2>
+        <div className="rounded-xl border border-line bg-surface px-4 py-4"><TipList items={items} /></div>
+      </section>
+    );
+  }
   return (
     <section className="flex flex-col gap-2.5">
-      <H2>약 먹일 때 챙길 것</H2>
-      <ul className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-4 py-4">
-        {items.map((t) => (
-          <li key={t} className="flex items-start gap-2.5 text-15">
-            <span aria-hidden className="mt-[9px] size-[5px] shrink-0 rounded-full bg-brand" />
-            {t}
-          </li>
+      <H2>{title}</H2>
+      <div className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
+        {groups.map((g) => (
+          <div key={`${g.label ?? 'etc'}|${g.items[0]}`} className="flex flex-col gap-2.5 px-4 py-4">
+            <h3 className="text-14 font-semibold text-muted">
+              {g.label ?? '그 밖에 챙길 것'}
+              {g.medicines?.length > 0 && <span className="font-normal"> · {g.medicines.join(', ')}</span>}
+            </h3>
+            <TipList items={g.items} />
+          </div>
         ))}
-      </ul>
+      </div>
     </section>
   );
 }
@@ -556,7 +680,7 @@ export function AsNeededCards({ meds, compact = false }) {
       {meds.map((m) => {
         const cells = [['1회 양', m.dose], ['간격', m.interval], ['하루 최대', m.maxPerDay]];
         return (
-          <li key={m.name} className={`flex flex-col gap-2.5 rounded-xl border border-line bg-surface ${compact ? 'px-4 py-3.5' : 'px-4 py-4'}`}>
+          <li key={m.name} className={`flex flex-col gap-2.5 border border-line bg-surface px-4 ${compact ? 'rounded-2xl py-3.5 shadow-lift' : 'rounded-xl py-4'}`}>
             <p className="flex flex-wrap items-center gap-2">
               <span className="break-words text-16 font-bold">{m.name}</span>
               <span className="rounded-pill bg-mark-soft px-2.5 py-0.5 text-12 font-semibold text-terra-ink">필요할 때</span>
@@ -578,7 +702,58 @@ export function AsNeededCards({ meds, compact = false }) {
 }
 
 /**
- * 생활 안내 — 서버가 나눈 칸(집에서 돌보기 등)별로 소제목을 달아 한 장에 보여요. 문장은 서버 life 그대로예요.
+ * 아이 상태 살펴보기 — 병명을 모르거나 자료가 없을 때(서버 lifeObserve, fe-10). 공통 관리 포인트(출처 있는 템플릿)의
+ * 제목·이유·행동을 한 카드로 보여 줘요. 위험 신호와 같은 행동은 서버가 빼고 보내요. 새 문장은 없어요.
+ */
+export function LifeObserve({ observe }) {
+  if (!observe) return null;
+  return (
+    <section className="flex flex-col gap-2.5">
+      <H2>{observe.title}</H2>
+      <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-4">
+        {observe.why && <p className="text-15 text-ink">{observe.why}</p>}
+        {observe.actions?.length > 0 && (
+          <ul className="flex flex-col gap-2">
+            {observe.actions.map((t) => (
+              <li key={t} className="flex items-start gap-2.5 text-15">
+                <Check size={18} strokeWidth={2.25} className="mt-[3px] shrink-0 text-brand" aria-hidden />
+                {t}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-13 text-muted">처지거나 숨쉬기가 힘들어 보이면 &lsquo;이럴 땐 바로 병원에 가세요&rsquo;를 확인해 주세요.</p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 진료가 필요할 때 — 질병관리청 원문의 진료·관찰 문장(서버 lifeSafety). 원문 인용이라 글자를 고치거나 자르지 않아요.
+ * 위험 신호 카드와 같은 말은 서버가 빼고 보내요. 생활 안내 8칸과 따로라 집에서 돌보는 문장을 밀어내지 않아요.
+ */
+export function LifeSafety({ items }) {
+  if (!items?.length) return null;
+  return (
+    <section className="flex flex-col gap-2.5">
+      <H2>진료가 필요할 때</H2>
+      <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-4">
+        <ul className="flex flex-col gap-2">
+          {items.map((t) => (
+            <li key={t} className="flex items-start gap-2.5 text-15">
+              <Stethoscope size={18} strokeWidth={2} className="mt-[3px] shrink-0 text-mark-ink" aria-hidden />
+              {t}
+            </li>
+          ))}
+        </ul>
+        <p className="text-13 text-muted">질병관리청 안내 원문이에요. 급한 신호는 &lsquo;이럴 땐 바로 병원에 가세요&rsquo;를 확인해 주세요.</p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 생활 안내 — 서버가 나눈 칸(집에서 돌보기 등)마다 작은 카드로 나눠 큰 카드 하나에 담아요. 문장은 서버 life 그대로예요.
  * 질병관리청 원문 인용 문장(공공누리 제4유형, 변경금지)이 들어 있어서 줄이거나 고치지 않아요. 출처는 GuideSources가 보여요.
  */
 export function LifeSections({ sections, items }) {
@@ -587,9 +762,9 @@ export function LifeSections({ sections, items }) {
   return (
     <section className="flex flex-col gap-3">
       <H2>집에서 돌볼 때</H2>
-      <div className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
+      <div className="flex flex-col gap-2.5 rounded-2xl bg-surface p-3 shadow-lift ring-1 ring-inset ring-line lg:gap-3 lg:p-4">
         {list.map((sec) => (
-          <div key={sec.title || 'life'} className="flex flex-col gap-2 px-4 py-4 lg:px-5">
+          <div key={sec.title || 'life'} className="flex flex-col gap-2 rounded-xl bg-paper p-4">
             {sec.title && <h3 className="text-15 font-bold">{sec.title}</h3>}
             <ul className="flex flex-col gap-2">
               {sec.items.map((t) => (
@@ -602,40 +777,6 @@ export function LifeSections({ sections, items }) {
           </div>
         ))}
       </div>
-    </section>
-  );
-}
-
-/**
- * 오늘 체크리스트 — 서버 checklist. 체크는 이 화면에서만 표시해요(의료 정보라 브라우저 저장소에 남기지 않아요).
- */
-export function TodayChecklist({ items }) {
-  const [done, setDone] = useState(() => new Set());
-  if (!items?.length) return null;
-  const toggle = (t) => setDone((prev) => {
-    const next = new Set(prev);
-    if (next.has(t)) next.delete(t);
-    else next.add(t);
-    return next;
-  });
-  return (
-    <section className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-4">
-      <H2>오늘 챙길 것</H2>
-      <ul className="flex flex-col">
-        {items.map((t) => {
-          const on = done.has(t);
-          return (
-            <li key={t}>
-              <button type="button" aria-pressed={on} onClick={() => toggle(t)} className="flex min-h-11 w-full items-start gap-3 rounded-md py-2 text-left">
-                <span className={`mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-md border-[1.5px] ${on ? 'border-brand bg-brand text-on-brand' : 'border-edge bg-surface'}`} aria-hidden>
-                  {on && <Check size={15} strokeWidth={3} />}
-                </span>
-                <span className={`text-15 ${on ? 'text-muted line-through' : ''}`}>{t}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
     </section>
   );
 }

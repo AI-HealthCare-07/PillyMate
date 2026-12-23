@@ -198,6 +198,7 @@ async def revoke_share(
 
 
 MAX_PIN_ATTEMPTS = 5
+NOT_MY_CHECK_MESSAGE = "다른 분이 먹였다고 남긴 기록은 취소할 수 없어요."
 
 
 def validate_active_share(share):
@@ -314,6 +315,10 @@ async def update_shared_dose(data):
 
         validate_active_share(share)
 
+        # 다른 읽기보다 먼저 약 행을 잠가, 보호자가 방금 저장한 기록을 보게 한다.
+        # 먼저 읽으면 MySQL이 그때의 옛 기록을 계속 보여 줘서 500이 나거나 보호자 기록을 덮어쓴다.
+        await Medication.filter(id=data.medication_id).select_for_update().first()
+
         if not share.session_token_hash or not hmac.compare_digest(
             share.session_token_hash, hash_token(data.session_token)
         ):
@@ -339,6 +344,18 @@ async def update_shared_dose(data):
 
         if medication is None:
             raise HTTPException(404, "약을 찾을 수 없어요.")
+
+        # 돌보미는 자기가 먹였다고 남긴 기록만 취소할 수 있다. 보호자나 다른 링크가 남긴 기록은 그대로 둔다.
+        if not data.is_taken:
+            from app.models.medication_dose_logs import MedicationDoseLog
+
+            log = await MedicationDoseLog.filter(
+                medication_id=medication.id,
+                dose_date=share.share_date,
+                slot=data.slot,
+            ).first()
+            if log and log.is_taken and log.checked_by_share_id != share.id:  # type: ignore[attr-defined]
+                raise HTTPException(403, NOT_MY_CHECK_MESSAGE)
 
         request = DoseCheckRequest(
             dose_date=share.share_date,
@@ -370,6 +387,8 @@ async def get_shared_detail(session_token: str, share_id: int):
         TemporaryShareMedicationResponse,
     )
     from app.models.medication_dose_logs import MedicationDoseLog
+    from app.services.prescription_query import efficacies_of
+    from app.services.prescriptions import to_efficacy_response
 
     share = await TemporaryShare.filter(id=share_id).first()
     validate_active_share(share)
@@ -381,7 +400,7 @@ async def get_shared_detail(session_token: str, share_id: int):
     if share.share_date != now().date():
         raise HTTPException(410, "오늘의 복약 공유 링크를 다시 받아 주세요.")
 
-    items = []
+    rows: list[tuple[Medication, dict]] = []
 
     for item in share.items:
         medication = (
@@ -421,19 +440,33 @@ async def get_shared_detail(session_token: str, share_id: int):
             if not actor and log.checked_by_guardian_id:
                 actor = "보호자"
 
-        items.append(
-            TemporaryShareMedicationResponse(
-                medication_id=medication.id,
-                prescription_id=medication.prescription_id,
-                medication_name=medication.name,
-                dose_per_time=medication.dose_per_time,
-                unit=medication.unit,
-                slot=item["slot"],
-                is_taken=log.is_taken if log else False,
-                checked_at=log.checked_at if log and log.is_taken else None,
-                checked_by_label=actor,
+        rows.append(
+            (
+                medication,
+                dict(
+                    medication_id=medication.id,
+                    prescription_id=medication.prescription_id,
+                    medication_name=medication.name,
+                    dose_per_time=medication.dose_per_time,
+                    unit=medication.unit,
+                    dosage_form=medication.dosage_form,
+                    route=medication.route,
+                    slot=item["slot"],
+                    is_taken=log.is_taken if log else False,
+                    checked_at=log.checked_at if log and log.is_taken else None,
+                    checked_by_label=actor,
+                    checked_by_me=bool(log and log.is_taken and log.checked_by_share_id == share.id),  # type: ignore[attr-defined]
+                ),
             )
         )
+
+    # 약효 딱지는 홈(6번 상세)과 같은 순서(약봉투 인쇄 → 내부 CSV → 식약처 API)로, 같은 약은 한 번만 찾는다
+    medications = list({medication.id: medication for medication, _ in rows}.values())
+    efficacies = await efficacies_of(medications)
+    items = [
+        TemporaryShareMedicationResponse(**values, efficacy=to_efficacy_response(efficacies.get(medication.id)))
+        for medication, values in rows
+    ]
 
     return TemporaryShareDetailResponse(
         child_name="아이",

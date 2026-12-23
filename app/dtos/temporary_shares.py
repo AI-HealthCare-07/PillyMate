@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.dtos.prescription_registration import MedicationEfficacy
+
 
 class TemporaryShareItem(BaseModel):
     medication_id: int = Field(gt=0)
@@ -56,10 +58,17 @@ class TemporaryShareMedicationResponse(BaseModel):
     dose_per_time: Decimal | None = None
     unit: str | None = None
     usage: str | None = None
+    # 화면이 '먹였어요/발랐어요/사용했어요'를 고를 때 쓴다 (careVerb.js)
+    dosage_form: str | None = None
+    route: str | None = None
     slot: str
     is_taken: bool
     checked_at: datetime | None = None
     checked_by_label: str | None = None
+    # 이 링크(돌보미)가 먹였다고 남긴 기록인지. 돌보미는 이 기록만 취소할 수 있다
+    checked_by_me: bool = False
+    # 약 이름 옆 약효 딱지(홈과 같은 값). 확실하지 않으면 null
+    efficacy: MedicationEfficacy | None = None
 
 
 class TemporaryShareDetailResponse(BaseModel):

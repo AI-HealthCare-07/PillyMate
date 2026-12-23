@@ -98,6 +98,19 @@ class TestTemporaryShareAPI(TestCase):
             response = await authenticate(client, link)
             assert response.status_code == 409
 
+    async def test_detail_tells_dosage_form_and_route(self):
+        # 화면이 '먹였어요/발랐어요'를 약 이름이 아니라 제형·경로로도 고를 수 있게 내려 준다
+        headers, path, payload, _, medication, _ = await prepare()
+        await Medication.filter(id=medication.id).update(dosage_form="CREAM", route="EXTERNAL")
+        link = await create_link(headers, path, payload)
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+            assert (await authenticate(client, link)).status_code == 200
+            response = await client.get(f"{PUBLIC}/detail", params={"share_id": link["share_id"]})
+
+        item = response.json()["items"][0]
+        assert (item["dosage_form"], item["route"]) == ("CREAM", "EXTERNAL")
+
     async def test_dose_sync_and_revoke(self):
         headers, path, payload, prescription, medication, today = await prepare()
         link = await create_link(headers, path, payload)
@@ -120,6 +133,8 @@ class TestTemporaryShareAPI(TestCase):
             assert response.status_code == 200, response.text
             assert response.json()["items"][0]["is_taken"] is True
             assert response.json()["items"][0]["checked_by_label"] == "할머니"
+            # 약효 딱지 칸이 함께 내려간다 (이름으로 못 찾는 '테스트 약'은 null)
+            assert response.json()["items"][0]["efficacy"] is None
 
             guardian_response = await send(
                 "PUT",
@@ -166,6 +181,58 @@ class TestTemporaryShareAPI(TestCase):
                 params={"share_id": link["share_id"]},
             )
             assert response.status_code in (401, 403, 404, 410)
+
+    async def test_cannot_cancel_others_check(self):
+        headers, path, payload, prescription, medication, today = await prepare()
+        link = await create_link(headers, path, payload)
+
+        # 보호자가 먼저 먹였다고 체크
+        guardian_response = await send(
+            "PUT",
+            f"/prescriptions/{prescription.id}/doses",
+            json={
+                "dose_date": today.isoformat(),
+                "items": [{"medication_id": medication.id, "slot": "아침", "is_taken": True}],
+            },
+            headers=headers,
+        )
+        assert guardian_response.status_code == 200
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url=BASE_URL,
+        ) as client:
+            response = await authenticate(client, link)
+            assert response.status_code == 200, response.text
+
+            response = await client.get(f"{PUBLIC}/detail", params={"share_id": link["share_id"]})
+            assert response.json()["items"][0]["is_taken"] is True
+            assert response.json()["items"][0]["checked_by_me"] is False
+
+            body = {"share_id": link["share_id"], "medication_id": medication.id, "slot": "아침", "is_taken": False}
+            response = await client.put(f"{PUBLIC}/doses", json=body)
+            assert response.status_code == 403, response.text
+
+            # 보호자 기록은 그대로 남는다
+            response = await client.get(f"{PUBLIC}/detail", params={"share_id": link["share_id"]})
+            assert response.json()["items"][0]["is_taken"] is True
+            assert response.json()["items"][0]["checked_by_me"] is False
+
+            # 보호자가 취소한 뒤 돌보미가 체크하면 자기 기록이라 취소할 수 있다
+            await send(
+                "PUT",
+                f"/prescriptions/{prescription.id}/doses",
+                json={
+                    "dose_date": today.isoformat(),
+                    "items": [{"medication_id": medication.id, "slot": "아침", "is_taken": False}],
+                },
+                headers=headers,
+            )
+            response = await client.put(f"{PUBLIC}/doses", json={**body, "is_taken": True})
+            assert response.json()["items"][0]["checked_by_me"] is True
+            response = await client.put(f"{PUBLIC}/doses", json=body)
+            assert response.status_code == 200, response.text
+            assert response.json()["items"][0]["is_taken"] is False
 
     async def test_pin_lock(self):
         headers, path, payload, _, _, _ = await prepare()

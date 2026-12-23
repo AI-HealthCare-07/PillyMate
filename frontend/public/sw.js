@@ -8,7 +8,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 self.addEventListener("push", (event) => {
   console.log("[sw] push 받음");
   let title = "PillyMate";
-  let body = "💊 약 먹일 시간이에요";
+  let body = "💊 약 챙길 시간이에요";
   let tag = null;
 
   if (event.data) {
@@ -45,7 +45,7 @@ self.addEventListener("push", (event) => {
       if (!preview) {
         title = "PillyMate";
         options.body = typeof tag === "string" && tag.startsWith("dose-")
-          ? "💊 약 먹일 시간이에요"
+          ? "💊 약 챙길 시간이에요"
           : "새로운 알림이 있어요. 앱에서 확인해 주세요.";
       }
       return self.registration.showNotification(title, options);

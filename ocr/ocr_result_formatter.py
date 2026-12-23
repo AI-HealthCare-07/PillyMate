@@ -20,8 +20,10 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   total_days, usage} → 0~1 또는 None. 8개 키가 항상 있다. 그 칸을 만든 CLOVA 상자들의 최솟값이고(반올림 안 함),
   이름은 화면 이름(괄호·'/' 앞) 상자만, 용법은 기호만 있는 상자를 빼고 본다. 값이 없는 칸과 짐작한 단위는 None.
   약 한 줄 confidence(평균)와 판정은 그대로다.
-  처방전 용법에 '1일 최대 N회'가 있는데 필요시인지 모르는 약(needs_as_needed_check)은 daily_count·usage를
-  UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
+  처방전 용법에 '1일 최대 N회'나 증상 표현('가려울 때'·'복통시')이 있는데 필요시인지 모르는 약(needs_as_needed_check)은
+  daily_count·usage를 UNSURE_AS_NEEDED_CONFIDENCE(0.79) 이하로 낮춰 S-04가 묻게 한다. 값(as_needed·daily_count)은 바꾸지 않는다.
+  처방전 필요시 약에 '1일 최대 N회'가 없으면 1일 투여횟수를 max_daily_count로 옮기고 그 칸을 같은 상한으로 낮춘다
+  (docs/discussions/OCR_6차_정답규칙과_OCR규칙_차이_2026-12-16.md 1번·5번).
   처방전 총량이 1회량×횟수×일수와 다르면 세 칸의 신뢰도만 TOTAL_AMOUNT_MISMATCH_CONFIDENCE(0.79) 이하로 낮춘다.
   약봉투는 같은 약의 영수증 숫자와 다르면 dose_per_time·daily_count·total_days를 RECEIPT_MISMATCH_CONFIDENCE(0.79)
   이하로 낮춘다. 글자가 흐린 것이 아니라 두 표가 다르다는 뜻이고, 값은 바꾸지 않는다 (bag_guide_receipt_comparison).
@@ -46,10 +48,12 @@ import re
 
 from ocr.bag_category_spelling_correction import correct_bag_category
 from ocr.bag_guide_receipt_comparison import receipt_mismatched_fields
+from ocr.bag_missing_drug_check import missing_drug_names
 from ocr.drug_name_spelling_correction import correct_drug_name, format_strength, official_forms_of
 from ocr.medicine_bag_parser import needs_dose_check
 from ocr.ocr_confidence_policy import (
     CORRECTED_NAME_CONFIDENCE,
+    MISSING_DRUG_CONFIDENCE,
     RECEIPT_MISMATCH_CONFIDENCE,
     RECEIPT_TABLE_CONFIDENCE,
     TOTAL_AMOUNT_MISMATCH_CONFIDENCE,
@@ -89,7 +93,8 @@ DOSAGE_FORM_PATTERNS = (
     # '내복액'은 먹는 물약. '~액'으로만 끝나는 이름(세노바액·씨잘액)은 짐작하지 않고 None으로 둔다
     # (심평원 공식 제형이 내복 액제인 품목만 official_dosage_form이 SYRUP으로 정한다).
     ("SYRUP", re.compile(r"시[럽럼]|현탁|내용액|내복액")),
-    ("POWDER", re.compile(r"\d산$|산$|세립|과립|가루|산제")),
+    # 약봉투 분류 '제산제'는 제형이 아니라 위산을 줄이는 약이라는 뜻이다
+    ("POWDER", re.compile(r"\d산$|산$|세립|과립|가루|(?<!제)산제")),
     ("TABLET", re.compile(r"정(?:제|\d|$)")),
 )
 # 위 제형에 없지만 몸에 바르거나 뿌리거나 들이마시는 약 → dosage_form ETC, route EXTERNAL.
@@ -97,6 +102,15 @@ DOSAGE_FORM_PATTERNS = (
 EXTERNAL_ETC_PATTERN = re.compile(
     r"스프레이|분무|흡입|흠입|네뷸|할러|헬러|레스[퓰풀플]|점비|점이|이용액|귀약|외용|패[치취]|로션|겔|가글"
 )
+# 먹는 겔 상표. '포타겔'·'알마겔'처럼 '현탁액'·'정' 없이 짧게 적혀도 바르는 약이 아니다.
+# 식약처 허가정보에서 이름에 '겔'이 들고 현탁액·정·액·캡슐로 허가된 먹는 약이다. 바르는 '유트리겔'(티로트리신)은 뺀다.
+# 화면(frontend/src/api/prescriptionConfirm.js ORAL_GEL_NAME)과 같은 목록이라 한쪽을 고치면 다른 쪽도 고친다.
+ORAL_GEL_NAME = re.compile(
+    r"갈마겔|겔포스|더브루겔|마로겔|사포겔|신일겔|알리겔|알마겔|알미탄겔|윌로겔|노이겔|크로피겔|(?<!유)트리겔"
+    r"|파티겔|포리겔|포타겔|프리겔|피도겔|헤파겔"
+)
+# 짧게 적힌 먹는 겔은 이름으로 현탁액인지 정제인지 몰라 단위로 정한다. '포'는 현탁액 1포(포타겔)일 수 있어 정하지 않는다.
+ORAL_GEL_FORM_BY_UNIT = {"mL": "SYRUP", "정": "TABLET", "캡슐": "CAPSULE"}
 # '패취'는 오타가 아니라 허가 제품명 표기다 (호쿠테롤패취·레스날린패취 등 툴로부테롤 패치 47품목이 모두 '패취').
 
 # 흡입·분무 약. 약 이름에 이 낱말이 있으면 '현탁'·'캡슐' 같은 제형 낱말보다 먼저 ETC로 본다.
@@ -112,6 +126,16 @@ AS_NEEDED_PATTERN = re.compile(
 # '숨찰 때'·'숨이 찰 때'는 같은 용법에 '1일 최대 N회'가 있을 때만 필요시다.
 # '흡입, 숨찰 때 추가 가능'(기존 rx_10)은 하루 정해 쓰고 숨찰 때 더 쓰는 약이라 필요시가 아니다.
 SHORT_OF_BREATH_PATTERN = re.compile(r"숨\s*(?:이\s*)?찰\s*때")
+# 필요시일 수 있는 증상 표현 (값은 바꾸지 않고 S-04에서 묻는다, needs_as_needed_check).
+# 낱말 목록 대신 꼴로 본다: '가려울 때'·'속쓰릴 때'처럼 받침 ㄹ로 끝나는 말 + '때', '복통시'처럼 낱말 + '시'.
+# '즉시'(식후 즉시)·'취침 시'처럼 먹는 때를 뜻하는 '~시'는 뺀다. '잘 때'는 자기 전이라 뺀다.
+WHEN_PATTERN = re.compile(r"([가-힣])\s*때")
+CONDITION_SI_PATTERN = re.compile(r"([가-힣]+)\s*시(?:에만|에|만)?(?![가-힣])")
+USAGE_ACTION_WORDS = r"복용|사용|투여|투약|흡입|분사|점안|도포|보관|개봉"
+TIMING_BEFORE_SI = re.compile(
+    rf"(?:^(?:지|동|잠|일|표)$|(?:즉|취침|수면|공복|식사|기상|아침|점심|저녁|등원|등교|하원|하교|외출|필요|{USAGE_ACTION_WORDS})$)"
+)
+TIMING_BEFORE_TTAE = re.compile(rf"(?:잘|먹을|(?:외출|식사|{USAGE_ACTION_WORDS})(?:할|하실))$")
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
 # 필요시 약의 복용 간격: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격' → 적힌 가장 짧은 간격.
 # 필요시 약의 복용 간격 문구: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격'.
@@ -187,6 +211,20 @@ def match_dosage_form(text):
     return None
 
 
+def is_oral_gel_name(name):
+    """'포타겔'·'알마겔'처럼 먹는 겔 상표인지. 상표를 뺀 나머지에 바르거나 뿌리는 말이 있으면 아니다."""
+    main_name = display_drug_name(name) or ""
+    rest = ORAL_GEL_NAME.sub("", main_name)
+    return rest != main_name and not EXTERNAL_ETC_PATTERN.search(rest)
+
+
+def oral_gel_dosage_form(name, raw_unit=None):
+    """짧게 적힌 먹는 겔의 제형을 단위로 정한다. 먹는 겔이 아니거나 단위로 알 수 없으면 None."""
+    if not is_oral_gel_name(name):
+        return None
+    return ORAL_GEL_FORM_BY_UNIT.get(unit_and_source_of(raw_unit, name, None)[0])
+
+
 def infer_dosage_form(name, *hints):
     """약 이름을 먼저 보고, 모르겠으면 분류·성상 같은 보조 글자를 본다. 알 수 없으면 None.
 
@@ -195,18 +233,19 @@ def infer_dosage_form(name, *hints):
     """
     # '[급여]타이레놀시럽'·'(급여)타이레놀시럽'처럼 괄호로 시작하는 이름은 잘라 낸 뒤 남는 글자가 없으니 원래 이름으로 본다
     main_name = display_drug_name(name)
+    oral_gel = is_oral_gel_name(name)
     if main_name:
         if INHALED_OR_SPRAYED_PATTERN.search(main_name):
             return "ETC"
         form = match_dosage_form(main_name)
         if form:
             return form
-        if EXTERNAL_ETC_PATTERN.search(main_name):
+        if not oral_gel and EXTERNAL_ETC_PATTERN.search(main_name):
             return "ETC"
     for hint in hints:
         if not hint:
             continue
-        if EXTERNAL_ETC_PATTERN.search(hint):
+        if not oral_gel and EXTERNAL_ETC_PATTERN.search(hint):
             return "ETC"
         form = match_dosage_form(hint)
         if form:
@@ -230,7 +269,7 @@ def official_dosage_form(name, insurance_code=None):
 
 
 def infer_route(dosage_form, *texts):
-    """제형으로 복용 경로를 정한다. ETC는 글자로 판단하고, 알 수 없으면 None."""
+    """제형으로 복용 경로를 정한다. ETC는 글자로 판단하고, 알 수 없으면 None. texts의 첫 글자는 약 이름이다."""
     if dosage_form in ORAL_FORMS:
         return ORAL
     if dosage_form in EXTERNAL_FORMS:
@@ -240,6 +279,8 @@ def infer_route(dosage_form, *texts):
             return EXTERNAL
         if any(text and "내복" in text for text in texts):
             return ORAL
+    if dosage_form is None and texts and is_oral_gel_name(texts[0]):
+        return ORAL
     return None
 
 
@@ -321,13 +362,35 @@ def is_as_needed(usage):
     return bool(SHORT_OF_BREATH_PATTERN.search(text) and MAX_DAILY_COUNT_PATTERN.search(text) and "추가" not in text)
 
 
-def needs_as_needed_check(usage):
-    """처방전 용법에 '1일 최대 N회'가 있는데 필요시 약으로 알아보지 못했는지. 그러면 S-04에서 묻는다.
+def has_rieul_final(syllable):
+    code = ord(syllable) - 0xAC00
+    return 0 <= code < 11172 and code % 28 == 8  # 받침 ㄹ
 
-    '1일 최대'는 필요시 약에 흔한 말이라(소아 3·5차 18개 모두 필요시) 정기약으로 단정하지 않는다.
-    낱말을 AS_NEEDED_PATTERN에 더하는 대신 묻는다: '속쓰릴 때'·'복통시'처럼 새 표현이 세트마다 나온다.
+
+def has_condition_expression(usage):
+    """'가려울 때'·'복통시'처럼 증상이 있을 때만 먹는다는 뜻일 수 있는 표현이 있는지 (꼴로만 본다).
+
+    '숨찰 때'는 따로 정한 규칙(is_as_needed: '1일 최대'와 함께일 때만 필요시)이 있어 여기서 보지 않는다.
+    '흡입, 숨찰 때 추가 가능'(기존 rx_10)은 매일 쓰는 흡입기라 묻지 않는다.
     """
-    return bool(MAX_DAILY_COUNT_PATTERN.search(usage or "")) and not is_as_needed(usage)
+    text = SHORT_OF_BREATH_PATTERN.sub(" ", usage or "")
+    for found in WHEN_PATTERN.finditer(text):
+        word = re.split(r"[\s,·()]", text[: found.end(1)])[-1]
+        if has_rieul_final(found.group(1)) and not TIMING_BEFORE_TTAE.search(word):
+            return True
+    return any(not TIMING_BEFORE_SI.search(found.group(1)) for found in CONDITION_SI_PATTERN.finditer(text))
+
+
+def needs_as_needed_check(usage):
+    """처방전 용법으로 필요시 약인지 확실하지 않은지. 그러면 값은 그대로 두고 S-04에서 묻는다.
+
+    - '1일 최대 N회'가 있다: 필요시 약에 흔한 말이라(소아 3·5차 18개 모두 필요시) 정기약으로 단정하지 않는다.
+    - 증상 표현('가려울 때'·'속쓰릴 때'·'복통시')이 있다: 처방전에는 '1일 최대'가 없는 경우가 많아(6차 rx6_17) 따로 본다.
+    낱말을 AS_NEEDED_PATTERN에 더하는 대신 묻는다: 새 표현이 세트마다 나온다.
+    """
+    if is_as_needed(usage):
+        return False
+    return bool(MAX_DAILY_COUNT_PATTERN.search(usage or "")) or has_condition_expression(usage)
 
 
 def capped_confidence(value, limit):
@@ -470,11 +533,15 @@ def format_prescription_medication(drug):
     usage = clean_usage(drug.get("용법"))
     insurance_code = drug.get("코드")
     form_name = name_with_corrected_spelling(name, insurance_code)
-    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name, insurance_code)
+    dosage_form = (
+        infer_dosage_form(form_name)
+        or official_dosage_form(form_name, insurance_code)
+        or oral_gel_dosage_form(form_name, drug.get("단위"))
+    )
     # 이름으로 못 정했는데 용법에 '가글·흡입·바르기' 같은 말이 있으면 바르거나 뿌리는 약(ETC)으로 본다.
     # 예: '헥사메딘액0.12%' + '양치 후 30초 가글 후 뱉음' → ETC, 경로는 아래 infer_route가 용법을 보고 EXTERNAL.
     # 용법 전체로 제형을 찾으면 '1정' 같은 글자가 정제로 잘못 잡히므로 외용 표현만 본다.
-    if dosage_form is None and usage and EXTERNAL_ETC_PATTERN.search(usage):
+    if dosage_form is None and not is_oral_gel_name(form_name) and usage and EXTERNAL_ETC_PATTERN.search(usage):
         dosage_form = "ETC"
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
     unit_and_source = unit_and_source_of(drug.get("단위"), form_name, dosage_form)
@@ -495,6 +562,13 @@ def format_prescription_medication(drug):
     if needs_as_needed_check(usage):
         for key in ("daily_count", "usage"):
             read_confidence[key] = capped_confidence(read_confidence[key], UNSURE_AS_NEEDED_CONFIDENCE)
+    as_needed = is_as_needed(usage)
+    max_daily_count = find_max_daily_count(usage)
+    if as_needed and max_daily_count is None and to_int(drug.get("1일투여횟수")) is not None:
+        # 처방전에 '1일 최대 N회'가 없으면 1일 투여횟수를 하루 최대 횟수로 옮긴다(필요시 약은 daily_count를 비우므로
+        # 옮기지 않으면 처방전 숫자가 사라진다). 처방한 횟수가 '최대'인지는 확실하지 않아 S-04에서 묻는다.
+        max_daily_count = to_int(drug.get("1일투여횟수"))
+        read_confidence["max_daily_count"] = capped_confidence(cells.get("1일투여횟수"), UNSURE_AS_NEEDED_CONFIDENCE)
     medication = build_medication(
         name=name,
         insurance_code=insurance_code,
@@ -502,12 +576,12 @@ def format_prescription_medication(drug):
         unit_and_source=unit_and_source,
         daily_count=drug.get("1일투여횟수"),
         total_days=drug.get("총투약일수"),
-        as_needed=is_as_needed(usage),
+        as_needed=as_needed,
         usage=usage,
         dosage_form=dosage_form,
         route=infer_route(dosage_form, form_name, usage),
         confidence=drug.get("신뢰도"),
-        max_daily_count=find_max_daily_count(usage),
+        max_daily_count=max_daily_count,
         read_confidence=read_confidence,
     )
     # 화면용 name은 '(아세트아미노펜)' 같은 성분을 떼므로 원래 이름을 따로 남긴다 (가이드의 성분 찾기·알레르기 확인용).
@@ -527,12 +601,28 @@ def format_prescription_result(parsed):
     }
 
 
+def as_needed_confidence(dose_pieces, warning_pieces):
+    """'필요시' 또는 공백/2상자로 나뉜 '필요 시' 글자의 신뢰도 최솟값."""
+    direct = text_confidence(dose_pieces, "필요시")
+    if direct is not None:
+        return direct
+    for src_pieces in (dose_pieces, warning_pieces):
+        found = re.search(r"필요\s*시", " ".join(t for t, _ in src_pieces))
+        if found:
+            return span_confidence(src_pieces, *found.span(), skip_symbols=True)
+    return None
+
+
 def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
     """약봉투 오른쪽 '복약안내' 표의 약 한 줄. mismatched: 영수증과 숫자가 다른 칸 (receipt_mismatched_fields)."""
     name = drug.get("명칭")
     category, looks = drug.get("분류"), drug.get("성상")
     form_name = name_with_corrected_spelling(name)
-    dosage_form = infer_dosage_form(form_name, category, looks) or official_dosage_form(form_name)
+    dosage_form = (
+        infer_dosage_form(form_name, category, looks)
+        or official_dosage_form(form_name)
+        or oral_gel_dosage_form(form_name, drug.get("단위"))
+    )
     route = infer_route(dosage_form, form_name, category, looks)
     amount = drug.get("1회용량")
     as_needed = bool(drug.get("필요시"))
@@ -548,7 +638,7 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         usage_confidences.append(text_confidence(dose_pieces, "적당량"))
     if as_needed:
         usage_parts.append("필요시")
-        usage_confidences.append(text_confidence(dose_pieces, "필요시"))
+        usage_confidences.append(as_needed_confidence(dose_pieces, warning_pieces))
         # 가이드는 용법 글자에서 복용 간격을 읽는다(merge.interval_hours). 약봉투에 인쇄된 간격 문구를 그대로 용법에 남겨 둔다.
         # 샘플 약봉투는 '간격 4시간'이 주의사항 칸에 있어서 복용법과 주의사항을 본다. 효능 칸은 보지 않는다.
         interval = find_interval_text(drug.get("복용법"), drug.get("주의사항"))
@@ -570,7 +660,12 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         "usage": min(known_usage_confidences) if known_usage_confidences else None,
         "max_daily_count": max_daily_count_confidence(dose_pieces, warning_pieces),
     }
+    unit_and_source = unit_and_source_of(drug.get("단위"), form_name, dosage_form)
     if needs_dose_check(drug.get("복용법")):
+        read_confidence["dose_per_time"] = capped_confidence(read_confidence["dose_per_time"], UNSURE_DOSE_CONFIDENCE)
+    # 단위가 안 찍힌 분리형 약봉투의 세립(POWDER)·건조시럽(DRY_SYRUP)은 g/포/mL가 혼재한다.
+    # 프론트 guessDoseUnit과의 정합을 위해 제형 짐작(inferred)은 유지하되, 카드에 '복용량 확인' 경고도 띄운다.
+    if drug.get("단위미인쇄") and unit_and_source[1] != READ and dosage_form in ("POWDER", "DRY_SYRUP"):
         read_confidence["dose_per_time"] = capped_confidence(read_confidence["dose_per_time"], UNSURE_DOSE_CONFIDENCE)
     for field in mismatched:
         read_confidence[field] = capped_confidence(read_confidence[field], RECEIPT_MISMATCH_CONFIDENCE)
@@ -579,7 +674,7 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         insurance_code=None,
         dose_per_time=amount,
         # 약봉투 표에 단위가 없거나 흐릿하면 처방전처럼 약 이름·제형으로 짐작한다.
-        unit_and_source=unit_and_source_of(drug.get("단위"), form_name, dosage_form),
+        unit_and_source=unit_and_source,
         daily_count=drug.get("1일횟수"),
         total_days=drug.get("일수"),
         as_needed=as_needed,
@@ -625,7 +720,7 @@ def format_bag_receipt_medication(drug):
     """
     name = drug.get("명칭")
     form_name = name_with_corrected_spelling(name)
-    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name)
+    dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name) or oral_gel_dosage_form(form_name)
     confidence = drug.get("신뢰도")
     confidence = RECEIPT_TABLE_CONFIDENCE if confidence is None else min(confidence, RECEIPT_TABLE_CONFIDENCE)
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
@@ -672,6 +767,13 @@ def format_medicine_bag_result(parsed):
         ]
     else:
         medications = [format_bag_receipt_medication(drug) for drug in receipt_drugs]
+    printed = parsed.get("인쇄된약이름") or set()
+    if medications and printed and missing_drug_names(printed, medications):
+        for med in medications:
+            med["confidence"] = capped_confidence(med.get("confidence"), MISSING_DRUG_CONFIDENCE)
+            med["confidence_before_correction"] = capped_confidence(
+                med.get("confidence_before_correction"), MISSING_DRUG_CONFIDENCE
+            )
     return {
         "prescription_date": guide.get("조제일자") or receipt.get("조제일자"),
         "hospital_name": guide.get("병원"),

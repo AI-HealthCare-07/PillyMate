@@ -5,9 +5,9 @@ import re
 
 import pytest
 
-from app.services.guide.generator import TEMPLATE_DIR, for_teen, for_teen_guide, usable
+from app.services.guide.generator import TEMPLATE_DIR, for_teen_guide, usable
 from app.services.guide.service import generate_guide
-from app.services.guide.view import short_name, to_view
+from app.services.guide.view import SOURCE_NOTE, build_how_to, short_name, split_source_note, to_view
 
 CHILD = {"birth_date": "2023-04-02", "weight_kg": 16.9, "allergies": "계란"}
 PRESCRIPTION = {
@@ -144,7 +144,7 @@ def test_old_view_is_rebuilt_from_detail():
 def test_life_has_no_medicine_tips():
     """생활 습관(life)에는 집에서 돌보기·관리 포인트만, 약 계열 팁은 medTips로 따로 나간다."""
     v = view()
-    assert v["schema_version"] == "fe-4"
+    assert v["schema_version"] == "fe-12"
     assert v["life"] and v["medTips"]
     assert not set(v["life"]) & set(v["medTips"])
 
@@ -234,15 +234,11 @@ def test_as_needed_line_without_range_is_unchanged():
     assert "다음 번까지 4시간 넘게 띄워 주세요." in line
 
 
-def test_checklist_shows_printed_interval_range():
-    texts = [c["text"] for c in _guide_with_fever_usage("필요시 4~6시간 간격")["today_checklist"]]
-    assert any("(4~6시간 간격)" in t for t in texts)
-    assert not any("4시간 이상 간격" in t for t in texts)
-
-
-def test_checklist_without_range_is_unchanged():
-    texts = [c["text"] for c in _guide_with_fever_usage("필요시 간격 4시간")["today_checklist"]]
-    assert any("(4시간 이상 간격)" in t for t in texts)
+def test_new_guide_has_no_today_checklist():
+    """오늘 체크리스트는 뺐다: 새 가이드에도 화면 형식에도 없다."""
+    guide = _guide_with_fever_usage("필요시 4~6시간 간격")
+    assert "today_checklist" not in guide
+    assert "checklist" not in to_view(guide)
 
 
 # ------------------------------------------------------------ 청소년 말투 (#171 리뷰: view.py 안에 있어 pytest가 돌리지 않았다)
@@ -273,6 +269,14 @@ def test_teen_guide_uses_self_care_tone_and_keeps_kdca_quote() -> None:
     assert view["medTips"] == ["증상이 나아 보여도 처방받은 기간 동안 정해진 양을 끝까지 먹으세요."]
 
 
+def test_teen_guide_age_notes_use_self_care_tone() -> None:
+    """#201 리뷰: 해열제 몸무게 문장은 227개월까지 나가는데 나이별 주의만 보호자 말투('먹여 주세요')로 남았다."""
+    text = "해열제 양은 몸무게에 맞춰 정해요. 처방받은 양대로 먹여 주세요."
+    teen = {"child": {"age_band": "청소년"}, "age_notes": [text]}
+    assert to_view(teen)["ageNotes"] == ["해열제 양은 몸무게에 맞춰 정해요. 처방받은 양대로 먹으세요."]
+    assert to_view({"child": {"age_band": "학령기"}, "age_notes": [text]})["ageNotes"] == [text]
+
+
 TEEN_MONTHS = (156, 180, 227)  # 만 13세, 15세, 18세 직전
 # 바꾼 뒤에도 남으면 안 되는 보호자 말투. 아이 행동을 시키는 말('만지지 않게 하세요')도 본인에게 하는 말로 바꾼다
 GUARDIAN_TONE = re.compile(
@@ -296,7 +300,7 @@ def _walk_tips(o: object, out: dict[str, str]) -> None:
 
 
 def _teen_reachable_sentences() -> dict[str, str]:
-    """청소년에게 나갈 수 있는 템플릿 문장 (생활 안내·관리 포인트·약 팁). 문장 → id."""
+    """청소년에게 나갈 수 있는 템플릿 문장 (생활 안내·관리 포인트·나이별 주의·약 팁). 문장 → id."""
     out: dict[str, str] = {}
     for path in sorted(TEMPLATE_DIR.glob("DATA-REF-006_*.json")):
         d = json.loads(path.read_text(encoding="utf-8"))
@@ -308,6 +312,7 @@ def _teen_reachable_sentences() -> dict[str, str]:
             out.update(
                 {it["text"]: it["id"] for s in d.get("sections", []) for it in s.get("items", []) if _teen_ok(it)}
             )
+            out.update({a["text"]: a["id"] for a in d.get("age_notes", []) if _teen_ok(a)})  # 나이별 주의 (#201 리뷰)
     _walk_tips(json.loads((TEMPLATE_DIR / "DATA-REF-007_med_tips.json").read_text(encoding="utf-8")), out)
     return out
 
@@ -331,6 +336,14 @@ def test_every_teen_sentence_is_in_self_care_tone():
         ),
         ("쉬는 시간을 충분히 주세요.", "충분히 쉬세요."),
         (
+            "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+            "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹지 마세요. 많이 힘들면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        ),
+        (
+            "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+            "의사가 해열제를 번갈아 먹으라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+        ),
+        (
             "실내 온도가 갑자기 바뀌지 않게 해 주세요.",
             "실내 온도가 갑자기 바뀌지 않게 하세요.",
         ),  # 주어가 사람이 아니면 그대로
@@ -340,10 +353,130 @@ def test_teen_tone_examples(before: str, after: str):
     assert for_teen_guide(before) == after
 
 
-def test_teen_guide_and_checklist_words_live_together():
-    """체크리스트(for_teen)와 생활 안내(for_teen_guide)가 같은 곳에서 같은 '먹다'로 바꾼다 ('먹었나요' ↔ '먹으세요')."""
-    assert (
-        for_teen("경구수액을 처방받았다면 먹여서 수분을 채워 줬나요?")
-        == "경구수액을 처방받았다면 먹어서 수분을 채웠나요?"
-    )
+def test_teen_guide_eat_word():
     assert for_teen_guide("끝까지 먹이세요.") == "끝까지 먹으세요."
+
+
+# ------------------------------------------------------------ 청소년 약 카드 말투
+# 검수 문서·코드 금기 문장은 보호자 말투('먹이지 않아요')라, 생활 안내만 바꾸던 때는 약 카드에 그대로 남았다
+FEED_TONE = re.compile(r"먹여|먹였|먹이|먹일|먹인(?![가-힣])")
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("이 약에 알레르기가 있었으면 먹이지 않아요.", "이 약에 알레르기가 있었으면 먹지 않아요."),
+        ("좋아져도 처방 기간 동안 끝까지 먹여요.", "좋아져도 처방 기간 동안 끝까지 먹어요."),
+        ("다른 해열제와 함께 먹이면 안 돼요.", "다른 해열제와 함께 먹으면 안 돼요."),
+        ("먹이기 전에 약사에게 물어봐 주세요.", "먹기 전에 약사에게 물어보세요."),
+        ("먹이는 동안 술은 피해요.", "먹는 동안 술은 피해요."),
+        ("먹이거나 바르기 전에 확인해요.", "먹거나 바르기 전에 확인해요."),
+        ("이미 먹인 약이 있으면 알려요.", "이미 먹은 약이 있으면 알려요."),
+        ("먹일 때는 물과 함께요.", "먹을 때는 물과 함께요."),
+        ("먹였다면 바로 병원에 가요.", "먹었다면 바로 병원에 가요."),
+        ("잘 흔들어 주세요.", "잘 흔들어서 쓰세요."),
+    ],
+)
+def test_teen_feed_conjugations(before: str, after: str):
+    assert for_teen_guide(before) == after
+
+
+def _strings(o: object) -> list[str]:
+    if isinstance(o, str):
+        return [o]
+    if isinstance(o, dict):
+        return [s for v in o.values() for s in _strings(v)]
+    if isinstance(o, list):
+        return [s for v in o for s in _strings(v)]
+    return []
+
+
+def test_every_reviewed_drug_sentence_drops_feed_tone():
+    """검수 문서(drug_refs.json)의 모든 문장을 바꿔도 '먹이·먹여'가 남지 않는다 (약 카드 주의·부작용 칸에 그대로 들어간다)."""
+    from app.services.guide.drug_reference import DEFAULT_PATH
+
+    drugs = json.loads(DEFAULT_PATH.read_text(encoding="utf-8"))["drugs"]
+    texts = {t for t in _strings(drugs) if FEED_TONE.search(t)}
+    assert len(texts) >= 40  # 문장 수가 줄면 검사 범위가 줄었는지 본다
+    assert {t: for_teen_guide(t) for t in texts if FEED_TONE.search(for_teen_guide(t))} == {}
+
+
+def _card_guide(age_band: str) -> dict:
+    return {
+        "child": {"age_band": age_band},
+        "medications": [
+            {
+                "medication_id": 1,
+                "name": "어린이타이레놀현탁액",
+                "dosage_form": "현탁액",
+                "route": "내복",
+                "dose_text": "10mL",
+                "schedule": {"type": "regular", "daily_count": 3, "slots": ["아침", "점심", "저녁"], "total_days": 3},
+                "purpose": "열을 내리는 약이에요.",
+                "how_to_give": ["잘 흔들어 주세요.", "식후에 먹여요."],
+                "cautions": ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요."],
+                "common_side_effects": ["드물게 발진이 생기면 먹이기를 멈춰요."],
+                "storage": "실온에 보관해 주세요.",
+                "pharmacist_check": {"needed": True, "reason": "다른 해열제를 먹이고 있는지 약사에게 물어봐 주세요."},
+            }
+        ],
+    }
+
+
+def test_teen_medication_card_uses_self_tone_and_keeps_saved_guide():
+    guide = _card_guide("청소년")
+    card = to_view(guide)["howTo"][0]
+    shown = [card["purpose"], *card["steps"], *card["cautions"], *card["sideEffects"], card["storage"]]
+    shown.append(card["pharmacistCheck"])
+    assert not [t for t in shown if FEED_TONE.search(t) or "주세요" in t]
+    assert card["cautions"] == ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹지 않아요."]
+    assert not FEED_TONE.search(card["note"])  # 예전 화면용 note도 같은 글
+    assert guide["medications"][0]["cautions"] == ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요."]
+    assert card["dose"] == "10mL"  # 처방 숫자는 그대로
+
+
+def test_child_medication_card_keeps_guardian_tone():
+    card = to_view(_card_guide("학령기"))["howTo"][0]
+    assert card["cautions"] == ["아세트아미노펜이 든 다른 해열제·감기약과 함께 먹이지 않아요."]
+
+
+UNREVIEWED = "식약처 허가 문서를 쉽게 풀어 쓴 내용이에요. 복용하기 전에 약사에게 확인해 주세요."
+
+
+@pytest.mark.parametrize(
+    ("reason", "rest"),
+    [
+        (UNREVIEWED, None),  # 원문 요약 이유뿐이면 경고 없음
+        (UNREVIEWED.replace("복용하기", "사용하기"), None),  # 외용약 문구
+        ("세팔로스포린 알레르기: 금기; 식약처 허가 문서를 쉽게 풀어 쓴 내용이에요", "세팔로스포린 알레르기: 금기"),
+        (
+            "관련 금기·주의 정보: 페니실린 알레르기(금기) / 확인 필요: 식약처 원문 요약, 계란(첨가제)",
+            "관련 금기·주의 정보: 페니실린 알레르기(금기) / 확인 필요: 계란(첨가제)",
+        ),
+        ("확인 필요: 원문 요약 / 열이 계속 나면 물어보세요", "열이 계속 나면 물어보세요"),
+    ],
+)
+def test_source_reason_moves_to_source_note(reason, rest):
+    """식약처 원문 요약 이유는 경고(pharmacistCheck)에서 빼고 출처 안내(sourceNote)로. 다른 이유는 경고에 남는다."""
+    assert split_source_note(reason) == (rest, SOURCE_NOTE)
+
+
+def test_other_reasons_stay_as_warning():
+    reason = "이 약의 공식 정보(연령 금기 등)를 찾지 못했어요. 복용하기 전에 약사에게 꼭 확인해 주세요."
+    assert split_source_note(reason) == (reason, None)
+    assert split_source_note(None) == (None, None)
+
+
+def test_how_to_card_shows_source_note_instead_of_warning():
+    card = {
+        "medication_id": 1,
+        "name": "디푸루칸건조시럽",
+        "purpose": "곰팡이 감염을 치료하는 약이에요",
+        "how_to_give": [],
+        "pharmacist_check": {"needed": True, "reason": UNREVIEWED},
+        "schedule": {"type": "regular", "daily_count": 1, "total_days": 7, "slots": ["아침"]},
+        "dose_text": "1회 3mL",
+    }
+    h = build_how_to([card])[0]
+    assert (h["pharmacistCheck"], h["sourceNote"]) == (None, SOURCE_NOTE)
+    assert "약사 확인 필요" not in h["note"]

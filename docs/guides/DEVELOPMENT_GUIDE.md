@@ -1,6 +1,7 @@
 # PillyMate 디렉터리 구조 및 개발 시 주의사항
 
 > 작성일: 2026-11-20
+> 작성: thgPwls98
 > 대상: PillyMate 백엔드·AI 개발 팀원
 > 기준: 현재 `main` 브랜치의 템플릿 코드(FastAPI + AI Worker)
 
@@ -142,7 +143,7 @@ PillyMate 1차 MVP(로그인 → 처방전 업로드 → OCR → 가이드 생�
 - **`DB_HOST` 값**
   - 호스트에서 `uv run uvicorn ...`으로 실행 → `DB_HOST=localhost`
   - Docker 컨테이너(fastapi) 안에서 실행 → `DB_HOST=mysql` (서비스명). `example.local.env`의 `localhost`를 그대로 쓰면 컨테이너에서 DB 연결이 실패합니다.
-- **`SECRET_KEY` 필수 설정**: example env의 값은 템플릿 값이니 `python -c "import secrets; print(secrets.token_urlsafe(48))"`로 생성한 값으로 교체하세요. 미설정 시 프로세스마다 랜덤 키가 생성됩니다. 운영 Dockerfile은 `--workers 3`이라 **워커마다 키가 달라져 토큰 검증이 무작위로 실패**하고, 재시작 시 모든 토큰이 무효화됩니다.
+- **`SECRET_KEY` 필수 설정**: example env의 값은 템플릿 값이니 `python -c "import secrets; print(secrets.token_urlsafe(48))"`로 생성한 값으로 교체하세요. 로컬에서 비워 두면 프로세스마다 랜덤 키가 생겨 재시작할 때 모든 토큰이 무효화됩니다. **운영(`ENV=prod`)에서는 비었거나 32자보다 짧으면 서버가 켜지지 않습니다.**
 - **`ENV` 변수**: example env 파일에 `ENV=local` / `ENV=prod`가 들어 있습니다. 운영에서는 `ENV=prod`, `STORAGE_BACKEND=s3`, `DEMO_LOGIN_ENABLED`(시연 여부에 맞게)를 꼭 확인하세요.
 - example env의 `DOCKER_USER=ozcodingschool`, 비밀번호·SECRET_KEY는 템플릿 값입니다. **팀 값으로 교체하고, 실제 값은 절대 커밋하지 마세요** (`.gitignore`의 `.*.env`, `.env` 규칙 유지).
 

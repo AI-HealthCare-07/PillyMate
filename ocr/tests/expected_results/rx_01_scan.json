@@ -49,7 +49,7 @@
       "unit": "mL",
       "daily_count": null,
       "total_days": 3,
-      "max_daily_count": null,
+      "max_daily_count": 3,
       "as_needed": true,
       "usage": "필요시 (5)mL씩복용(사용)하세요",
       "route": "ORAL",

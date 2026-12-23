@@ -11,10 +11,12 @@ match 값
 
 when 조건
 - max_age_years: 아이 나이(만)가 이 값 이하일 때만
+- min_age_years: 아이 나이(만)가 이 값 이상일 때만 (청소년에게만 맞는 문서, 만 13세부터)
 - allergy_hint: True면 알레르기 단서(세부 코드·보호자 입력 병명)가 있을 때만, False면 없을 때만
 
 focus (broader 문서에서 그 병 문장만 고를 때, 없어도 됨)
 - include: 이 말 중 하나가 든 문장만 / exclude: 이 말이 든 문장은 빼기 (예: 수두와 대상포진 문서에서 수두만)
+- 문서마다 다르게 고르려면 docs[] 안에 focus를 둔다. 그 문서에는 줄의 focus 대신 이것만 쓴다 (두통 문서 + 카페인 문서)
 - sections: 생활 안내 절 말고도 쓸 절 (예: 본문이 '개요' 한 절뿐인 「대변 이상」). 분류는 '집에서 돌보기'
 
 상속: 처방 코드에 자기 줄이 없으면 가장 가까운 위 코드 줄을 쓴다 (H109 → H10, K5900 → K590).
@@ -35,7 +37,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-from app.services.diagnosis_code_names import inherited_key, load_no_inherit_codes
+from app.services.diagnosis_code_names import inherited_key, load_easy_names, load_no_inherit_codes
 from app.services.kcd_master import normalize_code, parent_codes
 
 MAP_PATH = Path(__file__).resolve().parents[2] / "data" / "kcd_kdca_map.json"
@@ -68,6 +70,8 @@ def _when_ok(when: dict | None, age_years: int | None, allergy_hint: bool) -> bo
         return True
     if "max_age_years" in when and (age_years is None or age_years > when["max_age_years"]):
         return False
+    if "min_age_years" in when and (age_years is None or age_years < when["min_age_years"]):
+        return False
     return not ("allergy_hint" in when and bool(when["allergy_hint"]) != allergy_hint)
 
 
@@ -96,8 +100,14 @@ def docs_for(
     return out
 
 
+def focus_of(entry: dict, sn: int) -> dict:
+    """이 줄에서 그 문서에 거는 focus. 문서 칸(docs[].focus)에 있으면 그것, 없으면 줄의 focus."""
+    doc = next((d for d in entry["docs"] if d["sn"] == sn), {})
+    return doc.get("focus") or entry.get("focus") or {}
+
+
 def _kdca_doc(entry: dict, sn: int) -> KdcaDoc:
-    focus = entry.get("focus") or {}
+    focus = focus_of(entry, sn)
     return KdcaDoc(
         code=entry["code"],
         sn=sn,
@@ -139,16 +149,51 @@ def inherited_sns(code: str, table: dict[str, dict] | None = None) -> set[int]:
     return {d["sn"] for d in entry["docs"]} if entry else set()
 
 
-def doc_for_sn(sn: int, table: dict[str, dict] | None = None) -> KdcaDoc | None:
+# '요추'는 질병분류기호 S335의 공식 병명 '요추의 염좌 및 긴장'에서 가져왔다.
+NARROW_ROW_WORDS: dict[str, tuple[str, ...]] = {"S335": ("허리", "요추")}
+
+
+# 부위 낱말 뒤에 붙는 조사 ('허리와 무릎의 염좌')
+_PARTICLES = ("", "의", "와", "과", "이", "가", "은", "는", "을", "를", "에", "도", "랑")
+
+
+def _names_body_part(easy_name: str, text: str) -> bool:
+    """쉬운 병명('발 염좌')의 첫 낱말(부위)을 글이 낱말로 적었는가. '발열'의 '발'은 아니다 (PR 전 diff 검토)."""
+    part, _, rest = easy_name.partition(" ")
+    rest = rest.replace(" ", "")
+    for token in re.findall(r"[가-힣]+", text):
+        if token.startswith(part):
+            tail = token[len(part) :]
+            if tail in _PARTICLES or (rest and tail.startswith(rest)):
+                return True
+    return False
+
+
+def doc_for_sn(sn: int, table: dict[str, dict] | None = None, text: str = "") -> KdcaDoc | None:
     """병명 글자로 찾은 문서 번호 → 그 문서를 거는 연결표 줄의 넣을 말·뺄 말을 담은 KdcaDoc. 거는 줄이 없으면 None.
 
-    여러 줄이 한 문서를 걸면 focus가 같다 (test_each_document_has_one_focus). 나이·알레르기 조건(when)은 보지 않는다.
+    병명 글(부정 조각을 뺀 것)에 좁은 줄의 낱말이 있고 같은 문서의 다른 줄에 해당하는 쉬운 병명의 부위 낱말이 없으면
+    좁은 줄을 쓴다. 병명 글이 없거나 이 조건에 맞지 않으면 표의 첫 줄을 쓴다. 나이·알레르기 조건(when)은 보지 않는다.
     """
     table = load_map() if table is None else table
+    rows = []
     for entry in table.values():
         if any(d["sn"] == sn for d in entry["docs"]):
+            if not text:
+                return _kdca_doc(entry, sn)
+            rows.append(entry)
+
+    names = load_easy_names()
+    for entry in rows:
+        # 부위 낱말과 병명('염좌')이 한 조각에 있어야 한다: '허리 염좌 아님, 염좌'는 부정을 빼면 '허리'만 남는다
+        disease = (names.get(entry["code"]) or "").partition(" ")[2].replace(" ", "")
+        narrow = NARROW_ROW_WORDS.get(entry["code"], ())
+        if not any(w in f and disease in f.replace(" ", "") for f in text.split("|") for w in narrow):
+            continue
+        other_names = [names.get(row["code"]) for row in rows if row["code"] != entry["code"]]
+        if not any(_names_body_part(name, text) for name in other_names if name):
             return _kdca_doc(entry, sn)
-    return None
+    return _kdca_doc(rows[0], sn) if rows else None
 
 
 # 처방전에 질병분류기호가 없을 때(약봉투·직접 입력) 보호자가 쓴 진단명 → 질병관리청 문서 번호. 가이드와 챗봇이 같이 쓴다.
@@ -172,6 +217,7 @@ DIAGNOSIS_WORDS: dict[str, int] = {
     "아토피": 6582,
     "접촉성 피부염": 5689,
     "접촉피부염": 5689,
+    "지루성 피부염": 6880,  # 문서 제목은 '지루 피부염'. 피부염 템플릿이 '지루'를 고르지 않아 이 말이 빠지면 안내가 없다
     "기저귀 발진": 6480,
     "수족구": 6768,
     "수두": 6679,
@@ -181,8 +227,15 @@ DIAGNOSIS_WORDS: dict[str, int] = {
 }
 
 
-# 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다 (5722 대변 이상)
-FEVERLESS_DOCS = frozenset({5722})
+# 병명 없이 증상 버튼만 고른 처방에 붙이는 질병관리청 증상 문서 (2026-12-21). 증상 자체를 다룬 문서만 둔다:
+# 발열(6951)·변비(5722). 기침·콧물·설사·구토·발진·귀 아픔은 병별 문서 안에만 있어, 병명 없이 그 병 문서를 붙이면
+# 증상으로 병을 짐작하는 셈이라 쓰지 않는다. 문서 문장은 고치지 않고 인용한다(DIAGNOSIS_WORDS와 같은 문서 번호).
+SYMPTOM_DOCS: dict[str, int] = {"열": DIAGNOSIS_WORDS["열"], "변비": DIAGNOSIS_WORDS["변비"]}
+
+
+# 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다
+# (5722 대변 이상, 6537 사마귀·5693 발 백선(무좀): 소아 다빈도 2묶음 검수표, 5441 염좌: '발목 염좌, 열'에 발열 문서가 빠졌다, 6880 지루 피부염)
+FEVERLESS_DOCS = frozenset({5722, 6537, 5693, 5441, 6880, 5698, 3796})  # 5698 생리통, 3796 요통
 
 
 def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_disease: bool = False) -> list[int]:
@@ -195,10 +248,19 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_dis
     if not text:
         return []
     found: list[int] = []
+    titles: dict[int, str] = {}
     for sn, raw in prefetched.items():
         title = re.sub(r"\(.*?\)", "", raw.get("title") or "").replace(" ", "")
         if len(title) >= 2 and title in text:
-            found.append(int(sn))
+            titles[int(sn)] = title
+    # 더 긴 병명 안에만 든 제목은 다른 병이다 ('편두통' 글이 「편두통」과 「두통」 둘 다 찾지 않게)
+    for sn, title in titles.items():
+        rest = text
+        for longer in titles.values():
+            if title != longer and title in longer:
+                rest = rest.replace(longer, "|")
+        if title in rest:
+            found.append(sn)
     for word, sn in sorted(DIAGNOSIS_WORDS.items(), key=lambda kv: -len(kv[0])):
         fever_disease = any(s not in FEVERLESS_DOCS for s in found)
         if word.replace(" ", "") in text and sn not in found and (word != "열" or not (fever_disease or other_disease)):
@@ -207,7 +269,11 @@ def docs_from_text(diagnosis: str | None, prefetched: dict[str, dict], other_dis
 
 
 def docs_for_sns(
-    sns: list[int], age_years: int | None, allergy_hint: bool = False, table: dict[str, dict] | None = None
+    sns: list[int],
+    age_years: int | None,
+    allergy_hint: bool = False,
+    table: dict[str, dict] | None = None,
+    text: str = "",
 ) -> list[KdcaDoc]:
     """병명 글자로 찾은 문서 번호 → 쓸 문서 (주어진 순서, 같은 문서는 한 번만).
 
@@ -221,7 +287,7 @@ def docs_for_sns(
         rows = [d for e in table.values() for d in e["docs"] if d["sn"] == sn]
         if not rows or any(not _when_ok(d.get("when"), age_years, allergy_hint) for d in rows):
             continue
-        doc = doc_for_sn(sn, table)
+        doc = doc_for_sn(sn, table, text=text)
         if doc and all(d.sn != sn for d in out):
             out.append(doc)
     return out

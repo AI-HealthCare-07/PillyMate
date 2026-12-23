@@ -5,17 +5,21 @@
 
 import json
 
+import pytest
+
 from app.services.guide import service
-from app.services.guide.kdca_doc_map import KdcaDoc, docs_for
+from app.services.guide.kdca_doc_map import SYMPTOM_DOCS, KdcaDoc, docs_for, load_map
 from app.services.guide.kdca_home_care import (
     PREFETCHED_PATH,
     doc_items,
+    fallback_template,
     kdca_home_care_template,
+    kdca_symptom_template,
     keep,
     load_prefetched,
     sentences,
 )
-from app.services.guide.view import build_life
+from app.services.guide.view import build_life, curate, to_view
 
 DOC = KdcaDoc(code="H00", sn=1, match="exact")
 
@@ -218,24 +222,158 @@ def _fallback_guide(diagnosis: str, code: str) -> dict:
     )
 
 
-def test_fallback_guide_does_not_quote_kdca_sentences():
-    """PR #78 리뷰: 원문 후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있다.
+FALLBACK_NEVER = (
+    "니스타틴", "클로트리마졸", "질락틴", "코데인", "접종", "산소 공급", "인공호흡기", "에크모", "보건소",
+    "환기관", "스펀지", "산성 용액", "먹는 약",
+    "차가운 공기", "구강 작열감", "시력이 좋은 눈을 가려", "바이러스폐렴", "3세를 넘지", "논란이 있으나",
+    "착용 시간을 점차", "기능적 심잡음", "예외는 있지만",
+)  # fmt: skip
 
-    LLM이 고르지 않으면(fallback) 후보를 앞에서부터 그대로 써서 구내염에 니스타틴, 독감에 코데인 문장이 나왔다.
-    fallback에서는 원문을 쓰지 않고 #78 이전처럼 공통 안내만 쓴다.
+
+@pytest.mark.parametrize(
+    ("diagnosis", "code", "expected"),
+    [
+        ("폐렴", "J18", "휴식을 충분히 취하는 것이 좋습니다"),
+        ("여드름", "L700", "치료 효과가 나타나기까지"),
+        ("외이도염", "H60", "외이도를 청결히"),
+        ("수두", "B01", "수포를 긁으면"),
+    ],
+)
+def test_fallback_guide_quotes_first_home_sentences(diagnosis, code, expected):
+    """LLM이 실패해도 생활 안내가 비지 않게 '집에서 돌보기' 앞 4문장까지 넣는다. 공통 관찰 문장이 먼저 나온다.
+    진료/관찰 칸은 따로 모두 넣고 lifeSafety에 보인다.
+
+    후보는 문장 단위로 검수하지 않아 약·병원 치료 문장이 섞여 있으므로 기본 가이드에서는 한 번 더 거른다 (PR #78 리뷰).
     """
-    for diagnosis, code, words in (
-        ("구내염", "K12", ("니스타틴", "클로트리마졸", "질락틴")),
-        ("인플루엔자", "J108", ("코데인", "접종")),  # J10은 쉬운 병명 '독감'으로 감기 템플릿을 쓴다
-        ("폐렴", "J18", ("산소", "인공호흡기", "에크모")),
-    ):
-        guide = _fallback_guide(diagnosis, code)
-        assert guide["status"] == "fallback"
-        assert guide["home_care"]["template_id"] == "none"
-        life = build_life(guide)
-        assert life, diagnosis  # 공통 관찰 문장은 남는다 (생활 습관이 비지 않음)
-        assert not any(w in t for t in life for w in words), (diagnosis, life)
-        assert not any(s["id"].startswith("KDCA-") for s in guide.get("sources") or [])
+    guide = _fallback_guide(diagnosis, code)
+
+    assert guide["status"] == "fallback"
+    keys = [s["key"] for s in guide["home_care"]["sections"]]
+    assert keys[0] == "home" and set(keys[1:]) <= {"observe", "see_doctor"}, keys
+    quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
+    assert 1 <= len(quotes) <= 4
+    assert any(expected in t for t in quotes), quotes
+    life = build_life(guide)
+    assert life[0] in [a for f in guide["focus_points"] for a in f["actions"]]
+    assert set(quotes) <= set(life)
+    assert not [t for t in life + to_view(guide)["lifeSafety"] if any(w in t for w in FALLBACK_NEVER)]
+    assert any(s["id"].startswith("KDCA-") for s in guide["sources"])
+
+
+@pytest.mark.parametrize("code", ["H669", "H6690", "H6691"])
+def test_fallback_guide_skips_otitis_document(code):
+    """중이염 문서(3568)의 집에서 돌보기는 환기관 수술 설명이라, 거르면 앞뒤가 빠진 문장만 남는다.
+
+    병명 '중이염'을 적으면 질환군 템플릿을 쓰고, 기호만 있을 때 이 문서로 온다."""
+    guide = _fallback_guide("", code)
+
+    assert guide["home_care"]["template_id"] == "none"
+    assert any("축 늘어" in t for t in build_life(guide) + to_view(guide)["danger"])
+    assert not any(s["id"].startswith("KDCA-") for s in guide["sources"])
+
+
+def test_fallback_guide_of_every_linked_code_has_no_drug_or_procedure_sentence():
+    """연결표의 모든 병과 증상 문서에서, 나이마다 기본 가이드에 남는 원문 문장에 약·시술 말이 없다."""
+    for code in [*load_map(), *SYMPTOM_DOCS]:
+        for age_months in (12, 36, 60, 96, 180):
+            template = (
+                kdca_symptom_template([code], age_months)
+                if code in SYMPTOM_DOCS
+                else kdca_home_care_template({"diagnosis_extracted": code}, age_months)
+            )
+            sections = (fallback_template(template) or {"sections": []})["sections"]
+            # 진료/관찰 문장은 하나도 빠지지 않는다
+            assert [s for s in sections if s["key"] != "home"] == [
+                s for s in (template or {"sections": []})["sections"] if s["key"] in ("observe", "see_doctor")
+            ], code
+            for section in sections:
+                assert section["key"] != "home" or len(section["items"]) <= 4
+                for item in section["items"]:
+                    # 화면이 숨길 문장이 '집에서 돌보기' 4칸을 차지하지 않는다
+                    assert section["key"] != "home" or curate(item["text"], item["id"]) == "show", (code, item["text"])
+                    assert not any(w in item["text"] for w in FALLBACK_NEVER), (code, item["text"])
+
+
+def test_fallback_guide_of_croup_has_no_unproven_cold_air_sentence():
+    """찬 공기는 원문이 '확실한 근거는 없다'고 적은 방법이다 (#242 리뷰)."""
+    guide = _fallback_guide("크루프", "J05")
+    quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
+
+    assert any("즉시 병원을 방문" in t for t in to_view(guide)["lifeSafety"])
+    assert not [t for t in quotes if "차가운 공기" in t]
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [("J04", "즉시 병원을 방문"), ("B07", "병·의원을 방문"), ("R50", "수분 섭취 상태는"), ("R50", "진료를 받아야")],
+)
+def test_fallback_guide_keeps_see_doctor_and_observe_sentences(code, expected):
+    """'집에서 돌보기' 칸만 남기면 진료/관찰 문장이 빠진다 (#242 리뷰). 화면의 lifeSafety까지 본다."""
+    guide = _fallback_guide("", code)
+
+    assert any(expected in t for t in to_view(guide)["lifeSafety"]), to_view(guide)["lifeSafety"]
+
+
+def test_fallback_guide_does_not_tell_to_wean_hip_brace():
+    """'정상이 되더라도 … 착용 시간을 점차 줄이며'는 앞의 '정상이 될 때까지 착용'이 없어 보호자가 스스로 줄여도
+    된다고 읽힌다 (#242 리뷰)."""
+    guide = _fallback_guide("", "Q65")
+    quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
+
+    assert any("속옷" in t for t in quotes), quotes
+    assert not [t for t in quotes if "착용 시간" in t]
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "code"), [("", "H530"), ("", "K12"), ("", "R01"), ("약시", ""), ("구내염", ""), ("심잡음", "")]
+)
+def test_fallback_guide_skips_documents_that_leave_only_fragments(diagnosis, code):
+    """약시(6279)는 가림 치료 설명, 구내염(5485)은 다른 질환 문장이 섞여 앞 몇 문장만 떼면 뜻이 달라진다.
+    심잡음(6307)은 종류를 모르는데 '치료할 필요가 없습니다'가 첫 문장이다 (#242 리뷰)."""
+    guide = _fallback_guide(diagnosis, code)
+
+    assert guide["home_care"]["template_id"] == "none"
+    assert not any(s["id"].startswith("KDCA-") for s in guide["sources"])
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "code"),
+    [("", "J12"), ("", "J13"), ("", "J15"), ("", "J159"), ("", "J18"), ("세균성 폐렴", ""), ("폐렴", "")],
+)
+@pytest.mark.parametrize("age_months", [12, 60, 180])
+def test_pneumonia_candidates_have_no_viral_sentence(diagnosis, code, age_months):
+    """바이러스폐렴 설명만 남으면 항생제가 필요 없다고 읽힐 수 있다. 바로 이어지는 세균폐렴 문장은 약 이야기라
+    빠지기 때문이다 (#242 리뷰). 병명으로 찾으면 문서 번호로만 뺄 말을 고르므로 폐렴 줄 모두에 건다."""
+    rx = {"diagnosis_extracted": code, "diagnosis_user_input": diagnosis}
+    template = kdca_home_care_template(rx, age_months)
+    texts = [i["text"] for s in template["sections"] for i in s["items"]]
+
+    assert not [t for t in texts if "바이러스폐렴" in t or "바이러스 감염이 가장" in t]
+    assert any("수분을 충분히" in t for t in texts)
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "code"), [("폐렴", "J12"), ("폐렴", "J13"), ("폐렴", "J15"), ("폐렴", "J18"), ("세균성 폐렴", "")]
+)
+def test_fallback_guide_of_pneumonia_has_no_viral_recovery_sentence(diagnosis, code):
+    """원인균을 모르는 J18과 기호 없이 병명으로 찾는 처방도 있어, 기본 가이드는 어느 폐렴이든 이 문장을 넣지 않는다."""
+    guide = _fallback_guide(diagnosis, code)
+    quotes = [i["text"] for i in guide["home_care"]["sections"][0]["items"]]
+
+    assert quotes
+    assert not [t for t in quotes if "바이러스폐렴" in t]
+
+
+@pytest.mark.parametrize("code", ["J12", "J13", "J15", "J18", "J189"])
+@pytest.mark.parametrize("age_months", [12, 60, 180])
+def test_pneumonia_candidates_have_no_hospital_treatment(code, age_months):
+    """폐렴 문서(5474) 「비약물 치료」 절의 산소 공급·인공호흡기 문장은 집에서 할 일이 아니다. LLM 후보에서도 뺀다."""
+    template = kdca_home_care_template({"diagnosis_extracted": code}, age_months)
+    texts = [i["text"] for s in template["sections"] for i in s["items"]]
+
+    assert not [t for t in texts if any(w in t for w in ("산소", "호흡을 보조", "인공호흡기", "중환자실", "에크모"))]
+    assert any("수분을 충분히" in t for t in texts)
+    assert any("손과 얼굴을 깨끗이" in t for t in texts)
 
 
 def test_hospital_procedure_sentences_are_dropped():

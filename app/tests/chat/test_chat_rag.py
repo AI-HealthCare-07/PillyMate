@@ -10,7 +10,9 @@ import pytest
 from app.services.chat.bot import answer_chat, plain_terms
 from app.services.chat.rag import (
     Passage,
+    all_passages,
     auto_quote_ids,
+    check_quote_ids,
     collect_passages,
     docs_from_text,
     quotes_text,
@@ -264,7 +266,7 @@ def test_no_codes_still_find_document_by_name():
 
 
 def test_unlinked_code_still_falls_back_to_name():
-    assert kdca_doc_sns(["E669"], "수두") == {"K6679"}  # 연결표에 줄이 없는 코드는 지금과 같음
+    assert kdca_doc_sns(["E661"], "수두") == {"K6679"}  # 연결표에 줄이 없는 코드는 지금과 같음
 
 
 # ---- 연결표에서 사람이 none(맞는 문서 없음)으로 정한 코드도 병명 글자로 다시 찾지 않는다
@@ -336,3 +338,158 @@ def test_name_found_document_uses_map_focus(diagnosis, age_months, sn, never):
 
 def test_blocked_code_with_linked_code_uses_linked_document():
     assert kdca_doc_sns(["B010", "J069"], "수두수막염") == {"K5423"}
+
+
+# ---------------------------------------------------------------- LLM이 고른 인용 확인 (#209 평가에서 정답 없는 질문에 붙은 인용)
+def test_check_quote_drops_quote_when_answer_says_no_answer():
+    answer = "공기청정기 브랜드는 참고 자료에 없어서 추천드리기 어려워요. 침구는 세탁이 가능한 것으로 관리해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "공기청정기 어떤 브랜드가 좋아요?", [K1]) == []
+
+
+def test_check_quote_keeps_quote_when_only_another_part_is_missing():
+    # 질문 두 개 중 하나만 처방 내용에 없거나, 자료와 관계없는 것(내일 날씨)을 못 찾은 답은 인용을 남긴다
+    answer = "목욕은 처방 내용에 없어서 약사에게 물어봐 주세요. 코 세척 방법은 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "목욕해도 돼요? 코 세척은요?", [K1]) == ["K1101-1"]
+
+
+def test_check_quote_keeps_short_pointer_answer():
+    answer = "코 세척 방법은 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K1101-1"], answer, "코 세척은 어떻게 해요?", [K1]) == ["K1101-1"]
+
+
+def test_check_quote_drops_passage_a_long_answer_does_not_use():
+    answer = (
+        "처방 내용에 적힌 사용 기간은 14일이에요. 잘티진액과 애스몬테츄정, 나조맥스나잘스프레이 모두 14일 기준으로 "
+        "처방되었어요. 몇 달씩 계속 먹일지는 진료받은 곳에서 다음 진료 때 상의해 주세요."
+    )
+    assert check_quote_ids(["K1101-1"], answer, "비염약 몇 달 먹어도 돼요?", [K1]) == []
+
+
+def test_check_quote_keeps_passage_a_long_answer_paraphrases():
+    answer = (
+        "미지근한 생리식염수를 만들어 고개를 숙이고 한쪽 콧구멍으로 넣어 반대쪽으로 흘러나오게 해 주세요. "
+        "하루에 여러 번 해도 괜찮고, 아이가 힘들어하면 쉬었다가 다시 해 주세요. 끝나면 코를 살살 풀게 해 주세요."
+    )
+    assert check_quote_ids(["K1101-13"], answer, "코 세척은 어떻게 해요?", [K1, K3]) == ["K1101-13"]
+
+
+# 리뷰에서 나온 표현들 (#221 thgPwls98·JR1121-oss·egod8514-hash). 정상 인용은 남기고, 자료에 없다고 한 답만 뺀다.
+LONG_DRUG_TALK = (
+    "두 시럽은 처방 내용에 적힌 대로 각각 정해진 시간에 따로 먹여 주세요. 한 컵에 섞어 먹이는 것은 처방 내용에 "
+    "따로 적혀 있지 않으니 약사에게 먼저 물어봐 주세요. "
+)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        LONG_DRUG_TALK + "유치원에 보내도 되는지는 아래 질병관리청 안내를 참고해 주세요.",
+        "목욕은 자료에 없어요. 등원은 아래 안내를 보세요.",
+        "목욕은 참고 자료에 없어요. 등원은 아래 안내를 보세요.",
+        "참고 자료에 따르면 열이 없는 상태가 24시간 이상 이어진 뒤에 등원하는 것이 좋아요.",
+        "자료에는 열이 없으면 등원해도 돼요.",
+        "참고 자료에는 열이 없으면 등원해도 돼요.",
+        "참고 자료에서는 부작용이 없는지 잘 살펴보라고 해요.",
+        "참고 자료 외에 걱정되는 점이 없으면 지켜봐 주세요.",
+        "참고 자료에 따르면 열이 없다면 등원해도 돼요.",
+        "참고 자료에서는 부작용이 없다고 해요.",
+        "참고 자료에 따르면 열이 없어서 등원해도 된다고 해요.",
+        "참고 자료에 의하면 열이 없어요. 그러면 등원해도 돼요.",
+    ],
+)
+def test_check_quote_keeps_normal_quotes(answer):
+    assert check_quote_ids(["K1101-1"], answer, "유치원 보내도 돼요?", [K1]) == ["K1101-1"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "전염 기간은 참고 자료에 나와 있지 않아요.",
+        "자료를 보면 전염 기간은 나와 있지 않아요.",
+        "참고 자료를 보면 전염 기간은 나와 있지 않아요.",
+        "공기청정기 브랜드는 처방 내용과 참고 자료에 없어서 추천드리기 어려워요.",
+        "참고 자료에 기간이 나와 있지 않아 정확히 알려 드리기 어려워요.",
+        "참고 자료에서 찾지 못했어요.",
+        "전염 기간은 참고 자료에서 찾지 못해서 정확히 말씀드리기 어려워요.",
+        "참고 자료에서 확인되지 않아요.",
+        "전염 기간은 자료에서 확인되지 않았어요.",
+        "참고 자료에 따르면 전염 기간은 나와 있지 않아요.",
+    ],
+)
+def test_check_quote_drops_quote_when_reference_lacks_answer(answer):
+    assert check_quote_ids(["K1101-1"], answer, "언제까지 옮아요?", [K1]) == []
+
+
+def test_check_quote_checks_overlap_when_below_means_answer_list():
+    # '아래 내용'은 답 속 목록을 가리키므로 원문을 가리킨 것으로 보지 않고 겹침을 본다
+    answer = (
+        "아래 내용을 지켜 주세요. 1. 손을 비누로 30초 이상 씻어 주세요. 2. 수건과 컵은 따로 써 주세요. "
+        "3. 장난감은 자주 닦아 주세요. 4. 기침할 때는 옷소매로 입을 가리게 해 주세요."
+    )
+    assert check_quote_ids(["K1101-1"], answer, "동생한테 안 옮게 하려면요?", [K1]) == []
+
+
+def test_every_kdca_source_can_be_linked_by_the_screen():
+    """화면(frontend chat.jsx withSourceLinks)은 마지막 "(출처: " 줄의 「제목」을 sources의 https 주소로 링크한다."""
+    passages = [p for p in all_passages() if p.source == "kdca"]
+    kdca = {p.title: p for p in passages}
+    assert kdca
+    assert len(kdca) == len({p.url for p in passages})  # 제목이 겹치면 링크가 한쪽 원문으로만 간다 (#250 리뷰)
+    for p in kdca.values():
+        text, sources = quotes_text([p.id], [p])
+        line = text[text.rindex("\n(출처: ") :]
+        assert f"「{p.title}」" in line and "「" not in p.title and "」" not in p.title
+        assert sources == [{"title": p.title, "url": p.url}] and p.url.startswith("https://health.kdca.go.kr/")
+
+
+SUMMARY = Passage(
+    id="K6756-1",
+    source="kdca",
+    title="급성 바이러스 위장관염",
+    section="요약문",
+    text="'이것만은 꼭 기억하세요' • 급성 감염성 위장관염은 위장관에 염증이 생기는 질환으로, 대부분 바이러스가 원인입니다. "
+    "• 구토, 설사, 메스꺼움, 복통 등의 소화기 증상이 나타날 수 있습니다.",
+)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "설사가 계속되는 동안에는 유치원에 보내지 않는 것이 좋아요. 노로바이러스 장염은 증상이 없어진 뒤에도 적어도 2일은 옮길 수 "
+        "있어서, 구토·설사 같은 증상이 없어지고 48시간이 지난 뒤에 보내 주세요.",
+        "증상이 없어지고 48시간이 지난 뒤에 보내 주세요.",  # 짧은 답이어도 뺀다
+    ],
+)
+def test_check_quote_drops_summary_that_only_introduces_the_disease(answer):
+    assert check_quote_ids(["K6756-1"], answer, "설사하는데 유치원 보내도 돼요?", [SUMMARY]) == []
+
+
+def test_check_quote_keeps_summary_the_answer_paraphrases():
+    answer = "위장관에 염증이 생기는 병이고 대부분 바이러스가 원인이에요. 구토, 메스꺼움, 복통 같은 소화기 증상이 나타날 수 있어요."
+    assert check_quote_ids(["K6756-1"], answer, "장염이 뭐예요?", [SUMMARY]) == ["K6756-1"]
+
+
+@pytest.mark.parametrize(
+    ("question", "answer", "text"),
+    [
+        (
+            "아기가 열이 나요. 지켜봐도 돼요?",
+            "잘 놀고 잘 먹으면 지켜보셔도 돼요.",
+            "'이것만은 꼭 기억하세요' • 생후 3개월 미만 아기가 38℃ 이상의 열이 나면 즉시 응급실을 방문합니다.",
+        ),
+        (
+            "이가 빠졌는데 어떻게 해요?",
+            "빠진 이는 씻지 말고 우유에 담가 바로 치과로 가져가 주세요.",
+            "'이것만은 꼭 기억하세요' • 치아가 빠지면 신속히 치과를 방문합니다.",
+        ),
+    ],
+)
+def test_check_quote_keeps_summary_with_urgent_action(question, answer, text):
+    # 요약 문단이라도 응급 행동이 있으면 거르지 않는다 (#256 리뷰)
+    urgent = Passage(id="K1-1", source="kdca", title="요약", section="요약문", text=text)
+    assert check_quote_ids(["K1-1"], answer, question, [urgent]) == ["K1-1"]
+
+
+def test_check_quote_keeps_summary_when_answer_points_to_it():
+    answer = "장염이 어떤 병인지는 아래 질병관리청 안내를 참고해 주세요."
+    assert check_quote_ids(["K6756-1"], answer, "장염이 뭐예요?", [SUMMARY]) == ["K6756-1"]

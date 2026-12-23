@@ -2,7 +2,7 @@
 
 흐름 (POST /prescriptions/{id}/pill-bag)
   1. 처방전으로 올린, 아직 확인 전(OCR_DONE)인 처방이고 약봉투를 더한 적이 없어야 한다.
-  2. 약봉투 사진을 run_ocr(PILL_BAG)로 읽는다. 사진은 저장하지 않는다(읽고 버린다). 신뢰도가 낮으면 다시 찍기.
+  2. PDF면 첫 장을 JPG로 바꿔 run_ocr(PILL_BAG)로 읽는다. 약봉투 파일은 저장하지 않는다. 신뢰도가 낮으면 다시 찍기.
   3. 약봉투 약을 처방전 약과 확실히 같은 약끼리만 짝짓는다(pair_medications, match_kind). 확실한 짝이 하나도 없으면
      같은 처방이 아니라고 보고 거절한다.
      - OCR 오독일 수도 있는 짝(한 글자 다름·앞부분만 같음)은 값을 채우지 않고 '확인 필요'(needs_check)로만 알린다.
@@ -12,6 +12,7 @@
      - pill_bag: 약봉투에서 읽은 숫자 (교차 확인용)
   5. 처방전에서 비어 있던 칸을 약봉투 값으로 채운다. 단위는 비었거나 짐작한 경우에만 약봉투에서 읽은 값으로 채운다.
      처방전과 약봉투 값이 둘 다 있는데 다르면 바꾸지 않고 '다른 칸'으로 알려 준다(보호자가 확인 화면에서 고른다).
+     처방전에서 1일 투여횟수를 옮긴 하루 최대 횟수는 약봉투 값과 같을 때만 신뢰도를 확정한다(pill_bag.confirmed).
 
 처방전 OCR 값은 '최초 OCR 값'(ERD: 불변 스냅샷)이다. 약봉투로 채운 칸은 스냅샷에도 같은 값을 넣어
 보호자가 고치지 않은 칸이 '고친 칸'(is_user_edited)으로 잡히지 않게 하고, 무엇을 채웠는지 pill_bag.filled에 남긴다.
@@ -34,6 +35,7 @@ from tortoise.transactions import in_transaction
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
 from app.services.guide.merge import _norm_name
+from app.services.ocr_snapshot import field_checks
 from app.services.prescription_registration import (
     IMAGE_TYPE_MESSAGE,
     OCR_FAILED_MESSAGE,
@@ -42,10 +44,11 @@ from app.services.prescription_registration import (
     PrescriptionImageError,
     log_retake,
     medication_fields_from_ocr,
-    validate_image,
+    prepare_upload,
 )
 from ocr import RETAKE, OcrError, OcrInputError, judge_ocr_confidence, run_ocr
 from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, forms_agree, parse_strength
+from ocr.ocr_result_formatter import find_max_daily_count
 
 MSG_NOT_PRESCRIPTION = "약봉투로 올린 처방에는 약봉투를 더할 수 없어요. 처방전으로 올린 처방에서 더해 주세요."
 MSG_NOT_OCR_DONE = "확인을 마친 처방에는 약봉투를 더할 수 없어요."
@@ -53,7 +56,7 @@ MSG_ALREADY = "이 처방에는 약봉투를 이미 더했어요."
 MSG_NO_MATCH = "약봉투의 약을 처방전에서 하나도 찾지 못했어요. 같은 처방으로 받은 약봉투인지 확인해 주세요."
 
 # 처방전·약봉투에서 함께 읽는 숫자 칸. 둘 다 있는데 다르면 보호자에게 알린다.
-COMPARED = ("dose_per_time", "daily_count", "total_days", "as_needed")
+COMPARED = ("dose_per_time", "daily_count", "total_days", "as_needed", "max_daily_count")
 # 처방전에서 비어 있으면 약봉투 값으로 채우는 칸
 FILLABLE = ("dose_per_time", "daily_count", "total_days", "max_daily_count", "usage")
 FIELD_LABELS = {
@@ -261,6 +264,29 @@ def _clean_bag_med(bag_med: dict[str, Any]) -> dict[str, Any]:
     return {**bag_med, **{k: _plain(cleaned.get(k)) for k in (*FILLABLE, "unit")}}
 
 
+def is_moved_max_daily_count(med: Medication) -> bool:
+    """처방전 용법에 '1일 최대 N회'가 없어 1일 투여횟수를 옮겨 놓은 값이고, 보호자가 아직 고치지 않았는지."""
+    if not getattr(med, "as_needed", False):
+        return False
+    low, _ = field_checks(med)
+    if "max_daily_count" not in (low or []):
+        return False
+    snapshot = med.ocr_value_snapshot if isinstance(med.ocr_value_snapshot, dict) else {}
+    return find_max_daily_count(snapshot.get("usage")) is None
+
+
+def confirm_plan(med: Medication, bag_med: dict[str, Any]) -> list[str]:
+    """값은 그대로 두고 신뢰도만 약봉투 값으로 확정할 칸.
+
+    처방전에서 1일 투여횟수를 옮긴 하루 최대 횟수가 약봉투에 인쇄된 값과 같으면 '확인 필요'를 푼다.
+    다르면 덮어쓰지 않는다 — 처방전 값은 그대로 남고 mismatched_fields가 '다른 칸'으로 알려 약사 확인이 켜진다.
+    """
+    bag = _clean_bag_med(bag_med)
+    if is_moved_max_daily_count(med) and _same_number(med.max_daily_count, bag.get("max_daily_count")):
+        return ["max_daily_count"]
+    return []
+
+
 def fill_plan(med: Medication, bag_med: dict[str, Any]) -> dict[str, Any]:
     """처방전에서 비어 있던 칸(과 짐작한 단위) 중 약봉투 값으로 채울 칸 {칸: 값}."""
     bag = _clean_bag_med(bag_med)
@@ -366,7 +392,13 @@ def _check_can_attach(prescription: Prescription, medications: list[Medication])
         raise PillBagConflictError(MSG_ALREADY)
 
 
-def _updated_snapshot(med: Medication, bag_med: dict[str, Any], plan: dict[str, Any], dispensed: str | None) -> dict:
+def _updated_snapshot(
+    med: Medication,
+    bag_med: dict[str, Any],
+    plan: dict[str, Any],
+    dispensed: str | None,
+    confirmed: list[str] | None = None,
+) -> dict:
     snapshot = dict(med.ocr_value_snapshot) if isinstance(med.ocr_value_snapshot, dict) else {"name": med.name}
     # 채운 칸의 신뢰도는 약봉투에서 읽은 신뢰도로 바꾼다 → 확인 화면의 '확인 필요'(low_fields)가 약봉투 값 기준이 된다
     keeps_confidence = isinstance(snapshot.get("field_confidence"), dict) or isinstance(
@@ -377,6 +409,9 @@ def _updated_snapshot(med: Medication, bag_med: dict[str, Any], plan: dict[str, 
     for key, value in plan.items():
         snapshot[key] = value
         confidence[key] = bag_confidence.get(key)
+    # 값이 같아 신뢰도만 확정한 칸 (채운 칸 filled와 따로 남긴다)
+    for key in confirmed or []:
+        confidence[key] = bag_confidence.get(key)
     if "unit" in plan:
         snapshot["unit_source"] = "read"
     if keeps_confidence:
@@ -384,12 +419,14 @@ def _updated_snapshot(med: Medication, bag_med: dict[str, Any], plan: dict[str, 
     if bag_med.get("pharmacy_info"):
         snapshot["pharmacy_info"] = bag_med["pharmacy_info"]
     snapshot["pill_bag"] = {**bag_values(bag_med), "dispensed_date": dispensed, "filled": sorted(plan)}
+    if confirmed:
+        snapshot["pill_bag"]["confirmed"] = sorted(confirmed)
     return snapshot
 
 
 async def attach_pill_bag(prescription: Prescription, image: bytes, content_type: str) -> AttachResult:
-    """약봉투 사진을 읽어 처방전 약에 더한다. 실패하면 아무것도 바꾸지 않는다."""
-    validate_image(image, content_type)
+    """약봉투 사진·PDF를 읽어 처방전 약에 더한다. 실패하면 아무것도 바꾸지 않는다."""
+    image, _ = await prepare_upload(image, content_type)
     _check_can_attach(prescription, await Medication.filter(prescription_id=prescription.id).order_by("id"))
     bag = await _read_pill_bag(image)
 
@@ -408,10 +445,11 @@ async def attach_pill_bag(prescription: Prescription, image: bytes, content_type
         for i, j in sorted(pairs.items()):
             med, bag_med = medications[i], bag_meds[j]
             plan = fill_plan(med, bag_med)
+            confirmed = confirm_plan(med, bag_med)
             db_values = medication_fields_from_ocr(bag_med)  # DB 칸 형식 (Decimal·열거형)
             for key in plan:
                 setattr(med, key, db_values[key])
-            med.ocr_value_snapshot = _updated_snapshot(med, bag_med, plan, dispensed)
+            med.ocr_value_snapshot = _updated_snapshot(med, bag_med, plan, dispensed, confirmed)
             await med.save(update_fields=[*plan, "ocr_value_snapshot"])
             result.matched.append(
                 {

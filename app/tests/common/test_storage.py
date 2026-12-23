@@ -1,4 +1,5 @@
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -55,3 +56,34 @@ class TestS3ImageStorage:
     def test_empty_bucket_is_rejected(self) -> None:
         with pytest.raises(ValueError):
             S3ImageStorage(bucket="", region="ap-northeast-2", default_expires_in=600, client=MagicMock())
+
+
+class TestS3ListImages:
+    """고아 사진 정리용 S3 목록: prescriptions/ 아래 키 규칙에 맞고 기준 시각 전에 저장된 것만, 페이지를 넘겨 가며."""
+
+    def test_filters_by_key_rule_and_age_across_pages(self) -> None:
+        now = datetime(2026, 12, 18, 12, tzinfo=UTC)
+        old, new = now - timedelta(days=2), now - timedelta(hours=1)
+        a, b = "prescriptions/1/" + "a" * 32 + ".jpg", "prescriptions/2/" + "b" * 32 + ".png"
+        recent = "prescriptions/3/" + "c" * 32 + ".png"
+        pages = [
+            {"Contents": [{"Key": b, "LastModified": old}, {"Key": "prescriptions/1/memo.txt", "LastModified": old}]},
+            {"Contents": [{"Key": a, "LastModified": old}, {"Key": recent, "LastModified": new}]},
+            {},  # 빈 페이지
+        ]
+        client = MagicMock()
+        client.get_paginator.return_value.paginate.return_value = pages
+        storage = S3ImageStorage(bucket="pilly-bucket", region="ap-northeast-2", default_expires_in=600, client=client)
+
+        assert storage.list_images(now - timedelta(hours=24)) == [a, b]
+        client.get_paginator.assert_called_once_with("list_objects_v2")
+        client.get_paginator.return_value.paginate.assert_called_once_with(
+            Bucket="pilly-bucket", Prefix="prescriptions/"
+        )
+
+    def test_naive_time_is_rejected(self) -> None:
+        storage = S3ImageStorage(
+            bucket="pilly-bucket", region="ap-northeast-2", default_expires_in=600, client=MagicMock()
+        )
+        with pytest.raises(ValueError):
+            storage.list_images(datetime(2026, 12, 18))

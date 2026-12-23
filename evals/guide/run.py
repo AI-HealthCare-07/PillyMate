@@ -18,7 +18,7 @@
   한 버전 폴더에는 한 방식만 쓴다 (variant.json에 적어 두고 섞이면 멈춘다).
 - --case-set full: cases.json(27건) 대신 cases_full.json(가상 처방 100건 전부 + 위험 사례 3건 + 직접 만든 영아 8건)으로 돌린다.
   27건은 111건에 그대로 들어 있어서, 27건으로 돌린 폴더를 복사해 full로 이어 돌릴 수 있다 (variant.json의 cases를 full로).
-- --few-shot: 시스템 프롬프트 뒤에 app/resources/guide/few_shot/의 좋은 답 예시를 붙인다 (서비스 가이드는 그대로).
+- --few-shot: 시스템 프롬프트 뒤에 app/resources/guide/few_shot/의 좋은 답 예시를 붙인다. 평가는 call_llm을 넘기므로 서비스 설정(GUIDE_FEW_SHOT_ENABLED)과 상관없이 이 옵션으로만 정한다.
   traces에는 실제로 보낸 시스템 프롬프트를 남긴다. 예시를 베꼈는지는 기록용 검사(checks.EXTRA_CHECKS)로 센다.
 - --mfds-cache 6th_train: 식약처 API를 끄고 evals/guide/mfds_cache/<이름>.json.gz(미리 받은 응답)만 본다.
   API 시간 초과로 실행마다 원문이 들어가고 빠지던 흔들림 없이 전후를 비교한다. 받기는 evals/guide/mfds_cache.py.

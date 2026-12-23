@@ -3,10 +3,12 @@ import { forwardRef } from 'react';
 const variants = {
   primary: 'bg-brand text-on-brand hover:bg-brand-hover active:bg-brand-active',
   secondary: 'bg-surface text-ink border border-edge/60 hover:bg-paper active:bg-sunk',
+  // 되돌릴 수 없는 일(연결 해제·기록 취소)을 확인하는 창의 버튼
+  danger: 'bg-danger text-white hover:bg-danger-hover active:bg-danger-hover',
   disabled: 'bg-sunk text-muted cursor-not-allowed',
 };
 
-/** Figma: Button/Primary · Secondary · Disabled — 높이 52, 가로 패딩 20, 모서리 12, 16px SemiBold */
+/** Figma: Button/Primary · Secondary · Disabled (+ 확인 창용 Danger) — 높이 52, 가로 패딩 20, 모서리 12, 16px SemiBold */
 export function Button({ variant = 'primary', className = '', disabled, children, ...props }) {
   const v = disabled ? 'disabled' : variant;
   // 화면에서 높이(h-*)를 넘기면 그 값을 써요. 기본은 52px.

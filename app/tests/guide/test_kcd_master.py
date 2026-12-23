@@ -5,7 +5,7 @@ import pytest
 from app.services import kcd_master
 from app.services.diagnosis_code_names import load_easy_names
 from app.services.guide.kdca_doc_map import load_map
-from app.services.kcd_master import KcdEntry, find_name, load_master
+from app.services.kcd_master import KcdEntry, find_name, load_master, normalize_code
 
 HEADER = "code,name_ko,complete,main_dx_ok,sex,age_min,age_max\n"
 # 9차 코드표에 없는 지금의 쉬운 병명·연결표 코드. Task 0(2026-12-11)에서 45개 모두 있음을 확인했다.
@@ -38,6 +38,24 @@ def test_row_becomes_entry(table):
     )
     j00 = table["J00"]
     assert (j00.complete, j00.main_dx_ok, j00.sex, j00.age_min, j00.age_max) == (True, True, None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        (" j06.9 ", "J069"),
+        ("J0５1", "J051"),  # 전각 숫자를 지우면 J01(부비동염)이 된다
+        ("Ｊ０５．１", "J051"),
+        ("ｊ069", "J069"),
+        ("", ""),
+    ],
+)
+def test_normalize_code(text, code):
+    assert normalize_code(text) == code
+
+
+def test_normalize_code_keeps_every_code_in_the_table():
+    assert [c for c in load_master() if normalize_code(c) != c] == []
 
 
 def test_exact_code_found(table):
@@ -90,7 +108,7 @@ def test_not_utf8_gives_empty_table(tmp_path):
 
 def test_real_file_has_current_easy_and_map_codes():
     table = load_master()
-    assert len(load_easy_names()) == 75  # 45 + 소아 다빈도 1묶음 30
+    assert len(load_easy_names()) == 103  # 45 + 소아 다빈도 1묶음 30 + 2묶음 26 + 허리 염좌·지루 피부염 2
     assert len(load_map()) >= 45  # 표를 못 읽어 빈 집합으로 통과하지 않게 (연결표는 검수 묶음마다 늘어난다)
     codes = set(load_easy_names()) | set(load_map())
     missing = {c for c in codes if find_name(c, table)[0] is None}

@@ -6,6 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,11 +16,20 @@ class Env(StrEnum):
     PROD = "prod"
 
 
+# 운영(ENV=prod)에서 쓰면 안 되는 SECRET_KEY. 예전 envs/example.*.env에 들어 있던 예시 값이다 (NFR-SEC-002)
+EXAMPLE_SECRET_KEYS = frozenset({"oz-codingschool-AI-health260127!@"})
+MIN_PROD_SECRET_KEY_LENGTH = 32
+DEFAULT_SECRET_KEY_PREFIX = "default-secret-key"
+
+
 class Config(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="allow")
+    # hide_input_in_errors: 설정 오류로 켜지지 않을 때 로그에 입력값(비밀번호·키)이 찍히지 않게 한다.
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="allow", hide_input_in_errors=True
+    )
 
     ENV: Env = Env.LOCAL
-    SECRET_KEY: str = f"default-secret-key{uuid.uuid4().hex}"
+    SECRET_KEY: str = f"{DEFAULT_SECRET_KEY_PREFIX}{uuid.uuid4().hex}"
     TIMEZONE: zoneinfo.ZoneInfo = field(default_factory=lambda: zoneinfo.ZoneInfo("Asia/Seoul"))
     TEMPLATE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent, "templates")
 
@@ -43,7 +53,7 @@ class Config(BaseSettings):
     # 이미지 저장소: "local"이면 S3 없이 로컬 폴더에 저장 (개발용), "s3"면 AWS S3 사용
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
     LOCAL_STORAGE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".local_storage")
-    AWS_REGION: str = "ap-northeast-2"
+    AWS_REGION: str = "ap-southeast-2"
     S3_BUCKET: str = ""
     S3_PRESIGNED_URL_EXPIRE_SECONDS: int = 600  # 명세 6번: presigned URL 10분 유효
     # 처방 원본 사진 자동 정리 간격(초) (services/prescription_image): 확정 뒤 삭제 실패 재시도 + 확정하지 않은 사진 7일 뒤 삭제.
@@ -56,6 +66,13 @@ class Config(BaseSettings):
     CLOVA_OCR_URL: str = ""
     CLOVA_OCR_SECRET: str = ""
     ANTHROPIC_API_KEY: str = ""
+    # 가이드·챗봇이 함께 쓰는 Claude 모델 (app/services/guide/llm_client.py). 기본은 Haiku.
+    # 확인한 모델은 claude-haiku-5-5·claude-sonnet-5-5뿐이다. Opus 5.5는 아직 안 된다(도구 강제 호출 거절·생각을 끌 수 없음).
+    # 바꾸면 가이드 평가(evals/guide)로 전후를 비교한다. 1회 호출 25초 제한은 그대로다.
+    LLM_MODEL: str = "claude-haiku-5-5"
+    # 가이드 LLM에 좋은 답 예시 2개(app/resources/guide/few_shot/ex*.json)를 시스템 프롬프트 뒤에 붙인다 (services/guide/few_shot).
+    # 111건 평가 위반 0개 비율 86% → 95% (docs/experiments/few-shot_6차·111건_재평가_및_약사확인이유_양식_2026-12-17.md). 끄려면 .env에 false
+    GUIDE_FEW_SHOT_ENABLED: bool = True
     # 챗봇 RAG (app/services/chat/rag.py): 지금 처방 관련 공공 원문에서 문단을 찾아 LLM에 함께 준다. 끄려면 .env에 false
     CHAT_RAG_ENABLED: bool = True
     # 챗봇 문단 찾는 방법 (rag.retrieve): bm25(글자 비교, 기본) / vector(뜻 비교) / hybrid(둘을 RRF로 합침).
@@ -85,10 +102,13 @@ class Config(BaseSettings):
     MFDS_PERMIT_URL: str = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08"
     # DUR: 연령금기·효능군중복·병용금기 (2차)
     MFDS_DUR_URL: str = "https://apis.data.go.kr/1471000/DURPrdlstInfoService03"
-    # 식약처 DUR 병용금기 표 (app/services/guide/dur_combination.py, scripts/build_dur_combination.py로 만든다).
-    # 기본 꺼짐. 켜는 기준(라이선스·문구 원문 대조·약품 식별·회귀 확인 등)은 팀이 정한 뒤 켠다
-    # (docs/troubleshooting.md '남아 있는 문제'의 #173 항목). 켜도 표가 없거나 깨지면 기존 판단만 쓴다.
+    # 가이드의 식약처 DUR 병용금기 확인 (app/services/guide/dur_combination.py).
+    # 기본 꺼짐. 켜는 기준(문구 원문 대조·약품 식별·회귀 확인 등)은 팀이 정한 뒤 켠다
+    # (docs/troubleshooting.md '남아 있는 문제'의 #173 항목).
+    # 출처: api(기본) = 식약처 DUR 품목정보 API(이용허락범위 제한 없음, MFDS_API_KEY) / table = 로컬 CSV 표
+    # (공공누리 제2유형·상업적 이용금지라 Git·이미지에 넣지 않음). 켜도 API가 실패하거나 표가 없·깨지면 기존 판단만 쓴다.
     DUR_COMBINATION_ENABLED: bool = False
+    DUR_COMBINATION_SOURCE: str = "api"
     DUR_COMBINATION_PATH: str = os.path.join(Path(__file__).resolve().parent.parent, "data", "dur_combination.json.gz")
     # 의약품개요정보(e약은요): 일반의약품 쉬운 말 설명. 활용신청한 키가 MFDS_API_KEY와 다르면 여기에 (Decoding 키)
     DATA_GO_KR_KEY: str = ""
@@ -136,7 +156,7 @@ class Config(BaseSettings):
     # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
     # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
-    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12b"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12c"
 
     # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.
@@ -151,3 +171,21 @@ class Config(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @model_validator(mode="after")
+    def _check_prod_secret_key(self) -> "Config":
+        """운영에서는 SECRET_KEY가 비었거나, 짧거나, 예시 값이거나, 기본값(프로세스마다 바뀌는 무작위 값)이면 켜지지 않는다.
+        기본값은 worker마다 달라 로그인 토큰이 다른 worker에서 풀리지 않는다. 로컬·개발은 검사하지 않는다."""
+        if self.ENV != Env.PROD:
+            return self
+        key = self.SECRET_KEY
+        if (
+            len(key) < MIN_PROD_SECRET_KEY_LENGTH
+            or key in EXAMPLE_SECRET_KEYS
+            or key.startswith(DEFAULT_SECRET_KEY_PREFIX)
+        ):
+            raise ValueError(
+                f"ENV=prod에서는 SECRET_KEY에 {MIN_PROD_SECRET_KEY_LENGTH}자 이상 무작위 값을 넣어야 해요 "
+                '(python -c "import secrets; print(secrets.token_urlsafe(48))")'
+            )
+        return self

@@ -1,13 +1,19 @@
+import re
 import uuid
 from typing import Protocol
 
-# 명세서 5번: jpg·png만 허용
+# 명세서 5번: jpg·png만 저장 (PDF는 서비스에서 JPG로 바꿔 넘김)
 ALLOWED_CONTENT_TYPES: dict[str, str] = {
     "image/jpeg": "jpg",
     "image/png": "png",
 }
 
 KEY_PREFIX = "prescriptions"
+
+# build_image_key가 만드는 키: prescriptions/{child_id}/{uuid hex}.{jpg|png}. 고아 사진 정리는 이 모양의 키만 본다
+IMAGE_KEY_PATTERN = re.compile(
+    rf"{KEY_PREFIX}/\d+/[0-9a-f]{{32}}\.(?:{'|'.join(sorted(set(ALLOWED_CONTENT_TYPES.values())))})"
+)
 
 
 def build_image_key(child_id: int, content_type: str) -> str:

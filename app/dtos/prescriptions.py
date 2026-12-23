@@ -10,10 +10,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.dtos.base import BaseSerializerModel
 from app.dtos.diagnosis_codes import DiagnosisCodeResponse
+from app.dtos.prescription_registration import MedicationEfficacy
 from app.models.medications import DosageForm, Route
 from app.models.prescriptions import PrescriptionStatus, SourceType
 
@@ -54,12 +55,38 @@ class PrescriptionConfirmRequest(BaseModel):
     prescription_date: date | None = None
     hospital_name: Annotated[str | None, Field(None, max_length=100)]
     diagnosis_user_input: Annotated[str | None, Field(None, max_length=200)]
+    diagnosis_codes_checked: bool | None = Field(
+        None,
+        description="보호자가 S-04에서 처방전 질병분류기호(diagnosis_codes)가 이번 처방과 맞는지 고른 답. "
+        "true(맞아요)일 때만 가이드(질환군·위험 신호·질병관리청 원문)와 챗봇 근거 검색이 기호를 쓴다. "
+        "기호가 있는 처방은 true나 false 중 하나를 꼭 보내야 하고, 비우면 422. 기호가 없는 처방은 비워도 되고 false로 저장한다.",
+    )
     symptom_notes: str | None = None
+    symptoms: list[str] | None = Field(
+        None,
+        description="증상 버튼 값 목록. 비우면(null) 등록 때 값을 그대로 두고, []이면 지운다. 버튼에 없는 값은 버린다.",
+    )
     medications: list[MedicationConfirmItem] = Field(default_factory=list)
 
 
+class DiagnosisUpdateRequest(BaseModel):
+    """가이드를 만든 뒤 병명·증상 고치기 (주보호자). 약·복용 일정·알림은 바꾸지 않는다.
+
+    diagnosis_user_input: 꼭 보낸다. null·빈칸·'모름'·'잘 모르겠어요'면 병명 모름(NULL)으로 저장한다.
+      키가 없으면 400('필수 항목'), 모르는 키가 있으면 422 — 'diagnosis'처럼 잘못 쓴 요청이 기존 병명을 NULL로 지우지 않게.
+    diagnosis_codes_checked: 처방전 질병분류기호가 맞는지 다시 고른 답. 기호가 없는 처방은 무시하고, 비우면 지금 값을 그대로 둔다.
+    symptoms: 증상 버튼 값. 비우면(null) 지금 값을 그대로 두고, []이면 지운다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    diagnosis_user_input: Annotated[str | None, Field(max_length=200)]
+    diagnosis_codes_checked: bool | None = None
+    symptoms: list[str] | None = None
+
+
 class EfficacyResponse(BaseSerializerModel):
-    """약효 분류 (홈 '오늘 먹을 약' 배지). 확실하지 않으면 응답에서 null."""
+    """내부 허가정보 CSV로 찾은 약효 분류(services/prescriptions.efficacy_of). 응답에는 MedicationEfficacy로 바꿔 내보낸다."""
 
     label: str  # 예: 항생제
     source: str  # pharmacy_bag(약봉투 인쇄) | insurance_code(보험코드) | name_lookup(약 이름)
@@ -83,7 +110,11 @@ class MedicationResponse(BaseSerializerModel):
     is_user_edited: bool
     item_seq: str | None = None
     ingredient: str | None = None
-    efficacy: EfficacyResponse | None = None
+    # 6번 상세·돌보미 화면과 같은 값(찾는 순서: services/prescription_query.efficacies_of). 확실하지 않으면 null
+    efficacy: MedicationEfficacy | None = None
+    # 이 약을 먹이는 때 (아침·점심·저녁·자기 전). 복약 알림·복약 체크·투약의뢰서와 같은 규칙
+    # (medication_alarms.scheduled_slots)이고, 화면의 복약 달력·홈도 이 값을 그대로 쓴다. 정해진 때가 없는 약(필요시 등)은 [].
+    slots: list[str] = []
 
 
 class PrescriptionDetailResponse(BaseSerializerModel):
@@ -95,8 +126,10 @@ class PrescriptionDetailResponse(BaseSerializerModel):
     hospital_name: str | None
     diagnosis_extracted: str | None
     diagnosis_codes: list[DiagnosisCodeResponse]  # diagnosis_extracted의 코드마다 쉬운 병명·공식 병명
+    diagnosis_codes_checked: bool  # 보호자가 기호가 맞다고 확인했는지 (확정 요청 값)
     diagnosis_user_input: str | None
     symptom_notes: str | None
+    symptoms: list[str] = []  # 보호자가 고른 증상 버튼 값 (diagnosis_input.SYMPTOM_CHOICES 순서)
     image_url: str | None
     has_guide: bool
     created_at: datetime
@@ -108,3 +141,11 @@ class GuideResponse(BaseSerializerModel):
     prescription_id: int
     created_at: datetime
     guide_content: dict[str, Any]
+
+
+class DiagnosisUpdateResponse(BaseSerializerModel):
+    """병명·증상 고치기 응답. 가이드가 있었으면 새 병명으로 다시 만든 가이드(guide_content.status가 'fallback'이면
+    LLM이 실패해 기본 가이드로 저장된 것), 아직 가이드가 없으면 null."""
+
+    prescription: PrescriptionDetailResponse
+    guide: GuideResponse | None

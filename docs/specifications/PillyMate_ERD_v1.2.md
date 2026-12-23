@@ -1,5 +1,7 @@
 # PillyMate 1차 MVP ERD 설계서 v1.2
 
+작성: thgPwls98
+
 - **기준 문서:** `PillyMate_API_명세서_v1.0.md` (2026-11-24 제출본). 제출본 이후 추가된 API는 코드(`app/apis/v1/`) 기준
 - **기준 코드:** `main` `d867dbd` (PR #98로 dev를 합친 것, `dev` `0c4d605`와 코드 같음) — 모델 `app/models/`, 마이그레이션 `app/core/db/migrations/models/` 0~8번 (v1.2 변경은 5절)
 - **반영 코드:** OCR 모듈 `run_ocr()` (`feat/ocr` 브랜치 `7d495da`, 샘플 사진 30장 실측) — 변경 내용은 5절 참고
@@ -57,6 +59,7 @@ erDiagram
         date prescription_date "처방전 교부일 / 약봉투 조제일자, NULL"
         varchar(100) hospital_name "NULL"
         varchar(50) diagnosis_extracted "질병분류기호 쉼표 연결(참고용), NULL"
+        boolean diagnosis_codes_checked "보호자가 기호를 확인했는지, 기본 false"
         varchar(200) diagnosis_user_input "CHECK(확정/가이드완료 시 NOT NULL & 비공백)"
         text symptom_notes "NULL"
         varchar(512) image_storage_key "저장소 키(처방 확정 후 NULL)"
@@ -168,6 +171,7 @@ erDiagram
 | `prescription_date` | `DATE` | - | Y | 처방일. 처방전은 교부일, 약봉투는 처방일이 없어 **조제일자(약 받은 날)**를 OCR이 이 칸에 넣어 줌 (`ocr/ocr_result_formatter.py`). 복약 알림·복약 체크의 복용 시작일로도 씀. 둘 다 없으면 `NULL` |
 | `hospital_name` | `VARCHAR(100)` | - | Y | 병원명 |
 | `diagnosis_extracted` | `VARCHAR(50)` | - | Y | OCR 추출 질병분류기호 (참고용, 병명 대체 불가). 여러 개면 쉼표로 연결 (예: `J00,J209`). 약봉투는 항상 `NULL` |
+| `diagnosis_codes_checked` | `BOOLEAN` | `DEFAULT FALSE` | N | 보호자가 확인 화면에서 기호가 이번 처방과 맞다고('맞아요') 골랐는지. '달라요'면 `false`. `false`면 가이드·챗봇이 기호를 쓰지 않음 |
 | `diagnosis_user_input` | `VARCHAR(200)` | `CHECK` | Y | 보호자 입력 병명 (`CONFIRMED`, `GUIDE_DONE` 시 필수·비공백) |
 | `symptom_notes` | `TEXT` | - | Y | 증상·특이사항 |
 | `image_storage_key` | `VARCHAR(512)` | - | Y | 원본 사진 저장 키. 저장소는 `STORAGE_BACKEND`로 정함(`local` 기본 / `s3`). **처방 확정(7번) 직후** 사진을 지우고 `NULL`로 바꿈 (`app/services/prescription_image.py`) |
@@ -298,7 +302,7 @@ ALTER TABLE medication_alarm
 ## 4. 운영 및 삭제 정책 메모
 
 1. **연쇄 삭제 (`ON DELETE CASCADE`):** 보호자 또는 자녀 삭제 시 하위 처방전·약품·가이드·알림·복약 체크 기록이 DB에서 함께 삭제되고, 보호자 삭제 시 푸시 구독도 함께 삭제됩니다. v1.2 기준 회원 탈퇴(`DELETE /me`)·자녀 삭제(`DELETE /children/{id}`)·처방 삭제(`DELETE /prescriptions/{id}`)가 이 규칙을 씁니다. 단, S3에 남아 있는 원본 이미지는 DB CASCADE로 지워지지 않으므로 애플리케이션 레벨의 S3 삭제 로직을 반드시 병행해야 합니다.
-2. **원본 이미지 수명주기 (v1.2 갱신):** 처방 확정이 저장된 직후 사진을 지우고 `image_storage_key = NULL`로 바꿉니다 (v1.1의 "가이드 생성 시 삭제"에서 바뀜). 확정하지 않은 처방(`OCR_DONE`)은 올린 지 7일이 지나면 서버의 자동 정리 작업이 사진만 지웁니다. 처방·자녀 삭제 뒤 남은 사진(고아 사진)은 24시간마다 정리합니다. 지금 자동 정리는 로컬 저장소만 하고, S3는 배포 준비 때 정합니다 (`app/services/prescription_image.py`).
+2. **원본 이미지 수명주기 (v1.2 갱신):** 처방 확정이 저장된 직후 사진을 지우고 `image_storage_key = NULL`로 바꿉니다 (v1.1의 "가이드 생성 시 삭제"에서 바뀜). 확정하지 않은 처방(`OCR_DONE`)은 올린 지 7일이 지나면 서버의 자동 정리 작업이 사진만 지웁니다. 처방·자녀 삭제 뒤 남은 사진(고아 사진)은 24시간마다 정리합니다. 로컬 저장소와 S3 모두 정리하고, S3는 IAM에 `s3:ListBucket`(prefix `prescriptions/`) 권한이 필요합니다 (`app/services/prescription_image.py`).
 3. **Tortoise ORM / `aerich` 주의:** MySQL `ENUM` 대신 `VARCHAR` + `CHECK` 제약을 사용하여 추후 코드값 추가 시 마이그레이션 충돌을 최소화했습니다.
 4. **확정(`CONFIRMED`) 시 앱에서 검증할 항목:** DB CHECK로 걸 수 없는 "확정 시 필수" 규칙은 확정 API에서 검사합니다.
    - 모든 약품의 `route`, `dosage_form`이 `NULL`이 아님

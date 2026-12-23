@@ -2,7 +2,7 @@
 
 generator._allergy_hits 끝에서 add_label_hits를 부른다 (운영 규칙 → 같은 성분 → 허가정보 첨가제 → [여기]).
   - 같은 성분: 허가 품목 성분 이름(한글)과 알레르기 입력이 염 낱말을 뺀 뒤 같을 때만 (포함 아님 — 레보세티리진 ≠ 세티리진).
-  - 계열: 낱말표 CLASS_WORDS(보호자 입력 → 허가 문장에서 찾을 낱말, 약사 검토 대상)의 낱말과 과민·알레르기 낱말이 함께 든
+  - 계열: 낱말표 CLASS_WORDS(보호자 입력 → 허가 문장에서 찾을 낱말. 성분·상품 이름 입력은 식약처 허가 데이터의 ATC 계열로 읽음, ATC_CLASS)의 낱말과 과민·알레르기 낱말이 함께 든
     허가 금기·경고 항목이 있을 때만. '…와 병용 시' 조건 항목은 이 약 단독 금기가 아니라 쓰지 않는다.
     문장은 허가 원문 인용 + '먹이기 전에 확인'.
 service.generate_guide는 apply_allergy_cautions 뒤에 apply_label_followups를 부른다.
@@ -19,7 +19,7 @@ from typing import Any
 
 from app.services.guide import taboo_notice as tn
 
-CLASS_WORDS = {  # 입력 낱말 → 허가 문장에서 찾을 계열 낱말 (약사 검토 전 초안)
+CLASS_WORDS = {  # 입력 낱말 → 허가 문장에서 찾을 계열 낱말. 그 약 문장에 낱말이 있을 때만 건다 (계열만으로는 걸지 않음)
     "세팔로스포린": ("세팔로스포린", "세펨"),
     "세펨": ("세팔로스포린", "세펨"),
     "페니실린": ("페니실린",),
@@ -35,26 +35,64 @@ CLASS_WORDS = {  # 입력 낱말 → 허가 문장에서 찾을 계열 낱말 (�
     "아졸": ("아졸계",),
     "테트라사이클린": ("테트라사이클린",),
 }
+# 보호자가 줄여 적는 '세파'·'세파계'·'세파에'와 다른 표기 '세파로스포린' → 세팔로스포린. 뒤에 다른 글자가 이어지는
+# '세파클러'·'세파드록실'(성분)·'세파콜과립'(상품)은 여기서 계열로 읽지 않는다 (성분·상품은 ATC로 읽는다)
+CEPHA_SHORT = re.compile(
+    r"세파로스포린|세파\s*(?:계|류|약|항생|주사|알레르기|알러지)"
+    r"|세파(?:에게|에서|에는|에도|에|을|를|은|는|이|가|도|만|로|랑|하고|와)?(?![가-힣])"
+)
+# 성분 이름으로 적은 알레르기('이부프로펜', '부루펜')를 계열로 읽는 표: 식약처 허가 데이터(drug_permit.csv)의 ATC 코드 앞자리
+# → CLASS_WORDS 입력 낱말. 같은 데이터의 식약처 분류번호(CLASS_NO)는 비어 있고, 분류번호 618은 페니실린·세팔로스포린을
+# 한 묶음으로 두어 계열을 가를 수 없다. 앞자리가 긴 것부터 맞춘다
+ATC_CLASS: tuple[tuple[str, str], ...] = (
+    ("J01C", "페니실린"),  # 베타락탐계 페니실린 (아목시실린, 아목시실린·클라불란산)
+    ("J01DB", "세팔로스포린"),  # 1세대 세팔로스포린
+    ("J01DC", "세팔로스포린"),  # 2세대 (세파클러)
+    ("J01DD", "세팔로스포린"),  # 3세대 (세프디니르, 세픽심)
+    ("J01DE", "세팔로스포린"),  # 4세대
+    ("J01FA", "마크로라이드"),  # 클래리트로마이신, 아지트로마이신
+    ("J01MA", "퀴놀론"),  # 플루오로퀴놀론
+    ("J01E", "설파"),  # 설폰아미드·트리메토프림
+    ("J01AA", "테트라사이클린"),
+    ("N02BA", "아스피린"),  # 살리실산 해열진통제
+    ("B01AC06", "아스피린"),  # 아스피린 (항혈소판)
+    ("M01A", "소염진통제"),  # 비스테로이드 소염진통제 (이부프로펜, 덱시부프로펜)
+    ("M02AA", "소염진통제"),  # 바르는 비스테로이드 소염진통제
+)
+# M01A(비스테로이드 소염·항류마티스제)의 '기타'(M01AX)에 든 비-소염진통제. 소염진통제로 읽으면 글루코사민 알레르기에
+# 맥시부펜시럽 '소염진통제 … 알레르기' 금기가 걸린다 (#202 리뷰). 나부메톤(M01AX01)·니메술리드(M01AX17)는 소염진통제라 둔다
+ATC_NOT_CLASS = (
+    "M01AX05",  # 글루코사민
+    "M01AX21",  # 디아세레인
+    "M01AX25",  # 콘드로이틴
+    "M01AX26",  # 아보카도·대두 불검화물
+)
 ALLERGY_CTX = re.compile(r"과민|알레르기|알러지|쇽|쇼크|아나필락시스|두드러기")
 DZ = {
     "천식": r"천식",
     "간 질환": r"간\s*(?:질환|장애|기능\s*(?:장애|이상))|(?:중증의?|심한)\s*간(?=\s*[·,]|\s*질환|\s*장애)",
     "신장 질환": r"신\s*(?:장애|부전|기능\s*(?:장애|저하))|신장\s*(?:질환|장애)",
-    "경련": r"경련|뇌전증|간질(?!성)",  # 간질성 폐렴·방광염은 경련이 아님
+    "경련": r"경련|뇌전증|간질(?!성|환)",  # 간질성 폐렴·방광염, 간질환(간 질환)은 경련이 아님
     "심장 질환": r"심장\s*(?:질환|장애)|부정맥|심부전",
 }
 CLASS_CAUTION = "등록한 {a} 알레르기와 관련된 금기가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 # 검수 문서(사람이 허가 문서를 보고 쉬운 말로 옮긴 성분 공통 주의) 문장으로 확인한 경우. 원문 인용이 아니므로 출처를 다르게 적는다
 CLASS_CAUTION_REVIEWED = "등록한 {a} 알레르기와 관련된 금기가 이 약 성분 정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+# 금기가 아닌 주의(허가 '신중히 투여할 것', 검수 문서 '…이면 꼭 알려요')로 걸린 경우. '금기'라고 쓰지 않는다
+CLASS_CAUTION_CAREFUL = "등록한 {a} 알레르기와 관련된 주의가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
+CLASS_CAUTION_REVIEWED_CAREFUL = "등록한 {a} 알레르기와 관련된 주의가 이 약 성분 정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 REVIEWED_WHY = "성분 정보에 금기로 적혀 있어요"  # 약사 확인 이유 (검수 문서로 확인한 경우)
 DZ_REVIEWED_WHY = "성분 정보에 주의 문장이 있어요"  # 기저질환이 검수 문서 문장에 걸린 경우
 REVIEWED_TABOO = re.compile(r"먹이지\s*않|쓰지\s*않|사용하지\s*않|투여하지\s*말|금기")
+# 검수 문서의 '먹이기 전에 알려 달라'는 주의 문장 (허가 '신중히 투여할 것'을 옮긴 것). 금기는 아니지만 약사 확인을 켠다
+REVIEWED_CAREFUL = re.compile(r"꼭\s*알려|알려\s*주세요|상의해|먹이기\s*전에\s*(?:꼭\s*)?확인")
+REVIEWED_CAREFUL_WHY = "성분 정보에 주의 문장이 있어요"
 DZ_TAIL = "{src}: “{q}” — 아이의 {dz}이 이 경우에 해당하는지 먹이기 전에 약사에게 확인해 주세요."
 PATIENT = re.compile(r"환자|있으면|있었거나|있는\s*경우|병력|사람")
 SALT = ("염산염", "말레산염", "황산염", "수화물", "나트륨", "칼륨", "악세틸", "무수물")
 # code_name_mismatch는 보험코드 품목과 이름 품목의 성분이 같을 때만 성분이 나온다
 SAME_INGREDIENT_HOWS = ("seq", "code", "code_name_mismatch", "name", "name_strength_unknown", "bracket")
-HEAD_RE = re.compile(r"^\s*다음[^:]*말\s*것\.?\s*:\s*")
+HEAD_RE = re.compile(r"^\s*다음[^:]*(?:말|투여할|복용할|사용할|상의할)\s*것\.?\s*:\s*")  # 단락 머리말 (인용에서 뺀다)
 MAX_CAUTIONS = 4
 
 
@@ -77,12 +115,112 @@ def cut(q: str, n: int = 120) -> str:
 
 
 def class_words(entry: str) -> tuple[str, ...]:
+    """보호자가 계열 이름('세팔로스포린')으로 적은 입력의 계열 낱말. '확인 못 함' 안내는 이 입력에만 붙인다."""
     e = re.sub(r"\s+", "", entry or "")
     out: list[str] = []
     for k, ws in CLASS_WORDS.items():
         if k in e:
             out += ws
+    if CEPHA_SHORT.search(entry or ""):  # 띄어쓰기를 지우기 전 글에서 본다 ('세파 먹으면'이 '세파먹…'이 되지 않게)
+        out += CLASS_WORDS["세팔로스포린"]
     return tuple(dict.fromkeys(out))
+
+
+def all_class_words(entry: str) -> tuple[str, ...]:
+    """계열 이름 입력의 낱말 + 성분·상품 이름 입력을 ATC 계열로 읽은 낱말 ('이부프로펜' → 소염진통제 낱말)."""
+    out = list(class_words(entry))
+    for k in atc_classes(entry):
+        out += CLASS_WORDS[k]
+    return tuple(dict.fromkeys(out))
+
+
+@lru_cache(maxsize=1024)
+def atc_classes(entry: str) -> tuple[str, ...]:
+    """알레르기 입력에 든 성분(성분 이름 또는 상품 이름)의 ATC 계열 → CLASS_WORDS 키. 허가 데이터로 확인한 것만.
+    약·카드마다 여러 번 부르고, 성분 이름 2천여 개를 훑으므로 입력별로 기억한다."""
+    by_ing = _atc_class_by_ingredient()
+    out: list[str] = []
+    for ing in _entry_ingredients(entry):
+        out += by_ing.get(ing, ())
+    return tuple(dict.fromkeys(out))
+
+
+def _entry_ingredients(entry: str) -> list[str]:
+    """입력 조각마다: 허가 성분 이름이 들어 있으면 그 이름(긴 것부터, '덱시부프로펜'이 '이부프로펜'을 덮음),
+    없으면 상품 이름으로 허가 품목을 찾아 그 성분 ('부루펜' → 이부프로펜). 못 찾으면 빈 목록 (짐작하지 않음)."""
+    from app.services.guide import drug_reference as dr
+
+    permit = dr._default_index().permit
+    if permit is None:
+        return []
+    names = _ingredient_names_longest_first()
+    out: list[str] = []
+    for piece in re.split(r"[\s,·/]+|및", entry or ""):
+        rest = _bare(piece)
+        if len(rest) < 2:
+            continue
+        found = []
+        for n in names:
+            if n in rest:
+                found.append(n)
+                rest = rest.replace(n, " ")
+        if not found:
+            ing, _, how = permit.lookup({"name": piece})
+            found = sorted(ing) if ing and how != "none" else []
+        out += found
+    return list(dict.fromkeys(out))
+
+
+@lru_cache(maxsize=1)
+def _ingredient_names_longest_first() -> tuple[str, ...]:
+    """단일 성분 품목의 성분 이름 전체 (계열이 없는 것도). 계열 있는 이름만 모으면 '이부프로펜피코놀'처럼 계열이 없는
+    긴 이름이 빠져 안에 든 '이부프로펜'으로 읽혔다 (#202 리뷰)."""
+    from app.services.guide import drug_reference as dr
+
+    permit = dr._default_index().permit
+    if permit is None:
+        return ()
+    names = {
+        next(iter(it.ingredients))
+        for items in permit.by_ingredients.values()
+        for it in items
+        if len(it.ingredients) == 1
+    }
+    return tuple(sorted((n for n in names if len(n) >= 3), key=len, reverse=True))
+
+
+@lru_cache(maxsize=1)
+def _atc_class_by_ingredient() -> dict[str, tuple[str, ...]]:
+    """허가 성분 이름 → ATC 계열. 단일 성분 품목만 보고, ATC가 있는 품목의 절반 넘게 같은 계열일 때만 넣는다
+    (이부프로펜피코놀처럼 다른 ATC가 대부분인 성분은 소염진통제로 보지 않는다)."""
+    import csv
+    from collections import Counter, defaultdict
+
+    from app.services.drug_lookup import DRUG_DATA_PATH
+    from app.services.guide import drug_reference as dr
+
+    permit = dr._default_index().permit
+    if permit is None or not DRUG_DATA_PATH.exists():
+        return {}
+    with DRUG_DATA_PATH.open(encoding="utf-8-sig") as f:
+        atc = {r["ITEM_SEQ"]: (r.get("ATC_CODE") or "").strip() for r in csv.DictReader(f)}
+    total: Counter[str] = Counter()
+    hits: dict[str, Counter[str]] = defaultdict(Counter)
+    for items in permit.by_ingredients.values():
+        for it in items:
+            code = atc.get(it.item_seq, "")
+            if len(it.ingredients) != 1 or not code:
+                continue
+            (ing,) = it.ingredients
+            total[ing] += 1
+            k = (
+                None
+                if code.startswith(ATC_NOT_CLASS)
+                else next((k for pre, k in sorted(ATC_CLASS, key=lambda x: -len(x[0])) if code.startswith(pre)), None)
+            )
+            if k:
+                hits[ing][k] += 1
+    return {ing: tuple(k for k, n in c.items() if n * 2 > total[ing]) for ing, c in hits.items() if c}
 
 
 def label_items(m: dict[str, Any]) -> list[dict[str, Any]]:
@@ -140,6 +278,12 @@ def _label_items(med_key: tuple[tuple[str, str], ...]) -> tuple[dict[str, Any], 
                         "source": f"허가 원문 {seq}",
                     }
                 )
+            # 신중 투여 단락 ('페니실린계 항생물질에 과민반응의 병력이 있는 환자'): 금기가 아니라 주의로 건다
+            careful = secs.get("careful") or ""
+            for it in tn.split_items(careful) if careful else []:
+                if it["text"].rstrip().endswith(":"):  # '다음 환자에는 신중히 투여할 것.:' 머리말만 있는 줄
+                    continue
+                items.append({"text": it["text"], "kind": "주의", "source": f"허가 원문 {seq}"})
             for fld in ("warning", "general"):
                 for s in re.split(r"(?<=[.다])\s+", secs.get(fld) or ""):
                     if s.strip():
@@ -174,7 +318,7 @@ def related(entry: str, m: dict[str, Any]) -> bool:
     from app.services.guide.allergy_label_rules import categories_of
     from app.services.guide.merge import allergy_ingredients
 
-    if allergy_ingredients(entry) or class_words(entry) or categories_of(entry) or same_ingredient_hit(entry, m):
+    if allergy_ingredients(entry) or all_class_words(entry) or categories_of(entry) or same_ingredient_hit(entry, m):
         return True
     w = _bare(entry)
     return any(w and w in _bare(it["text"]) for it in label_items(m))
@@ -187,7 +331,7 @@ def class_hit(entry: str, m: dict[str, Any]) -> dict[str, Any] | None:
     '허가 문장을 확인하지 못했어요'가 나오는데, 같은 카드 주의에는 검수 문서의 '세팔로스포린계 … 먹이지 않아요'가 들어가
     서로 모순됐다. 검수 문서는 성분 공통 주의(cautions)만 쓰고(제품별 주의는 같은 제품일 때만, label_items), 금기 문장만 잡는다.
     """
-    ws = class_words(entry)
+    ws = all_class_words(entry)
     if not ws:
         return None
     for it in label_items(m):
@@ -196,10 +340,12 @@ def class_hit(entry: str, m: dict[str, Any]) -> dict[str, Any] | None:
             continue
         src = str(it.get("source", ""))
         reviewed = src.startswith("검수 문서")
-        if not (src.startswith("허가 원문") or (reviewed and REVIEWED_TABOO.search(t))):
+        if not (src.startswith("허가 원문") or (reviewed and (REVIEWED_TABOO.search(t) or REVIEWED_CAREFUL.search(t)))):
             continue
         if any(w in t for w in ws) and ALLERGY_CTX.search(t) and "병용" not in re.sub(r"\s+", "", t):
-            return {**it, "kind": "금기"} if reviewed else it
+            if reviewed:  # 세파클러 '페니실린 알레르기나 … 꼭 알려요'는 금기가 아니라 주의 (소아 6차 안전 변형 S4)
+                return {**it, "kind": "금기" if REVIEWED_TABOO.search(t) else "주의"}
+            return it
     return None
 
 
@@ -328,11 +474,19 @@ def _class_rule(a: str, it: dict[str, Any], allergies: list[str], m: dict[str, A
 
     # 같은 문장에 걸리는 다른 계열 입력도 함께 ('세팔로스포린, 베타락탐' → 베타락탐만 '확인 못 함'으로 남던 것)
     same = [b for b in allergies if b == a or (class_hit(b, m) or {}).get("text") == it["text"]]
-    quote = cut(tn.SECTION_HEAD.sub("", HEAD_RE.sub("", it["text"])))
+    # 따옴표 뒤에 마침표가 오므로 인용 끝 마침표는 뺀다 ('…꼭 알려요.”.' → '…꼭 알려요”.')
+    quote = cut(tn.SECTION_HEAD.sub("", HEAD_RE.sub("", it["text"]))).rstrip(".")
     reviewed = str(it.get("source", "")).startswith("검수 문서")
-    sent = (CLASS_CAUTION_REVIEWED if reviewed else CLASS_CAUTION).format(a=", ".join(same), quote=quote)
+    taboo = it["kind"] == "금기"
+    template = {
+        (True, True): CLASS_CAUTION_REVIEWED,
+        (True, False): CLASS_CAUTION_REVIEWED_CAREFUL,
+        (False, True): CLASS_CAUTION,
+        (False, False): CLASS_CAUTION_CAREFUL,
+    }[(reviewed, taboo)]
+    sent = template.format(a=", ".join(same), quote=quote)
     if reviewed:
-        why = REVIEWED_WHY
+        why = REVIEWED_WHY if taboo else REVIEWED_CAREFUL_WHY
     else:
         why = gen.LABEL_WHY if it["kind"] == "금기" else "식약처 허가정보에 주의로 적혀 있어요"
     return same, gen.AllergyRule((), frozenset(), (), why, _esc(sent))

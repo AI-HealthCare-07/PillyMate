@@ -83,6 +83,36 @@ def test_code_matches_name_by_product():
     assert code_matches_name("641805291", "광동클래리트로마이신건조시럽125mg")
 
 
+BUP20, BUP10, TACHION100, TACHION50 = "642000001", "642000002", "642000003", "642000004"
+STRENGTH_INDEX = PermitIngredientIndex(
+    [
+        PermitItem("20", "비유피-4정20밀리그램(프로피베린염산염)", frozenset({"프로피베린"}), (BUP20,)),
+        PermitItem("21", "비유피-4정10밀리그램(프로피베린염산염)", frozenset({"프로피베린"}), (BUP10,)),
+        PermitItem("22", "타치온정100밀리그램(글루타티온(환원형))", frozenset({"글루타티온"}), (TACHION100,)),
+        PermitItem("23", "타치온정50밀리그램(글루타티온(환원형))", frozenset({"글루타티온"}), (TACHION50,)),
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "same"),
+    [
+        (BUP20, "비유피-4정20밀리그램", True),
+        (BUP10, "비유피-4정20밀리그램", False),  # 상표의 4를 함량으로 읽으면 같은 제품이 된다
+        (BUP10, "비유피-4정10밀리그램", True),
+        (BUP20, "비유피-4정", True),  # 함량이 없으면 비교하지 않는다
+        (BUP10, "비유피-4정", True),
+        (TACHION100, "타치온정50", False),  # 단위 없는 함량은 이름 찾기에서 걸러져 다른 함량과 같아지지 않는다
+        (TACHION100, "타치온정50밀리그램", False),
+        (TACHION50, "타치온정50밀리그램", True),
+        (TACHION50, "타치온정", True),
+    ],
+)
+def test_strength_in_name_is_not_brand_number(code, name, same):
+    with patch.object(permit, "default_permit_index", return_value=STRENGTH_INDEX):
+        assert code_matches_name(code, name) is same
+
+
 def test_right_fix_keeps_code_only_for_name_that_matches_it():
     assert insurance_code_for_lookup(med("토브렉스0.3%점안액")) == TOBREX
     # 처음 인식한 이름(오타)은 같은 줄이어도 이름으로 약을 확인할 수 없어서 코드를 쓰지 않는다

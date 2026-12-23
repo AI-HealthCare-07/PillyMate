@@ -22,7 +22,7 @@ const dateTime = (iso) =>
  * 아이 편집 화면의 '동의 관리' — 주보호자(OWNER)에게만 보여요.
  * - 만 14세 미만 아이: 법정대리인 확인 — 가입 이메일로 받은 인증번호 입력(시행령 제17조의2)
  * - 만 14세 이상 아이: 아이 본인 동의 받기(1회용 링크. 문자는 보내지 않아요 — 복사해서 전하거나 이 기기에서 바로 열어요)
- * - 건강정보(민감정보) 동의 철회(제37조) — 철회하면 서버가 처방·가이드·복약 기록·투약의뢰서·알레르기·특이사항을 바로 지워요
+ * - 건강정보(민감정보) 동의 철회(제37조) — 철회하면 서버가 처방·가이드·복약 기록·직접 남긴 건강기록·집에서 쓰는 약·투약의뢰서·알레르기·특이사항을 바로 지워요
  * - 철회한 뒤 다시 동의
  * onChanged()는 아이 목록(동의 상태)을 다시 받고, onHealthWithdrawn()은 화면에 남은 기록을 비워요.
  * 철회하면 편집 폼이 지워진 알레르기·특이사항으로 다시 그려져서, 안내 문구(notice)는 부모가 들고 있어요.
@@ -37,9 +37,11 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
   if (child.role !== 'OWNER' || !state) return null;
 
   const needsChild = state.child_consent_required && !state.child_agreed;
-  const confirmed = async () => {
+  const confirmed = async (next) => {
     await onChanged();
-    setNotice('법정대리인 확인을 마쳤어요. 이제 처방을 올릴 수 있어요.');
+    setNotice(next?.health_agreed === false
+      ? '법정대리인 확인을 마쳤어요. 건강정보 처리에도 동의해야 처방을 올릴 수 있어요.'
+      : '법정대리인 확인을 마쳤어요. 이제 처방을 올릴 수 있어요.');
   };
   const withdraw = async () => {
     setBusy(true);
@@ -48,7 +50,7 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
       await withdrawHealthConsent(child.id);
       onHealthWithdrawn();
       await onChanged();
-      setNotice('건강정보 동의를 철회했어요. 처방·복약 가이드·복약 기록·투약의뢰서·알레르기·특이사항을 지웠어요.');
+      setNotice('건강정보 동의를 철회했어요. 처방·복약 가이드·복약 기록·직접 남긴 건강기록·집에서 쓰는 약·투약의뢰서·알레르기·특이사항을 지웠어요.');
     } catch (e) {
       setError(e.message);
     } finally {
@@ -90,7 +92,7 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
       {state.guardian_confirm_required && (
         <>
           <p className="rounded-lg bg-mark-soft px-3.5 py-3 text-14 text-mark-ink">
-            {state.can_register_prescription ? '지금은 처방을 올릴 수 있지만, 법정대리인 확인을 해 두세요.' : <b>확인 전에는 새 처방을 올릴 수 없어요.</b>}
+            <b>확인 전에는 새 처방을 올릴 수 없어요.</b>
           </p>
           <GuardianCodeForm child={child} onConfirmed={confirmed} />
         </>
@@ -127,7 +129,7 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
       <AlertDialog
         open={withdrawAsk}
         title="건강정보 동의를 철회할까요?"
-        description={`철회하면 ${child.name}의 처방·복약 가이드·복약 기록·복약 알림·투약의뢰서·처방전 사진·알레르기·특이사항을 바로 지우고 되돌릴 수 없어요. 이름·생년월일 같은 아이 정보는 남고, 다시 동의하기 전까지 처방을 올릴 수 없어요.`}
+        description={`철회하면 ${child.name}의 처방·복약 가이드·복약 기록·복약 알림·직접 남긴 건강기록·집에서 쓰는 약·투약의뢰서·처방전 사진·알레르기·특이사항을 바로 지우고 되돌릴 수 없어요. 이름·생년월일 같은 아이 정보는 남고, 다시 동의하기 전까지 처방을 올리거나 건강기록·집에서 쓰는 약을 남길 수 없어요.`}
       >
         <div className="flex flex-col gap-2">
           <button

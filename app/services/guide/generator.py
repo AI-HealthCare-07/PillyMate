@@ -2,7 +2,7 @@
 
 역할 분리 원칙
 - LLM이 쓰는 것: 요약, 약별 설명(목적·먹이는 법·주의·부작용·보관), 생활 템플릿 문장 고르기 + 한 줄 보충
-- 코드가 채우는 것: 용량·횟수·일수, 위험 신호, 나이별 주의, 약 계열 팁, 오늘 체크리스트, 면책 문구, 출처
+- 코드가 채우는 것: 용량·횟수·일수, 위험 신호, 나이별 주의, 약 계열 팁, 면책 문구, 출처
 → 숫자와 안전 문구는 LLM이 바꿀 수 없다 (NFR-SAFE-001·002).
 
 v0.1 → v0.2 (1순위 안전 수정, 2026-11-19)
@@ -49,6 +49,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
+from app.services.guide.allergy_entry_split import split_joined
 from app.services.guide.allergy_label_rules import (
     LabelHit,
     PermitFacts,
@@ -57,10 +58,12 @@ from app.services.guide.allergy_label_rules import (
     facts_fully_known,
 )
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
+from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
-from app.services.guide.kdca_home_care import kdca_home_care_template
-from app.services.guide.merge import allergy_ingredients, interval_hours, interval_range_text
+from app.services.guide.kdca_doc_map import SYMPTOM_DOCS
+from app.services.guide.kdca_home_care import fallback_template, kdca_home_care_template, kdca_symptom_template
+from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
 
@@ -81,14 +84,14 @@ def age_months_on(birth: dt.date, on: dt.date) -> int:
 
 
 def allergy_list(value: Any) -> list[str]:
-    """알레르기를 목록으로. DB(CHILD.allergies)는 "계란, 우유" 같은 글자 하나라서 쉼표 등으로 나눈다.
+    """알레르기를 목록으로. DB(CHILD.allergies)는 "계란, 우유" 같은 글자 하나라서 쉼표와 이음말('우유랑 계란')로 나눈다.
 
     글자를 그대로 목록처럼 다루면 "계란"이 "계", "란"으로 쪼개진다.
     """
     if not value:
         return []
     if isinstance(value, str):
-        parts = re.split(r"[,，、/·;\n]+", value)
+        parts = [q for p in re.split(r"[,，、/·;\n]+", value) for q in split_joined(p.strip())]
     else:
         parts = [str(v) for v in value]
     return [p.strip() for p in parts if p and p.strip()]
@@ -128,7 +131,51 @@ CONDITION_WORDS = {
     "rhinitis": ("알레르기비염", "알레르기성비염"),  # 알레르기비염만. '비염'만 있으면 OTHER_RHINITIS
     "caries": ("충치",),
     "root_canal": ("신경치료", "근관치료"),
+    "atopic": ("아토피",),
 }
+# '귀'는 한 글자라 '귀'가 든 다른 말도 잡는다. 낱말을 맞추기 전에 아래 말을 지운다 (1묶음 검수표 '남은 일').
+# 상병마스터 공식 병명에서 '귀'가 든 말을 모두 보고 정했다: 귀(ear)가 아닌 말(사마귀·기저귀·귀두·재귀열·회귀성·잎사귀)과
+# 귀 병이지만 중이염이 아닌 말(귀지·귀밑샘·귀먹음·귀인두관·귀경화증·귀독성·귀뚫기·귀구더기증).
+# 띄어쓰기를 지우기 전 글에서 지운다: 지운 뒤면 '현재 귀 통증'·'귀 두쪽'이 '재귀'·'귀두'가 된다 (최종 diff 검토)
+EAR_LOOKALIKE_WORDS = (
+    "사마귀",
+    "기저귀",
+    "귀지",
+    "귀두",
+    "재귀열",
+    "회귀성",
+    "잎사귀",
+    "입사귀",  # 상병마스터 표기 ('입사귀와 줄기')
+    "귀밑샘",
+    "귀먹음",
+    "귀인두관",
+    "귀경화",
+    "귀독성",
+    "귀뚫기",
+    "귀구더기",
+    "방귀",  # 병명 칸에 보호자가 적는 말 ('과민대장증후군, 방귀'). 상병마스터 병명이 아니다 (#231 리뷰)
+    "귀찮",
+    "귀국",
+    "귀엽",
+    "귀여",
+    "귀신",
+    # '귀가 아파요'는 남겨야 하므로 집에 돌아간다는 뜻이 분명할 때만 지운다. '귀가 후'는 아래 EAR_HOME_AFTER
+    "귀가해",
+    "귀가했",
+    "귀가한",
+    "귀가하",
+)
+# '귀가 후 열이 나요'의 '귀가 후'만 지운다. 뒤에 한글이 이어지는 '귀가 후끈거려요'·'귀가 후벼 파듯'은 귀 증상이다 (#240 리뷰)
+EAR_HOME_AFTER = re.compile(r"귀가 ?후(?:에|부터)?(?![가-힣])")
+
+
+def drop_ear_lookalikes(text: str) -> str:
+    """'사마귀'·'귀찮아요'·'귀가 후' 같은 말을 '|'로 지운 글 (띄어쓰기를 지우기 전에 쓴다)."""
+    for w in EAR_LOOKALIKE_WORDS:
+        text = text.replace(w, "|")
+    return EAR_HOME_AFTER.sub("|", text)
+
+
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
@@ -137,17 +184,32 @@ CONDITION_CODES = {
     # 치과 치료 후: 신경치료 문장(only_for root_canal)은 K04나 '신경치료'를 적었을 때만. K02만 있으면 caries라 빠진다 (#165 리뷰)
     "caries": ("K02",),
     "root_canal": ("K04",),
+    "atopic": ("L20",),
 }
 # 알레르기인지 모르는 비염('비염'·'만성 비염'만 입력, '급성 비염'). 알레르기 전용 문장(only_for rhinitis·asthma)은 쓰지 않고
 # 공통 문장만 쓴다. 급성 비염은 감기인 경우가 많다 (PR #72 리뷰). '부비동염'에는 '비염'이 들어 있지 않다.
 OTHER_RHINITIS = "rhinitis_other"
+# 아토피인지 모르는 피부염(기저귀·접촉성·지루 피부염·습진·두드러기). 아토피 전용 문장(only_for atopic)은 쓰지 않는다
+OTHER_DERMATITIS = "dermatitis_other"
+DERMATITIS_WORDS = ("피부염", "습진", "두드러기")
+DERMATITIS_OTHER_CODES = ("L21", "L22", "L23", "L24", "L25", "L30", "L50")  # L21 지루 피부염은 템플릿 대신 6880
+CONDITION_FAMILIES = (
+    {"otitis", "sinusitis"},
+    {"asthma", "rhinitis", OTHER_RHINITIS},
+    {"caries", "root_canal"},
+    {"atopic", OTHER_DERMATITIS},
+)
 
 
 def conditions_of(prescription: dict) -> set[str]:
-    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal).
-    모르면 빈 집합."""
-    text = (prescription.get("diagnosis_user_input") or "").replace(" ", "")
+    """처방의 병명·질병분류기호로 알 수 있는 세부 병 (otitis·sinusitis·asthma·rhinitis·rhinitis_other·caries·root_canal·
+    atopic·dermatitis_other). 모르면 빈 집합."""
+    from app.services.guide.kdca_home_care import affirmed_fragments
+
+    raw = prescription.get("diagnosis_user_input") or ""
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
+    raw = drop_ear_lookalikes(raw)  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
+    text = "|".join(drop_other_disease_words(frag) for frag in affirmed_fragments(raw))
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
@@ -155,6 +217,10 @@ def conditions_of(prescription: dict) -> set[str]:
         out.discard("rhinitis")  # 보호자가 '급성 비염'이라고 적었으면 OCR 기호(J30)보다 그 말을 따른다
     if "비염" in text and "rhinitis" not in out:
         out.add(OTHER_RHINITIS)
+    if "atopic" not in out and (
+        any(w in text for w in DERMATITIS_WORDS) or any(c.startswith(DERMATITIS_OTHER_CODES) for c in codes)
+    ):
+        out.add(OTHER_DERMATITIS)
     return out
 
 
@@ -162,7 +228,11 @@ def for_conditions(item: dict, conditions: set[str]) -> bool:
     only = item.get("only_for")
     if not only or not conditions:
         return True
-    return bool(conditions & ({only} if isinstance(only, str) else set(only)))
+    allowed = {only} if isinstance(only, str) else set(only)
+    # 다른 갈래 조건 하나로 전용 문장이 빠지지 않도록 같은 갈래의 병을 모르면 문장을 남긴다.
+    if not any(family & allowed and family & conditions for family in CONDITION_FAMILIES):
+        return True
+    return bool(conditions & allowed)
 
 
 def narrow_template(tpl: dict, conditions: set[str]) -> dict:
@@ -292,6 +362,8 @@ def build_context(
         for s in home_care_template.get("sections", [])
         for i in s["items"]
         if usable(i, child["age_months"])
+        # 질병관리청 문서의 진료·관찰 문장은 assemble이 LLM 선택과 상관없이 넣는다. LLM은 일반 생활 안내만 고른다
+        and not (str(home_care_template.get("template_id") or "").startswith("KDCA-") and s["key"] in KDCA_MUST_SHOW)
     ]
     ctx = {
         "child": {
@@ -302,6 +374,8 @@ def build_context(
         },
         "diagnosis_label_from_guardian": prescription["diagnosis_user_input"],
         "symptom_notes": prescription.get("symptom_notes"),
+        # 보호자가 고른 증상 버튼 값. 병명이 없어도 증상으로 병을 짐작하지 않는다(프롬프트 규칙 그대로)
+        "symptoms_picked_by_guardian": prescription.get("symptoms") or [],
         "medications": meds,
         "home_care_candidates": items,
     }
@@ -756,16 +830,6 @@ GROUP_KO = {
     "dental_care": "치과 치료 후",
     "other": "기타",
 }
-VERB_BY_FORM = {
-    "크림": "발랐나요",
-    "연고": "발랐나요",
-    "로션": "발랐나요",
-    "흡입제": "흡입했나요",
-    "비강분무제": "뿌렸나요",
-    "점안액": "넣었나요",
-    "점이액": "넣었나요",
-    "좌제": "넣었나요",
-}
 
 
 def section_title(section: dict, age_m: int) -> str:
@@ -795,6 +859,8 @@ CLASS_KO = {
     "cough_expectorant": "기침·가래약",
     "topical_steroid": "스테로이드 연고",
     "eye_drop": "안약",
+    # 아직 DATA-REF-007에 없는 계열이어도 미리 둔다(#223 철분제). 없으면 '챙길 것' 묶음이 '그 밖에 챙길 것'으로 맨 아래에 간다
+    "iron": "철분제",
 }
 
 
@@ -807,29 +873,66 @@ def _short(name: str, n: int = 18) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
-# 관리 포인트의 행동 문장 → 체크하는 문장 ("~주세요." → "~줬나요?")
-_ASK = [
-    ("주세요.", "줬나요?"),
-    ("보세요.", "봤나요?"),
-    ("받으세요.", "받았나요?"),
-    ("씻으세요.", "씻었나요?"),
-    ("하세요.", "했나요?"),
-    ("마세요.", "않았나요?"),
-    ("먹이세요.", "먹였나요?"),
-]
+# '토했'과 '토해'를 함께 적어도 이유에는 '구토'만 한 번 보이도록 이름과 찾을 말을 나눈다.
+# 붙여 쓴 말과 조사가 붙은 말을 적는다. 따로 쓴 '열'·'토'·'입'·'피'는 SYMPTOM_ALONE이 맞춘다.
+SYMPTOM_WORD_FORMS: dict[str, tuple[str, ...]] = {
+    "구토": ("구토", "토했", "토해", "토하", "토함", "토할", "토를", "토도", "토한", "토가", "토나", "토사물", "토합", "토많", "분수토"),
+    "입안": (
+        "입안", "입속", "입술", "입맛", "입이", "입에", "입을", "입만", "입도", "입아파", "입천장", "입가", "입주변", "입주위", "입병",
+    ),
+    "출혈": ("출혈", "피가", "피나", "피났", "코피", "피맛", "피도", "피를", "피만", "피까지", "피흘", "피섞", "피납", "피남", "피많"),
+    "부기": ("부기", "붓기", "붓", "부었", "부어", "부은", "부음", "부종", "부풀", "부웠", "부워", "부으", "부을"),
+    "이 색 변화": (
+        "변색", "색이 변", "색이 달라", "색이 바뀌", "색이 까매", "색이 까맣", "색이 검", "색이 누렇", "색이 누래", "색이 어두", "색이 어둡", "색이 이상",
+        "색깔이 변", "색깔이 이상", "색 변화", "색변화",
+    ),
+    "이 빠짐": ("빠졌", "빠졋", "빠지", "빠진", "빠져", "빠질", "빠집", "빠짐"),
+    "열": (
+        "열이", "열나", "열났", "열남", "열도", "열은", "열을", "열만", "열까지", "열인", "열같", "열있", "열올", "열안",
+        "열로", "열과", "열때", "열납", "열많", "발열", "고열", "미열", "해열", "열감", "열꽃", "열기운",
+    ),
+}  # fmt: skip
+
+# 따로 쓴 한 글자('밤에 열'·'피 조금 나요'·'토 많이 해요')는 낱말 모양으로 맞춘다. 긴 말만 적으면 뒤에 오는 말마다 빠진다
+# (#240 리뷰). '집에서 피부'·'피곤'처럼 다른 낱말의 첫 글자는 맞지 않는다. '열 살'·'열 번'은 수를 세는 말이다('열 살짝'·'열 시럽'은 아니다).
+SYMPTOM_ALONE: dict[str, re.Pattern[str]] = {
+    "열": re.compile(
+        r"(?:(?<![가-힣])|(?<=\d도))열(?![가-힣])(?! ?(?:살(?![짝살])|번(?!갈)|개|시(?![작럽트])|달(?![라아])|분(?!명)|방울))"
+    ),
+    "구토": re.compile(r"(?<![가-힣])토(?![가-힣])"),
+    "입안": re.compile(r"(?<![가-힣])입(?![가-힣])"),
+    "출혈": re.compile(r"(?<![가-힣])피(?![가-힣])(?! ?검사)"),
+}
+
+# 증상 낱말이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
+# 수족구병 '침'이 특이사항 '기침'에 걸려 '증상(침)과 관련 있어요'가 나왔다 (실제 가이드 눈 확인).
+# '아토피가'·'두피가'의 '피가', '흡입이'의 '입이', '고막 파열이'의 '열이'도 같은 문제다.
+SYMPTOM_LOOKALIKE_WORDS = {
+    "침": ("기침", "아침", "침대"),  # '어제 아침부터'·'침대에서' (#231 리뷰)
+    "출혈": ("아토피", "두피", "표피", "커피"),
+    "입안": ("흡입", "주입", "투입", "삽입", "옷을 입", "옷 입"),
+    "구토": ("토마토", "토요일", "토끼", "(토)"),
+    # '노란색 콧물' 등을 빼기 위해 색 이름을 지우므로 '이가 노란색으로 변했어요'도 같이 빠진다.
+    "이 색 변화": ("노란색", "누런색", "초록색", "녹색", "연두색", "빨간색", "흰색", "갈색", "안색", "혈색", "피부색"),
+    "열": ("파열", "치열", "구개열", "균열", "계열"),
+    "귀": EAR_LOOKALIKE_WORDS,
+}
+
+
+def _symptom_hit(word: str, symptoms: str) -> bool:
+    for w in SYMPTOM_LOOKALIKE_WORDS.get(word, ()):
+        symptoms = symptoms.replace(w, "|")
+    if word == "귀":
+        symptoms = EAR_HOME_AFTER.sub("|", symptoms)
+    if word in SYMPTOM_ALONE and SYMPTOM_ALONE[word].search(symptoms):
+        return True
+    return any(form in symptoms for form in SYMPTOM_WORD_FORMS.get(word, (word,)))
 
 
 def _i_ga(word: str) -> str:
     """받침이 있으면 '이', 없으면 '가'."""
     c = word[-1]
     return "이" if "가" <= c <= "힣" and (ord(c) - 0xAC00) % 28 else "가"
-
-
-def as_check(action: str) -> str:
-    for a, b in _ASK:
-        if action.endswith(a):
-            return action[: -len(a)] + b
-    return action
 
 
 def pick_focus_points(
@@ -863,7 +966,7 @@ def pick_focus_points(
         if not usable(it, age_m) or not for_conditions(it, conditions or set()):
             continue
         score, reasons = -idx * 0.01, []
-        hit_sym = [k for k in it.get("symptom_keywords", []) if k in symptoms]
+        hit_sym = [k for k in it.get("symptom_keywords", []) if _symptom_hit(k, symptoms)]
         if hit_sym:
             score += 3
             reasons.append(f"보호자가 입력한 증상({', '.join(hit_sym)})과 관련 있어요")
@@ -892,32 +995,13 @@ def pick_focus_points(
             "reason_for_child": why_child,
             "source": it["source"],
             "_needs_review": it.get("needs_review", False),
-            "_check": it.get("check"),  # 체크리스트용 문장. 없으면 첫 행동 문장을 as_check로 바꾼다
         }
         for _, it, why_child in scored[:3]
     ]
 
 
-OBSERVE_CHECK = "축 늘어지거나 숨쉬기 힘들어하지 않는지 살펴봤나요?"
-OBSERVE_FOCUS_ID = "common.focus.observe"  # 같은 관찰 문장이라 체크리스트에는 OBSERVE_CHECK 하나만 둔다
-# 청소년은 본인이 읽는다 (평가 A3, v2 사람 채점 rx060). 위에서부터 차례로 바꾼다
-TEEN_CHECK_WORDS = [
-    ("먹여서", "먹어서"),
-    ("먹여 줬나요", "먹었나요"),
-    ("먹였", "먹었"),
-    ("씻게 해 줬나요", "씻었나요"),
-    ("쓰게 해 줬나요", "썼나요"),
-    ("씻겨 줬나요", "씻었나요"),
-    ("입혀 줬나요", "입었나요"),
-    ("발라 줬나요", "발랐나요"),
-    ("챙겨 줬나요", "챙겼나요"),
-    ("채워 줬나요", "채웠나요"),
-    ("충분히 줬나요", "충분히 가졌나요"),
-    ("해 줬나요", "했나요"),
-]
-TEEN_OBSERVE_CHECK = "숨쉬기 힘들거나 몸이 많이 처지면 바로 보호자에게 알리기"
 # 생활 안내·관리 포인트·약 팁도 청소년 본인 말투로 바꾼다 (view.build_life·build_med_tips). 위에서부터 차례로 바꾼다.
-# 체크리스트(TEEN_CHECK_WORDS)와 같이 '먹다'로 맞춘다 ('먹었나요' ↔ '먹으세요'). 질병관리청 원문 인용(kdca.*)은
+# '먹다'로 맞춘다 ('먹이세요' → '먹으세요'). 질병관리청 원문 인용(kdca.*)은
 # 공공누리 제4유형(변경금지)이라 view에서 바꾸지 않는다.
 # 아이 행동을 시키는 말('만지지 않게 하세요')은 본인에게 하는 말('만지지 마세요')로 바꾼다 (#171 리뷰).
 # 사실을 말하는 문장('어린이 부비동염의 위험 요인')과 주어가 사람이 아닌 문장('온도가 바뀌지 않게 하세요')은 그대로 둔다.
@@ -947,6 +1031,7 @@ TEEN_GUIDE_WORDS = [
     ("쉬게 해 주세요", "쉬세요"),
     ("안정을 취하게 해 주세요", "안정을 취하세요"),
     ("아이를 혼자 두지 마세요", "혼자 있지 마세요"),
+    ("아이가 많이 힘들어하면", "많이 힘들면"),
     ("아픈 아이와 입을 맞추는", "다른 사람과 입을 맞추는"),
     ("아이가 쓴 장난감과 물건은", "쓰던 물건은"),
     ("챙겨 주세요", "챙기세요"),
@@ -961,6 +1046,7 @@ TEEN_GUIDE_WORDS = [
     ("줄여 주세요", "줄이세요"),
     ("받아 주세요", "받으세요"),
     ("눌러 주세요", "누르세요"),
+    ("흔들어 주세요", "흔들어서 쓰세요"),
     ("물어봐 주세요", "물어보세요"),
     ("빨아 주세요", "빨아야 해요"),
     ("써 주세요", "쓰세요"),
@@ -979,111 +1065,31 @@ TEEN_GUIDE_WORDS = [
 ]
 
 
+# 목록에 없는 '먹이다' 꼴: 검수 문서(drug_refs.json)·코드 금기 문장은 보호자 말투라 약 카드에 '먹이지 않아요'가 남았다.
+# 모음으로 시작하는 어미 앞은 '먹으-'('먹이면' → '먹으면'), 나머지는 '먹-'으로 바꾼다. 위 목록을 먼저 본 뒤에 쓴다.
+TEEN_FEED = [
+    (re.compile(r"먹여"), "먹어"),  # 먹여요·먹여도·먹여야·먹여서
+    (re.compile(r"먹였"), "먹었"),
+    (re.compile(r"먹이(?=[면세시라니])"), "먹으"),  # 먹이면·먹이세요·먹이라는
+    (re.compile(r"먹인(?=[\s.,·)]|$)"), "먹은"),
+    (re.compile(r"먹일(?=[\s.,·)]|$)"), "먹을"),
+    (re.compile(r"먹이(?=[지는기거고다])"), "먹"),  # 먹이지·먹이는·먹이기·먹이거나·먹이고·먹이다
+]
+
+
 def for_teen_guide(text: str) -> str:
-    """보호자 말투 → 청소년 본인 말투 (생활 안내·관리 포인트·약 팁)."""
+    """보호자 말투 → 청소년 본인 말투 (생활 안내·관리 포인트·약 팁·약 카드)."""
     for a, b in TEEN_GUIDE_WORDS:
         text = text.replace(a, b)
+    for pattern, repl in TEEN_FEED:
+        text = pattern.sub(repl, text)
     return text
 
 
-# 오늘 확인할 것은 4개까지 (요구사항 REQ-GUIDE-002: 3~4개). 관찰 1개는 늘 남기고, 생활은 복약이 있으면 1개까지.
-# 복약 자리가 모자라면 마지막 자리를 '그 밖의 약 N가지' 한 줄로 묶는다 (약은 시간표에 모두 있다).
-# 필요할 때 먹는 약은 정해진 시간에 먹는 약과 같은 줄로 묶지 않는다 ('시간표대로'로 읽히면 안 된다).
-MAX_CHECKLIST = 4
-REST_MEDS_CHECK = "그 밖의 약 {n}가지도 시간표대로 챙겼나요?"
-ALL_MEDS_CHECK = "약 {n}가지를 시간표대로 챙겼나요?"
-# 필요할 때 먹는 약 줄만 앞에 보이고 정해진 약은 묶음 줄뿐일 때: '그 밖의 약'은 무엇을 가리키는지 애매하다
-REGULAR_MEDS_CHECK = "정해진 시간에 먹는 약 {n}가지를 시간표대로 챙겼나요?"
-# 필요할 때 먹는 약 줄의 표시. 처음부터 같은 글자라 저장된 예전 가이드에서도 이 글자로 찾는다 (청소년 말투도 같음)
-AS_NEEDED_MARK = "시각 적어 두기"
-REST_AS_NEEDED_CHECK = "그 밖에 필요할 때 먹는 약 {n}가지도 {verb} 시각 적어 두기 (약마다 간격 지키기)"
-ALL_AS_NEEDED_CHECK = "필요할 때 먹는 약 {n}가지: {verb} 시각 적어 두기 (약마다 간격 지키기)"
-
-
-def for_teen(text: str) -> str:
-    """보호자가 하는 체크 문장('먹였나요', '챙겨 줬나요')을 청소년 본인 말투로."""
-    for a, b in TEEN_CHECK_WORDS:
-        text = text.replace(a, b)
-    return text
-
-
-def build_checklist(meds_out: list[dict], focus: list[dict], band: str = "") -> list[dict]:
-    """오늘 체크리스트: 막연한 문장 대신 '무엇을 몇 번' 했는지 확인하는 행동 목표. 숫자는 처방 그대로.
-
-    청소년(band)은 본인이 읽으므로 본인 말투로 바꾸고, 관찰 문장은 '보호자에게 알리기'로 둔다.
-    """
-    items = []
-    # 필요할 때 먹는 약을 앞에 둔다: 먹인 시각을 적어 둬야 다음 간격을 지킬 수 있어 묶음 줄로 숨기지 않는다
-    for m in sorted(meds_out, key=lambda m: m["schedule"]["type"] != "as_needed"):
-        s, name = m["schedule"], _short(m["name"])
-        if s["type"] == "as_needed":
-            interval_range = interval_range_text(s.get("usage_original"))  # '4~6시간'을 '4시간'으로 줄이지 않는다
-            if s.get("min_interval_hours") and interval_range:
-                gap = f" ({interval_range}시간 간격)"
-            else:
-                gap = f" ({s['min_interval_hours']}시간 이상 간격)" if s.get("min_interval_hours") else ""
-            text = f"{name}: 먹였다면 시각 적어 두기{gap}"
-        else:
-            verb = VERB_BY_FORM.get(m["dosage_form"], "먹였나요")
-            slots = "·".join(x for x in s["slots"] if x != "필요할 때")
-            count = f"{s['daily_count']}번 " if s.get("daily_count") else ""
-            text = f"{name}: {slots + ' ' if slots else ''}{count}{verb}?"
-        items.append({"text": text[:60], "category": "복약"})
-    for f in [f for f in focus if f["id"] != OBSERVE_FOCUS_ID][:2]:
-        items.append({"text": (f.get("_check") or as_check(f["actions"][0]))[:60], "category": "생활"})
-    if band == "청소년":
-        items = [{**it, "text": for_teen(it["text"])} for it in items]
-        items.append({"text": TEEN_OBSERVE_CHECK, "category": "관찰"})
-    else:
-        items.append({"text": OBSERVE_CHECK, "category": "관찰"})
-    return limit_checklist(items)
-
-
-def limit_checklist(items: list[dict], limit: int = MAX_CHECKLIST) -> list[dict]:
-    """오늘 확인할 것을 limit개로 줄인다. 저장된 예전 가이드(최대 8개)를 보여 줄 때도 쓴다 (view.to_view).
-
-    남기는 순서: 관찰 1개 → 필요할 때 먹는 약 → 정해진 시간에 먹는 약 → 생활.
-    - 필요할 때 먹는 약은 약마다 한 줄(간격 포함). 정해진 시간에 먹는 약 자리 1개를 남기고도 모자라면
-      나머지를 '그 밖에 필요할 때 먹는 약 N가지' 한 줄로 묶는다. '시간표대로' 줄에는 넣지 않는다.
-    - 정해진 시간에 먹는 약이 자리보다 많으면 앞의 것을 두고 나머지를 '그 밖의 약 N가지도 시간표대로' 한 줄로 묶는다.
-      정해진 약이 하나도 따로 보이지 않으면 '정해진 시간에 먹는 약 N가지'(필요할 때 먹는 약 줄이 있을 때)
-      또는 '약 N가지'(복약이 그 줄뿐일 때)로 쓴다.
-    - 생활은 복약이 있으면 1개(자리가 남을 때), 복약 자리가 남으면 그만큼 더.
-    필요할 때 먹는 약 줄은 글자(AS_NEEDED_MARK)로 찾는다. 저장된 예전 가이드에는 글자와 분류만 있다.
-    """
-    meds = [i for i in items if i.get("category") == "복약"]
-    as_needed = [i for i in meds if AS_NEEDED_MARK in i.get("text", "")]
-    regular = [i for i in meds if AS_NEEDED_MARK not in i.get("text", "")]
-    life = [i for i in items if i.get("category") == "생활"]
-    observe = [i for i in items if i.get("category") == "관찰"][:1]
-    room = max(limit - len(observe), 0)
-
-    regular_min = 1 if regular else 0
-    as_needed_n = min(len(as_needed), max(room - regular_min, 1 if as_needed else 0), room)
-    shown = as_needed[:as_needed_n]
-    if len(as_needed) > as_needed_n > 0:
-        verb = "먹었다면" if any("먹었다면" in i["text"] for i in as_needed) else "먹였다면"  # 청소년 말투
-        rest = len(as_needed) - (as_needed_n - 1)
-        template = REST_AS_NEEDED_CHECK if as_needed_n > 1 else ALL_AS_NEEDED_CHECK
-        shown = [*as_needed[: as_needed_n - 1], {"text": template.format(n=rest, verb=verb), "category": "복약"}]
-
-    left = room - as_needed_n
-    life_n = min(len(life), 1 if left - regular_min >= 1 else 0) if meds else min(len(life), left)
-    regular_n = left - life_n
-    if len(regular) < regular_n:  # 복약이 적으면 남는 자리를 생활에 준다
-        life_n = min(len(life), left - len(regular))
-        regular_n = len(regular)
-    if len(regular) > regular_n > 0:
-        rest = len(regular) - (regular_n - 1)
-        if regular_n > 1:
-            template = REST_MEDS_CHECK
-        else:
-            template = REGULAR_MEDS_CHECK if shown else ALL_MEDS_CHECK
-        text = template.format(n=rest)
-        shown += [*regular[: regular_n - 1], {"text": text, "category": "복약"}]
-    else:
-        shown += regular[:regular_n]
-    return [*shown, *life[:life_n], *observe]
+KDCA_MUST_SHOW = (
+    "see_doctor",
+    "observe",
+)  # kdca_home_care.RESERVED와 같은 칸 (문서당 RESERVED_MAX개까지는 후보 단계에서 정함)
 
 
 def assemble(  # noqa: C901
@@ -1113,7 +1119,9 @@ def assemble(  # noqa: C901
     for mid, why in allergy_flags(child.get("allergies") or [], medications).items():
         rule_flags[mid] = "; ".join(r for r in (why, rule_flags.get(mid)) if r)
     age_m = child["age_months"]
-    symptoms = (prescription.get("symptom_notes") or "").strip()
+    # 증상 버튼 값 + 특이사항 글. 관리 포인트 순서·생성 근거에만 쓰고 병을 짐작하지 않는다
+    symptom_picks = list(prescription.get("symptoms") or [])
+    symptoms = ", ".join([*symptom_picks, *filter(None, [(prescription.get("symptom_notes") or "").strip()])])
     used: dict[str, set] = {}  # 출처 id → 어디에 쓰였는지
     review_count = 0
 
@@ -1126,6 +1134,8 @@ def assemble(  # noqa: C901
     by_id = {x.medication_id: x for x in (llm.medications if llm else [])}
     meds_out: list[dict] = []
     med_classes: dict[str, list[str]] = {}
+    class_med_names: dict[str, list[str]] = {}
+    class_as_needed_names: dict[str, list[str]] = {}  # 계열별 필요할 때 먹는 약 이름 (하루 최대 횟수 팁 묶음용)
     rx_interval: dict[str, bool] = {}  # 약 계열 → 그 계열 약 모두 처방 용법에 간격이 있는지
     rx_as_needed: dict[str, bool] = {}  # 약 계열 → 그 계열 약 중 필요할 때 먹는 처방이 있는지
     for m in medications:
@@ -1138,7 +1148,14 @@ def assemble(  # noqa: C901
         else:
             llm_reason = x.pharmacist_check_reason if x.pharmacist_check_needed else None
         llm_reason = _drop_repeated_allergy_reason(rule_flags.get(m["medication_id"]), llm_reason)
-        reason = "; ".join(dict.fromkeys(r for r in (rule_flags.get(m["medication_id"]), llm_reason) if r))
+        reason_parts = [
+            part.strip()
+            for chunk in (rule_flags.get(m["medication_id"]), llm_reason)
+            if chunk
+            for part in chunk.split(";")
+            if part.strip()
+        ]
+        reason = "; ".join(dict.fromkeys(reason_parts))
         cautions = x.cautions if x else ([m["pharmacy_caution"]] if m.get("pharmacy_caution") else [])
         meds_out.append(
             {
@@ -1159,6 +1176,9 @@ def assemble(  # noqa: C901
         has_gap = bool(m.get("min_interval_h") or interval_hours(m.get("usage")))
         for cls in ingredient_classes(m.get("ingredient"), tips["ingredient_to_class"]):
             med_classes.setdefault(cls, []).append(_short(m["name"], 12))
+            class_med_names.setdefault(cls, []).append(m["name"])  # 함께 챙길 것 묶음용 원래 이름(화면이 줄인다)
+            if m.get("as_needed"):
+                class_as_needed_names.setdefault(cls, []).append(m["name"])
             rx_interval[cls] = rx_interval.get(cls, True) and has_gap
             rx_as_needed[cls] = rx_as_needed.get(cls, False) or bool(m.get("as_needed"))
         if m.get("has_pharmacy_info"):
@@ -1167,16 +1187,24 @@ def assemble(  # noqa: C901
     # ---------- 이번 약과 함께 챙길 것 (약 이야기는 모두 여기로: 복약/생활 경계)
     with_med, seen = [], set()
 
-    def add_tip(item: dict, src_purpose: str = "약 계열 팁") -> None:
+    def add_tip(item: dict, src_purpose: str = "약 계열 팁", medicines: list[str] | None = None) -> None:
+        """medicines: 이 팁이 해당하는 이번 처방 약 이름(계열·제형 팁). 화면이 '어느 약 이야기인지' 묶어 보인다 (웹 검증 A7)."""
         if rx_interval.get(INTERVAL_TIP_CLASS.get(item["id"], "")):
             return  # 처방 용법에 간격이 있으면 숫자 고정 간격 문장은 빼고, 처방 숫자(필요시 안내·복용법 표)만 보여 준다
 
-        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 계열' 팁)은 한 번만
+        # 계열이 달라도 같은 문장(예: 이부프로펜·덱시부프로펜의 '같은 종류' 팁)은 한 번만.
+        # 이미 넣은 문장이면 해당 약 이름만 더한다.
         if item["id"] in seen or item["text"] in seen:
+            for t in with_med:
+                if medicines and t["text"] == item["text"] and "medicines" in t:
+                    t["medicines"] = list(dict.fromkeys([*t["medicines"], *medicines]))
             return
         if usable(item, age_m):
             seen.update((item["id"], item["text"]))
-            with_med.append({"template_item_id": item["id"], "text": item["text"]})
+            tip = {"template_item_id": item["id"], "text": item["text"]}
+            if medicines:
+                tip["medicines"] = list(dict.fromkeys(medicines))
+            with_med.append(tip)
             use(item["source"], src_purpose, item.get("needs_review", False))
 
     for cls in med_classes:
@@ -1186,10 +1214,14 @@ def assemble(  # noqa: C901
             # 정해진 처방은 복용법 칸의 처방 숫자를 따른다.
             if item.get("only_as_needed") and not rx_as_needed.get(cls):
                 continue
-            add_tip(item)
-    if any(m.get("dosage_form") in FORM_IS_LIQUID for m in medications):
+            # 같은 계열에 정해진 횟수로 먹는 약이 함께 있어도, 하루 최대 횟수 문장에는 필요할 때 먹는 약 이름만 붙인다
+            # (타이레놀 하루 3번 + 세토펜 열날 때 → '하루 5회'가 타이레놀에도 해당하는 것처럼 보이지 않게, #222 리뷰).
+            names = class_as_needed_names[cls] if item.get("only_as_needed") else class_med_names[cls]
+            add_tip(item, medicines=names)
+    liquid_meds = [m["name"] for m in medications if m.get("dosage_form") in FORM_IS_LIQUID]
+    if liquid_meds:
         for item in tips["dosage_form_tips"]["liquid"]:
-            add_tip(item)
+            add_tip(item, medicines=liquid_meds)
     for item in tips["classes"]["common"]:
         add_tip(item)
 
@@ -1213,6 +1245,22 @@ def assemble(  # noqa: C901
         note = None if i.get("quote") else p.personal_note
         sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": note})
         use(i["source"], "생활 안내", i.get("needs_review", False))
+    # 질병관리청 원문의 '병원에 가야 할 때'·'아이 상태 살펴보기' 칸 문장은 LLM이 고르지 않아도 넣는다 (2026-12-21 실험 D).
+    # 위험 신호처럼 코드가 보장한다: LLM은 10개만 고르는데 발열 문서의 탈수 진료 문장이 14번째 후보라 빠졌다. 문장은 원문 그대로
+    if str(home_care_template.get("template_id") or "").startswith("KDCA-"):
+        picked_ids = {x["template_item_id"] for sec in sections.values() for x in sec["items"]}
+        must = [
+            (s_, i)
+            for s_ in home_care_template.get("sections", [])
+            if s_["key"] in KDCA_MUST_SHOW
+            for i in s_["items"]
+            if i["id"] in item_index and i["id"] not in picked_ids
+        ]
+        # 이 칸은 LLM 후보에서 뺐으므로 모두 넣는다 (예전에는 LLM이 고른 진료 문장까지 3개를 채웠다: 크루프 경과 문장이 자리를 차지)
+        for s_, i in must:
+            sec = sections.setdefault(s_["key"], {"key": s_["key"], "title": section_title(s_, age_m), "items": []})
+            sec["items"].append({"template_item_id": i["id"], "text": i["text"], "personal_note": None})
+            use(i["source"], "생활 안내", i.get("needs_review", False))
     # 회복 경과 칸(course_note 표시)에는 '보통'의 기간이 아이마다 다를 수 있다는 것과 다시 진료받을 때를 코드가 붙인다
     course_note = common.get("course_note")
     for s_ in home_care_template.get("sections", []):
@@ -1223,7 +1271,8 @@ def assemble(  # noqa: C901
             use(course_note["source"], "생활 안내", course_note.get("needs_review", False))
 
     # ---------- 오늘의 관리 포인트 (생활 관리 3개, 코드가 고름)
-    kdca_quotes = str(home_care_template.get("template_id") or "").startswith("KDCA-")
+    # 기본 가이드(LLM 실패)는 원문이 4문장뿐이라 공통 관찰 문장('축 늘어지는지')을 그대로 둔다
+    kdca_quotes = llm is not None and str(home_care_template.get("template_id") or "").startswith("KDCA-")
     focus = pick_focus_points(  # 여러 질환군이면 모두에서 고른다 (#171 리뷰: 대표 하나만 넘겨 감기 것만 나왔다)
         disease_groups or disease_group,
         age_m,
@@ -1266,10 +1315,6 @@ def assemble(  # noqa: C901
     for c in care_access:
         use(c["source"], "진료 안내", c.get("needs_review", False))
 
-    checklist = build_checklist(meds_out, focus, age_band(age_m))
-    for f in focus:
-        f.pop("_check", None)
-
     # ---------- 생성 근거: 아이 정보가 가이드에 어떻게 쓰였는지 (모두 코드가 사실대로 적음)
     weight = child.get("weight_kg")
     allergies = child.get("allergies") or []
@@ -1283,7 +1328,7 @@ def assemble(  # noqa: C901
         {
             "factor": "체중",
             "value": f"{weight}kg" if weight else "입력 안 됨",
-            "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 체중 기준이라, 체중이 바뀌면 약사에게 확인하세요.",
+            "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 몸무게에 맞춰 정해요.",
         },
         {
             "factor": "알레르기",
@@ -1355,7 +1400,8 @@ def assemble(  # noqa: C901
         },
         "diagnosis_label": prescription["diagnosis_user_input"],
         "disease_group": disease_group,
-        "symptom_notes": symptoms or None,
+        "symptom_notes": (prescription.get("symptom_notes") or "").strip() or None,
+        "symptoms": symptom_picks,
         "summary": llm.summary
         if llm
         else f"{age_text(age_m)} 아이의 오늘 처방 약 {len(medications)}가지와 집에서 챙길 것을 정리했어요.",
@@ -1371,7 +1417,6 @@ def assemble(  # noqa: C901
         "care_access": [c["text"] for c in care_access],
         # 진료 안내에 붙은 바깥 링크 (질병관리청 원문이 안내하는 응급의료포털 E-Gen). 앱은 위치를 받지 않는다
         "care_links": [c["link"] for c in care_access if c.get("link")],
-        "today_checklist": checklist,
         "basis": basis,
         "verification": verification,
         "disclaimer": DISCLAIMER,
@@ -1495,10 +1540,23 @@ def generate(
         for g in (disease_groups or [disease_group])
         if g in DISEASE_GROUPS and (TEMPLATE_DIR / f"DATA-REF-006_{g}.json").exists()
     ]
+    # 생활 안내 범위 (화면 lifeScope): 병명·확인한 기호가 있는지, 그에 맞는 자료가 있는지 (2026-12-21)
+    has_diagnosis = bool(
+        (prescription.get("diagnosis_user_input") or "").strip() or prescription.get("diagnosis_extracted")
+    )
     if not active_groups:
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
-        tpl = kdca_home_care_template(prescription, child["age_months"]) or {"template_id": "none", "sections": []}
+        tpl = kdca_home_care_template(prescription, child["age_months"])
+        if tpl is None and not has_diagnosis:
+            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·변비)만. 증상으로 병을 짐작하지 않는다
+            tpl = kdca_symptom_template(prescription.get("symptoms"), child["age_months"])
+        if has_diagnosis:
+            life_scope = "disease" if tpl else "no_data"
+        else:
+            life_scope = "symptom" if tpl else "unknown"
+        tpl = tpl or {"template_id": "none", "sections": []}
     else:
+        life_scope = "disease"
         disease_group = active_groups[0]
         tpl = merge_home_care_templates(active_groups, prescription)
         for name in addons:
@@ -1520,8 +1578,8 @@ def generate(
     if out is None:
         logger.warning("LLM 답을 쓰지 못해 기본 가이드(fallback)로 만들어요")
         if str(tpl.get("template_id") or "").startswith("KDCA-"):
-            tpl = {"template_id": "none", "sections": []}
-    return assemble(
+            tpl = fallback_template(tpl) or {"template_id": "none", "sections": []}
+    guide = assemble(
         child,
         prescription,
         medications,
@@ -1533,3 +1591,21 @@ def generate(
         llm_label,
         disease_groups=active_groups or None,
     )
+    # disease: 질환 템플릿·질병관리청 병 문서 / no_data: 병명은 있으나 맞는 자료 없음 / symptom: 병명 없이 증상 문서만 /
+    # unknown: 병명·확인한 기호 모두 없음. 기본 가이드(LLM 실패)라 원문 인용이 적거나 없어도 범위는 그대로 둔다(다시 만들면 채워짐)
+    guide["life_scope"] = life_scope
+    guide["life_symptoms"] = symptom_coverage(prescription.get("symptoms"), tpl) if not has_diagnosis else []
+    return guide
+
+
+def symptom_coverage(symptoms: list[str] | None, tpl: dict) -> list[dict]:
+    """병명 없이 고른 증상마다 공식 생활 안내 자료가 있는지 (2026-12-21 실험 C). 화면이 증상별 안내 범위를 보여 준다.
+
+    source: 그 증상의 질병관리청 증상 문서가 이번 생활 안내 후보에 들어갔으면 'KDCA-<번호>', 아니면 None(자료 없음).
+    증상으로 병을 짐작하지 않으므로 병별 문서는 보지 않는다 (kdca_doc_map.SYMPTOM_DOCS만)."""
+    used = set((tpl.get("sources") or {}).keys())
+    out = []
+    for s in symptoms or []:
+        key = f"KDCA-{SYMPTOM_DOCS[s]}" if s in SYMPTOM_DOCS else None
+        out.append({"symptom": s, "source": key if key in used else None})
+    return out

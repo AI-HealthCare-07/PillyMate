@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { TOKEN_KEY, clearToken, hasValidToken } from '../api/authSession.js';
 import { INVITE_PAGE_PATH, hasPendingInvite } from '../api/childShares.js';
 import { clearPrescriptionDraft } from './fe2Draft.js';
+import { LoginIntro } from '../components/auth/LoginIntro.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DateField } from '../components/ui/DateField.jsx';
@@ -16,6 +17,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VERIFICATION_REQUIRED_MESSAGE = '이메일 인증을 다시 해 주세요.';
 
 const API_URL = '/api/v1/auth';
+
+const startKakao = () => window.location.assign(`${API_URL}/kakao/start`);
 
 /** 오늘 날짜 'YYYY-MM-DD'(기기 시간 기준) — 생년월일 달력의 마지막 날 */
 function todayText() {
@@ -73,7 +76,7 @@ export function LoginScreen({ go }) {
         if (data.status === 'authenticated' && data.access_token) {
           sessionStorage.setItem(TOKEN_KEY, data.access_token);
           clearPrescriptionDraft();
-          window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/children');
+          window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/home');
         } else if (data.status === 'signup_required') {
           setKakaoMode('choose');
         } else {
@@ -448,10 +451,10 @@ export function LoginScreen({ go }) {
         sessionStorage.setItem(TOKEN_KEY, data.access_token);
 
         // 이전 계정(또는 만료 전)의 화면 메모리 — 처방 올리기 사진·병명, 아이 목록, 기록 캐시 — 가
-        // 새 계정에 보이지 않도록, 임시 데이터를 지우고 앱을 새로 불러와 아이 화면으로 가요.
+        // 새 계정에 보이지 않도록, 임시 데이터를 지우고 앱을 새로 불러와 홈으로 가요.
         clearPrescriptionDraft();
         // 부보호자 초대 링크를 열고 로그인하러 왔으면 초대 화면으로 돌아가요(토큰은 그 화면이 이 탭에 저장해 둠).
-        window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/children');
+        window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/home');
       }
 
     } catch (err) {
@@ -460,6 +463,34 @@ export function LoginScreen({ go }) {
           ? '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.'
           : err.message
       );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDemoLogin() {
+    if (loading) return;
+    setError('');
+    setMessage('');
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/demo-login`, { method: 'POST', credentials: 'include' });
+      const data = await response.json().catch(() => null);
+      if (!data) throw new Error('서버 응답을 확인할 수 없습니다.');
+      if (!response.ok) {
+        throw new Error(typeof data.detail === 'string' ? data.detail : '데모 로그인에 실패했어요.');
+      }
+      if (!data.access_token) throw new Error('로그인 토큰을 받지 못했습니다.');
+
+      sessionStorage.setItem(TOKEN_KEY, data.access_token);
+      clearPrescriptionDraft();
+      // 공용 데모 계정이 다른 사람의 초대를 받지 않도록 항상 홈으로 가요.
+      window.location.replace('/home');
+    } catch (err) {
+      setError(err instanceof TypeError
+        ? '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.'
+        : err.message);
     } finally {
       setLoading(false);
     }
@@ -501,9 +532,7 @@ export function LoginScreen({ go }) {
         <button
           type="button"
           disabled={loading || verifyBusy}
-          onClick={() => {
-            window.location.assign(`${API_URL}/kakao/start`);
-          }}
+          onClick={startKakao}
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-16 font-semibold disabled:opacity-50"
           style={{ backgroundColor: '#FEE500', color: '#191919' }}
         >
@@ -543,6 +572,12 @@ export function LoginScreen({ go }) {
             onClick={changeMode}
           >
             처음이에요, 가입할게요
+          </Button>
+        )}
+
+        {!isSignup && !kakaoMode && (import.meta.env.DEV || import.meta.env.VITE_DEMO_LOGIN === 'true') && (
+          <Button type="button" variant="secondary" className="w-full" disabled={loading} onClick={handleDemoLogin}>
+            데모로 둘러보기
           </Button>
         )}
       </>
@@ -708,6 +743,9 @@ export function LoginScreen({ go }) {
                   계정 관리
                 </p>
                 <p>
+                  저장 위치: 호주 시드니의 AWS 서버
+                </p>
+                <p>
                   보유 기간: 회원 탈퇴 시까지
                   (법령상 보존 의무가 있는 경우 제외)
                 </p>
@@ -760,8 +798,8 @@ export function LoginScreen({ go }) {
       header={isSignup ? <Header title="" onBack={changeMode} /> : undefined}
     >
       <div className="flex flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:items-start lg:gap-16 lg:py-12 xl:gap-24">
-        <section className="flex flex-col gap-8 px-5 pt-10 lg:sticky lg:top-12 lg:min-h-[min(640px,calc(100dvh-96px))] lg:justify-between lg:rounded-2xl lg:bg-brand-soft lg:p-12">
-          <Logo size={28} />
+        <section className={`flex flex-col px-5 ${isSignup ? 'gap-8 pt-10' : 'gap-4 pt-6'} lg:sticky lg:top-12 lg:min-h-[min(640px,calc(100dvh-96px))] lg:justify-between lg:rounded-2xl lg:bg-brand-soft lg:p-12`}>
+          <Logo size={36} />
 
           <div className="flex flex-col gap-3 lg:max-w-[440px] lg:gap-4">
             {isSignup ? (
@@ -775,18 +813,7 @@ export function LoginScreen({ go }) {
                 </p>
               </>
             ) : (
-              <>
-                <h1 className="text-28 font-bold lg:text-32 lg:text-brand">
-                  처방전 한 장이면<br />
-                  아이 약 먹이는 법이<br />
-                  정리돼요
-                </h1>
-
-                <p className="text-15 text-muted lg:text-16 lg:text-ok">
-                  사진을 올리면 약 이름과 양을 읽고,
-                  보호자가 확인한 내용으로 복약 가이드를 만들어요.
-                </p>
-              </>
+              <LoginIntro />
             )}
           </div>
         </section>
@@ -794,7 +821,7 @@ export function LoginScreen({ go }) {
         <form
           id="auth-form"
           noValidate
-          className="flex flex-1 flex-col gap-8 px-5 pb-8 pt-8 lg:self-center lg:px-0 lg:py-12"
+          className={`flex flex-1 flex-col gap-8 px-5 ${isSignup ? 'pb-8 pt-8' : 'pb-2 pt-6'} lg:self-center lg:px-0 lg:py-12`}
           onSubmit={handleSubmit}
         >
           <div className="flex flex-col gap-5">
