@@ -12,9 +12,10 @@ const USED_NAME = /패치|파스|좌약|좌제|점안|안약|점이|귀약|흡�
 export function careKind(med) {
   const name = med?.name ?? med?.medication_name ?? '';
   const form = med?.dosageForm ?? med?.dosage_form;
-  if (isTopical({ name, dosageForm: form })) return 'apply';
+  if (isTopical({ name, dosageForm: form, route: med?.route })) return 'apply';
   if (USED_FORMS.has(form) || USED_NAME.test(name)) return 'use';
-  if (med?.route === 'EXTERNAL') return 'apply';
+  // 크림·연고·로션·겔은 위에서 걸러져요. 남는 외용약은 흡입·분무·가글·패치 등이라 '발랐어요'라고 하지 않아요.
+  if (med?.route === 'EXTERNAL') return 'use';
   return 'take';
 }
 

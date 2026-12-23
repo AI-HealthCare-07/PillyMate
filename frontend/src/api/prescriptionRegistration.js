@@ -155,6 +155,9 @@ export function toConfirmMed(med) {
     unit: med.unit ?? null,
     route: med.route ?? null,
     dosageForm: med.dosage_form ?? null,
+    // 보호자가 전에 고른 제품 — 다시 확정할 때 돌려보내지 않으면 서버에서 지워져요.
+    itemSeq: med.item_seq ?? null,
+    ingredient: med.ingredient ?? null,
     // OCR이 약 이름을 자동 보정했거나 보험코드와 이름이 다른 약 — 서버가 정한 확인 단계와, 처음 인식한 이름·자동 보정된 이름.
     // name(지금 적용된 이름)은 보호자가 고르거나 고치면 바뀌지만, 이 두 이름은 덮어쓰지 않아요. choice: 보호자가 고른 것(처음엔 null).
     nameCheck: nameCheckOf(med),
