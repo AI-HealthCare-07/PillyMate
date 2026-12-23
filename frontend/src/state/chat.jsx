@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback } from 'react';
+import { useUnsaved } from './unsaved.js';
 
 const ChatContext = createContext(null);
 
@@ -22,6 +23,9 @@ export function ChatProvider({ children }) {
       };
     });
   }, []);
+
+  // 대화는 메모리에만 있어 새로고침하면 모든 아이, 모든 처방의 대화가 사라져요.
+  useUnsaved('Pilly Chat 대화', Object.values(conversations).some((c) => c.messages?.some((m) => m.from === 'me')));
 
   return (
     <ChatContext.Provider value={{ conversations, update }}>

@@ -101,7 +101,10 @@ export async function finishWithdrawal() {
   await releasePushQuietly({ server: false });
   const guardianId = guardianIdOf();
   try {
-    if (guardianId) localStorage.removeItem(`pillymate.selectedChildId.${guardianId}`);
+    if (guardianId) {
+      localStorage.removeItem(`pillymate.selectedChildId.${guardianId}`);
+      sessionStorage.removeItem(`pillymate.selectedChildId.${guardianId}`);
+    }
     localStorage.removeItem('pillymate.selectedChildId');
   } catch {
     // 저장소가 막힌 브라우저 — 지울 것이 없어요.
