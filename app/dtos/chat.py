@@ -1,9 +1,10 @@
 """챗봇 API 요청/응답 형식 (REQ-CHAT-001·002).
 
-1차에서는 대화를 DB에 저장하지 않는다. 화면(FE)이 최근 대화를 history로 같이 보낸다.
+답을 만들 때 쓰는 앞 대화는 화면(FE)이 history로 같이 보낸다. 질문과 답은 30일 동안 저장한다 (services/chat/history.py).
 - 요청·응답 형식 -
 """
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
@@ -54,6 +55,22 @@ class ChatResponse(BaseModel):
     category: ChatCategory
     needs_professional: bool = Field(description="True면 화면에서 '의사·약사 상담' 강조 표시")
     sources: list[ChatSource] = Field(default_factory=list, description="답에 원문을 인용한 자료 (없으면 빈 목록)")
+
+
+class ChatMessageItem(BaseModel):
+    """저장된 대화 한 마디."""
+
+    id: int
+    role: Literal["user", "assistant"]
+    text: str
+    needs_professional: bool
+    sources: list[ChatSource]
+    created_at: datetime
+
+
+class ChatHistoryResponse(BaseModel):
+    messages: list[ChatMessageItem] = Field(description="내가 물어본 대화, 오래된 것부터 (최근 200개까지)")
+    keep_days: int = Field(description="대화를 보관하는 날 수")
 
 
 class LLMChatOutput(BaseModel):

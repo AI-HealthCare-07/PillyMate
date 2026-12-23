@@ -153,10 +153,13 @@ class Config(BaseSettings):
     SIGNUP_CODE_SENDS_PER_HOUR: int = 5
     # 가입 인증 줄(가입하지 않은 이메일 포함)을 지우는 주기. 0이면 끈다
     SIGNUP_CODE_CLEANUP_INTERVAL_SECONDS: int = 24 * 60 * 60
+    # 챗봇 대화를 두는 날 수(동의 문구에 적은 값과 같게)와, 지난 대화를 지우는 주기(0이면 끈다. 꺼도 조회에는 나오지 않는다)
+    CHAT_HISTORY_DAYS: int = 30
+    CHAT_HISTORY_CLEANUP_INTERVAL_SECONDS: int = 24 * 60 * 60
     # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
     # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
-    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12c"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12d"
 
     # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.

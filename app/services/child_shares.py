@@ -60,6 +60,7 @@ from app.dtos.child_shares import (
 from app.models.child_shares import ChildCaregiver, ChildInvite, ChildInviteChild
 from app.models.children import Child
 from app.models.guardians import Guardian
+from app.services.chat.history import delete_messages_of
 
 MAX_CAREGIVERS_PER_GUARDIAN = 5
 MAX_PENDING_INVITES_PER_GUARDIAN = 5
@@ -387,6 +388,7 @@ async def set_caregiver_children(owner: Guardian, caregiver_id: int, child_ids: 
         )
         if removed := current - wanted:
             await ChildCaregiver.filter(guardian_id=caregiver_id, child_id__in=list(removed)).delete()
+            await delete_messages_of(caregiver_id, removed)
         if added := wanted - current:
             await ChildCaregiver.bulk_create(
                 [ChildCaregiver(child_id=cid, guardian_id=caregiver_id) for cid in sorted(added)]
@@ -399,9 +401,11 @@ async def set_caregiver_children(owner: Guardian, caregiver_id: int, child_ids: 
 async def remove_caregiver_from_all(owner: Guardian, caregiver_id: int) -> None:
     """이 부보호자와의 연결을 모두 끊는다 (내 모든 아이에서)."""
     child_ids = await Child.filter(guardian_id=owner.id).values_list("id", flat=True)
-    deleted = await ChildCaregiver.filter(guardian_id=caregiver_id, child_id__in=list(child_ids)).delete()
-    if not deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CAREGIVER_NOT_FOUND_MESSAGE)
+    async with in_transaction():
+        deleted = await ChildCaregiver.filter(guardian_id=caregiver_id, child_id__in=list(child_ids)).delete()
+        if not deleted:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CAREGIVER_NOT_FOUND_MESSAGE)
+        await delete_messages_of(caregiver_id, child_ids)  # type: ignore[arg-type]
 
 
 async def remove_caregiver(child_id: int, caregiver_guardian_id: int, requester: Guardian) -> None:
@@ -409,6 +413,8 @@ async def remove_caregiver(child_id: int, caregiver_guardian_id: int, requester:
     is_owner = await Child.exists(id=child_id, guardian_id=requester.id)
     if not is_owner and requester.id != caregiver_guardian_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CAREGIVER_NOT_FOUND_MESSAGE)
-    deleted = await ChildCaregiver.filter(child_id=child_id, guardian_id=caregiver_guardian_id).delete()
-    if not deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CAREGIVER_NOT_FOUND_MESSAGE)
+    async with in_transaction():
+        deleted = await ChildCaregiver.filter(child_id=child_id, guardian_id=caregiver_guardian_id).delete()
+        if not deleted:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CAREGIVER_NOT_FOUND_MESSAGE)
+        await delete_messages_of(caregiver_guardian_id, [child_id])
