@@ -339,6 +339,20 @@
       "description": "생활 안내 범위. disease: 질환 템플릿·질병관리청 병 문서, no_data: 병명은 있으나 맞는 자료 없음, symptom: 병명 없이 질병관리청 증상 문서(열·변비)만, unknown: 병명·확인한 기호 모두 없음. 예전 가이드에는 없음(화면이 diagnosis_label로 짐작)",
       "x-filled-by": "rule"
     },
+    "life_symptoms": {
+      "type": "array",
+      "x-filled-by": "rule",
+      "description": "병명 없이 보호자가 고른 증상마다 검토된 질병관리청 증상 문서가 있는지. source가 null이면 그 증상은 생활 안내 자료가 없다는 뜻(화면이 '검토된 공식 자료 없음'으로 표시). 병명이 있으면 빈 배열. 예전 가이드에는 없음",
+      "items": {
+        "type": "object",
+        "required": ["symptom", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "symptom": {"type": "string"},
+          "source": {"type": ["string", "null"]}
+        }
+      }
+    },
     "focus_points": {
       "type": "array",
       "maxItems": 3,

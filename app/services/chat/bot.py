@@ -494,6 +494,20 @@ def _pharmacist_reason(check: dict[str, Any] | None) -> str | None:
     return "; ".join(r for r in parts if r and r != GUIDE_LLM_FAILED_REASON) or PHARMACIST_CHECK_DEFAULT
 
 
+def _home_care_for_chat(guide_content: dict[str, Any]) -> list[str]:
+    """화면의 생활 안내(life) + 아이 상태 살펴보기(lifeObserve) + 진료가 필요할 때(lifeSafety) 문장. 같은 문장은 한 번만.
+
+    fe-10·fe-11부터 관찰·진료 문장이 life 밖으로 나가서, life만 읽으면 '호흡곤란이 있다면 즉시 병원 …'이 챗봇에 빠진다
+    (#243 리뷰). 예전에 저장된 가이드에는 두 칸이 없고 그 문장이 life 안에 있다."""
+    observe = guide_content.get("lifeObserve") or {}
+    texts = [
+        *(guide_content.get("life") or []),
+        *(observe.get("actions") or []),
+        *(guide_content.get("lifeSafety") or []),
+    ]
+    return list(dict.fromkeys(texts))
+
+
 _WEEKDAYS = "월화수목금토일"
 # "오늘 며칠이야?", "지금 날짜 알려줘", "오늘 무슨 요일이에요"만 있는 질문. "오늘 며칠째야?"는 LLM이 약의 period로 답한다
 _ASKS_DATE = re.compile(
@@ -597,7 +611,7 @@ def chat_context(
         "as_needed": guide_content.get("asNeeded"),
         # 약 계열·제형별로 함께 챙길 것 (해열제 번갈아 먹이기 등). 가이드 화면과 같은 문장
         "medicine_tips": guide_content.get("medTips") or [],
-        "home_care": guide_content.get("life") or [],
+        "home_care": _home_care_for_chat(guide_content),
         "warning_signs": d.get("warning_signs") or guide_content.get("danger") or [],
     }
     if prescription.get("today"):
