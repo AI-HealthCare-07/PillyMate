@@ -455,7 +455,9 @@ def _child_for_chat(guide_child: dict[str, Any], current_child: dict[str, Any] |
     changed = []
     if "weight_kg" in guide_child and not _same_weight(snapshot["weight_kg"], out["weight_kg"]):
         changed.append("weight_kg")
-    if "allergies" in guide_child and sorted(snapshot["allergies"] or []) != sorted(out["allergies"] or []):
+    # 예전 가이드에 나누지 않고 저장된 '우유랑 계란'도 지금처럼 나눠 비교한다 (바꾸지 않은 알레르기를 바뀌었다고 하지 않게)
+    before = allergy_list(", ".join(snapshot["allergies"] or []))
+    if "allergies" in guide_child and sorted(before) != sorted(out["allergies"] or []):
         changed.append("allergies")
     if changed:
         out["changed_since_guide"] = changed
