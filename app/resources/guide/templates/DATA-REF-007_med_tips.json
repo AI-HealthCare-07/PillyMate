@@ -173,8 +173,15 @@
       },
       {
         "id": "apap.alternate",
-        "text": "열이 안 떨어진다고 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        "text": "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
         "source": "KDCA_FEVER",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "apap.alternate_rx",
+        "text": "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
       }
@@ -198,8 +205,15 @@
       },
       {
         "id": "ibu.alternate",
-        "text": "열이 안 떨어진다고 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        "text": "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
         "source": "KDCA_FEVER",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "ibu.alternate_rx",
+        "text": "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
       },
@@ -230,8 +244,15 @@
       },
       {
         "id": "dexibu.alternate",
-        "text": "열이 안 떨어진다고 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        "text": "열이 안 떨어진다고 마음대로 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
         "source": "KDCA_FEVER",
+        "needs_review": false,
+        "source_check": "revised"
+      },
+      {
+        "id": "dexibu.alternate_rx",
+        "text": "의사가 해열제를 번갈아 먹이라고 했으면 정해 준 간격을 지키세요. (식약처 안내)",
+        "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
       },
