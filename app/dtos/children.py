@@ -40,6 +40,16 @@ class ChildUpdateRequest(BaseModel):
     notes: str | None = None
 
 
+class ChildVersions(BaseModel):
+    """아이 하나의 영역별 버전 토큰 (GET /children/versions). 값은 '달라졌는지'만 본다."""
+
+    profile: str  # 아이 정보와 동의
+    records: str  # 처방, 약, 알림 설정, 가이드, 건강기록
+    doses: str  # 복약 체크
+    as_needed: str  # 필요시 약 기록
+    home_meds: str  # 집에서 함께 먹이는 약
+
+
 class ChildResponse(BaseModel):
     """3번 등록 응답이자 4번 목록의 한 줄.
 
