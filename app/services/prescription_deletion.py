@@ -24,5 +24,6 @@ async def delete_prescription(prescription: Prescription) -> None:
     if image_key:
         try:
             await run_in_threadpool(delete_image, image_key)
-        except Exception:
-            logger.exception("처방 사진 삭제 실패 (key=%s)", image_key)
+        except Exception as error:
+            # AWS 오류 문장에는 계정 ID·버킷 이름이 들어 있어서 종류만 남긴다
+            logger.warning("처방 사진 삭제 실패 (key=%s): %s", image_key, type(error).__name__)

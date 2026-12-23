@@ -28,6 +28,8 @@ INHALED = re.compile(r"분무용|흡입|네뷸|레스퓰|레스풀|할러|헬러
 ORAL_FORM = re.compile(r"캡슐|시럽|현탁액|내복|경구|과립|세립|정(?=$|[\s\d.])")
 NOT_ORAL = re.compile(r"외용|(?<![연경])질(?:정|캡슐|연질|좌)|관장|직장|가글")
 SKIN_WORDS = ("연고", "크림", "로션", "겔", "외용", "파스", "카타플라스마", "플라스타", "패취", "첩부", "스프레이")
+# 이름은 '현탁액'이지만 피부·두피에 쓰는 약의 성분. 먹는 히드로코르티손·피리티온아연 현탁액은 허가 품목에 없다 (#241 검수)
+SKIN_SUSPENSION_INGREDIENTS = {"히드로코르티손", "피리티온아연액"}
 LIQUID_WORDS = ("시럽", "현탁액", "내복액", "세립시럽")
 CLASS_ROUTE = {"topical_steroid": "skin", "eye_drop": "eye"}  # 나머지 계열은 먹는 약
 
@@ -75,6 +77,8 @@ def home_medication_tips(name: str, item_seq: str | None, age_months: int | None
     ingredients = sorted(found[0].ingredients) if found else []
     product = found[0].item_name.split("(")[0] if found else name
     route = _route(product)
+    if route == "oral" and "현탁액" in product and SKIN_SUSPENSION_INGREDIENTS & set(ingredients):
+        route = "skin"
 
     items: list[dict[str, Any]] = []
     for home in data["home_products"]:

@@ -280,6 +280,8 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         "birth_date": child.birth_date.isoformat(),
         "weight_kg": float(child.weight_kg) if child.weight_kg is not None else None,
         "allergies": child.allergies,
+        # 임신예방프로그램 약의 주의 문장에만 쓴다 (pregnancy_program_notice). LLM에는 보내지 않는다
+        "gender": getattr(child, "gender", None),
     }
     prescription_d = {
         "prescription_id": p.id,

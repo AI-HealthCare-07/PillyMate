@@ -126,7 +126,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 
 ```json
 // 요청
-{ "email": "parent@example.com", "password": "pilly1234!", "name": "김보호", "gender": "FEMALE", "birth_date": "1990-05-14", "phone_number": "010-1234-5678", "email_verification_token": "k3J...", "agreements": { "terms_version": "draft-2026-12", "privacy_version": "draft-2026-12" } }
+{ "email": "parent@example.com", "password": "pilly1234!", "name": "김보호", "gender": "FEMALE", "birth_date": "1990-05-14", "phone_number": "010-1234-5678", "email_verification_token": "k3J...", "agreements": { "terms_version": "draft-2026-12", "privacy_version": "draft-2026-12c" } }
 
 // 응답 201
 { "guardian_id": 1, "email": "parent@example.com", "name": "김보호", "birth_date": "1990-05-14", "gender": "FEMALE", "phone_number": "01012345678" }
@@ -141,7 +141,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `gender` | 선택. `MALE`·`FEMALE`·`null`. 빼고 보내도 됩니다 (12/8 선택으로 바꿈, 서비스에 쓰지 않음) |
 | `phone_number` | `010-1234-5678`, `01012345678`, `+821012345678` 중 하나. 숫자만(`01012345678`) 저장 |
 | `email_verification_token` | 필수. 1-2번에서 받은 `verification_token` (1~100자). 같은 이메일로 받은 것이어야 하고, 30분 안에 한 번만 쓸 수 있음 |
-| `agreements` | 필수. `terms_version`(서비스 이용약관)·`privacy_version`(개인정보 수집·이용)에 화면이 보여 준 문구 버전(각 1~40자). 서버 설정의 지금 버전(`SIGNUP_TERMS_VERSION`·`SIGNUP_PRIVACY_VERSION`, 지금 `draft-2026-12`)과 같아야 하고, 다르면 `422`. 서버가 동의 시각과 함께 항목별로 저장 |
+| `agreements` | 필수. `terms_version`(서비스 이용약관)·`privacy_version`(개인정보 수집·이용)에 화면이 보여 준 문구 버전(각 1~40자). 서버 설정의 지금 버전(`SIGNUP_TERMS_VERSION`·`SIGNUP_PRIVACY_VERSION`, 지금 `draft-2026-12`·`draft-2026-12c`)과 같아야 하고, 다르면 `422`. 서버가 동의 시각과 함께 항목별로 저장 |
 
 - 토큰 사용·보호자 생성·약관 동의 저장·그 이메일의 인증 기록 삭제는 한 트랜잭션입니다. 어느 하나라도 실패하면 토큰은 쓰지 않은 상태로 남습니다.
 - 약관 버전이 다르면(예전 화면을 띄워 둔 경우) 토큰을 쓰지 않고 `422` `"약관이 바뀌었어요. 새로고침해 주세요."`입니다.
@@ -864,7 +864,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 }
 
 // 응답 200
-{ "reply": "...", "category": "medication_use", "needs_professional": false }
+{ "reply": "...", "category": "medication_use", "needs_professional": false, "sources": [] }
 ```
 
 | 필드 | 규칙 |
@@ -873,6 +873,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 | `history` | 선택, 최대 20개(질문·답 10번), 오래된 것부터. 각 항목 `role`은 `user`·`assistant`, `text`는 1~1000자 |
 | `category` | `medication_use`(먹이는 법·시간·보관) · `side_effect` · `home_care` · `dose_change`(양 변경·중단·다른 약 추가) · `diagnosis` · `emergency` · `out_of_scope` |
 | `needs_professional` | `true`면 화면에서 '의사·약사 상담'을 강조 |
+| `sources` | 답에 질병관리청 원문을 인용했을 때 그 문서 `[{"title", "url"}]`, 없으면 빈 목록. 화면은 `reply` 끝 "(출처: … 「제목」 …)"의 제목을 이 주소로 링크함 |
 
 - 확실한 응급 표현이면 LLM을 부르지 않고 정해진 응급 안내를 돌려줍니다 (`app/services/chat/bot.py`).
   - 응급 증상: 경련 중, 숨을 못 쉼, 깨워도 안 깸, 입술이 파래짐 등 → 119·응급실 안내
@@ -947,10 +948,13 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 // 응답 200 (날짜 순)
 [
   { "prescription_id": 12, "medication_id": 41, "medication_name": "타이레놀현탁액",
-    "dose_date": "2026-11-20", "slot": "아침", "is_taken": true }
+    "dose_date": "2026-11-20", "slot": "아침", "is_taken": true,
+    "checked_at": "2026-11-20T08:10:00+09:00", "checked_by_label": "부보호자 김OO" }
 ]
 ```
 
+- `checked_by_label`은 먹인 사람입니다. 로그인한 보호자는 `주보호자 이름` 또는 `부보호자 이름`, 복약 돌보미 링크로 체크한 기록은 링크 이름입니다. 연결을 끊었거나 탈퇴해 이름을 보여 줄 수 없으면 `보호자`입니다. 필요시 약 기록(`GET /children/{child_id}/as-needed-doses`)도 같습니다. 로그인하지 않는 복약 돌보미 화면에는 보호자 이름을 보내지 않고 `보호자`로 둡니다. (12/23 추가)
+- `is_taken: false`이면 `checked_at`과 `checked_by_label`은 `null`입니다.
 - 기록이 없는 먹는 때는 목록에 없습니다(= 기록 없음). `is_taken: false`는 '안 먹임'입니다.
 - 에러: `401`, `404`, `422` 날짜 형식
 

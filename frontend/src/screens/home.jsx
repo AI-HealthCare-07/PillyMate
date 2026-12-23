@@ -315,7 +315,7 @@ function GivenLine({ doses }) {
     { done: careVerb(doses.filter((d) => d.given)).done },
   );
   if (!text) return null;
-  return <p className="text-13 text-muted">{text}</p>;
+  return <p className="break-words text-13 text-muted">{text}</p>;
 }
 
 /** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양. 먹인 사람·시각은 묶음 아래 한 줄(GivenLine)로.

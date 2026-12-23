@@ -53,7 +53,7 @@ class Config(BaseSettings):
     # 이미지 저장소: "local"이면 S3 없이 로컬 폴더에 저장 (개발용), "s3"면 AWS S3 사용
     STORAGE_BACKEND: Literal["local", "s3"] = "local"
     LOCAL_STORAGE_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, ".local_storage")
-    AWS_REGION: str = "ap-northeast-2"
+    AWS_REGION: str = "ap-southeast-2"
     S3_BUCKET: str = ""
     S3_PRESIGNED_URL_EXPIRE_SECONDS: int = 600  # 명세 6번: presigned URL 10분 유효
     # 처방 원본 사진 자동 정리 간격(초) (services/prescription_image): 확정 뒤 삭제 실패 재시도 + 확정하지 않은 사진 7일 뒤 삭제.
@@ -156,7 +156,7 @@ class Config(BaseSettings):
     # 지금 가입 화면의 약관·개인정보 동의 문구 버전. 다른 값으로 가입하면 거절한다.
     # frontend/src/data/privacy.js의 SIGNUP_TERMS_VERSION·SIGNUP_PRIVACY_VERSION과 같이 올린다
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
-    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12b"
+    SIGNUP_PRIVACY_VERSION: str = "draft-2026-12c"
 
     # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.

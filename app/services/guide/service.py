@@ -35,6 +35,7 @@ from app.services.guide.combination_notice import REASON_CHECK as COMBINATION_CH
 from app.services.guide.combination_notice import REASON_DUR as COMBINATION_DUR_REASON
 from app.services.guide.combination_notice import REASON_DUR_CONDITION as COMBINATION_DUR_CONDITION_REASON
 from app.services.guide.combination_notice import apply_prescribed_combinations, emergency_exceptions
+from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.drug_reference import build_references_with_report, route_of_form, site_of
 from app.services.guide.final_guards import apply_final_guards
 from app.services.guide.generator import (
@@ -75,6 +76,7 @@ from app.services.guide.pharmacy_bag import (
     usage_form_conflict_reason,
     with_pharmacy_references,
 )
+from app.services.guide.pregnancy_program_notice import add_pregnancy_program_notice
 from app.services.guide.storage_wording import guide_sentence_storage_words, storage_printed_in_usage
 from app.services.guide.unreviewed_drug_reference import UNREVIEWED_HEADER, UNREVIEWED_REASON, unreviewed_references
 
@@ -336,7 +338,10 @@ def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
     부정 조각('중이염 아님')은 보지 않는다(kdca_home_care.affirmed_fragments). 템플릿의 exclude_user_input은 그 말이 든
     병 조각(쉼표로 나눈 괄호 포함 원문)에만 적용한다: '이 뽑아야 한대요'는 아직 뽑지 않았고, '충치(없음.)'는 충치가 아니며,
     '지루 피부염, 습진'의 습진은 피부염 질환군을 켠다."""
-    pieces = [(_squash(p), [_squash(f) for f in affirmed_fragments(p)]) for p in diagnosis_pieces(diagnosis_user_input)]
+    pieces = [
+        (_squash(p), [drop_other_disease_words(f) for f in affirmed_fragments(p)])
+        for p in diagnosis_pieces(diagnosis_user_input)
+    ]
     found: list[tuple[int, str]] = []
     for group, tpl in _group_templates():
         excluded = [_squash(w) for w in tpl.get("exclude_user_input", [])]
@@ -659,7 +664,9 @@ def generate_guide(
     guide = keep_dropped_reasons(guide, joined, references)
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
-    return apply_final_guards(guide, meds, references, predecessors)
+    guide = apply_final_guards(guide, meds, references, predecessors)
+    # 임신예방프로그램 약: 여자아이·만 13세(초경 평균 연령) 이상만. 성별은 여기서만 쓰고 LLM에는 보내지 않는다
+    return add_pregnancy_program_notice(guide, meds, child.get("gender"), age_months)
 
 
 # how_to_give에서 근거를 확인할 제형 요령: (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다)
