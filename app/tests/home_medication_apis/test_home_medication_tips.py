@@ -22,7 +22,7 @@ def test_fever_medicine_gets_class_and_liquid_tips_without_counts():
     joined = " ".join(t.text for t in found.tips)
     assert found.ingredients == ["아세트아미노펜"] and found.has_ingredient_tips
     assert "처방받은 약에 해열제 성분이 들어 있는지" in joined
-    assert "번갈아 먹이는 방법은 일반적으로 권하지 않아요" in joined and "계량컵" in joined
+    assert "다른 해열제를 번갈아 먹이지 마세요" in joined and "계량컵" in joined
     assert "하루 5회" not in joined and not nums(joined)
     assert all(t.source_title and (t.source_url or "").startswith("https://") for t in found.tips)
 

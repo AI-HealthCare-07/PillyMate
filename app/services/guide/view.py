@@ -269,13 +269,20 @@ def build_med_tips(guide: dict) -> list[str]:
 
 # 묶음 이름. 문장 내용은 바꾸지 않고 '어느 약 이야기인지'만 붙인다 (웹 검증 A7).
 TIP_GROUP_LABEL = {**CLASS_KO, "liquid": "시럽·물약", "common": "모든 약"}
+# 템플릿에서 뺀 팁 id. 저장된 가이드에는 남아 있어, 다시 그릴 때도 원래 묶음에 두려고 적는다.
+RETIRED_TIP_GROUP = {
+    "apap.switch": "antipyretic_apap",
+    "ibu.switch": "antipyretic_ibu",
+    "dexibu.switch": "antipyretic_dexibu",
+}
 
 
 @functools.cache
 def _tip_group_of() -> dict[str, str]:
     """DATA-REF-007 팁 id → 묶음 키(약 계열 키, 'liquid', 'common')."""
     tips = load("DATA-REF-007_med_tips.json")
-    out = {it["id"]: cls for cls, items in tips["classes"].items() for it in items}
+    out = dict(RETIRED_TIP_GROUP)
+    out.update({it["id"]: cls for cls, items in tips["classes"].items() for it in items})
     out.update({it["id"]: form for form, items in tips["dosage_form_tips"].items() for it in items})
     return out
 

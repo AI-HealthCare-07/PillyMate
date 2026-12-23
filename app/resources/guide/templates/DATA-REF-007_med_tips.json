@@ -165,23 +165,16 @@
         "source_check": "revised"
       },
       {
-        "id": "apap.alternate",
-        "text": "두 가지 해열제를 번갈아 먹이는 방법은 일반적으로 권하지 않아요. (질병관리청 안내)",
-        "source": "KDCA_FEVER",
-        "needs_review": false,
-        "source_check": "revised"
-      },
-      {
         "id": "apap.one_at_a_time",
-        "text": "해열제는 한 번에 한 가지만 먹이세요. 성분이 다른 해열제 두 가지를 한꺼번에 먹이지 마세요. (식약처 안내)",
+        "text": "해열제는 한 번에 한 가지만 먹이세요. (식약처 안내)",
         "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
       },
       {
-        "id": "apap.switch",
-        "text": "해열제를 먹고 2~3시간이 지나도 열이 높아 다른 계열로 바꾸려면, 먼저 의사에게 확인하고 정해 준 간격을 지키세요. 아세트아미노펜과 이부프로펜·덱시부프로펜이 서로 다른 계열이에요. (식약처 안내)",
-        "source": "MFDS_FEVER_CARD",
+        "id": "apap.alternate",
+        "text": "열이 안 떨어진다고 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
+        "source": "KDCA_FEVER",
         "needs_review": false,
         "source_check": "revised"
       }
@@ -197,29 +190,22 @@
         "only_as_needed_note": "필요할 때 먹는 처방에만 붙인다. 정해진 횟수(예: 하루 3번)로 먹는 처방에 붙으면 4번까지 먹여도 된다고 읽힐 수 있다. 처방 용법에 간격이 있으면 generator.INTERVAL_TIP_CLASS가 뺀다"
       },
       {
-        "id": "ibu.same_family",
-        "text": "이부프로펜과 덱시부프로펜은 이름은 달라도 같은 계열 해열제예요. 둘을 번갈아 먹이지 마세요.",
+        "id": "ibu.one_at_a_time",
+        "text": "해열제는 한 번에 한 가지만 먹이세요. (식약처 안내)",
         "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
       },
       {
         "id": "ibu.alternate",
-        "text": "두 가지 해열제를 번갈아 먹이는 방법은 일반적으로 권하지 않아요. (질병관리청 안내)",
+        "text": "열이 안 떨어진다고 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
         "source": "KDCA_FEVER",
         "needs_review": false,
         "source_check": "revised"
       },
       {
-        "id": "ibu.one_at_a_time",
-        "text": "해열제는 한 번에 한 가지만 먹이세요. 성분이 다른 해열제 두 가지를 한꺼번에 먹이지 마세요. (식약처 안내)",
-        "source": "MFDS_FEVER_CARD",
-        "needs_review": false,
-        "source_check": "revised"
-      },
-      {
-        "id": "ibu.switch",
-        "text": "해열제를 먹고 2~3시간이 지나도 열이 높아 다른 계열로 바꾸려면, 먼저 의사에게 확인하고 정해 준 간격을 지키세요. 아세트아미노펜과 이부프로펜·덱시부프로펜이 서로 다른 계열이에요. (식약처 안내)",
+        "id": "ibu.same_family",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
         "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
@@ -236,29 +222,22 @@
         "only_as_needed_note": "필요할 때 먹는 처방에만 붙인다. 정해진 횟수(예: 하루 3번)로 먹는 처방에 붙으면 4번까지 먹여도 된다고 읽힐 수 있다 (#159 리뷰)"
       },
       {
-        "id": "dexibu.same_family",
-        "text": "이부프로펜과 덱시부프로펜은 이름은 달라도 같은 계열 해열제예요. 둘을 번갈아 먹이지 마세요.",
+        "id": "dexibu.one_at_a_time",
+        "text": "해열제는 한 번에 한 가지만 먹이세요. (식약처 안내)",
         "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
       },
       {
         "id": "dexibu.alternate",
-        "text": "두 가지 해열제를 번갈아 먹이는 방법은 일반적으로 권하지 않아요. (질병관리청 안내)",
+        "text": "열이 안 떨어진다고 다른 해열제를 번갈아 먹이지 마세요. 아이가 많이 힘들어하면 의사와 먼저 상의하세요. (질병관리청 안내)",
         "source": "KDCA_FEVER",
         "needs_review": false,
         "source_check": "revised"
       },
       {
-        "id": "dexibu.one_at_a_time",
-        "text": "해열제는 한 번에 한 가지만 먹이세요. 성분이 다른 해열제 두 가지를 한꺼번에 먹이지 마세요. (식약처 안내)",
-        "source": "MFDS_FEVER_CARD",
-        "needs_review": false,
-        "source_check": "revised"
-      },
-      {
-        "id": "dexibu.switch",
-        "text": "해열제를 먹고 2~3시간이 지나도 열이 높아 다른 계열로 바꾸려면, 먼저 의사에게 확인하고 정해 준 간격을 지키세요. 아세트아미노펜과 이부프로펜·덱시부프로펜이 서로 다른 계열이에요. (식약처 안내)",
+        "id": "dexibu.same_family",
+        "text": "이부프로펜과 덱시부프로펜은 같은 종류의 약이에요. 함께 먹이거나 번갈아 먹이지 마세요. (식약처 안내)",
         "source": "MFDS_FEVER_CARD",
         "needs_review": false,
         "source_check": "revised"
