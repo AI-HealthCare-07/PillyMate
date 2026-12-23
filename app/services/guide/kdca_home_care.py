@@ -18,6 +18,7 @@ from functools import cache
 from pathlib import Path
 
 from app.services.diagnosis_code_names import load_easy_names
+from app.services.guide.diagnosis_wording import normalize_diagnosis
 from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.kdca_doc_map import (
     DIAGNOSIS_WORDS,
@@ -234,7 +235,7 @@ def allergy_hint_from(diagnosis: str | None) -> bool:
 
 def _name_text(diagnosis: str | None) -> str:
     """병명 글 → 띄어쓰기를 지운 글. 병을 잇는 말('및'·'그리고'·'&'·'와'·'과')은 쉼표로 바꿔 병을 나눈다."""
-    return AND_WORD.sub(",", diagnosis or "").replace(" ", "")
+    return AND_WORD.sub(",", normalize_diagnosis(diagnosis)).replace(" ", "")
 
 
 def _negated_after_bracket(piece: str) -> bool:
@@ -245,7 +246,7 @@ def _negated_after_bracket(piece: str) -> bool:
 
 def diagnosis_pieces(diagnosis: str | None) -> list[str]:
     """병명 글 → 괄호 밖 쉼표·'및'·'와/과'로 나눈 병 단위 조각 (띄어쓰기·괄호는 그대로)."""
-    return _split_outside_brackets(AND_WORD.sub(",", diagnosis or ""))
+    return _split_outside_brackets(AND_WORD.sub(",", normalize_diagnosis(diagnosis)))
 
 
 def affirmed_fragments(diagnosis: str | None, *, skip_vaccination: bool = False) -> list[str]:
@@ -286,8 +287,8 @@ HEDGE_WORDS = ("의심", "소견", "가능성", "진단")
 def _without_negated_words(frag: str) -> str:
     """부정 말이 든 낱말과 그 바로 앞 낱말만 뺀 글 ('충치 통증 없음' → '충치', '중이염 아님' → '').
 
-    그 사이의 '의심'·'소견' 같은 말은 건너뛰고 그 앞 낱말을 뺀다 ('중이염 의심 아님'·'폐렴 소견 없음' → '', PR 전 diff 검토).
-    띄어쓰기가 없으면 낱말을 나눌 수 없어 조각 전체가 빠진다."""
+    그 사이의 '의심'·'소견' 같은 말은 건너뛰고 그 앞 낱말을 뺀다. '중이염 의심 아님'·'중이염 아닌 감기'처럼 병명을 부정한 말은
+    대부분 그 전에 normalize_diagnosis가 뺀다. 띄어쓰기가 없으면 낱말을 나눌 수 없어 조각 전체가 빠진다."""
     words = frag.split()
     drop: set[int] = set()
     for i, word in enumerate(words):

@@ -29,9 +29,12 @@ export async function request(path, { method = 'GET', body, timeoutMs, fallback 
     });
     // 로그인 만료·잘못된 토큰이면 로그인 화면으로 보내요(화면 메모리도 비워요).
     if (response.status === 401) handleUnauthorized();
-    data = await response.json().catch((error) => {
+    // 204(지우기 등)는 본문이 없어서 읽지 않아요.
+    data = response.status === 204 ? null : await response.json().catch((error) => {
       // 성공 응답을 받다가 끊기거나 시간이 다 됐으면 응답을 못 받은 것과 같아요. JSON이 아닌 본문은 비어 있는 것으로 봐요.
-      if (response.ok && !(error instanceof SyntaxError)) throw error;
+      // Safari는 이 오류가 DOMException일 수 있어서 instanceof가 아니라 이름으로 비교해요.
+      // 시간 제한이 있는 요청(복약 체크)은 본문이 꼭 있어요. Safari는 받다가 끊겨도 SyntaxError일 수 있어서 이름을 보지 않아요.
+      if (response.ok && (timeoutMs || error?.name !== 'SyntaxError')) throw error;
       return null;
     });
   } catch {
