@@ -98,6 +98,19 @@ class TestTemporaryShareAPI(TestCase):
             response = await authenticate(client, link)
             assert response.status_code == 409
 
+    async def test_detail_tells_dosage_form_and_route(self):
+        # 화면이 '먹였어요/발랐어요'를 약 이름이 아니라 제형·경로로도 고를 수 있게 내려 준다
+        headers, path, payload, _, medication, _ = await prepare()
+        await Medication.filter(id=medication.id).update(dosage_form="CREAM", route="EXTERNAL")
+        link = await create_link(headers, path, payload)
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+            assert (await authenticate(client, link)).status_code == 200
+            response = await client.get(f"{PUBLIC}/detail", params={"share_id": link["share_id"]})
+
+        item = response.json()["items"][0]
+        assert (item["dosage_form"], item["route"]) == ("CREAM", "EXTERNAL")
+
     async def test_dose_sync_and_revoke(self):
         headers, path, payload, prescription, medication, today = await prepare()
         link = await create_link(headers, path, payload)

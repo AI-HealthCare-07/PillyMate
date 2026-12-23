@@ -50,6 +50,7 @@
   - [drug_permit_노선도.html](guides/약_데이터_노선도/drug_permit_노선도.html) — `app/data/drug_permit.csv`를 읽는 코드, 약효 분류 찾기 세 갈래(처방전·약봉투·둘 다), 이름 조각내기(`parse_name`), OCR 정확도 숫자(#135)
   - [drug_refs_노선도.html](guides/약_데이터_노선도/drug_refs_노선도.html) — `drug_refs.json`을 만드는 스크립트 순서(todo → review → done), 가이드 참고자료로 쓰이는 길, 5차 세트 참고자료 숫자
 - [개인정보_담당_이메일_설정_안내.md](guides/개인정보_담당_이메일_설정_안내.md) — 동의 화면에 담당 이메일을 띄우는 `VITE_PRIVACY_CONTACT_EMAIL` 설정
+- [배포_준비_체크리스트_2026-12-23.md](guides/배포_준비_체크리스트_2026-12-23.md) — EC2 생성 뒤 첫 배포까지: AWS 설정·서버 준비·`.prod.env`·머지 순서·스크립트가 안 하는 DB 기동과 마이그레이션·동작 확인
 - [사용자_설문_안내.md](guides/사용자_설문_안내.md) — 구글폼 설문 문항·안내 문구, 앱 링크를 띄우는 `VITE_SURVEY_URL` 설정, 결과 정리 방법
 
 ## experiments/ — 실험·비교

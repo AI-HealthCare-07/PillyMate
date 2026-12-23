@@ -1,7 +1,12 @@
 import pytest
 
+from app.services.guide.disease_warnings import diseases_of
 from app.services.guide.generator import conditions_of
+from app.services.guide.kdca_home_care import docs_by_name, load_prefetched
 from app.services.guide.service import _group_templates, disease_groups_of
+
+AGES = (1, 3, 5, 8, 15)
+PF = load_prefetched()
 
 
 @pytest.mark.parametrize(
@@ -64,11 +69,44 @@ def test_every_template_word_still_picks_its_group():
             assert group in disease_groups_of(w), (group, w)
 
 
-def test_comma_less_negation_keeps_the_other_disease():
-    # '중이염 아니고 감기'는 부정 말이 든 낱말과 그 앞 낱말('중이염')만 빠지고 감기는 남는다.
-    # (질병관리청 문서 찾기 docs_by_name은 아직 조각 전체를 뺀다)
-    assert conditions_of({"diagnosis_user_input": "중이염 아니고 감기"}) == set()
-    assert disease_groups_of("중이염 아니고 감기") == ["cold_bronchitis"]
+@pytest.mark.parametrize("age", AGES)
+def test_negation_without_comma_keeps_cold_everywhere(age):
+    text = "중이염 아니고 감기"
+    prescription = {"diagnosis_user_input": text}
+    assert disease_groups_of(text) == ["cold_bronchitis"]
+    assert conditions_of(prescription) == set()
+    assert "otitis" not in diseases_of(prescription, age * 12)
+    assert [d.sn for d in docs_by_name(text, age, False, PF)] == [5423]
+
+
+@pytest.mark.parametrize("age", AGES)
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("중이염(없음)", []),
+        ("중이염 (없음), 감기", [("J00", 5423)]),
+        ("중이염 아님", []),
+        ("굴절이상(근시, 원시, 난시)", [("H52", 5217)]),
+        ("충치 통증 없음", [("K02", 6891)]),
+        ("예방접종 후 발열, 변비", [("K590", 5722)]),
+        # '알레르기'만 남아 5806 「알레르기」 문서가 붙지 않는다 (NOT_ALLERGY와 같은 범위)
+        ("알레르기 비염 아님, 감기", [("J00", 5423)]),
+        ("알레르기 결막염 아님", []),
+        # '의심'·'소견'을 건너뛰고 앞 병명까지 부정한다 (PR 전 diff 검토)
+        ("중이염 의심 아님", []),
+        ("폐렴 소견 없음", []),
+    ],
+)
+def test_docs_by_name_uses_same_negation(text, expected, age):
+    assert [(d.code, d.sn) for d in docs_by_name(text, age, False, PF)] == expected
+
+
+@pytest.mark.parametrize("text", ["중이염 의심 아님", "폐렴 소견 없음", "알레르기 비염 의심 아님"])
+def test_hedge_word_before_negation_negates_the_disease(text):
+    # 전에는 '의심'·'소견'만 빠지고 병명이 남았다(#233 알려진 한계). 이제 그 앞 병명까지 부정한다 (PR 전 diff 검토)
+    assert disease_groups_of(text) == []
+    assert conditions_of({"diagnosis_user_input": text}) == set()
+    assert diseases_of({"diagnosis_user_input": text}, 60) == []
 
 
 @pytest.mark.parametrize(
@@ -79,11 +117,6 @@ def test_comma_less_negation_keeps_the_other_disease():
         ("충치 통증 없음", ["dental_care"], "caries"),
         ("중이염 재발 예방", ["otitis_sinusitis"], "otitis"),
         ("중이염 열 없음", ["otitis_sinusitis"], "otitis"),
-        (
-            "중이염 의심 아님",
-            ["otitis_sinusitis"],
-            "otitis",
-        ),  # 알려진 한계: 병명과 부정 말 사이에 낱말이 끼면 병명이 남는다
     ],
 )
 def test_negated_symptom_word_keeps_the_disease(text, groups, cond):
@@ -111,6 +144,4 @@ def test_bracket_negation_and_piece_exclusion(text, groups):
 @pytest.mark.parametrize("text", ["감기(급성 비인두염) 아님", "접촉성 피부염(알레르기성) 아님"])
 def test_bracket_negation_finds_no_kdca_doc(text):
     # 질환군이 없으면 질병관리청 문서 찾기로 가므로 같은 규칙이어야 한다 (PR 전 diff 검토)
-    from app.services.guide.kdca_home_care import docs_by_name, load_prefetched
-
-    assert docs_by_name(text, 3, False, load_prefetched()) == []
+    assert docs_by_name(text, 3, False, PF) == []

@@ -57,6 +57,7 @@ from app.services.guide.allergy_label_rules import (
     facts_fully_known,
 )
 from app.services.guide.allergy_permit_facts import ALLERGY_FACTS_KEY
+from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.kdca_home_care import kdca_home_care_template, kdca_symptom_template
@@ -151,7 +152,28 @@ EAR_LOOKALIKE_WORDS = (
     "귀뚫기",
     "귀구더기",
     "방귀",  # 병명 칸에 보호자가 적는 말 ('과민대장증후군, 방귀'). 상병마스터 병명이 아니다 (#231 리뷰)
+    "귀찮",
+    "귀국",
+    "귀엽",
+    "귀여",
+    "귀신",
+    # '귀가 아파요'는 남겨야 하므로 집에 돌아간다는 뜻이 분명할 때만 지운다. '귀가 후'는 아래 EAR_HOME_AFTER
+    "귀가해",
+    "귀가했",
+    "귀가한",
+    "귀가하",
 )
+# '귀가 후 열이 나요'의 '귀가 후'만 지운다. 뒤에 한글이 이어지는 '귀가 후끈거려요'·'귀가 후벼 파듯'은 귀 증상이다 (#240 리뷰)
+EAR_HOME_AFTER = re.compile(r"귀가 ?후(?:에|부터)?(?![가-힣])")
+
+
+def drop_ear_lookalikes(text: str) -> str:
+    """'사마귀'·'귀찮아요'·'귀가 후' 같은 말을 '|'로 지운 글 (띄어쓰기를 지우기 전에 쓴다)."""
+    for w in EAR_LOOKALIKE_WORDS:
+        text = text.replace(w, "|")
+    return EAR_HOME_AFTER.sub("|", text)
+
+
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
@@ -184,9 +206,8 @@ def conditions_of(prescription: dict) -> set[str]:
 
     raw = prescription.get("diagnosis_user_input") or ""
     codes = [c.strip().upper() for c in str(prescription.get("diagnosis_extracted") or "").split(",")]
-    for w in EAR_LOOKALIKE_WORDS:  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
-        raw = raw.replace(w, "|")
-    text = "|".join(frag.replace(" ", "") for frag in affirmed_fragments(raw))
+    raw = drop_ear_lookalikes(raw)  # '사마귀'·'기저귀'·'귀지'의 '귀'가 중이염을 켜지 않게 (위 EAR_LOOKALIKE_WORDS)
+    text = "|".join(drop_other_disease_words(frag) for frag in affirmed_fragments(raw))
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
@@ -848,15 +869,48 @@ def _short(name: str, n: int = 18) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
-# 한 글자 증상 낱말(focus symptom_keywords)이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
+# '토했'과 '토해'를 함께 적어도 이유에는 '구토'만 한 번 보이도록 이름과 찾을 말을 나눈다.
+# 붙여 쓴 말과 조사가 붙은 말을 적는다. 따로 쓴 '열'·'토'·'입'·'피'는 SYMPTOM_ALONE이 맞춘다.
+SYMPTOM_WORD_FORMS: dict[str, tuple[str, ...]] = {
+    "구토": ("구토", "토했", "토해", "토하", "토함", "토할", "토를", "토도", "토한", "토가", "토나", "토사물", "토합", "토많", "분수토"),
+    "입안": (
+        "입안", "입속", "입술", "입맛", "입이", "입에", "입을", "입만", "입도", "입아파", "입천장", "입가", "입주변", "입주위", "입병",
+    ),
+    "출혈": ("출혈", "피가", "피나", "피났", "코피", "피맛", "피도", "피를", "피만", "피까지", "피흘", "피섞", "피납", "피남", "피많"),
+    "부기": ("부기", "붓기", "붓", "부었", "부어", "부은", "부음", "부종", "부풀", "부웠", "부워", "부으", "부을"),
+    "이 색 변화": (
+        "변색", "색이 변", "색이 달라", "색이 바뀌", "색이 까매", "색이 까맣", "색이 검", "색이 누렇", "색이 누래", "색이 어두", "색이 어둡", "색이 이상",
+        "색깔이 변", "색깔이 이상", "색 변화", "색변화",
+    ),
+    "이 빠짐": ("빠졌", "빠졋", "빠지", "빠진", "빠져", "빠질", "빠집", "빠짐"),
+    "열": (
+        "열이", "열나", "열났", "열남", "열도", "열은", "열을", "열만", "열까지", "열인", "열같", "열있", "열올", "열안",
+        "열로", "열과", "열때", "열납", "열많", "발열", "고열", "미열", "해열", "열감", "열꽃", "열기운",
+    ),
+}  # fmt: skip
+
+# 따로 쓴 한 글자('밤에 열'·'피 조금 나요'·'토 많이 해요')는 낱말 모양으로 맞춘다. 긴 말만 적으면 뒤에 오는 말마다 빠진다
+# (#240 리뷰). '집에서 피부'·'피곤'처럼 다른 낱말의 첫 글자는 맞지 않는다. '열 살'·'열 번'은 수를 세는 말이다('열 살짝'·'열 시럽'은 아니다).
+SYMPTOM_ALONE: dict[str, re.Pattern[str]] = {
+    "열": re.compile(
+        r"(?:(?<![가-힣])|(?<=\d도))열(?![가-힣])(?! ?(?:살(?![짝살])|번(?!갈)|개|시(?![작럽트])|달(?![라아])|분(?!명)|방울))"
+    ),
+    "구토": re.compile(r"(?<![가-힣])토(?![가-힣])"),
+    "입안": re.compile(r"(?<![가-힣])입(?![가-힣])"),
+    "출혈": re.compile(r"(?<![가-힣])피(?![가-힣])(?! ?검사)"),
+}
+
+# 증상 낱말이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
 # 수족구병 '침'이 특이사항 '기침'에 걸려 '증상(침)과 관련 있어요'가 나왔다 (실제 가이드 눈 확인).
+# '아토피가'·'두피가'의 '피가', '흡입이'의 '입이', '고막 파열이'의 '열이'도 같은 문제다.
 SYMPTOM_LOOKALIKE_WORDS = {
     "침": ("기침", "아침", "침대"),  # '어제 아침부터'·'침대에서' (#231 리뷰)
-    "부": ("부터", "피부", "부위", "전부", "복부"),  # '어제부터'·'피부'·'뽑은 부위'·'전부 토했어요'·'복부 통증'
-    "피": ("피곤", "피부", "피로"),
-    # 치아 외상 '색'(이 색이 변했어요)이 '노란색 콧물'·'안색'에 걸리지 않게. 이 색 변화를 색 이름으로 적은 말
-    # ('이가 노란색으로 변했어요')도 같이 빠진다
-    "색": ("노란색", "누런색", "초록색", "녹색", "연두색", "빨간색", "흰색", "갈색", "안색", "혈색"),
+    "출혈": ("아토피", "두피", "표피", "커피"),
+    "입안": ("흡입", "주입", "투입", "삽입", "옷을 입", "옷 입"),
+    "구토": ("토마토", "토요일", "토끼", "(토)"),
+    # '노란색 콧물' 등을 빼기 위해 색 이름을 지우므로 '이가 노란색으로 변했어요'도 같이 빠진다.
+    "이 색 변화": ("노란색", "누런색", "초록색", "녹색", "연두색", "빨간색", "흰색", "갈색", "안색", "혈색", "피부색"),
+    "열": ("파열", "치열", "구개열", "균열", "계열"),
     "귀": EAR_LOOKALIKE_WORDS,
 }
 
@@ -864,7 +918,11 @@ SYMPTOM_LOOKALIKE_WORDS = {
 def _symptom_hit(word: str, symptoms: str) -> bool:
     for w in SYMPTOM_LOOKALIKE_WORDS.get(word, ()):
         symptoms = symptoms.replace(w, "|")
-    return word in symptoms
+    if word == "귀":
+        symptoms = EAR_HOME_AFTER.sub("|", symptoms)
+    if word in SYMPTOM_ALONE and SYMPTOM_ALONE[word].search(symptoms):
+        return True
+    return any(form in symptoms for form in SYMPTOM_WORD_FORMS.get(word, (word,)))
 
 
 def _i_ga(word: str) -> str:

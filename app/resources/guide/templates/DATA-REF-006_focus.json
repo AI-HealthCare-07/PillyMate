@@ -165,8 +165,7 @@
         ],
         "symptom_keywords": [
           "설사",
-          "구토",
-          "토"
+          "구토"
         ],
         "source_check": "revised",
         "max_months": 5
@@ -187,8 +186,7 @@
         ],
         "symptom_keywords": [
           "설사",
-          "구토",
-          "토"
+          "구토"
         ],
         "source_check": "revised",
         "min_months": 6
@@ -428,7 +426,7 @@
         "needs_review": false,
         "boost_classes": [],
         "symptom_keywords": [
-          "입",
+          "입안",
           "안 먹",
           "못 먹",
           "침"
@@ -463,7 +461,6 @@
         "needs_review": false,
         "boost_classes": [],
         "symptom_keywords": [
-          "피",
           "출혈"
         ],
         "source_check": "revised"
@@ -480,8 +477,7 @@
         "needs_review": false,
         "boost_classes": [],
         "symptom_keywords": [
-          "부",
-          "붓"
+          "부기"
         ],
         "source_check": "revised"
       }
@@ -522,7 +518,7 @@
         "boost_classes": [],
         "symptom_keywords": [
           "검진",
-          "색"
+          "이 색 변화"
         ],
         "source_check": "revised"
       },
@@ -538,7 +534,7 @@
         "needs_review": false,
         "boost_classes": [],
         "symptom_keywords": [
-          "빠"
+          "이 빠짐"
         ],
         "source_check": "revised"
       }

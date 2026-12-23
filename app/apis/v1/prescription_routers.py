@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, status
 from fastapi.responses import JSONResponse as Response
 from pydantic import BaseModel, Field
 
@@ -12,6 +12,7 @@ from app.dtos.prescriptions import (
     PrescriptionConfirmRequest,
     PrescriptionDetailResponse,
 )
+from app.services.medication_interactions import warm_interactions
 from app.services.prescriptions import PrescriptionService
 
 prescription_router = APIRouter(prefix="/prescriptions", tags=["prescriptions"])
@@ -26,10 +27,12 @@ async def confirm_prescription(
     prescription_id: PrescriptionId,
     request: PrescriptionConfirmRequest,
     guardian: CurrentGuardian,
+    background: BackgroundTasks,
     service: Annotated[PrescriptionService, Depends(PrescriptionService)],
 ) -> Response:
     """S-04 확인 화면에서 보호자가 고친 진단명·약 목록으로 처방을 확정한다."""
     detail = await service.confirm(prescription_id, guardian.id, request)
+    background.add_task(warm_interactions, detail.child_id)
     return Response(detail.model_dump(mode="json"), status_code=status.HTTP_200_OK)
 
 

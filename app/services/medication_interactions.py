@@ -106,6 +106,16 @@ async def _current_medicines(child: Child, today: date) -> list[tuple[Interactio
     return out
 
 
+async def prescription_medicine_ingredients(child: Child, today: date) -> list[dict]:
+    """집 약과 비교하는 처방 약의 이름과 허가 성분 (챗봇이 무엇과 비교했는지 말하게). 성분을 정하지 못하면 빈 목록."""
+    out = []
+    for ref, group, info in await _current_medicines(child, today):
+        if ref.source == "prescription":
+            med = _identify(ref, group, info)
+            out.append({"name": ref.name, "ingredients": sorted(med.ingredients) if med else []})
+    return out
+
+
 def _fetch_dur(seqs: set[str]) -> dict[str, dur_api.DurItemInfo] | None:
     try:
         return dur_api.fetch_items(seqs)
@@ -150,7 +160,10 @@ def _order(m: InteractionMedication) -> tuple[int, int, int]:
     return (0, m.prescription_id or 0, m.medication_id or 0)
 
 
-async def check_child_interactions(child: Child, today: date | None = None) -> MedicationInteractionsResponse:
+async def check_child_interactions(
+    child: Child, today: date | None = None, *, dur_cached_only: bool = False
+) -> MedicationInteractionsResponse:
+    """dur_cached_only: DUR API를 기다리지 않고 받아 둔 정보만 쓴다. 없으면 dur_checked=false (챗봇)."""
     today = today or datetime.now(tz=config.TIMEZONE).date()
     meds: list[_Med] = []
     unchecked: list[InteractionMedication] = []
@@ -166,7 +179,10 @@ async def check_child_interactions(child: Child, today: date | None = None) -> M
         unchecked = []
     groups = {m.group for m in meds}
     pairs = [(a, b) for i, a in enumerate(meds) for b in meds[i + 1 :] if a.group != b.group]
-    infos = await run_in_threadpool(_fetch_dur, {m.item_seq for m in meds}) if pairs and len(groups) > 1 else {}
+    infos: dict[str, dur_api.DurItemInfo] | None = {}
+    if pairs and len(groups) > 1:
+        fetch = dur_api.cached_items if dur_cached_only else _fetch_dur
+        infos = await run_in_threadpool(fetch, {m.item_seq for m in meds})
     age = _age_months(child.birth_date, today) if child.birth_date else None
 
     found = [x for a, b in pairs for x in _pair_findings(a, b, infos, age)]
@@ -177,3 +193,12 @@ async def check_child_interactions(child: Child, today: date | None = None) -> M
         dur_checked=infos is not None,
         checked_count=len(meds),
     )
+
+
+async def warm_interactions(child_id: int) -> None:
+    """처방을 확정한 뒤 뒤에서 미리 확인해 DUR 결과를 받아 둔다(가이드를 열 때 기다리지 않게). 실패해도 화면이 다시 확인한다."""
+    try:
+        if child := await Child.get_or_none(id=child_id):
+            await check_child_interactions(child)
+    except Exception:  # noqa: BLE001 — 미리 받기 실패로 확정 응답이 영향을 받지 않게
+        logger.exception("함께 먹는 약 미리 확인 실패")

@@ -101,10 +101,10 @@ HEALTH_RECORD_GUARDIAN_CONFIRM_MESSAGE = (
     "가입한 이메일로 받은 인증번호를 아이 정보의 '동의 관리'에 입력해 주세요."
 )
 HOME_MEDICATION_CONSENT_REQUIRED_MESSAGE = (
-    "건강정보 처리 동의가 없어 집에서 먹이는 약을 적을 수 없어요. 아이 정보에서 다시 동의해 주세요."
+    "건강정보 처리 동의가 없어 집에서 쓰는 약을 적을 수 없어요. 아이 정보에서 다시 동의해 주세요."
 )
 HOME_MEDICATION_GUARDIAN_CONFIRM_MESSAGE = (
-    "법정대리인 확인이 끝나지 않아 집에서 먹이는 약을 적을 수 없어요. "
+    "법정대리인 확인이 끝나지 않아 집에서 쓰는 약을 적을 수 없어요. "
     "가입한 이메일로 받은 인증번호를 아이 정보의 '동의 관리'에 입력해 주세요."
 )
 CHILD_CONSENT_REQUIRED_MESSAGE = (
@@ -415,7 +415,9 @@ def _guardian_mail_text(guardian: Guardian, child: Child, code: str) -> str:
         f"{guardian.name}님, PillyMate에서 '{child.name}' 아이를 등록하며 아래 내용에 동의하셨어요.\n\n"
         "- 법정대리인 확인: 등록한 아이의 부모 또는 법정대리인이에요.\n"
         "- 아이 개인정보 수집·이용: 이름 또는 별명, 생년월일, 체중, 성별(선택)\n"
-        "- 아이 건강정보(민감정보) 처리: 알레르기, 특이사항, 처방전 사진과 처방 내용, 복약 기록\n\n"
+        "- 아이 건강정보(민감정보) 처리: 알레르기, 특이사항, 처방전 사진과 처방 내용, 복약 기록, "
+        "직접 남긴 건강기록, 집에서 쓰는 약\n"
+        "- 국외 이전: 정보는 호주 시드니의 AWS 서버에 저장하고, 복약 가이드와 챗봇 답변은 미국 Anthropic이 만들어요.\n\n"
         "직접 동의하신 것이 맞으면 아래 인증번호를 PillyMate 앱에 입력해 주세요. 확인 전에는 처방을 올릴 수 없어요.\n\n"
         f"인증번호: {code}\n"
         f"(10분 동안 쓸 수 있어요. {GUARDIAN_CODE_MAX_ATTEMPTS}번 틀리면 다시 받아야 해요.)\n\n"

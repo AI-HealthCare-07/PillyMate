@@ -35,7 +35,7 @@ import httpx
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from app.core import config  # noqa: E402
-from app.services.guide.kdca_doc_map import MAP_PATH  # noqa: E402
+from app.services.guide.kdca_doc_map import MAP_PATH, focus_of  # noqa: E402
 from app.services.guide.kdca_home_care import KDCA_VIEW_URL, PREFETCHED_PATH, USE_SECTIONS  # noqa: E402
 from app.services.guide.mfds_drug_info_api import decoded  # noqa: E402
 
@@ -114,7 +114,7 @@ def wanted_docs() -> dict[int, set[str]]:
         if e.get("status") != "done":
             continue
         for d in e["docs"]:
-            out.setdefault(d["sn"], set(USE_SECTIONS)).update((e.get("focus") or {}).get("sections", ()))
+            out.setdefault(d["sn"], set(USE_SECTIONS)).update(focus_of(e, d["sn"]).get("sections", ()))
     return dict(sorted(out.items()))
 
 
