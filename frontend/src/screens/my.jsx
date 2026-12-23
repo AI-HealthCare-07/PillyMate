@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight, FileText, LogOut, ShieldCheck, UserPlus, UserRound, Users, UserX } from 'lucide-react';
+import { Bell, ChevronRight, FileText, LogOut, MessageSquareText, ShieldCheck, UserPlus, UserRound, Users, UserX } from 'lucide-react';
 import { fetchMe } from '../api/account.js';
 import { signOut } from '../api/authSession.js';
 import { fetchCaregivers } from '../api/childShares.js';
@@ -17,6 +17,7 @@ import { Modal } from '../components/ui/Modal.jsx';
 import { PushOptIn } from '../components/ui/PushOptIn.jsx';
 import { useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { SURVEY_URL } from '../data/survey.js';
 
 const phoneText = (phone) =>
   phone ? phone.replace(/^(01\d)(\d{3,4})(\d{4})$/, '$1-$2-$3') : '등록하지 않았어요';
@@ -246,6 +247,17 @@ export function MyScreen({ go, onTab }) {
             <MyAction icon={ShieldCheck} onClick={() => go('my-privacy')}>개인정보·동의 내역</MyAction>
           </Panel>
         </MySection>
+        {SURVEY_URL && (
+          <MySection title="의견">
+            <Panel>
+              <a href={SURVEY_URL} target="_blank" rel="noopener noreferrer" className={`${row} hover:bg-paper`}>
+                <MessageSquareText size={20} strokeWidth={1.75} className="shrink-0 text-brand" aria-hidden />
+                <span>의견 보내기 (익명 설문)<span className="sr-only"> (새 창)</span></span>
+                <ChevronRight size={18} className="ml-auto shrink-0 text-faint" aria-hidden />
+              </a>
+            </Panel>
+          </MySection>
+        )}
         <MySection title="계정">
           <Panel className="divide-y divide-line">
             <MyAction icon={LogOut} onClick={signOut}>로그아웃</MyAction>

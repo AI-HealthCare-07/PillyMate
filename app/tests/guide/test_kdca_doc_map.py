@@ -29,13 +29,31 @@ def test_exact_and_prefix_lookup():
     assert sns(["K5900"]) == [5722]  # 변비는 성인 문서 대신 아기·소아 대변 문서
 
 
+# 같은 문서를 더 좁게 거는 줄 → 병명 글자로 찾을 때 쓰는 줄(표에서 먼저 나옴). 좁은 줄은 코드·쉬운 병명으로만 쓰인다.
+# S335 허리 염좌: 5441의 팔다리 문장(압박·심장보다 높게·'주로 발목이나 무릎')을 뺀다 (12-22 다음 묶음)
+NARROWER_ROWS = {"S335": "S934"}
+
+
 def test_each_document_has_one_focus():
     # 여러 줄이 한 문서를 걸면 넣을 말·뺄 말이 같아야 한다 (병명으로 찾은 문서는 문서 번호로만 focus를 고른다)
     focus_by_sn: dict[int, set[str]] = {}
     for e in load_map().values():
+        if e["code"] in NARROWER_ROWS:
+            continue
         for d in e["docs"]:
             focus_by_sn.setdefault(d["sn"], set()).add(json.dumps(e.get("focus"), sort_keys=True, ensure_ascii=False))
     assert {sn: f for sn, f in focus_by_sn.items() if len(f) > 1} == {}
+
+
+@pytest.mark.parametrize(("narrow", "wide"), NARROWER_ROWS.items())
+def test_narrower_rows_only_drop_words(narrow, wide):
+    # 좁은 줄은 넓은 줄의 넣을 말 중 일부만 쓰고, 병명 글자로 찾으면 넓은 줄 focus가 걸린다
+    table = load_map()
+    n, w = table[narrow], table[wide]
+    assert n["docs"] == w["docs"]
+    assert set(n["focus"]["include"]) < set(w["focus"]["include"])
+    assert n["focus"]["exclude"] == w["focus"]["exclude"]
+    assert doc_for_sn(w["docs"][0]["sn"]).code == wide
 
 
 def test_prefetched_documents_are_exactly_the_linked_ones():
@@ -88,7 +106,7 @@ def ages_sns(code: str) -> set[int]:
     return {d.sn for age in (0, 3, 9, 15) for allergy in (False, True) for d in docs_for([code], age, allergy)}
 
 
-@pytest.mark.parametrize("code", ["J051", "J0510", "B010", "J451", "A099", "J030", "H101", "j05.1", " b01.0 "])
+@pytest.mark.parametrize("code", ["J051", "J0510", "B010", "J451", "A099", "J030", "H1020", "j05.1", " b01.0 "])
 def test_no_inherit_code_and_its_children_get_no_parent_document(code):
     assert ages_sns(code) == set()
 
@@ -101,7 +119,7 @@ def test_codes_not_blocked_still_inherit(code, sn):
 
 
 # 질병관리청 문서 검수(연결표 검수 문서 "쉬운 병명 상속을 막은 코드" 절)에서 문서가 맞다고 본 코드만 자기 줄로 다시 연다
-REOPENED = {"H669": 3568, "H6690": 3568, "H6691": 3568, "J042": 5727, "L011": 2087}
+REOPENED = {"H669": 3568, "H6690": 3568, "H6691": 3568, "J042": 5727, "L011": 2087, "H101": 5266}
 
 
 # 연결표에서 none으로 막은 뒤, 위 코드에 쉬운 병명이 붙어 no_inherit에도 넣은 코드 (쉬운 병명 소아 다빈도 1묶음).

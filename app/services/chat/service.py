@@ -8,21 +8,93 @@ from fastapi import HTTPException, status
 
 from app.core import config
 from app.dtos.chat import ChatRequest, ChatResponse
+from app.models.children import Child
+from app.models.home_medications import HomeMedication
 from app.models.prescriptions import Prescription
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.chat.bot import answer_chat, current_child_info
 from app.services.chat.rag import Passage, collect_passages
 from app.services.diagnosis_input import clean_diagnosis
 from app.services.guide.generator import age_months_on, allergy_list
+from app.services.home_medication_tips import home_medication_tips
+from app.services.home_medications import active_home_medications, kst_today
+from app.services.medication_interactions import (
+    SAME_INGREDIENT,
+    check_child_interactions,
+    prescription_medicine_ingredients,
+)
 from app.services.ocr_snapshot import insurance_code_for_lookup
 
 logger = logging.getLogger(__name__)
 
 CHAT_TIMEOUT_SECONDS = 30  # LLM 1번(25초 제한) + 여유
 
+# 함께 먹는 약 확인 결과의 종류 → 챗봇에 넘기는 말
+INTERACTION_LABELS = {
+    "dur_taboo": "식약처 DUR 병용금기",
+    "same_ingredient": "같은 성분이 들어 있음",
+    "efficacy_duplicate": "식약처 DUR 효능군 중복",
+}
+
 MSG_NOT_FOUND = "처방전을 찾을 수 없어요."
 MSG_NO_GUIDE = "가이드를 먼저 만들어 주세요."
 MSG_FAILED = "답변을 만들지 못했어요. 잠시 후 다시 물어봐 주세요."
+
+
+async def home_medication_context(child: Child, rows: list[HomeMedication]) -> dict | None:
+    """집에서 지금 먹이는 약과, 그 약이 든 '함께 먹는 약 확인' 결과. 적은 약이 없으면 None.
+
+    질문할 때마다 읽어서 가이드를 만든 뒤 적은 약도 바로 들어간다. DUR API는 느려서(수 초에서 수십 초) 부르지 않고,
+    홈·가이드 화면이 받아 둔 결과만 쓴다. 없으면 dur_checked=false로 넘겨 확인하지 못했다고 답하게 한다."""
+    if not rows:
+        return None
+    today = kst_today()
+    found = await check_child_interactions(child, today, dur_cached_only=True)
+    compared = [m for m in await prescription_medicine_ingredients(child, today) if m["ingredients"]]
+    age_months = age_months_on(child.birth_date, today) if child.birth_date else None
+    medications = []
+    for r in rows:
+        tips = home_medication_tips(r.name, r.item_seq, age_months)
+        medications.append(
+            {
+                "name": r.name,
+                "ingredients": tips.ingredients,
+                "started_on": r.started_on.isoformat(),
+                "cautions": [t.text for t in tips.tips],
+            }
+        )
+    # 집 약과 오늘 먹는 처방 약을 정말로 비교했는지. 비교할 짝이 없으면 DUR도 조회하지 않는다 (#241 리뷰)
+    unknown = {m.home_medication_id for m in found.unchecked if m.source == "home"}
+    did_compare = bool(compared) and any(
+        m["ingredients"] and r.id not in unknown for r, m in zip(rows, medications, strict=True)
+    )
+    overlap = any(
+        x.kind == SAME_INGREDIENT and {"home", "prescription"} == {x.a.source, x.b.source} for x in found.interactions
+    )
+    if overlap:
+        same_ingredient = "겹치는 성분이 있음"
+    elif did_compare:
+        same_ingredient = "겹치는 성분을 찾지 못함"
+    else:  # 오늘 먹는 처방이 없거나 성분을 알 수 없는 약뿐
+        same_ingredient = "비교하지 못함"
+    return {
+        "medications": medications,
+        "same_ingredient_check": {"result": same_ingredient, "compared_with": compared},
+        "checks": [
+            {
+                "result": INTERACTION_LABELS[x.kind],
+                "medicines": [x.a.name, x.b.name],
+                "ingredients": x.ingredients,
+                "effect_name": x.effect_name,
+                "reason": x.reason,
+                "condition": x.condition,
+            }
+            for x in found.interactions
+            if "home" in (x.a.source, x.b.source)
+        ],
+        "unchecked": [m.name for m in found.unchecked],
+        "dur_checked": found.dur_checked and did_compare,
+    }
 
 
 class ChatService:
@@ -52,7 +124,9 @@ class ChatService:
             for p in previous
         ]
 
-    async def get_reference_passages(self, current: Prescription) -> list[Passage]:
+    async def get_reference_passages(
+        self, current: Prescription, home_rows: list[HomeMedication] | None = None
+    ) -> list[Passage]:
         """RAG에 쓸 지금 처방 관련 공공 원문 문단 (질병분류기호·진단명·약). 파일 읽기는 스레드에서."""
         await current.fetch_related("medications")
         # 보호자가 확인 화면에서 맞다고 확인한 기호만 쓴다 (가이드와 같은 규칙, prescriptions.codes_for_guide).
@@ -71,6 +145,11 @@ class ChatService:
                 "dosage_form": m.dosage_form,  # 식약처 금기의 '(주사제에 한함)' 같은 제형 한정 (가이드와 같음)
             }
             for m in current.medications
+        ]
+        # 집에서 먹이는 약의 효능·부작용·보관도 찾게 한다 (미리 받은 원문이 있는 약만 나온다)
+        meds += [
+            {"name": h.name, "insurance_code": None, "item_seq": h.item_seq, "route": None, "dosage_form": None}
+            for h in home_rows or []
         ]
         allergies = allergy_list(current.child.allergies)  # 지금 값 (가이드를 만든 뒤 바뀌었어도)
         return await anyio.to_thread.run_sync(
@@ -96,7 +175,9 @@ class ChatService:
             on=p.prescription_date,
         )
         past_prescriptions = await self.get_previous_prescription_context(p, guardian_id)
-        passages = await self.get_reference_passages(p) if config.CHAT_RAG_ENABLED else []
+        home_rows = await active_home_medications(child.id, kst_today())
+        home_medications = await home_medication_context(child, home_rows)
+        passages = await self.get_reference_passages(p, home_rows) if config.CHAT_RAG_ENABLED else []
         try:
             with anyio.fail_after(CHAT_TIMEOUT_SECONDS):
                 result = await anyio.to_thread.run_sync(
@@ -108,6 +189,7 @@ class ChatService:
                         current_child=current_child,
                         past_prescriptions=past_prescriptions,
                         passages=passages,
+                        home_medications=home_medications,
                     ),
                     abandon_on_cancel=True,
                 )
