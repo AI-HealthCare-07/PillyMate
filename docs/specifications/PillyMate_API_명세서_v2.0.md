@@ -113,9 +113,12 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 25 | GET | `/children/{child_id}/as-needed-doses` | 필요할 때 먹는 약 기록 조회 | 필요 | 홈 |
 | 25-1 | POST | `/prescriptions/{prescription_id}/as-needed-doses` | 필요할 때 먹는 약 먹였다고 남기기 | 필요 | 홈 |
 | 25-2 | DELETE | `/as-needed-doses/{log_id}` | 잘못 남긴 기록 지우기 | 필요 | 홈 |
+| 26 | GET | `/children/{child_id}/home-medication-doses` | 집 약 먹인 기록 조회 | 필요 | 홈 |
+| 26-1 | POST | `/children/{child_id}/home-medications/{home_medication_id}/doses` | 집 약 먹였다고 남기기 | 필요 | 홈 |
+| 26-2 | DELETE | `/children/{child_id}/home-medication-doses/{log_id}` | 잘못 남긴 집 약 기록 지우기 | 필요 | 홈 |
 | 22 | GET | `/children/{child_id}/medication-interactions` | 지금 먹는 처방·집 약끼리 같은 성분·DUR 병용금기·효능군 중복 확인 | 필요 | 홈 |
 | 23 | GET·POST | `/children/{child_id}/home-medications` | 집에서 함께 먹이는 약 목록·적기 | 필요 | 홈 |
-| 23-1 | PATCH·DELETE | `/children/{child_id}/home-medications/{home_medication_id}` | 그만 먹인 날 적기·지우기 | 필요 | 홈 |
+| 23-1 | PATCH·DELETE | `/children/{child_id}/home-medications/{home_medication_id}` | 그만 먹인 날·약 이름 고치기, 지우기 | 필요 | 홈 |
 | 23-2 | GET | `/children/{child_id}/home-medications/tips` | 집에서 쓰는 약의 주의점 | 필요 | 가이드 |
 | P1 | GET | `/push/vapid-public-key` | 웹 푸시 공개 키 | 불필요 | 알림 |
 | P2 | POST | `/push/subscriptions` | 웹 푸시 구독 저장 | 필요 | 알림 |
@@ -312,11 +315,11 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | `profile` | 아이 정보, 아이 동의 |
 | `records` | 처방, 약, 복약 알림 시각·켜기, 가이드, 직접 남긴 건강기록 |
 | `doses` | 복약 체크, 함께 돌보는 보호자 연결 |
-| `as_needed` | 필요할 때 먹는 약 기록, 함께 돌보는 보호자 연결 |
+| `as_needed` | 필요할 때 먹는 약 기록, 집 약 먹인 기록, 함께 돌보는 보호자 연결 |
 | `home_meds` | 집에서 함께 먹이는 약 |
 
 - 값은 '달라졌는지'만 봅니다. 크기나 순서에는 뜻이 없습니다.
-- 저장해 두지 않고 부를 때마다 DB를 읽어 만듭니다. 아이 수와 상관없이 조회는 13번입니다.
+- 저장해 두지 않고 부를 때마다 DB를 읽어 만듭니다. 아이 수와 상관없이 조회는 14번입니다.
 - 아이 목록 자체가 바뀐 것(공유받음, 연결 끊김, 삭제)은 키가 늘거나 줄어드는 것으로 압니다.
 - 에러: `401`
 
@@ -1038,7 +1041,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 
 ```json
 // POST 요청
-{ "medication_id": 50, "check_limits": true, "confirmed_last_log_id": 7 }
+{ "medication_id": 50, "check_limits": true, "confirmed_last_log_id": 7, "confirm_overlap": "n12.h3" }
 ```
 
 | 요청 키 | 설명 |
@@ -1046,6 +1049,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 | `medication_id` | 필수 |
 | `check_limits` | 선택, 기본 `false`. `true`면 하루 최대 횟수와 최소 간격을 먼저 확인합니다 (12/24 추가) |
 | `confirmed_last_log_id` | 선택. 경고를 보고 '그래도 기록하기'를 눌렀을 때, 경고에 있던 `last_log_id`를 보냅니다. 그사이 기록이 더 생겼으면 다시 `409`입니다 (12/24 추가) |
+| `confirm_overlap` | 선택. 같은 성분 경고를 보고 '그래도 기록하기'를 눌렀을 때, 경고에 있던 `confirm_overlap`을 그대로 보냅니다. 그 뒤 겹치는 기록이 새로 생겼으면 다시 `409`입니다 (12/24 추가) |
 
 ```json
 // 응답 409 — 저장하지 않음 (check_limits가 true일 때만)
@@ -1063,8 +1067,53 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 - 하루 최대 횟수는 약의 `max_daily_count`로, 오늘(KST) 기록만 셉니다.
 - 최소 간격은 처방 용법의 `4~6시간` 앞 값, 없으면 가이드의 `min_interval_hours`입니다. 자정을 넘긴 마지막 기록도 봅니다. 둘 다 없으면 간격은 확인하지 않습니다.
 - 기록을 막는 것이 아니라 한 번 되묻는 것입니다. 같은 약을 두 보호자가 거의 동시에 남기면 뒤에 누른 쪽이 `409`를 받습니다.
-- 확인은 약(`medication_id`)마다 합니다. 같은 성분이 다른 처방이나 집 약에 있어도 합산하지 않습니다.
+- 하루 최대 횟수와 간격은 약(`medication_id`)마다 셉니다. 같은 성분이 다른 처방이나 집 약에 있어도 합산하지 않고, 아래 '같은 성분 경고'로 따로 알립니다.
 - 에러: `401`, `404`(남의 처방·기록), `409` `"처방을 먼저 확정해 주세요."` 또는 위 객체, `422` `"이 처방에 없는 약이 포함돼 있어요."`·`"필요할 때 먹는 약만 이렇게 기록할 수 있어요: {약 이름}"`
+
+#### 같은 성분 경고 (25-1·26-1 공통, 12/24 추가)
+
+`check_limits`가 `true`이고 남기려는 약이 해열 성분(아세트아미노펜, 또는 이부프로펜·덱시부프로펜)이면, 최근 24시간 안에 같은 계열을 먹인 기록이 있는지 확인합니다. 같은 약의 기록도 포함합니다. 24시간은 앱이 정한 알림 기간이며 의학적 한도가 아닙니다. 기록을 막지 않고 한 번 되묻습니다.
+
+| 보는 기록 | 시각 | `source` |
+| --- | --- | --- |
+| 필요할 때 먹는 처방약 | 먹인 시각 | `prescription` |
+| 집 약 | 먹인 시각 | `home` |
+| 정해진 때 먹는 처방약의 체크 | 체크한 시각. 복용 날짜가 24시간 전 날짜보다 앞이면 뺍니다 | `scheduled` |
+
+```json
+// 응답 409 — 저장하지 않음
+{
+  "detail": {
+    "code": "SAME_INGREDIENT",
+    "message": "",
+    "overlaps": [
+      { "source": "prescription", "name": "세토펜현탁액", "ingredients": ["아세트아미노펜"],
+        "taken_at": "2026-12-24T15:10:00+09:00", "checked_by_label": "부보호자 바다", "slot": null, "dose_date": null }
+    ],
+    "confirm_overlap": "n12"
+  }
+}
+```
+
+- `message`는 처방약의 하루 최대 횟수·간격 사유입니다. 사유가 함께 있으면 `last_log_id`·`last_taken_at`·`last_checked_by_label`도 주며, '그래도 기록하기'에는 두 확인 값을 함께 보냅니다.
+- 성분은 허가 품목으로 확인합니다. 바르는 약, 안약, 흡입약 등은 해열제로 보지 않고 좌약은 봅니다. 성분을 확인하지 못한 약의 겹침은 알리지 못합니다.
+- 정해진 때 처방약을 체크할 때(18번)는 이 확인을 하지 않습니다. 돌보미 링크에서는 집 약을 남기지 않습니다.
+
+### 26. 집 약 먹인 기록 (12/24 추가)
+
+처방 없이 쓰는 집 약(23번)은 먹이거나 쓴 시각을 한 번씩 남깁니다. 영양제와 바르는 약도 남깁니다. 주보호자와 함께 돌보는 보호자 모두 남기고 지울 수 있습니다.
+
+- `GET /children/{child_id}/home-medication-doses?from=&to=`: `[{ "log_id", "home_medication_id", "medication_name", "taken_at", "checked_by_label" }]`. 날짜 규칙과 순서는 25번과 같습니다.
+- `POST /children/{child_id}/home-medications/{home_medication_id}/doses`: 지금 시각으로 남깁니다. `201`은 위 항목 하나입니다.
+
+```json
+// POST 요청 (둘 다 선택)
+{ "check_limits": true, "confirm_overlap": "n12" }
+```
+
+- `check_limits`의 기본값은 `true`입니다. `true`면 위 '같은 성분 경고'를 확인합니다. 집 약에는 횟수·간격 확인이 없습니다.
+- `DELETE /children/{child_id}/home-medication-doses/{log_id}`: 잘못 남긴 기록 지우기, `204`.
+- 에러: `401`, `403`(`POST`만. 23번 적기와 같은 동의 조건), `404`(남의 아이, 이 아이의 약이나 기록이 아님), `409`(위 객체), `422` `"지금 쓰지 않는 약에는 남길 수 없어요."`(그만 쓴 약. 마지막 날이 오늘이면 남길 수 있습니다)
 
 ### 22. `GET /children/{child_id}/medication-interactions` 함께 먹는 약 확인 (12/21 추가)
 
@@ -1111,15 +1160,16 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 // GET 응답 200 (먹이는 중인 약 먼저) · POST 응답 201 · PATCH 응답 200은 항목 하나
 [
   { "home_medication_id": 3, "name": "어린이타이레놀현탁액", "item_seq": "199800888",
-    "started_on": "2026-12-20", "ended_on": null, "active": true }
+    "started_on": "2026-12-20", "ended_on": null, "active": true, "ingredient_known": true, "external": false }
 ]
 ```
 
-- `PATCH …/{home_medication_id}` `{ "ended_on": "2026-12-22" }`: 그만 먹인 날(포함). `null`이면 다시 먹이는 중입니다.
+- `ingredient_known`은 허가 품목을 찾았는지입니다. `false`면 같은 성분 경고를 할 수 없어 화면이 '목록에서 다시 고르기'를 보입니다. `external`은 먹는 약이 아닌지(바르는 약·좌약 등)이며 화면이 '사용했어요'로 씁니다. (12/24 추가)
+- `PATCH …/{home_medication_id}`: 보낸 값만 바꿉니다. `{ "ended_on": "2026-12-22" }`는 그만 먹인 날(포함)이고 `null`이면 다시 먹이는 중입니다. `{ "name": "…", "item_seq": "…" }`는 약을 다시 고른 것입니다(12/24 추가). `name`을 보내면 `item_seq`도 함께 바뀌고(안 보내면 `null`) 먹인 기록은 남습니다. 이름을 바꿀 때는 적기와 같은 동의 조건을 확인합니다.
 - `GET …/tips`: 오늘 쓰는 중인 집 약의 주의점(가이드 화면). `[{ "home_medication_id", "name", "tips": [{ "text", "source_title", "source_url" }], "has_ingredient_tips" }]`. 저장하지 않고 부를 때마다 만들며, 집에서 얼마나 자주 쓰는지 앱이 몰라 횟수·간격 문장은 넣지 않습니다. `has_ingredient_tips`가 `false`면 그 성분의 안내가 없으니 화면이 제품 설명서를 보라고 합니다.
-- `DELETE …/{home_medication_id}`: 잘못 적은 약 지우기, `204`.
+- `DELETE …/{home_medication_id}`: 잘못 적은 약 지우기, `204`. 먹인 기록이 있으면 `409` `{ "code": "HOME_MEDICATION_HAS_DOSES", "message": "먹인 기록이 있는 약은 지울 수 없어요. '오늘까지 썼어요'를 눌러 주세요." }`입니다(12/24 추가).
 - `item_seq`가 없으면 이름으로 허가 품목을 찾고, 못 찾으면 22번 `unchecked`에 들어갑니다.
-- 에러: `401`, `403`(`POST`만. 건강정보 동의 철회, 만 14세 미만 법정대리인 확인 전, 만 14세 이상 본인 동의 전), `404`(남의 아이, 이 아이의 약이 아님), `422`:
+- 에러: `401`, `403`(`POST`와 이름을 바꾸는 `PATCH`. 건강정보 동의 철회, 만 14세 미만 법정대리인 확인 전, 만 14세 이상 본인 동의 전), `404`(남의 아이, 이 아이의 약이 아님), `422`:
   - 이름이 비었거나 200자 초과, `item_seq`에 숫자가 아닌 글자
   - `"사용하기 시작한 날은 오늘이나 그 전이어야 해요."`
   - `"그만 먹인 날은 시작한 날과 같거나 그 뒤여야 해요."`

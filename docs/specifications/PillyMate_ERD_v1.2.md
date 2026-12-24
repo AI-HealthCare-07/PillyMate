@@ -6,7 +6,7 @@
 - **기준 코드:** `main` `d867dbd` (PR #98로 dev를 합친 것, `dev` `0c4d605`와 코드 같음) — 모델 `app/models/`, 마이그레이션 `app/core/db/migrations/models/` 0~8번 (v1.2 변경은 5절)
 - **반영 코드:** OCR 모듈 `run_ocr()` (`feat/ocr` 브랜치 `7d495da`, 샘플 사진 30장 실측) — 변경 내용은 5절 참고
 - **대상 DBMS / ORM:** MySQL 8.0 · Tortoise ORM (`asyncmy`) · `aerich` 마이그레이션
-- **테이블 구성:** 핵심 5개 (`GUARDIAN`, `CHILD`, `PRESCRIPTION`, `MEDICATION`, `GUIDE`) + 웹 푸시·복약 3개 (`PUSH_TOKEN`, `MEDICATION_ALARM`, `MEDICATION_DOSE_LOG`)
+- **테이블 구성:** 핵심 5개 (`GUARDIAN`, `CHILD`, `PRESCRIPTION`, `MEDICATION`, `GUIDE`) + 웹 푸시·복약 3개 (`PUSH_TOKEN`, `MEDICATION_ALARM`, `MEDICATION_DOSE_LOG`) + 집 약 2개 (`HOME_MEDICATION`, `HOME_MEDICATION_DOSE_LOG`, 2.9절)
 
 ---
 
@@ -23,6 +23,8 @@ erDiagram
     PRESCRIPTION ||--o| GUIDE : "1:0..1 (CASCADE)"
     MEDICATION ||--o{ MEDICATION_ALARM : "1:N (CASCADE, 복약 알림)"
     MEDICATION ||--o{ MEDICATION_DOSE_LOG : "1:N (CASCADE, 복약 체크)"
+    CHILD ||--o{ HOME_MEDICATION : "1:N (CASCADE, 집 약)"
+    HOME_MEDICATION ||--o{ HOME_MEDICATION_DOSE_LOG : "1:N (CASCADE, 집 약 먹인 기록)"
 
     GUARDIAN {
         bigint guardian_id PK "AUTO_INCREMENT"
@@ -125,6 +127,26 @@ erDiagram
         varchar(10) slot "아침·점심·저녁·자기 전, NOT NULL"
         boolean is_taken "true 먹임 / false 안 먹임, NOT NULL"
         datetime checked_at "마지막 체크·취소 시각, NOT NULL"
+    }
+
+    HOME_MEDICATION {
+        bigint home_medication_id PK "AUTO_INCREMENT"
+        bigint child_id FK "IDX(child_id, started_on), NOT NULL"
+        varchar(200) name "NOT NULL"
+        varchar(20) item_seq "품목기준코드, NULL"
+        date started_on "NOT NULL"
+        date ended_on "포함, NULL(쓰는 중)"
+        bigint created_by_guardian_id FK "NULL"
+        datetime created_at "NOT NULL"
+        datetime updated_at "NOT NULL"
+    }
+
+    HOME_MEDICATION_DOSE_LOG {
+        bigint home_dose_log_id PK "AUTO_INCREMENT"
+        bigint home_medication_id FK "IDX(home_medication_id, taken_at), NOT NULL"
+        datetime taken_at "먹인 시각, NOT NULL"
+        bigint checked_by_guardian_id FK "NULL"
+        datetime created_at "NOT NULL"
     }
 ```
 
@@ -254,6 +276,20 @@ erDiagram
 
 > 같은 약·날·먹는 때를 다시 보내면 덮어씁니다 (UNIQUE). 미래 날짜·복용 기간 밖 날짜는 앱에서 막습니다 (`PUT /prescriptions/{prescription_id}/doses`, `app/services/medication_doses.py`). 마이그레이션 5번.
 
+### 2.9 `HOME_MEDICATION`·`HOME_MEDICATION_DOSE_LOG` (집 약과 먹인 기록 · `/children/{id}/home-medications`, `/children/{id}/home-medication-doses`)
+
+`HOME_MEDICATION`은 보호자가 적은 처방 없는 약입니다 (마이그레이션 25번). `HOME_MEDICATION_DOSE_LOG`는 그 약을 먹이거나 쓴 시각을 한 번에 한 줄씩 남깁니다 (마이그레이션 26번).
+
+| 컬럼명 | 타입 | 제약조건 | NULL | 설명 |
+| :--- | :--- | :--- | :---: | :--- |
+| `home_dose_log_id` | `BIGINT` | `PK`, `AUTO_INCREMENT` | N | 기록 고유 ID |
+| `home_medication_id` | `BIGINT` | `FK (HOME_MEDICATION)`, `INDEX (home_medication_id, taken_at)` | N | 집 약 ID (`ON DELETE CASCADE`) |
+| `taken_at` | `DATETIME(6)` | - | N | 먹인 시각 |
+| `checked_by_guardian_id` | `BIGINT` | `FK (GUARDIAN)` | Y | 남긴 보호자 (`ON DELETE SET NULL`) |
+| `created_at` | `DATETIME(6)` | - | N | 만든 시각 |
+
+> 처방 필요시 약의 `medication_as_needed_log`와 따로 둡니다(처방 기록을 읽는 조회에 영향을 주지 않게). 먹인 기록이 있는 집 약은 `DELETE`가 `409`이고, 기록을 지운 뒤 지울 수 있습니다. 아이 삭제와 건강정보 동의 철회 때는 CASCADE로 함께 지워집니다.
+
 ---
 
 ## 3. 주요 제약조건 및 인덱스 (MySQL 8.0)
@@ -316,6 +352,12 @@ ALTER TABLE medication_alarm
 ---
 
 ## 5. 변경 이력
+
+### v1.2 추가 (2026-12-24) — 집 약 먹인 기록
+
+| 대상 | 전 | 후 | 이유 |
+| :--- | :--- | :--- | :--- |
+| `HOME_MEDICATION_DOSE_LOG` | 없음 | 테이블 추가 (2.9절) | 집 약을 먹인 시각을 남기고 같은 해열 성분을 알려 주기 (마이그레이션 26) |
 
 ### v1.2 추가 (2026-12-07) — 투약의뢰서 (REQ-MED-005)
 
