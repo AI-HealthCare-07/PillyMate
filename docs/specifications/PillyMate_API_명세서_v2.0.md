@@ -110,6 +110,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 17 | GET | `/children/{child_id}/doses` | 복약 체크 기록 조회 | 필요 | 홈, 달력 |
 | 18 | PUT | `/prescriptions/{prescription_id}/doses` | 복약 체크 저장 | 필요 | 홈 |
 | 22 | GET | `/children/{child_id}/medication-interactions` | 지금 먹는 처방·집 약끼리 같은 성분·DUR 병용금기·효능군 중복 확인 | 필요 | 홈 |
+| 22-1 | GET | `/children/{child_id}/allergy-warnings` | 지금 쓰는 처방 약·집 약 중 아이 알레르기에 걸리는 약 확인 | 필요 | 홈 |
 | 23 | GET·POST | `/children/{child_id}/home-medications` | 집에서 함께 먹이는 약 목록·적기 | 필요 | 홈 |
 | 23-1 | PATCH·DELETE | `/children/{child_id}/home-medications/{home_medication_id}` | 그만 먹인 날 적기·지우기 | 필요 | 홈 |
 | 23-2 | GET | `/children/{child_id}/home-medications/tips` | 집에서 쓰는 약의 주의점 | 필요 | 가이드 |
@@ -1031,6 +1032,31 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 - 서로 다른 처방의 약끼리만 봅니다. 같은 처방 안 약끼리는 가이드가 봅니다.
 - 23번 집에서 함께 먹이는 약도 오늘 먹이는 중이면 넣습니다(12/22). 집 약은 처방 약·다른 집 약과 모두 비교합니다. 약 항목에 `source`(`prescription`·`home`)가 있고, 집 약은 `prescription_id`·`medication_id`·`hospital_name`·`title`이 `null`, `home_medication_id`가 있습니다.
 - DUR은 공공데이터포털 '의약품안전사용서비스(DUR)품목정보' API(이용허락범위 제한 없음)를 품목별로 묻고 24시간 저장합니다. 아이 나이에 해당하지 않는 조건(75세 이상 등)과 위급상황 제외 조건은 빼고, 가이드와 같은 규칙입니다.
+- 에러: `401`, `404`
+
+### 22-1. `GET /children/{child_id}/allergy-warnings` 지금 쓰는 약의 알레르기 확인 (12/24 추가)
+
+아이가 지금 쓰는 약 중 아이 알레르기에 걸리는 약을 돌려줍니다. 가이드의 약사 확인과 같은 규칙·같은 문장입니다. 함께 돌보는 보호자도 볼 수 있습니다.
+
+```json
+// 응답 200
+{
+  "warnings": [
+    { "source": "prescription", "medication_id": 41, "home_medication_id": null, "name": "부루펜시럽", "level": "warning", "reason": "이부프로펜 알레르기: 같은 성분이 들어 있는 약이에요" }
+  ],
+  "unchecked_allergies": [],
+  "checked_count": 2
+}
+```
+
+| 키 | 설명 |
+| --- | --- |
+| `level` | `warning` 알레르기에 걸린 약 / `unchecked` 앱이 확인하지 못한 약(첨가제를 모르거나 어떤 약인지 정하지 못함). '문제없음'이 아닙니다 |
+| `unchecked_allergies` | 앱 규칙 어디에도 맞지 않아 확인하지 못한 알레르기 입력(예: 우유) |
+| `checked_count` | 확인한 약 수. 알레르기를 적지 않았거나 지금 쓰는 약이 없으면 `0` |
+
+- 대상: 22번과 같습니다(오늘이 복용 기간 안인 확정 처방의 약, 필요할 때 먹는 약, 쓰는 중인 집 약).
+- 저장하지 않고 요청할 때마다 지금 알레르기로 확인합니다. 식약처 조회가 필요하면 몇 초 걸릴 수 있습니다.
 - 에러: `401`, `404`
 
 ### 23. `/children/{child_id}/home-medications` 집에서 함께 먹이는 약 (12/22 추가)
