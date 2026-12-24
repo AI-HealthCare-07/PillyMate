@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, Path, Response, status
 
 from app.dependencies.ownership import SharedChild
 from app.dependencies.security import CurrentGuardian
-from app.dtos.chat import ChatHistoryResponse, ChatRequest, ChatResponse
+from app.dtos.chat import ChatRequest, ChatResponse
+from app.dtos.chat_history import ChatHistoryResponse
 from app.services.chat.history import delete_my_messages, list_messages, save_turn
 from app.services.chat.service import ChatService
 

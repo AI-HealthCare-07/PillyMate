@@ -9,12 +9,13 @@ from tortoise.contrib.test import TestCase
 from tortoise.timezone import now
 
 from app.core import config
-from app.dtos.chat import ChatRequest, ChatResponse
+from app.dtos.chat import ChatRequest, ChatResponse, ChatTurn
 from app.models.chat_messages import ChatMessage
 from app.models.guardians import Guardian
 from app.models.guides import Guide
 from app.models.prescriptions import Prescription
 from app.services.chat import history
+from app.services.chat.crisis import CRISIS_NOTE
 from app.services.guide.llm_client import LLMCallError
 from app.tests.child_apis.test_child_api import login
 from app.tests.child_share_apis.test_child_invite_api import add_child, link_caregiver
@@ -137,6 +138,17 @@ class TestChatHistoryAPI(TestCase):
         assert (await ask(self.rx.id, self.owner, llm=failing_llm)).status_code == status.HTTP_502_BAD_GATEWAY
         with patch.object(config, "DEMO_GUARDIAN_EMAIL", "chat-owner@example.com"):
             assert (await ask(self.rx.id, self.owner)).status_code == status.HTTP_200_OK
+        assert not await ChatMessage.exists()
+
+    async def test_does_not_save_when_only_the_answer_has_crisis_note(self) -> None:
+        """질문에는 정해 둔 말이 없어도 답에 109 안내가 나갔으면, 그 대화와 이어진 대화를 남기지 않는다."""
+        owner = await Guardian.get(email="chat-owner@example.com")
+        reply = f"많이 힘드셨겠어요.\n\n{CRISIS_NOTE}"
+        first = ChatResponse(reply=reply, category="home_care", needs_professional=True)
+        await history.save_turn(owner, self.rx.id, ChatRequest(message="다 놓고 싶어요", history=[]), first)
+        turns = [ChatTurn(role="user", text="다 놓고 싶어요"), ChatTurn(role="assistant", text=reply)]
+        after = ChatResponse(reply="네.", category="small_talk", needs_professional=False)
+        await history.save_turn(owner, self.rx.id, ChatRequest(message="알겠어요", history=turns), after)
         assert not await ChatMessage.exists()
 
     async def test_answer_is_returned_even_if_saving_fails(self) -> None:

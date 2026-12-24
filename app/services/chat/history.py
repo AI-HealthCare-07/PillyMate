@@ -5,7 +5,7 @@
 - 저장은 답을 만든 뒤에 한다. 저장이 실패해도 답은 그대로 돌려준다(안전 안내가 저장 오류 때문에 막히지 않게).
 - 저장하지 않는 것
   · 답을 만들지 못한 질문
-  · 자해·자살 말이 있는 질문과 답 (crisis.py). 가족이 함께 쓰는 계정일 수 있어, 도움을 구한 말이 남지 않게 한다
+  · 자해·자살 말이 있거나 109 안내가 나간 질문과 답 (crisis.py). 가족이 함께 쓰는 계정일 수 있어, 도움을 구한 말이 남지 않게 한다
   · 데모 계정의 대화 (여러 사람이 함께 쓰는 계정)
 - 서버가 답을 만들 때 쓰는 앞 대화는 지금처럼 화면이 보낸 history다. 저장된 대화를 서버가 몰래 LLM에 넣지 않는다.
 """
@@ -21,13 +21,14 @@ from tortoise.timezone import now
 
 from app.core import config
 from app.dependencies.ownership import PRESCRIPTION_NOT_FOUND_MESSAGE
-from app.dtos.chat import ChatHistoryResponse, ChatMessageItem, ChatRequest, ChatResponse
+from app.dtos.chat import ChatRequest, ChatResponse
+from app.dtos.chat_history import ChatHistoryResponse, ChatMessageItem
 from app.models.chat_messages import ChatMessage
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.prescriptions import Prescription
 from app.repositories.prescription_repository import PrescriptionRepository
-from app.services.chat.crisis import mentions_crisis
+from app.services.chat.crisis import CRISIS_NOTE, mentions_crisis
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +40,13 @@ def _keep_from() -> datetime:
     return now() - timedelta(days=config.CHAT_HISTORY_DAYS)
 
 
-def _can_save(guardian: Guardian, request: ChatRequest) -> bool:
+def _can_save(guardian: Guardian, request: ChatRequest, response: ChatResponse) -> bool:
     if guardian.email == config.DEMO_GUARDIAN_EMAIL.lower():
+        return False
+    # 정해 둔 말로는 못 잡고 LLM만 자해 신호를 고른 대화와 그 뒤에 이어진 대화 (#267). 답에 109 안내가 있는지로 본다
+    if any(
+        CRISIS_NOTE in reply for reply in [response.reply, *(t.text for t in request.history if t.role == "assistant")]
+    ):
         return False
     return not mentions_crisis(request.message, [t.text for t in request.history if t.role == "user"])
 
@@ -48,7 +54,7 @@ def _can_save(guardian: Guardian, request: ChatRequest) -> bool:
 async def save_turn(guardian: Guardian, prescription_id: int, request: ChatRequest, response: ChatResponse) -> None:
     """질문과 답을 함께 저장한다. 실패해도 예외를 내지 않는다."""
     try:
-        if not _can_save(guardian, request):
+        if not _can_save(guardian, request, response):
             return
         # 답을 만드는 동안 연결이 끊겼거나 처방이 지워졌으면 남기지 않는다
         if await PrescriptionRepository().get_shared_for_guardian(prescription_id, guardian.id) is None:
