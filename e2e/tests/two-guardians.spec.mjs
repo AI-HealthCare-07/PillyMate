@@ -74,9 +74,13 @@ test('조회 하나가 응답 없이 매달려도 다음 조회로 다른 보호
   await twoGuardians(browser, info, async (s, a, b) => {
     let held = 0;
     await b.route('**/api/v1/children/*/doses', (route) => { held += 1; return held === 1 ? undefined : route.continue(); });
-    await expect.poll(() => held, { timeout: 8_000 }).toBe(1);
+    // 실제 복약 기록을 변경해야 버전 기반 재조회가 시작돼요.
     await giveOnHome(a, '아침');
-    await expect(doneTab(b, '아침')).toBeVisible({ timeout: 18_000 }); // 10초 뒤 포기하고 다음 5초 차례에 받아요
+    await expect(doneTab(a, '아침')).toBeVisible();
+    await expect.poll(() => held, { timeout: 12_000 }).toBeGreaterThan(0);
+    await expect(doneTab(b, '아침')).toBeVisible({ timeout: 20_000 });
+    // 첫 요청이 멈춰도 후속 요청으로 동기화됐는지 확인해요.
+    expect(held).toBeGreaterThan(1); // 10초 뒤 포기하고 다음 5초 차례에 받아요
   });
 });
 
