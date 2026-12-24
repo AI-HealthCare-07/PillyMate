@@ -39,7 +39,7 @@ test('가이드를 보다가 A→B→A로 바꿔도 다른 아이의 약이 남�
 test('이전 아이의 응답이 늦게 와도 바꾼 아이의 화면을 덮지 않는다', async ({ page }) => {
   test.skip(...waiting('guide'));
   const s = await openGuideOfGaon(page);
-  // 가온의 응답을 붙잡아 둔 채 아이를 바꾸고, 그 뒤에 풀어요. 가이드 화면은 5초마다 체크 기록을 받아요.
+  // 가온의 응답을 붙잡아 둔 채 아이를 바꾸고, 그 뒤에 풀어요.
   let release;
   const switched = new Promise((resolve) => { release = resolve; });
   let held = 0;
@@ -51,6 +51,8 @@ test('이전 아이의 응답이 늦게 와도 바꾼 아이의 화면을 덮지
     await route.fulfill({ response });
     arrived += 1;
   });
+  // 다른 탭에 다녀온 것처럼 알리면 기록을 다시 받아요. 5초 조회는 바뀐 것이 있을 때만 아이별 기록을 받아요(#264).
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect.poll(() => held, { timeout: 8_000 }).toBeGreaterThan(0);
   const before = held; // 아이를 바꾸기 전에 보낸 요청
   await switchChild(page, '나래');

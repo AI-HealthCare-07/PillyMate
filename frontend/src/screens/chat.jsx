@@ -1,15 +1,47 @@
 import { useChatHistory } from '../state/chat.jsx';
 import { useUnsaved } from '../state/unsaved.js';
-import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowUp, ExternalLink } from 'lucide-react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { ArrowUp, ChevronDown, ExternalLink } from 'lucide-react';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
-import { askChat } from '../api/prescriptionFlow.js';
+import { CHAT_KEEP_DAYS, askChat, deleteChat, fetchChat } from '../api/prescriptionFlow.js';
+import { Button } from '../components/ui/Button.jsx';
+import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { medKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { GenderMark } from '../components/child/gender.jsx';
 
 /** 건강기록 id('rx305') → 서버 처방 id(305). 예시 기록이면 null */
 const prescriptionIdOf = (visitId) => (/^rx\d+$/.test(visitId ?? '') ? Number(visitId.slice(2)) : null);
+
+/**
+ * 앞 대화로 함께 보내는 시간. 불러온 어제 대화까지 보내면 지난 증상을 지금 일로 여기거나,
+ * 응급 안내를 '앞에서 안내한 대로'로 줄여 버려요.
+ */
+const CONTEXT_MS = 3 * 60 * 60 * 1000;
+const isRecent = (m) => !m.at || Date.now() - Date.parse(m.at) < CONTEXT_MS;
+
+/** 저장된 대화를 첫 안내와 지금 나눈 대화 사이에 넣어요. 불러오는 동안 물어본 것이 저장본에도 있으면 한 번만 보여요. */
+function mergeSaved(current, saved) {
+  const [hello, ...now] = current;
+  const mine = new Set(now.map((m) => `${m.from}|${m.text}`));
+  return [hello, ...saved.filter((m) => !(isRecent(m) && mine.has(`${m.from}|${m.text}`))), ...now];
+}
+
+const dayOf = (at) => new Date(at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+const dayLabel = (day) => (day === dayOf(Date.now()) ? '오늘' : `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`);
+
+/** 지난 날의 대화가 있을 때만 날짜를 나눠 보여요. 오늘 대화만 있으면 아무것도 넣지 않아요. */
+function daysToShow(messages) {
+  const labels = new Map();
+  let last = dayOf(Date.now());
+  for (const m of messages) {
+    if (!m.at) continue;
+    const day = dayOf(m.at);
+    if (day !== last) labels.set(m.id, dayLabel(day));
+    last = day;
+  }
+  return labels;
+}
 
 /** 챗봇 프로필 — 로고의 알약 모양 */
 function BotAvatar() {
@@ -122,7 +154,8 @@ function Composer({ onSend, disabled }) {
 
 /**
  * 챗봇 — 지금 고른 아이의 가장 최근 가이드(서버 처방)를 바탕으로 복약 질문에 답해요.
- * POST /prescriptions/{id}/chat. 대화는 서버에 저장하지 않아서, 최근 대화를 history로 같이 보내요.
+ * POST /prescriptions/{id}/chat. 대화는 서버가 30일 동안 저장하고, 화면을 열 때 내가 물어본 것만 불러와요.
+ * 답을 만들 때 볼 앞 대화는 화면이 history로 골라 보내요(CONTEXT_MS).
  * 서버 가이드가 없으면 처방전 등록 안내를 보여 줘요.
  */
 export function ChatScreen({ onTab }) {
@@ -178,8 +211,29 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
           ? '아직 등록된 복약 가이드가 없어요. 주보호자가 처방전을 등록하고 복약 가이드를 만들면 물어볼 수 있어요.'
           : '아직 등록된 복약 가이드가 없어요. 처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.' }];
   const conversationKey = JSON.stringify([child?.id ?? null, prescriptionId]);
-  const { messages, setMessages, waiting, setWaiting } =
+  const { messages, setMessages, waiting, setWaiting, loaded, setLoaded, clearChild } =
     useChatHistory(conversationKey, greeting);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [askingDelete, setAskingDelete] = useState(false);
+
+  const loadSaved = async () => {
+    setLoadFailed(false);
+    try {
+      const saved = await fetchChat(prescriptionId);
+      if (saved.length) setMessages((m) => mergeSaved(m, saved));
+      setLoaded(true);
+    } catch {
+      setLoadFailed(true);
+    }
+  };
+  // 화면을 새로고침해도 대화가 이어지게 처음 한 번 불러와요. 불러오는 동안에도 물어볼 수 있어요.
+  const loading = useRef(false);
+  useEffect(() => {
+    if (!prescriptionId || loaded || loading.current) return;
+    loading.current = true;
+    loadSaved().finally(() => { loading.current = false; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prescriptionId, loaded]);
   const endRef = useRef(null);
 
   // 새 말풍선이 생겼을 때만 아래로 내려요. 첫 안내만 있을 때는 messages가 다시 그릴 때마다 새 배열이라,
@@ -191,12 +245,12 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
 
   const send = async (text) => {
     if (!prescriptionId || waiting) return;
-    const before = messages.filter((m) => !m.error && m.id !== 'hello');
-    setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'me', text }]);
+    const before = messages.filter((m) => !m.error && m.id !== 'hello' && isRecent(m));
+    setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'me', text, at: new Date().toISOString() }]);
     setWaiting(true);
     try {
       const res = await askChat(prescriptionId, text, before);
-      setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: res.reply, sources: res.sources, warn: res.needs_professional }]);
+      setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: res.reply, sources: res.sources, warn: res.needs_professional, at: new Date().toISOString() }]);
     } catch (error) {
       setMessages((m) => [...m, { id: crypto.randomUUID(), from: 'bot', text: error.message, error: true }]);
     } finally {
@@ -204,24 +258,37 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
     }
   };
 
+  const days = daysToShow(messages);
   const composer = <Composer onSend={send} disabled={waiting || !prescriptionId} />;
 
   return (
     <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="Pilly Chat에게 물어봐요" />} actions={{ mobile: composer }}>
       <Body className="gap-5 pt-1 lg:gap-6">
-        <p className="border-b border-line pb-4 text-13 text-muted">
-          {childName}
-          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />{prescriptionId ? `의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.` : '의 등록된 복약 가이드가 없어요.'}
-        </p>
-        {/* 아이 등록 때 동의 화면(국외 이전)을 보지 않는 부보호자도 질문이 어디로 가는지 알 수 있게 늘 보여 줘요 */}
-        {prescriptionId && (
-          <p className="-mt-1 text-13 text-muted">
-            Pilly Chat은 AI예요. 질문과 처방 정보를 미국 Anthropic에 보내 답을 만들어요. 이름이나 연락처는 적지 말아 주세요.
+        {prescriptionId ? (
+          <ChatNotice talked={messages.some((m) => m.from === 'me')} onDelete={() => setAskingDelete(true)} deleteDisabled={waiting}>
+            {childName}
+            <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />의 {ended && '복용 기간이 끝난 '}{context} 처방
+          </ChatNotice>
+        ) : (
+          <p className="text-13 text-muted">
+            {childName}
+            <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />의 등록된 복약 가이드가 없어요.
+          </p>
+        )}
+        {loadFailed && (
+          <p role="status" className="text-13 text-muted">
+            지난 대화를 불러오지 못했어요.{' '}
+            <button type="button" onClick={loadSaved} className="min-h-11 font-semibold text-ink underline underline-offset-2">다시 불러오기</button>
           </p>
         )}
 
         <ol className="flex flex-col gap-4" aria-label="대화" aria-live="polite">
-          {messages.map((m) => <Bubble key={m.id} from={m.from} warn={m.warn}>{withSourceLinks(m.text, m.sources)}</Bubble>)}
+          {messages.map((m) => (
+            <Fragment key={m.id}>
+              {days.has(m.id) && <li className="py-1 text-center text-13 text-muted">{days.get(m.id)}</li>}
+              <Bubble from={m.from} warn={m.warn}>{withSourceLinks(m.text, m.sources)}</Bubble>
+            </Fragment>
+          ))}
           {waiting && <Typing />}
         </ol>
 
@@ -241,6 +308,91 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
         )}
         <div ref={endRef} />
       </Body>
+      <DeleteChatDialog
+        open={askingDelete}
+        onClose={() => setAskingDelete(false)}
+        child={child}
+        childName={childName}
+        onDeleted={() => clearChild(child.id)}
+      />
     </AppShell>
+  );
+}
+
+/**
+ * 챗봇 안내. 대화를 시작하기 전에는 펼쳐 두고, 시작하면 한 줄로 접어요(직접 펴거나 접으면 그대로 둬요).
+ * 아이 등록 때 동의 화면(국외 이전)을 보지 않는 부보호자도 처음 묻기 전에 질문이 어디로 가는지 알 수 있어야 해서 처음부터 접지 않아요.
+ * AI라는 것과 진단을 대신하지 않는다는 말, 대화 지우기는 접어도 보여요. children은 '○○의 △△ 처방'이에요.
+ */
+function ChatNotice({ children, talked, onDelete, deleteDisabled }) {
+  const [picked, setPicked] = useState(null);
+  const detailId = useId();
+  const open = picked ?? !talked;
+  return (
+    <div className="-mb-2 flex flex-col text-13 text-muted">
+      <p>
+        {open ? <>{children}을 바탕으로 AI가 답해요. 참고용이고, 진단이나 처방을 대신하지 않아요.</> : 'AI가 답해요. 진단이나 처방을 대신하지 않아요.'}
+      </p>
+      <div id={detailId} hidden={!open} className="mt-1">
+        <p>질문과 처방 정보는 미국 Anthropic에 보내요. 이름이나 연락처는 적지 말아 주세요.</p>
+        <p className="mt-1">대화는 {CHAT_KEEP_DAYS}일 동안 저장되고 나만 볼 수 있어요.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={detailId}
+          onClick={() => setPicked(!open)}
+          className="inline-flex min-h-11 items-center gap-1 font-semibold text-ink hover:text-brand"
+        >
+          {open ? '안내 접기' : '안내 보기'}
+          <ChevronDown size={15} className={open ? 'rotate-180' : ''} aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={deleteDisabled}
+          className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 hover:text-brand disabled:text-faint"
+        >
+          대화 모두 지우기
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 대화 모두 지우기 확인 — 되돌릴 수 없어서 한 번 더 물어봐요. */
+function DeleteChatDialog({ open, onClose, child, childName, onDeleted }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const close = () => {
+    setError('');
+    onClose();
+  };
+  const remove = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await deleteChat(child.id);
+      onDeleted();
+      close();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <AlertDialog
+      open={open}
+      title="대화를 모두 지울까요?"
+      description={`${childName}에 대해 내가 물어본 대화를 모두 지워요. 지난 처방에서 물어본 대화도 함께 지워지고, 되돌릴 수 없어요.`}
+    >
+      <div className="flex flex-col gap-2">
+        {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
+        <Button variant="danger" className="w-full" onClick={remove} disabled={busy}>{busy ? '지우는 중…' : '모두 지우기'}</Button>
+        <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>그대로 두기</Button>
+      </div>
+    </AlertDialog>
   );
 }

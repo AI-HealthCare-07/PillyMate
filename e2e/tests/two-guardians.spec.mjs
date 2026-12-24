@@ -74,8 +74,9 @@ test('조회 하나가 응답 없이 매달려도 다음 조회로 다른 보호
   await twoGuardians(browser, info, async (s, a, b) => {
     let held = 0;
     await b.route('**/api/v1/children/*/doses', (route) => { held += 1; return held === 1 ? undefined : route.continue(); });
-    await expect.poll(() => held, { timeout: 8_000 }).toBe(1);
+    // 5초 조회는 바뀐 것이 있을 때만 체크 기록을 받아요(#264). 먼저 체크해서 받게 하고, 그 첫 조회를 붙잡아요.
     await giveOnHome(a, '아침');
+    await expect.poll(() => held, { timeout: 8_000 }).toBeGreaterThan(0);
     await expect(doneTab(b, '아침')).toBeVisible({ timeout: 18_000 }); // 10초 뒤 포기하고 다음 5초 차례에 받아요
   });
 });
