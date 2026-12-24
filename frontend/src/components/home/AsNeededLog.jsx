@@ -7,6 +7,7 @@ import { medKey, shiftDays } from '../../state/records.jsx';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { EfficacyBadge } from '../rx/EfficacyBadge.jsx';
+import { AllergyMedBadge, allergyWarningOf } from './AllergyWarnings.jsx';
 import { efficacyOf } from '../../data/efficacy.js';
 
 const firstNumber = (text) => Number(String(text ?? '').match(/\d+/)?.[0] ?? 0);
@@ -96,7 +97,7 @@ function MedName({ med, fallback, className = '' }) {
  * 아래에 오늘 기록을 최근 것부터 보여 주고, 줄마다 취소할 수 있어요. 하루 최대 횟수·간격은 처방 내용으로 알려만 줘요.
  * 필요시 약을 찾지 못했지만 가이드에 필요시 안내 글이 있으면 그 글만 보여요(fallbackText).
  */
-export function AsNeededLog({ childId, visits, guides, today, now, fallbackText }) {
+export function AsNeededLog({ childId, visits, guides, today, now, fallbackText, allergyCheck }) {
   const [meds, setMeds] = useState([]);
   const [selectedKey, setSelectedKey] = useState('');
   const [logs, setLogs] = useState([]);
@@ -182,6 +183,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, fallbackText 
     .filter(Boolean)
     .join(' · ');
   const verb = VERB[selected.verb];
+  const selectedAllergy = allergyWarningOf(allergyCheck, { medicationId: selected.medicationId });
 
   const confirm = async () => {
     if (!asking || busy) return;
@@ -203,6 +205,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, fallbackText 
 
   const askingVerb = VERB[asking?.med?.verb ?? 'take'];
   const askingCaution = asking?.action === 'take' ? cautionOf(asking.med, logsOf(asking.med), now) : '';
+  const askingAllergy = asking?.action === 'take' ? allergyWarningOf(allergyCheck, { medicationId: asking.med.medicationId }) : null;
   const undoName = asking?.action === 'undo' ? (medOf(asking.log)?.label ?? asking.log.medication_name) : '';
 
   return (
@@ -241,9 +244,10 @@ export function AsNeededLog({ childId, visits, guides, today, now, fallbackText 
             <Check size={18} aria-hidden />{verb.done}
           </Button>
         </div>
-        {(rule || efficacyOf(selected)) && (
+        {(rule || efficacyOf(selected) || selectedAllergy) && (
           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-13 text-muted">
             <EfficacyBadge med={selected} />
+            <AllergyMedBadge check={allergyCheck} medicationId={selected.medicationId} />
             {rule && <span>{rule}</span>}
           </p>
         )}
@@ -302,6 +306,11 @@ export function AsNeededLog({ childId, visits, guides, today, now, fallbackText 
           ? `${clock(asking.log.taken_at)}에 ${undoName} 기록을 지워요.`
           : `지금 시각(${clock(now.toISOString())})으로 기록해요. 함께 돌보는 보호자에게도 보여요.`}
       >
+        {askingAllergy && (
+          <p className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-semibold text-danger">
+            {askingAllergy.reason}. {asking.med.verb === 'use' ? '쓰기' : '먹이기'} 전에 의사나 약사에게 꼭 확인해 주세요.
+          </p>
+        )}
         {askingCaution && (
           <p className="rounded-xl bg-med-terra-soft px-4 py-3 text-14 text-med-terra-ink">
             {askingCaution} 더 {asking.med.verb === 'use' ? '써도' : '먹여도'} 될지 헷갈리면 병원이나 약국에 물어봐 주세요.
