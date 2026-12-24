@@ -19,9 +19,9 @@ class OcrConfidenceJudgement(BaseModel):
 class MedicationEfficacy(BaseModel):
     """약효 분류 (홈 '오늘 먹을 약' 배지). 찾는 순서는 services/prescription_query.efficacies_of.
 
-    source: pharmacy_bag(약봉투에 약국이 인쇄한 분류)
-            | insurance_code(내부 허가정보 CSV에서 보험코드로) | name_lookup(내부 허가정보 CSV에서 약 이름으로)
+    source: insurance_code(내부 허가정보 CSV에서 보험코드로) | name_lookup(내부 허가정보 CSV에서 약 이름으로)
             | mfds_atc(CSV에 없어 식약처 API의 ATC 코드로) | mfds_ingredient(식약처 API, ATC가 없어 주성분으로)
+            | pharmacy_bag(앞에서 모두 못 찾아 약봉투에 약국이 인쇄한 분류로)
     atc_code는 mfds_atc일 때만 있고 나머지는 null.
     """
 
