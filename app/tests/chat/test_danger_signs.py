@@ -290,3 +290,40 @@ def test_storage_answer_after_the_note_is_kept():
     history = [ChatTurn(role="user", text="변에 피가"), ChatTurn(role="assistant", text=STOOL_NOTE)]
     res = ask("약은 실온에 둬도 돼요?", "네, 실온에 둬도 괜찮아요.", "medication_use", history=history)
     assert "실온에 둬도 괜찮아요" in res["reply"] and STOOL_NOTE not in res["reply"]
+
+
+# ---- #267 세 번째 리뷰: 서로 다른 아이가 한 질문에 함께 나올 때
+@pytest.mark.parametrize(
+    ("text", "mine", "siblings", "expected"),
+    [
+        ("첫째 말고 둘째 약은 하루 몇 번 먹여요?", OLD, [MID], "other"),
+        ("첫째 약을 둘째한테 먹여도 돼요?", OLD, [MID], "other"),
+        ("첫째 약 말고 둘째 약은요?", OLD, [MID], "other"),
+        ("첫째 말고 둘째 약은 하루 몇 번 먹여요?", MID, [OLD], "likely_this"),
+        ("첫째 약을 둘째한테 먹여도 돼요?", MID, [OLD], "maybe_other"),  # 첫째 약을 지금 아이에게
+        ("첫째랑 둘째 약은 하루 몇 번 먹여요?", OLD, [MID], "maybe_other"),
+        ("첫째 말고 둘째 약은 하루 몇 번 먹여요?", OLD, [], "maybe_other"),  # 둘째를 아직 등록하지 않음
+        ("시우 약을 하윤이한테 먹여도 돼요?", MID, [OLD], "other"),
+        ("하윤이 약을 시우한테 먹여도 돼요?", MID, [OLD], "maybe_other"),
+        ("하윤이 말고 시우 약은 언제 먹여요?", MID, [OLD], "this"),
+        ("시우 말고 하윤이 약은 언제 먹여요?", MID, [OLD], "other"),
+        ("시우 약을 막내한테 먹여도 돼요?", MID, [YOUNG], "other"),
+        ("시우 약을 동생한테 먹여도 돼요?", MID, [YOUNG], "maybe_other"),
+        ("시우 동생 약은 몇 번 먹여요?", MID, [YOUNG], "maybe_other"),
+        ("시우 말고 동생 약은 몇 번 먹여요?", MID, [YOUNG], None),  # LLM이 정한다
+        ("형이 감기였는데 시우 약은 언제 먹여요?", MID, [OLD], "this"),
+        ("형 말고 우리 아이 약은 언제 먹여요?", MID, [OLD], None),
+        ("이 약 말고 다른 약 먹여도 돼요?", MID, [OLD], None),
+        ("첫째한테 옮았는데 이 약 먹여도 돼요?", MID, [OLD], "maybe_other"),
+        ("하윤이한테 옮았는데 시우 약 먹여도 돼요?", MID, [OLD], "maybe_other"),
+    ],
+)
+def test_two_children_in_one_question(text, mine, siblings, expected):
+    assert named_child(text, mine, siblings, siblings) == expected
+
+
+@pytest.mark.parametrize("question", ["첫째 말고 둘째 약은 하루 몇 번 먹여요?", "첫째 약을 둘째한테 먹여도 돼요?"])
+def test_no_dose_for_the_second_child(question):
+    llm = lambda *_: {"answer": "1회 5mL씩 하루 3번이에요.", "category": "medication_use"}  # noqa: E731
+    child = {"age_text": "7살", "named_child": named_child(question, OLD, [MID], [MID])}
+    assert answer_chat(GUIDE, RX, question, None, llm, current_child=child)["reply"] == OTHER_CHILD_REPLY

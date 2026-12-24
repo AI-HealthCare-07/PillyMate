@@ -89,12 +89,15 @@ class Kid(NamedTuple):
     birth_date: date | None
 
 
-def _by_order(text: str, mine: Kid, siblings: list[Kid]) -> NamedChild | None:
+# "첫째 말고 둘째 약은"의 첫째, "하윤이 약 말고"의 하윤이는 묻는 아이가 아니다
+_EXCEPT = r"이?\s*(?:약|거|것|꺼|처방)?(?:은|는|을|를)?\s*(?:말고|말구|빼고|아니고|아니라)"
+# "둘째한테 먹여도 돼요?". "첫째한테 옮았는데 이 약 먹여도 돼요?"는 받을 아이를 말한 것이 아니다
+_GIVE_TO = r"이?(?:한테|에게)(?:(?!옮|전염|받)[^.?!\n]){0,15}?(?:먹여|먹이|발라|써|줘)"
+
+
+def _order_verdict(m: re.Match[str], mine: Kid, siblings: list[Kid]) -> NamedChild:
     """'첫째'·'둘째'·'막내'가 지금 고른 아이인지, 등록된 아이들의 생일 순서로 본다.
     등록하지 않은 형제가 있을 수 있어, 순서가 맞아도 likely_this(기준을 밝히고 답함)까지만 본다."""
-    m = _ORDER.search(text)
-    if not m:
-        return None
     days = sorted(k.birth_date for k in [mine, *siblings] if k.birth_date)
     if mine.birth_date is None or days.count(mine.birth_date) != 1 or len(days) != len(siblings) + 1:
         return "maybe_other"  # 쌍둥이거나 생일을 모름
@@ -104,6 +107,30 @@ def _by_order(text: str, mine: Kid, siblings: list[Kid]) -> NamedChild | None:
     return "likely_this" if days.index(mine.birth_date) + 1 == place else "other"
 
 
+def _name_words(name: str) -> set[str]:
+    name = re.sub(r"\s", "", name)
+    return {w for w in ({name, name[1:]} if len(name) >= 3 else {name}) if len(w) >= 2}
+
+
+def _name_at(text: str, names: set[str]) -> dict[str, int]:
+    """글에 나온 이름 → 마지막으로 나온 자리."""
+    found = {}
+    for w in names:
+        for m in re.finditer(rf"(?<![가-힣]){re.escape(w)}{_NOT_VERB}", text):
+            found[w] = m.start()
+    return found
+
+
+def _without_excluded(text: str, names: set[str]) -> str:
+    """'○○ 말고'로 뺀 아이를 지운 글."""
+    if names:
+        text = re.sub(
+            rf"(?<![가-힣])(?:{'|'.join(map(re.escape, sorted(names, key=len, reverse=True)))}){_EXCEPT}", " ", text
+        )
+    text = re.sub(rf"(?:{_ORDER.pattern.replace('?P<', '?P<x_')}){_EXCEPT}", " ", text)
+    return re.sub(rf"(?:{_SIBLING.pattern}|{_OWN.pattern}){_EXCEPT}", " ", text)
+
+
 def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) -> NamedChild | None:
     """질문이 말하는 아이가 지금 처방의 아이인지, 다른 아이인지. '김하윤'은 '하윤'으로도 본다.
 
@@ -111,29 +138,33 @@ def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) ->
     "첫째 약은 몇 번 먹여요?"에 둘째의 용량을 답했다 (실제 LLM 평가 3번 중 3번).
     others: 물어본 사람이 볼 수 있는 다른 아이. siblings: 같은 주보호자의 다른 아이 (몇째인지 볼 때만 쓴다)
     - other: 다른 아이가 분명하다 → 서버가 LLM 판단과 관계없이 다른 아이 질문으로 본다
-    - maybe_other: 다른 아이일 수 있다 → LLM이 정하고, 답하면 누구 기준인지 밝힌다
+    - maybe_other: 다른 아이일 수 있다. 서로 다른 아이가 함께 나온 질문도 → LLM이 정하고, 답하면 누구 기준인지 밝힌다
     - likely_this: 몇째인지로 보면 지금 아이다 → 답하고, 누구 기준인지 밝힌다
     - this: 지금 아이의 이름이거나 "형이 감기였는데 우리 아이 약은"처럼 형제 뒤에 우리 아이를 물었다"""
+    my_words = _name_words(mine.name)
+    other_words = {w for k in others for w in _name_words(k.name)} - my_words
+    text = _without_excluded(text, my_words | other_words)
+    this, found = _name_at(text, my_words), _name_at(text, other_words)
+    orders = [(m, _order_verdict(m, mine, siblings)) for m in _ORDER.finditer(text)]
+    verdicts = {v for _, v in orders}
 
-    def words(name: str) -> set[str]:
-        name = re.sub(r"\s", "", name)
-        return {w for w in ({name, name[1:]} if len(name) >= 3 else {name}) if len(w) >= 2}
-
-    def said(names: set[str]) -> set[str]:
-        return {w for w in names if re.search(rf"(?<![가-힣]){re.escape(w)}{_NOT_VERB}", text)}
-
-    this = said(words(mine.name))
-    found = said({w for k in others for w in words(k.name)} - words(mine.name))
+    # "첫째 약을 둘째한테 먹여도 돼요?": 받을 아이가 다른 아이면 함께 나온 말과 관계없이 다른 아이 질문이다
+    others_said = [*found, *(re.escape(m[0].strip()) for m, v in orders if v == "other")]
+    if any(re.search(rf"(?<![가-힣]){w}{_GIVE_TO}", text) for w in others_said):
+        return "other"
     if found:
         # "시원하고 달달한"일 수도, "시원하고 같이"(시원이와)일 수도 있다
-        word = found <= _WORD_NAMES and not any(re.search(rf"(?<![가-힣]){w}{_PERSON}", text) for w in found)
+        word = found.keys() <= _WORD_NAMES and not any(re.search(rf"(?<![가-힣]){w}{_PERSON}", text) for w in found)
         unsure = word or all(re.search(rf"{re.escape(w)}하고", text) for w in found)
-        return "maybe_other" if this or unsure or _CONTAGION.search(text) else "other"
-    if this:
+        both = this or verdicts & {"likely_this", "maybe_other"}
+        return "maybe_other" if both or unsure or _CONTAGION.search(text) else "other"
+
+    sibling_at = max((m.start() for m in _SIBLING.finditer(text)), default=-1)
+    own_at = max([*this.values(), *(m.start() for m in _OWN.finditer(text))], default=-1)
+    if this and sibling_at < 0:
         return "this"
-    last = max((m.start() for m in _SIBLING.finditer(text)), default=-1)
-    own = max((m.start() for m in _OWN.finditer(text)), default=-1)
-    if last >= 0 and own > last and not _SHARE.search(text):
+    if sibling_at >= 0 and own_at > sibling_at and not _SHARE.search(text):
         return "this"
-    order = _by_order(text, mine, siblings)
-    return "maybe_other" if order and (own >= 0 or _CONTAGION.search(text)) else order
+    if this or (verdicts and (len(verdicts) > 1 or own_at >= 0 or _CONTAGION.search(text))):
+        return "maybe_other"
+    return next(iter(verdicts), None)
