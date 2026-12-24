@@ -1,5 +1,5 @@
 {
-  "_source": "frontend/src/data/diseaseCodes.js에서 옮김 (2026-12-11). 쉬운 병명은 우리가 붙인 이름이고, 공식 병명은 kcd_master.csv에 있다. 소아 다빈도 1묶음 30개는 docs/references/쉬운병명_추가_검수표_2026-12-14.md (질병관리청 문서 제목·KCD 공식 병명에서). 2묶음 26개는 docs/references/쉬운병명_추가_검수표_2묶음_2026-12-22.md. 허리 염좌(S335)·지루 피부염(L21)은 docs/references/쉬운병명_추가_검수표_염좌_지루피부염_2026-12-22.md.",
+  "_source": "frontend/src/data/diseaseCodes.js에서 옮김 (2026-12-11). 쉬운 병명은 우리가 붙인 이름이고, 공식 병명은 kcd_master.csv에 있다. 소아 다빈도 1묶음 30개는 docs/drug-data/references/2026-12-14_쉬운병명_추가_검수표_thgPwls98.md (질병관리청 문서 제목·KCD 공식 병명에서). 2묶음 26개는 docs/drug-data/references/2026-12-22_쉬운병명_추가_검수표_2묶음_thgPwls98.md. 허리 염좌(S335)·지루 피부염(L21)은 docs/drug-data/references/2026-12-22_쉬운병명_추가_검수표_염좌_지루피부염_thgPwls98.md.",
   "names": {
     "J00": "감기(급성 비인두염)",
     "J01": "급성 부비동염",
@@ -105,7 +105,7 @@
     "N946": "월경통",
     "L080": "농피증"
   },
-  "no_inherit_source": "위 코드의 쉬운 병명을 물려받지 않는 코드. docs/references/쉬운병명_상속_검수표_2026-12-11.md의 제외·보류 (2026-12-11 확정). 쉬운 병명을 비우고 공식 병명만 보여 준다. 소아 다빈도 1묶음의 22개(제외·보류)는 docs/references/쉬운병명_추가_검수표_2026-12-14.md. 소아 다빈도 2묶음의 58개(제외 46·보류 12)는 docs/references/쉬운병명_추가_검수표_2묶음_2026-12-22.md.",
+  "no_inherit_source": "위 코드의 쉬운 병명을 물려받지 않는 코드. docs/drug-data/references/2026-12-11_쉬운병명_상속_검수표_thgPwls98.md의 제외·보류 (2026-12-11 확정). 쉬운 병명을 비우고 공식 병명만 보여 준다. 소아 다빈도 1묶음의 22개(제외·보류)는 docs/drug-data/references/2026-12-14_쉬운병명_추가_검수표_thgPwls98.md. 소아 다빈도 2묶음의 58개(제외 46·보류 12)는 docs/drug-data/references/2026-12-22_쉬운병명_추가_검수표_2묶음_thgPwls98.md.",
   "no_inherit": [
     "A043",
     "A047",

@@ -71,7 +71,7 @@
   "overrides": [
     "dental_care"
   ],
-  "review_status": "공식 원문 대조 (2026-12-14). 근거는 「치아외상(치아손상)」 하나. needs_review true = 원문의 영구치·유치 구분이 없어 아이 이에 맞는지 임상 판단 필요, 또는 원문을 행동 문장으로 우리가 바꿈. 검수 시트: docs/references/치아외상 템플릿 원문 대조_2026-12-14.md",
+  "review_status": "공식 원문 대조 (2026-12-14). 근거는 「치아외상(치아손상)」 하나. needs_review true = 원문의 영구치·유치 구분이 없어 아이 이에 맞는지 임상 판단 필요, 또는 원문을 행동 문장으로 우리가 바꿈. 검수 시트: docs/drug-data/references/2026-12-14_치아외상_템플릿_원문_대조_JR1121-oss.md",
   "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
   "sections": [
     {
