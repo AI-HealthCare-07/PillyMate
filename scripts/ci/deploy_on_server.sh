@@ -96,11 +96,18 @@ if grep -q "No available heads" <<<"$HEADS"; then
   say "DB 변경 없음"
 else
   say "DB 변경 있음: 백업"
-  BACKUP="backups/$(date +%Y%m%d-%H%M%S)-before-$VERSION.sql.gz"
-  # shellcheck disable=SC2016  # 비밀번호와 DB 이름은 mysql 컨테이너 안의 값을 쓴다
-  docker exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --no-tablespaces "$MYSQL_DATABASE"' \
-    | gzip >"$BACKUP.part"
-  mv "$BACKUP.part" "$BACKUP"
+  if [[ -f backup.env ]]; then
+    # 서버에 백업이 설치되어 있으면(#281) S3에도 남긴다. 덤프가 끊기거나 업로드가 실패하면 여기서 멈춘다
+    bash ./db_backup.sh before-deploy
+  else
+    BACKUP="backups/$(date +%Y%m%d-%H%M%S)-before-$VERSION.sql.gz"
+    # shellcheck disable=SC2016  # 비밀번호와 DB 이름은 mysql 컨테이너 안의 값을 쓴다
+    docker exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --no-tablespaces "$MYSQL_DATABASE"' \
+      | gzip >"$BACKUP.part"
+    # 중간에 끊긴 덤프로는 되돌릴 수 없으니 DB를 바꾸지 않고 멈춘다
+    [[ "$(gzip -dc "$BACKUP.part" | tail -n 1)" == "-- Dump completed"* ]]
+    mv "$BACKUP.part" "$BACKUP"
+  fi
   say "DB 변경 적용"
   new_compose run --rm --no-deps -T fastapi uv run --no-sync aerich upgrade
 fi
@@ -141,7 +148,8 @@ set +e
 docker image ls "$IMAGE" --format '{{.Tag}}' | grep -vxE "app-($VERSION|$OLD_VERSION)" \
   | sed "s|^|$IMAGE:|" | xargs -r docker image rm
 find backups -name '*.part' -delete
-find backups -name '*.sql.gz' | sort -r | tail -n +6 | xargs -r rm --
+# 백업에는 지운 정보도 들어 있어 오래 두지 않는다 (안내 문구: 백업에는 최대 5일)
+find backups -name '*.sql.gz' -mmin +4320 -delete
 find deploy-logs -name '*.log' | sort -r | tail -n +21 | xargs -r rm --
 say "배포 완료: $VERSION"
 exit 0
