@@ -80,7 +80,7 @@ function AlarmList() {
 
 export function MyAlarmsScreen({ back, onTab }) {
   return (
-    <AppShell tab="my" onTab={onTab} header={<Header title="복약 알림" onBack={() => back('my')} />}>
+    <AppShell tab="my" onTab={onTab} scroll="document" header={<Header title="복약 알림" onBack={() => back('my')} />}>
       <Body>
         <p className="text-14 text-muted">이 휴대폰에서 알림을 받으려면 MY의 ‘알림 받기’도 켜 주세요.</p>
         <AlarmList />

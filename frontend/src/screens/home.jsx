@@ -27,7 +27,7 @@ import { AllergyMedBadge, AllergyWarningCard, useAllergyWarnings } from '../comp
  */
 export function HomeScreen({ go, onTab }) {
   const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
-  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = useRecords();
+  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf, syncVersionOf } = useRecords();
   const navigate = useNavigate();
   const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
   const addFlow = useAddChildConsent(go);
@@ -38,8 +38,9 @@ export function HomeScreen({ go, onTab }) {
   const care = childId ? activeCourse(childId, today) : null;
   const visits = childId ? visitsOf(childId) : [];
   const pending = visits.filter((v) => v.status);
+  const sync = syncVersionOf(childId); // 다른 보호자가 바꾸면 값이 달라져요
   // 처방·집 약이 바뀌면 함께 먹는 약과 알레르기를 다시 확인해요.
-  const medsKey = `${today}|${homeMedsVersion}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`;
+  const medsKey = `${today}|${homeMedsVersion}|${sync.records}|${sync.homeMeds}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`;
   const allergyCheck = useAllergyWarnings(serverLoaded && child?.allergy ? childId : null, `${medsKey}|${child?.allergy}`);
   const doses = childId ? dosesOn(childId, today) : [];
   const notices = getDayDoseNotices(doses);
@@ -51,7 +52,7 @@ export function HomeScreen({ go, onTab }) {
   if (!child && childStatus !== 'ready') {
     const failed = childStatus === 'error';
     return (
-      <AppShell tab="home" onTab={onTab} width="wide">
+      <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
         <div role={failed ? 'alert' : 'status'} className="flex flex-1 flex-col items-center justify-center gap-4 px-5 py-16 text-center">
           <Illustration className="w-[150px]" />
           <p className="text-18 font-bold">{failed ? '아이 정보를 불러오지 못했어요' : '아이 정보를 불러오고 있어요'}</p>
@@ -70,7 +71,7 @@ export function HomeScreen({ go, onTab }) {
 
   if (!child) {
     return (
-      <AppShell tab="home" onTab={onTab} width="wide">
+      <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
         <div className="flex flex-1 flex-col items-center justify-center gap-5 px-5 py-16 text-center">
           <Illustration className="w-[150px]" />
           <p className="text-20 font-bold">먼저 아이를 등록해 주세요</p>
@@ -88,7 +89,7 @@ export function HomeScreen({ go, onTab }) {
   const nextSlot = dosePlan?.target.group.slot;
 
   return (
-    <AppShell tab="home" onTab={onTab} width="wide">
+    <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
       <div className="flex flex-col gap-4 px-4 pb-6 pt-1 min-[390px]:px-5 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-x-8 xl:gap-y-6 xl:px-0 xl:pb-14 xl:pt-6">
         {/* 모바일과 데스크톱 모두 바탕 위에 인사를 보여요. */}
         <section className="xl:col-span-2">
@@ -159,7 +160,7 @@ export function HomeScreen({ go, onTab }) {
             />
           )}
 
-          {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요 */}
+          {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요. 약이 없어도 칸은 늘 보여요 */}
           {serverLoaded && (
             <AsNeededLog
               childId={childId}
@@ -167,6 +168,8 @@ export function HomeScreen({ go, onTab }) {
               guides={guides}
               today={today}
               now={now}
+              version={sync}
+              recordsFailed={serverError}
               fallbackText={careGuide?.asNeeded}
               allergyCheck={allergyCheck}
             />
@@ -174,7 +177,7 @@ export function HomeScreen({ go, onTab }) {
 
           {/* 집에서 함께 먹이는 약 — 처방전 없이 먹이는 약을 적으면 함께 먹는 약 확인에 들어가요 */}
           {serverLoaded && (
-            <HomeMedications childId={childId} today={today} allergyCheck={allergyCheck} onChange={() => setHomeMedsVersion((n) => n + 1)} />
+            <HomeMedications childId={childId} today={today} version={sync.homeMeds} allergyCheck={allergyCheck} onChange={() => setHomeMedsVersion((n) => n + 1)} />
           )}
 
           {/* 보호자 설문 — 처방을 올려 본 뒤에만, 약 카드 아래에 작게 보여요. 닫으면 이 기기에서는 다시 안 나와요. */}

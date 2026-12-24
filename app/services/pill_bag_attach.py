@@ -450,7 +450,8 @@ async def attach_pill_bag(prescription: Prescription, image: bytes, content_type
             for key in plan:
                 setattr(med, key, db_values[key])
             med.ocr_value_snapshot = _updated_snapshot(med, bag_med, plan, dispensed, confirmed)
-            await med.save(update_fields=[*plan, "ocr_value_snapshot"])
+            # updated_at도 올려야 함께 돌보는 보호자 화면이 바뀐 약을 다시 받는다 (child_data_versions)
+            await med.save(update_fields=[*plan, "ocr_value_snapshot", "updated_at"])
             result.matched.append(
                 {
                     "medication_id": med.id,

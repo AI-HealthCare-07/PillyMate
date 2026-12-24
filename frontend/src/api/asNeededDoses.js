@@ -1,7 +1,8 @@
 /**
  * 필요시 약(필요할 때 먹는 약) 복용 기록 API — 먹일 때마다 한 줄씩 쌓여요.
  * GET /children/{id}/as-needed-doses?from&to: [{ log_id, prescription_id, medication_id, medication_name, taken_at, checked_by_label }]
- * POST /prescriptions/{id}/as-needed-doses: { medication_id } — 서버가 받은 시각으로 남겨요.
+ * POST /prescriptions/{id}/as-needed-doses: { medication_id, check_limits, confirmed_last_log_id? } — 서버가 받은 시각으로 남겨요.
+ *   하루 최대 횟수·간격에 걸리면 저장하지 않고 409 { code: 'AS_NEEDED_LIMIT', message, last_log_id, last_taken_at, last_checked_by_label }
  * DELETE /as-needed-doses/{log_id}: 잘못 남긴 기록 지우기
  */
 import { request } from './medicationAlarms.js';
@@ -14,11 +15,11 @@ export const fetchAsNeededDoses = (childId, { from, to } = {}) => {
   });
 };
 
-/** 필요시 약을 지금 먹였다고 남기기 */
-export const recordAsNeededDose = (prescriptionId, medicationId) =>
+/** 필요시 약을 지금 먹였다고 남기기. confirmedLastLogId: 경고를 보고 '그래도 기록하기'를 누를 때 본 마지막 기록 번호 */
+export const recordAsNeededDose = (prescriptionId, medicationId, { confirmedLastLogId } = {}) =>
   request(`/prescriptions/${encodeURIComponent(prescriptionId)}/as-needed-doses`, {
     method: 'POST',
-    body: { medication_id: medicationId },
+    body: { medication_id: medicationId, check_limits: true, confirmed_last_log_id: confirmedLastLogId ?? null },
     fallback: '기록을 저장하지 못했어요.',
   });
 

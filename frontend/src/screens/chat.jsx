@@ -1,4 +1,5 @@
 import { useChatHistory } from '../state/chat.jsx';
+import { useUnsaved } from '../state/unsaved.js';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ArrowUp, ChevronDown, ExternalLink } from 'lucide-react';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
@@ -126,6 +127,7 @@ function Composer({ onSend, disabled }) {
     setText('');
   };
   const empty = !text.trim();
+  useUnsaved('Pilly Chat에 쓰던 글', !empty);
   return (
     <form onSubmit={submit} className="flex w-full items-center gap-2 rounded-pill border border-edge/50 bg-surface py-1 pl-5 pr-1 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-soft">
       <label htmlFor={inputId} className="sr-only">Pilly Chat에게 물어보기</label>
