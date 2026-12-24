@@ -8,6 +8,7 @@ import { medKey, shiftDays, toKey } from '../../state/records.jsx';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { EfficacyBadge } from '../rx/EfficacyBadge.jsx';
+import { AllergyMedBadge, allergyWarningOf } from './AllergyWarnings.jsx';
 import { efficacyOf } from '../../data/efficacy.js';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
 import { DialogActions } from '../ui/DialogActions.jsx';
@@ -65,6 +66,9 @@ function cautionOf(med, logs, today, now) {
   }
   return '';
 }
+
+/** 알레르기 경고를 찾는 번호. 처방 약은 약 번호, 집 약은 집 약 번호예요. */
+const allergyIdOf = (med) => (med.home ? { homeMedicationId: med.home.home_medication_id } : { medicationId: med.medicationId });
 
 /**
  * 같은 이름의 약이 여러 처방에 있으면 처방 이름을 짧게(tag) 붙여 고를 수 있게 해요. 그래도 같으면 순서를 붙여요.
@@ -165,7 +169,7 @@ function CardTitle({ note }) {
  * 필요시 약이 없어도 칸은 늘 보여요. 가이드에 필요시 안내 글이 있으면 그 글(fallbackText), 없으면 안내만 보여요.
  * version: 다른 보호자가 바꾸면 값이 달라져 다시 받아요(records: 처방·가이드, asNeeded: 먹인 기록).
  */
-export function AsNeededLog({ childId, visits, guides, today, now, version, recordsFailed, fallbackText, homeMedsVersion, onOpenHomeForm }) {
+export function AsNeededLog({ childId, visits, guides, today, now, version, recordsFailed, fallbackText, allergyCheck, homeMedsVersion, onOpenHomeForm }) {
   // 처방 상세를 받은 결과 — key(아이+오늘 처방)가 지금과 다르면 아직 받는 중이에요.
   const [loaded, setLoaded] = useState({ key: null, childId: null, rows: [], failed: false });
   const [homeRows, setHomeRows] = useState(null);
@@ -332,6 +336,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
     .filter(Boolean)
     .join(' · ');
   const verb = VERB[selected.verb];
+  const selectedAllergy = allergyWarningOf(allergyCheck, allergyIdOf(selected));
 
   // 경고: 서버가 되물었으면 서버가 말한 것만(1분마다 바뀌는 화면 시각과 어긋날 수 있어요), 아니면 화면에 받아 둔 기록으로 알 수 있는 것.
   const askingCaution = asking?.action !== 'take' ? '' : asking.limit ? (asking.limit.message ?? '') : cautionOf(asking.med, logsOf(asking.med), today, now);
@@ -376,6 +381,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
   };
 
   const askingVerb = VERB[asking?.med?.verb ?? 'take'];
+  const askingAllergy = asking?.action === 'take' ? allergyWarningOf(allergyCheck, allergyIdOf(asking.med)) : null;
   const undoName = asking?.action === 'undo' ? (medOf(asking.log)?.label ?? asking.log.medication_name) : '';
   // 오늘이 아니면 날짜를 붙여요.
   const lastTaken = asking?.limit?.last_taken_at && `${dayOf(asking.limit.last_taken_at) === today ? '' : `${monthDay(asking.limit.last_taken_at)} `}${clock(asking.limit.last_taken_at)}`;
@@ -418,10 +424,11 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
           </div>
         )}
         {(loaded.failed || homeFailed) && <p role="alert" className="text-13 text-muted">약 목록을 모두 불러오지 못했어요. 잠시 뒤 다시 불러올게요.</p>}
-        {!selected.home && (rule || efficacyOf(selected)) && (
+        {((!selected.home && (rule || efficacyOf(selected))) || selectedAllergy) && (
           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-13 text-muted">
-            <EfficacyBadge med={selected} />
-            {rule && <span>{rule}</span>}
+            {!selected.home && <EfficacyBadge med={selected} />}
+            <AllergyMedBadge check={allergyCheck} {...allergyIdOf(selected)} />
+            {!selected.home && rule && <span>{rule}</span>}
           </p>
         )}
       </div>
@@ -486,6 +493,11 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
           // now는 1분마다 바뀌어서, 창에 함께 뜨는 방금 기록보다 이른 시각이 보일 수 있어 여기서 새로 읽어요.
           : `지금 시각(${clock(new Date().toISOString())})으로 기록해요. 함께 돌보는 보호자에게도 보여요.`}
       >
+        {askingAllergy && (
+          <p className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-semibold text-danger">
+            {askingAllergy.reason}. {asking.med.verb === 'use' ? '쓰기' : '먹이기'} 전에 의사나 약사에게 꼭 확인해 주세요.
+          </p>
+        )}
         {askingCaution && (
           <div role="alert" className="flex flex-col gap-1 rounded-xl bg-med-terra-soft px-4 py-3 text-14 text-med-terra-ink">
             <p>{askingCaution} {!overlaps.length && advice}</p>
