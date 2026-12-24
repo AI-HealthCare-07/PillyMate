@@ -470,6 +470,9 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
                 ))}
               </ul>
             )}
+            {newestFirst.some((log) => log.can_delete === false) && (
+              <p className="text-13 text-muted">다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.</p>
+            )}
             <ul className="flex flex-col gap-1.5" aria-label="오늘 기록 목록">
               {newestFirst.map((log) => (
                 <li key={`${log.source}-${log.log_id}`} className="flex items-center gap-2 rounded-lg bg-surface py-0.5 pl-3 pr-1 text-14">

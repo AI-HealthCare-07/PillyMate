@@ -34,6 +34,7 @@ test('다른 보호자 기록은 부보호자에게 취소 버튼이 없고 본�
     await expect(doneTab(b, '아침')).toBeVisible({ timeout: 7_000 });
     await slotTab(b, '아침').click();
     await expect(b.getByRole('tabpanel').getByRole('button', { name: /체크.*취소/ })).toHaveCount(0);
+    await expect(b.getByRole('tabpanel').getByText('다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.', { exact: true })).toBeVisible();
     const denied = await api(`/prescriptions/${rx.id}/doses`, s.helper, {
       method: 'PUT', body: doseBody(s, rx, '아침', false),
     });

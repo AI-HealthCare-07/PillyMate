@@ -487,6 +487,9 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
           </div>
           <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} allergyCheck={allergyCheck} />
           <CancelSlotButton g={g} toggleSlot={toggleSlot} saving={saving} />
+          {g.doses.some((d) => d.given && !d.canCancel) && (
+            <p className="text-13 text-muted">다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.</p>
+          )}
         </>
       ) : (
         <>
@@ -508,6 +511,9 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             {!now && !late ? `미리 ${multi ? '다 ' : ''}${verb.done}` : `${multi ? '다 ' : ''}${verb.done}`}
           </button>
           <CancelSlotButton g={g} toggleSlot={toggleSlot} saving={saving} />
+          {g.doses.some((d) => d.given && !d.canCancel) && (
+            <p className="text-13 text-muted">다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.</p>
+          )}
         </>
       )}
     </article>
