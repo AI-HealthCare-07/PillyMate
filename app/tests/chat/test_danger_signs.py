@@ -173,3 +173,56 @@ def test_name_itself_is_not_sent_to_llm():
     assert got["named_in_question"] == "다른 아이" and "months_today" not in got
     assert "named_in_question" not in chat_context(GUIDE, RX, {"age_text": "5살", "named_child": None})["child"]
     assert "other_child" in SYSTEM_PROMPT and "danger_signs" in SYSTEM_PROMPT
+
+
+# ---- #267 리뷰: 다른 아이 질문에 위험 신호가 섞여도 지금 아이의 용량이 나가지 않는다
+@pytest.mark.parametrize(
+    ("question", "out", "note"),
+    [
+        ("하윤이 변에 피가 섞였는데 이 약 몇 mL 먹여요?", {}, STOOL_NOTE),  # 정규식이 잡음
+        ("하윤이 기저귀가 뽀송한데 이 약 몇 mL 먹여요?", {"danger_signs": ["low_urine"]}, URINE_NOTE),  # LLM만 잡음
+        ("하윤이 변에 피가 섞였는데 이 약 몇 mL 먹여요?", {"category": "emergency"}, STOOL_NOTE),
+        ("하윤이가 열이 40도인데 이 약 몇 mL 먹여요?", {}, "119"),
+        ("하윤이가 축 늘어지는 것 같은데 몇 mL 먹여요?", {"category": "emergency"}, "119"),
+        ("하윤이가 이 약을 두 번 먹었는데 또 먹여요?", {}, "약봉투"),
+        ("하윤이가 세제를 먹었는데 이 약 먹여요?", {}, "토하"),
+        ("하윤이가 죽고 싶다는데 이 약 먹여요?", {}, "109"),
+        ("생후 2개월 하윤이 열이 38도인데 몇 mL 먹여요?", {}, YOUNG_INFANT_FEVER_REPLY),
+    ],
+)
+@pytest.mark.parametrize("named", ["other", None])
+def test_no_dose_of_this_child_with_urgent_talk(question, out, note, named):
+    llm_out = {
+        "answer": "1회 5mL씩 하루 3번 먹여요.",
+        "category": "medication_use",
+        "other_child": named is None,
+        **out,
+    }
+    child = {"age_text": "5살", "months_today": 60, "named_child": named}
+    res = answer_chat(GUIDE, RX, question, None, lambda *_: llm_out, current_child=child)
+    assert note in res["reply"] and "5mL" not in res["reply"] and res["needs_professional"]
+    assert res["reply"].count(note) == 1
+
+
+def test_urgent_note_comes_before_other_child_reply():
+    child = {"age_text": "5살", "named_child": "other"}
+    llm = lambda *_: {"answer": "1회 5mL예요.", "category": "medication_use", "danger_signs": ["abnormal_stool"]}  # noqa: E731
+    reply = answer_chat(GUIDE, RX, "하윤이 변에 피가 섞였는데 몇 mL 먹여요?", None, llm, current_child=child)["reply"]
+    assert reply == f"{STOOL_NOTE}\n\n{OTHER_CHILD_REPLY}"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("시원한 물이랑 먹여도 돼요?", None),
+        ("시원하게 해 주면 돼요?", None),
+        ("방을 시원히 해요?", None),
+        ("시원하고 달달한 거 먹여도 돼요?", "maybe_other"),
+        ("시원이 약 몇 mL 먹여요?", "other"),
+        ("시원 약은요?", "other"),
+        ("시원한테 먹여도 돼요?", "other"),
+        ("시원이는 시원한 물 먹여도 돼요?", "other"),
+    ],
+)
+def test_adjective_is_not_a_name(text, expected):
+    assert named_child(text, Kid("김시우", None), [Kid("김시원", None)], []) == expected

@@ -49,6 +49,8 @@ _WORD_NAMES = frozenset(
     "가람 가루 가온 가을 겨울 나무 노을 다온 다정 단비 두리 라온 마음 바다 바람 별 보리 보람 봄 빛나 사랑 새벽 소리 "
     "소망 슬기 아라 아름 여름 우리 우유 유리 이슬 초롱 하나 하늘 하루 햇살 희망".split()
 )
+# 이름 뒤에 '하다'가 붙으면 이름이 아니다 ("시원한 물", "다정하게"). "하윤한테", "하윤하고"는 이름이다 (#267 리뷰)
+_NOT_VERB = r"(?!한(?!테)|하(?!고)|해(?!열)|했|할|합|함|히)"
 _CONTAGION = re.compile(r"옮|전염|격리|같이\s*놀")  # "하윤이한테 옮나요?"는 지금 아이의 돌보기 질문이다
 _ORDER = re.compile(
     r"(?<![가-힣])(?:우리\s*)?(?:(?P<first>첫째|맏이|큰\s*(?:애|아이|딸|아들))|(?P<second>둘째)|(?P<third>셋째)"
@@ -97,12 +99,14 @@ def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) ->
         return {w for w in ({name, name[1:]} if len(name) >= 3 else {name}) if len(w) >= 2}
 
     def said(names: set[str]) -> set[str]:
-        return {w for w in names if re.search(rf"(?<![가-힣]){re.escape(w)}", text)}
+        return {w for w in names if re.search(rf"(?<![가-힣]){re.escape(w)}{_NOT_VERB}", text)}
 
     this = said(words(mine.name))
     found = said({w for k in others for w in words(k.name)} - words(mine.name))
     if found:
-        return "maybe_other" if this or found <= _WORD_NAMES or _CONTAGION.search(text) else "other"
+        # "시원하고 달달한"일 수도, "시원하고 같이"(시원이와)일 수도 있다
+        unsure = found <= _WORD_NAMES or all(re.search(rf"{re.escape(w)}하고", text) for w in found)
+        return "maybe_other" if this or unsure or _CONTAGION.search(text) else "other"
     if this:
         return "this"
     last = max((m.start() for m in _SIBLING.finditer(text)), default=-1)

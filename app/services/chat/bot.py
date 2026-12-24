@@ -900,6 +900,16 @@ def _with_signs(out: LLMChatOutput, last_bot: str, crisis_note: str) -> tuple[st
     return category, sign_notes(signs, last_bot), crisis_note
 
 
+def _other_child_urgent(level: str, overdose: bool, poison: bool, category: str, has_note: bool, last_bot: str) -> str:
+    """다른 아이 질문에 급한 말이 섞였을 때 맨 앞에 둘 응급 안내. 급하지 않으면 빈 글.
+    LLM 답은 지금 아이의 용량이 섞일 수 있어 쓰지 않으므로(#267 리뷰), 정해진 안내만으로 말이 되게 고른다."""
+    if overdose or poison or (category == "emergency" and not has_note):
+        return _fixed_emergency(overdose, last_bot, poison)
+    if category == "emergency" or level == "maybe":
+        return SHORT_EMERGENCY_NOTE if "119" in last_bot else MAYBE_EMERGENCY_NOTE
+    return ""
+
+
 def _with_basis(reply: str, named: str | None, category: str) -> str:
     """누구 이야기인지 확실하지 않으면 지금 고른 아이 기준이라고 먼저 밝힌다. 급한 안내 앞에는 붙이지 않는다."""
     if named in ("maybe_other", "likely_this") and category not in ("emergency", "small_talk", "out_of_scope"):
@@ -967,7 +977,6 @@ def answer_chat(
     # 자해·자살 낱말이 지금 질문이나 최근 보호자 말에 있으면 LLM 답 뒤에 109 안내 한 줄을 붙인다 (바로 앞 답에 있으면 뺀다)
     crisis = mentions_crisis(question, recent_user)
     crisis_note = CRISIS_NOTE if crisis and "109" not in last_bot else ""
-    ordinary = level == "none" and not (overdose or poison or crisis or visit_note(question))
 
     early = _early_reply(question, level, overdose, last_bot, crisis, poison, prescription.get("today"))
     if early:
@@ -999,9 +1008,15 @@ def answer_chat(
     # 다른 아이 이름이 분명하면 LLM이 놓쳐도 이 아이 처방으로 답하지 않는다
     named = (current_child or {}).get("named_child")
     other = out.other_child or named == "other"
-    if other and ordinary and category != "emergency":
-        reply = "\n\n".join(x for x in (*notes, crisis_note, OTHER_CHILD_REPLY) if x)
-        return {"reply": reply, "category": category, "needs_professional": bool(signs)}
+    if other:
+        lead = _other_child_urgent(level, overdose, poison, category, bool(notes), last_bot)
+        visit = visit_note(question) or ""
+        lines = [lead, "" if visit in last_bot else visit, *notes, crisis_note, OTHER_CHILD_REPLY]
+        return {
+            "reply": _with_attempt_reminder(reduce(_with_line, lines, "").strip(), recent_user),
+            "category": "emergency" if lead else category,
+            "needs_professional": bool(lead or visit or signs or crisis),
+        }
 
     said = [question, *(t.text for t in history if t.role == "user")]
     reply = hide_echoed_doses(plain_terms(out.answer.strip()), said, context["medications"])
