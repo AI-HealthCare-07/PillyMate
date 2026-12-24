@@ -122,6 +122,8 @@ class TestAsNeededLimits(TestCase):
 
     async def test_daily_max_asks_again_and_saves_after_confirm(self) -> None:
         headers, _, prescription, fever = await setup("lim-max@example.com", max_daily=1)
+        # 같은 해열 성분 경고와 별개로 횟수만 걸리는 경우
+        await Medication.filter(id=fever).update(name="필요시 알레르기약")
         first = await give(headers, prescription.id, fever, check_limits=True)
         assert first.status_code == status.HTTP_201_CREATED
 
@@ -149,8 +151,10 @@ class TestAsNeededLimits(TestCase):
 
     async def test_interval_from_usage_range_uses_first_number(self) -> None:
         headers, _, prescription, fever = await setup("lim-range@example.com", usage="4~6시간 간격", guide_hours=8)
-        await earlier(fever, 4.5)  # 4시간은 지났다. 가이드의 8시간보다 처방 용법의 범위가 먼저다
-        assert (await give(headers, prescription.id, fever, check_limits=True)).status_code == 201
+        last = await earlier(fever, 4.5)  # 4시간은 지났다. 가이드의 8시간보다 처방 용법의 범위가 먼저다
+        assert (
+            await give(headers, prescription.id, fever, check_limits=True, confirm_overlap=f"n{last.id}")
+        ).status_code == 201
         blocked = await give(headers, prescription.id, fever, check_limits=True)
         assert blocked.status_code == status.HTTP_409_CONFLICT
         assert "4~6시간" in blocked.json()["detail"]["message"]
@@ -164,8 +168,10 @@ class TestAsNeededLimits(TestCase):
 
     async def test_no_interval_information_means_no_interval_check(self) -> None:
         headers, _, prescription, fever = await setup("lim-none@example.com")
-        await earlier(fever, 0.1)
-        assert (await give(headers, prescription.id, fever, check_limits=True)).status_code == 201
+        last = await earlier(fever, 0.1)
+        assert (
+            await give(headers, prescription.id, fever, check_limits=True, confirm_overlap=f"n{last.id}")
+        ).status_code == 201
 
 
 class TestAsNeededRace(TruncationTestCase):
