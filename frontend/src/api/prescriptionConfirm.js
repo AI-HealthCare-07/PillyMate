@@ -5,6 +5,7 @@
  * 서버는 숫자·단위·제형을 따로 받으므로 여기서 나눠요.
  * - 필요할 때 먹는 약: 하루 횟수 대신 하루 최대 횟수('최대 4번')를 보내요. 최대 횟수와 기간은 비워도 돼요.
  * - 제형·경로(route·dosage_form): OCR이 읽은 값을 쓰고, 없으면(보호자가 추가한 약 등) 약 이름·단위로 추정해요.
+ *   이름·단위로도 먹는 약인지 모르면 보호자가 고른 값을 써요(needsRouteCheck).
  * - 1회 양 단위: 적힌 단위 → OCR 단위 → 약 이름·제형으로 짐작한 단위 순서로 써요.
  */
 
@@ -189,6 +190,28 @@ export function inferForm(name, unit) {
   return { dosageForm: FORM_BY_UNIT[unit] ?? 'ETC', route: 'ORAL' };
 }
 
+// 주사약일 수 있는 이름·용법: '…주', '…주12mg', '…주사액', 펜·주사기 이름, '피하주사'. 서버 가이드(injection_card.py)와 같은 낱말이에요.
+// 이름만으로 주사약이라고 정하지 않고, 보호자에게 먹는 약인지 물어볼 때만 써요. '프리필드'만으로는 보지 않아요(로타릭스프리필드는 먹는 백신).
+const MAYBE_INJECTION =
+  /주사|주(?=[\d./]|$)|펜주|프리필드(?:펜|시린지|카트리지)|주프리필드|퀵펜|플렉스펜|플렉스터치|솔로스타/;
+const SURE_ORAL_UNITS = new Set(['포', '정', '캡슐']);
+
+/**
+ * 먹는 약인지 보호자에게 물어봐야 하는 카드인지. 예전에는 모르는 약을 모두 먹는 약(ORAL)으로 보내서,
+ * 인슐린 같은 주사약도 홈·알림·돌보미 화면·챗봇에 '먹일 약'으로 나갔어요.
+ * 바르는 약이거나, 이름·제형·단위에 먹는 약이라는 근거가 있으면 묻지 않아요. 고르면(routeChoice) 더 묻지 않아요.
+ */
+export function needsRouteCheck(card) {
+  const name = String(card.name ?? '').trim();
+  if (!name || card.routeChoice || card.route === 'EXTERNAL' || isTopical(card)) return false;
+  const shortName = name.replace(/\s/g, '').replace(/[([（［][^)\]）］]*[)\]）］]?/g, '');
+  if (MAYBE_INJECTION.test(shortName) || /주사/.test(card.timing?.value ?? '')) return true;
+  if (card.route === 'ORAL' || isOralGelName(name)) return false;
+  // '…액'만으로는 먹는 물약인지 알 수 없어요(주사액·소독액도 있어요). 다른 제형 낱말은 근거로 봐요.
+  if (FORM_BY_NAME.some(([pattern]) => pattern.test(name.replace(/액/g, (c, i) => (name.slice(i - 2, i) === '현탁' ? c : ' '))))) return false;
+  return !SURE_ORAL_UNITS.has(parseDose(card.dose?.value, card.unit).unit);
+}
+
 /* 처방전 약 이름의 포장 단위 표기: '/1포', '/1정', '/100(1)mL/병'. 마지막 표기가 1회 양의 단위예요(ocr/ocr_result_formatter.py와 같은 규칙). */
 const PACKAGE_UNIT = /\/\s*\d+(?:\.\d+)?\s*(?:\(\s*\d+\s*\))?\s*(mL|ml|ML|포|정|캡슐|g|개|방울|관|회|병)/g;
 const UNIT_BY_FORM = { SYRUP: 'mL', DRY_SYRUP: 'mL', TABLET: '정', CAPSULE: '캡슐', POWDER: '포', EYE_DROP: '방울', SUPPOSITORY: '개' };
@@ -255,6 +278,8 @@ export function toConfirmItem(card) {
   const topical = isTopical(card);
   const { dose, unit } = topical ? { dose: null, unit: null } : parseDose(card.dose?.value, cardDoseUnit(card));
   const inferred = inferForm(card.name, unit);
+  // 보호자가 '먹는 약이 아니에요'를 고른 약 — 서버 경로는 먹는 약·외용 둘뿐이라 외용·기타로 보내요. 화면과 알림은 '사용'이라고 말해요.
+  const notOral = card.routeChoice === 'EXTERNAL';
   const external = topical || (card.route === 'ORAL' && inferred.route === 'EXTERNAL');
   // 이름을 고치기 전 제형 — 먹는 약 제형이거나, 먹는 약인데 제형을 몰라 기타로 둔 것
   const staleForm = ORAL_FORMS.has(card.dosageForm) || (card.route === 'ORAL' && card.dosageForm === 'ETC');
@@ -271,8 +296,8 @@ export function toConfirmItem(card) {
     usage: topical ? topicalUsage(card) : String(card.timing?.value ?? '').trim() || null,
     // 먹는 약 카드의 이름을 '리도멕스크림'·'벤토린흡입액'·'점안액'처럼 외용약으로 고치면 OCR 경로·제형(ORAL·SYRUP)이 남아 있어요.
     // 그대로 보내면 서버 알림이 '먹일'로 나가서, 이때는 새 이름으로 추정한 값을 보내요 (#216 리뷰, #246)
-    route: external && card.route === 'ORAL' ? inferred.route : card.route ?? inferred.route,
-    dosage_form: external && staleForm ? inferred.dosageForm : card.dosageForm ?? inferred.dosageForm,
+    route: notOral ? 'EXTERNAL' : external && card.route === 'ORAL' ? inferred.route : card.route ?? inferred.route,
+    dosage_form: notOral ? 'ETC' : external && staleForm ? inferred.dosageForm : card.dosageForm ?? inferred.dosageForm,
     // S-04에서 고른 제품. 안 골랐으면 null — 서버는 이름만 저장하고, 가이드는 예전처럼 이름으로 약 정보를 찾아요
     item_seq: card.itemSeq ?? null,
     // 자동 보정된 약 이름을 보호자가 확인했는지(두 이름 중 고르거나 직접 고침). 서버도 확인하지 않은 보정 약은 확정하지 않아요.

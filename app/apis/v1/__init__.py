@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.apis.v1.allergy_warning_routers import allergy_warning_router
 from app.apis.v1.auth_routers import auth_router
 from app.apis.v1.chat_routers import chat_router
 from app.apis.v1.child_consent_routers import child_consent_router
@@ -38,6 +39,7 @@ v1_routers.include_router(medication_alarm_router)
 v1_routers.include_router(medication_dose_router)
 v1_routers.include_router(medication_as_needed_router)
 v1_routers.include_router(medication_interaction_router)
+v1_routers.include_router(allergy_warning_router)
 v1_routers.include_router(home_medication_router)
 v1_routers.include_router(health_record_router)
 v1_routers.include_router(push_router)

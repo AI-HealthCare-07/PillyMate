@@ -43,13 +43,14 @@ from app.models.guardians import Guardian
 from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medication_requests import DoseResult, MedicationRequest, MedicationRequestStatus
 from app.models.medication_requests import MedicationRequestItem as SentItem
-from app.models.medications import Medication
+from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription
 from app.services.guide.generator import SKIN_FORMS, age_text, prepare_child, schedule_of
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.service import DOSAGE_FORM_KO, FORM_FROM_NAME, ROUTE_KO, storage_printed_in_usage
 from app.services.medication_alarms import ALARM_STATUSES, _as_time, course_start, scheduled_slots
 from app.services.prescriptions import MSG_NOT_CONFIRMED, guide_inputs
+from app.services.push_scheduler import is_topical
 
 # 어린이집(0~5세반)·유치원에 다니는 나이: 만 7세 미만이면 의뢰서 만들기를 권한다 (영아도 0세반이 있다)
 DAYCARE_AGE_LIMIT_MONTHS = 84
@@ -183,6 +184,7 @@ LIST_LIMIT = 20
 SIGNATURE_PREFIX = "data:image/png;base64,"
 SLOT_ORDER = ("아침", "점심", "저녁", "자기 전")
 ROUTE_WORD = {"ORAL": "먹는 약", "EXTERNAL": "바르는 약"}
+NOT_ORAL_WORD = "먹지 않는 약"  # 외용·기타인데 바르는 약 이름이 아닌 것(주사약·흡입약 등)
 
 NOT_FOUND_MESSAGE = "투약의뢰서를 찾을 수 없어요."
 LINK_NOT_FOUND_MESSAGE = "링크를 찾을 수 없어요. 보호자에게 링크를 다시 받아 주세요."
@@ -235,6 +237,8 @@ def _check_signature(value: str) -> None:
 def method_text(medication: Medication) -> str | None:
     """투약 방법 '먹는 약 · 식후 30분'. 경로도 용법도 없으면 None."""
     route = ROUTE_WORD.get(str(medication.route)) if medication.route else None
+    if medication.route == Route.EXTERNAL and medication.dosage_form == DosageForm.ETC and not is_topical(medication):
+        route = NOT_ORAL_WORD
     text = " · ".join(p for p in (route, (medication.usage or "").strip()) if p)
     return text or None
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
@@ -44,6 +44,15 @@ export function GuideScreen({ go, back, onTab }) {
   const { childList, childId, selectChild } = useSelectedChild();
   const guide = guideById(state?.guideId ?? getPrescriptionDraft()?.guideId);
   const child = guide && childList.find((c) => c.id === guide.childId);
+  // 이 화면에서 다른 아이로 바꾸면 그 아이의 가이드 목록으로 가요. 그대로 두면 상단은 바꾼 아이, 본문은 이전 아이의 약이 돼요.
+  // 들어올 때부터 다른 아이가 골라져 있던 경우(기록에서 연 가이드 등)는 그대로 보여요.
+  const shownChildId = useRef(childId);
+  const guideChildId = guide?.childId;
+  useEffect(() => {
+    if (shownChildId.current === childId) return;
+    shownChildId.current = childId;
+    if (guideChildId && childId && childId !== guideChildId) navigate('/guides', { replace: true });
+  }, [childId, guideChildId, navigate]);
   // 찾을 가이드가 없으면(주소로 바로 들어온 경우 등) 가이드 목록으로 보내요.
   if (!guide || !child) return <Navigate to="/guides" replace />;
 

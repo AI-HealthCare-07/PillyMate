@@ -5,16 +5,16 @@ import { Popover } from './Popover.jsx';
 import { PushOptIn } from './PushOptIn.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
 import { NO_ALARM_SLOTS, hhmm, medKey, useRecords, useToday } from '../../state/records.jsx';
-import { isTopical } from '../../api/prescriptionConfirm.js';
+import { careKind } from '../rx/careVerb.js';
 
-/** 알림 문구 — 바르는 약(연고·로션 등)만 있으면 '바를', 섞여 있으면 '챙길', 먹는 약만 있으면 '먹일'로 말해요. */
+/** 알림 문구 — 바르는 약(연고·로션 등)만 있으면 '바를', 먹는 약만 있으면 '먹을', 그 밖(안약·주사약 등)이나 섞이면 '챙길'로 말해요. */
 export function careWords(allDoses) {
   // 아직 먹이지(바르지) 않은 약 기준으로 정해요. 모두 끝났으면 전체 기준.
   const pending = allDoses.filter((d) => !d.given);
   const doses = pending.length ? pending : allDoses;
-  const topical = doses.filter((d) => isTopical(d)).length;
-  if (topical === doses.length) return { title: '바를 시간이에요', done: '발랐어요' };
-  if (topical > 0) return { title: '챙길 시간이에요', done: '챙겼어요' };
+  const kinds = new Set(doses.map(careKind));
+  if (kinds.size === 1 && kinds.has('apply')) return { title: '바를 시간이에요', done: '발랐어요' };
+  if (kinds.has('apply') || kinds.has('use')) return { title: '챙길 시간이에요', done: '챙겼어요' };
   return { title: '먹을 시간이에요', done: '먹였어요' };
 }
 

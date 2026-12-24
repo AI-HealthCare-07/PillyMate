@@ -64,7 +64,7 @@ def _course_days(meds: list[Medication]) -> int:
     return max([int(m.total_days) for m in meds if m.total_days] or [1])
 
 
-async def _active_prescriptions(child: Child, today: date) -> list[tuple[Prescription, list[Medication]]]:
+async def active_prescriptions(child: Child, today: date) -> list[tuple[Prescription, list[Medication]]]:
     prescriptions = await Prescription.filter(child_id=child.id, status__in=ALARM_STATUSES).order_by("id")
     out = []
     for p in prescriptions:
@@ -88,7 +88,7 @@ def _identify(ref: InteractionMedication, group: str, med: dict) -> _Med | None:
 async def _current_medicines(child: Child, today: date) -> list[tuple[InteractionMedication, str, dict]]:
     """(화면에 보일 약, 비교 묶음, 허가 품목을 찾을 정보). 처방 약 다음에 집 약."""
     out = []
-    for p, rows in await _active_prescriptions(child, today):
+    for p, rows in await active_prescriptions(child, today):
         for m in rows:
             ref = InteractionMedication(
                 source="prescription",

@@ -16,6 +16,7 @@ import {
   doseInputError,
   doseUnitText,
   isTopical,
+  needsRouteCheck,
   withDoseUnit,
 } from '../../api/prescriptionConfirm.js';
 import { countDoseText } from '../../api/doseCount.js';
@@ -84,7 +85,7 @@ export function chooseName(med, choice) {
     ...med,
     name,
     nameCheck: { ...med.nameCheck, choice },
-    ...(renamed ? { itemSeq: null, officialName: null, ingredient: null } : {}),
+    ...(renamed ? { itemSeq: null, officialName: null, ingredient: null, routeChoice: null } : {}),
   };
 }
 
@@ -92,6 +93,8 @@ export function chooseName(med, choice) {
 function withNameEdit(before, after) {
   // 이름을 고치면 이름 칸의 '흐릿하게 읽힘' 표시는 더 묻지 않아요.
   if (after.name !== before.name && after.nameLow) after = { ...after, nameLow: false };
+  // 다른 약이 됐으면 '먹는 약인지'도 다시 물어봐요.
+  if (after.name !== before.name && after.routeChoice) after = { ...after, routeChoice: null };
   if (!before.nameCheck) return after;
   const renamed = after.name !== before.name || (after.itemSeq ?? null) !== (before.itemSeq ?? null);
   if (!renamed) return after;
@@ -341,8 +344,46 @@ function NameCheck({ med, docWithAnd, docName, onChoose, onEdit }) {
   );
 }
 
+/**
+ * 먹는 약인지 확인 — 이름·제형·단위로 알 수 없는 약만 물어봐요(needsRouteCheck). 고르기 전에는 등록할 수 없어요.
+ * 앱이 짐작해 먹는 약으로 정하면 주사약에도 '먹일 시간'이라고 알려서, 모르면 약국·병원에 물어보게 해요.
+ */
+const ROUTE_CHOICES = [['ORAL', '먹는 약이에요'], ['EXTERNAL', '먹는 약이 아니에요']];
+
+function RouteCheck({ med, onChoose }) {
+  const pending = needsRouteCheck(med);
+  if (!pending && !med.routeChoice) return null;
+  return (
+    <div className={`flex flex-col gap-3 rounded-lg border p-3.5 ${pending ? 'border-mark bg-mark-soft' : 'border-line bg-paper'}`}>
+      <div className={`flex flex-col gap-1 text-14 ${pending ? 'text-mark-ink' : 'text-ink'}`}>
+        <p className="font-semibold">먹는 약이 맞나요?</p>
+        {pending && <p>주사약일 수도 있어서 확인이 필요해요. 모르면 약국이나 처방한 병원에 물어본 뒤 골라 주세요.</p>}
+      </div>
+      <div role="radiogroup" aria-label={`${med.name} 먹는 약인지 고르기`} className="flex gap-2">
+        {ROUTE_CHOICES.map(([value, label]) => {
+          const on = med.routeChoice === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChoose(value)}
+              className={`min-h-11 flex-1 rounded-md border px-3 text-15 font-medium transition-colors ${
+                on ? 'border-brand bg-brand-soft ring-1 ring-inset ring-brand' : 'border-edge/50 bg-surface hover:border-edge/70'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** 보기 상태 — 약 이름 17 SemiBold + 값 칸(모바일 2×2, 데스크톱 4칸). 연필 버튼은 누르는 칸(44px)을 오른쪽 여백까지 써서 아이콘을 내용 오른쪽 끝에 맞춰요 */
-function MedView({ med, onEdit, editRef, docWithAnd, docName, onChooseName }) {
+function MedView({ med, onEdit, editRef, docWithAnd, docName, onChooseName, onChooseRoute }) {
   return (
     <>
       <div className="flex items-start gap-1">
@@ -351,6 +392,7 @@ function MedView({ med, onEdit, editRef, docWithAnd, docName, onChooseName }) {
       </div>
       {med.nameLow && <p className="-mt-2 text-12 font-semibold text-mark-ink">이름 확인 · 글자가 흐릿하게 읽혔어요</p>}
       {med.nameCheck && <NameCheck med={med} docWithAnd={docWithAnd} docName={docName} onChoose={onChooseName} onEdit={onEdit} />}
+      <RouteCheck med={med} onChoose={onChooseRoute} />
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 sm:grid-cols-4">
         {medFields.map(([k, label]) => (
           <div key={k} className="flex min-w-0 flex-col gap-0.5">
@@ -796,11 +838,13 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, onKpicLink, 
 
   // 흐릿하게 읽혔거나 채워야 할 칸, 확인하지 않은 자동 보정 이름이 있으면 카드 왼쪽에 노란 띠를 둘러요.
   const namePending = needsNameCheck(med);
-  const low = namePending || med.nameLow || missingUnit(med) || medFields.some(([k]) => needsFieldCheck(med[k]) || isMissing(med, k));
+  const routePending = needsRouteCheck(med);
+  const low = namePending || routePending || med.nameLow || missingUnit(med) || medFields.some(([k]) => needsFieldCheck(med[k]) || isMissing(med, k));
   return (
     <li
       ref={cardRef}
       data-name-pending={namePending || undefined}
+      data-route-pending={routePending || undefined}
       className={`relative flex min-w-0 scroll-mt-24 flex-col gap-3 px-4 pb-4 pt-3 lg:px-5 ${
         editing ? 'bg-surface ring-2 ring-inset ring-brand' : low ? 'bg-surface before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-mark' : 'bg-surface'
       }`}
@@ -815,6 +859,7 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, onKpicLink, 
           docWithAnd={docWithAnd}
           docName={docName}
           onChooseName={(choice) => onChange(chooseName(med, choice))}
+          onChooseRoute={(routeChoice) => onChange({ ...med, routeChoice })}
         />
       )}
     </li>
