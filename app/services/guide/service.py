@@ -53,6 +53,7 @@ from app.services.guide.generator import (
     prepare_child,
 )
 from app.services.guide.important_info_selection import ChildInfo
+from app.services.guide.injection_card import fix_injection_cards
 from app.services.guide.kdca_home_care import affirmed_fragments, diagnosis_pieces
 from app.services.guide.llm_answer_fixes import (
     fallback_safety_cautions,
@@ -665,6 +666,8 @@ def generate_guide(
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
     guide = apply_final_guards(guide, meds, references, predecessors)
+    # 주사약 카드: 확인 화면이 ORAL로 보내 LLM·코드 문장이 "먹여요"로 나간 것을 바로잡는다
+    guide = fix_injection_cards(guide, medications)
     # 임신예방프로그램 약: 여자아이·만 13세(초경 평균 연령) 이상만. 성별은 여기서만 쓰고 LLM에는 보내지 않는다
     return add_pregnancy_program_notice(guide, meds, child.get("gender"), age_months)
 

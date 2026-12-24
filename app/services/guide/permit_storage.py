@@ -50,6 +50,12 @@ ANCHORS = [
     ("single_use", re.compile(r"1\s*회\s*(용|사용\s*후)|재사용하지")),
     ("after_treatment", re.compile(r"치료\s*후\s*남은")),
 ]
+# 냉동 보관 지시. '냉동하지 않는다·냉동 금지'는 아님. 이 조건이 없어 '냉동 보관하고, 사용 전에 상온에서 녹여서'의 '상온'만 읽고
+# '실온에서 보관해요'가 나갔다 (멘토링 5차 AI 02 표본)
+# 보관 뒤에 금지가 이어지면 냉동 지시가 아니다: '은 피한다', '은 하지 않는다', '하면 안 됨', '해서는 안 된다', '불가' (#260 리뷰)
+_NOT_FROZEN = r"[을은]?\s*(?:하지|금|불가|피|안\s*[되된됨됩돼]|(?:하면|해선|해서는|하여서는)\s*(?:안|아니))"
+FROZEN = re.compile(rf"냉동\s*(?:\([^)]*\)\s*)?(?:보관|보존)(?!\s*{_NOT_FROZEN})")
+THAW = re.compile(r"해동|녹[여이인]")
 AMBIGUOUS_ANCHOR = re.compile(r"조제\s*(한\s*)?(후|뒤)")  # 약국 조제와 헷갈림 → 원문 그대로
 TERMS = {  # 검증된 용어표 (전문가 검토 대상). 키 = 시점 종류
     "made": "물을 넣어 약을 만든 뒤에는",
@@ -176,6 +182,7 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
         "room": False,
         "cool": False,
         "fridge": False,
+        "frozen": False,
         "no_fridge": False,
         "no_freeze": False,
         "dry": False,
@@ -189,8 +196,15 @@ def parse(texts: list[str]) -> dict:  # noqa: C901
         "verbatim": [],
         "clauses": [],
     }
-    for c in clauses(texts):
+    found = clauses(texts)
+    s["frozen"] = any(FROZEN.search(c) for c in found)
+    for c in found:
         s["clauses"].append(c)
+        if s["frozen"] and (FROZEN.search(c) or THAW.search(c)):
+            # 온도와 녹이는 방법은 틀로 줄이지 않고 원문 그대로 둔다. 녹일 때의 '상온'은 보관 장소가 아니다
+            s["airtight"] = s["airtight"] or bool(re.search(r"기밀|밀폐|밀봉", c))
+            s["verbatim"].append(c)
+            continue
         if NO_SHAKE.search(c):
             s["no_shake"] = True
             deg = NO_SHAKE_DEGREE.search(c)
@@ -312,7 +326,9 @@ def render(s: dict, route_oral: bool = True) -> str:  # noqa: C901
         + ("뚜껑을 꼭 닫아 " if s["airtight"] else "")
         + ("빛을 피해 " if s["light"] else "")
     )
-    if s["fridge"] and (not temps or temps == ["2~8℃"]):
+    if s.get("frozen"):
+        place = "냉동실"
+    elif s["fridge"] and (not temps or temps == ["2~8℃"]):
         place = "냉장고(2~8℃)"
     elif temps:
         t = " 또는 ".join(temps)
@@ -333,7 +349,7 @@ def render(s: dict, route_oral: bool = True) -> str:  # noqa: C901
     if place and adj:
         parts.append(f"{lead}{place}의 {adj} 곳에 보관해요.")
     elif place:
-        parts.append(f"{lead}{place}{'에' if place.startswith('냉장고') else '에서'} 보관해요.")
+        parts.append(f"{lead}{place}{'에' if place.startswith(('냉장고', '냉동실')) else '에서'} 보관해요.")
     elif adj:
         parts.append(f"{lead}{adj} 곳에 보관해요.")
     elif lead:
