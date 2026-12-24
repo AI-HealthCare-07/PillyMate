@@ -2,7 +2,7 @@
 
 ## 트러블슈팅 기록 갱신
 
-PR을 만들거나 PR 리뷰를 반영할 때, 아래 중 하나에 해당하면 같은 PR에서 `docs/troubleshooting.md`에 항목을 추가하거나 고친다.
+PR을 만들거나 PR 리뷰를 반영할 때, 아래 중 하나에 해당하면 같은 PR에서 `docs/troubleshooting/` 아래 분야별 개별 문서를 추가하거나 수정하고, `docs/troubleshooting.md`에는 목차 링크를 갱신한다.
 
 - 버그를 고쳤다 (`fix`).
 - 리뷰 지적으로 코드가 바뀌었다.
