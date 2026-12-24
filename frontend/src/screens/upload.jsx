@@ -26,6 +26,7 @@ import {
   PDF_MASK,
   registerPrescription,
 } from '../api/prescriptionRegistration.js';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 // 서버 OCR은 문서 종류마다 다른 양식으로 읽어요. 약봉투를 처방전으로 보내면 약을 찾지 못해요.
 const SOURCE_TYPES = [
@@ -286,7 +287,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             </div>
           </div>
         </div>
-        <div className="flex flex-col gap-2.5 lg:sticky lg:top-20 lg:col-start-1 lg:row-span-6 lg:row-start-1">
+        <div className="flex flex-col gap-2.5 lg:sticky lg:top-[72px] lg:col-start-1 lg:row-span-6 lg:row-start-1">
           <SectionLabel>{sourceLabel(sourceType)} 사진·PDF</SectionLabel>
           <div className="relative" {...dropProps}>
           <Panel className="flex items-center gap-4 p-3 pr-4 lg:flex-col lg:items-stretch lg:gap-0 lg:p-0">
@@ -346,10 +347,12 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
         <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="lg:col-start-2" />
         <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton(false)}</div>
       </Body>
-      <AlertDialog open={rereadAsk} title="이미 읽은 파일이에요" description="이 파일로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
+      <AlertDialog onClose={() => setRereadAsk(false)} open={rereadAsk} title="이미 읽은 파일이에요" description="이 파일로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
         <div className="flex flex-col gap-2">
-          <Button className="w-full" onClick={openRegistered}>읽은 결과 확인하기</Button>
-          <Button variant="secondary" className="w-full" onClick={() => { setRereadAsk(false); read(); }}>그래도 다시 읽기</Button>
+          <DialogActions>
+            <Button className="w-full" onClick={openRegistered}>읽은 결과 확인하기</Button>
+            <Button variant="secondary" className="w-full" onClick={() => { setRereadAsk(false); read(); }}>그래도 다시 읽기</Button>
+          </DialogActions>
           <button type="button" onClick={() => setRereadAsk(false)} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">취소</button>
         </div>
       </AlertDialog>
@@ -393,7 +396,7 @@ function RetakeAlert({ open, message, onPick, onGiveUp }) {
   };
   return (
     <>
-      <AlertDialog open={open} title="사진을 다시 찍어 주세요" description={message}>
+      <AlertDialog onClose={onGiveUp} open={open} title="사진을 다시 찍어 주세요" description={message}>
         <ul className="flex list-disc flex-col gap-1.5 rounded-lg bg-mark-soft py-3 pl-8 pr-4 text-14 text-ink">
           {RETAKE_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
         </ul>

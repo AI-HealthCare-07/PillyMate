@@ -13,6 +13,7 @@ export default {
         paper: '#F9F6F0',     // 전체 배경
         surface: '#FFFDF9',   // 콘텐츠 배경
         sunk: '#EFE5D5',      // 웜 베이지 — 눌린 칸, 세그먼트 바탕
+        quiet: { DEFAULT: '#F2EFE9', hover: '#EAE5DC' }, // 연한 웜 그레이 — 창 안의 보조 버튼 바탕
         ink: '#302923',       // 기본 텍스트
         muted: '#6B6560',     // 보조 텍스트 (#77716B는 AA 미달이라 보정)
         faint: '#726C66',     // 옅은 텍스트 — paper/surface 위에서만
@@ -68,7 +69,7 @@ export default {
         pill: '999px',
       },
       spacing: { 13: '52px', 17: '68px' },
-      maxWidth: { content: '1120px', screen: '390px', form: '560px', reading: '720px' },
+      maxWidth: { content: '1200px', screen: '390px', form: '560px', reading: '720px' },
       // card: 화면의 핵심 카드(오늘 먹을 약) / raised: 떠 있는 메뉴 / paper: 처방전 그림
       // 움직임 — 화면 전환 은은한 페이드, 모달 바탕 페이드, 모바일 바텀시트 올라오기, 가운데 모달 살짝 커지기.
       // 크게 움직이지 않게 거리는 12px 이하, 시간은 140~200ms로 맞췄어요.

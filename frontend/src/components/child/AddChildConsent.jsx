@@ -4,6 +4,7 @@ import { Check, ChevronDown } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
 import { Collapse } from '../ui/Collapse.jsx';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 /**
  * 아이 등록 전 보호자 동의.
@@ -24,7 +25,9 @@ import { Collapse } from '../ui/Collapse.jsx';
 // 12/22: 챗봇에 물을 때 Anthropic으로 집에서 쓰는 약도 보낸다고 추가, 바르는 약도 있어 '집에서 먹이는 약'을 '집에서 쓰는 약'으로 (draft-2026-12g)
 // 12/23: 저장 위치를 실제 서버가 있는 호주 시드니로 고치고 국외 이전(저장) 안내, 개인정보 동의에도 저장 위치 추가 (draft-2026-12h)
 // 12/23: 처리 항목·보유 기간·함께 보는 사람·철회에 챗봇 대화 30일 저장 추가 (draft-2026-12i, #268)
-export const CONSENT_VERSION = 'draft-2026-12i';
+// 12/24: 집에서 쓰는 약을 먹이거나 쓴 시각을 처리 항목에 추가 (draft-2026-12i)
+// 12/24: 챗봇 대화(#268)와 집 약 먹인 시각(#269)을 합친 문구 (draft-2026-12j)
+export const CONSENT_VERSION = 'draft-2026-12j';
 
 // 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
 export const CHILD_AGE_LIMIT = 19;
@@ -74,7 +77,7 @@ export const CONSENT_ITEMS = [
     title: '자녀 건강정보(민감정보) 처리 동의',
     detail: [
       { label: '구분', text: '위 개인정보 수집·이용 동의와 따로 받는 민감정보(건강정보) 처리 동의예요.' },
-      { label: '처리 항목', important: true, text: '알레르기, 특이사항, 처방전(사진과 약 이름·용법·병명·증상 메모 등 처방 내용), 복약 기록, 보호자가 직접 남긴 건강기록(다녀온 날·병원·내용·약 이름·메모), 집에서 쓰는 약(약 이름·쓴 기간), 챗봇 대화(질문과 답)' },
+      { label: '처리 항목', important: true, text: '알레르기, 특이사항, 처방전(사진과 약 이름·용법·병명·증상 메모 등 처방 내용), 복약 기록, 보호자가 직접 남긴 건강기록(다녀온 날·병원·내용·약 이름·메모), 집에서 쓰는 약(약 이름·쓴 기간·먹이거나 쓴 시각), 챗봇 대화(질문과 답)' },
       { label: '처리 목적', text: '복약 일정 관리, 처방 내용에 맞춘 복약 가이드 작성, 알레르기 주의 안내, 함께 먹는 약 확인, 챗봇에 물어본 내용 다시 보기' },
       {
         label: '처리 위탁',
@@ -233,10 +236,10 @@ function ConsentModal({ open, onClose, onAgree }) {
 
         <p className="text-12 text-faint">{LEGAL_REVIEW_NOTICE}</p>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={onClose}>취소</Button>
+        <DialogActions className="border-t border-line pt-4 sm:[&>button]:flex-none sm:[&>button]:px-5">
           <Button disabled={!all} onClick={() => onAgree(checked)}>동의하고 계속하기</Button>
-        </div>
+          <Button variant="secondary" onClick={onClose}>취소</Button>
+        </DialogActions>
       </div>
     </Modal>
   );

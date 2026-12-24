@@ -14,9 +14,9 @@ from app.services.diagnosis_code_names import (
 )
 from app.services.kcd_master import load_master, parent_codes
 
-# 검수표(docs/references/쉬운병명_상속_검수표_2026-12-11.md)의 제외 22 + 보류 39
-# + 소아 다빈도 1묶음(docs/references/쉬운병명_추가_검수표_2026-12-14.md)의 제외 20 + 보류 2
-# + 2묶음(docs/references/쉬운병명_추가_검수표_2묶음_2026-12-22.md)의 제외 46 + 보류 12
+# 검수표(docs/drug-data/references/2026-12-11_쉬운병명_상속_검수표_thgPwls98.md)의 제외 22 + 보류 39
+# + 소아 다빈도 1묶음(docs/drug-data/references/2026-12-14_쉬운병명_추가_검수표_thgPwls98.md)의 제외 20 + 보류 2
+# + 2묶음(docs/drug-data/references/2026-12-22_쉬운병명_추가_검수표_2묶음_thgPwls98.md)의 제외 46 + 보류 12
 NO_INHERIT_COUNT = 141
 
 

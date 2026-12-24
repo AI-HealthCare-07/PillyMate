@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import { fetchAllergyWarnings } from '../../api/allergyWarnings.js';
 import { medKey } from '../../state/records.jsx';
@@ -59,6 +59,7 @@ const uniqueNames = (rows) => [...new Set(rows.map((w) => w.name))].join(', ');
 
 /** 홈 위쪽 카드 — 알레르기에 걸리는 약과 이유. 걸린 약이 없고 모두 확인했으면 보이지 않아요. */
 export function AllergyWarningCard({ check }) {
+  const titleId = useId();
   if (check.failed) {
     return (
       <div role="status" className="flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-14">
@@ -86,8 +87,8 @@ export function AllergyWarningCard({ check }) {
     return <section role="status" aria-label="알레르기 확인" className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3">{notes}</section>;
   }
   return (
-    <section role="alert" aria-labelledby="allergy-warning-title" className="flex flex-col gap-3 rounded-2xl border border-danger/40 bg-danger-soft p-4 xl:p-5">
-      <h2 id="allergy-warning-title" className="flex items-center gap-2 text-16 font-bold text-danger">
+    <section role="alert" aria-labelledby={titleId} className="flex flex-col gap-3 rounded-2xl border border-danger/40 bg-danger-soft p-4 xl:p-5">
+      <h2 id={titleId} className="flex items-center gap-2 text-16 font-bold text-danger">
         <AlertTriangle size={20} strokeWidth={2} className="shrink-0" aria-hidden />
         알레르기를 확인해야 하는 약이 있어요
       </h2>

@@ -16,6 +16,7 @@ import { useUnsaved } from '../state/unsaved.js';
 import { DOC_NAME, DeletePrescriptionDialog, uploadedLabel } from '../components/records/DeletePrescriptionDialog.jsx';
 import { GuidesPanel } from './guides.jsx';
 import { MedicationRequestList, requestableDays } from './medicationRequest.jsx';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 const TABS = [
   { value: 'meds', label: '복약' },
@@ -114,7 +115,7 @@ function HealthLog({ childId, canWrite, go }) {
 
   return (
     <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-x-8">
-      <div className="flex flex-col gap-4 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1">
+      <div className="flex flex-col gap-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1">
       <div className="flex items-start gap-3 rounded-xl bg-sunk px-4 py-3.5">
         <ScanLine size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-brand" aria-hidden />
         <p className="flex-1 text-14">
@@ -291,9 +292,9 @@ function DeleteHealthRecordDialog({ visit: current, onClose }) {
   };
 
   return (
-    <AlertDialog open={open} title="이 건강기록을 지울까요?" description={`${month}월 ${day}일 ${visit.hospital} — ${visit.title}. 지우면 되돌릴 수 없어요.`}>
+    <AlertDialog onClose={close} closeDisabled={busy} open={open} title="이 건강기록을 지울까요?" description={`${month}월 ${day}일 ${visit.hospital} — ${visit.title}. 지우면 되돌릴 수 없어요.`}>
       {error && <p role="alert" className="text-13 text-danger">{error}</p>}
-      <div className="flex flex-col gap-2">
+      <DialogActions>
         <button
           type="button"
           onClick={confirm}
@@ -305,7 +306,7 @@ function DeleteHealthRecordDialog({ visit: current, onClose }) {
         <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>
           취소
         </Button>
-      </div>
+      </DialogActions>
     </AlertDialog>
   );
 }

@@ -10,6 +10,7 @@ from datetime import date, datetime
 
 from fastapi import HTTPException, status
 from starlette.concurrency import run_in_threadpool
+from tortoise.transactions import in_transaction
 
 from app.core import config
 from app.dtos.home_medications import (
@@ -21,7 +22,9 @@ from app.dtos.home_medications import (
 )
 from app.models.children import Child
 from app.models.guardians import Guardian
+from app.models.home_medication_dose_logs import HomeMedicationDoseLog
 from app.models.home_medications import HomeMedication
+from app.services.antipyretic_ingredients import home_ingredients
 from app.services.child_consents import ensure_can_save_home_medication
 from app.services.guide.generator import age_months_on
 from app.services.home_medication_tips import home_medication_tips
@@ -40,6 +43,7 @@ def is_active(row: HomeMedication, today: date) -> bool:
 
 
 def to_response(row: HomeMedication, today: date) -> HomeMedicationResponse:
+    info = home_ingredients(row.name, row.item_seq)
     return HomeMedicationResponse(
         home_medication_id=row.id,
         name=row.name,
@@ -47,6 +51,8 @@ def to_response(row: HomeMedication, today: date) -> HomeMedicationResponse:
         started_on=row.started_on,
         ended_on=row.ended_on,
         active=is_active(row, today),
+        ingredient_known=info.ingredient_known,
+        external=info.external,
     )
 
 
@@ -59,7 +65,7 @@ async def list_home_medications(child: Child) -> list[HomeMedicationResponse]:
     """먹이는 중인 약 먼저, 그다음 그만 먹인 약(최근 것 먼저)."""
     today = kst_today()
     rows = await HomeMedication.filter(child_id=child.id).order_by("-started_on", "-id")
-    out = [to_response(r, today) for r in rows]
+    out = await run_in_threadpool(lambda: [to_response(r, today) for r in rows])
     return sorted(out, key=lambda r: not r.active)
 
 
@@ -100,10 +106,10 @@ async def create_home_medication(
         started_on=started,
         created_by_guardian_id=guardian.id,
     )
-    return to_response(row, today)
+    return await run_in_threadpool(to_response, row, today)
 
 
-async def _row_or_404(child: Child, home_medication_id: int) -> HomeMedication:
+async def home_medication_or_404(child: Child, home_medication_id: int) -> HomeMedication:
     row = await HomeMedication.get_or_none(id=home_medication_id, child_id=child.id)
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND_MESSAGE)
@@ -113,14 +119,36 @@ async def _row_or_404(child: Child, home_medication_id: int) -> HomeMedication:
 async def update_home_medication(
     child: Child, home_medication_id: int, data: HomeMedicationUpdateRequest
 ) -> HomeMedicationResponse:
-    row = await _row_or_404(child, home_medication_id)
-    if data.ended_on is not None and data.ended_on < row.started_on:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=END_BEFORE_START_MESSAGE)
-    row.ended_on = data.ended_on
-    await row.save(update_fields=["ended_on", "updated_at"])
-    return to_response(row, kst_today())
+    # 두 보호자가 시작일과 종료일을 따로 고쳐도 먼저 저장한 날짜와 비교한다.
+    async with in_transaction():
+        await Child.filter(id=child.id).select_for_update().get()
+        row = await home_medication_or_404(child, home_medication_id)
+        if data.name is not None or data.started_on is not None:
+            await ensure_can_save_home_medication(child)
+
+        today = kst_today()
+        if data.started_on is not None and data.started_on > today:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=FUTURE_START_MESSAGE)
+        changes = data.model_dump(exclude_unset=True)
+        if data.name is not None:
+            changes["item_seq"] = data.item_seq
+        row.update_from_dict(changes)
+        if row.ended_on is not None and row.ended_on < row.started_on:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=END_BEFORE_START_MESSAGE)
+        await row.save(update_fields=[*changes, "updated_at"])
+    return await run_in_threadpool(to_response, row, today)
 
 
 async def delete_home_medication(child: Child, home_medication_id: int) -> None:
-    row = await _row_or_404(child, home_medication_id)
-    await row.delete()
+    async with in_transaction():
+        await Child.filter(id=child.id).select_for_update().get()
+        row = await home_medication_or_404(child, home_medication_id)
+        if await HomeMedicationDoseLog.filter(home_medication_id=row.id).exists():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "HOME_MEDICATION_HAS_DOSES",
+                    "message": "먹인 기록이 있는 약은 지울 수 없어요. '오늘까지 썼어요'를 눌러 주세요.",
+                },
+            )
+        await row.delete()
