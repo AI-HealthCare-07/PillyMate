@@ -208,9 +208,20 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   };
   // 이름 확인에 체크하기 전에는 누를 수 없어요. 왜 안 눌리는지 버튼 위에 적어 줘요.
   const needsNameCheck = !consentBlocked && !nameChecked;
+  const checkName = (v) => { setNameChecked(v); if (v) setError(''); };
+  const nameCheckLabel = (
+    <span className="text-14 font-medium text-ink">{childInfo?.name ?? '고른 아이'}의 {sourceType === 'PILL_BAG' ? '약봉투가' : '처방전이'} 맞아요</span>
+  );
+  // 모바일은 이름 확인 칸을 늘 보이는 아래 버튼 위에 둬요. 안내 상자에 두면 사진을 고른 뒤 체크하러 다시 위로 올라가야 해요.
+  // 데스크톱은 안내 상자 안에 둬요. 두 칸은 같은 값을 쓰고 화면 너비에 따라 하나만 보여요.
   const readButton = (
     <div className="flex w-full flex-col gap-2">
-      {needsNameCheck && <p className="text-center text-13 text-muted">위 &lsquo;1. 이름 확인&rsquo;에 체크하면 읽을 수 있어요.</p>}
+      {!consentBlocked && (
+        <CheckRow checked={nameChecked} onChange={checkName} className="min-h-11 rounded-md border border-edge/50 bg-surface px-3 py-2 lg:hidden">
+          {nameCheckLabel}
+        </CheckRow>
+      )}
+      {needsNameCheck && <p className="hidden text-center text-13 text-muted lg:block">위 &lsquo;1. 이름 확인&rsquo;에 체크하면 읽을 수 있어요.</p>}
       <Button className="w-full" disabled={consentBlocked || needsNameCheck} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>
     </div>
   );
@@ -260,9 +271,10 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
               <div ref={nameCheckRef} className="flex flex-col gap-1.5">
                 <p className="text-14 text-ink">
                   <b className="font-semibold">1. 이름 확인</b> · {sourceLabel(sourceType)}의 환자 이름이 <b className="font-semibold">{childInfo?.name ?? '고른 아이'}</b>인지 봐 주세요.
+                  {!consentBlocked && <span className="lg:hidden"> 맞으면 화면 아래 칸에 체크해 주세요.</span>}
                 </p>
-                <CheckRow checked={nameChecked} onChange={(v) => { setNameChecked(v); if (v) setError(''); }} className="min-h-11 rounded-md bg-paper px-3">
-                  <span className="text-14 font-medium text-ink">{childInfo?.name ?? '고른 아이'}의 {sourceType === 'PILL_BAG' ? '약봉투가' : '처방전이'} 맞아요</span>
+                <CheckRow checked={nameChecked} onChange={checkName} className={`min-h-11 rounded-md bg-paper px-3 ${consentBlocked ? '' : 'max-lg:hidden'}`}>
+                  {nameCheckLabel}
                 </CheckRow>
               </div>
               <p className="text-14 text-ink">
