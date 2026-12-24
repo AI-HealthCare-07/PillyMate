@@ -6,6 +6,7 @@ import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { Field } from '../ui/Field.jsx';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 const SEARCH_DELAY_MS = 300; // 손을 멈춘 뒤 한 번만 검색해요
 
@@ -246,15 +247,18 @@ export function HomeMedications({ childId, today, version, form, onOpen, onClose
       )}
 
       <AlertDialog
+        onClose={() => setRemoving(null)}
+        closeDisabled={busy}
         open={!!removing}
         title={removing ? `${removing.name}` : ''}
         description={hasDoses || '오늘까지만 쓰나요, 아니면 잘못 적은 약인가요?'}
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button disabled={busy} onClick={() => act('end')}>오늘까지 썼어요</Button>
-          {!hasDoses && <Button variant="danger" disabled={busy} onClick={() => act('delete')}>잘못 적었어요 (지우기)</Button>}
-          <Button variant="secondary" disabled={busy} onClick={() => setRemoving(null)}>취소</Button>
-        </div>
+          {hasDoses
+            ? <Button variant="secondary" disabled={busy} onClick={() => setRemoving(null)}>취소</Button>
+            : <Button variant="secondary" className="!text-danger" disabled={busy} onClick={() => act('delete')}>잘못 적었어요 (지우기)</Button>}
+        </DialogActions>
       </AlertDialog>
     </section>
   );

@@ -14,6 +14,7 @@ import { todayKey, useRecords } from '../state/records.jsx';
 import { useUnsaved } from '../state/unsaved.js';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest } from '../components/child/AddChildConsent.jsx';
 import { ChildConsentPanel } from '../components/child/ChildConsentPanel.jsx';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로펜'];
 
@@ -196,6 +197,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
         )}
       </Body>
       <AlertDialog
+        onClose={() => setDuplicate(null)}
         open={Boolean(duplicate)}
         title="이미 등록된 아이가 있어요"
         description={
@@ -206,20 +208,21 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
               : '이름과 생년월일이 같은 아이가 이미 등록되어 있어요. 같은 아이라면 기존 정보를 고쳐 주세요.'
         }
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button className="w-full" onClick={openExisting}>기존 아이 정보 수정하기</Button>
           <Button variant="secondary" className="w-full" onClick={() => setDuplicate(null)}>취소</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
       <AlertDialog
+        onClose={() => setLeaveAsk(false)}
         open={leaveAsk}
         title="저장하지 않은 내용이 있어요"
         description="지금 나가면 고친 아이 정보가 저장되지 않아요."
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button className="w-full" onClick={() => setLeaveAsk(false)}>계속 작성하기</Button>
           <Button variant="secondary" className="w-full" onClick={() => { setLeaveAsk(false); back('my'); }}>저장하지 않고 나가기</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </AppShell>
   );
@@ -406,8 +409,7 @@ function DeleteChildModal({ open, name, onClose, onConfirm }) {
           helper={matches ? '이름이 확인됐어요.' : '이름이 정확히 같아야 삭제할 수 있어요.'}
         />
         {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{error}</p>}
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={close} disabled={deleting}>취소</Button>
+        <DialogActions className="sm:[&>button]:flex-none sm:[&>button]:px-5">
           <button
             type="submit"
             disabled={!matches || deleting}
@@ -415,7 +417,8 @@ function DeleteChildModal({ open, name, onClose, onConfirm }) {
           >
             {deleting ? '삭제하는 중' : '영구 삭제하기'}
           </button>
-        </div>
+          <Button variant="secondary" onClick={close} disabled={deleting}>취소</Button>
+        </DialogActions>
       </form>
     </Modal>
   );

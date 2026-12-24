@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
 import { SLOT_TIME, hhmm, useRecords } from '../../state/records.jsx';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 const toInput = (t) => hhmm(t);
 const fromInput = (v) => v.split(':').map(Number);
@@ -90,10 +91,10 @@ export function AlarmTimeModal({ open, onClose, visitId, slots, title }) {
           <RotateCcw size={15} strokeWidth={2} aria-hidden />기본 시간으로
         </button>
         {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{error}</p>}
-        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end sm:[&>button]:min-w-[120px]">
-          <Button variant="secondary" onClick={onClose}>취소</Button>
+        <DialogActions className="border-t border-line pt-4 sm:[&>button]:flex-none sm:[&>button]:px-5 sm:[&>button]:min-w-[120px]">
           <Button type="submit" disabled={!complete || saving}>{saving ? '저장하는 중' : '저장하기'}</Button>
-        </div>
+          <Button variant="secondary" onClick={onClose}>취소</Button>
+        </DialogActions>
       </form>
     </Modal>
   );

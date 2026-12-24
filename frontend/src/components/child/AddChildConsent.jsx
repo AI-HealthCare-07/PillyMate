@@ -4,6 +4,7 @@ import { Check, ChevronDown } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
 import { Collapse } from '../ui/Collapse.jsx';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 /**
  * 아이 등록 전 보호자 동의.
@@ -232,10 +233,10 @@ function ConsentModal({ open, onClose, onAgree }) {
 
         <p className="text-12 text-faint">{LEGAL_REVIEW_NOTICE}</p>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={onClose}>취소</Button>
+        <DialogActions className="border-t border-line pt-4 sm:[&>button]:flex-none sm:[&>button]:px-5">
           <Button disabled={!all} onClick={() => onAgree(checked)}>동의하고 계속하기</Button>
-        </div>
+          <Button variant="secondary" onClick={onClose}>취소</Button>
+        </DialogActions>
       </div>
     </Modal>
   );

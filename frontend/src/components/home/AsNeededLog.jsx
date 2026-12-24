@@ -10,6 +10,7 @@ import { Button } from '../ui/Button.jsx';
 import { EfficacyBadge } from '../rx/EfficacyBadge.jsx';
 import { efficacyOf } from '../../data/efficacy.js';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 const firstNumber = (text) => Number(String(text ?? '').match(/\d+/)?.[0] ?? 0);
 
@@ -476,6 +477,8 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
       {(error || logError) && <p role="alert" className="text-14 text-danger">{error || logError}</p>}
 
       <AlertDialog
+        onClose={() => setAsking(null)}
+        closeDisabled={busy}
         open={Boolean(asking)}
         title={asking?.action === 'undo' ? '이 기록을 취소할까요?' : `${asking?.med?.label ?? ''} ${askingVerb.ask}`}
         description={asking?.action === 'undo'
@@ -492,18 +495,18 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
           </div>
         )}
         {overlaps.length > 0 && <OverlapWarning overlaps={overlaps} today={today} now={now} advice={advice} />}
-        <div className="flex shrink-0 flex-col gap-2">
+        <DialogActions className="shrink-0">
           {asking?.action === 'undo' ? (
             <Button variant="danger" className="w-full" disabled={busy} onClick={confirm}>기록 취소하기</Button>
           ) : (
             <Button className="w-full gap-1.5" disabled={busy} onClick={confirm}>
-              <Check size={18} aria-hidden />{askingCaution || overlaps.length ? '그래도 기록하기' : askingVerb.done}
+              {askingCaution || overlaps.length ? '그래도 기록하기' : <><Check size={18} aria-hidden />{askingVerb.done}</>}
             </Button>
           )}
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setAsking(null)}>
             {asking?.action === 'undo' ? '그대로 두기' : askingVerb.notYet}
           </Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </section>
   );

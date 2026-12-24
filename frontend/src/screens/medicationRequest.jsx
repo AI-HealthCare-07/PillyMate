@@ -18,6 +18,7 @@ import {
 } from '../api/medicationRequests.js';
 import { dateParts, hhmm, shiftDays, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 const SLOT_ORDER = ['아침', '점심', '저녁', '자기 전'];
 const DOC_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
@@ -470,14 +471,15 @@ function StopShareButton({ requestId, onStopped, onError }) {
     <>
       <Button variant="secondary" onClick={() => setAsking(true)} disabled={busy} className="h-11 flex-1"><Minus size={16} className="mr-1.5" aria-hidden />공유 중단</Button>
       <AlertDialog
+        onClose={() => setAsking(false)}
         open={asking}
         title="공유를 멈출까요?"
         description="선생님께 보낸 링크가 바로 열리지 않아요. 의뢰서와 받은 결과는 그대로 남아요."
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button className="w-full" onClick={stop}>공유 멈추기</Button>
           <Button variant="secondary" className="w-full" onClick={() => setAsking(false)}>취소</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </>
   );
@@ -555,14 +557,15 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires, 
       </div>
       {notice && <p role="status" className="text-13 text-muted">{notice}</p>}
       <AlertDialog
+        onClose={() => setAsking(false)}
         open={asking}
         title="새 공유 링크를 만들까요?"
         description="새 링크를 만들면 선생님께 이미 보낸 링크는 바로 열리지 않아요. 새 링크를 선생님께 다시 보내 주세요."
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button className="w-full" onClick={renew}>새 링크 만들기</Button>
           <Button variant="secondary" className="w-full" onClick={() => setAsking(false)}>취소</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </div>
   );

@@ -3,6 +3,7 @@ import { readToken } from '../../api/authSession.js';
 import { subscribeUnsaved, unsavedLabels } from '../../state/unsaved.js';
 import { AlertDialog } from './AlertDialog.jsx';
 import { Button } from './Button.jsx';
+import { DialogActions } from './DialogActions.jsx';
 
 const PULL = 80; // 이만큼(px) 당기고 놓으면 물어봐요.
 let leaving = false; // 창에서 '새로고침'을 눌렀으면 브라우저가 또 묻지 않게 해요.
@@ -107,14 +108,14 @@ export function RefreshGuard() {
   };
 
   return (
-    <AlertDialog open={Boolean(asking)} title="새로고침할까요?" description="새로고침하면 아래 내용이 사라져요.">
+    <AlertDialog onClose={() => setAsking(null)} open={Boolean(asking)} title="새로고침할까요?" description="새로고침하면 아래 내용이 사라져요.">
       <ul className="flex list-inside list-disc flex-col gap-1 rounded-xl bg-paper px-4 py-3 text-14">
         {asking?.map((label) => <li key={label}>{label}</li>)}
       </ul>
-      <div className="flex flex-col gap-2">
+      <DialogActions>
         <Button className="w-full" onClick={reload}>새로고침</Button>
         <Button variant="secondary" className="w-full" data-autofocus onClick={() => setAsking(null)}>취소</Button>
-      </div>
+      </DialogActions>
     </AlertDialog>
   );
 }
