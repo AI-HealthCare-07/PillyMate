@@ -12,6 +12,7 @@ import { useSelectedChild } from '../state/selectedChild.jsx';
 import { dateParts, todayKey, useRecords, useToday } from '../state/records.jsx';
 import { MedicationCalendar } from '../components/records/MedicationCalendar.jsx';
 import { startGuideFor } from './fe2Draft.js';
+import { useUnsaved } from '../state/unsaved.js';
 import { DOC_NAME, DeletePrescriptionDialog, uploadedLabel } from '../components/records/DeletePrescriptionDialog.jsx';
 import { GuidesPanel } from './guides.jsx';
 import { MedicationRequestList, requestableDays } from './medicationRequest.jsx';
@@ -42,7 +43,7 @@ export function HistoryScreen({ go, onTab }) {
   };
 
   return (
-    <AppShell tab="history" onTab={onTab} width="record" header={
+    <AppShell tab="history" onTab={onTab} width="record" scroll="document" header={
         <Header
           title={
             child ? (
@@ -323,6 +324,7 @@ function VisitForm({ onSave, onCancel }) {
   const [med, setMed] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  useUnsaved('작성 중인 직접 기록', Boolean(hospital.trim() || title.trim() || note.trim() || med.trim() || meds.length));
 
   const addMed = () => {
     const name = med.trim();

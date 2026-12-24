@@ -86,7 +86,7 @@ function AlarmList() {
 
 export function MyAlarmsScreen({ back, onTab }) {
   return (
-    <AppShell tab="my" onTab={onTab} header={<Header title="복약 알림" onBack={() => back('my')} />}>
+    <AppShell tab="my" onTab={onTab} scroll="document" header={<Header title="복약 알림" onBack={() => back('my')} />}>
       <Body>
         <p className="text-14 text-muted">이 기기에서 알림을 받으려면 MY의 ‘알림 받기’도 켜 주세요. 처방별 알림 시각과 켜짐 설정은 주보호자만 바꿀 수 있어요.</p>
         <AlarmList />

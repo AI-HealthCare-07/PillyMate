@@ -43,8 +43,12 @@ export async function request(path, { method = 'GET', body, timeoutMs, fallback 
     clearTimeout(timer);
   }
   if (response.ok) return data;
-  const message = typeof data?.detail === 'string' ? data.detail : fallback;
-  throw new AlarmApiError(message, response.status);
+  // detail은 보통 글자예요. 더 알려 줄 것이 있는 오류(필요시 약 한도)는 { code, message, ... }로 와요.
+  const detail = data?.detail;
+  const message = typeof detail === 'string' ? detail : detail?.message ?? fallback;
+  const error = new AlarmApiError(message, response.status);
+  if (detail?.code) Object.assign(error, { code: detail.code, detail });
+  throw error;
 }
 
 /** 아이의 확정된 처방마다 알림 설정 */

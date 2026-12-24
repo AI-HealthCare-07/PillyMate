@@ -11,6 +11,7 @@ import { GenderSelect } from '../components/child/gender.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { findSameChildren, parseBirth, sameIdentity, useSelectedChild } from '../state/selectedChild.jsx';
 import { todayKey, useRecords } from '../state/records.jsx';
+import { useUnsaved } from '../state/unsaved.js';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest } from '../components/child/AddChildConsent.jsx';
 import { ChildConsentPanel } from '../components/child/ChildConsentPanel.jsx';
 
@@ -101,7 +102,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
     if (only) go('child-edit', { childId: only.id }, { replace: true });
     else go('my', undefined, { replace: true });
   };
-  // 저장하지 않은 입력이 있는지 — 처음 값과 비교해요. 있으면 뒤로가기 전에 물어보고, 새로고침·창 닫기는 브라우저가 물어봐요.
+  // 저장하지 않은 입력이 있는지 — 처음 값과 비교해요. 있으면 뒤로가기 전에 물어보고, 새로고침·창 닫기는 RefreshGuard가 물어봐요.
   const initialAllergy = initial.allergies.length ? initial.allergies : ['없음'];
   const dirty =
     !saving &&
@@ -113,15 +114,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
       [...allergy].sort().join(',') !== [...initialAllergy].sort().join(','));
   const [leaveAsk, setLeaveAsk] = useState(false);
   const goBack = () => (dirty ? setLeaveAsk(true) : back('my'));
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const warn = (e) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsaved('저장하지 않은 아이 정보', dirty);
   const save = (
     <Button className="w-full lg:w-auto lg:min-w-[160px]" onClick={submit} disabled={saving}>
       {saving ? '저장하는 중' : '저장하기'}

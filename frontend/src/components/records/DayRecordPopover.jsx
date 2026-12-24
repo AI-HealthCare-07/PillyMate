@@ -210,8 +210,8 @@ export function DayRecordPopover({
         }`}
         style={{ left: tailLeft - 1 }}
       />
-      {/* 팝오버가 페이지 맨 끝이 돼도 아래에 여백이 남게 해요 */}
-      {below && <span aria-hidden className="absolute top-full h-3 w-px" />}
+      {/* 팝오버가 페이지 맨 끝이 돼도 아래에 여백이 남게 해요. 모바일은 아래 탭 바 위까지 올릴 수 있어야 해요. */}
+      {below && <span aria-hidden className="absolute top-full h-[calc(80px+env(safe-area-inset-bottom))] w-px lg:h-3" />}
       {/* relative — 꼬리 안쪽 절반이 목록 글자를 덮지 않게 위에 그려요 */}
       <div className="relative flex min-h-0 flex-col overflow-hidden rounded-[inherit]">
         {/* 머리 — 날짜 제목, 그날 상태, 지난 날 '기록 고치기', 닫기 버튼, 그날 먹는 처방 띠 */}

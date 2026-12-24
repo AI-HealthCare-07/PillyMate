@@ -209,7 +209,7 @@ export function MyScreen({ go, onTab }) {
   };
 
   return (
-    <AppShell tab="my" onTab={onTab} header={<Header title="MY" />}>
+    <AppShell tab="my" onTab={onTab} scroll="document" header={<Header title="MY" />}>
       <Body>
         <ProfileCard role={role} />
         <MySection title="아이">

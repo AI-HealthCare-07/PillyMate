@@ -384,7 +384,14 @@ class TestPillBagAttachAPI(TestCase):
 
     async def test_pill_bag_adds_pharmacy_info_and_fills_blank_cells(self) -> None:
         headers, pid = await self._register("bag-ok@example.com", "rx_05")
+        versions = "/api/v1/children/versions"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+            before = (await client.get(versions, headers=headers)).json()
         response = await _attach(headers, pid, _sample("bag_05", "PILL_BAG"))
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+            after = (await client.get(versions, headers=headers)).json()
+        # 약 칸을 채우면 함께 돌보는 보호자 화면도 다시 받아야 한다
+        assert [c["records"] for c in after.values()] != [c["records"] for c in before.values()]
 
         assert response.status_code == status.HTTP_200_OK, response.text
         body = response.json()
