@@ -32,11 +32,12 @@ const json = async (response) => {
 export const seed = async (prescriptions = 1) => json(await fetch(`${API_URL}/e2e/seed?prescriptions=${prescriptions}`, { method: 'POST' }));
 /** DB에 저장된 약·복약 기록과 모의 LLM 호출 수 */
 export const stored = async (prescriptionId) => json(await fetch(`${API_URL}/e2e/prescriptions/${prescriptionId}`));
-/** 그날(기본 오늘) 그 먹는 때의 약이 모두 먹임으로 저장됐는지 */
-export const savedGiven = async (prescription, slot, date = todayInKorea()) => {
-  const rows = (await stored(prescription.id)).doses.filter((d) => d.date === date && d.slot === slot && d.is_taken);
-  return rows.length === prescription.medication_ids.length;
-};
+/** 그날(기본 오늘) 그 먹는 때에 먹임으로 저장된 약의 수. 취소·저장 실패 뒤에는 0인지 봐요(약 하나만 남아도 잡아요). */
+export const savedCount = async (prescription, slot, date = todayInKorea()) =>
+  (await stored(prescription.id)).doses.filter((d) => d.date === date && d.slot === slot && d.is_taken).length;
+/** 그 먹는 때의 약이 모두 먹임으로 저장됐는지 */
+export const savedGiven = async (prescription, slot, date) =>
+  (await savedCount(prescription, slot, date)) === prescription.medication_ids.length;
 export const api = (path, account, options = {}) =>
   fetch(`${API_URL}/api/v1${path}`, {
     ...options,

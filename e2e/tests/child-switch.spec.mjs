@@ -1,4 +1,4 @@
-import { api, expect, main, openHome, seed, slots, switchChild, test, wait } from './helpers.mjs';
+import { api, expect, main, openHome, seed, slots, switchChild, test } from './helpers.mjs';
 import { waiting } from './waiting.mjs';
 
 const GAON = '뮤코펙트시럽';
@@ -39,18 +39,26 @@ test('가이드를 보다가 A→B→A로 바꿔도 다른 아이의 약이 남�
 test('이전 아이의 응답이 늦게 와도 바꾼 아이의 화면을 덮지 않는다', async ({ page }) => {
   test.skip(...waiting('guide'));
   const s = await openGuideOfGaon(page);
-  // 이제부터 가온의 응답만 늦춰요. 아이를 바꾼 뒤에 도착해요.
-  let late = 0;
+  // 가온의 응답을 붙잡아 둔 채 아이를 바꾸고, 그 뒤에 풀어요. 가이드 화면은 5초마다 체크 기록을 받아요.
+  let release;
+  const switched = new Promise((resolve) => { release = resolve; });
+  let held = 0;
+  let arrived = 0;
   await page.route(`**/api/v1/children/${s.children['가온']}/**`, async (route) => {
     const response = await route.fetch();
-    late += 1;
-    await wait(1_500);
-    await route.fulfill({ response }).catch(() => {});
+    held += 1;
+    await switched;
+    await route.fulfill({ response });
+    arrived += 1;
   });
+  await expect.poll(() => held, { timeout: 8_000 }).toBeGreaterThan(0);
+  const before = held; // 아이를 바꾸기 전에 보낸 요청
   await switchChild(page, '나래');
   await expect(main(page)).not.toContainText(GAON);
-  await page.waitForTimeout(3_000);
-  expect(late).toBeGreaterThan(0);
+  expect(arrived).toBe(0);
+  release();
+  await expect.poll(() => arrived).toBeGreaterThanOrEqual(before);
+  await page.waitForTimeout(1_000); // 늦게 온 응답이 화면에 반영될 시간
   await expect(main(page)).not.toContainText(GAON);
   await expect(page.getByRole('button', { name: '아이 바꾸기, 지금은 나래' })).toBeVisible();
 });

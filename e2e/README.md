@@ -26,7 +26,8 @@ CI는 PR에서 한 번씩, dev·main에 합쳐진 뒤에는 세 번씩 돌립니
 
 ```bash
 docker compose up -d mysql redis
-docker compose exec mysql mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS ai_health_e2e"
+# <DB_USER>는 .env의 DB_USER 값으로 바꿉니다. root가 아니면 이 권한이 있어야 테스트용 DB를 쓸 수 있습니다
+docker compose exec mysql mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS ai_health_e2e; GRANT ALL PRIVILEGES ON ai_health_e2e.* TO '<DB_USER>'@'%';"
 
 # 저장소 루트. DB_PASSWORD 등은 .env 값을 쓰고 DB 이름만 바꿉니다
 export DB_HOST=localhost DB_NAME=ai_health_e2e REDIS_URL=redis://localhost:6379/0

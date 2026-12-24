@@ -1,22 +1,28 @@
-import { api, cancelOnHome, collectErrors, doneTab, doseBody, expect, giveOnHome, main, onSave, openHome, savedGiven, seed, slotTab, test, wait } from './helpers.mjs';
+import { api, cancelOnHome, collectErrors, doneTab, doseBody, expect, giveOnHome, main, onSave, openHome, savedCount, seed, slotTab, test, wait } from './helpers.mjs';
 import { waiting } from './waiting.mjs';
 
-/** 주보호자·부보호자 브라우저 두 개. 실패하면 둘 다 화면을 남겨요. */
+/** 주보호자·부보호자 브라우저 두 개. 실패하면 누구 것인지 이름을 붙여 화면과 화면 오류 기록을 남겨요. */
 async function twoGuardians(browser, info, run) {
   const s = await seed();
-  const pages = await Promise.all([s.owner, s.helper].map(async (account) => {
+  const logs = [];
+  const pages = await Promise.all([s.owner, s.helper].map(async (account, i) => {
     const page = await (await browser.newContext()).newPage();
-    collectErrors(page);
+    logs[i] = collectErrors(page);
     await openHome(page, s, account);
     return page;
   }));
   try {
     await run(s, ...pages);
-  } finally {
+  } catch (error) {
     for (const [i, page] of pages.entries()) {
-      if (info.errors.length || info.status === 'timedOut') await info.attach(i ? '부보호자 화면' : '주보호자 화면', { body: await page.screenshot(), contentType: 'image/png' });
-      await page.context().close();
+      const who = i ? '부보호자' : '주보호자';
+      await info.attach(`${who} 화면 오류 기록`, { body: logs[i].join('\n') || '오류 없음', contentType: 'text/plain' });
+      const body = await page.screenshot().catch(() => null); // 화면을 못 찍어도 원래 실패를 그대로 알려요
+      if (body) await info.attach(`${who} 화면`, { body, contentType: 'image/png' });
     }
+    throw error;
+  } finally {
+    for (const page of pages) await page.context().close();
   }
 }
 
@@ -27,7 +33,7 @@ test('한 보호자의 체크와 취소가 새로고침 없이 다른 보호자 
     await expect(doneTab(b, '아침')).toBeVisible({ timeout: 7_000 });
     await cancelOnHome(b, '아침');
     await expect(doneTab(a, '아침')).toHaveCount(0, { timeout: 7_000 });
-    expect(await savedGiven(s.prescriptions[0], '아침')).toBe(false);
+    expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
   });
 });
 
@@ -42,7 +48,8 @@ test('체크와 취소가 엇갈려도 두 화면과 저장된 값이 같아진�
     await giveOnHome(b, '아침');
     await cancelOnHome(b, '아침');
     await wait(8_000);
-    const saved = await savedGiven(s.prescriptions[0], '아침');
+    const saved = await savedCount(s.prescriptions[0], '아침');
+    expect([0, s.prescriptions[0].medication_ids.length]).toContain(saved); // 약 일부만 먹임으로 남으면 안 돼요
     for (const page of [a, b]) await expect(doneTab(page, '아침')).toHaveCount(saved ? 1 : 0);
   });
 });
@@ -80,7 +87,7 @@ test('공유를 해제하면 조회와 저장이 바로 막힌다', async () => 
   expect((await api(`/children/${s.children['가온']}/doses`, s.helper)).status).toBe(404);
   expect((await api(`/prescriptions/${rx.id}`, s.helper)).status).toBe(404);
   expect((await api(`/prescriptions/${rx.id}/doses`, s.helper, { method: 'PUT', body: doseBody(s, rx, '아침', true) })).status).toBe(404);
-  expect(await savedGiven(rx, '아침')).toBe(false);
+  expect(await savedCount(rx, '아침')).toBe(0);
 });
 
 test('공유를 해제하면 부보호자 화면에서 아이의 약이 사라진다', async ({ browser }, info) => {
@@ -89,7 +96,7 @@ test('공유를 해제하면 부보호자 화면에서 아이의 약이 사라�
     await expect(slotTab(b, '아침')).toBeVisible();
     expect((await api(`/caregivers/${s.helper.id}`, s.owner, { method: 'DELETE' })).ok).toBe(true);
     await expect(main(b)).not.toContainText('뮤코펙트시럽', { timeout: 8_000 });
-    expect(await savedGiven(s.prescriptions[0], '아침')).toBe(false);
+    expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
   });
 });
 

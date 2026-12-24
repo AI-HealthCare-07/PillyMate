@@ -1,4 +1,4 @@
-import { confirmPrescription, expect, loginOnScreen, main, makeGuide, savedGiven, seed, slots, slotTab, stored, switchChild, test, uploadPrescription } from './helpers.mjs';
+import { confirmPrescription, expect, loginOnScreen, main, makeGuide, savedCount, seed, slots, slotTab, stored, switchChild, test, uploadPrescription } from './helpers.mjs';
 
 const PRN_MED = '부스코판당의정';
 const PRN = { as_needed: true, daily_count: null, max_daily_count: 3 };
@@ -27,7 +27,7 @@ test('로그인 → 아이 선택 → 처방 등록 → 가이드 → 복약 완
   await expect(cancel).toBeVisible();
   const morning = async () => (await stored(id)).doses.filter((d) => d.slot === '아침' && d.is_taken).length;
   await expect.poll(morning).toBe(1); // 지금은 두 약 중 부스코판만 정기 일정에 들어가요(아래 24번 처방 참고)
-  expect(await savedGiven(s.prescriptions[0], '아침')).toBe(false);
+  expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
   await page.reload();
   await slotTab(page, '아침').click();
   await expect(cancel).toBeVisible();

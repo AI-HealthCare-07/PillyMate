@@ -1,4 +1,4 @@
-import { appears, cancelOnHome, doneTab, expect, giveOnBell, giveOnHome, main, onSave, openHome, savedGiven, seed, test, todayInKorea, wait } from './helpers.mjs';
+import { appears, cancelOnHome, doneTab, expect, giveOnBell, giveOnHome, main, onSave, openHome, savedCount, savedGiven, seed, test, todayInKorea, wait } from './helpers.mjs';
 import { waiting } from './waiting.mjs';
 
 const NOT_SAVED = '복약 체크를 저장하지 못했어요';
@@ -26,7 +26,7 @@ test('알림창에서 체크한 값이 홈·달력에 같고, 달력에서 고�
   await page.getByRole('button', { name: '점심 먹였어요로 바꾸기' }).click();
   await expect.poll(() => savedGiven(rx, '점심', yesterday)).toBe(true);
   await page.getByRole('button', { name: '점심 체크 취소' }).click();
-  await expect.poll(() => savedGiven(rx, '점심', yesterday)).toBe(false);
+  await expect.poll(() => savedCount(rx, '점심', yesterday)).toBe(0);
   expect(await savedGiven(rx, '아침')).toBe(true);
 });
 
@@ -37,7 +37,7 @@ test('저장 전에 끊기면 체크가 되돌아가고 다시 누르라고 안�
   await giveOnHome(page, '아침');
   await expect(page.getByText(NOT_SAVED)).toBeVisible();
   await expect(doneTab(page, '아침')).toHaveCount(0);
-  expect(await savedGiven(s.prescriptions[0], '아침')).toBe(false);
+  expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
 });
 
 test('저장됐는데 응답만 끊기면 저장 실패라고 하지 않는다', async ({ page }) => {
@@ -87,7 +87,7 @@ test('알림창에서 체크하고 홈에서 바로 취소하면, 첫 요청이 
   await cancelOnHome(page, '아침');
   await page.waitForTimeout(6_000);
   await expect(doneTab(page, '아침')).toHaveCount(0);
-  expect(await savedGiven(s.prescriptions[0], '아침')).toBe(false);
+  expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
   await page.reload();
   await expect(main(page)).toContainText('오늘 먹을 약');
   await expect(doneTab(page, '아침')).toHaveCount(0);
@@ -107,7 +107,7 @@ test('알림창에서 체크하고 홈에서 바로 취소하면, 첫 요청이 
   await cancelOnHome(page, '아침');
   expect(await failed).toBe(false);
   await expect(doneTab(page, '아침')).toHaveCount(0);
-  expect(await savedGiven(s.prescriptions[0], '아침')).toBe(false);
+  expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
 });
 
 test('처방 두 개 중 하나만 실패하면 그 처방만 되돌아간다', async ({ page }) => {
@@ -123,7 +123,7 @@ test('처방 두 개 중 하나만 실패하면 그 처방만 되돌아간다', 
   await expect(pressed('뮤코펙트시럽')).toHaveAttribute('aria-pressed', 'true');
   await expect(pressed('가상시럽1')).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => savedGiven(ok, '아침')).toBe(true);
-  expect(await savedGiven(broken, '아침')).toBe(false);
+  expect(await savedCount(broken, '아침')).toBe(0);
 });
 
 test('처방 두 개를 한 번에 체크해도 모두 저장된다', async ({ page }) => {
