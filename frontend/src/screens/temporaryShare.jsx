@@ -18,6 +18,7 @@ import {
   fetchTemporaryShareDetail,
   updateTemporaryShareDose,
 } from '../api/temporaryShares.js';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 export function TemporaryShareCreate({ children, records, initialChildId }) {
   const [childId, setChildId] = useState(String(initialChildId ?? ''));
@@ -653,6 +654,8 @@ export function TemporarySharePublic() {
       )}
 
       <AlertDialog
+        onClose={() => setAsking(null)}
+        closeDisabled={busy}
         open={Boolean(asking)}
         title={asking?.action === 'undo'
           ? `${asking?.slot} 약 체크를 취소할까요?`
@@ -661,7 +664,7 @@ export function TemporarySharePublic() {
           ? `약 ${askingItems.length}개(${askingNames})의 먹인 기록을 취소해요. 보호자 화면에도 바로 반영돼요.`
           : `약 ${askingItems.length}개(${askingNames})를 ${askingVerb.said} 기록해요. 보호자 화면에도 바로 보여요.`}
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           {asking?.action === 'undo' ? (
             <Button variant="danger" className="w-full" disabled={busy} onClick={() => applySlot(asking)}>
               체크 취소하기
@@ -674,7 +677,7 @@ export function TemporarySharePublic() {
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setAsking(null)}>
             {asking?.action === 'undo' ? '그대로 두기' : askingVerb.notYet}
           </Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </main>
   );
@@ -789,14 +792,16 @@ export function TemporaryShareManage({ items, childId, onPickChild, onCreate }) 
       </Modal>
 
       <AlertDialog
+        onClose={() => setRevoking(null)}
+        closeDisabled={busy}
         open={Boolean(revoking)}
         title={`'${revoking?.label ?? ''}' 연결을 해제할까요?`}
         description="해제하면 보낸 공유 링크로 더 이상 복약 정보를 보거나 기록할 수 없어요. 다시 맡기려면 새 링크를 만들어 주세요."
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button variant="danger" className="w-full" disabled={busy} onClick={() => revoke(revoking)}>연결 해제하기</Button>
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setRevoking(null)}>그대로 두기</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </>
   );

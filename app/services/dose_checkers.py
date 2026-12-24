@@ -12,17 +12,18 @@ from collections.abc import Sequence
 
 from app.models.child_shares import ChildCaregiver
 from app.models.guardians import Guardian
+from app.models.home_medication_dose_logs import HomeMedicationDoseLog
 from app.models.medication_as_needed_logs import MedicationAsNeededLog
 from app.models.medication_dose_logs import MedicationDoseLog
+
+DoseLog = MedicationDoseLog | MedicationAsNeededLog | HomeMedicationDoseLog
 
 UNKNOWN_CHECKER = "보호자"
 OWNER_ROLE = "주보호자"
 CAREGIVER_ROLE = "부보호자"
 
 
-async def checker_names(
-    child_id: int, logs: Sequence[MedicationDoseLog] | Sequence[MedicationAsNeededLog]
-) -> dict[int, str]:
+async def checker_names(child_id: int, logs: Sequence[DoseLog]) -> dict[int, str]:
     """기록에 나온 보호자들의 {guardian_id: '부보호자 김OO'}. 기록이 몇 개든 조회는 두 번까지만 한다."""
     ids = {log.checked_by_guardian_id for log in logs} - {None}  # type: ignore[union-attr]
     if not ids:
@@ -38,5 +39,5 @@ async def checker_names(
     }
 
 
-def checker_label(log: MedicationDoseLog | MedicationAsNeededLog, names: dict[int, str]) -> str:
-    return log.checked_by_label or names.get(log.checked_by_guardian_id, UNKNOWN_CHECKER)  # type: ignore[union-attr]
+def checker_label(log: DoseLog, names: dict[int, str]) -> str:
+    return getattr(log, "checked_by_label", None) or names.get(log.checked_by_guardian_id, UNKNOWN_CHECKER)  # type: ignore[union-attr]

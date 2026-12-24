@@ -293,6 +293,8 @@ async def withdraw_health_consent(child: Child) -> ChildConsentState:
     """
     current = now()
     async with in_transaction():
+        # 복약 기록과 같은 순서로 아이부터 잠가 약을 지울 때 교착을 피한다.
+        await Child.filter(id=child.id).select_for_update().get()
         updated = await ChildConsent.filter(
             child_id=child.id, item=ConsentItem.HEALTH, withdrawn_at__isnull=True
         ).update(withdrawn_at=current)

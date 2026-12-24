@@ -6,6 +6,7 @@ import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { CHAT_KEEP_DAYS, askChat, deleteChat, fetchChat } from '../api/prescriptionFlow.js';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 import { medKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { GenderMark } from '../components/child/gender.jsx';
@@ -384,14 +385,18 @@ function DeleteChatDialog({ open, onClose, child, childName, onDeleted }) {
   };
   return (
     <AlertDialog
+      onClose={close}
+      closeDisabled={busy}
       open={open}
       title="대화를 모두 지울까요?"
       description={`${childName}에 대해 내가 물어본 대화를 모두 지워요. 지난 처방에서 물어본 대화도 함께 지워지고, 되돌릴 수 없어요.`}
     >
       <div className="flex flex-col gap-2">
         {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
-        <Button variant="danger" className="w-full" onClick={remove} disabled={busy}>{busy ? '지우는 중…' : '모두 지우기'}</Button>
-        <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>그대로 두기</Button>
+        <DialogActions>
+          <Button variant="danger" onClick={remove} disabled={busy}>{busy ? '지우는 중…' : '모두 지우기'}</Button>
+          <Button variant="secondary" onClick={close} disabled={busy}>그대로 두기</Button>
+        </DialogActions>
       </div>
     </AlertDialog>
   );

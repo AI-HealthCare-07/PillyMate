@@ -1,5 +1,5 @@
 {
-  "_doc": "docs/references/질병관리청 문서 연결표 검수_12-02.md",
+  "_doc": "docs/drug-data/references/2026-12-02_질병관리청_문서연결표_검수_JR1121-oss.md",
   "entries": [
     {"code": "J00", "docs": [{"sn": 5423}], "match": "exact", "status": "done"},
     {"code": "J01", "docs": [{"sn": 1101}], "match": "exact", "status": "done"},

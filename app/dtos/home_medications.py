@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 def _clean(value: str | None) -> str | None:
@@ -10,14 +10,13 @@ def _clean(value: str | None) -> str | None:
     return text or None
 
 
-class HomeMedicationCreateRequest(BaseModel):
-    name: str = Field(max_length=200, examples=["어린이타이레놀현탁액"])
+class _HomeMedicationProduct(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
     item_seq: str | None = Field(default=None, max_length=20, description="약 검색에서 고른 품목기준코드")
-    started_on: date | None = Field(default=None, description="먹이기 시작한 날. 없으면 오늘(한국 날짜)")
 
     @field_validator("name")
     @classmethod
-    def _name(cls, value: str) -> str:
+    def _name(cls, value: str | None) -> str:
         if not (text := _clean(value)):
             raise ValueError("약 이름을 적어 주세요.")
         return text
@@ -31,10 +30,26 @@ class HomeMedicationCreateRequest(BaseModel):
         return text
 
 
-class HomeMedicationUpdateRequest(BaseModel):
-    """그만 먹인 날 적기·지우기. null이면 다시 먹이는 중으로 본다."""
+class HomeMedicationCreateRequest(_HomeMedicationProduct):
+    name: str = Field(max_length=200, examples=["어린이타이레놀현탁액"])
+    started_on: date | None = Field(default=None, description="먹이기 시작한 날. 없으면 오늘(한국 날짜)")
 
-    ended_on: date | None
+
+class HomeMedicationUpdateRequest(_HomeMedicationProduct):
+    """약을 다시 고르거나 사용 기간을 바꾼다. ended_on이 null이면 다시 먹이는 중."""
+
+    started_on: date | None = None
+    ended_on: date | None = None
+
+    @model_validator(mode="after")
+    def _changes(self) -> "HomeMedicationUpdateRequest":
+        if not self.model_fields_set:
+            raise ValueError("바꿀 내용을 보내 주세요.")
+        if "started_on" in self.model_fields_set and self.started_on is None:
+            raise ValueError("사용하기 시작한 날을 보내 주세요.")
+        if "item_seq" in self.model_fields_set and "name" not in self.model_fields_set:
+            raise ValueError("약 이름을 함께 보내 주세요.")
+        return self
 
 
 class HomeMedicationResponse(BaseModel):
@@ -44,6 +59,8 @@ class HomeMedicationResponse(BaseModel):
     started_on: date
     ended_on: date | None
     active: bool  # 오늘(한국 날짜) 먹이는 중인지
+    ingredient_known: bool
+    external: bool
 
 
 class HomeMedicationTip(BaseModel):

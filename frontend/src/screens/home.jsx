@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, Check, CircleCheck, Clock, ScanLine, UserPlus, Users, FileText, ChevronRight } from 'lucide-react';
 import { DuplicatePrescriptionModal } from '../components/home/DuplicatePrescriptionModal.jsx';
@@ -19,6 +19,8 @@ import { SurveyCard } from '../components/home/SurveyCard.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
 import { MedicationInteractions } from '../components/home/MedicationInteractions.jsx';
 import { HomeMedications } from '../components/home/HomeMedications.jsx';
+import { HomeMedicationDialog } from '../components/home/HomeMedicationDialog.jsx';
+import { useHomeMedications } from '../components/home/useHomeMedications.js';
 import { AllergyMedBadge, AllergyWarningCard, useAllergyWarnings } from '../components/home/AllergyWarnings.jsx';
 
 /**
@@ -30,6 +32,20 @@ export function HomeScreen({ go, onTab }) {
   const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf, syncVersionOf } = useRecords();
   const navigate = useNavigate();
   const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
+  const [homeForm, setHomeForm] = useState(null);
+  const nextOpenId = useRef(0);
+  const openHomeForm = (mode, med) => {
+    setHomeForm({ childId, mode, id: med?.home_medication_id ?? null, openId: ++nextOpenId.current });
+  };
+  const closeHomeForm = () => setHomeForm((prev) => prev?.openId === homeForm?.openId ? null : prev);
+  useEffect(() => { setHomeForm(null); }, [childId, serverLoaded]);
+  const [desktop] = useState(() => window.matchMedia('(min-width: 1280px)'));
+  const [inAside, setInAside] = useState(desktop.matches);
+  useEffect(() => {
+    const move = () => setInAside(desktop.matches);
+    desktop.addEventListener('change', move);
+    return () => desktop.removeEventListener('change', move);
+  }, [desktop]);
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
@@ -39,6 +55,12 @@ export function HomeScreen({ go, onTab }) {
   const visits = childId ? visitsOf(childId) : [];
   const pending = visits.filter((v) => v.status);
   const sync = syncVersionOf(childId); // 다른 보호자가 바꾸면 값이 달라져요
+  const homeMeds = useHomeMedications({
+    childId: serverLoaded ? childId : null,
+    today,
+    version: sync.homeMeds,
+    onChange: () => setHomeMedsVersion((n) => n + 1),
+  });
   // 처방·집 약이 바뀌면 함께 먹는 약과 알레르기를 다시 확인해요.
   const medsKey = `${today}|${homeMedsVersion}|${sync.records}|${sync.homeMeds}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`;
   const allergyCheck = useAllergyWarnings(serverLoaded && child?.allergy ? childId : null, `${medsKey}|${child?.allergy}`);
@@ -89,10 +111,18 @@ export function HomeScreen({ go, onTab }) {
   const slots = groupBySlot(doses);
   const dosePlan = doseTarget(slots, alarmTimeOf, now);
   const nextSlot = dosePlan?.target.group.slot;
+  const homeCard = serverLoaded && (
+    <HomeMedications
+      medications={homeMeds}
+      today={today}
+      allergyCheck={allergyCheck}
+      onOpen={(med) => openHomeForm(med ? 'detail' : 'add', med)}
+    />
+  );
 
   return (
     <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
-      <div className="flex flex-col gap-4 px-4 pb-6 pt-1 min-[390px]:px-5 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-x-8 xl:gap-y-6 xl:px-0 xl:pb-14 xl:pt-6">
+      <div className="flex flex-col gap-4 px-4 pb-6 pt-1 min-[390px]:px-5 lg:px-0 lg:pt-6 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start xl:gap-x-8 xl:gap-y-6 xl:pb-14">
         {/* 모바일과 데스크톱 모두 바탕 위에 인사를 보여요. */}
         <section className="xl:col-span-2">
           <div className="flex flex-col gap-1">
@@ -118,7 +148,9 @@ export function HomeScreen({ go, onTab }) {
           )}
 
           {/* 알레르기에 걸리는 약 — 먹이기 전에 보이도록 오늘 먹을 약보다 위에 둬요 */}
-          <AllergyWarningCard check={allergyCheck} />
+          <div className="contents xl:hidden">
+            <AllergyWarningCard check={allergyCheck} />
+          </div>
 
           {/* 오늘 먹을 약 — 화면의 핵심. 세이지 계열 */}
           {care ? (
@@ -165,6 +197,9 @@ export function HomeScreen({ go, onTab }) {
           {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요. 약이 없어도 칸은 늘 보여요 */}
           {serverLoaded && (
             <AsNeededLog
+              key={`needed-${childId}`}
+              homeMedsVersion={homeMedsVersion}
+              onOpenHomeForm={(med) => openHomeForm(med ? 'pick' : 'add', med)}
               childId={childId}
               visits={visits}
               guides={guides}
@@ -178,9 +213,7 @@ export function HomeScreen({ go, onTab }) {
           )}
 
           {/* 집에서 함께 먹이는 약 — 처방전 없이 먹이는 약을 적으면 함께 먹는 약 확인에 들어가요 */}
-          {serverLoaded && (
-            <HomeMedications childId={childId} today={today} version={sync.homeMeds} allergyCheck={allergyCheck} onChange={() => setHomeMedsVersion((n) => n + 1)} />
-          )}
+          {!inAside && homeCard}
 
           {/* 보호자 설문 — 처방을 올려 본 뒤에만, 약 카드 아래에 작게 보여요. 닫으면 이 기기에서는 다시 안 나와요. */}
           {serverLoaded && visits.length > 0 && <SurveyCard />}
@@ -204,7 +237,7 @@ export function HomeScreen({ go, onTab }) {
           )}
         </div>
 
-        {/* ── 데스크톱 오른쪽 단: 아이 정보 (색 사용 절제) ── */}
+        {/* ── 데스크톱 오른쪽 단: 아이 정보, 그 아래 알레르기 확인 (색 사용 절제) ── */}
         <aside className="hidden flex-col gap-4 xl:flex">
           <section aria-label="아이 정보" className="flex flex-col gap-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-lift">
             <div className="flex items-center gap-3.5 px-5 pb-4 pt-5">
@@ -219,8 +252,21 @@ export function HomeScreen({ go, onTab }) {
               <AllergyBadge allergy={child.allergy} block />
             </div>
           </section>
+          <AllergyWarningCard check={allergyCheck} />
+          {inAside && homeCard}
         </aside>
       </div>
+      {serverLoaded && (
+        <HomeMedicationDialog
+          key={childId}
+          form={homeForm?.childId === childId ? homeForm : null}
+          medications={homeMeds}
+          today={today}
+          allergyCheck={allergyCheck}
+          onPick={(med) => openHomeForm('pick', med)}
+          onClose={closeHomeForm}
+        />
+      )}
       {serverLoaded && (
         <DuplicatePrescriptionModal childId={childId} groups={notices.duplicates} onReview={openHealthLog}>
           {pending.length > 0 && (

@@ -27,7 +27,7 @@ export function UncheckedPrescriptionPopup({ childId, pending, go }) {
   };
 
   return createPortal(
-    <aside key={key} className="fixed inset-x-4 top-14 z-20 rounded-2xl border border-line bg-surface px-3 py-2.5 shadow-raised motion-safe:animate-notice-in lg:left-auto lg:right-6 lg:top-16 lg:w-full lg:max-w-[380px]">
+    <aside key={key} className="fixed inset-x-4 top-14 z-20 rounded-2xl border border-line bg-surface px-3 py-2.5 shadow-raised motion-safe:animate-notice-in lg:left-auto lg:right-6 lg:w-full lg:max-w-[380px]">
       <div className="flex items-center gap-2">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-mark text-mark-ink" aria-hidden>
           <ScanLine size={18} strokeWidth={1.9} />
