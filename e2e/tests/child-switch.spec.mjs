@@ -1,4 +1,4 @@
-import { api, doseBody, expect, main, openHome, seed, slots, switchChild, test } from './helpers.mjs';
+import { api, expect, main, openHome, seed, slots, switchChild, test } from './helpers.mjs';
 import { waiting } from './waiting.mjs';
 
 const GAON = '뮤코펙트시럽';
@@ -39,8 +39,7 @@ test('가이드를 보다가 A→B→A로 바꿔도 다른 아이의 약이 남�
 test('이전 아이의 응답이 늦게 와도 바꾼 아이의 화면을 덮지 않는다', async ({ page }) => {
   test.skip(...waiting('guide'));
   const s = await openGuideOfGaon(page);
-  // 실제 복약 기록을 변경해 버전 기반 재조회를 발생시키고,
-  // 가온의 응답이 늦게 도착해도 나래 화면을 덮지 않는지 확인해요.
+  // 가온의 응답을 붙잡아 둔 채 아이를 바꾸고, 그 뒤에 풀어요.
   let release;
   const switched = new Promise((resolve) => { release = resolve; });
   let held = 0;
@@ -52,23 +51,15 @@ test('이전 아이의 응답이 늦게 와도 바꾼 아이의 화면을 덮지
     await route.fulfill({ response });
     arrived += 1;
   });
-  const rx = s.prescriptions[0];
-  try {
-    expect((await api(`/prescriptions/${rx.id}/doses`, s.owner, {
-      method: 'PUT',
-      body: doseBody(s, rx, '아침', true),
-    })).ok).toBe(true);
-
-    await expect.poll(() => held, { timeout: 15_000 }).toBeGreaterThan(0);
-    const before = held;
-    await switchChild(page, '나래');
-    await expect(main(page)).not.toContainText(GAON);
-    expect(arrived).toBe(0);
-    release();
-    await expect.poll(() => arrived).toBeGreaterThanOrEqual(before);
-  } finally {
-    release();
-  }
+  // 다른 탭에 다녀온 것처럼 알리면 기록을 다시 받아요. 5초 조회는 바뀐 것이 있을 때만 아이별 기록을 받아요(#264).
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => held, { timeout: 8_000 }).toBeGreaterThan(0);
+  const before = held; // 아이를 바꾸기 전에 보낸 요청
+  await switchChild(page, '나래');
+  await expect(main(page)).not.toContainText(GAON);
+  expect(arrived).toBe(0);
+  release();
+  await expect.poll(() => arrived).toBeGreaterThanOrEqual(before);
   await page.waitForTimeout(1_000); // 늦게 온 응답이 화면에 반영될 시간
   await expect(main(page)).not.toContainText(GAON);
   await expect(page.getByRole('button', { name: '아이 바꾸기, 지금은 나래' })).toBeVisible();

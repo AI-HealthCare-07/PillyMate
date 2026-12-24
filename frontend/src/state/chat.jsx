@@ -1,5 +1,4 @@
 import { createContext, useContext, useState, useCallback } from 'react';
-import { useUnsaved } from './unsaved.js';
 
 const ChatContext = createContext(null);
 
@@ -24,18 +23,22 @@ export function ChatProvider({ children }) {
     });
   }, []);
 
-  // 대화는 메모리에만 있어 새로고침하면 모든 아이, 모든 처방의 대화가 사라져요.
-  useUnsaved('Pilly Chat 대화', Object.values(conversations).some((c) => c.messages?.some((m) => m.from === 'me')));
+  /** 이 아이의 대화를 화면에서 모두 비워요(서버에서 지운 뒤). 열쇠는 JSON [아이 번호, 처방 번호]예요. */
+  const clearChild = useCallback((childId) => {
+    setConversations((prev) => Object.fromEntries(
+      Object.entries(prev).filter(([key]) => JSON.parse(key)[0] !== childId),
+    ));
+  }, []);
 
   return (
-    <ChatContext.Provider value={{ conversations, update }}>
+    <ChatContext.Provider value={{ conversations, update, clearChild }}>
       {children}
     </ChatContext.Provider>
   );
 }
 
 export function useChatHistory(key, greeting) {
-  const { conversations, update } = useContext(ChatContext);
+  const { conversations, update, clearChild } = useContext(ChatContext);
   const initial = greeting();
   const current = conversations[key] ?? {
     messages: initial,
@@ -45,6 +48,10 @@ export function useChatHistory(key, greeting) {
   return {
     messages: current.messages,
     waiting: current.waiting,
+    // 서버에 저장된 대화를 받았는지
+    loaded: Boolean(current.loaded),
+    setLoaded: (value) => update(key, 'loaded', value, initial),
+    clearChild,
     setMessages: (value) => update(key, 'messages', value, initial),
     setWaiting: (value) => update(key, 'waiting', value, initial),
   };
