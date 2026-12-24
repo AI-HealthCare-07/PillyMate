@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, Check, CircleCheck, Clock, ScanLine, UserPlus, Users, FileText, ChevronRight } from 'lucide-react';
 import { DuplicatePrescriptionModal } from '../components/home/DuplicatePrescriptionModal.jsx';
@@ -19,6 +19,8 @@ import { SurveyCard } from '../components/home/SurveyCard.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
 import { MedicationInteractions } from '../components/home/MedicationInteractions.jsx';
 import { HomeMedications } from '../components/home/HomeMedications.jsx';
+import { HomeMedicationDialog } from '../components/home/HomeMedicationDialog.jsx';
+import { useHomeMedications } from '../components/home/useHomeMedications.js';
 import { AllergyMedBadge, AllergyWarningCard, useAllergyWarnings } from '../components/home/AllergyWarnings.jsx';
 
 /**
@@ -31,8 +33,19 @@ export function HomeScreen({ go, onTab }) {
   const navigate = useNavigate();
   const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
   const [homeForm, setHomeForm] = useState(null);
-  const openHomeForm = (med = null) => setHomeForm({ childId, med });
-  useEffect(() => { setHomeForm(null); }, [childId]);
+  const nextOpenId = useRef(0);
+  const openHomeForm = (mode, med) => {
+    setHomeForm({ childId, mode, id: med?.home_medication_id ?? null, openId: ++nextOpenId.current });
+  };
+  const closeHomeForm = () => setHomeForm((prev) => prev?.openId === homeForm?.openId ? null : prev);
+  useEffect(() => { setHomeForm(null); }, [childId, serverLoaded]);
+  const [desktop] = useState(() => window.matchMedia('(min-width: 1280px)'));
+  const [inAside, setInAside] = useState(desktop.matches);
+  useEffect(() => {
+    const move = () => setInAside(desktop.matches);
+    desktop.addEventListener('change', move);
+    return () => desktop.removeEventListener('change', move);
+  }, [desktop]);
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
@@ -42,6 +55,12 @@ export function HomeScreen({ go, onTab }) {
   const visits = childId ? visitsOf(childId) : [];
   const pending = visits.filter((v) => v.status);
   const sync = syncVersionOf(childId); // 다른 보호자가 바꾸면 값이 달라져요
+  const homeMeds = useHomeMedications({
+    childId: serverLoaded ? childId : null,
+    today,
+    version: sync.homeMeds,
+    onChange: () => setHomeMedsVersion((n) => n + 1),
+  });
   // 처방·집 약이 바뀌면 함께 먹는 약과 알레르기를 다시 확인해요.
   const medsKey = `${today}|${homeMedsVersion}|${sync.records}|${sync.homeMeds}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`;
   const allergyCheck = useAllergyWarnings(serverLoaded && child?.allergy ? childId : null, `${medsKey}|${child?.allergy}`);
@@ -90,6 +109,14 @@ export function HomeScreen({ go, onTab }) {
   const slots = groupBySlot(doses);
   const dosePlan = doseTarget(slots, alarmTimeOf, now);
   const nextSlot = dosePlan?.target.group.slot;
+  const homeCard = serverLoaded && (
+    <HomeMedications
+      medications={homeMeds}
+      today={today}
+      allergyCheck={allergyCheck}
+      onOpen={(med) => openHomeForm(med ? 'detail' : 'add', med)}
+    />
+  );
 
   return (
     <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
@@ -170,7 +197,7 @@ export function HomeScreen({ go, onTab }) {
             <AsNeededLog
               key={`needed-${childId}`}
               homeMedsVersion={homeMedsVersion}
-              onOpenHomeForm={openHomeForm}
+              onOpenHomeForm={(med) => openHomeForm(med ? 'pick' : 'add', med)}
               childId={childId}
               visits={visits}
               guides={guides}
@@ -184,19 +211,7 @@ export function HomeScreen({ go, onTab }) {
           )}
 
           {/* 집에서 함께 먹이는 약 — 처방전 없이 먹이는 약을 적으면 함께 먹는 약 확인에 들어가요 */}
-          {serverLoaded && (
-            <HomeMedications
-              key={`home-${childId}`}
-              childId={childId}
-              today={today}
-              version={sync.homeMeds}
-              allergyCheck={allergyCheck}
-              form={homeForm?.childId === childId ? homeForm : null}
-              onOpen={openHomeForm}
-              onClose={() => setHomeForm(null)}
-              onChange={() => setHomeMedsVersion((n) => n + 1)}
-            />
-          )}
+          {!inAside && homeCard}
 
           {/* 보호자 설문 — 처방을 올려 본 뒤에만, 약 카드 아래에 작게 보여요. 닫으면 이 기기에서는 다시 안 나와요. */}
           {serverLoaded && visits.length > 0 && <SurveyCard />}
@@ -236,8 +251,20 @@ export function HomeScreen({ go, onTab }) {
             </div>
           </section>
           <AllergyWarningCard check={allergyCheck} />
+          {inAside && homeCard}
         </aside>
       </div>
+      {serverLoaded && (
+        <HomeMedicationDialog
+          key={childId}
+          form={homeForm?.childId === childId ? homeForm : null}
+          medications={homeMeds}
+          today={today}
+          allergyCheck={allergyCheck}
+          onPick={(med) => openHomeForm('pick', med)}
+          onClose={closeHomeForm}
+        />
+      )}
       {serverLoaded && (
         <DuplicatePrescriptionModal childId={childId} groups={notices.duplicates} onReview={openHealthLog}>
           {pending.length > 0 && (

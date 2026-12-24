@@ -3,7 +3,7 @@
  * GET    /children/{id}/home-medications: [{ home_medication_id, name, item_seq, started_on, ended_on, active, ingredient_known, external }]
  * GET    /children/{id}/home-medications/tips: 쓰는 중인 약의 주의점 [{ home_medication_id, name, tips: [{ text, source_title, source_url }], has_ingredient_tips }]
  * POST   /children/{id}/home-medications: { name, item_seq?, started_on? }
- * PATCH  /children/{id}/home-medications/{hid}: { ended_on?, name?, item_seq? } — 그만 먹인 날 또는 다시 고른 약
+ * PATCH  /children/{id}/home-medications/{hid}: { started_on?, ended_on?, name?, item_seq? } — 사용 기간 또는 다시 고른 약
  * DELETE /children/{id}/home-medications/{hid}
  * GET    /children/{id}/home-medication-doses?from&to: [{ log_id, home_medication_id, medication_name, taken_at, checked_by_label }]
  * POST   /children/{id}/home-medications/{hid}/doses: { check_limits, confirm_overlap? }
@@ -37,10 +37,14 @@ export const endHomeMedication = (childId, id, endedOn) =>
 export const deleteHomeMedication = (childId, id) =>
   request(`${base(childId)}/${encodeURIComponent(id)}`, { method: 'DELETE', fallback: '지우지 못했어요.' });
 
-export const updateHomeMedication = (childId, id, { name, itemSeq }) =>
+export const updateHomeMedication = (childId, id, { name, itemSeq, startedOn }) =>
   request(`${base(childId)}/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: { name, item_seq: itemSeq ?? null },
+    body: {
+      ...(name !== undefined ? { name } : {}),
+      ...(name !== undefined && itemSeq !== undefined ? { item_seq: itemSeq } : {}),
+      ...(startedOn !== undefined ? { started_on: startedOn } : {}),
+    },
     fallback: '약을 저장하지 못했어요.',
   });
 
