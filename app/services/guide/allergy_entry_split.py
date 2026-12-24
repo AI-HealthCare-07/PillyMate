@@ -3,6 +3,10 @@
 나누지 않으면 한 입력 안에서 앱이 아는 알레르기('계란') 하나만 맞아도 전체를 확인한 것으로 봐서,
 '우유'의 '앱이 확인하지 못한 알레르기예요' 안내가 빠진다. '사과'·'견과'·'고양이'·'파랑'처럼 이음말로 끝나는 낱말은
 나누지 않고, 증상('두드러기와 발진')을 이은 말도 나누지 않는다. 애매하면 나누지 않고 입력을 그대로 둔다.
+
+띄어쓰기로만 이은 '우유 계란'은 이웃한 두 낱말이 모두 아는 알레르기 이름과 똑같을 때만 나눈다. '고양이 털'·'계란 흰자'처럼
+한쪽이라도 모르는 말이면 한 이름일 수 있어 그대로 두고, 입력 화면이 보호자에게 두 가지인지 묻는다(children.jsx).
+음식 이름은 「식품 등의 표시·광고에 관한 법률 시행규칙」 별표 2의 알레르기 유발물질을 모두 담는다.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ KNOWN_ALLERGENS = (
     "계란", "달걀", "난백", "우유", "유제품", "땅콩", "견과", "호두", "잣", "아몬드", "대두", "콩", "두유", "메밀", "밀가루",
     "새우", "조개", "오징어", "고등어", "생선", "갑각류", "돼지고기", "소고기", "쇠고기", "닭고기", "복숭아", "토마토", "사과",
     "키위", "참깨", "꽃가루", "집먼지", "진드기", "고양이", "강아지", "세파", "세팔로스포린", "페니실린", "아목시실린",
+    "알류", "난류", "전복", "홍합", "아황산",
     "아스피린", "이부프로펜", "부루펜", "타이레놀", "아세트아미노펜", "설파", "소염진통제", "항생제",
 )  # fmt: skip
 # 한 글자라도 알레르기 이름인 말. 다른 한 글자 앞에서는 나누지 않는다 ('심하고'·'파랑'·'한과')
@@ -33,6 +38,23 @@ NOT_NEW_NAME = re.compile(r"(?:관련|비슷|유사|같은|같이|함께|동일|
 # '먹었는데'·'마셨더니'·'먹었을 때'·'먹인 뒤'처럼 지난 일로 적은 말도 본다
 AFTER_EATING = re.compile(
     r"[가-힣]*(?:먹|마시|마신|마셨|맞|바르|발라|발랐|닿)(?:[가-힣]*(?:면|고|니|서|자|후|뒤|때|데|을)|은|는)$|[가-힣]*(?:마신|먹인|바른)$"
+)
+# 띄어 쓴 한 이름. 약 계열 이름은 앞뒤 약 이름을 꾸미는 말이기도 하다 ('페니실린 항생제')
+ONE_NAME_PAIRS = frozenset({("집먼지", "진드기")})
+CLASS_NAMES = frozenset({"항생제", "소염진통제"})
+DRUG_NAMES = frozenset(
+    {
+        "세파",
+        "세팔로스포린",
+        "페니실린",
+        "아목시실린",
+        "아스피린",
+        "이부프로펜",
+        "부루펜",
+        "타이레놀",
+        "아세트아미노펜",
+        "설파",
+    }
 )
 JOIN_WORDS = frozenset({"이랑", "랑", "하고", "와", "과", "및", "그리고"})
 _GLUED = re.compile(rf"([가-힣]{{2,}}?)(?:이랑|랑|하고|와|과|및)(?=(?:{'|'.join(KNOWN_ALLERGENS)}))")
@@ -63,6 +85,20 @@ def _stem(token: str) -> str | None:
     return stem if len(stem) >= 2 or stem in ONE_LETTER else None
 
 
+def _known_name(token: str) -> bool:
+    """'계란'·'게'·'조개류'처럼 낱말 전체가 아는 알레르기 이름인가."""
+    return any(t in KNOWN_ALLERGENS or t in ONE_LETTER for t in (token, token.removesuffix("류")))
+
+
+def _two_names(token: str, following: str) -> bool:
+    """띄어 쓴 이웃 낱말이 서로 다른 알레르기 이름인가. '계란이랑'은 '계란'으로 본다."""
+    following = _stem(following) or following
+    pair = {token, following}
+    if (token, following) in ONE_NAME_PAIRS or (pair & CLASS_NAMES and pair & DRUG_NAMES):
+        return False
+    return _known_name(token) and _known_name(following)
+
+
 def _split_glued(piece: str) -> str:
     def cut(m: re.Match[str]) -> str:
         stem = m.group(1)
@@ -83,7 +119,10 @@ def split_joined(piece: str) -> list[str]:
             alone = token in JOIN_WORDS
             stem = (buf[-1] if buf else "") if alone else _stem(token)
             ate = ate or bool(AFTER_EATING.match(token))
-            if ate and stem and not stem.endswith(KNOWN_ALLERGENS):
+            if not ate and _two_names(token, following):
+                out.append(" ".join([*buf, token]))
+                buf = []
+            elif ate and stem and not stem.endswith(KNOWN_ALLERGENS):
                 buf.append(token)
             elif not (stem and following) or REACTION.search(stem) or REACTION.match(following):
                 buf.append(token)

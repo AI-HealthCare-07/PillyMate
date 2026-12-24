@@ -15,6 +15,7 @@ import { useUnsaved } from '../state/unsaved.js';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest } from '../components/child/AddChildConsent.jsx';
 import { ChildConsentPanel } from '../components/child/ChildConsentPanel.jsx';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
+import { mayBeSeveral, splitByComma } from '../data/allergyEntry.js';
 
 const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로펜'];
 
@@ -56,17 +57,25 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
   const [chips, setChips] = useState(() => [...ALLERGIES, ...initial.allergies.filter((a) => !ALLERGIES.includes(a))]);
   const [adding, setAdding] = useState(false);
   const [custom, setCustom] = useState('');
+  const [splitAsk, setSplitAsk] = useState(null); // 띄어 쓴 입력이 두 가지인지 묻는 중이면 { names, words }
   const closeCustom = () => {
     setAdding(false);
     setCustom('');
+    setSplitAsk(null);
   };
   // 직접 입력한 알레르기를 칩으로 추가하고 바로 선택해요. 이미 있는 이름이면 그 칩을 선택만 해요.
-  const addCustom = () => {
-    const name = custom.trim();
-    if (!name) return;
-    if (!chips.includes(name)) setChips((prev) => [...prev, name]);
-    setAllergy((prev) => (prev.includes(name) ? prev : [...prev.filter((x) => x !== '없음'), name]));
+  const addAllergies = (names) => {
+    setChips((prev) => [...new Set([...prev, ...names])]);
+    setAllergy((prev) => [...new Set([...prev.filter((x) => x !== '없음'), ...names])]);
     closeCustom();
+  };
+  // 쉼표는 바로 나누고, 띄어쓰기만 있으면('우유 계란') 두 가지인지 물어봐요. '고양이 털'처럼 한 가지일 수도 있어서요.
+  const addCustom = () => {
+    const names = splitByComma(custom);
+    if (!names.length) return;
+    const words = names.flatMap((n) => (mayBeSeveral(n) ? n.split(/\s+/) : [n]));
+    if (words.length > names.length) setSplitAsk({ names, words });
+    else addAllergies(names);
   };
   const toggle = (a) =>
     setAllergy((prev) => (a === '없음' ? ['없음'] : prev.includes(a) ? prev.filter((x) => x !== a) : [...prev.filter((x) => x !== '없음'), a]));
@@ -157,7 +166,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
               <input
                 autoFocus
                 value={custom}
-                onChange={(e) => setCustom(e.target.value)}
+                onChange={(e) => { setCustom(e.target.value); setSplitAsk(null); }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addCustom(); }
                   if (e.key === 'Escape') closeCustom();
@@ -173,6 +182,21 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
               <button type="button" onClick={closeCustom} className="min-h-11 shrink-0 rounded-md border border-line bg-surface px-3.5 text-14 font-semibold hover:bg-paper">
                 취소
               </button>
+            </div>
+          )}
+          {adding && splitAsk && (
+            <div role="group" aria-label="알레르기 나누기" className="flex flex-col gap-3 rounded-lg border border-mark bg-mark-soft p-3.5">
+              <p role="status" className="text-14 font-semibold text-mark-ink">
+                ‘{splitAsk.words.join('’, ‘')}’ {splitAsk.words.length}가지인가요?
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => addAllergies(splitAsk.words)} className="min-h-11 flex-1 rounded-md border border-edge/50 bg-surface px-3 text-15 font-medium hover:border-edge/70">
+                  나누기
+                </button>
+                <button type="button" onClick={() => addAllergies(splitAsk.names)} className="min-h-11 flex-1 rounded-md border border-edge/50 bg-surface px-3 text-15 font-medium hover:border-edge/70">
+                  {splitAsk.names.length > 1 ? '나누지 않기' : '한 가지예요'}
+                </button>
+              </div>
             </div>
           )}
         </fieldset>
