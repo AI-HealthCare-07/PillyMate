@@ -5,6 +5,7 @@ import { addHomeMedication, deleteHomeMedication, endHomeMedication, fetchHomeMe
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { Field } from '../ui/Field.jsx';
+import { AllergyMedBadge } from './AllergyWarnings.jsx';
 
 const SEARCH_DELAY_MS = 300; // 손을 멈춘 뒤 한 번만 검색해요
 
@@ -114,7 +115,7 @@ function AddForm({ today, onSave, onCancel }) {
  * 홈: 처방전 없이 집에서 함께 쓰는 약(영양제·상비약·다른 병원 약)을 적어요.
  * 적은 약은 '함께 먹는 약 확인'에 들어가요. 바뀌면 onChange로 알려 확인 카드를 다시 불러요.
  */
-export function HomeMedications({ childId, today, onChange }) {
+export function HomeMedications({ childId, today, onChange, allergyCheck }) {
   const [items, setItems] = useState(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState(null); // 지우거나 그만 먹일 약
@@ -177,6 +178,7 @@ export function HomeMedications({ childId, today, onChange }) {
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="break-words text-15 font-semibold">{m.name}</span>
                 <span className="text-13 text-muted">{monthDay(m.started_on)}부터 사용 중</span>
+                <AllergyMedBadge check={allergyCheck} homeMedicationId={m.home_medication_id} />
               </span>
               <button
                 type="button"
