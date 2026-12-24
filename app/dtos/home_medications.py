@@ -36,14 +36,17 @@ class HomeMedicationCreateRequest(_HomeMedicationProduct):
 
 
 class HomeMedicationUpdateRequest(_HomeMedicationProduct):
-    """약을 다시 고르거나 그만 먹인 날을 바꾼다. ended_on이 null이면 다시 먹이는 중."""
+    """약을 다시 고르거나 사용 기간을 바꾼다. ended_on이 null이면 다시 먹이는 중."""
 
+    started_on: date | None = None
     ended_on: date | None = None
 
     @model_validator(mode="after")
     def _changes(self) -> "HomeMedicationUpdateRequest":
         if not self.model_fields_set:
             raise ValueError("바꿀 내용을 보내 주세요.")
+        if "started_on" in self.model_fields_set and self.started_on is None:
+            raise ValueError("사용하기 시작한 날을 보내 주세요.")
         if "item_seq" in self.model_fields_set and "name" not in self.model_fields_set:
             raise ValueError("약 이름을 함께 보내 주세요.")
         return self

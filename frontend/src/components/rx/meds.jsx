@@ -535,10 +535,10 @@ function DrugNameField({ cardId, value, picked, onType, onPick, onUnpick, onKpic
               <button
                 type="button"
                 onClick={() => onPick(d)}
-                className="flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left hover:bg-sunk"
+                className="flex min-h-11 w-full flex-col justify-center gap-0.5 px-3.5 py-2 text-left hover:bg-sunk"
               >
                 <span className="min-w-0 break-words text-15">{d.name}</span>
-                <span className="max-w-[40%] shrink-0 break-words text-right text-13 text-muted">{d.ingredient}</span>
+                <span className="line-clamp-2 break-words text-13 text-muted">{d.ingredient}</span>
               </button>
             </li>
           ))}
