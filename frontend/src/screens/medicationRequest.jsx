@@ -13,6 +13,7 @@ import { AppShell, Header } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
+import { careKind } from '../components/rx/careVerb.js';
 import {
   createMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, sharePathOf, stopMedicationRequestShare, shareTokenOf, shareUrlOf, submitSharedResult,
 } from '../api/medicationRequests.js';
@@ -699,7 +700,9 @@ function MedicationRequestForm({ go, onTab }) {
     const m = detailMed(dose);
     const medicationId = m?.medication_id ?? dose.medicationId ?? null;
     const f = prefill[String(dose.course.visitId).replace(/^rx/, '')]?.medications?.find((x) => x.medication_id === medicationId);
-    const route = { ORAL: '먹는 약', EXTERNAL: '바르는 약' }[m?.route];
+    // 외용·기타인데 바르는 약 이름이 아니면(주사약·흡입약 등) '바르는 약'이라고 하지 않아요 (서버 method_text와 같은 규칙)
+    const notApplied = m?.route === 'EXTERNAL' && m?.dosage_form === 'ETC' && careKind(m) !== 'apply';
+    const route = notApplied ? '먹지 않는 약' : { ORAL: '먹는 약', EXTERNAL: '바르는 약' }[m?.route];
     const method = [route, (m?.usage ?? '').trim()].filter(Boolean).join(' · ');
     return {
       medicationId,
