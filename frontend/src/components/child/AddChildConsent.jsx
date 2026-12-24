@@ -27,8 +27,8 @@ import { DialogActions } from '../ui/DialogActions.jsx';
 // 12/23: 처리 항목·보유 기간·함께 보는 사람·철회에 챗봇 대화 30일 저장 추가 (draft-2026-12i, #268)
 // 12/24: 집에서 쓰는 약을 먹이거나 쓴 시각을 처리 항목에 추가 (draft-2026-12i)
 // 12/24: 챗봇 대화(#268)와 집 약 먹인 시각(#269)을 합친 문구 (draft-2026-12j)
-// 12/25: 보유 기간·철회에 백업 보관(최대 5일) 추가 (draft-2026-12k)
-export const CONSENT_VERSION = 'draft-2026-12k';
+// 12/25: 보유 기간·철회에 백업 보관(최대 5일) 추가 (draft-2026-12l, 12k는 #278이 씀)
+export const CONSENT_VERSION = 'draft-2026-12l';
 
 // 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
 export const CHILD_AGE_LIMIT = 19;
