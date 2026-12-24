@@ -5,14 +5,23 @@ from fastapi import APIRouter, BackgroundTasks, Query, Response, status
 
 from app.dependencies.ownership import SharedChild
 from app.dependencies.security import CurrentGuardian
-from app.dtos.home_medication_doses import HomeMedicationDoseRequest, HomeMedicationDoseResponse
+from app.dtos.home_medication_doses import (
+    HomeMedicationDoseRequest,
+    HomeMedicationDoseResponse,
+    UncheckedHomeDosesResponse,
+)
 from app.dtos.home_medications import (
     HomeMedicationCreateRequest,
     HomeMedicationResponse,
     HomeMedicationTipsResponse,
     HomeMedicationUpdateRequest,
 )
-from app.services.home_medication_doses import delete_home_dose, list_home_doses, record_home_dose
+from app.services.home_medication_doses import (
+    delete_home_dose,
+    list_home_doses,
+    list_unchecked_home_doses,
+    record_home_dose,
+)
 from app.services.home_medications import (
     create_home_medication,
     delete_home_medication,
@@ -96,3 +105,11 @@ async def remove_home_dose(child: SharedChild, log_id: int) -> Response:
     """잘못 남긴 집 약 기록 지우기. 다른 아이의 기록은 404."""
     await delete_home_dose(child, log_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@home_medication_router.get("/children/{child_id}/unchecked-home-doses", response_model=UncheckedHomeDosesResponse)
+async def get_unchecked_home_doses(
+    child: SharedChild, medication_id: int | None = None, home_medication_id: int | None = None
+) -> UncheckedHomeDosesResponse:
+    """해열제를 기록하기 전에, 최근 24시간에 먹였지만 성분을 확인하지 못한 집 약 이름."""
+    return await list_unchecked_home_doses(child, medication_id, home_medication_id)

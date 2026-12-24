@@ -8,6 +8,7 @@
  * GET    /children/{id}/home-medication-doses?from&to: [{ log_id, home_medication_id, medication_name, taken_at, checked_by_label }]
  * POST   /children/{id}/home-medications/{hid}/doses: { check_limits, confirm_overlap? }
  * DELETE /children/{id}/home-medication-doses/{log_id}
+ * GET    /children/{id}/unchecked-home-doses?medication_id|home_medication_id: { names }
  */
 import { request } from './medicationAlarms.js';
 
@@ -49,6 +50,15 @@ export const fetchHomeMedicationDoses = (childId, { from, to } = {}) => {
   const query = new URLSearchParams(Object.entries({ from, to }).filter(([, v]) => v)).toString();
   return request(`${doses(childId)}${query ? `?${query}` : ''}`, { fallback: '집 약 기록을 불러오지 못했어요.' });
 };
+
+/** 해열제를 기록하기 전에 알릴, 성분을 확인하지 못한 집 약 이름 */
+export const fetchUncheckedHomeDoses = (childId, { medicationId, homeMedicationId }) =>
+  request(
+    `/children/${encodeURIComponent(childId)}/unchecked-home-doses?${new URLSearchParams(
+      homeMedicationId ? { home_medication_id: homeMedicationId } : { medication_id: medicationId },
+    )}`,
+    { fallback: '먹인 약을 확인하지 못했어요.' },
+  );
 
 export const recordHomeMedicationDose = (childId, id, { confirmOverlap } = {}) =>
   request(`${base(childId)}/${encodeURIComponent(id)}/doses`, {

@@ -14,3 +14,7 @@ class HomeMedicationDoseResponse(BaseModel):
     medication_name: str
     taken_at: datetime
     checked_by_label: str
+
+
+class UncheckedHomeDosesResponse(BaseModel):
+    names: list[str]

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Clock, Pill } from 'lucide-react';
+import { Check, ChevronDown, Clock, Info, Pill } from 'lucide-react';
 import { fetchPrescriptionDetail } from '../../api/prescriptionRecords.js';
 import { deleteAsNeededDose, fetchAsNeededDoses, recordAsNeededDose } from '../../api/asNeededDoses.js';
-import { deleteHomeMedicationDose, fetchHomeMedicationDoses, fetchHomeMedications, recordHomeMedicationDose } from '../../api/homeMedications.js';
+import { deleteHomeMedicationDose, fetchHomeMedicationDoses, fetchUncheckedHomeDoses, fetchHomeMedications, recordHomeMedicationDose } from '../../api/homeMedications.js';
 import { isTopical } from '../../api/prescriptionConfirm.js';
 import { medKey, shiftDays, toKey } from '../../state/records.jsx';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
@@ -68,8 +68,8 @@ function cautionOf(med, logs, today, now) {
   return '';
 }
 
-/** 알레르기 경고를 찾는 번호. 처방 약은 약 번호, 집 약은 집 약 번호예요. */
-const allergyIdOf = (med) => (med.home ? { homeMedicationId: med.home.home_medication_id } : { medicationId: med.medicationId });
+/** 서버에서 약을 가리키는 번호(알레르기 경고, 성분 안내). 처방 약은 약 번호, 집 약은 집 약 번호예요. */
+const serverIdOf = (med) => (med.home ? { homeMedicationId: med.home.home_medication_id } : { medicationId: med.medicationId });
 
 /**
  * 같은 이름의 약이 여러 처방에 있으면 처방 이름을 짧게(tag) 붙여 고를 수 있게 해요. 그래도 같으면 순서를 붙여요.
@@ -178,6 +178,8 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
   const [selectedKey, setSelectedKey] = useState('');
   const [logState, setLogState] = useState({ childId: null, rows: [] }); // 어제와 오늘 기록
   const [asking, setAsking] = useState(null); // { action: 'take' | 'undo', med?, log?, limit?: 서버 경고 }
+  const [unchecked, setUnchecked] = useState({ key: null, names: [] }); // 창에 알릴, 성분을 확인하지 못한 먹인 약
+  const uncheckedRequest = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [detailStale, setDetailStale] = useState(false); // 약을 마지막으로 받기에 실패했어요
@@ -334,7 +336,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
     .filter(Boolean)
     .join(' · ');
   const verb = VERB[selected.verb];
-  const selectedAllergy = allergyWarningOf(allergyCheck, allergyIdOf(selected));
+  const selectedAllergy = allergyWarningOf(allergyCheck, serverIdOf(selected));
 
   // 경고: 서버가 되물었으면 서버가 말한 것만(1분마다 바뀌는 화면 시각과 어긋날 수 있어요), 아니면 화면에 받아 둔 기록으로 알 수 있는 것.
   const askingCaution = asking?.action !== 'take' ? '' : asking.limit ? (asking.limit.message ?? '') : cautionOf(asking.med, logsOf(asking.med), today, now);
@@ -376,10 +378,16 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
   const ask = (next) => {
     setAsking(next);
     loadLogs(); // 창을 열 때 다른 보호자가 방금 남긴 기록을 받아요.
+    const requestId = ++uncheckedRequest.current;
+    setUnchecked({ key: null, names: [] });
+    // 안내 한 줄이라, 받지 못해도 기록은 막지 않아요.
+    fetchUncheckedHomeDoses(childId, serverIdOf(next.med))
+      .then(({ names }) => { if (uncheckedRequest.current === requestId) setUnchecked({ key: next.med.key, names }); })
+      .catch(() => {});
   };
 
   const askingVerb = VERB[asking?.med?.verb ?? 'take'];
-  const askingAllergy = asking?.action === 'take' ? allergyWarningOf(allergyCheck, allergyIdOf(asking.med)) : null;
+  const askingAllergy = asking?.action === 'take' ? allergyWarningOf(allergyCheck, serverIdOf(asking.med)) : null;
   // 서버 경고 '이부프로펜 알레르기: 같은 성분이…'는 앞을 제목으로, 뒤를 본문으로 나눠 보여요.
   const [allergyHead, ...allergyRest] = (askingAllergy?.reason ?? '').split(': ');
   const allergyTitle = allergyRest.length ? allergyHead : '알레르기를 확인해 주세요';
@@ -429,7 +437,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
         {((!selected.home && (rule || efficacyOf(selected))) || selectedAllergy) && (
           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-13 text-muted">
             {!selected.home && <EfficacyBadge med={selected} />}
-            <AllergyMedBadge check={allergyCheck} {...allergyIdOf(selected)} />
+            <AllergyMedBadge check={allergyCheck} {...serverIdOf(selected)} />
             {!selected.home && rule && <span>{rule}</span>}
           </p>
         )}
@@ -509,6 +517,12 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
           </DialogNotice>
         )}
         {overlaps.length > 0 && <OverlapWarning overlaps={overlaps} today={today} now={now} advice={advice} />}
+        {asking?.action === 'take' && unchecked.key === asking.med.key && unchecked.names.length > 0 && (
+          <p className="flex items-start gap-2 break-keep text-13 text-muted">
+            <Info size={15} aria-hidden className="mt-0.5 shrink-0" />
+            <span className="min-w-0 break-words">성분을 확인하지 못한 약({unchecked.names.join(', ')})도 먹였어요. 겹치는지 알 수 없어요.</span>
+          </p>
+        )}
         <DialogActions className="shrink-0">
           {asking?.action === 'undo' ? (
             <Button variant="danger" className="w-full" disabled={busy} onClick={confirm}>기록 취소하기</Button>

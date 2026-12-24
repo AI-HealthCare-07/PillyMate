@@ -250,6 +250,37 @@ class TestHomeMedicationDoseAPI(TestCase):
         await send("DELETE", f"{doses(child)}/{log_id}", headers=owner)
         assert await changed_areas(owner, child, before) == {"as_needed"}
 
+    async def test_unchecked_home_doses_for_antipyretics(self) -> None:
+        owner, child, _, mid, hid = await prepare("home-unchecked@example.com")
+        vitamin = await add(owner, child, "우리집비타민영양제", None)
+        cream = await add(owner, child, "우리집보습크림", None)
+        url = f"/children/{child}/unchecked-home-doses"
+
+        async def names(query: str) -> list[str]:
+            response = await send("GET", f"{url}?{query}", headers=owner)
+            assert response.status_code == 200, response.text
+            return response.json()["names"]
+
+        assert await names(f"home_medication_id={hid}") == []
+        for target in (vitamin, cream):
+            assert (await record(owner, child, target)).status_code == 201
+        # 바르는 약은 빼고, 처방 해열제와 집 해열제를 기록할 때 모두 알린다
+        assert await names(f"home_medication_id={hid}") == ["우리집비타민영양제"]
+        assert await names(f"medication_id={mid}") == ["우리집비타민영양제"]
+        # 해열 성분이 없는 약을 기록할 때는 알리지 않는다
+        assert await names(f"home_medication_id={vitamin}") == []
+        await HomeMedicationDoseLog.filter(home_medication_id=vitamin).update(
+            taken_at=datetime.now(tz=config.TIMEZONE) - timedelta(hours=25)
+        )
+        assert await names(f"medication_id={mid}") == []
+        for query in ("", f"medication_id={mid}&home_medication_id={hid}"):
+            assert (await send("GET", f"{url}?{query}", headers=owner)).status_code == 422
+        stranger = await login("home-unchecked-stranger@example.com")
+        assert (await send("GET", f"{url}?medication_id={mid}", headers=stranger)).status_code == 404
+        other = await make_ready_child(stranger)
+        other_url = f"/children/{other}/unchecked-home-doses?medication_id={mid}"
+        assert (await send("GET", other_url, headers=stranger)).status_code == 404
+
 
 class TestHomeDoseRace(TruncationTestCase):
     async def test_two_guardians_record_different_medicines_at_once(self) -> None:

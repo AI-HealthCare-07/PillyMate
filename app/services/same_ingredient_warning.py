@@ -70,6 +70,23 @@ async def _recent_matches(child_id: int, target: frozenset[str]) -> list[tuple[s
     return await run_in_threadpool(_matches, logs, target, names)
 
 
+async def unchecked_home_names(child_id: int) -> list[str]:
+    """최근 24시간에 먹인 집 약 중 허가 품목을 못 찾아 겹치는지 알 수 없는 약. 바르는 약은 빼고 최근 것부터."""
+    since = datetime.now(tz=config.TIMEZONE) - LOOKBACK
+    logs = (
+        await HomeMedicationDoseLog.filter(home_medication__child_id=child_id, taken_at__gte=since)
+        .order_by("-taken_at", "-id")
+        .prefetch_related("home_medication")
+    )
+    meds = [(log.home_medication.name, log.home_medication.item_seq) for log in logs]
+
+    def unknown() -> list[str]:
+        infos = [(name, home_ingredients(name, item_seq)) for name, item_seq in meds]
+        return list(dict.fromkeys(name for name, info in infos if not (info.ingredient_known or info.external)))
+
+    return await run_in_threadpool(unknown)
+
+
 async def check_warnings(
     child_id: int,
     target: frozenset[str],

@@ -116,6 +116,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 26 | GET | `/children/{child_id}/home-medication-doses` | 집 약 먹인 기록 조회 | 필요 | 홈 |
 | 26-1 | POST | `/children/{child_id}/home-medications/{home_medication_id}/doses` | 집 약 먹였다고 남기기 | 필요 | 홈 |
 | 26-2 | DELETE | `/children/{child_id}/home-medication-doses/{log_id}` | 잘못 남긴 집 약 기록 지우기 | 필요 | 홈 |
+| 26-3 | GET | `/children/{child_id}/unchecked-home-doses` | 성분을 확인하지 못한 먹인 집 약 | 필요 | 홈 |
 | 22 | GET | `/children/{child_id}/medication-interactions` | 지금 먹는 처방·집 약끼리 같은 성분·DUR 병용금기·효능군 중복 확인 | 필요 | 홈 |
 | 22-1 | GET | `/children/{child_id}/allergy-warnings` | 지금 쓰는 처방 약·집 약 중 아이 알레르기에 걸리는 약 확인 | 필요 | 홈 |
 | 23 | GET·POST | `/children/{child_id}/home-medications` | 집에서 함께 먹이는 약 목록·적기 | 필요 | 홈 |
@@ -1097,7 +1098,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 ```
 
 - `message`는 처방약의 하루 최대 횟수·간격 사유입니다. 사유가 함께 있으면 `last_log_id`·`last_taken_at`·`last_checked_by_label`도 주며, '그래도 기록하기'에는 두 확인 값을 함께 보냅니다.
-- 성분은 허가 품목으로 확인합니다. 바르는 약, 안약, 흡입약 등은 해열제로 보지 않고 좌약은 봅니다. 성분을 확인하지 못한 약의 겹침은 알리지 못합니다.
+- 성분은 허가 품목으로 확인합니다. 바르는 약, 안약, 흡입약 등은 해열제로 보지 않고 좌약은 봅니다. 성분을 확인하지 못한 약의 겹침은 알 수 없어, 확인창에 그 약 이름만 알려 줍니다(26-3번).
 - 정해진 때 처방약을 체크할 때(18번)는 이 확인을 하지 않습니다. 돌보미 링크에서는 집 약을 남기지 않습니다.
 
 ### 26. 집 약 먹인 기록 (12/24 추가)
@@ -1114,6 +1115,7 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 
 - `check_limits`의 기본값은 `true`입니다. `true`면 위 '같은 성분 경고'를 확인합니다. 집 약에는 횟수·간격 확인이 없습니다.
 - `DELETE /children/{child_id}/home-medication-doses/{log_id}`: 잘못 남긴 기록 지우기, `204`.
+- `GET /children/{child_id}/unchecked-home-doses?medication_id=` 또는 `?home_medication_id=` (26-3): 기록하려는 약 하나를 보냅니다. `200`은 `{ "names": ["콜대원키즈"] }`입니다. 최근 24시간에 먹인 집 약 중 허가 품목을 찾지 못한 약을 최근 것부터 이름만 줍니다. 바르는 약은 빼며, 기록하려는 약에 해열 성분이 없으면 빈 목록입니다. 둘 다 보내거나 둘 다 없으면 `422`, 이 아이의 약이 아니면 `404`입니다. 기록을 막지 않고 한 번 더 묻지도 않습니다.
 - 에러: `401`, `403`(`POST`만. 23번 적기와 같은 동의 조건), `404`(남의 아이, 이 아이의 약이나 기록이 아님), `409`(위 객체), `422` `"지금 쓰지 않는 약에는 남길 수 없어요."`(그만 쓴 약. 마지막 날이 오늘이면 남길 수 있습니다)
 
 ### 22. `GET /children/{child_id}/medication-interactions` 함께 먹는 약 확인 (12/21 추가)

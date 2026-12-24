@@ -7,16 +7,21 @@ from starlette.concurrency import run_in_threadpool
 from tortoise.transactions import in_transaction
 
 from app.core import config
-from app.dtos.home_medication_doses import HomeMedicationDoseRequest, HomeMedicationDoseResponse
+from app.dtos.home_medication_doses import (
+    HomeMedicationDoseRequest,
+    HomeMedicationDoseResponse,
+    UncheckedHomeDosesResponse,
+)
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.home_medication_dose_logs import HomeMedicationDoseLog
 from app.models.home_medications import HomeMedication
-from app.services.antipyretic_ingredients import home_ingredients
+from app.models.medications import Medication
+from app.services.antipyretic_ingredients import home_ingredients, prescription_families
 from app.services.child_consents import ensure_can_save_home_medication
 from app.services.dose_checkers import checker_label, checker_names
 from app.services.home_medications import home_medication_or_404, is_active
-from app.services.same_ingredient_warning import check_warnings
+from app.services.same_ingredient_warning import check_warnings, unchecked_home_names
 
 
 def _to_response(log: HomeMedicationDoseLog, med: HomeMedication, names: dict[int, str]) -> HomeMedicationDoseResponse:
@@ -43,6 +48,26 @@ async def list_home_doses(
     logs = await query.order_by("taken_at", "id").prefetch_related("home_medication")
     names = await checker_names(child.id, logs)
     return [_to_response(log, log.home_medication, names) for log in logs]
+
+
+async def list_unchecked_home_doses(
+    child: Child, medication_id: int | None, home_medication_id: int | None
+) -> UncheckedHomeDosesResponse:
+    """기록하려는 약에 해열 성분이 있으면, 겹치는지 알 수 없는 집 약의 이름을 알린다."""
+    if (medication_id is None) == (home_medication_id is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="medication_id와 home_medication_id 중 하나만 보내 주세요.",
+        )
+    if home_medication_id is not None:
+        home = await home_medication_or_404(child, home_medication_id)
+        families = (await run_in_threadpool(home_ingredients, home.name, home.item_seq)).families
+    else:
+        medication = await Medication.get_or_none(id=medication_id, prescription__child_id=child.id)
+        if medication is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="약을 찾을 수 없어요.")
+        families = await run_in_threadpool(prescription_families, medication)
+    return UncheckedHomeDosesResponse(names=await unchecked_home_names(child.id) if families else [])
 
 
 async def record_home_dose(
