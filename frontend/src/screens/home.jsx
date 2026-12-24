@@ -119,7 +119,9 @@ export function HomeScreen({ go, onTab }) {
           )}
 
           {/* 알레르기에 걸리는 약 — 먹이기 전에 보이도록 오늘 먹을 약보다 위에 둬요 */}
-          <AllergyWarningCard check={allergyCheck} />
+          <div className="contents xl:hidden">
+            <AllergyWarningCard check={allergyCheck} />
+          </div>
 
           {/* 오늘 먹을 약 — 화면의 핵심. 세이지 계열 */}
           {care ? (
@@ -218,7 +220,7 @@ export function HomeScreen({ go, onTab }) {
           )}
         </div>
 
-        {/* ── 데스크톱 오른쪽 단: 아이 정보 (색 사용 절제) ── */}
+        {/* ── 데스크톱 오른쪽 단: 아이 정보, 그 아래 알레르기 확인 (색 사용 절제) ── */}
         <aside className="hidden flex-col gap-4 xl:flex">
           <section aria-label="아이 정보" className="flex flex-col gap-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-lift">
             <div className="flex items-center gap-3.5 px-5 pb-4 pt-5">
@@ -233,6 +235,7 @@ export function HomeScreen({ go, onTab }) {
               <AllergyBadge allergy={child.allergy} block />
             </div>
           </section>
+          <AllergyWarningCard check={allergyCheck} />
         </aside>
       </div>
       {serverLoaded && (

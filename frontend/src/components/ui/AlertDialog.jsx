@@ -30,11 +30,11 @@ export function AlertDialog({ open, onClose, closeDisabled = false, title, descr
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-desc`}
-        className={`${DIALOG_PANEL} relative flex max-h-full w-full max-w-[480px] flex-col gap-5 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-6 shadow-raised ${closing ? 'animate-pop-out' : 'animate-pop-in'}`}
+        className={`${DIALOG_PANEL} relative flex max-h-full w-full max-w-[480px] flex-col gap-5 overflow-y-auto overscroll-contain rounded-2xl bg-surface p-6 shadow-raised ${closing ? 'animate-pop-out' : 'animate-pop-in'}`}
       >
         <div className="flex flex-col gap-1.5">
-          <h2 id={`${id}-title`} className="pr-9 text-20 font-bold">{shown.title}</h2>
-          <p id={`${id}-desc`} className="text-15 text-muted">{shown.description}</p>
+          <h2 id={`${id}-title`} className="break-keep text-pretty pr-9 text-20 font-bold">{shown.title}</h2>
+          <p id={`${id}-desc`} className="break-keep text-pretty text-15 text-muted">{shown.description}</p>
         </div>
         {shown.children}
         {/* 첫 버튼에 가던 포커스가 그대로이도록 DOM에서는 맨 뒤에 둬요. */}

@@ -12,6 +12,7 @@ import { AllergyMedBadge, allergyWarningOf } from './AllergyWarnings.jsx';
 import { efficacyOf } from '../../data/efficacy.js';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
 import { DialogActions } from '../ui/DialogActions.jsx';
+import { DialogNotice } from '../ui/DialogNotice.jsx';
 
 const firstNumber = (text) => Number(String(text ?? '').match(/\d+/)?.[0] ?? 0);
 
@@ -126,25 +127,22 @@ function overlapTime(log, today, now) {
 function OverlapWarning({ overlaps, today, now, advice }) {
   const families = [...new Set(overlaps.flatMap((log) => log.ingredients))];
   return (
-    <div role="alert" className="flex shrink-0 flex-col gap-2 break-words rounded-xl bg-med-terra-soft px-4 py-3 text-14 text-med-terra-ink">
-      <div>
-        <p className="font-bold">같은 성분을 먹인 기록이 있어요</p>
-        <p className="font-semibold">{families.join(', ')}</p>
-      </div>
-      <ul className="flex flex-col gap-2">
+    <DialogNotice role="alert" title="같은 성분을 먹인 기록이 있어요">
+      <p className="font-semibold">{families.join(', ')}</p>
+      <ul className="flex flex-col gap-2 rounded-lg bg-surface/70 px-3 py-2.5">
         {overlaps.slice(0, 3).map((log, index) => (
           <li key={`${log.source}-${index}`}>
             <div className="flex items-start gap-1.5 font-semibold">
               <SourceTag home={log.source === 'home'} />
               <span className="min-w-0">{log.name}</span>
             </div>
-            <p className="text-13">{overlapTime(log, today, now)}, {log.checked_by_label}</p>
+            <p className="text-13 text-muted">{overlapTime(log, today, now)}, {log.checked_by_label}</p>
           </li>
         ))}
       </ul>
       {overlaps.length > 3 && <p>외 {overlaps.length - 3}건</p>}
       <p>{advice}</p>
-    </div>
+    </DialogNotice>
   );
 }
 
@@ -382,6 +380,10 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
 
   const askingVerb = VERB[asking?.med?.verb ?? 'take'];
   const askingAllergy = asking?.action === 'take' ? allergyWarningOf(allergyCheck, allergyIdOf(asking.med)) : null;
+  // 서버 경고 '이부프로펜 알레르기: 같은 성분이…'는 앞을 제목으로, 뒤를 본문으로 나눠 보여요.
+  const [allergyHead, ...allergyRest] = (askingAllergy?.reason ?? '').split(': ');
+  const allergyTitle = allergyRest.length ? allergyHead : '알레르기를 확인해 주세요';
+  const allergyBody = `${allergyRest.length ? allergyRest.join(': ') : allergyHead}.`;
   const undoName = asking?.action === 'undo' ? (medOf(asking.log)?.label ?? asking.log.medication_name) : '';
   // 오늘이 아니면 날짜를 붙여요.
   const lastTaken = asking?.limit?.last_taken_at && `${dayOf(asking.limit.last_taken_at) === today ? '' : `${monthDay(asking.limit.last_taken_at)} `}${clock(asking.limit.last_taken_at)}`;
@@ -491,28 +493,28 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
         description={asking?.action === 'undo'
           ? `${clock(asking.log.taken_at)}에 ${undoName} 기록을 지워요.`
           // now는 1분마다 바뀌어서, 창에 함께 뜨는 방금 기록보다 이른 시각이 보일 수 있어 여기서 새로 읽어요.
-          : `지금 시각(${clock(new Date().toISOString())})으로 기록해요. 함께 돌보는 보호자에게도 보여요.`}
+          : <><span className="block">지금 시각({clock(new Date().toISOString())})으로 기록해요.</span><span className="block">함께 돌보는 보호자에게도 보여요.</span></>}
       >
         {askingAllergy && (
-          <p className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-semibold text-danger">
-            {askingAllergy.reason}. {asking.med.verb === 'use' ? '쓰기' : '먹이기'} 전에 의사나 약사에게 꼭 확인해 주세요.
-          </p>
+          <DialogNotice tone="danger" title={allergyTitle}>
+            <p>{allergyBody}<span className="block">{asking.med.verb === 'use' ? '쓰기' : '먹이기'} 전에 의사나 약사에게 꼭 확인해 주세요.</span></p>
+          </DialogNotice>
         )}
         {askingCaution && (
-          <div role="alert" className="flex flex-col gap-1 rounded-xl bg-med-terra-soft px-4 py-3 text-14 text-med-terra-ink">
+          <DialogNotice role="alert" title="한 번 더 확인해 주세요">
             <p>{askingCaution} {!overlaps.length && advice}</p>
             {lastTaken && (
               <p className="font-semibold">마지막 기록: {lastTaken}, {asking.limit.last_checked_by_label}</p>
             )}
-          </div>
+          </DialogNotice>
         )}
         {overlaps.length > 0 && <OverlapWarning overlaps={overlaps} today={today} now={now} advice={advice} />}
         <DialogActions className="shrink-0">
           {asking?.action === 'undo' ? (
             <Button variant="danger" className="w-full" disabled={busy} onClick={confirm}>기록 취소하기</Button>
           ) : (
-            <Button className="w-full gap-1.5" disabled={busy} onClick={confirm}>
-              {askingCaution || overlaps.length ? '그래도 기록하기' : <><Check size={18} aria-hidden />{askingVerb.done}</>}
+            <Button className="w-full" disabled={busy} onClick={confirm}>
+              {askingCaution || overlaps.length ? '그래도 기록하기' : askingVerb.done}
             </Button>
           )}
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setAsking(null)}>
