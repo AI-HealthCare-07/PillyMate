@@ -80,7 +80,7 @@ function DrugSearch({ name, picked, onChange, editing, disabled }) {
   );
 }
 
-function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onClose }) {
+function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onClose, onRemove }) {
   const [typed, setTyped] = useState(null);
   const [picked, setPicked] = useState(null);
   const [date, setDate] = useState(null);
@@ -117,6 +117,15 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
       {mode === 'detail' && warning && (
         <DialogNotice tone="danger" title="알레르기 주의">{warning.reason}</DialogNotice>
       )}
+      {mode === 'detail' && med.ingredient_known === false && (
+        <DialogNotice title="어떤 약인지 확인하지 못했어요">
+          <p>목록에서 다시 고르면 함께 쓰는 약과 알레르기를 확인할 수 있어요.</p>
+          <button type="button" disabled={saving} onClick={onPick} className="min-h-11 self-start text-14 font-semibold text-brand underline">
+            목록에서 다시 고르기
+          </button>
+        </DialogNotice>
+      )}
+      {mode === 'detail' && med.ended_on === today && <p className="text-14 text-muted">오늘까지 쓰는 약이에요.</p>}
       {mode !== 'detail' && (
         <DrugSearch
           name={name}
@@ -137,16 +146,16 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
           onChange={(e) => setDate(e.target.value)}
         />
       )}
-      {mode === 'detail' && med.ingredient_known === false && (
-        <button type="button" disabled={saving} onClick={onPick} className="min-h-11 self-start text-14 font-semibold text-brand underline">
-          목록에서 다시 고르기
-        </button>
-      )}
       {error && <p role="alert" className="text-14 text-danger">{error}</p>}
       <DialogActions>
         <Button disabled={saving || !canSave} onClick={save}>{saving ? '저장 중…' : '저장'}</Button>
         <Button variant="secondary" disabled={saving} onClick={onClose}>취소</Button>
       </DialogActions>
+      {mode === 'detail' && (
+        <button type="button" disabled={saving} onClick={onRemove} className="min-h-11 self-center rounded-md px-3 text-14 font-semibold text-danger underline">
+          그만 쓰기 또는 지우기
+        </button>
+      )}
     </div>
   );
 }
@@ -190,6 +199,8 @@ export function HomeMedicationDialog({ form, medications, today, allergyCheck, o
             warning={allergyWarningOf(allergyCheck, { homeMedicationId: form.id })}
             saving={saving}
             onPick={() => onPick(med)}
+            // 창 위에 창을 띄우지 않고, 이 창을 닫은 뒤 확인 창을 열어요.
+            onRemove={() => { onClose(); confirm(med); }}
             onSave={submit}
             onClose={onClose}
           />
