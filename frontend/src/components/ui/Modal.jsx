@@ -10,8 +10,9 @@ import { useLastOpen, usePresence } from './usePresence.js';
  * 그보다 좁으면 화면 아래에서 열려요.
  * 머리: 제목 18 Bold + 닫기 버튼. 본문은 길면 안쪽에서 스크롤돼요.
  * closeDisabled가 켜지면 Esc, 바깥 누르기, 닫기 버튼을 모두 막아요.
+ * keepOnBackdrop가 켜지면 바깥 누르기만 막아요.
  */
-export function Modal({ open, onClose, closeDisabled = false, compact = false, title, description, children, className = '' }) {
+export function Modal({ open, onClose, closeDisabled = false, keepOnBackdrop = false, compact = false, title, description, children, className = '' }) {
   const panelRef = useRef(null);
   const id = useId();
   const close = closeDisabled ? () => {} : onClose;
@@ -31,7 +32,7 @@ export function Modal({ open, onClose, closeDisabled = false, compact = false, t
 
   return (
     <div className={`fixed inset-0 z-50 flex items-end justify-center ${position} ${closing ? 'pointer-events-none' : ''}`} inert={closing ? '' : undefined}>
-      <div className={`absolute inset-0 bg-ink/50 ${closing ? 'animate-fade-out' : 'animate-fade-in'}`} onClick={close} aria-hidden />
+      <div className={`absolute inset-0 bg-ink/50 ${closing ? 'animate-fade-out' : 'animate-fade-in'}`} onClick={keepOnBackdrop ? undefined : close} aria-hidden />
       <div
         ref={panelRef}
         role="dialog"

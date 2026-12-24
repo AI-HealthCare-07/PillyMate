@@ -80,7 +80,7 @@ function DrugSearch({ name, picked, onChange, editing, disabled }) {
   );
 }
 
-function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onClose, onRemove }) {
+function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onClose, onRemove, onDirtyChange }) {
   const [typed, setTyped] = useState(null);
   const [picked, setPicked] = useState(null);
   const [date, setDate] = useState(null);
@@ -89,6 +89,11 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
   const startedOn = date ?? med?.started_on ?? today;
   const dateError = !startedOn ? '날짜를 골라 주세요.' : startedOn > today ? '오늘이나 그 전 날짜를 골라 주세요.' : '';
   const canSave = mode === 'pick' ? !!picked : !dateError;
+  const dirty = !!picked || name.trim() !== (med?.name ?? '').trim() || startedOn !== (med?.started_on ?? today);
+
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
 
   const save = async () => {
     if (mode === 'add' && !name.trim()) {
@@ -163,6 +168,8 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
 export function HomeMedicationDialog({ form, medications, today, allergyCheck, onPick, onClose }) {
   const { items, failed, removing, hasDoses, busy, confirm, end, remove, save } = medications;
   const [savingId, setSavingId] = useState(null);
+  // 적었거나 고친 내용이 있으면 바깥을 눌러도 닫지 않아요. 휴대폰에서 키보드를 내리려다 내용을 잃기 쉬워요.
+  const [dirty, setDirty] = useState(false);
   const med = items?.find((m) => m.home_medication_id === form?.id);
   const missing = form?.id != null && items !== null && !failed && !med;
   const saving = !!form && savingId === form.openId;
@@ -188,6 +195,7 @@ export function HomeMedicationDialog({ form, medications, today, allergyCheck, o
         open={!!form && !missing}
         title={form?.mode === 'add' ? '쓰는 약 더하기' : form?.mode === 'pick' ? '목록에서 다시 고르기' : med?.name}
         closeDisabled={saving}
+        keepOnBackdrop={dirty}
         onClose={onClose}
       >
         {form && (form.mode === 'add' || med) ? (
@@ -203,6 +211,7 @@ export function HomeMedicationDialog({ form, medications, today, allergyCheck, o
             onRemove={() => { onClose(); confirm(med); }}
             onSave={submit}
             onClose={onClose}
+            onDirtyChange={setDirty}
           />
         ) : (
           <p role="status" className="p-5 text-14 text-muted">
