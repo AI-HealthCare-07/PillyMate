@@ -226,3 +226,67 @@ def test_urgent_note_comes_before_other_child_reply():
 )
 def test_adjective_is_not_a_name(text, expected):
     assert named_child(text, Kid("김시우", None), [Kid("김시원", None)], []) == expected
+
+
+# ---- #267 두 번째 리뷰
+SISTER = Kid("김나은", date(2024, 1, 1))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "열난 지 둘째날인데 아직 38도예요",
+        "열난 지 둘째 날인데 약 먹여요?",
+        "약 먹인 지 첫째 주에는 괜찮았어요",
+        "첫째로 약은 언제 먹여요?",
+        "큰 딸기 먹여도 돼요?",
+        "작은 아이스크림 먹여도 돼요?",
+    ],
+)
+def test_order_words_that_are_not_a_child(text):
+    assert named_child(text, OLD, [], [YOUNG]) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "expected"),
+    [
+        ("거의 다 나은 것 같은데 항생제 끊어도 돼요?", "김나은", "maybe_other"),
+        ("재우면 돼요?", "김재우", "maybe_other"),
+        ("약국에서 지은 약 언제까지 먹여요?", "김지은", "maybe_other"),
+        ("나은이 약 몇 mL 먹여요?", "김나은", "other"),
+        ("재우한테 먹여도 돼요?", "김재우", "other"),
+        ("둘째 약은요?", "김나은", "other"),
+        ("둘째 주사는 언제 맞아요?", "김나은", "other"),
+    ],
+)
+def test_word_like_names(text, name, expected):
+    kid = Kid(name, SISTER.birth_date)
+    assert named_child(text, OLD, [kid], [kid]) == expected
+
+
+def test_second_day_question_is_answered():
+    child = {
+        "age_text": "7살",
+        "months_today": 95,
+        "named_child": named_child("열난 지 둘째날인데 물 먹여요?", OLD, [], [YOUNG]),
+    }
+    llm = lambda *_: {"answer": "물을 자주 먹여 주세요.", "category": "home_care"}  # noqa: E731
+    assert (
+        "물을 자주" in answer_chat(GUIDE, RX, "열난 지 둘째날인데 물 먹여요?", None, llm, current_child=child)["reply"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("note", "signs"), [(URINE_NOTE, ["low_urine"]), (STOOL_NOTE, []), (YOUNG_INFANT_FEVER_REPLY, ["infant_fever"])]
+)
+def test_reassurance_after_the_note_is_replaced(note, signs):
+    """안내한 뒤 이어진 질문에 LLM이 "괜찮아요"라고 하면 그 답은 버리고 안내를 다시 보인다."""
+    history = [ChatTurn(role="user", text="걱정돼요"), ChatTurn(role="assistant", text=f"물을 주세요.\n\n{note}")]
+    res = ask("그럼 좀 더 지켜볼까요?", "네, 괜찮아요. 지켜봐도 돼요.", history=history, danger_signs=signs)
+    assert res["reply"] == note and res["needs_professional"]
+
+
+def test_storage_answer_after_the_note_is_kept():
+    history = [ChatTurn(role="user", text="변에 피가"), ChatTurn(role="assistant", text=STOOL_NOTE)]
+    res = ask("약은 실온에 둬도 돼요?", "네, 실온에 둬도 괜찮아요.", "medication_use", history=history)
+    assert "실온에 둬도 괜찮아요" in res["reply"] and STOOL_NOTE not in res["reply"]

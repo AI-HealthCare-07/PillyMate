@@ -41,7 +41,7 @@ from app.services.chat.crisis import (
 )
 from app.services.chat.poison import mentions_poison, poison_level
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
-from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, sign_notes
+from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, repeated_notes, sign_notes
 from app.services.chat.visit import visit_note, with_visit_notes
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
@@ -897,7 +897,9 @@ def _with_signs(out: LLMChatOutput, last_bot: str, crisis_note: str) -> tuple[st
     if "self_harm" in signs and "109" not in last_bot:
         crisis_note = CRISIS_NOTE
     category = "emergency" if {"ate_hazard", "overdose"} & set(signs) else out.category
-    return category, sign_notes(signs, last_bot), crisis_note
+    # "괜찮아요"라고 한 답은 버리므로(_with_quotes), 바로 앞에서 한 안내라도 빼지 않고 다시 쓴다 (#267 리뷰)
+    again = repeated_notes(signs, last_bot, category) if _REASSURANCE.search(out.answer) else []
+    return category, again or sign_notes(signs, last_bot), crisis_note
 
 
 def _other_child_urgent(level: str, overdose: bool, poison: bool, category: str, has_note: bool, last_bot: str) -> str:
@@ -1036,7 +1038,7 @@ def answer_chat(
     result: dict[str, Any] = {
         "reply": reply,
         "category": category,
-        "needs_professional": category in NEEDS_PROFESSIONAL or bool(signs),
+        "needs_professional": category in NEEDS_PROFESSIONAL or bool(signs or notes),
     }
     if sources:  # 원문을 인용했을 때만 (ChatResponse 기본값은 빈 목록)
         result["sources"] = sources

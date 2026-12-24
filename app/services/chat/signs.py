@@ -28,6 +28,20 @@ OTHER_CHILD_REPLY = (
 )
 
 
+def repeated_notes(signs: list[DangerSign], last_bot: str, category: str) -> list[str]:
+    """LLM이 "괜찮아요"라고 답했을 때 그 답 대신 다시 보일 안내. 이번에 고른 신호의 안내를 모두 쓴다.
+    이번에는 신호를 안 골랐어도 바로 앞에서 안내한 뒤 "지켜봐도 돼요?"처럼 상태를 이어 물었으면 그 안내를 다시 보인다."""
+    if notes := sign_notes(signs, ""):
+        return notes
+    if category in (
+        "home_care",
+        "diagnosis",
+        "side_effect",
+    ):  # "약은 실온에 둬도 괜찮아요"(medication_use)는 그대로 둔다
+        return [note for note in SIGN_NOTES.values() if note in last_bot]
+    return []
+
+
 def sign_notes(signs: list[DangerSign], last_bot: str) -> list[str]:
     """LLM이 고른 신호의 안내. 바로 앞 답에서 이미 했으면 뺀다 (아기 열만 짧게 다시 말한다)."""
     notes = []
@@ -47,19 +61,26 @@ BASIS_NOTE = "지금 고른 아이의 처방 기준으로 알려 드려요."
 # 이름이지만 보통 낱말로도 쓰는 말. "하루 세 번"의 '하루'를 아이 이름으로 단정하지 않는다
 _WORD_NAMES = frozenset(
     "가람 가루 가온 가을 겨울 나무 노을 다온 다정 단비 두리 라온 마음 바다 바람 별 보리 보람 봄 빛나 사랑 새벽 소리 "
-    "소망 슬기 아라 아름 여름 우리 우유 유리 이슬 초롱 하나 하늘 하루 햇살 희망".split()
+    "소망 슬기 아라 아름 여름 우리 우유 유리 이슬 초롱 하나 하늘 하루 햇살 희망 "
+    # "거의 다 나은", "재우면", "약국에서 지은", "일주일 지나", "보라색", "고운 가루" (#267 리뷰)
+    "고운 나은 다해 보라 소아 유아 이안 이유 재우 조이 지나 지은".split()
 )
+# 보통 낱말인 이름도 이렇게 쓰면 아이다 ("나은이는", "재우한테")
+_PERSON = r"(?:이?(?:한테|에게)|이(?:는|가|랑)(?![가-힣])|이\s*(?:약|처방))"
 # 이름 뒤에 '하다'가 붙으면 이름이 아니다 ("시원한 물", "다정하게"). "하윤한테", "하윤하고"는 이름이다 (#267 리뷰)
 _NOT_VERB = r"(?!한(?!테)|하(?!고)|해(?!열)|했|할|합|함|히)"
 _CONTAGION = re.compile(r"옮|전염|격리|같이\s*놀")  # "하윤이한테 옮나요?"는 지금 아이의 돌보기 질문이다
+# "열난 지 둘째날", "첫째 주에", "첫째로"는 순서를 말하는 것이지 아이가 아니다 (#267 리뷰)
+_NOT_COUNT = r"(?!\s*(?:날|줄|번)|\s*주(?:[\s,.에는]|$)|로(?:\s|는|,))"
+_BIG = r"(?:애(?!벌레)|아이(?!스)|딸(?!기|꾹)|아들)"  # "큰 딸기", "작은 아이스크림"은 아이가 아니다
 _ORDER = re.compile(
-    r"(?<![가-힣])(?:우리\s*)?(?:(?P<first>첫째|맏이|큰\s*(?:애|아이|딸|아들))|(?P<second>둘째)|(?P<third>셋째)"
-    r"|(?P<last>막내|작은\s*(?:애|아이|딸|아들)))"
+    rf"(?<![가-힣])(?:우리\s*)?(?:(?P<first>첫째{_NOT_COUNT}|맏이|큰\s*{_BIG})|(?P<second>둘째{_NOT_COUNT})"
+    rf"|(?P<third>셋째{_NOT_COUNT})|(?P<last>막내|작은\s*{_BIG}))"
 )
 _SIBLING = re.compile(
-    r"(?<![가-힣])(?:첫째|둘째|셋째|막내|큰\s*애|큰\s*아이|작은\s*애|형|오빠|누나|언니|동생)(?!제|태|편)"
+    rf"(?<![가-힣])(?:(?:첫째|둘째|셋째){_NOT_COUNT}|막내|(?:큰|작은)\s*{_BIG}|(?:형|오빠|누나|언니|동생)(?!제|태|편|광))"
 )
-_OWN = re.compile(r"(?<![가-힣])(?:우리|저희|이)\s*(?:아이|애|아기|애기)(?![들가-힣]*들)")
+_OWN = re.compile(r"(?<![가-힣])(?:우리|저희|이)\s*(?:아이(?!스)|애|아기|애기)(?![들가-힣]*들)")
 _SHARE = re.compile(r"(?:먹여|먹어|써|발라|줘)도|나눠|같이\s*(?:먹|써|쓰)")  # "우리 아이 약을 동생한테 먹여도 돼요?"
 
 
@@ -105,7 +126,8 @@ def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) ->
     found = said({w for k in others for w in words(k.name)} - words(mine.name))
     if found:
         # "시원하고 달달한"일 수도, "시원하고 같이"(시원이와)일 수도 있다
-        unsure = found <= _WORD_NAMES or all(re.search(rf"{re.escape(w)}하고", text) for w in found)
+        word = found <= _WORD_NAMES and not any(re.search(rf"(?<![가-힣]){w}{_PERSON}", text) for w in found)
+        unsure = word or all(re.search(rf"{re.escape(w)}하고", text) for w in found)
         return "maybe_other" if this or unsure or _CONTAGION.search(text) else "other"
     if this:
         return "this"
