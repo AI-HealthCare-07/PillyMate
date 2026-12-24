@@ -60,6 +60,9 @@ _QUERIES: dict[str, tuple[str, ...]] = {
         " FROM medication_as_needed_log n JOIN medication m ON m.medication_id = n.medication_id "
         + _PRESCRIPTION_JOIN
         + " GROUP BY p.child_id",
+        "SELECT h.child_id, COUNT(*), MAX(d.home_dose_log_id)"
+        " FROM home_medication_dose_log d JOIN home_medication h ON h.home_medication_id = d.home_medication_id"
+        " WHERE h.child_id IN ({ids}) GROUP BY h.child_id",
         _CAREGIVERS,
     ),
     "home_meds": (
