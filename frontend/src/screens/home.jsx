@@ -407,6 +407,19 @@ function CardMedRows({ doses, allergyCheck }) {
   );
 }
 
+const cancellable = (doses) => doses.filter((d) => d.given && d.canCancel);
+
+function CancelSlotButton({ g, toggleSlot, saving }) {
+  const targets = cancellable(g.doses);
+  if (!targets.length) return null;
+  return (
+    <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: targets, done: true })}
+      className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">
+      {targets.length === g.doses.length ? '전체 체크 취소' : '취소 가능한 체크만 취소'}
+    </button>
+  );
+}
+
 /** 약 박스 — 처방 1건이면 약 줄만, 여러 건이면 처방마다 작은 제목과 작은 체크 */
 function CardMedBox({ g, toggleSlot, saving, allergyCheck }) {
   const courses = byCourse(g.doses);
@@ -424,12 +437,13 @@ function CardMedBox({ g, toggleSlot, saving, allergyCheck }) {
             <span className="min-w-0 flex-1 break-words text-12 font-semibold text-muted">
               {courseName(c.course)}
             </span>
+            {(!c.done || cancellable(c.doses).length > 0) ? (
             <button
               type="button"
-              aria-label={`${courseName(c.course)} 처방 ${c.done ? '체크 취소' : careVerb(c.doses).done}`}
+              aria-label={`${courseName(c.course)} 처방 ${c.done ? (cancellable(c.doses).length === c.doses.length ? '체크 취소' : '취소 가능한 체크만 취소') : careVerb(c.doses).done}`}
               disabled={saving}
               aria-pressed={c.done}
-              onClick={() => toggleSlot({ doses: c.done ? c.doses : c.doses.filter((d) => !d.given), done: c.done })}
+              onClick={() => toggleSlot({ doses: c.done ? cancellable(c.doses) : c.doses.filter((d) => !d.given), done: c.done })}
               className="-m-2.5 flex size-11 shrink-0 items-center justify-center rounded-full"
             >
               <span className={`flex size-6 items-center justify-center rounded-full border-2 ${
@@ -437,6 +451,11 @@ function CardMedBox({ g, toggleSlot, saving, allergyCheck }) {
                 {c.done && <Check size={14} strokeWidth={3} aria-hidden />}
               </span>
             </button>
+            ) : (
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ok text-on-brand" aria-label="완료">
+                <Check size={14} strokeWidth={3} aria-hidden />
+              </span>
+            )}
           </div>
           <CardMedRows doses={c.doses} allergyCheck={allergyCheck} />
         </div>
@@ -467,8 +486,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             <h3 className="text-20 font-bold">{g.slot} 약 다 {verb.done}</h3>
           </div>
           <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} allergyCheck={allergyCheck} />
-          <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: g.doses, done: true })}
-            className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">전체 체크 취소</button>
+          <CancelSlotButton g={g} toggleSlot={toggleSlot} saving={saving} />
         </>
       ) : (
         <>
@@ -489,6 +507,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             <Check size={18} strokeWidth={3} aria-hidden />
             {!now && !late ? `미리 ${multi ? '다 ' : ''}${verb.done}` : `${multi ? '다 ' : ''}${verb.done}`}
           </button>
+          <CancelSlotButton g={g} toggleSlot={toggleSlot} saving={saving} />
         </>
       )}
     </article>

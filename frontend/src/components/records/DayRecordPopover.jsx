@@ -86,7 +86,7 @@ export function DayRecordPopover({
 
   const isPast = date < today;
   const isToday = date === today;
-  const canEdit = isPast && doses.length > 0;
+  const canEdit = isPast && doses.some((d) => !d.given || d.canCancel);
 
   // 고칠 약이 없어지면 읽기 모드로 돌려놔요.
   useEffect(() => {
@@ -126,13 +126,11 @@ export function DayRecordPopover({
   // 처방이 많거나 화면이 낮으면 목록 자리가 모자라서 띠도 목록과 함께 스크롤해요.
   const pinBands = bands.length <= 4 && maxHeight >= 360;
 
-  const handleToggle = async (groupKey, group) => {
+  const handleToggle = async (groupKey, targetDoses, cancel) => {
     if (busyKey) return;
     setBusyKey(groupKey);
     try {
-      // 안 먹인 약만 먹임 처리해 이미 체크한 약의 시각·보호자 기록을 유지해요(홈과 같은 방식).
-      const targetDoses = group.done ? group.doses : group.doses.filter((d) => !d.given);
-      await onToggleSlot({ doses: targetDoses, done: group.done });
+      await onToggleSlot({ doses: targetDoses, done: cancel });
     } finally {
       setBusyKey(null);
     }
@@ -142,16 +140,27 @@ export function DayRecordPopover({
     const groupKey = `${slot}|${group.course.id}`;
     const labelPrefix = dayMulti ? `${slot} ${headings.get(group.course.id)}` : slot;
     const busy = busyKey === groupKey;
+    const toGive = group.doses.filter((d) => !d.given);
+    const toCancel = group.doses.filter((d) => d.given && d.canCancel);
+    const actions = [
+      { doses: toGive, cancel: false, label: `${careVerb(group.doses).done}로 바꾸기` },
+      { doses: toCancel, cancel: true, label: toCancel.length === group.doses.length ? '체크 취소' : '취소 가능한 체크만 취소' },
+    ].filter((action) => action.doses.length > 0);
     return (
-      <button
-        type="button"
-        disabled={Boolean(busyKey)}
-        onClick={() => handleToggle(groupKey, group)}
-        aria-label={`${labelPrefix} ${group.done ? '체크 취소' : `${careVerb(group.doses).done}로 바꾸기`}`}
-        className="relative -my-1 inline-flex h-9 min-w-11 shrink-0 items-center justify-center rounded-pill border border-line bg-surface px-3 text-13 font-semibold text-brand transition-colors before:absolute before:-inset-y-[5px] before:inset-x-0 before:content-[''] hover:bg-brand-soft disabled:opacity-50"
-      >
-        {busy ? '저장 중…' : group.done ? '체크 취소' : `${careVerb(group.doses).done}로 바꾸기`}
-      </button>
+      <div className="flex flex-wrap justify-end gap-2">
+        {actions.map((action) => (
+          <button
+            key={String(action.cancel)}
+            type="button"
+            disabled={Boolean(busyKey)}
+            onClick={() => handleToggle(groupKey, action.doses, action.cancel)}
+            aria-label={`${labelPrefix} ${action.label}`}
+            className="relative -my-1 inline-flex h-9 min-w-11 shrink-0 items-center justify-center rounded-pill border border-line bg-surface px-3 text-13 font-semibold text-brand transition-colors before:absolute before:-inset-y-[5px] before:inset-x-0 before:content-[''] hover:bg-brand-soft disabled:opacity-50"
+          >
+            {busy ? '저장 중…' : action.label}
+          </button>
+        ))}
+      </div>
     );
   };
 

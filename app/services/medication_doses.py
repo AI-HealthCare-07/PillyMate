@@ -17,7 +17,7 @@ from app.models.children import Child
 from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
-from app.services.dose_checkers import checker_label, checker_names
+from app.services.dose_checkers import can_change_record, checker_label, checker_names, ensure_can_change_record
 from app.services.medication_alarms import ALARM_STATUSES, course_start, scheduled_slots
 
 NOT_CONFIRMED_MESSAGE = "처방을 먼저 확정해 주세요."
@@ -32,7 +32,9 @@ def _unprocessable(message: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=message)
 
 
-def _to_response(log: MedicationDoseLog, medication: Medication, names: dict[int, str]) -> DoseLogResponse:
+def _to_response(
+    log: MedicationDoseLog, medication: Medication, names: dict[int, str], guardian_id: int | None, owner_id: int | None
+) -> DoseLogResponse:
     return DoseLogResponse(
         prescription_id=medication.prescription_id,  # type: ignore[attr-defined]
         medication_id=medication.id,
@@ -42,10 +44,13 @@ def _to_response(log: MedicationDoseLog, medication: Medication, names: dict[int
         is_taken=log.is_taken,
         checked_at=log.checked_at if log.is_taken else None,
         checked_by_label=checker_label(log, names) if log.is_taken else None,
+        can_cancel=log.is_taken and can_change_record(log, guardian_id, owner_id),
     )
 
 
-async def list_child_doses(child: Child, date_from: date | None, date_to: date | None) -> list[DoseLogResponse]:
+async def list_child_doses(
+    child: Child, date_from: date | None, date_to: date | None, guardian_id: int
+) -> list[DoseLogResponse]:
     """아이의 복약 체크 기록. 날짜 범위를 주면 그 안(양 끝 포함)만, 날짜·먹는 때 순서."""
     query = MedicationDoseLog.filter(medication__prescription__child_id=child.id)
     if date_from:
@@ -54,7 +59,7 @@ async def list_child_doses(child: Child, date_from: date | None, date_to: date |
         query = query.filter(dose_date__lte=date_to)
     logs = await query.order_by("dose_date", "id").prefetch_related("medication")
     names = await checker_names(child.id, logs)
-    return [_to_response(log, log.medication, names) for log in logs]
+    return [_to_response(log, log.medication, names, guardian_id, child.guardian_id) for log in logs]
 
 
 def _validate_item(medication: Medication | None, slot: str, dose_date: date, start: date) -> Medication:
@@ -75,6 +80,7 @@ async def _upsert(
     is_taken: bool,
     *,
     guardian_id: int | None = None,
+    owner_id: int | None = None,
     share_id: int | None = None,
     actor_label: str | None = None,
 ) -> MedicationDoseLog:
@@ -85,6 +91,10 @@ async def _upsert(
         dose_date=dose_date,
         slot=slot,
     ).first()
+
+    # 같은 약 행을 잠근 트랜잭션 안에서 현재 작성자를 확인한다.
+    if log is not None and log.is_taken and not is_taken and guardian_id is not None:
+        ensure_can_change_record(log, guardian_id, owner_id)
 
     if log is not None and log.is_taken == is_taken:
         return log
@@ -130,6 +140,7 @@ async def save_doses(
         (_validate_item(medications.get(item.medication_id), item.slot, data.dose_date, start), item)
         for item in data.items
     ]
+    owner_id = (await Child.get(id=prescription.child_id)).guardian_id if guardian_id is not None else None
     for attempt in range(2):
         try:
             async with in_transaction():
@@ -147,6 +158,7 @@ async def save_doses(
                             item.slot,
                             item.is_taken,
                             guardian_id=guardian_id,
+                            owner_id=owner_id,
                             share_id=share_id,
                             actor_label=actor_label,
                         ),
@@ -160,5 +172,5 @@ async def save_doses(
                 raise
             continue
         names = await checker_names(prescription.child_id, [log for log, _ in saved])  # type: ignore[attr-defined]
-        return [_to_response(log, medication, names) for log, medication in saved]
+        return [_to_response(log, medication, names, guardian_id, owner_id) for log, medication in saved]
     return []

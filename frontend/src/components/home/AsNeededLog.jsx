@@ -348,6 +348,12 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
   const confirm = async () => {
     if (!asking || busy) return;
     const { action, med, log } = asking;
+    if (action === 'undo' && !logs.some((row) => row.source === log.source && row.log_id === log.log_id && row.can_delete === true)) {
+      setAsking(null);
+      setError('이 기록을 더 이상 취소할 수 없어요.');
+      await loadLogs();
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -369,6 +375,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
       } else {
         setAsking(null);
         setError(e.message);
+        if (e.status === 403 || e.status === 404) await loadLogs();
       }
     } finally {
       setBusy(false);
@@ -477,6 +484,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
                     </span>
                     {log.checked_by_label && <span className="order-3 min-w-0 break-words text-muted">· {log.checked_by_label}</span>}
                   </span>
+                  {log.can_delete === true && (
                   <button
                     type="button"
                     disabled={busy}
@@ -485,6 +493,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
                   >
                     취소
                   </button>
+                  )}
                 </li>
               ))}
             </ul>

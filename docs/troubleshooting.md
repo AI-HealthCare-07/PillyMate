@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 517건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 518건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -254,6 +254,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [시우 처방을 보고 있는데 "하윤이 처방 맞아?"라고 물으면 맞다고 하고, 둘째·형을 물어도 이 아이 처방으로 답함](troubleshooting/chatbot/2026-12-24_%EC%8B%9C%EC%9A%B0_%EC%B2%98%EB%B0%A9%EC%9D%84_%EB%B3%B4%EA%B3%A0_%EC%9E%88%EB%8A%94%EB%8D%B0_%ED%95%98%EC%9C%A4%EC%9D%B4_%EC%B2%98%EB%B0%A9_%EB%A7%9E%EC%95%84_%EB%9D%BC%EA%B3%A0_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EB%A7%9E%EB%8B%A4%EA%B3%A0_%ED%95%98%EA%B3%A0_%EB%91%98%EC%A7%B8_%ED%98%95_PR267_kangkiwi.md)
 
 ## 7. 화면·데이터 흐름
+
+- [부보호자가 다른 보호자의 복약 기록을 취소할 수 있음](troubleshooting/frontend/2026-12-24_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%9E%91%EC%84%B1%EC%9E%90_%EA%B6%8C%ED%95%9C_soooni1229-art.md)
 
 - [같은 날 같은 병원에서 받은 처방이 기록에서 사라지고, 같은 약 체크가 함께 바뀜](troubleshooting/frontend/2026-11-30_%EA%B0%99%EC%9D%80_%EB%82%A0_%EA%B0%99%EC%9D%80_%EB%B3%91%EC%9B%90%EC%97%90%EC%84%9C_%EB%B0%9B%EC%9D%80_%EC%B2%98%EB%B0%A9%EC%9D%B4_%EA%B8%B0%EB%A1%9D%EC%97%90%EC%84%9C_%EC%82%AC%EB%9D%BC%EC%A7%80%EA%B3%A0_%EA%B0%99%EC%9D%80_%EC%95%BD_%EC%B2%B4%ED%81%AC%EA%B0%80_%ED%95%A8%EA%BB%98_PR49_thgPwls98.md)
 - [홈 '오늘 먹을 약'에 아침이 여러 번 나옴](troubleshooting/frontend/2026-11-25_%ED%99%88_%EC%98%A4%EB%8A%98_%EB%A8%B9%EC%9D%84_%EC%95%BD_%EC%97%90_%EC%95%84%EC%B9%A8%EC%9D%B4_%EC%97%AC%EB%9F%AC_%EB%B2%88_%EB%82%98%EC%98%B4_PR30_thgPwls98.md)

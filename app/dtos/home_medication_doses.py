@@ -14,6 +14,7 @@ class HomeMedicationDoseResponse(BaseModel):
     medication_name: str
     taken_at: datetime
     checked_by_label: str
+    can_delete: bool = False
 
 
 class UncheckedHomeDosesResponse(BaseModel):

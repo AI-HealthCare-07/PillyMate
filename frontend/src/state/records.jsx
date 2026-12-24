@@ -594,7 +594,7 @@ export function RecordsProvider({ children }) {
       // 저장이 막힌 브라우저 — 이번 화면 동안만 유지돼요.
     }
   }, [state.alarmSince]);
-  const { refreshChildren } = useSelectedChild();
+  const { childList, refreshChildren } = useSelectedChild();
   const server = useServerPrescriptionRecords();
   // 복약 체크를 누른 순서 — latest: 약별 마지막 누름 번호, queues: 처방·날짜별로 앞 저장이 끝나기를 기다리는 줄
   const doseClicks = useRef({ count: 0, latest: new Map(), queues: new Map() });
@@ -649,6 +649,8 @@ export function RecordsProvider({ children }) {
      * - 응답을 못 받았으면 저장됐는지 모르니 서버 기록을 다시 읽어 확인하고, 결과에 맞는 문구를 보여 줘요.
      */
     const setGiven = async (doses, given) => {
+      if (!given && doses.some((d) => !d.canCancel)) return false;
+      if (!doses.length) return false;
       const click = (doseClicks.current.count += 1);
       for (const d of doses) doseClicks.current.latest.set(d.key, click);
       setState((prev) => ({ ...prev, doses: { ...prev.doses, ...Object.fromEntries(doses.map((d) => [d.key, given])) } }));
@@ -681,7 +683,7 @@ export function RecordsProvider({ children }) {
         } catch (error) {
           // 4xx는 서버가 거절한 것이라 저장되지 않았어요. 그 밖(응답 없음·5xx)은 저장됐을 수도 있어서 확인해요.
           const refused = !items || (error.status >= 400 && error.status < 500);
-          const rows = refused ? null : await fetchChildDoses(g.doses[0].course.childId).catch(() => null);
+          const rows = !items || (refused && error.status !== 403) ? null : await fetchChildDoses(g.doses[0].course.childId).catch(() => null);
           const saved = rows?.filter((row) => row.prescription_id === g.prescriptionId) ?? [];
           const done = Boolean(rows) && items.every((item) => saved.some((row) =>
             row.medication_id === item.medication_id && row.slot === item.slot && row.dose_date === g.date && row.is_taken === given));
@@ -692,6 +694,8 @@ export function RecordsProvider({ children }) {
             // 공유가 해제됐거나 지워진 처방이에요. 다시 눌러도 저장되지 않으니 화면에서 빼요.
             refreshChildren();
             showNotice('이 아이의 복약 기록을 더 이상 바꿀 수 없어요. 아이 목록을 다시 불러왔어요.');
+          } else if (error.status === 403 && current) {
+            showNotice(error.message || '본인이 남긴 복약 기록만 취소할 수 있어요.');
           } else if (!done && current) {
             showNotice(refused || rows
               ? '복약 체크를 저장하지 못했어요. 다시 눌러 주세요.'
@@ -796,7 +800,13 @@ export function RecordsProvider({ children }) {
         scheduledOn(allCourses, childId, date).map((d) => ({ ...d, given: isGiven(d.key),
           recorded: isRecorded(d.key),
           checkedAt: server.doses[d.key]?.checked_at ?? null,
-          checkedByLabel: server.doses[d.key]?.checked_by_label ?? null })),
+          checkedByLabel: server.doses[d.key]?.checked_by_label ?? null,
+          canCancel: isGiven(d.key) && (
+            server.doses[d.key]?.can_cancel === true ||
+            // 주보호자의 빠른 연속 체크·취소와 로컬 기록은 기존 저장 큐를 유지해요.
+            (!prescriptionIdOf(d.course.visitId) && state.doses[d.key] === true) ||
+            (state.doses[d.key] === true && childList.some((c) => c.id === d.course.childId && c.role === 'OWNER'))
+          ) })),
       /** dose는 dosesOn이 돌려준 항목 */
       toggleDose: (dose) => setGiven([dose], !dose.given),
       /** group은 groupBySlot 결과 하나 — 다 먹였으면 모두 되돌리고, 아니면 모두 먹인 것으로 */
@@ -930,7 +940,7 @@ export function RecordsProvider({ children }) {
         server.reload();
       },
     };
-  }, [state, server, showNotice, refreshChildren]);
+  }, [state, server, showNotice, refreshChildren, childList]);
 
   return (
     <RecordsContext.Provider value={value}>
