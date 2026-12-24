@@ -30,6 +30,7 @@ from decimal import Decimal
 from tortoise.expressions import Q
 
 from app.core import config
+from app.models.child_shares import ChildCaregiver
 from app.models.medication_alarms import MedicationAlarm
 from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription
@@ -52,8 +53,8 @@ class TickResult:
     synced: int = 0  # 알림 행을 새로 만든 처방 수
     age14_notified: int = 0  # 만 14세가 되어 본인 동의를 알린 아이 수 (10분마다 확인)
     sent: int = 0  # 보낸 묶음 수 (처방 × 시각)
-    skipped_no_subscription: int = 0
-    failed: int = 0
+    skipped_no_subscription: int = 0  # 구독 없는 보호자 수
+    failed: int = 0  # 실패한 보호자 또는 발송 준비에 실패한 묶음 수
     messages: list[str] = field(default_factory=list)
 
 
@@ -201,6 +202,26 @@ async def message_for(alarms: list[MedicationAlarm]) -> str:
     return f"💊 {child} {when}약 {care_verb(meds)} 시간이에요 ({listed})"
 
 
+async def _send_to_recipients(recipients, body, tag, prescription_id, result):
+    any_sent = False
+    for guardian in recipients:
+        try:
+            sent = await push.send_to_guardian(guardian, TITLE, body, tag=tag)
+        except Exception:  # noqa: BLE001 — 한 보호자가 실패해도 나머지에게 발송
+            logger.exception("복약 알림 발송 실패 prescription_id=%s", prescription_id)
+            result.failed += 1
+            continue
+        if sent.sent:
+            any_sent = True
+        elif not (sent.expired or sent.failed):
+            result.skipped_no_subscription += 1
+        else:
+            result.failed += 1
+    if any_sent:
+        result.sent += 1
+        result.messages.append(body)
+
+
 async def run_once(now: datetime | None = None, sync: bool | None = None) -> TickResult:
     """매분 한 번. 알림 행이 없는 처방은 만들고(sync: 기본은 10분마다), 보낼 알림을 묶어서 보낸다."""
     now = now or now_kst()
@@ -220,18 +241,15 @@ async def run_once(now: datetime | None = None, sync: bool | None = None) -> Tic
         try:
             body = await message_for(alarms)
             prescription = await Prescription.get(id=prescription_id).prefetch_related("child__guardian")
-            sent = await push.send_to_guardian(
-                prescription.child.guardian, TITLE, body, tag=alarm_tag(prescription_id, notify)
-            )
+            links = await ChildCaregiver.filter(child_id=prescription.child_id).prefetch_related("guardian")
+            owner = prescription.child.guardian
+            recipients = {owner.id: owner}
+            recipients.update({link.guardian.id: link.guardian for link in links})
         except Exception:  # noqa: BLE001 — VAPID 설정 없음·메시지 만들기·보호자 조회·발송 중 오류
             logger.exception("복약 알림을 보내지 못했어요 prescription_id=%s", prescription_id)
             result.failed += 1
             continue
-        if sent.sent:
-            result.sent += 1
-            result.messages.append(body)
-        elif not (sent.expired or sent.failed):
-            result.skipped_no_subscription += 1  # 알림 받기를 안 켠 보호자
-        else:
-            result.failed += 1
+        await _send_to_recipients(
+            recipients.values(), body, alarm_tag(prescription_id, notify), prescription_id, result
+        )
     return result

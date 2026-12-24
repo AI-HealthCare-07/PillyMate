@@ -61,7 +61,7 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
  * 복약 알림 줄 — 켜짐·꺼짐, 설정된 시간, 시간 바꾸기, 켜고 끄기.
  * 기록의 가이드 카드와 /guide 맨 위 카드가 같이 써요. 끈 뒤에도 정해 둔 시간은 그대로 남아요.
  */
-export function AlarmBar({ on, onChange, times, onEditTimes, label }) {
+export function AlarmBar({ on, onChange, times, onEditTimes, label, canEdit = true }) {
   return (
     <div className="flex items-center gap-2.5 border-t border-line bg-paper/60 py-1.5 pl-4 pr-3 lg:pl-6 lg:pr-5">
       {on ? (
@@ -70,20 +70,25 @@ export function AlarmBar({ on, onChange, times, onEditTimes, label }) {
         <BellOff size={17} strokeWidth={1.75} className="shrink-0 text-faint" aria-hidden />
       )}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span aria-hidden className={`text-14 ${on ? 'font-medium text-ink' : 'text-muted'}`}>
+        <span className={`text-14 ${on ? 'font-medium text-ink' : 'text-muted'}`}>
           {on ? '복약 알림 켜짐' : '복약 알림 꺼짐'}
         </span>
-        {on && <span className="text-12 tabular-nums text-muted">{times.join(' · ')}</span>}
+        <span className="text-12 tabular-nums text-muted">{times.join(' · ')}</span>
       </span>
-      <button
-        type="button"
-        onClick={onEditTimes}
-        aria-label={`${label} 알림 시간 설정`}
-        className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2.5 text-13 font-semibold text-brand hover:bg-brand-soft"
-      >
-        <Clock size={14} strokeWidth={2} aria-hidden />시간
-      </button>
-      <Switch checked={on} onChange={onChange} aria-label={`${label} 복약 알림`} />
+      {canEdit && (
+        <>
+          <button
+            type="button"
+            onClick={onEditTimes}
+            aria-label={`${label} 알림 시간 설정`}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2.5 text-13 font-semibold text-brand hover:bg-brand-soft"
+          >
+            <Clock size={14} strokeWidth={2} aria-hidden />시간
+          </button>
+          <Switch checked={on} onChange={onChange} aria-label={`${label} 복약 알림`} />
+        </>
+      )}
+      {!canEdit && <span className="text-12 text-muted">주보호자만 변경 가능</span>}
     </div>
   );
 }

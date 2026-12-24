@@ -17,6 +17,7 @@ function AlarmRow({ child, course, heading }) {
   const slots = alarmSlots(schedule);
   const on = isAlarmOn(visitId);
   const label = `${child.name} · ${heading}`;
+  const canEdit = child.role === 'OWNER';
   const future = start > todayKey() ? dateParts(start) : null;
 
   return (
@@ -30,17 +31,22 @@ function AlarmRow({ child, course, heading }) {
             {slots.map((slot) => hhmm(alarmTimeOf(visitId, slot))).join(' · ')}
           </p>
         </div>
-        <button
-          type="button"
-          aria-label={`${label} 알림 시간 설정`}
-          onClick={() => setEditing(true)}
-          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2 text-14 font-semibold text-brand hover:bg-brand-soft"
-        >
-          <Clock size={16} aria-hidden />시간
-        </button>
-        <Switch checked={on} onChange={(next) => setAlarm(visitId, next)} aria-label={`${label} 복약 알림`} />
+        {canEdit && (
+          <>
+            <button
+              type="button"
+              aria-label={`${label} 알림 시간 설정`}
+              onClick={() => setEditing(true)}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2 text-14 font-semibold text-brand hover:bg-brand-soft"
+            >
+              <Clock size={16} aria-hidden />시간
+            </button>
+            <Switch checked={on} onChange={(next) => setAlarm(visitId, next)} aria-label={`${label} 복약 알림`} />
+          </>
+        )}
+        {!canEdit && <span className="text-12 text-muted">주보호자만 변경 가능</span>}
       </div>
-      <AlarmTimeModal open={editing} onClose={() => setEditing(false)} visitId={visitId} slots={slots} title={label} />
+      {canEdit && <AlarmTimeModal open={editing} onClose={() => setEditing(false)} visitId={visitId} slots={slots} title={label} />}
     </div>
   );
 }
@@ -51,7 +57,7 @@ function AlarmList() {
   if (status === 'error' || (status !== 'ready' && !childList.length)) {
     return <Panel><ChildListStatus /></Panel>;
   }
-  if (records.serverError) {
+  if (records.serverAlarmError) {
     return (
       <Panel className="flex flex-col items-start gap-2 p-4">
         <p role="alert" className="text-15 text-danger">복약 알림을 불러오지 못했어요.</p>
@@ -82,7 +88,7 @@ export function MyAlarmsScreen({ back, onTab }) {
   return (
     <AppShell tab="my" onTab={onTab} scroll="document" header={<Header title="복약 알림" onBack={() => back('my')} />}>
       <Body>
-        <p className="text-14 text-muted">이 휴대폰에서 알림을 받으려면 MY의 ‘알림 받기’도 켜 주세요.</p>
+        <p className="text-14 text-muted">이 기기에서 알림을 받으려면 MY의 ‘알림 받기’도 켜 주세요. 처방별 알림 시각과 켜짐 설정은 주보호자만 바꿀 수 있어요.</p>
         <AlarmList />
       </Body>
     </AppShell>

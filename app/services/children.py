@@ -16,6 +16,7 @@ from app.core.validators.guardian_validators import international_age
 from app.dtos.child_consents import ChildConsentState
 from app.dtos.children import ChildCreateRequest, ChildResponse, ChildUpdateRequest
 from app.models.child_consents import ChildConsent
+from app.models.child_shares import ChildCaregiver
 from app.models.children import Child
 from app.models.guardians import Guardian
 from app.models.prescriptions import Prescription
@@ -97,6 +98,12 @@ async def create_child(guardian: Guardian, data: ChildCreateRequest) -> Child:
     validate_new_child(data)
     async with in_transaction():
         await _ensure_not_duplicate(guardian.id, data.name, data.birth_date)
+        # 아이를 공유받기만 한 계정은 등록할 수 없다. 내 자녀도 있는 보호자와 신규 가입자는 허용한다.
+        if (
+            not await Child.filter(guardian_id=guardian.id).exists()
+            and await ChildCaregiver.filter(guardian_id=guardian.id).exists()
+        ):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="부보호자는 아이를 추가할 수 없어요.")
         child = await Child.create(
             guardian=guardian,
             name=data.name.strip(),
