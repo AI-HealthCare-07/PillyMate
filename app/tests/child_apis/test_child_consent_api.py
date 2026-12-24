@@ -284,6 +284,43 @@ class TestGuardianEmailCodeAPI(TestCase):
             failed = await post(f"/children/{child_id}/guardian-code", headers=headers)
         assert failed.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
 
+    async def test_mail_failure_keeps_previous_code(self) -> None:
+        headers = await login("keepcode@example.com")
+        send = AsyncMock()
+        with patch("app.services.child_consents.send_mail", send):
+            child_id = await register(headers)
+        previous = mailed_code(send)
+        await allow_resend(child_id)
+        with patch("app.services.child_consents.send_mail", AsyncMock(side_effect=OSError("smtp down"))):
+            failed = await post(f"/children/{child_id}/guardian-code", headers=headers)
+        assert failed.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+        # 새 메일이 나가지 않았으니 전에 받은 번호를 그대로 쓸 수 있다
+        path = f"/children/{child_id}/guardian-code/confirm"
+        confirmed = await post(path, json={"code": previous}, headers=headers)
+        assert confirmed.status_code == status.HTTP_200_OK
+        assert confirmed.json()["guardian_confirmed"] is True
+
+    async def test_mail_failure_then_immediate_retry(self) -> None:
+        headers = await login("retrycode@example.com")
+        # 등록 직후 백그라운드 발송이 실패해도 번호 줄이 남지 않는다
+        with patch("app.services.child_consents.send_mail", AsyncMock(side_effect=OSError("smtp down"))):
+            child_id = await register(headers)
+        assert await GuardianConfirmCode.filter(child_id=child_id).count() == 0
+
+        # SMTP 설정이 없는 운영 환경도 같다
+        with patch.object(config, "SMTP_HOST", ""), patch.object(config, "ENV", Env.PROD):
+            failed = await post(f"/children/{child_id}/guardian-code", headers=headers)
+        assert failed.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+        send = AsyncMock()
+        with patch("app.services.child_consents.send_mail", send):
+            retried = await post(f"/children/{child_id}/guardian-code", headers=headers)
+        assert retried.status_code == status.HTTP_200_OK  # 1분을 기다리지 않는다
+        path = f"/children/{child_id}/guardian-code/confirm"
+        confirmed = await post(path, json={"code": mailed_code(send)}, headers=headers)
+        assert confirmed.status_code == status.HTTP_200_OK
+
     async def test_child_registered_before_consent_records_is_not_blocked(self) -> None:
         headers = await login("legacymail@example.com")
         with patch("app.services.child_consents.send_mail", AsyncMock()):

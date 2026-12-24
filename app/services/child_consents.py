@@ -435,7 +435,10 @@ async def _ensure_confirm_required(child: Child) -> None:
 
 
 async def send_guardian_code(child: Child) -> GuardianCodeSentResponse:
-    """주보호자 가입 이메일로 6자리 인증번호를 보낸다. 새로 보내면 예전 번호는 바로 무효가 된다. 1분에 한 번."""
+    """주보호자 가입 이메일로 6자리 인증번호를 보낸다. 1분에 한 번.
+
+    예전 번호는 새 메일이 나간 뒤에 무효로 한다. 메일이 실패하면 방금 만든 줄을 지워서, 예전 번호를 계속 쓰고 바로 다시 받을 수 있다.
+    """
     await _ensure_confirm_required(child)
     current = now()
     latest = await GuardianConfirmCode.filter(child_id=child.id).order_by("-id").first()
@@ -444,28 +447,29 @@ async def send_guardian_code(child: Child) -> GuardianCodeSentResponse:
     guardian = await Guardian.get(id=child.guardian_id)  # type: ignore[attr-defined]
     code = new_code()
     salt = new_salt()
-    async with in_transaction():
-        await GuardianConfirmCode.filter(child_id=child.id, used_at__isnull=True, expires_at__gt=current).update(
-            expires_at=current
-        )
-        row = await GuardianConfirmCode.create(
-            child_id=child.id,
-            salt=salt,
-            code_hash=code_hash(salt, code),
-            expires_at=current + timedelta(minutes=config.GUARDIAN_CODE_EXPIRE_MINUTES),
-        )
+    row = await GuardianConfirmCode.create(
+        child_id=child.id,
+        salt=salt,
+        code_hash=code_hash(salt, code),
+        expires_at=current + timedelta(minutes=config.GUARDIAN_CODE_EXPIRE_MINUTES),
+    )
     subject = GUARDIAN_MAIL_SUBJECT.format(code=code, child=child.name)
     try:
         await send_mail(guardian.email, subject, _guardian_mail_text(guardian, child, code))
     except MailNotConfiguredError:
         if config.ENV != Env.LOCAL:
             logger.error("SMTP 설정이 없어 법정대리인 인증번호를 보내지 못했어요 child_id=%s", child.id)
+            await row.delete()
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MAIL_FAILED_MESSAGE) from None
         # 로컬 개발: 메일 대신 번호를 로그에 남겨 입력해 볼 수 있게 한다
         logger.warning("SMTP 설정이 없어 메일 대신 로그로 남겨요 (로컬 전용) child_id=%s 인증번호=%s", child.id, code)
     except Exception as error:  # noqa: BLE001 — SMTP 오류는 종류가 많다. 다시 받기로 회복한다
         logger.warning("법정대리인 인증번호 메일 발송 실패 child_id=%s: %s", child.id, type(error).__name__)
+        await row.delete()
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MAIL_FAILED_MESSAGE) from None
+    await GuardianConfirmCode.filter(
+        child_id=child.id, used_at__isnull=True, id__lt=row.id, expires_at__gt=current
+    ).update(expires_at=current)
     return GuardianCodeSentResponse(sent_to=mask_email(guardian.email), expires_at=row.expires_at)
 
 
