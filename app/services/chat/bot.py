@@ -41,7 +41,7 @@ from app.services.chat.crisis import (
 )
 from app.services.chat.poison import mentions_poison, poison_level
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
-from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, repeated_notes, sign_notes
+from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, drops_reassurance, repeated_notes, sign_notes
 from app.services.chat.visit import visit_note, with_visit_notes
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
@@ -891,14 +891,14 @@ def _llm_failed_notes(level: str, overdose: bool, crisis: bool, poison: bool = F
     return [*notes, CRISIS_NOTE] if crisis else notes
 
 
-def _with_signs(out: LLMChatOutput, last_bot: str, crisis_note: str) -> tuple[str, list[str], str]:
+def _with_signs(out: LLMChatOutput, last_bot: str, crisis_note: str, question: str) -> tuple[str, list[str], str]:
     """LLM이 고른 위험 신호를 더한 (질문 종류, 붙일 진료 안내, 109 안내). 위험한 것·과다복용은 응급으로 본다."""
     signs = out.danger_signs
     if "self_harm" in signs and "109" not in last_bot:
         crisis_note = CRISIS_NOTE
     category = "emergency" if {"ate_hazard", "overdose"} & set(signs) else out.category
-    # "괜찮아요"라고 한 답은 버리므로(_with_quotes), 바로 앞에서 한 안내라도 빼지 않고 다시 쓴다 (#267 리뷰)
-    again = repeated_notes(signs, last_bot, category) if _REASSURANCE.search(out.answer) else []
+    # "괜찮아요"라고 답했으면 바로 앞에서 한 안내라도 빼지 않고 다시 쓴다 (#267 리뷰)
+    again = repeated_notes(signs, last_bot, category, question) if _REASSURANCE.search(out.answer) else []
     return category, again or sign_notes(signs, last_bot), crisis_note
 
 
@@ -929,8 +929,8 @@ def _with_attempt_reminder(reply: str, recent_user: list[str]) -> str:
 def _with_quotes(
     out: LLMChatOutput, reply: str, notes: list[str], question: str, shown: list[Passage]
 ) -> tuple[str, list[dict[str, str]]]:
-    """(원문 인용을 붙인 답, 출처). 진료 신호를 골라 놓고 "괜찮아요"라고 한 답은 버리고 진료 안내만 남긴다."""
-    if notes and _REASSURANCE.search(reply):
+    """(원문 인용을 붙인 답, 출처). 진료 신호가 있는데 "괜찮아요"라고 한 답은 버리고 진료 안내만 남긴다."""
+    if notes and _REASSURANCE.search(reply) and drops_reassurance(out.danger_signs, question):
         return "", []
     quote, sources = quotes_text(pick_quote_ids(out.quote_ids, reply, question, shown), shown)
     return _with_line(reply, quote), sources
@@ -1006,7 +1006,7 @@ def answer_chat(
     signs = out.danger_signs
     # 정규식이 못 잡은 신호를 LLM이 골랐으면 같은 안내를 붙인다
     poison, overdose = poison or "ate_hazard" in signs, overdose or "overdose" in signs
-    category, notes, crisis_note = _with_signs(out, last_bot, crisis_note)
+    category, notes, crisis_note = _with_signs(out, last_bot, crisis_note, question)
     # 다른 아이 이름이 분명하면 LLM이 놓쳐도 이 아이 처방으로 답하지 않는다
     named = (current_child or {}).get("named_child")
     other = out.other_child or named == "other"

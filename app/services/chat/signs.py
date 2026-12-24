@@ -28,16 +28,27 @@ OTHER_CHILD_REPLY = (
 )
 
 
-def repeated_notes(signs: list[DangerSign], last_bot: str, category: str) -> list[str]:
-    """LLM이 "괜찮아요"라고 답했을 때 그 답 대신 다시 보일 안내. 이번에 고른 신호의 안내를 모두 쓴다.
-    이번에는 신호를 안 골랐어도 바로 앞에서 안내한 뒤 "지켜봐도 돼요?"처럼 상태를 이어 물었으면 그 안내를 다시 보인다."""
+# 안내한 뒤 "그럼 지켜볼까요?", "내일 병원 가도 돼요?"처럼 진료를 미뤄도 되는지 이어 묻는 말
+_WAITING = re.compile(
+    r"지켜\s*(?:봐|보|볼)|기다려|두고\s*(?:봐|보|볼)|병원.{0,6}안\s*가"
+    # "내일 어린이집 가도 돼요?"는 아니다
+    r"|(?:내일|나중|주말|월요일)[^.?!\n]{0,8}(?:병원|진료|소아과|응급실)|(?:내일|나중|주말|월요일)에?\s*가도"
+)
+
+
+def drops_reassurance(signs: list[DangerSign], question: str) -> bool:
+    """ "괜찮아요"라는 답을 버리고 안내만 남길지. 이번 질문에 진료 신호가 있거나, 안내한 뒤 미뤄도 되는지 물었을 때만이다.
+    "목욕시켜도 돼요?"처럼 다른 것을 물었으면 답은 두고 안내를 뒤에 붙인다 (#267 리뷰)."""
+    return any(sign in SIGN_NOTES for sign in signs) or bool(_WAITING.search(question))
+
+
+def repeated_notes(signs: list[DangerSign], last_bot: str, category: str, question: str) -> list[str]:
+    """LLM이 "괜찮아요"라고 답했을 때 다시 보일 안내. 이번에 고른 신호의 안내를 모두 쓴다.
+    이번에는 신호를 안 골랐어도 바로 앞에서 안내했고 상태나 돌보기를 이어 물었으면 그 안내를 다시 보인다."""
     if notes := sign_notes(signs, ""):
         return notes
-    if category in (
-        "home_care",
-        "diagnosis",
-        "side_effect",
-    ):  # "약은 실온에 둬도 괜찮아요"(medication_use)는 그대로 둔다
+    # 보관·먹이는 법(medication_use) 답에는 붙이지 않는다
+    if category in ("home_care", "diagnosis", "side_effect") or _WAITING.search(question):
         return [note for note in SIGN_NOTES.values() if note in last_bot]
     return []
 

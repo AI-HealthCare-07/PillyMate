@@ -327,3 +327,34 @@ def test_no_dose_for_the_second_child(question):
     llm = lambda *_: {"answer": "1회 5mL씩 하루 3번이에요.", "category": "medication_use"}  # noqa: E731
     child = {"age_text": "7살", "named_child": named_child(question, OLD, [MID], [MID])}
     assert answer_chat(GUIDE, RX, question, None, llm, current_child=child)["reply"] == OTHER_CHILD_REPLY
+
+
+# ---- #267 네 번째 리뷰: 안내한 뒤 다른 것을 물으면 답을 지우지 않는다
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        ("목욕시켜도 돼요?", "열이 없고 잘 놀면 짧게 목욕해도 괜찮아요."),
+        ("오늘 어린이집 보내도 괜찮을까요?", "평소처럼 놀면 괜찮아요."),
+        ("요구르트 먹여도 돼요?", "조금씩 먹이는 건 괜찮아요."),
+        ("내일 어린이집 가도 돼요?", "잘 놀면 괜찮아요."),
+    ],
+)
+@pytest.mark.parametrize("note", [STOOL_NOTE, URINE_NOTE])
+def test_other_question_after_the_note_keeps_the_answer(question, answer, note):
+    history = [ChatTurn(role="user", text="걱정돼요"), ChatTurn(role="assistant", text=note)]
+    res = ask(question, answer, history=history)
+    assert res["reply"] == f"{answer}\n\n{note}" and res["needs_professional"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["그럼 지켜봐도 돼요?", "내일 병원 가도 돼요?", "내일 가도 돼요?", "병원 안 가도 돼요?", "좀 더 두고 볼까요?"],
+)
+@pytest.mark.parametrize("category", ["home_care", "medication_use"])
+def test_asking_to_wait_after_the_note(question, category):
+    history = [ChatTurn(role="user", text="변이 까매요"), ChatTurn(role="assistant", text=STOOL_NOTE)]
+    assert ask(question, "네, 괜찮아요.", category, history=history)["reply"] == STOOL_NOTE
+
+
+def test_asking_to_wait_without_the_note_is_answered():
+    assert ask("콧물은 지켜봐도 돼요?", "네, 괜찮아요.")["reply"] == "네, 괜찮아요."
