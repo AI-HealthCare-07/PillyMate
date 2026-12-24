@@ -137,9 +137,9 @@ export function ChildMenu({ onNavigate, wide }) {
                       className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${on ? 'bg-brand-soft' : 'hover:bg-paper'}`}
                     >
                       <Avatar name={c.name} gender={c.gender} size={34} />
-                      <span className="flex flex-1 flex-col">
+                      <span className="flex min-w-0 flex-1 flex-col">
                         <span className="flex items-center gap-1">
-                          <span className={`text-15 font-semibold ${on ? 'text-brand' : ''}`}>{c.name}</span>
+                          <span className={`truncate text-15 font-semibold ${on ? 'text-brand' : ''}`} title={c.name}>{c.name}</span>
                           <GenderMark gender={c.gender} size={13} />
                         </span>
                         <span className="text-13 text-muted">{c.age}, {c.weight}</span>
