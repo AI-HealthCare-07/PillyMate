@@ -2,8 +2,9 @@ from fastapi import APIRouter, BackgroundTasks, Response, status
 
 from app.dependencies.ownership import MyChild
 from app.dependencies.security import CurrentGuardian
-from app.dtos.children import ChildCreateRequest, ChildResponse, ChildUpdateRequest
+from app.dtos.children import ChildCreateRequest, ChildResponse, ChildUpdateRequest, ChildVersions
 from app.services.child_consents import send_guardian_code_quietly
+from app.services.child_data_versions import child_data_versions
 from app.services.children import (
     child_response,
     create_child,
@@ -34,6 +35,12 @@ async def register_child(
 async def get_my_children(guardian: CurrentGuardian) -> list[ChildResponse]:
     """4. 내 자녀 목록 — 내가 등록한 아이(OWNER) 다음에 공유받은 아이(CAREGIVER). 없으면 []."""
     return [to_child_response(child, guardian) for child in await list_children(guardian)]
+
+
+@child_router.get("/versions", response_model=dict[str, ChildVersions], status_code=status.HTTP_200_OK)
+async def get_child_versions(guardian: CurrentGuardian) -> dict[str, dict[str, str]]:
+    """내 아이와 공유받은 아이의 영역별 버전 토큰. 화면이 5초마다 물어 달라진 영역만 다시 받는다. 아이가 없으면 {}."""
+    return await child_data_versions(guardian)
 
 
 @child_router.patch(

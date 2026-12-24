@@ -24,7 +24,7 @@ export const TABS = [
  */
 export function NavBar({ onNavigate }) {
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur lg:border-b-0">
+    <header data-app-header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur lg:border-b-0">
       <div className="relative flex h-14 items-center gap-3 pl-5 pr-3 lg:h-16 lg:px-10 xl:px-14">
         <button type="button" onClick={() => onNavigate?.('home')} aria-label="PillyMate 홈으로" className="flex min-h-11 shrink-0 items-center rounded-md lg:hidden">
           <Logo size={24} />

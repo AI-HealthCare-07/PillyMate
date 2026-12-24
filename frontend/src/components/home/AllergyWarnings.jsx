@@ -2,27 +2,33 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import { fetchAllergyWarnings } from '../../api/allergyWarnings.js';
 import { medKey } from '../../state/records.jsx';
+import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
 
 /**
  * 지금 쓰는 약의 알레르기 확인. 판정은 서버가 가이드와 같은 규칙으로 해요(화면에서 짐작하지 않아요).
  * 약 목록은 이 결과를 기다리지 않고 먼저 보여요. childId가 null이면(알레르기 없음·불러오는 중) 묻지 않아요.
  */
 export function useAllergyWarnings(childId, refreshKey) {
-  const [state, setState] = useState({ result: null, failed: false });
+  const [state, setState] = useState({ childId: null, result: null, failed: false });
   const [tries, setTries] = useState(0);
+  const mine = state.childId === childId ? state : { result: null, failed: false };
+  const autoRetry = useRetryWhileFailed(mine.failed);
 
   useEffect(() => {
     let cancelled = false;
-    setState({ result: null, failed: false });
     if (!childId) return undefined;
+    // 같은 아이를 다시 확인하는 동안에는 보이던 결과를 그대로 둬요. 비우면 다른 보호자가 바꿀 때마다 경고가 깜빡여요.
     fetchAllergyWarnings(childId)
-      .then((result) => { if (!cancelled) setState({ result, failed: false }); })
-      .catch(() => { if (!cancelled) setState({ result: null, failed: true }); });
+      .then((result) => { if (!cancelled) setState({ childId, result, failed: false }); })
+      .catch(() => { if (!cancelled) setState({ childId, result: null, failed: true }); });
     return () => { cancelled = true; };
-  }, [childId, refreshKey, tries]);
+  }, [childId, refreshKey, tries, autoRetry]);
 
-  const retry = useCallback(() => setTries((n) => n + 1), []);
-  return { ...state, retry };
+  const retry = useCallback(() => {
+    setState((prev) => ({ ...prev, failed: false }));
+    setTries((n) => n + 1);
+  }, []);
+  return { result: mine.result, failed: mine.failed, retry };
 }
 
 /** 이 약의 알레르기 경고. 처방 약 번호를 모르는 약은 이름으로 찾아요. 없으면 null */
