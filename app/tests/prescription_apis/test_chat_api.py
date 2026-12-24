@@ -1,16 +1,21 @@
 """챗봇 API 테스트 (테스트용 MySQL DB). LLM은 가짜 함수로 바꿔 비용 없이 돈다."""
 
+from datetime import date
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from httpx import ASGITransport, AsyncClient
 from starlette import status
+from tortoise.timezone import now
 
 from app.main import app
 from app.models.child_shares import ChildCaregiver
+from app.models.children import Child
 from app.models.guardians import Guardian
+from app.models.prescriptions import Prescription
 from app.scripts.seed_prescription import confirm_body_example
 from app.services.chat.bot import COURSE_ENDED_HEAD, EMERGENCY_REPLY, SAFETY_NOTES
+from app.services.chat.signs import OTHER_CHILD_REPLY
 from app.services.guide.llm_client import LLMCallError
 from app.tests.prescription_apis.test_prescription_guide_apis import PrescriptionApiBase, offline_generate_guide
 
@@ -62,6 +67,29 @@ class TestChatApi(PrescriptionApiBase):
         assert dose.json()["reply"].endswith(SAFETY_NOTES["dose_change"])
         assert dose.json()["needs_professional"] is True
         assert er.json()["reply"] == EMERGENCY_REPLY
+
+    async def test_question_with_other_child_name(self):
+        """보호자의 다른 아이 이름이 질문에 있으면 이 처방으로 답하지 않는다. LLM에는 이름 목록을 보내지 않는다."""
+        seen: list[str] = []
+
+        def llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
+            seen.append(system[1])
+            return {"answer": "하루 3번이에요.", "category": "medication_use"}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, base = await self.make_guide(client)
+            mine = await Prescription.get(id=int(base.split("/")[-1])).prefetch_related("child")
+            await Child.create(
+                guardian_id=mine.child.guardian_id, name="박도윤", birth_date=date(2022, 3, 1), consent_agreed_at=now()
+            )
+            with patch("app.services.chat.bot.default_call_llm", llm):
+                other = await client.post(
+                    f"{base}/chat", json={"message": "도윤이 약은 몇 번 먹여요?"}, headers=headers
+                )
+                this = await client.post(f"{base}/chat", json={"message": "약은 몇 번 먹여요?"}, headers=headers)
+        assert other.json()["reply"] == OTHER_CHILD_REPLY
+        assert "하루 3번이에요." in this.json()["reply"]
+        assert "도윤" not in seen[0] and "named_in_question" not in seen[1]
 
     async def test_chat_before_guide_409(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
