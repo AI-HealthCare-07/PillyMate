@@ -1,6 +1,6 @@
 import { useChatHistory } from '../state/chat.jsx';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import { ArrowUp, ExternalLink } from 'lucide-react';
+import { ArrowUp, ChevronDown, ExternalLink } from 'lucide-react';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { CHAT_KEEP_DAYS, askChat, deleteChat, fetchChat } from '../api/prescriptionFlow.js';
 import { Button } from '../components/ui/Button.jsx';
@@ -262,23 +262,15 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
   return (
     <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="Pilly Chat에게 물어봐요" />} actions={{ mobile: composer }}>
       <Body className="gap-5 pt-1 lg:gap-6">
-        <p className="border-b border-line pb-4 text-13 text-muted">
-          {childName}
-          <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />{prescriptionId ? `의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방을 바탕으로 답해요. 답변은 참고용이고, 진단이나 처방을 대신하지 않아요.` : '의 등록된 복약 가이드가 없어요.'}
-        </p>
-        {/* 아이 등록 때 동의 화면(국외 이전)을 보지 않는 부보호자도 질문이 어디로 가는지 알 수 있게 늘 보여 줘요 */}
-        {prescriptionId && (
-          <p className="-mt-1 text-13 text-muted">
-            Pilly Chat은 AI예요. 질문과 처방 정보를 미국 Anthropic에 보내 답을 만들어요. 이름이나 연락처는 적지 말아 주세요.
-            {' '}대화는 {CHAT_KEEP_DAYS}일 동안 저장되고 나만 볼 수 있어요.{' '}
-            <button
-              type="button"
-              onClick={() => setAskingDelete(true)}
-              disabled={waiting}
-              className="-my-2 inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 hover:text-brand disabled:text-faint"
-            >
-              대화 모두 지우기
-            </button>
+        {prescriptionId ? (
+          <ChatNotice talked={messages.some((m) => m.from === 'me')} onDelete={() => setAskingDelete(true)} deleteDisabled={waiting}>
+            {childName}
+            <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />의 {ended && '복용 기간이 끝난 '}{context} 처방
+          </ChatNotice>
+        ) : (
+          <p className="text-13 text-muted">
+            {childName}
+            <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />의 등록된 복약 가이드가 없어요.
           </p>
         )}
         {loadFailed && (
@@ -322,6 +314,48 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
         onDeleted={() => clearChild(child.id)}
       />
     </AppShell>
+  );
+}
+
+/**
+ * 챗봇 안내. 대화를 시작하기 전에는 펼쳐 두고, 시작하면 한 줄로 접어요(직접 펴거나 접으면 그대로 둬요).
+ * 아이 등록 때 동의 화면(국외 이전)을 보지 않는 부보호자도 처음 묻기 전에 질문이 어디로 가는지 알 수 있어야 해서 처음부터 접지 않아요.
+ * AI라는 것과 진단을 대신하지 않는다는 말, 대화 지우기는 접어도 보여요. children은 '○○의 △△ 처방'이에요.
+ */
+function ChatNotice({ children, talked, onDelete, deleteDisabled }) {
+  const [picked, setPicked] = useState(null);
+  const detailId = useId();
+  const open = picked ?? !talked;
+  return (
+    <div className="-mb-2 flex flex-col text-13 text-muted">
+      <p>
+        {open ? <>{children}을 바탕으로 AI가 답해요. 참고용이고, 진단이나 처방을 대신하지 않아요.</> : 'AI가 답해요. 진단이나 처방을 대신하지 않아요.'}
+      </p>
+      <div id={detailId} hidden={!open} className="mt-1">
+        <p>질문과 처방 정보는 미국 Anthropic에 보내요. 이름이나 연락처는 적지 말아 주세요.</p>
+        <p className="mt-1">대화는 {CHAT_KEEP_DAYS}일 동안 저장되고 나만 볼 수 있어요.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={detailId}
+          onClick={() => setPicked(!open)}
+          className="inline-flex min-h-11 items-center gap-1 font-semibold text-ink hover:text-brand"
+        >
+          {open ? '안내 접기' : '안내 보기'}
+          <ChevronDown size={15} className={open ? 'rotate-180' : ''} aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={deleteDisabled}
+          className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 hover:text-brand disabled:text-faint"
+        >
+          대화 모두 지우기
+        </button>
+      </div>
+    </div>
   );
 }
 
