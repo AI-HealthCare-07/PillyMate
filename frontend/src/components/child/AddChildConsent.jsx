@@ -27,7 +27,8 @@ import { DialogActions } from '../ui/DialogActions.jsx';
 // 12/23: 처리 항목·보유 기간·함께 보는 사람·철회에 챗봇 대화 30일 저장 추가 (draft-2026-12i, #268)
 // 12/24: 집에서 쓰는 약을 먹이거나 쓴 시각을 처리 항목에 추가 (draft-2026-12i)
 // 12/24: 챗봇 대화(#268)와 집 약 먹인 시각(#269)을 합친 문구 (draft-2026-12j)
-export const CONSENT_VERSION = 'draft-2026-12j';
+// 12/24: 이용 목적에 성별을 쓰는 곳(프로필 표시, 일부 약의 주의 안내) 추가, 성별을 필수로 (draft-2026-12k)
+export const CONSENT_VERSION = 'draft-2026-12k';
 
 // 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
 export const CHILD_AGE_LIMIT = 19;
@@ -63,8 +64,8 @@ export const CONSENT_ITEMS = [
     key: 'personalInfo',
     title: '자녀 개인정보 수집·이용 동의',
     detail: [
-      { label: '수집 항목', text: '이름 또는 별명, 생년월일, 체중, 성별(선택)' },
-      { label: '이용 목적', text: `아이 구분, 나이에 맞는 복약 안내, 만 ${CHILD_AGE_LIMIT}세 미만 등록 기준 확인. 체중은 참고용으로만 쓰고 약 용량을 계산하지 않아요.` },
+      { label: '수집 항목', text: '이름 또는 별명, 생년월일, 체중, 성별' },
+      { label: '이용 목적', text: `아이 구분, 나이에 맞는 복약 안내, 만 ${CHILD_AGE_LIMIT}세 미만 등록 기준 확인. 성별은 프로필 표시와 일부 약의 주의 안내에 써요. 체중은 참고용으로만 쓰고 약 용량을 계산하지 않아요.` },
       { label: '저장 위치', important: true, text: '이 정보는 호주 시드니의 AWS 서버에 저장해요.' },
       { label: '보유 기간', important: true, text: '아이 정보를 삭제하거나 회원 탈퇴하면 바로 파기해요.' },
       RIGHTS_LINE,
@@ -130,8 +131,7 @@ export function toChildCreateRequest({ name, gender, birth, weight, allergies, n
     birth_date: String(birth ?? '').trim(),
     consent_agreed: hasAllConsents(consent),
     consent_version: consent?.version ?? CONSENT_VERSION,
-    // 성별은 선택 항목 — 고르지 않으면 보내지 않아요(서버에 null로 저장).
-    ...(gender === 'MALE' || gender === 'FEMALE' ? { gender } : {}),
+    gender,
     ...(weightKg > 0 ? { weight_kg: weightKg } : {}),
     ...(allergyList.length ? { allergies: allergyList.join(', ') } : {}),
     ...(String(note ?? '').trim() ? { notes: String(note).trim() } : {}),

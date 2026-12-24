@@ -416,7 +416,7 @@ def _guardian_mail_text(guardian: Guardian, child: Child, code: str) -> str:
     return (
         f"{guardian.name}님, PillyMate에서 '{child.name}' 아이를 등록하며 아래 내용에 동의하셨어요.\n\n"
         "- 법정대리인 확인: 등록한 아이의 부모 또는 법정대리인이에요.\n"
-        "- 아이 개인정보 수집·이용: 이름 또는 별명, 생년월일, 체중, 성별(선택)\n"
+        "- 아이 개인정보 수집·이용: 이름 또는 별명, 생년월일, 체중, 성별\n"
         "- 아이 건강정보(민감정보) 처리: 알레르기, 특이사항, 처방전 사진과 처방 내용, 복약 기록, "
         f"직접 남긴 건강기록, 집에서 쓰는 약, 챗봇 대화({config.CHAT_HISTORY_DAYS}일 보관)\n"
         "- 국외 이전: 정보는 호주 시드니의 AWS 서버에 저장하고, 복약 가이드와 챗봇 답변은 미국 Anthropic이 만들어요.\n\n"
