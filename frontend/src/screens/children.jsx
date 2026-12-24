@@ -15,6 +15,7 @@ import { useUnsaved } from '../state/unsaved.js';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest } from '../components/child/AddChildConsent.jsx';
 import { ChildConsentPanel } from '../components/child/ChildConsentPanel.jsx';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
+import { BACKUP_RETENTION_NOTICE } from '../data/privacy.js';
 
 const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로펜'];
 
@@ -396,7 +397,7 @@ function DeleteChildModal({ open, name, onClose, onConfirm }) {
           <div className="flex flex-col gap-1">
             <p className="text-15 font-bold text-danger">삭제하면 복구할 수 없어요</p>
             <p className="text-14 text-ink">
-              {name}의 프로필과 복약 기록, 건강 기록, 복약 가이드가 모두 영구적으로 지워져요. 삭제한 뒤에는 다시 되살릴 수 없어요.
+              {name}의 프로필과 복약 기록, 건강 기록, 복약 가이드가 모두 영구적으로 지워져요. 삭제한 뒤에는 다시 되살릴 수 없어요. {BACKUP_RETENTION_NOTICE}
             </p>
           </div>
         </div>
