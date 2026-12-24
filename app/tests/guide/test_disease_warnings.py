@@ -174,6 +174,24 @@ def test_croup_keeps_every_er_sentence(name: str | None, codes: str | None):
     assert [t for t in er if t in croup] == croup
 
 
+@pytest.mark.parametrize(
+    ("name", "codes"), [("크룹", None), (None, "J050"), ("크룹, 급성 후두개염", None), ("크룹, 폐렴", None)]
+)
+def test_croup_breathing_trouble_has_no_try_at_home_first_condition(name: str | None, codes: str | None):
+    """질병관리청 「크루프」는 '호흡곤란이 있다면 즉시 병원'이라고 하고 가습은 '증상이 가볍다면'에만 말한다.
+    위험 신호가 '가습하고 안정시켜도 …'로 시작하면 집에서 먼저 해 보라는 말로 읽힌다 (팀 결정 12-24)."""
+    signs = _guide(name, codes)["warning_signs"]
+    assert "숨쉬기 힘들어할 때" in signs["go_to_er"]
+    assert not [t for kind in disease_warnings.KINDS for t in signs[kind] if "가습" in t]
+
+
+def test_croup_keeps_the_see_doctor_quotes_next_to_the_shorter_sign():
+    # 위험 신호와 같은 말은 '진료가 필요할 때'에서 빠지므로, 문구를 줄여도 원문의 진료 조건 두 문장이 남는지 본다
+    safety = view.to_view(_guide("크룹"))["lifeSafety"]
+    assert any("호흡곤란이 있다면 즉시 병원을 방문하여" in t for t in safety)
+    assert any("호전되지 않으면 즉시 병원을 방문해야" in t for t in safety)
+
+
 def test_bronchiolitis_apnea_only_for_young_infants():
     young = _guide("급성 모세기관지염", "J219", birth="2026-10-20")  # 생후 1개월
     older = _guide("급성 모세기관지염", "J219", birth="2026-04-01")  # 생후 8개월
