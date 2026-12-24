@@ -215,19 +215,19 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   );
   // 모바일은 이름 확인 칸을 늘 보이는 아래 버튼 위에 둬요. 안내 상자에 두면 사진을 고른 뒤 체크하러 다시 위로 올라가야 해요.
   // 데스크톱은 안내 상자 안에 둬요. 두 칸은 같은 값을 쓰고 화면 너비에 따라 하나만 보여요.
-  const readButton = (
+  const readButton = (mobile) => (
     <div className="flex w-full flex-col gap-2">
-      {!consentBlocked && (
-        <CheckRow checked={nameChecked} onChange={checkName} className="min-h-11 rounded-md border border-edge/50 bg-surface px-3 py-2 lg:hidden">
+      {mobile && !consentBlocked && (
+        <CheckRow checked={nameChecked} onChange={checkName} className="min-h-11 rounded-md border border-edge/50 bg-surface px-3 py-2">
           {nameCheckLabel}
         </CheckRow>
       )}
-      {needsNameCheck && <p className="hidden text-center text-13 text-muted lg:block">위 &lsquo;1. 이름 확인&rsquo;에 체크하면 읽을 수 있어요.</p>}
+      {!mobile && needsNameCheck && <p className="text-center text-13 text-muted">위 &lsquo;1. 이름 확인&rsquo;에 체크하면 읽을 수 있어요.</p>}
       <Button className="w-full" disabled={consentBlocked || needsNameCheck} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>
     </div>
   );
   return (
-    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
+    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton(true), desktop: null }} actionsBar={false}>
       <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] lg:grid-rows-[auto_auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-10 lg:gap-y-7 lg:pt-6 xl:gap-x-12">
         <div className="flex flex-col gap-2.5 lg:col-start-2 lg:row-start-1">
           <SectionLabel>누구의 약인가요?</SectionLabel>
@@ -344,7 +344,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
         />
         <SymptomPicker value={symptoms} onChange={setSymptoms} className="lg:col-start-2" />
         <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="lg:col-start-2" />
-        <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton}</div>
+        <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton(false)}</div>
       </Body>
       <AlertDialog open={rereadAsk} title="이미 읽은 파일이에요" description="이 파일로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
         <div className="flex flex-col gap-2">
