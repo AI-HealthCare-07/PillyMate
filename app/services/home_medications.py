@@ -119,18 +119,24 @@ async def home_medication_or_404(child: Child, home_medication_id: int) -> HomeM
 async def update_home_medication(
     child: Child, home_medication_id: int, data: HomeMedicationUpdateRequest
 ) -> HomeMedicationResponse:
-    row = await home_medication_or_404(child, home_medication_id)
-    changes: dict = {}
-    if "ended_on" in data.model_fields_set:
-        if data.ended_on is not None and data.ended_on < row.started_on:
+    # 두 보호자가 시작일과 종료일을 따로 고쳐도 먼저 저장한 날짜와 비교한다.
+    async with in_transaction():
+        await Child.filter(id=child.id).select_for_update().get()
+        row = await home_medication_or_404(child, home_medication_id)
+        if data.name is not None or data.started_on is not None:
+            await ensure_can_save_home_medication(child)
+
+        today = kst_today()
+        if data.started_on is not None and data.started_on > today:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=FUTURE_START_MESSAGE)
+        changes = data.model_dump(exclude_unset=True)
+        if data.name is not None:
+            changes["item_seq"] = data.item_seq
+        row.update_from_dict(changes)
+        if row.ended_on is not None and row.ended_on < row.started_on:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=END_BEFORE_START_MESSAGE)
-        changes["ended_on"] = data.ended_on
-    if data.name is not None:
-        await ensure_can_save_home_medication(child)
-        changes.update(name=data.name, item_seq=data.item_seq)
-    row.update_from_dict(changes)
-    await row.save(update_fields=[*changes, "updated_at"])
-    return await run_in_threadpool(to_response, row, kst_today())
+        await row.save(update_fields=[*changes, "updated_at"])
+    return await run_in_threadpool(to_response, row, today)
 
 
 async def delete_home_medication(child: Child, home_medication_id: int) -> None:

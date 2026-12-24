@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 512건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 517건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -324,6 +324,10 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [배포한 뒤 홈에서 '오늘 먹을 약을 불러오고 있어요'가 5초쯤 이어짐](troubleshooting/frontend/2026-12-24_%ED%99%88_%EB%B3%B5%EC%95%BD%EC%A0%95%EB%B3%B4_%EC%B4%88%EA%B8%B0_%EB%A1%9C%EB%94%A9_%EC%A7%80%EC%97%B0_PR262_JR1121-oss.md)
 - [base를 합치면 '필요할 때 먹는 약'의 집 약에 알레르기 경고가 안 뜨게 됨](troubleshooting/frontend/2026-12-24_base%EB%A5%BC_%ED%95%A9%EC%B9%98%EB%A9%B4_%ED%95%84%EC%9A%94%ED%95%A0_%EB%95%8C_%EB%A8%B9%EB%8A%94_%EC%95%BD_%EC%9D%98_%EC%A7%91_%EC%95%BD%EC%97%90_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EA%B2%BD%EA%B3%A0%EA%B0%80_%EC%95%88_%EB%9C%A8%EA%B2%8C_PR269_thgPwls98.md)
 - [부보호자 복약 알림 미수신 및 접근 권한 개선](troubleshooting/frontend/2026-12-24_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EB%B3%B5%EC%95%BD_%EC%95%8C%EB%A6%BC_%EB%AF%B8%EC%88%98%EC%8B%A0_%EB%B0%8F_%EC%A0%91%EA%B7%BC_%EA%B6%8C%ED%95%9C_%EA%B0%9C%EC%84%A0_PR266_soooni1229-art.md)
+- [기록의 건강 탭에서 내리면 오른쪽 안내와 '직접 기록 남기기' 버튼이 상단바 밑으로 가려짐](troubleshooting/frontend/2026-12-24_%EA%B8%B0%EB%A1%9D%EC%9D%98_%EA%B1%B4%EA%B0%95_%ED%83%AD%EC%97%90%EC%84%9C_%EB%82%B4%EB%A6%AC%EB%A9%B4_%EC%98%A4%EB%A5%B8%EC%AA%BD_%EC%95%88%EB%82%B4%EC%99%80_%EC%A7%81%EC%A0%91_%EA%B8%B0%EB%A1%9D_%EB%82%A8%EA%B8%B0%EA%B8%B0_%EB%B2%84%ED%8A%BC%EC%9D%B4_%EC%83%81%EB%8B%A8%EB%B0%94_%EB%B0%91_PR270_thgPwls98.md)
+- [아이 이름이 아주 길면 데스크톱 화면에 가로 스크롤이 생김](troubleshooting/frontend/2026-12-24_%EC%95%84%EC%9D%B4_%EC%9D%B4%EB%A6%84%EC%9D%B4_%EC%95%84%EC%A3%BC_%EA%B8%B8%EB%A9%B4_%EB%8D%B0%EC%8A%A4%ED%81%AC%ED%86%B1_%ED%99%94%EB%A9%B4%EC%97%90_%EA%B0%80%EB%A1%9C_%EC%8A%A4%ED%81%AC%EB%A1%A4%EC%9D%B4_%EC%83%9D%EA%B9%80_PR270_thgPwls98.md)
+- [약 검색 결과에서 약 이름을 읽기 어려움](troubleshooting/frontend/2026-12-24_%EC%95%BD_%EA%B2%80%EC%83%89_%EA%B2%B0%EA%B3%BC%EC%97%90%EC%84%9C_%EC%95%BD_%EC%9D%B4%EB%A6%84%EC%9D%84_%EC%9D%BD%EA%B8%B0_%EC%96%B4%EB%A0%A4%EC%9B%80_PR271_thgPwls98.md)
+- [홈의 집 약 칩이 한 줄에 하나씩 쌓임](troubleshooting/frontend/2026-12-24_%ED%99%88%EC%9D%98_%EC%A7%91_%EC%95%BD_%EC%B9%A9%EC%9D%B4_%ED%95%9C_%EC%A4%84%EC%97%90_%ED%95%98%EB%82%98%EC%94%A9_%EC%8C%93%EC%9E%84_PR271_thgPwls98.md)
 
 ## 8. 코드 리뷰에서 잡은 문제
 
@@ -437,6 +441,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - ['하루 5번, 증상이 나아질 때까지'·'식후 30분 이내에 하루 4번'(3회 처방)이 상한 문장으로 남음](troubleshooting/code-review/2026-12-11_%ED%95%98%EB%A3%A8_5%EB%B2%88_%EC%A6%9D%EC%83%81%EC%9D%B4_%EB%82%98%EC%95%84%EC%A7%88_%EB%95%8C%EA%B9%8C%EC%A7%80_%EC%8B%9D%ED%9B%84_30%EB%B6%84_%EC%9D%B4%EB%82%B4%EC%97%90_%ED%95%98%EB%A3%A8_4%EB%B2%88_3%ED%9A%8C_%EC%B2%98%EB%B0%A9_%EC%9D%B4_PR152_egod8514-hash.md)
 - [쉼표 없이 이어진 '하루 2번 먹이고 발진이 생기면 멈춰요'가 통째로 빠짐](troubleshooting/code-review/2026-12-11_%EC%89%BC%ED%91%9C_%EC%97%86%EC%9D%B4_%EC%9D%B4%EC%96%B4%EC%A7%84_%ED%95%98%EB%A3%A8_2%EB%B2%88_%EB%A8%B9%EC%9D%B4%EA%B3%A0_%EB%B0%9C%EC%A7%84%EC%9D%B4_%EC%83%9D%EA%B8%B0%EB%A9%B4_%EB%A9%88%EC%B6%B0%EC%9A%94_%EA%B0%80_%ED%86%B5%EC%A7%B8%EB%A1%9C_%EB%B9%A0%EC%A7%90_PR152_egod8514-hash.md)
 - [기저질환 메모 '간'·'신장'만 쓰면 못 잡고, '간·신장 질환'은 신장만, '간질환(없음)'은 간 질환으로 읽음](troubleshooting/code-review/2026-12-11_%EA%B8%B0%EC%A0%80%EC%A7%88%ED%99%98_%EB%A9%94%EB%AA%A8_%EA%B0%84_%EC%8B%A0%EC%9E%A5_%EB%A7%8C_%EC%93%B0%EB%A9%B4_%EB%AA%BB_%EC%9E%A1%EA%B3%A0_%EA%B0%84_%EC%8B%A0%EC%9E%A5_%EC%A7%88%ED%99%98_%EC%9D%80_%EC%8B%A0%EC%9E%A5%EB%A7%8C_%EA%B0%84%EC%A7%88%ED%99%98_%EC%97%86_PR152_egod8514-hash.md)
+- [집 약을 적던 중 창 바깥을 누르면 내용이 사라짐](troubleshooting/code-review/2026-12-24_%EC%A7%91_%EC%95%BD%EC%9D%84_%EC%A0%81%EB%8D%98_%EC%A4%91_%EC%B0%BD_%EB%B0%94%EA%B9%A5%EC%9D%84_%EB%88%84%EB%A5%B4%EB%A9%B4_%EB%82%B4%EC%9A%A9%EC%9D%B4_%EC%82%AC%EB%9D%BC%EC%A7%90_PR271_thgPwls98.md)
 - [공유 페이지 직접 접속 시 복약 일정이 조회되지 않음](troubleshooting/code-review/2026-12-11_%EA%B3%B5%EC%9C%A0_%ED%8E%98%EC%9D%B4%EC%A7%80_%EC%A7%81%EC%A0%91_%EC%A0%91%EC%86%8D_%EC%8B%9C_%EB%B3%B5%EC%95%BD_%EC%9D%BC%EC%A0%95%EC%9D%B4_%EC%A1%B0%ED%9A%8C%EB%90%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR153_soooni1229-art.md)
 - [다른 보호자의 복약 체크 취소가 화면에 반영되지 않음](troubleshooting/code-review/2026-12-11_%EB%8B%A4%EB%A5%B8_%EB%B3%B4%ED%98%B8%EC%9E%90%EC%9D%98_%EB%B3%B5%EC%95%BD_%EC%B2%B4%ED%81%AC_%EC%B7%A8%EC%86%8C%EA%B0%80_%ED%99%94%EB%A9%B4%EC%97%90_%EB%B0%98%EC%98%81%EB%90%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR153_soooni1229-art.md)
 - [복약 저장 중 카드 이동이 가능함](troubleshooting/code-review/2026-12-11_%EB%B3%B5%EC%95%BD_%EC%A0%80%EC%9E%A5_%EC%A4%91_%EC%B9%B4%EB%93%9C_%EC%9D%B4%EB%8F%99%EC%9D%B4_%EA%B0%80%EB%8A%A5%ED%95%A8_PR153_soooni1229-art.md)
