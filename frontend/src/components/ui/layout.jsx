@@ -3,7 +3,6 @@ import { ChevronLeft } from 'lucide-react';
 import { useOverscrollBounce } from './useOverscrollBounce.js';
 import { IconButton } from './Button.jsx';
 import { NavBar, TABS } from './NavBar.jsx';
-import { Logo } from './misc.jsx';
 
 export { TABS };
 
@@ -44,37 +43,6 @@ export function TabBar({ active, onChange }) {
         })}
       </ul>
     </nav>
-  );
-}
-
-/** 데스크톱(lg) 왼쪽 사이드 메뉴 — 기존 주요 메뉴(TABS)를 그대로 세로로 놓아요. */
-function SideNav({ active, onChange, className = 'h-full' }) {
-  return (
-    <aside className={`hidden w-[232px] shrink-0 overflow-y-auto flex-col gap-9 border-r border-line bg-surface px-4 py-6 lg:flex ${className}`}>
-      <button type="button" onClick={() => onChange?.('home')} aria-label="PillyMate 홈으로" className="self-start rounded-md px-2 py-1">
-        <Logo size={26} />
-      </button>
-      <nav aria-label="주요 메뉴">
-        <ul className="flex flex-col gap-0.5">
-          {TABS.map(({ key, label, icon: Icon }) => {
-            const on = key === active;
-            return (
-              <li key={key}>
-                <button
-                  type="button"
-                  aria-current={on ? 'page' : undefined}
-                  onClick={() => onChange?.(key)}
-                  className={`flex h-11 w-full items-center gap-3 rounded-lg px-3 text-15 transition-colors ${on ? 'bg-brand-soft font-semibold text-brand' : 'font-medium text-muted hover:bg-paper hover:text-ink'}`}
-                >
-                  <Icon size={20} strokeWidth={on ? 2 : 1.75} aria-hidden />
-                  {label}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-    </aside>
   );
 }
 
@@ -152,8 +120,8 @@ function useHeight(ref, present) {
 /**
  * 화면 틀 — 모든 화면이 같이 써요.
  * 모바일: 위 NavBar(로고·알림·아이 칩) + 본문 + 아래 고정 영역(주요 버튼, 탭 바)
- * 데스크톱(lg): 왼쪽 사이드 메뉴 + 오른쪽 위 알림·아이 칩 + 본문(화면 성격에 맞는 최대 폭, 사이드 메뉴를 뺀 영역의 가운데)
- * width: 'form'(560) · 'reading'(720) · 'record'(840) · 'wide'(1120)
+ * 데스크톱에서는 상단 바 아래에 화면별 최대 폭에 맞춰 본문을 가운데 놓아요.
+ * width: 'form'(560), 'reading'(720), 'record'(840), 'wide'(1200)
  * actionsBar: false면 모바일 아래 버튼 영역의 흰 바탕과 윗줄을 빼고 버튼만 띄워요.
  * scroll: 'fixed'(기본) · 'document'
  *
@@ -174,9 +142,8 @@ function DocumentShell({ tab, onTab, header, actions, actionsBar, showTabs, show
   const footerHeight = useHeight(footerRef, hasFooter);
   return (
     <div className="app-document flex bg-paper">
-      {showTopBar && <SideNav active={tab} onChange={onTab} className="app-viewport sticky top-0 self-start" />}
       <div className="flex min-w-0 flex-1 flex-col">
-        {showTopBar && <NavBar onNavigate={onTab} />}
+        {showTopBar && <NavBar tab={tab} onNavigate={onTab} />}
         {/* 가로로 넘치는 것은 잘라요. clip은 스크롤 영역을 만들지 않아서 안쪽 sticky가 그대로 동작해요. */}
         <PageContent className="overflow-x-clip" width={width} header={header} actions={actions}>{children}</PageContent>
         {hasFooter && (
@@ -206,11 +173,10 @@ function FixedShell({ tab, onTab, header, actions, actionsBar, showTabs, showTop
   const scrollbar = useScrollbarWidth(scrollRef, contentRef);
   return (
     <div className="app-viewport flex overflow-hidden bg-paper">
-      {showTopBar && <SideNav active={tab} onChange={onTab} />}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* 본문 스크롤 영역 — relative라서 안쪽 absolute 요소(sr-only 등)도 이 영역 기준으로 잘려요. */}
         <div ref={scrollRef} data-app-scroll className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain">
-          {showTopBar && <NavBar onNavigate={onTab} />}
+          {showTopBar && <NavBar tab={tab} onNavigate={onTab} />}
           <PageContent contentRef={contentRef} width={width} header={header} actions={actions}>{children}</PageContent>
         </div>
         {(actions || showTabs) && (

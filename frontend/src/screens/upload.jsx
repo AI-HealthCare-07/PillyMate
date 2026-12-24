@@ -274,7 +274,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             </div>
           </div>
         </div>
-        <div className="flex flex-col gap-2.5 lg:sticky lg:top-20 lg:col-start-1 lg:row-span-6 lg:row-start-1">
+        <div className="flex flex-col gap-2.5 lg:sticky lg:top-[72px] lg:col-start-1 lg:row-span-6 lg:row-start-1">
           <SectionLabel>{sourceLabel(sourceType)} 사진·PDF</SectionLabel>
           <div className="relative" {...dropProps}>
           <Panel className="flex items-center gap-4 p-3 pr-4 lg:flex-col lg:items-stretch lg:gap-0 lg:p-0">
