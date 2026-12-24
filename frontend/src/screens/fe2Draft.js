@@ -11,6 +11,8 @@
  *
  * 처방을 확정·삭제하거나 아이를 삭제하면 forgetPrescriptionDrafts / forgetChildDrafts로 그 처방·아이의 값을 함께 지워요.
  */
+import { addUnsavedSource, notifyUnsaved } from '../state/unsaved.js';
+
 const TYPES = ['PRESCRIPTION', 'PILL_BAG'];
 
 let draft = null;
@@ -77,6 +79,7 @@ export function saveUploadTypeDraft(childId, sourceType, patch) {
   const old = before.types[sourceType];
   uploadDrafts.set(key, { ...before, types: { ...before.types, [sourceType]: { ...emptyType(), ...old, ...patch } } });
   if (old?.previewUrl && 'previewUrl' in patch && old.previewUrl !== patch.previewUrl) releasePreview(old.previewUrl);
+  notifyUnsaved();
 }
 
 /** 그 아이·그 문서 종류의 작성 중 값을 지워요(그 종류로 처방 확정을 마쳤을 때). 다른 종류 값은 그대로예요. */
@@ -88,6 +91,7 @@ export function clearUploadTypeDraft(childId, sourceType) {
   const { [sourceType]: _removed, ...rest } = entry.types;
   uploadDrafts.set(String(childId), { ...entry, types: rest });
   releasePreview(old.previewUrl);
+  notifyUnsaved();
 }
 
 /** 이 처방을 만든 사진의 작성 값 위치 — { childId, sourceType, entry }. 없으면 null. */
@@ -106,9 +110,11 @@ export const getConfirmEdits = (prescriptionId) => (prescriptionId ? confirmEdit
 /** edits: { meds, disease, diseaseUnknown, symptoms, codesAnswer, pickedDate }. childId는 아이를 지울 때 함께 지우려고 같이 둬요. */
 export function saveConfirmEdits(prescriptionId, childId, edits) {
   if (prescriptionId) confirmEdits.set(String(prescriptionId), { ...edits, childId: childId ? String(childId) : null });
+  notifyUnsaved();
 }
 export function clearConfirmEdits(prescriptionId) {
   if (prescriptionId) confirmEdits.delete(String(prescriptionId));
+  notifyUnsaved();
 }
 
 /* ── 정리 ── */
@@ -137,4 +143,11 @@ export function forgetChildDrafts(childId) {
   for (const entry of Object.values(before?.types ?? {})) releasePreview(entry?.previewUrl);
   for (const [id, edits] of confirmEdits) if (edits.childId === key) confirmEdits.delete(id);
   if (draft?.childId === key) draft = null;
+  notifyUnsaved();
 }
+
+/* ── 새로고침하면 사라지는 값 ── */
+const hasInput = (t) => Boolean(t && (t.file || t.disease || t.diseaseUnknown || t.symptoms?.length || t.note));
+addUnsavedSource(() => ([...uploadDrafts.values()].some((d) => Object.values(d.types).some(hasInput))
+  ? '처방 올리기에 고른 사진과 적은 내용' : null));
+addUnsavedSource(() => (confirmEdits.size ? '처방 확인 화면에서 고친 내용' : null));

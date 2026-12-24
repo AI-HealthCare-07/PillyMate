@@ -14,6 +14,7 @@ import logging
 from typing import Any
 
 from app.services.guide import taboo_notice as tn
+from app.services.guide.injection_card import is_injection
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,9 @@ def _ingredient_text(med: dict[str, Any]) -> str:
 
 
 def is_program_drug(med: dict[str, Any]) -> bool:
-    return med.get("route") != "외용" and any(w in _ingredient_text(med) for w in PROGRAM_INGREDIENTS)
+    # 주사약은 확인 화면에서 외용·기타로 등록되므로 바르는 약과 달리 빼지 않는다
+    skin = med.get("route") == "외용" and not is_injection(med)
+    return not skin and any(w in _ingredient_text(med) for w in PROGRAM_INGREDIENTS)
 
 
 def add_pregnancy_program_notice(

@@ -12,6 +12,7 @@ import { RxPaper } from '../components/rx/RxPaper.jsx';
 import { ConsentRequiredCard, isConsentBlocked } from '../components/child/ConsentRequired.jsx';
 import { ChildSwitchSheet } from '../components/child/ChildSwitchSheet.jsx';
 import { CheckRow } from '../components/child/AddChildConsent.jsx';
+import { useUnsaved } from '../state/unsaved.js';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import {
   getUploadSourceType, getUploadTypeDraft, getUploadTypeDrafts, saveUploadSourceType, saveUploadTypeDraft, setPrescriptionDraft,
@@ -467,6 +468,7 @@ export function ReadingScreen({ go, back, onTab }) {
     setAttempt((n) => n + 1);
   }, [childId, sourceType]);
   const giveUp = useCallback(() => back('upload'), [back]);
+  useUnsaved('진행 중인 처방 읽기', !failure && !retakeMessage);
 
   const stop = () => {
     aborter.current?.abort();

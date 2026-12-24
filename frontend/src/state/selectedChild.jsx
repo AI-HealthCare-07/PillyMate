@@ -20,7 +20,8 @@ const storageKey = () => {
 function readStored() {
   try {
     const key = storageKey();
-    return (key && localStorage.getItem(key)) || localStorage.getItem(LEGACY_STORAGE_KEY);
+    // 이 탭에서 고른 아이가 먼저예요. 다른 탭에서 바꿔도 새로고침 뒤에 그대로예요.
+    return (key && (sessionStorage.getItem(key) || localStorage.getItem(key))) || localStorage.getItem(LEGACY_STORAGE_KEY);
   } catch {
     return null;
   }
@@ -32,8 +33,10 @@ export function rememberChild(id) {
     localStorage.removeItem(LEGACY_STORAGE_KEY);
     const key = storageKey();
     if (!key) return;
-    if (id) localStorage.setItem(key, id);
-    else localStorage.removeItem(key);
+    for (const storage of [sessionStorage, localStorage]) {
+      if (id) storage.setItem(key, id);
+      else storage.removeItem(key);
+    }
   } catch {
     // 저장이 막힌 브라우저에서는 이번 방문 동안만 유지돼요.
   }
@@ -148,19 +151,25 @@ export function SelectedChildProvider({ children: content }) {
     rememberChild(id);
   }, []);
 
-  /** 서버에서 내 자녀 목록을 다시 받아요. 앱을 열 때(로그인 직후 포함)와 MY에 들어올 때 불러요. */
-  const refreshChildren = useCallback(async () => {
+  /**
+   * 서버에서 내 자녀 목록을 다시 받아요. 앱을 열 때(로그인 직후 포함)와 MY에 들어올 때 불러요.
+   * quiet: 다른 보호자가 바꾼 것을 받을 때 — 불러오는 중·실패 표시로 바꾸지 않아 화면이 깜빡이지 않아요.
+   * 이 호출이 새로 받아 반영했으면 true.
+   */
+  const refreshChildren = useCallback(async ({ quiet = false } = {}) => {
     if (!hasLoginToken()) {
       setChildList([]);
       setStatus('idle');
-      return;
+      return false;
     }
     if (inflight.current) {
       await inflight.current.catch(() => {}); // 실패 처리는 먼저 보낸 쪽이 해요.
-      return;
+      return false; // 먼저 보낸 요청은 바뀌기 전 값일 수 있어요.
     }
-    setStatus('loading');
-    setLoadError('');
+    if (!quiet) {
+      setStatus('loading');
+      setLoadError('');
+    }
     inflight.current = fetchChildren();
     try {
       const list = (await inflight.current).map(fromServerChild);
@@ -171,11 +180,15 @@ export function SelectedChildProvider({ children: content }) {
         return next;
       });
       setStatus('ready');
+      return true;
     } catch (error) {
       // 목록을 비우지 않아요 — 실패를 '아이 없음'으로 보이면 보호자가 아이를 다시 등록할 수 있어요.
       // 직전 목록(있으면)을 그대로 두고 status='error'로 알려서 화면이 '다시 불러오기'를 보여 줘요.
-      setLoadError(error.message);
-      setStatus('error');
+      if (!quiet) {
+        setLoadError(error.message);
+        setStatus('error');
+      }
+      return false;
     } finally {
       inflight.current = null;
     }
@@ -262,6 +275,7 @@ export function SelectedChildProvider({ children: content }) {
   const value = useMemo(
     () => ({
       childList,
+      canAddChild: status === 'ready' && (!childList.length || childList.some((c) => c.role === 'OWNER')),
       childId,
       child: childList.find((c) => c.id === childId) ?? null,
       status,

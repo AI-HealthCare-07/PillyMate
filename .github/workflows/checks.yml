@@ -88,3 +88,79 @@ jobs:
         run: |
           uv run coverage run -m pytest app
           uv run coverage report -m
+
+  # 화면 자동 테스트. OCR·LLM은 모의 응답이라 외부 키가 필요 없다 (e2e/README.md)
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: pw1234
+          MYSQL_DATABASE: ai_health_e2e
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ppw1234"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+    env:
+      DB_HOST: 127.0.0.1
+      DB_NAME: ai_health_e2e
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install backend and apply migrations
+        run: |
+          uv sync --group app --frozen
+          uv run --no-sync aerich upgrade
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run E2E tests
+        working-directory: e2e
+        # PR에서는 한 번씩, dev·main 등에 합쳐진 뒤에는 세 번씩 돌려 가끔 실패하는 테스트를 찾는다
+        run: npm test -- --repeat-each=${{ github.event_name == 'push' && 3 || 1 }}
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7

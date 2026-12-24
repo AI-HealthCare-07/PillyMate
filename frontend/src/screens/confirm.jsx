@@ -10,13 +10,13 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
-import { confirmPrescription, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
+import { confirmPrescription, needsRouteCheck, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, isPdfFile, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
 import { OFFICIAL_NAME_SOURCE, suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
 import { cleanDiagnosis, cleanSymptoms } from '../data/diagnosisChoices.js';
 import { DiagnosisPicker, SymptomPicker } from '../components/rx/DiagnosisInput.jsx';
-import { readToken } from '../api/authSession.js';
+import { useUnsaved } from '../state/unsaved.js';
 // 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
 import {
   clearConfirmEdits, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, setPrescriptionDraft,
@@ -596,18 +596,8 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [back]);
-  useEffect(() => {
-    if (!editing) return undefined;
-    const warn = (e) => {
-      // 로그인이 만료돼 로그인 화면으로 보낼 때(토큰을 지운 뒤)는 '나가시겠어요?' 창을 띄우지 않아요.
-      // 창에서 취소하면 만료 안내 없이 다음 요청에서 튕기고 고친 내용도 사라졌어요 (#215 리뷰)
-      if (!readToken()) return;
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [editing]);
+  // 새로고침·창 닫기는 RefreshGuard가 물어봐요. 로그인이 만료돼 로그인 화면으로 보낼 때는 묻지 않아요 (#215 리뷰)
+  useUnsaved('고치던 약 정보', editing);
   /** 앱 안에서 이 화면을 떠나는 동작 — 편집 중인 카드가 있으면 먼저 물어봐요. */
   const leaveWith = (next) => () => (editing ? setLeaveAsk(() => next) : next());
   const stayEditing = () => {
@@ -631,8 +621,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const blankCount = countWithBlank(meds);
   // 자동 보정된 이름을 아직 고르지 않은 약 — 하나라도 있으면 확정 버튼을 막고 이유를 보여 줘요.
   const pendingNames = meds.filter(needsNameCheck).length;
-  const showPendingName = () => {
-    const card = document.querySelector('[data-name-pending="true"]');
+  // 먹는 약인지 아직 고르지 않은 약 — 앱이 먹는 약으로 짐작하지 않도록 고를 때까지 확정을 막아요.
+  const pendingRoutes = meds.filter(needsRouteCheck).length;
+  const showPending = (kind) => {
+    const card = document.querySelector(`[data-${kind}-pending="true"]`);
     card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     card?.querySelector('[role="radio"]')?.focus({ preventScroll: true });
   };
@@ -649,6 +641,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     setFormError('');
     if (pendingNames > 0) {
       fail(`아직 약 이름을 확인하지 않은 약이 ${pendingNames}개 있어요.`);
+      return;
+    }
+    if (pendingRoutes > 0) {
+      fail(`먹는 약인지 확인하지 않은 약이 ${pendingRoutes}개 있어요.`);
       return;
     }
     if (editingIds.size > 0) {
@@ -778,7 +774,13 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const nameNote = pendingNames > 0 && (
     <p role="status" className="flex items-center justify-between gap-3 rounded-lg border border-mark bg-mark-soft py-1 pl-3.5 pr-1 text-14 text-mark-ink">
       <span className="min-w-0 py-1.5">아직 약 이름을 확인하지 않은 약이 {pendingNames}개 있어요.</span>
-      <button type="button" onClick={showPendingName} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold underline hover:bg-mark">확인하기</button>
+      <button type="button" onClick={() => showPending('name')} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold underline hover:bg-mark">확인하기</button>
+    </p>
+  );
+  const routeNote = pendingRoutes > 0 && (
+    <p role="status" className="flex items-center justify-between gap-3 rounded-lg border border-mark bg-mark-soft py-1 pl-3.5 pr-1 text-14 text-mark-ink">
+      <span className="min-w-0 py-1.5">먹는 약인지 확인하지 않은 약이 {pendingRoutes}개 있어요.</span>
+      <button type="button" onClick={() => showPending('route')} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold underline hover:bg-mark">확인하기</button>
     </p>
   );
   // 맞아요/달라요를 안 골라 버튼이 꺼진 이유를 버튼 위에 보여요. 질문은 약 목록보다 위라 놓치기 쉬워요 (#207 리뷰)
@@ -796,8 +798,9 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       <>
         {errorNote && <div className="lg:hidden">{errorNote}</div>}
         {nameNote && <div className="lg:hidden">{nameNote}</div>}
+        {routeNote && <div className="lg:hidden">{routeNote}</div>}
         {codesNote && <div className="lg:hidden">{codesNote}</div>}
-        <Button className="w-full" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+        <Button className="w-full" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || pendingRoutes > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
         <Button variant="secondary" className="w-full" onClick={retake} disabled={saving}>다시 찍기</Button>
       </>
     ),
@@ -931,10 +934,11 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
 
             {errorNote && <div className="hidden lg:block">{errorNote}</div>}
             {nameNote && <div className="hidden lg:block">{nameNote}</div>}
+            {routeNote && <div className="hidden lg:block">{routeNote}</div>}
             {codesNote && <div className="hidden lg:block">{codesNote}</div>}
             <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
               <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
-              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || pendingRoutes > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
             </div>
           </div>
         </div>
