@@ -13,6 +13,7 @@ from app.models.signup_email_codes import SignupEmailCode
 from app.models.social_accounts import SocialAccount
 from app.repositories.guardian_repository import GuardianRepository
 from app.services.jwt import JwtService
+from app.services.login_attempts import clear_attempts, count_attempt, lock_if_last
 from app.services.signup_verification import EMAIL_TAKEN_MESSAGE, TERMS_CHANGED_MESSAGE, use_signup_token
 
 # 명세서 8절 에러 메시지 문구
@@ -89,10 +90,13 @@ class AuthService:
         return guardian
 
     async def authenticate(self, data: LoginRequest) -> Guardian:
+        attempt = await count_attempt(data.email)  # 이미 5번 틀렸으면 429
         guardian = await self.repo.get_by_email(data.email)
         # 이메일·비밀번호 중 어느 쪽이 틀렸는지 알려 주지 않는다.
         if not guardian or not verify_password(data.password, guardian.password_hash):
+            await lock_if_last(data.email, attempt)
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=LOGIN_FAILED_MESSAGE)
+        await clear_attempts(data.email)
         return guardian
 
     async def demo_guardian(self) -> Guardian:
