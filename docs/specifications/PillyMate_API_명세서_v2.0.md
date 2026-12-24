@@ -122,7 +122,7 @@ v1.0에 없던 엔드포인트 14개(자녀 수정·삭제, 회원 탈퇴, 처�
 | 22 | GET | `/children/{child_id}/medication-interactions` | 지금 먹는 처방·집 약끼리 같은 성분·DUR 병용금기·효능군 중복 확인 | 필요 | 홈 |
 | 22-1 | GET | `/children/{child_id}/allergy-warnings` | 지금 쓰는 처방 약·집 약 중 아이 알레르기에 걸리는 약 확인 | 필요 | 홈 |
 | 23 | GET·POST | `/children/{child_id}/home-medications` | 집에서 함께 먹이는 약 목록·적기 | 필요 | 홈 |
-| 23-1 | PATCH·DELETE | `/children/{child_id}/home-medications/{home_medication_id}` | 그만 먹인 날·약 이름 고치기, 지우기 | 필요 | 홈 |
+| 23-1 | PATCH, DELETE | `/children/{child_id}/home-medications/{home_medication_id}` | 사용 시작일, 종료일, 약 이름 고치기와 집 약 지우기 | 필요 | 홈 |
 | 23-2 | GET | `/children/{child_id}/home-medications/tips` | 집에서 쓰는 약의 주의점 | 필요 | 가이드 |
 | P1 | GET | `/push/vapid-public-key` | 웹 푸시 공개 키 | 불필요 | 알림 |
 | P2 | POST | `/push/subscriptions` | 웹 푸시 구독 저장 | 필요 | 알림 |
@@ -1219,12 +1219,17 @@ image: (파일, jpg·png·pdf, 10MB 이하)
 ```
 
 - `ingredient_known`은 허가 품목을 찾았는지입니다. `false`면 같은 성분 경고를 할 수 없어 화면이 '목록에서 다시 고르기'를 보입니다. `external`은 먹는 약이 아닌지(바르는 약·좌약 등)이며 화면이 '사용했어요'로 씁니다. (12/24 추가)
-- `PATCH …/{home_medication_id}`: 보낸 값만 바꿉니다. `{ "ended_on": "2026-12-22" }`는 그만 먹인 날(포함)이고 `null`이면 다시 먹이는 중입니다. `{ "name": "…", "item_seq": "…" }`는 약을 다시 고른 것입니다(12/24 추가). `name`을 보내면 `item_seq`도 함께 바뀌고(안 보내면 `null`) 먹인 기록은 남습니다. 이름을 바꿀 때는 적기와 같은 동의 조건을 확인합니다.
+- `PATCH …/{home_medication_id}`로 사용 기간이나 약 이름을 고칩니다. 시작일이나 이름을 바꿀 때는 적기와 같은 동의 조건을 확인합니다.
+  - `{ "started_on": "2026-12-19" }`는 사용 시작일만 바꿉니다. 약 이름과 품목기준코드는 그대로입니다. 시작일이 `null`이거나 오늘(한국 날짜)보다 뒤면 `422`입니다.
+  - `{ "ended_on": "2026-12-22" }`는 그만 먹인 날(포함)을 바꿉니다. `null`이면 다시 먹이는 중입니다.
+  - 두 날짜를 함께 보내면 새 값끼리 비교하고, 하나만 보내면 나머지 날짜는 저장된 값을 씁니다. 종료일이 있으면 시작일과 같거나 그 뒤여야 합니다. 시작일보다 앞서면 `422`입니다.
+  - `{ "name": "…", "item_seq": "…" }`는 약을 다시 고른 것입니다(12/24 추가). `name`을 보내면 `item_seq`도 함께 바뀌고(안 보내면 `null`) 먹인 기록은 남습니다.
 - `GET …/tips`: 오늘 쓰는 중인 집 약의 주의점(가이드 화면). `[{ "home_medication_id", "name", "tips": [{ "text", "source_title", "source_url" }], "has_ingredient_tips" }]`. 저장하지 않고 부를 때마다 만들며, 집에서 얼마나 자주 쓰는지 앱이 몰라 횟수·간격 문장은 넣지 않습니다. `has_ingredient_tips`가 `false`면 그 성분의 안내가 없으니 화면이 제품 설명서를 보라고 합니다.
 - `DELETE …/{home_medication_id}`: 잘못 적은 약 지우기, `204`. 먹인 기록이 있으면 `409` `{ "code": "HOME_MEDICATION_HAS_DOSES", "message": "먹인 기록이 있는 약은 지울 수 없어요. '오늘까지 썼어요'를 눌러 주세요." }`입니다(12/24 추가).
 - `item_seq`가 없으면 이름으로 허가 품목을 찾고, 못 찾으면 22번 `unchecked`에 들어갑니다.
-- 에러: `401`, `403`(`POST`와 이름을 바꾸는 `PATCH`. 건강정보 동의 철회, 만 14세 미만 법정대리인 확인 전, 만 14세 이상 본인 동의 전), `404`(남의 아이, 이 아이의 약이 아님), `422`:
+- 에러: `401`, `403`(`POST`와 시작일이나 이름을 바꾸는 `PATCH`. 건강정보 동의 철회, 만 14세 미만 법정대리인 확인 전, 만 14세 이상 본인 동의 전), `404`(남의 아이, 이 아이의 약이 아님), `422`:
   - 이름이 비었거나 200자 초과, `item_seq`에 숫자가 아닌 글자
+  - `PATCH`에서 `started_on`에 `null`을 보낸 경우
   - `"사용하기 시작한 날은 오늘이나 그 전이어야 해요."`
   - `"그만 먹인 날은 시작한 날과 같거나 그 뒤여야 해요."`
 
