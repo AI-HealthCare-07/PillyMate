@@ -236,7 +236,11 @@ def with_visit_notes(answer: Callable[..., dict[str, Any]]) -> Callable[..., dic
             fixed = YOUNG_INFANT_FEVER_REMINDER if YOUNG_INFANT_FEVER_REPLY in last_bot else YOUNG_INFANT_FEVER_REPLY
 
             def fixed_answer(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
-                return {"answer": fixed, "category": "emergency", "quote_ids": []}  # LLM을 부르지 않는다
+                return {
+                    "answer": fixed,
+                    "category": "emergency",
+                    "danger_signs": ["infant_fever"],
+                }  # LLM을 부르지 않는다
 
             return answer(*args, fixed_answer, current_child, **{**kwargs, "passages": None})
 

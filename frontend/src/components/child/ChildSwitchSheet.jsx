@@ -65,15 +65,18 @@ function ChildChoices({ onClose }) {
 
 export function ChildSwitchSheet({ open, onClose, go }) {
   const addFlow = useAddChildConsent(go);
+  const { canAddChild } = useSelectedChild();
   // 상단 바의 흐림 효과가 모달 크기를 제한하지 않도록 두 창 모두 바깥에 그려요.
   return createPortal(
     <>
       <Modal open={open} onClose={onClose} title="누구의 약을 볼까요?">
         <div className="flex flex-col gap-4 p-5">
           <ChildChoices onClose={onClose} />
-          <Button variant="secondary" className="gap-2" onClick={() => { onClose(); addFlow.start(); }}>
-            <UserPlus size={18} aria-hidden />아이 추가하기
-          </Button>
+          {canAddChild && (
+            <Button variant="secondary" className="gap-2" onClick={() => { onClose(); addFlow.start(); }}>
+              <UserPlus size={18} aria-hidden />아이 추가하기
+            </Button>
+          )}
         </div>
       </Modal>
       {addFlow.modal}

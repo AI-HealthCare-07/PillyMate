@@ -94,7 +94,7 @@ export function MyPrivacyScreen({ go, back, onTab }) {
   const owned = childList.filter((child) => child.role === 'OWNER');
 
   return (
-    <AppShell tab="my" onTab={onTab} header={<Header title="개인정보·동의 내역" onBack={() => back('my')} />}>
+    <AppShell tab="my" onTab={onTab} scroll="document" header={<Header title="개인정보·동의 내역" onBack={() => back('my')} />}>
       <Body>
         {status !== 'ready' ? <Panel><ChildListStatus /></Panel> : !owned.length ? (
           <Panel className="p-4 text-15 text-muted">내가 등록한 아이가 없어요</Panel>

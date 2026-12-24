@@ -14,6 +14,7 @@ from app.models.prescriptions import Prescription
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services.chat.bot import answer_chat, current_child_info
 from app.services.chat.rag import Passage, collect_passages
+from app.services.chat.signs import Kid, named_child
 from app.services.diagnosis_input import clean_diagnosis
 from app.services.guide.generator import age_months_on, allergy_list
 from app.services.home_medication_tips import home_medication_tips
@@ -40,6 +41,10 @@ INTERACTION_LABELS = {
 MSG_NOT_FOUND = "처방전을 찾을 수 없어요."
 MSG_NO_GUIDE = "가이드를 먼저 만들어 주세요."
 MSG_FAILED = "답변을 만들지 못했어요. 잠시 후 다시 물어봐 주세요."
+
+
+def _kid(child: Child) -> Kid:
+    return Kid(child.name, child.birth_date)
 
 
 async def home_medication_context(child: Child, rows: list[HomeMedication]) -> dict | None:
@@ -163,6 +168,7 @@ class ChatService:
         p = await self.repo.get_shared_for_guardian(prescription_id, guardian_id)
         if p is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+        asker_id = guardian_id
         guardian_id = p.child.guardian_id  # 부보호자가 물어도 이 아이의 지난 처방을 찾게 주보호자 기준으로 본다
         guide = await self.repo.get_guide(p.id)
         if guide is None:
@@ -184,6 +190,11 @@ class ChatService:
         )
         # 생후 3개월 미만의 열은 처방일이 아니라 오늘 나이로 본다 (visit.py). LLM에는 넘기지 않는다
         current_child["months_today"] = age_months_on(child.birth_date, kst_today())
+        # 이름과 몇째인지는 LLM에 넘기지 않고, 누구를 말하는지만 알린다 (규칙 18)
+        others, siblings = await self.repo.get_family(child, asker_id)
+        current_child["named_child"] = named_child(
+            request.message, _kid(child), [_kid(c) for c in others], [_kid(c) for c in siblings]
+        )
         past_prescriptions = await self.get_previous_prescription_context(p, guardian_id)
         home_rows = await active_home_medications(child.id, kst_today())
         home_medications = await home_medication_context(child, home_rows)

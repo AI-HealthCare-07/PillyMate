@@ -3,7 +3,7 @@ import { TEMPORARY_SHARE_PAGE_PATH } from './api/temporaryShares.js';
 import { InviteScreen, ShareScreen } from './screens/share.jsx';
 import { INVITE_PAGE_PATH } from './api/childShares.js';
 import { ChatProvider } from './state/chat.jsx';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { hasValidToken, readToken, guardianIdOf } from './api/authSession.js';
 import { syncPushSubscription } from './api/webPush.js';
@@ -29,6 +29,7 @@ import { CHILD_CONSENT_PAGE_PATH } from './api/childConsents.js';
 import { ChildConsentScreen } from './screens/childConsent.jsx';
 import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
+import { RefreshGuard } from './components/ui/RefreshGuard.jsx';
 
 /**
  * 화면 키 → 주소. 화면 컴포넌트는 go('confirm')처럼 키로 이동하고,
@@ -115,10 +116,24 @@ function useSyncPushSubscription(guardianId) {
   }, [guardianId]);
 }
 
+/**
+ * 화면(주소의 경로)이 바뀌면 맨 위에서 시작해요. 문서가 스크롤되는 화면은 스크롤 위치가 다음 화면에도 남아서 필요해요.
+ * go()를 거치지 않고 navigate()를 바로 부르는 곳과 뒤로가기도 같이 걸려요. ?tab=처럼 검색 값만 바뀌면 그대로 둬요.
+ */
+function useScrollTopOnPathChange(pathname) {
+  useEffect(() => {
+    window.history.scrollRestoration = 'manual';
+  }, []);
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+}
+
 export default function App() {
   useReloadRestoredPageWhenSignedOut();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  useScrollTopOnPathChange(pathname);
   const chatSession = pathname === '/login'
     ? 'logged-out'
     : guardianIdOf() || 'anonymous';
@@ -199,6 +214,7 @@ export default function App() {
         ))}
         <Route path="*" element={<Navigate to={ROUTES.login.path} replace />} />
       </Routes>
+      <RefreshGuard />
       </ChatProvider>
       </RecordsProvider>
     </SelectedChildProvider>
