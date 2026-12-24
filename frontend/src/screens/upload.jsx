@@ -8,6 +8,7 @@ import { cleanDiagnosis } from '../data/diagnosisChoices.js';
 import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { CameraHint } from '../components/rx/CameraHint.jsx';
 import { RxPaper } from '../components/rx/RxPaper.jsx';
 import { ConsentRequiredCard, isConsentBlocked } from '../components/child/ConsentRequired.jsx';
 import { ChildSwitchSheet } from '../components/child/ChildSwitchSheet.jsx';
@@ -323,6 +324,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             </div>
           )}
           </div>
+          <CameraHint chromePath="/upload" />
           <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" onChange={chooseFile} aria-label="카메라로 처방전 촬영" />
           <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" onChange={chooseFile} aria-label="처방전 사진·PDF 선택" />
           {!file && Object.entries(types).some(([type, t]) => type !== sourceType && t.file) && (
@@ -403,6 +405,7 @@ function RetakeAlert({ open, message, onPick, onGiveUp }) {
           <Button variant="secondary" className="w-full" onClick={() => fileInput.current?.click()}>
             <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범/파일
           </Button>
+          <CameraHint />
           <button type="button" onClick={onGiveUp} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">
             처방 올리기로 돌아가기
           </button>
