@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 520건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 521건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -76,6 +76,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [약봉투 `[분류]` 대괄호가 빠지면 약이 조용히 누락되고 `OK`로 통과됨 · `-` 없는 조제일을 못 읽음](troubleshooting/ocr/2026-12-17_%EC%95%BD%EB%B4%89%ED%88%AC_%EB%B6%84%EB%A5%98_%EB%8C%80%EA%B4%84%ED%98%B8%EA%B0%80_%EB%B9%A0%EC%A7%80%EB%A9%B4_%EC%95%BD%EC%9D%B4_%EC%A1%B0%EC%9A%A9%ED%9E%88_%EB%88%84%EB%9D%BD%EB%90%98%EA%B3%A0_OK_%EB%A1%9C_%ED%86%B5%EA%B3%BC%EB%90%A8_-_%EC%97%86%EB%8A%94_PR200_thgPwls98.md)
 - [배치가 다른 분리형 약봉투(b·c 양식)에서 약을 못 읽거나 이름과 숫자가 엇갈림](troubleshooting/ocr/2026-12-17_%EB%B0%B0%EC%B9%98%EA%B0%80_%EB%8B%A4%EB%A5%B8_%EB%B6%84%EB%A6%AC%ED%98%95_%EC%95%BD%EB%B4%89%ED%88%AC_b_c_%EC%96%91%EC%8B%9D_%EC%97%90%EC%84%9C_%EC%95%BD%EC%9D%84_%EB%AA%BB_%EC%9D%BD%EA%B1%B0%EB%82%98_%EC%9D%B4%EB%A6%84%EA%B3%BC_%EC%88%AB%EC%9E%90%EA%B0%80_PR200_thgPwls98.md)
 - [OCR이 '포타겔'·'알마겔'처럼 짧게 적힌 먹는 겔을 바르는 약으로 봄](troubleshooting/ocr/2026-12-23_OCR%EC%9D%B4_%ED%8F%AC%ED%83%80%EA%B2%94_%EC%95%8C%EB%A7%88%EA%B2%94_%EC%B2%98%EB%9F%BC_%EC%A7%A7%EA%B2%8C_%EC%A0%81%ED%9E%8C_%EB%A8%B9%EB%8A%94_%EA%B2%94%EC%9D%84_%EB%B0%94%EB%A5%B4%EB%8A%94_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%B4%84_PR242_thgPwls98.md)
+- ['카네스텐질정' 같은 질에 넣는 약이 먹는 약(ORAL·TABLET)으로 저장됨](troubleshooting/ocr/2026-12-25_%EC%B9%B4%EB%84%A4%EC%8A%A4%ED%85%90%EC%A7%88%EC%A0%95_%EA%B0%99%EC%9D%80_%EC%A7%88%EC%97%90_%EB%84%A3%EB%8A%94_%EC%95%BD%EC%9D%B4_%EB%A8%B9%EB%8A%94_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EC%A0%80%EC%9E%A5%EB%90%A8_PR279_JR1121-oss.md)
 
 ## 3. 복약 가이드 — 약 정보 연결
 
