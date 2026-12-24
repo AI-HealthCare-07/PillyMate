@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 520건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 521건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -53,6 +53,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [새 테스트 파일 하나 때문에 CI에서 뒤에 도는 DB 테스트가 모두 실패함 (`There is no current event loop`)](troubleshooting/infrastructure/2026-12-24_%EC%83%88_%ED%85%8C%EC%8A%A4%ED%8A%B8_%ED%8C%8C%EC%9D%BC_%ED%95%98%EB%82%98_%EB%95%8C%EB%AC%B8%EC%97%90_CI%EC%97%90%EC%84%9C_%EB%92%A4%EC%97%90_%EB%8F%84%EB%8A%94_DB_%ED%85%8C%EC%8A%A4%ED%8A%B8%EA%B0%80_%EB%AA%A8%EB%91%90_%EC%8B%A4%ED%8C%A8%ED%95%A8_PR260_egod8514-hash.md)
 - [로그인에서 비밀번호를 몇 번이든 틀려 볼 수 있음](troubleshooting/infrastructure/2026-12-24_%EB%A1%9C%EA%B7%B8%EC%9D%B8%EC%97%90%EC%84%9C_%EB%B9%84%EB%B0%80%EB%B2%88%ED%98%B8%EB%A5%BC_%EB%AA%87_%EB%B2%88%EC%9D%B4%EB%93%A0_%ED%8B%80%EB%A0%A4_%EB%B3%BC_%EC%88%98_%EC%9E%88%EC%9D%8C_PR274_JR1121-oss.md)
 - [투약의뢰서 공유 링크에 요청을 몇 번이든 보낼 수 있음](troubleshooting/infrastructure/2026-12-24_%ED%88%AC%EC%95%BD%EC%9D%98%EB%A2%B0%EC%84%9C_%EA%B3%B5%EC%9C%A0_%EB%A7%81%ED%81%AC%EC%97%90_%EC%9A%94%EC%B2%AD%EC%9D%84_%EB%AA%87_%EB%B2%88%EC%9D%B4%EB%93%A0_%EB%B3%B4%EB%82%BC_%EC%88%98_%EC%9E%88%EC%9D%8C_PR274_JR1121-oss.md)
+- [탈퇴·삭제한 정보가 MySQL 변경 기록에 30일 이상 남을 수 있음](troubleshooting/infrastructure/2026-12-25_%ED%83%88%ED%87%B4%C2%B7%EC%82%AD%EC%A0%9C%ED%95%9C_%EC%A0%95%EB%B3%B4%EA%B0%80_MySQL_%EB%B3%80%EA%B2%BD_%EA%B8%B0%EB%A1%9D%EC%97%90_30%EC%9D%BC_%EC%9D%B4%EC%83%81_%EB%82%A8%EC%9D%84_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 
 ## 2. OCR
 
