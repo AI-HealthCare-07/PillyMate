@@ -19,4 +19,5 @@ export const privacyContactText = () =>
 export const SIGNUP_TERMS_VERSION = 'draft-2026-12';
 // 12/16: 수집 항목에 카카오 회원번호(카카오 로그인 이용 시) 추가 (draft-2026-12b)
 // 12/23: 저장 위치(호주 시드니) 추가 (draft-2026-12c)
-export const SIGNUP_PRIVACY_VERSION = 'draft-2026-12c';
+// 12/23: 챗봇 대화(30일 보관) 추가 — 아이를 등록하지 않는 부보호자도 챗봇을 써서 가입 동의에도 적어요 (draft-2026-12d, #268)
+export const SIGNUP_PRIVACY_VERSION = 'draft-2026-12d';

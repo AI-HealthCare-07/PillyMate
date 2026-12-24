@@ -18,6 +18,7 @@ const BASE = '/api/v1';
 
 const GUIDE_TIMEOUT_MS = 90_000; // 서버 가이드 제한 60초 + 여유 (명세서: FE 90초 이상)
 const CHAT_TIMEOUT_MS = 40_000; // 서버 챗봇 제한 30초 + 여유
+const CHAT_HISTORY_TIMEOUT_MS = 10_000;
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_HISTORY = 20; // 서버가 받는 최근 대화 최대 개수 (질문·답 10번, 서버 CHAT_HISTORY_MAX와 맞춤)
 
@@ -129,6 +130,34 @@ export function askChat(prescriptionId, question, messages = []) {
     body: { message: question.slice(0, 500), history },
     timeoutMs: CHAT_TIMEOUT_MS,
     fallback: '답변을 만들지 못했어요. 잠시 후 다시 물어봐 주세요.',
+  });
+}
+
+/** 챗봇 대화를 서버가 보관하는 날 수 — 서버 설정(app/core/config.py CHAT_HISTORY_DAYS), 동의 문구와 같아야 해요. */
+export const CHAT_KEEP_DAYS = 30;
+
+/** 이 처방에 내가 물어본 대화 (오래된 것부터) → 화면 말풍선 모양 */
+export async function fetchChat(prescriptionId) {
+  const data = await request(`/prescriptions/${encodeURIComponent(prescriptionId)}/chat`, {
+    timeoutMs: CHAT_HISTORY_TIMEOUT_MS,
+    fallback: '지난 대화를 불러오지 못했어요.',
+  });
+  return (data?.messages ?? []).map((m) => ({
+    id: `s${m.id}`,
+    from: m.role === 'user' ? 'me' : 'bot',
+    text: m.text,
+    sources: m.sources,
+    warn: m.needs_professional,
+    at: m.created_at,
+  }));
+}
+
+/** 이 아이에 대해 내가 물어본 대화 모두 지우기 (지난 처방 것도) */
+export function deleteChat(childId) {
+  return request(`/children/${encodeURIComponent(childId)}/chat`, {
+    method: 'DELETE',
+    timeoutMs: CHAT_HISTORY_TIMEOUT_MS,
+    fallback: '대화를 지우지 못했어요. 잠시 후 다시 시도해 주세요.',
   });
 }
 

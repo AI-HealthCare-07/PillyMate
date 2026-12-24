@@ -19,15 +19,15 @@ import { fetchDiagnosis, updateDiagnosis } from '../../api/prescriptionDiagnosis
 export const UNKNOWN_LIFE_TEXT =
   '아직 아이의 병명이 확인되지 않아 질환별 생활 안내가 제한되어 있어요. 진료 시 확인한 병명이나 질병분류기호가 포함된 처방전을 통해 더 구체적인 생활 안내를 받을 수 있어요.';
 
-// fallback: LLM이 실패해 만든 기본 가이드. 질병관리청 원문을 넣지 않고 저장되므로 '원문을 보여 드려요'라고 하지 않아요.
 // context(서버 lifeContext)가 있으면 증상별 자료 범위를 ScopeFacts가 따로 보여 주므로, 증상만 고른 경우도 병명 확인 전 안내만 써요.
-function scopeText(scope, diagnosis, symptoms, fallback, context) {
+// missingQuotes: context가 없는 예전 응답에서, 기본 가이드(LLM 실패)인데 질병관리청 원문이 없는 경우. 이때는 '원문을 보여 드려요'라고 하지 않아요.
+function scopeText(scope, diagnosis, symptoms, missingQuotes, context) {
   if (scope === 'unknown' || (scope === 'symptom' && context)) return { heading: '병명 확인 전이에요', body: UNKNOWN_LIFE_TEXT };
   if (scope === 'symptom') {
     const picked = symptoms.join(', ');
     return {
       heading: '병명 확인 전이에요',
-      body: fallback
+      body: missingQuotes
         ? `${UNKNOWN_LIFE_TEXT} 기본 안내라 고르신 증상(${picked})의 질병관리청 안내를 아직 넣지 못했어요. 위험 신호를 함께 확인해 주세요.`
         : `${UNKNOWN_LIFE_TEXT} 지금은 고르신 증상(${picked}) 중 질병관리청 안내가 있는 증상의 원문만 보여 드려요.`,
     };
@@ -53,7 +53,7 @@ function scopeText(scope, diagnosis, symptoms, fallback, context) {
  * context(서버 lifeContext, fe-10) — { known: [{label, value}], unknown: [이름], written, symptoms: [{symptom, hasGuide, hasDoc}] }.
  * written은 보호자가 특이사항에 적은 글 그대로예요. 확인된 정보와 나눠 보여 주고, 그 글로 병명이나 증상을 판단하지 않아요.
  * 모두 저장된 사실이에요(나이·처방 약 수·고른 증상·병명 유무). 새 안내 문장을 만들지 않아요. 예전 서버 응답이면 없어서 예전처럼 보여요.
- * fallback(기본 가이드)이면 질병관리청 원문을 넣지 않고 저장되므로, 자료가 있는 증상도 '원문을 보여 드려요'라고 하지 않아요 (#227 리뷰).
+ * fallback(기본 가이드)은 원문이 일부만 들어가요. 서버가 원문이 화면에 나가는 증상만 hasGuide로 줘요 (#227 리뷰).
  */
 function ScopeFacts({ context, fallback = false }) {
   if (!context) return null;
@@ -111,8 +111,10 @@ function ScopeFacts({ context, fallback = false }) {
   );
 }
 
-export function LifeScopeNotice({ scope, diagnosis, symptoms = [], fallback = false, context, canEdit, onEdit }) {
-  const text = scopeText(scope, diagnosis, symptoms, fallback, context);
+export function LifeScopeNotice({
+  scope, diagnosis, symptoms = [], fallback = false, missingQuotes = false, context, canEdit, onEdit,
+}) {
+  const text = scopeText(scope, diagnosis, symptoms, missingQuotes, context);
   if (!text) return null;
   const known = scope === 'no_data';
   return (

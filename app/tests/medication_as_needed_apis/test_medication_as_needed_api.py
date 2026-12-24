@@ -1,9 +1,13 @@
-from datetime import timedelta
+import asyncio
+from datetime import datetime, timedelta
 
 from starlette import status
-from tortoise.contrib.test import TestCase
+from tortoise.contrib.test import TestCase, TruncationTestCase
 
+from app.core import config
+from app.models.guides import Guide
 from app.models.medication_as_needed_logs import MedicationAsNeededLog
+from app.models.medications import Medication
 from app.models.prescriptions import PrescriptionStatus
 from app.tests.child_apis.test_child_api import login
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
@@ -82,3 +86,91 @@ class TestMedicationAsNeededAPI(TestCase):
         deleted = await send("DELETE", f"/as-needed-doses/{log_id}", headers=stranger)
         assert deleted.status_code == status.HTTP_404_NOT_FOUND
         assert await MedicationAsNeededLog.filter(id=log_id).exists()
+
+
+async def setup(email: str, *, max_daily: int = 4, usage: str | None = None, guide_hours: int | None = None):
+    headers = await login(email)
+    child_id = await make_child(headers)
+    prescription = await make_prescription(child_id)
+    fever = await med_id(prescription, "부루펜시럽")
+    await Medication.filter(id=fever).update(max_daily_count=max_daily, usage=usage)
+    if guide_hours:
+        detail = {
+            "medications": [
+                {"name": "부루펜시럽", "schedule": {"type": "as_needed", "min_interval_hours": guide_hours}}
+            ]
+        }
+        await Guide.create(prescription_id=prescription.id, guide_content={"detail": detail})
+    return headers, child_id, prescription, fever
+
+
+async def give(headers: dict, prescription_id: int, medication_id: int, **extra):
+    body = {"medication_id": medication_id, **extra}
+    return await send("POST", f"/prescriptions/{prescription_id}/as-needed-doses", json=body, headers=headers)
+
+
+async def earlier(medication_id: int, hours: float) -> MedicationAsNeededLog:
+    taken_at = datetime.now(tz=config.TIMEZONE) - timedelta(hours=hours)
+    return await MedicationAsNeededLog.create(medication_id=medication_id, taken_at=taken_at)
+
+
+class TestAsNeededLimits(TestCase):
+    async def test_old_screen_still_saves_without_checking(self) -> None:
+        headers, _, prescription, fever = await setup("lim-old@example.com", max_daily=1)
+        for _ in range(3):
+            assert (await give(headers, prescription.id, fever)).status_code == status.HTTP_201_CREATED
+
+    async def test_daily_max_asks_again_and_saves_after_confirm(self) -> None:
+        headers, _, prescription, fever = await setup("lim-max@example.com", max_daily=1)
+        first = await give(headers, prescription.id, fever, check_limits=True)
+        assert first.status_code == status.HTTP_201_CREATED
+
+        blocked = await give(headers, prescription.id, fever, check_limits=True)
+        assert blocked.status_code == status.HTTP_409_CONFLICT
+        detail = blocked.json()["detail"]
+        assert detail["code"] == "AS_NEEDED_LIMIT"
+        assert "하루 최대 횟수(1번)" in detail["message"]
+        assert detail["last_log_id"] == first.json()["log_id"]
+        assert detail["last_taken_at"]
+        assert detail["last_checked_by_label"] == "주보호자 김보호"
+        assert await MedicationAsNeededLog.filter(medication_id=fever).count() == 1
+
+        confirmed = await give(
+            headers, prescription.id, fever, check_limits=True, confirmed_last_log_id=detail["last_log_id"]
+        )
+        assert confirmed.status_code == status.HTTP_201_CREATED
+
+        # 경고에서 본 뒤에 기록이 더 생겼으면 새 내용으로 다시 묻는다
+        stale = await give(
+            headers, prescription.id, fever, check_limits=True, confirmed_last_log_id=detail["last_log_id"]
+        )
+        assert stale.status_code == status.HTTP_409_CONFLICT
+        assert stale.json()["detail"]["last_log_id"] == confirmed.json()["log_id"]
+
+    async def test_interval_from_usage_range_uses_first_number(self) -> None:
+        headers, _, prescription, fever = await setup("lim-range@example.com", usage="4~6시간 간격", guide_hours=8)
+        await earlier(fever, 4.5)  # 4시간은 지났다. 가이드의 8시간보다 처방 용법의 범위가 먼저다
+        assert (await give(headers, prescription.id, fever, check_limits=True)).status_code == 201
+        blocked = await give(headers, prescription.id, fever, check_limits=True)
+        assert blocked.status_code == status.HTTP_409_CONFLICT
+        assert "4~6시간" in blocked.json()["detail"]["message"]
+
+    async def test_interval_from_guide_sees_yesterday(self) -> None:
+        headers, _, prescription, fever = await setup("lim-guide@example.com", guide_hours=30)
+        await earlier(fever, 25)  # 자정 전(어제 이전) 기록도 간격에는 센다
+        blocked = await give(headers, prescription.id, fever, check_limits=True)
+        assert blocked.status_code == status.HTTP_409_CONFLICT
+        assert "30시간" in blocked.json()["detail"]["message"]
+
+    async def test_no_interval_information_means_no_interval_check(self) -> None:
+        headers, _, prescription, fever = await setup("lim-none@example.com")
+        await earlier(fever, 0.1)
+        assert (await give(headers, prescription.id, fever, check_limits=True)).status_code == 201
+
+
+class TestAsNeededRace(TruncationTestCase):
+    async def test_two_guardians_at_once_only_one_saves_without_warning(self) -> None:
+        headers, _, prescription, fever = await setup("lim-race@example.com", max_daily=1)
+        results = await asyncio.gather(*[give(headers, prescription.id, fever, check_limits=True) for _ in range(2)])
+        assert sorted(r.status_code for r in results) == [201, 409]
+        assert await MedicationAsNeededLog.filter(medication_id=fever).count() == 1

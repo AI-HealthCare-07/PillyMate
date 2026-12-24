@@ -139,6 +139,41 @@ def test_croup_er_card_has_stridor_and_retraction():
     assert "KDCA_CROUP" in {s["id"] for s in guide["sources"]}
 
 
+def _live_texts(disease: str, kind: str) -> list[str]:
+    return [i["text"] for i in TABLE["diseases"][disease]["warning_signs"].get(kind, []) if _live(i)]
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [
+        (None, "J051"),
+        (None, "J05.1"),
+        (None, "J0510"),
+        (None, "J0511"),
+        (None, "J0５1"),  # OCR이 전각 숫자로 읽은 코드
+        ("급성 후두개염", "J051"),
+        ("크룹", "J051"),  # 병명을 크룹으로 적어도 처방 코드가 후두개염이면 뺀다
+        (None, "J050,J051"),
+    ],
+)
+def test_epiglottitis_drops_only_the_try_at_home_first_sentence(name: str | None, codes: str):
+    # 질병관리청 「크루프」: 가습은 '증상이 가볍다면'의 집 관리이고, 후두개염은 의심만 돼도 입원이 필요한 경우다
+    er = _guide(name, codes)["warning_signs"]["go_to_er"]
+    no_improve = _text("croup", "croup.no_improve")
+    assert no_improve not in er
+    rest = [t for t in _live_texts("croup", "go_to_er") if t != no_improve]
+    assert len(rest) == 3  # 쇳소리, 가슴 들어감, 안절부절·처짐
+    assert [t for t in er if t in rest] == rest
+
+
+@pytest.mark.parametrize(("name", "codes"), [("크룹", None), (None, "J050"), (None, "J05"), ("목감기", "J040")])
+def test_croup_keeps_every_er_sentence(name: str | None, codes: str | None):
+    er = _guide(name, codes)["warning_signs"]["go_to_er"]
+    croup = _live_texts("croup", "go_to_er")
+    assert _text("croup", "croup.no_improve") in croup
+    assert [t for t in er if t in croup] == croup
+
+
 def test_bronchiolitis_apnea_only_for_young_infants():
     young = _guide("급성 모세기관지염", "J219", birth="2026-10-20")  # 생후 1개월
     older = _guide("급성 모세기관지염", "J219", birth="2026-04-01")  # 생후 8개월

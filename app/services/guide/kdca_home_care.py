@@ -177,6 +177,26 @@ def category_of(sentence: str, section_key: str) -> str:
     return "home"
 
 
+# 기본 가이드(LLM 실패)는 문장을 고를 LLM이 없어 후보를 앞에서부터 쓴다. 후보는 문장 단위로 검수하지 않았으므로
+# 약·병원 처치 말이 든 문장과, 한 문장만 떼면 잘못 읽히는 문장을 한 번 더 뺀다. LLM 후보와 챗봇에는 걸지 않는다
+# (DROP_WORDS와 다른 점).
+FALLBACK_DROP_WORDS = (
+    "니스타틴", "클로트리마졸", "질락틴", "콜킨", "클로나제팜", "항진균", "면역글로불린", "호르몬", "수축제", "질병조절제",
+    "방사선", "산소 공급", "인공호흡", "중환자실", "환기관", "거짓막", "거즈", "스펀지", "산성 용액", "바르는 약",
+    "먹는 약",
+    # 원문이 근거가 불확실하다고 적은 방법 (크루프의 찬 공기, 폐렴의 가래 두드리기)
+    "차가운 공기", "논란이 있으나",
+    "3세를 넘지",  # 언어치료를 3세 전에 시작하라는 말인데, 더 큰 아이 보호자에게는 '이미 늦었다'로 읽힌다
+    "착용 시간을 점차",  # 고관절 보조기: 앞의 '정상이 될 때까지 착용'이 없어 보호자가 스스로 줄여도 된다고 읽힌다
+)  # fmt: skip
+# 「중이염」(3568)의 집에서 돌보기 절은 환기관 수술 설명이라, 거르면 '중이염이 다시 발생할 수 있는 가능성이 감소한다.'처럼
+# 앞뒤가 빠진 문장만 남는다. 「약시」(6279)는 '시력이 좋은 눈을 가려 …'가 무슨 치료인지 없이 나오고, 그 문장만 빼면
+# 굴절이상 교정 문장만 남아 가림 치료는 필요 없다고 읽힌다. 「구내염」(5485)은 다른 병(구강 작열감 증후군·수족구병) 절의
+# 문장이 섞여 나온다. 「심잡음」(6307)은 종류를 모르는데 '기능적 심잡음은 치료할 필요가 없습니다'가 먼저 나오고, 그
+# 문장만 빼면 '예외는 있지만 …'이 남는다. 네 문서의 '집에서 돌보기' 칸은 기본 가이드에 쓰지 않는다
+FALLBACK_SKIP_DOCS = (3568, 5485, 6279, 6307)
+MAX_FALLBACK = 4
+
 # 코드 없이 병명 글자로 찾을 때(가이드와 챗봇이 같이 쓴다, docs_by_name·allergy_hint_from):
 # 그 병이 아니라는 글, 접종 이야기인 조각은 쓰지 않는다 ('구내염 아님', '발열 없음', '폐렴구균 예방접종').
 # 병명 글 전체가 아니라 쉼표·괄호로 나눈 조각마다 본다 ('중이염(고막 천공 아님)'은 중이염을 찾는다, #179 리뷰)
@@ -498,6 +518,36 @@ def kdca_symptom_template(
     return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS)
 
 
+def fallback_template(template: dict | None) -> dict | None:
+    """기본 가이드(LLM 실패)에 쓸 원문. 남길 것이 없으면 None.
+
+    - 진료/관찰 칸(RESERVED): LLM 가이드처럼 모두 넣는다. 문서당 개수는 후보 단계에서 이미 정해졌다.
+    - '집에서 돌보기' 칸: 약/병원 처치 문장과 FALLBACK_SKIP_DOCS 문서를 뺀 앞 MAX_FALLBACK개.
+    - 그 밖의 칸은 넣지 않는다."""
+    skipped = {f"KDCA-{sn}" for sn in FALLBACK_SKIP_DOCS}
+    sections = []
+    for section in (template or {}).get("sections", []):
+        if section["key"] in RESERVED:
+            sections.append(section)
+        elif section["key"] == "home":
+            items = [
+                i
+                for i in section["items"]
+                if i["source"] not in skipped and not any(w in i["text"] for w in FALLBACK_DROP_WORDS)
+            ][:MAX_FALLBACK]
+            if items:
+                sections.append({**section, "items": items})
+    if not sections:
+        return None
+    used = {i["source"] for section in sections for i in section["items"]}
+    sources = {k: v for k, v in template["sources"].items() if k in used}
+    return {**template, "template_id": _template_id(sources), "sections": sections, "sources": sources}
+
+
+def _template_id(sources: dict[str, dict]) -> str:
+    return "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources)
+
+
 def _template_from_docs(
     docs: list[KdcaDoc], age_months: int, prefetched: dict[str, dict], review_status: str
 ) -> dict | None:
@@ -531,7 +581,7 @@ def _template_from_docs(
     if not sections:
         return None
     return {
-        "template_id": "KDCA-" + "-".join(s.removeprefix("KDCA-") for s in sources),
+        "template_id": _template_id(sources),
         "review_status": review_status,
         "sections": sorted(sections.values(), key=lambda s: SECTION_ORDER.index(s["key"])),
         "sources": sources,

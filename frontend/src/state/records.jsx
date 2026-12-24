@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { hasLoginToken } from '../api/children.js';
+import { fetchChildVersions } from '../api/childVersions.js';
 import { fetchChildAlarms, updatePrescriptionAlarms } from '../api/medicationAlarms.js';
 import { fetchChildDoses, saveDoses } from '../api/medicationDoses.js';
 import { createHealthRecord, deleteHealthRecord, fetchHealthRecords, visitFromHealthRecord } from '../api/healthRecords.js';
@@ -195,6 +196,8 @@ function guideFromServer(visit, guideResponse) {
     howTo: content.howTo ?? [],
     life,
     lifeSections: lifeSectionsOf(life, content.detail),
+    // 집에서 돌보기 문장이 있는지. 기본 가이드도 질병관리청 원문 앞 몇 문장이 들어가요(예전에 저장된 기본 가이드는 비어 있어요).
+    hasHomeCare: (content.detail?.home_care?.sections?.length ?? 0) > 0,
     medTips: content.medTips ?? [],
     // 같은 팁을 약 계열·제형별로 묶은 것 — [{ label, medicines, items }]. 예전 서버 응답이면 비어 있고 medTips를 그대로 보여요.
     medTipGroups: content.medTipGroups ?? [],
@@ -272,7 +275,8 @@ function recordFromServerPrescription(detail, guideResponse) {
 
 // loaded: 서버 기록을 한 번이라도 받았는지(받기 전에는 '약이 없어요' 대신 불러오는 중으로 보여요)
 // error: 마지막으로 받기에 실패했는지(직전 기록을 보여 주면서 '다시 불러오기'를 안내해요)
-const EMPTY_SERVER_RECORDS = { visits: [], courses: [], guides: [], alarms: {}, doses: {}, loaded: false, error: false };
+// stamps: 지금 보이는 기록을 받을 때의 records 버전 토큰(아이별)
+const EMPTY_SERVER_RECORDS = { visits: [], courses: [], guides: [], alarms: {}, doses: {}, stamps: {}, loaded: false, error: false };
 
 /** 서버 알림 설정 하나 → { enabled, times: { 아침: [8, 0] } }. 건강기록 id(rx{번호})로 찾아요. */
 const fromServerAlarm = (a) => ({
@@ -285,14 +289,22 @@ const prescriptionIdOf = (visitId) => Number(String(visitId).match(/^rx(\d+)$/)?
  * 서버 기록을 다시 불러오는 화면 — 들어올 때마다 새 처방이 있는지 봐요.
  * 처방 확인 화면도 넣어요. 로그인 직후 바로 올리거나 새로고침해도 이미 확정한 처방과 겹치는지 비교할 수 있게요.
  */
-const RECORD_PATHS = ['/home', '/my', '/my/alarms', '/history', '/chat', '/prescriptions/confirm', '/medication-request', '/share'];
+// 가이드 화면도 아이의 약 정보를 보여 줘서 넣어요.
+const RECORD_PATHS = ['/home', '/my', '/my/alarms', '/history', '/chat', '/prescriptions/confirm', '/medication-request', '/share', '/guide'];
 
-/** 다른 보호자가 바꾼 복약 체크를 다시 받는 간격. 화면이 보일 때만 받아요. */
-const DOSE_POLL_MS = 5_000;
+/** 다른 보호자가 바꾼 것이 있는지 묻는 간격. 화면이 보일 때만 물어요. */
+const SYNC_POLL_MS = 5_000;
+/** 같은 기록을 받다가 실패했을 때 다시 시도하기까지 — 5초마다 전부 다시 받지 않게 해요. */
+const RETRY_MS = 30_000;
+
+/** 체크 기록 → [키, 기록] 목록. 키는 doseKey예요. */
+const doseEntries = (childId, logs) =>
+  logs.map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name, `rx${d.prescription_id}`), d]);
 
 /**
  * 로그인한 보호자의 모든 아이 처방을 서버에서 불러와요(목록 → 상세 → 가이드가 있으면 가이드).
- * 상세는 처방 번호·상태가 같으면 다시 받지 않아요. 가이드는 한 번 만들면 바뀌지 않아서 처방마다 한 번만 받아요.
+ * 상세·가이드는 그 아이의 records 버전이 같으면 다시 받지 않아요(병명 고치기·가이드 다시 만들기는 버전이 바뀌어요).
+ * 화면을 켜 둔 동안에는 버전 토큰을 5초마다 물어 달라진 영역만 다시 받아요(다른 보호자가 바꾼 것).
  * 목록·상세가 실패하면 직전 기록을 그대로 둬요. 가이드만 실패하면 그 처방은 가이드 없이 보여요.
  */
 function useServerPrescriptionRecords() {
@@ -306,21 +318,46 @@ function useServerPrescriptionRecords() {
   const onRecordPage = RECORD_PATHS.includes(pathname);
   // 종 알림은 모든 화면에 있어서, 아직 한 번도 못 받았으면 어느 화면이든 불러와요. 실패하면 화면을 옮길 때 다시 해 봐요.
   const watching = onRecordPage || !records.loaded;
-  // 5초 조회는 기록을 보여 주는 화면에서만 해요(watching은 다른 화면에서도 켜질 수 있어서 쓰지 않아요).
-  // 가이드 화면도 아이의 약 정보를 보여 줘서, 공유가 해제되면 알아채야 해요.
-  const polling = onRecordPage || pathname === '/guide';
+  // 가장 최근에 본 버전 토큰 — 필요시 약·집 약처럼 따로 받는 칸이 이 값이 바뀌면 다시 받아요.
+  const [versions, setVersions] = useState({});
+  const publish = useCallback(
+    (latest) => setVersions((prev) => (JSON.stringify(prev) === JSON.stringify(latest) ? prev : latest)),
+    [],
+  );
+  // seen: 화면에 반영한 토큰(받기에 성공한 것만 적어요), cached: 상세·가이드 캐시를 만든 때의 records 토큰
+  const seen = useRef({ profile: {}, records: {}, doses: {} });
+  const cached = useRef({});
+  const loading = useRef(false);
+  const attempted = useRef({ key: '', at: 0 });
+  const doseSaves = useRef(0);
 
   useEffect(() => {
     if (!hasLoginToken() || !childIds) {
       detailCache.current.clear();
       guideCache.current.clear();
+      seen.current = { profile: {}, records: {}, doses: {} };
+      cached.current = {};
       setRecords(EMPTY_SERVER_RECORDS);
       return undefined;
     }
     if (!watching) return undefined;
     let cancelled = false;
+    loading.current = true;
     (async () => {
       try {
+        const ids = childIds.split(',');
+        // 버전을 먼저 읽어요. 그 뒤에 받는 값은 이 버전과 같거나 더 새 값이에요. 실패해도 기록은 받아요.
+        const latest = await fetchChildVersions().catch(() => null);
+        const savesBefore = doseSaves.current;
+        for (const childId of latest ? ids : []) {
+          const version = latest[childId]?.records;
+          if (cached.current[childId] === version) continue;
+          for (const cache of [detailCache.current, guideCache.current]) {
+            for (const key of [...cache.keys()]) if (key.startsWith(`${childId}|`)) cache.delete(key);
+          }
+          cached.current[childId] = version;
+        }
+        const failedGuides = new Set(); // 가이드를 못 받은 아이 — 나중에 다시 받아요.
         // 알림 설정은 따로 받아요. 실패해도 처방 기록은 보여 주고, 알림은 직전 값(처음이면 기본값)을 써요.
         // 아이마다 따로 받아서, 한 아이가 실패해도 다른 아이의 알림·체크 기록은 새 값으로 보여요(실패한 아이만 직전 값).
         const alarmLists = Promise.all(childIds.split(',').map((id) => fetchChildAlarms(id).catch(() => null)));
@@ -330,8 +367,8 @@ function useServerPrescriptionRecords() {
         const healthLists = Promise.all(childIds.split(',').map((id) => fetchHealthRecords(id).catch(() => null)));
         const lists = await Promise.all(childIds.split(',').map(fetchChildPrescriptions));
         const details = await Promise.all(
-          lists.flat().map(async (summary) => {
-            const key = `${summary.prescription_id}|${summary.status}`;
+          lists.flatMap((list, i) => list.map((summary) => ({ ...summary, childId: ids[i] }))).map(async (summary) => {
+            const key = `${summary.childId}|${summary.prescription_id}|${summary.status}`;
             if (!detailCache.current.has(key)) detailCache.current.set(key, fetchPrescriptionDetail(summary.prescription_id));
             try {
               return await detailCache.current.get(key);
@@ -345,11 +382,13 @@ function useServerPrescriptionRecords() {
           details.map(async (detail) => {
             if (detail.status !== 'GUIDE_DONE' && !detail.has_guide) return null;
             const id = detail.prescription_id;
-            if (!guideCache.current.has(id)) guideCache.current.set(id, fetchGuide(id));
+            const key = `${detail.child_id}|${id}`;
+            if (!guideCache.current.has(key)) guideCache.current.set(key, fetchGuide(id));
             try {
-              return await guideCache.current.get(id);
+              return await guideCache.current.get(key);
             } catch {
-              guideCache.current.delete(id);
+              guideCache.current.delete(key);
+              failedGuides.add(String(detail.child_id));
               return null;
             }
           }),
@@ -359,7 +398,19 @@ function useServerPrescriptionRecords() {
         const healthRecords = await healthLists;
         if (cancelled) return;
         const built = details.map((detail, i) => recordFromServerPrescription(detail, guides[i]));
-        const ids = childIds.split(',');
+        // 받는 사이 이 화면에서 저장했으면 옛 체크일 수 있어 직전 값을 둬요(다음 조회에서 받아요).
+        const savedMeanwhile = savesBefore !== doseSaves.current;
+        const stamps = {};
+        ids.forEach((childId, i) => {
+          const version = latest?.[childId];
+          if (!version) return;
+          if (alarms[i] && healthRecords[i] && !failedGuides.has(childId)) {
+            seen.current.records[childId] = version.records;
+            stamps[childId] = version.records;
+          }
+          if (doseLogs[i] && !savedMeanwhile) seen.current.doses[childId] = version.doses;
+        });
+        if (latest) publish(latest);
         const visitsOfChild = (childId) => built.filter((r) => r.visit.childId === childId).map((r) => r.visit.id);
         setRecords((prev) => ({
           visits: [
@@ -380,23 +431,29 @@ function useServerPrescriptionRecords() {
             ),
           ),
           // 체크 기록 → { '아이|날짜|때|약 이름|rx처방 번호': 먹였는지 }. 키가 없으면 '기록 없음'이에요.
-          doses: Object.fromEntries(
-            ids.flatMap((childId, i) =>
-              doseLogs[i]
-                ? doseLogs[i].map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name, `rx${d.prescription_id}`), d])
-                : Object.entries(prev.doses).filter(([key]) => key.startsWith(`${childId}|`)),
+          doses: savedMeanwhile
+            ? prev.doses
+            : Object.fromEntries(
+              ids.flatMap((childId, i) =>
+                doseLogs[i]
+                  ? doseEntries(childId, doseLogs[i])
+                  : Object.entries(prev.doses).filter(([key]) => key.startsWith(`${childId}|`)),
+              ),
             ),
-          ),
+          stamps: { ...prev.stamps, ...stamps },
           loaded: true,
           error: alarms.some((a) => !a) || doseLogs.some((d) => !d) || healthRecords.some((h) => !h),
         }));
       } catch {
         // 서버에 닿지 않으면 직전 기록을 그대로 보여 주고, '다시 불러오기'를 안내해요.
         if (!cancelled) setRecords((prev) => ({ ...prev, error: true }));
+      } finally {
+        if (!cancelled) loading.current = false;
       }
     })();
     return () => {
       cancelled = true;
+      loading.current = false;
     };
   }, [childIds, watching, pathname, reloadKey]);
 
@@ -410,41 +467,67 @@ function useServerPrescriptionRecords() {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [onRecordPage, reload]);
-  // 화면을 켜 둔 동안 다른 보호자가 바꾼 복약 체크를 받아요(체크 기록만). 연결이 끊겼다 돌아와도 다음 차례에 최신 값이 돼요.
-  const doseSaves = useRef(0);
+  // 화면을 켜 둔 동안 다른 보호자가 바꾼 것을 받아요. 연결이 끊겼다 돌아와도 다음 차례에 최신 값이 돼요.
+  // 아이가 0명이어도 물어요 — 공유가 새로 붙은 것을 알아야 해요.
   useEffect(() => {
-    if (!polling || !childIds) return undefined;
-    const ids = childIds.split(',');
+    if (!onRecordPage) return undefined;
+    const ids = childIds ? childIds.split(',') : [];
     let stopped = false;
     let busy = false;
     const poll = async () => {
       if (busy || document.visibilityState !== 'visible' || !hasLoginToken()) return;
       busy = true;
-      const savesBefore = doseSaves.current;
-      const lists = await Promise.all(ids.map((id) => fetchChildDoses(id).catch((error) => (error.status === 404 ? 'gone' : null))));
-      busy = false;
-      // 받는 사이 이 화면에서 저장했으면 옛 값일 수 있어 버려요(다음 차례에 받아요).
-      if (stopped || savesBefore !== doseSaves.current) return;
-      // 공유가 해제됐거나 지워진 아이예요. 아이 목록을 다시 받아 화면에서 빼요.
-      if (lists.includes('gone')) refreshChildren();
-      if (!lists.some(Array.isArray)) return;
-      setRecords((prev) => ({
-        ...prev,
-        doses: Object.fromEntries(
-          ids.flatMap((childId, i) =>
-            Array.isArray(lists[i])
-              ? lists[i].map((d) => [doseKey(childId, d.dose_date, d.slot, d.medication_name, `rx${d.prescription_id}`), d])
-              : Object.entries(prev.doses).filter(([key]) => key.startsWith(`${childId}|`)),
-          ),
-        ),
-      }));
+      try {
+        const latest = await fetchChildVersions();
+        if (stopped) return;
+        publish(latest);
+        const serverIds = Object.keys(latest);
+        const listChanged = serverIds.length !== ids.length || serverIds.some((id) => !ids.includes(id));
+        const stale = (area) => ids.filter((id) => latest[id] && seen.current[area][id] !== latest[id][area]);
+        // 아이 정보·동의가 바뀌었거나 공유가 붙거나 풀렸어요. 목록이 달라지면 기록은 위 effect가 다시 받아요.
+        if (listChanged || stale('profile').length) {
+          if (await refreshChildren({ quiet: true })) {
+            for (const id of serverIds) seen.current.profile[id] = latest[id].profile;
+          }
+          if (listChanged) return;
+        }
+        if (stopped || loading.current) return;
+        const staleRecords = stale('records');
+        if (staleRecords.length) {
+          const key = JSON.stringify(staleRecords.map((id) => [id, latest[id].records]));
+          if (key !== attempted.current.key || Date.now() - attempted.current.at > RETRY_MS) {
+            attempted.current = { key, at: Date.now() };
+            reload();
+            return;
+          }
+        }
+        const changed = stale('doses');
+        if (!changed.length) return;
+        const savesBefore = doseSaves.current;
+        const lists = await Promise.all(changed.map((id) => fetchChildDoses(id).catch(() => null)));
+        // 받는 사이 이 화면에서 저장했으면 옛 값일 수 있어 버려요(다음 차례에 받아요).
+        if (stopped || savesBefore !== doseSaves.current) return;
+        const got = changed.filter((_, i) => lists[i]);
+        for (const id of got) seen.current.doses[id] = latest[id].doses;
+        setRecords((prev) => ({
+          ...prev,
+          doses: Object.fromEntries([
+            ...Object.entries(prev.doses).filter(([key]) => !got.some((id) => key.startsWith(`${id}|`))),
+            ...changed.flatMap((id, i) => (lists[i] ? doseEntries(id, lists[i]) : [])),
+          ]),
+        }));
+      } catch {
+        // 서버에 닿지 않았어요. 보이는 값은 그대로 두고 다음 차례에 다시 물어요.
+      } finally {
+        busy = false;
+      }
     };
-    const timer = setInterval(poll, DOSE_POLL_MS);
+    const timer = setInterval(poll, SYNC_POLL_MS);
     return () => {
       stopped = true;
       clearInterval(timer);
     };
-  }, [polling, childIds, refreshChildren]);
+  }, [onRecordPage, childIds, refreshChildren, publish, reload]);
   const applySavedDoses = useCallback((doses, items, saved) => {
     doseSaves.current += 1;
     setRecords((prev) => {
@@ -462,8 +545,8 @@ function useServerPrescriptionRecords() {
   }, []);
 
   return useMemo(
-    () => ({ ...records, reload, applySavedDoses }),
-    [records, reload, applySavedDoses],
+    () => ({ ...records, versions, reload, applySavedDoses }),
+    [records, versions, reload, applySavedDoses],
   );
 }
 
@@ -667,6 +750,15 @@ export function RecordsProvider({ children }) {
       serverError: server.error,
       /** 서버 기록을 다시 받아요(다시 불러오기 버튼). */
       reloadServer: server.reload,
+      /**
+       * 따로 받는 칸(필요시 약, 집 약, 함께 먹는 약 확인)이 다시 받을 때를 아는 값.
+       * records는 지금 보이는 기록을 받은 때의 토큰이라, 바뀌었을 때는 가이드도 새 값이에요.
+       */
+      syncVersionOf: (childId) => ({
+        records: server.stamps[childId] ?? '',
+        asNeeded: server.versions[childId]?.as_needed ?? '',
+        homeMeds: server.versions[childId]?.home_meds ?? '',
+      }),
       guidesOf: (childId) => (childId ? allGuides.filter((g) => g.childId === childId) : allGuides),
       /** 처방(건강기록 id)별 복약 알림을 켰는지. 처음엔 모두 켜져 있어요. 서버 처방은 저장된 값이에요. */
       isAlarmOn,
