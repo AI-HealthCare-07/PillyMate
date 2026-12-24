@@ -225,7 +225,7 @@ export function GuideScreen({ go, back, onTab }) {
             <GuideSources sources={guide.sources} />
             <Disclaimer />
           </div>
-          <aside className="hidden min-w-0 flex-col gap-4 lg:sticky lg:top-[88px] lg:flex">
+          <aside className="hidden min-w-0 flex-col gap-4 lg:sticky lg:top-20 lg:flex">
             {guide.danger.length > 0 && <DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} />}
             <Button variant="secondary" className="w-full" onClick={openGuides}>저장된 가이드 모두 보기</Button>
           </aside>

@@ -8,7 +8,7 @@ import { ChildSwitchSheet } from '../child/ChildSwitchSheet.jsx';
 import { GenderMark } from '../child/gender.jsx';
 import { signOut } from '../../api/authSession.js';
 
-/** 주요 메뉴 — 모바일은 하단 탭 바, 데스크톱(lg)은 왼쪽에 놓여요. */
+/** 주요 메뉴는 모바일에서 아래에, 데스크톱에서는 위에 놓여요. */
 export const TABS = [
   { key: 'home', label: '홈', icon: House },
   { key: 'history', label: '기록', icon: FileText },
@@ -17,21 +17,55 @@ export const TABS = [
   { key: 'my', label: 'MY', icon: UserRound },
 ];
 
-/**
- * 상단 바 — (모바일) 왼쪽 로고, 오른쪽 알림 버튼과 아이 전환 칩. 데스크톱 주요 메뉴는 왼쪽 사이드 메뉴(layout.jsx)에 있어요.
- * 데스크톱에서는 아이 전환 칩을 눌러 아이 정보 관리(MY)·로그아웃 메뉴도 열 수 있어요.
- * 높이: 모바일 56, 데스크톱(lg) 64.
- */
-export function NavBar({ onNavigate }) {
+/** 데스크톱에서는 로고 옆에 주요 메뉴를, 맨 오른쪽에 MY를 둬요. */
+export function NavBar({ tab, onNavigate }) {
+  const [desktop] = useState(() => window.matchMedia('(min-width: 1024px)'));
+  const [wide, setWide] = useState(desktop.matches);
+  useEffect(() => {
+    const resize = () => setWide(desktop.matches);
+    desktop.addEventListener('change', resize);
+    return () => desktop.removeEventListener('change', resize);
+  }, [desktop]);
+
+  // 화면 너비가 바뀌어도 열린 알림을 유지하고 Tab 순서를 화면과 맞춰요.
+  const notifications = <NotificationMenu key="notifications" onNavigate={onNavigate} />;
+  const child = <ChildMenu key="child" wide={wide} onNavigate={onNavigate} />;
+  const divider = <span key="divider" className="h-4 w-px bg-line" aria-hidden />;
+  const tabClass = 'relative h-full items-center justify-center whitespace-nowrap text-15 font-medium text-muted hover:text-ink aria-[current=page]:font-bold aria-[current=page]:text-ink after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 aria-[current=page]:after:bg-brand';
+
   return (
-    <header data-app-header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur lg:border-b-0">
-      <div className="relative flex h-14 items-center gap-3 pl-5 pr-3 lg:h-16 lg:px-10 xl:px-14">
-        <button type="button" onClick={() => onNavigate?.('home')} aria-label="PillyMate 홈으로" className="flex min-h-11 shrink-0 items-center rounded-md lg:hidden">
-          <Logo size={24} />
-        </button>
-        <div className="ml-auto flex min-w-0 items-center gap-1.5">
-          <NotificationMenu onNavigate={onNavigate} />
-          <ChildMenu onNavigate={onNavigate} />
+    <header data-app-header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur lg:h-14 lg:shrink-0 lg:bg-paper/85">
+      <div className="relative h-14 pl-5 pr-3 lg:static lg:h-full lg:px-10 xl:px-14">
+        <div className="mx-auto flex h-full w-full items-center gap-3 lg:relative lg:max-w-content lg:gap-8">
+          <button type="button" onClick={() => onNavigate?.('home')} aria-label="PillyMate 홈으로" className="flex min-h-11 shrink-0 items-center rounded-md">
+            <Logo size={24} />
+          </button>
+          <nav aria-label="주요 메뉴" className="hidden h-full shrink-0 gap-4 lg:flex">
+            {TABS.filter(({ key }) => key !== 'my').map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                aria-current={tab === key ? 'page' : undefined}
+                onClick={() => onNavigate?.(key)}
+                // 짧은 탭도 누르는 폭은 44px 이상이게, 보이는 간격은 그대로 두고 영역만 넓혀요.
+                className={`flex px-1.5 before:absolute before:inset-y-0 before:left-1/2 before:w-full before:min-w-11 before:-translate-x-1/2 ${tabClass}`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 lg:h-full lg:gap-4">
+            {wide ? [child, divider, notifications] : [notifications, child]}
+            <button
+              type="button"
+              aria-current={tab === 'my' ? 'page' : undefined}
+              onClick={() => onNavigate?.('my')}
+              className={`hidden min-w-11 gap-1.5 lg:flex ${tabClass}`}
+            >
+              <UserRound size={20} strokeWidth={1.75} aria-hidden />
+              MY
+            </button>
+          </div>
         </div>
       </div>
     </header>
@@ -39,35 +73,28 @@ export function NavBar({ onNavigate }) {
 }
 
 /** 아이 전환 칩 + 펼침 메뉴. 아이를 바로 바꾸고, 아이 관리·추가·로그아웃으로 갈 수 있어요. */
-export function ChildMenu({ onNavigate }) {
+export function ChildMenu({ onNavigate, wide }) {
   const { childList, childId, child, selectChild, status } = useSelectedChild();
   // 목록을 받는 중이거나 실패했을 때 '아이 없음'으로 보이면 아이가 사라진 것처럼 보여요.
   const name = child?.name ?? (status === 'error' ? '불러오기 실패' : status === 'ready' ? '아이 없음' : '불러오는 중');
 
-  const [desktop] = useState(() => window.matchMedia('(min-width: 1024px)'));
-  const [wide, setWide] = useState(desktop.matches);
   const [sheetOpen, setSheetOpen] = useState(false);
   useEffect(() => {
-    const resize = () => {
-      setWide(desktop.matches);
-      setSheetOpen(false);
-    };
-    desktop.addEventListener('change', resize);
-    return () => desktop.removeEventListener('change', resize);
-  }, [desktop]);
+    if (wide) setSheetOpen(false);
+  }, [wide]);
 
   const trigger = ({ open, toggle, props }) => (
     <button
       type="button"
       onClick={toggle}
       aria-label={`아이 바꾸기, 지금은 ${name}`}
-      className={`inline-flex h-11 min-w-0 max-w-full items-center gap-1.5 rounded-pill border py-1.5 pl-1.5 pr-3 transition-colors ${open ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-paper'}`}
+      className={`inline-flex h-11 min-w-0 max-w-full items-center gap-1.5 rounded-pill border py-1.5 pl-1.5 pr-3 transition-colors lg:rounded-md lg:pl-3 ${open ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-paper'}`}
       {...props}
     >
-      {child ? <Avatar name={name} gender={child.gender} size={28} /> : <span className="size-7 rounded-full bg-sunk" aria-hidden />}
+      {!wide && (child ? <Avatar name={name} gender={child.gender} size={28} /> : <span className="size-7 rounded-full bg-sunk" aria-hidden />)}
       <span className="min-w-0 max-w-[22vw] truncate text-15 font-semibold sm:max-w-[10rem]" title={name}>{name}</span>
       <GenderMark gender={child?.gender} size={13} />
-      <ChevronDown size={16} className={`text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+      <ChevronDown size={16} className={`text-muted transition-transform lg:shrink-0 ${open ? 'rotate-180' : ''}`} aria-hidden />
     </button>
   );
 

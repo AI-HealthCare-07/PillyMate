@@ -841,7 +841,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
         </div>
         <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:gap-12">
           {/* 데스크톱 원본 */}
-          <div className="hidden flex-col overflow-hidden rounded-xl border border-line bg-surface lg:sticky lg:top-[88px] lg:flex">
+          <div className="hidden flex-col overflow-hidden rounded-xl border border-line bg-surface lg:sticky lg:top-20 lg:flex">
             <div className="flex justify-center bg-paper p-5">
               {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[520px] w-full rounded-md object-contain" /> : <NoOriginalPhoto text={noPhotoText} />}
             </div>

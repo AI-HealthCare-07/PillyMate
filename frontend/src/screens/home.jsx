@@ -93,7 +93,7 @@ export function HomeScreen({ go, onTab }) {
 
   return (
     <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
-      <div className="flex flex-col gap-4 px-4 pb-6 pt-1 min-[390px]:px-5 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-x-8 xl:gap-y-6 xl:px-0 xl:pb-14 xl:pt-6">
+      <div className="flex flex-col gap-4 px-4 pb-6 pt-1 min-[390px]:px-5 lg:px-0 lg:pt-6 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start xl:gap-x-8 xl:gap-y-6 xl:pb-14">
         {/* 모바일과 데스크톱 모두 바탕 위에 인사를 보여요. */}
         <section className="xl:col-span-2">
           <div className="flex flex-col gap-1">

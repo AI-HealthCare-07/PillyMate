@@ -69,7 +69,7 @@ export default {
         pill: '999px',
       },
       spacing: { 13: '52px', 17: '68px' },
-      maxWidth: { content: '1120px', screen: '390px', form: '560px', reading: '720px' },
+      maxWidth: { content: '1200px', screen: '390px', form: '560px', reading: '720px' },
       // card: 화면의 핵심 카드(오늘 먹을 약) / raised: 떠 있는 메뉴 / paper: 처방전 그림
       // 움직임 — 화면 전환 은은한 페이드, 모달 바탕 페이드, 모바일 바텀시트 올라오기, 가운데 모달 살짝 커지기.
       // 크게 움직이지 않게 거리는 12px 이하, 시간은 140~200ms로 맞췄어요.
