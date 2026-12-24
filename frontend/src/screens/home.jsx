@@ -19,6 +19,7 @@ import { SurveyCard } from '../components/home/SurveyCard.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
 import { MedicationInteractions } from '../components/home/MedicationInteractions.jsx';
 import { HomeMedications } from '../components/home/HomeMedications.jsx';
+import { AllergyMedBadge, AllergyWarningCard, useAllergyWarnings } from '../components/home/AllergyWarnings.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
@@ -37,11 +38,14 @@ export function HomeScreen({ go, onTab }) {
   const care = childId ? activeCourse(childId, today) : null;
   const visits = childId ? visitsOf(childId) : [];
   const pending = visits.filter((v) => v.status);
+  const sync = syncVersionOf(childId); // 다른 보호자가 바꾸면 값이 달라져요
+  // 처방·집 약이 바뀌면 함께 먹는 약과 알레르기를 다시 확인해요.
+  const medsKey = `${today}|${homeMedsVersion}|${sync.records}|${sync.homeMeds}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`;
+  const allergyCheck = useAllergyWarnings(serverLoaded && child?.allergy ? childId : null, `${medsKey}|${child?.allergy}`);
   const doses = childId ? dosesOn(childId, today) : [];
   const notices = getDayDoseNotices(doses);
   const guides = childId ? guidesOf(childId) : [];
   const careGuide = care && guides.find((g) => g.visitId === care.visitId);
-  const sync = syncVersionOf(childId); // 다른 보호자가 바꾸면 값이 달라져요
   const todayLabel = fromKey(today).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
 
   // 아이 목록을 아직 받는 중이거나 받지 못했으면 '아이 없음'으로 보이지 않게 따로 보여요.
@@ -111,6 +115,9 @@ export function HomeScreen({ go, onTab }) {
             </div>
           )}
 
+          {/* 알레르기에 걸리는 약 — 먹이기 전에 보이도록 오늘 먹을 약보다 위에 둬요 */}
+          <AllergyWarningCard check={allergyCheck} />
+
           {/* 오늘 먹을 약 — 화면의 핵심. 세이지 계열 */}
           {care ? (
             <>
@@ -122,6 +129,7 @@ export function HomeScreen({ go, onTab }) {
                 missed={dosePlan?.missed ?? []}
                 alarmTimeOf={alarmTimeOf}
                 toggleSlot={toggleSlot}
+                allergyCheck={allergyCheck}
               />
             </>
           ) : !serverLoaded ? (
@@ -148,7 +156,7 @@ export function HomeScreen({ go, onTab }) {
           {serverLoaded && (
             <MedicationInteractions
               childId={childId}
-              refreshKey={`${today}|${homeMedsVersion}|${sync.records}|${sync.homeMeds}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`}
+              refreshKey={medsKey}
             />
           )}
 
@@ -163,12 +171,13 @@ export function HomeScreen({ go, onTab }) {
               version={sync}
               recordsFailed={serverError}
               fallbackText={careGuide?.asNeeded}
+              allergyCheck={allergyCheck}
             />
           )}
 
           {/* 집에서 함께 먹이는 약 — 처방전 없이 먹이는 약을 적으면 함께 먹는 약 확인에 들어가요 */}
           {serverLoaded && (
-            <HomeMedications childId={childId} today={today} version={sync.homeMeds} onChange={() => setHomeMedsVersion((n) => n + 1)} />
+            <HomeMedications childId={childId} today={today} version={sync.homeMeds} allergyCheck={allergyCheck} onChange={() => setHomeMedsVersion((n) => n + 1)} />
           )}
 
           {/* 보호자 설문 — 처방을 올려 본 뒤에만, 약 카드 아래에 작게 보여요. 닫으면 이 기기에서는 다시 안 나와요. */}
@@ -323,7 +332,7 @@ function GivenLine({ doses }) {
 
 /** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양. 먹인 사람·시각은 묶음 아래 한 줄(GivenLine)로.
  * 끝낸 약은 이름을 지우지 않고(취소선 없음) 앞 아이콘을 초록 체크로, '완료' 배지를 붙여 구분해요. */
-function CardMedRows({ doses }) {
+function CardMedRows({ doses, allergyCheck }) {
   return (
     <>
     <ul className="flex flex-col gap-2">
@@ -339,6 +348,7 @@ function CardMedRows({ doses }) {
             {d.given && <span className="rounded-pill bg-brand-soft px-1.5 text-12 font-semibold text-brand">완료</span>}
             {isTopical(d) && <span className="rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">바르는 약</span>}
             <EfficacyBadge med={d} />
+            <AllergyMedBadge check={allergyCheck} medicationId={d.medicationId} name={d.name} />
           </span>
           <span className="max-w-[40%] shrink-0 break-words text-right text-14 font-semibold text-ink">{d.dose}</span>
         </li>
@@ -350,13 +360,13 @@ function CardMedRows({ doses }) {
 }
 
 /** 약 박스 — 처방 1건이면 약 줄만, 여러 건이면 처방마다 작은 제목과 작은 체크 */
-function CardMedBox({ g, toggleSlot, saving }) {
+function CardMedBox({ g, toggleSlot, saving, allergyCheck }) {
   const courses = byCourse(g.doses);
   const box = 'rounded-xl border border-line bg-paper px-4 py-3 text-ink';
   // 다 끝낸 처방은 은은한 세이지 배경으로 (흐리게 하지 않아 이름·약효를 그대로 읽을 수 있어요)
   const doneBox = 'rounded-xl border border-brand/20 bg-brand-soft/60 px-4 py-3 text-ink';
   if (courses.length === 1) {
-    return <div className={`flex flex-col gap-2 ${g.done ? doneBox : box}`}><CardMedRows doses={g.doses} /></div>;
+    return <div className={`flex flex-col gap-2 ${g.done ? doneBox : box}`}><CardMedRows doses={g.doses} allergyCheck={allergyCheck} /></div>;
   }
   return (
     <div className="flex flex-col gap-2.5">
@@ -380,7 +390,7 @@ function CardMedBox({ g, toggleSlot, saving }) {
               </span>
             </button>
           </div>
-          <CardMedRows doses={c.doses} />
+          <CardMedRows doses={c.doses} allergyCheck={allergyCheck} />
         </div>
       ))}
     </div>
@@ -388,7 +398,7 @@ function CardMedBox({ g, toggleSlot, saving }) {
 }
 
 /** 카드 한 장의 내용 */
-function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving }) {
+function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving, allergyCheck }) {
   const courses = byCourse(g.doses);
   const multi = courses.length > 1;
   const dayMulti = new Set(slots.flatMap((x) => x.doses.map((d) => d.course.id))).size > 1;
@@ -408,7 +418,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             <span className="flex size-9 items-center justify-center rounded-full bg-ok text-on-brand"><Check size={20} strokeWidth={3} aria-hidden /></span>
             <h3 className="text-20 font-bold">{g.slot} 약 다 {verb.done}</h3>
           </div>
-          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
+          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} allergyCheck={allergyCheck} />
           <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: g.doses, done: true })}
             className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">전체 체크 취소</button>
         </>
@@ -424,7 +434,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             {now ? `${g.slot} 약 ${verb.time}` : late ? `${g.slot} 약, ${verb.ask}` : `${g.slot} 약`}
           </h3>
           {source && <p className="-mb-1 break-words text-12 font-semibold text-muted">{source}</p>}
-          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
+          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} allergyCheck={allergyCheck} />
           <button type="button" disabled={saving} onClick={() => onGiven(g)}
             className={`mt-auto flex min-h-12 items-center justify-center gap-1.5 rounded-xl text-16 font-bold ${
               now || late ? 'bg-brand text-on-brand' : 'text-brand ring-1 ring-inset ring-line'}`}>
@@ -437,7 +447,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
   );
 }
 
-function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
+function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot, allergyCheck }) {
   const n = slots.length;
   if (!n) return <h2 className="text-18 font-bold text-brand">오늘 먹을 약</h2>;
   const doneCount = slots.filter((x) => x.done).length;
@@ -461,7 +471,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
         );
       },
       renderCard: ({ save, busy }) => (
-        <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy}
+        <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy} allergyCheck={allergyCheck}
           onGiven={(g) => save({ doses: g.doses.filter((d) => !d.given), done: false }, true)} />
       ),
     };
