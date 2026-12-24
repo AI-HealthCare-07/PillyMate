@@ -21,6 +21,8 @@ erDiagram
     CHILD ||--o{ PRESCRIPTION : "1:N (CASCADE)"
     PRESCRIPTION ||--o{ MEDICATION : "1:N (CASCADE)"
     PRESCRIPTION ||--o| GUIDE : "1:0..1 (CASCADE)"
+    PRESCRIPTION ||--o{ CHAT_MESSAGE : "1:N (CASCADE, 챗봇 대화)"
+    GUARDIAN ||--o{ CHAT_MESSAGE : "1:N (CASCADE, 물어본 사람)"
     MEDICATION ||--o{ MEDICATION_ALARM : "1:N (CASCADE, 복약 알림)"
     MEDICATION ||--o{ MEDICATION_DOSE_LOG : "1:N (CASCADE, 복약 체크)"
     CHILD ||--o{ HOME_MEDICATION : "1:N (CASCADE, 집 약)"
@@ -147,6 +149,17 @@ erDiagram
         datetime taken_at "먹인 시각, NOT NULL"
         bigint checked_by_guardian_id FK "NULL"
         datetime created_at "NOT NULL"
+    }
+
+    CHAT_MESSAGE {
+        bigint chat_message_id PK "AUTO_INCREMENT"
+        bigint guardian_id FK "물어본 사람, NOT NULL"
+        bigint prescription_id FK "NOT NULL"
+        boolean is_user "true 질문 / false 챗봇 답, NOT NULL"
+        longtext text "NOT NULL"
+        boolean needs_professional "DEFAULT false, NOT NULL"
+        json sources "인용한 자료, NOT NULL"
+        datetime created_at "IDX, 30일 뒤 삭제, NOT NULL"
     }
 ```
 
@@ -276,9 +289,23 @@ erDiagram
 
 > 같은 약·날·먹는 때를 다시 보내면 덮어씁니다 (UNIQUE). 미래 날짜·복용 기간 밖 날짜는 앱에서 막습니다 (`PUT /prescriptions/{prescription_id}/doses`, `app/services/medication_doses.py`). 마이그레이션 5번.
 
-### 2.9 `HOME_MEDICATION`·`HOME_MEDICATION_DOSE_LOG` (집 약과 먹인 기록 · `/children/{id}/home-medications`, `/children/{id}/home-medication-doses`)
+### 2.9 `CHAT_MESSAGE` (챗봇 대화 · `/prescriptions/{id}/chat`, `/children/{id}/chat`, 12/23 추가)
+| 컬럼명 | 타입 | 제약조건 | NULL | 설명 |
+| :--- | :--- | :--- | :---: | :--- |
+| `chat_message_id` | `BIGINT` | `PK`, `AUTO_INCREMENT` | N | 메시지 고유 ID. 보여 주는 순서 |
+| `guardian_id` | `BIGINT` | `FK (GUARDIAN)`, `IDX (guardian_id, prescription_id, chat_message_id)` | N | 물어본 사람 (`ON DELETE CASCADE`). 이 사람만 볼 수 있음 |
+| `prescription_id` | `BIGINT` | `FK (PRESCRIPTION)` | N | 어느 처방에 물었는지 (`ON DELETE CASCADE`) |
+| `is_user` | `BOOLEAN` | - | N | `true` 보호자 질문 / `false` 챗봇 답 |
+| `text` | `LONGTEXT` | - | N | 보호자가 적은 그대로, 또는 화면에 보여 준 답 |
+| `needs_professional` | `BOOLEAN` | `DEFAULT FALSE` | N | 답에 '의사·약사 상담' 강조를 보였는지 |
+| `sources` | `JSON` | - | N | 답에 원문을 인용한 자료 `[{title, url}]` |
+| `created_at` | `DATETIME(6)` | `IDX`, `DEFAULT CURRENT_TIMESTAMP(6)` | N | 저장 시각. 30일이 지나면 서버가 지움 |
 
-`HOME_MEDICATION`은 보호자가 적은 처방 없는 약입니다 (마이그레이션 25번). `HOME_MEDICATION_DOSE_LOG`는 그 약을 먹이거나 쓴 시각을 한 번에 한 줄씩 남깁니다 (마이그레이션 26번).
+> 부보호자 연결을 끊으면 그 부보호자의 대화는 앱에서 지웁니다(`app/services/chat/history.py`). 마이그레이션 26번.
+
+### 2.10 `HOME_MEDICATION`·`HOME_MEDICATION_DOSE_LOG` (집 약과 먹인 기록 · `/children/{id}/home-medications`, `/children/{id}/home-medication-doses`)
+
+`HOME_MEDICATION`은 보호자가 적은 처방 없는 약입니다 (마이그레이션 25번). `HOME_MEDICATION_DOSE_LOG`는 그 약을 먹이거나 쓴 시각을 한 번에 한 줄씩 남깁니다 (마이그레이션 27번).
 
 | 컬럼명 | 타입 | 제약조건 | NULL | 설명 |
 | :--- | :--- | :--- | :---: | :--- |
@@ -357,7 +384,7 @@ ALTER TABLE medication_alarm
 
 | 대상 | 전 | 후 | 이유 |
 | :--- | :--- | :--- | :--- |
-| `HOME_MEDICATION_DOSE_LOG` | 없음 | 테이블 추가 (2.9절) | 집 약을 먹인 시각을 남기고 같은 해열 성분을 알려 주기 (마이그레이션 26) |
+| `HOME_MEDICATION_DOSE_LOG` | 없음 | 테이블 추가 (2.10절) | 집 약을 먹인 시각을 남기고 같은 해열 성분을 알려 주기 (마이그레이션 27) |
 
 ### v1.2 추가 (2026-12-07) — 투약의뢰서 (REQ-MED-005)
 

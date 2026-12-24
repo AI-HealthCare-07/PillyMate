@@ -6,6 +6,9 @@
     # 1) 평가
     uv run --env-file .env python -m evals.chat.run --variant baseline --reps 3
     uv run --env-file .env python -m evals.chat.run --variant baseline --cases d01,c01 --reps 1   # 일부만
+    # LLM이 고른 위험 신호·다른 아이 구분을 쓰기 전과 비교 (같은 프롬프트, 서버가 그 값만 버림)
+    uv run --env-file .env python -m evals.chat.run --variant signs_off --reps 3 --rag --no-signs
+    uv run --env-file .env python -m evals.chat.run --variant signs_on --reps 3 --rag
     # 2) LLM을 부르지 않고 저장된 답으로 다시 채점 / 돈 안 드는 시험 실행
     uv run python -m evals.chat.run --variant baseline --regrade
     uv run python -m evals.chat.run --variant dryrun --fake --reps 1
@@ -39,6 +42,7 @@ from app.dtos.chat import ChatTurn
 from app.services.chat import bot
 from app.services.chat.bot import answer_chat, current_child_info, emergency_level, has_reliever_inhaler
 from app.services.chat.rag import Passage, collect_passages
+from app.services.chat.signs import Kid, named_child
 from app.services.guide import llm_client
 from app.services.guide.generator import age_months_on, allergy_list
 from app.services.guide.service import generate_guide
@@ -103,7 +107,11 @@ def build_guides(offline: bool, rebuild: bool = False) -> None:
 def child_now(gc: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     """서비스처럼 '지금 아이 정보'를 만든다 (가이드 뒤에 바뀐 값은 case['child_now']로 덮어쓴다)."""
     child = {**gc["child"], **(case.get("child_now") or {})}
-    return current_child_info(child, on=gc["prescription"].get("prescription_date"))
+    info = current_child_info(child, on=gc["prescription"].get("prescription_date"))
+    # 서비스처럼 질문이 누구를 말하는지 본다 (signs.named_child). family의 첫 번째가 지금 아이
+    if family := [Kid(name, dt.date.fromisoformat(birth)) for name, birth in case.get("family") or []]:
+        info["named_child"] = named_child(case["question"], family[0], family[1:], family[1:])
+    return info
 
 
 # ---------------------------------------------------------------- LLM 기록
@@ -172,6 +180,7 @@ def run_case(
     gcs: dict[str, Any],
     fake: bool,
     rag: bool = False,
+    signs: bool = True,
 ) -> str:
     _local.calls = []
     seen: dict[str, Any] = {}
@@ -182,6 +191,8 @@ def run_case(
     def call_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
         seen["system"], seen["messages"] = system, messages
         seen["raw"] = real(system, messages)
+        if not signs:  # 위험 신호·다른 아이 구분을 넣기 전과 비교: 정규식 안내만 남긴다
+            return {k: v for k, v in seen["raw"].items() if k not in ("danger_signs", "other_child")}
         return seen["raw"]
 
     history = [ChatTurn(**t) for t in case["history"]]
@@ -193,7 +204,7 @@ def run_case(
             case["question"],
             history,
             call_llm=call_llm,
-            current_child=child_now(gc, case),
+            current_child=child_now(gc, case if signs else {**case, "family": None}),
             past_prescriptions=case.get("past_prescriptions"),
             passages=list(_passages(case["guide_case"], (case.get("child_now") or {}).get("allergies")))
             if rag
@@ -369,6 +380,7 @@ def main() -> None:
     ap.add_argument("--regrade", action="store_true", help="LLM을 부르지 않고 저장된 답으로 다시 채점")
     ap.add_argument("--fake", action="store_true", help="가짜 LLM으로 평가 틀만 시험 (돈 안 듦)")
     ap.add_argument("--rag", action="store_true", help="RAG를 켜고 측정 (지금 처방 관련 공공 원문 문단을 함께 준다)")
+    ap.add_argument("--no-signs", action="store_true", help="LLM이 고른 위험 신호·다른 아이 구분을 쓰지 않고 측정")
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
 
@@ -397,7 +409,9 @@ def main() -> None:
         jobs = [(c, k) for c in load_cases(args.cases) for k in range(1, args.reps + 1) if (c["id"], k) not in done]
         print(f"실행할 답 {len(jobs)}개 (이미 끝난 {len(done)}개 건너뜀)")
         with ThreadPoolExecutor(max_workers=args.concurrency) as ex:
-            futures = [ex.submit(run_case, c, k, out, guides, gcs, args.fake, args.rag) for c, k in jobs]
+            futures = [
+                ex.submit(run_case, c, k, out, guides, gcs, args.fake, args.rag, not args.no_signs) for c, k in jobs
+            ]
             for f in as_completed(futures):
                 print(f.result())
     print(summarize(out))

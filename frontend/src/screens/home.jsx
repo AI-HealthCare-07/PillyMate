@@ -26,7 +26,7 @@ import { AllergyMedBadge, AllergyWarningCard, useAllergyWarnings } from '../comp
  * 먹였어요 체크는 기록 탭의 복약 달력과 같은 데이터를 써요.
  */
 export function HomeScreen({ go, onTab }) {
-  const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
+  const { childId, child, status: childStatus, loadError, refreshChildren, canAddChild } = useSelectedChild();
   const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf, syncVersionOf } = useRecords();
   const navigate = useNavigate();
   const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
@@ -78,9 +78,11 @@ export function HomeScreen({ go, onTab }) {
         <div className="flex flex-1 flex-col items-center justify-center gap-5 px-5 py-16 text-center">
           <Illustration className="w-[150px]" />
           <p className="text-20 font-bold">먼저 아이를 등록해 주세요</p>
-          <button type="button" onClick={addFlow.start} className="inline-flex h-13 items-center gap-2 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">
-            <UserPlus size={19} aria-hidden />아이 추가하기
-          </button>
+          {canAddChild && (
+            <button type="button" onClick={addFlow.start} className="inline-flex h-13 items-center gap-2 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">
+              <UserPlus size={19} aria-hidden />아이 추가하기
+            </button>
+          )}
           {addFlow.modal}
         </div>
       </AppShell>

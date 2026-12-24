@@ -25,6 +25,7 @@ TORTOISE_APP_MODELS = [
     "app.models.temporary_shares",
     "app.models.social_accounts",
     "app.models.health_records",
+    "app.models.chat_messages",
 ]
 
 TORTOISE_ORM = {

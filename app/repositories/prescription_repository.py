@@ -4,6 +4,7 @@ from typing import Any
 
 from tortoise.expressions import Q
 
+from app.models.children import Child
 from app.models.guides import Guide
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus
@@ -26,6 +27,11 @@ class PrescriptionRepository:
             .prefetch_related("child")
             .first()
         )
+
+    async def get_family(self, child: Child, asker_id: int) -> tuple[list[Child], list[Child]]:
+        """(물어본 사람이 볼 수 있는 다른 아이들, 같은 주보호자의 다른 아이들)."""
+        seen = Child.filter(Q(guardian_id=asker_id) | Q(caregivers__guardian_id=asker_id)).exclude(id=child.id)
+        return await seen.distinct(), await Child.filter(guardian_id=child.guardian_id).exclude(id=child.id)
 
     async def get_previous_prescriptions(
         self,

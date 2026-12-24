@@ -119,7 +119,7 @@ function GuideCard({ guide: g, child, active, ended, onOpen, alarmOn, onAlarmCha
 
       {/* 복약 알림 — 가이드를 열지 않아도 켜고 끌 수 있어요. 아직 먹는 중인 처방에만 보여요(끝난 처방은 알릴 약이 없어요). */}
       {alarmTimes.length > 0 && !ended && (
-        <AlarmBar on={alarmOn} onChange={onAlarmChange} times={alarmTimes} onEditTimes={onEditTimes} label={`${child.name} ${g.title}`} />
+        <AlarmBar canEdit={child.role === 'OWNER'} on={alarmOn} onChange={onAlarmChange} times={alarmTimes} onEditTimes={onEditTimes} label={`${child.name} ${g.title}`} />
       )}
 
       {onDelete && (
