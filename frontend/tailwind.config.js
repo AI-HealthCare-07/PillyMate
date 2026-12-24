@@ -13,6 +13,7 @@ export default {
         paper: '#F9F6F0',     // 전체 배경
         surface: '#FFFDF9',   // 콘텐츠 배경
         sunk: '#EFE5D5',      // 웜 베이지 — 눌린 칸, 세그먼트 바탕
+        quiet: { DEFAULT: '#F2EFE9', hover: '#EAE5DC' }, // 연한 웜 그레이 — 창 안의 보조 버튼 바탕
         ink: '#302923',       // 기본 텍스트
         muted: '#6B6560',     // 보조 텍스트 (#77716B는 AA 미달이라 보정)
         faint: '#726C66',     // 옅은 텍스트 — paper/surface 위에서만

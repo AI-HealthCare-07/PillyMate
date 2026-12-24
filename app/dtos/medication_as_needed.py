@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AsNeededDoseRequest(BaseModel):
@@ -12,6 +12,7 @@ class AsNeededDoseRequest(BaseModel):
     check_limits: bool = False
     # 경고를 본 뒤 "그래도 기록하기": 경고에 있던 마지막 기록 번호. 그사이 기록이 더 생겼으면 다시 409.
     confirmed_last_log_id: int | None = None
+    confirm_overlap: str | None = Field(default=None, max_length=4000)
 
 
 class AsNeededDoseResponse(BaseModel):

@@ -7,6 +7,7 @@ import { Tag } from '../ui/misc.jsx';
 import { CONSENT_ITEMS, CONSENT_VERSION, CheckRow } from './AddChildConsent.jsx';
 import { agreeHealthConsent, childConsentPathOf, createChildConsentLink, withdrawHealthConsent } from '../../api/childConsents.js';
 import { GuardianCodeForm } from './GuardianCodeForm.jsx';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 /** '2026-12-31' → '12월 31일' */
 const monthDay = (iso) => {
@@ -127,11 +128,13 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
         }}
       />
       <AlertDialog
+        onClose={() => setWithdrawAsk(false)}
+        closeDisabled={busy}
         open={withdrawAsk}
         title="건강정보 동의를 철회할까요?"
         description={`철회하면 ${child.name}의 처방·복약 가이드·복약 기록·복약 알림·직접 남긴 건강기록·집에서 쓰는 약·투약의뢰서·처방전 사진·알레르기·특이사항을 바로 지우고 되돌릴 수 없어요. 이름·생년월일 같은 아이 정보는 남고, 다시 동의하기 전까지 처방을 올리거나 건강기록·집에서 쓰는 약을 남길 수 없어요.`}
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <button
             type="button"
             disabled={busy}
@@ -141,7 +144,7 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
             {busy ? '철회하는 중…' : '철회하고 지우기'}
           </button>
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setWithdrawAsk(false)}>취소</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </section>
   );
@@ -185,14 +188,14 @@ function ChildLinkModal({ open, child, onClose }) {
             <p className="text-13 text-muted">
               <b className="text-ink">{dateTime(link.expires_at)}까지, 한 번만</b> 쓸 수 있어요. 다른 사람에게 보내지 마세요. 링크를 다시 만들면 이 링크는 바로 쓸 수 없게 돼요.
             </p>
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <DialogActions>
               <Button className="flex-1" onClick={copy}>
                 <Copy size={17} strokeWidth={2} className="mr-1.5" aria-hidden />{copied ? '복사했어요' : '링크 복사'}
               </Button>
               <Button variant="secondary" className="flex-1" onClick={() => window.open(childConsentPathOf(link.token), '_blank', 'noopener')}>
                 <ExternalLink size={17} strokeWidth={2} className="mr-1.5" aria-hidden />이 기기에서 열기
               </Button>
-            </div>
+            </DialogActions>
           </>
         )}
         <Button variant="secondary" onClick={onClose}>닫기</Button>
@@ -237,10 +240,10 @@ function HealthAgainModal({ open, child, onClose, onDone }) {
           <span className="text-15"><span className="mr-1 font-semibold text-brand">[필수]</span>건강정보 처리에 동의해요</span>
         </CheckRow>
         {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-3 text-14 font-medium text-danger">{error}</p>}
-        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={onClose}>취소</Button>
+        <DialogActions className="border-t border-line pt-4 sm:[&>button]:flex-none sm:[&>button]:px-5">
           <Button disabled={!checked || saving} onClick={save}>{saving ? '저장하는 중…' : '동의하기'}</Button>
-        </div>
+          <Button variant="secondary" onClick={onClose}>취소</Button>
+        </DialogActions>
       </div>
     </Modal>
   );

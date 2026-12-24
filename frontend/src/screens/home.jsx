@@ -30,6 +30,9 @@ export function HomeScreen({ go, onTab }) {
   const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf, syncVersionOf } = useRecords();
   const navigate = useNavigate();
   const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
+  const [homeForm, setHomeForm] = useState(null);
+  const openHomeForm = (med = null) => setHomeForm({ childId, med });
+  useEffect(() => { setHomeForm(null); }, [childId]);
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
@@ -118,7 +121,9 @@ export function HomeScreen({ go, onTab }) {
           )}
 
           {/* 알레르기에 걸리는 약 — 먹이기 전에 보이도록 오늘 먹을 약보다 위에 둬요 */}
-          <AllergyWarningCard check={allergyCheck} />
+          <div className="contents xl:hidden">
+            <AllergyWarningCard check={allergyCheck} />
+          </div>
 
           {/* 오늘 먹을 약 — 화면의 핵심. 세이지 계열 */}
           {care ? (
@@ -165,6 +170,9 @@ export function HomeScreen({ go, onTab }) {
           {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요. 약이 없어도 칸은 늘 보여요 */}
           {serverLoaded && (
             <AsNeededLog
+              key={`needed-${childId}`}
+              homeMedsVersion={homeMedsVersion}
+              onOpenHomeForm={openHomeForm}
               childId={childId}
               visits={visits}
               guides={guides}
@@ -179,7 +187,17 @@ export function HomeScreen({ go, onTab }) {
 
           {/* 집에서 함께 먹이는 약 — 처방전 없이 먹이는 약을 적으면 함께 먹는 약 확인에 들어가요 */}
           {serverLoaded && (
-            <HomeMedications childId={childId} today={today} version={sync.homeMeds} allergyCheck={allergyCheck} onChange={() => setHomeMedsVersion((n) => n + 1)} />
+            <HomeMedications
+              key={`home-${childId}`}
+              childId={childId}
+              today={today}
+              version={sync.homeMeds}
+              allergyCheck={allergyCheck}
+              form={homeForm?.childId === childId ? homeForm : null}
+              onOpen={openHomeForm}
+              onClose={() => setHomeForm(null)}
+              onChange={() => setHomeMedsVersion((n) => n + 1)}
+            />
           )}
 
           {/* 보호자 설문 — 처방을 올려 본 뒤에만, 약 카드 아래에 작게 보여요. 닫으면 이 기기에서는 다시 안 나와요. */}
@@ -204,7 +222,7 @@ export function HomeScreen({ go, onTab }) {
           )}
         </div>
 
-        {/* ── 데스크톱 오른쪽 단: 아이 정보 (색 사용 절제) ── */}
+        {/* ── 데스크톱 오른쪽 단: 아이 정보, 그 아래 알레르기 확인 (색 사용 절제) ── */}
         <aside className="hidden flex-col gap-4 xl:flex">
           <section aria-label="아이 정보" className="flex flex-col gap-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-lift">
             <div className="flex items-center gap-3.5 px-5 pb-4 pt-5">
@@ -219,6 +237,7 @@ export function HomeScreen({ go, onTab }) {
               <AllergyBadge allergy={child.allergy} block />
             </div>
           </section>
+          <AllergyWarningCard check={allergyCheck} />
         </aside>
       </div>
       {serverLoaded && (

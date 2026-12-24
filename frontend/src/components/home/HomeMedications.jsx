@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Home, Plus, X } from 'lucide-react';
 import { MIN_QUERY_LENGTH, searchDrugs } from '../../api/drugs.js';
-import { addHomeMedication, deleteHomeMedication, endHomeMedication, fetchHomeMedications } from '../../api/homeMedications.js';
+import { addHomeMedication, deleteHomeMedication, endHomeMedication, fetchHomeMedications, updateHomeMedication } from '../../api/homeMedications.js';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { Field } from '../ui/Field.jsx';
 import { AllergyMedBadge } from './AllergyWarnings.jsx';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 const SEARCH_DELAY_MS = 300; // 손을 멈춘 뒤 한 번만 검색해요
 
@@ -17,14 +18,20 @@ const monthDay = (iso) => {
 };
 
 /** 약 이름을 적으면 약 검색 후보를 보여 주고, 고르면 품목을 함께 저장해요. 못 찾아도 적은 이름 그대로 저장돼요. */
-function AddForm({ today, onSave, onCancel }) {
-  const [name, setName] = useState('');
+function AddForm({ today, form, onSave, onCancel }) {
+  const panel = useRef(null);
+  const editing = form.med;
+  const [name, setName] = useState(editing?.name ?? '');
   const [picked, setPicked] = useState(null);
   const [startedOn, setStartedOn] = useState(today);
   const [found, setFound] = useState({ query: '', items: [] });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const query = name.trim();
+
+  useEffect(() => {
+    panel.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [form]);
 
   useEffect(() => {
     if (picked || query.length < MIN_QUERY_LENGTH) return undefined;
@@ -44,6 +51,7 @@ function AddForm({ today, onSave, onCancel }) {
   const candidates = searched ? found.items : [];
 
   const save = async () => {
+    if (editing && !picked) return;
     if (!query) {
       setError('약 이름을 적어 주세요.');
       return;
@@ -59,7 +67,9 @@ function AddForm({ today, onSave, onCancel }) {
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl bg-paper p-3.5">
+    <div ref={panel} className="flex flex-col gap-3 rounded-xl bg-paper p-3.5">
+      {editing && <p className="break-words text-14 font-semibold">{editing.name} 대신 목록에서 맞는 약을 골라 주세요.</p>}
+      {!editing && <p className="text-13 text-muted">저장하면 '필요할 때 먹는 약'에도 올라와요.</p>}
       <Field
         label="약 이름"
         value={name}
@@ -101,12 +111,14 @@ function AddForm({ today, onSave, onCancel }) {
           ))}
         </ul>
       ) : searched ? (
-        <p className="text-13 text-muted">목록에서 찾지 못했어요. 적은 이름 그대로 저장돼요. 이름만으로는 함께 쓰는 약을 확인하지 못할 수 있어요.</p>
+        <p className="text-13 text-muted">
+          {editing ? '목록에서 찾지 못했어요. 약 이름의 일부만 적어 보세요.' : '목록에서 찾지 못했어요. 적은 이름 그대로 저장돼요. 이름만으로는 함께 쓰는 약을 확인하지 못할 수 있어요.'}
+        </p>
       ) : null}
-      <Field label="사용하기 시작한 날" type="date" value={startedOn} max={today} onChange={(e) => setStartedOn(e.target.value || today)} />
+      {!editing && <Field label="사용하기 시작한 날" type="date" value={startedOn} max={today} onChange={(e) => setStartedOn(e.target.value || today)} />}
       <div className="flex gap-2">
         <Button variant="secondary" className="h-11 flex-1" onClick={onCancel} disabled={saving}>취소</Button>
-        <Button className="h-11 flex-1" onClick={save} disabled={saving}>{saving ? '저장 중…' : '저장'}</Button>
+        <Button className="h-11 flex-1" onClick={save} disabled={saving || Boolean(editing && !picked)}>{saving ? '저장 중…' : '저장'}</Button>
       </div>
     </div>
   );
@@ -116,33 +128,18 @@ function AddForm({ today, onSave, onCancel }) {
  * 홈: 처방전 없이 집에서 함께 쓰는 약(영양제·상비약·다른 병원 약)을 적어요.
  * 적은 약은 '함께 먹는 약 확인'에 들어가요. 바뀌면 onChange로 알려 확인 카드를 다시 불러요.
  */
-export function HomeMedications({ childId, today, version, onChange, allergyCheck }) {
+export function HomeMedications({ childId, today, version, form, onOpen, onClose, onChange, allergyCheck }) {
   const [items, setItems] = useState(null);
-  const [adding, setAdding] = useState(false);
+  const [hasDoses, setHasDoses] = useState('');
+  const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(null); // 지우거나 그만 먹일 약
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false); // 마지막으로 받기에 실패했어요
   const retry = useRetryWhileFailed(stale);
 
-  useEffect(() => {
-    if (!childId) return undefined;
-    let cancelled = false;
-    setItems(null);
-    setAdding(false);
-    setStale(false);
-    fetchHomeMedications(childId)
-      .then((rows) => { if (!cancelled) setItems(rows); })
-      .catch(() => {
-        if (cancelled) return;
-        setItems([]);
-        setStale(true);
-      });
-    return () => { cancelled = true; };
-  }, [childId]);
-
   // 다른 보호자가 적거나 지웠으면 다시 받아요. 적고 있는 칸은 그대로 둬요.
   useEffect(() => {
-    if (!childId || (!version && !retry)) return undefined;
+    if (!childId) return undefined;
     let cancelled = false;
     fetchHomeMedications(childId)
       .then((rows) => {
@@ -150,36 +147,57 @@ export function HomeMedications({ childId, today, version, onChange, allergyChec
         setStale(false);
         setItems(rows);
       })
-      .catch(() => { if (!cancelled) setStale(true); });
+      .catch(() => {
+        if (cancelled) return;
+        setItems((prev) => prev ?? []);
+        setStale(true);
+      });
     return () => { cancelled = true; };
-  }, [childId, version, retry]);
+  }, [childId, today, version, retry]);
 
   const reload = async () => {
-    setItems(await fetchHomeMedications(childId));
-    onChange?.();
+    onChange();
+    try {
+      setItems(await fetchHomeMedications(childId));
+      setStale(false);
+    } catch {
+      setStale(true);
+    }
   };
 
-  const add = async (data) => {
-    await addHomeMedication(childId, data);
-    setAdding(false);
+  const save = async (data) => {
+    if (form.med) await updateHomeMedication(childId, form.med.home_medication_id, data);
+    else await addHomeMedication(childId, data);
+    onClose();
     await reload();
   };
 
   const act = async (kind) => {
-    const target = removing;
-    setRemoving(null);
+    setBusy(true);
     setError('');
     try {
-      if (kind === 'end') await endHomeMedication(childId, target.home_medication_id, today);
-      else await deleteHomeMedication(childId, target.home_medication_id);
+      if (kind === 'end') await endHomeMedication(childId, removing.home_medication_id, today);
+      else {
+        await deleteHomeMedication(childId, removing.home_medication_id);
+        // 지운 약의 '다시 고르기' 칸이 열려 있으면 닫아요.
+        if (form?.med?.home_medication_id === removing.home_medication_id) onClose();
+      }
+      setRemoving(null);
       await reload();
     } catch (e) {
-      setError(e.message || '저장하지 못했어요.');
+      if (e.code === 'HOME_MEDICATION_HAS_DOSES') {
+        setHasDoses(e.detail.message);
+      } else {
+        setRemoving(null);
+        setError(e.message || '저장하지 못했어요.');
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
-  if (items === null) return null;
-  const active = items.filter((m) => m.active);
+  if (items === null && !form) return null;
+  const active = (items ?? []).filter((m) => m.active);
 
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 shadow-lift xl:p-5" aria-labelledby="home-meds-title">
@@ -199,12 +217,17 @@ export function HomeMedications({ childId, today, version, onChange, allergyChec
             <li key={m.home_medication_id} className="flex items-center gap-3 rounded-xl bg-paper px-3.5 py-2.5">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="break-words text-15 font-semibold">{m.name}</span>
-                <span className="text-13 text-muted">{monthDay(m.started_on)}부터 사용 중</span>
+                <span className="text-13 text-muted">{monthDay(m.started_on)}부터 {m.ended_on === today ? '오늘까지' : '사용 중'}</span>
                 <AllergyMedBadge check={allergyCheck} homeMedicationId={m.home_medication_id} />
+                {m.ingredient_known === false && (
+                  <button type="button" onClick={() => onOpen(m)} className="min-h-11 self-start text-14 font-semibold text-brand underline">
+                    목록에서 다시 고르기
+                  </button>
+                )}
               </span>
               <button
                 type="button"
-                onClick={() => setRemoving(m)}
+                onClick={() => { setHasDoses(''); setRemoving(m); }}
                 aria-label={`${m.name} 그만 쓰기 또는 지우기`}
                 className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunk"
               >
@@ -216,25 +239,28 @@ export function HomeMedications({ childId, today, version, onChange, allergyChec
       )}
       {error && <p role="alert" className="text-13 text-danger">{error}</p>}
 
-      {adding ? (
-        <AddForm today={today} onSave={add} onCancel={() => setAdding(false)} />
+      {form ? (
+        <AddForm key={form.med?.home_medication_id ?? 'add'} today={today} form={form} onSave={save} onCancel={onClose} />
       ) : (
-        <Button variant="secondary" className="h-11" onClick={() => setAdding(true)}>
+        <Button variant="secondary" className="h-11" onClick={() => onOpen()}>
           <Plus size={18} aria-hidden className="mr-1.5" />
           쓰는 약 더하기
         </Button>
       )}
 
       <AlertDialog
+        onClose={() => setRemoving(null)}
+        closeDisabled={busy}
         open={!!removing}
         title={removing ? `${removing.name}` : ''}
-        description="오늘까지만 쓰나요, 아니면 잘못 적은 약인가요?"
+        description={hasDoses || '오늘까지만 쓰나요, 아니면 잘못 적은 약인가요?'}
       >
-        <div className="flex flex-col gap-2">
-          <Button onClick={() => act('end')}>오늘까지 썼어요</Button>
-          <Button variant="danger" onClick={() => act('delete')}>잘못 적었어요 (지우기)</Button>
-          <Button variant="secondary" onClick={() => setRemoving(null)}>취소</Button>
-        </div>
+        <DialogActions>
+          <Button disabled={busy} onClick={() => act('end')}>오늘까지 썼어요</Button>
+          {hasDoses
+            ? <Button variant="secondary" disabled={busy} onClick={() => setRemoving(null)}>취소</Button>
+            : <Button variant="secondary" className="!text-danger" disabled={busy} onClick={() => act('delete')}>잘못 적었어요 (지우기)</Button>}
+        </DialogActions>
       </AlertDialog>
     </section>
   );

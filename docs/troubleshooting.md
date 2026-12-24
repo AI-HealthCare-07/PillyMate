@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 504건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 512건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -322,6 +322,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [새로고침하면 챗봇 대화와 작성 중인 값이 말없이 사라짐](troubleshooting/frontend/2026-12-24_%EC%83%88%EB%A1%9C%EA%B3%A0%EC%B9%A8%ED%95%98%EB%A9%B4_%EC%B1%97%EB%B4%87_%EB%8C%80%ED%99%94%EC%99%80_%EC%9E%91%EC%84%B1_%EC%A4%91%EC%9D%B8_%EA%B0%92%EC%9D%B4_%EB%A7%90%EC%97%86%EC%9D%B4_%EC%82%AC%EB%9D%BC%EC%A7%90_PR264_thgPwls98.md)
 - [가이드 화면에서 새로고침하면 목록으로 튕김](troubleshooting/frontend/2026-12-24_%EA%B0%80%EC%9D%B4%EB%93%9C_%ED%99%94%EB%A9%B4%EC%97%90%EC%84%9C_%EC%83%88%EB%A1%9C%EA%B3%A0%EC%B9%A8%ED%95%98%EB%A9%B4_%EB%AA%A9%EB%A1%9D%EC%9C%BC%EB%A1%9C_%ED%8A%95%EA%B9%80_PR264_thgPwls98.md)
 - [배포한 뒤 홈에서 '오늘 먹을 약을 불러오고 있어요'가 5초쯤 이어짐](troubleshooting/frontend/2026-12-24_%ED%99%88_%EB%B3%B5%EC%95%BD%EC%A0%95%EB%B3%B4_%EC%B4%88%EA%B8%B0_%EB%A1%9C%EB%94%A9_%EC%A7%80%EC%97%B0_PR262_JR1121-oss.md)
+- [base를 합치면 '필요할 때 먹는 약'의 집 약에 알레르기 경고가 안 뜨게 됨](troubleshooting/frontend/2026-12-24_base%EB%A5%BC_%ED%95%A9%EC%B9%98%EB%A9%B4_%ED%95%84%EC%9A%94%ED%95%A0_%EB%95%8C_%EB%A8%B9%EB%8A%94_%EC%95%BD_%EC%9D%98_%EC%A7%91_%EC%95%BD%EC%97%90_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EA%B2%BD%EA%B3%A0%EA%B0%80_%EC%95%88_%EB%9C%A8%EA%B2%8C_PR269_thgPwls98.md)
 - [부보호자 복약 알림 미수신 및 접근 권한 개선](troubleshooting/frontend/2026-12-24_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EB%B3%B5%EC%95%BD_%EC%95%8C%EB%A6%BC_%EB%AF%B8%EC%88%98%EC%8B%A0_%EB%B0%8F_%EC%A0%91%EA%B7%BC_%EA%B6%8C%ED%95%9C_%EA%B0%9C%EC%84%A0_PR266_soooni1229-art.md)
 
 ## 8. 코드 리뷰에서 잡은 문제
@@ -552,7 +553,14 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [집 약을 비교하지 못했는데 DUR을 확인했다고 넘김](troubleshooting/code-review/2026-12-23_%EC%A7%91_%EC%95%BD%EC%9D%84_%EB%B9%84%EA%B5%90%ED%95%98%EC%A7%80_%EB%AA%BB%ED%96%88%EB%8A%94%EB%8D%B0_DUR%EC%9D%84_%ED%99%95%EC%9D%B8%ED%96%88%EB%8B%A4%EA%B3%A0_%EB%84%98%EA%B9%80_PR241_JR1121-oss.md)
 - [필요할 때만 먹는 처방의 가이드에 '집에서 함께 쓰는 약'이 나오지 않음](troubleshooting/code-review/2026-12-23_%ED%95%84%EC%9A%94%ED%95%A0_%EB%95%8C%EB%A7%8C_%EB%A8%B9%EB%8A%94_%EC%B2%98%EB%B0%A9%EC%9D%98_%EA%B0%80%EC%9D%B4%EB%93%9C%EC%97%90_%EC%A7%91%EC%97%90%EC%84%9C_%ED%95%A8%EA%BB%98_%EC%93%B0%EB%8A%94_%EC%95%BD_%EC%9D%B4_%EB%82%98%EC%98%A4%EC%A7%80_%EC%95%8A%EC%9D%8C_PR241_JR1121-oss.md)
 - [새로 넣은 챗봇 테스트 하나 때문에 뒤에 도는 DB 테스트 303건이 실패함](troubleshooting/code-review/2026-12-23_%EC%83%88%EB%A1%9C_%EB%84%A3%EC%9D%80_%EC%B1%97%EB%B4%87_%ED%85%8C%EC%8A%A4%ED%8A%B8_%ED%95%98%EB%82%98_%EB%95%8C%EB%AC%B8%EC%97%90_%EB%92%A4%EC%97%90_%EB%8F%84%EB%8A%94_DB_%ED%85%8C%EC%8A%A4%ED%8A%B8_303%EA%B1%B4%EC%9D%B4_%EC%8B%A4%ED%8C%A8%ED%95%A8_PR241_JR1121-oss.md)
+- [직접 적은 '부루펜크림'을 먹는 해열제로 봄](troubleshooting/code-review/2026-12-24_%EC%A7%81%EC%A0%91_%EC%A0%81%EC%9D%80_%EB%B6%80%EB%A3%A8%ED%8E%9C%ED%81%AC%EB%A6%BC_%EC%9D%84_%EB%A8%B9%EB%8A%94_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A1%9C_%EB%B4%84_PR269_thgPwls98.md)
+- [처방약 이름을 읽은 그대로 두면 처방전의 성분을 보지 않음](troubleshooting/code-review/2026-12-24_%EC%B2%98%EB%B0%A9%EC%95%BD_%EC%9D%B4%EB%A6%84%EC%9D%84_%EC%9D%BD%EC%9D%80_%EA%B7%B8%EB%8C%80%EB%A1%9C_%EB%91%90%EB%A9%B4_%EC%B2%98%EB%B0%A9%EC%A0%84%EC%9D%98_%EC%84%B1%EB%B6%84%EC%9D%84_%EB%B3%B4%EC%A7%80_%EC%95%8A%EC%9D%8C_PR269_thgPwls98.md)
+- [예정 복용을 취소하고 다시 체크하면 같은 성분 경고를 다시 묻지 않음](troubleshooting/code-review/2026-12-24_%EC%98%88%EC%A0%95_%EB%B3%B5%EC%9A%A9%EC%9D%84_%EC%B7%A8%EC%86%8C%ED%95%98%EA%B3%A0_%EB%8B%A4%EC%8B%9C_%EC%B2%B4%ED%81%AC%ED%95%98%EB%A9%B4_%EA%B0%99%EC%9D%80_%EC%84%B1%EB%B6%84_%EA%B2%BD%EA%B3%A0%EB%A5%BC_%EB%8B%A4%EC%8B%9C_%EB%AC%BB%EC%A7%80_%EC%95%8A%EC%9D%8C_PR269_thgPwls98.md)
+- [기록하는 사이에 약이 지워지면 500이 나고 확인 창이 남음](troubleshooting/code-review/2026-12-24_%EA%B8%B0%EB%A1%9D%ED%95%98%EB%8A%94_%EC%82%AC%EC%9D%B4%EC%97%90_%EC%95%BD%EC%9D%B4_%EC%A7%80%EC%9B%8C%EC%A7%80%EB%A9%B4_500%EC%9D%B4_%EB%82%98%EA%B3%A0_%ED%99%95%EC%9D%B8_%EC%B0%BD%EC%9D%B4_%EB%82%A8%EC%9D%8C_PR269_thgPwls98.md)
+- [확인 창의 '지금 시각'이 함께 뜬 방금 기록보다 이르게 보임](troubleshooting/code-review/2026-12-24_%ED%99%95%EC%9D%B8_%EC%B0%BD%EC%9D%98_%EC%A7%80%EA%B8%88_%EC%8B%9C%EA%B0%81_%EC%9D%B4_%ED%95%A8%EA%BB%98_%EB%9C%AC_%EB%B0%A9%EA%B8%88_%EA%B8%B0%EB%A1%9D%EB%B3%B4%EB%8B%A4_%EC%9D%B4%EB%A5%B4%EA%B2%8C_%EB%B3%B4%EC%9E%84_PR269_thgPwls98.md)
 - [다른 보호자가 약을 바꿀 때마다 알레르기 경고 카드가 한 번 사라졌다가 다시 뜸](troubleshooting/code-review/2026-12-24_%EB%8B%A4%EB%A5%B8_%EB%B3%B4%ED%98%B8%EC%9E%90%EA%B0%80_%EC%95%BD%EC%9D%84_%EB%B0%94%EA%BF%80_%EB%95%8C%EB%A7%88%EB%8B%A4_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EA%B2%BD%EA%B3%A0_%EC%B9%B4%EB%93%9C%EA%B0%80_%ED%95%9C_%EB%B2%88_%EC%82%AC%EB%9D%BC%EC%A1%8C%EB%8B%A4%EA%B0%80_%EB%8B%A4%EC%8B%9C_PR264_thgPwls98.md)
+- [성분을 모르는 집 약을 먹인 뒤 해열제를 기록하면 아무 안내가 없었음](troubleshooting/code-review/2026-12-24_%EC%84%B1%EB%B6%84%EC%9D%84_%EB%AA%A8%EB%A5%B4%EB%8A%94_%EC%A7%91_%EC%95%BD%EC%9D%84_%EB%A8%B9%EC%9D%B8_%EB%92%A4_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EA%B8%B0%EB%A1%9D%ED%95%98%EB%A9%B4_%EC%95%84%EB%AC%B4_%EC%95%88%EB%82%B4%EA%B0%80_%EC%97%86%EC%97%88%EC%9D%8C_PR269_thgPwls98.md)
+- [챗봇 대화 저장(#268)과 마이그레이션 번호, 동의 문구 버전이 겹침](troubleshooting/code-review/2026-12-24_%EC%B1%97%EB%B4%87_%EB%8C%80%ED%99%94_%EC%A0%80%EC%9E%A5_268_%EA%B3%BC_%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98_%EB%B2%88%ED%98%B8_%EB%8F%99%EC%9D%98_%EB%AC%B8%EA%B5%AC_%EB%B2%84%EC%A0%84%EC%9D%B4_%EA%B2%B9%EC%B9%A8_PR269_thgPwls98.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

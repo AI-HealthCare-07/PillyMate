@@ -5,6 +5,7 @@ import { enablePush, pushStatus, PushApiError } from '../../api/webPush.js';
 import { Button } from './Button.jsx';
 import { MascotIllustration } from './illustrations.jsx';
 import { Modal } from './Modal.jsx';
+import { DialogActions } from './DialogActions.jsx';
 
 /** 방금 만든 가이드에서만, 이 기기의 보호자마다 한 번씩 알림을 안내해요. */
 export function PushPrimer({ times }) {
@@ -77,14 +78,14 @@ export function PushPrimer({ times }) {
           <p className="text-15 text-muted">다음 창에서 허용을 누르면 화면을 닫아도 약 먹일 시간에 알려 드려요.</p>
         )}
         {error && <p role="alert" className="text-14 text-danger">{error}</p>}
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           {!needsInstall && (
             <Button onClick={enable} disabled={busy} className="gap-2">
               <Bell size={19} aria-hidden />{busy ? '켜는 중…' : '알림 받기'}
             </Button>
           )}
           <Button variant="secondary" onClick={close}>나중에 할게요</Button>
-        </div>
+        </DialogActions>
       </div>
     </Modal>
   );

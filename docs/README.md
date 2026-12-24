@@ -28,13 +28,13 @@
 ### ocr
 - [2026-12-02_OCR_항목별_신뢰도_협의_egod8514-hash](<ocr/discussions/2026-12-02_OCR_항목별_신뢰도_협의_egod8514-hash.md>)
 - [2026-12-02_보험코드_불일치_처리_협의사항_egod8514-hash](<ocr/discussions/2026-12-02_보험코드_불일치_처리_협의사항_egod8514-hash.md>)
-- [2026-12-16_OCR_6차_정답규칙_협의_JR1121](<ocr/discussions/2026-12-16_OCR_6차_정답규칙_협의_JR1121-oss.md>)
+- [2026-12-16_OCR_6차_정답규칙_협의_JR1121-oss](<ocr/discussions/2026-12-16_OCR_6차_정답규칙_협의_JR1121-oss.md>)
 - [2026-11-24_OCR_정확도_검증_2차_thgPwls98](<ocr/experiments/2026-11-24_OCR_정확도_검증_2차_thgPwls98.md>)
 - [2026-11-24_OCR_정확도_검증_thgPwls98](<ocr/experiments/2026-11-24_OCR_정확도_검증_thgPwls98.md>)
 - [2026-12-02_OCR_보정전_신뢰도_실험_egod8514-hash](<ocr/experiments/2026-12-02_OCR_보정전_신뢰도_실험_egod8514-hash.md>)
 - [2026-12-09_OCR_정확도_오류분석_thgPwls98](<ocr/experiments/2026-12-09_OCR_정확도_오류분석_thgPwls98.md>)
-- [2026-12-16_OCR_처방전_머리글_인식개선_sim](<ocr/experiments/2026-12-16_OCR_처방전_머리글_인식개선_thgPwls98.md>)
-- [2026-12-17_OCR_약봉투_양식개선_PR195_sim](<ocr/experiments/2026-12-17_OCR_약봉투_양식개선_PR195_thgPwls98.md>)
+- [2026-12-16_OCR_처방전_머리글_인식개선_thgPwls98](<ocr/experiments/2026-12-16_OCR_처방전_머리글_인식개선_thgPwls98.md>)
+- [2026-12-17_OCR_약봉투_양식개선_PR195_thgPwls98](<ocr/experiments/2026-12-17_OCR_약봉투_양식개선_PR195_thgPwls98.md>)
 - [2026-11-24_OCR_프론트엔드_연동안내_thgPwls98](<ocr/guides/2026-11-24_OCR_프론트엔드_연동안내_thgPwls98.md>)
 
 ### chatbot
@@ -43,73 +43,74 @@
 - [2026-12-18_챗봇_질문다듬기_답변평가_kangkiwi](<chatbot/experiments/2026-12-18_챗봇_질문다듬기_답변평가_kangkiwi.md>)
 
 ### medication-guide
-- [2026-12-02_가이드_사람채점_협의_JR1121](<medication-guide/discussions/2026-12-02_가이드_사람채점_협의_JR1121-oss.md>)
+- [2026-12-02_가이드_사람채점_협의_JR1121-oss](<medication-guide/discussions/2026-12-02_가이드_사람채점_협의_JR1121-oss.md>)
 - [2026-12-08_하루1번_약_먹는때_협의안_thgPwls98](<medication-guide/discussions/2026-12-08_하루1번_약_먹는때_협의안_thgPwls98.md>)
-- [2026-12-03_RAG_가이드_전후평가_JR1121](<medication-guide/experiments/2026-12-03_RAG_가이드_전후평가_JR1121-oss.md>)
-- [2026-12-07_FewShot_가이드_전후평가_JR1121](<medication-guide/experiments/2026-12-07_FewShot_가이드_전후평가_JR1121-oss.md>)
-- [2026-12-07_블라인드_채점표_few-shot_JR1121](<medication-guide/experiments/2026-12-07_블라인드_채점표_few-shot_JR1121-oss.md>)
-- [2026-12-10_FewShot_PR105_파일설명_JR1121](<medication-guide/experiments/2026-12-10_FewShot_PR105_파일설명_JR1121-oss.md>)
+- [2026-12-03_RAG_가이드_전후평가_JR1121-oss](<medication-guide/experiments/2026-12-03_RAG_가이드_전후평가_JR1121-oss.md>)
+- [2026-12-07_FewShot_가이드_전후평가_JR1121-oss](<medication-guide/experiments/2026-12-07_FewShot_가이드_전후평가_JR1121-oss.md>)
+- [2026-12-07_블라인드_채점표_few-shot_JR1121-oss](<medication-guide/experiments/2026-12-07_블라인드_채점표_few-shot_JR1121-oss.md>)
+- [2026-12-10_FewShot_PR105_파일설명_JR1121-oss](<medication-guide/experiments/2026-12-10_FewShot_PR105_파일설명_JR1121-oss.md>)
 - [2026-12-10_복약가이드_안전보정_검증_egod8514-hash](<medication-guide/experiments/2026-12-10_복약가이드_안전보정_검증_egod8514-hash.md>)
 - [2026-12-12_ChromaDB_가이드_참고자료_비교_egod8514-hash](<medication-guide/experiments/2026-12-12_ChromaDB_가이드_참고자료_비교_egod8514-hash.md>)
-- [2026-12-15_FewShot_재평가_사례비교_JR1121](<medication-guide/experiments/2026-12-15_FewShot_재평가_사례비교_JR1121-oss.md>)
-- [2026-12-15_박트로반_처리과정_JR1121](<medication-guide/experiments/2026-12-15_박트로반_처리과정_JR1121-oss.md>)
-- [2026-12-15_블라인드_채점표_few-shot_JR1121](<medication-guide/experiments/2026-12-15_블라인드_채점표_few-shot_JR1121-oss.md>)
-- [2026-12-16_가이드_약종류_약효딱지_개선_sim](<medication-guide/experiments/2026-12-16_가이드_약종류_약효딱지_개선_thgPwls98.md>)
-- [2026-12-17_FewShot_6차_111건_재평가_JR1121](<medication-guide/experiments/2026-12-17_FewShot_6차_111건_재평가_JR1121-oss.md>)
+- [2026-12-15_FewShot_재평가_사례비교_JR1121-oss](<medication-guide/experiments/2026-12-15_FewShot_재평가_사례비교_JR1121-oss.md>)
+- [2026-12-15_박트로반_처리과정_JR1121-oss](<medication-guide/experiments/2026-12-15_박트로반_처리과정_JR1121-oss.md>)
+- [2026-12-15_블라인드_채점표_few-shot_JR1121-oss](<medication-guide/experiments/2026-12-15_블라인드_채점표_few-shot_JR1121-oss.md>)
+- [2026-12-16_가이드_약종류_약효딱지_개선_thgPwls98](<medication-guide/experiments/2026-12-16_가이드_약종류_약효딱지_개선_thgPwls98.md>)
+- [2026-12-17_FewShot_6차_111건_재평가_JR1121-oss](<medication-guide/experiments/2026-12-17_FewShot_6차_111건_재평가_JR1121-oss.md>)
 - [2026-12-17_복약가이드_신규성분_검증_egod8514-hash](<medication-guide/experiments/2026-12-17_복약가이드_신규성분_검증_egod8514-hash.md>)
 - [2026-12-21_복약가이드_AI_실험종합_egod8514-hash](<medication-guide/experiments/2026-12-21_복약가이드_AI_실험종합_egod8514-hash.md>)
 - [2026-11-27_가이드_LLM_응답_예시_thgPwls98](<medication-guide/references/2026-11-27_가이드_LLM_응답_예시_thgPwls98.md>)
 - [2026-11-27_가이드_약정보_레퍼런스_개선_인계_thgPwls98](<medication-guide/references/2026-11-27_가이드_약정보_레퍼런스_개선_인계_thgPwls98.md>)
 
 ### rag
-- [2026-12-15_ChromaDB_비교실습_JR1121](<rag/experiments/2026-12-15_ChromaDB_비교실습_JR1121-oss.md>)
-- [2026-12-15_RAG_구조도_JR1121](<rag/experiments/2026-12-15_RAG_구조도_JR1121-oss.md>)
+- [2026-12-15_ChromaDB_비교실습_JR1121-oss](<rag/experiments/2026-12-15_ChromaDB_비교실습_JR1121-oss.md>)
+- [2026-12-15_RAG_구조도_JR1121-oss](<rag/experiments/2026-12-15_RAG_구조도_JR1121-oss.md>)
 
 ### drug-data
-- [2026-12-02_질병관리청_문서연결표_검수_JR1121](<drug-data/references/2026-12-02_질병관리청_문서연결표_검수_JR1121-oss.md>)
-- [2026-12-11_쉬운병명_상속_검수표_sim](<drug-data/references/2026-12-11_쉬운병명_상속_검수표_thgPwls98.md>)
-- [2026-12-11_질병관리청_소아다빈도_판정초안_JR1121](<drug-data/references/2026-12-11_질병관리청_소아다빈도_판정초안_JR1121-oss.md>)
-- [2026-12-12_치과_템플릿_빈칸_표_JR1121](<drug-data/references/2026-12-12_치과_템플릿_빈칸_표_JR1121-oss.md>)
-- [2026-12-12_치과_템플릿_원문_대조_JR1121](<drug-data/references/2026-12-12_치과_템플릿_원문_대조_JR1121-oss.md>)
-- [2026-12-13_질병관리청_소아다빈도_검수_sim](<drug-data/references/2026-12-13_질병관리청_소아다빈도_검수_thgPwls98.md>)
-- [2026-12-14_쉬운병명_추가_검수표_sim](<drug-data/references/2026-12-14_쉬운병명_추가_검수표_thgPwls98.md>)
-- [2026-12-14_치아외상_템플릿_원문_대조_JR1121](<drug-data/references/2026-12-14_치아외상_템플릿_원문_대조_JR1121-oss.md>)
-- [2026-12-21_질병관리청_소아다빈도_판정초안_JR1121](<drug-data/references/2026-12-21_질병관리청_소아다빈도_판정초안_JR1121-oss.md>)
-- [2026-12-22_쉬운병명_추가_검수표_2묶음_sim](<drug-data/references/2026-12-22_쉬운병명_추가_검수표_2묶음_thgPwls98.md>)
-- [2026-12-22_쉬운병명_추가_검수표_염좌_지루피부염_sim](<drug-data/references/2026-12-22_쉬운병명_추가_검수표_염좌_지루피부염_thgPwls98.md>)
+- [2026-12-02_질병관리청_문서연결표_검수_JR1121-oss](<drug-data/references/2026-12-02_질병관리청_문서연결표_검수_JR1121-oss.md>)
+- [2026-12-11_쉬운병명_상속_검수표_thgPwls98](<drug-data/references/2026-12-11_쉬운병명_상속_검수표_thgPwls98.md>)
+- [2026-12-11_질병관리청_소아다빈도_판정초안_JR1121-oss](<drug-data/references/2026-12-11_질병관리청_소아다빈도_판정초안_JR1121-oss.md>)
+- [2026-12-12_치과_템플릿_빈칸_표_JR1121-oss](<drug-data/references/2026-12-12_치과_템플릿_빈칸_표_JR1121-oss.md>)
+- [2026-12-12_치과_템플릿_원문_대조_JR1121-oss](<drug-data/references/2026-12-12_치과_템플릿_원문_대조_JR1121-oss.md>)
+- [2026-12-13_질병관리청_소아다빈도_검수_thgPwls98](<drug-data/references/2026-12-13_질병관리청_소아다빈도_검수_thgPwls98.md>)
+- [2026-12-14_쉬운병명_추가_검수표_thgPwls98](<drug-data/references/2026-12-14_쉬운병명_추가_검수표_thgPwls98.md>)
+- [2026-12-14_치아외상_템플릿_원문_대조_JR1121-oss](<drug-data/references/2026-12-14_치아외상_템플릿_원문_대조_JR1121-oss.md>)
+- [2026-12-21_질병관리청_소아다빈도_판정초안_JR1121-oss](<drug-data/references/2026-12-21_질병관리청_소아다빈도_판정초안_JR1121-oss.md>)
+- [2026-12-22_쉬운병명_추가_검수표_2묶음_thgPwls98](<drug-data/references/2026-12-22_쉬운병명_추가_검수표_2묶음_thgPwls98.md>)
+- [2026-12-22_쉬운병명_추가_검수표_염좌_지루피부염_thgPwls98](<drug-data/references/2026-12-22_쉬운병명_추가_검수표_염좌_지루피부염_thgPwls98.md>)
 
 ### integration
 - [2026-12-22_가이드_단계표시_챗봇_스트리밍_kangkiwi](<integration/discussions/2026-12-22_가이드_단계표시_챗봇_스트리밍_kangkiwi.md>)
-- [2026-12-16_소아6차_분할_중복검증_JR1121](<integration/experiments/2026-12-16_소아6차_분할_중복검증_JR1121-oss.md>)
+- [2026-12-16_소아6차_분할_중복검증_JR1121-oss](<integration/experiments/2026-12-16_소아6차_분할_중복검증_JR1121-oss.md>)
 
 ### frontend
-- [2026-12-16_S04_복약단위_선택_JR1121](<frontend/discussions/2026-12-16_S04_복약단위_선택_JR1121-oss.md>)
+- [2026-12-16_S04_복약단위_선택_JR1121-oss](<frontend/discussions/2026-12-16_S04_복약단위_선택_JR1121-oss.md>)
 
 ### privacy
-- [2026-12-08_개인정보_민감정보_건강정보_구현_현황_JR1121](<privacy/discussions/2026-12-08_개인정보_민감정보_건강정보_구현_현황_JR1121-oss.md>)
-- [2026-12-10_개인정보_담당_이메일_설정_안내_JR1121](<privacy/guides/2026-12-10_개인정보_담당_이메일_설정_안내_JR1121-oss.md>)
-- [2026-12-08_개인정보_민감정보_건강정보_법적_구분_JR1121](<privacy/references/2026-12-08_개인정보_민감정보_건강정보_법적_구분_JR1121-oss.md>)
+- [2026-12-08_개인정보_민감정보_건강정보_구현_현황_JR1121-oss](<privacy/discussions/2026-12-08_개인정보_민감정보_건강정보_구현_현황_JR1121-oss.md>)
+- [2026-12-10_개인정보_담당_이메일_설정_안내_JR1121-oss](<privacy/guides/2026-12-10_개인정보_담당_이메일_설정_안내_JR1121-oss.md>)
+- [2026-12-08_개인정보_민감정보_건강정보_법적_구분_JR1121-oss](<privacy/references/2026-12-08_개인정보_민감정보_건강정보_법적_구분_JR1121-oss.md>)
 
 ### specifications
+- [최종 요구사항 정의서 v2.0](<specifications/2026-12-24_최종_요구사항_정의서_team.md>)
 - [2026-11-23_API_명세서_v1.0_kangkiwi](<specifications/2026-11-23_API_명세서_v1.0_kangkiwi.md>)
 - [2026-11-24_ERD_v1.1_thgPwls98](<specifications/2026-11-24_ERD_v1.1_thgPwls98.md>)
 - [2026-11-24_ERD_v1.2_thgPwls98](<specifications/2026-11-24_ERD_v1.2_thgPwls98.md>)
 - [2026-12-02_API_명세서_반영_예정사항_egod8514-hash](<specifications/2026-12-02_API_명세서_반영_예정사항_egod8514-hash.md>)
 - [2026-12-04_API_명세서_v2.0_thgPwls98](<specifications/2026-12-04_API_명세서_v2.0_thgPwls98.md>)
-- [2026-12-04_MVP_요구사항_정의서_JR1121](<specifications/2026-12-04_MVP_요구사항_정의서_JR1121-oss.md>)
+- [2026-12-04_MVP_요구사항_정의서_JR1121-oss](<specifications/2026-12-04_MVP_요구사항_정의서_JR1121-oss.md>)
 - [2026-12-04_PRD_v2.0_soooni1229-art](<specifications/2026-12-04_PRD_v2.0_soooni1229-art.md>)
-- [2026-12-18_프론트_백엔드_연결_점검_sim](<specifications/2026-12-18_프론트_백엔드_연결_점검_thgPwls98.md>)
+- [2026-12-18_프론트_백엔드_연결_점검_thgPwls98](<specifications/2026-12-18_프론트_백엔드_연결_점검_thgPwls98.md>)
 
 ### guides
 - [2026-11-20_개발_가이드_thgPwls98](<guides/2026-11-20_개발_가이드_thgPwls98.md>)
-- [2026-12-22_사용자_설문_안내_JR1121](<guides/2026-12-22_사용자_설문_안내_JR1121-oss.md>)
-- [2026-12-23_배포_준비_체크리스트_JR1121](<guides/2026-12-23_배포_준비_체크리스트_JR1121-oss.md>)
+- [2026-12-22_사용자_설문_안내_JR1121-oss](<guides/2026-12-22_사용자_설문_안내_JR1121-oss.md>)
+- [2026-12-23_배포_준비_체크리스트_JR1121-oss](<guides/2026-12-23_배포_준비_체크리스트_JR1121-oss.md>)
 
 ### discussions
-- [2026-12-04_MVP_개선사항_JR1121](<discussions/2026-12-04_MVP_개선사항_JR1121-oss.md>)
+- [2026-12-04_MVP_개선사항_JR1121-oss](<discussions/2026-12-04_MVP_개선사항_JR1121-oss.md>)
 
 ### meetings
-- [2026-11-16_회의록_Hyejin_So](<meetings/2026-11-16_회의록_thgPwls98.md>)
+- [2026-11-16_회의록_thgPwls98](<meetings/2026-11-16_회의록_thgPwls98.md>)
 - [2026-11-17_회의록_thgPwls98](<meetings/2026-11-17_회의록_thgPwls98.md>)
 - [2026-11-18_멘토링_회의록_thgPwls98](<meetings/2026-11-18_멘토링_회의록_thgPwls98.md>)
 - [2026-11-19_회의록_thgPwls98](<meetings/2026-11-19_회의록_thgPwls98.md>)
@@ -118,7 +119,7 @@
 - [2026-11-24_멘토링_회의록_egod8514-hash](<meetings/2026-11-24_멘토링_회의록_egod8514-hash.md>)
 - [2026-11-25_회의록_egod8514-hash](<meetings/2026-11-25_회의록_egod8514-hash.md>)
 - [2026-11-26_회의록_egod8514-hash](<meetings/2026-11-26_회의록_egod8514-hash.md>)
-- [2026-11-27_회의록_JR1121](<meetings/2026-11-27_회의록_JR1121-oss.md>)
+- [2026-11-27_회의록_JR1121-oss](<meetings/2026-11-27_회의록_JR1121-oss.md>)
 - [2026-11-30_회의록_egod8514-hash](<meetings/2026-11-30_회의록_egod8514-hash.md>)
 - [2026-12-01_멘토링_회의록_egod8514-hash](<meetings/2026-12-01_멘토링_회의록_egod8514-hash.md>)
 - [2026-12-02_회의록_egod8514-hash](<meetings/2026-12-02_회의록_egod8514-hash.md>)
@@ -178,6 +179,7 @@
 - [PillyMate_ERD_v1.2.md](specifications/2026-11-24_ERD_v1.2_thgPwls98.md) — **최신** ERD 설계서 v1.2 (12/4 main 코드, 마이그레이션 5~8번 반영)
 - [PillyMate_ERD_v1.1.md](specifications/2026-11-24_ERD_v1.1_thgPwls98.md) — 1차 MVP ERD 설계서 v1.1 (보관용)
 - [API_명세서_반영_예정사항_2026-12-02.md](specifications/2026-12-02_API_명세서_반영_예정사항_egod8514-hash.md) — 개발 완료 후 API 명세서에 일괄 반영할 내용
+- [최종 요구사항 정의서 v2.0](<specifications/2026-12-24_최종_요구사항_정의서_team.md>) — 최종 요구사항 정의서
 - [PillyMate_요구사항_정의서_1차_MVP_구현기준_2026-12-04.md](specifications/2026-12-04_MVP_요구사항_정의서_JR1121-oss.md) — 요구사항 정의서 v1.4를 1차 MVP 실제 구현 기준으로 다시 쓴 정의서
 - [프론트_백엔드_연결_점검_2026-12-18.md](specifications/2026-12-18_프론트_백엔드_연결_점검_thgPwls98.md) — 화면이 부르는 API와 서버·DB가 어디까지 연결됐는지, 빠진 것과 안 쓰는 것
 

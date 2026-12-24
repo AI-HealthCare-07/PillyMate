@@ -23,6 +23,7 @@ import {
 } from './fe2Draft.js';
 import { dateParts, fromKey, medKey, todayKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 const countLow = (list) => list.reduce((n, m) => n + medFields.filter(([k]) => needsFieldCheck(m[k])).length, 0);
 /** 빈 칸이 있는 약 수 — 알려만 주고, 가이드 만들기를 막지는 않아요. */
@@ -945,6 +946,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       </div>
       <OriginalModal open={showOriginal} onClose={closeOriginal} previewUrl={previewUrl} head={head} words={words} noPhotoText={noPhotoText} />
       <AlertDialog
+        onClose={() => setOverlaps(null)}
         open={Boolean(overlaps)}
         title="비슷한 처방이 이미 있어요"
         description={`${child?.name ?? '아이'}에게 가까운 날짜의 비슷한 처방이 있어요. 같은 처방을 두 번 확정하면 복약 일정과 알림이 두 번씩 나와요. 기존 처방은 바꾸지 않아요.`}
@@ -959,35 +961,43 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           ))}
         </div>
         <div className="flex flex-col gap-2">
-          <Button className="w-full" onClick={() => { setOverlaps(null); make({ skipOverlapCheck: true }); }}>별도 처방으로 등록하기</Button>
-          <Button variant="secondary" className="w-full" onClick={() => { setOverlaps(null); navigate('/history?tab=health'); }}>기존 처방 확인하기</Button>
+          <DialogActions>
+            <Button className="w-full" onClick={() => { setOverlaps(null); make({ skipOverlapCheck: true }); }}>별도 처방으로 등록하기</Button>
+            <Button variant="secondary" className="w-full" onClick={() => { setOverlaps(null); navigate('/history?tab=health'); }}>기존 처방 확인하기</Button>
+          </DialogActions>
           <button type="button" onClick={() => setOverlaps(null)} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">등록 취소(확정하지 않기)</button>
           {/* 사진을 읽을 때 서버에 이미 '확인 전' 처방이 생겨요. 등록 취소는 확정만 하지 않는 거라, 그 기록은 남는다고 알려 줘요(임의로 지우지 않아요). */}
           <p className="text-center text-13 text-muted">등록을 취소해도 이번에 읽은 내용은 건강기록에 &lsquo;확인 전&rsquo;으로 남아요. 필요 없으면 건강기록에서 지울 수 있어요.</p>
         </div>
       </AlertDialog>
       <AlertDialog
+        onClose={() => go('home', undefined, { replace: true })}
         open={registered}
         title="처방을 등록했어요"
         description={`${child?.name ?? '아이'}의 복약 일정이 시작됐어요. 홈과 건강기록에서 오늘 먹을 약을 확인하고 체크할 수 있어요. 복약 가이드는 지금 만들거나 나중에 만들 수 있어요.`}
       >
         <div className="flex flex-col gap-2">
-          <Button className="w-full" onClick={() => go('guide-loading', undefined, { replace: true })}>복약 가이드 만들기</Button>
-          <Button variant="secondary" className="w-full" onClick={() => go('home', undefined, { replace: true })}>나중에 만들기</Button>
+          <DialogActions>
+            <Button className="w-full" onClick={() => go('guide-loading', undefined, { replace: true })}>복약 가이드 만들기</Button>
+            <Button variant="secondary" className="w-full" onClick={() => go('home', undefined, { replace: true })}>나중에 만들기</Button>
+          </DialogActions>
           <p className="text-center text-13 text-muted">가이드는 홈, 건강기록에서 언제든 만들 수 있어요.</p>
         </div>
       </AlertDialog>
       <AlertDialog
+        onClose={stayEditing}
         open={Boolean(leaveAsk)}
         title="저장하지 않은 약 정보가 있어요"
         description="고치던 약 카드의 내용은 아직 저장되지 않았어요. 지금 나가면 그 카드에서 고친 내용이 사라져요."
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button className="w-full" onClick={stayEditing}>계속 고치기</Button>
           <Button variant="secondary" className="w-full" onClick={leaveAnyway}>저장하지 않고 나가기</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
       <AlertDialog
+        onClose={() => setRetakeAsk(false)}
+        closeDisabled={retakeBusy}
         open={retakeAsk}
         title="다시 찍을까요?"
         description={serverStatus === 'CONFIRMED'
@@ -999,8 +1009,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
         )}
         {retakeError && <p role="alert" className="text-14 font-medium text-danger">{retakeError}</p>}
         <div className="flex flex-col gap-2">
-          <Button className="w-full" onClick={retakeDelete} disabled={retakeBusy}>{retakeBusy ? '지우는 중…' : '읽은 결과 지우고 다시 찍기'}</Button>
-          <Button variant="secondary" className="w-full" onClick={retakeKeep} disabled={retakeBusy}>남겨 두고 다시 찍기</Button>
+          <DialogActions>
+            <Button className="w-full" onClick={retakeDelete} disabled={retakeBusy}>{retakeBusy ? '지우는 중…' : '읽은 결과 지우고 다시 찍기'}</Button>
+            <Button variant="secondary" className="w-full" onClick={retakeKeep} disabled={retakeBusy}>남겨 두고 다시 찍기</Button>
+          </DialogActions>
           <button type="button" onClick={() => setRetakeAsk(false)} disabled={retakeBusy} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">취소</button>
         </div>
       </AlertDialog>

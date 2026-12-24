@@ -7,6 +7,7 @@ import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { CheckRow } from '../components/child/AddChildConsent.jsx';
 import { withdrawAccount } from '../api/account.js';
 import { finishWithdrawal } from '../api/authSession.js';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 // 아이 삭제(children.jsx DeleteChildModal)와 같은 빨간 버튼
 const DANGER_BUTTON =
@@ -88,13 +89,13 @@ export function WithdrawScreen({ back, onTab }) {
           </CheckRow>
         </form>
       </Body>
-      <AlertDialog open={asking} title="정말 탈퇴할까요?" description="계정과 아이 기록, 원본 사진이 지금 모두 지워져요. 되돌릴 수 없어요.">
-        <div className="flex flex-col gap-2">
+      <AlertDialog onClose={() => setAsking(false)} closeDisabled={working} open={asking} title="정말 탈퇴할까요?" description="계정과 아이 기록, 원본 사진이 지금 모두 지워져요. 되돌릴 수 없어요.">
+        <DialogActions>
           <button type="button" className={`${DANGER_BUTTON} w-full`} disabled={working} onClick={withdraw}>
             {working ? '탈퇴하는 중' : '탈퇴하기'}
           </button>
           <Button variant="secondary" className="w-full" disabled={working} onClick={() => setAsking(false)}>취소</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </AppShell>
   );
