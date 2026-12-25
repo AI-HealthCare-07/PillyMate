@@ -124,11 +124,30 @@ def _permit_seqs(name: str | None) -> set[str]:
 
 
 def _strengths_conflict(a: str, b: str) -> bool:
-    """두 이름에 함량이 모두 적혀 있는데 다르면 True ('타이레놀정160mg' ↔ '타이레놀정80mg')."""
-    x, y = parse_strength(a), parse_strength(b)
-    if x is None or y is None:
+    """두 이름에 함량이 모두 적혀 있는데 다르면 True ('타이레놀정160mg' ↔ '타이레놀정80mg').
+
+    둘 다 단위가 있으면 이름 확인·가이드와 같은 name_strength로 본다 ('타세놀8시간이알서방정650mg' ↔ '…325mg'은 다른 약).
+    한쪽에 단위가 없으면 첫 숫자를 비교하되, 소수점 아래만 빠진 것은 다르다고 단정하지 않는다 (_decimal_dropped).
+    """
+    from app.services.guide.permit_ingredient_index import name_strength  # 색인 모듈은 처음 쓸 때 읽는다
+
+    x, y = name_strength(a), name_strength(b)
+    if x is not None and y is not None:
+        return x != y
+    p, q = parse_strength(a), parse_strength(b)
+    if p is None or q is None:
         return False
-    return x[0] != y[0] or (x[1] is not None and y[1] is not None and x[1] != y[1])
+    return p[0] != q[0] and not _decimal_dropped(a, b)
+
+
+def _decimal_dropped(a: str, b: str) -> bool:
+    """단위 없는 숫자가 다른 쪽 함량에서 소수점 아래만 뺀 값인지 ('시럽228' ↔ '시럽228.5mg').
+    OCR이 뒤를 놓쳤을 수도, '정2'와 '정2.5mg'처럼 다른 약일 수도 있어 확인 필요로만 알린다."""
+    p, q = parse_strength(a), parse_strength(b)
+    if p is None or q is None or (p[1] is None) == (q[1] is None):
+        return False
+    bare, full = (p[0], q[0]) if p[1] is None else (q[0], p[0])
+    return bare != full and bare == int(full)
 
 
 def _one_letter_typo(a: str, b: str) -> bool:
@@ -156,16 +175,21 @@ def match_kind(rx_name: str | None, bag_name: str | None) -> MatchKind | None:
     CHECK — 값을 채우지 않고 보호자에게 확인을 부탁한다.
       5. 한 글자만 다르거나(5글자 이상), 앞 5글자 이상·70% 이상이 같다. OCR 오독('동페리돈'↔'돔페리돈')일 수도 있지만
          같은 상표의 다른 제품('아모크라네오'↔'아모크라듀오', '클래리시드정'↔'클래리시드엑스엘정')과 글자로 구분할 수 없다.
+      6. 함량을 뺀 이름이 같고, 단위 없는 숫자가 소수점 아래만 빠졌다 ('시럽228' ↔ '시럽228.5mg').
     이름이 비슷하기만 한 다른 약('코푸시럽' ↔ '코대원시럽')은 어느 쪽도 아니다. 용량·일수가 같아도 마찬가지다.
     """
     a, b = rx_name or "", bag_name or ""
     key_a, key_b = _name_key(a), _name_key(b)
     if not key_a or not key_b:
         return None
+    if _strengths_conflict(a, b):  # 이름 열쇠는 '/' 뒤를 버려 '500/2.5mg'과 '500/5mg'이 같아지므로 먼저 본다
+        return None
     if key_a == key_b:
         return MatchKind.SAME
-    if _strengths_conflict(a, b) or not forms_agree(a, b):
+    if not forms_agree(a, b):
         return None
+    if _decimal_dropped(a, b):
+        return MatchKind.CHECK if _base_name(key_a) == _base_name(key_b) else None
     seqs_a, seqs_b = _permit_seqs(a), _permit_seqs(b)
     if seqs_a and seqs_b:
         return MatchKind.SAME if seqs_a & seqs_b else None
