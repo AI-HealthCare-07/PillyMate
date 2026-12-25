@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 521건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 526건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -574,6 +574,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [다른 보호자가 약을 바꿀 때마다 알레르기 경고 카드가 한 번 사라졌다가 다시 뜸](troubleshooting/code-review/2026-12-24_%EB%8B%A4%EB%A5%B8_%EB%B3%B4%ED%98%B8%EC%9E%90%EA%B0%80_%EC%95%BD%EC%9D%84_%EB%B0%94%EA%BF%80_%EB%95%8C%EB%A7%88%EB%8B%A4_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EA%B2%BD%EA%B3%A0_%EC%B9%B4%EB%93%9C%EA%B0%80_%ED%95%9C_%EB%B2%88_%EC%82%AC%EB%9D%BC%EC%A1%8C%EB%8B%A4%EA%B0%80_%EB%8B%A4%EC%8B%9C_PR264_thgPwls98.md)
 - [성분을 모르는 집 약을 먹인 뒤 해열제를 기록하면 아무 안내가 없었음](troubleshooting/code-review/2026-12-24_%EC%84%B1%EB%B6%84%EC%9D%84_%EB%AA%A8%EB%A5%B4%EB%8A%94_%EC%A7%91_%EC%95%BD%EC%9D%84_%EB%A8%B9%EC%9D%B8_%EB%92%A4_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EA%B8%B0%EB%A1%9D%ED%95%98%EB%A9%B4_%EC%95%84%EB%AC%B4_%EC%95%88%EB%82%B4%EA%B0%80_%EC%97%86%EC%97%88%EC%9D%8C_PR269_thgPwls98.md)
 - [챗봇 대화 저장(#268)과 마이그레이션 번호, 동의 문구 버전이 겹침](troubleshooting/code-review/2026-12-24_%EC%B1%97%EB%B4%87_%EB%8C%80%ED%99%94_%EC%A0%80%EC%9E%A5_268_%EA%B3%BC_%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98_%EB%B2%88%ED%98%B8_%EB%8F%99%EC%9D%98_%EB%AC%B8%EA%B5%AC_%EB%B2%84%EC%A0%84%EC%9D%B4_%EA%B2%B9%EC%B9%A8_PR269_thgPwls98.md)
+- ['없어요'·'페니실린 알레르기 없음'이라고 적은 글을 알레르기로 인식함](troubleshooting/code-review/2026-12-25_%EC%97%86%EC%96%B4%EC%9A%94_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EC%97%86%EC%9D%8C_%EC%9D%B4%EB%9D%BC%EA%B3%A0_%EC%A0%81%EC%9D%80_%EA%B8%80%EC%9D%84_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0%EB%A1%9C_%EC%9D%B8%EC%8B%9D%ED%95%A8_PR279_JR1121-oss.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

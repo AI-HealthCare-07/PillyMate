@@ -194,3 +194,40 @@ def test_official_food_allergens_are_all_known():
 def test_unchecked_notice_survives_spaces():
     assert unchecked_allergies(allergy_list("우유 계란")) == ["우유"]
     assert unchecked_allergies(allergy_list("우유 페니실린")) == ["우유"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "없음", "없어요", "없습니다.", "아직 없어요", "딱히 없어요", "해당없음", "특이사항 없음", "알레르기 없음", "알레르기는 없어요",
+        "알러지 없음", "약 알레르기 없음", "음식 알레르기는 아직 없어요", "현재까지 없음", "괜찮아요", "다 괜찮아요", "-",
+    ],
+)  # fmt: skip
+def test_saying_no_allergy_is_not_an_allergy(text):
+    assert allergy_list(text) == []
+    assert allergy_list([text]) == []  # 예전 가이드에 목록으로 저장된 글
+    assert allergy_list(f"{text}, 계란") == ["계란"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "페니실린 알레르기 없음",
+        "페니실린은 괜찮아요",
+        "페니실린 먹으면 안 괜찮아요",
+        "페니실린 말고는 없어요",
+        "페니실린 외에는 없음",
+        "페니실린 빼고 다 괜찮아요",
+        "페니실린 알레르기 없는 줄 알았는데 두드러기",
+    ],
+)
+def test_named_allergy_with_denial_keeps_warning(text):
+    # 이름이 있으면 서버는 빼지 않는다. 잘못 빼면 경고가 사라져서 입력 화면이 보호자에게 묻는다 (#279 리뷰)
+    amoxicillin = {"medication_id": 1, "name": "아목시실린캡슐", "ingredient": "amoxicillin", "route": "내복"}
+    assert allergy_list(text) == [text]
+    assert 1 in allergy_flags(allergy_list(text), [amoxicillin])
+
+
+@pytest.mark.parametrize("text", ["모름", "아직 모르겠어요", "무", "안 괜찮아요", "없는 줄 알았어요"])
+def test_unclear_words_are_not_read_as_no_allergy(text):
+    assert allergy_list(text) == [text]

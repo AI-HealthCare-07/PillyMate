@@ -15,7 +15,7 @@ import { useUnsaved } from '../state/unsaved.js';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest } from '../components/child/AddChildConsent.jsx';
 import { ChildConsentPanel } from '../components/child/ChildConsentPanel.jsx';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
-import { mayBeSeveral, splitByComma } from '../data/allergyEntry.js';
+import { mayBeSeveral, mayDenyAllergy, saysNoAllergy, splitByComma } from '../data/allergyEntry.js';
 
 const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로펜'];
 
@@ -59,10 +59,15 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
   const [adding, setAdding] = useState(false);
   const [custom, setCustom] = useState('');
   const [splitAsk, setSplitAsk] = useState(null); // 띄어 쓴 입력이 두 가지인지 묻는 중이면 { names, words }
+  const customInput = useRef(null);
+  const [denyAsk, setDenyAsk] = useState(null); // '페니실린 알레르기 없음'처럼 적어 알레르기가 있는지 묻는 중이면 { denied, rest }
+  const [nameOnly, setNameOnly] = useState(false); // '있어요'를 골라 이름만 다시 적는 중
   const closeCustom = () => {
     setAdding(false);
     setCustom('');
     setSplitAsk(null);
+    setDenyAsk(null);
+    setNameOnly(false);
   };
   // 직접 입력한 알레르기를 칩으로 추가하고 바로 선택해요. 이미 있는 이름이면 그 칩을 선택만 해요.
   const addAllergies = (names) => {
@@ -71,12 +76,34 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
     closeCustom();
   };
   // 쉼표는 바로 나누고, 띄어쓰기만 있으면('우유 계란') 두 가지인지 물어봐요. '고양이 털'처럼 한 가지일 수도 있어서요.
-  const addCustom = () => {
-    const names = splitByComma(custom);
-    if (!names.length) return;
+  const addNames = (names) => {
+    // '없어요'만 적었으면 '없음'으로 둬요. 이미 고른 알레르기가 있으면 지우지 않아요.
+    if (!names.length) {
+      setAllergy((prev) => (prev.length ? prev : ['없음']));
+      closeCustom();
+      return;
+    }
     const words = names.flatMap((n) => (mayBeSeveral(n) ? n.split(/\s+/) : [n]));
     if (words.length > names.length) setSplitAsk({ names, words });
     else addAllergies(names);
+  };
+  // 이름과 '없음·괜찮아요'가 함께 있으면 알레르기가 있는지 먼저 물어요. 잘못 빼면 약 경고가 사라져서 알아서 빼지 않아요.
+  const addCustom = () => {
+    const entries = splitByComma(custom);
+    if (!entries.length) return;
+    const names = entries.filter((n) => !saysNoAllergy(n));
+    const denied = names.filter(mayDenyAllergy);
+    if (denied.length) setDenyAsk({ denied, rest: names.filter((n) => !mayDenyAllergy(n)) });
+    else addNames(names);
+  };
+  const answerDenied = (hasAllergy) => {
+    const { rest } = denyAsk;
+    setDenyAsk(null);
+    if (hasAllergy) {
+      setCustom(rest.join(', '));
+      setNameOnly(true);
+      customInput.current?.focus();
+    } else addNames(rest);
   };
   const toggle = (a) =>
     setAllergy((prev) => (a === '없음' ? ['없음'] : prev.includes(a) ? prev.filter((x) => x !== a) : [...prev.filter((x) => x !== '없음'), a]));
@@ -165,9 +192,10 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
           {adding && (
             <div className="flex gap-2">
               <input
+                ref={customInput}
                 autoFocus
                 value={custom}
-                onChange={(e) => { setCustom(e.target.value); setSplitAsk(null); }}
+                onChange={(e) => { setCustom(e.target.value); setSplitAsk(null); setDenyAsk(null); }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addCustom(); }
                   if (e.key === 'Escape') closeCustom();
@@ -183,6 +211,24 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
               <button type="button" onClick={closeCustom} className="min-h-11 shrink-0 rounded-md border border-line bg-surface px-3.5 text-14 font-semibold hover:bg-paper">
                 취소
               </button>
+            </div>
+          )}
+          {adding && nameOnly && !denyAsk && !splitAsk && (
+            <p role="status" className="text-14 text-muted">알레르기가 있는 것만 이름으로 적어 주세요. 예: 계란</p>
+          )}
+          {adding && denyAsk && (
+            <div role="group" aria-label="알레르기가 있는지 확인" className="flex flex-col gap-3 rounded-lg border border-mark bg-mark-soft p-3.5">
+              <p role="status" className="text-14 font-semibold text-mark-ink">
+                ‘{denyAsk.denied.join('’, ‘')}’라고 적으셨어요. 알레르기가 있는 것이 있나요?
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => answerDenied(true)} className="min-h-11 flex-1 rounded-md border border-edge/50 bg-surface px-3 text-15 font-medium hover:border-edge/70">
+                  있어요
+                </button>
+                <button type="button" onClick={() => answerDenied(false)} className="min-h-11 flex-1 rounded-md border border-edge/50 bg-surface px-3 text-15 font-medium hover:border-edge/70">
+                  없어요
+                </button>
+              </div>
             </div>
           )}
           {adding && splitAsk && (
