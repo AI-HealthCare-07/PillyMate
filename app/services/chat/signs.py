@@ -146,16 +146,27 @@ def _without_excluded(text: str, names: set[str]) -> str:
 _MEDICINE_TALK = re.compile(r"약(?!간)|먹|처방|시럽|해열제|항생제|연고|용량|[mM][lL]")
 _OWN_MEDICINE = re.compile(r"\s*(?:의\s*)?(?:처방\s*)?(?:약|시럽|해열제|항생제|연고)(?:은|는|을|를|도)?(?![가-힣])")
 
+# 우리 아이 약을 이미 누가 먹었거나 바른 이야기. "형이 아파서 우리 아이 약을 먹였는데 괜찮아요?"는 형이 먹은 것일 수 있다 (#297 리뷰)
+_ALREADY_USED = re.compile(
+    r"먹였|먹었|먹(?:여|어)\s*(?:버|봤|줬)|먹(?:이)?고\s*있|먹(?:이)?는데|먹[은인]\s*(?:것|거|건|게|지|적)"
+    r"|마셨|삼켰|줬|주었|발랐|썼|넣었|뿌렸|나눴"
+)
+# "형이 아파서 우리 아이 시럽을 먹이려고요"는 형에게 주려는 말일 수 있다. "형한테 옮아서"는 우리 아이가 아픈 이야기다
+_SO_GIVE = re.compile(r"(?:서|니까|길래)[\s,]*$")
+
 
 def asks_own_medicine(text: str) -> bool:
     """ "형이 감기였는데 우리 아이 약은 언제 먹여요?"처럼 형제는 배경이고 우리 아이의 약을 물은 것이 분명한지.
 
     LLM은 이 질문에 이 아이 약을 맞게 답하면서도 other_child를 자주 true로 골라, 서버가 맞는 답을 버렸다.
-    다른 아이의 용량을 답하는 것이 더 위험하므로, 형제 → 우리 아이 순서이고 둘 사이에 약 이야기가 없을 때만 True다."""
+    다른 아이의 용량을 답하는 것이 더 위험하므로, 형제 → 우리 아이 순서이고 둘 사이에 약 이야기가 없을 때만 True다.
+    우리 아이 약을 이미 먹였거나 형제에게 주려는 말일 수 있으면 전처럼 막는다."""
     siblings, owns = list(_SIBLING.finditer(text)), list(_OWN.finditer(text))
     if not siblings or len(owns) != 1 or siblings[-1].end() > owns[0].start() or _SHARE.search(text):
         return False
     between = text[siblings[0].end() : owns[0].start()]
+    if _ALREADY_USED.search(text, owns[0].end()) or _SO_GIVE.search(between) and not _CONTAGION.search(between):
+        return False
     return not _MEDICINE_TALK.search(between) and bool(_OWN_MEDICINE.match(text, owns[0].end()))
 
 

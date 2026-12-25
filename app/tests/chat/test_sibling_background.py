@@ -25,6 +25,7 @@ def ask(question: str) -> str:
         "형이 감기였는데 우리 아이 약은 언제 먹여요?",
         "누나가 장염이었는데 이 아이 약은 하루 몇 번이에요?",
         "동생이 어제부터 기침해요. 우리 애 시럽은 며칠 먹여요?",
+        "형한테 옮아서 우리 아이 약은 언제 먹여요?",
     ],
 )
 def test_own_medicine_is_answered_even_if_llm_says_other_child(question: str) -> None:
@@ -44,6 +45,14 @@ def test_own_medicine_is_answered_even_if_llm_says_other_child(question: str) ->
         "형이 감기인데 우리 아이도 열이 나요. 형은 얼마나 먹여요?",
         "동생은 얼마나 먹여야 해요?",
         "하윤이가 감기였는데 약은 언제 먹여요?",
+        # 형이 우리 아이 약을 먹었거나 형에게 주려는 말일 수 있다 (#297 리뷰)
+        "형이 아파서 우리 아이 약을 먹였는데 괜찮아요?",
+        "형이 기침해서 우리 아이 시럽을 먹였어요",
+        "형이 열이 났는데 우리 아이 약을 줬어요",
+        "누나가 가려워해요 우리 아이 연고를 발랐는데 괜찮아요?",
+        "형이 감기인데 우리 아이 약을 먹은 것 같아요",
+        "형이 감기인데 우리 아이 약을 먹고 있어요",
+        "형이 열나서 우리 아이 해열제를 먹이려고요",
     ],
 )
 def test_mixed_or_other_child_question_keeps_the_guard(question: str) -> None:
