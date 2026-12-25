@@ -278,8 +278,20 @@ def drop_period_conflicts(caution: str, rows: list[dict[str, Any]]) -> str:
 _OLD_ITEM_SPLIT = re.compile(r"(?:^|\s)\d+\)\s")
 
 
+# 낱말 끝의 숫자 + 영문 단위 → 우리말로 읽은 끝소리 ('250mg/5mL' → 밀리리터, '125mg' → 밀리그램)
+_UNIT_READING = {
+    "ml": "리터", "l": "리터", "cc": "씨", "%": "퍼센트", "cm": "미터", "mm": "미터",
+    "mg": "그램", "g": "그램", "kg": "그램", "mcg": "그램", "ug": "그램", "㎍": "그램", "μg": "그램", "µg": "그램",
+}  # fmt: skip
+_UNIT_END = re.compile(r"(?:\d|/)\s*(mL|L|cc|%|cm|mm|mg|g|kg|mcg|ug|㎍|μg|µg)$", re.IGNORECASE)
+
+
 def _josa(word: str, with_final: str, without: str) -> str:
-    ch = word.strip()[-1:] if word.strip() else ""
+    """word 받침에 맞는 조사. 영문 단위로 끝나면 우리말로 읽은 소리로 고른다 ('…5mL와', '…125mg과')."""
+    word = word.strip()
+    if m := _UNIT_END.search(word):
+        word = _UNIT_READING[m[1].lower()]
+    ch = word[-1:]
     if "가" <= ch <= "힣":
         return with_final if (ord(ch) - 0xAC00) % 28 else without
     return with_final
