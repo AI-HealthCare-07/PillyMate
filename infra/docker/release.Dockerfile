@@ -6,3 +6,4 @@ COPY frontend/dist /release/frontend
 COPY infra/nginx/prod_https.conf /release/nginx.conf
 COPY infra/docker/docker-compose.prod.yml /release/docker-compose.yml
 COPY scripts/ci/deploy_on_server.sh /release/deploy.sh
+COPY scripts/ci/check_db_schema.py /release/check_db_schema.py

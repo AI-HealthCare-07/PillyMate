@@ -27,6 +27,27 @@ say() { echo "$*" >&3; echo "== $*"; }
 read_env() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | tr -d "\"'\r"; }
 
 SWAPPED=false
+DB_CHANGE=none # none: 바꾸지 않음, running: 바꾸는 중, done: 모두 적용함
+
+# DB를 바꾼 뒤 실패했을 때, 지금 켜져 있는 이전 버전이 바뀐 DB와 맞는지 비교해 알린다
+# shellcheck disable=SC2329  # on_error가 부른다
+report_db() {
+  local result=0
+  [[ "$DB_CHANGE" != "none" ]] || return 0
+  if [[ "$DB_CHANGE" == "running" ]]; then
+    say "[DB 확인 필요] DB를 바꾸는 중에 실패해서 DB 구조가 일부만 바뀌었을 수 있습니다. 정리하기 전에는 다시 배포하지 마세요"
+  else
+    say "[DB 확인 필요] DB 변경은 적용된 채로 남아 있습니다"
+  fi
+  timeout 60 docker exec -i fastapi uv run --no-sync python - <"$RELEASE/check_db_schema.py" || result=$?
+  case "$result" in
+    0) say "이전 버전과 지금 DB 구조를 비교해 문제를 찾지 못했습니다 (자료형과 데이터는 비교하지 않음)" ;;
+    3) say "[DB 복구 필요] 이전 버전이 지금 DB 구조와 맞지 않습니다" ;;
+    *) say "이전 버전과 DB 구조가 맞는지 비교하지 못했습니다. 직접 확인해 주세요" ;;
+  esac
+  say "다음에 할 일: 자동 배포 설정 문서의 '5. 배포가 실패하거나 중단됐을 때'"
+}
+
 # shellcheck disable=SC2329  # 아래 trap이 부른다
 on_error() {
   local code=$?
@@ -48,9 +69,12 @@ on_error() {
     docker compose up -d --no-deps fastapi push-scheduler
     docker compose up -d --no-deps --force-recreate nginx
     if wait_healthy; then say "이전 버전으로 되돌렸습니다"; else say "되돌린 뒤에도 응답이 없습니다. 서버를 직접 확인해 주세요"; fi
+  elif [[ "$DB_CHANGE" == "none" ]]; then
+    say "운영 중인 서비스와 DB는 바꾸지 않았습니다"
   else
-    say "운영 중인 서비스는 바꾸지 않았습니다"
+    say "서비스는 이전 버전 그대로입니다"
   fi
+  report_db
   exit "$((code == 0 ? 1 : code))"
 }
 
@@ -109,7 +133,9 @@ else
     mv "$BACKUP.part" "$BACKUP"
   fi
   say "DB 변경 적용"
+  DB_CHANGE=running
   new_compose run --rm --no-deps -T fastapi uv run --no-sync aerich upgrade
+  DB_CHANGE=done
 fi
 
 # ---------- 3. 바꾸기: 여기서부터 실패하면 이전 버전으로 되돌린다 ----------
