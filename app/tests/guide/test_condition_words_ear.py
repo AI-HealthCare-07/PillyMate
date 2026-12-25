@@ -89,3 +89,24 @@ def test_kcd_names_with_lookalikes_do_not_turn_on_otitis():
         if any(w in n.replace(" ", "") for w in EAR_LOOKALIKE_WORDS) and "중이염" not in n
     ]
     assert names and all("otitis" not in conditions_of({"diagnosis_user_input": n}) for n in names)
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "chronic"),
+    [
+        ("J01", None, False),
+        (None, "급성 부비동염", False),
+        ("J32", None, True),
+        (None, "만성 부비동염", True),
+        (None, "만성 중이염, 급성 부비동염", False),
+        (None, "축농증", False),
+        (None, "만성 축농증", True),
+    ],
+)
+def test_chronic_sinus_sentences(code, name, chronic):
+    rx = {"diagnosis_extracted": code, "diagnosis_user_input": name}
+    tpl = merge_home_care_templates(["otitis_sinusitis"], rx)
+    ids = {i["id"] for s in tpl["sections"] for i in s["items"]}
+    assert ("sinus.saline" in ids) is chronic
+    assert ("sinus.course.chronic" in ids) is chronic
+    assert "sinus.course.recheck" in ids
