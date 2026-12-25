@@ -607,6 +607,21 @@ export function RecordsProvider({ children }) {
     return () => clearTimeout(t);
   }, [notice]);
 
+  // 같은 해열 성분 경고 — 창은 한 번에 하나만 띄우고, 답을 받을 때까지 그 저장을 멈춰 둬요(창은 DoseOverlapDialog).
+  const [overlapAsk, setOverlapAsk] = useState(null); // { names, slot, overlaps, askedAt, resolve }
+  const overlapQueue = useRef(Promise.resolve());
+  const askOverlap = useCallback((ask) => {
+    const answer = overlapQueue.current.then(() => new Promise((resolve) => {
+      setOverlapAsk({ ...ask, askedAt: Date.now(), resolve });
+    }));
+    overlapQueue.current = answer;
+    return answer;
+  }, []);
+  const answerOverlap = useCallback((ok) => {
+    overlapAsk?.resolve(ok);
+    setOverlapAsk(null);
+  }, [overlapAsk]);
+
   const value = useMemo(() => {
     // 이번 방문에서 확인한 기록 > 서버 기록. 같은 처방(같은 id)이면 앞의 것만 보여요.
     const localIds = new Set(state.visits.map((v) => v.id));
@@ -646,6 +661,7 @@ export function RecordsProvider({ children }) {
      * 복약 체크·취소 — 화면에 먼저 반영하고, 서버 처방이면 처방·날짜별로 묶어 저장해요(직접 남긴 기록은 화면에만 남아요).
      * - 같은 처방·날짜의 저장은 누른 순서대로 하나씩 보내요. 앞 요청이 늦게 도착해 마지막에 누른 값을 덮지 않게요.
      * - 응답은 그 약을 마지막으로 누른 요청의 것만 화면에 반영해요.
+     * - 최근 24시간에 같은 해열 성분의 집 약·필요할 때 먹는 약을 먹인 기록이 있으면 서버가 저장하지 않고 되물어요(409). 창에서 답을 받아 다시 보내요.
      * - 응답을 못 받았으면 저장됐는지 모르니 서버 기록을 다시 읽어 확인하고, 결과에 맞는 문구를 보여 줘요.
      */
     const setGiven = async (doses, given) => {
@@ -674,7 +690,23 @@ export function RecordsProvider({ children }) {
             g.doses.map(async (d) => ({ medication_id: await medicationIdOf(g.prescriptionId, d), slot: d.slot, is_taken: given })),
           );
           if (items.some((item) => !item.medication_id)) throw new Error('약 번호를 찾지 못했어요.');
-          server.applySavedDoses(g.doses, items, await saveDoses(g.prescriptionId, { dose_date: g.date, items }));
+          const body = { dose_date: g.date, items, check_overlap: given };
+          let saved = null;
+          while (!saved) {
+            try {
+              saved = await saveDoses(g.prescriptionId, body);
+            } catch (error) {
+              if (error.code !== 'SAME_INGREDIENT') throw error;
+              // 서버가 저장하지 않고 되물었어요. 그사이 다시 눌러 바뀌었거나 '체크하지 않기'면 누르기 전으로 돌려요.
+              const ask = { names: [...new Set(g.doses.map((d) => d.name))], slot: g.doses[0].slot, overlaps: error.detail.overlaps };
+              if (!g.doses.some(isLatest) || !(await askOverlap(ask))) {
+                settle(g.doses);
+                return false;
+              }
+              body.confirm_overlap = error.detail.confirm_overlap;
+            }
+          }
+          server.applySavedDoses(g.doses, items, saved);
           settle(g.doses);
           server.reload();
           return true;
@@ -744,6 +776,9 @@ export function RecordsProvider({ children }) {
     };
 
     return {
+      /** 같은 해열 성분 경고 창에 보일 내용(없으면 null)과 답하기 */
+      overlapAsk,
+      answerOverlap,
       /** 저장된 가이드, 최근 처방부터. childId를 주면 그 아이 것만 */
       /** 서버 기록을 한 번이라도 받았는지 — 받기 전에는 빈 화면 문구 대신 불러오는 중으로 보여요. */
       serverLoaded: server.loaded,
@@ -930,7 +965,7 @@ export function RecordsProvider({ children }) {
         server.reload();
       },
     };
-  }, [state, server, showNotice, refreshChildren]);
+  }, [state, server, showNotice, refreshChildren, askOverlap, overlapAsk, answerOverlap]);
 
   return (
     <RecordsContext.Provider value={value}>
