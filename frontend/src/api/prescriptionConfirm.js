@@ -194,11 +194,32 @@ export function inferForm(name, unit) {
 // 이름만으로 주사약이라고 정하지 않고, 보호자에게 먹는 약인지 물어볼 때만 써요. '프리필드'만으로는 보지 않아요(로타릭스프리필드는 먹는 백신).
 const MAYBE_INJECTION =
   /주사|주(?=[\d./]|$)|펜주|프리필드(?:펜|시린지|카트리지)|주프리필드|퀵펜|플렉스펜|플렉스터치|솔로스타/;
+/**
+ * 이름만으로는 질에 넣는 약(카네스텐질정)인지 먹는 약(세프프로질정)인지 알 수 없는 약이에요.
+ * ocr/vaginal_medicine_names.py의 looks_vaginal과 같은 규칙이에요. 허가 자료는 서버에만 있어서 화면은 짐작하지 않고 물어봐요.
+ */
+export const looksVaginal = (name) =>
+  /질\s*(?:서방)?정(?![가-힣])|질\s*캡슐/.test(
+    String(name ?? '').split(/[([（［/／]/)[0].replace(/[연경]질\s*캡슐/g, '캡슐'),
+  );
+/** 괄호 속 성분이나 고른 제품의 성분에 '질'이 있으면(세프프로질·도네페질) 먹는 약이에요. */
+const isOralByIngredient = (card) => {
+  const inBrackets = [...String(card.name ?? '').matchAll(/[([（［]([^)\]）］]*)/g)].map((m) => m[1]).join(' ');
+  return /질/.test(`${inBrackets} ${card.ingredient ?? ''}`.replace(/질산|질정|[연경]질/g, ''));
+};
+
+/**
+ * 이름이 바뀐 카드의 경로·제형. 서버는 이전 이름을 보고 정했으므로, 이전이나 새 이름이 질정으로 보이면 지우고 다시 정해요.
+ */
+export const routeAfterRename = (before, after) =>
+  before.name !== after.name && (looksVaginal(before.name) || looksVaginal(after.name)) ? { route: null, dosageForm: null } : {};
+
 const SURE_ORAL_UNITS = new Set(['포', '정', '캡슐']);
 
 /**
  * 먹는 약인지 보호자에게 물어봐야 하는 카드인지. 예전에는 모르는 약을 모두 먹는 약(ORAL)으로 보내서,
  * 인슐린 같은 주사약도 홈·알림·돌보미 화면·챗봇에 '먹일 약'으로 나갔어요.
+ * 질정으로 보이는 이름은 서버가 허가 자료로 경로를 정하지 못했을 때(route가 비었을 때)만 물어봐요.
  * 바르는 약이거나, 이름·제형·단위에 먹는 약이라는 근거가 있으면 묻지 않아요. 고르면(routeChoice) 더 묻지 않아요.
  */
 export function needsRouteCheck(card) {
@@ -207,6 +228,7 @@ export function needsRouteCheck(card) {
   const shortName = name.replace(/\s/g, '').replace(/[([（［][^)\]）］]*[)\]）］]?/g, '');
   if (MAYBE_INJECTION.test(shortName) || /주사/.test(card.timing?.value ?? '')) return true;
   if (card.route === 'ORAL' || isOralGelName(name)) return false;
+  if (looksVaginal(name) && !isOralByIngredient(card)) return true;
   // '…액'만으로는 먹는 물약인지 알 수 없어요(주사액·소독액도 있어요). 다른 제형 낱말은 근거로 봐요.
   if (FORM_BY_NAME.some(([pattern]) => pattern.test(name.replace(/액/g, (c, i) => (name.slice(i - 2, i) === '현탁' ? c : ' '))))) return false;
   return !SURE_ORAL_UNITS.has(parseDose(card.dose?.value, card.unit).unit);

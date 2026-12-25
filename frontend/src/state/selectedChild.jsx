@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { guardianIdOf } from '../api/authSession.js';
 import { forgetChildDrafts } from '../screens/fe2Draft.js';
 import { createChild, deleteChild, fetchChildren, hasLoginToken, updateChild as patchChild } from '../api/children.js';
+import { saysNoAllergy } from '../data/allergyEntry.js';
 import { canRegisterPrescription } from '../data/consents.js';
 
 const LEGACY_STORAGE_KEY = 'pillymate.selectedChildId';
@@ -110,7 +111,8 @@ export function toChildUpdateRequest({ name, gender, birth, weight, allergies, n
 function fromServerChild(c) {
   const b = parseBirth(c.birth_date);
   const pad = (n) => String(n).padStart(2, '0');
-  const list = (c.allergies ?? '').split(',').map((a) => a.trim()).filter(Boolean);
+  // 예전에 '없어요'라고 적어 저장한 것은 알레르기 이름이 아니라 빼요.
+  const list = (c.allergies ?? '').split(',').map((a) => a.trim()).filter((a) => a && !saysNoAllergy(a));
   return {
     id: String(c.child_id),
     name: c.name,

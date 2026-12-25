@@ -61,6 +61,7 @@ from ocr.ocr_confidence_policy import (
     UNSURE_DOSE_CONFIDENCE,
 )
 from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
+from ocr.vaginal_medicine_names import form_and_route
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
 UNIT_ALIASES = {
@@ -545,6 +546,9 @@ def format_prescription_medication(drug):
         dosage_form = "ETC"
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
     unit_and_source = unit_and_source_of(drug.get("단위"), form_name, dosage_form)
+    dosage_form, route = form_and_route(
+        form_name, dosage_form, infer_route(dosage_form, form_name, usage), insurance_code, usage
+    )
     read_confidence = {
         "name": name_confidence(pieces.get("명칭"), display_drug_name(name)),
         "insurance_code": cells.get("코드"),
@@ -579,7 +583,7 @@ def format_prescription_medication(drug):
         as_needed=as_needed,
         usage=usage,
         dosage_form=dosage_form,
-        route=infer_route(dosage_form, form_name, usage),
+        route=route,
         confidence=drug.get("신뢰도"),
         max_daily_count=max_daily_count,
         read_confidence=read_confidence,
@@ -623,7 +627,10 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         or official_dosage_form(form_name)
         or oral_gel_dosage_form(form_name, drug.get("단위"))
     )
-    route = infer_route(dosage_form, form_name, category, looks)
+    unit_and_source = unit_and_source_of(drug.get("단위"), form_name, dosage_form)
+    dosage_form, route = form_and_route(
+        form_name, dosage_form, infer_route(dosage_form, form_name, category, looks), usage=drug.get("복용법")
+    )
     amount = drug.get("1회용량")
     as_needed = bool(drug.get("필요시"))
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
@@ -660,7 +667,6 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         "usage": min(known_usage_confidences) if known_usage_confidences else None,
         "max_daily_count": max_daily_count_confidence(dose_pieces, warning_pieces),
     }
-    unit_and_source = unit_and_source_of(drug.get("단위"), form_name, dosage_form)
     if needs_dose_check(drug.get("복용법")):
         read_confidence["dose_per_time"] = capped_confidence(read_confidence["dose_per_time"], UNSURE_DOSE_CONFIDENCE)
     # 단위가 안 찍힌 분리형 약봉투의 세립(POWDER)·건조시럽(DRY_SYRUP)은 g/포/mL가 혼재한다.
@@ -721,6 +727,8 @@ def format_bag_receipt_medication(drug):
     name = drug.get("명칭")
     form_name = name_with_corrected_spelling(name)
     dosage_form = infer_dosage_form(form_name) or official_dosage_form(form_name) or oral_gel_dosage_form(form_name)
+    default_unit = DEFAULT_UNIT_BY_FORM.get(dosage_form)
+    dosage_form, route = form_and_route(form_name, dosage_form, infer_route(dosage_form, form_name))
     confidence = drug.get("신뢰도")
     confidence = RECEIPT_TABLE_CONFIDENCE if confidence is None else min(confidence, RECEIPT_TABLE_CONFIDENCE)
     pieces, cells = drug.get("글자상자") or {}, drug.get("칸신뢰도") or {}
@@ -734,13 +742,13 @@ def format_bag_receipt_medication(drug):
         name=name,
         insurance_code=None,
         dose_per_time=drug.get("투약량"),
-        unit_and_source=inferred_unit_and_source(DEFAULT_UNIT_BY_FORM.get(dosage_form)),
+        unit_and_source=inferred_unit_and_source(default_unit),
         daily_count=drug.get("횟수"),
         total_days=drug.get("일수"),
         as_needed=False,
         usage=None,
         dosage_form=dosage_form,
-        route=infer_route(dosage_form, form_name),
+        route=route,
         confidence=confidence,
         max_daily_count=None,
         read_confidence=read_confidence,
