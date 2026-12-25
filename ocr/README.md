@@ -150,7 +150,8 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 - 값이 없는 칸은 `null`입니다(필요시 약의 `daily_count` 등). 백엔드는 값이 없는 칸을 '비어 있음' 경고로 따로 다룹니다.
 - 약봉투는 `6.25mL씩1회7일분`이 상자 하나로 읽히는 경우가 많아서, 이때는 양·단위·횟수·일수가 같은 값입니다(CLOVA 신뢰도가 상자 단위라 더 나눌 수 없음).
 - 약 한 줄 `confidence`(평균)와 OK/REVIEW/RETAKE 판정은 바뀌지 않습니다.
-- 사전 파일: `ocr/data/permit_drug_names.csv`(허가정보에서 이름·함량·보험코드만 뽑음), `ocr/data/bag_category_names.txt`.
+- 사전 파일: `ocr/data/permit_drug_names.csv`(허가정보에서 이름·함량·보험코드만 뽑음), `ocr/data/bag_category_names.txt`,
+  `ocr/data/vaginal_medicine_names.csv`(이름에 '질정'이 든 약이 질에 넣는 약인지 먹는 약인지. 허가정보의 ATC 코드로 정하고 첫 번째 명령이 함께 만듦).
   허가정보(`app/data/drug_permit.csv`)나 샘플 응답이 바뀌면 다시 만듭니다.
 
 ```bash

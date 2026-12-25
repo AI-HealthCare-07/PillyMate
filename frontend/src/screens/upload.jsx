@@ -8,6 +8,7 @@ import { cleanDiagnosis } from '../data/diagnosisChoices.js';
 import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { CameraHint } from '../components/rx/CameraHint.jsx';
 import { RxPaper } from '../components/rx/RxPaper.jsx';
 import { ConsentRequiredCard, isConsentBlocked } from '../components/child/ConsentRequired.jsx';
 import { ChildSwitchSheet } from '../components/child/ChildSwitchSheet.jsx';
@@ -209,14 +210,25 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   };
   // 이름 확인에 체크하기 전에는 누를 수 없어요. 왜 안 눌리는지 버튼 위에 적어 줘요.
   const needsNameCheck = !consentBlocked && !nameChecked;
-  const readButton = (
+  const checkName = (v) => { setNameChecked(v); if (v) setError(''); };
+  const nameCheckLabel = (
+    <span className="text-14 font-medium text-ink">{childInfo?.name ?? '고른 아이'}의 {sourceType === 'PILL_BAG' ? '약봉투가' : '처방전이'} 맞아요</span>
+  );
+  // 모바일은 이름 확인 칸을 늘 보이는 아래 버튼 위에 둬요. 안내 상자에 두면 사진을 고른 뒤 체크하러 다시 위로 올라가야 해요.
+  // 데스크톱은 안내 상자 안에 둬요. 두 칸은 같은 값을 쓰고 화면 너비에 따라 하나만 보여요.
+  const readButton = (mobile) => (
     <div className="flex w-full flex-col gap-2">
-      {needsNameCheck && <p className="text-center text-13 text-muted">위 &lsquo;1. 이름 확인&rsquo;에 체크하면 읽을 수 있어요.</p>}
+      {mobile && !consentBlocked && (
+        <CheckRow checked={nameChecked} onChange={checkName} className="min-h-11 rounded-md border border-edge/50 bg-surface px-3 py-2">
+          {nameCheckLabel}
+        </CheckRow>
+      )}
+      {!mobile && needsNameCheck && <p className="text-center text-13 text-muted">위 &lsquo;1. 이름 확인&rsquo;에 체크하면 읽을 수 있어요.</p>}
       <Button className="w-full" disabled={consentBlocked || needsNameCheck} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>
     </div>
   );
   return (
-    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
+    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton(true), desktop: null }} actionsBar={false}>
       <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] lg:grid-rows-[auto_auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-10 lg:gap-y-7 lg:pt-6 xl:gap-x-12">
         <div className="flex flex-col gap-2.5 lg:col-start-2 lg:row-start-1">
           <SectionLabel>누구의 약인가요?</SectionLabel>
@@ -261,9 +273,10 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
               <div ref={nameCheckRef} className="flex flex-col gap-1.5">
                 <p className="text-14 text-ink">
                   <b className="font-semibold">1. 이름 확인</b> · {sourceLabel(sourceType)}의 환자 이름이 <b className="font-semibold">{childInfo?.name ?? '고른 아이'}</b>인지 봐 주세요.
+                  {!consentBlocked && <span className="lg:hidden"> 맞으면 화면 아래 칸에 체크해 주세요.</span>}
                 </p>
-                <CheckRow checked={nameChecked} onChange={(v) => { setNameChecked(v); if (v) setError(''); }} className="min-h-11 rounded-md bg-paper px-3">
-                  <span className="text-14 font-medium text-ink">{childInfo?.name ?? '고른 아이'}의 {sourceType === 'PILL_BAG' ? '약봉투가' : '처방전이'} 맞아요</span>
+                <CheckRow checked={nameChecked} onChange={checkName} className={`min-h-11 rounded-md bg-paper px-3 ${consentBlocked ? '' : 'max-lg:hidden'}`}>
+                  {nameCheckLabel}
                 </CheckRow>
               </div>
               <p className="text-14 text-ink">
@@ -312,6 +325,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             </div>
           )}
           </div>
+          <CameraHint chromePath="/upload" />
           <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" onChange={chooseFile} aria-label="카메라로 처방전 촬영" />
           <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" onChange={chooseFile} aria-label="처방전 사진·PDF 선택" />
           {!file && Object.entries(types).some(([type, t]) => type !== sourceType && t.file) && (
@@ -331,7 +345,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
         />
         <SymptomPicker value={symptoms} onChange={setSymptoms} className="lg:col-start-2" />
         <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="lg:col-start-2" />
-        <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton}</div>
+        <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton(false)}</div>
       </Body>
       <AlertDialog onClose={() => setRereadAsk(false)} open={rereadAsk} title="이미 읽은 파일이에요" description="이 파일로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
         <div className="flex flex-col gap-2">
@@ -394,6 +408,7 @@ function RetakeAlert({ open, message, onPick, onGiveUp }) {
           <Button variant="secondary" className="w-full" onClick={() => fileInput.current?.click()}>
             <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범/파일
           </Button>
+          <CameraHint />
           <button type="button" onClick={onGiveUp} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">
             처방 올리기로 돌아가기
           </button>

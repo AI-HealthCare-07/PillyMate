@@ -4,11 +4,12 @@ import { fetchPrescriptionDetail } from '../../api/prescriptionRecords.js';
 import { deleteAsNeededDose, fetchAsNeededDoses, recordAsNeededDose } from '../../api/asNeededDoses.js';
 import { deleteHomeMedicationDose, fetchHomeMedicationDoses, fetchUncheckedHomeDoses, fetchHomeMedications, recordHomeMedicationDose } from '../../api/homeMedications.js';
 import { isTopical } from '../../api/prescriptionConfirm.js';
-import { medKey, shiftDays, toKey } from '../../state/records.jsx';
+import { medKey, shiftDays } from '../../state/records.jsx';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { EfficacyBadge } from '../rx/EfficacyBadge.jsx';
 import { AllergyMedBadge, allergyWarningOf } from './AllergyWarnings.jsx';
+import { OverlapWarning, SourceTag, clock, dayOf, elapsedText, monthDay } from './OverlapWarning.jsx';
 import { efficacyOf } from '../../data/efficacy.js';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
 import { DialogActions } from '../ui/DialogActions.jsx';
@@ -20,21 +21,6 @@ const firstNumber = (text) => Number(String(text ?? '').match(/\d+/)?.[0] ?? 0);
 function coversToday(visit, today) {
   const days = Math.max(1, ...visit.meds.map((m) => firstNumber(m.days)));
   return visit.date <= today && today < shiftDays(visit.date, days);
-}
-
-/** ISO 시각 → '오후 3:20' (한국 시간) */
-const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Seoul' });
-
-const dayOf = (iso) => toKey(new Date(iso));
-
-const monthDay = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', timeZone: 'Asia/Seoul' });
-
-/** 지난 시간(분) → '2시간 10분' */
-function elapsedText(minutes) {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return `${m}분`;
-  return m ? `${h}시간 ${m}분` : `${h}시간`;
 }
 
 /** 먹는 약이 아닌 것(바르는 약·패치·좌약·안약·귀약·흡입약 등) — '사용했어요'로 남겨요. */
@@ -103,46 +89,6 @@ function MedName({ med, fallback, className = '' }) {
         <span className="shrink-0 whitespace-nowrap rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">{med.tag}</span>
       )}
     </span>
-  );
-}
-
-function SourceTag({ home }) {
-  return (
-    <span className={`shrink-0 whitespace-nowrap rounded-pill px-2 py-0.5 text-12 font-semibold ${home ? 'bg-sunk text-muted' : 'bg-brand-soft text-brand'}`}>
-      {home ? '집 약' : '처방'}
-    </span>
-  );
-}
-
-function overlapTime(log, today, now) {
-  const minutes = Math.max(0, Math.floor((now - new Date(log.taken_at)) / 60_000));
-  const ago = minutes ? `${elapsedText(minutes)} 전` : '방금';
-  const date = dayOf(log.taken_at) === today ? '' : `${monthDay(log.taken_at)} `;
-  const time = `${ago} (${date}${clock(log.taken_at)})`;
-  if (log.source !== 'scheduled') return time;
-  const day = log.dose_date === today ? '' : log.dose_date === shiftDays(today, -1) ? '어제 ' : `${monthDay(log.dose_date)} `;
-  return `${day}${log.slot}분, 체크한 시각 ${time}`;
-}
-
-function OverlapWarning({ overlaps, today, now, advice }) {
-  const families = [...new Set(overlaps.flatMap((log) => log.ingredients))];
-  return (
-    <DialogNotice role="alert" title="같은 성분을 먹인 기록이 있어요">
-      <p className="font-semibold">{families.join(', ')}</p>
-      <ul className="flex flex-col gap-2 rounded-lg bg-surface/70 px-3 py-2.5">
-        {overlaps.slice(0, 3).map((log, index) => (
-          <li key={`${log.source}-${index}`}>
-            <div className="flex items-start gap-1.5 font-semibold">
-              <SourceTag home={log.source === 'home'} />
-              <span className="min-w-0">{log.name}</span>
-            </div>
-            <p className="text-13 text-muted">{overlapTime(log, today, now)}, {log.checked_by_label}</p>
-          </li>
-        ))}
-      </ul>
-      {overlaps.length > 3 && <p>외 {overlaps.length - 3}건</p>}
-      <p>{advice}</p>
-    </DialogNotice>
   );
 }
 
