@@ -87,6 +87,7 @@ def _found(name: str) -> tuple[list, list, list]:
 
 
 FEVER = 6951
+BURN = 6584
 
 
 @pytest.mark.parametrize(
@@ -101,6 +102,7 @@ FEVER = 6951
         ),
         *("탈수초성 질환", "젖산탈수소효소 수치 상승", "메트헤모글로빈혈증", "과빌리루빈혈증", "비염증성 근육병증"),
         *("포도알균성 화상피부증후군", "21삼염색체증, 감수분열비분리"),
+        *("화상 피부 증후군", "화상 피부증후군", "화상피부 증후군"),  # #287 리뷰: 띄어 써도 화상 안내가 붙지 않는다
     ],
 )
 def test_more_lookalike_names_turn_on_nothing(name):
@@ -115,6 +117,9 @@ def test_more_lookalike_names_turn_on_nothing(name):
         ("파라인플루엔자 진단 후 열이 나요", ([], [], [FEVER])),
         ("인플루엔자균에 의한 폐렴", ([], ["pneumonia"], [5474])),
         ("탈수초성 뇌염과 탈수", ([], [], [6551])),
+        ("손 화상", ([], [], [BURN])),
+        ("화상 피부 치료", ([], [], [BURN])),
+        ("화상 피부 증후군, 손 화상", ([], [], [BURN])),
     ],
 )
 def test_real_disease_next_to_lookalike_still_matches(name, expected):
