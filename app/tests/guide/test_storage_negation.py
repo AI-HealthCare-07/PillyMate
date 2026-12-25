@@ -31,6 +31,13 @@ def _card(how: list[str], cautions: list[str], printed: str = "냉장보관") ->
         "냉장 보관하시면 안돼요",
         "냉장고에 넣으면 안 됩니다",
         "냉장고에 두면 안 돼요",
+        "냉장보관 불가",
+        "냉장 보관이 불가능합니다",
+        "냉장보관 절대 금지",
+        "냉장보관은 절대 하지 마세요",
+        "냉장고에 절대로 넣지 마세요",
+        "냉장 보관을 피하세요",
+        "냉장고에 넣는 것을 피해 주세요",
     ],
 )
 def test_clear_no_fridge_is_not_read_as_fridge(text):
@@ -53,6 +60,12 @@ def test_clear_no_fridge_is_not_read_as_fridge(text):
         "냉장보관하지 않으면 안 됩니다",
         "냉장보관하고 얼리면 안 됩니다",
         "냉장보관, 냉장고 문 쪽에 두면 안 됩니다",
+        "냉장보관 불가 시 실온보관",
+        "냉장보관이 불가능한 경우 약사와 상의하세요",
+        "냉장보관 절대 얼리지 마세요",
+        "냉장보관하고 직사광선을 피하세요",
+        "냉장보관, 직사광선을 피하세요",
+        "냉장보관 피하주사",
     ],
 )
 def test_other_negation_does_not_turn_off_fridge(text):
