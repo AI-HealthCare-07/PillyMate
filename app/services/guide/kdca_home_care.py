@@ -44,6 +44,8 @@ FEVERLESS_EASY_CODES = frozenset(
 )  # fmt: skip
 
 PREFETCHED_PATH = Path(__file__).resolve().parents[2] / "data" / "kdca_docs_prefetched.json"
+# 증상 버튼 전용 원문 (팀이 고른 문장만). 병명·기호로는 찾지 않는다
+SYMPTOM_QUOTES_PATH = PREFETCHED_PATH.with_name("kdca_symptom_quotes.json")
 KDCA_VIEW_URL = "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn={sn}"
 
 # 생활 안내에 쓰는 절 → (화면 분류 key, 분류 이름). 순서대로 후보를 만든다.
@@ -295,7 +297,24 @@ def doc_items(
 
     문장마다 갈래(category_of)를 붙이고, 의료기관의 전문 치료(hospital)는 후보에서 빼 excluded에 남긴다.
     SECTION_ORDER 순서로 MAX_PER_DOC개까지 (갈래마다 개수를 나누면 천식·기저귀피부염의 집안 관리 문장이 밀려나 쓰지 않는다).
+    문장을 골라 둔 문서(items, SYMPTOM_QUOTES_PATH)는 나누지 않고 그대로 쓰되, 나이 규칙(min_months·INFANT_WORDS 등)은 똑같이 지킨다.
     """
+    if "items" in raw:
+        return [
+            (
+                i["key"],
+                CATEGORY_TITLES[i["key"]],
+                {
+                    "id": f"kdca.{doc.sn}.{n}",
+                    "text": i["text"],
+                    "source": f"KDCA-{doc.sn}",
+                    "quote": True,
+                    "category": i["key"],
+                },
+            )
+            for n, i in enumerate(raw["items"], 1)
+            if age_months >= i.get("min_months", 0) and not unsuitable_for_child(i["text"], age_months, doc)
+        ]
     out, seen = [], set()
     for sec in raw.get("sections", []):
         if sec["name"] not in USE_SECTIONS and sec["name"] not in doc.extra_sections:
@@ -540,14 +559,18 @@ def kdca_home_care_template(
 def kdca_symptom_template(
     symptoms: list[str] | None, age_months: int, prefetched: dict[str, dict] | None = None
 ) -> dict | None:
-    """병명도 확인한 질병분류기호도 없는 처방: 보호자가 고른 증상 중 질병관리청 증상 문서가 있는 것(열·변비)만 원문을 인용한다.
+    """병명도 확인한 질병분류기호도 없는 처방: 보호자가 고른 증상 중 질병관리청 증상 문서가 있는 것(열·설사·변비)만 원문을 인용한다.
 
     증상으로 병을 짐작하지 않으므로 병별 문서(장염·감기 등)는 붙이지 않는다 (kdca_doc_map.SYMPTOM_DOCS). 쓸 문서가 없으면 None."""
     sns = [SYMPTOM_DOCS[s] for s in symptoms or [] if s in SYMPTOM_DOCS]
     if not sns:
         return None
     prefetched = load_prefetched() if prefetched is None else prefetched
-    docs = docs_for_sns(list(dict.fromkeys(sns)), age_months // 12)
+    quotes = load_prefetched(SYMPTOM_QUOTES_PATH)
+    docs: list[KdcaDoc] = []
+    for sn in dict.fromkeys(sns):
+        docs += [KdcaDoc("", sn, "symptom")] if str(sn) in quotes else docs_for_sns([sn], age_months // 12)
+    prefetched = {**prefetched, **quotes}
     return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS)
 
 

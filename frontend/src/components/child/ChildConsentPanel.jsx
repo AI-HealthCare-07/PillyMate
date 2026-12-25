@@ -132,7 +132,7 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
         closeDisabled={busy}
         open={withdrawAsk}
         title="건강정보 동의를 철회할까요?"
-        description={`철회하면 ${child.name}의 처방·복약 가이드·복약 기록·복약 알림·직접 남긴 건강기록·집에서 쓰는 약·투약의뢰서·처방전 사진·알레르기·특이사항을 바로 지우고 되돌릴 수 없어요. 이름·생년월일 같은 아이 정보는 남고, 다시 동의하기 전까지 처방을 올리거나 건강기록·집에서 쓰는 약을 남길 수 없어요.`}
+        description={`철회하면 ${child.name}의 처방·복약 가이드·복약 기록·복약 알림·직접 남긴 건강기록·집에서 쓰는 약·투약의뢰서·처방전 사진·알레르기·특이사항을 바로 지우고 되돌릴 수 없어요. 백업에는 최대 5일 남아요. 이름·생년월일 같은 아이 정보는 남고, 다시 동의하기 전까지 처방을 올리거나 건강기록·집에서 쓰는 약을 남길 수 없어요.`}
       >
         <DialogActions>
           <button
