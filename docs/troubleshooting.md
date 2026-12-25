@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 520건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 518건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -330,6 +330,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [아이 이름이 아주 길면 데스크톱 화면에 가로 스크롤이 생김](troubleshooting/frontend/2026-12-24_%EC%95%84%EC%9D%B4_%EC%9D%B4%EB%A6%84%EC%9D%B4_%EC%95%84%EC%A3%BC_%EA%B8%B8%EB%A9%B4_%EB%8D%B0%EC%8A%A4%ED%81%AC%ED%86%B1_%ED%99%94%EB%A9%B4%EC%97%90_%EA%B0%80%EB%A1%9C_%EC%8A%A4%ED%81%AC%EB%A1%A4%EC%9D%B4_%EC%83%9D%EA%B9%80_PR270_thgPwls98.md)
 - [약 검색 결과에서 약 이름을 읽기 어려움](troubleshooting/frontend/2026-12-24_%EC%95%BD_%EA%B2%80%EC%83%89_%EA%B2%B0%EA%B3%BC%EC%97%90%EC%84%9C_%EC%95%BD_%EC%9D%B4%EB%A6%84%EC%9D%84_%EC%9D%BD%EA%B8%B0_%EC%96%B4%EB%A0%A4%EC%9B%80_PR271_thgPwls98.md)
 - [홈의 집 약 칩이 한 줄에 하나씩 쌓임](troubleshooting/frontend/2026-12-24_%ED%99%88%EC%9D%98_%EC%A7%91_%EC%95%BD_%EC%B9%A9%EC%9D%B4_%ED%95%9C_%EC%A4%84%EC%97%90_%ED%95%98%EB%82%98%EC%94%A9_%EC%8C%93%EC%9E%84_PR271_thgPwls98.md)
+- [삼성 인터넷에서 '사진 찍기'를 누르면 카메라 대신 사진첩이 열림](troubleshooting/frontend/2026-12-24_%EC%82%BC%EC%84%B1_%EC%9D%B8%ED%84%B0%EB%84%B7%EC%97%90%EC%84%9C_%EC%82%AC%EC%A7%84_%EC%B0%8D%EA%B8%B0%EB%A5%BC_%EB%88%84%EB%A5%B4%EB%A9%B4_%EC%B9%B4%EB%A9%94%EB%9D%BC_%EB%8C%80%EC%8B%A0_%EC%82%AC%EC%A7%84%EC%B2%A9%EC%9D%B4_%EC%97%B4%EB%A6%BC_PR273_JR1121-oss.md)
 - [법정대리인 인증번호 메일이 실패하면 1분 동안 다시 받을 수 없고, 전에 받은 번호도 쓸 수 없음](troubleshooting/frontend/2026-12-24_%EB%B2%95%EC%A0%95%EB%8C%80%EB%A6%AC%EC%9D%B8_%EC%9D%B8%EC%A6%9D%EB%B2%88%ED%98%B8_%EB%A9%94%EC%9D%BC%EC%9D%B4_%EC%8B%A4%ED%8C%A8%ED%95%98%EB%A9%B4_1%EB%B6%84_%EB%8F%99%EC%95%88_%EB%8B%A4%EC%8B%9C_%EB%B0%9B%EC%9D%84_%EC%88%98_%EC%97%86%EC%9D%8C_PR274_JR1121-oss.md)
 
 ## 8. 코드 리뷰에서 잡은 문제
