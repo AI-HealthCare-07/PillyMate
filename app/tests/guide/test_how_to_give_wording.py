@@ -58,6 +58,9 @@ TAKE_OUT_TIPS = [
     "상온에 잠시 두었다가 먹여요.",
     "냉장고에서 미리 꺼내 놓으면 먹기 편해요.",
     "먹이기 10분 전에 냉장고에서 꺼내 두면 덜 차가워요.",
+    # 다른 절에 붙은 금지·폐기 안내 때문에 요령이 남으면 안 된다
+    "냉장고에서 꺼내 두었다가 먹이고 남은 약은 다시 얼리지 마세요.",
+    "실온에 두었다가 먹이고 남은 약은 버리세요.",
 ]
 
 
@@ -89,11 +92,19 @@ def test_taking_out_of_fridge_needs_a_source(tip, reference, kept):
         "실온에 2시간 두면 약이 상할 수 있어요.",
         "상온에 1시간 두었다가 다시 냉장고에 넣지 마세요.",
         "실온에 두고 30일 안에 먹여요.",
+        "실온에 두었다가 다시 냉장고에 넣지 마세요.",
+        "냉장고에서 꺼내 두었다가 먹이면 안 돼요.",
+        "냉장고에서 꺼내 두고 먹이지 마세요.",
+        "실온에 잠시 두고 먹이면 안 돼요.",
     ],
 )
 def test_storage_warning_is_not_a_take_out_tip(sentence):
     """꺼내 두지 말라는 주의나 보관 기한까지 근거 없는 요령으로 보고 빼지 않는다 (#290 리뷰를 반영하며 확인)."""
     assert not service._TAKE_OUT_TIP.search(sentence)
+    guide = {"medications": [{"medication_id": 1, "how_to_give": [HOW, sentence]}]}
+    meds = [{"medication_id": 1, "name": "가상시럽", "dosage_form": "시럽", "route": "내복"}]
+    out = service.drop_unsupported_form_tips(guide, meds, {1: "이 약은 냉장 보관한다."})
+    assert sentence in out["medications"][0]["how_to_give"]
 
 
 @pytest.mark.parametrize("tip", ["보관은 어린이 손이 닿지 않는 곳에서 빛을 피해 실온에 두세요.", "실온에 두세요."])
