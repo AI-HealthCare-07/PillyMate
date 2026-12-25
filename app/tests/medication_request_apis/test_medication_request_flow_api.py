@@ -190,7 +190,7 @@ class TestMedicationRequestCreate(TestCase):
                 await send(
                     "POST",
                     "/children",
-                    json={"name": "서연", "birth_date": "2022-05-05", "consent_agreed": True},
+                    json={"name": "서연", "birth_date": "2022-05-05", "gender": "FEMALE", "consent_agreed": True},
                     headers=headers,
                 )
             ).json()["child_id"]
@@ -271,7 +271,7 @@ class TestMedicationRequestGuardian(TestCase):
                 await send(
                     "POST",
                     "/children",
-                    json={"name": "서연", "birth_date": "2022-05-05", "consent_agreed": True},
+                    json={"name": "서연", "birth_date": "2022-05-05", "gender": "FEMALE", "consent_agreed": True},
                     headers=headers,
                 )
             ).json()["child_id"]

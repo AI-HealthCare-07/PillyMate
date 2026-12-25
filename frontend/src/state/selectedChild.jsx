@@ -93,8 +93,8 @@ export function toChildUpdateRequest({ name, gender, birth, weight, allergies, n
   const body = {};
   const nextName = String(name ?? '').trim();
   if (nextName !== current.name) body.name = nextName;
-  // 성별: 바꿨을 때만 보내요. 선택을 해제했으면 null을 보내 서버에서도 미선택으로 바꿔요.
-  if (gender !== undefined && (gender ?? null) !== (current.gender ?? null)) body.gender = gender ?? null;
+  // 성별: 바꿨을 때만 보내요. 필수 항목이라 비우지는 않아요.
+  if (gender && gender !== current.gender) body.gender = gender;
   const nextBirth = String(birth ?? '').trim();
   if (nextBirth !== current.birth.replaceAll('.', '-')) body.birth_date = nextBirth;
   const nextWeight = kgOf(weight);
@@ -114,7 +114,7 @@ function fromServerChild(c) {
   return {
     id: String(c.child_id),
     name: c.name,
-    // 'MALE' | 'FEMALE' | null(미선택·성별 컬럼 추가 전 등록한 아이)
+    // 'MALE' | 'FEMALE' | null(성별이 필수가 되기 전에 고르지 않고 등록한 아이)
     gender: c.gender === 'MALE' || c.gender === 'FEMALE' ? c.gender : null,
     birth: `${b.getFullYear()}.${pad(b.getMonth() + 1)}.${pad(b.getDate())}`,
     age: ageOf(b),

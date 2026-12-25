@@ -40,6 +40,47 @@ test('저장 전에 끊기면 체크가 되돌아가고 다시 누르라고 안�
   expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
 });
 
+/** 서버가 같은 해열 성분 기록이 있다고 되묻는 응답(저장하지 않음) */
+const sameIngredient = {
+  status: 409,
+  json: {
+    detail: {
+      code: 'SAME_INGREDIENT', message: '', confirm_overlap: 'h1',
+      overlaps: [{ source: 'home', name: '집에 있던 해열제', ingredients: ['아세트아미노펜'], taken_at: new Date().toISOString(), checked_by_label: '보호자', slot: null, dose_date: null }],
+    },
+  },
+};
+
+test('같은 성분을 먹인 기록이 있으면 되묻고, 그래도 체크하기를 누르면 저장한다', async ({ page }) => {
+  const s = await seed();
+  await openHome(page, s);
+  const bodies = [];
+  await onSave(page, async (route, n) => {
+    bodies.push(route.request().postDataJSON());
+    if (n === 1) await route.fulfill(sameIngredient);
+    else await route.continue();
+  });
+  await giveOnHome(page, '아침');
+  const dialog = page.getByRole('alertdialog', { name: /^집 해열제를 .*에 먹였어요\. 그래도 체크할까요\?$/ });
+  await expect(dialog.getByText('집에 있던 해열제')).toBeVisible();
+  await dialog.getByRole('button', { name: '그래도 체크하기' }).click();
+  await expect(doneTab(page, '아침')).toBeVisible();
+  await expect.poll(() => savedGiven(s.prescriptions[0], '아침')).toBe(true);
+  expect(bodies[0].check_overlap).toBe(true);
+  expect(bodies[1].confirm_overlap).toBe('h1');
+});
+
+test('같은 성분 창에서 체크하지 않기를 누르면 체크가 되돌아가고 저장하지 않는다', async ({ page }) => {
+  const s = await seed();
+  await openHome(page, s);
+  await onSave(page, (route) => route.fulfill(sameIngredient));
+  await giveOnHome(page, '아침');
+  await page.getByRole('alertdialog').getByRole('button', { name: '체크하지 않기' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(doneTab(page, '아침')).toHaveCount(0);
+  expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
+});
+
 test('저장됐는데 응답만 끊기면 저장 실패라고 하지 않는다', async ({ page }) => {
   test.skip(...waiting('dose'));
   const s = await seed();
