@@ -487,12 +487,23 @@ ENGLISH_GLOSS_KEPT = ("(cervical collar)",)
 AFFIRMED_SPRAIN = re.compile(rf"염좌(?![(\[（]?(?:{NEGATION}))")
 
 
+# 부위 말 바로 뒤의 '등'은 '그 밖에'이거나 바깥면('발목 등쪽')이라 등 부위가 아니다. 띄어쓰기를 없앤 글에서 지운다
+DEUNG_AFTER_PART = re.compile(
+    r"((?:발목|손목|팔목|무릎|팔꿈치|손가락|발가락|다리|허리|어깨|목|턱)(?:관절|부위|인대|부)?)"
+    r"(?:등쪽의?|등의?)(?=(?:다발성)?염좌)"
+)
+
+
+def _joined_words(text: str) -> str:
+    return DEUNG_AFTER_PART.sub(r"\1", text.replace(" ", ""))
+
+
 def _sprain_at(site: str, prefixes: tuple[str, ...], diagnosis: str | None, codes: list[str]) -> bool:
     """처방 기호나 부정하지 않은 병명이 그 부위의 염좌인가."""
     if any(normalize_code(c).startswith(prefixes) for c in codes):
         return True
     direct = re.compile(site + r"(부위|부|뼈|인대|관절|근육|의)*염좌")
-    if any(direct.search(f.replace(" ", "")) for f in affirmed_fragments(diagnosis)):
+    if any(direct.search(_joined_words(f)) for f in affirmed_fragments(diagnosis)):
         return True
     # '목과 발목 염좌'처럼 잇는 말이 있으면 같은 구간 안에서만 염좌를 찾는다.
     joined = re.compile(
@@ -501,7 +512,7 @@ def _sprain_at(site: str, prefixes: tuple[str, ...], diagnosis: str | None, code
         + site
         + r"(과|와|및|/|·|・)(발목|손목|팔목|무릎|허리|요부|어깨|등|팔꿈치|턱|발(?!열|진|작)|손|팔)"
     )
-    segments = re.split(r"[,，;]", normalize_diagnosis(diagnosis).replace(" ", ""))
+    segments = [_joined_words(s) for s in re.split(r"[,，;]", normalize_diagnosis(diagnosis))]
     return any(joined.search(s) and AFFIRMED_SPRAIN.search(s) for s in segments)
 
 

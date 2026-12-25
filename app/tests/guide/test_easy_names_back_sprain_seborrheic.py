@@ -310,3 +310,29 @@ def test_words_that_look_like_other_sites_keep_compression(name):
     assert not is_neck_sprain(name, [])
     tpl = kdca_home_care_template({"diagnosis_user_input": name}, 96, PF)
     assert any("압박" in i["text"] for s in tpl["sections"] for i in s["items"])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "무릎 등 염좌",
+        "발목 등의 염좌",
+        "무릎관절 등 염좌",
+        "발목 및 무릎 등 염좌",
+        "손목 등 다발성 염좌",
+        "발목 등쪽 염좌",
+    ],
+)
+def test_deung_after_a_limb_is_not_the_back(name):
+    # '등'이 '그 밖에'라는 뜻이거나 팔다리의 바깥면이면 등 부위가 아니다 (#288 리뷰)
+    tpl = kdca_home_care_template({"diagnosis_user_input": name}, 96, PF)
+    assert any("압박" in i["text"] for s in tpl["sections"] for i in s["items"])
+
+
+@pytest.mark.parametrize(
+    "name", ["등 염좌", "무릎 및 등 염좌", "무릎, 등 염좌", "무릎/등 염좌", "목 등 염좌", "어깨 등 염좌"]
+)
+def test_back_neck_shoulder_still_get_no_compression(name):
+    assert is_neck_sprain(name, []) == name.startswith("목")
+    tpl = kdca_home_care_template({"diagnosis_user_input": name}, 96, PF)
+    assert not any("압박" in i["text"] for s in tpl["sections"] for i in s["items"])
