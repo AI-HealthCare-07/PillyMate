@@ -9,7 +9,7 @@ import { DateField } from '../components/ui/DateField.jsx';
 import { Logo } from '../components/ui/misc.jsx';
 import { parseBirth } from '../state/selectedChild.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
-import { LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
+import { BACKUP_RETENTION_NOTICE, LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
 import { requestSignupCode, verifySignupCode } from '../api/signupVerification.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -749,7 +749,8 @@ export function LoginScreen({ go }) {
                 <p>
                   보유 기간: 회원 탈퇴 시까지
                   (법령상 보존 의무가 있는 경우 제외).
-                  챗봇 대화는 30일 뒤 자동으로 지워요
+                  챗봇 대화는 30일 뒤 자동으로 지워요.
+                  지운 정보도 {BACKUP_RETENTION_NOTICE}
                 </p>
                 <p>
                   동의를 거부할 수 있으나,
