@@ -16,7 +16,9 @@ import {
   doseInputError,
   doseUnitText,
   isTopical,
+  looksVaginal,
   needsRouteCheck,
+  routeAfterRename,
   withDoseUnit,
 } from '../../api/prescriptionConfirm.js';
 import { countDoseText } from '../../api/doseCount.js';
@@ -83,6 +85,7 @@ export function chooseName(med, choice) {
   const renamed = name !== med.name;
   return {
     ...med,
+    ...routeAfterRename(med, { name }),
     name,
     nameCheck: { ...med.nameCheck, choice },
     ...(renamed ? { itemSeq: null, officialName: null, ingredient: null, routeChoice: null } : {}),
@@ -95,6 +98,7 @@ function withNameEdit(before, after) {
   if (after.name !== before.name && after.nameLow) after = { ...after, nameLow: false };
   // 다른 약이 됐으면 '먹는 약인지'도 다시 물어봐요.
   if (after.name !== before.name && after.routeChoice) after = { ...after, routeChoice: null };
+  after = { ...after, ...routeAfterRename(before, after) };
   if (!before.nameCheck) return after;
   const renamed = after.name !== before.name || (after.itemSeq ?? null) !== (before.itemSeq ?? null);
   if (!renamed) return after;
@@ -357,7 +361,7 @@ function RouteCheck({ med, onChoose }) {
     <div className={`flex flex-col gap-3 rounded-lg border p-3.5 ${pending ? 'border-mark bg-mark-soft' : 'border-line bg-paper'}`}>
       <div className={`flex flex-col gap-1 text-14 ${pending ? 'text-mark-ink' : 'text-ink'}`}>
         <p className="font-semibold">먹는 약이 맞나요?</p>
-        {pending && <p>주사약일 수도 있어서 확인이 필요해요. 모르면 약국이나 처방한 병원에 물어본 뒤 골라 주세요.</p>}
+        {pending && <p>{looksVaginal(med.name) ? '질에 넣는 약(질정)일 수도 있어서' : '주사약일 수도 있어서'} 확인이 필요해요. 모르면 약국이나 처방한 병원에 물어본 뒤 골라 주세요.</p>}
       </div>
       <div role="radiogroup" aria-label={`${med.name} 먹는 약인지 고르기`} className="flex gap-2">
         {ROUTE_CHOICES.map(([value, label]) => {

@@ -3,6 +3,8 @@
  * GET /children/{id}/doses: [{ prescription_id, medication_id, medication_name, dose_date, slot, is_taken }]
  *   기록이 없는 먹는 때는 목록에 없어요('기록 없음'). is_taken=false는 '안 먹였어요'.
  * PUT /prescriptions/{id}/doses: { dose_date, items: [{ medication_id, slot, is_taken }] } — 덮어써요.
+ *   check_overlap: true면 오늘 먹인 해열 성분이 최근 24시간 기록과 겹칠 때 저장하지 않고 409(code: SAME_INGREDIENT)로 되물어요.
+ *   confirm_overlap: 경고를 보고 '그래도 체크하기'를 눌렀을 때, 경고에 있던 값.
  */
 import { request } from './medicationAlarms.js';
 
