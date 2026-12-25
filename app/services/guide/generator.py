@@ -49,7 +49,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
-from app.services.guide.allergy_entry_split import split_joined
+from app.services.guide.allergy_entry_split import says_no_allergy, split_joined
 from app.services.guide.allergy_label_rules import (
     LabelHit,
     PermitFacts,
@@ -86,7 +86,7 @@ def age_months_on(birth: dt.date, on: dt.date) -> int:
 def allergy_list(value: Any) -> list[str]:
     """알레르기를 목록으로. DB(CHILD.allergies)는 "계란, 우유" 같은 글자 하나라서 쉼표와 이음말('우유랑 계란')로 나눈다.
 
-    글자를 그대로 목록처럼 다루면 "계란"이 "계", "란"으로 쪼개진다.
+    글자를 그대로 목록처럼 다루면 "계란"이 "계", "란"으로 쪼개진다. '없어요'처럼 없다는 말만 적은 글은 뺀다.
     """
     if not value:
         return []
@@ -94,7 +94,7 @@ def allergy_list(value: Any) -> list[str]:
         parts = [q for p in re.split(r"[,，、/·;\n]+", value) for q in split_joined(p.strip())]
     else:
         parts = [str(v) for v in value]
-    return [p.strip() for p in parts if p and p.strip()]
+    return [p.strip() for p in parts if p and p.strip() and not says_no_allergy(p)]
 
 
 def prepare_child(child: dict, on: str | dt.date | None = None) -> dict:

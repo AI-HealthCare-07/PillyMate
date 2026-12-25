@@ -78,6 +78,14 @@ def no_dur_redis(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_login_attempts_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """로그인 시도 횟수를 실제 Redis에 남기지 않는다. 제한을 시험하는 테스트는 _client를 가짜로 바꾼다."""
+    from app.services import login_attempts
+
+    monkeypatch.setattr(login_attempts, "_client", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def no_dur_combination_table(monkeypatch: pytest.MonkeyPatch) -> None:
     """app/data의 DUR 병용금기 표(Git에 넣지 않음)가 로컬에 있어도 테스트가 그 파일에 따라 바뀌지 않게, 기본은 표 없음으로 본다.
 

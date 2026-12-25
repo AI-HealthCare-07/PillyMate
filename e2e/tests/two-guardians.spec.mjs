@@ -43,7 +43,21 @@ test('다른 보호자 기록은 부보호자에게 취소 버튼이 없고 본�
     await cancelOnHome(a, '아침');
     await expect(doneTab(b, '아침')).toHaveCount(0, { timeout: 7_000 });
 
-    await giveOnHome(b, '아침');
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await onSave(b, async (route, n) => {
+      if (n === 1) await gate;
+      await route.continue();
+    });
+    try {
+      await giveOnHome(b, '아침');
+      await expect(doneTab(b, '아침')).toBeVisible();
+      const panel = b.getByRole('tabpanel');
+      await expect(panel.getByRole('heading', { name: /아침 약 다/ })).toBeVisible();
+      await expect(panel.getByText('다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.', { exact: true })).toHaveCount(0);
+    } finally {
+      release();
+    }
     await expect(doneTab(a, '아침')).toBeVisible({ timeout: 7_000 });
     await cancelOnHome(b, '아침');
     await expect(doneTab(a, '아침')).toHaveCount(0, { timeout: 7_000 });

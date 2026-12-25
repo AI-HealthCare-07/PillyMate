@@ -268,7 +268,7 @@ export function DayRecordPopover({
           {doses.length > 0 && (
             <DayDoseNotices doses={doses} className="mb-3 rounded-lg bg-paper px-3 py-2" />
           )}
-          {isPast && doses.some((d) => d.given && !d.canCancel) && (
+          {isPast && doses.some((d) => d.given && !d.canCancel && !d.isSaving) && (
             <p className="mb-3 text-13 text-muted">다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.</p>
           )}
           {doses.length === 0 ? (
