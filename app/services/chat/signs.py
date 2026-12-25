@@ -152,14 +152,16 @@ _ALREADY_USED = re.compile(
     r"|마셨|삼켰|줬|주었|발랐|썼|넣었|뿌렸|나눴"
     r"|(?:주|먹이|먹|바르|쓰)려|줄까|줄게|줄\s*건데|주면|먹일까"  # "우리 아이 해열제를 주려고요. 몇 mL예요?"는 누구에게 주려는지 모른다
 )
-# 형제가 지금 아프면 "동생이 열나는데 우리 아이 해열제 몇 mL 먹여요?"처럼 형제에게 먹이려는 말일 수 있다 (#297 리뷰).
-# 그래서 형제의 병이 지난 일("형이 감기였는데", "다 나았는데")이거나 우리 아이가 옮은 이야기("형한테 옮아서")일 때만 배경으로 본다
-_WAS_SICK = re.compile(
-    r"(?:염|감기|독감|코로나|수두|수족구|천식|병|몸살)(?:이었|였)|다\s*나(?:았|은)"
-    r"|(?:한테|에게)서?\s*(?:[가-힣]{1,6}(?:이|가|을|를)?\s*)?옮(?!기|겨|긴|길)"
-)
-_SICK_NOW = re.compile(
-    r"지금|오늘|아직|계속|또|다시|부터|아프|아파|아픈|힘들|(?:열|기침|콧물|설사|구토)(?:이|도|을|를)?\s*(?:나|나고|있|심|해|하|펄)|토(?:해|하)"
+# "언제 주면 돼요?"처럼 먹이는 방법을 묻는 말은 이미 준 이야기도, 누구에게 줄지 모르는 말도 아니다 (#297 리뷰)
+_HOW_TO_GIVE = re.compile(r"(?:언제|몇|며칠|얼마|어떻게)[^.?!\n]{0,12}?주면\s*(?:돼|되|될|좋)")
+# 형제와 '우리 아이' 사이의 말이 통째로 이 꼴일 때만 배경으로 본다. 형제가 아직 아프면 형제에게 먹일 양을 묻는 말일 수 있는데,
+# '열이 안 떨어져요'·'38도예요'처럼 아픈 말은 끝이 없어 막을 말을 모으지 않고 지난 일이 분명한 말만 통과시킨다 (#297 리뷰)
+_AND = r"(?:는데|고|다가|어요|거든요|지만)?[\s,.]*"
+_SICKNESS = r"(?:[가-힣]{0,6}염|감기|독감|코로나|폐렴|수두|수족구(?:병)?|천식|몸살)"
+_ONLY_BACKGROUND = re.compile(
+    rf"(?:이|가|는|은|도)?\s*(?:(?:지난\s*주|저번\s*주|지난\s*달|얼마\s*전)에?\s*)?"
+    rf"(?:{_SICKNESS}(?:이었|였){_AND}(?:(?:이제|지금은)\s*)?(?:다\s*나았{_AND})?|(?:(?:이제|지금은)\s*)?다\s*나았{_AND})"
+    rf"|(?:한테|에게)서?\s*(?:{_SICKNESS}(?:이|가|을|를)?\s*)?옮(?:아서|았{_AND})[\s,.]*"  # "형한테 옮아서"는 우리 아이가 아픈 이야기다
 )
 
 
@@ -167,15 +169,15 @@ def asks_own_medicine(text: str) -> bool:
     """ "형이 감기였는데 우리 아이 약은 언제 먹여요?"처럼 형제는 배경이고 우리 아이의 약을 물은 것이 분명한지.
 
     LLM은 이 질문에 이 아이 약을 맞게 답하면서도 other_child를 자주 true로 골라, 서버가 맞는 답을 버렸다.
-    다른 아이의 용량을 답하는 것이 더 위험하므로, 형제 → 우리 아이 순서이고 둘 사이에 약 이야기가 없을 때만 True다.
+    다른 아이의 용량을 답하는 것이 더 위험하므로, 형제 → 우리 아이 순서이고 둘 사이에 지난 병 이야기만 있을 때만 True다.
     우리 아이 약을 이미 먹였거나, 형제가 지금 아파서 형제에게 주려는 말일 수 있으면 전처럼 막는다."""
     siblings, owns = list(_SIBLING.finditer(text)), list(_OWN.finditer(text))
     if not siblings or len(owns) != 1 or siblings[-1].end() > owns[0].start() or _SHARE.search(text):
         return False
     between = text[siblings[0].end() : owns[0].start()]
-    if _ALREADY_USED.search(text, owns[0].end()) or not _WAS_SICK.search(between) or _SICK_NOW.search(between):
+    if not _ONLY_BACKGROUND.fullmatch(between) or _ALREADY_USED.search(_HOW_TO_GIVE.sub(" ", text[owns[0].end() :])):
         return False
-    return not _MEDICINE_TALK.search(between) and bool(_OWN_MEDICINE.match(text, owns[0].end()))
+    return bool(_OWN_MEDICINE.match(text, owns[0].end()))
 
 
 def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) -> NamedChild | None:
