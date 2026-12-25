@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 528건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 533건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -53,6 +53,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [새 테스트 파일 하나 때문에 CI에서 뒤에 도는 DB 테스트가 모두 실패함 (`There is no current event loop`)](troubleshooting/infrastructure/2026-12-24_%EC%83%88_%ED%85%8C%EC%8A%A4%ED%8A%B8_%ED%8C%8C%EC%9D%BC_%ED%95%98%EB%82%98_%EB%95%8C%EB%AC%B8%EC%97%90_CI%EC%97%90%EC%84%9C_%EB%92%A4%EC%97%90_%EB%8F%84%EB%8A%94_DB_%ED%85%8C%EC%8A%A4%ED%8A%B8%EA%B0%80_%EB%AA%A8%EB%91%90_%EC%8B%A4%ED%8C%A8%ED%95%A8_PR260_egod8514-hash.md)
 - [로그인에서 비밀번호를 몇 번이든 틀려 볼 수 있음](troubleshooting/infrastructure/2026-12-24_%EB%A1%9C%EA%B7%B8%EC%9D%B8%EC%97%90%EC%84%9C_%EB%B9%84%EB%B0%80%EB%B2%88%ED%98%B8%EB%A5%BC_%EB%AA%87_%EB%B2%88%EC%9D%B4%EB%93%A0_%ED%8B%80%EB%A0%A4_%EB%B3%BC_%EC%88%98_%EC%9E%88%EC%9D%8C_PR274_JR1121-oss.md)
 - [투약의뢰서 공유 링크에 요청을 몇 번이든 보낼 수 있음](troubleshooting/infrastructure/2026-12-24_%ED%88%AC%EC%95%BD%EC%9D%98%EB%A2%B0%EC%84%9C_%EA%B3%B5%EC%9C%A0_%EB%A7%81%ED%81%AC%EC%97%90_%EC%9A%94%EC%B2%AD%EC%9D%84_%EB%AA%87_%EB%B2%88%EC%9D%B4%EB%93%A0_%EB%B3%B4%EB%82%BC_%EC%88%98_%EC%9E%88%EC%9D%8C_PR274_JR1121-oss.md)
+- [탈퇴·삭제한 정보가 MySQL 변경 기록에 30일 이상 남을 수 있음](troubleshooting/infrastructure/2026-12-25_%ED%83%88%ED%87%B4%C2%B7%EC%82%AD%EC%A0%9C%ED%95%9C_%EC%A0%95%EB%B3%B4%EA%B0%80_MySQL_%EB%B3%80%EA%B2%BD_%EA%B8%B0%EB%A1%9D%EC%97%90_30%EC%9D%BC_%EC%9D%B4%EC%83%81_%EB%82%A8%EC%9D%84_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 
 ## 2. OCR
 
@@ -576,7 +577,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [다른 보호자가 약을 바꿀 때마다 알레르기 경고 카드가 한 번 사라졌다가 다시 뜸](troubleshooting/code-review/2026-12-24_%EB%8B%A4%EB%A5%B8_%EB%B3%B4%ED%98%B8%EC%9E%90%EA%B0%80_%EC%95%BD%EC%9D%84_%EB%B0%94%EA%BF%80_%EB%95%8C%EB%A7%88%EB%8B%A4_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EA%B2%BD%EA%B3%A0_%EC%B9%B4%EB%93%9C%EA%B0%80_%ED%95%9C_%EB%B2%88_%EC%82%AC%EB%9D%BC%EC%A1%8C%EB%8B%A4%EA%B0%80_%EB%8B%A4%EC%8B%9C_PR264_thgPwls98.md)
 - [성분을 모르는 집 약을 먹인 뒤 해열제를 기록하면 아무 안내가 없었음](troubleshooting/code-review/2026-12-24_%EC%84%B1%EB%B6%84%EC%9D%84_%EB%AA%A8%EB%A5%B4%EB%8A%94_%EC%A7%91_%EC%95%BD%EC%9D%84_%EB%A8%B9%EC%9D%B8_%EB%92%A4_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EA%B8%B0%EB%A1%9D%ED%95%98%EB%A9%B4_%EC%95%84%EB%AC%B4_%EC%95%88%EB%82%B4%EA%B0%80_%EC%97%86%EC%97%88%EC%9D%8C_PR269_thgPwls98.md)
 - [챗봇 대화 저장(#268)과 마이그레이션 번호, 동의 문구 버전이 겹침](troubleshooting/code-review/2026-12-24_%EC%B1%97%EB%B4%87_%EB%8C%80%ED%99%94_%EC%A0%80%EC%9E%A5_268_%EA%B3%BC_%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98_%EB%B2%88%ED%98%B8_%EB%8F%99%EC%9D%98_%EB%AC%B8%EA%B5%AC_%EB%B2%84%EC%A0%84%EC%9D%B4_%EA%B2%B9%EC%B9%A8_PR269_thgPwls98.md)
+- [백업을 복원하면 해제한 공유 링크와 초대가 다시 열림](troubleshooting/code-review/2026-12-25_%EB%B0%B1%EC%97%85%EC%9D%84_%EB%B3%B5%EC%9B%90%ED%95%98%EB%A9%B4_%ED%95%B4%EC%A0%9C%ED%95%9C_%EA%B3%B5%EC%9C%A0_%EB%A7%81%ED%81%AC%EC%99%80_%EC%B4%88%EB%8C%80%EA%B0%80_%EB%8B%A4%EC%8B%9C_%EC%97%B4%EB%A6%BC_PR281_JR1121-oss.md)
+- [백업이 계속 실패하면 서버의 오래된 백업이 안내한 5일보다 오래 남음](troubleshooting/code-review/2026-12-25_%EB%B0%B1%EC%97%85%EC%9D%B4_%EA%B3%84%EC%86%8D_%EC%8B%A4%ED%8C%A8%ED%95%98%EB%A9%B4_%EC%84%9C%EB%B2%84%EC%9D%98_%EC%98%A4%EB%9E%98%EB%90%9C_%EB%B0%B1%EC%97%85%EC%9D%B4_5%EC%9D%BC%EB%B3%B4%EB%8B%A4_%EC%98%A4%EB%9E%98_%EB%82%A8%EC%9D%8C_PR281_JR1121-oss.md)
 - ['없어요'·'페니실린 알레르기 없음'이라고 적은 글을 알레르기로 인식함](troubleshooting/code-review/2026-12-25_%EC%97%86%EC%96%B4%EC%9A%94_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EC%97%86%EC%9D%8C_%EC%9D%B4%EB%9D%BC%EA%B3%A0_%EC%A0%81%EC%9D%80_%EA%B8%80%EC%9D%84_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0%EB%A1%9C_%EC%9D%B8%EC%8B%9D%ED%95%A8_PR279_JR1121-oss.md)
+- [복구 문서대로 앱을 다시 띄우면 화면이 502로 안 열릴 수 있음](troubleshooting/code-review/2026-12-25_%EB%B3%B5%EA%B5%AC_%EB%AC%B8%EC%84%9C%EB%8C%80%EB%A1%9C_%EC%95%B1%EC%9D%84_%EB%8B%A4%EC%8B%9C_%EB%9D%84%EC%9A%B0%EB%A9%B4_%ED%99%94%EB%A9%B4%EC%9D%B4_502%EB%A1%9C_%EC%95%88_%EC%97%B4%EB%A6%B4_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
+- [쓰던 DB를 읽을 수 있는 복원에서는 SECRET_KEY를 바꾸지 않아 예전 로그인이 다른 사람에게 이어질 수 있음](troubleshooting/code-review/2026-12-25_%EB%B3%B5%EC%9B%90_%EB%92%A4_SECRET_KEY%EB%A5%BC_%EB%B0%94%EA%BE%B8%EC%A7%80_%EC%95%8A%EC%9C%BC%EB%A9%B4_%EC%98%88%EC%A0%84_%EB%A1%9C%EA%B7%B8%EC%9D%B8%EC%9D%B4_%EB%8B%A4%EB%A5%B8_%EC%82%AC%EB%9E%8C%EC%97%90%EA%B2%8C_%EC%9D%B4%EC%96%B4%EC%A7%88_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
