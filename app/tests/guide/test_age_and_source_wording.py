@@ -159,3 +159,46 @@ def test_montelukast_card_says_stop_even_without_its_own_permit_text():
     guide = {"medications": [{"medication_id": 1, "cautions": []}]}
     fg.warn_slot(guide, {1: ref})
     assert guide["medications"][0]["cautions"] == [fg.WARN_SUICIDE_STOP]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "자살 충동 같은 변화가 있으면 바로 의사에게 알려 주세요.",
+        "자살 충동이 보고된 것으로 알려져 있어요.",
+        "자살에 관한 말을 해도 약을 마음대로 멈추지 말고 의사와 상의해요.",
+    ],
+)
+def test_stop_drug_needs_the_word_stop_to_count_as_told(said):
+    """멈춰야 하는 약(몬테루카스트)은 멈추라는 말까지 있어야 안내한 것으로 본다 (#298 리뷰)."""
+    guide = {"medications": [{"medication_id": 1, "cautions": [said]}]}
+    fg.warn_slot(guide, {1: "성분: montelukast sodium 주의: 자살 충동이 보고됐어요."})
+    assert guide["medications"][0]["cautions"][0] == fg.WARN_SUICIDE_STOP
+
+    done = "자살에 관한 말을 하면 약을 멈추고 바로 의사에게 알려 주세요."
+    guide = {"medications": [{"medication_id": 1, "cautions": [done]}]}
+    fg.warn_slot(guide, {1: "성분: montelukast sodium 주의: 자살 충동이 보고됐어요."})
+    assert guide["medications"][0]["cautions"] == [done]
+
+
+UNDER_TWO = (
+    "3. 다음 환자에는 신중히 투여할 것.: 1) 2세 미만의 영ㆍ유아(의사의 진료를 받아야 하며, 꼭 필요한 경우가 아니면 이약을 "
+    "복용시키지 않도록 한다. 2세 미만 영·유아에게 이 약을 투여할 경우 보호자에게 알리고 주의깊게 모니터해야 한다.)"
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "added"),
+    [
+        ("만 12세 이상은 하루 세 번 먹여요.", True),  # '12세' 안의 '2세'는 다른 나이다 (#298 리뷰)
+        ("만 2세 이상은 하루 세 번 먹여요.", True),
+        ("만 2세 미만은 용량이 달라요.", True),  # 할 일이 없다
+        ("만 2세 미만은 먹이기 전에 의사와 상의해요.", False),
+    ],
+)
+def test_other_ages_on_the_card_do_not_hide_the_age_note(monkeypatch, said, added):
+    monkeypatch.setattr(fg.tn, "permit_sections", lambda med: {"careful": UNDER_TWO})
+    guide = {"medications": [{"medication_id": 1, "cautions": [said]}]}
+    fg.age_slot(guide, {}, {1: {"medication_id": 1, "name": "시험시럽", "route": "내복"}}, 14)
+    cautions = " ".join(guide["medications"][0]["cautions"])
+    assert ("꼭 필요한 경우가 아니면 먹이지 않도록" in cautions) is added

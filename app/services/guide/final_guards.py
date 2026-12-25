@@ -63,7 +63,10 @@ CLAUSE_END = re.compile(r"[,;]|(?<=[고며])\s")
 # 일반 '행동'·'기분' 낱말만으로는 이 경고가 있다고 보지 않음 (PR #152 추가 리뷰)
 SUICIDE_COVERED = re.compile(r"자살|자해")
 # '자살 충동 같은 행동 변화가 보고됐어요'(몬테루카스트 검수 문서)처럼 사실만 있고 할 일이 없으면 안내한 것으로 보지 않는다
-SUICIDE_ACTION = re.compile(r"의사|진료|상의|상담|알려|알리|병원|응급|119")
+# '보고된 것으로 알려져 있어요'의 '알려져'는 할 일이 아니다 (#298 리뷰)
+SUICIDE_ACTION = re.compile(r"의사|진료|상의|상담|알려(?!\s*[져진졌])|알리|병원|응급|119")
+# 멈춰야 하는 약은 멈추라는 말까지 있어야 안내한 것으로 본다 (#298 리뷰). '마음대로 멈추지 마세요'는 아니다
+SUICIDE_STOPS = re.compile(r"(?:멈추|멈춰|중단|중지)(?!\s*(?:하)?지)")
 # 허가 경고 칸에서 환자의 자살 충동·행동 경고로 보는 말. '자살, 양극성 장애와 우울의 가족력'(병력 확인 문장)은 아니다
 PERMIT_SUICIDE = re.compile(r"자살\s*(?:충동|행동|성향|사고|생각|시도|관념|경향|위험)")
 # 코드로 만든 문장(허가 원문 인용 아님), 약사·의사 검토 전
@@ -180,7 +183,8 @@ def warn_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[
         stops = PERMIT_SUICIDE_STOP.search(warning) or PERMIT_SUICIDE_STOP.search(ref) or STOP_INGREDIENT.search(ref)
         sentence = WARN_SUICIDE_STOP if stops else WARN_SUICIDE
         cau = c.get("cautions") or []
-        if not any(SUICIDE_COVERED.search(s) and SUICIDE_ACTION.search(s) for x in cau for s in _sentences(x)):
+        needed = (SUICIDE_COVERED, SUICIDE_ACTION, *((SUICIDE_STOPS,) if stops else ()))
+        if not any(all(rx.search(s) for rx in needed) for x in cau for s in _sentences(x)):
             c["cautions"] = tn.fit(list(cau), sentence, MAX_CAUTIONS)[0]
         if any(sentence in x for x in c["cautions"]):
             c["cautions"] = _drop_warn_restatements(c["cautions"])
@@ -196,6 +200,13 @@ REF_AGE = re.compile(rf"{_AGE}[^.]{{0,20}}(?:먹이|복용하|사용하|쓰)기\
 REYE_AGE = re.compile(rf"{_AGE}의?\s*(?:어린이|소아|환자)?[^.]{{0,10}}(?:수두|인플루엔자)")
 REYE = re.compile(r"(?:라이|레이)\s*증후군")
 CAREFUL_AGE_SENTENCE = "식약처 허가 문서에서 {label}{josa} {verb} 전에 의사나 약사와 상의하라고 해요."
+# 신중 투여 항목이 '꼭 필요한 경우가 아니면 이약을 복용시키지 않도록 한다'까지 말할 때 (푸로스판시럽 2세 미만, #298 리뷰)
+NOT_UNLESS_NEEDED = re.compile(r"꼭\s*필요한\s*경우가\s*아니면[^.]{0,12}(?:복용|투여|사용)[^.]{0,6}않")
+NOT_UNLESS_SENTENCE = (
+    "식약처 허가 문서에서 {label}{josa} 의사의 진료를 받고, 꼭 필요한 경우가 아니면 {verb} 않도록 하라고 해요."
+)
+# 카드에 이미 그 나이 안내가 있는지: 같은 문장에 나이와 할 일이 함께 있어야 한다. '12세 이상은 …'의 '2세'는 다른 나이다 (#298 리뷰)
+AGE_ACTION = re.compile(r"의사|약사|진료|상의|상담|지\s*(?:마|말|않)|금기|안\s*(?:돼|되|됩)")
 REYE_SENTENCE = (
     "아이가 수두나 독감에 걸렸거나 의심되면 {verb} 전에 바로 처방한 의사에게 알려 주세요. "
     "{label} 아이에게는 드물지만 심한 레이증후군이 생길 수 있어요."
@@ -217,13 +228,16 @@ def age_sentences(sections: dict[str, Any], ref: str, months: int, verb: str) ->
     out = []
     items = [it["text"].strip() for it in tn.split_items(str(sections.get("careful") or ""))]
     found = next((m for t in items if (m := CAREFUL_AGE.match(t)) and _under(m, months)), None)
+    strict = bool(found) and bool(NOT_UNLESS_NEEDED.search(found.string))
     found = found or next((m for m in REF_AGE.finditer(ref) if _under(m, months)), None)
     if found:
         out.append(
             (
-                rf"{found['n']}\s*{found['unit']}",
-                CAREFUL_AGE_SENTENCE.format(
-                    label=_age_label(found), josa="은" if found["cmp"] == "미만" else "는", verb=verb
+                rf"(?<!\d){found['n']}\s*{found['unit']}\s*(?:미만|이하|보다\s*어|가\s*안|이\s*안)",
+                (NOT_UNLESS_SENTENCE if strict else CAREFUL_AGE_SENTENCE).format(
+                    label=_age_label(found),
+                    josa="은" if found["cmp"] == "미만" else "는",
+                    verb=re.sub(r"기$", "지", verb) if strict else verb,
                 ),
             )
         )
@@ -250,7 +264,7 @@ def age_slot(
         ref = refs.get(c.get("medication_id")) or ""
         for covered, sentence in age_sentences(sections, ref, age_months, "먹이기" if oral else "사용하기"):
             cau = c.get("cautions") or []
-            if not any(re.search(covered, x) for x in cau):
+            if not any(re.search(covered, x) and AGE_ACTION.search(x) for cell in cau for x in _sentences(cell)):
                 c["cautions"] = tn.fit(list(cau), sentence, MAX_CAUTIONS)[0]
 
 
