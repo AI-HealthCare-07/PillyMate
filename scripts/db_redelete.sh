@@ -53,4 +53,6 @@ UPDATE \`$RESTORED\`.child r JOIN \`$CURRENT\`.child c USING (child_id)
 SELECT '알레르기·특이사항 비움', ROW_COUNT();
 COMMIT;
 EOSQL
+# 링크 해제는 줄을 지우지 않아 위의 비교로는 맞춰지지 않는다
+"$(dirname "$0")/db_close_shares.sh" "$RESTORED"
 echo "완료"

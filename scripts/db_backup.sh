@@ -27,6 +27,15 @@ PATH="$PATH:/snap/bin"  # snap으로 설치한 aws
 say() { echo "[db-backup] $*"; }
 fail() { say "실패: $*" >&2; exit 1; }
 
+# ---------- 0. 오래된 서버 파일 지우기: 백업이 실패해도 한다 ----------
+# 성공했을 때만 지우면 실패가 이어지는 동안 지운 정보가 안내한 기간(최대 5일)보다 오래 남는다
+mkdir -p db-backups
+for DIR in db-backups backups; do  # backups는 이 스크립트가 없을 때 배포 직전 백업을 두던 곳
+  [[ -d "$DIR" ]] || continue
+  find "$DIR" -type f \( -name '*.sql.gz' -o -name '*.part' \) -mmin "+$((LOCAL_KEEP_DAYS * 1440))" -delete \
+    || say "오래된 백업을 지우지 못했습니다: $DIR" >&2
+done
+
 [[ -n "${BACKUP_BUCKET:-}" && -n "${AWS_REGION:-}" ]] || fail "backup.env에 BACKUP_BUCKET과 AWS_REGION이 필요합니다"
 
 # 배포가 DB 구조를 바꾸는 동안 뜬 덤프는 앞뒤가 맞지 않을 수 있어, 배포가 끝나기를 기다린다.
@@ -36,8 +45,6 @@ if [[ "$KIND" == "daily" ]]; then
   flock -w "${LOCK_WAIT:-1800}" 8 || fail "배포가 끝나지 않아 백업하지 못했습니다"
 fi
 
-# ~/project/backups는 이 스크립트가 없을 때 배포 직전 백업을 두던 곳이라 따로 둔다
-mkdir -p db-backups
 NAME="$KIND-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
 FILE="db-backups/$NAME"
 PART="$FILE.part"
@@ -59,11 +66,6 @@ LAST_LINE=$(gzip -dc "$PART" | tail -n 1) || fail "압축 파일이 깨졌습니
 GUARDIAN_ROWS=$(gzip -dc "$PART" | grep -c '^INSERT INTO `guardian` ' || true)
 ((GUARDIAN_ROWS > 0)) || fail "보호자 정보가 한 건도 없습니다. DB가 비었는지 확인하세요"
 mv "$PART" "$FILE"
-find db-backups -name '*.sql.gz' -mmin "+$((LOCAL_KEEP_DAYS * 1440))" -delete
-# 예전 방식의 배포 직전 백업도 같은 기간이 지나면 지운다. 배포가 없으면 아무도 지우지 않기 때문이다
-if [[ -d backups ]]; then
-  find backups -type f \( -name '*.sql.gz' -o -name '*.part' \) -mmin "+$((LOCAL_KEEP_DAYS * 1440))" -delete
-fi
 
 # ---------- 3. 서버 밖으로 업로드 ----------
 # S3가 SHA256을 다시 계산해 다르면 거절한다. 서버 권한은 새 파일 올리기뿐이라 백업을 읽거나 지우지 못한다
