@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 520건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 525건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -151,6 +151,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [성장호르몬·인슐린 같은 주사약이 먹는 약으로 등록돼 가이드·홈·알림에 '먹여요'가 나감](troubleshooting/medication-guide-safety/2026-12-24_%EC%84%B1%EC%9E%A5%ED%98%B8%EB%A5%B4%EB%AA%AC_%EC%9D%B8%EC%8A%90%EB%A6%B0_%EA%B0%99%EC%9D%80_%EC%A3%BC%EC%82%AC%EC%95%BD%EC%9D%B4_%EB%A8%B9%EB%8A%94_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%93%B1%EB%A1%9D%EB%8F%BC_%EA%B0%80%EC%9D%B4%EB%93%9C_%ED%99%88_%EC%95%8C%EB%A6%BC%EC%97%90_%EB%A8%B9%EC%97%AC%EC%9A%94_PR260_egod8514-hash.md)
 - [급성 후두개염(J051)에 '가습하고 안정시켜도 나아지지 않을 때' 응급실에 가라는 크룹 문장이 붙음](troubleshooting/medication-guide-safety/2026-12-23_%EA%B8%89%EC%84%B1_%ED%9B%84%EB%91%90%EA%B0%9C%EC%97%BC_J051_%EC%97%90_%EA%B0%80%EC%8A%B5%ED%95%98%EA%B3%A0_%EC%95%88%EC%A0%95%EC%8B%9C%EC%BC%9C%EB%8F%84_%EB%82%98%EC%95%84%EC%A7%80%EC%A7%80_%EC%95%8A%EC%9D%84_%EB%95%8C_%EC%9D%91%EA%B8%89%EC%8B%A4%EC%97%90_%EA%B0%80%EB%9D%BC%EB%8A%94__PR242_thgPwls98.md)
 - [전각 숫자가 섞인 질병분류기호 'J0５1'(후두개염)이 'J01'(부비동염)로 바뀜](troubleshooting/medication-guide-safety/2026-12-23_%EC%A0%84%EA%B0%81_%EC%88%AB%EC%9E%90%EA%B0%80_%EC%84%9E%EC%9D%B8_%EC%A7%88%EB%B3%91%EB%B6%84%EB%A5%98%EA%B8%B0%ED%98%B8_J0%EF%BC%951_%ED%9B%84%EB%91%90%EA%B0%9C%EC%97%BC_%EC%9D%B4_J01_%EB%B6%80%EB%B9%84%EB%8F%99%EC%97%BC_%EB%A1%9C_%EB%B0%94%EB%80%9C_PR242_thgPwls98.md)
+- [크루프와 후두개염에 가습부터 해 보라는 문장과 감기 안내가 나옴](troubleshooting/medication-guide-safety/2026-12-25_%ED%81%AC%EB%A3%A8%ED%94%84%EC%99%80_%ED%9B%84%EB%91%90%EA%B0%9C%EC%97%BC%EC%97%90_%EA%B0%80%EC%8A%B5%EB%B6%80%ED%84%B0_%ED%95%B4_%EB%B3%B4%EB%9D%BC%EB%8A%94_%EB%AC%B8%EC%9E%A5%EA%B3%BC_%EA%B0%90%EA%B8%B0_%EC%95%88%EB%82%B4%EA%B0%80_%EB%82%98%EC%98%B4_PR%EB%B2%88%ED%98%B8_thgPwls98.md)
+- [목 염좌에 발목 염좌의 압박, 올려 두기 안내가 나옴](troubleshooting/medication-guide-safety/2026-12-25_%EB%AA%A9_%EC%97%BC%EC%A2%8C%EC%97%90_%EB%B0%9C%EB%AA%A9_%EC%97%BC%EC%A2%8C%EC%9D%98_%EC%95%95%EB%B0%95_%EC%98%AC%EB%A0%A4_%EB%91%90%EA%B8%B0_%EC%95%88%EB%82%B4%EA%B0%80_%EB%82%98%EC%98%B4_PR%EB%B2%88%ED%98%B8_thgPwls98.md)
+- [생후 6개월 미만 단순포진에 자연 치유 안내가 나옴](troubleshooting/medication-guide-safety/2026-12-25_%EC%83%9D%ED%9B%84_6%EA%B0%9C%EC%9B%94_%EB%AF%B8%EB%A7%8C_%EB%8B%A8%EC%88%9C%ED%8F%AC%EC%A7%84%EC%97%90_%EC%9E%90%EC%97%B0_%EC%B9%98%EC%9C%A0_%EC%95%88%EB%82%B4%EA%B0%80_%EB%82%98%EC%98%B4_PR%EB%B2%88%ED%98%B8_thgPwls98.md)
+- [항생제가 없는 처방에도 '항생제를 먹이기 시작하고'라고 안내함](troubleshooting/medication-guide-safety/2026-12-25_%ED%95%AD%EC%83%9D%EC%A0%9C%EA%B0%80_%EC%97%86%EB%8A%94_%EC%B2%98%EB%B0%A9%EC%97%90%EB%8F%84_%ED%95%AD%EC%83%9D%EC%A0%9C%EB%A5%BC_%EB%A8%B9%EC%9D%B4%EA%B8%B0_%EC%8B%9C%EC%9E%91%ED%95%98%EA%B3%A0_%EB%9D%BC%EA%B3%A0_%EC%95%88%EB%82%B4%ED%95%A8_PR%EB%B2%88%ED%98%B8_thgPwls98.md)
+- [급성 부비동염, 돌 전 아기, 기저귀 피부염에 맞지 않는 관리 문장이 나옴](troubleshooting/medication-guide-safety/2026-12-25_%EA%B8%89%EC%84%B1_%EB%B6%80%EB%B9%84%EB%8F%99%EC%97%BC_%EB%8F%8C_%EC%A0%84_%EC%95%84%EA%B8%B0_%EA%B8%B0%EC%A0%80%EA%B7%80_%ED%94%BC%EB%B6%80%EC%97%BC%EC%97%90_%EB%A7%9E%EC%A7%80_%EC%95%8A%EB%8A%94_%EA%B4%80%EB%A6%AC_%EB%AC%B8%EC%9E%A5%EC%9D%B4_%EB%82%98%EC%98%B4_PR%EB%B2%88%ED%98%B8_thgPwls98.md)
 
 ## 5. 복약 가이드 — 내용 품질
 
