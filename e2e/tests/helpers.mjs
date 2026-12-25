@@ -71,7 +71,8 @@ export async function switchChild(page, name) {
 
 export async function uploadPrescription(page, childName) {
   await page.getByRole('navigation', { name: '주요 메뉴' }).getByRole('button', { name: '처방 올리기' }).click();
-  await page.getByText(`${childName}의 처방전이 맞아요`).click();
+  // 이름 확인 칸은 모바일·데스크톱 자리에 하나씩 있고, 화면 너비에 맞는 하나만 보여요.
+  await page.getByText(`${childName}의 처방전이 맞아요`).filter({ visible: true }).click();
   await page.locator('input[type=file]').last().setInputFiles(new URL('../fixtures/mock_photo.png', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
   await page.getByRole('button', { name: '처방 내용 읽기' }).last().click();
   await expect(page.getByRole('heading', { name: '부스코판당의정' })).toBeVisible({ timeout: 20_000 });

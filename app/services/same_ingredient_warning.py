@@ -51,7 +51,9 @@ def _matches(logs: list[DoseLog], target: frozenset[str], names: dict[int, str])
     return [(key, item) for _, key, item in matches]
 
 
-async def _recent_matches(child_id: int, target: frozenset[str]) -> list[tuple[str, dict]]:
+async def _recent_matches(
+    child_id: int, target: frozenset[str], *, include_scheduled: bool = True
+) -> list[tuple[str, dict]]:
     if not target:
         return []
     since = datetime.now(tz=config.TIMEZONE) - LOOKBACK
@@ -61,10 +63,15 @@ async def _recent_matches(child_id: int, target: frozenset[str]) -> list[tuple[s
     home = await HomeMedicationDoseLog.filter(home_medication__child_id=child_id, taken_at__gte=since).prefetch_related(
         "home_medication"
     )
-    # 며칠 전 것을 오늘 몰아서 체크한 기록은 빼고, 체크한 시각을 보여 준다.
-    scheduled = await MedicationDoseLog.filter(
-        medication__prescription__child_id=child_id, is_taken=True, checked_at__gte=since, dose_date__gte=since.date()
-    ).prefetch_related("medication")
+    scheduled = []
+    if include_scheduled:
+        # 며칠 전 것을 오늘 몰아서 체크한 기록은 빼고, 체크한 시각을 보여 준다.
+        scheduled = await MedicationDoseLog.filter(
+            medication__prescription__child_id=child_id,
+            is_taken=True,
+            checked_at__gte=since,
+            dose_date__gte=since.date(),
+        ).prefetch_related("medication")
     logs: list[DoseLog] = [*needed, *home, *scheduled]
     names = await checker_names(child_id, logs)
     return await run_in_threadpool(_matches, logs, target, names)
@@ -94,9 +101,13 @@ async def check_warnings(
     *,
     limit: dict | None = None,
     confirmed_last_log_id: int | None = None,
+    include_scheduled: bool = True,
 ) -> None:
-    """두 경고를 따로 확인하고, 새로 보여 줄 것이 하나라도 있으면 함께 돌려준다."""
-    matches = await _recent_matches(child_id, target)
+    """두 경고를 따로 확인하고, 새로 보여 줄 것이 하나라도 있으면 함께 돌려준다.
+
+    include_scheduled=False: 예정 복용 기록은 빼고 필요시 약·집 약만 본다. 예정 약끼리도 물으면 매일 떠서 번거롭다.
+    """
+    matches = await _recent_matches(child_id, target, include_scheduled=include_scheduled)
     keys = [key for key, _ in matches]
     seen = set((confirm_overlap or "").split("."))
     if set(keys) <= seen and (not limit or limit["last_log_id"] == confirmed_last_log_id):
