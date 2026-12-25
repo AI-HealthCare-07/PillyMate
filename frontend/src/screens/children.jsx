@@ -20,9 +20,10 @@ import { mayBeSeveral, splitByComma } from '../data/allergyEntry.js';
 const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로펜'];
 
 /** 저장 전 입력 확인 — 문제가 있는 칸만 메시지를 돌려줘요. */
-function validate({ name, birth, weight }) {
+function validate({ name, gender, birth, weight }) {
   const errors = {};
   if (!name.trim()) errors.name = '아이 이름을 입력해 주세요.';
+  if (!gender) errors.gender = '성별을 골라 주세요.';
   const b = parseBirth(birth);
   if (!birth.trim()) errors.birth = '생년월일을 입력하거나 달력에서 골라 주세요.';
   else if (!b) errors.birth = '없는 날짜예요. 연도·월·일을 다시 확인해 주세요.';
@@ -42,7 +43,7 @@ function validate({ name, birth, weight }) {
  */
 function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraValidate, findDuplicate, extra = null, healthLocked = false }) {
   const [name, setName] = useState(initial.name);
-  // 성별은 선택 항목 — 추가는 미선택(null), 편집은 서버에 저장된 값으로 시작해요.
+  // 성별은 필수 항목 — 추가는 고르지 않은 상태(null), 편집은 서버에 저장된 값으로 시작해요.
   const [gender, setGender] = useState(initial.gender ?? null);
   // 날짜 칸(type=date)은 2022-03-14 형식만 받아서, 저장된 2022.03.14를 바꿔 넣어요.
   const [birth, setBirth] = useState(String(initial.birth).replaceAll('.', '-'));
@@ -135,7 +136,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
       <Body className="gap-7 lg:gap-8">
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
         <Field label="아이 이름 (성 포함)" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 김지우" helper="처방전이나 약봉투에 적힌 이름과 동일하게 입력해 주세요." maxLength={20} error={errors.name} />
-        <GenderSelect value={gender} onChange={setGender} />
+        <GenderSelect value={gender} onChange={setGender} error={errors.gender} />
         {/* 날짜 칸(YYYY / MM / DD + 달력)이 들어가도록 생년월일 쪽을 조금 넓게. 360px보다 좁은 화면은 한 줄에 하나씩 */}
         <div className="grid grid-cols-1 items-start gap-3 min-[360px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           {/* 연·월·일을 직접 입력하거나 오른쪽 달력 아이콘으로 골라요. 값은 기존처럼 'YYYY-MM-DD'예요. */}
@@ -204,7 +205,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
         )}
         {saveError && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{saveError}</p>}
         {!healthLocked && (
-          <Field className="border-t border-line pt-6" label="특이사항" multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" />
+          <Field className="border-t border-line pt-6" label="특이사항" helper="프로필에만 저장되고 가이드와 챗봇에는 반영되지 않아요. 이번 증상은 처방 올리기에 적어 주세요." multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" />
         )}
         {extra}
         {onDelete && (

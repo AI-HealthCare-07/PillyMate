@@ -8,17 +8,20 @@
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException, status
+from starlette.concurrency import run_in_threadpool
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
 
 from app.core import config
-from app.dtos.medication_doses import DoseCheckRequest, DoseLogResponse
+from app.dtos.medication_doses import DoseCheckItem, DoseCheckRequest, DoseLogResponse
 from app.models.children import Child
 from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
+from app.services.antipyretic_ingredients import prescription_families
 from app.services.dose_checkers import checker_label, checker_names
 from app.services.medication_alarms import ALARM_STATUSES, course_start, scheduled_slots
+from app.services.same_ingredient_warning import check_warnings
 
 NOT_CONFIRMED_MESSAGE = "처방을 먼저 확정해 주세요."
 EMPTY_ITEMS_MESSAGE = "체크할 약을 1개 이상 보내 주세요."
@@ -109,6 +112,41 @@ async def _upsert(
     return log
 
 
+async def _families_to_check(
+    data: DoseCheckRequest, checked: list[tuple[Medication, DoseCheckItem]]
+) -> dict[int, frozenset[str]]:
+    """겹치는지 볼 약 번호 → 해열 성분 계열. 볼 것이 없으면 빈 dict (해열 성분이 없는 약은 뺀다)."""
+    if not data.check_overlap or data.dose_date != datetime.now(tz=config.TIMEZONE).date():
+        return {}
+    targets = {medication.id: medication for medication, item in checked if item.is_taken}
+    found = {id_: await run_in_threadpool(prescription_families, m) for id_, m in targets.items()}
+    return {id_: families for id_, families in found.items() if families}
+
+
+async def _check_overlap(
+    prescription: Prescription,
+    data: DoseCheckRequest,
+    checked: list[tuple[Medication, DoseCheckItem]],
+    families: dict[int, frozenset[str]],
+) -> None:
+    """이번에 새로 '먹였어요'가 되는 약만 본다. 이미 먹임인 약을 다시 보낸 것은 묻지 않는다."""
+    taken = {
+        (log.medication_id, log.slot)  # type: ignore[attr-defined]
+        for log in await MedicationDoseLog.filter(
+            medication_id__in=list(families), dose_date=data.dose_date, is_taken=True
+        )
+    }
+    target: frozenset[str] = frozenset().union(
+        *(families.get(m.id, frozenset()) for m, item in checked if item.is_taken and (m.id, item.slot) not in taken)
+    )
+    await check_warnings(
+        prescription.child_id,  # type: ignore[attr-defined]
+        target,
+        data.confirm_overlap,
+        include_scheduled=False,
+    )
+
+
 async def save_doses(
     prescription: Prescription,
     data: DoseCheckRequest,
@@ -117,7 +155,11 @@ async def save_doses(
     share_id: int | None = None,
     actor_label: str | None = None,
 ) -> list[DoseLogResponse]:
-    """그날 먹인 약을 체크하거나 취소한다. 확정 전 처방은 409, 잘못된 약·때·날짜는 422(아무것도 저장하지 않음)."""
+    """그날 먹인 약을 체크하거나 취소한다. 확정 전 처방은 409, 잘못된 약·때·날짜는 422(아무것도 저장하지 않음).
+
+    check_overlap이면 오늘 새로 먹인 약의 해열 성분이 최근 24시간의 필요시 약·집 약 기록과 겹치는지 보고 409로 되묻는다.
+    지난 날짜를 나중에 체크하는 것은 지금 먹이는 것이 아니라 묻지 않는다.
+    """
     if prescription.status not in ALARM_STATUSES:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_CONFIRMED_MESSAGE)
     if not data.items:
@@ -130,14 +172,21 @@ async def save_doses(
         (_validate_item(medications.get(item.medication_id), item.slot, data.dose_date, start), item)
         for item in data.items
     ]
+    families = await _families_to_check(data, checked)
     for attempt in range(2):
         try:
             async with in_transaction():
+                if families:
+                    # 필요시 약·집 약 기록과 같은 순서(아이 → 약)로 잠가, 동시에 남긴 기록도 서로 보게 한다.
+                    await Child.filter(id=prescription.child_id).select_for_update().get()  # type: ignore[attr-defined]
                 # 같은 약의 동시 체크를 순서대로 처리한다.
                 # 아직 복약 기록이 없는 경우에도 약 행을 잠근다.
                 medication_ids = sorted({medication.id for medication, _ in checked})
                 for medication_id in medication_ids:
                     await Medication.filter(id=medication_id).select_for_update().get()
+
+                if families:
+                    await _check_overlap(prescription, data, checked, families)
 
                 saved = [
                     (

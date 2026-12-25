@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DoseLogResponse(BaseModel):
@@ -28,3 +28,8 @@ class DoseCheckRequest(BaseModel):
 
     dose_date: date
     items: list[DoseCheckItem]
+    # true면 오늘 새로 먹인 약에 최근 24시간에 먹인 필요시 약·집 약과 해열 성분이 겹치는지 보고, 겹치면 저장하지 않고 409로 알려 준다.
+    # 기본 false는 예전 화면이 그대로 저장되게 하려는 것이다.
+    check_overlap: bool = False
+    # 경고를 본 뒤 "그래도 기록하기": 경고에 있던 값. 그사이 기록이 더 생겼으면 다시 409.
+    confirm_overlap: str | None = Field(default=None, max_length=4000)

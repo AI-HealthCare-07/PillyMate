@@ -31,6 +31,7 @@ WEIGHT_MAX_KG = 150.0
 # 명세서 8절 에러 메시지 문구
 MISSING_NAME_MESSAGE = "필수 항목을 입력해 주세요: name"
 MISSING_BIRTH_DATE_MESSAGE = "필수 항목을 입력해 주세요: birth_date"
+MISSING_GENDER_MESSAGE = "필수 항목을 입력해 주세요: gender"
 CONSENT_REQUIRED_MESSAGE = "보호자 동의 3가지에 모두 동의해 주세요."
 CHILD_TOO_OLD_MESSAGE = "만 19세 미만 자녀만 등록할 수 있어요."
 FUTURE_BIRTH_MESSAGE = "생년월일을 다시 확인해 주세요."
@@ -129,24 +130,32 @@ async def list_children(guardian: Guardian) -> list[Child]:
     return [*owned, *shared]
 
 
+def _ensure_required_kept(data: ChildUpdateRequest) -> None:
+    """필수 항목(이름·생년월일·성별)을 비우려고 보내면 400."""
+    sent = data.model_fields_set
+    if "name" in sent and not (data.name or "").strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MISSING_NAME_MESSAGE)
+    if "birth_date" in sent and data.birth_date is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MISSING_BIRTH_DATE_MESSAGE)
+    if "gender" in sent and data.gender is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MISSING_GENDER_MESSAGE)
+
+
 async def update_child(child: Child, data: ChildUpdateRequest) -> Child:
     """보낸 항목만 바꾼다. 검사 규칙과 문구는 등록(3번)과 같다. child는 소유권 확인을 마친 내 자녀.
 
     이름·생년월일이 실제로 바뀔 때만 다른 아이와 겹치는지 본다(409). 이미 중복인 아이도 체중·알레르기 등은 고칠 수 있다.
     """
+    _ensure_required_kept(data)
     sent = data.model_fields_set
     old_key, old_birth = child_name_key(child.name), child.birth_date
-    if "name" in sent:
-        if not (data.name or "").strip():
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MISSING_NAME_MESSAGE)
-        child.name = data.name.strip()  # type: ignore[union-attr]
-    if "birth_date" in sent:
-        if data.birth_date is None:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=MISSING_BIRTH_DATE_MESSAGE)
+    if data.name is not None:
+        child.name = data.name.strip()
+    if data.birth_date is not None:
         _validate_birth_date(data.birth_date)
         child.birth_date = data.birth_date
-    if "gender" in sent:
-        child.gender = data.gender  # type: ignore[assignment]  # null 허용 컬럼 (null = 미선택)
+    if data.gender is not None:
+        child.gender = data.gender
     if "weight_kg" in sent:
         _validate_weight(data.weight_kg)
         child.weight_kg = _to_weight(data.weight_kg)  # type: ignore[assignment]  # null 허용 컬럼

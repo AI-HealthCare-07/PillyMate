@@ -6,7 +6,8 @@ from pydantic import BaseModel, Field, field_serializer
 from app.core import config
 from app.dtos.child_consents import ChildConsentState
 
-# 보호자 가입(SignUpRequest.gender)과 같은 값. 자녀는 선택 항목이라 None(미선택)도 받는다.
+# 보호자 가입(SignUpRequest.gender)과 같은 값. 자녀는 필수 항목이다 (12/24 결정).
+# 그 전에 고르지 않고 등록한 아이는 DB에 NULL로 남아 있어 응답은 None일 수 있다.
 ChildGender = Literal["MALE", "FEMALE"]
 
 
@@ -18,7 +19,7 @@ class ChildCreateRequest(BaseModel):
     consent_agreed: bool
     # 동의할 때 본 문구 버전 (화면 CONSENT_VERSION). 항목별 동의 기록(child_consent)에 남긴다
     consent_version: Annotated[str | None, Field(max_length=40)] = None
-    gender: ChildGender | None = None
+    gender: ChildGender
     weight_kg: float | None = None
     allergies: str | None = None
     notes: str | None = None
@@ -28,8 +29,7 @@ class ChildUpdateRequest(BaseModel):
     """자녀 정보 수정 (명세 9절 PATCH /children/{child_id}).
 
     보낸 항목만 바꾼다. weight_kg·allergies·notes는 null(또는 빈 문자열)을 보내면 비운다.
-    gender는 보내지 않으면 그대로 두고, null을 보내면 미선택으로 바꾼다.
-    name·birth_date는 비울 수 없다. 동의 시각(consent_agreed_at)은 등록 때 값을 그대로 둔다.
+    name·birth_date·gender는 비울 수 없다(null이면 400). 동의 시각(consent_agreed_at)은 등록 때 값을 그대로 둔다.
     """
 
     name: Annotated[str | None, Field(max_length=50)] = None
