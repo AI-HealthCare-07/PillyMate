@@ -9,7 +9,13 @@ import pytest
 from app.services.chat import rag
 from app.services.diagnosis_code_names import easy_name_of, load_easy_names
 from app.services.guide.kdca_doc_map import docs_for
-from app.services.guide.kdca_home_care import docs_by_name, fallback_template, kdca_home_care_template, load_prefetched
+from app.services.guide.kdca_home_care import (
+    docs_by_name,
+    fallback_template,
+    is_neck_sprain,
+    kdca_home_care_template,
+    load_prefetched,
+)
 from app.services.guide.service import decide_group
 
 BATCH3 = {"S335": "허리 염좌", "L21": "지루 피부염"}
@@ -280,3 +286,27 @@ def test_other_sprains_get_no_site_section(name, codes):
     assert not any(w in i["text"] for s in tpl["sections"] for i in s["items"] for w in words)
     chat = " ".join(p.text for p in rag.kdca_passages([codes] if codes else [], 96, False, name))
     assert not any(w in chat for w in words)
+
+
+@pytest.mark.parametrize("name", ["경부 염좌", "경부의 염좌 및 긴장", "경부 및 요부 염좌"])
+def test_neck_sprain_written_as_gyeongbu(name):
+    # '경부'도 목이다 (#288 리뷰)
+    assert is_neck_sprain(name, [])
+    tpl = kdca_home_care_template({"diagnosis_user_input": name}, 96, PF)
+    home = " ".join(i["text"] for s in fallback_template(tpl)["sections"] if s["key"] == "home" for i in s["items"])
+    assert "압박" not in home
+    assert all(w in home for w in NECK_ONLY)
+
+
+@pytest.mark.parametrize("name", ["등쪽 염좌", "흉부 염좌", "견부 염좌", "견갑부 염좌", "악관절 염좌"])
+def test_other_site_words_get_no_compression(name):
+    assert not is_neck_sprain(name, [])
+    tpl = kdca_home_care_template({"diagnosis_user_input": name}, 96, PF)
+    assert not any("압박" in i["text"] for s in tpl["sections"] for i in s["items"])
+
+
+@pytest.mark.parametrize("name", ["발등쪽 염좌", "손등쪽 염좌", "대퇴 경부 염좌", "경부염좌 아님, 발목 염좌"])
+def test_words_that_look_like_other_sites_keep_compression(name):
+    assert not is_neck_sprain(name, [])
+    tpl = kdca_home_care_template({"diagnosis_user_input": name}, 96, PF)
+    assert any("압박" in i["text"] for s in tpl["sections"] for i in s["items"])

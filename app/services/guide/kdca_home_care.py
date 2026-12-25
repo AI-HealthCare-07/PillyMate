@@ -452,9 +452,12 @@ def is_epiglottitis(diagnosis: str | None, codes: list[str]) -> bool:
 
 
 # '발목', '손목', '팔목'은 목이 아니고 '손등', '발등'은 등이 아니다. '목과 발열'의 '발'은 부위가 아니다.
-NECK = r"(?<![발손팔])(목|경추)"
+# '대퇴 경부'는 넓적다리뼈의 목이라 뺀다
+NECK = r"(?<![발손팔])(목|경추|(?<!퇴)경부)"
 # 압박, 올려 두기 문장이 맞지 않는 부위 (전용 문서가 없다)
-NOT_LIMB = r"(?<![발손팔])(목|경추|어깨|견관절|견갑대|견쇄|흉쇄|턱관절|턱|흉추|등)"
+NOT_LIMB = (
+    r"(?<![발손팔])(목|경추|(?<!퇴)경부|어깨|견부|견관절|견갑대|견갑부|견쇄|흉쇄|악관절|턱관절|턱|흉추|흉부|등쪽|등)"
+)
 NECK_CODES = ("S134", "S136")
 NOT_LIMB_CODES = (*NECK_CODES, "S034", "S233", "S434", "S435", "S436", "S437")
 # 「염좌」(5441) '대상별 맞춤 정보' 절은 부위마다 글이 달라 목 염좌에만 쓰고, 아래 말이 든 문장을 고른다
@@ -477,7 +480,7 @@ def _sprain_at(site: str, prefixes: tuple[str, ...], diagnosis: str | None, code
         site
         + r"(부위|부)?(의)?(관절및인대|긴장및염좌)|"
         + site
-        + r"(과|와|및|/|·|・)(발목|손목|팔목|무릎|허리|어깨|등|팔꿈치|턱|발(?!열|진|작)|손|팔)"
+        + r"(과|와|및|/|·|・)(발목|손목|팔목|무릎|허리|요부|어깨|등|팔꿈치|턱|발(?!열|진|작)|손|팔)"
     )
     segments = re.split(r"[,，;]", normalize_diagnosis(diagnosis).replace(" ", ""))
     return any(joined.search(s) and AFFIRMED_SPRAIN.search(s) for s in segments)
