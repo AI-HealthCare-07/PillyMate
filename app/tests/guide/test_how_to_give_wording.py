@@ -53,6 +53,11 @@ TAKE_OUT_TIPS = [
     "시럽은 먹이기 전에 꺼내 두세요.",
     "냉장 보관한 약은 먹이기 전에 꺼내 두었다가 먹여요.",
     "냉장 보관한 시럽은 먹이기 전에 실온에 잠깐 두었다가 먹여요.",
+    # #290 리뷰: 시간·'상온'·'꺼내 놓으면'처럼 말만 다른 같은 안내
+    "실온에 10분 두었다가 먹여요.",
+    "상온에 잠시 두었다가 먹여요.",
+    "냉장고에서 미리 꺼내 놓으면 먹기 편해요.",
+    "먹이기 10분 전에 냉장고에서 꺼내 두면 덜 차가워요.",
 ]
 
 
@@ -63,6 +68,7 @@ TAKE_OUT_TIPS = [
         ("먹이기 전에 냉장고에서 꺼내 실온에 둔다.", True),
         ("냉장 보관한 약은 복용 전에 꺼내 두었다가 복용한다.", True),
         ("복용 30분 전에 냉장고에서 꺼낸 후 상온에 방치한다.", True),
+        ("복용 전 상온에 30분 두었다가 복용한다.", True),
         ("용법: 하루 1회", False),
         ("이 약은 냉장 보관한다.", False),
         ("알약은 포장에서 꺼내 복용한다.", False),
@@ -74,6 +80,20 @@ def test_taking_out_of_fridge_needs_a_source(tip, reference, kept):
     meds = [{"medication_id": 1, "name": "가상시럽", "dosage_form": "시럽", "route": "내복"}]
     out = service.drop_unsupported_form_tips(guide, meds, {1: reference})
     assert (tip in out["medications"][0]["how_to_give"]) is kept
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "냉장고에서 꺼내 두면 안 돼요.",
+        "실온에 2시간 두면 약이 상할 수 있어요.",
+        "상온에 1시간 두었다가 다시 냉장고에 넣지 마세요.",
+        "실온에 두고 30일 안에 먹여요.",
+    ],
+)
+def test_storage_warning_is_not_a_take_out_tip(sentence):
+    """꺼내 두지 말라는 주의나 보관 기한까지 근거 없는 요령으로 보고 빼지 않는다 (#290 리뷰를 반영하며 확인)."""
+    assert not service._TAKE_OUT_TIP.search(sentence)
 
 
 @pytest.mark.parametrize("tip", ["보관은 어린이 손이 닿지 않는 곳에서 빛을 피해 실온에 두세요.", "실온에 두세요."])

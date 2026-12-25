@@ -676,7 +676,17 @@ def generate_guide(
 # 프롬프트로 막아도 LLM이 건조시럽에 '물에 녹여', 시럽에 '계량컵으로 재서'를 자주 지어내서 코드로 거른다.
 # 물약 계량 안내는 med_tips(form.liquid.measure)가 따로 붙인다.
 # (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다, 근거 없이도 되는 제형 — 프롬프트의 기본 요령 예시)
-FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]] = [
+# '꺼내 두세요'류는 시간('10분')·'상온'·'꺼내 두면 덜 차가워요'처럼 꼴이 많아 낱말 대신 정규식으로 찾는다 (#290 리뷰)
+# '빛을 피해 실온에 두세요'는 보관법이고, '실온에 2시간 두면 상해요'·'꺼내 두면 안 돼요'는 지켜야 할 주의라서 들지 않는다
+_WAIT = r"(?:잠깐|잠시|\d+\s*(?:[~∼-]\s*\d+\s*)?(?:분|시간)(?:\s*(?:정도|쯤|동안|간))?)"
+_NOT_WARNING = r"(?![^.]*(?:지\s*마|지\s*말|안\s*(?:돼|되|됩)|버려|버리|상하|상할|상해|변질|떨어))"
+_TAKE_OUT_TIP = re.compile(
+    r"꺼내\s*(?:두세요|놓으세요|둬|두고\s*먹|(?:두었|놓았)다가\s*먹)"
+    r"|실온에\s*(?:두었다가|(?:잠깐|잠시)\s*두)"
+    rf"|꺼내\s*(?:두면|놓으면|놔|뒀다가\s*먹){_NOT_WARNING}"
+    rf"|(?:실온|상온)에(?:서)?\s*(?:{_WAIT}\s*(?:두|둬|뒀|놓|놔)|(?:두었|뒀|놓았)다가){_NOT_WARNING}"
+)
+FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...] | re.Pattern[str], tuple[str, ...], frozenset[str]]] = [
     (("녹여", "녹인", "녹이", "섞어", "섞은", "타서"), ("녹여", "녹인", "녹이", "용해", "물에 타", "섞"), frozenset()),
     # 이미 물에 탄 건조시럽(mL로 먹는 현탁 시럽)에 '가루를 물에 개어'가 붙던 문제. 가루약(산제)은 기본 요령이라 둔다
     (("개어", "개서"), ("개어", "개서"), frozenset({"산제"})),
@@ -691,24 +701,18 @@ FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]]
     (("당겨", "당기"), ("당겨", "당기"), frozenset()),  # 귓바퀴 당기기
     # '냉장 보관한 약은 먹이기 전에 꺼내 두었다가 먹여요': 실온에 두는 시간이 정해진 약이 있어 근거 없이 말하지 않는다
     (
-        (
-            "꺼내 두세요",
-            "꺼내 두었다가 먹",
-            "꺼내 두고 먹",
-            "꺼내 놓으세요",
-            "꺼내 놓았다가 먹",
-            "꺼내 둬",
-            "실온에 두었다가",
-            "실온에 잠깐 두",
-            "실온에 잠시 두",
-        ),
-        ("꺼내", "꺼낸", "실온에 두", "실온에 둔", "실온에 방치", "실온이 되"),
+        _TAKE_OUT_TIP,
+        ("꺼내", "꺼낸", "실온에", "상온에", "실온이 되"),
         frozenset(),
     ),
     (("기울", "옆으로 눕", "눕혀", "누워", "위로 향하게"), ("기울", "눕", "누워", "향하게"), frozenset()),
     # '먹인 뒤 바로 눕히지 말고 앉혀 두세요' (안약을 넣을 때 눕히는 자세는 아님)
     (("눕히지", "눕히기보다", "눕지", "앉아 있", "앉혀"), ("눕", "누워", "앉"), frozenset()),
 ]
+
+
+def _says_tip(words: tuple[str, ...] | re.Pattern[str], text: str) -> bool:
+    return bool(words.search(text)) if isinstance(words, re.Pattern) else any(w in text for w in words)
 
 
 # 허가 원문 문장이 말하는 투여 경로. 요령 낱말이 같아도 다른 경로의 문장('점안시 용기 입구가 닿지 않도록')은 먹는 약의 근거가 아니다.
@@ -865,13 +869,11 @@ def _tip_times(text: str) -> set[str]:
     return {"전" if m.group(1) == "전" else "후" for m in _TIP_TIME.finditer(text)}
 
 
-# 냉장고에서 꺼내 두었다가 먹이라는 안내와 그 근거. '냉장 보관한 약은 … 꺼내 두었다가'처럼 보관 낱말이 함께 있어도 보관법이 아니라
+# 냉장고에서 꺼내 두었다가 먹이라는 안내(_TAKE_OUT_TIP)의 근거. '냉장 보관한 약은 … 꺼내 두었다가'처럼 보관 낱말이 함께 있어도 보관법이 아니라
 # 먹이기 전에 하는 일이다. 근거는 꺼낸 뒤 두라는 말까지 있어야 한다 ('포장에서 꺼내 복용한다'는 아님)
-# '빛을 피해 실온에 두세요'는 보관법이라 여기에 들지 않는다
-_TAKE_OUT_TIP = re.compile(r"꺼내\s*(?:두|둬|놓)|실온에\s*(?:(?:잠깐|잠시)\s*(?:두|둬)|두었다가)")
 _TAKE_OUT_PROOF = re.compile(
     r"꺼(?:내|낸)[^.]{0,30}(?:실온|상온|방치|미리|\d+\s*(?:분|시간)|(?<![가-힣])(?:두(?=[었어고는])|둔|둬|놓))"
-    r"|실온에\s*(?:\d+\s*(?:분|시간)[^.]{0,6})?(?:두었다가|둔\s*(?:후|뒤|다음)|방치)|실온이\s*되"
+    r"|(?:실온|상온)에\s*(?:\d+\s*(?:분|시간)[^.]{0,6})?(?:두었다가|둔\s*(?:후|뒤|다음)|방치)|실온이\s*되"
 )
 
 
@@ -965,7 +967,7 @@ def drop_unsupported_form_tips(
         ) -> bool:
             if _foreign_han(s, official):  # 원문에 없는 한자가 든 문장: 새 근거 확인 전 규칙 그대로
                 return any(
-                    any(w in s for w in words) and not any(e in evidence for e in proof) and form not in forms
+                    _says_tip(words, s) and not any(e in evidence for e in proof) and form not in forms
                     for words, proof, forms in FORM_TIP_EVIDENCE
                 ) and not sg.grounded(s, permit)
             # 참고자료·약국 안내·허가 원문 어디든 같은 뜻 문장이 있으면 근거가 있다. 같은 요령 낱말이 반대 뜻
@@ -973,7 +975,7 @@ def drop_unsupported_form_tips(
             verdicts = [
                 (_permit_tip_support(s, proof, evidence, route), _permit_tip_support(s, proof, tip_permit, route))
                 for words, proof, forms in FORM_TIP_EVIDENCE
-                if any(w in s for w in words) and not _tip_allowed(forms, form, route)
+                if _says_tip(words, s) and not _tip_allowed(forms, form, route)
             ]
             if all(True in v for v in verdicts):
                 return False
@@ -989,7 +991,7 @@ def drop_unsupported_form_tips(
             form: Any = form,
             route: str = route,
         ) -> bool:
-            hits = [(proof, forms) for words, proof, forms in FORM_TIP_EVIDENCE if any(w in p for w in words)]
+            hits = [(proof, forms) for words, proof, forms in FORM_TIP_EVIDENCE if _says_tip(words, p)]
             return (
                 bool(hits)
                 and not _foreign_han(p, official)
