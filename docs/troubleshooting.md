@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 520건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 523건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -151,6 +151,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [성장호르몬·인슐린 같은 주사약이 먹는 약으로 등록돼 가이드·홈·알림에 '먹여요'가 나감](troubleshooting/medication-guide-safety/2026-12-24_%EC%84%B1%EC%9E%A5%ED%98%B8%EB%A5%B4%EB%AA%AC_%EC%9D%B8%EC%8A%90%EB%A6%B0_%EA%B0%99%EC%9D%80_%EC%A3%BC%EC%82%AC%EC%95%BD%EC%9D%B4_%EB%A8%B9%EB%8A%94_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%93%B1%EB%A1%9D%EB%8F%BC_%EA%B0%80%EC%9D%B4%EB%93%9C_%ED%99%88_%EC%95%8C%EB%A6%BC%EC%97%90_%EB%A8%B9%EC%97%AC%EC%9A%94_PR260_egod8514-hash.md)
 - [급성 후두개염(J051)에 '가습하고 안정시켜도 나아지지 않을 때' 응급실에 가라는 크룹 문장이 붙음](troubleshooting/medication-guide-safety/2026-12-23_%EA%B8%89%EC%84%B1_%ED%9B%84%EB%91%90%EA%B0%9C%EC%97%BC_J051_%EC%97%90_%EA%B0%80%EC%8A%B5%ED%95%98%EA%B3%A0_%EC%95%88%EC%A0%95%EC%8B%9C%EC%BC%9C%EB%8F%84_%EB%82%98%EC%95%84%EC%A7%80%EC%A7%80_%EC%95%8A%EC%9D%84_%EB%95%8C_%EC%9D%91%EA%B8%89%EC%8B%A4%EC%97%90_%EA%B0%80%EB%9D%BC%EB%8A%94__PR242_thgPwls98.md)
 - [전각 숫자가 섞인 질병분류기호 'J0５1'(후두개염)이 'J01'(부비동염)로 바뀜](troubleshooting/medication-guide-safety/2026-12-23_%EC%A0%84%EA%B0%81_%EC%88%AB%EC%9E%90%EA%B0%80_%EC%84%9E%EC%9D%B8_%EC%A7%88%EB%B3%91%EB%B6%84%EB%A5%98%EA%B8%B0%ED%98%B8_J0%EF%BC%951_%ED%9B%84%EB%91%90%EA%B0%9C%EC%97%BC_%EC%9D%B4_J01_%EB%B6%80%EB%B9%84%EB%8F%99%EC%97%BC_%EB%A1%9C_%EB%B0%94%EB%80%9C_PR242_thgPwls98.md)
+- [성별을 고르지 않은 아이에게 임신예방프로그램 약의 주의가 나가지 않음](troubleshooting/medication-guide-safety/2026-12-24_%EC%84%B1%EB%B3%84%EC%9D%84_%EA%B3%A0%EB%A5%B4%EC%A7%80_%EC%95%8A%EC%9D%80_%EC%95%84%EC%9D%B4%EC%97%90%EA%B2%8C_%EC%9E%84%EC%8B%A0%EC%98%88%EB%B0%A9%ED%94%84%EB%A1%9C%EA%B7%B8%EB%9E%A8_%EC%95%BD%EC%9D%98_%EC%A3%BC%EC%9D%98%EA%B0%80_%EB%82%98%EA%B0%80%EC%A7%80_%EC%95%8A%EC%9D%8C_PR278_JR1121-oss.md)
+- [챔프시럽 주의에 '심한 혈액 이상'이 빠져 있음](troubleshooting/medication-guide-safety/2026-12-24_%EC%B1%94%ED%94%84%EC%8B%9C%EB%9F%BD_%EC%A3%BC%EC%9D%98%EC%97%90_%EC%8B%AC%ED%95%9C_%ED%98%88%EC%95%A1_%EC%9D%B4%EC%83%81%EC%9D%B4_%EB%B9%A0%EC%A0%B8_%EC%9E%88%EC%9D%8C_PR278_JR1121-oss.md)
 
 ## 5. 복약 가이드 — 내용 품질
 
@@ -330,7 +332,9 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [아이 이름이 아주 길면 데스크톱 화면에 가로 스크롤이 생김](troubleshooting/frontend/2026-12-24_%EC%95%84%EC%9D%B4_%EC%9D%B4%EB%A6%84%EC%9D%B4_%EC%95%84%EC%A3%BC_%EA%B8%B8%EB%A9%B4_%EB%8D%B0%EC%8A%A4%ED%81%AC%ED%86%B1_%ED%99%94%EB%A9%B4%EC%97%90_%EA%B0%80%EB%A1%9C_%EC%8A%A4%ED%81%AC%EB%A1%A4%EC%9D%B4_%EC%83%9D%EA%B9%80_PR270_thgPwls98.md)
 - [약 검색 결과에서 약 이름을 읽기 어려움](troubleshooting/frontend/2026-12-24_%EC%95%BD_%EA%B2%80%EC%83%89_%EA%B2%B0%EA%B3%BC%EC%97%90%EC%84%9C_%EC%95%BD_%EC%9D%B4%EB%A6%84%EC%9D%84_%EC%9D%BD%EA%B8%B0_%EC%96%B4%EB%A0%A4%EC%9B%80_PR271_thgPwls98.md)
 - [홈의 집 약 칩이 한 줄에 하나씩 쌓임](troubleshooting/frontend/2026-12-24_%ED%99%88%EC%9D%98_%EC%A7%91_%EC%95%BD_%EC%B9%A9%EC%9D%B4_%ED%95%9C_%EC%A4%84%EC%97%90_%ED%95%98%EB%82%98%EC%94%A9_%EC%8C%93%EC%9E%84_PR271_thgPwls98.md)
+- [삼성 인터넷에서 '사진 찍기'를 누르면 카메라 대신 사진첩이 열림](troubleshooting/frontend/2026-12-24_%EC%82%BC%EC%84%B1_%EC%9D%B8%ED%84%B0%EB%84%B7%EC%97%90%EC%84%9C_%EC%82%AC%EC%A7%84_%EC%B0%8D%EA%B8%B0%EB%A5%BC_%EB%88%84%EB%A5%B4%EB%A9%B4_%EC%B9%B4%EB%A9%94%EB%9D%BC_%EB%8C%80%EC%8B%A0_%EC%82%AC%EC%A7%84%EC%B2%A9%EC%9D%B4_%EC%97%B4%EB%A6%BC_PR273_JR1121-oss.md)
 - [법정대리인 인증번호 메일이 실패하면 1분 동안 다시 받을 수 없고, 전에 받은 번호도 쓸 수 없음](troubleshooting/frontend/2026-12-24_%EB%B2%95%EC%A0%95%EB%8C%80%EB%A6%AC%EC%9D%B8_%EC%9D%B8%EC%A6%9D%EB%B2%88%ED%98%B8_%EB%A9%94%EC%9D%BC%EC%9D%B4_%EC%8B%A4%ED%8C%A8%ED%95%98%EB%A9%B4_1%EB%B6%84_%EB%8F%99%EC%95%88_%EB%8B%A4%EC%8B%9C_%EB%B0%9B%EC%9D%84_%EC%88%98_%EC%97%86%EC%9D%8C_PR274_JR1121-oss.md)
+- [집 해열제를 먹인 뒤 처방 해열제를 '먹였어요'로 체크해도 같은 성분이라고 알리지 않음](troubleshooting/frontend/2026-12-24_%EC%A7%91_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EB%A8%B9%EC%9D%B8_%EB%92%A4_%EC%B2%98%EB%B0%A9_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EC%B2%B4%ED%81%AC%ED%95%B4%EB%8F%84_%EC%95%8C%EB%A6%AC%EC%A7%80_%EC%95%8A%EC%9D%8C_PR278_JR1121-oss.md)
 
 ## 8. 코드 리뷰에서 잡은 문제
 
