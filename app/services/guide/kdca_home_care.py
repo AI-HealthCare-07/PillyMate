@@ -342,11 +342,7 @@ def doc_items(
     env = [x for x in out if x[0] == "environment"]
     out = [x for x in out if x[0] != "environment" or x in env[:ENVIRONMENT_MAX]]
     ordered = sorted(out, key=lambda x: SECTION_ORDER.index(x[0]))
-    reserved = [x for x in ordered if x[0] in RESERVED and x[3] != "summary"][:RESERVED_MAX]
-    rest = [x for x in ordered if x not in reserved][: MAX_PER_DOC - len(reserved)]
-    if not any(x[0] == "environment" for x in rest):
-        rest += [x for x in ordered if x[0] == "environment" and ENVIRONMENT_DO.search(x[2]["text"])][:1]
-    picked = {id(x) for x in reserved + rest}
+    picked = {id(x) for x in _within_limit(ordered)}
     tails = set().union(*(continued_lines(sec["text"]) for sec in raw.get("sections", [])))
     # 상한으로 고른 뒤에 뺀다: 먼저 빼면 빈 자리에 지금까지 상한에 밀려 있던 문장(구내염 '천연 알로에나 꿀이 사용되기도')이 새로 올라온다
     # 진료·관찰 칸은 빼지 않는다 (안전 정보)
@@ -355,6 +351,15 @@ def doc_items(
         for x in ordered
         if id(x) in picked and (x[0] in RESERVED or (x[2]["text"] not in tails and _for_guardian(x[2]["text"])))
     ]
+
+
+def _within_limit(ordered: list[tuple]) -> list[tuple]:
+    """문서당 상한(MAX_PER_DOC)까지 고른다. 진료·관찰 칸 자리를 먼저 두고, 환경 관리 문장이 하나도 없으면 하나를 더한다."""
+    reserved = [x for x in ordered if x[0] in RESERVED and x[3] != "summary"][:RESERVED_MAX]
+    rest = [x for x in ordered if x not in reserved][: MAX_PER_DOC - len(reserved)]
+    if not any(x[0] == "environment" for x in rest):
+        rest += [x for x in ordered if x[0] == "environment" and ENVIRONMENT_DO.search(x[2]["text"])][:1]
+    return reserved + rest
 
 
 def _for_guardian(sentence: str) -> bool:
