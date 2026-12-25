@@ -13,6 +13,7 @@ from app.services.guide.kdca_home_care import (
     PREFETCHED_PATH,
     doc_items,
     fallback_template,
+    is_neck_sprain,
     kdca_home_care_template,
     kdca_symptom_template,
     keep,
@@ -287,7 +288,9 @@ def test_fallback_guide_of_every_linked_code_has_no_drug_or_procedure_sentence()
                 s for s in (template or {"sections": []})["sections"] if s["key"] in ("observe", "see_doctor")
             ], code
             for section in sections:
-                assert section["key"] != "home" or len(section["items"]) <= 4
+                # 목 염좌는 압박 없는 3문장에 경부(목) 염좌 2문장을 더해 5칸까지 (12-25)
+                limit = 5 if is_neck_sprain(None, [code]) else 4
+                assert section["key"] != "home" or len(section["items"]) <= limit
                 for item in section["items"]:
                     # 화면이 숨길 문장이 '집에서 돌보기' 4칸을 차지하지 않는다
                     assert section["key"] != "home" or curate(item["text"], item["id"]) == "show", (code, item["text"])

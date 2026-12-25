@@ -4,7 +4,7 @@ from app.services.diagnosis_code_names import load_easy_names
 from app.services.guide import generator, kdca_home_care
 from app.services.guide.generator import merge_home_care_templates
 from app.services.guide.kdca_home_care import docs_by_name
-from app.services.guide.service import decide_group, disease_groups_of
+from app.services.guide.service import decide_group, disease_groups_of, generate_guide
 
 ATOPY_ID = "derm.course.long"
 AGES = (1, 3, 5, 8, 15)
@@ -61,8 +61,8 @@ def test_dermatitis_other_codes_match_the_table():
     picked = {
         c for c, n in load_easy_names().items() if "dermatitis" in disease_groups_of(n) and not c.startswith("L20")
     }
-    # L21 지루 피부염은 이름이 피부염 템플릿을 고르지 않지만(6880 원문) 아토피가 아닌 피부염이다 (PR 전 diff 검토)
-    assert picked | {"L21"} == set(generator.DERMATITIS_OTHER_CODES)
+    # 지루 피부염과 기저귀 피부염은 템플릿 대신 원문을 쓴다.
+    assert picked | {"L21", "L22"} == set(generator.DERMATITIS_OTHER_CODES)
 
 
 @pytest.mark.parametrize("age", AGES)
@@ -111,3 +111,83 @@ def test_other_dermatitis_keeps_unknown_dental_sentences():
     # 보호자 답으로 치과 치료 후를 고르면 '피부염'이 있어도 신경치료 문장을 유지한다.
     base = merge_home_care_templates(["dental_care"], {"diagnosis_user_input": ""})
     assert merge_home_care_templates(["dental_care"], {"diagnosis_user_input": "피부염"}) == base
+
+
+def _guide(name, codes=None):
+    def fail(_s, _u):
+        raise ValueError("LLM 없이 기본 가이드")
+
+    rx = {
+        "prescription_id": 1,
+        "prescription_date": "2026-12-03",
+        "diagnosis_user_input": name,
+        "diagnosis_extracted": codes,
+    }
+    return generate_guide({"birth_date": "2025-12-01"}, rx, [], references={}, call_llm=fail)
+
+
+def test_dermatitis_focus_why_names_no_other_disease():
+    points = _guide("접촉성 피부염")["focus_points"]
+    assert {"derm.focus.moist", "derm.focus.env"} <= {p["id"] for p in points}
+    assert not any("아토피" in p["why"] for p in points)
+
+
+@pytest.mark.parametrize(("name", "codes"), [("기저귀 피부염", None), (None, "L22")])
+def test_diaper_dermatitis_uses_diaper_doc(name, codes):
+    guide = _guide(name, codes)
+    sources = {s["id"] for s in guide["sources"]}
+    assert guide["disease_group"] != "dermatitis"
+    assert "KDCA-6480" in sources
+    assert "KDCA_AD" not in sources
+
+
+def test_contact_dermatitis_keeps_template():
+    guide = _guide("접촉성 피부염")
+    assert guide["disease_group"] == "dermatitis"
+    assert "KDCA_AD" in {s["id"] for s in guide["sources"]}
+
+
+def test_l22_with_generic_name():
+    guide = _guide("피부염", "L22")
+    assert guide["disease_group"] != "dermatitis"
+    assert "KDCA-6480" in {s["id"] for s in guide["sources"]}
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [
+        ("아토피 아닌 기저귀 피부염", None),
+        ("아토피(없음) 기저귀 피부염", None),
+        ("아토피 아님, 피부염", "L22"),
+        ("기저귀 피부염, 습진", "L22"),
+        ("접촉성 피부염 아님, 피부염", "L22"),
+    ],
+)
+def test_diaper_without_affirmed_atopy_or_contact(name, codes):
+    assert "dermatitis" not in decide_group({"diagnosis_user_input": name, "diagnosis_extracted": codes}).groups
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [
+        ("아토피, 기저귀 피부염", None),
+        ("아토피 기저귀 피부염", None),
+        ("기저귀 피부염, 습진", None),
+        ("접촉성 피부염", "L22,L239"),
+        ("접촉성 피부염", "L22"),
+        ("기저귀 피부염, 습진", "L22,L309"),
+        ("피부염", "L22,L20.9"),
+        ("피부염", "L22,L249"),
+        ("피부염", "L22,L259"),
+        ("피부염", "L22,L509"),
+        ("아토피 피부염", "L22"),
+        ("기저귀 피부염, 두드러기", "L22"),
+    ],
+)
+def test_other_dermatitis_with_diaper_keeps_template(name, codes):
+    assert "dermatitis" in decide_group({"diagnosis_user_input": name, "diagnosis_extracted": codes}).groups
+
+
+def test_l22_still_checks_other_easy_names():
+    rx = {"diagnosis_extracted": "L22,J00", "diagnosis_user_input": "피부염"}
+    assert decide_group(rx).groups == ["cold_bronchitis"]
