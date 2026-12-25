@@ -143,27 +143,36 @@ def _live_texts(disease: str, kind: str) -> list[str]:
     return [i["text"] for i in TABLE["diseases"][disease]["warning_signs"].get(kind, []) if _live(i)]
 
 
-@pytest.mark.parametrize(
-    ("name", "codes"),
-    [
-        (None, "J051"),
-        (None, "J05.1"),
-        (None, "J0510"),
-        (None, "J0511"),
-        (None, "J0５1"),  # OCR이 전각 숫자로 읽은 코드
-        ("급성 후두개염", "J051"),
-        ("크룹", "J051"),  # 병명을 크룹으로 적어도 처방 코드가 후두개염이면 뺀다
-        (None, "J050,J051"),
-    ],
-)
-def test_epiglottitis_drops_only_the_try_at_home_first_sentence(name: str | None, codes: str):
-    # 질병관리청 「크루프」: 가습은 '증상이 가볍다면'의 집 관리이고, 후두개염은 의심만 돼도 입원이 필요한 경우다
-    er = _guide(name, codes)["warning_signs"]["go_to_er"]
-    no_improve = _text("croup", "croup.no_improve")
-    assert no_improve not in er
-    rest = [t for t in _live_texts("croup", "go_to_er") if t != no_improve]
-    assert len(rest) == 3  # 쇳소리, 가슴 들어감, 안절부절·처짐
-    assert [t for t in er if t in rest] == rest
+def _template_sentences():
+    def sentences(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key in ("text", "actions"):
+                    yield from item if isinstance(item, list) else [item]
+                else:
+                    yield from sentences(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from sentences(item)
+
+    for path in disease_warnings.TEMPLATE_PATH.parent.glob("*.json"):
+        yield from sentences(json.loads(path.read_text(encoding="utf-8")))
+
+
+def test_no_humidification_first_in_templates():
+    assert not [t for t in _template_sentences() if "가습하고" in t]
+
+
+@pytest.mark.parametrize("codes", ["J050", "J051"])
+def test_croup_sentence_has_no_home_first_step(codes):
+    er = _guide(None, codes)["warning_signs"]["go_to_er"]
+    assert _text("croup", "croup.no_improve") == "숨쉬기 힘들어할 때"
+    assert "숨쉬기 힘들어할 때" in er
+    assert not any("가습" in t for t in er)
+
+
+def test_epiglottitis_name_only_has_emergency_signs():
+    assert _text("croup", "croup.retraction") in _guide("급성 후두개염")["warning_signs"]["go_to_er"]
 
 
 @pytest.mark.parametrize(("name", "codes"), [("크룹", None), (None, "J050"), (None, "J05"), ("목감기", "J040")])

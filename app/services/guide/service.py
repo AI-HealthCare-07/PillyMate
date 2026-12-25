@@ -54,7 +54,7 @@ from app.services.guide.generator import (
 )
 from app.services.guide.important_info_selection import ChildInfo
 from app.services.guide.injection_card import fix_injection_cards
-from app.services.guide.kdca_home_care import affirmed_fragments, diagnosis_pieces
+from app.services.guide.kdca_home_care import affirmed_fragments, diagnosis_pieces, is_epiglottitis
 from app.services.guide.llm_answer_fixes import (
     fallback_safety_cautions,
     fix_llm_answer,
@@ -447,7 +447,11 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     place = place_kind(prescription.get("hospital_name"))
     said_yes = [g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is True]
     said_no = {g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is False}
-    by_words = [g for g in disease_groups_of(prescription.get("diagnosis_user_input")) if g not in said_no]
+    diagnosis = prescription.get("diagnosis_user_input")
+    if is_epiglottitis(diagnosis, codes):
+        said_no.add("cold_bronchitis")
+    said_yes = [g for g in said_yes if g not in said_no]
+    by_words = [g for g in disease_groups_of(diagnosis) if g not in said_no]
     picked: list[tuple[str, str]] = [(g, "보호자 답") for g in said_yes]
     picked += [(g, "병명 낱말") for g in by_words]
     # 쉬운 병명은 보호자 답·병명 낱말이 없을 때만 본다

@@ -178,7 +178,7 @@ def kdca_passages(
 ) -> list[Passage]:
     from app.services.diagnosis_code_names import inherit_blocked
     from app.services.guide.kdca_doc_map import docs_for, reviewed_none, unlinked
-    from app.services.guide.kdca_home_care import docs_by_name, load_prefetched
+    from app.services.guide.kdca_home_care import docs_by_name, excluded_doc_sns, load_prefetched
 
     prefetched = load_prefetched()
     age_years = age_months // 12 if age_months is not None else None
@@ -198,7 +198,10 @@ def kdca_passages(
             (doc.sn, doc) for doc in docs_by_name(diagnosis, age_years, allergy_hint, prefetched) if doc.sn not in skip
         ]
     out: list[Passage] = []
+    excluded = excluded_doc_sns(diagnosis, codes)
     for doc_sn, doc in docs:
+        if doc_sn in excluded:
+            continue
         raw = prefetched.get(str(doc_sn))
         if raw:
             out += kdca_doc_passages(doc_sn, raw, doc, age_months)

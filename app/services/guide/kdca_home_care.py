@@ -30,6 +30,7 @@ from app.services.guide.kdca_doc_map import (
     docs_for_sns,
     docs_from_text,
 )
+from app.services.kcd_master import normalize_code
 
 logger = logging.getLogger(__name__)
 
@@ -439,6 +440,17 @@ def _without_negated_words(frag: str) -> str:
     return " ".join(w for i, w in enumerate(words) if i not in drop)
 
 
+def is_epiglottitis(diagnosis: str | None, codes: list[str]) -> bool:
+    """급성 후두개염인가 (처방 기호 J051이나 부정하지 않은 병명)."""
+    return any(normalize_code(c).startswith("J051") for c in codes) or any(
+        "후두개염" in f.replace(" ", "") for f in affirmed_fragments(diagnosis)
+    )
+
+
+def excluded_doc_sns(diagnosis: str | None, codes: list[str]) -> set[int]:
+    return {5423, 5727} if is_epiglottitis(diagnosis, codes) else set()
+
+
 def docs_by_name(
     diagnosis: str | None, age_years: int | None, allergy_hint: bool, prefetched: dict[str, dict]
 ) -> list[KdcaDoc]:
@@ -496,8 +508,9 @@ def kdca_home_care_template(
         if codes
         else docs_by_name(diagnosis, age_months // 12, allergy_hint, prefetched)
     )
+    excluded = excluded_doc_sns(diagnosis, codes)
     return _template_from_docs(
-        docs,
+        [doc for doc in docs if doc.sn not in excluded],
         age_months,
         prefetched,
         "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,

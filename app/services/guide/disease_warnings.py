@@ -60,11 +60,6 @@ def diseases_of(prescription: dict, age_months: int, table: dict | None = None) 
     return [key for key, entry in table["diseases"].items() if _hit(entry, text, codes, age_months)]
 
 
-def _excluded(item: dict, codes: list[str]) -> bool:
-    """처방 코드가 문장의 not_for_kcd 앞자리에 걸리는지 (J05로 크룹 신호를 받는 J051 급성 후두개염에는 '가습하고…'를 빼려고)."""
-    return any(c.startswith(p) for c in codes for p in item.get("not_for_kcd", []))
-
-
 def disease_warning_signs(prescription: dict, age_months: int, table: dict | None = None) -> dict[str, list[dict]]:
     """{go_to_er: [item], see_doctor: [item]}. 같은 id는 한 번만 (여러 병이 탈수 문장을 함께 쓴다).
 
@@ -73,11 +68,10 @@ def disease_warning_signs(prescription: dict, age_months: int, table: dict | Non
     table = load_table() if table is None else table
     out: dict[str, list[dict]] = {k: [] for k in KINDS}
     seen: set[str] = set()
-    codes = _codes(prescription)
     for key in diseases_of(prescription, age_months, table):
         for kind in KINDS:
             for item in table["diseases"][key]["warning_signs"].get(kind, []):
-                if item["id"] not in seen and not _excluded(item, codes):
+                if item["id"] not in seen:
                     seen.add(item["id"])
                     out[kind].append(item)
     return out

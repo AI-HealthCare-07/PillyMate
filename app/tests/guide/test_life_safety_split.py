@@ -85,7 +85,7 @@ def test_fallback_keeps_see_doctor_sentences_but_no_uncertain_care():
     v = to_view(g)
     assert any("즉시 병원을 방문" in t for t in v["lifeSafety"])
     assert not [t for t in v["life"] + v["lifeSafety"] if "찬 공기" in t or "차가운 공기" in t or "증기" in t]
-    assert any("가습하고 안정시켜도" in d for d in v["danger"])
+    assert "바로 응급실: 숨쉬기 힘들어할 때" in v["danger"]
 
 
 def test_safety_lines_never_repeat_the_danger_card():
