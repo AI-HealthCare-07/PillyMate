@@ -138,3 +138,96 @@ def test_known_allergens_after_eating_are_still_split():
     assert allergy_list("먹으면 붓는 것은 우유랑 계란") == ["먹으면 붓는 것은 우유", "계란"]
     assert allergy_list("계란 먹었는데 붓고 우유랑 땅콩도 부음") == ["계란 먹었는데 붓고 우유", "땅콩도 부음"]
     assert allergy_list("우유랑 계란 먹으면 얼굴과 목이 빨개져요") == ["우유", "계란 먹으면 얼굴과 목이 빨개져요"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("우유 계란", ["우유", "계란"]),
+        ("우유 계란 새우", ["우유", "계란", "새우"]),
+        ("우유 페니실린", ["우유", "페니실린"]),
+        ("우유 항생제", ["우유", "항생제"]),
+        ("게 새우", ["게", "새우"]),
+        ("굴 전복 홍합", ["굴", "전복", "홍합"]),
+        ("조개류 아황산류", ["조개류", "아황산류"]),
+        ("꽃가루 집먼지 진드기 고양이", ["꽃가루", "집먼지 진드기", "고양이"]),
+        ("우유 계란이랑 새우", ["우유", "계란", "새우"]),
+        ("우유 계란 알레르기", ["우유", "계란 알레르기"]),
+        ("고양이 강아지 털", ["고양이", "강아지 털"]),
+    ],
+)
+def test_known_names_with_only_spaces_are_split(text, expected):
+    assert allergy_list(text) == expected
+    assert allergy_list(", ".join(expected)) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "집먼지 진드기",
+        "고양이 털",
+        "복숭아 털",
+        "우유 단백질",
+        "계란 흰자",
+        "계란 알레르기",
+        "페니실린 항생제",
+        "항생제 페니실린",
+        "아스피린 소염진통제",
+        "망고 계란",  # 모르는 이름이 섞이면 서버는 나누지 않고, 입력 화면이 묻는다
+        "계란 먹으면 두드러기",
+    ],
+)
+def test_one_name_with_space_stays_whole(text):
+    assert allergy_list(text) == [text]
+
+
+# 「식품 등의 표시·광고에 관한 법률 시행규칙」 별표 2 Ⅰ.1.가 알레르기 유발물질 (개정 2024. 12. 30., 2026-12-25 확인)
+OFFICIAL_FOOD_ALLERGENS = (
+    "알류 우유 메밀 땅콩 대두 밀 고등어 게 새우 돼지고기 복숭아 토마토 아황산류 호두 닭고기 쇠고기 오징어 조개류 굴 전복 홍합 잣"
+).split()
+
+
+def test_official_food_allergens_are_all_known():
+    assert allergy_list(" ".join(OFFICIAL_FOOD_ALLERGENS)) == OFFICIAL_FOOD_ALLERGENS
+
+
+def test_unchecked_notice_survives_spaces():
+    assert unchecked_allergies(allergy_list("우유 계란")) == ["우유"]
+    assert unchecked_allergies(allergy_list("우유 페니실린")) == ["우유"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "없음", "없어요", "없습니다.", "아직 없어요", "딱히 없어요", "해당없음", "특이사항 없음", "알레르기 없음", "알레르기는 없어요",
+        "알러지 없음", "약 알레르기 없음", "음식 알레르기는 아직 없어요", "현재까지 없음", "괜찮아요", "다 괜찮아요", "-",
+    ],
+)  # fmt: skip
+def test_saying_no_allergy_is_not_an_allergy(text):
+    assert allergy_list(text) == []
+    assert allergy_list([text]) == []  # 예전 가이드에 목록으로 저장된 글
+    assert allergy_list(f"{text}, 계란") == ["계란"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "페니실린 알레르기 없음",
+        "페니실린은 괜찮아요",
+        "페니실린 먹으면 안 괜찮아요",
+        "페니실린 말고는 없어요",
+        "페니실린 외에는 없음",
+        "페니실린 빼고 다 괜찮아요",
+        "페니실린 알레르기 없는 줄 알았는데 두드러기",
+    ],
+)
+def test_named_allergy_with_denial_keeps_warning(text):
+    # 이름이 있으면 서버는 빼지 않는다. 잘못 빼면 경고가 사라져서 입력 화면이 보호자에게 묻는다 (#279 리뷰)
+    amoxicillin = {"medication_id": 1, "name": "아목시실린캡슐", "ingredient": "amoxicillin", "route": "내복"}
+    assert allergy_list(text) == [text]
+    assert 1 in allergy_flags(allergy_list(text), [amoxicillin])
+
+
+@pytest.mark.parametrize("text", ["모름", "아직 모르겠어요", "무", "안 괜찮아요", "없는 줄 알았어요"])
+def test_unclear_words_are_not_read_as_no_allergy(text):
+    assert allergy_list(text) == [text]
