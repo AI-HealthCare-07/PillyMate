@@ -257,7 +257,10 @@ def unsuitable_for_child(sentence: str, age_months: int | None, doc: KdcaDoc | N
 def keep(sentence: str, age_months: int, doc: KdcaDoc) -> bool:
     if not (MIN_LEN <= len(sentence) <= MAX_LEN) or not sentence.endswith("."):
         return False
-    if re.search(r"[A-Za-z]{3,}", sentence):
+    plain = sentence
+    for gloss in ENGLISH_GLOSS_KEPT:
+        plain = plain.replace(gloss, "")
+    if re.search(r"[A-Za-z]{3,}", plain):
         return False  # 영어 의학 용어가 섞인 문장은 보호자에게 어렵다
     if re.search(r"다음(과| 증상| 중|의| 항목)|아래(와|의)", sentence):
         return False  # 원문의 목록·표를 가리키는 문장은 혼자 떼어 놓으면 뜻이 끊긴다
@@ -448,23 +451,40 @@ def is_epiglottitis(diagnosis: str | None, codes: list[str]) -> bool:
     )
 
 
-# '발목', '손목', '팔목'은 목이 아니다. '목과 발열'의 '발'은 부위가 아니다.
-NECK_SPRAIN = re.compile(r"(?<![발손팔])(목|경추)(부위|부|뼈|인대|관절|근육|의)*염좌")
-NECK_JOINED = re.compile(
-    r"(?<![발손팔])(목|경추)(부위|부)?(의)?(관절및인대|긴장및염좌)|"
-    r"(?<![발손팔])(목|경추)(과|와|및|/|·|・)(발목|손목|팔목|무릎|허리|어깨|등|팔꿈치|턱|발(?!열|진|작)|손|팔)"
-)
+# '발목', '손목', '팔목'은 목이 아니고 '손등', '발등'은 등이 아니다. '목과 발열'의 '발'은 부위가 아니다.
+NECK = r"(?<![발손팔])(목|경추)"
+# 압박, 올려 두기 문장이 맞지 않는 부위 (전용 문서가 없다)
+NOT_LIMB = r"(?<![발손팔])(목|경추|어깨|견관절|견갑대|견쇄|흉쇄|턱관절|턱|흉추|등)"
+NECK_CODES = ("S134", "S136")
+NOT_LIMB_CODES = (*NECK_CODES, "S034", "S233", "S434", "S435", "S436", "S437")
+# 「염좌」(5441) '대상별 맞춤 정보' 절은 부위마다 글이 달라 목 염좌에만 쓰고, 아래 말이 든 문장을 고른다
+SITE_SECTION = "대상별 맞춤 정보"
+NECK_SENTENCE_WORDS = ("간헐적인 얼음", "도수 치료")
+# 영어 병기가 있어도 쓰는 원문 말 (원문은 고치지 않는다)
+ENGLISH_GLOSS_KEPT = ("(cervical collar)",)
 AFFIRMED_SPRAIN = re.compile(rf"염좌(?![(\[（]?(?:{NEGATION}))")
 
 
-def _is_neck_sprain(diagnosis: str | None, codes: list[str]) -> bool:
-    if any(normalize_code(c).startswith(("S134", "S136")) for c in codes):
+def _sprain_at(site: str, prefixes: tuple[str, ...], diagnosis: str | None, codes: list[str]) -> bool:
+    """처방 기호나 부정하지 않은 병명이 그 부위의 염좌인가."""
+    if any(normalize_code(c).startswith(prefixes) for c in codes):
         return True
-    if any(NECK_SPRAIN.search(f.replace(" ", "")) for f in affirmed_fragments(diagnosis)):
+    direct = re.compile(site + r"(부위|부|뼈|인대|관절|근육|의)*염좌")
+    if any(direct.search(f.replace(" ", "")) for f in affirmed_fragments(diagnosis)):
         return True
     # '목과 발목 염좌'처럼 잇는 말이 있으면 같은 구간 안에서만 염좌를 찾는다.
+    joined = re.compile(
+        site
+        + r"(부위|부)?(의)?(관절및인대|긴장및염좌)|"
+        + site
+        + r"(과|와|및|/|·|・)(발목|손목|팔목|무릎|허리|어깨|등|팔꿈치|턱|발(?!열|진|작)|손|팔)"
+    )
     segments = re.split(r"[,，;]", normalize_diagnosis(diagnosis).replace(" ", ""))
-    return any(NECK_JOINED.search(s) and AFFIRMED_SPRAIN.search(s) for s in segments)
+    return any(joined.search(s) and AFFIRMED_SPRAIN.search(s) for s in segments)
+
+
+def is_neck_sprain(diagnosis: str | None, codes: list[str]) -> bool:
+    return _sprain_at(NECK, NECK_CODES, diagnosis, codes)
 
 
 def excluded_doc_sns(diagnosis: str | None, codes: list[str]) -> set[int]:
@@ -475,13 +495,20 @@ def excluded_doc_sns(diagnosis: str | None, codes: list[str]) -> set[int]:
 
 
 def without_limb_care(doc: KdcaDoc, diagnosis: str | None, codes: list[str]) -> KdcaDoc:
-    """목 염좌면 염좌 문서(5441)에서 안정, 얼음, 온열 금지 문장만 쓴다. 가이드와 챗봇이 같이 쓴다.
+    """목, 어깨, 턱, 등, 흉추 염좌면 염좌 문서(5441)에서 안정, 얼음, 온열 금지 문장만 쓴다. 가이드와 챗봇이 같이 쓴다.
 
-    압박, 올려 두기 문장은 팔다리용인데 어느 부위 것인지 적혀 있지 않아, 다른 부위를 함께 삐었어도 뺀다."""
-    if doc.sn != 5441 or not _is_neck_sprain(diagnosis, codes):
+    압박, 올려 두기 문장은 팔다리용인데 어느 부위 것인지 적혀 있지 않아, 다른 부위를 함께 삐었어도 뺀다.
+    목 염좌면 '대상별 맞춤 정보' 절의 경부(목) 염좌 두 문장을 더한다."""
+    if doc.sn != 5441 or not _sprain_at(NOT_LIMB, NOT_LIMB_CODES, diagnosis, codes):
         return doc
     # '압박'을 뺄 말에도 두는 것은 요약문의 'PRICE 요법(…, 압박, 올림)' 문장에도 '얼음'이 있어서다
-    return replace(doc, include=("얼음", "온열", "안정기간"), exclude=(*doc.exclude, "압박"))
+    neck = is_neck_sprain(diagnosis, codes)
+    return replace(
+        doc,
+        include=("얼음", "온열", "안정기간", *(NECK_SENTENCE_WORDS if neck else ())),
+        exclude=(*doc.exclude, "압박"),
+        extra_sections=(SITE_SECTION,) if neck else (),
+    )
 
 
 def docs_by_name(
@@ -584,11 +611,17 @@ def fallback_template(template: dict | None) -> dict | None:
         if section["key"] in RESERVED:
             sections.append(section)
         elif section["key"] == "home":
-            items = [
+            picked = [
                 i
                 for i in section["items"]
                 if i["source"] not in skipped and not any(w in i["text"] for w in FALLBACK_DROP_WORDS)
-            ][:MAX_FALLBACK]
+            ]
+            # 목 염좌 전용 두 문장은 상한에 밀려나지 않게 한다
+            items = picked[:MAX_FALLBACK] + [
+                i
+                for i in picked[MAX_FALLBACK:]
+                if i["source"] == "KDCA-5441" and any(w in i["text"] for w in NECK_SENTENCE_WORDS)
+            ]
             if items:
                 sections.append({**section, "items": items})
     if not sections:

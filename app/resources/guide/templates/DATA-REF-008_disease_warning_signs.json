@@ -485,9 +485,33 @@
           }
         ]
       }
+    },
+    "neck_sprain": {
+      "label": "목 염좌",
+      "words": [],
+      "kcd": [
+        "S134",
+        "S136"
+      ],
+      "warning_signs": {
+        "see_doctor": [
+          {
+            "id": "neck.nerve",
+            "text": "마비나 저림 같은 신경 증상이 있을 때",
+            "source": "KDCA_SPINE",
+            "needs_review": true,
+            "source_check": "revised",
+            "basis": "「외상성 척추손상」 편타손상: '대부분 경미한 손상으로 자연치유가 되지만, 마비 증상이나 저림 증상 등 신경 증상이 동반된 경우에는 CT나 MRI 등 정밀 검사가 필요할 수도 있습니다.' 원문이 정밀 검사가 필요할 수 있다고만 해서 '진료 필요' 칸에 둠 (12-25)"
+          }
+        ]
+      }
     }
   },
   "sources": {
+    "KDCA_SPINE": {
+      "title": "질병관리청 국가건강정보포털 「외상성 척추손상」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5849"
+    },
     "KDCA_FEVER": {
       "title": "질병관리청 국가건강정보포털 「소아 발열 대처법」",
       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951"

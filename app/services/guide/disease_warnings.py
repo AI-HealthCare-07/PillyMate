@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.guide.disease_lookalike_words import drop_other_disease_words
-from app.services.guide.kdca_home_care import affirmed_fragments
+from app.services.guide.kdca_home_care import affirmed_fragments, is_neck_sprain
 from app.services.kcd_master import normalize_code
 
 TEMPLATE_PATH = (
@@ -57,7 +57,13 @@ def diseases_of(prescription: dict, age_months: int, table: dict | None = None) 
     raw = prescription.get("diagnosis_user_input")
     text = "|".join(drop_other_disease_words(f) for f in affirmed_fragments(raw))
     codes = _codes(prescription)
-    return [key for key, entry in table["diseases"].items() if _hit(entry, text, codes, age_months)]
+    # 목 염좌는 '발목', '손목'과 가려야 해서 낱말 대신 생활 안내와 같은 함수로 본다
+    neck = is_neck_sprain(raw, codes)
+    return [
+        key
+        for key, entry in table["diseases"].items()
+        if _hit(entry, text, codes, age_months) or (key == "neck_sprain" and neck)
+    ]
 
 
 def disease_warning_signs(prescription: dict, age_months: int, table: dict | None = None) -> dict[str, list[dict]]:

@@ -371,3 +371,33 @@ def test_otitis_life_guide_does_not_assume_antibiotic():
     assert not any("항생제를 먹이기" in t for t in items.values())
     assert items["om.course.abx"] == "항생제를 처방받았다면 증상이 나아 보여도 받은 기간 동안 끝까지 먹여야 해요."
     assert "약을 먹이기" in items["om.course.recheck"]
+
+
+# 원문이 정밀 검사가 필요할 수 있다고만 해서 진료 필요 칸에 둔다 (12-25)
+NECK_NERVE = "마비나 저림 같은 신경 증상이 있을 때"
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [
+        ("목 염좌", None),
+        ("경추 염좌", None),
+        ("목과 발목 염좌", None),
+        (None, "S134"),
+        (None, "S13.6"),
+        (None, "S136,S934"),
+    ],
+)
+def test_neck_sprain_adds_nerve_warning(name, codes):
+    guide = _guide(name, codes)
+    assert NECK_NERVE in guide["warning_signs"]["see_doctor"]
+    assert NECK_NERVE not in guide["warning_signs"]["go_to_er"]
+    assert any(s["id"] == "KDCA_SPINE" for s in guide["sources"])
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [("발목 염좌", None), ("목감기", None), ("어깨 염좌", None), ("목 염좌 아님, 발목 염좌", None), (None, "S934")],
+)
+def test_other_diagnoses_have_no_neck_nerve_warning(name, codes):
+    assert NECK_NERVE not in _guide(name, codes)["warning_signs"]["see_doctor"]
