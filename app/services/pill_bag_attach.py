@@ -24,6 +24,7 @@ import datetime as dt
 import difflib
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -123,14 +124,31 @@ def _permit_seqs(name: str | None) -> set[str]:
     return {item.item_seq for item in default_permit_index().by_name.get(key, [])} if key else set()
 
 
+# 복합제 함량 '500/2.5mg', '500mg/2.5mg', '10/5/25'. 뒤가 부피('228mg/5ml')면 농도라 복합제로 보지 않는다
+_COMBO = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:mg|밀리그[램람])?(?:\s*/\s*\d+(?:\.\d+)?(?![\d.]|\s*(?:ml|밀리리터))\s*(?:mg|밀리그[램람])?)+",
+    re.IGNORECASE,
+)
+
+
+def _combo_numbers(name: str) -> list[float] | None:
+    """'글루코반스정500/2.5' → [500, 2.5]. 복합제 함량이 없으면 None."""
+    found = _COMBO.search(re.sub(r"(?<=\d),(?=\d{3})", "", unicodedata.normalize("NFKC", name)))  # 1,000 → 1000
+    return [float(x) for x in re.findall(r"\d+(?:\.\d+)?", found.group())] if found else None
+
+
 def _strengths_conflict(a: str, b: str) -> bool:
     """두 이름에 함량이 모두 적혀 있는데 다르면 True ('타이레놀정160mg' ↔ '타이레놀정80mg').
 
     둘 다 단위가 있으면 이름 확인·가이드와 같은 name_strength로 본다 ('타세놀8시간이알서방정650mg' ↔ '…325mg'은 다른 약).
     한쪽에 단위가 없으면 첫 숫자를 비교하되, 소수점 아래만 빠진 것은 다르다고 단정하지 않는다 (_decimal_dropped).
+    둘 다 복합제면 단위가 어디에 붙었는지와 관계없이 '/'로 나눈 숫자를 모두 비교한다 (#295 리뷰).
     """
     from app.services.guide.permit_ingredient_index import name_strength  # 색인 모듈은 처음 쓸 때 읽는다
 
+    combo_a, combo_b = _combo_numbers(a), _combo_numbers(b)
+    if combo_a and combo_b:
+        return combo_a != combo_b
     x, y = name_strength(a), name_strength(b)
     if x is not None and y is not None:
         return x != y

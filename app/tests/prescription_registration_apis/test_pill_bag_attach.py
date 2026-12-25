@@ -147,6 +147,11 @@ def test_ocr_typo_like_pairs_are_only_flagged_for_check(rx_name: str, bag_name: 
         ("타이레놀정500", "타이레놀정160mg", None),  # 단위가 없어도 숫자가 다르면 다른 약
         ("타세놀8시간이알서방정650mg", "타세놀8시간이알서방정325mg", None),  # 상표 속 '8'은 함량이 아니다
         ("글루코반스정500/2.5mg", "글루코반스정500/5mg", None),  # 복합제는 뒤 숫자까지 본다
+        ("글루코반스정500/2.5", "글루코반스정500/5mg", None),  # 한쪽에 단위가 없어도 뒤 숫자까지 본다 (#295 리뷰)
+        ("글루코반스정500/2.5", "글루코반스정500/2.5mg", MatchKind.SAME),
+        ("글루코반스정500/2.5mg", "글루코반스정500mg/2.5mg", MatchKind.SAME),  # 단위를 앞 숫자에도 붙인 표기
+        ("시험정1,000/5mg", "시험정2,000/5mg", None),  # 천 단위 쉼표
+        ("오구멘틴듀오시럽228mg/5ml", "오구멘틴듀오시럽228mg", MatchKind.SAME),  # 농도는 복합제가 아니다
     ],
 )
 def test_strength_is_compared_like_name_check(rx_name: str, bag_name: str, kind: MatchKind | None):
