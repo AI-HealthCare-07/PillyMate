@@ -39,6 +39,11 @@ def test_staff_sentences_are_not_for_guardians(code, name):  # 66
     assert _has(texts, "수건, 세면도구, 침구 등을 따로 사용")
 
 
+def test_acne_has_no_extraction_by_staff():  # #292 리뷰
+    texts = _texts(_template("L700", age_months=160))
+    assert texts and not _has(texts, "면포는 의료진이")
+
+
 def test_fallback_guide_has_no_workplace_or_cut_off_sentence():  # 164
     asthma = _texts(k.fallback_template(_template("J45")))
     assert asthma and not _has(asthma, "작업 환경")
