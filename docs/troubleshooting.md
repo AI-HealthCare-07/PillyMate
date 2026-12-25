@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 533건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 534건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -582,6 +582,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - ['없어요'·'페니실린 알레르기 없음'이라고 적은 글을 알레르기로 인식함](troubleshooting/code-review/2026-12-25_%EC%97%86%EC%96%B4%EC%9A%94_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EC%97%86%EC%9D%8C_%EC%9D%B4%EB%9D%BC%EA%B3%A0_%EC%A0%81%EC%9D%80_%EA%B8%80%EC%9D%84_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0%EB%A1%9C_%EC%9D%B8%EC%8B%9D%ED%95%A8_PR279_JR1121-oss.md)
 - [복구 문서대로 앱을 다시 띄우면 화면이 502로 안 열릴 수 있음](troubleshooting/code-review/2026-12-25_%EB%B3%B5%EA%B5%AC_%EB%AC%B8%EC%84%9C%EB%8C%80%EB%A1%9C_%EC%95%B1%EC%9D%84_%EB%8B%A4%EC%8B%9C_%EB%9D%84%EC%9A%B0%EB%A9%B4_%ED%99%94%EB%A9%B4%EC%9D%B4_502%EB%A1%9C_%EC%95%88_%EC%97%B4%EB%A6%B4_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 - [쓰던 DB를 읽을 수 있는 복원에서는 SECRET_KEY를 바꾸지 않아 예전 로그인이 다른 사람에게 이어질 수 있음](troubleshooting/code-review/2026-12-25_%EB%B3%B5%EC%9B%90_%EB%92%A4_SECRET_KEY%EB%A5%BC_%EB%B0%94%EA%BE%B8%EC%A7%80_%EC%95%8A%EC%9C%BC%EB%A9%B4_%EC%98%88%EC%A0%84_%EB%A1%9C%EA%B7%B8%EC%9D%B8%EC%9D%B4_%EB%8B%A4%EB%A5%B8_%EC%82%AC%EB%9E%8C%EC%97%90%EA%B2%8C_%EC%9D%B4%EC%96%B4%EC%A7%88_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
+- [단위를 한쪽에만 적은 복합제의 함량을 앞 숫자만 비교함](troubleshooting/code-review/2026-12-25_%EB%B3%B5%ED%95%A9%EC%A0%9C_%ED%95%A8%EB%9F%89%EC%9D%84_%EC%95%9E_%EC%88%AB%EC%9E%90%EB%A7%8C_%EB%B9%84%EA%B5%90%ED%95%A8_PR295_kangkiwi.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
