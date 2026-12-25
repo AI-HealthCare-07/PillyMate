@@ -36,7 +36,7 @@ UNKNOWN_DIAGNOSIS_WORDS = frozenset(
 )
 
 # 화면 증상 버튼 (frontend/src/data/diagnosisChoices.js와 같은 값). 병명과 따로 여러 개 고른다.
-# 질병관리청 증상 문서로 생활 안내를 붙이는 것은 '열'(발열)·'변비'뿐이다 (guide.kdca_doc_map.SYMPTOM_DOCS).
+# 질병관리청 증상 문서로 생활 안내를 붙이는 것은 '열'(발열)·'설사'·'변비'뿐이다 (guide.kdca_doc_map.SYMPTOM_DOCS).
 # 나머지는 기록·관리 포인트 순서에만 쓰고, 공식 자료가 없으니 새 생활 안내 문장을 만들지 않는다.
 SYMPTOM_CHOICES: tuple[str, ...] = ("열", "기침", "콧물·코막힘", "설사", "구토", "발진", "귀 아픔", "변비")
 
