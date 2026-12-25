@@ -175,9 +175,9 @@ def bag_with_dose(text, confidence=READ):
 @pytest.mark.parametrize(
     ("text", "amount", "unit", "as_needed"),
     [
-        ("1/2정씩 3회 5일분", 2, "정", False),
-        ("0,25정씩 3회 5일분", 25, "정", False),
-        ("0 25정씩 3회 5일분", 25, "정", False),
+        ("1/2정씩 3회 5일분", 0.5, "정", False),
+        ("0,25정씩 3회 5일분", 0.25, "정", False),
+        ("0 25정씩 3회 5일분", None, "정", False),
         ("4.mL씩 3회 5일분", 4, "mL", False),
         ("1. 2정씩 3회 5일분", 1.2, "정", False),
         ("필요시 4.mL씩 5일분", 4, "mL", True),
@@ -193,7 +193,7 @@ def test_ambiguous_bag_dose_lowers_only_the_amount_confidence(text, amount, unit
     assert medication["field_confidence"] == {
         "name": READ,
         "insurance_code": None,
-        "dose_per_time": 0.79,
+        "dose_per_time": 0.79 if amount is not None else None,
         "unit": READ,
         "daily_count": None if as_needed else READ,
         "max_daily_count": None,

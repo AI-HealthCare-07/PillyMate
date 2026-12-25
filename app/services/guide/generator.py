@@ -1551,7 +1551,7 @@ def generate(
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
         tpl = kdca_home_care_template(prescription, child["age_months"])
         if tpl is None and not has_diagnosis:
-            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·변비)만. 증상으로 병을 짐작하지 않는다
+            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·설사·변비)만. 증상으로 병을 짐작하지 않는다
             tpl = kdca_symptom_template(prescription.get("symptoms"), child["age_months"])
         if has_diagnosis:
             life_scope = "disease" if tpl else "no_data"
