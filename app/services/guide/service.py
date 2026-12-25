@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from app.services.diagnosis_code_names import diagnosis_code_names
@@ -1037,12 +1038,22 @@ _STORAGE_TEMPERATURE = re.compile(r"냉\s*장|실\s*온|상\s*온|냉\s*동|서\
 
 
 def _storage_sentence_unlike(sentence: str, printed_words: set[str]) -> bool:
-    """보관 온도를 말하는 보관 문장인데 인쇄된 보관과 같은 낱말이 하나도 없으면 True."""
-    return (
-        "보관" in sentence
-        and bool(_STORAGE_TEMPERATURE.search(sentence))
-        and not (guide_sentence_storage_words(sentence) & printed_words)
-    )
+    """보관 온도를 말하는 보관 문장인데 인쇄된 보관과 같은 낱말이 하나도 없거나, 인쇄된 '냉장'을 반대로 말하면 True."""
+    said = guide_sentence_storage_words(sentence)
+    if "냉장 금지" in said and "냉장" in printed_words:
+        return True
+    return "보관" in sentence and bool(_STORAGE_TEMPERATURE.search(sentence)) and not (said & printed_words)
+
+
+def _drop_sentences(cells: list[str], bad: Callable[[str], bool]) -> list[str]:
+    """칸마다 bad인 문장만 빼고, 같은 칸에 이어 쓴 다른 안내는 글자 그대로 남긴다. 다 빠진 칸은 없앤다."""
+    out = []
+    for cell in cells:
+        sents = tn.sentences(cell)
+        kept = [s for s in sents if not bad(s)]
+        if kept:
+            out.append(cell if len(kept) == len(sents) else " ".join(kept))
+    return out
 
 
 def drop_storage_sentences_unlike_usage(guide: dict[str, Any], medications: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1061,10 +1072,11 @@ def drop_storage_sentences_unlike_usage(guide: dict[str, Any], medications: list
         words = printed.get(card.get("medication_id"))
         if words is None:
             continue
-        keep = [s for s in card.get("how_to_give") or [] if not _storage_sentence_unlike(s, words)]
+        unlike = partial(_storage_sentence_unlike, printed_words=words)
+        keep = _drop_sentences(card.get("how_to_give") or [], unlike)
         if keep:
             card["how_to_give"] = keep
-        card["cautions"] = [c for c in card.get("cautions") or [] if not _storage_sentence_unlike(c, words)]
+        card["cautions"] = _drop_sentences(card.get("cautions") or [], unlike)
     return guide
 
 
