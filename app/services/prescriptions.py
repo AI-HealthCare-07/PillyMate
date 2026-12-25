@@ -163,11 +163,12 @@ def medication_values(m: MedicationConfirmItem) -> dict[str, Any]:
     return data
 
 
-def efficacy_of(m: Medication) -> EfficacyResponse | None:
+def efficacy_of(m: Medication, *, use_printed: bool = True) -> EfficacyResponse | None:
     """약 1개의 약효 분류. 확실하지 않으면 None (화면은 '약효 정보 확인 중').
 
     약봉투 약은 약국이 인쇄한 분류·성상·효능(ocr_value_snapshot의 pharmacy_info)을 함께 넘긴다.
     보호자가 약 이름을 바꿨으면 pharmacy_info_from_snapshot이 None이라 넘기지 않는다.
+    use_printed=False면 인쇄된 분류를 답으로 쓰지 않고 허가정보로만 찾는다 (화면 배지 낱말을 처방전과 맞추기).
     """
     bag = pharmacy_info_from_snapshot(getattr(m, "ocr_value_snapshot", None), m.name) or {}
     found = efficacy_for(
@@ -176,7 +177,7 @@ def efficacy_of(m: Medication) -> EfficacyResponse | None:
             # 보호자가 OCR이 읽은 줄과 다른 이름으로 바꿨으면 이전 약의 보험코드로 찾지 않는다 (ocr_snapshot)
             "insurance_code": insurance_code_for_lookup(m),
             "unit": str(m.unit) if m.unit else None,
-            "printed_class": bag.get("category"),
+            "printed_class": bag.get("category") if use_printed else None,
             "chart": bag.get("looks"),
             "efficacy_text": bag.get("efficacy"),
         },
