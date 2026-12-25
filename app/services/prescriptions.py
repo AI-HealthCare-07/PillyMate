@@ -32,7 +32,7 @@ from app.dtos.prescriptions import (
 )
 from app.models.children import Child
 from app.models.guides import Guide
-from app.models.medications import Medication
+from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.repositories.prescription_repository import PrescriptionRepository
 from app.services import diagnosis_input
@@ -56,6 +56,7 @@ from app.services.pill_bag_attach import (
     pill_bag_of,
 )
 from app.services.prescription_image import discard_prescription_image
+from ocr.vaginal_medicine_names import is_vaginal_medicine
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,10 @@ def medication_values(m: MedicationConfirmItem) -> dict[str, Any]:
     found = find_by_item_seq(m.item_seq) if m.item_seq else None
     data["item_seq"] = found.item_seq if found else None
     data["ingredient"] = found.ingredient if found else None
+    # 허가 자료로 질에 넣는 약이 확실하면 먹는 약으로 저장하지 않는다 ('카네스텐질정'). 화면에는 허가 자료가 없어 서버가 정한다.
+    # 반대로 보호자가 '먹는 약이 아니에요'를 고른 것은 바꾸지 않는다: 먹이라고 잘못 안내하는 쪽이 더 위험하다.
+    if is_vaginal_medicine(found.official_name if found else data["name"]):
+        data["route"], data["dosage_form"] = Route.EXTERNAL, DosageForm.ETC
     return data
 
 
@@ -292,7 +297,7 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         # 예전에 '모름'·'없음'으로 저장된 병명도 병명으로 쓰지 않는다 (질환 템플릿·문서 검색·제목)
         "diagnosis_user_input": diagnosis_input.clean_diagnosis(p.diagnosis_user_input),
         "symptom_notes": p.symptom_notes,
-        # 증상 버튼 값. 병명을 짐작하는 데 쓰지 않고, 공식 증상 문서(열·변비)와 관리 포인트 순서에만 쓴다
+        # 증상 버튼 값. 병명을 짐작하는 데 쓰지 않고, 공식 증상 문서(열·설사·변비)와 관리 포인트 순서에만 쓴다
         "symptoms": diagnosis_input.clean_symptoms(getattr(p, "symptoms", None)),
         # 아래 둘은 가이드 하단 '생성 근거'에만 쓴다 (guide.service.record_of). LLM에는 보내지 않는다.
         # 없어도 가이드는 만들어지므로 getattr로 읽는다 (칸이 없는 가짜 행을 쓰는 테스트도 그대로 돈다).

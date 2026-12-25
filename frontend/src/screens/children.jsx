@@ -15,13 +15,16 @@ import { useUnsaved } from '../state/unsaved.js';
 import { CHILD_AGE_LIMIT, fullAge, hasAllConsents, toChildCreateRequest } from '../components/child/AddChildConsent.jsx';
 import { ChildConsentPanel } from '../components/child/ChildConsentPanel.jsx';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
+import { BACKUP_RETENTION_NOTICE } from '../data/privacy.js';
+import { mayBeSeveral, mayDenyAllergy, saysNoAllergy, splitByComma } from '../data/allergyEntry.js';
 
 const ALLERGIES = ['없음', '페니실린', '세팔로스포린', '이부프로펜'];
 
 /** 저장 전 입력 확인 — 문제가 있는 칸만 메시지를 돌려줘요. */
-function validate({ name, birth, weight }) {
+function validate({ name, gender, birth, weight }) {
   const errors = {};
   if (!name.trim()) errors.name = '아이 이름을 입력해 주세요.';
+  if (!gender) errors.gender = '성별을 골라 주세요.';
   const b = parseBirth(birth);
   if (!birth.trim()) errors.birth = '생년월일을 입력하거나 달력에서 골라 주세요.';
   else if (!b) errors.birth = '없는 날짜예요. 연도·월·일을 다시 확인해 주세요.';
@@ -41,7 +44,7 @@ function validate({ name, birth, weight }) {
  */
 function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraValidate, findDuplicate, extra = null, healthLocked = false }) {
   const [name, setName] = useState(initial.name);
-  // 성별은 선택 항목 — 추가는 미선택(null), 편집은 서버에 저장된 값으로 시작해요.
+  // 성별은 필수 항목 — 추가는 고르지 않은 상태(null), 편집은 서버에 저장된 값으로 시작해요.
   const [gender, setGender] = useState(initial.gender ?? null);
   // 날짜 칸(type=date)은 2022-03-14 형식만 받아서, 저장된 2022.03.14를 바꿔 넣어요.
   const [birth, setBirth] = useState(String(initial.birth).replaceAll('.', '-'));
@@ -56,17 +59,52 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
   const [chips, setChips] = useState(() => [...ALLERGIES, ...initial.allergies.filter((a) => !ALLERGIES.includes(a))]);
   const [adding, setAdding] = useState(false);
   const [custom, setCustom] = useState('');
+  const [splitAsk, setSplitAsk] = useState(null); // 띄어 쓴 입력이 두 가지인지 묻는 중이면 { names, words }
+  const customInput = useRef(null);
+  const [denyAsk, setDenyAsk] = useState(null); // '페니실린 알레르기 없음'처럼 적어 알레르기가 있는지 묻는 중이면 { denied, rest }
+  const [nameOnly, setNameOnly] = useState(false); // '있어요'를 골라 이름만 다시 적는 중
   const closeCustom = () => {
     setAdding(false);
     setCustom('');
+    setSplitAsk(null);
+    setDenyAsk(null);
+    setNameOnly(false);
   };
   // 직접 입력한 알레르기를 칩으로 추가하고 바로 선택해요. 이미 있는 이름이면 그 칩을 선택만 해요.
-  const addCustom = () => {
-    const name = custom.trim();
-    if (!name) return;
-    if (!chips.includes(name)) setChips((prev) => [...prev, name]);
-    setAllergy((prev) => (prev.includes(name) ? prev : [...prev.filter((x) => x !== '없음'), name]));
+  const addAllergies = (names) => {
+    setChips((prev) => [...new Set([...prev, ...names])]);
+    setAllergy((prev) => [...new Set([...prev.filter((x) => x !== '없음'), ...names])]);
     closeCustom();
+  };
+  // 쉼표는 바로 나누고, 띄어쓰기만 있으면('우유 계란') 두 가지인지 물어봐요. '고양이 털'처럼 한 가지일 수도 있어서요.
+  const addNames = (names) => {
+    // '없어요'만 적었으면 '없음'으로 둬요. 이미 고른 알레르기가 있으면 지우지 않아요.
+    if (!names.length) {
+      setAllergy((prev) => (prev.length ? prev : ['없음']));
+      closeCustom();
+      return;
+    }
+    const words = names.flatMap((n) => (mayBeSeveral(n) ? n.split(/\s+/) : [n]));
+    if (words.length > names.length) setSplitAsk({ names, words });
+    else addAllergies(names);
+  };
+  // 이름과 '없음·괜찮아요'가 함께 있으면 알레르기가 있는지 먼저 물어요. 잘못 빼면 약 경고가 사라져서 알아서 빼지 않아요.
+  const addCustom = () => {
+    const entries = splitByComma(custom);
+    if (!entries.length) return;
+    const names = entries.filter((n) => !saysNoAllergy(n));
+    const denied = names.filter(mayDenyAllergy);
+    if (denied.length) setDenyAsk({ denied, rest: names.filter((n) => !mayDenyAllergy(n)) });
+    else addNames(names);
+  };
+  const answerDenied = (hasAllergy) => {
+    const { rest } = denyAsk;
+    setDenyAsk(null);
+    if (hasAllergy) {
+      setCustom(rest.join(', '));
+      setNameOnly(true);
+      customInput.current?.focus();
+    } else addNames(rest);
   };
   const toggle = (a) =>
     setAllergy((prev) => (a === '없음' ? ['없음'] : prev.includes(a) ? prev.filter((x) => x !== a) : [...prev.filter((x) => x !== '없음'), a]));
@@ -126,7 +164,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
       <Body className="gap-7 lg:gap-8">
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
         <Field label="아이 이름 (성 포함)" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 김지우" helper="처방전이나 약봉투에 적힌 이름과 동일하게 입력해 주세요." maxLength={20} error={errors.name} />
-        <GenderSelect value={gender} onChange={setGender} />
+        <GenderSelect value={gender} onChange={setGender} error={errors.gender} />
         {/* 날짜 칸(YYYY / MM / DD + 달력)이 들어가도록 생년월일 쪽을 조금 넓게. 360px보다 좁은 화면은 한 줄에 하나씩 */}
         <div className="grid grid-cols-1 items-start gap-3 min-[360px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           {/* 연·월·일을 직접 입력하거나 오른쪽 달력 아이콘으로 골라요. 값은 기존처럼 'YYYY-MM-DD'예요. */}
@@ -155,9 +193,10 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
           {adding && (
             <div className="flex gap-2">
               <input
+                ref={customInput}
                 autoFocus
                 value={custom}
-                onChange={(e) => setCustom(e.target.value)}
+                onChange={(e) => { setCustom(e.target.value); setSplitAsk(null); setDenyAsk(null); }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addCustom(); }
                   if (e.key === 'Escape') closeCustom();
@@ -175,12 +214,45 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
               </button>
             </div>
           )}
+          {adding && nameOnly && !denyAsk && !splitAsk && (
+            <p role="status" className="text-14 text-muted">알레르기가 있는 것만 이름으로 적어 주세요. 예: 계란</p>
+          )}
+          {adding && denyAsk && (
+            <div role="group" aria-label="알레르기가 있는지 확인" className="flex flex-col gap-3 rounded-lg border border-mark bg-mark-soft p-3.5">
+              <p role="status" className="text-14 font-semibold text-mark-ink">
+                ‘{denyAsk.denied.join('’, ‘')}’라고 적으셨어요. 알레르기가 있는 것이 있나요?
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => answerDenied(true)} className="min-h-11 flex-1 rounded-md border border-edge/50 bg-surface px-3 text-15 font-medium hover:border-edge/70">
+                  있어요
+                </button>
+                <button type="button" onClick={() => answerDenied(false)} className="min-h-11 flex-1 rounded-md border border-edge/50 bg-surface px-3 text-15 font-medium hover:border-edge/70">
+                  없어요
+                </button>
+              </div>
+            </div>
+          )}
+          {adding && splitAsk && (
+            <div role="group" aria-label="알레르기 나누기" className="flex flex-col gap-3 rounded-lg border border-mark bg-mark-soft p-3.5">
+              <p role="status" className="text-14 font-semibold text-mark-ink">
+                ‘{splitAsk.words.join('’, ‘')}’ {splitAsk.words.length}가지인가요?
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => addAllergies(splitAsk.words)} className="min-h-11 flex-1 rounded-md border border-edge/50 bg-surface px-3 text-15 font-medium hover:border-edge/70">
+                  나누기
+                </button>
+                <button type="button" onClick={() => addAllergies(splitAsk.names)} className="min-h-11 flex-1 rounded-md border border-edge/50 bg-surface px-3 text-15 font-medium hover:border-edge/70">
+                  {splitAsk.names.length > 1 ? '나누지 않기' : '한 가지예요'}
+                </button>
+              </div>
+            </div>
+          )}
         </fieldset>
         </>
         )}
         {saveError && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{saveError}</p>}
         {!healthLocked && (
-          <Field className="border-t border-line pt-6" label="특이사항" multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" />
+          <Field className="border-t border-line pt-6" label="특이사항" helper="프로필에만 저장되고 가이드와 챗봇에는 반영되지 않아요. 이번 증상은 처방 올리기에 적어 주세요." multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" />
         )}
         {extra}
         {onDelete && (
@@ -396,7 +468,7 @@ function DeleteChildModal({ open, name, onClose, onConfirm }) {
           <div className="flex flex-col gap-1">
             <p className="text-15 font-bold text-danger">삭제하면 복구할 수 없어요</p>
             <p className="text-14 text-ink">
-              {name}의 프로필과 복약 기록, 건강 기록, 복약 가이드가 모두 영구적으로 지워져요. 삭제한 뒤에는 다시 되살릴 수 없어요.
+              {name}의 프로필과 복약 기록, 건강 기록, 복약 가이드가 모두 영구적으로 지워져요. 삭제한 뒤에는 다시 되살릴 수 없어요. {BACKUP_RETENTION_NOTICE}
             </p>
           </div>
         </div>
