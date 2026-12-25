@@ -347,3 +347,27 @@ def test_kdca_see_doctor_pick_is_extra_not_the_warning_card(monkeypatch):
     assert 1 <= len(life.get("see_doctor", [])) <= 3
     assert life_none.get("see_doctor") == life["see_doctor"]
     assert picked["warning_signs"] == none["warning_signs"]
+
+
+def test_no_antibiotic_assumption_in_templates():
+    assert not [t for t in _template_sentences() if "항생제를 먹이기" in t]
+
+
+@pytest.mark.parametrize(
+    ("code", "disease", "item_id"),
+    [("J18", "pneumonia", "pn.abx_3d"), ("H669", "otitis", "om.abx_2to3d")],
+)
+def test_followup_sentences_do_not_assume_antibiotic(code, disease, item_id):
+    warnings = _guide(None, code)["warning_signs"]["see_doctor"]
+    sentence = _text(disease, item_id)
+    assert sentence in warnings
+    assert "약을 먹이기" in sentence
+    assert not any("항생제를 먹이기" in t for t in warnings)
+
+
+def test_otitis_life_guide_does_not_assume_antibiotic():
+    care = _guide("중이염", "H669")["home_care"]
+    items = {i["template_item_id"]: i["text"] for s in care["sections"] for i in s["items"]}
+    assert not any("항생제를 먹이기" in t for t in items.values())
+    assert items["om.course.abx"] == "항생제를 처방받았다면 증상이 나아 보여도 받은 기간 동안 끝까지 먹여야 해요."
+    assert "약을 먹이기" in items["om.course.recheck"]

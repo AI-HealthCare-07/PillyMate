@@ -36,7 +36,7 @@
         "see_doctor": [
           {
             "id": "pn.abx_3d",
-            "text": "항생제를 먹이기 시작하고 3일이 지나도 열이 떨어지지 않을 때",
+            "text": "약을 먹이기 시작하고 3일이 지나도 열이 떨어지지 않을 때",
             "source": "KDCA_PNEUMONIA",
             "needs_review": true,
             "source_check": "revised",
@@ -260,7 +260,7 @@
           },
           {
             "id": "om.abx_2to3d",
-            "text": "항생제를 먹이기 시작하고 2~3일이 지나도 열이나 귀 통증이 계속될 때",
+            "text": "약을 먹이기 시작하고 2~3일이 지나도 열이나 귀 통증이 계속될 때",
             "source": "KSO_OM_2014",
             "needs_review": true,
             "source_check": "verified",

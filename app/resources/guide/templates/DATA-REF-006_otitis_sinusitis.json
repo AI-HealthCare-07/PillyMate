@@ -24,14 +24,14 @@
         },
         {
           "id": "om.course.abx",
-          "text": "항생제는 증상이 나아 보여도 처방받은 기간 동안 끝까지 먹여야 해요.",
+          "text": "항생제를 처방받았다면 증상이 나아 보여도 받은 기간 동안 끝까지 먹여야 해요.",
           "source": "KDCA_ABX_FAQ",
           "needs_review": false,
           "source_check": "verified"
         },
         {
           "id": "om.course.recheck",
-          "text": "항생제를 먹이기 시작하고 2~3일이 지나도 열이나 귀 통증이 계속되면 다시 진료를 받으세요.",
+          "text": "약을 먹이기 시작하고 2~3일이 지나도 열이나 귀 통증이 계속되면 다시 진료를 받으세요.",
           "only_for": "otitis",
           "source": "KSO_OM_2014",
           "needs_review": false,
