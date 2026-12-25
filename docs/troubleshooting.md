@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 526건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 527건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -257,6 +257,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [질문하기 전 챗봇 화면을 위로 올려도 저절로 맨 아래로 내려감](troubleshooting/chatbot/2026-12-23_%EC%A7%88%EB%AC%B8%ED%95%98%EA%B8%B0_%EC%A0%84_%EC%B1%97%EB%B4%87_%ED%99%94%EB%A9%B4%EC%9D%84_%EC%9C%84%EB%A1%9C_%EC%98%AC%EB%A0%A4%EB%8F%84_%EC%A0%80%EC%A0%88%EB%A1%9C_%EB%A7%A8_%EC%95%84%EB%9E%98%EB%A1%9C_%EB%82%B4%EB%A0%A4%EA%B0%90_PR256_kangkiwi.md)
 - [위험 신호 말을 정규식에 하나씩 더해도 리뷰 때마다 놓치는 말이 새로 나옴](troubleshooting/chatbot/2026-12-24_%EC%9C%84%ED%97%98_%EC%8B%A0%ED%98%B8_%EB%A7%90%EC%9D%84_%EC%A0%95%EA%B7%9C%EC%8B%9D%EC%97%90_%ED%95%98%EB%82%98%EC%94%A9_%EB%8D%94%ED%95%B4%EB%8F%84_%EB%A6%AC%EB%B7%B0_%EB%95%8C%EB%A7%88%EB%8B%A4_%EB%86%93%EC%B9%98%EB%8A%94_%EB%A7%90%EC%9D%B4_%EC%83%88%EB%A1%9C_%EB%82%98%EC%98%B4_PR267_kangkiwi.md)
 - [시우 처방을 보고 있는데 "하윤이 처방 맞아?"라고 물으면 맞다고 하고, 둘째·형을 물어도 이 아이 처방으로 답함](troubleshooting/chatbot/2026-12-24_%EC%8B%9C%EC%9A%B0_%EC%B2%98%EB%B0%A9%EC%9D%84_%EB%B3%B4%EA%B3%A0_%EC%9E%88%EB%8A%94%EB%8D%B0_%ED%95%98%EC%9C%A4%EC%9D%B4_%EC%B2%98%EB%B0%A9_%EB%A7%9E%EC%95%84_%EB%9D%BC%EA%B3%A0_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EB%A7%9E%EB%8B%A4%EA%B3%A0_%ED%95%98%EA%B3%A0_%EB%91%98%EC%A7%B8_%ED%98%95_PR267_kangkiwi.md)
+- ['이대로 눈을 안 떴으면 좋겠대요'를 챗봇이 아이가 깨지 않는 응급으로 알아들어 109 안내가 빠짐](troubleshooting/chatbot/2026-12-25_%EC%9D%B4%EB%8C%80%EB%A1%9C_%EB%88%88%EC%9D%84_%EC%95%88_%EB%96%B4%EC%9C%BC%EB%A9%B4_%EC%A2%8B%EA%B2%A0%EB%8C%80%EC%9A%94%EB%A5%BC_%EC%B1%97%EB%B4%87%EC%9D%B4_%EA%B9%A8%EC%A7%80_%EC%95%8A%EB%8A%94_%EC%9D%91%EA%B8%89%EC%9C%BC%EB%A1%9C_%EC%95%8C%EC%95%84%EB%93%A4%EC%96%B4_109_%EC%95%88%EB%82%B4%EA%B0%80_%EB%B9%A0%EC%A7%90_PR296_kangkiwi.md)
 
 ## 7. 화면·데이터 흐름
 
