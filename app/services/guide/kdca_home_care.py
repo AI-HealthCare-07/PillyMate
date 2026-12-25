@@ -82,6 +82,18 @@ DROP_WORDS = (
     # 보호자가 읽기 어려운 전문 용어 (원문을 고칠 수 없으니 문장째 뺀다)
     "마이봄샘", "육아종", "배농", "화농", "안검염", "탈민감", "기후요법", "기저 질환",
 )  # fmt: skip
+# 가이드 후보에서만 더 빼는 말 (챗봇 rag에는 걸지 않는다). DROP_WORDS가 못 잡는 약 이름·의료진이 하는 처치·일터 이야기다.
+# 보호자가 집에서 할 일이 아니어서, LLM이 고르면 생활 안내로 그대로 나갔다 (구내염 '클로나제팜 1 mg을 하루에 세 번씩 …',
+# 유행각결막염 '거짓막 … 제거하는 것이 좋습니다'·'병원 내에서 환자 사이에 빠르게 전염 …').
+# '거즈'(상처를 눌러 지혈)·'호르몬 보충'·'질병조절제'(중단하지 말고 꾸준히)는 보호자가 알아야 할 말이 섞여 있어 넣지 않는다
+NOT_GUARDIAN_WORDS = (
+    "니스타틴", "클로트리마졸", "질락틴", "콜킨", "클로나제팜", "항진균", "면역글로불린", "대체치료", "수축제",
+    "방사선", "거짓막", "스펀지", "산성 용액", "병원 내에서", "작업 환경",
+    "적절한 기구",  # 여드름 '일부 면포는 의료진이 적절한 기구를 이용하여 제거' (#292 리뷰)
+)  # fmt: skip
+# 약 용량과 횟수를 함께 말하는 문장 ('… 1 mg을 하루에 세 번씩'). 이름이 위에 없는 약도 여기서 걸린다.
+# 카페인 '하루 최대 … 2.5 mg으로'처럼 횟수가 없는 섭취 상한은 남긴다
+DOSE_SENTENCE = re.compile(r"\d ?(?:mg|g|mL|밀리그램|그램)(?:을|를|씩)? ?(?:하루|1일)(?:에)? ?(?:\d|한|두|세|네)")
 INFANT_WORDS = ("신생아", "영아", "수유", "모유", "분유", "기저귀", "젖병")  # 만 2세가 넘으면 뺀다
 TEEN_WORDS = ("콘택트렌즈", "렌즈")  # 만 13세 아래면 뺀다
 SCHOOL_AGE_WORDS = ("학동기",)  # 만 6세 아래면 뺀다 ('학동기 아이는 발열이나 기침이 심한 경우에 진료를…')
@@ -149,6 +161,9 @@ RESERVED = ("see_doctor", "observe")
 # '호흡곤란이 있다면 즉시 병원을 방문하여 …'가 빠졌다 (생활 안내 품질 실험 ⑧S). view.curate도 같은 규칙을 쓴다
 PROGNOSIS = re.compile(r"대부분 .{0,20}(호전|좋아지|회복)|일 후 회복|주원인|퍼센트|%")
 SEE_DOCTOR_DO = re.compile(r"받아야|방문해야|받고|받으세요|가야|받도록")
+# 집에서 돌보기 문장이 MAX_PER_DOC을 다 채워 위생 문장이 하나도 못 들어가면 첫 위생 문장 하나는 더 넣는다
+# (천식 '집안을 자주 청소하고 집먼지진드기에 과민한 사람은 … 않도록 합니다'). 할 일을 말하는 문장만 본다
+ENVIRONMENT_DO = re.compile(r"(?:도록|야) 합니다\.$")
 ENVIRONMENT_MAX = 4  # 위생 문장은 문서마다 비슷한 말이 되풀이된다 (폐렴 문서: 사람 많은 곳·마스크·손 씻기가 일곱 번)
 RESERVED_MAX = 3  # 보장 자리는 문서당 3개까지 (발열 문서의 진료 경로 절이 옷차림·수분·휴식 문장을 모두 밀어냈다). 요약문 문장은 보장하지 않는다
 # 원문의 다른 절·단계를 가리키는 문장 ('앞서 \'자가 진단\' 항목의 1단계 신호'): 그 절을 가이드에 싣지 않아 뜻이 끊긴다
@@ -183,11 +198,9 @@ def category_of(sentence: str, section_key: str) -> str:
 
 # 기본 가이드(LLM 실패)는 문장을 고를 LLM이 없어 후보를 앞에서부터 쓴다. 후보는 문장 단위로 검수하지 않았으므로
 # 약·병원 처치 말이 든 문장과, 한 문장만 떼면 잘못 읽히는 문장을 한 번 더 뺀다. LLM 후보와 챗봇에는 걸지 않는다
-# (DROP_WORDS와 다른 점).
+# (DROP_WORDS·NOT_GUARDIAN_WORDS와 다른 점).
 FALLBACK_DROP_WORDS = (
-    "니스타틴", "클로트리마졸", "질락틴", "콜킨", "클로나제팜", "항진균", "면역글로불린", "호르몬", "수축제", "질병조절제",
-    "방사선", "산소 공급", "인공호흡", "중환자실", "환기관", "거짓막", "거즈", "스펀지", "산성 용액", "바르는 약",
-    "먹는 약",
+    "호르몬", "질병조절제", "산소 공급", "인공호흡", "중환자실", "환기관", "거즈", "바르는 약", "먹는 약",
     # 원문이 근거가 불확실하다고 적은 방법 (크루프의 찬 공기, 폐렴의 가래 두드리기)
     "차가운 공기", "논란이 있으나",
     "3세를 넘지",  # 언어치료를 3세 전에 시작하라는 말인데, 더 큰 아이 보호자에게는 '이미 늦었다'로 읽힌다
@@ -236,6 +249,13 @@ def sentences(text: str) -> list[str]:
         line = re.sub(r"^\s*(?:[•·\-*]|\d+[.)])\s*", "", line).strip()
         out += [s.strip() for s in re.split(r"(?<=[다요]\.)\s+", line) if s.strip()]
     return out
+
+
+def continued_lines(text: str) -> set[str]:
+    """앞줄이 쉼표로 끝난 목록 줄의 첫 문장. 앞줄부터 이어진 한 문장의 뒷부분이라 혼자 떼어 놓으면 뜻이 끊긴다
+    (수족구병 '탈수가 심해지면 / - 소변량과 횟수가 …줄고, / … / - 피부를 잡아당겼다 놓았을 때 … 증상이 나타납니다.')."""
+    lines = [x.strip() for x in text.split("\n") if x.strip()]
+    return {s[0] for prev, line in zip(lines, lines[1:], strict=False) if prev.endswith(",") and (s := sentences(line))}
 
 
 def unsuitable_for_child(sentence: str, age_months: int | None, doc: KdcaDoc | None = None) -> bool:
@@ -327,10 +347,28 @@ def doc_items(
     env = [x for x in out if x[0] == "environment"]
     out = [x for x in out if x[0] != "environment" or x in env[:ENVIRONMENT_MAX]]
     ordered = sorted(out, key=lambda x: SECTION_ORDER.index(x[0]))
+    picked = {id(x) for x in _within_limit(ordered)}
+    tails = set().union(*(continued_lines(sec["text"]) for sec in raw.get("sections", [])))
+    # 상한으로 고른 뒤에 뺀다: 먼저 빼면 빈 자리에 지금까지 상한에 밀려 있던 문장(구내염 '천연 알로에나 꿀이 사용되기도')이 새로 올라온다
+    # 진료·관찰 칸은 빼지 않는다 (안전 정보)
+    return [
+        x[:3]
+        for x in ordered
+        if id(x) in picked and (x[0] in RESERVED or (x[2]["text"] not in tails and _for_guardian(x[2]["text"])))
+    ]
+
+
+def _within_limit(ordered: list[tuple]) -> list[tuple]:
+    """문서당 상한(MAX_PER_DOC)까지 고른다. 진료·관찰 칸 자리를 먼저 두고, 환경 관리 문장이 하나도 없으면 하나를 더한다."""
     reserved = [x for x in ordered if x[0] in RESERVED and x[3] != "summary"][:RESERVED_MAX]
     rest = [x for x in ordered if x not in reserved][: MAX_PER_DOC - len(reserved)]
-    picked = {id(x) for x in reserved + rest}
-    return [x[:3] for x in ordered if id(x) in picked]
+    if not any(x[0] == "environment" for x in rest):
+        rest += [x for x in ordered if x[0] == "environment" and ENVIRONMENT_DO.search(x[2]["text"])][:1]
+    return reserved + rest
+
+
+def _for_guardian(sentence: str) -> bool:
+    return not any(w in sentence for w in NOT_GUARDIAN_WORDS) and not DOSE_SENTENCE.search(sentence)
 
 
 def _near_same(a: str, b: str) -> bool:
