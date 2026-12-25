@@ -19,13 +19,21 @@ USAGE_STORAGE_WORDS = ("냉장보관 금지", "냉장 금지", "냉장보관", "
 _USAGE_STORAGE = re.compile("|".join(_spaced(w) for w in USAGE_STORAGE_WORDS))
 # 보관 문장 속 낱말: 냉장·냉장 금지·실온·냉동·차광. 비슷한 말(상온·빛을 피해·서늘한 곳)은 같은 낱말로 보지 않는다.
 # '냉장 금지'를 읽는 규칙은 둘이다. 확실하지 않을 때 안전한 쪽이 서로 반대라 하나로 둘 수 없다 (Task 3 재리뷰, 2026-12-08).
-_NO_FRIDGE_BODY = _spaced("냉장") + r"\s*(?:보\s*관\s*)?"
+# '냉장(보관)하지 마세요'뿐 아니라 '냉장고에 넣지 마세요'·'냉장보관을 하지 마세요'처럼 조사나 동사가 낀 꼴도 같은 말로 읽는다.
+# 냉장과 동사 사이에는 조사만 둔다: '냉장고 문 쪽에 두지 마세요'·'냉장보관하고 얼리지 마세요'는 냉장 금지가 아니다.
+_FRIDGE = r"냉\s*장\s*(?:고|실)?"
+_PUT = r"(?:보\s*관\s*(?:을|은)?\s*하|저\s*장\s*하|넣|두|놓|하)"
+_NO_FRIDGE_BODY = _FRIDGE + r"\s*(?:에|에는|에서|에서는)?\s*(?:보\s*관\s*(?:을|은|는)?\s*)?"
 # 약봉투 카드용 (좁게): 확실하지 않으면 붙이지 않는다. 금지·하지 말·하지 마·하지 않도록만 금지로 본다.
 #   '냉장보관하지 않아도 됩니다'(허락)·'냉장보관하지 않으면 효과가 떨어집니다'(냉장하라는 뜻)는 '냉장'으로 남는다.
-_NO_FRIDGE_CLEAR = re.compile(_NO_FRIDGE_BODY + r"(?:금\s*지|하\s*지\s*(?:말|마|않\s*도\s*록))")
+_NO_FRIDGE_CLEAR = re.compile(_NO_FRIDGE_BODY + rf"(?:금\s*지|{_PUT}\s*지\s*(?:는\s*)?(?:말|마|않\s*도\s*록))")
 # 가이드 문장 검사용 (넓게): 확실하지 않으면 뺀다. '하지 않'도 금지 쪽으로 읽는다 (HEAD 규칙 + '하지 마').
 #   그래야 용법에 '냉장보관'이 인쇄된 약에서 '냉장 보관하지 않아도 돼요'가 인쇄된 '냉장'과 같다고 남지 않는다.
-_NO_FRIDGE_LOOSE = re.compile(_NO_FRIDGE_BODY + r"(?:금\s*지|하\s*지\s*(?:말|않|마))")
+#   '냉장 보관은 필요 없어요'·'냉장고에 넣을 필요는 없어요'도 인쇄된 '냉장보관'과 반대라 같은 쪽으로 읽는다.
+_NO_FRIDGE_LOOSE = re.compile(
+    _NO_FRIDGE_BODY
+    + rf"(?:금\s*지|{_PUT}\s*지\s*(?:는\s*)?(?:말|않|마)|(?:(?:하|할|넣을|둘|놓을)\s*)?필\s*요\s*(?:가|는|도)?\s*없)"
+)
 _STORAGE_WORD = {w: re.compile(_spaced(w)) for w in ("냉장", "실온", "냉동", "차광")}
 
 
@@ -47,6 +55,9 @@ def storage_printed_in_usage(usage: str | None) -> str | None:
             elif _NO_FRIDGE_LOOSE.match(text, match.start()):
                 continue
         found.append(word)
+    # '냉장고에 넣지 마세요'처럼 위 낱말 없이 말한 확실한 금지도 '냉장 금지'로 꺼낸다 (보관 카드가 비어 알려 주지 못했다)
+    if _NO_FRIDGE_CLEAR.search(text) and not any(_NO_FRIDGE_CLEAR.search(w) for w in found):
+        found.append("냉장 금지")
     return ", ".join(found) if found else None
 
 
