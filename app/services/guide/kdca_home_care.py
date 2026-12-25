@@ -485,7 +485,11 @@ def without_limb_care(doc: KdcaDoc, diagnosis: str | None, codes: list[str]) -> 
 
 
 def docs_by_name(
-    diagnosis: str | None, age_years: int | None, allergy_hint: bool, prefetched: dict[str, dict]
+    diagnosis: str | None,
+    age_years: int | None,
+    allergy_hint: bool,
+    prefetched: dict[str, dict],
+    age_months: int | None = None,
 ) -> list[KdcaDoc]:
     """질병분류기호가 없는 처방: 보호자가 적은 병명 → 쓸 문서 (적은 순서).
 
@@ -504,7 +508,7 @@ def docs_by_name(
         name = fragment.replace(" ", "")
         if name in easy:
             at = len("|".join(parts))
-            docs = docs_for(easy[name], age_years, allergy_hint)
+            docs = docs_for(easy[name], age_years, allergy_hint, age_months=age_months)
             code_hits.append((at, docs))
             fever_disease = fever_disease or _fever_disease(easy[name], docs)
             continue
@@ -514,7 +518,9 @@ def docs_by_name(
     text_hits = [(_name_position(sn, search, prefetched), sn) for sn in found]
     by_sn: dict[int, KdcaDoc] = {}
     for _, hit in sorted([*code_hits, *text_hits], key=lambda x: x[0]):
-        docs = hit if isinstance(hit, list) else docs_for_sns([hit], age_years, allergy_hint, text="|".join(fragments))
+        docs = hit if isinstance(hit, list) else docs_for_sns(
+            [hit], age_years, allergy_hint, text="|".join(fragments), age_months=age_months
+        )
         for doc in docs:
             # 허리와 발목을 함께 적으면 처음 나온 문서 자리에 팔다리 문장도 담은 넓은 줄을 둔다.
             prev = by_sn.get(doc.sn)
@@ -537,9 +543,9 @@ def kdca_home_care_template(
     allergy_hint = allergy_hint_from(diagnosis)
     prefetched = load_prefetched() if prefetched is None else prefetched
     docs = (
-        docs_for(codes, age_months // 12, allergy_hint)
+        docs_for(codes, age_months // 12, allergy_hint, age_months=age_months)
         if codes
-        else docs_by_name(diagnosis, age_months // 12, allergy_hint, prefetched)
+        else docs_by_name(diagnosis, age_months // 12, allergy_hint, prefetched, age_months=age_months)
     )
     excluded = excluded_doc_sns(diagnosis, codes)
     return _template_from_docs(
@@ -560,7 +566,7 @@ def kdca_symptom_template(
     if not sns:
         return None
     prefetched = load_prefetched() if prefetched is None else prefetched
-    docs = docs_for_sns(list(dict.fromkeys(sns)), age_months // 12)
+    docs = docs_for_sns(list(dict.fromkeys(sns)), age_months // 12, age_months=age_months)
     return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS)
 
 

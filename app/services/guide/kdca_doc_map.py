@@ -65,13 +65,19 @@ def _entry_for(code: str, table: dict[str, dict], blocked: frozenset[str]) -> di
     return table[key] if key else None
 
 
-def _when_ok(when: dict | None, age_years: int | None, allergy_hint: bool) -> bool:
+def _when_ok(
+    when: dict | None, age_years: int | None, allergy_hint: bool, age_months: int | None = None
+) -> bool:
     if not when:
         return True
     if "max_age_years" in when and (age_years is None or age_years > when["max_age_years"]):
         return False
     if "min_age_years" in when and (age_years is None or age_years < when["min_age_years"]):
         return False
+    if "min_age_months" in when:
+        months = age_months if age_months is not None else (age_years * 12 if age_years is not None else None)
+        if months is None or months < when["min_age_months"]:
+            return False
     return not ("allergy_hint" in when and bool(when["allergy_hint"]) != allergy_hint)
 
 
@@ -81,6 +87,7 @@ def docs_for(
     allergy_hint: bool = False,
     table: dict[str, dict] | None = None,
     blocked: frozenset[str] | None = None,
+    age_months: int | None = None,
 ) -> list[KdcaDoc]:
     """처방 질병분류기호들 → 쓸 문서 (코드 순서대로, 같은 문서는 한 번만). 나이를 모르면 나이 조건 문서는 쓰지 않는다.
 
@@ -95,7 +102,7 @@ def docs_for(
         if not entry or entry["match"] == "none":
             continue
         for doc in entry["docs"]:
-            if _when_ok(doc.get("when"), age_years, allergy_hint) and all(d.sn != doc["sn"] for d in out):
+            if _when_ok(doc.get("when"), age_years, allergy_hint, age_months) and all(d.sn != doc["sn"] for d in out):
                 out.append(_kdca_doc(entry, doc["sn"]))
     return out
 
@@ -274,6 +281,7 @@ def docs_for_sns(
     allergy_hint: bool = False,
     table: dict[str, dict] | None = None,
     text: str = "",
+    age_months: int | None = None,
 ) -> list[KdcaDoc]:
     """병명 글자로 찾은 문서 번호 → 쓸 문서 (주어진 순서, 같은 문서는 한 번만).
 
@@ -285,7 +293,7 @@ def docs_for_sns(
     out: list[KdcaDoc] = []
     for sn in sns:
         rows = [d for e in table.values() for d in e["docs"] if d["sn"] == sn]
-        if not rows or any(not _when_ok(d.get("when"), age_years, allergy_hint) for d in rows):
+        if not rows or any(not _when_ok(d.get("when"), age_years, allergy_hint, age_months) for d in rows):
             continue
         doc = doc_for_sn(sn, table, text=text)
         if doc and all(d.sn != sn for d in out):

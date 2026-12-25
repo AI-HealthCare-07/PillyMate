@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from app.services.chat import rag
 from app.services.diagnosis_code_names import inherit_blocked, load_no_inherit_codes
 from app.services.guide.kdca_doc_map import (
     MAP_PATH,
@@ -14,6 +15,7 @@ from app.services.guide.kdca_doc_map import (
     load_map,
     reviewed_none,
 )
+from app.services.guide.kdca_home_care import kdca_home_care_template
 
 
 def sns(codes, age=9, allergy=False):
@@ -249,3 +251,38 @@ def test_docs_for_sns_needs_every_row_to_pass_when():
 
 def test_docs_for_sns_skips_unlinked_documents_and_keeps_order():
     assert [d.sn for d in docs_for_sns([9, 2, 1, 2], 3, table=NAME_TABLE)] == [2, 1]
+
+
+@pytest.mark.parametrize(("months", "show"), [(0, False), (3, False), (5, False), (6, True), (8, True)])
+@pytest.mark.parametrize(
+    ("codes", "name"),
+    [
+        (["B00"], None),
+        (["B002"], None),
+        ([], "헤르페스감염증"),
+        ([], "헤르페스감염증(단순포진)"),
+        (["B00"], "헤르페스감염증"),
+    ],
+)
+def test_herpes_doc_needs_six_months(codes, name, months, show):
+    rx = {"diagnosis_extracted": ",".join(codes), "diagnosis_user_input": name}
+    tpl = kdca_home_care_template(rx, months) or {}
+    passages = rag.kdca_passages(codes, months, False, name)
+    assert ("KDCA-5286" in tpl.get("sources", {}), any(p.id.startswith("K5286-") for p in passages)) == (show, show)
+
+
+@pytest.mark.parametrize(("years", "show"), [(None, False), (0, False), (1, True)])
+def test_herpes_doc_with_years_only(years, show):
+    assert (5286 in sns(["B00"], years)) is show
+    assert bool(docs_for_sns([5286], years)) is show
+
+
+@pytest.mark.parametrize(("months", "show"), [(0, False), (3, False), (6, True), (8, True)])
+@pytest.mark.parametrize("code", ["B00", "B002"])
+def test_herpes_doc_uses_months_before_years(code, months, show):
+    assert bool(docs_for([code], 1, age_months=months)) is show
+    assert bool(docs_for_sns([5286], 1, age_months=months)) is show
+
+
+def test_herpes_chat_without_age_has_no_doc():
+    assert not rag.kdca_passages(["B00"], None, False, "헤르페스감염증")

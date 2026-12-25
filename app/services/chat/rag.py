@@ -188,7 +188,7 @@ def kdca_passages(
     prefetched = load_prefetched()
     age_years = age_months // 12 if age_months is not None else None
     docs: list[tuple[int, KdcaDoc | None]] = (
-        [(doc.sn, doc) for doc in docs_for(codes, age_years, allergy_hint)] if codes else []
+        [(doc.sn, doc) for doc in docs_for(codes, age_years, allergy_hint, age_months=age_months)] if codes else []
     )
     # 쉬운 병명 상속을 막은 코드(J051 급성 후두개염 등)나 연결표에서 none으로 정한 코드(S930 발목 탈구 등)가 있으면
     # 그 병 이름으로 문서를 다시 찾지 않는다. 같은 처방에 연결표에 줄이 없는 코드(J13 등)가 있으면 그 병은 병명 글자로
@@ -200,7 +200,9 @@ def kdca_passages(
     if not docs and (not quiet or any(unlinked(c) for c in codes)):
         skip = name_docs_owned_by(quiet, prefetched)
         docs = [
-            (doc.sn, doc) for doc in docs_by_name(diagnosis, age_years, allergy_hint, prefetched) if doc.sn not in skip
+            (doc.sn, doc)
+            for doc in docs_by_name(diagnosis, age_years, allergy_hint, prefetched, age_months=age_months)
+            if doc.sn not in skip
         ]
     out: list[Passage] = []
     excluded = excluded_doc_sns(diagnosis, codes)
