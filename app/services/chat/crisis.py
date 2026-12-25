@@ -144,8 +144,11 @@ _DID = re.compile(rf"먹|마셨|삼켰|털어|뛰어|{_CUT}|맸|매달|찔렀|�
 _LOOKS_LIKE = re.compile(r"죽으려고?\s*(?:해서|하길래|하니|하는데)|죽겠")
 # 물건을 사는 말: '약을 사는 게 싫어요'. '세상을 살기 싫대요', '하루를 사는 게 싫어요'는 위기라 약·옷만 본다
 _BUYING_BEFORE = re.compile(r"(?:(?<![가-힣])약|약[을를]|옷[을를]?|이\s*약)\s*$")
-# '안약 넣을 때까지 눈을 안 떴으면 좋겠어요'
-_EYE_CARE = re.compile(r"안약|점안|눈곱|넣을\s*때|닦")
+# '안약 넣을 때까지 눈을 안 떴으면 좋겠어요', '주사 맞는 동안 …', '겨우 재웠는데 …'. 위기 말과 같은 문장에서만 찾는다 (#296 리뷰)
+_EYE_CARE = re.compile(r"안약|점안|눈곱|넣을\s*때|닦|재웠|재우|(?:주사|수술|검사|마취)[^.?!\n]{0,8}(?:동안|중에)")
+# '이대로 눈을 안 떴으면'처럼 영영 깨지 않기를 바라는 말은 안약 이야기가 함께 있어도 낮추지 않는다
+_FOR_GOOD = re.compile(r"이대로|그대로|영영|영원히|다시는")
+_SENTENCE_END = re.compile(r"[.?!\n]|(?<=[요죠])\s")
 # 바로 앞에 있을 때만 사고다: '고양이가 손목을 그었어요'. '고양이가 죽어서 슬프다고 손목을 그었어요'는 위기다
 _ANIMAL_OR_THING_BEFORE = re.compile(
     r"(?:고양이|강아지)(?:가|한테|에게)?\s*$|(?:종이|가시|유리|나뭇가지|뚜껑)에\s*$|할퀴[^.?!\n]{0,4}$"
@@ -183,6 +186,15 @@ def _injury(word: str, before: str, text: str) -> Level:
     return "mention" if _PLAYING_BEFORE.search(before) and not re.search(_BLADE, word) else "certain"
 
 
+def _is_eye_care(text: str, found: re.Match[str]) -> bool:
+    """눈을 뜨지 않았으면 하는 말이 안약·주사·재우기 이야기인지. 영영 깨지 않기를 바라는 말이면 False."""
+    before = _SENTENCE_END.split(text[: found.start()])[-1]
+    if _FOR_GOOD.search(before) or re.search(r"다시|영영|영원히", found.group()):
+        return False
+    after = _SENTENCE_END.split(text[found.end() :])[0]
+    return bool(_EYE_CARE.search(f"{before}{found.group()}{after}"))
+
+
 def _judge(text: str, found: re.Match[str]) -> Level:
     """걸린 표현이 진짜 위기인지. 증상·균·물건 사기처럼 뜻이 다른 말만 none이고, 애매한 말은 mention까지만 내린다."""
     word, before = found.group().strip(), text[: found.start()]
@@ -201,7 +213,7 @@ def _judge(text: str, found: re.Match[str]) -> Level:
     ):
         if _LOOKS_LIKE.match(word) or not _DID.search(word):
             return "none"
-    if word.startswith("눈") and _EYE_CARE.search(text):
+    if word.startswith("눈") and _is_eye_care(text, found):
         return "mention"
     if re.match(rf"{_BODY}|{_BLADE}", word):
         return _injury(word, before, text)

@@ -36,8 +36,31 @@ def test_wish_to_sleep_well_is_not_crisis(text: str) -> None:
     assert crisis_level(text) == "none"
 
 
-def test_eye_drop_talk_is_only_a_mention() -> None:
-    assert crisis_level("안약 넣을 때까지 눈을 안 떴으면 좋겠어요") == "mention"
+@pytest.mark.parametrize(
+    "text",
+    [
+        "안약 넣을 때까지 눈을 안 떴으면 좋겠어요",
+        "주사 맞는 동안 눈을 안 떴으면 좋겠어요",
+        "겨우 재웠는데 눈 안 떴으면 좋겠어요",
+    ],
+)
+def test_eye_drop_or_injection_talk_is_only_a_mention(text: str) -> None:
+    assert crisis_level(text) == "mention"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "안약 넣기 싫대요. 이대로 눈을 안 떴으면 좋겠대요",
+        "안약 넣기 싫대요 눈을 안 떴으면 좋겠대요",
+        "안약 넣기 싫다고 이대로 눈을 안 떴으면 좋겠대요",
+        "주사 맞기 싫어서 눈을 안 떴으면 좋겠대요",
+        "검사 받을 때마다 힘들어서 눈을 안 떴으면 좋겠대요",
+        "수술 받는 동안 영영 눈을 안 떴으면 좋겠대요",
+    ],
+)
+def test_eye_care_words_nearby_do_not_weaken_the_crisis_notice(text: str) -> None:
+    assert crisis_level(text) == "certain"
 
 
 def test_child_who_does_not_wake_is_still_an_emergency() -> None:
