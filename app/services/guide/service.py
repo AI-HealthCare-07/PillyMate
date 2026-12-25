@@ -351,6 +351,13 @@ def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
         hit_at: int | None = None
         for whole, frags in pieces:
             skip = any(w and w in whole for w in excluded)
+            if (
+                group == "dermatitis"
+                and "기저귀" in whole
+                and "지루" not in whole
+                and any("아토피" in f for f in frags)
+            ):
+                skip = False
             for frag in frags:
                 hits = [frag.find(w) for w in words if w and w in frag]
                 if hits and not skip and hit_at is None:
@@ -450,6 +457,13 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     diagnosis = prescription.get("diagnosis_user_input")
     if is_epiglottitis(diagnosis, codes):
         said_no.add("cold_bronchitis")
+    # 처방 기호가 기저귀 피부염(L22)뿐이면 병명에 '피부염'만 적어도 피부염 템플릿(아토피 수칙)을 쓰지 않는다
+    if (
+        any(c.startswith("L22") for c in codes)
+        and not any(c.startswith(("L20", "L23", "L24", "L25", "L30", "L50")) for c in codes)
+        and not any(w in f for f in affirmed_fragments(diagnosis) for w in ("아토피", "접촉", "두드러기"))
+    ):
+        said_no.add("dermatitis")
     said_yes = [g for g in said_yes if g not in said_no]
     by_words = [g for g in disease_groups_of(diagnosis) if g not in said_no]
     picked: list[tuple[str, str]] = [(g, "보호자 답") for g in said_yes]

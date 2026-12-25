@@ -40,7 +40,7 @@
         {
           "id": "sinus.course.chronic",
           "text": "부비동염은 코막힘·콧물 같은 증상이 12주 넘게 이어지면 만성으로 봐요. 만성은 약으로 조절하면서 정기적으로 진료를 받아 확인해요.",
-          "only_for": "sinusitis",
+          "only_for": "sinusitis_chronic",
           "source": "KDCA_SINUS",
           "needs_review": false,
           "source_check": "verified"
@@ -56,7 +56,7 @@
         {
           "id": "sinus.saline",
           "text": "생리식염수 코 세척은 만성 부비동염 치료에 권장돼요. 방법은 진료받은 곳에서 안내받고, 세척 뒤에 코를 세게 풀지 않게 해 주세요.",
-          "only_for": "sinusitis",
+          "only_for": "sinusitis_chronic",
           "source": "KDCA_SINUS",
           "needs_review": false,
           "source_check": "verified"

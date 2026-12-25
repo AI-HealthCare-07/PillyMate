@@ -65,9 +65,7 @@ def _entry_for(code: str, table: dict[str, dict], blocked: frozenset[str]) -> di
     return table[key] if key else None
 
 
-def _when_ok(
-    when: dict | None, age_years: int | None, allergy_hint: bool, age_months: int | None = None
-) -> bool:
+def _when_ok(when: dict | None, age_years: int | None, allergy_hint: bool, age_months: int | None = None) -> bool:
     if not when:
         return True
     if "max_age_years" in when and (age_years is None or age_years > when["max_age_years"]):

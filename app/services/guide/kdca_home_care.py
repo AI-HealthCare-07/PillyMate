@@ -518,8 +518,10 @@ def docs_by_name(
     text_hits = [(_name_position(sn, search, prefetched), sn) for sn in found]
     by_sn: dict[int, KdcaDoc] = {}
     for _, hit in sorted([*code_hits, *text_hits], key=lambda x: x[0]):
-        docs = hit if isinstance(hit, list) else docs_for_sns(
-            [hit], age_years, allergy_hint, text="|".join(fragments), age_months=age_months
+        docs = (
+            hit
+            if isinstance(hit, list)
+            else docs_for_sns([hit], age_years, allergy_hint, text="|".join(fragments), age_months=age_months)
         )
         for doc in docs:
             # 허리와 발목을 함께 적으면 처음 나온 문서 자리에 팔다리 문장도 담은 넓은 줄을 둔다.
