@@ -163,11 +163,12 @@ def medication_values(m: MedicationConfirmItem) -> dict[str, Any]:
     return data
 
 
-def efficacy_of(m: Medication) -> EfficacyResponse | None:
+def efficacy_of(m: Medication, *, use_printed: bool = True) -> EfficacyResponse | None:
     """약 1개의 약효 분류. 확실하지 않으면 None (화면은 '약효 정보 확인 중').
 
     약봉투 약은 약국이 인쇄한 분류·성상·효능(ocr_value_snapshot의 pharmacy_info)을 함께 넘긴다.
     보호자가 약 이름을 바꿨으면 pharmacy_info_from_snapshot이 None이라 넘기지 않는다.
+    use_printed=False면 인쇄된 분류를 답으로 쓰지 않고 허가정보로만 찾는다 (화면 배지 낱말을 처방전과 맞추기).
     """
     bag = pharmacy_info_from_snapshot(getattr(m, "ocr_value_snapshot", None), m.name) or {}
     found = efficacy_for(
@@ -176,7 +177,7 @@ def efficacy_of(m: Medication) -> EfficacyResponse | None:
             # 보호자가 OCR이 읽은 줄과 다른 이름으로 바꿨으면 이전 약의 보험코드로 찾지 않는다 (ocr_snapshot)
             "insurance_code": insurance_code_for_lookup(m),
             "unit": str(m.unit) if m.unit else None,
-            "printed_class": bag.get("category"),
+            "printed_class": bag.get("category") if use_printed else None,
             "chart": bag.get("looks"),
             "efficacy_text": bag.get("efficacy"),
         },
@@ -296,7 +297,7 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         # 예전에 '모름'·'없음'으로 저장된 병명도 병명으로 쓰지 않는다 (질환 템플릿·문서 검색·제목)
         "diagnosis_user_input": diagnosis_input.clean_diagnosis(p.diagnosis_user_input),
         "symptom_notes": p.symptom_notes,
-        # 증상 버튼 값. 병명을 짐작하는 데 쓰지 않고, 공식 증상 문서(열·변비)와 관리 포인트 순서에만 쓴다
+        # 증상 버튼 값. 병명을 짐작하는 데 쓰지 않고, 공식 증상 문서(열·설사·변비)와 관리 포인트 순서에만 쓴다
         "symptoms": diagnosis_input.clean_symptoms(getattr(p, "symptoms", None)),
         # 아래 둘은 가이드 하단 '생성 근거'에만 쓴다 (guide.service.record_of). LLM에는 보내지 않는다.
         # 없어도 가이드는 만들어지므로 getattr로 읽는다 (칸이 없는 가짜 행을 쓰는 테스트도 그대로 돈다).
