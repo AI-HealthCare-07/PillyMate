@@ -103,6 +103,9 @@ def _after_allergy(caution: str) -> list[str]:
         "알레르기 반응이 생기면 계속 먹이면 안 되니 병원에 가요.",
         "알레르기 반응이 나타나면 멈추고 진료받은 뒤에 먹이세요.",
         "다른 알레르기 약과 함께 먹이면 더 졸리니 시간을 두고 먹이세요.",
+        "알레르기 반응이 생기면 바로 의사에게 알려 주세요.",
+        "알레르기 반응이 나타나면 의료진에게 연락하세요.",
+        "입술이 부어오르면 알레르기 반응이니 119에 전화해요.",
     ],
 )
 def test_warning_not_about_allergy_history_is_kept(caution):
@@ -131,6 +134,9 @@ def test_warning_not_about_allergy_history_is_kept(caution):
         "알레르기 반응이 없으면 계속 먹이고, 반응이 생기면 멈춰요.",
         "알레르기 반응이 생기면 그때 멈추면 되니 먹이면 돼요.",
         "알레르기 반응이 생기면 그때 멈추면 되니 먹여 주세요.",
+        "알레르기가 있으면 의사에게 알려 주세요.",
+        "알레르기 반응이 있었다면 의사에게 알려 주세요.",
+        "알레르기 반응이 생기면 의사에게 알리면 되니 먹이세요.",
     ],
 )
 def test_sentence_about_allergy_history_is_still_replaced(caution):
