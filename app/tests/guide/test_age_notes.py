@@ -183,3 +183,9 @@ def test_weight_dosing_note_only_when_a_fever_medicine_is_prescribed(birth: str)
 def test_dexibuprofen_counts_as_a_fever_medicine():
     meds = [{**NO_FEVER_MEDS[0], "name": "맥시부펜시럽"}]
     assert WEIGHT in _guide("2023-06-01", "감기", meds)["age_notes"]
+
+
+@pytest.mark.parametrize(("months", "show"), [(8, False), (11, False), (12, True)])
+def test_water_focus_starts_at_twelve_months(months, show):
+    points = g.pick_focus_points("cold_bronchitis", months, {}, "", g.load("DATA-REF-006_focus.json"))
+    assert ("cold.focus.water" in {p["id"] for p in points}) is show
