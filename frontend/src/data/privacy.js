@@ -8,6 +8,9 @@ export const PRIVACY_CONTACT_EMAIL = (import.meta.env.VITE_PRIVACY_CONTACT_EMAIL
 /** 동의·안내 화면 맨 아래에 작게 붙이는 안내 — 회원가입, 아이 등록 전 동의, 아이 본인 동의 세 곳에서 같은 문장을 써요. */
 export const LEGAL_REVIEW_NOTICE = '이 문구는 프로젝트용으로 작성했고, 법적 검토를 받지 않았어요.';
 
+/** 지운 정보가 백업에 남는 기간 안내 — 동의·탈퇴·삭제 화면에서 같은 문장을 써요. 운영 DB 백업의 S3 보관 기간(4일, 올림 때문에 최대 5일)과 같아야 해요. */
+export const BACKUP_RETENTION_NOTICE = '장애에 대비한 백업에는 최대 5일 남았다가 자동으로 지워져요.';
+
 /** 동의 문구·안내 화면에 쓰는 권리 행사 안내 한 문장 */
 export const privacyContactText = () =>
   PRIVACY_CONTACT_EMAIL
@@ -20,4 +23,5 @@ export const SIGNUP_TERMS_VERSION = 'draft-2026-12';
 // 12/16: 수집 항목에 카카오 회원번호(카카오 로그인 이용 시) 추가 (draft-2026-12b)
 // 12/23: 저장 위치(호주 시드니) 추가 (draft-2026-12c)
 // 12/23: 챗봇 대화(30일 보관) 추가 — 아이를 등록하지 않는 부보호자도 챗봇을 써서 가입 동의에도 적어요 (draft-2026-12d, #268)
-export const SIGNUP_PRIVACY_VERSION = 'draft-2026-12d';
+// 12/25: 보유 기간에 백업 보관(최대 5일) 추가 (draft-2026-12e)
+export const SIGNUP_PRIVACY_VERSION = 'draft-2026-12e';
