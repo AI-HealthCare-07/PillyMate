@@ -689,6 +689,22 @@ FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]]
         frozenset(),
     ),  # 귀약을 넣고 귀 입구 누르기, 눈구석(누낭) 누르기 등
     (("당겨", "당기"), ("당겨", "당기"), frozenset()),  # 귓바퀴 당기기
+    # '냉장 보관한 약은 먹이기 전에 꺼내 두었다가 먹여요': 실온에 두는 시간이 정해진 약이 있어 근거 없이 말하지 않는다
+    (
+        (
+            "꺼내 두세요",
+            "꺼내 두었다가 먹",
+            "꺼내 두고 먹",
+            "꺼내 놓으세요",
+            "꺼내 놓았다가 먹",
+            "꺼내 둬",
+            "실온에 두었다가",
+            "실온에 잠깐 두",
+            "실온에 잠시 두",
+        ),
+        ("꺼내", "꺼낸", "실온에 두", "실온에 둔", "실온에 방치", "실온이 되"),
+        frozenset(),
+    ),
     (("기울", "옆으로 눕", "눕혀", "누워", "위로 향하게"), ("기울", "눕", "누워", "향하게"), frozenset()),
     # '먹인 뒤 바로 눕히지 말고 앉혀 두세요' (안약을 넣을 때 눕히는 자세는 아님)
     (("눕히지", "눕히기보다", "눕지", "앉아 있", "앉혀"), ("눕", "누워", "앉"), frozenset()),
@@ -849,12 +865,24 @@ def _tip_times(text: str) -> set[str]:
     return {"전" if m.group(1) == "전" else "후" for m in _TIP_TIME.finditer(text)}
 
 
+# 냉장고에서 꺼내 두었다가 먹이라는 안내와 그 근거. '냉장 보관한 약은 … 꺼내 두었다가'처럼 보관 낱말이 함께 있어도 보관법이 아니라
+# 먹이기 전에 하는 일이다. 근거는 꺼낸 뒤 두라는 말까지 있어야 한다 ('포장에서 꺼내 복용한다'는 아님)
+# '빛을 피해 실온에 두세요'는 보관법이라 여기에 들지 않는다
+_TAKE_OUT_TIP = re.compile(r"꺼내\s*(?:두|둬|놓)|실온에\s*(?:(?:잠깐|잠시)\s*(?:두|둬)|두었다가)")
+_TAKE_OUT_PROOF = re.compile(
+    r"꺼(?:내|낸)[^.]{0,30}(?:실온|상온|방치|미리|\d+\s*(?:분|시간)|(?<![가-힣])(?:두(?=[었어고는])|둔|둬|놓))"
+    r"|실온에\s*(?:\d+\s*(?:분|시간)[^.]{0,6})?(?:두었다가|둔\s*(?:후|뒤|다음)|방치)|실온이\s*되"
+)
+
+
 def _other_kind(s: str, clause: str) -> bool:
     """허가 문장과 안내가 다른 때·다른 종류의 일인가. 조제 때 문장('표선까지 물을 부어 섞은 다음')은 먹일 때 요령의 근거가
     아니다. 보관 문장('손이 닿지 않는 곳에 보관')은 두는 곳 안내의 근거이고, 두는 곳 안내('닿지 않게 두고')는 붙이는 곳·먹이는 곳
     문장('손이 닿지 않는 부위에 붙인다')을 근거로 삼지 않는다 ('…곳에 보관한다'는 '…곳에서 먹여요'의 근거가 아니다)."""
     if _TIP_PREP.search(s) and not _TIP_PREP.search(clause):
         return True
+    if _TAKE_OUT_TIP.search(clause):
+        return not _TAKE_OUT_PROOF.search(s)
     return bool(_TIP_STORE.search(s)) != bool(_TIP_KEEP.search(clause))
 
 
@@ -1090,6 +1118,14 @@ INTERNAL_FIELD_WORDS: dict[str, str] = {
     "dosage_form": "제형",
     "route": "사용 경로",
 }
+# LLM 답의 카드 칸 이름 ('보관은 storage 칸을 확인해요'). 주의 칸에서는 drop_storage_from_cautions가 문장을 먼저 뺀다
+CARD_FIELD_WORDS: dict[str, str] = {
+    "purpose": "약의 목적",
+    "how_to_give": "먹이는 방법",
+    "cautions": "주의",
+    "common_side_effects": "흔한 부작용",
+    "storage": "보관",
+}
 INTERNAL_FIELD_NAMES = context_field_names()
 UNKNOWN_FIELD_NAME_REASON = "안내 문장에 내부 칸 이름이 섞여 나왔어요. 약사에게 한 번 더 확인해 주세요."  # 80자 이내
 # 바꾼 말의 받침에 맞춰 바로 뒤 조사를 고친다 ('usage를' → '용법을'). (받침 있을 때, 없을 때)
@@ -1106,7 +1142,8 @@ def field_name_pattern(names: Iterable[str], tail: str = "") -> re.Pattern[str]:
 
 # 조사는 뒤에 한글이 더 붙지 않을 때만 조사로 본다 ('usage이에요'의 '이'는 건드리지 않는다).
 _INTERNAL_FIELD = field_name_pattern(
-    INTERNAL_FIELD_NAMES, r"(?:(" + "|".join(p for pair in _PARTICLE_PAIRS for p in pair) + r")(?![가-힣]))?"
+    INTERNAL_FIELD_NAMES | set(CARD_FIELD_WORDS),
+    r"(?:(" + "|".join(p for pair in _PARTICLE_PAIRS for p in pair) + r")(?![가-힣]))?",
 )
 
 
@@ -1117,7 +1154,8 @@ def _has_final_consonant(word: str) -> bool:
 
 def _korean_field_name(found: re.Match[str], unknown: set[str]) -> str:
     """찾은 칸 이름 → 우리말(+ 받침에 맞춘 조사). 표에 없는 이름은 그대로 두고 unknown에 넣는다."""
-    word = INTERNAL_FIELD_WORDS.get(found.group(1).lower())
+    name = found.group(1).lower()
+    word = INTERNAL_FIELD_WORDS.get(name) or CARD_FIELD_WORDS.get(name)
     if word is None:
         unknown.add(found.group(1))
         return found.group(0)
