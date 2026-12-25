@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
@@ -447,8 +448,40 @@ def is_epiglottitis(diagnosis: str | None, codes: list[str]) -> bool:
     )
 
 
+# '발목', '손목', '팔목'은 목이 아니다. '목과 발열'의 '발'은 부위가 아니다.
+NECK_SPRAIN = re.compile(r"(?<![발손팔])(목|경추)(부위|부|뼈|인대|관절|근육|의)*염좌")
+NECK_JOINED = re.compile(
+    r"(?<![발손팔])(목|경추)(부위|부)?(의)?(관절및인대|긴장및염좌)|"
+    r"(?<![발손팔])(목|경추)(과|와|및|/|·|・)(발목|손목|팔목|무릎|허리|어깨|등|팔꿈치|턱|발(?!열|진|작)|손|팔)"
+)
+AFFIRMED_SPRAIN = re.compile(rf"염좌(?![(\[（]?(?:{NEGATION}))")
+
+
+def _is_neck_sprain(diagnosis: str | None, codes: list[str]) -> bool:
+    if any(normalize_code(c).startswith(("S134", "S136")) for c in codes):
+        return True
+    if any(NECK_SPRAIN.search(f.replace(" ", "")) for f in affirmed_fragments(diagnosis)):
+        return True
+    # '목과 발목 염좌'처럼 잇는 말이 있으면 같은 구간 안에서만 염좌를 찾는다.
+    segments = re.split(r"[,，;]", normalize_diagnosis(diagnosis).replace(" ", ""))
+    return any(NECK_JOINED.search(s) and AFFIRMED_SPRAIN.search(s) for s in segments)
+
+
 def excluded_doc_sns(diagnosis: str | None, codes: list[str]) -> set[int]:
+    """이 처방에 쓰지 않을 문서. 가이드와 챗봇이 문서를 다 고른 뒤 한 번만 거른다.
+
+    후두개염은 감기(5423)와 크루프(5727) 문서를 뺀다."""
     return {5423, 5727} if is_epiglottitis(diagnosis, codes) else set()
+
+
+def without_limb_care(doc: KdcaDoc, diagnosis: str | None, codes: list[str]) -> KdcaDoc:
+    """목 염좌면 염좌 문서(5441)에서 안정, 얼음, 온열 금지 문장만 쓴다. 가이드와 챗봇이 같이 쓴다.
+
+    압박, 올려 두기 문장은 팔다리용인데 어느 부위 것인지 적혀 있지 않아, 다른 부위를 함께 삐었어도 뺀다."""
+    if doc.sn != 5441 or not _is_neck_sprain(diagnosis, codes):
+        return doc
+    # '압박'을 뺄 말에도 두는 것은 요약문의 'PRICE 요법(…, 압박, 올림)' 문장에도 '얼음'이 있어서다
+    return replace(doc, include=("얼음", "온열", "안정기간"), exclude=(*doc.exclude, "압박"))
 
 
 def docs_by_name(
@@ -510,7 +543,7 @@ def kdca_home_care_template(
     )
     excluded = excluded_doc_sns(diagnosis, codes)
     return _template_from_docs(
-        [doc for doc in docs if doc.sn not in excluded],
+        [without_limb_care(doc, diagnosis, codes) for doc in docs if doc.sn not in excluded],
         age_months,
         prefetched,
         "질병관리청 원문 인용 (문장은 고치지 않음, 연결표 검수 완료)" if codes else BY_NAME_STATUS,

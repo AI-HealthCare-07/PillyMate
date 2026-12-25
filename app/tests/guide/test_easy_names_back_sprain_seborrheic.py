@@ -6,9 +6,10 @@
 
 import pytest
 
+from app.services.chat import rag
 from app.services.diagnosis_code_names import easy_name_of, load_easy_names
 from app.services.guide.kdca_doc_map import docs_for
-from app.services.guide.kdca_home_care import docs_by_name, kdca_home_care_template, load_prefetched
+from app.services.guide.kdca_home_care import docs_by_name, fallback_template, kdca_home_care_template, load_prefetched
 from app.services.guide.service import decide_group
 
 BATCH3 = {"S335": "허리 염좌", "L21": "지루 피부염"}
@@ -83,11 +84,22 @@ def test_back_sprain_children_inherit(code):
     assert easy_name_of(code) == "허리 염좌"
 
 
-@pytest.mark.parametrize("code", ["S33", "S330", "S331", "S3310", "S334", "S336", "S337", "S13", "S134"])
+@pytest.mark.parametrize("code", ["S33", "S330", "S331", "S3310", "S334", "S336", "S337", "S13", "S130", "S135"])
 def test_dislocation_and_other_codes_stay_blank(code):
-    # 탈구·디스크 파열과 목 염좌(위험 신호 출처를 찾은 뒤로 미룸)는 이름도 문서도 없다
+    # 탈구·디스크 파열은 이름도 문서도 없다
     assert easy_name_of(code) is None
     assert docs_for([code], 3) == []
+
+
+@pytest.mark.parametrize("code", ["S134", "S1340", "S13.6", "S136"])
+def test_neck_sprain_code_gets_sprain_doc_without_name(code):
+    # 목 염좌 기호는 염좌 문서를 받되 쉬운 병명은 아직 없다 (12-25)
+    assert easy_name_of(code) is None
+    assert [d.sn for d in docs_for([code], 3)] == [5441]
+
+
+# 팔다리용 문장에만 있는 말. 목 염좌에는 나오지 않아야 한다
+NOT_FOR_NECK = ("압박", "심장보다", "주로 발목")
 
 
 def test_neck_sprain_text_still_finds_sprain_doc():
@@ -108,3 +120,93 @@ def test_seborrheic_code_with_easy_name_keeps_kdca_doc(age):
 @pytest.mark.parametrize("code", ["L210", "L211", "L218", "L219"])
 def test_seborrheic_children_inherit(code):
     assert easy_name_of(code) == "지루 피부염"
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [
+        ("목 염좌", None),
+        ("경추 염좌", None),
+        ("경추부의 염좌", None),
+        ("목 부위 염좌", None),
+        ("목뼈 염좌", None),
+        ("목 인대 염좌", None),
+        ("경추 인대 염좌", None),
+        ("목과 발목 염좌", None),
+        ("목 관절 및 인대의 염좌", None),
+        ("목 염좌, 발목 염좌", None),
+        ("발목 염좌 아님, 목 염좌", None),
+        ("경추 부위 염좌", None),
+        ("목 관절의 염좌", None),
+        ("경추의 염좌 및 긴장", None),
+        ("목과 등 염좌", None),
+        ("목과 발목/손목 염좌", None),
+        ("목의 긴장 및 염좌", None),
+        ("경추부 긴장 및 염좌", None),
+        ("경추부 관절 및 인대의 염좌", None),
+        ("목 부위 관절의 염좌", None),
+        ("목 근육 염좌", None),
+        ("목/발목 염좌", None),
+        ("목·발목 염좌", None),
+        (None, "S134"),
+        (None, "S134,S934"),
+        (None, "S136,S934"),
+        (None, "S13.60,S934"),
+    ],
+)
+def test_neck_sprain_gets_no_compression(name, codes):
+    rx = {"diagnosis_user_input": name, "diagnosis_extracted": codes}
+    tpl = kdca_home_care_template(rx, 36, PF) or {}
+    for section in tpl.get("sections", []):
+        assert not any(any(w in i["text"] for w in NOT_FOR_NECK) for i in section["items"])
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [("목 염좌", None), ("경추 염좌", None), (None, "S134,S934"), (None, "S134"), (None, "S136"), ("목 염좌", "S134")],
+)
+def test_neck_sprain_keeps_rest_and_ice(name, codes):
+    # 압박만 빼고 안정, 얼음, 온열 금지 문장은 남긴다 (12-25)
+    rx = {"diagnosis_user_input": name, "diagnosis_extracted": codes}
+    tpl = kdca_home_care_template(rx, 36, PF)
+    home = [i["text"] for s in fallback_template(tpl)["sections"] if s["key"] == "home" for i in s["items"]]
+    assert len(home) == 3
+    assert all(any(w in t for t in home) for w in ("안정기간", "얼음", "온열"))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "발목 염좌",
+        "손목의 염좌",
+        "팔목 염좌",
+        "발목 염좌, 목 통증",
+        "목 염좌 아님, 발목 염좌",
+        "목감기, 발목 염좌",
+        "발목 관절 및 인대의 염좌",
+        "손목과 발목 염좌",
+        "목 관절 및 인대의 염좌 아님, 발목 염좌",
+        "목과 발목 염좌 아님, 손목 염좌",
+        "목과 허리 염좌(없음), 발목 염좌",
+        "목과 어깨 통증, 발목 염좌",
+        "목과 발열 동반 발목 염좌",
+    ],
+)
+def test_limb_sprain_keeps_doc(name):
+    tpl = kdca_home_care_template({"diagnosis_user_input": name}, 36, PF)
+    assert "KDCA-5441" in tpl["sources"]
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [("목 염좌", []), (None, ["S134", "S934"]), (None, ["S136", "S934"]), (None, ["S134"]), (None, ["S136"])],
+)
+def test_neck_sprain_chat(name, codes):
+    text = " ".join(p.text for p in rag.kdca_passages(codes, 36, False, name) if p.id.startswith("K5441-"))
+    assert "얼음" in text
+    assert not any(w in text for w in NOT_FOR_NECK)
+
+
+@pytest.mark.parametrize("name", ["발목 염좌", "목과 어깨 통증, 발목 염좌"])
+def test_limb_sprain_chat_keeps_doc(name):
+    assert any(p.id.startswith("K5441-") for p in rag.kdca_passages([], 36, False, name))

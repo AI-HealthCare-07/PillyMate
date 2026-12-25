@@ -149,6 +149,8 @@
     {"code": "K07", "docs": [], "match": "none", "status": "done"},
     {"code": "K01", "docs": [], "match": "none", "status": "done"},
     {"code": "S13", "docs": [], "match": "none", "status": "done"},
+    {"code": "S134", "docs": [{"sn": 5441}], "focus": {"exclude": ["의사소통"], "include": ["얼음", "온열", "안정기간"]}, "match": "broader", "status": "done"},
+    {"code": "S136", "docs": [{"sn": 5441}], "focus": {"exclude": ["의사소통"], "include": ["얼음", "온열", "안정기간"]}, "match": "broader", "status": "done"},
     {"code": "M54", "docs": [], "match": "none", "status": "done"},
     {"code": "R07", "docs": [], "match": "none", "status": "done"},
     {"code": "K58", "docs": [], "match": "none", "status": "done"},

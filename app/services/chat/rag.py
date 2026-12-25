@@ -178,7 +178,12 @@ def kdca_passages(
 ) -> list[Passage]:
     from app.services.diagnosis_code_names import inherit_blocked
     from app.services.guide.kdca_doc_map import docs_for, reviewed_none, unlinked
-    from app.services.guide.kdca_home_care import docs_by_name, excluded_doc_sns, load_prefetched
+    from app.services.guide.kdca_home_care import (
+        docs_by_name,
+        excluded_doc_sns,
+        load_prefetched,
+        without_limb_care,
+    )
 
     prefetched = load_prefetched()
     age_years = age_months // 12 if age_months is not None else None
@@ -204,7 +209,8 @@ def kdca_passages(
             continue
         raw = prefetched.get(str(doc_sn))
         if raw:
-            out += kdca_doc_passages(doc_sn, raw, doc, age_months)
+            safe = without_limb_care(doc, diagnosis, codes) if doc else None
+            out += kdca_doc_passages(doc_sn, raw, safe, age_months)
     return out
 
 
@@ -498,7 +504,7 @@ def all_passages() -> list[Passage]:
     처방마다 collect_passages가 만드는 문단은 모두 이 안에 있다 (나이·연결표의 넣을 말·뺄 말 경우를 다 돈다).
     식약처 제목은 품목 이름으로 둔다 (문단 열쇠에 제목이 들어가지 않아 처방전 약 이름과 달라도 같은 열쇠)."""
     from app.services.guide.kdca_doc_map import KdcaDoc, focus_of, load_map
-    from app.services.guide.kdca_home_care import load_prefetched
+    from app.services.guide.kdca_home_care import load_prefetched, without_limb_care
     from app.services.guide.unreviewed_drug_reference import default_prefetched
 
     kdca = load_prefetched()
@@ -521,6 +527,8 @@ def all_passages() -> list[Passage]:
                     ),
                 )
             )
+    # 목 염좌면 염좌 문서를 좁혀 읽는다(without_limb_care). 그 문단도 미리 넣는다
+    variants += [(sn, without_limb_care(doc, None, ["S134"])) for sn, doc in variants if sn == 5441 and doc]
     out: list[Passage] = []
     for sn, doc in variants:
         raw = kdca.get(str(sn))
