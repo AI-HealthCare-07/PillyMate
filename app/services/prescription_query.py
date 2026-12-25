@@ -92,12 +92,12 @@ def printed_bag_efficacy(medication: Medication) -> Efficacy | None:
 
 
 def csv_efficacy(medication: Medication) -> Efficacy | None:
-    """내부 허가정보 CSV(app/data/drug_permit.csv)로 찾은 분류. 처방 확정 응답(prescriptions.efficacy_of)과 같은 함수를 쓴다.
+    """내부 허가정보 CSV(app/data/drug_permit.csv)로 찾은 분류. 약봉투에 인쇄된 분류는 여기서 쓰지 않는다.
 
     CSV를 읽거나 찾다가 실패하면 None이다(그 약은 식약처 API로 넘어간다). 약효 때문에 처방 조회가 실패하지 않게.
     """
     try:
-        found = efficacy_of(medication)
+        found = efficacy_of(medication, use_printed=False)
     except Exception:  # noqa: BLE001 — 약효는 배지일 뿐이라 조회 응답을 막지 않는다
         logger.exception("내부 CSV 약효 조회 실패 (medication_id=%s)", medication.id)
         return None
@@ -105,12 +105,16 @@ def csv_efficacy(medication: Medication) -> Efficacy | None:
 
 
 async def efficacies_of(medications: list[Medication]) -> dict[int, Efficacy]:
-    """약효 분류 { medication_id: Efficacy }. 찾는 순서: 약봉투에 인쇄된 분류 → 내부 CSV → 식약처 API.
+    """약효 분류 { medication_id: Efficacy }. 찾는 순서: 내부 CSV → 식약처 API → 약봉투에 인쇄된 분류.
+
+    인쇄된 분류는 약국마다 낱말이 달라, 먼저 쓰면 같은 약이 처방전으로 올릴 때와 다른 배지로 보인다
+    (벤토린: 처방전 '기관지·천식약', 약봉투 '기관지확장제'). 그래서 앞의 둘에서 못 찾은 약에만 쓴다.
+    화면에 보이는 낱말만 정한다. 가이드의 약국 안내(pharmacy_info)와 DUR·알레르기 확인은 이 값을 쓰지 않는다.
 
     식약처 API는 CSV에서 못 찾은 약만 묻는다. 조회 때마다 약마다 API를 부르면 5초 안에 답이 없을 때(ReadTimeout)
     홈 배지가 비어서다. API가 실패하거나 키가 없어도 응답은 그대로 나간다(그 약만 빠진다).
     """
-    found = {m.id: e for m in medications if (e := printed_bag_efficacy(m) or csv_efficacy(m))}
+    found = {m.id: e for m in medications if (e := csv_efficacy(m))}
     rest = [m for m in medications if m.id not in found]
     if rest:
         # 확정·상세·돌보미 화면이 모두 이 함수를 써서, 낯선 응답 모양 등 예상 못 한 오류도 여기서 막는다 (#219 리뷰)
@@ -118,6 +122,7 @@ async def efficacies_of(medications: list[Medication]) -> dict[int, Efficacy]:
             found |= await efficacy_for_medications(rest)
         except Exception:  # noqa: BLE001 — 약효는 배지일 뿐이라 확정·조회 응답을 막지 않는다
             logger.exception("식약처 약효 조회 실패 (약 %d개)", len(rest))
+        found |= {m.id: e for m in rest if m.id not in found and (e := printed_bag_efficacy(m))}
     return found
 
 
