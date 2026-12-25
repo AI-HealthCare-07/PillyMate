@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from app.services.diagnosis_code_names import diagnosis_code_names
@@ -54,7 +55,7 @@ from app.services.guide.generator import (
 )
 from app.services.guide.important_info_selection import ChildInfo
 from app.services.guide.injection_card import fix_injection_cards
-from app.services.guide.kdca_home_care import affirmed_fragments, diagnosis_pieces
+from app.services.guide.kdca_home_care import affirmed_fragments, diagnosis_pieces, is_epiglottitis
 from app.services.guide.llm_answer_fixes import (
     fallback_safety_cautions,
     fix_llm_answer,
@@ -351,6 +352,13 @@ def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
         hit_at: int | None = None
         for whole, frags in pieces:
             skip = any(w and w in whole for w in excluded)
+            if (
+                group == "dermatitis"
+                and "기저귀" in whole
+                and "지루" not in whole
+                and any("아토피" in f for f in frags)
+            ):
+                skip = False
             for frag in frags:
                 hits = [frag.find(w) for w in words if w and w in frag]
                 if hits and not skip and hit_at is None:
@@ -447,7 +455,18 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     place = place_kind(prescription.get("hospital_name"))
     said_yes = [g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is True]
     said_no = {g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is False}
-    by_words = [g for g in disease_groups_of(prescription.get("diagnosis_user_input")) if g not in said_no]
+    diagnosis = prescription.get("diagnosis_user_input")
+    if is_epiglottitis(diagnosis, codes):
+        said_no.add("cold_bronchitis")
+    # 처방 기호가 기저귀 피부염(L22)뿐이면 병명에 '피부염'만 적어도 피부염 템플릿(아토피 수칙)을 쓰지 않는다
+    if (
+        any(c.startswith("L22") for c in codes)
+        and not any(c.startswith(("L20", "L23", "L24", "L25", "L30", "L50")) for c in codes)
+        and not any(w in f for f in affirmed_fragments(diagnosis) for w in ("아토피", "접촉", "두드러기"))
+    ):
+        said_no.add("dermatitis")
+    said_yes = [g for g in said_yes if g not in said_no]
+    by_words = [g for g in disease_groups_of(diagnosis) if g not in said_no]
     picked: list[tuple[str, str]] = [(g, "보호자 답") for g in said_yes]
     picked += [(g, "병명 낱말") for g in by_words]
     # 쉬운 병명은 보호자 답·병명 낱말이 없을 때만 본다
@@ -1019,12 +1038,22 @@ _STORAGE_TEMPERATURE = re.compile(r"냉\s*장|실\s*온|상\s*온|냉\s*동|서\
 
 
 def _storage_sentence_unlike(sentence: str, printed_words: set[str]) -> bool:
-    """보관 온도를 말하는 보관 문장인데 인쇄된 보관과 같은 낱말이 하나도 없으면 True."""
-    return (
-        "보관" in sentence
-        and bool(_STORAGE_TEMPERATURE.search(sentence))
-        and not (guide_sentence_storage_words(sentence) & printed_words)
-    )
+    """보관 온도를 말하는 보관 문장인데 인쇄된 보관과 같은 낱말이 하나도 없거나, 인쇄된 '냉장'을 반대로 말하면 True."""
+    said = guide_sentence_storage_words(sentence)
+    if "냉장 금지" in said and "냉장" in printed_words:
+        return True
+    return "보관" in sentence and bool(_STORAGE_TEMPERATURE.search(sentence)) and not (said & printed_words)
+
+
+def _drop_sentences(cells: list[str], bad: Callable[[str], bool]) -> list[str]:
+    """칸마다 bad인 문장만 빼고, 같은 칸에 이어 쓴 다른 안내는 글자 그대로 남긴다. 다 빠진 칸은 없앤다."""
+    out = []
+    for cell in cells:
+        sents = tn.sentences(cell)
+        kept = [s for s in sents if not bad(s)]
+        if kept:
+            out.append(cell if len(kept) == len(sents) else " ".join(kept))
+    return out
 
 
 def drop_storage_sentences_unlike_usage(guide: dict[str, Any], medications: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1043,10 +1072,11 @@ def drop_storage_sentences_unlike_usage(guide: dict[str, Any], medications: list
         words = printed.get(card.get("medication_id"))
         if words is None:
             continue
-        keep = [s for s in card.get("how_to_give") or [] if not _storage_sentence_unlike(s, words)]
+        unlike = partial(_storage_sentence_unlike, printed_words=words)
+        keep = _drop_sentences(card.get("how_to_give") or [], unlike)
         if keep:
             card["how_to_give"] = keep
-        card["cautions"] = [c for c in card.get("cautions") or [] if not _storage_sentence_unlike(c, words)]
+        card["cautions"] = _drop_sentences(card.get("cautions") or [], unlike)
     return guide
 
 
