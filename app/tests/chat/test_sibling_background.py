@@ -62,6 +62,9 @@ def test_own_medicine_is_answered_even_if_llm_says_other_child(question: str) ->
         "형이 독감에 걸렸는데 우리 아이 약은 언제 먹여요?",
         "동생한테 옮겨서 우리 아이 해열제 몇 mL 먹여요?",
         "동생이 옮았는데 우리 아이 해열제 몇 mL 먹여요?",
+        "형이 우리 아이 약을 먹었어요",
+        "동생이 열이 나서 우리 아이 해열제를 주려고요. 몇 mL예요?",
+        "동생이 감기였는데 우리 아이 해열제를 주려고요. 몇 mL예요?",
     ],
 )
 def test_mixed_or_other_child_question_keeps_the_guard(question: str) -> None:
