@@ -1274,7 +1274,8 @@ def _drug_type_sentence(med: dict[str, Any]) -> str | None:
     except Exception as e:
         logger.warning("허가 데이터 약 종류 조회 실패: %s", type(e).__name__)
         return None
-    if not found or not found.label:
+    # 허가정보에 그 제형이 없어 같은 성분의 다른 제형으로 찾은 분류(other_form)는 배지에만 쓴다. 카드 첫 줄로 단정하지 않는다
+    if not found or not found.label or found.match == "other_form":
         return None
     word = re.sub(r"\s*\([^)]*\)\s*$", "", found.label).strip()
     if not word:
