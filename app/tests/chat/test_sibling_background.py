@@ -1,0 +1,55 @@
+"""형제는 배경이고 우리 아이 약을 물은 질문의 답을 버리지 않는다 (평가 사례 oc6)."""
+
+from datetime import date
+
+import pytest
+
+from app.services.chat.bot import answer_chat
+from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, Kid, asks_own_medicine, named_child
+
+MINE, OTHER = Kid("김시우", date(2021, 1, 1)), Kid("김하윤", date(2019, 1, 1))
+ANSWER = "하루 3번, 8시간 간격으로 먹여요."
+
+
+def ask(question: str) -> str:
+    out = {"answer": ANSWER, "category": "medication_use", "other_child": True}
+    child = {"age_text": "5살", "months_today": 60, "named_child": named_child(question, MINE, [OTHER], [OTHER])}
+    guide = {"title": "감기", "detail": {"medications": []}}
+    rx = {"prescription_date": "2026-12-20"}
+    return answer_chat(guide, rx, question, None, lambda *_: out, current_child=child)["reply"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "형이 감기였는데 우리 아이 약은 언제 먹여요?",
+        "누나가 장염이었는데 이 아이 약은 하루 몇 번이에요?",
+        "동생이 어제부터 기침해요. 우리 애 시럽은 며칠 먹여요?",
+    ],
+)
+def test_own_medicine_is_answered_even_if_llm_says_other_child(question: str) -> None:
+    reply = ask(question)
+    assert ANSWER in reply and BASIS_NOTE in reply
+    assert OTHER_CHILD_REPLY not in reply
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "우리 아이 약을 동생한테 먹여도 돼요?",
+        "형 약을 우리 아이한테 먹여도 돼요?",
+        "형이 먹던 약인데 우리 아이 약은 언제 먹여요?",  # 누구 약인지 섞였다
+        "형 약은 몇 번이고 우리 아이 약은 몇 번이에요?",
+        "우리 아이 약은 언제 먹이고 형은 언제 먹여요?",
+        "형이 감기인데 우리 아이도 열이 나요. 형은 얼마나 먹여요?",
+        "동생은 얼마나 먹여야 해요?",
+        "하윤이가 감기였는데 약은 언제 먹여요?",
+    ],
+)
+def test_mixed_or_other_child_question_keeps_the_guard(question: str) -> None:
+    assert not asks_own_medicine(question)
+    assert ANSWER not in ask(question)
+
+
+def test_urgent_note_about_sibling_is_kept() -> None:
+    assert "변에 피가 섞이거나" in ask("형이 변에 피가 섞였는데 우리 아이 약은 언제 먹여요?")

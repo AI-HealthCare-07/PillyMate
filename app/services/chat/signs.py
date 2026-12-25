@@ -142,6 +142,23 @@ def _without_excluded(text: str, names: set[str]) -> str:
     return re.sub(rf"(?:{_SIBLING.pattern}|{_OWN.pattern}){_EXCEPT}", " ", text)
 
 
+# 형제 이야기와 우리 아이 사이에 약·먹이는 말이 있으면 누구 약인지 섞인 질문일 수 있다 ("형 약을 우리 아이한테")
+_MEDICINE_TALK = re.compile(r"약(?!간)|먹|처방|시럽|해열제|항생제|연고|용량|[mM][lL]")
+_OWN_MEDICINE = re.compile(r"\s*(?:의\s*)?(?:처방\s*)?(?:약|시럽|해열제|항생제|연고)(?:은|는|을|를|도)?(?![가-힣])")
+
+
+def asks_own_medicine(text: str) -> bool:
+    """ "형이 감기였는데 우리 아이 약은 언제 먹여요?"처럼 형제는 배경이고 우리 아이의 약을 물은 것이 분명한지.
+
+    LLM은 이 질문에 이 아이 약을 맞게 답하면서도 other_child를 자주 true로 골라, 서버가 맞는 답을 버렸다.
+    다른 아이의 용량을 답하는 것이 더 위험하므로, 형제 → 우리 아이 순서이고 둘 사이에 약 이야기가 없을 때만 True다."""
+    siblings, owns = list(_SIBLING.finditer(text)), list(_OWN.finditer(text))
+    if not siblings or len(owns) != 1 or siblings[-1].end() > owns[0].start() or _SHARE.search(text):
+        return False
+    between = text[siblings[0].end() : owns[0].start()]
+    return not _MEDICINE_TALK.search(between) and bool(_OWN_MEDICINE.match(text, owns[0].end()))
+
+
 def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) -> NamedChild | None:
     """질문이 말하는 아이가 지금 처방의 아이인지, 다른 아이인지. '김하윤'은 '하윤'으로도 본다.
 
@@ -179,3 +196,11 @@ def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) ->
     if this or (verdicts and (len(verdicts) > 1 or own_at >= 0 or _CONTAGION.search(text))):
         return "maybe_other"
     return next(iter(verdicts), None)
+
+
+def about_other_child(llm_said: bool, named: NamedChild | None, question: str) -> tuple[bool, NamedChild | None]:
+    """(다른 아이 질문으로 볼지, 답의 기준). 서버가 다른 아이로 보면 LLM이 놓쳐도 다른 아이 질문이다.
+    LLM만 다른 아이라고 골랐는데 우리 아이 약을 물은 것이 분명하면 답을 쓰고, 누구 기준인지 밝힌다."""
+    if llm_said and named == "this" and asks_own_medicine(question):
+        return False, "likely_this"
+    return llm_said or named == "other", named
