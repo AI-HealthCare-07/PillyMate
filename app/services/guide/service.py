@@ -1813,11 +1813,39 @@ def drop_unsupported_allergy_reasons(
     return guide
 
 
+# 알레르기 이력과 상관없이 지금 할 일을 말하는 문장: 반응이 생기면 멈추거나 진료받기, 다른 알레르기 약과 함께 먹이지 않기
+_ALLERGY_REACTION = re.compile(
+    r"(?:생기|나타나|보이|일어나|올\s*수|일\s*수|힘들|부으)[^.]{0,40}(?:멈추|멈춰|중단|중지|진료|병원|응급|119)"
+    r"|알레르기\s*약[^.]{0,12}(?:함께|같이)[^.]{0,12}(?:마세요|않|안\s*돼)"
+)
+_REASSURING = re.compile(r"걱정|괜찮|안전|문제\s*없|확인된|먹여도|먹어도|써도")
+# 아이의 알레르기 이력을 전제로 한 말: '알레르기가 있으니', '알레르기 체질', '알레르기 반응이 있었다면'
+_ALLERGY_HISTORY = re.compile(
+    r"알레르기(?:가|는|도)?\s*(?:있|없)|알레르기\s*(?:체질|병력|이력|여부|환자|확인)|알레르기를?\s*(?:일으킨|일으켰|겪|앓)"
+    r"|(?:알레르기|과민)\s*반응(?:이|을|은)?\s*(?:있었|있던|있는지|겪|(?:보인|보였던|일으킨|나타난|생긴)\s*적|보였|일으켰)"
+)
+
+
+def assumes_allergy(sentence: str, hit_allergies: list[str]) -> bool:
+    """알레르기 규칙이 걸린 카드에서 뺄 LLM 문장인가: 걸린 알레르기를 콕 집었거나, '알레르기'를 말하면서 반응이 생겼을 때 할 일이
+    아닌 문장(이력을 전제로 한 말, '이미 확인된 약이라 괜찮아요' 같은 안심시키는 말).
+
+    '알레르기' 낱말만 보고 빼면 '숨쉬기 힘들면 알레르기 반응일 수 있으니 바로 응급실'이나 '다른 알레르기 약과 함께 먹이면 더
+    졸려요'처럼 이력과 상관없는 안전 문장까지 사라진다."""
+    return any(a in sentence for a in hit_allergies) or (
+        "알레르기" in sentence
+        and (
+            not _ALLERGY_REACTION.search(sentence)
+            or bool(_ALLERGY_HISTORY.search(sentence) or _REASSURING.search(sentence))
+        )
+    )
+
+
 def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_allergies: list[str]) -> dict[str, Any]:
     """알레르기 규칙(ALLERGY_RULES·식약처 허가정보 확인)에 걸린 약은 코드 문장을 주의 맨 앞에 넣는다 (앱 테스트 12-02).
 
     LLM은 '페니실린 알레르기가 있으니 두드러기가 생기면 멈추고 진료받아요'처럼 먹어도 된다는 전제로 써서,
-    그 카드에서 걸린 알레르기나 '알레르기'를 말하는 LLM 주의 문장은 뺀다.
+    그 카드에서 걸린 알레르기나 아이의 알레르기 이력을 말하는 LLM 주의 문장은 뺀다 (assumes_allergy).
     생활 안내 메모(personal_note)에 걸린 알레르기가 들어간 것도 뺀다 ('페니실린 알레르기가 있어 14일 동안 챙겨 주세요').
     hit_allergies: 이번 약과 규칙에 걸린 알레르기만 (allergy_hit_words). 걸리지 않은 '우유'·'집먼지진드기' 메모는 그대로 둔다.
     DUR 연령 금기 문장보다 앞에 오도록 apply_dur_age_alerts 뒤에 부른다.
@@ -1833,7 +1861,7 @@ def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_
         code = tn.code_taboo_sentences(card.get("cautions") or [])
         others = sg.keep_safety_all(
             card.get("cautions") or [],
-            lambda s, code=code: s not in code and ("알레르기" in s or any(a in s for a in words)),
+            lambda s, code=code: s not in code and assumes_allergy(s, words),
         )
         card["cautions"] = _put_first(fixed, others)
     for sec in (guide.get("home_care") or {}).get("sections") or []:

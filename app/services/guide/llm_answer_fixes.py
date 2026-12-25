@@ -662,7 +662,7 @@ def _fix_taboo(  # noqa: C901
         if "알레르기 규칙" in reserve and not error:
             # 운영 apply_allergy_cautions가 나중에 지울 LLM 알레르기 문장을 먼저 뺀다 (함께 이어 붙은 다른 경고가 같이 지워지지 않게)
             hit = [w for w in generator.allergy_hit_words(allergies, meds_filled) if w]
-            keep = sg.keep_safety_all(keep, lambda s, hit=hit: "알레르기" in s or any(w in s for w in hit))
+            keep = sg.keep_safety_all(keep, lambda s, hit=hit: service.assumes_allergy(s, hit))
             # 목록에서 뺄 알레르기 항목은 이 약의 규칙 문장이 알리는 알레르기만 (다른 약에 걸린 알레르기 금기는 남긴다)
             mine = [m for m in attached if m.get("medication_id") == mid]
             allergy_hit = [w for w in generator.allergy_hit_words(allergies, mine) if w]
@@ -700,6 +700,7 @@ def _fix_taboo(  # noqa: C901
             # 원문 그대로 옮긴 항목(verbatim)은 LLM 문장을 지우는 근거로 쓰지 않는다: '소아 및 청소년' 항목 때문에
             # LLM이 따로 쓴 '소아에게 쓰지 않도록 되어 있어요'가 지워지고 긴 목록 안에만 남았다
             known = [r for r in rows if not r["combination"] and not r.get("verbatim")]
+            chunks = tn.render_chunks([r["condition"] for r in rows], oral, min(TABOO_SLOTS, room))
             keep = [
                 x
                 for c in keep
@@ -708,10 +709,11 @@ def _fix_taboo(  # noqa: C901
                         c,
                         [r["keys"] for r in known],
                         [r["condition"] for r in known],
+                        shown=" ".join(chunks),
+                        source=f"{full or ''}. {ref}",
                     )
                 )
             ]
-            chunks = tn.render_chunks([r["condition"] for r in rows], oral, min(TABOO_SLOTS, room))
             card["cautions"] = _fit_after(chunks, keep, room)
         if age:  # 검수 문서의 나이 금기(service.apply_reference_age_taboos)와 같은 방식: 주의 맨 앞 + 약사 확인 이유
             # card는 LLM 답 모양(pharmacist_check_needed·_reason)이다. 최종 모양(pharmacist_check)으로 바꿔 넘기고 되돌려야
@@ -766,10 +768,13 @@ def _drop_storage_only(caution: str) -> str:
     return " ".join(s for s in tn.sentences(caution) if not (STORAGE_ONLY.search(s) and not NOT_ONLY_STORAGE.search(s)))
 
 
-def _drop_restated_taboo(caution: str, keys: list[list[str]], conditions: list[str] | None = None) -> str:
+def _drop_restated_taboo(
+    caution: str, keys: list[list[str]], conditions: list[str] | None = None, shown: str = "", source: str = ""
+) -> str:
     """금기 항목을 다시 말하기만 하는 문장(금기 꼴, 멈춤 조건 아님, 한 항목의 낱말을 모두 포함)을 뺀 나머지.
 
     conditions: keys와 같은 순서의 코드 금기 조건 문구. 같은 병이라도 정도·용량·기간·나이·병용 조건이 다르면 빼지 않는 데 쓴다.
+    shown: 카드에 실제로 나가는 코드 금기 목록. source: 이 약의 허가 원문 (병력 금기의 근거를 찾는 데 쓴다).
     """
     conds = list(conditions) if conditions is not None else [""] * len(keys)
     pairs = list(zip(keys, conds, strict=True))
@@ -781,10 +786,14 @@ def _drop_restated_taboo(caution: str, keys: list[list[str]], conditions: list[s
             # 한 문장에 금기와 다른 경고('다른 감기약과 함께 먹이지 말고, 간장애가 있으면 …')가 함께 있으면 문장째 빼지 않는다.
             # '거나'·'말고'·쉼표로 나눈 모든 마디가 코드 목록의 금기이거나 '이 약을 먹이지 마세요' 같은 금기 말끝일 때만 뺀다 (PR #184 리뷰)
             matched: list[str] = []
-            for part in _CLAUSE_SPLIT.split(s):
+            for part in _CLAUSE_SPLIT.split(_NOT_TO_CONSULT.sub("지 않아요.", s)):
                 if not part.strip(" .") or _TABOO_TAIL_ONLY.match(part):
                     continue
-                hit = [c for k, c in other if all(any(w in part for w in g) for g in k)]
+                found = [(k, c) for k, c in other if all(any(w in part for w in g) for g in k)]
+                # 지난 병력과 지금 있는 병은 다른 조건이다: 마디마다 맞은 항목과 비교한다
+                if found and _differs_in_time(part, s, found, shown, source):
+                    return False
+                hit = [c for _, c in found]
                 # 알레르기 마디도 코드 목록의 알레르기 항목과 맞으면 목록에 있는 것으로 본다 (사용 제한 문장은 남김)
                 hit = hit or [
                     c
@@ -801,14 +810,27 @@ def _drop_restated_taboo(caution: str, keys: list[list[str]], conditions: list[s
             return False
         # 알레르기 금기로만 맞은 문장이 '…이 있거나 …'로 다른 조건을 묶고 있으면, 묶인 조건도 알레르기일 때만 뺀다
         # (예: '위궤양이 있거나 이 약에 과민반응이 있었으면' — 위궤양이 코드 문장에 없을 수 있음)
-        return all(re.search(r"과민|알레르기", p) for p in s.split("거나"))
+        if not all(re.search(r"과민|알레르기", p) for p in s.split("거나")):
+            return False
+        # 금기 말 뒤에 다른 안내('…먹이지 말고 숨쉬기 힘들면 바로 119에 연락해요')가 이어지면 문장째 빼지 않는다.
+        # 약사·의사 확인 권유만 이어진 것은 코드 목록 끝의 확인 권유와 같은 말이라 전처럼 뺀다
+        return all(
+            not p.strip(" .,，")
+            or _TABOO_TAIL_ONLY.match(p)
+            or _CONSULT_ONLY.match(p)
+            or re.search(r"과민|알레르기", p)
+            for p in _AFTER_TABOO.split(s)[1:]
+        )
 
     sents = tn.sentences(caution)
     # 바로 뒤 문장이 이 문장을 가리키며 진료·중단을 말하면('이런 증상이 있으면 바로 진료') 함께 남긴다 (짝이 깨지면 뜻이 사라짐)
+    # 바로 뒤가 어느 진료과와 상의하라는 문장이면 이 문장이 그 이유다. 이유만 빼면 '소아신장내과 선생님과 … 상의해 주세요'만 남는다
     return " ".join(
         s
         for s, after in zip(sents, [*sents[1:], ""], strict=True)
-        if not restated(s) or (sg.REFERS_BACK.match(after) and sg.SAFETY_ACTION.search(after))
+        if not restated(s)
+        or (sg.REFERS_BACK.match(after) and sg.SAFETY_ACTION.search(after))
+        or _SPECIALIST_CONSULT.match(after)
     )
 
 
@@ -831,13 +853,68 @@ def _differs_from_code(sentence: str, conditions: list[str]) -> bool:
     return any(p.search(sentence) and not any(p.search(c) for c in conditions) for p in _QUALIFIERS)
 
 
+# 지난 병력을 말하는 낱말 (LLM 쉬운 말 / 허가 원문)
+# '진단받은 적'은 지금 있는 병을 말하는 것이 보통이고, 백신을 맞거나 약을 끊은 일은 원래 지난 일이다
+_PAST_LLM = re.compile(
+    r"병력|과거력|(?<!받은\s)(?<!맞은\s)(?<!끊은\s)(?<!먹은\s)적이?\s*있|과거에|예전에|전에\s*앓|앓았"
+)
+_PAST_CODE = re.compile(r"병력|과거력|기왕|경험|있었|앓은|적이\s*있|이전에|일으킨")
+_ALSO_NOW = re.compile(r"또는|및|이거나|있거나|혹은|현재|[,，/]")
+
+
+def _differs_in_time(
+    part: str, sentence: str, found: list[tuple[list[list[str]], str]], shown: str, source: str
+) -> bool:
+    """LLM 마디와 맞은 코드 조건이 지금 있는 병과 지난 병력으로 서로 다른가. 알레르기는 병력으로 말하는 것이 보통이라 보지 않는다.
+
+    LLM만 병력이라고 하면 허가 원문에 그 병의 병력이 있고 카드 목록에는 없을 때만 다른 조건으로 본다. 원문이 '출혈 환자'만 말하는데
+    '출혈이 생긴 적이 있으면 먹이지 않아요'를 남기면 원문보다 넓은 금기가 된다."""
+    conds = [c for _, c in found if not re.search(r"과민|알레르기", c)]
+    if not conds or len(conds) < len(found):
+        return False
+    if _PAST_LLM.search(part):
+        words = {w for k, _ in found for g in k for w in g if w in part}
+        history = [re.compile(re.escape(w) + r"[^.,\n)]{0,12}(?:병력|과거력|기왕력)") for w in words]
+        return not any(_PAST_CODE.search(c) for c in conds) and any(
+            h.search(source) and not h.search(shown) for h in history
+        )
+    # LLM은 '있었으면'을 '있으면'과 섞어 쓴다: 지금 조건과 다르다는 근거로는 쓰지 않고, 병력 조건과 같은 뜻으로만 받아들인다
+    # '심근경색증이나 협심증, 뇌혈관사고 병력이 있으면'처럼 문장 끝의 병력이 앞에 늘어놓은 병에도 걸린다
+    if re.search(r"[았었였]", part) or _PAST_LLM.search(sentence):
+        return False
+    return all(_PAST_CODE.search(c) and not _ALSO_NOW.search(c) for c in conds)
+
+
+# 금기 말이 끝나는 자리: '…먹이지 않도록 하며'·'…먹이지 마시고는'·'…쓰면 안 되고'. 이어 주는 말을 하나씩 적지 않고 금기 동사 뒤
+# 어절 끝까지를 금기 말로 본다. 그 뒤에 남는 말이 있으면 다른 안내다 (목록에 없는 연결말로 이은 진료 안내가 통째로 빠졌다)
+# 금기 동사 뒤만 본다: '조절되지 않는 고혈압'의 '지 않는'은 병을 꾸미는 말이다
+_AFTER_TABOO = re.compile(
+    r"(?:(?<=먹이지)|(?<=먹지)|(?<=쓰지)|(?<=용하지)|(?<=여하지)|(?<=넣지)|(?<=바르지)|(?<=뿌리지)|(?<=이시지)|(?<=하시지))"
+    r"(?:는|도)?\s*(?:마|말|않)[가-힣]*(?:\s+(?:하|해|합|되|돼|됩)[가-힣]*)?|(?<=면)\s*안\s*(?:돼|되|된|됩)[가-힣]*"
+)
+# 금기 말 뒤에 확인·진료 권유만 이어진 것 ('…먹이지 않도록 미리 의사에게 알려 주세요', '…먹이지 말고 진료를 받아요'). '숨쉬기 힘들면'
+# 같은 다른 조건이 있으면 여기에 들지 않는다
+_CONSULT_ONLY = re.compile(
+    r"^[\s,，]*(?:(?:꼭|먼저|반드시|미리|처방한)\s*)*"
+    r"(?:(?:바로\s*)?(?:의사|약사|의료진|선생님|진료\s*(?:때|시|기관|받은\s*곳))(?:(?!면)[^.]){0,16}(?:상의|상담|확인|문의|알려|알리|말해|물어)[^.,，면]{0,10}"
+    r"|(?:꼭|미리)\s*(?:알려|확인|상의)[^.,，면]{0,8}|(?:바로\s*)?진료\s*(?:를|상담을)?\s*받(?:아|으)[^.,，면]{0,6}|(?:꼭\s*)?주의(?:해요|하세요|해\s*주세요))\.?\s*$"
+)
+# '먹이지 않도록 의사에게 알려 주세요'는 금기 한 가지를 말한다. '먹이지 말고 의사와 상의해요'는 다른 행동이 더 있어 줄이지 않는다
+_NOT_TO_CONSULT = re.compile(r"지\s*않도록(?=" + _CONSULT_ONLY.pattern.removeprefix("^") + r").*$")
+_SPECIALIST_CONSULT = re.compile(
+    r"^(?:소아)?[가-힣]{2,}과\s*(?:선생님|의사|전문의|의료진)[^.]{0,30}(?:상의|상담|문의|확인)"
+)
+
 # 금기 문장을 마디로 나누는 곳: 이어진 다른 조건('…거나 열이 사흘 넘게 이어지면')이나 다른 지시('…말고 진료를 받아요',
 # '…먹이지 않고 소변이 줄면 바로 진료를 받아요')가 붙는 자리 (PR #184 리뷰). 병 이름으로 금기를 맞추면서 dev에서는 안 맞던
 # 문장도 맞게 되어, 금기 말 뒤에 흔히 붙는 연결('마시고'·'말며'·'안 되며'·'않도록 하고' 등)도 나눈다. 더 잘게 나누면 남는 문장만 는다
-_CLAUSE_SPLIT = re.compile(r"거나|말고|않고|않으며|마시고|마시며|말며|되며|되고|되니|않도록\s*하고|[,，]")
+_CLAUSE_SPLIT = re.compile(rf"거나|{_AFTER_TABOO.pattern}|되며|되고|되니|[,，]")
 # 금기 조건 없이 금기 말끝만 있는 마디 ('간장애가 있거나 신장애가 있으면, 이 약을 먹이지 마세요'의 뒷마디)
 _TABOO_TAIL_ONLY = re.compile(
-    r"^\s*(?:이\s*약을?\s*)?(?:먹이|먹|쓰|사용하|바르|복용하)(?:지|시지)\s*(?:마세요|마십시오|말아요|않아요|않습니다)\.?\s*$"
+    r"^\s*(?:(?:이\s*약을?\s*)?(?:절대\s*)?(?:먹이|먹|쓰|사용하|바르|복용하|넣|뿌리)(?:지|시지|면)(?:\s*(?:마세요|마십시오|말아요|않아요|않습니다))?"
+    # 금기 말 뒤에 말끝만 남은 것: '먹이지 않는 약이에요'·'먹이지 않는 것이 좋아요'·'먹이지 말아 주세요'
+    r"|(?:금기\s*대상|약|것|게)(?:이에요|예요|입니다|이\s*(?:좋|바람직)[가-힣]*(?:\s*(?:적혀|되어)\s*있[가-힣]*)?)"
+    r"|(?:정해져\s*|적혀\s*)?있(?:어요|습니다)|주세요|주십시오|\([^)]{1,20}\))\.?\s*$"
 )
 
 
@@ -1577,12 +1654,30 @@ def _reason_in_reference(reason: str, ref: str) -> bool:
     """LLM 약사 확인 이유가 그 약 참고자료의 구체적인 내용인가.
 
     ① 일반 낱말을 뺀 내용어가 1개 이상 있고 ② 내용어의 3분의 2 이상이 참고자료 한 문장에 있으며(sg.grounded)
-    ③ 문법 낱말이 아닌 내용어는 하나도 빠짐없이 참고자료에 있다. ②만 보면 '갈락토오스 불내성, 유당분해효소 결핍증,
-    뇌전증이 있는지'처럼 근거 있는 낱말 사이에 낀 근거 없는 병 이름이 통과한다 (#197 리뷰)."""
+    ③ 문법 낱말이 아닌 내용어는 하나도 빠짐없이 참고자료에 있고 ④ 병이 '없으면'이라고 뜻을 뒤집지 않았다.
+    ②만 보면 '갈락토오스 불내성, 유당분해효소 결핍증, 뇌전증이 있는지'처럼 근거 있는 낱말 사이에 낀 근거 없는 병 이름이 통과한다 (#197 리뷰)."""
     words = [w for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", reason) if not _REASON_GENERIC.match(w)]
     return (
         bool(words)
         and sg.grounded(reason, ref)
         and not _unsupported_words(reason, ref)
         and not _unsupported_diseases(reason, ref)  # '고혈압'처럼 끝말로 알 수 없는 병 이름 (PATIENT_DZ_WORDS)
+        and not _flips_condition(reason, ref)
+    )
+
+
+# '불내성이 없으면'·'불내성이 없는 아이'. 확인을 권하는 '없는지'는 뜻을 뒤집은 말이 아니다
+_WITHOUT = re.compile(
+    r"([가-힣]{2,}?)(?:이|가|은|는)?\s*(?:없(?:으면|다면|을\s*때|으니|어서|으므로|는(?!지))|아니(?:면|라면|므로|니))"
+)
+
+
+def _flips_condition(reason: str, ref: str) -> bool:
+    """참고자료가 병·상태가 있을 때를 말하는데 LLM 이유는 그 병이 '없으면'이라고 하는가 (낱말은 같아 근거 비교를 통과한다)."""
+    flat = _ns(ref)
+    return any(
+        _DISEASE_END.search(m[1])
+        and not m[1].endswith("적응증")  # '소아 적응증이 없는 약'은 병이 없다는 말이 아니다
+        and not re.search(re.escape(m[1]) + r"(?:이|가|은|는)?(?:없|아닌|아니)", flat)
+        for m in _WITHOUT.finditer(reason)
     )
