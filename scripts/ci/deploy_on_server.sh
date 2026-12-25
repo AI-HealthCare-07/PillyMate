@@ -138,6 +138,18 @@ else
   DB_CHANGE=done
 fi
 
+# 되돌리기(예전 버전으로 다시 배포)는 적용할 DB 변경이 없어 위를 그냥 지나온다. 바뀐 DB에서 오류를 낼 버전이면
+# 서비스를 바꾸기 전에 여기서 멈춘다. 비교하지 못했을 때도 맞는지 알 수 없으므로 멈춘다 (#283 리뷰)
+say "배포할 버전과 DB 구조 비교"
+SCHEMA=0
+new_compose run --rm --no-deps -T fastapi uv run --no-sync python - <"$RELEASE/check_db_schema.py" || SCHEMA=$?
+case "$SCHEMA" in
+  0) ;;
+  3) say "[배포 중단] 배포할 버전이 지금 DB 구조와 맞지 않습니다" ;;
+  *) say "[배포 중단] 배포할 버전과 DB 구조가 맞는지 비교하지 못했습니다" ;;
+esac
+[[ "$SCHEMA" == "0" ]]
+
 # ---------- 3. 바꾸기: 여기서부터 실패하면 이전 버전으로 되돌린다 ----------
 say "새 버전으로 바꾸기"
 cp -p .env docker-compose.yml previous/

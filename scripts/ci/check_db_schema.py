@@ -1,7 +1,8 @@
-"""지금 켜져 있는 앱 버전이 지금 DB 구조와 맞는지 비교한다. 읽기만 한다.
+"""이 스크립트를 실행한 컨테이너의 앱 버전이 지금 DB 구조와 맞는지 비교한다. 읽기만 한다.
 
-배포 스크립트가 DB 변경 뒤에 실패했을 때, 이전 버전 컨테이너 안에서 실행한다:
-    docker exec -i fastapi uv run --no-sync python - < check_db_schema.py
+배포 스크립트(deploy_on_server.sh)가 두 번 쓴다:
+- 버전을 바꾸기 전, 배포할 버전으로 (예전 버전으로 되돌릴 때 바뀐 DB와 맞지 않으면 멈추려고)
+- DB 변경 뒤에 실패했을 때, 켜져 있는 이전 버전으로 (DB 복구가 필요한지 알리려고)
 
 종료 코드: 0 = 문제를 찾지 못함, 3 = 맞지 않음, 그 밖 = 비교하지 못함.
 표와 열이 있는지, 앱이 모르는 필수 열이 생겼는지만 본다. 자료형과 데이터는 비교하지 않는다.
@@ -41,7 +42,7 @@ async def find_problems() -> list[str]:
                 known = set(model._meta.fields_db_projection.values())
                 actual = tables[table]
                 problems += [f"열이 없음: {table}.{c}" for c in sorted(known - actual.keys())]
-                # 이전 버전은 이 열을 채우지 않으므로 새로 저장할 때 실패한다
+                # 이 버전은 이 열을 채우지 않으므로 새로 저장할 때 실패한다
                 problems += [
                     f"앱이 모르는 필수 열: {table}.{c}"
                     for c, must_fill in sorted(actual.items())

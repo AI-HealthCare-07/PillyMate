@@ -1,6 +1,6 @@
 # main에 합쳐지고 자동 검사(ci.yml)가 모두 통과하면 운영 서버에 배포한다.
 # 켜고 끄기: 저장소 변수 DEPLOY_ENABLED가 true일 때만 돈다.
-# 되돌리기: Actions에서 예전 deploy 실행을 열고 "Re-run all jobs"를 누른다 (DB는 되돌리지 않는다).
+# 되돌리기: Actions에서 예전 deploy 실행을 열고 "Re-run all jobs"를 누른다 (DB는 되돌리지 않는다. 그 버전이 지금 DB 구조와 맞지 않으면 바꾸지 않고 멈춘다).
 # 준비할 값: docs/guides/2026-12-24_자동_배포_설정_JR1121-oss.md
 name: deploy
 
