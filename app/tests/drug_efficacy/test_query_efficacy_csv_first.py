@@ -1,4 +1,5 @@
 """처방 조회(홈 배지)의 약효 — 내부 허가정보 CSV로 먼저 찾고, 못 찾은 약만 식약처 API에 묻는다.
+약봉투에 인쇄된 분류는 둘 다 못 찾았을 때만 쓴다 (같은 약이 처방전·약봉투에서 같은 배지로 보이게).
 
 예전에는 조회 때마다 약마다 식약처 API를 불러서, 5초 안에 답이 없으면(ReadTimeout) 홈 배지가 비었다.
 """
@@ -8,6 +9,8 @@ from collections.abc import Coroutine
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from app.services import prescription_query as pq
 from app.services.drug_efficacy import Efficacy
@@ -52,10 +55,41 @@ def test_only_csv_misses_go_to_mfds_api():
     assert (found[2].label, found[2].atc_code, found[2].source) == ("가래약(거담제)", "R05CB06", "mfds_atc")
 
 
-def test_printed_bag_category_still_comes_first():
-    bag = {"name": "코대원시럽", "pharmacy_info": {"category": "[진해거담제]"}}
-    with patch.object(pq, "efficacy_for_medications", AsyncMock(return_value={})):
-        found = _run(pq.efficacies_of([med(1, "코대원시럽", bag)]))
+def bag(name: str, category: str) -> dict[str, Any]:
+    return {"name": name, "pharmacy_info": {"category": category}}
+
+
+@pytest.mark.parametrize(
+    ("name", "printed"),
+    [
+        ("벤토린에보할러", "[기관지확장제]"),
+        ("뮤코펙트정", "[거담제]"),
+        ("타리비드점안액", "[항생점안제]"),
+        ("콘서타OROS서방정18밀리그램", "[ADHD치료제]"),
+    ],
+)
+def test_same_drug_has_same_badge_from_prescription_and_bag(name: str, printed: str):
+    api = AsyncMock(return_value={})
+    with patch.object(pq, "efficacy_for_medications", api):
+        found = _run(pq.efficacies_of([med(1, name), med(2, name, bag(name, printed))]))
+
+    assert found[1] == found[2]
+    assert found[2].source != "pharmacy_bag"
+    api.assert_not_called()
+
+
+def test_mfds_api_comes_before_printed_bag_category():
+    from_api = Efficacy(label="가래약(거담제)", atc_code="R05CB06", source="mfds_atc")
+    with patch.object(pq, "efficacy_for_medications", AsyncMock(return_value={1: from_api})):
+        found = _run(pq.efficacies_of([med(1, NOT_IN_CSV, bag(NOT_IN_CSV, "[거담제]"))]))
+
+    assert found == {1: from_api}
+
+
+@pytest.mark.parametrize("api", [AsyncMock(return_value={}), AsyncMock(side_effect=RuntimeError("조회 실패"))])
+def test_printed_bag_category_is_used_when_nothing_else_found(api: AsyncMock):
+    with patch.object(pq, "efficacy_for_medications", api):
+        found = _run(pq.efficacies_of([med(1, NOT_IN_CSV, bag(NOT_IN_CSV, "[진해거담제]"))]))
 
     assert (found[1].label, found[1].source) == ("진해거담제", "pharmacy_bag")
 
