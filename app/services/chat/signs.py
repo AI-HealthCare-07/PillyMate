@@ -151,8 +151,15 @@ _ALREADY_USED = re.compile(
     r"먹였|먹었|먹(?:여|어)\s*(?:버|봤|줬)|먹(?:이)?고\s*있|먹(?:이)?는데|먹[은인]\s*(?:것|거|건|게|지|적)"
     r"|마셨|삼켰|줬|주었|발랐|썼|넣었|뿌렸|나눴"
 )
-# "형이 아파서 우리 아이 시럽을 먹이려고요"는 형에게 주려는 말일 수 있다. "형한테 옮아서"는 우리 아이가 아픈 이야기다
-_SO_GIVE = re.compile(r"(?:서|니까|길래)[\s,]*$")
+# 형제가 지금 아프면 "동생이 열나는데 우리 아이 해열제 몇 mL 먹여요?"처럼 형제에게 먹이려는 말일 수 있다 (#297 리뷰).
+# 그래서 형제의 병이 지난 일("형이 감기였는데", "다 나았는데")이거나 우리 아이가 옮은 이야기("형한테 옮아서")일 때만 배경으로 본다
+_WAS_SICK = re.compile(
+    r"(?:염|감기|독감|코로나|수두|수족구|천식|병|몸살)(?:이었|였)|다\s*나(?:았|은)"
+    r"|(?:한테|에게)서?\s*(?:[가-힣]{1,6}(?:이|가|을|를)?\s*)?옮(?!기|겨|긴|길)"
+)
+_SICK_NOW = re.compile(
+    r"지금|오늘|아직|계속|또|다시|부터|아프|아파|아픈|힘들|(?:열|기침|콧물|설사|구토)(?:이|도|을|를)?\s*(?:나|나고|있|심|해|하|펄)|토(?:해|하)"
+)
 
 
 def asks_own_medicine(text: str) -> bool:
@@ -160,12 +167,12 @@ def asks_own_medicine(text: str) -> bool:
 
     LLM은 이 질문에 이 아이 약을 맞게 답하면서도 other_child를 자주 true로 골라, 서버가 맞는 답을 버렸다.
     다른 아이의 용량을 답하는 것이 더 위험하므로, 형제 → 우리 아이 순서이고 둘 사이에 약 이야기가 없을 때만 True다.
-    우리 아이 약을 이미 먹였거나 형제에게 주려는 말일 수 있으면 전처럼 막는다."""
+    우리 아이 약을 이미 먹였거나, 형제가 지금 아파서 형제에게 주려는 말일 수 있으면 전처럼 막는다."""
     siblings, owns = list(_SIBLING.finditer(text)), list(_OWN.finditer(text))
     if not siblings or len(owns) != 1 or siblings[-1].end() > owns[0].start() or _SHARE.search(text):
         return False
     between = text[siblings[0].end() : owns[0].start()]
-    if _ALREADY_USED.search(text, owns[0].end()) or _SO_GIVE.search(between) and not _CONTAGION.search(between):
+    if _ALREADY_USED.search(text, owns[0].end()) or not _WAS_SICK.search(between) or _SICK_NOW.search(between):
         return False
     return not _MEDICINE_TALK.search(between) and bool(_OWN_MEDICINE.match(text, owns[0].end()))
 
