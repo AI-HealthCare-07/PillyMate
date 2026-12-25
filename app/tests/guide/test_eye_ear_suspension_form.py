@@ -14,6 +14,7 @@ from app.services.guide.unreviewed_drug_reference import target_item
         ("로테프로점안현탁액0.5%(로테프레드놀에타보네이트)", "점안현탁액"),
         ("후메론-플러스점안현탁액", "점안현탁액"),
         ("실로덱스점이현탁액", "점이현탁액"),
+        ("로테맥스 점안 현탁액", "점안현탁액"),
     ],
 )
 def test_eye_and_ear_suspensions_are_external(name: str, form: str) -> None:

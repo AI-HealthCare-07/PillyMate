@@ -482,7 +482,7 @@ def form_word(name: str | None) -> str | None:
         name
     ):  # '정'(먹는 약)으로 읽으면 외용 처방에 허가 원문이 붙지 않는다. '세프프로질정'은 '정'이다
         return VAGINAL_FORM
-    stem = re.split(r"[\(（]", name or "")[0]
+    stem = re.sub(r"\s", "", re.split(r"[\(（]", name or "")[0])  # '로테맥스 점안 현탁액'처럼 띄어 쓴 이름 (#294 리뷰)
     return next((w for w in EXTRA_FORM_WORDS if w in stem), None) or parse_name(name or "").form
 
 
