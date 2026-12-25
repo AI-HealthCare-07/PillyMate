@@ -31,7 +31,7 @@ def test_conditions_of_asthma_and_rhinitis():
         "asthma",
         "rhinitis",
     }
-    assert generator.conditions_of({"diagnosis_user_input": "만성 부비동염"}) == {"sinusitis"}
+    assert generator.conditions_of({"diagnosis_user_input": "만성 부비동염"}) == {"sinusitis", "sinusitis_chronic"}
 
 
 def test_template_items_follow_condition_and_have_official_source():
