@@ -24,6 +24,7 @@ import datetime as dt
 import difflib
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
@@ -46,7 +47,7 @@ from app.services.prescription_registration import (
     medication_fields_from_ocr,
     prepare_upload,
 )
-from ocr import RETAKE, OcrError, OcrInputError, judge_ocr_confidence, run_ocr
+from ocr import RETAKE, OcrError, OcrInputError, is_low_confidence, judge_ocr_confidence, run_ocr
 from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, forms_agree, parse_strength
 from ocr.ocr_result_formatter import find_max_daily_count
 
@@ -123,12 +124,48 @@ def _permit_seqs(name: str | None) -> set[str]:
     return {item.item_seq for item in default_permit_index().by_name.get(key, [])} if key else set()
 
 
+# 복합제 함량 '500/2.5mg', '500mg/2.5mg', '10/5/25'. 뒤가 부피('228mg/5ml')면 농도라 복합제로 보지 않는다
+_COMBO = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:mg|밀리그[램람])?(?:\s*/\s*\d+(?:\.\d+)?(?![\d.]|\s*(?:ml|밀리리터))\s*(?:mg|밀리그[램람])?)+",
+    re.IGNORECASE,
+)
+
+
+def _combo_numbers(name: str) -> list[float] | None:
+    """'글루코반스정500/2.5' → [500, 2.5]. 복합제 함량이 없으면 None."""
+    found = _COMBO.search(re.sub(r"(?<=\d),(?=\d{3})", "", unicodedata.normalize("NFKC", name)))  # 1,000 → 1000
+    return [float(x) for x in re.findall(r"\d+(?:\.\d+)?", found.group())] if found else None
+
+
 def _strengths_conflict(a: str, b: str) -> bool:
-    """두 이름에 함량이 모두 적혀 있는데 다르면 True ('타이레놀정160mg' ↔ '타이레놀정80mg')."""
-    x, y = parse_strength(a), parse_strength(b)
-    if x is None or y is None:
+    """두 이름에 함량이 모두 적혀 있는데 다르면 True ('타이레놀정160mg' ↔ '타이레놀정80mg').
+
+    둘 다 단위가 있으면 이름 확인·가이드와 같은 name_strength로 본다 ('타세놀8시간이알서방정650mg' ↔ '…325mg'은 다른 약).
+    한쪽에 단위가 없으면 첫 숫자를 비교하되, 소수점 아래만 빠진 것은 다르다고 단정하지 않는다 (_decimal_dropped).
+    둘 다 복합제면 단위가 어디에 붙었는지와 관계없이 '/'로 나눈 숫자를 모두 비교한다 (#295 리뷰).
+    """
+    from app.services.guide.permit_ingredient_index import name_strength  # 색인 모듈은 처음 쓸 때 읽는다
+
+    combo_a, combo_b = _combo_numbers(a), _combo_numbers(b)
+    if combo_a and combo_b:
+        return combo_a != combo_b
+    x, y = name_strength(a), name_strength(b)
+    if x is not None and y is not None:
+        return x != y
+    p, q = parse_strength(a), parse_strength(b)
+    if p is None or q is None:
         return False
-    return x[0] != y[0] or (x[1] is not None and y[1] is not None and x[1] != y[1])
+    return p[0] != q[0] and not _decimal_dropped(a, b)
+
+
+def _decimal_dropped(a: str, b: str) -> bool:
+    """단위 없는 숫자가 다른 쪽 함량에서 소수점 아래만 뺀 값인지 ('시럽228' ↔ '시럽228.5mg').
+    OCR이 뒤를 놓쳤을 수도, '정2'와 '정2.5mg'처럼 다른 약일 수도 있어 확인 필요로만 알린다."""
+    p, q = parse_strength(a), parse_strength(b)
+    if p is None or q is None or (p[1] is None) == (q[1] is None):
+        return False
+    bare, full = (p[0], q[0]) if p[1] is None else (q[0], p[0])
+    return bare != full and bare == int(full)
 
 
 def _one_letter_typo(a: str, b: str) -> bool:
@@ -156,16 +193,21 @@ def match_kind(rx_name: str | None, bag_name: str | None) -> MatchKind | None:
     CHECK — 값을 채우지 않고 보호자에게 확인을 부탁한다.
       5. 한 글자만 다르거나(5글자 이상), 앞 5글자 이상·70% 이상이 같다. OCR 오독('동페리돈'↔'돔페리돈')일 수도 있지만
          같은 상표의 다른 제품('아모크라네오'↔'아모크라듀오', '클래리시드정'↔'클래리시드엑스엘정')과 글자로 구분할 수 없다.
+      6. 함량을 뺀 이름이 같고, 단위 없는 숫자가 소수점 아래만 빠졌다 ('시럽228' ↔ '시럽228.5mg').
     이름이 비슷하기만 한 다른 약('코푸시럽' ↔ '코대원시럽')은 어느 쪽도 아니다. 용량·일수가 같아도 마찬가지다.
     """
     a, b = rx_name or "", bag_name or ""
     key_a, key_b = _name_key(a), _name_key(b)
     if not key_a or not key_b:
         return None
+    if _strengths_conflict(a, b):  # 이름 열쇠는 '/' 뒤를 버려 '500/2.5mg'과 '500/5mg'이 같아지므로 먼저 본다
+        return None
     if key_a == key_b:
         return MatchKind.SAME
-    if _strengths_conflict(a, b) or not forms_agree(a, b):
+    if not forms_agree(a, b):
         return None
+    if _decimal_dropped(a, b):
+        return MatchKind.CHECK if _base_name(key_a) == _base_name(key_b) else None
     seqs_a, seqs_b = _permit_seqs(a), _permit_seqs(b)
     if seqs_a and seqs_b:
         return MatchKind.SAME if seqs_a & seqs_b else None
@@ -232,7 +274,8 @@ def mismatched_fields(current: dict[str, Any], bag: dict[str, Any]) -> list[str]
     for key in COMPARED:
         a, b = _plain(current.get(key)), bag.get(key)
         if key == "as_needed":
-            if bool(a) != bool(b):
+            # 약봉투 용법이 필요시인지 불확실하면(OCR이 보호자에게 물으라고 한 약) 다르다고 하지 않는다
+            if not bag.get("as_needed_check") and bool(a) != bool(b):
                 out.append(key)
         elif a is not None and b is not None and not _same_number(a, b):
             out.append(key)
@@ -253,9 +296,15 @@ def mismatch_reason(fields: list[str]) -> str | None:
 
 
 def bag_values(bag_med: dict[str, Any]) -> dict[str, Any]:
-    """약봉투 약 한 줄 → 처방전 약 스냅샷의 pill_bag에 남길 값 (숫자·단위·용법·이름만)."""
-    keys = ("name", "unit", "unit_source", *FILLABLE, "as_needed")
-    return {k: bag_med.get(k) for k in keys}
+    """처방전 기록에 남길 약봉투 값과 하루 최대 횟수의 확인 표시."""
+    keys = ("name", "unit", "unit_source", *FILLABLE, "as_needed", "as_needed_check")
+    values = {k: bag_med.get(k) for k in keys}
+    confidence = bag_med.get("field_confidence")
+    if values["max_daily_count"] not in (None, "") and isinstance(confidence, dict):
+        score = confidence.get("max_daily_count")
+        if not isinstance(score, int | float) or isinstance(score, bool) or is_low_confidence(score):
+            values["max_daily_count_low"] = True
+    return values
 
 
 def _clean_bag_med(bag_med: dict[str, Any]) -> dict[str, Any]:
@@ -392,6 +441,26 @@ def _check_can_attach(prescription: Prescription, medications: list[Medication])
         raise PillBagConflictError(MSG_ALREADY)
 
 
+def _kept_field_confidence(snapshot: dict, bag_med: dict, skipped: set[str]) -> dict[str, float]:
+    """처방전 값을 그대로 쓰는 칸도 약봉투에서 흐리게 읽었으면 확인한다. 원래 더 낮은 신뢰도는 올리지 않는다."""
+    confidence = snapshot.get("field_confidence")
+    if not isinstance(confidence, dict):
+        return {}
+    bag_confidence = bag_med.get("field_confidence") or {}
+    kept = {}
+    for key in ("dose_per_time", "unit", "daily_count", "total_days", "max_daily_count"):
+        if key in skipped or snapshot.get(key) in (None, "") or bag_med.get(key) in (None, ""):
+            continue
+        score = bag_confidence.get(key)
+        if not isinstance(score, int | float) or isinstance(score, bool) or not is_low_confidence(score):
+            continue
+        previous = confidence.get(key)
+        kept[key] = (
+            min(previous, score) if isinstance(previous, int | float) and not isinstance(previous, bool) else score
+        )
+    return kept
+
+
 def _updated_snapshot(
     med: Medication,
     bag_med: dict[str, Any],
@@ -406,6 +475,16 @@ def _updated_snapshot(
     )
     confidence = dict(snapshot.get("field_confidence") or {})
     bag_confidence = bag_med.get("field_confidence") or {}
+    kept = _kept_field_confidence(snapshot, bag_med, set(plan).union(confirmed or []))
+    confidence.update(kept)
+    changed = plan.keys() | kept.keys()
+    if snapshot.get("as_needed_low_fields"):
+        snapshot["as_needed_low_fields"] = [key for key in snapshot["as_needed_low_fields"] if key not in changed]
+    mismatched = changed.intersection(bag_med.get("number_mismatch_fields") or [])
+    if mismatched:
+        snapshot["number_mismatch_fields"] = sorted(mismatched.union(snapshot.get("number_mismatch_fields") or []))
+    if bag_med.get("as_needed_check") is True:
+        snapshot["as_needed_check"] = True
     for key, value in plan.items():
         snapshot[key] = value
         confidence[key] = bag_confidence.get(key)

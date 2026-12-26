@@ -3,6 +3,7 @@ import math
 import pytest
 
 from ocr import medicine_bag_parser
+from ocr.ocr_result_formatter import format_medicine_bag_result
 from ocr.tests.fake_clova_fields import fake_field, fake_medicine_bag_fields, rotate_fields
 
 
@@ -70,7 +71,7 @@ def test_bag_without_category_labels_has_no_guide_drugs():
         # 앞 글자가 숫자가 아니면 마침표를 소수점으로 잇지 않는다
         ("식후. 5mL씩 3회 5일분", {"1회용량": 5, "단위": "mL", "1일횟수": 3, "일수": 5, "필요시": False}),
         ("No. 2정씩 3회 5일분", {"1회용량": 2, "단위": "정", "1일횟수": 3, "일수": 5, "필요시": False}),
-        ("필요시 1/2정씩 3일분", {"1회용량": None, "단위": None, "1일횟수": None, "일수": None, "필요시": False}),
+        ("필요시 1/2정씩 3일분", {"1회용량": 0.5, "단위": "정", "1일횟수": None, "일수": 3, "필요시": True}),
     ],
 )
 def test_parse_dose_text(dose_text, expected):
@@ -82,6 +83,19 @@ def test_split_decimal_point_lowers_the_dose_confidence_only():
     confidences = medicine_bag_parser.dose_confidences([("O.", 0.41), ("25정씩3회10일분", 0.99)])
 
     assert confidences == {"1회용량": 0.41, "단위": 0.99, "1일횟수": 0.99, "일수": 0.99}
+
+
+@pytest.mark.parametrize(
+    ("pieces", "times"),
+    [
+        ([("1", 0.91), ("/", 0.41), ("2", 0.92), ("정씩", 0.93), ("3회", 0.94), ("5일분", 0.95)], 0.94),
+        ([("필요시", 0.31), ("0,", 0.41), ("25", 0.92), ("정씩", 0.93), ("5일분", 0.95)], None),
+    ],
+)
+def test_split_amount_includes_separator_in_confidence(pieces, times):
+    confidences = medicine_bag_parser.dose_confidences(pieces)
+
+    assert confidences == {"1회용량": 0.41, "단위": 0.93, "1일횟수": times, "일수": 0.95}
 
 
 def test_number_label_is_not_part_of_the_dose():
@@ -174,3 +188,20 @@ def test_bracketed_note_outside_the_table_does_not_hide_the_taking_row(position)
     assert result["복용표시"]["복용시점"] == "식후 30분"
     last = result["약품"][-1]
     assert (last["명칭"], last["성상"], last["보관"]) == ("후시딘연고", "흰색 연고", None)
+
+
+@pytest.mark.parametrize(
+    ("x", "effect", "storage"), [(900, "세균 감염 발열시", "냉장 보관"), (1040, "세균 감염", "냉장 보관 발열시")]
+)
+def test_condition_in_effect_or_lower_dose_row(x, effect, storage):
+    fields = [*fake_medicine_bag_fields(), fake_field("발열시", x, 305)]
+    parsed = medicine_bag_parser.parse(fields)
+    first = parsed["약품"][0]
+    assert "발열시" in first["안내줄"]
+    assert "설사시" not in first["안내줄"]
+    assert (first["효능"], first["보관"], first["주의사항"]) == (effect, storage, "설사시")
+
+    meds = format_medicine_bag_result(parsed)["medications"]
+    assert [m["as_needed_check"] for m in meds] == [True, False, False]
+    assert (meds[0]["usage"], meds[0]["daily_count"], meds[0]["as_needed"]) == ("식후 30분", 3, False)
+    assert meds[0]["pharmacy_info"]["efficacy"] == effect

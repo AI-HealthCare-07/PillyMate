@@ -86,7 +86,7 @@ export function DayRecordPopover({
 
   const isPast = date < today;
   const isToday = date === today;
-  const canEdit = isPast && doses.some((d) => !d.given || d.canCancel);
+  const canEdit = isPast && doses.some((d) => !d.given || d.canCancel || d.isSaving);
 
   // 고칠 약이 없어지면 읽기 모드로 돌려놔요.
   useEffect(() => {

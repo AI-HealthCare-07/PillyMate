@@ -373,3 +373,36 @@ def test_never_changes_numbers_in_words_after_strength():
     dictionary = small_dictionary("가나다라시럽5mg/2ml")
 
     assert dictionary.correct("가나다라시럽5mg/3ml").name == "가나다라시럽5mg/3ml"
+
+
+@pytest.mark.parametrize(
+    ("read", "insurance_code", "expected"),
+    [
+        ("지미아이30%시", "694004051", "지미아이30%시럽"),  # 제형 글자 일부가 빠짐 (rx7_train_12·22)
+        ("라모크린375밀리그람", "670104710", "라모크린정375밀리그람"),  # 함량 앞 제형이 빠짐
+        ("맥시부펜시", "643500802", "맥시부펜시럽"),
+    ],
+)
+def test_restores_missing_form_letters_from_insurance_code(read, insurance_code, expected):
+    result = correct_drug_name(read, insurance_code=insurance_code)
+
+    assert result.name == expected
+    assert result.rules == ("R5",)
+    assert result.code_confirmed
+
+
+@pytest.mark.parametrize(
+    ("read", "insurance_code"),
+    [
+        ("지미아이30%시", None),  # 코드가 없으면 채우지 않는다
+        ("지미아이30%시", "694000571"),  # 코드가 함량 없는 다른 품목(지미아이시럽)을 가리킴
+        ("라모크린375밀리그람", "670100210"),  # 코드 품목은 625mg
+        ("맥시부펜", "643500802"),  # 짧게 적은 이름일 수 있다
+        ("코미플루현탁용분말6mg", "670304831"),  # 뒤의 '/mL'만 다른 맞는 이름
+    ],
+)
+def test_does_not_restore_when_code_or_strength_differs(read, insurance_code):
+    result = correct_drug_name(read, insurance_code=insurance_code)
+
+    assert not result.corrected
+    assert result.name == read

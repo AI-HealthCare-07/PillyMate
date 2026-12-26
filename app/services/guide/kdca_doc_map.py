@@ -65,13 +65,17 @@ def _entry_for(code: str, table: dict[str, dict], blocked: frozenset[str]) -> di
     return table[key] if key else None
 
 
-def _when_ok(when: dict | None, age_years: int | None, allergy_hint: bool) -> bool:
+def _when_ok(when: dict | None, age_years: int | None, allergy_hint: bool, age_months: int | None = None) -> bool:
     if not when:
         return True
     if "max_age_years" in when and (age_years is None or age_years > when["max_age_years"]):
         return False
     if "min_age_years" in when and (age_years is None or age_years < when["min_age_years"]):
         return False
+    if "min_age_months" in when:
+        months = age_months if age_months is not None else (age_years * 12 if age_years is not None else None)
+        if months is None or months < when["min_age_months"]:
+            return False
     return not ("allergy_hint" in when and bool(when["allergy_hint"]) != allergy_hint)
 
 
@@ -81,6 +85,7 @@ def docs_for(
     allergy_hint: bool = False,
     table: dict[str, dict] | None = None,
     blocked: frozenset[str] | None = None,
+    age_months: int | None = None,
 ) -> list[KdcaDoc]:
     """처방 질병분류기호들 → 쓸 문서 (코드 순서대로, 같은 문서는 한 번만). 나이를 모르면 나이 조건 문서는 쓰지 않는다.
 
@@ -95,7 +100,7 @@ def docs_for(
         if not entry or entry["match"] == "none":
             continue
         for doc in entry["docs"]:
-            if _when_ok(doc.get("when"), age_years, allergy_hint) and all(d.sn != doc["sn"] for d in out):
+            if _when_ok(doc.get("when"), age_years, allergy_hint, age_months) and all(d.sn != doc["sn"] for d in out):
                 out.append(_kdca_doc(entry, doc["sn"]))
     return out
 
@@ -228,9 +233,10 @@ DIAGNOSIS_WORDS: dict[str, int] = {
 
 
 # 병명 없이 증상 버튼만 고른 처방에 붙이는 질병관리청 증상 문서 (2026-12-21). 증상 자체를 다룬 문서만 둔다:
-# 발열(6951)·변비(5722). 기침·콧물·설사·구토·발진·귀 아픔은 병별 문서 안에만 있어, 병명 없이 그 병 문서를 붙이면
-# 증상으로 병을 짐작하는 셈이라 쓰지 않는다. 문서 문장은 고치지 않고 인용한다(DIAGNOSIS_WORDS와 같은 문서 번호).
-SYMPTOM_DOCS: dict[str, int] = {"열": DIAGNOSIS_WORDS["열"], "변비": DIAGNOSIS_WORDS["변비"]}
+# 발열(6951)·변비(5722)는 DIAGNOSIS_WORDS와 같은 문서다. 설사(6967)는 어른 이야기가 섞인 문서라 팀이 고른 원문 문장만 쓰고
+# (app/data/kdca_symptom_quotes.json), 병명 글자로는 찾지 않는다. 기침·콧물·구토·발진·귀 아픔은 아이에게 쓸 증상 문서가 없거나
+# 정해지지 않았다. 병명 없이 병별 문서를 붙이면 증상으로 병을 짐작하는 셈이라 쓰지 않는다. 문서 문장은 고치지 않고 인용한다.
+SYMPTOM_DOCS: dict[str, int] = {"열": DIAGNOSIS_WORDS["열"], "설사": 6967, "변비": DIAGNOSIS_WORDS["변비"]}
 
 
 # 열이 나는 병이 아닌 문서: 이 문서만 찾았으면 '열'을 그 병의 증상으로 보지 않고 발열 문서도 쓴다
@@ -274,6 +280,7 @@ def docs_for_sns(
     allergy_hint: bool = False,
     table: dict[str, dict] | None = None,
     text: str = "",
+    age_months: int | None = None,
 ) -> list[KdcaDoc]:
     """병명 글자로 찾은 문서 번호 → 쓸 문서 (주어진 순서, 같은 문서는 한 번만).
 
@@ -285,7 +292,7 @@ def docs_for_sns(
     out: list[KdcaDoc] = []
     for sn in sns:
         rows = [d for e in table.values() for d in e["docs"] if d["sn"] == sn]
-        if not rows or any(not _when_ok(d.get("when"), age_years, allergy_hint) for d in rows):
+        if not rows or any(not _when_ok(d.get("when"), age_years, allergy_hint, age_months) for d in rows):
             continue
         doc = doc_for_sn(sn, table, text=text)
         if doc and all(d.sn != sn for d in out):

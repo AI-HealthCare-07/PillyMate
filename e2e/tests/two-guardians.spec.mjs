@@ -65,6 +65,52 @@ test('다른 보호자 기록은 부보호자에게 취소 버튼이 없고 본�
   });
 });
 
+test('부보호자가 지난 기록을 저장하는 동안 기록 고치기 화면을 유지한다', async ({ browser }, info) => {
+  test.skip(...waiting('dose'));
+  await twoGuardians(browser, info, async (s, a, b) => {
+    const [rx] = s.prescriptions;
+    const yesterday = new Date(Date.parse(s.today) - 86_400_000).toISOString().slice(0, 10);
+    const response = await api(`/prescriptions/${rx.id}/doses`, s.owner, {
+      method: 'PUT',
+      body: JSON.stringify({
+        dose_date: yesterday,
+        items: ['아침', '저녁'].flatMap((slot) =>
+          rx.medication_ids.map((id) => ({ medication_id: id, slot, is_taken: true }))),
+      }),
+    });
+    expect(response.status).toBe(200);
+    await b.goto('/history');
+    await b.locator(`[data-cal-day="${yesterday}"]`).click();
+    await b.getByRole('button', { name: '기록 고치기' }).click();
+    let release;
+    let held = false;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await onSave(b, async (route, n) => {
+      if (n === 1) {
+        held = true;
+        await gate;
+      }
+      await route.continue();
+    });
+    const give = b.getByRole('button', { name: '점심 먹였어요로 바꾸기', exact: true });
+    try {
+      await give.click();
+      await expect.poll(() => held).toBe(true);
+      await expect(give).toHaveCount(0);
+      await expect(b.getByRole('button', { name: '완료', exact: true })).toBeVisible();
+    } finally {
+      release();
+    }
+    const cancel = b.getByRole('button', { name: '점심 체크 취소', exact: true });
+    await expect(cancel).toBeEnabled();
+    await cancel.click();
+    await expect.poll(() => savedCount(rx, '점심', yesterday)).toBe(0);
+    for (const slot of ['아침', '저녁']) {
+      expect(await savedCount(rx, slot, yesterday)).toBe(rx.medication_ids.length);
+    }
+  });
+});
+
 test('한 처방에 두 보호자의 체크가 섞이면 부보호자 본인 체크만 취소한다', async ({ browser }, info) => {
   test.skip(...waiting('dose'));
   await twoGuardians(browser, info, async (s, a, b) => {

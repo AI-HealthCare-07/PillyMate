@@ -179,6 +179,7 @@ def drop_ear_lookalikes(text: str) -> str:
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
+    "sinusitis_chronic": ("J32",),
     "asthma": ("J45", "J46"),
     "rhinitis": ("J30",),
     # 치과 치료 후: 신경치료 문장(only_for root_canal)은 K04나 '신경치료'를 적었을 때만. K02만 있으면 caries라 빠진다 (#165 리뷰)
@@ -194,7 +195,7 @@ OTHER_DERMATITIS = "dermatitis_other"
 DERMATITIS_WORDS = ("피부염", "습진", "두드러기")
 DERMATITIS_OTHER_CODES = ("L21", "L22", "L23", "L24", "L25", "L30", "L50")  # L21 지루 피부염은 템플릿 대신 6880
 CONDITION_FAMILIES = (
-    {"otitis", "sinusitis"},
+    {"otitis", "sinusitis", "sinusitis_chronic"},
     {"asthma", "rhinitis", OTHER_RHINITIS},
     {"caries", "root_canal"},
     {"atopic", OTHER_DERMATITIS},
@@ -213,6 +214,8 @@ def conditions_of(prescription: dict) -> set[str]:
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
+    if any("만성" in f and any(w in f for w in CONDITION_WORDS["sinusitis"]) for f in text.split("|")):
+        out.add("sinusitis_chronic")
     if "급성비염" in text and "rhinitis" not in by_word:
         out.discard("rhinitis")  # 보호자가 '급성 비염'이라고 적었으면 OCR 기호(J30)보다 그 말을 따른다
     if "비염" in text and "rhinitis" not in out:
@@ -1344,7 +1347,7 @@ def assemble(  # noqa: C901
         },
         {
             "factor": "처방 약",
-            "value": f"{len(medications)}종" + (f" (필요할 때 먹는 약 {prn}종)" if prn else ""),
+            "value": f"{len(medications)}종" + (f" (필요할 때 쓰는 약 {prn}종)" if prn else ""),
             "applied": "약 계열에 맞는 팁을 붙이고, 관리 포인트 순서에 반영했어요.",
         },
     ]
@@ -1548,7 +1551,7 @@ def generate(
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
         tpl = kdca_home_care_template(prescription, child["age_months"])
         if tpl is None and not has_diagnosis:
-            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·변비)만. 증상으로 병을 짐작하지 않는다
+            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·설사·변비)만. 증상으로 병을 짐작하지 않는다
             tpl = kdca_symptom_template(prescription.get("symptoms"), child["age_months"])
         if has_diagnosis:
             life_scope = "disease" if tpl else "no_data"

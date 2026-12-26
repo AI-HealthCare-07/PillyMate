@@ -581,9 +581,12 @@ class _TextSlice:
         self.confidence = confidence
 
 
+BRACKET_CATEGORY = re.compile(r"\[([^\[\]]+)\]")
+
+
 def _extract_category_from_text(text: str) -> str | None:
     """'[항생제] ...' 또는 '해열진통소염제 (NSAIDs ...)' → 분류명."""
-    bracket = re.search(r"\[([^\[\]]+)\]", text)
+    bracket = BRACKET_CATEGORY.search(text)
     if bracket:
         return bracket.group(1).strip() or None
     paren = re.match(r"^([가-힣·/\s]{2,20})\s*\([A-Za-z]", text.strip())
@@ -608,6 +611,7 @@ def _build_tabular_block(
     body_rows: list[list[Any]], start: int, end: int, col_split: float, right_limit: float
 ) -> dict[str, Any] | None:
     name_boxes, looks_parts, effect_lines, dose_boxes, storage_parts, all_boxes = [], [], [], [], [], []
+    guide_lines = []
     category: str | None = None
     for r in range(start, end):
         left_part = [b for b in body_rows[r] if b.x0 < col_split]
@@ -620,6 +624,9 @@ def _build_tabular_block(
         if not mid_part:
             continue
         mid_text = " ".join(b.text for b in mid_part).strip()
+        line = BRACKET_CATEGORY.sub("", mid_text, count=1).strip() if r == start else mid_text
+        if line:
+            guide_lines.append(line)
         if r == start and category is None and (found_cat := _extract_category_from_text(mid_text)):
             category = found_cat
         elif _is_dose_text(mid_text):
@@ -636,6 +643,7 @@ def _build_tabular_block(
         "성상": " ".join(looks_parts).strip() or None,
         "분류": category,
         "효능": " ".join(effect_lines).strip() or None,
+        "안내줄": guide_lines,
         "복용법": dose_text or None,
         "필요시": _is_as_needed_instruction(dose_text),
         "보관": " ".join(storage_parts).strip() or None,
@@ -749,6 +757,8 @@ def _build_card_block(card_boxes: list[Any], cat_parts: list[Any]) -> dict[str, 
 
     name, name_boxes, looks = _split_title_and_looks(card_rows[cat_row_idx - 1])
     category = " ".join(p.text for p in cat_parts).strip("[] ") or None
+    remainder = " ".join(b.text for b in card_rows[cat_row_idx] if id(b) not in cat_ids).strip()
+    guide_lines = [remainder] if remainder else []
     dose_boxes, warning_boxes, storage_parts, effect_lines = [], [], [], []
 
     for row in card_rows[cat_row_idx + 1 :]:
@@ -758,6 +768,7 @@ def _build_card_block(card_boxes: list[Any], cat_parts: list[Any]) -> dict[str, 
         non_badge_texts: list[str] = []
         for chunk in _split_badge_chunks(row):
             text = " ".join(b.text for b in chunk).strip()
+            guide_lines.append(text)
             if _is_dose_text(text):
                 dose_boxes.extend(chunk)
             elif STORAGE_BADGE_RE.search(text) and not CAUTION_BADGE_RE.search(text) and len(text) <= 15:
@@ -775,6 +786,7 @@ def _build_card_block(card_boxes: list[Any], cat_parts: list[Any]) -> dict[str, 
         "성상": looks,
         "분류": category,
         "효능": " ".join(effect_lines).strip() or None,
+        "안내줄": guide_lines,
         "복용법": dose_text or None,
         "필요시": _is_as_needed_instruction(dose_text),
         "보관": " ".join(storage_parts).strip() or None,
@@ -864,10 +876,12 @@ def _merged_drug(g: dict[str, Any], r: dict[str, Any]) -> dict[str, Any]:
 
     as_needed = bool(g.get("필요시"))
     r_cells = dict(r.get("칸신뢰도") or {})
+    mismatched = []
     if not as_needed and _total_mismatch(r):
         # 총투가 맞지 않으면 숫자 중 하나를 잘못 읽은 것이다. 어느 칸인지 몰라 세 칸 모두 확인 필요로 둔다.
-        for key in ("투약량", "횟수", "일수"):
+        for key, field in (("투약량", "dose_per_time"), ("횟수", "daily_count"), ("일수", "total_days")):
             r_cells[key] = _capped(r_cells.get(key), UNSURE_DOSE_CONFIDENCE)
+            mismatched.append(field)
     confs = [c for c in (g.get("신뢰도"), r.get("신뢰도")) if isinstance(c, int | float)]
     avg_conf = round(sum(confs) / len(confs), 2) if confs else None
 
@@ -876,10 +890,12 @@ def _merged_drug(g: dict[str, Any], r: dict[str, Any]) -> dict[str, Any]:
         "성상": g.get("성상"),
         "분류": g.get("분류"),
         "효능": g.get("효능"),
+        "안내줄": g.get("안내줄") or [],
         "복용법": g.get("복용법"),
         "1회용량": r.get("투약량"),
         "단위": None,
         "단위미인쇄": True,
+        "총투불일치칸": mismatched,
         "1일횟수": None if as_needed else r.get("횟수"),
         "일수": r.get("일수"),
         "필요시": as_needed,

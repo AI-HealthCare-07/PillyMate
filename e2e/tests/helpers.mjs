@@ -20,8 +20,8 @@ export function collectErrors(page) {
   return log;
 }
 
-/** 한국 날짜(YYYY-MM-DD). days만큼 뒤의 날 */
-export const todayInKorea = (days = 0) => new Date(Date.now() + (9 + 24 * days) * 3_600_000).toISOString().slice(0, 10);
+/** 날짜(YYYY-MM-DD)에서 days만큼 뒤의 날 */
+export const addDays = (day, days) => new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /* ── 서버 ── */
@@ -29,11 +29,15 @@ const json = async (response) => {
   if (!response.ok) throw new Error(`${response.status} ${response.url}`);
   return response.json();
 };
-export const seed = async (prescriptions = 1) => json(await fetch(`${API_URL}/e2e/seed?prescriptions=${prescriptions}`, { method: 'POST' }));
+/** 준비한 날(today)을 처방에도 적어요. 화면 시계는 그날에 멈춰 있어서, 테스트 도중 자정이 지나도 기록은 그날로 저장돼요. */
+export const seed = async (prescriptions = 1) => {
+  const s = await json(await fetch(`${API_URL}/e2e/seed?prescriptions=${prescriptions}`, { method: 'POST' }));
+  return { ...s, prescriptions: s.prescriptions.map((p) => ({ ...p, today: s.today })) };
+};
 /** DB에 저장된 약·복약 기록과 모의 LLM 호출 수 */
 export const stored = async (prescriptionId) => json(await fetch(`${API_URL}/e2e/prescriptions/${prescriptionId}`));
-/** 그날(기본 오늘) 그 먹는 때에 먹임으로 저장된 약의 수. 취소·저장 실패 뒤에는 0인지 봐요(약 하나만 남아도 잡아요). */
-export const savedCount = async (prescription, slot, date = todayInKorea()) =>
+/** 그날(기본은 준비한 날) 그 먹는 때에 먹임으로 저장된 약의 수. 취소·저장 실패 뒤에는 0인지 봐요(약 하나만 남아도 잡아요). */
+export const savedCount = async (prescription, slot, date = prescription.today) =>
   (await stored(prescription.id)).doses.filter((d) => d.date === date && d.slot === slot && d.is_taken).length;
 /** 그 먹는 때의 약이 모두 먹임으로 저장됐는지 */
 export const savedGiven = async (prescription, slot, date) =>
