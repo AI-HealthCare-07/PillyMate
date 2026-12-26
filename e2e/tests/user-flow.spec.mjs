@@ -72,7 +72,7 @@ test.describe('24번 처방: 필요할 때 하루 최대 3회', () => {
   async function expectNoRegularSchedule(page) {
     await page.goto('/home');
     await page.reload();
-    await expect(page.getByRole('region', { name: '필요할 때 먹는 약' })).toContainText(PRN_MED);
+    await expect(page.getByRole('region', { name: '필요할 때 쓰는 약' })).toContainText(PRN_MED);
     await expect(slots(page)).toContainText('뮤코펙트시럽');
     await expect(slots(page)).not.toContainText(PRN_MED);
   }

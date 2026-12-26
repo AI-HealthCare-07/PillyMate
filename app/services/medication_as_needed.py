@@ -28,7 +28,7 @@ from app.services.medication_alarms import ALARM_STATUSES
 from app.services.medication_doses import NOT_CONFIRMED_MESSAGE, UNKNOWN_MEDICATION_MESSAGE
 from app.services.same_ingredient_warning import check_warnings
 
-NOT_AS_NEEDED_MESSAGE = "필요할 때 먹는 약만 이렇게 기록할 수 있어요: {name}"
+NOT_AS_NEEDED_MESSAGE = "필요할 때 쓰는 약만 이렇게 기록할 수 있어요: {name}"
 LOG_NOT_FOUND_MESSAGE = "복용 기록을 찾을 수 없어요."
 MAX_COUNT_MESSAGE = "오늘 처방의 하루 최대 횟수({count}번)만큼 이미 기록했어요."
 INTERVAL_MESSAGE = "마지막 기록에서 {elapsed} 지났어요. 처방 간격은 {interval}이에요."

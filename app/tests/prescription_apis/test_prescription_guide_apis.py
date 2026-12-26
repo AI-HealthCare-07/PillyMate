@@ -255,7 +255,7 @@ class TestConfirmApi(PrescriptionApiBase):
         assert (res_empty.status_code, res_empty.json()["detail"]) == (422, "약을 1개 이상 입력해 주세요.")
         assert (res_prn.status_code, res_prn.json()["detail"]) == (
             422,
-            "필요할 때 먹는 약은 하루 복용 횟수를 비워 주세요.",
+            "필요할 때 쓰는 약은 하루 복용 횟수를 비워 주세요.",
         )
         assert (res_other.status_code, res_other.json()["detail"]) == (422, "이 처방에 없는 약이 포함돼 있어요.")
 

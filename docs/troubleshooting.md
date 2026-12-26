@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 545건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 546건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -273,6 +273,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [숫자가 서로 다른 칸을 흐릿하게 읽혔다고 안내함](troubleshooting/frontend/2026-12-25_%EC%88%AB%EC%9E%90%EA%B0%80_%EC%84%9C%EB%A1%9C_%EB%8B%A4%EB%A5%B8_%EC%B9%B8%EC%9D%84_%ED%9D%90%EB%A6%BF%ED%95%98%EA%B2%8C_%EC%9D%BD%ED%98%94%EB%8B%A4%EA%B3%A0_%EC%95%88%EB%82%B4%ED%95%A8_PR%EB%AF%B8%EC%A0%95_thgPwls98.md)
 - [약봉투를 더한 뒤 확인 표시가 남거나 뜨지 않음](troubleshooting/frontend/2026-12-25_%EC%95%BD%EB%B4%89%ED%88%AC%EB%A5%BC_%EB%8D%94%ED%95%9C_%EB%92%A4_%ED%99%95%EC%9D%B8_%ED%91%9C%EC%8B%9C%EA%B0%80_%EB%82%A8%EA%B1%B0%EB%82%98_%EB%9C%A8%EC%A7%80_%EC%95%8A%EC%9D%8C_PR%EB%AF%B8%EC%A0%95_thgPwls98.md)
 - [처방의 '1일 최대'보다 큰 횟수가 필요시 최대 횟수로 저장됨](troubleshooting/frontend/2026-12-26_%EC%B2%98%EB%B0%A9%EC%9D%98_1%EC%9D%BC_%EC%B5%9C%EB%8C%80%EB%B3%B4%EB%8B%A4_%ED%81%B0_%ED%9A%9F%EC%88%98%EA%B0%80_%ED%95%84%EC%9A%94%EC%8B%9C_%EC%B5%9C%EB%8C%80_%ED%9A%9F%EC%88%98%EB%A1%9C_%EC%A0%80%EC%9E%A5%EB%90%A8_PR%EB%AF%B8%EC%A0%95_thgPwls98.md)
+- [바르는 약도 '필요할 때 먹는 약'이라고 부름](troubleshooting/frontend/2026-12-26_%EB%B0%94%EB%A5%B4%EB%8A%94_%EC%95%BD%EB%8F%84_%ED%95%84%EC%9A%94%ED%95%A0_%EB%95%8C_%EB%A8%B9%EB%8A%94_%EC%95%BD%EC%9D%B4%EB%9D%BC%EA%B3%A0_%EB%B6%80%EB%A6%84_PR%EB%AF%B8%EC%A0%95_thgPwls98.md)
 - [같은 날 같은 병원에서 받은 처방이 기록에서 사라지고, 같은 약 체크가 함께 바뀜](troubleshooting/frontend/2026-11-30_%EA%B0%99%EC%9D%80_%EB%82%A0_%EA%B0%99%EC%9D%80_%EB%B3%91%EC%9B%90%EC%97%90%EC%84%9C_%EB%B0%9B%EC%9D%80_%EC%B2%98%EB%B0%A9%EC%9D%B4_%EA%B8%B0%EB%A1%9D%EC%97%90%EC%84%9C_%EC%82%AC%EB%9D%BC%EC%A7%80%EA%B3%A0_%EA%B0%99%EC%9D%80_%EC%95%BD_%EC%B2%B4%ED%81%AC%EA%B0%80_%ED%95%A8%EA%BB%98_PR49_thgPwls98.md)
 - [홈 '오늘 먹을 약'에 아침이 여러 번 나옴](troubleshooting/frontend/2026-11-25_%ED%99%88_%EC%98%A4%EB%8A%98_%EB%A8%B9%EC%9D%84_%EC%95%BD_%EC%97%90_%EC%95%84%EC%B9%A8%EC%9D%B4_%EC%97%AC%EB%9F%AC_%EB%B2%88_%EB%82%98%EC%98%B4_PR30_thgPwls98.md)
 - [복용 기간이 '3일일'로 표시됨](troubleshooting/frontend/2026-11-26_%EB%B3%B5%EC%9A%A9_%EA%B8%B0%EA%B0%84%EC%9D%B4_3%EC%9D%BC%EC%9D%BC_%EB%A1%9C_%ED%91%9C%EC%8B%9C%EB%90%A8_PR33_thgPwls98.md)

@@ -154,8 +154,23 @@ def test_reads_usage_wrapped_above_and_below_the_drug_row(angle_degrees):
 
     drugs = prescription_parser.parse(rotate_fields(fields, math.radians(angle_degrees)))["처방의약품"]
 
-    assert [d["용법"] for d in drugs] == ["->식후 30분", "필요시 5mL씩복 용(사용)하세요"]
+    assert [d["용법"] for d in drugs] == ["->식후 30분", "필요시 5mL씩복용(사용)하세요"]
     assert [text for text, _ in drugs[1]["글자상자"]["용법"]] == ["필요시 5mL씩복", "용(사용)하세요"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("필요시 5mL씩복", "용(사용)하세요"),
+        ("필요시 5mL씩복용(사", "용)하세요"),
+        ("필요시 5mL씩복용", "(사용)하세요"),
+        ("필요시 5mL씩복용(사용)", "하세요"),
+    ],
+)
+def test_joins_the_printed_phrase_split_in_the_middle_of_a_word(first, second):
+    drugs = prescription_parser.parse(_second_drug_usage((first, 538), (second, 562)))["처방의약품"]
+
+    assert drugs[1]["용법"] == "필요시 5mL씩복용(사용)하세요"
 
 
 def test_reads_usage_line_wrapped_under_the_drug_row():
@@ -203,7 +218,7 @@ def test_small_symbol_box_does_not_shrink_the_reach():
 
     drugs = prescription_parser.parse(fields)["처방의약품"]
 
-    assert drugs[1]["용법"] == "필요시 5mL씩복 용(사용)하세요"
+    assert drugs[1]["용법"] == "필요시 5mL씩복용(사용)하세요"
 
 
 def test_usage_of_a_drug_with_unread_code_is_not_given_to_the_next_drug():
@@ -221,7 +236,7 @@ def test_keeps_wrapped_lines_when_number_cells_fall_on_the_usage_line():
 
     drugs = prescription_parser.parse(fields)["처방의약품"]
 
-    assert drugs[1]["용법"] == "필요시 5mL씩복 용(사용)하세요"
+    assert drugs[1]["용법"] == "필요시 5mL씩복용(사용)하세요"
 
 
 def test_average_confidence_includes_wrapped_usage_lines():

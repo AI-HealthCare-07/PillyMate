@@ -338,6 +338,8 @@ def numeric_ranges(columns):
 # 용법 칸이 두 줄 이상이면 글자가 약 코드 줄의 위아래에 놓인다. 용법 칸 바로 왼쪽 글자에서
 # 이 거리(글자 높이의 배수) 안에 있고 머리글보다 약 줄에 가까운 줄을 같은 칸으로 본다.
 USAGE_LINE_REACH = 1.5
+# 인쇄된 '…씩복용(사용)하세요'는 칸 폭에 따라 낱말 중간에서 줄이 바뀐다. 줄을 빈칸으로 이은 뒤 이 문구만 다시 붙인다.
+SPLIT_PHRASE = re.compile(r"씩\s*복\s*용\s*\(\s*사\s*용\s*\)\s*하\s*세\s*요")
 
 
 def usage_cells(rows, items, header_y, usage_from):
@@ -403,7 +405,7 @@ def drugs(rows):
             item[key], unit, field_confidence[key] = numeric_cell(rest, key, left, right)
             if key == "1회투약량":
                 item["단위"] = unit
-        item["용법"] = " ".join(b.text for b in usage_boxes) or None
+        item["용법"] = SPLIT_PHRASE.sub("씩복용(사용)하세요", " ".join(b.text for b in usage_boxes)) or None
         # 다른 줄에서 읽은 흐린 글자는 평균을 낮추지만, 또렷한 줄이 더해졌다고 평균이 올라가지는 않는다.
         row_boxes = [box, *rest]
         wrapped = [b for b in usage_boxes if b not in rest]
