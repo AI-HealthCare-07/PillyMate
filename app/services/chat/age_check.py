@@ -20,7 +20,17 @@ _NOT_FOR_AGE = re.compile(
     r"(?:먹이|쓰|사용하|투여하|붙이|바르|복용하)지\s*(?:않|마|말)|안전성|금기|(?:여|써|해|라)도\s*되는지"
 )
 _CLAUSE_END = re.compile(r"[.;\n]|않고|[가-힣]고,|\d+\s*(?:세|살|개월)\s*(?:미만|이하|이상)")
-_CHECK_FIRST = re.compile(r"(?:약사|의사|병원|진료받은)[^.!?\n]*(?:확인|상의|물어|문의)")
+_CHECK = re.compile(r"(?:약사|의사|병원|진료받은)[^.!?\n]*?(?:확인|상의|물어|문의)")
+# 먹이는 법을 말한 것: 1회 양·횟수나 '먹이되·먹이고·먹여 주세요'. '먹이기 전에'·'먹여도 되는지'는 아니다
+_HOW_TO_USE = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:mL|ml|정|포|방울|캡슐|번|회)|"
+    r"(?:먹이|쓰|바르|붙이|사용하)(?:되|고|시면|면\s*(?:돼|됩))|(?:먹여|써|발라|붙여|사용해)\s*(?:주|요)"
+)
+# 약 이름 없이 처방받은 약을 묻는 말 ("약 지금 먹여도 돼요?", "지금 먹여도 돼요?")
+_ASKS_MEDICINE = re.compile(
+    r"(?:^|\s)[가-힣]{0,3}약(?=[은을이도들\s?]|$)|^\s*(?:지금|이거|그거|이제|오늘|또)?\s*먹(?:여|이)"
+)
+_NOT_THIS_MEDICINE = re.compile(r"집에|남은|다른|지난|예전|전에\s*받")
 
 
 def _months(age_text: str | None) -> int | None:
@@ -45,6 +55,13 @@ def age_limit(texts: list[str], months: int) -> str | None:
     return None
 
 
+def _says_check_first(reply: str) -> bool:
+    """답의 첫 문장이 먹이는 법보다 확인하라는 말을 먼저 하는지."""
+    first = re.split(r"(?<=[.!?])\s", reply, maxsplit=1)[0]
+    check = _CHECK.search(first)
+    return bool(check) and not _HOW_TO_USE.search(first, 0, check.end())
+
+
 def _short_name(name: str) -> str:
     """'씨펜액(레보세티리진염산염)' → '씨펜액', '키즈날린패취0.5밀리그램(…)' → '키즈날린패취'"""
     return re.split(r"[(\d]", name, maxsplit=1)[0].strip() or name
@@ -57,16 +74,17 @@ def age_check_note(
     months = _months((context.get("child") or {}).get("age_text"))
     if urgent or months is None or category not in AGE_NOTE_CATEGORIES:
         return ""
-    if _CHECK_FIRST.search(re.split(r"(?<=[.!?])\s", reply, maxsplit=1)[0]):
+    if _says_check_first(reply):
         return ""
+    meds = [(_short_name(m.get("name") or ""), m) for m in context.get("medications") or []]
     said = f"{question}\n{reply}".replace(" ", "")
+    talked = [(name, m) for name, m in meds if name and name.replace(" ", "") in said]
+    if not talked and _ASKS_MEDICINE.search(question) and not _NOT_THIS_MEDICINE.search(question):
+        talked = meds  # 이름 없이 물었고 답에도 이름이 없으면 처방 약을 모두 본다
     names, limits = [], []
-    for med in context.get("medications") or []:
-        name = _short_name(med.get("name") or "")
-        if not name or med.get("ended_on") or name.replace(" ", "") not in said:
-            continue
+    for name, med in talked:
         limit = age_limit([med.get("pharmacist_check") or "", *(med.get("cautions") or [])], months)
-        if limit:
+        if limit and name and not med.get("ended_on"):
             names.append(name)
             limits.append(limit)
     if not names:
