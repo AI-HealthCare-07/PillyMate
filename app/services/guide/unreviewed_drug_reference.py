@@ -121,6 +121,8 @@ FetchSources = Callable[[str], "UnreviewedSources | None"]  # 품목기준코드
 # ------------------------------------------------------------------ 미리 받은 원문 파일
 
 PREFETCHED_PATH = Path(__file__).resolve().parents[2] / "data" / "mfds_sources_prefetched.json.gz"
+# 순위표에 없는 성분이라 위 파일에 빠진 약을 더 받아 둔 파일 (prefetch_mfds_sources.py add). 모양은 위 파일과 같다
+PREFETCHED_EXTRA_PATH = PREFETCHED_PATH.with_name("mfds_sources_prefetched_extra.json")
 PREFETCHED_FORMAT_VERSION = 1  # 파일 모양이 바뀌면 올린다. 다르면 파일을 쓰지 않는다
 
 
@@ -185,7 +187,7 @@ def load_prefetched(path: Path) -> PrefetchedSources:
         logger.info("미리 받은 식약처 원문 파일이 없어 API로 찾아요: %s", path)
         return PrefetchedSources()
     try:
-        with gzip.open(path, "rt", encoding="utf-8") as f:
+        with gzip.open(path, "rt", encoding="utf-8") if path.suffix == ".gz" else path.open(encoding="utf-8") as f:
             data = json.load(f)
         if data.get("format_version") != PREFETCHED_FORMAT_VERSION:
             logger.warning("미리 받은 식약처 원문 파일 버전이 달라 쓰지 않아요: %s", data.get("format_version"))
@@ -209,8 +211,9 @@ def load_prefetched(path: Path) -> PrefetchedSources:
 
 @lru_cache(maxsize=1)
 def default_prefetched() -> PrefetchedSources:
-    """PREFETCHED_PATH를 프로세스마다 한 번만 읽는다."""
-    return load_prefetched(PREFETCHED_PATH)
+    """PREFETCHED_PATH와 PREFETCHED_EXTRA_PATH를 프로세스마다 한 번만 읽는다. 두 파일에 다 있으면 앞의 것을 쓴다."""
+    main, extra = load_prefetched(PREFETCHED_PATH), load_prefetched(PREFETCHED_EXTRA_PATH)
+    return PrefetchedSources({**extra.items, **main.items}, main.missing - extra.items.keys())
 
 
 def _cut(text: str, limit: int) -> str:

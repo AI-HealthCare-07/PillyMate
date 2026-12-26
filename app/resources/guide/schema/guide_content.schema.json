@@ -336,7 +336,7 @@
     },
     "life_scope": {
       "enum": ["disease", "no_data", "symptom", "unknown"],
-      "description": "생활 안내 범위. disease: 질환 템플릿·질병관리청 병 문서, no_data: 병명은 있으나 맞는 자료 없음, symptom: 병명 없이 질병관리청 증상 문서(열·설사·변비)만, unknown: 병명·확인한 기호 모두 없음. 예전 가이드에는 없음(화면이 diagnosis_label로 짐작)",
+      "description": "생활 안내 범위. disease: 질환 템플릿 또는 질병관리청 병 문서, no_data: 병명이나 확인한 기호에 맞는 자료 없음, symptom: 병명과 확인한 기호 없이 질병관리청 증상 문서(열, 설사, 변비)나 증상별로 고른 원문(구토, 발진)만, unknown: 병명과 확인한 기호가 없고 쓸 증상 안내도 없음. 예전 가이드에는 없음(화면이 diagnosis_label로 짐작)",
       "x-filled-by": "rule"
     },
     "life_symptoms": {

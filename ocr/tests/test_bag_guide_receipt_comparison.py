@@ -135,3 +135,36 @@ def test_only_one_dose_is_asked_in_all_saved_bags():
     assert asked == [
         ("bag2_16_photo", "비오플250산", 1.5, {"dose_per_time"}),  # 맞는 값인데 영수증을 잘못 읽어 묻는다
     ]
+
+
+def test_receipt_mismatch_names_fields():
+    parsed = {"약품": [guide("지르텍시럽", 2, 3, 5)], "영수증": {"약품내역": [receipt("지르텍시럽", 2, 2, 4)]}}
+    assert format_medicine_bag_result(parsed)["medications"][0]["number_mismatch_fields"] == [
+        "daily_count",
+        "total_days",
+    ]
+    del parsed["약품"]
+    med = format_medicine_bag_result(parsed)["medications"][0]
+    assert med["number_mismatch_fields"] == []
+    assert med["as_needed_check"] is False
+
+
+@pytest.mark.parametrize(("total", "mismatch"), [(10, False), (40, True)])
+def test_other_layout_total_mismatch_names_fields(total, mismatch):
+    from ocr.medicine_bag_other_layout_parser import _merged_drug
+
+    item = receipt("비오플250산", 1, 2, 5) | {"총투": total, "칸신뢰도": {"투약량": 0.79}}
+    drug = _merged_drug({"명칭": "비오플250산"}, item)
+    med = format_medicine_bag_result({"약품": [drug]})["medications"][0]
+    assert med["number_mismatch_fields"] == (["daily_count", "dose_per_time", "total_days"] if mismatch else [])
+
+
+@pytest.mark.parametrize(("usage", "moved"), [("식후", False), ("필요시", True), ("필요시 1일 최대 3회", False)])
+def test_prescription_total_mismatch_names_fields(usage, moved):
+    from ocr.ocr_result_formatter import format_prescription_medication
+
+    drug = {"명칭": "가나다정", "용법": usage, "1회투약량": 1, "1일투여횟수": 3, "총투약일수": 3, "총량": 12}
+    expected = ["daily_count", "dose_per_time", "total_days"]
+    if moved:
+        expected.append("max_daily_count")
+    assert format_prescription_medication(drug)["number_mismatch_fields"] == sorted(expected)

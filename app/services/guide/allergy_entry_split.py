@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 # 붙여 쓴 '우유랑계란'·'우유와계란'은 뒤가 이 낱말로 시작할 때만 나눈다 ('사과일'·'키위와인'을 쪼개지 않게)
 KNOWN_ALLERGENS = (
@@ -149,3 +150,34 @@ def split_joined(piece: str) -> list[str]:
             out.append(" ".join(buf))
     # 나누지 않았으면 띄어쓰기까지 입력 그대로 둔다
     return out if len(out) > 1 else [piece]
+
+
+# 앞뒤 이름을 꾸미는 말. 이 말만 남으면 다른 알레르기가 아니다 ('계란 흰자', '고양이 털', '어린이 타이레놀 시럽')
+_PART_OF_NAME = re.compile(
+    r"(?:생|익힌|삶은|날|구운)?(?:흰자|노른자|난백|난황|완숙|반숙|단백질?|단백|털|비듬|껍질|껍데기|가루|기름|국물|알맹이|전체|종류|성분|계열|계통"
+    r"|제품|식품|음식|음식물|간식|과자|요리|색소|첨가물|첨가제|약|약물|약품|항생제|소염진통제|진통제|해열제|해열진통제|감기약|시럽|현탁액|건조시럽"
+    r"|정|알약|가루약|캡슐|좌약|연고|크림|주사|주사제|백신|어린이|유아|소아|아기|아이|우리|의심|약간|조금|경미|경증|중증|심각|진단|검사|양성|수치"
+    r"|단계|있음|강함|약함|특히|주로|모두|전부|각종|일부|불내성|불내증|과민증|결핍증|흡수장애|뇨증)"
+)
+# 이름이 아니라 풀어 쓴 말의 끝 ('들어간', '했어요', '이후로'). 이런 말이 하나라도 있으면 문장으로 보고 나누어 묻지 않는다
+_SENTENCE_WORD = re.compile(
+    r".*(?:[요다죠함됨음임]|[은는을를에로면며]|에서|(?:하|되|있|나|먹|이)고|[간한된인던든진]|없|않|아니|괜찮|했|었|였|때|후|뒤)$"
+)
+
+
+def unknown_names(entry: str, is_checked: Callable[[str], bool]) -> list[str]:
+    """띄어 쓴 이름들 중 앱이 모르는 이름 ('망고 계란' → ['망고']). 문장이거나 한 이름이면 [] (애매하면 묻지 않는다).
+
+    아는 이름이 낱말 하나로 따로 있어야 본다: '과당 불내성'처럼 합쳐야 뜻이 되는 입력은 한 이름이다.
+    """
+    tokens = entry.split()
+    if len(tokens) < 2 or not any(is_checked(t) for t in tokens):
+        return []
+    rest = [t for t in tokens if not is_checked(t) and t not in JOIN_WORDS]
+    if any(REACTION.search(t) and not re.fullmatch(r"(?:알레르기|알러지)\S{0,2}", t) for t in rest):
+        return []
+    if any(AFTER_EATING.match(t) or _SENTENCE_WORD.match(t) for t in rest):
+        return []
+    return [
+        t for t in rest if re.fullmatch(r"[가-힣]{2,}", t) and not REACTION.search(t) and not _PART_OF_NAME.fullmatch(t)
+    ]

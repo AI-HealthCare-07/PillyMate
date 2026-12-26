@@ -62,7 +62,11 @@ ITEM_SPLIT = re.compile(r"(?:^|\s)(?:\d+\)|\(\d+\)|[①-⑳])(?:\s|(?=[가-힣A-
 NEW_SECTION = re.compile(r"\s\d+\.\s(?=[^\d])")
 # 번호 없는 머리말('다음 환자에는 투여하지 말 것.:', '(1)' 앞의 '… 말 것.')
 HEAD = re.compile(r"^\s*(?:\d+\.\s*)?다음[^:：]{0,40}?(?:말\s*것|안\s*된다)\.?\s*[:：]\s*")
-HEAD_ONLY = re.compile(r"^\s*(?:\d+\.\s*)?다음[^:：]{0,40}?(?:말\s*것|안\s*된다)\.?\s*[:：]?\s*$")
+HEAD_ONLY = re.compile(r"^\s*(?:\d+\.\s*)?(?:이\s*약은\s*)?다음[^:：]{0,40}?(?:말\s*것|안\s*된다)\s*\.?\s*[:：]?\s*$")
+# 몸 부위 목록을 여는 머리말: '이 약은 다음의 신체부위에는 사용하지 말 것.:'. 아래 항목('눈')은 부위 이름뿐이다
+SITE_HEAD = re.compile(r"다음의?\s*(?:신체\s*)?부위에는?\s*(?:사용|투여)하지\s*말\s*것")
+# 금기가 아닌 조각: '(용법ㆍ용량 항 및 5. 일반적주의 항 참조)'가 번호에서 잘리고 남은 끝, 어느 적응증의 금기인지 알리는 제목
+_NOT_ITEM = re.compile(r"^(?:[^()]{0,20}항\s*참\s*조\s*\)|[•·]\s*[가-힣\s]{2,20}의\s*치료\s*시)\s*[.:：]*\s*$")
 # 숫자 기준 괄호('크레아티닌청소율 <25 mL/min')는 지우지 않는다
 THRESH = re.compile(r"(?:[<>≤≥]|이하|미만|이상|초과)\s*\d|\d\s*(?:mL/min|ml/min|mg/dL|이하|미만|이상|초과)")
 # 제안 36: 금기가 성립하는 때를 말하는 괄호 (병용·…요법 시·…하는 경우·…할 때)
@@ -355,17 +359,25 @@ def _keep_drug_list_head(items: list[tuple[str, str]]) -> list[str]:
 def split_items(field: str) -> list[dict[str, Any]]:
     """'1. 다음 환자에는 투여하지 말 것: 1) … 2) … 2. 다음의 약을 사용하지 말 것: …' → 항목 목록 (머리말만 남은 항목은 버림)."""
     split = ITEM_SPLIT if FIX_PAREN_NUMBERS else _OLD_ITEM_SPLIT
+    # '…진균감염환자 7)2세 이하의 영아': 앞 항목이 '환자'로 끝났으면 뒤 숫자는 기준이 아니라 항목 번호다
+    field = re.sub(r"(?<=환자)(\s\d{1,2}\))(?=\d)", r"\1 ", field)
     out = []
     parts = NEW_SECTION.split(" " + field)
     for k, sec in enumerate(p for p in parts if p.strip()):
         sec = sec.strip()
         co = bool(CO_MED.search(sec.split(":")[0])) if ":" in sec else False
         body = SECTION_HEAD.sub("", sec) if SECTION_HEAD.match(sec) else sec
+        site = bool(SITE_HEAD.search(sec.split(":")[0]))
         items = _numbered(split, body) or [("", body)]
         for t in _keep_drug_list_head(items):
             t = HEAD.sub("", t).strip()
             if not t or re.fullmatch(r"[\s.:：]*", t) or (FIX_PAREN_NUMBERS and HEAD_ONLY.match(t)):
                 continue
+            if _NOT_ITEM.match(t):
+                continue
+            # 부위 이름만 적힌 짧은 항목('눈')은 머리말의 뜻을 붙여야 금기로 읽힌다
+            if t == "눈" or (site and re.fullmatch(r"[가-힣]{1,3}", t)):
+                t = f"{t}에 사용하지 말 것"
             out.append({"text": t, "section": k, "co_medication": co})
     return out
 
@@ -407,13 +419,33 @@ def _join_or(conds: list[str]) -> str:
 SPEC_PAREN_TAIL = re.compile(r"\s*(?:(?:이|가)\s*)?(?:있는\s*)?환자\s*$")
 
 
+# 앞 낱말의 예를 늘어놓은 괄호: 'MAO억제제(항우울제, 정신병치료제, 감정조절제 등)', '전해질 불균형(저칼륨혈증, 고칼륨혈증)'.
+# 지우면 보호자가 무슨 약·병인지 알 수 없다. 이유 설명·참조·한정 괄호는 예가 아니다
+_NOT_EXAMPLES = re.compile(
+    r"한함|한한다|참\s*조|제외|항\s*$|[있없된한]다|있음|함\s*\.?$|수\s*[있잇]|보고|때문|으므로|통해|경우|환자|[.:：<>%]|\d\s*%"
+)
+
+
+# 쉼표가 있어도 예시가 아니라 앞 낱말을 바꿔 말한 풀이: '저류(고임,쌓임)', '영아(젖먹이, 갓난아기)', '주사(딸기코, rosacea)'
+_GLOSS_LIST = re.compile(r"고임|쌓임|갓난아기|^[^,]+,\s*[a-z][a-z ]+$")
+
+
+def _is_examples(c: str) -> bool:
+    if _GLOSS_LIST.search(c):
+        return False
+    return bool(re.search(r"[,，]|\s등$", c)) and not _NOT_EXAMPLES.search(c)
+
+
 def _paren(m: re.Match[str]) -> str:
-    """숫자 기준 괄호, 짧은 용어 풀이 괄호, 앞 조건을 풀어 쓴 '…환자' 괄호만 남긴다. 한정·참조·제외·이유 설명은 뺀다."""
+    """숫자 기준 괄호, 짧은 용어 풀이 괄호, 예를 늘어놓은 괄호, 앞 조건을 풀어 쓴 '…환자' 괄호만 남긴다.
+    한정·참조·제외·이유 설명은 뺀다."""
     c = m.group(0)[1:-1]
     if THRESH.search(m.group(0)):
         return m.group(0)
     if FIX_PERIOD and PERIOD.search(c):
         return "(" + c.strip().rstrip(".").strip() + ")"
+    if _is_examples(c):
+        return "(" + c.strip() + ")"
     if len(c) <= 12 and not re.search(r"한함|한한다|참조|제외|있다|수\s*있|\d|,|\.", c):
         return m.group(0)
     if SPEC_PAREN_TAIL.search(c) and not re.search(r"한함|한한다|참조|제외|있다|된다|수\s*있|[()]", c):
@@ -459,7 +491,7 @@ DISEASE_ITEM = re.compile(
 )
 # '…환자에게(는) 이 약을 투여하면 안 됩니다', '…환자에는 금기입니다. 반응은 …' → '…환자' (금지하는 말은 render가 붙인다)
 _LEAD = re.compile(
-    r"^(?:이\s*약은\s*(?=이\s*약)|(?:이\s*약은\s*)?[^,.]{1,15}(?:함유|포함)하고\s*있(?:으\s*므로|어)\s*,?\s*)?(?:드물게\s*(?:일어나는\s*)?)?"
+    r"^(?:이\s*약은\s*(?=이\s*약)|(?:이\s*약은\s*)?[^,.]{1,15}(?:함유|포함)(?:하고|되어)\s*있(?:으\s*므로|어)\s*,?\s*)?(?:드물게\s*(?:일어나는\s*)?)?"
 )
 TABOO_TAIL = re.compile(
     r"환자(?:에\s*게?\s*는?|의\s*경우)\s*(?:(?:이\s*약을\s*)?(?:투여|복용|사용)(?:하면|해서는|하지)\s*(?:안\s*(?:된다|됩니다)|않는다)"
@@ -747,6 +779,10 @@ _REST_NOT_EXPLANATION = re.compile(
 )
 
 
+# '안구감염 … 환자 이 약은 … 안구감염 또는 안구주위 감염 환자에게 금기이다.': 앞의 대상을 문장으로 다시 말한 것
+_SAME_TABOO_AGAIN = re.compile(r"^이\s*약은\s[^.]*환자에게\s*금기(?:이다|입니다)\s*\.?$")
+
+
 def _head_before_explanation(text: str) -> str | None:
     t = re.sub(r"^\s*(?:\d+\)\s*|[•·\-－:]\s*)", "", text).strip()
     depth = 0
@@ -767,18 +803,39 @@ def _head_before_explanation(text: str) -> str | None:
             ):
                 return None
             # 뒤가 대상을 더 늘어놓거나('… 환자 혹은 …', '… 환자 및 …') 금지 서술을 이어 가면 이유 설명이 아니다
+            if _SAME_TABOO_AGAIN.match(rest):
+                return head
             if _REST_NOT_EXPLANATION.search(rest):
                 return None
-            if rest.startswith("["):
-                # 대괄호 이유('출혈성 대장염 환자 [… 우려가 있다]')는 바꾸지 않는다: 팀 테스트가 이 꼴을 unparsed 원문 보존
-                # 예시로 쓴다 (test_long_unparsed_taboo_items_are_kept_short_fragments_dropped, 팀 결정 대기)
-                return None
+            # 대괄호 이유 '출혈성 대장염 환자 [장관출혈성대장균(O-157)… 우려가 있다]' (남은 문제 43)
+            rest = re.sub(r"^\[(.*)\]\s*\.?$", r"\1", rest)
             return head if rest and _SENTENCE_TAIL.search(rest) else None
     return None
 
 
+_FULL_WIDTH = str.maketrans("，．（）：", ",.():")
+
+
+def _plain_text(text: str) -> str:
+    """원문의 전각 문장 부호와 줄바꿈으로 갈라진 낱말을 바로잡은 글 (읽는 규칙이 같은 문장을 알아보게). 뜻은 바꾸지 않는다."""
+    t = re.sub(r"^\s*:\s*", "", text.translate(_FULL_WIDTH))
+    t = re.sub(r"안\s*된\s+다", "안 된다", t)
+    t = re.sub(r"환자에\s+게(?=\s*는)", "환자에게", t)
+    t = re.sub(r"참\s+조", "참조", t)
+    # '허혈성 심장질환자'는 '심장질환 + 환자'다. 그대로 두면 '환자'만 떼어 '심장질이 있거나'가 된다. '간질환자'는 간질과 헷갈려 두지 않는다
+    t = re.sub(r"(?<=[장관맥])(\s*)질환자(?![가-힣])", r"\1질환 환자", t)
+    t = re.sub(r"(?<=환자)\s*및\s*/\s*또는", " 또는", t)
+    t = re.sub(r"(투여|사용|복용)\s+(?=(?:하면|해서는)\s*안)", r"\1", t)
+    return re.sub(r"::\s*(?=Lapp)", "", t).replace("유 당분해효소", "유당분해효소")
+
+
+def _adult_only(t: str) -> bool:
+    """성인 집단 금기인지: '임산부'만 적힌 항목이거나, 괄호 밖에 성인 낱말이 있다 ('(고령자나 허약한 환자의)' 한정어는 주어가 아니다)."""
+    return bool(re.fullmatch(rf"{_ADULT_GROUP_WORD}\s*\.?", t) or ADULT.search(re.sub(r"\([^()]*\)", "", t)))
+
+
 def classify(item: dict[str, Any], age_months: int | None, allergies: list[str], form: str) -> dict[str, Any]:
-    t = item["text"]
+    t = _plain_text(item["text"])
     if item["co_medication"]:
         return {"class": "co_medication"}
     if ped := _ped_in_group_list(t):
@@ -790,7 +847,7 @@ def classify(item: dict[str, Any], age_months: int | None, allergies: list[str],
         if age_months is not None and age_months >= 12 and _newborn_only(ped.removesuffix("인 경우")):
             return {"class": "not_applicable"}
         return {"class": "unknown", "condition": ped, "combination": False, "verbatim": True}
-    if ADULT.search(re.sub(r"\([^()]*\)", "", t)):  # 괄호 안 한정어('(고령자나 허약한 환자의)')는 주어가 아니다
+    if _adult_only(t):
         return {"class": "out_of_scope"}
     if age := _classify_age(t, age_months):
         return age
@@ -803,8 +860,93 @@ def classify(item: dict[str, Any], age_months: int | None, allergies: list[str],
     return _classify_condition(t, age_months, form)
 
 
+# 문장으로 쓴 금기를 조건구로 읽는 규칙 (남은 문제 43·120). 낱말은 원문 그대로 두고 문장 끝만 '…경우'로 바꾼다
+_SENTENCE_TABOOS: tuple[tuple[re.Pattern[str], str, bool], ...] = (
+    # 케토티펜: '이 약은 천식의 치료로 사용되는 코르티코스테로이드(흡입 또는 전신 치료)의 대체 치료제로 사용되어서는 안된다.'
+    (
+        re.compile(r"^이\s*약은\s*([^.]{4,80})의\s*대체\s*치료제로\s*사용되어서는\s*안\s*된다\.?$"),
+        r"\1의 대체 치료제로 사용하는 경우",
+        False,
+    ),
+    # 데스모프레신: '이 약은 야뇨증 치료시 정상혈압환자에만 투여한다.'
+    (
+        re.compile(r"^이\s*약은\s*([가-힣\s]{2,20}?)\s*치료\s*시\s*정상\s*혈압\s*환자에만\s*투여한다\.?$"),
+        r"\1 치료 시 정상혈압이 아닌 경우",
+        False,
+    ),
+    # 로페라미드: '장폐색증, … 때문에 연동억제를 피해야 하는 환자에 투여하지 않으며, … 장폐색증이 나타나면 이 약을 즉시 중단해야 한다.'
+    (
+        re.compile(
+            r"^([^.]{10,120}하는)\s*환자에\s*투여하지\s*않으며,\s*([^.]{4,40})이\s*나타나면\s*이\s*약을\s*즉시\s*중단해야\s*한다\.?$"
+        ),
+        r"\1 경우, \2이 나타나는 경우",
+        False,
+    ),
+    # 메트로니다졸: '… 2주 이내 디설피람을 복용한 환자에게 이 약을 투여해서는 안 된다.'
+    (
+        re.compile(
+            r"^(?:이\s*약은\s*디설피람을[^.]*\.\s*)(\d+\s*주\s*이내\s*디설피람을\s*복용한)\s*환자에게\s*이\s*약을\s*투여해서는\s*안\s*된다\.?$"
+        ),
+        r"\1 경우",
+        True,
+    ),
+    (
+        re.compile(
+            r"^(?:이\s*약은\s[^.]*알코올[^.]*\.\s*)이\s*약의\s*(투여기간\s*중\s*및\s*투여\s*후\s*최소\s*\d+\s*일\s*동안)은\s*알코올의\s*섭취를\s*중단한다\.?$"
+        ),
+        r"\1 알코올을 섭취하는 경우",
+        True,
+    ),
+    # 부위: '눈 및 눈꺼풀에 사용하지 않는다 (…)', '안과용으로 사용하지 말 것', '비강(코안) 내 사용하지 말 것'
+    (
+        re.compile(
+            r"^((?!.*다음)[가-힣()\s]{1,30}?(?:에|으로|내))\s*사용하지\s*(?:말\s*것|않는다)\s*\.?\s*(?:\([^()]*있다\.?\))?$"
+        ),
+        r"\1 사용하는 경우",
+        False,
+    ),
+    # '질, 방광, 구강 등의 점막면 (쇽이 나타났다는 …'처럼 이유 괄호가 닫히지 않은 부위
+    (re.compile(r"^([가-힣,\s]{2,30}점막면)\s*\((?=[^()]*(?:보고|있다))[^()]*$"), r"\1", False),
+    # 인공수정체 예외: '… 파열이 있는 환자. 인공수정체안 환자에서의 레이저후낭절개술은 이 약의 금기에 해당하지 않는다.'
+    (
+        re.compile(r"^([^.]{4,80}있는)\s*환자\.\s*([^.]{4,60})은\s*이\s*약의\s*금기에\s*해당하지\s*않는다\.?$"),
+        r"\1 경우(\2은 해당하지 않음)",
+        False,
+    ),
+)
+
+
+def _sentence_taboo(t: str) -> tuple[str, bool] | None:
+    """문장으로 쓴 금기 → (조건구, 함께 쓰는 약·음식 조건인가), 규칙에 없으면 None."""
+    t = re.sub(r"\s+", " ", t).strip()
+    for rx, form, together in _SENTENCE_TABOOS:
+        if m := rx.match(t):
+            return re.sub(r"\s+", " ", m.expand(form)).strip(), together
+    return None
+
+
+# 'A 환자 또는 B가 의심되는 2세 미만의 소아': 나이가 지나도 A는 남는다
+_OR_YOUNG = re.compile(
+    r"^(?P<a>.{4,140}?환자)\s*또는\s*(?P<b>[^,]{4,60}?(?:되는|있는|인))\s*(?P<age>\d+\s*세\s*미만)의?\s*소아\s*(?:\([^()]*참[조고]\))?\.?$"
+)
+
+
+def _or_young_condition(t: str, age_months: int | None, form: str) -> str | None:
+    m = _OR_YOUNG.match(t.strip())
+    if not m:
+        return None
+    first = _condition(m["a"], form) or f"{m['a']}인 경우"
+    if _age_passed(m["age"], age_months):
+        return first
+    return _join_or([first, f"{m['age']}이고 {m['b']} 경우"])
+
+
 def _classify_condition(t: str, age_months: int | None, form: str) -> dict[str, Any]:
     """나이·알레르기·제형으로 정해지지 않은 항목: 병용 조건 → 조건구 → '대상: 이유'의 대상 → 원문 그대로."""
+    if found := _sentence_taboo(t):
+        return {"class": "unknown", "condition": found[0], "combination": found[1]}
+    if cond := _or_young_condition(t, age_months, form):
+        return {"class": "unknown", "condition": cond, "combination": False}
     if cond := _combination(t):
         return {"class": "unknown", "condition": cond, "combination": True}
     if cond := _condition(t, form):
@@ -903,7 +1045,7 @@ def _reason_lead_target(t: str) -> str | None:
         return None
     rest = _ENGLISH_GLOSS.sub("", re.sub(r"투\s+여", "투여", t[lead.end() :]))
     m = re.match(
-        r"^(?P<who>[^.:]{2,120}?\s*환자)에(?:게)?(?:는)?\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:(?:해서는|하여서는|하면)\s*안\s*된다|하지\s*않아야\s*한다)\.?\s*$",
+        r"^(?P<who>[^.:]{2,120}?\s*환자)(?:에(?:게)?(?:는)?|는)\s*(?:이\s*약을?\s*)?(?:투여|사용|복용)(?:(?:해서는|하여서는|하면)\s*안\s*된다|하지\s*않아야\s*한다)\.?\s*$",
         rest,
     )
     return f"{m.group('who').strip()}인 경우" if m and "(" not in m.group("who") else None
@@ -1040,10 +1182,11 @@ def render_chunks(conds: list[str], oral: bool, slots: int) -> list[str]:
     """금기는 한 블록. 아주 길 때(>SPLIT_LONG자)만 빈 칸 수만큼 나누고, 뒤 블록은 '다음 경우에도'로 이어 쓴다.
     마지막 문장에만 '해당하는지 모르면 약사 확인'."""
     one = render(conds, oral)
-    if len(conds) < 2 or len(one) <= SPLIT_LONG or slots < 2:
+    if len(conds) < 2 or len(one) <= SPLIT_LONG:
         return [one]
     verb, before = _verbs(oral)
-    n = min(slots, len(conds))
+    # 빈 칸이 없어도 문장은 나눈다: 한 문장이 길어질 뿐 원문 조건은 자르지 않는다 (남은 문제 116)
+    n = min(slots if slots >= 2 else -(-len(one) // SPLIT_LONG), len(conds))
     size = -(-len(conds) // n)
     groups = [conds[i : i + size] for i in range(0, len(conds), size)]
     out = []
@@ -1061,7 +1204,7 @@ def render_chunks(conds: list[str], oral: bool, slots: int) -> list[str]:
         if k == len(groups) - 1:
             s += f" 아이가 해당하는지 모르면 {before} 전에 약사에게 확인해 주세요."
         out.append(s)
-    return out
+    return out if slots >= 2 else [" ".join(out)]
 
 
 def plan(

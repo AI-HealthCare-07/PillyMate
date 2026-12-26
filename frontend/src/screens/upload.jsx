@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AlertTriangle, Camera, Check, Circle, EyeOff, FileText, ImageIcon, RefreshCw } from 'lucide-react';
-import { Button, SmallButton } from '../components/ui/Button.jsx';
+import { AlertTriangle, Camera, Check, Circle, EyeOff, FileText, ImageIcon, RefreshCw, Upload } from 'lucide-react';
+import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DiagnosisPicker, SymptomPicker } from '../components/rx/DiagnosisInput.jsx';
 import { cleanDiagnosis } from '../data/diagnosisChoices.js';
-import { Avatar, Panel, SectionLabel, SelectChip } from '../components/ui/misc.jsx';
+import { Avatar, Panel, Segmented } from '../components/ui/misc.jsx';
+import { useIsDesktop } from '../components/ui/useIsDesktop.js';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Body, Header } from '../components/ui/layout.jsx';
 import { CameraHint } from '../components/rx/CameraHint.jsx';
@@ -123,6 +124,7 @@ function useFileDrop(onFiles) {
 }
 
 function UploadForm({ go, back, onTab, onSwitchChild }) {
+  const desktop = useIsDesktop();
   // 처방은 항상 지금 고른 아이의 약으로 올려요. '아이 바꾸기'를 누르면 이 화면에서 바로 바꿔요.
   const { childId: child, child: childInfo } = useSelectedChild();
   const [sourceType, setSourceTypeState] = useState(() => getUploadSourceType(child));
@@ -138,6 +140,24 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   const nameCheckRef = useRef(null);
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
+  const uploadColumn = useRef(null);
+  const [columnFits, setColumnFits] = useState(false);
+
+  // 동의 카드나 긴 파일 이름 때문에 왼쪽 칸이 화면보다 길어지면 끝까지 스크롤할 수 있게 고정을 풀어요.
+  useEffect(() => {
+    if (!desktop) return undefined;
+    const column = uploadColumn.current;
+    // 상단바 56px과 위아래 여백 16px씩을 남겨요.
+    const measure = () => setColumnFits(column.offsetHeight + 56 + 16 * 2 <= window.innerHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(column);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [desktop]);
 
   // 바꿀 때마다 그 아이·그 종류의 작성 중 값에 남겨서, 다른 화면에 다녀와도 그대로예요.
   const setSourceType = (value) => {
@@ -194,7 +214,8 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     }
     if (!nameChecked) {
       setError(NAME_CHECK_MSG(childInfo?.name ?? '고른 아이', sourceType));
-      nameCheckRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      nameCheckRef.current?.scrollIntoView?.({ block: 'center', behavior: reduce ? 'instant' : 'smooth' });
       return;
     }
     // 이미 읽어서 '확인 전' 처방이 생긴 사진이면, 같은 처방이 또 생기지 않게 먼저 물어봐요.
@@ -227,125 +248,151 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
       <Button className="w-full" disabled={consentBlocked || needsNameCheck} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>
     </div>
   );
+  // 모바일에서는 사진을 고르기 직전에, 데스크톱에서는 오른쪽 칸 맨 위에서 확인해요.
+  const beforePhoto = (
+    <Panel tone="raised" className="flex flex-col gap-3.5 p-4 shadow-lift">
+      <h2 className="flex items-center gap-2.5 text-17 font-bold">
+        <EyeOff size={18} className="shrink-0 text-brand" aria-hidden />
+        찍기 전에 두 가지를 해 주세요
+      </h2>
+      <ol className="flex flex-col gap-3.5 text-14">
+        <li ref={nameCheckRef} className="flex scroll-mt-16 items-start gap-2.5">
+          <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-brand-soft text-13 font-bold text-brand" aria-hidden>1</span>
+          <div className="min-w-0 flex-1 break-words">
+            <p className="font-bold">이름 확인</p>
+            <p>
+              {sourceLabel(sourceType)}의 환자 이름이 <b className="font-semibold">{childInfo?.name ?? '고른 아이'}</b>인지 봐 주세요.
+              {!desktop && !consentBlocked && ' 맞으면 화면 아래 칸에 체크해 주세요.'}
+            </p>
+            {(desktop || consentBlocked) && (
+              <CheckRow checked={nameChecked} onChange={checkName} className="mt-2 min-h-12 rounded-lg border border-edge/50 px-3 py-2">
+                {nameCheckLabel}
+              </CheckRow>
+            )}
+          </div>
+        </li>
+        <li className="flex items-start gap-2.5">
+          <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-brand-soft text-13 font-bold text-brand" aria-hidden>2</span>
+          <div>
+            <p className="font-bold">가리고 찍기</p>
+            <p>확인한 뒤 {maskTarget(sourceType)} 손이나 종이로 가려 주세요. {MASK_KEEP}</p>
+          </div>
+        </li>
+      </ol>
+      <p className="rounded-lg bg-paper px-3 py-2.5 text-13 text-muted">{PHOTO_RETENTION}</p>
+    </Panel>
+  );
+  const fileButton = 'inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-lg bg-quiet px-2 py-2 text-16 font-semibold hover:bg-quiet-hover';
   return (
-    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" />} actions={{ mobile: readButton(true), desktop: null }} actionsBar={false}>
-      <Body className="gap-7 pt-1 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] lg:grid-rows-[auto_auto_auto_auto_auto_1fr] lg:items-start lg:gap-x-10 lg:gap-y-7 lg:pt-6 xl:gap-x-12">
-        <div className="flex flex-col gap-2.5 lg:col-start-2 lg:row-start-1">
-          <SectionLabel>누구의 약인가요?</SectionLabel>
-          {childInfo ? (
-            <Panel className="flex items-center gap-3.5 py-3 pl-4 pr-2">
-              <Avatar name={childInfo.name} gender={childInfo.gender} size={40} />
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <p className="text-16 font-semibold">{childInfo.name}의 약</p>
-                <p className="text-13 text-muted">{[childInfo.age, childInfo.weight].filter(Boolean).join(', ')}</p>
-                {childInfo.allergy && (
-                  <p className="flex items-start gap-1 text-13 font-medium text-danger">
-                    <AlertTriangle size={14} strokeWidth={2} className="mt-[3px] shrink-0" aria-hidden />{childInfo.allergy}
+    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" className="lg:!pt-4" />} actions={{ mobile: readButton(true), desktop: null }} actionsBar={false}>
+      <Body className="max-lg:gap-3 lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-x-8 xl:grid-cols-[400px_minmax(0,1fr)]">
+        <div ref={uploadColumn} className={`flex min-w-0 flex-col gap-3 lg:gap-5 ${columnFits ? 'lg:sticky lg:top-[72px]' : ''}`}>
+          <div className="flex flex-col gap-2 lg:gap-2.5">
+            {childInfo ? (
+              <div className="flex min-h-13 items-center gap-2.5 rounded-xl border border-line bg-quiet pl-3 pr-1">
+                <Avatar name={childInfo.name} gender={childInfo.gender} size={32} />
+                <div className="min-w-0 flex-1 break-words py-1">
+                  <p className="flex flex-wrap items-baseline gap-x-1">
+                    <span className="text-14 font-bold">{childInfo.name}의 약</span>
+                    <span className="text-13 text-muted">{[childInfo.age, childInfo.weight].filter(Boolean).join(', ')}</span>
                   </p>
-                )}
-              </div>
-              <button type="button" aria-haspopup="dialog" onClick={onSwitchChild} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-3 text-14 font-semibold text-brand hover:bg-paper">
-                아이 바꾸기
-              </button>
-            </Panel>
-          ) : (
-            <Button variant="secondary" className="w-full" onClick={onSwitchChild}>아이 먼저 고르기</Button>
-          )}
-          {consentBlocked && <ConsentRequiredCard child={childInfo} go={go} />}
-        </div>
-        <div className="flex flex-col gap-2.5 lg:col-start-2">
-          <SectionLabel>어떤 문서인가요?</SectionLabel>
-          <div className="flex gap-2" role="group" aria-label="문서 종류">
-            {SOURCE_TYPES.map((t) => (
-              <SelectChip key={t.value} selected={sourceType === t.value} onClick={() => setSourceType(t.value)}>{t.label}</SelectChip>
-            ))}
-          </div>
-          <p className="text-13 text-muted">
-            {sourceType === 'PILL_BAG' ? '약국에서 받은 약봉투의 글자 면 전체가 나오게 찍어 주세요.' : '병원에서 받은 처방전 전체가 나오게 찍어 주세요.'}
-          </p>
-          {/* 가리기 안내 — 페이지 바탕과 구분되게 흰 상자 + 테두리. 경고가 아니라서 노란색은 쓰지 않아요 */}
-          <div className="flex items-start gap-3 rounded-lg border border-edge/50 bg-surface px-4 py-3.5">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand" aria-hidden>
-              <EyeOff size={18} strokeWidth={2} />
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-              <p className="text-15 font-semibold text-ink">찍기 전에 두 가지를 해 주세요</p>
-              <div ref={nameCheckRef} className="flex flex-col gap-1.5">
-                <p className="text-14 text-ink">
-                  <b className="font-semibold">1. 이름 확인</b> · {sourceLabel(sourceType)}의 환자 이름이 <b className="font-semibold">{childInfo?.name ?? '고른 아이'}</b>인지 봐 주세요.
-                  {!consentBlocked && <span className="lg:hidden"> 맞으면 화면 아래 칸에 체크해 주세요.</span>}
-                </p>
-                <CheckRow checked={nameChecked} onChange={checkName} className={`min-h-11 rounded-md bg-paper px-3 ${consentBlocked ? '' : 'max-lg:hidden'}`}>
-                  {nameCheckLabel}
-                </CheckRow>
-              </div>
-              <p className="text-14 text-ink">
-                <b className="font-semibold">2. 가리고 찍기</b> · 확인한 뒤 {maskTarget(sourceType)} 손이나 종이로 가려 주세요. {MASK_KEEP}
-              </p>
-              <p className="text-14 text-ink">{PDF_MASK}</p>
-              <p className="text-13 text-muted">{PHOTO_RETENTION}</p>
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-col gap-2.5 lg:sticky lg:top-[72px] lg:col-start-1 lg:row-span-6 lg:row-start-1">
-          <SectionLabel>{sourceLabel(sourceType)} 사진·PDF</SectionLabel>
-          <div className="relative" {...dropProps}>
-          <Panel className="flex items-center gap-4 p-3 pr-4 lg:flex-col lg:items-stretch lg:gap-0 lg:p-0">
-            <div className="flex shrink-0 lg:min-h-[260px] lg:items-center lg:justify-center lg:border-b lg:border-line lg:bg-paper lg:p-5">
-              {isPdf ? (
-                <div className="flex h-24 w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-line bg-surface text-brand lg:h-[220px] lg:w-[170px] lg:gap-3">
-                  <FileText className="size-8 lg:size-16" strokeWidth={1.5} aria-hidden />
-                  <span className="text-13 font-semibold lg:text-16">PDF</span>
+                  {childInfo.allergy && (
+                    <p className="flex items-start gap-1 text-13 font-semibold text-danger">
+                      <AlertTriangle size={14} strokeWidth={2} className="mt-[3px] shrink-0" aria-hidden />
+                      <span className="min-w-0">{childInfo.allergy}</span>
+                    </p>
+                  )}
                 </div>
-              ) : previewUrl ? (
-                <img src={previewUrl} alt={`선택한 ${sourceLabel(sourceType)} 미리보기`} className="h-24 w-[72px] shrink-0 rounded-md border border-line object-cover lg:h-auto lg:max-h-[380px] lg:w-auto lg:max-w-full lg:object-contain" />
-              ) : (
-                <RxPaper width={72} marks={[[140, 186, 30]]} className="lg:h-auto lg:w-[160px]" />
+                <button type="button" aria-haspopup="dialog" onClick={onSwitchChild} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-13 font-semibold text-brand hover:bg-paper">
+                  아이 바꾸기
+                </button>
+              </div>
+            ) : (
+              <Button variant="secondary" className="w-full" onClick={onSwitchChild}>아이 먼저 고르기</Button>
+            )}
+            {consentBlocked && <ConsentRequiredCard child={childInfo} go={go} />}
+            <Segmented options={SOURCE_TYPES} value={sourceType} onChange={setSourceType} label="문서 종류" />
+          </div>
+          {!desktop && beforePhoto}
+          <div className="flex flex-col gap-2.5">
+            <div className="relative" {...dropProps}>
+              <Panel tone="raised" className="shadow-lift">
+                <h2 className="px-4 pt-4 text-17 font-bold lg:pb-3.5">{sourceLabel(sourceType)} 사진, PDF</h2>
+                <div className="flex items-center gap-3.5 px-4 pt-3 lg:flex-col lg:items-stretch lg:gap-0 lg:p-0">
+                  <div className="flex shrink-0 lg:h-[340px] lg:items-center lg:justify-center lg:border-y lg:border-line lg:bg-paper lg:p-5">
+                    {isPdf ? (
+                      <div className="flex h-24 w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-line bg-surface text-brand lg:h-[230px] lg:w-[180px] lg:gap-3">
+                        <FileText className="size-8 lg:size-16" strokeWidth={1.5} aria-hidden />
+                        <span className="text-13 font-semibold lg:text-16">PDF</span>
+                      </div>
+                    ) : previewUrl ? (
+                      <img src={previewUrl} alt={`선택한 ${sourceLabel(sourceType)} 미리보기`} className="h-24 w-[72px] shrink-0 rounded-md border border-line object-cover lg:h-auto lg:max-h-full lg:w-auto lg:max-w-full lg:object-contain" />
+                    ) : (
+                      <RxPaper width={72} marks={[[140, 186, 30]]} className="lg:h-auto lg:w-[180px]" />
+                    )}
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-13 text-muted lg:px-4 lg:pt-3.5">
+                    <p className="break-words text-16 font-bold text-ink">{file ? file.name : `${sourceLabel(sourceType)} 사진이나 PDF를 선택해 주세요`}</p>
+                    <p>
+                      {file ? `${(file.size / 1024 / 1024).toFixed(2)}MB` : 'JPG, PNG, PDF · 최대 10MB'}
+                      {isPdf && ' · PDF는 첫 장만 읽어요.'}
+                    </p>
+                    <p className="hidden lg:block">{file ? '다른 파일을 여기에 끌어다 놓으면 바뀌어요.' : '여기에 파일을 끌어다 놓아도 돼요.'}</p>
+                    {isPdf && <p role="note" className="font-medium text-ink">{PDF_MASK}</p>}
+                    <p>{sourceType === 'PILL_BAG' ? '약국에서 받은 약봉투의 글자 면 전체가 나오게 찍어 주세요.' : '병원에서 받은 처방전 전체가 나오게 찍어 주세요.'}</p>
+                  </div>
+                </div>
+                <div className="flex gap-2 px-4 pb-4 pt-3">
+                  {desktop ? (
+                    <button type="button" className={fileButton} onClick={() => fileInput.current?.click()}>
+                      <Upload size={18} aria-hidden />파일 업로드
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" className={fileButton} onClick={() => cameraInput.current?.click()}>
+                        <Camera size={18} aria-hidden />사진 찍기
+                      </button>
+                      <button type="button" className={fileButton} onClick={() => fileInput.current?.click()}>
+                        <ImageIcon size={18} aria-hidden />앨범/파일
+                      </button>
+                    </>
+                  )}
+                </div>
+              </Panel>
+              {dragging && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-brand-soft/95 p-4" aria-hidden>
+                  <p className="text-center text-16 font-semibold text-brand">여기에 놓으면 올라가요</p>
+                </div>
               )}
             </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-3 lg:gap-3.5 lg:px-4 lg:py-4">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <p className="break-all text-16 font-semibold">{file ? file.name : `${sourceLabel(sourceType)} 사진이나 PDF를 선택해 주세요`}</p>
-                <p className="text-13 text-muted">
-                  {file ? `${(file.size / 1024 / 1024).toFixed(2)}MB` : 'JPG, PNG, PDF · 최대 10MB'}
-                  {isPdf && ' · PDF는 첫 장만 읽어요.'}
-                </p>
-                <p className="hidden text-13 text-muted lg:block">{file ? '다른 파일을 여기에 끌어다 놓으면 바뀌어요.' : '여기에 파일을 끌어다 놓아도 돼요.'}</p>
-                {isPdf && <p role="note" className="text-13 font-medium text-ink">{PDF_MASK}</p>}
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <SmallButton icon={Camera} onClick={() => cameraInput.current?.click()}>사진 찍기</SmallButton>
-                <SmallButton icon={ImageIcon} onClick={() => fileInput.current?.click()}>앨범/파일</SmallButton>
-              </div>
-            </div>
-          </Panel>
-          {dragging && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl border-2 border-dashed border-brand bg-brand-soft/95 p-4" aria-hidden>
-              <p className="text-center text-16 font-semibold text-brand">여기에 놓으면 올라가요</p>
-            </div>
-          )}
+            <CameraHint chromePath="/upload" />
+            <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" onChange={chooseFile} aria-label="카메라로 처방전 촬영" />
+            <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" onChange={chooseFile} aria-label="처방전 사진·PDF 선택" />
+            {!file && Object.entries(types).some(([type, t]) => type !== sourceType && t.file) && (
+              <p className="text-13 text-muted">
+                {sourceType === 'PILL_BAG' ? '처방전으로' : '약봉투로'} 고른 파일은 따로 보관돼요. 종류를 다시 바꾸면 그 파일이 보여요.
+              </p>
+            )}
+            {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
           </div>
-          <CameraHint chromePath="/upload" />
-          <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" onChange={chooseFile} aria-label="카메라로 처방전 촬영" />
-          <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" onChange={chooseFile} aria-label="처방전 사진·PDF 선택" />
-          {!file && Object.entries(types).some(([type, t]) => type !== sourceType && t.file) && (
-            <p className="text-13 text-muted">
-              {sourceType === 'PILL_BAG' ? '처방전으로' : '약봉투로'} 고른 파일은 따로 보관돼요. 종류를 다시 바꾸면 그 파일이 보여요.
-            </p>
-          )}
-          {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
         </div>
-        {/* 병명은 빈칸으로 시작해요. 처방전의 질병분류기호는 읽은 뒤 확인 화면에서 참고 정보로 따로 보여 줘요 */}
-        <DiagnosisPicker
-          label="병명 (아는 경우)"
-          value={disease}
-          unknown={diseaseUnknown}
-          onChange={setDisease}
-          className="lg:col-start-2"
-        />
-        <SymptomPicker value={symptoms} onChange={setSymptoms} className="lg:col-start-2" />
-        <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="lg:col-start-2" />
-        <div className="hidden lg:col-start-2 lg:flex lg:border-t lg:border-line lg:pt-6">{readButton(false)}</div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {desktop && beforePhoto}
+          <Panel tone="raised" className="flex flex-col gap-4 p-4">
+            <h2 className="text-17 font-bold">추가 정보 <span className="font-semibold text-muted">(선택)</span></h2>
+            {/* 병명은 빈칸으로 시작해요. 처방전의 질병분류기호는 읽은 뒤 확인 화면에서 참고 정보로 따로 보여 줘요 */}
+            <DiagnosisPicker pill label="병명 (아는 경우)" value={disease} unknown={diseaseUnknown} onChange={setDisease} />
+            <SymptomPicker
+              pill
+              label={<>지금 보이는 증상 <span className="text-13 font-medium text-muted">(여러 개 고를 수 있어요)</span></>}
+              value={symptoms}
+              onChange={setSymptoms}
+              className="border-t border-line pt-4"
+            />
+            <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="border-t border-line pt-4" />
+          </Panel>
+          <div className="hidden lg:flex lg:border-t lg:border-line lg:pt-6">{readButton(false)}</div>
+        </div>
       </Body>
       <AlertDialog onClose={() => setRereadAsk(false)} open={rereadAsk} title="이미 읽은 파일이에요" description="이 파일로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
         <div className="flex flex-col gap-2">

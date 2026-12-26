@@ -47,7 +47,7 @@ from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 from app.services.guide_turn import guide_turn
 from app.services.medication_alarms import scheduled_slots
-from app.services.ocr_snapshot import field_checks, insurance_code_for_lookup, name_review
+from app.services.ocr_snapshot import asks_as_needed, field_checks, insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
     dispensed_date_of,
     has_pill_bag,
@@ -79,10 +79,11 @@ COMPARED_FIELDS = [
 MSG_NOT_FOUND = "처방전을 찾을 수 없어요."
 MSG_LOCKED = "가이드를 만든 처방은 수정할 수 없어요."
 MSG_NO_MED = "약을 1개 이상 입력해 주세요."
-MSG_AS_NEEDED = "필요할 때 먹는 약은 하루 복용 횟수를 비워 주세요."
+MSG_AS_NEEDED = "필요할 때 쓰는 약은 하루 복용 횟수를 비워 주세요."
 MSG_UNKNOWN_MED = "이 처방에 없는 약이 포함돼 있어요."
 MSG_UNKNOWN_DRUG = "목록에 없는 약이 있어요. 약을 다시 골라 주세요."
 MSG_NAME_UNCHECKED = "약 이름을 확인해 주세요"
+MSG_AS_NEEDED_UNCHECKED = "필요할 때만 쓰는 약인지 확인해 주세요"
 MSG_CODES_UNANSWERED = "처방전에 적힌 병이 이번 처방과 맞는지 골라 주세요."
 MSG_NOT_CONFIRMED = "처방을 먼저 확정해 주세요."
 MSG_GUIDE_FAILED = "가이드를 만들지 못했어요. 다시 시도해 주세요."
@@ -149,8 +150,35 @@ def unchecked_corrected_names(
     return names
 
 
+def unchecked_as_needed_names(
+    p: Prescription, existing: dict[int, Medication], request: PrescriptionConfirmRequest
+) -> list[str]:
+    """첫 확정 때 필요시 여부를 묻는 약 중 아직 답하지 않은 약 이름."""
+    if p.status == PrescriptionStatus.CONFIRMED:
+        return []
+    names = []
+    for m in request.medications:
+        if m.medication_id is None or m.as_needed or m.as_needed_checked:
+            continue
+        stored = existing[m.medication_id]
+        if asks_as_needed(stored):
+            names.append((m.name or "").strip() or stored.name)
+    return names
+
+
+def require_medication_answers(
+    p: Prescription, existing: dict[int, Medication], request: PrescriptionConfirmRequest
+) -> None:
+    unchecked = unchecked_corrected_names(p, existing, request)
+    if unchecked:
+        raise HTTPException(status_code=HTTP_422, detail=f"{MSG_NAME_UNCHECKED}: {', '.join(unchecked)}")
+    unanswered = unchecked_as_needed_names(p, existing, request)
+    if unanswered:
+        raise HTTPException(status_code=HTTP_422, detail=f"{MSG_AS_NEEDED_UNCHECKED}: {', '.join(unanswered)}")
+
+
 def medication_values(m: MedicationConfirmItem) -> dict[str, Any]:
-    data = m.model_dump(exclude={"medication_id", "name_checked"})
+    data = m.model_dump(exclude={"medication_id", "name_checked", "as_needed_checked"})
     data["name"] = (m.name or "").strip()
     # 고른 제품의 성분은 보호자가 보낸 값이 아니라 허가정보에서 서버가 찾는다 (item_seq는 confirm()에서 이미 확인함)
     found = find_by_item_seq(m.item_seq) if m.item_seq else None
@@ -297,7 +325,7 @@ def guide_inputs(child: Child, p: Prescription, meds: list[Medication]) -> tuple
         # 예전에 '모름'·'없음'으로 저장된 병명도 병명으로 쓰지 않는다 (질환 템플릿·문서 검색·제목)
         "diagnosis_user_input": diagnosis_input.clean_diagnosis(p.diagnosis_user_input),
         "symptom_notes": p.symptom_notes,
-        # 증상 버튼 값. 병명을 짐작하는 데 쓰지 않고, 공식 증상 문서(열·설사·변비)와 관리 포인트 순서에만 쓴다
+        # 증상 버튼 값. 병명을 짐작하는 데 쓰지 않고, 질병관리청 증상 안내와 관리 포인트 순서에만 쓴다
         "symptoms": diagnosis_input.clean_symptoms(getattr(p, "symptoms", None)),
         # 아래 둘은 가이드 하단 '생성 근거'에만 쓴다 (guide.service.record_of). LLM에는 보내지 않는다.
         # 없어도 가이드는 만들어지므로 getattr로 읽는다 (칸이 없는 가짜 행을 쓰는 테스트도 그대로 돈다).
@@ -411,9 +439,7 @@ class PrescriptionService:
             raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_MED)
         if any(m.item_seq and find_by_item_seq(m.item_seq) is None for m in request.medications):
             raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_DRUG)
-        unchecked = unchecked_corrected_names(p, existing, request)
-        if unchecked:
-            raise HTTPException(status_code=HTTP_422, detail=f"{MSG_NAME_UNCHECKED}: {', '.join(unchecked)}")
+        require_medication_answers(p, existing, request)
         has_codes = require_codes_answer(p, request)
 
         async with in_transaction():

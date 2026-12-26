@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from statistics import median
 
 from ocr.ocr_confidence_policy import UNSURE_DOSE_CONFIDENCE
-from ocr.text_layout_utils import average_confidence, build_rows, compact, pieces_of, to_boxes, to_number
+from ocr.text_layout_utils import SYMBOL_ONLY, average_confidence, build_rows, compact, pieces_of, to_boxes, to_number
 
 PHONE = re.compile(r"\d{2,4}-\d{3,4}-\d{4}")
 RESIDENT_NO = re.compile(r"\d{6}-[\d*]{7}")
@@ -335,6 +335,44 @@ def numeric_ranges(columns):
     return ranges
 
 
+# 용법 칸이 두 줄 이상이면 글자가 약 코드 줄의 위아래에 놓인다. 용법 칸 바로 왼쪽 글자에서
+# 이 거리(글자 높이의 배수) 안에 있고 머리글보다 약 줄에 가까운 줄을 같은 칸으로 본다.
+USAGE_LINE_REACH = 1.5
+# 인쇄된 '…씩복용(사용)하세요'는 칸 폭에 따라 낱말 중간에서 줄이 바뀐다. 줄을 빈칸으로 이은 뒤 이 문구만 다시 붙인다.
+SPLIT_PHRASE = re.compile(r"씩\s*복\s*용\s*\(\s*사\s*용\s*\)\s*하\s*세\s*요")
+
+
+def usage_cells(rows, items, header_y, usage_from):
+    """약 행마다 용법 칸의 상자를 읽는 순서로 모은다.
+
+    items는 (약 행 번호, 코드 상자) 목록이다. 약 행의 글자는 그 약의 것이고, 다른 줄의 글자는 가장 가까운 약에 붙인다.
+    사진이 비스듬해도 덜 어긋나게, 거리는 용법 칸에 가장 가까운 왼쪽 글자의 높이 위치로 잰다.
+    """
+    anchors = []
+    for r, code in items:
+        left = [b for b in rows[r] if code.x0 <= b.x0 < usage_from and not SYMBOL_ONLY.fullmatch(b.text)]
+        # 기호 상자처럼 작은 글자 하나에 거리 기준이 흔들리지 않게, 글자 높이는 약 행 전체의 가운데 값을 쓴다.
+        anchors.append((max(left, key=lambda b: b.x0, default=code).cy, median(b.h for b in rows[r])))
+    drug_rows = {r: i for i, (r, _) in enumerate(items)}
+    cells = [[] for _ in items]
+    for r, row in enumerate(rows):
+        index = drug_rows.get(r)
+        for box in row:
+            if box.x0 < usage_from:
+                continue
+            if index is not None:
+                cells[index].append(box)
+                continue
+            if box.cy <= header_y:
+                continue
+            distance, nearest = min((abs(box.cy - cy), i) for i, (cy, _) in enumerate(anchors))
+            # 표 아래 안내문은 멀고, 용법 머리글 아래의 작은 안내는 머리글에 더 가깝다.
+            if distance <= USAGE_LINE_REACH * anchors[nearest][1] and distance < box.cy - header_y:
+                cells[nearest].append(box)
+    # 줄 순서는 약 행의 다른 글자에 흔들리지 않게 용법 상자끼리 다시 묶어 정한다.
+    return [[b for line in build_rows(cell) for b in line] for cell in cells]
+
+
 def drugs(rows):
     columns = drug_table_headers(rows)
     if not columns:
@@ -344,32 +382,40 @@ def drugs(rows):
     numeric = numeric_ranges(columns)
     name_until = columns["1회투약량"].x0
 
-    items = []
-    for row in rows:
+    found = []
+    for r, row in enumerate(rows):
         for i, box in enumerate(row):
-            match = DRUG.match(box.text)
-            if not match or box.cy <= header_y:
-                continue
-            rest = row[i + 1 :]
-            name_boxes = [b for b in rest if b.x1 <= name_until]
-            name = " ".join([match.group(2)] + [b.text for b in name_boxes])
-            name = re.sub(r"^[^\w가-힣]+", "", name.strip())  # 앞에 붙은 ':' 같은 잡글자 제거
-            item = {"코드": match.group(1), "명칭": name, "총량": None}
-            # 칸별 신뢰도 (formatter의 field_confidence). 코드와 이름이 한 상자에 붙어 읽혔으면 두 칸이 그 상자 값을 같이 쓴다.
-            field_confidence = {"코드": box.confidence}
-            for key, (left, right) in numeric.items():
-                item[key], unit, field_confidence[key] = numeric_cell(rest, key, left, right)
-                if key == "1회투약량":
-                    item["단위"] = unit
-            usage_boxes = [b for b in rest if b.x0 >= usage_from]
-            item["용법"] = " ".join(b.text for b in usage_boxes) or None
-            item["신뢰도"] = average_confidence([box, *rest])
-            item["칸신뢰도"] = field_confidence
-            # 글자 칸의 상자들. 이름은 화면에 보이는 부분(괄호·'/' 앞)만, 용법은 기호 상자를 빼고 formatter가 계산한다.
-            code_box_name = [(match.group(2), box.confidence)] if match.group(2).strip() else []
-            item["글자상자"] = {"명칭": code_box_name + pieces_of(name_boxes), "용법": pieces_of(usage_boxes)}
-            items.append(item)
-            break
+            if DRUG.match(box.text) and box.cy > header_y:
+                found.append((r, i))
+                break
+    cells = usage_cells(rows, [(r, rows[r][i]) for r, i in found], header_y, usage_from)
+
+    items = []
+    for (r, i), usage_boxes in zip(found, cells, strict=True):
+        row, box = rows[r], rows[r][i]
+        match = DRUG.match(box.text)
+        rest = row[i + 1 :]
+        name_boxes = [b for b in rest if b.x1 <= name_until]
+        name = " ".join([match.group(2)] + [b.text for b in name_boxes])
+        name = re.sub(r"^[^\w가-힣]+", "", name.strip())  # 앞에 붙은 ':' 같은 잡글자 제거
+        item = {"코드": match.group(1), "명칭": name, "총량": None}
+        # 칸별 신뢰도 (formatter의 field_confidence). 코드와 이름이 한 상자에 붙어 읽혔으면 두 칸이 그 상자 값을 같이 쓴다.
+        field_confidence = {"코드": box.confidence}
+        for key, (left, right) in numeric.items():
+            item[key], unit, field_confidence[key] = numeric_cell(rest, key, left, right)
+            if key == "1회투약량":
+                item["단위"] = unit
+        item["용법"] = SPLIT_PHRASE.sub("씩복용(사용)하세요", " ".join(b.text for b in usage_boxes)) or None
+        # 다른 줄에서 읽은 흐린 글자는 평균을 낮추지만, 또렷한 줄이 더해졌다고 평균이 올라가지는 않는다.
+        row_boxes = [box, *rest]
+        wrapped = [b for b in usage_boxes if b not in rest]
+        averages = [average_confidence(row_boxes), average_confidence(row_boxes + wrapped)]
+        item["신뢰도"] = min((a for a in averages if a is not None), default=None)
+        item["칸신뢰도"] = field_confidence
+        # 글자 칸의 상자들. 이름은 화면에 보이는 부분(괄호·'/' 앞)만, 용법은 기호 상자를 빼고 formatter가 계산한다.
+        code_box_name = [(match.group(2), box.confidence)] if match.group(2).strip() else []
+        item["글자상자"] = {"명칭": code_box_name + pieces_of(name_boxes), "용법": pieces_of(usage_boxes)}
+        items.append(item)
     return items
 
 

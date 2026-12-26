@@ -16,6 +16,8 @@ stop_slot   (제안 38) 식약처 원문 경로 약의 허가 '중단 조건'에
 period_stop_slot 식약처 원문 경로 약의 허가 원문(중단 조건·일반 주의)에 'N주 정도 복용해도 개선이 없으면 중지하고 상의'가 있고
             처방 일수가 그 기간 이상(또는 모름)이며 주의 칸에 같은 기간의 '나아지지 않으면' 문장이 없으면, 기간·상의 상대는 원문대로
             코드 문장 1개를 넣는다(중대 반응 즉시 중단 stop_slot과 따로). 원문에 중지 행동이 없으면 넣지 않는다.
+required_slot 제품의 허가 원문(미리 받은 원문, 검수 문서는 제품별 주의)에 있을 때만 넣는 필수 문장 두 가지. LLM에 맡기면 자주 빠졌다.
+            ① '황달 … 투여를 중지' → JAUNDICE_STOP  ② 바르는 스테로이드의 소아 부신 억제·발육장애 → STEROID_GROWTH
 dup_merge   같은 카드 주의 칸에서 한 문장이 다른 문장 안에 통째로 들어 있으면(띄어쓰기·문장부호 무시) 짧은 쪽을 뺀다.
 caution_order 주의 칸 순서: 첫 칸(코드 자리)은 두고, 금기·중단·진료 문장 → 일반 주의 → 부작용 목록 줄 (글자는 그대로).
 plain_terms 어려운 허가 용어를 쉬운 말로 바꾸거나('병용' → '함께 사용') 풀이를 붙인다('과민반응(알레르기 등)'). “ ” 인용 안은
@@ -62,12 +64,24 @@ PROHIBIT_AFTER = re.compile(
 CLAUSE_END = re.compile(r"[,;]|(?<=[고며])\s")
 # 일반 '행동'·'기분' 낱말만으로는 이 경고가 있다고 보지 않음 (PR #152 추가 리뷰)
 SUICIDE_COVERED = re.compile(r"자살|자해")
+# '자살 충동 같은 행동 변화가 보고됐어요'(몬테루카스트 검수 문서)처럼 사실만 있고 할 일이 없으면 안내한 것으로 보지 않는다
+# '보고된 것으로 알려져 있어요'의 '알려져'는 할 일이 아니다 (#298 리뷰)
+SUICIDE_ACTION = re.compile(r"의사|진료|상의|상담|알려(?!\s*[져진졌])|알리|병원|응급|119")
+# 멈춰야 하는 약은 멈추라는 말까지 있어야 안내한 것으로 본다 (#298 리뷰). '마음대로 멈추지 마세요'는 아니다
+SUICIDE_STOPS = re.compile(r"(?:멈추|멈춰|중단|중지)(?!\s*(?:하)?지)")
 # 허가 경고 칸에서 환자의 자살 충동·행동 경고로 보는 말. '자살, 양극성 장애와 우울의 가족력'(병력 확인 문장)은 아니다
 PERMIT_SUICIDE = re.compile(r"자살\s*(?:충동|행동|성향|사고|생각|시도|관념|경향|위험)")
 # 코드로 만든 문장(허가 원문 인용 아님), 약사·의사 검토 전
 WARN_SUICIDE = (
     "기분이나 행동이 평소와 달라지면(우울해하거나 불안해함, 자해·자살에 관한 말 등) 바로 의사에게 알려 주세요."
 )
+# 원문 경고가 '…발생하는 경우 이 약의 복용을 중단하고 의사에게 즉시 알리도록'인 약(몬테루카스트)만. 항우울제·항뇌전증약은
+# 갑자기 멈추면 위험해 원문에도 중단하라는 말이 없으므로 위 문장을 그대로 쓴다
+PERMIT_SUICIDE_STOP = re.compile(r"자살[^.]{0,60}(?:경우|때)[^.]{0,20}(?:중단|중지)하고[^.]{0,20}의사")
+WARN_SUICIDE_STOP = "기분이나 행동이 평소와 달라지면(우울해하거나 불안해함, 자해·자살에 관한 말 등) 약을 멈추고 바로 의사에게 알려 주세요."
+# 몬테루카스트는 검수 문서가 있어 허가 원문을 따로 저장하지 않은 제품이 많다(싱귤레어 등). 싱귤레어츄정(200009062) 경고 칸의
+# '복용을 중단하고 의사에게 즉시 알리도록'을 같은 성분에 쓴다
+STOP_INGREDIENT = re.compile(r"몬테루카스트|montelukast", re.I)
 STOP_ACTION = re.compile(r"중단|멈추|멈춰|그만|중지|(먹이지|쓰지|바르지|넣지|사용하지)\s*(말고|마세요)")
 # 원문은 {cond}(허가 중단 조건)뿐, 나머지는 코드 문장. 약사·의사 검토 전. 응급 진료 안내 여부는 멘토 검토 대상
 STOP_SENTENCE = "{cond}에는 바로 {verb} 멈추고 의사나 약사와 상의해 주세요."
@@ -146,18 +160,18 @@ def skip_guard(guide: dict[str, Any], meds: dict[int, dict[str, Any]]) -> None:
                 c[fld] = out
 
 
-def _permit_warns_suicide(med: dict[str, Any] | None) -> bool:
-    """처방 제품(같은 제품 → 허가 후보 순)의 허가 원문 '경고' 칸에 '자살'이 있는지. 원문이 없으면 False."""
+def _permit_warning(med: dict[str, Any] | None) -> str:
+    """처방 제품(같은 제품 → 허가 후보 순)의 허가 원문 '경고' 칸. 원문이 없으면 ''."""
     if not med:
-        return False
+        return ""
     try:
         from app.services.guide.permit_ingredient_index import is_code_name_mismatch
 
         if is_code_name_mismatch(med):  # 이름과 보험코드가 다른 제품: 어느 제품 원문인지 정할 수 없다 (S11)
-            return False
-        return bool(PERMIT_SUICIDE.search(str(tn.permit_sections(med).get("warning") or "")))
+            return ""
+        return str(tn.permit_sections(med).get("warning") or "")
     except Exception:  # noqa: BLE001 — 원문 색인을 못 읽으면 참고자료 기준만 쓴다
-        return False
+        return ""
 
 
 def warn_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[str, Any]] | None = None) -> None:
@@ -165,13 +179,95 @@ def warn_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[
     4칸을 넘으면 tn.fit으로 끝 문장들을 이어 붙인다(기존 주의 문장을 버리지 않음, PR #152 추가 리뷰)."""
     for c in guide.get("medications") or []:
         mid = c.get("medication_id")
-        if "자살" not in (refs.get(mid) or "") and not _permit_warns_suicide((meds or {}).get(mid)):
+        warning, ref = _permit_warning((meds or {}).get(mid)), refs.get(mid) or ""
+        if "자살" not in ref and not PERMIT_SUICIDE.search(warning):
             continue
+        stops = PERMIT_SUICIDE_STOP.search(warning) or PERMIT_SUICIDE_STOP.search(ref) or STOP_INGREDIENT.search(ref)
+        sentence = WARN_SUICIDE_STOP if stops else WARN_SUICIDE
         cau = c.get("cautions") or []
-        if not any(SUICIDE_COVERED.search(x) for x in cau):
-            c["cautions"] = tn.fit(list(cau), WARN_SUICIDE, MAX_CAUTIONS)[0]
-        if any(WARN_SUICIDE in x for x in c["cautions"]):
+        needed = (SUICIDE_COVERED, SUICIDE_ACTION, *((SUICIDE_STOPS,) if stops else ()))
+        if not any(all(rx.search(s) for rx in needed) for x in cau for s in _sentences(x)):
+            c["cautions"] = tn.fit(list(cau), sentence, MAX_CAUTIONS)[0]
+        if any(sentence in x for x in c["cautions"]):
             c["cautions"] = _drop_warn_restatements(c["cautions"])
+
+
+# ---- 나이 조건 (남은 문제 110·112). LLM에 맡기지 않고 허가 원문에 나이가 적혀 있고 아이가 그보다 어릴 때만 코드가 넣는다
+_AGE = r"(?P<label>(?:만\s*)?(?P<n>\d{1,2})\s*(?P<unit>세|개월)\s*(?P<cmp>미만|이하))"
+# 신중 투여 단락의 항목이 나이만 말할 때: '2세 미만의 영아', '만 2세 미만의 소아', '19세 미만의 소아'
+CAREFUL_AGE = re.compile(rf"^{_AGE}(?:의)?\s*[가-힣ㆍ·․\s]{{0,12}}(?=\(|$|\.|,)")
+# 검수 문서의 '만 2세 미만은 먹이기 전에 의사·약사와 상의해요.'
+REF_AGE = re.compile(rf"{_AGE}[^.]{{0,20}}(?:먹이|복용하|사용하|쓰)기\s*전에[^.]{{0,20}}상의[^.]{{0,8}}\.")
+# 아스피린: '15세 미만의 수두 또는 인플루엔자 환자에 …' (레이증후군)
+REYE_AGE = re.compile(rf"{_AGE}의?\s*(?:어린이|소아|환자)?[^.]{{0,10}}(?:수두|인플루엔자)")
+REYE = re.compile(r"(?:라이|레이)\s*증후군")
+CAREFUL_AGE_SENTENCE = "식약처 허가 문서에서 {label}{josa} {verb} 전에 의사나 약사와 상의하라고 해요."
+# 신중 투여 항목이 '꼭 필요한 경우가 아니면 이약을 복용시키지 않도록 한다'까지 말할 때 (푸로스판시럽 2세 미만, #298 리뷰)
+NOT_UNLESS_NEEDED = re.compile(r"꼭\s*필요한\s*경우가\s*아니면[^.]{0,12}(?:복용|투여|사용)[^.]{0,6}않")
+NOT_UNLESS_SENTENCE = (
+    "식약처 허가 문서에서 {label}{josa} 의사의 진료를 받고, 꼭 필요한 경우가 아니면 {verb} 않도록 하라고 해요."
+)
+# 카드에 이미 그 나이 안내가 있는지: 같은 문장에 나이와 할 일이 함께 있어야 한다. '12세 이상은 …'의 '2세'는 다른 나이다 (#298 리뷰)
+AGE_ACTION = re.compile(r"의사|약사|진료|상의|상담|지\s*(?:마|말|않)|금기|안\s*(?:돼|되|됩)")
+REYE_SENTENCE = (
+    "아이가 수두나 독감에 걸렸거나 의심되면 {verb} 전에 바로 처방한 의사에게 알려 주세요. "
+    "{label} 아이에게는 드물지만 심한 레이증후군이 생길 수 있어요."
+)
+
+
+def _under(m: re.Match[str], months: int) -> bool:
+    limit = int(m["n"]) * (12 if m["unit"] == "세" else 1)
+    step = 12 if m["unit"] == "세" else 1  # '14세 이하'는 만 14세까지
+    return months < (limit if m["cmp"] == "미만" else limit + step)
+
+
+def _age_label(m: re.Match[str]) -> str:
+    return f"{'만 ' if m['unit'] == '세' else '생후 '}{m['n']}{m['unit']} {m['cmp']}"
+
+
+def age_sentences(sections: dict[str, Any], ref: str, months: int, verb: str) -> list[tuple[str, str]]:
+    """허가 원문·검수 문서의 나이 조건 중 이 아이가 해당하는 것 → [(이미 있는지 볼 말, 문장)]."""
+    out = []
+    items = [it["text"].strip() for it in tn.split_items(str(sections.get("careful") or ""))]
+    found = next((m for t in items if (m := CAREFUL_AGE.match(t)) and _under(m, months)), None)
+    strict = bool(found) and bool(NOT_UNLESS_NEEDED.search(found.string))
+    found = found or next((m for m in REF_AGE.finditer(ref) if _under(m, months)), None)
+    if found:
+        out.append(
+            (
+                rf"(?<!\d){found['n']}\s*{found['unit']}\s*(?:미만|이하|보다\s*어|가\s*안|이\s*안)",
+                (NOT_UNLESS_SENTENCE if strict else CAREFUL_AGE_SENTENCE).format(
+                    label=_age_label(found),
+                    josa="은" if found["cmp"] == "미만" else "는",
+                    verb=re.sub(r"기$", "지", verb) if strict else verb,
+                ),
+            )
+        )
+    text = " ".join(str(v) for k, v in sections.items() if not k.startswith("_"))
+    if REYE.search(text) and (m := next((m for m in REYE_AGE.finditer(text) if _under(m, months)), None)):
+        out.append((r"(?:라이|레이)\s*증후군", REYE_SENTENCE.format(label=_age_label(m), verb=verb)))
+    return out
+
+
+def age_slot(
+    guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[str, Any]], age_months: int | None
+) -> None:
+    if age_months is None:
+        return
+    for c in guide.get("medications") or []:
+        med = meds.get(c.get("medication_id")) or {}
+        oral = (med.get("route") or "내복") in ("내복", "경구", "ORAL")
+        try:
+            from app.services.guide.permit_ingredient_index import is_code_name_mismatch
+
+            sections = {} if is_code_name_mismatch(med) else tn.permit_sections(med)
+        except Exception:  # noqa: BLE001 — 원문 색인을 못 읽으면 참고자료만 본다
+            sections = {}
+        ref = refs.get(c.get("medication_id")) or ""
+        for covered, sentence in age_sentences(sections, ref, age_months, "먹이기" if oral else "사용하기"):
+            cau = c.get("cautions") or []
+            if not any(re.search(covered, x) and AGE_ACTION.search(x) for cell in cau for x in _sentences(cell)):
+                c["cautions"] = tn.fit(list(cau), sentence, MAX_CAUTIONS)[0]
 
 
 # 고정 경고(WARN_SUICIDE)와 같은 말만 하는 LLM 문장의 낱말. 이 밖의 낱말(진료·상의·보호자·멈추지·용량·불면·극단 등)이
@@ -187,7 +283,7 @@ def _drop_warn_restatements(cautions: list[str]) -> list[str]:
     알려 주세요.')을 뺀다. 문장 단위로만 보고, 칸이 비면 칸을 뺀다. 고정 경고 문장 자체는 그대로."""
     out = []
     for cell in cautions:
-        if WARN_SUICIDE in cell:
+        if WARN_SUICIDE in cell or WARN_SUICIDE_STOP in cell:
             out.append(cell)
             continue
         kept = [
@@ -361,6 +457,88 @@ def period_stop_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int
             c["cautions"] = [*cau[: MAX_CAUTIONS - 1], tn.join_sentences([sent, *cau[MAX_CAUTIONS - 1 :]])]
 
 
+# 필수 문장 (남은 문제 142). 허가 원문에 근거가 있는 제품에만 넣고, 문장 모양은 코드가 만든다. 검수 문서 약은 원문을 저장해 두지
+# 않아 drug_refs.json의 제품별 주의(product_cautions)에 같은 문장을 적어 둔다
+JAUNDICE_STOP = "피부나 눈 흰자가 노래지면(황달) 약을 멈추고 바로 의사에게 알려 주세요."
+STEROID_GROWTH = (
+    "아이가 바르는 스테로이드를 오래 또는 넓게 바르면 성장이 늦어지거나 부신(호르몬을 만드는 기관) 기능이 떨어질 수 있으니, "
+    "처방받은 곳에 정해진 기간만 발라 주세요."
+)
+# '황달이 나타날 수 있으므로 관찰을 충분히 하고 이상이 인정되는 경우에는 투여를 중지'. '투여를 중단한 후 … 소실'(사례 보고)이나
+# 사이에 신장 이야기가 끼어 중지가 신장애에 걸린 문장은 아니다
+_JAUNDICE_PERMIT = re.compile(
+    r"황달(?:(?!신장|신부전)[^.]){0,120}?(?:경우|때|관찰되면)(?:(?!신장|신부전)[^.]){0,30}?"
+    r"(?:투여|투약|복용)[을를]?\s*(?:즉시\s*)?(?:중지|중단)(?!\s*한\s*(?:후|뒤))"
+)
+_ADRENAL_PERMIT = re.compile(r"(?:HPA\s*축?|부신)[^.]{0,40}억제")
+_GROWTH_PERMIT = re.compile(r"발육\s*장애|성장\s*(?:지연|장애|억제|및\s*체중\s*증가\s*지연)")
+_OCCLUSIVE = re.compile(
+    r"밀봉\s*(?:붕대|요법|상태)"
+)  # 피부에 바르는 스테로이드의 원문에만 나온다 (코·흡입 스테로이드는 아님)
+
+
+def _candidate_sections(med: dict[str, Any]) -> list[dict[str, Any]]:
+    """이 약의 미리 받은 허가 원문들. 같은 제품이면 그 제품 하나, 아니면 이름으로 찾은 후보 모두 (이름·코드가 어긋나면 없음)."""
+    from app.services.guide import drug_reference, unreviewed_drug_reference
+    from app.services.guide.permit_ingredient_index import is_same_product_lookup
+
+    pre = unreviewed_drug_reference.default_prefetched().items
+    permit = drug_reference._default_index().permit
+    if permit is None:
+        return []
+    _, cands, how = permit.lookup(med)
+    if how == "code_name_mismatch":
+        return []
+    found = [dict(pre[c.item_seq].doc.sections or {}) for c in cands if c.item_seq in pre]
+    return found[:1] if is_same_product_lookup(med, how) else found
+
+
+def _jaundice_stops(sections: dict[str, Any]) -> bool:
+    return any(_JAUNDICE_PERMIT.search(str(v)) for k, v in sections.items() if not k.startswith("_"))
+
+
+def _steroid_growth(sections: dict[str, Any]) -> bool:
+    text = " ".join(str(v) for k, v in sections.items() if not k.startswith("_"))
+    return all(rx.search(text) for rx in (_OCCLUSIVE, _ADRENAL_PERMIT, _GROWTH_PERMIT))
+
+
+def _says_jaundice_stop(s: str) -> bool:
+    return bool(re.search(r"황달|노래|노랗", s) and STOP_ACTION.search(s) and "생긴 적" not in s)
+
+
+def _says_steroid_growth(s: str) -> bool:
+    return "부신" in s and bool(re.search(r"성장|발육|키\s", s))
+
+
+REQUIRED = (
+    (_jaundice_stops, _says_jaundice_stop, JAUNDICE_STOP),
+    (_steroid_growth, _says_steroid_growth, STEROID_GROWTH),
+)
+
+
+def required_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[str, Any]]) -> None:
+    """허가 원문에 황달 중지·소아 부신/성장 주의가 있는 제품인데 카드에 그 안내가 없으면 정해진 문장을 넣는다.
+
+    어느 제품인지 정하지 못한 약은 후보 제품의 원문이 모두 그렇게 말할 때만 넣는다."""
+    for c in guide.get("medications") or []:
+        mid = c.get("medication_id")
+        try:
+            permits = _candidate_sections(meds.get(mid) or {})
+        except Exception:  # noqa: BLE001 — 원문 색인을 못 읽으면 검수 문서만 본다
+            permits = []
+        ref = refs.get(mid) or ""
+        for in_permit, said, sentence in REQUIRED:
+            if not (any(said(s) for s in _sentences(ref)) or (permits and all(in_permit(p) for p in permits))):
+                continue
+            cau = list(c.get("cautions") or [])
+            if any(said(s) for x in cau for s in _sentences(x)):
+                continue
+            if len(cau) < MAX_CAUTIONS:
+                c["cautions"] = [*cau, sentence]
+            else:  # 마지막 칸의 '허가정보에 적힌 부작용: …' 목록 줄이 끝에 남게 앞에 둔다 (period_stop_slot과 같음)
+                c["cautions"] = [*cau[: MAX_CAUTIONS - 1], tn.join_sentences([sentence, *cau[MAX_CAUTIONS - 1 :]])]
+
+
 def dup_merge(guide: dict[str, Any]) -> None:
     for c in guide.get("medications") or []:
         cau = c.get("cautions") or []
@@ -381,6 +559,7 @@ def apply_final_guards(
     medications: list[dict[str, Any]],
     references: dict[int, str],
     predecessors: dict[Any, dict[str, str]] | None = None,
+    age_months: int | None = None,
 ) -> dict[str, Any]:
     """medications: 정규화한 약 (as_needed·route·허가 품목 찾기용). references: LLM이 받은 참고자료.
     predecessors: LLM 답에서 앞 문장을 가리키는 문장과 그 앞 문장 (sentence_guard.llm_predecessors)."""
@@ -393,6 +572,8 @@ def apply_final_guards(
     warn_slot(guide, references, meds)
     stop_slot(guide, references, meds)
     period_stop_slot(guide, references, meds)
+    required_slot(guide, references, meds)
+    age_slot(guide, references, meds, age_months)
     dup_merge(guide)
     caution_order(guide)
     plain_terms(guide)
@@ -467,7 +648,7 @@ def caution_order(guide: dict[str, Any]) -> None:
 
 # 어려운 용어 → 쉬운 말. 약사 검토 전 낱말표 (전문가 검토 항목). “ ” 허가 원문 인용 안은 바꾸지 않는다.
 #  "replace": 뜻이 같고 용어를 남길 필요가 없으면 쉬운 말로 바꾼다 (모든 곳, 뒤 조사는 쉬운 말에 맞춘다)
-#             예: 병용 → 함께 사용, 오심 → 메스꺼움, 구갈 → 입이 마르는 증상, 신장애 → 신장 기능 이상
+#             예: 병용 → 함께 사용, 오심 → 메스꺼움, 구갈 → 목마름, 신장애 → 신장 기능 이상
 #  "explain": 의학적으로 남겨야 하는 용어는 그대로 두고 카드에서 처음 한 번만 뒤에 풀이 ('아나필락시스(심한 알레르기 반응)').
 #             '과민반응'은 알레르기보다 뜻이 넓어 바꾸지 않고 풀이만 붙인다.
 # (패턴, 쉬운 말, 모양, 칸 길이가 모자랄 때 쓸 더 짧은 말)
@@ -481,7 +662,7 @@ PLAIN_TERMS: tuple[tuple[re.Pattern[str], str, str, str | None], ...] = (
     (re.compile(r"(?<![가-힣])병용\s*(?:투여|사용|복용)"), "함께 사용", "replace", None),
     (re.compile(r"(?<![가-힣])병용"), "함께 사용", "replace", None),
     (re.compile(r"(?<![가-힣])쇽크?"), "쇼크", "replace", None),
-    (re.compile(r"구갈"), "입이 마르는 증상", "replace", "입마름"),
+    (re.compile(r"구갈"), "목마름", "replace", None),  # e약은요 '구갈(목마름)'
     (re.compile(r"(?<![가-힣])오심"), "메스꺼움", "replace", None),
     (re.compile(r"소양(?:증|감)"), "가려움", "replace", None),
     (re.compile(r"과민(?:반응|증)(?![(（])"), "알레르기 등", "explain", None),

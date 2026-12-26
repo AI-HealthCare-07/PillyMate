@@ -78,7 +78,8 @@ def test_new_common_sentences_have_kdca_sources():
     for it in items:
         src = COMMON["sources"][it["source"]]
         assert src["url"].startswith("https://health.kdca.go.kr/"), it["id"]
-        assert it["needs_review"] is True  # 원문과 문장을 맞춰 보기 전 (#115)
+        # 꿀·수면 자세·진료 안내 문장은 원문과 맞춰 봤다. 경과 문장은 아직이다 (#115)
+        assert it["needs_review"] is (it is COMMON["course_note"])
 
 
 @pytest.mark.parametrize(("birth", "infant"), [("2026-11-01", True), ("2026-01-10", True), ("2025-11-01", False)])
