@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 546건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례를 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -101,6 +101,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [식약처 조회가 한 번 시간 초과되면 1시간 동안 가이드에 약 설명과 약 종류가 나오지 않음 (모닝엘시럽 등)](troubleshooting/drug-data/2026-12-16_%EC%8B%9D%EC%95%BD%EC%B2%98_%EC%A1%B0%ED%9A%8C%EA%B0%80_%ED%95%9C_%EB%B2%88_%EC%8B%9C%EA%B0%84_%EC%B4%88%EA%B3%BC%EB%90%98%EB%A9%B4_1%EC%8B%9C%EA%B0%84_%EB%8F%99%EC%95%88_%EA%B0%80%EC%9D%B4%EB%93%9C%EC%97%90_%EC%95%BD_%EC%84%A4%EB%AA%85%EA%B3%BC_%EC%95%BD_%EC%A2%85%EB%A5%98_PR193_thgPwls98.md)
 - [철분제 성분 낱말이 어린이 철분 시럽(헤모니아에프시럽)을 놓치고, 인 결합제 2개를 철분제로 봄](troubleshooting/drug-data/2026-12-21_%EC%B2%A0%EB%B6%84%EC%A0%9C_%EC%84%B1%EB%B6%84_%EB%82%B1%EB%A7%90%EC%9D%B4_%EC%96%B4%EB%A6%B0%EC%9D%B4_%EC%B2%A0%EB%B6%84_%EC%8B%9C%EB%9F%BD_%ED%97%A4%EB%AA%A8%EB%8B%88%EC%95%84%EC%97%90%ED%94%84%EC%8B%9C%EB%9F%BD_%EC%9D%84_%EB%86%93%EC%B9%98%EA%B3%A0_%EC%9D%B8_%EA%B2%B0%ED%95%A9%EC%A0%9C_PR223_JR1121-oss.md)
 - [만 2-5세에게 처방된 씨잘액 카드에 '6세 미만 금기'가 나옴](troubleshooting/drug-data/2026-12-23_%EB%A7%8C_2-5%EC%84%B8%EC%97%90%EA%B2%8C_%EC%B2%98%EB%B0%A9%EB%90%9C_%EC%94%A8%EC%9E%98%EC%95%A1_%EC%B9%B4%EB%93%9C%EC%97%90_6%EC%84%B8_%EB%AF%B8%EB%A7%8C_%EA%B8%88%EA%B8%B0_%EA%B0%80_%EB%82%98%EC%98%B4_PR241_JR1121-oss.md)
+- [로테프로점안현탁액 같은 안약의 금기와 사용법이 가이드에서 빠짐](troubleshooting/drug-data/2026-12-25_%EC%A0%90%EC%95%88%ED%98%84%ED%83%81%EC%95%A1%EC%9D%98_%EA%B8%88%EA%B8%B0%EC%99%80_%EC%82%AC%EC%9A%A9%EB%B2%95%EC%9D%B4_%EA%B0%80%EC%9D%B4%EB%93%9C%EC%97%90%EC%84%9C_%EB%B9%A0%EC%A7%90_PR294_kangkiwi.md)
 
 ## 4. 복약 가이드 — 안전 장치
 
