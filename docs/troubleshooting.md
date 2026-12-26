@@ -273,6 +273,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [위험 신호 말을 정규식에 하나씩 더해도 리뷰 때마다 놓치는 말이 새로 나옴](troubleshooting/chatbot/2026-12-24_%EC%9C%84%ED%97%98_%EC%8B%A0%ED%98%B8_%EB%A7%90%EC%9D%84_%EC%A0%95%EA%B7%9C%EC%8B%9D%EC%97%90_%ED%95%98%EB%82%98%EC%94%A9_%EB%8D%94%ED%95%B4%EB%8F%84_%EB%A6%AC%EB%B7%B0_%EB%95%8C%EB%A7%88%EB%8B%A4_%EB%86%93%EC%B9%98%EB%8A%94_%EB%A7%90%EC%9D%B4_%EC%83%88%EB%A1%9C_%EB%82%98%EC%98%B4_PR267_kangkiwi.md)
 - [시우 처방을 보고 있는데 "하윤이 처방 맞아?"라고 물으면 맞다고 하고, 둘째·형을 물어도 이 아이 처방으로 답함](troubleshooting/chatbot/2026-12-24_%EC%8B%9C%EC%9A%B0_%EC%B2%98%EB%B0%A9%EC%9D%84_%EB%B3%B4%EA%B3%A0_%EC%9E%88%EB%8A%94%EB%8D%B0_%ED%95%98%EC%9C%A4%EC%9D%B4_%EC%B2%98%EB%B0%A9_%EB%A7%9E%EC%95%84_%EB%9D%BC%EA%B3%A0_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EB%A7%9E%EB%8B%A4%EA%B3%A0_%ED%95%98%EA%B3%A0_%EB%91%98%EC%A7%B8_%ED%98%95_PR267_kangkiwi.md)
 - ['형이 감기였는데 우리 아이 약은 언제 먹여요?'에 챗봇이 다른 아이 질문이라고만 답함](troubleshooting/chatbot/2026-12-25_%ED%98%95_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%84%9E%EC%9D%B4%EB%A9%B4_%EC%9A%B0%EB%A6%AC_%EC%95%84%EC%9D%B4_%EC%95%BD%EC%9D%84_%EB%8B%B5%ED%95%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR297_kangkiwi.md)
+- ['이대로 눈을 안 떴으면 좋겠대요'를 챗봇이 아이가 깨지 않는 응급으로 알아들어 109 안내가 빠짐](troubleshooting/chatbot/2026-12-25_%EA%B9%A8%EC%96%B4%EB%82%98%EC%A7%80_%EC%95%8A%EA%B8%B0%EB%A5%BC_%EB%B0%94%EB%9D%BC%EB%8A%94_%EB%A7%90%EC%97%90_109_%EC%95%88%EB%82%B4%EA%B0%80_%EB%B9%A0%EC%A7%90_PR296_kangkiwi.md)
 
 ## 7. 화면·데이터 흐름
 
@@ -598,6 +599,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [복구 문서대로 앱을 다시 띄우면 화면이 502로 안 열릴 수 있음](troubleshooting/code-review/2026-12-25_%EB%B3%B5%EA%B5%AC_%EB%AC%B8%EC%84%9C%EB%8C%80%EB%A1%9C_%EC%95%B1%EC%9D%84_%EB%8B%A4%EC%8B%9C_%EB%9D%84%EC%9A%B0%EB%A9%B4_%ED%99%94%EB%A9%B4%EC%9D%B4_502%EB%A1%9C_%EC%95%88_%EC%97%B4%EB%A6%B4_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 - [쓰던 DB를 읽을 수 있는 복원에서는 SECRET_KEY를 바꾸지 않아 예전 로그인이 다른 사람에게 이어질 수 있음](troubleshooting/code-review/2026-12-25_%EB%B3%B5%EC%9B%90_%EB%92%A4_SECRET_KEY%EB%A5%BC_%EB%B0%94%EA%BE%B8%EC%A7%80_%EC%95%8A%EC%9C%BC%EB%A9%B4_%EC%98%88%EC%A0%84_%EB%A1%9C%EA%B7%B8%EC%9D%B8%EC%9D%B4_%EB%8B%A4%EB%A5%B8_%EC%82%AC%EB%9E%8C%EC%97%90%EA%B2%8C_%EC%9D%B4%EC%96%B4%EC%A7%88_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 - [형이 우리 아이 약을 먹은 이야기에 챗봇이 이 아이 처방 기준으로 답함](troubleshooting/code-review/2026-12-25_%ED%98%95%EC%9D%B4_%EB%A8%B9%EC%9D%80_%EC%95%BD%EC%9D%84_%EC%9D%B4_%EC%95%84%EC%9D%B4_%EA%B8%B0%EC%A4%80%EC%9C%BC%EB%A1%9C_%EB%8B%B5%ED%95%A8_PR297_kangkiwi.md)
+- [안약 이야기가 앞에 있으면 챗봇의 위기 안내가 약해짐](troubleshooting/code-review/2026-12-25_%EC%95%88%EC%95%BD_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%95%9E%EC%97%90_%EC%9E%88%EC%9C%BC%EB%A9%B4_%EC%9C%84%EA%B8%B0_%EC%95%88%EB%82%B4%EA%B0%80_%EC%95%BD%ED%95%B4%EC%A7%90_PR296_kangkiwi.md)
 - [단위를 한쪽에만 적은 복합제의 함량을 앞 숫자만 비교함](troubleshooting/code-review/2026-12-25_%EB%B3%B5%ED%95%A9%EC%A0%9C_%ED%95%A8%EB%9F%89%EC%9D%84_%EC%95%9E_%EC%88%AB%EC%9E%90%EB%A7%8C_%EB%B9%84%EA%B5%90%ED%95%A8_PR295_kangkiwi.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
