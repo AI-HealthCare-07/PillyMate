@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례를 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 567건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -282,6 +282,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - ['이대로 눈을 안 떴으면 좋겠대요'를 챗봇이 아이가 깨지 않는 응급으로 알아들어 109 안내가 빠짐](troubleshooting/chatbot/2026-12-25_%EA%B9%A8%EC%96%B4%EB%82%98%EC%A7%80_%EC%95%8A%EA%B8%B0%EB%A5%BC_%EB%B0%94%EB%9D%BC%EB%8A%94_%EB%A7%90%EC%97%90_109_%EC%95%88%EB%82%B4%EA%B0%80_%EB%B9%A0%EC%A7%90_PR296_kangkiwi.md)
 
 ## 7. 화면·데이터 흐름
+
+- [부보호자가 다른 보호자의 복약 기록을 취소할 수 있음](troubleshooting/frontend/2026-12-24_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%9E%91%EC%84%B1%EC%9E%90_%EA%B6%8C%ED%95%9C_PR275_soooni1229-art.md)
 
 - [조건이 붙은 용법의 약을 묻지 않고 정해진 약으로 등록할 수 있었음](troubleshooting/frontend/2026-12-25_%EC%A1%B0%EA%B1%B4%EC%9D%B4_%EB%B6%99%EC%9D%80_%EC%9A%A9%EB%B2%95%EC%9D%98_%EC%95%BD%EC%9D%84_%EB%AC%BB%EC%A7%80_%EC%95%8A%EA%B3%A0_%EC%A0%95%ED%95%B4%EC%A7%84_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%93%B1%EB%A1%9D%ED%95%A0_%EC%88%98_%EC%9E%88%EC%97%88%EC%9D%8C_PR304_thgPwls98.md)
 - [숫자가 서로 다른 칸을 흐릿하게 읽혔다고 안내함](troubleshooting/frontend/2026-12-25_%EC%88%AB%EC%9E%90%EA%B0%80_%EC%84%9C%EB%A1%9C_%EB%8B%A4%EB%A5%B8_%EC%B9%B8%EC%9D%84_%ED%9D%90%EB%A6%BF%ED%95%98%EA%B2%8C_%EC%9D%BD%ED%98%94%EB%8B%A4%EA%B3%A0_%EC%95%88%EB%82%B4%ED%95%A8_PR304_thgPwls98.md)
@@ -613,6 +615,10 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [형이 우리 아이 약을 먹은 이야기에 챗봇이 이 아이 처방 기준으로 답함](troubleshooting/code-review/2026-12-25_%ED%98%95%EC%9D%B4_%EB%A8%B9%EC%9D%80_%EC%95%BD%EC%9D%84_%EC%9D%B4_%EC%95%84%EC%9D%B4_%EA%B8%B0%EC%A4%80%EC%9C%BC%EB%A1%9C_%EB%8B%B5%ED%95%A8_PR297_kangkiwi.md)
 - [안약 이야기가 앞에 있으면 챗봇의 위기 안내가 약해짐](troubleshooting/code-review/2026-12-25_%EC%95%88%EC%95%BD_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%95%9E%EC%97%90_%EC%9E%88%EC%9C%BC%EB%A9%B4_%EC%9C%84%EA%B8%B0_%EC%95%88%EB%82%B4%EA%B0%80_%EC%95%BD%ED%95%B4%EC%A7%90_PR296_kangkiwi.md)
 - [단위를 한쪽에만 적은 복합제의 함량을 앞 숫자만 비교함](troubleshooting/code-review/2026-12-25_%EB%B3%B5%ED%95%A9%EC%A0%9C_%ED%95%A8%EB%9F%89%EC%9D%84_%EC%95%9E_%EC%88%AB%EC%9E%90%EB%A7%8C_%EB%B9%84%EA%B5%90%ED%95%A8_PR295_kangkiwi.md)
+
+- [부보호자가 본인 복약 기록을 저장하는 중에 다른 사람의 기록이라는 안내가 나옴](troubleshooting/code-review/2026-12-25_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EB%B3%B8%EC%9D%B8_%EB%B3%B5%EC%95%BD_%EC%A0%80%EC%9E%A5_%EC%A4%91_%EA%B6%8C%ED%95%9C_%EC%95%88%EB%82%B4_PR275_soooni1229-art.md)
+
+- [부보호자가 지난 복약 기록을 체크하면 수정 화면이 닫힘](troubleshooting/code-review/2026-12-26_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EC%A7%80%EB%82%9C_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%88%98%EC%A0%95_%ED%99%94%EB%A9%B4_%EB%8B%AB%ED%9E%98_PR275_soooni1229-art.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
