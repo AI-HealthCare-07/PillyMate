@@ -6,7 +6,7 @@ import { OverlapWarning, clock, dayOf, monthDay } from './OverlapWarning.jsx';
 
 /** 가장 최근 기록으로 묻는 말 — '집 해열제를 오후 3:20에 먹였어요. 그래도 체크할까요?' */
 function question([latest]) {
-  const what = latest.source === 'home' ? '집 해열제' : '필요할 때 먹는 해열제';
+  const what = latest.source === 'home' ? '집 해열제' : '필요할 때 쓰는 해열제';
   const today = todayKey();
   const day = dayOf(latest.taken_at);
   const date = day === today ? '' : day === shiftDays(today, -1) ? '어제 ' : `${monthDay(latest.taken_at)} `;

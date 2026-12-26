@@ -1396,7 +1396,7 @@ def assemble(  # noqa: C901
         },
         {
             "factor": "처방 약",
-            "value": f"{len(medications)}종" + (f" (필요할 때 먹는 약 {prn}종)" if prn else ""),
+            "value": f"{len(medications)}종" + (f" (필요할 때 쓰는 약 {prn}종)" if prn else ""),
             "applied": "약 계열에 맞는 팁을 붙이고, 관리 포인트 순서에 반영했어요.",
         },
     ]
