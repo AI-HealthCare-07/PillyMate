@@ -62,7 +62,13 @@ from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.kdca_doc_map import SYMPTOM_DOCS
-from app.services.guide.kdca_home_care import fallback_template, kdca_home_care_template, kdca_symptom_template
+from app.services.guide.kdca_home_care import (
+    fallback_template,
+    kdca_home_care_template,
+    kdca_symptom_template,
+    picked_quote_source,
+    picked_symptom_quotes,
+)
 from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
@@ -179,6 +185,7 @@ def drop_ear_lookalikes(text: str) -> str:
 CONDITION_CODES = {
     "otitis": ("H65", "H66"),
     "sinusitis": ("J01", "J32"),
+    "sinusitis_chronic": ("J32",),
     "asthma": ("J45", "J46"),
     "rhinitis": ("J30",),
     # 치과 치료 후: 신경치료 문장(only_for root_canal)은 K04나 '신경치료'를 적었을 때만. K02만 있으면 caries라 빠진다 (#165 리뷰)
@@ -194,7 +201,7 @@ OTHER_DERMATITIS = "dermatitis_other"
 DERMATITIS_WORDS = ("피부염", "습진", "두드러기")
 DERMATITIS_OTHER_CODES = ("L21", "L22", "L23", "L24", "L25", "L30", "L50")  # L21 지루 피부염은 템플릿 대신 6880
 CONDITION_FAMILIES = (
-    {"otitis", "sinusitis"},
+    {"otitis", "sinusitis", "sinusitis_chronic"},
     {"asthma", "rhinitis", OTHER_RHINITIS},
     {"caries", "root_canal"},
     {"atopic", OTHER_DERMATITIS},
@@ -213,6 +220,8 @@ def conditions_of(prescription: dict) -> set[str]:
     by_word = {k for k, words in CONDITION_WORDS.items() if any(w in text for w in words)}
     by_code = {k for k, prefixes in CONDITION_CODES.items() if any(c.startswith(prefixes) for c in codes if c)}
     out = by_word | by_code
+    if any("만성" in f and any(w in f for w in CONDITION_WORDS["sinusitis"]) for f in text.split("|")):
+        out.add("sinusitis_chronic")
     if "급성비염" in text and "rhinitis" not in by_word:
         out.discard("rhinitis")  # 보호자가 '급성 비염'이라고 적었으면 OCR 기호(J30)보다 그 말을 따른다
     if "비염" in text and "rhinitis" not in out:
@@ -891,6 +900,10 @@ SYMPTOM_WORD_FORMS: dict[str, tuple[str, ...]] = {
         "열이", "열나", "열났", "열남", "열도", "열은", "열을", "열만", "열까지", "열인", "열같", "열있", "열올", "열안",
         "열로", "열과", "열때", "열납", "열많", "발열", "고열", "미열", "해열", "열감", "열꽃", "열기운",
     ),
+    "처짐": (
+        "처짐", "처져", "처졌", "처지고", "처지는", "처지네", "처지면", "처진",
+        "늘어져", "늘어졌", "늘어지고", "늘어지는", "늘어지네", "늘어지면", "늘어짐", "늘어진", "무기력",
+    ),
 }  # fmt: skip
 
 # 따로 쓴 한 글자('밤에 열'·'피 조금 나요'·'토 많이 해요')는 낱말 모양으로 맞춘다. 긴 말만 적으면 뒤에 오는 말마다 빠진다
@@ -902,6 +915,22 @@ SYMPTOM_ALONE: dict[str, re.Pattern[str]] = {
     "구토": re.compile(r"(?<![가-힣])토(?![가-힣])"),
     "입안": re.compile(r"(?<![가-힣])입(?![가-힣])"),
     "출혈": re.compile(r"(?<![가-힣])피(?![가-힣])(?! ?검사)"),
+    # '코 막 비벼요', '코 막고 먹여요', '코가 안 막혀요', '코가 막히지는 않아요'는 맞지 않는다
+    "코막힘": re.compile(
+        r"(?<![가-힣])코(?:가|도|는|만)? ?(?:(?:너무|많이|좀|꽉|자주|자꾸|계속|조금|살짝|심하게|완전히) ?)*"
+        r"막(?:히(?!지|진|질)|[혀혔혓힘힌힐힙])"
+    ),
+    # '소변이 묽어요', '항문 주변이 물처럼', '변이 묽지 않아요'는 맞지 않는다
+    "설사": re.compile(
+        r"(?:묽은|물 ?같은) ?(?:대?변(?![화명경])|똥|응가)|물(?:똥|응가)"
+        r"|(?:(?<![소주])변|똥|응가)(?:이|가|도|은|는|을|를)? ?(?:(?:너무|많이|좀|자꾸|계속|조금) ?)?"
+        r"(?:묽(?!지|진|질)|물처럼|물 ?같)"
+    ),
+    # '쳐져'를 낱말 목록에 넣으면 '펼쳐져', '겹쳐져'도 처짐이 되고, '힘 없'은 '코막힘 없어요'에 걸린다
+    "처짐": re.compile(
+        r"(?<![가-힣])(?:축?쳐(?:[져졌졋짐진]|지[고는네면])|(?:힘|기력)(?:이|도|은)? ?(?:(?:너무|하나도|많이|전혀|좀) ?)?없)"
+        r"|기운(?:이|도|은)? ?(?:(?:너무|하나도|많이|전혀|좀) ?)?(?:없|빠[져졌진])"
+    ),
 }
 
 # 증상 낱말이 다른 말 안에서 잡히지 않게, 맞추기 전에 그 말을 지운다.
@@ -915,6 +944,29 @@ SYMPTOM_LOOKALIKE_WORDS = {
     # '노란색 콧물' 등을 빼기 위해 색 이름을 지우므로 '이가 노란색으로 변했어요'도 같이 빠진다.
     "이 색 변화": ("노란색", "누런색", "초록색", "녹색", "연두색", "빨간색", "흰색", "갈색", "안색", "혈색", "피부색"),
     "열": ("파열", "치열", "구개열", "균열", "계열"),
+    # '뒤처지는'은 뒤처짐, '근처진료'는 '근처'다. '감기 기운', '중이염 기운'은 병 기미, '약 기운'은 약효를 말한다
+    "처짐": (
+        "뒤처",
+        "근처",
+        "열 기운",
+        "열기운",
+        "감기 기운",
+        "감기기운",
+        "몸살 기운",
+        "몸살기운",
+        "오한 기운",
+        "오한기운",
+        "독감 기운",
+        "독감기운",
+        "폐렴 기운",
+        "폐렴기운",
+        "염 기운",
+        "염기운",
+        "약 기운",
+        "약기운",
+        "해열제 기운",
+        "해열제기운",
+    ),
     "귀": EAR_LOOKALIKE_WORDS,
 }
 
@@ -1344,7 +1396,7 @@ def assemble(  # noqa: C901
         },
         {
             "factor": "처방 약",
-            "value": f"{len(medications)}종" + (f" (필요할 때 먹는 약 {prn}종)" if prn else ""),
+            "value": f"{len(medications)}종" + (f" (필요할 때 쓰는 약 {prn}종)" if prn else ""),
             "applied": "약 계열에 맞는 팁을 붙이고, 관리 포인트 순서에 반영했어요.",
         },
     ]
@@ -1548,7 +1600,7 @@ def generate(
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
         tpl = kdca_home_care_template(prescription, child["age_months"])
         if tpl is None and not has_diagnosis:
-            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·설사·변비)만. 증상으로 병을 짐작하지 않는다
+            # 병명을 모를 때는 고른 증상에 맞는 질병관리청 원문만 쓴다. 증상으로 병을 짐작하지 않는다
             tpl = kdca_symptom_template(prescription.get("symptoms"), child["age_months"])
         if has_diagnosis:
             life_scope = "disease" if tpl else "no_data"
@@ -1601,11 +1653,20 @@ def generate(
 def symptom_coverage(symptoms: list[str] | None, tpl: dict) -> list[dict]:
     """병명 없이 고른 증상마다 공식 생활 안내 자료가 있는지 (2026-12-21 실험 C). 화면이 증상별 안내 범위를 보여 준다.
 
-    source: 그 증상의 질병관리청 증상 문서가 이번 생활 안내 후보에 들어갔으면 'KDCA-<번호>', 아니면 None(자료 없음).
-    증상으로 병을 짐작하지 않으므로 병별 문서는 보지 않는다 (kdca_doc_map.SYMPTOM_DOCS만)."""
-    used = set((tpl.get("sources") or {}).keys())
+    열, 설사, 변비는 증상 문서가, 구토, 발진은 그 증상에 맞게 고른 문장이 후보에 들어갔을 때만 출처를 적는다."""
+    used = tpl.get("sources") or {}
     out = []
     for s in symptoms or []:
         key = f"KDCA-{SYMPTOM_DOCS[s]}" if s in SYMPTOM_DOCS else None
+        if s in picked_symptom_quotes():
+            key = next(
+                (
+                    source
+                    for section in tpl.get("sections", [])
+                    for i in section["items"]
+                    if (source := picked_quote_source(s, i["id"], i["text"]))
+                ),
+                None,
+            )
         out.append({"symptom": s, "source": key if key in used else None})
     return out

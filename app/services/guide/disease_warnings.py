@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.guide.disease_lookalike_words import drop_other_disease_words
-from app.services.guide.kdca_home_care import affirmed_fragments
+from app.services.guide.kdca_home_care import affirmed_fragments, is_neck_sprain
 from app.services.kcd_master import normalize_code
 
 TEMPLATE_PATH = (
@@ -57,12 +57,13 @@ def diseases_of(prescription: dict, age_months: int, table: dict | None = None) 
     raw = prescription.get("diagnosis_user_input")
     text = "|".join(drop_other_disease_words(f) for f in affirmed_fragments(raw))
     codes = _codes(prescription)
-    return [key for key, entry in table["diseases"].items() if _hit(entry, text, codes, age_months)]
-
-
-def _excluded(item: dict, codes: list[str]) -> bool:
-    """처방 코드가 문장의 not_for_kcd 앞자리에 걸리는지 (J05로 크룹 신호를 받는 J051 급성 후두개염에는 '가습하고…'를 빼려고)."""
-    return any(c.startswith(p) for c in codes for p in item.get("not_for_kcd", []))
+    # 목 염좌는 '발목', '손목'과 가려야 해서 낱말 대신 생활 안내와 같은 함수로 본다
+    neck = is_neck_sprain(raw, codes)
+    return [
+        key
+        for key, entry in table["diseases"].items()
+        if _hit(entry, text, codes, age_months) or (key == "neck_sprain" and neck)
+    ]
 
 
 def disease_warning_signs(prescription: dict, age_months: int, table: dict | None = None) -> dict[str, list[dict]]:
@@ -73,11 +74,10 @@ def disease_warning_signs(prescription: dict, age_months: int, table: dict | Non
     table = load_table() if table is None else table
     out: dict[str, list[dict]] = {k: [] for k in KINDS}
     seen: set[str] = set()
-    codes = _codes(prescription)
     for key in diseases_of(prescription, age_months, table):
         for kind in KINDS:
             for item in table["diseases"][key]["warning_signs"].get(kind, []):
-                if item["id"] not in seen and not _excluded(item, codes):
+                if item["id"] not in seen:
                     seen.add(item["id"])
                     out[kind].append(item)
     return out

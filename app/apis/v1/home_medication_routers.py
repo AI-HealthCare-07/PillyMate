@@ -83,11 +83,12 @@ async def remove_home_medication(child: SharedChild, home_medication_id: int) ->
 @home_medication_router.get(DOSES, response_model=list[HomeMedicationDoseResponse])
 async def get_home_doses(
     child: SharedChild,
+    guardian: CurrentGuardian,
     date_from: Annotated[date | None, Query(alias="from")] = None,
     date_to: Annotated[date | None, Query(alias="to")] = None,
 ) -> list[HomeMedicationDoseResponse]:
     """집 약을 먹이거나 쓴 기록 (한국 날짜, 양 끝 포함)."""
-    return await list_home_doses(child, date_from, date_to)
+    return await list_home_doses(child, date_from, date_to, guardian.id)
 
 
 @home_medication_router.post(
@@ -101,9 +102,9 @@ async def post_home_dose(
 
 
 @home_medication_router.delete(DOSES + "/{log_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def remove_home_dose(child: SharedChild, log_id: int) -> Response:
+async def remove_home_dose(child: SharedChild, log_id: int, guardian: CurrentGuardian) -> Response:
     """잘못 남긴 집 약 기록 지우기. 다른 아이의 기록은 404."""
-    await delete_home_dose(child, log_id)
+    await delete_home_dose(child, log_id, guardian)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

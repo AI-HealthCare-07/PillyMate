@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from app.services.diagnosis_code_names import diagnosis_code_names
@@ -54,7 +55,7 @@ from app.services.guide.generator import (
 )
 from app.services.guide.important_info_selection import ChildInfo
 from app.services.guide.injection_card import fix_injection_cards
-from app.services.guide.kdca_home_care import affirmed_fragments, diagnosis_pieces
+from app.services.guide.kdca_home_care import affirmed_fragments, diagnosis_pieces, is_epiglottitis
 from app.services.guide.llm_answer_fixes import (
     fallback_safety_cautions,
     fix_llm_answer,
@@ -107,6 +108,8 @@ FORM_FROM_NAME = {
     "이용액": "점이액",
     "점이액": "점이액",
     "점안액": "점안액",
+    "점안현탁액": "점안액",
+    "점이현탁액": "점이액",
     "나잘스프레이": "비강분무제",
     "에보할러": "흡입제",
     "흡입액": "흡입제",
@@ -351,6 +354,13 @@ def disease_groups_of(diagnosis_user_input: str | None) -> list[str]:
         hit_at: int | None = None
         for whole, frags in pieces:
             skip = any(w and w in whole for w in excluded)
+            if (
+                group == "dermatitis"
+                and "기저귀" in whole
+                and "지루" not in whole
+                and any("아토피" in f for f in frags)
+            ):
+                skip = False
             for frag in frags:
                 hits = [frag.find(w) for w in words if w and w in frag]
                 if hits and not skip and hit_at is None:
@@ -447,7 +457,18 @@ def decide_group(prescription: dict[str, Any]) -> GroupDecision:
     place = place_kind(prescription.get("hospital_name"))
     said_yes = [g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is True]
     said_no = {g for g, t in templates if (q := t.get("ask")) and answers.get(q["id"]) is False}
-    by_words = [g for g in disease_groups_of(prescription.get("diagnosis_user_input")) if g not in said_no]
+    diagnosis = prescription.get("diagnosis_user_input")
+    if is_epiglottitis(diagnosis, codes):
+        said_no.add("cold_bronchitis")
+    # 처방 기호가 기저귀 피부염(L22)뿐이면 병명에 '피부염'만 적어도 피부염 템플릿(아토피 수칙)을 쓰지 않는다
+    if (
+        any(c.startswith("L22") for c in codes)
+        and not any(c.startswith(("L20", "L23", "L24", "L25", "L30", "L50")) for c in codes)
+        and not any(w in f for f in affirmed_fragments(diagnosis) for w in ("아토피", "접촉", "두드러기"))
+    ):
+        said_no.add("dermatitis")
+    said_yes = [g for g in said_yes if g not in said_no]
+    by_words = [g for g in disease_groups_of(diagnosis) if g not in said_no]
     picked: list[tuple[str, str]] = [(g, "보호자 답") for g in said_yes]
     picked += [(g, "병명 낱말") for g in by_words]
     # 쉬운 병명은 보호자 답·병명 낱말이 없을 때만 본다
@@ -665,7 +686,7 @@ def generate_guide(
     guide = keep_dropped_reasons(guide, joined, references)
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
-    guide = apply_final_guards(guide, meds, references, predecessors)
+    guide = apply_final_guards(guide, meds, references, predecessors, age_months)
     # 주사약 카드: 확인 화면이 ORAL로 보내 LLM·코드 문장이 "먹여요"로 나간 것을 바로잡는다
     guide = fix_injection_cards(guide, medications)
     # 임신예방프로그램 약: 여자아이·만 13세(초경 평균 연령) 이상만. 성별은 여기서만 쓰고 LLM에는 보내지 않는다
@@ -676,7 +697,24 @@ def generate_guide(
 # 프롬프트로 막아도 LLM이 건조시럽에 '물에 녹여', 시럽에 '계량컵으로 재서'를 자주 지어내서 코드로 거른다.
 # 물약 계량 안내는 med_tips(form.liquid.measure)가 따로 붙인다.
 # (문장에 이 말이 있으면, 근거 글에 이 말 중 하나가 있어야 남긴다, 근거 없이도 되는 제형 — 프롬프트의 기본 요령 예시)
-FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]] = [
+# '꺼내 두세요'류는 시간('10분')·'상온'·'꺼내 두면 덜 차가워요'처럼 꼴이 많아 낱말 대신 정규식으로 찾는다 (#290 리뷰)
+# '빛을 피해 실온에 두세요'는 보관법이고, '실온에 2시간 두면 상해요'·'꺼내 두면 안 돼요'는 지켜야 할 주의라서 들지 않는다
+_WAIT = r"(?:잠깐|잠시|\d+\s*(?:[~∼-]\s*\d+\s*)?(?:분|시간)(?:\s*(?:정도|쯤|동안|간))?)"
+_NOT_WARNING = r"(?![^.]*(?:지\s*마|지\s*말|안\s*(?:돼|되|됩)|버려|버리|상하|상할|상해|변질|떨어))"
+# '꺼내 두었다가 먹이면 안 돼요'·'실온에 두었다가 다시 냉장고에 넣지 마세요'도 주의다. 다만 '꺼내 두었다가 먹이고, 남은 약은 버리세요'처럼
+# 다른 절에 붙은 금지까지 보면 근거 없는 요령이 남으므로 같은 절 안에서만 본다 (#290 리뷰)
+_NOT_WARNING_HERE = (
+    r"(?!(?:(?!,|(?<!냉장)(?<!두)고\s|[며되]\s)[^.])*"
+    r"(?:지\s*마|(?:먹이|먹|넣|두|놓)지\s*말|안\s*(?:돼|되|됩)|상하|상할|상해|변질))"
+)
+_TAKE_OUT_TIP = re.compile(
+    r"꺼내\s*(?:두세요|놓으세요)"
+    rf"|꺼내\s*(?:둬|두고\s*먹|(?:두었|놓았)다가\s*먹){_NOT_WARNING_HERE}"
+    rf"|실온에\s*(?:두었다가|(?:잠깐|잠시)\s*두){_NOT_WARNING_HERE}"
+    rf"|꺼내\s*(?:두면|놓으면|놔|뒀다가\s*먹){_NOT_WARNING}"
+    rf"|(?:실온|상온)에(?:서)?\s*(?:{_WAIT}\s*(?:두|둬|뒀|놓|놔)|(?:두었|뒀|놓았)다가){_NOT_WARNING}"
+)
+FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...] | re.Pattern[str], tuple[str, ...], frozenset[str]]] = [
     (("녹여", "녹인", "녹이", "섞어", "섞은", "타서"), ("녹여", "녹인", "녹이", "용해", "물에 타", "섞"), frozenset()),
     # 이미 물에 탄 건조시럽(mL로 먹는 현탁 시럽)에 '가루를 물에 개어'가 붙던 문제. 가루약(산제)은 기본 요령이라 둔다
     (("개어", "개서"), ("개어", "개서"), frozenset({"산제"})),
@@ -689,10 +727,20 @@ FORM_TIP_EVIDENCE: list[tuple[tuple[str, ...], tuple[str, ...], frozenset[str]]]
         frozenset(),
     ),  # 귀약을 넣고 귀 입구 누르기, 눈구석(누낭) 누르기 등
     (("당겨", "당기"), ("당겨", "당기"), frozenset()),  # 귓바퀴 당기기
+    # '냉장 보관한 약은 먹이기 전에 꺼내 두었다가 먹여요': 실온에 두는 시간이 정해진 약이 있어 근거 없이 말하지 않는다
+    (
+        _TAKE_OUT_TIP,
+        ("꺼내", "꺼낸", "실온에", "상온에", "실온이 되"),
+        frozenset(),
+    ),
     (("기울", "옆으로 눕", "눕혀", "누워", "위로 향하게"), ("기울", "눕", "누워", "향하게"), frozenset()),
     # '먹인 뒤 바로 눕히지 말고 앉혀 두세요' (안약을 넣을 때 눕히는 자세는 아님)
     (("눕히지", "눕히기보다", "눕지", "앉아 있", "앉혀"), ("눕", "누워", "앉"), frozenset()),
 ]
+
+
+def _says_tip(words: tuple[str, ...] | re.Pattern[str], text: str) -> bool:
+    return bool(words.search(text)) if isinstance(words, re.Pattern) else any(w in text for w in words)
 
 
 # 허가 원문 문장이 말하는 투여 경로. 요령 낱말이 같아도 다른 경로의 문장('점안시 용기 입구가 닿지 않도록')은 먹는 약의 근거가 아니다.
@@ -849,12 +897,22 @@ def _tip_times(text: str) -> set[str]:
     return {"전" if m.group(1) == "전" else "후" for m in _TIP_TIME.finditer(text)}
 
 
+# 냉장고에서 꺼내 두었다가 먹이라는 안내(_TAKE_OUT_TIP)의 근거. '냉장 보관한 약은 … 꺼내 두었다가'처럼 보관 낱말이 함께 있어도 보관법이 아니라
+# 먹이기 전에 하는 일이다. 근거는 꺼낸 뒤 두라는 말까지 있어야 한다 ('포장에서 꺼내 복용한다'는 아님)
+_TAKE_OUT_PROOF = re.compile(
+    r"꺼(?:내|낸)[^.]{0,30}(?:실온|상온|방치|미리|\d+\s*(?:분|시간)|(?<![가-힣])(?:두(?=[었어고는])|둔|둬|놓))"
+    r"|(?:실온|상온)에\s*(?:\d+\s*(?:분|시간)[^.]{0,6})?(?:두었다가|둔\s*(?:후|뒤|다음)|방치)|실온이\s*되"
+)
+
+
 def _other_kind(s: str, clause: str) -> bool:
     """허가 문장과 안내가 다른 때·다른 종류의 일인가. 조제 때 문장('표선까지 물을 부어 섞은 다음')은 먹일 때 요령의 근거가
     아니다. 보관 문장('손이 닿지 않는 곳에 보관')은 두는 곳 안내의 근거이고, 두는 곳 안내('닿지 않게 두고')는 붙이는 곳·먹이는 곳
     문장('손이 닿지 않는 부위에 붙인다')을 근거로 삼지 않는다 ('…곳에 보관한다'는 '…곳에서 먹여요'의 근거가 아니다)."""
     if _TIP_PREP.search(s) and not _TIP_PREP.search(clause):
         return True
+    if _TAKE_OUT_TIP.search(clause):
+        return not _TAKE_OUT_PROOF.search(s)
     return bool(_TIP_STORE.search(s)) != bool(_TIP_KEEP.search(clause))
 
 
@@ -937,7 +995,7 @@ def drop_unsupported_form_tips(
         ) -> bool:
             if _foreign_han(s, official):  # 원문에 없는 한자가 든 문장: 새 근거 확인 전 규칙 그대로
                 return any(
-                    any(w in s for w in words) and not any(e in evidence for e in proof) and form not in forms
+                    _says_tip(words, s) and not any(e in evidence for e in proof) and form not in forms
                     for words, proof, forms in FORM_TIP_EVIDENCE
                 ) and not sg.grounded(s, permit)
             # 참고자료·약국 안내·허가 원문 어디든 같은 뜻 문장이 있으면 근거가 있다. 같은 요령 낱말이 반대 뜻
@@ -945,7 +1003,7 @@ def drop_unsupported_form_tips(
             verdicts = [
                 (_permit_tip_support(s, proof, evidence, route), _permit_tip_support(s, proof, tip_permit, route))
                 for words, proof, forms in FORM_TIP_EVIDENCE
-                if any(w in s for w in words) and not _tip_allowed(forms, form, route)
+                if _says_tip(words, s) and not _tip_allowed(forms, form, route)
             ]
             if all(True in v for v in verdicts):
                 return False
@@ -961,7 +1019,7 @@ def drop_unsupported_form_tips(
             form: Any = form,
             route: str = route,
         ) -> bool:
-            hits = [(proof, forms) for words, proof, forms in FORM_TIP_EVIDENCE if any(w in p for w in words)]
+            hits = [(proof, forms) for words, proof, forms in FORM_TIP_EVIDENCE if _says_tip(words, p)]
             return (
                 bool(hits)
                 and not _foreign_han(p, official)
@@ -1019,12 +1077,22 @@ _STORAGE_TEMPERATURE = re.compile(r"냉\s*장|실\s*온|상\s*온|냉\s*동|서\
 
 
 def _storage_sentence_unlike(sentence: str, printed_words: set[str]) -> bool:
-    """보관 온도를 말하는 보관 문장인데 인쇄된 보관과 같은 낱말이 하나도 없으면 True."""
-    return (
-        "보관" in sentence
-        and bool(_STORAGE_TEMPERATURE.search(sentence))
-        and not (guide_sentence_storage_words(sentence) & printed_words)
-    )
+    """보관 온도를 말하는 보관 문장인데 인쇄된 보관과 같은 낱말이 하나도 없거나, 인쇄된 '냉장'을 반대로 말하면 True."""
+    said = guide_sentence_storage_words(sentence)
+    if "냉장 금지" in said and "냉장" in printed_words:
+        return True
+    return "보관" in sentence and bool(_STORAGE_TEMPERATURE.search(sentence)) and not (said & printed_words)
+
+
+def _drop_sentences(cells: list[str], bad: Callable[[str], bool]) -> list[str]:
+    """칸마다 bad인 문장만 빼고, 같은 칸에 이어 쓴 다른 안내는 글자 그대로 남긴다. 다 빠진 칸은 없앤다."""
+    out = []
+    for cell in cells:
+        sents = tn.sentences(cell)
+        kept = [s for s in sents if not bad(s)]
+        if kept:
+            out.append(cell if len(kept) == len(sents) else " ".join(kept))
+    return out
 
 
 def drop_storage_sentences_unlike_usage(guide: dict[str, Any], medications: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1043,10 +1111,11 @@ def drop_storage_sentences_unlike_usage(guide: dict[str, Any], medications: list
         words = printed.get(card.get("medication_id"))
         if words is None:
             continue
-        keep = [s for s in card.get("how_to_give") or [] if not _storage_sentence_unlike(s, words)]
+        unlike = partial(_storage_sentence_unlike, printed_words=words)
+        keep = _drop_sentences(card.get("how_to_give") or [], unlike)
         if keep:
             card["how_to_give"] = keep
-        card["cautions"] = [c for c in card.get("cautions") or [] if not _storage_sentence_unlike(c, words)]
+        card["cautions"] = _drop_sentences(card.get("cautions") or [], unlike)
     return guide
 
 
@@ -1090,6 +1159,14 @@ INTERNAL_FIELD_WORDS: dict[str, str] = {
     "dosage_form": "제형",
     "route": "사용 경로",
 }
+# LLM 답의 카드 칸 이름 ('보관은 storage 칸을 확인해요'). 주의 칸에서는 drop_storage_from_cautions가 문장을 먼저 뺀다
+CARD_FIELD_WORDS: dict[str, str] = {
+    "purpose": "약의 목적",
+    "how_to_give": "먹이는 방법",
+    "cautions": "주의",
+    "common_side_effects": "흔한 부작용",
+    "storage": "보관",
+}
 INTERNAL_FIELD_NAMES = context_field_names()
 UNKNOWN_FIELD_NAME_REASON = "안내 문장에 내부 칸 이름이 섞여 나왔어요. 약사에게 한 번 더 확인해 주세요."  # 80자 이내
 # 바꾼 말의 받침에 맞춰 바로 뒤 조사를 고친다 ('usage를' → '용법을'). (받침 있을 때, 없을 때)
@@ -1106,7 +1183,8 @@ def field_name_pattern(names: Iterable[str], tail: str = "") -> re.Pattern[str]:
 
 # 조사는 뒤에 한글이 더 붙지 않을 때만 조사로 본다 ('usage이에요'의 '이'는 건드리지 않는다).
 _INTERNAL_FIELD = field_name_pattern(
-    INTERNAL_FIELD_NAMES, r"(?:(" + "|".join(p for pair in _PARTICLE_PAIRS for p in pair) + r")(?![가-힣]))?"
+    INTERNAL_FIELD_NAMES | set(CARD_FIELD_WORDS),
+    r"(?:(" + "|".join(p for pair in _PARTICLE_PAIRS for p in pair) + r")(?![가-힣]))?",
 )
 
 
@@ -1117,7 +1195,8 @@ def _has_final_consonant(word: str) -> bool:
 
 def _korean_field_name(found: re.Match[str], unknown: set[str]) -> str:
     """찾은 칸 이름 → 우리말(+ 받침에 맞춘 조사). 표에 없는 이름은 그대로 두고 unknown에 넣는다."""
-    word = INTERNAL_FIELD_WORDS.get(found.group(1).lower())
+    name = found.group(1).lower()
+    word = INTERNAL_FIELD_WORDS.get(name) or CARD_FIELD_WORDS.get(name)
     if word is None:
         unknown.add(found.group(1))
         return found.group(0)
@@ -1813,11 +1892,51 @@ def drop_unsupported_allergy_reasons(
     return guide
 
 
+# 알레르기 이력과 상관없이 지금 할 일을 말하는 문장: 반응이 생기면 멈추거나 진료받기, 다른 알레르기 약과 함께 먹이지 않기
+_ALLERGY_REACTION = re.compile(
+    # '알레르기가 심하면'은 반응이 아니라 아이의 이력을 말할 수 있어 '반응이 심하면'처럼 다른 말 뒤에서만 본다 (#291 리뷰)
+    # '있으면'도 '증상이·반응이' 뒤에서만 본다 ('알레르기가 있으면'은 아이의 이력)
+    r"(?:(?:증상|반응)(?:이|가)?\s*있(?:으면|다면)|의심(?:되면|된다면)|붓(?:거나|고|는|기)|숨이?\s*(?:차|가쁘)"
+    r"|생기|나타나|보이|일어나|올\s*수|일\s*수|힘들|부으|부어\s*(?:오르|오른|올라)|(?<!알레르기가 )(?<!알레르기 )심(?:하면|해지))[^.]{0,40}"
+    r"(?:멈추|멈춰|중단|중지|진료|병원|응급|119|(?:의사|의료진)[^.]{0,12}(?:알리|알려|연락|전화))"
+    r"|알레르기\s*약[^.]{0,12}(?:함께|같이)[^.]{0,12}(?:마세요|말고|않|안\s*돼)"
+    r"|알레르기\s*약[^.]{0,12}(?:함께|같이)[^.]{0,20}졸(?:려|리|릴|음)"
+)
+# '안전을 위해 바로 진료'·'괜찮아 보여도 병원'은 안심시키는 말이 아니라 진료를 권하는 말이다 (#291 리뷰)
+# '반응이 생기면 그때 멈추면 되니 먹이세요'·'반응이 없으면 계속 먹이고'도 먹이라는 말이라 뺀다. '계속 먹이지 말고 진료'와
+# '진료받은 뒤에 먹이세요'·'시간을 두고 먹이세요'는 조심하라는 말이라 남긴다 (#291 리뷰)
+_REASSURING = re.compile(
+    r"걱정|괜찮(?!아\s*보여도)|안전(?!을\s*위해)|문제\s*없|확인된|먹여도|먹어도|써도"
+    r"|(?<!뒤 )(?<!뒤에 )(?<!두고 )(?:먹이세요|먹이면\s*(?:돼|되|됩)|먹여(?:요|\s*주세요))"
+    r"|계속\s*(?:먹이(?:세요|고(?!\s*있)|면서|다가|면\s*(?:돼|되|됩))|먹여)"
+)
+# 아이의 알레르기 이력을 전제로 한 말: '알레르기가 있으니', '알레르기 체질', '알레르기 반응이 있었다면'
+_ALLERGY_HISTORY = re.compile(
+    r"알레르기(?:가|는|도)?\s*(?:있|없)|알레르기\s*(?:체질|병력|이력|여부|환자|확인)|알레르기를?\s*(?:일으킨|일으켰|겪|앓)"
+    r"|(?:알레르기|과민)\s*반응(?:이|을|은)?\s*(?:있었|있던|있는지|겪|(?:보인|보였던|일으킨|나타난|생긴)\s*적|보였|일으켰)"
+)
+
+
+def assumes_allergy(sentence: str, hit_allergies: list[str]) -> bool:
+    """알레르기 규칙이 걸린 카드에서 뺄 LLM 문장인가: 걸린 알레르기를 콕 집었거나, '알레르기'를 말하면서 반응이 생겼을 때 할 일이
+    아닌 문장(이력을 전제로 한 말, '이미 확인된 약이라 괜찮아요' 같은 안심시키는 말).
+
+    '알레르기' 낱말만 보고 빼면 '숨쉬기 힘들면 알레르기 반응일 수 있으니 바로 응급실'이나 '다른 알레르기 약과 함께 먹이면 더
+    졸려요'처럼 이력과 상관없는 안전 문장까지 사라진다."""
+    return any(a in sentence for a in hit_allergies) or (
+        "알레르기" in sentence
+        and (
+            not _ALLERGY_REACTION.search(sentence)
+            or bool(_ALLERGY_HISTORY.search(sentence) or _REASSURING.search(sentence))
+        )
+    )
+
+
 def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_allergies: list[str]) -> dict[str, Any]:
     """알레르기 규칙(ALLERGY_RULES·식약처 허가정보 확인)에 걸린 약은 코드 문장을 주의 맨 앞에 넣는다 (앱 테스트 12-02).
 
     LLM은 '페니실린 알레르기가 있으니 두드러기가 생기면 멈추고 진료받아요'처럼 먹어도 된다는 전제로 써서,
-    그 카드에서 걸린 알레르기나 '알레르기'를 말하는 LLM 주의 문장은 뺀다.
+    그 카드에서 걸린 알레르기나 아이의 알레르기 이력을 말하는 LLM 주의 문장은 뺀다 (assumes_allergy).
     생활 안내 메모(personal_note)에 걸린 알레르기가 들어간 것도 뺀다 ('페니실린 알레르기가 있어 14일 동안 챙겨 주세요').
     hit_allergies: 이번 약과 규칙에 걸린 알레르기만 (allergy_hit_words). 걸리지 않은 '우유'·'집먼지진드기' 메모는 그대로 둔다.
     DUR 연령 금기 문장보다 앞에 오도록 apply_dur_age_alerts 뒤에 부른다.
@@ -1833,7 +1952,7 @@ def apply_allergy_cautions(guide: dict[str, Any], cautions: dict[int, str], hit_
         code = tn.code_taboo_sentences(card.get("cautions") or [])
         others = sg.keep_safety_all(
             card.get("cautions") or [],
-            lambda s, code=code: s not in code and ("알레르기" in s or any(a in s for a in words)),
+            lambda s, code=code: s not in code and assumes_allergy(s, words),
         )
         card["cautions"] = _put_first(fixed, others)
     for sec in (guide.get("home_care") or {}).get("sections") or []:

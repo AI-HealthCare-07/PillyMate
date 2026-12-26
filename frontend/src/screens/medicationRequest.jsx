@@ -956,7 +956,7 @@ function MedicationRequestForm({ go, onTab }) {
           )}
           {asNeeded.length > 0 && (
             <p className="flex items-start gap-2 rounded-xl bg-paper px-4 py-3 text-14 text-muted">
-              <Info size={17} className="mt-0.5 shrink-0" aria-hidden />필요할 때 먹는 약({asNeeded.join(', ')})은 자동으로 넣지 않았어요. 맡기려면 아래 전달사항에 적어 주세요.
+              <Info size={17} className="mt-0.5 shrink-0" aria-hidden />필요할 때 쓰는 약({asNeeded.join(', ')})은 자동으로 넣지 않았어요. 맡기려면 아래 전달사항에 적어 주세요.
             </p>
           )}
         </Card>
