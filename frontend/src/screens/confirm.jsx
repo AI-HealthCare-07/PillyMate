@@ -10,7 +10,7 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
-import { confirmPrescription, needsRouteCheck, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
+import { confirmPrescription, needsAsNeededCheck, needsRouteCheck, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, isPdfFile, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
 import { OFFICIAL_NAME_SOURCE, suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
@@ -395,7 +395,7 @@ const sameValue = (a, b) => JSON.stringify(a?.value ?? '') === JSON.stringify(b?
 
 /**
  * 약봉투를 더한 뒤 서버가 바꾼 약 값을 화면 카드에 넣어요. 보호자가 고친 칸은 그대로 두고,
- * 서버가 처음 읽은 값 그대로인 칸만 새 값(약봉투로 채운 칸)으로 바꿔요.
+ * 서버가 처음 읽은 값 그대로이고 아직 확인하지 않은 칸만 새 값과 확인 표시로 바꿔요.
  */
 export function mergePillBagMeds(meds, oldServerMeds, newServerMeds, sourceType) {
   const prepare = (m) => prepareOcrMed(toConfirmMed(m), sourceType);
@@ -407,13 +407,35 @@ export function mergePillBagMeds(meds, oldServerMeds, newServerMeds, sourceType)
     if (!old || !next) return med;
     const merged = { ...med };
     for (const key of CARD_FIELDS) {
-      if (sameValue(med[key], old[key]) && !sameValue(old[key], next[key])) merged[key] = next[key];
+      // 숫자가 서로 다르다는 건 새 소식이라 '값이 맞아요'로 둔 칸에도 띄워요. 화면에서 바뀐 값은 그대로 둬요.
+      if (next[key].mismatch && !old[key].mismatch && med[key].resolved !== 'edited') {
+        const { resolved: _, ...field } = sameValue(med[key], old[key]) ? next[key] : med[key];
+        merged[key] = { ...field, low: true, mismatch: true, reason: next[key].reason };
+        continue;
+      }
+      if (med[key].resolved || !sameValue(med[key], old[key])) continue;
+      const markChanged = ['low', 'reason', 'mismatch'].some((prop) => old[key][prop] !== next[key][prop]);
+      if (!sameValue(old[key], next[key]) || markChanged) merged[key] = next[key];
+    }
+    if (!med.asNeededChoice) {
+      merged.asNeededCheck = next.asNeededCheck;
+      // 보호자가 횟수를 고친 카드는 그 최대 횟수를 남겨요.
+      if (sameValue(med.perDay, old.perDay)) merged.maxDailyCount = next.maxDailyCount;
     }
     if (merged.dose !== med.dose) {
       merged.unit = next.unit;
       merged.unitGuessed = next.unitGuessed;
     }
     return merged;
+  });
+}
+
+// 임시 저장 뒤 약봉투가 더해졌으면 아직 답하지 않은 약의 질문만 갱신해요.
+function restoreDraftMeds(meds, serverMeds) {
+  const latest = new Map(serverMeds.map((m) => [m.medicationId, m.asNeededCheck]));
+  return meds.map((med) => {
+    if (med.asNeededChoice || med.medicationId == null || !latest.has(med.medicationId)) return med;
+    return { ...med, asNeededCheck: latest.get(med.medicationId) };
   });
 }
 
@@ -461,12 +483,19 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   };
   // 서버가 읽은 약 목록(OCR 결과)으로 시작해요. 숫자만 읽힌 1회 양에는 단위를 붙이고, 용법은 처방전이면 읽은 글 그대로(직접 입력), 약봉투면 드롭다운 값으로 둬요.
   // 자동 보정된 약 이름은 보호자가 고르기 전까지 확정할 수 없어요. 이미 확정한 처방(다시 고치는 경우)은 그때 정한 이름을 확인한 것으로 봐요.
-  const [meds, setMeds] = useState(() => edits?.meds ?? rx.ocrMeds.map((m) => {
-    const med = prepareOcrMed(m, sourceType);
-    return serverStatus === 'CONFIRMED' && med.nameCheck
-      ? { ...med, nameCheck: { ...med.nameCheck, choice: med.nameCheck.conflict ? 'confirmed' : nameChoiceOf(med.nameCheck, med.name) } }
-      : med;
-  }));
+  const [meds, setMeds] = useState(() => {
+    if (edits?.meds) {
+      return serverStatus === 'CONFIRMED' ? edits.meds : restoreDraftMeds(edits.meds, rx.ocrMeds);
+    }
+    return rx.ocrMeds.map((m) => {
+      const med = prepareOcrMed(m, sourceType);
+      if (serverStatus === 'CONFIRMED') {
+        if (med.nameCheck) med.nameCheck = { ...med.nameCheck, choice: med.nameCheck.conflict ? 'confirmed' : nameChoiceOf(med.nameCheck, med.name) };
+        if (needsAsNeededCheck(med)) med.asNeededChoice = 'REGULAR';
+      }
+      return med;
+    });
+  });
   // 병명 — 처방 올리기에서 적은 값이 있으면 그 값, 없으면 빈칸으로 시작해요(2026-12-21).
   // 처방전 질병분류기호는 참고 정보로만 따로 보여 주고, 보호자가 '맞아요'를 골랐을 때만 병명 칸을 채우고 가이드·챗봇이 써요.
   // 기호가 있으면 '맞아요/달라요' 중 하나를 골라야 등록할 수 있어요(NFR-SAFE-002). 병명은 몰라도 등록할 수 있어요.
@@ -619,11 +648,15 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const removeMed = (id) => setMeds((list) => list.filter((m) => m.id !== id));
   const addMed = () => setMeds((list) => [...list, emptyMed()]);
   const lowCount = countLow(meds);
+  const hasMismatch = meds.some((m) => medFields.some(([k]) => needsFieldCheck(m[k]) && m[k].mismatch));
   const blankCount = countWithBlank(meds);
   // 자동 보정된 이름을 아직 고르지 않은 약 — 하나라도 있으면 확정 버튼을 막고 이유를 보여 줘요.
   const pendingNames = meds.filter(needsNameCheck).length;
   // 먹는 약인지 아직 고르지 않은 약 — 앱이 먹는 약으로 짐작하지 않도록 고를 때까지 확정을 막아요.
   const pendingRoutes = meds.filter(needsRouteCheck).length;
+  const pendingAsNeeded = meds.filter(needsAsNeededCheck).length;
+  const asNeededMessage = `필요할 때 먹는 약인지 확인하지 않은 약이 ${pendingAsNeeded}개 있어요.`;
+  const registerDisabled = saving || bagBusy || pendingNames > 0 || pendingRoutes > 0 || pendingAsNeeded > 0 || codesUnanswered;
   const showPending = (kind) => {
     const card = document.querySelector(`[data-${kind}-pending="true"]`);
     card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -646,6 +679,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     }
     if (pendingRoutes > 0) {
       fail(`먹는 약인지 확인하지 않은 약이 ${pendingRoutes}개 있어요.`);
+      return;
+    }
+    if (pendingAsNeeded > 0) {
+      fail(asNeededMessage);
       return;
     }
     if (editingIds.size > 0) {
@@ -784,6 +821,12 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       <button type="button" onClick={() => showPending('route')} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold underline hover:bg-mark">확인하기</button>
     </p>
   );
+  const asNeededNote = pendingAsNeeded > 0 && (
+    <p role="status" className="flex items-center justify-between gap-3 rounded-lg border border-mark bg-mark-soft py-1 pl-3.5 pr-1 text-14 text-mark-ink">
+      <span className="min-w-0 py-1.5">{asNeededMessage}</span>
+      <button type="button" onClick={() => showPending('asneeded')} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold underline hover:bg-mark">확인하기</button>
+    </p>
+  );
   // 맞아요/달라요를 안 골라 버튼이 꺼진 이유를 버튼 위에 보여요. 질문은 약 목록보다 위라 놓치기 쉬워요 (#207 리뷰)
   const codesNote = codesUnanswered && (
     <p role="status" className="flex items-center justify-between gap-3 rounded-lg border border-mark bg-mark-soft py-1 pl-3.5 pr-1 text-14 text-mark-ink">
@@ -800,8 +843,9 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
         {errorNote && <div className="lg:hidden">{errorNote}</div>}
         {nameNote && <div className="lg:hidden">{nameNote}</div>}
         {routeNote && <div className="lg:hidden">{routeNote}</div>}
+        {asNeededNote && <div className="lg:hidden">{asNeededNote}</div>}
         {codesNote && <div className="lg:hidden">{codesNote}</div>}
-        <Button className="w-full" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || pendingRoutes > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+        <Button className="w-full" onClick={() => make()} disabled={registerDisabled}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
         <Button variant="secondary" className="w-full" onClick={retake} disabled={saving}>다시 찍기</Button>
       </>
     ),
@@ -862,7 +906,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           </div>
 
           <div className="flex min-w-0 flex-col gap-5">
-            {lowCount > 0 && <LowConfidenceBanner count={lowCount} />}
+            {lowCount > 0 && <LowConfidenceBanner count={lowCount} mismatch={hasMismatch} />}
             {blankCount > 0 && (
               <p role="note" className="rounded-lg bg-sunk px-3.5 py-3 text-14">
                 {blankCount}개 약에 읽지 못한 칸이 있어요. 비워 둔 채로 가이드를 만들 수 있고,
@@ -936,10 +980,11 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
             {errorNote && <div className="hidden lg:block">{errorNote}</div>}
             {nameNote && <div className="hidden lg:block">{nameNote}</div>}
             {routeNote && <div className="hidden lg:block">{routeNote}</div>}
+            {asNeededNote && <div className="hidden lg:block">{asNeededNote}</div>}
             {codesNote && <div className="hidden lg:block">{codesNote}</div>}
             <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
               <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
-              <Button className="min-w-[260px]" onClick={() => make()} disabled={saving || bagBusy || pendingNames > 0 || pendingRoutes > 0 || codesUnanswered}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
+              <Button className="min-w-[260px]" onClick={() => make()} disabled={registerDisabled}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
             </div>
           </div>
         </div>

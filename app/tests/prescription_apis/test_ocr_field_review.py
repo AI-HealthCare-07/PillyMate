@@ -318,3 +318,21 @@ def test_dose_filled_from_bag_different_from_receipt_is_asked():
     assert snapshot["field_confidence"]["dose_per_time"] == 0.79
     low, _ = field_checks(SimpleNamespace(ocr_value_snapshot=snapshot, **{key: snapshot[key] for key in FIELD_KEYS}))
     assert low == ["dose_per_time"]
+
+
+@pytest.mark.parametrize(
+    ("flag", "as_needed", "edited", "expected"),
+    [(True, False, False, True), (True, True, False, False), (True, False, True, False), (False, False, False, False)],
+)
+def test_api_as_needed_check(flag, as_needed, edited, expected):
+    med = medication({"as_needed_check": flag})
+    med.as_needed, med.is_user_edited = as_needed, edited
+    assert to_registered_medication(med).as_needed_check is expected
+
+
+def test_api_mismatch_only_for_low_unedited_fields():
+    mismatch = {"number_mismatch_fields": ["daily_count", "dose_per_time", "total_days"]}
+    med = medication({**confidences(daily_count=0.5, dose_per_time=0.6, usage=0.7), **mismatch}, daily_count=2)
+    assert to_registered_medication(med).mismatch_low_fields == ["dose_per_time"]
+    assert to_registered_medication(medication(mismatch)).mismatch_low_fields == []
+    assert to_registered_medication(medication(confidences(daily_count=0.5))).mismatch_low_fields == []

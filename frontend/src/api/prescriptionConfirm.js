@@ -10,6 +10,7 @@
  */
 
 import { handleUnauthorized } from './authSession.js';
+import { USAGE_MAX_LENGTH, usageMode } from '../data/usageOptions.js';
 import { isAsNeeded } from '../state/records.jsx';
 
 export class PrescriptionConfirmError extends Error {
@@ -44,6 +45,57 @@ const countOf = (text) => {
   const n = value.match(/(\d+)\s*(?:번|회)/)?.[1] ?? value.match(/\d+/)?.[0];
   return n ? Number(n) : null;
 };
+
+/** 용법만으로 이미 필요시 약인 경우에는 다시 묻지 않아요. */
+export const needsAsNeededCheck = (card) => Boolean(card.asNeededCheck && !card.asNeededChoice && !isAsNeeded(card));
+
+// 정기약으로 되돌릴 때 쓸 글자와 입력 방식만 남겨요. 숫자 확인 표시는 지금 상태를 따라가요.
+const regularValues = (card) => ({
+  perDay: card.perDay.value,
+  timing: card.timing.value,
+  mode: card.timing.mode,
+});
+
+export function chooseAsNeeded(card, choice) {
+  if (choice === card.asNeededChoice) return card;
+  // 확인 표시가 있던 칸만 풀어요. 표시가 없던 칸은 약봉투를 더할 때 새 값이 들어올 수 있게 그대로 둬요.
+  const checked = (field) => (field.low && !field.mismatch && !field.resolved ? { ...field, resolved: 'checked' } : field);
+  const next = { ...card, asNeededChoice: choice, perDay: checked(card.perDay), timing: checked(card.timing) };
+  if (choice === 'REGULAR') {
+    const saved = card.regularValues;
+    if (saved) {
+      next.perDay = { ...next.perDay, value: saved.perDay };
+      next.timing = { ...next.timing, value: saved.timing, mode: saved.mode };
+    }
+    return { ...next, regularValues: null };
+  }
+  const count = card.maxDailyCount ?? countOf(card.perDay.value);
+  const usage = card.timing.value.trim();
+  // 약봉투 전체의 식사 표시는 빼고, 복용 간격처럼 따로 적힌 글은 남겨요.
+  const value = !usage || usage === '식전 30분' || usage === '식후 30분'
+    ? '필요시' : `필요시, ${usage}`.slice(0, USAGE_MAX_LENGTH);
+  return {
+    ...next,
+    regularValues: regularValues(card),
+    perDay: { ...next.perDay, value: count ? `필요할 때, 최대 ${count}번` : '필요할 때' },
+    timing: { ...next.timing, value, mode: usageMode({ value }) },
+  };
+}
+
+/** 연필로 횟수나 용법을 고쳤으면 이전에 고른 답도 고친 값에 맞춰요. */
+export function withAsNeededEdit(before, after) {
+  const perDayChanged = before.perDay.value !== after.perDay.value;
+  // 보호자가 고친 횟수가 있으면 처방에서 읽은 최대 횟수 대신 그 값을 써요.
+  if (perDayChanged) after = { ...after, maxDailyCount: countOf(after.perDay.value) };
+  if (!before.asNeededChoice || (!perDayChanged && before.timing.value === after.timing.value)) return after;
+  if (!isAsNeeded(after)) return { ...after, asNeededChoice: 'REGULAR', regularValues: null };
+  return {
+    ...after,
+    asNeededChoice: 'PRN',
+    regularValues: before.asNeededChoice === 'REGULAR' ? regularValues(before) : before.regularValues,
+  };
+}
+
 /** '5일', '5일분' → 5 */
 const daysOf = (text) => {
   const value = String(text ?? '');
@@ -324,6 +376,7 @@ export function toConfirmItem(card) {
     item_seq: card.itemSeq ?? null,
     // 자동 보정된 약 이름을 보호자가 확인했는지(두 이름 중 고르거나 직접 고침). 서버도 확인하지 않은 보정 약은 확정하지 않아요.
     name_checked: Boolean(card.nameCheck?.choice),
+    as_needed_checked: Boolean(card.asNeededChoice),
   };
 }
 

@@ -46,7 +46,7 @@ from app.services.prescription_registration import (
     medication_fields_from_ocr,
     prepare_upload,
 )
-from ocr import RETAKE, OcrError, OcrInputError, judge_ocr_confidence, run_ocr
+from ocr import RETAKE, OcrError, OcrInputError, is_low_confidence, judge_ocr_confidence, run_ocr
 from ocr.drug_name_spelling_correction import STRENGTH_PATTERN, forms_agree, parse_strength
 from ocr.ocr_result_formatter import find_max_daily_count
 
@@ -232,7 +232,8 @@ def mismatched_fields(current: dict[str, Any], bag: dict[str, Any]) -> list[str]
     for key in COMPARED:
         a, b = _plain(current.get(key)), bag.get(key)
         if key == "as_needed":
-            if bool(a) != bool(b):
+            # 약봉투 용법이 필요시인지 불확실하면(OCR이 보호자에게 물으라고 한 약) 다르다고 하지 않는다
+            if not bag.get("as_needed_check") and bool(a) != bool(b):
                 out.append(key)
         elif a is not None and b is not None and not _same_number(a, b):
             out.append(key)
@@ -254,7 +255,7 @@ def mismatch_reason(fields: list[str]) -> str | None:
 
 def bag_values(bag_med: dict[str, Any]) -> dict[str, Any]:
     """약봉투 약 한 줄 → 처방전 약 스냅샷의 pill_bag에 남길 값 (숫자·단위·용법·이름만)."""
-    keys = ("name", "unit", "unit_source", *FILLABLE, "as_needed")
+    keys = ("name", "unit", "unit_source", *FILLABLE, "as_needed", "as_needed_check")
     return {k: bag_med.get(k) for k in keys}
 
 
@@ -392,6 +393,26 @@ def _check_can_attach(prescription: Prescription, medications: list[Medication])
         raise PillBagConflictError(MSG_ALREADY)
 
 
+def _kept_field_confidence(snapshot: dict, bag_med: dict, skipped: set[str]) -> dict[str, float]:
+    """처방전 값을 그대로 쓰는 칸도 약봉투에서 흐리게 읽었으면 확인한다. 원래 더 낮은 신뢰도는 올리지 않는다."""
+    confidence = snapshot.get("field_confidence")
+    if not isinstance(confidence, dict):
+        return {}
+    bag_confidence = bag_med.get("field_confidence") or {}
+    kept = {}
+    for key in ("dose_per_time", "unit", "daily_count", "total_days", "max_daily_count"):
+        if key in skipped or snapshot.get(key) in (None, "") or bag_med.get(key) in (None, ""):
+            continue
+        score = bag_confidence.get(key)
+        if not isinstance(score, int | float) or isinstance(score, bool) or not is_low_confidence(score):
+            continue
+        previous = confidence.get(key)
+        kept[key] = (
+            min(previous, score) if isinstance(previous, int | float) and not isinstance(previous, bool) else score
+        )
+    return kept
+
+
 def _updated_snapshot(
     med: Medication,
     bag_med: dict[str, Any],
@@ -406,6 +427,13 @@ def _updated_snapshot(
     )
     confidence = dict(snapshot.get("field_confidence") or {})
     bag_confidence = bag_med.get("field_confidence") or {}
+    kept = _kept_field_confidence(snapshot, bag_med, set(plan).union(confirmed or []))
+    confidence.update(kept)
+    mismatched = (plan.keys() | kept.keys()).intersection(bag_med.get("number_mismatch_fields") or [])
+    if mismatched:
+        snapshot["number_mismatch_fields"] = sorted(mismatched.union(snapshot.get("number_mismatch_fields") or []))
+    if bag_med.get("as_needed_check") is True:
+        snapshot["as_needed_check"] = True
     for key, value in plan.items():
         snapshot[key] = value
         confidence[key] = bag_confidence.get(key)

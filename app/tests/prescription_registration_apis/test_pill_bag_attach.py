@@ -24,6 +24,7 @@ from app.models.prescriptions import Prescription, PrescriptionStatus
 from app.services.guide.service import generate_guide, record_of
 from app.services.pill_bag_attach import (
     MatchKind,
+    _updated_snapshot,
     check_pairs,
     fill_plan,
     match_kind,
@@ -139,6 +140,88 @@ def test_ocr_typo_like_pairs_are_only_flagged_for_check(rx_name: str, bag_name: 
     assert check_pairs(rx, bag, {}) == {0: 0}
 
 
+def _dose_med(confidence=0.95):
+    snapshot = {"name": "가나다정", "dose_per_time": 1, "field_confidence": {"name": 0.95, "dose_per_time": confidence}}
+    return Medication(name=snapshot["name"], dose_per_time=1, ocr_value_snapshot=snapshot)
+
+
+@pytest.mark.parametrize(("confidence", "expected"), [(0.95, 0.5), (None, 0.5), (0.4, 0.4)])
+def test_low_bag_confidence_marks_kept_value(confidence, expected):
+    from app.services.ocr_snapshot import field_checks
+
+    med = _dose_med(confidence)
+    bag = {"dose_per_time": 1, "field_confidence": {"dose_per_time": 0.5}}
+    med.ocr_value_snapshot = _updated_snapshot(med, bag, {}, None)
+    assert med.ocr_value_snapshot["field_confidence"]["dose_per_time"] == expected
+    assert field_checks(med)[0] == ["dose_per_time"]
+
+
+@pytest.mark.parametrize("confidence", [0.9, 0.8, None, "0.5", False])
+def test_high_or_missing_bag_confidence_keeps_rx(confidence):
+    bag = {"dose_per_time": 1, "field_confidence": {"dose_per_time": confidence}}
+    assert _updated_snapshot(_dose_med(), bag, {}, None)["field_confidence"]["dose_per_time"] == 0.95
+
+
+def test_old_rx_snapshot_not_lowered():
+    med = _dose_med()
+    del med.ocr_value_snapshot["field_confidence"]
+    bag = {"dose_per_time": 1, "field_confidence": {"dose_per_time": 0.5}}
+    assert "dose_per_time" not in _updated_snapshot(med, bag, {}, None)["field_confidence"]
+
+
+def test_mismatch_names_merged():
+    med = _dose_med(0.4)
+    med.ocr_value_snapshot.update(number_mismatch_fields=["total_days"], max_daily_count=3, unit="정")
+    bag = {
+        "dose_per_time": 1,
+        "daily_count": 2,
+        "max_daily_count": 3,
+        "unit": None,
+        "total_days": 5,
+        "number_mismatch_fields": ["daily_count", "dose_per_time", "max_daily_count", "unit"],
+        "field_confidence": {
+            "dose_per_time": 0.5,
+            "daily_count": 0.6,
+            "max_daily_count": 0.7,
+            "unit": 0.4,
+            "total_days": 0.5,
+        },
+    }
+    snapshot = _updated_snapshot(med, bag, {"daily_count": 2}, None, ["max_daily_count"])
+    assert snapshot["number_mismatch_fields"] == ["daily_count", "dose_per_time", "total_days"]
+    assert snapshot["field_confidence"] == {
+        "name": 0.95,
+        "daily_count": 0.6,
+        "dose_per_time": 0.4,
+        "max_daily_count": 0.7,
+    }
+
+
+@pytest.mark.parametrize(("rx", "bag"), [(False, True), (True, False)])
+def test_bag_adds_as_needed_check_without_clearing_it(rx, bag):
+    med = _dose_med()
+    med.ocr_value_snapshot["as_needed_check"] = rx
+    assert _updated_snapshot(med, {"as_needed_check": bag}, {}, None)["as_needed_check"] is True
+
+
+@pytest.mark.parametrize(
+    ("bag_as_needed", "uncertain", "current", "differs"),
+    [
+        (False, True, True, False),  # 약봉투 용법이 불확실하면 보호자의 필요시 답과 다르다고 하지 않는다
+        (False, False, True, True),
+        (True, False, False, True),
+    ],
+)
+def test_uncertain_bag_is_not_compared_on_as_needed(bag_as_needed, uncertain, current, differs):
+    med = _dose_med()
+    bag = {"name": med.name, "dose_per_time": 2, "as_needed": bag_as_needed, "as_needed_check": uncertain}
+    med.ocr_value_snapshot = _updated_snapshot(med, bag, {}, None)
+    med.as_needed = current
+    mismatches = medication_mismatches(med)
+    assert ("as_needed" in mismatches) is differs
+    assert "dose_per_time" in mismatches  # 숫자가 다른 칸은 그대로 알린다
+
+
 def test_regular_medicine_does_not_take_max_daily_count_from_bag():
     """정기약에는 하루 최대 횟수를 채우지 않는다 (확정할 때 null로 덮여 '채웠다'는 안내만 남는다)."""
     regular = Medication(name="코푸시럽", as_needed=False, daily_count=3, max_daily_count=None, ocr_value_snapshot={})
@@ -193,7 +276,7 @@ def _moved_max_count_med():
 def test_bag_max_count_same_as_moved_value_only_confirms():
     """옮긴 최대 횟수(3, 신뢰도 0.79)가 약봉투 값(3)과 같으면 값은 두고 신뢰도만 확정한다. 채운 칸(filled)에는 넣지 않는다."""
     from app.services.ocr_snapshot import field_checks
-    from app.services.pill_bag_attach import _updated_snapshot, confirm_plan, is_moved_max_daily_count
+    from app.services.pill_bag_attach import confirm_plan, is_moved_max_daily_count
 
     med = _moved_max_count_med()
     bag = {
@@ -219,7 +302,7 @@ def test_bag_max_count_same_as_moved_value_only_confirms():
 def test_bag_max_count_different_from_moved_value_is_reported_not_replaced():
     """옮긴 최대 횟수(3)와 약봉투 값(4)이 다르면 덮어쓰지 않는다. 처방전 값과 '확인 필요'가 남고 불일치로 알린다."""
     from app.services.ocr_snapshot import field_checks
-    from app.services.pill_bag_attach import _updated_snapshot, confirm_plan
+    from app.services.pill_bag_attach import confirm_plan
 
     med = _moved_max_count_med()
     bag = {

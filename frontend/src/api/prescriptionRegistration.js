@@ -115,8 +115,11 @@ const FIELD_REASONS = {
 function fieldMark(med, key, value) {
   if (!value) return { value };
   if (Array.isArray(med.low_fields)) {
-    const reasons = [...new Set(FIELD_REASONS[key].filter(([field]) => med.low_fields.includes(field)).map(([, why]) => why))];
-    return reasons.length ? { value, low: true, reason: reasons.join(' · ') } : { value };
+    const low = FIELD_REASONS[key].filter(([field]) => med.low_fields.includes(field));
+    if (!low.length) return { value };
+    const reasons = [...new Set(low.map(([, why]) => why))];
+    const mismatch = low.some(([field]) => med.mismatch_low_fields?.includes(field));
+    return { value, low: true, reason: reasons.join(' · '), mismatch };
   }
   return med.low_confidence ? { value, low: true } : { value };
 }
@@ -155,6 +158,9 @@ export function toConfirmMed(med) {
     unit: med.unit ?? null,
     route: med.route ?? null,
     dosageForm: med.dosage_form ?? null,
+    asNeededCheck: Boolean(med.as_needed_check),
+    asNeededChoice: null,
+    maxDailyCount: med.max_daily_count ?? null,
     // 보호자가 전에 고른 제품 — 다시 확정할 때 돌려보내지 않으면 서버에서 지워져요.
     itemSeq: med.item_seq ?? null,
     ingredient: med.ingredient ?? null,

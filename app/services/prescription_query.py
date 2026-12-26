@@ -22,7 +22,7 @@ from app.services.drug_lookup import clean_printed_class
 from app.services.drug_search import find_by_item_seq
 from app.services.guide.pharmacy_bag import pharmacy_info_from_snapshot
 from app.services.medication_alarms import scheduled_slots
-from app.services.ocr_snapshot import corrected_names, field_checks, name_review
+from app.services.ocr_snapshot import asks_as_needed, corrected_names, field_checks, name_review
 from app.services.pill_bag_attach import dispensed_date_of, has_pill_bag, medication_mismatches, pill_bag_of
 from app.services.prescription_registration import image_url_of, low_confidence_of
 from app.services.prescriptions import efficacy_of, to_efficacy_response
@@ -38,6 +38,8 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
     corrected, before = corrected_names(medication.ocr_value_snapshot)
     review, reason = name_review(medication)
     low_fields, unit_inferred = field_checks(medication)
+    snapshot = medication.ocr_value_snapshot if isinstance(medication.ocr_value_snapshot, dict) else {}
+    mismatched = snapshot.get("number_mismatch_fields") or []
     bag = pill_bag_of(medication.ocr_value_snapshot, medication.name)
     # 허가정보에서 빠진 품목을 그대로 주면 다시 확정할 때 422가 난다
     seq = getattr(medication, "item_seq", None)  # 칸이 없는 가짜 행을 쓰는 테스트도 있다
@@ -53,6 +55,8 @@ def to_registered_medication(medication: Medication, efficacy: Efficacy | None =
         name_review=review,
         name_review_reason=reason,
         low_fields=low_fields,
+        mismatch_low_fields=[key for key in low_fields or [] if key in mismatched],
+        as_needed_check=asks_as_needed(medication),
         unit_inferred=unit_inferred,
         medication_id=medication.id,
         name=medication.name,
