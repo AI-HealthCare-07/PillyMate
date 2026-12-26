@@ -160,9 +160,9 @@ CLAUSE_BREAK = re.compile(r"[,，.。!?;\n]|(?<=[고면])\s+|(?:지만|는데)\s
 EXCLUDED_CONDITION = re.compile(r"계속|지속|없어지|경우에도")
 USAGE_ACTION_WORDS = r"복용|사용|투여|투약|흡입|분사|점안|도포|보관|개봉"
 TIMING_BEFORE_SI = re.compile(
-    rf"(?:^(?:지|동|잠|일|표)$|(?:즉|취침|수면|공복|식사|기상|아침|점심|저녁|등원|등교|하원|하교|외출|필요|{USAGE_ACTION_WORDS})$)"
+    rf"(?:^(?:지|동|잠|일|표)$|(?:즉|취침|수면|공복|식사|기상|아침|점심|저녁|등원|등교|하원|하교|외출|수유|필요|{USAGE_ACTION_WORDS})$)"
 )
-TIMING_BEFORE_TTAE = re.compile(rf"(?:잘|먹을|(?:외출|식사|{USAGE_ACTION_WORDS})(?:할|하실))$")
+TIMING_BEFORE_TTAE = re.compile(rf"(?:잘|먹을|(?:외출|식사|수유|{USAGE_ACTION_WORDS})(?:할|하실))$")
 MAX_DAILY_COUNT_PATTERN = re.compile(r"(?:1\s*일|하루)\s*최대\s*\(?\s*(\d+)\s*\)?\s*(?:회|번)")
 # 필요시 약의 복용 간격: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격' → 적힌 가장 짧은 간격.
 # 필요시 약의 복용 간격 문구: '간격 4시간' / '4시간 간격' / '4~6시간 간격' / '6시간 이상 간격'.

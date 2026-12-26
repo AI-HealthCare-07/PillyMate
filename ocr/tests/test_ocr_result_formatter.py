@@ -10,6 +10,7 @@ from ocr.ocr_result_formatter import (
     infer_dosage_form,
     infer_prescription_unit,
     infer_route,
+    needs_as_needed_check,
     normalize_unit,
 )
 
@@ -679,3 +680,14 @@ def test_symptom_expressions_with_particles_are_asked(usage):
 
     assert medication["field_confidence"]["daily_count"] <= 0.79
     assert medication["field_confidence"]["usage"] <= 0.79
+
+
+@pytest.mark.parametrize("usage", ["분유·수유 시 함께", "수유 시", "수유할 때 함께"])
+def test_feeding_time_is_not_an_as_needed_question(usage):
+    """'수유 시'는 증상 조건이 아니라 먹는 때다."""
+    assert needs_as_needed_check(usage) is False
+
+
+@pytest.mark.parametrize("usage", ["수유 시 열이 나면", "수유 후 토하면"])
+def test_symptom_with_feeding_word_is_still_asked(usage):
+    assert needs_as_needed_check(usage) is True
