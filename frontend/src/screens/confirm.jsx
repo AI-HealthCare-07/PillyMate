@@ -10,7 +10,7 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
-import { answered, asNeededPerDay, asNeededTiming, confirmPrescription, needsAsNeededCheck, needsRouteCheck, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
+import { answered, asNeededPerDay, asNeededTiming, confirmPrescription, needsAsNeededCheck, needsRouteCheck, showReadMaxCount, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, isPdfFile, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
 import { usageMode } from '../data/usageOptions.js';
@@ -456,6 +456,7 @@ export function mergePillBagMeds(meds, oldServerMeds, newServerMeds, sourceType)
     if (!med.perDayEdited) {
       merged.maxDailyCount = next.maxDailyCount;
       merged.maxDailyCountLow = next.maxDailyCountLow;
+      if (!med.asNeededChoice) merged.wordPerDay = next.wordPerDay;
     }
     if (merged.dose !== med.dose) {
       merged.unit = next.unit;
@@ -473,7 +474,7 @@ function restoreDraftMeds(meds, serverMeds) {
     if (med.asNeededChoice || med.medicationId == null || !next) return med;
     const restored = { ...med, asNeededCheck: next.asNeededCheck };
     if (med.perDayEdited) return restored;
-    return { ...restored, maxDailyCount: next.maxDailyCount, maxDailyCountLow: next.maxDailyCountLow };
+    return showReadMaxCount({ ...restored, maxDailyCount: next.maxDailyCount, maxDailyCountLow: next.maxDailyCountLow });
   });
 }
 

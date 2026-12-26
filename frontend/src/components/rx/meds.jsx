@@ -21,6 +21,7 @@ import {
   needsAsNeededCheck,
   needsRouteCheck,
   routeAfterRename,
+  showReadMaxCount,
   withAsNeededEdit,
   withDoseUnit,
 } from '../../api/prescriptionConfirm.js';
@@ -159,9 +160,9 @@ export function prepareOcrMed(med, sourceType) {
   if (isTopical(med)) {
     const text = String(med.dose?.value ?? '').trim();
     const dose = !text || /^\d|적당/.test(text) ? { value: TOPICAL_DOSE_DEFAULT, mode: 'select' } : { value: text, mode: 'custom' };
-    return { ...med, dose: { ...med.dose, ...dose }, timing };
+    return showReadMaxCount({ ...med, dose: { ...med.dose, ...dose }, timing });
   }
-  return { ...fillGuessedFields(med), timing };
+  return showReadMaxCount({ ...fillGuessedFields(med), timing });
 }
 
 /** 비어 있는 칸인지 — 필요할 때 먹는 약은 정해진 기간이 없어서 비어 있어도 돼요. 비어 있어도 가이드는 만들 수 있어요. */

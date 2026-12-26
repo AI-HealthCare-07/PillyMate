@@ -63,6 +63,15 @@ export function asNeededPerDay(card) {
   return card.maxDailyCountLow ? { value, low: true, reason: '횟수 확인' } : { value };
 }
 
+/**
+ * 용법의 '열'·'아플' 같은 말만으로 필요시인 카드는 하루 칸의 '3번'이 최대 횟수로 저장돼요.
+ * 처방에서 읽은 최대 횟수가 있으면 그 값을 보여 주고, 말을 지울 때를 위해 하루 횟수를 wordPerDay에 남겨요.
+ */
+export function showReadMaxCount(card) {
+  if (card.perDayEdited || card.maxDailyCount == null || !isAsNeeded(card) || card.perDay.value.includes('필요할 때')) return card;
+  return { ...card, wordPerDay: card.perDay, perDay: asNeededPerDay(card) };
+}
+
 /** 질문 때문에만 붙은 표시는 답하면 풀려요. 흐린 글자나 서로 다른 숫자는 답한 뒤에도 확인해야 해요. */
 export const answered = (field) =>
   field.question && !field.mismatch && !field.resolved ? { ...field, resolved: 'checked' } : field;
@@ -104,14 +113,18 @@ export function chooseAsNeeded(card, choice) {
 export function withAsNeededEdit(before, after) {
   const perDayChanged = before.perDay.value !== after.perDay.value;
   // 보호자가 고친 횟수가 있으면 처방에서 읽은 최대 횟수 대신 그 값을 써요.
-  if (perDayChanged) after = { ...after, maxDailyCount: countOf(after.perDay.value), perDayEdited: true, maxDailyCountLow: false };
-  if (!before.asNeededChoice || (!perDayChanged && before.timing.value === after.timing.value)) return after;
+  if (perDayChanged) {
+    after = { ...after, maxDailyCount: countOf(after.perDay.value), perDayEdited: true, maxDailyCountLow: false, wordPerDay: null };
+  } else if (after.wordPerDay && !isAsNeeded({ ...after, perDay: after.wordPerDay })) {
+    after = { ...after, perDay: after.wordPerDay, wordPerDay: null };
+  }
+  if (!before.asNeededChoice) return showReadMaxCount(after);
+  if (!perDayChanged && before.timing.value === after.timing.value) return after;
   if (!isAsNeeded(after)) return { ...after, asNeededChoice: 'REGULAR', regularValues: null };
-  return {
-    ...after,
-    asNeededChoice: 'PRN',
-    regularValues: before.asNeededChoice === 'REGULAR' ? regularValues(before) : before.regularValues,
-  };
+  if (before.asNeededChoice !== 'REGULAR') return { ...after, asNeededChoice: 'PRN', regularValues: before.regularValues };
+  const prn = { ...after, asNeededChoice: 'PRN', regularValues: regularValues(before) };
+  // '정해진 대로'였던 카드의 용법에 필요시 말을 적었으면 하루 칸도 읽어 둔 최대 횟수로 바꿔요.
+  return !perDayChanged && after.maxDailyCount != null ? { ...prn, perDay: asNeededPerDay(after) } : prn;
 }
 
 /** '5일', '5일분' → 5 */
