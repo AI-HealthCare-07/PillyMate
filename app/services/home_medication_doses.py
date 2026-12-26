@@ -19,23 +19,26 @@ from app.models.home_medications import HomeMedication
 from app.models.medications import Medication
 from app.services.antipyretic_ingredients import home_ingredients, prescription_families
 from app.services.child_consents import ensure_can_save_home_medication
-from app.services.dose_checkers import checker_label, checker_names
+from app.services.dose_checkers import can_change_record, checker_label, checker_names, ensure_can_change_record
 from app.services.home_medications import home_medication_or_404, is_active
 from app.services.same_ingredient_warning import check_warnings, unchecked_home_names
 
 
-def _to_response(log: HomeMedicationDoseLog, med: HomeMedication, names: dict[int, str]) -> HomeMedicationDoseResponse:
+def _to_response(
+    log: HomeMedicationDoseLog, med: HomeMedication, names: dict[int, str], guardian_id: int, owner_id: int
+) -> HomeMedicationDoseResponse:
     return HomeMedicationDoseResponse(
         log_id=log.id,
         home_medication_id=med.id,
         medication_name=med.name,
         taken_at=log.taken_at,
         checked_by_label=checker_label(log, names),
+        can_delete=can_change_record(log, guardian_id, owner_id),
     )
 
 
 async def list_home_doses(
-    child: Child, date_from: date | None, date_to: date | None
+    child: Child, date_from: date | None, date_to: date | None, guardian_id: int
 ) -> list[HomeMedicationDoseResponse]:
     """한국 날짜로 양 끝을 포함한다."""
     query = HomeMedicationDoseLog.filter(home_medication__child_id=child.id)
@@ -47,7 +50,7 @@ async def list_home_doses(
         )
     logs = await query.order_by("taken_at", "id").prefetch_related("home_medication")
     names = await checker_names(child.id, logs)
-    return [_to_response(log, log.home_medication, names) for log in logs]
+    return [_to_response(log, log.home_medication, names, guardian_id, child.guardian_id) for log in logs]
 
 
 async def list_unchecked_home_doses(
@@ -90,12 +93,13 @@ async def record_home_dose(
             home_medication_id=med.id, taken_at=now, checked_by_guardian_id=guardian.id
         )
     names = await checker_names(child.id, [log])
-    return _to_response(log, med, names)
+    return _to_response(log, med, names, guardian.id, child.guardian_id)
 
 
-async def delete_home_dose(child: Child, log_id: int) -> None:
+async def delete_home_dose(child: Child, log_id: int, guardian: Guardian) -> None:
     """이 아이의 기록만 지운다."""
     log = await HomeMedicationDoseLog.get_or_none(id=log_id, home_medication__child_id=child.id)
     if log is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="복용 기록을 찾을 수 없어요.")
+    ensure_can_change_record(log, guardian.id, child.guardian_id)
     await log.delete()

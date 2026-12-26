@@ -1,6 +1,6 @@
 """병명을 모를 때·자료가 없을 때 가이드의 생활 안내 범위 (2026-12-21). DB·LLM 없이 돈다.
 
-- 병명도 확인한 기호도 없으면 unknown, 병명은 있는데 맞는 자료가 없으면 no_data, 증상 문서(열·설사·변비)만 있으면 symptom.
+- 병명도 확인한 기호도 없으면 증상 안내(열, 설사, 변비, 구토, 발진)가 있을 때 symptom, 없을 때 unknown. 병명에 맞는 자료가 없으면 no_data.
 - 증상 버튼으로 질환 템플릿(장염·감기 등)을 고르지 않는다.
 - 예전 가이드(life_scope 없음)도 저장된 내용으로 범위를 정한다.
 """
@@ -49,9 +49,9 @@ def test_symptoms_do_not_pick_disease_template():
     """설사·구토만 골라도 장염 템플릿을 쓰지 않는다 (증상으로 병을 짐작하지 않음)."""
     g = guide({**UNKNOWN, "symptoms": ["설사", "구토"]})
     assert g["disease_group"] == "other"
-    # 설사는 질병관리청 증상 문서(6967)만 쓰고, 구토는 증상 문서가 없어 안내를 늘리지 않는다
-    assert g["life_scope"] == "symptom" and g["home_care"]["template_id"] == "KDCA-6967"
-    assert guide({**UNKNOWN, "symptoms": ["구토"]})["life_scope"] == "unknown"
+    # 설사 문서(6967)에 구토 진료 문장(5804)이 더해진다
+    assert g["life_scope"] == "symptom" and g["home_care"]["template_id"] == "KDCA-6967-5804"
+    assert guide({**UNKNOWN, "symptoms": ["구토"]})["life_scope"] == "symptom"
     assert g["symptoms"] == ["설사", "구토"]
     assert "장염" not in str(g["home_care"]) and "enteritis" not in str(g)
 
@@ -61,7 +61,7 @@ def test_symptom_template_uses_only_symptom_docs():
     assert fever is not None
     assert list(fever["sources"]) == ["KDCA-6951"]
     assert "증상" in fever["review_status"]
-    assert kdca_symptom_template(["기침", "콧물·코막힘", "구토", "발진", "귀 아픔"], 36) is None
+    assert kdca_symptom_template(["기침", "콧물·코막힘", "귀 아픔"], 36) is None
     assert kdca_symptom_template([], 36) is None
 
 

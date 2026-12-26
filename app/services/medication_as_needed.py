@@ -22,7 +22,7 @@ from app.models.medication_as_needed_logs import MedicationAsNeededLog
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription
 from app.services.antipyretic_ingredients import prescription_families
-from app.services.dose_checkers import checker_label, checker_names
+from app.services.dose_checkers import can_change_record, checker_label, checker_names, ensure_can_change_record
 from app.services.guide.merge import interval_range_text
 from app.services.medication_alarms import ALARM_STATUSES
 from app.services.medication_doses import NOT_CONFIRMED_MESSAGE, UNKNOWN_MEDICATION_MESSAGE
@@ -34,7 +34,9 @@ MAX_COUNT_MESSAGE = "오늘 처방의 하루 최대 횟수({count}번)만큼 이
 INTERVAL_MESSAGE = "마지막 기록에서 {elapsed} 지났어요. 처방 간격은 {interval}이에요."
 
 
-def _to_response(log: MedicationAsNeededLog, medication: Medication, names: dict[int, str]) -> AsNeededDoseResponse:
+def _to_response(
+    log: MedicationAsNeededLog, medication: Medication, names: dict[int, str], guardian_id: int, owner_id: int
+) -> AsNeededDoseResponse:
     return AsNeededDoseResponse(
         log_id=log.id,
         prescription_id=medication.prescription_id,  # type: ignore[attr-defined]
@@ -42,6 +44,7 @@ def _to_response(log: MedicationAsNeededLog, medication: Medication, names: dict
         medication_name=medication.name,
         taken_at=log.taken_at,
         checked_by_label=checker_label(log, names),
+        can_delete=can_change_record(log, guardian_id, owner_id),
     )
 
 
@@ -50,7 +53,7 @@ def _day_start(day: date) -> datetime:
 
 
 async def list_child_as_needed(
-    child: Child, date_from: date | None, date_to: date | None
+    child: Child, date_from: date | None, date_to: date | None, guardian_id: int
 ) -> list[AsNeededDoseResponse]:
     """아이의 필요시 약 복용 기록. 날짜(한국 날짜, 양 끝 포함)를 주면 그 안만, 먹인 시각 순서."""
     query = MedicationAsNeededLog.filter(medication__prescription__child_id=child.id)
@@ -60,7 +63,7 @@ async def list_child_as_needed(
         query = query.filter(taken_at__lt=_day_start(date_to + timedelta(days=1)))
     logs = await query.order_by("taken_at", "id").prefetch_related("medication")
     names = await checker_names(child.id, logs)
-    return [_to_response(log, log.medication, names) for log in logs]
+    return [_to_response(log, log.medication, names, guardian_id, child.guardian_id) for log in logs]
 
 
 def _name_key(name: str | None) -> str:
@@ -140,7 +143,7 @@ async def record_as_needed(
     target = await run_in_threadpool(prescription_families, medication) if data.check_limits else frozenset()
     async with in_transaction():
         # 잠금을 트랜잭션의 첫 조회로 둔다. 앞사람이 저장을 마친 뒤의 기록을 읽어야 한다.
-        await Child.filter(id=child_id).select_for_update().get()
+        child = await Child.filter(id=child_id).select_for_update().get()
         # 처방 삭제는 아이 행을 잠그지 않는다. 약 행도 잠가, 그사이 지워졌으면 500 대신 422로 알린다.
         if await Medication.filter(id=medication.id).select_for_update().get_or_none() is None:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=UNKNOWN_MEDICATION_MESSAGE)
@@ -155,7 +158,7 @@ async def record_as_needed(
             checked_by_guardian_id=guardian.id,
         )
     names = await checker_names(child_id, [log])
-    return _to_response(log, medication, names)
+    return _to_response(log, medication, names, guardian.id, child.guardian_id)
 
 
 async def delete_as_needed(log_id: int, guardian: Guardian) -> None:
@@ -164,7 +167,8 @@ async def delete_as_needed(log_id: int, guardian: Guardian) -> None:
     if log is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=LOG_NOT_FOUND_MESSAGE)
     try:
-        await get_shared_child_or_404(log.medication.prescription.child_id, guardian)
+        child = await get_shared_child_or_404(log.medication.prescription.child_id, guardian)
     except HTTPException as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=LOG_NOT_FOUND_MESSAGE) from exc
+    ensure_can_change_record(log, guardian.id, child.guardian_id)
     await log.delete()
