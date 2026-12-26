@@ -156,6 +156,20 @@ def test_example_parenthesis_is_kept():
     assert "항우울제" in cond and "항파킨슨제" in cond
 
 
+def test_patient_word_glued_to_disease_is_not_cut_in_half():
+    """셀렉카정 등 174품목: '심장질환자'에서 '환자'만 떼어 '심장질이 있거나 … 뇌혈관 질이 있는 경우'로 나가던 것."""
+    item = {"text": "확립된 허혈성 심장질환자, 말초성 동맥질환 환자 및/또는 뇌혈관 질환자", "co_medication": False}
+    cond = tn.classify(item, 180, [], "정제")["condition"]
+    assert cond == "확립된 허혈성 심장질환이 있거나 말초성 동맥질환이 있거나 뇌혈관 질환이 있는 경우"
+
+
+def test_heart_note_matches_reviewed_heart_and_vessel_sentence():
+    """슈다페드정: 검수 문서의 '심장·혈관 질환'이 심장잡음 메모와 이어지지 않던 것."""
+    med = _med("슈다페드정(슈도에페드린염산염)", "TABLET", item_seq="197900575", unit="정")
+    assert "아이의 심장잡음이 이 경우에 해당하는지" in " ".join(_card(med, notes="심장잡음이 있대요")["cautions"])
+    assert "아이의 심장잡음" not in " ".join(_card(med, notes="코가 막혀요")["cautions"])
+
+
 def test_word_gloss_parenthesis_is_not_an_example():
     assert tn._condition("체액 저류(고임,쌓임)(부기) 환자", "정제") == "체액 저류(부기)가 있는 경우"
 
