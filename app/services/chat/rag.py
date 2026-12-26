@@ -432,6 +432,18 @@ def with_source_words(query: str) -> str:
     return f"{query} {CONTAGION_WORDS}" if _ASKS_CONTAGION.search(query) else query
 
 
+_NORO_ONLY = "노로바이러스에 감염된 경우"
+
+
+def without_unconfirmed_cause(passages: list[Passage], *said: str | None) -> list[Passage]:
+    """노로바이러스일 때만 맞는 문단은 병명이나 질문에 노로바이러스가 있을 때만 쓴다.
+
+    원인을 모르는 장염인데 LLM이 조건을 빼고 '증상이 없어진 뒤에도 2일까지 전염력이 남아요'라고 답했다."""
+    if any("노로" in (x or "") for x in said):
+        return passages
+    return [p for p in passages if _NORO_ONLY not in p.text]
+
+
 def bm25_ranked(
     query: str, passages: list[Passage], min_score: float = MIN_SCORE, tokenizer: str | None = None
 ) -> list[tuple[float, Passage]]:

@@ -2,7 +2,15 @@
 
 import pytest
 
-from app.services.chat.rag import Passage, check_quote_ids, collect_passages, search, with_source_words
+from app.services.chat.bot import answer_chat
+from app.services.chat.rag import (
+    Passage,
+    check_quote_ids,
+    collect_passages,
+    search,
+    with_source_words,
+    without_unconfirmed_cause,
+)
 
 TITLE = "급성 바이러스 위장관염"
 WASH = Passage("K6756-2", "kdca", TITLE, "예방 및 예방접종", "1) 손씻기 물과 비누로 흐르는 물에 30초 이상 씻습니다.")
@@ -45,3 +53,38 @@ def test_other_question_is_unchanged(question):
 def test_contagion_finds_hand_washing():
     found = search("장염은 다른 아이한테 옮아요?", collect_passages(["A09"], 40, "장염", []))
     assert "K6756-2" in [p.id for p in found]
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "question", "shown"),
+    [
+        ("장염", "장염은 다른 아이한테 옮아요?", False),
+        (None, "언제까지 옮아요?", False),
+        ("노로바이러스 장염", "언제까지 옮아요?", True),
+        ("장염", "노로바이러스면 언제까지 옮아요?", True),
+    ],
+)
+def test_norovirus_only_passage_needs_norovirus(diagnosis, question, shown):
+    """원인을 모르는 장염에 노로바이러스 기준(증상 뒤 2일)을 주지 않는다. 손 씻기 문단은 늘 남는다."""
+    ids = [p.id for p in without_unconfirmed_cause(collect_passages(["A09"], 40, "장염", []), diagnosis, question)]
+    assert ("K6756-3" in ids) is shown
+    assert "K6756-2" in ids
+
+
+def test_answer_does_not_get_norovirus_rule():
+    seen = []
+
+    def call_llm(system, messages):
+        seen.append(messages[-1]["content"])
+        return {"answer": "비누로 30초 이상 손을 씻어 주세요.", "category": "home_care", "danger_signs": [],
+                "other_child": False, "quote_ids": ["K6756-2"]}  # fmt: skip
+
+    out = answer_chat(
+        {"title": "장염", "detail": {"medications": []}},
+        {},
+        "장염은 다른 아이한테 옮아요?",
+        call_llm=call_llm,
+        passages=collect_passages(["A09"], 40, "장염", []),
+    )
+    assert "노로바이러스에 감염된 경우" not in seen[0]
+    assert "손씻기" in out["reply"]
