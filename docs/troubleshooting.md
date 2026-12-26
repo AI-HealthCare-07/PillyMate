@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례를 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 567건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -58,6 +58,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ## 2. OCR
 
+- [두 줄로 꺾인 처방전 용법에서 '필요시'가 빠져 정해진 약이 됨](troubleshooting/ocr/2026-12-26_%EB%91%90_%EC%A4%84%EB%A1%9C_%EA%BA%BE%EC%9D%B8_%EC%B2%98%EB%B0%A9%EC%A0%84_%EC%9A%A9%EB%B2%95%EC%97%90%EC%84%9C_%ED%95%84%EC%9A%94%EC%8B%9C%EA%B0%80_%EB%B9%A0%EC%A0%B8_%EC%A0%95%ED%95%B4%EC%A7%84_%EC%95%BD%EC%9D%B4_%EB%90%A8_PR304_thgPwls98.md)
 - [약 이름 오타](troubleshooting/ocr/2026-11-30_%EC%95%BD_%EC%9D%B4%EB%A6%84_%EC%98%A4%ED%83%80_PR50_thgPwls98.md)
 - [필요시 약을 매일 먹는 약으로 읽음](troubleshooting/ocr/2026-11-30_%ED%95%84%EC%9A%94%EC%8B%9C_%EC%95%BD%EC%9D%84_%EB%A7%A4%EC%9D%BC_%EB%A8%B9%EB%8A%94_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EC%9D%BD%EC%9D%8C_PR50_thgPwls98%C2%B7kangkiwi.md)
 - [허가 품목명에 대괄호가 있으면 약 이름에 성분 글자가 붙어 나옴 (듀오넥스건조시럽)](troubleshooting/ocr/2026-12-16_%ED%97%88%EA%B0%80_%ED%92%88%EB%AA%A9%EB%AA%85%EC%97%90_%EB%8C%80%EA%B4%84%ED%98%B8%EA%B0%80_%EC%9E%88%EC%9C%BC%EB%A9%B4_%EC%95%BD_%EC%9D%B4%EB%A6%84%EC%97%90_%EC%84%B1%EB%B6%84_%EA%B8%80%EC%9E%90%EA%B0%80_%EB%B6%99%EC%96%B4_%EB%82%98%EC%98%B4_%EB%93%80%EC%98%A4%EB%84%A5%EC%8A%A4%EA%B1%B4%EC%A1%B0_PR192_kangkiwi.md)
@@ -242,6 +243,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [관리 포인트 한 글자 증상 키워드가 '열흘'·'토요일'·'입원'·'피해요'·'부드러운'·'귀찮아요'에 걸림](troubleshooting/medication-guide-quality/2026-12-23_%EA%B4%80%EB%A6%AC_%ED%8F%AC%EC%9D%B8%ED%8A%B8_%ED%95%9C_%EA%B8%80%EC%9E%90_%EC%A6%9D%EC%83%81_%ED%82%A4%EC%9B%8C%EB%93%9C%EA%B0%80_%EC%97%B4%ED%9D%98_%ED%86%A0%EC%9A%94%EC%9D%BC_%EC%9E%85%EC%9B%90_%ED%94%BC%ED%95%B4%EC%9A%94_%EB%B6%80%EB%93%9C%EB%9F%AC%EC%9A%B4_%EA%B7%80%EC%B0%AE%EC%95%84_PR240_thgPwls98.md)
 - [폐렴 생활 안내 후보에 산소 공급·인공호흡기 같은 병원 치료 문장이 오름](troubleshooting/medication-guide-quality/2026-12-23_%ED%8F%90%EB%A0%B4_%EC%83%9D%ED%99%9C_%EC%95%88%EB%82%B4_%ED%9B%84%EB%B3%B4%EC%97%90_%EC%82%B0%EC%86%8C_%EA%B3%B5%EA%B8%89_%EC%9D%B8%EA%B3%B5%ED%98%B8%ED%9D%A1%EA%B8%B0_%EA%B0%99%EC%9D%80_%EB%B3%91%EC%9B%90_%EC%B9%98%EB%A3%8C_%EB%AC%B8%EC%9E%A5%EC%9D%B4_%EC%98%A4%EB%A6%84_PR242_thgPwls98.md)
 - [쉬운 말 풀이와 공통 안내 문장이 공공기관 원문과 맞는지 확인되지 않음](troubleshooting/medication-guide-quality/2026-12-25_%EA%B5%AC%EA%B0%88%EC%9D%84_%EB%AA%A9%EB%A7%88%EB%A6%84%EC%9C%BC%EB%A1%9C_PR298_kangkiwi.md)
+- [증상을 여럿 고르면 기본 가이드의 '집에서 돌보기'가 발열 문장으로만 차고 나머지 증상의 문장이 빠짐](troubleshooting/medication-guide-quality/2026-12-26_%EC%A6%9D%EC%83%81%EC%9D%84_%EC%97%AC%EB%9F%BF_%EA%B3%A0%EB%A5%B4%EB%A9%B4_%EA%B8%B0%EB%B3%B8_%EA%B0%80%EC%9D%B4%EB%93%9C%EC%9D%98_%EC%A7%91%EC%97%90%EC%84%9C_%EB%8F%8C%EB%B3%B4%EA%B8%B0%EA%B0%80_%EB%B0%9C%EC%97%B4_%EB%AC%B8%EC%9E%A5%EC%9C%BC%EB%A1%9C%EB%A7%8C_%EC%B0%A8%EA%B3%A0_%EB%82%98%EB%A8%B8%EC%A7%80%EB%8A%94_%EB%B9%A0%EC%A7%90_PR305_thgPwls98.md)
+- ['코가 막혀요', '묽은 변', '축 처져요'처럼 적은 증상을 관리 포인트가 놓침](troubleshooting/medication-guide-quality/2026-12-26_%EC%BD%94%EA%B0%80_%EB%A7%89%ED%98%80%EC%9A%94_%EB%AC%BD%EC%9D%80_%EB%B3%80_%EC%B6%95_%EC%B2%98%EC%A0%B8%EC%9A%94_%EC%B2%98%EB%9F%BC_%EC%A0%81%EC%9D%80_%EC%A6%9D%EC%83%81%EC%9D%84_%EA%B4%80%EB%A6%AC_%ED%8F%AC%EC%9D%B8%ED%8A%B8%EA%B0%80_%EB%86%93%EC%B9%A8_PR305_thgPwls98.md)
 
 ## 6. 챗봇
 
@@ -287,6 +290,13 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ## 7. 화면·데이터 흐름
 
+- [부보호자가 다른 보호자의 복약 기록을 취소할 수 있음](troubleshooting/frontend/2026-12-24_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%9E%91%EC%84%B1%EC%9E%90_%EA%B6%8C%ED%95%9C_PR275_soooni1229-art.md)
+
+- [조건이 붙은 용법의 약을 묻지 않고 정해진 약으로 등록할 수 있었음](troubleshooting/frontend/2026-12-25_%EC%A1%B0%EA%B1%B4%EC%9D%B4_%EB%B6%99%EC%9D%80_%EC%9A%A9%EB%B2%95%EC%9D%98_%EC%95%BD%EC%9D%84_%EB%AC%BB%EC%A7%80_%EC%95%8A%EA%B3%A0_%EC%A0%95%ED%95%B4%EC%A7%84_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%93%B1%EB%A1%9D%ED%95%A0_%EC%88%98_%EC%9E%88%EC%97%88%EC%9D%8C_PR304_thgPwls98.md)
+- [숫자가 서로 다른 칸을 흐릿하게 읽혔다고 안내함](troubleshooting/frontend/2026-12-25_%EC%88%AB%EC%9E%90%EA%B0%80_%EC%84%9C%EB%A1%9C_%EB%8B%A4%EB%A5%B8_%EC%B9%B8%EC%9D%84_%ED%9D%90%EB%A6%BF%ED%95%98%EA%B2%8C_%EC%9D%BD%ED%98%94%EB%8B%A4%EA%B3%A0_%EC%95%88%EB%82%B4%ED%95%A8_PR304_thgPwls98.md)
+- [약봉투를 더한 뒤 확인 표시가 남거나 뜨지 않음](troubleshooting/frontend/2026-12-25_%EC%95%BD%EB%B4%89%ED%88%AC%EB%A5%BC_%EB%8D%94%ED%95%9C_%EB%92%A4_%ED%99%95%EC%9D%B8_%ED%91%9C%EC%8B%9C%EA%B0%80_%EB%82%A8%EA%B1%B0%EB%82%98_%EB%9C%A8%EC%A7%80_%EC%95%8A%EC%9D%8C_PR304_thgPwls98.md)
+- [처방의 '1일 최대'보다 큰 횟수가 필요시 최대 횟수로 저장됨](troubleshooting/frontend/2026-12-26_%EC%B2%98%EB%B0%A9%EC%9D%98_1%EC%9D%BC_%EC%B5%9C%EB%8C%80%EB%B3%B4%EB%8B%A4_%ED%81%B0_%ED%9A%9F%EC%88%98%EA%B0%80_%ED%95%84%EC%9A%94%EC%8B%9C_%EC%B5%9C%EB%8C%80_%ED%9A%9F%EC%88%98%EB%A1%9C_%EC%A0%80%EC%9E%A5%EB%90%A8_PR304_thgPwls98.md)
+- [바르는 약도 '필요할 때 먹는 약'이라고 부름](troubleshooting/frontend/2026-12-26_%EB%B0%94%EB%A5%B4%EB%8A%94_%EC%95%BD%EB%8F%84_%ED%95%84%EC%9A%94%ED%95%A0_%EB%95%8C_%EB%A8%B9%EB%8A%94_%EC%95%BD%EC%9D%B4%EB%9D%BC%EA%B3%A0_%EB%B6%80%EB%A6%84_PR304_thgPwls98.md)
 - [같은 날 같은 병원에서 받은 처방이 기록에서 사라지고, 같은 약 체크가 함께 바뀜](troubleshooting/frontend/2026-11-30_%EA%B0%99%EC%9D%80_%EB%82%A0_%EA%B0%99%EC%9D%80_%EB%B3%91%EC%9B%90%EC%97%90%EC%84%9C_%EB%B0%9B%EC%9D%80_%EC%B2%98%EB%B0%A9%EC%9D%B4_%EA%B8%B0%EB%A1%9D%EC%97%90%EC%84%9C_%EC%82%AC%EB%9D%BC%EC%A7%80%EA%B3%A0_%EA%B0%99%EC%9D%80_%EC%95%BD_%EC%B2%B4%ED%81%AC%EA%B0%80_%ED%95%A8%EA%BB%98_PR49_thgPwls98.md)
 - [홈 '오늘 먹을 약'에 아침이 여러 번 나옴](troubleshooting/frontend/2026-11-25_%ED%99%88_%EC%98%A4%EB%8A%98_%EB%A8%B9%EC%9D%84_%EC%95%BD_%EC%97%90_%EC%95%84%EC%B9%A8%EC%9D%B4_%EC%97%AC%EB%9F%AC_%EB%B2%88_%EB%82%98%EC%98%B4_PR30_thgPwls98.md)
 - [복용 기간이 '3일일'로 표시됨](troubleshooting/frontend/2026-11-26_%EB%B3%B5%EC%9A%A9_%EA%B8%B0%EA%B0%84%EC%9D%B4_3%EC%9D%BC%EC%9D%BC_%EB%A1%9C_%ED%91%9C%EC%8B%9C%EB%90%A8_PR33_thgPwls98.md)
@@ -613,6 +623,10 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [안약 이야기가 앞에 있으면 챗봇의 위기 안내가 약해짐](troubleshooting/code-review/2026-12-25_%EC%95%88%EC%95%BD_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%95%9E%EC%97%90_%EC%9E%88%EC%9C%BC%EB%A9%B4_%EC%9C%84%EA%B8%B0_%EC%95%88%EB%82%B4%EA%B0%80_%EC%95%BD%ED%95%B4%EC%A7%90_PR296_kangkiwi.md)
 - [단위를 한쪽에만 적은 복합제의 함량을 앞 숫자만 비교함](troubleshooting/code-review/2026-12-25_%EB%B3%B5%ED%95%A9%EC%A0%9C_%ED%95%A8%EB%9F%89%EC%9D%84_%EC%95%9E_%EC%88%AB%EC%9E%90%EB%A7%8C_%EB%B9%84%EA%B5%90%ED%95%A8_PR295_kangkiwi.md)
 - [동생의 천식과 '천식을 앓은 적 없어요'를 아이의 천식으로 읽음](troubleshooting/code-review/2026-12-26_%EB%8F%99%EC%83%9D%EC%9D%98_%EC%B2%9C%EC%8B%9D%EA%B3%BC_%EC%95%93%EC%9D%80_%EC%A0%81_%EC%97%86%EB%8B%A4%EB%8A%94_%EB%A7%90%EC%9D%84_%EC%95%84%EC%9D%B4%EC%9D%98_%EC%B2%9C%EC%8B%9D%EC%9C%BC%EB%A1%9C_%EC%9D%BD%EC%9D%8C_PR306_thgPwls98.md)
+
+- [부보호자가 본인 복약 기록을 저장하는 중에 다른 사람의 기록이라는 안내가 나옴](troubleshooting/code-review/2026-12-25_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EB%B3%B8%EC%9D%B8_%EB%B3%B5%EC%95%BD_%EC%A0%80%EC%9E%A5_%EC%A4%91_%EA%B6%8C%ED%95%9C_%EC%95%88%EB%82%B4_PR275_soooni1229-art.md)
+
+- [부보호자가 지난 복약 기록을 체크하면 수정 화면이 닫힘](troubleshooting/code-review/2026-12-26_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EC%A7%80%EB%82%9C_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%88%98%EC%A0%95_%ED%99%94%EB%A9%B4_%EB%8B%AB%ED%9E%98_PR275_soooni1229-art.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

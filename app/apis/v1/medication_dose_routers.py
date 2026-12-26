@@ -16,11 +16,12 @@ medication_dose_router = APIRouter(tags=["doses"])
 )
 async def get_child_doses(
     child: SharedChild,
+    guardian: CurrentGuardian,
     date_from: Annotated[date | None, Query(alias="from")] = None,
     date_to: Annotated[date | None, Query(alias="to")] = None,
 ) -> list[DoseLogResponse]:
     """아이의 복약 체크 기록 (from·to는 선택, 양 끝 포함). 기록이 없는 먹는 때는 목록에 없다. 남의 아이는 404."""
-    return await list_child_doses(child, date_from, date_to)
+    return await list_child_doses(child, date_from, date_to, guardian.id)
 
 
 @medication_dose_router.put(

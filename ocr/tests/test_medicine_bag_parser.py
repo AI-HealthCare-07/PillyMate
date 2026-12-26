@@ -3,6 +3,7 @@ import math
 import pytest
 
 from ocr import medicine_bag_parser
+from ocr.ocr_result_formatter import format_medicine_bag_result
 from ocr.tests.fake_clova_fields import fake_field, fake_medicine_bag_fields, rotate_fields
 
 
@@ -187,3 +188,20 @@ def test_bracketed_note_outside_the_table_does_not_hide_the_taking_row(position)
     assert result["복용표시"]["복용시점"] == "식후 30분"
     last = result["약품"][-1]
     assert (last["명칭"], last["성상"], last["보관"]) == ("후시딘연고", "흰색 연고", None)
+
+
+@pytest.mark.parametrize(
+    ("x", "effect", "storage"), [(900, "세균 감염 발열시", "냉장 보관"), (1040, "세균 감염", "냉장 보관 발열시")]
+)
+def test_condition_in_effect_or_lower_dose_row(x, effect, storage):
+    fields = [*fake_medicine_bag_fields(), fake_field("발열시", x, 305)]
+    parsed = medicine_bag_parser.parse(fields)
+    first = parsed["약품"][0]
+    assert "발열시" in first["안내줄"]
+    assert "설사시" not in first["안내줄"]
+    assert (first["효능"], first["보관"], first["주의사항"]) == (effect, storage, "설사시")
+
+    meds = format_medicine_bag_result(parsed)["medications"]
+    assert [m["as_needed_check"] for m in meds] == [True, False, False]
+    assert (meds[0]["usage"], meds[0]["daily_count"], meds[0]["as_needed"]) == ("식후 30분", 3, False)
+    assert meds[0]["pharmacy_info"]["efficacy"] == effect

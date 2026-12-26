@@ -352,7 +352,7 @@ def _check_item(
         raise _bad(f"확정하지 않은 처방의 약은 맡길 수 없어요: {med.name}")
     slots = scheduled_slots(med)
     if not slots:
-        raise _bad(f"정해진 먹는 때가 없는 약(필요할 때 먹는 약 등)은 넣을 수 없어요: {med.name}")
+        raise _bad(f"정해진 먹는 때가 없는 약(필요할 때 쓰는 약 등)은 넣을 수 없어요: {med.name}")
     if slot not in slots:
         raise _bad(f"이 약을 먹이는 때가 아니에요: {med.name} {slot}")
     start = course_start(prescription)

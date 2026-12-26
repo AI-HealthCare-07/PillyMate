@@ -49,6 +49,11 @@ class MedicationConfirmItem(BaseModel):
         "다른 제품)을 보호자가 S-04에서 확인했는지(이름을 고르거나, 그대로 맞다고 확인하거나, 직접 고침). 그런 약이 false면 "
         "확정할 수 없다(422). notice·none 약은 보지 않는다. DB에는 저장하지 않는다.",
     )
+    as_needed_checked: bool = Field(
+        False,
+        description="6번 as_needed_check가 true인 약을 필요할 때만 쓰는지 보호자가 답했는지. "
+        "첫 확정 때 as_needed가 false이면 답이 필요하다(422). DB에는 저장하지 않는다.",
+    )
 
 
 class PrescriptionConfirmRequest(BaseModel):
