@@ -288,6 +288,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [생후 2개월 아기 약을 물으면 약사 확인보다 먹이라는 말이 먼저 나옴](troubleshooting/chatbot/2026-12-26_2%EA%B0%9C%EC%9B%94_%EC%95%84%EA%B8%B0_%EC%95%BD%EC%9D%84_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EC%95%BD%EC%82%AC_%ED%99%95%EC%9D%B8%EB%B3%B4%EB%8B%A4_%EB%A8%B9%EC%9D%B4%EB%9D%BC%EB%8A%94_%EB%A7%90%EC%9D%B4_%EB%A8%BC%EC%A0%80_%EB%82%98%EC%98%B4_PR302_kangkiwi.md)
 - ['형이 감기였는데 우리 아이 약은 언제 먹여요?'에 챗봇이 다른 아이 질문이라고만 답함](troubleshooting/chatbot/2026-12-25_%ED%98%95_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%84%9E%EC%9D%B4%EB%A9%B4_%EC%9A%B0%EB%A6%AC_%EC%95%84%EC%9D%B4_%EC%95%BD%EC%9D%84_%EB%8B%B5%ED%95%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR297_kangkiwi.md)
 - ['이대로 눈을 안 떴으면 좋겠대요'를 챗봇이 아이가 깨지 않는 응급으로 알아들어 109 안내가 빠짐](troubleshooting/chatbot/2026-12-25_%EA%B9%A8%EC%96%B4%EB%82%98%EC%A7%80_%EC%95%8A%EA%B8%B0%EB%A5%BC_%EB%B0%94%EB%9D%BC%EB%8A%94_%EB%A7%90%EC%97%90_109_%EC%95%88%EB%82%B4%EA%B0%80_%EB%B9%A0%EC%A7%90_PR296_kangkiwi.md)
+- ["옮아요?"라고 물으면 전염·손 씻기 문단을 찾지 못함](troubleshooting/chatbot/2026-12-26_%EC%98%AE%EC%95%84%EC%9A%94_%EB%9D%BC%EA%B3%A0_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EC%A0%84%EC%97%BC_%EC%86%90%EC%94%BB%EA%B8%B0_%EB%AC%B8%EB%8B%A8%EC%9D%84_%EC%B0%BE%EC%A7%80_%EB%AA%BB%ED%95%A8_PR303_kangkiwi.md)
 
 ## 7. 화면·데이터 흐름
 
@@ -623,6 +624,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [형이 우리 아이 약을 먹은 이야기에 챗봇이 이 아이 처방 기준으로 답함](troubleshooting/code-review/2026-12-25_%ED%98%95%EC%9D%B4_%EB%A8%B9%EC%9D%80_%EC%95%BD%EC%9D%84_%EC%9D%B4_%EC%95%84%EC%9D%B4_%EA%B8%B0%EC%A4%80%EC%9C%BC%EB%A1%9C_%EB%8B%B5%ED%95%A8_PR297_kangkiwi.md)
 - [안약 이야기가 앞에 있으면 챗봇의 위기 안내가 약해짐](troubleshooting/code-review/2026-12-25_%EC%95%88%EC%95%BD_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%95%9E%EC%97%90_%EC%9E%88%EC%9C%BC%EB%A9%B4_%EC%9C%84%EA%B8%B0_%EC%95%88%EB%82%B4%EA%B0%80_%EC%95%BD%ED%95%B4%EC%A7%90_PR296_kangkiwi.md)
 - [단위를 한쪽에만 적은 복합제의 함량을 앞 숫자만 비교함](troubleshooting/code-review/2026-12-25_%EB%B3%B5%ED%95%A9%EC%A0%9C_%ED%95%A8%EB%9F%89%EC%9D%84_%EC%95%9E_%EC%88%AB%EC%9E%90%EB%A7%8C_%EB%B9%84%EA%B5%90%ED%95%A8_PR295_kangkiwi.md)
+- [전염 문단 고르기에서 맞는 인용이 빠지고 약을 옮기는 말도 걸림](troubleshooting/code-review/2026-12-26_%EC%A0%84%EC%97%BC_%EB%AC%B8%EB%8B%A8_%EA%B3%A0%EB%A5%B4%EA%B8%B0%EC%97%90%EC%84%9C_%EB%A7%9E%EB%8A%94_%EC%9D%B8%EC%9A%A9%EC%9D%B4_%EB%B9%A0%EC%A7%80%EA%B3%A0_%EC%95%BD%EC%9D%84_%EC%98%AE%EA%B8%B0%EB%8A%94_%EB%A7%90%EB%8F%84_%EA%B1%B8%EB%A6%BC_PR303_kangkiwi.md)
 - [나이 확인 안내가 먹이는 법을 먼저 말한 답과 약 이름 없는 질문에서 빠짐](troubleshooting/code-review/2026-12-26_%EB%82%98%EC%9D%B4_%ED%99%95%EC%9D%B8_%EC%95%88%EB%82%B4%EA%B0%80_%EB%A8%B9%EC%9D%B4%EB%8A%94_%EB%B2%95%EC%9D%84_%EB%A8%BC%EC%A0%80_%EB%A7%90%ED%95%9C_%EB%8B%B5%EA%B3%BC_%EC%9D%B4%EB%A6%84_%EC%97%86%EB%8A%94_%EC%A7%88%EB%AC%B8%EC%97%90%EC%84%9C_%EB%B9%A0%EC%A7%90_PR302_kangkiwi.md)
 - [동생의 천식과 '천식을 앓은 적 없어요'를 아이의 천식으로 읽음](troubleshooting/code-review/2026-12-26_%EB%8F%99%EC%83%9D%EC%9D%98_%EC%B2%9C%EC%8B%9D%EA%B3%BC_%EC%95%93%EC%9D%80_%EC%A0%81_%EC%97%86%EB%8B%A4%EB%8A%94_%EB%A7%90%EC%9D%84_%EC%95%84%EC%9D%B4%EC%9D%98_%EC%B2%9C%EC%8B%9D%EC%9C%BC%EB%A1%9C_%EC%9D%BD%EC%9D%8C_PR306_thgPwls98.md)
 

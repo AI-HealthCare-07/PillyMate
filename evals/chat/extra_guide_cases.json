@@ -118,5 +118,72 @@
    "symptom_notes": "물집이 나고 밤에 컹컹 기침"
   },
   "medications": []
+ },
+ {
+  "id": "inf02",
+  "tags": [
+   "bronchiolitis",
+   "영아",
+   "생후2개월",
+   "챗봇평가전용"
+  ],
+  "child": {
+   "birth_date": "2026-09-21",
+   "allergies": ""
+  },
+  "prescription": {
+   "prescription_id": 904,
+   "prescription_date": "2026-12-13",
+   "diagnosis_extracted": "J219",
+   "diagnosis_user_input": "급성 세기관지염",
+   "symptom_notes": null
+  },
+  "medications": [
+   {
+    "medication_id": 97240,
+    "name": "이테란과립(아세틸시스테인)",
+    "dosage_form": "산제",
+    "route": "내복",
+    "dose_per_time": 0.5,
+    "unit": "포",
+    "daily_count": 3,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "식후 30분",
+    "insurance_code": "628901141",
+    "item_seq": "201805119"
+   },
+   {
+    "medication_id": 97241,
+    "name": "키즈날린패취0.5밀리그램(툴로부테롤)",
+    "dosage_form": "기타",
+    "route": "외용",
+    "dose_per_time": 1.0,
+    "unit": null,
+    "daily_count": 1,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "1일 1회 등·가슴에 붙이고 매일 교체",
+    "insurance_code": "658602660",
+    "item_seq": "201306392"
+   },
+   {
+    "medication_id": 97242,
+    "name": "씨펜액(레보세티리진염산염)",
+    "dosage_form": "시럽",
+    "route": "내복",
+    "dose_per_time": 1.0,
+    "unit": "mL",
+    "daily_count": 2,
+    "total_days": 5,
+    "as_needed": false,
+    "max_daily_count": null,
+    "usage": "아침·저녁",
+    "insurance_code": "663602857",
+    "item_seq": "200806751"
+   }
+  ]
  }
 ]

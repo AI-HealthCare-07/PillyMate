@@ -53,11 +53,14 @@ def test_run_with_fake_embedding_produces_all_methods(monkeypatch):
         "하이브리드 (BM25 + Kiwi) + e5-small",
     ]
     bigram = out["methods"][0]["scores"]["dev"]
-    assert (bigram["hit1"], bigram["hit3"], bigram["mrr3"]) == (
-        13,
-        17,
-        0.58,
-    )  # 처음 질문 37개, 지금 서비스 숫자 그대로 (#181: j09가 정답 없는 질문이 되어 정답 있는 질문 25개)
+    assert (
+        (bigram["hit1"], bigram["hit3"], bigram["mrr3"])
+        == (
+            14,
+            18,
+            0.62,
+        )
+    )  # 처음 질문 37개, 지금 서비스 숫자 그대로 (#181: j09가 정답 없는 질문이 되어 정답 있는 질문 25개, #303: '옮기려면' 질문에서 전염 문단을 찾음)
     assert out["cases"] == {"dev": 37, "holdout": 24}
     vec = out["methods"][2]
     # 기준값은 처음 질문(dev)으로만 고르고, 그 값을 holdout에 그대로 쓴다
