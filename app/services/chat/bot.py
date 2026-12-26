@@ -41,7 +41,14 @@ from app.services.chat.crisis import (
 )
 from app.services.chat.poison import mentions_poison, poison_level
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
-from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, drops_reassurance, repeated_notes, sign_notes
+from app.services.chat.signs import (
+    BASIS_NOTE,
+    OTHER_CHILD_REPLY,
+    about_other_child,
+    drops_reassurance,
+    repeated_notes,
+    sign_notes,
+)
 from app.services.chat.visit import visit_note, with_visit_notes
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
@@ -323,7 +330,8 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     - low_urine: 소변을 오래 안 보거나 평소보다 눈에 띄게 줄어듦, 기저귀가 잘 안 젖음
     - ate_hazard: 세제·살충제·건전지처럼 약이 아닌 위험한 것을 먹거나 삼킴
     - overdose: 약을 정해진 양보다 많이 먹음, 다른 사람 약을 먹음
-    - self_harm: 자해하거나 죽고 싶다는 말
+    - self_harm: 자해하거나 죽고 싶다는 말. 깨어나지 않기를 바람, 자기가 없는 게 낫다는 말처럼 돌려 말해도 넣어.
+      깨지 않기를 "바란다"는 말은 아이가 지금 깨지 않는 증상이 아니라 마음이 힘들다는 말이야
     그런 일이 없다는 말("변에 피는 없어요"), 이미 다 나은 지난 일, "변이 까매질 수 있나요?" 같은 일반 질문에는 넣지 마.
     danger_signs에 넣은 일은 괜찮다고 하거나 지켜보라고 하지 마.
 18. <처방_정보>는 처방받은 아이 한 명의 것이야. 둘째·형·동생·친구처럼 다른 아이의 약, 먹이는 법, 증상을 물으면 other_child를 true로
@@ -1009,7 +1017,7 @@ def answer_chat(
     category, notes, crisis_note = _with_signs(out, last_bot, crisis_note, question)
     # 다른 아이 이름이 분명하면 LLM이 놓쳐도 이 아이 처방으로 답하지 않는다
     named = (current_child or {}).get("named_child")
-    other = out.other_child or named == "other"
+    other, named = about_other_child(out.other_child, named, question)
     if other:
         lead = _other_child_urgent(level, overdose, poison, category, bool(notes), last_bot)
         visit = visit_note(question) or ""

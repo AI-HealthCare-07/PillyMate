@@ -249,6 +249,26 @@ def test_uncertain_bag_is_not_compared_on_as_needed(bag_as_needed, uncertain, cu
     assert "dose_per_time" in mismatches  # 숫자가 다른 칸은 그대로 알린다
 
 
+@pytest.mark.parametrize(
+    ("rx_name", "bag_name", "kind"),
+    [
+        ("오구멘틴듀오시럽228", "오구멘틴듀오시럽228.5mg/5ml", MatchKind.CHECK),  # 소수점 아래와 단위가 빠짐
+        ("오구멘틴듀오시럽228", "오구멘틴듀오시럽228mg/5ml", MatchKind.SAME),
+        ("타이레놀정500", "타이레놀정160mg", None),  # 단위가 없어도 숫자가 다르면 다른 약
+        ("타세놀8시간이알서방정650mg", "타세놀8시간이알서방정325mg", None),  # 상표 속 '8'은 함량이 아니다
+        ("글루코반스정500/2.5mg", "글루코반스정500/5mg", None),  # 복합제는 뒤 숫자까지 본다
+        ("글루코반스정500/2.5", "글루코반스정500/5mg", None),  # 한쪽에 단위가 없어도 뒤 숫자까지 본다 (#295 리뷰)
+        ("글루코반스정500/2.5", "글루코반스정500/2.5mg", MatchKind.SAME),
+        ("글루코반스정500/2.5mg", "글루코반스정500mg/2.5mg", MatchKind.SAME),  # 단위를 앞 숫자에도 붙인 표기
+        ("시험정1,000/5mg", "시험정2,000/5mg", None),  # 천 단위 쉼표
+        ("오구멘틴듀오시럽228mg/5ml", "오구멘틴듀오시럽228mg", MatchKind.SAME),  # 농도는 복합제가 아니다
+    ],
+)
+def test_strength_is_compared_like_name_check(rx_name: str, bag_name: str, kind: MatchKind | None):
+    assert match_kind(rx_name, bag_name) == kind
+    assert match_kind(bag_name, rx_name) == kind
+
+
 def test_regular_medicine_does_not_take_max_daily_count_from_bag():
     """정기약에는 하루 최대 횟수를 채우지 않는다 (확정할 때 null로 덮여 '채웠다'는 안내만 남는다)."""
     regular = Medication(name="코푸시럽", as_needed=False, daily_count=3, max_daily_count=None, ocr_value_snapshot={})
