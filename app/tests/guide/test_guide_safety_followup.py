@@ -42,7 +42,7 @@ def _card(cautions=(), how=(), side_effects=(), mid=1):
         ("기저질환: 신장 질환 없음", []),
         ("기저질환: 신장 이식 후", ["신장 이식 병력"]),
         ("기저질환: 심장잡음 없음", []),
-        ("기저질환: 심장잡음", []),
+        ("기저질환: 심장잡음", ["심장잡음"]),
         ("기저질환: 심장질환 병력", ["심장 질환"]),
         ("기저질환: 가족의 질환 병력", []),
         ("기저질환: 가족력 간 질환", []),
@@ -66,12 +66,47 @@ _KIDNEY_ITEM = {"text": "중증의 신장애 환자에는 신중히 투여할 �
 _LIVER_ITEM = {"text": "중증의 간장애 환자에는 투여하지 말 것", "kind": "금기", "source": "허가 원문 9"}
 
 
+# 화면의 특이사항 칸에 머리말 없이 적은 글도 질환으로 읽는다 (남은 문제 117)
+@pytest.mark.parametrize(
+    ("memo", "want"),
+    [
+        ("천식이 있어요", ["천식"]),
+        ("심장 수술 받았어요", ["심장 수술 병력"]),
+        ("심장잡음 있대요", ["심장잡음"]),
+        ("천식이 있고 열은 없어요", ["천식"]),
+        ("천식인데 기침은 없어요", ["천식"]),
+        ("천식이 아닌지 걱정돼요", ["천식"]),
+        ("기저질환: 천식, 심장잡음 없음. 신부전 있어요", ["천식", "신장 질환"]),
+        ("천식은 없어요", []),
+        ("천식 검사했는데 아니래요", []),
+        ("천식 진단은 안 받았어요", []),
+        ("아빠가 천식이 있어요", []),
+        ("신장 120cm 체중 20kg", []),
+        ("위경련이 있었어요", []),
+        ("간식을 안 먹어요", []),
+        ("어제부터 39도 열이 나요", []),
+        (None, []),
+    ],
+)
+def test_disease_words_are_read_from_plain_notes(memo, want):
+    assert acl.diseases({"symptom_notes": memo}) == want
+
+
 def _followup(memo, items, monkeypatch, cautions=()):
     monkeypatch.setattr(acl, "label_items", lambda m: items)
     guide = {"medications": [_card(cautions, mid=41)]}
     return acl.apply_label_followups(guide, {41}, [], [{"medication_id": 41}], {"symptom_notes": memo})["medications"][
         0
     ]
+
+
+def test_heart_surgery_is_checked_without_calling_it_heart_disease(monkeypatch):
+    item = {"text": "심장 질환 환자에는 신중히 투여할 것", "kind": "주의", "source": "허가 원문 9"}
+    card = _followup("심장 수술 받았어요", [item], monkeypatch)
+    assert (
+        "아이의 심장 수술 병력이 이 경우에 해당하는지 먹이기 전에 의사나 약사에게 확인해 주세요." in card["cautions"][0]
+    )
+    assert card["pharmacist_check"]["needed"] is True
 
 
 def test_kidney_transplant_history_is_checked_without_calling_it_kidney_disease(monkeypatch):
@@ -178,11 +213,11 @@ def test_empty_how_to_give_without_prescription_numbers_invents_no_numbers():
         (
             "QTc와 같은 심장전도 간격 연장을 보이는 환자, 전해질 불균형(저칼륨혈증, 고칼륨혈증, 저마그네슘혈증)을 보이는 환자, "
             "심부전과 같은 심장 기저질환 환자(4. 일반적 주의항 참조)",
-            "QTc와 같은 심장전도 간격 연장을 보이거나 전해질 불균형을 보이거나 심부전과 같은 심장 기저질환이 있는 경우",
+            "QTc와 같은 심장전도 간격 연장을 보이거나 전해질 불균형(저칼륨혈증, 고칼륨혈증, 저마그네슘혈증)을 보이거나 심부전과 같은 심장 기저질환이 있는 경우",
         ),
         (
             "MAO억제제(항우울제, 정신병치료제, 감정조절제, 항파킨슨제 등)를 복용하고 있거나 복용을 중단한 후 2주 이내의 환자",
-            "MAO억제제를 복용하고 있거나 복용을 중단한 후 2주 이내인 경우",
+            "MAO억제제(항우울제, 정신병치료제, 감정조절제, 항파킨슨제 등)를 복용하고 있거나 복용을 중단한 후 2주 이내인 경우",
         ),
         ("디설피람을 투여한지 2주 이내의 환자", "디설피람을 투여한지 2주 이내인 경우"),
         ("혼수상태의 환자", "혼수상태인 경우"),

@@ -403,13 +403,16 @@ def test_registered_allergy_taboo_without_rule_sentence_is_kept(permit_texts, ag
 
 @pytest.mark.parametrize("age", [1, 3, 5, 8, 15])
 def test_registered_allergy_taboo_not_quoted_by_rule_is_kept(permit_texts, age):
-    # 규칙 문장은 아스피린만 말한다: 함께 등록한 설폰아미드 금기는 목록에 남고, 아스피린 항목은 목록에 다시 넣지 않는다
+    # 걸린 알레르기는 모두 규칙 문장이 말하고(남은 문제 90), 같은 금기를 목록에 다시 넣지 않는다
     guide = _allergy_guide("셀렉카정200밀리그램", "648103540", "TABLET", age, "아스피린, 설폰아미드")
     cautions = guide["medications"][0]["cautions"]
-    assert sum("등록한 아스피린 알레르기" in c for c in cautions) == 1
+    text = " ".join(cautions)
+    assert text.count("등록한 아스피린 알레르기") == 1
+    assert "설폰아미드" in text
     lists = [c for c in cautions if c.startswith("다음 경우")]
-    assert any("설폰아미드" in c for c in lists)
     assert not any("아스피린" in c for c in lists)
+    reason = guide["medications"][0]["pharmacist_check"]["reason"]
+    assert "아스피린" in reason and "설폰아미드" in reason
 
 
 def test_registered_allergy_taboo_kept_for_ultramet(permit_texts):

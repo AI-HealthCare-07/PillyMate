@@ -402,17 +402,21 @@ def test_generate_guide_turns_on_pharmacist_check_from_permit_info(monkeypatch: 
 def test_same_ingredient_allergy_is_not_hidden_by_excipient_rule() -> None:
     """리뷰 1번: ['이부프로펜', '과당불내성'] + 어린이부루펜시럽 → 약 성분 알레르기 경고가 첨가제 불내성 경고에 가려지면 안 된다.
 
-    어린이부루펜시럽 198601920: 주성분 이부프로펜, 첨가제 D-소르비톨액. 먼저 맞은 규칙 하나만 보이므로
-    같은 성분(SAME_INGREDIENT_RULE)을 허가정보(첨가제) 규칙보다 먼저 본다.
+    어린이부루펜시럽 198601920: 주성분 이부프로펜, 첨가제 D-소르비톨액. 걸린 이유는 모두 보이고(남은 문제 90)
+    같은 성분(SAME_INGREDIENT_RULE)이 첨가제 규칙보다 앞에 온다.
     """
     meds = [med(KIDS_BRUFEN, ingredient="ibuprofen")]
     same_ingredient = "이부프로펜 알레르기: 같은 성분이 들어 있는 약이에요"
+    fructose = "과당불내성: 첨가제에 D-소르비톨액이 있어요"
     for allergies in (["이부프로펜", "과당불내성"], ["과당불내성", "이부프로펜"], ["이부프로펜"]):
-        assert generator.allergy_flags(allergies, meds) == {MID[KIDS_BRUFEN]: same_ingredient}
+        both = len(allergies) == 2
+        want = f"{same_ingredient}; {fructose}" if both else same_ingredient
+        assert generator.allergy_flags(allergies, meds) == {MID[KIDS_BRUFEN]: want}
         assert generator.allergy_cautions(allergies, meds)[MID[KIDS_BRUFEN]].startswith(
             "이부프로펜 알레르기가 있다고 입력한 성분이 들어 있는 약이에요."
         )
-        assert generator.allergy_hit_words(allergies, meds) == ["이부프로펜"]
+        words = generator.allergy_hit_words(allergies, meds)
+        assert set(words) == ({"이부프로펜", "과당불내성"} if both else {"이부프로펜"})
     # 과당불내성만 있으면 첨가제 규칙이 그대로 걸린다 (이유는 30자 안팎)
     assert generator.allergy_flags(["과당불내성"], meds) == {
         MID[KIDS_BRUFEN]: "과당불내성: 첨가제에 D-소르비톨액이 있어요"

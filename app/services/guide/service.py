@@ -37,6 +37,7 @@ from app.services.guide.combination_notice import REASON_DUR as COMBINATION_DUR_
 from app.services.guide.combination_notice import REASON_DUR_CONDITION as COMBINATION_DUR_CONDITION_REASON
 from app.services.guide.combination_notice import apply_prescribed_combinations, emergency_exceptions
 from app.services.guide.disease_lookalike_words import drop_other_disease_words
+from app.services.guide.drug_name_normalize import bracket_text
 from app.services.guide.drug_reference import build_references_with_report, route_of_form, site_of
 from app.services.guide.final_guards import apply_final_guards
 from app.services.guide.generator import (
@@ -169,11 +170,7 @@ def normalize_medication(m: dict[str, Any]) -> dict[str, Any]:
     if out["dosage_form"] in (None, "기타"):  # '에펙신이용액' → 점이액
         out["dosage_form"] = FORM_FROM_NAME.get(form_word(m.get("name")) or "", out["dosage_form"])
     if not out.get("ingredient"):
-        # 복합제는 허가 성분으로 (이름 낱말로 고르면 '챔프코프액'이 아세트아미노펜이 된다).
-        # 아니면 보호자가 고른 제품의 성분(picked_ingredient)을 가장 먼저 보고, 처방전 원래 이름, 화면용 이름 순서
-        out["ingredient"] = permit_combination_ingredient(m) or ingredient_of(
-            m.get("picked_ingredient"), m.get("name_on_prescription"), m.get("name")
-        )
+        out["ingredient"] = medication_ingredient(m)
     # 카드 보관 우선순위: 약봉투 약국 보관(storage) → 용법에 인쇄된 보관 → LLM(문서) 값. generator.assemble이 storage를 먼저 쓴다.
     printed = storage_printed_in_usage(m.get("usage"))
     out["storage_from_usage"] = bool(printed and not out.get("storage"))
@@ -232,6 +229,37 @@ def permit_combination_ingredient(m: dict[str, Any]) -> str | None:
     if not is_same_product_lookup(m, how) or not ingredients or len(ingredients) < 2:
         return None
     return combination_ingredient_key(ingredients)
+
+
+def _single_permit_ingredient(m: dict[str, Any]) -> str | None:
+    """같은 제품(또는 이름 괄호 속 성분)으로 찾은 허가 성분이 하나면 그 이름, 아니면 None."""
+    ingredients, _, how = default_permit_index().lookup(m)
+    if not ingredients or len(ingredients) != 1 or not (is_same_product_lookup(m, how) or how == "bracket"):
+        return None
+    return next(iter(ingredients))
+
+
+def medication_ingredient(m: dict[str, Any]) -> str | None:
+    """처방 약 1개의 성분 key. 상표 낱말은 성분을 확인할 다른 길이 없을 때만 쓴다.
+
+    1) 복합제는 허가 성분 (이름 낱말로 고르면 '챔프코프액'이 아세트아미노펜이 된다)
+    2) 보호자가 고른 제품의 성분(picked_ingredient)
+    3) 이름 괄호 속 성분: '챔프알러논액(세티리진염산염)' → 세티리진. '챔프'만 보면 아세트아미노펜이 된다.
+       이름이 복합제인데 괄호에 그중 하나만 적혔으면('오구멘틴(아목시실린)') 복합제 key를 둔다
+    4) 같은 제품의 허가 성분: 괄호가 없는 '비오플록점안액' → 오플록사신. 성분 표에 없는 성분이면 None으로 두어
+       약 정보 문서로 채운다. 상표 낱말 '비오플'로 다른 성분(정장제)을 붙이지 않는다
+    5) 이름에 든 낱말 (성분 이름·상표)
+    """
+    if key := permit_combination_ingredient(m) or ingredient_of(m.get("picked_ingredient")):
+        return key
+    names = (m.get("name_on_prescription"), m.get("name"))
+    by_name = ingredient_of(*names)
+    if in_bracket := ingredient_of(*(bracket_text(n or "") for n in names)):
+        part_only = by_name and set(in_bracket.split("/")) < set(by_name.split("/"))
+        return by_name if part_only else in_bracket
+    if permit := _single_permit_ingredient(m):
+        return ENGLISH_KEY_BY_PERMIT_INGREDIENT.get(permit) or ingredient_of(permit)
+    return by_name
 
 
 # drug_reference.summarize가 쓰는 '성분: {ingredient}' 다음 칸 머리말 (또는 글 끝)
