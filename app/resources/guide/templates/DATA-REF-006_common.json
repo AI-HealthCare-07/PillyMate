@@ -113,7 +113,7 @@
       "max_months": 11,
       "text": "생후 12개월이 되기 전에는 꿀을 먹이지 마세요. 꿀에는 끓여도 없어지지 않는 보툴리눔균이 있어 보툴리누스 중독증을 일으킬 수 있어요.",
       "source": "KDCA_INFANT_FOOD",
-      "needs_review": true,
+      "needs_review": false,
       "source_check": "verified"
     },
     {
@@ -122,7 +122,7 @@
       "max_months": 11,
       "text": "생후 1년이 안 된 아기는 엎어 재우거나 옆으로 눕혀 재우지 말고 똑바로 눕혀 재우세요. 잠자리에는 베개·쿠션·인형을 두지 마세요.",
       "source": "KDCA_SIDS",
-      "needs_review": true,
+      "needs_review": false,
       "source_check": "verified"
     }
   ],
@@ -131,14 +131,14 @@
       "id": "care.night_weekend",
       "text": "밤이나 주말·공휴일에 진료가 필요하면 달빛어린이병원에 갈 수 있어요. 문을 연 곳은 응급의료포털(E-Gen)에서 찾고, 어디로 가야 할지 판단이 어려우면 119에 전화해 상담받으세요.",
       "source": "KDCA_FEVER",
-      "needs_review": true,
+      "needs_review": false,
       "source_check": "verified"
     },
     {
       "id": "care.moonlight_about",
       "text": "달빛어린이병원은 밤(18~24시)과 주말·공휴일에 아이를 진료하는 의료기관이에요. 응급실보다 기다리는 시간이 짧고, 비교적 가벼운 증상의 아이를 진료하기에 알맞아요.",
       "source": "KDCA_FEVER",
-      "needs_review": true,
+      "needs_review": false,
       "source_check": "verified",
       "link": {
         "label": "응급의료포털(E-Gen)에서 문을 연 곳 찾기",
