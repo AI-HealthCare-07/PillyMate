@@ -424,22 +424,27 @@ def tokenize(text: str, tokenizer: str | None = None) -> list[str]:
 
 # 보호자는 '옮아요?'라고 묻고 원문은 '전염·감염·손씻기'라고 적는다. 글자가 겹치지 않아 병을 소개하는 요약문만 나왔다
 _ASKS_CONTAGION = re.compile(r"옮(?:아|나|는|을|긴|기|길|겨|았)(?!\s*(?:적|담))")
+# 약을 다른 병에 옮기거나 병원을 옮기는 말은 전염 이야기가 아니다
+_MOVES_THING = re.compile(r"(?:병원|약국|약|통|그릇|젖병|병에)(?:을|를|에|으로|로)?\s*옮")
 CONTAGION_WORDS = "전염 감염 손씻기"
 
 
 def with_source_words(query: str) -> str:
     """글자로 찾을 때만, 질문의 말에 원문이 쓰는 말을 더한다."""
-    return f"{query} {CONTAGION_WORDS}" if _ASKS_CONTAGION.search(query) else query
+    asks = _ASKS_CONTAGION.search(query) and not _MOVES_THING.search(query)
+    return f"{query} {CONTAGION_WORDS}" if asks else query
 
 
 _NORO_ONLY = "노로바이러스에 감염된 경우"
 
 
-def without_unconfirmed_cause(passages: list[Passage], *said: str | None) -> list[Passage]:
-    """노로바이러스일 때만 맞는 문단은 병명이나 질문에 노로바이러스가 있을 때만 쓴다.
+def without_unconfirmed_cause(
+    passages: list[Passage], *said: str | None, codes: list[str] | None = None
+) -> list[Passage]:
+    """노로바이러스일 때만 맞는 문단은 병명·질문에 노로바이러스가 있거나 처방 코드가 A08.1일 때만 쓴다.
 
     원인을 모르는 장염인데 LLM이 조건을 빼고 '증상이 없어진 뒤에도 2일까지 전염력이 남아요'라고 답했다."""
-    if any("노로" in (x or "") for x in said):
+    if any("노로" in (x or "") for x in said) or any(c.replace(".", "").startswith("A081") for c in codes or []):
         return passages
     return [p for p in passages if _NORO_ONLY not in p.text]
 
@@ -629,7 +634,12 @@ _CANNOT_ANSWER = re.compile(
 
 def _about_question(question: str, passage: Passage) -> bool:
     """문단 글에 질문에서 물어본 말이 있는지. 병 이름(문서 제목)과 흔한 말은 빼고 본다."""
-    asked = set(_grams(_STOP.sub(" ", question))) - _COMMON_GRAMS - set(_grams(passage.title)) - _QUESTION_GRAMS
+    asked = (
+        set(_grams(_STOP.sub(" ", with_source_words(question))))
+        - _COMMON_GRAMS
+        - set(_grams(passage.title))
+        - _QUESTION_GRAMS
+    )
     return bool(asked & set(_grams(passage.text)))
 
 

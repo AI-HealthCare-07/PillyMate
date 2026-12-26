@@ -31,6 +31,12 @@ NOSE = Passage("K1101-16", "kdca", "비부비동염", "치료", "생리식염수
         ),
         ("코 세척은 어떻게 해요?", "코 세척은 처방 내용에 없어서 약사에게 확인해 주세요.", NOSE, True),
         ("이거 노로바이러스예요?", "무슨 병인지는 제가 판단해 드릴 수 없어요. 묻은 곳은 닦아 주세요.", NORO, True),
+        (
+            "장염은 다른 아이한테 옮아요?",
+            "처방 내용에는 없지만 장염은 다른 아이에게 옮을 수 있어요. 비누로 30초 이상 손을 씻어 주세요.",
+            WASH,
+            True,
+        ),
         ("손은 얼마나 씻겨요?", "비누로 30초 이상 씻겨 주세요.", WASH, True),
     ],
 )
@@ -39,13 +45,28 @@ def test_quote_must_answer_the_question(question, answer, passage, kept):
 
 
 @pytest.mark.parametrize(
-    "question", ["장염은 다른 아이한테 옮아요?", "동생한테 감기 안 옮기려면 어떻게 해요?", "결막염 가족한테도 옮나요"]
+    "question",
+    [
+        "장염은 다른 아이한테 옮아요?",
+        "동생한테 감기 안 옮기려면 어떻게 해요?",
+        "결막염 가족한테도 옮나요",
+        "눈병 옮아요?",
+    ],
 )
 def test_contagion_question_uses_source_words(question):
     assert "전염" in with_source_words(question)
 
 
-@pytest.mark.parametrize("question", ["약통에 옮겨 담아도 돼요?", "코 세척은 어떻게 해요?"])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "약통에 옮겨 담아도 돼요?",
+        "코 세척은 어떻게 해요?",
+        "약을 작은 병에 옮겨도 돼요?",
+        "젖병에 옮겨 먹여도 돼요?",
+        "병원을 옮기면 약도 바뀌어요?",
+    ],
+)
 def test_other_question_is_unchanged(question):
     assert with_source_words(question) == question
 
@@ -88,3 +109,11 @@ def test_answer_does_not_get_norovirus_rule():
     )
     assert "노로바이러스에 감염된 경우" not in seen[0]
     assert "손씻기" in out["reply"]
+
+
+@pytest.mark.parametrize(("codes", "shown"), [(["A08.1"], True), (["A081"], True), (["A09"], False), ([], False)])
+def test_norovirus_code_allows_the_passage(codes, shown):
+    """쉬운 병명 '장염'으로 저장됐어도 처방 코드가 노로바이러스(A08.1)면 문단을 쓴다 (#303 리뷰)."""
+    passages = collect_passages(["A09"], 40, "장염", [])
+    ids = [p.id for p in without_unconfirmed_cause(passages, "장염", "언제까지 옮아요?", codes=codes)]
+    assert ("K6756-3" in ids) is shown

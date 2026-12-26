@@ -1003,7 +1003,8 @@ def answer_chat(
     ended_note = _ended_note_for(context, history, urgent=level == "maybe" or overdose or poison or crisis)
     # RAG: 지금 질문(+바로 앞 보호자 말)과 비슷한 문단을 찾아 마지막 질문 메시지 앞에 붙인다 (질문마다 달라 캐시하지 않는 쪽)
     # 찾는 방법은 CHAT_RAG_MODE (bm25 / vector / hybrid, rag.retrieve)
-    usable = without_unconfirmed_cause(passages or [], context.get("diagnosis"), question, *recent_user)
+    codes = prescription.get("diagnosis_codes")  # 보호자가 확인한 처방 코드. LLM에는 넘기지 않는다
+    usable = without_unconfirmed_cause(passages or [], context.get("diagnosis"), question, *recent_user, codes=codes)
     shown = retrieve(" ".join([*recent_user[-1:], question]), usable)
     messages = build_messages(history, question)
     if shown:
