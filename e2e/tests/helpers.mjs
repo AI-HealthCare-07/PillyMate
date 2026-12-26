@@ -69,7 +69,8 @@ export async function openHome(page, s, account = s.owner) {
 
 export async function switchChild(page, name) {
   await page.getByRole('button', { name: /아이 바꾸기, 지금은/ }).click();
-  await page.getByRole('dialog', { name: '아이 선택과 메뉴' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  // 넓은 화면은 상단 바의 메뉴, 좁은 화면은 아래에서 올라오는 창이에요.
+  await page.getByRole('dialog', { name: /아이 선택과 메뉴|누구의 약을 볼까요/ }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
   await expect(page.getByRole('button', { name: `아이 바꾸기, 지금은 ${name}` })).toBeVisible();
 }
 
