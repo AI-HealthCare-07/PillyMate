@@ -41,7 +41,14 @@ from app.services.chat.crisis import (
 )
 from app.services.chat.poison import mentions_poison, poison_level
 from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
-from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, drops_reassurance, repeated_notes, sign_notes
+from app.services.chat.signs import (
+    BASIS_NOTE,
+    OTHER_CHILD_REPLY,
+    about_other_child,
+    drops_reassurance,
+    repeated_notes,
+    sign_notes,
+)
 from app.services.chat.visit import visit_note, with_visit_notes
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
@@ -1010,7 +1017,7 @@ def answer_chat(
     category, notes, crisis_note = _with_signs(out, last_bot, crisis_note, question)
     # 다른 아이 이름이 분명하면 LLM이 놓쳐도 이 아이 처방으로 답하지 않는다
     named = (current_child or {}).get("named_child")
-    other = out.other_child or named == "other"
+    other, named = about_other_child(out.other_child, named, question)
     if other:
         lead = _other_child_urgent(level, overdose, poison, category, bool(notes), last_bot)
         visit = visit_note(question) or ""
