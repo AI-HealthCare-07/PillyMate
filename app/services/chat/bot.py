@@ -30,6 +30,7 @@ from functools import reduce
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
+from app.services.chat.age_check import age_check_note
 from app.services.chat.crisis import (
     ATTEMPT_MEDICINE_NOTE,
     ATTEMPT_REPLY,
@@ -1044,8 +1045,12 @@ def answer_chat(
         return {"reply": reply, "category": "emergency", "needs_professional": True}
     # 질병관리청 원문 인용: LLM은 id만 고르고, 서버가 원문을 그대로 붙인다 (공공누리 제4유형 변경 금지)
     # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
+    # 아이 나이에 써도 되는지 확인이 필요한 약이면 먹이는 법보다 확인을 먼저 말한다. 급한 답에는 응급 안내가 먼저다
+    urgent = level == "maybe" or bool(notes)
+    age_note = age_check_note(context, question, reply, category, last_bot, urgent=urgent)
     reply, sources = _with_quotes(out, reply, notes, question, shown)
     reply = _with_line(reply, SAFETY_NOTES.get(category))
+    reply = f"{age_note}\n\n{reply}".lstrip()
     if ended_note and not signs and category not in NO_COURSE_NOTE:
         reply = f"{ended_note}\n\n{reply}"
     if category == "emergency" or level == "maybe" or poison:
