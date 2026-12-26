@@ -150,7 +150,7 @@ _OWN_MEDICINE = re.compile(r"\s*(?:의\s*)?(?:처방\s*)?(?:약|시럽|해열제
 _ALREADY_USED = re.compile(
     r"먹였|먹었|먹(?:여|어)\s*(?:버|봤|줬)|먹(?:이)?고\s*있|먹(?:이)?는데|먹[은인]\s*(?:것|거|건|게|지|적)"
     r"|마셨|삼켰|줬|주었|발랐|썼|넣었|뿌렸|나눴"
-    r"|(?:주|먹이|먹|바르|쓰)려|줄까|줄게|줄\s*건데|주면|먹일까"  # "우리 아이 해열제를 주려고요. 몇 mL예요?"는 누구에게 주려는지 모른다
+    r"|(?:주|먹이|먹|바르|쓰)려|줄까|줄게|줄\s*건데|먹일까|(?:또|더)\s*주면|(?:걔|얘|쟤|그\s*애|그\s*아이)(?:한테|에게|도)"  # "우리 아이 해열제를 주려고요. 몇 mL예요?"는 누구에게 주려는지 모른다
 )
 # "언제 주면 돼요?"처럼 먹이는 방법을 묻는 말은 이미 준 이야기도, 누구에게 줄지 모르는 말도 아니다 (#297 리뷰)
 _HOW_TO_GIVE = re.compile(r"(?:언제|몇|며칠|얼마|어떻게)[^.?!\n]{0,12}?주면\s*(?:돼|되|될|좋)")
@@ -165,6 +165,12 @@ _ONLY_BACKGROUND = re.compile(
 )
 
 
+def _given_or_unclear(after: str) -> bool:
+    """우리 아이 약을 이미 먹였거나 누구에게 줄지 모르는 말인지. '몇 번 줬는데 또 주면 돼요?'의 '줬'까지 지우지 않게,
+    먹이는 방법을 묻는 말은 '주면'을 찾을 때만 뺀다 (#297 리뷰)."""
+    return bool(_ALREADY_USED.search(after)) or "주면" in _HOW_TO_GIVE.sub(" ", after)
+
+
 def asks_own_medicine(text: str) -> bool:
     """ "형이 감기였는데 우리 아이 약은 언제 먹여요?"처럼 형제는 배경이고 우리 아이의 약을 물은 것이 분명한지.
 
@@ -175,7 +181,7 @@ def asks_own_medicine(text: str) -> bool:
     if not siblings or len(owns) != 1 or siblings[-1].end() > owns[0].start() or _SHARE.search(text):
         return False
     between = text[siblings[0].end() : owns[0].start()]
-    if not _ONLY_BACKGROUND.fullmatch(between) or _ALREADY_USED.search(_HOW_TO_GIVE.sub(" ", text[owns[0].end() :])):
+    if not _ONLY_BACKGROUND.fullmatch(between) or _given_or_unclear(text[owns[0].end() :]):
         return False
     return bool(_OWN_MEDICINE.match(text, owns[0].end()))
 
