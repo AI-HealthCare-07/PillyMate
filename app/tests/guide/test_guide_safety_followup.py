@@ -178,11 +178,11 @@ def test_empty_how_to_give_without_prescription_numbers_invents_no_numbers():
         (
             "QTc와 같은 심장전도 간격 연장을 보이는 환자, 전해질 불균형(저칼륨혈증, 고칼륨혈증, 저마그네슘혈증)을 보이는 환자, "
             "심부전과 같은 심장 기저질환 환자(4. 일반적 주의항 참조)",
-            "QTc와 같은 심장전도 간격 연장을 보이거나 전해질 불균형을 보이거나 심부전과 같은 심장 기저질환이 있는 경우",
+            "QTc와 같은 심장전도 간격 연장을 보이거나 전해질 불균형(저칼륨혈증, 고칼륨혈증, 저마그네슘혈증)을 보이거나 심부전과 같은 심장 기저질환이 있는 경우",
         ),
         (
             "MAO억제제(항우울제, 정신병치료제, 감정조절제, 항파킨슨제 등)를 복용하고 있거나 복용을 중단한 후 2주 이내의 환자",
-            "MAO억제제를 복용하고 있거나 복용을 중단한 후 2주 이내인 경우",
+            "MAO억제제(항우울제, 정신병치료제, 감정조절제, 항파킨슨제 등)를 복용하고 있거나 복용을 중단한 후 2주 이내인 경우",
         ),
         ("디설피람을 투여한지 2주 이내의 환자", "디설피람을 투여한지 2주 이내인 경우"),
         ("혼수상태의 환자", "혼수상태인 경우"),
@@ -214,6 +214,23 @@ def test_empty_how_to_give_without_prescription_numbers_invents_no_numbers():
 )
 def test_taboo_condition_grammar_keeps_original_condition(src, want):
     assert tn._condition(src, "시럽") == want
+
+
+@pytest.mark.parametrize(
+    ("item", "example"),
+    [
+        ("전해질 불균형 환자(저칼륨혈증, 고칼륨혈증)", "(저칼륨혈증, 고칼륨혈증)"),
+        ("전해질 불균형(예: 저칼륨혈증, 고칼륨혈증)이 있는 환자", "(예: 저칼륨혈증, 고칼륨혈증)"),
+        (
+            "MAO억제제(항우울제, 정신병치료제 등)를 투여 중인 환자",
+            "(항우울제, 정신병치료제 등)",
+        ),
+    ],
+)
+def test_taboo_example_parentheses_are_preserved_in_card(item, example):
+    result = tn.plan([], f"투여 금기: 1) {item}", 72, [], "정제", True)
+    assert result["items"][0]["class"] == "unknown"
+    assert example in result["sentence"]
 
 
 def test_taboo_sentence_for_domperidone_like_item_reads_naturally():
