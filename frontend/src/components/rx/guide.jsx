@@ -206,14 +206,19 @@ function medFacts(m, schedule, asNeededText, visitMeds) {
 // 바르는 약 제형 (가이드 dosage_form). 이 약은 1회 양 대신 '바르는 양'이라고 불러요.
 const SKIN_FORMS = new Set(['크림', '연고', '로션']);
 
-/** 약별 복용법 — 약마다 한 장씩 복용량과 용법, 설명과 주의사항을 보여요. 약이 여러 개면 카드를 넘겨 볼 수 있어요. */
-export function HowTo({ items, schedule = [], asNeeded, visitMeds }) {
-  const card = (m) => <HowToCard m={m} facts={medFacts(m, schedule, asNeeded, visitMeds)} />;
-  if (items.length <= 1) {
+/** 약별 복용법 — 약이 여러 개면 카드를 넘겨 봐요. 기록의 데스크톱 본문에서는 두 장씩 나란히 펼쳐요. */
+export function HowTo({ items, schedule = [], asNeeded, visitMeds, columns = false }) {
+  const card = (m, i = 0) => <HowToCard key={`${i}-${m.name}`} m={m} facts={medFacts(m, schedule, asNeeded, visitMeds)} />;
+  if (items.length <= 1 || columns) {
     return (
       <section className="flex flex-col gap-3">
         <H2>약별 복용법</H2>
         {items.length === 1 && card(items[0])}
+        {items.length > 1 && (
+          <div className="grid grid-cols-2 gap-3">
+            {items.map(card)}
+          </div>
+        )}
       </section>
     );
   }
@@ -387,8 +392,8 @@ export function splitDanger(items) {
   return { groups: groups.filter((g) => g.items.length), rest };
 }
 
-/** 위험 신호 — '바로 응급실'과 '진료 필요'를 두 카드로 나눠 위아래로 쌓아요. */
-export function DangerSignals({ items, careAccess = [], careLinks = [] }) {
+/** 위험 신호 — '바로 응급실'과 '진료 필요'를 나눠 보여요. 기록의 넓은 본문에선 두 묶음을 나란히 놓아요. */
+export function DangerSignals({ items, careAccess = [], careLinks = [], columns = false }) {
   const titleId = useId();
   const { groups, rest } = splitDanger(items);
   const DotList = ({ list, dot }) => (
@@ -408,7 +413,7 @@ export function DangerSignals({ items, careAccess = [], careLinks = [] }) {
         이럴 땐 바로 병원에 가세요
       </h2>
       {groups.length > 0 && (
-        <div className="flex flex-col gap-2.5">
+        <div className={columns && groups.length > 1 ? 'grid grid-cols-2 gap-3' : 'flex flex-col gap-2.5'}>
           {groups.map((g) => (
             <div key={g.prefix} className={`flex flex-col gap-2 rounded-xl border p-4 ${g.tone}`}>
               <h3 className="text-15 font-bold">{g.title}</h3>
@@ -452,7 +457,7 @@ export function DangerSignals({ items, careAccess = [], careLinks = [] }) {
  * 가이드 탭 — [복약 안내] / [생활 안내]. 고른 탭의 내용만 보여요. 좌우 화살표·Home·End로도 옮겨 가요.
  * tabs: [{ key, label, panel }]
  */
-export function GuideTabs({ tabs }) {
+export function GuideTabs({ tabs, embedded = false }) {
   const baseId = useId();
   const [picked, setPicked] = useState(tabs[0]?.key);
   const refs = useRef({});
@@ -473,11 +478,14 @@ export function GuideTabs({ tabs }) {
   const pick = (key) => {
     setPicked(key);
     const target = panelRef.current;
-    if (target && target.getBoundingClientRect().top < 110) target.scrollIntoView({ block: 'start' });
+    if (target && target.getBoundingClientRect().top < 110) {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ block: 'start', behavior: reduce ? 'instant' : 'auto' });
+    }
   };
   const listClass = 'sticky top-14 z-20 -mx-5 flex border-b border-line bg-paper/95 px-5 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:backdrop-blur-none';
   return (
-    <div className="flex flex-col gap-6 lg:gap-8">
+    <div className={`flex flex-col ${embedded ? 'gap-4' : 'gap-6 lg:gap-8'}`}>
       <div role="tablist" aria-label="가이드 내용" onKeyDown={move} className={listClass}>
         {tabs.map((t) => {
           const on = t.key === current.key;
@@ -501,7 +509,7 @@ export function GuideTabs({ tabs }) {
       </div>
       {/* 탭이 위에 붙을 때는 상단 바와 탭 높이만큼 자리를 비워요. */}
       <div ref={panelRef} id={`${baseId}-panel`} role="tabpanel" aria-labelledby={`${baseId}-tab-${current.key}`}
-        className="flex scroll-mt-[120px] flex-col gap-8 [--guide-top:104px] lg:scroll-mt-8 lg:gap-10">
+        className={`flex scroll-mt-[120px] flex-col [--guide-top:104px] ${embedded ? 'gap-4' : 'gap-8 lg:scroll-mt-8 lg:gap-10'}`}>
         {current.panel}
       </div>
     </div>
