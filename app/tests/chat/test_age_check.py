@@ -86,14 +86,19 @@ def test_dose_before_check_in_the_same_sentence(reply):
     assert age_check_note(_context("생후 2개월"), "씨펜액 먹여요?", reply, "medication_use", "").startswith("씨펜액:")
 
 
-@pytest.mark.parametrize("question", ["약 지금 먹여도 돼요?", "지금 먹여도 돼요?", "이 약은 언제 먹여요?"])
+@pytest.mark.parametrize(
+    "question", ["약 지금 먹여도 돼요?", "약국에서 받은 약 먹여도 돼요?", "지금 먹여도 돼요?", "이 약은 언제 먹여요?"]
+)
 def test_question_without_medicine_name(question):
     """약 이름이 질문에도 답에도 없으면 확인이 필요한 처방 약을 모두 알린다 (#302 리뷰)."""
     reply = "처방대로 아침과 저녁에 먹여 주세요."
     assert age_check_note(_context("생후 2개월"), question, reply, "medication_use", "").startswith("씨펜액:")
 
 
-@pytest.mark.parametrize("question", ["집에 있는 약 먹여도 돼요?", "지난 약 또 먹여도 돼요?", "타이레놀 먹여도 돼요?"])
+@pytest.mark.parametrize(
+    "question",
+    ["집에 있는 약 먹여도 돼요?", "지난 약 또 먹여도 돼요?", "약국에서 산 약 먹여도 돼요?", "타이레놀 먹여도 돼요?"],
+)
 def test_question_about_other_medicine(question):
     reply = "처방 약이 아니라서 답하기 어려워요."
     assert age_check_note(_context("생후 2개월"), question, reply, "medication_use", "") == ""

@@ -30,7 +30,9 @@ _HOW_TO_USE = re.compile(
 _ASKS_MEDICINE = re.compile(
     r"(?:^|\s)[가-힣]{0,3}약(?=[은을이도들\s?]|$)|^\s*(?:지금|이거|그거|이제|오늘|또)?\s*먹(?:여|이)"
 )
-_NOT_THIS_MEDICINE = re.compile(r"집에|남은|다른|지난|예전|전에\s*받")
+_NOT_THIS_MEDICINE = re.compile(
+    r"집에|남은|다른|지난|예전|전에\s*받|(?:약국|마트|편의점)에서\s*(?:따로\s*|그냥\s*)?(?:산|샀|사\s*온|사온)"
+)
 
 
 def _months(age_text: str | None) -> int | None:
