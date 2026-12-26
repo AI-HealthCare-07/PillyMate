@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import Counter
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -682,7 +683,8 @@ def fallback_template(template: dict | None) -> dict | None:
     """기본 가이드(LLM 실패)에 쓸 원문. 남길 것이 없으면 None.
 
     - 진료/관찰 칸(RESERVED): LLM 가이드처럼 모두 넣는다. 문서당 개수는 후보 단계에서 이미 정해졌다.
-    - '집에서 돌보기' 칸: 약/병원 처치 문장과 FALLBACK_SKIP_DOCS 문서를 뺀 앞 MAX_FALLBACK개.
+    - '집에서 돌보기' 칸: 약/병원 처치 문장과 FALLBACK_SKIP_DOCS 문서를 뺀 MAX_FALLBACK개. 문서마다 앞 문장부터 번갈아
+      골라 함께 고른 증상의 문서가 빠지지 않게 하고, 보여 주는 순서는 원문 순서 그대로 둔다 (한 문서의 문장은 섞지 않는다).
     - 그 밖의 칸은 넣지 않는다."""
     skipped = {f"KDCA-{sn}" for sn in FALLBACK_SKIP_DOCS}
     sections = []
@@ -695,12 +697,19 @@ def fallback_template(template: dict | None) -> dict | None:
                 for i in section["items"]
                 if i["source"] not in skipped and not any(w in i["text"] for w in FALLBACK_DROP_WORDS)
             ]
+            seen: Counter[str] = Counter()
+            turns = []  # (그 문서의 몇 번째 문장인지, 원래 위치)
+            for at, i in enumerate(picked):
+                turns.append((seen[i["source"]], at))
+                seen[i["source"]] += 1
+            chosen = {at for _, at in sorted(turns)[:MAX_FALLBACK]}
             # 목 염좌 전용 두 문장은 상한에 밀려나지 않게 한다
-            items = picked[:MAX_FALLBACK] + [
-                i
-                for i in picked[MAX_FALLBACK:]
+            chosen |= {
+                at
+                for at, i in enumerate(picked)
                 if i["source"] == "KDCA-5441" and any(w in i["text"] for w in NECK_SENTENCE_WORDS)
-            ]
+            }
+            items = [picked[at] for at in sorted(chosen)]
             if items:
                 sections.append({**section, "items": items})
     if not sections:
