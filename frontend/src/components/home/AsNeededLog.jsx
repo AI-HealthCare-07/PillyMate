@@ -99,7 +99,7 @@ function CardTitle({ note }) {
         <Pill size={22} strokeWidth={1.75} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h2 id="as-needed-title" className="text-16 font-bold">필요할 때 먹는 약</h2>
+        <h2 id="as-needed-title" className="text-16 font-bold">필요할 때 쓰는 약</h2>
         {note && <p className="text-13 text-muted">{note}</p>}
       </div>
     </div>
@@ -237,10 +237,10 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
       <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 shadow-lift xl:p-5" aria-labelledby="as-needed-title">
         <CardTitle />
         {loading ? (
-          <p role="status" className="text-14 text-muted">필요할 때 먹는 약을 불러오고 있어요.</p>
+          <p role="status" className="text-14 text-muted">필요할 때 쓰는 약을 불러오고 있어요.</p>
         ) : failed ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-14 text-muted">
-            <span className="flex-1">필요할 때 먹는 약이 있는지 확인하지 못했어요.</span>
+            <span className="flex-1">필요할 때 쓰는 약이 있는지 확인하지 못했어요.</span>
             {(loaded.failed || homeFailed) && (
               <button type="button" onClick={() => setRetry((n) => n + 1)} className="inline-flex min-h-11 items-center rounded-md px-2 text-14 font-semibold text-ink hover:bg-paper">
                 다시 불러오기
@@ -254,7 +254,7 @@ export function AsNeededLog({ childId, visits, guides, today, now, version, reco
           </p>
         ) : (
           <p className="rounded-xl bg-paper px-3.5 py-3 text-14 text-muted">
-            지금은 필요할 때 먹는 약이 없어요. 처방에 있거나 집에 있는 약을 적으면 여기에 먹인 시각을 남길 수 있어요.
+            지금은 필요할 때 쓰는 약이 없어요. 처방에 있거나 집에 있는 약을 적으면 여기에 먹인 시각을 남길 수 있어요.
           </p>
         )}
         {!loading && !failed && (

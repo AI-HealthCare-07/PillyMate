@@ -142,7 +142,7 @@ export function GuideScreen({ go, back, onTab }) {
         <Schedule schedule={guide.schedule} asNeeded={guide.asNeeded} asNeededMeds={asNeededMeds} timeOf={timeOf} />
       ) : asNeededMeds.length > 0 ? (
         <section className="flex flex-col gap-3">
-          <h2 className="text-18 font-bold lg:text-20">필요할 때 먹는 약</h2>
+          <h2 className="text-18 font-bold lg:text-20">필요할 때 쓰는 약</h2>
           <AsNeededCards meds={asNeededMeds} />
         </section>
       ) : null}
