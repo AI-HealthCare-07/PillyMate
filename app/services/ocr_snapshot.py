@@ -170,6 +170,17 @@ def same_product_without_code(original: str, corrected: str, ocr_code: str | Non
     )
 
 
+def asks_as_needed(medication: Any) -> bool:
+    """OCR이 필요시 여부를 묻는 약 중 이미 필요시이거나 보호자가 고친 약은 뺀다."""
+    snapshot = medication.ocr_value_snapshot
+    return (
+        isinstance(snapshot, dict)
+        and snapshot.get("as_needed_check") is True
+        and not medication.as_needed
+        and not medication.is_user_edited
+    )
+
+
 def name_review(medication: Any) -> tuple[NameReview, str | None]:
     """(확인 단계, 이유). 서버에 저장된 OCR 값(스냅샷·보험코드)으로만 정한다."""
     snapshot = getattr(medication, "ocr_value_snapshot", None)

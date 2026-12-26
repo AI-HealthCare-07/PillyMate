@@ -25,3 +25,4 @@ class AsNeededDoseResponse(BaseModel):
     taken_at: datetime
     # 먹인 사람: 돌보미 링크 이름, '주보호자 이름', '부보호자 이름'. 이름을 보여 줄 수 없으면 '보호자'
     checked_by_label: str | None = None
+    can_delete: bool = False

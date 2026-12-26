@@ -491,6 +491,7 @@ def read_guide_card(rows, start, end, warning_x):
     name, looks, effect, warning = [], [], [], []
     lower_dose_rows = {}  # 복약안내 칸 둘째 줄부터: 행 번호 → 상자들 (복용법이 이어지는 줄 또는 보관)
     for r in range(start, end):
+        effect_row = []
         for b in rows[r]:
             if b.cx >= warning_x:
                 if len(b.text) > 1:  # 아이콘이 'p' 같은 글자로 읽힌 것은 버린다.
@@ -500,9 +501,11 @@ def read_guide_card(rows, start, end, warning_x):
                     lower_dose_rows.setdefault(r, []).append(b)
             elif b.x0 >= category.x0 - 10:
                 if b not in category_parts:
-                    effect.append(b.text)
+                    effect_row.append(b.text)
             else:
                 (name if r == start else looks).append(b)
+        if effect_row:
+            effect.append(" ".join(effect_row))
 
     continued_boxes, storage = split_lower_dose_rows(lower_dose_rows.values())
     # 복용법 = 첫 줄 복약안내 상자 + 복용법이 이어지는 아래 줄 상자. 글자는 상자 글자를 ' '로 이은 것이다.
@@ -514,6 +517,7 @@ def read_guide_card(rows, start, end, warning_x):
         "성상": " ".join(b.text for b in looks) or None,
         "분류": " ".join(b.text for b in category_parts).strip("[]"),
         "효능": " ".join(effect) or None,
+        "안내줄": [row_text(boxes) for boxes in (dose_boxes, *lower_dose_rows.values()) if boxes] + effect,
         "복용법": dose_text or None,
         **parse_dose(dose_text),
         "보관": " ".join(storage) or None,
