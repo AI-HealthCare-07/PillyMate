@@ -24,8 +24,16 @@ _CHECK = re.compile(r"(?:약사|의사|병원|진료받은)[^.!?\n]*?(?:확인|�
 # 먹이는 법을 말한 것: 1회 양·횟수나 '먹이되·먹이고·먹여 주세요'. '먹이기 전에'·'먹여도 되는지'는 아니다
 _HOW_TO_USE = re.compile(
     r"\d+(?:\.\d+)?\s*(?:mL|ml|정|포|방울|캡슐|번|회)|"
-    r"(?:먹이|쓰|바르|붙이|사용하)(?:되|고|시면|면\s*(?:돼|됩))|(?:먹여|써|발라|붙여|사용해)\s*(?:주|요)"
+    r"(?:먹이|쓰|바르|붙이|사용하)(?:되|고|시면|면\s*(?:돼|됩))|(?:먹여|써|발라|붙여|사용해)\s*(?:주|요)|"
+    r"(?:먹여|써|발라|붙여|사용해)도\s*(?:되지만|되고|되며|되나|되니|돼|됩|괜찮)"
 )
+# '미만·이하' 없이 이 아이 나이를 묻는 이유 ("생후 8개월 아기에게 먹여도 되는지", "소아에게는 복용하지 않도록 정해져")
+_ASKS_THIS_AGE = re.compile(
+    r"(?:\d+\s*(?:개월|세|살)\s*(?:된\s*)?(?:아기|아이|영아|유아|소아)|소아|영유아|영아|유아)에게는?\s*"
+    r"(?:이\s*약을?\s*)?(?:(?:먹여|써|사용해|투여해|발라|붙여)도\s*되는지|(?:먹이는|쓰는|사용하는)\s*(?:것|게)이?\s*맞는지|"
+    r"(?:먹이|복용하|사용하|투여하|쓰|바르|붙이)지\s*(?:않|마|말))"
+)
+THIS_AGE = "이 나이의"
 # 약 이름 없이 처방받은 약을 묻는 말 ("약 지금 먹여도 돼요?", "지금 먹여도 돼요?")
 _ASKS_MEDICINE = re.compile(
     r"(?:^|\s)[가-힣]{0,3}약(?=[은을이도들\s?]|$)|^\s*(?:지금|이거|그거|이제|오늘|또)?\s*먹(?:여|이)"
@@ -43,7 +51,8 @@ def _months(age_text: str | None) -> int | None:
 
 
 def age_limit(texts: list[str], months: int) -> str | None:
-    """이 나이의 아이에게 쓰지 않거나 확인이 필요하다고 적힌 나이 ('1세 미만'). 없으면 None."""
+    """이 나이의 아이에게 쓰지 않거나 확인이 필요하다고 적힌 나이 ('1세 미만', 나이 기준 없이 적혔으면 '이 나이의').
+    없으면 None."""
     for text in texts:
         for m in _LIMIT.finditer(text):
             limit = int(m[1]) * (1 if m[2] == "개월" else 12)
@@ -54,7 +63,7 @@ def age_limit(texts: list[str], months: int) -> str | None:
             clause = rest[: end.end()] if end else rest
             if under and _NOT_FOR_AGE.search(clause):
                 return f"{m[1]}{m[2]} {m[3]}"
-    return None
+    return THIS_AGE if any(_ASKS_THIS_AGE.search(text) for text in texts) else None
 
 
 def _says_check_first(reply: str) -> bool:

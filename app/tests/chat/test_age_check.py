@@ -22,6 +22,13 @@ def _context(age: str, check: str | None = "1세 미만 아기에게 먹여도 �
         ("허가사항상 12세 이하에게는 쓰지 않는 약이에요.", 150, "12세 이하"),
         ("12세 미만 소아가 먹으면 안 되는 약이라 약사에게 확인해 주세요.", 2, "12세 미만"),
         ("12세 미만에게는 먹이면 안 돼요.", 2, "12세 미만"),
+        # 나이 기준('미만·이하') 없이 이 아이에게 써도 되는지 묻는 이유 (#302 리뷰, t7rx18 카드)
+        ("생후 8개월 아기에게 먹여도 되는지 약사에게 확인해 주세요.", 8, "이 나이의"),
+        ("소아에게는 복용하지 않도록 정해져 있어요. 아이 나이에 맞는지 약사에게 꼭 확인해 주세요.", 8, "이 나이의"),
+        ("소아에게 먹이는 것이 맞는지 약사에게 확인해 주세요.", 53, "이 나이의"),
+        ("소아는 과민반응이나 활동항진이 나타날 수 있어요.", 48, None),
+        ("영유아에게 쓸 때는 사용법을 정확히 익혀 상태를 잘 살펴봐요.", 11, None),
+        ("아이가 해당하는지 모르면 먹이기 전에 약사에게 확인해 주세요.", 8, None),
         # 나이가 지났거나, 써도 되는 약의 용량·제형 이야기
         ("1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요.", 36, None),
         ("6개월 미만 아기에게는 안전성이 확립되지 않아 약사에게 꼭 확인해 주세요.", 6, None),
@@ -59,6 +66,11 @@ def test_no_note(context, reply, category, last_bot):
     assert age_check_note(context, "씨펜액 먹여요?", reply, category, last_bot) == ""
 
 
+def test_check_whether_it_is_ok_counts_as_check_first():
+    reply = "먹여도 되는지 약사에게 먼저 확인해 주세요. 씨펜액은 1회 1mL예요."
+    assert age_check_note(_context("생후 2개월"), "씨펜액 먹여도 돼요?", reply, "medication_use", "") == ""
+
+
 def test_other_medicine_is_not_flagged():
     note = age_check_note(_context("생후 2개월"), "비오플 먹여요?", "비오플은 물에 타서 먹여요.", "medication_use", "")
     assert note == ""
@@ -79,6 +91,9 @@ def test_urgent_answer_keeps_emergency_note_first():
     [
         "씨펜액은 1회 1mL를 먹이되, 먹여도 되는지 약사에게 확인해 주세요.",
         "처방한 의사 지시대로 1회 1mL 먹이고, 궁금하면 약사에게 문의하세요.",
+        "네, 처방받은 대로 먹여도 되지만 약사에게 한 번 확인해 주세요.",
+        "처방받은 약이라 먹여도 되고, 걱정되면 약사에게 물어봐 주세요.",
+        "먹여도 돼요, 다만 약사에게 확인해 주세요.",
     ],
 )
 def test_dose_before_check_in_the_same_sentence(reply):
