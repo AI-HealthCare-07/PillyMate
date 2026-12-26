@@ -78,6 +78,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [배치가 다른 분리형 약봉투(b·c 양식)에서 약을 못 읽거나 이름과 숫자가 엇갈림](troubleshooting/ocr/2026-12-17_%EB%B0%B0%EC%B9%98%EA%B0%80_%EB%8B%A4%EB%A5%B8_%EB%B6%84%EB%A6%AC%ED%98%95_%EC%95%BD%EB%B4%89%ED%88%AC_b_c_%EC%96%91%EC%8B%9D_%EC%97%90%EC%84%9C_%EC%95%BD%EC%9D%84_%EB%AA%BB_%EC%9D%BD%EA%B1%B0%EB%82%98_%EC%9D%B4%EB%A6%84%EA%B3%BC_%EC%88%AB%EC%9E%90%EA%B0%80_PR200_thgPwls98.md)
 - [OCR이 '포타겔'·'알마겔'처럼 짧게 적힌 먹는 겔을 바르는 약으로 봄](troubleshooting/ocr/2026-12-23_OCR%EC%9D%B4_%ED%8F%AC%ED%83%80%EA%B2%94_%EC%95%8C%EB%A7%88%EA%B2%94_%EC%B2%98%EB%9F%BC_%EC%A7%A7%EA%B2%8C_%EC%A0%81%ED%9E%8C_%EB%A8%B9%EB%8A%94_%EA%B2%94%EC%9D%84_%EB%B0%94%EB%A5%B4%EB%8A%94_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%B4%84_PR242_thgPwls98.md)
 - ['카네스텐질정' 같은 질에 넣는 약이 먹는 약(ORAL·TABLET)으로 저장됨](troubleshooting/ocr/2026-12-25_%EC%B9%B4%EB%84%A4%EC%8A%A4%ED%85%90%EC%A7%88%EC%A0%95_%EA%B0%99%EC%9D%80_%EC%A7%88%EC%97%90_%EB%84%A3%EB%8A%94_%EC%95%BD%EC%9D%B4_%EB%A8%B9%EB%8A%94_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EC%A0%80%EC%9E%A5%EB%90%A8_PR279_JR1121-oss.md)
+- [OCR이 제형 글자를 빠뜨린 약 이름이 표시 없이 저장됨 ('지미아이30%시')](troubleshooting/ocr/2026-12-25_OCR%EC%9D%B4_%EC%95%BD_%EC%9D%B4%EB%A6%84%EC%9D%98_%EC%A0%9C%ED%98%95_%EA%B8%80%EC%9E%90%EB%A5%BC_%EB%B9%A0%EB%9C%A8%EB%A6%BC_PR295_kangkiwi.md)
+- [처방전에 약봉투를 더할 때 '시럽228'과 '228.5mg'을 다른 약으로, '8시간 650mg'과 '325mg'을 같은 약으로 봄](troubleshooting/ocr/2026-12-25_%EC%95%BD%EB%B4%89%ED%88%AC%EB%A5%BC_%EB%8D%94%ED%95%A0_%EB%95%8C_%EB%8B%A4%EB%A5%B8_%ED%95%A8%EB%9F%89%EC%9D%84_%EA%B0%99%EC%9D%80_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%B4%84_PR295_kangkiwi.md)
 
 ## 3. 복약 가이드 — 약 정보 연결
 
@@ -596,6 +598,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [복구 문서대로 앱을 다시 띄우면 화면이 502로 안 열릴 수 있음](troubleshooting/code-review/2026-12-25_%EB%B3%B5%EA%B5%AC_%EB%AC%B8%EC%84%9C%EB%8C%80%EB%A1%9C_%EC%95%B1%EC%9D%84_%EB%8B%A4%EC%8B%9C_%EB%9D%84%EC%9A%B0%EB%A9%B4_%ED%99%94%EB%A9%B4%EC%9D%B4_502%EB%A1%9C_%EC%95%88_%EC%97%B4%EB%A6%B4_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 - [쓰던 DB를 읽을 수 있는 복원에서는 SECRET_KEY를 바꾸지 않아 예전 로그인이 다른 사람에게 이어질 수 있음](troubleshooting/code-review/2026-12-25_%EB%B3%B5%EC%9B%90_%EB%92%A4_SECRET_KEY%EB%A5%BC_%EB%B0%94%EA%BE%B8%EC%A7%80_%EC%95%8A%EC%9C%BC%EB%A9%B4_%EC%98%88%EC%A0%84_%EB%A1%9C%EA%B7%B8%EC%9D%B8%EC%9D%B4_%EB%8B%A4%EB%A5%B8_%EC%82%AC%EB%9E%8C%EC%97%90%EA%B2%8C_%EC%9D%B4%EC%96%B4%EC%A7%88_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 - [안약 이야기가 앞에 있으면 챗봇의 위기 안내가 약해짐](troubleshooting/code-review/2026-12-25_%EC%95%88%EC%95%BD_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%95%9E%EC%97%90_%EC%9E%88%EC%9C%BC%EB%A9%B4_%EC%9C%84%EA%B8%B0_%EC%95%88%EB%82%B4%EA%B0%80_%EC%95%BD%ED%95%B4%EC%A7%90_PR296_kangkiwi.md)
+- [단위를 한쪽에만 적은 복합제의 함량을 앞 숫자만 비교함](troubleshooting/code-review/2026-12-25_%EB%B3%B5%ED%95%A9%EC%A0%9C_%ED%95%A8%EB%9F%89%EC%9D%84_%EC%95%9E_%EC%88%AB%EC%9E%90%EB%A7%8C_%EB%B9%84%EA%B5%90%ED%95%A8_PR295_kangkiwi.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
