@@ -29,7 +29,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
@@ -435,18 +435,45 @@ def with_source_words(query: str) -> str:
     return f"{query} {CONTAGION_WORDS}" if asks else query
 
 
-_NORO_ONLY = "노로바이러스에 감염된 경우"
+# 원문 소제목 '3) 노로바이러스에 감염된 경우'. 다음 번호 소제목('4) …') 앞까지가 노로바이러스일 때만 맞는 말이다
+_NORO_HEAD = re.compile(r"(?:\d+\)\s*)?노로바이러스에 감염된 경우")
+_NEXT_HEAD = re.compile(r"(?:^|\s)(?=\d+\)\s)")
 
 
 def without_unconfirmed_cause(
     passages: list[Passage], *said: str | None, codes: list[str] | None = None
 ) -> list[Passage]:
-    """노로바이러스일 때만 맞는 문단은 병명·질문에 노로바이러스가 있거나 처방 코드가 A08.1일 때만 쓴다.
+    """노로바이러스일 때만 맞는 구간은 병명·질문에 노로바이러스가 있거나 처방 코드가 A08.1일 때만 쓴다.
 
-    원인을 모르는 장염인데 LLM이 조건을 빼고 '증상이 없어진 뒤에도 2일까지 전염력이 남아요'라고 답했다."""
+    원인을 모르는 장염인데 LLM이 조건을 빼고 '증상이 없어진 뒤에도 2일까지 전염력이 남아요'라고 답했다.
+    아이 나이에 따라 빠지는 문장이 달라 문단이 나뉘는 자리도 다르다. 소제목만 앞 문단 끝에 붙고 내용은 다음 문단으로
+    떨어지기도 해서(24개월 미만, #303 리뷰), 문단을 통째로 빼지 않고 소제목부터 다음 소제목 앞까지만 뺀다.
+    앞부분(손 씻기)은 원문에서 이어진 구간 그대로 남는다."""
     if any("노로" in (x or "") for x in said) or any(c.replace(".", "").startswith("A081") for c in codes or []):
         return passages
-    return [p for p in passages if _NORO_ONLY not in p.text]
+    out: list[Passage] = []
+    open_doc = None  # 소제목으로 끝나 내용이 다음 문단으로 이어지는 문서 (제목, 절)
+    for p in passages:
+        text, doc = p.text, (p.title, p.section)
+        if open_doc == doc:
+            after = _NEXT_HEAD.search(text)
+            if not after:
+                continue
+            text = text[after.end() :]
+        open_doc = None
+        head = _NORO_HEAD.search(text)
+        if head:
+            before = text[: head.start()].rstrip()
+            after = _NEXT_HEAD.search(text, head.end())
+            if "." in before:
+                out.append(replace(p, text=before))
+            if not after:
+                open_doc = doc
+                continue
+            text = text[after.end() :]
+            p = replace(p, id=f"{p.id}b") if "." in before else p
+        out.append(p if text == p.text else replace(p, text=text))
+    return out
 
 
 def bm25_ranked(

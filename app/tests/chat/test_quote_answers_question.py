@@ -20,6 +20,10 @@ NORO = Passage(
 NOSE = Passage("K1101-16", "kdca", "비부비동염", "치료", "생리식염수 코 세척은 만성 비부비동염 치료에 중요합니다.")
 
 
+def _text(passages: list[Passage]) -> str:
+    return "\n".join(p.text for p in passages)
+
+
 @pytest.mark.parametrize(
     ("question", "answer", "passage", "kept"),
     [
@@ -87,9 +91,24 @@ def test_contagion_finds_hand_washing():
 )
 def test_norovirus_only_passage_needs_norovirus(diagnosis, question, shown):
     """원인을 모르는 장염에 노로바이러스 기준(증상 뒤 2일)을 주지 않는다. 손 씻기 문단은 늘 남는다."""
-    ids = [p.id for p in without_unconfirmed_cause(collect_passages(["A09"], 40, "장염", []), diagnosis, question)]
-    assert ("K6756-3" in ids) is shown
-    assert "K6756-2" in ids
+    text = _text(without_unconfirmed_cause(collect_passages(["A09"], 40, "장염", []), diagnosis, question))
+    assert ("최소 2일까지" in text) is shown
+    assert "손씻기" in text
+
+
+@pytest.mark.parametrize("months", [2, 12, 23, 24, 40, 60, 150, None])
+def test_norovirus_rule_is_cut_at_every_age(months):
+    """나이에 따라 문단이 나뉘는 자리가 달라도 노로바이러스 구간만 빠진다 (#303 리뷰: 24개월 미만에서 거꾸로 됨)."""
+    raw = collect_passages(["A09"], months, "장염", [])
+    kept = without_unconfirmed_cause(raw, "장염", "언제까지 옮아요?")
+    assert "최소 2일까지" in _text(raw)
+    text = _text(kept)
+    assert "최소 2일까지" not in text
+    assert "노로바이러스에 감염된 경우" not in text
+    for other in ("손씻기", "안전한 음식 준비", "가열 후 섭취", "매개물의 세척과 소독"):
+        assert other in text
+    # 남은 글은 원문에서 이어진 구간 그대로다
+    assert all(any(p.text in q.text for q in raw) for p in kept)
 
 
 def test_answer_does_not_get_norovirus_rule():
@@ -115,5 +134,5 @@ def test_answer_does_not_get_norovirus_rule():
 def test_norovirus_code_allows_the_passage(codes, shown):
     """쉬운 병명 '장염'으로 저장됐어도 처방 코드가 노로바이러스(A08.1)면 문단을 쓴다 (#303 리뷰)."""
     passages = collect_passages(["A09"], 40, "장염", [])
-    ids = [p.id for p in without_unconfirmed_cause(passages, "장염", "언제까지 옮아요?", codes=codes)]
-    assert ("K6756-3" in ids) is shown
+    kept = without_unconfirmed_cause(passages, "장염", "언제까지 옮아요?", codes=codes)
+    assert ("최소 2일까지" in _text(kept)) is shown
