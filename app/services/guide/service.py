@@ -686,7 +686,7 @@ def generate_guide(
     guide = keep_dropped_reasons(guide, joined, references)
     guide = fix_external_wording(guide)
     # 맨 마지막: 건너뛰기 표현·자살 경고 자리·중대 반응 중단 문장·포함 중복 (final_guards)
-    guide = apply_final_guards(guide, meds, references, predecessors)
+    guide = apply_final_guards(guide, meds, references, predecessors, age_months)
     # 주사약 카드: 확인 화면이 ORAL로 보내 LLM·코드 문장이 "먹여요"로 나간 것을 바로잡는다
     guide = fix_injection_cards(guide, medications)
     # 임신예방프로그램 약: 여자아이·만 13세(초경 평균 연령) 이상만. 성별은 여기서만 쓰고 LLM에는 보내지 않는다

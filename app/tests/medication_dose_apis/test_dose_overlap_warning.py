@@ -26,12 +26,12 @@ async def scheduled(child_id: int, name: str = "세토펜현탁액", seq: str = 
     return prescription.id, mid
 
 
-async def check(headers, pid, mid, slot="아침", taken=True, day=TODAY, **body) -> Response:
+async def check(headers, pid, mid, slot="아침", taken=True, day=None, **body) -> Response:
     items = [{"medication_id": mid, "slot": slot, "is_taken": taken}]
     return await send(
         "PUT",
         f"/prescriptions/{pid}/doses",
-        json={"dose_date": str(day), "items": items, "check_overlap": True, **body},
+        json={"dose_date": str(day or TODAY), "items": items, "check_overlap": True, **body},
         headers=headers,
     )
 
