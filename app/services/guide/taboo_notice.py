@@ -407,8 +407,17 @@ def _join_or(conds: list[str]) -> str:
 SPEC_PAREN_TAIL = re.compile(r"\s*(?:(?:이|가)\s*)?(?:있는\s*)?환자\s*$")
 
 
+def _example_paren(text: str) -> bool:
+    """쉼표로 나열한 예시와 명시적 예시 표기는 보존한다. 참조·이유 설명은 기존 처리 대상이다."""
+    return bool(
+        (re.search(r"[,，]", text) or re.match(r"\s*(?:예|예시)\s*[:：]", text))
+        and not re.search(r"참조|참고", text)
+        and not EXPLANATION.search(text)
+    )
+
+
 def _paren(m: re.Match[str]) -> str:
-    """숫자 기준 괄호, 짧은 용어 풀이 괄호, 앞 조건을 풀어 쓴 '…환자' 괄호만 남긴다. 한정·참조·제외·이유 설명은 뺀다."""
+    """숫자·기간 기준, 용어 풀이와 구체 예시 괄호를 보존한다. 참조·이유 설명은 기존처럼 처리한다."""
     c = m.group(0)[1:-1]
     if THRESH.search(m.group(0)):
         return m.group(0)
@@ -418,6 +427,8 @@ def _paren(m: re.Match[str]) -> str:
         return m.group(0)
     if SPEC_PAREN_TAIL.search(c) and not re.search(r"한함|한한다|참조|제외|있다|된다|수\s*있|[()]", c):
         return "(" + SPEC_PAREN_TAIL.sub("", c).strip() + ")"
+    if _example_paren(c):
+        return m.group(0)
     return ""
 
 
@@ -643,11 +654,12 @@ def _condition_once(text: str, form: str) -> str | None:  # noqa: C901
         if not keys or not any(x in (form or "") for x in keys):
             return None
     core = _LEAD.sub("", core).strip()
-    if (
-        not core or ":" in core or len(core) > 120 or re.search(r"다\.\s", core)
-    ):  # 앞에 다른 문장이 붙은 것은 조건이 아님
+    # 예시 목록은 출력에 남기되 조건구 자체의 형태 검사에서는 제외한다.
+    shape = re.sub(r"\(([^()]*)\)", lambda m: "" if _example_paren(m[1]) else m[0], core)
+    if not shape.strip() or ":" in shape or len(shape) > 120 or re.search(r"다\.\s", shape):
         return None
-    parts = [x.strip() for x in re.split(r"\s*환자(?:와|,|\s*또는|\s*및)\s*", core)]
+    # 괄호 속 예시의 '환자, …'를 별도의 금기 조건으로 나누지 않는다.
+    parts = [x.strip() for x in re.split(r"\s*환자(?:와|,|\s*또는|\s*및)\s*(?=(?:[^()]*\([^()]*\))*[^()]*$)", core)]
     if (
         len(parts) > 1 and all(parts) and not re.search(r"과민", core)
     ):  # 'A 환자와 B 결핍환자' → 'A이 있거나 B이 있는 경우'

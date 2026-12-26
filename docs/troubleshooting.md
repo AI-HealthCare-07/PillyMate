@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 567건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 570건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -172,6 +172,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [챔프시럽 주의에 '심한 혈액 이상'이 빠져 있음](troubleshooting/medication-guide-safety/2026-12-24_%EC%B1%94%ED%94%84%EC%8B%9C%EB%9F%BD_%EC%A3%BC%EC%9D%98%EC%97%90_%EC%8B%AC%ED%95%9C_%ED%98%88%EC%95%A1_%EC%9D%B4%EC%83%81%EC%9D%B4_%EB%B9%A0%EC%A0%B8_%EC%9E%88%EC%9D%8C_PR278_JR1121-oss.md)
 - [천식약(몬테루카스트) 카드에 약을 멈추고 의사에게 알리라는 안내가 없음](troubleshooting/medication-guide-safety/2026-12-25_%EC%B2%9C%EC%8B%9D%EC%95%BD_%EB%A9%88%EC%B6%94%EA%B3%A0_%EC%95%8C%EB%A6%AC%EA%B8%B0_%EC%95%88%EB%82%B4_%EB%B9%A0%EC%A7%90_PR298_kangkiwi.md)
 - [허가 문서의 나이 조건(신중 투여·레이증후군)이 카드에 나오지 않음](troubleshooting/medication-guide-safety/2026-12-25_%EB%82%98%EC%9D%B4_%EC%A1%B0%EA%B1%B4%EC%9D%B4_%EC%B9%B4%EB%93%9C%EC%97%90_%EC%95%88_%EB%82%98%EC%98%B4_PR298_kangkiwi.md)
+
+- [금기 문장에서 허가 원문의 예시 괄호가 누락됨](troubleshooting/medication-guide-safety/2026-12-26_%EA%B8%88%EA%B8%B0_%ED%97%88%EA%B0%80_%EC%9B%90%EB%AC%B8_%EC%98%88%EC%8B%9C_%EA%B4%84%ED%98%B8_%EB%B3%B4%EC%A1%B4_soooni1229-art.md)
 
 ## 5. 복약 가이드 — 내용 품질
 
