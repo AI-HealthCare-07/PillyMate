@@ -28,6 +28,7 @@ SPEC_MEDICATION_KEYS = {
 # name_before_correction: 약 이름 오타를 사전으로 고쳤을 때 원래 읽은 이름 (고치지 않았으면 None)
 # confidence_before_correction·unit_source·name_correction: S-04 확인 근거 (ocr_result_formatter 맨 위 설명)
 OCR_EXTRA_MEDICATION_KEYS = {
+    "as_needed_check", "number_mismatch_fields",
     "name_before_correction", "confidence_before_correction", "unit_source", "name_correction", "field_confidence",
 }  # fmt: skip
 # field_confidence는 8개 키가 항상 있어야 한다. insurance_code가 빠지면 백엔드가 처방전 보험코드를 모두 믿지 않는다.
@@ -72,6 +73,8 @@ def assert_matches_api_spec(result, extra_medication_keys=frozenset()):
             assert value is None or 0 <= value <= 1
         assert medication["route"] in ALLOWED_ROUTES
         assert medication["dosage_form"] in ALLOWED_FORMS
+        assert isinstance(medication["as_needed_check"], bool)
+        assert medication["number_mismatch_fields"] == sorted(set(medication["number_mismatch_fields"]))
         assert isinstance(medication["as_needed"], bool)
         if medication["as_needed"]:
             assert medication["daily_count"] is None
@@ -101,6 +104,8 @@ def test_prescription_result_matches_api_spec(fake_clova):
         "total_days": 5,
         "max_daily_count": None,
         "as_needed": False,
+        "as_needed_check": False,
+        "number_mismatch_fields": [],
         "usage": "식후 30분",
         "route": "ORAL",
         "dosage_form": "DRY_SYRUP",
