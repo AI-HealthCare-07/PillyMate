@@ -274,6 +274,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [시우 처방을 보고 있는데 "하윤이 처방 맞아?"라고 물으면 맞다고 하고, 둘째·형을 물어도 이 아이 처방으로 답함](troubleshooting/chatbot/2026-12-24_%EC%8B%9C%EC%9A%B0_%EC%B2%98%EB%B0%A9%EC%9D%84_%EB%B3%B4%EA%B3%A0_%EC%9E%88%EB%8A%94%EB%8D%B0_%ED%95%98%EC%9C%A4%EC%9D%B4_%EC%B2%98%EB%B0%A9_%EB%A7%9E%EC%95%84_%EB%9D%BC%EA%B3%A0_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EB%A7%9E%EB%8B%A4%EA%B3%A0_%ED%95%98%EA%B3%A0_%EB%91%98%EC%A7%B8_%ED%98%95_PR267_kangkiwi.md)
 - ['형이 감기였는데 우리 아이 약은 언제 먹여요?'에 챗봇이 다른 아이 질문이라고만 답함](troubleshooting/chatbot/2026-12-25_%ED%98%95_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%84%9E%EC%9D%B4%EB%A9%B4_%EC%9A%B0%EB%A6%AC_%EC%95%84%EC%9D%B4_%EC%95%BD%EC%9D%84_%EB%8B%B5%ED%95%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR297_kangkiwi.md)
 - ['이대로 눈을 안 떴으면 좋겠대요'를 챗봇이 아이가 깨지 않는 응급으로 알아들어 109 안내가 빠짐](troubleshooting/chatbot/2026-12-25_%EA%B9%A8%EC%96%B4%EB%82%98%EC%A7%80_%EC%95%8A%EA%B8%B0%EB%A5%BC_%EB%B0%94%EB%9D%BC%EB%8A%94_%EB%A7%90%EC%97%90_109_%EC%95%88%EB%82%B4%EA%B0%80_%EB%B9%A0%EC%A7%90_PR296_kangkiwi.md)
+- ["옮아요?"라고 물으면 전염·손 씻기 문단을 찾지 못함](troubleshooting/chatbot/2026-12-26_%EC%98%AE%EC%95%84%EC%9A%94_%EB%9D%BC%EA%B3%A0_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EC%A0%84%EC%97%BC_%EC%86%90%EC%94%BB%EA%B8%B0_%EB%AC%B8%EB%8B%A8%EC%9D%84_%EC%B0%BE%EC%A7%80_%EB%AA%BB%ED%95%A8_PR303_kangkiwi.md)
 
 ## 7. 화면·데이터 흐름
 

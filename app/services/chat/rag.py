@@ -422,13 +422,23 @@ def tokenize(text: str, tokenizer: str | None = None) -> list[str]:
     return _grams(text)
 
 
+# 보호자는 '옮아요?'라고 묻고 원문은 '전염·감염·손씻기'라고 적는다. 글자가 겹치지 않아 병을 소개하는 요약문만 나왔다
+_ASKS_CONTAGION = re.compile(r"옮(?:아|나|는|을|긴|기|길|겨|았)(?!\s*(?:적|담))")
+CONTAGION_WORDS = "전염 감염 손씻기"
+
+
+def with_source_words(query: str) -> str:
+    """글자로 찾을 때만, 질문의 말에 원문이 쓰는 말을 더한다."""
+    return f"{query} {CONTAGION_WORDS}" if _ASKS_CONTAGION.search(query) else query
+
+
 def bm25_ranked(
     query: str, passages: list[Passage], min_score: float = MIN_SCORE, tokenizer: str | None = None
 ) -> list[tuple[float, Passage]]:
     """query와 비슷한 순서로 (BM25 점수, 문단) 전부. 점수 min_score 미만은 뺀다.
 
     자르기(tokenizer)와 점수 매기기(BM25)는 따로다: 바이그램이든 Kiwi든 조각을 만든 뒤 같은 BM25 공식으로 점수를 준다."""
-    q = Counter(tokenize(_STOP.sub(" ", query), tokenizer))
+    q = Counter(tokenize(_STOP.sub(" ", with_source_words(query)), tokenizer))
     if not q or not passages:
         return []
     docs = [Counter(tokenize(f"{p.title} {p.section} {p.text}", tokenizer)) for p in passages]
@@ -598,6 +608,23 @@ def _answer_words(answer: str, question: str) -> set[str]:
     return set(_grams(answer)) - set(_grams(question)) - _COMMON_GRAMS
 
 
+# 답이 첫 문장부터 '처방 내용에 없어요'·'제가 판단해 드릴 수 없어요'라고 하면, 뒤에 덧붙인 도움말의 원문은 질문의 답이 아니다.
+# 문단이 물어본 것을 담고 있을 때만 인용을 남긴다 ('코 세척은 처방 내용에 없어요' + 코 세척 문단은 남는다)
+_CANNOT_ANSWER = re.compile(
+    r"처방 ?내용(?:에|만으로)[^.!?\n]{0,30}(?:없|않)|(?:판단|답|말씀|확인|결정)[가-힣 ]{0,6}(?:드릴 수 없|드리기 어려)"
+)
+
+
+def _about_question(question: str, passage: Passage) -> bool:
+    """문단 글에 질문에서 물어본 말이 있는지. 병 이름(문서 제목)과 흔한 말은 빼고 본다."""
+    asked = set(_grams(_STOP.sub(" ", question))) - _COMMON_GRAMS - set(_grams(passage.title)) - _QUESTION_GRAMS
+    return bool(asked & set(_grams(passage.text)))
+
+
+# 질문에 흔히 붙는 꼴. 문단과 우연히 겹쳐도 물어본 내용이 아니다
+_QUESTION_GRAMS = frozenset(_grams("인데") + _grams("이면") + _grams("다음") + _grams("내일") + _grams("언제부터"))
+
+
 # 질병관리청 문서의 맨 앞 요약 문단에 있는 제목. 병이 무엇인지 소개하는 내용이라 질문에 답하는 일이 드물다
 _SUMMARY_HEAD = "이것만은 꼭 기억하세요"
 # 요약 문단이라도 응급 행동이 있으면 거르지 않는다 ("생후 3개월 미만 … 즉시 응급실", "신속히 치과를 방문", #256 리뷰)
@@ -621,6 +648,7 @@ def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: lis
     골라, 답은 '참고 자료에 없어서 추천드리기 어려워요'라고 하면서 원문이 붙거나, 답과 거의 겹치지 않는 문단이
     붙었다(비염약 기간 질문에 '면역요법은 3~5년 유지'). 그래서 '참고 자료에 없다'는 말과, 긴 답의 겹침을 본다.
     문서 맨 앞 요약 문단은 답이 그 문단을 풀어 썼을 때만 남긴다(설사 중 등원 질문에 위장관염 소개가 붙음).
+    첫 문장부터 답할 수 없다고 한 답은 문단이 물어본 것을 담고 있을 때만 남긴다(예방접종 질문에 손 씻기 원문이 붙음).
     답이 '아래 안내를 참고해 주세요'처럼 원문을 가리키면 모두 보지 않고 남긴다."""
     if not quote_ids:
         return []
@@ -630,6 +658,8 @@ def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: lis
         return []
     words = _answer_words(answer, question)
     by_id = {p.id: p for p in shown}
+    if _CANNOT_ANSWER.search(re.split(r"(?<=[.!?])\s", answer, maxsplit=1)[0]):
+        quote_ids = [i for i in quote_ids if i not in by_id or _about_question(question, by_id[i])]
     quote_ids = [
         i for i in quote_ids if i not in by_id or not _is_plain_summary(by_id[i]) or _paraphrases(words, by_id[i])
     ]
