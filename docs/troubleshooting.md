@@ -612,6 +612,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [형이 우리 아이 약을 먹은 이야기에 챗봇이 이 아이 처방 기준으로 답함](troubleshooting/code-review/2026-12-25_%ED%98%95%EC%9D%B4_%EB%A8%B9%EC%9D%80_%EC%95%BD%EC%9D%84_%EC%9D%B4_%EC%95%84%EC%9D%B4_%EA%B8%B0%EC%A4%80%EC%9C%BC%EB%A1%9C_%EB%8B%B5%ED%95%A8_PR297_kangkiwi.md)
 - [안약 이야기가 앞에 있으면 챗봇의 위기 안내가 약해짐](troubleshooting/code-review/2026-12-25_%EC%95%88%EC%95%BD_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%95%9E%EC%97%90_%EC%9E%88%EC%9C%BC%EB%A9%B4_%EC%9C%84%EA%B8%B0_%EC%95%88%EB%82%B4%EA%B0%80_%EC%95%BD%ED%95%B4%EC%A7%90_PR296_kangkiwi.md)
 - [단위를 한쪽에만 적은 복합제의 함량을 앞 숫자만 비교함](troubleshooting/code-review/2026-12-25_%EB%B3%B5%ED%95%A9%EC%A0%9C_%ED%95%A8%EB%9F%89%EC%9D%84_%EC%95%9E_%EC%88%AB%EC%9E%90%EB%A7%8C_%EB%B9%84%EA%B5%90%ED%95%A8_PR295_kangkiwi.md)
+- [동생의 천식과 '천식을 앓은 적 없어요'를 아이의 천식으로 읽음](troubleshooting/code-review/2026-12-26_%EB%8F%99%EC%83%9D%EC%9D%98_%EC%B2%9C%EC%8B%9D%EA%B3%BC_%EC%95%93%EC%9D%80_%EC%A0%81_%EC%97%86%EB%8B%A4%EB%8A%94_%EB%A7%90%EC%9D%84_%EC%95%84%EC%9D%B4%EC%9D%98_%EC%B2%9C%EC%8B%9D%EC%9C%BC%EB%A1%9C_%EC%9D%BD%EC%9D%8C_PR306_thgPwls98.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

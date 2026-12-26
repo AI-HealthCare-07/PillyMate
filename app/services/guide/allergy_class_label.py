@@ -403,15 +403,31 @@ MEMO_HISTORY = {
 LABEL_DZ = {name: dz for name, (dz, _) in MEMO_HISTORY.items()}
 # '간질환 없음', '간질환(없음)', '신장질환(-)'
 MEMO_NEG = re.compile(r"^\s*[(（]?\s*(?:은|는|이|가|도)?\s*(?:없|아님|아니|음성|정상|부인|[-−]\s*(?:[)）]|$))")
+# 질환 바로 뒤의 '앓은 적 없어요'·'있었던 적 없음'·'앓지 않았어요' (#306 리뷰). '천식으로 입원한 적 없어요'는 천식이 없다는 뜻이 아니다
+MEMO_NEVER = re.compile(
+    r"^\s*(?:을|를|이|가|은|는|에|도)?\s*(?:"
+    r"(?:앓은|앓았던|걸린|있었던|있던|있은|생긴|겪은|일으킨|한|받은|진단\s*(?:을\s*)?받은)\s*적[은이도]?\s*(?:한\s*번도\s*|전혀\s*)?없"
+    r"|(?:앓지|걸리지|있지)[는도]?\s*않)"
+)
 # '간질환·신장질환 없음'처럼 뒤 부정을 함께 받는 이음
 MEMO_JOIN = re.compile(r"^\s*(?:[·ㆍ]|와|과|및|이나|나|또는)?\s*$")
-MEMO_FAMILY = re.compile(r"가족|부모|어머니|아버지|엄마|아빠|형제|자매|언니|오빠|누나|할머니|할아버지|모친|부친")
+MEMO_FAMILY = re.compile(
+    r"가족|부모|어머니|아버지|엄마|아빠|형제|자매|언니|오빠|누나|할머니|할아버지|모친|부친|사촌|삼촌"
+    r"|(?<![가-힣])(?:이모|고모)"
+    r"|동생(?!(?:이|을)?\s*(?:태어|생기|생긴))"  # '동생이 태어난 뒤 천식이 심해졌어요'는 이 아이 이야기다
+    r"|(?<![가-힣])(?:큰|작은|둘째|첫째)?형(?=이|은|도|의|과|님|들|\s|$)"  # '형광등'·'형태'는 아님
+)
+# 가족 뒤에 이 아이를 다시 말하면 그 뒤만 본다 ('형제 중 우리 아이만 천식이 있어요'). '우리 아이 아빠'는 가족 이야기다
+MEMO_CHILD = re.compile(r"(?:우리|저희)\s*(?:아이|애)|(?<![가-힣])(?:얘|아이|본인|환아)(?=는|은|만|도|가|이|\s)")
 
 
 def _memo_hits(clause: str) -> list[str]:
     """메모 한 토막 → 아이에게 있다고 적힌 질환 이름들. 부정('없음·아님')·가족 병력은 뺀다."""
-    if MEMO_FAMILY.search(clause):
-        return []
+    if family := list(MEMO_FAMILY.finditer(clause)):
+        child = MEMO_CHILD.search(clause, family[-1].end())
+        if not child:
+            return []
+        clause = clause[child.end() :]
     found = [(m.start(), m.end(), k) for k, rx in MEMO_DZ.items() for m in re.finditer(rx, clause)]
     found += [(m.start(), m.end(), k) for k, (_, rx) in MEMO_HISTORY.items() for m in re.finditer(rx, clause)]
     found.sort()
@@ -421,7 +437,9 @@ def _memo_hits(clause: str) -> list[str]:
         s, e, k = found[i]
         nxt = found[i + 1][0] if i + 1 < len(found) else len(clause)
         tail = clause[e:nxt]
-        neg = bool(MEMO_NEG.match(tail)) or (i + 1 < len(found) and MEMO_JOIN.match(tail) and negated_next)
+        neg = bool(MEMO_NEG.match(tail) or MEMO_NEVER.match(tail)) or (
+            i + 1 < len(found) and MEMO_JOIN.match(tail) and negated_next
+        )
         negated_next = neg
         if not neg:
             out.append(k)
@@ -438,13 +456,13 @@ _FREE_NEG = re.compile(
 
 
 # 질환과 부정 사이에 이 말이 있으면 부정은 질환이 아니라 다른 증상에 걸린다 ('천식이 있고 열은 없어요', '천식인데 기침은 없어요')
-_OTHER_SUBJECT = re.compile(r"있|앓|받았|인데|이고|이라|때문|약|열|기침|콧물|구토|토[는은도]|설사|발진")
+_OTHER_SUBJECT = re.compile(r"있|으로|입원|앓|받았|인데|이고|이라|때문|약|열|기침|콧물|구토|토[는은도]|설사|발진")
 
 
 def _free_text_hits(text: str) -> set[str]:
     """머리말 없이 적은 특이사항 → 질환 이름들. 부정·가족 병력은 뺀다."""
     hits: set[str] = set()
-    for clause in re.split(r"[,，/、;.!?\n]+|(?<=[가-힣])(?:지만|는데|고)\s", _NOT_DISEASE.sub(" ", text)):
+    for clause in re.split(r"[,，/、;.!?\n]+|(?<=[가-힣])(?:지만|는데|은데|고)\s", _NOT_DISEASE.sub(" ", text)):
         for name in _memo_hits(clause):
             rx = MEMO_DZ.get(name) or MEMO_HISTORY[name][1]
             if re.search(rx.replace(_ORGAN_END, r"(?!)"), clause):
