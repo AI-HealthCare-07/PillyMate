@@ -6,7 +6,7 @@
   "medications": [{ "name", "name_before_correction", "insurance_code", "dose_per_time", "unit", "daily_count",
                     "total_days", "max_daily_count", "as_needed", "usage", "route", "dosage_form", "confidence",
                     "confidence_before_correction", "unit_source", "name_correction", "field_confidence",
-                    "as_needed_check", "number_mismatch_fields" }]
+                    "as_needed_check", "as_needed_low_fields", "number_mismatch_fields" }]
 }
 약 이름은 허가정보 사전으로 OCR 오타를 고친다(drug_name_spelling_correction). 고쳤으면 원래 읽은 이름을
 name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이하로 낮춘다. 고치지 않았으면 None.
@@ -17,9 +17,11 @@ name_before_correction에 남기고 신뢰도를 CORRECTED_NAME_CONFIDENCE 이�
   처방전은 1회량과 같은 상자에 적힌 단위만 직접 읽는다.
 - name_correction: 이름을 고쳤을 때만 {"rules", "code_checked", "code_confirmed", "matched_items"}. 안 고쳤으면 None.
   matched_items는 고친 이름에 맞은 OCR 사전 품목 [{"name", "edi_codes", "strength"}]이다.
-- as_needed_check: 필요할 때만 먹는 약인지 확인할지(bool). 처방전은 하루 최대 횟수나 증상 조건이 모호할 때,
+- as_needed_check: 필요할 때만 쓰는 약인지 확인할지(bool). 처방전은 하루 최대 횟수나 증상 조건이 모호할 때,
   약봉투는 복용법에 그런 표현이 있거나 카드 안내줄에 '발열시' 같은 조건이 있을 때 켠다.
   이미 필요시이거나 복용법에 '추가'가 있거나 영수증만 읽었으면 False.
+- as_needed_low_fields: 필요시 여부를 묻기 위해서만 신뢰도를 낮춘 처방전 칸 이름을 정렬한 목록.
+  원래 신뢰도가 낮거나 없던 칸과 총량이 맞지 않는 칸은 뺀다. 약봉투와 영수증은 [].
 - number_mismatch_fields: 총량 검산이나 약봉투 두 표의 숫자 대조에서 맞지 않은 칸 이름을 정렬한 목록. 없으면 [].
   처방전 총량이 다르면 1회량, 횟수, 일수를 넣고 횟수를 하루 최대로 옮겼으면 max_daily_count도 넣는다.
   용법에서 따로 읽은 하루 최대 횟수와 단위나 1회 양이 불확실해 낮춘 칸은 넣지 않는다.
@@ -66,6 +68,7 @@ from ocr.ocr_confidence_policy import (
     TOTAL_AMOUNT_MISMATCH_CONFIDENCE,
     UNSURE_AS_NEEDED_CONFIDENCE,
     UNSURE_DOSE_CONFIDENCE,
+    is_low_confidence,
 )
 from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
 from ocr.vaginal_medicine_names import form_and_route
@@ -565,6 +568,7 @@ def build_medication(
     max_daily_count,
     read_confidence=None,
     as_needed_check=False,
+    as_needed_low_fields=(),
     number_mismatch_fields=(),
 ):
     """read_confidence: 칸별로 읽은 신뢰도 {FIELD_CONFIDENCE_KEYS 중 일부: 0~1}. 없는 칸은 None."""
@@ -588,6 +592,7 @@ def build_medication(
         "max_daily_count": max_daily_count,
         "as_needed": as_needed,
         "as_needed_check": as_needed_check,
+        "as_needed_low_fields": sorted(as_needed_low_fields),
         "number_mismatch_fields": sorted(number_mismatch_fields),
         "usage": usage,
         "route": route,
@@ -657,9 +662,13 @@ def format_prescription_medication(drug):
     mismatched = {"dose_per_time", "daily_count", "total_days"} if total_amount_mismatched(drug) else set()
     for key in mismatched:
         read_confidence[key] = capped_confidence(read_confidence[key], TOTAL_AMOUNT_MISMATCH_CONFIDENCE)
+    as_needed_low_fields = []
     if needs_as_needed_check(usage):
         for key in ("daily_count", "usage"):
-            read_confidence[key] = capped_confidence(read_confidence[key], UNSURE_AS_NEEDED_CONFIDENCE)
+            score = read_confidence[key]
+            if isinstance(score, int | float) and not isinstance(score, bool) and not is_low_confidence(score):
+                as_needed_low_fields.append(key)
+            read_confidence[key] = capped_confidence(score, UNSURE_AS_NEEDED_CONFIDENCE)
     as_needed = is_as_needed(usage)
     max_daily_count = find_max_daily_count(usage)
     if as_needed and max_daily_count is None and to_int(drug.get("1일투여횟수")) is not None:
@@ -678,6 +687,7 @@ def format_prescription_medication(drug):
         total_days=drug.get("총투약일수"),
         as_needed=as_needed,
         as_needed_check=asks_as_needed(usage),
+        as_needed_low_fields=as_needed_low_fields,
         number_mismatch_fields=mismatched,
         usage=usage,
         dosage_form=dosage_form,

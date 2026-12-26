@@ -66,7 +66,7 @@ class TestConfirmApi(PrescriptionApiBase):
             res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
 
         assert res.status_code == 422
-        assert res.json()["detail"] == "필요할 때 먹는 약인지 확인해 주세요: 가정, 나정"
+        assert res.json()["detail"] == "필요할 때만 쓰는 약인지 확인해 주세요: 가정, 나정"
         stored = await Prescription.get(id=p.id)
         assert stored.status == PrescriptionStatus.OCR_DONE
         assert stored.diagnosis_user_input == p.diagnosis_user_input
@@ -118,7 +118,7 @@ class TestConfirmApi(PrescriptionApiBase):
             assert attached.json()["prescription"]["medications"][0]["as_needed_check"] is True
             res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
         assert res.status_code == 422
-        assert res.json()["detail"] == f"필요할 때 먹는 약인지 확인해 주세요: {meds[0].name}"
+        assert res.json()["detail"] == f"필요할 때만 쓰는 약인지 확인해 주세요: {meds[0].name}"
 
     async def test_confirm_success_and_user_edited_flag(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

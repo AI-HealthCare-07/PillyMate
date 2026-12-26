@@ -169,6 +169,33 @@ def test_old_rx_snapshot_not_lowered():
     assert "dose_per_time" not in _updated_snapshot(med, bag, {}, None)["field_confidence"]
 
 
+@pytest.mark.parametrize(
+    ("count", "scores", "low"),
+    [
+        (4, {"max_daily_count": 0.8}, False),
+        (4, {"max_daily_count": 0.79}, True),
+        (4, {"max_daily_count": True}, True),
+        (4, {"max_daily_count": "0.9"}, True),
+        (4, {}, True),
+        (4, None, False),
+        (None, {}, False),
+    ],
+)
+def test_bag_max_count_low(count, scores, low):
+    bag = {"max_daily_count": count, "field_confidence": scores}
+    snapshot = _updated_snapshot(_dose_med(), bag, {}, None)
+    assert snapshot["pill_bag"].get("max_daily_count_low", False) is low
+
+
+@pytest.mark.parametrize(("score", "expected"), [(0.6, []), (0.95, ["daily_count"])])
+def test_bag_removes_filled_and_blurry_fields_from_question(score, expected):
+    med = _dose_med()
+    med.ocr_value_snapshot.update(daily_count=3, as_needed_low_fields=["daily_count", "usage"])
+    bag = {"daily_count": 3, "usage": "식후", "field_confidence": {"daily_count": score, "usage": 0.6}}
+    snapshot = _updated_snapshot(med, bag, {"usage": "식후"}, None)
+    assert snapshot["as_needed_low_fields"] == expected
+
+
 def test_mismatch_names_merged():
     med = _dose_med(0.4)
     med.ocr_value_snapshot.update(number_mismatch_fields=["total_days"], max_daily_count=3, unit="정")

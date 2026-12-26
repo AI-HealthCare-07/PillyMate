@@ -254,9 +254,15 @@ def mismatch_reason(fields: list[str]) -> str | None:
 
 
 def bag_values(bag_med: dict[str, Any]) -> dict[str, Any]:
-    """약봉투 약 한 줄 → 처방전 약 스냅샷의 pill_bag에 남길 값 (숫자·단위·용법·이름만)."""
+    """처방전 기록에 남길 약봉투 값과 하루 최대 횟수의 확인 표시."""
     keys = ("name", "unit", "unit_source", *FILLABLE, "as_needed", "as_needed_check")
-    return {k: bag_med.get(k) for k in keys}
+    values = {k: bag_med.get(k) for k in keys}
+    confidence = bag_med.get("field_confidence")
+    if values["max_daily_count"] not in (None, "") and isinstance(confidence, dict):
+        score = confidence.get("max_daily_count")
+        if not isinstance(score, int | float) or isinstance(score, bool) or is_low_confidence(score):
+            values["max_daily_count_low"] = True
+    return values
 
 
 def _clean_bag_med(bag_med: dict[str, Any]) -> dict[str, Any]:
@@ -429,7 +435,10 @@ def _updated_snapshot(
     bag_confidence = bag_med.get("field_confidence") or {}
     kept = _kept_field_confidence(snapshot, bag_med, set(plan).union(confirmed or []))
     confidence.update(kept)
-    mismatched = (plan.keys() | kept.keys()).intersection(bag_med.get("number_mismatch_fields") or [])
+    changed = plan.keys() | kept.keys()
+    if snapshot.get("as_needed_low_fields"):
+        snapshot["as_needed_low_fields"] = [key for key in snapshot["as_needed_low_fields"] if key not in changed]
+    mismatched = changed.intersection(bag_med.get("number_mismatch_fields") or [])
     if mismatched:
         snapshot["number_mismatch_fields"] = sorted(mismatched.union(snapshot.get("number_mismatch_fields") or []))
     if bag_med.get("as_needed_check") is True:

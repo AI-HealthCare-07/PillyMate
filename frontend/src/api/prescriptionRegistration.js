@@ -115,11 +115,15 @@ const FIELD_REASONS = {
 function fieldMark(med, key, value) {
   if (!value) return { value };
   if (Array.isArray(med.low_fields)) {
-    const low = FIELD_REASONS[key].filter(([field]) => med.low_fields.includes(field));
+    // 질문에 답하기 전에는 하루 횟수만 보여요. 최대 횟수는 필요시로 고른 뒤에 따로 표시해요.
+    const asking = med.as_needed_check && !med.as_needed;
+    const low = FIELD_REASONS[key].filter(([field]) =>
+      med.low_fields.includes(field) && !(asking && field === 'max_daily_count'));
     if (!low.length) return { value };
     const reasons = [...new Set(low.map(([, why]) => why))];
     const mismatch = low.some(([field]) => med.mismatch_low_fields?.includes(field));
-    return { value, low: true, reason: reasons.join(' · '), mismatch };
+    const question = low.every(([field]) => med.as_needed_low_fields?.includes(field));
+    return { value, low: true, reason: reasons.join(', '), mismatch, question };
   }
   return med.low_confidence ? { value, low: true } : { value };
 }
@@ -161,6 +165,7 @@ export function toConfirmMed(med) {
     asNeededCheck: Boolean(med.as_needed_check),
     asNeededChoice: null,
     maxDailyCount: med.max_daily_count ?? null,
+    maxDailyCountLow: Boolean(med.low_fields?.includes('max_daily_count')),
     // 보호자가 전에 고른 제품 — 다시 확정할 때 돌려보내지 않으면 서버에서 지워져요.
     itemSeq: med.item_seq ?? null,
     ingredient: med.ingredient ?? null,

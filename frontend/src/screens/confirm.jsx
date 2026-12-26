@@ -10,9 +10,10 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
 import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
-import { confirmPrescription, needsAsNeededCheck, needsRouteCheck, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
+import { answered, asNeededPerDay, asNeededTiming, confirmPrescription, needsAsNeededCheck, needsRouteCheck, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
 import { draftFieldsFromRegistration, isPdfFile, toConfirmMed } from '../api/prescriptionRegistration.js';
 import { PillBagPanel, pillBagSummary } from '../components/rx/pillBag.jsx';
+import { usageMode } from '../data/usageOptions.js';
 import { OFFICIAL_NAME_SOURCE, suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
 import { cleanDiagnosis, cleanSymptoms } from '../data/diagnosisChoices.js';
 import { DiagnosisPicker, SymptomPicker } from '../components/rx/DiagnosisInput.jsx';
@@ -394,9 +395,46 @@ const CARD_FIELDS = ['dose', 'perDay', 'days', 'timing'];
 const sameValue = (a, b) => JSON.stringify(a?.value ?? '') === JSON.stringify(b?.value ?? '');
 
 /**
- * 약봉투를 더한 뒤 서버가 바꾼 약 값을 화면 카드에 넣어요. 보호자가 고친 칸은 그대로 두고,
- * 서버가 처음 읽은 값 그대로이고 아직 확인하지 않은 칸만 새 값과 확인 표시로 바꿔요.
+ * 칸 하나에 약봉투 결과를 반영해요. 보호자가 고친 값은 그대로 두고, 서버가 처음 읽은 값 그대로이고
+ * 아직 확인하지 않은 칸만 새 값과 확인 표시로 바꿔요. edited: 보호자가 하루 칸을 직접 고쳤는지.
  */
+function mergeField(field, before, after, edited) {
+  // 질문에 답한 뒤라도 약봉투에서 숫자가 다르거나 흐리게 읽혔으면 다시 확인해요.
+  const newMismatch = after.mismatch && !before.mismatch;
+  const newBlur = !edited && before.question && after.low && !after.question;
+  if ((newMismatch || newBlur) && field.resolved !== 'edited') {
+    const { resolved: _, ...rest } = sameValue(field, before) ? after : field;
+    return { ...rest, low: true, mismatch: after.mismatch, question: false, reason: after.reason };
+  }
+  if (field.resolved || !sameValue(field, before)) return field;
+  const markChanged = ['low', 'reason', 'mismatch', 'question'].some((prop) => before[prop] !== after[prop]);
+  return !sameValue(before, after) || markChanged ? after : field;
+}
+
+/**
+ * '필요할 때만'을 고른 카드는 하루와 용법 칸에 필요시 글자가 있어요. 약봉투 값은 보관해 둔 '정해진 대로' 값에 넣고,
+ * 보이는 글자를 다시 만들어요. 그래야 약봉투를 먼저 더하든 답을 먼저 고르든 같은 값이 돼요.
+ */
+function mergeAsNeededCard(merged, med, old, next) {
+  const saved = med.regularValues;
+  const savedPerDay = typeof saved.perDay === 'string' ? { value: saved.perDay } : saved.perDay;
+  const perDay = answered(mergeField(savedPerDay, old.perDay, next.perDay, med.perDayEdited));
+  const newTiming = saved.timing === old.timing.value ? next.timing : null;
+  const timing = newTiming?.value ?? saved.timing;
+  const mode = newTiming ? newTiming.mode : saved.mode;
+  merged.regularValues = { ...saved, perDay, timing, mode };
+  if (timing !== saved.timing && med.timing.value === asNeededTiming(saved.timing)) {
+    const value = asNeededTiming(timing);
+    merged.timing = { ...med.timing, value, mode: usageMode({ value }) };
+  }
+  if (med.perDayEdited) return;
+  if (next.maxDailyCount == null) {
+    if (JSON.stringify(perDay) !== JSON.stringify(savedPerDay)) merged.perDay = asNeededPerDay({ perDay, maxDailyCount: null });
+  } else if (med.maxDailyCount !== next.maxDailyCount || med.maxDailyCountLow !== next.maxDailyCountLow) {
+    merged.perDay = asNeededPerDay(next);
+  }
+}
+
 export function mergePillBagMeds(meds, oldServerMeds, newServerMeds, sourceType) {
   const prepare = (m) => prepareOcrMed(toConfirmMed(m), sourceType);
   const before = new Map(oldServerMeds.map((m) => [m.medication_id, prepare(m)]));
@@ -406,21 +444,18 @@ export function mergePillBagMeds(meds, oldServerMeds, newServerMeds, sourceType)
     const next = after.get(med.medicationId);
     if (!old || !next) return med;
     const merged = { ...med };
+    const asNeeded = med.asNeededChoice === 'PRN' && med.regularValues;
     for (const key of CARD_FIELDS) {
-      // 숫자가 서로 다르다는 건 새 소식이라 '값이 맞아요'로 둔 칸에도 띄워요. 화면에서 바뀐 값은 그대로 둬요.
-      if (next[key].mismatch && !old[key].mismatch && med[key].resolved !== 'edited') {
-        const { resolved: _, ...field } = sameValue(med[key], old[key]) ? next[key] : med[key];
-        merged[key] = { ...field, low: true, mismatch: true, reason: next[key].reason };
-        continue;
-      }
-      if (med[key].resolved || !sameValue(med[key], old[key])) continue;
-      const markChanged = ['low', 'reason', 'mismatch'].some((prop) => old[key][prop] !== next[key][prop]);
-      if (!sameValue(old[key], next[key]) || markChanged) merged[key] = next[key];
+      if (asNeeded && (key === 'perDay' || key === 'timing')) continue;
+      const field = mergeField(med[key], old[key], next[key], key === 'perDay' && med.perDayEdited);
+      // 이미 답한 카드에는 질문 때문에 붙는 표시를 새로 만들지 않아요.
+      merged[key] = med.asNeededChoice && field !== med[key] ? answered(field) : field;
     }
-    if (!med.asNeededChoice) {
-      merged.asNeededCheck = next.asNeededCheck;
-      // 보호자가 횟수를 고친 카드는 그 최대 횟수를 남겨요.
-      if (sameValue(med.perDay, old.perDay)) merged.maxDailyCount = next.maxDailyCount;
+    if (asNeeded) mergeAsNeededCard(merged, med, old, next);
+    if (!med.asNeededChoice) merged.asNeededCheck = next.asNeededCheck;
+    if (!med.perDayEdited) {
+      merged.maxDailyCount = next.maxDailyCount;
+      merged.maxDailyCountLow = next.maxDailyCountLow;
     }
     if (merged.dose !== med.dose) {
       merged.unit = next.unit;
@@ -430,12 +465,15 @@ export function mergePillBagMeds(meds, oldServerMeds, newServerMeds, sourceType)
   });
 }
 
-// 임시 저장 뒤 약봉투가 더해졌으면 아직 답하지 않은 약의 질문만 갱신해요.
+// 임시 저장 뒤 약봉투가 더해졌으면 아직 답하지 않은 약의 질문과 최대 횟수를 갱신해요.
 function restoreDraftMeds(meds, serverMeds) {
-  const latest = new Map(serverMeds.map((m) => [m.medicationId, m.asNeededCheck]));
+  const latest = new Map(serverMeds.map((m) => [m.medicationId, m]));
   return meds.map((med) => {
-    if (med.asNeededChoice || med.medicationId == null || !latest.has(med.medicationId)) return med;
-    return { ...med, asNeededCheck: latest.get(med.medicationId) };
+    const next = latest.get(med.medicationId);
+    if (med.asNeededChoice || med.medicationId == null || !next) return med;
+    const restored = { ...med, asNeededCheck: next.asNeededCheck };
+    if (med.perDayEdited) return restored;
+    return { ...restored, maxDailyCount: next.maxDailyCount, maxDailyCountLow: next.maxDailyCountLow };
   });
 }
 
@@ -648,14 +686,15 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const removeMed = (id) => setMeds((list) => list.filter((m) => m.id !== id));
   const addMed = () => setMeds((list) => [...list, emptyMed()]);
   const lowCount = countLow(meds);
-  const hasMismatch = meds.some((m) => medFields.some(([k]) => needsFieldCheck(m[k]) && m[k].mismatch));
+  const hasMismatchOrQuestion = meds.some((m) =>
+    medFields.some(([k]) => needsFieldCheck(m[k]) && (m[k].mismatch || m[k].question)));
   const blankCount = countWithBlank(meds);
   // 자동 보정된 이름을 아직 고르지 않은 약 — 하나라도 있으면 확정 버튼을 막고 이유를 보여 줘요.
   const pendingNames = meds.filter(needsNameCheck).length;
   // 먹는 약인지 아직 고르지 않은 약 — 앱이 먹는 약으로 짐작하지 않도록 고를 때까지 확정을 막아요.
   const pendingRoutes = meds.filter(needsRouteCheck).length;
   const pendingAsNeeded = meds.filter(needsAsNeededCheck).length;
-  const asNeededMessage = `필요할 때 먹는 약인지 확인하지 않은 약이 ${pendingAsNeeded}개 있어요.`;
+  const asNeededMessage = `필요할 때만 쓰는 약인지 확인하지 않은 약이 ${pendingAsNeeded}개 있어요.`;
   const registerDisabled = saving || bagBusy || pendingNames > 0 || pendingRoutes > 0 || pendingAsNeeded > 0 || codesUnanswered;
   const showPending = (kind) => {
     const card = document.querySelector(`[data-${kind}-pending="true"]`);
@@ -906,7 +945,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           </div>
 
           <div className="flex min-w-0 flex-col gap-5">
-            {lowCount > 0 && <LowConfidenceBanner count={lowCount} mismatch={hasMismatch} />}
+            {lowCount > 0 && <LowConfidenceBanner count={lowCount} onlyBlurry={!hasMismatchOrQuestion} />}
             {blankCount > 0 && (
               <p role="note" className="rounded-lg bg-sunk px-3.5 py-3 text-14">
                 {blankCount}개 약에 읽지 못한 칸이 있어요. 비워 둔 채로 가이드를 만들 수 있고,

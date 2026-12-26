@@ -40,7 +40,7 @@ result = await run_in_threadpool(run_ocr, image_bytes, source_type)
     { "name": "세파클러건조시럽", "insurance_code": "643901230",
       "dose_per_time": 4.2, "unit": "mL", "daily_count": 3, "total_days": 5,
       "max_daily_count": null, "as_needed": false, "usage": "식후 30분",
-      "as_needed_check": false, "number_mismatch_fields": [],
+      "as_needed_check": false, "as_needed_low_fields": [], "number_mismatch_fields": [],
       "route": "ORAL", "dosage_form": "DRY_SYRUP", "confidence": 0.95 }
   ]
 }
@@ -109,7 +109,8 @@ CLOVA가 자음·모음 하나를 잘못 읽은 약 이름을 식약처 허가�
 | `unit_source` | `read`(처방전 1회량과 같은 상자 또는 약봉투 단위 칸에서 읽음) · `inferred`(이름·제형으로 짐작) · `null`(단위 없음) | API `unit_inferred` |
 | `name_correction` | 고쳤을 때만 `{rules, code_checked, code_confirmed, matched_items}`. 안 고쳤으면 `null` | 아직 읽지 않음(보정 당시 근거로 확인 단계를 고정하는 데 쓸 예정) |
 | `field_confidence` | 칸별 신뢰도 8개 키(아래). 0~1 또는 `null` | `field_checks()` → API `low_fields`(0.8 미만 칸만 확인 필요), `code_is_reliable()` |
-| `as_needed_check` | 필요할 때만 먹는 약인지 물어볼 때만 `true` | 이미 필요시이거나 보호자가 고친 약은 API에서 `false` |
+| `as_needed_check` | 필요할 때만 쓰는 약인지 물어볼 때만 `true` | 이미 필요시이거나 보호자가 고친 약은 API에서 `false` |
+| `as_needed_low_fields` | 필요시 여부를 묻기 위해서만 신뢰도를 낮춘 처방전 칸 이름을 정렬한 목록 | 약봉투와 영수증은 `[]` |
 | `number_mismatch_fields` | 숫자가 맞지 않은 칸 이름을 정렬한 목록. 없으면 `[]` | `low_fields`에도 있는 칸만 API `mismatch_low_fields`로 보냄 |
 
 처방전 총량이 맞지 않으면 `dose_per_time`, `daily_count`, `total_days`를 목록에 넣습니다.
@@ -297,6 +298,8 @@ CLOVA 원문 층(약 이름·보험코드·날짜가 읽은 글자 안에 있는
 - 처방전은 필요시인지 불분명한 증상 조건이나 `1일 최대 N회`가 있으면 `as_needed_check`를 켭니다.
   약봉투는 복용법에 이런 표현이나 `발열시`, `열날때` 같은 필요시 표현이 있을 때 켭니다. 주의사항은 보지 않습니다.
   이미 필요시인 약, 용법에 `추가`가 있는 약, 영수증 표만 읽은 약은 묻지 않습니다. `추가`가 있어도 처방전 칸 신뢰도 상한은 그대로입니다.
+- `daily_count`와 `usage` 중 질문 때문에 신뢰도를 낮추기 직전에 0.8 이상이던 칸만 `as_needed_low_fields`에 넣습니다.
+  원래 흐리거나 신뢰도가 없는 칸, 총량이 맞지 않아 이미 신뢰도를 낮춘 칸은 뺍니다.
 - 단위 미인쇄 분리형 약봉투(`medicine_bag_other_layout_parser.py`): 복약안내와 영수증이 1:1 결합된 약 중 `g`·`포`·`mL`가 혼재하는 `POWDER`·`DRY_SYRUP`은 제형 짐작(`inferred`)을 유지하면서 `field_confidence.dose_per_time`을 `0.79` 이하로 낮춰 S-04 카드에서도 확인을 묻습니다.
 - 약 이름 OCR 오타: 처방전의 `insurance_code`(9자리 보험코드)는 정확히 읽히므로, 보험코드로 공식 약 이름을
   찾아 바로잡는 방법을 검토할 수 있습니다 (심평원 약가 마스터 등).

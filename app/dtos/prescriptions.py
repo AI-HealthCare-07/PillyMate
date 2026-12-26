@@ -51,7 +51,7 @@ class MedicationConfirmItem(BaseModel):
     )
     as_needed_checked: bool = Field(
         False,
-        description="6번 as_needed_check가 true인 약을 필요할 때만 먹는지 보호자가 답했는지. "
+        description="6번 as_needed_check가 true인 약을 필요할 때만 쓰는지 보호자가 답했는지. "
         "첫 확정 때 as_needed가 false이면 답이 필요하다(422). DB에는 저장하지 않는다.",
     )
 

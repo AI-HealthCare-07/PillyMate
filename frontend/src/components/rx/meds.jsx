@@ -66,7 +66,9 @@ export const needsFieldCheck = (v) => Boolean(v?.low && !v.resolved);
 function fieldHelp(field) {
   if (!needsFieldCheck(field)) return undefined;
   const reason = field.reason ?? '확인 필요';
-  return field.mismatch ? `${reason} (숫자가 서로 달라요)` : `${reason} · 흐릿하게 읽혔어요`;
+  if (field.mismatch) return `${reason} (숫자가 서로 달라요)`;
+  if (field.question) return `${reason} (필요할 때만 쓰는 약인지에 따라 달라요)`;
+  return `${reason} (흐릿하게 읽혔어요)`;
 }
 
 /** 숫자만 있고 단위가 없는 1회 양 (바르는 약 제외) — '단위 입력 필요' */
@@ -395,7 +397,7 @@ function RouteCheck({ med, onChoose }) {
   );
 }
 
-const AS_NEEDED_CHOICES = [['PRN', '필요할 때만 먹어요'], ['REGULAR', '정해진 대로 먹어요']];
+const AS_NEEDED_CHOICES = [['PRN', '필요할 때만 써요'], ['REGULAR', '정해진 대로 써요']];
 
 function AsNeededCheck({ med, onChoose }) {
   const pending = needsAsNeededCheck(med);
@@ -403,8 +405,8 @@ function AsNeededCheck({ med, onChoose }) {
   if (!med.asNeededCheck || (!pending && !med.asNeededChoice)) return null;
   return (
     <div className={`flex flex-col gap-3 rounded-lg border p-3.5 ${pending ? 'border-mark bg-mark-soft' : 'border-line bg-paper'}`}>
-      <p className={`text-14 font-semibold ${pending ? 'text-mark-ink' : 'text-ink'}`}>필요할 때만 먹는 약인가요?</p>
-      <div role="radiogroup" aria-label={`${med.name} 필요할 때만 먹는 약인지 고르기`} className="flex gap-2">
+      <p className={`text-14 font-semibold ${pending ? 'text-mark-ink' : 'text-ink'}`}>필요할 때만 쓰는 약인가요?</p>
+      <div role="radiogroup" aria-label={`${med.name} 필요할 때만 쓰는 약인지 고르기`} className="flex gap-2">
         {AS_NEEDED_CHOICES.map(([value, label]) => {
           const on = med.asNeededChoice === value;
           return (
@@ -621,7 +623,7 @@ function DrugNameField({ cardId, value, picked, onType, onPick, onUnpick, onKpic
  */
 function resolveField(old, next, checked) {
   if (!old.low) return { ...next, ...(old.mode && !next.mode ? { mode: old.mode } : {}) };
-  const base = { ...next, low: true, reason: old.reason, mismatch: old.mismatch };
+  const base = { ...next, low: true, reason: old.reason, mismatch: old.mismatch, question: old.question };
   const changed = next.value !== String(old.value ?? '').trim();
   if (changed && next.value) return { ...base, resolved: 'edited' };
   if (!changed && checked) return { ...base, resolved: 'checked' };

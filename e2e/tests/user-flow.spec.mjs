@@ -11,7 +11,7 @@ test('로그인 → 아이 선택 → 처방 등록 → 가이드 → 복약 완
   await switchChild(page, '나래');
   await switchChild(page, '가온');
   await uploadPrescription(page, '가온');
-  await page.getByRole('radio', { name: '정해진 대로 먹어요' }).click();
+  await page.getByRole('radio', { name: '정해진 대로 써요' }).click();
   const { id } = await confirmPrescription(page);
   await makeGuide(page);
   await expect(main(page)).toContainText('한결산부인과의원');
@@ -27,7 +27,7 @@ test('로그인 → 아이 선택 → 처방 등록 → 가이드 → 복약 완
   await give.click();
   await expect(cancel).toBeVisible();
   const morning = async () => (await stored(id)).doses.filter((d) => d.slot === '아침' && d.is_taken).length;
-  await expect.poll(morning).toBe(1); // 정해진 대로 먹는다고 고른 부스코판만 정기 일정에 들어가요.
+  await expect.poll(morning).toBe(1); // 정해진 대로 쓴다고 고른 부스코판만 정기 일정에 들어가요.
   expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
   await page.reload();
   await slotTab(page, '아침').click();
@@ -53,14 +53,14 @@ test.describe('24번 처방: 필요할 때 하루 최대 3회', () => {
     const s = await seed();
     await loginOnScreen(page, s);
     await uploadPrescription(page, '가온');
-    await expect(page.getByRole('radiogroup', { name: /필요할 때만 먹는 약인지/ })).toHaveCount(1);
+    await expect(page.getByRole('radiogroup', { name: /필요할 때만 쓰는 약인지/ })).toHaveCount(1);
     const question = page.getByRole('radiogroup', { name: /부스코판당의정 필요할 때만/ });
-    await expect(page.getByText('필요할 때 먹는 약인지 확인하지 않은 약이 1개 있어요.').filter({ visible: true })).toBeVisible();
+    await expect(page.getByText('필요할 때만 쓰는 약인지 확인하지 않은 약이 1개 있어요.').filter({ visible: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /처방 등록하기/ }).last()).toBeDisabled();
-    const prn = question.getByRole('radio', { name: '필요할 때만 먹어요' });
+    const prn = question.getByRole('radio', { name: '필요할 때만 써요' });
     await prn.click();
     await expect(prn).toBeChecked();
-    await question.getByRole('radio', { name: '정해진 대로 먹어요' }).click();
+    await question.getByRole('radio', { name: '정해진 대로 써요' }).click();
     await expect(prn).not.toBeChecked();
     await prn.click();
     const { id, body } = await confirmPrescription(page);
