@@ -62,7 +62,13 @@ from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.disease_warnings import disease_warning_signs
 from app.services.guide.disease_warnings import load_table as disease_warning_table
 from app.services.guide.kdca_doc_map import SYMPTOM_DOCS
-from app.services.guide.kdca_home_care import fallback_template, kdca_home_care_template, kdca_symptom_template
+from app.services.guide.kdca_home_care import (
+    fallback_template,
+    kdca_home_care_template,
+    kdca_symptom_template,
+    picked_quote_source,
+    picked_symptom_quotes,
+)
 from app.services.guide.merge import allergy_ingredients, interval_hours
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.prompts import SYSTEM_PROMPT
@@ -1594,7 +1600,7 @@ def generate(
         disease_group = "other"  # 다래끼·변비·수두 등 템플릿이 없는 질환
         tpl = kdca_home_care_template(prescription, child["age_months"])
         if tpl is None and not has_diagnosis:
-            # 병명을 모를 때: 증상 버튼 중 질병관리청 증상 문서가 있는 것(열·설사·변비)만. 증상으로 병을 짐작하지 않는다
+            # 병명을 모를 때는 고른 증상에 맞는 질병관리청 원문만 쓴다. 증상으로 병을 짐작하지 않는다
             tpl = kdca_symptom_template(prescription.get("symptoms"), child["age_months"])
         if has_diagnosis:
             life_scope = "disease" if tpl else "no_data"
@@ -1647,11 +1653,20 @@ def generate(
 def symptom_coverage(symptoms: list[str] | None, tpl: dict) -> list[dict]:
     """병명 없이 고른 증상마다 공식 생활 안내 자료가 있는지 (2026-12-21 실험 C). 화면이 증상별 안내 범위를 보여 준다.
 
-    source: 그 증상의 질병관리청 증상 문서가 이번 생활 안내 후보에 들어갔으면 'KDCA-<번호>', 아니면 None(자료 없음).
-    증상으로 병을 짐작하지 않으므로 병별 문서는 보지 않는다 (kdca_doc_map.SYMPTOM_DOCS만)."""
-    used = set((tpl.get("sources") or {}).keys())
+    열, 설사, 변비는 증상 문서가, 구토, 발진은 그 증상에 맞게 고른 문장이 후보에 들어갔을 때만 출처를 적는다."""
+    used = tpl.get("sources") or {}
     out = []
     for s in symptoms or []:
         key = f"KDCA-{SYMPTOM_DOCS[s]}" if s in SYMPTOM_DOCS else None
+        if s in picked_symptom_quotes():
+            key = next(
+                (
+                    source
+                    for section in tpl.get("sections", [])
+                    for i in section["items"]
+                    if (source := picked_quote_source(s, i["id"], i["text"]))
+                ),
+                None,
+            )
         out.append({"symptom": s, "source": key if key in used else None})
     return out

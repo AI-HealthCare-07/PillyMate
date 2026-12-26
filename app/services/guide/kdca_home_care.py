@@ -235,12 +235,28 @@ BY_SYMPTOM_STATUS = "질병관리청 증상 문서 원문 인용 (병명 없이 
 
 
 @cache
-def load_prefetched(path: Path = PREFETCHED_PATH) -> dict[str, dict]:
+def _load_kdca(path: Path) -> dict:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))["docs"]
-    except (OSError, ValueError, KeyError) as e:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
         logger.warning("질병관리청 원문 파일을 읽지 못했어요: %s", type(e).__name__)
         return {}
+
+
+def load_prefetched(path: Path = PREFETCHED_PATH) -> dict[str, dict]:
+    return _load_kdca(path).get("docs", {})
+
+
+def picked_symptom_quotes() -> dict[str, list[dict]]:
+    return _load_kdca(SYMPTOM_QUOTES_PATH).get("symptoms", {})
+
+
+def picked_quote_source(symptom: str, item_id: str, text: str) -> str | None:
+    """설사와 구토, 열과 발진은 출처가 겹쳐 문서 번호와 고른 문장을 함께 본다."""
+    for quote in picked_symptom_quotes().get(symptom, []):
+        if item_id.startswith(f"kdca.{quote['sn']}.") and text == quote["text"]:
+            return f"KDCA-{quote['sn']}"
+    return None
 
 
 def sentences(text: str) -> list[str]:
@@ -296,6 +312,23 @@ def keep(sentence: str, age_months: int, doc: KdcaDoc) -> bool:
     return not unsuitable_for_child(sentence, age_months, doc)
 
 
+def _picked_item(doc: KdcaDoc, quote: dict, number: str, age_months: int) -> tuple[str, str, dict] | None:
+    if age_months < quote.get("min_months", 0) or unsuitable_for_child(quote["text"], age_months, doc):
+        return None
+    key = quote["key"]
+    return (
+        key,
+        CATEGORY_TITLES[key],
+        {
+            "id": f"kdca.{doc.sn}.{number}",
+            "text": quote["text"],
+            "source": f"KDCA-{doc.sn}",
+            "quote": True,
+            "category": key,
+        },
+    )
+
+
 def doc_items(
     doc: KdcaDoc, raw: dict, age_months: int, excluded: list[dict] | None = None
 ) -> list[tuple[str, str, dict]]:
@@ -307,19 +340,7 @@ def doc_items(
     """
     if "items" in raw:
         return [
-            (
-                i["key"],
-                CATEGORY_TITLES[i["key"]],
-                {
-                    "id": f"kdca.{doc.sn}.{n}",
-                    "text": i["text"],
-                    "source": f"KDCA-{doc.sn}",
-                    "quote": True,
-                    "category": i["key"],
-                },
-            )
-            for n, i in enumerate(raw["items"], 1)
-            if age_months >= i.get("min_months", 0) and not unsuitable_for_child(i["text"], age_months, doc)
+            row for n, i in enumerate(raw["items"], 1) if (row := _picked_item(doc, i, str(n), age_months)) is not None
         ]
     out, seen = [], set()
     for sec in raw.get("sections", []):
@@ -660,11 +681,12 @@ def kdca_home_care_template(
 def kdca_symptom_template(
     symptoms: list[str] | None, age_months: int, prefetched: dict[str, dict] | None = None
 ) -> dict | None:
-    """병명도 확인한 질병분류기호도 없는 처방: 보호자가 고른 증상 중 질병관리청 증상 문서가 있는 것(열·설사·변비)만 원문을 인용한다.
+    """병명도 확인한 질병분류기호도 없을 때 증상 문서(열, 설사, 변비)와 증상별로 고른 원문(구토, 발진)을 인용한다.
 
-    증상으로 병을 짐작하지 않으므로 병별 문서(장염·감기 등)는 붙이지 않는다 (kdca_doc_map.SYMPTOM_DOCS). 쓸 문서가 없으면 None."""
+    증상으로 병을 짐작하지 않으므로 병별 문서는 붙이지 않는다. 쓸 문장이 없으면 None."""
     sns = [SYMPTOM_DOCS[s] for s in symptoms or [] if s in SYMPTOM_DOCS]
-    if not sns:
+    picked = [s for s in symptoms or [] if s in picked_symptom_quotes()]
+    if not sns and not picked:
         return None
     prefetched = load_prefetched() if prefetched is None else prefetched
     quotes = load_prefetched(SYMPTOM_QUOTES_PATH)
@@ -676,7 +698,37 @@ def kdca_symptom_template(
             else docs_for_sns([sn], age_months // 12, age_months=age_months)
         )
     prefetched = {**prefetched, **quotes}
-    return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS)
+    return _template_from_docs(docs, age_months, prefetched, BY_SYMPTOM_STATUS, picked=picked)
+
+
+def _source(sn: int, raw: dict) -> dict:
+    return {
+        "title": f"질병관리청 국가건강정보포털 「{raw.get('title') or sn}」 (공공누리 제4유형, 원문 인용)",
+        "url": KDCA_VIEW_URL.format(sn=sn),
+    }
+
+
+def _add_symptom_quotes(
+    picked: list[str], age_months: int, prefetched: dict[str, dict], sections: dict[str, dict], sources: dict[str, dict]
+) -> None:
+    """기존 문서의 문장 뒤에 증상별로 고른 문장만 붙인다. 같은 원문은 한 번만 둔다."""
+    seen = {i["text"] for section in sections.values() for i in section["items"]}
+    number = 0
+    for symptom, quotes in picked_symptom_quotes().items():
+        for quote in quotes:
+            # 고르지 않은 증상의 문장도 세어, 어떤 버튼을 골라도 같은 문장은 같은 번호다. 문서 문장 번호(숫자)와 겹치지 않게 p를 붙인다
+            number += 1
+            sn = quote["sn"]
+            raw = prefetched.get(str(sn))
+            if symptom not in picked or not raw or quote["text"] in seen:
+                continue
+            row = _picked_item(KdcaDoc("", sn, "symptom"), quote, f"p{number}", age_months)
+            if row is None:
+                continue
+            key, title, item = row
+            sections.setdefault(key, {"key": key, "title": title, "items": []})["items"].append(item)
+            sources.setdefault(item["source"], _source(sn, raw))
+            seen.add(item["text"])
 
 
 def fallback_template(template: dict | None) -> dict | None:
@@ -724,7 +776,12 @@ def _template_id(sources: dict[str, dict]) -> str:
 
 
 def _template_from_docs(
-    docs: list[KdcaDoc], age_months: int, prefetched: dict[str, dict], review_status: str
+    docs: list[KdcaDoc],
+    age_months: int,
+    prefetched: dict[str, dict],
+    review_status: str,
+    *,
+    picked: list[str] | None = None,
 ) -> dict | None:
     """문서 목록 → 생활 안내 템플릿 (칸 순서대로, 문장은 고치지 않음). 쓸 문장이 없으면 None.
 
@@ -749,10 +806,9 @@ def _template_from_docs(
             section = {"key": key, "title": title, "items": [], **({"course_note": True} if key == "course" else {})}
             sections.setdefault(key, section)["items"].append(item)
         if used:
-            sources[f"KDCA-{doc.sn}"] = {
-                "title": f"질병관리청 국가건강정보포털 「{raw.get('title') or doc.sn}」 (공공누리 제4유형, 원문 인용)",
-                "url": KDCA_VIEW_URL.format(sn=doc.sn),
-            }
+            sources[f"KDCA-{doc.sn}"] = _source(doc.sn, raw)
+    if picked:
+        _add_symptom_quotes(picked, age_months, prefetched, sections, sources)
     if not sections:
         return None
     return {
