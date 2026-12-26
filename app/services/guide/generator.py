@@ -49,7 +49,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
-from app.services.guide.allergy_entry_split import says_no_allergy, split_joined
+from app.services.guide.allergy_entry_split import says_no_allergy, split_joined, unknown_names
 from app.services.guide.allergy_label_rules import (
     LabelHit,
     PermitFacts,
@@ -642,8 +642,8 @@ def _med_names(m: dict) -> list[str]:
     return [n for n in (m.get("name"), m.get("name_on_prescription"), m.get("picked_ingredient")) if n]
 
 
-def _label_hits(allergies: list[str], m: dict) -> tuple[tuple[list[str], AllergyRule] | None, list[str]]:
-    """허가정보로 확인하는 알레르기 × 약 1개 → (처음 걸린 (입력, 규칙) 또는 None, 확인하지 못한 입력).
+def _label_hits(allergies: list[str], m: dict) -> tuple[list[tuple[list[str], AllergyRule]], list[str]]:
+    """허가정보로 확인하는 알레르기 × 약 1개 → (걸린 (입력들, 규칙) 모두, 확인하지 못한 입력). 문장이 같은 입력은 한 묶음이다.
 
     확인하지 못한 입력: 약에 허가정보 조회를 했는데(allergy_facts 칸이 있음) 같은 제품 허가정보가 없거나 첨가제 칸이 없을 때.
     조회를 하지 않은 약(칸 없음, 단위 테스트 등)은 약 이름만 본다.
@@ -653,64 +653,112 @@ def _label_hits(allergies: list[str], m: dict) -> tuple[tuple[list[str], Allergy
     oral = m.get("route") in (None, "내복")
     drug_form = form_word(facts.item_name if facts else m.get("name"))
     names = _med_names(m)
-    hit_rule: tuple[list[str], AllergyRule] | None = None
+    hits: list[tuple[list[str], AllergyRule]] = []
     unchecked: list[str] = []
     for a in allergies:
         for cat in categories_of(a):
             hit = check_medication(cat, facts, names, oral, drug_form)
             if hit:
-                if hit_rule is None:
-                    hit_rule = ([a], _label_rule(hit))
-                elif hit_rule[1].caution == _label_rule(hit).caution and a not in hit_rule[0]:
-                    hit_rule[0].append(a)
+                rule = _label_rule(hit)
+                same = next((h for h, r in hits if r == rule), None)
+                if same is None:
+                    hits.append(([a], rule))
+                elif a not in same:
+                    same.append(a)
                 break
             if looked_up and not facts_fully_known(facts) and (oral or not cat.oral_only) and a not in unchecked:
                 unchecked.append(a)
-    return hit_rule, unchecked
+    return hits, unchecked
 
 
-def _ingredient_rule_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
-    """ALLERGY_RULES(약 성분 짝, 페니실린 등)에 맞는 약."""
-    out: dict[int, tuple[list[str], AllergyRule]] = {}
+def _ingredient_rule_hits(allergies: list[str], m: dict) -> list[tuple[list[str], AllergyRule]]:
+    """ALLERGY_RULES(약 성분 짝, 페니실린 등) 중 이 약에 맞는 규칙."""
+    out = []
+    names = f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}"
     for rule in ALLERGY_RULES:
         hit = [a for a in allergies if any(w in a for w in rule.words)]
-        if not hit:
-            continue
-        for m in medications:
-            names = f"{m.get('name') or ''} {m.get('name_on_prescription') or ''}"
-            # 복합 key('amoxicillin/설박탐피복실')도 성분 하나씩 본다 (service.permit_combination_ingredient)
-            in_rule = any(has_allergy_ingredient(m.get("ingredient"), key) for key in rule.ingredients)
-            if in_rule or any(w in names for w in rule.name_words):
-                out.setdefault(m["medication_id"], (hit, rule))
+        # 복합 key('amoxicillin/설박탐피복실')도 성분 하나씩 본다 (service.permit_combination_ingredient)
+        in_rule = any(has_allergy_ingredient(m.get("ingredient"), key) for key in rule.ingredients)
+        if hit and (in_rule or any(w in names for w in rule.name_words)):
+            out.append((hit, rule))
     return out
 
 
-def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
-    """알레르기 규칙에 맞는 약 → {medication_id: (걸린 알레르기 입력, 규칙)}. 먼저 맞은 규칙 하나만.
+# 여러 알레르기의 주의 문장을 이을 때 문장마다 되풀이되는 끝말. 맨 끝에 한 번만 둔다
+_ASK_BEFORE = "먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 
-    순서: ALLERGY_RULES(약 성분 짝) → 같은 성분(SAME_INGREDIENT_RULE)
-          → 식약처 허가정보(첨가제·허가 문장, allergy_label_rules) → 허가정보로 확인하지 못한 약('약사에게 알려 주세요', UNCHECKED_RULE)
-    약 성분 자체에 대한 알레르기를 첨가제·불내성보다 먼저 본다: ['이부프로펜', '과당불내성'] + 어린이부루펜시럽에서
-    '첨가제에 D-소르비톨액' 경고가 '같은 성분' 경고를 가리던 문제 (PR #88 리뷰)
+
+def _join_cautions(cautions: list[str]) -> str:
+    """주의 문장 여러 개 → 한 칸 글. 되풀이되는 '먹이기 전에 … 확인해 주세요.'는 맨 끝에 한 번만."""
+    cautions = list(dict.fromkeys(c for c in cautions if c))
+    if len(cautions) < 2:
+        return "".join(cautions)
+    parts = []
+    for c in cautions:
+        c = c.removesuffix(_ASK_BEFORE).strip()
+        parts.append(c if c.endswith((".", "!", "?")) or not c else f"{c}.")
+    return " ".join([*(p for p in parts if p), _ASK_BEFORE])
+
+
+def _merge_rules(parts: list[tuple[list[str], AllergyRule]]) -> tuple[list[str], AllergyRule]:
+    """한 약에 걸린 (입력들, 규칙) 여럿 → 이유와 주의를 모두 담은 하나. 하나뿐이면 그대로.
+
+    걸린 규칙이 하나라도 있으면 '확인 못 함' 안내는 이유에만 남고, 걸린 입력(hit)에는 넣지 않는다.
     """
-    out = _ingredient_rule_hits(allergies, medications)
-    for m in medications:
-        hit = [a for a in allergies if allergy_entry_hits_ingredient(a, m.get("ingredient"))]
-        if hit:
-            out.setdefault(m["medication_id"], (hit, SAME_INGREDIENT_RULE))
-    unchecked_by_med: dict[int, list[str]] = {}
-    for m in medications:
-        label_hit, unchecked = _label_hits(allergies, m)
-        if label_hit:
-            out.setdefault(m["medication_id"], label_hit)
-        if unchecked:
-            unchecked_by_med[m["medication_id"]] = unchecked
-    for mid, unchecked in unchecked_by_med.items():
-        out.setdefault(mid, (unchecked, UNCHECKED_RULE))
-    # 약 계열 알레르기('세팔로스포린' 등)·허가 품목 같은 성분은 그 약의 식약처 허가 문장으로만 연결한다 (확인 못 함 안내를 대신함)
-    from app.services.guide.allergy_class_label import add_label_hits
+    if len(parts) == 1:
+        return parts[0]
+    main = [p for p in parts if not p[1].notice_only]
+    rest = [p for p in parts if p[1].notice_only]
+    first, *others = [f"{r.heading.format(allergy=', '.join(h))}: {r.why.format()}" for h, r in [*main, *rest]]
+    heading, why = first.split(": ", 1)
+    hits = list(dict.fromkeys(a for h, _ in (main or rest) for a in h))
+    caution = _join_cautions([r.caution.format(allergy=", ".join(h)) for h, r in main])
+    return hits, AllergyRule(
+        (),
+        frozenset(),
+        (),
+        _brace_safe("; ".join([why, *others])),
+        _brace_safe(caution),
+        heading=_brace_safe(heading),
+        notice_only=not main,
+    )
 
-    return add_label_hits(out, allergies, medications)
+
+def _allergy_hits(allergies: list[str], medications: list[dict]) -> dict[int, tuple[list[str], AllergyRule]]:
+    """알레르기 규칙에 맞는 약 → {medication_id: (걸린 알레르기 입력들, 규칙)}. 여러 규칙에 걸리면 이유와 주의를 모두 담는다.
+
+    순서: ALLERGY_RULES(약 성분 짝) → 같은 성분(SAME_INGREDIENT_RULE) → 식약처 허가정보(첨가제·허가 문장, allergy_label_rules)
+          → 약 계열·허가 품목 같은 성분(allergy_class_label) → 확인하지 못한 입력('약사에게 알려 주세요')
+    알레르기 입력 하나는 먼저 맞은 규칙에만 넣는다 (같은 입력을 두 번 말하지 않는다).
+    예전에는 먼저 맞은 규칙 하나만 남겨, ['이부프로펜', '과당불내성'] + 어린이부루펜시럽에서 첨가제 이유가 빠졌다.
+    """
+    from app.services.guide.allergy_class_label import class_rule_hits, class_unchecked
+
+    out: dict[int, tuple[list[str], AllergyRule]] = {}
+    for m in medications:
+        left = list(allergies)
+        found: list[tuple[list[str], AllergyRule]] = []
+
+        def take(parts: list[tuple[list[str], AllergyRule]], left=left, found=found) -> None:
+            for hit, rule in parts:
+                if new := [a for a in hit if a in left]:
+                    found.append((new, rule))
+                    left[:] = [a for a in left if a not in new]
+
+        take(_ingredient_rule_hits(left, m))
+        if same := [a for a in left if allergy_entry_hits_ingredient(a, m.get("ingredient"))]:
+            take([(same, SAME_INGREDIENT_RULE)])
+        label, unchecked = _label_hits(left, m)
+        take(label)
+        take(class_rule_hits(left, m))
+        # 첨가제와 약 계열은 서로 다른 확인이라 한 입력에 둘 다 남을 수 있다. 약 계열 안내를 뒤에 둔다
+        if unchecked := [a for a in unchecked if a in left]:
+            found.append((unchecked, UNCHECKED_RULE))
+        if unknown_class := class_unchecked(left, m):
+            found.append(unknown_class)
+        if found:
+            out[m["medication_id"]] = _merge_rules(found)
+    return out
 
 
 def allergy_flags(allergies: list[str], medications: list[dict]) -> dict[int, str]:
@@ -774,7 +822,7 @@ def is_checked_allergy(allergy: str) -> bool:
     """앱 규칙 중 하나로 확인하는 알레르기 입력인가: 약 성분 짝(페니실린), 약 성분 이름, 허가정보 분류(계란·페닐케톤뇨증 등).
 
     약 계열 낱말('세팔로스포린')만으로는 확인했다고 보지 않는다: 계열은 약마다 허가 원문 문장이 있을 때만 확인하므로,
-    약별로 add_label_hits가 경고 또는 '확인 못 함' 안내를 붙인다 (PR #152 리뷰).
+    약별로 class_rule_hits가 경고 또는 '확인 못 함' 안내를 붙인다 (PR #152 리뷰).
     """
     return bool(
         any(w in allergy for rule in ALLERGY_RULES for w in rule.words)
@@ -795,8 +843,17 @@ def allergy_applied_text(allergies: list[str]) -> str:
 
 
 def unchecked_allergies(allergies: list[str]) -> list[str]:
-    """앱 규칙 어디에도 맞지 않는 알레르기 입력 ('우유', '새우', '집먼지진드기'). 조용히 넘기지 않고 약사에게 알리도록 안내한다."""
-    return [a for a in allergies if a and not is_checked_allergy(a)]
+    """앱 규칙 어디에도 맞지 않는 알레르기 입력 ('우유', '새우', '집먼지진드기'). 조용히 넘기지 않고 약사에게 알리도록 안내한다.
+
+    '망고 계란'처럼 띄어 쓴 입력에서 '계란'만 알고 '망고'를 모르면 모르는 낱말만 넣는다. 예전에는 하나만 알아도
+    입력 전체를 확인한 것으로 봐서 '망고'의 안내가 빠졌다.
+    """
+    out: list[str] = []
+    for a in allergies:
+        if not a:
+            continue
+        out += unknown_names(a, is_checked_allergy) if is_checked_allergy(a) else [a]
+    return list(dict.fromkeys(out))
 
 
 def ingredient_classes(ingredient: str | None, ingredient_to_class: Mapping[str, str]) -> list[str]:

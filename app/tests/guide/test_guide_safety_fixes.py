@@ -441,9 +441,10 @@ def test_class_allergy_hit_keeps_unchecked_notice_of_other_allergy(monkeypatch):
     monkeypatch.setattr(acl, "same_ingredient_hit", lambda a, m: None)
     monkeypatch.setattr(acl, "class_hit", lambda a, m: hit_item if a == "세팔로스포린" else None)
     monkeypatch.setattr(acl, "label_items", lambda m: [hit_item])
-    out = {41: (["계란"], gen.UNCHECKED_RULE)}
-    hit, rule = acl.add_label_hits(out, ["계란", "세팔로스포린"], [_MED])[41]
-    reason = f"{rule.heading.format(allergy=', '.join(hit))}: {rule.why.format()}"
+    monkeypatch.setattr(gen, "_label_hits", lambda a, m: ([], ["계란"]))  # 첨가제를 조회했지만 알 수 없는 약
+    allergies = ["계란", "세팔로스포린"]
+    _, rule = gen._allergy_hits(allergies, [_MED])[41]
+    reason = gen.allergy_flags(allergies, [_MED])[41]
     assert not rule.notice_only and "세팔로스포린계" in rule.caution  # 경고 문장 유지
     assert "세팔로스포린" in reason and "계란" in reason and "확인하지 못했어요" in reason  # 확인 못 함 안내도 유지
 
@@ -452,7 +453,7 @@ def test_class_allergy_without_permit_text_is_reported_unchecked(monkeypatch):
     """허가 원문이 없어 계열 알레르기를 실제로 확인하지 못한 약은 '확인 못 함' 안내를 붙인다."""
     monkeypatch.setattr(acl, "same_ingredient_hit", lambda a, m: None)
     monkeypatch.setattr(acl, "label_items", lambda m: [{"text": "검수 문장", "kind": "주의", "source": "검수 문서 x"}])
-    hit, rule = acl.add_label_hits({}, ["세팔로스포린"], [_MED])[41]
+    hit, rule = gen._allergy_hits(["세팔로스포린"], [_MED])[41]
     assert rule.notice_only and hit == ["세팔로스포린"] and "확인하지 못했어요" in rule.why
 
 
@@ -1007,8 +1008,11 @@ def test_pediatric_limit_keeps_llm_age_reason():
     )
 
 
-def test_numbered_taboo_digit_after_number_not_split():
-    assert len(tn.split_items("1) 과민증 환자 7)2세 이하의 영아")) == 1
+def test_numbered_taboo_digit_after_patient_is_split():
+    """띄어쓰기 없는 '7)2세 이하의 영아'가 앞 항목에 붙어 나이 금기가 빠지던 것. 문장 속 번호는 나누지 않는다."""
+    items = [i["text"] for i in tn.split_items("1) 과민증 환자 7)2세 이하의 영아")]
+    assert items == ["과민증 환자", "2세 이하의 영아"]
+    assert len(tn.split_items("1) 혈청 칼륨이 5)2 이상인 환자")) == 1
 
 
 def test_restated_allergy_taboo_dropped_only_when_same():

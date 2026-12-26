@@ -157,6 +157,11 @@ INGREDIENT_RULES = [
     ("히드로코르티손부티레이트", "hydrocortisone butyrate"),
     ("로코이드", "hydrocortisone butyrate"),  # [상품명] 로코이드크림 = 히드로코르티손부티레이트
     ("히드로코르티손", "hydrocortisone"),  # [성분명] 히드로코르티손 · 바르는 스테로이드제
+    # 허가 성분 이름이 품목마다 '데소나이드'·'데소니드' 두 가지다. '부데소니드'는 다른 성분이라 NOT_INGREDIENT_WORDS로 먼저 지운다
+    ("데소나이드", "desonide"),  # [성분명] 데소나이드 · 바르는 스테로이드제
+    ("데소니드", "desonide"),  # [성분명] 데소니드 (위와 같은 성분)
+    ("데소덤", "desonide"),  # [상품명] 데소덤크림 = 데소나이드
+    ("데스오웬", "desonide"),  # [상품명] 데스오웬로션 = 데소니드
     ("토브라마이신", "tobramycin"),  # [성분명] 토브라마이신 · 항생 점안제
     ("토브렉스", "tobramycin"),  # [상품명] 토브렉스점안액 = 토브라마이신
     ("레보플록사신", "levofloxacin"),  # [성분명] 레보플록사신 · 항생 점안제
@@ -177,14 +182,19 @@ INGREDIENT_RULES = [
 
 # 성분 낱말이 들어 있지만 그 성분이 아닌 약. 찾기 전에 지운다.
 # 수크로제이철옥시수산화물(벨포로)·구연산제이철(네폭실)은 투석 환자의 인 결합제(ATC V03AE)라 철분제가 아니다 (#223)
-NOT_INGREDIENT_WORDS = ("수크로제이철옥시수산화물", "구연산제이철")
+# 부데소니드(흡입·코 스테로이드)는 글자 안에 '데소니드'가 들어 있지만 다른 성분이다
+NOT_INGREDIENT_WORDS = ("수크로제이철옥시수산화물", "구연산제이철", "부데소니드", "부데소나이드")
+
+
+def _without_other_ingredients(text: str) -> str:
+    for word in NOT_INGREDIENT_WORDS:
+        text = text.replace(word, " ")
+    return text
 
 
 def ingredient_of(*names: str | None) -> str | None:
     """처방전 이름(괄호 속 성분 포함)과 약봉투 이름에서 성분을 찾는다. 모르면 None (추측하지 않음)."""
-    text = unicodedata.normalize("NFC", " ".join(n for n in names if n))
-    for word in NOT_INGREDIENT_WORDS:
-        text = text.replace(word, " ")
+    text = _without_other_ingredients(unicodedata.normalize("NFC", " ".join(n for n in names if n)))
     return next((key for word, key in INGREDIENT_RULES if word in text), None)
 
 
@@ -200,7 +210,7 @@ def allergy_ingredients(text: str | None) -> set[str]:
     레보세티리진 → 세티리진은 아님). 약 이름 앞부분용 낱말(NAME_PREFIX_ONLY_WORDS)은 쓰지 않는다.
     """
     found: set[str] = set()
-    for piece in _ALLERGY_TEXT_PIECES.split(unicodedata.normalize("NFC", text or "")):
+    for piece in _ALLERGY_TEXT_PIECES.split(_without_other_ingredients(unicodedata.normalize("NFC", text or ""))):
         key = next((k for w, k in INGREDIENT_RULES if w in piece and w not in NAME_PREFIX_ONLY_WORDS), None)
         if key:
             found.add(key)

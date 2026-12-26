@@ -1,13 +1,13 @@
 """등록한 '약 계열' 알레르기·기저질환을 그 약의 식약처 허가 문장으로만 연결한다 (계열이 같다는 이유만으로는 걸지 않음).
 
-generator._allergy_hits 끝에서 add_label_hits를 부른다 (운영 규칙 → 같은 성분 → 허가정보 첨가제 → [여기]).
+generator._allergy_hits가 class_rule_hits·class_unchecked를 부른다 (운영 규칙 → 같은 성분 → 허가정보 첨가제 → [여기]).
   - 같은 성분: 허가 품목 성분 이름(한글)과 알레르기 입력이 염 낱말을 뺀 뒤 같을 때만 (포함 아님 — 레보세티리진 ≠ 세티리진).
   - 계열: 낱말표 CLASS_WORDS(보호자 입력 → 허가 문장에서 찾을 낱말. 성분·상품 이름 입력은 식약처 허가 데이터의 ATC 계열로 읽음, ATC_CLASS)의 낱말과 과민·알레르기 낱말이 함께 든
     허가 금기·경고 항목이 있을 때만. '…와 병용 시' 조건 항목은 이 약 단독 금기가 아니라 쓰지 않는다.
     문장은 허가 원문 인용 + '먹이기 전에 확인'.
 service.generate_guide는 apply_allergy_cautions 뒤에 apply_label_followups를 부른다.
   - 무관 알레르기: 어떤 규칙에도 판단할 수 없고 그 약 허가 문장에도 없는 입력이 든 LLM 알레르기 문장은 뺀다 (예: 우유).
-  - 기저질환: 처방 메모 '기저질환: …'의 질환이 그 약 허가 금기·주의 항목에 있을 때만 허가 문장 인용 + 약사 확인.
+  - 기저질환: 특이사항(처방 메모)에 적은 질환이 그 약 허가 금기·주의 항목에 있을 때만 허가 문장 인용 + 약사 확인.
 근거: docs/medication-guide/experiments/2026-12-10_복약가이드_안전보정_검증_egod8514-hash.md '기능별 실험 근거' (S8, 전문가 검토 전).
 """
 
@@ -73,7 +73,8 @@ DZ = {
     "간 질환": r"간\s*(?:질환|장애|기능\s*(?:장애|이상))|(?:중증의?|심한)\s*간(?=\s*[·,]|\s*질환|\s*장애)",
     "신장 질환": r"신\s*(?:장애|부전|기능\s*(?:장애|저하))|신장\s*(?:질환|장애)",
     "경련": r"경련|뇌전증|간질(?!성|환)",  # 간질성 폐렴·방광염, 간질환(간 질환)은 경련이 아님
-    "심장 질환": r"심장\s*(?:질환|장애)|부정맥|심부전",
+    # 검수 문서의 '심장·혈관 질환', 허가 원문의 '심혈관계 질환'도 심장 질환 주의다
+    "심장 질환": r"심장\s*(?:질환|장애)|심(?:장\s*[·ㆍ,]\s*)?혈관계?\s*질환|부정맥|심부전",
 }
 CLASS_CAUTION = "등록한 {a} 알레르기와 관련된 금기가 식약처 허가정보에 있어요: “{quote}”. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요."
 # 검수 문서(사람이 허가 문서를 보고 쉬운 말로 옮긴 성분 공통 주의) 문장으로 확인한 경우. 원문 인용이 아니므로 출처를 다르게 적는다
@@ -87,7 +88,7 @@ REVIEWED_TABOO = re.compile(r"먹이지\s*않|쓰지\s*않|사용하지\s*않|�
 # 검수 문서의 '먹이기 전에 알려 달라'는 주의 문장 (허가 '신중히 투여할 것'을 옮긴 것). 금기는 아니지만 약사 확인을 켠다
 REVIEWED_CAREFUL = re.compile(r"꼭\s*알려|알려\s*주세요|상의해|먹이기\s*전에\s*(?:꼭\s*)?확인")
 REVIEWED_CAREFUL_WHY = "성분 정보에 주의 문장이 있어요"
-DZ_TAIL = "{src}: “{q}” — 아이의 {dz}이 이 경우에 해당하는지 먹이기 전에 약사에게 확인해 주세요."
+DZ_TAIL = "{src}: “{q}” — 아이의 {dz}이 이 경우에 해당하는지 먹이기 전에 의사나 약사에게 확인해 주세요."
 PATIENT = re.compile(r"환자|있으면|있었거나|있는\s*경우|병력|사람")
 SALT = ("염산염", "말레산염", "황산염", "수화물", "나트륨", "칼륨", "악세틸", "무수물")
 # code_name_mismatch는 보험코드 품목과 이름 품목의 성분이 같을 때만 성분이 나온다
@@ -393,19 +394,43 @@ MEMO_DZ = {
     "심장 질환": _W + r"심장" + _ILL + r"|부정맥|심부전",
 }
 # 이식 병력은 지금의 질환으로 단정하지 않되, 그 장기 허가 문장은 확인하도록 이름을 따로 둔다 (표시 이름 → DZ 허가 낱말)
-MEMO_HISTORY = {"신장 이식 병력": ("신장 질환", r"(?:신장|콩팥)\s*이식"), "간 이식 병력": ("간 질환", r"간\s*이식")}
+# 심장 수술·심장잡음도 질환으로 단정하지 않고, 심장 질환 허가 문장이 있는 약에 '해당하는지 확인'만 붙인다 (남은 문제 117)
+MEMO_HISTORY = {
+    "신장 이식 병력": ("신장 질환", r"(?:신장|콩팥)\s*이식"),
+    "간 이식 병력": ("간 질환", r"간\s*이식"),
+    "심장 수술 병력": ("심장 질환", r"심장\s*(?:판막\s*)?(?:수술|시술)"),
+    "심장잡음": ("심장 질환", r"심장?\s*잡음"),
+}
 LABEL_DZ = {name: dz for name, (dz, _) in MEMO_HISTORY.items()}
 # '간질환 없음', '간질환(없음)', '신장질환(-)'
 MEMO_NEG = re.compile(r"^\s*[(（]?\s*(?:은|는|이|가|도)?\s*(?:없|아님|아니|음성|정상|부인|[-−]\s*(?:[)）]|$))")
+# 질환 바로 뒤의 '앓은 적 없어요'·'있었던 적 없음'·'앓지 않았어요' (#306 리뷰). '천식으로 입원한 적 없어요'는 천식이 없다는 뜻이 아니다
+MEMO_NEVER = re.compile(
+    r"^\s*(?:을|를|이|가|은|는|에|도)?\s*(?:"
+    r"(?:앓은|앓았던|걸린|있었던|있던|있은|생긴|겪은|일으킨|한|받은|진단\s*(?:을\s*)?받은)\s*적[은이도]?\s*(?:한\s*번도\s*|전혀\s*)?없"
+    r"|(?:앓지|걸리지|있지)[는도]?\s*않)"
+)
 # '간질환·신장질환 없음'처럼 뒤 부정을 함께 받는 이음
 MEMO_JOIN = re.compile(r"^\s*(?:[·ㆍ]|와|과|및|이나|나|또는)?\s*$")
-MEMO_FAMILY = re.compile(r"가족|부모|어머니|아버지|엄마|아빠|형제|자매|언니|오빠|누나|할머니|할아버지|모친|부친")
+MEMO_FAMILY = re.compile(
+    r"가족|부모|어머니|아버지|엄마|아빠|형제|자매|언니|오빠|누나|할머니|할아버지|모친|부친|사촌|삼촌"
+    r"|(?<![가-힣])(?:이모|고모)"
+    r"|동생(?!(?:이|을)?\s*(?:태어|생기|생긴))"  # '동생이 태어난 뒤 천식이 심해졌어요'는 이 아이 이야기다
+    r"|(?<![가-힣])(?:큰|작은|둘째|첫째)?형(?=이|은|도|의|과|님|들|\s|$)"  # '형광등'·'형태'는 아님
+    # 친구는 바로 뒤에 질환이 올 때만 친구 이야기다. '친구 집에 다녀온 뒤 천식이 심해졌어요'는 이 아이 이야기다 (#306 리뷰)
+    r"|친구(?:들)?(?:이|가|은|는|의)?\s*(?=" + "|".join(f"(?:{rx})" for rx in MEMO_DZ.values()) + r")"
+)
+# 가족 뒤에 이 아이를 다시 말하면 그 뒤만 본다 ('형제 중 우리 아이만 천식이 있어요'). '우리 아이 아빠'는 가족 이야기다
+MEMO_CHILD = re.compile(r"(?:우리|저희)\s*(?:아이|애)|(?<![가-힣])(?:얘|아이|본인|환아)(?=는|은|만|도|가|이|\s)")
 
 
 def _memo_hits(clause: str) -> list[str]:
     """메모 한 토막 → 아이에게 있다고 적힌 질환 이름들. 부정('없음·아님')·가족 병력은 뺀다."""
-    if MEMO_FAMILY.search(clause):
-        return []
+    if family := list(MEMO_FAMILY.finditer(clause)):
+        child = MEMO_CHILD.search(clause, family[-1].end())
+        if not child:
+            return []
+        clause = clause[child.end() :]
     found = [(m.start(), m.end(), k) for k, rx in MEMO_DZ.items() for m in re.finditer(rx, clause)]
     found += [(m.start(), m.end(), k) for k, (_, rx) in MEMO_HISTORY.items() for m in re.finditer(rx, clause)]
     found.sort()
@@ -415,57 +440,129 @@ def _memo_hits(clause: str) -> list[str]:
         s, e, k = found[i]
         nxt = found[i + 1][0] if i + 1 < len(found) else len(clause)
         tail = clause[e:nxt]
-        neg = bool(MEMO_NEG.match(tail)) or (i + 1 < len(found) and MEMO_JOIN.match(tail) and negated_next)
+        neg = bool(MEMO_NEG.match(tail) or MEMO_NEVER.match(tail)) or (
+            i + 1 < len(found) and MEMO_JOIN.match(tail) and negated_next
+        )
         negated_next = neg
         if not neg:
             out.append(k)
     return out
 
 
+# 특이사항 칸에 그냥 적은 글('천식이 있어요')에서는 질환이 아닌 말을 먼저 지운다: 장기 이름만 적은 '신장'(키)·'간'은 보지 않고
+# (_ORGAN_END), '위경련'·'눈꺼풀 경련'은 경련(뇌전증) 병력이 아니다
+_NOT_DISEASE = re.compile(r"(?:위|장|복부|근육|다리|종아리|손발?|발|눈|눈꺼풀|안면|얼굴)\s*경련")
+# 질환 뒤에 조금 떨어져 나오는 부정: '천식 검사했는데 아니래요', '천식 진단은 안 받았어요'. '천식이 아닌지 걱정돼요'는 부정이 아니다
+_FREE_NEG = re.compile(
+    r"아니(?:래|라|에|었|다|고|예|야)|아닌(?!지|가)|아님|정상|진단[은을]?\s*(?:안|못)|없(?:어|음|다|습|대|네)"
+)
+
+
+# 질환과 부정 사이에 이 말이 있으면 부정은 질환이 아니라 다른 증상에 걸린다 ('천식이 있고 열은 없어요', '천식인데 기침은 없어요')
+_OTHER_SUBJECT = re.compile(r"있|으로|입원|앓|받았|인데|이고|이라|때문|약|열|기침|콧물|구토|토[는은도]|설사|발진")
+
+
+def _free_text_hits(text: str) -> set[str]:
+    """머리말 없이 적은 특이사항 → 질환 이름들. 부정·가족 병력은 뺀다."""
+    hits: set[str] = set()
+    for clause in re.split(r"[,，/、;.!?\n]+|(?<=[가-힣])(?:지만|는데|은데|고)\s", _NOT_DISEASE.sub(" ", text)):
+        for name in _memo_hits(clause):
+            rx = MEMO_DZ.get(name) or MEMO_HISTORY[name][1]
+            if re.search(rx.replace(_ORGAN_END, r"(?!)"), clause):
+                hits.add(name)
+    # 토막을 나누면 '천식 검사했는데 아니래요'의 부정이 떨어지므로, 질환 뒤 같은 문장 안의 부정은 나누기 전 글로 본다
+    for sentence in re.split(r"[.!?\n,，;]+", text):
+        for name in list(hits):
+            rx = MEMO_DZ.get(name) or MEMO_HISTORY[name][1]
+            ends = [m.end() for m in re.finditer(rx, sentence)]
+            neg = _FREE_NEG.search(sentence, ends[-1]) if ends else None
+            between = sentence[ends[-1] : neg.start()] if neg else ""
+            if neg and len(between) <= 12 and not _OTHER_SUBJECT.search(between):
+                hits.discard(name)
+    return hits
+
+
 def diseases(prescription: dict[str, Any]) -> list[str]:
-    """처방 메모(symptom_notes)의 '기저질환: …' → 질환 이름들 (DZ 순서, 그다음 이식 병력)."""
+    """특이사항(symptom_notes)에 적힌 기저질환 → 질환 이름들 (DZ 순서, 그다음 이식·수술 병력).
+
+    '기저질환: …' 머리말이 있으면 그 뒤를 보고, 나머지 글('천식이 있어요')도 본다. 예전에는 머리말이 있어야만 읽어,
+    화면의 특이사항 칸에 적은 질환이 약 주의사항과 이어지지 않았다.
+    """
     t = prescription.get("symptom_notes") or ""
     m = re.search(r"기저질환\s*[:：]\s*([^\n.]+)", t)
-    if not m:
-        return []
-    # 쉼표 등으로 나눈 토막마다 본다 (PR #152 추가 리뷰: '간헐적'·'야간'·'심장잡음 없음'·가족 병력은 질환이 아님)
-    hits = {k for clause in re.split(r"[,，/、;]+", m.group(1)) for k in _memo_hits(clause)}
+    hits: set[str] = set()
+    if m:
+        # 쉼표 등으로 나눈 토막마다 본다 (PR #152 추가 리뷰: '간헐적'·'야간'·'심장잡음 없음'·가족 병력은 질환이 아님)
+        hits = {k for clause in re.split(r"[,，/、;]+", m.group(1)) for k in _memo_hits(clause)}
+        t = f"{t[: m.start()]}\n{t[m.end() :]}"
+    hits |= _free_text_hits(t)
     return [k for k in [*DZ, *MEMO_HISTORY] if k in hits]
 
 
-def add_label_hits(out: dict[int, Any], allergies: list[str], medications: list[dict[str, Any]]) -> dict[int, Any]:
-    """generator._allergy_hits 결과에 같은 성분(허가 품목)·계열(허가 문장) 연결을 더한다. 운영 규칙이 이미 건 약은 그대로."""
+# 허가 원문이 서로를 함께 금기로 적는 계열: 베타락탐계(페니실린계, 세펨계), '아스피린이나 다른 비스테로이드성 소염진통제'
+RELATED_CLASSES = (frozenset({"페니실린", "세팔로스포린"}), frozenset({"아스피린", "소염진통제"}))
+
+
+def _entry_classes(entry: str) -> set[str]:
+    """알레르기 입력의 계열 이름. '베타락탐'은 페니실린·세팔로스포린 둘 다."""
+    words = set(all_class_words(entry))
+    return {k for k in ("페니실린", "세팔로스포린", *(c for _, c in ATC_CLASS)) if words & set(CLASS_WORDS[k])}
+
+
+def _med_classes(m: dict[str, Any]) -> set[str]:
+    """이 약 성분의 ATC 계열. 허가 품목을 못 찾으면 이름에 든 성분으로 본다."""
+    from app.services.guide import drug_reference as dr
+
+    permit = dr._default_index().permit
+    ingredients = permit.lookup(m)[0] if permit is not None else None
+    by_ing = _atc_class_by_ingredient()
+    if found := {k for ing in ingredients or () for k in by_ing.get(ing, ())}:
+        return found
+    return set(atc_classes(str(m.get("name") or "")))
+
+
+def _same_or_related_class(entry: str, m: dict[str, Any]) -> bool:
+    entry_classes = _entry_classes(entry)
+    if not entry_classes:
+        return False
+    med = _med_classes(m)
+    return bool(entry_classes & med) or any(entry_classes & g and med & g for g in RELATED_CLASSES)
+
+
+def class_rule_hits(allergies: list[str], m: dict[str, Any]) -> list[tuple[list[str], Any]]:
+    """같은 성분(허가 품목)·계열(허가 문장)에 걸린 (입력들, 규칙) 모두. 다른 규칙이 이미 잡은 입력은 부르는 쪽에서 뺀다."""
     from app.services.guide import generator as gen
 
-    for m in medications:
-        mid = m["medication_id"]
-        prev = out.get(mid)
-        if prev and not prev[1].notice_only:
-            continue
-        hit: tuple[list[str], Any] | None = None
-        for a in allergies:
-            if same_ingredient_hit(a, m):
-                hit = ([a], gen.SAME_INGREDIENT_RULE)
-                break
-            it = class_hit(a, m)
-            if it:
-                hit = _class_rule(a, it, allergies, m)
-                break
-        # 계열 알레르기인데 이 약의 허가 원문 문장이 없어 실제로 확인하지 못함 (검수 문서·문서 없음): '확인 못 함' 안내
-        # 다른 앱 규칙(성분 짝·성분 이름·첨가제 분류)으로 확인하는 입력('페니실린')은 그 규칙이 판단하므로 제외
-        unchecked = [
-            a for a in allergies if class_words(a) and not gen.is_checked_allergy(a) and not (hit and a in hit[0])
-        ]
-        if unchecked and any(str(it.get("source", "")).startswith("허가 원문") for it in label_items(m)):
-            unchecked = []  # 허가 원문 문장으로 확인했고 걸리지 않음
-        notices = [prev] if prev else []
-        if unchecked:
-            notices.append((unchecked, _class_unchecked_rule()))
-        if hit:  # 경고가 '확인 못 함' 안내를 지우지 않는다 (PR #152 리뷰): 약사 확인 이유에 함께 남긴다
-            out[mid] = _with_notices(hit, notices)
-        elif notices:
-            out[mid] = _with_notices(notices[0], notices[1:])
+    out: list[tuple[list[str], Any]] = []
+    if same := [a for a in allergies if same_ingredient_hit(a, m)]:
+        out.append((same, gen.SAME_INGREDIENT_RULE))
+    left = [a for a in allergies if a not in same]
+    while left:
+        a = left.pop(0)
+        if it := class_hit(a, m):
+            hit = _class_rule(a, it, [a, *left], m)
+            out.append(hit)
+            left = [b for b in left if b not in hit[0]]
     return out
+
+
+def class_unchecked(allergies: list[str], m: dict[str, Any]) -> tuple[list[str], Any] | None:
+    """계열 알레르기인데 이 약의 허가 원문 문장이 없어 실제로 확인하지 못한 입력 → '확인 못 함' 안내. 없으면 None.
+
+    - 계열 이름만 적은 입력('세팔로스포린'): 앱의 다른 규칙이 판단하지 못하므로 어느 약이든 안내한다.
+    - 다른 규칙으로도 확인하는 입력('페니실린'·'이부프로펜'): 그 규칙은 같은 성분만 본다. 이 약이 같은 계열이거나
+      허가 원문이 함께 금기로 적는 계열이면 안내한다. 예전에는 페니실린 알레르기 아이가 허가 원문이 없는 세팔로스포린을
+      처방받아도 아무 안내가 없었다.
+    """
+    from app.services.guide import generator as gen
+
+    unchecked = [
+        a for a in allergies if (class_words(a) and not gen.is_checked_allergy(a)) or _same_or_related_class(a, m)
+    ]
+    # 허가 원문 문장으로 확인했고 걸리지 않음
+    if not unchecked or any(str(it.get("source", "")).startswith("허가 원문") for it in label_items(m)):
+        return None
+    return unchecked, _class_unchecked_rule()
 
 
 def _class_rule(a: str, it: dict[str, Any], allergies: list[str], m: dict[str, Any]) -> tuple[list[str], Any]:
@@ -494,17 +591,6 @@ def _class_rule(a: str, it: dict[str, Any], allergies: list[str], m: dict[str, A
 
 def _esc(s: str) -> str:
     return s.replace("{", "{{").replace("}", "}}")
-
-
-def _with_notices(main: tuple[list[str], Any], notices: list[tuple[list[str], Any]]) -> tuple[list[str], Any]:
-    """main 규칙(경고 또는 안내)에 '확인 못 함' 안내들을 약사 확인 이유로 이어 붙인 규칙. 주의 문장은 main 것 그대로."""
-    if not notices:
-        return main
-    hit, rule = main
-    rest = [f"{r.heading.format(allergy=', '.join(h))}: {r.why.format()}" for h, r in notices]
-    why = "; ".join([rule.why.format(), *rest])
-    heading = rule.heading.format(allergy=", ".join(hit))
-    return hit, rule._replace(why=_esc(why), heading=_esc(heading))
 
 
 def apply_label_followups(  # noqa: C901
