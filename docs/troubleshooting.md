@@ -55,6 +55,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [투약의뢰서 공유 링크에 요청을 몇 번이든 보낼 수 있음](troubleshooting/infrastructure/2026-12-24_%ED%88%AC%EC%95%BD%EC%9D%98%EB%A2%B0%EC%84%9C_%EA%B3%B5%EC%9C%A0_%EB%A7%81%ED%81%AC%EC%97%90_%EC%9A%94%EC%B2%AD%EC%9D%84_%EB%AA%87_%EB%B2%88%EC%9D%B4%EB%93%A0_%EB%B3%B4%EB%82%BC_%EC%88%98_%EC%9E%88%EC%9D%8C_PR274_JR1121-oss.md)
 - [탈퇴·삭제한 정보가 MySQL 변경 기록에 30일 이상 남을 수 있음](troubleshooting/infrastructure/2026-12-25_%ED%83%88%ED%87%B4%C2%B7%EC%82%AD%EC%A0%9C%ED%95%9C_%EC%A0%95%EB%B3%B4%EA%B0%80_MySQL_%EB%B3%80%EA%B2%BD_%EA%B8%B0%EB%A1%9D%EC%97%90_30%EC%9D%BC_%EC%9D%B4%EC%83%81_%EB%82%A8%EC%9D%84_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 - [자동 검사가 한국 시간 자정에 걸치면 테스트 33개가 한꺼번에 실패함](troubleshooting/infrastructure/2026-12-26_%EC%9E%90%EC%A0%95%EC%97%90_%EA%B1%B8%EC%B9%9C_%EC%9E%90%EB%8F%99%EA%B2%80%EC%82%AC_%EC%8B%A4%ED%8C%A8_PR301_kangkiwi.md)
+- [자동 배포로 바꾼 뒤 설문이 열리지 않고 홈 설문 카드도 사라짐](troubleshooting/infrastructure/2026-12-27_%EC%9E%90%EB%8F%99_%EB%B0%B0%ED%8F%AC%EB%A1%9C_%EB%B0%94%EA%BE%BC_%EB%92%A4_%EC%84%A4%EB%AC%B8%EC%9D%B4_%EC%97%B4%EB%A6%AC%EC%A7%80_%EC%95%8A%EA%B3%A0_%ED%99%88_%EC%84%A4%EB%AC%B8_%EC%B9%B4%EB%93%9C%EB%8F%84_%EC%82%AC%EB%9D%BC%EC%A7%90_PR323_JR1121-oss.md)
 
 ## 2. OCR
 
