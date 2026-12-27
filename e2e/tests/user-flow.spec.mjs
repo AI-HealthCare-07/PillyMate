@@ -34,6 +34,24 @@ test('로그인 → 아이 선택 → 처방 등록 → 가이드 → 복약 완
   await expect(cancel).toBeVisible();
 });
 
+test('처방전·약봉투의 기저질환 입력 이름과 종류별 작성 값 유지', async ({ page }) => {
+  const s = await seed();
+  await loginOnScreen(page, s);
+  await page.getByRole('navigation', { name: '주요 메뉴' }).getByRole('button', { name: '처방 올리기' }).click();
+  const memo = page.getByLabel('기저질환', { exact: true });
+  const source = page.getByRole('radiogroup', { name: '문서 종류' });
+  await expect(memo).toBeVisible();
+  await expect(page.getByLabel('특이사항', { exact: true })).toHaveCount(0);
+  await memo.fill('간 질환 의심');
+  await source.getByRole('radio', { name: '약봉투' }).click();
+  await expect(memo).toHaveValue('');
+  await memo.fill('심장 수술 병력이 있어요');
+  await source.getByRole('radio', { name: '처방전' }).click();
+  await expect(memo).toHaveValue('간 질환 의심');
+  await source.getByRole('radio', { name: '약봉투' }).click();
+  await expect(memo).toHaveValue('심장 수술 병력이 있어요');
+});
+
 test.describe('24번 처방: 필요할 때 하루 최대 3회', () => {
   test('필요시로 고치면 요청·저장·일정이 모두 필요시', async ({ page }) => {
     const s = await seed();

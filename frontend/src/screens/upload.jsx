@@ -389,7 +389,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
               onChange={setSymptoms}
               className="border-t border-line pt-4"
             />
-            <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="border-t border-line pt-4" />
+            <Field label="기저질환" multiline placeholder="예: 천식이 있어요, 간 질환 의심, 심장 수술 병력이 있어요" helper="알고 있는 질환이나 과거 병력, 의심되는 질환을 적어 주세요. 약품 주의사항 확인에 참고해요." value={note} onChange={(e) => setNote(e.target.value)} className="border-t border-line pt-4" />
           </Panel>
           <div className="hidden lg:flex lg:border-t lg:border-line lg:pt-6">{readButton(false)}</div>
         </div>
