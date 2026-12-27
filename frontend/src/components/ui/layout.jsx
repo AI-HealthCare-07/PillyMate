@@ -70,6 +70,7 @@ export function TabBar({ active, onChange }) {
 const WIDTHS = {
   form: 'lg:max-w-form',      // 입력·확인 화면 — 한 단
   reading: 'lg:max-w-reading', // 읽는 화면(가이드, 챗봇)
+  pair: 'lg:max-w-[1000px]',   // 함께 돌보기 — 카드 두 장을 나란히
   record: 'lg:max-w-[840px]',  // 기록 — 탭·달력·목록이 같은 폭
   wide: 'lg:max-w-content',    // 목록·대시보드
 };
@@ -158,7 +159,7 @@ export function useSize(ref, present) {
  * 화면 틀 — 모든 화면이 같이 써요.
  * 모바일: 위 NavBar(로고·알림·아이 칩) + 본문 + 아래 고정 영역(주요 버튼, 탭 바)
  * 데스크톱에서는 상단 바 아래에 화면별 최대 폭에 맞춰 본문을 가운데 놓아요.
- * width: 'form'(560), 'reading'(720), 'record'(840), 'wide'(1200)
+ * width: 'form'(560), 'reading'(720), 'record'(840), 'pair'(1000), 'wide'(1200)
  * actionsBar: false면 아래 버튼 영역의 흰 바탕(모바일)과 윗줄을 빼고 버튼만 띄워요.
  * scroll: 'fixed'(기본) · 'document'
  * toolbar: 상단 바 바로 아래에 붙어 있는 줄(Pilly Chat의 '대화 모두 지우기'). 넓은 화면에서도 화면 끝까지 써요. fixed 틀에서만 그려요.

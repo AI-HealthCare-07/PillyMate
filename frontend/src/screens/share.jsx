@@ -1,9 +1,9 @@
 import { TemporaryShareManage, TemporaryShareCreate } from './temporaryShare.jsx';
 import { useRecords } from '../state/records.jsx';
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle, ClipboardCheck, Copy, KeyRound, Mail, Users } from 'lucide-react';
+import { CheckCircle, ChevronLeft, ClipboardCheck, Copy, KeyRound, Mail, Users } from 'lucide-react';
 import QRCode from 'qrcode';
-import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
@@ -16,14 +16,27 @@ import {
   previewInvite, readInviteToken, reissueInvite, removeCaregiver, renewInvitePin, revokeInvite, setCaregiverChildren,
 } from '../api/childShares.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
+import { useReveal } from '../components/ui/useReveal.js';
 
-/** 맨 위 안내 카드 — 공유 방법 두 가지 */
-const SHARE_KINDS = [
-  { Icon: Users, title: '부보호자', who: '부모님, 조부모님 등', text: '로그인 후 복약 일정과 기록을 함께 관리해요.', how: '초대 링크 + 인증 PIN' },
-  { Icon: ClipboardCheck, title: '복약 돌보미', who: '돌봄 선생님, 베이비시터 등', text: '공유 링크로 그날의 복약 정보를 확인하고, 먹인 기록을 남길 수 있어요.', how: '복약 정보 공유 링크' },
-];
+const card = 'flex min-w-0 flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-lift lg:p-6';
+const divided = 'flex flex-col gap-3 border-t border-line pt-5';
 
-const card = 'flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5';
+/** 카드 맨 위 설명 — 누구에게, 무엇을, 어떻게 공유하는지 */
+function ShareIntro({ Icon, title, who, text, how }) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+        <Icon size={21} aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-18 font-bold">{title}</h2>
+        <p className="text-13 text-muted">{who}</p>
+        <p className="mt-1.5 break-keep text-14">{text}</p>
+        <p className="mt-1.5 text-13 font-semibold text-brand">{how}</p>
+      </div>
+    </div>
+  );
+}
 
 /** '2026-12-09T17:20:00+09:00' → '12월 9일 오후 5:20' */
 const formatTime = (iso) =>
@@ -76,31 +89,38 @@ function ChildPicker({ items, selected, onChange, label }) {
  */
 function PinBox({ pin, pinExpiresAt, onRenew, onCopy, busy }) {
   const pinLeft = useTimeLeft(pinExpiresAt);
-  if (!pin || !pinLeft) {
+  // 받는 사람에게 PIN을 아직 새로 받지 않은 초대(목록)는 안내 한 줄과 버튼만 보여요.
+  if (!pin) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-14 text-muted">받는 사람이 링크를 열면 PIN을 새로 받아 알려 주세요.</p>
+        <Button variant="secondary" className="!h-11" onClick={onRenew} disabled={busy}>PIN 새로 받기</Button>
+      </div>
+    );
+  }
+  if (!pinLeft) {
     return (
       <div className="flex flex-col items-center gap-2 rounded-xl bg-paper p-4 text-center">
         <p className="flex items-center gap-1.5 text-14 font-semibold text-ink">
           <KeyRound size={16} aria-hidden /> 인증 PIN
         </p>
-        <p className="text-14 text-muted">
-          {pin ? 'PIN 시간이 지났어요. 링크는 그대로 쓸 수 있어요.' : '받는 사람이 링크를 열면 PIN을 새로 받아 알려 주세요.'}
-        </p>
-        <Button className="h-11" onClick={onRenew} disabled={busy}>PIN 새로 받기</Button>
+        <p className="text-14 text-muted">PIN 시간이 지났어요. 링크는 그대로 쓸 수 있어요.</p>
+        <Button className="!h-11" onClick={onRenew} disabled={busy}>PIN 새로 받기</Button>
       </div>
     );
   }
   return (
     <div className="flex flex-col items-center gap-2 rounded-xl bg-brand-soft p-4 text-center">
       <p className="flex items-center gap-1.5 text-14 font-semibold text-brand">
-        <KeyRound size={16} aria-hidden /> 인증 PIN · <span aria-live="off">{pinLeft}</span> 남음
+        <KeyRound size={16} aria-hidden /> 인증 PIN, <span aria-live="off">{pinLeft}</span> 남음
       </p>
       <p className="font-mono text-32 font-bold tracking-[0.3em] text-brand" aria-label={`인증 PIN ${pin.split('').join(' ')}`}>
         {pin}
       </p>
       <p className="text-13 text-muted">
-        PIN은 링크와 따로 (전화·문자로) 알려 주세요. 이 화면을 벗어나면 다시 볼 수 없어요. 시간이 지나면 새로 받을 수 있어요.
+        PIN은 링크와 따로 전화나 문자로 알려 주세요. 이 화면을 벗어나면 다시 볼 수 없어요. 시간이 지나면 새로 받을 수 있어요.
       </p>
-      <div className="flex gap-4">
+      <div className="flex flex-wrap justify-center gap-x-4">
         <button type="button" className="min-h-11 text-14 font-semibold text-brand underline" onClick={onCopy}>
           PIN 복사하기
         </button>
@@ -129,6 +149,7 @@ export function ShareScreen({ back, onTab }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sentOpen, setSentOpen] = useState(false); // '보낸 초대' 창. 닫아도 링크와 PIN은 이 화면에 있는 동안 남아 있어요.
 
   // 처음에는 모든 아이를 골라 둬요 (보통 한 가족의 아이를 함께 보니까요).
   useEffect(() => {
@@ -166,6 +187,7 @@ export function ShareScreen({ back, onTab }) {
     const created = invite ? await reissueInvite(invite.invite_id, selected) : await createInvite(selected);
     const qr = await QRCode.toDataURL(created.invite_url, { width: 240, margin: 4 });
     setInvite({ ...created, qr });
+    setSentOpen(true);
     if (invite) setMessage('새 링크와 PIN으로 바꿨어요. 새 링크를 다시 보내 주세요. 이전 링크와 PIN은 이제 쓸 수 없어요.');
     await reload();
   });
@@ -185,8 +207,9 @@ export function ShareScreen({ back, onTab }) {
     await reload();
   });
 
+  // what은 조사까지 적어요('초대 링크를', 'PIN을').
   const copy = async (text, what) => {
-    setMessage((await copyText(text)) ? `${what}를 복사했어요.` : `${what}를 직접 복사해 주세요.`);
+    setMessage((await copyText(text)) ? `${what} 복사했어요.` : `${what} 직접 복사해 주세요.`);
   };
 
   const full = caregivers.length >= MAX_CAREGIVERS;
@@ -195,161 +218,153 @@ export function ShareScreen({ back, onTab }) {
   // 살아 있는 초대와 다른 아이를 골랐으면, 링크를 바꿔야 반영돼요
   const pickedChanged = live && [...selected].map(String).sort().join() !== invite.children.map((c) => String(c.child_id)).sort().join();
 
+  const waiting = pending.filter((p) => p.invite_id !== invite?.invite_id);
+  const showSent = sentOpen && live; // 링크 시간이 지나면 창을 닫고 카드에서 새 링크를 만들게 해요
+  const noticeRef = useReveal(error || message);
+  const notice = (message || error) && (
+    <p ref={noticeRef} role={error ? 'alert' : 'status'} className={`scroll-mb-24 rounded-xl px-4 py-3 text-14 font-medium ${error ? 'bg-danger-soft text-danger' : 'bg-brand-soft text-brand'}`}>{error || message}</p>
+  );
+
   return (
     // 홈과 MY의 '함께 돌보기'에서 들어오는 화면이라 아래 탭도 MY에 불을 켜요.
-    <AppShell tab="my" onTab={onTab} header={<Header title="함께 돌보기" onBack={() => back('my')} />}>
-      <Body className="gap-5">
-        <section className="flex flex-col gap-5 rounded-2xl bg-brand-soft p-5">
-          <div>
-            <h2 className="text-18 font-bold text-brand">복약 일정 공유</h2>
-            <p className="mt-1 text-14 text-muted">아이를 함께 돌보는 사람에게 필요한 정보를 공유해 보세요.</p>
+    <AppShell
+      tab="my"
+      onTab={onTab}
+      width="pair"
+      hero={(
+        <PageHero title="함께 돌보기" onBack={() => back('my')} className="!gap-1">
+          <p className="text-14 text-on-brand/85">아이를 함께 돌보는 사람에게 필요한 정보를 공유해 보세요.</p>
+        </PageHero>
+      )}
+    >
+      <Body className="!pt-0">
+        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+          <div className="flex min-w-0 flex-col gap-4">
+            <section className={card} aria-label="부보호자">
+              <ShareIntro Icon={Users} title="부보호자" who="부모님, 조부모님 등" text="로그인 후 복약 일정과 기록을 함께 관리해요." how="초대 링크 + 인증 PIN" />
+              {myChildren.length === 0 ? (
+                <p className="border-t border-line pt-5 text-center text-15 text-muted">공유할 아이가 없어요. 내가 등록한 아이만 공유할 수 있어요.</p>
+              ) : (
+                <div className={divided}>
+                  <p className="text-14 font-semibold">보여 줄 아이</p>
+                  <ChildPicker items={myChildren} selected={selected} onChange={setSelected} label="보여 줄 아이 고르기" />
+                  {/* 링크가 살아 있을 때는 새로 만들지 않고 보낸 초대를 열어요. PIN이 지나도 링크는 그대로 두고 PIN만 새로 받으면 돼요. */}
+                  {live ? (
+                    <Button variant="secondary" onClick={() => { setMessage(''); setError(''); setSentOpen(true); }}>보낸 초대 보기</Button>
+                  ) : (
+                    <Button onClick={makeInvite} disabled={busy || selected.length === 0 || full}>
+                      {busy ? '만드는 중...' : invite ? '새 링크 만들기' : '초대 링크 만들기'}
+                    </Button>
+                  )}
+                  {pickedChanged && (
+                    <p className="text-13 text-muted">고른 아이가 보낸 초대와 달라요. 반영하려면 <b className="text-ink">보낸 초대 보기</b>를 열어 <b className="text-ink">링크 바꾸기</b>를 눌러 주세요.</p>
+                  )}
+                  {full && <p className="text-14 text-muted">부보호자는 {MAX_CAREGIVERS}명까지 연결할 수 있어요. 새로 초대하려면 먼저 연결을 해제해 주세요.</p>}
+                  {invite && !timeLeft && (
+                    <p role="status" className="rounded-xl bg-quiet p-4 text-14 text-muted">
+                      링크 시간이 지나 이 링크는 만료됐어요. <b className="text-ink">새 링크 만들기</b>를 눌러 다시 보내 주세요.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {waiting.length > 0 && (
+                <div className={divided}>
+                  <h3 className="text-16 font-bold">아직 수락되지 않은 초대</h3>
+                  {waiting.map((p) => (
+                    <div key={p.invite_id} className="flex flex-col gap-2 border-t border-line pt-3 first-of-type:border-0 first-of-type:pt-0">
+                      <div className="flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words text-15 font-semibold">{namesOf(p.children)}</p>
+                          <p className="text-13 text-muted">링크 {formatTime(p.expires_at)}까지</p>
+                        </div>
+                        <button type="button" className="min-h-11 min-w-11 text-14 font-semibold text-danger hover:underline" onClick={() => cancelInvite(p.invite_id)} disabled={busy}>
+                          취소
+                        </button>
+                      </div>
+                      {/* PIN 원문은 다시 볼 수 없어요. 받는 사람이 링크를 열었을 때 새로 받아 알려 줘요. */}
+                      <PinBox
+                        pin={renewed[p.invite_id]?.pin}
+                        pinExpiresAt={renewed[p.invite_id]?.pin_expires_at}
+                        onRenew={() => renewPin(p.invite_id)}
+                        onCopy={() => copy(renewed[p.invite_id]?.pin, 'PIN을')}
+                        busy={busy}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <ConnectedPeople title="연결된 부보호자" count={caregivers.length} max={MAX_CAREGIVERS} emptyText="연결된 부보호자가 없어요.">
+                {caregivers.map((person) => (
+                  <CaregiverRow key={person.guardian_id} person={person} myChildren={myChildren} busy={busy} error={error} run={run} reload={reload} setMessage={setMessage} />
+                ))}
+              </ConnectedPeople>
+            </section>
+            {!showSent && notice}
           </div>
-          <ul className="grid gap-5 sm:grid-cols-2">
-            {SHARE_KINDS.map(({ Icon, title, who, text, how }) => (
-              <li key={title} className="flex items-start gap-3">
-                <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-md bg-surface text-brand">
-                  <Icon size={20} aria-hidden />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-16 font-bold text-brand">{title}</h3>
-                  <p className="text-13 text-muted">{who}</p>
-                  <p className="mt-1.5 break-keep text-14">{text}</p>
-                  <p className="mt-1.5 text-13 font-semibold text-brand">{how}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
 
-        {myChildren.length === 0 ? (
-          <p className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">
-            공유할 아이가 없어요. 내가 등록한 아이만 공유할 수 있어요.
-          </p>
-        ) : (
-          <section className={card}>
-            <h2 className="text-17 font-bold">부보호자 초대</h2>
-            <div className="flex flex-col gap-2">
-              <p className="text-14 font-semibold">보여 줄 아이</p>
-              <ChildPicker items={myChildren} selected={selected} onChange={setSelected} label="보여 줄 아이 고르기" />
-            </div>
-
-            {/* 링크가 살아 있을 때는 큰 버튼을 숨겨요. PIN이 지나도 링크는 그대로 두고 PIN만 새로 받으면 돼요. */}
-            {!live && (
-              <Button onClick={makeInvite} disabled={busy || selected.length === 0 || full}>
-                {busy ? '만드는 중...' : invite ? '새 링크 만들기' : '초대 링크 만들기'}
-              </Button>
-            )}
-            {pickedChanged && (
-              <p className="text-13 text-muted">고른 아이가 보낸 초대와 달라요. 반영하려면 아래 <b className="text-ink">링크 바꾸기</b>를 눌러 주세요.</p>
-            )}
-            {full && <p className="text-14 text-muted">부보호자는 {MAX_CAREGIVERS}명까지 연결할 수 있어요. 새로 초대하려면 먼저 연결을 해제해 주세요.</p>}
-
-            {invite && !timeLeft && (
-              <p role="status" className="rounded-xl bg-paper p-4 text-14 text-muted">
-                링크 시간이 지나 이 링크는 만료됐어요. <b className="text-ink">새 링크 만들기</b>를 눌러 다시 보내 주세요.
-              </p>
-            )}
-
-            {invite && timeLeft && (
-              <div className="flex flex-col gap-4 border-t border-line pt-4">
-                <p className="text-14 text-muted">
-                  {namesOf(invite.children)} · 링크 <span className="font-semibold text-brand" aria-live="off">{timeLeft}</span> 남음 (1번만)
-                </p>
-
-                <input readOnly value={invite.invite_url} aria-label="초대 링크" className="w-full rounded-lg border border-line bg-paper p-3 text-14" />
-                <Button onClick={() => copy(invite.invite_url, '초대 링크')}>
-                  <Copy size={18} aria-hidden /> 초대 링크 복사하기
-                </Button>
-
-                <PinBox
-                  pin={invite.pin}
-                  pinExpiresAt={invite.pin_expires_at}
-                  onRenew={() => renewPin(invite.invite_id)}
-                  onCopy={() => copy(invite.pin, 'PIN')}
-                  busy={busy}
-                />
-
-                <div className="flex flex-col items-center gap-3">
-                  <img src={invite.qr} alt="초대 QR코드 (PIN은 들어 있지 않아요)" width="200" height="200" />
-                  <a href={invite.qr} download="pillymate-invite.png" className="w-full rounded-xl border border-brand/30 p-3 text-center font-semibold text-brand">
-                    QR코드 저장하기
-                  </a>
-                </div>
-
-                <Button variant="secondary" onClick={() => cancelInvite(invite.invite_id)} disabled={busy}>
-                  이 초대 취소
-                </Button>
-                <div className="flex flex-col items-center gap-1 text-center">
-                  <button type="button" className="min-h-11 text-14 text-muted underline" onClick={makeInvite} disabled={busy || selected.length === 0 || full}>
-                    링크 바꾸기
-                  </button>
-                  <p className="text-13 text-muted">볼 아이를 바꾸거나 링크가 다른 사람에게 갔을 때만 써요. 링크를 바꾸면 PIN도 새로 나와요.</p>
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-
-        {(message || error) && (
-          <p role={error ? 'alert' : 'status'} className={`text-14 ${error ? 'text-danger' : 'text-brand'}`}>{error || message}</p>
-        )}
-
-        {pending.filter((p) => p.invite_id !== invite?.invite_id).length > 0 && (
-          <section className={card}>
-            <h2 className="text-17 font-bold">아직 수락되지 않은 초대</h2>
-            {pending.filter((p) => p.invite_id !== invite?.invite_id).map((p) => (
-              <div key={p.invite_id} className="flex flex-col gap-3 border-t border-line pt-3">
-                <div className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-15 font-semibold">{namesOf(p.children)}</p>
-                    <p className="text-13 text-muted">링크 {formatTime(p.expires_at)}까지</p>
-                  </div>
-                  <button type="button" className="min-h-11 text-14 text-danger" onClick={() => cancelInvite(p.invite_id)} disabled={busy}>
-                    취소
-                  </button>
-                </div>
-                {/* PIN 원문은 다시 볼 수 없어요. 받는 사람이 링크를 열었을 때 새로 받아 알려 줘요. */}
-                <PinBox
-                  pin={renewed[p.invite_id]?.pin}
-                  pinExpiresAt={renewed[p.invite_id]?.pin_expires_at}
-                  onRenew={() => renewPin(p.invite_id)}
-                  onCopy={() => copy(renewed[p.invite_id]?.pin, 'PIN')}
-                  busy={busy}
+          <section className={card} aria-label="복약 돌보미">
+            <ShareIntro Icon={ClipboardCheck} title="복약 돌보미" who="돌봄 선생님, 베이비시터 등" text="공유 링크로 그날의 복약 정보를 확인하고, 먹인 기록을 남길 수 있어요." how="복약 정보 공유 링크" />
+            {myChildren.length > 0 && (temporaryCreating ? (
+              <div className={divided}>
+                <button
+                  type="button"
+                  onClick={() => setTemporaryCreating(false)}
+                  className="-ml-1.5 inline-flex min-h-11 items-center gap-1 self-start rounded-md pl-1 pr-2 text-14 font-semibold text-brand hover:bg-paper"
+                >
+                  <ChevronLeft size={18} aria-hidden />관리 화면으로 돌아가기
+                </button>
+                <TemporaryShareCreate
+                  children={myChildren}
+                  records={records}
+                  initialChildId={temporaryChildId || myChildren[0].id}
                 />
               </div>
+            ) : (
+              <TemporaryShareManage
+                items={myChildren}
+                childId={temporaryChildId || myChildren[0].id}
+                onPickChild={setTemporaryChildId}
+                onCreate={() => setTemporaryCreating(true)}
+              />
             ))}
           </section>
-        )}
-
-        <ConnectedPeople title="연결된 부보호자" count={caregivers.length} max={MAX_CAREGIVERS} emptyText="연결된 부보호자가 없어요.">
-          {caregivers.map((person) => (
-            <CaregiverRow key={person.guardian_id} person={person} myChildren={myChildren} busy={busy} error={error} run={run} reload={reload} setMessage={setMessage} />
-          ))}
-        </ConnectedPeople>
-
-        {myChildren.length > 0 && (temporaryCreating ? (
-          <section className={card}>
-            <Button
-              variant="secondary"
-              onClick={() => setTemporaryCreating(false)}
-            >
-              관리 화면으로 돌아가기
-            </Button>
-            <TemporaryShareCreate
-              children={myChildren}
-              records={records}
-              initialChildId={temporaryChildId || myChildren[0].id}
-            />
-          </section>
-        ) : (
-          <TemporaryShareManage
-            items={myChildren}
-            childId={temporaryChildId || myChildren[0].id}
-            onPickChild={setTemporaryChildId}
-            onCreate={() => setTemporaryCreating(true)}
-          />
-        ))}
+        </div>
       </Body>
+
+      <Modal open={showSent} onClose={() => { setSentOpen(false); setMessage(''); setError(''); }} title="보낸 초대">
+        {invite && (
+          <div className="flex flex-col gap-4 p-5">
+            <p className="text-14 text-muted">
+              {namesOf(invite.children)}, 링크 <span className="font-semibold text-brand" aria-live="off">{timeLeft}</span> 남음 (1번만)
+            </p>
+            <input readOnly value={invite.invite_url} aria-label="초대 링크" onFocus={(e) => e.target.select()} className="w-full rounded-lg border border-line bg-paper p-3 text-14" />
+            <Button className="gap-2" onClick={() => copy(invite.invite_url, '초대 링크를')}>
+              <Copy size={18} aria-hidden /> 초대 링크 복사하기
+            </Button>
+            <PinBox
+              pin={invite.pin}
+              pinExpiresAt={invite.pin_expires_at}
+              onRenew={() => renewPin(invite.invite_id)}
+              onCopy={() => copy(invite.pin, 'PIN을')}
+              busy={busy}
+            />
+            {notice}
+            <img src={invite.qr} alt="초대 QR코드 (PIN은 들어 있지 않아요)" width="176" height="176" className="self-center rounded-xl border border-line p-1" />
+            <a href={invite.qr} download="pillymate-invite.png" className="flex min-h-12 w-full items-center justify-center rounded-lg border border-edge/50 px-4 font-semibold text-ink hover:bg-paper">
+              QR코드 저장하기
+            </a>
+            <Button variant="secondary" onClick={() => cancelInvite(invite.invite_id)} disabled={busy}>이 초대 취소</Button>
+            <div className="flex flex-col items-center gap-1 text-center">
+              <button type="button" className="min-h-11 text-14 text-muted underline" onClick={makeInvite} disabled={busy || selected.length === 0 || full}>
+                링크 바꾸기
+              </button>
+              <p className="text-13 text-muted">볼 아이를 바꾸거나 링크가 다른 사람에게 갔을 때만 써요. 링크를 바꾸면 PIN도 새로 나와요.</p>
+            </div>
+          </div>
+        )}
+      </Modal>
     </AppShell>
   );
 }
@@ -386,7 +401,7 @@ function CaregiverRow({ person, myChildren, busy, error, run, reload, setMessage
 
   return (
     <>
-      <ConnectedPersonRow name={person.name} status={['연결됨', namesOf(person.children)].filter(Boolean).join(' · ')} disabled={busy} onClick={open} />
+      <ConnectedPersonRow name={person.name} status={['연결됨', namesOf(person.children)].filter(Boolean).join(', ')} disabled={busy} onClick={open} />
       <Modal open={opened} onClose={() => setOpened(false)} title={`${person.name} 님`} description="부보호자">
         <div className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-2">
@@ -500,8 +515,10 @@ export function InviteScreen() {
   };
 
   const shell = (content) => (
-    <AppShell tab="home" onTab={() => {}} showTabs={false} showTopBar={false} header={<Header title="PillyMate 공유 초대" />}>
-      <div className="flex min-w-0 flex-col gap-5 px-5 pb-10 pt-1 lg:px-0 lg:pt-4">{content}</div>
+    <AppShell tab="home" onTab={() => {}} showTabs={false} showTopBar={false} hero={<PageHero title="공유 초대" />}>
+      <Body className="!pt-0">
+        <section className={card}>{content}</section>
+      </Body>
     </AppShell>
   );
 
@@ -516,17 +533,21 @@ export function InviteScreen() {
     </Button>
   );
 
-  const banner = (Icon, title, sub) => (
-    <section className="flex flex-col items-center gap-3 rounded-2xl bg-brand-soft p-7 text-center">
-      <Icon size={44} className="text-brand" aria-hidden />
-      <h2 className="text-22 font-bold text-brand">{title}</h2>
-      {sub && <p className="text-15 text-muted">{sub}</p>}
-    </section>
+  const intro = (sub) => (
+    <div className="flex items-start gap-3">
+      <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+        <Mail size={21} aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-18 font-bold">공동 양육자로 초대받았어요!</h2>
+        <p className="mt-0.5 text-14 text-muted">{sub}</p>
+      </div>
+    </div>
   );
 
   // 원래 초대 화면(목업)에 있던 '함께할 수 있는 기능' 안내 — 아이 이름 없이 무엇을 하게 되는지만 보여 줘요.
   const features = (
-    <section className={card}>
+    <div className={divided}>
       <h2 className="text-17 font-bold">함께할 수 있는 기능</h2>
       {['아이의 복약 일정 확인', '약별 복약 완료 체크', '복약 기록 공유'].map((item) => (
         <div key={item} className="flex items-center gap-3">
@@ -534,14 +555,14 @@ export function InviteScreen() {
           <span className="text-15">{item}</span>
         </div>
       ))}
-      <p className="text-14 text-muted">약을 체크하면 함께 돌보는 사람에게 내 이름이 보여요.</p>
-    </section>
+      <p className="text-13 text-muted">약을 체크하면 함께 돌보는 사람에게 내 이름이 보여요.</p>
+    </div>
   );
 
   if (loadError) {
     return shell(
       <>
-        <p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{loadError}</p>
+        <p role="alert" className="py-3 text-center text-15 text-muted">{loadError}</p>
         {leaveButton}
       </>,
     );
@@ -550,7 +571,11 @@ export function InviteScreen() {
   if (done) {
     return shell(
       <>
-        {banner(CheckCircle, '초대 수락 완료!', `${done.inviter_name} 님이 공유한 ${namesOf(done.children)}의 복약 일정을 함께 볼 수 있어요.`)}
+        <div role="status" className="flex flex-col items-center gap-3 text-center">
+          <span className="inline-flex size-14 items-center justify-center rounded-full bg-brand-soft text-brand"><CheckCircle size={26} aria-hidden /></span>
+          <h2 className="text-20 font-bold">초대 수락 완료!</h2>
+          <p className="text-15 text-muted">{done.inviter_name} 님이 공유한 {namesOf(done.children)}의 복약 일정을 함께 볼 수 있어요.</p>
+        </div>
         <Button
           onClick={() => {
             // 보던 아이가 따로 있어도 방금 공유받은 아이의 일정을 열어요.
@@ -567,23 +592,25 @@ export function InviteScreen() {
   if (!loggedIn) {
     return shell(
       <>
-        {banner(Mail, '공동 양육자로 초대받았어요!', '아이의 복약 일정을 함께 관리해 보세요.')}
+        {intro('아이의 복약 일정을 함께 관리해 보세요.')}
         {features}
-        <Button onClick={() => window.location.assign('/login')}>로그인하고 초대 수락하기</Button>
-        <p className="text-center text-14 text-muted">계정이 없으면 로그인 화면에서 회원가입할 수 있어요. 로그인하면 이 화면으로 돌아와요.</p>
+        <div className={divided}>
+          <Button onClick={() => window.location.assign('/login')}>로그인하고 초대 수락하기</Button>
+          <p className="text-center text-13 text-muted">계정이 없으면 로그인 화면에서 회원가입할 수 있어요. 로그인하면 이 화면으로 돌아와요.</p>
+        </div>
       </>,
     );
   }
 
-  if (!info) return shell(<p role="status" className="py-10 text-center text-15 text-muted">초대 내용을 불러오고 있어요.</p>);
+  if (!info) return shell(<p role="status" className="py-3 text-center text-15 text-muted">초대 내용을 불러오고 있어요.</p>);
 
   return shell(
     <>
       {/* 아이 이름은 PIN까지 맞혀 수락한 뒤에만 보여 줘요 (링크만 가진 사람에게 보이지 않게). 여기서는 보낸 사람만. */}
-      {banner(Mail, '공동 양육자로 초대받았어요!', `${info.inviter_name} 님이 보낸 초대예요. 아이의 복약 일정을 함께 관리해 보세요.`)}
+      {intro(`${info.inviter_name} 님이 보낸 초대예요. 아이의 복약 일정을 함께 관리해 보세요.`)}
       {features}
 
-      <section className={card}>
+      <div className={divided}>
         <label htmlFor="invite-pin" className="text-17 font-bold">인증 PIN 6자리</label>
         <p className="text-14 text-muted">초대한 보호자에게 따로 받은 숫자 6자리를 넣어 주세요. PIN은 받은 뒤 정해진 시간 안에 넣어야 해요. 지났으면 보호자에게 새 PIN을 받아 주세요.</p>
         <input
@@ -597,11 +624,11 @@ export function InviteScreen() {
           onKeyDown={(e) => e.key === 'Enter' && submit()}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? 'invite-pin-error' : undefined}
-          className="h-14 w-full rounded-lg border border-line bg-paper text-center font-mono text-24 tracking-[0.4em]"
+          className={`h-14 w-full rounded-lg border text-center font-mono text-24 tracking-[0.4em] placeholder:text-faint disabled:bg-sunk ${error ? 'border-danger' : 'border-edge/50'} bg-paper`}
           placeholder="000000"
         />
         {error && <p id="invite-pin-error" role="alert" className="text-14 text-danger">{error}</p>}
-      </section>
+      </div>
 
       {finished ? (
         leaveButton
