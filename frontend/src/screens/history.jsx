@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronRight, Pill, Plus, ScanLine, Trash2 } from 'lucide-react';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
+import { useIsDesktop } from '../components/ui/useIsDesktop.js';
 import { useLastOpen } from '../components/ui/usePresence.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
@@ -15,7 +16,7 @@ import { startGuideFor } from './fe2Draft.js';
 import { useUnsaved } from '../state/unsaved.js';
 import { DOC_NAME, DeletePrescriptionDialog, uploadedLabel } from '../components/records/DeletePrescriptionDialog.jsx';
 import { GuidesPanel } from './guides.jsx';
-import { MedicationRequestList, requestableDays } from './medicationRequest.jsx';
+import { MedicationRequestList, MedicationRequestResult, requestableDays, useRequestList } from './medicationRequest.jsx';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 const TABS = [
@@ -44,7 +45,7 @@ export function HistoryScreen({ go, onTab }) {
   };
 
   return (
-    <AppShell tab="history" onTab={onTab} width="record" scroll="document" header={
+    <AppShell tab="history" onTab={onTab} width="wide" scroll="document" header={
         <Header
           title={
             child ? (
@@ -58,42 +59,74 @@ export function HistoryScreen({ go, onTab }) {
           }
         />
       }>
-      <Body className="gap-5 !pb-5 pt-1 lg:gap-8 lg:!pb-10">
+      <Body className={`gap-5 !pb-5 pt-1 lg:!pb-10 ${tab === 'meds' ? 'lg:gap-8' : 'lg:gap-4'}`}>
         <Segmented label="기록 종류" value={tab} onChange={setTab} options={tabs} />
         {/* 아이를 바꾸면 달력 월과 열린 복약 기록 팝오버를 초기화해요. */}
         {child && tab === 'meds' && <MedicationCalendar key={child.id} childId={child.id} />}
-        {child && tab === 'guides' && <GuidesPanel key={child.id} child={child} go={go} />}
+        {/* 아이나 탭을 바꾸면 목록과 오른쪽에 펼친 기록을 처음부터 다시 보여요. */}
+        {child && (tab === 'guides' || tab === 'daycare') && (
+          <HistoryListPanel key={`${child.id}-${tab}`} tab={tab} child={child} go={go} />
+        )}
         {/* 아이를 바꾸면 건강기록을 새로 그려요 — 직접 입력하던 병원 기록 폼의 값이 다른 아이에게 넘어가지 않게요. */}
         {child && tab === 'health' && <HealthLog key={child.id} childId={child.id} canWrite={isOwner} go={go} />}
-        {isOwner && tab === 'daycare' && <DaycarePanel key={child.id} childId={child.id} go={go} />}
       </Body>
     </AppShell>
   );
 }
 
-function DaycarePanel({ childId, go }) {
+/** 가이드와 어린이집 — 모바일은 상세 화면으로 가고, 데스크톱은 목록 옆에 바로 펼쳐요. */
+function HistoryListPanel({ tab, child, go }) {
+  const desktop = useIsDesktop();
+  const [selectedId, setSelectedId] = useState(null);
+  const panel = useRef(null);
+  const select = (id) => {
+    setSelectedId(id);
+    // 두 칸의 시작이 상단 바에 가려졌을 때만 올려요.
+    if (panel.current.getBoundingClientRect().top < 56) {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      panel.current.scrollIntoView({ block: 'start', behavior: reduce ? 'instant' : 'smooth' });
+    }
+  };
+  const selection = desktop ? { selectedId, onSelect: select } : {};
+  return (
+    <div ref={panel} className="flex min-w-0 flex-1 scroll-mt-16 flex-col lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-8 xl:grid-cols-[400px_minmax(0,1fr)]">
+      {tab === 'guides'
+        ? <GuidesPanel child={child} go={go} {...selection} />
+        : <DaycarePanel childId={child.id} go={go} {...selection} />}
+    </div>
+  );
+}
+
+function DaycarePanel({ childId, go, selectedId, onSelect }) {
+  const list = useRequestList(childId);
+  const id = onSelect ? selectedId ?? list.items[0]?.request_id : null;
   const records = useRecords();
   const today = useToday();
   // 투약의뢰서는 주보호자만 써요. 오늘이 아니어도 처방 복용 기간 안에 정해진 때에 아직 안 먹인 약이 있는 날이 있으면 만들 수 있어요.
   const canRequest = requestableDays(records, childId, today).length > 0;
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* 투약의뢰서 만들기 — 어린이집에 약을 맡길 때. 나이와 상관없이, 정해진 때에 아직 안 먹인 약이 있는 날이 있을 때만(필요할 때 먹는 약만 있으면 맡길 약이 없어요). 주보호자만 */}
-      {canRequest ? (
-        <Button onClick={() => go('medication-request')}>투약의뢰서 만들기</Button>
-      ) : records.serverError ? (
-        <div className="flex flex-col items-start gap-2">
-          <p role="alert" className="text-14 text-danger">복약 기록을 불러오지 못했어요.</p>
-          <Button variant="secondary" className="h-11" onClick={records.reloadServer}>다시 불러오기</Button>
+    <>
+      <div className="flex min-w-0 flex-col gap-4 print:hidden">
+        <div className="flex flex-col lg:rounded-2xl lg:border lg:border-line lg:bg-surface lg:p-3 lg:shadow-card">
+          {/* 투약의뢰서 만들기 — 어린이집에 약을 맡길 때. 나이와 상관없이, 정해진 때에 아직 안 먹인 약이 있는 날이 있을 때만(필요할 때 먹는 약만 있으면 맡길 약이 없어요). 주보호자만 */}
+          {canRequest ? (
+            <Button onClick={() => go('medication-request')}>투약의뢰서 만들기</Button>
+          ) : records.serverError ? (
+            <div className="flex flex-col items-start gap-2">
+              <p role="alert" className="text-14 text-danger">복약 기록을 불러오지 못했어요.</p>
+              <Button variant="secondary" className="h-11" onClick={records.reloadServer}>다시 불러오기</Button>
+            </div>
+          ) : !records.serverLoaded ? (
+            <p role="status" className="text-14 text-muted">복약 기록을 불러오고 있어요.</p>
+          ) : (
+            <p className="text-14 text-muted">정해진 때에 먹일 약이 남아 있을 때 만들 수 있어요.</p>
+          )}
         </div>
-      ) : !records.serverLoaded ? (
-        <p role="status" className="text-14 text-muted">복약 기록을 불러오고 있어요.</p>
-      ) : (
-        <p className="text-14 text-muted">정해진 때에 먹일 약이 남아 있을 때 만들 수 있어요.</p>
-      )}
-      <MedicationRequestList childId={childId} />
-    </div>
+        <MedicationRequestList list={list} selectedId={id} onSelect={onSelect} />
+      </div>
+      {id != null && <MedicationRequestResult key={id} id={id} embedded onShareChange={list.updateShare} />}
+    </>
   );
 }
 
@@ -106,7 +139,8 @@ const visitTag = (v) => (v.status ? v.status : v.source === 'ocr' ? `${DOC_NAME[
 /** canWrite: 주보호자만 직접 기록을 남기고 지워요(서버도 주보호자만 받아요). 부보호자는 보기만 해요. */
 function HealthLog({ childId, canWrite, go }) {
   const { visitsOf, addVisit } = useRecords();
-  const [adding, setAdding] = useState(false);
+  // 처음 열 때만 너비를 봐요. 창 크기를 바꿔도 작성 중인 내용과 접어 둔 상태는 그대로예요.
+  const [adding, setAdding] = useState(() => canWrite && window.matchMedia('(min-width: 1024px)').matches);
   // 지울지 묻는 중인 서버 처방 기록. 지우면 되돌릴 수 없어서 한 번 더 물어요.
   const [deleting, setDeleting] = useState(null);
   // 지울지 묻는 중인 직접 남긴 기록
@@ -114,8 +148,8 @@ function HealthLog({ childId, canWrite, go }) {
   const list = visitsOf(childId);
 
   return (
-    <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-x-8">
-      <div className="flex flex-col gap-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1">
+    <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-x-8 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="flex flex-col gap-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:-m-1 lg:max-h-[calc(100dvh-88px)] lg:overflow-y-auto lg:p-1 lg:[&>*]:shrink-0">
       <div className="flex items-start gap-3 rounded-xl bg-sunk px-4 py-3.5">
         <ScanLine size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-brand" aria-hidden />
         <p className="flex-1 text-14">
@@ -139,8 +173,8 @@ function HealthLog({ childId, canWrite, go }) {
       </div>
 
       <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-start-1">
-      {list.length === 0 && !adding && (
-        <p className="py-10 text-center text-15 text-muted">아직 남긴 건강기록이 없어요.</p>
+      {list.length === 0 && (
+        <p className={`py-10 text-center text-15 text-muted ${adding ? 'hidden lg:block' : ''}`}>아직 남긴 건강기록이 없어요.</p>
       )}
 
       <ol className="flex flex-col" aria-label="건강기록">
@@ -374,7 +408,7 @@ function VisitForm({ onSave, onCancel }) {
   };
 
   return (
-    <Panel className="flex flex-col gap-4 p-4 lg:p-5">
+    <Panel className="flex flex-col gap-4 p-4 lg:gap-3 lg:rounded-2xl lg:shadow-card">
       <div className="flex flex-col gap-0.5">
         <h3 className="text-17 font-bold">직접 기록 남기기</h3>
         <p className="text-13 text-muted">처방전이 없는 진료(예방접종, 검진 등)를 적어 두세요.</p>
@@ -417,7 +451,7 @@ function VisitForm({ onSave, onCancel }) {
           </button>
         </div>
       </div>
-      <Field label="메모" multiline placeholder="예: 열 38.5도, 일주일 뒤 다시 오래요" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+      <Field label="메모" multiline inputClassName="lg:h-20" placeholder="예: 열 38.5도, 일주일 뒤 다시 오래요" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       {error && <p role="alert" className="text-13 text-danger">{error}</p>}
       <div className="flex gap-2 pt-1">
         <Button variant="secondary" className="flex-1" onClick={onCancel} disabled={saving}>취소</Button>

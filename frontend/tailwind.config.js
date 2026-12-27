@@ -35,6 +35,14 @@ export default {
           berry: { soft: '#E5C9DC', ink: '#74335F' },
           stone: { soft: '#DCDAD3', ink: '#4D4A43' },
         },
+        homemed: {
+          orange: { DEFAULT: '#AD5A06', soft: '#F8E4CF' },
+          violet: { DEFAULT: '#7C4DC4', soft: '#E9DEF4' },
+          teal: { DEFAULT: '#0B7575', soft: '#D7ECE9' },
+          raspberry: { DEFAULT: '#C2376B', soft: '#F5DDE6' },
+          blue: { DEFAULT: '#2F6FB3', soft: '#DBE7F4' },
+          mustard: { DEFAULT: '#8A6D00', soft: '#F1E8C8' },
+        },
         ok: '#52654C',        // 상태: 복약 완료
         warn: '#98651E',      // 상태: 확인 필요 (surface/paper 위)
         danger: { DEFAULT: '#A3332C', hover: '#862821', soft: '#F8E5E0' }, // 상태: 의료 경고

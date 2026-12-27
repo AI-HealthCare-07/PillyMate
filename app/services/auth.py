@@ -90,13 +90,16 @@ class AuthService:
         return guardian
 
     async def authenticate(self, data: LoginRequest) -> Guardian:
-        attempt = await count_attempt(data.email)  # 이미 5번 틀렸으면 429
-        guardian = await self.repo.get_by_email(data.email)
+        # DB는 ó와 o를 같은 글자로 본다. 가입할 수 없는 글자가 든 이메일은 없는 계정으로 다룬다(똑같이 401).
+        guardian = await self.repo.get_by_email(data.email) if data.email.isascii() else None
+        # 입력한 글자로 세면 DB가 같다고 보는 다른 글자로 바꿔 5번 제한을 피할 수 있어, 찾은 계정의 이메일로 센다
+        counted_email = guardian.email if guardian else data.email
+        attempt = await count_attempt(counted_email)  # 이미 5번 틀렸으면 429
         # 이메일·비밀번호 중 어느 쪽이 틀렸는지 알려 주지 않는다.
         if not guardian or not verify_password(data.password, guardian.password_hash):
-            await lock_if_last(data.email, attempt)
+            await lock_if_last(counted_email, attempt)
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=LOGIN_FAILED_MESSAGE)
-        await clear_attempts(data.email)
+        await clear_attempts(counted_email)
         return guardian
 
     async def demo_guardian(self) -> Guardian:

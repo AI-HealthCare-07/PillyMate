@@ -30,6 +30,7 @@ from functools import reduce
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
+from app.services.chat.age_check import age_check_note
 from app.services.chat.crisis import (
     ATTEMPT_MEDICINE_NOTE,
     ATTEMPT_REPLY,
@@ -40,7 +41,14 @@ from app.services.chat.crisis import (
     mentions_crisis,
 )
 from app.services.chat.poison import mentions_poison, poison_level
-from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
+from app.services.chat.rag import (
+    Passage,
+    pick_quote_ids,
+    quotes_text,
+    references_block,
+    retrieve,
+    without_unconfirmed_cause,
+)
 from app.services.chat.signs import (
     BASIS_NOTE,
     OTHER_CHILD_REPLY,
@@ -252,8 +260,9 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
    "처방전과 약봉투를 확인하거나 약사에게 물어봐 주세요"라고 안내해.
 2. 용량·횟수·간격 숫자는 <처방_정보>에 적힌 그대로만 말해. 계산해서 새 숫자를 만들거나 용량을 제안하지 마.
    child.weight_kg로 용량을 계산하거나 판단하지 마.
-3. "추워해요", "잠을 안 자요"처럼 짧은 일상 질문도 거절하지 말고, 이 아이의 나이·증상(symptom_notes)·진단·처방 약·
+3. "추워해요", "잠을 안 자요"처럼 짧은 일상 질문도 거절하지 말고, 이 아이의 나이·고른 현재 증상(symptoms)·보호자 메모(symptom_notes)·진단·처방 약·
    home_care와 이어서 지금 집에서 할 수 있는 일을 알려 줘. 이때도 새 약·용량·진단은 말하지 마.
+   symptom_notes는 기저질환·과거 병력·추가 증상 메모(예전 처방은 증상 메모)야. 과거 병력이나 의심되는 질환을 현재 증상이나 확정 진단으로 바꾸지 마.
 4. 앞 대화를 이어서 답해. "그 약", "아까 그거"는 앞 대화에서 말한 약이나 내용을 가리키니, 그 약 이름을 다시 말하며 답해.
 5. 양을 늘리거나 줄이기, 약 끊기, 다른 약 더 먹이기 질문(dose_change)은 처방에 적힌 내용만 알려 주고 결정은 의사·약사에게 맡겨.
 6. 무슨 병인지, 나아지는 중인지 판단해 달라는 질문(diagnosis)은 판단하지 말고, warning_signs(진료가 필요한 신호)를 알려 줘.
@@ -996,7 +1005,9 @@ def answer_chat(
     ended_note = _ended_note_for(context, history, urgent=level == "maybe" or overdose or poison or crisis)
     # RAG: 지금 질문(+바로 앞 보호자 말)과 비슷한 문단을 찾아 마지막 질문 메시지 앞에 붙인다 (질문마다 달라 캐시하지 않는 쪽)
     # 찾는 방법은 CHAT_RAG_MODE (bm25 / vector / hybrid, rag.retrieve)
-    shown = retrieve(" ".join([*recent_user[-1:], question]), passages) if passages else []
+    codes = prescription.get("diagnosis_codes")  # 보호자가 확인한 처방 코드. LLM에는 넘기지 않는다
+    usable = without_unconfirmed_cause(passages or [], context.get("diagnosis"), question, *recent_user, codes=codes)
+    shown = retrieve(" ".join([*recent_user[-1:], question]), usable)
     messages = build_messages(history, question)
     if shown:
         messages[-1]["content"] = references_block(shown) + messages[-1]["content"]
@@ -1035,8 +1046,12 @@ def answer_chat(
         return {"reply": reply, "category": "emergency", "needs_professional": True}
     # 질병관리청 원문 인용: LLM은 id만 고르고, 서버가 원문을 그대로 붙인다 (공공누리 제4유형 변경 금지)
     # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
+    # 아이 나이에 써도 되는지 확인이 필요한 약이면 먹이는 법보다 확인을 먼저 말한다. 급한 답에는 응급 안내가 먼저다
+    urgent = level == "maybe" or bool(notes)
+    age_note = age_check_note(context, question, reply, category, last_bot, urgent=urgent)
     reply, sources = _with_quotes(out, reply, notes, question, shown)
     reply = _with_line(reply, SAFETY_NOTES.get(category))
+    reply = f"{age_note}\n\n{reply}".lstrip()
     if ended_note and not signs and category not in NO_COURSE_NOTE:
         reply = f"{ended_note}\n\n{reply}"
     if category == "emergency" or level == "maybe" or poison:

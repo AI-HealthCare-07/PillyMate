@@ -101,7 +101,7 @@ def test_plain_item_is_listed_with_original_words(text, condition):
     ("text", "condition"),
     [
         ("근래의 장폐색 병력 (직장투여에 한함)", "근래의 장폐색 병력 (직장투여에 한함)"),  # 적용 조건은 남긴다
-        ("혼수상태의 환자[혼수상태가 악화될 우려가 있다]", "혼수상태의 환자인 경우"),  # 이유 설명은 뺀다
+        ("혼수상태의 환자[혼수상태가 악화될 우려가 있다]", "혼수상태인 경우"),  # 이유 설명은 뺀다
     ],
 )
 def test_scope_parenthesis_is_kept_and_explanation_is_dropped(text, condition):
@@ -144,15 +144,32 @@ def test_same_taboo_repeated_in_permit_is_listed_once(monkeypatch):
 @pytest.mark.parametrize(
     "text",
     [
-        # 챗봇 테스트의 긴 원문 항목: 대괄호 설명이 붙어 원문 그대로 둔다 (가이드는 넣지 않고 챗봇은 원문을 남긴다)
-        "1) 출혈성 대장염 환자 [장관출혈성대장균(O-157)이나 이질균 등의 위독한 세균성 설사환자의 증상악화]",
-        ": 이 약 또는 이 약 성분에 과민증 있는 환자",  # 앞 기호만 붙은 조각 (과민증은 알레르기 규칙이 맡는다)
         "임부 또는 임신하고 있을 가능성이 있는 여성",  # 성인 대상
         "이 약은 신장으로 배설되므로 신기능이 저하된 환자에게는 신중히 투여한다",  # 서술 문장
     ],
 )
 def test_unclear_item_is_not_rewritten(text):
     assert _classify(text)["class"] in ("unparsed", "out_of_scope", "co_medication")
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        (
+            "출혈성 대장염 환자 [장관출혈성대장균(O-157)이나 이질균, 살모넬라, 시겔라, 캄필로박터 등의 위독한 세균성 설사환자의 "
+            "증상악화, 치료기간 연장을 초래할 우려가 있다]",
+            "출혈성 대장염",
+        ),
+        (": 이 약 또는 이 약 성분에 과민증 있는 환자", "과민증"),
+        (
+            "이 약은 천식의 치료로 사용되는 코르티코스테로이드(흡입 또는 전신 치료)의 대체 치료제로 사용되어서는 안된다.",
+            "대체 치료제로 사용하는 경우",
+        ),
+    ],
+)
+def test_items_that_used_to_be_unreadable_become_conditions(text, want):
+    c = _classify(text)
+    assert c["class"] == "unknown" and want in c["condition"]
 
 
 def test_plain_age_item_not_for_this_child_is_not_listed():
