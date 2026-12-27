@@ -1,10 +1,9 @@
 import { useRef, useState } from 'react';
-import { Camera, CheckCircle2 } from 'lucide-react';
+import { Camera, CheckCircle2, ImageIcon } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Panel } from '../ui/misc.jsx';
 import { CameraHint } from './CameraHint.jsx';
-import { filePicks, openPick } from '../../data/filePicks.js';
-import { ACCEPT_ATTRIBUTE, CAMERA_ACCEPT_ATTRIBUTE, PDF_MASK, attachPillBag, imageFileProblem } from '../../api/prescriptionRegistration.js';
+import { CAMERA_ACCEPT_ATTRIBUTE, PDF_MASK, attachPillBag, fileAccept, imageFileProblem } from '../../api/prescriptionRegistration.js';
 
 // 서버 칸 이름 → 화면 말 (services/pill_bag_attach.FIELD_LABELS와 같아요)
 const FIELD_LABELS = {
@@ -131,11 +130,9 @@ export function PillBagPanel({ prescriptionId, canAttach, summary, blocked, onBu
             <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => cameraInput.current?.click()}>
               <Camera size={18} className="mr-1.5" aria-hidden />약봉투 찍기
             </Button>
-            {filePicks().map((pick) => (
-              <Button key={pick.label} variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => openPick(fileInput.current, pick)}>
-                <pick.Icon size={18} className="mr-1.5" aria-hidden />{pick.label}
-              </Button>
-            ))}
+            <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => fileInput.current?.click()}>
+              <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범/파일
+            </Button>
           </div>
           <CameraHint />
         </>
@@ -143,7 +140,7 @@ export function PillBagPanel({ prescriptionId, canAttach, summary, blocked, onBu
       {blocked && !busy && <p className="text-13 text-muted">고치던 약 카드를 먼저 저장하면 약봉투를 더할 수 있어요.</p>}
       {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
       <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" tabIndex={-1} onChange={choose} aria-label="카메라로 약봉투 촬영" />
-      <input ref={fileInput} type="file" accept={ACCEPT_ATTRIBUTE} className="hidden" tabIndex={-1} onChange={choose} aria-label="약봉투 사진·PDF 선택" />
+      <input ref={fileInput} type="file" accept={fileAccept()} className="hidden" tabIndex={-1} onChange={choose} aria-label="약봉투 사진·PDF 선택" />
     </Panel>
   );
 }
