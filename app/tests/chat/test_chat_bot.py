@@ -223,6 +223,39 @@ def test_normal_answer_and_context():
     ]
 
 
+DUR_HOME_CONTEXT = {
+    "medications": [{"name": "집 약"}],
+    "checks": [
+        {
+            "result": "식약처 DUR 병용금기",
+            "medicines": ["처방 약", "집 약"],
+            "reason": "QTc 연장 (Torsade de Pointes)",
+            "condition": "조건 원문",
+        }
+    ],
+    "dur_checked": True,
+    "unchecked": [],
+}
+
+
+def test_dur_taboo_prompt_preserves_original_and_prioritizes_emergency():
+    llm = FakeLLM("다음 사용 전에 약사에게 확인해 주세요.", "medication_use")
+    answer_chat(GUIDE, RX, "집 약과 같이 써도 돼요?", call_llm=llm, home_medications=DUR_HOME_CONTEXT)
+    system, _ = llm.calls[0]
+    assert "사유(reason)와 조건(condition)은 원문을 유지해" in system[0]
+    assert "임의로 중단·변경하지 말고 다음 사용 전에" in system[0]
+    assert "규칙 7과 기존 응급 대응이 우선" in system[0]
+    assert "QTc 연장 (Torsade de Pointes)" in system[1]
+    assert "조건 원문" in system[1]
+
+
+def test_dur_taboo_context_does_not_delay_emergency_reply():
+    llm = FakeLLM("무시됨", "general")
+    out = answer_chat(GUIDE, RX, "아이가 숨을 잘 못 쉬어요", call_llm=llm, home_medications=DUR_HOME_CONTEXT)
+    assert out == {"reply": EMERGENCY_REPLY, "category": "emergency", "needs_professional": True}
+    assert llm.calls == []
+
+
 def test_dose_change_and_diagnosis_get_safety_note():
     dose = answer_chat(
         GUIDE, RX, "열이 안 내리는데 두 배로 늘려도 돼요?", call_llm=FakeLLM("처방은 1회 5mL예요.", "dose_change")

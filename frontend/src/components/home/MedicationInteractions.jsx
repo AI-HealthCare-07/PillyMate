@@ -4,6 +4,7 @@ import { fetchMedicationInteractions } from '../../api/medicationInteractions.js
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
+import { durTabooDescription, durTabooGuidance } from './interactionCopy.js';
 
 /** 약 → '세토펜현탁액 (소아과)' — 어느 처방의 약인지(집 약이면 '집에서 쓰는 약') 함께 보여요. */
 const medKey = (m) => (m.source === 'home' ? `h${m.home_medication_id}` : `m${m.medication_id}`);
@@ -18,7 +19,8 @@ function groupFindings(interactions) {
   const map = new Map();
   for (const x of interactions) {
     const key = `${x.kind}|${medKey(x.a)}|${medKey(x.b)}`;
-    const row = map.get(key) ?? { ...x, reasons: [], conditions: [] };
+    const row = map.get(key) ?? { ...x, reasons: [], conditions: [], hasUnconditional: false };
+    if (!x.condition) row.hasUnconditional = true;
     if (x.reason && !row.reasons.includes(x.reason)) row.reasons.push(x.reason);
     if (x.condition && !row.conditions.includes(x.condition)) row.conditions.push(x.condition);
     map.set(key, row);
@@ -34,7 +36,7 @@ const TITLE = {
 
 function bodyOf(x) {
   if (x.kind === 'dur_taboo') {
-    return '식약처가 함께 쓰지 않도록 정한(병용금기) 조합이에요. 먹이기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.';
+    return durTabooDescription(x);
   }
   if (x.kind === 'same_ingredient') {
     return `두 약에 같은 성분(${x.ingredients.join(', ')})이 있어요. 함께 먹이면 그 성분을 더 많이 먹게 될 수 있으니 약사에게 확인해 주세요.`;
@@ -160,6 +162,7 @@ export function InteractionCard({ result, checking = false }) {
 /** 겹치는 조합과 확인하지 못한 것 — 카드와 창이 같이 써요. */
 function InteractionDetails({ content }) {
   const { findings, unchecked, durMissed } = content;
+  const durGuidance = durTabooGuidance(findings);
   return (
     <>
       {findings.length > 0 && (
@@ -191,7 +194,15 @@ function InteractionDetails({ content }) {
           </span>
         </p>
       )}
-      <p className="text-12 text-muted">식약처 의약품안전사용서비스(DUR) 정보를 바탕으로 한 안내예요. 약을 끊거나 바꾸기 전에 의사·약사와 상의해 주세요.</p>
+      {durGuidance ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-danger/40 bg-surface p-3">
+          <p className="text-14 font-semibold">{durGuidance.consult}</p>
+          <p className="text-13 text-danger">{durGuidance.emergency}</p>
+          <p className="text-12 text-muted">식약처 의약품안전사용서비스(DUR) 정보를 바탕으로 한 안내예요.</p>
+        </div>
+      ) : (
+        <p className="text-12 text-muted">식약처 의약품안전사용서비스(DUR) 정보를 바탕으로 한 안내예요. 약을 끊거나 바꾸기 전에 의사·약사와 상의해 주세요.</p>
+      )}
     </>
   );
 }
