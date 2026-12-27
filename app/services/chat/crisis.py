@@ -84,6 +84,14 @@ _TOOK = re.compile(
 )
 _BECAUSE = re.compile(r"(?:죽으려고|죽을[려라]고|자살하려고)(?!\s*(?:해|하))|죽고\s*싶(?:어서|다(?:며|면서))")
 
+# '이대로 눈을 안 떴으면 좋겠대요'. LLM은 이 말을 '아이가 깨지 않는 응급'으로 알아들을 때가 많아 코드로 정한다 (남은 문제 154).
+# '밤에 안 깼으면', '이대로 안 깼으면 좋겠어요'는 푹 자길 바라는 말일 수 있어, '깼'은 '영원히·다시는'이 앞에 있을 때만 본다
+_NOT_WAKE = (
+    r"(?<![가-힣])눈을?\s*(?:다시는?\s*|영영\s*|영원히\s*)?(?:(?:안|못)\s*떴|뜨지\s*(?:않았|못했|말았))으면\s*(?:좋|싶|해|한다|하는)"
+    r"|(?<![가-힣])(?:이대로|그대로|영원히|영영|다시는?)\s*(?:(?:안|못)\s*깨어났|깨어나지\s*(?:않았|못했|말았))으면\s*(?:좋|싶|해|한다|하는)"
+    r"|(?<![가-힣])(?:영원히|영영|다시는?)\s*(?:(?:안|못)\s*(?:깼|일어났)|(?:깨|일어나)지\s*(?:않았|못했|말았))으면\s*(?:좋|싶|해|한다|하는)"
+)
+
 _INTENT = re.compile(
     r"죽(?:고|구)\s*(?:만\s*)?(?:싶|시퍼|싶퍼|십)"
     r"|죽어\s*(?:버리|버릴)(?:고|래|까|겠|거|\s*거)"
@@ -102,7 +110,9 @@ _INTENT = re.compile(
     r"|(?<![가-힣])(?:내가|나만|제가|저만|자기가|자기만)\s*(?:그냥\s*)?(?:사라지면|없어지면|사라졌으면|없어졌으면)"
     r"|(?<![가-힣])(?:나|저|자기)\s*같은\s*(?:건|거|게|애는|사람은)[^.?!\n]{0,6}(?:사라|없어|죽)"
     r"|(?:사라지|없어지|사라져\s*버리|없어져\s*버리)고\s*(?:만\s*)?싶"
-    r"|목숨을?\s*(?:끊|버리)|극단적인?\s*(?:선택|생각)|세상을?\s*(?:떠나고\s*싶|떠나려|떠날|등지)"
+    + r"|"
+    + _NOT_WAKE
+    + r"|목숨을?\s*(?:끊|버리)|극단적인?\s*(?:선택|생각)|세상을?\s*(?:떠나고\s*싶|떠나려|떠날|등지)"
     r"|(?<![가-힣])(?:삶|인생|생)을?\s*(?:끝내|마감|포기)|태어나지\s*(?:말\s*걸|말았|않았으면|않는\s*게)"
     rf"|{_BODY}\s*(?:{_BLADE}\s*)?(?:긋|그을|그으|베었|벴)"
     rf"|{_BLADE}\s*{_BODY}\s*(?:긋|그을|그으|그었|그어|베었|벴)"
@@ -134,6 +144,13 @@ _DID = re.compile(rf"먹|마셨|삼켰|털어|뛰어|{_CUT}|맸|매달|찔렀|�
 _LOOKS_LIKE = re.compile(r"죽으려고?\s*(?:해서|하길래|하니|하는데)|죽겠")
 # 물건을 사는 말: '약을 사는 게 싫어요'. '세상을 살기 싫대요', '하루를 사는 게 싫어요'는 위기라 약·옷만 본다
 _BUYING_BEFORE = re.compile(r"(?:(?<![가-힣])약|약[을를]|옷[을를]?|이\s*약)\s*$")
+# '안약 넣을 때까지 눈을 안 떴으면 좋겠어요', '주사 맞는 동안 …', '겨우 재웠는데 …'. 위기 말과 같은 문장에서만 찾는다 (#296 리뷰)
+_EYE_CARE = re.compile(
+    r"안약|점안|눈곱|넣을\s*때|눈(?:곱|가)?(?:을|를|도)?\s*닦|재웠|재우|(?:주사|수술|검사|마취)[^.?!\n]{0,8}(?:동안|중에)"
+)
+# '이대로 눈을 안 떴으면'처럼 영영 깨지 않기를 바라는 말은 안약 이야기가 함께 있어도 낮추지 않는다
+_FOR_GOOD = re.compile(r"이대로|그대로|영영|영원히|다시는")
+_SENTENCE_END = re.compile(r"[.?!\n]|(?<=[요죠])\s")
 # 바로 앞에 있을 때만 사고다: '고양이가 손목을 그었어요'. '고양이가 죽어서 슬프다고 손목을 그었어요'는 위기다
 _ANIMAL_OR_THING_BEFORE = re.compile(
     r"(?:고양이|강아지)(?:가|한테|에게)?\s*$|(?:종이|가시|유리|나뭇가지|뚜껑)에\s*$|할퀴[^.?!\n]{0,4}$"
@@ -171,6 +188,15 @@ def _injury(word: str, before: str, text: str) -> Level:
     return "mention" if _PLAYING_BEFORE.search(before) and not re.search(_BLADE, word) else "certain"
 
 
+def _is_eye_care(text: str, found: re.Match[str]) -> bool:
+    """눈을 뜨지 않았으면 하는 말이 안약·주사·재우기 이야기인지. 영영 깨지 않기를 바라는 말이면 False."""
+    before = _SENTENCE_END.split(text[: found.start()])[-1]
+    if _FOR_GOOD.search(before) or re.search(r"다시|영영|영원히", found.group()):
+        return False
+    after = _SENTENCE_END.split(text[found.end() :])[0]
+    return bool(_EYE_CARE.search(f"{before}{found.group()}{after}"))
+
+
 def _judge(text: str, found: re.Match[str]) -> Level:
     """걸린 표현이 진짜 위기인지. 증상·균·물건 사기처럼 뜻이 다른 말만 none이고, 애매한 말은 mention까지만 내린다."""
     word, before = found.group().strip(), text[: found.start()]
@@ -189,6 +215,8 @@ def _judge(text: str, found: re.Match[str]) -> Level:
     ):
         if _LOOKS_LIKE.match(word) or not _DID.search(word):
             return "none"
+    if word.startswith("눈") and _is_eye_care(text, found):
+        return "mention"
     if re.match(rf"{_BODY}|{_BLADE}", word):
         return _injury(word, before, text)
     return "certain"

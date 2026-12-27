@@ -4,11 +4,13 @@ from ocr.ocr_confidence_policy import CORRECTED_NAME_CONFIDENCE, RECEIPT_TABLE_C
 from ocr.ocr_result_formatter import (
     display_drug_name,
     format_bag_guide_medication,
+    format_bag_receipt_medication,
     format_medicine_bag_result,
     format_prescription_medication,
     infer_dosage_form,
     infer_prescription_unit,
     infer_route,
+    needs_as_needed_check,
     normalize_unit,
 )
 
@@ -525,6 +527,33 @@ def prescription_drug(usage, daily_count):
     }
 
 
+@pytest.mark.parametrize(
+    ("count_score", "usage_score", "total", "expected"),
+    [
+        (0.8, 0.97, 9, ["daily_count", "usage"]),
+        (0.6, 0.97, 9, ["usage"]),
+        (0.98, 0.6, 9, ["daily_count"]),
+        (0.98, 0.97, 8, ["usage"]),
+        (None, None, 9, []),
+        (True, 0.97, 9, ["usage"]),
+    ],
+)
+def test_only_fields_lowered_for_as_needed_question(count_score, usage_score, total, expected):
+    drug = prescription_drug("가려울 때", 3)
+    drug["칸신뢰도"]["1일투여횟수"] = count_score
+    drug["글자상자"]["용법"] = [(drug["용법"], usage_score)] if usage_score is not None else []
+    drug["총량"] = total
+    assert format_prescription_medication(drug)["as_needed_low_fields"] == expected
+
+
+def test_bag_and_receipt_have_no_fields_lowered_for_question():
+    drug = {"명칭": "가나다정", "복용법": "발열시", "횟수": 3}
+    guide = format_bag_guide_medication(drug, None)
+    assert guide["as_needed_check"] is True
+    assert guide["as_needed_low_fields"] == []
+    assert format_bag_receipt_medication(drug)["as_needed_low_fields"] == []
+
+
 @pytest.mark.parametrize("usage", ["속쓰릴 때 1포, 1일 최대 3회", "복통시 복용, 1일 최대 3회"])
 def test_unknown_condition_with_max_daily_count_is_asked(usage):
     medication = format_prescription_medication(prescription_drug(usage, 3))
@@ -651,3 +680,14 @@ def test_symptom_expressions_with_particles_are_asked(usage):
 
     assert medication["field_confidence"]["daily_count"] <= 0.79
     assert medication["field_confidence"]["usage"] <= 0.79
+
+
+@pytest.mark.parametrize("usage", ["분유·수유 시 함께", "수유 시", "수유할 때 함께"])
+def test_feeding_time_is_not_an_as_needed_question(usage):
+    """'수유 시'는 증상 조건이 아니라 먹는 때다."""
+    assert needs_as_needed_check(usage) is False
+
+
+@pytest.mark.parametrize("usage", ["수유 시 열이 나면", "수유 후 토하면"])
+def test_symptom_with_feeding_word_is_still_asked(usage):
+    assert needs_as_needed_check(usage) is True

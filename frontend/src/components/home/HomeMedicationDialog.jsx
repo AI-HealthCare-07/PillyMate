@@ -115,7 +115,7 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
       {mode === 'add' && (
         <p className="text-14 text-muted">
           처방전 없이 먹이거나 바르는 약(영양제, 상비약, 다른 병원 약)을 적으면 처방 약과 함께 써도 되는지 확인해요.
-          저장하면 '필요할 때 먹는 약'에도 올라와요. 지금 쓰는 처방의 가이드와 Pilly Chat에도 바로 반영돼요.
+          저장하면 '필요할 때 쓰는 약'에도 올라와요. 지금 쓰는 처방의 가이드와 Pilly Chat에도 바로 반영돼요.
         </p>
       )}
       {mode === 'pick' && <p className="break-words text-14 font-semibold">{med.name} 대신 목록에서 맞는 약을 골라 주세요.</p>}

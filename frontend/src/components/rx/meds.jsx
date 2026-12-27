@@ -11,14 +11,18 @@ import {
   acceptDaysInput,
   acceptDoseInput,
   cardDoseUnit,
+  chooseAsNeeded,
   countInputError,
   daysInputError,
   doseInputError,
   doseUnitText,
   isTopical,
   looksVaginal,
+  needsAsNeededCheck,
   needsRouteCheck,
   routeAfterRename,
+  showReadMaxCount,
+  withAsNeededEdit,
   withDoseUnit,
 } from '../../api/prescriptionConfirm.js';
 import { countDoseText } from '../../api/doseCount.js';
@@ -55,10 +59,18 @@ const REVIEW_REASONS = {
 const REVIEW_SHORT = { code_confirmed: '처방 정보로 같은 약 확인', product_confirmed: '공식 약품 정보로 확인' };
 
 /**
- * 칸 확인 — OCR이 흐릿하게 읽은 칸(low: 최초 OCR 신뢰도, 바꾸지 않아요)과 보호자의 처리(resolved)를 따로 둬요.
+ * 칸 확인 — OCR이 확인을 요청한 칸(low)과 보호자의 처리(resolved)를 따로 둬요.
  * resolved: 'edited'(값을 고쳐 저장) | 'checked'(값이 맞다고 확인). 둘 다 아니면 경고를 계속 보여요.
  */
 export const needsFieldCheck = (v) => Boolean(v?.low && !v.resolved);
+
+function fieldHelp(field) {
+  if (!needsFieldCheck(field)) return undefined;
+  const reason = field.reason ?? '확인 필요';
+  if (field.mismatch) return `${reason} (숫자가 서로 달라요)`;
+  if (field.question) return `${reason} (필요할 때만 쓰는 약인지에 따라 달라요)`;
+  return `${reason} (흐릿하게 읽혔어요)`;
+}
 
 /** 숫자만 있고 단위가 없는 1회 양 (바르는 약 제외) — '단위 입력 필요' */
 export const missingUnit = (med) => !isTopical(med) && /^\d+(\.\d+)?$/.test(String(med.dose?.value ?? '').trim());
@@ -148,9 +160,9 @@ export function prepareOcrMed(med, sourceType) {
   if (isTopical(med)) {
     const text = String(med.dose?.value ?? '').trim();
     const dose = !text || /^\d|적당/.test(text) ? { value: TOPICAL_DOSE_DEFAULT, mode: 'select' } : { value: text, mode: 'custom' };
-    return { ...med, dose: { ...med.dose, ...dose }, timing };
+    return showReadMaxCount({ ...med, dose: { ...med.dose, ...dose }, timing });
   }
-  return { ...fillGuessedFields(med), timing };
+  return showReadMaxCount({ ...fillGuessedFields(med), timing });
 }
 
 /** 비어 있는 칸인지 — 필요할 때 먹는 약은 정해진 기간이 없어서 비어 있어도 돼요. 비어 있어도 가이드는 만들 수 있어요. */
@@ -386,8 +398,40 @@ function RouteCheck({ med, onChoose }) {
   );
 }
 
+const AS_NEEDED_CHOICES = [['PRN', '필요할 때만 써요'], ['REGULAR', '정해진 대로 써요']];
+
+function AsNeededCheck({ med, onChoose }) {
+  const pending = needsAsNeededCheck(med);
+  // 필요시로 바꾼 뒤에도 다시 고를 수 있게 질문을 남겨요.
+  if (!med.asNeededCheck || (!pending && !med.asNeededChoice)) return null;
+  return (
+    <div className={`flex flex-col gap-3 rounded-lg border p-3.5 ${pending ? 'border-mark bg-mark-soft' : 'border-line bg-paper'}`}>
+      <p className={`text-14 font-semibold ${pending ? 'text-mark-ink' : 'text-ink'}`}>필요할 때만 쓰는 약인가요?</p>
+      <div role="radiogroup" aria-label={`${med.name} 필요할 때만 쓰는 약인지 고르기`} className="flex gap-2">
+        {AS_NEEDED_CHOICES.map(([value, label]) => {
+          const on = med.asNeededChoice === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChoose(value)}
+              className={`min-h-11 flex-1 rounded-md border px-3 text-15 font-medium transition-colors ${
+                on ? 'border-brand bg-brand-soft ring-1 ring-inset ring-brand' : 'border-edge/50 bg-surface hover:border-edge/70'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** 보기 상태 — 약 이름 17 SemiBold + 값 칸(모바일 2×2, 데스크톱 4칸). 연필 버튼은 누르는 칸(44px)을 오른쪽 여백까지 써서 아이콘을 내용 오른쪽 끝에 맞춰요 */
-function MedView({ med, onEdit, editRef, docWithAnd, docName, onChooseName, onChooseRoute }) {
+function MedView({ med, onEdit, editRef, docWithAnd, docName, onChooseName, onChooseRoute, onChooseAsNeeded }) {
   return (
     <>
       <div className="flex items-start gap-1">
@@ -397,6 +441,7 @@ function MedView({ med, onEdit, editRef, docWithAnd, docName, onChooseName, onCh
       {med.nameLow && <p className="-mt-2 text-12 font-semibold text-mark-ink">이름 확인 · 글자가 흐릿하게 읽혔어요</p>}
       {med.nameCheck && <NameCheck med={med} docWithAnd={docWithAnd} docName={docName} onChoose={onChooseName} onEdit={onEdit} />}
       <RouteCheck med={med} onChoose={onChooseRoute} />
+      <AsNeededCheck med={med} onChoose={onChooseAsNeeded} />
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 sm:grid-cols-4">
         {medFields.map(([k, label]) => (
           <div key={k} className="flex min-w-0 flex-col gap-0.5">
@@ -579,7 +624,7 @@ function DrugNameField({ cardId, value, picked, onType, onPick, onUnpick, onKpic
  */
 function resolveField(old, next, checked) {
   if (!old.low) return { ...next, ...(old.mode && !next.mode ? { mode: old.mode } : {}) };
-  const base = { ...next, low: true, reason: old.reason };
+  const base = { ...next, low: true, reason: old.reason, mismatch: old.mismatch, question: old.question };
   const changed = next.value !== String(old.value ?? '').trim();
   if (changed && next.value) return { ...base, resolved: 'edited' };
   if (!changed && checked) return { ...base, resolved: 'checked' };
@@ -735,7 +780,7 @@ function MedEdit({ med, onSave, onCancel, onDelete, onKpicLink }) {
             onChange={setUsage}
             maxLength={USAGE_MAX_LENGTH}
             placeholder="예: 1일 3회 식후 즉시, 자기 전"
-            helper={needsFieldCheck(med[k]) ? `${med[k].reason ?? '확인 필요'} · 흐릿하게 읽혔어요` : undefined}
+            helper={fieldHelp(med[k])}
           />
         ) : k === 'dose' && topical ? (
           <ChoiceField
@@ -747,7 +792,7 @@ function MedEdit({ med, onSave, onCancel, onDelete, onKpicLink }) {
             onChange={setAmount}
             maxLength={TOPICAL_DOSE_MAX_LENGTH}
             placeholder="예: 손가락 한 마디만큼"
-            helper="바르는 약은 양을 숫자로 적지 않아도 돼요"
+            helper={med[k].mismatch && needsFieldCheck(med[k]) ? fieldHelp(med[k]) : '바르는 약은 양을 숫자로 적지 않아도 돼요'}
           />
         ) : (
           <Field
@@ -757,7 +802,7 @@ function MedEdit({ med, onSave, onCancel, onDelete, onKpicLink }) {
             onChange={set(k)}
             error={fieldErrors[k]}
             placeholder={k === 'dose' ? '예: 5mL' : k === 'perDay' ? (asNeeded ? '예: 필요할 때, 최대 4번' : '예: 3번') : k === 'days' ? '예: 5일' : undefined}
-            helper={needsFieldCheck(med[k]) ? `${med[k].reason ?? '확인 필요'} · 흐릿하게 읽혔어요` : k === 'dose' && guessedUnit ? `숫자만 적어도 돼요 (단위 ${guessedUnit})` : undefined}
+            helper={fieldHelp(med[k]) ?? (k === 'dose' && guessedUnit ? `숫자만 적어도 돼요 (단위 ${guessedUnit})` : undefined)}
           />
         ));
 
@@ -836,19 +881,21 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, onKpicLink, 
   };
   const cancel = () => (med.isNew ? onRemove() : close());
   const save = (next) => {
-    onChange(withNameEdit(med, next));
+    onChange(withAsNeededEdit(med, withNameEdit(med, next)));
     close();
   };
 
   // 흐릿하게 읽혔거나 채워야 할 칸, 확인하지 않은 자동 보정 이름이 있으면 카드 왼쪽에 노란 띠를 둘러요.
   const namePending = needsNameCheck(med);
   const routePending = needsRouteCheck(med);
-  const low = namePending || routePending || med.nameLow || missingUnit(med) || medFields.some(([k]) => needsFieldCheck(med[k]) || isMissing(med, k));
+  const asNeededPending = needsAsNeededCheck(med);
+  const low = namePending || routePending || asNeededPending || med.nameLow || missingUnit(med) || medFields.some(([k]) => needsFieldCheck(med[k]) || isMissing(med, k));
   return (
     <li
       ref={cardRef}
       data-name-pending={namePending || undefined}
       data-route-pending={routePending || undefined}
+      data-asneeded-pending={asNeededPending || undefined}
       className={`relative flex min-w-0 scroll-mt-24 flex-col gap-3 px-4 pb-4 pt-3 lg:px-5 ${
         editing ? 'bg-surface ring-2 ring-inset ring-brand' : low ? 'bg-surface before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-mark' : 'bg-surface'
       }`}
@@ -864,6 +911,7 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, onKpicLink, 
           docName={docName}
           onChooseName={(choice) => onChange(chooseName(med, choice))}
           onChooseRoute={(routeChoice) => onChange({ ...med, routeChoice })}
+          onChooseAsNeeded={(choice) => onChange(chooseAsNeeded(med, choice))}
         />
       )}
     </li>

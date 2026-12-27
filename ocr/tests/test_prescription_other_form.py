@@ -227,13 +227,14 @@ def test_misread_dose_is_flagged_but_not_changed():
     assert judge_ocr_confidence(result)["level"] == judge_ocr_confidence(original)["level"]
 
 
-def test_total_only_used_to_cap_three_fields():
+def test_total_only_used_to_cap_and_mark_three_fields():
     drug = prescription_parser.parse(load_fields("rx6_01_photo"))["처방의약품"][0]
     assert drug["총량"] == 280
     drug["칸신뢰도"]["1일투여횟수"] = 0.61
     original = format_prescription_medication(drug)
     assert "총량" not in original and "total_amount" not in original
     original["field_confidence"].update(dose_per_time=0.79, total_days=0.79)
+    original["number_mismatch_fields"] = ["daily_count", "dose_per_time", "total_days"]
     assert format_prescription_medication({**drug, "총량": 28}) == original
 
 

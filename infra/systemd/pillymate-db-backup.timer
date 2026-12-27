@@ -1,0 +1,10 @@
+# 매일 한국 시각 새벽 4시. 그때 서버가 꺼져 있었으면 켜진 뒤 바로 실행한다(Persistent)
+[Unit]
+Description=Run PillyMate DB backup every day at 04:00 KST
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Seoul
+Persistent=true
+
+[Install]
+WantedBy=timers.target

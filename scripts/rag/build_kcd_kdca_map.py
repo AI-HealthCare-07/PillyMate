@@ -622,6 +622,7 @@ def verdict_text(entry: dict) -> str:
     docs = ", ".join(
         str(d["sn"])
         + (f" (만 {d['when']['max_age_years']}세 이하)" if "max_age_years" in d.get("when", {}) else "")
+        + (f" (생후 {d['when']['min_age_months']}개월 이상)" if "min_age_months" in d.get("when", {}) else "")
         + (
             f" (알레르기 단서 {'있음' if d['when']['allergy_hint'] else '없음'})"
             if "allergy_hint" in d.get("when", {})

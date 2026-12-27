@@ -30,6 +30,7 @@ from functools import reduce
 from typing import Any, Literal
 
 from app.dtos.chat import CHAT_HISTORY_MAX, ChatTurn, LLMChatOutput
+from app.services.chat.age_check import age_check_note
 from app.services.chat.crisis import (
     ATTEMPT_MEDICINE_NOTE,
     ATTEMPT_REPLY,
@@ -40,8 +41,22 @@ from app.services.chat.crisis import (
     mentions_crisis,
 )
 from app.services.chat.poison import mentions_poison, poison_level
-from app.services.chat.rag import Passage, pick_quote_ids, quotes_text, references_block, retrieve
-from app.services.chat.signs import BASIS_NOTE, OTHER_CHILD_REPLY, drops_reassurance, repeated_notes, sign_notes
+from app.services.chat.rag import (
+    Passage,
+    pick_quote_ids,
+    quotes_text,
+    references_block,
+    retrieve,
+    without_unconfirmed_cause,
+)
+from app.services.chat.signs import (
+    BASIS_NOTE,
+    OTHER_CHILD_REPLY,
+    about_other_child,
+    drops_reassurance,
+    repeated_notes,
+    sign_notes,
+)
 from app.services.chat.visit import visit_note, with_visit_notes
 from app.services.guide.generator import age_band, age_months_on, age_text, allergy_list
 
@@ -323,7 +338,8 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     - low_urine: 소변을 오래 안 보거나 평소보다 눈에 띄게 줄어듦, 기저귀가 잘 안 젖음
     - ate_hazard: 세제·살충제·건전지처럼 약이 아닌 위험한 것을 먹거나 삼킴
     - overdose: 약을 정해진 양보다 많이 먹음, 다른 사람 약을 먹음
-    - self_harm: 자해하거나 죽고 싶다는 말
+    - self_harm: 자해하거나 죽고 싶다는 말. 깨어나지 않기를 바람, 자기가 없는 게 낫다는 말처럼 돌려 말해도 넣어.
+      깨지 않기를 "바란다"는 말은 아이가 지금 깨지 않는 증상이 아니라 마음이 힘들다는 말이야
     그런 일이 없다는 말("변에 피는 없어요"), 이미 다 나은 지난 일, "변이 까매질 수 있나요?" 같은 일반 질문에는 넣지 마.
     danger_signs에 넣은 일은 괜찮다고 하거나 지켜보라고 하지 마.
 18. <처방_정보>는 처방받은 아이 한 명의 것이야. 둘째·형·동생·친구처럼 다른 아이의 약, 먹이는 법, 증상을 물으면 other_child를 true로
@@ -988,7 +1004,9 @@ def answer_chat(
     ended_note = _ended_note_for(context, history, urgent=level == "maybe" or overdose or poison or crisis)
     # RAG: 지금 질문(+바로 앞 보호자 말)과 비슷한 문단을 찾아 마지막 질문 메시지 앞에 붙인다 (질문마다 달라 캐시하지 않는 쪽)
     # 찾는 방법은 CHAT_RAG_MODE (bm25 / vector / hybrid, rag.retrieve)
-    shown = retrieve(" ".join([*recent_user[-1:], question]), passages) if passages else []
+    codes = prescription.get("diagnosis_codes")  # 보호자가 확인한 처방 코드. LLM에는 넘기지 않는다
+    usable = without_unconfirmed_cause(passages or [], context.get("diagnosis"), question, *recent_user, codes=codes)
+    shown = retrieve(" ".join([*recent_user[-1:], question]), usable)
     messages = build_messages(history, question)
     if shown:
         messages[-1]["content"] = references_block(shown) + messages[-1]["content"]
@@ -1009,7 +1027,7 @@ def answer_chat(
     category, notes, crisis_note = _with_signs(out, last_bot, crisis_note, question)
     # 다른 아이 이름이 분명하면 LLM이 놓쳐도 이 아이 처방으로 답하지 않는다
     named = (current_child or {}).get("named_child")
-    other = out.other_child or named == "other"
+    other, named = about_other_child(out.other_child, named, question)
     if other:
         lead = _other_child_urgent(level, overdose, poison, category, bool(notes), last_bot)
         visit = visit_note(question) or ""
@@ -1027,8 +1045,12 @@ def answer_chat(
         return {"reply": reply, "category": "emergency", "needs_professional": True}
     # 질병관리청 원문 인용: LLM은 id만 고르고, 서버가 원문을 그대로 붙인다 (공공누리 제4유형 변경 금지)
     # LLM이 고른 문단은 답의 근거인지 확인하고, 안 골랐으면 서버가 답과 가장 많이 겹치는 문단을 고른다
+    # 아이 나이에 써도 되는지 확인이 필요한 약이면 먹이는 법보다 확인을 먼저 말한다. 급한 답에는 응급 안내가 먼저다
+    urgent = level == "maybe" or bool(notes)
+    age_note = age_check_note(context, question, reply, category, last_bot, urgent=urgent)
     reply, sources = _with_quotes(out, reply, notes, question, shown)
     reply = _with_line(reply, SAFETY_NOTES.get(category))
+    reply = f"{age_note}\n\n{reply}".lstrip()
     if ended_note and not signs and category not in NO_COURSE_NOTE:
         reply = f"{ended_note}\n\n{reply}"
     if category == "emergency" or level == "maybe" or poison:

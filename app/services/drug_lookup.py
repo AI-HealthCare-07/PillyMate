@@ -9,7 +9,7 @@
 
 이름 조회는 이렇게 좁힌다.
   - 이름을 '상표 + 제형 + 함량'으로 쪼갠다. 예: 지스로맥스정250mg → 지스로맥스 / 정 / 250mg
-  - 상표가 같은 품목을 모으고, 제형·함량으로 거른다.
+  - 상표가 같은 품목을 모으고, 제형·함량으로 거른다. 그 제형의 품목이 없으면 이름 괄호와 같은 성분의 먹는 약을 본다.
   - 약봉투의 다른 값으로 교차 확인한다: 단위(정·캡슐·mL)와 제형, 성상의 색, 효능 문장.
   - 후보가 여러 개여도 분류가 모두 같으면 그 분류를 쓴다(제품은 몰라도 분류는 확실).
   - 상표 한 글자 오타(OCR)는 후보가 하나이고 교차 확인 근거가 2개 이상일 때만 인정한다.
@@ -36,7 +36,7 @@ from app.services.public_data_csv import read_public_csv_rows
 logger = logging.getLogger(__name__)
 
 Source = Literal["pharmacy_bag", "insurance_code", "name_lookup"]
-Match = Literal["printed", "code", "exact", "class_agree", "ingredient", "fuzzy"]
+Match = Literal["printed", "code", "exact", "class_agree", "ingredient", "other_form", "fuzzy"]
 
 # ------------------------------------------------------------------ 이름 정리·쪼개기
 
@@ -428,6 +428,35 @@ def _gather(index: DrugIndex, p: ParsedName, name: str) -> tuple[list[DrugRecord
     return [], "none"
 
 
+# 먹는 약 제형. 같은 성분이면 정·캡슐·시럽·산제의 약효 분류가 같다. 바르거나 넣는 약은 같은 성분이라도 분류가 다르다
+_ORAL_FAMILIES = {"tablet", "capsule", "liquid", "powder"}
+
+
+def _same_ingredient_oral(
+    index: DrugIndex, p: ParsedName, cands: list[DrugRecord], unit: str | None
+) -> list[DrugRecord]:
+    """상표는 있는데 이름의 제형인 품목이 없으면, 이름 괄호에 적힌 성분과 같은 성분의 먹는 약들. 아니면 빈 목록.
+
+    '오논드라이시럽(프란루카스트수화물)'은 상표가 같은 품목이 '오논캡슐'뿐이고, '뮤코펙트시럽(암브록솔염산염)'은 '뮤코펙트정'뿐이라
+    후보가 모두 빠졌다. 상표가 아예 없는 약은 이미 괄호 속 성분으로 찾는다(_gather). 괄호에 성분이 없거나, 상표가 같은 품목의
+    성분이 다르거나(이름을 잘못 읽었을 수 있음), 단위가 이름의 제형과 다르면 짐작하지 않는다."""
+    fam = FORM_FAMILY.get(p.form or "")
+    if fam not in _ORAL_FAMILIES or p.form == "가글" or not p.ingredient:
+        return []
+    if any(c.form_family in (fam, None) or _ingredient_of(c) != p.ingredient for c in cands):
+        return []
+    allowed = UNIT_FAMILIES.get(_unit_key(unit) or "")
+    if allowed and fam not in allowed:
+        return []
+    same = [c for c in index.by_ingredient.get(p.ingredient, []) if c.form_family in _ORAL_FAMILIES]
+    # 분류 코드가 비어 있는 품목은 빼고 본다 (건조시럽 품목 여럿이 비어 있다). 코드가 있는데 표에 없는 품목은 남겨 답하지 않게 한다
+    return [c for c in same if c.parsed.form != "가글" and (c.atc_code or c.class_no)]
+
+
+def _ingredient_of(record: DrugRecord) -> str | None:
+    return ingredient_combo(record.ingredient) or record.parsed.ingredient
+
+
 def _keep(cands: list[DrugRecord], same: Any, unknown: Any) -> tuple[list[DrugRecord], bool]:
     """same(후보)가 참이거나 unknown(후보)가 참(비교할 값이 없음)인 후보만 남긴다. (남은 후보, 맞는 후보가 있었는지)"""
     kept = [c for c in cands if same(c) or unknown(c)]
@@ -488,7 +517,7 @@ def _single_label(cands: list[DrugRecord]) -> tuple[str | None, str]:
 
 
 def _match_kind(by: str, count: int) -> Match:
-    if by in ("fuzzy", "ingredient"):
+    if by in ("fuzzy", "ingredient", "other_form"):
         return by  # type: ignore[return-value]
     return "exact" if count == 1 else "class_agree"
 
@@ -509,7 +538,10 @@ def find_by_name(
     if not cands:
         return Lookup(None, "같은 이름의 품목이 없어요")
 
-    cands, evidence = _narrow(cands, p, unit, chart)
+    if by == "stem" and (oral := _same_ingredient_oral(index, p, cands, unit)):
+        cands, by, evidence = oral, "other_form", set()
+    else:
+        cands, evidence = _narrow(cands, p, unit, chart)
     label, reason = _single_label(cands)
     if label is None:
         return Lookup(None, reason, cands)

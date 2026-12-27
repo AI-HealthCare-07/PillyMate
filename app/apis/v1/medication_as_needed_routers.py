@@ -16,11 +16,12 @@ medication_as_needed_router = APIRouter(tags=["doses"])
 )
 async def get_child_as_needed(
     child: SharedChild,
+    guardian: CurrentGuardian,
     date_from: Annotated[date | None, Query(alias="from")] = None,
     date_to: Annotated[date | None, Query(alias="to")] = None,
 ) -> list[AsNeededDoseResponse]:
     """아이의 필요시 약 복용 기록 (from·to는 한국 날짜, 선택, 양 끝 포함). 남의 아이는 404."""
-    return await list_child_as_needed(child, date_from, date_to)
+    return await list_child_as_needed(child, date_from, date_to, guardian.id)
 
 
 @medication_as_needed_router.post(

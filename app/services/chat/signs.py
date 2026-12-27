@@ -142,6 +142,50 @@ def _without_excluded(text: str, names: set[str]) -> str:
     return re.sub(rf"(?:{_SIBLING.pattern}|{_OWN.pattern}){_EXCEPT}", " ", text)
 
 
+# 형제 이야기와 우리 아이 사이에 약·먹이는 말이 있으면 누구 약인지 섞인 질문일 수 있다 ("형 약을 우리 아이한테")
+_MEDICINE_TALK = re.compile(r"약(?!간)|먹|처방|시럽|해열제|항생제|연고|용량|[mM][lL]")
+_OWN_MEDICINE = re.compile(r"\s*(?:의\s*)?(?:처방\s*)?(?:약|시럽|해열제|항생제|연고)(?:은|는|을|를|도)?(?![가-힣])")
+
+# 우리 아이 약을 이미 누가 먹었거나 바른 이야기. "형이 아파서 우리 아이 약을 먹였는데 괜찮아요?"는 형이 먹은 것일 수 있다 (#297 리뷰)
+_ALREADY_USED = re.compile(
+    r"먹였|먹었|먹(?:여|어)\s*(?:버|봤|줬)|먹(?:이)?고\s*있|먹(?:이)?는데|먹[은인]\s*(?:것|거|건|게|지|적)"
+    r"|마셨|삼켰|줬|주었|발랐|썼|넣었|뿌렸|나눴"
+    r"|(?:주|먹이|먹|바르|쓰)려|줄까|줄게|줄\s*건데|먹일까|(?:또|더)\s*주면|(?:걔|얘|쟤|그\s*애|그\s*아이)(?:한테|에게|도)"  # "우리 아이 해열제를 주려고요. 몇 mL예요?"는 누구에게 주려는지 모른다
+)
+# "언제 주면 돼요?"처럼 먹이는 방법을 묻는 말은 이미 준 이야기도, 누구에게 줄지 모르는 말도 아니다 (#297 리뷰)
+_HOW_TO_GIVE = re.compile(r"(?:언제|몇|며칠|얼마|어떻게)[^.?!\n]{0,12}?주면\s*(?:돼|되|될|좋)")
+# 형제와 '우리 아이' 사이의 말이 통째로 이 꼴일 때만 배경으로 본다. 형제가 아직 아프면 형제에게 먹일 양을 묻는 말일 수 있는데,
+# '열이 안 떨어져요'·'38도예요'처럼 아픈 말은 끝이 없어 막을 말을 모으지 않고 지난 일이 분명한 말만 통과시킨다 (#297 리뷰)
+_AND = r"(?:는데|고|다가|어요|거든요|지만)?[\s,.]*"
+_SICKNESS = r"(?:[가-힣]{0,6}염|감기|독감|코로나|폐렴|수두|수족구(?:병)?|천식|몸살)"
+_ONLY_BACKGROUND = re.compile(
+    rf"(?:이|가|는|은|도)?\s*(?:(?:지난\s*주|저번\s*주|지난\s*달|얼마\s*전)에?\s*)?"
+    rf"(?:{_SICKNESS}(?:이었|였){_AND}(?:(?:이제|지금은)\s*)?(?:다\s*나았{_AND})?|(?:(?:이제|지금은)\s*)?다\s*나았{_AND})"
+    rf"|(?:한테|에게)서?\s*(?:{_SICKNESS}(?:이|가|을|를)?\s*)?옮(?:아서|았{_AND})[\s,.]*"  # "형한테 옮아서"는 우리 아이가 아픈 이야기다
+)
+
+
+def _given_or_unclear(after: str) -> bool:
+    """우리 아이 약을 이미 먹였거나 누구에게 줄지 모르는 말인지. '몇 번 줬는데 또 주면 돼요?'의 '줬'까지 지우지 않게,
+    먹이는 방법을 묻는 말은 '주면'을 찾을 때만 뺀다 (#297 리뷰)."""
+    return bool(_ALREADY_USED.search(after)) or "주면" in _HOW_TO_GIVE.sub(" ", after)
+
+
+def asks_own_medicine(text: str) -> bool:
+    """ "형이 감기였는데 우리 아이 약은 언제 먹여요?"처럼 형제는 배경이고 우리 아이의 약을 물은 것이 분명한지.
+
+    LLM은 이 질문에 이 아이 약을 맞게 답하면서도 other_child를 자주 true로 골라, 서버가 맞는 답을 버렸다.
+    다른 아이의 용량을 답하는 것이 더 위험하므로, 형제 → 우리 아이 순서이고 둘 사이에 지난 병 이야기만 있을 때만 True다.
+    우리 아이 약을 이미 먹였거나, 형제가 지금 아파서 형제에게 주려는 말일 수 있으면 전처럼 막는다."""
+    siblings, owns = list(_SIBLING.finditer(text)), list(_OWN.finditer(text))
+    if not siblings or len(owns) != 1 or siblings[-1].end() > owns[0].start() or _SHARE.search(text):
+        return False
+    between = text[siblings[0].end() : owns[0].start()]
+    if not _ONLY_BACKGROUND.fullmatch(between) or _given_or_unclear(text[owns[0].end() :]):
+        return False
+    return bool(_OWN_MEDICINE.match(text, owns[0].end()))
+
+
 def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) -> NamedChild | None:
     """질문이 말하는 아이가 지금 처방의 아이인지, 다른 아이인지. '김하윤'은 '하윤'으로도 본다.
 
@@ -179,3 +223,11 @@ def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) ->
     if this or (verdicts and (len(verdicts) > 1 or own_at >= 0 or _CONTAGION.search(text))):
         return "maybe_other"
     return next(iter(verdicts), None)
+
+
+def about_other_child(llm_said: bool, named: NamedChild | None, question: str) -> tuple[bool, NamedChild | None]:
+    """(다른 아이 질문으로 볼지, 답의 기준). 서버가 다른 아이로 보면 LLM이 놓쳐도 다른 아이 질문이다.
+    LLM만 다른 아이라고 골랐는데 우리 아이 약을 물은 것이 분명하면 답을 쓰고, 누구 기준인지 밝힌다."""
+    if llm_said and named == "this" and asks_own_medicine(question):
+        return False, "likely_this"
+    return llm_said or named == "other", named

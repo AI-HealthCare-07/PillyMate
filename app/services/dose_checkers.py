@@ -10,6 +10,8 @@
 
 from collections.abc import Sequence
 
+from fastapi import HTTPException, status
+
 from app.models.child_shares import ChildCaregiver
 from app.models.guardians import Guardian
 from app.models.home_medication_dose_logs import HomeMedicationDoseLog
@@ -41,3 +43,20 @@ async def checker_names(child_id: int, logs: Sequence[DoseLog]) -> dict[int, str
 
 def checker_label(log: DoseLog, names: dict[int, str]) -> str:
     return getattr(log, "checked_by_label", None) or names.get(log.checked_by_guardian_id, UNKNOWN_CHECKER)  # type: ignore[union-attr]
+
+
+NOT_MY_RECORD_MESSAGE = "본인이 남긴 복약 기록만 취소하거나 삭제할 수 있어요."
+
+
+def can_change_record(log: DoseLog, guardian_id: int | None, owner_id: int | None) -> bool:
+    """공유 접근 권한을 확인한 로그인 보호자 기준. 이름표가 아닌 저장된 보호자 ID로 판단한다."""
+    if guardian_id is None:
+        return False
+    return guardian_id == owner_id or (
+        log.checked_by_guardian_id == guardian_id and getattr(log, "checked_by_share_id", None) is None
+    )
+
+
+def ensure_can_change_record(log: DoseLog, guardian_id: int, owner_id: int | None) -> None:
+    if not can_change_record(log, guardian_id, owner_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NOT_MY_RECORD_MESSAGE)

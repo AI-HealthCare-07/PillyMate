@@ -11,7 +11,7 @@ const FIELD_LABELS = {
   unit: '단위',
   daily_count: '하루 횟수',
   total_days: '일수',
-  as_needed: '필요할 때 먹는 약인지',
+  as_needed: '필요할 때만 쓰는 약인지',
   max_daily_count: '하루 최대 횟수',
   usage: '용법',
 };

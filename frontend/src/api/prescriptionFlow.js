@@ -246,7 +246,7 @@ export function toConfirmMedication(med, asNeeded) {
   const count = numberIn(textOf(med.perDay));
   const days = numberIn(textOf(med.days));
   if (asNeeded && !count) {
-    throw new ConfirmInputError(`${label}은 필요할 때 먹는 약이에요. 하루 최대 몇 번까지인지 적어 주세요. 예: 필요할 때, 최대 4번`);
+    throw new ConfirmInputError(`${label}은 필요할 때 쓰는 약이에요. 하루 최대 몇 번까지인지 적어 주세요. 예: 필요할 때, 최대 4번`);
   }
   if (!asNeeded && !count) throw new ConfirmInputError(`${label}의 하루 횟수를 적어 주세요. 예: 3번`);
   if (count && (count < 1 || count > 24)) throw new ConfirmInputError(`${label}의 하루 횟수를 다시 확인해 주세요.`);

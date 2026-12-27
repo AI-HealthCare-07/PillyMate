@@ -469,3 +469,47 @@ def test_nested_bracket_permit_names_are_found_by_brand():
         assert efficacy_for({"name": "오구멘틴정"}, idx) == Efficacy("항생제", "name_lookup", "class_agree")
     finally:
         drug_lookup.get_drug_index.cache_clear()
+
+
+@pytest.fixture(scope="module")
+def permit_index():
+    index = drug_lookup.get_drug_index()
+    assert index is not None
+    return index
+
+
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [
+        ("오논드라이시럽(프란루카스트수화물)/1g", "기관지·천식약"),
+        ("뮤코펙트시럽(암브록솔염산염)/100(1)mL/병", "가래약(거담제)"),
+    ],
+)
+def test_other_oral_form_is_found_by_printed_ingredient(permit_index, name, label):
+    """51: 상표가 같은 품목이 다른 제형(오논캡슐·뮤코펙트정)뿐이면 이름 괄호와 같은 성분의 먹는 약으로 찾는다."""
+    found = find_by_name(permit_index, name).efficacy
+    assert found and (found.label, found.match) == (label, "other_form")
+
+
+def test_other_form_label_is_not_stated_in_guide_card():
+    """다른 제형으로 찾은 분류는 추정이라 배지에만 쓴다. 카드 첫 줄로 단정하지 않는다."""
+    from app.services.drug_lookup import efficacy_for, get_drug_index
+    from app.services.guide.llm_answer_fixes import _drug_type_sentence
+
+    med = {"name": "프래빅스시럽(클로피도그렐황산수소염)", "unit": None}
+    badge = efficacy_for(med, get_drug_index())
+    assert badge and (badge.label, badge.match) == ("항혈소판제", "other_form")
+    assert _drug_type_sentence(med) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "unit"),
+    [
+        ("뮤코펙트시럽", None),  # 성분이 적혀 있지 않다
+        ("뮤코펙트시럽(프란루카스트수화물)", None),  # 상표 품목의 성분과 다르다
+        ("뮤코펙트시럽(암브록솔염산염)", "정"),  # 단위가 이름의 제형과 다르다
+        ("뮤코펙트연고(암브록솔염산염)", None),  # 먹는 약이 아니다
+    ],
+)
+def test_other_oral_form_is_not_guessed(permit_index, name, unit):
+    assert find_by_name(permit_index, name, unit=unit).efficacy is None

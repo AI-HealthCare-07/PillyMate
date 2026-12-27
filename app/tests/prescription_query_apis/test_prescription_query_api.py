@@ -91,9 +91,9 @@ class TestPrescriptionQueryAPI(TestCase):
         meds = response.json()["medications"]
         assert [(m["item_seq"], m["ingredient"]) for m in meds] == [(PICKED_ITEM_SEQ, "성분"), (None, None)]
 
-    async def test_detail_uses_printed_bag_category_without_mfds_lookup(self) -> None:
-        """약봉투에 약국이 인쇄한 분류가 있으면 그 분류를 배지로 쓴다. 나머지 약은 내부 허가정보 CSV로 먼저 찾고,
-        CSV에서 찾으면 식약처 API는 부르지 않는다."""
+    async def test_detail_uses_printed_bag_category_only_when_nothing_else_found(self) -> None:
+        """약봉투 약도 처방전 약처럼 내부 허가정보 CSV로 먼저 찾고, CSV에서 찾으면 식약처 API는 부르지 않는다.
+        둘 다 못 찾은 약만 약국이 인쇄한 분류를 쓴다."""
         headers = await login("bag@example.com")
         prescription = await Prescription.create(
             child=await make_child("bag@example.com"),
@@ -103,19 +103,25 @@ class TestPrescriptionQueryAPI(TestCase):
             image_storage_key="prescriptions/1/bag.png",
         )
         for name, snapshot in (
-            ("세파클러건조시럽", {"name": "세파클러건조시럽", "pharmacy_info": {"category": "[항생제]"}}),
+            ("뮤코펙트정", {"name": "뮤코펙트정", "pharmacy_info": {"category": "[거담제]"}}),
             ("코푸시럽", {"name": "코푸시럽"}),
             ("없는약시럽", {"name": "없는약시럽"}),
+            ("모르는약시럽", {"name": "모르는약시럽", "pharmacy_info": {"category": "[진해제]"}}),
         ):
             await Medication.create(prescription=prescription, name=name, ocr_value_snapshot=snapshot)
 
         with patch("app.services.prescription_query.efficacy_for_medications", AsyncMock(return_value={})) as lookup:
             body = (await get(f"/prescriptions/{prescription.id}", headers)).json()
 
-        assert body["medications"][0]["efficacy"] == {"label": "항생제", "atc_code": None, "source": "pharmacy_bag"}
+        assert body["medications"][0]["efficacy"] == {
+            "label": "가래약(거담제)",
+            "atc_code": None,
+            "source": "name_lookup",
+        }
         assert body["medications"][1]["efficacy"] == {"label": "기침·가래약", "atc_code": None, "source": "name_lookup"}
         assert body["medications"][2]["efficacy"] is None
-        assert [m.name for m in lookup.call_args.args[0]] == ["없는약시럽"]
+        assert body["medications"][3]["efficacy"] == {"label": "진해제", "atc_code": None, "source": "pharmacy_bag"}
+        assert [m.name for m in lookup.call_args.args[0]] == ["없는약시럽", "모르는약시럽"]
 
     async def test_detail_reports_names_before_and_after_auto_correction(self) -> None:
         """자동 보정한 약만 처음 인식한 이름·자동 보정된 이름을 주고, name은 지금 적용된 이름이다."""

@@ -26,31 +26,141 @@ async function twoGuardians(browser, info, run) {
   }
 }
 
-test('한 보호자의 체크와 취소가 새로고침 없이 다른 보호자 화면에 나온다', async ({ browser }, info) => {
+test('다른 보호자 기록은 부보호자에게 취소 버튼이 없고 본인 기록은 동기화된다', async ({ browser }, info) => {
   test.skip(...waiting('dose'));
   await twoGuardians(browser, info, async (s, a, b) => {
+    const [rx] = s.prescriptions;
     await giveOnHome(a, '아침');
     await expect(doneTab(b, '아침')).toBeVisible({ timeout: 7_000 });
+    await slotTab(b, '아침').click();
+    await expect(b.getByRole('tabpanel').getByRole('button', { name: /체크.*취소/ })).toHaveCount(0);
+    await expect(b.getByRole('tabpanel').getByText('다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.', { exact: true })).toBeVisible();
+    const denied = await api(`/prescriptions/${rx.id}/doses`, s.helper, {
+      method: 'PUT', body: doseBody(s, rx, '아침', false),
+    });
+    expect(denied.status).toBe(403);
+    expect(await savedCount(rx, '아침')).toBe(rx.medication_ids.length);
+    await cancelOnHome(a, '아침');
+    await expect(doneTab(b, '아침')).toHaveCount(0, { timeout: 7_000 });
+
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await onSave(b, async (route, n) => {
+      if (n === 1) await gate;
+      await route.continue();
+    });
+    try {
+      await giveOnHome(b, '아침');
+      await expect(doneTab(b, '아침')).toBeVisible();
+      const panel = b.getByRole('tabpanel');
+      await expect(panel.getByRole('heading', { name: /아침 약 다/ })).toBeVisible();
+      await expect(panel.getByText('다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.', { exact: true })).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(doneTab(a, '아침')).toBeVisible({ timeout: 7_000 });
     await cancelOnHome(b, '아침');
     await expect(doneTab(a, '아침')).toHaveCount(0, { timeout: 7_000 });
-    expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
+    expect(await savedCount(rx, '아침')).toBe(0);
   });
 });
 
-test('체크와 취소가 엇갈려도 두 화면과 저장된 값이 같아진다', async ({ browser }, info) => {
+test('부보호자가 지난 기록을 저장하는 동안 기록 고치기 화면을 유지한다', async ({ browser }, info) => {
   test.skip(...waiting('dose'));
   await twoGuardians(browser, info, async (s, a, b) => {
-    await onSave(a, async (route) => {
-      await wait(1_500);
+    const [rx] = s.prescriptions;
+    const yesterday = new Date(Date.parse(s.today) - 86_400_000).toISOString().slice(0, 10);
+    const response = await api(`/prescriptions/${rx.id}/doses`, s.owner, {
+      method: 'PUT',
+      body: JSON.stringify({
+        dose_date: yesterday,
+        items: ['아침', '저녁'].flatMap((slot) =>
+          rx.medication_ids.map((id) => ({ medication_id: id, slot, is_taken: true }))),
+      }),
+    });
+    expect(response.status).toBe(200);
+    await b.goto('/history');
+    await b.locator(`[data-cal-day="${yesterday}"]`).click();
+    await b.getByRole('button', { name: '기록 고치기' }).click();
+    let release;
+    let held = false;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await onSave(b, async (route, n) => {
+      if (n === 1) {
+        held = true;
+        await gate;
+      }
       await route.continue();
     });
-    await giveOnHome(a, '아침');
-    await giveOnHome(b, '아침');
-    await cancelOnHome(b, '아침');
-    await wait(8_000);
-    const saved = await savedCount(s.prescriptions[0], '아침');
-    expect([0, s.prescriptions[0].medication_ids.length]).toContain(saved); // 약 일부만 먹임으로 남으면 안 돼요
-    for (const page of [a, b]) await expect(doneTab(page, '아침')).toHaveCount(saved ? 1 : 0);
+    const give = b.getByRole('button', { name: '점심 먹였어요로 바꾸기', exact: true });
+    try {
+      await give.click();
+      await expect.poll(() => held).toBe(true);
+      await expect(give).toHaveCount(0);
+      await expect(b.getByRole('button', { name: '완료', exact: true })).toBeVisible();
+    } finally {
+      release();
+    }
+    const cancel = b.getByRole('button', { name: '점심 체크 취소', exact: true });
+    await expect(cancel).toBeEnabled();
+    await cancel.click();
+    await expect.poll(() => savedCount(rx, '점심', yesterday)).toBe(0);
+    for (const slot of ['아침', '저녁']) {
+      expect(await savedCount(rx, slot, yesterday)).toBe(rx.medication_ids.length);
+    }
+  });
+});
+
+test('한 처방에 두 보호자의 체크가 섞이면 부보호자 본인 체크만 취소한다', async ({ browser }, info) => {
+  test.skip(...waiting('dose'));
+  await twoGuardians(browser, info, async (s, a, b) => {
+    const [rx] = s.prescriptions;
+    for (const [i, account] of [s.owner, s.helper].entries()) {
+      const response = await api(`/prescriptions/${rx.id}/doses`, account, {
+        method: 'PUT',
+        body: JSON.stringify({ dose_date: s.today, items: [{ medication_id: rx.medication_ids[i], slot: '아침', is_taken: true }] }),
+      });
+      expect(response.status).toBe(200);
+    }
+    await expect(doneTab(b, '아침')).toBeVisible({ timeout: 8_000 });
+    await slotTab(b, '아침').click();
+    const panel = b.getByRole('tabpanel');
+    await expect(panel.getByRole('button', { name: '전체 체크 취소' })).toHaveCount(0);
+    await panel.getByRole('button', { name: '취소 가능한 체크만 취소' }).click();
+    await expect.poll(() => savedCount(rx, '아침')).toBe(1);
+    await expect(doneTab(a, '아침')).toHaveCount(0, { timeout: 8_000 });
+    const rows = await (await api(`/children/${s.children['가온']}/doses`, s.helper)).json();
+    expect(rows.filter((row) => row.is_taken).map((row) => row.medication_id)).toEqual([rx.medication_ids[0]]);
+    expect(rows.find((row) => row.is_taken).can_cancel).toBe(false);
+    await slotTab(a, '아침').click();
+    await a.getByRole('tabpanel').getByRole('button', { name: '취소 가능한 체크만 취소' }).click();
+    await expect.poll(() => savedCount(rx, '아침')).toBe(0);
+  });
+});
+
+test('체크 요청이 엇갈려도 먼저 저장한 사람의 취소 권한을 유지한다', async ({ browser }, info) => {
+  test.skip(...waiting('dose'));
+  await twoGuardians(browser, info, async (s, a, b) => {
+    const [rx] = s.prescriptions;
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await onSave(a, async (route) => {
+      await gate;
+      await route.continue();
+    });
+    try {
+      await giveOnHome(a, '아침');
+      await giveOnHome(b, '아침');
+      await expect.poll(() => savedCount(rx, '아침')).toBe(rx.medication_ids.length);
+      const received = a.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/doses'));
+      release();
+      expect((await received).status()).toBe(200);
+      await cancelOnHome(b, '아침');
+      await expect.poll(() => savedCount(rx, '아침')).toBe(0);
+      await expect(doneTab(a, '아침')).toHaveCount(0, { timeout: 8_000 });
+    } finally {
+      release();
+    }
   });
 });
 

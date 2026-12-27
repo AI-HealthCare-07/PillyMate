@@ -8,6 +8,7 @@ import { CheckRow } from '../components/child/AddChildConsent.jsx';
 import { withdrawAccount } from '../api/account.js';
 import { finishWithdrawal } from '../api/authSession.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
+import { BACKUP_RETENTION_NOTICE } from '../data/privacy.js';
 
 // 아이 삭제(children.jsx DeleteChildModal)와 같은 빨간 버튼
 const DANGER_BUTTON =
@@ -63,6 +64,7 @@ export function WithdrawScreen({ back, onTab }) {
             <ul className="flex list-disc flex-col gap-1 pl-5 text-14 text-ink">
               {DELETED.map((item) => <li key={item}>{item}</li>)}
             </ul>
+            <p className="text-14 text-ink">{BACKUP_RETENTION_NOTICE}</p>
           </div>
         </div>
         <p className="text-14 text-muted">

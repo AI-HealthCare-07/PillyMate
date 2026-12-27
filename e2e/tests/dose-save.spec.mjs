@@ -1,4 +1,4 @@
-import { appears, cancelOnHome, doneTab, expect, giveOnBell, giveOnHome, main, onSave, openHome, savedCount, savedGiven, seed, test, todayInKorea, wait } from './helpers.mjs';
+import { addDays, appears, cancelOnHome, doneTab, expect, giveOnBell, giveOnHome, main, onSave, openHome, savedCount, savedGiven, seed, test, wait } from './helpers.mjs';
 import { waiting } from './waiting.mjs';
 
 const NOT_SAVED = '복약 체크를 저장하지 못했어요';
@@ -20,7 +20,7 @@ test('알림창에서 체크한 값이 홈·달력에 같고, 달력에서 고�
   await page.keyboard.press('Escape');
 
   // 달력에서는 지난 날짜만 고칠 수 있어요. 달이 바뀐 첫날에는 어제가 지난달 칸에 있어요.
-  const yesterday = todayInKorea(-1);
+  const yesterday = addDays(s.today, -1);
   await page.locator(`[data-cal-day="${yesterday}"]`).click();
   await page.getByRole('button', { name: '기록 고치기' }).click();
   await page.getByRole('button', { name: '점심 먹였어요로 바꾸기' }).click();

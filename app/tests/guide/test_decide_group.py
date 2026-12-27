@@ -5,7 +5,10 @@
 
 import pytest
 
-from app.services.guide import service
+from app.services.chat import rag
+from app.services.guide import generator, service
+from app.services.guide.disease_warnings import diseases_of
+from app.services.guide.kdca_home_care import kdca_home_care_template
 
 ASK = "tooth_extraction.today"
 
@@ -54,3 +57,55 @@ def test_dental_code_asks_whether_a_tooth_was_pulled_until_answered():
 def test_exclude_words_apply_to_every_template():
     """빼는 낱말(exclude_user_input)은 그 템플릿만 막는다. 다른 질환군 낱말은 그대로 본다."""
     assert service.disease_groups_of("감기, 이 뽑아야 한대요") == ["cold_bronchitis"]
+
+
+@pytest.mark.parametrize("code", ["J051", "J0510", "J05.1", "J0５1"])
+def test_j051_with_cold_name_has_no_cold_template(code):
+    assert "cold_bronchitis" not in service.decide_group(_rx("감기", code)).groups
+
+
+@pytest.mark.parametrize("code", ["J051,H660", "J051,H650"])
+def test_epiglottitis_still_checks_other_codes(code):
+    """감기를 빼도 함께 적힌 다른 기호의 쉬운 병명은 본다."""
+    assert service.decide_group(_rx("감기", code)).groups == ["otitis_sinusitis"]
+
+
+@pytest.mark.parametrize("rx", [_rx("감기", "J00,J051"), _rx("급성 후두개염, 감기"), _rx("급성 후두 개염, 감기")])
+def test_epiglottitis_drops_cold_doc(rx):
+    tpl = kdca_home_care_template(rx, 36) or {}
+    assert "KDCA-5423" not in tpl.get("sources", {})
+    assert "cold_bronchitis" not in service.decide_group(rx).groups
+
+
+def test_negated_epiglottitis_keeps_cold():
+    rx = _rx("급성 후두개염 아님, 감기")
+    assert service.decide_group(rx).groups == ["cold_bronchitis"]
+    assert "croup" not in diseases_of(rx, 36)
+    assert "KDCA-5423" in kdca_home_care_template(rx, 36)["sources"]
+
+
+def test_blocked_code_keeps_named_disease():
+    rx = _rx("중이염", "H669")
+    assert service.decide_group(rx).groups == ["otitis_sinusitis"]
+    assert "otitis" in generator.conditions_of(rx)
+
+
+@pytest.mark.parametrize("rx", [_rx("크룹, 급성 후두개염"), _rx("급성 후두개염", "J050")])
+def test_epiglottitis_name_drops_croup_home_care(rx):
+    tpl = kdca_home_care_template(rx, 36) or {}
+    assert "KDCA-5727" not in tpl.get("sources", {})
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [
+        ("크룹, 급성 후두개염", []),
+        ("급성 후두개염", ["J050"]),
+        ("감기", ["J00", "J051"]),
+        ("급성 후두개염, 감기", []),
+        ("크룹, 감기", ["J00", "J050", "J05.1"]),
+    ],
+)
+def test_chat_drops_croup_doc_for_epiglottitis(name, codes):
+    passages = rag.kdca_passages(codes, 36, False, name)
+    assert not any(p.id.startswith(("K5727-", "K5423-")) for p in passages)

@@ -4,9 +4,16 @@ import { waiting } from './waiting.mjs';
 const GAON = '뮤코펙트시럽';
 const NARAE = '나래전용시럽';
 
-async function openGuideOfGaon(page) {
+async function seedGuides() {
   const s = await seed();
   for (const p of [s.prescriptions[0], s.narae_prescription]) expect((await api(`/prescriptions/${p.id}/guide`, s.owner, { method: 'POST' })).ok).toBe(true);
+  return s;
+}
+
+// 가이드 화면(/guide)으로 들어가는 건 좁은 화면이에요. 넓은 화면은 기록의 가이드 탭 오른쪽 칸에 펼쳐요.
+async function openGuideOfGaon(page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const s = await seedGuides();
   await openHome(page, s);
   await page.goto('/history?tab=guides');
   await main(page).getByRole('button', { name: /가상의원/ }).first().click();
@@ -32,6 +39,20 @@ test('가이드를 보다가 A→B→A로 바꿔도 다른 아이의 약이 남�
   await switchChild(page, '나래');
   await expect(main(page)).not.toContainText(GAON);
   await switchChild(page, '가온');
+  await expect(main(page)).not.toContainText(NARAE);
+  await expect(page).toHaveURL(/tab=guides/);
+});
+
+test('넓은 화면의 가이드 탭도 아이를 바꾸면 오른쪽 칸에 그 아이의 가이드만 보인다', async ({ page }) => {
+  test.skip(...waiting('guide'));
+  await openHome(page, await seedGuides());
+  await page.goto('/history?tab=guides');
+  await expect(main(page)).toContainText(GAON);
+  await switchChild(page, '나래');
+  await expect(main(page)).toContainText(NARAE);
+  await expect(main(page)).not.toContainText(GAON);
+  await switchChild(page, '가온');
+  await expect(main(page)).toContainText(GAON);
   await expect(main(page)).not.toContainText(NARAE);
   await expect(page).toHaveURL(/tab=guides/);
 });

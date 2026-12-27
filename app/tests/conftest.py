@@ -1,5 +1,8 @@
 import asyncio
+import sys
+import time
 from collections.abc import Generator
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
@@ -16,6 +19,36 @@ from app.core.db.databases import TORTOISE_APP_MODELS
 TEST_BASE_URL = "http://test"
 TEST_DB_LABEL = "models"
 TEST_DB_TZ = "Asia/Seoul"
+
+TESTS_DIR = Path(__file__).parent
+# 테스트 파일을 읽을 때 한 번 정해지는 실제 오늘과, 거기서 계산한 날짜
+TODAY_CONSTANTS = ("TODAY", "YESTERDAY", "START")
+MIDNIGHT_MARGIN = timedelta(seconds=10)  # 테스트 하나에 넉넉한 시간
+_day = {"now": datetime.now(tz=config.TIMEZONE).date()}
+
+
+def move_today_constants(old: date, new: date) -> None:
+    """old를 오늘로 읽은 테스트 파일의 날짜를 new 기준으로 옮긴다. TODAY를 정해진 날짜로 적은 파일은 그대로 둔다."""
+    # __init__.py가 없는 폴더의 테스트는 모듈 이름에 app.tests가 붙지 않아 파일 위치로 고른다
+    for module in list(sys.modules.values()):
+        path = getattr(module, "__file__", None) or ""
+        if path.startswith(str(TESTS_DIR)) and getattr(module, "TODAY", None) == old:
+            for constant in TODAY_CONSTANTS:
+                if isinstance(value := getattr(module, constant, None), date):
+                    setattr(module, constant, value + (new - old))
+
+
+@pytest.fixture(autouse=True)
+def today_after_midnight() -> None:
+    """전체 테스트는 10분 넘게 걸려, 도는 사이 한국 시간 자정이 지나면 서버의 오늘과 TODAY가 달라진다. 테스트마다 맞춘다.
+    테스트 하나가 도는 중에 자정이 지나지 않게, 자정 직전이면 지날 때까지 기다린다."""
+    if (soon := datetime.now(tz=config.TIMEZONE) + MIDNIGHT_MARGIN).date() != datetime.now(tz=config.TIMEZONE).date():
+        midnight = soon.replace(hour=0, minute=0, second=0, microsecond=0)
+        time.sleep(max(0.0, (midnight - datetime.now(tz=config.TIMEZONE)).total_seconds()) + 0.1)
+    now = datetime.now(tz=config.TIMEZONE).date()
+    if now != _day["now"]:
+        move_today_constants(_day["now"], now)
+        _day["now"] = now
 
 
 def get_test_db_config() -> dict[str, Any]:

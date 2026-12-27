@@ -9,9 +9,11 @@ from ocr.medicine_bag_other_layout_parser import (
     detect_panels,
     merge_guide_and_receipt,
     parse_other_layout,
+    read_guide_blocks_flexible,
     read_receipt_drugs_flexible,
 )
 from ocr.ocr_pipeline import build_result_from_fields
+from ocr.ocr_result_formatter import format_medicine_bag_result
 from ocr.tests.fake_clova_fields import fake_field, rotate_fields
 from ocr.text_layout_utils import to_boxes
 
@@ -528,3 +530,49 @@ def test_other_brand_in_caution_sentence_is_not_missing_drug():
     result = build_result_from_fields(fields, "PILL_BAG")
     assert len(result["medications"]) == 3
     assert judge_ocr_confidence(result)["level"] == OK
+
+
+@pytest.mark.parametrize("on_category", [True, False])
+def test_tabular_condition_keeps_dose_and_effect(on_category):
+    fields = _fake_form_b_fields()
+    effect = "열을 내리고 통증을 줄여주는 약입니다."
+    if on_category:
+        fields = [f for f in fields if f["inferText"] not in ("해열진통소염제", "(NSAIDs)")]
+        fields.append(fake_field("[해열진통소염제] 발열시", 720, 380))
+    else:
+        fields.append(fake_field("발열시", 730, 442))
+        effect += " 발열시"
+
+    boxes = to_boxes(fields)
+    _, guide = detect_panels(boxes)
+    blocks = read_guide_blocks_flexible(guide)
+    parsed = parse_other_layout(boxes)
+    assert blocks[1]["안내줄"] == parsed["약품"][1]["안내줄"]
+    assert "발열시" in blocks[1]["안내줄"]
+    meds = format_medicine_bag_result(parsed)["medications"]
+    assert [m["as_needed_check"] for m in meds] == [False, True]
+    assert (meds[1]["usage"], meds[1]["daily_count"], meds[1]["as_needed"]) == (None, 3, False)
+    assert meds[1]["pharmacy_info"]["efficacy"] == effect
+
+
+@pytest.mark.parametrize("on_category", [True, False])
+def test_card_condition_keeps_dose_and_effect(on_category):
+    fields = _fake_form_c_fields()
+    effect = "기침을 줄이는 약입니다."
+    if on_category:
+        fields = [f for f in fields if f["inferText"] != "아이비엽건조엑스"]
+        fields.append(fake_field("기침이 심한 경우", 220, 422))
+    else:
+        fields.append(fake_field("기침이 심한 경우", 205, 452))
+        effect = "기침이 심한 경우 " + effect
+
+    boxes = to_boxes(fields)
+    _, guide = detect_panels(boxes)
+    blocks = read_guide_blocks_flexible(guide)
+    parsed = parse_other_layout(boxes)
+    assert blocks[2]["안내줄"] == parsed["약품"][2]["안내줄"]
+    assert "기침이 심한 경우" in blocks[2]["안내줄"]
+    meds = format_medicine_bag_result(parsed)["medications"]
+    assert [m["as_needed_check"] for m in meds] == [False, False, True]
+    assert (meds[2]["usage"], meds[2]["daily_count"], meds[2]["as_needed"]) == (None, 3, False)
+    assert meds[2]["pharmacy_info"]["efficacy"] == effect

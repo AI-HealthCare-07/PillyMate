@@ -41,6 +41,9 @@
     ... --atc J01 M01 N02B  # ATC 앞자리가 맞는 품목만 (허가 데이터 drug_permit.csv의 ATC_CODE)
    - 결과 파일의 품목마다 허가 상세 1번. 받은 허가 문서는 --state 폴더 permit_refresh.jsonl에 쌓아, 끊겨도 이어 받는다
    - 다시 받지 못한 품목은 예전 허가 문서를 그대로 둔다. 파일의 permit_refresh에 받은 수·실패 수를 적는다
+4) 순위표에 없는 약 더 받기 (씬지로이드·아스피린프로텍트처럼 공개 통계에 없는 성분)
+    uv run --env-file .env python scripts/rag/prefetch_mfds_sources.py add --items 200108429 200401821
+   → app/data/mfds_sources_prefetched_extra.json (이미 받은 품목은 두고, 새 품목만 더한다)
 """
 
 from __future__ import annotations
@@ -78,9 +81,11 @@ from app.services.guide.mfds_drug_info_api import (  # noqa: E402
 )
 from app.services.guide.permit_ingredient_index import PermitIngredientIndex, default_permit_index  # noqa: E402
 from app.services.guide.unreviewed_drug_reference import (  # noqa: E402
+    PREFETCHED_EXTRA_PATH,
     PREFETCHED_FORMAT_VERSION,
     PREFETCHED_PATH,
     UnreviewedSources,
+    load_prefetched,
     lookup_enabled,
     sources_to_dict,
 )
@@ -492,6 +497,35 @@ def run_fetch(args: argparse.Namespace) -> None:
         raise SystemExit(2)
 
 
+def run_add(args: argparse.Namespace) -> None:
+    """품목기준코드를 직접 넘겨 추가 파일에 더한다. 두 파일에 이미 있는 품목은 받지 않는다."""
+    if not lookup_enabled():
+        raise SystemExit("MFDS_API_KEY가 없어요 (--env-file로 넘겨 주세요)")
+    out: Path = args.out
+    data = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
+    items: dict[str, Any] = dict(data.get("items") or {})
+    main = load_prefetched(PREFETCHED_PATH)
+    todo = [s for s in dict.fromkeys(args.items) if s not in items and s not in main.items]
+    today = dt.datetime.now(KST).date().isoformat()
+    result: Counter[str] = Counter()
+    with httpx.Client(timeout=args.timeout, event_hooks={"response": [check_quota]}) as client:
+        for seq in todo:
+            status, src, error = fetch_one(client, seq)
+            result[status] += 1
+            print(f"  {seq} {status} {src.doc.item_name if src else ''} {error}".rstrip())
+            if src:
+                items[seq] = {"fetched_at": today, **sources_to_dict(src)}
+            time.sleep(args.interval)
+    new = {
+        "format_version": PREFETCHED_FORMAT_VERSION,
+        "created_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
+        "items": items,
+        "missing": [],
+    }
+    out.write_text(json.dumps(new, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"{out}: 전체 {len(items)}품목, 이번 {dict(result)}, 이미 있어 건너뜀 {len(set(args.items)) - len(todo)}")
+
+
 def run_refresh_permit(args: argparse.Namespace) -> None:  # noqa: C901
     """결과 파일의 허가 문서(doc)만 다시 받아 바꾼다. DUR 연령 금기·e약은요는 그대로."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -618,6 +652,11 @@ def main() -> None:
     g.add_argument("--timeout", type=float, default=60.0)
     g.add_argument("--limit", type=int, default=0)
     g.add_argument("--dry-run", action="store_true")
+    a = sub.add_parser("add", help="순위표에 없는 품목을 추가 파일에 더하기")
+    a.add_argument("--items", nargs="+", required=True, help="품목기준코드")
+    a.add_argument("--out", type=Path, default=PREFETCHED_EXTRA_PATH)
+    a.add_argument("--interval", type=float, default=0.3)
+    a.add_argument("--timeout", type=float, default=40.0)
     args = ap.parse_args()
 
     if args.cmd == "rank":
@@ -633,6 +672,8 @@ def main() -> None:
         print(f"{args.out}: {len(rows)}줄, 성분 {len(codes)}개, 이어진 품목 {len(items)}개")
     elif args.cmd == "refresh-permit":
         run_refresh_permit(args)
+    elif args.cmd == "add":
+        run_add(args)
     else:
         run_fetch(args)
 

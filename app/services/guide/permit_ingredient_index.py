@@ -459,7 +459,10 @@ def _agreed(items: list[PermitItem]) -> IngredientSet | None:
 
 # parse_name이 모르는 제형 낱말. '이용액'(귀에 넣는 약)을 '액'(먹는 약)으로 읽지 않게 먼저 찾는다.
 VAGINAL_FORM = "질정"
+# '점안현탁액'·'점이현탁액'도 '현탁액'(먹는 약)으로 읽으면 외용 처방에 허가 원문이 붙지 않는다.
 EXTRA_FORM_WORDS = (
+    "점안현탁액",
+    "점이현탁액",
     "이용액",
     "점이액",
     "점안액",
@@ -479,7 +482,7 @@ def form_word(name: str | None) -> str | None:
         name
     ):  # '정'(먹는 약)으로 읽으면 외용 처방에 허가 원문이 붙지 않는다. '세프프로질정'은 '정'이다
         return VAGINAL_FORM
-    stem = re.split(r"[\(（]", name or "")[0]
+    stem = re.sub(r"\s", "", re.split(r"[\(（]", name or "")[0])  # '로테맥스 점안 현탁액'처럼 띄어 쓴 이름 (#294 리뷰)
     return next((w for w in EXTRA_FORM_WORDS if w in stem), None) or parse_name(name or "").form
 
 
