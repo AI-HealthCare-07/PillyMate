@@ -624,6 +624,13 @@ def _order_sentences(item: str) -> str:
     return " ".join(sorted(sents, key=_tier))
 
 
+def _item_tier(item: str) -> int:
+    """한 칸의 첫 문장만 보지 않고, 연결된 문장 중 가장 중요한 등급을 쓴다."""
+    if "“" in item or '"' in item:  # 인용문은 기존 방식대로 첫 문장 기준
+        return _tier(_SENTENCE.split(item.strip())[0])
+    return min(_tier(s) for s in _SENTENCE.split(item.strip()))
+
+
 def caution_order(guide: dict[str, Any]) -> None:
     """약 카드 주의 칸에서 중요한 안내(금기·중단·진료)가 일반 주의·부작용 목록 뒤에 묻히지 않게 순서만 바꾼다."""
     for card in guide.get("medications") or []:
@@ -642,7 +649,7 @@ def caution_order(guide: dict[str, Any]) -> None:
                     head.append(x)  # 첫 칸(고정)에 기대면 첫 칸 바로 뒤에 둔다
             else:
                 blocks.append([x])
-        blocks.sort(key=lambda b: min(_tier(_SENTENCE.split(x.strip())[0]) for x in b))
+        blocks.sort(key=lambda b: min(_item_tier(x) for x in b))
         card["cautions"] = head + [x for b in blocks for x in b]
 
 

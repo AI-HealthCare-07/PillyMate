@@ -22,9 +22,24 @@ def _labels(ctx):
 def test_written_note_is_shown_as_written_not_as_confirmed():
     ctx = build_life_context(_guide(symptom_notes=NOTE), "unknown", None)
     assert ctx["written"] == NOTE
-    assert ctx["unknown"] == ["병명"]
+    assert ctx["unknown"] == ["병명", "선택한 증상"]
     assert _labels(ctx) == ["나이", "처방 약"]  # 적은 글을 확인된 병명·증상으로 올리지 않는다
     assert ctx["symptoms"] == []
+
+
+@pytest.mark.parametrize("note", ["천식이 있어요", "간 질환 의심", "심장 수술 병력이 있어요", "눈곱이 생겼어요"])
+def test_note_does_not_confirm_current_symptoms(note):
+    ctx = build_life_context(_guide(symptom_notes=note), "unknown", None)
+    assert ctx["written"] == note
+    assert ctx["unknown"] == ["병명", "선택한 증상"]
+    assert "고른 증상" not in _labels(ctx)
+
+
+def test_selected_symptom_and_history_are_shown_separately():
+    ctx = build_life_context(_guide(symptom_notes="심장 수술 병력이 있어요", symptoms=["열"]), "symptom", None)
+    assert ctx["written"] == "심장 수술 병력이 있어요"
+    assert ctx["unknown"] == ["병명"]
+    assert {"label": "고른 증상", "value": "열"} in ctx["known"]
 
 
 @pytest.mark.parametrize("notes", [None, "", "  "])

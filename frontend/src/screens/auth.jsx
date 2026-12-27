@@ -12,7 +12,8 @@ import { AppShell, Header } from '../components/ui/layout.jsx';
 import { BACKUP_RETENTION_NOTICE, LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
 import { requestSignupCode, verifySignupCode } from '../api/signupVerification.js';
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// 서버와 같이 영문·숫자·기호만 받아요(app/dtos/auth.py).
+const EMAIL_PATTERN = /^[!-?A-~]+@[!-?A-~]+\.[!-?A-~]+$/;
 // 서버가 인증 토큰을 거절할 때 주는 문구(app/services/signup_verification.py) — 이때만 인증 단계로 돌려보내요.
 const VERIFICATION_REQUIRED_MESSAGE = '이메일 인증을 다시 해 주세요.';
 

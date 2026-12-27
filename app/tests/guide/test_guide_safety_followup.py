@@ -106,6 +106,22 @@ _LIVER_ITEM = {"text": "중증의 간장애 환자에는 투여하지 말 것", 
         ("친구 집에 다녀온 뒤 천식이 심해졌어요", ["천식"]),
         ("친구는 괜찮은데 우리 아이는 천식이 있어요", ["천식"]),
         ("친구는 천식이고 얘도 천식이 있어요", ["천식"]),
+        # 다른 사람의 천식을 부정해도 아이의 천식은 그대로 읽는다 (#306 리뷰)
+        ("우리 아이는 천식이에요. 친구는 천식이 아니에요", ["천식"]),
+        ("우리 아이는 천식이에요, 동생은 천식이 없어요", ["천식"]),
+        ("우리 아이는 천식인데 형은 천식이 아니에요", ["천식"]),
+        ("천식이 있어요. 친구는 검사했는데 천식이 아니래요", ["천식"]),
+        # 아이 이야기의 부정은 앞 문장까지 지운다
+        ("천식이 의심된대요. 검사해 보니 천식은 아니래요", []),
+        ("친구는 천식인데 우리 아이는 천식이 아니에요", []),
+        # '인데' 뒤에 누구인지 다시 말하지 않으면 가족 이야기의 이어짐이다 (#318 리뷰)
+        ("엄마가 천식인데 천식이 유전될까 걱정돼요", []),
+        ("아빠가 천식인데 천식 유전되나요?", []),
+        ("형이 천식인데 집에 천식 약이 있어요", []),
+        ("엄마가 천식인데 경련도 한 적 있대요", []),
+        ("엄마가 천식인데 천식이 유전될까 우리 아이가 걱정돼요", []),
+        ("엄마가 천식인데 우리 아이도 천식이 있어요", ["천식"]),
+        ("우리 아이는 천식인데 천식 약을 엄마가 먹여요", ["천식"]),
         ("동생이 감기예요. 천식이 있어요", ["천식"]),
         ("형광등을 보면 경련해요", ["경련"]),
         ("신장 120cm 체중 20kg", []),
@@ -276,6 +292,60 @@ def test_empty_how_to_give_without_prescription_numbers_invents_no_numbers():
 )
 def test_taboo_condition_grammar_keeps_original_condition(src, want):
     assert tn._condition(src, "시럽") == want
+
+
+@pytest.mark.parametrize(
+    ("item", "example"),
+    [
+        ("전해질 불균형 환자(저칼륨혈증, 고칼륨혈증)", "(저칼륨혈증, 고칼륨혈증)"),
+        ("전해질 불균형(예: 저칼륨혈증, 고칼륨혈증)이 있는 환자", "(예: 저칼륨혈증, 고칼륨혈증)"),
+        (
+            "MAO억제제(항우울제, 정신병치료제 등)를 투여 중인 환자",
+            "(항우울제, 정신병치료제 등)",
+        ),
+        ("베타락탐계(페니실린계, 세펨계) 약물에 과민반응이 있는 환자", "(페니실린계, 세펨계)"),
+        ("전해질 불균형(예시: 저칼륨혈증)이 있는 환자", "(예시: 저칼륨혈증)"),
+    ],
+)
+def test_taboo_example_parentheses_are_preserved_in_card(item, example):
+    result = tn.plan([], f"투여 금기: 1) {item}", 72, [], "정제", True)
+    assert result["items"][0]["class"] == "unknown"
+    assert example in result["sentence"]
+
+
+@pytest.mark.parametrize(
+    ("item", "condition"),
+    [
+        (
+            "과당불내성 환자(감미제로 소르비톨, 과당을 함유하고 있음.)(소르비톨, 과당 함유제제에 한함.)",
+            "과당불내성이 있는 경우",
+        ),
+        (
+            "고도의 신장해, 고도의 고칼륨혈증이 있는 환자 (신장해, 고칼륨혈증이 악화될 가능성이 있음.)",
+            "고도의 신장해, 고도의 고칼륨혈증이 있는 경우",
+        ),
+    ],
+)
+def test_taboo_limiting_or_reason_parentheses_are_not_examples(item, condition):
+    result = tn.plan([], f"투여 금기: 1) {item}", 72, [], "시럽", True)
+    assert result["items"][0]["class"] == "unknown"
+    assert result["add"] == [condition]
+    assert result["sentence"] == tn.render([condition], True)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "소르비톨, 과당 함유제제에 한함.",
+        "A, B에 한한다",
+        "A, B 제외",
+        "신장해, 고칼륨혈증이 악화될 가능성이 있음.",
+        "예: A, B에 한함",
+        "예: A, B 참고",
+    ],
+)
+def test_taboo_example_predicate_rejects_non_examples(text):
+    assert not tn._is_examples(text)
 
 
 def test_taboo_sentence_for_domperidone_like_item_reads_naturally():
