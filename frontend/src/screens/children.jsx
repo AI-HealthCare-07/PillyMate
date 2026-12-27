@@ -8,7 +8,7 @@ import { Modal } from '../components/ui/Modal.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { SectionLabel, SelectChip } from '../components/ui/misc.jsx';
 import { GenderSelect } from '../components/child/gender.jsx';
-import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { findSameChildren, parseBirth, sameIdentity, useSelectedChild } from '../state/selectedChild.jsx';
 import { todayKey, useRecords } from '../state/records.jsx';
 import { useUnsaved } from '../state/unsaved.js';
@@ -154,19 +154,15 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
   const [leaveAsk, setLeaveAsk] = useState(false);
   const goBack = () => (dirty ? setLeaveAsk(true) : back('my'));
   useUnsaved('저장하지 않은 아이 정보', dirty);
-  const save = (
-    <Button className="w-full lg:w-auto lg:min-w-[160px]" onClick={submit} disabled={saving}>
-      {saving ? '저장하는 중' : '저장하기'}
-    </Button>
-  );
   return (
-    <AppShell tab="my" onTab={onTab} showTabs={false} header={<Header title={title} onBack={goBack} />} actions={{ mobile: save }} width="reading">
-      <Body className="gap-7 lg:gap-8">
-        <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
+    <AppShell tab="my" onTab={onTab} showTabs={false} hero={<PageHero title={title} onBack={goBack} />}>
+      <Body className="!gap-4 !pt-0">
+        <div className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-5 shadow-lift lg:p-6">
+        <div className="flex flex-col gap-5">
         <Field label="아이 이름 (성 포함)" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 김지우" helper="처방전이나 약봉투에 적힌 이름과 동일하게 입력해 주세요." maxLength={20} error={errors.name} />
         <GenderSelect value={gender} onChange={setGender} error={errors.gender} />
         {/* 날짜 칸(YYYY / MM / DD + 달력)이 들어가도록 생년월일 쪽을 조금 넓게. 360px보다 좁은 화면은 한 줄에 하나씩 */}
-        <div className="grid grid-cols-1 items-start gap-3 min-[360px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-start gap-3 min-[390px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           {/* 연·월·일을 직접 입력하거나 오른쪽 달력 아이콘으로 골라요. 값은 기존처럼 'YYYY-MM-DD'예요. */}
           <DateField label="생년월일" value={birth} onChange={setBirth} min="2000-01-01" max={todayKey()} error={errors.birth} />
           <div className="relative">
@@ -182,7 +178,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
           </p>
         ) : (
         <>
-        <fieldset className="flex flex-col gap-3 border-t border-line pt-6">
+        <fieldset className="flex min-w-0 flex-col gap-3">
           <legend className="contents"><SectionLabel className="!font-semibold !text-ink">알레르기</SectionLabel></legend>
           <div className="flex flex-wrap gap-2">
             {chips.map((a) => (
@@ -250,13 +246,15 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
         </fieldset>
         </>
         )}
-        {saveError && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{saveError}</p>}
         {!healthLocked && (
-          <Field className="border-t border-line pt-6" label="특이사항" helper="프로필에만 저장되고 가이드와 챗봇에는 반영되지 않아요. 가이드에 참고할 기저질환이나 이번 증상은 처방 내용을 확인할 때 적어 주세요." multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" />
+          <Field label="특이사항" helper="프로필에만 저장되고 가이드와 챗봇에는 반영되지 않아요. 가이드에 참고할 기저질환이나 이번 증상은 처방 내용을 확인할 때 적어 주세요." multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" />
         )}
+        {saveError && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{saveError}</p>}
+        <Button onClick={submit} disabled={saving}>{saving ? '저장하는 중' : '저장하기'}</Button>
+        </div>
         {extra}
         {onDelete && (
-          <div className="mt-2 flex flex-col gap-1 border-t border-line pt-6">
+          <div className="flex flex-col gap-1 px-5 pt-1 lg:px-6">
             <button
               type="button"
               onClick={onDelete}
