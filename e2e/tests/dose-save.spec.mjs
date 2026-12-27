@@ -1,16 +1,16 @@
-import { addDays, appears, cancelOnHome, doneTab, expect, giveOnBell, giveOnHome, main, onSave, openHome, savedCount, savedGiven, seed, test, wait } from './helpers.mjs';
+import { addDays, appears, cancelOnHome, doneTab, expect, giveOnHome, leaveAndReturnHome, main, onSave, openFromBell, openHome, savedCount, savedGiven, seed, test } from './helpers.mjs';
 import { waiting } from './waiting.mjs';
 
 const NOT_SAVED = '복약 체크를 저장하지 못했어요';
 const UNKNOWN = '저장됐는지 확인하지 못했어요';
 
-test('알림창에서 체크한 값이 홈·달력에 같고, 달력에서 고친 지난 기록도 저장된다', async ({ page }) => {
-  // 알림창은 약마다 따로 저장해서, 처방이 하나여도 약이 두 개면 교착이 날 수 있어요.
+test('알림을 눌러 홈에서 체크한 값이 달력에 같고, 달력에서 고친 지난 기록도 저장된다', async ({ page }) => {
   test.skip(...waiting('dose'));
   const s = await seed();
   const [rx] = s.prescriptions;
   await openHome(page, s);
-  await giveOnBell(page, '가온', '아침');
+  await openFromBell(page, '가온', '아침');
+  await giveOnHome(page, '아침');
   await expect(doneTab(page, '아침')).toBeVisible();
   await expect.poll(() => savedGiven(rx, '아침')).toBe(true);
 
@@ -115,17 +115,37 @@ test('저장됐는지 모르면 다시 먹이라고 하지 않고 확인부터 �
   await expect(doneTab(page, '아침')).toBeVisible();
 });
 
-test('알림창에서 체크하고 홈에서 바로 취소하면, 첫 요청이 늦어도 취소가 남는다', async ({ page }) => {
+/**
+ * 홈에서 체크하고, 첫 저장 요청이 끝나기 전에 취소해요. finish로 붙잡아 둔 첫 요청을 보내거나 끊어요.
+ * 홈 카드는 저장이 끝날 때까지 버튼을 잠가서, 다른 화면에 갔다 와야 저장 중에 취소할 수 있어요. 저장 순서를 지키는 줄은 화면을 옮겨도 남아요.
+ * 처방이 하나라서 체크는 요청 하나예요. 같은 처방의 요청은 하나씩 가므로, 첫 요청을 놓기 전에는 취소 요청을 기다리지 않아요.
+ */
+async function cancelWhileSaving(page, finish) {
+  let release;
+  const canceled = new Promise((resolve) => { release = resolve; });
+  let saves = 0;
+  await onSave(page, async (route, n) => {
+    saves = n;
+    if (n > 1) return route.continue();
+    await canceled;
+    return finish(route);
+  });
+  await giveOnHome(page, '아침');
+  await expect.poll(() => saves).toBe(1);
+  await leaveAndReturnHome(page);
+  await cancelOnHome(page, '아침');
+  await expect(doneTab(page, '아침')).toHaveCount(0);
+  expect(saves).toBe(1); // 첫 요청이 아직 끝나지 않은 채로 취소했어요.
+  release();
+  await expect.poll(() => saves).toBe(2);
+}
+
+test('홈에서 체크하고 바로 취소하면, 첫 요청이 늦어도 취소가 남는다', async ({ page }) => {
   test.skip(...waiting('dose'));
   const s = await seed();
   await openHome(page, s);
-  await onSave(page, async (route, n) => {
-    if (n <= s.prescriptions[0].medication_ids.length) await wait(2_000);
-    await route.continue();
-  });
-  await giveOnBell(page, '가온', '아침');
-  await cancelOnHome(page, '아침');
-  await page.waitForTimeout(6_000);
+  await cancelWhileSaving(page, (route) => route.continue());
+  await page.waitForTimeout(4_000);
   await expect(doneTab(page, '아침')).toHaveCount(0);
   expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
   await page.reload();
@@ -133,19 +153,15 @@ test('알림창에서 체크하고 홈에서 바로 취소하면, 첫 요청이 
   await expect(doneTab(page, '아침')).toHaveCount(0);
 });
 
-test('알림창에서 체크하고 홈에서 바로 취소하면, 첫 요청이 늦게 실패해도 취소가 남고 다시 누르라고 하지 않는다', async ({ page }) => {
+test('홈에서 체크하고 바로 취소하면, 첫 요청이 늦게 실패해도 취소가 남고 다시 누르라고 하지 않는다', async ({ page }) => {
   test.skip(...waiting('dose'));
   const s = await seed();
   await openHome(page, s);
-  await onSave(page, async (route, n) => {
-    if (n > s.prescriptions[0].medication_ids.length) return route.continue();
-    await wait(2_000);
-    return route.abort();
-  });
-  const failed = appears(page, NOT_SAVED, 6_000);
-  await giveOnBell(page, '가온', '아침');
-  await cancelOnHome(page, '아침');
-  expect(await failed).toBe(false);
+  let failed = false; // 처음부터 끝까지 지켜봐요. 안내는 잠깐 떴다 사라질 수 있어요.
+  page.getByText(NOT_SAVED).first().waitFor({ timeout: 60_000 }).then(() => { failed = true; }, () => {});
+  await cancelWhileSaving(page, (route) => route.abort());
+  await page.waitForTimeout(4_000);
+  expect(failed).toBe(false);
   await expect(doneTab(page, '아침')).toHaveCount(0);
   expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
 });

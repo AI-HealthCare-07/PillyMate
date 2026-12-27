@@ -1,4 +1,4 @@
-import { api, doneTab, expect, giveOnHome, main, openHome, seed, slotTab, slots, test } from './helpers.mjs';
+import { api, doneTab, expect, giveOnHome, main, openFromBell, openHome, seed, slotTab, slots, switchChild, test } from './helpers.mjs';
 
 // 새 디자인: 올리브 머리와 홈, 본인 동의, 기록, Pilly Chat, MY. 안전 안내가 새 화면에서도 그대로 보이는지도 함께 봐요.
 
@@ -644,7 +644,7 @@ test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 �
   await page.route('**/api/v1/push/test', (r) => r.fulfill({ json: { sent: 1 } }));
   await openHome(page, await seed());
   await page.goto('/my');
-  await expect(page.getByRole('switch', { name: DEVICE_SWITCH })).toBeChecked();
+  await expect(main(page).getByRole('switch', { name: DEVICE_SWITCH })).toBeChecked();
   await main(page).getByRole('button', { name: /^복약 알림/ }).click();
   await expect(page.getByRole('heading', { name: '이 기기 알림' })).toBeVisible();
   await expect(main(page).getByRole('switch', { name: '알림 내용 미리보기' })).not.toBeChecked();
@@ -656,7 +656,7 @@ test('MY: 꺼진 기기는 무엇을 허용할지 알려 주고, 차단된 기�
   await pushState(page, 'default');
   await openHome(page, await seed());
   await page.goto('/my');
-  const device = page.getByRole('switch', { name: DEVICE_SWITCH });
+  const device = main(page).getByRole('switch', { name: DEVICE_SWITCH });
   await expect(device).toBeEnabled();
   await expect(device).not.toBeChecked();
   await expect(main(page)).toContainText('다음 창에서 "허용"을 눌러 주세요.');
@@ -671,4 +671,67 @@ test('MY: 꺼진 기기는 무엇을 허용할지 알려 주고, 차단된 기�
   await page.goto('/my/alarms');
   await expect(main(page)).toContainText('알림이 차단돼 있어요');
   await expect(main(page)).not.toContainText('를 켜면 미리보기와 테스트를 할 수 있어요.');
+});
+
+const openBell = async (page) => {
+  await page.getByRole('button', { name: /^알림( [0-9]+개)?$/ }).click();
+  return page.getByRole('dialog', { name: '알림' });
+};
+
+test('알림함에는 복약 체크 버튼이 없다', async ({ page }) => {
+  await openHome(page, await seed());
+  const bell = await openBell(page);
+  await expect(bell.getByRole('region', { name: '가온 알림' }).getByRole('button', { name: /^아침 약/ })).toBeVisible();
+  await expect(bell.getByRole('button', { name: /(먹였어요|발랐어요|챙겼어요|사용했어요)$/ })).toHaveCount(0);
+});
+
+test('알림함: 다른 아이를 보고 있어도 알림을 누르면 그 아이의 홈으로 간다', async ({ page }) => {
+  await openHome(page, await seed());
+  await switchChild(page, '나래');
+  await page.getByRole('banner').first().getByRole('button', { name: 'MY', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'MY', level: 1 })).toBeVisible();
+  await openFromBell(page, '가온', '아침');
+  await expect(page.getByRole('button', { name: '아이 바꾸기, 지금은 가온' })).toBeVisible();
+  await expect(slotTab(page, '아침')).toBeVisible();
+});
+
+test('알림함: 휴대폰 알림은 스위치 하나이고, 차단된 기기는 푸는 방법을 보여 준다', async ({ page }) => {
+  await pushState(page, 'granted', true);
+  const s = await seed();
+  await openHome(page, s);
+  const bell = await openBell(page);
+  const device = bell.getByRole('switch', { name: DEVICE_SWITCH });
+  await expect(device).toBeChecked();
+  await expect(bell.getByRole('switch')).toHaveCount(1);
+  await expect(bell.getByRole('button', { name: '테스트 알림 보내기' })).toHaveCount(0);
+  await pushState(page, 'default');
+  await page.goto('/home');
+  await openBell(page);
+  await expect(device).toBeEnabled();
+  await expect(bell).toContainText('다음 창에서 "허용"을 눌러 주세요.');
+  await pushState(page, 'denied');
+  await page.goto('/home');
+  await openBell(page);
+  await expect(device).toBeDisabled();
+  await expect(bell).toContainText('이 화면을 새로 고쳐 주세요.');
+  await expect(bell.getByText('알림이 차단돼 있어요')).toHaveCount(1);
+});
+
+test('알림함: 알림함에서 알림을 끄면 MY의 스위치도 함께 꺼진다', async ({ page }) => {
+  await page.addInitScript(() => {
+    let on = true;
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+    const subscription = { endpoint: 'https://push.test/1', toJSON: () => ({}), unsubscribe: async () => { on = false; return true; } };
+    ServiceWorkerContainer.prototype.getRegistration = async () => ({ pushManager: { getSubscription: async () => (on ? subscription : null) } });
+  });
+  await page.route('**/api/v1/push/**', (r) => r.fulfill({ json: {} }));
+  await openHome(page, await seed());
+  await page.goto('/my');
+  const device = main(page).getByRole('switch', { name: DEVICE_SWITCH });
+  await expect(device).toBeChecked();
+  const bell = await openBell(page);
+  await bell.getByRole('switch', { name: DEVICE_SWITCH }).click();
+  await expect(bell.getByRole('status')).toHaveText('이 기기의 알림을 껐어요.');
+  await expect(bell.getByRole('switch', { name: DEVICE_SWITCH })).not.toBeChecked();
+  await expect(device).not.toBeChecked();
 });
