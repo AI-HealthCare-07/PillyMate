@@ -24,10 +24,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 567건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 580건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
+- [종료된 복약 돌보미 공유 기록이 DB에 남음](troubleshooting/infrastructure/2026-12-27_%EC%A2%85%EB%A3%8C%EB%90%9C_%EB%B3%B5%EC%95%BD_%EB%8F%8C%EB%B3%B4%EB%AF%B8_%EA%B3%B5%EC%9C%A0_%EA%B8%B0%EB%A1%9D_%EC%9E%90%EB%8F%99_%EC%A0%95%EB%A6%AC_PR153_soooni1229-art.md)
 - [Refresh 토큰이 사실상 만료되지 않음](troubleshooting/infrastructure/2026-11-20_Refresh_%ED%86%A0%ED%81%B0%EC%9D%B4_%EC%82%AC%EC%8B%A4%EC%83%81_%EB%A7%8C%EB%A3%8C%EB%90%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR1_thgPwls98.md)
 - [AI 워커 컨테이너가 재시작을 반복함](troubleshooting/infrastructure/2026-11-20_AI_%EC%9B%8C%EC%BB%A4_%EC%BB%A8%ED%85%8C%EC%9D%B4%EB%84%88%EA%B0%80_%EC%9E%AC%EC%8B%9C%EC%9E%91%EC%9D%84_%EB%B0%98%EB%B3%B5%ED%95%A8_PR1_thgPwls98.md)
 - [로컬에서 pytest가 DB에 접속하지 못함](troubleshooting/infrastructure/2026-11-20_%EB%A1%9C%EC%BB%AC%EC%97%90%EC%84%9C_pytest%EA%B0%80_DB%EC%97%90_%EC%A0%91%EC%86%8D%ED%95%98%EC%A7%80_%EB%AA%BB%ED%95%A8_PR1_thgPwls98.md)

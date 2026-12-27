@@ -6,8 +6,11 @@ from tortoise.contrib.test import TestCase
 
 from app.core import config
 from app.main import app
+from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
+from app.models.temporary_shares import TemporaryShare
+from app.services.temporary_shares import cleanup_ended_shares
 from app.tests.auth_apis.helpers import BASE_URL
 from app.tests.child_apis.test_child_api import login
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
@@ -266,8 +269,6 @@ class TestTemporaryShareAPI(TestCase):
         assert response.status_code == 409
 
     async def test_expired_link(self):
-        from app.models.temporary_shares import TemporaryShare
-
         headers, path, payload, _, _, _ = await prepare()
         link = await create_link(headers, path, payload)
 
@@ -287,6 +288,78 @@ class TestTemporaryShareAPI(TestCase):
                 params={"share_id": link["share_id"]},
             )
             assert response.status_code == 410
+
+    async def test_cleanup_ended_links_keeps_active_and_dose_record(self):
+        headers, path, payload, _, medication, today = await prepare()
+        expired = await create_link(headers, path, payload)
+        past_day = await create_link(headers, path, payload)
+        revoked = await create_link(headers, path, payload)
+        active = await create_link(headers, path, payload)
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+            assert (await authenticate(client, expired)).status_code == 200
+            response = await client.put(
+                f"{PUBLIC}/doses",
+                json={
+                    "share_id": expired["share_id"],
+                    "medication_id": medication.id,
+                    "slot": "아침",
+                    "is_taken": True,
+                },
+            )
+            assert response.status_code == 200, response.text
+            before = await MedicationDoseLog.get(medication_id=medication.id, dose_date=today, slot="아침")
+            current = datetime.now(tz=config.TIMEZONE)
+            await TemporaryShare.filter(id=expired["share_id"]).update(expires_at=current - timedelta(seconds=1))
+            # 이전 데이터에서 expires_at이 실제 자정보다 늦은 경우도 정리한다.
+            await TemporaryShare.filter(id=past_day["share_id"]).update(
+                share_date=today - timedelta(days=1), expires_at=current + timedelta(hours=1)
+            )
+            await TemporaryShare.filter(id=revoked["share_id"]).update(revoked_at=current)
+
+            listed = await send("GET", path, headers=headers)
+            assert listed.status_code == 200
+            assert [row["share_id"] for row in listed.json()] == [active["share_id"]]
+            assert await cleanup_ended_shares() == 3
+            assert await cleanup_ended_shares() == 0
+            assert await TemporaryShare.exists(id=active["share_id"])
+            for link in (expired, past_day, revoked):
+                assert not await TemporaryShare.exists(id=link["share_id"])
+
+            after = await MedicationDoseLog.get(id=before.id)
+            assert after.is_taken is True
+            assert after.checked_at == before.checked_at
+            assert after.checked_by_label == "할머니"
+            assert after.checked_by_share_id is None
+
+            detail = await client.get(f"{PUBLIC}/detail", params={"share_id": expired["share_id"]})
+            assert detail.status_code == 404
+
+    async def test_revoke_deletes_link_but_keeps_taken_record(self):
+        headers, path, payload, _, medication, today = await prepare()
+        link = await create_link(headers, path, payload)
+        share_id = link["share_id"]
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=BASE_URL) as client:
+            assert (await authenticate(client, link)).status_code == 200
+            body = {"share_id": share_id, "medication_id": medication.id, "slot": "아침", "is_taken": True}
+            assert (await client.put(f"{PUBLIC}/doses", json=body)).status_code == 200
+            before = await MedicationDoseLog.get(medication_id=medication.id, dose_date=today, slot="아침")
+
+            other = await login("temporary-other@example.com")
+            assert (await send("DELETE", f"{path}/{share_id}", headers=other)).status_code == 404
+            assert await TemporaryShare.exists(id=share_id)
+
+            assert (await send("DELETE", f"{path}/{share_id}", headers=headers)).status_code == 204
+            assert not await TemporaryShare.exists(id=share_id)
+            assert (await send("DELETE", f"{path}/{share_id}", headers=headers)).status_code == 404
+
+            after = await MedicationDoseLog.get(id=before.id)
+            assert after.is_taken is True
+            assert after.checked_at == before.checked_at
+            assert after.checked_by_label == "할머니"
+            assert after.checked_by_share_id is None
+            assert (await client.put(f"{PUBLIC}/doses", json={**body, "is_taken": False})).status_code == 404
 
     async def test_unshared_dose(self):
         headers, path, payload, _, medication, _ = await prepare()
@@ -341,8 +414,6 @@ class TestTemporaryShareAPI(TestCase):
                 assert response.json()["label"] == link["label"]
 
     async def test_repeated_dose_check_no_duplicates(self):
-        from app.models.medication_dose_logs import MedicationDoseLog
-
         headers, path, payload, prescription, medication, today = await prepare()
         link = await create_link(headers, path, payload)
 
@@ -440,7 +511,7 @@ class TestTemporaryShareAPI(TestCase):
             assert response.status_code == 204
 
             response = await client.post(f"{PUBLIC}/resume", json=body)
-            assert response.status_code == 410
+            assert response.status_code == 404
 
     async def test_revoked_link_blocks_detail_and_dose(self):
         headers, path, payload, _, medication, _ = await prepare()
@@ -464,7 +535,7 @@ class TestTemporaryShareAPI(TestCase):
                 f"{PUBLIC}/detail",
                 params={"share_id": link["share_id"]},
             )
-            assert response.status_code == 410, response.text
+            assert response.status_code == 404, response.text
 
             response = await client.put(
                 f"{PUBLIC}/doses",
@@ -475,4 +546,4 @@ class TestTemporaryShareAPI(TestCase):
                     "is_taken": True,
                 },
             )
-            assert response.status_code == 410, response.text
+            assert response.status_code == 404, response.text
