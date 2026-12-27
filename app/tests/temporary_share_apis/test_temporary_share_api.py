@@ -16,6 +16,9 @@ from app.tests.child_apis.test_child_api import login
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
 
 PUBLIC = "/api/v1/shared/temporary-shares"
+INVALID_LINK_MESSAGE = (
+    "유효하지 않은 공유 링크예요. 만료되었거나 해제된 링크일 수 있어요. 보호자에게 새 링크를 요청해 주세요."
+)
 
 
 async def prepare():
@@ -334,6 +337,7 @@ class TestTemporaryShareAPI(TestCase):
 
             detail = await client.get(f"{PUBLIC}/detail", params={"share_id": expired["share_id"]})
             assert detail.status_code == 404
+            assert detail.json()["detail"] == INVALID_LINK_MESSAGE
 
     async def test_revoke_deletes_link_but_keeps_taken_record(self):
         headers, path, payload, _, medication, today = await prepare()
@@ -512,6 +516,11 @@ class TestTemporaryShareAPI(TestCase):
 
             response = await client.post(f"{PUBLIC}/resume", json=body)
             assert response.status_code == 404
+            assert response.json()["detail"] == INVALID_LINK_MESSAGE
+
+            response = await authenticate(client, link)
+            assert response.status_code == 404
+            assert response.json()["detail"] == INVALID_LINK_MESSAGE
 
     async def test_revoked_link_blocks_detail_and_dose(self):
         headers, path, payload, _, medication, _ = await prepare()
@@ -536,6 +545,7 @@ class TestTemporaryShareAPI(TestCase):
                 params={"share_id": link["share_id"]},
             )
             assert response.status_code == 404, response.text
+            assert response.json()["detail"] == INVALID_LINK_MESSAGE
 
             response = await client.put(
                 f"{PUBLIC}/doses",
@@ -547,3 +557,4 @@ class TestTemporaryShareAPI(TestCase):
                 },
             )
             assert response.status_code == 404, response.text
+            assert response.json()["detail"] == INVALID_LINK_MESSAGE

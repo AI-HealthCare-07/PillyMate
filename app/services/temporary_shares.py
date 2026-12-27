@@ -244,12 +244,15 @@ async def temporary_share_cleanup_lifespan(_app: object) -> AsyncIterator[None]:
 
 
 MAX_PIN_ATTEMPTS = 5
+INVALID_SHARE_MESSAGE = (
+    "유효하지 않은 공유 링크예요. 만료되었거나 해제된 링크일 수 있어요. 보호자에게 새 링크를 요청해 주세요."
+)
 NOT_MY_CHECK_MESSAGE = "다른 분이 먹였다고 남긴 기록은 취소할 수 없어요."
 
 
 def validate_active_share(share):
     if share is None:
-        raise HTTPException(404, "유효하지 않은 공유 링크예요.")
+        raise HTTPException(404, INVALID_SHARE_MESSAGE)
 
     if share.revoked_at is not None or effective_expiry(share) <= now():
         raise HTTPException(410, "만료되거나 해제된 공유 링크예요.")
@@ -385,7 +388,7 @@ async def update_shared_dose(data):
         if not share.session_token_hash or not hmac.compare_digest(
             share.session_token_hash, hash_token(data.session_token)
         ):
-            raise HTTPException(404, "유효하지 않은 공유 링크예요.")
+            raise HTTPException(404, INVALID_SHARE_MESSAGE)
 
         if share.share_date != now().date():
             raise HTTPException(410, "오늘의 복약 공유 링크를 다시 받아 주세요.")
@@ -461,7 +464,7 @@ async def get_shared_detail(session_token: str, share_id: int):
     share = await TemporaryShare.filter(id=share_id).first()
     validate_active_share(share)
     if not share.session_token_hash or not hmac.compare_digest(share.session_token_hash, hash_token(session_token)):
-        raise HTTPException(404, "유효하지 않은 공유 링크예요.")
+        raise HTTPException(404, INVALID_SHARE_MESSAGE)
 
     validate_active_share(share)
 
