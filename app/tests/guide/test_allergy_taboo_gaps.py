@@ -253,3 +253,19 @@ def test_plain_note_reaches_the_guide_card(permit_texts):
     med = _med(doc.item_name, "TABLET", item_seq=seq)
     assert "아이의 천식" in " ".join(_card(med, notes="천식이 있어요")["cautions"])
     assert "아이의 천식" not in " ".join(_card(med, notes="천식은 없어요")["cautions"])
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [
+        ("간 질환 의심", ["간 질환"]),
+        ("심장 수술 병력이 있어요", ["심장 수술 병력"]),
+        ("심장잡음이 있대요", ["심장잡음"]),
+        ("천식이 있어요", ["천식"]),
+        ("천식은 없어요", []),
+        ("동생이 천식이에요", []),
+    ],
+)
+def test_underlying_condition_input_examples(note, expected):
+    """처방 등록 기저질환 입력 예시가 기존 메모 인식 규칙과 맞는지 확인한다 (117)."""
+    assert acl.diseases({"symptom_notes": note}) == expected

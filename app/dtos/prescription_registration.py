@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, field_serializer
+from pydantic import BaseModel, Field, field_serializer
 
 from app.core import config
 from app.dtos.diagnosis_codes import DiagnosisCodeResponse
@@ -100,6 +100,7 @@ class PrescriptionRegistrationResponse(BaseModel):
     image_url: str | None
     has_guide: bool
     created_at: datetime
+    duplicate_candidate_ids: list[int] = Field(default_factory=list)
     ocr_confidence: OcrConfidenceJudgement
     medications: list[RegisteredMedication]
 

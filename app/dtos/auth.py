@@ -12,6 +12,13 @@ def _lower(value: str) -> str:
     return value.strip().lower()
 
 
+def _ascii_lower(value: str) -> str:
+    # DB(utf8mb4_0900_ai_ci)는 ó와 o를 같은 글자로 봐서, 다른 주소가 같은 계정으로 잡히지 않게 영문·숫자·기호만 받는다
+    if not value.isascii():
+        raise ValueError("이메일은 영문으로 입력해 주세요.")
+    return _lower(value)
+
+
 def _phone(value: str) -> str:
     normalized = normalize_phone_number(value)
     if normalized is None:
@@ -26,7 +33,7 @@ def _kst(value: datetime) -> str:
 
 
 class SignupCodeRequest(BaseModel):
-    email: Annotated[EmailStr, AfterValidator(_lower)]
+    email: Annotated[EmailStr, AfterValidator(_ascii_lower)]
 
 
 class SignupCodeSentResponse(BaseModel):
@@ -39,7 +46,7 @@ class SignupCodeSentResponse(BaseModel):
 
 
 class SignupCodeVerifyRequest(BaseModel):
-    email: Annotated[EmailStr, AfterValidator(_lower)]
+    email: Annotated[EmailStr, AfterValidator(_ascii_lower)]
     code: Annotated[str, Field(pattern=r"^\d{6}$")]
 
 
@@ -60,7 +67,7 @@ class SignupAgreements(BaseModel):
 
 
 class SignUpRequest(BaseModel):
-    email: Annotated[EmailStr, AfterValidator(_lower)]
+    email: Annotated[EmailStr, AfterValidator(_ascii_lower)]
     # 길이(8~64자)는 명세 문구로 응답하기 위해 서비스에서 확인한다.
     password: str
     name: Annotated[str, Field(min_length=1, max_length=50)]

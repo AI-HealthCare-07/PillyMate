@@ -34,7 +34,7 @@ def registration(monkeypatch: pytest.MonkeyPatch) -> Iterator[AsyncMock]:
     )
     result = ocr_result(0.95)
     med = Medication(id=3, **medication_fields_from_ocr(result["medications"][0]))
-    register = AsyncMock(return_value=(prescription, [med], judge_ocr_confidence(result)))
+    register = AsyncMock(return_value=(prescription, [med], judge_ocr_confidence(result), []))
     monkeypatch.setattr(router, "get_my_child_or_404", AsyncMock(return_value=child))
     monkeypatch.setattr(router, "ensure_can_register_prescription", AsyncMock())
     monkeypatch.setattr(router, "register_prescription", register)
@@ -46,7 +46,7 @@ async def test_registration_warms_sources_once(registration: AsyncMock) -> None:
     with patch.object(router, "warm_guide_sources") as warm:
         response = await upload({}, 1)
     assert response.status_code == status.HTTP_201_CREATED
-    prescription, meds, _ = registration.return_value
+    prescription, meds, _, _ = registration.return_value
     warm.assert_called_once_with(registration.call_args.kwargs["child"], prescription, meds)
 
 
