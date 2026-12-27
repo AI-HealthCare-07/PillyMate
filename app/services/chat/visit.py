@@ -79,7 +79,7 @@ _UNDER = re.compile(
 # "약을 2개월 먹였는데", "2개월 처방 받았는데", "기침이 2개월 됐는데"는 기간이다. 등록된 아이가 3개월 이상일 때만 본다
 _PERIOD_BEFORE = re.compile(
     r"(?:약|시럽|처방|복용|투약|치료|입원|기침|콧물|코막힘|가래|설사|변비|비염|천식|아토피|습진|감기|중이염|증상|발진)"
-    r"(?:을|를|이|가|은|는|도)?\s*(?:(?:벌써|거의|약|한|총)\s*)?$"
+    r"(?:을|를|이|가|은|는|도)?(?:\s+(?:벌써|거의|약|한|총))?\s*$"
 )
 _PERIOD_AFTER = re.compile(r"^\s*(?:정도|쯤|가까이)?\s*(?:처방|먹|복용|투약|치료|입원|다녔|다니|썼|쓰고|발랐|바르)")
 _ONES = {"한": 1, "두": 2, "세": 3, "석": 3, "네": 4, "넉": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9}
@@ -97,7 +97,7 @@ _OLD_BABY = re.compile(
 _ILL_BEFORE = re.compile(
     r"(?:독감|인플루엔자|코로나|수족구|구내염|장염|폐렴|폐구균|기관지염|후두염|인후염|편도염|편도선염|부비동염|축농증|요로감염|방광염|결막염|수두|볼거리|"
     r"홍역|성홍열|백일해|돌발진|파라|아데노|노로|로타|메타뉴모|두드러기|알레르기|몸살|목감기|코감기|열감기|열|구토|복통|"
-    r"항생제|해열제|연고|수술|퇴원|어린이집|유치원|학교|학원)(?:에|을|를|이|가|은|는|도)?\s*(?:(?:벌써|거의|한|총|이제)\s*)?$"
+    r"항생제|해열제|연고|수술|퇴원|어린이집|유치원|학교|학원)(?:에|을|를|이|가|은|는|도)?(?:\s+(?:벌써|거의|한|총|이제))?\s*$"
 )
 _HAS_BABY = re.compile(
     rf"(?:{_BABY_WORD})(?:이|가|도)?\s*있(?:는|고|어|지만)"
@@ -202,6 +202,21 @@ def _about_older(text: str, at: int) -> bool:
     return bool(_FEVER_WORD.search(clause)) and not re.search(r"열|체온|지금|오늘|이제", rest + text[at : at + 2])
 
 
+# "5살 형이 열이 38도", "첫째가 38도"처럼 큰아이 말 바로 뒤에 온도가 이어진 것
+_OLDER_FEVER = re.compile(
+    rf"(?:{_OLDER.pattern})(?:\s*(?:아이|애|형|누나|오빠|언니))?(?:이|가|은|는)?\s*(?:(?:지금|오늘|갑자기)\s*)?(?:(?:열|체온)(?:이|은|도)?\s*)?$"
+)
+
+
+def _is_older_fever(text: str, at: list[int]) -> bool:
+    """ "두 달 된 동생이 있는데 5살 형이 열이 38도"처럼 큰아이 열이 분명한지.
+    "첫째한테 옮아서 38도", "형이 독감이에요. 38도"는 아기 열일 수 있어 안내한다 (#329 리뷰).
+    "첫째도 38도"는 아기도 열이 난다는 말일 수 있어 빼지 않는다."""
+    return bool(
+        _HAS_BABY.search(text) and all(_OLDER_FEVER.search(text[:i]) for i in at) and not _BABY.search(text[at[-1] :])
+    )
+
+
 def is_young_infant_fever(text: str, months: int | None = None) -> bool:
     """생후 3개월 미만 아기의 38도 이상 열인지. 질문에 나이가 없으면 등록된 아이의 오늘 나이(months)로 본다."""
     at = _fever_at(text)
@@ -209,7 +224,7 @@ def is_young_infant_fever(text: str, months: int | None = None) -> bool:
         return False
     said = _said_days(text, months)
     if said is not None:
-        if _HAS_BABY.search(text) and all(_about_older(text, i) for i in at):
+        if _is_older_fever(text, at):
             return False
         return said < YOUNG_INFANT_MONTHS * _DAYS["개월"]
     return months is not None and months < YOUNG_INFANT_MONTHS and any(not _about_older(text, i) for i in at)
