@@ -47,15 +47,12 @@ export class PrescriptionRegistrationError extends Error {
   }
 }
 
-export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, disease, symptoms = [], note, signal }) {
+/** 사진만 올려요. 병명·증상·기저질환은 확인 화면에서 적어 확정할 때 보내요. */
+export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, signal }) {
   const form = new FormData();
   form.append('child_id', String(childId));
   form.append('source_type', sourceType);
   form.append('image', file);
-  if (disease) form.append('diagnosis_user_input', disease);
-  // 증상 버튼 값은 같은 이름(symptoms)으로 여러 번 보내요 (명세 5번)
-  for (const s of symptoms ?? []) form.append('symptoms', s);
-  if (note) form.append('symptom_notes', note);
 
   const token = sessionStorage.getItem('access_token');
   let response;
