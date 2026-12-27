@@ -346,7 +346,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
                 </div>
                 <div className="flex flex-wrap gap-2 px-4 pb-4 pt-3">
                   {desktop ? (
-                    <button type="button" className={fileButton} onClick={() => fileInput.current?.click()}>
+                    <button type="button" className={fileButton} onClick={() => openPick(fileInput.current, { accept: ACCEPT_ATTRIBUTE })}>
                       <Upload size={18} aria-hidden />파일 업로드
                     </button>
                   ) : (

@@ -24,6 +24,13 @@ test.describe('갤럭시', () => {
     expect(await acceptOf(page, '앨범')).toBe('image/jpeg,image/png');
     await expect(main(page).getByRole('button', { name: '앨범/파일' })).toHaveCount(0);
   });
+
+  test('PDF를 누른 뒤 태블릿을 가로로 돌려도 파일 업로드는 사진과 PDF를 함께 연다', async ({ page }) => {
+    await openUpload(page);
+    expect(await acceptOf(page, 'PDF')).toBe('application/pdf');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect(await acceptOf(page, '파일 업로드')).toBe('image/jpeg,image/png,application/pdf');
+  });
 });
 
 test.describe('아이폰', () => {
