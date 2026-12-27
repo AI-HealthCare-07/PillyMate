@@ -42,7 +42,7 @@ def _card(cautions=(), how=(), side_effects=(), mid=1):
         ("기저질환: 신장 질환 없음", []),
         ("기저질환: 신장 이식 후", ["신장 이식 병력"]),
         ("기저질환: 심장잡음 없음", []),
-        ("기저질환: 심장잡음", []),
+        ("기저질환: 심장잡음", ["심장잡음"]),
         ("기저질환: 심장질환 병력", ["심장 질환"]),
         ("기저질환: 가족의 질환 병력", []),
         ("기저질환: 가족력 간 질환", []),
@@ -66,12 +66,74 @@ _KIDNEY_ITEM = {"text": "중증의 신장애 환자에는 신중히 투여할 �
 _LIVER_ITEM = {"text": "중증의 간장애 환자에는 투여하지 말 것", "kind": "금기", "source": "허가 원문 9"}
 
 
+# 화면의 특이사항 칸에 머리말 없이 적은 글도 질환으로 읽는다 (남은 문제 117)
+@pytest.mark.parametrize(
+    ("memo", "want"),
+    [
+        ("천식이 있어요", ["천식"]),
+        ("심장 수술 받았어요", ["심장 수술 병력"]),
+        ("심장잡음 있대요", ["심장잡음"]),
+        ("천식이 있고 열은 없어요", ["천식"]),
+        ("천식인데 기침은 없어요", ["천식"]),
+        ("천식이 아닌지 걱정돼요", ["천식"]),
+        ("기저질환: 천식, 심장잡음 없음. 신부전 있어요", ["천식", "신장 질환"]),
+        ("천식은 없어요", []),
+        ("천식 검사했는데 아니래요", []),
+        ("천식 진단은 안 받았어요", []),
+        ("아빠가 천식이 있어요", []),
+        # 다른 가족 이야기와 '앓은 적 없어요' (#306 리뷰)
+        ("동생이 천식이에요", []),
+        ("형이 천식이에요", []),
+        ("큰형이 천식이 있어요", []),
+        ("사촌이 천식이에요", []),
+        ("형은 천식이고 저희 아이는 감기예요", []),
+        ("기저질환: 동생 천식", []),
+        ("친구가 천식이래요", []),
+        ("어린이집 친구들이 천식이에요", []),
+        ("친구는 천식인데 얘는 괜찮아요", []),
+        ("천식을 앓은 적 없어요", []),
+        ("천식이 있었던 적 없어요", []),
+        ("천식을 앓지 않았어요", []),
+        ("천식이나 경련을 앓은 적 없어요", []),
+        ("기저질환: 천식 앓은 적 없음", []),
+        # 이 아이의 질환은 그대로 읽는다
+        ("천식을 앓은 적 있어요", ["천식"]),
+        ("천식으로 입원한 적 없어요", ["천식"]),
+        ("동생은 건강하고 아이는 천식이 있어요", ["천식"]),
+        ("누나는 괜찮은데 얘는 천식이 있어요", ["천식"]),
+        ("형제 중 우리 아이만 천식이 있어요", ["천식"]),
+        ("동생이 태어난 뒤 천식이 심해졌어요", ["천식"]),
+        ("친구 집에 다녀온 뒤 천식이 심해졌어요", ["천식"]),
+        ("친구는 괜찮은데 우리 아이는 천식이 있어요", ["천식"]),
+        ("친구는 천식이고 얘도 천식이 있어요", ["천식"]),
+        ("동생이 감기예요. 천식이 있어요", ["천식"]),
+        ("형광등을 보면 경련해요", ["경련"]),
+        ("신장 120cm 체중 20kg", []),
+        ("위경련이 있었어요", []),
+        ("간식을 안 먹어요", []),
+        ("어제부터 39도 열이 나요", []),
+        (None, []),
+    ],
+)
+def test_disease_words_are_read_from_plain_notes(memo, want):
+    assert acl.diseases({"symptom_notes": memo}) == want
+
+
 def _followup(memo, items, monkeypatch, cautions=()):
     monkeypatch.setattr(acl, "label_items", lambda m: items)
     guide = {"medications": [_card(cautions, mid=41)]}
     return acl.apply_label_followups(guide, {41}, [], [{"medication_id": 41}], {"symptom_notes": memo})["medications"][
         0
     ]
+
+
+def test_heart_surgery_is_checked_without_calling_it_heart_disease(monkeypatch):
+    item = {"text": "심장 질환 환자에는 신중히 투여할 것", "kind": "주의", "source": "허가 원문 9"}
+    card = _followup("심장 수술 받았어요", [item], monkeypatch)
+    assert (
+        "아이의 심장 수술 병력이 이 경우에 해당하는지 먹이기 전에 의사나 약사에게 확인해 주세요." in card["cautions"][0]
+    )
+    assert card["pharmacist_check"]["needed"] is True
 
 
 def test_kidney_transplant_history_is_checked_without_calling_it_kidney_disease(monkeypatch):
@@ -225,12 +287,49 @@ def test_taboo_condition_grammar_keeps_original_condition(src, want):
             "MAO억제제(항우울제, 정신병치료제 등)를 투여 중인 환자",
             "(항우울제, 정신병치료제 등)",
         ),
+        ("베타락탐계(페니실린계, 세펨계) 약물에 과민반응이 있는 환자", "(페니실린계, 세펨계)"),
+        ("전해질 불균형(예시: 저칼륨혈증)이 있는 환자", "(예시: 저칼륨혈증)"),
     ],
 )
 def test_taboo_example_parentheses_are_preserved_in_card(item, example):
     result = tn.plan([], f"투여 금기: 1) {item}", 72, [], "정제", True)
     assert result["items"][0]["class"] == "unknown"
     assert example in result["sentence"]
+
+
+@pytest.mark.parametrize(
+    ("item", "condition"),
+    [
+        (
+            "과당불내성 환자(감미제로 소르비톨, 과당을 함유하고 있음.)(소르비톨, 과당 함유제제에 한함.)",
+            "과당불내성이 있는 경우",
+        ),
+        (
+            "고도의 신장해, 고도의 고칼륨혈증이 있는 환자 (신장해, 고칼륨혈증이 악화될 가능성이 있음.)",
+            "고도의 신장해, 고도의 고칼륨혈증이 있는 경우",
+        ),
+    ],
+)
+def test_taboo_limiting_or_reason_parentheses_are_not_examples(item, condition):
+    result = tn.plan([], f"투여 금기: 1) {item}", 72, [], "시럽", True)
+    assert result["items"][0]["class"] == "unknown"
+    assert result["add"] == [condition]
+    assert result["sentence"] == tn.render([condition], True)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "소르비톨, 과당 함유제제에 한함.",
+        "A, B에 한한다",
+        "A, B 제외",
+        "신장해, 고칼륨혈증이 악화될 가능성이 있음.",
+        "예: A, B에 한함",
+        "예: A, B 참고",
+    ],
+)
+def test_taboo_example_predicate_rejects_non_examples(text):
+    assert not tn._is_examples(text)
 
 
 def test_taboo_sentence_for_domperidone_like_item_reads_naturally():

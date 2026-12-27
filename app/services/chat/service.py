@@ -103,6 +103,14 @@ async def home_medication_context(child: Child, rows: list[HomeMedication]) -> d
     }
 
 
+def _checked_codes(p: Prescription) -> list[str]:
+    """보호자가 확인 화면에서 맞다고 확인한 질병분류기호 (가이드와 같은 규칙, prescriptions.codes_for_guide).
+
+    확인하지 않았으면 빈 목록이고, 보호자가 적은 병명(diagnosis_user_input)으로만 원문을 찾는다."""
+    raw = p.diagnosis_extracted if p.diagnosis_codes_checked else None
+    return [c.strip() for c in (raw or "").split(",") if c.strip()]
+
+
 class ChatService:
     def __init__(self) -> None:
         self.repo = PrescriptionRepository()
@@ -135,10 +143,7 @@ class ChatService:
     ) -> list[Passage]:
         """RAG에 쓸 지금 처방 관련 공공 원문 문단 (질병분류기호·진단명·약). 파일 읽기는 스레드에서."""
         await current.fetch_related("medications")
-        # 보호자가 확인 화면에서 맞다고 확인한 기호만 쓴다 (가이드와 같은 규칙, prescriptions.codes_for_guide).
-        # 확인하지 않았으면 보호자가 적은 병명(diagnosis_user_input)으로만 원문을 찾는다
-        raw = current.diagnosis_extracted if current.diagnosis_codes_checked else None
-        codes = [c.strip() for c in (raw or "").split(",") if c.strip()]
+        codes = _checked_codes(current)
         on = current.prescription_date or dt.date.today()
         age_months = age_months_on(current.child.birth_date, on) if current.child.birth_date else None
         meds = [
@@ -180,6 +185,7 @@ class ChatService:
             # 오늘 날짜 질문과, 며칠째인지·처방받은 기간이 끝났는지 볼 때 쓴다. 시작일은 알림·달력과 같은 기준(처방일, 없으면 올린 날)
             "course_start": course_start(p).isoformat(),
             "today": dt.datetime.now(config.TIMEZONE).date().isoformat(),
+            "diagnosis_codes": _checked_codes(p),
         }
         # 가이드를 만든 뒤 아이 정보(체중·알레르기·생년월일)를 고쳤을 수 있어서, 챗봇은 지금 DB 값을 쓴다.
         # 나이는 가이드와 같은 처방일 기준 (처방일이 없으면 오늘)

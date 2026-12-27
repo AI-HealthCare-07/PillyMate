@@ -16,6 +16,8 @@ stop_slot   (제안 38) 식약처 원문 경로 약의 허가 '중단 조건'에
 period_stop_slot 식약처 원문 경로 약의 허가 원문(중단 조건·일반 주의)에 'N주 정도 복용해도 개선이 없으면 중지하고 상의'가 있고
             처방 일수가 그 기간 이상(또는 모름)이며 주의 칸에 같은 기간의 '나아지지 않으면' 문장이 없으면, 기간·상의 상대는 원문대로
             코드 문장 1개를 넣는다(중대 반응 즉시 중단 stop_slot과 따로). 원문에 중지 행동이 없으면 넣지 않는다.
+required_slot 제품의 허가 원문(미리 받은 원문, 검수 문서는 제품별 주의)에 있을 때만 넣는 필수 문장 두 가지. LLM에 맡기면 자주 빠졌다.
+            ① '황달 … 투여를 중지' → JAUNDICE_STOP  ② 바르는 스테로이드의 소아 부신 억제·발육장애 → STEROID_GROWTH
 dup_merge   같은 카드 주의 칸에서 한 문장이 다른 문장 안에 통째로 들어 있으면(띄어쓰기·문장부호 무시) 짧은 쪽을 뺀다.
 caution_order 주의 칸 순서: 첫 칸(코드 자리)은 두고, 금기·중단·진료 문장 → 일반 주의 → 부작용 목록 줄 (글자는 그대로).
 plain_terms 어려운 허가 용어를 쉬운 말로 바꾸거나('병용' → '함께 사용') 풀이를 붙인다('과민반응(알레르기 등)'). “ ” 인용 안은
@@ -455,6 +457,88 @@ def period_stop_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int
             c["cautions"] = [*cau[: MAX_CAUTIONS - 1], tn.join_sentences([sent, *cau[MAX_CAUTIONS - 1 :]])]
 
 
+# 필수 문장 (남은 문제 142). 허가 원문에 근거가 있는 제품에만 넣고, 문장 모양은 코드가 만든다. 검수 문서 약은 원문을 저장해 두지
+# 않아 drug_refs.json의 제품별 주의(product_cautions)에 같은 문장을 적어 둔다
+JAUNDICE_STOP = "피부나 눈 흰자가 노래지면(황달) 약을 멈추고 바로 의사에게 알려 주세요."
+STEROID_GROWTH = (
+    "아이가 바르는 스테로이드를 오래 또는 넓게 바르면 성장이 늦어지거나 부신(호르몬을 만드는 기관) 기능이 떨어질 수 있으니, "
+    "처방받은 곳에 정해진 기간만 발라 주세요."
+)
+# '황달이 나타날 수 있으므로 관찰을 충분히 하고 이상이 인정되는 경우에는 투여를 중지'. '투여를 중단한 후 … 소실'(사례 보고)이나
+# 사이에 신장 이야기가 끼어 중지가 신장애에 걸린 문장은 아니다
+_JAUNDICE_PERMIT = re.compile(
+    r"황달(?:(?!신장|신부전)[^.]){0,120}?(?:경우|때|관찰되면)(?:(?!신장|신부전)[^.]){0,30}?"
+    r"(?:투여|투약|복용)[을를]?\s*(?:즉시\s*)?(?:중지|중단)(?!\s*한\s*(?:후|뒤))"
+)
+_ADRENAL_PERMIT = re.compile(r"(?:HPA\s*축?|부신)[^.]{0,40}억제")
+_GROWTH_PERMIT = re.compile(r"발육\s*장애|성장\s*(?:지연|장애|억제|및\s*체중\s*증가\s*지연)")
+_OCCLUSIVE = re.compile(
+    r"밀봉\s*(?:붕대|요법|상태)"
+)  # 피부에 바르는 스테로이드의 원문에만 나온다 (코·흡입 스테로이드는 아님)
+
+
+def _candidate_sections(med: dict[str, Any]) -> list[dict[str, Any]]:
+    """이 약의 미리 받은 허가 원문들. 같은 제품이면 그 제품 하나, 아니면 이름으로 찾은 후보 모두 (이름·코드가 어긋나면 없음)."""
+    from app.services.guide import drug_reference, unreviewed_drug_reference
+    from app.services.guide.permit_ingredient_index import is_same_product_lookup
+
+    pre = unreviewed_drug_reference.default_prefetched().items
+    permit = drug_reference._default_index().permit
+    if permit is None:
+        return []
+    _, cands, how = permit.lookup(med)
+    if how == "code_name_mismatch":
+        return []
+    found = [dict(pre[c.item_seq].doc.sections or {}) for c in cands if c.item_seq in pre]
+    return found[:1] if is_same_product_lookup(med, how) else found
+
+
+def _jaundice_stops(sections: dict[str, Any]) -> bool:
+    return any(_JAUNDICE_PERMIT.search(str(v)) for k, v in sections.items() if not k.startswith("_"))
+
+
+def _steroid_growth(sections: dict[str, Any]) -> bool:
+    text = " ".join(str(v) for k, v in sections.items() if not k.startswith("_"))
+    return all(rx.search(text) for rx in (_OCCLUSIVE, _ADRENAL_PERMIT, _GROWTH_PERMIT))
+
+
+def _says_jaundice_stop(s: str) -> bool:
+    return bool(re.search(r"황달|노래|노랗", s) and STOP_ACTION.search(s) and "생긴 적" not in s)
+
+
+def _says_steroid_growth(s: str) -> bool:
+    return "부신" in s and bool(re.search(r"성장|발육|키\s", s))
+
+
+REQUIRED = (
+    (_jaundice_stops, _says_jaundice_stop, JAUNDICE_STOP),
+    (_steroid_growth, _says_steroid_growth, STEROID_GROWTH),
+)
+
+
+def required_slot(guide: dict[str, Any], refs: dict[int, str], meds: dict[int, dict[str, Any]]) -> None:
+    """허가 원문에 황달 중지·소아 부신/성장 주의가 있는 제품인데 카드에 그 안내가 없으면 정해진 문장을 넣는다.
+
+    어느 제품인지 정하지 못한 약은 후보 제품의 원문이 모두 그렇게 말할 때만 넣는다."""
+    for c in guide.get("medications") or []:
+        mid = c.get("medication_id")
+        try:
+            permits = _candidate_sections(meds.get(mid) or {})
+        except Exception:  # noqa: BLE001 — 원문 색인을 못 읽으면 검수 문서만 본다
+            permits = []
+        ref = refs.get(mid) or ""
+        for in_permit, said, sentence in REQUIRED:
+            if not (any(said(s) for s in _sentences(ref)) or (permits and all(in_permit(p) for p in permits))):
+                continue
+            cau = list(c.get("cautions") or [])
+            if any(said(s) for x in cau for s in _sentences(x)):
+                continue
+            if len(cau) < MAX_CAUTIONS:
+                c["cautions"] = [*cau, sentence]
+            else:  # 마지막 칸의 '허가정보에 적힌 부작용: …' 목록 줄이 끝에 남게 앞에 둔다 (period_stop_slot과 같음)
+                c["cautions"] = [*cau[: MAX_CAUTIONS - 1], tn.join_sentences([sentence, *cau[MAX_CAUTIONS - 1 :]])]
+
+
 def dup_merge(guide: dict[str, Any]) -> None:
     for c in guide.get("medications") or []:
         cau = c.get("cautions") or []
@@ -488,6 +572,7 @@ def apply_final_guards(
     warn_slot(guide, references, meds)
     stop_slot(guide, references, meds)
     period_stop_slot(guide, references, meds)
+    required_slot(guide, references, meds)
     age_slot(guide, references, meds, age_months)
     dup_merge(guide)
     caution_order(guide)

@@ -897,6 +897,722 @@
    },
    "offline": false
   },
+  "inf02": {
+   "status": "ok",
+   "offline": false,
+   "view": {
+    "schema_version": "fe-12",
+    "status": "ok",
+    "title": "급성 세기관지염",
+    "summary": "생후 2개월 아기에게 오늘 약 3가지가 처방됐어요. 증상 기록은 없지만, 이 나이에는 물 대신 모유·분유를 조금씩 자주 먹이는 것이 중요해요.",
+    "schedule": [
+     {
+      "slot": "아침",
+      "items": [
+       [
+        "이테란과립",
+        "0.5포",
+        "5일"
+       ],
+       [
+        "키즈날린패취0.5밀리그램",
+        "처방전 확인",
+        "5일"
+       ],
+       [
+        "씨펜액",
+        "1mL",
+        "5일"
+       ]
+      ]
+     },
+     {
+      "slot": "점심",
+      "items": [
+       [
+        "이테란과립",
+        "0.5포",
+        "5일"
+       ]
+      ]
+     },
+     {
+      "slot": "저녁",
+      "items": [
+       [
+        "이테란과립",
+        "0.5포",
+        "5일"
+       ],
+       [
+        "씨펜액",
+        "1mL",
+        "5일"
+       ]
+      ]
+     }
+    ],
+    "asNeeded": "",
+    "howTo": [
+     {
+      "name": "이테란과립(아세틸시스테인)",
+      "how": "기관지염으로 생긴 가래를 묽게 해 잘 뱉어내도록 돕는 약이에요. 식후 30분에 먹여 주세요. 가루약은 적은 양의 물에 개어서 먹여 주세요.",
+      "note": "다음 경우에는 이 약을 먹이지 마세요: 이 약 또는 이 약의 구성성분에 과민반응(알레르기 등), 위·십이지장궤양. 아이가 해당하는지 모르면 먹이기 전에 약사에게 확인해 주세요. 2세 미만 영아에게는 먹이지 않는 약이라 약사에게 꼭 확인해 주세요. 구토, 설사, 두드러기, 숨쉬기 힘들어하면 복용을 멈추고 의사나 약사와 상의해요. 페닐케톤뇨증이 있으면 먹이지 않아요. 드물게 나타날 수 있는 증상: 구역, 구토, 설사 약사 확인 필요: 생후 2개월 아기에게 먹여도 되는지, 2세 미만 금기 여부를 확인해 주세요.",
+      "dose": "0.5포",
+      "perDay": "3번",
+      "days": "5일",
+      "timing": "아침·점심·저녁 식후 30분",
+      "asNeeded": false,
+      "purpose": "기관지염으로 생긴 가래를 묽게 해 잘 뱉어내도록 돕는 약이에요.",
+      "steps": [
+       "식후 30분에 먹여 주세요.",
+       "가루약은 적은 양의 물에 개어서 먹여 주세요."
+      ],
+      "cautions": [
+       "다음 경우에는 이 약을 먹이지 마세요: 이 약 또는 이 약의 구성성분에 과민반응(알레르기 등), 위·십이지장궤양. 아이가 해당하는지 모르면 먹이기 전에 약사에게 확인해 주세요.",
+       "2세 미만 영아에게는 먹이지 않는 약이라 약사에게 꼭 확인해 주세요.",
+       "구토, 설사, 두드러기, 숨쉬기 힘들어하면 복용을 멈추고 의사나 약사와 상의해요.",
+       "페닐케톤뇨증이 있으면 먹이지 않아요. 드물게 나타날 수 있는 증상: 구역, 구토, 설사"
+      ],
+      "sideEffects": [],
+      "storage": "뚜껑을 꼭 닫아 실온(1~30℃)에서 보관해요.",
+      "pharmacistCheck": "생후 2개월 아기에게 먹여도 되는지, 2세 미만 금기 여부를 확인해 주세요.",
+      "sourceNote": null,
+      "form": "산제",
+      "route": "내복"
+     },
+     {
+      "name": "키즈날린패취0.5밀리그램(툴로부테롤)",
+      "how": "기관지염으로 생긴 숨쉬기 힘듦을 완화하는 패치예요. 하루 한 번 등이나 가슴에 붙여 주세요. 붙인 자리는 매일 다른 곳으로 바꿔 주세요.",
+      "note": "다음 경우에는 이 약을 사용하지 마세요: 카테콜아민제제를 투여받는 경우, 이 약의 주성분이나 첨가제에 과민반응(알레르기 등). 아이가 해당하는지 모르면 사용하기 전에 약사에게 확인해 주세요. 6개월 미만 아기에게는 안전성이 확립되지 않아 약사에게 꼭 확인해 주세요. 호흡곤란, 온몸이 붉어짐, 얼굴 붓기, 두드러기가 생기면 바로 떼고 진료받아요. 손상된 피부에는 붙이지 않아요. 허가정보에 적힌 부작용: 떨림 약사 확인 필요: 6개월 미만 아기에게 붙여도 되는지, 사용법을 함께 확인해 주세요.",
+      "dose": "",
+      "perDay": "1번",
+      "days": "5일",
+      "timing": "아침",
+      "asNeeded": false,
+      "purpose": "기관지염으로 생긴 숨쉬기 힘듦을 완화하는 패치예요.",
+      "steps": [
+       "하루 한 번 등이나 가슴에 붙여 주세요.",
+       "붙인 자리는 매일 다른 곳으로 바꿔 주세요."
+      ],
+      "cautions": [
+       "다음 경우에는 이 약을 사용하지 마세요: 카테콜아민제제를 투여받는 경우, 이 약의 주성분이나 첨가제에 과민반응(알레르기 등). 아이가 해당하는지 모르면 사용하기 전에 약사에게 확인해 주세요.",
+       "6개월 미만 아기에게는 안전성이 확립되지 않아 약사에게 꼭 확인해 주세요.",
+       "호흡곤란, 온몸이 붉어짐, 얼굴 붓기, 두드러기가 생기면 바로 떼고 진료받아요.",
+       "손상된 피부에는 붙이지 않아요. 허가정보에 적힌 부작용: 떨림"
+      ],
+      "sideEffects": [
+       "두근거림"
+      ],
+      "storage": "뚜껑을 꼭 닫아 실온(1~30℃)에서 보관해요.",
+      "pharmacistCheck": "6개월 미만 아기에게 붙여도 되는지, 사용법을 함께 확인해 주세요.",
+      "sourceNote": null,
+      "form": "기타",
+      "route": "외용"
+     },
+     {
+      "name": "씨펜액(레보세티리진염산염)",
+      "how": "알레르기로 생기는 콧물·가려움을 줄여 주는 약이에요. 아침과 저녁에 먹여 주세요.",
+      "note": "1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요. 이 약이나 히드록시진·피페라진 계열 약에 알레르기가 있었으면 먹이지 않아요. 신장 기능이 아주 나쁘거나 혈액투석 중이면 먹이지 않아요. 졸리거나 피곤해할 수 있어요. 뇌전증이나 경련 위험이 있으면 증상이 나빠질 수 있어 주의해요. 약사 확인 필요: 1세 미만 아기에게 먹여도 되는지 약사에게 확인해 주세요.",
+      "dose": "1mL",
+      "perDay": "2번",
+      "days": "5일",
+      "timing": "아침·저녁",
+      "asNeeded": false,
+      "purpose": "알레르기로 생기는 콧물·가려움을 줄여 주는 약이에요.",
+      "steps": [
+       "아침과 저녁에 먹여 주세요."
+      ],
+      "cautions": [
+       "1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요.",
+       "이 약이나 히드록시진·피페라진 계열 약에 알레르기가 있었으면 먹이지 않아요. 신장 기능이 아주 나쁘거나 혈액투석 중이면 먹이지 않아요.",
+       "졸리거나 피곤해할 수 있어요.",
+       "뇌전증이나 경련 위험이 있으면 증상이 나빠질 수 있어 주의해요."
+      ],
+      "sideEffects": [
+       "졸림",
+       "피로감",
+       "두통"
+      ],
+      "storage": "뚜껑을 꼭 닫아 빛을 피해 실온(1~30℃)에서 보관해요.",
+      "pharmacistCheck": "1세 미만 아기에게 먹여도 되는지 약사에게 확인해 주세요.",
+      "sourceNote": null,
+      "form": "시럽",
+      "route": "내복"
+     }
+    ],
+    "life": [
+     "생후 6개월 미만 아기는 의료진이 따로 말하지 않았다면 물을 더 먹이지 말고, 모유나 분유를 조금씩 자주 먹이세요. (아기에게는 물 대신 모유나 분유를 조금씩 자주 먹여 주세요.)",
+     "열이 날 때 두꺼운 옷이나 이불로 꽁꽁 싸매지 마세요. 체온이 더 오를 수 있어요.",
+     "충분히 쉬게 해 주세요. 휴식은 감기 회복의 기본이에요.",
+     "실내가 건조하지 않게 습도를 조절해 주세요.",
+     "외출 뒤에는 손을 씻고, 손으로 코나 눈을 만지지 않게 해 주세요.",
+     "쉬는 시간을 충분히 주세요.",
+     "숨 쉴 때 끙끙거리거나 숨이 빠른지 보세요."
+    ],
+    "lifeScope": "disease",
+    "lifeContext": null,
+    "lifeObserve": null,
+    "lifeSafety": [],
+    "medTips": [
+     "졸리거나 어지러울 수 있어요. 주의나 집중이 필요한 활동은 조심하게 해 주세요.",
+     "밥숟가락 대신 약물용 계량컵이나 계량스푼으로 재세요. 쓴 뒤에는 물로 씻어 충분히 말려 두세요.",
+     "시럽이 두 가지 이상이면 따로따로 재서 먹이세요.",
+     "뚜껑을 열었거나 나눠 담은 시럽은 한 달 넘게 두고 먹이지 마세요.",
+     "먹이는 걸 잊었는데 다음 먹일 시간이 이미 됐다면 그때 한 번 양만 먹이세요.",
+     "아이 손이 닿지 않는 곳에 두세요."
+    ],
+    "medTipGroups": [
+     {
+      "label": "항히스타민제",
+      "medicines": [
+       "씨펜액"
+      ],
+      "items": [
+       "졸리거나 어지러울 수 있어요. 주의나 집중이 필요한 활동은 조심하게 해 주세요."
+      ]
+     },
+     {
+      "label": "시럽·물약",
+      "medicines": [
+       "씨펜액"
+      ],
+      "items": [
+       "밥숟가락 대신 약물용 계량컵이나 계량스푼으로 재세요. 쓴 뒤에는 물로 씻어 충분히 말려 두세요.",
+       "시럽이 두 가지 이상이면 따로따로 재서 먹이세요.",
+       "뚜껑을 열었거나 나눠 담은 시럽은 한 달 넘게 두고 먹이지 마세요."
+      ]
+     },
+     {
+      "label": "모든 약",
+      "medicines": [],
+      "items": [
+       "먹이는 걸 잊었는데 다음 먹일 시간이 이미 됐다면 그때 한 번 양만 먹이세요.",
+       "아이 손이 닿지 않는 곳에 두세요."
+      ]
+     }
+    ],
+    "allergyNotice": "",
+    "danger": [
+     "바로 응급실: 생후 3개월 미만 아기가 38℃ 이상이면 컨디션과 상관없이 바로 응급실에 가세요.",
+     "바로 응급실: 잘 깨지 않거나 축 늘어질 때",
+     "바로 응급실: 숨 쉴 때 끙끙거리거나 숨이 매우 빠를 때",
+     "바로 응급실: 입술이나 손톱이 푸르스름할 때",
+     "바로 응급실: 눌러도 사라지지 않는 점 모양 발진이 보일 때",
+     "바로 응급실: 경련이 5분 넘게 이어질 때",
+     "바로 응급실: 숨 쉴 때 갈비뼈 사이나 아래가 안쪽으로 쑥 들어갈 때",
+     "바로 응급실: 숨쉬기 힘들어 콧구멍이 벌렁거릴 때",
+     "바로 응급실: 숨이 차서 젖이나 분유를 잘 먹지 못할 때",
+     "진료 필요: 열이 5일 넘게 이어질 때",
+     "진료 필요: 기저귀가 6시간 넘게 젖지 않을 때",
+     "진료 필요: 소변 양이 크게 줄거나, 입안이 마르고 눈물 없이 울 때"
+    ],
+    "ageNotes": [
+     "생후 12개월이 되기 전에는 꿀을 먹이지 마세요. 꿀에는 끓여도 없어지지 않는 보툴리눔균이 있어 보툴리누스 중독증을 일으킬 수 있어요.",
+     "생후 1년이 안 된 아기는 엎어 재우거나 옆으로 눕혀 재우지 말고 똑바로 눕혀 재우세요. 잠자리에는 베개·쿠션·인형을 두지 마세요."
+    ],
+    "careAccess": [
+     "밤이나 주말·공휴일에 진료가 필요하면 달빛어린이병원에 갈 수 있어요. 문을 연 곳은 응급의료포털(E-Gen)에서 찾고, 어디로 가야 할지 판단이 어려우면 119에 전화해 상담받으세요.",
+     "달빛어린이병원은 밤(18~24시)과 주말·공휴일에 아이를 진료하는 의료기관이에요. 응급실보다 기다리는 시간이 짧고, 비교적 가벼운 증상의 아이를 진료하기에 알맞아요."
+    ],
+    "careLinks": [
+     {
+      "label": "응급의료포털(E-Gen)에서 문을 연 곳 찾기",
+      "url": "https://www.e-gen.or.kr/"
+     }
+    ],
+    "disclaimer": "이 안내는 의료진의 진단과 처방을 대신하지 않습니다. 약의 용량이나 복용법은 처방전과 약사 안내를 따르고, 아이 상태가 걱정되면 바로 진료를 받으세요.",
+    "sources": [
+     {
+      "id": "MFDS_GUIDE_186",
+      "title": "식약처 「소아·청소년에 대한 의약품 적정사용 정보집」(2022.12 개정) 186. Cetirizine (546~547쪽)",
+      "url": "https://www.mfds.go.kr/brd/m_218/view.do?seq=33514",
+      "used_for": "약 계열 팁"
+     },
+     {
+      "id": "MFDS_MANUAL_25",
+      "title": "식약처 의약품 안전사용 매뉴얼 ㉕ 「환절기, 어린이 감기약 올바르게 먹이세요!」",
+      "url": "https://nedrug.mfds.go.kr/eBook/catImage/182/25.pdf",
+      "used_for": "약 계열 팁"
+     },
+     {
+      "id": "MFDS_SYRUP_BRIEF",
+      "title": "식약청 「어린이 감기약, 꼭 확인하고 먹이세요」 (정책브리핑 부처 브리핑)",
+      "url": "https://www.korea.kr/briefing/policyBriefingView.do?newsId=148709458",
+      "used_for": "약 계열 팁"
+     },
+     {
+      "id": "KDCA_FEVER",
+      "title": "질병관리청 국가건강정보포털 「소아 발열 대처법」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951",
+      "used_for": "관리 포인트, 나이별 주의, 생활 안내, 위험 신호, 진료 안내"
+     },
+     {
+      "id": "KDCA_COLD",
+      "title": "질병관리청 국가건강정보포털 「감기」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5423",
+      "used_for": "관리 포인트, 생활 안내"
+     },
+     {
+      "id": "KDCA_BRONCHIOLITIS",
+      "title": "질병관리청 국가건강정보포털 「세기관지염」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6736",
+      "used_for": "위험 신호"
+     },
+     {
+      "id": "KDCA_INFANT_FOOD",
+      "title": "질병관리청 국가건강정보포털 「식이영양(영유아)」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5212",
+      "used_for": "나이별 주의"
+     },
+     {
+      "id": "KDCA_SIDS",
+      "title": "질병관리청 국가건강정보포털 「영아돌연사증후군」",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5467",
+      "used_for": "나이별 주의"
+     },
+     {
+      "id": "MFDS_201502926",
+      "title": "식약처 의약품 제품 허가정보 상세(효능효과·사용상의 주의사항) + DUR 특정연령대금기 (API)",
+      "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201502926",
+      "used_for": "약 설명·주의(씨펜액(레보세티리진염산염))"
+     },
+     {
+      "id": "MFDS_RAW_이테란과립(아세틸시스테인)",
+      "title": "식약처 의약품 허가정보 원문 (품목 이테란과립(아세틸시스테인))",
+      "url": null,
+      "used_for": "약 설명·주의(이테란과립(아세틸시스테인))"
+     },
+     {
+      "id": "MFDS_RAW_키즈날린패취0.5밀리그램(툴로부테롤)",
+      "title": "식약처 의약품 허가정보 원문 (품목 키즈날린패취0.5밀리그램(툴로부테롤))",
+      "url": null,
+      "used_for": "약 설명·주의(키즈날린패취0.5밀리그램(툴로부테롤))"
+     }
+    ],
+    "detail": {
+     "schema_version": "0.3",
+     "prescription_id": 904,
+     "generated_at": "2026-12-26T10:48:12+09:00",
+     "status": "ok",
+     "child": {
+      "age_text": "생후 2개월",
+      "age_months": 2,
+      "age_band": "영아",
+      "weight_kg": null,
+      "allergies": []
+     },
+     "diagnosis_label": "급성 세기관지염",
+     "disease_group": "cold_bronchitis",
+     "symptom_notes": null,
+     "symptoms": [],
+     "summary": "생후 2개월 아기에게 오늘 약 3가지가 처방됐어요. 증상 기록은 없지만, 이 나이에는 물 대신 모유·분유를 조금씩 자주 먹이는 것이 중요해요.",
+     "focus_points": [
+      {
+       "id": "cold.focus.rest",
+       "title": "충분히 쉬기",
+       "why": "휴식은 감기 회복의 기본이에요.",
+       "actions": [
+        "쉬는 시간을 충분히 주세요.",
+        "열이 날 때 두꺼운 옷이나 이불로 꽁꽁 싸매지 마세요."
+       ],
+       "reason_for_child": "감기·기관지염 관리 수칙에 있는 항목이에요",
+       "source": "KDCA_COLD"
+      },
+      {
+       "id": "cold.focus.air",
+       "title": "실내 습도 조절",
+       "why": "실내가 건조하지 않게 하는 것이 감기 관리 수칙에 들어 있어요.",
+       "actions": [
+        "실내가 건조하지 않게 습도를 조절해 주세요."
+       ],
+       "reason_for_child": "감기·기관지염 관리 수칙에 있는 항목이에요",
+       "source": "KDCA_COLD"
+      },
+      {
+       "id": "common.focus.observe",
+       "title": "아이 상태 살펴보기",
+       "why": "열 숫자보다 아이가 처지는지, 숨쉬기가 괜찮은지가 더 중요한 신호예요.",
+       "actions": [
+        "잘 깨지 않거나 축 늘어지는지 살펴보세요.",
+        "숨 쉴 때 끙끙거리거나 숨이 빠른지 보세요."
+       ],
+       "reason_for_child": "모든 아이에게 공통으로 안내하는 항목이에요",
+       "source": "KDCA_FEVER"
+      }
+     ],
+     "medications": [
+      {
+       "medication_id": 97240,
+       "name": "이테란과립(아세틸시스테인)",
+       "dosage_form": "산제",
+       "route": "내복",
+       "dose_text": "1회 0.5포",
+       "schedule": {
+        "type": "fixed",
+        "daily_count": 3,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "timing": "식후 30분",
+        "total_days": 5,
+        "slots": [
+         "아침",
+         "점심",
+         "저녁"
+        ],
+        "usage_original": "식후 30분"
+       },
+       "purpose": "기관지염으로 생긴 가래를 묽게 해 잘 뱉어내도록 돕는 약이에요.",
+       "how_to_give": [
+        "식후 30분에 먹여 주세요.",
+        "가루약은 적은 양의 물에 개어서 먹여 주세요."
+       ],
+       "cautions": [
+        "다음 경우에는 이 약을 먹이지 마세요: 이 약 또는 이 약의 구성성분에 과민반응(알레르기 등), 위·십이지장궤양. 아이가 해당하는지 모르면 먹이기 전에 약사에게 확인해 주세요.",
+        "2세 미만 영아에게는 먹이지 않는 약이라 약사에게 꼭 확인해 주세요.",
+        "구토, 설사, 두드러기, 숨쉬기 힘들어하면 복용을 멈추고 의사나 약사와 상의해요.",
+        "페닐케톤뇨증이 있으면 먹이지 않아요. 드물게 나타날 수 있는 증상: 구역, 구토, 설사"
+       ],
+       "common_side_effects": [],
+       "storage": "뚜껑을 꼭 닫아 실온(1~30℃)에서 보관해요.",
+       "pharmacist_check": {
+        "needed": true,
+        "reason": "생후 2개월 아기에게 먹여도 되는지, 2세 미만 금기 여부를 확인해 주세요."
+       }
+      },
+      {
+       "medication_id": 97241,
+       "name": "키즈날린패취0.5밀리그램(툴로부테롤)",
+       "dosage_form": "기타",
+       "route": "외용",
+       "dose_text": "처방전 확인",
+       "schedule": {
+        "type": "topical",
+        "daily_count": 1,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "timing": null,
+        "total_days": 5,
+        "slots": [
+         "아침"
+        ],
+        "usage_original": "1일 1회 등·가슴에 붙이고 매일 교체"
+       },
+       "purpose": "기관지염으로 생긴 숨쉬기 힘듦을 완화하는 패치예요.",
+       "how_to_give": [
+        "하루 한 번 등이나 가슴에 붙여 주세요.",
+        "붙인 자리는 매일 다른 곳으로 바꿔 주세요."
+       ],
+       "cautions": [
+        "다음 경우에는 이 약을 사용하지 마세요: 카테콜아민제제를 투여받는 경우, 이 약의 주성분이나 첨가제에 과민반응(알레르기 등). 아이가 해당하는지 모르면 사용하기 전에 약사에게 확인해 주세요.",
+        "6개월 미만 아기에게는 안전성이 확립되지 않아 약사에게 꼭 확인해 주세요.",
+        "호흡곤란, 온몸이 붉어짐, 얼굴 붓기, 두드러기가 생기면 바로 떼고 진료받아요.",
+        "손상된 피부에는 붙이지 않아요. 허가정보에 적힌 부작용: 떨림"
+       ],
+       "common_side_effects": [
+        "두근거림"
+       ],
+       "storage": "뚜껑을 꼭 닫아 실온(1~30℃)에서 보관해요.",
+       "pharmacist_check": {
+        "needed": true,
+        "reason": "6개월 미만 아기에게 붙여도 되는지, 사용법을 함께 확인해 주세요."
+       }
+      },
+      {
+       "medication_id": 97242,
+       "name": "씨펜액(레보세티리진염산염)",
+       "dosage_form": "시럽",
+       "route": "내복",
+       "dose_text": "1회 1mL",
+       "schedule": {
+        "type": "fixed",
+        "daily_count": 2,
+        "max_daily_count": null,
+        "min_interval_hours": null,
+        "timing": null,
+        "total_days": 5,
+        "slots": [
+         "아침",
+         "저녁"
+        ],
+        "usage_original": "아침·저녁"
+       },
+       "purpose": "알레르기로 생기는 콧물·가려움을 줄여 주는 약이에요.",
+       "how_to_give": [
+        "아침과 저녁에 먹여 주세요."
+       ],
+       "cautions": [
+        "1세 미만에게는 먹이지 않고, 6세 미만에게는 정제가 아닌 액제를 먹여요.",
+        "이 약이나 히드록시진·피페라진 계열 약에 알레르기가 있었으면 먹이지 않아요. 신장 기능이 아주 나쁘거나 혈액투석 중이면 먹이지 않아요.",
+        "졸리거나 피곤해할 수 있어요.",
+        "뇌전증이나 경련 위험이 있으면 증상이 나빠질 수 있어 주의해요."
+       ],
+       "common_side_effects": [
+        "졸림",
+        "피로감",
+        "두통"
+       ],
+       "storage": "뚜껑을 꼭 닫아 빛을 피해 실온(1~30℃)에서 보관해요.",
+       "pharmacist_check": {
+        "needed": true,
+        "reason": "1세 미만 아기에게 먹여도 되는지 약사에게 확인해 주세요."
+       }
+      }
+     ],
+     "with_this_medicine": [
+      {
+       "template_item_id": "ah.sleepy",
+       "text": "졸리거나 어지러울 수 있어요. 주의나 집중이 필요한 활동은 조심하게 해 주세요.",
+       "medicines": [
+        "씨펜액(레보세티리진염산염)"
+       ]
+      },
+      {
+       "template_item_id": "form.liquid.measure",
+       "text": "밥숟가락 대신 약물용 계량컵이나 계량스푼으로 재세요. 쓴 뒤에는 물로 씻어 충분히 말려 두세요.",
+       "medicines": [
+        "씨펜액(레보세티리진염산염)"
+       ]
+      },
+      {
+       "template_item_id": "form.liquid.separate",
+       "text": "시럽이 두 가지 이상이면 따로따로 재서 먹이세요.",
+       "medicines": [
+        "씨펜액(레보세티리진염산염)"
+       ]
+      },
+      {
+       "template_item_id": "form.liquid.month",
+       "text": "뚜껑을 열었거나 나눠 담은 시럽은 한 달 넘게 두고 먹이지 마세요.",
+       "medicines": [
+        "씨펜액(레보세티리진염산염)"
+       ]
+      },
+      {
+       "template_item_id": "common.missed",
+       "text": "먹이는 걸 잊었는데 다음 먹일 시간이 이미 됐다면 그때 한 번 양만 먹이세요."
+      },
+      {
+       "template_item_id": "common.storage",
+       "text": "아이 손이 닿지 않는 곳에 두세요."
+      }
+     ],
+     "home_care": {
+      "template_id": "DATA-REF-006/cold_bronchitis@0.1",
+      "sections": [
+       {
+        "key": "hydration",
+        "title": "물 마시기",
+        "items": [
+         {
+          "template_item_id": "cold.water.under6m",
+          "text": "생후 6개월 미만 아기는 의료진이 따로 말하지 않았다면 물을 더 먹이지 말고, 모유나 분유를 조금씩 자주 먹이세요.",
+          "personal_note": "아기에게는 물 대신 모유나 분유를 조금씩 자주 먹여 주세요."
+         }
+        ]
+       },
+       {
+        "key": "rest_sleep",
+        "title": "쉬기·잠",
+        "items": [
+         {
+          "template_item_id": "cold.clothes",
+          "text": "열이 날 때 두꺼운 옷이나 이불로 꽁꽁 싸매지 마세요. 체온이 더 오를 수 있어요.",
+          "personal_note": null
+         },
+         {
+          "template_item_id": "cold.rest",
+          "text": "충분히 쉬게 해 주세요. 휴식은 감기 회복의 기본이에요.",
+          "personal_note": null
+         }
+        ]
+       },
+       {
+        "key": "home_environment",
+        "title": "집 안 환경",
+        "items": [
+         {
+          "template_item_id": "cold.humidity",
+          "text": "실내가 건조하지 않게 습도를 조절해 주세요.",
+          "personal_note": null
+         }
+        ]
+       },
+       {
+        "key": "hygiene",
+        "title": "위생·전파 막기",
+        "items": [
+         {
+          "template_item_id": "cold.handwash",
+          "text": "외출 뒤에는 손을 씻고, 손으로 코나 눈을 만지지 않게 해 주세요.",
+          "personal_note": null
+         }
+        ]
+       }
+      ]
+     },
+     "warning_signs": {
+      "go_to_er": [
+       "생후 3개월 미만 아기가 38℃ 이상이면 컨디션과 상관없이 바로 응급실에 가세요.",
+       "잘 깨지 않거나 축 늘어질 때",
+       "숨 쉴 때 끙끙거리거나 숨이 매우 빠를 때",
+       "입술이나 손톱이 푸르스름할 때",
+       "눌러도 사라지지 않는 점 모양 발진이 보일 때",
+       "경련이 5분 넘게 이어질 때",
+       "숨 쉴 때 갈비뼈 사이나 아래가 안쪽으로 쑥 들어갈 때",
+       "숨쉬기 힘들어 콧구멍이 벌렁거릴 때",
+       "숨이 차서 젖이나 분유를 잘 먹지 못할 때"
+      ],
+      "see_doctor": [
+       "열이 5일 넘게 이어질 때",
+       "기저귀가 6시간 넘게 젖지 않을 때",
+       "소변 양이 크게 줄거나, 입안이 마르고 눈물 없이 울 때"
+      ]
+     },
+     "age_notes": [
+      "생후 3개월 미만 아기가 38℃ 이상 열이 나면 컨디션과 상관없이 바로 응급실 진료를 받으세요.",
+      "생후 12개월이 되기 전에는 꿀을 먹이지 마세요. 꿀에는 끓여도 없어지지 않는 보툴리눔균이 있어 보툴리누스 중독증을 일으킬 수 있어요.",
+      "생후 1년이 안 된 아기는 엎어 재우거나 옆으로 눕혀 재우지 말고 똑바로 눕혀 재우세요. 잠자리에는 베개·쿠션·인형을 두지 마세요."
+     ],
+     "care_access": [
+      "밤이나 주말·공휴일에 진료가 필요하면 달빛어린이병원에 갈 수 있어요. 문을 연 곳은 응급의료포털(E-Gen)에서 찾고, 어디로 가야 할지 판단이 어려우면 119에 전화해 상담받으세요.",
+      "달빛어린이병원은 밤(18~24시)과 주말·공휴일에 아이를 진료하는 의료기관이에요. 응급실보다 기다리는 시간이 짧고, 비교적 가벼운 증상의 아이를 진료하기에 알맞아요."
+     ],
+     "care_links": [
+      {
+       "label": "응급의료포털(E-Gen)에서 문을 연 곳 찾기",
+       "url": "https://www.e-gen.or.kr/"
+      }
+     ],
+     "basis": {
+      "documents": [
+       {
+        "type": "처방전",
+        "date": "2026-12-13",
+        "place": null
+       }
+      ],
+      "diagnosis_codes": [
+       "J219"
+      ],
+      "cross_check": {
+       "done": false,
+       "mismatch_count": 0,
+       "summary": "처방전만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)"
+      },
+      "personalization": [
+       {
+        "factor": "나이",
+        "value": "생후 2개월 (영아)",
+        "applied": "나이에 맞는 생활 안내만 골랐어요 (나이 조건으로 4개 제외). 나이별 주의 3개를 붙였어요."
+       },
+       {
+        "factor": "체중",
+        "value": "입력 안 됨",
+        "applied": "약 용량은 처방 그대로이며 체중으로 다시 계산하지 않아요. 해열제 양은 몸무게에 맞춰 정해요."
+       },
+       {
+        "factor": "알레르기",
+        "value": "없음",
+        "applied": "약 성분 규칙과 식약처 허가정보(첨가제·금기 문장)에 맞는 약에 약사 확인을 켜고, 약을 받을 때 알레르기를 알리도록 안내해요."
+       },
+       {
+        "factor": "보호자 입력 증상",
+        "value": "입력 안 됨",
+        "applied": "증상을 입력하면 관련된 관리 포인트를 먼저 보여 줘요."
+       },
+       {
+        "factor": "처방 약",
+        "value": "3종",
+        "applied": "약 계열에 맞는 팁을 붙이고, 관리 포인트 순서에 반영했어요."
+       }
+      ]
+     },
+     "verification": {
+      "generated_by": "Claude Haiku (claude-haiku-5-5)",
+      "template_review": "초안 - 공식 원문 대조 기준: needs_review false = 문장 내용과 권고가 원문에 있음, true = 원문에 없는 권고나 위험 신호 칸 배치를 우리가 정함",
+      "needs_review_count": 10,
+      "checks": [
+       "약 이름·용량·횟수·일수는 처방 그대로 넣었어요 (AI가 바꿀 수 없음)",
+       "생활 안내는 출처가 있는 템플릿 문장에서만 골랐어요 (템플릿 밖 문장은 버림)",
+       "위험 신호와 나이별 주의는 AI를 거치지 않고 템플릿에서 그대로 넣었어요",
+       "처방전만 사용했어요 (처방전·약봉투 교차 확인은 하지 않음)"
+      ]
+     },
+     "disclaimer": "이 안내는 의료진의 진단과 처방을 대신하지 않습니다. 약의 용량이나 복용법은 처방전과 약사 안내를 따르고, 아이 상태가 걱정되면 바로 진료를 받으세요.",
+     "sources": [
+      {
+       "id": "MFDS_GUIDE_186",
+       "title": "식약처 「소아·청소년에 대한 의약품 적정사용 정보집」(2022.12 개정) 186. Cetirizine (546~547쪽)",
+       "url": "https://www.mfds.go.kr/brd/m_218/view.do?seq=33514",
+       "used_for": "약 계열 팁"
+      },
+      {
+       "id": "MFDS_MANUAL_25",
+       "title": "식약처 의약품 안전사용 매뉴얼 ㉕ 「환절기, 어린이 감기약 올바르게 먹이세요!」",
+       "url": "https://nedrug.mfds.go.kr/eBook/catImage/182/25.pdf",
+       "used_for": "약 계열 팁"
+      },
+      {
+       "id": "MFDS_SYRUP_BRIEF",
+       "title": "식약청 「어린이 감기약, 꼭 확인하고 먹이세요」 (정책브리핑 부처 브리핑)",
+       "url": "https://www.korea.kr/briefing/policyBriefingView.do?newsId=148709458",
+       "used_for": "약 계열 팁"
+      },
+      {
+       "id": "KDCA_FEVER",
+       "title": "질병관리청 국가건강정보포털 「소아 발열 대처법」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6951",
+       "used_for": "관리 포인트, 나이별 주의, 생활 안내, 위험 신호, 진료 안내"
+      },
+      {
+       "id": "KDCA_COLD",
+       "title": "질병관리청 국가건강정보포털 「감기」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5423",
+       "used_for": "관리 포인트, 생활 안내"
+      },
+      {
+       "id": "KDCA_BRONCHIOLITIS",
+       "title": "질병관리청 국가건강정보포털 「세기관지염」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=6736",
+       "used_for": "위험 신호"
+      },
+      {
+       "id": "KDCA_INFANT_FOOD",
+       "title": "질병관리청 국가건강정보포털 「식이영양(영유아)」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5212",
+       "used_for": "나이별 주의"
+      },
+      {
+       "id": "KDCA_SIDS",
+       "title": "질병관리청 국가건강정보포털 「영아돌연사증후군」",
+       "url": "https://health.kdca.go.kr/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoView.do?cntnts_sn=5467",
+       "used_for": "나이별 주의"
+      },
+      {
+       "id": "MFDS_201502926",
+       "title": "식약처 의약품 제품 허가정보 상세(효능효과·사용상의 주의사항) + DUR 특정연령대금기 (API)",
+       "url": "https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=201502926",
+       "used_for": "약 설명·주의(씨펜액(레보세티리진염산염))"
+      },
+      {
+       "id": "MFDS_RAW_이테란과립(아세틸시스테인)",
+       "title": "식약처 의약품 허가정보 원문 (품목 이테란과립(아세틸시스테인))",
+       "url": null,
+       "used_for": "약 설명·주의(이테란과립(아세틸시스테인))"
+      },
+      {
+       "id": "MFDS_RAW_키즈날린패취0.5밀리그램(툴로부테롤)",
+       "title": "식약처 의약품 허가정보 원문 (품목 키즈날린패취0.5밀리그램(툴로부테롤))",
+       "url": null,
+       "used_for": "약 설명·주의(키즈날린패취0.5밀리그램(툴로부테롤))"
+      }
+     ],
+     "life_scope": "disease",
+     "life_symptoms": []
+    }
+   }
+  },
   "inh01": {
    "status": "ok",
    "offline": false,

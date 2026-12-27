@@ -41,6 +41,7 @@
 - [2026-12-08_BM25_임베딩_RAG_비교_soooni1229-art](<chatbot/experiments/2026-12-08_BM25_임베딩_RAG_비교_soooni1229-art.md>)
 - [2026-12-17_챗봇_검색_Test_질문개선_kangkiwi](<chatbot/experiments/2026-12-17_챗봇_검색_Test_질문개선_kangkiwi.md>)
 - [2026-12-18_챗봇_질문다듬기_답변평가_kangkiwi](<chatbot/experiments/2026-12-18_챗봇_질문다듬기_답변평가_kangkiwi.md>)
+- [2026-12-26_실제_LLM_재평가_가이드_챗봇_kangkiwi](<chatbot/experiments/2026-12-26_실제_LLM_재평가_가이드_챗봇_kangkiwi.md>)
 
 ### medication-guide
 - [2026-12-02_가이드_사람채점_협의_JR1121-oss](<medication-guide/discussions/2026-12-02_가이드_사람채점_협의_JR1121-oss.md>)
