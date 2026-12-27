@@ -1,4 +1,4 @@
-import { api, expect, openHome, seed, slotTab, slots, test } from './helpers.mjs';
+import { api, doneTab, expect, giveOnHome, openHome, seed, slotTab, slots, test } from './helpers.mjs';
 
 // 새 디자인: 올리브 머리와 홈, 본인 동의. 안전 안내가 새 화면에서도 그대로 보이는지도 함께 봐요.
 
@@ -223,6 +223,66 @@ test('홈: 카드를 옆으로 밀면 다음 먹는 때로 넘어가고, 밀다�
   await page.mouse.up();
   await expect(front).toHaveAccessibleName(/^저녁/);
   expect(saves).toEqual([]);
+});
+
+test.describe('터치', () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390]) {
+    test(`홈: 옆 카드를 터치하면 넘어가기만 하고 먹였어요가 저장되지 않는다: ${width}px`, async ({ page }) => {
+      const s = await seed();
+      await page.setViewportSize({ width, height: 900 });
+      await openHome(page, s);
+      const saves = [];
+      page.on('request', (r) => { if (/\/doses$/.test(r.url()) && r.method() !== 'GET') saves.push(r.url()); });
+      const front = slots(page).getByRole('tab', { selected: true });
+      for (const [x, name] of [[width - 8, /^저녁/], [8, /^점심/], [8, /^아침/]]) {
+        // 옆 카드는 앞으로 나오면서 이 높이에 '먹였어요'가 와요.
+        const button = await slots(page).locator('[role=tabpanel]:not([inert])').getByRole('button', { name: /먹였어요$/ }).last().boundingBox();
+        await page.touchscreen.tap(x, button.y + button.height / 2);
+        await expect(front).toHaveAccessibleName(name);
+        await page.waitForTimeout(700); // 뒤늦은 click과 카드가 멈출 때까지 기다려요
+      }
+      expect(saves).toEqual([]);
+      const save = page.waitForRequest((r) => /\/doses$/.test(r.url()) && r.method() !== 'GET', { timeout: 5000 });
+      await slots(page).locator('[role=tabpanel]:not([inert])').getByRole('button', { name: /먹였어요$/ }).last().tap();
+      await save;
+    });
+  }
+
+  test('홈: 빠르게 두 번 터치해도 새로 나온 카드의 약은 저장되지 않는다', async ({ page }) => {
+    const s = await seed();
+    await page.setViewportSize({ width: 390, height: 900 });
+    await openHome(page, s);
+    const saves = [];
+    page.on('request', (r) => { if (/\/doses$/.test(r.url()) && r.method() !== 'GET') saves.push(r.url()); });
+    const front = slots(page).getByRole('tab', { selected: true });
+    const button = await slots(page).locator('[role=tabpanel]:not([inert])').getByRole('button', { name: /먹였어요$/ }).last().boundingBox();
+    const y = button.y + button.height / 2;
+    const twice = async (x, x2) => {
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(120);
+      await page.touchscreen.tap(x2, y);
+      await page.waitForTimeout(900);
+    };
+    // 옆 카드 끝을 두 번: 넘어가기만 해요.
+    await twice(button.x + button.width + 30, button.x + button.width - 10);
+    await expect(front).toHaveAccessibleName(/^저녁/);
+    expect(saves).toEqual([]);
+    await slotTab(page, '점심').click();
+    // '먹였어요'를 두 번: 점심만 저장하고 저녁은 그대로예요.
+    await twice(195, 195);
+    await expect(front).toHaveAccessibleName(/^저녁/);
+    await expect(front).not.toHaveAccessibleName(/먹였어요/);
+    expect(saves).toHaveLength(1);
+  });
+
+  test('홈: 먹였어요를 누른 직후 탭으로 고른 약은 바로 저장된다', async ({ page }) => {
+    const s = await seed();
+    await page.setViewportSize({ width: 390, height: 900 });
+    await openHome(page, s);
+    for (const slot of ['아침', '점심', '저녁']) await giveOnHome(page, slot);
+    for (const slot of ['아침', '점심', '저녁']) await expect(doneTab(page, slot)).toBeVisible();
+  });
 });
 
 /** 먹는 때를 이것만 남긴 약으로 바꿔요. */
