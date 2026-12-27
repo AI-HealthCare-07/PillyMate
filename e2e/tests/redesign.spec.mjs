@@ -162,17 +162,22 @@ for (const [what, reply, notice] of [
 }
 
 for (const width of [390, 1440]) {
-  test(`홈: 알레르기에 걸린 약은 창으로 먼저 알리고 확인했어요를 눌러야 닫힌다: ${width}px`, async ({ page }) => {
+  test(`홈: 알레르기에 걸린 약은 창으로 먼저 알리고 X를 눌러야 닫힌다: ${width}px`, async ({ page }) => {
     let warnings = [HIT];
     await openAllergyHome(page, () => ({ json: { warnings, unchecked_allergies: [] } }), width);
     const modal = allergyModal(page);
     for (const text of ['걸린약', '땅콩 성분이 들어 있어요.', '먹이거나 바르기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.']) await expect(modal).toContainText(text);
+    // 키보드로도 창 밖에 나가지 않아요.
+    await page.keyboard.press('Shift+Tab');
+    expect(await modal.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(modal.getByRole('button', { name: '닫기' })).toBeFocused();
     // Esc나 바깥을 눌러도 닫히지 않고, 뒤의 먹였어요도 눌리지 않아요.
     await page.keyboard.press('Escape');
     await page.mouse.click(5, 5);
     await expect(modal.getByRole('button')).toHaveCount(1);
     await expect(slots(page).locator('[role=tabpanel]:not([inert])').getByRole('button', { name: /먹였어요$/ }).last().click({ trial: true, timeout: 1000 })).rejects.toThrow();
-    await modal.getByRole('button', { name: '확인했어요' }).click();
+    await modal.getByRole('button', { name: '닫기' }).click();
     await expect(modal).toHaveCount(0);
     // 닫은 뒤에도 이유는 홈의 빨간 카드에서 다시 볼 수 있어요. 휴대폰은 약 카드 아래예요.
     const card = page.getByRole('heading', { name: '알레르기를 확인해야 하는 약이 있어요' });

@@ -5,8 +5,6 @@ import { guardianIdOf } from '../../api/authSession.js';
 import { medKey } from '../../state/records.jsx';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
-import { Button } from '../ui/Button.jsx';
-import { DialogActions } from '../ui/DialogActions.jsx';
 import { usePresence } from '../ui/usePresence.js';
 
 /**
@@ -121,7 +119,7 @@ const hitsOf = (check) => (check.result?.warnings ?? []).filter((w) => w.level =
 const confirmed = new Set(); // 앱을 새로 열 때까지만 기억해요. 안전 안내라 '다시 보지 않기'는 없어요.
 
 /**
- * 알레르기에 걸리는 약이 있으면 홈에서 먼저 막고 알려요. '확인했어요'를 눌러야만 닫혀요.
+ * 알레르기에 걸리는 약이 있으면 홈에서 먼저 막고 알려요. 오른쪽 위 X를 눌러야만 닫혀요.
  * 날짜나 걸린 약이 바뀌면 다시 알려요. hold는 다른 창이 열려 있는 동안 기다리게 해요.
  * children은 이 창이 사라진 뒤에 보여 줄 다음 안내예요.
  */
@@ -135,6 +133,7 @@ export function AllergyWarningModal({ check, childId, today, hold, children }) {
   return (
     <AlertDialog
       open={open}
+      onClose={() => { confirmed.add(key); setClosed(key); }}
       title={(
         <span className="flex items-start gap-2 text-danger">
           <AlertTriangle size={22} strokeWidth={2} className="mt-1 shrink-0" aria-hidden />
@@ -143,7 +142,8 @@ export function AllergyWarningModal({ check, childId, today, hold, children }) {
       )}
       description={<span className="font-semibold text-ink">먹이거나 바르기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.</span>}
     >
-      <ul className="flex flex-col gap-2">
+      {/* 저절로 열리는 창이라 X에 초점 테두리가 보이지 않게 목록에 먼저 초점을 둬요. Shift+Tab으로 창 밖에 나가지는 못하게 해요. */}
+      <ul data-autofocus tabIndex={-1} onKeyDown={(e) => { if (e.key === 'Tab' && e.shiftKey) e.preventDefault(); }} className="flex flex-col gap-2 !outline-none">
         {hits.map((w) => (
           <li key={`${w.source}${w.medication_id ?? w.home_medication_id}`} className="flex flex-col gap-0.5 rounded-xl bg-danger-soft px-4 py-3">
             <span className="break-words text-16 font-bold">{w.name}{w.source === 'home' && <span className="text-14 font-medium text-muted"> (집에서 쓰는 약)</span>}</span>
@@ -151,9 +151,6 @@ export function AllergyWarningModal({ check, childId, today, hold, children }) {
           </li>
         ))}
       </ul>
-      <DialogActions className="shrink-0">
-        <Button onClick={() => { confirmed.add(key); setClosed(key); }}>확인했어요</Button>
-      </DialogActions>
     </AlertDialog>
   );
 }
