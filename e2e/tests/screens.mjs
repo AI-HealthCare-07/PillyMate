@@ -16,9 +16,12 @@ export async function openWith(page, path, state) {
   await page.reload();
 }
 
-export const makeRequest = async (s) => post(`/children/${s.children['가온']}/medication-requests`, s.owner, {
-  request_date: s.today, daycare_name: '가상어린이집', symptom: '콧물', guardian_name: '가상보호자', guardian_phone: '010-0000-0000', guardian_signature: SIGN,
-  items: s.prescriptions[0].medication_ids.map((id) => ({ medication_id: id, slot: '점심', request_time: '13:00' })),
+/** item: { medication_id, slot, date }를 주면 그 약 하나만 맡겨요. 같은 약을 같은 날 같은 때로 두 번 맡길 수는 없어요. */
+export const makeRequest = async (s, item) => post(`/children/${s.children['가온']}/medication-requests`, s.owner, {
+  request_date: item?.date ?? s.today, daycare_name: '가상어린이집', symptom: '콧물', guardian_name: '가상보호자', guardian_phone: '010-0000-0000', guardian_signature: SIGN,
+  items: item
+    ? [{ medication_id: item.medication_id, slot: item.slot, request_time: '13:00' }]
+    : s.prescriptions[0].medication_ids.map((id) => ({ medication_id: id, slot: '점심', request_time: '13:00' })),
 });
 export const makeHelperShare = async (s, label = '돌봄 선생님') => post(`/children/${s.children['가온']}/temporary-shares`, s.owner, {
   label, share_date: s.today, items: s.prescriptions[0].medication_ids.map((id) => ({ medication_id: id, slot: '아침' })),

@@ -23,6 +23,7 @@ import { useSelectedChild } from '../state/selectedChild.jsx';
 import { isPhone, pageToPdf, savePdf } from '../data/pagePdf.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
 import { useReveal } from '../components/ui/useReveal.js';
+import { Pager, pageOf } from '../components/ui/Pager.jsx';
 
 const SLOT_ORDER = ['아침', '점심', '저녁', '자기 전'];
 const DOC_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
@@ -1343,9 +1344,10 @@ export function MedicationRequestTeacherScreen() {
 export function MedicationRequestResultScreen({ onTab }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const { state } = useLocation();
   const id = params.get('id');
   return (
-    <RequestShell title="투약 결과" onTab={onTab} onBack={() => navigate(DAYCARE_PATH)}>
+    <RequestShell title="투약 결과" onTab={onTab} onBack={() => navigate(state?.list ?? DAYCARE_PATH)}>
       <MedicationRequestResult key={id} id={id} />
     </RequestShell>
   );
@@ -1431,6 +1433,7 @@ export function overallStatus(counts, expiresAt, shareActive = true) {
 /** 목록 한 줄 (기록 > 어린이집 탭) */
 function RequestRow({ r, selected, onSelect }) {
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   const res = r.results;
   const status = overallStatus(res, r.share_expires_at, r.share_active);
   const text = res
@@ -1444,7 +1447,7 @@ function RequestRow({ r, selected, onSelect }) {
     <li>
       <button
         type="button"
-        onClick={() => onSelect ? onSelect(r.request_id) : navigate(`/medication-request/result?id=${r.request_id}`)}
+        onClick={() => onSelect ? onSelect(r.request_id) : navigate(`/medication-request/result?id=${r.request_id}`, { state: { list: pathname + search } })}
         aria-current={selected || undefined}
         className={`flex w-full min-w-0 items-center gap-3 px-4 py-3.5 text-left lg:focus-visible:-outline-offset-4 ${selected ? 'bg-quiet' : 'hover:bg-paper/60'}`}
       >
@@ -1468,39 +1471,45 @@ function RequestRow({ r, selected, onSelect }) {
   );
 }
 
-const LIST_PAGE = 20;
+const LIST_BATCH = 50; // 서버가 한 번에 주는 가장 많은 개수
 
 /**
- * 아이의 투약의뢰서 목록. 서버는 한 번에 20개씩 주니, '더 보기'로 이어 받아요(1개 더 받아 다음이 있는지 봐요).
+ * 아이의 투약의뢰서 목록. 서버가 전체 개수를 알려 주지 않아서, 끝까지 이어 받은 뒤 화면에서 쪽을 나눠요(먼저 받은 것부터 보여요).
  * 아이가 바뀌면 처음부터 다시 받아서, 다른 아이 목록이 잠깐이라도 보이지 않게 해요.
  */
 export function useRequestList(childId) {
-  const [state, setState] = useState({ items: [], more: false, status: 'loading', error: '' });
+  const [state, setState] = useState({ items: [], status: 'loading', error: '' });
   const alive = useRef(0);
-  const load = useCallback((offset) => {
+  const load = useCallback(async (from) => {
     const ticket = alive.current;
     setState((s) => ({ ...s, status: 'loading', error: '' }));
-    return fetchMedicationRequests(childId, { offset, limit: LIST_PAGE + 1 })
-      .then((list) => {
+    try {
+      for (let offset = from, more = true; more; offset += LIST_BATCH) {
+        const list = await fetchMedicationRequests(childId, { offset, limit: LIST_BATCH });
         if (ticket !== alive.current) return;
-        setState((s) => ({ items: [...(offset ? s.items : []), ...list.slice(0, LIST_PAGE)], more: list.length > LIST_PAGE, status: 'ready', error: '' }));
-      })
-      .catch((e) => ticket === alive.current && setState((s) => ({ ...s, status: 'error', error: e.message || '투약의뢰서를 불러오지 못했어요.' })));
+        more = list.length === LIST_BATCH;
+        const status = more ? 'loading' : 'ready';
+        // 받는 사이에 새 의뢰서가 생기면 순서가 밀려 같은 것이 또 올 수 있어요.
+        setState((s) => ({ items: [...s.items, ...list.filter((r) => !s.items.some((had) => had.request_id === r.request_id))], status, error: '' }));
+      }
+    } catch (e) {
+      if (ticket === alive.current) setState((s) => ({ ...s, status: 'error', error: e.message || '투약의뢰서를 불러오지 못했어요.' }));
+    }
   }, [childId]);
   useEffect(() => {
     alive.current += 1;
-    setState({ items: [], more: false, status: 'loading', error: '' });
+    setState({ items: [], status: 'loading', error: '' });
     if (childId) load(0);
     return () => { alive.current += 1; };
   }, [childId, load]);
-  // 링크를 바꿔도 '더 보기'로 받아 둔 목록은 그대로 두고, 해당 의뢰서의 상태만 바꿔요.
+  // 링크를 바꿔도 받아 둔 목록은 그대로 두고, 해당 의뢰서의 상태만 바꿔요.
   const updateShare = (id, active) => {
     setState((s) => ({
       ...s,
       items: s.items.map((r) => r.request_id === id ? { ...r, share_active: active } : r),
     }));
   };
-  return { ...state, updateShare, retry: () => load(state.items.length), loadMore: () => load(state.items.length) };
+  return { ...state, updateShare, retry: () => load(state.items.length) };
 }
 
 /** 결과를 받은 의뢰서의 공유 링크 — 새 링크는 만들 수 없고(서버도 409), 공유만 멈출 수 있어요. */
@@ -1519,9 +1528,11 @@ function ConfirmedShareCard({ requestId, expiresAt, onStopped }) {
 
 /* ───────────────────────── 기록 > 어린이집 탭 ───────────────────────── */
 
-/** 보낸 투약의뢰서 전체 — 투약일 최신순, 20개씩 더 보기. 불러오는 중·실패·정말 없음을 나눠 보여요. */
-export function MedicationRequestList({ list, selectedId, onSelect }) {
-  const { items, more, status, error, retry, loadMore } = list;
+/** 보낸 투약의뢰서 전체 — 투약일 최신순, 10개씩 쪽을 나눠요. 불러오는 중, 실패, 정말 없음을 나눠 보여요. */
+export function MedicationRequestList({ list, selectedId, onSelect, page, onPage }) {
+  const { items, status, error, retry } = list;
+  const listTop = useRef(null);
+  const shown = pageOf(items, page);
   if (status === 'loading' && !items.length) return <MessageCard>투약의뢰서를 불러오고 있어요.</MessageCard>;
   if (status === 'error' && !items.length) {
     return (
@@ -1533,15 +1544,16 @@ export function MedicationRequestList({ list, selectedId, onSelect }) {
   }
   if (!items.length) return <MessageCard>아직 보낸 투약의뢰서가 없어요. 맡길 약이 있으면 이 탭 위쪽의 ‘투약의뢰서 만들기’를 눌러 주세요.</MessageCard>;
   return (
-    <section aria-label="보낸 투약의뢰서" className="flex min-w-0 flex-col gap-3 lg:gap-4">
+    <section ref={listTop} aria-label="보낸 투약의뢰서" className="flex min-w-0 scroll-mt-16 flex-col gap-3 lg:gap-4">
       <ul className={`overflow-hidden rounded-2xl border border-line bg-surface shadow-lift ${insetDivider}`}>
-        {items.map((r) => <RequestRow key={r.request_id} r={r} selected={r.request_id === selectedId} onSelect={onSelect} />)}
+        {shown.rows.map((r) => <RequestRow key={r.request_id} r={r} selected={r.request_id === selectedId} onSelect={onSelect} />)}
       </ul>
-      {status === 'error' && <p role="alert" className="text-center text-14 text-danger">{error}</p>}
-      {(more || status === 'error') && (
-        <Button variant="secondary" disabled={status === 'loading'} onClick={loadMore}>
-          {status === 'loading' ? '불러오고 있어요' : status === 'error' ? '다시 시도' : '더 보기'}
-        </Button>
+      <Pager {...shown} onPage={onPage} topRef={listTop} label="투약의뢰서" />
+      {status === 'error' && (
+        <>
+          <p role="alert" className="text-center text-14 text-danger">나머지 투약의뢰서를 받지 못했어요.</p>
+          <Button variant="secondary" onClick={retry}>다시 시도</Button>
+        </>
       )}
     </section>
   );

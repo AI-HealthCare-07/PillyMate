@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { BookOpen, ChevronRight, Trash2 } from 'lucide-react';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import { AlarmBar, Disclaimer, GuideSummary } from '../components/rx/guide.jsx';
 import { DeletePrescriptionDialog } from '../components/records/DeletePrescriptionDialog.jsx';
 import { alarmSlots, dateParts, hhmm, useRecords } from '../state/records.jsx';
+import { Pager, pageOf } from '../components/ui/Pager.jsx';
 import { PushOptIn } from '../components/ui/PushOptIn.jsx';
 import { GuideContent } from './guide.jsx';
 
@@ -24,13 +25,17 @@ export function groupByMonth(guides) {
  * 상단 칩에서 고른 아이의 가이드만 보여요.
  * 주보호자는 카드에서 처방 기록을 지울 수 있어요(처방 삭제 API — 가이드·복약 일정·알림도 함께 지워져요).
  */
-export function GuidesPanel({ child, go, selectedId, onSelect }) {
+export function GuidesPanel({ child, go, selectedId, onSelect, page, onPage }) {
   const { guidesOf, visitsOf, courseStatus, isAlarmOn, setAlarm, alarmTimeOf } = useRecords();
   const [editing, setEditing] = useState(null); // 알림 시간을 바꾸는 가이드
   const [deleting, setDeleting] = useState(null); // 지울지 묻는 중인 처방 기록
   const list = guidesOf(child.id);
-  // 처음 열거나 고른 가이드가 지워졌을 때는 남은 것 중 가장 최근 가이드를 보여요.
-  const guide = onSelect ? list.find((g) => g.id === selectedId) ?? list[0] : null;
+  const shown = pageOf(list, page);
+  const listTop = useRef(null);
+  // 한 달이 두 쪽에 나뉘어도 제목 옆에는 그 달의 전체 개수를 적어요.
+  const monthTotal = Object.fromEntries(groupByMonth(list).map((group) => [group.key, group.guides.length]));
+  // 처음 열거나 고른 가이드가 지워졌을 때는 이 쪽에서 가장 최근 가이드를 보여요.
+  const guide = onSelect ? shown.rows.find((g) => g.id === selectedId) ?? shown.rows[0] : null;
   // 처방 삭제는 주보호자만 할 수 있어요(서버도 주보호자만 받아요).
   const canDelete = child.role === 'OWNER';
   const visitOf = (g) => visitsOf(child.id).find((v) => v.id === g.visitId);
@@ -53,11 +58,11 @@ export function GuidesPanel({ child, go, selectedId, onSelect }) {
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-5 lg:gap-4">
-            {groupByMonth(list).map((group) => (
+          <div ref={listTop} className="flex scroll-mt-16 flex-col gap-5 lg:gap-4">
+            {groupByMonth(shown.rows).map((group) => (
               <section key={group.key} aria-labelledby={`guides-${group.key}`} className="flex flex-col gap-3">
                 <h3 id={`guides-${group.key}`} className="text-14 font-semibold text-muted">
-                  {group.label} <span className="font-normal">· {group.guides.length}개</span>
+                  {group.label} <span className="font-normal">· {monthTotal[group.key]}개</span>
                 </h3>
                 <ul className="flex flex-col gap-3">
                   {group.guides.map((g) => {
@@ -85,6 +90,7 @@ export function GuidesPanel({ child, go, selectedId, onSelect }) {
                 </ul>
               </section>
             ))}
+            <Pager {...shown} onPage={onPage} topRef={listTop} label="가이드" />
           </div>
         )}
 
