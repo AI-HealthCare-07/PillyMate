@@ -34,7 +34,7 @@ test('이 탭에서 등록하고 가이드를 만든 처방도 같은 계정의 
   await page.getByRole('radio', { name: '정해진 대로 써요' }).click();
   const { id } = await confirmPrescription(page);
   await makeGuide(page);
-  await expect(main(page)).toContainText('한결산부인과의원');
+  await expect(page.locator('[data-app-hero]')).toContainText('한결산부인과의원');
   // 페이지 이동 없이도 가이드가 사라지고 목록으로 돌아와야 한다.
   expect((await api(`/prescriptions/${id}`, s.owner, { method: 'DELETE' })).status).toBe(204);
   await expect(page).toHaveURL(/\/history\?tab=guides$/, { timeout: 15_000 });

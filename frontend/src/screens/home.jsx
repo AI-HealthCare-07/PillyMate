@@ -21,7 +21,7 @@ import { MedicationInteractions } from '../components/home/MedicationInteraction
 import { HomeMedications } from '../components/home/HomeMedications.jsx';
 import { HomeMedicationDialog } from '../components/home/HomeMedicationDialog.jsx';
 import { useHomeMedications } from '../components/home/useHomeMedications.js';
-import { AllergyMedBadge, AllergyUncheckedNotice, AllergyWarningCard, AllergyWarningModal, useAllergyWarnings } from '../components/home/AllergyWarnings.jsx';
+import { AllergyCheckFailed, AllergyMedBadge, AllergyUncheckedCard, AllergyWarningCard, AllergyWarningModal, useAllergyWarnings } from '../components/home/AllergyWarnings.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
@@ -127,9 +127,9 @@ export function HomeScreen({ go, onTab }) {
     />
   );
 
-  const allergyCard = <AllergyWarningCard check={allergyCheck} />;
-  const allergyNotice = <AllergyUncheckedNotice check={allergyCheck} />;
-  // 최신 기록을 못 받았다는 안내, 배지로 알 수 없는 알레르기 안내, 겹친 약 안내 — 탭이 있으면 탭과 카드 사이, 없으면 맨 위에 보여요.
+  const allergyCards = <><AllergyWarningCard check={allergyCheck} /><AllergyUncheckedCard check={allergyCheck} /></>;
+  const allergyFailed = <AllergyCheckFailed check={allergyCheck} />;
+  // 최신 기록을 못 받았다는 안내, 알레르기 확인에 실패했다는 안내, 겹친 약 안내 — 탭이 있으면 탭과 카드 사이, 없으면 맨 위에 보여요.
   const notes = (
     <>
       {serverError && (
@@ -138,7 +138,7 @@ export function HomeScreen({ go, onTab }) {
           <button type="button" onClick={reloadServer} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-14 font-semibold text-ink hover:bg-surface">다시 불러오기</button>
         </div>
       )}
-      {!inAside && allergyNotice}
+      {!inAside && allergyFailed}
       {care && <DayDoseNotices notices={notices} className="rounded-xl border border-line bg-surface px-4 py-3" />}
     </>
   );
@@ -199,8 +199,8 @@ export function HomeScreen({ go, onTab }) {
             </section>
           )}
 
-          {/* 알레르기에 걸리는 약 — 약 줄에도 '알레르기 주의'가 붙어요 */}
-          {!inAside && allergyCard}
+          {/* 알레르기에 걸리는 약(약 줄에도 '알레르기 주의'가 붙어요)과 앱이 확인하지 못한 알레르기 — 창으로 먼저 알려요 */}
+          {!inAside && allergyCards}
 
           {/* 함께 먹는 약 확인 — 다른 처방끼리 같은 성분·식약처 DUR 병용금기·효능군 중복. 없으면 보이지 않아요 */}
           {serverLoaded && (
@@ -237,8 +237,8 @@ export function HomeScreen({ go, onTab }) {
         {/* ── 데스크톱 오른쪽 단 ── */}
         {inAside && (
           <aside className="flex flex-col gap-4">
-            {allergyNotice}
-            {allergyCard}
+            {allergyFailed}
+            {allergyCards}
             {homeCard}
             {links}
           </aside>

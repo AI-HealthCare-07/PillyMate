@@ -52,8 +52,15 @@ export const doseBody = (s, prescription, slot, given) =>
   JSON.stringify({ dose_date: s.today, items: prescription.medication_ids.map((id) => ({ medication_id: id, slot, is_taken: given })) });
 
 /* ── 화면 ── */
+/** 첫 화면에서 로그인을 눌러 이메일 칸을 열어요. */
+export async function openLoginForm(page) {
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await expect(page.getByLabel('이메일')).toBeVisible();
+}
+
 export async function loginOnScreen(page, s) {
   await page.goto('/login');
+  await openLoginForm(page);
   await page.getByLabel('이메일').fill(s.owner.email);
   await page.getByLabel('비밀번호').fill(s.password);
   await page.getByRole('button', { name: '로그인', exact: true }).click();
@@ -140,10 +147,19 @@ export const cancelOnHome = (page, slot) => expect(async () => {
 }).toPass({ timeout: 8_000 });
 /** 화면 아래 안내가 ms 안에 한 번이라도 떴는지. 잠깐 떴다 사라지는 안내를 놓치지 않게 누르기 전에 불러요. */
 export const appears = (page, text, ms) => page.getByText(text).first().waitFor({ timeout: ms }).then(() => true, () => false);
-export async function giveOnBell(page, child, slot) {
-  await page.getByRole('button', { name: /^알림/ }).first().click();
-  await page.getByRole('button', { name: `${child} ${slot} 약 먹였어요` }).click();
-  await page.keyboard.press('Escape');
+/** 알림함에서 그 아이의 알림을 눌러 홈으로 가요. 알림함에는 체크 버튼이 없어서 체크는 홈에서 해요. */
+export async function openFromBell(page, child, slot) {
+  await page.getByRole('button', { name: /^알림( [0-9]+개)?$/ }).click();
+  await page.getByRole('region', { name: `${child} 알림` }).getByRole('button', { name: new RegExp(`^${slot} 약`) }).click();
+  await expect(page).toHaveURL(/\/home$/);
+}
+/** 새로고침 없이 상단 메뉴로 MY에 갔다가 홈으로 돌아와요. 저장 중이라 잠긴 카드가 새로 그려져서, 저장이 끝나기 전에도 취소를 누를 수 있어요. */
+export async function leaveAndReturnHome(page) {
+  const header = page.getByRole('banner').first();
+  await header.getByRole('button', { name: 'MY', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'MY', level: 1 })).toBeVisible();
+  await header.getByRole('navigation', { name: '주요 메뉴' }).getByRole('button', { name: '홈', exact: true }).click();
+  await expect(slots(page)).toBeVisible();
 }
 
 /** 몇 번째 저장 요청인지에 따라 늦추거나 끊어요. */

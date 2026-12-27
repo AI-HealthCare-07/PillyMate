@@ -61,6 +61,6 @@ test.describe('아이폰', () => {
 test('PC는 지금처럼 인쇄 창을 연다', async ({ page }) => {
   await page.addInitScript(() => { window.printed = 0; window.print = () => { window.printed += 1; }; });
   await openRequest(page);
-  await page.getByRole('button', { name: 'PDF 저장·인쇄' }).click();
+  await page.getByRole('button', { name: 'PDF 저장과 인쇄' }).click();
   expect(await page.evaluate(() => window.printed)).toBe(1);
 });

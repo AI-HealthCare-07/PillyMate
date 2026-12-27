@@ -89,8 +89,10 @@ export default {
         'sheet-out': { from: { opacity: '1', transform: 'translateY(0)' }, to: { opacity: '0', transform: 'translateY(24px)' } },
         'pop-in': { from: { opacity: '0', transform: 'scale(0.97) translateY(6px)' }, to: { opacity: '1', transform: 'scale(1) translateY(0)' } },
         'pop-out': { from: { opacity: '1', transform: 'scale(1)' }, to: { opacity: '0', transform: 'scale(0.97)' } },
+        float: { '0%, 100%': { translate: '0 0' }, '50%': { translate: '0 -9px' } },
       },
       animation: {
+        float: 'float 5s ease-in-out infinite', // 첫 화면의 예시 카드
         'notice-in': 'notice-in 200ms ease-out',
         page: 'fade-in 180ms ease-out backwards',
         'fade-in': 'fade-in 200ms ease-out',

@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 594건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 596건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -298,6 +298,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ## 7. 화면·데이터 흐름
 
+- [교사가 투약 결과를 보낸 뒤 두 탭이 같은 문서를 보여 줌](troubleshooting/frontend/2026-12-28_%EA%B5%90%EC%82%AC%EA%B0%80_%ED%88%AC%EC%95%BD_%EA%B2%B0%EA%B3%BC%EB%A5%BC_%EB%B3%B4%EB%82%B8_%EB%92%A4_%EB%91%90_%ED%83%AD%EC%9D%B4_%EA%B0%99%EC%9D%80_%EB%AC%B8%EC%84%9C%EB%A5%BC_%EB%B3%B4%EC%97%AC_%EC%A4%8C_PR330_thgPwls98.md)
+- [돌봄 선생님을 "돌봄 선생님님"으로 부르고 PIN 뒤에 "를"을 붙임](troubleshooting/frontend/2026-12-28_%EB%8F%8C%EB%B4%84_%EC%84%A0%EC%83%9D%EB%8B%98%EC%9D%84_%EC%84%A0%EC%83%9D%EB%8B%98%EB%8B%98%EC%9C%BC%EB%A1%9C_%EB%B6%80%EB%A5%B4%EA%B3%A0_PIN_%EB%92%A4%EC%97%90_%EB%A5%BC%EC%9D%84_%EB%B6%99%EC%9E%84_PR330_thgPwls98.md)
 - [부보호자가 다른 보호자의 복약 기록을 취소할 수 있음](troubleshooting/frontend/2026-12-24_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%9E%91%EC%84%B1%EC%9E%90_%EA%B6%8C%ED%95%9C_PR275_soooni1229-art.md)
 
 - [조건이 붙은 용법의 약을 묻지 않고 정해진 약으로 등록할 수 있었음](troubleshooting/frontend/2026-12-25_%EC%A1%B0%EA%B1%B4%EC%9D%B4_%EB%B6%99%EC%9D%80_%EC%9A%A9%EB%B2%95%EC%9D%98_%EC%95%BD%EC%9D%84_%EB%AC%BB%EC%A7%80_%EC%95%8A%EA%B3%A0_%EC%A0%95%ED%95%B4%EC%A7%84_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%93%B1%EB%A1%9D%ED%95%A0_%EC%88%98_%EC%9E%88%EC%97%88%EC%9D%8C_PR304_thgPwls98.md)

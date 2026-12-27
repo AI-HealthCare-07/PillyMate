@@ -119,7 +119,7 @@ export function LifeScopeNotice({
   if (!text) return null;
   const known = scope === 'no_data';
   return (
-    <section className="flex flex-col gap-3 rounded-xl bg-sunk px-4 py-4" aria-labelledby="life-scope-heading">
+    <section className="flex flex-col gap-3 rounded-2xl bg-sunk p-5 lg:p-6" aria-labelledby="life-scope-heading">
       <p className="flex items-start gap-2.5 text-15 text-ink">
         <Info size={20} strokeWidth={2} className="mt-0.5 shrink-0 text-muted" aria-hidden />
         <span className="flex flex-col gap-1">
@@ -235,7 +235,7 @@ export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) 
     <Modal
       open={open}
       onClose={close}
-      title="병명·증상 고치기"
+      title="병명, 증상 고치기"
     >
       <div className="flex flex-col gap-5 px-5 pb-5 pt-4">
         <p className="text-14 text-muted">저장하면 이 처방의 가이드를 새 병명으로 다시 만들어요. 약과 복약 일정·알림은 바뀌지 않아요.</p>

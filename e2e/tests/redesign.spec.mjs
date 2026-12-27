@@ -1,4 +1,5 @@
-import { api, doneTab, expect, giveOnHome, main, openHome, seed, slotTab, slots, test } from './helpers.mjs';
+import { api, doneTab, expect, giveOnHome, main, openFromBell, openHome, openLoginForm, savedGiven, seed, slotTab, slots, switchChild, test } from './helpers.mjs';
+import { SCREENS, makeRequest, openHelper, openTeacher } from './screens.mjs';
 
 // 새 디자인: 올리브 머리와 홈, 본인 동의, 기록, Pilly Chat, MY. 안전 안내가 새 화면에서도 그대로 보이는지도 함께 봐요.
 
@@ -149,17 +150,57 @@ async function openAllergyHome(page, reply, width = 390) {
   return s;
 }
 
-for (const [what, reply, notice] of [
-  ['확인 실패', { status: 500, json: {} }, '지금 쓰는 약의 알레르기를 확인하지 못했어요.'],
-  ['확인하지 못한 약', { json: { warnings: [UNCHECKED], unchecked_allergies: [] } }, '알레르기를 확인하지 못한 약이 있어요: 모르는약.'],
-]) {
-  test(`홈: 휴대폰에서 배지로 알 수 없는 알레르기 안내는 먹였어요 버튼보다 위에 있다: ${what}`, async ({ page }) => {
-    await openAllergyHome(page, () => reply);
-    await expect(page.getByText(notice).filter({ visible: true })).toHaveCount(1);
-    expect(await top(page.getByText(notice))).toBeLessThan(await top(slots(page).getByRole('button', { name: /먹였어요$/ })));
-    await expect(allergyModal(page)).toHaveCount(0);
+test('홈: 휴대폰에서 알레르기 확인 실패 안내는 먹였어요 버튼보다 위에 있다', async ({ page }) => {
+  const notice = page.getByText('지금 쓰는 약의 알레르기를 확인하지 못했어요.');
+  await openAllergyHome(page, () => ({ status: 500, json: {} }));
+  await expect(notice.filter({ visible: true })).toHaveCount(1);
+  expect(await top(notice)).toBeLessThan(await top(slots(page).getByRole('button', { name: /먹였어요$/ })));
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});
+
+const UNCHECKED_TITLE = '약사에게 알레르기를 꼭 알려 주세요';
+for (const width of [390, 1440]) {
+  test(`홈: 앱이 확인하지 못한 알레르기와 약은 창으로 먼저 알리고 X를 눌러야 닫힌다: ${width}px`, async ({ page }) => {
+    let json = { warnings: [UNCHECKED], unchecked_allergies: ['복숭아'] };
+    await openAllergyHome(page, () => ({ json }), width);
+    const modal = page.getByRole('alertdialog', { name: UNCHECKED_TITLE });
+    for (const text of ['문제가 없다는 뜻이 아니에요.', '복숭아', '모르는약']) await expect(modal).toContainText(text);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    await expect(modal.getByRole('button')).toHaveCount(1);
+    await modal.getByRole('button', { name: '닫기' }).click();
+    await expect(modal).toHaveCount(0);
+    // 닫은 뒤에는 홈의 카드에서 다시 볼 수 있어요. 휴대폰은 약 카드 아래예요.
+    const card = main(page).getByRole('region', { name: UNCHECKED_TITLE });
+    for (const text of ['복숭아', '모르는약']) await expect(card).toContainText(text);
+    if (width === 390) expect(await top(card)).toBeGreaterThan(await top(slots(page).getByRole('button', { name: /먹였어요$/ })));
+    // 걸린 약도 있으면 두 번 막지 않고 한 창에서 같이 알려요.
+    json = { warnings: [HIT, UNCHECKED], unchecked_allergies: ['복숭아'] };
+    await page.reload();
+    for (const text of ['걸린약', '땅콩 성분이 들어 있어요.', UNCHECKED_TITLE, '복숭아', '모르는약']) await expect(allergyModal(page)).toContainText(text);
+    await allergyModal(page).getByRole('button', { name: '닫기' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
   });
 }
+
+test('홈: 닫은 알레르기 창은 내용이 줄어도 다시 막지 않고, 새 약이 생기면 다시 알린다', async ({ page }) => {
+  let json = { warnings: [UNCHECKED], unchecked_allergies: ['복숭아'] };
+  const s = await openAllergyHome(page, () => ({ json }));
+  const modal = page.getByRole('alertdialog', { name: UNCHECKED_TITLE });
+  const card = main(page).getByRole('region', { name: UNCHECKED_TITLE });
+  // 다른 기기에서 집 약이 바뀌면 홈이 다시 확인해요.
+  const change = async (next, name) => {
+    json = next;
+    const body = JSON.stringify({ name, started_on: s.today });
+    expect((await api(`/children/${s.children['가온']}/home-medications`, s.owner, { method: 'POST', body })).ok).toBe(true);
+  };
+  await modal.getByRole('button', { name: '닫기' }).click();
+  await change({ warnings: [], unchecked_allergies: ['복숭아'] }, '가상약하나');
+  await expect(card).not.toContainText('모르는약', { timeout: 15_000 });
+  await expect(modal).toHaveCount(0);
+  await change({ warnings: [{ ...UNCHECKED, home_medication_id: 999994, name: '새로모르는약' }], unchecked_allergies: ['복숭아'] }, '가상약둘');
+  await expect(modal).toContainText('새로모르는약', { timeout: 15_000 });
+});
 
 for (const width of [390, 1440]) {
   test(`홈: 알레르기에 걸린 약은 창으로 먼저 알리고 X를 눌러야 닫힌다: ${width}px`, async ({ page }) => {
@@ -679,7 +720,7 @@ test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 �
   await page.route('**/api/v1/push/test', (r) => r.fulfill({ json: { sent: 1 } }));
   await openHome(page, await seed());
   await page.goto('/my');
-  await expect(page.getByRole('switch', { name: DEVICE_SWITCH })).toBeChecked();
+  await expect(main(page).getByRole('switch', { name: DEVICE_SWITCH })).toBeChecked();
   await main(page).getByRole('button', { name: /^복약 알림/ }).click();
   await expect(page.getByRole('heading', { name: '이 기기 알림' })).toBeVisible();
   await expect(main(page).getByRole('switch', { name: '알림 내용 미리보기' })).not.toBeChecked();
@@ -691,7 +732,7 @@ test('MY: 꺼진 기기는 무엇을 허용할지 알려 주고, 차단된 기�
   await pushState(page, 'default');
   await openHome(page, await seed());
   await page.goto('/my');
-  const device = page.getByRole('switch', { name: DEVICE_SWITCH });
+  const device = main(page).getByRole('switch', { name: DEVICE_SWITCH });
   await expect(device).toBeEnabled();
   await expect(device).not.toBeChecked();
   await expect(main(page)).toContainText('다음 창에서 "허용"을 눌러 주세요.');
@@ -706,4 +747,211 @@ test('MY: 꺼진 기기는 무엇을 허용할지 알려 주고, 차단된 기�
   await page.goto('/my/alarms');
   await expect(main(page)).toContainText('알림이 차단돼 있어요');
   await expect(main(page)).not.toContainText('를 켜면 미리보기와 테스트를 할 수 있어요.');
+});
+
+const openBell = async (page) => {
+  await page.getByRole('button', { name: /^알림( [0-9]+개)?$/ }).click();
+  return page.getByRole('dialog', { name: '알림' });
+};
+
+test('알림함에는 복약 체크 버튼이 없다', async ({ page }) => {
+  await openHome(page, await seed());
+  const bell = await openBell(page);
+  await expect(bell.getByRole('region', { name: '가온 알림' }).getByRole('button', { name: /^아침 약/ })).toBeVisible();
+  await expect(bell.getByRole('button', { name: /(먹였어요|발랐어요|챙겼어요|사용했어요)$/ })).toHaveCount(0);
+});
+
+test('알림함: 다른 아이를 보고 있어도 알림을 누르면 그 아이의 홈으로 간다', async ({ page }) => {
+  await openHome(page, await seed());
+  await switchChild(page, '나래');
+  await page.getByRole('banner').first().getByRole('button', { name: 'MY', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'MY', level: 1 })).toBeVisible();
+  await openFromBell(page, '가온', '아침');
+  await expect(page.getByRole('button', { name: '아이 바꾸기, 지금은 가온' })).toBeVisible();
+  await expect(slotTab(page, '아침')).toBeVisible();
+});
+
+test('알림함: 휴대폰 알림은 스위치 하나이고, 차단된 기기는 푸는 방법을 보여 준다', async ({ page }) => {
+  await pushState(page, 'granted', true);
+  const s = await seed();
+  await openHome(page, s);
+  const bell = await openBell(page);
+  const device = bell.getByRole('switch', { name: DEVICE_SWITCH });
+  await expect(device).toBeChecked();
+  await expect(bell.getByRole('switch')).toHaveCount(1);
+  await expect(bell.getByRole('button', { name: '테스트 알림 보내기' })).toHaveCount(0);
+  await pushState(page, 'default');
+  await page.goto('/home');
+  await openBell(page);
+  await expect(device).toBeEnabled();
+  await expect(bell).toContainText('다음 창에서 "허용"을 눌러 주세요.');
+  await pushState(page, 'denied');
+  await page.goto('/home');
+  await openBell(page);
+  await expect(device).toBeDisabled();
+  await expect(bell).toContainText('이 화면을 새로 고쳐 주세요.');
+  await expect(bell.getByText('알림이 차단돼 있어요')).toHaveCount(1);
+});
+
+test('알림함: 알림함에서 알림을 끄면 MY의 스위치도 함께 꺼진다', async ({ page }) => {
+  await page.addInitScript(() => {
+    let on = true;
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+    const subscription = { endpoint: 'https://push.test/1', toJSON: () => ({}), unsubscribe: async () => { on = false; return true; } };
+    ServiceWorkerContainer.prototype.getRegistration = async () => ({ pushManager: { getSubscription: async () => (on ? subscription : null) } });
+  });
+  await page.route('**/api/v1/push/**', (r) => r.fulfill({ json: {} }));
+  await openHome(page, await seed());
+  await page.goto('/my');
+  const device = main(page).getByRole('switch', { name: DEVICE_SWITCH });
+  await expect(device).toBeChecked();
+  const bell = await openBell(page);
+  await bell.getByRole('switch', { name: DEVICE_SWITCH }).click();
+  await expect(bell.getByRole('status')).toHaveText('이 기기의 알림을 껐어요.');
+  await expect(bell.getByRole('switch', { name: DEVICE_SWITCH })).not.toBeChecked();
+  await expect(device).not.toBeChecked();
+});
+
+// ── 나머지 화면: 화면마다 여는 방법은 screens.mjs에 있어요
+for (const [name, title, open] of SCREENS) {
+  test(`나머지 화면: ${name}, 올리브 머리 하나로 시작하고 옆으로 밀리지 않는다`, async ({ page }) => {
+    const s = await seed();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, s);
+    if (title) {
+      const hero = page.locator('[data-app-hero]');
+      await expect(hero.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+      await expect(hero).toHaveCount(1);
+    }
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await noSideScroll(page);
+      if (title) {
+        await expect(page.locator('[data-app-hero]')).toBeVisible();
+        expect(await darkOnOlive(page), `${name} ${width}px`).toEqual([]);
+      }
+    }
+    await expect(page.getByText(/선생님님|PIN를/)).toHaveCount(0);
+  });
+}
+
+test('첫 화면: 로그인에는 카카오 버튼이 있고 회원가입에는 없다', async ({ page }) => {
+  const kakao = page.getByRole('button', { name: /카카오/ });
+  const open = Object.fromEntries(SCREENS.map(([name, , fn]) => [name, fn]));
+  await open['회원가입'](page);
+  await expect(kakao).toHaveCount(0);
+  await open['로그인'](page);
+  await expect(kakao).toBeVisible();
+});
+
+test('첫 화면: 앱 주소로 들어오거나 로그인이 풀리면 이메일 칸이 바로 보이고, 새 방문은 소개가 먼저 보인다', async ({ page }) => {
+  const s = await seed();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /처방전 한 장이면/ })).toBeVisible();
+  await expect(page.getByLabel('이메일')).toHaveCount(0);
+  await openLoginForm(page);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: /처방전 한 장이면/ })).toBeVisible();
+  await page.goto('/login?reason=expired');
+  await expect(page.getByLabel('이메일')).toBeVisible();
+  await page.goto('/share');
+  await page.getByLabel('이메일').fill(s.owner.email);
+  await page.getByLabel('비밀번호').fill(s.password);
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await expect(page).toHaveURL(/\/home$/);
+});
+
+test('카카오 시작: 두 갈래로 이어지고, 그만두면 로그인 칸으로 돌아온다', async ({ page }) => {
+  const open = Object.fromEntries(SCREENS.map(([name, , fn]) => [name, fn]));
+  await open['카카오 시작'](page);
+  await page.getByRole('button', { name: /^기존 계정 연결하기/ }).click();
+  await expect(page.getByRole('heading', { name: '카카오 계정 연결' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '카카오 계정 연결하기' })).toBeVisible();
+  await page.getByRole('button', { name: '카카오 인증 취소' }).click();
+  await expect(page.getByRole('button', { name: '카카오 로그인' })).toBeVisible();
+
+  await open['카카오 시작'](page);
+  await page.getByRole('button', { name: /^새로운 회원으로 가입하기/ }).click();
+  await page.getByLabel('전체 동의하기').check();
+  await page.getByRole('button', { name: '동의하고 계속하기' }).click();
+  await expect(page.getByRole('heading', { name: '회원가입' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '카카오 인증 취소' })).toBeVisible();
+  await page.getByRole('button', { name: '뒤로' }).click();
+  await expect(page.getByRole('heading', { name: '카카오 인증이 완료되었어요!' })).toBeVisible();
+  await page.getByRole('button', { name: '로그인 화면으로 돌아가기' }).click();
+  await expect(page.getByLabel('이메일')).toBeVisible();
+});
+
+test('함께 돌보기: 초대 링크를 만들면 보낸 초대 창이 열리고, 닫았다 다시 열어도 같은 링크와 PIN이 있다', async ({ page }) => {
+  const s = await seed();
+  await openHome(page, s);
+  await page.clock.setSystemTime(new Date()); // 링크와 PIN의 남은 시간은 서버의 실제 시각에서 계산해요
+  await page.goto('/share');
+  await main(page).getByRole('button', { name: '초대 링크 만들기' }).click();
+  const sent = page.getByRole('dialog', { name: '보낸 초대' });
+  const link = await sent.getByLabel('초대 링크', { exact: true }).inputValue();
+  const pin = (await sent.innerText()).match(/\b\d{3}\s?\d{3}\b/)[0];
+  for (const button of ['초대 링크 복사하기', 'PIN 복사하기', '이 초대 취소', '링크 바꾸기']) await expect(sent.getByRole('button', { name: button })).toBeVisible();
+  await expect(sent.getByRole('img', { name: /초대 QR코드/ })).toBeVisible();
+  await sent.getByRole('button', { name: 'PIN 복사하기' }).click();
+  await expect(page.getByText(/PIN을 (복사했어요|직접 복사해)/).first()).toBeVisible();
+  await sent.getByRole('button', { name: '닫기' }).first().click();
+  await expect(sent).toBeHidden();
+  await main(page).getByRole('button', { name: /보낸 초대/ }).first().click();
+  await expect(sent.getByLabel('초대 링크', { exact: true })).toHaveValue(link);
+  await expect(sent).toContainText(pin);
+  await sent.getByRole('button', { name: '이 초대 취소' }).click();
+  await expect(main(page).getByRole('button', { name: '초대 링크 만들기' })).toBeVisible();
+});
+
+test('복약 돌보미: 이름이 님으로 끝나도 님을 한 번만 붙이고, 먹였다고 남기면 저장된다', async ({ page }) => {
+  const s = await seed();
+  await openHelper(page, s, '돌봄 선생님');
+  await expect(page.getByText(/다른 분이 먹였다고 남긴 기록은/)).toHaveCount(0);
+  await page.getByRole('button', { name: '아침 약 먹였어요' }).click();
+  await page.getByRole('alertdialog', { name: '아침 약을 먹였나요?' }).getByRole('button', { name: '먹였어요', exact: true }).click();
+  await expect.poll(() => savedGiven(s.prescriptions[0], '아침')).toBe(true);
+  await expect(page.getByRole('heading', { name: '돌봄 선생님, 안녕하세요!' })).toBeVisible();
+});
+
+test('투약의뢰서: 보관 방법을 확인하는 단계는 없고 문서의 보관 칸은 남는다', async ({ page }) => {
+  const s = await seed();
+  await openHome(page, s);
+  await page.goto('/medication-request');
+  await main(page).getByRole('button', { name: /^점심 맡길 수 있는 약/ }).click();
+  await expect(page.getByText(/보관 방법을 (약봉투로 )?확인했/)).toHaveCount(0);
+  await expect(page.getByText('보관 방법을 확인해 주세요.')).toHaveCount(0);
+  const { request_id: id } = await makeRequest(s);
+  await page.goto(`/medication-request/result?id=${id}`);
+  await expect(main(page).getByText(/보관/).first()).toBeVisible();
+});
+
+test('투약확인서: 보낸 뒤 두 탭이 결과와 의뢰 내용을 따로 보여 준다', async ({ page }) => {
+  const s = await seed();
+  await openTeacher(page, s);
+  await expect(page.getByRole('radiogroup')).toHaveCount(s.prescriptions[0].medication_ids.length);
+  for (const group of await page.getByRole('radiogroup').all()) await group.getByRole('radio', { name: '투약 완료' }).click();
+  for (const time of await page.getByLabel(/실제 투약 시간/).all()) await time.fill('00:00');
+  await page.getByLabel(/특이사항/).fill('먹은 뒤 잘 놀았어요');
+  await page.getByLabel(/담당 교사 이름/).fill('가상교사');
+  const canvas = page.getByLabel(/교사 서명/).first();
+  await canvas.scrollIntoViewIfNeeded();
+  const pad = await canvas.boundingBox();
+  await page.mouse.move(pad.x + 20, pad.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(pad.x + 90, pad.y + 50, { steps: 5 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: '보호자에게 결과 보내기' }).click();
+
+  const sent = page.getByRole('tab', { name: '보낸 투약확인서' });
+  await expect(sent).toHaveAttribute('aria-selected', 'true');
+  const body = page.locator('main');
+  await expect(body.getByText('먹은 뒤 잘 놀았어요').filter({ visible: true }).first()).toBeVisible();
+  await expect(body.getByText(/가상교사/).filter({ visible: true }).first()).toBeVisible();
+  await expect(body.getByText(/가상보호자/).filter({ visible: true })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: '보호자 의뢰서 보기' }).click();
+  await expect(body.getByText(/가상보호자/).filter({ visible: true }).first()).toBeVisible();
+  await expect(body.getByText('콧물').filter({ visible: true }).first()).toBeVisible();
+  await expect(body.getByText(/먹은 뒤 잘 놀았어요|가상교사|기다리는 중/).filter({ visible: true })).toHaveCount(0);
 });
