@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Smartphone } from 'lucide-react';
 import { AppShell, Header } from '../components/ui/layout.jsx';
+import { insetDivider } from '../components/my/MyRows.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
@@ -1306,7 +1307,7 @@ export function MedicationRequestResult({ id, embedded = false, onShareChange })
   return (
     <div className={`flex min-w-0 flex-col gap-4 ${embedded ? '' : 'px-4 pb-8 pt-1 lg:px-0 lg:pt-4'}`}>
       {error && <p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{error}</p>}
-      {!error && !req && <p role="status" className="px-5 py-10 text-center text-15 text-muted">불러오고 있어요.</p>}
+      {!error && !req && <p role="status" className={`px-5 py-10 text-center text-15 text-muted ${embedded ? 'rounded-2xl border border-line bg-surface' : ''}`}>불러오고 있어요.</p>}
       {req && (
         <>
           {sum ? (
@@ -1468,7 +1469,7 @@ export function MedicationRequestList({ list, selectedId, onSelect }) {
   if (!items.length) return <p className="rounded-2xl border border-line bg-surface px-5 py-10 text-center text-15 text-muted">아직 보낸 투약의뢰서가 없어요. 맡길 약이 있으면 이 탭 위쪽의 ‘투약의뢰서 만들기’를 눌러 주세요.</p>;
   return (
     <section aria-label="보낸 투약의뢰서" className="flex min-w-0 flex-col gap-3 lg:gap-4">
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:rounded-2xl lg:shadow-lift">
+      <ul className={`overflow-hidden rounded-2xl border border-line bg-surface shadow-lift ${insetDivider}`}>
         {items.map((r) => <RequestRow key={r.request_id} r={r} selected={r.request_id === selectedId} onSelect={onSelect} />)}
       </ul>
       {status === 'error' && <p role="alert" className="text-center text-14 text-danger">{error}</p>}

@@ -17,7 +17,6 @@ test('알림창에서 체크한 값이 홈·달력에 같고, 달력에서 고�
   await page.goto('/history');
   await page.getByRole('button', { name: /, 오늘, 일부 먹였어요/ }).click();
   await expect(page.getByText(/^먹였어요 · /)).toHaveCount(1);
-  await page.keyboard.press('Escape');
 
   // 달력에서는 지난 날짜만 고칠 수 있어요. 달이 바뀐 첫날에는 어제가 지난달 칸에 있어요.
   const yesterday = addDays(s.today, -1);

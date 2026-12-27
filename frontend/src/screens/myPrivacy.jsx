@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { fetchChildConsents } from '../api/childConsents.js';
-import { ChildListStatus, ChildPanel, MyAction } from '../components/my/MyRows.jsx';
+import { ChildListStatus, ChildPanel, MyAction, MyCard, insetDivider } from '../components/my/MyRows.jsx';
 import { Button } from '../components/ui/Button.jsx';
-import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { Panel, Tag } from '../components/ui/misc.jsx';
 import { PRIVACY_CONTACT_EMAIL, privacyContactText } from '../data/privacy.js';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -49,8 +49,8 @@ function ConsentRow({ record, state }) {
         <ConsentTag withdrawn={withdrawn_at} checkGuardian={checkGuardian} confirmed={confirmed_at} />
       </div>
       <p className="text-14 text-muted">
-        {subject === 'CHILD' ? '아이 본인' : '보호자'} · {dateOf(agreed_at)} 동의
-        {withdrawn_at ? ` · ${dateOf(withdrawn_at)} 철회` : checkGuardian && confirmed_at && ` · ${dateOf(confirmed_at)} 확인`}
+        {subject === 'CHILD' ? '아이 본인' : '보호자'}, {dateOf(agreed_at)} 동의
+        {withdrawn_at ? `, ${dateOf(withdrawn_at)} 철회` : checkGuardian && confirmed_at && `, ${dateOf(confirmed_at)} 확인`}
       </p>
     </li>
   );
@@ -81,7 +81,7 @@ function ConsentHistory({ childId }) {
   if (!data) return <p role="status" className="p-4 text-15 text-muted">동의 기록을 불러오고 있어요.</p>;
   if (!data.records.length) return <p className="p-4 text-15 text-muted">남아 있는 동의 기록이 없어요</p>;
   return (
-    <ul className="divide-y divide-line">
+    <ul className={insetDivider}>
       {data.records.map((record) => (
         <ConsentRow key={`${record.item}-${record.subject}`} record={record} state={data.state} />
       ))}
@@ -94,27 +94,26 @@ export function MyPrivacyScreen({ go, back, onTab }) {
   const owned = childList.filter((child) => child.role === 'OWNER');
 
   return (
-    <AppShell tab="my" onTab={onTab} scroll="document" header={<Header title="개인정보·동의 내역" onBack={() => back('my')} />}>
-      <Body>
-        {status !== 'ready' ? <Panel><ChildListStatus /></Panel> : !owned.length ? (
-          <Panel className="p-4 text-15 text-muted">내가 등록한 아이가 없어요</Panel>
+    <AppShell tab="my" onTab={onTab} width="wide" scroll="document" hero={<PageHero title="개인정보 및 동의 내역" onBack={() => back('my')} />}>
+      <Body className="!gap-4 !pt-0">
+        {status !== 'ready' ? <Panel tone="raised"><ChildListStatus /></Panel> : !owned.length ? (
+          <Panel tone="raised" className="p-4 text-15 text-muted">내가 등록한 아이가 없어요</Panel>
         ) : owned.map((child) => (
           <ChildPanel key={child.id} child={child}>
             <ConsentHistory childId={child.id} />
             <MyAction onClick={() => go('child-edit', { childId: child.id, focus: 'consent' })}>동의 관리하기</MyAction>
           </ChildPanel>
         ))}
-        <section className="flex flex-col gap-2">
-          <h2 className="text-17 font-bold">개인정보 문의</h2>
-          <Panel className="p-4">
+        <MyCard title="개인정보 문의">
+          <div className="px-4 py-3.5">
             <p className="break-words text-14 text-muted">{privacyContactText()}</p>
             {PRIVACY_CONTACT_EMAIL && (
               <a href={`mailto:${PRIVACY_CONTACT_EMAIL}`} className="mt-1 inline-flex min-h-11 items-center gap-2 text-15 font-semibold text-brand hover:underline">
                 <Mail size={18} aria-hidden />이메일로 문의하기
               </a>
             )}
-          </Panel>
-        </section>
+          </div>
+        </MyCard>
       </Body>
     </AppShell>
   );

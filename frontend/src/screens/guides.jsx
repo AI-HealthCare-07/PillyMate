@@ -39,10 +39,10 @@ export function GuidesPanel({ child, go, selectedId, onSelect }) {
     <>
       <div className={`flex min-w-0 flex-1 flex-col gap-5 lg:gap-4 ${list.length ? '' : 'lg:col-span-2 lg:self-stretch'}`}>
         {/* 복약 알림을 휴대폰 알림창으로 받기 (웹 푸시). 가이드가 있을 때만 — 알림을 켤 처방이 있어서요. */}
-        {list.length > 0 && <PushOptIn className="lg:rounded-2xl lg:shadow-card" />}
+        {list.length > 0 && <PushOptIn className="!rounded-2xl shadow-card" />}
 
         {list.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-line bg-surface px-5 py-12 text-center lg:py-16">
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-line bg-surface px-5 py-12 text-center lg:py-16">
             <span className="flex size-12 items-center justify-center rounded-full bg-brand-soft text-brand">
               <BookOpen size={24} strokeWidth={1.75} aria-hidden />
             </span>
@@ -107,7 +107,7 @@ export function GuidesPanel({ child, go, selectedId, onSelect }) {
 function GuideCard({ guide: g, child, active, ended, selected, onOpen, alarmOn, onAlarmChange, alarmTimes, onEditTimes, onDelete }) {
   const { month, day } = dateParts(g.date);
   return (
-    <article className={`overflow-hidden rounded-xl border bg-surface lg:rounded-2xl lg:shadow-lift ${selected ? 'border-brand ring-1 ring-brand' : 'border-line'}`}>
+    <article className={`overflow-hidden rounded-2xl border bg-surface shadow-lift ${selected ? 'border-brand ring-1 ring-brand' : 'border-line'}`}>
       <h2>
         <button
           type="button"
