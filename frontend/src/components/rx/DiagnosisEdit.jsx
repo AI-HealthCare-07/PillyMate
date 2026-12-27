@@ -52,7 +52,7 @@ function scopeText(scope, diagnosis, symptoms, missingQuotes, context) {
 
 /**
  * context(서버 lifeContext, fe-10) — { known: [{label, value}], unknown: [이름], written, symptoms: [{symptom, hasGuide, hasDoc}] }.
- * written은 보호자가 특이사항에 적은 글 그대로예요. 확인된 정보와 나눠 보여 주고, 그 글로 병명이나 증상을 판단하지 않아요.
+ * written은 보호자가 메모에 적은 글 그대로예요. 확인된 정보와 나눠 보여 주고, 그 글로 병명이나 증상을 판단하지 않아요.
  * 모두 저장된 사실이에요(나이·처방 약 수·고른 증상·병명 유무). 새 안내 문장을 만들지 않아요. 예전 서버 응답이면 없어서 예전처럼 보여요.
  * fallback(기본 가이드)은 원문이 일부만 들어가요. 서버가 원문이 화면에 나가는 증상만 hasGuide로 줘요 (#227 리뷰).
  */
@@ -70,10 +70,10 @@ function ScopeFacts({ context, fallback = false }) {
       {written && (
         <div className="flex flex-col gap-0.5 text-14">
           <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="shrink-0 font-semibold text-muted">적어 주신 특이사항</span>
+            <span className="shrink-0 font-semibold text-muted">적어 주신 내용</span>
             <span className="min-w-0 whitespace-pre-line break-words text-ink">{written}</span>
           </p>
-          <p className="text-13 text-muted">적어 주신 글만으로 병명이나 증상을 정하지 않아요.</p>
+          <p className="text-13 text-muted">적어 주신 글만으로 병명이나 증상을 정하지 않아요. 버튼에서 고르지 않은 증상은 확인된 증상 목록에 넣지 않아요.</p>
         </div>
       )}
       {unknown.length > 0 && (
