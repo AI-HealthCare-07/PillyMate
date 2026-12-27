@@ -35,7 +35,7 @@ from app.services.guide.combination_notice import REASON as COMBINATION_REASON
 from app.services.guide.combination_notice import REASON_CHECK as COMBINATION_CHECK_REASON
 from app.services.guide.combination_notice import REASON_DUR as COMBINATION_DUR_REASON
 from app.services.guide.combination_notice import REASON_DUR_CONDITION as COMBINATION_DUR_CONDITION_REASON
-from app.services.guide.combination_notice import apply_prescribed_combinations, emergency_exceptions
+from app.services.guide.combination_notice import apply_prescribed_combinations
 from app.services.guide.disease_lookalike_words import drop_other_disease_words
 from app.services.guide.drug_name_normalize import bracket_text
 from app.services.guide.drug_reference import build_references_with_report, route_of_form, site_of
@@ -692,11 +692,11 @@ def generate_guide(
     # 계열 알레르기 규칙이 안 건 약: 판단할 수 없는 알레르기 LLM 문장 정리, 처방 메모 기저질환의 허가 문장 연결
     guide = apply_label_followups(guide, set(code_cautions), allergies, meds, prescription)
     # 함께 처방된 약이 허가 원문의 병용 금기에 적혀 있으면 어떤 조합인지 두 카드에 알린다 (combination_notice)
-    # 식약처 DUR 병용금기 표가 있으면 보완한다 (조건의 나이는 아이 나이로 판단)
+    # 팀 결정: 동일 처방의 DUR 병용금기는 검사하지 않는다. 다른 처방·집 약은 medication_interactions에서 확인한다.
     combined = apply_prescribed_combinations(
-        guide, meds, set(code_cautions) | set(dur_alerts) | set(label_taboos), age_months
+        guide, meds, set(code_cautions) | set(dur_alerts) | set(label_taboos), age_months, include_dur=False
     )
-    # 허가 원문 금기 / DUR 금기 / DUR 조건 확인 / 같이 먹여도 되는지 확인
+    # 기존 이유 분류는 보존한다. 운영 가이드에서는 허가 원문·검수 문서 이유만 나온다.
     for reason in (
         COMBINATION_REASON,
         COMBINATION_DUR_REASON,
@@ -704,9 +704,6 @@ def generate_guide(
         COMBINATION_CHECK_REASON,
     ):
         guide = require_pharmacist_check(guide, {m for m, r in combined.items() if r == reason}, reason)
-    # DUR '위급상황 제외' 조합: 보호자 화면(약사 확인 칸·챗봇)에는 내지 않고 서버 로그에만 남긴다 (#173 리뷰)
-    if emergency := emergency_exceptions(meds, age_months):
-        logger.info("DUR 위급상황 예외 조합 (보호자 화면에는 안 냄): medication_ids=%s", sorted(emergency))
     # 코드가 붙인 약사 확인·DUR 문구('복용하기 전에')까지 외용약 동사로 바꾼다
     guide = fix_internal_field_names(guide)
     joined = {c["medication_id"]: (c.get("pharmacist_check") or {}).get("reason") for c in guide["medications"]}
@@ -1672,6 +1669,9 @@ def _move_drowsy_to_cautions(card: dict[str, Any]) -> None:
     # 졸음 낱말만 같아도 같은 안내라고 보지는 않는다. 함께 적힌 중단 조건 등 다른 내용이 사라질 수 있다.
     existing = {sentence.strip() for cell in cautions for sentence in _SENTENCE_END.split(cell)}
     existing.update(cautions)
+    # 조건이나 중단 안내가 없는 동일한 단순 졸음 문장만 중복 제거한다.
+    if "졸릴 수 있으니 지켜봐 주세요." in existing:
+        existing.add(DROWSY_SENTENCE)
     cautions.extend(t for t in dict.fromkeys(drowsy) if t not in existing)
     if len(cautions) > MAX_CAUTIONS:
         cautions = [*cautions[: MAX_CAUTIONS - 1], tn.join_sentences(cautions[MAX_CAUTIONS - 1 :])]
@@ -1683,7 +1683,7 @@ def fix_drowsiness_and_driving(guide: dict[str, Any]) -> dict[str, Any]:
 
     1) '운전'이 든 문장은 뺀다 (요약·약 카드·약사 확인 이유·생활 안내 메모). 아이 가이드에 맞지 않는 말이다.
        '졸릴 수 있으니 약을 먹은 뒤 운전은 하지 않아요'처럼 졸음 안내였으면 '졸릴 수 있어요.'만 남긴다.
-    2) 먹이는 법 칸의 졸음 문장은 주의 칸으로 옮긴다. 같은 문장이 이미 있으면 중복해서 넣지 않는다.
+    2) 먹이는 법 칸의 졸음 문장은 주의 칸으로 옮긴다. 같은 문장이나 명확히 같은 단순 졸음 안내가 이미 있으면 중복해서 넣지 않는다.
        주의 칸이 가득(4개)이면 끝 문장들을 이어 붙여 기존 주의와 새 안내를 모두 남긴다.
        먹이는 법이 졸음 문장뿐이면 칸이 비지 않게 그대로 둔다.
     """

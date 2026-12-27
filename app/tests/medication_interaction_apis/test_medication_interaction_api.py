@@ -89,7 +89,8 @@ class TestMedicationInteractions(TestCase):
         await rx(child_id, "소아과", [("클래리시드건조시럽", CLARITH)])
         await rx(child_id, "이비인후과", [("돔페리돈정", DOMPERIDONE)])
 
-        result = await check_child_interactions(child, TODAY)
+        with patch("app.services.medication_interactions.config.DUR_COMBINATION_ENABLED", False):
+            result = await check_child_interactions(child, TODAY)
 
         assert result.dur_checked is True
         assert [(x.kind, x.a.name, x.b.name, x.reason, x.condition) for x in result.interactions] == [
@@ -116,7 +117,9 @@ class TestMedicationInteractions(TestCase):
         await rx(child_id, "소아과", [("클래리시드건조시럽", CLARITH), ("돔페리돈정", DOMPERIDONE)])
         await rx(child_id, "지난 처방", [("돔페리돈정", DOMPERIDONE)], start=TODAY - timedelta(days=10), days=3)
 
-        result = await check_child_interactions(child, TODAY)
+        with patch("app.services.medication_interactions.dur_api.fetch_items") as fetch:
+            result = await check_child_interactions(child, TODAY)
+        fetch.assert_not_called()
 
         assert result.interactions == []
         assert result.checked_count == 2  # 기간이 끝난 처방은 넣지 않는다

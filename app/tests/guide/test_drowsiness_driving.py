@@ -114,3 +114,22 @@ def test_overflow_keeps_stop_notice_ahead_of_general_cautions() -> None:
     )
     caution_order(g)
     assert _card(g)["cautions"] == [first, f"{stop} {drowsy}", "주의 2예요.", "주의 3이에요."]
+
+
+def test_plain_drowsy_sentence_is_not_repeated_after_explicit_drowsy_notice():
+    caution = "졸릴 수 있으니 지켜봐 주세요."
+    g = fix_drowsiness_and_driving(_guide(["처방에 따라 먹여요.", DROWSY_SENTENCE], [caution]))
+    assert _card(g)["cautions"] == [caution]
+
+
+def test_distinct_stop_notice_is_kept_even_with_equivalent_drowsy_notice():
+    caution = "졸릴 수 있으니 지켜봐 주세요."
+    combined = f"{DROWSY_SENTENCE} 깨우기 어려우면 진료받아요."
+    g = fix_drowsiness_and_driving(_guide(["처방에 따라 먹여요.", combined], [caution]))
+    assert _card(g)["cautions"] == [caution, combined]
+
+
+def test_conditional_or_negated_drowsy_caution_does_not_remove_plain_notice():
+    for caution in ("밤에만 졸릴 수 있어요.", "졸리지 않을 수도 있어요."):
+        g = fix_drowsiness_and_driving(_guide(["처방에 따라 먹여요.", DROWSY_SENTENCE], [caution]))
+        assert _card(g)["cautions"] == [caution, DROWSY_SENTENCE]

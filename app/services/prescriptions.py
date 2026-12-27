@@ -55,6 +55,7 @@ from app.services.pill_bag_attach import (
     mismatch_reason,
     pill_bag_of,
 )
+from app.services.prescription_duplicates import DUPLICATE_CODE, duplicate_candidates, effective_date
 from app.services.prescription_image import discard_prescription_image
 from ocr.vaginal_medicine_names import is_vaginal_medicine
 
@@ -416,33 +417,61 @@ class PrescriptionService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
         return p
 
+    async def _lock_for_confirm(self, p: Prescription, guardian_id: int) -> Prescription:
+        # 같은 아이의 등록·확정은 순서대로 처리한다. 잠금 뒤 최신 처방과 약을 다시 읽는다.
+        child = await Child.filter(id=p.child_id, guardian_id=guardian_id).select_for_update().first()
+        if child is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+        current = await self.repo.lock_prescription(p.id)
+        if current is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MSG_NOT_FOUND)
+        return current
+
+    async def _check_duplicate_candidates(self, p: Prescription, request: PrescriptionConfirmRequest) -> None:
+        candidates = await duplicate_candidates(
+            p,
+            request.prescription_date or effective_date(p),
+            request.hospital_name or p.hospital_name,
+            [m.name for m in request.medications],
+        )
+        if any(c["prescription_id"] not in request.acknowledged_duplicate_ids for c in candidates):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": DUPLICATE_CODE,
+                    "message": "비슷한 처방이 이미 있어요. 별도 처방인지 확인해 주세요.",
+                    "candidates": candidates,
+                },
+            )
+
     # ------------------------------------------------------------------ 7. 처방 확정
     async def confirm(
         self, prescription_id: int, guardian_id: int, request: PrescriptionConfirmRequest
     ) -> PrescriptionDetailResponse:
         p = await self._get(prescription_id, guardian_id)
-        if p.status == PrescriptionStatus.GUIDE_DONE or await self.repo.has_guide(p.id):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_LOCKED)
-        if not request.medications:
-            raise HTTPException(status_code=HTTP_422, detail=MSG_NO_MED)
-        if any(m.as_needed and m.daily_count is not None for m in request.medications):
-            raise HTTPException(status_code=HTTP_422, detail=MSG_AS_NEEDED)
-        missing = missing_fields(request)
-        if missing:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail=f"필수 항목을 입력해 주세요: {', '.join(missing)}"
-            )
-
-        existing = {m.id: m for m in await self.repo.get_medications(p.id)}
-        sent_ids = [m.medication_id for m in request.medications if m.medication_id is not None]
-        if any(i not in existing for i in sent_ids) or len(sent_ids) != len(set(sent_ids)):
-            raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_MED)
-        if any(m.item_seq and find_by_item_seq(m.item_seq) is None for m in request.medications):
-            raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_DRUG)
-        require_medication_answers(p, existing, request)
-        has_codes = require_codes_answer(p, request)
-
         async with in_transaction():
+            p = await self._lock_for_confirm(p, guardian_id)
+            if p.status == PrescriptionStatus.GUIDE_DONE or await self.repo.has_guide(p.id):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MSG_LOCKED)
+            if not request.medications:
+                raise HTTPException(status_code=HTTP_422, detail=MSG_NO_MED)
+            if any(m.as_needed and m.daily_count is not None for m in request.medications):
+                raise HTTPException(status_code=HTTP_422, detail=MSG_AS_NEEDED)
+            missing = missing_fields(request)
+            if missing:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=f"필수 항목을 입력해 주세요: {', '.join(missing)}"
+                )
+
+            existing = {m.id: m for m in await self.repo.get_medications(p.id)}
+            sent_ids = [m.medication_id for m in request.medications if m.medication_id is not None]
+            if any(i not in existing for i in sent_ids) or len(sent_ids) != len(set(sent_ids)):
+                raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_MED)
+            if any(m.item_seq and find_by_item_seq(m.item_seq) is None for m in request.medications):
+                raise HTTPException(status_code=HTTP_422, detail=MSG_UNKNOWN_DRUG)
+            require_medication_answers(p, existing, request)
+            has_codes = require_codes_answer(p, request)
+            await self._check_duplicate_candidates(p, request)
             await self.repo.update_prescription(
                 p,
                 {

@@ -122,6 +122,17 @@ class TestPrescriptionRegistrationAPI(TestCase):
         with patch(f"{SERVICE}.run_ocr", run_ocr):
             return await upload(headers, child.id), child
 
+    async def test_duplicate_upload_returns_candidate_without_confirming(self):
+        headers = await login("duplicate@example.com")
+        child = await make_child("duplicate@example.com")
+        with patch(f"{SERVICE}.run_ocr", return_value=ocr_result(0.95)):
+            first = await upload(headers, child.id)
+            second = await upload(headers, child.id)
+        assert first.status_code == second.status_code == 201
+        assert first.json()["duplicate_candidate_ids"] == []
+        assert second.json()["duplicate_candidate_ids"] == [first.json()["prescription_id"]]
+        assert second.json()["status"] == "OCR_DONE"
+
     async def test_confident_result_is_saved_without_raw_text(self) -> None:
         response, child = await self.register("ok@example.com", ocr_result(0.95, 0.8))
 
