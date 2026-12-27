@@ -500,7 +500,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   // 이 처방에서 보호자가 이미 고친 값(화면을 옮겼다 왔을 때)이 있으면 그 값으로 시작해요.
   // 화면을 열 때 한 번만 읽어요. 렌더마다 읽으면 확정 뒤 지운 값이 '이어서 보여 준 값'으로 바뀌며 다시 저장돼요.
   const [edits] = useState(() => getConfirmEdits(prescriptionId));
-  const { recordPrescription, visitsOf, deletePrescription, serverLoaded, reloadServer } = useRecords();
+  const { recordPrescription, visitsOf, deletePrescription, serverLoaded, retryFailedServerLoad } = useRecords();
   const navigate = useNavigate();
   const { child: selectedChild, childList } = useSelectedChild();
   // 처방의 주인 아이 — 위 칩에서 다른 아이를 골라도 이 처방은 원래 아이 것이에요.
@@ -710,7 +710,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     codesQuestionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     codesQuestionRef.current?.querySelector('button')?.focus({ preventScroll: true });
   };
-  const make = async ({ skipOverlapCheck = false } = {}) => {
+  const make = async ({ skipOverlapCheck = false, acknowledgedIds = [] } = {}) => {
     if (saving || savingRef.current) return;
     setFormError('');
     if (pendingNames > 0) {
@@ -752,9 +752,9 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
 
     // 같은 아이에게 이미 확정된 처방 중 겹쳐 보이는 것이 있으면 먼저 물어봐요(같은 처방이 두 번 확정돼 복약 일정·알림이 두 배가 되지 않게).
     if (!skipOverlapCheck) {
-      // 이전 처방을 아직 못 받았으면(새로고침 직후, 불러오기 실패) '겹치는 처방 없음'으로 보지 않고 다시 받아요.
+      // 이전 처방을 아직 못 받았으면 '겹치는 처방 없음'으로 보지 않아요. 실패했을 때만 다시 받아요.
       if (!child || !serverLoaded) {
-        if (!serverLoaded) reloadServer();
+        if (!serverLoaded) retryFailedServerLoad();
         fail('이전 처방 기록을 불러오는 중이에요. 잠시 후 다시 눌러 주세요.');
         return;
       }
@@ -783,10 +783,20 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           // 특이사항은 이 화면에서 고치지 않아요. null이면 서버가 등록 때 저장한 값을 그대로 둬요.
           symptom_notes: null,
           medications: items,
+          acknowledged_duplicate_ids: acknowledgedIds,
         });
       } catch (error) {
         savingRef.current = false;
         setSaving(false);
+        if (error.status === 409 && error.detail?.code === 'DUPLICATE_PRESCRIPTION' && Array.isArray(error.detail.candidates)) {
+          if (mountedRef.current) setOverlaps(error.detail.candidates.map((candidate) => ({
+            id: `rx${candidate.prescription_id}`, prescriptionId: candidate.prescription_id,
+            date: candidate.prescription_date, hospital: candidate.hospital_name ?? '병원 이름 없음',
+            disease: candidate.diagnosis_user_input, sourceType: candidate.source_type,
+            status: ['CONFIRMED', 'GUIDE_DONE'].includes(candidate.status) ? null : '확인 전',
+          })));
+          return;
+        }
         fail(error.message || '처방 내용을 저장하지 못했어요.');
         return;
       }
@@ -1047,7 +1057,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
         </div>
         <div className="flex flex-col gap-2">
           <DialogActions>
-            <Button className="w-full" onClick={() => { setOverlaps(null); make({ skipOverlapCheck: true }); }}>별도 처방으로 등록하기</Button>
+            <Button className="w-full" onClick={() => { setOverlaps(null); make({ skipOverlapCheck: true, acknowledgedIds: overlaps.map((v) => v.prescriptionId) }); }}>별도 처방으로 등록하기</Button>
             <Button variant="secondary" className="w-full" onClick={() => { setOverlaps(null); navigate('/history?tab=health'); }}>기존 처방 확인하기</Button>
           </DialogActions>
           <button type="button" onClick={() => setOverlaps(null)} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">등록 취소(확정하지 않기)</button>

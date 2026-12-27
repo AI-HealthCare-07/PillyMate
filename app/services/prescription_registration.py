@@ -25,6 +25,7 @@ from app.models.prescriptions import Prescription, PrescriptionStatus, SourceTyp
 from app.services.diagnosis_input import clean_diagnosis, clean_symptoms
 from app.services.ocr_snapshot import corrected_names
 from app.services.pdf_first_page_to_jpeg import PdfOpenError, first_page_jpeg, is_pdf
+from app.services.prescription_duplicates import duplicate_candidates, effective_date
 from ocr import RETAKE, OcrError, OcrInputError, is_low_confidence, judge_ocr_confidence, run_ocr
 
 logger = logging.getLogger(__name__)
@@ -158,8 +159,8 @@ async def register_prescription(
     diagnosis_user_input: str | None,
     symptom_notes: str | None,
     symptoms: list[str] | None = None,
-) -> tuple[Prescription, list[Medication], dict[str, Any]]:
-    """저장한 처방, 약 목록, 신뢰도 판정을 돌려준다. 실패하면 처방 행을 만들지 않고 사진도 지운다."""
+) -> tuple[Prescription, list[Medication], dict[str, Any], list[int]]:
+    """저장한 처방, 약 목록, 신뢰도 판정, 중복 후보 번호를 돌려준다. 실패하면 처방 행을 만들지 않고 사진도 지운다."""
     image, content_type = await prepare_upload(image, content_type)
     image_key = await run_in_threadpool(upload_image, child_id=child.id, data=image, content_type=content_type)
 
@@ -181,6 +182,7 @@ async def register_prescription(
 
     try:
         async with in_transaction():
+            await Child.filter(id=child.id).select_for_update().get()
             prescription = await Prescription.create(
                 child=child,
                 source_type=source_type,
@@ -198,10 +200,13 @@ async def register_prescription(
                 await Medication.create(prescription=prescription, **medication_fields_from_ocr(medication))
                 for medication in result["medications"]
             ]
+            candidates = await duplicate_candidates(
+                prescription, effective_date(prescription), prescription.hospital_name, [m.name for m in medications]
+            )
     except Exception:
         await _delete_image_quietly(image_key)
         raise
-    return prescription, medications, judgement
+    return prescription, medications, judgement, [candidate["prescription_id"] for candidate in candidates]
 
 
 def image_url_of(prescription: Prescription) -> str | None:

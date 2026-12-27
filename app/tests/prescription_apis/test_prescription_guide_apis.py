@@ -49,6 +49,33 @@ class PrescriptionApiBase(TestCase):
 
 
 class TestConfirmApi(PrescriptionApiBase):
+    async def test_duplicate_requires_acknowledgement_of_current_candidates(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            guardian = await Guardian.get(email="rx@example.com")
+            other = await create_demo_prescription(guardian)
+            body = confirm_body_example(meds)
+            url = f"/api/v1/prescriptions/{p.id}/confirm"
+            response = await client.put(url, json=body, headers=headers)
+            assert response.status_code == 409, response.text
+            assert response.json()["detail"]["code"] == "DUPLICATE_PRESCRIPTION"
+            assert [c["prescription_id"] for c in response.json()["detail"]["candidates"]] == [other.id]
+            assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.OCR_DONE
+
+            # 오래된 확인으로 새 후보를 통과할 수 없다.
+            recent = await create_demo_prescription(guardian)
+            body["acknowledged_duplicate_ids"] = [other.id]
+            response = await client.put(url, json=body, headers=headers)
+            assert response.status_code == 409, response.text
+            assert {c["prescription_id"] for c in response.json()["detail"]["candidates"]} == {other.id, recent.id}
+            assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.OCR_DONE
+
+            body["acknowledged_duplicate_ids"] = [other.id, recent.id]
+            response = await client.put(url, json=body, headers=headers)
+            assert response.status_code == 200, response.text
+            assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.CONFIRMED
+            assert (await Prescription.get(id=other.id)).status == PrescriptionStatus.OCR_DONE
+
     async def prepare_as_needed_question(self, client, count=1):
         headers, p, meds = await self.prepare(client)
         for med in meds[:count]:

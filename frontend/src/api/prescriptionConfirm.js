@@ -14,10 +14,11 @@ import { USAGE_MAX_LENGTH, usageMode } from '../data/usageOptions.js';
 import { isAsNeeded } from '../state/records.jsx';
 
 export class PrescriptionConfirmError extends Error {
-  constructor(message, status = 0) {
+  constructor(message, status = 0, detail = null) {
     super(message);
     this.name = 'PrescriptionConfirmError';
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -474,6 +475,6 @@ export async function confirmPrescription(prescriptionId, body) {
   if (response.status === 401) handleUnauthorized();
   const data = await response.json().catch(() => null);
   if (response.ok) return data;
-  const message = typeof data?.detail === 'string' ? data.detail : '처방 내용을 저장하지 못했어요. 다시 시도해 주세요.';
-  throw new PrescriptionConfirmError(message, response.status);
+  const message = typeof data?.detail === 'string' ? data.detail : data?.detail?.message || '처방 내용을 저장하지 못했어요. 다시 시도해 주세요.';
+  throw new PrescriptionConfirmError(message, response.status, data?.detail);
 }
