@@ -6,10 +6,10 @@
 // - 이미 먹였다고 체크한 약과 필요할 때 먹는 약은 넣지 않아요(서버도 한 번 더 막아요).
 // - 의뢰서를 보내거나 교사가 결과를 보내도 복약 체크(먹였어요)는 바뀌지 않아요.
 // - 병명은 문서에 넣지 않아요(증상은 보호자가 직접 적어요). 교사에게는 아이 이름과 의뢰서 내용만 보여요.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Smartphone } from 'lucide-react';
-import { AppShell, Header } from '../components/ui/layout.jsx';
+import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2 } from 'lucide-react';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { insetDivider } from '../components/my/MyRows.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
@@ -22,6 +22,7 @@ import { dateParts, hhmm, shiftDays, useRecords, useToday } from '../state/recor
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { isPhone, pageToPdf, savePdf } from '../data/pagePdf.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
+import { useReveal } from '../components/ui/useReveal.js';
 
 const SLOT_ORDER = ['아침', '점심', '저녁', '자기 전'];
 const DOC_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
@@ -38,7 +39,10 @@ const fullDate = (key) => { const p = dateParts(key); return `${p.year}년 ${p.m
 const shortDate = (key) => { const p = dateParts(key); return `${p.month}월 ${p.day}일 (${p.weekday})`; };
 const isAsNeededUsage = (usage) => /열|필요|아플|통증/.test(usage ?? '');
 /** 문서·공유용 처방 표시 — 병명은 빼고 병원·날짜·문서 종류만 */
-const rxLabel = (rx) => [rx.hospital, rx.start && `${dateParts(rx.start).month}월 ${dateParts(rx.start).day}일`, DOC_NAME[rx.sourceType] ?? '처방'].filter(Boolean).join(' · ');
+const rxLabel = (rx) => [rx.hospital, rx.start && `${dateParts(rx.start).month}월 ${dateParts(rx.start).day}일`, DOC_NAME[rx.sourceType] ?? '처방'].filter(Boolean).join(', ');
+/** 서버와 처방 기록이 준 글은 가운뎃점으로 이어져 있어요. 화면과 문서에서는 쉼표로 보여요. */
+const withCommas = (text) => String(text ?? '').replace(/\s*·\s*/g, ', ');
+const dateTime = (iso) => new Date(iso).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const inputCls = 'h-12 w-full min-w-0 rounded-lg border border-edge bg-surface px-3.5 text-16 outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft';
 
 /** 서버 응답 → 화면 모양. 비어 있는 약 정보(null)는 '확인 필요'예요. */
@@ -70,7 +74,7 @@ function fromServer(r) {
       name: it.medication_name,
       kind: it.dosage_kind ?? NEED,
       amount: it.dose_text ?? NEED,
-      method: it.method_text ?? NEED,
+      method: it.method_text ? withCommas(it.method_text) : NEED,
       storage: it.storage_text ?? NEED,
       rx: { visitId: `rx${it.prescription_id}`, hospital: it.hospital_name, start: it.prescription_date, sourceType: it.source_type },
     })),
@@ -140,16 +144,37 @@ function Field({ label, hint, required, children, as: Tag = 'label' }) {
   );
 }
 
-function Card({ title, step, children, aside }) {
+const CARD = 'rounded-2xl border border-line bg-surface p-5 shadow-lift lg:p-6';
+
+/** 카드 안의 한 묶음 — 둘째 묶음부터 위에 줄을 그어요. */
+function Section({ title, step, children, aside, className = '' }) {
   return (
-    <section className="flex min-w-0 flex-col gap-4 rounded-2xl border border-line bg-surface p-5 lg:p-6">
-      <div className="flex items-center gap-2.5">
-        {step && <span className="flex size-7 shrink-0 items-center justify-center rounded-pill bg-brand-soft text-13 font-bold text-brand">{step}</span>}
-        <h2 className="min-w-0 flex-1 text-17 font-bold">{title}</h2>
-        {aside}
-      </div>
+    <section className={`flex min-w-0 flex-col gap-4 [&:not(:first-child)]:mt-6 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-line [&:not(:first-child)]:pt-6 ${className}`}>
+      {title && (
+        <div className="flex items-center gap-2.5">
+          {step && <span className="flex size-7 shrink-0 items-center justify-center rounded-pill bg-brand-soft text-13 font-bold text-brand">{step}</span>}
+          <h2 className="min-w-0 flex-1 text-17 font-bold">{title}</h2>
+          {aside}
+        </div>
+      )}
       {children}
     </section>
+  );
+}
+
+/** 불러오는 중, 실패, 맡길 약 없음처럼 글 한 줄만 있는 카드 */
+function MessageCard({ alert, children }) {
+  return <div role={alert ? 'alert' : 'status'} className={`${CARD} flex flex-col items-center gap-3 py-8 text-center text-15 text-muted [word-break:keep-all]`}>{children}</div>;
+}
+
+/** 두 보기 중 하나를 고르는 탭. options: [[값, 이름]] */
+function Segments({ label, value, options, onChange }) {
+  return (
+    <div role="tablist" aria-label={label} className="flex gap-1 rounded-xl bg-sunk p-1">
+      {options.map(([key, text]) => (
+        <button key={key} type="button" role="tab" aria-selected={value === key} onClick={() => onChange(key)} className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-1 text-14 font-semibold ${value === key ? 'bg-surface text-ink shadow-sm' : 'text-muted'}`}>{text}</button>
+      ))}
+    </div>
   );
 }
 
@@ -162,12 +187,13 @@ function Check2({ checked, onChange, children, className = '' }) {
   );
 }
 
-function ErrorBox({ title = '아직 채우지 않은 칸이 있어요', messages }) {
+/** 빠진 칸과 실패 안내. boxRef는 버튼을 눌러 안내가 생길 때 보이는 곳까지 옮기는 데 써요(칸을 채우거나 탭을 바꿀 때는 옮기지 않아요). */
+function ErrorBox({ title = '아직 채우지 않은 칸이 있어요', messages, boxRef }) {
   if (!messages?.length) return null;
   return (
-    <div role="alert" className="flex flex-col gap-1 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-14 text-danger">
+    <div ref={boxRef} role="alert" className="flex scroll-mb-24 scroll-mt-20 flex-col gap-1 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-14 text-danger">
       <span className="flex items-center gap-1.5 font-semibold"><AlertTriangle size={16} aria-hidden />{title}</span>
-      <ul className="list-disc pl-5">{messages.map((p) => <li key={p}>{p}</li>)}</ul>
+      {messages.length === 1 ? <p>{messages[0]}</p> : <ul className="list-disc pl-5">{messages.map((p) => <li key={p}>{p}</li>)}</ul>}
     </div>
   );
 }
@@ -256,13 +282,13 @@ function A4Doc({ req }) {
       <p className="mb-3 text-center text-[11px] text-black/60">(보호자 작성)</p>
       <table className="w-full border-collapse">
         <tbody>
-          <tr><th className={`${th} w-[90px]`}>아동명</th><td className={td}>{req.childName}</td><th className={`${th} w-[90px]`}>어린이집·반</th><td className={td}>{[req.daycare, req.klass].filter(Boolean).join(' ') || ' '}</td></tr>
+          <tr><th className={`${th} w-[90px]`}>아동명</th><td className={td}>{req.childName}</td><th className={`${th} w-[90px]`}>어린이집, 반</th><td className={td}>{[req.daycare, req.klass].filter(Boolean).join(' ') || ' '}</td></tr>
           <tr><th className={th}>증상</th><td className={td} colSpan={3}>{req.symptom}</td></tr>
           <tr><th className={th}>투약 날짜</th><td className={td} colSpan={3}>{p.year}년 {p.month}월 {p.day}일 ({p.weekday})</td></tr>
         </tbody>
       </table>
       <table className="mt-2 w-full border-collapse">
-        <thead><tr>{['처방', '약품명', '약 종류', '1회 용량', '횟수·시각', '투약 방법', '보관 방법'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <thead><tr>{['처방', '약품명', '약 종류', '1회 용량', '횟수, 시각', '투약 방법', '보관 방법'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody>
           {meds.map((m, i) => (
             <tr key={`${m.rx.visitId}${m.name}`}>
@@ -287,7 +313,7 @@ function A4Doc({ req }) {
       <p className="mt-3 text-center">본인은 자녀의 투약을 어린이집에 의뢰하며, 투약으로 인한 책임은 의뢰자에게 있습니다.</p>
       <div className="mt-2 flex items-end justify-end gap-6">
         <span>{p.year}년 {p.month}월 {p.day}일</span>
-        <span>의뢰자(보호자) <b className="font-semibold">{req.guardian}</b> · {req.phone}</span>
+        <span>의뢰자(보호자) <b className="font-semibold">{req.guardian}</b>, {req.phone}</span>
         <span className="relative inline-flex h-[48px] w-[110px] items-end border-b border-black/70">
           <span className="absolute -top-0.5 left-0 text-[10px] text-black/50">(서명)</span>
           {req.sign && <img src={req.sign} alt="보호자 서명" className="h-full w-full object-contain" />}
@@ -304,7 +330,7 @@ function A4Doc({ req }) {
         </tbody>
       </table>
       <table className="mt-2 w-full border-collapse">
-        <thead><tr>{['약품명(시간대)', '결과', '투약 시간', '투약 용량', '미투약 사유·특이사항'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <thead><tr>{['약품명(시간대)', '결과', '투약 시간', '투약 용량', '미투약 사유, 특이사항'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody>
           {req.items.map((it) => {
             const r = resultOf(it.key);
@@ -330,7 +356,7 @@ function A4Doc({ req }) {
           {result?.sign && <img src={result.sign} alt="교사 서명" className="h-full w-full object-contain" />}
         </span>
       </div>
-      <p className="mt-auto pt-4 text-[9.5px] text-black/45">PillyMate로 작성 · 2026년도 보육사업안내 서식 Ⅱ-4(투약의뢰서 및 투약확인서) 구성을 참고했어요. 약 정보는 보호자가 앱에 확인한 처방 기준이에요.</p>
+      <p className="mt-auto pt-4 text-[9.5px] text-black/45">PillyMate로 작성했어요. 2026년도 보육사업안내 서식 Ⅱ-4(투약의뢰서 및 투약확인서) 구성을 참고했어요. 약 정보는 보호자가 앱에 확인한 처방 기준이에요.</p>
     </article>
   );
 }
@@ -369,7 +395,7 @@ function usePdfSave(wrap, req) {
   return { save, busy, notice };
 }
 
-/** A4 문서 보기 — 화면 폭에 맞춤 / 실제 크기, 확대·축소. 'PDF 저장·인쇄'는 PC에서 브라우저 인쇄 창(PDF로 저장)을 열고, 휴대폰에서는 PDF 파일을 바로 만들어요. */
+/** A4 문서 보기 — 화면 폭에 맞춤 / 실제 크기, 확대·축소. 'PDF 저장과 인쇄'는 PC에서 브라우저 인쇄 창(PDF로 저장)을 열고, 휴대폰에서는 PDF 파일을 바로 만들어요. */
 function A4Viewer({ req }) {
   const wrap = useRef(null);
   const [fit, setFit] = useState(1);
@@ -405,7 +431,7 @@ function A4Viewer({ req }) {
         {phone ? (
           <button type="button" className={`${btn} ml-auto`} onClick={pdf.save} disabled={pdf.busy}><FileText size={15} aria-hidden />{pdf.busy ? 'PDF 만드는 중…' : 'PDF 저장'}</button>
         ) : (
-          <button type="button" className={`${btn} ml-auto`} onClick={() => window.print()}><Printer size={15} aria-hidden />PDF 저장·인쇄</button>
+          <button type="button" className={`${btn} ml-auto`} onClick={() => window.print()}><Printer size={15} aria-hidden />PDF 저장과 인쇄</button>
         )}
       </div>
       <p role="status" className="text-14 font-medium text-brand empty:hidden">{pdf.notice}</p>
@@ -422,7 +448,7 @@ function A4Viewer({ req }) {
           }
         }
       `}</style>
-      <div ref={wrap} className="max-h-[75vh] min-w-0 overflow-auto overscroll-contain rounded-xl border border-line bg-sunk">
+      <div ref={wrap} className="max-h-[75vh] min-w-0 overflow-auto overscroll-contain rounded-xl border border-line bg-sunk shadow-lift">
         <div style={{ width: 794 * scale, height: 1123 * scale }} className="relative">
           <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left' }} className="absolute left-0 top-0 shadow-raised">
             <A4Doc req={req} />
@@ -434,34 +460,47 @@ function A4Viewer({ req }) {
   );
 }
 
-/** 온라인 공유용 — 휴대폰에서 바로 읽는 카드형. 결과가 있으면 약마다 결과를 함께 보여요. */
-function OnlineView({ req, columns }) {
+const PILL = 'self-start rounded-pill bg-brand-soft px-3 py-1 text-13 font-semibold text-brand';
+
+/**
+ * 온라인 공유용 — 휴대폰에서 바로 읽는 카드. 결과가 있으면 약마다 결과를 함께 보여요.
+ * part: 'all' · 'request'(보호자가 쓴 의뢰서만) · 'result'(교사가 쓴 확인서만). 교사가 결과를 보낸 뒤의 두 탭이 나눠 써요.
+ */
+function OnlineView({ req, columns, part = 'all' }) {
   const groups = groupItems(req.items);
-  const resultOf = (key) => req.result?.items.find((x) => x.key === key);
-  const row = 'flex gap-3 text-14';
+  const showRequest = part !== 'result';
+  const result = part === 'request' ? null : req.result;
+  const resultOf = (key) => result?.items.find((x) => x.key === key);
+  const facts = [
+    ['투약 날짜', fullDate(req.date)],
+    ['어린이집', [req.daycare, req.klass].filter(Boolean).join(', ') || '—'],
+    ...(showRequest ? [['증상', req.symptom], ['알레르기', req.allergy || '보호자가 적지 않음', req.allergy && 'font-semibold text-danger'], req.note && ['전달사항', req.note]] : []),
+  ].filter(Boolean);
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <section className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-5">
-        <div className="flex items-center gap-2"><h3 className="min-w-0 flex-1 text-17 font-bold">{req.childName}의 투약의뢰서</h3><StatusBadge status={req.status === 'requested' && req.shareActive === false ? 'stopped' : req.status} /></div>
-        <p className={row}><span className="w-20 shrink-0 text-muted">투약 날짜</span><span>{fullDate(req.date)}</span></p>
-        <p className={row}><span className="w-20 shrink-0 text-muted">어린이집</span><span>{[req.daycare, req.klass].filter(Boolean).join(' · ') || '—'}</span></p>
-        <p className={row}><span className="w-20 shrink-0 text-muted">증상</span><span className="min-w-0 break-words">{req.symptom}</span></p>
-        <p className={row}><span className="w-20 shrink-0 text-muted">알레르기</span><span className={req.allergy ? 'font-semibold text-danger' : ''}>{req.allergy || '보호자가 적지 않음'}</span></p>
-        {req.note && <p className={row}><span className="w-20 shrink-0 text-muted">전달사항</span><span className="min-w-0 break-words">{req.note}</span></p>}
-      </section>
+    <div className={CARD}>
+      <Section>
+        <div className="flex items-center gap-2">
+          <h3 className="min-w-0 flex-1 text-17 font-bold">{req.childName}의 {showRequest ? '투약의뢰서' : '투약확인서'}</h3>
+          {part !== 'request' && <StatusBadge status={req.status === 'requested' && req.shareActive === false ? 'stopped' : req.status} />}
+        </div>
+        <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-2 text-14">
+          {facts.map(([k, v, cls]) => <Fragment key={k}><dt className="text-muted">{k}</dt><dd className={`min-w-0 break-words ${cls || ''}`}>{v}</dd></Fragment>)}
+        </dl>
+      </Section>
       {groups.map((g) => (
-        <section key={g.rx.visitId} className="overflow-hidden rounded-2xl border border-line bg-surface">
-          <p className="bg-brand-soft px-5 py-2.5 text-14 font-semibold text-brand">{rxLabel(g.rx)}</p>
-          <ul className={columns && g.meds.length > 1 ? 'grid grid-cols-2 gap-px bg-line [overflow-wrap:anywhere]' : 'divide-y divide-line'}>
+        <Section key={g.rx.visitId}>
+          <p className={PILL}>{rxLabel(g.rx)}</p>
+          <ul className={columns && g.meds.length > 1 ? 'grid grid-cols-2 gap-x-6 gap-y-5 [overflow-wrap:anywhere]' : 'flex flex-col gap-5'}>
             {g.meds.map((m) => (
-              <li key={m.name} className="flex min-w-0 flex-col gap-2 bg-surface px-5 py-4 last:odd:col-span-2">
+              <li key={m.name} className="flex min-w-0 flex-col gap-2">
                 <p className="break-all text-16 font-bold">{m.name}</p>
-                <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1 text-14">
-                  <dt className="text-muted">약 종류</dt><dd className={m.kind === NEED ? 'font-semibold text-warn' : ''}>{m.kind}</dd>
-                  <dt className="text-muted">1회 용량</dt><dd className={m.amount === NEED ? 'font-semibold text-warn' : ''}>{m.amount}</dd>
-                  <dt className="text-muted">투약 방법</dt><dd className={`min-w-0 break-words ${m.method === NEED ? 'font-semibold text-warn' : ''}`}>{m.method}</dd>
-                  <dt className="text-muted">보관</dt><dd className={`min-w-0 break-words ${m.storage === NEED ? 'font-semibold text-warn' : ''}`}>{m.storage}</dd>
-                </dl>
+                {showRequest && (
+                  <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1 text-14">
+                    {[['약 종류', m.kind], ['1회 용량', m.amount], ['투약 방법', m.method], ['보관', m.storage]].map(([k, v]) => (
+                      <Fragment key={k}><dt className="text-muted">{k}</dt><dd className={`min-w-0 break-words ${v === NEED ? 'font-semibold text-warn' : ''}`}>{v}</dd></Fragment>
+                    ))}
+                  </dl>
+                )}
                 <ul className="flex flex-col gap-1.5">
                   {m.slots.map((s) => {
                     const r = resultOf(s.key);
@@ -473,9 +512,9 @@ function OnlineView({ req, columns }) {
                           <>
                             <StatusBadge status={r.status} />
                             {(r.time || r.amount) && <span className="text-muted">{[r.time && `${r.time}에`, r.amount].filter(Boolean).join(' ')}</span>}
-                            {r.reason && <span className="w-full text-13 text-muted">사유·메모: {r.reason}</span>}
+                            {r.reason && <span className="w-full text-13 text-muted">사유, 메모: {r.reason}</span>}
                           </>
-                        ) : <span className="text-muted">확인 전</span>}
+                        ) : part !== 'request' && <span className="text-muted">확인 전</span>}
                       </li>
                     );
                   })}
@@ -483,30 +522,29 @@ function OnlineView({ req, columns }) {
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       ))}
-      <section className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-line bg-surface px-5 py-4 text-14">
-        <span><span className="text-muted">의뢰자</span> {req.guardian} · {req.phone}</span>
-        {req.result && <span><span className="text-muted">투약자(교사)</span> {req.result.teacher}</span>}
-        {req.result?.note && <span className="w-full"><span className="text-muted">교사 특이사항</span> {req.result.note}</span>}
-      </section>
+      <Section className="!flex-row flex-wrap items-center !gap-x-4 !gap-y-1 text-14">
+        {showRequest && <span><span className="text-muted">의뢰자</span> {req.guardian}, {req.phone}</span>}
+        {result && <span><span className="text-muted">투약자(교사)</span> {result.teacher}</span>}
+        {result?.note && <span className="w-full break-words"><span className="text-muted">교사 특이사항</span> {result.note}</span>}
+      </Section>
     </div>
   );
 }
 
-function DocTabs({ req, defaultTab = 'print', columns = false }) {
+function DocTabs({ req, defaultTab = 'print', columns = false, part }) {
   const [tab, setTab] = useState(defaultTab);
-  const tabCls = (on) => `inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg text-14 font-semibold ${on ? 'bg-surface text-ink shadow-sm' : 'text-muted'}`;
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <div role="tablist" aria-label="문서 형식" className="flex gap-1 rounded-xl bg-sunk p-1">
-        <button type="button" role="tab" aria-selected={tab === 'print'} className={tabCls(tab === 'print')} onClick={() => setTab('print')}><Printer size={16} aria-hidden />출력용(A4)</button>
-        <button type="button" role="tab" aria-selected={tab === 'online'} className={tabCls(tab === 'online')} onClick={() => setTab('online')}><Smartphone size={16} aria-hidden />온라인 공유용</button>
-      </div>
-      {tab === 'print' ? <A4Viewer req={req} /> : <OnlineView req={req} columns={columns} />}
+    <div className="flex min-w-0 flex-col gap-4">
+      <Segments label="문서 형식" value={tab} onChange={setTab} options={[['print', '출력용(A4)'], ['online', '온라인 공유용']]} />
+      {tab === 'print' ? <A4Viewer req={req} /> : <OnlineView req={req} columns={columns} part={part} />}
     </div>
   );
 }
+
+// 글자가 한 줄에 다 들어가는 만큼 나란히 놓고, 안 들어가면 다음 줄로 내려요.
+const SHARE_BUTTON = 'h-11 flex-1 whitespace-nowrap !px-3';
 
 /**
  * 공유 중단 버튼과 확인 창. 지금 링크만 막고 의뢰서·받은 결과는 그대로 둬요.
@@ -532,7 +570,7 @@ function StopShareButton({ requestId, onStopped, onError }) {
   };
   return (
     <>
-      <Button variant="secondary" onClick={() => setAsking(true)} disabled={busy} className="h-11 flex-1"><Minus size={16} className="mr-1.5" aria-hidden />공유 중단</Button>
+      <Button variant="secondary" onClick={() => setAsking(true)} disabled={busy} className={SHARE_BUTTON}><Minus size={16} className="mr-1.5" aria-hidden />공유 중단</Button>
       <AlertDialog
         onClose={() => setAsking(false)}
         open={asking}
@@ -586,10 +624,10 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires, 
   const share = async () => {
     try { await navigator.share({ title: '투약의뢰서', url }); } catch { /* 취소 */ }
   };
-  const expires = expiresAt ? new Date(expiresAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+  const expires = expiresAt ? dateTime(expiresAt) : null;
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 items-start gap-3 rounded-xl border border-line px-4 py-3">
+      <div className="flex min-w-0 items-start gap-3">
         <Link2 size={20} className="mt-0.5 shrink-0 text-brand" aria-hidden />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-15 font-semibold">온라인 공유 링크</span>
@@ -597,18 +635,18 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires, 
             : closed ? <span className="text-13 text-muted">링크 사용 기간이 지나 새 링크를 만들 수 없어요.</span>
               : !active ? <span className="text-13 text-muted">공유를 멈췄어요. 이전 링크는 열리지 않아요. 다시 보내려면 새 링크를 만들어 주세요.</span>
                 : <span className="text-13 text-muted">보안을 위해 링크는 만들 때 한 번만 보여 드려요. 다시 보내려면 새 링크를 만들어 주세요.</span>}
-          {url && expires && <span className="text-12 text-faint">{expires}까지 열 수 있어요 · 링크가 있으면 누구나 이 의뢰서를 볼 수 있어요</span>}
+          {url && expires && <span className="text-13 text-muted">{expires}까지 열 수 있어요. 링크가 있으면 누구나 이 의뢰서를 볼 수 있어요</span>}
         </span>
       </div>
       <div className="flex flex-wrap gap-2">
         {url ? (
           <>
-            <Button variant="secondary" onClick={copy} className="h-11 flex-1"><Copy size={16} className="mr-1.5" aria-hidden />링크 복사</Button>
-            {typeof navigator !== 'undefined' && navigator.share && <Button variant="secondary" onClick={share} className="h-11 flex-1"><Share2 size={16} className="mr-1.5" aria-hidden />공유하기</Button>}
-            <Button variant="secondary" onClick={() => navigate(sharePathOf(token))} className="h-11 flex-1"><Eye size={16} className="mr-1.5" aria-hidden />선생님 화면 보기</Button>
+            <Button variant="secondary" onClick={copy} className={SHARE_BUTTON}><Copy size={16} className="mr-1.5" aria-hidden />링크 복사</Button>
+            {typeof navigator !== 'undefined' && navigator.share && <Button variant="secondary" onClick={share} className={SHARE_BUTTON}><Share2 size={16} className="mr-1.5" aria-hidden />공유하기</Button>}
+            <Button variant="secondary" onClick={() => navigate(sharePathOf(token))} className={SHARE_BUTTON}><Eye size={16} className="mr-1.5" aria-hidden />선생님 화면 보기</Button>
           </>
         ) : !closed && (
-          <Button variant="secondary" onClick={() => setAsking(true)} disabled={busy} className="h-11 flex-1"><Link2 size={16} className="mr-1.5" aria-hidden />새 공유 링크 만들기</Button>
+          <Button variant="secondary" onClick={() => setAsking(true)} disabled={busy} className={SHARE_BUTTON}><Link2 size={16} className="mr-1.5" aria-hidden />새 공유 링크 만들기</Button>
         )}
         {active && !isPast(expiresAt) && (
           <StopShareButton
@@ -638,15 +676,29 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires, 
 
 const DAYCARE_PATH = '/history?tab=daycare';
 
+/** 보호자 화면 틀 — 올리브 머리에 제목과 한 줄 설명, 그 아래 본문 */
+function RequestShell({ title, sub, onBack, children, ...shell }) {
+  return (
+    <AppShell
+      tab="history"
+      width="reading"
+      hero={<PageHero title={title} onBack={onBack} className="!gap-1">{sub && <p className="text-14 text-on-brand/85">{sub}</p>}</PageHero>}
+      {...shell}
+    >
+      <Body className="!gap-4 !pt-0">{children}</Body>
+    </AppShell>
+  );
+}
+
 export function MedicationRequestScreen(props) {
   const navigate = useNavigate();
   const { child } = useSelectedChild();
   // 투약의뢰서는 주보호자만 써요. 주소로 바로 들어와도 화면을 열지 않아요(서버도 부보호자에게 404).
   if (child?.role === 'CAREGIVER') {
     return (
-      <AppShell tab="history" onTab={props.onTab} header={<Header title="투약의뢰서" onBack={() => navigate(DAYCARE_PATH)} />}>
-        <p role="alert" className="px-5 py-10 text-center text-15 text-muted">투약의뢰서는 주보호자만 만들고 공유할 수 있어요.</p>
-      </AppShell>
+      <RequestShell title="투약의뢰서" onTab={props.onTab} onBack={() => navigate(DAYCARE_PATH)}>
+        <MessageCard alert>투약의뢰서는 주보호자만 만들고 공유할 수 있어요.</MessageCard>
+      </RequestShell>
     );
   }
   // 작성 중에 아이를 바꾸면 고른 약·적은 내용이 다른 아이 의뢰서로 넘어가지 않게 처음부터 다시 그려요.
@@ -688,13 +740,14 @@ function MedicationRequestForm({ go, onTab }) {
   const [chosen, setChosen] = useState({}); // { 시간대: [약 이름] } — 고른 시간대만 키가 있어요
   const [times, setTimes] = useState({});
   const [timesOk, setTimesOk] = useState(false);
-  const [storageOk, setStorageOk] = useState(false);
   const [finalOk, setFinalOk] = useState(false);
   const [mode, setMode] = useState('edit'); // edit | doc
-  const [tried, setTried] = useState(false);
+  const [tried, setTried] = useState(0); // 빠진 칸이 있는 채로 누른 횟수 — 누를 때마다 안내가 다시 보이게 해요
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false); // 빠르게 두 번 눌러도 한 번만 보내요(상태는 다음 그리기에서야 바뀌어요)
   const [sendError, setSendError] = useState('');
+  const problemsRef = useReveal(tried);
+  const sendErrorRef = useReveal(sendError);
 
   // 처방 상세(약 번호·제형·용법·투약 경로) — 미리보기 문서와 약 번호 찾기에 써요.
   const [details, setDetails] = useState({});
@@ -726,7 +779,7 @@ function MedicationRequestForm({ go, onTab }) {
     });
   }, [firstForm]);
 
-  useEffect(() => { setChosen({}); setTimesOk(false); setStorageOk(false); }, [date]);
+  useEffect(() => { setChosen({}); setTimesOk(false); }, [date]);
 
   // 같은 날 이미 보낸 의뢰서에 들어 있는 약·먹는 때 — 서버도 409로 막아요. 끝까지 쓰고 서명한 뒤에야 막히지 않게 미리 빼요.
   const [requestedKeys, setRequestedKeys] = useState(() => new Set());
@@ -749,11 +802,10 @@ function MedicationRequestForm({ go, onTab }) {
   const timeOf = (slot) => times[slot] ?? hhmm(alarmTimeOf(bySlot.find((g) => g.slot === slot)?.all[0]?.course.visitId, slot));
   const toggleSlot = (g) => {
     setChosen((c) => { const n = { ...c }; if (n[g.slot]) delete n[g.slot]; else n[g.slot] = g.todo.map((d) => d.name); return n; });
-    setTimesOk(false); setStorageOk(false);
+    setTimesOk(false);
   };
   const toggleMed = (slot, name) => {
     setChosen((c) => { const list = c[slot] ?? []; return { ...c, [slot]: list.includes(name) ? list.filter((x) => x !== name) : [...list, name] }; });
-    setStorageOk(false);
   };
 
   const detailMed = (dose) => {
@@ -768,7 +820,7 @@ function MedicationRequestForm({ go, onTab }) {
     // 외용·기타인데 바르는 약 이름이 아니면(주사약·흡입약 등) '바르는 약'이라고 하지 않아요 (서버 method_text와 같은 규칙)
     const notApplied = m?.route === 'EXTERNAL' && m?.dosage_form === 'ETC' && careKind(m) !== 'apply';
     const route = notApplied ? '먹지 않는 약' : { ORAL: '먹는 약', EXTERNAL: '바르는 약' }[m?.route];
-    const method = [route, (m?.usage ?? '').trim()].filter(Boolean).join(' · ');
+    const method = withCommas([route, (m?.usage ?? '').trim()].filter(Boolean).join(', '));
     return {
       medicationId,
       kind: f?.form_label ?? NEED,
@@ -808,7 +860,6 @@ function MedicationRequestForm({ go, onTab }) {
   );
   const groups = groupItems(items);
   const asNeeded = [...new Set(courses.flatMap((c) => (details[String(c.visitId).replace(/^rx/, '')]?.medications ?? []).filter((m) => m.as_needed || isAsNeededUsage(m.usage)).map((m) => m.name)))];
-  const missingStorage = items.some((m) => m.storage === NEED);
 
   const problems = [
     !form.symptom.trim() && '현재 증상을 적어 주세요.',
@@ -816,7 +867,6 @@ function MedicationRequestForm({ go, onTab }) {
     picked.some((s) => !chosen[s].length) && '약을 하나도 고르지 않은 시간대가 있어요. 약을 고르거나 시간대를 빼 주세요.',
     items.some((it) => !it.medicationId) && '약 정보를 아직 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요.',
     items.length > 0 && !timesOk && '투약 요청 시각을 확인해 주세요.',
-    items.length > 0 && !storageOk && '보관 방법을 확인해 주세요.',
     !form.guardian.trim() && '보호자 이름을 적어 주세요.',
     !/^(010-?\d{4}-?\d{4}|\+8210\d{8})$/.test(form.phone.trim()) && '연락처를 010-1234-5678처럼 적어 주세요.',
     !form.sign && '서명해 주세요.',
@@ -828,16 +878,16 @@ function MedicationRequestForm({ go, onTab }) {
     // 새로고침 직후에는 처방 기록을 아직 받는 중이라 약이 없어 보여요. 받기 전에는 '불러오는 중'으로 보여요.
     const loading = !serverLoaded && !serverError;
     return (
-      <AppShell tab="history" onTab={onTab} header={<Header title="투약의뢰서" onBack={() => navigate(DAYCARE_PATH)} />}>
+      <RequestShell title="투약의뢰서" onTab={onTab} onBack={() => navigate(DAYCARE_PATH)}>
         {serverError && !serverLoaded ? (
-          <div role="alert" className="flex flex-col items-center gap-3 px-5 py-10 text-center text-15 text-muted">
+          <MessageCard alert>
             처방 기록을 불러오지 못했어요.
-            <Button variant="secondary" onClick={reloadServer}>다시 불러오기</Button>
-          </div>
+            <Button variant="secondary" className="h-11" onClick={reloadServer}>다시 불러오기</Button>
+          </MessageCard>
         ) : (
-          <p role="status" className="px-5 py-10 text-center text-15 text-muted">{loading ? '처방 기록을 불러오고 있어요.' : '어린이집에 맡길 약이 없어요. 정해진 때에 먹는 약을 모두 먹였거나 복용 기간이 끝났어요.'}</p>
+          <MessageCard>{loading ? '처방 기록을 불러오고 있어요.' : '어린이집에 맡길 약이 없어요. 정해진 때에 먹는 약을 모두 먹였거나 복용 기간이 끝났어요.'}</MessageCard>
         )}
-      </AppShell>
+      </RequestShell>
     );
   }
 
@@ -869,110 +919,107 @@ function MedicationRequestForm({ go, onTab }) {
 
   if (mode === 'doc') {
     return (
-      <AppShell
-        tab="history"
+      <RequestShell
+        title="투약의뢰서 미리보기"
+        sub={`${child.name}, ${shortDate(date)}`}
         onTab={onTab}
+        onBack={() => setMode('edit')}
         showTabs={false}
-        width="reading"
-        header={<Header title="투약의뢰서 미리보기" onBack={() => setMode('edit')} />}
         actions={{ mobile: (
           <div className="flex gap-2 lg:w-full lg:justify-end">
-            <Button variant="secondary" onClick={() => setMode('edit')} className="flex-1 lg:flex-none"><ChevronLeft size={18} aria-hidden />고치기</Button>
-            <Button onClick={send} disabled={sending} className="flex-[2] lg:min-w-[240px] lg:flex-none"><Send size={17} className="mr-1.5" aria-hidden />{sending ? '보내는 중…' : '어린이집에 보내기'}</Button>
+            <Button variant="secondary" onClick={() => setMode('edit')} className="flex-1 whitespace-nowrap !px-3 lg:flex-none lg:!px-5"><ChevronLeft size={18} aria-hidden />고치기</Button>
+            <Button onClick={send} disabled={sending} className="flex-[2] whitespace-nowrap !px-3 lg:min-w-[240px] lg:flex-none"><Send size={17} className="mr-1.5" aria-hidden />{sending ? '보내는 중…' : '어린이집에 보내기'}</Button>
           </div>
         ) }}
       >
-        <div className="flex min-w-0 flex-col gap-4 px-4 pb-8 pt-1 lg:px-0 lg:pt-4">
-          <p className="flex items-start gap-2 rounded-xl bg-mark-soft px-4 py-3 text-14 text-mark-ink">
-            <Info size={18} className="mt-0.5 shrink-0" aria-hidden />보내기 전에 내용을 확인해 주세요. 출력용은 종이로 낼 때, 온라인 공유용은 선생님이 휴대폰으로 볼 때 쓰는 모양이에요.
-          </p>
-          <ErrorBox title="보내지 못했어요" messages={sendError ? [sendError] : []} />
-          <DocTabs req={req} />
-        </div>
-      </AppShell>
+        <p className={`${CARD} flex items-start gap-2.5 text-15`}>
+          <Info size={20} className="mt-0.5 shrink-0 text-brand" aria-hidden />보내기 전에 내용을 확인해 주세요. 출력용은 종이로 낼 때, 온라인 공유용은 선생님이 휴대폰으로 볼 때 쓰는 모양이에요.
+        </p>
+        {sendError && <ErrorBox boxRef={sendErrorRef} title="보내지 못했어요" messages={[sendError]} />}
+        <DocTabs req={req} />
+      </RequestShell>
     );
   }
 
   return (
-    <AppShell
-      tab="history"
+    <RequestShell
+      title="투약의뢰서 만들기"
+      sub="복약 일정의 약만 넣고, 모르는 칸은 비워 둬요."
       onTab={onTab}
+      onBack={() => navigate(DAYCARE_PATH)}
       showTabs={false}
-      header={<Header title="투약의뢰서 만들기" onBack={() => navigate(DAYCARE_PATH)} />}
-      actions={{ mobile: <Button onClick={() => (problems.length ? setTried(true) : setMode('doc'))} className="lg:min-w-[220px]"><FileText size={18} className="mr-1.5" aria-hidden />문서 미리보기</Button> }}
+      actions={{ mobile: <Button onClick={() => (problems.length ? setTried((n) => n + 1) : setMode('doc'))} className="lg:min-w-[220px]"><FileText size={18} className="mr-1.5" aria-hidden />문서 미리보기</Button> }}
     >
-      <div className="flex min-w-0 flex-col gap-4 px-4 pb-8 pt-1 min-[390px]:px-5 lg:px-0 lg:pt-4">
-        <p className="text-15 text-muted">어린이집에 약을 맡길 때 쓰는 투약의뢰서예요. 앱의 복약 일정에 있는 약만 넣고, 모르는 정보는 비워 둬요.</p>
-
-        <Card step="1" title="아이·어린이집">
-          <div className="grid min-w-0 gap-4 lg:grid-cols-3">
-            <Field label="아이 이름" required><input className={`${inputCls} !bg-sunk text-muted`} value={child.name} readOnly aria-readonly /></Field>
+      <div className={CARD}>
+        <Section step="1" title="아이와 어린이집">
+          <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-4 lg:grid-cols-3">
+            <div className="col-span-2 min-w-0 lg:col-span-1"><Field label="아이 이름" required><input className={`${inputCls} !bg-sunk text-muted`} value={child.name} readOnly aria-readonly /></Field></div>
             <Field label="어린이집명"><input className={inputCls} value={form.daycare} onChange={set('daycare')} maxLength={100} placeholder="예: 햇살어린이집" /></Field>
             <Field label="반 이름"><input className={inputCls} value={form.klass} onChange={set('klass')} maxLength={50} placeholder="예: 새싹반" /></Field>
           </div>
           <Field label="현재 증상" required hint="병명이 아니라 지금 보이는 증상을 적어 주세요. 앱이 병명을 짐작해 넣지 않아요.">
             <textarea className={`${inputCls} h-24 py-3`} value={form.symptom} onChange={set('symptom')} maxLength={500} placeholder="예: 콧물과 기침이 있어요. 열은 없어요." />
           </Field>
-        </Card>
+        </Section>
 
-        <Card step="2" title="투약 날짜·시간대·약">
+        <Section step="2" title="날짜, 시간대, 약">
           <Field label="투약 날짜" required hint={`복용 기간 안에서 하루를 골라요 (${shortDate(today)} ~ ${shortDate(lastDay)})`}>
             <input type="date" className={inputCls} value={date} min={today} max={lastDay} onChange={(e) => { if (!e.target.value) return; dateTouched.current = true; setDate(e.target.value); }} />
           </Field>
           {/* fieldset은 기본 최소 폭이 내용 폭이라 모바일에서 넘쳐요 → min-w-0 */}
-          <fieldset className="flex min-w-0 flex-col gap-2.5">
-            <legend className="mb-1.5 text-14 font-semibold">어린이집에서 먹일 시간대 <span className="text-danger">*</span> <span className="font-normal text-muted">(여러 개 고를 수 있어요)</span></legend>
-            {!bySlot.length && <p className="rounded-xl border border-line bg-sunk px-4 py-3 text-14 text-muted">이 날은 정해진 때에 먹을 약이 없어요. 다른 날을 골라 주세요.</p>}
+          <fieldset className="flex min-w-0 flex-col">
+            <legend className="mb-1 text-14 font-semibold">어린이집에서 먹일 시간대 <span className="text-danger">*</span> <span className="font-normal text-muted">(여러 개 고를 수 있어요)</span></legend>
+            {!bySlot.length && <p className="mt-1 rounded-xl bg-paper px-4 py-3 text-14 text-muted">이 날은 정해진 때에 먹을 약이 없어요. 다른 날을 골라 주세요.</p>}
             {bySlot.map((g) => {
               const allGiven = !g.todo.length;
               const on = Boolean(chosen[g.slot]);
               const sel = chosen[g.slot] ?? [];
               return (
-                <div key={g.slot} className={`w-full min-w-0 overflow-hidden rounded-xl border ${allGiven ? 'border-line bg-sunk' : on ? 'border-brand bg-brand-soft/40' : 'border-line bg-surface'}`}>
+                <div key={g.slot} className="w-full min-w-0 border-b border-line">
                   <button
                     type="button"
                     aria-pressed={on}
                     disabled={allGiven}
                     onClick={() => toggleSlot(g)}
-                    className={`flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left ${allGiven ? 'cursor-not-allowed text-muted' : 'hover:bg-paper/60'}`}
+                    className={`flex min-h-14 w-full min-w-0 items-center gap-3 py-2.5 text-left ${allGiven ? 'cursor-not-allowed text-muted' : 'hover:bg-paper/60'}`}
                   >
-                    <span className={`flex size-6 shrink-0 items-center justify-center rounded-md border ${on ? 'border-brand bg-brand text-on-brand' : 'border-edge bg-surface'}`} aria-hidden>{on && <Check size={16} strokeWidth={3} />}</span>
+                    <span className={`flex size-6 shrink-0 items-center justify-center rounded-[6px] border ${on ? 'border-brand bg-brand text-on-brand' : allGiven ? 'border-line bg-sunk' : 'border-edge bg-surface'}`} aria-hidden>{on && <Check size={16} strokeWidth={3} />}</span>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="text-15 font-semibold">{g.slot}</span>
                       <span className="text-13 text-muted">
                         {allGiven
-                          ? g.missing.length ? `맡길 수 있는 약 없음 · 용량·투약 방법 확인 필요 ${g.missing.length}개` : g.requested.length && !g.given.length ? '이미 보낸 투약의뢰서에 들어 있어요 · 맡길 약 없음' : '이미 먹였다고 체크했어요 · 맡길 약 없음'
-                          : `맡길 수 있는 약 ${g.todo.length}개${g.given.length ? ` · 이미 먹인 ${g.given.length}개 제외` : ''}${g.requested.length ? ` · 이미 보낸 ${g.requested.length}개 제외` : ''}${g.missing.length ? ` · 확인 필요 ${g.missing.length}개 제외` : ''}`}
+                          ? g.missing.length ? `맡길 수 있는 약 없음, 용량이나 투약 방법 확인 필요 ${g.missing.length}개` : g.requested.length && !g.given.length ? '이미 보낸 투약의뢰서에 들어 있어요. 맡길 약 없음' : '이미 먹였다고 체크했어요. 맡길 약 없음'
+                          : [`맡길 수 있는 약 ${g.todo.length}개`, g.given.length && `이미 먹인 ${g.given.length}개 제외`, g.requested.length && `이미 보낸 ${g.requested.length}개 제외`, g.missing.length && `확인 필요 ${g.missing.length}개 제외`].filter(Boolean).join(', ')}
                       </span>
                     </span>
                     {on && <span className="shrink-0 text-13 font-semibold text-brand">{sel.length}개 선택</span>}
                   </button>
                   {on && (
-                    <ul className="flex flex-col gap-1 border-t border-line/70 px-3 pb-3 pt-2" aria-label={`${g.slot}에 맡길 약`}>
+                    <ul className="flex flex-col gap-1 pb-3 pl-9" aria-label={`${g.slot}에 맡길 약`}>
                       {g.todo.map((d) => (
                         <li key={d.key}>
-                          <label className="flex min-h-11 w-full min-w-0 items-start gap-2.5 rounded-lg bg-surface px-3 py-2.5">
+                          <label className="flex min-h-11 w-full min-w-0 items-start gap-2.5 py-1.5">
                             <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-brand" checked={sel.includes(d.name)} onChange={() => toggleMed(g.slot, d.name)} />
                             <span className="flex min-w-0 flex-1 flex-col">
                               <span className="break-all text-15 font-semibold">{d.name}</span>
-                              <span className="text-13 text-muted">{[(medInfo(d).amount !== NEED ? medInfo(d).amount : d.dose) || '1회 용량 확인 필요', d.course.title].filter(Boolean).join(' · ')}</span>
+                              <span className="text-13 text-muted">{[(medInfo(d).amount !== NEED ? medInfo(d).amount : d.dose) || '1회 용량 확인 필요', withCommas(d.course.title)].filter(Boolean).join(', ')}</span>
                             </span>
                           </label>
                         </li>
                       ))}
                       {g.missing.map((d) => (
-                        <li key={d.key} className="flex min-w-0 items-start gap-2.5 px-3 py-1.5 text-13 text-warn">
-                          <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-all">{d.name} — {missingInfo(d)}이 처방에 없어 넣을 수 없어요. 처방 기록에서 확인해 주세요.</span>
+                        <li key={d.key} className="flex min-w-0 items-start gap-2.5 py-1.5 text-13 text-warn">
+                          <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-all">{d.name}: {missingInfo(d)}이 처방에 없어 넣을 수 없어요. 처방 기록에서 확인해 주세요.</span>
                         </li>
                       ))}
                       {g.given.map((d) => (
-                        <li key={d.key} className="flex min-w-0 items-start gap-2.5 px-3 py-1.5 text-13 text-muted">
-                          <Check size={16} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-all">{d.name} — 이미 먹였어요(넣지 않음)</span>
+                        <li key={d.key} className="flex min-w-0 items-start gap-2.5 py-1.5 text-13 text-muted">
+                          <Check size={16} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-all">{d.name}: 이미 먹였어요(넣지 않음)</span>
                         </li>
                       ))}
                       {g.requested.map((d) => (
-                        <li key={d.key} className="flex min-w-0 items-start gap-2.5 px-3 py-1.5 text-13 text-muted">
-                          <Check size={16} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-all">{d.name} — 이미 보낸 투약의뢰서에 들어 있어요(넣지 않음)</span>
+                        <li key={d.key} className="flex min-w-0 items-start gap-2.5 py-1.5 text-13 text-muted">
+                          <Check size={16} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0 break-all">{d.name}: 이미 보낸 투약의뢰서에 들어 있어요(넣지 않음)</span>
                         </li>
                       ))}
                     </ul>
@@ -982,7 +1029,7 @@ function MedicationRequestForm({ go, onTab }) {
             })}
           </fieldset>
           {picked.length > 0 && (
-            <div className="flex min-w-0 flex-col gap-3 rounded-xl bg-paper p-4">
+            <div className="flex min-w-0 flex-col gap-3">
               <p className="text-14 font-semibold">투약 요청 시각</p>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {picked.map((s) => (
@@ -994,22 +1041,24 @@ function MedicationRequestForm({ go, onTab }) {
               <Check2 checked={timesOk} onChange={setTimesOk}>요청 시각을 확인했어요 (기본값은 복약 알림 시각이에요)</Check2>
             </div>
           )}
-        </Card>
+        </Section>
 
-        <Card step="3" title="맡길 약 확인" aside={items.length > 0 && <span className="shrink-0 text-13 text-muted">{shortDate(date)}</span>}>
+        <Section step="3" title="맡길 약 확인" aside={items.length > 0 && <span className="shrink-0 text-13 text-muted">{shortDate(date)}</span>}>
           {!items.length ? (
             <p className="text-15 text-muted">시간대와 약을 고르면 처방별로 정리돼요.</p>
           ) : (
             groups.map(({ rx, meds }) => (
-              <div key={rx.visitId} className="min-w-0 overflow-hidden rounded-xl border border-line">
-                <p className="bg-brand-soft px-4 py-2.5 text-14 font-semibold text-brand">{[meds[0]?.title, rxLabel(rx)].filter(Boolean).join(' · ')}</p>
-                <ul className="divide-y divide-line">
+              <div key={rx.visitId} className="flex min-w-0 flex-col gap-3">
+                <p className={PILL}>{[withCommas(meds[0]?.title), rxLabel(rx)].filter(Boolean).join(', ')}</p>
+                <ul className="flex flex-col gap-4">
                   {meds.map((m) => (
-                    <li key={m.name} className="grid min-w-0 gap-x-4 gap-y-1 px-4 py-3 text-14 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
-                      <span className="break-all text-15 font-semibold lg:text-14">{m.name}</span>
-                      {[['약 종류', m.kind], ['1회 용량', m.amount], ['횟수', `하루 ${m.slots.length}회 (${m.slots.map((s) => s.slot).join('·')})`], ['투약 방법', m.method]].map(([k, v]) => (
-                        <span key={k} className="flex min-w-0 gap-2 lg:flex-col lg:gap-0"><span className="w-16 shrink-0 text-muted lg:w-auto lg:text-12">{k}</span><span className={`min-w-0 break-words ${v === NEED ? 'font-semibold text-warn' : ''}`}>{v}</span></span>
-                      ))}
+                    <li key={m.name} className="flex min-w-0 flex-col gap-1.5">
+                      <span className="break-all text-15 font-semibold">{m.name}</span>
+                      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-14 lg:grid-cols-4">
+                        {[['약 종류', m.kind], ['1회 용량', m.amount], ['횟수', `하루 ${m.slots.length}회 (${m.slots.map((s) => s.slot).join(', ')})`], ['투약 방법', m.method]].map(([k, v]) => (
+                          <div key={k} className="min-w-0"><dt className="text-13 text-muted">{k}</dt><dd className={`break-words ${v === NEED ? 'font-semibold text-warn' : ''}`}>{v}</dd></div>
+                        ))}
+                      </dl>
                     </li>
                   ))}
                 </ul>
@@ -1017,37 +1066,23 @@ function MedicationRequestForm({ go, onTab }) {
             ))
           )}
           {asNeeded.length > 0 && (
-            <p className="flex items-start gap-2 rounded-xl bg-paper px-4 py-3 text-14 text-muted">
-              <Info size={17} className="mt-0.5 shrink-0" aria-hidden />필요할 때 쓰는 약({asNeeded.join(', ')})은 자동으로 넣지 않았어요. 맡기려면 아래 전달사항에 적어 주세요.
+            <p className="flex items-start gap-2 text-14 text-muted">
+              <Info size={17} className="mt-0.5 shrink-0" aria-hidden /><span className="min-w-0">필요할 때 쓰는 약({asNeeded.join(', ')})은 자동으로 넣지 않았어요. 맡기려면 아래 전달사항에 적어 주세요.</span>
             </p>
           )}
-        </Card>
+        </Section>
 
-        {items.length > 0 && (
-          <Card step="4" title="보관 방법">
-            <ul className="flex flex-col gap-2">
-              {groups.flatMap((g) => g.meds).map((m) => (
-                <li key={m.rx.visitId + m.name} className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-paper px-3.5 py-2.5 text-14 lg:flex-row lg:gap-3">
-                  <span className="break-all font-semibold lg:w-48 lg:shrink-0">{m.name}</span>
-                  <span className={`min-w-0 break-words ${m.storage === NEED ? 'font-semibold text-warn' : ''}`}>{m.storage === NEED ? '보관 방법 정보가 없어요 — 약봉투·설명서를 확인해 주세요' : m.storage}</span>
-                </li>
-              ))}
-            </ul>
-            <Check2 checked={storageOk} onChange={setStorageOk}>{missingStorage ? '보관 방법을 약봉투로 확인했고, 필요하면 전달사항에 적었어요' : '보관 방법을 확인했어요'}</Check2>
-          </Card>
-        )}
-
-        <Card step={items.length ? '5' : '4'} title="알레르기·전달사항">
+        <Section step="4" title="알레르기와 전달사항">
           <Field label="투약 관련 알레르기" hint="아이 정보의 알레르기를 미리 넣었어요. 고칠 수 있어요.">
             <input className={inputCls} value={form.allergy} onChange={set('allergy')} maxLength={200} placeholder="없으면 비워 두세요" />
           </Field>
           <Field label="추가 전달사항">
             <textarea className={`${inputCls} h-24 py-3`} value={form.note} onChange={set('note')} maxLength={1000} placeholder="예: 시럽은 잘 흔들어 먹여 주세요." />
           </Field>
-        </Card>
+        </Section>
 
-        <Card step={items.length ? '6' : '5'} title="보호자 확인">
-          <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+        <Section step="5" title="보호자 확인">
+          <div className="grid min-w-0 gap-x-3 gap-y-4 lg:grid-cols-2">
             <Field label="보호자 이름" required><input className={inputCls} value={form.guardian} onChange={set('guardian')} maxLength={50} placeholder="예: 김보호" /></Field>
             <Field label="연락처" required><input className={inputCls} inputMode="tel" value={form.phone} onChange={set('phone')} maxLength={20} placeholder="010-1234-5678" /></Field>
           </div>
@@ -1055,11 +1090,11 @@ function MedicationRequestForm({ go, onTab }) {
           <Check2 checked={finalOk} onChange={setFinalOk} className="rounded-xl bg-mark-soft px-4 py-3">
             위 내용대로 자녀의 투약을 어린이집에 의뢰하며, 투약으로 인한 책임은 의뢰자(보호자)에게 있음을 확인합니다.
           </Check2>
-        </Card>
-
-        {tried && <ErrorBox messages={problems} />}
+        </Section>
       </div>
-    </AppShell>
+
+      {tried > 0 && <ErrorBox boxRef={problemsRef} messages={problems} />}
+    </RequestShell>
   );
 }
 
@@ -1078,27 +1113,29 @@ export function MedicationRequestSentScreen({ go, onTab }) {
   if (!created) return <MedicationRequestResultScreen onTab={onTab} />;
   const req = fromServer(created);
   return (
-    <AppShell tab="history" onTab={onTab} width="reading" header={<Header title="투약의뢰서를 보냈어요" onBack={() => navigate(DAYCARE_PATH)} />}>
-      <div className="flex min-w-0 flex-col gap-4 px-4 pb-8 pt-1 lg:px-0 lg:pt-4">
-        <section className="flex flex-col items-start gap-2 rounded-2xl bg-brand-soft p-5">
-          <span className="flex size-11 items-center justify-center rounded-pill bg-brand text-on-brand"><Check size={22} strokeWidth={3} aria-hidden /></span>
-          <h2 className="text-20 font-bold text-brand">{req.daycare || '어린이집'}에 보낼 투약의뢰서를 만들었어요</h2>
-          <p className="text-15 text-ok">{shortDate(req.date)} · 약 {req.items.length}개 · 선생님이 작성한 투약확인서는 기록의 어린이집 탭에서 볼 수 있어요.</p>
-        </section>
-        <Card title="선생님께 전달하기">
+    <RequestShell title="투약의뢰서를 보냈어요" sub={`${req.childName}, ${shortDate(req.date)}`} onTab={onTab} onBack={() => navigate(DAYCARE_PATH)}>
+      <div className={CARD}>
+        <Section className="!gap-2">
+          <span className="mb-1 flex size-11 items-center justify-center rounded-pill bg-brand text-on-brand"><Check size={22} strokeWidth={3} aria-hidden /></span>
+          <h2 className="text-20 font-bold text-brand [word-break:keep-all]">{req.daycare || '어린이집'}에 보낼 투약의뢰서를 만들었어요</h2>
+          <p className="text-15">{shortDate(req.date)}, 약 {req.items.length}개. 선생님이 작성한 투약확인서는 기록의 어린이집 탭에서 볼 수 있어요.</p>
+        </Section>
+        <Section title="선생님께 전달하기">
           <ShareLink requestId={req.id} token={shareToken} expiresAt={created.share_expires_at} active={req.shareActive} />
-          <div className="flex min-w-0 items-start gap-3 rounded-xl border border-line px-4 py-3">
+        </Section>
+        <Section>
+          <div className="flex min-w-0 items-start gap-3">
             <Printer size={20} className="mt-0.5 shrink-0 text-brand" aria-hidden />
-            <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-15 font-semibold">출력해서 약과 함께 보내기</span>
               <span className="text-13 text-muted">아래 '출력용(A4)'에서 PDF로 저장하거나 인쇄해요. 아래 칸은 선생님이 손으로 써요.</span>
             </span>
           </div>
-        </Card>
-        <DocTabs req={req} />
-        <Button variant="secondary" onClick={() => go('home')}>홈으로</Button>
+        </Section>
       </div>
-    </AppShell>
+      <DocTabs req={req} />
+      <Button variant="secondary" onClick={() => go('home')}>홈으로</Button>
+    </RequestShell>
   );
 }
 
@@ -1113,10 +1150,12 @@ export function MedicationRequestTeacherScreen() {
   const [note, setNote] = useState('');
   const [teacher, setTeacher] = useState('');
   const [sign, setSign] = useState('');
-  const [tried, setTried] = useState(false);
+  const [tried, setTried] = useState(0); // 빠진 칸이 있는 채로 누른 횟수 — 누를 때마다 안내가 다시 보이게 해요
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false); // 빠르게 두 번 눌러도 한 번만 보내요(상태는 다음 그리기에서야 바뀌어요)
   const [sendError, setSendError] = useState('');
+  const problemsRef = useReveal(tried);
+  const sendErrorRef = useReveal(sendError);
   const [view, setView] = useState('write'); // write | request
 
   // 공유 페이지는 검색에 나오지 않게 해요(링크가 어딘가에 올라가도 색인되지 않게).
@@ -1129,7 +1168,7 @@ export function MedicationRequestTeacherScreen() {
 
   const load = useCallback(async () => {
     // 같은 탭에서 다른 링크(#토큰)로 바뀌면 이전 의뢰서·입력값을 먼저 비워요.
-    setReq(null); setLoadError(''); setRows({}); setNote(''); setTeacher(''); setSign(''); setTried(false); setSendError(''); setView('write');
+    setReq(null); setLoadError(''); setRows({}); setNote(''); setTeacher(''); setSign(''); setTried(0); setSendError(''); setView('write'); setJustSent(false);
     if (!token) { setLoadError('링크를 찾을 수 없어요. 보호자에게 링크를 다시 받아 주세요.'); return; }
     try {
       const r = fromServer(await fetchSharedRequest(token));
@@ -1141,13 +1180,18 @@ export function MedicationRequestTeacherScreen() {
   }, [token]);
   useEffect(() => { load(); }, [load]);
 
-  const shell = (children, actions) => (
-    <AppShell tab="home" onTab={() => {}} showTabs={false} showTopBar={false} width="reading" header={<Header title="투약확인서 작성 (교사용)" />} actions={actions}>
-      <div className="flex min-w-0 flex-col gap-4 px-4 pb-8 pt-1 lg:px-0 lg:pt-4">{children}</div>
+  // 결과를 보내면 긴 입력 칸이 사라져요. 보냈다는 안내가 화면 밖에 남지 않게 맨 위로 올려요.
+  const sentRef = useRef(null);
+  const [justSent, setJustSent] = useState(false);
+  useEffect(() => { if (justSent) sentRef.current?.scrollIntoView({ block: 'center' }); }, [justSent]);
+
+  const shell = (children) => (
+    <AppShell tab="home" onTab={() => {}} showTabs={false} showTopBar={false} width="reading" hero={<PageHero title="투약확인서 작성 (교사용)" />}>
+      <Body className="!gap-4 !pt-0">{children}</Body>
     </AppShell>
   );
-  if (loadError) return shell(<p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{loadError}</p>);
-  if (!req) return shell(<p role="status" className="px-5 py-10 text-center text-15 text-muted">투약의뢰서를 불러오고 있어요.</p>);
+  if (loadError) return shell(<MessageCard alert>{loadError}</MessageCard>);
+  if (!req) return shell(<MessageCard>투약의뢰서를 불러오고 있어요.</MessageCard>);
 
   const upd = (key, patch) => setRows((r) => ({ ...r, [key]: { ...r[key], ...patch } }));
   // 상태를 바꾸면 이전 상태에서 적은 용량·사유는 버린다. 완료만 처방 용량을 미리 채우고, 일부는 실제 양을 새로 적는다.
@@ -1178,7 +1222,7 @@ export function MedicationRequestTeacherScreen() {
   // 투약일 전에는 의뢰서만 볼 수 있어요(한국 시간). 서버도 409로 막아요.
   const beforeDay = !done && kstToday() < req.date;
   const submit = async () => {
-    if (problems.length) { setTried(true); return; }
+    if (problems.length) { setTried((n) => n + 1); return; }
     if (sendingRef.current) return;
     sendingRef.current = true;
     setSending(true); setSendError('');
@@ -1194,7 +1238,8 @@ export function MedicationRequestTeacherScreen() {
         }),
       });
       setReq(fromServer(saved));
-      setView('request');
+      setView('write'); // 보낸 뒤에는 '보낸 투약확인서' 탭이에요
+      setJustSent(true);
     } catch (e) {
       setSendError(e.message);
       if (e.status === 409) load();
@@ -1205,74 +1250,91 @@ export function MedicationRequestTeacherScreen() {
   };
   const seg = (on, tone) => `inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-2 text-14 font-semibold ${on ? tone : 'text-muted hover:bg-paper'}`;
 
+  const tabs = <Segments label="보기" value={view} onChange={setView} options={[['write', done ? '보낸 투약확인서' : '투약 결과 쓰기'], ['request', '보호자 의뢰서 보기']]} />;
+
+  if (done) {
+    return shell(
+      <>
+        <section ref={sentRef} role="status" className="flex flex-col gap-1 rounded-2xl border border-line bg-brand-soft p-5 shadow-lift lg:p-6">
+          <h2 className="text-18 font-bold text-brand">투약확인서를 보호자에게 보냈어요</h2>
+          <p className="text-14">보낸 내용은 아래에서 확인할 수 있어요. 고칠 일이 있으면 보호자에게 연락해 주세요.</p>
+        </section>
+        {tabs}
+        {/* 두 탭이 같은 문서를 보여 주지 않게 나눠요. 의뢰서 탭에는 교사가 쓴 결과를 넣지 않아요. */}
+        {view === 'request'
+          ? <DocTabs key="request" req={{ ...req, result: null }} part="request" defaultTab="online" />
+          : <DocTabs key="result" req={req} part="result" defaultTab="online" />}
+      </>,
+    );
+  }
+  if (beforeDay) {
+    return shell(
+      <>
+        <p role="status" className="flex items-start gap-2.5 rounded-2xl border border-line bg-mark-soft p-5 text-15 text-mark-ink shadow-lift lg:p-6">
+          <Clock size={20} className="mt-0.5 shrink-0" aria-hidden />투약일({fullDate(req.date)})부터 결과를 보낼 수 있어요. 지금은 의뢰서만 볼 수 있어요.
+        </p>
+        <DocTabs req={req} defaultTab="online" />
+      </>,
+    );
+  }
   return shell(
     <>
-      {done ? (
-        <section className="flex flex-col gap-1 rounded-2xl bg-brand-soft p-5">
-          <h2 className="text-18 font-bold text-brand">투약확인서를 보호자에게 보냈어요</h2>
-          <p className="text-14 text-ok">보낸 내용은 아래에서 확인할 수 있어요. 고칠 일이 있으면 보호자에게 연락해 주세요.</p>
-        </section>
-      ) : beforeDay ? (
-        <p role="status" className="flex items-start gap-2 rounded-xl bg-mark-soft px-4 py-3 text-14 text-mark-ink">
-          <Clock size={18} className="mt-0.5 shrink-0" aria-hidden />투약일({fullDate(req.date)})부터 결과를 보낼 수 있어요. 지금은 의뢰서만 볼 수 있어요.
-        </p>
-      ) : (
-        <p className="flex items-start gap-2 rounded-xl bg-lav px-4 py-3 text-14 text-lav-ink">
-          <Info size={18} className="mt-0.5 shrink-0" aria-hidden />보호자가 보낸 투약의뢰서예요. 약마다 실제로 먹인 결과를 적어 보내면 보호자가 앱에서 바로 확인해요.
-        </p>
-      )}
-      {!beforeDay && <div role="tablist" aria-label="보기" className="flex gap-1 rounded-xl bg-sunk p-1">
-        {[['write', done ? '보낸 투약확인서' : '투약 결과 쓰기'], ['request', '보호자 의뢰서 보기']].map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-lg text-14 font-semibold ${view === k ? 'bg-surface text-ink shadow-sm' : 'text-muted'}`}>{l}</button>
-        ))}
-      </div>}
-      {view === 'request' || done || beforeDay ? <DocTabs req={req} defaultTab="online" /> : (
-        <>
-          <Card title={`${req.childName} · ${fullDate(req.date)}`} aside={<StatusBadge status={req.status} />}>
-            <p className="text-14"><span className="text-muted">증상</span> {req.symptom}</p>
-            <p className="text-14"><span className="text-muted">알레르기</span> <span className={req.allergy ? 'font-semibold text-danger' : ''}>{req.allergy || '보호자가 적지 않음'}</span></p>
-            {req.note && <p className="text-14"><span className="text-muted">보호자 전달사항</span> {req.note}</p>}
-          </Card>
-          {req.items.map((it) => {
-            const r = rows[it.key] ?? { status: '', time: '', amount: '', reason: '' };
-            return (
-              <section key={it.key} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-5">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-13 font-semibold text-brand">{it.slot} · 요청 {it.time}</span>
-                  <span className="break-all text-16 font-bold">{it.name}</span>
-                  <span className="text-13 text-muted">{[it.kind, `1회 ${it.amount}`, it.method].join(' · ')}</span>
-                  <span className={`text-13 ${it.storage === NEED ? 'text-warn' : 'text-muted'}`}>보관: {it.storage}</span>
-                </div>
-                <div role="radiogroup" aria-label={`${it.name} ${it.slot} 투약 결과`} className="flex gap-1 rounded-xl bg-sunk p-1">
-                  <button type="button" role="radio" aria-checked={r.status === 'given'} className={seg(r.status === 'given', 'bg-brand text-on-brand')} onClick={() => pick(it, r, 'given')}>투약 완료</button>
-                  <button type="button" role="radio" aria-checked={r.status === 'partial'} className={seg(r.status === 'partial', 'bg-mark text-ink')} onClick={() => pick(it, r, 'partial')}>일부 투약</button>
-                  <button type="button" role="radio" aria-checked={r.status === 'not'} className={seg(r.status === 'not', 'bg-danger text-white')} onClick={() => pick(it, r, 'not')}>미투약</button>
-                </div>
-                {r.status && r.status !== 'not' && (
-                  <div className="grid min-w-0 grid-cols-2 gap-3">
-                    <Field label="실제 투약 시간" required><input type="time" className={inputCls} value={r.time} max={req.date === kstToday() ? kstNowHHMM() : undefined} onChange={(e) => upd(it.key, { time: e.target.value })} /></Field>
-                    <Field label="투약 용량" required><input className={inputCls} value={r.amount} maxLength={50} onChange={(e) => upd(it.key, { amount: e.target.value })} placeholder={r.status === 'partial' ? '예: 1mL, 절반쯤, 정확한 양 모름' : it.amount === NEED ? '예: 얇게 한 번' : it.amount} /></Field>
+      <div className={CARD}>
+        <Section>
+          <p className="flex items-start gap-2 rounded-xl bg-lav px-4 py-3 text-14 text-lav-ink">
+            <Info size={18} className="mt-0.5 shrink-0" aria-hidden />보호자가 보낸 투약의뢰서예요. 약마다 실제로 먹인 결과를 적어 보내면 보호자가 앱에서 바로 확인해요.
+          </p>
+          {tabs}
+        </Section>
+        {view === 'write' && (
+          <>
+            <Section title={`${req.childName}, ${fullDate(req.date)}`} aside={<StatusBadge status={req.status} />} className="!gap-2">
+              <p className="break-words text-14"><span className="text-muted">증상</span> {req.symptom}</p>
+              <p className="break-words text-14"><span className="text-muted">알레르기</span> <span className={req.allergy ? 'font-semibold text-danger' : ''}>{req.allergy || '보호자가 적지 않음'}</span></p>
+              {req.note && <p className="break-words text-14"><span className="text-muted">보호자 전달사항</span> {req.note}</p>}
+            </Section>
+            {req.items.map((it) => {
+              const r = rows[it.key] ?? { status: '', time: '', amount: '', reason: '' };
+              return (
+                <Section key={it.key}>
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-13 font-semibold text-brand">{it.slot}, 요청 {it.time}</span>
+                    <span className="break-all text-16 font-bold">{it.name}</span>
+                    <span className="text-13 text-muted">{[it.kind, `1회 ${it.amount}`, it.method].join(', ')}</span>
+                    <span className={`text-13 ${it.storage === NEED ? 'text-warn' : 'text-muted'}`}>보관: {it.storage}</span>
                   </div>
-                )}
-                {r.status && r.status !== 'given' && (
-                  <Field label={r.status === 'not' ? '미투약 사유' : '일부만 먹인 사유'} required>
-                    <input className={inputCls} value={r.reason} maxLength={300} onChange={(e) => upd(it.key, { reason: e.target.value })} placeholder={r.status === 'not' ? '예: 낮잠 중이라 깨우지 않았어요' : '예: 절반쯤 먹고 뱉었어요'} />
-                  </Field>
-                )}
-              </section>
-            );
-          })}
-          <Card title="특이사항·담당 교사">
-            <Field label="특이사항"><textarea className={`${inputCls} h-20 py-3`} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="예: 먹은 뒤 잘 놀았어요." /></Field>
-            <Field label="담당 교사 이름" required><input className={inputCls} value={teacher} maxLength={50} onChange={(e) => setTeacher(e.target.value)} placeholder="예: 이선생" /></Field>
-            <Field as="div" label="서명" required><SignaturePad value={sign} onChange={setSign} label="교사 서명" /></Field>
-          </Card>
-          {tried && <ErrorBox messages={problems} />}
-          <ErrorBox title="보내지 못했어요" messages={sendError ? [sendError] : []} />
-        </>
-      )}
+                  <div role="radiogroup" aria-label={`${it.name} ${it.slot} 투약 결과`} className="flex gap-1 rounded-xl bg-sunk p-1">
+                    <button type="button" role="radio" aria-checked={r.status === 'given'} className={seg(r.status === 'given', 'bg-brand text-on-brand')} onClick={() => pick(it, r, 'given')}>투약 완료</button>
+                    <button type="button" role="radio" aria-checked={r.status === 'partial'} className={seg(r.status === 'partial', 'bg-mark text-ink')} onClick={() => pick(it, r, 'partial')}>일부 투약</button>
+                    <button type="button" role="radio" aria-checked={r.status === 'not'} className={seg(r.status === 'not', 'bg-danger text-white')} onClick={() => pick(it, r, 'not')}>미투약</button>
+                  </div>
+                  {r.status && r.status !== 'not' && (
+                    <div className="grid min-w-0 grid-cols-2 gap-3">
+                      <Field label="실제 투약 시간" required><input type="time" className={inputCls} value={r.time} max={req.date === kstToday() ? kstNowHHMM() : undefined} onChange={(e) => upd(it.key, { time: e.target.value })} /></Field>
+                      <Field label="투약 용량" required><input className={inputCls} value={r.amount} maxLength={50} onChange={(e) => upd(it.key, { amount: e.target.value })} placeholder={r.status === 'partial' ? '예: 1mL, 절반쯤, 정확한 양 모름' : it.amount === NEED ? '예: 얇게 한 번' : it.amount} /></Field>
+                    </div>
+                  )}
+                  {r.status && r.status !== 'given' && (
+                    <Field label={r.status === 'not' ? '미투약 사유' : '일부만 먹인 사유'} required>
+                      <input className={inputCls} value={r.reason} maxLength={300} onChange={(e) => upd(it.key, { reason: e.target.value })} placeholder={r.status === 'not' ? '예: 낮잠 중이라 깨우지 않았어요' : '예: 절반쯤 먹고 뱉었어요'} />
+                    </Field>
+                  )}
+                </Section>
+              );
+            })}
+            <Section title="특이사항과 담당 교사">
+              <Field label="특이사항"><textarea className={`${inputCls} h-24 py-3`} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="예: 먹은 뒤 잘 놀았어요." /></Field>
+              <Field label="담당 교사 이름" required><input className={inputCls} value={teacher} maxLength={50} onChange={(e) => setTeacher(e.target.value)} placeholder="예: 이선생" /></Field>
+              <Field as="div" label="서명" required><SignaturePad value={sign} onChange={setSign} label="교사 서명" /></Field>
+              {tried > 0 && <ErrorBox boxRef={problemsRef} messages={problems} />}
+              {sendError && <ErrorBox boxRef={sendErrorRef} title="보내지 못했어요" messages={[sendError]} />}
+              <Button onClick={submit} disabled={sending}><Send size={17} className="mr-1.5" aria-hidden />{sending ? '보내는 중…' : '보호자에게 결과 보내기'}</Button>
+            </Section>
+          </>
+        )}
+      </div>
+      {view === 'request' && <DocTabs req={req} defaultTab="online" />}
     </>,
-    done || beforeDay ? undefined : { mobile: <Button onClick={submit} disabled={sending} className="lg:min-w-[240px]"><Send size={17} className="mr-1.5" aria-hidden />{sending ? '보내는 중…' : '보호자에게 결과 보내기'}</Button> },
   );
 }
 
@@ -1283,9 +1345,19 @@ export function MedicationRequestResultScreen({ onTab }) {
   const [params] = useSearchParams();
   const id = params.get('id');
   return (
-    <AppShell tab="history" onTab={onTab} width="reading" header={<Header title="투약 결과" onBack={() => navigate(DAYCARE_PATH)} />}>
+    <RequestShell title="투약 결과" onTab={onTab} onBack={() => navigate(DAYCARE_PATH)}>
       <MedicationRequestResult key={id} id={id} />
-    </AppShell>
+    </RequestShell>
+  );
+}
+
+/** 의뢰서 상태를 색으로 구분해 맨 위에 보여 주는 카드 */
+function StatusCard({ req, status, tone, children }) {
+  return (
+    <section className={`flex flex-col gap-2 rounded-2xl border border-line p-5 shadow-lift lg:p-6 ${tone}`}>
+      <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName}, {shortDate(req.date)}</h2><StatusBadge status={status} /></div>
+      {children}
+    </section>
   );
 }
 
@@ -1305,43 +1377,36 @@ export function MedicationRequestResult({ id, embedded = false, onShareChange })
     onShareChange?.(id, active);
   };
   return (
-    <div className={`flex min-w-0 flex-col gap-4 ${embedded ? '' : 'px-4 pb-8 pt-1 lg:px-0 lg:pt-4'}`}>
-      {error && <p role="alert" className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-15 text-muted">{error}</p>}
-      {!error && !req && <p role="status" className={`px-5 py-10 text-center text-15 text-muted ${embedded ? 'rounded-2xl border border-line bg-surface' : ''}`}>불러오고 있어요.</p>}
+    <div className="flex min-w-0 flex-col gap-4">
+      {error && <MessageCard alert>{error}</MessageCard>}
+      {!error && !req && <MessageCard>불러오고 있어요.</MessageCard>}
       {req && (
         <>
           {sum ? (
             <>
-            <section className={`flex flex-col gap-2 rounded-2xl p-5 ${sum.not || sum.partial ? 'bg-mark-soft' : 'bg-brand-soft'}`}>
-              <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName} · {shortDate(req.date)}</h2><StatusBadge status={overallStatus(sum)} /></div>
-              <p className="text-15">
-                {resultSentence(sum)}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {['given', 'partial', 'not'].filter((s) => sum[s]).map((s) => <span key={s} className="inline-flex items-center gap-1"><StatusBadge status={s} /><span className="text-13 font-semibold">{sum[s]}</span></span>)}
-              </div>
-              <p className="text-13 text-muted">투약자 {req.result.teacher}{req.result.at ? ` · ${new Date(req.result.at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}</p>
-              <p className="text-13 text-muted">앱의 복약 체크는 자동으로 바뀌지 않아요. 먹인 약은 홈에서 직접 체크해 주세요.</p>
-            </section>
-            {/* 결과를 받은 뒤에도 링크 기간 동안은 링크로 의뢰서를 볼 수 있어요. 잘못 보냈으면 여기서 멈춰요. */}
-            {req.shareActive && !isPast(req.shareExpiresAt) && <ConfirmedShareCard requestId={req.id} expiresAt={req.shareExpiresAt} onStopped={() => onShareChange?.(id, false)} />}
+              <StatusCard req={req} status={overallStatus(sum)} tone={sum.not || sum.partial ? 'bg-mark-soft' : 'bg-brand-soft'}>
+                <p className="text-15">{resultSentence(sum)}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {['given', 'partial', 'not'].filter((s) => sum[s]).map((s) => <span key={s} className="inline-flex items-center gap-1"><StatusBadge status={s} /><span className="text-13 font-semibold">{sum[s]}</span></span>)}
+                </div>
+                <p className="text-13 text-muted">투약자 {req.result.teacher}{req.result.at ? `, ${dateTime(req.result.at)}` : ''}</p>
+                <p className="text-13 text-muted">앱의 복약 체크는 자동으로 바뀌지 않아요. 먹인 약은 홈에서 직접 체크해 주세요.</p>
+              </StatusCard>
+              {/* 결과를 받은 뒤에도 링크 기간 동안은 링크로 의뢰서를 볼 수 있어요. 잘못 보냈으면 여기서 멈춰요. */}
+              {req.shareActive && !isPast(req.shareExpiresAt) && <ConfirmedShareCard requestId={req.id} expiresAt={req.shareExpiresAt} onStopped={() => onShareChange?.(id, false)} />}
             </>
+          ) : req.status === 'expired' ? (
+            <StatusCard req={req} status="expired" tone="bg-sunk">
+              <p className="text-15">링크 사용 기간이 지나 선생님의 투약확인서를 받지 못했어요.</p>
+              <p className="text-13 text-muted">약을 먹였는지는 이 기록만으로 알 수 없어요. 어린이집에 직접 확인해 주세요.</p>
+            </StatusCard>
           ) : (
-            req.status === 'expired' ? (
-              <section className="flex flex-col gap-1 rounded-2xl bg-sunk p-5">
-                <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName} · {shortDate(req.date)}</h2><StatusBadge status="expired" /></div>
-                <p className="text-15">링크 사용 기간이 지나 선생님의 투약확인서를 받지 못했어요.</p>
-                <p className="text-13 text-muted">약을 먹였는지는 이 기록만으로 알 수 없어요. 어린이집에 직접 확인해 주세요.</p>
-              </section>
-            ) : (
-              <>
-                <section className="flex flex-col gap-1 rounded-2xl bg-mark-soft p-5">
-                  <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-18 font-bold">{req.childName} · {shortDate(req.date)}</h2><StatusBadge status={overallStatus(null, req.shareExpiresAt, req.shareActive)} /></div>
-                  <p className="text-15">{req.shareActive ? '선생님이 아직 투약확인서를 쓰지 않았어요.' : '공유를 멈춰서 선생님이 지금 링크를 열 수 없어요.'}</p>
-                </section>
-                <Card title="선생님께 다시 보내기"><ShareLink requestId={req.id} expiresAt={req.shareExpiresAt} active={req.shareActive} onActiveChange={changeShare} /></Card>
-              </>
-            )
+            <>
+              <StatusCard req={req} status={overallStatus(null, req.shareExpiresAt, req.shareActive)} tone="bg-mark-soft">
+                <p className="text-15">{req.shareActive ? '선생님이 아직 투약확인서를 쓰지 않았어요.' : '공유를 멈춰서 선생님이 지금 링크를 열 수 없어요.'}</p>
+              </StatusCard>
+              <div className={CARD}><Section title="선생님께 다시 보내기"><ShareLink requestId={req.id} expiresAt={req.shareExpiresAt} active={req.shareActive} onActiveChange={changeShare} /></Section></div>
+            </>
           )}
           <DocTabs req={req} defaultTab="online" columns={embedded} />
         </>
@@ -1371,9 +1436,9 @@ function RequestRow({ r, selected, onSelect }) {
   const text = res
     ? status === 'given'
       ? '모두 투약했어요'
-      : [res.given && `투약 ${res.given}`, res.partial && `일부 ${res.partial}`, res.not_given && `미투약 ${res.not_given}`].filter(Boolean).join(' · ')
-    : status === 'expired' ? '결과를 받지 못했어요 · 링크 사용 기간 지남'
-      : status === 'stopped' ? '공유를 멈췄어요 · 새 링크를 만들면 다시 보낼 수 있어요'
+      : [res.given && `투약 ${res.given}`, res.partial && `일부 ${res.partial}`, res.not_given && `미투약 ${res.not_given}`].filter(Boolean).join(', ')
+    : status === 'expired' ? '결과를 받지 못했어요. 링크 사용 기간이 지났어요'
+      : status === 'stopped' ? '공유를 멈췄어요. 새 링크를 만들면 다시 보낼 수 있어요'
         : `${r.daycare_name || '어린이집'} 확인을 기다리는 중`;
   return (
     <li>
@@ -1388,7 +1453,7 @@ function RequestRow({ r, selected, onSelect }) {
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           {/* 데스크톱 왼쪽 칸은 1024px에서 좁아서, 자르지 않고 줄을 바꿔요. */}
-          <span className="truncate text-15 font-semibold lg:whitespace-normal lg:[word-break:keep-all]">{shortDate(r.request_date)} · {r.slots.join('·')} · 약 {r.item_count}개</span>
+          <span className="truncate text-15 font-semibold lg:whitespace-normal lg:[word-break:keep-all]">{shortDate(r.request_date)}, {r.slots.join(', ')}, 약 {r.item_count}개</span>
           <span className="truncate text-13 text-muted lg:whitespace-normal lg:[word-break:keep-all]">{text}</span>
         </span>
         {/* 결과를 받은 뒤 공유를 멈춰도 투약 결과는 함께 보여요. */}
@@ -1442,13 +1507,13 @@ export function useRequestList(childId) {
 function ConfirmedShareCard({ requestId, expiresAt, onStopped }) {
   const [stopped, setStopped] = useState(false);
   const [notice, setNotice] = useState('');
-  const until = new Date(expiresAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const until = dateTime(expiresAt);
   return (
-    <Card title="선생님 링크">
+    <div className={CARD}><Section title="선생님 링크">
       <p className="text-14 text-muted">{stopped ? '공유를 멈췄어요. 선생님께 보낸 링크는 더 이상 열리지 않아요. 받은 결과는 그대로예요.' : `보낸 링크로 ${until}까지 이 의뢰서를 볼 수 있어요. 잘못 보냈다면 공유를 멈춰 주세요.`}</p>
       {!stopped && <div className="flex"><StopShareButton requestId={requestId} onStopped={() => { setStopped(true); setNotice(''); onStopped(); }} onError={setNotice} /></div>}
       {notice && <p role="status" className="text-13 text-muted">{notice}</p>}
-    </Card>
+    </Section></div>
   );
 }
 
@@ -1457,16 +1522,16 @@ function ConfirmedShareCard({ requestId, expiresAt, onStopped }) {
 /** 보낸 투약의뢰서 전체 — 투약일 최신순, 20개씩 더 보기. 불러오는 중·실패·정말 없음을 나눠 보여요. */
 export function MedicationRequestList({ list, selectedId, onSelect }) {
   const { items, more, status, error, retry, loadMore } = list;
-  if (status === 'loading' && !items.length) return <p role="status" className="px-5 py-10 text-center text-15 text-muted">투약의뢰서를 불러오고 있어요.</p>;
+  if (status === 'loading' && !items.length) return <MessageCard>투약의뢰서를 불러오고 있어요.</MessageCard>;
   if (status === 'error' && !items.length) {
     return (
-      <div role="alert" className="flex flex-col items-center gap-3 px-5 py-10 text-center text-15 text-muted">
+      <MessageCard alert>
         {error}
-        <Button variant="secondary" onClick={retry}>다시 불러오기</Button>
-      </div>
+        <Button variant="secondary" className="h-11" onClick={retry}>다시 불러오기</Button>
+      </MessageCard>
     );
   }
-  if (!items.length) return <p className="rounded-2xl border border-line bg-surface px-5 py-10 text-center text-15 text-muted">아직 보낸 투약의뢰서가 없어요. 맡길 약이 있으면 이 탭 위쪽의 ‘투약의뢰서 만들기’를 눌러 주세요.</p>;
+  if (!items.length) return <MessageCard>아직 보낸 투약의뢰서가 없어요. 맡길 약이 있으면 이 탭 위쪽의 ‘투약의뢰서 만들기’를 눌러 주세요.</MessageCard>;
   return (
     <section aria-label="보낸 투약의뢰서" className="flex min-w-0 flex-col gap-3 lg:gap-4">
       <ul className={`overflow-hidden rounded-2xl border border-line bg-surface shadow-lift ${insetDivider}`}>
