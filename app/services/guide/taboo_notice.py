@@ -682,10 +682,7 @@ def _condition_once(text: str, form: str) -> str | None:  # noqa: C901
     shape = re.sub(r"\(([^()]*)\)", lambda m: "" if _is_examples(m[1]) else m[0], core)
     if not shape.strip() or ":" in shape or len(shape) > 120 or re.search(r"다\.\s", shape):
         return None
-    parts = [
-        x.strip()
-        for x in re.split(r"\s*환자(?:와|,|\s*또는|\s*및)\s*(?=(?:[^()]*\([^()]*\))*[^()]*$)", core)
-    ]
+    parts = [x.strip() for x in re.split(r"\s*환자(?:와|,|\s*또는|\s*및)\s*(?=(?:[^()]*\([^()]*\))*[^()]*$)", core)]
     if (
         len(parts) > 1 and all(parts) and not re.search(r"과민", core)
     ):  # 'A 환자와 B 결핍환자' → 'A이 있거나 B이 있는 경우'
