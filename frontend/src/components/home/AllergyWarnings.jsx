@@ -69,29 +69,30 @@ export function CheckFailedRow({ children, retrying, onRetry }) {
   );
 }
 
-/** 홈 카드 — 알레르기에 걸리는 약과 이유. 걸린 약이 없고 모두 확인했으면 보이지 않아요. */
-export function AllergyWarningCard({ check }) {
-  const titleId = useId();
+/** 약 줄에 배지가 붙지 않는 안내 — 확인 실패, 확인하지 못한 약과 알레르기. 모바일은 먹이기 전에 보이게 약 카드 위에 둬요. */
+export function AllergyUncheckedNotice({ check }) {
   if (check.failed) {
     return <CheckFailedRow retrying={check.retrying} onRetry={check.retry}>지금 쓰는 약의 알레르기를 확인하지 못했어요.</CheckFailedRow>;
   }
   if (!check.result) return null;
-  const hits = check.result.warnings.filter((w) => w.level === 'warning');
   const unchecked = check.result.warnings.filter((w) => w.level === 'unchecked');
   const unknown = check.result.unchecked_allergies;
-  if (!hits.length && !unchecked.length && !unknown.length) return null;
-
-  const notes = (
-    <>
+  if (!unchecked.length && !unknown.length) return null;
+  return (
+    <section role="status" aria-label="알레르기 확인" className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3">
       {unknown.length > 0 && <NoteLine>앱이 확인하지 못한 알레르기예요: {unknown.join(', ')}. 약사에게 꼭 알려 주세요.</NoteLine>}
       {unchecked.length > 0 && (
         <NoteLine>알레르기를 확인하지 못한 약이 있어요: {uniqueNames(unchecked)}. 문제가 없다는 뜻이 아니니 약사에게 꼭 알려 주세요.</NoteLine>
       )}
-    </>
+    </section>
   );
-  if (!hits.length) {
-    return <section role="status" aria-label="알레르기 확인" className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-4 py-3">{notes}</section>;
-  }
+}
+
+/** 홈 카드 — 알레르기에 걸리는 약과 이유. 걸린 약이 없으면 보이지 않아요. */
+export function AllergyWarningCard({ check }) {
+  const titleId = useId();
+  const hits = (check.result?.warnings ?? []).filter((w) => w.level === 'warning');
+  if (!hits.length) return null;
   return (
     <section role="alert" aria-labelledby={titleId} className="flex flex-col gap-3 rounded-2xl border border-danger/40 bg-danger-soft p-4 xl:p-5">
       <h2 id={titleId} className="flex items-center gap-2 text-16 font-bold text-danger">
@@ -107,7 +108,6 @@ export function AllergyWarningCard({ check }) {
         ))}
       </ul>
       <p className="text-14 font-semibold">먹이거나 바르기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.</p>
-      {notes}
     </section>
   );
 }

@@ -21,7 +21,7 @@ import { MedicationInteractions } from '../components/home/MedicationInteraction
 import { HomeMedications } from '../components/home/HomeMedications.jsx';
 import { HomeMedicationDialog } from '../components/home/HomeMedicationDialog.jsx';
 import { useHomeMedications } from '../components/home/useHomeMedications.js';
-import { AllergyMedBadge, AllergyWarningCard, useAllergyWarnings } from '../components/home/AllergyWarnings.jsx';
+import { AllergyMedBadge, AllergyUncheckedNotice, AllergyWarningCard, useAllergyWarnings } from '../components/home/AllergyWarnings.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
@@ -128,7 +128,8 @@ export function HomeScreen({ go, onTab }) {
   );
 
   const allergyCard = <AllergyWarningCard check={allergyCheck} />;
-  // 최신 기록을 못 받았다는 안내와 겹친 약 안내 — 탭이 있으면 탭과 카드 사이, 없으면 맨 위에 보여요.
+  const allergyNotice = <AllergyUncheckedNotice check={allergyCheck} />;
+  // 최신 기록을 못 받았다는 안내, 배지로 알 수 없는 알레르기 안내, 겹친 약 안내 — 탭이 있으면 탭과 카드 사이, 없으면 맨 위에 보여요.
   const notes = (
     <>
       {serverError && (
@@ -137,6 +138,7 @@ export function HomeScreen({ go, onTab }) {
           <button type="button" onClick={reloadServer} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-14 font-semibold text-ink hover:bg-surface">다시 불러오기</button>
         </div>
       )}
+      {!inAside && allergyNotice}
       {care && <DayDoseNotices notices={notices} className="rounded-xl border border-line bg-surface px-4 py-3" />}
     </>
   );
@@ -235,6 +237,7 @@ export function HomeScreen({ go, onTab }) {
         {/* ── 데스크톱 오른쪽 단 ── */}
         {inAside && (
           <aside className="flex flex-col gap-4">
+            {allergyNotice}
             {allergyCard}
             {homeCard}
             {links}

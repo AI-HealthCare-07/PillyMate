@@ -135,6 +135,28 @@ test('홈: 알레르기 확인에 실패하면 다시 확인할 수 있다', asy
   await expect(page.getByRole('button', { name: '다시 확인' }).filter({ visible: true })).toBeVisible();
 });
 
+for (const [what, reply, notice] of [
+  ['확인 실패', { status: 500, json: {} }, '지금 쓰는 약의 알레르기를 확인하지 못했어요.'],
+  ['확인하지 못한 약', { json: { warnings: [
+    { level: 'warning', source: 'home', home_medication_id: 999991, name: '걸린약', reason: '땅콩 성분이 들어 있어요.' },
+    { level: 'unchecked', source: 'home', home_medication_id: 999992, name: '모르는약', reason: '' },
+  ], unchecked_allergies: [] } }, '알레르기를 확인하지 못한 약이 있어요: 모르는약.'],
+]) {
+  test(`홈: 휴대폰에서 배지로 알 수 없는 알레르기 안내는 약 카드보다 위에 있다: ${what}`, async ({ page }) => {
+    const s = await seed();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await withChild(page, s, { allergies: ['땅콩'] });
+    await page.route('**/api/v1/children/*/allergy-warnings*', (r) => r.fulfill(reply));
+    await openHome(page, s);
+    const top = async (l) => (await l.filter({ visible: true }).first().boundingBox()).y;
+    await expect(page.getByText(notice).filter({ visible: true })).toHaveCount(1);
+    const doses = await top(page.getByRole('region', { name: '먹는 때별 약' }).getByRole('button', { name: /먹였어요$/ }));
+    expect(await top(page.getByText(notice))).toBeLessThan(doses);
+    // 걸린 약의 빨간 카드는 약 줄에 배지가 있어서 약 카드 아래에 둬요.
+    if (what !== '확인 실패') expect(await top(page.getByRole('heading', { name: '알레르기를 확인해야 하는 약이 있어요' }))).toBeGreaterThan(doses);
+  });
+}
+
 /** 아침 탭을 기다리지 않고 홈을 열어요. 받지 못했거나 받는 중인 화면을 볼 때 써요. */
 async function visitHome(page, s) {
   await page.clock.install({ time: new Date(`${s.today}T09:00:00+09:00`) });
@@ -261,7 +283,22 @@ async function openConsent(page) {
 const CONSENTS = [/내 개인정보/, /내 건강정보/];
 const consent = (page, name) => page.getByRole('region', { name });
 
-test('본인 동의: 펼치면 거부 안내가 보인다', async ({ page }) => {
+test('본인 동의: 접힌 상태에서도 중요한 내용이 보인다', async ({ page }) => {
+  await openConsent(page);
+  const refusal = '동의하지 않아도 돼요. 동의하지 않으면 보호자가 새 처방, 건강기록, 집 약을 새로 남길 수 없어요.';
+  const lines = {
+    [CONSENTS[0]]: ['이름 또는 별명, 생년월일, 체중, 성별', '호주 시드니에 있는 AWS 서버에 저장해요', '5일까지 남았다가', refusal],
+    [CONSENTS[1]]: ['알레르기, 특이사항, 처방전', '호주 시드니에 있는 AWS 서버에', '미국 회사 Anthropic(Claude)', '챗봇 대화는 30일 뒤', refusal],
+  };
+  for (const name of CONSENTS) {
+    await expect(consent(page, name).getByRole('button', { name: '자세히 보기' })).toHaveAttribute('aria-expanded', 'false');
+    // 접힌 줄은 inert라 이 목록에 들어오지 않아요.
+    const important = consent(page, name).getByRole('list', { name: /중요 내용$/ });
+    for (const text of lines[name]) await expect(important).toContainText(text);
+  }
+});
+
+test('본인 동의: 나머지 설명은 접혀 있고 자세히 보기로 펼친다', async ({ page }) => {
   await openConsent(page);
   for (const name of CONSENTS) {
     const more = consent(page, name).getByRole('button', { name: '자세히 보기' });
@@ -271,7 +308,7 @@ test('본인 동의: 펼치면 거부 안내가 보인다', async ({ page }) => 
     await more.click();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect(detail).not.toHaveAttribute('inert', '');
-    await expect(detail).toContainText('동의하지 않으면 보호자가 새 처방, 건강기록, 집 약을 새로 남길 수 없어요.');
+    await expect(detail).toContainText('쓰는 곳:');
   }
 });
 
