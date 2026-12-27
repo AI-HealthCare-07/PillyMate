@@ -128,7 +128,7 @@ export function HomeScreen({ go, onTab }) {
   );
 
   const allergyCard = <AllergyWarningCard check={allergyCheck} />;
-  // 최신 기록을 못 받았다는 안내와 겹친 약 안내 — 탭이 있으면 탭과 카드 사이, 없으면 맨 위에 보여요.
+  // 최신 기록을 못 받았다는 안내, 알레르기 안내(모바일), 겹친 약 안내 — 먹이기 전에 보이게 탭이 있으면 탭과 카드 사이, 없으면 맨 위에 보여요.
   const notes = (
     <>
       {serverError && (
@@ -137,6 +137,7 @@ export function HomeScreen({ go, onTab }) {
           <button type="button" onClick={reloadServer} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-14 font-semibold text-ink hover:bg-surface">다시 불러오기</button>
         </div>
       )}
+      {!inAside && allergyCard}
       {care && <DayDoseNotices notices={notices} className="rounded-xl border border-line bg-surface px-4 py-3" />}
     </>
   );
@@ -196,9 +197,6 @@ export function HomeScreen({ go, onTab }) {
               <button type="button" onClick={() => go('upload')} className="h-13 shrink-0 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">처방 올리기</button>
             </section>
           )}
-
-          {/* 알레르기에 걸리는 약 — 약 줄에도 '알레르기 주의'가 붙어요 */}
-          {!inAside && allergyCard}
 
           {/* 함께 먹는 약 확인 — 다른 처방끼리 같은 성분·식약처 DUR 병용금기·효능군 중복. 없으면 보이지 않아요 */}
           {serverLoaded && (

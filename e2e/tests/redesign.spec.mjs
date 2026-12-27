@@ -1,4 +1,4 @@
-import { api, expect, main, openHome, seed, slotTab, slots, test } from './helpers.mjs';
+import { api, doneTab, expect, giveOnHome, main, openHome, seed, slotTab, slots, test } from './helpers.mjs';
 
 // 새 디자인: 올리브 머리와 홈, 본인 동의, 기록, Pilly Chat, MY. 안전 안내가 새 화면에서도 그대로 보이는지도 함께 봐요.
 
@@ -135,6 +135,31 @@ test('홈: 알레르기 확인에 실패하면 다시 확인할 수 있다', asy
   await expect(page.getByRole('button', { name: '다시 확인' }).filter({ visible: true })).toBeVisible();
 });
 
+for (const [what, reply, notice] of [
+  ['확인 실패', { status: 500, json: {} }, '지금 쓰는 약의 알레르기를 확인하지 못했어요.'],
+  ['걸린 약과 확인하지 못한 약', { json: { warnings: [
+    { level: 'warning', source: 'home', home_medication_id: 999991, name: '걸린약', reason: '땅콩 성분이 들어 있어요.' },
+    { level: 'unchecked', source: 'home', home_medication_id: 999992, name: '모르는약', reason: '' },
+  ], unchecked_allergies: [] } }, '알레르기를 확인하지 못한 약이 있어요: 모르는약.'],
+]) {
+  test(`홈: 휴대폰에서 알레르기 안내는 먹였어요 버튼보다 위에 있다: ${what}`, async ({ page }) => {
+    const s = await seed();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await withChild(page, s, { allergies: ['땅콩'] });
+    await page.route('**/api/v1/children/*/allergy-warnings*', (r) => r.fulfill(reply));
+    await openHome(page, s);
+    const top = async (l) => (await l.filter({ visible: true }).first().boundingBox()).y;
+    await expect(page.getByText(notice).filter({ visible: true })).toHaveCount(1);
+    const doses = await top(page.getByRole('region', { name: '먹는 때별 약' }).getByRole('button', { name: /먹였어요$/ }));
+    expect(await top(page.getByText(notice))).toBeLessThan(doses);
+    if (what === '확인 실패') return;
+    // 약 줄의 배지에는 이유가 보이지 않아서, 걸린 이유와 확인하라는 문장도 먹이기 전에 보여야 해요.
+    for (const text of ['땅콩 성분이 들어 있어요.', '먹이거나 바르기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.']) {
+      expect(await top(page.getByText(text))).toBeLessThan(doses);
+    }
+  });
+}
+
 /** 아침 탭을 기다리지 않고 홈을 열어요. 받지 못했거나 받는 중인 화면을 볼 때 써요. */
 async function visitHome(page, s) {
   await page.clock.install({ time: new Date(`${s.today}T09:00:00+09:00`) });
@@ -200,6 +225,66 @@ test('홈: 카드를 옆으로 밀면 다음 먹는 때로 넘어가고, 밀다�
   expect(saves).toEqual([]);
 });
 
+test.describe('터치', () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390]) {
+    test(`홈: 옆 카드를 터치하면 넘어가기만 하고 먹였어요가 저장되지 않는다: ${width}px`, async ({ page }) => {
+      const s = await seed();
+      await page.setViewportSize({ width, height: 900 });
+      await openHome(page, s);
+      const saves = [];
+      page.on('request', (r) => { if (/\/doses$/.test(r.url()) && r.method() !== 'GET') saves.push(r.url()); });
+      const front = slots(page).getByRole('tab', { selected: true });
+      for (const [x, name] of [[width - 8, /^저녁/], [8, /^점심/], [8, /^아침/]]) {
+        // 옆 카드는 앞으로 나오면서 이 높이에 '먹였어요'가 와요.
+        const button = await slots(page).locator('[role=tabpanel]:not([inert])').getByRole('button', { name: /먹였어요$/ }).last().boundingBox();
+        await page.touchscreen.tap(x, button.y + button.height / 2);
+        await expect(front).toHaveAccessibleName(name);
+        await page.waitForTimeout(700); // 뒤늦은 click과 카드가 멈출 때까지 기다려요
+      }
+      expect(saves).toEqual([]);
+      const save = page.waitForRequest((r) => /\/doses$/.test(r.url()) && r.method() !== 'GET', { timeout: 5000 });
+      await slots(page).locator('[role=tabpanel]:not([inert])').getByRole('button', { name: /먹였어요$/ }).last().tap();
+      await save;
+    });
+  }
+
+  test('홈: 빠르게 두 번 터치해도 새로 나온 카드의 약은 저장되지 않는다', async ({ page }) => {
+    const s = await seed();
+    await page.setViewportSize({ width: 390, height: 900 });
+    await openHome(page, s);
+    const saves = [];
+    page.on('request', (r) => { if (/\/doses$/.test(r.url()) && r.method() !== 'GET') saves.push(r.url()); });
+    const front = slots(page).getByRole('tab', { selected: true });
+    const button = await slots(page).locator('[role=tabpanel]:not([inert])').getByRole('button', { name: /먹였어요$/ }).last().boundingBox();
+    const y = button.y + button.height / 2;
+    const twice = async (x, x2) => {
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(120);
+      await page.touchscreen.tap(x2, y);
+      await page.waitForTimeout(900);
+    };
+    // 옆 카드 끝을 두 번: 넘어가기만 해요.
+    await twice(button.x + button.width + 30, button.x + button.width - 10);
+    await expect(front).toHaveAccessibleName(/^저녁/);
+    expect(saves).toEqual([]);
+    await slotTab(page, '점심').click();
+    // '먹였어요'를 두 번: 점심만 저장하고 저녁은 그대로예요.
+    await twice(195, 195);
+    await expect(front).toHaveAccessibleName(/^저녁/);
+    await expect(front).not.toHaveAccessibleName(/먹였어요/);
+    expect(saves).toHaveLength(1);
+  });
+
+  test('홈: 먹였어요를 누른 직후 탭으로 고른 약은 바로 저장된다', async ({ page }) => {
+    const s = await seed();
+    await page.setViewportSize({ width: 390, height: 900 });
+    await openHome(page, s);
+    for (const slot of ['아침', '점심', '저녁']) await giveOnHome(page, slot);
+    for (const slot of ['아침', '점심', '저녁']) await expect(doneTab(page, slot)).toBeVisible();
+  });
+});
+
 /** 먹는 때를 이것만 남긴 약으로 바꿔요. */
 const onlySlots = (page, names) => page.route(/\/api\/v1\/prescriptions\/\d+$/, async (route) => {
   const response = await route.fetch();
@@ -261,7 +346,22 @@ async function openConsent(page) {
 const CONSENTS = [/내 개인정보/, /내 건강정보/];
 const consent = (page, name) => page.getByRole('region', { name });
 
-test('본인 동의: 펼치면 거부 안내가 보인다', async ({ page }) => {
+test('본인 동의: 접힌 상태에서도 중요한 내용이 보인다', async ({ page }) => {
+  await openConsent(page);
+  const refusal = '동의하지 않아도 돼요. 동의하지 않으면 보호자가 새 처방, 건강기록, 집 약을 새로 남길 수 없어요.';
+  const lines = {
+    [CONSENTS[0]]: ['이름 또는 별명, 생년월일, 체중, 성별', '호주 시드니에 있는 AWS 서버에 저장해요', '5일까지 남았다가', refusal],
+    [CONSENTS[1]]: ['알레르기, 특이사항, 처방전', '호주 시드니에 있는 AWS 서버에', '미국 회사 Anthropic(Claude)', '챗봇 대화는 30일 뒤', refusal],
+  };
+  for (const name of CONSENTS) {
+    await expect(consent(page, name).getByRole('button', { name: '자세히 보기' })).toHaveAttribute('aria-expanded', 'false');
+    // 접힌 줄은 inert라 이 목록에 들어오지 않아요.
+    const important = consent(page, name).getByRole('list', { name: /중요 내용$/ });
+    for (const text of lines[name]) await expect(important).toContainText(text);
+  }
+});
+
+test('본인 동의: 나머지 설명은 접혀 있고 자세히 보기로 펼친다', async ({ page }) => {
   await openConsent(page);
   for (const name of CONSENTS) {
     const more = consent(page, name).getByRole('button', { name: '자세히 보기' });
@@ -271,7 +371,7 @@ test('본인 동의: 펼치면 거부 안내가 보인다', async ({ page }) => 
     await more.click();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect(detail).not.toHaveAttribute('inert', '');
-    await expect(detail).toContainText('동의하지 않으면 보호자가 새 처방, 건강기록, 집 약을 새로 남길 수 없어요.');
+    await expect(detail).toContainText('쓰는 곳:');
   }
 });
 

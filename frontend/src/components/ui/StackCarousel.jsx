@@ -23,10 +23,13 @@ export function StackCarousel({ items, label, itemLabel, initialIndex = 0, rende
   const timer = useRef(null);
   const drag = useRef(null); // 끄는 중인 포인터 { id, x, y, dx, on }
   const dragged = useRef(false); // 방금 끌었으면 손을 뗀 자리의 버튼이 눌리지 않게 해요
+  const swapped = useRef(false); // 방금 카드가 바뀌었으면 연달아 누른 손가락이 새 카드의 '먹였어요'를 누르지 않게 해요
+  const swapTimer = useRef(null);
+  const tapped = useRef(false); // 마지막으로 누른 곳이 카드인지. 탭이나 화살표로 고른 뒤에는 막지 않아요
   const section = useRef(null);
   const stack = useRef(null);
   const uid = useId();
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(swapTimer.current); }, []);
   if (!n) return null;
   const index = ((cur % n) + n) % n;
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -51,25 +54,32 @@ export function StackCarousel({ items, label, itemLabel, initialIndex = 0, rende
     timer.current = setTimeout(() => setFly(null), 550);
     return true;
   };
+  /** 카드가 손가락 밑에서 바뀐 뒤 잠깐(0.4초) 이어서 누른 click을 막아요. 두 번 누르면 다음 약까지 저장되던 문제예요. */
+  const holdClicks = () => {
+    swapped.current = true;
+    clearTimeout(swapTimer.current);
+    swapTimer.current = setTimeout(() => { swapped.current = false; }, 400);
+  };
   const save = async (value, advance = false) => {
     if (!onSave || lock.current || fly) return false;
     lock.current = true;
     setSaving(true);
     try {
       const ok = await onSave(value);
-      if (ok === true && advance) go(index + 1, 1, true);
+      if (ok === true && advance && go(index + 1, 1, true)) holdClicks();
       return ok;
     } finally {
       lock.current = false;
       setSaving(false);
     }
   };
-  /** 옆에 보이는 카드를 누르면 그 카드로 넘어가요. 옆 카드는 inert라 누른 자리로 찾아요. */
+  /** 옆에 보이는 카드를 누르면 그 카드로 넘어가요. 옆 카드는 inert라 누른 자리로 찾아요.
+   * click에서만 불러요. 터치는 pointerup 뒤에 click이 와서, 먼저 넘기면 앞으로 나온 카드의 '먹였어요'가 눌려요. */
   const pickSide = (e) => {
     const front = stack.current.firstElementChild.getBoundingClientRect();
     const side = e.clientX < front.left ? 'prev' : e.clientX > front.right ? 'next' : null;
     const to = side ? items.findIndex((_, k) => sideOf(k, index, n) === side) : -1;
-    if (to >= 0) go(to);
+    if (to >= 0 && go(to)) holdClicks();
   };
 
   // 가로로 끌기 시작했을 때만 카드가 따라와요. 세로로 움직이면 스크롤·글자 선택에 맡겨요.
@@ -98,10 +108,7 @@ export function StackCarousel({ items, label, itemLabel, initialIndex = 0, rende
     const s = drag.current;
     if (!s || s.id !== e.pointerId) return;
     drag.current = null;
-    if (!s.on) {
-      if (!guide && e.type === 'pointerup') pickSide(e);
-      return;
-    }
+    if (!s.on) return;
     delete stack.current.dataset.drag;
     // 손을 뗀 자리의 click만 막아요. click이 따라오지 않는 터치에서 다음 키보드 입력까지 막지 않게 곧 풀어요.
     setTimeout(() => { dragged.current = false; }, e.type === 'pointerup' ? 100 : 0);
@@ -121,7 +128,7 @@ export function StackCarousel({ items, label, itemLabel, initialIndex = 0, rende
   };
 
   const arrow = (to, dir, name, Icon, place) => (
-    <button type="button" aria-label={`${name} ${itemLabel}`} aria-disabled={busy || !canGo(dir)} onClick={() => canGo(dir) && go(to, dir)}
+    <button type="button" aria-label={`${name} ${itemLabel}`} aria-disabled={busy || !canGo(dir)} onClick={() => { tapped.current = false; if (canGo(dir)) go(to, dir); }}
       className={`absolute top-1/2 z-[3] hidden size-12 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-ink shadow-lift lg:flex ${canGo(dir) ? 'hover:bg-paper' : 'opacity-40'} ${place}`}>
       <Icon size={20} aria-hidden />
     </button>
@@ -150,7 +157,7 @@ export function StackCarousel({ items, label, itemLabel, initialIndex = 0, rende
           : on && !item.strong ? 'bg-on-brand/[0.14]' : '';
         return (
           <button key={item.key} type="button" role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel-${i}`} tabIndex={on ? 0 : -1}
-            aria-selected={on} aria-label={item.label} onClick={() => go(i)}
+            aria-selected={on} aria-label={item.label} onClick={() => { tapped.current = false; go(i); }}
             className={`${tabClass} transition-colors ${look}`}>
             {/* tab이 함수면 선택 여부를 넘겨요 — strong(지금 먹일 때) 탭이 선택되면 글자색을 밝게 바꿔요. */}
             {typeof item.tab === 'function' ? item.tab({ on }) : item.tab}
@@ -186,10 +193,16 @@ export function StackCarousel({ items, label, itemLabel, initialIndex = 0, rende
           onPointerCancel={dragEnd}
           onDragStart={(e) => e.preventDefault()}
           onClickCapture={guide ? undefined : (e) => {
-            if (!dragged.current) return;
+            const again = swapped.current && tapped.current && e.detail > 0;
+            tapped.current = e.detail > 0;
+            if (!dragged.current && !again) return;
             dragged.current = false;
             e.stopPropagation();
             e.preventDefault();
+          }}
+          onClick={guide ? undefined : (e) => {
+            // detail이 0이면 키보드나 화면 읽기 프로그램이 누른 거라 누른 자리가 없어요.
+            if (e.detail > 0 && !busy && !e.target.closest('button, a')) pickSide(e);
           }}
         >
           <div className={guide ? 'relative hs-tall' : 'hs-peek'} data-count={guide ? n : undefined}>
