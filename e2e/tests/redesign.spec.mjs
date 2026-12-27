@@ -150,17 +150,57 @@ async function openAllergyHome(page, reply, width = 390) {
   return s;
 }
 
-for (const [what, reply, notice] of [
-  ['확인 실패', { status: 500, json: {} }, '지금 쓰는 약의 알레르기를 확인하지 못했어요.'],
-  ['확인하지 못한 약', { json: { warnings: [UNCHECKED], unchecked_allergies: [] } }, '알레르기를 확인하지 못한 약이 있어요: 모르는약.'],
-]) {
-  test(`홈: 휴대폰에서 배지로 알 수 없는 알레르기 안내는 먹였어요 버튼보다 위에 있다: ${what}`, async ({ page }) => {
-    await openAllergyHome(page, () => reply);
-    await expect(page.getByText(notice).filter({ visible: true })).toHaveCount(1);
-    expect(await top(page.getByText(notice))).toBeLessThan(await top(slots(page).getByRole('button', { name: /먹였어요$/ })));
-    await expect(allergyModal(page)).toHaveCount(0);
+test('홈: 휴대폰에서 알레르기 확인 실패 안내는 먹였어요 버튼보다 위에 있다', async ({ page }) => {
+  const notice = page.getByText('지금 쓰는 약의 알레르기를 확인하지 못했어요.');
+  await openAllergyHome(page, () => ({ status: 500, json: {} }));
+  await expect(notice.filter({ visible: true })).toHaveCount(1);
+  expect(await top(notice)).toBeLessThan(await top(slots(page).getByRole('button', { name: /먹였어요$/ })));
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});
+
+const UNCHECKED_TITLE = '약사에게 알레르기를 꼭 알려 주세요';
+for (const width of [390, 1440]) {
+  test(`홈: 앱이 확인하지 못한 알레르기와 약은 창으로 먼저 알리고 X를 눌러야 닫힌다: ${width}px`, async ({ page }) => {
+    let json = { warnings: [UNCHECKED], unchecked_allergies: ['복숭아'] };
+    await openAllergyHome(page, () => ({ json }), width);
+    const modal = page.getByRole('alertdialog', { name: UNCHECKED_TITLE });
+    for (const text of ['문제가 없다는 뜻이 아니에요.', '복숭아', '모르는약']) await expect(modal).toContainText(text);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    await expect(modal.getByRole('button')).toHaveCount(1);
+    await modal.getByRole('button', { name: '닫기' }).click();
+    await expect(modal).toHaveCount(0);
+    // 닫은 뒤에는 홈의 카드에서 다시 볼 수 있어요. 휴대폰은 약 카드 아래예요.
+    const card = main(page).getByRole('region', { name: UNCHECKED_TITLE });
+    for (const text of ['복숭아', '모르는약']) await expect(card).toContainText(text);
+    if (width === 390) expect(await top(card)).toBeGreaterThan(await top(slots(page).getByRole('button', { name: /먹였어요$/ })));
+    // 걸린 약도 있으면 두 번 막지 않고 한 창에서 같이 알려요.
+    json = { warnings: [HIT, UNCHECKED], unchecked_allergies: ['복숭아'] };
+    await page.reload();
+    for (const text of ['걸린약', '땅콩 성분이 들어 있어요.', UNCHECKED_TITLE, '복숭아', '모르는약']) await expect(allergyModal(page)).toContainText(text);
+    await allergyModal(page).getByRole('button', { name: '닫기' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
   });
 }
+
+test('홈: 닫은 알레르기 창은 내용이 줄어도 다시 막지 않고, 새 약이 생기면 다시 알린다', async ({ page }) => {
+  let json = { warnings: [UNCHECKED], unchecked_allergies: ['복숭아'] };
+  const s = await openAllergyHome(page, () => ({ json }));
+  const modal = page.getByRole('alertdialog', { name: UNCHECKED_TITLE });
+  const card = main(page).getByRole('region', { name: UNCHECKED_TITLE });
+  // 다른 기기에서 집 약이 바뀌면 홈이 다시 확인해요.
+  const change = async (next, name) => {
+    json = next;
+    const body = JSON.stringify({ name, started_on: s.today });
+    expect((await api(`/children/${s.children['가온']}/home-medications`, s.owner, { method: 'POST', body })).ok).toBe(true);
+  };
+  await modal.getByRole('button', { name: '닫기' }).click();
+  await change({ warnings: [], unchecked_allergies: ['복숭아'] }, '가상약하나');
+  await expect(card).not.toContainText('모르는약', { timeout: 15_000 });
+  await expect(modal).toHaveCount(0);
+  await change({ warnings: [{ ...UNCHECKED, home_medication_id: 999994, name: '새로모르는약' }], unchecked_allergies: ['복숭아'] }, '가상약둘');
+  await expect(modal).toContainText('새로모르는약', { timeout: 15_000 });
+});
 
 for (const width of [390, 1440]) {
   test(`홈: 알레르기에 걸린 약은 창으로 먼저 알리고 X를 눌러야 닫힌다: ${width}px`, async ({ page }) => {
