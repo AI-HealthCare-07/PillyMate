@@ -1,4 +1,5 @@
 import { chromeOpenUrl, mayOpenAlbumInstead } from '../../data/cameraSupport.js';
+import { filePicks } from '../../data/filePicks.js';
 
 /**
  * 카메라 대신 사진첩이 열릴 수 있는 브라우저에서만 보이는 안내. 찍기 버튼 가까이에 둬요.
@@ -11,7 +12,7 @@ export function CameraHint({ chromePath = null }) {
   return (
     <div className="flex flex-col items-start gap-2">
       <p className="text-13 text-muted">
-        카메라 대신 사진첩이 열리면, 휴대폰 카메라로 먼저 찍은 뒤 &lsquo;앨범/파일&rsquo;에서 그 사진을 골라 주세요.
+        카메라 대신 사진첩이 열리면, 휴대폰 카메라로 먼저 찍은 뒤 &lsquo;{filePicks()[0].label}&rsquo;에서 그 사진을 골라 주세요.
       </p>
       {chromeUrl && (
         <>

@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
-import { Camera, CheckCircle2, ImageIcon } from 'lucide-react';
+import { Camera, CheckCircle2 } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Panel } from '../ui/misc.jsx';
 import { CameraHint } from './CameraHint.jsx';
+import { filePicks, openPick } from '../../data/filePicks.js';
 import { ACCEPT_ATTRIBUTE, CAMERA_ACCEPT_ATTRIBUTE, PDF_MASK, attachPillBag, imageFileProblem } from '../../api/prescriptionRegistration.js';
 
 // 서버 칸 이름 → 화면 말 (services/pill_bag_attach.FIELD_LABELS와 같아요)
@@ -130,9 +131,11 @@ export function PillBagPanel({ prescriptionId, canAttach, summary, blocked, onBu
             <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => cameraInput.current?.click()}>
               <Camera size={18} className="mr-1.5" aria-hidden />약봉투 찍기
             </Button>
-            <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => fileInput.current?.click()}>
-              <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범/파일
-            </Button>
+            {filePicks().map((pick) => (
+              <Button key={pick.label} variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => openPick(fileInput.current, pick)}>
+                <pick.Icon size={18} className="mr-1.5" aria-hidden />{pick.label}
+              </Button>
+            ))}
           </div>
           <CameraHint />
         </>
