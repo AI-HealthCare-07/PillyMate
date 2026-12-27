@@ -2,13 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AlertTriangle, Camera, Check, Circle, EyeOff, FileText, ImageIcon, RefreshCw, Upload } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
-import { Field } from '../components/ui/Field.jsx';
-import { DiagnosisPicker, SymptomPicker } from '../components/rx/DiagnosisInput.jsx';
-import { cleanDiagnosis } from '../data/diagnosisChoices.js';
 import { Avatar, Panel, Segmented } from '../components/ui/misc.jsx';
 import { useIsDesktop } from '../components/ui/useIsDesktop.js';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
-import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { AppShell, Body, Header, PageHero } from '../components/ui/layout.jsx';
 import { CameraHint } from '../components/rx/CameraHint.jsx';
 import { RxPaper } from '../components/rx/RxPaper.jsx';
 import { ConsentRequiredCard, isConsentBlocked } from '../components/child/ConsentRequired.jsx';
@@ -17,7 +14,7 @@ import { CheckRow } from '../components/child/AddChildConsent.jsx';
 import { useUnsaved } from '../state/unsaved.js';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import {
-  getUploadSourceType, getUploadTypeDraft, getUploadTypeDrafts, saveUploadSourceType, saveUploadTypeDraft, setPrescriptionDraft,
+  dropOtherRetakeCarry, getUploadSourceType, getUploadTypeDraft, getUploadTypeDrafts, moveRetakeCarry, saveUploadSourceType, saveUploadTypeDraft, setPrescriptionDraft,
 } from './fe2Draft.js';
 import {
   CAMERA_ACCEPT_ATTRIBUTE,
@@ -49,13 +46,13 @@ const maskTarget = (value) => (value === 'PILL_BAG' ? '아이 이름을' : '아�
  * 아이·사진 종류를 바꾸면 다시 확인해요.
  */
 const NAME_CHECK_MSG = (name, type) => `${sourceLabel(type)}의 환자 이름이 ${name}인지 먼저 확인해 주세요.`;
-const MASK_KEEP = '약 이름·용량·날짜는 가리지 마세요.';
+const MASK_KEEP = '약 이름, 용량, 날짜는 가리지 마세요.';
 const PHOTO_RETENTION = '사진은 처방을 확인하면 바로 지워요. 확인하지 않으면 7일 뒤 지워요.';
 
 /**
  * S-03 처방 올리기 — 처방전·약봉투 사진을 골라 서버에서 읽어요.
- * 작성 중인 값은 아이별 → 문서 종류(처방전·약봉투)별로 따로 둬요(fe2Draft uploadDrafts). 아이를 바꾸면 화면이 그 아이의 값으로 바뀌고,
- * 종류를 바꾸면 그 종류의 사진·병명·특이사항이 보여요. 한 종류로 처방을 등록해도 다른 종류의 작성 값은 남아요.
+ * 고른 사진은 아이별 → 문서 종류(처방전·약봉투)별로 따로 둬요(fe2Draft uploadDrafts). 아이나 종류를 바꾸면 그 사진이 보이고,
+ * 한 종류로 처방을 등록해도 다른 종류의 사진은 남아요. 병명·증상·기저질환은 읽은 뒤 확인 화면에서 물어요.
  */
 export function UploadScreen(props) {
   const { childId } = useSelectedChild();
@@ -128,10 +125,10 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   // 처방은 항상 지금 고른 아이의 약으로 올려요. '아이 바꾸기'를 누르면 이 화면에서 바로 바꿔요.
   const { childId: child, child: childInfo } = useSelectedChild();
   const [sourceType, setSourceTypeState] = useState(() => getUploadSourceType(child));
-  // 종류별 작성 값 { PRESCRIPTION: { disease, diseaseUnknown, symptoms, note, file, previewUrl, registeredPrescriptionId }, PILL_BAG: … }
+  // 종류별 값 { PRESCRIPTION: { file, previewUrl, registeredPrescriptionId }, PILL_BAG: … }
   const [types, setTypes] = useState(() => getUploadTypeDrafts(child));
   const current = types[sourceType];
-  const { disease, diseaseUnknown, symptoms, note, file, previewUrl } = current;
+  const { file, previewUrl } = current;
   const isPdf = isPdfFile(file);
   const [error, setError] = useState('');
   const [rereadAsk, setRereadAsk] = useState(false);
@@ -140,24 +137,9 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   const nameCheckRef = useRef(null);
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
-  const uploadColumn = useRef(null);
-  const [columnFits, setColumnFits] = useState(false);
 
-  // 동의 카드나 긴 파일 이름 때문에 왼쪽 칸이 화면보다 길어지면 끝까지 스크롤할 수 있게 고정을 풀어요.
-  useEffect(() => {
-    if (!desktop) return undefined;
-    const column = uploadColumn.current;
-    // 상단바 56px과 위아래 여백 16px씩을 남겨요.
-    const measure = () => setColumnFits(column.offsetHeight + 56 + 16 * 2 <= window.innerHeight);
-    const observer = new ResizeObserver(measure);
-    observer.observe(column);
-    window.addEventListener('resize', measure);
-    measure();
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, [desktop]);
+  // 다시 찍기로 이어 줄 값이 다른 아이나 다른 종류의 것이면 지워요.
+  useEffect(() => { if (child) dropOtherRetakeCarry(child, sourceType); }, [child, sourceType]);
 
   // 바꿀 때마다 그 아이·그 종류의 작성 중 값에 남겨서, 다른 화면에 다녀와도 그대로예요.
   const setSourceType = (value) => {
@@ -170,9 +152,6 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     saveUploadTypeDraft(child, sourceType, patch);
     setTypes((prev) => ({ ...prev, [sourceType]: { ...prev[sourceType], ...patch } }));
   };
-  const setDisease = ({ value, unknown }) => patchCurrent({ disease: value, diseaseUnknown: unknown });
-  const setSymptoms = (value) => patchCurrent({ symptoms: value });
-  const setNote = (value) => patchCurrent({ note: value });
 
   const acceptFile = (selected) => {
     if (!selected) return;
@@ -198,7 +177,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     acceptFile(files[0]);
   });
 
-  // 읽는 중 화면에는 아이 번호와 종류만 넘기고, 사진·병명·특이사항은 그 화면이 작성 값에서 꺼내요.
+  // 읽는 중 화면에는 아이 번호와 종류만 넘기고, 사진은 그 화면이 작성 값에서 꺼내요.
   const read = () => go('reading', { childId: child, sourceType });
   // 동의가 없으면(건강정보 동의 철회, 법정대리인 확인 인증번호 미입력, 만 14세 이상 아이 본인 동의 없음) 새 처방을 올릴 수 없어요. 서버도 403으로 막아요.
   const consentBlocked = isConsentBlocked(childInfo);
@@ -235,7 +214,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   const nameCheckLabel = (
     <span className="text-14 font-medium text-ink">{childInfo?.name ?? '고른 아이'}의 {sourceType === 'PILL_BAG' ? '약봉투가' : '처방전이'} 맞아요</span>
   );
-  // 이름 확인 칸은 버튼 바로 위에 둬요. 안내 상자에 두면 사진과 추가 정보를 넣은 뒤 체크하러 다시 위로 올라가야 해요.
+  // 이름 확인 칸은 버튼 바로 위에 둬요. 안내 상자에 두면 사진을 고른 뒤 체크하러 다시 위로 올라가야 해요.
   // 모바일(늘 보이는 아래 자리)과 데스크톱(오른쪽 칸 맨 아래)에 하나씩 있고, 같은 값을 쓰며 화면 너비에 따라 하나만 보여요.
   const readButton = (
     <div className="flex w-full flex-col gap-2">
@@ -282,36 +261,41 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     </Panel>
   );
   const fileButton = 'inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-lg bg-quiet px-2 py-2 text-16 font-semibold hover:bg-quiet-hover';
-  return (
-    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" className="lg:!pt-4" />} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
-      <Body className="max-lg:gap-3 lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-x-8 xl:grid-cols-[400px_minmax(0,1fr)]">
-        <div ref={uploadColumn} className={`flex min-w-0 flex-col gap-3 lg:gap-5 ${columnFits ? 'lg:sticky lg:top-[72px]' : ''}`}>
-          <div className="flex flex-col gap-2 lg:gap-2.5">
-            {childInfo ? (
-              <div className="flex min-h-13 items-center gap-2.5 rounded-xl border border-line bg-quiet pl-3 pr-1">
-                <Avatar name={childInfo.name} gender={childInfo.gender} size={32} />
-                <div className="min-w-0 flex-1 break-words py-1">
-                  <p className="flex flex-wrap items-baseline gap-x-1">
-                    <span className="text-14 font-bold">{childInfo.name}의 약</span>
-                    <span className="text-13 text-muted">{[childInfo.age, childInfo.weight].filter(Boolean).join(', ')}</span>
-                  </p>
-                  {childInfo.allergy && (
-                    <p className="flex items-start gap-1 text-13 font-semibold text-danger">
-                      <AlertTriangle size={14} strokeWidth={2} className="mt-[3px] shrink-0" aria-hidden />
-                      <span className="min-w-0">{childInfo.allergy}</span>
-                    </p>
-                  )}
-                </div>
-                <button type="button" aria-haspopup="dialog" onClick={onSwitchChild} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-13 font-semibold text-brand hover:bg-paper">
-                  아이 바꾸기
-                </button>
-              </div>
-            ) : (
-              <Button variant="secondary" className="w-full" onClick={onSwitchChild}>아이 먼저 고르기</Button>
+  // 아이와 문서 종류 — 모바일은 올리브 머리 안에, 데스크톱은 머리에 걸친 왼쪽 칸 맨 위에 둬요.
+  // 본문이 머리와 44px 겹쳐서, 머리 안에 둘 때 본문에 덮여 안 눌리지 않게 위로 올려요(z).
+  const target = (
+    <div className="relative z-[1] flex flex-col gap-2 text-ink lg:gap-2.5">
+      {childInfo ? (
+        <div className="flex min-h-13 items-center gap-2.5 rounded-xl border border-line bg-quiet pl-3 pr-1">
+          <Avatar name={childInfo.name} gender={childInfo.gender} size={32} />
+          <div className="min-w-0 flex-1 break-words py-1">
+            <p className="flex flex-wrap items-baseline gap-x-1">
+              <span className="text-14 font-bold">{childInfo.name}의 약</span>
+              <span className="text-13 text-muted">{[childInfo.age, childInfo.weight].filter(Boolean).join(', ')}</span>
+            </p>
+            {childInfo.allergy && (
+              <p className="flex items-start gap-1 text-13 font-semibold text-danger">
+                <AlertTriangle size={14} strokeWidth={2} className="mt-[3px] shrink-0" aria-hidden />
+                <span className="min-w-0">{childInfo.allergy}</span>
+              </p>
             )}
-            {consentBlocked && <ConsentRequiredCard child={childInfo} go={go} />}
-            <Segmented options={SOURCE_TYPES} value={sourceType} onChange={setSourceType} label="문서 종류" />
           </div>
+          <button type="button" aria-haspopup="dialog" onClick={onSwitchChild} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-13 font-semibold text-brand hover:bg-paper">
+            아이 바꾸기
+          </button>
+        </div>
+      ) : (
+        <Button variant="secondary" className="w-full" onClick={onSwitchChild}>아이 먼저 고르기</Button>
+      )}
+      <Segmented options={SOURCE_TYPES} value={sourceType} onChange={setSourceType} label="문서 종류" onDark />
+    </div>
+  );
+  return (
+    <AppShell tab="upload" onTab={onTab} width="wide" hero={<PageHero title="처방 올리기" className="max-lg:!pb-3 lg:!pt-5">{!desktop && target}</PageHero>} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
+      <Body className="!pt-14 max-lg:gap-3 lg:!-mt-[76px] lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:!pt-0 xl:grid-cols-[400px_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          {desktop && <div data-tone="brand">{target}</div>}
+          {consentBlocked && <ConsentRequiredCard child={childInfo} go={go} />}
           {!desktop && beforePhoto}
           <div className="flex flex-col gap-2.5">
             <div className="relative" {...dropProps}>
@@ -333,8 +317,8 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-13 text-muted lg:px-4 lg:pt-3.5">
                     <p className="break-words text-16 font-bold text-ink">{file ? file.name : `${sourceLabel(sourceType)} 사진이나 PDF를 선택해 주세요`}</p>
                     <p>
-                      {file ? `${(file.size / 1024 / 1024).toFixed(2)}MB` : 'JPG, PNG, PDF · 최대 10MB'}
-                      {isPdf && ' · PDF는 첫 장만 읽어요.'}
+                      {file ? `${(file.size / 1024 / 1024).toFixed(2)}MB` : 'JPG, PNG, PDF, 최대 10MB'}
+                      {isPdf && ', PDF는 첫 장만 읽어요.'}
                     </p>
                     <p className="hidden lg:block">{file ? '다른 파일을 여기에 끌어다 놓으면 바뀌어요.' : '여기에 파일을 끌어다 놓아도 돼요.'}</p>
                     {isPdf && <p role="note" className="font-medium text-ink">{PDF_MASK}</p>}
@@ -377,20 +361,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           {desktop && beforePhoto}
-          <Panel tone="raised" className="flex flex-col gap-4 p-4">
-            <h2 className="text-17 font-bold">추가 정보 <span className="font-semibold text-muted">(선택)</span></h2>
-            {/* 병명은 빈칸으로 시작해요. 처방전의 질병분류기호는 읽은 뒤 확인 화면에서 참고 정보로 따로 보여 줘요 */}
-            <DiagnosisPicker pill label="병명 (아는 경우)" value={disease} unknown={diseaseUnknown} onChange={setDisease} />
-            <SymptomPicker
-              pill
-              label={<>지금 보이는 증상 <span className="text-13 font-medium text-muted">(여러 개 고를 수 있어요)</span></>}
-              value={symptoms}
-              onChange={setSymptoms}
-              className="border-t border-line pt-4"
-            />
-            <Field label="기저질환" multiline placeholder="예: 천식이 있어요, 간 질환 의심, 심장 수술 병력이 있어요" helper="알고 있는 질환이나 과거 병력, 의심되는 질환을 적어 주세요. 버튼에 없는 현재 증상도 여기에 적을 수 있어요. 약품 주의사항과 생활 안내에 참고해요." value={note} onChange={(e) => setNote(e.target.value)} className="border-t border-line pt-4" />
-          </Panel>
-          <div className="hidden lg:flex lg:border-t lg:border-line lg:pt-6">{readButton}</div>
+          <div className="hidden lg:flex">{readButton}</div>
         </div>
       </Body>
       <AlertDialog onClose={() => setRereadAsk(false)} open={rereadAsk} title="이미 읽은 파일이에요" description="이 파일로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
@@ -469,7 +440,7 @@ function RetakeAlert({ open, message, onPick, onGiveUp }) {
 
 /** S-03 읽는 중 — POST /prescriptions로 사진을 올리고 OCR 결과를 받아요. */
 export function ReadingScreen({ go, back, onTab }) {
-  // 처방 올리기에서 넘긴 아이 번호·문서 종류. 사진·병명·특이사항은 그 아이·그 종류의 작성 값에서 꺼내요.
+  // 처방 올리기에서 넘긴 아이 번호·문서 종류. 사진은 그 아이·그 종류의 값에서 꺼내요.
   const { state } = useLocation();
   const childId = state?.childId ?? null;
   const sourceType = state?.sourceType ?? 'PRESCRIPTION';
@@ -502,9 +473,6 @@ export function ReadingScreen({ go, back, onTab }) {
       childId,
       sourceType,
       file: current.file,
-      disease: current.diseaseUnknown ? '' : cleanDiagnosis(current.disease),
-      symptoms: current.symptoms,
-      note: current.note.trim(),
       signal: controller.signal,
     })
       .then((data) => {
@@ -515,6 +483,8 @@ export function ReadingScreen({ go, back, onTab }) {
         if (!mounted.current) return;
         // 처방 내용은 확인 화면이 처방 번호로 서버에서 받아요. 여기서는 가이드 연결용 번호만 남겨요.
         setPrescriptionDraft({ prescriptionId: data.prescription_id, childId });
+        // 다시 찍은 사진이면 앞 사진에서 적은 병명·증상·기저질환을 이 처방에 이어 줘요.
+        moveRetakeCarry(data.prescription_id, childId, sourceType);
         go('confirm', { prescriptionId: data.prescription_id }, { replace: true });
       })
       .catch((error) => {

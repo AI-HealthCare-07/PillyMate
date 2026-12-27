@@ -252,7 +252,7 @@ function ChildForm({ go, back, onTab, title, initial, onSave, onDelete, extraVal
         )}
         {saveError && <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-14 font-medium text-danger">{saveError}</p>}
         {!healthLocked && (
-          <Field className="border-t border-line pt-6" label="특이사항" helper="프로필에만 저장되고 가이드와 챗봇에는 반영되지 않아요. 가이드에 참고할 기저질환이나 이번 증상은 처방 올리기에 적어 주세요." multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" />
+          <Field className="border-t border-line pt-6" label="특이사항" helper="프로필에만 저장되고 가이드와 챗봇에는 반영되지 않아요. 가이드에 참고할 기저질환이나 이번 증상은 처방 내용을 확인할 때 적어 주세요." multiline value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 시럽을 잘 안 먹어요, 열성 경련이 있었어요" />
         )}
         {extra}
         {onDelete && (

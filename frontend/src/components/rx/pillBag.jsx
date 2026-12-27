@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
 import { Camera, CheckCircle2, ImageIcon } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
-import { Panel } from '../ui/misc.jsx';
 import { CameraHint } from './CameraHint.jsx';
 import { CAMERA_ACCEPT_ATTRIBUTE, PDF_MASK, attachPillBag, fileAccept, imageFileProblem } from '../../api/prescriptionRegistration.js';
 
@@ -44,7 +43,7 @@ export function pillBagSummary(detail, extra = {}) {
 function Summary({ summary }) {
   const date = shortDate(summary.date);
   return (
-    <Panel role="status" className="flex flex-col gap-2.5 px-4 py-3.5">
+    <div role="status" className="flex flex-col gap-2.5 px-4 py-4 lg:px-6">
       <p className="flex items-center gap-2 text-16 font-semibold">
         <CheckCircle2 size={18} strokeWidth={2} className="shrink-0 text-ok" aria-hidden />
         약봉투도 함께 확인했어요{date ? ` (${date} 조제)` : ''}
@@ -69,7 +68,7 @@ function Summary({ summary }) {
         ))}
         {summary.notes.map((note) => <li key={note}>{note}</li>)}
       </ul>
-    </Panel>
+    </div>
   );
 }
 
@@ -111,11 +110,11 @@ export function PillBagPanel({ prescriptionId, canAttach, summary, blocked, onBu
     }
   };
   return (
-    <Panel className="flex flex-col gap-3 px-4 py-4">
+    <div className="flex flex-col gap-3 px-4 py-4 lg:px-6">
       <div className="flex flex-col gap-1">
         <p className="text-16 font-semibold">같은 처방으로 받은 약봉투도 있나요?</p>
         <p className="text-14 text-muted">
-          약봉투를 더하면 약국이 적어 준 보관법·주의를 가이드에 넣고, 처방전과 1회 양·횟수·일수가 같은지 맞춰 봐요.
+          약봉투를 더하면 약국이 적어 준 보관법과 주의를 가이드에 넣고, 처방전과 1회 양, 횟수, 일수가 같은지 맞춰 봐요.
           약봉투 파일은 저장하지 않아요. PDF는 첫 장만 읽어요.
         </p>
       </div>
@@ -126,11 +125,11 @@ export function PillBagPanel({ prescriptionId, canAttach, summary, blocked, onBu
           {/* 찍기 전 가리기 안내 (처방 올리기 upload.jsx와 같은 뜻). 이 사진은 저장하지 않아 보관 기간 문구는 없어요 (#208 리뷰) */}
           <p className="text-14 font-medium text-ink">찍기 전에 아이 이름을 가려 주세요.</p>
           <p className="text-14 text-ink">{PDF_MASK}</p>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => cameraInput.current?.click()}>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" className="h-11 !px-2" disabled={blocked} onClick={() => cameraInput.current?.click()}>
               <Camera size={18} className="mr-1.5" aria-hidden />약봉투 찍기
             </Button>
-            <Button variant="secondary" className="h-11 flex-1" disabled={blocked} onClick={() => fileInput.current?.click()}>
+            <Button variant="secondary" className="h-11 !px-2" disabled={blocked} onClick={() => fileInput.current?.click()}>
               <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범/파일
             </Button>
           </div>
@@ -141,6 +140,6 @@ export function PillBagPanel({ prescriptionId, canAttach, summary, blocked, onBu
       {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
       <input ref={cameraInput} type="file" accept={CAMERA_ACCEPT_ATTRIBUTE} capture="environment" className="hidden" tabIndex={-1} onChange={choose} aria-label="카메라로 약봉투 촬영" />
       <input ref={fileInput} type="file" accept={fileAccept()} className="hidden" tabIndex={-1} onChange={choose} aria-label="약봉투 사진·PDF 선택" />
-    </Panel>
+    </div>
   );
 }

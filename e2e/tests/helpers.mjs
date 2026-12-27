@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test as base } from '@playwright/test';
 import { API_URL } from '../playwright.config.mjs';
 
@@ -81,6 +82,28 @@ export async function uploadPrescription(page, childName) {
   await page.locator('input[type=file]').last().setInputFiles(new URL('../fixtures/mock_photo.png', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
   await page.getByRole('button', { name: '처방 내용 읽기' }).last().click();
   await expect(page.getByRole('heading', { name: '부스코판당의정' })).toBeVisible({ timeout: 20_000 });
+}
+
+/** 부스코판에 '필요할 때만 써요'라고 답해요. 답하기 전에는 등록 버튼이 꺼져 있어요. */
+export const answerPrn = (page) =>
+  page.getByRole('radiogroup', { name: /부스코판당의정 필요할 때만/ }).getByRole('radio', { name: '필요할 때만 써요' }).click();
+
+/** 확인 화면에서 다시 찍기. again: '읽은 결과 지우고 다시 찍기' 또는 '남겨 두고 다시 찍기' */
+export async function retake(page, again) {
+  await page.getByRole('button', { name: '다시 찍기', exact: true }).filter({ visible: true }).click();
+  await page.getByRole('alertdialog', { name: '다시 찍을까요?' }).getByRole('button', { name: again }).click();
+  await expect(page).toHaveURL(/\/upload$/);
+}
+
+/** 화면을 거치지 않고 기저질환을 적은 처방을 올려요(확인 전). 바꾸기 전 앱에서 올린 처방과 같은 상태예요. */
+export async function registerWithNote(s, childName, note) {
+  const form = new FormData();
+  form.append('child_id', String(s.children[childName]));
+  form.append('source_type', 'PRESCRIPTION');
+  form.append('symptom_notes', note);
+  form.append('image', new Blob([await readFile(new URL('../fixtures/mock_photo.png', import.meta.url))], { type: 'image/png' }), 'mock_photo.png');
+  const response = await fetch(`${API_URL}/api/v1/prescriptions`, { method: 'POST', headers: { Authorization: `Bearer ${s.owner.token}` }, body: form });
+  return (await json(response)).prescription_id;
 }
 
 /** 처방을 등록하고 { 처방 번호, 요청 본문 }을 돌려줘요. */
