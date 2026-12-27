@@ -181,6 +181,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [황달이 생기면 멈추라는 안내와 바르는 스테로이드의 성장·부신 주의가 자주 빠짐](troubleshooting/medication-guide-safety/2026-12-26_%ED%99%A9%EB%8B%AC_%EC%A4%91%EC%A7%80%EC%99%80_%EB%B0%94%EB%A5%B4%EB%8A%94_%EC%8A%A4%ED%85%8C%EB%A1%9C%EC%9D%B4%EB%93%9C_%EC%84%B1%EC%9E%A5_%EC%A3%BC%EC%9D%98%EA%B0%80_%EB%B9%A0%EC%A7%90_PR306_JR1121-oss.md)
 - [특이사항에 '천식이 있어요'라고 적으면 약 주의사항과 이어지지 않음](troubleshooting/medication-guide-safety/2026-12-26_%ED%8A%B9%EC%9D%B4%EC%82%AC%ED%95%AD%EC%97%90_%EC%B2%9C%EC%8B%9D%EC%9D%B4_%EC%9E%88%EC%96%B4%EC%9A%94%EB%9D%BC%EA%B3%A0_%EC%A0%81%EC%9C%BC%EB%A9%B4_%EC%95%BD_%EC%A3%BC%EC%9D%98%EC%99%80_%EC%9D%B4%EC%96%B4%EC%A7%80%EC%A7%80_%EC%95%8A%EC%9D%8C_PR306_JR1121-oss.md)
 
+- [가이드 주의사항 4칸에서 기존 안내가 사라지거나 중요한 안내가 뒤로 밀림](troubleshooting/medication-guide-safety/2026-12-27_%EC%A3%BC%EC%9D%98%EC%82%AC%ED%95%AD_4%EC%B9%B8_%EC%A0%95%EB%B3%B4_%EB%88%84%EB%9D%BD_%EB%B0%8F_%EC%9A%B0%EC%84%A0%EC%88%9C%EC%9C%84_soooni1229-art.md)
+
 ## 5. 복약 가이드 — 내용 품질
 
 - [생활 습관 칸이 약 팁으로 가득 참](troubleshooting/medication-guide-quality/2026-11-27_%EC%83%9D%ED%99%9C_%EC%8A%B5%EA%B4%80_%EC%B9%B8%EC%9D%B4_%EC%95%BD_%ED%8C%81%EC%9C%BC%EB%A1%9C_%EA%B0%80%EB%93%9D_%EC%B0%B8_PR44_JR1121-oss.md)
