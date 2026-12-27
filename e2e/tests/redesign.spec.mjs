@@ -137,12 +137,12 @@ test('홈: 알레르기 확인에 실패하면 다시 확인할 수 있다', asy
 
 for (const [what, reply, notice] of [
   ['확인 실패', { status: 500, json: {} }, '지금 쓰는 약의 알레르기를 확인하지 못했어요.'],
-  ['확인하지 못한 약', { json: { warnings: [
+  ['걸린 약과 확인하지 못한 약', { json: { warnings: [
     { level: 'warning', source: 'home', home_medication_id: 999991, name: '걸린약', reason: '땅콩 성분이 들어 있어요.' },
     { level: 'unchecked', source: 'home', home_medication_id: 999992, name: '모르는약', reason: '' },
   ], unchecked_allergies: [] } }, '알레르기를 확인하지 못한 약이 있어요: 모르는약.'],
 ]) {
-  test(`홈: 휴대폰에서 배지로 알 수 없는 알레르기 안내는 약 카드보다 위에 있다: ${what}`, async ({ page }) => {
+  test(`홈: 휴대폰에서 알레르기 안내는 먹였어요 버튼보다 위에 있다: ${what}`, async ({ page }) => {
     const s = await seed();
     await page.setViewportSize({ width: 390, height: 844 });
     await withChild(page, s, { allergies: ['땅콩'] });
@@ -152,8 +152,11 @@ for (const [what, reply, notice] of [
     await expect(page.getByText(notice).filter({ visible: true })).toHaveCount(1);
     const doses = await top(page.getByRole('region', { name: '먹는 때별 약' }).getByRole('button', { name: /먹였어요$/ }));
     expect(await top(page.getByText(notice))).toBeLessThan(doses);
-    // 걸린 약의 빨간 카드는 약 줄에 배지가 있어서 약 카드 아래에 둬요.
-    if (what !== '확인 실패') expect(await top(page.getByRole('heading', { name: '알레르기를 확인해야 하는 약이 있어요' }))).toBeGreaterThan(doses);
+    if (what === '확인 실패') return;
+    // 약 줄의 배지에는 이유가 보이지 않아서, 걸린 이유와 확인하라는 문장도 먹이기 전에 보여야 해요.
+    for (const text of ['땅콩 성분이 들어 있어요.', '먹이거나 바르기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.']) {
+      expect(await top(page.getByText(text))).toBeLessThan(doses);
+    }
   });
 }
 
