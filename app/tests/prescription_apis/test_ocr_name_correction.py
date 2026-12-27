@@ -283,6 +283,8 @@ async def run_confirm(status, meds, body):
     service.repo = FakeRepo(status, meds)
     with (
         patch("app.services.prescriptions.in_transaction", no_transaction),
+        patch.object(service, "_lock_for_confirm", AsyncMock(return_value=service.repo.p)),
+        patch("app.services.prescriptions.duplicate_candidates", AsyncMock(return_value=[])),
         patch("app.services.prescriptions.prescription_detail", lambda *a, **k: "ok"),
     ):
         return service, await service.confirm(1, 7, body)
@@ -304,7 +306,11 @@ async def test_direct_confirm_without_check_of_required_names_is_422():
     body = confirm_body((1, "맥시부펜시럽", False), (2, "토브렉스점안액", False), (3, "토브렉스0.3%점안액", False))
     service = PrescriptionService()
     service.repo = FakeRepo(PrescriptionStatus.OCR_DONE, meds)
-    with pytest.raises(HTTPException) as e:
+    with (
+        patch("app.services.prescriptions.in_transaction", no_transaction),
+        patch.object(service, "_lock_for_confirm", AsyncMock(return_value=service.repo.p)),
+        pytest.raises(HTTPException) as e,
+    ):
         await service.confirm(1, 7, body)
     assert e.value.status_code == 422
     # 코드로 같은 제품이 확인된 보정(notice)은 묻지 않는다

@@ -102,9 +102,9 @@ class Config(BaseSettings):
     MFDS_PERMIT_URL: str = "https://apis.data.go.kr/1471000/DrugPrdtPrmsnInfoService08"
     # DUR: 연령금기·효능군중복·병용금기 (2차)
     MFDS_DUR_URL: str = "https://apis.data.go.kr/1471000/DURPrdlstInfoService03"
-    # 가이드의 식약처 DUR 병용금기 확인 (app/services/guide/dur_combination.py).
-    # 기본 꺼짐. 켜는 기준(문구 원문 대조·약품 식별·회귀 확인 등)은 팀이 정한 뒤 켠다
-    # (docs/troubleshooting.md '남아 있는 문제'의 #173 항목).
+    # 동일 처방 DUR 병용금기 실험·검증용 설정 (app/services/guide/dur_combination.py).
+    # 기본 꺼짐 유지. 실제 가이드는 이 설정과 관계없이 동일 처방 DUR 병용금기를 검사하지 않는다.
+    # 다른 처방·집 약의 DUR 검사(medication_interactions) 및 DUR 연령금기와는 별개다.
     # 출처: api(기본) = 식약처 DUR 품목정보 API(이용허락범위 제한 없음, MFDS_API_KEY) / table = 로컬 CSV 표
     # (공공누리 제2유형·상업적 이용금지라 Git·이미지에 넣지 않음). 켜도 API가 실패하거나 표가 없·깨지면 기존 판단만 쓴다.
     DUR_COMBINATION_ENABLED: bool = False

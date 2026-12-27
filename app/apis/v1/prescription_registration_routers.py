@@ -67,7 +67,7 @@ async def create_prescription(
     data = await image.read(MAX_IMAGE_BYTES + 1)
 
     try:
-        prescription, medications, judgement = await register_prescription(
+        prescription, medications, judgement, duplicate_ids = await register_prescription(
             child=child,
             source_type=source_type,
             image=data,
@@ -102,6 +102,7 @@ async def create_prescription(
         image_url=await run_in_threadpool(image_url_of, prescription),
         has_guide=False,
         created_at=prescription.created_at,
+        duplicate_candidate_ids=duplicate_ids,
         ocr_confidence=OcrConfidenceJudgement(**judgement),
         medications=[to_registered_medication(medication) for medication in medications],
     )
