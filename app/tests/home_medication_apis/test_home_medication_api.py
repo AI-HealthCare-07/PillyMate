@@ -240,7 +240,8 @@ class TestHomeMedicationInInteractions(TestCase):
             "PATCH", path(child_id, ended.json()["home_medication_id"]), json={"ended_on": "2026-11-05"}, headers=owner
         )
 
-        result = await check_child_interactions(await Child.get(id=child_id), today)
+        with patch("app.services.medication_interactions.config.DUR_COMBINATION_ENABLED", False):
+            result = await check_child_interactions(await Child.get(id=child_id), today)
 
         got = [(x.kind, x.a.name, x.a.source, x.b.name, x.b.source) for x in result.interactions]
         assert got == [
