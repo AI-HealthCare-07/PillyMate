@@ -87,6 +87,23 @@ class TestLoginAttemptsAPI(TestCase):
         assert other.status_code == status.HTTP_200_OK  # 다른 계정은 그대로 로그인한다
         assert all("example.com" not in key for key in redis.counts)
 
+    async def test_locked_account_stays_locked_for_lookalike_emails(self) -> None:
+        # DB(utf8mb4_0900_ai_ci)는 아래 글자를 모두 lock@example.com과 같다고 본다. 글자마다 따로 세면 5번 제한이 풀린다
+        await post("/auth/signup", json=await verified_signup_payload(email="lock@example.com"))
+        redis = FakeRedis()
+        with patch.object(login_attempts, "_client", lambda: redis):
+            for _ in range(5):
+                await try_login("lock@example.com", WRONG)
+            accented = [
+                (await try_login(email, PASSWORD)).status_code
+                for email in ("l\u00f3ck@example.com", "lock@ex\u00e1mple.com", "\uff4cock@example.com")
+            ]
+            # 영문이 아닌 글자 검사에 걸리지 않는 제어 문자도 DB는 무시한다
+            control = await try_login("lo\x01ck@example.com", PASSWORD)
+
+        assert accented == [status.HTTP_401_UNAUTHORIZED] * 3
+        assert control.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
     async def test_success_resets_count(self) -> None:
         await post("/auth/signup", json=await verified_signup_payload(email="reset@example.com"))
         redis = FakeRedis()

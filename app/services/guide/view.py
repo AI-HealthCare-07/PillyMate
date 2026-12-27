@@ -370,8 +370,8 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
     """병명이 확인되지 않았거나 자료가 없을 때 생활 안내 위에 보여 줄 '지금 확인된 정보' (모두 저장된 사실만, 새 안내 문장 없음).
 
     known: [{label, value}] — 나이·처방 약 수·병명(no_data)·확인한 질병분류기호·고른 증상. unknown: 확인되지 않은 것 이름.
-    written: 보호자가 특이사항에 적은 글 그대로(없으면 None). 이 글로 병명·증상을 판단하지 않으므로 known에 넣지 않는다.
-    적은 글이 있으면 '증상을 모른다'고도 하지 않는다. 질환 안내(disease)는 병명 없이 기호만 확인했을 때만 준다.
+    written: 보호자가 기저질환·과거 병력·추가 증상 메모에 적은 글 그대로(없으면 None). 이 글로 병명·증상을 판단하지 않으므로 known에 넣지 않는다.
+    적은 글만으로 현재 증상이 확인됐다고 보지 않는다. 질환 안내(disease)는 병명 없이 기호만 확인했을 때만 준다.
     symptoms: [{symptom, hasGuide, hasDoc}] — hasGuide: 이 가이드에 그 증상의 질병관리청 증상 문서 안내가 들어갔는지
     (generator.symptom_coverage). hasDoc: 그 증상의 검토된 문서나 따로 고른 원문이 있는지.
     기본 가이드(fallback)는 원문이 빠질 수 있어, 그 증상의 문장이 실제로 화면에 나갈 때만 hasGuide다. hasGuide가 없어도
@@ -394,8 +394,8 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
     if picked:
         known.append({"label": "고른 증상", "value": ", ".join(picked)})
     unknown = [] if title else ["병명"]
-    if not picked and not title and not written and scope != "disease":
-        unknown.append("증상")
+    if not picked and not title and scope != "disease":
+        unknown.append("선택한 증상" if written else "증상")
     return {
         "known": known,
         "unknown": unknown,

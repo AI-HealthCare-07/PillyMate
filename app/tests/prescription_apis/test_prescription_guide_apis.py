@@ -49,6 +49,33 @@ class PrescriptionApiBase(TestCase):
 
 
 class TestConfirmApi(PrescriptionApiBase):
+    async def test_duplicate_requires_acknowledgement_of_current_candidates(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            guardian = await Guardian.get(email="rx@example.com")
+            other = await create_demo_prescription(guardian)
+            body = confirm_body_example(meds)
+            url = f"/api/v1/prescriptions/{p.id}/confirm"
+            response = await client.put(url, json=body, headers=headers)
+            assert response.status_code == 409, response.text
+            assert response.json()["detail"]["code"] == "DUPLICATE_PRESCRIPTION"
+            assert [c["prescription_id"] for c in response.json()["detail"]["candidates"]] == [other.id]
+            assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.OCR_DONE
+
+            # 오래된 확인으로 새 후보를 통과할 수 없다.
+            recent = await create_demo_prescription(guardian)
+            body["acknowledged_duplicate_ids"] = [other.id]
+            response = await client.put(url, json=body, headers=headers)
+            assert response.status_code == 409, response.text
+            assert {c["prescription_id"] for c in response.json()["detail"]["candidates"]} == {other.id, recent.id}
+            assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.OCR_DONE
+
+            body["acknowledged_duplicate_ids"] = [other.id, recent.id]
+            response = await client.put(url, json=body, headers=headers)
+            assert response.status_code == 200, response.text
+            assert (await Prescription.get(id=p.id)).status == PrescriptionStatus.CONFIRMED
+            assert (await Prescription.get(id=other.id)).status == PrescriptionStatus.OCR_DONE
+
     async def prepare_as_needed_question(self, client, count=1):
         headers, p, meds = await self.prepare(client)
         for med in meds[:count]:
@@ -165,9 +192,10 @@ class TestConfirmApi(PrescriptionApiBase):
 
     async def test_confirm_without_diagnosis_saves_unknown(self):
         """병명은 필수가 아니다(2026-12-21). 비었거나 '잘 모르겠어요'면 병명 모름(NULL)으로 확정하고, 그 말을 병명으로 저장하지 않는다."""
-        for said in (" ", "잘 모르겠어요", "모름"):
+        for index, said in enumerate((" ", "잘 모르겠어요", "모름"), start=1):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-                headers, p, meds = await self.prepare(client)
+                # 병명 저장만 확인하도록 서로 다른 아이의 처방으로 준비한다.
+                headers, p, meds = await self.prepare(client, email=f"rx-unknown-{index}@example.com")
                 body = confirm_body_example(meds) | {"diagnosis_user_input": said}
                 res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
             assert res.status_code == status.HTTP_200_OK, res.text

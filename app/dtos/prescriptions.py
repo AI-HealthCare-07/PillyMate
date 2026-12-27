@@ -72,6 +72,9 @@ class PrescriptionConfirmRequest(BaseModel):
         description="증상 버튼 값 목록. 비우면(null) 등록 때 값을 그대로 두고, []이면 지운다. 버튼에 없는 값은 버린다.",
     )
     medications: list[MedicationConfirmItem] = Field(default_factory=list)
+    acknowledged_duplicate_ids: list[int] = Field(
+        default_factory=list, description="별도 처방임을 확인한 중복 후보 번호"
+    )
 
 
 class DiagnosisUpdateRequest(BaseModel):

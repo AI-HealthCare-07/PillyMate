@@ -328,11 +328,13 @@ function useServerPrescriptionRecords() {
   const seen = useRef({ profile: {}, records: {}, doses: {} });
   const cached = useRef({});
   const loading = useRef(false);
+  const failedLoad = useRef(false);
   const attempted = useRef({ key: '', at: 0 });
   const doseSaves = useRef(0);
 
   useEffect(() => {
     if (!hasLoginToken() || !childIds) {
+      failedLoad.current = false;
       detailCache.current.clear();
       guideCache.current.clear();
       seen.current = { profile: {}, records: {}, doses: {} };
@@ -343,6 +345,7 @@ function useServerPrescriptionRecords() {
     if (!watching) return undefined;
     let cancelled = false;
     loading.current = true;
+    failedLoad.current = false;
     (async () => {
       try {
         const ids = childIds.split(',');
@@ -447,7 +450,10 @@ function useServerPrescriptionRecords() {
         }));
       } catch {
         // 서버에 닿지 않으면 직전 기록을 그대로 보여 주고, '다시 불러오기'를 안내해요.
-        if (!cancelled) setRecords((prev) => ({ ...prev, error: true, alarmError: true }));
+        if (!cancelled) {
+          failedLoad.current = true;
+          setRecords((prev) => ({ ...prev, error: true, alarmError: true }));
+        }
       } finally {
         if (!cancelled) loading.current = false;
       }
@@ -459,6 +465,13 @@ function useServerPrescriptionRecords() {
   }, [childIds, watching, pathname, reloadKey]);
 
   const reload = useCallback(() => setReloadKey((n) => n + 1), []);
+  // 확정 화면에서는 진행 중인 조회를 다시 시작하지 않고, 실패한 조회만 재시도해요.
+  const retryFailedLoad = useCallback(() => {
+    if (loading.current || !failedLoad.current) return false;
+    failedLoad.current = false; // 렌더 전 연속 클릭에도 다시 요청하지 않아요.
+    reload();
+    return true;
+  }, [reload]);
   // 기록 화면을 보다가 다른 탭에 다녀오면(다른 탭에서 체크·삭제했을 수 있어요) 다시 받아요.
   useEffect(() => {
     if (!onRecordPage) return undefined;
@@ -546,8 +559,8 @@ function useServerPrescriptionRecords() {
   }, []);
 
   return useMemo(
-    () => ({ ...records, versions, reload, applySavedDoses }),
-    [records, versions, reload, applySavedDoses],
+    () => ({ ...records, versions, reload, retryFailedLoad, applySavedDoses }),
+    [records, versions, reload, retryFailedLoad, applySavedDoses],
   );
 }
 
@@ -791,6 +804,7 @@ export function RecordsProvider({ children }) {
       serverAlarmError: server.alarmError,
       /** 서버 기록을 다시 받아요(다시 불러오기 버튼). */
       reloadServer: server.reload,
+      retryFailedServerLoad: server.retryFailedLoad,
       /**
        * 따로 받는 칸(필요시 약, 집 약, 함께 먹는 약 확인)이 다시 받을 때를 아는 값.
        * records는 지금 보이는 기록을 받은 때의 토큰이라, 바뀌었을 때는 가이드도 새 값이에요.
