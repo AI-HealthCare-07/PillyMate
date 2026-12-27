@@ -164,17 +164,18 @@ export function useSize(ref, present) {
  * toolbar: 상단 바 바로 아래에 붙어 있는 줄(Pilly Chat의 '대화 모두 지우기'). 넓은 화면에서도 화면 끝까지 써요. fixed 틀에서만 그려요.
  * brandBar: 올리브 머리 없이 상단 바만 올리브로 칠해요(Pilly Chat).
  * hero: 있으면 header 대신 상단 바 아래 올리브 띠에 그려요(PageHero). 상단 바도 같은 색이 되고, 상단 바가 없는 화면은 띠에 로고 줄을 넣어요.
+ * heroLogo: false면 그 로고 줄을 빼요(로그인처럼 머리가 로고를 직접 그릴 때).
  *
  * 'document'(홈, 기록, 가이드, MY): 문서 전체가 스크롤돼요. 그래서 휴대폰 브라우저가 내리면 주소창을 숨기고,
  *   맨 위에서 당기면 브라우저가 새로고침해요. NavBar는 sticky, 아래 탭 바는 fixed로 화면에 붙어 있어요.
  * 'fixed'(입력 화면, Pilly Chat): 아래 FixedShell 설명대로 틀을 화면 높이에 고정해요.
  */
-export function AppShell({ scroll = 'fixed', actionsBar = true, showTabs = true, showTopBar = true, width = 'form', ...props }) {
+export function AppShell({ scroll = 'fixed', actionsBar = true, showTabs = true, showTopBar = true, heroLogo = true, width = 'form', ...props }) {
   const Shell = scroll === 'document' ? DocumentShell : FixedShell;
-  return <Shell {...props} actionsBar={actionsBar} showTabs={showTabs} showTopBar={showTopBar} width={width} />;
+  return <Shell {...props} actionsBar={actionsBar} showTabs={showTabs} showTopBar={showTopBar} logo={!showTopBar && heroLogo} width={width} />;
 }
 
-function DocumentShell({ tab, onTab, header, hero, actions, actionsBar, showTabs, showTopBar, width, children }) {
+function DocumentShell({ tab, onTab, header, hero, actions, actionsBar, showTabs, showTopBar, logo, width, children }) {
   // 아래 영역은 fixed라서, 본문 끝이 가리지 않게 같은 높이의 자리를 둬요.
   // sticky로 두면 달력 팝오버처럼 본문 밖으로 넘치는 것을 따라 내려갔을 때 탭 바가 화면 중간에 남아요.
   const hasFooter = Boolean(actions || showTabs);
@@ -185,7 +186,7 @@ function DocumentShell({ tab, onTab, header, hero, actions, actionsBar, showTabs
       <div className="flex min-w-0 flex-1 flex-col">
         {showTopBar && <NavBar tab={tab} onNavigate={onTab} tone={hero ? 'brand' : 'paper'} />}
         {/* 가로로 넘치는 것은 잘라요. clip은 스크롤 영역을 만들지 않아서 안쪽 sticky가 그대로 동작해요. */}
-        <PageContent className="overflow-x-clip" width={width} header={header} hero={hero} logo={!showTopBar} actions={actions} actionsBar={actionsBar}>{children}</PageContent>
+        <PageContent className="overflow-x-clip" width={width} header={header} hero={hero} logo={logo} actions={actions} actionsBar={actionsBar}>{children}</PageContent>
         {hasFooter && (
           <>
             <div aria-hidden className="shrink-0" style={{ height: footerHeight }} />
@@ -205,7 +206,7 @@ function DocumentShell({ tab, onTab, header, hero, actions, actionsBar, showTabs
  * 스크롤 범위는 본문 높이를 그대로 따라가서, 카드를 펼치고 접거나 항목이 늘고 줄면 함께 바뀌어요.
  * 위 NavBar는 지금처럼 본문과 함께 스크롤 영역 안에서 sticky로 붙어 있어요(화면별 lg:sticky 위치가 그대로 맞아요).
  */
-function FixedShell({ tab, onTab, header, hero, toolbar, brandBar, actions, actionsBar, showTabs, showTopBar, width, children }) {
+function FixedShell({ tab, onTab, header, hero, toolbar, brandBar, actions, actionsBar, showTabs, showTopBar, logo, width, children }) {
   // 스크롤 끝 탄성 — 기본 효과가 없는 터치 브라우저에서만 본문을 살짝 밀었다 돌려놔요(useOverscrollBounce.js).
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
@@ -218,7 +219,7 @@ function FixedShell({ tab, onTab, header, hero, toolbar, brandBar, actions, acti
         <div ref={scrollRef} data-app-scroll className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain">
           {showTopBar && <NavBar tab={tab} onNavigate={onTab} tone={hero || brandBar ? 'brand' : 'paper'} />}
           {toolbar && <div className="sticky top-14 z-20 shrink-0 bg-paper">{toolbar}</div>}
-          <PageContent contentRef={contentRef} width={width} header={header} hero={hero} logo={!showTopBar} actions={actions} actionsBar={actionsBar}>{children}</PageContent>
+          <PageContent contentRef={contentRef} width={width} header={header} hero={hero} logo={logo} actions={actions} actionsBar={actionsBar}>{children}</PageContent>
         </div>
         {(actions || showTabs) && (
           <div className="z-10 shrink-0 lg:hidden">

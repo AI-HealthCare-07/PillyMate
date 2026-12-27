@@ -52,8 +52,15 @@ export const doseBody = (s, prescription, slot, given) =>
   JSON.stringify({ dose_date: s.today, items: prescription.medication_ids.map((id) => ({ medication_id: id, slot, is_taken: given })) });
 
 /* ── 화면 ── */
+/** 첫 화면에서 로그인을 눌러 이메일 칸을 열어요. */
+export async function openLoginForm(page) {
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await expect(page.getByLabel('이메일')).toBeVisible();
+}
+
 export async function loginOnScreen(page, s) {
   await page.goto('/login');
+  await openLoginForm(page);
   await page.getByLabel('이메일').fill(s.owner.email);
   await page.getByLabel('비밀번호').fill(s.password);
   await page.getByRole('button', { name: '로그인', exact: true }).click();
