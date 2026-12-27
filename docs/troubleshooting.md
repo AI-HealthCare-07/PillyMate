@@ -28,6 +28,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ## 1. 인프라·개발 환경
 
+- [Windows CSV 테스트 줄바꿈 오류](troubleshooting/infrastructure/2026-12-27_Windows_CSV_%ED%85%8C%EC%8A%A4%ED%8A%B8_%EC%A4%84%EB%B0%94%EA%BF%88_PR184_soooni1229-art.md)
 - [Refresh 토큰이 사실상 만료되지 않음](troubleshooting/infrastructure/2026-11-20_Refresh_%ED%86%A0%ED%81%B0%EC%9D%B4_%EC%82%AC%EC%8B%A4%EC%83%81_%EB%A7%8C%EB%A3%8C%EB%90%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR1_thgPwls98.md)
 - [AI 워커 컨테이너가 재시작을 반복함](troubleshooting/infrastructure/2026-11-20_AI_%EC%9B%8C%EC%BB%A4_%EC%BB%A8%ED%85%8C%EC%9D%B4%EB%84%88%EA%B0%80_%EC%9E%AC%EC%8B%9C%EC%9E%91%EC%9D%84_%EB%B0%98%EB%B3%B5%ED%95%A8_PR1_thgPwls98.md)
 - [로컬에서 pytest가 DB에 접속하지 못함](troubleshooting/infrastructure/2026-11-20_%EB%A1%9C%EC%BB%AC%EC%97%90%EC%84%9C_pytest%EA%B0%80_DB%EC%97%90_%EC%A0%91%EC%86%8D%ED%95%98%EC%A7%80_%EB%AA%BB%ED%95%A8_PR1_thgPwls98.md)
