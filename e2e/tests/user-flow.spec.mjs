@@ -41,13 +41,14 @@ test('처방전·약봉투의 기저질환 입력 이름과 종류별 작성 값
   const memo = page.getByLabel('기저질환', { exact: true });
   const source = page.getByRole('radiogroup', { name: '문서 종류' });
   await expect(memo).toBeVisible();
+  await expect(page.getByText(/버튼에 없는 현재 증상도 여기에 적을 수 있어요/)).toBeVisible();
   await expect(page.getByLabel('특이사항', { exact: true })).toHaveCount(0);
-  await memo.fill('간 질환 의심');
+  await memo.fill('간 질환 의심, 눈곱이 생겼어요');
   await source.getByRole('radio', { name: '약봉투' }).click();
   await expect(memo).toHaveValue('');
   await memo.fill('심장 수술 병력이 있어요');
   await source.getByRole('radio', { name: '처방전' }).click();
-  await expect(memo).toHaveValue('간 질환 의심');
+  await expect(memo).toHaveValue('간 질환 의심, 눈곱이 생겼어요');
   await source.getByRole('radio', { name: '약봉투' }).click();
   await expect(memo).toHaveValue('심장 수술 병력이 있어요');
 });
