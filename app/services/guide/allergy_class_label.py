@@ -472,10 +472,33 @@ def _about_other(before: str) -> bool:
     return bool(others) and not MEMO_CHILD.search(before, others[-1].end())
 
 
+# 질환을 말하기 전에 가족·친구나 이 아이를 다시 말하는지
+_PERSON_FIRST = re.compile(
+    "(?:(?!"
+    + "|".join(rx for rx in MEMO_DZ.values())
+    + r").)*?(?:"
+    + _OTHER_PERSON.pattern
+    + "|"
+    + MEMO_CHILD.pattern
+    + ")"
+)
+
+
+def _split_at_inde(segment: str) -> list[str]:
+    """'…인데'로 이은 글을 나눈다. '엄마가 천식인데 천식이 유전될까 걱정돼요'는 뒤도 엄마 이야기의 이어짐이라 나누지 않는다 (#318 리뷰)."""
+    parts, start = [], 0
+    for m in re.finditer(r"(?<=[가-힣])인데\s", segment):
+        if not _about_other(segment[start : m.start()]) or _PERSON_FIRST.match(segment, m.end()):
+            parts.append(segment[start : m.start()])
+            start = m.end()
+    return [*parts, segment[start:]]
+
+
 def _free_text_hits(text: str) -> set[str]:
     """머리말 없이 적은 특이사항 → 질환 이름들. 부정·가족 병력은 뺀다."""
     hits: set[str] = set()
-    for clause in re.split(r"[,，/、;.!?\n]+|(?<=[가-힣])(?:지만|는데|은데|인데|고)\s", _NOT_DISEASE.sub(" ", text)):
+    segments = re.split(r"[,，/、;.!?\n]+|(?<=[가-힣])(?:지만|는데|은데|고)\s", _NOT_DISEASE.sub(" ", text))
+    for clause in [c for segment in segments for c in _split_at_inde(segment)]:
         for name in _memo_hits(clause):
             rx = MEMO_DZ.get(name) or MEMO_HISTORY[name][1]
             if re.search(rx.replace(_ORGAN_END, r"(?!)"), clause):
