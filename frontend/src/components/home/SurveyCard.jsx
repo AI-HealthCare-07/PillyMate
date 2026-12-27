@@ -3,7 +3,8 @@ import { MessageSquareText, X } from 'lucide-react';
 import { SURVEY_URL } from '../../data/survey.js';
 import { IconButton } from '../ui/Button.jsx';
 
-const KEY = 'pillymate.surveyCardHidden';
+// 12/27: 설문 주소가 잘못 배포된 동안 누른 사람은 설문을 못 열고 카드만 사라져서, 키를 바꿔 모두에게 한 번 더 보여요.
+const KEY = 'pillymate.surveyCardHidden.2';
 
 function isHidden() {
   try {
