@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 567건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+목차에 연결된 개별 사례 580건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -177,6 +177,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [코드가 읽지 못한 금기가 가이드에 나오지 않음 (로페라미드 출혈성 대장염, 케토티펜 천식 대체 치료제)](troubleshooting/medication-guide-safety/2026-12-26_%EC%9D%BD%EC%A7%80_%EB%AA%BB%ED%95%9C_%EA%B8%88%EA%B8%B0%EA%B0%80_%EA%B0%80%EC%9D%B4%EB%93%9C%EC%97%90_%EB%82%98%EC%98%A4%EC%A7%80_%EC%95%8A%EC%9D%8C_PR306_JR1121-oss.md)
 - [황달이 생기면 멈추라는 안내와 바르는 스테로이드의 성장·부신 주의가 자주 빠짐](troubleshooting/medication-guide-safety/2026-12-26_%ED%99%A9%EB%8B%AC_%EC%A4%91%EC%A7%80%EC%99%80_%EB%B0%94%EB%A5%B4%EB%8A%94_%EC%8A%A4%ED%85%8C%EB%A1%9C%EC%9D%B4%EB%93%9C_%EC%84%B1%EC%9E%A5_%EC%A3%BC%EC%9D%98%EA%B0%80_%EB%B9%A0%EC%A7%90_PR306_JR1121-oss.md)
 - [특이사항에 '천식이 있어요'라고 적으면 약 주의사항과 이어지지 않음](troubleshooting/medication-guide-safety/2026-12-26_%ED%8A%B9%EC%9D%B4%EC%82%AC%ED%95%AD%EC%97%90_%EC%B2%9C%EC%8B%9D%EC%9D%B4_%EC%9E%88%EC%96%B4%EC%9A%94%EB%9D%BC%EA%B3%A0_%EC%A0%81%EC%9C%BC%EB%A9%B4_%EC%95%BD_%EC%A3%BC%EC%9D%98%EC%99%80_%EC%9D%B4%EC%96%B4%EC%A7%80%EC%A7%80_%EC%95%8A%EC%9D%8C_PR306_JR1121-oss.md)
+- [가이드 주의사항 4칸에서 기존 안내가 사라지거나 중요한 안내가 뒤로 밀림](troubleshooting/medication-guide-safety/2026-12-27_%EC%A3%BC%EC%9D%98%EC%82%AC%ED%95%AD_4%EC%B9%B8_%EC%A0%95%EB%B3%B4_%EB%88%84%EB%9D%BD_%EB%B0%8F_%EC%9A%B0%EC%84%A0%EC%88%9C%EC%9C%84_soooni1229-art.md)
 
 ## 5. 복약 가이드 — 내용 품질
 
