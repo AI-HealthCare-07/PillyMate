@@ -384,12 +384,13 @@ def test_emergency_exception_is_kept_next_to_permit_taboo(use_table, permit_text
         assert text.count("꼭 확인해 주세요") == 1
 
 
-def test_emergency_guide_keeps_permit_text_exception_and_reason(use_table, permit_texts):
+def test_emergency_guide_keeps_permit_text_without_dur(use_table, permit_texts):
     a, b = _patch_epinephrine(use_table)
     guide = service.generate_guide(_CHILD, _RX, [_full(a), _full(b)], None, _quiet_llm)
     for card in guide["medications"]:
         text = " ".join(card["cautions"])
-        assert "소생 등의 위급상황 제외" in text and "부정맥 또는 심정지" in text  # DUR 원문 예외·사유
+        assert "식약처 허가정보" in text
+        assert "(병용금기)소생 등의 위급상황 제외" not in text  # DUR에서 가져온 예외는 동일 처방 가이드에 붙이지 않는다
         if card["medication_id"] == 2:  # 응급약(에피네프린) 카드: 쓰지 말라는 문장이 없다
             assert not any(w in text for w in ("쓰지 마", "사용하지 마", "맞지 마", "투여하지 마", "먹이지 마"))
         reason = card["pharmacist_check"]["reason"]
@@ -557,23 +558,27 @@ def _full(m: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("first", ["클래리시드건조시럽", "지스로맥스건조시럽"])
-def test_guide_cards_keep_dur_caution_and_reason(use_table, first):
+def test_guide_does_not_query_same_prescription_dur(use_table, monkeypatch: pytest.MonkeyPatch, first):
     a, b = _med(1, first), _med(2, "하미돈현탁액")
     use_table([_row((CLARI if first.startswith("클") else AZITHRO, _edi(a)), (DOMPE, _edi(b)))])
-    guide = service.generate_guide(
-        {"birth_date": "2022-01-01", "allergies": ""},
-        {"prescription_id": 1, "prescription_date": "2026-12-14", "diagnosis_user_input": "감기"},
-        [_full(a), _full(b)],
-        None,
-        _quiet_llm,
-    )
+    assert dur.judge_all([a, b], 60)  # 같은 처방의 DUR 조합이 있어도 가이드에는 적용하지 않는다
+    monkeypatch.setattr(config, "DUR_COMBINATION_ENABLED", True)
+
+    def fail_if_called(*args, **kwargs):
+        pytest.fail("동일 처방 가이드에서 DUR 병용금기 조회를 호출했어요")
+
+    monkeypatch.setattr(dur, "judge_all", fail_if_called)
+    guide = service.generate_guide(_CHILD, _RX, [_full(a), _full(b)], None, _quiet_llm)
+    monkeypatch.setattr(config, "DUR_COMBINATION_ENABLED", False)
+    off = service.generate_guide(_CHILD, _RX, [_full(a), _full(b)], None, _quiet_llm)
+    assert {k: v for k, v in guide.items() if k != "generated_at"} == {
+        k: v for k, v in off.items() if k != "generated_at"
+    }
     for card in guide["medications"]:
-        text = " ".join(card["cautions"])
         assert len(card["cautions"]) <= cn.MAX_CAUTIONS
-        assert "식약처 DUR에 등록돼 있어요" in text and "QTc" in text  # 주의 칸이 가득해도 빠지지 않는다
-        check = card["pharmacist_check"]
-        assert check["needed"] and len(check["reason"]) <= 80
-        assert "DUR" in check["reason"], check["reason"]
+        assert "식약처 DUR에 등록돼 있어요" not in " ".join(card["cautions"])
+        assert "조건이 있는 금기 조합이 식약처 DUR" not in (card["pharmacist_check"]["reason"] or "")
+        assert "함께 쓰면 안 되는 조합이 식약처 DUR" not in (card["pharmacist_check"]["reason"] or "")
 
 
 # ------------------------------------------------------------ 한 카드에 금기가 여럿
