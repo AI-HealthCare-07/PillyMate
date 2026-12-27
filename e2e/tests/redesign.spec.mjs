@@ -1,6 +1,6 @@
-import { api, doneTab, expect, giveOnHome, openHome, seed, slotTab, slots, test } from './helpers.mjs';
+import { api, doneTab, expect, giveOnHome, main, openHome, seed, slotTab, slots, test } from './helpers.mjs';
 
-// 새 디자인: 올리브 머리와 홈, 본인 동의. 안전 안내가 새 화면에서도 그대로 보이는지도 함께 봐요.
+// 새 디자인: 올리브 머리와 홈, 본인 동의, 기록, Pilly Chat, MY. 안전 안내가 새 화면에서도 그대로 보이는지도 함께 봐요.
 
 const noSideScroll = async (page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
@@ -439,17 +439,21 @@ for (const width of [390, 1440]) {
 }
 
 for (const width of [390, 1440]) {
-  test(`홈, MY, 처방 올리기: 보이는 버튼이 다른 영역에 덮이지 않는다: ${width}px`, async ({ page }) => {
+  test(`새 디자인 화면: 보이는 버튼이 다른 영역에 덮이지 않는다: ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    const s = await seed();
+    const s = await seedGuide();
     await openHome(page, s);
-    for (const path of ['/home', '/my', '/upload']) {
+    for (const path of ['/home', '/my', '/my/alarms', '/my/privacy', '/upload', '/chat', '/history', '/history?tab=guides', '/history?tab=health', '/history?tab=daycare']) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.locator('main button').first()).toBeVisible();
+      // 늦게 그려지는 줄과 버튼까지 본 뒤에 세요.
+      await page.waitForLoadState('networkidle');
+      await expect(main(page)).not.toContainText(/불러오고 있어요|확인하고 있어요/);
       // 버튼을 화면 가운데로 옮긴 뒤, 그 자리를 눌렀을 때 그 버튼이 눌리는지 봐요.
       const covered = await page.evaluate(() => [...document.querySelectorAll('button, a[href]')]
-        .filter((el) => !el.closest('[inert], [aria-hidden="true"]') && el.getBoundingClientRect().width > 4)
+        // 접힌 '출처 보기' 안의 링크처럼 지금 보이지 않는 것은 빼요.
+        .filter((el) => !el.closest('[inert], [aria-hidden="true"]') && el.checkVisibility() && el.getBoundingClientRect().width > 4)
         .filter((el) => {
           el.scrollIntoView({ block: 'center' });
           const r = el.getBoundingClientRect();
@@ -460,3 +464,246 @@ for (const width of [390, 1440]) {
     }
   });
 }
+
+/** 가온이의 처방에 가이드까지 만들어 둬요. Pilly Chat은 가이드가 있어야 물어볼 수 있어요. */
+async function seedGuide() {
+  const s = await seed();
+  expect((await api(`/prescriptions/${s.prescriptions[0].id}/guide`, s.owner, { method: 'POST' })).ok).toBe(true);
+  return s;
+}
+
+/** 본문이 머리에 걸친 자리에서, 바탕 없이 올리브 위에 그대로 놓인 어두운 글자를 찾아요. */
+const darkOnOlive = (page) => page.evaluate(() => {
+  const band = document.querySelector('[data-app-hero]').getBoundingClientRect();
+  const isDark = (color) => color.match(/[\d.]+/g).slice(0, 3).reduce((sum, v) => sum + Number(v), 0) < 450;
+  const found = [];
+  const texts = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const parent = texts.currentNode.parentElement;
+    if (!texts.currentNode.data.trim() || parent.getBoundingClientRect().width <= 1) continue;
+    const range = document.createRange();
+    range.selectNodeContents(texts.currentNode);
+    const at = range.getBoundingClientRect();
+    if (!at.width || at.top >= band.bottom) continue;
+    let el = parent;
+    while (el.tagName !== 'MAIN' && /, 0\)$/.test(getComputedStyle(el).backgroundColor)) el = el.parentElement;
+    if (el.tagName === 'MAIN' && isDark(getComputedStyle(parent).color)) found.push(texts.currentNode.data.trim());
+  }
+  return found;
+});
+
+/** 본문의 첫 내용이 머리 아래쪽 44px에 걸치는지 봐요. */
+async function expectOverlap(page) {
+  const band = await page.locator('[data-app-hero]').boundingBox();
+  const first = await main(page).locator(':scope > div > *').first().boundingBox();
+  expect(Math.abs(band.y + band.height - first.y - 44)).toBeLessThanOrEqual(1);
+}
+
+for (const width of [320, 390, 1024, 1440]) {
+  test(`기록: 머리의 네 탭이 눌리고 첫 내용이 머리에 걸쳐도 글자가 보인다: ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const s = await seedGuide();
+    await openHome(page, s);
+    await page.goto('/history');
+    const hero = page.locator('[data-app-hero]');
+    await expect(hero.getByRole('heading', { name: '가온의 기록', level: 1 })).toBeVisible();
+    for (const [label, content] of [['가이드', /가상의원/], ['건강', /병원, 날짜, 병명/], ['어린이집', /투약의뢰서 만들기/], ['복약', /집에서 쓰는 약|이번 달/]]) {
+      const tab = hero.getByRole('radio', { name: label });
+      await tab.click({ timeout: 5000 });
+      await expect(tab).toHaveAttribute('aria-checked', 'true');
+      await expect(main(page)).toContainText(content);
+      await expect(main(page)).not.toContainText('불러오고 있어요');
+      expect((await hero.boundingBox()).height).toBeGreaterThanOrEqual(width >= 1024 ? 198 : 185);
+      await expectOverlap(page);
+      expect(await darkOnOlive(page), label).toEqual([]);
+      await noSideScroll(page);
+    }
+  });
+
+  test(`기록: 처방이 없는 아이도 머리에 걸친 안내 글자가 보인다: ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const s = await seed();
+    for (const p of [...s.prescriptions, s.narae_prescription]) {
+      expect((await api(`/prescriptions/${p.id}`, s.owner, { method: 'DELETE' })).status).toBe(204);
+    }
+    await visitHome(page, s);
+    for (const [tab, content] of [['guides', '저장된 가이드가 없어요'], ['health', '아직 남긴 건강기록이 없어요.'], ['daycare', '정해진 때에 먹일 약이 남아 있을 때 만들 수 있어요.']]) {
+      await page.goto(`/history?tab=${tab}`);
+      await expect(main(page)).toContainText(content);
+      expect(await darkOnOlive(page), tab).toEqual([]);
+    }
+  });
+}
+
+test('기록: 좁은 화면에서는 고른 날의 창이 Escape로 닫힌다', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHome(page, await seed());
+  await page.goto('/history');
+  const today = page.getByRole('button', { name: /, 오늘, / });
+  await today.click();
+  const record = page.getByRole('dialog', { name: /오늘$/ });
+  await expect(record).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(record).toHaveCount(0);
+  await expect(today).toBeFocused();
+});
+
+const REPLY = '식후에 먹여 주세요.\n(출처: 식품의약품안전처 「가상 문서」)';
+/** 답변은 정해 둔 글로 돌려주고, 보낸 질문을 모아요. saved: 서버에 저장된 지난 대화 */
+async function fakeChat(page, saved = []) {
+  const asked = [];
+  await page.route('**/api/v1/prescriptions/*/chat', async (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ json: { messages: saved } });
+    asked.push(r.request().postDataJSON().message);
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    return r.fulfill({ json: { reply: REPLY, category: 'dosage', needs_professional: true, sources: [{ title: '가상 문서', url: 'https://example.com/doc' }] } });
+  });
+  return asked;
+}
+
+for (const width of [320, 1280]) {
+  test(`Pilly Chat: 답변에 이름표가 있고 추천 질문이 화면을 넘지 않는다: ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const s = await seedGuide();
+    const asked = await fakeChat(page);
+    await openHome(page, s);
+    await page.goto('/chat');
+    // 묻기 전 첫 화면: 어떤 처방인지와 질문이 어디로 가는지 먼저 보여요.
+    await expect(page.getByRole('heading', { name: /가온의 감기 처방,\s*궁금한 걸 물어보세요/ })).toBeVisible();
+    await expect(page.getByText('질문과 처방 정보는 미국 Anthropic에 보내요. 이름이나 연락처는 적지 말아 주세요.')).toBeInViewport();
+    await expect(page.getByText(/참고용이고, 진단이나 처방을 대신하지 않아요/)).toBeInViewport();
+    await expect(page.getByText('대화는 30일 동안 저장되고 나만 볼 수 있어요.')).toBeInViewport();
+    const suggestions = page.getByRole('group', { name: '추천 질문' }).getByRole('button');
+    const fits = async () => {
+      expect(await suggestions.count()).toBeGreaterThanOrEqual(1);
+      for (const button of await suggestions.all()) {
+        const box = await button.boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
+      await noSideScroll(page);
+    };
+    await fits();
+    await suggestions.filter({ hasText: '뮤코펙트시럽 사용법' }).click();
+    const answer = page.getByRole('list', { name: '대화' }).getByRole('listitem').filter({ hasText: '식후에 먹여 주세요.' });
+    await expect(answer.getByText('Pilly', { exact: true })).toBeVisible();
+    // 짧은 이름을 눌러도 서버에는 온전한 질문을 보내요.
+    expect(asked).toEqual(['뮤코펙트시럽 사용법을 알려주세요.']);
+    const bubble = answer.locator('[data-bubble]');
+    await expect(bubble.getByRole('link', { name: /가상 문서/ })).toHaveAttribute('href', 'https://example.com/doc');
+    await expect(bubble.getByText('의사, 약사와 꼭 상의해 주세요')).toBeVisible();
+    await fits();
+    // 답이 온 뒤에는 추천 질문까지 입력칸 위에 보여요.
+    const input = page.getByRole('textbox', { name: 'Pilly Chat에게 물어보기' });
+    await expect.poll(async () => {
+      const last = await suggestions.last().boundingBox();
+      return last.y + last.height <= (await input.boundingBox()).y;
+    }).toBe(true);
+    // 묻고 난 뒤에도 안내를 다시 펼칠 수 있어요.
+    await expect(page.getByText('AI가 답해요. 진단이나 처방을 대신하지 않아요.').filter({ visible: true })).toBeVisible();
+    await page.getByRole('button', { name: '안내 보기' }).click();
+    await expect(page.getByText('질문과 처방 정보는 미국 Anthropic에 보내요. 이름이나 연락처는 적지 말아 주세요.').filter({ visible: true })).toBeVisible();
+    const fold = page.getByRole('button', { name: '안내 접기' });
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator(`[id="${await fold.getAttribute('aria-controls')}"]`)).toContainText('미국 Anthropic');
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Pilly Chat: 긴 대화를 읽는 중에도 대화 모두 지우기가 눌린다: ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const s = await seedGuide();
+    const at = `${s.today}T08:00:00+09:00`;
+    const saved = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, role: i % 2 ? 'assistant' : 'user', text: `저장된 글 ${i + 1}`, sources: [], needs_professional: false, created_at: at }));
+    await fakeChat(page, saved);
+    // 지운 뒤 화면이 다시 받아 갈 때는 서버처럼 빈 대화를 돌려줘요.
+    await page.route('**/api/v1/children/*/chat', (r) => { saved.length = 0; return r.fulfill({ status: 204 }); });
+    await openHome(page, s);
+    await page.goto('/chat');
+    await expect(page.getByText('저장된 글 20', { exact: true })).toBeInViewport();
+    await page.getByRole('button', { name: '대화 모두 지우기' }).click({ timeout: 5000 });
+    await page.getByRole('alertdialog', { name: '대화를 모두 지울까요?' }).getByRole('button', { name: '모두 지우기' }).click();
+    await expect(page.getByRole('heading', { name: /궁금한 걸 물어보세요/ })).toBeVisible();
+    await expect(page.getByText(/저장된 글/)).toHaveCount(0);
+  });
+}
+
+test('Pilly Chat: 가이드가 없으면 물어볼 수 없다고 알린다', async ({ page }) => {
+  await openHome(page, await seed());
+  await page.goto('/chat');
+  await expect(page.getByRole('heading', { name: /아직 등록된\s*복약 가이드가 없어요/ })).toBeVisible();
+  await expect(page.getByText('처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Pilly Chat에게 물어보기' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '대화 모두 지우기' })).toHaveCount(0);
+});
+
+/** 이 브라우저의 알림 상태를 정해요. on: 이미 알림을 켠 기기 */
+const pushState = (page, permission, on = false) => page.addInitScript(([value, subscribed]) => {
+  Object.defineProperty(Notification, 'permission', { get: () => value });
+  ServiceWorkerContainer.prototype.getRegistration = async () => ({ pushManager: { getSubscription: async () => (subscribed ? {} : null) } });
+}, [permission, on]);
+
+for (const width of [390, 1440]) {
+  test(`MY: 내 정보가 머리에 있고 카드가 정한 순서로 나온다: ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const s = await seed();
+    await openHome(page, s);
+    await page.goto('/my');
+    const me = page.locator('[data-app-hero]').getByRole('button', { name: new RegExp(s.owner.email) });
+    await expect(me).toContainText('주보호자');
+    await expect(main(page).getByRole('heading', { level: 2 })).toHaveText([/^아이\s*2$/, '돌봄', '알림', '설정 및 계정']);
+    expect(await darkOnOlive(page)).toEqual([]);
+    await me.click({ timeout: 5000 });
+    const info = page.getByRole('dialog', { name: '내 정보' });
+    await expect(info.getByText('010-0000-0000')).toHaveCSS('color', 'rgb(48, 41, 35)');
+    await page.keyboard.press('Escape');
+    await expect(info).toHaveCount(0);
+    for (const [path, title] of [['/my/alarms', '복약 알림'], ['/my/privacy', '개인정보 및 동의 내역']]) {
+      await page.goto(path);
+      const hero = page.locator('[data-app-hero]');
+      await expect(hero.getByRole('heading', { name: title, level: 1 })).toBeVisible();
+      await expect(main(page).getByRole('heading', { name: '가온' })).toBeVisible();
+      await expectOverlap(page);
+      expect(await darkOnOlive(page), path).toEqual([]);
+      await noSideScroll(page);
+      await hero.getByRole('button', { name: '뒤로' }).click({ timeout: 5000 });
+      await expect(page).toHaveURL(/\/my$/);
+    }
+  });
+}
+
+const DEVICE_SWITCH = '휴대폰으로 복약 알림 받기';
+
+test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 알림은 복약 알림 화면에 있다', async ({ page }) => {
+  await pushState(page, 'granted', true);
+  await page.route('**/api/v1/push/test', (r) => r.fulfill({ json: { sent: 1 } }));
+  await openHome(page, await seed());
+  await page.goto('/my');
+  await expect(page.getByRole('switch', { name: DEVICE_SWITCH })).toBeChecked();
+  await main(page).getByRole('button', { name: /^복약 알림/ }).click();
+  await expect(page.getByRole('heading', { name: '이 기기 알림' })).toBeVisible();
+  await expect(main(page).getByRole('switch', { name: '알림 내용 미리보기' })).not.toBeChecked();
+  await main(page).getByRole('button', { name: '테스트 알림 보내기' }).click();
+  await expect(main(page).getByRole('status').filter({ hasText: '테스트 알림을 보냈어요.' })).toBeVisible();
+});
+
+test('MY: 꺼진 기기는 무엇을 허용할지 알려 주고, 차단된 기기는 푸는 방법을 보여 준다', async ({ page }) => {
+  await pushState(page, 'default');
+  await openHome(page, await seed());
+  await page.goto('/my');
+  const device = page.getByRole('switch', { name: DEVICE_SWITCH });
+  await expect(device).toBeEnabled();
+  await expect(device).not.toBeChecked();
+  await expect(main(page)).toContainText('다음 창에서 "허용"을 눌러 주세요.');
+  await page.goto('/my/alarms');
+  await expect(main(page)).toContainText('를 켜면 미리보기와 테스트를 할 수 있어요.');
+  await pushState(page, 'denied');
+  await page.goto('/my');
+  await expect(main(page)).toContainText('알림이 차단돼 있어요');
+  await expect(main(page)).toContainText('이 화면을 새로 고쳐 주세요.');
+  await expect(device).toBeDisabled();
+  // 켤 수 없는 스위치를 켜라고 하지 않고, 푸는 방법을 보여 줘요.
+  await page.goto('/my/alarms');
+  await expect(main(page)).toContainText('알림이 차단돼 있어요');
+  await expect(main(page)).not.toContainText('를 켜면 미리보기와 테스트를 할 수 있어요.');
+});

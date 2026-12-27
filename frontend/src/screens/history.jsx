@@ -7,7 +7,7 @@ import { useLastOpen } from '../components/ui/usePresence.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { Panel, Segmented, Tag } from '../components/ui/misc.jsx';
-import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { GenderMark } from '../components/child/gender.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { dateParts, todayKey, useRecords, useToday } from '../state/records.jsx';
@@ -45,22 +45,16 @@ export function HistoryScreen({ go, onTab }) {
   };
 
   return (
-    <AppShell tab="history" onTab={onTab} width="wide" scroll="document" header={
-        <Header
-          title={
-            child ? (
-              <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
-                <span className="truncate">{child.name}의 기록</span>
-                <GenderMark gender={child.gender} size={18} />
-              </span>
-            ) : (
-              '기록'
-            )
-          }
-        />
+    <AppShell tab="history" onTab={onTab} width="wide" scroll="document" hero={
+        <PageHero
+          className="!gap-4"
+          title={child ? <>{child.name}의 기록<GenderMark gender={child.gender} size={20} className="ml-1.5 inline-block align-baseline !text-on-brand" /></> : '기록'}
+        >
+          <Segmented onDark label="기록 종류" value={tab} onChange={setTab} options={tabs} />
+        </PageHero>
       }>
-      <Body className={`gap-5 !pb-5 pt-1 lg:!pb-10 ${tab === 'meds' ? 'lg:gap-8' : 'lg:gap-4'}`}>
-        <Segmented label="기록 종류" value={tab} onChange={setTab} options={tabs} />
+      {/* 첫 카드가 올리브 머리에 걸쳐요. 카드 밖에 글자가 먼저 오면 머리 위에서 읽을 수 있는 색으로 바꿔야 해요. */}
+      <Body className="!pb-5 !pt-0 lg:!pb-10">
         {/* 아이를 바꾸면 달력 월과 열린 복약 기록 팝오버를 초기화해요. */}
         {child && tab === 'meds' && <MedicationCalendar key={child.id} childId={child.id} />}
         {/* 아이나 탭을 바꾸면 목록과 오른쪽에 펼친 기록을 처음부터 다시 보여요. */}
@@ -108,7 +102,7 @@ function DaycarePanel({ childId, go, selectedId, onSelect }) {
   return (
     <>
       <div className="flex min-w-0 flex-col gap-4 print:hidden">
-        <div className="flex flex-col lg:rounded-2xl lg:border lg:border-line lg:bg-surface lg:p-3 lg:shadow-card">
+        <div className="flex flex-col rounded-2xl border border-line bg-surface p-3 shadow-card">
           {/* 투약의뢰서 만들기 — 어린이집에 약을 맡길 때. 나이와 상관없이, 정해진 때에 아직 안 먹인 약이 있는 날이 있을 때만(필요할 때 먹는 약만 있으면 맡길 약이 없어요). 주보호자만 */}
           {canRequest ? (
             <Button onClick={() => go('medication-request')}>투약의뢰서 만들기</Button>
@@ -149,8 +143,8 @@ function HealthLog({ childId, canWrite, go }) {
 
   return (
     <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-x-8 xl:grid-cols-[minmax(0,1fr)_400px]">
-      <div className="flex flex-col gap-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:-m-1 lg:max-h-[calc(100dvh-88px)] lg:overflow-y-auto lg:p-1 lg:[&>*]:shrink-0">
-      <div className="flex items-start gap-3 rounded-xl bg-sunk px-4 py-3.5">
+      <div className="flex flex-col gap-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:-mx-4 lg:-mb-6 lg:-mt-1 lg:max-h-[calc(100dvh-88px)] lg:overflow-y-auto lg:px-4 lg:pb-6 lg:pt-1 lg:[&>*]:shrink-0">
+      <div className="flex items-start gap-3 rounded-xl bg-sunk px-4 py-3.5 lg:shadow-card">
         <ScanLine size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-brand" aria-hidden />
         <p className="flex-1 text-14">
           처방 올리기에서 처방전을 확인하면 <span className="font-semibold">병원, 날짜, 병명, 약과 며칠분</span>이 여기에 자동으로 남아요.
@@ -174,7 +168,7 @@ function HealthLog({ childId, canWrite, go }) {
 
       <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-start-1">
       {list.length === 0 && (
-        <p className={`py-10 text-center text-15 text-muted ${adding ? 'hidden lg:block' : ''}`}>아직 남긴 건강기록이 없어요.</p>
+        <p className={`rounded-2xl border border-line bg-surface px-5 py-10 text-center text-15 text-muted ${adding ? 'hidden lg:block' : ''}`}>아직 남긴 건강기록이 없어요.</p>
       )}
 
       <ol className="flex flex-col" aria-label="건강기록">
@@ -183,7 +177,8 @@ function HealthLog({ childId, canWrite, go }) {
           const newYear = i === 0 || dateParts(list[i - 1].date).year !== p.year;
           return (
             <li key={v.id} className="flex flex-col">
-              {newYear && <h3 className={`pb-3 text-14 font-semibold text-muted ${i ? 'pt-3' : ''}`}>{p.year}년</h3>}
+              {/* 넓은 화면의 첫 연도는 올리브 머리 위에 놓여요. 아래 날짜는 머리(44px)가 끝난 뒤에 시작해요. */}
+              {newYear && <h3 className={`text-14 font-semibold ${i ? 'pb-3 pt-3 text-muted' : 'pb-3 text-muted lg:h-[54px] lg:pb-0 lg:pt-0.5 lg:text-brand-soft'}`}>{p.year}년</h3>}
               <div className="flex gap-3 lg:gap-4">
                 {/* 날짜 + 세로 선 */}
                 <div className="flex w-12 shrink-0 flex-col items-center">
@@ -192,7 +187,7 @@ function HealthLog({ childId, canWrite, go }) {
                   <span className="text-12 text-muted">{p.weekday}</span>
                   {i < list.length - 1 && <span className="mb-1 mt-2 w-px flex-1 bg-line" aria-hidden />}
                 </div>
-                <Panel className="mb-3 flex min-w-0 flex-1 flex-col gap-3 px-4 py-4 lg:px-5">
+                <Panel tone="raised" className="mb-3 flex min-w-0 flex-1 flex-col gap-3 px-4 py-4 shadow-card lg:px-5">
                   <div className="flex items-start gap-2">
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <p className="break-words text-16 font-semibold">{v.title}</p>
@@ -408,7 +403,7 @@ function VisitForm({ onSave, onCancel }) {
   };
 
   return (
-    <Panel className="flex flex-col gap-4 p-4 lg:gap-3 lg:rounded-2xl lg:shadow-card">
+    <Panel tone="raised" className="flex flex-col gap-4 p-4 shadow-lift lg:gap-3">
       <div className="flex flex-col gap-0.5">
         <h3 className="text-17 font-bold">직접 기록 남기기</h3>
         <p className="text-13 text-muted">처방전이 없는 진료(예방접종, 검진 등)를 적어 두세요.</p>

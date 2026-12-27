@@ -94,7 +94,7 @@ function useScrollbarWidth(scrollRef, contentRef) {
  * hero가 있으면 header 대신 올리브 띠를 그리고, 본문을 44px 올려 첫 카드가 띠에 걸치게 해요(본문은 위 여백 없이 시작해야 해요).
  * 띠는 contentRef 안에 있어서 끝에서 당길 때 본문과 같이 움직여요. 위로 드리운 같은 색 그림자가 그때 생기는 틈을 가려요.
  */
-function PageContent({ contentRef, className = '', width, header, hero, logo, actions, children }) {
+function PageContent({ contentRef, className = '', width, header, hero, logo, actions, actionsBar, children }) {
   const inner = WIDTHS[width] ?? WIDTHS.form;
   return (
     // 화면에 들어올 때 본문만 은은하게 나타나요(180ms, 움직임 없음). 기다릴 필요 없이 바로 누를 수 있어요.
@@ -112,7 +112,7 @@ function PageContent({ contentRef, className = '', width, header, hero, logo, ac
           {!hero && header}
           <main className="flex flex-1 flex-col">{children}</main>
           {actions && ('desktop' in actions ? actions.desktop : actions.mobile) && (
-            <div className="hidden lg:sticky lg:bottom-0 lg:z-10 lg:flex lg:justify-end lg:gap-3 lg:border-t lg:border-line lg:bg-paper lg:pb-8 lg:pt-5">{'desktop' in actions ? actions.desktop : actions.mobile}</div>
+            <div className={`hidden bg-paper lg:sticky lg:bottom-0 lg:z-10 lg:flex lg:justify-end lg:gap-3 ${actionsBar ? 'lg:border-t lg:border-line lg:pb-8 lg:pt-5' : 'lg:pb-3 lg:pt-2'}`}>{'desktop' in actions ? actions.desktop : actions.mobile}</div>
           )}
         </div>
       </div>
@@ -159,8 +159,10 @@ export function useSize(ref, present) {
  * 모바일: 위 NavBar(로고·알림·아이 칩) + 본문 + 아래 고정 영역(주요 버튼, 탭 바)
  * 데스크톱에서는 상단 바 아래에 화면별 최대 폭에 맞춰 본문을 가운데 놓아요.
  * width: 'form'(560), 'reading'(720), 'record'(840), 'wide'(1200)
- * actionsBar: false면 모바일 아래 버튼 영역의 흰 바탕과 윗줄을 빼고 버튼만 띄워요.
+ * actionsBar: false면 아래 버튼 영역의 흰 바탕(모바일)과 윗줄을 빼고 버튼만 띄워요.
  * scroll: 'fixed'(기본) · 'document'
+ * toolbar: 상단 바 바로 아래에 붙어 있는 줄(Pilly Chat의 '대화 모두 지우기'). 넓은 화면에서도 화면 끝까지 써요. fixed 틀에서만 그려요.
+ * brandBar: 올리브 머리 없이 상단 바만 올리브로 칠해요(Pilly Chat).
  * hero: 있으면 header 대신 상단 바 아래 올리브 띠에 그려요(PageHero). 상단 바도 같은 색이 되고, 상단 바가 없는 화면은 띠에 로고 줄을 넣어요.
  *
  * 'document'(홈, 기록, 가이드, MY): 문서 전체가 스크롤돼요. 그래서 휴대폰 브라우저가 내리면 주소창을 숨기고,
@@ -183,7 +185,7 @@ function DocumentShell({ tab, onTab, header, hero, actions, actionsBar, showTabs
       <div className="flex min-w-0 flex-1 flex-col">
         {showTopBar && <NavBar tab={tab} onNavigate={onTab} tone={hero ? 'brand' : 'paper'} />}
         {/* 가로로 넘치는 것은 잘라요. clip은 스크롤 영역을 만들지 않아서 안쪽 sticky가 그대로 동작해요. */}
-        <PageContent className="overflow-x-clip" width={width} header={header} hero={hero} logo={!showTopBar} actions={actions}>{children}</PageContent>
+        <PageContent className="overflow-x-clip" width={width} header={header} hero={hero} logo={!showTopBar} actions={actions} actionsBar={actionsBar}>{children}</PageContent>
         {hasFooter && (
           <>
             <div aria-hidden className="shrink-0" style={{ height: footerHeight }} />
@@ -203,7 +205,7 @@ function DocumentShell({ tab, onTab, header, hero, actions, actionsBar, showTabs
  * 스크롤 범위는 본문 높이를 그대로 따라가서, 카드를 펼치고 접거나 항목이 늘고 줄면 함께 바뀌어요.
  * 위 NavBar는 지금처럼 본문과 함께 스크롤 영역 안에서 sticky로 붙어 있어요(화면별 lg:sticky 위치가 그대로 맞아요).
  */
-function FixedShell({ tab, onTab, header, hero, actions, actionsBar, showTabs, showTopBar, width, children }) {
+function FixedShell({ tab, onTab, header, hero, toolbar, brandBar, actions, actionsBar, showTabs, showTopBar, width, children }) {
   // 스크롤 끝 탄성 — 기본 효과가 없는 터치 브라우저에서만 본문을 살짝 밀었다 돌려놔요(useOverscrollBounce.js).
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
@@ -214,8 +216,9 @@ function FixedShell({ tab, onTab, header, hero, actions, actionsBar, showTabs, s
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* 본문 스크롤 영역 — relative라서 안쪽 absolute 요소(sr-only 등)도 이 영역 기준으로 잘려요. */}
         <div ref={scrollRef} data-app-scroll className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain">
-          {showTopBar && <NavBar tab={tab} onNavigate={onTab} tone={hero ? 'brand' : 'paper'} />}
-          <PageContent contentRef={contentRef} width={width} header={header} hero={hero} logo={!showTopBar} actions={actions}>{children}</PageContent>
+          {showTopBar && <NavBar tab={tab} onNavigate={onTab} tone={hero || brandBar ? 'brand' : 'paper'} />}
+          {toolbar && <div className="sticky top-14 z-20 shrink-0 bg-paper">{toolbar}</div>}
+          <PageContent contentRef={contentRef} width={width} header={header} hero={hero} logo={!showTopBar} actions={actions} actionsBar={actionsBar}>{children}</PageContent>
         </div>
         {(actions || showTabs) && (
           <div className="z-10 shrink-0 lg:hidden">
