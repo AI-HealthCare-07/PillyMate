@@ -4,6 +4,7 @@ import { dateParts } from '../../state/records.jsx';
 import { Button } from '../ui/Button.jsx';
 import { usePresence } from '../ui/usePresence.js';
 import { Modal } from '../ui/Modal.jsx';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 const dismissed = new Set();
 const DOC_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
@@ -83,10 +84,10 @@ function DuplicateDialog({ courses, onDismiss, onReview, children }) {
           <input type="checkbox" className="size-5 shrink-0 accent-brand" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
           일부러 등록했어요. 이 처방은 다시 알리지 않기
         </label>
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button onClick={() => { close(); onReview(); }}>건강기록에서 확인하기</Button>
           <Button variant="secondary" onClick={close}>닫기</Button>
-        </div>
+        </DialogActions>
       </div>
     </Modal>
   );

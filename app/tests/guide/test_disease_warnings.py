@@ -143,27 +143,36 @@ def _live_texts(disease: str, kind: str) -> list[str]:
     return [i["text"] for i in TABLE["diseases"][disease]["warning_signs"].get(kind, []) if _live(i)]
 
 
-@pytest.mark.parametrize(
-    ("name", "codes"),
-    [
-        (None, "J051"),
-        (None, "J05.1"),
-        (None, "J0510"),
-        (None, "J0511"),
-        (None, "J0５1"),  # OCR이 전각 숫자로 읽은 코드
-        ("급성 후두개염", "J051"),
-        ("크룹", "J051"),  # 병명을 크룹으로 적어도 처방 코드가 후두개염이면 뺀다
-        (None, "J050,J051"),
-    ],
-)
-def test_epiglottitis_drops_only_the_try_at_home_first_sentence(name: str | None, codes: str):
-    # 질병관리청 「크루프」: 가습은 '증상이 가볍다면'의 집 관리이고, 후두개염은 의심만 돼도 입원이 필요한 경우다
-    er = _guide(name, codes)["warning_signs"]["go_to_er"]
-    no_improve = _text("croup", "croup.no_improve")
-    assert no_improve not in er
-    rest = [t for t in _live_texts("croup", "go_to_er") if t != no_improve]
-    assert len(rest) == 3  # 쇳소리, 가슴 들어감, 안절부절·처짐
-    assert [t for t in er if t in rest] == rest
+def _template_sentences():
+    def sentences(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key in ("text", "actions"):
+                    yield from item if isinstance(item, list) else [item]
+                else:
+                    yield from sentences(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from sentences(item)
+
+    for path in disease_warnings.TEMPLATE_PATH.parent.glob("*.json"):
+        yield from sentences(json.loads(path.read_text(encoding="utf-8")))
+
+
+def test_no_humidification_first_in_templates():
+    assert not [t for t in _template_sentences() if "가습하고" in t]
+
+
+@pytest.mark.parametrize("codes", ["J050", "J051"])
+def test_croup_sentence_has_no_home_first_step(codes):
+    er = _guide(None, codes)["warning_signs"]["go_to_er"]
+    assert _text("croup", "croup.no_improve") == "숨쉬기 힘들어할 때"
+    assert "숨쉬기 힘들어할 때" in er
+    assert not any("가습" in t for t in er)
+
+
+def test_epiglottitis_name_only_has_emergency_signs():
+    assert _text("croup", "croup.retraction") in _guide("급성 후두개염")["warning_signs"]["go_to_er"]
 
 
 @pytest.mark.parametrize(("name", "codes"), [("크룹", None), (None, "J050"), (None, "J05"), ("목감기", "J040")])
@@ -338,3 +347,58 @@ def test_kdca_see_doctor_pick_is_extra_not_the_warning_card(monkeypatch):
     assert 1 <= len(life.get("see_doctor", [])) <= 3
     assert life_none.get("see_doctor") == life["see_doctor"]
     assert picked["warning_signs"] == none["warning_signs"]
+
+
+def test_no_antibiotic_assumption_in_templates():
+    assert not [t for t in _template_sentences() if "항생제를 먹이기" in t]
+
+
+@pytest.mark.parametrize(
+    ("code", "disease", "item_id"),
+    [("J18", "pneumonia", "pn.abx_3d"), ("H669", "otitis", "om.abx_2to3d")],
+)
+def test_followup_sentences_do_not_assume_antibiotic(code, disease, item_id):
+    warnings = _guide(None, code)["warning_signs"]["see_doctor"]
+    sentence = _text(disease, item_id)
+    assert sentence in warnings
+    assert "약을 먹이기" in sentence
+    assert not any("항생제를 먹이기" in t for t in warnings)
+
+
+def test_otitis_life_guide_does_not_assume_antibiotic():
+    care = _guide("중이염", "H669")["home_care"]
+    items = {i["template_item_id"]: i["text"] for s in care["sections"] for i in s["items"]}
+    assert not any("항생제를 먹이기" in t for t in items.values())
+    assert items["om.course.abx"] == "항생제를 처방받았다면 증상이 나아 보여도 받은 기간 동안 끝까지 먹여야 해요."
+    assert "약을 먹이기" in items["om.course.recheck"]
+
+
+# 원문이 정밀 검사가 필요할 수 있다고만 해서 진료 필요 칸에 둔다 (12-25)
+NECK_NERVE = "마비나 저림 같은 신경 증상이 있을 때"
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [
+        ("목 염좌", None),
+        ("경추 염좌", None),
+        ("경부 염좌", None),
+        ("목과 발목 염좌", None),
+        (None, "S134"),
+        (None, "S13.6"),
+        (None, "S136,S934"),
+    ],
+)
+def test_neck_sprain_adds_nerve_warning(name, codes):
+    guide = _guide(name, codes)
+    assert NECK_NERVE in guide["warning_signs"]["see_doctor"]
+    assert NECK_NERVE not in guide["warning_signs"]["go_to_er"]
+    assert any(s["id"] == "KDCA_SPINE" for s in guide["sources"])
+
+
+@pytest.mark.parametrize(
+    ("name", "codes"),
+    [("발목 염좌", None), ("목감기", None), ("어깨 염좌", None), ("목 염좌 아님, 발목 염좌", None), (None, "S934")],
+)
+def test_other_diagnoses_have_no_neck_nerve_warning(name, codes):
+    assert NECK_NERVE not in _guide(name, codes)["warning_signs"]["see_doctor"]

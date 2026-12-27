@@ -42,7 +42,7 @@ export function PushOptIn({ compact = false, className = '' }) {
   const test = () =>
     run(async () => {
       const result = await sendTestPush();
-      if (!result?.sent) throw new PushApiError('이 기기로 보내지 못했어요. 알림을 끄고 다시 켜 주세요.');
+      if (!result?.sent) throw new PushApiError('테스트 알림을 보내지 못했어요. 알림을 끄고 다시 켜 주세요.');
     }, '테스트 알림을 보냈어요. 잠시 후 알림창을 확인해 주세요.');
 
   if (!status) return null;
@@ -101,9 +101,9 @@ export function PushOptIn({ compact = false, className = '' }) {
   if (status.subscribed) {
     return (
       <div className={box}>
-        <Title icon={BellRing}>이 기기에서 복약 알림을 받고 있어요</Title>
+        <Title icon={BellRing}>이 기기 알림이 켜져 있어요</Title>
         <PushPreviewSetting />
-        {!compact && <p className="text-13 text-muted">사이트를 닫아 둬도 약 먹일 시간이 되면 알림창으로 알려 드려요.</p>}
+        {!compact && <p className="text-13 text-muted">처방의 복약 알림이 켜져 있으면 정해진 시간에 알림을 보내요. MY → 복약 알림에서 확인해 주세요.</p>}
         <div className="flex flex-wrap gap-2">
           <SmallAction onClick={test} disabled={busy}>테스트 알림 보내기</SmallAction>
           <SmallAction onClick={() => run(disablePush, '이 기기의 알림을 껐어요.')} disabled={busy} muted>

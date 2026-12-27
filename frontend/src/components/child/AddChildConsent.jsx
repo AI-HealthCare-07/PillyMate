@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { LEGAL_REVIEW_NOTICE, privacyContactText } from '../../data/privacy.js';
+import { BACKUP_RETENTION_NOTICE, LEGAL_REVIEW_NOTICE, privacyContactText } from '../../data/privacy.js';
 import { Check, ChevronDown } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
 import { Collapse } from '../ui/Collapse.jsx';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 /**
  * 아이 등록 전 보호자 동의.
@@ -23,7 +24,12 @@ import { Collapse } from '../ui/Collapse.jsx';
 // 12/22: 같은 네 곳에 집에서 먹이는 약, 처리 목적에 함께 먹는 약 확인 추가 (draft-2026-12f, #228)
 // 12/22: 챗봇에 물을 때 Anthropic으로 집에서 쓰는 약도 보낸다고 추가, 바르는 약도 있어 '집에서 먹이는 약'을 '집에서 쓰는 약'으로 (draft-2026-12g)
 // 12/23: 저장 위치를 실제 서버가 있는 호주 시드니로 고치고 국외 이전(저장) 안내, 개인정보 동의에도 저장 위치 추가 (draft-2026-12h)
-export const CONSENT_VERSION = 'draft-2026-12h';
+// 12/23: 처리 항목·보유 기간·함께 보는 사람·철회에 챗봇 대화 30일 저장 추가 (draft-2026-12i, #268)
+// 12/24: 집에서 쓰는 약을 먹이거나 쓴 시각을 처리 항목에 추가 (draft-2026-12i)
+// 12/24: 챗봇 대화(#268)와 집 약 먹인 시각(#269)을 합친 문구 (draft-2026-12j)
+// 12/24: 이용 목적에 성별을 쓰는 곳(프로필 표시, 일부 약의 주의 안내) 추가, 성별을 필수로 (draft-2026-12k)
+// 12/25: 보유 기간·철회에 백업 보관(최대 5일) 추가 (draft-2026-12l)
+export const CONSENT_VERSION = 'draft-2026-12l';
 
 // 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
 export const CHILD_AGE_LIMIT = 19;
@@ -59,10 +65,10 @@ export const CONSENT_ITEMS = [
     key: 'personalInfo',
     title: '자녀 개인정보 수집·이용 동의',
     detail: [
-      { label: '수집 항목', text: '이름 또는 별명, 생년월일, 체중, 성별(선택)' },
-      { label: '이용 목적', text: `아이 구분, 나이에 맞는 복약 안내, 만 ${CHILD_AGE_LIMIT}세 미만 등록 기준 확인. 체중은 참고용으로만 쓰고 약 용량을 계산하지 않아요.` },
+      { label: '수집 항목', text: '이름 또는 별명, 생년월일, 체중, 성별' },
+      { label: '이용 목적', text: `아이 구분, 나이에 맞는 복약 안내, 만 ${CHILD_AGE_LIMIT}세 미만 등록 기준 확인. 성별은 프로필 표시와 일부 약의 주의 안내에 써요. 체중은 참고용으로만 쓰고 약 용량을 계산하지 않아요.` },
       { label: '저장 위치', important: true, text: '이 정보는 호주 시드니의 AWS 서버에 저장해요.' },
-      { label: '보유 기간', important: true, text: '아이 정보를 삭제하거나 회원 탈퇴하면 바로 파기해요.' },
+      { label: '보유 기간', important: true, text: `아이 정보를 삭제하거나 회원 탈퇴하면 바로 지워요. ${BACKUP_RETENTION_NOTICE}` },
       RIGHTS_LINE,
       { label: '함께 보는 사람', text: '보호자가 초대한 부보호자는 이 아이의 정보를 볼 수 있어요. 투약의뢰서 링크를 받은 어린이집·유치원 선생님은 의뢰서에 적힌 아이 이름·나이와 그때 적은 어린이집·반을 볼 수 있어요.' },
       { label: '동의 거부', text: '동의하지 않을 수 있어요. 동의하지 않으면 아이를 등록할 수 없고, 처방 올리기·복약 가이드·복약 일정을 쓸 수 없어요.' },
@@ -73,8 +79,8 @@ export const CONSENT_ITEMS = [
     title: '자녀 건강정보(민감정보) 처리 동의',
     detail: [
       { label: '구분', text: '위 개인정보 수집·이용 동의와 따로 받는 민감정보(건강정보) 처리 동의예요.' },
-      { label: '처리 항목', important: true, text: '알레르기, 특이사항, 처방전(사진과 약 이름·용법·병명·증상 메모 등 처방 내용), 복약 기록, 보호자가 직접 남긴 건강기록(다녀온 날·병원·내용·약 이름·메모), 집에서 쓰는 약(약 이름·쓴 기간)' },
-      { label: '처리 목적', text: '복약 일정 관리, 처방 내용에 맞춘 복약 가이드 작성, 알레르기 주의 안내, 함께 먹는 약 확인' },
+      { label: '처리 항목', important: true, text: '알레르기, 특이사항, 처방전(사진과 약 이름·용법·병명·증상 메모 등 처방 내용), 복약 기록, 보호자가 직접 남긴 건강기록(다녀온 날·병원·내용·약 이름·메모), 집에서 쓰는 약(약 이름·쓴 기간·먹이거나 쓴 시각), 챗봇 대화(질문과 답)' },
+      { label: '처리 목적', text: '복약 일정 관리, 처방 내용에 맞춘 복약 가이드 작성, 알레르기 주의 안내, 함께 먹는 약 확인, 챗봇에 물어본 내용 다시 보기' },
       {
         label: '처리 위탁',
         text: '처방전 사진의 글자 인식은 네이버클라우드(CLOVA OCR)에 맡겨요. 사진과 기록을 저장하는 일은 AWS(Amazon Web Services)에 맡겨요.',
@@ -89,10 +95,11 @@ export const CONSENT_ITEMS = [
         text: '복약 가이드와 챗봇 답변은 미국 Anthropic(Claude API)이 만들어요. 가이드를 만들거나 챗봇에 물을 때마다 아이 나이(개월)·체중·알레르기·처방 약과 용법·병명·증상 메모·챗봇 질문을 암호화된 통신으로 보내요. 챗봇에 물을 때는 집에서 쓰는 약(약 이름·성분·쓰기 시작한 날)도 함께 보내요. 아이 이름과 처방전 사진은 보내지 않아요. 원하지 않으면 건강정보 동의를 철회하면 돼요.',
       },
       { label: '보유 기간', important: true, text: '처방전 원본 사진은 처방 내용을 확인하면 바로, 확인하지 않으면 7일 뒤 삭제해요.' },
-      { label: '보유 기간', text: '그 밖의 건강정보(처방 내용·복약 가이드·복약 기록·직접 남긴 건강기록·집에서 쓰는 약)도 아이 정보를 삭제하거나 회원 탈퇴하면 바로 파기해요. 처방만 지워도 이미 보낸 투약의뢰서는 아이 정보를 지울 때까지 남아요.' },
-      { label: '함께 보는 사람', text: '보호자가 초대한 부보호자는 처방 내용·복약 가이드·복약 일정·직접 남긴 건강기록을 볼 수 있고(처방전 원본 사진은 볼 수 없어요), 집에서 쓰는 약은 보고 고칠 수 있어요. 투약의뢰서 링크를 받은 선생님은 의뢰서에 적힌 약·알레르기 정보를 볼 수 있어요.' },
+      { label: '보유 기간', important: true, text: '챗봇 대화는 30일 뒤 자동으로 지우고, 그 전에도 챗봇 화면에서 직접 지울 수 있어요. 위기 상담 안내(109)가 필요한 대화는 저장하지 않아요. 지운 대화도 백업에는 최대 5일 남아요.' },
+      { label: '보유 기간', text: `그 밖의 건강정보(처방 내용·복약 가이드·복약 기록·직접 남긴 건강기록·집에서 쓰는 약)도 아이 정보를 삭제하거나 회원 탈퇴하면 바로 지워요. ${BACKUP_RETENTION_NOTICE} 처방만 지워도 이미 보낸 투약의뢰서는 아이 정보를 지울 때까지 남아요.` },
+      { label: '함께 보는 사람', text: '보호자가 초대한 부보호자는 처방 내용·복약 가이드·복약 일정·직접 남긴 건강기록을 볼 수 있고(처방전 원본 사진은 볼 수 없어요), 집에서 쓰는 약은 보고 고칠 수 있어요. 챗봇 대화는 물어본 사람만 볼 수 있어요. 투약의뢰서 링크를 받은 선생님은 의뢰서에 적힌 약·알레르기 정보를 볼 수 있어요.' },
       RIGHTS_LINE,
-      { label: '동의 철회', text: '등록한 뒤에도 아이 정보 편집 화면에서 언제든 철회할 수 있어요. 철회하면 처방·복약 가이드·복약 기록·직접 남긴 건강기록·집에서 쓰는 약·투약의뢰서·알레르기·특이사항을 바로 지워요.' },
+      { label: '동의 철회', text: '등록한 뒤에도 아이 정보 편집 화면에서 언제든 철회할 수 있어요. 철회하면 처방·복약 가이드·복약 기록·직접 남긴 건강기록·집에서 쓰는 약·챗봇 대화·투약의뢰서·알레르기·특이사항을 바로 지워요. 백업에는 최대 5일 남아요.' },
       { label: '동의 거부', text: '동의하지 않을 수 있어요. 동의하지 않으면 아이를 등록할 수 없고, 처방 올리기·복약 가이드·복약 일정을 쓸 수 없어요.' },
     ],
   },
@@ -125,8 +132,7 @@ export function toChildCreateRequest({ name, gender, birth, weight, allergies, n
     birth_date: String(birth ?? '').trim(),
     consent_agreed: hasAllConsents(consent),
     consent_version: consent?.version ?? CONSENT_VERSION,
-    // 성별은 선택 항목 — 고르지 않으면 보내지 않아요(서버에 null로 저장).
-    ...(gender === 'MALE' || gender === 'FEMALE' ? { gender } : {}),
+    gender,
     ...(weightKg > 0 ? { weight_kg: weightKg } : {}),
     ...(allergyList.length ? { allergies: allergyList.join(', ') } : {}),
     ...(String(note ?? '').trim() ? { notes: String(note).trim() } : {}),
@@ -231,10 +237,10 @@ function ConsentModal({ open, onClose, onAgree }) {
 
         <p className="text-12 text-faint">{LEGAL_REVIEW_NOTICE}</p>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
-          <Button variant="secondary" onClick={onClose}>취소</Button>
+        <DialogActions className="border-t border-line pt-4 sm:[&>button]:flex-none sm:[&>button]:px-5">
           <Button disabled={!all} onClick={() => onAgree(checked)}>동의하고 계속하기</Button>
-        </div>
+          <Button variant="secondary" onClick={onClose}>취소</Button>
+        </DialogActions>
       </div>
     </Modal>
   );

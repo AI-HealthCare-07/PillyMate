@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sun, Utensils, Sunset, Moon, Pill, AlertTriangle, Check, CircleCheck, Clock, ScanLine, UserPlus, Users, FileText, ChevronRight } from 'lucide-react';
 import { DuplicatePrescriptionModal } from '../components/home/DuplicatePrescriptionModal.jsx';
@@ -19,16 +19,33 @@ import { SurveyCard } from '../components/home/SurveyCard.jsx';
 import { AsNeededLog } from '../components/home/AsNeededLog.jsx';
 import { MedicationInteractions } from '../components/home/MedicationInteractions.jsx';
 import { HomeMedications } from '../components/home/HomeMedications.jsx';
+import { HomeMedicationDialog } from '../components/home/HomeMedicationDialog.jsx';
+import { useHomeMedications } from '../components/home/useHomeMedications.js';
+import { AllergyMedBadge, AllergyWarningCard, useAllergyWarnings } from '../components/home/AllergyWarnings.jsx';
 
 /**
  * 홈 — 지금 고른 아이 기준으로 오늘 먹을 약과 확인할 처방을 한눈에 보여요.
  * 먹였어요 체크는 기록 탭의 복약 달력과 같은 데이터를 써요.
  */
 export function HomeScreen({ go, onTab }) {
-  const { childId, child, status: childStatus, loadError, refreshChildren } = useSelectedChild();
-  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf } = useRecords();
+  const { childId, child, status: childStatus, loadError, refreshChildren, canAddChild } = useSelectedChild();
+  const { activeCourse, dosesOn, guidesOf, toggleSlot, visitsOf, serverLoaded, serverError, reloadServer, alarmTimeOf, syncVersionOf } = useRecords();
   const navigate = useNavigate();
   const [homeMedsVersion, setHomeMedsVersion] = useState(0); // 집 약이 바뀌면 함께 먹는 약 확인을 다시 불러요
+  const [homeForm, setHomeForm] = useState(null);
+  const nextOpenId = useRef(0);
+  const openHomeForm = (mode, med) => {
+    setHomeForm({ childId, mode, id: med?.home_medication_id ?? null, openId: ++nextOpenId.current });
+  };
+  const closeHomeForm = () => setHomeForm((prev) => prev?.openId === homeForm?.openId ? null : prev);
+  useEffect(() => { setHomeForm(null); }, [childId, serverLoaded]);
+  const [desktop] = useState(() => window.matchMedia('(min-width: 1280px)'));
+  const [inAside, setInAside] = useState(desktop.matches);
+  useEffect(() => {
+    const move = () => setInAside(desktop.matches);
+    desktop.addEventListener('change', move);
+    return () => desktop.removeEventListener('change', move);
+  }, [desktop]);
   const addFlow = useAddChildConsent(go);
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
@@ -37,6 +54,16 @@ export function HomeScreen({ go, onTab }) {
   const care = childId ? activeCourse(childId, today) : null;
   const visits = childId ? visitsOf(childId) : [];
   const pending = visits.filter((v) => v.status);
+  const sync = syncVersionOf(childId); // 다른 보호자가 바꾸면 값이 달라져요
+  const homeMeds = useHomeMedications({
+    childId: serverLoaded ? childId : null,
+    today,
+    version: sync.homeMeds,
+    onChange: () => setHomeMedsVersion((n) => n + 1),
+  });
+  // 처방·집 약이 바뀌면 함께 먹는 약과 알레르기를 다시 확인해요.
+  const medsKey = `${today}|${homeMedsVersion}|${sync.records}|${sync.homeMeds}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`;
+  const allergyCheck = useAllergyWarnings(serverLoaded && child?.allergy ? childId : null, `${medsKey}|${child?.allergy}`);
   const doses = childId ? dosesOn(childId, today) : [];
   const notices = getDayDoseNotices(doses);
   const guides = childId ? guidesOf(childId) : [];
@@ -47,7 +74,7 @@ export function HomeScreen({ go, onTab }) {
   if (!child && childStatus !== 'ready') {
     const failed = childStatus === 'error';
     return (
-      <AppShell tab="home" onTab={onTab} width="wide">
+      <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
         <div role={failed ? 'alert' : 'status'} className="flex flex-1 flex-col items-center justify-center gap-4 px-5 py-16 text-center">
           <Illustration className="w-[150px]" />
           <p className="text-18 font-bold">{failed ? '아이 정보를 불러오지 못했어요' : '아이 정보를 불러오고 있어요'}</p>
@@ -66,13 +93,15 @@ export function HomeScreen({ go, onTab }) {
 
   if (!child) {
     return (
-      <AppShell tab="home" onTab={onTab} width="wide">
+      <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
         <div className="flex flex-1 flex-col items-center justify-center gap-5 px-5 py-16 text-center">
           <Illustration className="w-[150px]" />
           <p className="text-20 font-bold">먼저 아이를 등록해 주세요</p>
-          <button type="button" onClick={addFlow.start} className="inline-flex h-13 items-center gap-2 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">
-            <UserPlus size={19} aria-hidden />아이 추가하기
-          </button>
+          {canAddChild && (
+            <button type="button" onClick={addFlow.start} className="inline-flex h-13 items-center gap-2 rounded-lg bg-brand px-6 text-16 font-semibold text-on-brand hover:bg-brand-hover">
+              <UserPlus size={19} aria-hidden />아이 추가하기
+            </button>
+          )}
           {addFlow.modal}
         </div>
       </AppShell>
@@ -82,10 +111,18 @@ export function HomeScreen({ go, onTab }) {
   const slots = groupBySlot(doses);
   const dosePlan = doseTarget(slots, alarmTimeOf, now);
   const nextSlot = dosePlan?.target.group.slot;
+  const homeCard = serverLoaded && (
+    <HomeMedications
+      medications={homeMeds}
+      today={today}
+      allergyCheck={allergyCheck}
+      onOpen={(med) => openHomeForm(med ? 'detail' : 'add', med)}
+    />
+  );
 
   return (
-    <AppShell tab="home" onTab={onTab} width="wide">
-      <div className="flex flex-col gap-4 px-4 pb-6 pt-1 min-[390px]:px-5 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-x-8 xl:gap-y-6 xl:px-0 xl:pb-14 xl:pt-6">
+    <AppShell tab="home" onTab={onTab} width="wide" scroll="document">
+      <div className="flex flex-col gap-4 px-4 pb-6 pt-1 min-[390px]:px-5 lg:px-0 lg:pt-6 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start xl:gap-x-8 xl:gap-y-6 xl:pb-14">
         {/* 모바일과 데스크톱 모두 바탕 위에 인사를 보여요. */}
         <section className="xl:col-span-2">
           <div className="flex flex-col gap-1">
@@ -110,6 +147,11 @@ export function HomeScreen({ go, onTab }) {
             </div>
           )}
 
+          {/* 알레르기에 걸리는 약 — 먹이기 전에 보이도록 오늘 먹을 약보다 위에 둬요 */}
+          <div className="contents xl:hidden">
+            <AllergyWarningCard check={allergyCheck} />
+          </div>
+
           {/* 오늘 먹을 약 — 화면의 핵심. 세이지 계열 */}
           {care ? (
             <>
@@ -121,6 +163,7 @@ export function HomeScreen({ go, onTab }) {
                 missed={dosePlan?.missed ?? []}
                 alarmTimeOf={alarmTimeOf}
                 toggleSlot={toggleSlot}
+                allergyCheck={allergyCheck}
               />
             </>
           ) : !serverLoaded ? (
@@ -147,26 +190,30 @@ export function HomeScreen({ go, onTab }) {
           {serverLoaded && (
             <MedicationInteractions
               childId={childId}
-              refreshKey={`${today}|${homeMedsVersion}|${visits.map((v) => `${v.id}:${v.status}`).join(',')}`}
+              refreshKey={medsKey}
             />
           )}
 
-          {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요 */}
+          {/* 필요할 때 먹는 약 — 정해진 때가 없는 약만 따로, 먹인 시각을 남겨요. 약이 없어도 칸은 늘 보여요 */}
           {serverLoaded && (
             <AsNeededLog
+              key={`needed-${childId}`}
+              homeMedsVersion={homeMedsVersion}
+              onOpenHomeForm={(med) => openHomeForm(med ? 'pick' : 'add', med)}
               childId={childId}
               visits={visits}
               guides={guides}
               today={today}
               now={now}
+              version={sync}
+              recordsFailed={serverError}
               fallbackText={careGuide?.asNeeded}
+              allergyCheck={allergyCheck}
             />
           )}
 
           {/* 집에서 함께 먹이는 약 — 처방전 없이 먹이는 약을 적으면 함께 먹는 약 확인에 들어가요 */}
-          {serverLoaded && (
-            <HomeMedications childId={childId} today={today} onChange={() => setHomeMedsVersion((n) => n + 1)} />
-          )}
+          {!inAside && homeCard}
 
           {/* 보호자 설문 — 처방을 올려 본 뒤에만, 약 카드 아래에 작게 보여요. 닫으면 이 기기에서는 다시 안 나와요. */}
           {serverLoaded && visits.length > 0 && <SurveyCard />}
@@ -190,7 +237,7 @@ export function HomeScreen({ go, onTab }) {
           )}
         </div>
 
-        {/* ── 데스크톱 오른쪽 단: 아이 정보 (색 사용 절제) ── */}
+        {/* ── 데스크톱 오른쪽 단: 아이 정보, 그 아래 알레르기 확인 (색 사용 절제) ── */}
         <aside className="hidden flex-col gap-4 xl:flex">
           <section aria-label="아이 정보" className="flex flex-col gap-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-lift">
             <div className="flex items-center gap-3.5 px-5 pb-4 pt-5">
@@ -205,8 +252,21 @@ export function HomeScreen({ go, onTab }) {
               <AllergyBadge allergy={child.allergy} block />
             </div>
           </section>
+          <AllergyWarningCard check={allergyCheck} />
+          {inAside && homeCard}
         </aside>
       </div>
+      {serverLoaded && (
+        <HomeMedicationDialog
+          key={childId}
+          form={homeForm?.childId === childId ? homeForm : null}
+          medications={homeMeds}
+          today={today}
+          allergyCheck={allergyCheck}
+          onPick={(med) => openHomeForm('pick', med)}
+          onClose={closeHomeForm}
+        />
+      )}
       {serverLoaded && (
         <DuplicatePrescriptionModal childId={childId} groups={notices.duplicates} onReview={openHealthLog}>
           {pending.length > 0 && (
@@ -320,7 +380,7 @@ function GivenLine({ doses }) {
 
 /** 약 줄 — 이름 옆에 약 종류 배지, 오른쪽에 양. 먹인 사람·시각은 묶음 아래 한 줄(GivenLine)로.
  * 끝낸 약은 이름을 지우지 않고(취소선 없음) 앞 아이콘을 초록 체크로, '완료' 배지를 붙여 구분해요. */
-function CardMedRows({ doses }) {
+function CardMedRows({ doses, allergyCheck }) {
   return (
     <>
     <ul className="flex flex-col gap-2">
@@ -336,6 +396,7 @@ function CardMedRows({ doses }) {
             {d.given && <span className="rounded-pill bg-brand-soft px-1.5 text-12 font-semibold text-brand">완료</span>}
             {isTopical(d) && <span className="rounded-pill bg-sunk px-1.5 text-12 font-semibold text-muted">바르는 약</span>}
             <EfficacyBadge med={d} />
+            <AllergyMedBadge check={allergyCheck} medicationId={d.medicationId} name={d.name} />
           </span>
           <span className="max-w-[40%] shrink-0 break-words text-right text-14 font-semibold text-ink">{d.dose}</span>
         </li>
@@ -346,14 +407,27 @@ function CardMedRows({ doses }) {
   );
 }
 
+const cancellable = (doses) => doses.filter((d) => d.given && d.canCancel);
+
+function CancelSlotButton({ g, toggleSlot, saving }) {
+  const targets = cancellable(g.doses);
+  if (!targets.length) return null;
+  return (
+    <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: targets, done: true })}
+      className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">
+      {targets.length === g.doses.length ? '전체 체크 취소' : '취소 가능한 체크만 취소'}
+    </button>
+  );
+}
+
 /** 약 박스 — 처방 1건이면 약 줄만, 여러 건이면 처방마다 작은 제목과 작은 체크 */
-function CardMedBox({ g, toggleSlot, saving }) {
+function CardMedBox({ g, toggleSlot, saving, allergyCheck }) {
   const courses = byCourse(g.doses);
   const box = 'rounded-xl border border-line bg-paper px-4 py-3 text-ink';
   // 다 끝낸 처방은 은은한 세이지 배경으로 (흐리게 하지 않아 이름·약효를 그대로 읽을 수 있어요)
   const doneBox = 'rounded-xl border border-brand/20 bg-brand-soft/60 px-4 py-3 text-ink';
   if (courses.length === 1) {
-    return <div className={`flex flex-col gap-2 ${g.done ? doneBox : box}`}><CardMedRows doses={g.doses} /></div>;
+    return <div className={`flex flex-col gap-2 ${g.done ? doneBox : box}`}><CardMedRows doses={g.doses} allergyCheck={allergyCheck} /></div>;
   }
   return (
     <div className="flex flex-col gap-2.5">
@@ -363,12 +437,13 @@ function CardMedBox({ g, toggleSlot, saving }) {
             <span className="min-w-0 flex-1 break-words text-12 font-semibold text-muted">
               {courseName(c.course)}
             </span>
+            {(!c.done || cancellable(c.doses).length > 0) ? (
             <button
               type="button"
-              aria-label={`${courseName(c.course)} 처방 ${c.done ? '체크 취소' : careVerb(c.doses).done}`}
+              aria-label={`${courseName(c.course)} 처방 ${c.done ? (cancellable(c.doses).length === c.doses.length ? '체크 취소' : '취소 가능한 체크만 취소') : careVerb(c.doses).done}`}
               disabled={saving}
               aria-pressed={c.done}
-              onClick={() => toggleSlot({ doses: c.done ? c.doses : c.doses.filter((d) => !d.given), done: c.done })}
+              onClick={() => toggleSlot({ doses: c.done ? cancellable(c.doses) : c.doses.filter((d) => !d.given), done: c.done })}
               className="-m-2.5 flex size-11 shrink-0 items-center justify-center rounded-full"
             >
               <span className={`flex size-6 items-center justify-center rounded-full border-2 ${
@@ -376,8 +451,13 @@ function CardMedBox({ g, toggleSlot, saving }) {
                 {c.done && <Check size={14} strokeWidth={3} aria-hidden />}
               </span>
             </button>
+            ) : (
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ok text-on-brand" aria-label="완료">
+                <Check size={14} strokeWidth={3} aria-hidden />
+              </span>
+            )}
           </div>
-          <CardMedRows doses={c.doses} />
+          <CardMedRows doses={c.doses} allergyCheck={allergyCheck} />
         </div>
       ))}
     </div>
@@ -385,7 +465,7 @@ function CardMedBox({ g, toggleSlot, saving }) {
 }
 
 /** 카드 한 장의 내용 */
-function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving }) {
+function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving, allergyCheck }) {
   const courses = byCourse(g.doses);
   const multi = courses.length > 1;
   const dayMulti = new Set(slots.flatMap((x) => x.doses.map((d) => d.course.id))).size > 1;
@@ -405,9 +485,11 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             <span className="flex size-9 items-center justify-center rounded-full bg-ok text-on-brand"><Check size={20} strokeWidth={3} aria-hidden /></span>
             <h3 className="text-20 font-bold">{g.slot} 약 다 {verb.done}</h3>
           </div>
-          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
-          <button type="button" disabled={saving} onClick={() => toggleSlot({ doses: g.doses, done: true })}
-            className="mt-auto min-h-11 self-start rounded-md px-1 text-14 font-semibold text-muted underline underline-offset-4">전체 체크 취소</button>
+          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} allergyCheck={allergyCheck} />
+          <CancelSlotButton g={g} toggleSlot={toggleSlot} saving={saving} />
+          {g.doses.some((d) => d.given && !d.canCancel && !d.isSaving) && (
+            <p className="text-13 text-muted">다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.</p>
+          )}
         </>
       ) : (
         <>
@@ -421,20 +503,24 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
             {now ? `${g.slot} 약 ${verb.time}` : late ? `${g.slot} 약, ${verb.ask}` : `${g.slot} 약`}
           </h3>
           {source && <p className="-mb-1 break-words text-12 font-semibold text-muted">{source}</p>}
-          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} />
+          <CardMedBox g={g} toggleSlot={toggleSlot} saving={saving} allergyCheck={allergyCheck} />
           <button type="button" disabled={saving} onClick={() => onGiven(g)}
             className={`mt-auto flex min-h-12 items-center justify-center gap-1.5 rounded-xl text-16 font-bold ${
               now || late ? 'bg-brand text-on-brand' : 'text-brand ring-1 ring-inset ring-line'}`}>
             <Check size={18} strokeWidth={3} aria-hidden />
             {!now && !late ? `미리 ${multi ? '다 ' : ''}${verb.done}` : `${multi ? '다 ' : ''}${verb.done}`}
           </button>
+          <CancelSlotButton g={g} toggleSlot={toggleSlot} saving={saving} />
+          {g.doses.some((d) => d.given && !d.canCancel && !d.isSaving) && (
+            <p className="text-13 text-muted">다른 분이 남긴 기록은 여기서 취소할 수 없어요. 주보호자에게 말해 주세요.</p>
+          )}
         </>
       )}
     </article>
   );
 }
 
-function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
+function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot, allergyCheck }) {
   const n = slots.length;
   if (!n) return <h2 className="text-18 font-bold text-brand">오늘 먹을 약</h2>;
   const doneCount = slots.filter((x) => x.done).length;
@@ -458,7 +544,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot }) {
         );
       },
       renderCard: ({ save, busy }) => (
-        <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy}
+        <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy} allergyCheck={allergyCheck}
           onGiven={(g) => save({ doses: g.doses.filter((d) => !d.given), done: false }, true)} />
       ),
     };

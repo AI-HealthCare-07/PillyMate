@@ -18,6 +18,7 @@ import {
   fetchTemporaryShareDetail,
   updateTemporaryShareDose,
 } from '../api/temporaryShares.js';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 export function TemporaryShareCreate({ children, records, initialChildId }) {
   const [childId, setChildId] = useState(String(initialChildId ?? ''));
@@ -384,6 +385,28 @@ export function TemporarySharePublic() {
   // (window.confirm은 일부 브라우저에서 바로 '취소'로 답해 체크 취소가 안 됐어요.)
   const [asking, setAsking] = useState(null); // { slot, action: 'take' | 'undo' }
 
+  // 같은 해열 성분을 먹인 기록이 있을 때 묻는 창 — { name, resolve }. 공유받지 않은 약일 수 있어 어떤 약인지는 알려 주지 않아요.
+  const [overlapAsk, setOverlapAsk] = useState(null);
+  const answerOverlap = (ok) => {
+    overlapAsk?.resolve(ok);
+    setOverlapAsk(null);
+  };
+
+  /** 약 하나를 먹였다고 남기기. 겹치면 묻고, 체크하지 않기로 하면 null */
+  const takeDose = async (d, slot, seen) => {
+    const body = { share_id: Number(shareId), medication_id: d.medication_id, slot, is_taken: true, check_overlap: true };
+    for (;;) {
+      try {
+        return await updateTemporaryShareDose({ ...body, confirm_overlap: [...seen].join('.') || null });
+      } catch (e) {
+        if (e.detail?.code !== 'SAME_INGREDIENT') throw e;
+        const ok = await new Promise((resolve) => setOverlapAsk({ name: d.medication_name, resolve }));
+        if (!ok) return null;
+        e.detail.confirm_overlap.split('.').forEach((key) => seen.add(key));
+      }
+    }
+  };
+
   const applySlot = async ({ slot, action }) => {
     if (busy) return;
 
@@ -414,13 +437,16 @@ export function TemporarySharePublic() {
       );
 
       let next = latest;
+      const seen = new Set(); // 이미 확인한 기록 — 같은 기록으로 약마다 다시 묻지 않아요
       for (const d of targets) {
-        next = await updateTemporaryShareDose({
-          share_id: Number(shareId),
-          medication_id: d.medication_id,
-          slot,
-          is_taken: taking,
-        });
+        next = taking
+          ? (await takeDose(d, slot, seen)) ?? next
+          : await updateTemporaryShareDose({
+            share_id: Number(shareId),
+            medication_id: d.medication_id,
+            slot,
+            is_taken: false,
+          });
       }
       setDetail(next);
     } catch (e) {
@@ -653,6 +679,8 @@ export function TemporarySharePublic() {
       )}
 
       <AlertDialog
+        onClose={() => setAsking(null)}
+        closeDisabled={busy}
         open={Boolean(asking)}
         title={asking?.action === 'undo'
           ? `${asking?.slot} 약 체크를 취소할까요?`
@@ -661,7 +689,7 @@ export function TemporarySharePublic() {
           ? `약 ${askingItems.length}개(${askingNames})의 먹인 기록을 취소해요. 보호자 화면에도 바로 반영돼요.`
           : `약 ${askingItems.length}개(${askingNames})를 ${askingVerb.said} 기록해요. 보호자 화면에도 바로 보여요.`}
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           {asking?.action === 'undo' ? (
             <Button variant="danger" className="w-full" disabled={busy} onClick={() => applySlot(asking)}>
               체크 취소하기
@@ -674,7 +702,19 @@ export function TemporarySharePublic() {
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setAsking(null)}>
             {asking?.action === 'undo' ? '그대로 두기' : askingVerb.notYet}
           </Button>
-        </div>
+        </DialogActions>
+      </AlertDialog>
+
+      <AlertDialog
+        onClose={() => answerOverlap(false)}
+        open={Boolean(overlapAsk)}
+        title="같은 성분을 먹인 기록이 있어요"
+        description={`최근 24시간에 ${overlapAsk?.name ?? '이 약'}에 든 것과 같은 해열 성분을 먹인 기록이 있어요. 보호자에게 확인해 주세요.`}
+      >
+        <DialogActions>
+          <Button className="w-full" onClick={() => answerOverlap(true)}>그래도 체크하기</Button>
+          <Button variant="secondary" className="w-full" onClick={() => answerOverlap(false)}>이 약은 체크하지 않기</Button>
+        </DialogActions>
       </AlertDialog>
     </main>
   );
@@ -789,14 +829,16 @@ export function TemporaryShareManage({ items, childId, onPickChild, onCreate }) 
       </Modal>
 
       <AlertDialog
+        onClose={() => setRevoking(null)}
+        closeDisabled={busy}
         open={Boolean(revoking)}
         title={`'${revoking?.label ?? ''}' 연결을 해제할까요?`}
         description="해제하면 보낸 공유 링크로 더 이상 복약 정보를 보거나 기록할 수 없어요. 다시 맡기려면 새 링크를 만들어 주세요."
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button variant="danger" className="w-full" disabled={busy} onClick={() => revoke(revoking)}>연결 해제하기</Button>
           <Button variant="secondary" className="w-full" disabled={busy} onClick={() => setRevoking(null)}>그대로 두기</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </>
   );

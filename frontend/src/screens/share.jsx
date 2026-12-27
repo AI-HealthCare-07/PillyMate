@@ -15,6 +15,7 @@ import {
   MAX_CAREGIVERS, acceptInvite, clearPendingInvite, createInvite, fetchCaregivers, fetchPendingInvites,
   previewInvite, readInviteToken, reissueInvite, removeCaregiver, renewInvitePin, revokeInvite, setCaregiverChildren,
 } from '../api/childShares.js';
+import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 /** 맨 위 안내 카드 — 공유 방법 두 가지 */
 const SHARE_KINDS = [
@@ -394,7 +395,7 @@ function CaregiverRow({ person, myChildren, busy, error, run, reload, setMessage
             {picked.length === 0 && <p className="text-13 text-muted">모두 빼려면 연결 해제를 눌러 주세요.</p>}
           </div>
           {tried && error && <p role="alert" className="text-14 text-danger">{error}</p>}
-          <div className="flex flex-col gap-2">
+          <DialogActions>
             <Button className="w-full" onClick={save} disabled={busy || !changed || picked.length === 0}>저장</Button>
             <Button
               variant="secondary"
@@ -407,18 +408,20 @@ function CaregiverRow({ person, myChildren, busy, error, run, reload, setMessage
             >
               연결 해제
             </Button>
-          </div>
+          </DialogActions>
         </div>
       </Modal>
       <AlertDialog
+        onClose={() => setConfirmRemove(false)}
+        closeDisabled={busy}
         open={confirmRemove}
         title={`${person.name} 님과 연결을 해제할까요?`}
         description={`해제하면 ${person.name} 님은 ${namesOf(person.children) || '아이'}의 복약 일정과 기록을 더 이상 볼 수 없어요. 다시 함께하려면 새로 초대해야 해요.`}
       >
-        <div className="flex flex-col gap-2">
+        <DialogActions>
           <Button variant="danger" className="w-full" onClick={remove} disabled={busy}>연결 해제하기</Button>
           <Button variant="secondary" className="w-full" onClick={() => setConfirmRemove(false)} disabled={busy}>그대로 두기</Button>
-        </div>
+        </DialogActions>
       </AlertDialog>
     </>
   );

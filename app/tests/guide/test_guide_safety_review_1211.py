@@ -359,7 +359,7 @@ def test_disease_reason_is_fitted_to_80_chars(monkeypatch):
         ("중증신장애 환자에게는 먹이지 않아요.", "심한 신장 기능 이상 환자에게는 먹이지 않아요."),
         # 뜻이 같고 용어를 남길 필요가 없으면 쉬운 말로 바로 바꾼다. 뒤 조사는 쉬운 말에 맞춘다
         # (S11 후속 3차: 예전 '구갈(입마름)'·'입마름(구갈)' → 괄호 없이)
-        ("구갈", "입이 마르는 증상"),
+        ("구갈", "목마름"),
         ("신장애가 있으면 먹이지 않아요.", "신장 기능 이상이 있으면 먹이지 않아요."),
         ("다른 약과 병용하지 않아요.", "다른 약과 함께 사용하지 않아요."),
         ("병용금기 약이 있어요.", "함께 사용 금기 약이 있어요."),
@@ -384,7 +384,7 @@ def test_plain_term_gloss_keeps_original_term_and_quotes(text, want):
 def test_plain_term_gloss_respects_side_effect_length():
     from app.services.guide.final_guards import gloss
 
-    assert gloss("가" * 36 + "구갈", 40) == "가" * 36 + "입마름"  # 40자를 넘으면 더 짧은 쉬운 말
+    assert gloss("가" * 36 + "구갈", 40) == "가" * 36 + "목마름"  # 40자를 넘으면 더 짧은 쉬운 말
     s = "가" * 38 + "구갈"
     assert gloss(s, 40) == s  # 그래도 넘치면 그대로
 

@@ -46,7 +46,7 @@
     "dental_care",
     "dental_trauma"
   ],
-  "review_status": "병 문서 기준으로 다시 맞춤 (2026-12-12). 근거는 「발치」(유치 발치 절 있음) 먼저, 「발치」에 없는 것만 「사랑니」. needs_review true = 「사랑니」(만 18세 전후 사랑니 발치) 원문이라 아이 발치에 맞는지 임상 판단 필요, 또는 칸 배치를 우리가 정함. 검수 시트: docs/references/치과 템플릿 원문 대조_2026-12-12.md",
+  "review_status": "병 문서 기준으로 다시 맞춤 (2026-12-12). 근거는 「발치」(유치 발치 절 있음) 먼저, 「발치」에 없는 것만 「사랑니」. needs_review true = 「사랑니」(만 18세 전후 사랑니 발치) 원문이라 아이 발치에 맞는지 임상 판단 필요, 또는 칸 배치를 우리가 정함. 검수 시트: docs/drug-data/references/2026-12-12_치과_템플릿_원문_대조_JR1121-oss.md",
   "usage_rule": "LLM은 items 중에서 고르고 personal_note만 붙인다. 문장을 새로 만들지 않는다.",
   "sections": [
     {

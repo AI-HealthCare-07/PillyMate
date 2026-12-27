@@ -1,0 +1,12 @@
+{
+  "name": "pillymate-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:repeat": "playwright test --repeat-each=5"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

@@ -286,13 +286,15 @@ async def list_consents(child: Child) -> ChildConsentsResponse:
 async def withdraw_health_consent(child: Child) -> ChildConsentState:
     """건강정보 동의 철회 (제37조). child는 주보호자 확인을 마친 내 아이.
 
-    철회하면 건강정보를 지체 없이 파기한다(제37조 제3항): 처방(약·가이드·복약 알림·복약 기록은 CASCADE),
+    철회하면 건강정보를 지체 없이 파기한다(제37조 제3항): 처방(약·가이드·복약 알림·복약 기록·챗봇 대화는 CASCADE),
     투약의뢰서, 직접 남긴 건강기록, 집에서 먹이는 약, 처방전 원본 사진, 아이의 알레르기·특이사항. 이름·생년월일 등 아이 기본 정보와 부보호자 연결은 남긴다.
     아이 본인 동의(CHILD)도 같이 철회하고, 아직 쓰지 않은 아이 동의 링크는 만료시킨다
     (철회 전에 만든 링크로 아이가 동의해 처리가 다시 시작되지 않게).
     """
     current = now()
     async with in_transaction():
+        # 복약 기록과 같은 순서로 아이부터 잠가 약을 지울 때 교착을 피한다.
+        await Child.filter(id=child.id).select_for_update().get()
         updated = await ChildConsent.filter(
             child_id=child.id, item=ConsentItem.HEALTH, withdrawn_at__isnull=True
         ).update(withdrawn_at=current)
@@ -414,9 +416,9 @@ def _guardian_mail_text(guardian: Guardian, child: Child, code: str) -> str:
     return (
         f"{guardian.name}님, PillyMate에서 '{child.name}' 아이를 등록하며 아래 내용에 동의하셨어요.\n\n"
         "- 법정대리인 확인: 등록한 아이의 부모 또는 법정대리인이에요.\n"
-        "- 아이 개인정보 수집·이용: 이름 또는 별명, 생년월일, 체중, 성별(선택)\n"
+        "- 아이 개인정보 수집·이용: 이름 또는 별명, 생년월일, 체중, 성별\n"
         "- 아이 건강정보(민감정보) 처리: 알레르기, 특이사항, 처방전 사진과 처방 내용, 복약 기록, "
-        "직접 남긴 건강기록, 집에서 쓰는 약\n"
+        f"직접 남긴 건강기록, 집에서 쓰는 약, 챗봇 대화({config.CHAT_HISTORY_DAYS}일 보관)\n"
         "- 국외 이전: 정보는 호주 시드니의 AWS 서버에 저장하고, 복약 가이드와 챗봇 답변은 미국 Anthropic이 만들어요.\n\n"
         "직접 동의하신 것이 맞으면 아래 인증번호를 PillyMate 앱에 입력해 주세요. 확인 전에는 처방을 올릴 수 없어요.\n\n"
         f"인증번호: {code}\n"
@@ -433,7 +435,10 @@ async def _ensure_confirm_required(child: Child) -> None:
 
 
 async def send_guardian_code(child: Child) -> GuardianCodeSentResponse:
-    """주보호자 가입 이메일로 6자리 인증번호를 보낸다. 새로 보내면 예전 번호는 바로 무효가 된다. 1분에 한 번."""
+    """주보호자 가입 이메일로 6자리 인증번호를 보낸다. 1분에 한 번.
+
+    예전 번호는 새 메일이 나간 뒤에 무효로 한다. 메일이 실패하면 방금 만든 줄을 지워서, 예전 번호를 계속 쓰고 바로 다시 받을 수 있다.
+    """
     await _ensure_confirm_required(child)
     current = now()
     latest = await GuardianConfirmCode.filter(child_id=child.id).order_by("-id").first()
@@ -442,28 +447,29 @@ async def send_guardian_code(child: Child) -> GuardianCodeSentResponse:
     guardian = await Guardian.get(id=child.guardian_id)  # type: ignore[attr-defined]
     code = new_code()
     salt = new_salt()
-    async with in_transaction():
-        await GuardianConfirmCode.filter(child_id=child.id, used_at__isnull=True, expires_at__gt=current).update(
-            expires_at=current
-        )
-        row = await GuardianConfirmCode.create(
-            child_id=child.id,
-            salt=salt,
-            code_hash=code_hash(salt, code),
-            expires_at=current + timedelta(minutes=config.GUARDIAN_CODE_EXPIRE_MINUTES),
-        )
+    row = await GuardianConfirmCode.create(
+        child_id=child.id,
+        salt=salt,
+        code_hash=code_hash(salt, code),
+        expires_at=current + timedelta(minutes=config.GUARDIAN_CODE_EXPIRE_MINUTES),
+    )
     subject = GUARDIAN_MAIL_SUBJECT.format(code=code, child=child.name)
     try:
         await send_mail(guardian.email, subject, _guardian_mail_text(guardian, child, code))
     except MailNotConfiguredError:
         if config.ENV != Env.LOCAL:
             logger.error("SMTP 설정이 없어 법정대리인 인증번호를 보내지 못했어요 child_id=%s", child.id)
+            await row.delete()
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MAIL_FAILED_MESSAGE) from None
         # 로컬 개발: 메일 대신 번호를 로그에 남겨 입력해 볼 수 있게 한다
         logger.warning("SMTP 설정이 없어 메일 대신 로그로 남겨요 (로컬 전용) child_id=%s 인증번호=%s", child.id, code)
     except Exception as error:  # noqa: BLE001 — SMTP 오류는 종류가 많다. 다시 받기로 회복한다
         logger.warning("법정대리인 인증번호 메일 발송 실패 child_id=%s: %s", child.id, type(error).__name__)
+        await row.delete()
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MAIL_FAILED_MESSAGE) from None
+    await GuardianConfirmCode.filter(
+        child_id=child.id, used_at__isnull=True, id__lt=row.id, expires_at__gt=current
+    ).update(expires_at=current)
     return GuardianCodeSentResponse(sent_to=mask_email(guardian.email), expires_at=row.expires_at)
 
 

@@ -11,6 +11,7 @@ ocr 패키지는 app 코드를 import하지 않으므로, 허가정보에서 필
 - official_form: 심평원 주성분코드의 투여경로·제형 ('내복 LQ'). app/data/pediatric_drug_ranking_2025.csv(소아 다빈도 성분)에
   품목기준코드가 있는 품목만 채운다. 이름만으로 제형을 정하지 못하는 '~액' 약을 먹는 물약인지 확인하는 데 쓴다
   (ocr_result_formatter.official_dosage_form). 한 품목이 두 제형에 걸려 있으면 비운다.
+같은 명령으로 질에 넣는 약과 이름이 비슷한 먹는 약 목록(ocr/data/vaginal_medicine_names.csv)도 만든다.
 허가가 취소된 품목(CANCEL_DATE가 있는 것)은 뺀다.
 """
 
@@ -25,6 +26,7 @@ from ocr.drug_name_spelling_correction import (
     parse_strength,
     split_brand_and_rest,
 )
+from ocr.vaginal_medicine_names import VAGINAL_LIST_PATH, looks_vaginal, vaginal_mark
 
 APP_DATA = Path(__file__).resolve().parents[2] / "app" / "data"
 DEFAULT_PERMIT_CSV = APP_DATA / "drug_permit.csv"
@@ -75,6 +77,24 @@ def build_dictionary(permit_csv, output, ranking_csv=DEFAULT_RANKING_CSV):
     return len(rows)
 
 
+def build_vaginal_list(permit_csv, output=VAGINAL_LIST_PATH):
+    """허가정보 → '질정'이 든 약 목록. mark: Y 질에 넣는 약, N 먹는 약, 빈칸 ATC 코드가 없어 모름."""
+    rows = []
+    with Path(permit_csv).open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            found = dictionary_row_from_permit_row(row)
+            if not found:
+                continue
+            mark = vaginal_mark(found["name"], row.get("ATC_CODE"))
+            if mark or looks_vaginal(found["name"]):
+                rows.append({"name": found["name"], "edi_codes": found["edi_codes"], "mark": mark})
+    with output.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=("name", "edi_codes", "mark"), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    return len(rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--permit-csv", type=Path, default=DEFAULT_PERMIT_CSV)
@@ -83,6 +103,7 @@ def main():
     args = parser.parse_args()
     count = build_dictionary(args.permit_csv, args.output, args.ranking_csv)
     print(f"{count}개 품목 → {args.output}")
+    print(f"{build_vaginal_list(args.permit_csv)}개 품목 → {VAGINAL_LIST_PATH}")
 
 
 if __name__ == "__main__":

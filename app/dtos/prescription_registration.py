@@ -19,9 +19,9 @@ class OcrConfidenceJudgement(BaseModel):
 class MedicationEfficacy(BaseModel):
     """약효 분류 (홈 '오늘 먹을 약' 배지). 찾는 순서는 services/prescription_query.efficacies_of.
 
-    source: pharmacy_bag(약봉투에 약국이 인쇄한 분류)
-            | insurance_code(내부 허가정보 CSV에서 보험코드로) | name_lookup(내부 허가정보 CSV에서 약 이름으로)
+    source: insurance_code(내부 허가정보 CSV에서 보험코드로) | name_lookup(내부 허가정보 CSV에서 약 이름으로)
             | mfds_atc(CSV에 없어 식약처 API의 ATC 코드로) | mfds_ingredient(식약처 API, ATC가 없어 주성분으로)
+            | pharmacy_bag(앞에서 모두 못 찾아 약봉투에 약국이 인쇄한 분류로)
     atc_code는 mfds_atc일 때만 있고 나머지는 null.
     """
 
@@ -64,6 +64,12 @@ class RegisteredMedication(BaseModel):
     # 항목별 신뢰도가 0.8 미만인(또는 값은 읽었는데 신뢰도가 없는) 칸 이름: name·dose_per_time·unit·daily_count·
     # max_daily_count·total_days·usage. OCR이 항목별 신뢰도를 남기지 않은 예전 데이터는 null(화면은 low_confidence로 경고).
     low_fields: list[str] | None = None
+    # 확인할 칸 중 종이에 적힌 숫자가 서로 맞지 않는 칸
+    mismatch_low_fields: list[str] = []
+    # 필요할 때만 쓰는 약인지 보호자가 골라야 하는지
+    as_needed_check: bool = False
+    # 확인할 칸 중 위 질문 때문에만 신뢰도를 낮춘 칸
+    as_needed_low_fields: list[str] = []
     # 단위를 처방전·약봉투에서 읽지 않고 이름·제형으로 짐작했으면 true. 모르면 null
     unit_inferred: bool | None = None
     # 처방전에 약봉투를 더했을 때(POST /prescriptions/{id}/pill-bag) 이 약을 약봉투와 맞춰 봤는지,

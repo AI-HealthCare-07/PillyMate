@@ -20,6 +20,7 @@ from app.scripts.seed_prescription import confirm_body_example, create_demo_pres
 from app.services.guide import service as guide_service
 from app.services.prescriptions import guide_inputs
 from app.tests.auth_apis.helpers import verified_signup_payload
+from app.tests.prescription_registration_apis.test_pill_bag_attach import _attach
 
 PASSWORD = "pilly1234!"
 
@@ -48,6 +49,77 @@ class PrescriptionApiBase(TestCase):
 
 
 class TestConfirmApi(PrescriptionApiBase):
+    async def prepare_as_needed_question(self, client, count=1):
+        headers, p, meds = await self.prepare(client)
+        for med in meds[:count]:
+            med.ocr_value_snapshot = {**med.ocr_value_snapshot, "as_needed_check": True}
+            await med.save(update_fields=["ocr_value_snapshot"])
+        return headers, p, meds
+
+    async def test_unanswered_as_needed_saves_nothing(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare_as_needed_question(client, count=2)
+            body = confirm_body_example(meds)
+            body["medications"][0]["name"] = "  가정  "
+            body["medications"][1].update(name="나정", as_needed_checked=False)
+            body["medications"].pop()
+            res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
+
+        assert res.status_code == 422
+        assert res.json()["detail"] == "필요할 때만 쓰는 약인지 확인해 주세요: 가정, 나정"
+        stored = await Prescription.get(id=p.id)
+        assert stored.status == PrescriptionStatus.OCR_DONE
+        assert stored.diagnosis_user_input == p.diagnosis_user_input
+        assert await Medication.filter(prescription_id=p.id).order_by("id").values_list("name", flat=True) == [
+            m.name for m in meds
+        ]
+
+    async def test_regular_answer_and_reconfirm_without_answer(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare_as_needed_question(client)
+            body = confirm_body_example(meds)
+            url = f"/api/v1/prescriptions/{p.id}/confirm"
+            body["medications"][0]["as_needed_checked"] = True
+            res = await client.put(url, json=body, headers=headers)
+            assert res.status_code == 200, res.text
+            stored = await Medication.get(id=meds[0].id)
+            assert not stored.as_needed and not stored.is_user_edited
+            assert stored.ocr_value_snapshot == meds[0].ocr_value_snapshot
+            del body["medications"][0]["as_needed_checked"]
+            again = await client.put(url, json=body, headers=headers)
+            assert again.status_code == 200, again.text
+
+    async def test_as_needed_true_is_an_answer(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare_as_needed_question(client)
+            body = confirm_body_example(meds)
+            body["medications"][0].update(as_needed=True, daily_count=None)
+            res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
+        assert res.status_code == 200, res.text
+        assert (await Medication.get(id=meds[0].id)).as_needed is True
+
+    async def test_new_medication_needs_no_as_needed_answer(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare_as_needed_question(client)
+            body = confirm_body_example(meds)
+            body["medications"][0]["medication_id"] = None
+            res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
+        assert res.status_code == 200, res.text
+        assert not await Medication.exists(id=meds[0].id)
+        assert await Medication.exists(prescription_id=p.id, name=meds[0].name, is_user_edited=True)
+
+    async def test_pill_bag_adds_required_as_needed_question(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, p, meds = await self.prepare(client)
+            body = confirm_body_example(meds)
+            bag_med = {**meds[0].ocr_value_snapshot, "confidence": 0.95, "as_needed_check": True}
+            attached = await _attach(headers, p.id, {"medications": [bag_med]})
+            assert attached.status_code == 200, attached.text
+            assert attached.json()["prescription"]["medications"][0]["as_needed_check"] is True
+            res = await client.put(f"/api/v1/prescriptions/{p.id}/confirm", json=body, headers=headers)
+        assert res.status_code == 422
+        assert res.json()["detail"] == f"필요할 때만 쓰는 약인지 확인해 주세요: {meds[0].name}"
+
     async def test_confirm_success_and_user_edited_flag(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers, p, meds = await self.prepare(client)
@@ -183,7 +255,7 @@ class TestConfirmApi(PrescriptionApiBase):
         assert (res_empty.status_code, res_empty.json()["detail"]) == (422, "약을 1개 이상 입력해 주세요.")
         assert (res_prn.status_code, res_prn.json()["detail"]) == (
             422,
-            "필요할 때 먹는 약은 하루 복용 횟수를 비워 주세요.",
+            "필요할 때 쓰는 약은 하루 복용 횟수를 비워 주세요.",
         )
         assert (res_other.status_code, res_other.json()["detail"]) == (422, "이 처방에 없는 약이 포함돼 있어요.")
 

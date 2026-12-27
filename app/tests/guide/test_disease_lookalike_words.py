@@ -79,3 +79,98 @@ def test_one_lookalike_list_for_all_matchers():
 )
 def test_lookalike_words_do_not_cross_spaces(name, groups):
     assert disease_groups_of(name) == groups
+
+
+def _found(name: str) -> tuple[list, list, list]:
+    docs = [d.sn for d in kdca_home_care.docs_by_name(name, 3, False, PF)]
+    return disease_groups_of(name), diseases_of({"diagnosis_user_input": name}, 42), docs
+
+
+FEVER = 6951
+BURN = 6584
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *(
+            "구순열",
+            "요도하열",
+            "항문열창",
+            "파라인플루엔자",
+            "인플루엔자균 수막염",
+        ),
+        *("탈수초성 질환", "젖산탈수소효소 수치 상승", "메트헤모글로빈혈증", "과빌리루빈혈증", "비염증성 근육병증"),
+        *("포도알균성 화상피부증후군", "21삼염색체증, 감수분열비분리"),
+        *("화상 피부 증후군", "화상 피부증후군", "화상피부 증후군"),  # #287 리뷰: 띄어 써도 화상 안내가 붙지 않는다
+    ],
+)
+def test_more_lookalike_names_turn_on_nothing(name):
+    assert _found(name) == ([], [], [])
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [  # 다른 병 낱말만 지우고 같은 문장의 진짜 병·증상은 그대로 찾는다
+        ("구순열 수술 후 열이 나요", ([], [], [FEVER])),
+        ("열이 나요, 구순열", ([], [], [FEVER])),
+        ("파라인플루엔자 진단 후 열이 나요", ([], [], [FEVER])),
+        ("인플루엔자균에 의한 폐렴", ([], ["pneumonia"], [5474])),
+        ("탈수초성 뇌염과 탈수", ([], [], [6551])),
+        ("손 화상", ([], [], [BURN])),
+        ("화상 피부 치료", ([], [], [BURN])),
+        ("화상 피부 증후군, 손 화상", ([], [], [BURN])),
+    ],
+)
+def test_real_disease_next_to_lookalike_still_matches(name, expected):
+    assert _found(name) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [  # 목록을 넓게 잡았을 때 사라졌던 안내들. 붙여 쓴 말 안에 '열대'·'열충'·'열공'·'열창'·'배열'·'분열'·'삼일열'이 생긴다
+        *[
+            (name, ([], [], [FEVER]))
+            for name in (
+                *(
+                    "발열대처",
+                    "발열충혈",
+                    "발열공포",
+                    "발열창백해요",
+                    "배열이나요",
+                    "코피열나요",
+                    "대장균열이나요",
+                    "일부분열감",
+                ),
+                *("삼일열이나요", "사일열이나요", "해열제 처방", "발열대상포진", "삼일열원충말라리아"),
+            )
+        ],
+        ("코감기약 받아왔어요", (["cold_bronchitis"], [], [5423])),
+        ("구토물이 초록색이에요", (["enteritis"], ["enteritis"], [])),
+        ("항구토제 처방", (["enteritis"], ["enteritis"], [])),
+        ("빈혈증상", ([], [], [1104])),
+        ("탈수초기증상", ([], [], [6551])),
+        ("눈병증상", (["conjunctivitis"], ["conjunctivitis"], [])),
+        ("폐렴 마이코플라스마", ([], ["pneumonia"], [5474])),
+    ],
+)
+def test_lookalike_words_do_not_drop_normal_expressions(name, expected):
+    assert _found(name) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "warning"),
+    [  # 다른 병이어도 위험 신호를 빼도 된다는 공식 근거가 없는 이름은 목록에 넣지 않는다
+        *[(name, "enteritis") for name in ("십이지장염", "궤양성 (만성) 직장염", "방사선직장염")],
+        *[(name, "pneumonia") for name in ("폐렴알균성 관절염", "폐렴연쇄알균에 의한 패혈증", "폐렴형페스트")],
+        *[(name, "conjunctivitis") for name in ("대상포진눈병", "톡소포자충눈병증")],
+    ],
+)
+def test_lookalike_words_keep_warning_signs(name, warning):
+    assert diseases_of({"diagnosis_user_input": name}, 42) == [warning]
+
+
+@pytest.mark.parametrize("name", ["열대성 스프루", "선천성 열공탈장", "열두조충증"])
+def test_lookalike_words_keep_dehydration_sentence(name):
+    """발열 안내의 탈수 진료 문장을 빼도 된다는 공식 근거가 없는 이름은 지금 안내를 그대로 둔다."""
+    assert _found(name) == ([], [], [FEVER])

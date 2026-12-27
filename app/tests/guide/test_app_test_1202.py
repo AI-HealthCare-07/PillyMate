@@ -100,8 +100,11 @@ def test_allergy_caution_is_limited_to_max_cautions():
 
 
 def test_conditions_from_diagnosis_words_and_codes():
-    assert generator.conditions_of({"diagnosis_user_input": "만성 부비동염"}) == {"sinusitis"}
-    assert generator.conditions_of({"diagnosis_user_input": "축농증", "diagnosis_extracted": "J329"}) == {"sinusitis"}
+    assert generator.conditions_of({"diagnosis_user_input": "만성 부비동염"}) == {"sinusitis", "sinusitis_chronic"}
+    assert generator.conditions_of({"diagnosis_user_input": "축농증", "diagnosis_extracted": "J329"}) == {
+        "sinusitis",
+        "sinusitis_chronic",
+    }
     assert generator.conditions_of({"diagnosis_user_input": "중이염"}) == {"otitis"}
     assert generator.conditions_of({"diagnosis_user_input": "코감기", "diagnosis_extracted": "H669, J019"}) == {
         "otitis",

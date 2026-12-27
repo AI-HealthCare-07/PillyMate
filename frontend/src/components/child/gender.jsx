@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { Check } from 'lucide-react';
 
 /**
- * 자녀 성별 — 서버 값(GET·POST·PATCH /children의 gender)은 'MALE' | 'FEMALE' | null(미선택)이에요.
+ * 자녀 성별 — 서버 값(GET·POST·PATCH /children의 gender)은 'MALE' | 'FEMALE'이에요. 필수가 되기 전(12/24)에 고르지 않은 아이만 null이에요.
  * 성별에 따른 프로필 색·기호는 여기 한 곳에서만 정해요. 성별이 없으면(null) 기존 중립 프로필을 그대로 써요.
  * 색만으로 구분하지 않도록 항상 ♂·♀ 기호(SVG)를 함께 보여 주고, 기호에는 '남아'·'여아' 이름을 붙여요.
  */
@@ -52,12 +52,12 @@ export function GenderMark({ gender, size = 14, className = '' }) {
 
 /**
  * 아이 추가·편집 폼의 성별 선택 — 남아·여아 두 칸 중 하나만 골라요(라디오 그룹).
- * 선택 항목이라 처음엔 아무것도 고르지 않은 상태이고, 고른 칸을 다시 누르면 선택을 해제해요(null).
+ * 필수 항목이에요. 처음엔 아무것도 고르지 않은 상태이고, 한 번 고르면 바꿀 수만 있어요. 고르지 않고 저장하면 error를 보여 줘요.
  * 칸 모양(높이 52, 모서리 10, 가로 여백 16, 바탕·테두리)은 입력칸(Field)과 같아요.
  */
-export function GenderSelect({ value, onChange, className = '' }) {
+export function GenderSelect({ value, onChange, error, className = '' }) {
   const labelId = useId();
-  const pick = (key) => onChange(value === key ? null : key);
+  const errorId = useId();
   const move = (e) => {
     // 라디오 그룹 키보드: 방향키로 옆 칸을 골라요.
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
@@ -68,10 +68,8 @@ export function GenderSelect({ value, onChange, className = '' }) {
   };
   return (
     <div className={`flex flex-col gap-2 ${className}`}>
-      <span id={labelId} className="text-14 font-semibold text-ink">
-        성별 <span className="font-medium text-muted">(선택)</span>
-      </span>
-      <div role="radiogroup" aria-labelledby={labelId} className="grid grid-cols-2 gap-3">
+      <span id={labelId} className="text-14 font-semibold text-ink">성별</span>
+      <div role="radiogroup" aria-labelledby={labelId} aria-required="true" aria-invalid={!!error} aria-describedby={error ? errorId : undefined} className="grid grid-cols-2 gap-3">
         {Object.entries(GENDERS).map(([key, g], i) => {
           const on = value === key;
           return (
@@ -84,9 +82,9 @@ export function GenderSelect({ value, onChange, className = '' }) {
               data-gender={key}
               // 아무것도 고르지 않았으면 첫 칸, 골랐으면 고른 칸으로 Tab이 들어와요.
               tabIndex={on || (!value && i === 0) ? 0 : -1}
-              onClick={() => pick(key)}
+              onClick={() => onChange(key)}
               onKeyDown={move}
-              className={`flex h-13 items-center gap-2.5 rounded-md border px-4 text-left text-16 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft ${on ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-edge/50 bg-surface font-medium text-ink hover:border-edge/70 hover:bg-paper'}`}
+              className={`flex h-13 items-center gap-2.5 rounded-md border px-4 text-left text-16 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft ${on ? 'border-brand bg-brand-soft font-semibold text-brand' : `${error ? 'border-danger' : 'border-edge/50'} bg-surface font-medium text-ink hover:border-edge/70 hover:bg-paper`}`}
             >
               <span className={`flex size-8 shrink-0 items-center justify-center rounded-full ${g.soft} ${g.ink}`} aria-hidden>
                 <g.Icon size={17} />
@@ -102,6 +100,7 @@ export function GenderSelect({ value, onChange, className = '' }) {
           );
         })}
       </div>
+      {error && <p id={errorId} className="text-13 text-danger">{error}</p>}
     </div>
   );
 }

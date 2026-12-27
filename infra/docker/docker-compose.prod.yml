@@ -38,6 +38,8 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --port=${DB_PORT}
+      # 변경 기록(binlog)을 끈다. 기본값이면 탈퇴·삭제한 정보가 서버 디스크에 30일 이상 남는다. 복제와 시점 복구에 쓰지 않는다
+      - --skip-log-bin
     healthcheck:
       test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
       interval: 10s

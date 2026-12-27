@@ -25,6 +25,16 @@
   height: 100dvh;
 }
 
+/* 문서가 스크롤되는 화면(AppShell scroll="document"). */
+.app-document {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+/* 모바일에서 scrollIntoView나 포커스 이동이 아래 탭 바 뒤에 멈추지 않게 해요. */
+@media (max-width: 1023px) {
+  html:has(.app-document) { scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   button:active, [role='button']:active { scale: none !important; }

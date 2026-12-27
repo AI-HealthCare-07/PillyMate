@@ -1,0 +1,15 @@
+# 운영 서버의 /etc/systemd/system/에 둔다. 설치: docs/guides/2026-12-24_DB_백업과_장애_복구_JR1121-oss.md
+[Unit]
+Description=PillyMate DB daily backup
+Wants=network-online.target
+After=network-online.target docker.service
+StartLimitIntervalSec=3h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/home/ubuntu/project/db_backup.sh daily
+# 재부팅 직후 mysql이 아직 안 떴거나 업로드가 실패하면 10분 뒤 다시 한다 (모두 3번까지)
+Restart=on-failure
+RestartSec=10min

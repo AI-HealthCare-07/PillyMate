@@ -32,6 +32,7 @@ def child_payload(**overrides: object) -> dict[str, object]:
         "name": "민준",
         "birth_date": "2021-03-02",
         "consent_agreed": True,
+        "gender": "MALE",
         "weight_kg": 18.5,
         "allergies": "계란",
         "notes": "열성 경련 이력 있음",

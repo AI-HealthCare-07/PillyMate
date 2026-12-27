@@ -8,19 +8,21 @@ from app.tests.child_apis.test_child_api import child_payload, login, send
 
 
 class TestChildGenderAPI(TestCase):
-    async def test_register_with_and_without_gender(self) -> None:
+    async def test_gender_is_required_to_register(self) -> None:
         headers = await login("gender@example.com")
 
         boy = await post("/children", json=child_payload(gender="MALE"), headers=headers)
-        unset = await post("/children", json=child_payload(name="서아"), headers=headers)
+        payload = child_payload(name="서아")
+        del payload["gender"]
+        missing = await post("/children", json=payload, headers=headers)
+        null = await post("/children", json=payload | {"gender": None}, headers=headers)
 
-        assert boy.status_code == unset.status_code == status.HTTP_201_CREATED
-        assert boy.json()["gender"] == "MALE"
-        # 성별은 선택 항목 — 보내지 않으면 미선택(null). 보호자 성별(FEMALE)을 기본값으로 쓰지 않는다.
-        assert unset.json()["gender"] is None
-        assert (await Child.get(id=unset.json()["child_id"])).gender is None
+        assert (boy.status_code, boy.json()["gender"]) == (status.HTTP_201_CREATED, "MALE")
+        assert missing.status_code == status.HTTP_400_BAD_REQUEST
+        assert "gender" in missing.json()["detail"]
+        assert null.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         listed = (await get("/children", headers=headers)).json()
-        assert [(c["name"], c["gender"]) for c in listed] == [("민준", "MALE"), ("서아", None)]
+        assert [(c["name"], c["gender"]) for c in listed] == [("민준", "MALE")]
 
     async def test_invalid_gender_is_422(self) -> None:
         headers = await login("badgender@example.com")
@@ -32,7 +34,7 @@ class TestChildGenderAPI(TestCase):
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert not await Child.filter(gender="OTHER").exists()
 
-    async def test_patch_keeps_changes_and_clears_gender(self) -> None:
+    async def test_patch_keeps_and_changes_but_cannot_clear_gender(self) -> None:
         headers = await login("patchgender@example.com")
         child_id = (await post("/children", json=child_payload(gender="FEMALE"), headers=headers)).json()["child_id"]
         path = f"/children/{child_id}"
@@ -44,11 +46,11 @@ class TestChildGenderAPI(TestCase):
         changed = await send("PATCH", path, json={"gender": "MALE"}, headers=headers)
         assert changed.json()["gender"] == "MALE"
         assert (await get("/children", headers=headers)).json()[0]["gender"] == "MALE"
-        # null이면 미선택으로
+        # 비울 수 없다
         cleared = await send("PATCH", path, json={"gender": None}, headers=headers)
-        assert cleared.status_code == status.HTTP_200_OK
-        assert cleared.json()["gender"] is None
-        assert (await Child.get(id=child_id)).gender is None
+        assert cleared.status_code == status.HTTP_400_BAD_REQUEST
+        assert cleared.json() == {"detail": "필수 항목을 입력해 주세요: gender"}
+        assert (await Child.get(id=child_id)).gender == "MALE"
 
     async def test_children_and_guardian_genders_are_independent(self) -> None:
         headers = await login("family@example.com")
@@ -59,7 +61,7 @@ class TestChildGenderAPI(TestCase):
 
         assert (await Child.get(id=second["child_id"])).gender == "FEMALE"
         assert (await Child.get(id=first["child_id"])).gender == "FEMALE"
-        await send("PATCH", f"/children/{second['child_id']}", json={"gender": None}, headers=headers)
+        await send("PATCH", f"/children/{second['child_id']}", json={"gender": "MALE"}, headers=headers)
         assert (await Child.get(id=first["child_id"])).gender == "FEMALE"
         # 보호자 성별은 자녀 변경과 무관하게 가입 값 그대로
         assert (await Guardian.get(email="family@example.com")).gender == "FEMALE"
@@ -68,9 +70,11 @@ class TestChildGenderAPI(TestCase):
     async def test_existing_child_without_gender_still_works(self) -> None:
         headers = await login("legacy@example.com")
         child_id = (await post("/children", json=child_payload(), headers=headers)).json()["child_id"]
-        # 컬럼 추가 전에 등록된 아이처럼 NULL
+        # 성별이 필수가 되기 전에 고르지 않고 등록한 아이처럼 NULL
         await Child.filter(id=child_id).update(gender=None)
 
         assert (await get("/children", headers=headers)).json()[0]["gender"] is None
         edited = await send("PATCH", f"/children/{child_id}", json={"weight_kg": 20}, headers=headers)
         assert (edited.status_code, edited.json()["gender"], edited.json()["weight_kg"]) == (200, None, 20.0)
+        picked = await send("PATCH", f"/children/{child_id}", json={"gender": "FEMALE"}, headers=headers)
+        assert (picked.status_code, picked.json()["gender"]) == (200, "FEMALE")

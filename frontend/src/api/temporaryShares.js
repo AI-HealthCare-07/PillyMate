@@ -7,10 +7,11 @@ const BASE = '/api/v1';
 const PUBLIC = '/shared/temporary-shares';
 
 export class TemporaryShareApiError extends Error {
-  constructor(message, status = 0) {
+  constructor(message, status = 0, detail = null) {
     super(message);
     this.name = 'TemporaryShareApiError';
     this.status = status;
+    this.detail = detail; // 같은 성분 경고(409)는 { message, code, confirm_overlap }
   }
 }
 
@@ -55,8 +56,9 @@ async function request(
   throw new TemporaryShareApiError(
     typeof data?.detail === 'string'
       ? data.detail
-      : '요청을 처리하지 못했어요.',
+      : data?.detail?.message || '요청을 처리하지 못했어요.',
     response.status,
+    data?.detail ?? null,
   );
 }
 

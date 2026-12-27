@@ -9,7 +9,7 @@ import { DateField } from '../components/ui/DateField.jsx';
 import { Logo } from '../components/ui/misc.jsx';
 import { parseBirth } from '../state/selectedChild.jsx';
 import { AppShell, Header } from '../components/ui/layout.jsx';
-import { LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
+import { BACKUP_RETENTION_NOTICE, LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
 import { requestSignupCode, verifySignupCode } from '../api/signupVerification.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -736,18 +736,21 @@ export function LoginScreen({ go }) {
                 <p>
                   수집 항목: 이메일, 비밀번호, 이름,
                   생년월일, 휴대폰 번호, 성별(선택),
-                  카카오 회원번호(카카오 로그인 이용 시)
+                  카카오 회원번호(카카오 로그인 이용 시),
+                  챗봇 대화(챗봇 이용 시)
                 </p>
                 <p>
                   이용 목적: 회원 식별, 연령 확인,
-                  계정 관리
+                  계정 관리, 챗봇 답변과 지난 대화 다시 보기
                 </p>
                 <p>
                   저장 위치: 호주 시드니의 AWS 서버
                 </p>
                 <p>
                   보유 기간: 회원 탈퇴 시까지
-                  (법령상 보존 의무가 있는 경우 제외)
+                  (법령상 보존 의무가 있는 경우 제외).
+                  챗봇 대화는 30일 뒤 자동으로 지워요.
+                  지운 정보도 {BACKUP_RETENTION_NOTICE}
                 </p>
                 <p>
                   동의를 거부할 수 있으나,

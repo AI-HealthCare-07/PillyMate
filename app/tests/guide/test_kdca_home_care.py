@@ -10,9 +10,11 @@ import pytest
 from app.services.guide import service
 from app.services.guide.kdca_doc_map import SYMPTOM_DOCS, KdcaDoc, docs_for, load_map
 from app.services.guide.kdca_home_care import (
+    NECK_SENTENCE_WORDS,
     PREFETCHED_PATH,
     doc_items,
     fallback_template,
+    is_neck_sprain,
     kdca_home_care_template,
     kdca_symptom_template,
     keep,
@@ -205,13 +207,14 @@ def test_other_disease_without_kdca_document_still_uses_common_point():
     assert [f["id"] for f in guide["focus_points"]] == ["common.focus.observe"]
 
 
-def _fallback_guide(diagnosis: str, code: str) -> dict:
+def _fallback_guide(diagnosis: str, code: str | None, symptoms: list[str] | None = None) -> dict:
     """LLM 답이 형식에 맞지 않아 fallback 가이드가 나가는 경우."""
     rx = {
         "prescription_id": 1,
         "prescription_date": "2026-12-03",
         "diagnosis_user_input": diagnosis,
         "diagnosis_extracted": code,
+        "symptoms": symptoms,
     }
     meds = [
         {"medication_id": 1, "name": "가글액", "dose_per_time": 5, "unit": "mL", "daily_count": 3,
@@ -287,7 +290,9 @@ def test_fallback_guide_of_every_linked_code_has_no_drug_or_procedure_sentence()
                 s for s in (template or {"sections": []})["sections"] if s["key"] in ("observe", "see_doctor")
             ], code
             for section in sections:
-                assert section["key"] != "home" or len(section["items"]) <= 4
+                # 목 염좌는 압박 없는 3문장에 경부(목) 염좌 2문장을 더해 5칸까지 (12-25)
+                limit = 5 if is_neck_sprain(None, [code]) else 4
+                assert section["key"] != "home" or len(section["items"]) <= limit
                 for item in section["items"]:
                     # 화면이 숨길 문장이 '집에서 돌보기' 4칸을 차지하지 않는다
                     assert section["key"] != "home" or curate(item["text"], item["id"]) == "show", (code, item["text"])
@@ -411,3 +416,49 @@ def test_drinking_and_smoking_sentences_are_dropped():
         assert unsuitable_for_child(s, 84), s
     for s in ("손을 깨끗이 씻는 기술을 익혀요.", "아이가 담배 연기를 맡지 않게 해 주세요."):
         assert not unsuitable_for_child(s, 84), s
+
+
+def _home_sources(template: dict | None) -> list[str]:
+    return [i["source"] for s in (template or {"sections": []})["sections"] if s["key"] == "home" for i in s["items"]]
+
+
+# 변비 문서(5722)는 '집에서 돌보기' 문장이 1개라 남는 칸은 발열 문서가 쓴다
+@pytest.mark.parametrize(
+    ("symptoms", "counts"), [(["열", "변비"], [3, 1]), (["열", "설사"], [2, 2]), (["열", "설사", "변비"], [2, 1, 1])]
+)
+def test_fallback_shares_slots_between_docs(symptoms, counts):
+    """기본 가이드의 '집에서 돌보기' 4칸을 발열 문서가 다 차지해, 함께 고른 증상의 문장이 빠졌다."""
+    picked = _home_sources(fallback_template(kdca_symptom_template(symptoms, 36)))
+
+    docs = [f"KDCA-{SYMPTOM_DOCS[s]}" for s in symptoms]
+    assert [picked.count(d) for d in docs] == counts
+    assert len(picked) == 4
+    # 한 문서의 문장은 앞 문장에 기대기도 해 섞지 않는다
+    assert picked == sorted(picked, key=picked.index)
+
+
+def test_fallback_single_doc_unchanged():
+    full = kdca_symptom_template(["열"], 36)
+    home = next(s for s in full["sections"] if s["key"] == "home")
+    picked = next(s for s in fallback_template(full)["sections"] if s["key"] == "home")
+
+    assert picked["items"] == home["items"][:4]
+
+
+@pytest.mark.parametrize("diagnosis", ["열, 목 염좌", "목 염좌, 열"])
+def test_fallback_keeps_neck_sentences_with_other_doc(diagnosis):
+    """문서가 둘이면 칸을 나눠 갖고, 목 염좌 전용 두 문장은 어느 문서가 앞이든 남는다."""
+    fallback = fallback_template(kdca_home_care_template({"diagnosis_user_input": diagnosis}, 96))
+    home = next(s for s in fallback["sections"] if s["key"] == "home")["items"]
+
+    assert {i["source"] for i in home} == {"KDCA-6951", "KDCA-5441"}
+    assert len([i for i in home if i["source"] == "KDCA-6951"]) == 2
+    assert all(any(word in i["text"] for i in home) for word in NECK_SENTENCE_WORDS)
+    assert len({i["id"] for i in home}) == len(home)
+
+
+def test_fallback_guide_screen_shows_guide_for_every_picked_symptom():
+    """화면의 증상별 안내 범위: '변비'가 '아직 넣지 못했어요'로 보이지 않는다."""
+    guide = _fallback_guide("", None, symptoms=["열", "변비"])
+
+    assert [s["hasGuide"] for s in to_view(guide)["lifeContext"]["symptoms"]] == [True, True]

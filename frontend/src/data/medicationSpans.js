@@ -86,6 +86,61 @@ export function buildMonthWeeks(year, month, helpers) {
   return weeks;
 }
 
+/* ── 집에서 함께 쓰는 약 ── */
+const HOME_MED_COLORS = [
+  { soft: 'bg-homemed-orange-soft', icon: 'text-homemed-orange', border: 'border-homemed-orange', circle: 'bg-homemed-orange', ring: 'ring-homemed-orange' },
+  { soft: 'bg-homemed-violet-soft', icon: 'text-homemed-violet', border: 'border-homemed-violet', circle: 'bg-homemed-violet', ring: 'ring-homemed-violet' },
+  { soft: 'bg-homemed-teal-soft', icon: 'text-homemed-teal', border: 'border-homemed-teal', circle: 'bg-homemed-teal', ring: 'ring-homemed-teal' },
+  { soft: 'bg-homemed-raspberry-soft', icon: 'text-homemed-raspberry', border: 'border-homemed-raspberry', circle: 'bg-homemed-raspberry', ring: 'ring-homemed-raspberry' },
+  { soft: 'bg-homemed-blue-soft', icon: 'text-homemed-blue', border: 'border-homemed-blue', circle: 'bg-homemed-blue', ring: 'ring-homemed-blue' },
+  { soft: 'bg-homemed-mustard-soft', icon: 'text-homemed-mustard', border: 'border-homemed-mustard', circle: 'bg-homemed-mustard', ring: 'ring-homemed-mustard' },
+];
+
+const IN_USE = { take: '먹는 중', apply: '바르는 중', use: '사용하는 중' };
+
+function homeMedicationPeriod(start, end, ongoing, kind, today) {
+  const crossesYear = start.slice(0, 4) !== end.slice(0, 4);
+  const label = (date) => {
+    const [year, month, day] = date.split('-');
+    const prefix = crossesYear || year !== today.slice(0, 4) ? `${year}년 ` : '';
+    return `${prefix}${Number(month)}월 ${Number(day)}일`;
+  };
+  if (ongoing) return `${label(start)}부터 ${IN_USE[kind]}`;
+  if (start === end) return `${label(start)}, 1일`;
+  const days = Math.round((defaultFromKey(end) - defaultFromKey(start)) / 86_400_000) + 1;
+  return `${label(start)} ~ ${label(end)}, ${days}일`;
+}
+
+/** 전체 등록 순으로 색을 먼저 정한 뒤 시작일 순으로 정렬해요. 쓰는 기간은 오늘까지만 잡아요. */
+export function buildHomeMedicationSpans(items, today, careKind) {
+  return [...(items ?? [])]
+    .sort((a, b) => a.home_medication_id - b.home_medication_id)
+    .flatMap(({ home_medication_id: id, name, started_on: start, ended_on: ended }, index) => {
+      const end = ended && ended < today ? ended : today;
+      if (start > end) return [];
+      const tone = HOME_MED_COLORS[index % HOME_MED_COLORS.length];
+      const kind = careKind({ name });
+      const period = homeMedicationPeriod(start, end, !ended, kind, today);
+      return [{ id, name, start, end, tone, kind, period }];
+    })
+    .sort((a, b) => a.start.localeCompare(b.start) || a.id - b.id);
+}
+
+/** 그 달과 하루라도 겹치는 약만 보여요. 달력 양쪽에 보이는 다른 달 날짜는 빼요. */
+export function homeMedicationsInMonth(spans, monthDates) {
+  return spans.filter(({ start, end }) => start <= monthDates.at(-1) && end >= monthDates[0]);
+}
+
+export function homeMedicationsOn(spans, date) {
+  return spans.filter(({ start, end }) => start <= date && date <= end);
+}
+
+export function homeMedicationTitle(meds) {
+  if (meds.every((med) => med.kind === 'take')) return '집에서 먹는 약';
+  if (meds.every((med) => med.kind === 'apply')) return '집에서 바르는 약';
+  return '집에서 쓰는 약';
+}
+
 const DOC_NAME = { PRESCRIPTION: '처방전', PILL_BAG: '약봉투' };
 const AUTO_TITLES = new Set(['처방전 기록', '약봉투 기록', '처방 기록']);
 const compareIds = (a, b) => String(a).localeCompare(String(b), 'ko', { numeric: true });

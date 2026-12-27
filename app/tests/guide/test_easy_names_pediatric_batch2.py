@@ -1,4 +1,4 @@
-"""쉬운 병명 소아 다빈도 2묶음 (26개) — 검수 근거: docs/references/쉬운병명_추가_검수표_2묶음_2026-12-22.md
+"""쉬운 병명 소아 다빈도 2묶음 (26개) — 검수 근거: docs/drug-data/references/2026-12-22_쉬운병명_추가_검수표_2묶음_thgPwls98.md
 
 1묶음(test_easy_names_pediatric_batch1.py)과 같은 꼴. 1묶음에서 '귀' 한 글자 낱말 때문에 뺀 B07 사마귀·H612 귀지떡을
 넣었다(generator.EAR_LOOKALIKE_WORDS). 이름마다 가이드가 고르는 것과, 열이 안 나는 병 + '열'에 발열 문서가 남는지 고정한다.

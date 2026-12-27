@@ -2,6 +2,38 @@ import { useEffect, useRef } from 'react';
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input, textarea, select, [tabindex]:not([tabindex="-1"])';
 
+// 겹쳐 열린 창의 수와, 처음 잠그기 전 값. 마지막 창이 닫힐 때만 풀어요.
+let locks = 0;
+let unlock = null;
+
+/**
+ * 뒤 화면 스크롤 잠금. 문서가 스크롤되는 화면은 html을, 틀이 고정된 화면은 본문 영역(data-app-scroll)을 잠가요.
+ * body에는 overflow를 주지 않아요. html과 body를 함께 잠그면 body가 스크롤 영역이 돼 sticky 상단 바가 사라져요.
+ */
+function lockScroll() {
+  locks += 1;
+  if (locks === 1) {
+    const root = document.documentElement;
+    const styled = [
+      [root, 'overflow', 'hidden'],
+      // 창이 열려 있는 동안에는 당겨서 새로고침하지 않아요.
+      [root, 'overscrollBehavior', 'none'],
+      // 데스크톱에서 스크롤 막대가 있었다면 그 자리를 남겨 화면이 옆으로 밀리지 않게 해요.
+      ...(window.innerWidth > root.clientWidth ? [[root, 'scrollbarGutter', 'stable']] : []),
+      ...[...document.querySelectorAll('[data-app-scroll]')].map((el) => [el, 'overflowY', 'hidden']),
+    ].map(([el, key, value]) => {
+      const before = el.style[key];
+      el.style[key] = value;
+      return [el, key, before];
+    });
+    unlock = () => styled.forEach(([el, key, before]) => { el.style[key] = before; });
+  }
+  return () => {
+    locks -= 1;
+    if (locks === 0) unlock();
+  };
+}
+
 /**
  * 모달·드로어 공통 동작.
  * 열리면: 안쪽 첫 버튼에 포커스, 뒤 화면 스크롤 잠금, Esc로 닫기, Tab 이동을 안쪽에 가두기.
@@ -19,11 +51,7 @@ export function useDialog(open, onClose, panelRef) {
     const opener = document.activeElement;
     // data-autofocus가 붙은 칸이 있으면 그 칸부터, 없으면 첫 버튼에 포커스해요.
     (panel?.querySelector('[data-autofocus]') ?? panel?.querySelector(FOCUSABLE))?.focus();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    // 앱 틀(AppShell)은 본문 영역만 스크롤해요. 모달이 열려 있는 동안 그 영역도 함께 잠가 뒤 화면이 같이 스크롤되지 않게 해요.
-    const scrollers = [...document.querySelectorAll('[data-app-scroll]')].map((el) => [el, el.style.overflowY]);
-    for (const [el] of scrollers) el.style.overflowY = 'hidden';
+    const releaseScroll = lockScroll();
 
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -46,8 +74,7 @@ export function useDialog(open, onClose, panelRef) {
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
-      for (const [el, prev] of scrollers) el.style.overflowY = prev;
+      releaseScroll();
       if (opener instanceof HTMLElement && document.contains(opener)) opener.focus();
     };
   }, [open, panelRef]);

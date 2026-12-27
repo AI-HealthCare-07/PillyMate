@@ -35,7 +35,7 @@ from app.services.guide.generator import (
     unchecked_allergies,
 )
 from app.services.guide.kdca_doc_map import SYMPTOM_DOCS
-from app.services.guide.kdca_home_care import PROGNOSIS, SEE_DOCTOR_DO
+from app.services.guide.kdca_home_care import PROGNOSIS, SEE_DOCTOR_DO, picked_quote_source, picked_symptom_quotes
 from app.services.guide.merge import interval_range_text
 
 # 화면 형식을 바꾸면 올린다. 저장된 가이드가 예전 버전이면 조회할 때 detail로 다시 만든다(prescriptions.guide_response).
@@ -52,7 +52,8 @@ from app.services.guide.merge import interval_range_text
 #        생활 안내에 보이지 않음(curate), 관찰 카드 이유는 열을 고른 때만 (생활 안내 품질 개선 ⑧S)
 # fe-12: lifeContext에 확인한 질병분류기호와 보호자가 적은 글(written)을 따로 보여 줌, 기호만 확인한 질환 안내도 lifeContext를 줌,
 #        기간 문장이 없으면 회복 경과의 '위 기간은 …'을 뺌
-VIEW_SCHEMA_VERSION = "fe-12"
+# fe-13: 구토, 발진도 증상 자료가 있고, 그 증상에 맞게 고른 문장이 저장된 때만 안내가 있다고 보임
+VIEW_SCHEMA_VERSION = "fe-13"
 
 # 식약처 허가 원문 요약(검수 문서 없음)으로 설명한 약에 생성 단계가 붙이는 약사 확인 이유.
 # 원문(unreviewed_drug_reference.UNREVIEWED_REASON)·짧은 모양(service.UNREVIEWED_REASON_SHORT)·묶음 글의 근거
@@ -340,15 +341,19 @@ def build_life(guide: dict, skip_focus: frozenset[str] = frozenset()) -> list[st
     return _drop_orphan_period(kept[:MAX_LIFE], guide, teen)
 
 
-def _quotes_on_screen(guide: dict[str, Any], sn: int | None) -> bool:
-    """질병관리청 문서 sn의 원문 문장이 화면(life·lifeSafety)에 하나라도 나가는지."""
-    shown = {*build_life(guide, _observe_skip(guide)), *build_life_safety(guide)}
-    return any(
-        i["text"] in shown
-        for sec in (guide.get("home_care") or {}).get("sections") or []
-        for i in sec.get("items") or []
-        if sn and str(i.get("template_item_id") or "").startswith(f"kdca.{sn}.")
-    )
+def _has_symptom_quote(guide: dict[str, Any], symptom: str, shown: set[str] | None) -> bool:
+    """저장된 원문 중 그 증상에 맞는 문장이 있는지. 기본 가이드는 화면에 보이는 문장만 센다."""
+    sn = SYMPTOM_DOCS.get(symptom)
+    for sec in (guide.get("home_care") or {}).get("sections") or []:
+        for i in sec.get("items") or []:
+            if shown is not None and i["text"] not in shown:
+                continue
+            item_id = str(i.get("template_item_id") or "")
+            if sn and item_id.startswith(f"kdca.{sn}."):
+                return True
+            if picked_quote_source(symptom, item_id, i["text"]):
+                return True
+    return False
 
 
 def _confirmed_codes(guide: dict[str, Any]) -> str:
@@ -368,8 +373,8 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
     written: 보호자가 특이사항에 적은 글 그대로(없으면 None). 이 글로 병명·증상을 판단하지 않으므로 known에 넣지 않는다.
     적은 글이 있으면 '증상을 모른다'고도 하지 않는다. 질환 안내(disease)는 병명 없이 기호만 확인했을 때만 준다.
     symptoms: [{symptom, hasGuide, hasDoc}] — hasGuide: 이 가이드에 그 증상의 질병관리청 증상 문서 안내가 들어갔는지
-    (generator.symptom_coverage). hasDoc: 그 증상의 검토된 증상 문서가 있는지(kdca_doc_map.SYMPTOM_DOCS).
-    기본 가이드(fallback)는 원문이 빠질 수 있어, 그 문서의 문장이 실제로 화면에 나갈 때만 hasGuide다. hasGuide가 없어도
+    (generator.symptom_coverage). hasDoc: 그 증상의 검토된 문서나 따로 고른 원문이 있는지.
+    기본 가이드(fallback)는 원문이 빠질 수 있어, 그 증상의 문장이 실제로 화면에 나갈 때만 hasGuide다. hasGuide가 없어도
     '자료가 없다'가 아니다 (화면이 hasDoc으로 나눠 말한다). 질환 안내(disease)는 증상 문서가 아니라 확인한 기호로 자료를 골라
     증상별 자료 범위를 말할 것이 없으므로 빈 배열이다. 고른 증상은 known에 그대로 남는다 (#243 리뷰)."""
     codes = _confirmed_codes(guide) if not title and scope in ("disease", "no_data") else ""
@@ -391,25 +396,32 @@ def build_life_context(guide: dict[str, Any], scope: str, title: str | None) -> 
     unknown = [] if title else ["병명"]
     if not picked and not title and not written and scope != "disease":
         unknown.append("증상")
-    coverage = {c.get("symptom"): bool(c.get("source")) for c in guide.get("life_symptoms") or []}
-    fallback = guide.get("status") == "fallback"
-
-    def has_guide(s: str) -> bool:
-        if "life_symptoms" in guide:
-            return coverage.get(s, False) and (not fallback or _quotes_on_screen(guide, SYMPTOM_DOCS.get(s)))
-        if fallback:
-            return _quotes_on_screen(guide, SYMPTOM_DOCS.get(s))
-        # life_symptoms가 생기기 전(#227) 가이드: 증상 범위(symptom)면 고른 증상의 증상 문서를 넣었다
-        return scope == "symptom" and s in SYMPTOM_DOCS
-
     return {
         "known": known,
         "unknown": unknown,
         "written": written,
-        "symptoms": []
-        if scope == "disease"
-        else [{"symptom": s, "hasGuide": has_guide(s), "hasDoc": s in SYMPTOM_DOCS} for s in picked],
+        "symptoms": [] if scope == "disease" else _symptom_guides(guide, scope),
     }
+
+
+def _symptom_guides(guide: dict[str, Any], scope: str) -> list[dict]:
+    picked = guide.get("symptoms") or []
+    picked_quotes = picked_symptom_quotes()
+    covered = {c["symptom"] for c in guide.get("life_symptoms") or [] if c.get("source")}
+    shown = None
+    if picked and guide.get("status") == "fallback":
+        shown = {*build_life(guide, _observe_skip(guide)), *build_life_safety(guide)}
+    if "life_symptoms" not in guide and (scope == "symptom" or shown is not None):
+        # 예전(#227) 가이드에는 열, 설사, 변비 문서만 있었다
+        covered = set(SYMPTOM_DOCS)
+
+    out = []
+    for s in picked:
+        has_guide = s in covered
+        if has_guide and (shown is not None or s in picked_quotes):
+            has_guide = _has_symptom_quote(guide, s, shown)
+        out.append({"symptom": s, "hasGuide": has_guide, "hasDoc": s in SYMPTOM_DOCS or s in picked_quotes})
+    return out
 
 
 def build_life_observe(guide: dict[str, Any], scope: str) -> dict[str, Any] | None:

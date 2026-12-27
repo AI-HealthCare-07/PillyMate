@@ -163,7 +163,13 @@ def test_all_passages_cover_every_kdca_passage_the_chatbot_makes(indexed_keys):
                 for p in collect_passages([code], age, diagnosis, []):
                     if passage_key(p) not in indexed_keys:
                         missing.append((code, age, p.id))
-    for diagnosis in [*DIAGNOSIS_WORDS, "중이염", "천식"]:  # 질병분류기호 없이 진단명 글자로 찾을 때
+    for diagnosis in [
+        *DIAGNOSIS_WORDS,
+        "중이염",
+        "천식",
+        "목 염좌",
+        "어깨 염좌",
+    ]:  # 질병분류기호 없이 진단명 글자로 찾을 때
         for age in AGES:
             for p in collect_passages([], age, diagnosis, []):
                 if passage_key(p) not in indexed_keys:

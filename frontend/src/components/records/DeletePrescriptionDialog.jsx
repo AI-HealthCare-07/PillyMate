@@ -4,6 +4,7 @@ import { Button } from '../ui/Button.jsx';
 import { useLastOpen } from '../ui/usePresence.js';
 import { dateParts, useRecords } from '../../state/records.jsx';
 import { forgetPrescriptionDrafts } from '../../screens/fe2Draft.js';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 /** 처방 기록 삭제 확인 — 건강기록 탭(S-07)과 가이드 탭이 같이 써요. 처방 삭제 API(13번)로 가이드까지 함께 지워요. */
 
@@ -61,12 +62,14 @@ export function DeletePrescriptionDialog({ visit: current, onClose }) {
 
   return (
     <AlertDialog
+      onClose={close}
+      closeDisabled={busy}
       open={open}
       title="이 처방 기록을 지울까요?"
       description={`${month}월 ${day}일 ${visit.hospital} — ${which}. 약 목록, 복약 일정과 복약 기록, 알림, 복약 가이드도 함께 지워지고 되돌릴 수 없어요.`}
     >
       {error && <p role="alert" className="text-13 text-danger">{error}</p>}
-      <div className="flex flex-col gap-2">
+      <DialogActions>
         <button
           type="button"
           onClick={confirm}
@@ -78,7 +81,7 @@ export function DeletePrescriptionDialog({ visit: current, onClose }) {
         <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>
           취소
         </Button>
-      </div>
+      </DialogActions>
     </AlertDialog>
   );
 }

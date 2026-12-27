@@ -31,6 +31,8 @@ class DoseUpdateBody(BaseModel):
     medication_id: int = Field(gt=0)
     slot: Literal["아침", "점심", "저녁", "자기 전"]
     is_taken: bool
+    check_overlap: bool = False
+    confirm_overlap: str | None = Field(default=None, max_length=4000)
 
 
 def protect(response: Response):

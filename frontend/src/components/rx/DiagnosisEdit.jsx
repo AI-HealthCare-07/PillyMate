@@ -14,6 +14,7 @@ import { DiagnosisPicker, SymptomPicker } from './DiagnosisInput.jsx';
 import { cleanDiagnosis, cleanSymptoms } from '../../data/diagnosisChoices.js';
 import { OFFICIAL_NAME_SOURCE } from '../../data/diseaseNameSuggestion.js';
 import { fetchDiagnosis, updateDiagnosis } from '../../api/prescriptionDiagnosis.js';
+import { DialogActions } from '../ui/DialogActions.jsx';
 
 // 보호자 요청 문구 그대로 (병명 확인 전)
 export const UNKNOWN_LIFE_TEXT =
@@ -266,16 +267,18 @@ export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) 
             {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
             <div className="flex flex-col gap-2">
               {!changed && !busy && <p id="edit-diagnosis-unchanged" className="text-13 text-muted">바꾼 내용이 없어요. 병명·증상을 고치면 저장할 수 있어요.</p>}
-              <Button
-                className="w-full"
-                onClick={save}
-                disabled={busy || !changed}
-                aria-busy={busy}
-                aria-describedby={!changed && !busy ? 'edit-diagnosis-unchanged' : undefined}
-              >
-                {busy ? '저장하고 가이드를 다시 만드는 중… (10~20초)' : '저장하고 가이드 다시 만들기'}
-              </Button>
-              <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>취소</Button>
+              <DialogActions>
+                <Button
+                  className="w-full"
+                  onClick={save}
+                  disabled={busy || !changed}
+                  aria-busy={busy}
+                  aria-describedby={!changed && !busy ? 'edit-diagnosis-unchanged' : undefined}
+                >
+                  {busy ? '저장하고 가이드를 다시 만드는 중… (10~20초)' : '저장하고 가이드 다시 만들기'}
+                </Button>
+                <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>취소</Button>
+              </DialogActions>
             </div>
           </div>
         )}

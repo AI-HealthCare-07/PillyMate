@@ -24,8 +24,10 @@ from app.services.medication_alarms import (
     course_start,
     scheduled_slots,
 )
+from app.services.same_ingredient_warning import OVERLAP_CODE
 
 MAX_ACTIVE_LINKS = 5
+OVERLAP_MESSAGE = "최근 24시간에 같은 해열 성분을 먹인 기록이 있어요. 보호자에게 확인해 주세요."
 
 
 def now():
@@ -300,11 +302,28 @@ async def resume_share(token: str, cookies):
     }
 
 
+def _without_shared_names(error: HTTPException) -> HTTPException:
+    """같은 성분 경고에서 약 이름·먹인 사람·시각을 뺀다. 돌보미에게 공유하지 않은 약일 수 있다."""
+    detail = error.detail
+    if not isinstance(detail, dict) or detail.get("code") != OVERLAP_CODE:
+        return error
+    return HTTPException(
+        error.status_code,
+        {"message": OVERLAP_MESSAGE, "code": OVERLAP_CODE, "confirm_overlap": detail["confirm_overlap"]},
+    )
+
+
 async def update_shared_dose(data):
     from app.dtos.medication_doses import DoseCheckRequest
     from app.services.medication_doses import save_doses
 
+    # 겹치는지 볼 때는 보호자 저장과 같은 순서(아이 → 약)로 잠근다. 순서가 다르면 동시에 저장할 때 서로 기다리다 실패한다.
+    # 아이 번호는 트랜잭션 밖에서 읽는다: 안에서 잠그지 않고 읽으면 그 뒤로 옛 기록이 보인다.
+    shared = await TemporaryShare.filter(id=data.share_id).first() if data.check_overlap and data.is_taken else None
+
     async with in_transaction():
+        if shared:
+            await Child.filter(id=shared.child_id).select_for_update().first()  # type: ignore[attr-defined]
         share = (
             await TemporaryShare.filter(
                 id=data.share_id,
@@ -366,14 +385,19 @@ async def update_shared_dose(data):
                     "is_taken": data.is_taken,
                 }
             ],
+            check_overlap=data.check_overlap,
+            confirm_overlap=data.confirm_overlap,
         )
 
-        result = await save_doses(
-            medication.prescription,
-            request,
-            share_id=share.id,
-            actor_label=share.label,
-        )
+        try:
+            result = await save_doses(
+                medication.prescription,
+                request,
+                share_id=share.id,
+                actor_label=share.label,
+            )
+        except HTTPException as error:
+            raise _without_shared_names(error) from error
 
         share.last_used_at = now()
         await share.save(update_fields=["last_used_at"])

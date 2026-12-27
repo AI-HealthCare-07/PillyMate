@@ -29,7 +29,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
@@ -178,12 +178,17 @@ def kdca_passages(
 ) -> list[Passage]:
     from app.services.diagnosis_code_names import inherit_blocked
     from app.services.guide.kdca_doc_map import docs_for, reviewed_none, unlinked
-    from app.services.guide.kdca_home_care import docs_by_name, load_prefetched
+    from app.services.guide.kdca_home_care import (
+        docs_by_name,
+        excluded_doc_sns,
+        load_prefetched,
+        without_limb_care,
+    )
 
     prefetched = load_prefetched()
     age_years = age_months // 12 if age_months is not None else None
     docs: list[tuple[int, KdcaDoc | None]] = (
-        [(doc.sn, doc) for doc in docs_for(codes, age_years, allergy_hint)] if codes else []
+        [(doc.sn, doc) for doc in docs_for(codes, age_years, allergy_hint, age_months=age_months)] if codes else []
     )
     # 쉬운 병명 상속을 막은 코드(J051 급성 후두개염 등)나 연결표에서 none으로 정한 코드(S930 발목 탈구 등)가 있으면
     # 그 병 이름으로 문서를 다시 찾지 않는다. 같은 처방에 연결표에 줄이 없는 코드(J13 등)가 있으면 그 병은 병명 글자로
@@ -195,19 +200,25 @@ def kdca_passages(
     if not docs and (not quiet or any(unlinked(c) for c in codes)):
         skip = name_docs_owned_by(quiet, prefetched)
         docs = [
-            (doc.sn, doc) for doc in docs_by_name(diagnosis, age_years, allergy_hint, prefetched) if doc.sn not in skip
+            (doc.sn, doc)
+            for doc in docs_by_name(diagnosis, age_years, allergy_hint, prefetched, age_months=age_months)
+            if doc.sn not in skip
         ]
     out: list[Passage] = []
+    excluded = excluded_doc_sns(diagnosis, codes)
     for doc_sn, doc in docs:
+        if doc_sn in excluded:
+            continue
         raw = prefetched.get(str(doc_sn))
         if raw:
-            out += kdca_doc_passages(doc_sn, raw, doc, age_months)
+            safe = without_limb_care(doc, diagnosis, codes) if doc else None
+            out += kdca_doc_passages(doc_sn, raw, safe, age_months)
     return out
 
 
 def kdca_doc_passages(doc_sn: int, raw: dict, doc: KdcaDoc | None, age_months: int | None) -> list[Passage]:
     """질병관리청 문서 하나 → 문단들. doc: 넣을 말·뺄 말을 담은 연결표 줄 (진단명 글자로 찾은 문서도 그 문서를 거는 줄). 거는 줄이 없으면 None."""
-    from app.services.guide.kdca_home_care import KDCA_VIEW_URL
+    from app.services.guide.kdca_home_care import KDCA_VIEW_URL, SITE_SECTION
 
     def drop(sentence: str) -> bool:
         # 가이드와 같은 기준 + 용량 숫자. 원문은 서버가 그대로 붙이니(자동 인용 포함) 여기서 걸러야 한다
@@ -220,6 +231,9 @@ def kdca_doc_passages(doc_sn: int, raw: dict, doc: KdcaDoc | None, age_months: i
     out: list[Passage] = []
     n = 0
     for sec in raw.get("sections") or []:
+        # 부위별 설명 절은 다른 부위 글이 섞여 있어, 그 절을 쓰기로 한 줄(목 염좌)만 읽는다
+        if sec.get("name") == SITE_SECTION and not (doc and SITE_SECTION in doc.extra_sections):
+            continue
         for chunk in split_passages(sec.get("text") or "", drop=drop):
             if "." not in chunk:
                 continue  # 문장이 하나도 없는 조각 (문장을 뺀 뒤 남은 "3) 금기사항" 같은 소제목)
@@ -408,13 +422,67 @@ def tokenize(text: str, tokenizer: str | None = None) -> list[str]:
     return _grams(text)
 
 
+# 보호자는 '옮아요?'라고 묻고 원문은 '전염·감염·손씻기'라고 적는다. 글자가 겹치지 않아 병을 소개하는 요약문만 나왔다
+_ASKS_CONTAGION = re.compile(r"옮(?:아|나|는|을|긴|기|길|겨|았)(?!\s*(?:적|담))")
+# 약을 다른 병에 옮기거나 병원을 옮기는 말은 전염 이야기가 아니다
+_MOVES_THING = re.compile(r"(?:병원|약국|약|통|그릇|젖병|병에)(?:을|를|에|으로|로)?\s*옮")
+CONTAGION_WORDS = "전염 감염 손씻기"
+
+
+def with_source_words(query: str) -> str:
+    """글자로 찾을 때만, 질문의 말에 원문이 쓰는 말을 더한다."""
+    asks = _ASKS_CONTAGION.search(query) and not _MOVES_THING.search(query)
+    return f"{query} {CONTAGION_WORDS}" if asks else query
+
+
+# 원문 소제목 '3) 노로바이러스에 감염된 경우'. 다음 번호 소제목('4) …') 앞까지가 노로바이러스일 때만 맞는 말이다
+_NORO_HEAD = re.compile(r"(?:\d+\)\s*)?노로바이러스에 감염된 경우")
+_NEXT_HEAD = re.compile(r"(?:^|\s)(?=\d+\)\s)")
+
+
+def without_unconfirmed_cause(
+    passages: list[Passage], *said: str | None, codes: list[str] | None = None
+) -> list[Passage]:
+    """노로바이러스일 때만 맞는 구간은 병명·질문에 노로바이러스가 있거나 처방 코드가 A08.1일 때만 쓴다.
+
+    원인을 모르는 장염인데 LLM이 조건을 빼고 '증상이 없어진 뒤에도 2일까지 전염력이 남아요'라고 답했다.
+    아이 나이에 따라 빠지는 문장이 달라 문단이 나뉘는 자리도 다르다. 소제목만 앞 문단 끝에 붙고 내용은 다음 문단으로
+    떨어지기도 해서(24개월 미만, #303 리뷰), 문단을 통째로 빼지 않고 소제목부터 다음 소제목 앞까지만 뺀다.
+    앞부분(손 씻기)은 원문에서 이어진 구간 그대로 남는다."""
+    if any("노로" in (x or "") for x in said) or any(c.replace(".", "").startswith("A081") for c in codes or []):
+        return passages
+    out: list[Passage] = []
+    open_doc = None  # 소제목으로 끝나 내용이 다음 문단으로 이어지는 문서 (제목, 절)
+    for p in passages:
+        text, doc = p.text, (p.title, p.section)
+        if open_doc == doc:
+            after = _NEXT_HEAD.search(text)
+            if not after:
+                continue
+            text = text[after.end() :]
+        open_doc = None
+        head = _NORO_HEAD.search(text)
+        if head:
+            before = text[: head.start()].rstrip()
+            after = _NEXT_HEAD.search(text, head.end())
+            if "." in before:
+                out.append(replace(p, text=before))
+            if not after:
+                open_doc = doc
+                continue
+            text = text[after.end() :]
+            p = replace(p, id=f"{p.id}b") if "." in before else p
+        out.append(p if text == p.text else replace(p, text=text))
+    return out
+
+
 def bm25_ranked(
     query: str, passages: list[Passage], min_score: float = MIN_SCORE, tokenizer: str | None = None
 ) -> list[tuple[float, Passage]]:
     """query와 비슷한 순서로 (BM25 점수, 문단) 전부. 점수 min_score 미만은 뺀다.
 
     자르기(tokenizer)와 점수 매기기(BM25)는 따로다: 바이그램이든 Kiwi든 조각을 만든 뒤 같은 BM25 공식으로 점수를 준다."""
-    q = Counter(tokenize(_STOP.sub(" ", query), tokenizer))
+    q = Counter(tokenize(_STOP.sub(" ", with_source_words(query)), tokenizer))
     if not q or not passages:
         return []
     docs = [Counter(tokenize(f"{p.title} {p.section} {p.text}", tokenizer)) for p in passages]
@@ -495,7 +563,7 @@ def all_passages() -> list[Passage]:
     처방마다 collect_passages가 만드는 문단은 모두 이 안에 있다 (나이·연결표의 넣을 말·뺄 말 경우를 다 돈다).
     식약처 제목은 품목 이름으로 둔다 (문단 열쇠에 제목이 들어가지 않아 처방전 약 이름과 달라도 같은 열쇠)."""
     from app.services.guide.kdca_doc_map import KdcaDoc, focus_of, load_map
-    from app.services.guide.kdca_home_care import load_prefetched
+    from app.services.guide.kdca_home_care import load_prefetched, without_limb_care
     from app.services.guide.unreviewed_drug_reference import default_prefetched
 
     kdca = load_prefetched()
@@ -518,6 +586,13 @@ def all_passages() -> list[Passage]:
                     ),
                 )
             )
+    # 목, 어깨 등의 염좌면 염좌 문서를 좁혀 읽는다(without_limb_care). 그 문단도 미리 넣는다
+    variants += [
+        (sn, without_limb_care(doc, None, [code]))
+        for sn, doc in variants
+        if sn == 5441 and doc
+        for code in ("S134", "S434")
+    ]
     out: list[Passage] = []
     for sn, doc in variants:
         raw = kdca.get(str(sn))
@@ -577,6 +652,28 @@ def _answer_words(answer: str, question: str) -> set[str]:
     return set(_grams(answer)) - set(_grams(question)) - _COMMON_GRAMS
 
 
+# 답이 첫 문장부터 '처방 내용에 없어요'·'제가 판단해 드릴 수 없어요'라고 하면, 뒤에 덧붙인 도움말의 원문은 질문의 답이 아니다.
+# 문단이 물어본 것을 담고 있을 때만 인용을 남긴다 ('코 세척은 처방 내용에 없어요' + 코 세척 문단은 남는다)
+_CANNOT_ANSWER = re.compile(
+    r"처방 ?내용(?:에|만으로)[^.!?\n]{0,30}(?:없|않)|(?:판단|답|말씀|확인|결정)[가-힣 ]{0,6}(?:드릴 수 없|드리기 어려)"
+)
+
+
+def _about_question(question: str, passage: Passage) -> bool:
+    """문단 글에 질문에서 물어본 말이 있는지. 병 이름(문서 제목)과 흔한 말은 빼고 본다."""
+    asked = (
+        set(_grams(_STOP.sub(" ", with_source_words(question))))
+        - _COMMON_GRAMS
+        - set(_grams(passage.title))
+        - _QUESTION_GRAMS
+    )
+    return bool(asked & set(_grams(passage.text)))
+
+
+# 질문에 흔히 붙는 꼴. 문단과 우연히 겹쳐도 물어본 내용이 아니다
+_QUESTION_GRAMS = frozenset(_grams("인데") + _grams("이면") + _grams("다음") + _grams("내일") + _grams("언제부터"))
+
+
 # 질병관리청 문서의 맨 앞 요약 문단에 있는 제목. 병이 무엇인지 소개하는 내용이라 질문에 답하는 일이 드물다
 _SUMMARY_HEAD = "이것만은 꼭 기억하세요"
 # 요약 문단이라도 응급 행동이 있으면 거르지 않는다 ("생후 3개월 미만 … 즉시 응급실", "신속히 치과를 방문", #256 리뷰)
@@ -600,6 +697,7 @@ def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: lis
     골라, 답은 '참고 자료에 없어서 추천드리기 어려워요'라고 하면서 원문이 붙거나, 답과 거의 겹치지 않는 문단이
     붙었다(비염약 기간 질문에 '면역요법은 3~5년 유지'). 그래서 '참고 자료에 없다'는 말과, 긴 답의 겹침을 본다.
     문서 맨 앞 요약 문단은 답이 그 문단을 풀어 썼을 때만 남긴다(설사 중 등원 질문에 위장관염 소개가 붙음).
+    첫 문장부터 답할 수 없다고 한 답은 문단이 물어본 것을 담고 있을 때만 남긴다(예방접종 질문에 손 씻기 원문이 붙음).
     답이 '아래 안내를 참고해 주세요'처럼 원문을 가리키면 모두 보지 않고 남긴다."""
     if not quote_ids:
         return []
@@ -609,6 +707,8 @@ def check_quote_ids(quote_ids: list[str], answer: str, question: str, shown: lis
         return []
     words = _answer_words(answer, question)
     by_id = {p.id: p for p in shown}
+    if _CANNOT_ANSWER.search(re.split(r"(?<=[.!?])\s", answer, maxsplit=1)[0]):
+        quote_ids = [i for i in quote_ids if i not in by_id or _about_question(question, by_id[i])]
     quote_ids = [
         i for i in quote_ids if i not in by_id or not _is_plain_summary(by_id[i]) or _paraphrases(words, by_id[i])
     ]

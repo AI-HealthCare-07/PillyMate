@@ -38,6 +38,17 @@ def test_http_conf_also_serves_frontend() -> None:
     assert "try_files $uri $uri/ /index.html;" in conf
 
 
+def test_every_nginx_conf_limits_shared_medication_request_link() -> None:
+    """투약의뢰서 공유 링크(로그인 없음)는 IP마다 요청 횟수를 제한한다. 다른 API는 빈 값이라 세지 않는다."""
+    for name in ("default.conf", "prod_http.conf", "prod_https.conf"):
+        conf = (NGINX / name).read_text(encoding="utf-8")
+        assert 'default "";' in conf, name
+        assert "~^/api/v1/shared/medication-requests/ $binary_remote_addr;" in conf, name
+        assert "limit_req_zone $shared_request_ip zone=shared_medication_request:10m rate=30r/m;" in conf, name
+        assert "limit_req zone=shared_medication_request burst=20 nodelay;" in conf, name
+        assert "error_page 429 @shared_too_many;" in conf, name
+
+
 def test_prod_compose_mounts_frontend_and_deploy_script_uploads_it() -> None:
     compose = (ROOT / "infra" / "docker" / "docker-compose.prod.yml").read_text(encoding="utf-8")
     assert "./frontend:/usr/share/nginx/html:ro" in compose

@@ -78,7 +78,8 @@ def test_new_common_sentences_have_kdca_sources():
     for it in items:
         src = COMMON["sources"][it["source"]]
         assert src["url"].startswith("https://health.kdca.go.kr/"), it["id"]
-        assert it["needs_review"] is True  # 원문과 문장을 맞춰 보기 전 (#115)
+        # 꿀·수면 자세·진료 안내 문장은 원문과 맞춰 봤다. 경과 문장은 아직이다 (#115)
+        assert it["needs_review"] is (it is COMMON["course_note"])
 
 
 @pytest.mark.parametrize(("birth", "infant"), [("2026-11-01", True), ("2026-01-10", True), ("2025-11-01", False)])
@@ -183,3 +184,9 @@ def test_weight_dosing_note_only_when_a_fever_medicine_is_prescribed(birth: str)
 def test_dexibuprofen_counts_as_a_fever_medicine():
     meds = [{**NO_FEVER_MEDS[0], "name": "맥시부펜시럽"}]
     assert WEIGHT in _guide("2023-06-01", "감기", meds)["age_notes"]
+
+
+@pytest.mark.parametrize(("months", "show"), [(8, False), (11, False), (12, True)])
+def test_water_focus_starts_at_twelve_months(months, show):
+    points = g.pick_focus_points("cold_bronchitis", months, {}, "", g.load("DATA-REF-006_focus.json"))
+    assert ("cold.focus.water" in {p["id"] for p in points}) is show

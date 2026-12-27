@@ -318,3 +318,66 @@ def test_dose_filled_from_bag_different_from_receipt_is_asked():
     assert snapshot["field_confidence"]["dose_per_time"] == 0.79
     low, _ = field_checks(SimpleNamespace(ocr_value_snapshot=snapshot, **{key: snapshot[key] for key in FIELD_KEYS}))
     assert low == ["dose_per_time"]
+
+
+@pytest.mark.parametrize(
+    ("flag", "as_needed", "edited", "expected"),
+    [(True, False, False, True), (True, True, False, False), (True, False, True, False), (False, False, False, False)],
+)
+def test_api_as_needed_check(flag, as_needed, edited, expected):
+    med = medication(
+        {
+            **confidences(daily_count=0.79, usage=0.6),
+            "as_needed_check": flag,
+            "as_needed_low_fields": ["daily_count", "total_days"],
+            "pill_bag": {"max_daily_count": 4},
+        }
+    )
+    med.as_needed, med.is_user_edited = as_needed, edited
+    result = to_registered_medication(med)
+    assert result.as_needed_check is expected
+    assert result.as_needed_low_fields == (["daily_count"] if expected else [])
+    assert result.max_daily_count == (4 if expected else None)
+
+
+@pytest.mark.parametrize("count", [1, 4, 24])
+def test_bag_max_count_only_in_unconfirmed_response(count):
+    bag = {"max_daily_count": count, "max_daily_count_low": True}
+    med = medication({**confidences(), "as_needed_check": True, "pill_bag": bag})
+    result = to_registered_medication(med)
+    assert result.max_daily_count == count
+    assert result.low_fields == ["max_daily_count"]
+    assert result.as_needed_low_fields == []
+    assert med.max_daily_count is None
+    confirmed = to_registered_medication(med, confirmed=True)
+    assert confirmed.max_daily_count is None
+    assert confirmed.low_fields == []
+
+
+@pytest.mark.parametrize("count", [0, 25, True, 4.0, "4", None])
+def test_invalid_bag_max_count_is_ignored(count):
+    bag = {"max_daily_count": count, "max_daily_count_low": True}
+    med = medication({**confidences(), "as_needed_check": True, "pill_bag": bag})
+    result = to_registered_medication(med)
+    assert result.max_daily_count is None
+    assert result.low_fields == []
+
+
+def test_bag_max_count_preserves_old_snapshot_and_prescription_count():
+    bag = {"max_daily_count": 4, "max_daily_count_low": True}
+    snapshot = {"as_needed_check": True, "pill_bag": bag}
+    result = to_registered_medication(medication(snapshot))
+    assert result.max_daily_count == 4
+    assert result.low_fields is None
+    med = medication({**snapshot, **confidences(), "max_daily_count": 2})
+    result = to_registered_medication(med)
+    assert result.max_daily_count == 2
+    assert result.low_fields == []
+
+
+def test_api_mismatch_only_for_low_unedited_fields():
+    mismatch = {"number_mismatch_fields": ["daily_count", "dose_per_time", "total_days"]}
+    med = medication({**confidences(daily_count=0.5, dose_per_time=0.6, usage=0.7), **mismatch}, daily_count=2)
+    assert to_registered_medication(med).mismatch_low_fields == ["dose_per_time"]
+    assert to_registered_medication(medication(mismatch)).mismatch_low_fields == []
+    assert to_registered_medication(medication(confidences(daily_count=0.5))).mismatch_low_fields == []

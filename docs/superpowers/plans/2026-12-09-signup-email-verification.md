@@ -105,7 +105,7 @@
 
 **Files:**
 - Create: `app/services/signup_verification.py`
-- Modify: `app/dtos/auth.py`, `app/apis/v1/auth_routers.py`, `docs/specifications/PillyMate_API_명세서_v2.0.md` (2절 목록, 3절 새 항목, 12절 에러 표)
+- Modify: `app/dtos/auth.py`, `app/apis/v1/auth_routers.py`, `docs/specifications/2026-12-04_API_명세서_v2.0_thgPwls98.md` (2절 목록, 3절 새 항목, 12절 에러 표)
 - Test: `app/tests/auth_apis/test_signup_email_code_api.py`
 
 **Interfaces:**
@@ -207,7 +207,7 @@
 **Files:**
 - Create: `frontend/src/api/signupVerification.js`
 - Modify: `frontend/src/screens/auth.jsx` (상태 38-47, `validate` 77-139, `handleSubmit` 160-265, 이메일 칸 484-510), `frontend/src/data/privacy.js`
-- Modify (문서): API 명세서 v2.0 미정 표 1156줄 '이메일 중복 확인' 줄 삭제, `docs/discussions/1차_MVP_개선사항_2026-12-04.md:43` REQ-USER-001 상태 `완료`
+- Modify (문서): API 명세서 v2.0 미정 표 1156줄 '이메일 중복 확인' 줄 삭제, `docs/discussions/2026-12-04_MVP_개선사항_JR1121-oss.md:43` REQ-USER-001 상태 `완료`
 
 **Interfaces:**
 - Consumes: Task 3·4·5 API

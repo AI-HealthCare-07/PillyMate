@@ -67,12 +67,17 @@ def test_target_before_explanation_becomes_condition():
 @pytest.mark.parametrize(
     "text",
     [
-        "출혈성 대장염 환자 [증상이 악화될 우려가 있다]",  # 대괄호 이유는 기존처럼 원문 보존 (팀 결정 대기)
         "중증의 간장애 환자 및 신장애 환자에게 투여하지 말 것",  # 뒤가 이유 설명이 아니다
     ],
 )
 def test_items_that_are_not_target_plus_explanation_are_unchanged(text):
     assert _classify(text)["class"] == "unparsed"
+
+
+def test_bracketed_reason_after_target_is_dropped():
+    """로페라미드의 '출혈성 대장염 환자 [이유]'가 가이드에 나가지 않던 것 (남은 문제 43)."""
+    c = _classify("출혈성 대장염 환자 [증상이 악화될 우려가 있다]")
+    assert (c["class"], c["condition"]) == ("unknown", "출혈성 대장염이 있는 경우")
 
 
 def test_reason_clause_before_forbidding_sentence_is_dropped():

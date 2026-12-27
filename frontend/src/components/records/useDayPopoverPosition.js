@@ -21,14 +21,19 @@ export function useDayPopoverPosition(rootRef, cellRefs, popoverRef, date, cellT
   useLayoutEffect(() => {
     const root = rootRef.current;
     const cell = cellRefs.current.get(date);
-    const scroller = root?.closest('[data-app-scroll]');
-    if (!cell || !scroller) return undefined;
-
-    const header = scroller.querySelector(':scope > header');
+    if (!cell) return undefined;
+    // 틀이 고정된 화면은 본문 영역이, 문서가 스크롤되는 화면은 창이 스크롤돼요.
+    const scroller = root.closest('[data-app-scroll]');
+    const header = scroller ? scroller.querySelector(':scope > header') : document.querySelector('[data-app-header]');
+    const footer = scroller ? null : document.querySelector('[data-app-footer]');
+    // 팝오버를 둘 수 있는 화면 범위. 문서 스크롤에서는 아래 탭 바 위까지예요(데스크톱은 탭 바가 없어 창 끝까지).
+    const viewportOf = () => scroller?.getBoundingClientRect()
+      ?? { top: 0, bottom: footer?.offsetHeight ? footer.getBoundingClientRect().top : window.innerHeight };
+    const scrolled = () => scroller?.scrollTop ?? window.scrollY;
     let side = null; // 한 번 정한 쪽은 열려 있는 동안 바꾸지 않아요.
 
     const measure = () => {
-      const viewport = scroller.getBoundingClientRect();
+      const viewport = viewportOf();
       const top = header ? Math.max(viewport.top, header.getBoundingClientRect().bottom) : viewport.top;
       const { bottom } = viewport;
       const rootBox = root.getBoundingClientRect();
@@ -55,7 +60,7 @@ export function useDayPopoverPosition(rootRef, cellRefs, popoverRef, date, cellT
         const lackBelow = anchorBottom + GAP + height + MARGIN - bottom;
         const lackAbove = top + MARGIN + height + GAP - cellBox.top;
         const above = lackBelow > 0
-          && (lackAbove <= 0 || (lackAbove <= scroller.scrollTop && lackAbove < lackBelow));
+          && (lackAbove <= 0 || (lackAbove <= scrolled() && lackAbove < lackBelow));
         side = above ? 'above' : 'below';
         scrollBy = above ? -Math.max(0, lackAbove) : Math.max(0, lackBelow);
       }
@@ -77,11 +82,11 @@ export function useDayPopoverPosition(rootRef, cellRefs, popoverRef, date, cellT
       });
     };
 
-    place.current = { measure, scroller };
+    place.current = { measure, scroller: scroller ?? window };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
-    observer.observe(scroller);
+    observer.observe(scroller ?? document.body);
     observer.observe(cell);
     if (header) observer.observe(header);
     window.addEventListener('resize', measure);

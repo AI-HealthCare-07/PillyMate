@@ -26,15 +26,25 @@ DATE_SEPARATED = re.compile(r"(?<!\d)(\d{4})\s*[-.]\s*(\d{2})\s*[-.]\s*(\d{2})(?
 DATE_COMPACT = re.compile(r"(?<![\d-])(\d{4})(\d{2})(\d{2})(?![\d-])")
 DATE_YEAR_RANGE = (2000, 2100)
 NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
-# 1회 양의 숫자. CLOVA가 '0.67포씩'을 '0.'과 '67포씩' 두 상자로 나누거나 0을 알파벳 O로 읽어도 숫자 전체를
-# 잡는다. 빠뜨리면 양이 100배가 된다 (2차 bag2_11·bag2_15).
-# 'No. 2정'의 o는 0이 아니다. 숫자는 '(1.5정'·'필요시2.5mL'처럼 앞 글자에 붙어도 읽는다.
-AMOUNT = r"((?:(?:\d|(?<![A-Za-z])[Oo])[\dOo]*\s*\.\s*|\.)?[\dOo]*\d)\.?"
+# 1회 양 자리의 글자를 통째로 잡는다. 뒤쪽 숫자만 읽으면 '1/2정'이 2정, '0,25정'이 25정이 되고, CLOVA가
+# '0.67포'를 '0.'과 '67포' 두 상자로 나눈 것은 67포가 된다 (2차 bag2_11, bag2_15).
+# 'No. 2정'의 o나 '식후. 5mL'의 마침표는 양에 넣지 않는다. '(1.5정', '필요시2.5mL'처럼 앞 글자에 붙어도 읽는다.
+# 'IU'처럼 영문 단위의 첫 글자인 I, l, O, x는 양에 넣지 않는다.
+NOT_A_WORD = r"(?![A-NP-WYZa-np-wyz])"
+AMOUNT_START = rf"(?:[\d¼½¾⅐-⅞/／⁄∕\\]|(?<![A-Za-z])[OoIl|]{NOT_A_WORD}|[.,~～〜∼](?=\d))"
+AMOUNT_CHAR = rf"(?:[\d¼½¾⅐-⅞_]|[OoIlxX]{NOT_A_WORD}|[^\w\s()\[\]{{}}（）\u3380-\u33df])"
+AMOUNT = rf"({AMOUNT_START}(?:\s*{AMOUNT_CHAR})*)"
+UNIT = r"((?!씩)[가-힣A-Za-zµμ\u3380-\u33df][^\d\s씩¼½¾⅐-⅞]*)"
 # '6.25mL씩1회7일분', '적당량씩3회7일분'(연고·로션), '5mL씩필요시'
 # 외용제는 '적당량' 뒤에도 '씩'이 붙어서, 빠뜨리면 하루 횟수·일수를 못 읽는다.
-DOSE = re.compile(rf"(?:{AMOUNT}\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
+DOSE_AMOUNT = rf"(?:{AMOUNT}\s*{UNIT}\s*씩|적당량\s*씩?)"
+DOSE = re.compile(rf"{DOSE_AMOUNT}\s*(?:(\d+)\s*회\s*(\d+)\s*일분|(필요시))")
 # '필요시 2.5mL씩'처럼 필요시가 양 앞에 오는 약봉투 (3차 세트). 일수는 다음 줄의 'N일분'에서 읽는다.
-AS_NEEDED_FIRST_DOSE = re.compile(rf"필요시\s*(?:{AMOUNT}\s*([^\d\s씩]+)\s*씩|적당량\s*씩?)")
+AS_NEEDED_FIRST_DOSE = re.compile(rf"필요시\s*(?:[\dIl|]+\s*[과와]\s*)?{DOSE_AMOUNT}")
+# 잡은 글자 앞을 보고 양을 믿지 않는 꼴: '~ 5mL', 앞의 0이 빠진 ', 25정'과 '. 5정'
+UNSURE_BEFORE_AMOUNT = re.compile(r"[~～〜∼]\s*$|^\s*[,，]\s*$|(?:^|필요시)\s*\.\s+$")
+# 앞에 같은 단위의 양이 있으면 그 뒤에 붙는 말: '1과 1/2정', '1정-2정', '1정 또는 2정', '1정, 2정'
+AMOUNT_JOINER = r"(?:[\-‐-―−－+＋~～〜∼,，]|[과와]|또는|내지|혹은|에서|부터)"
 DOSE_DAYS = re.compile(r"(\d+)\s*일분")
 # 복약안내 칸 둘째 줄 이후 중 복용법이 이어지는 줄 ('1일최대4회 3일분'). 보관 칸에 넣지 않는다.
 DOSE_CONTINUATION = re.compile(r"1\s*일\s*최대\s*\d+\s*회|\d+\s*일분")
@@ -297,18 +307,52 @@ def first_cell(rows, label):
     return None
 
 
-def amount_number(text):
-    """AMOUNT로 찾은 글자 → 숫자 ('O. 25' → 0.25)."""
-    return to_number(compact(text).replace("O", "0").replace("o", "0"))
+def amount_number(text: str) -> float | None:
+    """AMOUNT로 잡은 글자 → 숫자 ('O. 25' → 0.25). 확실한 꼴이 아니면 None ('0 25', '025', '1~2', '1,000')."""
+    if re.fullmatch(r"(?:[0-9Oo]+\s*\.\s*|\.)?[0-9Oo]*[0-9]\.?", text):
+        number = compact(text).replace("O", "0").replace("o", "0").removesuffix(".")
+        # '025'는 소수점이 빠진 0.25일 수 있다.
+        if re.fullmatch(r"0[0-9]+", number):
+            return None
+        return to_number(number) or None
+    comma = re.fullmatch(r"[0Oo]\s*,\s*([0-9]+)", text)
+    if comma:
+        return float("0." + comma.group(1)) or None
+    fraction = re.fullmatch(r"([1-3])\s*/\s*([24])", text)
+    if fraction:
+        numerator, denominator = map(int, fraction.groups())
+        return numerator / denominator if numerator < denominator else None
+    return {"½": 0.5, "¼": 0.25, "¾": 0.75}.get(text)
+
+
+def dose_amount(found):
+    amount, unit = found.group(1, 2)
+    if not amount:
+        return "적당량"
+    before = found.string[: found.start(1)]
+    # '1정반'은 반이, '1정(500mg)'은 함량의 닫는 괄호가 단위 쪽에 남는다.
+    if UNSURE_BEFORE_AMOUNT.search(before) or "반" in unit or (")" in unit and "(" not in unit):
+        return None
+    # '6세부터 5mL'처럼 단위가 다른 말은 앞의 양으로 보지 않는다.
+    first_amount = rf"(?:[\dIl|¼½¾⅐-⅞]\s*(?:{re.escape(unit)})?|반\s*{re.escape(unit)})"
+    if re.search(rf"{first_amount}\s*{AMOUNT_JOINER}\s*$", before, re.IGNORECASE):
+        return None
+    # '1OmL'(10mL)는 0을 O로 읽은 글자가 단위에 남는다. 'IU'는 단위다.
+    if unit[0] in "OoIl" and unit != "IU":
+        return None
+    # '식후.5mL', 'No.2정'의 점은 소수점인지 마침표인지 모른다.
+    if amount.startswith((".", ",")) and re.search(r"[A-Za-z가-힣]$", before):
+        return None
+    return amount_number(amount)
 
 
 def parse_dose(text):
     found = DOSE.search(text or "")
     if not found:
         return parse_as_needed_first_dose(text)
-    amount, unit, times, days, as_needed = found.groups()
+    _, unit, times, days, as_needed = found.groups()
     return {
-        "1회용량": amount_number(amount) if amount else "적당량",
+        "1회용량": dose_amount(found),
         "단위": unit,
         "1일횟수": int(times) if times else None,
         "일수": int(days) if days else None,
@@ -321,29 +365,32 @@ def parse_as_needed_first_dose(text):
     found = AS_NEEDED_FIRST_DOSE.search(text or "")
     if not found:
         return {"1회용량": None, "단위": None, "1일횟수": None, "일수": None, "필요시": False}
-    amount, unit = found.groups()
     days = DOSE_DAYS.search(text[found.end() :])
     return {
-        "1회용량": amount_number(amount) if amount else "적당량",
-        "단위": unit,
+        "1회용량": dose_amount(found),
+        "단위": found.group(2),
         "1일횟수": None,
         "일수": int(days.group(1)) if days else None,
         "필요시": True,
     }
 
 
-def needs_dose_check(text):
-    """1회 양 글자를 일부만 읽었거나, 앞의 번호를 소수점 앞자리로 읽었을 수 있는지."""
+def needs_dose_check(text) -> bool:
+    """1회 양을 확정하지 못했거나 잘못 읽기 쉬운 표기인지."""
     found = DOSE.search(text or "") or AS_NEEDED_FIRST_DOSE.search(text or "")
-    if not found or not found.group(1):  # 읽지 못한 양·적당량
+    if not found or not found.group(1):
         return False
-    start, end = found.span(1)
-    # '1/2정'·'0,25정'·'0 25정'은 숫자 앞에, '4.mL'는 뒤에 글자가 남는다.
-    if re.search(r"[/,]\s*$|\d\s+$", text[:start]) or text.startswith(".", end):
+    amount = found.group(1)
+    if dose_amount(found) is None or re.search(r"[/,½¼¾]", amount) or amount.startswith(".") or amount.endswith("."):
         return True
-    # '1. 2정'은 번호인지 나뉜 1.2인지 모른다. '0. 25정'·'O. 67포'는 번호로 보지 않는다.
-    whole, _, fraction = found.group(1).partition(".")
-    return fraction[:1].isspace() and any(c in "123456789" for c in whole)
+    # '식후. 5mL'는 '식후 0.5mL'의 0이 빠진 것일 수 있다. 값은 두고 묻는다. 'No.'의 점은 번호 표기다.
+    before = text[: found.start(1)].rstrip().lower()
+    if "." not in amount and before.endswith(".") and not before.endswith("no."):
+        return True
+    # '1. 2정'은 번호인지 나뉜 1.2인지 모른다. '0. 25정'과 'O. 67포'는 번호로 보지 않는다.
+    whole, _, fraction = amount.partition(".")
+    spaced = whole[-1:].isspace() or fraction[:1].isspace()
+    return spaced and any(c in "123456789" for c in whole)
 
 
 def dose_confidences(pieces):
@@ -444,6 +491,7 @@ def read_guide_card(rows, start, end, warning_x):
     name, looks, effect, warning = [], [], [], []
     lower_dose_rows = {}  # 복약안내 칸 둘째 줄부터: 행 번호 → 상자들 (복용법이 이어지는 줄 또는 보관)
     for r in range(start, end):
+        effect_row = []
         for b in rows[r]:
             if b.cx >= warning_x:
                 if len(b.text) > 1:  # 아이콘이 'p' 같은 글자로 읽힌 것은 버린다.
@@ -453,9 +501,11 @@ def read_guide_card(rows, start, end, warning_x):
                     lower_dose_rows.setdefault(r, []).append(b)
             elif b.x0 >= category.x0 - 10:
                 if b not in category_parts:
-                    effect.append(b.text)
+                    effect_row.append(b.text)
             else:
                 (name if r == start else looks).append(b)
+        if effect_row:
+            effect.append(" ".join(effect_row))
 
     continued_boxes, storage = split_lower_dose_rows(lower_dose_rows.values())
     # 복용법 = 첫 줄 복약안내 상자 + 복용법이 이어지는 아래 줄 상자. 글자는 상자 글자를 ' '로 이은 것이다.
@@ -467,6 +517,7 @@ def read_guide_card(rows, start, end, warning_x):
         "성상": " ".join(b.text for b in looks) or None,
         "분류": " ".join(b.text for b in category_parts).strip("[]"),
         "효능": " ".join(effect) or None,
+        "안내줄": [row_text(boxes) for boxes in (dose_boxes, *lower_dose_rows.values()) if boxes] + effect,
         "복용법": dose_text or None,
         **parse_dose(dose_text),
         "보관": " ".join(storage) or None,

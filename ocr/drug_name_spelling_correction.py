@@ -16,6 +16,9 @@ ocr 패키지는 app을 불러오지 않으므로 app/data/drug_permit.csv를 �
 - R4: 처방전 보험코드가 사전 품목 하나(상표 하나)를 가리키면 그 상표와 거리 2까지 고친다. 글자 수가 달라도 된다
   ('광동클래리트로미아이신' → '광동클래리트로마이신'). 함량 숫자가 그 품목과 같아야 한다.
   코드 없이 이름만으로는 거리 2를 고치지 않는다: 정상 이름 '토브렉스점안액'이 다른 약 '토브라덱스점안액'과 거리 2다.
+- R5: OCR이 제형 글자를 빠뜨린 이름을 보험코드 품목 이름으로 채운다 ('지미아이30%시' → '지미아이30%시럽',
+  '라모크린375밀리그람' → '라모크린정375밀리그람'). 코드 품목 이름이 하나이고, 빠진 제형 글자 말고는 모두 같을 때만.
+  제형 낱말이 통째로 빠졌으면 함량 숫자까지 같아야 한다 ('맥시부펜'은 짧게 적은 이름일 수 있어 그대로 둔다).
 2) 함량 숫자 뒤 (상표가 사전 상표와 똑같고, 같은 함량 숫자의 사전 품목이 있을 때만)
 - R2 단위: OCR 단위가 단위가 아닌 글자이고(yg·nng 등) 그 상표·숫자의 사전 품목 단위가 하나뿐일 때,
   알려진 오독(UNIT_MISREADINGS)이거나 보험코드가 그 품목이면 사전 단위 글자로 바꾼다. mg·μg처럼 맞는 단위는 건드리지 않는다.
@@ -66,6 +69,24 @@ UNIT_MISREADINGS = {
     "rng": "mg",
     "밀리그림": "mg",  # 1차 rx 몬테루카스트·뮤코펙트
 }
+
+# R5에서 채울 수 있는 제형 낱말. 긴 낱말을 먼저 본다
+RESTORABLE_FORM_WORDS = (
+    "건조시럽",
+    "연질캡슐",
+    "현탁액",
+    "점안액",
+    "점이액",
+    "시럽",
+    "캡슐",
+    "과립",
+    "크림",
+    "연고",
+    "로션",
+    "정",
+)
+# 이름 뒤 포장·농도 표기: '코미플루현탁용분말6mg/mL'의 '/mL'. '500/2.5밀리그램'의 '/'는 함량이라 남긴다
+PACKAGE_TAIL = re.compile(r"(?<!\d)/.*$")
 
 STRENGTH_PATTERN = re.compile(
     r"(\d+(?:\.\d+)?)\s*(밀리그램|밀리그람|mg|마이크로그램|mcg|μg|µg|밀리리터|ml|그램|g|%|iu)?", re.IGNORECASE
@@ -180,7 +201,7 @@ class NameCorrection:
     name: str
     corrected: bool
     items: tuple[PermitDrugName, ...] = field(default=())  # 고친 이름에 맞는 사전 품목
-    rules: tuple[str, ...] = ()  # 고칠 때 쓴 규칙 ('R1'~'R4'). 고치지 않았으면 ()
+    rules: tuple[str, ...] = ()  # 고칠 때 쓴 규칙 ('R1'~'R5'). 고치지 않았으면 ()
     code_checked: bool = False  # 보험코드가 사전 품목을 가리켰는지
     code_confirmed: bool = False  # 고친 이름의 사전 품목 EDI 코드에 보험코드가 있는지
 
@@ -250,6 +271,10 @@ class PermitDrugNameDictionary:
         new_brand, brand_items, brand_rule = self.correct_brand(name or "", brand, rest, code_items)
         new_rest, rest_items, rest_rules = self.correct_strength_part(new_brand or compare_key(brand), rest, code_items)
         if new_brand is None and new_rest is None:
+            if restored := self.restore_form(name or "", code_items):
+                return NameCorrection(
+                    restored, True, tuple(code_items), rules=("R5",), code_checked=True, code_confirmed=True
+                )
             return NameCorrection(name, False, code_checked=bool(code_items))
         items = rest_items or brand_items
         return NameCorrection(
@@ -319,6 +344,25 @@ class PermitDrugNameDictionary:
         if not fitting:
             return None, (), None
         return listed, fitting, "R4"
+
+    def restore_form(self, name, code_items):
+        """R5: 보험코드 품목 이름에서 제형 글자만 빠진 이름이면 그 품목 이름, 아니면 None."""
+        key = compare_key(name)
+        listed = {PACKAGE_TAIL.sub("", compare_key(e.name)) for e in code_items}
+        if len(key) < MIN_BRAND_LENGTH or len(listed) != 1 or self.is_listed_product(name):
+            return None
+        full = next(iter(listed))
+        missing = len(full) - len(key)
+        if missing <= 0:
+            return None
+        for form in RESTORABLE_FORM_WORDS:
+            if missing > len(form) or (missing == len(form) and not NUMBER_PATTERN.search(key)):
+                continue
+            for found in re.finditer(form, full):
+                # 제형 낱말의 끝 글자들이 빠진 경우만: '시럽' → '시', '정375' → '375'
+                if full[: found.end() - missing] + full[found.end() :] == key:
+                    return full
+        return None
 
     def correct_strength_part(self, brand_key, rest, code_items):
         """R2·R3. 함량 숫자는 그대로 두고 단위 글자·나머지 낱말만 사전 글자로 고친다.

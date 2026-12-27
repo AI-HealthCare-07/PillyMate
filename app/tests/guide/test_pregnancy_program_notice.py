@@ -1,4 +1,4 @@
-"""임신예방프로그램 약의 주의 문장: 여자아이, 만 13세(초경 평균 연령) 이상에게만."""
+"""임신예방프로그램 약의 주의 문장: 만 13세(초경 평균 연령) 이상, 남자아이 제외."""
 
 import pytest
 
@@ -20,10 +20,11 @@ def cards(gender, months, med=ACNE, cautions=("a",)):
         ("FEMALE", 156, True),
         ("FEMALE", 227, True),
         ("MALE", 200, False),
-        (None, 200, False),  # 성별을 고르지 않은 아이
+        (None, 155, False),
+        (None, 156, True),  # 성별을 고르지 않은 아이는 여자아이일 수 있다
     ],
 )
-def test_only_girls_from_thirteen(gender, months, shown):
+def test_from_thirteen_except_boys(gender, months, shown):
     assert (NOTICE in cards(gender, months)) is shown
 
 
@@ -60,7 +61,7 @@ def test_full_card_keeps_every_sentence():
     assert all(w in " ".join(got) for w in ("가.", "나.", "다.", "라."))
 
 
-@pytest.mark.parametrize("gender, shown", [("FEMALE", True), ("MALE", False)])
+@pytest.mark.parametrize("gender, shown", [("FEMALE", True), (None, True), ("MALE", False)])
 def test_generate_guide_adds_notice_and_never_sends_gender(gender, shown):
     sent = []
 

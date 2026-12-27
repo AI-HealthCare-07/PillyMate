@@ -74,11 +74,15 @@ class TestDoseCheckerLabel(TestCase):
         assert await labels(self.child_id, self.helper) == expected
 
     async def test_role_follows_the_child(self) -> None:
-        # 부보호자도 자기 아이 기록에서는 주보호자다
-        own_child = await make_child(self.helper)
+        # 자기 아이를 먼저 등록한 뒤 다른 아이의 부보호자로 연결된 계정
+        mixed = await login("checker-mixed@example.com")
+        await rename("checker-mixed@example.com", HELPER)
+        own_child = await make_child(mixed)
+        await link_caregiver(self.child_id, self.owner, mixed)
         own = await make_prescription(own_child)
         syrup = await med_id(own, "세토펜현탁액")
-        assert await check(own, syrup, "아침", self.helper) == f"주보호자 {HELPER}"
+        assert await check(own, syrup, "아침", mixed) == f"주보호자 {HELPER}"
+        assert await check(self.prescription, self.syrup, "점심", mixed) == f"부보호자 {HELPER}"
 
     async def test_records_saved_before(self) -> None:
         # 이름표 없이 보호자 번호만 저장된 기록 / 체크한 사람을 남기지 않던 때의 기록

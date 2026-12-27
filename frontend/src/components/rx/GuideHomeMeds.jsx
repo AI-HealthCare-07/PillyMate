@@ -4,6 +4,7 @@ import { fetchHomeMedications, fetchHomeMedicationTips } from '../../api/homeMed
 import { fetchMedicationInteractions } from '../../api/medicationInteractions.js';
 import { InteractionCard } from '../home/MedicationInteractions.jsx';
 import { GuideSources, TipList } from './guide.jsx';
+import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
 
 /** 이 처방과 집 약에 관한 결과만 남겨요(다른 처방끼리의 결과는 홈에서 봐요). */
 function forThisGuide(result, prescriptionId) {
@@ -41,27 +42,35 @@ function HomeMed({ med, tips, tipsState }) {
  * 주의점도 저장하지 않고 열 때마다 받아요. 얼마나 자주 쓰는지 앱이 몰라서 횟수·간격은 서버가 빼고 줘요.
  * 그래서 이미 만든 가이드도 다시 만들 필요가 없어요. 쓰는 중인 집 약이 없으면 아무것도 보이지 않아요.
  */
-export function GuideHomeMeds({ childId, prescriptionId, onEdit }) {
+export function GuideHomeMeds({ childId, prescriptionId, version, onEdit }) {
   const [meds, setMeds] = useState([]);
   const [failed, setFailed] = useState(false);
   const [check, setCheck] = useState({ state: 'loading', result: null });
   const [tips, setTips] = useState({ state: 'loading', byId: {} });
+  const retry = useRetryWhileFailed(failed || tips.state === 'error' || check.state === 'error');
 
+  // 아이·처방이 바뀌면 비우고 시작해요. 다른 보호자가 집 약을 바꿔 다시 받을 때는 지금 보이는 것을 둔 채 받아요.
   useEffect(() => {
-    let cancelled = false;
     setMeds([]);
     setFailed(false);
     setCheck({ state: 'loading', result: null });
     setTips({ state: 'loading', byId: {} });
+  }, [childId, prescriptionId]);
+
+  useEffect(() => {
+    let cancelled = false;
     fetchHomeMedications(childId)
       .then((rows) => {
         const active = rows.filter((m) => m.active);
         if (cancelled) return undefined;
+        setFailed(false);
         setMeds(active);
         if (!active.length) return undefined;
         fetchHomeMedicationTips(childId)
           .then((rows) => { if (!cancelled) setTips({ state: 'done', byId: Object.fromEntries(rows.map((t) => [t.home_medication_id, t])) }); })
-          .catch(() => { if (!cancelled) setTips({ state: 'error', byId: {} }); });
+          .catch(() => { if (!cancelled) setTips((prev) => ({ state: 'error', byId: prev.byId })); });
+        // 목록이 바뀌었을 수 있어요. 새 약을 확인하기 전에 지난 결과로 '찾지 못했어요'라고 말하지 않아요.
+        setCheck((prev) => ({ state: 'loading', result: prev.result }));
         // 식약처 조회는 처음에 몇 초 넘게 걸려요. 바로 알 수 있는 같은 성분 결과를 먼저 보여 주고, 다 확인되면 바꿔요.
         // 먼저 받은 결과가 이미 다 확인된 것이면(받아 둔 결과가 있으면) 다시 묻지 않아요.
         return fetchMedicationInteractions(childId, { cachedOnly: true })
@@ -80,9 +89,9 @@ export function GuideHomeMeds({ childId, prescriptionId, onEdit }) {
       })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
-  }, [childId, prescriptionId]);
+  }, [childId, prescriptionId, version, retry]);
 
-  if (failed) return <p className="text-14 text-muted">집에서 함께 쓰는 약을 불러오지 못했어요. 홈에서 확인해 주세요.</p>;
+  if (failed && !meds.length) return <p className="text-14 text-muted">집에서 함께 쓰는 약을 불러오지 못했어요. 홈에서 확인해 주세요.</p>;
   if (!meds.length) return null;
   const { state, result } = check;
   // 비교할 약이 둘은 있어야 '찾지 못했어요'라고 말해요(견줄 약이 없으면 서버는 DUR을 조회하지 않아요).

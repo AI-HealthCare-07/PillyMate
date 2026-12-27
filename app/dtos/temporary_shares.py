@@ -83,3 +83,6 @@ class TemporaryShareDoseRequest(TemporaryShareAccessRequest):
     medication_id: int = Field(gt=0)
     slot: Literal["아침", "점심", "저녁", "자기 전"]
     is_taken: bool
+    # 보호자 복약 체크(DoseCheckRequest)와 같은 뜻. 돌보미에게는 약 이름 없이 겹친다는 사실만 알린다.
+    check_overlap: bool = False
+    confirm_overlap: str | None = Field(default=None, max_length=4000)

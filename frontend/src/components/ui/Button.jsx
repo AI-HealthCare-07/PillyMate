@@ -10,14 +10,15 @@ const variants = {
 
 /** Figma: Button/Primary · Secondary · Disabled (+ 확인 창용 Danger) — 높이 52, 가로 패딩 20, 모서리 12, 16px SemiBold */
 export function Button({ variant = 'primary', className = '', disabled, children, ...props }) {
-  const v = disabled ? 'disabled' : variant;
+  const kind = disabled ? 'disabled' : variant;
   // 화면에서 높이(h-*)를 넘기면 그 값을 써요. 기본은 52px.
   const height = /(^|\s)h-/.test(className) ? '' : 'h-13';
   return (
     <button
       type="button"
       disabled={disabled}
-      className={`inline-flex ${height} items-center justify-center rounded-lg px-5 text-16 font-semibold tracking-[-0.01em] transition-colors ${variants[v]} ${className}`}
+      className={`inline-flex ${height} items-center justify-center rounded-lg px-5 text-16 font-semibold tracking-[-0.01em] transition-colors ${variants[kind]} ${className}`}
+      data-variant={kind}
       {...props}
     >
       {children}
@@ -40,16 +41,16 @@ export function SmallButton({ icon: Icon, children, className = '', ...props }) 
 }
 
 /** 44px 아이콘 버튼 — 패딩 10, 모서리 10 */
-export const IconButton = forwardRef(function IconButton({ icon: Icon, label, tone = 'ink', className = '', ...props }, ref) {
+export const IconButton = forwardRef(function IconButton({ icon: Icon, label, tone = 'ink', size = 24, className = '', ...props }, ref) {
   return (
     <button
       ref={ref}
       type="button"
       aria-label={label}
-      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-sunk ${tone === 'muted' ? 'text-muted' : 'text-ink'} ${className}`}
+      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-sunk ${{ muted: 'text-muted', quiet: 'text-edge' }[tone] ?? 'text-ink'} ${className}`}
       {...props}
     >
-      <Icon size={24} strokeWidth={1.75} aria-hidden />
+      <Icon size={size} strokeWidth={1.75} aria-hidden />
     </button>
   );
 });
