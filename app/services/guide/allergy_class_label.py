@@ -462,23 +462,60 @@ _FREE_NEG = re.compile(
 _OTHER_SUBJECT = re.compile(r"있|으로|입원|앓|받았|인데|이고|이라|때문|약|열|기침|콧물|구토|토[는은도]|설사|발진")
 
 
+# 부정이 누구 이야기인지 볼 때는 '친구는 검사했는데 천식이 아니래요'의 친구도 다른 사람으로 본다 ('친구 집에 다녀온 뒤'는 아님)
+_OTHER_PERSON = re.compile(MEMO_FAMILY.pattern + r"|친구(?:들)?(?:이|가|은|는|도)(?=\s)")
+
+
+def _about_other(before: str) -> bool:
+    """질환 앞의 글로 보아 다른 사람 이야기인지. 가족·친구 뒤에 이 아이를 다시 말하면 아이 이야기다."""
+    others = list(_OTHER_PERSON.finditer(before))
+    return bool(others) and not MEMO_CHILD.search(before, others[-1].end())
+
+
+# 질환을 말하기 전에 가족·친구나 이 아이를 다시 말하는지
+_PERSON_FIRST = re.compile(
+    "(?:(?!"
+    + "|".join(rx for rx in MEMO_DZ.values())
+    + r").)*?(?:"
+    + _OTHER_PERSON.pattern
+    + "|"
+    + MEMO_CHILD.pattern
+    + ")"
+)
+
+
+def _split_at_inde(segment: str) -> list[str]:
+    """'…인데'로 이은 글을 나눈다. '엄마가 천식인데 천식이 유전될까 걱정돼요'는 뒤도 엄마 이야기의 이어짐이라 나누지 않는다 (#318 리뷰)."""
+    parts, start = [], 0
+    for m in re.finditer(r"(?<=[가-힣])인데\s", segment):
+        if not _about_other(segment[start : m.start()]) or _PERSON_FIRST.match(segment, m.end()):
+            parts.append(segment[start : m.start()])
+            start = m.end()
+    return [*parts, segment[start:]]
+
+
 def _free_text_hits(text: str) -> set[str]:
     """머리말 없이 적은 특이사항 → 질환 이름들. 부정·가족 병력은 뺀다."""
     hits: set[str] = set()
-    for clause in re.split(r"[,，/、;.!?\n]+|(?<=[가-힣])(?:지만|는데|은데|고)\s", _NOT_DISEASE.sub(" ", text)):
+    segments = re.split(r"[,，/、;.!?\n]+|(?<=[가-힣])(?:지만|는데|은데|고)\s", _NOT_DISEASE.sub(" ", text))
+    for clause in [c for segment in segments for c in _split_at_inde(segment)]:
         for name in _memo_hits(clause):
             rx = MEMO_DZ.get(name) or MEMO_HISTORY[name][1]
             if re.search(rx.replace(_ORGAN_END, r"(?!)"), clause):
                 hits.add(name)
     # 토막을 나누면 '천식 검사했는데 아니래요'의 부정이 떨어지므로, 질환 뒤 같은 문장 안의 부정은 나누기 전 글로 본다
-    for sentence in re.split(r"[.!?\n,，;]+", text):
-        for name in list(hits):
-            rx = MEMO_DZ.get(name) or MEMO_HISTORY[name][1]
-            ends = [m.end() for m in re.finditer(rx, sentence)]
-            neg = _FREE_NEG.search(sentence, ends[-1]) if ends else None
-            between = sentence[ends[-1] : neg.start()] if neg else ""
-            if neg and len(between) <= 12 and not _OTHER_SUBJECT.search(between):
-                hits.discard(name)
+    # '우리 아이는 천식이에요. 친구는 천식이 아니에요'처럼 다른 사람의 부정이면 아이의 질환은 그대로 둔다 (#306 리뷰)
+    for sentence in re.split(r"[.!?\n]+", text):
+        for part in re.finditer(r"[^,，;]+", sentence):
+            for name in list(hits):
+                rx = MEMO_DZ.get(name) or MEMO_HISTORY[name][1]
+                ends = [m.end() for m in re.finditer(rx, part[0])]
+                neg = _FREE_NEG.search(part[0], ends[-1]) if ends else None
+                between = part[0][ends[-1] : neg.start()] if neg else ""
+                if not neg or len(between) > 12 or _OTHER_SUBJECT.search(between):
+                    continue
+                if not _about_other(sentence[: part.start() + ends[-1]]):
+                    hits.discard(name)
     return hits
 
 
