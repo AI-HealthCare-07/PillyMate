@@ -135,28 +135,58 @@ test('홈: 알레르기 확인에 실패하면 다시 확인할 수 있다', asy
   await expect(page.getByRole('button', { name: '다시 확인' }).filter({ visible: true })).toBeVisible();
 });
 
+const HIT = { level: 'warning', source: 'home', home_medication_id: 999991, name: '걸린약', reason: '땅콩 성분이 들어 있어요.' };
+const UNCHECKED = { level: 'unchecked', source: 'home', home_medication_id: 999992, name: '모르는약', reason: '' };
+const allergyModal = (page) => page.getByRole('alertdialog', { name: '알레르기를 확인해야 하는 약이 있어요' });
+const top = async (l) => (await l.filter({ visible: true }).first().boundingBox()).y;
+/** 땅콩 알레르기가 있는 가온이의 홈. warnings는 그때그때 바꿀 수 있어요. */
+async function openAllergyHome(page, reply, width = 390) {
+  const s = await seed();
+  await page.setViewportSize({ width, height: 844 });
+  await withChild(page, s, { allergies: ['땅콩'] });
+  await page.route('**/api/v1/children/*/allergy-warnings*', (r) => r.fulfill(reply()));
+  await openHome(page, s);
+  return s;
+}
+
 for (const [what, reply, notice] of [
   ['확인 실패', { status: 500, json: {} }, '지금 쓰는 약의 알레르기를 확인하지 못했어요.'],
-  ['걸린 약과 확인하지 못한 약', { json: { warnings: [
-    { level: 'warning', source: 'home', home_medication_id: 999991, name: '걸린약', reason: '땅콩 성분이 들어 있어요.' },
-    { level: 'unchecked', source: 'home', home_medication_id: 999992, name: '모르는약', reason: '' },
-  ], unchecked_allergies: [] } }, '알레르기를 확인하지 못한 약이 있어요: 모르는약.'],
+  ['확인하지 못한 약', { json: { warnings: [UNCHECKED], unchecked_allergies: [] } }, '알레르기를 확인하지 못한 약이 있어요: 모르는약.'],
 ]) {
-  test(`홈: 휴대폰에서 알레르기 안내는 먹였어요 버튼보다 위에 있다: ${what}`, async ({ page }) => {
-    const s = await seed();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await withChild(page, s, { allergies: ['땅콩'] });
-    await page.route('**/api/v1/children/*/allergy-warnings*', (r) => r.fulfill(reply));
-    await openHome(page, s);
-    const top = async (l) => (await l.filter({ visible: true }).first().boundingBox()).y;
+  test(`홈: 휴대폰에서 배지로 알 수 없는 알레르기 안내는 먹였어요 버튼보다 위에 있다: ${what}`, async ({ page }) => {
+    await openAllergyHome(page, () => reply);
     await expect(page.getByText(notice).filter({ visible: true })).toHaveCount(1);
-    const doses = await top(page.getByRole('region', { name: '먹는 때별 약' }).getByRole('button', { name: /먹였어요$/ }));
-    expect(await top(page.getByText(notice))).toBeLessThan(doses);
-    if (what === '확인 실패') return;
-    // 약 줄의 배지에는 이유가 보이지 않아서, 걸린 이유와 확인하라는 문장도 먹이기 전에 보여야 해요.
-    for (const text of ['땅콩 성분이 들어 있어요.', '먹이거나 바르기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.']) {
-      expect(await top(page.getByText(text))).toBeLessThan(doses);
-    }
+    expect(await top(page.getByText(notice))).toBeLessThan(await top(slots(page).getByRole('button', { name: /먹였어요$/ })));
+    await expect(allergyModal(page)).toHaveCount(0);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`홈: 알레르기에 걸린 약은 창으로 먼저 알리고 확인했어요를 눌러야 닫힌다: ${width}px`, async ({ page }) => {
+    let warnings = [HIT];
+    await openAllergyHome(page, () => ({ json: { warnings, unchecked_allergies: [] } }), width);
+    const modal = allergyModal(page);
+    for (const text of ['걸린약', '땅콩 성분이 들어 있어요.', '먹이거나 바르기 전에 처방한 의사나 약사에게 꼭 확인해 주세요.']) await expect(modal).toContainText(text);
+    // Esc나 바깥을 눌러도 닫히지 않고, 뒤의 먹였어요도 눌리지 않아요.
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    await expect(modal.getByRole('button')).toHaveCount(1);
+    await expect(slots(page).locator('[role=tabpanel]:not([inert])').getByRole('button', { name: /먹였어요$/ }).last().click({ trial: true, timeout: 1000 })).rejects.toThrow();
+    await modal.getByRole('button', { name: '확인했어요' }).click();
+    await expect(modal).toHaveCount(0);
+    // 닫은 뒤에도 이유는 홈의 빨간 카드에서 다시 볼 수 있어요. 휴대폰은 약 카드 아래예요.
+    const card = page.getByRole('heading', { name: '알레르기를 확인해야 하는 약이 있어요' });
+    await expect(card).toBeVisible();
+    if (width === 390) expect(await top(card)).toBeGreaterThan(await top(slots(page).getByRole('button', { name: /먹였어요$/ })));
+    // 다른 화면에 다녀와도 다시 막지 않고, 앱을 새로 열면 다시 알려요.
+    await page.getByRole('link', { name: 'MY' }).or(page.getByRole('button', { name: 'MY' })).filter({ visible: true }).first().click();
+    await expect(page.getByRole('heading', { name: 'MY', level: 1 })).toBeVisible();
+    await page.getByRole('link', { name: '홈' }).or(page.getByRole('button', { name: '홈' })).filter({ visible: true }).first().click();
+    await expect(card).toBeVisible();
+    await expect(modal).toHaveCount(0);
+    warnings = [HIT, { ...HIT, home_medication_id: 999993, name: '새로걸린약' }];
+    await page.reload();
+    await expect(modal).toContainText('새로걸린약');
   });
 }
 
