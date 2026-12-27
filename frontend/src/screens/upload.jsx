@@ -229,22 +229,21 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     setRereadAsk(false);
     go('confirm', { prescriptionId: current.registeredPrescriptionId });
   };
-  // 이름 확인에 체크하기 전에는 누를 수 없어요. 왜 안 눌리는지 버튼 위에 적어 줘요.
+  // 이름 확인에 체크하기 전에는 누를 수 없어요.
   const needsNameCheck = !consentBlocked && !nameChecked;
   const checkName = (v) => { setNameChecked(v); if (v) setError(''); };
   const nameCheckLabel = (
     <span className="text-14 font-medium text-ink">{childInfo?.name ?? '고른 아이'}의 {sourceType === 'PILL_BAG' ? '약봉투가' : '처방전이'} 맞아요</span>
   );
-  // 모바일은 이름 확인 칸을 늘 보이는 아래 버튼 위에 둬요. 안내 상자에 두면 사진을 고른 뒤 체크하러 다시 위로 올라가야 해요.
-  // 데스크톱은 안내 상자 안에 둬요. 두 칸은 같은 값을 쓰고 화면 너비에 따라 하나만 보여요.
-  const readButton = (mobile) => (
+  // 이름 확인 칸은 버튼 바로 위에 둬요. 안내 상자에 두면 사진과 추가 정보를 넣은 뒤 체크하러 다시 위로 올라가야 해요.
+  // 모바일(늘 보이는 아래 자리)과 데스크톱(오른쪽 칸 맨 아래)에 하나씩 있고, 같은 값을 쓰며 화면 너비에 따라 하나만 보여요.
+  const readButton = (
     <div className="flex w-full flex-col gap-2">
-      {mobile && !consentBlocked && (
+      {!consentBlocked && (
         <CheckRow checked={nameChecked} onChange={checkName} className="min-h-11 rounded-md border border-edge/50 bg-surface px-3 py-2">
           {nameCheckLabel}
         </CheckRow>
       )}
-      {!mobile && needsNameCheck && <p className="text-center text-13 text-muted">위 &lsquo;1. 이름 확인&rsquo;에 체크하면 읽을 수 있어요.</p>}
       <Button className="w-full" disabled={consentBlocked || needsNameCheck} onClick={startReading}>{consentBlocked ? '동의를 마치면 올릴 수 있어요' : '처방 내용 읽기'}</Button>
     </div>
   );
@@ -262,9 +261,9 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             <p className="font-bold">이름 확인</p>
             <p>
               {sourceLabel(sourceType)}의 환자 이름이 <b className="font-semibold">{childInfo?.name ?? '고른 아이'}</b>인지 봐 주세요.
-              {!desktop && !consentBlocked && ' 맞으면 화면 아래 칸에 체크해 주세요.'}
+              {!consentBlocked && " 맞으면 '처방 내용 읽기' 버튼 위 칸에 체크해 주세요."}
             </p>
-            {(desktop || consentBlocked) && (
+            {consentBlocked && (
               <CheckRow checked={nameChecked} onChange={checkName} className="mt-2 min-h-12 rounded-lg border border-edge/50 px-3 py-2">
                 {nameCheckLabel}
               </CheckRow>
@@ -284,7 +283,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
   );
   const fileButton = 'inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-lg bg-quiet px-2 py-2 text-16 font-semibold hover:bg-quiet-hover';
   return (
-    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" className="lg:!pt-4" />} actions={{ mobile: readButton(true), desktop: null }} actionsBar={false}>
+    <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" className="lg:!pt-4" />} actions={{ mobile: readButton, desktop: null }} actionsBar={false}>
       <Body className="max-lg:gap-3 lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-x-8 xl:grid-cols-[400px_minmax(0,1fr)]">
         <div ref={uploadColumn} className={`flex min-w-0 flex-col gap-3 lg:gap-5 ${columnFits ? 'lg:sticky lg:top-[72px]' : ''}`}>
           <div className="flex flex-col gap-2 lg:gap-2.5">
@@ -391,7 +390,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             />
             <Field label="특이사항" multiline placeholder="예: 어제부터 39도 열이 나요" helper="적어 주시면 가이드에 반영돼요." value={note} onChange={(e) => setNote(e.target.value)} className="border-t border-line pt-4" />
           </Panel>
-          <div className="hidden lg:flex lg:border-t lg:border-line lg:pt-6">{readButton(false)}</div>
+          <div className="hidden lg:flex lg:border-t lg:border-line lg:pt-6">{readButton}</div>
         </div>
       </Body>
       <AlertDialog onClose={() => setRereadAsk(false)} open={rereadAsk} title="이미 읽은 파일이에요" description="이 파일로 만든 '확인 전' 처방이 있어요. 다시 읽으면 같은 처방이 하나 더 생겨요.">
