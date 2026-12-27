@@ -648,3 +648,62 @@ def test_medicine_or_symptom_period_is_not_age(text):
 )
 def test_age_is_still_age(text):
     assert is_young_infant_fever(text, 60)
+
+
+# ---- '개월'이 아니라 '달'·'주'·'일'로 말한 아기 나이
+@pytest.mark.parametrize("months", [None, 60])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "두 달 된 아기인데 열이 38도예요",
+        "한 달 된 아기 38.5도예요",
+        "2달 된 아기가 열이 38.2도예요",
+        "두달된 애기 열이 38도예요",
+        "8주 된 아기인데 열이 38도예요",
+        "50일 된 아기 열이 38.3도예요",
+        "한두 달 된 아기인데 열이 38도예요",
+        "두세 달 된 아기인데 열이 38도예요",
+        "두 달짜리 아기가 열이 38도예요",
+        "약 두 달 된 아기인데 열이 38도예요",
+        "두 달밖에 안 된 아기인데 열이 38도예요",
+        "석 달 안 된 아기인데 열이 38도예요",
+        "세 달 조금 안 된 아기인데 열이 38도예요",
+        "아기가 두 달 됐는데 열이 38도예요",
+        "둘째가 이제 두 달인데 체온이 38.6도예요",
+        "열이 38도예요. 두 달 된 아들이에요",
+    ],
+)
+def test_spoken_infant_age(text, months):
+    assert is_young_infant_fever(text, months)
+
+
+@pytest.mark.parametrize("months", [None, 60])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "석 달 된 아기인데 열이 38도예요",
+        "다섯 달 된 아기인데 열이 38도예요",
+        "열한 달 된 아기인데 열이 38도예요",
+        "열두 달 된 아기가 열이 38도예요",
+        "열두 개월 아기가 열이 38도예요",  # '두 개월'로 읽혀 응급실 안내가 나가던 말
+        "스물두 달 된 아기 열이 38도예요",
+        "100일 된 아기인데 열이 38도예요",
+        "두 달 된 아기인데 열이 37.4도예요",
+        "두 달 된 아기 때 열이 39도였어요",
+        "두 달 전에 열이 39도였어요",
+        "어린이집 다닌 지 한 달 된 아이가 열이 38도예요",
+        "열난 지 3일 된 아기가 38.5도예요",
+        "아기가 3일 됐는데 열이 38도예요 안 떨어져요",
+        "아기가 두 달째 기침하고 열이 38도예요",
+        "두 달 된 약을 먹였는데 열이 38도예요",
+        "일주일 된 감기인데 열이 38도예요",
+    ],
+)
+def test_other_spoken_period_is_not_young_infant(text, months):
+    assert not is_young_infant_fever(text, months)
+
+
+def test_spoken_infant_age_reply_does_not_call_llm():
+    llm = FakeLLM()
+    assert YOUNG_INFANT_FEVER_REPLY in ask("두 달 된 아기인데 열이 38도예요", llm, months=60)["reply"]
+    assert llm.calls == 0

@@ -62,12 +62,13 @@ _TEMP_USE = re.compile(
     r"^\s*(?:씨)?\s*(?:정도의?|쯤)?\s*(?:물(?=에|로|이\s|\s*온도)|분유(?=에|로|를\s*타)|로\s*(?:맞|데|끓|타)|에\s*(?:타|맞|데))"
 )
 _AGE = re.compile(
-    r"(?P<born>(?:생후|태어난\s*지|(?<![가-힣])난\s*지)\s*)?(?P<n>\d+|한|두|세|네)\s*(?P<unit>개월|달|주|일)"
+    r"(?P<born>(?:생후|태어난\s*지|(?<![가-힣])난\s*지)\s*)?(?P<n>\d+|(?:열|스물)?(?:한|두|세|석|네|넉|다섯|여섯|일곱|여덟|아홉)|열|스무)"
+    r"\s*(?P<unit>개월|달|주|일)"
     r"(?!\s*(?:전|동안|째|간|치|분|뒤|후|내내|이상|마다|에\s*한|연속|넘게|만에|정도\s*(?:됐|되|지)))"
 )
 _NOT_AGE_BEFORE = re.compile(r"(?:지|임신|약|처방|복용)\s*$")  # "입원한 지 2개월", "먹은 지 1개월"
 _UNDER = re.compile(
-    r"^\s*(?:미만|이하|(?:도|이|가)?\s*(?:채\s*)?(?:안|못)\s*(?:된|됐|되|돼|넘|찬))(?:\s*(?P<baby>아기|애기|아이|애|신생아))?"
+    r"^\s*(?:미만|이하|(?:도|이|가)?\s*(?:(?:채|조금|좀)\s*)?(?:안|못)\s*(?:된|됐|되|돼|넘|찬))(?:\s*(?P<baby>아기|애기|아이|애|신생아))?"
 )
 # "약을 2개월 먹였는데", "2개월 처방 받았는데", "기침이 2개월 됐는데"는 기간이다. 등록된 아이가 3개월 이상일 때만 본다
 _PERIOD_BEFORE = re.compile(
@@ -75,22 +76,63 @@ _PERIOD_BEFORE = re.compile(
     r"(?:을|를|이|가|은|는|도)?\s*(?:(?:벌써|거의|약|한|총)\s*)?$"
 )
 _PERIOD_AFTER = re.compile(r"^\s*(?:정도|쯤|가까이)?\s*(?:처방|먹|복용|투약|치료|입원|다녔|다니|썼|쓰고|발랐|바르)")
-_KOREAN = {"한": 1, "두": 2, "세": 3, "네": 4}
+_ONES = {"한": 1, "두": 2, "세": 3, "석": 3, "네": 4, "넉": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9}
 _DAYS = {"개월": 30.4, "달": 30.4, "주": 7, "일": 1}
 _OLDER = re.compile(r"(?<!\d)\d+\s*(?:살|세(?!트))|첫째|큰\s*애|큰\s*아이|언니|오빠|누나|형(?=이|은|아|도|\s)")
 _BABY = re.compile(r"아기|애기|둘째|셋째|막내|동생|신생아")
+# '생후' 없이 '달'·'주'·'일'로 말한 나이: "두 달 된 아기", "8주 된 애기", "두 달짜리 아기". "두 달 된 아기 때"는 지난 일이다
+_OLD_BABY = re.compile(
+    r"^\s*(?:(?:정도|쯤|조금|좀|갓|막|밖에|남짓|넘은|넘는|지난|안|된|되는|짜리|배기)\s*)*"
+    r"(?:우리\s*|저희\s*)?(?:아기|애기|아가|신생아|아이|애(?![가-힣]*견)|딸|아들|둘째|셋째|막내|동생|조카|손주|손자|손녀)"
+    r"(?!\s*(?:일\s*)?때)"
+)
+# "아기가 두 달 됐는데", "둘째가 이제 두 달이에요". '일'·'주'는 아픈 기간일 때가 많아("아기가 3일 됐는데 열이") '달'만 본다
+_ABOUT = re.compile(r"(?<![가-힣])약\s+$")  # "약 두 달 된 아기"의 '약'(대략)
+_BABY_IS = re.compile(rf"(?:{_BABY.pattern}|아가|딸|아들)(?:가|이|는|은)?\s*(?:(?:이제|아직|지금|막|갓|겨우)\s*)*$")
+_IS_OLD = re.compile(
+    r"^\s*(?:(?:정도|쯤|조금|좀|밖에|남짓)\s*)*(?:안\s*)?(?:된|됐|되었|됬|되|넘|인데|이고|이에요|예요|이라|이야|입니)"
+)
+
+
+def _number(word: str, before: str) -> int:
+    """'2', '두', '열두'를 수로. '두세 달'처럼 이어 말하면 어린 쪽으로 본다."""
+    if word.isdigit():
+        return int(word)
+    if word in ("열", "스무"):
+        return 10 if word == "열" else 20
+    tens = 10 if word.startswith("열") else 20 if word.startswith("스물") else 0
+    ones = _ONES[word.removeprefix("열").removeprefix("스물")]
+    if not tens and ones > 1 and before.endswith(("한", "두", "서", "너")):
+        ones -= 1
+    return tens + ones
+
+
+def _is_about_old_baby(text: str, m: re.Match[str]) -> bool:
+    return bool(_ABOUT.search(text[: m.start()]) and _OLD_BABY.search(text[m.end() :]))
+
+
+def _is_age(text: str, m: re.Match[str]) -> bool:
+    """그 말이 나이인지. '개월'은 '지 2개월'·'약 2개월' 같은 기간만 빼고, '달'·'주'·'일'은 아기 이야기일 때만 나이로 본다."""
+    if m["born"] or _is_about_old_baby(text, m):
+        return True
+    before, after = text[: m.start()], text[m.end() :]
+    if _NOT_AGE_BEFORE.search(before):
+        return False
+    if m["unit"] == "개월" or _OLD_BABY.search(after):
+        return True
+    return m["unit"] == "달" and bool(_BABY_IS.search(before) and _IS_OLD.search(after))
 
 
 def _is_period(text: str, m: re.Match[str]) -> bool:
     before = text[: m.start()]
-    if m["born"] or re.search(rf"(?:{_BABY.pattern})(?:가|이|는|은)?\s*$", before):
+    if m["born"] or _is_about_old_baby(text, m) or re.search(rf"(?:{_BABY.pattern})(?:가|이|는|은)?\s*$", before):
         return False
     return bool(_PERIOD_BEFORE.search(before) or _PERIOD_AFTER.search(text[m.end() :]))
 
 
 def _said_days(text: str, months: int | None = None) -> float | None:
     """질문에 적힌 아기 나이(일). '2개월 전', '3일째', '입원한 지 2개월'은 나이가 아니다.
-    '달'·'주'·'일'은 '생후'나 '태어난 지'가 있을 때만 나이로 본다."""
+    '달'·'주'·'일'은 '생후'가 있거나 "두 달 된 아기"처럼 아기를 말할 때만 나이로 본다."""
     if re.search(r"신생아|갓난", text):
         return 0
     if re.search(r"(?:백|(?<!\d)100)\s*일\s*(?:도|이)?\s*(?:안|전|못|미만)", text):
@@ -98,12 +140,13 @@ def _said_days(text: str, months: int | None = None) -> float | None:
     for m in _AGE.finditer(text):
         if months is not None and months >= YOUNG_INFANT_MONTHS and _is_period(text, m):
             continue
+        days = _number(m["n"], text[: m.start("n")]) * _DAYS[m["unit"]]
         # "3개월 미만", "3개월도 안 된 아기"는 3개월보다 어리다. "3일도 안 됐는데"는 기간일 수 있어 '안 된 아기'일 때만
         if under := _UNDER.search(text[m.end() :]):
             if m["born"] or m["unit"] == "개월" or under["baby"]:
-                return (_KOREAN.get(m["n"]) or int(m["n"])) * _DAYS[m["unit"]] - 1
-        if m["born"] or (m["unit"] == "개월" and not _NOT_AGE_BEFORE.search(text[: m.start()])):
-            return (_KOREAN.get(m["n"]) or int(m["n"])) * _DAYS[m["unit"]]
+                return days - 1
+        if _is_age(text, m):
+            return days
     return None
 
 
