@@ -11,7 +11,7 @@ import { GuardianCodeModal } from '../components/child/GuardianCodeModal.jsx';
 import { alarmGroups } from '../components/my/alarmGroups.js';
 import { ChildListStatus, MyAction, row } from '../components/my/MyRows.jsx';
 import { Button } from '../components/ui/Button.jsx';
-import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { Avatar, Panel } from '../components/ui/misc.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
 import { PushOptIn } from '../components/ui/PushOptIn.jsx';
@@ -209,9 +209,9 @@ export function MyScreen({ go, onTab }) {
   };
 
   return (
-    <AppShell tab="my" onTab={onTab} scroll="document" header={<Header title="MY" />}>
-      <Body>
-        <ProfileCard role={role} />
+    <AppShell tab="my" onTab={onTab} scroll="document" hero={<PageHero title="MY" />}>
+      <Body className="!pt-0">
+        <div data-hero-card><ProfileCard role={role} /></div>
         <MySection title="아이">
           {notice && <p role="status" className="rounded-lg bg-brand-soft px-4 py-3 text-15 font-medium text-brand">{notice}</p>}
           <Panel className="divide-y divide-line">

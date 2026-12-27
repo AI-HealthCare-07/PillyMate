@@ -85,7 +85,8 @@ function useDoseReminders() {
 }
 
 /** 상단 바 알림 버튼 — 아이 모두의 약 먹일 시간 알림 수를 빨간 배지로 보여 줘요. */
-export function NotificationMenu({ onNavigate }) {
+export function NotificationMenu({ onNavigate, tone = 'paper' }) {
+  const brand = tone === 'brand';
   const { due, next, byChild } = useDoseReminders();
   const { selectChild } = useSelectedChild();
   const { toggleDose } = useRecords();
@@ -108,12 +109,12 @@ export function NotificationMenu({ onNavigate }) {
           type="button"
           onClick={toggle}
           aria-label={count ? `알림 ${count}개` : '알림'}
-          className={`relative inline-flex size-11 items-center justify-center rounded-full transition-colors ${isOpen ? 'bg-brand-soft text-brand' : 'text-ink hover:bg-sunk'}`}
+          className={`relative inline-flex size-11 items-center justify-center rounded-full transition-colors ${isOpen ? 'bg-brand-soft text-brand' : brand ? 'text-on-brand hover:bg-on-brand/10' : 'text-ink hover:bg-sunk'}`}
           {...props}
         >
           <Bell size={22} strokeWidth={1.75} aria-hidden />
           {count > 0 && (
-            <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-on-brand ring-2 ring-surface">
+            <span className={`absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-on-brand ring-2 ${brand ? 'ring-brand' : 'ring-surface'}`}>
               {count}
             </span>
           )}
