@@ -600,8 +600,8 @@ function readAlarmSince() {
 export function RecordsProvider({ children }) {
   const [rawState, setState] = useState(() => ({ prescriptionReads: {}, alarmReads: {}, doses: {}, visits: [], courses: [], guides: [], alarmEnabled: {}, alarmSince: readAlarmSince(), alarmTimes: {}, removedChildIds: [], deletedPrescriptionIds: [], deletedHealthRecordIds: [] }));
   const server = useServerPrescriptionRecords();
-  const serverVisits = useRef(server.visits);
-  serverVisits.current = server.visits;
+  const serverVisitsRef = useRef(server.visits);
+  serverVisitsRef.current = server.visits;
   // 렌더에서도 새 서버 값을 바로 쓰고, 메모리의 임시 값도 지워 다시 나타나지 않게 해요.
   const state = useMemo(() => retirePrescriptionOverrides(rawState, server.recordReads), [rawState, server.recordReads]);
   useEffect(() => {
@@ -931,7 +931,7 @@ export function RecordsProvider({ children }) {
       saveServerGuide: (prescriptionId, guideResponse, { title } = {}) => {
         const visitId = `rx${prescriptionId}`;
         // 이번 방문에 확정한 처방뿐 아니라, 서버에서 불러온 확정 처방(홈·건강기록에서 '가이드 만들기')에도 붙여요.
-        const serverVisit = serverVisits.current.find((v) => v.id === visitId);
+        const serverVisit = serverVisitsRef.current.find((v) => v.id === visitId);
         const afterRead = server.getRecordReadSequence();
         setState((prev) => {
           const before = prev.visits.find((v) => v.id === visitId) ?? serverVisit;

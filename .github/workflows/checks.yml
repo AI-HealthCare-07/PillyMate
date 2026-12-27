@@ -144,6 +144,9 @@ jobs:
           npm ci
           npm run build
 
+      - name: Run frontend unit tests
+        run: node --test frontend/tests/*.test.mjs
+
       - name: Install Playwright
         working-directory: e2e
         run: |
