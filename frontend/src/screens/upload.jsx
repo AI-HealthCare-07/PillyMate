@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AlertTriangle, Camera, Check, Circle, EyeOff, FileText, ImageIcon, RefreshCw, Upload } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Circle, EyeOff, FileText, RefreshCw, Upload } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DiagnosisPicker, SymptomPicker } from '../components/rx/DiagnosisInput.jsx';
 import { cleanDiagnosis } from '../data/diagnosisChoices.js';
+import { filePicks, openPick } from '../data/filePicks.js';
 import { Avatar, Panel, Segmented } from '../components/ui/misc.jsx';
 import { useIsDesktop } from '../components/ui/useIsDesktop.js';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
@@ -282,6 +283,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
       <p className="rounded-lg bg-paper px-3 py-2.5 text-13 text-muted">{PHOTO_RETENTION}</p>
     </Panel>
   );
+  const picks = filePicks();
   const fileButton = 'inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-lg bg-quiet px-2 py-2 text-16 font-semibold hover:bg-quiet-hover';
   return (
     <AppShell tab="upload" onTab={onTab} width="wide" header={<Header title="처방 올리기" className="lg:!pt-4" />} actions={{ mobile: readButton(true), desktop: null }} actionsBar={false}>
@@ -342,19 +344,22 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
                     <p>{sourceType === 'PILL_BAG' ? '약국에서 받은 약봉투의 글자 면 전체가 나오게 찍어 주세요.' : '병원에서 받은 처방전 전체가 나오게 찍어 주세요.'}</p>
                   </div>
                 </div>
-                <div className="flex gap-2 px-4 pb-4 pt-3">
+                <div className="flex flex-wrap gap-2 px-4 pb-4 pt-3">
                   {desktop ? (
                     <button type="button" className={fileButton} onClick={() => fileInput.current?.click()}>
                       <Upload size={18} aria-hidden />파일 업로드
                     </button>
                   ) : (
                     <>
-                      <button type="button" className={fileButton} onClick={() => cameraInput.current?.click()}>
+                      {/* 버튼이 셋이면 좁은 화면에서 글자가 잘리지 않게 찍기를 한 줄로 둬요 */}
+                      <button type="button" className={`${fileButton} ${picks.length > 1 ? 'basis-full' : ''}`} onClick={() => cameraInput.current?.click()}>
                         <Camera size={18} aria-hidden />사진 찍기
                       </button>
-                      <button type="button" className={fileButton} onClick={() => fileInput.current?.click()}>
-                        <ImageIcon size={18} aria-hidden />앨범/파일
-                      </button>
+                      {picks.map((pick) => (
+                        <button key={pick.label} type="button" className={fileButton} onClick={() => openPick(fileInput.current, pick)}>
+                          <pick.Icon size={18} aria-hidden />{pick.label}
+                        </button>
+                      ))}
                     </>
                   )}
                 </div>
@@ -452,9 +457,11 @@ function RetakeAlert({ open, message, onPick, onGiveUp }) {
           <Button className="w-full" onClick={() => cameraInput.current?.click()}>
             <Camera size={18} className="mr-1.5" aria-hidden />사진 다시 찍기
           </Button>
-          <Button variant="secondary" className="w-full" onClick={() => fileInput.current?.click()}>
-            <ImageIcon size={18} className="mr-1.5" aria-hidden />앨범/파일
-          </Button>
+          {filePicks().map((pick) => (
+            <Button key={pick.label} variant="secondary" className="w-full" onClick={() => openPick(fileInput.current, pick)}>
+              <pick.Icon size={18} className="mr-1.5" aria-hidden />{pick.label}
+            </Button>
+          ))}
           <CameraHint />
           <button type="button" onClick={onGiveUp} className="inline-flex min-h-11 items-center self-center rounded-md px-3 text-14 font-medium text-muted hover:bg-paper hover:text-ink">
             처방 올리기로 돌아가기
