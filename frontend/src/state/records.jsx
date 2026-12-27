@@ -9,6 +9,7 @@ import { fetchGuide } from '../api/prescriptionGuide.js';
 import { deletePrescription, fetchChildPrescriptions, fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import { toConfirmMed } from '../api/prescriptionRegistration.js';
 import { useSelectedChild } from './selectedChild.jsx';
+import { retirePrescriptionOverrides } from './prescriptionOverrides.js';
 
 /* ── 날짜 도우미: 'YYYY-MM-DD' 문자열을 기준으로 다뤄요(시간대 영향 없음) ── */
 const pad = (n) => String(n).padStart(2, '0');
@@ -276,7 +277,7 @@ function recordFromServerPrescription(detail, guideResponse) {
 // loaded: 서버 기록을 한 번이라도 받았는지(받기 전에는 '약이 없어요' 대신 불러오는 중으로 보여요)
 // error: 마지막으로 받기에 실패했는지(직전 기록을 보여 주면서 '다시 불러오기'를 안내해요)
 // stamps: 지금 보이는 기록을 받을 때의 records 버전 토큰(아이별)
-const EMPTY_SERVER_RECORDS = { visits: [], courses: [], guides: [], alarms: {}, doses: {}, stamps: {}, loaded: false, error: false, alarmError: false };
+const EMPTY_SERVER_RECORDS = { visits: [], courses: [], guides: [], alarms: {}, doses: {}, stamps: {}, recordReads: {}, loaded: false, error: false, alarmError: false };
 
 /** 서버 알림 설정 하나 → { enabled, times: { 아침: [8, 0] } }. 건강기록 id(rx{번호})로 찾아요. */
 const fromServerAlarm = (a) => ({
@@ -330,6 +331,9 @@ function useServerPrescriptionRecords() {
   const loading = useRef(false);
   const attempted = useRef({ key: '', at: 0 });
   const doseSaves = useRef(0);
+  // 완료 순서가 아니라 조회를 시작한 순서로 임시 기록을 걷어요.
+  const recordReadSequence = useRef(0);
+  const getRecordReadSequence = useCallback(() => recordReadSequence.current, []);
 
   useEffect(() => {
     if (!hasLoginToken() || !childIds) {
@@ -343,11 +347,13 @@ function useServerPrescriptionRecords() {
     if (!watching) return undefined;
     let cancelled = false;
     loading.current = true;
+    const readSequence = ++recordReadSequence.current;
     (async () => {
       try {
         const ids = childIds.split(',');
         // 버전을 먼저 읽어요. 그 뒤에 받는 값은 이 버전과 같거나 더 새 값이에요. 실패해도 기록은 받아요.
         const latest = await fetchChildVersions().catch(() => null);
+        if (cancelled) return;
         const savesBefore = doseSaves.current;
         for (const childId of latest ? ids : []) {
           const version = latest[childId]?.records;
@@ -366,28 +372,32 @@ function useServerPrescriptionRecords() {
         // 직접 남긴 건강기록도 따로 받아요. 실패하면 그 아이만 직전 기록을 그대로 둬요.
         const healthLists = Promise.all(childIds.split(',').map((id) => fetchHealthRecords(id).catch(() => null)));
         const lists = await Promise.all(childIds.split(',').map(fetchChildPrescriptions));
+        if (cancelled) return;
         const details = await Promise.all(
           lists.flatMap((list, i) => list.map((summary) => ({ ...summary, childId: ids[i] }))).map(async (summary) => {
             const key = `${summary.childId}|${summary.prescription_id}|${summary.status}`;
             if (!detailCache.current.has(key)) detailCache.current.set(key, fetchPrescriptionDetail(summary.prescription_id));
+            const request = detailCache.current.get(key);
             try {
-              return await detailCache.current.get(key);
+              return await request;
             } catch (error) {
-              detailCache.current.delete(key);
+              if (detailCache.current.get(key) === request) detailCache.current.delete(key);
               throw error;
             }
           }),
         );
+        if (cancelled) return;
         const guides = await Promise.all(
           details.map(async (detail) => {
             if (detail.status !== 'GUIDE_DONE' && !detail.has_guide) return null;
             const id = detail.prescription_id;
             const key = `${detail.child_id}|${id}`;
             if (!guideCache.current.has(key)) guideCache.current.set(key, fetchGuide(id));
+            const request = guideCache.current.get(key);
             try {
-              return await guideCache.current.get(key);
+              return await request;
             } catch {
-              guideCache.current.delete(key);
+              if (guideCache.current.get(key) === request) guideCache.current.delete(key);
               failedGuides.add(String(detail.child_id));
               return null;
             }
@@ -401,12 +411,14 @@ function useServerPrescriptionRecords() {
         // 받는 사이 이 화면에서 저장했으면 옛 체크일 수 있어 직전 값을 둬요(다음 조회에서 받아요).
         const savedMeanwhile = savesBefore !== doseSaves.current;
         const stamps = {};
+        const recordReads = {};
         ids.forEach((childId, i) => {
           const version = latest?.[childId];
           if (!version) return;
           if (alarms[i] && healthRecords[i] && !failedGuides.has(childId)) {
             seen.current.records[childId] = version.records;
             stamps[childId] = version.records;
+            recordReads[childId] = readSequence;
           }
           if (doseLogs[i] && !savedMeanwhile) seen.current.doses[childId] = version.doses;
         });
@@ -441,6 +453,7 @@ function useServerPrescriptionRecords() {
               ),
             ),
           stamps: { ...prev.stamps, ...stamps },
+          recordReads: { ...prev.recordReads, ...recordReads },
           loaded: true,
           alarmError: alarms.some((a) => !a),
           error: alarms.some((a) => !a) || doseLogs.some((d) => !d) || healthRecords.some((h) => !h),
@@ -546,8 +559,8 @@ function useServerPrescriptionRecords() {
   }, []);
 
   return useMemo(
-    () => ({ ...records, versions, reload, applySavedDoses }),
-    [records, versions, reload, applySavedDoses],
+    () => ({ ...records, versions, reload, applySavedDoses, getRecordReadSequence }),
+    [records, versions, reload, applySavedDoses, getRecordReadSequence],
   );
 }
 
@@ -579,13 +592,21 @@ function readAlarmSince() {
 /**
  * 복약 체크, 건강기록, 복약 일정.
  * 처방 올리기에서 처방 내용을 확인하면 recordPrescription으로 병원기록과 복약 일정이 자동으로 생겨요.
- * 서버에 올린 처방(명세 6·10번)도 불러와서 함께 보여요. 이번 방문에서 확인한 기록이 같은 처방이면 그쪽을 보여요.
+ * 서버에 올린 처방(명세 6·10번)도 불러와서 함께 보여요. 저장 직후 임시 값은 최신 서버 조회가 성공할 때까지만 보여요.
  * 의료 정보라서 브라우저 저장소에는 남기지 않아요(fe2Draft.js와 같은 원칙). 새로고침하면 서버 기록으로 다시 채워요.
  * 서버 처방의 알림 켜기/끄기·시각은 서버에 저장해서 새로고침·재로그인 뒤에도 그대로예요(alarmEnabled·alarmTimes는 저장 직후 값).
  * 서버 처방의 복약 체크(먹였어요·취소)도 서버(MEDICATION_DOSE_LOG)에 저장해요. 체크 기록이 없는 지난 때는 '기록 없음'이에요.
  */
 export function RecordsProvider({ children }) {
-  const [state, setState] = useState(() => ({ doses: {}, visits: [], courses: [], guides: [], alarmEnabled: {}, alarmSince: readAlarmSince(), alarmTimes: {}, removedChildIds: [], deletedPrescriptionIds: [], deletedHealthRecordIds: [] }));
+  const [rawState, setState] = useState(() => ({ prescriptionReads: {}, alarmReads: {}, doses: {}, visits: [], courses: [], guides: [], alarmEnabled: {}, alarmSince: readAlarmSince(), alarmTimes: {}, removedChildIds: [], deletedPrescriptionIds: [], deletedHealthRecordIds: [] }));
+  const server = useServerPrescriptionRecords();
+  const serverVisits = useRef(server.visits);
+  serverVisits.current = server.visits;
+  // 렌더에서도 새 서버 값을 바로 쓰고, 메모리의 임시 값도 지워 다시 나타나지 않게 해요.
+  const state = useMemo(() => retirePrescriptionOverrides(rawState, server.recordReads), [rawState, server.recordReads]);
+  useEffect(() => {
+    setState((prev) => retirePrescriptionOverrides(prev, server.recordReads));
+  }, [server.recordReads]);
   // 알림을 켠 시각(처방 번호별 숫자만, 의료 정보 아님)은 이 탭에 남겨서, 새로고침해도 이미 지난 때의 알림이 다시 뜨지 않게 해요.
   useEffect(() => {
     try {
@@ -595,7 +616,7 @@ export function RecordsProvider({ children }) {
     }
   }, [state.alarmSince]);
   const { childList, refreshChildren } = useSelectedChild();
-  const server = useServerPrescriptionRecords();
+  const alarmRequests = useRef(0);
   // 복약 체크를 누른 순서 — latest: 약별 마지막 누름 번호, queues: 처방·날짜별로 앞 저장이 끝나기를 기다리는 줄
   const doseClicks = useRef({ count: 0, latest: new Map(), queues: new Map() });
   // 저장 실패 안내(복약 체크·알림). 화면 아래에 잠깐 띄워요.
@@ -623,7 +644,7 @@ export function RecordsProvider({ children }) {
   }, [overlapAsk]);
 
   const value = useMemo(() => {
-    // 이번 방문에서 확인한 기록 > 서버 기록. 같은 처방(같은 id)이면 앞의 것만 보여요.
+    // 저장 직후 아직 최신 조회가 끝나지 않은 값만 서버 기록보다 먼저 보여요.
     const localIds = new Set(state.visits.map((v) => v.id));
     // 지운 처방은 서버 기록을 다시 불러오기 전에도 바로 숨겨요.
     const deleted = new Set(state.deletedPrescriptionIds);
@@ -758,24 +779,34 @@ export function RecordsProvider({ children }) {
      */
     const saveAlarm = async (visitId, local, body) => {
       const before = { enabled: state.alarmEnabled[visitId], times: state.alarmTimes[visitId] };
-      const put = ({ enabled, times }) =>
+      const prescriptionId = prescriptionIdOf(visitId);
+      const childId = allVisits.find((v) => v.id === visitId)?.childId;
+      const requestId = ++alarmRequests.current;
+      const put = ({ enabled, times }, afterRead, pending = false) =>
         setState((prev) => {
+          // 이전 저장의 늦은 응답이 나중에 누른 설정을 덮지 않아요.
+          if (!pending && prescriptionId && childId && prev.alarmReads[visitId]?.requestId !== requestId) return prev;
           const alarmEnabled = { ...prev.alarmEnabled };
           const alarmTimes = { ...prev.alarmTimes };
           if (enabled === undefined) delete alarmEnabled[visitId];
           else alarmEnabled[visitId] = enabled;
           if (times === undefined) delete alarmTimes[visitId];
           else alarmTimes[visitId] = times;
-          return { ...prev, alarmEnabled, alarmTimes };
+          const alarmReads = prescriptionId && childId
+            ? { ...prev.alarmReads, [visitId]: { childId, afterRead, requestId } }
+            : prev.alarmReads;
+          return { ...prev, alarmEnabled, alarmTimes, alarmReads };
         });
-      put({ enabled: local.enabled ?? before.enabled, times: local.times ?? before.times });
-      const prescriptionId = prescriptionIdOf(visitId);
+      put({ enabled: local.enabled ?? before.enabled, times: local.times ?? before.times }, null, true);
       if (!prescriptionId) return;
       try {
-        put(fromServerAlarm(await updatePrescriptionAlarms(prescriptionId, body)));
+        const saved = fromServerAlarm(await updatePrescriptionAlarms(prescriptionId, body));
+        put(saved, server.getRecordReadSequence());
       } catch (error) {
-        put(before);
+        put(before, server.getRecordReadSequence());
         throw error;
+      } finally {
+        server.reload();
       }
     };
 
@@ -875,10 +906,12 @@ export function RecordsProvider({ children }) {
         const visit = { ...record.visit, sourceType: sourceType ?? serverVisit?.sourceType, uploadedAt: serverVisit?.uploadedAt ?? null };
         const course = record.course ? { ...record.course, sourceType: visit.sourceType } : null;
         const { id } = visit;
+        const mark = { childId, afterRead: server.getRecordReadSequence() };
         setState((prev) => {
           const replaced = prev.visits.filter((v) => v.id === id).map((v) => v.id);
           return {
             ...prev,
+            prescriptionReads: { ...prev.prescriptionReads, [id]: mark },
             visits: [visit, ...prev.visits.filter((v) => !replaced.includes(v.id))],
             courses: [...(course ? [course] : []), ...prev.courses.filter((c) => !replaced.includes(c.visitId))],
             // 가이드는 서버가 만들면 saveServerGuide로 붙여요. 다시 확정하면 이전 가이드 화면 값은 비워요.
@@ -887,6 +920,7 @@ export function RecordsProvider({ children }) {
             alarmSince: { ...prev.alarmSince, [id]: Date.now() },
           };
         });
+        server.reload();
         // guide는 예전 예시 처방용 값이라 이제 항상 null이에요(호출하는 쪽 모양을 유지하려고 남겨 둬요).
         return { visit, guide: null };
       },
@@ -897,7 +931,8 @@ export function RecordsProvider({ children }) {
       saveServerGuide: (prescriptionId, guideResponse, { title } = {}) => {
         const visitId = `rx${prescriptionId}`;
         // 이번 방문에 확정한 처방뿐 아니라, 서버에서 불러온 확정 처방(홈·건강기록에서 '가이드 만들기')에도 붙여요.
-        const serverVisit = server.visits.find((v) => v.id === visitId);
+        const serverVisit = serverVisits.current.find((v) => v.id === visitId);
+        const afterRead = server.getRecordReadSequence();
         setState((prev) => {
           const before = prev.visits.find((v) => v.id === visitId) ?? serverVisit;
           if (!before) return prev;
@@ -908,8 +943,12 @@ export function RecordsProvider({ children }) {
             : prev.visits;
           const courses = title ? prev.courses.map((c) => (c.visitId === visitId ? { ...c, title } : c)) : prev.courses;
           const guide = guideFromServer(visit, guideResponse);
-          return { ...prev, visits, courses, guides: [guide, ...prev.guides.filter((g) => g.id !== guide.id)] };
+          return {
+            ...prev, visits, courses, guides: [guide, ...prev.guides.filter((g) => g.id !== guide.id)],
+            prescriptionReads: { ...prev.prescriptionReads, [visitId]: { childId: visit.childId, afterRead } },
+          };
         });
+        server.reload();
         return `g${visitId}`;
       },
       /**
