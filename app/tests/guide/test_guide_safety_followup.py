@@ -286,6 +286,60 @@ def test_taboo_condition_grammar_keeps_original_condition(src, want):
     assert tn._condition(src, "시럽") == want
 
 
+@pytest.mark.parametrize(
+    ("item", "example"),
+    [
+        ("전해질 불균형 환자(저칼륨혈증, 고칼륨혈증)", "(저칼륨혈증, 고칼륨혈증)"),
+        ("전해질 불균형(예: 저칼륨혈증, 고칼륨혈증)이 있는 환자", "(예: 저칼륨혈증, 고칼륨혈증)"),
+        (
+            "MAO억제제(항우울제, 정신병치료제 등)를 투여 중인 환자",
+            "(항우울제, 정신병치료제 등)",
+        ),
+        ("베타락탐계(페니실린계, 세펨계) 약물에 과민반응이 있는 환자", "(페니실린계, 세펨계)"),
+        ("전해질 불균형(예시: 저칼륨혈증)이 있는 환자", "(예시: 저칼륨혈증)"),
+    ],
+)
+def test_taboo_example_parentheses_are_preserved_in_card(item, example):
+    result = tn.plan([], f"투여 금기: 1) {item}", 72, [], "정제", True)
+    assert result["items"][0]["class"] == "unknown"
+    assert example in result["sentence"]
+
+
+@pytest.mark.parametrize(
+    ("item", "condition"),
+    [
+        (
+            "과당불내성 환자(감미제로 소르비톨, 과당을 함유하고 있음.)(소르비톨, 과당 함유제제에 한함.)",
+            "과당불내성이 있는 경우",
+        ),
+        (
+            "고도의 신장해, 고도의 고칼륨혈증이 있는 환자 (신장해, 고칼륨혈증이 악화될 가능성이 있음.)",
+            "고도의 신장해, 고도의 고칼륨혈증이 있는 경우",
+        ),
+    ],
+)
+def test_taboo_limiting_or_reason_parentheses_are_not_examples(item, condition):
+    result = tn.plan([], f"투여 금기: 1) {item}", 72, [], "시럽", True)
+    assert result["items"][0]["class"] == "unknown"
+    assert result["add"] == [condition]
+    assert result["sentence"] == tn.render([condition], True)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "소르비톨, 과당 함유제제에 한함.",
+        "A, B에 한한다",
+        "A, B 제외",
+        "신장해, 고칼륨혈증이 악화될 가능성이 있음.",
+        "예: A, B에 한함",
+        "예: A, B 참고",
+    ],
+)
+def test_taboo_example_predicate_rejects_non_examples(text):
+    assert not tn._is_examples(text)
+
+
 def test_taboo_sentence_for_domperidone_like_item_reads_naturally():
     cond = tn._condition(
         "QTc와 같은 심장전도 간격 연장을 보이는 환자, 전해질 불균형(저칼륨혈증)을 보이는 환자, 심부전과 같은 심장 기저질환 환자",
