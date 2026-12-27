@@ -93,6 +93,15 @@ _OLD_BABY = re.compile(
     rf"(?:우리\s*|저희\s*)?(?P<baby>{_BABY_WORD})"
     r"(?!\s*(?:일\s*)?때)(?!(?:이|가)?\s*있는\s*(?:우리\s*)?(?:\d+\s*(?:살|세)|(?:다섯|여섯|일곱|여덟|아홉|열|네|세|두)\s*살|첫째|큰\s*(?:아이|애)|형|누나|오빠|언니))"
 )
+# "독감 3일 된 아이", "어린이집 한 달 된 아이": 앓거나 다닌 기간이다. _PERIOD_BEFORE에 더해 '아이'·'애'라고 한 말에만 본다 (#329 리뷰)
+_ILL_BEFORE = re.compile(
+    r"(?:독감|인플루엔자|코로나|수족구|구내염|장염|폐렴|폐구균|기관지염|후두염|인후염|편도염|편도선염|부비동염|축농증|요로감염|방광염|결막염|수두|볼거리|"
+    r"홍역|성홍열|백일해|돌발진|파라|아데노|노로|로타|메타뉴모|두드러기|알레르기|몸살|목감기|코감기|열감기|열|구토|복통|"
+    r"항생제|해열제|연고|수술|퇴원|어린이집|유치원|학교|학원)(?:에|을|를|이|가|은|는|도)?\s*(?:(?:벌써|거의|한|총|이제)\s*)?$"
+)
+_HAS_BABY = re.compile(
+    rf"(?:{_BABY_WORD})(?:이|가|도)?\s*있(?:는|고|어|지만)"
+)  # "두 달 된 동생이 있는데 5살 형이 열이 38도예요"
 # "아기가 두 달 됐는데", "둘째가 이제 두 달이에요". '일'·'주'는 아픈 기간일 때가 많아("아기가 3일 됐는데 열이") '달'만 본다
 _ABOUT = re.compile(r"(?<![가-힣])약\s+$")  # "약 두 달 된 아기"의 '약'(대략)
 _BABY_IS = re.compile(
@@ -131,7 +140,7 @@ def _is_age(text: str, m: re.Match[str]) -> bool:
         return True
     if baby := _OLD_BABY.search(after):
         # "감기가 두 달 된 아이"는 앓은 기간이다. '아기'면 어린 아기일 수 있어 나이로 본다
-        return not (baby["baby"] in ("아이", "애") and _PERIOD_BEFORE.search(before))
+        return not (baby["baby"] in ("아이", "애") and (_PERIOD_BEFORE.search(before) or _ILL_BEFORE.search(before)))
     return m["unit"] == "달" and bool(_BABY_IS.search(before) and _IS_OLD.search(after))
 
 
@@ -200,6 +209,8 @@ def is_young_infant_fever(text: str, months: int | None = None) -> bool:
         return False
     said = _said_days(text, months)
     if said is not None:
+        if _HAS_BABY.search(text) and all(_about_older(text, i) for i in at):
+            return False
         return said < YOUNG_INFANT_MONTHS * _DAYS["개월"]
     return months is not None and months < YOUNG_INFANT_MONTHS and any(not _about_older(text, i) for i in at)
 
