@@ -9,9 +9,9 @@ import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
  * 약 목록은 이 결과를 기다리지 않고 먼저 보여요. childId가 null이면(알레르기 없음·불러오는 중) 묻지 않아요.
  */
 export function useAllergyWarnings(childId, refreshKey) {
-  const [state, setState] = useState({ childId: null, result: null, failed: false });
+  const [state, setState] = useState({ childId: null, result: null, failed: false, retrying: false });
   const [tries, setTries] = useState(0);
-  const mine = state.childId === childId ? state : { result: null, failed: false };
+  const mine = state.childId === childId ? state : { result: null, failed: false, retrying: false };
   const autoRetry = useRetryWhileFailed(mine.failed);
 
   useEffect(() => {
@@ -19,16 +19,16 @@ export function useAllergyWarnings(childId, refreshKey) {
     if (!childId) return undefined;
     // 같은 아이를 다시 확인하는 동안에는 보이던 결과를 그대로 둬요. 비우면 다른 보호자가 바꿀 때마다 경고가 깜빡여요.
     fetchAllergyWarnings(childId)
-      .then((result) => { if (!cancelled) setState({ childId, result, failed: false }); })
-      .catch(() => { if (!cancelled) setState({ childId, result: null, failed: true }); });
+      .then((result) => { if (!cancelled) setState({ childId, result, failed: false, retrying: false }); })
+      .catch(() => { if (!cancelled) setState({ childId, result: null, failed: true, retrying: false }); });
     return () => { cancelled = true; };
   }, [childId, refreshKey, tries, autoRetry]);
 
   const retry = useCallback(() => {
-    setState((prev) => ({ ...prev, failed: false }));
+    setState((prev) => ({ ...prev, retrying: true }));
     setTries((n) => n + 1);
   }, []);
-  return { result: mine.result, failed: mine.failed, retry };
+  return { result: mine.result, failed: mine.failed, retrying: mine.retrying, retry };
 }
 
 /** 이 약의 알레르기 경고. 처방 약 번호를 모르는 약은 이름으로 찾아요. 없으면 null */
@@ -57,17 +57,23 @@ export function AllergyMedBadge({ check, ...med }) {
 
 const uniqueNames = (rows) => [...new Set(rows.map((w) => w.name))].join(', ');
 
-/** 홈 위쪽 카드 — 알레르기에 걸리는 약과 이유. 걸린 약이 없고 모두 확인했으면 보이지 않아요. */
+/** 확인을 받지 못했다는 한 줄과 다시 확인 버튼 — 알레르기와 함께 먹는 약 확인이 같이 써요.
+ * 다시 확인하는 동안에도 남겨 둬요. 사라지면 '문제없음'처럼 보여요. */
+export function CheckFailedRow({ children, retrying, onRetry }) {
+  return (
+    <div role="status" className="flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-14">
+      <Info size={16} aria-hidden className="shrink-0 text-muted" />
+      <span className="min-w-0 flex-1">{children}</span>
+      <button type="button" aria-disabled={retrying} onClick={retrying ? undefined : onRetry} className={`min-h-11 shrink-0 rounded-md px-2 font-semibold ${retrying ? 'text-muted' : 'hover:bg-paper'}`}>{retrying ? '다시 확인하는 중…' : '다시 확인'}</button>
+    </div>
+  );
+}
+
+/** 홈 카드 — 알레르기에 걸리는 약과 이유. 걸린 약이 없고 모두 확인했으면 보이지 않아요. */
 export function AllergyWarningCard({ check }) {
   const titleId = useId();
   if (check.failed) {
-    return (
-      <div role="status" className="flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-14">
-        <Info size={16} aria-hidden className="shrink-0 text-muted" />
-        <span className="flex-1">지금 쓰는 약의 알레르기를 확인하지 못했어요.</span>
-        <button type="button" onClick={check.retry} className="min-h-11 shrink-0 rounded-md px-2 font-semibold hover:bg-paper">다시 확인</button>
-      </div>
-    );
+    return <CheckFailedRow retrying={check.retrying} onRetry={check.retry}>지금 쓰는 약의 알레르기를 확인하지 못했어요.</CheckFailedRow>;
   }
   if (!check.result) return null;
   const hits = check.result.warnings.filter((w) => w.level === 'warning');
