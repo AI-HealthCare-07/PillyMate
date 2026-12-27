@@ -19,6 +19,7 @@ import {
 } from '../api/medicationRequests.js';
 import { dateParts, hhmm, shiftDays, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { isPhone, pageToPdf, savePdf } from '../data/pagePdf.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
 
 const SLOT_ORDER = ['아침', '점심', '저녁', '자기 전'];
@@ -333,11 +334,47 @@ function A4Doc({ req }) {
   );
 }
 
-/** A4 문서 보기 — 화면 폭에 맞춤 / 실제 크기, 확대·축소. 'PDF 저장·인쇄'는 브라우저 인쇄 창(PDF로 저장)을 열어요. */
+const PDF_NOTICE = {
+  tap: "PDF를 만들었어요. 'PDF 저장'을 한 번 더 눌러 주세요.",
+  downloaded: "PDF를 내려받고 있어요. 휴대폰의 '다운로드' 폴더를 확인해 주세요.",
+  failed: 'PDF를 만들지 못했어요. 잠시 후 다시 눌러 주세요.',
+};
+
+/** 휴대폰의 'PDF 저장' — 한 번 만든 파일은 문서가 바뀌기 전까지 다시 써요. */
+function usePdfSave(wrap, req) {
+  const made = useRef(null); // { key, file }
+  const busyRef = useRef(false); // 빠르게 두 번 눌러도 한 번만 만들어요
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const save = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true); setNotice('');
+    try {
+      // 보내기 전 미리보기는 그릴 때마다 req를 새로 만들어서, 객체가 아니라 내용으로 견줘요.
+      const key = JSON.stringify(req);
+      if (made.current?.key !== key) {
+        const name = `투약의뢰서_${req.childName}_${req.date}.pdf`.replace(/[\\/:*?"<>|\s]+/g, '_');
+        made.current = { key, file: await pageToPdf(wrap.current.querySelector('.print-area'), name) };
+      }
+      setNotice(PDF_NOTICE[await savePdf(made.current.file)] ?? '');
+    } catch {
+      setNotice(PDF_NOTICE.failed);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+  return { save, busy, notice };
+}
+
+/** A4 문서 보기 — 화면 폭에 맞춤 / 실제 크기, 확대·축소. 'PDF 저장·인쇄'는 PC에서 브라우저 인쇄 창(PDF로 저장)을 열고, 휴대폰에서는 PDF 파일을 바로 만들어요. */
 function A4Viewer({ req }) {
   const wrap = useRef(null);
   const [fit, setFit] = useState(1);
   const [zoom, setZoom] = useState(null); // null = 화면에 맞춤
+  const phone = isPhone();
+  const pdf = usePdfSave(wrap, req);
   useLayoutEffect(() => {
     const el = wrap.current;
     const page = el.querySelector('.print-area');
@@ -364,8 +401,13 @@ function A4Viewer({ req }) {
         <button type="button" className={btn} onClick={() => step(0.2)} disabled={scale >= 1.6} aria-label="확대"><Plus size={16} /></button>
         <button type="button" className={btn} onClick={() => setZoom(null)} aria-pressed={zoom === null}><Maximize2 size={15} aria-hidden />맞춤</button>
         <button type="button" className={btn} onClick={() => setZoom(1)} aria-pressed={zoom === 1}>실제 크기</button>
-        <button type="button" className={`${btn} ml-auto`} onClick={() => window.print()}><Printer size={15} aria-hidden />PDF 저장·인쇄</button>
+        {phone ? (
+          <button type="button" className={`${btn} ml-auto`} onClick={pdf.save} disabled={pdf.busy}><FileText size={15} aria-hidden />{pdf.busy ? 'PDF 만드는 중…' : 'PDF 저장'}</button>
+        ) : (
+          <button type="button" className={`${btn} ml-auto`} onClick={() => window.print()}><Printer size={15} aria-hidden />PDF 저장·인쇄</button>
+        )}
       </div>
+      <p role="status" className="text-14 font-medium text-brand empty:hidden">{pdf.notice}</p>
       {/* 긴 목록이 인쇄 장수를 늘리지 않게 빼고, 문서를 감싼 스크롤·확대 영역도 인쇄할 때는 없애요. */}
       <style>{`
         @media print {
@@ -386,7 +428,7 @@ function A4Viewer({ req }) {
           </div>
         </div>
       </div>
-      <p className="text-13 text-muted">{scale < 0.6 ? "글자가 작으면 '확대'나 '실제 크기'를 누르고 옆으로 밀어 보세요. " : ''}PDF는 인쇄 창에서 'PDF로 저장'을 고르면 돼요.</p>
+      <p className="text-13 text-muted">{scale < 0.6 ? "글자가 작으면 '확대'나 '실제 크기'를 누르고 옆으로 밀어 보세요. " : ''}{phone ? "'PDF 저장'을 누르면 A4 한 장으로 저장하거나 보낼 수 있어요." : "PDF는 인쇄 창에서 'PDF로 저장'을 고르면 돼요."}</p>
     </div>
   );
 }
