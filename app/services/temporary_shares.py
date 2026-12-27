@@ -1,10 +1,15 @@
 """복약 돌보미 복약 공유 서비스."""
 
+import asyncio
 import hmac
+import logging
 import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
+from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
 from app.core import config
@@ -26,7 +31,10 @@ from app.services.medication_alarms import (
 )
 from app.services.same_ingredient_warning import OVERLAP_CODE
 
+logger = logging.getLogger(__name__)
+
 MAX_ACTIVE_LINKS = 5
+SHARE_CLEANUP_INTERVAL_SECONDS = 30
 OVERLAP_MESSAGE = "최근 24시간에 같은 해열 성분을 먹인 기록이 있어요. 보호자에게 확인해 주세요."
 
 
@@ -173,8 +181,12 @@ async def list_shares(child_id: int, guardian_id: int):
     ):
         raise HTTPException(404, "아이를 찾을 수 없어요.")
 
+    current = now()
     shares = await TemporaryShare.filter(
         child_id=child_id,
+        revoked_at__isnull=True,
+        expires_at__gt=current,
+        share_date__gte=current.date(),
     ).order_by("-created_at")
 
     return [to_summary(share) for share in shares]
@@ -185,27 +197,62 @@ async def revoke_share(
     guardian_id: int,
     share_id: int,
 ):
-    updated = await TemporaryShare.filter(
+    # 보호자 소유권을 먼저 검사한다. 링크를 지워도 SET_NULL인 복약 기록의 연결만 비워지고,
+    # 저장된 복약 여부·시각·checked_by_label은 그대로 남는다.
+    if not await Child.exists(id=child_id, guardian_id=guardian_id):
+        raise HTTPException(404, "공유 링크를 찾을 수 없어요.")
+    deleted = await TemporaryShare.filter(
         id=share_id,
         child_id=child_id,
-        child__guardian_id=guardian_id,
         revoked_at__isnull=True,
-    ).update(
-        revoked_at=now(),
-        session_token_hash=None,
-    )
+    ).delete()
 
-    if not updated:
+    if not deleted:
         raise HTTPException(404, "공유 링크를 찾을 수 없어요.")
 
 
+async def cleanup_ended_shares() -> int:
+    """만료·해제된 링크를 보존하지 않는다. 복약 기록은 FK SET_NULL로 유지한다."""
+    current = now()
+    # effective_expiry = min(expires_at, 공유일 다음 자정). 기존 해제 기록도 정리한다.
+    return await TemporaryShare.filter(
+        Q(revoked_at__isnull=False) | Q(expires_at__lte=current) | Q(share_date__lt=current.date())
+    ).delete()
+
+
+async def _cleanup_loop() -> None:
+    while True:
+        try:
+            deleted = await cleanup_ended_shares()
+            if deleted:
+                logger.info("종료된 복약 돌보미 공유 링크 %s건을 정리했어요", deleted)
+        except Exception:
+            logger.exception("복약 돌보미 공유 링크 정리 실패, 다음 차례에 다시 해요")
+        await asyncio.sleep(SHARE_CLEANUP_INTERVAL_SECONDS)
+
+
+@asynccontextmanager
+async def temporary_share_cleanup_lifespan(_app: object) -> AsyncIterator[None]:
+    """DB 연결 뒤부터 즉시 정리하고, 실행 중 30초마다 만료 링크를 지운다."""
+    task = asyncio.create_task(_cleanup_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 MAX_PIN_ATTEMPTS = 5
+INVALID_SHARE_MESSAGE = (
+    "유효하지 않은 공유 링크예요. 만료되었거나 해제된 링크일 수 있어요. 보호자에게 새 링크를 요청해 주세요."
+)
 NOT_MY_CHECK_MESSAGE = "다른 분이 먹였다고 남긴 기록은 취소할 수 없어요."
 
 
 def validate_active_share(share):
     if share is None:
-        raise HTTPException(404, "유효하지 않은 공유 링크예요.")
+        raise HTTPException(404, INVALID_SHARE_MESSAGE)
 
     if share.revoked_at is not None or effective_expiry(share) <= now():
         raise HTTPException(410, "만료되거나 해제된 공유 링크예요.")
@@ -341,7 +388,7 @@ async def update_shared_dose(data):
         if not share.session_token_hash or not hmac.compare_digest(
             share.session_token_hash, hash_token(data.session_token)
         ):
-            raise HTTPException(404, "유효하지 않은 공유 링크예요.")
+            raise HTTPException(404, INVALID_SHARE_MESSAGE)
 
         if share.share_date != now().date():
             raise HTTPException(410, "오늘의 복약 공유 링크를 다시 받아 주세요.")
@@ -417,7 +464,7 @@ async def get_shared_detail(session_token: str, share_id: int):
     share = await TemporaryShare.filter(id=share_id).first()
     validate_active_share(share)
     if not share.session_token_hash or not hmac.compare_digest(share.session_token_hash, hash_token(session_token)):
-        raise HTTPException(404, "유효하지 않은 공유 링크예요.")
+        raise HTTPException(404, INVALID_SHARE_MESSAGE)
 
     validate_active_share(share)
 
