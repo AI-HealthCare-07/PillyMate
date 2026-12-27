@@ -14,7 +14,7 @@ test('로그인 → 아이 선택 → 처방 등록 → 가이드 → 복약 완
   await page.getByRole('radio', { name: '정해진 대로 써요' }).click();
   const { id } = await confirmPrescription(page);
   await makeGuide(page);
-  await expect(main(page)).toContainText('한결산부인과의원');
+  await expect(page.locator('[data-app-hero]')).toContainText('한결산부인과의원');
   await expect(main(page)).toContainText(PRN_MED);
   expect((await stored(id)).llm_calls).toBe(1);
 

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AlertTriangle, Camera, Check, Circle, EyeOff, FileText, ImageIcon, RefreshCw, Upload } from 'lucide-react';
+import { AlertTriangle, Camera, Circle, CircleCheck, EyeOff, FileText, ImageIcon, RefreshCw, Upload } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { Avatar, Panel, Segmented } from '../components/ui/misc.jsx';
 import { useIsDesktop } from '../components/ui/useIsDesktop.js';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
-import { AppShell, Body, Header, PageHero } from '../components/ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { CameraHint } from '../components/rx/CameraHint.jsx';
 import { RxPaper } from '../components/rx/RxPaper.jsx';
 import { ConsentRequiredCard, isConsentBlocked } from '../components/child/ConsentRequired.jsx';
@@ -383,6 +383,7 @@ const STEPS = [
   { label: '글자 읽기', state: 'active' },
   { label: '약 정보 정리하기', state: 'next' },
 ];
+const STEP_TONE = { done: 'border-transparent bg-quiet', active: 'border-transparent bg-brand-soft', next: 'border-line' };
 
 const RETAKE_TIPS = [
   '밝은 곳에서 그림자 없이 찍어 주세요.',
@@ -508,44 +509,46 @@ export function ReadingScreen({ go, back, onTab }) {
     aborter.current?.abort();
     back('upload');
   };
-  const cancel = (
-    <div className="flex w-full flex-col gap-2 lg:w-auto">
-      <Button variant="secondary" className="w-full lg:w-auto lg:min-w-[160px]" onClick={stop}>취소</Button>
-      {!failure && !retakeMessage && <p className="text-center text-13 text-muted lg:text-left">이미 보낸 파일은 취소해도 '확인 전' 기록에 남을 수 있어요.</p>}
-    </div>
-  );
   return (
-    <AppShell tab="upload" onTab={onTab} showTabs={false} width="reading" header={<Header title="처방 읽는 중" onBack={stop} />} actions={{ mobile: cancel }}>
-      <div className="flex flex-1 flex-col items-center gap-8 px-5 pb-8 pt-6 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start lg:gap-12 lg:px-0 lg:pb-12 lg:pt-8" aria-live="polite">
-        <RxPaper width={200} marks={[[140, 186, 30], [232, 206, 30]]} scanning={!failure} className="max-w-[56vw] h-auto lg:max-w-none" />
-        <div className="flex w-full flex-col gap-6">
+    <AppShell tab="upload" onTab={onTab} showTabs={false} hero={<PageHero title="처방 읽는 중" onBack={stop} />}>
+      <Body className="!pt-0">
+        <section className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-lift lg:p-6" aria-live="polite">
+          <div className="flex justify-center rounded-xl bg-quiet py-4">
+            <RxPaper width={128} marks={[[140, 186, 30], [232, 206, 30]]} scanning={!failure} />
+          </div>
           {failure ? (
-            <div className="flex flex-col items-center gap-4 text-center lg:items-start lg:text-left">
-              <h2 className="text-22 font-bold lg:text-24">처방전을 올리지 못했어요</h2>
-              <p role="alert" className="w-full rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-15 font-medium text-danger">{failure}</p>
-              <Button variant="secondary" onClick={() => back('upload')}>처방 올리기로 돌아가기</Button>
-            </div>
+            <>
+              <h2 className="text-center text-22 font-bold">처방전을 올리지 못했어요</h2>
+              <p role="alert" className="break-words rounded-lg bg-danger-soft px-4 py-3 text-center text-15 font-medium text-danger">{failure}</p>
+              <Button onClick={() => back('upload')}>처방 올리기로 돌아가기</Button>
+            </>
           ) : (
-            <div className="flex flex-col gap-2 text-center lg:text-left">
-              <h2 className="text-22 font-bold lg:text-24">{sourceLabel(sourceType) === '약봉투' ? '약봉투를' : '처방전을'} 읽고 있어요</h2>
-              <p className="text-15 text-muted">최대 30초쯤 걸려요. 화면을 닫지 말아 주세요.</p>
-            </div>
+            <>
+              <div className="flex flex-col gap-1.5 text-center">
+                <h2 className="text-22 font-bold">{sourceLabel(sourceType) === '약봉투' ? '약봉투를' : '처방전을'} 읽고 있어요</h2>
+                <p className="text-15 text-muted">최대 30초쯤 걸려요. 화면을 닫지 말아 주세요.</p>
+              </div>
+              <ol className="flex flex-col gap-2" aria-label="진행 단계">
+                {STEPS.map((s) => (
+                  <li key={s.label} className={`flex min-h-13 items-center gap-3 rounded-lg border px-3.5 py-2.5 ${STEP_TONE[s.state]}`}>
+                    {s.state === 'done' && <CircleCheck size={22} strokeWidth={2} className="shrink-0 fill-brand text-quiet" aria-hidden />}
+                    {s.state === 'active' && <RefreshCw size={22} strokeWidth={2} className="shrink-0 animate-spin text-brand [animation-duration:2s]" aria-hidden />}
+                    {s.state === 'next' && <Circle size={22} strokeWidth={2} className="shrink-0 text-edge" aria-hidden />}
+                    <span className={`min-w-0 flex-1 text-15 ${s.state === 'active' ? 'font-semibold' : 'font-medium'} ${s.state === 'next' ? 'text-muted' : ''}`}>{s.label}</span>
+                    <span className={`shrink-0 text-13 ${s.state === 'active' ? 'font-semibold text-brand' : 'text-muted'}`}>
+                      {s.state === 'done' ? '끝났어요' : s.state === 'active' ? '읽는 중' : '다음 순서'}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <div className="flex flex-col gap-2">
+                <Button variant="secondary" onClick={stop}>취소</Button>
+                {!retakeMessage && <p className="text-center text-13 text-muted">이미 보낸 파일은 취소해도 '확인 전' 기록에 남을 수 있어요.</p>}
+              </div>
+            </>
           )}
-          <Panel as="ol" className="w-full" aria-label="진행 단계">
-            {STEPS.map((s, j) => (
-              <li key={s.label} className={`flex min-h-[56px] items-center gap-3 px-4 py-3 ${j ? 'border-t border-line' : ''}`}>
-                {s.state === 'done' && <Check size={22} strokeWidth={2} className="shrink-0 text-ok" aria-hidden />}
-                {s.state === 'active' && <RefreshCw size={22} strokeWidth={2} className="shrink-0 animate-spin text-brand [animation-duration:2s]" aria-hidden />}
-                {s.state === 'next' && <Circle size={22} strokeWidth={2} className="shrink-0 text-edge" aria-hidden />}
-                <span className={`min-w-0 flex-1 text-15 ${s.state === 'active' ? 'font-semibold' : 'font-medium'} ${s.state === 'next' ? 'text-muted' : ''}`}>{s.label}</span>
-                <span className={`shrink-0 text-13 ${s.state === 'active' ? 'font-semibold text-brand' : 'text-muted'}`}>
-                  {s.state === 'done' ? '끝났어요' : s.state === 'active' ? '읽는 중' : '다음 순서'}
-                </span>
-              </li>
-            ))}
-          </Panel>
-        </div>
-      </div>
+        </section>
+      </Body>
       <RetakeAlert open={Boolean(retakeMessage)} message={retakeMessage} onPick={retakeWith} onGiveUp={giveUp} />
     </AppShell>
   );

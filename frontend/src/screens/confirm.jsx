@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
-import { AlertTriangle, ChevronLeft, Eye, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertTriangle, Eye, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button, SmallButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { SelectChip, SlowOnly } from '../components/ui/misc.jsx';
@@ -35,17 +35,6 @@ const DOC_WORDS = {
   PRESCRIPTION: { name: '처방전', withAnd: '처방전과', dateLabel: '처방일', dateSuffix: '처방' },
   PILL_BAG: { name: '약봉투', withAnd: '약봉투와', dateLabel: '약 받은 날', dateSuffix: '받은 약' },
 };
-
-/** 데스크톱 전용 '돌아가기' 글자 링크 — 가이드 화면(guide.jsx, 가이드 담당)이 아직 써서 남겨 둬요.
- * 다른 화면은 Header의 뒤로가기(onBack)로 통일했어요. */
-export function BackLink({ children, onClick }) {
-  return (
-    <button type="button" onClick={onClick} className="-ml-1 hidden min-h-11 items-center gap-1 self-start rounded-md pl-1 pr-2 text-14 font-medium text-muted hover:text-ink lg:inline-flex">
-      <ChevronLeft size={18} aria-hidden />
-      {children}
-    </button>
-  );
-}
 
 /** 병명 칸 아래 안내. 칸은 미리 채우지 않으니 진료받을 때 들은 병명을 적거나 아래 버튼으로 고르게 해요. */
 const DISEASE_HELPER = '진료받을 때 들은 병명을 골라 주세요. 병에 맞는 생활 안내를 고를 때 써요. 몰라도 가이드를 만들 수 있어요.';
