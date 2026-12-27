@@ -24,10 +24,12 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 567건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 582건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
+- [종료된 복약 돌보미 공유 기록이 DB에 남음](troubleshooting/infrastructure/2026-12-27_%EC%A2%85%EB%A3%8C%EB%90%9C_%EB%B3%B5%EC%95%BD_%EB%8F%8C%EB%B3%B4%EB%AF%B8_%EA%B3%B5%EC%9C%A0_%EA%B8%B0%EB%A1%9D_%EC%9E%90%EB%8F%99_%EC%A0%95%EB%A6%AC_PR153_soooni1229-art.md)
+- [Windows CSV 테스트 줄바꿈 오류](troubleshooting/infrastructure/2026-12-27_Windows_CSV_%ED%85%8C%EC%8A%A4%ED%8A%B8_%EC%A4%84%EB%B0%94%EA%BF%88_PR184_soooni1229-art.md)
 - [Refresh 토큰이 사실상 만료되지 않음](troubleshooting/infrastructure/2026-11-20_Refresh_%ED%86%A0%ED%81%B0%EC%9D%B4_%EC%82%AC%EC%8B%A4%EC%83%81_%EB%A7%8C%EB%A3%8C%EB%90%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR1_thgPwls98.md)
 - [AI 워커 컨테이너가 재시작을 반복함](troubleshooting/infrastructure/2026-11-20_AI_%EC%9B%8C%EC%BB%A4_%EC%BB%A8%ED%85%8C%EC%9D%B4%EB%84%88%EA%B0%80_%EC%9E%AC%EC%8B%9C%EC%9E%91%EC%9D%84_%EB%B0%98%EB%B3%B5%ED%95%A8_PR1_thgPwls98.md)
 - [로컬에서 pytest가 DB에 접속하지 못함](troubleshooting/infrastructure/2026-11-20_%EB%A1%9C%EC%BB%AC%EC%97%90%EC%84%9C_pytest%EA%B0%80_DB%EC%97%90_%EC%A0%91%EC%86%8D%ED%95%98%EC%A7%80_%EB%AA%BB%ED%95%A8_PR1_thgPwls98.md)
@@ -175,8 +177,11 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [허가 문서의 나이 조건(신중 투여·레이증후군)이 카드에 나오지 않음](troubleshooting/medication-guide-safety/2026-12-25_%EB%82%98%EC%9D%B4_%EC%A1%B0%EA%B1%B4%EC%9D%B4_%EC%B9%B4%EB%93%9C%EC%97%90_%EC%95%88_%EB%82%98%EC%98%B4_PR298_kangkiwi.md)
 - [여러 알레르기에 걸려도 이유가 하나만 보이고, 확인하지 못한 알레르기는 아무 안내가 없음](troubleshooting/medication-guide-safety/2026-12-26_%EC%97%AC%EB%9F%AC_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0%EC%97%90_%EA%B1%B8%EB%A0%A4%EB%8F%84_%EC%9D%B4%EC%9C%A0%EA%B0%80_%ED%95%98%EB%82%98%EB%A7%8C_%EB%B3%B4%EC%9E%84_PR306_JR1121-oss.md)
 - [코드가 읽지 못한 금기가 가이드에 나오지 않음 (로페라미드 출혈성 대장염, 케토티펜 천식 대체 치료제)](troubleshooting/medication-guide-safety/2026-12-26_%EC%9D%BD%EC%A7%80_%EB%AA%BB%ED%95%9C_%EA%B8%88%EA%B8%B0%EA%B0%80_%EA%B0%80%EC%9D%B4%EB%93%9C%EC%97%90_%EB%82%98%EC%98%A4%EC%A7%80_%EC%95%8A%EC%9D%8C_PR306_JR1121-oss.md)
+- [금기 문장에서 허가 원문의 예시 괄호가 누락됨](troubleshooting/medication-guide-safety/2026-12-26_%EA%B8%88%EA%B8%B0_%ED%97%88%EA%B0%80_%EC%9B%90%EB%AC%B8_%EC%98%88%EC%8B%9C_%EA%B4%84%ED%98%B8_%EB%B3%B4%EC%A1%B4_PR307_soooni1229-art.md)
 - [황달이 생기면 멈추라는 안내와 바르는 스테로이드의 성장·부신 주의가 자주 빠짐](troubleshooting/medication-guide-safety/2026-12-26_%ED%99%A9%EB%8B%AC_%EC%A4%91%EC%A7%80%EC%99%80_%EB%B0%94%EB%A5%B4%EB%8A%94_%EC%8A%A4%ED%85%8C%EB%A1%9C%EC%9D%B4%EB%93%9C_%EC%84%B1%EC%9E%A5_%EC%A3%BC%EC%9D%98%EA%B0%80_%EB%B9%A0%EC%A7%90_PR306_JR1121-oss.md)
 - [특이사항에 '천식이 있어요'라고 적으면 약 주의사항과 이어지지 않음](troubleshooting/medication-guide-safety/2026-12-26_%ED%8A%B9%EC%9D%B4%EC%82%AC%ED%95%AD%EC%97%90_%EC%B2%9C%EC%8B%9D%EC%9D%B4_%EC%9E%88%EC%96%B4%EC%9A%94%EB%9D%BC%EA%B3%A0_%EC%A0%81%EC%9C%BC%EB%A9%B4_%EC%95%BD_%EC%A3%BC%EC%9D%98%EC%99%80_%EC%9D%B4%EC%96%B4%EC%A7%80%EC%A7%80_%EC%95%8A%EC%9D%8C_PR306_JR1121-oss.md)
+
+- [가이드 주의사항 4칸에서 기존 안내가 사라지거나 중요한 안내가 뒤로 밀림](troubleshooting/medication-guide-safety/2026-12-27_%EC%A3%BC%EC%9D%98%EC%82%AC%ED%95%AD_4%EC%B9%B8_%EC%A0%95%EB%B3%B4_%EB%88%84%EB%9D%BD_%EB%B0%8F_%EC%9A%B0%EC%84%A0%EC%88%9C%EC%9C%84_soooni1229-art.md)
 
 ## 5. 복약 가이드 — 내용 품질
 

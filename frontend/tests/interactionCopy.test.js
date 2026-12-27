@@ -19,3 +19,27 @@ test('병용금기에만 상담 및 응급 안내를 제공한다', () => {
   assert.match(guidance.emergency, /즉시 119/);
   assert.match(guidance.emergency, /응급처치를 늦추지 마세요/);
 });
+
+
+test('집 약끼리 병용금기는 처방 언급 없이 약사 확인을 안내한다', () => {
+  const home = { source: 'home' };
+  const prescription = { source: 'prescription' };
+  const guidance = durTabooGuidance([
+    { kind: 'dur_taboo', a: home, b: home },
+    { kind: 'same_ingredient', a: prescription, b: home },
+  ]);
+  assert.match(guidance.consult, /다음 사용 전에 약사에게/);
+  assert.doesNotMatch(guidance.consult, /처방|의료기관/);
+  assert.match(guidance.emergency, /즉시 119/);
+});
+
+test('처방 약이 있는 병용금기는 기존 안내를 유지한다', () => {
+  const home = { source: 'home' };
+  const prescription = { source: 'prescription' };
+  const guidance = durTabooGuidance([
+    { kind: 'dur_taboo', a: home, b: home },
+    { kind: 'dur_taboo', a: prescription, b: home },
+  ]);
+  assert.match(guidance.consult, /처방받은 약을 임의로 중단하거나 변경하지 마세요/);
+  assert.match(guidance.emergency, /즉시 119/);
+});

@@ -422,7 +422,7 @@ SPEC_PAREN_TAIL = re.compile(r"\s*(?:(?:이|가)\s*)?(?:있는\s*)?환자\s*$")
 # 앞 낱말의 예를 늘어놓은 괄호: 'MAO억제제(항우울제, 정신병치료제, 감정조절제 등)', '전해질 불균형(저칼륨혈증, 고칼륨혈증)'.
 # 지우면 보호자가 무슨 약·병인지 알 수 없다. 이유 설명·참조·한정 괄호는 예가 아니다
 _NOT_EXAMPLES = re.compile(
-    r"한함|한한다|참\s*조|제외|항\s*$|[있없된한]다|있음|함\s*\.?$|수\s*[있잇]|보고|때문|으므로|통해|경우|환자|[.:：<>%]|\d\s*%"
+    r"한함|한한다|참\s*[조고]|제외|항\s*$|[있없된한]다|있음|함\s*\.?$|수\s*[있잇]|보고|때문|으므로|통해|경우|환자|[.:：<>%]|\d\s*%"
 )
 
 
@@ -431,9 +431,12 @@ _GLOSS_LIST = re.compile(r"고임|쌓임|갓난아기|^[^,]+,\s*[a-z][a-z ]+$")
 
 
 def _is_examples(c: str) -> bool:
-    if _GLOSS_LIST.search(c):
+    # '예:' 머리말의 쌍점만 예외로 둔다. 뒤의 한정·이유·참조 문장은 여전히 예시가 아니다 (PR #307).
+    prefix = re.match(r"\s*(?:예|예시)\s*[:：]\s*", c)
+    body = c[prefix.end() :].strip() if prefix else c.strip()
+    if not body or _GLOSS_LIST.search(body) or _NOT_EXAMPLES.search(body):
         return False
-    return bool(re.search(r"[,，]|\s등$", c)) and not _NOT_EXAMPLES.search(c)
+    return bool(prefix or re.search(r"[,，]|\s등$", body))
 
 
 def _paren(m: re.Match[str]) -> str:
@@ -675,11 +678,11 @@ def _condition_once(text: str, form: str) -> str | None:  # noqa: C901
         if not keys or not any(x in (form or "") for x in keys):
             return None
     core = _LEAD.sub("", core).strip()
-    if (
-        not core or ":" in core or len(core) > 120 or re.search(r"다\.\s", core)
-    ):  # 앞에 다른 문장이 붙은 것은 조건이 아님
+    # 출력에는 예시를 남기고, 조건구 자체의 길이·형태를 검사할 때만 뺀다.
+    shape = re.sub(r"\(([^()]*)\)", lambda m: "" if _is_examples(m[1]) else m[0], core)
+    if not shape.strip() or ":" in shape or len(shape) > 120 or re.search(r"다\.\s", shape):
         return None
-    parts = [x.strip() for x in re.split(r"\s*환자(?:와|,|\s*또는|\s*및)\s*", core)]
+    parts = [x.strip() for x in re.split(r"\s*환자(?:와|,|\s*또는|\s*및)\s*(?=(?:[^()]*\([^()]*\))*[^()]*$)", core)]
     if (
         len(parts) > 1 and all(parts) and not re.search(r"과민", core)
     ):  # 'A 환자와 B 결핍환자' → 'A이 있거나 B이 있는 경우'

@@ -19,7 +19,7 @@ def test_cp949_and_utf8_sig_read_the_same(tmp_path):
 
 def test_rows_are_returned_as_is(tmp_path):
     # 따옴표 안 줄바꿈은 한 칸으로, 앞뒤 공백은 다듬지 않는다 (다듬기는 쓰는 쪽 몫)
-    (tmp_path / "c.csv").write_text('a,b\n"x\ny", z \n', encoding="utf-8")
+    (tmp_path / "c.csv").write_text('a,b\n"x\ny", z \n', encoding="utf-8", newline="\n")
     assert read_public_csv_rows(tmp_path / "c.csv") == [{"a": "x\ny", "b": " z "}]
 
 

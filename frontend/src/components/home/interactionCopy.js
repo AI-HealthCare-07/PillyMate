@@ -6,9 +6,13 @@ export function durTabooDescription({ conditions, hasUnconditional }) {
 }
 
 export function durTabooGuidance(findings) {
-  if (!findings.some((x) => x.kind === 'dur_taboo')) return null;
+  const tabooFindings = findings.filter((x) => x.kind === 'dur_taboo');
+  if (!tabooFindings.length) return null;
+  const homeOnly = tabooFindings.every((x) => x.a?.source === 'home' && x.b?.source === 'home');
   return {
-    consult: '이 안내만으로 처방받은 약을 임의로 중단하거나 변경하지 마세요. 다음 사용 전에 처방한 의료기관이나 약사에게 함께 사용해도 되는지 꼭 확인해 주세요.',
+    consult: homeOnly
+      ? '다음 사용 전에 약사에게 함께 사용해도 되는지 꼭 확인해 주세요.'
+      : '이 안내만으로 처방받은 약을 임의로 중단하거나 변경하지 마세요. 다음 사용 전에 처방한 의료기관이나 약사에게 함께 사용해도 되는지 꼭 확인해 주세요.',
     emergency: '심한 호흡곤란이나 의식 소실 등 응급 증상이 있으면 상담을 기다리지 말고 즉시 119에 연락해 주세요. 이 안내 때문에 응급처치를 늦추지 마세요.',
   };
 }
