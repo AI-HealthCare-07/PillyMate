@@ -662,6 +662,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [휴대폰 홈에서 옆 카드를 터치하면 먹이지 않은 약이 먹였어요로 저장됨](troubleshooting/code-review/2026-12-27_%ED%9C%B4%EB%8C%80%ED%8F%B0_%ED%99%88%EC%97%90%EC%84%9C_%EC%98%86_%EC%B9%B4%EB%93%9C%EB%A5%BC_%ED%84%B0%EC%B9%98%ED%95%98%EB%A9%B4_%EB%A8%B9%EC%9D%B4%EC%A7%80_%EC%95%8A%EC%9D%80_%EC%95%BD%EC%9D%B4_%EB%A8%B9%EC%98%80%EC%96%B4%EC%9A%94%EB%A1%9C_%EC%A0%80%EC%9E%A5%EB%90%A8_PR326_thgPwls98.md)
 - [종료일을 키보드로 치는 도중 비우기가 생기면 다른 날짜가 들어감](troubleshooting/code-review/2026-12-28_%EC%A2%85%EB%A3%8C%EC%9D%BC%EC%9D%84_%ED%82%A4%EB%B3%B4%EB%93%9C%EB%A1%9C_%EC%B9%98%EB%8A%94_%EB%8F%84%EC%A4%91_%EB%B9%84%EC%9A%B0%EA%B8%B0%EA%B0%80_%EC%83%9D%EA%B8%B0%EB%A9%B4_%EB%8B%A4%EB%A5%B8_%EB%82%A0%EC%A7%9C%EA%B0%80_%EB%93%A4%EC%96%B4%EA%B0%90_PR331_thgPwls98.md)
 - [집에서 쓰는 약의 종료일을 지난 날로 잘못 저장하면 화면에서 되돌릴 수 없음](troubleshooting/code-review/2026-12-28_%EC%A7%91%EC%97%90%EC%84%9C_%EC%93%B0%EB%8A%94_%EC%95%BD%EC%9D%98_%EC%A2%85%EB%A3%8C%EC%9D%BC%EC%9D%84_%EC%A7%80%EB%82%9C_%EB%82%A0%EB%A1%9C_%EC%9E%98%EB%AA%BB_%EC%A0%80%EC%9E%A5%ED%95%98%EB%A9%B4_%ED%99%94%EB%A9%B4%EC%97%90%EC%84%9C_%EB%90%98%EB%8F%8C%EB%A6%B4_%EC%88%98_%EC%97%86%EC%9D%8C_PR331_thgPwls98.md)
+- [새 푸시 테스트 31개가 CI의 간이 브라우저에서 알림 권한이 없어 실패함](troubleshooting/code-review/2026-12-28_%EC%83%88_%ED%91%B8%EC%8B%9C_%ED%85%8C%EC%8A%A4%ED%8A%B8_31%EA%B0%9C%EA%B0%80_CI%EC%9D%98_%EA%B0%84%EC%9D%B4_%EB%B8%8C%EB%9D%BC%EC%9A%B0%EC%A0%80%EC%97%90%EC%84%9C_%EC%95%8C%EB%A6%BC_%EA%B6%8C%ED%95%9C%EC%9D%B4_%EC%97%86%EC%96%B4_%EC%8B%A4%ED%8C%A8%ED%95%A8_PR343_thgPwls98.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
