@@ -91,6 +91,9 @@ export const isAccountChanged = () => accountChanged;
 export function watchAccountChange(onChange) {
   const check = () => {
     const token = storedToken();
+    // 만료로 토큰을 지우고 로그인 화면에 가는 중이에요. 계정이 바뀐 것으로 보면, 로그인한 뒤 열 알림의 번호까지 지워요.
+    // 뒤로가기로 되살아난 화면에는 새 토큰이 있을 수 있어서, 토큰이 없을 때만 건너뛰어요.
+    if (redirecting && !token) return;
     if (!pageGuardianId) setPageAccount(token);
     if (accountChanged || !pageGuardianId || guardianIdOf(token) === pageGuardianId) return;
     accountChanged = true;

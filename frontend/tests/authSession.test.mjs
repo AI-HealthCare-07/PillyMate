@@ -99,3 +99,22 @@ for (const [name, next, kept, to] of [
     assert.equal(moved, to);
   });
 }
+
+test('만료로 로그인 화면에 갈 때는 누른 알림의 번호를 남기고, 되살아난 화면에서 다른 계정이면 새로 불러온다', async () => {
+  localStorage.setItem('access_token', jwt({ guardian_id: 1, exp: later() }));
+  const auth = await openPage();
+  window.location = { replace: () => {} };
+  const held = () => sessionStorage.getItem('pillymate.pushChild');
+  sessionStorage.setItem('pillymate.pushChild', '{"childId":"7"}');
+  let calls = 0;
+  const stop = auth.watchAccountChange(() => { calls += 1; });
+  auth.handleUnauthorized();
+  document.dispatchEvent(new Event('visibilitychange')); // 화면을 떠날 때 브라우저가 보내요
+  assert.equal(calls, 0);
+  assert.equal(held(), '{"childId":"7"}');
+  localStorage.setItem('access_token', jwt({ guardian_id: 2, exp: later() }));
+  window.dispatchEvent(new Event('pageshow')); // 뒤로가기로 되살아난 화면
+  assert.equal(calls, 1);
+  assert.equal(held(), null);
+  stop();
+});

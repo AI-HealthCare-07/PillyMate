@@ -1,15 +1,16 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { hasValidToken } from '../../api/authSession.js';
+import { handleUnauthorized, hasValidToken, readToken } from '../../api/authSession.js';
 import { clearPushTarget, decidePushMove, heldPushTarget, subscribePushTarget, takePushTarget } from '../../state/pushTarget.js';
 import { useRecords } from '../../state/records.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
-import { leavingLabels } from '../../state/unsaved.js';
+import { leavingLabels, unsavedLabels } from '../../state/unsaved.js';
 import { AlertDialog } from './AlertDialog.jsx';
 import { Button } from './Button.jsx';
 import { DialogActions } from './DialogActions.jsx';
 import { useDialog } from './useDialog.js';
 
+const LOGIN = '/login';
 const HOME = '/home';
 const CONFIRM = '/prescriptions/confirm';
 const CHECK_LIMIT_MS = 10_000;
@@ -27,7 +28,7 @@ export function PushChildOpener({ go }) {
   const signedIn = hasValidToken();
   // 새 창으로 열렸으면 main.jsx가 번호를 먼저 꺼내 둬서, 첫 화면부터 덮어요.
   const [checking, setChecking] = useState(() => signedIn && Boolean(heldPushTarget()));
-  const [notice, setNotice] = useState(null); // { kind: 'ask' | 'missing' | 'failed', target, name, labels }
+  const [notice, setNotice] = useState(null); // { kind: 'ask' | 'missing' | 'failed' | 'login', target, name, labels }
   const now = useRef(null);
   now.current = { pathname, childId, childList };
   const order = useRef(0); // 누를 때마다 커져요. 앞 순번의 늦은 응답은 버려요.
@@ -54,8 +55,22 @@ export function PushChildOpener({ go }) {
   const moveRef = useRef(move);
   moveRef.current = move;
 
+  /** 로그인이 만료된 채 열려 있던 화면이면 로그인 화면으로 보내요. 번호는 이 탭에 남아서 로그인하면 이어서 해요. */
+  const askLogin = useCallback(() => {
+    if (now.current.pathname === LOGIN) return;
+    const labels = unsavedLabels(); // 앱을 새로 불러와서 골라 둔 사진처럼 옮겨도 남던 값까지 사라져요.
+    // 토큰이 없으면 이미 로그인 화면으로 가는 중이라 덮어 둬요.
+    if (labels.length && readToken()) {
+      setChecking(false);
+      setNotice({ kind: 'login', labels });
+    } else handleUnauthorized();
+  }, []);
+
   const open = useCallback(async (target) => {
-    if (!hasValidToken()) return; // 번호를 이 탭에 남겨 두고, 로그인하면 이어서 해요.
+    if (!hasValidToken()) {
+      askLogin();
+      return;
+    }
     const turn = (order.current += 1);
     handling.current = target.at;
     setNotice(null);
@@ -78,24 +93,26 @@ export function PushChildOpener({ go }) {
     });
     if (next === 'move') moveRef.current(target.childId);
     else if (next === 'stay') finish();
+    else if (next === 'wait') askLogin(); // 확인하는 사이 로그인이 풀렸어요. 새로 불러올 때까지 덮어 둬요.
     else {
       setChecking(false);
-      if (next === 'wait') handling.current = null; // 확인하는 사이 로그인이 풀렸어요. 로그인하면 다시 해요.
-      else setNotice({ kind: next, target, name: child?.name, labels, others: list?.length > 0 });
+      setNotice({ kind: next, target, name: child?.name, labels, others: list?.length > 0 });
     }
-  }, [loadLatestChildren, finish]);
+  }, [loadLatestChildren, finish, askLogin]);
 
   // 앱을 열 때, 로그인했을 때, 메시지가 왔을 때, 화면이 다시 보일 때 확인해요.
   useEffect(() => {
     if (!signedIn) {
       handling.current = null;
       setChecking(false);
-      return undefined;
+      return subscribePushTarget(open); // 만료된 뒤 다시 그려진 화면에서도 푸시를 받아야 로그인 화면으로 보낼 수 있어요.
     }
-    if (heldPushTarget()) setChecking(true); // 로그인하고 바로 이어 갈 때도 처음부터 덮어요
     const check = async () => {
+      // 이 탭에 번호가 있으면 저장소를 기다리지 않고 바로 열어요. 저장소가 답하지 않으면 덮개가 걷히지 않아요.
+      const held = heldPushTarget();
+      if (held && held.at !== handling.current) open(held);
       const target = await takePushTarget();
-      if (target && target.at !== handling.current) open(target);
+      if (target && target.at !== handling.current && !(held && target.at <= held.at)) open(target);
       else if (!target && handling.current === null) setChecking(false);
     };
     const onVisible = () => { if (document.visibilityState === 'visible') check(); };
@@ -137,6 +154,20 @@ export function PushChildOpener({ go }) {
         <DialogActions>
           <Button className="w-full" onClick={confirmMove}>옮기기</Button>
           <Button variant="secondary" className="w-full" data-autofocus onClick={finish}>계속 작성하기</Button>
+        </DialogActions>
+      </AlertDialog>
+      <AlertDialog
+        open={kind === 'login'}
+        onClose={finish}
+        title="로그인이 만료됐어요"
+        description="로그인 화면으로 가면 아래 내용이 사라져요. 필요하면 먼저 옮겨 적어 주세요."
+      >
+        <ul className="flex list-inside list-disc flex-col gap-1 rounded-xl bg-paper px-4 py-3 text-14">
+          {labels.map((label) => <li key={label}>{label}</li>)}
+        </ul>
+        <DialogActions>
+          <Button className="w-full" onClick={handleUnauthorized}>로그인하기</Button>
+          <Button variant="secondary" className="w-full" data-autofocus onClick={finish}>이 화면에 있기</Button>
         </DialogActions>
       </AlertDialog>
       <AlertDialog

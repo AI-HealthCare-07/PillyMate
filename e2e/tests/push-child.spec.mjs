@@ -187,6 +187,78 @@ test.describe('푸시를 눌렀을 때', () => {
     await expect(page).toHaveURL(/\/home$/);
   });
 
+  for (const path of ['/home', '/my']) {
+    test(`로그인이 만료된 채 ${path}에서 누르면 로그인 화면으로 가고, 로그인하면 그 아이의 홈이 열린다`, async ({ page }) => {
+      const s = await seed();
+      await loginOnScreen(page, s); // openHome은 새로고침할 때마다 다시 로그인시켜요
+      await page.goto(path);
+      await showing(page, '가온');
+      await page.clock.install({ time: new Date() });
+      await page.clock.setFixedTime(new Date(Date.now() + 13 * 3600_000));
+      // 뒤에 있다가 앞으로 나온 창. 만료된 뒤 화면이 한 번 다시 그려져도 푸시를 놓치지 않아야 해요.
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForTimeout(500);
+      await tapPush(page, s.children.나래);
+      await expect(page).toHaveURL(/\/login\?reason=expired$/);
+      await page.clock.setFixedTime(new Date());
+      await openLoginForm(page);
+      await page.getByLabel('이메일').fill(s.owner.email);
+      await page.getByLabel('비밀번호').fill(s.password);
+      await page.getByRole('button', { name: '로그인', exact: true }).click();
+      await showing(page, '나래');
+      await expect(page).toHaveURL(/\/home$/);
+    });
+  }
+
+  test('로그인이 만료된 화면에 적던 글이 있으면 먼저 묻는다', async ({ page }) => {
+    const s = await seed();
+    await loginOnScreen(page, s);
+    await page.goto('/medication-request');
+    const symptom = page.getByLabel(/현재 증상/);
+    await symptom.fill('기침');
+    await page.clock.install({ time: new Date() });
+    await page.clock.setFixedTime(new Date(Date.now() + 13 * 3600_000));
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '로그인이 만료됐어요' });
+    await expect(ask).toContainText('작성 중인 투약의뢰서');
+    await ask.getByRole('button', { name: '이 화면에 있기' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(symptom).toHaveValue('기침');
+    await tapPush(page, s.children.나래);
+    await ask.getByRole('button', { name: '로그인하기' }).click();
+    await expect(page).toHaveURL(/\/login\?reason=expired$/);
+    expect(await page.evaluate(() => sessionStorage.getItem('pillymate.pushChild'))).toContain(`"${s.children.나래}"`);
+  });
+
+  test('로그인이 만료됐으면 골라 둔 처방 사진이 있어도 먼저 묻는다', async ({ page }) => {
+    const s = await seed();
+    await loginOnScreen(page, s);
+    await page.getByRole('navigation', { name: '주요 메뉴' }).getByRole('button', { name: '처방 올리기' }).click();
+    await page.locator('input[type=file]').last().setInputFiles(new URL('../fixtures/mock_photo.png', import.meta.url).pathname);
+    await expect(page.getByAltText(/선택한 .* 미리보기/).filter({ visible: true }).first()).toBeVisible();
+    await page.clock.install({ time: new Date() });
+    await page.clock.setFixedTime(new Date(Date.now() + 13 * 3600_000));
+    await tapPush(page, s.children.나래);
+    await expect(page.getByRole('alertdialog', { name: '로그인이 만료됐어요' })).toContainText('처방 올리기에 고른 사진');
+    await page.goBack(); // 만료돼서 로그인 화면이 열려요. 그 위에 창이 남지 않아야 해요.
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  });
+
+  test('로그인한 뒤 브라우저 저장소가 답하지 않아도 그 아이의 홈이 열린다', async ({ page }) => {
+    const s = await seed();
+    await page.goto('/login');
+    await tapPush(page, s.children.나래);
+    await page.addInitScript(() => { caches.open = () => new Promise(() => {}); });
+    await page.reload();
+    await openLoginForm(page);
+    await page.getByLabel('이메일').fill(s.owner.email);
+    await page.getByLabel('비밀번호').fill(s.password);
+    await page.getByRole('button', { name: '로그인', exact: true }).click();
+    await showing(page, '나래');
+    await expect(page.getByText(CHECKING)).toHaveCount(0);
+  });
+
   test('공유가 해제된 아이의 푸시는 안내를 띄우고 그 아이를 보이지 않는다', async ({ page }) => {
     const s = await seed();
     await openHome(page, s, s.helper);
