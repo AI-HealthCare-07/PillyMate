@@ -6,6 +6,8 @@
   html { -webkit-text-size-adjust: 100%; }
   body { @apply bg-paper font-sans text-15 text-ink antialiased break-keep; }
   :focus-visible { @apply outline outline-2 outline-offset-2 outline-brand; }
+  /* 올리브 바탕에서는 브랜드 색 테두리가 보이지 않아요. 흰 창(펼침 메뉴) 안은 그대로 둬요. */
+  [data-tone='brand'] :focus-visible:not([role='dialog'] *) { @apply outline-mark; }
   /* 버튼·선택 요소 — 색·테두리 상태가 부드럽게 바뀌고, 누르면 아주 살짝 작아졌다가 돌아와요.
      transition-colors 같은 유틸리티를 단 버튼은 그 설정이 이 기본값보다 우선해요(설정에 scale을 더해 둠). */
   button, [role='button'], label:has(> input[type='checkbox']) {
@@ -40,7 +42,24 @@
   button:active, [role='button']:active { scale: none !important; }
 }
 
-/* B1 복약 카드 스택 */
+/* 홈의 먹는 때 카드 — 앞 카드 양옆으로 이전·다음 카드가 조금 보여요. 높이는 앞 카드를 따라요.
+   --hs-w: 앞 카드 너비, --hs-shift: 옆 카드가 벌어지는 거리, --hs-drag: 끄는 동안 따라오는 거리 */
+.hs-peek{--hs-w:calc(100% - 56px);--hs-shift:calc(95% - 16px);position:relative;width:var(--hs-w);margin-inline:auto}
+@media (min-width:390px){.hs-peek{--hs-w:calc(100% - 84px)}}
+@media (min-width:640px){.hs-peek{--hs-w:min(460px,100% - 140px);--hs-shift:120px}}
+@media (min-width:1024px){.hs-peek{--hs-w:min(460px,100% - 308px)}}
+.hs-slot{--hs-x:0px;--hs-scale:1;position:absolute;inset:0;z-index:1;display:flex;transform:translateX(calc(var(--hs-x) + var(--hs-drag,0px))) scale(var(--hs-scale));transition:transform .32s cubic-bezier(.2,.8,.2,1),opacity .32s}
+.hs-slot>*{flex:1;min-width:0;transition:filter .32s}
+.hs-slot::after{content:"";position:absolute;inset:0;border-radius:24px;background:theme(colors.faint / 38%);transition:opacity .32s}
+.hs-slot[data-side="front"]{position:relative;inset:auto;z-index:2}
+.hs-slot[data-side="front"]::after{opacity:0;pointer-events:none}
+.hs-slot[data-side="prev"]{--hs-x:calc(-1 * var(--hs-shift));--hs-scale:.9}
+.hs-slot[data-side="next"]{--hs-x:var(--hs-shift);--hs-scale:.9}
+.hs-slot[data-side="far"]{--hs-scale:.8;z-index:0;opacity:0}
+.hs-slot:not([data-side="front"])>*{overflow:hidden;filter:grayscale(.85);box-shadow:none}
+.hs-drag[data-drag] .hs-slot{transition:none}
+
+/* 가이드 카드 스택 */
 .hs-card{position:relative;display:flex;min-width:0;flex-direction:column;transform-origin:50% 100%;transition:transform .32s cubic-bezier(.2,.8,.2,1),opacity .32s}
 .hs-card>*{flex:1}
 .hs-card[data-pos="0"]{z-index:4}
@@ -51,15 +70,12 @@
 .hs-card[data-pos="3"]{z-index:1;transform:translateY(33px) scale(.85)}
 .hs-card[data-pos="far"]{z-index:0;transform:translateY(33px) scale(.85);opacity:0}
 .hs-card:not([data-pos="0"]){pointer-events:none}
-:not(.hs-tall)>.hs-card:not([data-pos="0"]):not(.tuck)>*{border-color:theme(colors.line)}
 .hs-card[data-pos="1"]:not(.tuck)>*{background:theme(colors.stack.first)!important;box-shadow:theme(boxShadow.card)!important}
 .hs-card[data-pos="2"]:not(.tuck)>*{background:theme(colors.stack.second)!important;box-shadow:none!important}
 .hs-card[data-pos="3"]:not(.tuck)>*{background:theme(colors.stack.third)!important;box-shadow:none!important}
 .hs-card:not([data-pos="0"]):not(.tuck):not(.untuck)>*>*{visibility:hidden}
 .hs-card.tuck{animation:hs-tuck .5s cubic-bezier(.3,.7,.3,1)}
 .hs-card.untuck{animation:hs-untuck .5s cubic-bezier(.3,.7,.3,1)}
-@keyframes hs-tuck{0%{transform:none;opacity:1;z-index:6}45%{transform:translateX(-62%) rotate(-6deg);opacity:1;z-index:6}55%{transform:translateX(-58%) rotate(-5deg);opacity:1;z-index:0}}
-@keyframes hs-untuck{0%{transform:translateY(33px) scale(.85);z-index:0}45%{transform:translateX(-62%) rotate(-6deg);z-index:0}55%{transform:translateX(-58%) rotate(-5deg);z-index:6}100%{transform:none;z-index:6}}
 @media (prefers-reduced-motion:reduce){.hs-card{transition:none}.hs-card.tuck,.hs-card.untuck{animation:none}}
 
 /* 긴 가이드 카드는 가로만 줄여요. 이전 카드는 맨 뒤에 있던 자리에서 꺼내요. */

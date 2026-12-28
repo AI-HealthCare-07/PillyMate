@@ -21,7 +21,10 @@ PrescriptionId = Annotated[int, Path(ge=1, description="처방 id")]
 
 
 @prescription_router.put(
-    "/{prescription_id}/confirm", response_model=PrescriptionDetailResponse, status_code=status.HTTP_200_OK
+    "/{prescription_id}/confirm",
+    response_model=PrescriptionDetailResponse,
+    status_code=status.HTTP_200_OK,
+    responses={409: {"description": "가이드 확정 잠금 또는 중복 처방 후보 미확인"}},
 )
 async def confirm_prescription(
     prescription_id: PrescriptionId,

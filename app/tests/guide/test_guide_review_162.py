@@ -285,3 +285,17 @@ def test_unrelated_item_is_not_tied_to_previous(unrelated):
     assert fg._refers_back(unrelated, strict=True) is False
     out = _order(["첫 칸 고정이에요.", "숨쉬기 힘들면 바로 먹이기를 멈추고 진료받아요.", "졸릴 수 있어요.", unrelated])
     assert out[:2] == ["첫 칸 고정이에요.", "숨쉬기 힘들면 바로 먹이기를 멈추고 진료받아요."]
+
+
+def test_merged_dependent_stop_item_has_priority_without_breaking_context():
+    item = "드물게 두드러기가 생길 수 있어요. 이런 증상이 보이면 멈추고 진료받아요."
+    original = ["첫 칸 고정이에요.", "졸릴 수 있어요.", "보관법을 확인해요.", item]
+    assert _order(original) == [original[0], item, *original[1:3]]
+
+
+def test_merged_caution_priority_keeps_side_effect_list_last_and_is_idempotent():
+    item = "드물게 두드러기가 생길 수 있어요. 이런 증상이 보이면 멈추고 진료받아요."
+    original = ["첫 칸 고정이에요.", "허가정보에 적힌 부작용: 졸음", "일반 주의예요.", item]
+    ordered = _order(original)
+    assert ordered == [original[0], item, original[2], original[1]]
+    assert _order(ordered) == ordered

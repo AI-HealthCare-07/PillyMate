@@ -398,10 +398,14 @@ def _add_emergency(
     return [x if x is not head else _Said(pid, text, K_PERMIT, head.quote, head.mine) for x in said]
 
 
-def notices(medications: list[dict[str, Any]], age_months: int | None = None) -> dict[Any, list[_Said]]:
-    """{medication_id: [상대 약별 문장]}. 허가 원문·검수 문서 판단에 DUR 병용금기를 더한다."""
+def notices(
+    medications: list[dict[str, Any]], age_months: int | None = None, *, include_dur: bool = True
+) -> dict[Any, list[_Said]]:
+    """{medication_id: [상대 약별 문장]}. DUR 병용금기는 실험·검증 경로에서만 더할 수 있다."""
     names = {m["medication_id"]: _ingredients(m) for m in medications}
     out = _text_notices(medications, names)
+    if not include_dur:
+        return out
     by_id = {m["medication_id"]: m for m in medications}
     for pair, result in dur.judge_all(medications, age_months).items():
         a, b = (by_id[i] for i in pair)
@@ -449,12 +453,17 @@ def combination_cautions(medications: list[dict[str, Any]]) -> dict[Any, list[st
 
 
 def apply_prescribed_combinations(
-    guide: dict[str, Any], medications: list[dict[str, Any]], keep_first: set[Any], age_months: int | None = None
+    guide: dict[str, Any],
+    medications: list[dict[str, Any]],
+    keep_first: set[Any],
+    age_months: int | None = None,
+    *,
+    include_dur: bool = True,
 ) -> dict[Any, str]:
     """주의 칸 맨 앞에 넣는다. keep_first(등록 알레르기·나이 금기가 첫 칸인 약)는 그 바로 뒤. 4칸을 넘으면 끝을 이어 붙인다.
     돌려주는 값: {medication_id: 약사 확인 이유} (허가 원문 금기 REASON → DUR 금기 REASON_DUR → DUR 조건
     REASON_DUR_CONDITION → 금기인지 모름 REASON_CHECK 순서로 하나)."""
-    found = notices(medications, age_months)
+    found = notices(medications, age_months, include_dur=include_dur)
     by_id = {m["medication_id"]: m for m in medications}
     for card in guide.get("medications") or []:
         mid = card.get("medication_id")

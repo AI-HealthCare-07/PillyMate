@@ -37,7 +37,7 @@ def test_drowsy_sentence_moves_to_cautions_as_is() -> None:
 
 
 def test_existing_drowsy_caution_is_not_duplicated() -> None:
-    g = fix_drowsiness_and_driving(_guide(["자기 전에 먹어요.", "졸려 하는지 지켜봐 주세요."], ["졸릴 수 있어요."]))
+    g = fix_drowsiness_and_driving(_guide(["자기 전에 먹어요.", "졸릴 수 있어요."], ["졸릴 수 있어요."]))
     assert _card(g)["how_to_give"] == ["자기 전에 먹어요."]
     assert _card(g)["cautions"] == ["졸릴 수 있어요."]
 
@@ -45,7 +45,7 @@ def test_existing_drowsy_caution_is_not_duplicated() -> None:
 def test_full_cautions_keep_four_items() -> None:
     cautions = ["주의 1이에요.", "주의 2예요.", "주의 3이에요.", "주의 4예요."]
     g = fix_drowsiness_and_driving(_guide(["자기 전에 먹어요.", "졸릴 수 있어요."], cautions))
-    assert _card(g)["cautions"] == [*cautions[:3], "졸릴 수 있어요."]
+    assert _card(g)["cautions"] == [*cautions[:3], "주의 4예요. 졸릴 수 있어요."]
 
 
 def test_how_to_give_never_becomes_empty() -> None:
@@ -86,3 +86,50 @@ def test_fainting_is_not_drowsiness() -> None:
     g = fix_drowsiness_and_driving(_guide(how))
     assert _card(g)["how_to_give"] == how
     assert _card(g)["cautions"] == []
+
+
+def test_full_cautions_preserve_important_warning_and_all_distinct_drowsy_items() -> None:
+    cautions = ["첫 칸 고정이에요.", "주의 2예요.", "주의 3이에요.", "발진이 생기면 멈추고 진료받아요."]
+    how = ["처방에 따라 먹여요.", "졸릴 수 있어요.", "졸려 하는지 지켜봐 주세요.", "졸릴 수 있어요."]
+    g = fix_drowsiness_and_driving(_guide(how, cautions))
+    assert _card(g)["how_to_give"] == how[:1]
+    assert _card(g)["cautions"] == [*cautions[:3], " ".join([cautions[3], *how[1:3]])]
+
+
+def test_distinct_drowsy_warning_is_not_discarded_when_drowsiness_is_already_mentioned() -> None:
+    caution = "졸릴 수 있어요."
+    distinct = "졸려 하는지 지켜봐 주세요."
+    g = fix_drowsiness_and_driving(_guide(["처방에 따라 먹여요.", distinct], [caution]))
+    assert _card(g)["cautions"] == [caution, distinct]
+
+
+def test_overflow_keeps_stop_notice_ahead_of_general_cautions() -> None:
+    from app.services.guide.final_guards import caution_order
+
+    first = "첫 칸 고정이에요."
+    stop = "발진이 생기면 멈추고 진료받아요."
+    drowsy = "졸릴 수 있어요."
+    g = fix_drowsiness_and_driving(
+        _guide(["처방에 따라 먹여요.", drowsy], [first, "주의 2예요.", "주의 3이에요.", stop])
+    )
+    caution_order(g)
+    assert _card(g)["cautions"] == [first, f"{stop} {drowsy}", "주의 2예요.", "주의 3이에요."]
+
+
+def test_plain_drowsy_sentence_is_not_repeated_after_explicit_drowsy_notice():
+    caution = "졸릴 수 있으니 지켜봐 주세요."
+    g = fix_drowsiness_and_driving(_guide(["처방에 따라 먹여요.", DROWSY_SENTENCE], [caution]))
+    assert _card(g)["cautions"] == [caution]
+
+
+def test_distinct_stop_notice_is_kept_even_with_equivalent_drowsy_notice():
+    caution = "졸릴 수 있으니 지켜봐 주세요."
+    combined = f"{DROWSY_SENTENCE} 깨우기 어려우면 진료받아요."
+    g = fix_drowsiness_and_driving(_guide(["처방에 따라 먹여요.", combined], [caution]))
+    assert _card(g)["cautions"] == [caution, combined]
+
+
+def test_conditional_or_negated_drowsy_caution_does_not_remove_plain_notice():
+    for caution in ("밤에만 졸릴 수 있어요.", "졸리지 않을 수도 있어요."):
+        g = fix_drowsiness_and_driving(_guide(["처방에 따라 먹여요.", DROWSY_SENTENCE], [caution]))
+        assert _card(g)["cautions"] == [caution, DROWSY_SENTENCE]

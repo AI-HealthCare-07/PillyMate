@@ -9,15 +9,16 @@
  * - 1회 양 단위: 적힌 단위 → OCR 단위 → 약 이름·제형으로 짐작한 단위 순서로 써요.
  */
 
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 import { USAGE_MAX_LENGTH, usageMode } from '../data/usageOptions.js';
 import { isAsNeeded } from '../state/records.jsx';
 
 export class PrescriptionConfirmError extends Error {
-  constructor(message, status = 0) {
+  constructor(message, status = 0, detail = null) {
     super(message);
     this.name = 'PrescriptionConfirmError';
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -459,7 +460,7 @@ export function withConfirmedMeds(meds, confirmed) {
 
 /** 확정 요청 — 성공하면 서버의 처방 상세(6번과 같은 형식)를 돌려줘요. */
 export async function confirmPrescription(prescriptionId, body) {
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   let response;
   try {
     response = await fetch(`/api/v1/prescriptions/${encodeURIComponent(prescriptionId)}/confirm`, {
@@ -474,6 +475,6 @@ export async function confirmPrescription(prescriptionId, body) {
   if (response.status === 401) handleUnauthorized();
   const data = await response.json().catch(() => null);
   if (response.ok) return data;
-  const message = typeof data?.detail === 'string' ? data.detail : '처방 내용을 저장하지 못했어요. 다시 시도해 주세요.';
-  throw new PrescriptionConfirmError(message, response.status);
+  const message = typeof data?.detail === 'string' ? data.detail : data?.detail?.message || '처방 내용을 저장하지 못했어요. 다시 시도해 주세요.';
+  throw new PrescriptionConfirmError(message, response.status, data?.detail);
 }

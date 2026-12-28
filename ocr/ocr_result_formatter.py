@@ -66,11 +66,13 @@ from ocr.ocr_confidence_policy import (
     RECEIPT_MISMATCH_CONFIDENCE,
     RECEIPT_TABLE_CONFIDENCE,
     TOTAL_AMOUNT_MISMATCH_CONFIDENCE,
+    TRUNCATED_NAME_CONFIDENCE,
     UNSURE_AS_NEEDED_CONFIDENCE,
     UNSURE_DOSE_CONFIDENCE,
     is_low_confidence,
 )
 from ocr.text_layout_utils import min_confidence, span_confidence, text_confidence
+from ocr.truncated_drug_name import guide_name_correction, receipt_hints
 from ocr.vaginal_medicine_names import form_and_route
 
 ALLOWED_UNITS = ("mL", "포", "정", "캡슐", "g", "방울", "개")
@@ -251,13 +253,13 @@ def display_drug_name(name):
     return main_drug_name(name) or name
 
 
-def name_with_corrected_spelling(name, insurance_code=None):
+def name_with_corrected_spelling(name, insurance_code=None, *, correction=None):
     """제형·단위·경로를 짐작할 이름. 화면 이름(괄호·'/' 앞)의 OCR 오타만 고치고 뒤의 성분·포장 표기는 그대로 둔다.
 
     '토브렉스0.3%점인액/5mL' → '토브렉스0.3%점안액/5mL'. 고칠 것이 없으면 원래 이름.
     """
     shown = display_drug_name(name)
-    correction = correct_drug_name(shown, insurance_code)
+    correction = correction or correct_drug_name(shown, insurance_code)
     if not correction.corrected:
         return name
     position = name.find(shown)
@@ -570,10 +572,11 @@ def build_medication(
     as_needed_check=False,
     as_needed_low_fields=(),
     number_mismatch_fields=(),
+    correction=None,
 ):
     """read_confidence: 칸별로 읽은 신뢰도 {FIELD_CONFIDENCE_KEYS 중 일부: 0~1}. 없는 칸은 None."""
     shown_name = display_drug_name(name)
-    correction = correct_drug_name(shown_name, insurance_code)
+    correction = correction or correct_drug_name(shown_name, insurance_code)
     confidence_before_correction = confidence
     if correction.corrected:
         confidence = CORRECTED_NAME_CONFIDENCE if confidence is None else min(confidence, CORRECTED_NAME_CONFIDENCE)
@@ -725,11 +728,12 @@ def as_needed_confidence(dose_pieces, warning_pieces):
     return None
 
 
-def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
+def format_bag_guide_medication(drug, taking_time, mismatched=frozenset(), receipt_name=None, has_longer=False):
     """약봉투 오른쪽 '복약안내' 표의 약 한 줄. mismatched: 영수증과 숫자가 다른 칸 (receipt_mismatched_fields)."""
     name = drug.get("명칭")
     category, looks = drug.get("분류"), drug.get("성상")
-    form_name = name_with_corrected_spelling(name)
+    correction, truncated = guide_name_correction(display_drug_name(name), receipt_name, has_longer)
+    form_name = name_with_corrected_spelling(name, correction=correction)
     dosage_form = (
         infer_dosage_form(form_name, category, looks)
         or official_dosage_form(form_name)
@@ -776,6 +780,8 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         "usage": min(known_usage_confidences) if known_usage_confidences else None,
         "max_daily_count": max_daily_count_confidence(dose_pieces, warning_pieces),
     }
+    if truncated:
+        read_confidence["name"] = capped_confidence(read_confidence["name"], TRUNCATED_NAME_CONFIDENCE)
     if needs_dose_check(drug.get("복용법")):
         read_confidence["dose_per_time"] = capped_confidence(read_confidence["dose_per_time"], UNSURE_DOSE_CONFIDENCE)
     # 단위가 안 찍힌 분리형 약봉투의 세립(POWDER)·건조시럽(DRY_SYRUP)은 g/포/mL가 혼재한다.
@@ -786,6 +792,7 @@ def format_bag_guide_medication(drug, taking_time, mismatched=frozenset()):
         read_confidence[field] = capped_confidence(read_confidence[field], RECEIPT_MISMATCH_CONFIDENCE)
     medication = build_medication(
         name=name,
+        correction=correction,
         insurance_code=None,
         dose_per_time=amount,
         # 약봉투 표에 단위가 없거나 흐릿하면 처방전처럼 약 이름·제형으로 짐작한다.
@@ -886,9 +893,10 @@ def format_medicine_bag_result(parsed):
     receipt_drugs = receipt.get("약품내역") or []
     if guide_drugs:
         mismatched = receipt_mismatched_fields(guide_drugs, receipt_drugs)
+        hints = receipt_hints(guide_drugs, receipt_drugs)
         medications = [
-            format_bag_guide_medication(drug, taking_time, fields)
-            for drug, fields in zip(guide_drugs, mismatched, strict=True)
+            format_bag_guide_medication(drug, taking_time, fields, receipt_name, has_longer)
+            for drug, fields, (receipt_name, has_longer) in zip(guide_drugs, mismatched, hints, strict=True)
         ]
     else:
         medications = [format_bag_receipt_medication(drug) for drug in receipt_drugs]

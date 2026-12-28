@@ -264,6 +264,62 @@ class TestChatApi(PrescriptionApiBase):
         assert "이전테스트약4" not in context
         assert "과거용량테스트" not in context
 
+    async def test_chat_lists_every_prescription_in_period(self):
+        """기간을 정해 처방 기록을 물으면 3건이 넘어도 서버가 모두 찾아 답하고, 다른 것도 물으면 LLM에 그 기간의 처방을 넘긴다."""
+        from app.models.medications import Medication
+        from app.models.prescriptions import PrescriptionStatus, SourceType
+
+        seen: list[str] = []
+
+        def recording_llm(system: list[str], messages: list[dict[str, Any]]) -> dict[str, Any]:
+            seen.append(system[1])
+            return {"answer": "졸릴 수 있어요.", "category": "side_effect"}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers, base = await self.make_guide(client)
+            current = await Prescription.get(id=int(base.rsplit("/", 1)[1])).prefetch_related("child")
+            sibling = await Child.create(
+                guardian_id=current.child.guardian_id,
+                name="박도윤",
+                birth_date=date(2022, 3, 1),
+                consent_agreed_at=now(),
+            )
+
+            async def add(child_id: int, on: date, name: str, state=PrescriptionStatus.CONFIRMED) -> None:
+                rx = await Prescription.create(
+                    child_id=child_id,
+                    source_type=SourceType.PRESCRIPTION,
+                    status=state,
+                    prescription_date=on,
+                    diagnosis_user_input="장염",
+                )
+                await Medication.create(prescription_id=rx.id, name=name, dose_per_time=99)
+
+            for day in range(1, 6):
+                await add(current.child_id, date(2025, 3, day), f"봄약{day}")
+            await add(current.child_id, date(2025, 4, 1), "사월약")
+            await add(current.child_id, date(2025, 3, 9), "확인전약", PrescriptionStatus.OCR_DONE)
+            await add(sibling.id, date(2025, 3, 9), "동생약")
+
+            async def ask(message: str) -> dict[str, Any]:
+                with patch("app.services.chat.bot.default_call_llm", recording_llm):
+                    res = await client.post(f"{base}/chat", json={"message": message}, headers=headers)
+                assert res.status_code == status.HTTP_200_OK, res.text
+                return res.json()
+
+            listed = await ask("2025년 3월에 처방받은 약 알려줘")
+            empty = await ask("2025년 1월에 처방받은 약 알려줘")
+            assert seen == []  # 목록은 LLM 없이 답한다
+            await ask("2025년 3월에 처방받은 약 중에 졸린 약 있어요?")
+
+        assert all(f"봄약{day}" in listed["reply"] for day in range(1, 6))
+        assert "5건" in listed["reply"] and "장염" in listed["reply"]
+        assert not any(x in listed["reply"] for x in ("사월약", "확인전약", "동생약", "99"))
+        assert "등록된 처방이 없어요" in empty["reply"]
+        assert all(f"봄약{day}" in seen[0] for day in range(1, 6))
+        assert "history_rule" in seen[0] and '"count": 5' in seen[0] and '"period": "2025년 3월"' in seen[0]
+        assert "past_prescriptions_note" not in seen[0]  # 사월약까지 모두 넘겼다
+
     async def test_chat_rag_adds_public_references(self):
         """RAG: 질병분류기호(J01 비부비동염)에 맞는 질병관리청 원문 문단이 질문 앞에 붙고, LLM이 고른 문단은 원문 그대로 인용된다."""
         from app.core import config

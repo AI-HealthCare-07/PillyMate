@@ -1,15 +1,15 @@
 import { useChatHistory } from '../state/chat.jsx';
 import { useUnsaved } from '../state/unsaved.js';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import { ArrowUp, ChevronDown, ExternalLink } from 'lucide-react';
-import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { ArrowUp, ExternalLink, Trash2, TriangleAlert } from 'lucide-react';
+import symbolUrl from '../assets/pillymate-symbol.svg';
+import { AppShell, Body } from '../components/ui/layout.jsx';
 import { CHAT_KEEP_DAYS, askChat, deleteChat, fetchChat } from '../api/prescriptionFlow.js';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
 import { medKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
-import { GenderMark } from '../components/child/gender.jsx';
 
 /** 건강기록 id('rx305') → 서버 처방 id(305). 예시 기록이면 null */
 const prescriptionIdOf = (visitId) => (/^rx\d+$/.test(visitId ?? '') ? Number(visitId.slice(2)) : null);
@@ -44,17 +44,20 @@ function daysToShow(messages) {
   return labels;
 }
 
-/** 챗봇 프로필 — 로고의 알약 모양 */
-function BotAvatar() {
+/** Pilly의 답변 한 칸 — 그림과 이름표 아래에 말풍선을 붙여요. 답변을 쓰는 중에도 같은 모양이에요. */
+function PillyRow({ children, ...props }) {
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-lav" aria-hidden>
-      <svg width={18} height={18} viewBox="0 0 28 28">
-        <g transform="rotate(-38 14 14)">
-          <path d="M14 9H9a5 5 0 0 0 0 10h5z" className="fill-brand" />
-          <path d="M14 9h5a5 5 0 0 1 0 10h-5z" className="fill-mark stroke-brand" strokeWidth={1.2} />
-        </g>
-      </svg>
-    </span>
+    <li className="flex items-start gap-2.5" {...props}>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface" aria-hidden>
+        <img src={symbolUrl} alt="" className="h-[26px] w-auto" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col items-start">
+        <span className="flex min-h-10 items-center text-15 font-bold">Pilly</span>
+        <div data-bubble className="min-w-0 max-w-full rounded-[24px] rounded-tl-[4px] border border-line bg-surface px-[18px] py-3.5 lg:max-w-[600px]">
+          {children}
+        </div>
+      </div>
+    </li>
   );
 }
 
@@ -66,10 +69,10 @@ function withSourceLinks(text, sources) {
   const start = text.lastIndexOf('\n(출처: ');
   if (start < 0 || !sources?.length) return text;
   const urlOf = new Map(sources.filter((s) => s.url?.startsWith('https://')).map((s) => [`「${s.title}」`, s.url]));
-  const parts = text.slice(start).split(/(「[^」]*」)/);
+  const parts = text.slice(start + 1).split(/(「[^」]*」)/);
   return [
     text.slice(0, start),
-    ...parts.map((part, i) => {
+    <span key="sources" className="mt-1.5 block text-13 text-muted">{parts.map((part, i) => {
       const url = urlOf.get(part);
       if (!url) return part;
       return (
@@ -79,44 +82,44 @@ function withSourceLinks(text, sources) {
           <span className="sr-only">(새 창)</span>
         </a>
       );
-    }),
+    })}</span>,
   ];
 }
 
-/** 말풍선 — 챗봇은 왼쪽 흰 바탕, 보호자는 오른쪽 브랜드 바탕. 최대 폭 80%, 모서리 14(꼬리 쪽 4) */
+/** 말풍선 — Pilly는 왼쪽 크림색, 보호자는 오른쪽 올리브. 출처와 주의 문구는 답변 말풍선 안에 둬요. */
 function Bubble({ from, warn, children }) {
   if (from === 'me') {
     return (
       <li className="flex justify-end">
-        <p className="max-w-[80%] whitespace-pre-line break-words rounded-xl rounded-br-[4px] bg-brand px-4 py-2.5 text-15 text-on-brand lg:max-w-[70%] lg:text-16">{children}</p>
+        <p className="max-w-[80%] whitespace-pre-line break-words rounded-[24px] bg-brand px-5 py-3 text-16 text-on-brand">{children}</p>
       </li>
     );
   }
   return (
-    <li className="flex items-start gap-2">
-      <BotAvatar />
-      <div className="flex min-w-0 max-w-[85%] flex-col gap-1.5 lg:max-w-[80%]">
-        <p className={`whitespace-pre-line break-words rounded-xl rounded-tl-[4px] border bg-surface px-4 py-3 text-15 lg:text-16 ${warn ? 'border-danger' : 'border-line'}`}>{children}</p>
-        {warn && <p className="pl-1 text-13 font-semibold text-danger">의사·약사와 꼭 상의해 주세요</p>}
-      </div>
-    </li>
+    <PillyRow>
+      <div className="whitespace-pre-line break-words text-16 leading-relaxed">{children}</div>
+      {warn && (
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-2xl bg-danger-soft px-3.5 py-1.5 text-13 font-semibold text-danger">
+          <TriangleAlert size={14} strokeWidth={2} className="shrink-0" aria-hidden />의사, 약사와 꼭 상의해 주세요
+        </p>
+      )}
+    </PillyRow>
   );
 }
 
 function Typing() {
   return (
-    <li className="flex items-start gap-2" aria-label="답변을 쓰고 있어요">
-      <BotAvatar />
-      <span className="flex gap-1 rounded-xl rounded-tl-[4px] border border-line bg-surface px-4 py-3.5" aria-hidden>
+    <PillyRow aria-label="답변을 쓰고 있어요">
+      <span className="flex h-6 items-center gap-1" aria-hidden>
         {[0, 150, 300].map((d) => (
           <span key={d} className="size-1.5 animate-bounce rounded-full bg-lav-plum" style={{ animationDelay: `${d}ms` }} />
         ))}
       </span>
-    </li>
+    </PillyRow>
   );
 }
 
-/** 입력창 — 높이 52, 모서리 22, 보내기 버튼 40 */
+/** 입력창 — 알약 모양, 높이 62, 보내기 버튼 48 */
 function Composer({ onSend, disabled }) {
   const [text, setText] = useState('');
   const inputId = useId();
@@ -130,7 +133,7 @@ function Composer({ onSend, disabled }) {
   const empty = !text.trim();
   useUnsaved('Pilly Chat에 쓰던 글', !empty);
   return (
-    <form onSubmit={submit} className="flex w-full items-center gap-2 rounded-pill border border-edge/50 bg-surface py-1 pl-5 pr-1 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-soft">
+    <form onSubmit={submit} className="flex w-full items-center gap-2 rounded-pill border border-line bg-surface p-1.5 pl-[22px] shadow-paper focus-within:border-brand focus-within:ring-2 focus-within:ring-brand-soft">
       <label htmlFor={inputId} className="sr-only">Pilly Chat에게 물어보기</label>
       <input
         id={inputId}
@@ -139,15 +142,15 @@ function Composer({ onSend, disabled }) {
         disabled={disabled}
         placeholder={disabled ? '현재 질문할 수 없어요' : '약에 대해 물어보세요'}
         autoComplete="off"
-        className="h-11 min-w-0 flex-1 bg-transparent text-16 placeholder:text-faint focus:outline-none"
+        className="h-12 min-w-0 flex-1 bg-transparent text-16 placeholder:text-faint focus:outline-none"
       />
       <button
         type="submit"
         aria-label="보내기"
         disabled={empty || disabled}
-        className={`flex size-11 shrink-0 items-center justify-center rounded-full transition-colors ${empty || disabled ? 'bg-sunk text-faint' : 'bg-brand text-on-brand hover:bg-brand-hover'}`}
+        className={`flex size-12 shrink-0 items-center justify-center rounded-full transition-colors ${empty || disabled ? 'bg-sunk text-faint' : 'bg-brand text-on-brand hover:bg-brand-hover'}`}
       >
-        <ArrowUp size={20} strokeWidth={2.25} aria-hidden />
+        <ArrowUp size={22} strokeWidth={2.25} aria-hidden />
       </button>
     </form>
   );
@@ -183,10 +186,11 @@ export function ChatScreen({ onTab }) {
       .filter(Boolean)
   )].slice(0, 3);
 
+  // 버튼에는 짧은 이름을 보여 주고, 누르면 온전한 질문을 보내요.
   const suggestions = [
-    ...(ended ? [] : drugNames).map((name) => `${name} 사용법을 알려주세요.`),
-    '처방받은 약의 부작용은 무엇인가요?',
-    '처방받은 약은 어떻게 보관하나요?',
+    ...(ended ? [] : drugNames).map((name) => ({ label: `${name} 사용법`, question: `${name} 사용법을 알려주세요.` })),
+    { label: '처방약 부작용', question: '처방받은 약의 부작용은 무엇인가요?' },
+    { label: '처방약 보관법', question: '처방받은 약은 어떻게 보관하나요?' },
   ];
 
   return (
@@ -240,9 +244,12 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
   // 새 말풍선이 생겼을 때만 아래로 내려요. 첫 안내만 있을 때는 messages가 다시 그릴 때마다 새 배열이라,
   // messages로 보면 복약 기록을 다시 받을 때마다 읽던 자리에서 내려가요.
   const messageCount = messages.length;
+  const talked = messages.some((m) => m.from === 'me');
   useEffect(() => {
+    // 묻기 전 첫 화면은 안내를 처음부터 읽게 맨 위에 둬요.
+    if (!talked) return;
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [messageCount, waiting]);
+  }, [messageCount, waiting, talked]);
 
   const send = async (text) => {
     if (!prescriptionId || waiting) return;
@@ -260,104 +267,151 @@ function ChatConversation({ onTab, child, childName, context, prescriptionId, en
   };
 
   const days = daysToShow(messages);
-  const composer = <Composer onSend={send} disabled={waiting || !prescriptionId} />;
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const prescription = `${childName}의 ${ended ? '복용 기간이 끝난 ' : ''}${context} 처방`;
+  const composer = (
+    <ChatFooter
+      onSend={send}
+      disabled={waiting || !prescriptionId}
+      notice={talked && prescriptionId ? `${prescription}을 바탕으로` : null}
+      open={noticeOpen}
+      onToggle={() => setNoticeOpen(!noticeOpen)}
+    />
+  );
+  const failedNotice = loadFailed && (
+    <p role="status" className="self-center text-center text-13 text-muted">
+      지난 대화를 불러오지 못했어요.{' '}
+      <button type="button" onClick={loadSaved} className="min-h-11 font-semibold text-ink underline underline-offset-2">다시 불러오기</button>
+    </p>
+  );
+  const suggested = !waiting && prescriptionId && (
+    <div className={`flex flex-wrap gap-2 ${talked ? 'lg:pl-[50px]' : 'mt-1.5 justify-center'}`} role="group" aria-label="추천 질문">
+      {suggestions.map(({ label, question }) => (
+        <button
+          key={question}
+          type="button"
+          onClick={() => send(question)}
+          className="min-h-11 min-w-0 max-w-full break-words rounded-[22px] border border-line bg-surface px-3.5 py-2 text-left text-14 font-medium text-ink shadow-card hover:border-edge/50 hover:bg-paper"
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
-    <AppShell tab="chat" onTab={onTab} width="reading" header={<Header title="Pilly Chat에게 물어봐요" />} actions={{ mobile: composer }}>
-      <Body className="gap-5 pt-1 lg:gap-6">
-        {prescriptionId ? (
-          <ChatNotice talked={messages.some((m) => m.from === 'me')} onDelete={() => setAskingDelete(true)} deleteDisabled={waiting}>
-            {childName}
-            <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />의 {ended && '복용 기간이 끝난 '}{context} 처방
-          </ChatNotice>
+    <AppShell
+      tab="chat"
+      onTab={onTab}
+      width="reading"
+      brandBar
+      toolbar={prescriptionId && (
+        <div className="flex justify-end px-4 pt-2">
+          <button
+            type="button"
+            onClick={() => setAskingDelete(true)}
+            disabled={waiting}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-pill bg-quiet px-3.5 text-13 font-semibold text-ink hover:bg-quiet-hover disabled:text-faint"
+          >
+            <Trash2 size={16} aria-hidden />대화 모두 지우기
+          </button>
+        </div>
+      )}
+      actions={{ mobile: composer }}
+      actionsBar={false}
+    >
+      <Body className="!gap-[22px] !pb-2 !pt-4">
+        <h1 className="sr-only">Pilly Chat에게 물어봐요</h1>
+        {failedNotice}
+        {talked ? (
+          <>
+            <ol className="flex flex-col gap-[22px]" aria-label="대화" aria-live="polite">
+              {messages.map((m) => (
+                <Fragment key={m.id}>
+                  {days.has(m.id) && <li className="text-center text-13 text-muted">{days.get(m.id)}</li>}
+                  <Bubble from={m.from} warn={m.warn}>{withSourceLinks(m.text, m.sources)}</Bubble>
+                </Fragment>
+              ))}
+              {waiting && <Typing />}
+            </ol>
+            {suggested}
+          </>
         ) : (
-          <p className="text-13 text-muted">
-            {childName}
-            <GenderMark gender={child?.gender} size={12} className="mx-0.5 inline-block align-[-1px]" />의 등록된 복약 가이드가 없어요.
-          </p>
-        )}
-        {loadFailed && (
-          <p role="status" className="text-13 text-muted">
-            지난 대화를 불러오지 못했어요.{' '}
-            <button type="button" onClick={loadSaved} className="min-h-11 font-semibold text-ink underline underline-offset-2">다시 불러오기</button>
-          </p>
-        )}
-
-        <ol className="flex flex-col gap-4" aria-label="대화" aria-live="polite">
-          {messages.map((m) => (
-            <Fragment key={m.id}>
-              {days.has(m.id) && <li className="py-1 text-center text-13 text-muted">{days.get(m.id)}</li>}
-              <Bubble from={m.from} warn={m.warn}>{withSourceLinks(m.text, m.sources)}</Bubble>
-            </Fragment>
-          ))}
-          {waiting && <Typing />}
-        </ol>
-
-        {!waiting && prescriptionId && (
-          <div className="flex flex-wrap gap-2 pl-10" role="group" aria-label="추천 질문">
-            {suggestions.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => send(q)}
-                className="min-h-11 rounded-pill border border-line bg-surface px-4 py-2 text-left text-14 font-medium text-ink hover:border-edge/50 hover:bg-paper"
-              >
-                {q}
-              </button>
-            ))}
+          // 묻기 전 첫 화면. 아이 등록 때 동의 화면(국외 이전)을 보지 않는 부보호자도 처음 묻기 전에
+          // 질문이 어디로 가는지 알 수 있어야 해서, 안내를 접지 않고 추천 질문보다 먼저 보여요.
+          <div className="my-auto flex w-full flex-col items-center gap-3 text-center">
+            {prescriptionId ? (
+              <>
+                <h2 className="max-w-full break-words text-[26px] font-semibold leading-[1.35] tracking-[-0.02em] lg:text-[36px]">
+                  {childName}의 {ended && '지난 '}{context} 처방,<br />궁금한 걸 물어보세요
+                </h2>
+                <p className="text-15">{ended && '복용 기간이 끝난 처방이에요. '}먹이는 법, 보관, 부작용 같은 걸 알려 드릴게요.</p>
+                <ChatNotice className="max-w-[520px]">이 처방을 바탕으로</ChatNotice>
+              </>
+            ) : (
+              <>
+                <h2 className="text-[26px] font-semibold leading-[1.35] tracking-[-0.02em] lg:text-[36px]">아직 등록된<br />복약 가이드가 없어요</h2>
+                <p className="text-15">
+                  {child?.role === 'CAREGIVER'
+                    // 처방 등록과 가이드 만들기는 주보호자만 할 수 있어요
+                    ? '주보호자가 처방전을 등록하고 복약 가이드를 만들면 물어볼 수 있어요.'
+                    : '처방전을 등록하고 복약 가이드를 생성한 후 이용해 주세요.'}
+                </p>
+              </>
+            )}
+            {suggested}
           </div>
         )}
-        <div ref={endRef} />
+        {/* 넓은 화면은 입력칸이 본문 위에 붙어 있어서, 그만큼 더 내려야 마지막 줄이 가려지지 않아요. */}
+        <div ref={endRef} className="scroll-mb-80" />
       </Body>
       <DeleteChatDialog
         open={askingDelete}
         onClose={() => setAskingDelete(false)}
         child={child}
         childName={childName}
-        onDeleted={() => clearChild(child.id)}
+        onDeleted={() => { clearChild(child.id); setNoticeOpen(false); }}
       />
     </AppShell>
   );
 }
 
-/**
- * 챗봇 안내. 대화를 시작하기 전에는 펼쳐 두고, 시작하면 한 줄로 접어요(직접 펴거나 접으면 그대로 둬요).
- * 아이 등록 때 동의 화면(국외 이전)을 보지 않는 부보호자도 처음 묻기 전에 질문이 어디로 가는지 알 수 있어야 해서 처음부터 접지 않아요.
- * AI라는 것과 진단을 대신하지 않는다는 말, 대화 지우기는 접어도 보여요. children은 '○○의 △△ 처방'이에요.
- */
-function ChatNotice({ children, talked, onDelete, deleteDisabled }) {
-  const [picked, setPicked] = useState(null);
-  const detailId = useId();
-  const open = picked ?? !talked;
+/** 입력창과 그 아래 안내 줄. 모바일과 넓은 화면에 하나씩 그려져서 안내의 id를 따로 만들어요. notice: 묻고 난 뒤 접어 두는 안내의 앞말 */
+function ChatFooter({ onSend, disabled, notice, open, onToggle }) {
+  const noticeId = useId();
   return (
-    <div className="-mb-2 flex flex-col text-13 text-muted">
-      <p>
-        {open ? <>{children}을 바탕으로 AI가 답해요. 참고용이고, 진단이나 처방을 대신하지 않아요.</> : 'AI가 답해요. 진단이나 처방을 대신하지 않아요.'}
-      </p>
-      <div id={detailId} hidden={!open} className="mt-1">
-        <p>질문과 처방 정보는 미국 Anthropic에 보내요. 이름이나 연락처는 적지 말아 주세요.</p>
-        <p className="mt-1">대화는 {CHAT_KEEP_DAYS}일 동안 저장되고 나만 볼 수 있어요.</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={detailId}
-          onClick={() => setPicked(!open)}
-          className="inline-flex min-h-11 items-center gap-1 font-semibold text-ink hover:text-brand"
-        >
-          {open ? '안내 접기' : '안내 보기'}
-          <ChevronDown size={15} className={open ? 'rotate-180' : ''} aria-hidden />
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={deleteDisabled}
-          className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-2 hover:text-brand disabled:text-faint"
-        >
-          대화 모두 지우기
-        </button>
-      </div>
+    <div className="flex w-full flex-col">
+      {notice && (
+        <div id={noticeId} hidden={!open}>
+          <ChatNotice className="mb-2 rounded-xl bg-quiet px-4 py-3">{notice}</ChatNotice>
+        </div>
+      )}
+      <Composer onSend={onSend} disabled={disabled} />
+      {notice && (
+        <div className="flex flex-wrap items-center justify-center gap-x-2 text-12 text-muted">
+          <span>AI가 답해요. 진단이나 처방을 대신하지 않아요.</span>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={noticeId}
+            onClick={onToggle}
+            className="inline-flex min-h-11 items-center px-1 font-semibold text-ink underline underline-offset-2 hover:text-brand"
+          >
+            {open ? '안내 접기' : '안내 보기'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 챗봇 안내 세 줄. children은 '○○의 △△ 처방을 바탕으로'예요. */
+function ChatNotice({ className = '', children }) {
+  return (
+    <div className={`flex flex-col gap-1 text-13 text-muted ${className}`}>
+      <p>{children} AI가 답해요. 참고용이고, 진단이나 처방을 대신하지 않아요.</p>
+      <p>질문과 처방 정보는 미국 Anthropic에 보내요. 이름이나 연락처는 적지 말아 주세요.</p>
+      <p>대화는 {CHAT_KEEP_DAYS}일 동안 저장되고 나만 볼 수 있어요.</p>
     </div>
   );
 }

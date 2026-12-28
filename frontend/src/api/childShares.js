@@ -6,7 +6,7 @@
  * - 링크는 1시간, PIN은 10분이에요. PIN이 지나면 같은 링크에 PIN만 새로 받아요.
  * - 토큰·PIN은 요청 본문으로 보내요(주소에 넣지 않음).
  */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 
 const ENDPOINT = '/api/v1';
 export const INVITE_PAGE_PATH = '/invite';
@@ -23,7 +23,7 @@ export class ShareApiError extends Error {
 }
 
 async function request(path, options = {}, { redirectOn401 = true } = {}) {
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   let response;
   try {
     response = await fetch(`${ENDPOINT}${path}`, {

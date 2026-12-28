@@ -2,7 +2,7 @@
  * 복약 가이드 API — 8번 POST /prescriptions/{id}/guide (만들기), 9번 GET /prescriptions/{id}/guide (조회).
  * 서버는 guide_content를 화면 형식(schedule·asNeeded·howTo·life·danger·summary·disclaimer)으로 저장해 둬요.
  */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 
 export class PrescriptionGuideError extends Error {
   constructor(message, status = 0) {
@@ -16,7 +16,7 @@ export class PrescriptionGuideError extends Error {
 const CREATE_TIMEOUT_MS = 90_000;
 
 async function request(path, { method = 'GET', timeoutMs = 0, fallback }) {
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   const controller = new AbortController();
   const timer = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
   let response;
