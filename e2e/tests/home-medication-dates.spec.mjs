@@ -69,6 +69,17 @@ test('집 약: 시작한 날보다 이른 날은 저장할 수 없고, 지난 �
   expect(await saved()).toMatchObject({ started_on: yesterday, ended_on: yesterday, active: false });
 });
 
+test('집 약: 종료일을 키보드로 한 글자씩 쳐도 끝까지 들어간다', async ({ page }) => {
+  const { s, chip, dialog, end } = await openWithMedication(page);
+  const year = Number(s.today.slice(0, 4)) + 1;
+  await chip.click();
+  // 일의 첫 숫자에서 날짜가 채워져 "비우기"가 생겨요. 그때도 입력 칸이 그대로 남아 있어야 해요.
+  await end.pressSequentially(`${year}0112`);
+  await expect(dialog.getByRole('button', { name: `${END} 비우기` })).toBeVisible();
+  await expect(end).toHaveValue(`${year}-01-12`);
+  await expect(end).toBeFocused();
+});
+
 for (const width of [320, 390]) {
   test(`집 약: 좁은 화면에서도 종료일 칸과 비우기가 창 안에 들어온다: ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 844 });
