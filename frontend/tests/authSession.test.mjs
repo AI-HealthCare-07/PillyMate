@@ -60,3 +60,42 @@ for (const [name, change, expected] of [
     stop();
   });
 }
+
+test('로그인하기 전에 연 탭도 앱 화면으로 넘어온 뒤 계정이 바뀌면 새로 불러온다', async () => {
+  const auth = await openPage();
+  localStorage.setItem('access_token', jwt({ guardian_id: 1, exp: later() }));
+  let calls = 0;
+  const stop = auth.watchAccountChange(() => { calls += 1; });
+  localStorage.setItem('access_token', jwt({ guardian_id: 2, exp: later() }));
+  window.dispatchEvent(new Event('storage'));
+  assert.equal(calls, 1);
+  stop();
+});
+
+test('다른 탭에서 계정이 바뀌면 이전 화면의 요청에 새 계정 토큰을 쓰지 않고, 새 로그인도 지우지 않는다', async () => {
+  localStorage.setItem('access_token', jwt({ guardian_id: 1, exp: later() }));
+  const auth = await openPage();
+  const next = jwt({ guardian_id: 2, exp: later() });
+  localStorage.setItem('access_token', next);
+  assert.equal(auth.readToken(), null);
+  // 로그인 화면은 이 값이 false면 토큰을 지워요. 새 로그인이 지워지지 않게 true여야 해요.
+  assert.equal(auth.hasValidToken(), true);
+  assert.equal(localStorage.getItem('access_token'), next);
+});
+
+for (const [name, next, kept, to] of [
+  ['다른 계정으로 로그인한 뒤 이전 요청의 401이 와도 새 로그인을 지우지 않는다', { guardian_id: 2, exp: later() }, true, '/'],
+  ['같은 계정으로 다시 로그인한 뒤 이전 요청의 401이 와도 새 로그인을 지우지 않는다', { guardian_id: 1, exp: later() + 60 }, true, '/'],
+  ['그사이 로그인이 바뀌지 않았으면 401에 토큰을 지우고 로그인 화면으로 간다', null, false, '/login?reason=expired'],
+]) {
+  test(name, async () => {
+    localStorage.setItem('access_token', jwt({ guardian_id: 1, exp: later() }));
+    const auth = await openPage();
+    let moved = null;
+    window.location = { replace: (url) => { moved = url; } };
+    if (next) localStorage.setItem('access_token', jwt(next));
+    auth.handleUnauthorized();
+    assert.equal(localStorage.getItem('access_token') !== null, kept);
+    assert.equal(moved, to);
+  });
+}

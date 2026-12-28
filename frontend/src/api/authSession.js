@@ -11,7 +11,7 @@
 export const TOKEN_KEY = 'access_token';
 const LOGIN_PATH = '/login';
 
-export function readToken() {
+function storedToken() {
   try {
     return localStorage.getItem(TOKEN_KEY);
   } catch {
@@ -19,9 +19,16 @@ export function readToken() {
   }
 }
 
+/** 이 화면이 서버에 보낼 토큰. 다른 탭에서 계정이 바뀌었으면 null — 이전 계정 화면의 요청이 새 계정 토큰으로 나가지 않게 해요. */
+export function readToken() {
+  const token = storedToken();
+  return isOtherAccount(token) ? null : token;
+}
+
 /** 로그인 성공 — 받은 토큰을 저장해요. 저장이 막힌 브라우저면 오류를 그대로 던져서 로그인 화면이 알려 줘요. */
 export function saveToken(token) {
   localStorage.setItem(TOKEN_KEY, token);
+  setPageAccount(token);
 }
 
 /** JWT 본문. 형식이 아니면 null — 서명 검증은 서버가 해요. 여기서는 만료 시각과 보호자 번호만 봐요. */
@@ -35,15 +42,14 @@ function payloadOf(token) {
 }
 
 /** 토큰이 있고 만료되지 않았는지. 만료 시각(exp)이 없는 토큰은 서버 판단에 맡겨요. */
-export function hasValidToken() {
-  const token = readToken();
+export function hasValidToken(token = storedToken()) {
   if (!token) return false;
   const exp = payloadOf(token)?.exp;
   return !(typeof exp === 'number' && exp * 1000 <= Date.now());
 }
 
 /** 로그인한 보호자 번호(토큰의 guardian_id). 계정마다 '마지막으로 고른 아이'를 따로 기억할 때 써요. */
-export function guardianIdOf(token = readToken()) {
+export function guardianIdOf(token = storedToken()) {
   const id = token ? payloadOf(token)?.guardian_id : null;
   return id === undefined || id === null ? null : String(id);
 }
@@ -59,8 +65,18 @@ export function clearToken() {
   }
 }
 
-// 이 화면을 불러온 때의 보호자. 로그인·로그아웃은 항상 화면을 새로 불러와서, 그 사이에는 바뀌지 않아요.
-const pageGuardianId = guardianIdOf();
+// 이 화면이 쓰는 계정과 토큰. 로그인하기 전에 연 탭은 앱 화면으로 넘어올 때 정해요(watchAccountChange).
+let pageGuardianId = null;
+let pageToken = null;
+function setPageAccount(token) {
+  pageToken = token;
+  pageGuardianId = guardianIdOf(token);
+}
+setPageAccount(storedToken());
+
+function isOtherAccount(token) {
+  return Boolean(pageGuardianId && token) && guardianIdOf(token) !== pageGuardianId;
+}
 let accountChanged = false;
 
 /** 다른 탭에서 계정이 바뀌어 새로 불러오는 중인지 — 이때는 '작성 중인 값' 확인창으로 막지 않아요(RefreshGuard). */
@@ -73,7 +89,9 @@ export const isAccountChanged = () => accountChanged;
  */
 export function watchAccountChange(onChange) {
   const check = () => {
-    if (accountChanged || !pageGuardianId || guardianIdOf() === pageGuardianId) return;
+    const token = storedToken();
+    if (!pageGuardianId) setPageAccount(token);
+    if (accountChanged || !pageGuardianId || guardianIdOf(token) === pageGuardianId) return;
     accountChanged = true;
     try {
       sessionStorage.removeItem('pillymate.alarmSince');
@@ -82,6 +100,7 @@ export function watchAccountChange(onChange) {
     }
     onChange();
   };
+  check();
   window.addEventListener('storage', check);
   window.addEventListener('pageshow', check);
   document.addEventListener('visibilitychange', check);
@@ -162,6 +181,13 @@ let redirecting = false;
 export function handleUnauthorized() {
   if (redirecting) return;
   redirecting = true;
+  // 다른 탭에서 새로 로그인했으면 이전 토큰의 401이에요. 새 로그인은 지우지 않고 화면만 새로 불러와요.
+  const token = storedToken();
+  if (token && token !== pageToken && hasValidToken(token)) {
+    accountChanged = true;
+    window.location.replace('/');
+    return;
+  }
   clearToken();
   reloadToLogin('expired');
 }
