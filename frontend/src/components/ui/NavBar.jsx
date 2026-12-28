@@ -17,8 +17,24 @@ export const TABS = [
   { key: 'my', label: 'MY', icon: UserRound },
 ];
 
-/** 데스크톱에서는 로고 옆에 주요 메뉴를, 맨 오른쪽에 MY를 둬요. */
-export function NavBar({ tab, onNavigate }) {
+/** 상단 바 바탕에 따른 색. brand는 아래 올리브 머리와 이어지게 바탕을 꽉 채우고, 구분선은 데스크톱에서만 보여요. */
+const NAV_TONES = {
+  paper: {
+    bar: 'border-line bg-paper/95 backdrop-blur lg:bg-paper/85',
+    divider: 'bg-line',
+    tab: 'text-muted hover:text-ink aria-[current=page]:text-ink aria-[current=page]:after:bg-brand',
+  },
+  brand: {
+    bar: 'border-brand bg-brand lg:border-on-brand/20',
+    divider: 'bg-on-brand/25',
+    tab: 'text-brand-soft hover:text-on-brand aria-[current=page]:text-on-brand aria-[current=page]:after:bg-mark',
+  },
+};
+
+/** 데스크톱에서는 로고 옆에 주요 메뉴를, 맨 오른쪽에 MY를 둬요. tone="brand"는 올리브 머리가 있는 화면에서 써요. */
+export function NavBar({ tab, onNavigate, tone = 'paper' }) {
+  const brand = tone === 'brand';
+  const colors = NAV_TONES[tone];
   const [desktop] = useState(() => window.matchMedia('(min-width: 1024px)'));
   const [wide, setWide] = useState(desktop.matches);
   useEffect(() => {
@@ -28,17 +44,17 @@ export function NavBar({ tab, onNavigate }) {
   }, [desktop]);
 
   // 화면 너비가 바뀌어도 열린 알림을 유지하고 Tab 순서를 화면과 맞춰요.
-  const notifications = <NotificationMenu key="notifications" onNavigate={onNavigate} />;
-  const child = <ChildMenu key="child" wide={wide} onNavigate={onNavigate} />;
-  const divider = <span key="divider" className="h-4 w-px bg-line" aria-hidden />;
-  const tabClass = 'relative h-full items-center justify-center whitespace-nowrap text-15 font-medium text-muted hover:text-ink aria-[current=page]:font-bold aria-[current=page]:text-ink after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 aria-[current=page]:after:bg-brand';
+  const notifications = <NotificationMenu key="notifications" tone={tone} onNavigate={onNavigate} />;
+  const child = <ChildMenu key="child" wide={wide} pill={brand} onNavigate={onNavigate} />;
+  const divider = <span key="divider" className={`h-4 w-px ${colors.divider}`} aria-hidden />;
+  const tabClass = `relative h-full items-center justify-center whitespace-nowrap text-15 font-medium aria-[current=page]:font-bold after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 ${colors.tab}`;
 
   return (
-    <header data-app-header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur lg:h-14 lg:shrink-0 lg:bg-paper/85">
-      <div className="relative h-14 pl-5 pr-3 lg:static lg:h-full lg:px-10 xl:px-14">
+    <header data-app-header data-tone={tone} className={`sticky top-0 z-30 border-b lg:h-14 lg:shrink-0 ${colors.bar} ${brand ? 'h-14 shrink-0' : ''}`}>
+      <div className={`relative pl-5 pr-3 lg:static lg:h-full lg:px-10 xl:px-14 ${brand ? 'h-full' : 'h-14'}`}>
         <div className="mx-auto flex h-full w-full items-center gap-3 lg:relative lg:max-w-content lg:gap-8">
           <button type="button" onClick={() => onNavigate?.('home')} aria-label="PillyMate 홈으로" className="flex min-h-11 shrink-0 items-center rounded-md">
-            <Logo size={24} />
+            <Logo size={24} onDark={brand} />
           </button>
           <nav aria-label="주요 메뉴" className="hidden h-full shrink-0 gap-4 lg:flex">
             {TABS.filter(({ key }) => key !== 'my').map(({ key, label }) => (
@@ -72,8 +88,8 @@ export function NavBar({ tab, onNavigate }) {
   );
 }
 
-/** 아이 전환 칩 + 펼침 메뉴. 아이를 바로 바꾸고, 아이 관리·추가·로그아웃으로 갈 수 있어요. */
-export function ChildMenu({ onNavigate, wide }) {
+/** 아이 전환 칩 + 펼침 메뉴. 아이를 바로 바꾸고, 아이 관리·추가·로그아웃으로 갈 수 있어요. pill: 데스크톱에서도 얼굴이 있는 알약 모양 */
+export function ChildMenu({ onNavigate, wide, pill = false }) {
   const { childList, childId, child, selectChild, status } = useSelectedChild();
   // 목록을 받는 중이거나 실패했을 때 '아이 없음'으로 보이면 아이가 사라진 것처럼 보여요.
   const name = child?.name ?? (status === 'error' ? '불러오기 실패' : status === 'ready' ? '아이 없음' : '불러오는 중');
@@ -88,10 +104,10 @@ export function ChildMenu({ onNavigate, wide }) {
       type="button"
       onClick={toggle}
       aria-label={`아이 바꾸기, 지금은 ${name}`}
-      className={`inline-flex h-11 min-w-0 max-w-full items-center gap-1.5 rounded-pill border py-1.5 pl-1.5 pr-3 transition-colors lg:rounded-md lg:pl-3 ${open ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-paper'}`}
+      className={`inline-flex h-11 min-w-0 max-w-full items-center gap-1.5 rounded-pill border py-1.5 pl-1.5 pr-3 text-ink transition-colors ${pill ? '' : 'lg:rounded-md lg:pl-3'} ${open ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-paper'}`}
       {...props}
     >
-      {!wide && (child ? <Avatar name={name} gender={child.gender} size={28} /> : <span className="size-7 rounded-full bg-sunk" aria-hidden />)}
+      {(pill || !wide) && (child ? <Avatar name={name} gender={child.gender} size={28} /> : <span className="size-7 rounded-full bg-sunk" aria-hidden />)}
       <span className="min-w-0 max-w-[22vw] truncate text-15 font-semibold sm:max-w-[10rem]" title={name}>{name}</span>
       <GenderMark gender={child?.gender} size={13} />
       <ChevronDown size={16} className={`text-muted transition-transform lg:shrink-0 ${open ? 'rotate-180' : ''}`} aria-hidden />

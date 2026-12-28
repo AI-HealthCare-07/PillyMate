@@ -35,7 +35,7 @@ export function UncheckedPrescriptionPopup({ childId, pending, go }) {
         <div role="status" className="min-w-0 flex-1 break-words">
           <h2 className="text-14 font-bold leading-tight">확인하지 않은 처방이 {multiple && `${pending.length}개 `}있어요</h2>
           <p className="mt-0.5 line-clamp-2 text-12 leading-tight text-muted">
-            {month}월 {day}일 {latest.title}{source && ` (${source})`} · 약 {latest.meds.length}개
+            {month}월 {day}일 {latest.title}{source && ` (${source})`}, 약 {latest.meds.length}개
           </p>
         </div>
         <div className="flex shrink-0 items-center">

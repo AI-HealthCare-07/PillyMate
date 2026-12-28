@@ -59,6 +59,32 @@ class SignupCodeVerifiedResponse(BaseModel):
         return _kst(value)
 
 
+class PasswordResetCodeRequest(BaseModel):
+    email: Annotated[EmailStr, AfterValidator(_ascii_lower)]
+
+
+class PasswordResetCodeSentResponse(BaseModel):
+    """가입하지 않은 이메일에도 똑같이 응답한다."""
+
+    resend_after_seconds: int
+
+
+class PasswordResetCodeVerifyRequest(BaseModel):
+    email: Annotated[EmailStr, AfterValidator(_ascii_lower)]
+    code: Annotated[str, Field(pattern=r"^\d{6}$")]
+
+
+class PasswordResetCodeVerifiedResponse(BaseModel):
+    reset_token: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: Annotated[EmailStr, AfterValidator(_ascii_lower)]
+    reset_token: Annotated[str, Field(min_length=1, max_length=100)]  # 인증번호 확인에서 받은 토큰
+    # 길이(8~64자)는 가입과 같은 문구로 응답하기 위해 서비스에서 확인한다.
+    new_password: str
+
+
 class SignupAgreements(BaseModel):
     """가입 화면이 보여 준 약관 문구 버전. 둘 다 동의해야 가입할 수 있다."""
 

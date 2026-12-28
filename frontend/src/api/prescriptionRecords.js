@@ -2,7 +2,7 @@
  * 처방 기록 API — 명세 10번 GET /children/{id}/prescriptions 목록, 6번 GET /prescriptions/{id} 상세,
  * 9절 DELETE /prescriptions/{id} 삭제.
  */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 
 export class PrescriptionRecordsError extends Error {
   constructor(message, status = 0) {
@@ -15,7 +15,7 @@ export class PrescriptionRecordsError extends Error {
 const GET_TIMEOUT_MS = 20_000;
 
 async function request(path, { method = 'GET', fallback = '처방 기록을 불러오지 못했어요.' } = {}) {
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   // 조회만 제한해요. 삭제는 서버에서 처리됐는지 모르는 상태로 재시도하지 않아요.
   const controller = method === 'GET' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), GET_TIMEOUT_MS) : null;

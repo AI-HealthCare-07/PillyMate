@@ -1,5 +1,5 @@
 /** 자녀 API (명세 3번 POST /children 등록, 4번 GET /children 내 자녀 목록, 9절 PATCH·DELETE /children/{id} 수정·삭제). */
-import { handleUnauthorized, hasValidToken } from './authSession.js';
+import { handleUnauthorized, hasValidToken, readToken } from './authSession.js';
 
 const ENDPOINT = '/api/v1/children';
 
@@ -15,7 +15,7 @@ export class ChildApiError extends Error {
 export const hasLoginToken = () => hasValidToken();
 
 async function request(options = {}, path = '') {
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   let response;
   try {
     response = await fetch(`${ENDPOINT}${path}`, {

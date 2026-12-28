@@ -6,7 +6,7 @@ services:
     networks:
       - ws
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"  # 이 컴퓨터에서만 접속 (비밀번호가 없다)
     healthcheck:
       test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
@@ -28,7 +28,7 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD}
       TZ: 'Asia/Seoul'
     ports:
-      - ${DB_EXPOSE_PORT}:${DB_PORT}
+      - 127.0.0.1:${DB_EXPOSE_PORT}:${DB_PORT}  # 이 컴퓨터에서만 접속. .env에는 숫자만 넣는다
     networks:
       - ws
     volumes:

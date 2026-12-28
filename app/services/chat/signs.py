@@ -118,7 +118,11 @@ def _order_verdict(m: re.Match[str], mine: Kid, siblings: list[Kid]) -> NamedChi
     return "likely_this" if days.index(mine.birth_date) + 1 == place else "other"
 
 
-def _name_words(name: str) -> set[str]:
+def mentions_sibling(text: str) -> bool:
+    return bool(_SIBLING.search(text))
+
+
+def name_words(name: str) -> set[str]:
     name = re.sub(r"\s", "", name)
     return {w for w in ({name, name[1:]} if len(name) >= 3 else {name}) if len(w) >= 2}
 
@@ -196,8 +200,8 @@ def named_child(text: str, mine: Kid, others: list[Kid], siblings: list[Kid]) ->
     - maybe_other: 다른 아이일 수 있다. 서로 다른 아이가 함께 나온 질문도 → LLM이 정하고, 답하면 누구 기준인지 밝힌다
     - likely_this: 몇째인지로 보면 지금 아이다 → 답하고, 누구 기준인지 밝힌다
     - this: 지금 아이의 이름이거나 "형이 감기였는데 우리 아이 약은"처럼 형제 뒤에 우리 아이를 물었다"""
-    my_words = _name_words(mine.name)
-    other_words = {w for k in others for w in _name_words(k.name)} - my_words
+    my_words = name_words(mine.name)
+    other_words = {w for k in others for w in name_words(k.name)} - my_words
     text = _without_excluded(text, my_words | other_words)
     this, found = _name_at(text, my_words), _name_at(text, other_words)
     orders = [(m, _order_verdict(m, mine, siblings)) for m in _ORDER.finditer(text)]

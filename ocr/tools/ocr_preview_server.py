@@ -1,6 +1,6 @@
 """사진을 올려 run_ocr() 결과를 브라우저에서 바로 확인하는 개발용 서버 (AI-1 테스트용).
 
-API 서버(app)와 상관없이 혼자 돌아간다. 사진을 올릴 때마다 CLOVA를 한 번 호출한다.
+API 서버(app)와 상관없이 혼자 돌아간다. 사진을 올릴 때마다 CLOVA를 한 번 호출하고, 사진을 돌려 다시 읽으면 최대 두 번 호출한다.
 
     uv run --env-file ~/ocr/.env python -m ocr.tools.ocr_preview_server     # → http://127.0.0.1:8010
 

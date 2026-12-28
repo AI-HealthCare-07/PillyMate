@@ -53,6 +53,19 @@ def rotate_fields(fields, angle):
     return rotated
 
 
+def scale_fields(fields, ratio):
+    """같은 사진을 화소 수만 바꿔 찍은 것처럼 모든 좌표에 ratio를 곱한다."""
+    return [
+        {
+            **field,
+            "boundingPoly": {
+                "vertices": [{"x": v["x"] * ratio, "y": v["y"] * ratio} for v in field["boundingPoly"]["vertices"]]
+            },
+        }
+        for field in fields
+    ]
+
+
 def fake_prescription_fields():
     """처방전 한 장: 보험 종류, 교부번호, 의료기관·환자, 질병분류기호, 의료인, 약 2개."""
     header_x = {"투약량": 500, "투여횟수": 580, "투약일수": 670, "구분기호": 760, "용법": 850}

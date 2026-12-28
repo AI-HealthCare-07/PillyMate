@@ -201,7 +201,7 @@ class NameCorrection:
     name: str
     corrected: bool
     items: tuple[PermitDrugName, ...] = field(default=())  # 고친 이름에 맞는 사전 품목
-    rules: tuple[str, ...] = ()  # 고칠 때 쓴 규칙 ('R1'~'R5'). 고치지 않았으면 ()
+    rules: tuple[str, ...] = ()  # 고칠 때 쓴 규칙 ('R1'~'R7'). 고치지 않았으면 ()
     code_checked: bool = False  # 보험코드가 사전 품목을 가리켰는지
     code_confirmed: bool = False  # 고친 이름의 사전 품목 EDI 코드에 보험코드가 있는지
 

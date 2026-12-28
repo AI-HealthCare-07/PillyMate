@@ -30,7 +30,9 @@ import { DialogActions } from '../ui/DialogActions.jsx';
 // 12/24: 이용 목적에 성별을 쓰는 곳(프로필 표시, 일부 약의 주의 안내) 추가, 성별을 필수로 (draft-2026-12k)
 // 12/25: 보유 기간·철회에 백업 보관(최대 5일) 추가 (draft-2026-12l)
 // 12/27: 기저질환·과거 병력 메모의 처리 및 국외 이전 안내 추가 (draft-2026-12m, #312)
-export const CONSENT_VERSION = 'draft-2026-12m';
+// 12/27: 아이 본인 동의 화면의 거부 안내를 실제 규칙(건강기록, 집 약, 만 14세 생일부터 30일)에 맞게 고침 (draft-2026-12n)
+// 이 값은 아이 추가의 보호자 동의, 건강정보 다시 동의(ChildConsentPanel.jsx), 아이 본인 동의(childConsent.jsx)가 함께 써요.
+export const CONSENT_VERSION = 'draft-2026-12n';
 
 // 자녀 등록 연령 — API 명세 v2.0 0절(12/4 결정, NFR-SEC-006): 만 19세 미만만 등록. 서버 app/services/children.py와 같은 값.
 export const CHILD_AGE_LIMIT = 19;

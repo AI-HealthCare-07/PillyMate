@@ -74,7 +74,7 @@ def after_colon(rows, label):
     """'· 환자정보 : 김하윤' 처럼 '라벨 :' 뒤의 값(같은 행의 다음 라벨 전까지)."""
     for row in rows:
         for i, box in enumerate(row):
-            if compact(box.text).rstrip(":") != label:
+            if compact(box.text).lstrip("·•").rstrip(":") != label:
                 continue
             values, previous = [], box
             for following in row[i + 1 :]:

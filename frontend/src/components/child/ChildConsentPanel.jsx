@@ -61,22 +61,22 @@ export function ChildConsentPanel({ child, onChanged, onHealthWithdrawn, notice 
   };
 
   return (
-    <section className="flex flex-col gap-3 border-t border-line pt-6" aria-labelledby="consent-heading">
+    <section className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-5 shadow-lift lg:p-6" aria-labelledby="consent-heading">
       <h2 id="consent-heading" className="text-16 font-semibold">동의 관리</h2>
       <ul className="flex flex-col gap-2 text-15">
-        <li className="flex flex-wrap items-center gap-2">
-          <span className="min-w-[150px]">건강정보(민감정보) 처리</span>
+        <li className="flex items-center gap-2">
+          <span className="min-w-0 flex-1">건강정보(민감정보) 처리</span>
           {state.health_agreed ? <Tag tone="ok">동의함</Tag> : <Tag tone="danger">철회함</Tag>}
         </li>
         {!state.child_consent_required && (
-          <li className="flex flex-wrap items-center gap-2">
-            <span className="min-w-[150px]">법정대리인 확인 (이메일 인증)</span>
+          <li className="flex items-center gap-2">
+            <span className="min-w-0 flex-1">법정대리인 확인 (이메일 인증)</span>
             {state.guardian_confirmed ? <Tag tone="ok">확인함</Tag> : <Tag tone="warn">확인 필요</Tag>}
           </li>
         )}
         {state.child_consent_required && (
-          <li className="flex flex-wrap items-center gap-2">
-            <span className="min-w-[150px]">아이 본인 동의 (만 14세 이상)</span>
+          <li className="flex items-center gap-2">
+            <span className="min-w-0 flex-1">아이 본인 동의 (만 14세 이상)</span>
             {state.child_agreed ? <Tag tone="ok">동의함</Tag> : <Tag tone="warn">필요</Tag>}
           </li>
         )}

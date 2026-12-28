@@ -37,13 +37,14 @@ export const endHomeMedication = (childId, id, endedOn) =>
 export const deleteHomeMedication = (childId, id) =>
   request(`${base(childId)}/${encodeURIComponent(id)}`, { method: 'DELETE', fallback: '지우지 못했어요.' });
 
-export const updateHomeMedication = (childId, id, { name, itemSeq, startedOn }) =>
+export const updateHomeMedication = (childId, id, { name, itemSeq, startedOn, endedOn }) =>
   request(`${base(childId)}/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: {
       ...(name !== undefined ? { name } : {}),
       ...(name !== undefined && itemSeq !== undefined ? { item_seq: itemSeq } : {}),
       ...(startedOn !== undefined ? { started_on: startedOn } : {}),
+      ...(endedOn !== undefined ? { ended_on: endedOn } : {}), // null이면 계속 쓰는 약
     },
     fallback: '약을 저장하지 못했어요.',
   });

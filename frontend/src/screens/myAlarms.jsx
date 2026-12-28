@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Clock } from 'lucide-react';
 import { alarmGroups } from '../components/my/alarmGroups.js';
-import { ChildListStatus, ChildPanel } from '../components/my/MyRows.jsx';
+import { ChildListStatus, ChildPanel, MyCard } from '../components/my/MyRows.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import { Button } from '../components/ui/Button.jsx';
-import { AppShell, Body, Header } from '../components/ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { Panel, Switch } from '../components/ui/misc.jsx';
+import { PushDeviceSettings } from '../components/ui/PushOptIn.jsx';
 import { courseHeadings } from '../data/medicationSpans.js';
 import { alarmSlots, dateParts, hhmm, medKey, todayKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -28,7 +29,7 @@ function AlarmRow({ child, course, heading }) {
         <div className="min-w-0 flex-1">
           <p className={`text-14 font-medium ${on ? 'text-brand' : 'text-muted'}`}>{on ? '켜짐' : '꺼짐'}</p>
           <p className={`text-14 tabular-nums ${on ? 'text-ink' : 'text-faint'}`}>
-            {slots.map((slot) => hhmm(alarmTimeOf(visitId, slot))).join(' · ')}
+            {slots.map((slot) => hhmm(alarmTimeOf(visitId, slot))).join(', ')}
           </p>
         </div>
         {canEdit && (
@@ -55,11 +56,11 @@ function AlarmList() {
   const { childList, status } = useSelectedChild();
   const records = useRecords();
   if (status === 'error' || (status !== 'ready' && !childList.length)) {
-    return <Panel><ChildListStatus /></Panel>;
+    return <Panel tone="raised"><ChildListStatus /></Panel>;
   }
   if (records.serverAlarmError) {
     return (
-      <Panel className="flex flex-col items-start gap-2 p-4">
+      <Panel tone="raised" className="flex flex-col items-start gap-2 p-4">
         <p role="alert" className="text-15 text-danger">복약 알림을 불러오지 못했어요.</p>
         <Button variant="secondary" className="h-11" onClick={records.reloadServer}>다시 불러오기</Button>
       </Panel>
@@ -71,7 +72,7 @@ function AlarmList() {
   }
 
   const groups = alarmGroups(childList, records);
-  if (!groups.length) return <Panel className="p-4 text-15 text-muted">먹는 중인 약이 없어요</Panel>;
+  if (!groups.length) return <Panel tone="raised" className="p-4 text-15 text-muted">먹는 중인 약이 없어요</Panel>;
   return groups.map(({ child, courses }) => {
     const headings = courseHeadings(courses, medKey);
     return (
@@ -86,9 +87,19 @@ function AlarmList() {
 
 export function MyAlarmsScreen({ back, onTab }) {
   return (
-    <AppShell tab="my" onTab={onTab} scroll="document" header={<Header title="복약 알림" onBack={() => back('my')} />}>
-      <Body>
-        <p className="text-14 text-muted">이 기기에서 알림을 받으려면 MY의 ‘알림 받기’도 켜 주세요. 처방별 알림 시각과 켜짐 설정은 주보호자만 바꿀 수 있어요.</p>
+    <AppShell
+      tab="my"
+      onTab={onTab}
+      width="wide"
+      scroll="document"
+      hero={(
+        <PageHero title="복약 알림" onBack={() => back('my')}>
+          <p className="max-w-[560px] text-14 text-brand-soft">이 기기에서 알림을 받으려면 MY의 ‘휴대폰으로 복약 알림 받기’도 켜 주세요. 처방별 알림 시각과 켜짐 설정은 주보호자만 바꿀 수 있어요.</p>
+        </PageHero>
+      )}
+    >
+      <Body className="!gap-4 !pt-0">
+        <MyCard lift title="이 기기 알림"><PushDeviceSettings /></MyCard>
         <AlarmList />
       </Body>
     </AppShell>

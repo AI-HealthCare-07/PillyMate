@@ -13,9 +13,7 @@ class Guide(models.Model):
         on_delete=fields.CASCADE,
         source_field="prescription_id",
     )
-    guide_content: dict[str, Any] = fields.JSONField(
-        description="summary, medications, warning_signs, care_tips, disclaimer 5개 고정 키"
-    )
+    guide_content: dict[str, Any] = fields.JSONField(description="화면 형식(schema_version fe-3)과 가이드 원본 detail")
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:

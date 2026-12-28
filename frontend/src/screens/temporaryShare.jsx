@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Check, Clock, Copy, Pill, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, CheckCircle, Clock, Copy, KeyRound, Pill, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
-import { Logo } from '../components/ui/misc.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { SingleChildPicker } from '../components/child/SingleChildPicker.jsx';
 import { ConnectedPeople, ConnectedPersonRow } from '../components/share/ConnectedPeople.jsx';
 import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
@@ -20,6 +20,13 @@ import {
 } from '../api/temporaryShares.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
 
+/** 이름표가 이미 '님'으로 끝나면('돌봄 선생님') 님을 또 붙이지 않아요. */
+const withNim = (label) => (String(label).trim().endsWith('님') ? String(label).trim() : `${label}님`);
+
+/** '2026-12-28' → '12월 28일 (월)' */
+const dayLabel = (date) => new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', timeZone: 'Asia/Seoul' }).format(new Date(`${date}T00:00:00+09:00`));
+
+/** 함께 돌보기의 복약 돌보미 카드 안에서 링크를 만들어요. */
 export function TemporaryShareCreate({ children, records, initialChildId }) {
   const [childId, setChildId] = useState(String(initialChildId ?? ''));
   const [label, setLabel] = useState('');
@@ -103,14 +110,13 @@ export function TemporaryShareCreate({ children, records, initialChildId }) {
   };
 
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5">
-      <h2 className="text-17 font-bold text-brand">
-        복약 돌보미 공유
-      </h2>
-
-      <p className="text-14 text-muted">
-        잠깐 아이를 돌봐 주는 분에게 오늘의 복약 정보를 공유해요.
-      </p>
+    <div className="flex flex-col gap-4">
+      <div>
+        <h3 className="text-16 font-bold">복약 돌보미 공유</h3>
+        <p className="mt-0.5 text-14 text-muted">
+          잠깐 아이를 돌봐 주는 분에게 오늘의 복약 정보를 공유해요.
+        </p>
+      </div>
 
       {!created ? (
         <>
@@ -134,16 +140,14 @@ export function TemporaryShareCreate({ children, records, initialChildId }) {
               disabled={busy}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="예: 할머니, 돌봄 선생님"
-              className="min-h-11 rounded-lg border border-line bg-surface p-3"
+              className="h-12 rounded-lg border border-edge/50 bg-surface px-3.5 text-16 font-normal placeholder:text-faint"
             />
           </label>
 
-          <h3 className="text-15 font-semibold">
-            공유할 복약 일정
-          </h3>
-          <p className="text-13 text-muted">
-            공유하지 않을 복약 일정은 체크를 해제해 주세요.
-          </p>
+          <div>
+            <h4 className="text-14 font-semibold">공유할 복약 일정</h4>
+            <p className="text-13 text-muted">공유하지 않을 복약 일정은 체크를 해제해 주세요.</p>
+          </div>
 
           {child && groups.length === 0 && (
             <p className="text-14 text-muted">
@@ -154,23 +158,22 @@ export function TemporaryShareCreate({ children, records, initialChildId }) {
           {groups.map((g) => (
             <label
               key={g.slot}
-              className="flex min-h-11 items-start gap-3 rounded-xl border border-line p-4"
+              className="flex min-h-11 cursor-pointer items-start gap-3"
             >
               <input
                 type="checkbox"
                 checked={slots.includes(g.slot)}
                 disabled={busy}
                 onChange={() => toggle(g.slot)}
-                className="mt-1 h-5 w-5 accent-brand"
+                className="mt-0.5 size-5 shrink-0 accent-brand"
               />
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-brand">
-                  {g.slot} · 약 {g.doses.length}개
+                  {g.slot} 약 {g.doses.length}개
                 </p>
                 {g.doses.map((d) => (
                   <p key={d.key} className="mt-1 text-13 text-muted">
-                    {d.name} · {d.dose}
-                    {d.given ? ' · 복약 완료' : ''}
+                    {[d.name, d.dose, d.given && '복약 완료'].filter(Boolean).join(', ')}
                   </p>
                 ))}
               </div>
@@ -207,7 +210,7 @@ export function TemporaryShareCreate({ children, records, initialChildId }) {
         <>
           <div className="rounded-xl bg-brand-soft p-4">
             <p className="font-semibold text-brand">
-              {created.label}님에게 공유할 링크를 만들었어요!
+              {withNim(created.label)}에게 공유할 링크를 만들었어요!
             </p>
           </div>
 
@@ -218,14 +221,14 @@ export function TemporaryShareCreate({ children, records, initialChildId }) {
             className="w-full rounded-lg border border-line bg-paper p-3 text-14"
           />
 
-          <Button onClick={() => copy(created.share_url, '공유 링크')}>
+          <Button className="gap-2" onClick={() => copy(created.share_url, '공유 링크')}>
             <Copy size={18} aria-hidden />
             링크 복사하기
           </Button>
 
           <div className="rounded-xl bg-brand-soft p-4 text-center">
-            <p className="text-14 font-semibold text-brand">
-              인증 PIN
+            <p className="flex items-center justify-center gap-1.5 text-14 font-semibold text-brand">
+              <KeyRound size={16} aria-hidden />인증 PIN
             </p>
             <p className="mt-2 font-mono text-32 font-bold tracking-widest text-brand">
               {created.pin}
@@ -267,7 +270,7 @@ export function TemporaryShareCreate({ children, records, initialChildId }) {
           {message}
         </p>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -381,6 +384,12 @@ export function TemporarySharePublic() {
     }
   };
 
+  // 아래쪽 약에서 저장하지 못했을 때도 안내가 보이게, 안내가 화면 밖이면 그 자리로 옮겨요.
+  const errorRef = useRef(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
+
   // 먹는 때 단위로 한 번에 체크·취소해요. 누르기 전에 창으로 한 번 더 물어요.
   // (window.confirm은 일부 브라우저에서 바로 '취소'로 답해 체크 취소가 안 됐어요.)
   const [asking, setAsking] = useState(null); // { slot, action: 'take' | 'undo' }
@@ -471,19 +480,29 @@ export function TemporarySharePublic() {
   const askingNames = askingItems.map((d) => d.medication_name).join(', ');
   const askingVerb = careVerb(askingItems);
 
-  return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col gap-5 bg-paper p-5">
-      <h1 className="flex justify-center">
-        <Logo size={32} />
-      </h1>
+  const errorText = error && <p ref={errorRef} role="alert" className="text-14 text-danger">{error}</p>;
+  const card = 'flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-lift lg:p-6';
 
+  return (
+    <AppShell
+      showTabs={false}
+      showTopBar={false}
+      hero={detail && !token && !checkingSession ? (
+        <PageHero title={`${withNim(detail.label)}, 안녕하세요!`} className="!gap-1">
+          <p className="text-14 text-on-brand/85">{dayLabel(detail.share_date)}. 오늘 공유받은 복약 정보를 확인해 주세요.</p>
+        </PageHero>
+      ) : <PageHero title="복약 돌보미" />}
+    >
+      <Body className="!gap-4 !pt-0">
       {checkingSession ? (
-        <p role="status" className="text-center text-14 text-muted">
-          공유 링크를 확인하고 있어요...
-        </p>
+        <section className={card}>
+          <p role="status" className="py-3 text-center text-15 text-muted">
+            공유 링크를 확인하고 있어요...
+          </p>
+        </section>
       ) : token && blocked ? (
-        <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5">
-          <h2 className="text-20 font-bold text-brand">
+        <section className={card}>
+          <h2 className="text-18 font-bold">
             공유 링크를 확인해 주세요
           </h2>
           <p className="text-14 text-muted">
@@ -492,78 +511,56 @@ export function TemporarySharePublic() {
           <Button variant="secondary" onClick={() => window.location.reload()}>
             다시 확인하기
           </Button>
+          {errorText}
         </section>
       ) : token ? (
-        <form
-          onSubmit={authenticate}
-          className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5"
-        >
-          <ShieldCheck
-            size={48}
-            className="mx-auto text-brand"
-            aria-hidden
-          />
+        <form onSubmit={authenticate} className={card}>
+          <div className="flex items-start gap-3">
+            <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+              <ShieldCheck size={21} aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-18 font-bold">복약 정보가 도착했어요!</h2>
+              <p className="mt-0.5 text-14 text-muted">보호자에게 전달받은 6자리 PIN을 입력해 주세요.</p>
+            </div>
+          </div>
 
-          <h2 className="text-center text-20 font-bold text-brand">
-            복약 정보가 도착했어요!
-          </h2>
-
-          <p className="text-center text-14 text-muted">
-            보호자에게 전달받은 6자리 PIN을 입력해 주세요.
-          </p>
-
-          <label className="flex flex-col gap-2">
-            인증 PIN
-            <input
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={6}
-              value={pin}
-              disabled={busy}
-              onChange={(e) =>
-                setPin(e.target.value.replace(/\D/g, '').slice(0, 6))
-              }
-              className="min-h-11 rounded-xl border border-line p-3 text-center text-24 tracking-widest"
-              placeholder="6자리 PIN"
-            />
-          </label>
-
-          <button
-            type="submit"
-            disabled={busy || pin.length !== 6}
-            className="min-h-11 rounded-xl bg-brand p-3 font-semibold text-white disabled:opacity-50"
-          >
-            {busy ? '인증 중...' : '복약 정보 확인하기'}
-          </button>
+          <div className="flex flex-col gap-3 border-t border-line pt-5">
+            <label className="flex flex-col gap-2 text-14 font-semibold">
+              인증 PIN
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={6}
+                value={pin}
+                disabled={busy}
+                aria-invalid={Boolean(error)}
+                onChange={(e) =>
+                  setPin(e.target.value.replace(/\D/g, '').slice(0, 6))
+                }
+                className={`h-14 rounded-lg border bg-surface px-3 text-center text-24 font-normal tracking-widest placeholder:text-faint ${error ? 'border-danger' : 'border-edge/50'}`}
+                placeholder="6자리 PIN"
+              />
+            </label>
+            {errorText}
+            <Button type="submit" disabled={busy || pin.length !== 6}>
+              {busy ? '인증 중...' : '복약 정보 확인하기'}
+            </Button>
+          </div>
         </form>
       ) : detail ? (
         <>
-          <p className="text-13 text-muted">
-            {detail.share_date}
-          </p>
-
-          <h2 className="text-24 font-bold text-brand">
-            {detail.label}님, 안녕하세요!
-          </h2>
-
-          <p className="text-14">
-            오늘 공유받은 복약 정보를 확인해 주세요.
-          </p>
-
-          <div className="rounded-xl bg-brand-soft p-4 font-semibold text-brand">
-            오늘의 복약 ·
-            {' '}{detail.items.filter((d) => d.is_taken).length}
-            /{detail.items.length} 완료
-          </div>
-
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={refresh}
-          >
-            최신 복약 기록 확인하기
-          </Button>
+          <section className={card}>
+            <div className="flex flex-col gap-3">
+              <h2 className="text-17 font-bold text-brand">
+                오늘의 복약 {detail.items.filter((d) => d.is_taken).length}/{detail.items.length} 완료
+              </h2>
+              <Button variant="secondary" className="gap-2" disabled={busy} onClick={refresh}>
+                <RefreshCw size={17} aria-hidden />최신 복약 기록 확인하기
+              </Button>
+              {errorText}
+            </div>
 
           {SLOTS.map((slot) => {
             const items = detail.items.filter((d) => d.slot === slot);
@@ -577,10 +574,10 @@ export function TemporarySharePublic() {
             return (
               <section
                 key={slot}
-                className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5"
+                className="flex flex-col gap-3.5 border-t border-line pt-5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-17 font-bold text-brand">{slot} 약</h3>
+                  <h3 className="text-17 font-bold">{slot} 약</h3>
                   <span className="shrink-0 text-13 text-muted">
                     {taken}/{items.length} 완료
                   </span>
@@ -618,8 +615,8 @@ export function TemporarySharePublic() {
                 </ul>
 
                 {left === 0 ? (
-                  <div className="flex items-start gap-2 rounded-xl bg-brand-soft px-4 py-3 text-brand">
-                    <Check size={18} className="mt-px shrink-0" aria-hidden />
+                  <div className="flex items-start gap-2 text-brand">
+                    <CheckCircle size={18} className="mt-px shrink-0" aria-hidden />
                     <p className="flex flex-col gap-0.5">
                       <span className="text-14 font-semibold">{slot} 약을 다 {verb.done}</span>
                       <span className="text-13">{givenOf(items, { bare: true, done: verb.done })}</span>
@@ -647,36 +644,29 @@ export function TemporarySharePublic() {
                     {mine < taken ? '내가 한 체크 취소' : '체크 취소'}
                   </Button>
                 )}
-                {taken > mine && (
-                  <p className="text-13 text-muted">
-                    다른 분이 먹였다고 남긴 기록은 여기서 취소할 수 없어요.
-                  </p>
-                )}
               </section>
             );
           })}
+
+          </section>
 
           <p className="text-center text-13 text-muted">
             복약 기록은 기존 보호자와 공유돼요.
           </p>
         </>
       ) : (
-        <div className="flex flex-col gap-4 rounded-2xl bg-surface p-5">
-          <p>공유받은 복약 정보를 확인해 주세요.</p>
+        <section className={card}>
+          <p className="text-15">공유받은 복약 정보를 확인해 주세요.</p>
           <Button disabled={busy} onClick={refresh}>
             복약 정보 불러오기
           </Button>
+          {errorText}
           <p className="text-13 text-muted">
             인증이 만료되었다면 보호자에게 새 링크를 요청해 주세요.
           </p>
-        </div>
+        </section>
       )}
-
-      {error && (
-        <p role="alert" className="text-14 text-danger">
-          {error}
-        </p>
-      )}
+      </Body>
 
       <AlertDialog
         onClose={() => setAsking(null)}
@@ -716,7 +706,7 @@ export function TemporarySharePublic() {
           <Button variant="secondary" className="w-full" onClick={() => answerOverlap(false)}>이 약은 체크하지 않기</Button>
         </DialogActions>
       </AlertDialog>
-    </main>
+    </AppShell>
   );
 }
 
@@ -724,7 +714,7 @@ export function TemporarySharePublic() {
 
 const MAX_SHARES = 5; // 서버 제한과 같아요
 
-/** 복약 돌보미 — 아이 고르기·링크 만들기 카드와 연결된 돌보미 목록 */
+/** 복약 돌보미 카드 안의 아이 고르기, 링크 만들기, 연결된 돌보미 목록 */
 export function TemporaryShareManage({ items, childId, onPickChild, onCreate }) {
   const [shares, setShares] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -777,8 +767,7 @@ export function TemporaryShareManage({ items, childId, onPickChild, onCreate }) 
 
   return (
     <>
-      <section className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5">
-        <h2 className="text-17 font-bold">복약 돌보미 초대</h2>
+      <div className="flex flex-col gap-3 border-t border-line pt-5">
         <SingleChildPicker label="공유할 아이" items={items} value={childId} onChange={onPickChild} disabled={busy} />
         <Button
           disabled={loading || busy || !!error || active.length >= MAX_SHARES}
@@ -789,7 +778,7 @@ export function TemporaryShareManage({ items, childId, onPickChild, onCreate }) 
         {error && (
           <p role="alert" className="text-13 text-danger">{error}</p>
         )}
-      </section>
+      </div>
 
       <ConnectedPeople
         title="연결된 복약 돌보미"
@@ -801,7 +790,7 @@ export function TemporaryShareManage({ items, childId, onPickChild, onCreate }) 
           <ConnectedPersonRow
             key={share.share_id}
             name={share.label}
-            status={`연결됨 · ${childName}`}
+            status={`연결됨, ${childName}`}
             warning={share.pin_locked ? 'PIN 인증 잠김' : ''}
             disabled={busy}
             onClick={() => setOpened(share)}

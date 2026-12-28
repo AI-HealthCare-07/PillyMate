@@ -89,8 +89,10 @@ export default {
         'sheet-out': { from: { opacity: '1', transform: 'translateY(0)' }, to: { opacity: '0', transform: 'translateY(24px)' } },
         'pop-in': { from: { opacity: '0', transform: 'scale(0.97) translateY(6px)' }, to: { opacity: '1', transform: 'scale(1) translateY(0)' } },
         'pop-out': { from: { opacity: '1', transform: 'scale(1)' }, to: { opacity: '0', transform: 'scale(0.97)' } },
+        float: { '0%, 100%': { translate: '0 0' }, '50%': { translate: '0 -9px' } },
       },
       animation: {
+        float: 'float 5s ease-in-out infinite', // 첫 화면의 예시 카드
         'notice-in': 'notice-in 200ms ease-out',
         page: 'fade-in 180ms ease-out backwards',
         'fade-in': 'fade-in 200ms ease-out',
@@ -108,6 +110,7 @@ export default {
       boxShadow: {
         // 홈의 주요 카드와 가이드 캐러셀에 써요.
         lift: '0 2px 4px rgba(48, 41, 35, 0.06), 0 8px 20px rgba(48, 41, 35, 0.12)',
+        front: '0 2px 4px rgba(48, 41, 35, 0.08), 0 14px 28px rgba(48, 41, 35, 0.18)', // 홈에서 맨 앞에 나온 약 카드
         paper: '0 4px 14px rgba(48, 41, 35, 0.10)',
         card: '0 1px 2px rgba(48, 41, 35, 0.05)',
         popover: '0 2px 6px rgba(48, 41, 35, 0.10), 0 16px 40px rgba(48, 41, 35, 0.26)',

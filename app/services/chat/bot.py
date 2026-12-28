@@ -14,6 +14,7 @@
 4. 바로 앞 챗봇 답에 이미 같은 응급 안내가 있으면 긴 안내를 되풀이하지 않고 짧은 한 줄로 줄인다.
    과다복용이면 "약봉투를 챙겨 병원·약국에 연락"을 먼저 안내한다.
    변·소변·아기 열·위험한 것·과다복용·자해 신호는 정규식과 LLM(danger_signs) 중 하나라도 잡으면 안내한다 (signs.py).
+   처방 기록만 묻는 질문("12월에 받은 약")은 LLM 없이 서버가 찾은 목록으로 답한다 (rx_history.py).
    다른 아이를 묻는 질문(other_child)은 이 아이 처방으로 답하지 않고 그 아이를 고르라고 안내한다.
 5. LLM 호출이 실패해도 응급일 수 있는 질문(애매한 응급 단어)이면 오류 대신 119 안내를 돌려준다.
 
@@ -332,6 +333,11 @@ SYSTEM_PROMPT = """너는 PillyMate 챗봇이야. 소아청소년과에서 처�
     "식약처 DUR 병용금기와 효능군 중복에서도 찾지 못했어요"라고 말하고, false면 식약처 DUR은 아직 확인하지 못했다고 말해.
     unchecked에 있는 약은 확인하지 못했다고 말해. 찾지 못했다는 말 뒤에는 문제가 없다는 뜻은 아니니 약사에게 한 번 더
     확인하라고 덧붙이고, "괜찮아요", "문제없어요", "함께 먹여도 돼요"라고 하지 마.
+    checks에 "식약처 DUR 병용금기"가 있으면 해당 약 이름과 금기임을 밝히고, 사유(reason)와 조건(condition)은 원문을 유지해.
+    전문 용어는 원문을 빼거나 바꾸지 말고 필요한 경우 쉬운 설명을 별도로 붙여. 조건에 해당하는지 판단하지 마.
+    이 안내만으로 처방 약을 임의로 중단·변경하지 말고 다음 사용 전에 처방한 의료기관이나 약사에게 확인하도록 해.
+    확인 없이 함께 사용해도 된다는 뜻으로 말하지 마. 응급 증상·중대 이상반응에는 이 안내보다 규칙 7과 기존 응급 대응이 우선이야.
+    응급처치나 처방된 응급약의 사용을 지연시키는 말은 하지 마.
     answer에 "home_medications", "same_ingredient_check", "checks", "unchecked", "dur_checked" 같은 이름은 쓰지 마.
 17. 지금 질문에 아래 신호가 있으면 danger_signs에 모두 넣어. 말하는 방법이 달라도 뜻이 같으면 넣고, 헷갈리면 넣어.
     - infant_fever: 생후 3개월 미만 아기의 열이 38도 이상
@@ -515,6 +521,8 @@ def _child_for_chat(guide_child: dict[str, Any], current_child: dict[str, Any] |
         out["changed_since_guide"] = changed
     if current_child.get("named_child"):
         out["named_in_question"] = _NAMED_FOR_LLM[current_child["named_child"]]
+    if current_child.get("named_child") == "this":  # "하윤이라는 이름은 확인할 수 없어"라고 답하지 않게
+        out["name_note"] = "이름은 서버가 확인했어. 이름을 모른다거나 확인할 수 없다는 말은 answer에 쓰지 마"
     return out
 
 
@@ -675,6 +683,12 @@ def chat_context(
         context["past_prescriptions"] = [
             {k: p.get(k) for k in PAST_PRESCRIPTION_FIELDS} for p in past_prescriptions[:MAX_PAST_PRESCRIPTIONS]
         ]
+    if prescription.get("past_prescriptions_note"):
+        context["past_prescriptions_note"] = prescription["past_prescriptions_note"]
+    if prescription.get("history_rule"):
+        context["history_rule"] = prescription["history_rule"]
+    if prescription.get("asked_period"):
+        context["asked_period"] = prescription["asked_period"]
     if home_medications:
         context["home_medications"] = home_medications
     return context
@@ -682,7 +696,8 @@ def chat_context(
 
 # 지난 처방 1건 요약 (지수님 3번 작업에서 service.py가 만들어 넘긴다). 토큰을 아끼려고 날짜·진단·약 이름과 용법 정도만 넣는다
 PAST_PRESCRIPTION_FIELDS = ("prescription_date", "diagnosis", "medications")
-MAX_PAST_PRESCRIPTIONS = 3
+# 평소에는 service.py가 최근 3건만 넘기고, 기간을 물으면 그 기간의 처방을 더 넘긴다
+MAX_PAST_PRESCRIPTIONS = 10
 
 
 def context_block(context: dict[str, Any]) -> str:
@@ -894,6 +909,14 @@ def _early_reply(
     return None
 
 
+def _listed_reply(listed: str | None, urgent_talk: bool, recent_user: list[str]) -> dict[str, Any] | None:
+    """처방 기록만 묻는 질문이면 서버가 기간을 계산해 찾은 목록 (rx_history.py). 급한 이야기 중이면 None(LLM과 안내에 맡긴다)."""
+    if not listed or urgent_talk:
+        return None
+    reply = _with_attempt_reminder(listed, recent_user)
+    return {"reply": reply, "category": "medication_use", "needs_professional": False}
+
+
 def _with_line(reply: str, line: str | None) -> str:
     """답 뒤에 문단 하나를 붙인다. 비었거나 답에 이미 있으면 그대로."""
     return f"{reply}\n\n{line}" if line and line not in reply else reply
@@ -997,7 +1020,9 @@ def answer_chat(
     crisis = mentions_crisis(question, recent_user)
     crisis_note = CRISIS_NOTE if crisis and "109" not in last_bot else ""
 
+    urgent_talk = overdose or poison or crisis or level != "none"
     early = _early_reply(question, level, overdose, last_bot, crisis, poison, prescription.get("today"))
+    early = early or _listed_reply(prescription.get("history_reply"), urgent_talk, recent_user)
     if early:
         return early
 
