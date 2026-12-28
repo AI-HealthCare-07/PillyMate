@@ -66,7 +66,7 @@ function DuplicateDialog({ courses, onDismiss, onReview, children }) {
   return (
     <Modal open={open} onClose={close} title="같은 처방이 두 번 등록된 것 같아요" className="[&_h2]:whitespace-normal">
       <div className="flex flex-col gap-4 p-5">
-        <p className="text-15">같은 날·같은 병원의 같은 처방이 두 번 등록돼 있을 수 있어요. 두 번 먹이지 않도록 건강기록에서 확인해 주세요.</p>
+        <p className="text-15">같은 날, 같은 병원의 같은 처방이 두 번 등록돼 있을 수 있어요. 두 번 먹이지 않도록 건강기록에서 확인해 주세요.</p>
         <ul className="flex flex-col gap-2">
           {courses.map((course) => {
             const { month, day } = dateParts(course.start);
@@ -74,7 +74,7 @@ function DuplicateDialog({ courses, onDismiss, onReview, children }) {
               <li key={course.id} className="break-words rounded-xl border border-line px-4 py-3">
                 <p className="text-15 font-semibold">{course.title}</p>
                 <p className="text-13 text-muted">
-                  {[`${month}월 ${day}일`, course.hospital, DOC_NAME[course.sourceType]].filter(Boolean).join(' · ')}
+                  {[`${month}월 ${day}일`, course.hospital, DOC_NAME[course.sourceType]].filter(Boolean).join(', ')}
                 </p>
               </li>
             );

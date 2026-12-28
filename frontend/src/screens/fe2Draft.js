@@ -5,9 +5,10 @@
  *
  * 1. draft — 가이드 연결용 처방 번호·아이 번호 두 값만. 가이드 만드는 중·실패 화면(guide.jsx, 가이드 담당)이
  *    이동 상태 없이 이 값으로 처방을 찾아요(확정 직후, 홈·건강기록의 '가이드 만들기', '처방 내용 다시 보기').
- * 2. uploadDrafts — 처방 올리기에서 작성 중인 값(아직 서버에 없는 값). **아이별 → 문서 종류별**로 사진·병명·특이사항을 따로 둬요.
+ * 2. uploadDrafts — 처방 올리기에서 고른 사진. **아이별 → 문서 종류별**로 따로 둬요.
  *    사진을 읽어 '확인 전' 처방이 생기면 그 처방 번호(registeredPrescriptionId)를 붙여 같은 사진을 다시 읽을 때 물어봐요(중복 등록 방지).
- * 3. confirmEdits — 확인 화면에서 확정 전에 고친 약·병명·날짜(처방 번호별). 확정 전 임시 저장 API가 없어서 여기 둬요.
+ * 3. confirmEdits — 확인 화면에서 확정 전에 고친 약·병명·증상·기저질환·날짜(처방 번호별). 확정 전 임시 저장 API가 없어서 여기 둬요.
+ * 4. retakeCarry — 다시 찍을 때 바로 다음 사진 한 번에만 이어 줄 병명·증상·기저질환.
  *
  * 처방을 확정·삭제하거나 아이를 삭제하면 forgetPrescriptionDrafts / forgetChildDrafts로 그 처방·아이의 값을 함께 지워요.
  */
@@ -18,6 +19,7 @@ const TYPES = ['PRESCRIPTION', 'PILL_BAG'];
 let draft = null;
 const uploadDrafts = new Map();
 const confirmEdits = new Map();
+let retakeCarry = null;
 
 /* ── 사진 미리보기 주소(object URL) — 어디서도 쓰지 않을 때만 해제해요 ── */
 function previewInUse(url) {
@@ -47,9 +49,7 @@ export function startGuideFor({ prescriptionId, childId }, go) {
 }
 
 /* ── 처방 올리기 작성 중 값 (아이별 → 문서 종류별) ── */
-const emptyType = () => ({
-  disease: '', diseaseUnknown: false, symptoms: [], note: '', file: null, previewUrl: '', registeredPrescriptionId: null,
-});
+const emptyType = () => ({ file: null, previewUrl: '', registeredPrescriptionId: null });
 
 /** 그 아이가 마지막으로 고른 문서 종류. 없으면 처방전. */
 export function getUploadSourceType(childId) {
@@ -62,7 +62,7 @@ export function saveUploadSourceType(childId, sourceType) {
   uploadDrafts.set(key, { ...before, sourceType });
 }
 
-/** 그 아이·그 문서 종류의 작성 중 값(사진·병명·특이사항). 없으면 빈 값. */
+/** 그 아이·그 문서 종류로 고른 사진. 없으면 빈 값. */
 export function getUploadTypeDraft(childId, sourceType) {
   return { ...emptyType(), ...(childId ? uploadDrafts.get(String(childId))?.types[sourceType] : null) };
 }
@@ -107,7 +107,7 @@ export function findUploadByPrescription(prescriptionId) {
 
 /* ── 확인 화면에서 확정 전에 고친 값 (처방 번호별) ── */
 export const getConfirmEdits = (prescriptionId) => (prescriptionId ? confirmEdits.get(String(prescriptionId)) ?? null : null);
-/** edits: { meds, disease, diseaseUnknown, symptoms, codesAnswer, pickedDate }. childId는 아이를 지울 때 함께 지우려고 같이 둬요. */
+/** edits: { meds, disease, diseaseUnknown, symptoms, note, codesAnswer, pickedDate }. childId는 아이를 지울 때 함께 지우려고 같이 둬요. */
 export function saveConfirmEdits(prescriptionId, childId, edits) {
   if (prescriptionId) confirmEdits.set(String(prescriptionId), { ...edits, childId: childId ? String(childId) : null });
   notifyUnsaved();
@@ -117,21 +117,44 @@ export function clearConfirmEdits(prescriptionId) {
   notifyUnsaved();
 }
 
+/* ── 다시 찍을 때 이어 줄 값 (한 번만) ──
+ * 확인 화면에서 적은 병명·증상·기저질환을 바로 다음 사진에만 이어 줘요. 처방 올리기 화면에는 이 칸이 없어서,
+ * 오래 두면 보이지 않는 값이 다른 처방에 섞여요. 그래서 다른 화면으로 가거나 아이·문서 종류를 바꾸면 지워요. */
+/** values: { disease, diseaseUnknown, symptoms, note }. 적은 값이 없으면 남기지 않아요. */
+export function setRetakeCarry(childId, sourceType, values) {
+  const filled = childId && (values.disease || values.diseaseUnknown || values.symptoms.length || values.note);
+  retakeCarry = filled ? { childId: String(childId), sourceType, values } : null;
+  notifyUnsaved();
+}
+export function clearRetakeCarry() {
+  if (!retakeCarry) return;
+  retakeCarry = null;
+  notifyUnsaved();
+}
+/** 처방 올리기에서 고른 아이·문서 종류가 다르면 지워요. */
+export function dropOtherRetakeCarry(childId, sourceType) {
+  if (retakeCarry && (retakeCarry.childId !== String(childId) || retakeCarry.sourceType !== sourceType)) clearRetakeCarry();
+}
+/** 새 사진을 읽어 생긴 처방의 확인 화면에 값을 옮기고 지워요. */
+export function moveRetakeCarry(prescriptionId, childId, sourceType) {
+  dropOtherRetakeCarry(childId, sourceType);
+  if (!retakeCarry) return;
+  saveConfirmEdits(prescriptionId, childId, retakeCarry.values);
+  clearRetakeCarry();
+}
+
 /* ── 정리 ── */
 
 /**
  * 처방을 확정·삭제했을 때 그 처방의 임시 데이터를 지워요. 서버 요청이 성공한 뒤에만 불러요.
- * keepInputs: 다시 찍기로 지울 때 — 사진만 빼고 같은 종류의 병명·특이사항은 남겨요(새 사진으로 다시 올리니까요).
- * 그 밖에는 그 사진을 고른 종류의 작성 값을 통째로 지워요. 다른 종류의 작성 값은 그대로예요.
+ * 그 사진을 고른 종류의 값만 지우고, 다른 종류의 사진은 그대로예요.
  */
-export function forgetPrescriptionDrafts(prescriptionId, { keepInputs = false } = {}) {
+export function forgetPrescriptionDrafts(prescriptionId) {
   if (!prescriptionId) return;
   clearConfirmEdits(prescriptionId);
   if (draft && String(draft.prescriptionId) === String(prescriptionId)) draft = null;
   const found = findUploadByPrescription(prescriptionId);
-  if (!found) return;
-  if (keepInputs) saveUploadTypeDraft(found.childId, found.sourceType, { file: null, previewUrl: '', registeredPrescriptionId: null });
-  else clearUploadTypeDraft(found.childId, found.sourceType);
+  if (found) clearUploadTypeDraft(found.childId, found.sourceType);
 }
 
 /** 아이를 삭제했을 때 그 아이의 작성 값·고친 값·가이드 연결 값을 모두 지워요. 서버 삭제가 성공한 뒤에만 불러요. */
@@ -143,11 +166,11 @@ export function forgetChildDrafts(childId) {
   for (const entry of Object.values(before?.types ?? {})) releasePreview(entry?.previewUrl);
   for (const [id, edits] of confirmEdits) if (edits.childId === key) confirmEdits.delete(id);
   if (draft?.childId === key) draft = null;
+  if (retakeCarry?.childId === key) retakeCarry = null;
   notifyUnsaved();
 }
 
 /* ── 새로고침하면 사라지는 값 ── */
-const hasInput = (t) => Boolean(t && (t.file || t.disease || t.diseaseUnknown || t.symptoms?.length || t.note));
-addUnsavedSource(() => ([...uploadDrafts.values()].some((d) => Object.values(d.types).some(hasInput))
-  ? '처방 올리기에 고른 사진과 적은 내용' : null));
-addUnsavedSource(() => (confirmEdits.size ? '처방 확인 화면에서 고친 내용' : null));
+addUnsavedSource(() => ([...uploadDrafts.values()].some((d) => Object.values(d.types).some((t) => t?.file))
+  ? '처방 올리기에 고른 사진' : null));
+addUnsavedSource(() => (confirmEdits.size || retakeCarry ? '처방 확인 화면에서 고친 내용' : null));

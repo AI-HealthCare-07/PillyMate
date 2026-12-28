@@ -896,7 +896,7 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, onKpicLink, 
       data-name-pending={namePending || undefined}
       data-route-pending={routePending || undefined}
       data-asneeded-pending={asNeededPending || undefined}
-      className={`relative flex min-w-0 scroll-mt-24 flex-col gap-3 px-4 pb-4 pt-3 lg:px-5 ${
+      className={`relative flex min-w-0 scroll-mt-24 flex-col gap-3 px-4 pb-4 pt-3 lg:px-6 ${
         editing ? 'bg-surface ring-2 ring-inset ring-brand' : low ? 'bg-surface before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-mark' : 'bg-surface'
       }`}
     >
@@ -918,7 +918,7 @@ export function MedCard({ med, onChange, onRemove, onEditingChange, onKpicLink, 
   );
 }
 
-/** 약 카드 목록 + 빠진 약 추가 버튼. 모바일·데스크톱 같은 모양이고, 값 칸만 폭에 따라 2칸/4칸 */
+/** 약 목록 + 빠진 약 추가 버튼 — 확인 화면의 약 카드 안에서 선으로 나눈 줄로 보여요. 모바일·데스크톱 같은 모양이고, 값 칸만 폭에 따라 2칸/4칸 */
 export function MedList({ meds, onChange, onAdd, onRemove, onEditingChange, docWithAnd, docName }) {
   // 약학정보원 바로가기가 보이는 카드가 있을 때만 '참고만' 문구를 목록 위에 한 번 보여 줘요.
   const [kpicIds, setKpicIds] = useState(() => new Set());
@@ -932,9 +932,9 @@ export function MedList({ meds, onChange, onAdd, onRemove, onEditingChange, docW
     });
   }, []);
   return (
-    <section aria-label="약 목록" className="flex flex-col gap-3">
-      {kpicIds.size > 0 && <p className="text-13 text-muted">{KPIC_NOTICE}</p>}
-      <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface empty:hidden">
+    <section aria-label="약 목록" className="flex flex-col divide-y divide-line">
+      {kpicIds.size > 0 && <p className="px-4 py-3 text-13 text-muted lg:px-6">{KPIC_NOTICE}</p>}
+      <ul className="flex flex-col divide-y divide-line empty:hidden">
         {meds.map((m) => (
           <MedCard key={m.id} med={m} onChange={onChange} onRemove={() => onRemove(m.id)} onEditingChange={onEditingChange} onKpicLink={trackKpicLink} docWithAnd={docWithAnd} docName={docName} />
         ))}
@@ -942,7 +942,7 @@ export function MedList({ meds, onChange, onAdd, onRemove, onEditingChange, docW
       <button
         type="button"
         onClick={onAdd}
-        className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-edge/50 px-4 py-3 text-15 font-semibold text-brand hover:border-brand/40 hover:bg-surface"
+        className="flex min-h-13 w-full items-center justify-center gap-2 px-4 py-3 text-15 font-semibold text-brand outline-offset-[-2px] hover:bg-paper"
       >
         <Plus size={20} strokeWidth={2} aria-hidden />
         빠진 약 추가하기

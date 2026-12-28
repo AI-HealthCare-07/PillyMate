@@ -69,7 +69,7 @@ export function GenderSelect({ value, onChange, error, className = '' }) {
   return (
     <div className={`flex flex-col gap-2 ${className}`}>
       <span id={labelId} className="text-14 font-semibold text-ink">성별</span>
-      <div role="radiogroup" aria-labelledby={labelId} aria-required="true" aria-invalid={!!error} aria-describedby={error ? errorId : undefined} className="grid grid-cols-2 gap-3">
+      <div role="radiogroup" aria-labelledby={labelId} aria-required="true" aria-invalid={!!error} aria-describedby={error ? errorId : undefined} className="grid grid-cols-2 gap-3 max-[359px]:gap-2">
         {Object.entries(GENDERS).map(([key, g], i) => {
           const on = value === key;
           return (
@@ -84,9 +84,9 @@ export function GenderSelect({ value, onChange, error, className = '' }) {
               tabIndex={on || (!value && i === 0) ? 0 : -1}
               onClick={() => onChange(key)}
               onKeyDown={move}
-              className={`flex h-13 items-center gap-2.5 rounded-md border px-4 text-left text-16 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft ${on ? 'border-brand bg-brand-soft font-semibold text-brand' : `${error ? 'border-danger' : 'border-edge/50'} bg-surface font-medium text-ink hover:border-edge/70 hover:bg-paper`}`}
+              className={`flex h-13 items-center gap-2.5 rounded-md border px-4 max-[359px]:gap-1.5 max-[359px]:px-2.5 text-left text-16 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft ${on ? 'border-brand bg-brand-soft font-semibold text-brand' : `${error ? 'border-danger' : 'border-edge/50'} bg-surface font-medium text-ink hover:border-edge/70 hover:bg-paper`}`}
             >
-              <span className={`flex size-8 shrink-0 items-center justify-center rounded-full ${g.soft} ${g.ink}`} aria-hidden>
+              <span className={`flex size-8 shrink-0 items-center justify-center rounded-full max-[359px]:size-7 ${g.soft} ${g.ink}`} aria-hidden>
                 <g.Icon size={17} />
               </span>
               <span className="flex-1">{g.label}</span>

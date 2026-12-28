@@ -36,6 +36,7 @@ from app.core import config  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.medication_dose_logs import MedicationDoseLog  # noqa: E402
 from app.models.medications import Medication  # noqa: E402
+from app.models.prescriptions import Prescription  # noqa: E402
 from app.services.guide import llm_client  # noqa: E402
 from e2e.server.seed import seed  # noqa: E402
 
@@ -97,8 +98,10 @@ async def stored(prescription_id: int) -> dict[str, Any]:
     """DB에 저장된 값 그대로. 화면 문구가 아니라 저장 결과를 확인할 때 쓴다."""
     medications = await Medication.filter(prescription_id=prescription_id).order_by("id")
     doses = await MedicationDoseLog.filter(medication__prescription_id=prescription_id).order_by("id")
+    prescription = await Prescription.get(id=prescription_id)
     ids = {m.id for m in medications}
     return {
+        "symptom_notes": prescription.symptom_notes,
         "medications": [
             {
                 "name": m.name,

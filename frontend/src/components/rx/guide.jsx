@@ -7,6 +7,20 @@ import { NO_ALARM_SLOTS, dateParts, fromKey, hhmm, todayKey } from '../../state/
 
 const H2 = ({ children }) => <h2 className="text-18 font-bold lg:text-20">{children}</h2>;
 
+/** 가이드의 흰 카드. 안에 아무것도 그려지지 않으면 카드도 숨겨요. */
+export const GUIDE_CARD = 'flex min-w-0 flex-col gap-7 rounded-2xl border border-line bg-surface p-5 shadow-lift empty:hidden lg:p-6';
+
+/** 카드 안의 한 묶음. 제목 아래 가는 줄을 긋고 내용을 둬요. */
+const CardSection = ({ title, children }) => (
+  <section className="flex flex-col gap-3.5">
+    <H2>{title}</H2>
+    <div className="border-t border-line pt-4">{children}</div>
+  </section>
+);
+
+/** '아침·점심·저녁'처럼 서버가 가운뎃점으로 이은 짧은 이름표를 쉼표로 보여요. 안내 문장(원문 인용)에는 쓰지 않아요. */
+const withCommas = (label) => String(label ?? '').replace(/\s*·\s*/g, ', ');
+
 export function GuideTitle({ childName, disease, hospital, date, large }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -19,6 +33,27 @@ export function GuideTitle({ childName, disease, hospital, date, large }) {
 /** 지금 먹는 처방이면 오늘이 며칠째인지(시작일이 1일째) */
 export const courseDay = (active) => (active ? Math.round((fromKey(todayKey()) - fromKey(active.start)) / 86400000) + 1 : 0);
 
+/** 가이드 제목 옆 상태 — 복용 중·끝, 병명 확인 전, 기본 안내. 목록 카드와 가이드 화면의 머리가 같이 써요. */
+export function GuideBadges({ guide: g, active, ended }) {
+  return (
+    <>
+      {active ? (
+        <span className="rounded-pill bg-brand-soft px-2 py-0.5 text-12 font-semibold text-brand">복용 중, {courseDay(active)}일째</span>
+      ) : (
+        ended && <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">복용 끝</span>
+      )}
+      {/* 병명 없이 만든 가이드 — 제목이 '처방전 기록'·'약봉투 기록'이라 병명을 모르는 상태인지 따로 보여요 */}
+      {(g.lifeScope === 'unknown' || g.lifeScope === 'symptom') && (
+        <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">병명 확인 전</span>
+      )}
+      {/* AI 설명 없이 처방 내용과 기본 주의만 담은 가이드(서버 status 'fallback') */}
+      {g.serverStatus === 'fallback' && (
+        <span className="rounded-pill bg-mark-soft px-2 py-0.5 text-12 font-semibold text-mark-ink">기본 안내</span>
+      )}
+    </>
+  );
+}
+
 /**
  * 처방 정보 — 아이, 병명, 복용 중·복용 끝, 날짜·병원·약 개수.
  * 기록의 가이드 탭 카드와 /guide의 맨 위 카드가 같이 써요. 감싸는 요소(버튼·div)는 쓰는 쪽이 정해요.
@@ -26,7 +61,6 @@ export const courseDay = (active) => (active ? Math.round((fromKey(todayKey()) -
  */
 export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 'span' }) {
   const p = dateParts(g.date);
-  const day = courseDay(active);
   const medCount = g.howTo.length;
   return (
     <>
@@ -34,23 +68,11 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Title className="text-17 font-bold lg:text-18">{g.title}</Title>
-          {active ? (
-            <span className="rounded-pill bg-brand-soft px-2 py-0.5 text-12 font-semibold text-brand">복용 중 · {day}일째</span>
-          ) : (
-            ended && <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">복용 끝</span>
-          )}
-          {/* 병명 없이 만든 가이드 — 제목이 '처방전 기록'·'약봉투 기록'이라 병명을 모르는 상태인지 따로 보여요 */}
-          {(g.lifeScope === 'unknown' || g.lifeScope === 'symptom') && (
-            <span className="rounded-pill bg-sunk px-2 py-0.5 text-12 font-semibold text-muted">병명 확인 전</span>
-          )}
-          {/* AI 설명 없이 처방 내용과 기본 주의만 담은 가이드(서버 status 'fallback'). 목록과 가이드 화면이 같이 써요. */}
-          {g.serverStatus === 'fallback' && (
-            <span className="rounded-pill bg-mark-soft px-2 py-0.5 text-12 font-semibold text-mark-ink">기본 안내</span>
-          )}
+          <GuideBadges guide={g} active={active} ended={ended} />
         </span>
         <span className="text-13 text-muted lg:text-14">
           {child.name}
-          <GenderMark gender={child.gender} size={12} className="mx-0.5 inline-block align-[-1px]" /> · {p.month}월 {p.day}일 · {g.hospital}{medCount ? ` · 약 ${medCount}개` : ''}
+          <GenderMark gender={child.gender} size={12} className="ml-0.5 inline-block align-[-1px]" />, {p.month}월 {p.day}일, {g.hospital}{medCount ? `, 약 ${medCount}개` : ''}
         </span>
       </span>
     </>
@@ -63,7 +85,7 @@ export function GuideSummary({ guide: g, child, active, ended, titleAs: Title = 
  */
 export function AlarmBar({ on, onChange, times, onEditTimes, label, canEdit = true }) {
   return (
-    <div className="flex items-center gap-2.5 border-t border-line bg-paper/60 py-1.5 pl-4 pr-3 lg:pl-6 lg:pr-5">
+    <div className="flex items-center gap-2.5 border-t border-line py-1.5 pl-5 pr-4 lg:pl-6 lg:pr-5">
       {on ? (
         <Bell size={17} strokeWidth={1.75} className="shrink-0 text-brand" aria-hidden />
       ) : (
@@ -73,7 +95,7 @@ export function AlarmBar({ on, onChange, times, onEditTimes, label, canEdit = tr
         <span className={`text-14 ${on ? 'font-medium text-ink' : 'text-muted'}`}>
           {on ? '복약 알림 켜짐' : '복약 알림 꺼짐'}
         </span>
-        <span className="text-12 tabular-nums text-muted">{times.join(' · ')}</span>
+        <span className="text-12 tabular-nums text-muted">{times.join(', ')}</span>
       </span>
       {canEdit && (
         <>
@@ -99,7 +121,7 @@ const COLS = { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-co
 /**
  * 하루 복약 일정 — 먹는 때(아침·점심·저녁·자기 전)를 같은 크기 탭으로 놓고, 고른 때의 약만 아래에 보여요.
  * 탭의 시간은 이 처방에 저장된 알림 시간(timeOf)이라, 알림 시간을 바꾸면 같이 바뀌어요.
- * 알림을 보내지 않는 때(자기 전)는 '알림 없음'으로 보여요. 필요할 때 먹는 약은 아래 별도 카드에 둬요.
+ * 알림을 보내지 않는 때(자기 전)는 '알림 없음'으로 보여요. 필요할 때 쓰는 약은 카드 맨 아래에 둬요.
  */
 export function Schedule({ schedule, asNeeded, asNeededMeds, timeOf }) {
   const baseId = useId();
@@ -119,9 +141,9 @@ export function Schedule({ schedule, asNeeded, asNeededMeds, timeOf }) {
   };
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className={`${GUIDE_CARD} !gap-3.5`}>
       <H2>하루 복약 일정</H2>
-      <div role="tablist" aria-label="먹는 때" onKeyDown={move} className={`grid gap-2 ${COLS[schedule.length] ?? 'grid-cols-4'}`}>
+      <div role="tablist" aria-label="먹는 때" onKeyDown={move} className={`grid gap-1 rounded-xl bg-quiet p-1 ${COLS[schedule.length] ?? 'grid-cols-4'}`}>
         {schedule.map(({ slot, items }, j) => {
           const on = j === index;
           const Icon = SLOT_ICON[slot] ?? Clock;
@@ -137,7 +159,7 @@ export function Schedule({ schedule, asNeeded, asNeededMeds, timeOf }) {
               aria-controls={`${baseId}-panel`}
               tabIndex={on ? 0 : -1}
               onClick={() => setPicked(j)}
-              className={`flex min-h-[104px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-3 text-center transition-colors ${on ? 'border-brand bg-brand text-on-brand' : 'border-line bg-surface text-ink hover:bg-paper'}`}
+              className={`flex min-h-[96px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-2.5 text-center transition-colors ${on ? 'bg-brand text-on-brand' : 'text-ink hover:bg-surface/70'}`}
             >
               <Icon size={20} strokeWidth={1.75} className={on ? 'text-on-brand' : 'text-brand'} aria-hidden />
               <span className="text-15 font-semibold">{slot}</span>
@@ -152,17 +174,17 @@ export function Schedule({ schedule, asNeeded, asNeededMeds, timeOf }) {
           id={`${baseId}-panel`}
           role="tabpanel"
           aria-labelledby={`${baseId}-tab-${index}`}
-          className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface"
+          className="flex flex-col divide-y divide-line border-t border-line"
         >
           {current.items.map(([name, dose]) => (
-            <li key={name} className="flex min-h-[52px] items-center justify-between gap-4 px-4 py-3">
+            <li key={name} className="flex min-h-[52px] items-center justify-between gap-4 py-3 last:pb-0">
               <span className="min-w-0 flex-1 break-words text-15 font-medium">{name}</span>
               <span className="shrink-0 text-15 tabular-nums text-muted">{dose}</span>
             </li>
           ))}
         </ul>
       )}
-      {asNeededMeds?.length ? <AsNeededCards meds={asNeededMeds} /> : asNeeded && (
+      {asNeededMeds?.length ? <div className="border-t border-line pt-4"><AsNeededMeds meds={asNeededMeds} /></div> : asNeeded && (
         <p className="flex items-start gap-2.5 rounded-lg bg-sunk/60 px-4 py-3 text-14">
           <Clock size={20} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
           {asNeeded}
@@ -285,15 +307,15 @@ function HowToCard({ m, facts: f }) {
             )}
             {f.timing && (
               <span className="rounded-pill bg-brand-soft px-2.5 py-0.5 text-12 font-semibold text-brand">
-                <span className="sr-only">용법: </span>{f.timing}
+                <span className="sr-only">용법: </span>{withCommas(f.timing)}
               </span>
             )}
           </p>
         )}
       </div>
-      <dl className="grid grid-cols-3 divide-x divide-line rounded-lg bg-paper py-2.5">
+      <dl className="grid grid-cols-3 divide-x divide-line border-y border-line py-3">
         {cells.map(([k, v]) => (
-          <div key={k} className="flex min-w-0 flex-col gap-0.5 px-3">
+          <div key={k} className="flex min-w-0 flex-col gap-0.5 px-3 first:pl-0">
             <dt className="text-12 text-muted">{k}</dt>
             <dd className="break-words text-15 font-semibold">{v || <><span className="text-muted" aria-hidden>—</span><span className="sr-only">정보 없음</span></>}</dd>
           </div>
@@ -518,16 +540,19 @@ export function GuideTabs({ tabs, embedded = false }) {
 
 /**
  * 한눈에 보기 — 가이드 맨 위 처방 카드 안. AI가 쓴 요약 문단 대신 가이드에 있는 값으로만 짧게 정리해요.
- * 매일 먹는 약: 이름 · 1회 양 · 먹는 때(없으면 하루 횟수) · 기간
- * 필요할 때만: 이름 · 1회 양 · 간격 · 하루 최대 횟수 (처방값)
+ * 매일 먹는 약: 이름, 1회 양, 먹는 때(없으면 하루 횟수), 기간
+ * 필요할 때만: 이름, 1회 양, 간격, 하루 최대 횟수 (처방값)
  * 신경 쓸 것: 관리 포인트 제목
  */
 const medShort = (name) => String(name ?? '').split(/[(/]/)[0].trim() || name;
+const dailyMeds = (guide) => (guide.howTo ?? []).filter((m) => !m.asNeeded && 'dose' in m);
+/** 한눈에 보기에 적을 것이 있는지 */
+export const hasGlance = (guide) => dailyMeds(guide).length > 0 || guide.asNeededMeds?.length > 0 || guide.focus?.length > 0;
 export function GuideAtAGlance({ guide }) {
-  const daily = (guide.howTo ?? []).filter((m) => !m.asNeeded && 'dose' in m);
+  const daily = dailyMeds(guide);
   const asNeeded = guide.asNeededMeds ?? [];
   const focus = guide.focus ?? [];
-  if (!daily.length && !asNeeded.length && !focus.length) return null;
+  if (!hasGlance(guide)) return null;
   const Row = ({ label, children }) => (
     <div className="grid grid-cols-[76px_minmax(0,1fr)] gap-3 py-3 first:pt-0 last:pb-0 lg:grid-cols-[96px_minmax(0,1fr)]">
       <dt className="pt-px text-13 font-semibold text-muted">{label}</dt>
@@ -535,9 +560,9 @@ export function GuideAtAGlance({ guide }) {
     </div>
   );
   const Med = ({ name, parts }) => (
-    <p className="text-15">
-      <span className="break-words font-semibold">{name}</span>
-      <span className="text-muted"> · {parts.filter(Boolean).join(' · ')}</span>
+    <p className="flex flex-col">
+      <span className="break-words text-15 font-semibold">{name}</span>
+      <span className="text-14 text-muted">{parts.filter(Boolean).map(withCommas).join(', ')}</span>
     </p>
   );
   return (
@@ -630,35 +655,28 @@ export const TipList = ({ items }) => (
 
 /**
  * 이번 약과 함께 챙길 것 — 서버 medTips(약 계열·제형 팁).
- * groups(서버 medTipGroups)가 있으면 '항생제 · 오구멘틴듀오시럽'처럼 어느 약 이야기인지 묶어 보여요. 문장은 서버 그대로예요.
+ * groups(서버 medTipGroups)가 있으면 '항생제' 아래 '오구멘틴듀오시럽'처럼 어느 약 이야기인지 묶어 보여요. 문장은 서버 그대로예요.
  * 바르는 약이 하나라도 있으면 제목을 '약 쓸 때'로 해요(크림에 '먹일 때'라고 하지 않게).
  */
 export function MedTips({ items, groups = [], hasTopical = false }) {
   if (!items?.length) return null;
   const title = hasTopical ? '약 쓸 때 챙길 것' : '약 먹일 때 챙길 것';
-  if (!groups.length) {
-    return (
-      <section className="flex flex-col gap-2.5">
-        <H2>{title}</H2>
-        <div className="rounded-xl border border-line bg-surface px-4 py-4"><TipList items={items} /></div>
-      </section>
-    );
-  }
   return (
-    <section className="flex flex-col gap-2.5">
-      <H2>{title}</H2>
-      <div className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
-        {groups.map((g) => (
-          <div key={`${g.label ?? 'etc'}|${g.items[0]}`} className="flex flex-col gap-2.5 px-4 py-4">
-            <h3 className="text-14 font-semibold text-muted">
-              {g.label ?? '그 밖에 챙길 것'}
-              {g.medicines?.length > 0 && <span className="font-normal"> · {g.medicines.join(', ')}</span>}
-            </h3>
-            <TipList items={g.items} />
-          </div>
-        ))}
-      </div>
-    </section>
+    <CardSection title={title}>
+      {groups.length > 0 ? (
+        <div className="flex flex-col divide-y divide-line">
+          {groups.map((g) => (
+            <div key={`${g.label ?? 'etc'}|${g.items[0]}`} className="flex flex-col gap-2.5 py-4 first:pt-0 last:pb-0">
+              <div className="flex flex-col">
+                <h3 className="text-14 font-semibold text-muted">{withCommas(g.label ?? '그 밖에 챙길 것')}</h3>
+                {g.medicines?.length > 0 && <p className="text-13 text-muted">{g.medicines.join(', ')}</p>}
+              </div>
+              <TipList items={g.items} />
+            </div>
+          ))}
+        </div>
+      ) : <TipList items={items} />}
+    </CardSection>
   );
 }
 
@@ -667,41 +685,29 @@ export function MedTips({ items, groups = [], hasTopical = false }) {
  */
 export function AgeNotes({ items }) {
   if (!items?.length) return null;
-  return (
-    <section className="flex flex-col gap-2.5">
-      <H2>아이 나이에 맞춰 알아 둘 것</H2>
-      <ul className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface px-4 py-4">
-        {items.map((t) => (
-          <li key={t} className="flex items-start gap-2.5 text-15">
-            <span aria-hidden className="mt-[9px] size-[5px] shrink-0 rounded-full bg-brand" />
-            {t}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+  return <CardSection title="아이 나이에 맞춰 알아 둘 것"><TipList items={items} /></CardSection>;
 }
 
 /**
- * 필요할 때 먹는 약 — 처방에 적힌 1회 양·간격·하루 최대 횟수를 큰 숫자로 보여요.
+ * 필요할 때 쓰는 약 — 처방에 적힌 1회 양·간격·하루 최대 횟수를 큰 숫자로 보여요. 카드 안에 넣어 써요.
  * 앱이 양이나 횟수를 계산하지 않아요(처방값만). 값이 없는 칸은 '—'로 비워요.
  */
-export function AsNeededCards({ meds, compact = false }) {
+export function AsNeededMeds({ meds }) {
   if (!meds?.length) return null;
   return (
-    <ul className="flex flex-col gap-2.5">
+    <ul className="flex flex-col gap-5">
       {meds.map((m) => {
         const cells = [['1회 양', m.dose], ['간격', m.interval], ['하루 최대', m.maxPerDay]];
         return (
-          <li key={m.name} className={`flex flex-col gap-2.5 border border-line bg-surface px-4 ${compact ? 'rounded-2xl py-3.5 shadow-lift' : 'rounded-xl py-4'}`}>
+          <li key={m.name} className="flex flex-col gap-2.5">
             <p className="flex flex-wrap items-center gap-2">
               <span className="break-words text-16 font-bold">{m.name}</span>
               <span className="rounded-pill bg-mark-soft px-2.5 py-0.5 text-12 font-semibold text-terra-ink">필요할 때</span>
-              <span className="ml-auto text-12 text-faint">처방전 기준</span>
+              <span className="ml-auto text-12 text-muted">처방전 기준</span>
             </p>
-            <dl className="grid grid-cols-3 gap-1.5">
+            <dl className="grid grid-cols-3 divide-x divide-line">
               {cells.map(([k, v]) => (
-                <div key={k} className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-paper px-3 py-2.5">
+                <div key={k} className="flex min-w-0 flex-col gap-0.5 px-3 first:pl-0">
                   <dt className="text-12 text-muted">{k}</dt>
                   <dd className="break-words text-17 font-bold tabular-nums">{v || <><span className="text-muted" aria-hidden>—</span><span className="sr-only">처방에 없음</span></>}</dd>
                 </div>
@@ -721,9 +727,8 @@ export function AsNeededCards({ meds, compact = false }) {
 export function LifeObserve({ observe }) {
   if (!observe) return null;
   return (
-    <section className="flex flex-col gap-2.5">
-      <H2>{observe.title}</H2>
-      <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-4">
+    <CardSection title={observe.title}>
+      <div className="flex flex-col gap-2">
         {observe.why && <p className="text-15 text-ink">{observe.why}</p>}
         {observe.actions?.length > 0 && (
           <ul className="flex flex-col gap-2">
@@ -737,7 +742,7 @@ export function LifeObserve({ observe }) {
         )}
         <p className="text-13 text-muted">처지거나 숨쉬기가 힘들어 보이면 &lsquo;이럴 땐 바로 병원에 가세요&rsquo;를 확인해 주세요.</p>
       </div>
-    </section>
+    </CardSection>
   );
 }
 
@@ -748,9 +753,8 @@ export function LifeObserve({ observe }) {
 export function LifeSafety({ items }) {
   if (!items?.length) return null;
   return (
-    <section className="flex flex-col gap-2.5">
-      <H2>진료가 필요할 때</H2>
-      <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface px-4 py-4">
+    <CardSection title="진료가 필요할 때">
+      <div className="flex flex-col gap-2">
         <ul className="flex flex-col gap-2">
           {items.map((t) => (
             <li key={t} className="flex items-start gap-2.5 text-15">
@@ -761,23 +765,22 @@ export function LifeSafety({ items }) {
         </ul>
         <p className="text-13 text-muted">질병관리청 안내 원문이에요. 급한 신호는 &lsquo;이럴 땐 바로 병원에 가세요&rsquo;를 확인해 주세요.</p>
       </div>
-    </section>
+    </CardSection>
   );
 }
 
 /**
- * 생활 안내 — 서버가 나눈 칸(집에서 돌보기 등)마다 작은 카드로 나눠 큰 카드 하나에 담아요. 문장은 서버 life 그대로예요.
+ * 생활 안내 — 서버가 나눈 칸(집에서 돌보기 등)마다 가는 줄로 나눠 보여요. 바깥 카드는 가이드 화면이 그려요. 문장은 서버 life 그대로예요.
  * 질병관리청 원문 인용 문장(공공누리 제4유형, 변경금지)이 들어 있어서 줄이거나 고치지 않아요. 출처는 GuideSources가 보여요.
  */
 export function LifeSections({ sections, items }) {
   const list = sections?.length ? sections : items?.length ? [{ title: '', items }] : [];
   if (!list.length) return null;
   return (
-    <section className="flex flex-col gap-3">
-      <H2>집에서 돌볼 때</H2>
-      <div className="flex flex-col gap-2.5 rounded-2xl bg-surface p-3 shadow-lift ring-1 ring-inset ring-line lg:gap-3 lg:p-4">
+    <CardSection title="집에서 돌볼 때">
+      <div className="flex flex-col divide-y divide-line">
         {list.map((sec) => (
-          <div key={sec.title || 'life'} className="flex flex-col gap-2 rounded-xl bg-paper p-4">
+          <div key={sec.title || 'life'} className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0">
             {sec.title && <h3 className="text-15 font-bold">{sec.title}</h3>}
             <ul className="flex flex-col gap-2">
               {sec.items.map((t) => (
@@ -790,7 +793,7 @@ export function LifeSections({ sections, items }) {
           </div>
         ))}
       </div>
-    </section>
+    </CardSection>
   );
 }
 
