@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { MIN_QUERY_LENGTH, searchDrugs } from '../../api/drugs.js';
+import { dateParts } from '../../state/records.jsx';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { DialogActions } from '../ui/DialogActions.jsx';
@@ -9,6 +10,12 @@ import { Modal } from '../ui/Modal.jsx';
 import { allergyWarningOf } from './AllergyWarnings.jsx';
 
 const SEARCH_DELAY_MS = 300; // 손을 멈춘 뒤 한 번만 검색해요
+
+/** '12월 27일'. 올해가 아니면 연도도 붙여요. */
+function dayLabel(key, today) {
+  const { year, month, day } = dateParts(key);
+  return `${year === dateParts(today).year ? '' : `${year}년 `}${month}월 ${day}일`;
+}
 
 function DrugSearch({ name, picked, onChange, editing, disabled }) {
   const [found, setFound] = useState({ query: '', items: [] });
@@ -85,6 +92,7 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
   const [picked, setPicked] = useState(null);
   const [date, setDate] = useState(null);
   const [endDate, setEndDate] = useState(null); // null이면 고치지 않은 것, ''이면 비운 것
+  const [askingPast, setAskingPast] = useState(false); // 지난 날로 끝낼지 한 번 더 묻는 중
   const [error, setError] = useState('');
   const name = typed ?? med?.name ?? '';
   const startedOn = date ?? med?.started_on ?? today;
@@ -114,6 +122,11 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
       onClose();
       return;
     }
+    if (mode === 'detail' && endChanged && endedOn && endedOn < today && !askingPast) {
+      setError('');
+      setAskingPast(true);
+      return;
+    }
     setError('');
     try {
       // 바꾼 날짜만 보내서, 다른 보호자가 그사이 고친 날짜를 되돌리지 않아요.
@@ -125,8 +138,25 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
     }
   };
 
+  // 창 위에 창을 띄우지 않고 이 창의 내용만 바꿔요. 돌아가도 고른 날짜가 그대로 남아요.
+  if (askingPast) {
+    return (
+      <div key="past" className="flex flex-col gap-4 p-5">
+        <DialogNotice role="alert" title={`${dayLabel(endedOn, today)}까지만 쓴 약으로 저장할까요?`}>
+          <p>저장하면 홈에서 빠지고, 알레르기와 함께 쓰는 약을 확인할 때도 빠져요. 저장한 뒤에는 이 날짜를 고칠 수 없어요.</p>
+        </DialogNotice>
+        {error && <p role="alert" className="text-14 text-danger">{error}</p>}
+        <DialogActions>
+          <Button disabled={saving} onClick={save}>{saving ? '저장 중…' : '이대로 저장'}</Button>
+          {/* 저장을 연달아 눌러도 바로 저장되지 않게 돌아가는 버튼에 초점을 둬요. */}
+          <Button variant="secondary" autoFocus disabled={saving} onClick={() => { setError(''); setAskingPast(false); }}>날짜 다시 고르기</Button>
+        </DialogActions>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-4 p-5">
+    <div key="form" className="flex flex-col gap-4 p-5">
       {mode === 'add' && (
         <p className="text-14 text-muted">
           처방전 없이 먹이거나 바르는 약(영양제, 상비약, 다른 병원 약)을 적으면 처방 약과 함께 써도 되는지 확인해요.
@@ -176,6 +206,7 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
           error={endError}
           helper={endHelper}
           disabled={saving}
+          autoFocus={endDate !== null} // 확인에서 돌아왔을 때만 켜져요. 처음 열 때는 늘 null이에요.
           onChange={(e) => setEndDate(e.target.value)}
           action={endedOn ? (
             <button type="button" disabled={saving} onClick={() => setEndDate('')} aria-label="마지막으로 쓰는 날 비우기" className="min-h-11 px-2 text-14 font-medium text-muted underline">
