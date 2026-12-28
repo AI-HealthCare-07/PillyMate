@@ -1,5 +1,5 @@
 /**
- * 복약 푸시를 누르면 열 아이 번호를 앱까지 넘겨요.
+ * 푸시를 누르면 열 아이 번호를 앱까지 넘겨요. 투약확인서 푸시는 열 화면(view: 'daycare')도 함께 넘겨요.
  *
  * 서비스 워커(public/sw.js) → 열린 창이면 메시지, 새 창이면 Cache Storage → 이 탭의 sessionStorage → PushChildOpener.
  * 아이 번호와 누른 시각만 두고 이름이나 약은 두지 않아요. 주소에도 넣지 않아요(접속 기록에 남지 않게).
@@ -15,7 +15,9 @@ const listeners = new Set();
 
 function valid(value, now) {
   if (!/^[1-9]\d*$/.test(String(value?.childId ?? '')) || typeof value.at !== 'number') return null;
-  return now - value.at <= MAX_AGE_MS ? { childId: String(value.childId), at: value.at } : null;
+  if (now - value.at > MAX_AGE_MS) return null;
+  const target = { childId: String(value.childId), at: value.at };
+  return value.view === 'daycare' ? { ...target, view: value.view } : target;
 }
 
 /** 이 탭이 들고 있는 번호. 없거나 10분이 지났으면 null. */
@@ -118,7 +120,7 @@ export async function clearPushTarget() {
 /**
  * 푸시의 아이로 옮길지 정해요. 위에서부터 처음 맞는 것을 따라요.
  * refresh: 아이 목록을 새로 받는 중 'pending' | 받음 'fresh' | 못 받음 'failed'. inList: 새 목록에 그 아이가 있는지.
- * samePlace: 이미 그 아이의 홈인지. labels: 옮기면 사라지는 값의 이름.
+ * samePlace: 이미 그 아이의 홈(또는 푸시가 열 화면)인지. labels: 옮기면 사라지는 값의 이름.
  */
 export function decidePushMove({ signedIn, refresh, inList, samePlace, labels }) {
   if (!signedIn || refresh === 'pending') return 'wait';

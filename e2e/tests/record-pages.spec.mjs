@@ -116,6 +116,29 @@ test('어린이집 탭: 10개씩 보이고, 투약 결과를 보고 돌아와도
   await expect(requestRows(page)).toHaveCount(TOTAL - 10);
 });
 
+for (const [size, width] of [['휴대폰', 390], ['넓은 화면', 1440]]) {
+  test(`어린이집 탭: 열어 둔 의뢰서에 선생님의 결과가 새로고침 없이 나타난다 (${size})`, async ({ page }) => {
+    const s = await seed();
+    const request = await makeRequest(s);
+    await page.setViewportSize({ width, height: 900 });
+    await openHome(page, s);
+    await page.goto('/history?tab=daycare');
+    await requestRows(page).first().getByRole('button').click();
+    await expect(main(page).getByText('선생님이 아직 투약확인서를 쓰지 않았어요.')).toBeVisible();
+    const sent = await api('/shared/medication-requests/result', s.owner, {
+      method: 'POST',
+      body: JSON.stringify({
+        token: request.share_token, teacher_name: '가상교사', teacher_signature: request.guardian_signature,
+        items: request.items.map((i) => ({ item_id: i.item_id, result: 'GIVEN', given_time: '00:00', given_amount: '5mL' })),
+      }),
+    });
+    expect(sent.status).toBe(200);
+    await page.clock.runFor(6_000); // 5초마다 확인해요
+    await expect(main(page).getByText(/투약자 가상교사/)).toBeVisible();
+    await expect(main(page).getByRole('button', { name: '이 의뢰서 지우기' })).toHaveCount(0);
+  });
+}
+
 test('어린이집 탭: 휴대폰에서 의뢰서를 지우면 목록으로 돌아가고 서버에서도 없어진다', async ({ page }) => {
   const s = await seed();
   const request = await makeRequest(s);

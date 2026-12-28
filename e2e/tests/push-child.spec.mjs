@@ -43,10 +43,10 @@ const shown = (sw) => sw.evaluate(() => self.shown
 const dose = (childId, more = {}) => ({ title: 'PillyMate 복약 알림', body: '내용', tag: `dose-${childId}-1852`, child_id: childId, ...more });
 
 /** 그 아이의 푸시가 와서 누른 것. 누른 시각은 화면 시계와 맞춰요. */
-async function tapPush(page, childId) {
+async function tapPush(page, childId, message = dose(childId)) {
   const sw = await worker(page);
-  await deliver(page, dose(childId));
-  const tag = `dose-${childId}-1852`;
+  await deliver(page, message);
+  const { tag } = message;
   await expect.poll(async () => (await shown(sw)).some((n) => n.tag === tag)).toBe(true);
   const at = await page.evaluate(() => Date.now());
   await sw.evaluate(async ([tag, at]) => {
@@ -168,6 +168,19 @@ test.describe('푸시를 눌렀을 때', () => {
     await expect(main(page)).toContainText('뮤코펙트시럽');
     await expect(main(page)).not.toContainText('나래전용시럽');
     await expect(page.getByText(CHECKING)).toHaveCount(0);
+  });
+
+  test('투약확인서 푸시는 약 이름 없이 뜨고, 누르면 그 아이의 어린이집 기록이 열린다', async ({ page }) => {
+    const s = await seed();
+    await makeRequest(s);
+    await openHome(page, s);
+    await switchChild(page, '나래');
+    const message = { title: 'PillyMate 투약확인서', body: '📋 가온 투약확인서가 도착했어요', summary: '📋 가온 투약확인서가 도착했어요', tag: 'request-1', child_id: s.children.가온, view: 'daycare' };
+    await tapPush(page, s.children.가온, message);
+    expect((await shown(await worker(page))).find((n) => n.tag === 'request-1').body).toBe('📋 투약확인서가 도착했어요'); // 기본은 이름 숨김
+    await showing(page, '가온');
+    await expect(page).toHaveURL(/\/history\?tab=daycare$/);
+    await expect(main(page)).toContainText('가상어린이집');
   });
 
   test('다른 아이의 가이드를 보다가 눌러도 가이드 목록이 아니라 그 아이의 홈이 열린다', async ({ page }) => {

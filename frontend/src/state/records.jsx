@@ -291,7 +291,7 @@ const prescriptionIdOf = (visitId) => Number(String(visitId).match(/^rx(\d+)$/)?
  * 처방 확인 화면도 넣어요. 로그인 직후 바로 올리거나 새로고침해도 이미 확정한 처방과 겹치는지 비교할 수 있게요.
  */
 // 가이드 화면도 아이의 약 정보를 보여 줘서 넣어요.
-const RECORD_PATHS = ['/home', '/my', '/my/alarms', '/history', '/chat', '/prescriptions/confirm', '/medication-request', '/share', '/guide'];
+const RECORD_PATHS = ['/home', '/my', '/my/alarms', '/history', '/chat', '/prescriptions/confirm', '/medication-request', '/medication-request/result', '/share', '/guide'];
 
 /** 다른 보호자가 바꾼 것이 있는지 묻는 간격. 화면이 보일 때만 물어요. */
 const SYNC_POLL_MS = 5_000;
@@ -854,13 +854,14 @@ export function RecordsProvider({ children }) {
       reloadServer: server.reload,
       retryFailedServerLoad: server.retryFailedLoad,
       /**
-       * 따로 받는 칸(필요시 약, 집 약, 함께 먹는 약 확인)이 다시 받을 때를 아는 값.
+       * 따로 받는 칸(필요시 약, 집 약, 함께 먹는 약 확인)이 다시 받을 때를 아는 값. 투약의뢰서도 이 값으로 다시 받아요.
        * records는 지금 보이는 기록을 받은 때의 토큰이라, 바뀌었을 때는 가이드도 새 값이에요.
        */
       syncVersionOf: (childId) => ({
         records: server.stamps[childId] ?? '',
         asNeeded: server.versions[childId]?.as_needed ?? '',
         homeMeds: server.versions[childId]?.home_meds ?? '',
+        requests: server.versions[childId]?.requests ?? '',
       }),
       guidesOf: (childId) => (childId ? allGuides.filter((g) => g.childId === childId) : allGuides),
       /** 처방(건강기록 id)별 복약 알림을 켰는지. 처음엔 모두 켜져 있어요. 서버 처방은 저장된 값이에요. */

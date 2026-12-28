@@ -20,8 +20,9 @@ async function readPreview() {
   return (await setting?.text()) ?? "false";
 }
 
-// 푸시를 받으면 알림 띄우기. 서버는 {"title", "body", "tag"?, "child_id"?, "summary"?} JSON으로 보낸다.
-// child_id: 누르면 열 아이. summary: 약 이름을 뺀 글. 예전 서버의 푸시에는 둘 다 없다.
+// 푸시를 받으면 알림 띄우기. 서버는 {"title", "body", "tag"?, "child_id"?, "summary"?, "view"?} JSON으로 보낸다.
+// child_id: 누르면 열 아이. summary: 약 이름을 뺀 글. view: 홈 대신 열 화면("daycare": 기록의 어린이집 탭).
+// 예전 서버의 푸시에는 셋 다 없다.
 self.addEventListener("push", (event) => {
   console.log("[sw] push 받음");
   let title = "PillyMate";
@@ -29,6 +30,7 @@ self.addEventListener("push", (event) => {
   let tag = null;
   let childId = null;
   let summary = null;
+  let view = null;
 
   if (event.data) {
     const text = event.data.text();
@@ -39,6 +41,7 @@ self.addEventListener("push", (event) => {
       tag = data.tag ?? null;
       if (/^[1-9]\d*$/.test(String(data.child_id ?? ""))) childId = String(data.child_id);
       if (typeof data.summary === "string") summary = data.summary;
+      if (data.view === "daycare") view = data.view;
     } catch {
       body = text;
     }
@@ -52,7 +55,7 @@ self.addEventListener("push", (event) => {
     options.tag = tag;
     options.renotify = true;
   }
-  if (childId) options.data = { childId };
+  if (childId) options.data = view ? { childId, view } : { childId };
 
   event.waitUntil(
     (async () => {
@@ -68,9 +71,10 @@ self.addEventListener("push", (event) => {
         options.body = summary;
       } else if (preview !== "true") {
         title = "PillyMate";
-        options.body = typeof tag === "string" && tag.startsWith("dose-")
-          ? "💊 약 챙길 시간이에요"
-          : "새로운 알림이 있어요. 앱에서 확인해 주세요.";
+        const kind = typeof tag === "string" ? tag.split("-")[0] : "";
+        options.body = kind === "dose" ? "💊 약 챙길 시간이에요"
+          : kind === "request" ? "📋 투약확인서가 도착했어요"
+            : "새로운 알림이 있어요. 앱에서 확인해 주세요.";
       }
       return self.registration.showNotification(title, options);
     })()
@@ -102,15 +106,16 @@ async function savePushTarget(target, isLate = () => false) {
   if (saved?.at === target.at) await cache.delete("/push-target");
 }
 
-/** 이미 열린 창이 있으면 그 창을 앞으로, 없으면 새로 연다. 아이 번호가 있으면 앱이 그 아이의 홈을 연다. */
+/** 이미 열린 창이 있으면 그 창을 앞으로, 없으면 새로 연다. 아이 번호가 있으면 앱이 그 아이의 홈(view가 있으면 그 화면)을 연다. */
 async function openFromNotification(notification) {
   notification.close();
   const childId = notification.data?.childId ?? null;
+  const { view } = notification.data ?? {}; // 없으면 undefined라 아래에서 빠진다
   const at = Date.now();
   const target = pickWindow(await self.clients.matchAll({ type: "window", includeUncontrolled: true }));
   if (target) {
     // 창을 앞으로 가져오지 못해도 아이는 바뀌게 먼저 알린다
-    if (childId) target.postMessage({ type: "pillymate:push-target", childId, at });
+    if (childId) target.postMessage({ type: "pillymate:push-target", childId, at, view });
     try {
       return await target.focus();
     } catch {
@@ -119,7 +124,7 @@ async function openFromNotification(notification) {
   }
   if (childId) {
     let late = false;
-    await withinLimit(savePushTarget({ childId, at }, () => late)).catch(() => {}); // 저장이 막혀도 앱은 연다
+    await withinLimit(savePushTarget({ childId, at, view }, () => late)).catch(() => {}); // 저장이 막혀도 앱은 연다
     late = true;
   }
   return self.clients.openWindow("/").catch(() => null);

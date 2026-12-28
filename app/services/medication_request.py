@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import logging
 import secrets
 from typing import Any
 
@@ -45,12 +46,15 @@ from app.models.medication_requests import DoseResult, MedicationRequest, Medica
 from app.models.medication_requests import MedicationRequestItem as SentItem
 from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription
+from app.services import push
 from app.services.guide.generator import SKIN_FORMS, age_text, prepare_child, schedule_of
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.service import DOSAGE_FORM_KO, FORM_FROM_NAME, ROUTE_KO, storage_printed_in_usage
 from app.services.medication_alarms import ALARM_STATUSES, _as_time, course_start, scheduled_slots
 from app.services.prescriptions import MSG_NOT_CONFIRMED, guide_inputs
 from app.services.push_scheduler import is_topical
+
+logger = logging.getLogger(__name__)
 
 # 어린이집(0~5세반)·유치원에 다니는 나이: 만 7세 미만이면 의뢰서 만들기를 권한다 (영아도 0세반이 있다)
 DAYCARE_AGE_LIMIT_MONTHS = 84
@@ -191,6 +195,7 @@ LINK_NOT_FOUND_MESSAGE = "링크를 찾을 수 없어요. 보호자에게 링크
 LINK_EXPIRED_MESSAGE = "링크 사용 기간이 지났어요. 보호자에게 링크를 다시 받아 주세요."
 ALREADY_CONFIRMED_MESSAGE = "이미 투약확인서를 보냈어요."
 RENEW_CONFIRMED_MESSAGE = "선생님이 이미 투약확인서를 보내서 새 링크를 만들 수 없어요."
+RESULT_PUSH_TITLE = "PillyMate 투약확인서"
 DELETE_CONFIRMED_MESSAGE = "선생님이 이미 투약확인서를 보내서 지울 수 없어요. 공유는 멈출 수 있어요."
 RENEW_CLOSED_MESSAGE = "투약일 다음 날이 지나 새 링크를 만들 수 없어요."
 NOT_YET_MESSAGE = "투약일({month}월 {day}일)부터 결과를 보낼 수 있어요. 지금은 의뢰서만 볼 수 있어요."
@@ -545,6 +550,30 @@ def _result_values(item: SentItem, r: ItemResultIn, request_date: dt.date, kst_n
         "given_amount": amount if given else None,
         "result_reason": reason if r.result != "GIVEN" else None,
     }
+
+
+async def notify_result(request_id: int) -> None:
+    """투약확인서가 도착했다고 주보호자에게 푸시로 알린다. 실패해도 저장된 결과는 그대로다(응답을 보낸 뒤에 부른다).
+
+    약 이름과 먹였는지는 넣지 않는다. 기기 설정에 따라 아이 이름도 sw.js가 숨긴다.
+    """
+    request = await MedicationRequest.get_or_none(id=request_id).prefetch_related("child__guardian")
+    if request is None:
+        return  # 보내는 사이 아이가 삭제됨
+    text = f"📋 {request.child.name} 투약확인서가 도착했어요"
+    try:
+        await push.send_to_guardian(
+            request.child.guardian,
+            RESULT_PUSH_TITLE,
+            text,
+            tag=f"request-{request.id}",
+            child_id=request.child.id,
+            summary=text,
+            view="daycare",
+            urgent=True,
+        )
+    except Exception:  # noqa: BLE001 — VAPID 설정 없음 등. 결과는 앱의 어린이집 기록에서 볼 수 있다
+        logger.exception("투약확인서 도착 알림을 보내지 못했어요 request_id=%s", request.id)
 
 
 async def submit_result(request: MedicationRequest, data: TeacherResultIn) -> SentRequestOut:

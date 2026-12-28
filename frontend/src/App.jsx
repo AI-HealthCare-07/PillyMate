@@ -69,6 +69,8 @@ export const ROUTES = {
   'guide-error': { path: '/guide/error', Screen: GuideErrorScreen },
   history: { path: '/history', Screen: HistoryScreen },
   guides: { path: '/guides', Screen: () => <Navigate to="/history?tab=guides" replace /> },
+  // 투약확인서 푸시가 여는 주소
+  daycare: { path: '/daycare', Screen: () => <Navigate to="/history?tab=daycare" replace /> },
   chat: { path: '/chat', Screen: ChatScreen },
   withdraw: { path: '/account/withdraw', Screen: WithdrawScreen },
   'medication-request': { path: '/medication-request', Screen: MedicationRequestScreen },
