@@ -1425,12 +1425,42 @@ function StatusCard({ req, status, tone, children }) {
 export function MedicationRequestResult({ id, embedded = false, onShareChange, onDeleted }) {
   const [req, setReq] = useState(null);
   const [error, setError] = useState('');
+  const shown = useRef(false);
+  const [again, setAgain] = useState(0);
+  const { ready, versionOf } = useRequestsSync();
+  const latestVersionOf = useRef(versionOf);
+  latestVersionOf.current = versionOf;
+  const seenVersion = useRef(null); // 보이는 내용을 받기 시작한 때의 version
   useEffect(() => {
     let alive = true;
+    let timer;
     if (!id) { setError('투약의뢰서를 찾을 수 없어요.'); return undefined; }
-    fetchMedicationRequest(id).then((r) => alive && setReq(fromServer(r))).catch((e) => alive && setError(e.message));
-    return () => { alive = false; };
-  }, [id]);
+    if (!ready) return undefined;
+    const versionAtStart = latestVersionOf.current; // 어느 아이의 의뢰서인지는 받아야 알아요.
+    fetchMedicationRequest(id)
+      .then((r) => {
+        if (!alive) return;
+        const next = fromServer(r);
+        shown.current = true;
+        seenVersion.current = versionAtStart(next.childId);
+        setReq(next);
+        setError('');
+      })
+      .catch((e) => {
+        if (!alive) return;
+        // 다시 받다가 실패하면 보던 내용을 그대로 두고 잠시 뒤 다시 받아요. 지워진 의뢰서(404)는 알려요.
+        if (shown.current && e.status !== 404) timer = setTimeout(() => setAgain((n) => n + 1), RETRY_MS);
+        else { setReq(null); setError(e.message); }
+      });
+    return () => { alive = false; clearTimeout(timer); };
+  }, [id, ready, again]);
+  // 화면을 열어 둔 동안 선생님이 결과를 보내면 version이 바뀌어 다시 받아요.
+  const version = versionOf(req?.childId);
+  useEffect(() => {
+    if (!version || seenVersion.current === null || seenVersion.current === version) return;
+    seenVersion.current = version;
+    setAgain((n) => n + 1);
+  }, [version, req]);
   const sum = resultSummary(req);
   const changeShare = (active) => {
     setReq((r) => ({ ...r, shareActive: active }));
@@ -1530,6 +1560,28 @@ function RequestRow({ r, selected, onSelect }) {
   );
 }
 
+const RETRY_MS = 5_000; // 바뀐 의뢰서를 받지 못했을 때 다시 받기까지
+
+const VERSION_WAIT_MS = 2_000; // 버전을 받지 못해도 의뢰서를 보여 주기까지 기다리는 시간
+
+/**
+ * versionOf(아이): 그 아이의 투약의뢰서가 바뀌면 달라지는 값. 5초마다 확인해요(records.jsx).
+ * ready: 의뢰서를 받기 시작해도 되는지. 버전을 먼저 알아야, 받는 사이에 온 결과를 놓치지 않고 같은 것을 두 번 받지도 않아요.
+ */
+function useRequestsSync() {
+  const { syncVersionOf, syncVersionsKnown } = useRecords();
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (syncVersionsKnown) return undefined;
+    const timer = setTimeout(() => setWaited(true), VERSION_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [syncVersionsKnown]);
+  return {
+    ready: syncVersionsKnown || waited,
+    versionOf: (childId) => (childId ? syncVersionOf(String(childId)).requests : ''),
+  };
+}
+
 const LIST_BATCH = 50; // 서버가 한 번에 주는 가장 많은 개수
 
 /**
@@ -1539,6 +1591,11 @@ const LIST_BATCH = 50; // 서버가 한 번에 주는 가장 많은 개수
 export function useRequestList(childId) {
   const [state, setState] = useState({ items: [], status: 'loading', error: '' });
   const alive = useRef(0);
+  const { ready, versionOf } = useRequestsSync();
+  const version = versionOf(childId);
+  const latestVersion = useRef(version);
+  latestVersion.current = version;
+  const seenVersion = useRef({ childId, version }); // 보이는 목록을 받기 시작한 때의 version
   const load = useCallback(async (from) => {
     const ticket = alive.current;
     setState((s) => ({ ...s, status: 'loading', error: '' }));
@@ -1558,9 +1615,41 @@ export function useRequestList(childId) {
   useEffect(() => {
     alive.current += 1;
     setState({ items: [], status: 'loading', error: '' });
-    if (childId) load(0);
+    if (childId && ready) {
+      seenVersion.current = { childId, version: latestVersion.current };
+      load(0);
+    }
     return () => { alive.current += 1; };
-  }, [childId, load]);
+  }, [childId, load, ready]);
+  // 선생님이 결과를 보내거나 다른 기기에서 의뢰서가 바뀌면, 보던 목록을 둔 채 새로 받아 한 번에 바꿔요.
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    const before = seenVersion.current;
+    if (!childId || !version || state.status === 'loading') return undefined;
+    seenVersion.current = { childId, version };
+    if (before.childId === childId && before.version === version) return undefined;
+    const ticket = alive.current;
+    let stopped = false;
+    let timer;
+    (async () => {
+      try {
+        const items = [];
+        for (let more = true; more;) {
+          const list = await fetchMedicationRequests(childId, { offset: items.length, limit: LIST_BATCH });
+          if (stopped || ticket !== alive.current) return;
+          items.push(...list);
+          more = list.length === LIST_BATCH;
+        }
+        setState({ items: items.filter((r, i) => items.findIndex((x) => x.request_id === r.request_id) === i), status: 'ready', error: '' });
+      } catch {
+        // 보던 목록을 그대로 두고 잠시 뒤 다시 받아요.
+        if (stopped) return;
+        seenVersion.current = before;
+        timer = setTimeout(() => setAgain((n) => n + 1), RETRY_MS);
+      }
+    })();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [childId, version, again, state.status]);
   // 링크를 바꿔도 받아 둔 목록은 그대로 두고, 해당 의뢰서의 상태만 바꿔요.
   const updateShare = (id, active) => {
     setState((s) => ({

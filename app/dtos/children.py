@@ -48,6 +48,7 @@ class ChildVersions(BaseModel):
     doses: str  # 복약 체크
     as_needed: str  # 필요시 약 기록
     home_meds: str  # 집에서 함께 먹이는 약
+    requests: str  # 투약의뢰서와 투약확인서
 
 
 class ChildResponse(BaseModel):

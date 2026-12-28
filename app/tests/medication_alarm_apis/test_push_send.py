@@ -40,7 +40,9 @@ class TestPushSend(TestCase):
     async def test_dose_push_is_urgent_and_carries_child_id(self) -> None:
         guardian = await self.guardian()
         with patch("app.services.push.webpush") as webpush:
-            await send_to_guardian(guardian, "제목", "내용", tag="dose-1-1852", child_id=7, summary="요약", urgent=True)
+            await send_to_guardian(
+                guardian, "제목", "내용", tag="dose-1-1852", child_id=7, summary="요약", view="daycare", urgent=True
+            )
         kwargs = self.sent_kwargs(webpush)
         assert kwargs["headers"] == {"Urgency": "high"}
         assert kwargs["timeout"] == 10
@@ -50,6 +52,7 @@ class TestPushSend(TestCase):
             "tag": "dose-1-1852",
             "child_id": 7,
             "summary": "요약",
+            "view": "daycare",
         }
 
     async def test_other_push_keeps_old_shape(self) -> None:

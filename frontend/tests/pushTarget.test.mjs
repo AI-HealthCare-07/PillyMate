@@ -41,6 +41,14 @@ test('누른 지 10분이 지난 번호는 어느 저장소에 있든 버린다'
   }
 });
 
+test('투약확인서 푸시는 열 화면도 넘기고, 모르는 화면 이름은 버린다', async () => {
+  saveInCache({ childId: '7', at: NOW, view: 'daycare' });
+  assert.deepEqual(await takePushTarget(NOW), { childId: '7', at: NOW, view: 'daycare' });
+  await clearPushTarget();
+  saveInTab({ childId: '7', at: NOW, view: '/account/withdraw' });
+  assert.deepEqual(heldPushTarget(NOW), { childId: '7', at: NOW });
+});
+
 test('새 창용 번호는 한 번만 꺼내고, 로그인을 기다리는 동안에도 10분이 지나면 버린다', async () => {
   saveInCache({ childId: '7', at: NOW });
   await takePushTarget(NOW);

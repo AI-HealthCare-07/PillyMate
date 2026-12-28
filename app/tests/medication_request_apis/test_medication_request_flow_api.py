@@ -1,7 +1,7 @@
 """투약의뢰서 보내기 → 공유 링크 → 교사 투약확인서 → 보호자 결과 확인."""
 
 from datetime import date, datetime, time, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -10,6 +10,7 @@ from tortoise.contrib.test import TestCase
 
 from app.core import config
 from app.dtos.medication_request import TeacherResultIn
+from app.models.children import Child
 from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medication_requests import MedicationRequest, MedicationRequestItem
 from app.models.medications import DosageForm, Medication, Route
@@ -21,6 +22,7 @@ from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child
 from app.tests.medication_dose_apis.test_medication_dose_api import TODAY, make_prescription, med_id
 
 SIGN = "data:image/png;base64," + "A" * 64
+PUSH = "app.services.push.send_to_guardian"
 KST_NOW = "app.services.medication_request._kst_now"
 
 
@@ -442,6 +444,72 @@ class TestMedicationRequestShared(TestCase):
         summary = (await send("GET", f"/children/{created['child_id']}/medication-requests", headers=headers)).json()[0]
         assert summary["status"] == "CONFIRMED"
         assert summary["results"] == {"given": 1, "partial": 1, "not_given": 1}
+
+    async def test_result_push_goes_to_owner_once_without_medicine(self) -> None:
+        headers, created, _ = await self._created()
+        helper = await login("mr-push-helper@example.com")
+        await link_caregiver(created["child_id"], headers, helper)
+        data = {
+            "token": created["share_token"],
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            "items": [result(i["item_id"], "GIVEN") for i in created["items"]],
+        }
+        with patch(PUSH, new_callable=AsyncMock) as push:
+            bad = await send("POST", RESULT, json={**data, "items": []})
+            assert bad.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+            push.assert_not_awaited()  # 저장하지 못한 결과는 알리지 않는다
+            assert (await send("POST", RESULT, json=data)).status_code == status.HTTP_200_OK
+            assert (await send("POST", RESULT, json=data)).status_code == status.HTTP_409_CONFLICT
+        push.assert_awaited_once()
+        guardian, _title, text = push.await_args.args
+        owner = await Child.get(id=created["child_id"]).prefetch_related("guardian")
+        assert guardian.id == owner.guardian.id
+        assert text == "📋 민준 투약확인서가 도착했어요"
+        assert push.await_args.kwargs == {
+            "tag": f"request-{created['request_id']}",
+            "child_id": created["child_id"],
+            "summary": text,
+            "view": "daycare",
+            "urgent": True,
+        }
+
+    async def test_result_is_saved_even_if_push_fails(self) -> None:
+        headers, created, _ = await self._created()
+        data = {
+            "token": created["share_token"],
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            "items": [result(i["item_id"], "GIVEN") for i in created["items"]],
+        }
+        with patch(PUSH, AsyncMock(side_effect=RuntimeError("VAPID 없음"))):
+            assert (await send("POST", RESULT, json=data)).status_code == status.HTTP_200_OK
+        saved = await send("GET", f"/medication-requests/{created['request_id']}", headers=headers)
+        assert saved.json()["status"] == "CONFIRMED"
+
+    async def test_versions_change_when_request_changes(self) -> None:
+        headers, created, _ = await self._created()
+        request_path = f"/medication-requests/{created['request_id']}"
+
+        async def token() -> str:
+            return (await send("GET", "/children/versions", headers=headers)).json()[str(created["child_id"])][
+                "requests"
+            ]
+
+        first = await token()
+        assert await token() == first  # 읽기만 하면 그대로
+        assert (await send("DELETE", f"{request_path}/share", headers=headers)).status_code < 300
+        assert await token() == first  # 공유 중단은 보던 화면을 새로 받게 하지 않는다
+        renewed = (await send("POST", f"{request_path}/share", headers=headers)).json()
+        data = {
+            "token": renewed["share_token"],
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            "items": [result(i["item_id"], "GIVEN") for i in created["items"]],
+        }
+        with patch(PUSH, new_callable=AsyncMock):
+            assert (await send("POST", RESULT, json=data)).status_code == status.HTTP_200_OK
+        assert await token() != first
 
     async def test_renewed_link_replaces_old_and_expired_link_is_gone(self) -> None:
         headers, created, _ = await self._created()

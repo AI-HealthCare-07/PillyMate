@@ -14,16 +14,17 @@ import { useDialog } from './useDialog.js';
 const LOGIN = '/login';
 const HOME = '/home';
 const CONFIRM = '/prescriptions/confirm';
+const HISTORY = '/history';
 const CHECK_LIMIT_MS = 10_000;
 const ignore = () => {};
 
 /**
- * 복약 푸시를 누르면 그 약을 먹일 아이의 홈을 열어요. 앱에 한 번만 둬요.
+ * 복약 푸시를 누르면 그 약을 먹일 아이의 홈을, 투약확인서 푸시를 누르면 그 아이의 어린이집 기록을 열어요. 앱에 한 번만 둬요.
  * 푸시의 번호만 믿지 않고, 아이 목록을 새로 받아 내 아이인지 확인한 뒤 옮겨요. 확실하지 않으면 다른 아이를 보이지 않고 알려요.
  * 확인하는 동안에는 화면을 덮어요. 보던 아이의 약에 '먹였어요'를 누르는 일을 막아요.
  */
 export function PushChildOpener({ go }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { childList, childId, loadLatestChildren, selectChild } = useSelectedChild();
   const { dropOverlaps } = useRecords();
   const signedIn = hasValidToken();
@@ -31,7 +32,7 @@ export function PushChildOpener({ go }) {
   const [checking, setChecking] = useState(() => signedIn && Boolean(heldPushTarget()));
   const [notice, setNotice] = useState(null); // { kind: 'ask' | 'missing' | 'failed' | 'login', target, name, labels }
   const now = useRef(null);
-  now.current = { pathname, childId, childList };
+  now.current = { pathname, search, childId, childList };
   const order = useRef(0); // 누를 때마다 커져요. 앞 순번의 늦은 응답은 버려요.
   const handling = useRef(null); // 지금 다루는 번호의 at
 
@@ -43,13 +44,14 @@ export function PushChildOpener({ go }) {
     setNotice(null);
   }, []);
 
-  const move = useCallback((id) => {
+  const move = useCallback(({ childId: id, view }) => {
     // 아이와 화면을 한 번에 바꿔요. 기록과 가이드 화면은 아이가 바뀌면 주소를 고쳐서, 아이만 먼저 바뀌면 홈으로 가지 못해요.
     startTransition(() => {
       dropOverlaps(); // 보던 아이의 복약 체크를 묻는 창이 옮긴 아이의 홈 위에 뜨지 않게 해요.
       selectChild(id);
       // 확인 화면은 약을 고치는 동안 방문 기록을 하나 더 넣어 둬서, 그 자리를 홈으로 바꿔요. 이미 홈이면 기록을 늘리지 않아요.
-      go('home', undefined, { replace: [CONFIRM, HOME].includes(now.current.pathname) });
+      const daycare = view === 'daycare';
+      go(daycare ? 'daycare' : 'home', undefined, { replace: [CONFIRM, daycare ? HISTORY : HOME].includes(now.current.pathname) });
       finish();
     });
   }, [dropOverlaps, selectChild, go, finish]);
@@ -89,10 +91,12 @@ export function PushChildOpener({ go }) {
       signedIn: hasValidToken(),
       refresh: list ? 'fresh' : 'failed',
       inList: Boolean(child),
-      samePlace: now.current.pathname === HOME && now.current.childId === target.childId,
+      samePlace: now.current.childId === target.childId && (target.view === 'daycare'
+        ? now.current.pathname === HISTORY && new URLSearchParams(now.current.search).get('tab') === 'daycare'
+        : now.current.pathname === HOME),
       labels,
     });
-    if (next === 'move') moveRef.current(target.childId);
+    if (next === 'move') moveRef.current(target);
     else if (next === 'stay') finish();
     else if (next === 'wait') askLogin(); // 확인하는 사이 로그인이 풀렸어요. 새로 불러올 때까지 덮어 둬요.
     else {
@@ -128,7 +132,7 @@ export function PushChildOpener({ go }) {
 
   const confirmMove = () => {
     // 물어보는 사이 공유가 해제됐으면 옮기지 않아요.
-    if (childList.some((c) => c.id === notice.target.childId)) move(notice.target.childId);
+    if (childList.some((c) => c.id === notice.target.childId)) move(notice.target);
     else setNotice({ ...notice, kind: 'missing', others: childList.length > 0 });
   };
 
@@ -148,7 +152,7 @@ export function PushChildOpener({ go }) {
       <AlertDialog
         open={kind === 'ask'}
         onClose={finish}
-        title={<span className="break-words">{name}의 홈으로 옮길까요?</span>}
+        title={<span className="break-words">{name}의 {notice?.target?.view === 'daycare' ? '어린이집 기록' : '홈'}으로 옮길까요?</span>}
         description="옮기면 아래 내용이 사라져요."
       >
         <ul className="flex list-inside list-disc flex-col gap-1 rounded-xl bg-paper px-4 py-3 text-14">
