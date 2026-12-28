@@ -22,7 +22,6 @@
   5번 틀리면 그 번호는 무효다. 다시 받기는 1분에 한 번. 번호는 salt를 붙인 SHA-256만 저장한다.
 - 로그인한 주보호자가 앱에서 번호를 넣으면(confirm_guardian_code) GUARDIAN 항목 줄에 confirmed_at을 남긴다.
 - 데모 계정(DEMO_GUARDIAN_EMAIL)은 메일함이 없고 가상의 아이만 써서, 등록할 때 확인한 것으로 남기고 메일을 보내지 않는다.
-  만 14세 이상 아이의 본인 동의도 같은 이유로 등록할 때 채운다(record_demo_child_consents).
 - 확인 전에는 새 처방 올리기만 막는다. 동의 기록 전에 등록한 아이(PRE_CONSENT_VERSION)는 '확인 필요'로 보여 주기만 하고 막지 않는다.
 
 현재 한계: 아이 동의 링크를 보호자 기기에서 열어도 되게 해서, 실제로 아이가 눌렀는지는 확인하지 않는다
@@ -87,7 +86,6 @@ logger = logging.getLogger(__name__)
 CHILD_SELF_CONSENT_AGE = 14  # 개인정보 보호법 제22조의2: 만 14세 미만만 법정대리인 동의
 GRACE_DAYS = 30  # 등록 뒤 만 14세가 된 아이: 생일부터 이 기간은 본인 동의 없이도 처방을 올릴 수 있다
 LEGACY_VERSION = "legacy"  # 버전을 보내지 않은 예전 화면
-DEMO_VERSION = "demo"  # 데모 계정의 가상 아이에게 자동으로 채운 본인 동의 (실제로 받은 동의가 아님)
 PRE_CONSENT_VERSION = "draft-2026-11"  # 마이그레이션 13이 기존 아이에게 채운 동의 버전 (동의 기록 전에 등록)
 
 HEALTH_CONSENT_REQUIRED_MESSAGE = "건강정보 처리 동의가 없어 처방을 올릴 수 없어요. 아이 정보에서 다시 동의해 주세요."
@@ -388,27 +386,6 @@ async def preview_consent_link(token: str) -> ChildConsentPreviewResponse:
     )
 
 
-async def _record_child_consents(child_id: int, version: str, agreed_at: datetime) -> None:
-    await ChildConsent.bulk_create(
-        [
-            ChildConsent(
-                child_id=child_id,
-                item=item,
-                subject=ConsentSubject.CHILD,
-                version=version,
-                agreed_at=agreed_at,
-            )
-            for item in (ConsentItem.PERSONAL, ConsentItem.HEALTH)
-        ]
-    )
-
-
-async def record_demo_child_consents(child: Child) -> None:
-    """데모 계정이 만 14세 이상 가상 아이를 등록할 때, 동의 링크 없이 본인 동의를 채운다. 만 14세 미만은 필요 없다."""
-    if international_age(child.birth_date, today_kst()) >= CHILD_SELF_CONSENT_AGE:
-        await _record_child_consents(child.id, DEMO_VERSION, child.consent_agreed_at)
-
-
 async def accept_consent_link(token: str, version: str, personal: bool, health: bool) -> None:
     """아이 본인이 개인정보·건강정보 동의를 따로 체크해 보낸다. 링크는 한 번만 쓸 수 있다."""
     if not (personal and health):
@@ -416,7 +393,18 @@ async def accept_consent_link(token: str, version: str, personal: bool, health: 
     async with in_transaction():
         link = _check_link(await ChildConsentLink.filter(token_hash=hash_token(token)).select_for_update().first())
         agreed_at = now()
-        await _record_child_consents(link.child_id, version, agreed_at)  # type: ignore[attr-defined]
+        await ChildConsent.bulk_create(
+            [
+                ChildConsent(
+                    child_id=link.child_id,  # type: ignore[attr-defined]
+                    item=item,
+                    subject=ConsentSubject.CHILD,
+                    version=version,
+                    agreed_at=agreed_at,
+                )
+                for item in (ConsentItem.PERSONAL, ConsentItem.HEALTH)
+            ]
+        )
         link.used_at = agreed_at
         await link.save(update_fields=["used_at"])
 
