@@ -228,19 +228,14 @@ function medFacts(m, schedule, asNeededText, visitMeds) {
 // 바르는 약 제형 (가이드 dosage_form). 이 약은 1회 양 대신 '바르는 양'이라고 불러요.
 const SKIN_FORMS = new Set(['크림', '연고', '로션']);
 
-/** 약별 복용법 — 약이 여러 개면 카드를 넘겨 봐요. 기록의 데스크톱 본문에서는 두 장씩 나란히 펼쳐요. */
-export function HowTo({ items, schedule = [], asNeeded, visitMeds, columns = false }) {
-  const card = (m, i = 0) => <HowToCard key={`${i}-${m.name}`} m={m} facts={medFacts(m, schedule, asNeeded, visitMeds)} />;
-  if (items.length <= 1 || columns) {
+/** 약별 복용법 — 약이 여러 개면 카드를 넘겨 봐요. */
+export function HowTo({ items, schedule = [], asNeeded, visitMeds }) {
+  const card = (m) => <HowToCard m={m} facts={medFacts(m, schedule, asNeeded, visitMeds)} />;
+  if (items.length <= 1) {
     return (
       <section className="flex flex-col gap-3">
         <H2>약별 복용법</H2>
         {items.length === 1 && card(items[0])}
-        {items.length > 1 && (
-          <div className="grid grid-cols-2 gap-3">
-            {items.map(card)}
-          </div>
-        )}
       </section>
     );
   }

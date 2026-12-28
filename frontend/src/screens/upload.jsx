@@ -227,6 +227,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
     </div>
   );
   // 모바일에서는 사진을 고르기 직전에, 데스크톱에서는 오른쪽 칸 맨 위에서 확인해요.
+  const consentCard = consentBlocked && <ConsentRequiredCard child={childInfo} go={go} />;
   const beforePhoto = (
     <Panel tone="raised" className="flex flex-col gap-3.5 p-4 shadow-lift">
       <h2 className="flex items-center gap-2.5 text-17 font-bold">
@@ -295,7 +296,7 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
       <Body className="!pt-14 max-lg:gap-3 lg:!-mt-[76px] lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-x-8 lg:!pt-0 xl:grid-cols-[400px_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-3">
           {desktop && <div data-tone="brand">{target}</div>}
-          {consentBlocked && <ConsentRequiredCard child={childInfo} go={go} />}
+          {!desktop && consentCard}
           {!desktop && beforePhoto}
           <div className="flex flex-col gap-2.5">
             <div className="relative" {...dropProps}>
@@ -359,7 +360,9 @@ function UploadForm({ go, back, onTab, onSwitchChild }) {
             {error && <p role="alert" className="text-14 font-medium text-danger">{error}</p>}
           </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-4">
+        {/* 데스크톱 본문은 머리와 76px 겹쳐요. 오른쪽 칸은 62px(아이 칸 52px + 간격 10px) 내려서 왼쪽의 문서 종류 탭과 윗선을 맞춰요. */}
+        <div className="flex min-w-0 flex-col gap-4 lg:mt-[62px]">
+          {desktop && consentCard}
           {desktop && beforePhoto}
           <div className="hidden lg:flex">{readButton}</div>
         </div>

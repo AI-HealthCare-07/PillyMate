@@ -218,7 +218,7 @@ export function GuideContent({ guide, child, go, embedded = false, justCreated =
           <div className="border-t border-line pt-4"><AsNeededMeds meds={asNeededMeds} /></div>
         </section>
       ) : null}
-      {guide.howTo.length > 0 && <HowTo columns={embedded} items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
+      {guide.howTo.length > 0 && <HowTo items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
       {showHomeMeds && prescriptionId ? (
         <GuideHomeMeds
           childId={guide.childId}

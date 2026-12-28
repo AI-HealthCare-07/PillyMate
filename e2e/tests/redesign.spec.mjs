@@ -465,6 +465,30 @@ test('본인 동의: 설명을 펼치지 않아도 두 항목에 체크하면 �
 });
 
 for (const width of [390, 1440]) {
+  test(`처방 올리기: 동의가 남았으면 찍기 전 확인 바로 위에서 알린다: ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const s = await seed();
+    await page.route('**/api/v1/children', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      const json = await response.json();
+      for (const child of json) child.consent = { ...child.consent, guardian_confirmed: false, can_register_prescription: false };
+      return route.fulfill({ response, json });
+    });
+    await openHome(page, s);
+    await page.goto('/upload');
+    const consentCard = page.getByRole('alert').filter({ hasText: '동의를 마쳐야 처방을 올릴 수 있어요' });
+    await expect(consentCard).toHaveCount(1);
+    const top = await consentCard.boundingBox();
+    const check = await page.getByRole('heading', { name: '찍기 전에 두 가지를 해 주세요' }).boundingBox();
+    expect(check.y).toBeGreaterThanOrEqual(top.y + top.height);
+    expect(check.y - top.y - top.height).toBeLessThan(48); // 사이에 다른 카드가 없어요.
+    expect(check.x).toBeLessThan(top.x + top.width); // 같은 칸에 있어요.
+    expect(check.x).toBeGreaterThanOrEqual(top.x);
+    await page.getByRole('button', { name: '동의하러 가기' }).click({ timeout: 5000 });
+    await expect(page).not.toHaveURL(/\/upload$/);
+  });
+
   test(`처방 올리기: 머리에 있는 문서 종류와 아이 바꾸기가 눌린다: ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const s = await seed();
