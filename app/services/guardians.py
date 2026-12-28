@@ -1,5 +1,10 @@
-"""회원 탈퇴 (DELETE /me).
+"""내 정보 수정 (PATCH /me)과 회원 탈퇴 (DELETE /me).
 
+내 정보 수정
+- 이름과 휴대전화만 바꾼다. 이메일은 로그인 아이디이고 생년월일은 만 19세 확인에 쓴 값이라 받지 않는다.
+- 시연용 데모 계정은 여러 사람이 함께 쓰므로 바꿀 수 없다(403).
+
+회원 탈퇴
 - 현재 비밀번호를 다시 확인한다. 틀리면 아무것도 지우지 않는다(400 — 401이면 화면이 로그아웃시켜 버린다).
 - 보호자 행을 지우면 DB의 ON DELETE CASCADE로 자녀·처방·약·가이드·복약 알림·복약 기록·푸시 구독이 함께 지워진다.
   보호자 행 DELETE 한 문장이라 중간에 일부만 지워지지 않고, 트랜잭션 안에서 실패하면 모두 그대로 남는다.
@@ -18,6 +23,7 @@ from tortoise.transactions import in_transaction
 
 from app.core import config
 from app.core.utils.security import verify_password
+from app.dtos.guardians import MeUpdateRequest
 from app.models.guardians import Guardian
 from app.models.prescriptions import Prescription
 from app.models.signup_email_codes import SignupEmailCode
@@ -27,6 +33,17 @@ from app.services.kakao_auth import KakaoAuthService
 
 WRONG_PASSWORD_MESSAGE = "비밀번호가 맞지 않아요."
 DEMO_ACCOUNT_MESSAGE = "데모 계정은 탈퇴할 수 없어요."
+DEMO_ACCOUNT_EDIT_MESSAGE = "데모 계정은 정보를 바꿀 수 없어요."
+
+
+async def update_guardian(guardian: Guardian, data: MeUpdateRequest) -> Guardian:
+    """보낸 항목만 저장한다. 다른 칸은 건드리지 않는다."""
+    if guardian.email == config.DEMO_GUARDIAN_EMAIL.lower():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DEMO_ACCOUNT_EDIT_MESSAGE)
+    changes = data.model_dump(exclude_unset=True)
+    guardian.update_from_dict(changes)
+    await guardian.save(update_fields=[*changes, "updated_at"])
+    return guardian
 
 
 async def withdraw_guardian(guardian: Guardian, password: str) -> None:

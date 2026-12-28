@@ -26,6 +26,9 @@ def _phone(value: str) -> str:
     return normalized
 
 
+PhoneNumber = Annotated[str, AfterValidator(_phone)]  # 숫자만 남긴 휴대전화 번호. 가입과 내 정보 수정이 함께 쓴다
+
+
 def _kst(value: datetime) -> str:
     if value.tzinfo is None:
         value = value.replace(tzinfo=config.TIMEZONE)
@@ -99,7 +102,7 @@ class SignUpRequest(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=50)]
     birth_date: date
     gender: Literal["MALE", "FEMALE"] | None = None  # 선택 항목 (서비스에 쓰지 않음)
-    phone_number: Annotated[str, AfterValidator(_phone)]
+    phone_number: PhoneNumber
     email_verification_token: Annotated[str, Field(min_length=1, max_length=100)]  # 인증번호 확인에서 받은 토큰
     agreements: SignupAgreements
 
