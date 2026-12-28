@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 598건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 599건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -87,6 +87,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [처방전에 약봉투를 더할 때 '시럽228'과 '228.5mg'을 다른 약으로, '8시간 650mg'과 '325mg'을 같은 약으로 봄](troubleshooting/ocr/2026-12-25_%EC%95%BD%EB%B4%89%ED%88%AC%EB%A5%BC_%EB%8D%94%ED%95%A0_%EB%95%8C_%EB%8B%A4%EB%A5%B8_%ED%95%A8%EB%9F%89%EC%9D%84_%EA%B0%99%EC%9D%80_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%B4%84_PR295_kangkiwi.md)
 - [돌아간 약봉투 사진에서 약 표를 찾지 못함](troubleshooting/ocr/2026-12-28_%EB%8F%8C%EC%95%84%EA%B0%84_%EC%95%BD%EB%B4%89%ED%88%AC_%EC%82%AC%EC%A7%84%EC%97%90%EC%84%9C_%EC%95%BD_%ED%91%9C%EB%A5%BC_%EC%B0%BE%EC%A7%80_%EB%AA%BB%ED%95%A8_PR332_thgPwls98.md)
 - [약봉투 칸에 맞춰 잘린 약 이름으로 공식 정보를 찾지 못함 ('트라몰8시간서방정6')](troubleshooting/ocr/2026-12-28_%EC%95%BD%EB%B4%89%ED%88%AC_%EC%B9%B8%EC%97%90_%EB%A7%9E%EC%B6%B0_%EC%9E%98%EB%A6%B0_%EC%95%BD_%EC%9D%B4%EB%A6%84%EC%9C%BC%EB%A1%9C_%EA%B3%B5%EC%8B%9D_%EC%A0%95%EB%B3%B4%EB%A5%BC_%EC%B0%BE%EC%A7%80_%EB%AA%BB%ED%95%A8_PR332_thgPwls98.md)
+- [화소가 많은 약봉투 사진에서 주의사항이 보관 칸에 섞이고 하루 최대 횟수가 빔](troubleshooting/ocr/2026-12-28_%ED%99%94%EC%86%8C%EA%B0%80_%EB%A7%8E%EC%9D%80_%EC%95%BD%EB%B4%89%ED%88%AC_%EC%82%AC%EC%A7%84%EC%97%90%EC%84%9C_%EC%A3%BC%EC%9D%98%EC%82%AC%ED%95%AD%EC%9D%B4_%EB%B3%B4%EA%B4%80_%EC%B9%B8%EC%97%90_%EC%84%9E%EC%9E%84_PR335_thgPwls98.md)
 
 ## 3. 복약 가이드 — 약 정보 연결
 
