@@ -14,6 +14,11 @@ from app.core import config
 from app.dtos.auth import (
     LoginRequest,
     LoginResponse,
+    PasswordResetCodeRequest,
+    PasswordResetCodeSentResponse,
+    PasswordResetCodeVerifiedResponse,
+    PasswordResetCodeVerifyRequest,
+    PasswordResetRequest,
     SignupCodeRequest,
     SignupCodeSentResponse,
     SignupCodeVerifiedResponse,
@@ -24,6 +29,7 @@ from app.dtos.auth import (
 from app.models.social_accounts import SocialAccount
 from app.services.auth import AuthService
 from app.services.kakao_auth import KakaoAuthService
+from app.services.password_reset import reset_password, send_reset_code, verify_reset_code
 from app.services.signup_verification import send_signup_code, verify_signup_code
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
@@ -65,6 +71,30 @@ async def login(request: LoginRequest, auth_service: AuthServiceDep) -> LoginRes
     """2. 로그인, 토큰 발급"""
     guardian = await auth_service.authenticate(request)
     return await auth_service.login(guardian)
+
+
+@auth_router.post(
+    "/password-reset/email-code", response_model=PasswordResetCodeSentResponse, status_code=status.HTTP_200_OK
+)
+async def send_password_reset_code(request: PasswordResetCodeRequest) -> PasswordResetCodeSentResponse:
+    """2-1. 비밀번호 다시 정하기: 이메일 인증번호 보내기 (가입하지 않은 이메일도 응답이 같다)"""
+    return await send_reset_code(request.email)
+
+
+@auth_router.post(
+    "/password-reset/email-code/verify",
+    response_model=PasswordResetCodeVerifiedResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def verify_password_reset_code(request: PasswordResetCodeVerifyRequest) -> PasswordResetCodeVerifiedResponse:
+    """2-2. 비밀번호 다시 정하기: 인증번호 확인, 1회용 토큰 발급"""
+    return await verify_reset_code(request.email, request.code)
+
+
+@auth_router.post("/password-reset", status_code=status.HTTP_204_NO_CONTENT)
+async def confirm_password_reset(request: PasswordResetRequest) -> None:
+    """2-3. 비밀번호 다시 정하기: 새 비밀번호 저장"""
+    await reset_password(request.email, request.reset_token, request.new_password)
 
 
 @auth_router.post("/demo-login", response_model=LoginResponse, status_code=status.HTTP_200_OK)

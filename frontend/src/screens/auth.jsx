@@ -5,6 +5,7 @@ import { clearToken, hasValidToken, saveToken } from '../api/authSession.js';
 import { INVITE_PAGE_PATH, hasPendingInvite } from '../api/childShares.js';
 import { clearPrescriptionDraft } from './fe2Draft.js';
 import { LoginIntro } from '../components/auth/LoginIntro.jsx';
+import { PasswordResetForm } from '../components/auth/PasswordResetForm.jsx';
 import { Button, IconButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DateField } from '../components/ui/DateField.jsx';
@@ -12,10 +13,9 @@ import { Logo } from '../components/ui/misc.jsx';
 import { parseBirth } from '../state/selectedChild.jsx';
 import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { BACKUP_RETENTION_NOTICE, LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
+import { EMAIL_PATTERN, PASSWORD_HELP, PASSWORD_PATTERN } from '../data/accountRules.js';
 import { requestSignupCode, verifySignupCode } from '../api/signupVerification.js';
 
-// 서버와 같이 영문·숫자·기호만 받아요(app/dtos/auth.py).
-const EMAIL_PATTERN = /^[!-?A-~]+@[!-?A-~]+\.[!-?A-~]+$/;
 // 서버가 인증 토큰을 거절할 때 주는 문구(app/services/signup_verification.py) — 이때만 인증 단계로 돌려보내요.
 const VERIFICATION_REQUIRED_MESSAGE = '이메일 인증을 다시 해 주세요.';
 
@@ -313,9 +313,6 @@ export function LoginScreen() {
         return '이메일 인증을 먼저 해 주세요.';
       }
 
-      const passwordPattern =
-        /^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[^a-zA-Z0-9]).{8,}$/;
-
       const phonePattern =
         /^(010-\d{4}-\d{4}|010\d{8}|\+8210\d{8})$/;
 
@@ -323,7 +320,7 @@ export function LoginScreen() {
         return '이메일은 40자 이하로 입력해 주세요.';
       }
 
-      if (!passwordPattern.test(password)) {
+      if (!PASSWORD_PATTERN.test(password)) {
         return '비밀번호에 대문자, 소문자, 숫자, 특수문자를 포함해 주세요.';
       }
 
@@ -587,6 +584,12 @@ export function LoginScreen() {
                 : '로그인'}
         </Button>
 
+        {!isSignup && (
+          <button type="button" disabled={loading} onClick={() => { setMessage(''); openView('reset'); }} className="min-h-11 self-center rounded-md px-2 text-14 font-semibold text-brand hover:underline">
+            비밀번호를 잊으셨나요?
+          </button>
+        )}
+
 
         {/* 회원가입에는 카카오 버튼을 두지 않아요. 카카오로 처음 온 사람은 로그인의 카카오 버튼에서 가입으로 이어져요. */}
         {!isSignup && !kakaoMode && (
@@ -818,6 +821,24 @@ export function LoginScreen() {
     return <LoginIntro onLogin={() => openView('login')} onSignup={changeMode} />;
   }
 
+  // 비밀번호 다시 정하기. 카카오 계정을 연결하던 중이면 끝난 뒤 그 연결 화면으로 돌아가요.
+  if (view === 'reset' && !isSignup) {
+    return (
+      <AuthFrame onBack={() => navigate('/login', { replace: true, state: { view: 'login' } })}>
+        <PasswordResetForm
+          initialEmail={email.trim()}
+          className={CARD}
+          onDone={(changedEmail) => {
+            setEmail(changedEmail);
+            setPassword('');
+            setMessage('비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.');
+            navigate('/login', { replace: true, state: { view: 'login' } });
+          }}
+        />
+      </AuthFrame>
+    );
+  }
+
   // 7. 화면 표시
   const demo = !isSignup && !kakaoMode && (import.meta.env.DEV || import.meta.env.VITE_DEMO_LOGIN === 'true');
   return (
@@ -921,7 +942,7 @@ export function LoginScreen() {
                   isSignup ? 'new-password' : 'current-password'
                 }
                 placeholder={isSignup ? '비밀번호' : '8자 이상 입력해 주세요.'}
-                helper={isSignup ? '8자 이상, 대문자, 소문자, 숫자, 특수문자를 포함해 주세요.' : undefined}
+                helper={isSignup ? PASSWORD_HELP : undefined}
                 value={password}
                 disabled={loading}
                 onChange={e => setPassword(e.target.value)}
