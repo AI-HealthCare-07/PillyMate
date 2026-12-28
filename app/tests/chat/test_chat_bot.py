@@ -468,8 +468,13 @@ def test_context_has_age_band_for_teen_wording():
 def test_past_prescriptions_only_when_given_and_trimmed():
     assert "past_prescriptions" not in chat_context(GUIDE, RX)
     past = [
-        {"prescription_date": f"2026-10-0{i}", "diagnosis": "감기", "medications": [{"name": "챔프시럽"}], "memo": "x"}
-        for i in range(1, 6)
+        {
+            "prescription_date": f"2026-10-{i:02d}",
+            "diagnosis": "감기",
+            "medications": [{"name": "챔프시럽"}],
+            "memo": "x",
+        }
+        for i in range(1, MAX_PAST_PRESCRIPTIONS + 3)
     ]
     got = chat_context(GUIDE, RX, past_prescriptions=past)["past_prescriptions"]
     assert len(got) == MAX_PAST_PRESCRIPTIONS
