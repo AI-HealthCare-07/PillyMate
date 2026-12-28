@@ -84,12 +84,22 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
   const [typed, setTyped] = useState(null);
   const [picked, setPicked] = useState(null);
   const [date, setDate] = useState(null);
+  const [endDate, setEndDate] = useState(null); // null이면 고치지 않은 것, ''이면 비운 것
   const [error, setError] = useState('');
   const name = typed ?? med?.name ?? '';
   const startedOn = date ?? med?.started_on ?? today;
   const dateError = !startedOn ? '날짜를 골라 주세요.' : startedOn > today ? '오늘이나 그 전 날짜를 골라 주세요.' : '';
-  const canSave = mode === 'pick' ? !!picked : !dateError;
-  const dirty = !!picked || name.trim() !== (med?.name ?? '').trim() || startedOn !== (med?.started_on ?? today);
+  const endedOn = endDate ?? med?.ended_on ?? '';
+  const endError = endedOn && startedOn && endedOn < startedOn ? '시작한 날과 같거나 그 뒤 날짜를 골라 주세요.' : '';
+  const endHelper = !endedOn
+    ? '비워 두면 계속 쓰는 약으로 남아요.'
+    : endedOn < today
+      ? '이미 지난 날이라 저장하면 홈에서 빠지고, 기록 달력에서만 볼 수 있어요.'
+      : endedOn === today ? '오늘까지 쓰는 약이에요.' : '이날이 지나면 홈에서 빠져요.';
+  const canSave = mode === 'pick' ? !!picked : !dateError && !endError;
+  const startChanged = startedOn !== (med?.started_on ?? today);
+  const endChanged = endedOn !== (med?.ended_on ?? '');
+  const dirty = !!picked || name.trim() !== (med?.name ?? '').trim() || startChanged || endChanged;
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -100,9 +110,14 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
       setError('약 이름을 적어 주세요.');
       return;
     }
+    if (mode === 'detail' && !startChanged && !endChanged) {
+      onClose();
+      return;
+    }
     setError('');
     try {
-      if (mode === 'detail') await onSave({ startedOn });
+      // 바꾼 날짜만 보내서, 다른 보호자가 그사이 고친 날짜를 되돌리지 않아요.
+      if (mode === 'detail') await onSave({ ...(startChanged ? { startedOn } : {}), ...(endChanged ? { endedOn: endedOn || null } : {}) });
       else if (mode === 'pick') await onSave({ name: picked.name, itemSeq: picked.item_seq });
       else await onSave({ name: picked?.name ?? name.trim(), itemSeq: picked?.item_seq ?? null, startedOn });
     } catch (e) {
@@ -130,7 +145,6 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
           </button>
         </DialogNotice>
       )}
-      {mode === 'detail' && med.ended_on === today && <p className="text-14 text-muted">오늘까지 쓰는 약이에요.</p>}
       {mode !== 'detail' && (
         <DrugSearch
           name={name}
@@ -149,6 +163,25 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
           error={dateError}
           disabled={saving}
           onChange={(e) => setDate(e.target.value)}
+        />
+      )}
+      {mode === 'detail' && (
+        <Field
+          label="마지막으로 쓰는 날"
+          labelNote="(선택)"
+          type="date"
+          value={endedOn}
+          min={startedOn}
+          max="9999-12-31"
+          error={endError}
+          helper={endHelper}
+          disabled={saving}
+          onChange={(e) => setEndDate(e.target.value)}
+          action={endedOn ? (
+            <button type="button" disabled={saving} onClick={() => setEndDate('')} aria-label="마지막으로 쓰는 날 비우기" className="min-h-11 px-2 text-14 font-medium text-muted underline">
+              비우기
+            </button>
+          ) : null}
         />
       )}
       {error && <p role="alert" className="text-14 text-danger">{error}</p>}
