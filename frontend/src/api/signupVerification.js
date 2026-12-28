@@ -10,7 +10,8 @@ export class SignupVerificationError extends Error {
   }
 }
 
-async function request(path, body, fallback) {
+/** 로그인 전 요청을 보내고, 실패하면 서버 문구(없으면 fallback)로 오류를 던져요. passwordReset.js도 써요. */
+export async function request(path, body, fallback) {
   let response;
   try {
     response = await fetch(`/api/v1${path}`, {

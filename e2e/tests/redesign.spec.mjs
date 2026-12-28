@@ -885,6 +885,36 @@ test('첫 화면: 앱 주소로 들어오거나 로그인이 풀리면 이메일
   await expect(page).toHaveURL(/\/home$/);
 });
 
+test('비밀번호 다시 정하기: 번호를 확인하면 새 비밀번호 칸이 나오고, 바꾸면 로그인 화면으로 돌아오고 이메일이 남아 있다', async ({ page }) => {
+  const sent = [];
+  const answers = [{ json: { resend_after_seconds: 60 } }, { json: { reset_token: 'token' } }, { status: 204 }];
+  await page.route(/\/api\/v1\/auth\/password-reset/, async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill(answers[sent.length - 1]);
+  });
+  await page.goto('/login');
+  await openLoginForm(page);
+  await page.getByLabel('이메일').fill('parent@example.com');
+  await page.getByRole('button', { name: '비밀번호를 잊으셨나요?' }).click();
+  await page.getByRole('button', { name: '인증번호 받기' }).click();
+  await expect(page.getByLabel('새 비밀번호', { exact: true })).toHaveCount(0);
+  await page.getByLabel('인증번호').fill('123456');
+  await page.getByRole('button', { name: '확인', exact: true }).click();
+  await page.getByLabel('새 비밀번호', { exact: true }).fill('Brandnew1!');
+  await page.getByLabel('새 비밀번호 확인').fill('Brandnew1?');
+  await page.getByRole('button', { name: '비밀번호 바꾸기' }).click();
+  await expect(page.getByRole('alert')).toContainText('서로 달라요');
+  await page.getByLabel('새 비밀번호 확인').fill('Brandnew1!');
+  await page.getByRole('button', { name: '비밀번호 바꾸기' }).click();
+  await expect(page.getByText('비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.')).toBeVisible();
+  await expect(page.getByLabel('이메일')).toHaveValue('parent@example.com');
+  expect(sent).toEqual([
+    { email: 'parent@example.com' },
+    { email: 'parent@example.com', code: '123456' },
+    { email: 'parent@example.com', reset_token: 'token', new_password: 'Brandnew1!' },
+  ]);
+});
+
 test('카카오 시작: 두 갈래로 이어지고, 그만두면 로그인 칸으로 돌아온다', async ({ page }) => {
   const open = Object.fromEntries(SCREENS.map(([name, , fn]) => [name, fn]));
   await open['카카오 시작'](page);
