@@ -59,6 +59,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [자동 검사가 한국 시간 자정에 걸치면 테스트 33개가 한꺼번에 실패함](troubleshooting/infrastructure/2026-12-26_%EC%9E%90%EC%A0%95%EC%97%90_%EA%B1%B8%EC%B9%9C_%EC%9E%90%EB%8F%99%EA%B2%80%EC%82%AC_%EC%8B%A4%ED%8C%A8_PR301_kangkiwi.md)
 - [자동 배포로 바꾼 뒤 설문이 열리지 않고 홈 설문 카드도 사라짐](troubleshooting/infrastructure/2026-12-27_%EC%9E%90%EB%8F%99_%EB%B0%B0%ED%8F%AC%EB%A1%9C_%EB%B0%94%EA%BE%BC_%EB%92%A4_%EC%84%A4%EB%AC%B8%EC%9D%B4_%EC%97%B4%EB%A6%AC%EC%A7%80_%EC%95%8A%EA%B3%A0_%ED%99%88_%EC%84%A4%EB%AC%B8_%EC%B9%B4%EB%93%9C%EB%8F%84_%EC%82%AC%EB%9D%BC%EC%A7%90_PR323_JR1121-oss.md)
 - [갱신된 인증서를 nginx가 읽지 않고, 컨테이너 로그에 크기 제한이 없음](troubleshooting/infrastructure/2026-12-28_%EA%B0%B1%EC%8B%A0%EB%90%9C_%EC%9D%B8%EC%A6%9D%EC%84%9C%EB%A5%BC_nginx%EA%B0%80_%EC%9D%BD%EC%A7%80_%EC%95%8A%EA%B3%A0_%EC%BB%A8%ED%85%8C%EC%9D%B4%EB%84%88_%EB%A1%9C%EA%B7%B8%EC%97%90_%ED%81%AC%EA%B8%B0_%EC%A0%9C%ED%95%9C%EC%9D%B4_%EC%97%86%EC%9D%8C_PR337_JR1121-oss.md)
+- [종 알림 테스트 2개가 새벽에 돌리면 로그인이 만료돼 실패함](troubleshooting/infrastructure/2026-12-29_%EC%A2%85_%EC%95%8C%EB%A6%BC_%ED%85%8C%EC%8A%A4%ED%8A%B8_2%EA%B0%9C%EA%B0%80_%EC%83%88%EB%B2%BD%EC%97%90_%EB%8F%8C%EB%A6%AC%EB%A9%B4_%EB%A1%9C%EA%B7%B8%EC%9D%B8%EC%9D%B4_%EB%A7%8C%EB%A3%8C%EB%8F%BC_%EC%8B%A4%ED%8C%A8%ED%95%A8_PR344_JR1121-oss.md)
 
 ## 2. OCR
 
@@ -663,6 +664,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [종료일을 키보드로 치는 도중 비우기가 생기면 다른 날짜가 들어감](troubleshooting/code-review/2026-12-28_%EC%A2%85%EB%A3%8C%EC%9D%BC%EC%9D%84_%ED%82%A4%EB%B3%B4%EB%93%9C%EB%A1%9C_%EC%B9%98%EB%8A%94_%EB%8F%84%EC%A4%91_%EB%B9%84%EC%9A%B0%EA%B8%B0%EA%B0%80_%EC%83%9D%EA%B8%B0%EB%A9%B4_%EB%8B%A4%EB%A5%B8_%EB%82%A0%EC%A7%9C%EA%B0%80_%EB%93%A4%EC%96%B4%EA%B0%90_PR331_thgPwls98.md)
 - [집에서 쓰는 약의 종료일을 지난 날로 잘못 저장하면 화면에서 되돌릴 수 없음](troubleshooting/code-review/2026-12-28_%EC%A7%91%EC%97%90%EC%84%9C_%EC%93%B0%EB%8A%94_%EC%95%BD%EC%9D%98_%EC%A2%85%EB%A3%8C%EC%9D%BC%EC%9D%84_%EC%A7%80%EB%82%9C_%EB%82%A0%EB%A1%9C_%EC%9E%98%EB%AA%BB_%EC%A0%80%EC%9E%A5%ED%95%98%EB%A9%B4_%ED%99%94%EB%A9%B4%EC%97%90%EC%84%9C_%EB%90%98%EB%8F%8C%EB%A6%B4_%EC%88%98_%EC%97%86%EC%9D%8C_PR331_thgPwls98.md)
 - [새 푸시 테스트 31개가 CI의 간이 브라우저에서 알림 권한이 없어 실패함](troubleshooting/code-review/2026-12-28_%EC%83%88_%ED%91%B8%EC%8B%9C_%ED%85%8C%EC%8A%A4%ED%8A%B8_31%EA%B0%9C%EA%B0%80_CI%EC%9D%98_%EA%B0%84%EC%9D%B4_%EB%B8%8C%EB%9D%BC%EC%9A%B0%EC%A0%80%EC%97%90%EC%84%9C_%EC%95%8C%EB%A6%BC_%EA%B6%8C%ED%95%9C%EC%9D%B4_%EC%97%86%EC%96%B4_%EC%8B%A4%ED%8C%A8%ED%95%A8_PR343_thgPwls98.md)
+- [링크를 새로 만드는 사이 의뢰서를 지우면 '이미 투약확인서를 보냈다'고 안내함](troubleshooting/code-review/2026-12-29_%EB%A7%81%ED%81%AC%EB%A5%BC_%EC%83%88%EB%A1%9C_%EB%A7%8C%EB%93%9C%EB%8A%94_%EC%82%AC%EC%9D%B4_%EC%9D%98%EB%A2%B0%EC%84%9C%EB%A5%BC_%EC%A7%80%EC%9A%B0%EB%A9%B4_%EC%9D%B4%EB%AF%B8_%ED%99%95%EC%9D%B8%EC%84%9C%EB%A5%BC_%EB%B3%B4%EB%83%88%EB%8B%A4%EA%B3%A0_%EC%95%88%EB%82%B4%ED%95%A8_PR344_JR1121-oss.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

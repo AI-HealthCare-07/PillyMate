@@ -702,11 +702,14 @@ test.describe('같은 성분이라 다시 물을 때', () => {
 });
 
 test.describe('종 알림', () => {
-  /** 가온 18:53, 나래 18:52. 두 아이의 아침과 점심 알림 4건은 이미 지났어요. */
+  /**
+   * 아침 알림을 가온 08:53, 나래 08:52로 바꿔요. 점심과 저녁 알림은 아직 오지 않았어요.
+   * 로그인은 실제 시각부터 12시간만 쓸 수 있어요. 화면 시계를 낮 12시 뒤로 맞추면 새벽에 돌릴 때 만료된 로그인이 돼요.
+   */
   const openAt = async (page, time) => {
     const s = await seed();
-    for (const [id, evening] of [[s.prescriptions[0].id, '18:53'], [s.narae_prescription.id, '18:52']]) {
-      expect((await api(`/prescriptions/${id}/alarms`, s.owner, { method: 'PATCH', body: JSON.stringify({ times: { 저녁: evening } }) })).ok).toBe(true);
+    for (const [id, morning] of [[s.prescriptions[0].id, '08:53'], [s.narae_prescription.id, '08:52']]) {
+      expect((await api(`/prescriptions/${id}/alarms`, s.owner, { method: 'PATCH', body: JSON.stringify({ times: { 아침: morning } }) })).ok).toBe(true);
     }
     await page.clock.install({ time: new Date(`${s.today}T${time}+09:00`) });
     await page.addInitScript((token) => localStorage.setItem('access_token', token), s.owner.token);
@@ -715,20 +718,20 @@ test.describe('종 알림', () => {
   };
 
   test('두 아이의 알림이 1분 차이여도 각각 정각에 생긴다', async ({ page }) => {
-    await openAt(page, '18:52:20');
-    await bellCount(page, 5);
-    await page.clock.pauseAt(new Date(await page.evaluate(() => new Date().setHours(18, 52, 58, 0))));
-    await bellCount(page, 5);
+    await openAt(page, '08:52:20');
+    await bellCount(page, 1);
+    await page.clock.pauseAt(new Date(await page.evaluate(() => new Date().setHours(8, 52, 58, 0))));
+    await bellCount(page, 1);
     await page.clock.runFor(2_100);
-    await bellCount(page, 6);
+    await bellCount(page, 2);
   });
 
   test('뒤에 있던 앱으로 돌아오면 바로 다시 확인한다', async ({ page }) => {
-    await openAt(page, '18:52:20');
-    await bellCount(page, 5);
+    await openAt(page, '08:52:20');
+    await bellCount(page, 1);
     // 뒤에 있는 동안 타이머가 멈춘 휴대폰처럼, 시계만 옮기고 타이머는 돌리지 않아요.
-    await page.clock.setFixedTime(new Date(await page.evaluate(() => new Date().setHours(18, 53, 5, 0))));
+    await page.clock.setFixedTime(new Date(await page.evaluate(() => new Date().setHours(8, 53, 5, 0))));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await bellCount(page, 6);
+    await bellCount(page, 2);
   });
 });

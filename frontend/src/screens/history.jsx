@@ -106,7 +106,9 @@ function HistoryListPanel({ tab, child, go, page, onPage }) {
 
 function DaycarePanel({ childId, go, selectedId, onSelect, page, onPage }) {
   const list = useRequestList(childId);
-  const id = onSelect ? selectedId ?? pageOf(list.items, page).rows[0]?.request_id : null;
+  // 고른 의뢰서를 지웠으면 그 쪽의 첫 의뢰서를 펼쳐요.
+  const picked = list.items.some((r) => r.request_id === selectedId) ? selectedId : null;
+  const id = onSelect ? picked ?? pageOf(list.items, page).rows[0]?.request_id : null;
   const records = useRecords();
   const today = useToday();
   // 투약의뢰서는 주보호자만 써요. 오늘이 아니어도 처방 복용 기간 안에 정해진 때에 아직 안 먹인 약이 있는 날이 있으면 만들 수 있어요.
@@ -132,7 +134,7 @@ function DaycarePanel({ childId, go, selectedId, onSelect, page, onPage }) {
         </div>
         <MedicationRequestList list={list} selectedId={id} onSelect={onSelect} page={page} onPage={onPage} />
       </div>
-      {id != null && <MedicationRequestResult key={id} id={id} embedded onShareChange={list.updateShare} />}
+      {id != null && <MedicationRequestResult key={id} id={id} embedded onShareChange={list.updateShare} onDeleted={list.remove} />}
     </>
   );
 }

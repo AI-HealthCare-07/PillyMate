@@ -8,7 +8,7 @@
 // - 병명은 문서에 넣지 않아요(증상은 보호자가 직접 적어요). 교사에게는 아이 이름과 의뢰서 내용만 보여요.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2 } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Trash2 } from 'lucide-react';
 import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { insetDivider } from '../components/my/MyRows.jsx';
 import { Button } from '../components/ui/Button.jsx';
@@ -16,7 +16,7 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import { careKind } from '../components/rx/careVerb.js';
 import {
-  createMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, sharePathOf, stopMedicationRequestShare, shareTokenOf, shareUrlOf, submitSharedResult,
+  createMedicationRequest, deleteMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, sharePathOf, stopMedicationRequestShare, shareTokenOf, shareUrlOf, submitSharedResult,
 } from '../api/medicationRequests.js';
 import { dateParts, hhmm, shiftDays, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -585,6 +585,55 @@ function StopShareButton({ requestId, onStopped, onError }) {
         </DialogActions>
       </AlertDialog>
     </>
+  );
+}
+
+/**
+ * 의뢰서 지우기 버튼과 확인 창. 선생님 결과를 받기 전에만 보여요(받은 뒤에는 서버도 409).
+ * 지우는 사이에 결과가 오면 지우지 않고, 서버가 준 이유를 확인 창에 보여요.
+ */
+function DeleteRequestButton({ req, onDeleted }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const busyRef = useRef(false);
+  const close = () => { setAsking(false); setError(''); };
+  const remove = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true); setError('');
+    try {
+      await deleteMedicationRequest(req.id);
+      onDeleted();
+    } catch (e) {
+      setError(e.message);
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex justify-end print:hidden">
+      <button
+        type="button"
+        onClick={() => setAsking(true)}
+        className="flex min-h-11 items-center gap-1 rounded-md px-1 text-14 font-medium text-muted hover:text-danger"
+      >
+        <Trash2 size={16} aria-hidden />이 의뢰서 지우기
+      </button>
+      <AlertDialog
+        onClose={close}
+        closeDisabled={busy}
+        open={asking}
+        title="이 투약의뢰서를 지울까요?"
+        description={`${req.childName}, ${shortDate(req.date)} 의뢰서예요. 지우면 되돌릴 수 없고, 선생님께 보낸 링크도 바로 열리지 않아요.`}
+      >
+        {error && <p role="alert" className="text-13 text-danger">{error}</p>}
+        <DialogActions>
+          <Button variant="danger" className="w-full" onClick={remove} disabled={busy}>{busy ? '지우는 중…' : '지우기'}</Button>
+          <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>취소</Button>
+        </DialogActions>
+      </AlertDialog>
+    </div>
   );
 }
 
@@ -1353,9 +1402,11 @@ export function MedicationRequestResultScreen({ onTab }) {
   const [params] = useSearchParams();
   const { state } = useLocation();
   const id = params.get('id');
+  const list = state?.list ?? DAYCARE_PATH;
   return (
-    <RequestShell title="투약 결과" onTab={onTab} onBack={() => navigate(state?.list ?? DAYCARE_PATH)}>
-      <MedicationRequestResult key={id} id={id} />
+    <RequestShell title="투약 결과" onTab={onTab} onBack={() => navigate(list)}>
+      {/* 지운 의뢰서 화면으로 뒤로 가기 하지 않게 주소를 바꿔 넣어요. */}
+      <MedicationRequestResult key={id} id={id} onDeleted={() => navigate(list, { replace: true })} />
     </RequestShell>
   );
 }
@@ -1371,7 +1422,7 @@ function StatusCard({ req, status, tone, children }) {
 }
 
 /** 투약 결과 화면과 기록의 오른쪽 칸에서 같이 써요. 의뢰서마다 문서 탭과 공유 링크를 새로 열어요. */
-export function MedicationRequestResult({ id, embedded = false, onShareChange }) {
+export function MedicationRequestResult({ id, embedded = false, onShareChange, onDeleted }) {
   const [req, setReq] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -1418,6 +1469,7 @@ export function MedicationRequestResult({ id, embedded = false, onShareChange })
             </>
           )}
           <DocTabs req={req} defaultTab="online" columns={embedded} />
+          {!sum && <DeleteRequestButton req={req} onDeleted={() => onDeleted?.(id)} />}
         </>
       )}
     </div>
@@ -1516,7 +1568,8 @@ export function useRequestList(childId) {
       items: s.items.map((r) => r.request_id === id ? { ...r, share_active: active } : r),
     }));
   };
-  return { ...state, updateShare, retry: () => load(state.items.length) };
+  const remove = (id) => setState((s) => ({ ...s, items: s.items.filter((r) => r.request_id !== id) }));
+  return { ...state, updateShare, remove, retry: () => load(state.items.length) };
 }
 
 /** 결과를 받은 의뢰서의 공유 링크 — 새 링크는 만들 수 없고(서버도 409), 공유만 멈출 수 있어요. */
