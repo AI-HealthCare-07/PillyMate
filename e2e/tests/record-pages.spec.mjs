@@ -73,6 +73,32 @@ test('가이드 탭: 넓은 화면에서 쪽을 바꾸면 옆에 그 쪽의 첫 
   await expect(guideCards(page).first().getByText('보는 중')).toBeVisible();
 });
 
+test('가이드 탭: 넓은 화면에서 옆에 펼친 약별 복용법은 한 장씩 보이고, 끌거나 탭을 눌러 넘긴다', async ({ page }) => {
+  const s = await seed();
+  expect((await api(`/prescriptions/${s.prescriptions[0].id}/guide`, s.owner, { method: 'POST' })).ok).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openHome(page, s);
+  await page.goto('/history?tab=guides');
+  const howTo = main(page).getByRole('region', { name: '약별 복용법' });
+  const tabs = howTo.getByRole('tab');
+  const card = howTo.locator('[role=tabpanel]:not([inert])'); // 뒤에 겹친 카드는 inert예요.
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(card).toHaveCount(1);
+
+  await card.scrollIntoViewIfNeeded();
+  const box = await card.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 120, box.y + 40, { steps: 6 });
+  await page.mouse.up();
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(card).toHaveCount(1);
+
+  await page.waitForTimeout(600); // 넘어가는 동안(0.55초)에는 탭을 눌러도 바뀌지 않아요.
+  await tabs.first().click();
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+});
+
 test('어린이집 탭: 10개씩 보이고, 투약 결과를 보고 돌아와도 보던 쪽이 열린다', async ({ page }) => {
   const s = await seed();
   const [medication] = s.prescriptions[0].medication_ids;
