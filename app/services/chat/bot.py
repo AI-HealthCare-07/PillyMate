@@ -14,6 +14,7 @@
 4. 바로 앞 챗봇 답에 이미 같은 응급 안내가 있으면 긴 안내를 되풀이하지 않고 짧은 한 줄로 줄인다.
    과다복용이면 "약봉투를 챙겨 병원·약국에 연락"을 먼저 안내한다.
    변·소변·아기 열·위험한 것·과다복용·자해 신호는 정규식과 LLM(danger_signs) 중 하나라도 잡으면 안내한다 (signs.py).
+   처방 기록만 묻는 질문("12월에 받은 약")은 LLM 없이 서버가 찾은 목록으로 답한다 (rx_history.py).
    다른 아이를 묻는 질문(other_child)은 이 아이 처방으로 답하지 않고 그 아이를 고르라고 안내한다.
 5. LLM 호출이 실패해도 응급일 수 있는 질문(애매한 응급 단어)이면 오류 대신 119 안내를 돌려준다.
 
@@ -520,6 +521,8 @@ def _child_for_chat(guide_child: dict[str, Any], current_child: dict[str, Any] |
         out["changed_since_guide"] = changed
     if current_child.get("named_child"):
         out["named_in_question"] = _NAMED_FOR_LLM[current_child["named_child"]]
+    if current_child.get("named_child") == "this":  # "하윤이라는 이름은 확인할 수 없어"라고 답하지 않게
+        out["name_note"] = "이름은 서버가 확인했어. 이름을 모른다거나 확인할 수 없다는 말은 answer에 쓰지 마"
     return out
 
 
@@ -680,6 +683,12 @@ def chat_context(
         context["past_prescriptions"] = [
             {k: p.get(k) for k in PAST_PRESCRIPTION_FIELDS} for p in past_prescriptions[:MAX_PAST_PRESCRIPTIONS]
         ]
+    if prescription.get("past_prescriptions_note"):
+        context["past_prescriptions_note"] = prescription["past_prescriptions_note"]
+    if prescription.get("history_rule"):
+        context["history_rule"] = prescription["history_rule"]
+    if prescription.get("asked_period"):
+        context["asked_period"] = prescription["asked_period"]
     if home_medications:
         context["home_medications"] = home_medications
     return context
@@ -687,7 +696,8 @@ def chat_context(
 
 # 지난 처방 1건 요약 (지수님 3번 작업에서 service.py가 만들어 넘긴다). 토큰을 아끼려고 날짜·진단·약 이름과 용법 정도만 넣는다
 PAST_PRESCRIPTION_FIELDS = ("prescription_date", "diagnosis", "medications")
-MAX_PAST_PRESCRIPTIONS = 3
+# 평소에는 service.py가 최근 3건만 넘기고, 기간을 물으면 그 기간의 처방을 더 넘긴다
+MAX_PAST_PRESCRIPTIONS = 10
 
 
 def context_block(context: dict[str, Any]) -> str:
@@ -899,6 +909,14 @@ def _early_reply(
     return None
 
 
+def _listed_reply(listed: str | None, urgent_talk: bool, recent_user: list[str]) -> dict[str, Any] | None:
+    """처방 기록만 묻는 질문이면 서버가 기간을 계산해 찾은 목록 (rx_history.py). 급한 이야기 중이면 None(LLM과 안내에 맡긴다)."""
+    if not listed or urgent_talk:
+        return None
+    reply = _with_attempt_reminder(listed, recent_user)
+    return {"reply": reply, "category": "medication_use", "needs_professional": False}
+
+
 def _with_line(reply: str, line: str | None) -> str:
     """답 뒤에 문단 하나를 붙인다. 비었거나 답에 이미 있으면 그대로."""
     return f"{reply}\n\n{line}" if line and line not in reply else reply
@@ -1002,7 +1020,9 @@ def answer_chat(
     crisis = mentions_crisis(question, recent_user)
     crisis_note = CRISIS_NOTE if crisis and "109" not in last_bot else ""
 
+    urgent_talk = overdose or poison or crisis or level != "none"
     early = _early_reply(question, level, overdose, last_bot, crisis, poison, prescription.get("today"))
+    early = early or _listed_reply(prescription.get("history_reply"), urgent_talk, recent_user)
     if early:
         return early
 
