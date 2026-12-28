@@ -81,6 +81,16 @@ class PrescriptionRepository:
 
         return selected
 
+    async def get_confirmed_prescriptions(self, child_id: int) -> list[Prescription]:
+        """이 아이의 확인을 마친 처방 전부와 약. 볼 권한은 부르는 쪽에서 먼저 확인한다."""
+        return (
+            await Prescription.filter(
+                child_id=child_id, status__in=[PrescriptionStatus.CONFIRMED, PrescriptionStatus.GUIDE_DONE]
+            )
+            .order_by("id")
+            .prefetch_related("medications")
+        )
+
     async def get_medications(self, prescription_id: int) -> list[Medication]:
         return await Medication.filter(prescription_id=prescription_id).order_by("id")
 

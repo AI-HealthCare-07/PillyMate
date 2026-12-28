@@ -12,8 +12,16 @@ from app.models.children import Child
 from app.models.home_medications import HomeMedication
 from app.models.prescriptions import Prescription
 from app.repositories.prescription_repository import PrescriptionRepository
-from app.services.chat.bot import answer_chat, current_child_info
+from app.services.chat.bot import MAX_PAST_PRESCRIPTIONS, answer_chat, current_child_info
 from app.services.chat.rag import Passage, collect_passages
+from app.services.chat.rx_history import (
+    HISTORY_RULE,
+    RxRecord,
+    asked_records,
+    find_period,
+    mentions_records,
+    records_reply,
+)
 from app.services.chat.signs import Kid, named_child
 from app.services.diagnosis_input import clean_diagnosis
 from app.services.guide.generator import age_months_on, allergy_list
@@ -111,6 +119,25 @@ def _checked_codes(p: Prescription) -> list[str]:
     return [c.strip() for c in (raw or "").split(",") if c.strip()]
 
 
+def _past_summary(p: Prescription) -> dict:
+    """지난 처방 하나를 LLM에 넘기는 모양. 복용량은 넣지 않는다."""
+    return {
+        "prescription_date": p.prescription_date.isoformat() if p.prescription_date else None,
+        "diagnosis": clean_diagnosis(p.diagnosis_user_input),  # '모름'·'없음'은 병명이 아님
+        "medications": [{"name": m.name, "ingredient": m.ingredient} for m in p.medications],
+    }
+
+
+def _record(p: Prescription) -> RxRecord:
+    return RxRecord(
+        id=p.id,
+        on=course_start(p),
+        dated=p.prescription_date is not None,
+        diagnosis=clean_diagnosis(p.diagnosis_user_input),
+        medications=tuple(m.name for m in p.medications),
+    )
+
+
 class ChatService:
     def __init__(self) -> None:
         self.repo = PrescriptionRepository()
@@ -123,20 +150,45 @@ class ChatService:
         """지난 처방의 참고 정보를 정리한다. 복용량은 포함하지 않는다."""
         previous = await self.repo.get_previous_prescriptions(current, guardian_id, limit=3)
 
-        return [
-            {
-                "prescription_date": (p.prescription_date.isoformat() if p.prescription_date else None),
-                "diagnosis": clean_diagnosis(p.diagnosis_user_input),  # '모름'·'없음'은 병명이 아님
-                "medications": [
-                    {
-                        "name": m.name,
-                        "ingredient": m.ingredient,
-                    }
-                    for m in p.medications
-                ],
+        return [_past_summary(p) for p in previous]
+
+    async def get_asked_history(
+        self, current: Prescription, question: str, past: list[dict], other_child: bool
+    ) -> tuple[list[dict], dict]:
+        """(LLM에 넘길 지난 처방, prescription에 더할 값). 기간을 말하면 그 기간의 처방을 서버가 찾는다.
+
+        history_reply: 처방 기록만 묻는 질문이면 서버가 만든 목록. LLM을 부르지 않고 이 답을 쓴다.
+        asked_period: 물은 기간의 처방(지금 처방도). LLM이 날짜를 골라내다 빠뜨리지 않게 서버가 골라 준다.
+        past_prescriptions_note: 넘기지 못한 지난 처방이 있으면 LLM이 전부인 것처럼 말하지 않게 알린다."""
+        rows = await self.repo.get_confirmed_prescriptions(current.child_id)
+        records = [_record(p) for p in rows]
+        today = kst_today()
+        extra: dict = {}
+        if not other_child:
+            asked = asked_records(question, records, current.id, current.child.name, today)
+            if asked is not None:
+                extra["history_reply"] = records_reply(*asked)
+        period = find_period(question, today)
+        if mentions_records(question, period):
+            extra["history_rule"] = HISTORY_RULE
+        if period:
+            asked_rows = [p for p, r in zip(rows, records, strict=True) if period.has(r.on)]
+            asked_rows.sort(key=lambda p: (course_start(p), p.id), reverse=True)
+            shown = asked_rows[:MAX_PAST_PRESCRIPTIONS]
+            extra["asked_period"] = {
+                "period": period.label,
+                "count": len(asked_rows),
+                "prescriptions": [{**_past_summary(p), "is_current_prescription": p.id == current.id} for p in shown],
             }
-            for p in previous
-        ]
+            found = [_past_summary(p) for p in shown if p.id != current.id]
+            past = [*found, *(x for x in past if x not in found)][:MAX_PAST_PRESCRIPTIONS]
+        total = sum(p.id != current.id for p in rows)
+        if total > len(past):
+            extra["past_prescriptions_note"] = (
+                f"이 아이의 다른 처방은 모두 {total}건인데 여기에는 {len(past)}건만 있어. "
+                "지난 처방을 물으면 전부라고 하지 말고, 나머지는 '기록' 화면에서 볼 수 있다고 알려 줘"
+            )
+        return past, extra
 
     async def get_reference_passages(
         self, current: Prescription, home_rows: list[HomeMedication] | None = None
@@ -201,7 +253,13 @@ class ChatService:
         current_child["named_child"] = named_child(
             request.message, _kid(child), [_kid(c) for c in others], [_kid(c) for c in siblings]
         )
-        past_prescriptions = await self.get_previous_prescription_context(p, guardian_id)
+        past_prescriptions, asked_history = await self.get_asked_history(
+            p,
+            request.message,
+            await self.get_previous_prescription_context(p, guardian_id),
+            other_child=current_child["named_child"] not in (None, "this"),
+        )
+        prescription.update(asked_history)
         home_rows = await active_home_medications(child.id, kst_today())
         home_medications = await home_medication_context(child, home_rows)
         passages = await self.get_reference_passages(p, home_rows) if config.CHAT_RAG_ENABLED else []
