@@ -1,4 +1,5 @@
 import { shiftDays, todayKey, useRecords } from '../../state/records.jsx';
+import { useUnsaved } from '../../state/unsaved.js';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { DialogActions } from '../ui/DialogActions.jsx';
@@ -20,6 +21,7 @@ function question([latest]) {
  */
 export function DoseOverlapDialog() {
   const { overlapAsk, answerOverlap } = useRecords();
+  useUnsaved('아직 답하지 않은 복약 체크', Boolean(overlapAsk));
   return (
     <AlertDialog
       open={Boolean(overlapAsk)}

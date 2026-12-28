@@ -20,6 +20,7 @@ import {
 } from '../api/medicationRequests.js';
 import { dateParts, hhmm, shiftDays, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { useUnsaved } from '../state/unsaved.js';
 import { isPhone, pageToPdf, savePdf } from '../data/pagePdf.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
 import { useReveal } from '../components/ui/useReveal.js';
@@ -729,6 +730,7 @@ function MedicationRequestForm({ go, onTab }) {
   const childAllergy = (child?.allergies ?? []).filter((x) => x !== '없음').join(', ');
   const [form, setForm] = useState({ daycare: '', klass: '', symptom: '', allergy: childAllergy, note: '', guardian: '', phone: '', sign: '' });
   const allergyTouched = useRef(false);
+  const autoFilled = useRef({}); // 서버 값으로 채운 칸 — 이 값과 다를 때만 보호자가 적은 내용으로 봐요
   const touched = useRef(new Set()); // 보호자가 직접 고친 칸 — 서버 값으로 덮어쓰지 않아요
   const set = (k) => (e) => {
     if (k === 'allergy') allergyTouched.current = true;
@@ -773,6 +775,7 @@ function MedicationRequestForm({ go, onTab }) {
     if (!firstForm) return;
     const phone = (firstForm.guardian.phone_number ?? '').replace(/^(01\d)(\d{3,4})(\d{4})$/, '$1-$2-$3');
     const fill = { daycare: firstForm.child.daycare_name ?? '', klass: firstForm.child.daycare_class ?? '', guardian: firstForm.guardian.name ?? '', phone };
+    for (const [k, v] of Object.entries(fill)) if (v) autoFilled.current[k] = v;
     setForm((f) => {
       const next = { ...f };
       for (const [k, v] of Object.entries(fill)) if (!touched.current.has(k) && !f[k] && v) next[k] = v;
@@ -808,6 +811,9 @@ function MedicationRequestForm({ go, onTab }) {
   const toggleMed = (slot, name) => {
     setChosen((c) => { const list = c[slot] ?? []; return { ...c, [slot]: list.includes(name) ? list.filter((x) => x !== name) : [...list, name] }; });
   };
+
+  const written = Object.entries(form).some(([k, v]) => v.trim() !== (k === 'allergy' ? childAllergy : autoFilled.current[k] ?? '').trim());
+  useUnsaved('작성 중인 투약의뢰서', written || Object.keys(chosen).length > 0 || Object.keys(times).length > 0);
 
   const detailMed = (dose) => {
     const detail = details[String(dose.course.visitId).replace(/^rx/, '')];

@@ -7,6 +7,7 @@
  * 남지 않도록 페이지를 새로 불러와요(location.replace). 브라우저 저장소에는 의료 정보를 두지 않아서,
  * 새로 불러오면 이전 계정의 화면 값이 모두 사라져요.
  */
+import { clearPushTarget } from '../state/pushTarget.js';
 
 export const TOKEN_KEY = 'access_token';
 const LOGIN_PATH = '/login';
@@ -98,6 +99,7 @@ export function watchAccountChange(onChange) {
     } catch {
       // 저장소가 막힌 브라우저 — 지울 것이 없어요.
     }
+    clearPushTarget(); // 이전 계정이 누른 알림이 새 계정 화면에서 이어지지 않게
     onChange();
   };
   check();
@@ -142,9 +144,13 @@ function clearPendingInviteQuietly() {
   }
 }
 
+/** 누른 알림의 아이 번호를 지워요. 다음에 로그인한 사람의 화면이 바뀌지 않게요. 로그아웃이 막히지 않게 2초만 기다려요. */
+const clearPushTargetQuietly = () =>
+  Promise.race([clearPushTarget(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+
 /** 로그아웃 — 이 기기의 알림 구독을 지우고, 토큰을 지운 뒤 앱을 새로 불러와 이 탭의 모든 화면 값을 비워요. */
 export async function signOut() {
-  await releasePushQuietly({ server: true });
+  await Promise.all([releasePushQuietly({ server: true }), clearPushTargetQuietly()]);
   // 같은 탭에서 다른 계정으로 로그인했을 때 예전 초대 화면으로 가지 않게 (#130 리뷰)
   clearPendingInviteQuietly();
   clearToken();
@@ -157,7 +163,7 @@ export async function signOut() {
  */
 export async function finishWithdrawal() {
   // 서버의 알림 구독은 탈퇴와 함께 지워졌어요. 브라우저 쪽 구독만 해제해요.
-  await releasePushQuietly({ server: false });
+  await Promise.all([releasePushQuietly({ server: false }), clearPushTargetQuietly()]);
   const guardianId = guardianIdOf();
   try {
     if (guardianId) {

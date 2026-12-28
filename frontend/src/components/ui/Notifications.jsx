@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
 import { Bell, BellOff, Clock, Pill } from 'lucide-react';
 import { Avatar } from './misc.jsx';
 import { Popover } from './Popover.jsx';
 import { PushSwitchCard } from './PushOptIn.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
 import { NO_ALARM_SLOTS, hhmm, medKey, useRecords, useToday } from '../../state/records.jsx';
+import { useMinuteNow } from '../../state/useMinuteNow.js';
 import { careKind } from '../rx/careVerb.js';
 
 /** 알림 문구 — 바르는 약(연고·로션 등)만 있으면 '바를', 먹는 약만 있으면 '먹을', 그 밖(안약·주사약 등)이나 섞이면 '챙길'로 말해요. */
@@ -34,23 +34,13 @@ export function doseSummary(doses) {
     .join(', ');
 }
 
-/** 1분마다 다시 그려서, 시간이 되면 알림이 저절로 생겨요. */
-function useNow() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
-}
-
 /**
  * 등록된 아이 모두의 오늘 약을 아이·먹는 때별로 묶어요.
  * due: 시간이 지났는데 아직 다 안 먹인 것(알림) / next: 아직 시간이 안 된 가장 가까운 것(예정)
  * byChild: 알림이 있는 아이별 묶음. 지금 보는 아이가 맨 위에 와요.
  */
 function useDoseReminders() {
-  const now = useNow();
+  const now = useMinuteNow(); // 분이 바뀌면 다시 그려서, 시간이 되면 알림이 저절로 생겨요.
   const { childList, childId } = useSelectedChild();
   const { dosesOn, isAlarmOn, alarmSince, alarmTimeOf } = useRecords();
   // 자정이 지나면 오늘 날짜도 바뀌어요(1분마다 다시 그리는 now와 같은 기준).

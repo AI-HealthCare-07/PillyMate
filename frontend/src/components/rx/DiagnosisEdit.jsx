@@ -14,6 +14,7 @@ import { DiagnosisPicker, SymptomPicker } from './DiagnosisInput.jsx';
 import { cleanDiagnosis, cleanSymptoms } from '../../data/diagnosisChoices.js';
 import { OFFICIAL_NAME_SOURCE } from '../../data/diseaseNameSuggestion.js';
 import { fetchDiagnosis, updateDiagnosis } from '../../api/prescriptionDiagnosis.js';
+import { useUnsaved } from '../../state/unsaved.js';
 import { DialogActions } from '../ui/DialogActions.jsx';
 
 // 보호자 요청 문구 그대로 (병명 확인 전)
@@ -204,6 +205,7 @@ export function DiagnosisEditDialog({ open, prescriptionId, onClose, onSaved }) 
   const codesDisease = form?.codes.names.join(', ') ?? '';
   // 병명·기호 확인·증상 중 하나라도 처음과 다를 때만 저장할 수 있어요(되돌리면 다시 막혀요). 서버도 같으면 다시 만들지 않아요.
   const changed = Boolean(form) && bodyKey(requestBody(form, hasCodes)) !== initialKey;
+  useUnsaved('고치던 병명과 증상', open && changed);
   const patch = (p) => setForm((f) => ({ ...f, ...p }));
   const changeDisease = ({ value, unknown }) => {
     // '잘 모르겠어요'를 고르면 처방전 기호도 확인하지 않은 것으로 돌려요(기호로 질환 안내가 남지 않게)

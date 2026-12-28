@@ -31,6 +31,7 @@ import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
 import { RefreshGuard } from './components/ui/RefreshGuard.jsx';
 import { DoseOverlapDialog } from './components/home/DoseOverlapDialog.jsx';
+import { PushChildOpener } from './components/ui/PushChildOpener.jsx';
 
 /**
  * 화면 키 → 주소. 화면 컴포넌트는 go('confirm')처럼 키로 이동하고,
@@ -243,6 +244,7 @@ export default function App() {
       </Routes>
       <RefreshGuard />
       <DoseOverlapDialog />
+      <PushChildOpener go={go} />
       </ChatProvider>
       </RecordsProvider>
     </SelectedChildProvider>

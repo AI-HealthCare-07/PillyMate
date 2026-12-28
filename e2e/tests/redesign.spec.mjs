@@ -747,7 +747,7 @@ test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 �
   await expect(main(page).getByRole('switch', { name: DEVICE_SWITCH })).toBeChecked();
   await main(page).getByRole('button', { name: /^복약 알림/ }).click();
   await expect(page.getByRole('heading', { name: '이 기기 알림' })).toBeVisible();
-  await expect(main(page).getByRole('switch', { name: '알림 내용 미리보기' })).not.toBeChecked();
+  await expect(main(page).getByRole('radiogroup', { name: '알림에 보일 내용' }).getByRole('radio', { name: '이름만' })).toBeChecked();
   await main(page).getByRole('button', { name: '테스트 알림 보내기' }).click();
   await expect(main(page).getByRole('status').filter({ hasText: '테스트 알림을 보냈어요.' })).toBeVisible();
 });

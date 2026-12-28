@@ -5,6 +5,8 @@ const FOCUSABLE = 'button:not([disabled]), a[href], input, textarea, select, [ta
 // 겹쳐 열린 창의 수와, 처음 잠그기 전 값. 마지막 창이 닫힐 때만 풀어요.
 let locks = 0;
 let unlock = null;
+// 열린 창을 연 순서대로 둬요. Esc와 Tab은 맨 위 창만 받아요. 아래 창까지 닫히면 적던 글이 사라져요.
+const opened = [];
 
 /**
  * 뒤 화면 스크롤 잠금. 문서가 스크롤되는 화면은 html을, 틀이 고정된 화면은 본문 영역(data-app-scroll)을 잠가요.
@@ -49,11 +51,15 @@ export function useDialog(open, onClose, panelRef) {
     if (!open) return undefined;
     const panel = panelRef.current;
     const opener = document.activeElement;
+    const me = {};
+    opened.push(me);
+    const onTop = () => opened.at(-1) === me;
     // data-autofocus가 붙은 칸이 있으면 그 칸부터, 없으면 첫 버튼에 포커스해요.
-    (panel?.querySelector('[data-autofocus]') ?? panel?.querySelector(FOCUSABLE))?.focus();
+    (panel?.querySelector('[data-autofocus]') ?? panel?.querySelector(FOCUSABLE) ?? panel)?.focus();
     const releaseScroll = lockScroll();
 
     const onKey = (e) => {
+      if (!onTop()) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onCloseRef.current();
@@ -61,6 +67,10 @@ export function useDialog(open, onClose, panelRef) {
       }
       if (e.key !== 'Tab' || !panel) return;
       const items = panel.querySelectorAll(FOCUSABLE);
+      if (!items.length) {
+        e.preventDefault(); // 누를 것이 없는 덮개 — 뒤 화면으로 넘어가지 않게 해요.
+        return;
+      }
       const first = items[0];
       const last = items[items.length - 1];
       if (e.shiftKey && document.activeElement === first) {
@@ -75,6 +85,9 @@ export function useDialog(open, onClose, panelRef) {
     return () => {
       document.removeEventListener('keydown', onKey);
       releaseScroll();
+      const wasTop = onTop();
+      opened.splice(opened.indexOf(me), 1);
+      if (!wasTop) return; // 위에 열린 창의 포커스를 뺏지 않아요.
       if (opener instanceof HTMLElement && document.contains(opener)) opener.focus();
     };
   }, [open, panelRef]);

@@ -13,8 +13,11 @@ from app.models.guardians import Guardian
 from app.models.medication_alarms import MedicationAlarm
 from app.models.prescriptions import PrescriptionStatus
 from app.services import push_scheduler
-from app.services.push_scheduler import is_due, run_once
+from app.services.push_scheduler import DoseMessage, is_due, run_once
+from app.tests.auth_apis.helpers import post
+from app.tests.child_apis.test_child_api import child_payload
 from app.tests.medication_alarm_apis.test_medication_alarm_api import login, make_child, make_prescription
+from app.tests.medication_alarm_apis.test_medication_alarm_api import send as request
 
 SEND = "app.services.push_scheduler.push.send_to_guardian"
 DAY = date(2026, 11, 21)  # make_prescription: 처방일 11/20, 세토펜 5일 → 11/20~11/24, 아침·점심·저녁
@@ -125,7 +128,9 @@ class TestPushScheduler(TestCase):
         await self.make()
         await self.make("sched2@example.com")
         send = ok()
-        failing_first = AsyncMock(side_effect=[RuntimeError("메시지 실패"), "💊 다른 아이 아침 약 먹일 시간이에요"])
+        failing_first = AsyncMock(
+            side_effect=[RuntimeError("메시지 실패"), DoseMessage("💊 다른 아이 아침 약", "💊 다른 아이 아침 약 (약)")]
+        )
         with patch(SEND, send), patch("app.services.push_scheduler.message_for", failing_first):
             result = await run_once(kst(8, 1), sync=True)
         assert result.failed == 1 and result.sent == 1
@@ -181,3 +186,83 @@ class TestPushScheduler(TestCase):
             result = await run_once(kst(8, 1), sync=True)
         assert result.sent == 1 and result.failed == 1 and result.skipped_no_subscription == 1
         assert send.await_count == 3
+
+
+class TestTwoChildren(TestCase):
+    """한 보호자의 두 아이. 1분 차이나 같은 시각이어도 둘 다, 맞는 아이 번호로 간다."""
+
+    async def make_two(self, gaon_time: str, narae_time: str) -> tuple[int, int]:
+        headers = await login("two@example.com")
+        ids = []
+        for name, evening in (("가온", gaon_time), ("나래", narae_time)):
+            created = await post("/children", json=child_payload() | {"name": name}, headers=headers)
+            child_id = int(created.json()["child_id"])
+            prescription = await make_prescription(child_id)
+            saved = await request(
+                "PATCH", f"/prescriptions/{prescription.id}/alarms", json={"times": {"저녁": evening}}, headers=headers
+            )
+            assert saved.status_code == 200, saved.text
+            ids.append(child_id)
+        return ids[0], ids[1]
+
+    async def test_one_minute_apart_each_sent_at_own_time(self) -> None:
+        gaon_id, narae_id = await self.make_two("18:53", "18:52")
+        send = ok()
+        with patch(SEND, send):
+            assert (await run_once(kst(18, 52))).sent == 1
+            assert [c.kwargs["child_id"] for c in send.await_args_list] == [narae_id]
+            assert (await run_once(kst(18, 53))).sent == 1
+        assert [c.kwargs["child_id"] for c in send.await_args_list] == [narae_id, gaon_id]
+        assert len({c.kwargs["tag"] for c in send.await_args_list}) == 2
+        assert all(c.kwargs["urgent"] for c in send.await_args_list)
+
+    async def test_same_time_both_sent_with_own_name(self) -> None:
+        gaon_id, narae_id = await self.make_two("18:52", "18:52")
+        send = ok()
+        with patch(SEND, send):
+            assert (await run_once(kst(18, 52))).sent == 2
+        sent = {c.kwargs["child_id"]: (c.args[2], c.kwargs["summary"]) for c in send.await_args_list}
+        assert sent == {
+            child_id: (
+                f"💊 {name} 저녁 약 먹일 시간이에요 (세토펜현탁액 4mL)",
+                f"💊 {name} 저녁 약 먹일 시간이에요",  # 약 이름과 양이 없다
+            )
+            for child_id, name in ((gaon_id, "가온"), (narae_id, "나래"))
+        }
+        assert len({c.kwargs["tag"] for c in send.await_args_list}) == 2
+
+
+class TestNoRepeatAfterTimeChange(TestCase):
+    """알림 시각을 바꾸면 알림 행을 다시 만든다. 이미 보낸 알림이 또 가면 약을 두 번 먹일 수 있다."""
+
+    async def change_after_morning(self, times: dict[str, str]) -> AsyncMock:
+        """08:00 아침 알림을 보낸 뒤 08:10에 times로 바꾼다. 그 뒤에 쓸 새 send를 돌려준다."""
+        headers = await login("again@example.com")
+        prescription = await make_prescription(await make_child(headers))
+        with patch(SEND, ok()):
+            assert (await run_once(kst(8, 0), sync=True)).sent == 1
+        with patch("app.services.medication_alarms._now", return_value=kst(8, 10)):
+            saved = await request(
+                "PATCH", f"/prescriptions/{prescription.id}/alarms", json={"times": times}, headers=headers
+            )
+        assert saved.status_code == 200, saved.text
+        return ok()
+
+    async def test_changing_evening_does_not_resend_morning(self) -> None:
+        send = await self.change_after_morning({"저녁": "19:00"})
+        with patch(SEND, send):
+            assert (await run_once(kst(8, 11))).sent == 0
+            assert (await run_once(kst(19, 0))).sent == 1  # 바꾼 저녁은 새 시각에 간다
+            assert (await run_once(kst(8, 0, date(2026, 11, 22)))).sent == 1  # 다음 날 아침은 그대로 간다
+
+    async def test_sent_slot_moved_to_past_time_is_not_resent_today(self) -> None:
+        send = await self.change_after_morning({"아침": "08:05"})
+        with patch(SEND, send):
+            assert (await run_once(kst(8, 11))).sent == 0
+            assert (await run_once(kst(8, 5, date(2026, 11, 22)))).sent == 1
+
+    async def test_sent_slot_moved_to_later_time_is_sent_then(self) -> None:
+        send = await self.change_after_morning({"아침": "08:30"})
+        with patch(SEND, send):
+            assert (await run_once(kst(8, 11))).sent == 0
+            assert (await run_once(kst(8, 30))).sent == 1

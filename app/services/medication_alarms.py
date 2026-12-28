@@ -233,6 +233,22 @@ def _merged_times(by_slot: dict[str, list[MedicationAlarm]], requested: dict[str
     return merged
 
 
+def _now() -> datetime:
+    return datetime.now(config.TIMEZONE)
+
+
+def _carried_sent_on(old: MedicationAlarm, new_time: time, now: datetime) -> date | None:
+    """새로 만드는 행에 옮길 '보낸 날'. 비우면 이미 받은 알림이 또 가서 약을 두 번 먹일 수 있다.
+
+    시각이 그대로면 옮긴다. 시각을 바꿨어도 오늘 이미 보냈고 새 시각이 지났으면 옮긴다(오늘은 또 보내지 않음).
+    새 시각이 아직 안 됐으면 비워서 그 시각에 보낸다.
+    """
+    if new_time == _as_time(old.notify_time):
+        return old.last_sent_on
+    already_passed = old.last_sent_on == now.date() and new_time <= now.time()
+    return old.last_sent_on if already_passed else None
+
+
 async def _rewrite_times(by_slot: dict[str, list[MedicationAlarm]], merged: dict[str, time]) -> None:
     """(약, 시각, 시작일)이 겹치면 안 돼서(unique), 시각을 맞바꿀 때를 생각해 약마다 먹는 때 순서대로 다시 만든다."""
     slots_of: dict[int, list[str]] = defaultdict(list)
@@ -242,16 +258,22 @@ async def _rewrite_times(by_slot: dict[str, list[MedicationAlarm]], merged: dict
             slots_of[alarm.medication_id].append(slot)  # type: ignore[attr-defined]
             template[alarm.medication_id] = alarm  # type: ignore[attr-defined]
     order = list(DEFAULT_TIMES)
+    now = _now()
     for medication_id, slots in slots_of.items():
         base = template[medication_id]
+        slots.sort(key=order.index)
+        # 잠그고 다시 읽는다: 저장하는 사이 스케줄러가 남긴 '보낸 날'까지 옮긴다. id 순서가 먹는 때 순서다
+        current = await MedicationAlarm.filter(medication_id=medication_id).order_by("id").select_for_update()
+        old_of = dict(zip(slots, current, strict=False))
         await MedicationAlarm.filter(medication_id=medication_id).delete()
-        for slot in sorted(slots, key=order.index):
+        for slot in slots:
             await MedicationAlarm.create(
                 medication_id=medication_id,
                 notify_time=merged[slot],
                 start_date=base.start_date,
                 end_date=base.end_date,
                 is_enabled=base.is_enabled,
+                last_sent_on=_carried_sent_on(old_of[slot], merged[slot], now) if slot in old_of else None,
             )
 
 

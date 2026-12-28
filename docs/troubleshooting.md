@@ -396,6 +396,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [다른 아이를 골라 둔 채 다시 찍으면 그 아이의 처방 올리기가 열림](troubleshooting/frontend/2026-12-27_%EB%8B%A4%EB%A5%B8_%EC%95%84%EC%9D%B4%EB%A5%BC_%EA%B3%A8%EB%9D%BC_%EB%91%94_%EC%B1%84_%EB%8B%A4%EC%8B%9C_%EC%B0%8D%EC%9C%BC%EB%A9%B4_%EA%B7%B8_%EC%95%84%EC%9D%B4%EC%9D%98_%EC%B2%98%EB%B0%A9_%EC%98%AC%EB%A6%AC%EA%B8%B0%EA%B0%80_%EC%97%B4%EB%A6%BC_PR326_thgPwls98.md)
 - [휴대폰 확인 화면의 약봉투 버튼이 납작하게 눌림](troubleshooting/frontend/2026-12-27_%ED%9C%B4%EB%8C%80%ED%8F%B0_%ED%99%95%EC%9D%B8_%ED%99%94%EB%A9%B4%EC%9D%98_%EC%95%BD%EB%B4%89%ED%88%AC_%EB%B2%84%ED%8A%BC%EC%9D%B4_%EB%82%A9%EC%9E%91%ED%95%98%EA%B2%8C_%EB%88%8C%EB%A6%BC_PR326_thgPwls98.md)
 - [아이 본인 동의 화면의 거부 안내가 실제 규칙과 다름](troubleshooting/frontend/2026-12-27_%EC%95%84%EC%9D%B4_%EB%B3%B8%EC%9D%B8_%EB%8F%99%EC%9D%98_%ED%99%94%EB%A9%B4%EC%9D%98_%EA%B1%B0%EB%B6%80_%EC%95%88%EB%82%B4%EA%B0%80_%EC%8B%A4%EC%A0%9C_%EA%B7%9C%EC%B9%99%EA%B3%BC_%EB%8B%A4%EB%A6%84_PR326_thgPwls98.md)
+- [두 아이의 복약 푸시를 구분할 수 없고, 눌러도 그 아이가 열리지 않음](troubleshooting/frontend/2026-12-28_%EB%91%90_%EC%95%84%EC%9D%B4%EC%9D%98_%EB%B3%B5%EC%95%BD_%ED%91%B8%EC%8B%9C%EB%A5%BC_%EA%B5%AC%EB%B6%84%ED%95%A0_%EC%88%98_%EC%97%86%EA%B3%A0_%EB%88%8C%EB%9F%AC%EB%8F%84_%EA%B7%B8_%EC%95%84%EC%9D%B4%EA%B0%80_%EC%97%B4%EB%A6%AC%EC%A7%80_%EC%95%8A%EC%9D%8C_PR%EB%B2%88%ED%98%B8_%EA%B3%84%EC%A0%95.md)
+- [알림 시각을 바꾸면 이미 보낸 복약 알림이 또 감](troubleshooting/frontend/2026-12-28_%EC%95%8C%EB%A6%BC_%EC%8B%9C%EA%B0%81%EC%9D%84_%EB%B0%94%EA%BE%B8%EB%A9%B4_%EC%9D%B4%EB%AF%B8_%EB%B3%B4%EB%82%B8_%EB%B3%B5%EC%95%BD_%EC%95%8C%EB%A6%BC%EC%9D%B4_%EB%98%90_%EA%B0%90_PR%EB%B2%88%ED%98%B8_%EA%B3%84%EC%A0%95.md)
 
 ## 8. 코드 리뷰에서 잡은 문제
 

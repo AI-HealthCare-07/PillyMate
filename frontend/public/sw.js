@@ -4,12 +4,15 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
-// 푸시를 받으면 알림 띄우기. 서버는 {"title": "...", "body": "...", "tag": "..."} JSON으로 보낸다 (tag는 없을 수도 있음).
+// 푸시를 받으면 알림 띄우기. 서버는 {"title", "body", "tag"?, "child_id"?, "summary"?} JSON으로 보낸다.
+// child_id: 누르면 열 아이. summary: 약 이름을 뺀 글. 예전 서버의 푸시에는 둘 다 없다.
 self.addEventListener("push", (event) => {
   console.log("[sw] push 받음");
   let title = "PillyMate";
   let body = "💊 약 챙길 시간이에요";
   let tag = null;
+  let childId = null;
+  let summary = null;
 
   if (event.data) {
     const text = event.data.text();
@@ -18,6 +21,8 @@ self.addEventListener("push", (event) => {
       title = data.title ?? title;
       body = data.body ?? body;
       tag = data.tag ?? null;
+      if (/^[1-9]\d*$/.test(String(data.child_id ?? ""))) childId = String(data.child_id);
+      if (typeof data.summary === "string") summary = data.summary;
     } catch {
       body = text;
     }
@@ -31,18 +36,23 @@ self.addEventListener("push", (event) => {
     options.tag = tag;
     options.renotify = true;
   }
+  if (childId) options.data = { childId };
 
   event.waitUntil(
     (async () => {
-      let preview = false;
+      // "true": 이름과 약 이름, "false": 모두 숨김, "name"이나 없음(기본): 아이 이름만
+      let preview = "false";
       try {
         const cache = await caches.open("pillymate-notification-settings");
         const setting = await cache.match("/notification-preview-setting");
-        preview = (await setting?.text()) === "true";
+        preview = (await setting?.text()) ?? "name";
       } catch {
-        preview = false;
+        preview = "false"; // 설정을 못 읽으면 숨긴다
       }
-      if (!preview) {
+      if (preview === "name" && summary) {
+        title = "PillyMate";
+        options.body = summary;
+      } else if (preview !== "true") {
         title = "PillyMate";
         options.body = typeof tag === "string" && tag.startsWith("dose-")
           ? "💊 약 챙길 시간이에요"
@@ -55,13 +65,43 @@ self.addEventListener("push", (event) => {
   );
 });
 
-// 알림을 클릭하면 PillyMate 열기 — 이미 열린 창이 있으면 그 창을 앞으로 가져오고, 없으면 새로 열어요.
+// 로그인 없이 여는 화면(교사, 돌보미, 아이 동의, 초대). 다른 사람이 보는 창일 수 있어 여기로 아이를 열지 않는다.
+const PUBLIC_PATHS = ["/share/medication-request", "/share/temporary", "/child-consent", "/invite"];
+
+/** 알림을 눌렀을 때 앞으로 가져올 창: 보고 있는 창, 화면에 보이는 창, 첫 창 순서. 없으면 null. */
+function pickWindow(windows) {
+  const mine = windows.filter((w) => {
+    const url = new URL(w.url);
+    return url.origin === self.location.origin && !PUBLIC_PATHS.includes(url.pathname);
+  });
+  return mine.find((w) => w.focused) ?? mine.find((w) => w.visibilityState === "visible") ?? mine[0] ?? null;
+}
+
+/** 새로 여는 창이 읽어 갈 아이 번호 (frontend/src/state/pushTarget.js). 주소에 붙이면 접속 기록에 남고, 첫 화면만 여는 아이폰도 있다. */
+async function savePushTarget(target) {
+  const cache = await caches.open("pillymate-push-target");
+  await cache.put("/push-target", new Response(JSON.stringify(target)));
+}
+
+/** 이미 열린 창이 있으면 그 창을 앞으로, 없으면 새로 연다. 아이 번호가 있으면 앱이 그 아이의 홈을 연다. */
+async function openFromNotification(notification) {
+  notification.close();
+  const childId = notification.data?.childId ?? null;
+  const at = Date.now();
+  const target = pickWindow(await self.clients.matchAll({ type: "window", includeUncontrolled: true }));
+  if (target) {
+    // 창을 앞으로 가져오지 못해도 아이는 바뀌게 먼저 알린다
+    if (childId) target.postMessage({ type: "pillymate:push-target", childId, at });
+    try {
+      return await target.focus();
+    } catch {
+      // 아래에서 새로 연다
+    }
+  }
+  if (childId) await savePushTarget({ childId, at }).catch(() => {}); // 저장이 막혀도 앱은 연다
+  return self.clients.openWindow("/").catch(() => null);
+}
+
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
-      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
-      return open ? open.focus() : self.clients.openWindow("/");
-    }),
-  );
+  event.waitUntil(openFromNotification(event.notification));
 });

@@ -520,6 +520,7 @@ class TestTurnedFourteen(TestCase):
 
         assert (first, second) == (1, 0)
         send.assert_awaited_once()
+        assert not send.await_args.kwargs  # type: ignore[union-attr]  # 급한 알림이 아니고 아이 번호도 넣지 않는다
         assert "생일 만 14세가 됐어요" in send.await_args.args[2]  # type: ignore[union-attr]
         assert (await Child.get(id=turned)).age14_notified_at is not None
         # 처음부터 만 14세 이상으로 등록한 아이는 알리지 않고 표시만 한다

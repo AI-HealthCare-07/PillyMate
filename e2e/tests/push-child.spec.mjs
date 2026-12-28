@@ -1,0 +1,392 @@
+import { answerPrn, api, collectErrors, confirmPrescription, expect, loginOnScreen, main, makeGuide, openHome, openLoginForm, seed, slotTab, switchChild, test, uploadPrescription } from './helpers.mjs';
+
+const CHECKING = '알림의 아이를 확인하고 있어요.';
+const CHILDREN = '**/api/v1/children';
+const showing = (page, name) => expect(page.getByRole('button', { name: `아이 바꾸기, 지금은 ${name}` })).toBeVisible({ timeout: 15_000 });
+const bellCount = (page, count) => expect(page.getByRole('button', { name: `알림 ${count}개`, exact: true })).toBeVisible();
+
+test.beforeEach(({ context }) => context.grantPermissions(['notifications']));
+
+/** 실제 서비스 워커. 브라우저는 진짜 클릭 때만 창을 앞으로 가져오게 해서, 그 부분만 성공한 것으로 바꿔요. */
+async function worker(page) {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+  const context = page.context();
+  const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+  await sw.evaluate(() => {
+    WindowClient.prototype.focus = async function focus() { return this; };
+    if (self.shown) return;
+    // 뜬 알림을 여기 적어요. getNotifications()는 맥에서 시험용 Chrome을 여러 개 같이 돌리면 다른 Chrome이 지운 알림이 빠져요.
+    self.shown = [];
+    const show = registration.showNotification.bind(registration);
+    registration.showNotification = async (title, options) => {
+      await show(title, options);
+      self.shown = [...self.shown.filter((n) => n.tag !== options.tag), { ...options, title }];
+    };
+  });
+  return sw;
+}
+
+/** 푸시 서비스가 보낸 것처럼 서비스 워커에 푸시를 넣어요. */
+async function deliver(page, ...messages) {
+  const cdp = await page.context().newCDPSession(page);
+  const registered = new Promise((resolve) => {
+    cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => registrations[0] && resolve(registrations[0].registrationId));
+  });
+  await cdp.send('ServiceWorker.enable');
+  const registrationId = await registered;
+  const origin = new URL(page.url()).origin;
+  await Promise.all(messages.map((m) => cdp.send('ServiceWorker.deliverPushMessage', { origin, registrationId, data: JSON.stringify(m) })));
+}
+const shown = (sw) => sw.evaluate(() => self.shown
+  .map((n) => ({ tag: n.tag, title: n.title, body: n.body, childId: n.data?.childId ?? null })).sort((a, b) => a.tag.localeCompare(b.tag)));
+const dose = (childId, more = {}) => ({ title: 'PillyMate 복약 알림', body: '내용', tag: `dose-${childId}-1852`, child_id: childId, ...more });
+
+/** 그 아이의 푸시가 와서 누른 것. 누른 시각은 화면 시계와 맞춰요. */
+async function tapPush(page, childId) {
+  const sw = await worker(page);
+  await deliver(page, dose(childId));
+  const tag = `dose-${childId}-1852`;
+  await expect.poll(async () => (await shown(sw)).some((n) => n.tag === tag)).toBe(true);
+  const at = await page.evaluate(() => Date.now());
+  await sw.evaluate(async ([tag, at]) => {
+    Date.now = () => at;
+    await openFromNotification({ close() {}, data: self.shown.find((n) => n.tag === tag).data });
+  }, [tag, at]);
+}
+/** 열린 창이 없을 때 눌러 새 창이 열리기 직전 상태 */
+async function leaveForNewWindow(page, childId) {
+  const sw = await worker(page);
+  const at = await page.evaluate(() => Date.now());
+  await sw.evaluate((target) => savePushTarget(target), { childId: String(childId), at });
+}
+
+test.describe('푸시가 왔을 때', () => {
+  test('두 아이의 푸시가 같은 순간에 와도 알림이 각각 남고 아이 번호가 맞다', async ({ page }) => {
+    await page.goto('/login');
+    const sw = await worker(page);
+    await deliver(page, dose(11), dose(12));
+    await expect.poll(async () => (await shown(sw)).map((n) => [n.tag, n.childId])).toEqual([['dose-11-1852', '11'], ['dose-12-1852', '12']]);
+  });
+
+  test('아이 번호가 없거나 잘못된 푸시도 뜨고, 번호는 넣지 않는다', async ({ page }) => {
+    await page.goto('/login');
+    const sw = await worker(page);
+    const bad = [undefined, '../x', 0, -1, 1.5, true];
+    await deliver(page, ...bad.map((child_id, i) => ({ title: 'PillyMate', body: '내용', tag: `dose-${i}`, child_id })));
+    await expect.poll(async () => (await shown(sw)).map((n) => n.childId)).toEqual(bad.map(() => null));
+  });
+
+  test('기본은 아이 이름만 보이고, 고른 설정대로 바뀐다', async ({ page }) => {
+    await page.goto('/login');
+    const sw = await worker(page);
+    const message = dose(11, { body: '💊 가온 저녁 약 먹일 시간이에요 (감기시럽 5mL)', summary: '💊 가온 저녁 약 먹일 시간이에요' });
+    const hidden = '💊 약 챙길 시간이에요';
+    const cases = [[null, message, message.summary], ['name', message, message.summary], ['true', message, message.body], ['false', message, hidden], [null, dose(11), hidden]];
+    for (const [i, [setting, sent, body]] of cases.entries()) {
+      await sw.evaluate(async (value) => {
+        const cache = await caches.open('pillymate-notification-settings');
+        if (value === null) await cache.delete('/notification-preview-setting');
+        else await cache.put('/notification-preview-setting', new Response(value));
+      }, setting);
+      await deliver(page, { ...sent, tag: `dose-${i}-1852` });
+      await expect.poll(async () => (await shown(sw)).find((n) => n.tag === `dose-${i}-1852`)?.body).toBe(body);
+    }
+  });
+
+  test('보고 있는 창을 먼저 고르고, 로그인 없이 여는 화면은 고르지 않는다', async ({ page }) => {
+    await page.goto('/login');
+    const sw = await worker(page);
+    const picked = await sw.evaluate(() => {
+      const w = (path, more = {}) => ({ url: `${self.location.origin}${path}`, focused: false, visibilityState: 'hidden', ...more });
+      const [first, seen, focused] = [w('/home'), w('/my', { visibilityState: 'visible' }), w('/history', { focused: true })];
+      return [
+        ...['/share/medication-request', '/share/temporary', '/child-consent', '/invite'].map((path) => pickWindow([w(path, { focused: true })])),
+        pickWindow([first, seen, focused]) === focused, pickWindow([first, seen]) === seen, pickWindow([first]) === first, pickWindow([]),
+      ];
+    });
+    expect(picked).toEqual([null, null, null, null, true, true, true, null]);
+  });
+});
+
+test.describe('푸시를 눌렀을 때', () => {
+  test('나래를 보다가 가온의 푸시를 누르면 가온의 홈이 열린다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await switchChild(page, '나래');
+    await page.goto('/history');
+    await showing(page, '나래');
+    await tapPush(page, s.children.가온);
+    await expect(page).toHaveURL(/\/home$/);
+    await showing(page, '가온');
+    await slotTab(page, '아침').click();
+    await expect(main(page)).toContainText('뮤코펙트시럽');
+    await expect(main(page)).not.toContainText('나래전용시럽');
+    await expect(page.getByText(CHECKING)).toHaveCount(0);
+  });
+
+  test('다른 아이의 가이드를 보다가 눌러도 가이드 목록이 아니라 그 아이의 홈이 열린다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await uploadPrescription(page, '가온');
+    await answerPrn(page);
+    await confirmPrescription(page);
+    await makeGuide(page);
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    await expect(page).toHaveURL(/\/home$/);
+  });
+
+  test('처방을 확인하다가 눌러도 묻지 않고, 뒤로 가도 그 아이의 화면이다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await uploadPrescription(page, '가온');
+    await answerPrn(page);
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/\/prescriptions\/confirm/);
+    await showing(page, '나래');
+  });
+
+  test('앱이 닫혀 있어도 그 아이로 열리고, 전에 보던 아이의 약이 먼저 보이지 않는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await switchChild(page, '나래');
+    await leaveForNewWindow(page, s.children.가온);
+    // 확인용으로 새로 받는 두 번째 목록만 늦춰요. 첫 목록이 와서 나래의 홈이 그려진 뒤에도 덮여 있어야 해요.
+    let n = 0;
+    await page.route(CHILDREN, async (route) => {
+      n += 1;
+      if (n === 2) await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await page.goto('/');
+    await expect(page.getByText(CHECKING)).toBeVisible();
+    await expect.poll(() => n).toBeGreaterThanOrEqual(2);
+    const cover = await page.evaluate(() => document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2).closest('.fixed')?.textContent);
+    expect(cover).toBe(CHECKING);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.textContent)).toBe(CHECKING); // 덮인 버튼으로 넘어가지 않아요
+    await showing(page, '가온');
+    await expect(page).toHaveURL(/\/home$/);
+  });
+
+  test('로그인이 풀려 있으면 로그인한 뒤 그 아이의 홈이 열린다', async ({ page }) => {
+    const s = await seed();
+    await page.goto('/login');
+    await tapPush(page, s.children.나래);
+    await expect(page.getByText(CHECKING)).toHaveCount(0);
+    await openLoginForm(page);
+    await page.getByLabel('이메일').fill(s.owner.email);
+    await page.getByLabel('비밀번호').fill(s.password);
+    await page.getByRole('button', { name: '로그인', exact: true }).click();
+    await showing(page, '나래');
+    await expect(page).toHaveURL(/\/home$/);
+  });
+
+  test('공유가 해제된 아이의 푸시는 안내를 띄우고 그 아이를 보이지 않는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s, s.helper);
+    expect((await api(`/caregivers/${s.helper.id}`, s.owner, { method: 'DELETE' })).ok).toBe(true);
+    await tapPush(page, s.children.가온);
+    const notice = page.getByRole('alertdialog', { name: '이 알림의 아이를 볼 수 없어요' });
+    await expect(notice).toContainText('공유가 해제된 아이일 수 있어요.');
+    await expect(notice).not.toContainText('다른 아이의 정보예요');
+    await notice.getByRole('button', { name: '확인' }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(main(page)).not.toContainText('뮤코펙트시럽');
+  });
+
+  test('목록을 못 받으면 옮기지 않고, 다시 시도하면 열린다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await switchChild(page, '나래');
+    await page.route(CHILDREN, (route) => route.abort());
+    await tapPush(page, s.children.가온);
+    const notice = page.getByRole('alertdialog', { name: '알림의 아이를 불러오지 못했어요' });
+    await expect(notice).toBeVisible();
+    await showing(page, '나래');
+    await page.unroute(CHILDREN);
+    await notice.getByRole('button', { name: '다시 시도' }).click();
+    await showing(page, '가온');
+    await expect(notice).toHaveCount(0);
+  });
+
+  test('두 알림을 연달아 누르면 첫 응답이 늦게 와도 마지막 아이가 열린다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    let n = 0;
+    await page.route(CHILDREN, async (route) => {
+      n += 1;
+      if (n === 1) await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await tapPush(page, s.children.나래);
+    await tapPush(page, s.children.가온);
+    await showing(page, '가온');
+    await page.waitForTimeout(2000);
+    await showing(page, '가온');
+    await expect(page.getByText(CHECKING)).toHaveCount(0);
+  });
+
+  test('창이 두 개면 보고 있는 창 하나만 바뀐다', async ({ page, context }) => {
+    const s = await seed();
+    await openHome(page, s);
+    const other = await context.newPage();
+    collectErrors(other);
+    await openHome(other, s);
+    await other.bringToFront();
+    await tapPush(other, s.children.나래);
+    const names = async () => Promise.all([page, other].map(async (p) => (await p.getByRole('button', { name: /아이 바꾸기, 지금은/ }).getAttribute('aria-label')).split(' ').at(-1)));
+    await expect.poll(async () => (await names()).sort()).toEqual(['가온', '나래']);
+  });
+
+  test('로그아웃하면 기다리던 번호가 지워진다', async ({ page }) => {
+    const s = await seed();
+    await loginOnScreen(page, s); // openHome은 새로고침할 때마다 다시 로그인시켜요
+    await page.goto('/my');
+    const logout = page.getByRole('button', { name: '로그아웃' }).last();
+    await expect(logout).toBeVisible();
+    await leaveForNewWindow(page, s.children.나래);
+    await logout.click();
+    await expect(page).toHaveURL(/\/login/);
+    const sw = await worker(page);
+    expect(await sw.evaluate(async () => Boolean(await (await caches.open('pillymate-push-target')).match('/push-target')))).toBe(false);
+    expect(await page.evaluate(() => sessionStorage.getItem('pillymate.pushChild'))).toBeNull();
+  });
+});
+
+test.describe('적던 글이 있을 때', () => {
+  const openHomeMed = async (page) => {
+    await page.getByRole('button', { name: '쓰는 약 더하기' }).filter({ visible: true }).first().click();
+    return page.getByRole('dialog', { name: '쓰는 약 더하기' });
+  };
+
+  test('먼저 묻고, Esc를 눌러도 아래 창의 글이 남고, 계속 작성하기를 누르면 그대로다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    const form = await openHomeMed(page);
+    await form.getByLabel('약 이름').fill('비타민');
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '나래의 홈으로 옮길까요?' });
+    await expect(ask).toContainText('적던 집 약 정보');
+    await expect(ask.getByRole('button', { name: '계속 작성하기' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: '계속 작성하기' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(form.getByLabel('약 이름')).toHaveValue('비타민');
+    await tapPush(page, s.children.나래);
+    await ask.getByRole('button', { name: '옮기기' }).click();
+    await showing(page, '나래');
+    await expect(form).toHaveCount(0);
+  });
+
+  test('취소해 닫은 창의 글로는 묻지 않는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    const form = await openHomeMed(page);
+    await form.getByLabel('약 이름').fill('비타민');
+    await form.getByRole('button', { name: '취소' }).click();
+    await expect(form).toHaveCount(0);
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  });
+
+  test('알림 시간 창은 바꿨을 때만 묻는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await page.goto('/my/alarms');
+    await page.getByRole('button', { name: /^가온 · .*알림 시간 설정$/ }).click();
+    const dialog = page.getByRole('dialog', { name: '알림 시간 설정' });
+    await dialog.getByLabel('아침').fill('08:20');
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '나래의 홈으로 옮길까요?' });
+    await expect(ask).toContainText('바꾸던 알림 시간');
+    await ask.getByRole('button', { name: '계속 작성하기' }).click();
+    await dialog.getByLabel('아침').fill('08:00');
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    await expect(page).toHaveURL(/\/home$/);
+  });
+
+  test('바꾸던 알림 시간을 취소하면 묻지 않는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await page.goto('/my/alarms');
+    await page.getByRole('button', { name: /^가온 · .*알림 시간 설정$/ }).click();
+    const dialog = page.getByRole('dialog', { name: '알림 시간 설정' });
+    await dialog.getByLabel('아침').fill('08:20');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  });
+
+  test('투약의뢰서에 적은 글은 묻고, 지우면 묻지 않는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await page.goto('/medication-request');
+    const symptom = page.getByLabel(/현재 증상/);
+    await symptom.fill('기침');
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '나래의 홈으로 옮길까요?' });
+    await expect(ask).toContainText('작성 중인 투약의뢰서');
+    await ask.getByRole('button', { name: '계속 작성하기' }).click();
+    await expect(symptom).toHaveValue('기침');
+    await symptom.fill('');
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+  });
+
+  test('골라 둔 처방 사진은 옮겨도 남아서 묻지 않는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    const upload = () => page.getByRole('navigation', { name: '주요 메뉴' }).getByRole('button', { name: '처방 올리기' }).click();
+    await upload();
+    await page.locator('input[type=file]').last().setInputFiles(new URL('../fixtures/mock_photo.png', import.meta.url).pathname);
+    await expect(page.getByAltText(/선택한 .* 미리보기/).filter({ visible: true }).first()).toBeVisible();
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await switchChild(page, '가온');
+    await upload();
+    await expect(page.getByAltText(/선택한 .* 미리보기/).filter({ visible: true }).first()).toBeVisible();
+  });
+});
+
+test.describe('종 알림', () => {
+  /** 가온 18:53, 나래 18:52. 두 아이의 아침과 점심 알림 4건은 이미 지났어요. */
+  const openAt = async (page, time) => {
+    const s = await seed();
+    for (const [id, evening] of [[s.prescriptions[0].id, '18:53'], [s.narae_prescription.id, '18:52']]) {
+      expect((await api(`/prescriptions/${id}/alarms`, s.owner, { method: 'PATCH', body: JSON.stringify({ times: { 저녁: evening } }) })).ok).toBe(true);
+    }
+    await page.clock.install({ time: new Date(`${s.today}T${time}+09:00`) });
+    await page.addInitScript((token) => localStorage.setItem('access_token', token), s.owner.token);
+    await page.goto('/home');
+    return s;
+  };
+
+  test('두 아이의 알림이 1분 차이여도 각각 정각에 생긴다', async ({ page }) => {
+    await openAt(page, '18:52:20');
+    await bellCount(page, 5);
+    await page.clock.pauseAt(new Date(await page.evaluate(() => new Date().setHours(18, 52, 58, 0))));
+    await bellCount(page, 5);
+    await page.clock.runFor(2_100);
+    await bellCount(page, 6);
+  });
+
+  test('뒤에 있던 앱으로 돌아오면 바로 다시 확인한다', async ({ page }) => {
+    await openAt(page, '18:52:20');
+    await bellCount(page, 5);
+    // 뒤에 있는 동안 타이머가 멈춘 휴대폰처럼, 시계만 옮기고 타이머는 돌리지 않아요.
+    await page.clock.setFixedTime(new Date(await page.evaluate(() => new Date().setHours(18, 53, 5, 0))));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await bellCount(page, 6);
+  });
+});

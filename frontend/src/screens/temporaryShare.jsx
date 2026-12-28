@@ -19,6 +19,7 @@ import {
   updateTemporaryShareDose,
 } from '../api/temporaryShares.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
+import { useUnsaved } from '../state/unsaved.js';
 
 /** 이름표가 이미 '님'으로 끝나면('돌봄 선생님') 님을 또 붙이지 않아요. */
 const withNim = (label) => (String(label).trim().endsWith('님') ? String(label).trim() : `${label}님`);
@@ -35,6 +36,9 @@ export function TemporaryShareCreate({ children, records, initialChildId }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  useUnsaved('작성 중인 돌보미 공유', !created && Boolean(label.trim()));
+  // PIN은 만든 직후 이 화면에서만 볼 수 있어요.
+  useUnsaved('돌보미에게 알려 줄 PIN', Boolean(created?.pin));
 
   const today = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Seoul',
