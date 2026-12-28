@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 598건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례들을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -297,6 +297,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - ['형이 감기였는데 우리 아이 약은 언제 먹여요?'에 챗봇이 다른 아이 질문이라고만 답함](troubleshooting/chatbot/2026-12-25_%ED%98%95_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%84%9E%EC%9D%B4%EB%A9%B4_%EC%9A%B0%EB%A6%AC_%EC%95%84%EC%9D%B4_%EC%95%BD%EC%9D%84_%EB%8B%B5%ED%95%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR297_kangkiwi.md)
 - ['이대로 눈을 안 떴으면 좋겠대요'를 챗봇이 아이가 깨지 않는 응급으로 알아들어 109 안내가 빠짐](troubleshooting/chatbot/2026-12-25_%EA%B9%A8%EC%96%B4%EB%82%98%EC%A7%80_%EC%95%8A%EA%B8%B0%EB%A5%BC_%EB%B0%94%EB%9D%BC%EB%8A%94_%EB%A7%90%EC%97%90_109_%EC%95%88%EB%82%B4%EA%B0%80_%EB%B9%A0%EC%A7%90_PR296_kangkiwi.md)
 - ["옮아요?"라고 물으면 전염·손 씻기 문단을 찾지 못함](troubleshooting/chatbot/2026-12-26_%EC%98%AE%EC%95%84%EC%9A%94_%EB%9D%BC%EA%B3%A0_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EC%A0%84%EC%97%BC_%EC%86%90%EC%94%BB%EA%B8%B0_%EB%AC%B8%EB%8B%A8%EC%9D%84_%EC%B0%BE%EC%A7%80_%EB%AA%BB%ED%95%A8_PR303_kangkiwi.md)
+- [챗봇에 "12월에 진료받은 병"처럼 지난 처방을 물으면 이름을 모른다고 하거나 처방을 빠뜨림](troubleshooting/chatbot/2026-12-28_%EA%B8%B0%EA%B0%84%EC%9D%84_%EC%A0%95%ED%95%B4_%EC%A7%80%EB%82%9C_%EC%B2%98%EB%B0%A9%EC%9D%84_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EC%9D%BC%EB%B6%80%EB%A5%BC_%EB%B9%A0%EB%9C%A8%EB%A6%BC_PR333_JR1121-oss.md)
 
 ## 7. 화면·데이터 흐름
 
@@ -648,6 +649,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [부보호자가 본인 복약 기록을 저장하는 중에 다른 사람의 기록이라는 안내가 나옴](troubleshooting/code-review/2026-12-25_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EB%B3%B8%EC%9D%B8_%EB%B3%B5%EC%95%BD_%EC%A0%80%EC%9E%A5_%EC%A4%91_%EA%B6%8C%ED%95%9C_%EC%95%88%EB%82%B4_PR275_soooni1229-art.md)
 
 - [부보호자가 지난 복약 기록을 체크하면 수정 화면이 닫힘](troubleshooting/code-review/2026-12-26_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EC%A7%80%EB%82%9C_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%88%98%EC%A0%95_%ED%99%94%EB%A9%B4_%EB%8B%AB%ED%9E%98_PR275_soooni1229-art.md)
+- [아는 말이 되풀이되는 긴 질문에서 지난 처방 질문 검사가 서버를 멈출 수 있음](troubleshooting/code-review/2026-12-28_%EA%B8%B4_%EB%B0%98%EB%B3%B5_%EC%A7%88%EB%AC%B8%EC%97%90%EC%84%9C_%EC%A7%80%EB%82%9C_%EC%B2%98%EB%B0%A9_%EC%A7%88%EB%AC%B8_%EA%B2%80%EC%82%AC%EA%B0%80_%EC%84%9C%EB%B2%84%EB%A5%BC_%EB%A9%88%EC%B6%9C_%EC%88%98_%EC%9E%88%EC%9D%8C_PR333_JR1121-oss.md)
+- [기간만 말한 질문에도 지난 처방 지시가 붙음](troubleshooting/code-review/2026-12-28_%EA%B8%B0%EA%B0%84%EB%A7%8C_%EB%A7%90%ED%95%9C_%EC%A7%88%EB%AC%B8%EC%97%90%EB%8F%84_%EC%A7%80%EB%82%9C_%EC%B2%98%EB%B0%A9_%EC%A7%80%EC%8B%9C%EA%B0%80_%EB%B6%99%EC%9D%8C_PR333_JR1121-oss.md)
 - [본인 동의 화면이 저장 위치와 보관 기간까지 접어 둬 보지 못하고 동의할 수 있음](troubleshooting/code-review/2026-12-27_%EB%B3%B8%EC%9D%B8_%EB%8F%99%EC%9D%98_%ED%99%94%EB%A9%B4%EC%9D%B4_%EC%A0%80%EC%9E%A5_%EC%9C%84%EC%B9%98%EC%99%80_%EB%B3%B4%EA%B4%80_%EA%B8%B0%EA%B0%84%EA%B9%8C%EC%A7%80_%EC%A0%91%EC%96%B4_%EB%91%AC_%EB%B3%B4%EC%A7%80_%EB%AA%BB%ED%95%98%EA%B3%A0_%EB%8F%99%EC%9D%98%ED%95%A0_%EC%88%98_%EC%9E%88%EC%9D%8C_PR326_thgPwls98.md)
 - [휴대폰 홈에서 알레르기 경고가 먹였어요 버튼보다 아래에 있음](troubleshooting/code-review/2026-12-27_%ED%9C%B4%EB%8C%80%ED%8F%B0_%ED%99%88%EC%97%90%EC%84%9C_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EA%B2%BD%EA%B3%A0%EA%B0%80_%EB%A8%B9%EC%98%80%EC%96%B4%EC%9A%94_%EB%B2%84%ED%8A%BC%EB%B3%B4%EB%8B%A4_%EC%95%84%EB%9E%98%EC%97%90_%EC%9E%88%EC%9D%8C_PR326_thgPwls98.md)
 - [휴대폰 홈에서 옆 카드를 터치하면 먹이지 않은 약이 먹였어요로 저장됨](troubleshooting/code-review/2026-12-27_%ED%9C%B4%EB%8C%80%ED%8F%B0_%ED%99%88%EC%97%90%EC%84%9C_%EC%98%86_%EC%B9%B4%EB%93%9C%EB%A5%BC_%ED%84%B0%EC%B9%98%ED%95%98%EB%A9%B4_%EB%A8%B9%EC%9D%B4%EC%A7%80_%EC%95%8A%EC%9D%80_%EC%95%BD%EC%9D%B4_%EB%A8%B9%EC%98%80%EC%96%B4%EC%9A%94%EB%A1%9C_%EC%A0%80%EC%9E%A5%EB%90%A8_PR326_thgPwls98.md)
