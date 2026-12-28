@@ -147,8 +147,9 @@ function MedicationForm({ mode, med, today, warning, saving, onPick, onSave, onC
         </DialogNotice>
         {error && <p role="alert" className="text-14 text-danger">{error}</p>}
         <DialogActions>
-          <Button disabled={saving} onClick={save}>{saving ? '저장 중…' : '이대로 저장'}</Button>
-          {/* 저장을 연달아 눌러도 바로 저장되지 않게 돌아가는 버튼에 초점을 둬요. */}
+          {/* 넓은 화면에서는 "저장"과 거의 같은 자리에 나타나서, 더블클릭의 두 번째 클릭은 받지 않아요. */}
+          <Button disabled={saving} onClick={(e) => { if (e.detail < 2) save(); }}>{saving ? '저장 중…' : '이대로 저장'}</Button>
+          {/* 키보드로 저장을 연달아 눌러도 바로 저장되지 않게 돌아가는 버튼에 초점을 둬요. */}
           <Button variant="secondary" autoFocus disabled={saving} onClick={() => { setError(''); setAskingPast(false); }}>날짜 다시 고르기</Button>
         </DialogActions>
       </div>

@@ -1,21 +1,22 @@
 import { addDays, api, expect, main, openHome, seed, test } from './helpers.mjs';
 
 const NAME = '가상비타민';
+const KNOWN = '타이레놀정500밀리그람(아세트아미노펜)'; // 성분을 아는 약은 안내가 없어 창이 더 짧아요
 const START = '사용하기 시작한 날';
 const END = '마지막으로 쓰는 날';
 const korean = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`;
 
 /** 사흘 전부터 쓰는 집 약을 하나 두고 홈을 열어요. */
-async function openWithMedication(page) {
+async function openWithMedication(page, name = NAME) {
   const s = await seed();
   const path = `/children/${s.children['가온']}/home-medications`;
-  const body = JSON.stringify({ name: NAME, started_on: addDays(s.today, -3) });
+  const body = JSON.stringify({ name, started_on: addDays(s.today, -3) });
   expect((await api(path, s.owner, { method: 'POST', body })).ok).toBe(true);
   await openHome(page, s);
   const sent = [];
   page.on('request', (r) => r.method() === 'PATCH' && r.url().includes('/home-medications/') && sent.push(r.postDataJSON()));
-  const chip = main(page).getByRole('region', { name: /집에서 함께 쓰는 약/ }).getByRole('button', { name: new RegExp(`^${NAME}`) });
-  const dialog = page.getByRole('dialog', { name: NAME });
+  const chip = main(page).getByRole('region', { name: /집에서 함께 쓰는 약/ }).getByRole('button', { name: new RegExp(`^${name.split('(')[0]}`) });
+  const dialog = page.getByRole('dialog', { name });
   return {
     s, sent, chip, dialog,
     end: dialog.getByLabel(END, { exact: true }),
@@ -91,6 +92,24 @@ test('집 약: 종료일을 키보드로 한 글자씩 쳐도 끝까지 들어�
   await expect(end).toHaveValue('1212-12-12');
   await expect(end).toBeFocused();
 });
+
+for (const width of [390, 768, 1280]) {
+  test(`집 약: 지난 날을 고르고 저장을 더블클릭해도 확인 없이 저장되지 않는다: ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { s, sent, chip, dialog, end, saved } = await openWithMedication(page, KNOWN);
+    const yesterday = addDays(s.today, -1);
+    await chip.click();
+    await end.fill(yesterday);
+    await dialog.getByRole('button', { name: '저장', exact: true }).dblclick();
+    await expect(dialog).toContainText(`${korean(yesterday)}까지만 쓴 약으로 저장할까요?`);
+    expect(sent).toEqual([]);
+
+    await dialog.getByRole('button', { name: '이대로 저장' }).click();
+    await expect(chip).toHaveCount(0);
+    expect(sent).toEqual([{ ended_on: yesterday }]);
+    expect(await saved()).toMatchObject({ ended_on: yesterday, active: false });
+  });
+}
 
 for (const width of [320, 390]) {
   test(`집 약: 좁은 화면에서도 종료일 칸, 비우기, 확인 버튼이 창 안에 들어온다: ${width}px`, async ({ page }, info) => {
