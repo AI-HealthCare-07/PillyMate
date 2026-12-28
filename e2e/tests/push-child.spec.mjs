@@ -1,4 +1,5 @@
-import { answerPrn, api, collectErrors, confirmPrescription, expect, loginOnScreen, main, makeGuide, openHome, openLoginForm, seed, slotTab, switchChild, test, uploadPrescription } from './helpers.mjs';
+import { answerPrn, api, collectErrors, confirmPrescription, expect, giveOnHome, loginOnScreen, main, makeGuide, onSave, openHome, openLoginForm, sameIngredient, savedCount, seed, slotTab, switchChild, test, uploadPrescription } from './helpers.mjs';
+import { makeInvite, makeRequest } from './screens.mjs';
 
 const CHECKING = '알림의 아이를 확인하고 있어요.';
 const CHILDREN = '**/api/v1/children';
@@ -356,6 +357,155 @@ test.describe('적던 글이 있을 때', () => {
     await switchChild(page, '가온');
     await upload();
     await expect(page.getByAltText(/선택한 .* 미리보기/).filter({ visible: true }).first()).toBeVisible();
+  });
+
+  test('한 번만 보이는 초대 링크와 PIN은 묻고, 초대를 취소하면 묻지 않는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    // 화면 시계는 오전 9시에 멈춰 있어서, 만료 시각도 그 시계에 맞춰요.
+    const ends = (minutes) => new Date(Date.parse(`${s.today}T09:00:00+09:00`) + minutes * 60_000).toISOString();
+    await page.route('**/api/v1/caregivers/invites', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...(await response.json()), expires_at: ends(60), pin_expires_at: ends(10) } });
+    });
+    await page.goto('/share');
+    await page.getByRole('button', { name: '초대 링크 만들기' }).click();
+    const sent = page.getByRole('dialog', { name: '보낸 초대' });
+    const pin = await sent.getByLabel(/^인증 PIN /).textContent();
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '나래의 홈으로 옮길까요?' });
+    await expect(ask).toContainText('부보호자에게 보낼 초대 링크와 PIN');
+    await ask.getByRole('button', { name: '계속 작성하기' }).click();
+    await expect(sent.getByLabel(/^인증 PIN /)).toHaveText(pin);
+    await sent.getByRole('button', { name: '이 초대 취소' }).click();
+    await expect(sent).toHaveCount(0);
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    await expect(page).toHaveURL(/\/home$/);
+  });
+
+  test('보낸 초대의 PIN을 새로 받으면 묻고, PIN 시간이 지나면 묻지 않는다', async ({ page }) => {
+    const s = await seed();
+    await makeInvite(s);
+    await openHome(page, s);
+    await page.route('**/api/v1/caregivers/invites/*/pin', async (route) => {
+      const response = await route.fetch();
+      const now = await page.evaluate(() => Date.now());
+      return route.fulfill({ response, json: { ...(await response.json()), pin_expires_at: new Date(now + 60_000).toISOString() } });
+    });
+    await page.goto('/share');
+    await page.getByRole('button', { name: 'PIN 새로 받기' }).click();
+    await expect(page.getByLabel(/^인증 PIN /)).toBeVisible();
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '나래의 홈으로 옮길까요?' });
+    await expect(ask).toContainText('부보호자에게 알려 줄 PIN');
+    await ask.getByRole('button', { name: '계속 작성하기' }).click();
+    await page.clock.fastForward(61_000);
+    await expect(page.getByText('PIN 시간이 지났어요.')).toBeVisible();
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+  });
+
+  test('투약의뢰서 공유 링크는 보이는 동안 묻는다', async ({ page }) => {
+    const s = await seed();
+    const request = await makeRequest(s);
+    await openHome(page, s);
+    await page.goto(`/medication-request/result?id=${request.request_id}`);
+    await page.getByRole('button', { name: '새 공유 링크 만들기' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: /만들기/ }).click();
+    const link = page.getByText(/\/share\/medication-request#/);
+    const url = await link.textContent();
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '나래의 홈으로 옮길까요?' });
+    await expect(ask).toContainText('선생님께 보낼 공유 링크');
+    await ask.getByRole('button', { name: '계속 작성하기' }).click();
+    await expect(link).toHaveText(url);
+    await page.getByRole('button', { name: '공유 중단' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '공유 멈추기' }).click();
+    await expect(link).toHaveCount(0);
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+  });
+
+  test('아이 본인 동의 링크는 창이 열려 있는 동안 묻는다', async ({ page }) => {
+    const s = await seed();
+    // 테스트 자료의 아이는 어려서, 만 14세가 넘어 본인 동의가 필요한 아이처럼 보이게 바꿔요.
+    await page.route(CHILDREN, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      for (const child of json) child.consent = { ...child.consent, child_consent_required: true, child_agreed: false };
+      return route.fulfill({ response, json });
+    });
+    await page.route('**/api/v1/children/*/consent-links', (route) =>
+      route.fulfill({ status: 201, json: { token: 'test-token', consent_url: '', expires_at: `${s.today}T23:00:00+09:00` } }));
+    await openHome(page, s);
+    await page.goto('/my');
+    await main(page).getByRole('button', { name: /^가온/ }).first().click();
+    await page.getByRole('button', { name: '아이 동의 받기' }).click();
+    const link = page.getByLabel('아이 동의 링크');
+    await expect(link).toHaveValue(/#test-token$/);
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '나래의 홈으로 옮길까요?' });
+    await expect(ask).toContainText('아이에게 보낼 동의 링크');
+    await ask.getByRole('button', { name: '계속 작성하기' }).click();
+    await expect(link).toHaveValue(/#test-token$/);
+    await page.getByRole('dialog').getByRole('button', { name: '닫기' }).last().click();
+    await expect(link).toHaveCount(0);
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+  });
+});
+
+test.describe('같은 성분이라 다시 물을 때', () => {
+  const DROPPED = '가온의 아침 약은 체크하지 않았어요.';
+  const question = (page) => page.getByRole('alertdialog', { name: /그래도 체크할까요\?$/ });
+
+  test('줄 서 있던 질문까지 닫혀 옮긴 아이의 홈에 뜨지 않고, 돌아가면 다시 체크할 수 있다', async ({ page }) => {
+    const s = await seed(2);
+    await openHome(page, s);
+    let saves = 0;
+    await onSave(page, async (route, n) => {
+      await route.fulfill(sameIngredient);
+      saves = n;
+    });
+    await giveOnHome(page, '아침');
+    await expect(question(page)).toContainText('가온의 아침 약');
+    await expect.poll(() => saves).toBe(2);
+    await tapPush(page, s.children.나래);
+    const ask = page.getByRole('alertdialog', { name: '나래의 홈으로 옮길까요?' });
+    await expect(ask).toContainText('아직 답하지 않은 복약 체크');
+    await ask.getByRole('button', { name: '옮기기' }).click();
+    await showing(page, '나래');
+    await expect(page.getByText(DROPPED)).toBeVisible();
+    await page.waitForTimeout(1_000);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    for (const rx of s.prescriptions) expect(await savedCount(rx, '아침')).toBe(0);
+    await switchChild(page, '가온');
+    await giveOnHome(page, '아침');
+    for (let i = 0; i < 2; i += 1) await question(page).getByRole('button', { name: '체크하지 않기' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  });
+
+  test('옮긴 뒤에 온 질문은 띄우지 않고, 체크하지 않았다고 알린다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    let release;
+    const moved = new Promise((resolve) => { release = resolve; });
+    let saves = 0;
+    await onSave(page, async (route, n) => {
+      saves = n;
+      await moved;
+      await route.fulfill(sameIngredient);
+    });
+    await giveOnHome(page, '아침');
+    await expect.poll(() => saves).toBe(1);
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    release();
+    await expect(page.getByText(DROPPED)).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
   });
 });
 

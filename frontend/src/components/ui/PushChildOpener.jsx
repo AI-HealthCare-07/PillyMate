@@ -23,13 +23,13 @@ const ignore = () => {};
 export function PushChildOpener({ go }) {
   const { pathname } = useLocation();
   const { childList, childId, loadLatestChildren, selectChild } = useSelectedChild();
-  const { overlapAsk, answerOverlap } = useRecords();
+  const { dropOverlaps } = useRecords();
   const signedIn = hasValidToken();
   // 새 창으로 열렸으면 main.jsx가 번호를 먼저 꺼내 둬서, 첫 화면부터 덮어요.
   const [checking, setChecking] = useState(() => signedIn && Boolean(heldPushTarget()));
   const [notice, setNotice] = useState(null); // { kind: 'ask' | 'missing' | 'failed', target, name, labels }
   const now = useRef(null);
-  now.current = { pathname, childId, childList, overlapAsk };
+  now.current = { pathname, childId, childList };
   const order = useRef(0); // 누를 때마다 커져요. 앞 순번의 늦은 응답은 버려요.
   const handling = useRef(null); // 지금 다루는 번호의 at
 
@@ -44,14 +44,13 @@ export function PushChildOpener({ go }) {
   const move = useCallback((id) => {
     // 아이와 화면을 한 번에 바꿔요. 기록과 가이드 화면은 아이가 바뀌면 주소를 고쳐서, 아이만 먼저 바뀌면 홈으로 가지 못해요.
     startTransition(() => {
-      // 다른 아이의 복약 체크를 물어보는 창이 남아 있으면 체크하지 않은 것으로 닫아요.
-      if (now.current.overlapAsk) answerOverlap(false);
+      dropOverlaps(); // 보던 아이의 복약 체크를 묻는 창이 옮긴 아이의 홈 위에 뜨지 않게 해요.
       selectChild(id);
       // 확인 화면은 약을 고치는 동안 방문 기록을 하나 더 넣어 둬서, 그 자리를 홈으로 바꿔요. 이미 홈이면 기록을 늘리지 않아요.
       go('home', undefined, { replace: [CONFIRM, HOME].includes(now.current.pathname) });
       finish();
     });
-  }, [answerOverlap, selectChild, go, finish]);
+  }, [dropOverlaps, selectChild, go, finish]);
   const moveRef = useRef(move);
   moveRef.current = move;
 

@@ -49,6 +49,13 @@ test('새 창용 번호는 한 번만 꺼내고, 로그인을 기다리는 동�
   assert.equal(await takePushTarget(NOW + 11 * MINUTE), null);
 });
 
+test('저장소가 느려 두 곳에서 함께 꺼내도 둘 다 같은 번호를 받는다', async () => {
+  saveInCache({ childId: '7', at: NOW });
+  const taken = await Promise.all([takePushTarget(NOW), takePushTarget(NOW)]);
+  assert.deepEqual(taken.map((t) => t?.childId), ['7', '7']);
+  assert.equal(heldPushTarget(NOW)?.childId, '7');
+});
+
 test('두 번호가 있으면 나중에 누른 아이를 쓴다', async () => {
   saveInCache({ childId: '7', at: NOW - 1000 });
   saveInTab({ childId: '8', at: NOW });

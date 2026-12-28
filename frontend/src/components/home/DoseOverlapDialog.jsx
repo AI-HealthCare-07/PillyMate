@@ -27,7 +27,7 @@ export function DoseOverlapDialog() {
       open={Boolean(overlapAsk)}
       onClose={() => answerOverlap(false)}
       title={overlapAsk ? question(overlapAsk.overlaps) : ''}
-      description={overlapAsk ? `${overlapAsk.slot} 약: ${overlapAsk.names.join(', ')}` : ''}
+      description={overlapAsk ? `${overlapAsk.childName}의 ${overlapAsk.slot} 약: ${overlapAsk.names.join(', ')}` : ''}
     >
       {overlapAsk && (
         <OverlapWarning

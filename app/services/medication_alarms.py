@@ -262,9 +262,10 @@ async def _rewrite_times(by_slot: dict[str, list[MedicationAlarm]], merged: dict
     for medication_id, slots in slots_of.items():
         base = template[medication_id]
         slots.sort(key=order.index)
-        # 잠그고 다시 읽는다: 저장하는 사이 스케줄러가 남긴 '보낸 날'까지 옮긴다. id 순서가 먹는 때 순서다
+        # 잠그고 다시 읽는다: 저장하는 사이 스케줄러가 남긴 '보낸 날'과 다른 보호자가 바꾼 켜기/끄기를 옮긴다. id 순서가 먹는 때 순서다
         current = await MedicationAlarm.filter(medication_id=medication_id).order_by("id").select_for_update()
         old_of = dict(zip(slots, current, strict=False))
+        enabled = current[0].is_enabled if current else base.is_enabled
         await MedicationAlarm.filter(medication_id=medication_id).delete()
         for slot in slots:
             await MedicationAlarm.create(
@@ -272,7 +273,7 @@ async def _rewrite_times(by_slot: dict[str, list[MedicationAlarm]], merged: dict
                 notify_time=merged[slot],
                 start_date=base.start_date,
                 end_date=base.end_date,
-                is_enabled=base.is_enabled,
+                is_enabled=enabled,
                 last_sent_on=_carried_sent_on(old_of[slot], merged[slot], now) if slot in old_of else None,
             )
 

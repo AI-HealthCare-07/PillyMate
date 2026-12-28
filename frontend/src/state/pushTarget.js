@@ -67,13 +67,22 @@ async function takeCached(now) {
   }
 }
 
-/** 기다리는 번호 가운데 나중에 누른 것. 이 탭에 옮겨 두고 돌려줘요. 다 쓰면 clearPushTarget으로 지워요. */
-export async function takePushTarget(now = Date.now()) {
+async function takeLatest(now) {
   const cached = await takeCached(now);
   const held = heldPushTarget(now);
   const latest = cached && held ? (cached.at >= held.at ? cached : held) : cached ?? held;
   hold(latest);
   return latest;
+}
+
+let taking = null;
+/**
+ * 기다리는 번호 가운데 나중에 누른 것. 이 탭에 옮겨 두고 돌려줘요. 다 쓰면 clearPushTarget으로 지워요.
+ * 저장소가 느리면 main.jsx가 꺼내는 중에 화면도 꺼내요. 한쪽만 받지 않게 같은 결과를 나눠요.
+ */
+export function takePushTarget(now = Date.now()) {
+  taking ??= takeLatest(now).finally(() => { taking = null; });
+  return taking;
 }
 
 /** 이 탭과 새 창용 저장소의 번호를 모두 지워요. */

@@ -602,6 +602,7 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires, 
   const [asking, setAsking] = useState(false); // 새 링크 확인 창
   const renewingRef = useRef(false); // 확인 창에서 빠르게 두 번 눌러도 링크는 한 번만 만들어요
   const url = token ? shareUrlOf(token) : '';
+  useUnsaved('선생님께 보낼 공유 링크', Boolean(token) && !isPast(expiresAt));
   // 링크 마감(투약일 다음 날 23:59)은 새 링크를 만들어도 늘지 않아요 → 지나면 새 링크를 만들 수 없어요(서버도 409).
   const closed = !token && isPast(expiresAt);
   const renew = async () => {
