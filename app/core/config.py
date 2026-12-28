@@ -161,7 +161,8 @@ class Config(BaseSettings):
     SIGNUP_TERMS_VERSION: str = "draft-2026-12"
     SIGNUP_PRIVACY_VERSION: str = "draft-2026-12e"
 
-    # 메일 발송(SMTP) — 법정대리인 확인과 회원가입 인증번호 메일. 운영에서 비어 있으면 가입이 막힌다.
+    # 메일 발송(SMTP) — 법정대리인 확인, 회원가입, 비밀번호 다시 정하기 인증번호 메일.
+    # 운영에서 비어 있으면 가입과 비밀번호 다시 정하기가 막힌다.
     # 예: Gmail은 smtp.gmail.com / 587, 앱 비밀번호. 네이버는 smtp.naver.com / 587.
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
