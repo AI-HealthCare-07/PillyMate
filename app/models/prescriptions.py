@@ -36,7 +36,7 @@ class Prescription(models.Model):
     )
     source_type = fields.CharEnumField(SourceType, max_length=20)
     status = fields.CharEnumField(PrescriptionStatus, max_length=20)
-    prescription_date = fields.DateField(null=True, description="처방전 교부일. 약봉투는 항상 NULL")
+    prescription_date = fields.DateField(null=True, description="처방전은 교부일, 약봉투는 조제일자. 둘 다 없으면 NULL")
     hospital_name = fields.CharField(max_length=100, null=True)
     diagnosis_extracted = fields.CharField(
         max_length=50, null=True, description="OCR 질병분류기호 쉼표 연결 (참고용). 약봉투는 항상 NULL"
@@ -55,7 +55,9 @@ class Prescription(models.Model):
         null=True,
         description='보호자가 고른 증상 버튼 값 목록 (예: ["열", "기침"]). 병명을 추측하는 데 쓰지 않는다',
     )
-    image_storage_key = fields.CharField(max_length=512, null=True, description="S3 키. 가이드 생성 후 NULL")
+    image_storage_key = fields.CharField(
+        max_length=512, null=True, description="저장소 키. 처방을 확정하면 사진을 지우고 NULL"
+    )
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 

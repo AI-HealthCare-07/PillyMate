@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 582건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 584건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -636,6 +636,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [부보호자가 본인 복약 기록을 저장하는 중에 다른 사람의 기록이라는 안내가 나옴](troubleshooting/code-review/2026-12-25_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EB%B3%B8%EC%9D%B8_%EB%B3%B5%EC%95%BD_%EC%A0%80%EC%9E%A5_%EC%A4%91_%EA%B6%8C%ED%95%9C_%EC%95%88%EB%82%B4_PR275_soooni1229-art.md)
 
 - [부보호자가 지난 복약 기록을 체크하면 수정 화면이 닫힘](troubleshooting/code-review/2026-12-26_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EC%A7%80%EB%82%9C_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%88%98%EC%A0%95_%ED%99%94%EB%A9%B4_%EB%8B%AB%ED%9E%98_PR275_soooni1229-art.md)
+- [처방일·사진 키·가이드 내용의 모델 설명이 지금 동작과 다름](troubleshooting/code-review/2026-12-27_%EC%B2%98%EB%B0%A9%EC%9D%BC_%EC%82%AC%EC%A7%84_%ED%82%A4_%EA%B0%80%EC%9D%B4%EB%93%9C_%EB%82%B4%EC%9A%A9%EC%9D%98_%EB%AA%A8%EB%8D%B8_%EC%84%A4%EB%AA%85%EC%9D%B4_%EC%A7%80%EA%B8%88_%EB%8F%99%EC%9E%91%EA%B3%BC_%EB%8B%A4%EB%A6%84_PR329_kangkiwi.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
