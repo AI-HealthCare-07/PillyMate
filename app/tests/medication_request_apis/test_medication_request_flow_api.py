@@ -705,6 +705,17 @@ class TestMedicationRequestDeadlines(TestCase):
         kept = (await send("GET", f"/medication-requests/{rid}", headers=headers)).json()
         assert kept["status"] == "CONFIRMED" and kept["items"][0]["result"] == "GIVEN"
 
+    async def test_renew_after_delete_is_404(self) -> None:
+        """링크를 새로 만드는 사이 다른 화면에서 지우면, '이미 확인서를 보냈다'(409)가 아니라 '없음'(404)이다."""
+        headers, created = await self._created(TODAY)
+        stale = await MedicationRequest.get(id=created["request_id"])
+        response = await send("DELETE", f"/medication-requests/{created['request_id']}", headers=headers)
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        with kst(TODAY, 13, 0), pytest.raises(HTTPException) as caught:
+            await renew_share(stale)
+        assert caught.value.status_code == status.HTTP_404_NOT_FOUND
+        assert caught.value.detail == "투약의뢰서를 찾을 수 없어요."
+
     async def test_result_after_delete_is_404(self) -> None:
         """교사가 링크를 연 뒤 보호자가 지우면, 결과 보내기는 서버 오류가 아니라 '링크 없음'이다."""
         headers, created = await self._created(TODAY)

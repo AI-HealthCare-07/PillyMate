@@ -492,6 +492,9 @@ async def renew_share(request: MedicationRequest) -> ShareOut:
         share_token_hash=token_hash, share_expires_at=expires, updated_at=now()
     )
     if not changed:
+        # 그 사이 다른 화면에서 의뢰서를 지웠으면 행이 없다 (404)
+        if not await MedicationRequest.filter(id=request.id).exists():
+            raise _bad(NOT_FOUND_MESSAGE, status.HTTP_404_NOT_FOUND)
         raise _bad(RENEW_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
     return ShareOut(share_token=token, share_expires_at=expires)
 
