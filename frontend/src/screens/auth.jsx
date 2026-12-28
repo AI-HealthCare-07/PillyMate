@@ -13,7 +13,7 @@ import { Logo } from '../components/ui/misc.jsx';
 import { parseBirth } from '../state/selectedChild.jsx';
 import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { BACKUP_RETENTION_NOTICE, LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
-import { EMAIL_PATTERN, PASSWORD_HELP, PASSWORD_PATTERN } from '../data/accountRules.js';
+import { EMAIL_PATTERN, NAME_MAX, PASSWORD_HELP, PASSWORD_PATTERN, PHONE_PATTERN } from '../data/accountRules.js';
 import { requestSignupCode, verifySignupCode } from '../api/signupVerification.js';
 
 // 서버가 인증 토큰을 거절할 때 주는 문구(app/services/signup_verification.py) — 이때만 인증 단계로 돌려보내요.
@@ -313,9 +313,6 @@ export function LoginScreen() {
         return '이메일 인증을 먼저 해 주세요.';
       }
 
-      const phonePattern =
-        /^(010-\d{4}-\d{4}|010\d{8}|\+8210\d{8})$/;
-
       if (email.trim().length > 40) {
         return '이메일은 40자 이하로 입력해 주세요.';
       }
@@ -324,7 +321,7 @@ export function LoginScreen() {
         return '비밀번호에 대문자, 소문자, 숫자, 특수문자를 포함해 주세요.';
       }
 
-      if (!name.trim() || name.trim().length > 20) {
+      if (!name.trim() || name.trim().length > NAME_MAX) {
         return '이름을 1~20자로 입력해 주세요.';
       }
 
@@ -352,7 +349,7 @@ export function LoginScreen() {
 
 
 
-      if (!phonePattern.test(phoneNumber.trim())) {
+      if (!PHONE_PATTERN.test(phoneNumber.trim())) {
         return '올바른 휴대폰 번호를 입력해 주세요.';
       }
     }

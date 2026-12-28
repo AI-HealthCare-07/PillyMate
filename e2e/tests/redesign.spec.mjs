@@ -737,6 +737,27 @@ for (const width of [390, 1440]) {
   });
 }
 
+test('MY: 내 정보에서 이름과 전화번호를 고치면 다시 열어도 남아 있다', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const s = await seed();
+  await openHome(page, s);
+  await page.goto('/my');
+  const me = page.locator('[data-app-hero]').getByRole('button', { name: new RegExp(s.owner.email) });
+  await me.click({ timeout: 5000 });
+  await page.getByRole('dialog', { name: '내 정보' }).getByRole('button', { name: '수정' }).click();
+  const edit = page.getByRole('dialog', { name: '내 정보 수정' });
+  await edit.getByLabel('이름').fill('새이름');
+  await edit.getByLabel('전화번호').fill('02-123-4567');
+  await edit.getByRole('button', { name: '저장' }).click();
+  await expect(edit).toContainText('올바른 휴대폰 번호를 입력해 주세요.');
+  await edit.getByLabel('전화번호').fill('010-9876-5432');
+  await edit.getByRole('button', { name: '저장' }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '내 정보' })).toContainText('010-9876-5432');
+  await page.reload();
+  await expect(me).toContainText('새이름');
+});
+
 const DEVICE_SWITCH = '휴대폰으로 복약 알림 받기';
 
 test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 알림은 복약 알림 화면에 있다', async ({ page }) => {

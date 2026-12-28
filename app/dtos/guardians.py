@@ -1,14 +1,29 @@
 from datetime import date, datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field, field_serializer
+from pydantic import BaseModel, Field, StringConstraints, field_serializer, model_validator
 
 from app.core import config
+from app.dtos.auth import PhoneNumber
 
 
 class WithdrawRequest(BaseModel):
     """회원 탈퇴 본인 확인: 지금 비밀번호."""
 
     password: str = Field(min_length=1, max_length=128)
+
+
+class MeUpdateRequest(BaseModel):
+    """내 정보 수정: 보낸 항목만 바꾼다. 둘 다 필수 정보라 null이나 빈 값으로 지울 수 없다(기본값은 저장에 쓰지 않는다)."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] = ""
+    phone_number: PhoneNumber = ""
+
+    @model_validator(mode="after")
+    def _changes(self) -> "MeUpdateRequest":
+        if not self.model_fields_set:
+            raise ValueError("바꿀 내용을 보내 주세요.")
+        return self
 
 
 class MeResponse(BaseModel):

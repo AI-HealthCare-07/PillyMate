@@ -1,4 +1,4 @@
-/** 내 정보 조회·회원 탈퇴 API (/api/v1/me) */
+/** 내 정보 조회·수정, 회원 탈퇴 API (/api/v1/me) */
 import { handleUnauthorized, readToken } from './authSession.js';
 
 export class AccountApiError extends Error {
@@ -24,6 +24,26 @@ export async function fetchMe() {
   const data = await response.json().catch(() => null);
   if (!response.ok || !data) throw new AccountApiError('내 정보를 불러오지 못했어요', response.status);
   return data;
+}
+
+/** 바꾼 항목(name, phone_number)만 보내고, 저장된 내 정보를 돌려받아요. */
+export async function updateMe(changes) {
+  const token = readToken();
+  let response;
+  try {
+    response = await fetch('/api/v1/me', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(changes),
+    });
+  } catch {
+    throw new AccountApiError('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  }
+  if (response.status === 401) handleUnauthorized();
+  const data = await response.json().catch(() => null);
+  if (response.ok && data) return data;
+  const message = typeof data?.detail === 'string' ? data.detail : '내 정보를 저장하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  throw new AccountApiError(message, response.status);
 }
 
 /**

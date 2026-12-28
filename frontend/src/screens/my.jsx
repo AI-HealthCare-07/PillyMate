@@ -9,8 +9,10 @@ import { useAddChildConsent } from '../components/child/AddChildConsent.jsx';
 import { ConsentNotice } from '../components/child/ConsentNotice.jsx';
 import { GuardianCodeModal } from '../components/child/GuardianCodeModal.jsx';
 import { alarmGroups } from '../components/my/alarmGroups.js';
+import { dashPhone, ProfileEditForm } from '../components/my/ProfileEditForm.jsx';
 import { ChildListStatus, MyAction, MyCard, row } from '../components/my/MyRows.jsx';
 import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
+import { Button } from '../components/ui/Button.jsx';
 import { Avatar } from '../components/ui/misc.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
 import { PushSwitchRow } from '../components/ui/PushOptIn.jsx';
@@ -18,14 +20,15 @@ import { useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { SURVEY_URL } from '../data/survey.js';
 
-const phoneText = (phone) =>
-  phone ? phone.replace(/^(01\d)(\d{3,4})(\d{4})$/, '$1-$2-$3') : '등록하지 않았어요';
+const phoneText = (phone) => dashPhone(phone) || '등록하지 않았어요';
 
-/** 머리 안의 내 정보 막대. 누르면 전화번호와 가입일까지 보여요. */
+/** 머리 안의 내 정보 막대. 누르면 전화번호와 가입일까지 보고, 이름과 전화번호를 고쳐요. */
 function ProfileBar({ role }) {
   const [open, setOpen] = useState(false);
   const [me, setMe] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [mode, setMode] = useState('view'); // view | edit | done(고치고 돌아온 뒤)
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (failed) return;
@@ -64,7 +67,7 @@ function ProfileBar({ role }) {
   return (
     // 창은 올리브 머리의 흰 글자를 물려받지 않게 해요.
     <div className="text-ink">
-      <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={`${bar} hover:bg-paper`}>
+      <button type="button" aria-haspopup="dialog" onClick={() => { setMode('view'); setOpen(true); }} className={`${bar} hover:bg-paper`}>
         {face([...me.name][0])}
         <span className="flex min-w-0 flex-1 flex-col break-all">
           <span className="flex flex-wrap items-center gap-x-1.5">
@@ -75,13 +78,23 @@ function ProfileBar({ role }) {
         </span>
         <ChevronRight size={18} className="shrink-0 text-faint" aria-hidden />
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title="내 정보">
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-4 p-5 text-15">
-          <dt className="text-muted">이름</dt><dd className="break-words">{me.name}</dd>
-          <dt className="text-muted">이메일</dt><dd className="break-all">{me.email}</dd>
-          <dt className="text-muted">전화번호</dt><dd>{phoneText(me.phone_number)}</dd>
-          <dt className="text-muted">가입일</dt><dd>{joined}</dd>
-        </dl>
+      <Modal open={open} onClose={() => setOpen(false)} closeDisabled={saving} keepOnBackdrop={mode === 'edit'} title={mode === 'edit' ? '내 정보 수정' : '내 정보'}>
+        {mode === 'edit' ? (
+          <ProfileEditForm me={me} saving={saving} setSaving={setSaving} onCancel={() => setMode('done')} onSaved={(saved) => { setMe(saved); setMode('done'); }} />
+        ) : (
+          <>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-4 p-5 text-15">
+              <dt className="text-muted">이름</dt><dd className="break-words">{me.name}</dd>
+              <dt className="text-muted">이메일</dt><dd className="break-all">{me.email}</dd>
+              <dt className="text-muted">전화번호</dt><dd>{phoneText(me.phone_number)}</dd>
+              <dt className="text-muted">가입일</dt><dd>{joined}</dd>
+            </dl>
+            <div className="px-5 pb-5">
+              {/* 수정 칸에서 돌아오면 초점이 창 밖으로 빠지지 않게 이 버튼으로 돌려놔요. */}
+              <Button variant="secondary" className="w-full" autoFocus={mode === 'done'} onClick={() => setMode('edit')}>수정</Button>
+            </div>
+          </>
+        )}
       </Modal>
     </div>
   );
