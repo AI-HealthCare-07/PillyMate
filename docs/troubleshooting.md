@@ -380,7 +380,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [삼성 인터넷에서 '사진 찍기'를 누르면 카메라 대신 사진첩이 열림](troubleshooting/frontend/2026-12-24_%EC%82%BC%EC%84%B1_%EC%9D%B8%ED%84%B0%EB%84%B7%EC%97%90%EC%84%9C_%EC%82%AC%EC%A7%84_%EC%B0%8D%EA%B8%B0%EB%A5%BC_%EB%88%84%EB%A5%B4%EB%A9%B4_%EC%B9%B4%EB%A9%94%EB%9D%BC_%EB%8C%80%EC%8B%A0_%EC%82%AC%EC%A7%84%EC%B2%A9%EC%9D%B4_%EC%97%B4%EB%A6%BC_PR273_JR1121-oss.md)
 - [법정대리인 인증번호 메일이 실패하면 1분 동안 다시 받을 수 없고, 전에 받은 번호도 쓸 수 없음](troubleshooting/frontend/2026-12-24_%EB%B2%95%EC%A0%95%EB%8C%80%EB%A6%AC%EC%9D%B8_%EC%9D%B8%EC%A6%9D%EB%B2%88%ED%98%B8_%EB%A9%94%EC%9D%BC%EC%9D%B4_%EC%8B%A4%ED%8C%A8%ED%95%98%EB%A9%B4_1%EB%B6%84_%EB%8F%99%EC%95%88_%EB%8B%A4%EC%8B%9C_%EB%B0%9B%EC%9D%84_%EC%88%98_%EC%97%86%EC%9D%8C_PR274_JR1121-oss.md)
 - [집 해열제를 먹인 뒤 처방 해열제를 '먹였어요'로 체크해도 같은 성분이라고 알리지 않음](troubleshooting/frontend/2026-12-24_%EC%A7%91_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EB%A8%B9%EC%9D%B8_%EB%92%A4_%EC%B2%98%EB%B0%A9_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EC%B2%B4%ED%81%AC%ED%95%B4%EB%8F%84_%EC%95%8C%EB%A6%AC%EC%A7%80_%EC%95%8A%EC%9D%8C_PR278_JR1121-oss.md)
-- [앱을 닫았다 열면 12시간이 안 지났어도 로그아웃됨](troubleshooting/frontend/2026-12-28_%EC%95%B1%EC%9D%84_%EB%8B%AB%EC%95%98%EB%8B%A4_%EC%97%B4%EB%A9%B4_12%EC%8B%9C%EA%B0%84%EC%9D%B4_%EC%95%88_%EC%A7%80%EB%82%AC%EC%96%B4%EB%8F%84_%EB%A1%9C%EA%B7%B8%EC%95%84%EC%9B%83%EB%90%A8_JR1121-oss.md)
+- [앱을 닫았다 열면 12시간이 안 지났어도 로그아웃됨](troubleshooting/frontend/2026-12-28_%EC%95%B1%EC%9D%84_%EB%8B%AB%EC%95%98%EB%8B%A4_%EC%97%B4%EB%A9%B4_12%EC%8B%9C%EA%B0%84%EC%9D%B4_%EC%95%88_%EC%A7%80%EB%82%AC%EC%96%B4%EB%8F%84_%EB%A1%9C%EA%B7%B8%EC%95%84%EC%9B%83%EB%90%A8_PR334_JR1121-oss.md)
 
 ## 8. 코드 리뷰에서 잡은 문제
 
