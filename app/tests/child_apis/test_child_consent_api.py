@@ -214,7 +214,7 @@ class TestGuardianEmailCodeAPI(TestCase):
         again = await post(f"/children/{child_id}/guardian-code/confirm", json={"code": code}, headers=headers)
         assert again.status_code == status.HTTP_409_CONFLICT  # 이미 확인함
 
-    async def test_demo_account_skips_mail_code_but_not_child_consent(self) -> None:
+    async def test_demo_account_can_upload_for_both_ages_without_mail_or_link(self) -> None:
         headers = await login(config.DEMO_GUARDIAN_EMAIL)
         send = AsyncMock()
         with patch("app.services.child_consents.send_mail", send):
@@ -225,9 +225,27 @@ class TestGuardianEmailCodeAPI(TestCase):
         state = (await get(f"/children/{baby}/consents", headers=headers)).json()["state"]
         assert (state["guardian_confirm_required"], state["guardian_confirmed"]) == (False, True)
         assert state["can_register_prescription"] is True
-        # 만 14세 이상은 데모 계정도 아이 본인 동의가 있어야 한다
-        state = (await get(f"/children/{teen}/consents", headers=headers)).json()["state"]
-        assert (state["child_consent_required"], state["can_register_prescription"]) == (True, False)
+        body = (await get(f"/children/{teen}/consents", headers=headers)).json()
+        state = body["state"]
+        assert (state["child_consent_required"], state["child_agreed"]) == (True, True)
+        assert state["can_register_prescription"] is True
+        # 자동으로 채운 본인 동의는 버전으로 구분한다. 만 14세 미만에는 남기지 않는다
+        assert [(r["item"], r["version"]) for r in body["records"] if r["subject"] == "CHILD"] == [
+            ("PERSONAL", "demo"),
+            ("HEALTH", "demo"),
+        ]
+        assert not await ChildConsent.filter(child_id=baby, subject=ConsentSubject.CHILD).exists()
+        for child_id in (baby, teen):
+            assert (await upload(headers, child_id)).status_code != status.HTTP_403_FORBIDDEN
+
+    async def test_other_account_still_needs_child_consent(self) -> None:
+        headers = await login("notdemo@example.com")
+        teen = await register(headers, birth_date=birth_date_years_ago(15))
+
+        blocked = await upload(headers, teen)
+
+        assert blocked.status_code == status.HTTP_403_FORBIDDEN
+        assert blocked.json()["detail"] == CHILD_CONSENT_REQUIRED_MESSAGE
 
     async def test_wrong_code_five_times_locks_and_other_guardian_cannot_confirm(self) -> None:
         headers = await login("wrongcode@example.com")
