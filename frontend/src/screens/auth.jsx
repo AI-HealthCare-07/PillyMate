@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { TOKEN_KEY, clearToken, hasValidToken } from '../api/authSession.js';
+import { clearToken, hasValidToken, saveToken } from '../api/authSession.js';
 import { INVITE_PAGE_PATH, hasPendingInvite } from '../api/childShares.js';
 import { clearPrescriptionDraft } from './fe2Draft.js';
 import { LoginIntro } from '../components/auth/LoginIntro.jsx';
@@ -75,7 +75,7 @@ export function LoginScreen({ go }) {
         }
 
         if (data.status === 'authenticated' && data.access_token) {
-          sessionStorage.setItem(TOKEN_KEY, data.access_token);
+          saveToken(data.access_token);
           clearPrescriptionDraft();
           window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/home');
         } else if (data.status === 'signup_required') {
@@ -449,7 +449,7 @@ export function LoginScreen({ go }) {
           throw new Error('로그인 토큰을 받지 못했습니다.');
         }
 
-        sessionStorage.setItem(TOKEN_KEY, data.access_token);
+        saveToken(data.access_token);
 
         // 이전 계정(또는 만료 전)의 화면 메모리 — 처방 올리기 사진·병명, 아이 목록, 기록 캐시 — 가
         // 새 계정에 보이지 않도록, 임시 데이터를 지우고 앱을 새로 불러와 홈으로 가요.
@@ -484,7 +484,7 @@ export function LoginScreen({ go }) {
       }
       if (!data.access_token) throw new Error('로그인 토큰을 받지 못했습니다.');
 
-      sessionStorage.setItem(TOKEN_KEY, data.access_token);
+      saveToken(data.access_token);
       clearPrescriptionDraft();
       // 공용 데모 계정이 다른 사람의 초대를 받지 않도록 항상 홈으로 가요.
       window.location.replace('/home');

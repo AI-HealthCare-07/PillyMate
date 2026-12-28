@@ -5,7 +5,7 @@ import { INVITE_PAGE_PATH } from './api/childShares.js';
 import { ChatProvider } from './state/chat.jsx';
 import { useCallback, useEffect, useLayoutEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { hasValidToken, readToken, guardianIdOf } from './api/authSession.js';
+import { hasValidToken, readToken, guardianIdOf, watchAccountChange } from './api/authSession.js';
 import { syncPushSubscription } from './api/webPush.js';
 import { LoginScreen } from './screens/auth.jsx';
 import { ChildAddScreen, ChildEditScreen } from './screens/children.jsx';
@@ -108,6 +108,22 @@ function useReloadRestoredPageWhenSignedOut() {
 }
 
 /**
+ * 다른 탭에서 로그아웃하거나 계정을 바꾸면 이 탭도 새로 불러와요(authSession.js).
+ * 로그인 없이 여는 공유·동의 화면과 로그인 화면은 계정 정보를 보여 주지 않아서 그대로 둬요.
+ */
+function useReloadOnAccountChange(pathname) {
+  const ignored = [ROUTES.login.path, TEMPORARY_SHARE_PAGE_PATH, SHARE_PAGE_PATH, CHILD_CONSENT_PAGE_PATH].includes(pathname);
+  useEffect(() => {
+    if (ignored) return undefined;
+    return watchAccountChange(() => {
+      // 초대 화면은 초대를 이어서 받을 수 있게 그 자리에서, 나머지는 이전 계정의 이동 값이 남지 않게 처음 화면부터 열어요.
+      if (window.location.pathname === INVITE_PAGE_PATH) window.location.reload();
+      else window.location.replace('/');
+    });
+  }, [ignored]);
+}
+
+/**
  * 로그인한 계정이 바뀔 때마다, 이 기기에 알림 구독이 있으면 지금 계정으로 서버에 다시 알려요.
  * 같은 기기에서 계정이 바뀌었거나 서버 기록이 사라졌어도 알림이 맞는 사람에게 가요. 새로 구독하지는 않아요.
  */
@@ -134,6 +150,7 @@ export default function App() {
   useReloadRestoredPageWhenSignedOut();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  useReloadOnAccountChange(pathname);
   useScrollTopOnPathChange(pathname);
   const chatSession = pathname === '/login'
     ? 'logged-out'

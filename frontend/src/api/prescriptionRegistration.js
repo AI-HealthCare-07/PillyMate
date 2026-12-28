@@ -7,7 +7,7 @@
  * - 모두 0.8 이상 → 201
  * OCR 실패·시간 초과(502)도 저장되지 않으므로 다시 찍기로 안내해요.
  */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 import { countDoseText } from './doseCount.js';
 
 const ENDPOINT = '/api/v1/prescriptions';
@@ -53,7 +53,7 @@ export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION
   for (const s of symptoms ?? []) form.append('symptoms', s);
   if (note) form.append('symptom_notes', note);
 
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   let response;
   try {
     response = await fetch(ENDPOINT, {
@@ -221,7 +221,7 @@ export function draftFieldsFromRegistration(data) {
 export async function attachPillBag({ prescriptionId, file, signal }) {
   const form = new FormData();
   form.append('image', file);
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   let response;
   try {
     response = await fetch(`${ENDPOINT}/${prescriptionId}/pill-bag`, {
