@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 582건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 584건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -294,6 +294,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - ['형이 감기였는데 우리 아이 약은 언제 먹여요?'에 챗봇이 다른 아이 질문이라고만 답함](troubleshooting/chatbot/2026-12-25_%ED%98%95_%EC%9D%B4%EC%95%BC%EA%B8%B0%EA%B0%80_%EC%84%9E%EC%9D%B4%EB%A9%B4_%EC%9A%B0%EB%A6%AC_%EC%95%84%EC%9D%B4_%EC%95%BD%EC%9D%84_%EB%8B%B5%ED%95%98%EC%A7%80_%EC%95%8A%EC%9D%8C_PR297_kangkiwi.md)
 - ['이대로 눈을 안 떴으면 좋겠대요'를 챗봇이 아이가 깨지 않는 응급으로 알아들어 109 안내가 빠짐](troubleshooting/chatbot/2026-12-25_%EA%B9%A8%EC%96%B4%EB%82%98%EC%A7%80_%EC%95%8A%EA%B8%B0%EB%A5%BC_%EB%B0%94%EB%9D%BC%EB%8A%94_%EB%A7%90%EC%97%90_109_%EC%95%88%EB%82%B4%EA%B0%80_%EB%B9%A0%EC%A7%90_PR296_kangkiwi.md)
 - ["옮아요?"라고 물으면 전염·손 씻기 문단을 찾지 못함](troubleshooting/chatbot/2026-12-26_%EC%98%AE%EC%95%84%EC%9A%94_%EB%9D%BC%EA%B3%A0_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EC%A0%84%EC%97%BC_%EC%86%90%EC%94%BB%EA%B8%B0_%EB%AC%B8%EB%8B%A8%EC%9D%84_%EC%B0%BE%EC%A7%80_%EB%AA%BB%ED%95%A8_PR303_kangkiwi.md)
+- [챗봇에 "12월에 진료받은 병"처럼 지난 처방을 물으면 이름을 모른다고 하거나 처방을 빠뜨림](troubleshooting/chatbot/2026-12-28_%EA%B8%B0%EA%B0%84%EC%9D%84_%EC%A0%95%ED%95%B4_%EC%A7%80%EB%82%9C_%EC%B2%98%EB%B0%A9%EC%9D%84_%EB%AC%BC%EC%9C%BC%EB%A9%B4_%EC%9D%BC%EB%B6%80%EB%A5%BC_%EB%B9%A0%EB%9C%A8%EB%A6%BC_PR333_JR1121-oss.md)
 
 ## 7. 화면·데이터 흐름
 
