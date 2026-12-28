@@ -10,6 +10,8 @@ import math
 import re
 from statistics import mean, median
 
+from ocr.photo_direction import turn_fields_upright
+
 
 class Box:
     """CLOVA 글자 상자 하나. 기울기를 되돌린 좌표와 인식 신뢰도를 가진다."""
@@ -52,6 +54,7 @@ def skew_angle(fields):
 
 def to_boxes(fields):
     """CLOVA fields를 기울기를 되돌린 Box 목록으로 바꾼다."""
+    fields = turn_fields_upright(fields)
     angle = skew_angle(fields)
     return [Box(field, angle) for field in fields]
 

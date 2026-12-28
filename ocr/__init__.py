@@ -4,7 +4,7 @@
 
     from ocr import run_ocr, judge_ocr_confidence, OcrError, OcrInputError
 
-이 패키지는 app·ai_worker 코드를 import하지 않는다. 파이썬 기본 라이브러리만 쓴다.
+이 패키지는 app·ai_worker 코드를 import하지 않는다. 사진을 돌릴 때만 Pillow를 쓰고 나머지는 파이썬 기본 라이브러리를 쓴다.
 """
 
 from ocr.clova_ocr_client import DEFAULT_TIMEOUT_SECONDS, ClovaCredentials
