@@ -169,9 +169,10 @@ class ChatService:
             if asked is not None:
                 extra["history_reply"] = records_reply(*asked)
         period = find_period(question, today)
-        if mentions_records(question, period):
+        about_records = mentions_records(question, period)
+        if about_records:
             extra["history_rule"] = HISTORY_RULE
-        if period:
+        if period and about_records:
             asked_rows = [p for p, r in zip(rows, records, strict=True) if period.has(r.on)]
             asked_rows.sort(key=lambda p: (course_start(p), p.id), reverse=True)
             shown = asked_rows[:MAX_PAST_PRESCRIPTIONS]

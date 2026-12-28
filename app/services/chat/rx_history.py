@@ -233,49 +233,63 @@ _ALL = re.compile(r"(?:처방|진료|병원|투약)[가-힣]{0,4}\s*(?:이력|�
 _NOW_DIAGNOSIS = re.compile(r"(?:지금|현재|이번)\s*처방[^.?!\n]{0,6}(?:병명|진단|무슨\s*병)")
 _ABOUT = re.compile(r"처방|진료|진단|병원|병명|질병|질환|(?<![가-힣])[약병]|(?:받은|받았던)\s*(?:약|병)")
 # 이 말들로만 된 질문이면 기록을 묻는 질문이다. '부작용', '먹여도', '용량', '왜'가 남으면 LLM이 답한다
-_KNOWN = re.compile(
-    "(?:"
-    + "|".join(
-        sorted(
-            (
-                "우리 저희 아이 애기 아기 애 이 그 저 "
-                "처방전 처방 진료 진단명 진단 병원 병명 질병 질환 증상명 약봉투 약들 약물 약 병 투약 "
-                "이력 기록 내역 목록 리스트 히스토리 내용 정보 날짜 이름 종류 "
-                "받은 받았던 받았 받은거 아팠던 걸린 걸렸던 먹은 먹었던 먹인 먹였던 본 봤던 봤 다녀온 갔던 간 된 됐던 됐 등록한 등록된 등록 "
-                "지금 현재 이번 지난번 저번 지난 이전 예전 과거 그동안 지금까지 여태까지 여태 이제까지 전체 전부 모두 모든 다 각각 "
-                "무슨 어떤 어느 뭐뭐 뭐 뭔 뭘 자세히 쉽게 풀어 더라 무엇 언제 몇번 몇건 몇개 몇 "
-                "알려줄래 알려줘 알려주세요 알려주 알려 보여줘 보여주세요 보여주 보여 정리해 말해 찾아 설명해 요약해 "
-                "줄수있어 줄수있나 줄래 주세요 주실 줘 볼래 볼수있어 볼수있나 부탁해 부탁드려 부탁 궁금한데 궁금해 궁금합니다 궁금 "
-                "있었 있어 있나 있는지 있을까 있 였 이었 이야 예요 이에요 인가 인지 야 했 "
-                "에대해서 에대해 에대한 관해 관한 대해서 대해 대한 동안 사이 중에 중 때 날 "
-                "에서 에는 에 의 은 는 이 가 을 를 도 만 와 과 이랑 랑 하고 로 으로 까지 부터 좀 것 거 건 게 들 별로 "
-                "었는지 았는지 는지 었어 었나 었니 었지 았어 았나 았니 았지 어 요 나 니 지 죠 까 습니까 합니다 수 던 더"
-            ).split(),
-            key=len,
-            reverse=True,
-        )
-    )
-    + ")+"
+_KNOWN_WORDS = frozenset(
+    (
+        "우리 저희 아이 애기 아기 애 이 그 저 "
+        "처방전 처방 진료 진단명 진단 병원 병명 질병 질환 증상명 약봉투 약들 약물 약 병 투약 "
+        "이력 기록 내역 목록 리스트 히스토리 내용 정보 날짜 이름 종류 "
+        "받은 받았던 받았 받은거 아팠던 걸린 걸렸던 먹은 먹었던 먹인 먹였던 본 봤던 봤 다녀온 갔던 간 된 됐던 됐 등록한 등록된 등록 "
+        "지금 현재 이번 지난번 저번 지난 이전 예전 과거 그동안 지금까지 여태까지 여태 이제까지 전체 전부 모두 모든 다 각각 "
+        "무슨 어떤 어느 뭐뭐 뭐 뭔 뭘 자세히 쉽게 풀어 더라 무엇 언제 몇번 몇건 몇개 몇 "
+        "알려줄래 알려줘 알려주세요 알려주 알려 보여줘 보여주세요 보여주 보여 정리해 말해 찾아 설명해 요약해 "
+        "줄수있어 줄수있나 줄래 주세요 주실 줘 볼래 볼수있어 볼수있나 부탁해 부탁드려 부탁 궁금한데 궁금해 궁금합니다 궁금 "
+        "있었 있어 있나 있는지 있을까 있 였 이었 이야 예요 이에요 인가 인지 야 했 "
+        "에대해서 에대해 에대한 관해 관한 대해서 대해 대한 동안 사이 중에 중 때 날 "
+        "에서 에는 에 의 은 는 이 가 을 를 도 만 와 과 이랑 랑 하고 로 으로 까지 부터 좀 것 거 건 게 들 별로 "
+        "었는지 았는지 는지 었어 었나 었니 었지 았어 았나 았니 았지 어 요 나 니 지 죠 까 습니까 합니다 수 던 더"
+    ).split()
 )
+_KNOWN_LENGTHS = sorted({len(w) for w in _KNOWN_WORDS})
 # 지난 처방이나 병명을 묻는 질문에만 LLM에 함께 준다. 모든 질문에 붙는 규칙(SYSTEM_PROMPT)은 그대로 두어 다른 답이 달라지지 않게 한다
 HISTORY_RULE = (
     "병명이나 지난 처방을 묻는 질문이면 판단이 아니라 기록을 묻는 것이니 category는 medication_use로 하고 적힌 병명을 그대로 알려 줘. "
     "확정된 병명은 의사에게 확인하라는 말은 붙이지 마. 다 나았는지, 무슨 병인지 판단해 달라는 질문은 규칙 6대로 해. "
     "지난번에 무슨 병이었는지, 무슨 약을 받았는지는 past_prescriptions의 처방마다 날짜, 병명, 약 이름을 빠뜨리지 말고 말해. "
     "asked_period가 있으면 물은 기간의 처방을 서버가 모두 찾은 것이니 기간을 직접 계산하지 말고 그 처방을 빠뜨리지 말고 말해. "
-    "asked_period의 prescriptions가 비어 있으면 그 기간에 등록된 처방이 없다고 해."
+    "지난 처방을 물었을 때만, asked_period의 prescriptions가 비어 있으면 그 기간에 등록된 처방이 없다고 해."
 )
 _MARKS = re.compile(r"[\s.,?!~·'\"“”‘’()ㅠㅜㅎㅋ]+")
 
 
+# 기간과 함께 나와야 지난 처방을 묻는 말로 본다. '3일 동안 약을 먹였는데', '12월 30일에 예방접종해도 돼요?'는 아니다
+_WITH_PERIOD = re.compile(
+    r"처방|병명|이력|기록|내역|받은|받았|먹은|먹었던|먹인|먹였던|아팠|앓|걸린|걸렸"
+    r"|(?:무슨|어떤|뭔)\s*[약병]|병원[가-힣]?\s*(?:갔|간\s|다녀)"
+)
+
+
 def mentions_records(question: str, period: Period | None) -> bool:
-    return bool(period or _PAST.search(question) or _ALL.search(question) or "병명" in question)
+    return bool(
+        (period and _WITH_PERIOD.search(question))
+        or _PAST.search(question)
+        or _ALL.search(question)
+        or "병명" in question
+    )
+
+
+def _all_known(text: str) -> bool:
+    """글 전체가 아는 말로 나뉘는지. 글자마다 한 번씩만 봐서 긴 질문도 금방 끝난다 (정규식 반복은 나누는 방법을 모두 다시 해 본다)."""
+    reach = {0}  # 여기까지는 아는 말로 나뉜다
+    for at in range(len(text)):
+        if at in reach:
+            reach.update(at + n for n in _KNOWN_LENGTHS if text[at : at + n] in _KNOWN_WORDS and at + n <= len(text))
+    return bool(text) and len(text) in reach
 
 
 def _only_records(text: str, child_name: str) -> bool:
     for name in sorted(name_words(child_name), key=len, reverse=True):
         text = re.sub(rf"(?<![가-힣]){re.escape(name)}", " ", text)
-    return bool(_KNOWN.fullmatch(_MARKS.sub("", text)))
+    return _all_known(_MARKS.sub("", text))
 
 
 def asked_records(

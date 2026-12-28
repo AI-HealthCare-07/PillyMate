@@ -1,5 +1,6 @@
 """처방 기록을 묻는 질문: 기간 찾기, 목록으로 답할 질문 고르기, 목록 만들기 (rx_history). DB·LLM 없이 돈다."""
 
+import time
 from datetime import date
 
 import pytest
@@ -99,6 +100,15 @@ def test_other_questions_go_to_llm(question):
     assert asked_records(question, RECORDS, CURRENT.id, "김하윤", TODAY) is None
 
 
+@pytest.mark.parametrize("word", ["이", "지금까지", "받은거", "12월", "지난"])
+def test_long_repeated_question_is_checked_quickly(word):
+    """아는 말이 되풀이되고 끝에 모르는 말이 붙어도 서버를 멈추지 않는다 (#333 리뷰)."""
+    question = ("약 " + word * 500)[:499] + "쿵"
+    start = time.perf_counter()
+    assert asked_records(question, RECORDS, CURRENT.id, "김하윤", TODAY) is None
+    assert time.perf_counter() - start < 1
+
+
 def test_records_reply():
     reply = records_reply(RECORDS, "2026년")
     assert "(2026년, 3건)" in reply
@@ -141,8 +151,17 @@ def test_history_rule_only_when_records_are_mentioned():
         "저번에 받은 약 중에 졸린 약 있어요?",
         "12월에 받은 약 졸려요?",
         "지금 처방 병명이 옮는 병이에요?",
+        "12월에 병원 갔을 때 뭐래요?",
+        "지난달에 무슨 약 먹었는데 졸렸어요?",
     ):
         assert mentions_records(question, find_period(question, TODAY))
-    for question in ("누나 해열제는 몇 mL예요?", "약은 언제 먹여요?"):
+    for question in (
+        "누나 해열제는 몇 mL예요?",
+        "약은 언제 먹여요?",
+        # 기간만 있고 지난 처방을 묻지 않는다 (#333 리뷰)
+        "3일 동안 약을 먹였는데 열이 안 떨어져요",
+        "3일 동안 열이 나는데 병원 가야 해요?",
+        "12월 30일에 예방접종해도 돼요?",
+    ):
         assert not mentions_records(question, find_period(question, TODAY))
     assert "history_rule" not in chat_context({}, {})
