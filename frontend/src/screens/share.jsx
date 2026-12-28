@@ -17,6 +17,7 @@ import {
 } from '../api/childShares.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
 import { useReveal } from '../components/ui/useReveal.js';
+import { useUnsaved } from '../state/unsaved.js';
 
 const card = 'flex min-w-0 flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-lift lg:p-6';
 const divided = 'flex flex-col gap-3 border-t border-line pt-5';
@@ -87,8 +88,9 @@ function ChildPicker({ items, selected, onChange, label }) {
  * PIN은 링크보다 먼저 끝나요(기본 PIN 10분·링크 1시간, 서버 설정). 받는 사람이 링크를 열었을 때 새로 받아 불러 주면 돼요.
  * 시간은 서버 설정(CHILD_INVITE_*_MINUTES)으로 바뀔 수 있어서 문구에 분 숫자를 넣지 않고 남은 시간만 보여 줘요.
  */
-function PinBox({ pin, pinExpiresAt, onRenew, onCopy, busy }) {
+function PinBox({ pin, pinExpiresAt, onRenew, onCopy, busy, unsavedLabel = '' }) {
   const pinLeft = useTimeLeft(pinExpiresAt);
+  useUnsaved(unsavedLabel, Boolean(unsavedLabel && pin && pinLeft));
   // 받는 사람에게 PIN을 아직 새로 받지 않은 초대(목록)는 안내 한 줄과 버튼만 보여요.
   if (!pin) {
     return (
@@ -215,6 +217,8 @@ export function ShareScreen({ back, onTab }) {
   const full = caregivers.length >= MAX_CAREGIVERS;
   const timeLeft = useTimeLeft(invite?.expires_at);
   const live = Boolean(invite && timeLeft); // 보낸 링크가 아직 살아 있음
+  // 서버가 한 번만 줘요. 다시 받으면 이미 보낸 링크나 PIN을 쓸 수 없게 돼요.
+  useUnsaved('부보호자에게 보낼 초대 링크와 PIN', live);
   // 살아 있는 초대와 다른 아이를 골랐으면, 링크를 바꿔야 반영돼요
   const pickedChanged = live && [...selected].map(String).sort().join() !== invite.children.map((c) => String(c.child_id)).sort().join();
 
@@ -289,6 +293,7 @@ export function ShareScreen({ back, onTab }) {
                         onRenew={() => renewPin(p.invite_id)}
                         onCopy={() => copy(renewed[p.invite_id]?.pin, 'PIN을')}
                         busy={busy}
+                        unsavedLabel="부보호자에게 알려 줄 PIN"
                       />
                     </div>
                   ))}

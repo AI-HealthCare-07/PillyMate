@@ -18,6 +18,7 @@ from app.dtos.medication_request import (
 )
 from app.services.medication_request import (
     create_request,
+    delete_request,
     get_by_token,
     get_for_guardian,
     get_medication_request,
@@ -98,6 +99,20 @@ async def get_child_medication_requests(
 async def get_sent_medication_request(request_id: int, guardian: CurrentGuardian) -> GuardianRequestOut:
     """투약의뢰서·투약확인서 하나. 남의 의뢰서는 404."""
     return await guardian_view(await get_for_guardian(request_id, guardian))
+
+
+@medication_request_router.delete(
+    "/medication-requests/{request_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["medication-requests"],
+    responses={
+        404: {"description": "없거나 남의 의뢰서"},
+        409: {"description": "이미 투약확인서를 받은 의뢰서"},
+    },
+)
+async def delete_medication_request(request_id: int, guardian: CurrentGuardian) -> None:
+    """의뢰서를 지운다 (공유 링크도 함께 없어짐). 교사 결과를 받은 의뢰서는 409."""
+    await delete_request(await get_for_guardian(request_id, guardian))
 
 
 @medication_request_router.post(

@@ -642,19 +642,29 @@ export function RecordsProvider({ children }) {
   }, [notice]);
 
   // 같은 해열 성분 경고 — 창은 한 번에 하나만 띄우고, 답을 받을 때까지 그 저장을 멈춰 둬요(창은 DoseOverlapDialog).
-  const [overlapAsk, setOverlapAsk] = useState(null); // { names, slot, overlaps, askedAt, resolve }
+  const [overlapAsk, setOverlapAsk] = useState(null); // { childName, names, slot, overlaps, askedAt }
   const overlapQueue = useRef(Promise.resolve());
-  const askOverlap = useCallback((ask) => {
-    const answer = overlapQueue.current.then(() => new Promise((resolve) => {
-      setOverlapAsk({ ...ask, askedAt: Date.now(), resolve });
-    }));
+  const overlapResolve = useRef(null); // 떠 있는 창의 답을 기다리는 저장. 화면을 다시 그리기 전에도 닫을 수 있게 ref로 둬요
+  const overlapRound = useRef(0); // dropOverlaps를 부를 때마다 커져요. 그 전에 누른 체크는 창을 띄우지 않아요
+  /** round: 약을 누른 때의 overlapRound. 답은 true(그래도 체크) | false(체크하지 않기) | null(묻지 못하고 닫음) */
+  const askOverlap = useCallback((ask, round) => {
+    const answer = overlapQueue.current.then(() => (round !== overlapRound.current ? null : new Promise((resolve) => {
+      overlapResolve.current = resolve;
+      setOverlapAsk({ ...ask, askedAt: Date.now() });
+    })));
     overlapQueue.current = answer;
     return answer;
   }, []);
-  const answerOverlap = useCallback((ok) => {
-    overlapAsk?.resolve(ok);
+  const answerOverlap = useCallback((answer) => {
+    overlapResolve.current?.(answer);
+    overlapResolve.current = null;
     setOverlapAsk(null);
-  }, [overlapAsk]);
+  }, []);
+  /** 푸시로 아이를 옮길 때 — 떠 있는 창, 줄 선 창, 아직 답이 오지 않은 저장의 창까지 모두 체크하지 않은 것으로 끝내요. */
+  const dropOverlaps = useCallback(() => {
+    overlapRound.current += 1;
+    answerOverlap(null);
+  }, [answerOverlap]);
 
   const value = useMemo(() => {
     // 저장 직후 아직 최신 조회가 끝나지 않은 값만 서버 기록보다 먼저 보여요.
@@ -702,6 +712,7 @@ export function RecordsProvider({ children }) {
       if (!given && doses.some((d) => !d.canCancel)) return false;
       if (!doses.length) return false;
       const click = (doseClicks.current.count += 1);
+      const round = overlapRound.current;
       for (const d of doses) doseClicks.current.latest.set(d.key, click);
       setState((prev) => ({ ...prev, doses: { ...prev.doses, ...Object.fromEntries(doses.map((d) => [d.key, given])) } }));
       const isLatest = (d) => doseClicks.current.latest.get(d.key) === click;
@@ -734,9 +745,14 @@ export function RecordsProvider({ children }) {
             } catch (error) {
               if (error.code !== 'SAME_INGREDIENT') throw error;
               // 서버가 저장하지 않고 되물었어요. 그사이 다시 눌러 바뀌었거나 '체크하지 않기'면 누르기 전으로 돌려요.
-              const ask = { names: [...new Set(g.doses.map((d) => d.name))], slot: g.doses[0].slot, overlaps: error.detail.overlaps };
-              if (!g.doses.some(isLatest) || !(await askOverlap(ask))) {
+              const { slot, course } = g.doses[0];
+              const childName = childList.find((c) => c.id === course.childId)?.name ?? '아이';
+              const ask = { childName, names: [...new Set(g.doses.map((d) => d.name))], slot, overlaps: error.detail.overlaps };
+              const answer = g.doses.some(isLatest) && (await askOverlap(ask, round));
+              if (!answer) {
                 settle(g.doses);
+                // 묻지 못하고 되돌렸어요. 조용히 되돌리면 체크된 줄 알 수 있어서 알려요.
+                if (answer === null) showNotice(`${childName}의 ${slot} 약은 체크하지 않았어요. ${childName}의 홈에서 다시 확인해 주세요.`);
                 return false;
               }
               body.confirm_overlap = error.detail.confirm_overlap;
@@ -827,6 +843,7 @@ export function RecordsProvider({ children }) {
       /** 같은 해열 성분 경고 창에 보일 내용(없으면 null)과 답하기 */
       overlapAsk,
       answerOverlap,
+      dropOverlaps,
       /** 저장된 가이드, 최근 처방부터. childId를 주면 그 아이 것만 */
       /** 서버 기록을 한 번이라도 받았는지 — 받기 전에는 빈 화면 문구 대신 불러오는 중으로 보여요. */
       serverLoaded: server.loaded,
@@ -1029,7 +1046,7 @@ export function RecordsProvider({ children }) {
         server.reload();
       },
     };
-  }, [state, server, showNotice, refreshChildren, childList, askOverlap, overlapAsk, answerOverlap]);
+  }, [state, server, showNotice, refreshChildren, childList, askOverlap, overlapAsk, answerOverlap, dropOverlaps]);
 
   return (
     <RecordsContext.Provider value={value}>

@@ -10,7 +10,7 @@ from app.main import app
 from app.models.medication_alarms import MedicationAlarm
 from app.models.medications import Medication
 from app.models.prescriptions import Prescription, PrescriptionStatus, SourceType
-from app.services.medication_alarms import _as_time
+from app.services.medication_alarms import _as_time, _rewrite_times, _sync_alarms
 from app.tests.auth_apis.helpers import BASE_URL, post
 from app.tests.child_apis.test_child_api import child_payload, login
 
@@ -171,3 +171,15 @@ class TestMedicationAlarmAPI(TestCase):
         assert (await send("GET", f"/children/{child_id}/alarms")).status_code == 401
         assert (await send("PATCH", f"/prescriptions/{prescription.id}/alarms", json={})).status_code == 401
         assert not await MedicationAlarm.filter(is_enabled=False).exists()
+
+
+class TestRewriteKeepsLatestSwitch(TestCase):
+    async def test_switch_changed_while_saving_times_is_kept(self) -> None:
+        """시각을 저장하는 사이 다른 보호자가 알림을 끄거나 켜면 그 값이 남는다. 켠 알림이 꺼지면 약을 빠뜨릴 수 있다."""
+        prescription = await make_prescription(await make_child(await login("switch@example.com")))
+        for latest in (False, True):
+            by_slot = await _sync_alarms(prescription)
+            await MedicationAlarm.filter(medication__prescription_id=prescription.id).update(is_enabled=latest)
+            await _rewrite_times(by_slot, {slot: _as_time(alarms[0].notify_time) for slot, alarms in by_slot.items()})
+            saved = await MedicationAlarm.filter(medication__prescription_id=prescription.id)
+            assert saved and all(alarm.is_enabled is latest for alarm in saved)

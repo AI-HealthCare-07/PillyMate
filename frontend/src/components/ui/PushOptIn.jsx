@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, BellRing, BellOff, Share, SquarePlus } from 'lucide-react';
 import { PushApiError, disablePush, enablePush, pushStatus, sendTestPush } from '../../api/webPush.js';
-import { Switch } from './misc.jsx';
+import { Segmented, Switch } from './misc.jsx';
 
 /** 화면에 같이 있는 스위치(MY와 알림함)가 서로 다른 상태를 보이지 않게, 하나를 바꾸면 모두 다시 확인해요. */
 const refreshers = new Set();
@@ -280,51 +280,52 @@ function SmallAction({ muted, children, ...props }) {
   );
 }
 
+// 알림에 보일 내용. value는 sw.js가 읽는 값이에요. 한 번도 고르지 않았으면 모두 숨겨요.
+const PREVIEWS = [
+  { value: 'name', label: '이름만', example: '💊 가온 저녁 약 먹일 시간이에요' },
+  { value: 'true', label: '이름과 약', example: '💊 가온 저녁 약 먹일 시간이에요 (감기시럽 5mL)' },
+  { value: 'false', label: '모두 숨기기', example: '💊 약 챙길 시간이에요' },
+];
+const PREVIEW_CACHE = 'pillymate-notification-settings';
+const PREVIEW_KEY = '/notification-preview-setting';
 
 function PushPreviewSetting() {
-  const [enabled, setEnabled] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [value, setValue] = useState(null);
   const [error, setError] = useState('');
-  const cacheName = 'pillymate-notification-settings';
-  const settingKey = '/notification-preview-setting';
 
   useEffect(() => {
-    caches.open(cacheName)
-      .then(cache => cache.match(settingKey))
-      .then(response => response?.text())
-      .then(value => setEnabled(value === 'true'))
-      .catch(() => setEnabled(false));
+    caches.open(PREVIEW_CACHE)
+      .then((cache) => cache.match(PREVIEW_KEY))
+      .then((response) => response?.text())
+      .then((saved) => setValue(PREVIEWS.some((p) => p.value === saved) ? saved : 'false'))
+      .catch(() => setValue('false'));
   }, []);
 
-  async function toggle() {
-    setSaving(true);
+  async function choose(next) {
+    if (next === value) return;
     setError('');
     try {
-      const next = !enabled;
-      const cache = await caches.open(cacheName);
-      await cache.put(settingKey, new Response(String(next)));
-      setEnabled(next);
+      const cache = await caches.open(PREVIEW_CACHE);
+      await cache.put(PREVIEW_KEY, new Response(next));
+      setValue(next);
     } catch {
       setError('설정을 저장하지 못했어요.');
-    } finally {
-      setSaving(false);
     }
   }
 
+  const picked = PREVIEWS.find((p) => p.value === value);
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-14 font-semibold text-ink">알림 내용 미리보기</p>
-          <p className="text-12 text-muted">알림에 아이 이름과 복약 정보를 표시해요.</p>
+      <p className="text-14 font-semibold text-ink">알림에 보일 내용</p>
+      <Segmented label="알림에 보일 내용" options={PREVIEWS} value={value} onChange={choose} />
+      {picked && (
+        <div className="flex flex-col gap-1 rounded-lg bg-quiet p-3">
+          <p className="text-13 text-ink">예시: {picked.example}</p>
+          <p className="text-12 text-muted">
+            {value === 'false' ? '누구의 약인지는 알림을 눌러야 알 수 있어요.' : '잠금 화면에도 아이 이름이 보여요.'}
+          </p>
         </div>
-        <Switch checked={enabled} onChange={toggle} disabled={saving} aria-label="알림 내용 미리보기" />
-      </div>
-      <p className="rounded-lg bg-quiet p-3 text-13 text-ink">
-        {enabled
-          ? '예시: 아이의 아침 약 먹일 시간이에요.'
-          : '예시: 💊 약 챙길 시간이에요'}
-      </p>
+      )}
       {error && <p role="alert" className="text-13 text-danger">{error}</p>}
     </div>
   );

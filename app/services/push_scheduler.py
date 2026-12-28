@@ -46,6 +46,14 @@ SYNC_EVERY_MINUTES = 10  # 알림 행 만들기는 매분이 아니라 10분마�
 TITLE = "PillyMate 복약 알림"
 
 
+@dataclass(frozen=True)
+class DoseMessage:
+    """복약 알림의 글. 기기 설정(sw.js)에 따라 둘 중 하나를 보이거나 둘 다 숨긴다."""
+
+    summary: str  # 약 이름과 양이 없는 글 (기기에서 '이름만'을 고르면 보임)
+    body: str  # 약 이름과 양까지
+
+
 @dataclass
 class TickResult:
     """run_once 한 번의 결과 (로그·테스트용)."""
@@ -190,8 +198,8 @@ def med_label(m: Medication) -> str:
     return " ".join(part for part in (short_name(m.name), dose_text(m)) if part)
 
 
-async def message_for(alarms: list[MedicationAlarm]) -> str:
-    """'💊 지우 아침 약 먹일 시간이에요 (챔프시럽 5mL 외 1개)' — 동사는 제형별(care_verb)."""
+async def message_for(alarms: list[MedicationAlarm]) -> DoseMessage:
+    """'💊 지우 아침 약 먹일 시간이에요 (챔프시럽 5mL 외 1개)'와 괄호를 뺀 글. 동사는 제형별(care_verb)."""
     first: Medication = alarms[0].medication  # type: ignore[assignment]
     prescription = await Prescription.get(id=first.prescription_id).prefetch_related("child")  # type: ignore[attr-defined]
     child = prescription.child.name if prescription.child else "아이"
@@ -199,14 +207,17 @@ async def message_for(alarms: list[MedicationAlarm]) -> str:
     meds: list[Medication] = list({short_name(a.medication.name): a.medication for a in alarms}.values())  # type: ignore[attr-defined]
     listed = med_label(meds[0]) + (f" 외 {len(meds) - 1}개" if len(meds) > 1 else "")
     when = f"{slot} " if slot else ""
-    return f"💊 {child} {when}약 {care_verb(meds)} 시간이에요 ({listed})"
+    summary = f"💊 {child} {when}약 {care_verb(meds)} 시간이에요"
+    return DoseMessage(summary=summary, body=f"{summary} ({listed})")
 
 
-async def _send_to_recipients(recipients, body, tag, prescription_id, result):
+async def _send_to_recipients(recipients, message, tag, prescription_id, child_id, result):
     any_sent = False
     for guardian in recipients:
         try:
-            sent = await push.send_to_guardian(guardian, TITLE, body, tag=tag)
+            sent = await push.send_to_guardian(
+                guardian, TITLE, message.body, tag=tag, child_id=child_id, summary=message.summary, urgent=True
+            )
         except Exception:  # noqa: BLE001 — 한 보호자가 실패해도 나머지에게 발송
             logger.exception("복약 알림 발송 실패 prescription_id=%s", prescription_id)
             result.failed += 1
@@ -219,7 +230,7 @@ async def _send_to_recipients(recipients, body, tag, prescription_id, result):
             result.failed += 1
     if any_sent:
         result.sent += 1
-        result.messages.append(body)
+        result.messages.append(message.body)
 
 
 async def run_once(now: datetime | None = None, sync: bool | None = None) -> TickResult:
@@ -239,7 +250,7 @@ async def run_once(now: datetime | None = None, sync: bool | None = None) -> Tic
             continue  # 다른 스케줄러가 먼저 보냄
         # 찜한 뒤의 일은 모두 try 안에서: 한 묶음이 실패해도 그 분의 남은 묶음은 계속 보낸다 (#106 리뷰)
         try:
-            body = await message_for(alarms)
+            message = await message_for(alarms)
             prescription = await Prescription.get(id=prescription_id).prefetch_related("child__guardian")
             links = await ChildCaregiver.filter(child_id=prescription.child_id).prefetch_related("guardian")
             owner = prescription.child.guardian
@@ -250,6 +261,11 @@ async def run_once(now: datetime | None = None, sync: bool | None = None) -> Tic
             result.failed += 1
             continue
         await _send_to_recipients(
-            recipients.values(), body, alarm_tag(prescription_id, notify), prescription_id, result
+            recipients.values(),
+            message,
+            alarm_tag(prescription_id, notify),
+            prescription_id,
+            prescription.child_id,
+            result,
         )
     return result

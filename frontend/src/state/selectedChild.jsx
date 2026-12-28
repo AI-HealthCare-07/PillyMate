@@ -153,6 +153,20 @@ export function SelectedChildProvider({ children: content }) {
     rememberChild(id);
   }, []);
 
+  /** 서버에서 받은 목록을 화면에 반영해요. 보던 아이가 목록에 없으면 첫 아이로 바꿔요. */
+  const applyList = useCallback((rows) => {
+    const list = rows.map(fromServerChild);
+    setChildList(list);
+    setChildId((current) => {
+      const next = list.some((c) => c.id === current) ? current : (list[0]?.id ?? null);
+      rememberChild(next);
+      return next;
+    });
+    setLoadError('');
+    setStatus('ready');
+    return list;
+  }, []);
+
   /**
    * 서버에서 내 자녀 목록을 다시 받아요. 앱을 열 때(로그인 직후 포함)와 MY에 들어올 때 불러요.
    * quiet: 다른 보호자가 바꾼 것을 받을 때 — 불러오는 중·실패 표시로 바꾸지 않아 화면이 깜빡이지 않아요.
@@ -174,14 +188,7 @@ export function SelectedChildProvider({ children: content }) {
     }
     inflight.current = fetchChildren();
     try {
-      const list = (await inflight.current).map(fromServerChild);
-      setChildList(list);
-      setChildId((current) => {
-        const next = list.some((c) => c.id === current) ? current : (list[0]?.id ?? null);
-        rememberChild(next);
-        return next;
-      });
-      setStatus('ready');
+      applyList(await inflight.current);
       return true;
     } catch (error) {
       // 목록을 비우지 않아요 — 실패를 '아이 없음'으로 보이면 보호자가 아이를 다시 등록할 수 있어요.
@@ -194,7 +201,27 @@ export function SelectedChildProvider({ children: content }) {
     } finally {
       inflight.current = null;
     }
-  }, []);
+  }, [applyList]);
+
+  /**
+   * 지금 시점의 목록을 꼭 새로 받아 돌려줘요. 푸시를 눌렀을 때 그 아이가 아직 내 목록에 있는지 볼 때 써요.
+   * 진행 중인 요청은 바뀌기 전 값일 수 있어 끝나기를 기다린 뒤 다시 보내요. 못 받으면 null이에요.
+   */
+  const loadLatestChildren = useCallback(async () => {
+    while (inflight.current) await inflight.current.catch(() => {});
+    if (!hasLoginToken()) return null;
+    inflight.current = fetchChildren();
+    try {
+      return applyList(await inflight.current);
+    } catch (error) {
+      // 푸시로 새로 연 앱은 이 요청이 첫 목록이에요. 실패로 알려야 홈에 '다시 불러오기'가 나와요. 받아 둔 목록이 있으면 그대로 둬요.
+      setLoadError(error.message);
+      setStatus((current) => (current === 'ready' ? current : 'error'));
+      return null;
+    } finally {
+      inflight.current = null;
+    }
+  }, [applyList]);
 
   useEffect(() => {
     refreshChildren();
@@ -283,12 +310,13 @@ export function SelectedChildProvider({ children: content }) {
       status,
       loadError,
       refreshChildren,
+      loadLatestChildren,
       selectChild,
       addChild,
       updateChild,
       removeChild,
     }),
-    [childList, childId, status, loadError, refreshChildren, selectChild, addChild, updateChild, removeChild],
+    [childList, childId, status, loadError, refreshChildren, loadLatestChildren, selectChild, addChild, updateChild, removeChild],
   );
   return <SelectedChildContext.Provider value={value}>{content}</SelectedChildContext.Provider>;
 }
