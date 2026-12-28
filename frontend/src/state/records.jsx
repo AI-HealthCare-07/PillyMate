@@ -357,6 +357,8 @@ function useServerPrescriptionRecords() {
         // 버전을 먼저 읽어요. 그 뒤에 받는 값은 이 버전과 같거나 더 새 값이에요. 실패해도 기록은 받아요.
         const latest = await fetchChildVersions().catch(() => null);
         if (cancelled) return;
+        // 투약의뢰서처럼 이 값을 안 뒤에 받기 시작하는 칸이 있어서, 기록을 다 받기 전에 먼저 알려요.
+        if (latest) publish(latest);
         const savesBefore = doseSaves.current;
         for (const childId of latest ? ids : []) {
           const version = latest[childId]?.records;
@@ -425,7 +427,6 @@ function useServerPrescriptionRecords() {
           }
           if (doseLogs[i] && !savedMeanwhile) seen.current.doses[childId] = version.doses;
         });
-        if (latest) publish(latest);
         const visitsOfChild = (childId) => built.filter((r) => r.visit.childId === childId).map((r) => r.visit.id);
         setRecords((prev) => ({
           visits: [
@@ -863,6 +864,8 @@ export function RecordsProvider({ children }) {
         homeMeds: server.versions[childId]?.home_meds ?? '',
         requests: server.versions[childId]?.requests ?? '',
       }),
+      /** 버전 토큰을 한 번이라도 받았는지 */
+      syncVersionsKnown: Object.keys(server.versions).length > 0,
       guidesOf: (childId) => (childId ? allGuides.filter((g) => g.childId === childId) : allGuides),
       /** 처방(건강기록 id)별 복약 알림을 켰는지. 처음엔 모두 켜져 있어요. 서버 처방은 저장된 값이에요. */
       isAlarmOn,

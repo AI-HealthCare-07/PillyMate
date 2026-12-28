@@ -139,6 +139,34 @@ for (const [size, width] of [['휴대폰', 390], ['넓은 화면', 1440]]) {
   });
 }
 
+test('어린이집 탭: 새로 열면 목록과 상세를 한 번씩만 받고, 버전을 받지 못해도 목록은 보인다', async ({ page }) => {
+  const s = await seed();
+  await makeRequest(s);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openHome(page, s);
+  const got = { list: 0, detail: 0 };
+  page.on('request', (r) => {
+    const { pathname } = new URL(r.url());
+    if (r.method() !== 'GET') return;
+    if (/\/children\/\d+\/medication-requests$/.test(pathname)) got.list += 1;
+    if (/\/medication-requests\/\d+$/.test(pathname)) got.detail += 1;
+  });
+  const waiting = main(page).getByText('선생님이 아직 투약확인서를 쓰지 않았어요.');
+  await page.goto('/history?tab=daycare');
+  await expect(waiting).toBeVisible();
+  const checked = page.waitForResponse('**/api/v1/children/versions');
+  await page.clock.runFor(6_000); // 바뀐 것이 없으면 5초마다 확인해도 다시 받지 않아요
+  await checked;
+  await page.waitForLoadState('networkidle');
+  expect(got).toEqual({ list: 1, detail: 1 });
+
+  await page.route('**/api/v1/children/versions', (r) => r.fulfill({ status: 500, json: {} }));
+  await page.reload();
+  await page.clock.runFor(3_000);
+  await expect(requestRows(page)).toHaveCount(1);
+  await expect(waiting).toBeVisible();
+});
+
 test('어린이집 탭: 휴대폰에서 의뢰서를 지우면 목록으로 돌아가고 서버에서도 없어진다', async ({ page }) => {
   const s = await seed();
   const request = await makeRequest(s);
