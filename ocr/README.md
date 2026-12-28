@@ -285,7 +285,7 @@ CLOVA 원문 층(약 이름·보험코드·날짜가 읽은 글자 안에 있는
 | `ocr_confidence_policy.py` | 신뢰도 판정 `judge_ocr_confidence()` (OK·REVIEW·RETAKE) |
 | `clova_ocr_client.py` | CLOVA OCR(General V2) 동기 호출, 타임아웃, 오류 변환 |
 | `ocr_exceptions.py` | `OcrError`와 하위 예외 |
-| `text_layout_utils.py` | 기울기 보정, 좌표로 행 묶기, 신뢰도 평균 |
+| `text_layout_utils.py` | 화소 수에 따른 좌표 크기 맞추기, 기울기 보정, 좌표로 행 묶기, 신뢰도 평균 |
 | `photo_direction.py` | 글자 방향 판단, 좌표 보정, 재인식할 사진 회전 |
 | `prescription_parser.py` | 처방전 양식 → 항목(한글 키). 약 표 머리글을 찾는 방법은 [다른 양식 처방전 문서](../docs/experiments/OCR_다른양식_처방전_약표_머리글_인식_개선_2026-12-16.md) |
 | `medicine_bag_parser.py` | 약봉투(영수증 + 복약안내) → 항목(한글 키). 날짜 3종(`-`·`.`·8자리) 지원 |
