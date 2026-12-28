@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 584건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 586건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -637,6 +637,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [부보호자가 본인 복약 기록을 저장하는 중에 다른 사람의 기록이라는 안내가 나옴](troubleshooting/code-review/2026-12-25_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EB%B3%B8%EC%9D%B8_%EB%B3%B5%EC%95%BD_%EC%A0%80%EC%9E%A5_%EC%A4%91_%EA%B6%8C%ED%95%9C_%EC%95%88%EB%82%B4_PR275_soooni1229-art.md)
 
 - [부보호자가 지난 복약 기록을 체크하면 수정 화면이 닫힘](troubleshooting/code-review/2026-12-26_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EC%A7%80%EB%82%9C_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%88%98%EC%A0%95_%ED%99%94%EB%A9%B4_%EB%8B%AB%ED%9E%98_PR275_soooni1229-art.md)
+- [아는 말이 되풀이되는 긴 질문에서 지난 처방 질문 검사가 서버를 멈출 수 있음](troubleshooting/code-review/2026-12-28_%EA%B8%B4_%EB%B0%98%EB%B3%B5_%EC%A7%88%EB%AC%B8%EC%97%90%EC%84%9C_%EC%A7%80%EB%82%9C_%EC%B2%98%EB%B0%A9_%EC%A7%88%EB%AC%B8_%EA%B2%80%EC%82%AC%EA%B0%80_%EC%84%9C%EB%B2%84%EB%A5%BC_%EB%A9%88%EC%B6%9C_%EC%88%98_%EC%9E%88%EC%9D%8C_PR333_JR1121-oss.md)
+- [기간만 말한 질문에도 지난 처방 지시가 붙음](troubleshooting/code-review/2026-12-28_%EA%B8%B0%EA%B0%84%EB%A7%8C_%EB%A7%90%ED%95%9C_%EC%A7%88%EB%AC%B8%EC%97%90%EB%8F%84_%EC%A7%80%EB%82%9C_%EC%B2%98%EB%B0%A9_%EC%A7%80%EC%8B%9C%EA%B0%80_%EB%B6%99%EC%9D%8C_PR333_JR1121-oss.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
