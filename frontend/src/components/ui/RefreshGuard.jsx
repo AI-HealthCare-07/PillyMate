@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { readToken } from '../../api/authSession.js';
+import { isAccountChanged, readToken } from '../../api/authSession.js';
 import { subscribeUnsaved, unsavedLabels } from '../../state/unsaved.js';
 import { AlertDialog } from './AlertDialog.jsx';
 import { Button } from './Button.jsx';
@@ -82,8 +82,8 @@ export function RefreshGuard() {
       pull = null;
     };
     const warn = (e) => {
-      // 로그아웃, 탈퇴, 로그인 만료는 토큰을 지운 뒤 화면을 새로 불러와요. 그때는 묻지 않아요.
-      if (leaving || !readToken()) return;
+      // 로그아웃, 탈퇴, 로그인 만료는 토큰을 지운 뒤, 다른 탭의 계정 변경은 바로 화면을 새로 불러와요. 그때는 묻지 않아요.
+      if (leaving || !readToken() || isAccountChanged()) return;
       e.preventDefault();
       e.returnValue = '';
     };

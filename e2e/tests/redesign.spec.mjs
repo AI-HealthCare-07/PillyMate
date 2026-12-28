@@ -239,7 +239,7 @@ for (const width of [390, 1440]) {
 /** 아침 탭을 기다리지 않고 홈을 열어요. 받지 못했거나 받는 중인 화면을 볼 때 써요. */
 async function visitHome(page, s) {
   await page.clock.install({ time: new Date(`${s.today}T09:00:00+09:00`) });
-  await page.addInitScript((token) => sessionStorage.setItem('access_token', token), s.owner.token);
+  await page.addInitScript((token) => localStorage.setItem('access_token', token), s.owner.token);
   await page.goto('/home');
 }
 

@@ -12,7 +12,7 @@
  * 실패하면 ApiError를 던져요. error.status(HTTP 코드)와 error.message(화면에 보여 줄 한국어 문구)를 쓰면 돼요.
  */
 
-import { TOKEN_KEY, handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 
 const BASE = '/api/v1';
 
@@ -39,7 +39,7 @@ function messageOf(body, fallback) {
 }
 
 async function request(path, { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT_MS, fallback } = {}) {
-  const token = sessionStorage.getItem(TOKEN_KEY);
+  const token = readToken();
   if (!token) throw new ApiError(401, '로그인이 필요해요.');
 
   const controller = new AbortController();

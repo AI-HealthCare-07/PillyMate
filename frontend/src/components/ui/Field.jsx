@@ -20,12 +20,11 @@ export function Field({ label, labelNote, helper, error, action, multiline = fal
   return (
     <div className={`flex flex-col gap-2 ${className}`}>
       <span className="text-14 font-semibold text-ink"><label htmlFor={id}>{label}</label>{labelNote && <span id={noteId} className="font-medium text-muted"> {labelNote}</span>}</span>
-      {action ? (
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">{control}</div>
-          <div className="shrink-0">{action}</div>
-        </div>
-      ) : control}
+      {/* 버튼이 없을 때도 같은 구조로 감싸요. 입력 중에 버튼이 생겨도 칸이 새로 만들어지지 않아 초점과 치던 글자가 남아요. */}
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1">{control}</div>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
       {(error || helper) && (
         <p id={helpId} className={`text-13 ${error ? 'text-danger' : 'text-muted'}`}>{error || helper}</p>
       )}
