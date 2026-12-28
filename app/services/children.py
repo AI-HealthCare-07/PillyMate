@@ -117,7 +117,9 @@ async def create_child(guardian: Guardian, data: ChildCreateRequest) -> Child:
             consent_agreed_at=now(),
         )
         # 항목별 동의 기록 — 건강정보(민감정보) 동의를 따로 남긴다 (개인정보 보호법 제23조)
-        await record_guardian_consents(child, guardian, data.consent_version)
+        # 데모 계정은 받는 메일함이 없고 가상의 아이만 쓴다. 메일 확인 없이 법정대리인 확인을 마친 것으로 남긴다.
+        is_demo = guardian.email == config.DEMO_GUARDIAN_EMAIL.lower()
+        await record_guardian_consents(child, guardian, data.consent_version, confirmed=is_demo)
         return child
 
 

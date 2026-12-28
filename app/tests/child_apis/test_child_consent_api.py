@@ -214,6 +214,21 @@ class TestGuardianEmailCodeAPI(TestCase):
         again = await post(f"/children/{child_id}/guardian-code/confirm", json={"code": code}, headers=headers)
         assert again.status_code == status.HTTP_409_CONFLICT  # 이미 확인함
 
+    async def test_demo_account_skips_mail_code_but_not_child_consent(self) -> None:
+        headers = await login(config.DEMO_GUARDIAN_EMAIL)
+        send = AsyncMock()
+        with patch("app.services.child_consents.send_mail", send):
+            baby = await register(headers, name="데모아기", birth_date=birth_date_years_ago(1))
+            teen = await register(headers, name="데모청소년", birth_date=birth_date_years_ago(15))
+
+        send.assert_not_awaited()
+        state = (await get(f"/children/{baby}/consents", headers=headers)).json()["state"]
+        assert (state["guardian_confirm_required"], state["guardian_confirmed"]) == (False, True)
+        assert state["can_register_prescription"] is True
+        # 만 14세 이상은 데모 계정도 아이 본인 동의가 있어야 한다
+        state = (await get(f"/children/{teen}/consents", headers=headers)).json()["state"]
+        assert (state["child_consent_required"], state["can_register_prescription"]) == (True, False)
+
     async def test_wrong_code_five_times_locks_and_other_guardian_cannot_confirm(self) -> None:
         headers = await login("wrongcode@example.com")
         stranger = await login("strangercode@example.com")
