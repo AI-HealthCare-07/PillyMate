@@ -5,6 +5,7 @@ import { enablePush, pushStatus, PushApiError } from '../../api/webPush.js';
 import { Button } from './Button.jsx';
 import { MascotIllustration } from './illustrations.jsx';
 import { Modal } from './Modal.jsx';
+import { refreshPush } from './PushOptIn.jsx';
 import { DialogActions } from './DialogActions.jsx';
 
 /** 방금 만든 가이드에서만, 이 기기의 보호자마다 한 번씩 알림을 안내해요. */
@@ -46,6 +47,7 @@ export function PushPrimer({ times }) {
     setError('');
     try {
       await enablePush();
+      refreshPush();
       close();
     } catch (failure) {
       setError(failure instanceof PushApiError ? failure.message : '알림을 켜지 못했어요. 잠시 후 다시 시도해 주세요.');

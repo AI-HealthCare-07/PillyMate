@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
-import { AppShell, Body, Header } from '../ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../ui/layout.jsx';
 import { Panel, SlowOnly } from '../ui/misc.jsx';
 import { requiredConsents } from '../../data/consents.js';
 import { useRecords } from '../../state/records.jsx';
@@ -53,15 +53,15 @@ export function PrescriptionConsentGate({ prescriptionId, go, back, onTab, child
     : childList.some(isConsentBlocked) && !serverLoaded && !serverError;
   if (waiting) {
     return (
-      <AppShell tab="upload" onTab={onTab} header={<Header title="처방 내용 확인" onBack={() => back('history')} />}>
-        <Body><SlowOnly><p role="status" className="text-15 text-muted">처방을 불러오고 있어요.</p></SlowOnly></Body>
+      <AppShell tab="upload" onTab={onTab} hero={<PageHero title="처방 내용 확인" onBack={() => back('history')} />}>
+        <Body className="!pt-0"><SlowOnly><Panel role="status" className="p-5 text-15 text-muted shadow-lift">처방을 불러오고 있어요.</Panel></SlowOnly></Body>
       </AppShell>
     );
   }
   if (!child) return children;
   return (
-    <AppShell tab="upload" onTab={onTab} header={<Header title="처방 내용 확인" onBack={() => back('history')} />}>
-      <Body>
+    <AppShell tab="upload" onTab={onTab} hero={<PageHero title="처방 내용 확인" onBack={() => back('history')} />}>
+      <Body className="!gap-4 !pt-0">
         <ConsentRequiredCard child={child} go={go} />
         <p className="text-14 text-muted">읽은 처방은 기록에 남아 있어요. 동의를 마치고 다시 열어 주세요.</p>
       </Body>

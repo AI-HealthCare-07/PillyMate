@@ -24,7 +24,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ---
 
-개별 사례 584건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
+개별 사례 597건을 분야별로 분리했다. 기존 파일명 날짜는 관련 PR의 Git 기록, 이번에 분리한 신규 사례의 날짜는 기록 정리일(2026-12-24)을 기준으로 한다.
 
 ## 1. 인프라·개발 환경
 
@@ -57,6 +57,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [투약의뢰서 공유 링크에 요청을 몇 번이든 보낼 수 있음](troubleshooting/infrastructure/2026-12-24_%ED%88%AC%EC%95%BD%EC%9D%98%EB%A2%B0%EC%84%9C_%EA%B3%B5%EC%9C%A0_%EB%A7%81%ED%81%AC%EC%97%90_%EC%9A%94%EC%B2%AD%EC%9D%84_%EB%AA%87_%EB%B2%88%EC%9D%B4%EB%93%A0_%EB%B3%B4%EB%82%BC_%EC%88%98_%EC%9E%88%EC%9D%8C_PR274_JR1121-oss.md)
 - [탈퇴·삭제한 정보가 MySQL 변경 기록에 30일 이상 남을 수 있음](troubleshooting/infrastructure/2026-12-25_%ED%83%88%ED%87%B4%C2%B7%EC%82%AD%EC%A0%9C%ED%95%9C_%EC%A0%95%EB%B3%B4%EA%B0%80_MySQL_%EB%B3%80%EA%B2%BD_%EA%B8%B0%EB%A1%9D%EC%97%90_30%EC%9D%BC_%EC%9D%B4%EC%83%81_%EB%82%A8%EC%9D%84_%EC%88%98_%EC%9E%88%EC%9D%8C_PR281_JR1121-oss.md)
 - [자동 검사가 한국 시간 자정에 걸치면 테스트 33개가 한꺼번에 실패함](troubleshooting/infrastructure/2026-12-26_%EC%9E%90%EC%A0%95%EC%97%90_%EA%B1%B8%EC%B9%9C_%EC%9E%90%EB%8F%99%EA%B2%80%EC%82%AC_%EC%8B%A4%ED%8C%A8_PR301_kangkiwi.md)
+- [자동 배포로 바꾼 뒤 설문이 열리지 않고 홈 설문 카드도 사라짐](troubleshooting/infrastructure/2026-12-27_%EC%9E%90%EB%8F%99_%EB%B0%B0%ED%8F%AC%EB%A1%9C_%EB%B0%94%EA%BE%BC_%EB%92%A4_%EC%84%A4%EB%AC%B8%EC%9D%B4_%EC%97%B4%EB%A6%AC%EC%A7%80_%EC%95%8A%EA%B3%A0_%ED%99%88_%EC%84%A4%EB%AC%B8_%EC%B9%B4%EB%93%9C%EB%8F%84_%EC%82%AC%EB%9D%BC%EC%A7%90_PR323_JR1121-oss.md)
 
 ## 2. OCR
 
@@ -297,6 +298,8 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ## 7. 화면·데이터 흐름
 
+- [교사가 투약 결과를 보낸 뒤 두 탭이 같은 문서를 보여 줌](troubleshooting/frontend/2026-12-28_%EA%B5%90%EC%82%AC%EA%B0%80_%ED%88%AC%EC%95%BD_%EA%B2%B0%EA%B3%BC%EB%A5%BC_%EB%B3%B4%EB%82%B8_%EB%92%A4_%EB%91%90_%ED%83%AD%EC%9D%B4_%EA%B0%99%EC%9D%80_%EB%AC%B8%EC%84%9C%EB%A5%BC_%EB%B3%B4%EC%97%AC_%EC%A4%8C_PR330_thgPwls98.md)
+- [돌봄 선생님을 "돌봄 선생님님"으로 부르고 PIN 뒤에 "를"을 붙임](troubleshooting/frontend/2026-12-28_%EB%8F%8C%EB%B4%84_%EC%84%A0%EC%83%9D%EB%8B%98%EC%9D%84_%EC%84%A0%EC%83%9D%EB%8B%98%EB%8B%98%EC%9C%BC%EB%A1%9C_%EB%B6%80%EB%A5%B4%EA%B3%A0_PIN_%EB%92%A4%EC%97%90_%EB%A5%BC%EC%9D%84_%EB%B6%99%EC%9E%84_PR330_thgPwls98.md)
 - [부보호자가 다른 보호자의 복약 기록을 취소할 수 있음](troubleshooting/frontend/2026-12-24_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%9E%91%EC%84%B1%EC%9E%90_%EA%B6%8C%ED%95%9C_PR275_soooni1229-art.md)
 
 - [조건이 붙은 용법의 약을 묻지 않고 정해진 약으로 등록할 수 있었음](troubleshooting/frontend/2026-12-25_%EC%A1%B0%EA%B1%B4%EC%9D%B4_%EB%B6%99%EC%9D%80_%EC%9A%A9%EB%B2%95%EC%9D%98_%EC%95%BD%EC%9D%84_%EB%AC%BB%EC%A7%80_%EC%95%8A%EA%B3%A0_%EC%A0%95%ED%95%B4%EC%A7%84_%EC%95%BD%EC%9C%BC%EB%A1%9C_%EB%93%B1%EB%A1%9D%ED%95%A0_%EC%88%98_%EC%9E%88%EC%97%88%EC%9D%8C_PR304_thgPwls98.md)
@@ -378,9 +381,16 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [약 검색 결과에서 약 이름을 읽기 어려움](troubleshooting/frontend/2026-12-24_%EC%95%BD_%EA%B2%80%EC%83%89_%EA%B2%B0%EA%B3%BC%EC%97%90%EC%84%9C_%EC%95%BD_%EC%9D%B4%EB%A6%84%EC%9D%84_%EC%9D%BD%EA%B8%B0_%EC%96%B4%EB%A0%A4%EC%9B%80_PR271_thgPwls98.md)
 - [홈의 집 약 칩이 한 줄에 하나씩 쌓임](troubleshooting/frontend/2026-12-24_%ED%99%88%EC%9D%98_%EC%A7%91_%EC%95%BD_%EC%B9%A9%EC%9D%B4_%ED%95%9C_%EC%A4%84%EC%97%90_%ED%95%98%EB%82%98%EC%94%A9_%EC%8C%93%EC%9E%84_PR271_thgPwls98.md)
 - [삼성 인터넷에서 '사진 찍기'를 누르면 카메라 대신 사진첩이 열림](troubleshooting/frontend/2026-12-24_%EC%82%BC%EC%84%B1_%EC%9D%B8%ED%84%B0%EB%84%B7%EC%97%90%EC%84%9C_%EC%82%AC%EC%A7%84_%EC%B0%8D%EA%B8%B0%EB%A5%BC_%EB%88%84%EB%A5%B4%EB%A9%B4_%EC%B9%B4%EB%A9%94%EB%9D%BC_%EB%8C%80%EC%8B%A0_%EC%82%AC%EC%A7%84%EC%B2%A9%EC%9D%B4_%EC%97%B4%EB%A6%BC_PR273_JR1121-oss.md)
+- [갤럭시에서 '앨범/파일'을 누르면 앨범 대신 카메라와 파일 선택 창이 열림](troubleshooting/frontend/2026-12-27_%EA%B0%A4%EB%9F%AD%EC%8B%9C%EC%97%90%EC%84%9C_%EC%95%A8%EB%B2%94_%ED%8C%8C%EC%9D%BC%EC%9D%84_%EB%88%84%EB%A5%B4%EB%A9%B4_%EC%95%A8%EB%B2%94_%EB%8C%80%EC%8B%A0_%EC%B9%B4%EB%A9%94%EB%9D%BC%EC%99%80_%ED%8C%8C%EC%9D%BC_%EC%84%A0%ED%83%9D_%EC%B0%BD%EC%9D%B4_%EC%97%B4%EB%A6%BC_PR315_JR1121-oss.md)
 - [법정대리인 인증번호 메일이 실패하면 1분 동안 다시 받을 수 없고, 전에 받은 번호도 쓸 수 없음](troubleshooting/frontend/2026-12-24_%EB%B2%95%EC%A0%95%EB%8C%80%EB%A6%AC%EC%9D%B8_%EC%9D%B8%EC%A6%9D%EB%B2%88%ED%98%B8_%EB%A9%94%EC%9D%BC%EC%9D%B4_%EC%8B%A4%ED%8C%A8%ED%95%98%EB%A9%B4_1%EB%B6%84_%EB%8F%99%EC%95%88_%EB%8B%A4%EC%8B%9C_%EB%B0%9B%EC%9D%84_%EC%88%98_%EC%97%86%EC%9D%8C_PR274_JR1121-oss.md)
 - [집 해열제를 먹인 뒤 처방 해열제를 '먹였어요'로 체크해도 같은 성분이라고 알리지 않음](troubleshooting/frontend/2026-12-24_%EC%A7%91_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EB%A8%B9%EC%9D%B8_%EB%92%A4_%EC%B2%98%EB%B0%A9_%ED%95%B4%EC%97%B4%EC%A0%9C%EB%A5%BC_%EC%B2%B4%ED%81%AC%ED%95%B4%EB%8F%84_%EC%95%8C%EB%A6%AC%EC%A7%80_%EC%95%8A%EC%9D%8C_PR278_JR1121-oss.md)
 - [앱을 닫았다 열면 12시간이 안 지났어도 로그아웃됨](troubleshooting/frontend/2026-12-28_%EC%95%B1%EC%9D%84_%EB%8B%AB%EC%95%98%EB%8B%A4_%EC%97%B4%EB%A9%B4_12%EC%8B%9C%EA%B0%84%EC%9D%B4_%EC%95%88_%EC%A7%80%EB%82%AC%EC%96%B4%EB%8F%84_%EB%A1%9C%EA%B7%B8%EC%95%84%EC%9B%83%EB%90%A8_PR334_JR1121-oss.md)
+- [휴대폰에서 투약의뢰서를 PDF로 저장할 수 없음](troubleshooting/frontend/2026-12-27_%ED%9C%B4%EB%8C%80%ED%8F%B0%EC%97%90%EC%84%9C_%ED%88%AC%EC%95%BD%EC%9D%98%EB%A2%B0%EC%84%9C%EB%A5%BC_PDF%EB%A1%9C_%EC%A0%80%EC%9E%A5%ED%95%A0_%EC%88%98_%EC%97%86%EC%9D%8C_PR322_JR1121-oss.md)
+- [함께 먹는 약 확인을 받지 못하면 홈이 문제없는 것처럼 보임](troubleshooting/frontend/2026-12-27_%ED%95%A8%EA%BB%98_%EB%A8%B9%EB%8A%94_%EC%95%BD_%ED%99%95%EC%9D%B8%EC%9D%84_%EB%B0%9B%EC%A7%80_%EB%AA%BB%ED%95%98%EB%A9%B4_%ED%99%88%EC%9D%B4_%EB%AC%B8%EC%A0%9C%EC%97%86%EB%8A%94_%EA%B2%83%EC%B2%98%EB%9F%BC_%EB%B3%B4%EC%9E%84_PR326_thgPwls98.md)
+- [확인 화면에서 지운 값이 다른 화면에 다녀오면 다시 나옴](troubleshooting/frontend/2026-12-27_%ED%99%95%EC%9D%B8_%ED%99%94%EB%A9%B4%EC%97%90%EC%84%9C_%EC%A7%80%EC%9A%B4_%EA%B0%92%EC%9D%B4_%EB%8B%A4%EB%A5%B8_%ED%99%94%EB%A9%B4%EC%97%90_%EB%8B%A4%EB%85%80%EC%98%A4%EB%A9%B4_%EB%8B%A4%EC%8B%9C_%EB%82%98%EC%98%B4_PR326_thgPwls98.md)
+- [다른 아이를 골라 둔 채 다시 찍으면 그 아이의 처방 올리기가 열림](troubleshooting/frontend/2026-12-27_%EB%8B%A4%EB%A5%B8_%EC%95%84%EC%9D%B4%EB%A5%BC_%EA%B3%A8%EB%9D%BC_%EB%91%94_%EC%B1%84_%EB%8B%A4%EC%8B%9C_%EC%B0%8D%EC%9C%BC%EB%A9%B4_%EA%B7%B8_%EC%95%84%EC%9D%B4%EC%9D%98_%EC%B2%98%EB%B0%A9_%EC%98%AC%EB%A6%AC%EA%B8%B0%EA%B0%80_%EC%97%B4%EB%A6%BC_PR326_thgPwls98.md)
+- [휴대폰 확인 화면의 약봉투 버튼이 납작하게 눌림](troubleshooting/frontend/2026-12-27_%ED%9C%B4%EB%8C%80%ED%8F%B0_%ED%99%95%EC%9D%B8_%ED%99%94%EB%A9%B4%EC%9D%98_%EC%95%BD%EB%B4%89%ED%88%AC_%EB%B2%84%ED%8A%BC%EC%9D%B4_%EB%82%A9%EC%9E%91%ED%95%98%EA%B2%8C_%EB%88%8C%EB%A6%BC_PR326_thgPwls98.md)
+- [아이 본인 동의 화면의 거부 안내가 실제 규칙과 다름](troubleshooting/frontend/2026-12-27_%EC%95%84%EC%9D%B4_%EB%B3%B8%EC%9D%B8_%EB%8F%99%EC%9D%98_%ED%99%94%EB%A9%B4%EC%9D%98_%EA%B1%B0%EB%B6%80_%EC%95%88%EB%82%B4%EA%B0%80_%EC%8B%A4%EC%A0%9C_%EA%B7%9C%EC%B9%99%EA%B3%BC_%EB%8B%A4%EB%A6%84_PR326_thgPwls98.md)
 
 ## 8. 코드 리뷰에서 잡은 문제
 
@@ -637,6 +647,9 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [부보호자가 본인 복약 기록을 저장하는 중에 다른 사람의 기록이라는 안내가 나옴](troubleshooting/code-review/2026-12-25_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EB%B3%B8%EC%9D%B8_%EB%B3%B5%EC%95%BD_%EC%A0%80%EC%9E%A5_%EC%A4%91_%EA%B6%8C%ED%95%9C_%EC%95%88%EB%82%B4_PR275_soooni1229-art.md)
 
 - [부보호자가 지난 복약 기록을 체크하면 수정 화면이 닫힘](troubleshooting/code-review/2026-12-26_%EB%B6%80%EB%B3%B4%ED%98%B8%EC%9E%90_%EC%A7%80%EB%82%9C_%EB%B3%B5%EC%95%BD_%EA%B8%B0%EB%A1%9D_%EC%88%98%EC%A0%95_%ED%99%94%EB%A9%B4_%EB%8B%AB%ED%9E%98_PR275_soooni1229-art.md)
+- [본인 동의 화면이 저장 위치와 보관 기간까지 접어 둬 보지 못하고 동의할 수 있음](troubleshooting/code-review/2026-12-27_%EB%B3%B8%EC%9D%B8_%EB%8F%99%EC%9D%98_%ED%99%94%EB%A9%B4%EC%9D%B4_%EC%A0%80%EC%9E%A5_%EC%9C%84%EC%B9%98%EC%99%80_%EB%B3%B4%EA%B4%80_%EA%B8%B0%EA%B0%84%EA%B9%8C%EC%A7%80_%EC%A0%91%EC%96%B4_%EB%91%AC_%EB%B3%B4%EC%A7%80_%EB%AA%BB%ED%95%98%EA%B3%A0_%EB%8F%99%EC%9D%98%ED%95%A0_%EC%88%98_%EC%9E%88%EC%9D%8C_PR326_thgPwls98.md)
+- [휴대폰 홈에서 알레르기 경고가 먹였어요 버튼보다 아래에 있음](troubleshooting/code-review/2026-12-27_%ED%9C%B4%EB%8C%80%ED%8F%B0_%ED%99%88%EC%97%90%EC%84%9C_%EC%95%8C%EB%A0%88%EB%A5%B4%EA%B8%B0_%EA%B2%BD%EA%B3%A0%EA%B0%80_%EB%A8%B9%EC%98%80%EC%96%B4%EC%9A%94_%EB%B2%84%ED%8A%BC%EB%B3%B4%EB%8B%A4_%EC%95%84%EB%9E%98%EC%97%90_%EC%9E%88%EC%9D%8C_PR326_thgPwls98.md)
+- [휴대폰 홈에서 옆 카드를 터치하면 먹이지 않은 약이 먹였어요로 저장됨](troubleshooting/code-review/2026-12-27_%ED%9C%B4%EB%8C%80%ED%8F%B0_%ED%99%88%EC%97%90%EC%84%9C_%EC%98%86_%EC%B9%B4%EB%93%9C%EB%A5%BC_%ED%84%B0%EC%B9%98%ED%95%98%EB%A9%B4_%EB%A8%B9%EC%9D%B4%EC%A7%80_%EC%95%8A%EC%9D%80_%EC%95%BD%EC%9D%B4_%EB%A8%B9%EC%98%80%EC%96%B4%EC%9A%94%EB%A1%9C_%EC%A0%80%EC%9E%A5%EB%90%A8_PR326_thgPwls98.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

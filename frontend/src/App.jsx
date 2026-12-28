@@ -11,7 +11,7 @@ import { LoginScreen } from './screens/auth.jsx';
 import { ChildAddScreen, ChildEditScreen } from './screens/children.jsx';
 import { ReadingScreen, UploadScreen } from './screens/upload.jsx';
 import { ConfirmScreen } from './screens/confirm.jsx';
-import { getPrescriptionDraft } from './screens/fe2Draft.js';
+import { clearRetakeCarry, getPrescriptionDraft } from './screens/fe2Draft.js';
 import { PrescriptionConsentGate } from './components/child/ConsentRequired.jsx';
 import { GuideErrorScreen, GuideLoadingScreen, GuideScreen } from './screens/guide.jsx';
 import { HistoryScreen } from './screens/history.jsx';
@@ -146,12 +146,21 @@ function useScrollTopOnPathChange(pathname) {
   }, [pathname]);
 }
 
+/** 다시 찍기로 이어 줄 값은 처방 올리기 → 읽는 중 → 확인을 벗어나면 지워요(다음 처방에 섞이지 않게). */
+const RETAKE_PATHS = [ROUTES.upload.path, ROUTES.reading.path, ROUTES.confirm.path];
+function useForgetRetakeCarry(pathname) {
+  useEffect(() => {
+    if (!RETAKE_PATHS.includes(pathname)) clearRetakeCarry();
+  }, [pathname]);
+}
+
 export default function App() {
   useReloadRestoredPageWhenSignedOut();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   useReloadOnAccountChange(pathname);
   useScrollTopOnPathChange(pathname);
+  useForgetRetakeCarry(pathname);
   const chatSession = pathname === '/login'
     ? 'logged-out'
     : guardianIdOf() || 'anonymous';
