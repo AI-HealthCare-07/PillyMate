@@ -3,7 +3,7 @@
  * GET /children/{id}/alarms: 아이의 확정된 처방마다 { prescription_id, enabled, times: { 아침: '08:00' }, start_date, end_date }
  * PATCH /prescriptions/{id}/alarms: { enabled?, times? } — 보낸 항목만 바꿔요.
  */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 
 export class AlarmApiError extends Error {
   constructor(message, status = 0) {
@@ -14,7 +14,7 @@ export class AlarmApiError extends Error {
 }
 
 export async function request(path, { method = 'GET', body, timeoutMs, fallback = '알림 설정을 불러오지 못했어요.' } = {}) {
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   // 시간 제한은 직접 끊어요. AbortSignal.timeout은 오래된 브라우저(iOS 15 등)에 없어서 요청을 보내지도 못해요.
   const controller = timeoutMs ? new AbortController() : null;
   const timer = controller && setTimeout(() => controller.abort(), timeoutMs);

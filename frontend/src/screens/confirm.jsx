@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
-import { AlertTriangle, Camera, ChevronLeft, Eye, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertTriangle, Eye, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button, SmallButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
-import { Panel, SelectChip, SlowOnly } from '../components/ui/misc.jsx';
+import { SelectChip, SlowOnly } from '../components/ui/misc.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
 import { AlertDialog } from '../components/ui/AlertDialog.jsx';
-import { AppShell, Header } from '../components/ui/layout.jsx';
+import { AppShell, PageHero } from '../components/ui/layout.jsx';
 import { LowConfidenceBanner } from '../components/rx/Highlight.jsx';
 import { MedList, emptyMed, fillGuessedFields, isMissing, medFields, nameChoiceOf, needsFieldCheck, needsNameCheck, prepareOcrMed } from '../components/rx/meds.jsx';
 import { answered, asNeededPerDay, asNeededTiming, confirmPrescription, needsAsNeededCheck, needsRouteCheck, showReadMaxCount, toConfirmItem, withConfirmedMeds } from '../api/prescriptionConfirm.js';
@@ -20,7 +20,7 @@ import { DiagnosisPicker, SymptomPicker } from '../components/rx/DiagnosisInput.
 import { useUnsaved } from '../state/unsaved.js';
 // 확정 전에 고친 값(confirmEdits)은 처방 번호별로 fe2Draft에 둬요. 처방·아이를 지울 때 함께 지우려고요.
 import {
-  clearConfirmEdits, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, setPrescriptionDraft,
+  clearConfirmEdits, clearRetakeCarry, findUploadByPrescription, forgetPrescriptionDrafts, getConfirmEdits, getPrescriptionDraft, saveConfirmEdits, saveUploadSourceType, setPrescriptionDraft, setRetakeCarry,
 } from './fe2Draft.js';
 import { dateParts, fromKey, medKey, todayKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
@@ -35,17 +35,6 @@ const DOC_WORDS = {
   PRESCRIPTION: { name: '처방전', withAnd: '처방전과', dateLabel: '처방일', dateSuffix: '처방' },
   PILL_BAG: { name: '약봉투', withAnd: '약봉투와', dateLabel: '약 받은 날', dateSuffix: '받은 약' },
 };
-
-/** 데스크톱 전용 '돌아가기' 글자 링크 — 가이드 화면(guide.jsx, 가이드 담당)이 아직 써서 남겨 둬요.
- * 다른 화면은 Header의 뒤로가기(onBack)로 통일했어요. */
-export function BackLink({ children, onClick }) {
-  return (
-    <button type="button" onClick={onClick} className="-ml-1 hidden min-h-11 items-center gap-1 self-start rounded-md pl-1 pr-2 text-14 font-medium text-muted hover:text-ink lg:inline-flex">
-      <ChevronLeft size={18} aria-hidden />
-      {children}
-    </button>
-  );
-}
 
 /** 병명 칸 아래 안내. 칸은 미리 채우지 않으니 진료받을 때 들은 병명을 적거나 아래 버튼으로 고르게 해요. */
 const DISEASE_HELPER = '진료받을 때 들은 병명을 골라 주세요. 병에 맞는 생활 안내를 고를 때 써요. 몰라도 가이드를 만들 수 있어요.';
@@ -91,6 +80,9 @@ function OriginalModal({ open, onClose, previewUrl, head, words, noPhotoText }) 
     </Modal>
   );
 }
+
+/** 처방을 찾지 못했거나 확인하는 중일 때 올리브 머리에 걸치는 카드 */
+const STATUS_CARD = 'mx-5 flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-lift lg:mx-0 lg:p-6';
 
 /**
  * 확인할 처방 번호 — 진행 중인 임시 데이터(draft)에 있거나, 화면 이동 때 함께 넘긴 값(location.state)에 있어요.
@@ -144,8 +136,8 @@ export function ConfirmScreen(props) {
 
   if (!prescriptionId) {
     return (
-      <AppShell tab="upload" onTab={props.onTab} showTabs={false} header={<Header title="처방 내용 확인" onBack={() => props.back('history')} />}>
-        <div className="flex flex-col gap-4 p-6" role="status">
+      <AppShell tab="upload" onTab={props.onTab} showTabs={false} hero={<PageHero title="처방 내용 확인" onBack={() => props.back('history')} />}>
+        <div className={STATUS_CARD} role="status">
           <h2 className="text-22 font-bold">확인할 처방을 찾지 못했어요</h2>
           <p className="text-15 text-muted">
             처방을 읽은 뒤 화면을 새로 열면 진행 중이던 내용이 사라질 수 있어요. 이미 읽은 처방은 건강기록의 &lsquo;확인 전&rsquo; 기록에서 이어서 확인할 수 있어요.
@@ -168,9 +160,9 @@ export function ConfirmScreen(props) {
         tab="upload"
         onTab={props.onTab}
         showTabs={false}
-        header={<Header title="처방 내용 확인" onBack={() => props.back('home')} />}
+        hero={<PageHero title="처방 내용 확인" onBack={() => props.back('home')} />}
       >
-        <div className="flex flex-col gap-4 p-6">
+        <div className={state ? STATUS_CARD : ''}>
           {state === 'blocked' ? (
             <>
               <h2 className="text-22 font-bold">
@@ -193,8 +185,10 @@ export function ConfirmScreen(props) {
             </>
           ) : (
             <SlowOnly>
-              <p role="status">처방 상태를 확인하고 있어요…</p>
-              {goHome}
+              <div className={STATUS_CARD}>
+                <p role="status">처방 상태를 확인하고 있어요…</p>
+                {goHome}
+              </div>
             </SlowOnly>
           )}
           {state && goHome}
@@ -502,7 +496,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const [edits] = useState(() => getConfirmEdits(prescriptionId));
   const { recordPrescription, visitsOf, deletePrescription, serverLoaded, retryFailedServerLoad } = useRecords();
   const navigate = useNavigate();
-  const { child: selectedChild, childList } = useSelectedChild();
+  const { child: selectedChild, childList, selectChild } = useSelectedChild();
   // 처방의 주인 아이 — 위 칩에서 다른 아이를 골라도 이 처방은 원래 아이 것이에요.
   const child = childList.find((c) => c.id === childId) ?? selectedChild;
   const otherChildSelected = Boolean(selectedChild && child && selectedChild.id !== child.id);
@@ -547,6 +541,8 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   // '병명을 잘 모르겠어요'를 골랐는지. 다시 고칠 때 확정된 처방에 병명이 없었으면 그대로 시작해요.
   const [diseaseUnknown, setDiseaseUnknown] = useState(() => edits?.diseaseUnknown ?? (serverStatus === 'CONFIRMED' && !typedDisease));
   const [symptoms, setSymptoms] = useState(() => edits?.symptoms ?? cleanSymptoms(ocr.symptoms));
+  // 기저질환 — 이 화면에서만 물어요. 이미 서버에 있으면(예전에 처방 올리기에서 적은 값) 그 값으로 시작해요.
+  const [note, setNote] = useState(() => edits?.note ?? detail.symptom_notes ?? '');
   // 처방전 질병분류기호가 이번 처방과 맞는지 — 'match'(맞아요) / 'differ'(달라요) / null(아직 안 고름).
   // '맞아요'일 때만 가이드·챗봇이 기호를 써요. 다시 고칠 때 지난번에 '맞아요'였으면 그대로 시작해요.
   const [codesAnswer, setCodesAnswer] = useState(() => edits?.codesAnswer ?? (ocr.diagnosisCodesChecked ? 'match' : null));
@@ -570,14 +566,17 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   const restored = Boolean(edits);
   // 고친 값은 처방 번호별로 바로 남겨요(확정 전 다른 화면에 다녀와도 그대로).
   // 처음 값(OCR 결과 또는 이어서 보여 준 값)과 달라졌을 때만 저장해요. 화면을 열기만 해도 '고친 내용'으로 남지 않게요.
+  // 고쳤다가 처음 값으로 되돌리면 저장해 둔 값도 지워요. 그대로 두면 지운 글이 다시 나와요.
   const initialEdits = useRef(null);
   useEffect(() => {
-    const snapshot = JSON.stringify({ meds, disease, diseaseUnknown, symptoms, codesAnswer, pickedDate });
+    const snapshot = JSON.stringify({ meds, disease, diseaseUnknown, symptoms, note, codesAnswer, pickedDate });
     if (initialEdits.current === null) initialEdits.current = snapshot;
     if (snapshot !== initialEdits.current || restored) {
-      saveConfirmEdits(prescriptionId, childId, { meds, disease, diseaseUnknown, symptoms, codesAnswer, pickedDate });
+      saveConfirmEdits(prescriptionId, childId, { meds, disease, diseaseUnknown, symptoms, note, codesAnswer, pickedDate });
+    } else {
+      clearConfirmEdits(prescriptionId);
     }
-  }, [prescriptionId, childId, meds, disease, diseaseUnknown, symptoms, codesAnswer, pickedDate, restored]);
+  }, [prescriptionId, childId, meds, disease, diseaseUnknown, symptoms, note, codesAnswer, pickedDate, restored]);
   const [saving, setSaving] = useState(false);
   // 같은 순간 여러 번 눌러도 확정 요청은 한 번만 — state는 다음 렌더 전까지 바뀌지 않아서 ref로 잠가요.
   const savingRef = useRef(false);
@@ -596,6 +595,27 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
   // 확정을 마친 뒤 '등록 완료' 안내(가이드 바로 만들기 / 나중에 만들기)
   const [registered, setRegistered] = useState(false);
   const [formError, setFormError] = useState('');
+  // 다시 찍기나 뒤로 가기로 처방 올리기에 돌아가면, 적은 값을 바로 다음 사진 한 번에만 이어 줘요.
+  // 처방전 기호로 채운 병명은 빼요. 새 사진에서 읽은 기호로 다시 물어요. 등록을 마친 처방의 값은 이어 주지 않아요.
+  const keepForRetake = () => {
+    if (registered) return;
+    const fromCodes = codesAnswer === 'match' && disease.trim() === codesDisease;
+    setRetakeCarry(childId, sourceType, { disease: fromCodes ? '' : disease, diseaseUnknown, symptoms, note });
+  };
+  // 이미 확정한 처방을 다시 보다가 뒤로 가는 것은 다시 찍기가 아니라서 이어 주지 않아요.
+  const keepOnBack = () => {
+    if (serverStatus !== 'CONFIRMED') keepForRetake();
+  };
+  // 처방을 열면 이어 줄 값은 이미 이 처방으로 옮겨졌어요. 남아 있는 값은 쓰지 않은 것이라 지워요.
+  useEffect(() => clearRetakeCarry(), []);
+  const goBack = () => {
+    keepOnBack();
+    back('upload');
+  };
+  const keepRef = useRef(keepOnBack);
+  keepRef.current = keepOnBack;
+  const goBackRef = useRef(goBack);
+  goBackRef.current = goBack;
   const [showOriginal, setShowOriginal] = useState(false);
   // 같은 처방의 약봉투 — 처방전으로 올린 확인 전 처방에 한 번 더할 수 있어요. 더한 뒤에는 결과 요약을 보여요.
   const [bagSummary, setBagSummary] = useState(() => pillBagSummary(detail));
@@ -659,12 +679,20 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       if (g.pushed) {
         g.pushed = false;
         setRetakeAsk(false);
-        setLeaveAsk(() => () => back('upload'));
+        setLeaveAsk(() => () => goBackRef.current());
       }
     };
+    // 휴대폰의 뒤로 가기 동작도 화면의 뒤로 버튼과 같게 적은 값을 이어 줘요. 라우터가 화면을 바꾸기 전에 받도록 capture로 들어요.
+    const onLeave = () => {
+      if (!leaveGuard.current.pushed && !leaveGuard.current.ignorePop) keepRef.current();
+    };
+    window.addEventListener('popstate', onLeave, true);
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, [back]);
+    return () => {
+      window.removeEventListener('popstate', onLeave, true);
+      window.removeEventListener('popstate', onPop);
+    };
+  }, []);
   // 새로고침·창 닫기는 RefreshGuard가 물어봐요. 로그인이 만료돼 로그인 화면으로 보낼 때는 묻지 않아요 (#215 리뷰)
   useUnsaved('고치던 약 정보', editing);
   /** 앱 안에서 이 화면을 떠나는 동작 — 편집 중인 카드가 있으면 먼저 물어봐요. */
@@ -780,8 +808,8 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
           symptoms: cleanSymptoms(symptoms),
           // 기호가 있는 처방은 맞아요(true)/달라요(false)를 꼭 보내요(비우면 서버가 422). 기호가 없으면 null.
           diagnosis_codes_checked: hasCodes ? codesAnswer === 'match' : null,
-          // 특이사항은 이 화면에서 고치지 않아요. null이면 서버가 등록 때 저장한 값을 그대로 둬요.
-          symptom_notes: null,
+          // 비웠으면 ''로 보내요. null이면 서버가 예전 값을 그대로 둬요.
+          symptom_notes: note.trim(),
           medications: items,
           acknowledged_duplicate_ids: acknowledgedIds,
         });
@@ -802,9 +830,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       }
       savingRef.current = false;
       setSaving(false);
-      // 확정을 마쳤으니 고친 값 임시 보관과, 이 처방을 만든 종류의 처방 올리기 작성 값(사진·병명·특이사항)을 정리해요.
-      // 다른 종류(처방전↔약봉투)의 작성 값은 그대로 남아요.
+      // 확정을 마쳤으니 고친 값 임시 보관과, 처방 올리기에 고른 사진을 정리해요.
+      // 다른 종류(처방전↔약봉투)의 사진은 그대로 남아요.
       forgetPrescriptionDrafts(prescriptionId);
+      clearRetakeCarry();
       // 서버는 확정을 저장한 뒤 원본 사진을 지워요. 화면의 사진(미리보기)도 더 보여 주지 않아요.
       setPreviewUrl('');
       setPhotoDiscarded(true);
@@ -824,7 +853,7 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
         hospital: ocr.hospital,
         // 병명을 모르면 건강기록 제목은 서버 기록과 같게 '처방전 기록'·'약봉투 기록'으로 둬요
         title: diseaseName || `${sourceType === 'PILL_BAG' ? '약봉투' : '처방전'} 기록`,
-        note: detail.symptom_notes,
+        note: note.trim(),
         meds: withConfirmedMeds(meds, confirmed),
         sourceType,
       });
@@ -838,10 +867,17 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     setRetakeAsk(true);
   };
   // 다시 찍기는 자기 확인 창 하나로 물어봐요(편집 중이면 그 창에서 안내해요). 실제로 화면을 떠날 때만 뒤로가기 가드를 빼요.
+  // 처방 올리기는 이 처방의 아이와 문서 종류로 열어요. 위에서 다른 아이를 골라 뒀어도 다른 아이의 처방이 되지 않게요.
+  const goRetake = (options) => dropGuardThen(() => {
+    keepForRetake();
+    if (childList.some((c) => c.id === childId)) selectChild(childId);
+    saveUploadSourceType(childId, sourceType);
+    go('upload', undefined, options);
+  });
   const retakeKeep = () => {
     setRetakeAsk(false);
     clearConfirmEdits(prescriptionId);
-    dropGuardThen(() => go('upload'));
+    goRetake();
   };
   const retakeDelete = async () => {
     setRetakeBusy(true);
@@ -853,11 +889,11 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
       setRetakeError(error.message || '읽은 결과를 지우지 못했어요. 다시 시도해 주세요.');
       return;
     }
-    // 지운 처방의 고친 값·가이드 연결 번호를 지우고, 처방 올리기에서는 그 사진만 빼요(같은 종류의 병명·특이사항은 남겨요).
-    forgetPrescriptionDrafts(prescriptionId, { keepInputs: true });
+    // 지운 처방의 고친 값, 가이드 연결 번호, 처방 올리기에 고른 사진을 지워요.
+    forgetPrescriptionDrafts(prescriptionId);
     setRetakeBusy(false);
     setRetakeAsk(false);
-    dropGuardThen(() => go('upload', undefined, { replace: true }));
+    goRetake({ replace: true });
   };
   const nameNote = pendingNames > 0 && (
     <p role="status" className="flex items-center justify-between gap-3 rounded-lg border border-mark bg-mark-soft py-1 pl-3.5 pr-1 text-14 text-mark-ink">
@@ -901,61 +937,38 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
     ),
     desktop: null,
   };
+  const cardClass = 'rounded-2xl border border-line bg-surface shadow-lift';
   return (
     <AppShell tab="upload" onTab={guardedTab} showTabs={false} width="wide" actions={actions}
-      header={<Header title="처방 내용 확인" onBack={leaveWith(() => back('upload'))} />}>
-      <div className="flex flex-col gap-6 px-5 pb-8 pt-1 lg:gap-8 lg:px-0 lg:pb-16 lg:pt-6">
-        <div className="flex flex-col gap-3 lg:max-w-reading">
-          <h2 className="text-22 font-bold lg:text-28">
-            읽은 내용이 {words.withAnd}<br className="lg:hidden" /> 같은지 확인해 주세요
-          </h2>
-          <p className="text-15 text-muted">확인을 누르면 병원, {words.dateLabel}, 병명, 약이 {child?.name ?? '아이'}의 건강기록에 자동으로 남고, 복약 달력에 먹일 약이 채워져요.</p>
-          {/* 어느 아이에게 등록하는지 맨 위에 한 번 더 — 사진 속 이름은 가려져 있어서 보호자가 직접 확인해요 */}
-          {child && (
-            <p role="note" className="flex flex-wrap items-baseline gap-x-1.5 rounded-lg border border-line bg-surface px-3.5 py-3 text-14 text-ink">
-              <span><strong className="font-semibold">{child.name}</strong>{child.age ? ` (${child.age})` : ''}의 처방으로 등록해요.</span>
-              <span className="text-muted">다른 아이의 {words.name === '약봉투' ? '약봉투면' : '처방전이면'} 등록하지 말고 처방 올리기에서 아이를 바꿔 주세요.</span>
-            </p>
-          )}
-          {otherChildSelected && (
-            <p role="note" className="rounded-lg bg-mark-soft px-3.5 py-3 text-14">
-              위에서 고른 아이는 {selectedChild.name}이지만, 이 처방은 <strong>{child.name}</strong>의 처방이에요. 확인하면 {child.name}의 기록에 남아요.
-            </p>
-          )}
-          {child?.allergies?.length > 0 && (
-            <p role="note" className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-3 text-14 text-ink">
-              <AlertTriangle size={17} strokeWidth={2} className="mt-0.5 shrink-0 text-danger" aria-hidden />
-              <span>
-                {child.name}은(는) <strong className="text-danger">{child.allergies.join(', ')}</strong> 알레르기가 있어요. 약 이름과 성분을 한 번 더 확인하고, 걱정되면 약사에게 물어봐 주세요.
-              </span>
-            </p>
-          )}
-          {restored && <p role="status" className="text-13 text-muted">이전에 고친 내용을 이어서 보여 드려요.</p>}
-          {serverStatus === 'CONFIRMED' && <p role="status" className="text-13 text-muted">이미 확정한 처방이에요. 고친 뒤 다시 확인하면 내용이 바뀌어요.</p>}
-        </div>
-        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-10 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:gap-12">
-          {/* 데스크톱 원본 */}
-          <div className="hidden flex-col overflow-hidden rounded-xl border border-line bg-surface lg:sticky lg:top-20 lg:flex">
-            <div className="flex justify-center bg-paper p-5">
-              {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[520px] w-full rounded-md object-contain" /> : <NoOriginalPhoto text={noPhotoText} />}
-            </div>
-            {/* 데스크톱 메타 */}
-            <dl className="flex flex-col divide-y divide-line border-t border-line px-5">
-              {[['병원', head.hospital], [words.dateLabel, head.date], ['아이', child ? `${child.name}, ${child.age}` : '-']].map(([k, v]) => (
-                <div key={k} className="flex items-baseline justify-between gap-4 py-3">
-                  <dt className="shrink-0 text-14 text-muted">{k}</dt>
-                  <dd className="min-w-0 text-right text-15 font-medium">{v}</dd>
-                </div>
-              ))}
-            </dl>
-            {previewUrl && (
-              <div className="flex border-t border-line px-5 py-3">
-                <SmallButton icon={Eye} onClick={openOriginal}>크게 보기</SmallButton>
-              </div>
+      hero={<PageHero title="처방 내용 확인" onBack={leaveWith(goBack)} className="lg:!pt-6" />}>
+      <div className="flex flex-col gap-3.5 px-5 pb-8 lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:px-0 lg:pb-16">
+        <div className="flex min-w-0 flex-col gap-3.5 lg:col-start-2 lg:row-start-1 lg:gap-4">
+          {/* ── 확인할 것 ── */}
+          <section className={`flex flex-col gap-3 p-5 lg:p-6 ${cardClass}`}>
+            <h2 className="text-20 font-bold lg:text-24">읽은 내용이 {words.withAnd} 같은지 확인해 주세요</h2>
+            <p className="text-15 text-muted">확인을 누르면 병원, {words.dateLabel}, 병명, 약이 {child?.name ?? '아이'}의 건강기록에 자동으로 남고, 복약 달력에 먹일 약이 채워져요.</p>
+            {/* 어느 아이에게 등록하는지 맨 위에 한 번 더 — 사진 속 이름은 가려져 있어서 보호자가 직접 확인해요 */}
+            {child && (
+              <p role="note" className="flex flex-wrap items-baseline gap-x-1.5 text-14 text-ink">
+                <span><strong className="font-semibold">{child.name}</strong>{child.age ? ` (${child.age})` : ''}의 처방으로 등록해요.</span>
+                <span className="text-muted">다른 아이의 {words.name === '약봉투' ? '약봉투면' : '처방전이면'} 등록하지 말고 처방 올리기에서 아이를 바꿔 주세요.</span>
+              </p>
             )}
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-5">
+            {otherChildSelected && (
+              <p role="note" className="rounded-lg bg-mark-soft px-3.5 py-3 text-14">
+                위에서 고른 아이는 {selectedChild.name}이지만, 이 처방은 <strong>{child.name}</strong>의 처방이에요. 확인하면 {child.name}의 기록에 남아요.
+              </p>
+            )}
+            {child?.allergies?.length > 0 && (
+              <p role="note" className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-soft px-3.5 py-3 text-14 text-ink">
+                <AlertTriangle size={17} strokeWidth={2} className="mt-0.5 shrink-0 text-danger" aria-hidden />
+                <span>
+                  {child.name}은(는) <strong className="text-danger">{child.allergies.join(', ')}</strong> 알레르기가 있어요. 약 이름과 성분을 한 번 더 확인하고, 걱정되면 약사에게 물어봐 주세요.
+                </span>
+              </p>
+            )}
+            {restored && <p role="status" className="text-13 text-muted">이전에 고친 내용을 이어서 보여 드려요.</p>}
+            {serverStatus === 'CONFIRMED' && <p role="status" className="text-13 text-muted">이미 확정한 처방이에요. 고친 뒤 다시 확인하면 내용이 바뀌어요.</p>}
             {lowCount > 0 && <LowConfidenceBanner count={lowCount} onlyBlurry={!hasMismatchOrQuestion} />}
             {blankCount > 0 && (
               <p role="note" className="rounded-lg bg-sunk px-3.5 py-3 text-14">
@@ -963,6 +976,10 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
                 {' '}{words.name} 원본이나 약국 안내를 보고 연필 버튼으로 채우면 가이드가 더 정확해져요.
               </p>
             )}
+          </section>
+
+          {/* ── 병명, 증상, 기저질환 ── */}
+          <section aria-label="병명과 증상" className={`flex flex-col gap-5 p-4 lg:p-6 ${cardClass}`}>
             {needsDate && (
               <Field
                 label={words.dateLabel}
@@ -999,24 +1016,37 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
               helper={DISEASE_HELPER}
             />
             <SymptomPicker value={symptoms} onChange={setSymptoms} />
+            <Field
+              label="기저질환"
+              labelNote="(선택)"
+              multiline
+              placeholder="예: 천식이 있어요, 간 질환 의심, 심장 수술 병력이 있어요"
+              helper="알고 있는 질환이나 과거 병력, 의심되는 질환을 적어 주세요. 버튼에 없는 현재 증상도 여기에 적을 수 있어요. 약품 주의사항과 생활 안내에 참고해요."
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </section>
 
-            {/* 모바일 원본 요약 */}
-            <Panel className="flex items-center gap-3 py-3 pl-3 pr-3 lg:hidden">
-              {previewUrl && <img src={previewUrl} alt={`${words.name} 미리보기`} className="h-[76px] w-[54px] shrink-0 rounded-sm border border-line object-cover" />}
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <p className="text-15 font-semibold">{head.hospital}</p>
-                <p className="text-13 text-muted">{when ? `${head.shortDate} ${words.dateSuffix}` : head.shortDate}, {previewUrl ? '사진 1장' : '원본 사진 없음'}</p>
+          {/* ── 약 — 원본, 약봉투, 약 목록을 한 카드에 선으로 나눠 담아요 ── */}
+          <section aria-labelledby="confirm-meds" className={`flex flex-col divide-y divide-line overflow-hidden ${cardClass}`}>
+            <div className="flex flex-col gap-3 px-4 py-4 lg:px-6">
+              <h3 id="confirm-meds" className="text-18 font-bold lg:text-20">약 {saved.length}개</h3>
+              {/* 모바일 원본 요약 */}
+              <div className="flex items-center gap-3 lg:hidden">
+                {previewUrl && <img src={previewUrl} alt={`${words.name} 미리보기`} className="h-[66px] w-[54px] shrink-0 rounded-sm border border-line object-cover" />}
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <p className="break-words text-15 font-semibold">{head.hospital}</p>
+                  <p className="text-13 text-muted">{when ? `${head.shortDate} ${words.dateSuffix}` : head.shortDate}, {previewUrl ? '사진 1장' : '원본 사진 없음'}</p>
+                </div>
+                {previewUrl && <SmallButton icon={Eye} onClick={openOriginal} className="shrink-0">원본</SmallButton>}
               </div>
-              {previewUrl && <SmallButton icon={Eye} onClick={openOriginal} className="shrink-0">원본</SmallButton>}
-            </Panel>
-
-            <h3 className="mt-1 text-18 font-bold lg:mt-0 lg:text-20">약 {saved.length}개</h3>
-            {/* 단위를 처방전·약봉투에서 읽지 않고 약 정보로 자동 입력한 약이 있으면 목록 위에 한 번만 알려요(신뢰도 경고와 따로). */}
-            {meds.some((m) => m.unitGuessed) && (
-              <p role="note" className="-mt-2 rounded-lg bg-sunk px-3.5 py-3 text-14">
-                일부 복용 단위는 약품 정보를 바탕으로 자동 입력되었어요. 처방 내용과 비교해 주세요.
-              </p>
-            )}
+              {/* 단위를 처방전·약봉투에서 읽지 않고 약 정보로 자동 입력한 약이 있으면 목록 위에 한 번만 알려요(신뢰도 경고와 따로). */}
+              {meds.some((m) => m.unitGuessed) && (
+                <p role="note" className="rounded-lg bg-sunk px-3.5 py-3 text-14">
+                  일부 복용 단위는 약품 정보를 바탕으로 자동 입력되었어요. 처방 내용과 비교해 주세요.
+                </p>
+              )}
+            </div>
             <PillBagPanel
               prescriptionId={prescriptionId}
               canAttach={sourceType === 'PRESCRIPTION' && serverStatus === 'OCR_DONE' && !photoDiscarded}
@@ -1026,17 +1056,38 @@ function ConfirmForm({ go, back, onTab, serverStatus, detail }) {
               onAttached={onPillBagAttached}
             />
             <MedList meds={meds} onChange={updateMed} onAdd={addMed} onRemove={removeMed} onEditingChange={onEditingChange} docWithAnd={words.withAnd} docName={words.name} />
+          </section>
 
-            {errorNote && <div className="hidden lg:block">{errorNote}</div>}
-            {nameNote && <div className="hidden lg:block">{nameNote}</div>}
-            {routeNote && <div className="hidden lg:block">{routeNote}</div>}
-            {asNeededNote && <div className="hidden lg:block">{asNeededNote}</div>}
-            {codesNote && <div className="hidden lg:block">{codesNote}</div>}
-            <div className="hidden justify-end gap-3 border-t border-line pt-6 lg:flex">
-              <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
-              <Button className="min-w-[260px]" onClick={() => make()} disabled={registerDisabled}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
-            </div>
+          {errorNote && <div className="hidden lg:block">{errorNote}</div>}
+          {nameNote && <div className="hidden lg:block">{nameNote}</div>}
+          {routeNote && <div className="hidden lg:block">{routeNote}</div>}
+          {asNeededNote && <div className="hidden lg:block">{asNeededNote}</div>}
+          {codesNote && <div className="hidden lg:block">{codesNote}</div>}
+          <div className="hidden justify-end gap-3 lg:flex">
+            <Button variant="secondary" className="min-w-[140px]" onClick={retake} disabled={saving}>다시 찍기</Button>
+            <Button className="min-w-[260px]" onClick={() => make()} disabled={registerDisabled}>{saving ? '저장하는 중…' : '확인했어요, 처방 등록하기'}</Button>
           </div>
+        </div>
+
+        {/* 데스크톱 원본 — 왼쪽에 보이지만, 화면 읽기는 제목과 알레르기 안내부터 읽도록 뒤에 둬요 */}
+        <div className={`hidden flex-col overflow-hidden lg:sticky lg:top-20 lg:col-start-1 lg:row-start-1 lg:flex ${cardClass}`}>
+          <div className="flex justify-center bg-paper p-5">
+            {previewUrl ? <img src={previewUrl} alt={`업로드한 ${words.name} 원본`} className="max-h-[520px] w-full rounded-md object-contain" /> : <NoOriginalPhoto text={noPhotoText} />}
+          </div>
+          {/* 데스크톱 메타 */}
+          <dl className="flex flex-col divide-y divide-line border-t border-line px-5">
+            {[['병원', head.hospital], [words.dateLabel, head.date], ['아이', child ? `${child.name}, ${child.age}` : '-']].map(([k, v]) => (
+              <div key={k} className="flex items-baseline justify-between gap-4 py-3">
+                <dt className="shrink-0 text-14 text-muted">{k}</dt>
+                <dd className="min-w-0 text-right text-15 font-medium">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {previewUrl && (
+            <div className="flex border-t border-line px-5 py-3">
+              <SmallButton icon={Eye} onClick={openOriginal}>크게 보기</SmallButton>
+            </div>
+          )}
         </div>
       </div>
       <OriginalModal open={showOriginal} onClose={closeOriginal} previewUrl={previewUrl} head={head} words={words} noPhotoText={noPhotoText} />

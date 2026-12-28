@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Plus, ChevronDown } from 'lucide-react';
 import logoUrl from '../../assets/pillymate-logo.svg';
+import logoOnDarkUrl from '../../assets/pillymate-logo-on-dark.svg';
 import { avatarTone } from '../child/gender.jsx';
 
 /** 아이 프로필 원 — 이름 첫 글자. gender('MALE'|'FEMALE')가 있으면 성별 색, 없으면 기존 중립 색이에요. */
@@ -54,9 +55,10 @@ export function SelectChip({ selected, add, children, ...props }) {
 }
 
 /** 아이 선택 세그먼트 — 바깥 패딩 4 / 모서리 12, 안쪽 모서리 9 */
-export function Segmented({ options, value, onChange, label }) {
+export function Segmented({ options, value, onChange, label, onDark = false }) {
   return (
-    <div role="radiogroup" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-sunk p-1">
+    // onDark: 올리브 머리 위에 놓을 때. 바탕을 직접 칠해서 머리 밖으로 밀려도 글자가 보여요.
+    <div role="radiogroup" aria-label={label} className={`relative grid auto-cols-fr grid-flow-col gap-1 overflow-hidden rounded-lg p-1 ${onDark ? 'bg-brand before:absolute before:inset-0 before:bg-on-brand/[0.14]' : 'bg-sunk'}`}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -66,7 +68,7 @@ export function Segmented({ options, value, onChange, label }) {
             role="radio"
             aria-checked={on}
             onClick={() => onChange?.(o.value)}
-            className={`h-11 min-w-0 truncate whitespace-nowrap rounded-sm px-1 text-15 ${on ? 'bg-surface font-semibold text-ink shadow-card' : 'font-medium text-muted hover:text-ink'}`}
+            className={`relative h-11 min-w-0 truncate whitespace-nowrap rounded-sm px-1 text-15 ${on ? 'bg-surface font-semibold text-ink shadow-card' : onDark ? 'font-medium text-brand-soft hover:text-on-brand' : 'font-medium text-muted hover:text-ink'}`}
           >
             {o.label}
           </button>
@@ -112,10 +114,10 @@ export function SectionLabel({ children, className = '' }) {
   return <p className={`text-14 font-medium text-muted ${className}`}>{children}</p>;
 }
 
-/** 풀네임 로고. size는 높이(px)이고 y 꼬리까지 포함해요. 너비는 약 4.35배. 원본은 docs/logo/pillymate-logo.svg */
-export function Logo({ size = 28, className = '' }) {
+/** 풀네임 로고. size는 높이(px)이고 y 꼬리까지 포함해요. 너비는 약 4.35배. onDark: 올리브처럼 어두운 바탕용. 원본은 docs/logo */
+export function Logo({ size = 28, onDark = false, className = '' }) {
   return (
-    <img src={logoUrl} alt="PillyMate" width={Math.round((size * 1722.1) / 396)} height={size} className={`block shrink-0 ${className}`} />
+    <img src={onDark ? logoOnDarkUrl : logoUrl} alt="PillyMate" width={Math.round((size * 1722.1) / 396)} height={size} className={`block shrink-0 ${className}`} />
   );
 }
 

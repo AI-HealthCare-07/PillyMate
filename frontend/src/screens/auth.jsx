@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { TOKEN_KEY, clearToken, hasValidToken } from '../api/authSession.js';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { ChevronDown, ChevronLeft, ChevronRight, Link2, LoaderCircle, UserPlus } from 'lucide-react';
+import { clearToken, hasValidToken, saveToken } from '../api/authSession.js';
 import { INVITE_PAGE_PATH, hasPendingInvite } from '../api/childShares.js';
 import { clearPrescriptionDraft } from './fe2Draft.js';
 import { LoginIntro } from '../components/auth/LoginIntro.jsx';
-import { Button } from '../components/ui/Button.jsx';
+import { Button, IconButton } from '../components/ui/Button.jsx';
 import { Field } from '../components/ui/Field.jsx';
 import { DateField } from '../components/ui/DateField.jsx';
 import { Logo } from '../components/ui/misc.jsx';
 import { parseBirth } from '../state/selectedChild.jsx';
-import { AppShell, Header } from '../components/ui/layout.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { BACKUP_RETENTION_NOTICE, LEGAL_REVIEW_NOTICE, SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from '../data/privacy.js';
 import { requestSignupCode, verifySignupCode } from '../api/signupVerification.js';
 
@@ -27,8 +29,43 @@ function todayText() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** S-01 로그인 및 회원가입 */
-export function LoginScreen({ go }) {
+const CARD = 'rounded-2xl border border-line bg-surface shadow-lift';
+const NEXT_CARD = `${CARD} flex min-h-13 w-full items-center justify-center gap-2 !rounded-xl px-4 text-15 font-semibold text-brand hover:bg-paper disabled:text-muted`;
+const CHOICE_CARD = `${CARD} flex w-full flex-col items-start gap-1.5 p-5 text-left hover:bg-paper`;
+
+/** 로그인, 가입, 카카오 화면의 틀 — 가운데 큰 로고가 있는 올리브 머리와 폭 440px의 카드. onLogo가 있으면 로고를 눌러 첫 화면으로 가요. */
+function AuthFrame({ onBack, onLogo, title, description, children }) {
+  const logo = <Logo size={44} onDark />;
+  return (
+    <AppShell
+      showTabs={false}
+      showTopBar={false}
+      heroLogo={false}
+      hero={(
+        <PageHero className="relative !min-h-[241px] items-center justify-center text-center lg:!min-h-[254px]">
+          {onBack && <IconButton icon={ChevronLeft} label="뒤로" onClick={onBack} className="!absolute left-2.5 top-3 !text-on-brand hover:!bg-on-brand/10 lg:-left-2.5" />}
+          {onLogo ? <button type="button" aria-label="PillyMate 첫 화면으로" onClick={onLogo} className="rounded-md py-1">{logo}</button> : logo}
+          {title && <h1 className="break-keep text-22 font-bold">{title}</h1>}
+          {description && <p className="-mt-2 text-15">{description}</p>}
+        </PageHero>
+      )}
+    >
+      <Body className="mx-auto w-full max-w-[480px] !gap-3 !pt-0 lg:max-w-[440px]">{children}</Body>
+    </AppShell>
+  );
+}
+
+/** S-01 로그인 및 회원가입. 처음 온 사람은 첫 화면(LoginIntro)부터 봐요. 주소는 모두 /login이에요. */
+export function LoginScreen() {
+  const navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const location = useLocation();
+  // 로그인이 풀렸거나, 카카오에서 돌아왔거나, 로그인해야 하는 화면, 초대에서 왔으면 첫 화면을 건너뛰어요.
+  const [direct] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return params.has('reason') || params.has('kakao') || Boolean(location.state?.from) || hasPendingInvite();
+  });
+  const view = location.state?.view ?? (direct ? 'login' : 'start');
 
   // 1. 화면 상태 관리
   const [isSignup, setIsSignup] = useState(false);
@@ -75,7 +112,7 @@ export function LoginScreen({ go }) {
         }
 
         if (data.status === 'authenticated' && data.access_token) {
-          sessionStorage.setItem(TOKEN_KEY, data.access_token);
+          saveToken(data.access_token);
           clearPrescriptionDraft();
           window.location.replace(hasPendingInvite() ? INVITE_PAGE_PATH : '/home');
         } else if (data.status === 'signup_required') {
@@ -326,7 +363,36 @@ export function LoginScreen({ go }) {
     return '';
   }
 
-  // 4. 로그인 / 회원가입 화면 전환
+  // 4. 첫 화면 / 로그인 / 회원가입 화면 전환
+  function openView(next) {
+    setError('');
+    navigate('/login', { replace: next === view, state: { view: next } });
+  }
+
+  function openStart() {
+    setMessage('');
+    openView('start');
+  }
+
+  // 브라우저 뒤로 가기로 돌아오면 가입을 멈추고 그 화면(첫 화면이나 로그인)을 보여 줘요.
+  useEffect(() => {
+    if (navigationType !== 'POP') return;
+    setShowConsent(false);
+    setIsSignup(false);
+    // 가입하며 적던 비밀번호, 동의, 이메일 인증이 로그인 칸에 남지 않게 비워요.
+    setPassword('');
+    setTermsAgreed(false);
+    setPrivacyAgreed(false);
+    resetEmailVerification();
+    setKakaoMode(mode => (mode === 'signup' ? 'choose' : mode));
+  }, [location.key, navigationType]);
+
+  // 카카오 인증을 쓰지 않고 로그인 화면으로 가요. 카카오로 이어 적던 값이 남지 않게 새로 불러와요.
+  function leaveKakao() {
+    window.history.replaceState({ usr: { view: 'login' }, key: 'login', idx: 0 }, '', '/login');
+    window.location.reload();
+  }
+
   function changeMode() {
     setError('');
     setMessage('');
@@ -443,13 +509,14 @@ export function LoginScreen({ go }) {
         setTermsAgreed(false);
         setPrivacyAgreed(false);
         resetEmailVerification();
+        openView('login');
         setMessage('회원가입이 완료되었습니다. 로그인해 주세요.');
       } else {
         if (!data.access_token) {
           throw new Error('로그인 토큰을 받지 못했습니다.');
         }
 
-        sessionStorage.setItem(TOKEN_KEY, data.access_token);
+        saveToken(data.access_token);
 
         // 이전 계정(또는 만료 전)의 화면 메모리 — 처방 올리기 사진·병명, 아이 목록, 기록 캐시 — 가
         // 새 계정에 보이지 않도록, 임시 데이터를 지우고 앱을 새로 불러와 홈으로 가요.
@@ -484,7 +551,7 @@ export function LoginScreen({ go }) {
       }
       if (!data.access_token) throw new Error('로그인 토큰을 받지 못했습니다.');
 
-      sessionStorage.setItem(TOKEN_KEY, data.access_token);
+      saveToken(data.access_token);
       clearPrescriptionDraft();
       // 공용 데모 계정이 다른 사람의 초대를 받지 않도록 항상 홈으로 가요.
       window.location.replace('/home');
@@ -497,7 +564,7 @@ export function LoginScreen({ go }) {
     }
   }
 
-  // 6. 모바일 / 데스크톱 버튼
+  // 6. 카드 안의 버튼
   function renderButtons() {
     return (
       <>
@@ -508,7 +575,6 @@ export function LoginScreen({ go }) {
         )}
         <Button
           type="submit"
-          form="auth-form"
           className="w-full"
           disabled={loading}
         >
@@ -522,33 +588,36 @@ export function LoginScreen({ go }) {
         </Button>
 
 
-        {!kakaoMode && (
+        {/* 회원가입에는 카카오 버튼을 두지 않아요. 카카오로 처음 온 사람은 로그인의 카카오 버튼에서 가입으로 이어져요. */}
+        {!isSignup && !kakaoMode && (
           <>
-        <div className="flex items-center gap-3 py-2">
-          <div className="h-px flex-1 bg-gray-200" />
-          <span className="text-14 text-muted">또는</span>
-          <div className="h-px flex-1 bg-gray-200" />
-        </div>
-
-        <button
-          type="button"
-          disabled={loading || verifyBusy}
-          onClick={startKakao}
-          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-16 font-semibold disabled:opacity-50"
-          style={{ backgroundColor: '#FEE500', color: '#191919' }}
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path d="M12 3C5.9 3 1 6.8 1 11.5c0 3 2 5.6 5 7.1l-1 3.4c-.1.4.3.7.6.5l4.2-2.8c.7.1 1.5.2 2.2.2 6.1 0 11-3.8 11-8.4S18.1 3 12 3Z" />
-          </svg>
-          {isSignup ? '카카오로 시작하기' : '카카오 로그인'}
-        </button>
-
+            <div className="flex items-center gap-3 py-2">
+              <div className="h-px flex-1 bg-line" />
+              <span className="text-14 text-muted">또는</span>
+              <div className="h-px flex-1 bg-line" />
+            </div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={startKakao}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-16 font-semibold disabled:opacity-50"
+              style={{ backgroundColor: '#FEE500', color: '#191919' }}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M12 3C5.9 3 1 6.8 1 11.5c0 3 2 5.6 5 7.1l-1 3.4c-.1.4.3.7.6.5l4.2-2.8c.7.1 1.5.2 2.2.2 6.1 0 11-3.8 11-8.4S18.1 3 12 3Z" />
+              </svg>
+              카카오 로그인
+            </button>
+            <p className="mt-2 flex flex-wrap items-center justify-center gap-x-1 text-14 text-muted">
+              처음이신가요?
+              <button type="button" disabled={loading} onClick={changeMode} className="min-h-11 rounded-md px-2 font-semibold text-brand hover:underline">회원가입</button>
+            </p>
           </>
         )}
 
@@ -558,123 +627,73 @@ export function LoginScreen({ go }) {
             variant="secondary"
             className="w-full"
             disabled={loading || verifyBusy}
-            onClick={() => window.location.replace('/login')}
+            onClick={leaveKakao}
           >
             카카오 인증 취소
-          </Button>
-        )}
-
-        {!isSignup && !kakaoMode && (
-          <Button
-            type="button"
-            variant="secondary"
-            className="w-full"
-            disabled={loading}
-            onClick={changeMode}
-          >
-            처음이에요, 가입할게요
-          </Button>
-        )}
-
-        {!isSignup && !kakaoMode && (import.meta.env.DEV || import.meta.env.VITE_DEMO_LOGIN === 'true') && (
-          <Button type="button" variant="secondary" className="w-full" disabled={loading} onClick={handleDemoLogin}>
-            데모로 둘러보기
           </Button>
         )}
       </>
     );
   }
 
-  const actions = {
-    mobile: renderButtons(),
-    desktop: null,
-  };
-
-
-
   // 카카오 인증 결과 및 가입 방식 선택
   if (kakaoChecking || kakaoMode === 'choose') {
-    return (
-      <AppShell showTabs={false} showTopBar={false}>
-        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-5 py-12">
-          <Logo size={28} />
-
-          {kakaoChecking ? (
-            <p className="text-16">카카오 인증을 확인하고 있어요...</p>
-          ) : (
-            <>
-              <h1 className="text-28 font-bold">
-                카카오 인증이 완료되었어요!
-              </h1>
-
-              <p className="text-16 text-muted">
-                기존 PillyMate 계정이 있으신가요?
-              </p>
-
-              <Button
-                type="button"
-                className="w-full"
-                onClick={() => {
-                  setError('');
-                  setMessage('기존 이메일과 비밀번호를 입력해 주세요.');
-                  setKakaoMode('link');
-                  setIsSignup(false);
-                }}
-              >
-                기존 계정 연결하기
-              </Button>
-
-              <button
-                type="button"
-                className="w-full rounded-xl px-4 py-3 font-semibold"
-                style={{ backgroundColor: '#FEE500', color: '#191919' }}
-                onClick={() => {
-                  setError('');
-                  setKakaoMode('signup');
-                  setShowConsent(true);
-                }}
-              >
-                새로운 회원으로 가입하기
-              </button>
-
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full"
-                onClick={() => window.location.replace('/login')}
-              >
-                로그인 화면으로 돌아가기
-              </Button>
-            </>
-          )}
+    return kakaoChecking ? (
+      <AuthFrame>
+        <div role="status" className={`${CARD} flex flex-col items-center gap-5 px-5 py-14 text-16 font-medium`}>
+          <LoaderCircle size={32} strokeWidth={2} className="text-brand motion-safe:animate-spin" aria-hidden />
+          카카오 인증을 확인하고 있어요...
         </div>
-      </AppShell>
+      </AuthFrame>
+    ) : (
+      <AuthFrame title="카카오 인증이 완료되었어요!" description="기존 PillyMate 계정이 있으신가요?">
+        <button
+          type="button"
+          className={CHOICE_CARD}
+          onClick={() => {
+            setError('');
+            setMessage('기존 이메일과 비밀번호를 입력해 주세요.');
+            setKakaoMode('link');
+            setIsSignup(false);
+            navigate('/login', { replace: true, state: { view: 'login' } });
+          }}
+        >
+          <span className="mb-1 flex size-11 items-center justify-center rounded-pill bg-sunk text-brand" aria-hidden><Link2 size={22} /></span>
+          <span className="text-18 font-bold">기존 계정 연결하기</span>
+          <span className="text-15 text-muted">이메일로 가입한 적이 있어요. 연결하면 다음부터 카카오로 바로 로그인해요.</span>
+        </button>
+        <button
+          type="button"
+          className={CHOICE_CARD}
+          onClick={() => {
+            setError('');
+            setKakaoMode('signup');
+            setShowConsent(true);
+          }}
+        >
+          <span className="mb-1 flex size-11 items-center justify-center rounded-pill bg-sunk text-brand" aria-hidden><UserPlus size={22} /></span>
+          <span className="text-18 font-bold">새로운 회원으로 가입하기</span>
+          <span className="text-15 text-muted">PillyMate가 처음이에요. 약관에 동의하고 정보를 입력해요.</span>
+        </button>
+        <button type="button" className={NEXT_CARD} onClick={leaveKakao}>로그인 화면으로 돌아가기</button>
+      </AuthFrame>
     );
   }
 
   // 회원가입 전 필수 약관 동의 화면
   if (showConsent) {
     return (
-      <AppShell
-        showTabs={false}
-        showTopBar={false}
-        header={
-          <Header
-            title=""
-            onBack={() => {
-              setShowConsent(false);
-              if (kakaoMode === 'signup') setKakaoMode('choose');
-              setTermsAgreed(false);
-              setPrivacyAgreed(false);
-            }}
-          />
-        }
+      <AuthFrame
+        onBack={() => {
+          setShowConsent(false);
+          if (kakaoMode === 'signup') setKakaoMode('choose');
+          setTermsAgreed(false);
+          setPrivacyAgreed(false);
+        }}
       >
-        <div className="flex flex-1 flex-col gap-6 px-5 pb-10 pt-2 lg:px-0 lg:pb-14 lg:pt-4">
-          <Logo size={28} />
-
-          <div className="flex flex-col gap-2">
-            <h1 className="text-28 font-bold">
+        <div className={`${CARD} flex flex-col gap-5 p-5 lg:p-6`}>
+          <div className="flex flex-col gap-1">
+            <h1 className="text-22 font-bold text-brand">
               서비스 이용 동의
             </h1>
 
@@ -683,7 +702,7 @@ export function LoginScreen({ go }) {
             </p>
           </div>
 
-          <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-brand/30 bg-brand-soft px-4 py-3">
+          <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-line px-4 py-3">
             <input
               type="checkbox"
               className="size-5 shrink-0 accent-brand"
@@ -696,7 +715,7 @@ export function LoginScreen({ go }) {
             <span className="text-16 font-bold text-brand">전체 동의하기</span>
           </label>
 
-          <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4">
+          <div className="flex flex-col gap-2 rounded-xl border border-line p-4">
             <label className="flex min-h-11 cursor-pointer items-center gap-3">
               <input
                 type="checkbox"
@@ -707,9 +726,10 @@ export function LoginScreen({ go }) {
               <span className="text-15 font-medium">[필수] 서비스 이용약관 동의</span>
             </label>
 
-            <details className="text-14 text-muted">
-              <summary className="flex min-h-11 cursor-pointer items-center font-medium text-terra-ink">
+            <details className="group text-14 text-muted">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-medium text-terra-ink [&::-webkit-details-marker]:hidden">
                 서비스 이용약관 안내
+                <ChevronDown size={16} className="shrink-0 transition-transform group-open:rotate-180" aria-hidden />
               </summary>
               <p className="mt-1 rounded-lg bg-paper p-3 leading-relaxed">
                 PillyMate는 처방전과 복약 정보를 관리하는
@@ -728,9 +748,10 @@ export function LoginScreen({ go }) {
               <span className="text-15 font-medium">[필수] 개인정보 수집·이용 동의</span>
             </label>
 
-            <details className="text-14 text-muted">
-              <summary className="flex min-h-11 cursor-pointer items-center font-medium text-terra-ink">
+            <details className="group text-14 text-muted">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-medium text-terra-ink [&::-webkit-details-marker]:hidden">
                 개인정보 수집·이용 내용 보기
+                <ChevronDown size={16} className="shrink-0 transition-transform group-open:rotate-180" aria-hidden />
               </summary>
 
               <div className="mt-1 flex flex-col gap-3 rounded-lg bg-paper p-3 leading-relaxed">
@@ -763,71 +784,54 @@ export function LoginScreen({ go }) {
             </details>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <Button
-              type="button"
-              className="w-full"
-              disabled={!allAgreed}
-              onClick={continueSignup}
-            >
-              동의하고 계속하기
-            </Button>
-
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              onClick={() => {
-                setShowConsent(false);
-                setKakaoMode('');
-                setTermsAgreed(false);
-                setPrivacyAgreed(false);
-              }}
-            >
-              로그인으로 돌아가기
-            </Button>
-          </div>
+          <Button
+            type="button"
+            className="w-full"
+            disabled={!allAgreed}
+            onClick={continueSignup}
+          >
+            동의하고 계속하기
+          </Button>
         </div>
-      </AppShell>
+
+        <button
+          type="button"
+          className={NEXT_CARD}
+          onClick={() => {
+            if (kakaoMode) {
+              leaveKakao();
+              return;
+            }
+            setShowConsent(false);
+            setTermsAgreed(false);
+            setPrivacyAgreed(false);
+            openView('login');
+          }}
+        >
+          로그인으로 돌아가기
+        </button>
+      </AuthFrame>
     );
   }
 
+  if (view === 'start' && !isSignup && !kakaoMode) {
+    return <LoginIntro onLogin={() => openView('login')} onSignup={changeMode} />;
+  }
+
   // 7. 화면 표시
+  const demo = !isSignup && !kakaoMode && (import.meta.env.DEV || import.meta.env.VITE_DEMO_LOGIN === 'true');
   return (
-    <AppShell
-      showTabs={false}
-      showTopBar={false}
-      actions={actions}
-      width="wide"
-      header={isSignup ? <Header title="" onBack={changeMode} /> : undefined}
-    >
-      <div className="flex flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:items-start lg:gap-16 lg:py-12 xl:gap-24">
-        <section className={`flex flex-col px-5 ${isSignup ? 'gap-8 pt-10' : 'gap-4 pt-6'} lg:sticky lg:top-12 lg:min-h-[min(640px,calc(100dvh-96px))] lg:justify-between lg:rounded-2xl lg:bg-brand-soft lg:p-12`}>
-          <Logo size={36} />
-
-          <div className="flex flex-col gap-3 lg:max-w-[440px] lg:gap-4">
-            {isSignup ? (
-              <>
-                <h1 className="text-28 font-bold lg:text-32 lg:text-brand">
-                  회원가입
-                </h1>
-
-                <p className="text-15 text-muted lg:text-16 lg:text-ok">
-                  PillyMate와 함께 아이의 복약을 관리해 보세요.
-                </p>
-              </>
-            ) : (
-              <LoginIntro />
-            )}
-          </div>
-        </section>
-
+    <AuthFrame onBack={isSignup ? changeMode : undefined} onLogo={isSignup || kakaoMode ? undefined : openStart}>
         <form
-          id="auth-form"
           noValidate
-          className={`flex flex-1 flex-col gap-8 px-5 ${isSignup ? 'pb-8 pt-8' : 'pb-2 pt-6'} lg:self-center lg:px-0 lg:py-12`}
+          className={`${CARD} flex flex-col gap-6 p-5 lg:p-6`}
           onSubmit={handleSubmit}
         >
+          <div className="flex flex-col gap-1">
+            <h1 className="text-22 font-bold text-brand">{isSignup ? '회원가입' : kakaoMode === 'link' ? '카카오 계정 연결' : '로그인'}</h1>
+            {isSignup && <p className="text-15 text-muted">PillyMate와 함께 아이의 복약을 관리해 보세요.</p>}
+          </div>
+
           <div className="flex flex-col gap-5">
 
             <div className="flex flex-col gap-2">
@@ -847,6 +851,7 @@ export function LoginScreen({ go }) {
                         type="button"
                         variant="secondary"
                         disabled={loading}
+                        className="!px-3 !text-14 max-[359px]:!px-2 max-[359px]:!text-13"
                         onClick={changeVerifiedEmail}
                       >
                         이메일 바꾸기
@@ -856,6 +861,7 @@ export function LoginScreen({ go }) {
                         type="button"
                         variant="secondary"
                         disabled={loading || verifyBusy || resendSeconds > 0}
+                        className="!px-3 !text-14 max-[359px]:!px-2 max-[359px]:!text-13"
                         onClick={handleSendCode}
                       >
                         {!codeSent
@@ -914,11 +920,8 @@ export function LoginScreen({ go }) {
                 autoComplete={
                   isSignup ? 'new-password' : 'current-password'
                 }
-                helper={
-                  isSignup
-                    ? '8자 이상, 대문자·소문자·숫자·특수문자를 포함해 주세요.'
-                    : '8자 이상 입력해 주세요.'
-                }
+                placeholder={isSignup ? '비밀번호' : '8자 이상 입력해 주세요.'}
+                helper={isSignup ? '8자 이상, 대문자, 소문자, 숫자, 특수문자를 포함해 주세요.' : undefined}
                 value={password}
                 disabled={loading}
                 onChange={e => setPassword(e.target.value)}
@@ -968,7 +971,7 @@ export function LoginScreen({ go }) {
                   </div>
                 </fieldset>
 
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:items-start sm:gap-3">
+                <div className="flex flex-col gap-5">
                   {/* 아이 추가 화면과 같은 날짜 칸(YYYY / MM / DD 직접 입력 + 달력). 보호자라 아이 나이 제한(2000년 이후·만 19세 미만)은 쓰지 않아요. */}
                   <fieldset disabled={loading} className="min-w-0">
                     <DateField
@@ -1007,11 +1010,15 @@ export function LoginScreen({ go }) {
 
           </div>
 
-          <div className="hidden flex-col gap-2 lg:flex">
+          <div className="flex flex-col gap-2">
             {renderButtons()}
           </div>
         </form>
-      </div>
-    </AppShell>
+        {demo && (
+          <button type="button" className={NEXT_CARD} disabled={loading} onClick={handleDemoLogin}>
+            데모로 둘러보기 <ChevronRight size={18} aria-hidden />
+          </button>
+        )}
+    </AuthFrame>
   );
 }

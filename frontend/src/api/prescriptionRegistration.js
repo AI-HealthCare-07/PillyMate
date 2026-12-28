@@ -7,7 +7,7 @@
  * - 모두 0.8 이상 → 201
  * OCR 실패·시간 초과(502)도 저장되지 않으므로 다시 찍기로 안내해요.
  */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 import { countDoseText } from './doseCount.js';
 
 const ENDPOINT = '/api/v1/prescriptions';
@@ -15,7 +15,11 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const PDF_TYPE = 'application/pdf';
 const PHOTO_TYPES = ['image/jpeg', 'image/png'];
 export const ACCEPTED_IMAGE_TYPES = [...PHOTO_TYPES, PDF_TYPE];
-export const ACCEPT_ATTRIBUTE = ACCEPTED_IMAGE_TYPES.join(',');
+// 안드로이드 브라우저는 받는 종류에 사진과 PDF가 섞이면 앨범 대신 '카메라·캠코더·파일' 창을 열어요.
+// 사진을 적지 않고 '일반 파일'(octet-stream)로 적으면 카메라 없이 파일 고르는 화면이 바로 열리고, 사진과 PDF를 모두 고를 수 있어요.
+// 다른 종류의 파일도 고를 수 있게 되지만 고른 뒤 imageFileProblem이 걸러요.
+export const fileAccept = (userAgent = globalThis.navigator?.userAgent ?? '') =>
+  (/Android/i.test(userAgent) ? [PDF_TYPE, 'application/octet-stream'] : ACCEPTED_IMAGE_TYPES).join(',');
 // 모바일에서 카메라 대신 파일 선택 창이 열리지 않도록 PDF는 빼요.
 export const CAMERA_ACCEPT_ATTRIBUTE = PHOTO_TYPES.join(',');
 
@@ -43,17 +47,14 @@ export class PrescriptionRegistrationError extends Error {
   }
 }
 
-export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, disease, symptoms = [], note, signal }) {
+/** 사진만 올려요. 병명·증상·기저질환은 확인 화면에서 적어 확정할 때 보내요. */
+export async function registerPrescription({ childId, sourceType = 'PRESCRIPTION', file, signal }) {
   const form = new FormData();
   form.append('child_id', String(childId));
   form.append('source_type', sourceType);
   form.append('image', file);
-  if (disease) form.append('diagnosis_user_input', disease);
-  // 증상 버튼 값은 같은 이름(symptoms)으로 여러 번 보내요 (명세 5번)
-  for (const s of symptoms ?? []) form.append('symptoms', s);
-  if (note) form.append('symptom_notes', note);
 
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   let response;
   try {
     response = await fetch(ENDPOINT, {
@@ -221,7 +222,7 @@ export function draftFieldsFromRegistration(data) {
 export async function attachPillBag({ prescriptionId, file, signal }) {
   const form = new FormData();
   form.append('image', file);
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   let response;
   try {
     response = await fetch(`${ENDPOINT}/${prescriptionId}/pill-bag`, {

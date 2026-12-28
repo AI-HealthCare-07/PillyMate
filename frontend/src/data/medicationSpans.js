@@ -98,14 +98,15 @@ const HOME_MED_COLORS = [
 
 const IN_USE = { take: '먹는 중', apply: '바르는 중', use: '사용하는 중' };
 
-function homeMedicationPeriod(start, end, ongoing, kind, today) {
+function homeMedicationPeriod(start, end, ended, kind, today) {
   const crossesYear = start.slice(0, 4) !== end.slice(0, 4);
   const label = (date) => {
     const [year, month, day] = date.split('-');
     const prefix = crossesYear || year !== today.slice(0, 4) ? `${year}년 ` : '';
     return `${prefix}${Number(month)}월 ${Number(day)}일`;
   };
-  if (ongoing) return `${label(start)}부터 ${IN_USE[kind]}`;
+  if (!ended) return `${label(start)}부터 ${IN_USE[kind]}`;
+  if (ended > today) return `${label(start)}부터 ${IN_USE[kind]}, ${label(ended)}까지`;
   if (start === end) return `${label(start)}, 1일`;
   const days = Math.round((defaultFromKey(end) - defaultFromKey(start)) / 86_400_000) + 1;
   return `${label(start)} ~ ${label(end)}, ${days}일`;
@@ -120,7 +121,7 @@ export function buildHomeMedicationSpans(items, today, careKind) {
       if (start > end) return [];
       const tone = HOME_MED_COLORS[index % HOME_MED_COLORS.length];
       const kind = careKind({ name });
-      const period = homeMedicationPeriod(start, end, !ended, kind, today);
+      const period = homeMedicationPeriod(start, end, ended, kind, today);
       return [{ id, name, start, end, tone, kind, period }];
     })
     .sort((a, b) => a.start.localeCompare(b.start) || a.id - b.id);

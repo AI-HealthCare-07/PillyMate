@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronRight, Info } from 'lucide-react';
 import { fetchMedicationInteractions } from '../../api/medicationInteractions.js';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
+import { CheckFailedRow } from './AllergyWarnings.jsx';
 import { useRetryWhileFailed } from '../../state/useRetryWhileFailed.js';
 import { durTabooDescription, durTabooGuidance } from './interactionCopy.js';
 
@@ -61,12 +62,15 @@ function contentOf(result, checking = false) {
  * 홈: 지금 먹는 처방끼리 같은 성분·DUR 병용금기·효능군 중복을 알려요.
  * 서로 다른 병원·처방의 약과 집에서 먹이는 약끼리 봐요(같은 처방 안은 처방할 때 확인해요). 확인할 것이 없으면 아무것도 보이지 않아요.
  * 확인하지 못한 약이 있으면 찾은 조합이 없어도 '문제없음'과 구별되게 알려요.
+ * 확인을 받지 못했고 보여 줄 이전 안내도 없으면 그렇다고 알리고 다시 확인할 수 있게 해요.
  * 겹치는 약이 처음 확인되거나 내용이 바뀌면 창이 한 번 뜨고, 홈에는 다시 여는 한 줄이 남아요.
  * refreshKey가 바뀌면(처방이 늘거나 줄면) 다시 물어봐요.
  */
 export function MedicationInteractions({ childId, refreshKey }) {
   const [loaded, setLoaded] = useState({ childId: null, result: null });
   const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const retry = useRetryWhileFailed(failed);
 
   useEffect(() => {
@@ -77,16 +81,18 @@ export function MedicationInteractions({ childId, refreshKey }) {
       .then((result) => {
         if (cancelled) return;
         setFailed(false);
+        setRetrying(false);
         setLoaded({ childId, result });
       })
       // 확인을 못 해도 홈은 그대로 써요. 같은 아이의 경고는 지우지 않고 다시 받아요.
       .catch(() => {
         if (cancelled) return;
         setFailed(true);
+        setRetrying(false);
         setLoaded((prev) => (prev.childId === childId ? prev : { childId, result: null }));
       });
     return () => { cancelled = true; };
-  }, [childId, refreshKey, retry]);
+  }, [childId, refreshKey, retry, tries]);
 
   const content = contentOf(loaded.childId === childId ? loaded.result : null);
   const signature = content?.findings.length
@@ -102,6 +108,12 @@ export function MedicationInteractions({ childId, refreshKey }) {
     setOpenFor(childId);
   }, [signature, childId]);
 
+  // 확인을 못 받았는데 보여 줄 안내가 없으면 '문제없음'으로 보이지 않게 알려요. 전에는 겹치는 약이 없었어도 그 뒤에 약이 바뀌었을 수 있어요.
+  if (failed && loaded.childId === childId && !content) {
+    return (
+      <CheckFailedRow retrying={retrying} onRetry={() => { setRetrying(true); setTries((n) => n + 1); }}>함께 먹는 약을 확인하지 못했어요.</CheckFailedRow>
+    );
+  }
   if (!content) return null;
   const { findings, unchecked, taboo } = content;
   const summary = findings.length
@@ -115,11 +127,13 @@ export function MedicationInteractions({ childId, refreshKey }) {
         type="button"
         onClick={() => setOpenFor(childId)}
         aria-haspopup="dialog"
-        className={`flex items-center gap-3.5 rounded-2xl border p-4 text-left xl:p-5 ${taboo ? 'border-danger/40 bg-danger-soft' : 'border-line bg-surface shadow-lift'}`}
+        className={`flex items-center gap-3.5 rounded-2xl border p-4 text-left xl:p-5 ${taboo ? 'border-danger/40 bg-danger-soft' : 'border-line bg-surface shadow-card hover:bg-paper'}`}
       >
-        <span className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${taboo ? 'bg-surface text-danger' : 'bg-sunk text-warn'}`} aria-hidden>
-          <AlertTriangle size={22} strokeWidth={1.75} />
-        </span>
+        {taboo && (
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface text-danger" aria-hidden>
+            <AlertTriangle size={22} strokeWidth={1.75} />
+          </span>
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className={`text-16 font-bold ${taboo ? 'text-danger' : ''}`}>함께 먹는 약 확인</span>
           <span className="text-13 text-muted">{summary}</span>

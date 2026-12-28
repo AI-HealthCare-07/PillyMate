@@ -1,5 +1,5 @@
 /** 약 검색 API (GET /api/v1/drugs/search) — S-04 약 카드에서 제품을 고를 때 써요. */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 
 const ENDPOINT = '/api/v1/drugs/search';
 export const MIN_QUERY_LENGTH = 2; // 서버(drug_search.MIN_QUERY_LEN)와 같게
@@ -13,7 +13,7 @@ export const MIN_QUERY_LENGTH = 2; // 서버(drug_search.MIN_QUERY_LEN)와 같�
 export async function searchDrugs(query, { signal, limit = 8 } = {}) {
   const q = String(query ?? '').trim();
   if (q.length < MIN_QUERY_LENGTH) return [];
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   const params = new URLSearchParams({ q, limit: String(limit) });
   try {
     const response = await fetch(`${ENDPOINT}?${params}`, {

@@ -1,33 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, ChevronLeft } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
-import { AppShell, Header } from '../components/ui/layout.jsx';
+import { Avatar } from '../components/ui/misc.jsx';
+import { genderOf } from '../components/child/gender.jsx';
+import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { PushPrimer } from '../components/ui/PushPrimer.jsx';
 import { AlarmTimeModal } from '../components/rx/AlarmTimeModal.jsx';
 import {
-  AgeNotes, AlarmBar, AllergyNotice, AsNeededCards, DangerSignals, Disclaimer, FallbackGuideNotice, GuideAtAGlance, GuideSources, GuideSummary, GuideTabs, HowTo, LifeObserve, LifeSafety, LifeSections, MedTips, Schedule,
+  AgeNotes, AlarmBar, AllergyNotice, AsNeededMeds, DangerSignals, Disclaimer, FallbackGuideNotice, GUIDE_CARD, GuideAtAGlance, GuideBadges, GuideSources, GuideSummary, GuideTabs, hasGlance, HowTo, LifeObserve, LifeSafety, LifeSections, MedTips, Schedule,
 } from '../components/rx/guide.jsx';
 import { GuideHomeMeds } from '../components/rx/GuideHomeMeds.jsx';
 import { createGuide } from '../api/prescriptionGuide.js';
 import { DiagnosisEditDialog, LifeScopeNotice } from '../components/rx/DiagnosisEdit.jsx';
 import { getPrescriptionDraft, setPrescriptionDraft } from './fe2Draft.js';
-import { alarmSlots, hhmm, todayKey, useRecords } from '../state/records.jsx';
+import { alarmSlots, dateParts, hhmm, todayKey, useRecords } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
 import { useUnsaved } from '../state/unsaved.js';
-import { BackLink } from './confirm.jsx';
 
 /**
  * S-05 복약 가이드 — 방금 만든 가이드(또는 가이드 탭에서 고른 가이드)를 그 아이 이름으로 보여 줘요.
  * 어떤 가이드인지는 이동할 때 넘긴 guideId → 처방 올리기 임시 데이터의 guideId 순서로 찾아요.
- * 맨 위 처방 정보·복약 알림 카드는 기록의 가이드 탭 카드와 같은 컴포넌트예요. 알림 설정도 처방(visitId)별로 같이 써요.
+ * 병명과 아이, 날짜, 병원은 올리브 머리에 있고, 첫 카드에 한눈에 보기와 복약 알림이 있어요. 알림 설정도 처방(visitId)별로 같이 써요.
  * 모바일: 한 단 (처방·알림 카드 → 복약 안내·생활 안내 → 위험 신호 → 출처 → 면책)
  * 데스크톱: 본문 + 오른쪽 단(320px)(위험 신호, 저장된 가이드 모두 보기)
  */
 export function GuideScreen({ go, back, onTab }) {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { guideById, serverLoaded, serverError } = useRecords();
+  const { guideById, courseStatus, serverLoaded, serverError } = useRecords();
   // 가이드 탭에서 들어왔으면 뒤로 갈 때 가이드 탭으로 돌아가요.
   const fromGuides = state?.from === 'guides';
   // 그 밖에는 휴대폰·브라우저의 뒤로가기도 홈으로 보내요. 그대로 두면 처방 확인 화면으로 돌아가요.
@@ -52,10 +53,19 @@ export function GuideScreen({ go, back, onTab }) {
   // 새로고침 직후에는 아이 목록과 기록을 아직 받는 중이라 가이드가 없어요. 다 받기 전에는 목록으로 보내지 않아요.
   const receiving = childStatus === 'idle' || childStatus === 'loading'
     || (childList.length > 0 && !serverLoaded && !serverError);
+  // 가이드 탭에서 왔으면 그 탭으로, 아니면 홈으로 가요(만드는 중·확인 화면으로 되돌아가지 않게).
+  const goBack = () => (fromGuides ? back('guides') : go('home', undefined, { replace: true }));
+  const backLink = (
+    <button type="button" onClick={goBack} className="-ml-1.5 inline-flex min-h-11 items-center gap-1 self-start rounded-md pl-1 pr-2 text-14 font-semibold text-on-brand hover:bg-on-brand/10">
+      <ChevronLeft size={18} aria-hidden />{fromGuides ? '가이드 목록으로' : '홈으로'}
+    </button>
+  );
   if ((!guide || !child) && receiving) {
     return (
-      <AppShell tab="history" onTab={onTab} width="wide" scroll="document">
-        <p role="status" className="px-5 py-10 text-center text-15 text-muted lg:px-0">가이드를 불러오고 있어요.</p>
+      <AppShell tab="history" onTab={onTab} width="wide" scroll="document" hero={<PageHero className="!pt-1 lg:!pt-4">{backLink}</PageHero>}>
+        <Body className="!pt-0">
+          <p role="status" className="rounded-2xl border border-line bg-surface px-5 py-10 text-center text-15 text-muted shadow-lift">가이드를 불러오고 있어요.</p>
+        </Body>
       </AppShell>
     );
   }
@@ -66,22 +76,46 @@ export function GuideScreen({ go, back, onTab }) {
     if (childId !== guide.childId) selectChild(guide.childId);
     go('guides');
   };
-  // 가이드 탭에서 왔으면 그 탭으로, 아니면 홈으로 가요(만드는 중·확인 화면으로 되돌아가지 않게).
-  const goBack = () => (fromGuides ? back('guides') : go('home', undefined, { replace: true }));
+  const hero = (
+    <PageHero className="!gap-1 !pt-1 lg:!pt-4">
+      {backLink}
+      <GuideHeading guide={guide} child={child} {...courseStatus(guide.visitId, guide.date)} />
+    </PageHero>
+  );
   return (
-    <AppShell tab="history" onTab={onTab} width="wide" scroll="document"
-      header={<Header title="" onBack={goBack} className="lg:hidden" />}>
-      <div className="flex flex-col gap-8 px-5 pb-10 pt-1 lg:gap-4 lg:px-0 lg:pb-[72px] lg:pt-6">
-        <BackLink onClick={goBack}>{fromGuides ? '가이드 목록으로' : '홈으로'}</BackLink>
-        <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-12 xl:grid-cols-[minmax(0,1fr)_320px] xl:gap-16">
+    <AppShell tab="history" onTab={onTab} width="wide" scroll="document" hero={hero}>
+      <Body className="!pt-0">
+        <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
           <GuideContent key={guide.id} guide={guide} child={child} go={go} justCreated={state?.justCreated} />
-          <aside className="hidden min-w-0 flex-col gap-4 lg:sticky lg:top-20 lg:flex">
+          {/* 본문 첫 카드만 올리브 머리에 겹치고, 옆 단은 머리 아래에서 시작해요. */}
+          <aside className="hidden min-w-0 flex-col gap-4 lg:sticky lg:top-20 lg:mt-[60px] lg:flex">
             {guide.danger.length > 0 && <DangerSignals items={guide.danger} careAccess={guide.careAccess} careLinks={guide.careLinks} />}
             <Button variant="secondary" className="w-full" onClick={openGuides}>저장된 가이드 모두 보기</Button>
           </aside>
         </div>
-      </div>
+      </Body>
     </AppShell>
+  );
+}
+
+/** 올리브 머리 안의 병명과 상태, 아이, 날짜, 병원, 약 수 */
+function GuideHeading({ guide, child, active, ended }) {
+  const { month, day } = dateParts(guide.date);
+  const count = guide.howTo.length;
+  const gender = genderOf(child.gender);
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+        <h1 className="min-w-0 break-words text-28 font-bold">{guide.title}</h1>
+        <GuideBadges guide={guide} active={active} ended={ended} />
+      </div>
+      <p className="flex items-center gap-2 text-14 text-on-brand/85">
+        <Avatar name={child.name} gender={child.gender} size={28} />
+        <span className="min-w-0 break-words">
+          {child.name}{gender && <gender.Icon size={13} role="img" aria-label={gender.label} className="ml-1 inline-block align-[-1px]" />}, {month}월 {day}일, {guide.hospital}{count ? `, 약 ${count}개` : ''}
+        </span>
+      </p>
+    </div>
   );
 }
 
@@ -132,15 +166,22 @@ export function GuideContent({ guide, child, go, embedded = false, justCreated =
     }
   };
   // 처방 정보와 한눈에 보기
-  const summary = (
-    <article className={`overflow-hidden border border-line bg-surface ${embedded ? 'rounded-2xl shadow-lift' : 'rounded-xl'}`}>
-      <div className="flex min-h-[72px] items-center gap-3.5 px-4 py-4 lg:gap-4 lg:px-6 lg:py-5">
-        <GuideSummary guide={guide} child={child} active={active} ended={ended} titleAs={embedded ? 'h2' : 'h1'} />
-      </div>
-      <div className="border-t border-line px-4 py-4 lg:px-6 lg:py-5">
-        <GuideAtAGlance guide={guide} />
-      </div>
-      {!embedded && slots.length > 0 && !ended && (
+  const glance = hasGlance(guide);
+  const showAlarm = !embedded && slots.length > 0 && !ended;
+  // 가이드 화면은 병명과 아이 정보를 올리브 머리에 보여서, 카드에는 한눈에 보기와 알림만 둬요.
+  const summary = (embedded || glance || showAlarm) && (
+    <article className="overflow-hidden rounded-2xl border border-line bg-surface shadow-lift">
+      {embedded && (
+        <div className="flex min-h-[72px] items-center gap-3.5 px-5 py-4 lg:gap-4 lg:px-6 lg:py-5">
+          <GuideSummary guide={guide} child={child} active={active} ended={ended} titleAs="h2" />
+        </div>
+      )}
+      {glance && (
+        <div className={`p-5 lg:px-6 ${embedded ? 'border-t border-line' : ''}`}>
+          <GuideAtAGlance guide={guide} />
+        </div>
+      )}
+      {showAlarm && (
         <AlarmBar
           canEdit={child.role === 'OWNER'}
           on={alarmOn}
@@ -152,24 +193,33 @@ export function GuideContent({ guide, child, go, embedded = false, justCreated =
       )}
     </article>
   );
+  // 첫 내용이 카드가 아니라 탭이면, 올리브 띠에 걸치지 않게 띠 아래에서 시작해요.
+  const startsWithTabs = !embedded && !summary && !isFallback && !guide.allergyNotice;
   const asNeededMeds = guide.asNeededMeds ?? [];
   const hasLifeItems = (guide.lifeSections?.length ?? 0) > 0 || guide.life.length > 0 || (guide.lifeSafety?.length ?? 0) > 0;
   const lifeLimited = guide.lifeScope && guide.lifeScope !== 'disease';
   // 질환별 안내라도 병명 없이 질병분류기호만 확인했으면(서버 lifeContext) 무엇을 근거로 했는지 알려요
   const scopeNotice = lifeLimited || Boolean(guide.lifeContext);
-  // 복약 안내 탭 — 하루 일정(필요할 때 먹는 약 포함) → 약별 복용법 → 함께 챙길 것
+  const medTips = (
+    <MedTips
+      items={guide.medTips}
+      groups={guide.medTipGroups}
+      hasTopical={guide.howTo.some((m) => m.route === '외용' || m.route === 'EXTERNAL')}
+    />
+  );
+  // 복약 안내 탭 — 하루 일정(필요할 때 쓰는 약 포함) → 약별 복용법 → 함께 챙길 것과 집 약
   const medPanel = (
     <>
       {guide.schedule.length > 0 ? (
         <Schedule schedule={guide.schedule} asNeeded={guide.asNeeded} asNeededMeds={asNeededMeds} timeOf={timeOf} />
       ) : asNeededMeds.length > 0 ? (
-        <section className="flex flex-col gap-3">
+        <section className={`${GUIDE_CARD} !gap-3.5`}>
           <h2 className="text-18 font-bold lg:text-20">필요할 때 쓰는 약</h2>
-          <AsNeededCards meds={asNeededMeds} />
+          <div className="border-t border-line pt-4"><AsNeededMeds meds={asNeededMeds} /></div>
         </section>
       ) : null}
-      {guide.howTo.length > 0 && <HowTo columns={embedded} items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
-      {showHomeMeds && prescriptionId && (
+      {guide.howTo.length > 0 && <HowTo items={guide.howTo} schedule={guide.schedule} asNeeded={guide.asNeeded} visitMeds={visitMeds} />}
+      {showHomeMeds && prescriptionId ? (
         <GuideHomeMeds
           childId={guide.childId}
           prescriptionId={prescriptionId}
@@ -178,13 +228,10 @@ export function GuideContent({ guide, child, go, embedded = false, justCreated =
             if (childId !== guide.childId) selectChild(guide.childId);
             go('home');
           }}
-        />
-      )}
-      <MedTips
-        items={guide.medTips}
-        groups={guide.medTipGroups}
-        hasTopical={guide.howTo.some((m) => m.route === '외용' || m.route === 'EXTERNAL')}
-      />
+        >
+          {medTips}
+        </GuideHomeMeds>
+      ) : <div className={GUIDE_CARD}>{medTips}</div>}
     </>
   );
   // 생활 안내 탭 — 병명 확인 전·자료 없음 안내 → 서버가 나눈 칸별 카드(문장 그대로) → 나이별 주의.
@@ -203,10 +250,12 @@ export function GuideContent({ guide, child, go, embedded = false, justCreated =
           onEdit={() => setEditingDiagnosis(true)}
         />
       )}
-      <LifeSections sections={guide.lifeSections} items={guide.life} />
-      <LifeSafety items={guide.lifeSafety} />
-      <LifeObserve observe={guide.lifeObserve} />
-      <AgeNotes items={guide.ageNotes} />
+      <div className={GUIDE_CARD}>
+        <LifeSections sections={guide.lifeSections} items={guide.life} />
+        <LifeSafety items={guide.lifeSafety} />
+        <LifeObserve observe={guide.lifeObserve} />
+        <AgeNotes items={guide.ageNotes} />
+      </div>
       {!lifeLimited && !hasLifeItems && !guide.lifeObserve && !(guide.ageNotes?.length > 0) && (
         <p className="text-15 text-muted">
           {guide.serverStatus === 'fallback'
@@ -220,14 +269,14 @@ export function GuideContent({ guide, child, go, embedded = false, justCreated =
           onClick={() => setEditingDiagnosis(true)}
           className="inline-flex min-h-11 w-fit items-center rounded-md px-1 text-14 font-semibold text-brand hover:underline"
         >
-          병명·증상 고치기
+          병명, 증상 고치기
         </button>
       )}
     </>
   );
   return (
     <>
-      <div className={`flex w-full min-w-0 flex-col ${embedded ? 'gap-4' : 'gap-6 lg:gap-8'}`}>
+      <div className={`flex w-full min-w-0 flex-col ${embedded ? 'gap-4' : 'gap-6 lg:gap-8'} ${startsWithTabs ? 'pt-[60px]' : ''}`}>
         {summary}
         {isFallback && (
           <FallbackGuideNotice state={regen.state} error={regen.error} onRetry={regenerate} canRetry={child.role === 'OWNER'} />
@@ -265,14 +314,33 @@ export function GuideContent({ guide, child, go, embedded = false, justCreated =
           onClose={() => setEditingTimes(false)}
           visitId={guide.visitId}
           slots={slots}
-          title={`${child.name} · ${guide.title}`}
+          title={`${child.name}, ${guide.title}`}
         />
       )}
     </>
   );
 }
 
-const Sk = ({ className }) => <div className={`animate-pulse rounded-md bg-sunk ${className}`} />;
+const STATUS_CARD = 'flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-lift lg:p-6';
+
+/** 만드는 중과 실패 화면의 가이드 종이 그림. writing이면 만드는 동안 칸이 은은하게 깜박여요. */
+function GuidePaper({ writing = false, className = '' }) {
+  const pulse = writing ? 'motion-safe:animate-pulse' : '';
+  return (
+    <div className={`flex w-56 max-w-[calc(100%-32px)] flex-col gap-[22px] rounded-md border border-line bg-surface px-[18px] py-5 shadow-paper ${className}`} aria-hidden>
+      <div className={`flex flex-col gap-2.5 ${pulse}`}>
+        <span className="h-2 w-[88px] rounded-pill bg-edge" />
+        <span className="grid grid-cols-4 gap-1.5">{[0, 1, 2, 3].map((i) => <span key={i} className="h-12 rounded-md bg-brand-soft" />)}</span>
+        <span className="h-6 rounded-md bg-sunk" />
+      </div>
+      <div className={`flex flex-col gap-2.5 [animation-delay:0.4s] ${pulse}`}>
+        <span className="h-2 w-[104px] rounded-pill bg-edge" />
+        {['w-full', 'w-[90%]', 'w-3/4', 'w-full', 'w-[60%]'].map((w, i) => <span key={i} className={`h-1.5 rounded-pill bg-stack-third ${w}`} />)}
+      </div>
+      <span className={`h-16 rounded-md bg-mark-soft [animation-delay:0.8s] ${pulse}`} />
+    </div>
+  );
+}
 
 /**
  * S-05 만드는 중 — 실제 가이드와 같은 모양의 뼈대.
@@ -328,46 +396,39 @@ export function GuideLoadingScreen({ go }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prescriptionId]);
   return (
-    <AppShell tab="history" onTab={() => {}} showTabs={false} showTopBar={false} width="reading" header={<Header title="" />}>
-      <div className="flex flex-1 flex-col gap-8 px-5 pb-8 pt-1 lg:px-0 lg:pb-12 lg:pt-4" aria-busy="true" aria-live="polite">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-22 font-bold lg:text-28">가이드를 만들고 있어요</h1>
-          <p className="text-15 text-muted">처방과 {childName}의 정보를 정리하는 중이에요. 보통 10초 안에 끝나요. 화면을 닫지 말고 기다려 주세요.</p>
-        </div>
-        <div className="flex flex-col gap-3">
-          <Sk className="h-[18px] w-[120px]" />
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <Sk key={i} className="h-12 rounded-lg sm:h-24" />)}</div>
-          <Sk className="h-12 rounded-lg" />
-        </div>
-        <div className="flex flex-col gap-2.5">
-          <Sk className="h-[18px] w-[140px]" />
-          {['w-full', 'w-[90%]', 'w-[75%]', 'w-full', 'w-[60%]'].map((w, i) => <Sk key={i} className={`h-3 ${w}`} />)}
-        </div>
-        <Sk className="h-[120px] rounded-xl" />
-      </div>
+    <AppShell tab="history" onTab={() => {}} showTabs={false} showTopBar={false} hero={<PageHero title="가이드 만드는 중" />}>
+      <Body className="!pt-0">
+        <section className={STATUS_CARD} aria-busy="true" aria-live="polite">
+          <div className="flex justify-center rounded-xl bg-quiet py-6"><GuidePaper writing /></div>
+          <div className="flex flex-col gap-1.5 text-center">
+            <h2 className="text-22 font-bold">가이드를 만들고 있어요</h2>
+            <p className="break-words text-15 text-muted">처방과 {childName}의 정보를 정리하는 중이에요. 보통 10초 안에 끝나요. 화면을 닫지 말고 기다려 주세요.</p>
+          </div>
+        </section>
+      </Body>
     </AppShell>
   );
 }
 
 /** S-05 실패 — 무엇이 실패했는지, 데이터는 안전한지, 다음에 할 일 */
 export function GuideErrorScreen({ go, back, onTab }) {
-  const actions = {
-    mobile: (
-      <>
-        <Button className="w-full lg:w-auto lg:min-w-[200px]" onClick={() => go('guide-loading')}>가이드 다시 만들기</Button>
-        <Button variant="secondary" className="w-full lg:w-auto lg:min-w-[200px]" onClick={() => go('confirm')}>처방 내용 다시 보기</Button>
-      </>
-    ),
-  };
   return (
-    <AppShell tab="history" onTab={onTab} showTabs={false} header={<Header title="" onBack={() => back('confirm')} />} actions={actions}>
-      <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 px-7 pb-10 text-center lg:items-start lg:justify-start lg:px-0 lg:pb-12 lg:pt-10 lg:text-left">
-        <span className="mb-1 flex size-14 items-center justify-center rounded-pill bg-danger-soft text-danger">
-          <AlertTriangle size={28} strokeWidth={2} aria-hidden />
-        </span>
-        <h1 className="text-22 font-bold lg:text-28">가이드를 만들지 못했어요</h1>
-        <p className="max-w-[420px] text-15 text-muted">잠시 문제가 생겨 가이드를 만들지 못했어요. 확인한 처방 내용은 저장돼 있으니 다시 만들면 돼요.</p>
-      </div>
+    <AppShell tab="history" onTab={onTab} showTabs={false} hero={<PageHero title="가이드를 만들지 못했어요" onBack={() => back('confirm')} />}>
+      <Body className="!pt-0">
+        <section className={STATUS_CARD}>
+          <div className="relative flex justify-center rounded-xl bg-quiet py-6">
+            <GuidePaper className="opacity-40" />
+            <span className="absolute left-1/2 top-1/2 flex size-[72px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-pill border-4 border-surface bg-danger-soft text-danger shadow-lift" aria-hidden>
+              <AlertTriangle size={28} strokeWidth={2} />
+            </span>
+          </div>
+          <p role="alert" className="text-center text-15 text-muted">잠시 문제가 생겨 가이드를 만들지 못했어요. 확인한 처방 내용은 저장돼 있으니 다시 만들면 돼요.</p>
+          <div className="flex flex-col gap-2 lg:flex-row-reverse">
+            <Button className="lg:flex-1" onClick={() => go('guide-loading')}>가이드 다시 만들기</Button>
+            <Button variant="secondary" className="lg:flex-1" onClick={() => go('confirm')}>처방 내용 다시 보기</Button>
+          </div>
+        </section>
+      </Body>
     </AppShell>
   );
 }

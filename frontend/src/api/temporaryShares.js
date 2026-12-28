@@ -1,4 +1,4 @@
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 
 export const TEMPORARY_SHARE_PAGE_PATH = '/share/temporary';
 export const MAX_TEMPORARY_SHARES = 5;
@@ -21,7 +21,7 @@ async function request(
 ) {
   const token = publicAccess
     ? null
-    : sessionStorage.getItem('access_token');
+    : readToken();
 
   let response;
 

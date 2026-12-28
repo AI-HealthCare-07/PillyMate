@@ -1,14 +1,20 @@
 """CLOVA OCR 글자 상자를 좌표로 다루는 공통 도구.
 
 OCR 글자 순서는 표 칸 순서와 다르게 섞일 수 있어서 텍스트 순서 대신 좌표를 쓴다.
-1. 사진이 기울어져 있으면 글자 기울기의 중앙값만큼 좌표를 되돌린다.
-2. 높이가 비슷한 글자를 왼쪽부터 이어 붙여 '행'을 만든다.
+1. 사진의 화소 수가 달라도 글자 높이가 같아지도록 좌표 크기를 맞춘다.
+2. 사진이 기울어져 있으면 글자 기울기의 중앙값만큼 좌표를 되돌린다.
+3. 높이가 비슷한 글자를 왼쪽부터 이어 붙여 '행'을 만든다.
 처방전·약봉투 파서가 이 행을 보고 라벨 오른쪽 칸, 표 머리글 아래 칸 같은 위치로 값을 찾는다.
 """
 
 import math
 import re
 from statistics import mean, median
+
+from ocr.photo_direction import turn_fields_upright
+
+# 좌표 크기를 맞춘 뒤의 글자 높이 중앙값. 파서의 고정 거리(칸 경계 30, 기울기 20 등)는 이 높이의 글자를 기준으로 한다.
+TEXT_HEIGHT = 20
 
 
 class Box:
@@ -50,8 +56,30 @@ def skew_angle(fields):
     return median(angles) if angles else 0.0
 
 
+def match_text_height(fields):
+    """글자 높이의 중앙값이 TEXT_HEIGHT가 되도록 모든 좌표에 같은 배율을 곱한다."""
+
+    def height(field):
+        # 첫 꼭짓점과 마지막 꼭짓점을 이은 왼쪽 변의 길이. 사진이 기울어도 달라지지 않는다.
+        v = field["boundingPoly"]["vertices"]
+        return math.dist((v[0].get("x", 0), v[0].get("y", 0)), (v[-1].get("x", 0), v[-1].get("y", 0)))
+
+    heights = [h for h in map(height, fields) if h > 0]
+    if not heights:
+        return fields
+    ratio = TEXT_HEIGHT / median(heights)
+
+    def resize(field):
+        poly = field["boundingPoly"]
+        vertices = [{**p, "x": p.get("x", 0) * ratio, "y": p.get("y", 0) * ratio} for p in poly["vertices"]]
+        return {**field, "boundingPoly": {**poly, "vertices": vertices}}
+
+    return [resize(field) for field in fields]
+
+
 def to_boxes(fields):
-    """CLOVA fields를 기울기를 되돌린 Box 목록으로 바꾼다."""
+    """CLOVA fields를 크기를 맞추고 기울기를 되돌린 Box 목록으로 바꾼다."""
+    fields = match_text_height(turn_fields_upright(fields))
     angle = skew_angle(fields)
     return [Box(field, angle) for field in fields]
 
