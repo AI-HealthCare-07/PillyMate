@@ -1,4 +1,4 @@
-import { addDays, appears, cancelOnHome, doneTab, expect, giveOnHome, leaveAndReturnHome, main, onSave, openFromBell, openHome, savedCount, savedGiven, seed, test } from './helpers.mjs';
+import { addDays, appears, cancelOnHome, doneTab, expect, giveOnHome, leaveAndReturnHome, main, onSave, openFromBell, openHome, sameIngredient, savedCount, savedGiven, seed, test } from './helpers.mjs';
 import { waiting } from './waiting.mjs';
 
 const NOT_SAVED = '복약 체크를 저장하지 못했어요';
@@ -38,17 +38,6 @@ test('저장 전에 끊기면 체크가 되돌아가고 다시 누르라고 안�
   await expect(doneTab(page, '아침')).toHaveCount(0);
   expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
 });
-
-/** 서버가 같은 해열 성분 기록이 있다고 되묻는 응답(저장하지 않음) */
-const sameIngredient = {
-  status: 409,
-  json: {
-    detail: {
-      code: 'SAME_INGREDIENT', message: '', confirm_overlap: 'h1',
-      overlaps: [{ source: 'home', name: '집에 있던 해열제', ingredients: ['아세트아미노펜'], taken_at: new Date().toISOString(), checked_by_label: '보호자', slot: null, dose_date: null }],
-    },
-  },
-};
 
 test('같은 성분을 먹인 기록이 있으면 되묻고, 그래도 체크하기를 누르면 저장한다', async ({ page }) => {
   const s = await seed();

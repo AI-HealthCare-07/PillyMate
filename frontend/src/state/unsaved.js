@@ -4,7 +4,7 @@
  */
 import { useEffect } from 'react';
 
-const sources = new Set();
+const sources = new Map(); // label() → 화면을 옮겨도 남는지
 const listeners = new Set();
 
 /** 사라질 값이 생기거나 없어졌을 수 있을 때 불러요. */
@@ -15,9 +15,12 @@ export function subscribeUnsaved(listener) {
   return () => listeners.delete(listener);
 }
 
-/** label(): 지금 사라질 값이 있으면 보호자에게 보여 줄 이름, 없으면 null. 반환값을 부르면 빠져요. */
-export function addUnsavedSource(label) {
-  sources.add(label);
+/**
+ * label(): 지금 사라질 값이 있으면 보호자에게 보여 줄 이름, 없으면 null. 반환값을 부르면 빠져요.
+ * keptOnMove: 새로고침하면 사라지지만 앱 안에서 다른 화면에 다녀와도 남는 값.
+ */
+export function addUnsavedSource(label, { keptOnMove = false } = {}) {
+  sources.set(label, keptOnMove);
   notifyUnsaved();
   return () => {
     sources.delete(label);
@@ -25,7 +28,11 @@ export function addUnsavedSource(label) {
   };
 }
 
-export const unsavedLabels = () => [...new Set([...sources].map((source) => source()).filter(Boolean))];
+const labelsOf = (entries) => [...new Set(entries.map(([source]) => source()).filter(Boolean))];
+/** 새로고침하면 사라지는 값의 이름 */
+export const unsavedLabels = () => labelsOf([...sources]);
+/** 앱 안에서 화면을 옮기기만 해도 사라지는 값의 이름 */
+export const leavingLabels = () => labelsOf([...sources].filter(([, keptOnMove]) => !keptOnMove));
 
 /** when인 동안 label을 사라질 값으로 알려요. */
 export function useUnsaved(label, when) {

@@ -171,3 +171,14 @@ export async function onSave(page, handle) {
     return handle(route, n);
   });
 }
+
+/** 서버가 같은 해열 성분 기록이 있다고 되묻는 응답(저장하지 않음) */
+export const sameIngredient = {
+  status: 409,
+  json: {
+    detail: {
+      code: 'SAME_INGREDIENT', message: '', confirm_overlap: 'h1',
+      overlaps: [{ source: 'home', name: '집에 있던 해열제', ingredients: ['아세트아미노펜'], taken_at: new Date().toISOString(), checked_by_label: '보호자', slot: null, dose_date: null }],
+    },
+  },
+};

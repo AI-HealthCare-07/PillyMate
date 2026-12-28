@@ -17,7 +17,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/results.json' }]],
   use: {
     baseURL: BASE_URL,
-    channel: process.env.E2E_CHANNEL,
+    // 기본 헤드리스(headless shell)는 알림 권한을 줘도 알림을 띄우지 못해서, 일반 Chromium을 화면 없이 돌려요.
+    channel: process.env.E2E_CHANNEL || 'chromium',
     viewport: { width: 1280, height: 900 },
     locale: 'ko-KR',
     timezoneId: 'Asia/Seoul',

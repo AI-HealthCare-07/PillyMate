@@ -8,6 +8,7 @@ import { StackCarousel } from '../components/ui/StackCarousel.jsx';
 import { FirstPrescriptionGuide } from '../components/home/FirstPrescriptionGuide.jsx';
 import { SLOT_TIME, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { useMinuteNow } from '../state/useMinuteNow.js';
 import { DayDoseNotices, byCourse, getDayDoseNotices } from './doseSlots.jsx';
 import { isTopical } from '../api/prescriptionConfirm.js';
 import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
@@ -50,7 +51,7 @@ export function HomeScreen({ go, onTab }) {
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
   const today = useToday();
-  const now = useNow();
+  const now = useMinuteNow();
   const care = childId ? activeCourse(childId, today) : null;
   const visits = childId ? visitsOf(childId) : [];
   const pending = visits.filter((v) => v.status);
@@ -309,16 +310,6 @@ function ShortcutCard({ title, sub, onClick }) {
       <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
     </button>
   );
-}
-
-/** 1분마다 지금 시각을 새로 받아요(남은 시간 표시용). */
-function useNow() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
 }
 
 /** 복약 예정 시각을 판단하는 기준 */

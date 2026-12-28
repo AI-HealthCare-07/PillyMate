@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { Modal } from '../ui/Modal.jsx';
 import { SLOT_TIME, hhmm, useRecords } from '../../state/records.jsx';
+import { useUnsaved } from '../../state/unsaved.js';
 import { DialogActions } from '../ui/DialogActions.jsx';
 
 const toInput = (t) => hhmm(t);
@@ -28,6 +29,9 @@ export function AlarmTimeModal({ open, onClose, visitId, slots, title }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  const changed = slots.some((slot) => values[slot] !== undefined && values[slot] !== toInput(alarmTimeOf(visitId, slot)));
+  useUnsaved('바꾸던 알림 시간', open && !saving && changed);
 
   const isDefault = slots.every((slot) => values[slot] === toInput(SLOT_TIME[slot] ?? [9, 0]));
   const complete = slots.every((slot) => /^\d{2}:\d{2}$/.test(values[slot] ?? ''));

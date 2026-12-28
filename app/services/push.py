@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 # 기기가 꺼져 있을 때 푸시 서비스가 보관해 주는 시간(초). 기본값 0이면 바로 못 받을 때 버려진다
 PUSH_TTL_SECONDS = 60 * 60
 EXPIRED_STATUS_CODES = {404, 410}
+# 푸시 서비스가 답하지 않을 때 기다리는 시간(초). 없으면 스케줄러가 멈춰 다음 아이의 알림이 늦거나 빠진다.
+# 시간을 넘겨도 다시 보내지 않는다: 이미 도착했을 수 있어, 같은 약 알림이 두 번 가면 두 번 먹일 위험이 있다
+PUSH_TIMEOUT_SECONDS = 10
 
 
 def _check_vapid_config() -> None:
@@ -48,43 +51,65 @@ async def delete_subscription(guardian: Guardian, endpoint: str) -> None:
     await PushToken.filter(guardian=guardian, token=endpoint).delete()
 
 
-def _send(token: PushToken, payload: str) -> None:
+def _send(token: PushToken, payload: str, urgent: bool) -> None:
     webpush(
         subscription_info={"endpoint": token.token, "keys": {"p256dh": token.p256dh, "auth": token.auth}},
         data=payload,
         vapid_private_key=config.VAPID_PRIVATE_KEY,
         vapid_claims={"sub": config.VAPID_SUBJECT},  # 매번 새 dict로 (pywebpush가 안에 aud·exp를 써 넣음)
         ttl=PUSH_TTL_SECONDS,
+        timeout=PUSH_TIMEOUT_SECONDS,
+        # 지정하지 않으면 normal이라 절전 중인 휴대폰에서 늦을 수 있다 (RFC 8030 5.3)
+        headers={"Urgency": "high"} if urgent else {},
     )
 
 
-async def send_to_guardian(guardian: Guardian, title: str, body: str, tag: str | None = None) -> PushSendResult:
+async def send_to_guardian(
+    guardian: Guardian,
+    title: str,
+    body: str,
+    tag: str | None = None,
+    *,
+    child_id: int | None = None,
+    summary: str | None = None,
+    urgent: bool = False,
+) -> PushSendResult:
     """보호자의 활성 구독 전체에 보낸다. 404/410이면 만료된 구독이라 is_active=False.
 
     tag: 알림창에서 같은 tag의 알림만 새 알림으로 바뀐다. 없으면 알림이 각각 따로 쌓인다.
+    child_id: 알림을 누르면 열 아이. summary: 약 이름을 뺀 글 (알림창에 무엇을 보일지는 기기 설정에 따라 sw.js가 고른다).
+    urgent: 제때 울려야 하는 알림 (복약 알림, 테스트 알림).
     """
     _check_vapid_config()
     tokens = await PushToken.filter(guardian=guardian, is_active=True)
-    message = {"title": title, "body": body} | ({"tag": tag} if tag else {})
+    message: dict[str, str | int] = {"title": title, "body": body}
+    if tag:
+        message["tag"] = tag
+    if child_id is not None:
+        message["child_id"] = child_id
+    if summary:
+        message["summary"] = summary
     payload = json.dumps(message, ensure_ascii=False)
     result = PushSendResult(sent=0, expired=0, failed=0)
 
     for token in tokens:
         try:
             # pywebpush는 동기 라이브러리라 서버가 멈추지 않게 별도 스레드에서 실행
-            await asyncio.to_thread(_send, token, payload)
+            await asyncio.to_thread(_send, token, payload, urgent)
             result.sent += 1
         except WebPushException as err:
             status_code = err.response.status_code if err.response is not None else None
             if status_code in EXPIRED_STATUS_CODES:
                 token.is_active = False
                 await token.save(update_fields=["is_active", "updated_at"])
+                logger.warning("만료된 웹 푸시 구독을 껐어요 push_token_id=%s status=%s", token.id, status_code)
                 result.expired += 1
             else:
                 logger.warning("웹 푸시 발송 실패 push_token_id=%s status=%s", token.id, status_code)
                 result.failed += 1
-        except Exception:
-            logger.exception("웹 푸시 발송 중 오류 push_token_id=%s", token.id)
+        except Exception as err:  # noqa: BLE001 — 한 기기가 실패해도 다음 기기로 보낸다
+            # 오류 문장에는 구독 주소가 들어 있을 수 있어 종류만 남긴다
+            logger.error("웹 푸시 발송 중 오류 push_token_id=%s error=%s", token.id, type(err).__name__)
             result.failed += 1
 
     return result
@@ -93,4 +118,6 @@ async def send_to_guardian(guardian: Guardian, title: str, body: str, tag: str |
 async def send_test_push(guardian: Guardian) -> PushSendResult:
     if not await PushToken.exists(guardian=guardian, is_active=True):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="알림 받기를 먼저 켜 주세요.")
-    return await send_to_guardian(guardian, "PillyMate", "💊 테스트 알림이에요. 복약 시간이 되면 이렇게 알려 드릴게요.")
+    return await send_to_guardian(
+        guardian, "PillyMate", "💊 테스트 알림이에요. 복약 시간이 되면 이렇게 알려 드릴게요.", urgent=True
+    )

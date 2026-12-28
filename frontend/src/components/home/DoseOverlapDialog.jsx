@@ -1,4 +1,5 @@
 import { shiftDays, todayKey, useRecords } from '../../state/records.jsx';
+import { useUnsaved } from '../../state/unsaved.js';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { DialogActions } from '../ui/DialogActions.jsx';
@@ -17,15 +18,17 @@ function question([latest]) {
  * 예정된 약을 '먹였어요'로 체크할 때 같은 해열 성분의 집 약·필요할 때 먹는 약 기록이 있으면 되묻는 창(막지는 않아요).
  * 예정된 약끼리는 묻지 않아요.
  * 홈·알림창 어디에서 눌러도 떠야 해서 앱에 한 번만 두고, 물을 내용은 records.jsx가 넘겨요.
+ * paused: 푸시의 아이를 확인하거나 안내하는 동안 — 답을 기다리는 채로 창만 숨겨요.
  */
-export function DoseOverlapDialog() {
+export function DoseOverlapDialog({ paused = false }) {
   const { overlapAsk, answerOverlap } = useRecords();
+  useUnsaved('아직 답하지 않은 복약 체크', Boolean(overlapAsk));
   return (
     <AlertDialog
-      open={Boolean(overlapAsk)}
+      open={Boolean(overlapAsk) && !paused}
       onClose={() => answerOverlap(false)}
       title={overlapAsk ? question(overlapAsk.overlaps) : ''}
-      description={overlapAsk ? `${overlapAsk.slot} 약: ${overlapAsk.names.join(', ')}` : ''}
+      description={overlapAsk ? `${overlapAsk.childName}의 ${overlapAsk.slot} 약: ${overlapAsk.names.join(', ')}` : ''}
     >
       {overlapAsk && (
         <OverlapWarning
@@ -37,7 +40,7 @@ export function DoseOverlapDialog() {
       )}
       <DialogActions className="shrink-0">
         <Button className="w-full" onClick={() => answerOverlap(true)}>그래도 체크하기</Button>
-        <Button variant="secondary" className="w-full" onClick={() => answerOverlap(false)}>체크하지 않기</Button>
+        <Button variant="secondary" className="w-full" data-autofocus onClick={() => answerOverlap(false)}>체크하지 않기</Button>
       </DialogActions>
     </AlertDialog>
   );
