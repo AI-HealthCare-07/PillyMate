@@ -7,10 +7,10 @@ test('처방 조회 시간 제한 및 재시도', async (t) => {
     fetch: globalThis.fetch,
     setTimeout: globalThis.setTimeout,
     clearTimeout: globalThis.clearTimeout,
-    sessionStorage: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage'),
+    localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
   };
   const timers = new Set();
-  Object.defineProperty(globalThis, 'sessionStorage', {
+  Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: { getItem: () => 'test-token' },
   });
@@ -24,8 +24,8 @@ test('처방 조회 시간 제한 및 재시도', async (t) => {
     globalThis.fetch = originals.fetch;
     globalThis.setTimeout = originals.setTimeout;
     globalThis.clearTimeout = originals.clearTimeout;
-    if (originals.sessionStorage) Object.defineProperty(globalThis, 'sessionStorage', originals.sessionStorage);
-    else delete globalThis.sessionStorage;
+    if (originals.localStorage) Object.defineProperty(globalThis, 'localStorage', originals.localStorage);
+    else delete globalThis.localStorage;
   });
 
   const hang = (signal) => new Promise((_, reject) => {

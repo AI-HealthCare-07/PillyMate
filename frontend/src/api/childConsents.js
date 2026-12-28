@@ -5,7 +5,7 @@
  * 아이 본인 동의 링크는 /child-consent#토큰 — 토큰은 '#' 뒤에 있어 서버 접속 기록에 남지 않아요.
  * 링크 화면은 로그인 없이 열고, 토큰은 요청 본문으로 보내요.
  */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 
 export const CHILD_CONSENT_PAGE_PATH = '/child-consent';
 
@@ -18,7 +18,7 @@ export class ChildConsentApiError extends Error {
 }
 
 async function request(path, { method = 'GET', body, auth = true, fallback = '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.' } = {}) {
-  const token = auth ? sessionStorage.getItem('access_token') : null;
+  const token = auth ? readToken() : null;
   let response;
   try {
     response = await fetch(`/api/v1${path}`, {

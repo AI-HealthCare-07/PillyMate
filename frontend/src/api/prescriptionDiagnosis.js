@@ -5,7 +5,7 @@
  * LLM이 실패하면 새 병명으로 만든 기본 가이드(status 'fallback')가 와요. 약·복용 일정·알림은 바뀌지 않아요.
  * 주보호자만 고칠 수 있어요(다른 보호자는 서버가 404).
  */
-import { handleUnauthorized } from './authSession.js';
+import { handleUnauthorized, readToken } from './authSession.js';
 import { suggestDiseaseName } from '../data/diseaseNameSuggestion.js';
 
 const UPDATE_TIMEOUT_MS = 90_000; // 가이드를 다시 만들어서 가이드 만들기와 같게 넉넉히 기다려요
@@ -19,7 +19,7 @@ export class DiagnosisUpdateError extends Error {
 }
 
 async function request(path, { method = 'GET', body, timeoutMs = 20_000, fallback }) {
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;

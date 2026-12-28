@@ -70,7 +70,7 @@ export async function loginOnScreen(page, s) {
 /** 로그인 화면을 거치지 않고 홈을 열어요. 아침 알림이 온 뒤인 오전 9시로 맞춰요. */
 export async function openHome(page, s, account = s.owner) {
   await page.clock.install({ time: new Date(`${s.today}T09:00:00+09:00`) });
-  await page.addInitScript((token) => sessionStorage.setItem('access_token', token), account.token);
+  await page.addInitScript((token) => localStorage.setItem('access_token', token), account.token);
   await page.goto('/home');
   await expect(slotTab(page, '아침')).toBeVisible({ timeout: 15_000 });
 }

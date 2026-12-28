@@ -31,7 +31,7 @@ export async function fetchMe() {
  * 비밀번호가 틀리면 서버가 400을 줘요(401이 아니라서 로그아웃되지 않고 그 화면에 남아요).
  */
 export async function withdrawAccount(password) {
-  const token = sessionStorage.getItem('access_token');
+  const token = readToken();
   let response;
   try {
     response = await fetch('/api/v1/me', {
