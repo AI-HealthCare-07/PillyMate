@@ -77,12 +77,12 @@ test.describe('푸시가 왔을 때', () => {
     await expect.poll(async () => (await shown(sw)).map((n) => n.childId)).toEqual(bad.map(() => null));
   });
 
-  test('기본은 아이 이름만 보이고, 고른 설정대로 바뀐다', async ({ page }) => {
+  test('기본은 이름과 약을 모두 숨기고, 고른 설정대로 바뀐다', async ({ page }) => {
     await page.goto('/login');
     const sw = await worker(page);
     const message = dose(11, { body: '💊 가온 저녁 약 먹일 시간이에요 (감기시럽 5mL)', summary: '💊 가온 저녁 약 먹일 시간이에요' });
     const hidden = '💊 약 챙길 시간이에요';
-    const cases = [[null, message, message.summary], ['name', message, message.summary], ['true', message, message.body], ['false', message, hidden], [null, dose(11), hidden]];
+    const cases = [[null, message, hidden], ['name', message, message.summary], ['true', message, message.body], ['false', message, hidden], ['name', dose(11), hidden]];
     for (const [i, [setting, sent, body]] of cases.entries()) {
       await sw.evaluate(async (value) => {
         const cache = await caches.open('pillymate-notification-settings');

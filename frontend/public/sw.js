@@ -17,7 +17,7 @@ function withinLimit(promise) {
 async function readPreview() {
   const cache = await caches.open("pillymate-notification-settings");
   const setting = await cache.match("/notification-preview-setting");
-  return (await setting?.text()) ?? "name";
+  return (await setting?.text()) ?? "false";
 }
 
 // 푸시를 받으면 알림 띄우기. 서버는 {"title", "body", "tag"?, "child_id"?, "summary"?} JSON으로 보낸다.
@@ -56,7 +56,7 @@ self.addEventListener("push", (event) => {
 
   event.waitUntil(
     (async () => {
-      // "true": 이름과 약 이름, "false": 모두 숨김, "name"이나 없음(기본): 아이 이름만
+      // "name": 아이 이름만, "true": 이름과 약 이름, "false"나 없음(기본): 모두 숨김
       let preview = "false";
       try {
         preview = await withinLimit(readPreview());

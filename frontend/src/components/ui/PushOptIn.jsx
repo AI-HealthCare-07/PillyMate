@@ -280,7 +280,7 @@ function SmallAction({ muted, children, ...props }) {
   );
 }
 
-// 알림에 보일 내용. value는 sw.js가 읽는 값이에요. 한 번도 고르지 않았으면 이름만 보여요.
+// 알림에 보일 내용. value는 sw.js가 읽는 값이에요. 한 번도 고르지 않았으면 모두 숨겨요.
 const PREVIEWS = [
   { value: 'name', label: '이름만', example: '💊 가온 저녁 약 먹일 시간이에요' },
   { value: 'true', label: '이름과 약', example: '💊 가온 저녁 약 먹일 시간이에요 (감기시럽 5mL)' },
@@ -297,7 +297,7 @@ function PushPreviewSetting() {
     caches.open(PREVIEW_CACHE)
       .then((cache) => cache.match(PREVIEW_KEY))
       .then((response) => response?.text())
-      .then((saved) => setValue(PREVIEWS.some((p) => p.value === saved) ? saved : 'name'))
+      .then((saved) => setValue(PREVIEWS.some((p) => p.value === saved) ? saved : 'false'))
       .catch(() => setValue('false'));
   }, []);
 

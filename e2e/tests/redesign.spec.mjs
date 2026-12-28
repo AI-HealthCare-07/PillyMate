@@ -747,7 +747,15 @@ test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 �
   await expect(main(page).getByRole('switch', { name: DEVICE_SWITCH })).toBeChecked();
   await main(page).getByRole('button', { name: /^복약 알림/ }).click();
   await expect(page.getByRole('heading', { name: '이 기기 알림' })).toBeVisible();
-  await expect(main(page).getByRole('radiogroup', { name: '알림에 보일 내용' }).getByRole('radio', { name: '이름만' })).toBeChecked();
+  // 고르기 전에는 이름을 숨기고, 보호자가 고른 것은 다시 열어도 남아요.
+  const preview = (name) => main(page).getByRole('radiogroup', { name: '알림에 보일 내용' }).getByRole('radio', { name });
+  await expect(preview('모두 숨기기')).toBeChecked();
+  await expect(main(page)).not.toContainText('잠금 화면에도 아이 이름이 보여요.');
+  await preview('이름만').click();
+  await expect(preview('이름만')).toBeChecked();
+  await expect(main(page)).toContainText('잠금 화면에도 아이 이름이 보여요.');
+  await page.reload();
+  await expect(preview('이름만')).toBeChecked();
   await main(page).getByRole('button', { name: '테스트 알림 보내기' }).click();
   await expect(main(page).getByRole('status').filter({ hasText: '테스트 알림을 보냈어요.' })).toBeVisible();
 });

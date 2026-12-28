@@ -50,7 +50,7 @@ TITLE = "PillyMate 복약 알림"
 class DoseMessage:
     """복약 알림의 글. 기기 설정(sw.js)에 따라 둘 중 하나를 보이거나 둘 다 숨긴다."""
 
-    summary: str  # 약 이름과 양이 없는 글 (기본으로 보임)
+    summary: str  # 약 이름과 양이 없는 글 (기기에서 '이름만'을 고르면 보임)
     body: str  # 약 이름과 양까지
 
 
