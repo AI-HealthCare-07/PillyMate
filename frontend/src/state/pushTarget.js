@@ -67,8 +67,14 @@ async function takeCached(now) {
   }
 }
 
+let usedAt = 0; // 다 쓴 번호를 누른 시각. 그보다 먼저 누른 번호는 버려요.
+let clears = 0; // 모두 지운 횟수
+
 async function takeLatest(now) {
-  const cached = await takeCached(now);
+  const before = clears;
+  const found = await takeCached(now);
+  // 저장소가 늦게 답하면 그사이 더 나중에 누른 아이를 이미 열었거나 로그아웃했을 수 있어요. 그때는 되살리지 않아요.
+  const cached = before === clears && found?.at > usedAt ? found : null;
   const held = heldPushTarget(now);
   const latest = cached && held ? (cached.at >= held.at ? cached : held) : cached ?? held;
   hold(latest);
@@ -77,7 +83,7 @@ async function takeLatest(now) {
 
 let taking = null;
 /**
- * 기다리는 번호 가운데 나중에 누른 것. 이 탭에 옮겨 두고 돌려줘요. 다 쓰면 clearPushTarget으로 지워요.
+ * 기다리는 번호 가운데 나중에 누른 것. 이 탭에 옮겨 두고 돌려줘요. 다 쓰면 finishPushTarget으로 지워요.
  * 저장소가 느리면 main.jsx가 꺼내는 중에 화면도 꺼내요. 한쪽만 받지 않게 같은 결과를 나눠요.
  */
 export function takePushTarget(now = Date.now()) {
@@ -85,8 +91,22 @@ export function takePushTarget(now = Date.now()) {
   return taking;
 }
 
-/** 이 탭과 새 창용 저장소의 번호를 모두 지워요. */
+/** 누른 시각이 at인 번호를 다 썼어요. 그 번호와 먼저 누른 번호만 지우고, 새 창용 저장소에 있는 더 나중 번호는 남겨요. */
+export async function finishPushTarget(at) {
+  usedAt = Math.max(usedAt, at ?? 0, heldPushTarget()?.at ?? 0);
+  hold(null);
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const saved = await (await cache.match(CACHE_KEY))?.json().catch(() => null);
+    if (!(saved?.at > usedAt)) await cache.delete(CACHE_KEY);
+  } catch {
+    // Cache Storage를 못 쓰는 브라우저
+  }
+}
+
+/** 로그아웃하거나 계정이 바뀌었을 때 — 이 탭과 새 창용 저장소의 번호를 모두 지워요. */
 export async function clearPushTarget() {
+  clears += 1;
   hold(null);
   try {
     await (await caches.open(CACHE_NAME)).delete(CACHE_KEY);

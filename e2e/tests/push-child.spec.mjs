@@ -94,6 +94,51 @@ test.describe('푸시가 왔을 때', () => {
     }
   });
 
+  test('브라우저 저장소가 답하지 않아도 이름을 숨긴 알림이 뜨고, 누르면 앱이 열린다', async ({ page }) => {
+    await page.goto('/login');
+    const sw = await worker(page);
+    await sw.evaluate(() => { caches.open = () => new Promise(() => {}); });
+    await deliver(page, dose(11, { body: '가온 콧물약', summary: '가온의 약 챙길 시간이에요' }));
+    await expect.poll(async () => (await shown(sw)).map((n) => n.body)).toEqual(['💊 약 챙길 시간이에요']);
+    const opened = await sw.evaluate(async () => {
+      const urls = [];
+      self.clients.matchAll = async () => []; // 열린 창이 없어요
+      self.clients.openWindow = async (url) => { urls.push(url); };
+      await Promise.race([openFromNotification({ close() {}, data: { childId: '11' } }), new Promise((resolve) => setTimeout(resolve, 6000))]);
+      return urls;
+    });
+    expect(opened).toEqual(['/']);
+  });
+
+  for (const slow of ['open', 'put']) {
+    test(`저장소가 앱을 연 뒤에야 답하면(${slow}) 아이 번호를 남기지 않는다`, async ({ page }) => {
+      await page.goto('/login');
+      const sw = await worker(page);
+      const result = await sw.evaluate(async (slow) => {
+        self.clients.matchAll = async () => []; // 열린 창이 없어요
+        let opened = false;
+        self.clients.openWindow = async () => { opened = true; };
+        const target = slow === 'open' ? CacheStorage.prototype : Cache.prototype;
+        const real = target[slow];
+        let answered;
+        const done = new Promise((resolve) => { answered = resolve; });
+        target[slow] = async function late(...args) {
+          await new Promise((resolve) => setTimeout(resolve, 4000));
+          const value = await real.apply(this, args);
+          answered();
+          return value;
+        };
+        await openFromNotification({ close() {}, data: { childId: '11' } });
+        const openedFirst = opened;
+        await done;
+        target[slow] = real;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return { openedFirst, left: Boolean(await (await caches.open('pillymate-push-target')).match('/push-target')) };
+      }, slow);
+      expect(result).toEqual({ openedFirst: true, left: false });
+    });
+  }
+
   test('보고 있는 창을 먼저 고르고, 로그인 없이 여는 화면은 고르지 않는다', async ({ page }) => {
     await page.goto('/login');
     const sw = await worker(page);
@@ -285,6 +330,47 @@ test.describe('푸시를 눌렀을 때', () => {
     await notice.getByRole('button', { name: '다시 시도' }).click();
     await showing(page, '가온');
     await expect(notice).toHaveCount(0);
+  });
+
+  test('푸시로 새로 연 앱이 목록을 못 받으면, 안내를 닫은 뒤 다시 불러올 수 있다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await leaveForNewWindow(page, s.children.나래);
+    await page.route(CHILDREN, (route) => route.abort());
+    await page.goto('/');
+    await page.getByRole('alertdialog', { name: '알림의 아이를 불러오지 못했어요' }).getByRole('button', { name: '닫기' }).first().click();
+    await expect(page.getByText('아이 정보를 불러오지 못했어요')).toBeVisible();
+    await page.unroute(CHILDREN);
+    await page.getByRole('button', { name: '다시 불러오기' }).click();
+    await showing(page, '가온');
+  });
+
+  test('저장소가 느릴 때 두 알림을 연달아 누르면 먼저 누른 아이로 돌아가지 않는다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    await leaveForNewWindow(page, s.children.가온);
+    await page.addInitScript(() => {
+      const open = caches.open.bind(caches);
+      const ready = new Promise((resolve) => { window.answerCaches = resolve; });
+      let n = 0;
+      caches.open = async (name) => {
+        n += 1;
+        const first = n === 1; // 앱을 열 때 번호를 꺼내는 요청. 나중에 지우는 요청보다 먼저 끝나요
+        await ready;
+        if (!first) await new Promise((resolve) => setTimeout(resolve, 500));
+        return open(name);
+      };
+    });
+    await page.goto('/');
+    await showing(page, '가온');
+    await tapPush(page, s.children.나래);
+    await showing(page, '나래');
+    await page.evaluate(() => window.answerCaches());
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // 다른 앱에 다녀왔어요
+    await page.waitForTimeout(1500);
+    await showing(page, '나래');
+    expect(await page.evaluate(() => sessionStorage.getItem('pillymate.pushChild'))).toBeNull();
   });
 
   test('두 알림을 연달아 누르면 첫 응답이 늦게 와도 마지막 아이가 열린다', async ({ page }) => {
@@ -556,6 +642,40 @@ test.describe('같은 성분이라 다시 물을 때', () => {
     await switchChild(page, '가온');
     await giveOnHome(page, '아침');
     for (let i = 0; i < 2; i += 1) await question(page).getByRole('button', { name: '체크하지 않기' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  });
+
+  test('푸시의 아이를 확인하는 동안 온 질문은 가려진 채 눌리지 않고, 확인이 끝나면 보인다', async ({ page }) => {
+    const s = await seed();
+    await openHome(page, s);
+    let answer;
+    const asked = new Promise((resolve) => { answer = resolve; });
+    let saves = 0;
+    await onSave(page, async (route, n) => {
+      saves = n;
+      await asked;
+      await route.fulfill(sameIngredient);
+    });
+    await giveOnHome(page, '아침');
+    await expect.poll(() => saves).toBe(1);
+    let fail;
+    const failed = new Promise((resolve) => { fail = resolve; });
+    await page.route(CHILDREN, async (route) => {
+      await failed;
+      await route.abort();
+    });
+    await tapPush(page, s.children.나래);
+    await expect(page.getByText(CHECKING)).toBeVisible();
+    answer();
+    await page.waitForTimeout(1000);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    expect(saves).toBe(1); // '그래도 체크하기'가 눌리면 한 번 더 저장해요
+    expect(await page.evaluate(() => document.activeElement.textContent)).toBe(CHECKING);
+    fail();
+    await page.getByRole('alertdialog', { name: '알림의 아이를 불러오지 못했어요' }).getByRole('button', { name: '닫기' }).first().click();
+    await expect(question(page).getByRole('button', { name: '체크하지 않기' })).toBeFocused();
+    await question(page).getByRole('button', { name: '체크하지 않기' }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
   });
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { clearPushTarget, decidePushMove, heldPushTarget, takePushTarget } from '../src/state/pushTarget.js';
+import { clearPushTarget, decidePushMove, finishPushTarget, heldPushTarget, takePushTarget } from '../src/state/pushTarget.js';
 
 const NOW = 1_800_000_000_000;
 const MINUTE = 60_000;
@@ -16,7 +16,7 @@ const saveInTab = (value) => sessionStorage.setItem('pillymate.pushChild', JSON.
 beforeEach(() => {
   cached = new Map();
   define('sessionStorage', memoryStorage());
-  define('caches', { open: async () => ({ match: async (k) => cached.get(k), delete: async (k) => cached.delete(k) }) });
+  define('caches', { open: async () => ({ match: async (k) => cached.get(k)?.clone(), delete: async (k) => cached.delete(k) }) });
 });
 
 test('옮길지는 로그인, 새 목록, 지금 화면, 적던 글 순서로 정한다', () => {
@@ -77,4 +77,45 @@ test('지우면 두 저장소가 모두 비고, 번호가 아닌 값과 막힌 �
   define('sessionStorage', undefined);
   assert.equal(await takePushTarget(NOW), null);
   await clearPushTarget();
+});
+
+/** 부르기 전까지 답하지 않는 저장소 */
+const slowCache = () => {
+  const { open } = caches;
+  let release;
+  const ready = new Promise((resolve) => { release = resolve; });
+  define('caches', { open: () => ready.then(open) });
+  return release;
+};
+
+test('저장소가 늦게 답해도, 다 쓴 번호보다 먼저 누른 번호는 되살아나지 않는다', async () => {
+  saveInCache({ childId: '7', at: NOW - 1000 });
+  const release = slowCache();
+  const taking = takePushTarget(NOW);
+  saveInTab({ childId: '8', at: NOW }); // 그사이 메시지로 온 번호
+  finishPushTarget(NOW);
+  release();
+  assert.equal(await taking, null);
+  assert.equal(heldPushTarget(NOW), null);
+});
+
+test('다 쓴 번호보다 나중에 누른 번호는 저장소가 늦게 답해도 남는다', async () => {
+  saveInCache({ childId: '7', at: NOW + 2000 });
+  const release = slowCache();
+  const taking = takePushTarget(NOW + 2000);
+  finishPushTarget(NOW + 1000);
+  release();
+  assert.equal((await taking)?.childId, '7');
+  assert.equal(heldPushTarget(NOW + 2000)?.childId, '7');
+});
+
+test('로그아웃처럼 모두 지운 뒤에는 늦게 온 번호도 남지 않는다', async () => {
+  saveInCache({ childId: '7', at: NOW + 3000 });
+  const release = slowCache();
+  const taking = takePushTarget(NOW + 3000);
+  const clearing = clearPushTarget();
+  release();
+  await clearing;
+  assert.equal(await taking, null);
+  assert.equal(heldPushTarget(NOW + 3000), null);
 });

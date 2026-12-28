@@ -30,7 +30,6 @@ import { ChildConsentScreen } from './screens/childConsent.jsx';
 import { SelectedChildProvider } from './state/selectedChild.jsx';
 import { RecordsProvider } from './state/records.jsx';
 import { RefreshGuard } from './components/ui/RefreshGuard.jsx';
-import { DoseOverlapDialog } from './components/home/DoseOverlapDialog.jsx';
 import { PushChildOpener } from './components/ui/PushChildOpener.jsx';
 
 /**
@@ -243,7 +242,6 @@ export default function App() {
         <Route path="*" element={<Navigate to={ROUTES.login.path} replace />} />
       </Routes>
       <RefreshGuard />
-      <DoseOverlapDialog />
       <PushChildOpener go={go} />
       </ChatProvider>
       </RecordsProvider>

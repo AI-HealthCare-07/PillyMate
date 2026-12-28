@@ -213,7 +213,10 @@ export function SelectedChildProvider({ children: content }) {
     inflight.current = fetchChildren();
     try {
       return applyList(await inflight.current);
-    } catch {
+    } catch (error) {
+      // 푸시로 새로 연 앱은 이 요청이 첫 목록이에요. 실패로 알려야 홈에 '다시 불러오기'가 나와요. 받아 둔 목록이 있으면 그대로 둬요.
+      setLoadError(error.message);
+      setStatus((current) => (current === 'ready' ? current : 'error'));
       return null;
     } finally {
       inflight.current = null;

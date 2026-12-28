@@ -4,6 +4,22 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+// 브라우저 저장소가 답하지 않으면 3초만 기다린다. 끝없이 기다리면 알림이 뜨지 않거나 눌러도 앱이 열리지 않는다.
+const STORAGE_LIMIT_MS = 3000;
+function withinLimit(promise) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("저장소가 답하지 않음")), STORAGE_LIMIT_MS);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+async function readPreview() {
+  const cache = await caches.open("pillymate-notification-settings");
+  const setting = await cache.match("/notification-preview-setting");
+  return (await setting?.text()) ?? "name";
+}
+
 // 푸시를 받으면 알림 띄우기. 서버는 {"title", "body", "tag"?, "child_id"?, "summary"?} JSON으로 보낸다.
 // child_id: 누르면 열 아이. summary: 약 이름을 뺀 글. 예전 서버의 푸시에는 둘 다 없다.
 self.addEventListener("push", (event) => {
@@ -43,9 +59,7 @@ self.addEventListener("push", (event) => {
       // "true": 이름과 약 이름, "false": 모두 숨김, "name"이나 없음(기본): 아이 이름만
       let preview = "false";
       try {
-        const cache = await caches.open("pillymate-notification-settings");
-        const setting = await cache.match("/notification-preview-setting");
-        preview = (await setting?.text()) ?? "name";
+        preview = await withinLimit(readPreview());
       } catch {
         preview = "false"; // 설정을 못 읽으면 숨긴다
       }
@@ -78,9 +92,14 @@ function pickWindow(windows) {
 }
 
 /** 새로 여는 창이 읽어 갈 아이 번호 (frontend/src/state/pushTarget.js). 주소에 붙이면 접속 기록에 남고, 첫 화면만 여는 아이폰도 있다. */
-async function savePushTarget(target) {
+async function savePushTarget(target, isLate = () => false) {
   const cache = await caches.open("pillymate-push-target");
+  if (isLate()) return;
   await cache.put("/push-target", new Response(JSON.stringify(target)));
+  if (!isLate()) return;
+  // 앱을 이미 연 뒤에 저장됐다. 남겨 두면 나중에 갑자기 아이가 바뀐다. 그사이 새로 누른 번호는 지우지 않는다
+  const saved = await (await cache.match("/push-target"))?.json();
+  if (saved?.at === target.at) await cache.delete("/push-target");
 }
 
 /** 이미 열린 창이 있으면 그 창을 앞으로, 없으면 새로 연다. 아이 번호가 있으면 앱이 그 아이의 홈을 연다. */
@@ -98,7 +117,11 @@ async function openFromNotification(notification) {
       // 아래에서 새로 연다
     }
   }
-  if (childId) await savePushTarget({ childId, at }).catch(() => {}); // 저장이 막혀도 앱은 연다
+  if (childId) {
+    let late = false;
+    await withinLimit(savePushTarget({ childId, at }, () => late)).catch(() => {}); // 저장이 막혀도 앱은 연다
+    late = true;
+  }
   return self.clients.openWindow("/").catch(() => null);
 }
 

@@ -1,10 +1,11 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { handleUnauthorized, hasValidToken, readToken } from '../../api/authSession.js';
-import { clearPushTarget, decidePushMove, heldPushTarget, subscribePushTarget, takePushTarget } from '../../state/pushTarget.js';
+import { decidePushMove, finishPushTarget, heldPushTarget, subscribePushTarget, takePushTarget } from '../../state/pushTarget.js';
 import { useRecords } from '../../state/records.jsx';
 import { useSelectedChild } from '../../state/selectedChild.jsx';
 import { leavingLabels, unsavedLabels } from '../../state/unsaved.js';
+import { DoseOverlapDialog } from '../home/DoseOverlapDialog.jsx';
 import { AlertDialog } from './AlertDialog.jsx';
 import { Button } from './Button.jsx';
 import { DialogActions } from './DialogActions.jsx';
@@ -36,10 +37,10 @@ export function PushChildOpener({ go }) {
 
   const finish = useCallback(() => {
     order.current += 1;
+    finishPushTarget(handling.current);
     handling.current = null;
     setChecking(false);
     setNotice(null);
-    clearPushTarget();
   }, []);
 
   const move = useCallback((id) => {
@@ -137,6 +138,8 @@ export function PushChildOpener({ go }) {
   const { kind, name, labels = [], others } = notice ?? {};
   return (
     <>
+      {/* 덮개나 안내 뒤에 가려진 채 열리면 보이지 않는 '그래도 체크하기'가 Enter로 눌려요. 끝난 뒤에 보여요. */}
+      <DoseOverlapDialog paused={checking || Boolean(notice)} />
       {checking && (
         <div ref={coverRef} tabIndex={-1} data-autofocus className="fixed inset-0 z-[60] flex items-center justify-center bg-paper p-6 outline-none">
           <p role="status" className="text-16 font-semibold text-muted">알림의 아이를 확인하고 있어요.</p>
