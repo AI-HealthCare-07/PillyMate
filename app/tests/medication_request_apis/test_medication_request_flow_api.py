@@ -14,7 +14,7 @@ from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medication_requests import MedicationRequest, MedicationRequestItem
 from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription, PrescriptionStatus
-from app.services.medication_request import get_by_token, renew_share, submit_result
+from app.services.medication_request import delete_request, get_by_token, renew_share, submit_result
 from app.tests.child_apis.test_child_api import login
 from app.tests.child_share_apis.test_child_invite_api import link_caregiver
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
@@ -64,6 +64,10 @@ def result(item_id: int, value: str, **over: object) -> dict:
     data = {"item_id": item_id, "result": value, "given_time": "12:40", "given_amount": "4mL", "reason": None}
     data.update(over)
     return data
+
+
+async def _ready(value):  # type: ignore[no-untyped-def]
+    return value
 
 
 async def setup(email: str = "mr@example.com") -> tuple[dict[str, str], int, dict[str, int]]:
@@ -325,6 +329,7 @@ class TestMedicationRequestGuardian(TestCase):
             ("GET", f"/medication-requests/{created['request_id']}", None),
             ("POST", f"/medication-requests/{created['request_id']}/share", None),
             ("DELETE", f"/medication-requests/{created['request_id']}/share", None),
+            ("DELETE", f"/medication-requests/{created['request_id']}", None),
             ("GET", f"/prescriptions/{rx}/medication-request?request_date={TODAY.isoformat()}", None),
         ]
         for method, path, payload in calls:
@@ -648,3 +653,74 @@ class TestMedicationRequestDeadlines(TestCase):
         kept = (await send("GET", f"/medication-requests/{rid}", headers=headers)).json()
         assert kept["status"] == "CONFIRMED" and kept["teacher_name"] == "이선생" and kept["share_active"] is False
         assert kept["items"][0]["result"] == "GIVEN" and kept["items"][0]["given_time"] == "12:00"
+
+    async def test_delete_removes_request_and_link_and_allows_same_medicine_again(self) -> None:
+        headers, created = await self._created(TODAY)
+        rid, token = created["request_id"], created["share_token"]
+        path = f"/medication-requests/{rid}"
+        listing = f"/children/{created['child_id']}/medication-requests"
+        medication_id = (await MedicationRequestItem.get(id=created["items"][0]["item_id"])).medication_id  # type: ignore[attr-defined]
+        payload = body([item(medication_id, created["items"][0]["slot"])])
+        # 지우기 전에는 같은 날·약·때로 또 만들 수 없다
+        with kst(TODAY, 9, 0):
+            assert (await send("POST", listing, json=payload, headers=headers)).status_code == status.HTTP_409_CONFLICT
+
+        # 다른 보호자는 지울 수 없다
+        other = await login("mr-delete-other@example.com")
+        assert (await send("DELETE", path, headers=other)).status_code == status.HTTP_404_NOT_FOUND
+        assert await MedicationRequest.filter(id=rid).exists()
+
+        assert (await send("DELETE", path, headers=headers)).status_code == status.HTTP_204_NO_CONTENT
+        assert not await MedicationRequest.filter(id=rid).exists()
+        assert not await MedicationRequestItem.filter(request_id=rid).exists()
+        assert (await send("GET", path, headers=headers)).status_code == status.HTTP_404_NOT_FOUND
+        assert (await send("DELETE", path, headers=headers)).status_code == status.HTTP_404_NOT_FOUND
+        assert (await view(token)).status_code == status.HTTP_404_NOT_FOUND
+        assert (await send("GET", listing, headers=headers)).json() == []
+
+        with kst(TODAY, 9, 0):
+            again = await send("POST", listing, json=payload, headers=headers)
+        assert again.status_code == status.HTTP_201_CREATED, again.text
+
+    async def test_delete_is_closed_after_result(self) -> None:
+        """교사 결과를 받은 의뢰서는 지울 수 없다 — 지우기 화면을 연 사이에 결과가 와도 같다."""
+        headers, created = await self._created(TODAY)
+        rid = created["request_id"]
+        before = await MedicationRequest.get(id=rid)
+        payload = {
+            "token": created["share_token"],
+            "teacher_name": "이선생",
+            "teacher_signature": SIGN,
+            "items": [result(created["items"][0]["item_id"], "GIVEN", given_time="12:00")],
+        }
+        with kst(TODAY, 13, 0):
+            done = await send("POST", RESULT, json=payload)
+            assert done.status_code == status.HTTP_200_OK, done.text
+        with pytest.raises(HTTPException) as caught:
+            await delete_request(before)
+        assert caught.value.status_code == status.HTTP_409_CONFLICT
+        response = await send("DELETE", f"/medication-requests/{rid}", headers=headers)
+        assert response.status_code == status.HTTP_409_CONFLICT
+        assert "투약확인서를 보내서" in response.json()["detail"]
+        kept = (await send("GET", f"/medication-requests/{rid}", headers=headers)).json()
+        assert kept["status"] == "CONFIRMED" and kept["items"][0]["result"] == "GIVEN"
+
+    async def test_result_after_delete_is_404(self) -> None:
+        """교사가 링크를 연 뒤 보호자가 지우면, 결과 보내기는 서버 오류가 아니라 '링크 없음'이다."""
+        headers, created = await self._created(TODAY)
+        token = created["share_token"]
+        data = TeacherResultIn(
+            token=token,
+            teacher_name="이선생",
+            teacher_signature=SIGN,
+            items=[result(created["items"][0]["item_id"], "GIVEN", given_time="12:00")],  # type: ignore[list-item]
+        )
+        stale = await get_by_token(token)
+        items = [i async for i in MedicationRequestItem.filter(request_id=stale.id)]
+        response = await send("DELETE", f"/medication-requests/{created['request_id']}", headers=headers)
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        # 약 줄까지 읽은 뒤에 지워진 때를 만든다 (저장하는 순간에 의뢰서가 없다)
+        with kst(TODAY, 13, 0), patch.object(MedicationRequestItem, "filter", side_effect=[_ready(items)]):
+            with pytest.raises(HTTPException) as caught:
+                await submit_result(stale, data)
+        assert caught.value.status_code == status.HTTP_404_NOT_FOUND
