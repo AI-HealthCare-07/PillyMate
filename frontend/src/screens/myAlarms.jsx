@@ -94,7 +94,7 @@ export function MyAlarmsScreen({ back, onTab }) {
       scroll="document"
       hero={(
         <PageHero title="복약 알림" onBack={() => back('my')}>
-          <p className="max-w-[560px] text-14 text-brand-soft">이 기기에서 알림을 받으려면 MY의 ‘휴대폰으로 복약 알림 받기’도 켜 주세요. 처방별 알림 시각과 켜짐 설정은 주보호자만 바꿀 수 있어요.</p>
+          <p className="max-w-[560px] text-14 text-brand-soft">이 기기에서 알림을 받으려면 MY의 ‘복약 알림 받기’도 켜 주세요. 처방별 알림 시각과 켜짐 설정은 주보호자만 바꿀 수 있어요.</p>
         </PageHero>
       )}
     >
