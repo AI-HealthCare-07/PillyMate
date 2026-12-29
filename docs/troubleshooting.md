@@ -675,4 +675,4 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 
-- [후속 과제 전체 원문](troubleshooting/follow-up/%EB%82%A8%EC%95%84_%EC%9E%88%EB%8A%94_%EB%AC%B8%EC%A0%9C.md)
+- [후속 과제](troubleshooting/follow-up/%EB%82%A8%EC%95%84_%EC%9E%88%EB%8A%94_%EB%AC%B8%EC%A0%9C.md)
