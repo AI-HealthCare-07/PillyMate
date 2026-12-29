@@ -93,6 +93,8 @@
 
 ### specifications
 - [최종 요구사항 정의서 v2.0](<specifications/2026-12-24_최종_요구사항_정의서_team.md>)
+- [2026-12-28_PRD_최종_JR1121-oss](<specifications/2026-12-28_PRD_최종_JR1121-oss.docx>)
+- [2026-12-28_API_명세서_7기_JR1121-oss](<specifications/2026-12-28_API_명세서_7기_JR1121-oss.xlsx>)
 - [2026-11-23_API_명세서_v1.0_kangkiwi](<specifications/2026-11-23_API_명세서_v1.0_kangkiwi.md>)
 - [2026-11-24_ERD_v1.1_thgPwls98](<specifications/2026-11-24_ERD_v1.1_thgPwls98.md>)
 - [2026-11-24_ERD_v1.2_thgPwls98](<specifications/2026-11-24_ERD_v1.2_thgPwls98.md>)
@@ -183,6 +185,8 @@
 - [PillyMate_ERD_v1.1.md](specifications/2026-11-24_ERD_v1.1_thgPwls98.md) — 1차 MVP ERD 설계서 v1.1 (보관용)
 - [API_명세서_반영_예정사항_2026-12-02.md](specifications/2026-12-02_API_명세서_반영_예정사항_egod8514-hash.md) — 개발 완료 후 API 명세서에 일괄 반영할 내용
 - [최종 요구사항 정의서 v2.0](<specifications/2026-12-24_최종_요구사항_정의서_team.md>) — 최종 요구사항 정의서
+- [2026-12-28_PRD_최종_JR1121-oss](<specifications/2026-12-28_PRD_최종_JR1121-oss.docx>) — PRD 최종본
+- [2026-12-28_API_명세서_7기_JR1121-oss](<specifications/2026-12-28_API_명세서_7기_JR1121-oss.xlsx>) — 제출 양식 API 명세서 (API 96개)
 - [PillyMate_요구사항_정의서_1차_MVP_구현기준_2026-12-04.md](specifications/2026-12-04_MVP_요구사항_정의서_JR1121-oss.md) — 요구사항 정의서 v1.4를 1차 MVP 실제 구현 기준으로 다시 쓴 정의서
 - [프론트_백엔드_연결_점검_2026-12-18.md](specifications/2026-12-18_프론트_백엔드_연결_점검_thgPwls98.md) — 화면이 부르는 API와 서버·DB가 어디까지 연결됐는지, 빠진 것과 안 쓰는 것
 
