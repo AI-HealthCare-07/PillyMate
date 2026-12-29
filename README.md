@@ -142,6 +142,18 @@ docker compose exec fastapi uv run --no-sync python -m app.scripts.seed_demo_dat
 
 ## 테스트
 
+서버 테스트는 Docker 밖에서 돌고, 위에서 띄운 MySQL 컨테이너를 씁니다.
+돌리기 전에 두 가지를 준비합니다.
+
+- 처음 한 번 필요한 패키지를 설치합니다.
+
+  ```bash
+  uv sync --group app
+  ```
+
+- `.env`의 `DB_HOST`를 `localhost`로 바꿉니다. `mysql`은 Docker 안에서만 통하는 이름입니다.
+  Docker 서버를 다시 만들 때는 `mysql`로 되돌립니다.
+
 ```bash
 ./scripts/ci/run_test.sh          # 서버 테스트
 ./scripts/ci/code_fommatting.sh   # 코드 형식을 맞추고 검사
