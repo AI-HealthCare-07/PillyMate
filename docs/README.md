@@ -36,6 +36,8 @@
 - [2026-12-16_OCR_처방전_머리글_인식개선_thgPwls98](<ocr/experiments/2026-12-16_OCR_처방전_머리글_인식개선_thgPwls98.md>)
 - [2026-12-17_OCR_약봉투_양식개선_PR195_thgPwls98](<ocr/experiments/2026-12-17_OCR_약봉투_양식개선_PR195_thgPwls98.md>)
 - [2026-11-24_OCR_프론트엔드_연동안내_thgPwls98](<ocr/guides/2026-11-24_OCR_프론트엔드_연동안내_thgPwls98.md>)
+- [2026-12-26_OCR_확인표시_기준_thgPwls98](<ocr/guides/2026-12-26_OCR_확인표시_기준_thgPwls98.md>)
+- [2026-12-29_OCR_약봉투_사진_인식_보강_thgPwls98](<ocr/guides/2026-12-29_OCR_약봉투_사진_인식_보강_thgPwls98.md>)
 
 ### chatbot
 - [2026-12-08_BM25_임베딩_RAG_비교_soooni1229-art](<chatbot/experiments/2026-12-08_BM25_임베딩_RAG_비교_soooni1229-art.md>)
@@ -59,6 +61,9 @@
 - [2026-12-17_FewShot_6차_111건_재평가_JR1121-oss](<medication-guide/experiments/2026-12-17_FewShot_6차_111건_재평가_JR1121-oss.md>)
 - [2026-12-17_복약가이드_신규성분_검증_egod8514-hash](<medication-guide/experiments/2026-12-17_복약가이드_신규성분_검증_egod8514-hash.md>)
 - [2026-12-21_복약가이드_AI_실험종합_egod8514-hash](<medication-guide/experiments/2026-12-21_복약가이드_AI_실험종합_egod8514-hash.md>)
+- [2026-12-26_병명_증상_글_해석_규칙_thgPwls98](<medication-guide/guides/2026-12-26_병명_증상_글_해석_규칙_thgPwls98.md>)
+- [2026-12-26_알레르기_같은성분_경고_규칙_thgPwls98](<medication-guide/guides/2026-12-26_알레르기_같은성분_경고_규칙_thgPwls98.md>)
+- [2026-12-26_필요시약_집약_기록과_같은성분_경고_thgPwls98](<medication-guide/guides/2026-12-26_필요시약_집약_기록과_같은성분_경고_thgPwls98.md>)
 - [2026-11-27_가이드_LLM_응답_예시_thgPwls98](<medication-guide/references/2026-11-27_가이드_LLM_응답_예시_thgPwls98.md>)
 - [2026-11-27_가이드_약정보_레퍼런스_개선_인계_thgPwls98](<medication-guide/references/2026-11-27_가이드_약정보_레퍼런스_개선_인계_thgPwls98.md>)
 
@@ -85,6 +90,9 @@
 
 ### frontend
 - [2026-12-16_S04_복약단위_선택_JR1121-oss](<frontend/discussions/2026-12-16_S04_복약단위_선택_JR1121-oss.md>)
+- [2026-12-26_보호자_화면_동기화_구조_thgPwls98](<frontend/guides/2026-12-26_보호자_화면_동기화_구조_thgPwls98.md>)
+- [2026-12-29_복약_푸시_알림_구조_thgPwls98](<frontend/guides/2026-12-29_복약_푸시_알림_구조_thgPwls98.md>)
+- [2026-12-29_새_디자인_화면_규칙_thgPwls98](<frontend/guides/2026-12-29_새_디자인_화면_규칙_thgPwls98.md>)
 
 ### privacy
 - [2026-12-08_개인정보_민감정보_건강정보_구현_현황_JR1121-oss](<privacy/discussions/2026-12-08_개인정보_민감정보_건강정보_구현_현황_JR1121-oss.md>)
@@ -141,7 +149,6 @@
 - [2026-12-22_멘토링_회의록_egod8514-hash](<meetings/2026-12-22_멘토링_회의록_egod8514-hash.md>)
 
 ### superpowers
-- [2026-12-09-signup-email-verification](<superpowers/plans/2026-12-09-signup-email-verification.md>)
 - [2026-12-09-signup-email-verification-design](<superpowers/specs/2026-12-09-signup-email-verification-design.md>)
 
 ## 기존 상세 안내
