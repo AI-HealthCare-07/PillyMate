@@ -69,6 +69,11 @@ _QUERIES: dict[str, tuple[str, ...]] = {
         "SELECT child_id, COUNT(*), MAX(home_medication_id), MAX(updated_at)"
         " FROM home_medication WHERE child_id IN ({ids}) GROUP BY child_id",
     ),
+    # 결과 저장은 QuerySet.update()라 updated_at이 바뀌지 않아 결과를 받은 시각을 본다. 공유 중단은 넣지 않는다.
+    "requests": (
+        "SELECT child_id, COUNT(*), MAX(request_id), COUNT(confirmed_at), MAX(confirmed_at)"
+        " FROM medication_request WHERE child_id IN ({ids}) GROUP BY child_id",
+    ),
 }
 
 
@@ -89,7 +94,7 @@ async def _rows_by_child(sql: str, ids: list[int]) -> dict[int, list[tuple[Any, 
 
 
 async def child_data_versions(guardian: Guardian) -> dict[str, dict[str, str]]:
-    """{ "아이 번호": { "profile", "records", "doses", "as_needed", "home_meds" } }. 아이가 없으면 {}.
+    """{ "아이 번호": { "profile", "records", "doses", "as_needed", "home_meds", "requests" } }. 아이가 없으면 {}.
 
     아이 수와 상관없이 조회 수가 같다(child_id IN (...)로 묶어 읽는다).
     """

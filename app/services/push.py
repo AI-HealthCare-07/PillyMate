@@ -72,13 +72,15 @@ async def send_to_guardian(
     *,
     child_id: int | None = None,
     summary: str | None = None,
+    view: str | None = None,
     urgent: bool = False,
 ) -> PushSendResult:
     """보호자의 활성 구독 전체에 보낸다. 404/410이면 만료된 구독이라 is_active=False.
 
     tag: 알림창에서 같은 tag의 알림만 새 알림으로 바뀐다. 없으면 알림이 각각 따로 쌓인다.
     child_id: 알림을 누르면 열 아이. summary: 약 이름을 뺀 글 (알림창에 무엇을 보일지는 기기 설정에 따라 sw.js가 고른다).
-    urgent: 제때 울려야 하는 알림 (복약 알림, 테스트 알림).
+    view: 알림을 누르면 그 아이의 홈 대신 열 화면 ("daycare": 기록의 어린이집 탭). 없으면 홈.
+    urgent: 제때 울려야 하는 알림 (복약 알림, 투약확인서 도착, 테스트 알림).
     """
     _check_vapid_config()
     tokens = await PushToken.filter(guardian=guardian, is_active=True)
@@ -89,6 +91,8 @@ async def send_to_guardian(
         message["child_id"] = child_id
     if summary:
         message["summary"] = summary
+    if view:
+        message["view"] = view
     payload = json.dumps(message, ensure_ascii=False)
     result = PushSendResult(sent=0, expired=0, failed=0)
 

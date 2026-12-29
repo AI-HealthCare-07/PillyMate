@@ -23,7 +23,7 @@ from app.tests.health_record_apis.test_health_record_api import make_ready_child
 from app.tests.medication_alarm_apis.test_medication_alarm_api import make_child, send
 from app.tests.medication_dose_apis.test_medication_dose_api import TODAY, make_prescription, med_id
 
-AREAS = {"profile", "records", "doses", "as_needed", "home_meds"}
+AREAS = {"profile", "records", "doses", "as_needed", "home_meds", "requests"}
 
 
 async def versions(headers: dict[str, str]) -> dict[str, dict[str, str]]:
