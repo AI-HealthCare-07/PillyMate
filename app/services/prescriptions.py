@@ -46,7 +46,7 @@ from app.services.guide.reference_compare import SearchUnavailableError, build_c
 from app.services.guide.service import generate_guide, warm_references
 from app.services.guide.view import VIEW_SCHEMA_VERSION, to_view
 from app.services.guide_turn import guide_turn
-from app.services.medication_alarms import scheduled_slots
+from app.services.medication_alarms import medication_slots, refit_changed_slots, scheduled_slots
 from app.services.ocr_snapshot import asks_as_needed, field_checks, insurance_code_for_lookup, name_review
 from app.services.pill_bag_attach import (
     dispensed_date_of,
@@ -488,6 +488,7 @@ class PrescriptionService:
                     "status": PrescriptionStatus.CONFIRMED,
                 },
             )
+            slots_before = {i: medication_slots(m) for i, m in existing.items()}
             for item in request.medications:
                 values = medication_values(item)
                 if item.medication_id is None:
@@ -499,6 +500,7 @@ class PrescriptionService:
                     await self.repo.update_medication(med, values)
             # 확정 목록에서 빠진 약은 보호자가 지운 것
             await self.repo.delete_medications([i for i in existing if i not in sent_ids])
+            await refit_changed_slots(p, [existing[i] for i in sent_ids], slots_before)
 
         # 확정이 저장된 뒤에만 원본 사진을 지운다(확인 단계까지만 보관). 삭제가 실패해도 확정은 그대로 성공이고,
         # 키가 남아 다시 확정하거나 가이드를 만들 때 다시 지운다.

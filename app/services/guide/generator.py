@@ -49,6 +49,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from app.dtos.guide import LLMGuideOutput, LLMHomeCarePick
+from app.services.dose_slots import slots_from_usage
 from app.services.guide.allergy_entry_split import says_no_allergy, split_joined, unknown_names
 from app.services.guide.allergy_label_rules import (
     LabelHit,
@@ -419,15 +420,6 @@ def context_field_names() -> frozenset[str]:
 
 # ================================================================== 3. 코드 규칙으로 채우는 부분
 SLOTS = {1: ["아침"], 2: ["아침", "저녁"], 3: ["아침", "점심", "저녁"], 4: ["아침", "점심", "저녁", "자기 전"]}
-SLOT_ORDER = ["아침", "점심", "저녁", "자기 전"]
-SLOT_WORDS = {
-    "아침": "아침",
-    "점심": "점심",
-    "저녁": "저녁",
-    "취침": "자기 전",
-    "자기전": "자기 전",
-    "잠들기전": "자기 전",
-}
 # 복용 시점: 위에 있을수록 우선 (식후 즉시가 식후 30분보다 먼저 걸려야 한다)
 TIMING_WORDS = ["식후즉시", "식후2시간", "식전30분", "식전", "수유후30분", "수유후", "식후30분", "식후"]
 TIMING_LABEL = {
@@ -444,14 +436,6 @@ TIMING_LABEL = {
 
 def load(name: str) -> dict:
     return json.loads((TEMPLATE_DIR / name).read_text(encoding="utf-8"))
-
-
-def slots_from_usage(usage: str | None, daily_count: int | None) -> list[str] | None:
-    """용법 문구에 시간대 단어가 있고 그 개수가 하루 횟수와 맞으면 그 시간대를 쓴다. 아니면 None."""
-    text = re.sub(r"\s", "", usage or "")
-    found = {slot for word, slot in SLOT_WORDS.items() if word in text}
-    slots = [s for s in SLOT_ORDER if s in found]
-    return slots if slots and daily_count and len(slots) == daily_count else None
 
 
 def timing_from_usage(usage: str | None) -> str | None:
