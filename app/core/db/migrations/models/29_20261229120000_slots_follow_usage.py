@@ -25,7 +25,8 @@ def old_and_new(count: int, usage: str) -> tuple[list[str], list[str]]:
     old = ["자기 전"] if count == 1 and re.search(r"자기\s*전|취침", usage) else OLD_SLOTS.get(count, ORDER)
     text = re.sub(r"\s", "", usage)
     found = {slot for word, slot in WORDS.items() if word in text}
-    return old, [s for s in ORDER if s in found] if len(found) == count else old
+    # 적힌 때가 없으면 예전 때 그대로. OCR이 저장한 하루 횟수 0과 개수(0)가 같다고 보면 새 때가 비어 옮기다 멈춘다
+    return old, [s for s in ORDER if s in found] if found and len(found) == count else old
 
 
 def as_time(value: Any) -> time:

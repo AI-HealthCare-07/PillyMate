@@ -1,13 +1,15 @@
 """용법에 적힌 먹는 때로 알림이 가는지, 예전 규칙으로 저장된 알림·체크를 마이그레이션이 옮기는지 (12/29)."""
 
 import importlib
-from datetime import date, time
+from datetime import date, datetime, time
 from decimal import Decimal
+from unittest.mock import patch
 
 from starlette import status
 from tortoise import connections
 from tortoise.contrib.test import TestCase
 
+from app.core import config
 from app.models.medication_alarms import MedicationAlarm
 from app.models.medication_dose_logs import MedicationDoseLog
 from app.models.medications import Medication
@@ -91,6 +93,38 @@ class TestUsageSlots(TestCase):
         assert not (await MedicationAlarm.get(medication=med)).is_enabled
         assert await times_of(other) == [time(7, 0), time(12, 0), time(19, 0)]
 
+    async def test_reconfirm_keeps_time_and_sent_day_of_remaining_slot(self) -> None:
+        # 아침·저녁 → 아침·점심. 아침은 그대로라 보호자가 바꾼 시각과 오늘 보낸 기록이 남아야 한다 (#347 리뷰)
+        child_id = await make_child(await login("reconfirm2@example.com"))
+        prescription, (med,) = await prescription_with(child_id, (2, "식후"))
+        await old_alarms(med, time(7, 0), time(19, 0))
+        await MedicationAlarm.filter(medication=med, notify_time=time(7, 0)).update(last_sent_on=DAY)
+        before = {med.id: medication_slots(med)}
+        med.usage = "아침, 점심 식후"
+        await med.save()
+
+        with patch(
+            "app.services.medication_alarms._now",
+            return_value=datetime.combine(DAY, time(7, 10), tzinfo=config.TIMEZONE),
+        ):
+            await refit_changed_slots(prescription, [med], before)
+
+        alarms = await MedicationAlarm.filter(medication=med).order_by("id")
+        assert [(_as_time(a.notify_time), a.last_sent_on) for a in alarms] == [(time(7, 0), DAY), (time(12, 30), None)]
+
+    async def test_reconfirm_uses_default_times_when_kept_time_overlaps(self) -> None:
+        # 남긴 아침 시각이 점심 기본 시각과 같으면 (약, 시각, 시작일) unique에 걸린다
+        child_id = await make_child(await login("reconfirm3@example.com"))
+        prescription, (med,) = await prescription_with(child_id, (2, "식후"))
+        await old_alarms(med, time(12, 30), time(19, 0))
+        before = {med.id: medication_slots(med)}
+        med.usage = "아침, 점심 식후"
+        await med.save()
+
+        await refit_changed_slots(prescription, [med], before)
+
+        assert await times_of(med) == [time(8, 0), time(12, 30)]
+
     async def test_migration_moves_alarm_and_log_but_keeps_settings(self) -> None:
         child_id = await make_child(await login("migrate@example.com"))
         _, (med,) = await prescription_with(child_id, (1, "점심 식후 30분"))
@@ -136,3 +170,16 @@ class TestUsageSlots(TestCase):
         assert await times_of(morning) == [time(9, 0)]
         assert await times_of(mismatch) == [time(9, 0), time(13, 0), time(19, 0)]
         assert await logs_of(bedtime) == {"자기 전": True}
+
+    async def test_migration_passes_medicine_with_zero_daily_count(self) -> None:
+        # OCR이 횟수 칸의 0을 그대로 저장할 수 있다. 그런 약이 있어도 멈추지 않고 다른 약을 옮긴다 (#347 리뷰)
+        child_id = await make_child(await login("migrate4@example.com"))
+        _, (zero, lunch) = await prescription_with(child_id, (0, ""), (1, "점심 식후"))
+        await Medication.filter(id=zero.id).update(usage=None)
+        await old_alarms(lunch, time(8, 0))
+        await MedicationDoseLog.create(medication=zero, dose_date=DAY, slot="아침", is_taken=True)
+
+        await run_migration()
+
+        assert await logs_of(zero) == {"아침": True}
+        assert await times_of(lunch) == [time(12, 30)]

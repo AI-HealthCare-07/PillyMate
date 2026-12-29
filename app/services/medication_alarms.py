@@ -142,7 +142,8 @@ async def refit_changed_slots(
 ) -> None:
     """다시 확정해서 먹는 때가 바뀐 약의 알림을 새로 만든다. before는 고치기 전 약별 알림 먹는 때(medication_slots).
 
-    개수가 같으면 _fit_alarms가 옛 행을 그대로 써서 점심 약이 아침 시각에 울린다. 켜기/끄기와 다른 약의 시각은 이어 쓴다.
+    개수가 같으면 _fit_alarms가 옛 행을 그대로 써서 점심 약이 아침 시각에 울린다. 켜기/끄기와 시각은 이어 쓴다.
+    그대로인 때(아침·저녁 → 아침·점심의 아침)는 보낸 날도 옮겨 같은 알림이 또 가지 않게 한다.
     """
     changed_ids = {m.id for m in updated if medication_slots(m) != before[m.id]}
     if not changed_ids:
@@ -153,11 +154,27 @@ async def refit_changed_slots(
         alarms_of[alarm.medication_id].append(alarm)  # type: ignore[attr-defined]
     _, enabled = _current_settings(medications, alarms_of)
     times, _ = _current_settings([m for m in medications if m.id not in changed_ids], alarms_of)
-    for medication in medications:
-        if medication.id not in changed_ids or not alarms_of[medication.id]:
-            continue  # 아직 만든 알림이 없으면 처음 조회할 때 만든다
+    changed = [m for m in medications if m.id in changed_ids and alarms_of[m.id]]  # 알림이 없으면 처음 조회할 때 만든다
+    # 바뀌지 않은 약에 없는 때는 바뀐 약의 옛 시각을 쓴다. 옛 행은 고치기 전 먹는 때 순서다
+    for medication in changed:
+        if len(before[medication.id]) == len(alarms_of[medication.id]):
+            for slot, alarm in zip(before[medication.id], alarms_of[medication.id], strict=True):
+                times.setdefault(slot, _as_time(alarm.notify_time))
+    now = _now()
+    for medication in changed:
+        # 잠그고 다시 읽는다: 저장하는 사이 스케줄러가 남긴 '보낸 날'을 옮긴다 (_rewrite_times와 같다)
+        current = await MedicationAlarm.filter(medication_id=medication.id).order_by("id").select_for_update()
+        old_of = dict(zip(before[medication.id], current, strict=False))
+        slots = medication_slots(medication)
+        wanted = {slot: times.get(slot, DEFAULT_TIMES[slot]) for slot in slots}
+        if len(set(wanted.values())) != len(wanted):  # 남긴 시각이 다른 때의 기본 시각과 겹치면 unique에 걸린다
+            wanted = {slot: DEFAULT_TIMES[slot] for slot in slots}
         await MedicationAlarm.filter(medication_id=medication.id).delete()
-        await _fit_alarms(medication, [], medication_slots(medication), course_start(prescription), times, enabled)
+        created = await _fit_alarms(medication, [], slots, course_start(prescription), wanted, enabled)
+        for slot, alarm in zip(slots, created, strict=True):
+            if slot in old_of and (sent_on := _carried_sent_on(old_of[slot], wanted[slot], now)):
+                alarm.last_sent_on = sent_on
+                await alarm.save(update_fields=["last_sent_on"])
 
 
 async def _sync_alarms(prescription: Prescription) -> dict[str, list[MedicationAlarm]]:
