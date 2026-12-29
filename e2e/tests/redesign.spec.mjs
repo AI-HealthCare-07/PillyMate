@@ -758,7 +758,7 @@ test('MY: 내 정보에서 이름과 전화번호를 고치면 다시 열어도 
   await expect(me).toContainText('새이름');
 });
 
-const DEVICE_SWITCH = '휴대폰으로 복약 알림 받기';
+const DEVICE_SWITCH = '복약 알림 받기';
 
 test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 알림은 복약 알림 화면에 있다', async ({ page }) => {
   await pushState(page, 'granted', true);

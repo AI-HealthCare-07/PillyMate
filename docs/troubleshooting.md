@@ -401,6 +401,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [두 아이의 복약 푸시를 구분할 수 없고, 눌러도 그 아이가 열리지 않음](troubleshooting/frontend/2026-12-28_%EB%91%90_%EC%95%84%EC%9D%B4%EC%9D%98_%EB%B3%B5%EC%95%BD_%ED%91%B8%EC%8B%9C%EB%A5%BC_%EA%B5%AC%EB%B6%84%ED%95%A0_%EC%88%98_%EC%97%86%EA%B3%A0_%EB%88%8C%EB%9F%AC%EB%8F%84_%EA%B7%B8_%EC%95%84%EC%9D%B4%EA%B0%80_%EC%97%B4%EB%A6%AC%EC%A7%80_%EC%95%8A%EC%9D%8C_PR343_thgPwls98.md)
 - [아이폰에서 투약의뢰서의 날짜 칸이 카드 밖으로 넘침](troubleshooting/frontend/2026-12-29_%EC%95%84%EC%9D%B4%ED%8F%B0%EC%97%90%EC%84%9C_%ED%88%AC%EC%95%BD%EC%9D%98%EB%A2%B0%EC%84%9C%EC%9D%98_%EB%82%A0%EC%A7%9C_%EC%B9%B8%EC%9D%B4_%EC%B9%B4%EB%93%9C_%EB%B0%96%EC%9C%BC%EB%A1%9C_%EB%84%98%EC%B9%A8_PR348_kangkiwi.md)
 - [알림 시각을 바꾸면 이미 보낸 복약 알림이 또 감](troubleshooting/frontend/2026-12-28_%EC%95%8C%EB%A6%BC_%EC%8B%9C%EA%B0%81%EC%9D%84_%EB%B0%94%EA%BE%B8%EB%A9%B4_%EC%9D%B4%EB%AF%B8_%EB%B3%B4%EB%82%B8_%EB%B3%B5%EC%95%BD_%EC%95%8C%EB%A6%BC%EC%9D%B4_%EB%98%90_%EA%B0%90_PR343_thgPwls98.md)
+- [점심 약을 체크하면 홈이 저녁 약을 '지금' 먹일 시간이라고 함](troubleshooting/frontend/2026-12-29_%EC%A0%90%EC%8B%AC_%EC%95%BD%EC%9D%84_%EC%B2%B4%ED%81%AC%ED%95%98%EB%A9%B4_%ED%99%88%EC%9D%B4_%EC%A0%80%EB%85%81_%EC%95%BD%EC%9D%84_%EC%A7%80%EA%B8%88_%EB%A8%B9%EC%9D%BC_%EC%8B%9C%EA%B0%84%EC%9D%B4%EB%9D%BC%EA%B3%A0_%ED%95%A8_PR349_thgPwls98.md)
 
 ## 8. 코드 리뷰에서 잡은 문제
 
