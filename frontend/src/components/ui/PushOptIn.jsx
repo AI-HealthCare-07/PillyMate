@@ -89,7 +89,7 @@ export function PushOptIn({ className = '' }) {
 
   return (
     <div className={box}>
-      <Title icon={BellRing}>휴대폰으로 복약 알림 받기</Title>
+      <Title icon={BellRing}>복약 알림 받기</Title>
       <p className="text-13 text-muted">
         사이트를 닫아 둬도 약 먹일 시간이 되면 휴대폰과 PC 알림창으로 알려 드려요. 다음 창에서 "허용"을 눌러 주세요.
       </p>
@@ -134,7 +134,7 @@ function blockedReason(status, { compact = false, turnOn = <><b className="font-
   }
   if (status.support === 'insecure' || status.support === 'unsupported') {
     return {
-      title: '이 브라우저에서는 휴대폰 알림을 받을 수 없어요',
+      title: '이 브라우저에서는 알림을 받을 수 없어요',
       icon: BellOff,
       body: (
         <p className="text-13 text-muted">
@@ -171,7 +171,7 @@ function blockedHelp(status, options) {
   );
 }
 
-const DEVICE_SWITCH = '휴대폰으로 복약 알림 받기';
+const DEVICE_SWITCH = '복약 알림 받기';
 const TURN_ON = <>MY의 <b className="font-semibold text-ink">{DEVICE_SWITCH}</b>를 켜요</>;
 
 /** 한 번 거부하면 다시 물어볼 수 없어서, 켜기 전에 무엇을 눌러야 하는지 알려요. */
