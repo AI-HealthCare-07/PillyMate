@@ -19,6 +19,11 @@
   button:not(:disabled):active, [role='button']:active {
     scale: 0.98;
   }
+  /* 아이폰·아이패드 Safari는 기본 모양의 날짜·시각 칸을 content-box로 그려, w-full이면 안쪽 여백만큼 카드 밖으로 넘쳐요.
+     기본 모양을 빼면 다른 칸처럼 카드 안에 맞아요. 다른 브라우저는 그대로예요. */
+  @supports (-webkit-touch-callout: none) {
+    input[type='date'], input[type='time'] { -webkit-appearance: none; appearance: none; }
+  }
 }
 
 /* 앱 틀 높이 — 브라우저의 실제 보이는 높이. dvh를 모르는 브라우저는 100vh를 써요. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MIN_QUERY_LENGTH, searchDrugs } from '../../api/drugs.js';
 import { dateParts } from '../../state/records.jsx';
+import { useUnsaved } from '../../state/unsaved.js';
 import { AlertDialog } from '../ui/AlertDialog.jsx';
 import { Button } from '../ui/Button.jsx';
 import { DialogActions } from '../ui/DialogActions.jsx';
@@ -238,6 +239,8 @@ export function HomeMedicationDialog({ form, medications, today, allergyCheck, o
   const med = items?.find((m) => m.home_medication_id === form?.id);
   const missing = form?.id != null && items !== null && !failed && !med;
   const saving = !!form && savingId === form.openId;
+  // 창이 닫혀도 dirty는 남아 있어서 form을 함께 봐요.
+  useUnsaved('적던 집 약 정보', Boolean(form) && !missing && !saving && dirty);
 
   // 다른 보호자가 지웠는지는 목록을 제대로 받았을 때만 판단해요.
   useEffect(() => {

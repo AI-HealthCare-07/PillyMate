@@ -21,6 +21,7 @@
 - 등록하면 가입한 이메일로 동의 내용과 6자리 인증번호(OTP)를 보낸다(send_guardian_code). 10분 동안 쓸 수 있고,
   5번 틀리면 그 번호는 무효다. 다시 받기는 1분에 한 번. 번호는 salt를 붙인 SHA-256만 저장한다.
 - 로그인한 주보호자가 앱에서 번호를 넣으면(confirm_guardian_code) GUARDIAN 항목 줄에 confirmed_at을 남긴다.
+- 데모 계정(DEMO_GUARDIAN_EMAIL)은 메일함이 없고 가상의 아이만 써서, 등록할 때 확인한 것으로 남기고 메일을 보내지 않는다.
 - 확인 전에는 새 처방 올리기만 막는다. 동의 기록 전에 등록한 아이(PRE_CONSENT_VERSION)는 '확인 필요'로 보여 주기만 하고 막지 않는다.
 
 현재 한계: 아이 동의 링크를 보호자 기기에서 열어도 되게 해서, 실제로 아이가 눌렀는지는 확인하지 않는다
@@ -246,7 +247,7 @@ async def record_guardian_consents(
 ) -> None:
     """아이 등록(3번) 때. 3항목 모두 동의해야 등록되므로 3줄을 남긴다.
 
-    confirmed=True는 법정대리인 확인을 마친 것으로 남긴다(시연용 시드·테스트). 앱 등록은 메일 확인으로 채운다.
+    confirmed=True는 법정대리인 확인을 마친 것으로 남긴다(시연용 시드·데모 계정·테스트). 다른 계정의 앱 등록은 메일 확인으로 채운다.
     """
     agreed_at = child.consent_agreed_at
     await ChildConsent.bulk_create(

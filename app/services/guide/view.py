@@ -26,9 +26,9 @@ from typing import Any
 
 from app.services.diagnosis_code_names import diagnosis_code_names
 from app.services.diagnosis_input import clean_diagnosis
+from app.services.dose_slots import SLOT_ORDER
 from app.services.guide.generator import (
     CLASS_KO,
-    SLOT_ORDER,
     UNCHECKED_ALLERGY_NOTICE,
     for_teen_guide,
     load,

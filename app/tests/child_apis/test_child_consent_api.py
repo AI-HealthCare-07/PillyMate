@@ -214,6 +214,37 @@ class TestGuardianEmailCodeAPI(TestCase):
         again = await post(f"/children/{child_id}/guardian-code/confirm", json={"code": code}, headers=headers)
         assert again.status_code == status.HTTP_409_CONFLICT  # 이미 확인함
 
+    async def test_demo_account_skips_mail_code_but_teen_agrees_by_link(self) -> None:
+        headers = await login(config.DEMO_GUARDIAN_EMAIL)
+        send = AsyncMock()
+        with patch("app.services.child_consents.send_mail", send):
+            baby = await register(headers, name="데모아기", birth_date=birth_date_years_ago(1))
+            teen = await register(headers, name="데모청소년", birth_date=birth_date_years_ago(15))
+
+        send.assert_not_awaited()
+        state = (await get(f"/children/{baby}/consents", headers=headers)).json()["state"]
+        assert (state["guardian_confirm_required"], state["guardian_confirmed"]) == (False, True)
+        assert state["can_register_prescription"] is True
+        assert (await upload(headers, baby)).status_code != status.HTTP_403_FORBIDDEN
+
+        # 만 14세 이상은 데모 계정도 링크를 열어 동의해야 처방을 올릴 수 있다
+        blocked = await upload(headers, teen)
+        assert blocked.status_code == status.HTTP_403_FORBIDDEN
+        assert blocked.json()["detail"] == CHILD_CONSENT_REQUIRED_MESSAGE
+        token = await make_link(headers, teen)
+        accepted = await post("/child-consents/accept", json=accept_body(token))
+        assert accepted.status_code == status.HTTP_204_NO_CONTENT
+        assert (await upload(headers, teen)).status_code != status.HTTP_403_FORBIDDEN
+
+    async def test_other_account_still_needs_child_consent(self) -> None:
+        headers = await login("notdemo@example.com")
+        teen = await register(headers, birth_date=birth_date_years_ago(15))
+
+        blocked = await upload(headers, teen)
+
+        assert blocked.status_code == status.HTTP_403_FORBIDDEN
+        assert blocked.json()["detail"] == CHILD_CONSENT_REQUIRED_MESSAGE
+
     async def test_wrong_code_five_times_locks_and_other_guardian_cannot_confirm(self) -> None:
         headers = await login("wrongcode@example.com")
         stranger = await login("strangercode@example.com")
@@ -520,6 +551,7 @@ class TestTurnedFourteen(TestCase):
 
         assert (first, second) == (1, 0)
         send.assert_awaited_once()
+        assert not send.await_args.kwargs  # type: ignore[union-attr]  # 급한 알림이 아니고 아이 번호도 넣지 않는다
         assert "생일 만 14세가 됐어요" in send.await_args.args[2]  # type: ignore[union-attr]
         assert (await Child.get(id=turned)).age14_notified_at is not None
         # 처음부터 만 14세 이상으로 등록한 아이는 알리지 않고 표시만 한다

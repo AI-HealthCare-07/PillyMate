@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import logging
 import secrets
 from typing import Any
 
@@ -45,12 +46,15 @@ from app.models.medication_requests import DoseResult, MedicationRequest, Medica
 from app.models.medication_requests import MedicationRequestItem as SentItem
 from app.models.medications import DosageForm, Medication, Route
 from app.models.prescriptions import Prescription
+from app.services import push
 from app.services.guide.generator import SKIN_FORMS, age_text, prepare_child, schedule_of
 from app.services.guide.permit_ingredient_index import form_word
 from app.services.guide.service import DOSAGE_FORM_KO, FORM_FROM_NAME, ROUTE_KO, storage_printed_in_usage
 from app.services.medication_alarms import ALARM_STATUSES, _as_time, course_start, scheduled_slots
 from app.services.prescriptions import MSG_NOT_CONFIRMED, guide_inputs
 from app.services.push_scheduler import is_topical
+
+logger = logging.getLogger(__name__)
 
 # 어린이집(0~5세반)·유치원에 다니는 나이: 만 7세 미만이면 의뢰서 만들기를 권한다 (영아도 0세반이 있다)
 DAYCARE_AGE_LIMIT_MONTHS = 84
@@ -191,6 +195,8 @@ LINK_NOT_FOUND_MESSAGE = "링크를 찾을 수 없어요. 보호자에게 링크
 LINK_EXPIRED_MESSAGE = "링크 사용 기간이 지났어요. 보호자에게 링크를 다시 받아 주세요."
 ALREADY_CONFIRMED_MESSAGE = "이미 투약확인서를 보냈어요."
 RENEW_CONFIRMED_MESSAGE = "선생님이 이미 투약확인서를 보내서 새 링크를 만들 수 없어요."
+RESULT_PUSH_TITLE = "PillyMate 투약확인서"
+DELETE_CONFIRMED_MESSAGE = "선생님이 이미 투약확인서를 보내서 지울 수 없어요. 공유는 멈출 수 있어요."
 RENEW_CLOSED_MESSAGE = "투약일 다음 날이 지나 새 링크를 만들 수 없어요."
 NOT_YET_MESSAGE = "투약일({month}월 {day}일)부터 결과를 보낼 수 있어요. 지금은 의뢰서만 볼 수 있어요."
 FUTURE_TIME_MESSAGE = "{label} 투약 시간이 지금보다 늦어요. 실제로 먹인 시간을 적어 주세요."
@@ -491,6 +497,9 @@ async def renew_share(request: MedicationRequest) -> ShareOut:
         share_token_hash=token_hash, share_expires_at=expires, updated_at=now()
     )
     if not changed:
+        # 그 사이 다른 화면에서 의뢰서를 지웠으면 행이 없다 (404)
+        if not await MedicationRequest.filter(id=request.id).exists():
+            raise _bad(NOT_FOUND_MESSAGE, status.HTTP_404_NOT_FOUND)
         raise _bad(RENEW_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
     return ShareOut(share_token=token, share_expires_at=expires)
 
@@ -503,6 +512,17 @@ async def stop_share(request: MedicationRequest) -> None:
     교사가 링크를 연 뒤 멈추면 결과 저장은 토큰 해시가 그대로인 행만 바꾸므로 저장되지 않는다(404).
     """
     await MedicationRequest.filter(id=request.id).update(share_token_hash=None, updated_at=now())
+
+
+async def delete_request(request: MedicationRequest) -> None:
+    """의뢰서를 지운다. 약 줄과 공유 링크도 함께 없어지고, 같은 날·약·때로 다시 만들 수 있다.
+
+    교사 결과(투약확인서)를 받은 의뢰서는 약을 먹인 기록이라 지우지 않는다(409).
+    결과 제출과 겹쳐도 확인된 의뢰서가 지워지지 않게, 아직 확인 전인 행만 지운다.
+    """
+    deleted = await MedicationRequest.filter(id=request.id, status=MedicationRequestStatus.REQUESTED).delete()
+    if not deleted and await MedicationRequest.filter(id=request.id).exists():
+        raise _bad(DELETE_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
 
 
 async def get_by_token(token: str) -> MedicationRequest:
@@ -533,6 +553,30 @@ def _result_values(item: SentItem, r: ItemResultIn, request_date: dt.date, kst_n
         "given_amount": amount if given else None,
         "result_reason": reason if r.result != "GIVEN" else None,
     }
+
+
+async def notify_result(request_id: int) -> None:
+    """투약확인서가 도착했다고 주보호자에게 푸시로 알린다. 실패해도 저장된 결과는 그대로다(응답을 보낸 뒤에 부른다).
+
+    약 이름과 먹였는지는 넣지 않는다. 기기 설정에 따라 아이 이름도 sw.js가 숨긴다.
+    """
+    request = await MedicationRequest.get_or_none(id=request_id).prefetch_related("child__guardian")
+    if request is None:
+        return  # 보내는 사이 아이가 삭제됨
+    text = f"📋 {request.child.name} 투약확인서가 도착했어요"
+    try:
+        await push.send_to_guardian(
+            request.child.guardian,
+            RESULT_PUSH_TITLE,
+            text,
+            tag=f"request-{request.id}",
+            child_id=request.child.id,
+            summary=text,
+            view="daycare",
+            urgent=True,
+        )
+    except Exception:  # noqa: BLE001 — VAPID 설정 없음 등. 결과는 앱의 어린이집 기록에서 볼 수 있다
+        logger.exception("투약확인서 도착 알림을 보내지 못했어요 request_id=%s", request.id)
 
 
 async def submit_result(request: MedicationRequest, data: TeacherResultIn) -> SentRequestOut:
@@ -568,8 +612,9 @@ async def submit_result(request: MedicationRequest, data: TeacherResultIn) -> Se
             confirmed_at=now(),
         )
         if not changed:
-            latest = await MedicationRequest.get(id=request.id)
-            if latest.status == MedicationRequestStatus.CONFIRMED:
+            # 링크를 연 뒤 보호자가 의뢰서를 지웠으면 행이 없다 (링크 없음 404)
+            latest = await MedicationRequest.get_or_none(id=request.id)
+            if latest is not None and latest.status == MedicationRequestStatus.CONFIRMED:
                 raise _bad(ALREADY_CONFIRMED_MESSAGE, status.HTTP_409_CONFLICT)
             raise _bad(LINK_NOT_FOUND_MESSAGE, status.HTTP_404_NOT_FOUND)
         for item_id, values in updates.items():

@@ -172,5 +172,8 @@ export function forgetChildDrafts(childId) {
 
 /* ── 새로고침하면 사라지는 값 ── */
 addUnsavedSource(() => ([...uploadDrafts.values()].some((d) => Object.values(d.types).some((t) => t?.file))
-  ? '처방 올리기에 고른 사진' : null));
-addUnsavedSource(() => (confirmEdits.size || retakeCarry ? '처방 확인 화면에서 고친 내용' : null));
+  ? '처방 올리기에 고른 사진' : null), { keptOnMove: true });
+const EDITS_LABEL = '처방 확인 화면에서 고친 내용';
+addUnsavedSource(() => (confirmEdits.size ? EDITS_LABEL : null), { keptOnMove: true });
+// 다시 찍기로 이어 줄 값은 처방 등록 화면을 벗어나면 지워요(App의 useForgetRetakeCarry).
+addUnsavedSource(() => (retakeCarry ? EDITS_LABEL : null));

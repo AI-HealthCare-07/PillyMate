@@ -67,9 +67,9 @@ export async function loginOnScreen(page, s) {
   await expect(page.getByRole('heading', { name: /의 하루/ })).toBeVisible({ timeout: 15_000 });
 }
 
-/** 로그인 화면을 거치지 않고 홈을 열어요. 아침 알림이 온 뒤인 오전 9시로 맞춰요. */
-export async function openHome(page, s, account = s.owner) {
-  await page.clock.install({ time: new Date(`${s.today}T09:00:00+09:00`) });
+/** 로그인 화면을 거치지 않고 홈을 열어요. 시각을 주지 않으면 아침 알림이 온 뒤인 오전 9시로 맞춰요. */
+export async function openHome(page, s, account = s.owner, time = '09:00') {
+  await page.clock.install({ time: new Date(`${s.today}T${time}:00+09:00`) });
   await page.addInitScript((token) => localStorage.setItem('access_token', token), account.token);
   await page.goto('/home');
   await expect(slotTab(page, '아침')).toBeVisible({ timeout: 15_000 });
@@ -171,3 +171,14 @@ export async function onSave(page, handle) {
     return handle(route, n);
   });
 }
+
+/** 서버가 같은 해열 성분 기록이 있다고 되묻는 응답(저장하지 않음) */
+export const sameIngredient = {
+  status: 409,
+  json: {
+    detail: {
+      code: 'SAME_INGREDIENT', message: '', confirm_overlap: 'h1',
+      overlaps: [{ source: 'home', name: '집에 있던 해열제', ingredients: ['아세트아미노펜'], taken_at: new Date().toISOString(), checked_by_label: '보호자', slot: null, dose_date: null }],
+    },
+  },
+};

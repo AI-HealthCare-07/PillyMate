@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Query, Response, status
 
 from app.dependencies.ownership import MyChild, MyPrescription
 from app.dependencies.security import CurrentGuardian
@@ -18,11 +18,13 @@ from app.dtos.medication_request import (
 )
 from app.services.medication_request import (
     create_request,
+    delete_request,
     get_by_token,
     get_for_guardian,
     get_medication_request,
     guardian_view,
     list_requests,
+    notify_result,
     renew_share,
     shared_view,
     stop_share,
@@ -100,6 +102,20 @@ async def get_sent_medication_request(request_id: int, guardian: CurrentGuardian
     return await guardian_view(await get_for_guardian(request_id, guardian))
 
 
+@medication_request_router.delete(
+    "/medication-requests/{request_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["medication-requests"],
+    responses={
+        404: {"description": "없거나 남의 의뢰서"},
+        409: {"description": "이미 투약확인서를 받은 의뢰서"},
+    },
+)
+async def delete_medication_request(request_id: int, guardian: CurrentGuardian) -> None:
+    """의뢰서를 지운다 (공유 링크도 함께 없어짐). 교사 결과를 받은 의뢰서는 409."""
+    await delete_request(await get_for_guardian(request_id, guardian))
+
+
 @medication_request_router.post(
     "/medication-requests/{request_id}/share",
     response_model=ShareOut,
@@ -129,7 +145,11 @@ async def view_shared_medication_request(data: SharedTokenRequest, response: Res
 
 
 @shared_medication_request_router.post("/result", response_model=SentRequestOut, status_code=status.HTTP_200_OK)
-async def submit_shared_medication_result(data: TeacherResultIn, response: Response) -> SentRequestOut:
+async def submit_shared_medication_result(
+    data: TeacherResultIn, response: Response, background: BackgroundTasks
+) -> SentRequestOut:
     """교사의 투약확인서. 한 번만 보낼 수 있다(이미 보냈으면 409). 복약 기록은 바꾸지 않는다."""
     response.headers["Cache-Control"] = NO_STORE
-    return await submit_result(await get_by_token(data.token), data)
+    saved = await submit_result(await get_by_token(data.token), data)
+    background.add_task(notify_result, saved.request_id)  # 푸시가 늦어도 선생님은 기다리지 않는다
+    return saved

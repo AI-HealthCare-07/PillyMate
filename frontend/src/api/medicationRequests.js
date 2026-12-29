@@ -1,7 +1,7 @@
 /**
  * 투약의뢰서·투약확인서 API.
  * 칸 채우기(로그인): GET /prescriptions/{id}/medication-request (저장하지 않음)
- * 보호자(로그인): POST·GET /children/{id}/medication-requests, GET /medication-requests/{id}, POST /medication-requests/{id}/share
+ * 보호자(로그인): POST·GET /children/{id}/medication-requests, GET·DELETE /medication-requests/{id}, POST /medication-requests/{id}/share
  * 교사(공유 링크, 로그인 없음): POST /shared/medication-requests/view, POST /shared/medication-requests/result
  *   공유 링크는 /share/medication-request#토큰 이에요. '#' 뒤는 브라우저가 서버로 보내지 않고, 토큰은 요청 본문으로만 보내요
  *   (접속 기록에 원문 토큰이 남지 않게, 부보호자 초대 링크와 같은 방식).
@@ -41,6 +41,10 @@ export const renewMedicationRequestShare = (requestId) =>
 /** 공유를 멈춰요 — 지금 링크만 바로 막히고, 의뢰서·받은 결과는 그대로예요. */
 export const stopMedicationRequestShare = (requestId) =>
   request(`/medication-requests/${encodeURIComponent(requestId)}/share`, { method: 'DELETE', fallback: '공유를 멈추지 못했어요. 다시 시도해 주세요.' });
+
+/** 의뢰서를 지워요 — 공유 링크도 함께 없어져요. 선생님 결과를 받은 의뢰서는 지울 수 없어요(409). */
+export const deleteMedicationRequest = (requestId) =>
+  request(`/medication-requests/${encodeURIComponent(requestId)}`, { method: 'DELETE', fallback: '투약의뢰서를 지우지 못했어요. 다시 시도해 주세요.' });
 
 export class SharedRequestError extends Error {
   constructor(message, status) {

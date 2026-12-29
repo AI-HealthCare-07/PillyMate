@@ -8,6 +8,7 @@ import { CONSENT_ITEMS, CONSENT_VERSION, CheckRow } from './AddChildConsent.jsx'
 import { agreeHealthConsent, childConsentPathOf, createChildConsentLink, withdrawHealthConsent } from '../../api/childConsents.js';
 import { GuardianCodeForm } from './GuardianCodeForm.jsx';
 import { DialogActions } from '../ui/DialogActions.jsx';
+import { useUnsaved } from '../../state/unsaved.js';
 
 /** '2026-12-31' → '12월 31일' */
 const monthDay = (iso) => {
@@ -155,6 +156,7 @@ function ChildLinkModal({ open, child, onClose }) {
   const [link, setLink] = useState(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  useUnsaved('아이에게 보낼 동의 링크', open && Boolean(link) && !child.consent?.child_agreed);
   useEffect(() => {
     if (!open) return undefined;
     let alive = true;

@@ -737,7 +737,28 @@ for (const width of [390, 1440]) {
   });
 }
 
-const DEVICE_SWITCH = '휴대폰으로 복약 알림 받기';
+test('MY: 내 정보에서 이름과 전화번호를 고치면 다시 열어도 남아 있다', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const s = await seed();
+  await openHome(page, s);
+  await page.goto('/my');
+  const me = page.locator('[data-app-hero]').getByRole('button', { name: new RegExp(s.owner.email) });
+  await me.click({ timeout: 5000 });
+  await page.getByRole('dialog', { name: '내 정보' }).getByRole('button', { name: '수정' }).click();
+  const edit = page.getByRole('dialog', { name: '내 정보 수정' });
+  await edit.getByLabel('이름').fill('새이름');
+  await edit.getByLabel('전화번호').fill('02-123-4567');
+  await edit.getByRole('button', { name: '저장' }).click();
+  await expect(edit).toContainText('올바른 휴대폰 번호를 입력해 주세요.');
+  await edit.getByLabel('전화번호').fill('010-9876-5432');
+  await edit.getByRole('button', { name: '저장' }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '내 정보' })).toContainText('010-9876-5432');
+  await page.reload();
+  await expect(me).toContainText('새이름');
+});
+
+const DEVICE_SWITCH = '복약 알림 받기';
 
 test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 알림은 복약 알림 화면에 있다', async ({ page }) => {
   await pushState(page, 'granted', true);
@@ -747,7 +768,15 @@ test('MY: 켠 기기는 스위치가 켜져 있고, 미리보기와 테스트 �
   await expect(main(page).getByRole('switch', { name: DEVICE_SWITCH })).toBeChecked();
   await main(page).getByRole('button', { name: /^복약 알림/ }).click();
   await expect(page.getByRole('heading', { name: '이 기기 알림' })).toBeVisible();
-  await expect(main(page).getByRole('switch', { name: '알림 내용 미리보기' })).not.toBeChecked();
+  // 고르기 전에는 이름을 숨기고, 보호자가 고른 것은 다시 열어도 남아요.
+  const preview = (name) => main(page).getByRole('radiogroup', { name: '알림에 보일 내용' }).getByRole('radio', { name });
+  await expect(preview('모두 숨기기')).toBeChecked();
+  await expect(main(page)).not.toContainText('잠금 화면에도 아이 이름이 보여요.');
+  await preview('이름만').click();
+  await expect(preview('이름만')).toBeChecked();
+  await expect(main(page)).toContainText('잠금 화면에도 아이 이름이 보여요.');
+  await page.reload();
+  await expect(preview('이름만')).toBeChecked();
   await main(page).getByRole('button', { name: '테스트 알림 보내기' }).click();
   await expect(main(page).getByRole('status').filter({ hasText: '테스트 알림을 보냈어요.' })).toBeVisible();
 });
@@ -883,6 +912,36 @@ test('첫 화면: 앱 주소로 들어오거나 로그인이 풀리면 이메일
   await page.getByLabel('비밀번호').fill(s.password);
   await page.getByRole('button', { name: '로그인', exact: true }).click();
   await expect(page).toHaveURL(/\/home$/);
+});
+
+test('비밀번호 다시 정하기: 번호를 확인하면 새 비밀번호 칸이 나오고, 바꾸면 로그인 화면으로 돌아오고 이메일이 남아 있다', async ({ page }) => {
+  const sent = [];
+  const answers = [{ json: { resend_after_seconds: 60 } }, { json: { reset_token: 'token' } }, { status: 204 }];
+  await page.route(/\/api\/v1\/auth\/password-reset/, async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill(answers[sent.length - 1]);
+  });
+  await page.goto('/login');
+  await openLoginForm(page);
+  await page.getByLabel('이메일').fill('parent@example.com');
+  await page.getByRole('button', { name: '비밀번호를 잊으셨나요?' }).click();
+  await page.getByRole('button', { name: '인증번호 받기' }).click();
+  await expect(page.getByLabel('새 비밀번호', { exact: true })).toHaveCount(0);
+  await page.getByLabel('인증번호').fill('123456');
+  await page.getByRole('button', { name: '확인', exact: true }).click();
+  await page.getByLabel('새 비밀번호', { exact: true }).fill('Brandnew1!');
+  await page.getByLabel('새 비밀번호 확인').fill('Brandnew1?');
+  await page.getByRole('button', { name: '비밀번호 바꾸기' }).click();
+  await expect(page.getByRole('alert')).toContainText('서로 달라요');
+  await page.getByLabel('새 비밀번호 확인').fill('Brandnew1!');
+  await page.getByRole('button', { name: '비밀번호 바꾸기' }).click();
+  await expect(page.getByText('비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.')).toBeVisible();
+  await expect(page.getByLabel('이메일')).toHaveValue('parent@example.com');
+  expect(sent).toEqual([
+    { email: 'parent@example.com' },
+    { email: 'parent@example.com', code: '123456' },
+    { email: 'parent@example.com', reset_token: 'token', new_password: 'Brandnew1!' },
+  ]);
 });
 
 test('카카오 시작: 두 갈래로 이어지고, 그만두면 로그인 칸으로 돌아온다', async ({ page }) => {

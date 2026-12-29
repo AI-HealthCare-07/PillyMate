@@ -92,7 +92,8 @@ jobs:
   # 화면 자동 테스트. OCR·LLM은 모의 응답이라 외부 키가 필요 없다 (e2e/README.md)
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # main 등에 합쳐지면 같은 테스트를 세 번씩 돌려 20분을 넘길 수 있다
+    timeout-minutes: 40
     services:
       mysql:
         image: mysql:8.0

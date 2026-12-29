@@ -8,7 +8,7 @@
 // - 병명은 문서에 넣지 않아요(증상은 보호자가 직접 적어요). 교사에게는 아이 이름과 의뢰서 내용만 보여요.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2 } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, Clock, Copy, Eye, FileText, Info, Link2, Maximize2, Minus, PenLine, Plus, Printer, RotateCcw, Send, Share2, Trash2 } from 'lucide-react';
 import { AppShell, Body, PageHero } from '../components/ui/layout.jsx';
 import { insetDivider } from '../components/my/MyRows.jsx';
 import { Button } from '../components/ui/Button.jsx';
@@ -16,10 +16,11 @@ import { AlertDialog } from '../components/ui/AlertDialog.jsx';
 import { fetchPrescriptionDetail } from '../api/prescriptionRecords.js';
 import { careKind } from '../components/rx/careVerb.js';
 import {
-  createMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, sharePathOf, stopMedicationRequestShare, shareTokenOf, shareUrlOf, submitSharedResult,
+  createMedicationRequest, deleteMedicationRequest, fetchMedicationRequest, fetchMedicationRequestForm, fetchMedicationRequests, fetchSharedRequest, renewMedicationRequestShare, sharePathOf, stopMedicationRequestShare, shareTokenOf, shareUrlOf, submitSharedResult,
 } from '../api/medicationRequests.js';
 import { dateParts, hhmm, shiftDays, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { useUnsaved } from '../state/unsaved.js';
 import { isPhone, pageToPdf, savePdf } from '../data/pagePdf.js';
 import { DialogActions } from '../components/ui/DialogActions.jsx';
 import { useReveal } from '../components/ui/useReveal.js';
@@ -588,6 +589,55 @@ function StopShareButton({ requestId, onStopped, onError }) {
 }
 
 /**
+ * 의뢰서 지우기 버튼과 확인 창. 선생님 결과를 받기 전에만 보여요(받은 뒤에는 서버도 409).
+ * 지우는 사이에 결과가 오면 지우지 않고, 서버가 준 이유를 확인 창에 보여요.
+ */
+function DeleteRequestButton({ req, onDeleted }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const busyRef = useRef(false);
+  const close = () => { setAsking(false); setError(''); };
+  const remove = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true); setError('');
+    try {
+      await deleteMedicationRequest(req.id);
+      onDeleted();
+    } catch (e) {
+      setError(e.message);
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex justify-end print:hidden">
+      <button
+        type="button"
+        onClick={() => setAsking(true)}
+        className="flex min-h-11 items-center gap-1 rounded-md px-1 text-14 font-medium text-muted hover:text-danger"
+      >
+        <Trash2 size={16} aria-hidden />이 의뢰서 지우기
+      </button>
+      <AlertDialog
+        onClose={close}
+        closeDisabled={busy}
+        open={asking}
+        title="이 투약의뢰서를 지울까요?"
+        description={`${req.childName}, ${shortDate(req.date)} 의뢰서예요. 지우면 되돌릴 수 없고, 선생님께 보낸 링크도 바로 열리지 않아요.`}
+      >
+        {error && <p role="alert" className="text-13 text-danger">{error}</p>}
+        <DialogActions>
+          <Button variant="danger" className="w-full" onClick={remove} disabled={busy}>{busy ? '지우는 중…' : '지우기'}</Button>
+          <Button variant="secondary" className="w-full" onClick={close} disabled={busy}>취소</Button>
+        </DialogActions>
+      </AlertDialog>
+    </div>
+  );
+}
+
+/**
  * 공유 링크 — 복사·공유·공유 중단. 토큰 원문은 만들 때 한 번만 받아요(서버는 해시만 저장).
  * 새로고침 뒤에는 이전 링크를 다시 보여 줄 수 없어서, 필요하면 새로 만들어요(이전 링크는 막혀요).
  */
@@ -601,6 +651,7 @@ function ShareLink({ requestId, token: initialToken, expiresAt: initialExpires, 
   const [asking, setAsking] = useState(false); // 새 링크 확인 창
   const renewingRef = useRef(false); // 확인 창에서 빠르게 두 번 눌러도 링크는 한 번만 만들어요
   const url = token ? shareUrlOf(token) : '';
+  useUnsaved('선생님께 보낼 공유 링크', Boolean(token) && !isPast(expiresAt));
   // 링크 마감(투약일 다음 날 23:59)은 새 링크를 만들어도 늘지 않아요 → 지나면 새 링크를 만들 수 없어요(서버도 409).
   const closed = !token && isPast(expiresAt);
   const renew = async () => {
@@ -729,6 +780,7 @@ function MedicationRequestForm({ go, onTab }) {
   const childAllergy = (child?.allergies ?? []).filter((x) => x !== '없음').join(', ');
   const [form, setForm] = useState({ daycare: '', klass: '', symptom: '', allergy: childAllergy, note: '', guardian: '', phone: '', sign: '' });
   const allergyTouched = useRef(false);
+  const autoFilled = useRef({}); // 서버 값으로 채운 칸 — 이 값과 다를 때만 보호자가 적은 내용으로 봐요
   const touched = useRef(new Set()); // 보호자가 직접 고친 칸 — 서버 값으로 덮어쓰지 않아요
   const set = (k) => (e) => {
     if (k === 'allergy') allergyTouched.current = true;
@@ -773,6 +825,7 @@ function MedicationRequestForm({ go, onTab }) {
     if (!firstForm) return;
     const phone = (firstForm.guardian.phone_number ?? '').replace(/^(01\d)(\d{3,4})(\d{4})$/, '$1-$2-$3');
     const fill = { daycare: firstForm.child.daycare_name ?? '', klass: firstForm.child.daycare_class ?? '', guardian: firstForm.guardian.name ?? '', phone };
+    for (const [k, v] of Object.entries(fill)) if (v) autoFilled.current[k] = v;
     setForm((f) => {
       const next = { ...f };
       for (const [k, v] of Object.entries(fill)) if (!touched.current.has(k) && !f[k] && v) next[k] = v;
@@ -808,6 +861,9 @@ function MedicationRequestForm({ go, onTab }) {
   const toggleMed = (slot, name) => {
     setChosen((c) => { const list = c[slot] ?? []; return { ...c, [slot]: list.includes(name) ? list.filter((x) => x !== name) : [...list, name] }; });
   };
+
+  const written = Object.entries(form).some(([k, v]) => v.trim() !== (k === 'allergy' ? childAllergy : autoFilled.current[k] ?? '').trim());
+  useUnsaved('작성 중인 투약의뢰서', written || Object.keys(chosen).length > 0 || Object.keys(times).length > 0);
 
   const detailMed = (dose) => {
     const detail = details[String(dose.course.visitId).replace(/^rx/, '')];
@@ -1346,9 +1402,11 @@ export function MedicationRequestResultScreen({ onTab }) {
   const [params] = useSearchParams();
   const { state } = useLocation();
   const id = params.get('id');
+  const list = state?.list ?? DAYCARE_PATH;
   return (
-    <RequestShell title="투약 결과" onTab={onTab} onBack={() => navigate(state?.list ?? DAYCARE_PATH)}>
-      <MedicationRequestResult key={id} id={id} />
+    <RequestShell title="투약 결과" onTab={onTab} onBack={() => navigate(list)}>
+      {/* 지운 의뢰서 화면으로 뒤로 가기 하지 않게 주소를 바꿔 넣어요. */}
+      <MedicationRequestResult key={id} id={id} onDeleted={() => navigate(list, { replace: true })} />
     </RequestShell>
   );
 }
@@ -1364,15 +1422,45 @@ function StatusCard({ req, status, tone, children }) {
 }
 
 /** 투약 결과 화면과 기록의 오른쪽 칸에서 같이 써요. 의뢰서마다 문서 탭과 공유 링크를 새로 열어요. */
-export function MedicationRequestResult({ id, embedded = false, onShareChange }) {
+export function MedicationRequestResult({ id, embedded = false, onShareChange, onDeleted }) {
   const [req, setReq] = useState(null);
   const [error, setError] = useState('');
+  const shown = useRef(false);
+  const [again, setAgain] = useState(0);
+  const { ready, versionOf } = useRequestsSync();
+  const latestVersionOf = useRef(versionOf);
+  latestVersionOf.current = versionOf;
+  const seenVersion = useRef(null); // 보이는 내용을 받기 시작한 때의 version
   useEffect(() => {
     let alive = true;
+    let timer;
     if (!id) { setError('투약의뢰서를 찾을 수 없어요.'); return undefined; }
-    fetchMedicationRequest(id).then((r) => alive && setReq(fromServer(r))).catch((e) => alive && setError(e.message));
-    return () => { alive = false; };
-  }, [id]);
+    if (!ready) return undefined;
+    const versionAtStart = latestVersionOf.current; // 어느 아이의 의뢰서인지는 받아야 알아요.
+    fetchMedicationRequest(id)
+      .then((r) => {
+        if (!alive) return;
+        const next = fromServer(r);
+        shown.current = true;
+        seenVersion.current = versionAtStart(next.childId);
+        setReq(next);
+        setError('');
+      })
+      .catch((e) => {
+        if (!alive) return;
+        // 다시 받다가 실패하면 보던 내용을 그대로 두고 잠시 뒤 다시 받아요. 지워진 의뢰서(404)는 알려요.
+        if (shown.current && e.status !== 404) timer = setTimeout(() => setAgain((n) => n + 1), RETRY_MS);
+        else { setReq(null); setError(e.message); }
+      });
+    return () => { alive = false; clearTimeout(timer); };
+  }, [id, ready, again]);
+  // 화면을 열어 둔 동안 선생님이 결과를 보내면 version이 바뀌어 다시 받아요.
+  const version = versionOf(req?.childId);
+  useEffect(() => {
+    if (!version || seenVersion.current === null || seenVersion.current === version) return;
+    seenVersion.current = version;
+    setAgain((n) => n + 1);
+  }, [version, req]);
   const sum = resultSummary(req);
   const changeShare = (active) => {
     setReq((r) => ({ ...r, shareActive: active }));
@@ -1411,6 +1499,7 @@ export function MedicationRequestResult({ id, embedded = false, onShareChange })
             </>
           )}
           <DocTabs req={req} defaultTab="online" columns={embedded} />
+          {!sum && <DeleteRequestButton req={req} onDeleted={() => onDeleted?.(id)} />}
         </>
       )}
     </div>
@@ -1471,6 +1560,28 @@ function RequestRow({ r, selected, onSelect }) {
   );
 }
 
+const RETRY_MS = 5_000; // 바뀐 의뢰서를 받지 못했을 때 다시 받기까지
+
+const VERSION_WAIT_MS = 2_000; // 버전을 받지 못해도 의뢰서를 보여 주기까지 기다리는 시간
+
+/**
+ * versionOf(아이): 그 아이의 투약의뢰서가 바뀌면 달라지는 값. 5초마다 확인해요(records.jsx).
+ * ready: 의뢰서를 받기 시작해도 되는지. 버전을 먼저 알아야, 받는 사이에 온 결과를 놓치지 않고 같은 것을 두 번 받지도 않아요.
+ */
+function useRequestsSync() {
+  const { syncVersionOf, syncVersionsKnown } = useRecords();
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (syncVersionsKnown) return undefined;
+    const timer = setTimeout(() => setWaited(true), VERSION_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [syncVersionsKnown]);
+  return {
+    ready: syncVersionsKnown || waited,
+    versionOf: (childId) => (childId ? syncVersionOf(String(childId)).requests : ''),
+  };
+}
+
 const LIST_BATCH = 50; // 서버가 한 번에 주는 가장 많은 개수
 
 /**
@@ -1480,6 +1591,11 @@ const LIST_BATCH = 50; // 서버가 한 번에 주는 가장 많은 개수
 export function useRequestList(childId) {
   const [state, setState] = useState({ items: [], status: 'loading', error: '' });
   const alive = useRef(0);
+  const { ready, versionOf } = useRequestsSync();
+  const version = versionOf(childId);
+  const latestVersion = useRef(version);
+  latestVersion.current = version;
+  const seenVersion = useRef({ childId, version }); // 보이는 목록을 받기 시작한 때의 version
   const load = useCallback(async (from) => {
     const ticket = alive.current;
     setState((s) => ({ ...s, status: 'loading', error: '' }));
@@ -1499,9 +1615,41 @@ export function useRequestList(childId) {
   useEffect(() => {
     alive.current += 1;
     setState({ items: [], status: 'loading', error: '' });
-    if (childId) load(0);
+    if (childId && ready) {
+      seenVersion.current = { childId, version: latestVersion.current };
+      load(0);
+    }
     return () => { alive.current += 1; };
-  }, [childId, load]);
+  }, [childId, load, ready]);
+  // 선생님이 결과를 보내거나 다른 기기에서 의뢰서가 바뀌면, 보던 목록을 둔 채 새로 받아 한 번에 바꿔요.
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    const before = seenVersion.current;
+    if (!childId || !version || state.status === 'loading') return undefined;
+    seenVersion.current = { childId, version };
+    if (before.childId === childId && before.version === version) return undefined;
+    const ticket = alive.current;
+    let stopped = false;
+    let timer;
+    (async () => {
+      try {
+        const items = [];
+        for (let more = true; more;) {
+          const list = await fetchMedicationRequests(childId, { offset: items.length, limit: LIST_BATCH });
+          if (stopped || ticket !== alive.current) return;
+          items.push(...list);
+          more = list.length === LIST_BATCH;
+        }
+        setState({ items: items.filter((r, i) => items.findIndex((x) => x.request_id === r.request_id) === i), status: 'ready', error: '' });
+      } catch {
+        // 보던 목록을 그대로 두고 잠시 뒤 다시 받아요.
+        if (stopped) return;
+        seenVersion.current = before;
+        timer = setTimeout(() => setAgain((n) => n + 1), RETRY_MS);
+      }
+    })();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [childId, version, again, state.status]);
   // 링크를 바꿔도 받아 둔 목록은 그대로 두고, 해당 의뢰서의 상태만 바꿔요.
   const updateShare = (id, active) => {
     setState((s) => ({
@@ -1509,7 +1657,8 @@ export function useRequestList(childId) {
       items: s.items.map((r) => r.request_id === id ? { ...r, share_active: active } : r),
     }));
   };
-  return { ...state, updateShare, retry: () => load(state.items.length) };
+  const remove = (id) => setState((s) => ({ ...s, items: s.items.filter((r) => r.request_id !== id) }));
+  return { ...state, updateShare, remove, retry: () => load(state.items.length) };
 }
 
 /** 결과를 받은 의뢰서의 공유 링크 — 새 링크는 만들 수 없고(서버도 409), 공유만 멈출 수 있어요. */

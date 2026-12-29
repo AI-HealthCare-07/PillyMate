@@ -1,4 +1,4 @@
-import { addDays, appears, cancelOnHome, doneTab, expect, giveOnHome, leaveAndReturnHome, main, onSave, openFromBell, openHome, savedCount, savedGiven, seed, test } from './helpers.mjs';
+import { addDays, appears, cancelOnHome, doneTab, expect, giveOnHome, leaveAndReturnHome, main, onSave, openFromBell, openHome, sameIngredient, savedCount, savedGiven, seed, slots, slotTab, test } from './helpers.mjs';
 import { waiting } from './waiting.mjs';
 
 const NOT_SAVED = '복약 체크를 저장하지 못했어요';
@@ -29,6 +29,30 @@ test('알림을 눌러 홈에서 체크한 값이 달력에 같고, 달력에서
   expect(await savedGiven(rx, '아침')).toBe(true);
 });
 
+test('점심을 체크해도 저녁 약은 먹일 시각 전이라 지금이라고 하지 않는다', async ({ page }) => {
+  const s = await seed();
+  await openHome(page, s, s.owner, '12:40');
+  await expect(slotTab(page, '점심')).toHaveAccessibleName('점심, 지금');
+  await giveOnHome(page, '점심');
+  await expect(doneTab(page, '점심')).toBeVisible();
+
+  // 저장이 끝나면 저녁 카드로 넘어가요.
+  await expect(slotTab(page, '저녁')).toHaveAttribute('aria-selected', 'true');
+  await expect(slotTab(page, '저녁')).toHaveAccessibleName('저녁, 18:30');
+  const card = slots(page).getByRole('tabpanel').filter({ has: page.getByRole('heading', { name: '저녁 약', exact: true }) });
+  await expect(card).toContainText('예정, 18:30');
+  await expect(card.getByRole('button', { name: '먹였어요', exact: true })).toBeVisible();
+});
+
+test('저녁 약은 먹일 시각이 되면 지금으로 바뀐다', async ({ page }) => {
+  const s = await seed();
+  await openHome(page, s, s.owner, '18:29');
+  await expect(slotTab(page, '저녁')).toHaveAccessibleName('저녁, 18:30');
+  await page.clock.fastForward('01:00');
+  await expect(slotTab(page, '저녁')).toHaveAccessibleName('저녁, 지금');
+  await expect(slots(page).getByRole('heading', { name: '저녁 약 먹일 시간이에요' })).toBeVisible();
+});
+
 test('저장 전에 끊기면 체크가 되돌아가고 다시 누르라고 안내한다', async ({ page }) => {
   const s = await seed();
   await openHome(page, s);
@@ -38,17 +62,6 @@ test('저장 전에 끊기면 체크가 되돌아가고 다시 누르라고 안�
   await expect(doneTab(page, '아침')).toHaveCount(0);
   expect(await savedCount(s.prescriptions[0], '아침')).toBe(0);
 });
-
-/** 서버가 같은 해열 성분 기록이 있다고 되묻는 응답(저장하지 않음) */
-const sameIngredient = {
-  status: 409,
-  json: {
-    detail: {
-      code: 'SAME_INGREDIENT', message: '', confirm_overlap: 'h1',
-      overlaps: [{ source: 'home', name: '집에 있던 해열제', ingredients: ['아세트아미노펜'], taken_at: new Date().toISOString(), checked_by_label: '보호자', slot: null, dose_date: null }],
-    },
-  },
-};
 
 test('같은 성분을 먹인 기록이 있으면 되묻고, 그래도 체크하기를 누르면 저장한다', async ({ page }) => {
   const s = await seed();

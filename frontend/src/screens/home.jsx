@@ -8,6 +8,7 @@ import { StackCarousel } from '../components/ui/StackCarousel.jsx';
 import { FirstPrescriptionGuide } from '../components/home/FirstPrescriptionGuide.jsx';
 import { SLOT_TIME, fromKey, groupBySlot, useRecords, useToday } from '../state/records.jsx';
 import { useSelectedChild } from '../state/selectedChild.jsx';
+import { useMinuteNow } from '../state/useMinuteNow.js';
 import { DayDoseNotices, byCourse, getDayDoseNotices } from './doseSlots.jsx';
 import { isTopical } from '../api/prescriptionConfirm.js';
 import { EfficacyBadge } from '../components/rx/EfficacyBadge.jsx';
@@ -50,7 +51,7 @@ export function HomeScreen({ go, onTab }) {
   const openHealthLog = () => navigate('/history?tab=health');
   // 자정이 지나면 오늘 날짜가 바뀌어 오늘 먹을 약도 새로 그려요.
   const today = useToday();
-  const now = useNow();
+  const now = useMinuteNow();
   const care = childId ? activeCourse(childId, today) : null;
   const visits = childId ? visitsOf(childId) : [];
   const pending = visits.filter((v) => v.status);
@@ -172,6 +173,7 @@ export function HomeScreen({ go, onTab }) {
               key={`${childId}|${today}`}
               slots={slots}
               nextSlot={nextSlot}
+              nowSlot={dosePlan?.nowSlot ?? null}
               missed={dosePlan?.missed ?? []}
               alarmTimeOf={alarmTimeOf}
               toggleSlot={toggleSlot}
@@ -311,16 +313,6 @@ function ShortcutCard({ title, sub, onClick }) {
   );
 }
 
-/** 1분마다 지금 시각을 새로 받아요(남은 시간 표시용). */
-function useNow() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
-}
-
 /** 복약 예정 시각을 판단하는 기준 */
 const DUE_WINDOW_MIN = 60;
 /** 처방별 알림 시각 중 가장 이른 시각 */
@@ -344,7 +336,9 @@ function doseTarget(slots, timeOf, now) {
   const upcoming = pending.find((p) => p.at > nowMin);
   const target = due ?? upcoming ?? pending.at(-1);
   const missed = pending.filter((p) => p.at <= nowMin && p !== target).map((p) => p.group.slot);
-  return { nowMin, due, upcoming, target, missed };
+  // 다음 약은 카드만 먼저 열어 두고, 먹일 시각이 되기 전에는 '지금'이라고 하지 않아요.
+  const nowSlot = target.at <= nowMin ? target.group.slot : null;
+  return { nowMin, due, upcoming, target, missed, nowSlot };
 }
 
 /** 알레르기 — 의료 안전 정보라 팔레트와 별도의 위험 색 + 아이콘으로 구분해요. 길면 줄을 바꿔 모두 보여요. */
@@ -476,11 +470,11 @@ function CardCourses({ courses, showName, toggleSlot, saving, allergyCheck }) {
 }
 
 /** 카드 한 장의 내용 */
-function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving, allergyCheck }) {
+function SlotCard({ g, nowSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven, saving, allergyCheck }) {
   const courses = byCourse(g.doses);
   const multi = courses.length > 1;
   const dayMulti = new Set(slots.flatMap((x) => x.doses.map((d) => d.course.id))).size > 1;
-  const now = g.slot === nextSlot && !g.done;
+  const now = g.slot === nowSlot && !g.done;
   const late = missed.includes(g.slot) && !g.done;
   const hm = earliestSlotTime(g, alarmTimeOf);
   const i = slots.indexOf(g);
@@ -504,7 +498,7 @@ function SlotCard({ g, nextSlot, missed, alarmTimeOf, slots, toggleSlot, onGiven
           <button type="button" disabled={saving} onClick={() => onGiven(g)}
             className={`flex min-h-[54px] items-center justify-center rounded-[14px] px-4 text-16 font-bold ${
               now || late ? 'bg-brand text-on-brand hover:bg-brand-hover' : 'text-brand ring-1 ring-inset ring-line hover:bg-paper'}`}>
-            {!now && !late ? `미리 ${all}${verb.done}` : `${all}${verb.done}`}
+            {`${all}${verb.done}`}
           </button>
         )}
         <CancelSlotButton g={g} toggleSlot={toggleSlot} saving={saving} />
@@ -529,10 +523,10 @@ function SlotDot({ done, now, late }) {
   );
 }
 
-function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot, allergyCheck, tabsRef, above }) {
+function DoseCarousel({ slots, nextSlot, nowSlot, missed, alarmTimeOf, toggleSlot, allergyCheck, tabsRef, above }) {
   if (!slots.length) return null;
   const items = slots.map((x) => {
-    const now = x.slot === nextSlot && !x.done;
+    const now = x.slot === nowSlot && !x.done;
     const late = missed.includes(x.slot) && !x.done;
     const sub = now ? '지금' : late ? '체크 전' : hhmm(earliestSlotTime(x, alarmTimeOf));
     return {
@@ -549,7 +543,7 @@ function DoseCarousel({ slots, nextSlot, missed, alarmTimeOf, toggleSlot, allerg
         </>
       ),
       renderCard: ({ save, busy }) => (
-        <SlotCard g={x} nextSlot={nextSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy} allergyCheck={allergyCheck}
+        <SlotCard g={x} nowSlot={nowSlot} missed={missed} alarmTimeOf={alarmTimeOf} slots={slots} toggleSlot={save} saving={busy} allergyCheck={allergyCheck}
           onGiven={(g) => save({ doses: g.doses.filter((d) => !d.given), done: false }, true)} />
       ),
     };
