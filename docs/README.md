@@ -103,6 +103,7 @@
 - [2026-12-04_MVP_요구사항_정의서_JR1121-oss](<specifications/2026-12-04_MVP_요구사항_정의서_JR1121-oss.md>)
 - [2026-12-04_PRD_v2.0_soooni1229-art](<specifications/2026-12-04_PRD_v2.0_soooni1229-art.md>)
 - [2026-12-18_프론트_백엔드_연결_점검_thgPwls98](<specifications/2026-12-18_프론트_백엔드_연결_점검_thgPwls98.md>)
+- [2026-12-27_ERD_v1.3_kangkiwi](<specifications/2026-12-27_ERD_v1.3_kangkiwi.md>)
 
 ### guides
 - [2026-11-20_개발_가이드_thgPwls98](<guides/2026-11-20_개발_가이드_thgPwls98.md>)
@@ -181,7 +182,8 @@
 ## specifications/ — 명세
 
 - [PillyMate_API_명세서_v1.0.md](specifications/2026-11-23_API_명세서_v1.0_kangkiwi.md) — 1차 MVP API 명세서 v1.0 (제출본)
-- [PillyMate_ERD_v1.2.md](specifications/2026-11-24_ERD_v1.2_thgPwls98.md) — **최신** ERD 설계서 v1.2 (12/4 main 코드, 마이그레이션 5~8번 반영)
+- [PillyMate_ERD_v1.3.md](specifications/2026-12-27_ERD_v1.3_kangkiwi.md) — **최신** ERD 설계서 v1.3 (12/29 main 코드, 마이그레이션 0~28번 반영)
+- [PillyMate_ERD_v1.2.md](specifications/2026-11-24_ERD_v1.2_thgPwls98.md) — ERD 설계서 v1.2 (보관용)
 - [PillyMate_ERD_v1.1.md](specifications/2026-11-24_ERD_v1.1_thgPwls98.md) — 1차 MVP ERD 설계서 v1.1 (보관용)
 - [API_명세서_반영_예정사항_2026-12-02.md](specifications/2026-12-02_API_명세서_반영_예정사항_egod8514-hash.md) — 개발 완료 후 API 명세서에 일괄 반영할 내용
 - [최종 요구사항 정의서 v2.0](<specifications/2026-12-24_최종_요구사항_정의서_team.md>) — 최종 요구사항 정의서
