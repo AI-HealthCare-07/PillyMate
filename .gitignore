@@ -33,3 +33,17 @@ docs/private/
 app/data/dur_combination.json.gz
 app/data/dur_combination.manifest.json
 evals/chat/results/
+
+# 계획 문서 (작업용 메모, Git에 올리지 않는다)
+docs/superpowers/plans/
+docs/superpowers/specs/
+
+# 로컬 작업 결과물 (와이어프레임 작업 파일, 데모 이미지 등)
+/output/
+
+# 제출 링크 PDF (파일 이름에 실명이 있어 올리지 않는다)
+/제출링크_*.pdf
+
+# 와이어프레임 PDF는 10쪽 제출용만 올린다
+/docs/wireframe/*
+!/docs/wireframe/PillyMate_화면구조_및_UI흐름도_제출용_10쪽_2026-12-29.pdf
