@@ -45,7 +45,7 @@ def email_of(index: int) -> str:
 
 def sample_guide() -> dict:
     """LLM을 부르지 않고 예시 답으로 만든 가이드 (화면 형식)."""
-    example = json.loads(Path("app/resources/guide/few_shot/ex1.json").read_text())
+    example = json.loads(Path("app/resources/guide/few_shot/ex1.json").read_text(encoding="utf-8"))
     case = example["case"]
     return to_view(
         generate_guide(

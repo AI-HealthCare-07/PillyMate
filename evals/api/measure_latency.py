@@ -242,7 +242,7 @@ async def main() -> None:
     }
     text = json.dumps(result, ensure_ascii=False, indent=1)
     if args.out:
-        args.out.write_text(text + "\n")
+        args.out.write_text(text + "\n", encoding="utf-8")
     print(text if args.mode == "guide" else "완료")
 
 

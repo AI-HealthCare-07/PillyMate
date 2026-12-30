@@ -12,7 +12,11 @@
 
 ## 실행
 
-`uv`와 Docker가 필요하다. 아래 명령으로 측정 전용 MySQL(포트 `3399`, DB `pilly_perf`)과 Redis(포트 `6399`)를 띄우고, 환경 변수를 덮어써 평소 `.env`의 DB나 외부 API 키가 쓰이지 않게 한다(식약처 조회는 키가 없어 실패하고, 앱은 그 결과 없이 계속 동작한다). 그 뒤 테이블 생성과 가상 자료 입력을 진행한다. MySQL 컨테이너가 준비된 뒤 `aerich upgrade`부터 실행한다.
+`uv`와 Docker가 필요하다. 아래 명령으로 측정 전용 MySQL(포트 `3399`, DB `pilly_perf`)과 Redis(포트 `6399`)를 띄우고, 환경 변수를 덮어써 평소 `.env`의 DB, 사진 저장소, 외부 API 키가 쓰이지 않게 한다(식약처 조회는 키가 없어 실패하고, 앱은 그 결과 없이 계속 동작한다). 그 뒤 테이블 생성과 가상 자료 입력을 진행한다. MySQL 컨테이너가 준비된 뒤 `aerich upgrade`부터 실행한다.
+
+**사진 저장소 설정(`STORAGE_BACKEND`로 시작하는 줄)을 빼고 서버를 켜면 안 된다.** 앱은 켜지고 1분 뒤부터 DB의 어느 처방도 가리키지 않고 저장한 지 24시간이 지난 사진을 지운다. 측정 DB에는 평소 쓰던 처방이 없어서, 평소 저장소(`.local_storage`나 `.env`에 적힌 S3)에 연결되면 24시간이 지난 사진이 모두 지워질 수 있다. 그래서 빈 임시 폴더를 쓰고 자동 정리도 끈다.
+
+`LLM_MODEL`은 모의 서버가 Haiku 호출 형식만 지원해서 Haiku로 정한다.
 
 ```bash
 uv sync --group app --group dev
@@ -21,9 +25,10 @@ docker run -d --name pilly-perf-redis -p 127.0.0.1:6399:6379 redis:alpine
 
 export ENV=local DB_HOST=127.0.0.1 DB_PORT=3399 DB_USER=root DB_PASSWORD=perfpw DB_NAME=pilly_perf
 export REDIS_URL=redis://127.0.0.1:6399/0 SECRET_KEY=perf-only-secret-key-for-local-measurement-000
-export LLM_MODEL=claude-haiku-5-5  # 모의 서버는 Haiku 호출 형식만 지원한다
+export LLM_MODEL=claude-haiku-5-5
 export ANTHROPIC_API_KEY=fake ANTHROPIC_BASE_URL=http://127.0.0.1:8098 SMTP_HOST=
 export MFDS_API_KEY= DATA_GO_KR_KEY= DUR_API_KEY=
+export STORAGE_BACKEND=local LOCAL_STORAGE_DIR="$(mktemp -d)" PRESCRIPTION_IMAGE_CLEANUP_INTERVAL_SECONDS=0
 
 uv run --no-sync aerich upgrade
 uv run --no-sync python -m evals.api.seed_perf_data

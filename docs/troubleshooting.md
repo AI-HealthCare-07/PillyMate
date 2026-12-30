@@ -1,6 +1,6 @@
 # PillyMate 트러블슈팅 기록
 
-GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정리했다(#1–#87). 그 뒤 PR(#88–#351)도 같은 방식으로 이어서 넣었고, 지금 개별 사례는 625개다(2026-12-29 기준).
+GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정리했다(#1–#87). 그 뒤 PR(#88–#353)도 같은 방식으로 이어서 넣었고, 지금 개별 사례는 626개다(2026-12-30 기준).
 항목마다 **문제 → 원인 → 해결 → 결과**를 적고, 끝에 작성자와 PR 번호를 붙였다.
 작성자는 GitHub 계정으로 적었다.
 
@@ -681,6 +681,7 @@ GitHub에 merge된 PR 84개의 본문과 리뷰 코멘트 139개를 읽고 정�
 - [어린이집 탭을 새로 열면 투약의뢰서 목록을 두 번 받아 화면 자동 테스트가 실패함](troubleshooting/code-review/2026-12-29_%EC%96%B4%EB%A6%B0%EC%9D%B4%EC%A7%91_%ED%83%AD%EC%9D%84_%EC%83%88%EB%A1%9C_%EC%97%B4%EB%A9%B4_%ED%88%AC%EC%95%BD%EC%9D%98%EB%A2%B0%EC%84%9C_%EB%AA%A9%EB%A1%9D%EC%9D%84_%EB%91%90_%EB%B2%88_%EB%B0%9B%EC%95%84_%ED%99%94%EB%A9%B4_%EC%9E%90%EB%8F%99_%ED%85%8C%EC%8A%A4%ED%8A%B8%EA%B0%80_%EC%8B%A4%ED%8C%A8%ED%95%A8_PR345_JR1121-oss.md)
 - [하루 횟수가 0으로 저장된 약이 있으면 마이그레이션 29번이 멈춤](troubleshooting/code-review/2026-12-29_%ED%95%98%EB%A3%A8_%ED%9A%9F%EC%88%98%EA%B0%80_0%EC%9C%BC%EB%A1%9C_%EC%A0%80%EC%9E%A5%EB%90%9C_%EC%95%BD%EC%9D%B4_%EC%9E%88%EC%9C%BC%EB%A9%B4_%EB%A7%88%EC%9D%B4%EA%B7%B8%EB%A0%88%EC%9D%B4%EC%85%98_29%EB%B2%88%EC%9D%B4_%EB%A9%88%EC%B6%A4_PR347_JR1121-oss.md)
 - [처방을 다시 확정하면 그대로인 먹는 때의 알림 시각과 보낸 기록이 사라짐](troubleshooting/code-review/2026-12-29_%EC%B2%98%EB%B0%A9%EC%9D%84_%EB%8B%A4%EC%8B%9C_%ED%99%95%EC%A0%95%ED%95%98%EB%A9%B4_%EA%B7%B8%EB%8C%80%EB%A1%9C%EC%9D%B8_%EB%A8%B9%EB%8A%94_%EB%95%8C%EC%9D%98_%EC%95%8C%EB%A6%BC_%EC%8B%9C%EA%B0%81%EA%B3%BC_%EB%B3%B4%EB%82%B8_%EA%B8%B0%EB%A1%9D%EC%9D%B4_%EC%82%AC%EB%9D%BC%EC%A7%90_PR347_JR1121-oss.md)
+- [안내대로 측정 서버를 켜면 평소 쓰던 처방 사진이 지워질 수 있음](troubleshooting/code-review/2026-12-30_%EC%95%88%EB%82%B4%EB%8C%80%EB%A1%9C_%EC%B8%A1%EC%A0%95_%EC%84%9C%EB%B2%84%EB%A5%BC_%EC%BC%9C%EB%A9%B4_%ED%8F%89%EC%86%8C_%EC%93%B0%EB%8D%98_%EC%B2%98%EB%B0%A9_%EC%82%AC%EC%A7%84%EC%9D%B4_%EC%A7%80%EC%9B%8C%EC%A7%88_%EC%88%98_%EC%9E%88%EC%9D%8C_PR353_thgPwls98.md)
 
 ## 남아 있는 문제 (PR에 적힌 후속 과제)
 

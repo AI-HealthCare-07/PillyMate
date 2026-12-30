@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 
 DELAY_SECONDS = float(os.getenv("FAKE_LLM_DELAY", "5.5"))  # 2026-12-26 실제 Haiku 5.5 가이드 평균 5.5초
-CARD = json.loads(Path("app/resources/guide/few_shot/ex1.json").read_text())["answer"]
+CARD = json.loads(Path("app/resources/guide/few_shot/ex1.json").read_text(encoding="utf-8"))["answer"]
 
 app = FastAPI()
 
