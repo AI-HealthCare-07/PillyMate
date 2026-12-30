@@ -87,6 +87,7 @@
 ### integration
 - [2026-12-22_가이드_단계표시_챗봇_스트리밍_kangkiwi](<integration/discussions/2026-12-22_가이드_단계표시_챗봇_스트리밍_kangkiwi.md>)
 - [2026-12-16_소아6차_분할_중복검증_JR1121-oss](<integration/experiments/2026-12-16_소아6차_분할_중복검증_JR1121-oss.md>)
+- [2026-12-30_API_응답시간_측정_thgPwls98](<integration/experiments/2026-12-30_API_응답시간_측정_thgPwls98.md>)
 
 ### frontend
 - [2026-12-16_S04_복약단위_선택_JR1121-oss](<frontend/discussions/2026-12-16_S04_복약단위_선택_JR1121-oss.md>)
@@ -112,6 +113,7 @@
 - [2026-12-04_PRD_v2.0_soooni1229-art](<specifications/2026-12-04_PRD_v2.0_soooni1229-art.md>)
 - [2026-12-18_프론트_백엔드_연결_점검_thgPwls98](<specifications/2026-12-18_프론트_백엔드_연결_점검_thgPwls98.md>)
 - [2026-12-27_ERD_v1.3_kangkiwi](<specifications/2026-12-27_ERD_v1.3_kangkiwi.md>)
+- [2026-12-30_평가_항목별_근거_thgPwls98](<specifications/2026-12-30_평가_항목별_근거_thgPwls98.md>)
 
 ### guides
 - [2026-11-20_개발_가이드_thgPwls98](<guides/2026-11-20_개발_가이드_thgPwls98.md>)

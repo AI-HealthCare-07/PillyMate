@@ -134,8 +134,9 @@ OCR, 가이드, 챗봇 수치는 모두 지어낸 가상 처방으로 한 내부
 | --- | --- | --- |
 | [OCR](docs/ocr/experiments/OCR_실호출_인식도_2026-12-16/README.md) | 약 한 줄이 모두 맞은 비율 96.2% (100/104) | 개발에 계속 쓴 처방전·약봉투 30장 |
 | [처음 보는 약봉투](docs/ocr/experiments/2026-12-17_OCR_약봉투_양식개선_PR195_thgPwls98.md) | 맞은 칸 52/99 → 99/99 | 다른 양식을 읽게 고치기 전과 후, 개발 중 열어 보지 않은 약봉투 5장 |
-| [복약 가이드](docs/medication-guide/experiments/2026-12-17_FewShot_6차_111건_재평가_JR1121-oss.md) | 규칙 위반이 없는 가이드 86% → 95% | 좋은 답 예시를 넣기 전과 후, 111건 × 5번, 코드 검사 21가지 기준 |
+| [복약 가이드](docs/medication-guide/experiments/2026-12-17_FewShot_6차_111건_재평가_JR1121-oss.md) | 규칙 위반이 없는 가이드 86% → 95% | 좋은 답 예시를 넣기 전과 후, 111건 × 5번, AI가 쓴 내용을 보는 코드 검사 17가지 기준 |
 | [챗봇](docs/chatbot/experiments/2026-12-26_실제_LLM_재평가_가이드_챗봇_kangkiwi.md) | 규칙 위반이 없는 답 98%. 응급 안내 누락이나 처방에 없는 용량 같은 안전 규칙 위반은 0건 | 질문 115개 × 3번, 코드 검사 13가지 기준 |
+| [API 응답시간](docs/integration/experiments/2026-12-30_API_응답시간_측정_thgPwls98.md) | P95 0.57초, 오류 0건 (목표 3초) | AI를 부르지 않는 API 20개, 30명 동시 사용, 요청 1,200번, 식약처 조회를 뺀 로컬 시험 |
 | [서버 자동 테스트](https://github.com/AI-HealthCare-07/PillyMate/pull/291) | 7,962개 통과, 실패 0개 | 작업 브랜치 5개를 합친 코드에서 전체 실행 |
 
 규칙은 처방에 없는 용량을 쓰지 않는지, 나이 금기와 응급 안내가 빠지지 않는지 등을 코드로 검사한 것입니다.
@@ -177,6 +178,7 @@ OCR, 가이드, 챗봇 수치는 모두 지어낸 가상 처방으로 한 내부
 | [요구사항 정의서](docs/specifications/2026-12-24_최종_요구사항_정의서_team.md) | 기능·데이터·비기능 요구사항 |
 | [API 명세서](docs/specifications/2026-12-04_API_명세서_v2.0_thgPwls98.md) | 요청, 응답, 오류 |
 | [ERD](docs/specifications/2026-12-27_ERD_v1.3_kangkiwi.md) | DB 구조 |
+| [평가 항목별 근거](docs/specifications/2026-12-30_평가_항목별_근거_thgPwls98.md) | 평가 항목 20개마다 한 일, 확인할 자료, 부족한 점 |
 | [트러블슈팅](docs/troubleshooting.md) | 문제, 원인, 해결, 결과 |
 | [배포 설정](docs/guides/2026-12-24_자동_배포_설정_JR1121-oss.md) · [백업과 복구](docs/guides/2026-12-24_DB_백업과_장애_복구_JR1121-oss.md) | 운영 방법 |
 
