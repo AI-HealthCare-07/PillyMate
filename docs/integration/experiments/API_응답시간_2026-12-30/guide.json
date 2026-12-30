@@ -1,0 +1,31 @@
+{
+ "measured_at": "2026-12-30T12:04+09:00",
+ "machine": "Darwin arm64",
+ "mode": "guide",
+ "result": {
+  "guides": 10,
+  "one_by_one_seconds": 57.6,
+  "together_seconds": 8.1,
+  "statuses": [
+   "201"
+  ],
+  "other_api_before": {
+   "count": 380,
+   "p50_ms": 37.3,
+   "p95_ms": 105.2,
+   "p99_ms": 159.8,
+   "max_ms": 206.4,
+   "over_3s": 0,
+   "errors": 0
+  },
+  "other_api_during": {
+   "count": 2560,
+   "p50_ms": 15.3,
+   "p95_ms": 62.8,
+   "p99_ms": 104.7,
+   "max_ms": 643.8,
+   "over_3s": 0,
+   "errors": 0
+  }
+ }
+}

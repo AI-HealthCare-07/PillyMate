@@ -1,0 +1,589 @@
+{
+ "measured_at": "2026-12-30T12:03+09:00",
+ "machine": "Darwin arm64",
+ "mode": "api",
+ "result": {
+  "1": {
+   "all": {
+    "count": 1200,
+    "p50_ms": 6.4,
+    "p95_ms": 106.6,
+    "p99_ms": 264.3,
+    "max_ms": 270.9,
+    "over_3s": 0,
+    "errors": 0
+   },
+   "by_api": {
+    "GET /prescriptions/{id}/chat": {
+     "count": 60,
+     "p50_ms": 5.1,
+     "p95_ms": 6.3,
+     "p99_ms": 6.8,
+     "max_ms": 6.8,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /drugs/search": {
+     "count": 60,
+     "p50_ms": 6.4,
+     "p95_ms": 8.7,
+     "p99_ms": 11.1,
+     "max_ms": 11.1,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children": {
+     "count": 60,
+     "p50_ms": 5.1,
+     "p95_ms": 6.9,
+     "p99_ms": 16.9,
+     "max_ms": 16.9,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /me": {
+     "count": 60,
+     "p50_ms": 1.9,
+     "p95_ms": 2.9,
+     "p99_ms": 4.5,
+     "max_ms": 4.5,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/doses": {
+     "count": 60,
+     "p50_ms": 13.1,
+     "p95_ms": 18.8,
+     "p99_ms": 23.9,
+     "max_ms": 23.9,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/prescriptions": {
+     "count": 60,
+     "p50_ms": 4.6,
+     "p95_ms": 6.3,
+     "p99_ms": 8.1,
+     "max_ms": 8.1,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/medication-interactions": {
+     "count": 60,
+     "p50_ms": 13.9,
+     "p95_ms": 20.6,
+     "p99_ms": 106.6,
+     "max_ms": 106.6,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "POST /children/{id}/health-records": {
+     "count": 60,
+     "p50_ms": 7.1,
+     "p95_ms": 9.8,
+     "p99_ms": 16.5,
+     "max_ms": 16.5,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "PUT /prescriptions/{id}/doses": {
+     "count": 60,
+     "p50_ms": 11.6,
+     "p95_ms": 17.6,
+     "p99_ms": 26.3,
+     "max_ms": 26.3,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "POST /auth/login": {
+     "count": 60,
+     "p50_ms": 261.7,
+     "p95_ms": 266.7,
+     "p99_ms": 270.9,
+     "max_ms": 270.9,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/alarms": {
+     "count": 60,
+     "p50_ms": 21.2,
+     "p95_ms": 30.6,
+     "p99_ms": 50.5,
+     "max_ms": 50.5,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "PATCH /prescriptions/{id}/alarms": {
+     "count": 60,
+     "p50_ms": 10.6,
+     "p95_ms": 16.8,
+     "p99_ms": 21.4,
+     "max_ms": 21.4,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/allergy-warnings": {
+     "count": 60,
+     "p50_ms": 3.2,
+     "p95_ms": 4.5,
+     "p99_ms": 8.2,
+     "max_ms": 8.2,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /prescriptions/{id}/guide": {
+     "count": 60,
+     "p50_ms": 6.2,
+     "p95_ms": 11.0,
+     "p99_ms": 17.8,
+     "max_ms": 17.8,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/health-records": {
+     "count": 60,
+     "p50_ms": 4.8,
+     "p95_ms": 7.4,
+     "p99_ms": 13.4,
+     "max_ms": 13.4,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/versions": {
+     "count": 60,
+     "p50_ms": 17.4,
+     "p95_ms": 24.1,
+     "p99_ms": 40.3,
+     "max_ms": 40.3,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /prescriptions/{id}": {
+     "count": 60,
+     "p50_ms": 27.7,
+     "p95_ms": 32.4,
+     "p99_ms": 41.7,
+     "max_ms": 41.7,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/consents": {
+     "count": 60,
+     "p50_ms": 3.8,
+     "p95_ms": 6.4,
+     "p99_ms": 7.9,
+     "max_ms": 7.9,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /caregivers": {
+     "count": 60,
+     "p50_ms": 3.0,
+     "p95_ms": 4.9,
+     "p99_ms": 10.1,
+     "max_ms": 10.1,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/home-medications": {
+     "count": 60,
+     "p50_ms": 4.0,
+     "p95_ms": 7.8,
+     "p99_ms": 13.3,
+     "max_ms": 13.3,
+     "over_3s": 0,
+     "errors": {}
+    }
+   },
+   "requests_per_second": 45.6
+  },
+  "10": {
+   "all": {
+    "count": 1200,
+    "p50_ms": 11.9,
+    "p95_ms": 310.7,
+    "p99_ms": 569.2,
+    "max_ms": 830.4,
+    "over_3s": 0,
+    "errors": 0
+   },
+   "by_api": {
+    "GET /me": {
+     "count": 60,
+     "p50_ms": 2.0,
+     "p95_ms": 256.7,
+     "p99_ms": 262.2,
+     "max_ms": 262.2,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /caregivers": {
+     "count": 60,
+     "p50_ms": 3.3,
+     "p95_ms": 29.2,
+     "p99_ms": 520.4,
+     "max_ms": 520.4,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/allergy-warnings": {
+     "count": 60,
+     "p50_ms": 3.2,
+     "p95_ms": 14.3,
+     "p99_ms": 263.4,
+     "max_ms": 263.4,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/health-records": {
+     "count": 60,
+     "p50_ms": 6.2,
+     "p95_ms": 264.3,
+     "p99_ms": 281.5,
+     "max_ms": 281.5,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children": {
+     "count": 60,
+     "p50_ms": 4.8,
+     "p95_ms": 292.4,
+     "p99_ms": 562.6,
+     "max_ms": 562.6,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /prescriptions/{id}/chat": {
+     "count": 60,
+     "p50_ms": 5.3,
+     "p95_ms": 292.0,
+     "p99_ms": 528.7,
+     "max_ms": 528.7,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/home-medications": {
+     "count": 60,
+     "p50_ms": 6.8,
+     "p95_ms": 267.8,
+     "p99_ms": 521.2,
+     "max_ms": 521.2,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "PATCH /prescriptions/{id}/alarms": {
+     "count": 60,
+     "p50_ms": 10.8,
+     "p95_ms": 299.1,
+     "p99_ms": 555.0,
+     "max_ms": 555.0,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "PUT /prescriptions/{id}/doses": {
+     "count": 60,
+     "p50_ms": 12.6,
+     "p95_ms": 310.7,
+     "p99_ms": 540.9,
+     "max_ms": 540.9,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /prescriptions/{id}": {
+     "count": 60,
+     "p50_ms": 31.6,
+     "p95_ms": 312.8,
+     "p99_ms": 583.0,
+     "max_ms": 583.0,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /prescriptions/{id}/guide": {
+     "count": 60,
+     "p50_ms": 6.8,
+     "p95_ms": 270.1,
+     "p99_ms": 294.9,
+     "max_ms": 294.9,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/alarms": {
+     "count": 60,
+     "p50_ms": 22.5,
+     "p95_ms": 588.2,
+     "p99_ms": 830.4,
+     "max_ms": 830.4,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /drugs/search": {
+     "count": 60,
+     "p50_ms": 6.1,
+     "p95_ms": 35.8,
+     "p99_ms": 275.8,
+     "max_ms": 275.8,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/doses": {
+     "count": 60,
+     "p50_ms": 13.2,
+     "p95_ms": 301.3,
+     "p99_ms": 537.2,
+     "max_ms": 537.2,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/prescriptions": {
+     "count": 60,
+     "p50_ms": 4.4,
+     "p95_ms": 36.0,
+     "p99_ms": 281.8,
+     "max_ms": 281.8,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/consents": {
+     "count": 60,
+     "p50_ms": 4.1,
+     "p95_ms": 53.6,
+     "p99_ms": 322.6,
+     "max_ms": 322.6,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "POST /auth/login": {
+     "count": 60,
+     "p50_ms": 259.2,
+     "p95_ms": 302.9,
+     "p99_ms": 557.2,
+     "max_ms": 557.2,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/versions": {
+     "count": 60,
+     "p50_ms": 16.2,
+     "p95_ms": 582.1,
+     "p99_ms": 820.5,
+     "max_ms": 820.5,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/medication-interactions": {
+     "count": 60,
+     "p50_ms": 14.1,
+     "p95_ms": 544.5,
+     "p99_ms": 608.4,
+     "max_ms": 608.4,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "POST /children/{id}/health-records": {
+     "count": 60,
+     "p50_ms": 7.3,
+     "p95_ms": 288.9,
+     "p99_ms": 561.6,
+     "max_ms": 561.6,
+     "over_3s": 0,
+     "errors": {}
+    }
+   },
+   "requests_per_second": 152.8
+  },
+  "30": {
+   "all": {
+    "count": 1200,
+    "p50_ms": 44.7,
+    "p95_ms": 570.0,
+    "p99_ms": 858.2,
+    "max_ms": 1526.6,
+    "over_3s": 0,
+    "errors": 0
+   },
+   "by_api": {
+    "GET /children/{id}/allergy-warnings": {
+     "count": 60,
+     "p50_ms": 15.6,
+     "p95_ms": 296.3,
+     "p99_ms": 820.9,
+     "max_ms": 820.9,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /caregivers": {
+     "count": 60,
+     "p50_ms": 10.5,
+     "p95_ms": 512.7,
+     "p99_ms": 800.8,
+     "max_ms": 800.8,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /drugs/search": {
+     "count": 60,
+     "p50_ms": 21.7,
+     "p95_ms": 302.0,
+     "p99_ms": 559.6,
+     "max_ms": 559.6,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /prescriptions/{id}/chat": {
+     "count": 60,
+     "p50_ms": 31.0,
+     "p95_ms": 525.6,
+     "p99_ms": 812.7,
+     "max_ms": 812.7,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/home-medications": {
+     "count": 60,
+     "p50_ms": 28.4,
+     "p95_ms": 520.4,
+     "p99_ms": 851.8,
+     "max_ms": 851.8,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "POST /children/{id}/health-records": {
+     "count": 60,
+     "p50_ms": 47.1,
+     "p95_ms": 516.2,
+     "p99_ms": 813.1,
+     "max_ms": 813.1,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/doses": {
+     "count": 60,
+     "p50_ms": 55.2,
+     "p95_ms": 554.4,
+     "p99_ms": 1092.8,
+     "max_ms": 1092.8,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/consents": {
+     "count": 60,
+     "p50_ms": 16.1,
+     "p95_ms": 291.8,
+     "p99_ms": 518.1,
+     "max_ms": 518.1,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/prescriptions": {
+     "count": 60,
+     "p50_ms": 29.3,
+     "p95_ms": 316.4,
+     "p99_ms": 800.1,
+     "max_ms": 800.1,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "PATCH /prescriptions/{id}/alarms": {
+     "count": 60,
+     "p50_ms": 48.5,
+     "p95_ms": 560.4,
+     "p99_ms": 1105.0,
+     "max_ms": 1105.0,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "POST /auth/login": {
+     "count": 60,
+     "p50_ms": 290.0,
+     "p95_ms": 767.5,
+     "p99_ms": 822.7,
+     "max_ms": 822.7,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children": {
+     "count": 60,
+     "p50_ms": 23.6,
+     "p95_ms": 300.5,
+     "p99_ms": 515.4,
+     "max_ms": 515.4,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/medication-interactions": {
+     "count": 60,
+     "p50_ms": 79.8,
+     "p95_ms": 546.3,
+     "p99_ms": 1167.6,
+     "max_ms": 1167.6,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/health-records": {
+     "count": 60,
+     "p50_ms": 19.2,
+     "p95_ms": 319.9,
+     "p99_ms": 802.2,
+     "max_ms": 802.2,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/{id}/alarms": {
+     "count": 60,
+     "p50_ms": 333.0,
+     "p95_ms": 820.4,
+     "p99_ms": 886.7,
+     "max_ms": 886.7,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /children/versions": {
+     "count": 60,
+     "p50_ms": 361.0,
+     "p95_ms": 880.9,
+     "p99_ms": 1526.6,
+     "max_ms": 1526.6,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /prescriptions/{id}/guide": {
+     "count": 60,
+     "p50_ms": 39.1,
+     "p95_ms": 355.4,
+     "p99_ms": 814.3,
+     "max_ms": 814.3,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "PUT /prescriptions/{id}/doses": {
+     "count": 60,
+     "p50_ms": 80.2,
+     "p95_ms": 550.6,
+     "p99_ms": 1129.0,
+     "max_ms": 1129.0,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /me": {
+     "count": 60,
+     "p50_ms": 8.9,
+     "p95_ms": 278.7,
+     "p99_ms": 528.9,
+     "max_ms": 528.9,
+     "over_3s": 0,
+     "errors": {}
+    },
+    "GET /prescriptions/{id}": {
+     "count": 60,
+     "p50_ms": 82.4,
+     "p95_ms": 355.4,
+     "p99_ms": 1078.8,
+     "max_ms": 1078.8,
+     "over_3s": 0,
+     "errors": {}
+    }
+   },
+   "requests_per_second": 179.5
+  }
+ }
+}

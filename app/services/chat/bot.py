@@ -694,7 +694,7 @@ def chat_context(
     return context
 
 
-# 지난 처방 1건 요약 (지수님 3번 작업에서 service.py가 만들어 넘긴다). 토큰을 아끼려고 날짜·진단·약 이름과 용법 정도만 넣는다
+# 지난 처방 1건 요약 (soooni1229-art님 3번 작업에서 service.py가 만들어 넘긴다). 토큰을 아끼려고 날짜·진단·약 이름과 용법 정도만 넣는다
 PAST_PRESCRIPTION_FIELDS = ("prescription_date", "diagnosis", "medications")
 # 평소에는 service.py가 최근 3건만 넘기고, 기간을 물으면 그 기간의 처방을 더 넘긴다
 MAX_PAST_PRESCRIPTIONS = 10
